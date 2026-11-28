@@ -250,8 +250,16 @@ test.describe('e2e:inspector (fake)', () => {
         await frame.locator('[data-frame-ready="true"]').or(frame).first().waitFor();
         await slider.focus();
         await page.keyboard.press('End');
-        // 15 s samples: 13:44 back to 13:41:30.
-        for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowLeft');
+        await expect(slider).not.toHaveAttribute(
+          'aria-valuetext',
+          'Use the arrow keys to read values',
+        );
+        // 15 s samples: 13:44 back to 13:41:30, one step at a time (WebKit drops a key pressed
+        // before the previous one has moved the crosshair).
+        for (let i = 1; i <= 10; i++) {
+          await page.keyboard.press('ArrowLeft');
+          await expect(slider).toHaveAttribute('aria-valuenow', String(K_TO - i * 15_000));
+        }
         await expect(slider).toHaveAttribute('aria-valuenow', String(P_T));
         await page.keyboard.press('Enter');
         await expect(heading(page)).toBeFocused();
