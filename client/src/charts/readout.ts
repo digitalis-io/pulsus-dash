@@ -164,7 +164,9 @@ export function useHeightLock(ref: RefObject<HTMLElement | null>, active: boolea
   useLayoutEffect(() => {
     const el = ref.current;
     if (el === null || !active) return;
-    el.style.height = px(el.offsetHeight);
+    // The exact (fractional) height: a rounded one would nudge the chart beside it by a
+    // sub-pixel, and that resize clears the chart and ends the hover that set this lock.
+    el.style.height = `${String(el.getBoundingClientRect().height)}px`;
     el.style.overflow = 'hidden';
     return () => {
       el.style.height = '';

@@ -157,7 +157,7 @@ Point at a chart's plot (the area with the lines or bars) and:
 |---|---|
 | Scroll the wheel, or pinch on a trackpad | Zoom the time range in or out around the pointer |
 | **Shift** + wheel | Zoom the value (Y) axis around the pointer |
-| **Ctrl** + wheel, or **⌘** + wheel | Zoom both axes around the pointer |
+| **Alt** + wheel, or **⌘** + wheel | Zoom both axes around the pointer |
 | Swipe sideways with two fingers | Move the time range earlier or later |
 | Drag (left or middle button) | Move the time range; the chart follows the pointer |
 | Right drag, or **Alt** + drag | Zoom into the time span you dragged across |
@@ -183,7 +183,7 @@ Point at a chart's plot (the area with the lines or bars) and:
   in short form (`15µ`, `-1.23k`), and a very long one inside the chart on a small background. On a
   chart too narrow for either form, that label is left out (its gridline stays). The full labels
   return when the pointer leaves the chart.
-- A trackpad pinch zooms time only, and **Ctrl** or **⌘** + wheel zooms both axes. A mouse whose
+- A trackpad pinch zooms time only, and **Alt** or **⌘** + wheel zooms both axes. A mouse whose
   wheel moves in fractional steps acts like a pinch.
 
 ### PromQL panels

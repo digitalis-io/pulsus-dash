@@ -593,7 +593,10 @@ export function ChartFrame({
       if (r === undefined) return;
       if (r.width > 0 && r.height > 0) memo.current = { width: r.width, height: r.height };
       // Re-applying an equal size would clear the canvas drawn in this frame.
-      if (applied && r.width === size.width && r.height === size.height) return;
+      // So would a sub-pixel change that leaves the backing store's size unchanged.
+      const dpr = globalThis.devicePixelRatio;
+      const same = (a: number, b: number): boolean => Math.round(a * dpr) === Math.round(b * dpr);
+      if (applied && same(r.width, size.width) && same(r.height, size.height)) return;
       size = { width: r.width, height: r.height };
       resize(true);
     });

@@ -493,6 +493,12 @@ export class FrameController {
     if (s === null) return;
     const p = this.local(e);
     if (zoneOf(p, s.plot, s.spec.kind) !== 'plot') return;
+    // Before the modifier gate: those wheels carry `ctrl`, not the zoom modifier.
+    if (g !== null && g.scale !== null && e.ctrlKey) {
+      // Safari sends `ctrl` wheels alongside its gesture events: the gesture drives the zoom.
+      e.preventDefault();
+      return;
+    }
     // A plain wheel is the page's: untouched, and the chart shows how to zoom (§4.1).
     if (!hasZoomModifier(e)) {
       this.deps.emit('wheelHint', null);
@@ -501,11 +507,6 @@ export class FrameController {
     // A page scroll already in progress keeps scrolling over a plot (§4.4, A.10), also while this
     // chart's own wheel gesture is pending (code review r1).
     if (e.timeStamp - this.deps.wheelLatch.lastPageWheel() < PAGE_WHEEL_LATCH_MS) return;
-    if (g !== null && g.scale !== null && e.ctrlKey) {
-      // Safari sends `ctrl` wheels alongside its gesture events: the gesture drives the zoom.
-      e.preventDefault();
-      return;
-    }
     const intent = timeWheelIntent(e, s.plot);
     if (intent === null) return;
     e.preventDefault();

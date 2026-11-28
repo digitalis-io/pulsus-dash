@@ -110,11 +110,11 @@ const wheelLog = (page: Page): Promise<WheelSeen[]> =>
 const wheels = async (page: Page): Promise<boolean[]> =>
   (await wheelLog(page)).map((w) => w.prevented);
 
-/** A wheel with `Control` held: a time chart zooms only with the modifier (§4.1). */
+/** A wheel with `Alt` held: a time chart zooms only with the modifier (§4.1). */
 async function zoomWheel(page: Page, dx: number, dy: number): Promise<void> {
-  await page.keyboard.down('Control');
+  await page.keyboard.down('Alt');
   await page.mouse.wheel(dx, dy);
-  await page.keyboard.up('Control');
+  await page.keyboard.up('Alt');
 }
 
 async function gallery(page: Page, id = 'line-1') {
@@ -145,12 +145,12 @@ test('Z1: wheel zoom keeps the time under the pointer and is one history entry',
   const entries0 = await page.evaluate(() => history.length);
   await page.mouse.move(p.x, p.y);
   const rnd = mulberry32(93);
-  await page.keyboard.down('Control');
+  await page.keyboard.down('Alt');
   for (let i = 0; i < 10; i++) {
     await page.mouse.wheel(0, Math.round((rnd() * 2 - 1) * 200));
     await page.waitForTimeout(20);
   }
-  await page.keyboard.up('Control');
+  await page.keyboard.up('Alt');
   await waitUrlChange(page, before);
   // Past the idle commit of the last wheel.
   await page.waitForTimeout(450);
@@ -286,9 +286,9 @@ test('Z4: a pinch and Ctrl+wheel zoom time; the page never zooms', async ({ page
   const p = point(box, plot, 0.4);
   await page.mouse.move(p.x, p.y);
   let before = page.url();
-  await page.keyboard.down('Control');
+  await page.keyboard.down('Alt');
   for (let i = 0; i < 5; i++) await page.mouse.wheel(0, -2.5);
-  await page.keyboard.up('Control');
+  await page.keyboard.up('Alt');
   await waitUrlChange(page, before);
   const w1 = urlWindow(page);
   expect(w1.to - w1.from).toBeLessThan(HOUR);
@@ -309,11 +309,11 @@ test('Z5: Ctrl+Shift+wheel pins the value axis; Reset Y axis returns it to auto'
   const p = point(box, plot, 0.4);
   await page.mouse.move(p.x, p.y);
   const url = page.url();
-  await page.keyboard.down('Control');
+  await page.keyboard.down('Alt');
   await page.keyboard.down('Shift');
   await page.mouse.wheel(0, -200);
   await page.keyboard.up('Shift');
-  await page.keyboard.up('Control');
+  await page.keyboard.up('Alt');
   const reset = f.getByRole('button', { name: /^Reset Y axis: / });
   await expect(reset).toBeVisible();
   expect(page.url()).toBe(url);
@@ -447,11 +447,11 @@ test('Z9: on a board every panel follows a commit; the value pin stays on its ch
     })
     .toBe(true);
   url = page.url();
-  await page.keyboard.down('Control');
+  await page.keyboard.down('Alt');
   await page.keyboard.down('Shift');
   await page.mouse.wheel(0, -200);
   await page.keyboard.up('Shift');
-  await page.keyboard.up('Control');
+  await page.keyboard.up('Alt');
   await expect(p99.getByRole('button', { name: 'Reset Y axis: Request rate' })).toBeVisible();
   expect(await pinned(p99)).toBe(true);
   expect(await pinned(frameOf('Request latency'))).toBe(false);
