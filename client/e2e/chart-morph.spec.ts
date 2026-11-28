@@ -1,27 +1,20 @@
 /**
- * `e2e:chart-morph` (the range morph): changing the time range with a quick range morphs a line
+ * `e2e:chart-morph` (the range morph) on Explore › Metrics (stub): a quick range morphs the line
  * chart's camera from the old window to the new one, so frames are drawn at windows between them
- * (the frame host's `data-view`, set from each drawn frame's summary), ending at the new window;
- * under reduced motion the chart cuts, with no frame in between. Chromium only.
+ * (the frame host's `data-view`, set from each drawn frame's summary), ending at the new window.
+ * Under reduced motion the chart cuts: every frame drawn after the change is at the new window.
+ * Chromium only.
  */
 import { expect, test, type Page } from '@playwright/test';
-import {
-  GALLERY_FROM,
-  GALLERY_TO,
-  GALLERY_URL,
-  galleryReady,
-  open,
-  openPicker,
-  T,
-} from './helpers.ts';
+import { EXPLORE_RESULT, open, openPicker, T } from './helpers.ts';
 
 const HOUR = 3_600_000;
 
-/** Records every `data-view` of the gallery's first line chart from now on. */
+/** Records every `data-view` of the page's first chart frame from now on. */
 async function watchViews(page: Page): Promise<void> {
   await page.evaluate(() => {
-    const host = document.querySelector('[data-gallery-id="line-1"] [data-frame-id]');
-    if (!(host instanceof HTMLElement)) throw new Error('no line-1 frame host');
+    const host = document.querySelector('[data-chart-frame][data-frame-id]');
+    if (!(host instanceof HTMLElement)) throw new Error('no chart frame host');
     const seen: string[] = [];
     (window as unknown as { __views: string[] }).__views = seen;
     new MutationObserver(() => {
@@ -38,9 +31,18 @@ const views = (page: Page): Promise<[number, number][]> =>
     ),
   );
 
-async function pickLast3h(page: Page): Promise<void> {
+async function ready(page: Page): Promise<void> {
+  await open(page, EXPLORE_RESULT);
+  await expect(page.locator('[data-chart-frame][data-frame-ready="true"]').first()).toBeVisible();
+  await expect(page.locator('[data-chart-frame][data-view]').first()).toHaveAttribute(
+    'data-view',
+    `${String(T - HOUR)}:${String(T)}`,
+  );
+}
+
+async function pickLast6h(page: Page): Promise<void> {
   const dialog = await openPicker(page);
-  await dialog.getByRole('option', { name: 'Last 3 hours' }).click();
+  await dialog.getByRole('option', { name: 'Last 6 hours' }).click();
 }
 
 test.describe('e2e:chart-morph', () => {
@@ -49,26 +51,22 @@ test.describe('e2e:chart-morph', () => {
   });
 
   test('a quick range morphs through intermediate windows', async ({ page }) => {
-    await open(page, GALLERY_URL);
-    await galleryReady(page);
+    await ready(page);
     await watchViews(page);
-    await pickLast3h(page);
-    const [from, to] = [T - 3 * HOUR, T];
+    await pickLast6h(page);
+    const [from, to] = [T - 6 * HOUR, T];
     await expect.poll(async () => (await views(page)).at(-1)).toEqual([from, to]);
-    const between = (await views(page)).filter(
-      ([f, t]) => f < GALLERY_FROM && f > from && t > GALLERY_TO && t < to,
-    );
+    const between = (await views(page)).filter(([f]) => f < T - HOUR && f > from);
     expect(between.length, 'frames drawn at intermediate windows').toBeGreaterThan(2);
   });
 
   test('reduced motion cuts', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await open(page, GALLERY_URL);
-    await galleryReady(page);
+    await ready(page);
     await watchViews(page);
-    await pickLast3h(page);
-    await expect.poll(async () => (await views(page)).at(-1)).toEqual([T - 3 * HOUR, T]);
+    await pickLast6h(page);
+    await expect.poll(async () => (await views(page)).at(-1)).toEqual([T - 6 * HOUR, T]);
     // Every frame drawn after the change is at the new window.
-    for (const v of await views(page)) expect(v).toEqual([T - 3 * HOUR, T]);
+    for (const v of await views(page)) expect(v).toEqual([T - 6 * HOUR, T]);
   });
 });

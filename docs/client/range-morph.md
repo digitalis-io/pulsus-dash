@@ -74,7 +74,7 @@ the worker reads (`RANGE_REVEAL`, `EASING_SMOOTH`).
 | `engine/controlled.morph.test.ts` | Camera records at the tweened view with no data posted again, the reveal flag once, a cut |
 | `dash-scene` `tests/build.rs` `reveal_phases`, `reveal::tests` | The sweep, fade and end of a reveal in the draw list |
 | `dash-marks` `tests/reveal.rs` | The reveal clip of strokes and area on T1 and T2, and the head's trail |
-| `e2e/chart-morph.spec.ts` (`e2e:chart-morph`, chromium) | A quick range draws frames at windows between the old and the new range; under reduced motion every frame is at the new range |
+| `e2e/chart-morph.spec.ts` (`e2e:chart-morph`, chromium) | On Explore › Metrics, a quick range draws frames at windows between the old and the new range; under reduced motion every frame is at the new range |
 
 The frame host carries `data-view` (`fromMs:toMs` of the last drawn frame's summary), which the
 e2e spec watches.
@@ -87,3 +87,7 @@ e2e spec watches.
   with its emphasis.
 - The previous line has no shaded area during a reveal, so the area right of the sweep disappears
   when the sweep starts.
+- The tween's clock starts at its first drawn frame, so a slow render of the range change does not
+  use up the motion. A frame that takes longer than the tween still ends it: Canvas 2D redraws
+  every morphing line layer each frame, so a page of many dense charts on a slow (software) canvas
+  shows few intermediate frames. The engine path writes only a Camera record per frame.
