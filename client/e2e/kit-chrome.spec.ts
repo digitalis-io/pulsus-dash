@@ -238,6 +238,8 @@ test.describe('kit chrome (#282)', () => {
       await expect(row).toHaveCount(1);
       const indicator = nav(page).locator(':scope > span[aria-hidden="true"]');
       await expect(nav(page)).toHaveAttribute('data-indicator', 'live');
+      // Read once the collapse's slide and fade have played.
+      await animationsDone(page);
       expectColour(
         await css(indicator, 'background-color'),
         tok(theme, 'row-selected'),
