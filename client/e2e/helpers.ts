@@ -50,6 +50,21 @@ export async function waitReady(page: Page, url: string): Promise<void> {
   }
 }
 
+/**
+ * Resolves once every finite animation on the page has finished: a modal measured during its zoom
+ * open (#308, `motion.zoom-open`) is scaled about its centre.
+ */
+export async function animationsDone(page: Page): Promise<void> {
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime ?? Infinity))
+        .map((a) => a.finished.catch(() => undefined)),
+    ).then(() => undefined),
+  );
+}
+
 export function searchOf(page: Page): Record<string, string> {
   return Object.fromEntries(new URL(page.url()).searchParams);
 }

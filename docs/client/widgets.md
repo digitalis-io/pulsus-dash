@@ -628,9 +628,11 @@ as WebKit sends it) or `application/reports+json` (a non-empty array of those). 
 it. After a corpus change, regenerate and review the diff.
 
 The baseline is recorded once per browser from a **twin** board: one Text panel at {0, 0, 12, 8}
-holding `x [x](/b)`, opened with `var-env=prod`. The link is there so the new-tab glyph's mask
-image (`square-arrow-out-up-right-{hash}.svg`, drawn by the kit `Icon`, whose code is in the
-`index` chunk) is in the baseline, as every rendered link loads it. The recorded map must equal
+holding ``x [x](/b) `x` ``, opened with `var-env=prod`. The link is there so the new-tab glyph's
+mask image (`square-arrow-out-up-right-{hash}.svg`, drawn by the kit `Icon`, whose code is in the
+`index` chunk) is in the baseline, as every rendered link loads it. The code span is there so the
+mono face (`jetbrains-mono-latin-wght-normal-{hash}.woff2`) is in the baseline, as every code span
+or block loads it; the board's own chrome no longer does (#311). The recorded map must equal
 `e2e/fixtures/board-load-baseline.<project>.json`, key by key and count by count; a change fails
 until reviewed.
 

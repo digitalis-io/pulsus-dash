@@ -13,6 +13,7 @@
  * makes no request, and the stub's `stub:query` marks (`{ kind, query }`) count the requests.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { animationsDone } from './helpers.ts';
 
 interface Snap {
   t: number;
@@ -170,6 +171,8 @@ async function reopen(page: Page): Promise<void> {
   await page.getByRole('menuitem', { name: 'Edit panel' }).click();
   await editor(page).d.waitFor();
   await query(page).waitFor();
+  // The dialog is measured at rest, once its zoom open (#308, #310) has played.
+  await animationsDone(page);
 }
 
 /** The PromQL editor of the Query field (plan #64 §3.8). */

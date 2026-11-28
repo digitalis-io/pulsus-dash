@@ -7,7 +7,14 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { colour } from '../src/styles/tokens.ts';
 import { deleteBoard } from './boardApi.ts';
 import { HTTP_BFF } from './bff.ts';
-import { createTextBoard, EXPLORE_RESULT, LOGS_RESULT, open, openUserMenu } from './helpers.ts';
+import {
+  animationsDone,
+  createTextBoard,
+  EXPLORE_RESULT,
+  LOGS_RESULT,
+  open,
+  openUserMenu,
+} from './helpers.ts';
 
 type Theme = 'dark' | 'light';
 type Rgba = [number, number, number, number];
@@ -208,6 +215,8 @@ test.describe('kit chrome (#282)', () => {
     await page.getByRole('button', { name: 'New board' }).click();
     const dialog = page.getByRole('dialog', { name: 'New board' });
     await dialog.waitFor();
+    // Measured once the zoom open (#308) has played.
+    await animationsDone(page);
     for (const name of ['Create', 'Cancel']) {
       const b = dialog.getByRole('button', { name, exact: true });
       expect(await css(b, 'border-top-left-radius'), `${name} radius`).toBe('6px');
