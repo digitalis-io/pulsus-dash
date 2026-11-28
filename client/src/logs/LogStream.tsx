@@ -746,6 +746,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
         data-index={it.index}
         data-ord={o}
         data-log-row=""
+        data-zoom-origin=""
         data-level={level}
         data-selected={match ? '' : undefined}
         data-muted={mute ? '' : undefined}

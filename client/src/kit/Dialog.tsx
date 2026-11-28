@@ -8,6 +8,14 @@ import {
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import styles from './Dialog.module.css';
 import { cx } from './cx';
+import {
+  elementOrigin,
+  lastZoomOrigin,
+  placeZoom,
+  zoomRect,
+  type ZoomOrigin,
+  type ZoomRect,
+} from './zoomOrigin';
 
 export interface ModalDialogProps {
   title: string;
@@ -23,52 +31,15 @@ export interface ModalDialogProps {
   size?: 'default' | 'wide' | 'editor';
   /**
    * The element the dialog zooms open from and closes back to (#282), read when it opens. Omitted:
-   * the element focused at that moment (the trigger), else the viewport centre.
+   * the element last pressed (the trigger), else the focused one, else the viewport centre.
    */
   origin?: () => Element | null;
 }
 
-/** The smallest scale the zoom starts from (a point at the origin's centre). */
-const ZOOM_MIN_SCALE = 0.04;
-
-/** A length as a percentage of the modal's own box (what `translate` resolves `%` against). */
-const pct = (n: number, of: number): string => `${((n / of) * 100).toFixed(2)}%`;
-
-interface Rect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-function originRect(origin: (() => Element | null) | undefined): Rect | null {
-  const el = origin === undefined ? document.activeElement : origin();
-  if (el === null || el === document.body || el === document.documentElement) return null;
-  const r = el.getBoundingClientRect();
-  if (r.width === 0 && r.height === 0) return null;
-  return { x: r.left, y: r.top, w: r.width, h: r.height };
-}
-
-/**
- * Sets the modal's zoom start on it (FLIP, #282): the translate from its final centre to the
- * origin's centre and the scale that fits it in the origin's rect, at least `ZOOM_MIN_SCALE`. The
- * layout box (offset*) is read, not the transformed one, so the running animation does not skew it.
- */
-function placeZoom(modal: HTMLElement, from: Rect | null): void {
-  const w = modal.offsetWidth;
-  const h = modal.offsetHeight;
-  if (from === null || w === 0 || h === 0) {
-    modal.style.removeProperty('--zoom-x');
-    modal.style.removeProperty('--zoom-y');
-    modal.style.removeProperty('--zoom-scale');
-    return;
-  }
-  const dx = from.x + from.w / 2 - (modal.offsetLeft + w / 2);
-  const dy = from.y + from.h / 2 - (modal.offsetTop + h / 2);
-  const scale = Math.min(1, Math.max(ZOOM_MIN_SCALE, Math.min(from.w / w, from.h / h)));
-  modal.style.setProperty('--zoom-x', pct(dx, w));
-  modal.style.setProperty('--zoom-y', pct(dy, h));
-  modal.style.setProperty('--zoom-scale', scale.toFixed(3));
+/** The surface's origin as it opens: the given element, else the last press, else the focused one. */
+function openOrigin(origin: (() => Element | null) | undefined): ZoomOrigin | null {
+  if (origin !== undefined) return elementOrigin(origin());
+  return lastZoomOrigin() ?? elementOrigin(document.activeElement);
 }
 
 /** Unmounts once the exit animation ends; then the dialog reports the close (`onExited`). */
@@ -106,10 +77,14 @@ export function ModalDialog({
   const shown = isOpen && !closing;
   // The origin is read as the dialog opens, before focus moves into it.
   const [wasShown, setWasShown] = useState(false);
-  const [from, setFrom] = useState<Rect | null>(null);
+  const [opened, setOpened] = useState<ZoomOrigin | null>(null);
+  const [from, setFrom] = useState<ZoomRect | null>(null);
   if (shown !== wasShown) {
     setWasShown(shown);
-    if (shown) setFrom(originRect(origin));
+    // Open: from the origin; close: back into it where it still is, else from where it was.
+    const o = shown ? openOrigin(origin) : opened;
+    if (shown) setOpened(o);
+    setFrom(zoomRect(o) ?? (shown ? null : from));
   }
   const modalRef = useCallback(
     (el: HTMLElement | null) => {

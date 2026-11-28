@@ -89,6 +89,7 @@ import {
 import styles from './Board.module.css';
 import { BoardModeContext } from './boardMode';
 import { LegendCompact } from './LegendCompact';
+import { panelCard } from './panelCard';
 import { PanelFullScreen } from './PanelFullScreen';
 import { PanelNotices } from './PanelNotices';
 import { WidgetFrame } from './WidgetFrame';
@@ -1049,6 +1050,7 @@ const DataPanelFrame = forwardRef<
         onNarrow={view.kind === 'category' ? onCategoryNarrow : onNarrow}
         category={fullCategory}
         geo={geo}
+        origin={() => panelCard(document, panel.id)}
         onClose={() => {
           setFull(false);
         }}

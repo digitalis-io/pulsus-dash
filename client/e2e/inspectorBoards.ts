@@ -89,7 +89,22 @@ export async function plotPoint(
   return { x: box.x + px + ((tMs - from) / (to - from)) * pw, y: box.y + py + fy * ph };
 }
 
+/**
+ * Waits for the Inspector sheet's zoom (#282): while it plays, the sheet passes over the page from
+ * the clicked point, so a raw click there lands on it and its box is not its settled one.
+ */
+export async function sheetSettled(page: Page): Promise<void> {
+  await page.evaluate(() =>
+    Promise.all(
+      [...document.querySelectorAll('[data-inspector]')]
+        .flatMap((el) => el.getAnimations())
+        .map((a) => a.finished.catch(() => undefined)),
+    ).then(() => undefined),
+  );
+}
+
 export async function clickAt(page: Page, p: { x: number; y: number }): Promise<void> {
+  await sheetSettled(page);
   await page.mouse.click(p.x, p.y);
 }
 

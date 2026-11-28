@@ -24,6 +24,7 @@ export function PanelFullScreen({
   category,
   geo,
   onClose,
+  origin,
 }: {
   isOpen: boolean;
   title: string;
@@ -34,6 +35,8 @@ export function PanelFullScreen({
   /** A geomap panel's options, run and unit (plan #234 Part 3 §4.7). */
   geo?: PanelGeo;
   onClose: () => void;
+  /** The panel card it zooms open from and back into (#282). */
+  origin?: () => Element | null;
 }) {
   // Its own size memo, kept across close and reopen (#90).
   const frameSize = useRef<FrameSize | null>(null);
@@ -42,6 +45,7 @@ export function PanelFullScreen({
       title={title}
       isOpen={isOpen}
       size="wide"
+      {...(origin === undefined ? {} : { origin })}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
