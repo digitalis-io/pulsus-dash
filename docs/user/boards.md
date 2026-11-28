@@ -502,8 +502,8 @@ section (screen readers hear it as expanded or collapsed), and next to it is the
 
 The filter bar (**Board filters**) sits left of the toolbar, in both modes:
 
-- **Board variables.** A board can define its variables (they come with the board; editing them
-  in the board editor is not available yet). Each has a chip, in the board's order, showing its
+- **Board variables.** A board can define its variables (they come with the board, and you edit
+  them in Edit mode under **Variables**, [below](#board-variables-in-edit-mode)). Each has a chip, in the board's order, showing its
   label and value: "Node: All", "Node: n1 +2". Pressing it opens a list of the values with a
   search: pick a value to use it; on a variable that takes several values, tick them and press
   **Apply** (or ⌘/Ctrl+Enter). **All** uses every value without listing them; picking a value
@@ -605,6 +605,7 @@ toolbar becomes:
 | **Add widget** | A menu of the widgets you can add: **Text** and **Board list**. A Text panel is 6 × 6 and starts empty in Markdown; a Board list is 4 × 8 and starts on Starred. Each goes in the first free place and opens in its editor |
 | **Add section** | Adds an empty, expanded section at the end, named "Untitled section" until you give it a title |
 | **Tags** ("Tags (2)" with two) | The board's tags ([below](#board-tags)) |
+| **Variables** ("Variables (2)" with two) | The board's variable definitions ([below](#board-variables-in-edit-mode)) |
 | **Save current time range** | Checked when the board has a saved time range. Checking saves the current one with the board; unchecking removes it |
 | **Discard** | Throws away the unsaved changes: reloads the board and returns to View mode. While it reloads, the board cannot be edited or saved |
 | **Save** (**⌘S** on macOS, **Ctrl+S** elsewhere) | Saves the changes as a new version. Disabled when there is nothing to save |
@@ -795,6 +796,55 @@ board with two) opens **Board tags**:
 A server older than board tags refuses them: the save says "This server does not accept board tags
 yet", on the status line and under the tags, and nothing else changes. Remove the tags to save.
 
+### Board variables in Edit mode
+
+In Edit mode, **Variables** in the toolbar ("Variables (2)" for a board with two) opens **Board
+variables**. On the left are the board's variables in their order, each as its label and
+`$name`; a variable with a problem is marked "!" (read out as "has problems"). Under the list:
+
+- **Add variable** adds a query variable named `var1` (or the next free number) at the end.
+- **Duplicate** adds a copy of the selected variable after it, named `<name>_copy`, labelled
+  "`<label>` (copy)".
+- **Delete** removes the selected variable. Panels that use it keep their `$name`, which becomes a
+  plain variable chip again.
+- **Move up** and **Move down**, or **Alt+↑** and **Alt+↓** on a variable in the list, change its
+  place. A variable's query can use only the variables before it, so a move that would put a
+  variable before one it uses is refused: "‹label› would use a later variable: not moved".
+
+On the right is the selected variable's form. Only the fields its kind takes are shown:
+
+| Field | Kinds | What it is |
+|---|---|---|
+| **Name** | all | The `$name` the queries use: a letter or `_`, then letters, digits and `_`, at most 64 characters, not starting with `__`, used once on the board |
+| **Label** | all | The chip's text, at most 100 characters; empty shows the name |
+| **Kind** | all | **Query** (values from a query), **Custom** (values you type) or **Constant** (one fixed value; it has no chip) |
+| **Query language** and **Values query** | Query | PromQL or LogQL, and `label_values(label)` or `label_values(selector, label)`, such as `label_values(up{job="node"}, instance)`. The selector can use earlier variables |
+| **Values** | Custom | One value per line, each at most 200 characters, at most 200, each once |
+| **Value** | Constant | The one value |
+| **Several values** | Query, Custom | The chip takes several values (a query then needs `=~`) |
+| **Include All** and **All value** | Query, Custom | Offer **All**, sent as the **All value** regex; empty sends `.*` |
+| **Default to All** and **Default** | Query, Custom | What the board shows with no choice in the address: All, or the values you type (one per line with **Several values**). Empty: the first listed value. For a Custom variable each default must be one of its values. Type values as they are: a value starting with `$` is stored escaped |
+| **Sort** | Query, Custom | **As listed**, **A to Z**, **Z to A**, **Numeric, ascending** or **Numeric, descending** |
+| **Refresh** | Query | **On board load** (the list is read once per visit) or **On time range change** |
+
+Each problem shows under its field as you type, with the same text a save would give: for example
+"Uses a later variable" under **Values query**, "Invalid default" under **Default** when a Custom
+variable's default is not among its values, or "Default too large" when a default with several
+values is over 65 536 bytes. A default can have at most 200 values.
+
+**Value preview** under the form shows the values the variable would offer: a Query variable's
+list is read from the server for the board's current time window, with the values the earlier
+variables have now, a moment after you stop typing. It shows the number of values and the first
+50, "Waiting for ‹label›" when an earlier variable it uses has no value, and the server's message
+when the server refuses the query. A query that does not read as `label_values(…)` is not sent:
+"Fix the query to see its values".
+
+**Done**, Escape or a click outside closes the dialog and puts the variables into the board's
+changes; focus goes back to **Variables**. **Save** saves them as a new version, and **Discard**
+throws them away with the other changes. A board whose variables have a problem cannot be saved:
+the status line says "Fix the board variables to save: open Variables", and the dialog shows each
+problem under its field. Renaming a variable does not change the queries that use it.
+
 ### Unsaved changes
 
 With unsaved changes, leaving the board for another page (a sidebar link, the breadcrumb, Explore)
@@ -856,8 +906,11 @@ but cannot be saved." Leaving the page still asks first.
 - A Text panel's content is at most 65 536 bytes (UTF-8).
 - A Board list shows 1 to 50 rows at a time and reads at most 1 000 boards; its search text is at
   most 100 characters. A board has at most 16 tags of up to 64 characters.
+- At most 32 variables per board; a values query up to 4 096 bytes, an All value up to 4 096
+  bytes.
 - Not yet: Clock panels drawn or added, undo and history, moving panels between sections, reordering sections, filters changing
-  the queries, variable definitions and value lists, several queries in one panel, log patterns,
+  the queries, variable kinds other than query, custom and constant, regex value filters, renaming
+  a variable in the queries that use it, several queries in one panel, log patterns,
   saving a log panel's order and wrap, repeated panels, percentage thresholds, threshold areas,
   list legends and legend placement, adding or editing notes on the board, clicking a marker to
   compare before and after (INT-030), event markers in Explore, the anomaly strip of a
@@ -873,7 +926,7 @@ SRF-016, SRF-017, SRF-020, SRF-026; SRF-033 and SRF-036 for LogQL panels),
 [03 Interaction model](../../designs/product/03-interaction-model.md) §4.1 (INT-001, INT-002,
 INT-007, INT-008, INT-025 for 2D charts; INT-031, event markers on board panels,
 [ADR-0023](../../designs/adr/0023-chart-event-markers.md)),
-[T08 DOM component kit](../../designs/technical/T08-dom-component-kit.md) (T08-008, T08-015, T08-017,
+[T08 DOM component kit](../../designs/technical/T08-dom-component-kit.md) (T08-007, T08-008, T08-015, T08-017,
 T08-021, T08-024), [05 Visualisation catalogue](../../designs/product/05-visualisation-catalogue.md) (VIZ-011, VIZ-057,
 VIZ-034, VIZ-065, VIZ-067, Table 5-13), [T07 Scene and query planner](../../designs/technical/T07-scene-query-planner.md) (T07-012,
 T07-013), [T09 Query editors](../../designs/technical/T09-query-editors.md) (T09-001, T09-004,
