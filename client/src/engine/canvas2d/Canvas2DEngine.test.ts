@@ -982,19 +982,20 @@ describe('line fit and crossfade (#304 §A.8, ADR-0039)', () => {
     h.visible().clearOps();
     h.frame.setData({ ...line(2), transition: 'crossfade' } as FrameData);
     h.flush();
+    // The series drawn before, stroked under the new ones at 1 − t (the range morph's fade).
     const faded = (): number[] =>
       h
-        .visible()
-        .calls('drawImage')
+        .layer()
+        .calls('stroke')
         .map((o) => o.globalAlpha)
         .filter((a) => a < 1);
     expect(h.queued()).toBeGreaterThan(0);
-    h.visible().clearOps();
     h.advance(75);
+    h.layer().clearOps();
     h.flush();
     expect(faded().at(-1)).toBeCloseTo(0.5, 1);
-    h.visible().clearOps();
     h.advance(75);
+    h.layer().clearOps();
     h.flush();
     expect(faded()).toEqual([]);
     expect(h.queued()).toBe(0);

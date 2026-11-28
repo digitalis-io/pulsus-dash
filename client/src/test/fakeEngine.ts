@@ -3,7 +3,7 @@
  * frames are also engine frames (plan #68 C2a2 §3.2): `setCamera` is recorded, nothing is on
  * screen (`stage()` null).
  */
-import type { ChartEngine, ChartFrame, FrameEvents, FrameInit } from '../engine/api';
+import type { ChartEngine, ChartFrame, FrameData, FrameEvents, FrameInit } from '../engine/api';
 import { ChartUnsupportedError } from '../engine/canvas2d/Canvas2DEngine';
 import type { EngineFrame } from '../engine/wasm/frame';
 
@@ -12,7 +12,8 @@ export interface FakeCall {
   readonly args: readonly unknown[];
 }
 
-export interface FakeFrame extends ChartFrame, Omit<EngineFrame, 'on'> {
+export interface FakeFrame extends ChartFrame, Omit<EngineFrame, 'on' | 'setData'> {
+  setData(d: FrameData, reveal?: boolean): void;
   readonly canvas: HTMLCanvasElement;
   readonly init: FrameInit;
   readonly calls: FakeCall[];

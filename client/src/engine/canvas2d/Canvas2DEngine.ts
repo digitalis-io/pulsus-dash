@@ -14,6 +14,13 @@
  * as amended, T02-021). Windows and ranges it proposes go out as `brush` and `commit` events; the
  * application changes the Context and the pin. This frame is its `Stage`: the last drawn layer.
  *
+ * The range morph (`controller/morph.ts`): a `morph` window change tweens the controller's view
+ * (and the auto value domain) from the one on screen; each frame ticks it and redraws the layer
+ * from the resident data. It arms a reveal: the next line data within `REVEAL_ARM_MS` is drawn left
+ * of a sweep with a glowing head, over the series drawn before, which then fade out (the crossfade
+ * of ADR-0039). A crossfade alone is the same without the sweep. Under reduced motion the caller
+ * cuts (`ChartFrame`), so none of it runs.
+ *
  * Event markers (ADR-0023, `setEvents`) are drawn with the layer, through the drawn view, so they
  * follow the preview; their labels' boxes go out in the `a11y` summary (`eventLabels`).
  *
@@ -38,8 +45,9 @@ import type {
   FrameSelection,
   FrameSummary,
   HoverEvent,
-  PlotRect,
+  SeriesFrame,
   ThemeName,
+  TimeMotion,
   TimeWindow,
   VisSpec,
 } from '../api';
@@ -52,6 +60,7 @@ import {
   AXIS_FONT,
   drawLayer,
   drawOverlay,
+  lineAutoDomain,
   forgetValueBands,
   minValueBand,
   MAX_SERIES,
@@ -59,16 +68,15 @@ import {
   STAT_FONT,
   type DimScratch,
   type LayerModel,
+  type LineReveal,
 } from './draw';
+import { REVEAL_ARM_MS, REVEAL_MS, revealAt } from '../controller/morph';
 import { windowWheelLatch, type WheelLatch } from './input';
 import { hoverAt } from './pick';
 import { themeColours } from './palette';
 import { sameSelection, type Listener } from './gesture';
 import { pickItem } from './select';
 import type { GeoScene } from './geo/scene';
-
-/** The data crossfade's length, ms (ADR-0039, T02-007). */
-const FADE_MS = 150;
 
 export { MAX_SERIES };
 
@@ -214,14 +222,16 @@ class Canvas2DFrame implements ChartFrame {
   private summaryKey = '';
   private lastHover: HoverEvent | null = null;
   /**
-   * A data crossfade in progress (ADR-0039, T02-007): the series layer drawn before, kept as a
-   * bitmap, composited over the new layer at 1 − t within the plot for 150 ms.
+   * A reveal or crossfade in progress (the range morph, ADR-0039): the series drawn before, under
+   * the new ones, and when it started; `sweepMs` 0 is the crossfade alone.
    */
   private fade: {
-    readonly canvas: HTMLCanvasElement;
+    readonly prev: readonly SeriesFrame[];
     readonly startMs: number;
-    readonly plot: PlotRect;
+    readonly sweepMs: number;
   } | null = null;
+  /** When a `morph` window change armed the reveal of the next data; null: not armed. */
+  private armedAt: number | null = null;
   private readonly listeners = new Map<keyof FrameEvents, Set<Listener>>();
   /** The bar chart's `mark` and `pick` (ADR-0028). */
   private readonly bar = new BarInput(this.emit.bind(this), () => {
@@ -304,6 +314,16 @@ class Canvas2DFrame implements ChartFrame {
       boxChanged: () => {
         this.schedule();
       },
+      autoDomain: () =>
+        this.spec === null
+          ? null
+          : lineAutoDomain({
+              spec: this.spec,
+              data: this.data,
+              cssW: this.cssW,
+              cssH: this.cssH,
+              events: this.events,
+            }),
     };
     this.ctl = new FrameController(
       canvas,
@@ -353,18 +373,23 @@ class Canvas2DFrame implements ChartFrame {
 
   setData(data: FrameData): void {
     if (this.disposed) return;
-    this.endFade();
-    if (
+    const prev = this.data;
+    const now = this.r.now();
+    const armed = this.armedAt !== null && now - this.armedAt < REVEAL_ARM_MS;
+    const line =
       data.kind === 'series' &&
-      data.transition === 'crossfade' &&
+      prev?.kind === 'series' &&
       this.spec?.kind === 'line' &&
       this.model !== null &&
-      this.layer.width > 0 &&
-      this.layer.height > 0
-    ) {
-      this.startFade(this.model.summary.plot);
+      data.series !== prev.series;
+    this.fade = null;
+    if (line && (armed || data.transition === 'crossfade')) {
+      // The first data for a morphed range sweeps in; a later crossfade only fades.
+      this.fade = { prev: prev.series, startMs: now, sweepMs: armed ? REVEAL_MS : 0 };
+      if (armed) this.armedAt = null;
     }
     this.data = data;
+    if (line && (armed || this.ctl.animating)) this.ctl.startValueMorph();
     if (this.spec?.kind === 'geomap') {
       if (data.kind === 'geo') this.geo?.setData(data.geo);
       return;
@@ -373,12 +398,15 @@ class Canvas2DFrame implements ChartFrame {
     this.changed();
   }
 
-  setTimeWindow(w: TimeWindow): void {
+  setTimeWindow(w: TimeWindow, motion: TimeMotion = 'cut'): void {
     if (this.disposed) return;
-    // A camera change ends a fade at once: input never waits for it (PRF-003).
-    this.endFade();
+    const morph = motion === 'morph' && this.spec?.kind === 'line';
+    this.armedAt = morph ? this.r.now() : null;
+    if (!morph) this.fade = null;
     // A geomap stores the window and draws nothing for it (ADR-0027 (2)).
-    if (this.ctl.setTimeWindow(w) && this.spec?.kind !== 'geomap') this.changed();
+    if (this.ctl.setTimeWindow(w, morph ? 'morph' : 'cut') && this.spec?.kind !== 'geomap') {
+      this.changed();
+    }
   }
 
   /**
@@ -420,7 +448,6 @@ class Canvas2DFrame implements ChartFrame {
 
   resize(cssWidth: number, cssHeight: number, dpr: number): void {
     if (this.disposed) return;
-    this.endFade();
     this.ctl.resize(cssWidth, cssHeight);
     this.cssW = cssWidth;
     this.cssH = cssHeight;
@@ -472,7 +499,7 @@ class Canvas2DFrame implements ChartFrame {
 
   dispose(): void {
     if (this.disposed) return;
-    this.endFade();
+    this.fade = null;
     this.disposed = true;
     this.geoGen += 1;
     this.geoPending = null;
@@ -686,6 +713,10 @@ class Canvas2DFrame implements ChartFrame {
       this.geoFrame();
       return;
     }
+    // The range morph: the camera's tweens and the reveal redraw the layer every frame.
+    const ticking = this.ctl.animating;
+    if (ticking) this.ctl.tick(this.r.now());
+    if (ticking || this.fade !== null) this.layerDirty = true;
     if (this.layerDirty) {
       this.layerDirty = false;
       const start = this.r.now();
@@ -726,6 +757,7 @@ class Canvas2DFrame implements ChartFrame {
     this.drawVisible(hover);
     // Never at a zero size or disposed.
     this.presented();
+    if (this.ctl.animating || this.fade !== null) this.schedule();
   }
 
   private setModel(m: LayerModel | null): void {
@@ -755,7 +787,7 @@ class Canvas2DFrame implements ChartFrame {
       return null;
     }
     const valueAxis = this.spec.kind === 'line' || this.spec.kind === 'bars';
-    return drawLayer({
+    const m = drawLayer({
       ctx,
       spec: this.spec,
       data: this.data,
@@ -772,48 +804,33 @@ class Canvas2DFrame implements ChartFrame {
       selection: this.selection,
       dpr: this.dpr,
       scratch: this.dim,
+      reveal: this.revealNow(v),
     });
+    // The value tween is drawn as an auto axis: it is not a pin.
+    const va = m.summary.valueAxis;
+    if (va === null || !this.ctl.valueMorphing) return m;
+    return { ...m, summary: { ...m.summary, valueAxis: { ...va, manual: false } } };
   }
 
-  /** Keeps the drawn layer as the fade's bitmap (ADR-0039). */
-  private startFade(plot: PlotRect): void {
-    const canvas = this.r.createCanvas();
-    canvas.width = this.layer.width;
-    canvas.height = this.layer.height;
-    const c = this.r.contextOf(canvas);
-    if (c === null) return;
-    c.drawImage(this.layer, 0, 0);
-    this.fade = { canvas, startMs: this.r.now(), plot };
-  }
-
-  private endFade(): void {
-    if (this.fade === null) return;
-    this.fade.canvas.width = 0;
-    this.fade.canvas.height = 0;
-    this.fade = null;
+  /** The reveal at this frame, or null once it ended (which clears it). */
+  private revealNow(v: { lo: number; hi: number }): LineReveal | null {
+    const f = this.fade;
+    if (f === null || this.spec?.kind !== 'line') return null;
+    const a = revealAt(this.r.now() - f.startMs, f.sweepMs);
+    if (a.done) {
+      this.fade = null;
+      return null;
+    }
+    const plot = this.model?.summary.plot;
+    if (plot === undefined || !(v.hi > v.lo)) return null;
+    const x = a.sweep < 1 ? plot.x + a.sweep * plot.width : Infinity;
+    return { x, head: a.sweep < 1, prev: f.prev, prevAlpha: a.prevAlpha };
   }
 
   private drawVisible(hover: HoverEvent | null): void {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.drawImage(this.layer, 0, 0, this.cssW, this.cssH);
-    const f = this.fade;
-    if (f !== null) {
-      const t = (this.r.now() - f.startMs) / FADE_MS;
-      if (t >= 1) {
-        this.endFade();
-      } else {
-        // The old series layer over the new one at 1 − t, inside the plot; the next frame follows.
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(f.plot.x, f.plot.y, f.plot.width, f.plot.height);
-        ctx.clip();
-        ctx.globalAlpha = 1 - Math.max(0, t);
-        ctx.drawImage(f.canvas, 0, 0, this.cssW, this.cssH);
-        ctx.restore();
-        this.schedule();
-      }
-    }
     if (this.model === null) return;
     const bar = this.barPick();
     if (bar !== null) drawBarOverlay(ctx, bar, themeColours(this.theme), this.bar.overlay());

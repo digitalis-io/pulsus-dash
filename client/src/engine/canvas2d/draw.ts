@@ -109,6 +109,80 @@ export interface LayerInput {
    * is released to 0×0. Absent: each unmatched series is stroked at `dimmed` (no frame).
    */
   readonly scratch?: DimScratch | null;
+  /** The range morph's reveal (line, no selection); absent or null = none. */
+  readonly reveal?: LineReveal | null;
+}
+
+/**
+ * A line's reveal (the range morph): the new series are drawn left of `x` (CSS px; Infinity: all
+ * of them), with a glowing head at `x` while `head`; `prev`, the series drawn before, under them
+ * at `prevAlpha` (0: not drawn), with no area.
+ */
+export interface LineReveal {
+  readonly x: number;
+  readonly head: boolean;
+  readonly prev: readonly SeriesFrame[];
+  readonly prevAlpha: number;
+}
+
+/** The value of `s` at time `t`, linear between its neighbouring finite samples; NaN outside. */
+export function valueAt(s: SeriesFrame, t: number): number {
+  const k = lowerBound(s.timestamps, t);
+  const t1 = s.timestamps[k];
+  const v1 = s.values[k] ?? NaN;
+  if (t1 === t) return v1;
+  const t0 = s.timestamps[k - 1];
+  const v0 = s.values[k - 1] ?? NaN;
+  if (t0 === undefined || t1 === undefined || !Number.isFinite(v0) || !Number.isFinite(v1)) {
+    return NaN;
+  }
+  return v0 + ((v1 - v0) * (t - t0)) / (t1 - t0);
+}
+
+/** Head glow discs (outer to inner): radius CSS px and opacity. */
+const HEAD_GLOW: readonly (readonly [number, number])[] = [
+  [10, 0.1],
+  [6, 0.22],
+  [3.5, 0.55],
+  [2, 1],
+];
+/** The bright trail behind a reveal's head, CSS px. */
+const HEAD_TRAIL = 28;
+
+/** A reveal's glowing heads and bright trail over the new series, at `rv.x`. */
+function drawRevealHeads(
+  i: LayerInput,
+  shown: readonly SeriesFrame[],
+  plot: PlotRect,
+  y: (v: number) => number,
+  colourOf: (s: SeriesFrame) => string,
+  rv: LineReveal,
+): void {
+  const { ctx } = i;
+  const t = i.window.fromMs + ((rv.x - plot.x) / plot.width) * (i.window.toMs - i.window.fromMs);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(rv.x - HEAD_TRAIL, 0, HEAD_TRAIL, i.cssH);
+  ctx.clip();
+  // The trail: each series again, wider and translucent, just behind the head.
+  ctx.globalAlpha = 0.45;
+  for (const s of shown) {
+    const cols = lineColumns(s.timestamps, s.values, i.window, plot);
+    drawLineSeries(ctx, cols, plot, y, colourOf(s), size['chart-line'] + 1.5);
+  }
+  ctx.restore();
+  for (const s of shown) {
+    const v = valueAt(s, t);
+    if (!Number.isFinite(v)) continue;
+    const cy = y(v);
+    if (!(cy >= plot.y - 2 && cy <= plot.y + plot.height + 2)) continue;
+    for (const [r, a] of HEAD_GLOW) {
+      ctx.fillStyle = withAlpha(colourOf(s), a);
+      ctx.beginPath();
+      ctx.arc(rv.x, cy, r, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+  }
 }
 
 /** A scratch canvas and its context (ADR-0032). */
@@ -511,6 +585,31 @@ function lineModel(i: LayerInput, series: readonly SeriesFrame[]) {
   return { shown, stats, axis };
 }
 
+/** What `lineAutoDomain` reads: the line layer's inputs that decide its auto value domain. */
+export interface AutoDomainInput {
+  readonly spec: VisSpec;
+  readonly data: FrameData | null;
+  readonly cssW: number;
+  readonly cssH: number;
+  readonly events: readonly EventMarker[];
+}
+
+/**
+ * The auto value domain a line layer draws for these inputs (the range morph's value tween
+ * target, both engines); null for another kind, a pin, no data or no finite value.
+ */
+export function lineAutoDomain(a: AutoDomainInput): ValueRange | null {
+  const { spec, data } = a;
+  if (spec.kind !== 'line' || spec.valueRange !== undefined || data?.kind !== 'series') return null;
+  const stats = lineStats(data.series.slice(0, MAX_SERIES), data.fit);
+  if (stats.min === null || stats.max === null) return null;
+  const w = withThresholds(stats.min, stats.max, thresholdsOf(spec));
+  const height = layoutPlot('line', a.cssW, a.cssH, 0, eventBandOf('line', a.events)).height;
+  if (!(height > 0)) return null;
+  const vt = valueTicks(Math.min(0, w.min), w.max, height, LABEL_HEIGHT, tickBase(spec.unit));
+  return { min: vt.min, max: vt.max };
+}
+
 function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
   const { shown, stats, axis } = lineModel(i, series);
   const { plot, y, labels } = axis;
@@ -566,6 +665,26 @@ function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
   );
   if (matched === null) releaseScratch(i.scratch);
   const colourOf = (s: SeriesFrame): string => i.colours.series[seriesColourIndex(s)] ?? '';
+  // The range morph: the series drawn before under the new ones, which are drawn left of the
+  // sweep (with their area).
+  const rv = matched === null && i.reveal !== undefined && i.reveal !== null ? i.reveal : null;
+  if (rv !== null && rv.prevAlpha > 0) {
+    clipped(i, plot, () => {
+      i.ctx.globalAlpha = rv.prevAlpha;
+      for (const s of rv.prev.slice(0, MAX_SERIES)) {
+        const cols = lineColumns(s.timestamps, s.values, i.window, plot);
+        drawLineSeries(i.ctx, cols, plot, y, colourOf(s), size['chart-line']);
+      }
+      i.ctx.globalAlpha = 1;
+    });
+  }
+  const sweeping = rv !== null && rv.x < plot.x + plot.width;
+  if (sweeping) {
+    i.ctx.save();
+    i.ctx.beginPath();
+    i.ctx.rect(0, 0, Math.max(0, rv.x), i.cssH);
+    i.ctx.clip();
+  }
   drawAreas(i.ctx, i.spec, i.selection, shown, i.window, plot, axis.domain, colourOf);
   const sc = i.scratch;
   if (matched !== null && sc !== null && sc !== undefined) {
@@ -600,6 +719,10 @@ function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
       draw(s, colourOf(s), size['chart-line']);
     }
   });
+  if (sweeping) {
+    i.ctx.restore();
+    if (rv.head) drawRevealHeads(i, shown, plot, y, colourOf, rv);
+  }
   drawSelectionBand(i.ctx, i.colours, plot, i.window, i.selection, i.dpr ?? 1);
   const thresholdLabels = drawThresholds(i, plot, y, thresholdsOf(i.spec));
   const events = layoutEventLabels(i.ctx, plot, i.window, i.events ?? []);
