@@ -159,6 +159,9 @@ fn fs(i: AOut) -> @location(0) vec4<f32> {
     return i.colour;
   }
   let x = i.pos.x;
+  if (reveal_glow(x) < 0.0) {
+    discard;
+  }
   var k = i.classes & 3u;
   if (x >= i.bounds.x) {
     k = (i.classes >> 2u) & 3u;

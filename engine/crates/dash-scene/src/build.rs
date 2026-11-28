@@ -6,7 +6,7 @@
 //! C2c2: the selection tags the Line item with its emphasis and puts its band first in that item.
 
 use dash_axes::{PlotRect, VisKind, event_band, value_axis};
-use dash_marks::desc::{Area, DrawList, Emphasis, MarkItem};
+use dash_marks::desc::{Area, DrawList, Emphasis, MarkItem, Reveal};
 use dash_scales::Range64;
 use dash_scales::encode::{axis_map, choose_encoding, is_far};
 use dash_tokens::{ColourRole, colour, series_palette};
@@ -16,10 +16,11 @@ use dash_wire::Chunk;
 
 use crate::camera::{Camera, YRange, js_round};
 use crate::layer::{event_shapes, threshold_shapes, with_thresholds};
+use crate::reveal::{Phase, head_shapes, phase};
 use crate::selection::{emphasis, matched, selection_band};
 use crate::spec::VisSpec;
 use crate::summary::{FrameSummary, ValueAxisSummary};
-use crate::{FADE_MS, Size64, Viewport};
+use crate::{Size64, Viewport};
 
 /// The most lanes an instance can carry (16 bits).
 const MAX_LANES: u32 = 65_535;
@@ -216,7 +217,10 @@ pub fn build_frame(v: &Viewport) -> Built {
         baseline: (js_round(plot.y + plot.height) - 1.0) as f32,
     });
     let dpr = f64::from(v.dpr);
-    let line_of = |c: &Arc<Chunk>, emphasis: Option<Emphasis>, area: Option<Area>| {
+    let line_of = |c: &Arc<Chunk>,
+                   emphasis: Option<Emphasis>,
+                   area: Option<Area>,
+                   reveal: Option<Reveal>| {
         let n_shown = c.series.len().min(spec.max_series.min(MAX_LANES) as usize);
         choose_encoding(c.finite.map(Range64::from), axis.domain, plot.height * dpr).map(|enc| {
             let m = axis_map(&enc, axis.domain, plot.height);
@@ -237,33 +241,61 @@ pub fn build_frame(v: &Viewport) -> Built {
                 width_css: dash_tokens::size::CHART_LINE,
                 far: is_far(&enc, c.finite),
                 area,
+                reveal,
             }
         })
     };
     // A data crossfade (ADR-0039): the previous line under the new one, each composited at its
     // share of the 150 ms (the dim layer's compositing, every series unmatched); the axes, the
-    // summary and the hover are the new data's from the first frame.
-    let fade_t = v.fade.as_ref().and_then(|f| {
-        let t = ((f.now_ms - f.started_ms) / FADE_MS).clamp(0.0, 1.0);
-        (t < 1.0).then_some((f, t as f32))
-    });
+    // summary and the hover are the new data's from the first frame. The range morph's reveal
+    // first sweeps the new line (and its area) in over the previous one, with a glowing head on
+    // each series, then fades the previous one out under it.
+    let fade_p = v
+        .fade
+        .as_ref()
+        .and_then(|f| phase(f.now_ms - f.started_ms, f.sweep_ms).map(|p| (f, p)));
+    let mut heads = Vec::new();
     let faded = |c: &Arc<Chunk>, alpha: f32| {
         let n_shown = c.series.len().min(spec.max_series.min(MAX_LANES) as usize);
         let mut e = emphasis(vec![false; n_shown], v.theme);
         e.dimmed = alpha;
         Some(e)
     };
-    if let Some((f, t)) = fade_t {
-        // No shaded area during a fade: the two areas would add up.
-        list.items
-            .extend(line_of(&f.prev, faded(&f.prev, 1.0 - t), None));
-        list.items.extend(line_of(chunk, faded(chunk, t), None));
-    } else {
-        list.items.extend(line_of(
-            chunk,
-            matched(chunk, shown, &v.selection).map(|m| emphasis(m, v.theme)),
-            area_of(spec, shown, &v.selection, &None),
-        ));
+    let own = || matched(chunk, shown, &v.selection).map(|m| emphasis(m, v.theme));
+    let own_area = area_of(spec, shown, &v.selection, &None);
+    match fade_p {
+        Some((f, Phase::Sweep(e))) => {
+            // The previous line in full (no area), the new one left of the sweep.
+            let x = plot.x + e * plot.width;
+            list.items.extend(line_of(&f.prev, None, None, None));
+            let rv = Reveal {
+                x_css: x as f32,
+                head: true,
+            };
+            list.items.extend(line_of(chunk, own(), own_area, Some(rv)));
+            let t = window.lo + e * (window.hi - window.lo);
+            let pal = series_palette(v.theme);
+            let colours: Vec<_> = chunk.series[..shown]
+                .iter()
+                .map(|s| {
+                    pal[usize::from(dash_colour::series_colour_index(s.key_hash, &s.labels)) % 8]
+                })
+                .collect();
+            heads = head_shapes(chunk, &colours, &axis, &plot, x, t);
+        }
+        Some((f, Phase::Fade { t, after_sweep })) => {
+            let t = t as f32;
+            list.items
+                .extend(line_of(&f.prev, faded(&f.prev, 1.0 - t), None, None));
+            if after_sweep {
+                list.items.extend(line_of(chunk, own(), own_area, None));
+            } else {
+                // No shaded area during a crossfade alone: the two areas would add up.
+                list.items
+                    .extend(line_of(chunk, faded(chunk, t), None, None));
+            }
+        }
+        None => list.items.extend(line_of(chunk, own(), own_area, None)),
     }
     // The layer marks (plan #68 C2c1 §4.2, C2c2 §4.2): the selection band, thresholds, then events
     // (Canvas 2D's order), over the series and under the hover overlay; inside the plot by
@@ -273,6 +305,7 @@ pub fn build_frame(v: &Viewport) -> Built {
         .collect();
     shapes.extend(threshold_shapes(&axis, &spec.thresholds, v.theme));
     shapes.extend(event_shapes(&plot, window, &v.events, axis.manual, v.theme));
+    shapes.extend(heads);
     if !shapes.is_empty() {
         list.items.push(MarkItem::Overlay { shapes });
     }

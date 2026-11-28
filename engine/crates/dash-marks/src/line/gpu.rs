@@ -116,7 +116,8 @@ pub(super) struct PassU {
     pub(super) pad: [u32; 2],
 }
 
-/// The draw uniform (`line.wgsl` `View`, 288 bytes; plan #68 C2c2 appends the pass fields).
+/// The draw uniform (`line.wgsl` `View`, 304 bytes; plan #68 C2c2 appends the pass fields, the
+/// range morph the reveal).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 struct ViewU {
@@ -135,6 +136,9 @@ struct ViewU {
     use_colour: u32,
     area_alpha: f32,
     colour: [f32; 4],
+    /// The reveal's x and trail, device px (`passes::NO_REVEAL`: none).
+    reveal: [f32; 2],
+    pad: [f32; 2],
 }
 
 /// A buffer that grows on demand and is never shrunk (L3).
@@ -299,6 +303,7 @@ pub(super) struct LineRef<'a> {
     pub(super) far: bool,
     pub(super) emphasis: Option<&'a crate::desc::Emphasis>,
     pub(super) area: Option<crate::desc::Area>,
+    pub(super) reveal: Option<crate::desc::Reveal>,
 }
 
 impl<'a> LineRef<'a> {
@@ -318,6 +323,7 @@ impl<'a> LineRef<'a> {
                 far,
                 emphasis,
                 area,
+                reveal,
             } => Some(Self {
                 chunk,
                 series,
@@ -332,6 +338,7 @@ impl<'a> LineRef<'a> {
                 far: *far,
                 emphasis: emphasis.as_ref(),
                 area: *area,
+                reveal: *reveal,
             }),
             MarkItem::Guides { .. } | MarkItem::Overlay { .. } => None,
         }
@@ -590,6 +597,8 @@ impl Renderer {
             use_colour: u32::from(p.colour.is_some()),
             area_alpha: p.area_alpha,
             colour: p.colour.unwrap_or([0.0; 4]),
+            reveal: p.reveal,
+            pad: [0.0; 2],
         };
         ctx.queue
             .write_buffer(&self.view_buf, 0, bytemuck::bytes_of(&v));

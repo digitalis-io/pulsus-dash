@@ -25,6 +25,14 @@
  * shown; the engine's `hover` events are forwarded unless null follows null (Canvas 2D's rule),
  * and its `select` answers as `{source: 'pointer', item}`. `brush` and `commit` come from the
  * controller; `a11y` and `drawn` from the engine frame.
+ *
+ * The range morph (`controller/morph.ts`): `setTimeWindow(w, 'morph')` starts the controller's
+ * tweens; while they run, every animation frame (`requestFrame`) ticks them and writes one Camera
+ * record, so the engine redraws its resident data under the moving scale (no data is posted). It
+ * arms a reveal: the next line data within `REVEAL_ARM_MS` goes with `reveal` (the worker sweeps it
+ * in, then fades out the data drawn before). The value tween's auto domain is computed here from the
+ * frame's inputs (`lineAutoDomain`, the Canvas 2D layout the engine mirrors); while it runs the
+ * engine draws it as a manual range, so its `a11y` summaries are reported as auto.
  */
 import type {
   ChartFrame,
@@ -35,10 +43,13 @@ import type {
   FrameSelection,
   HoverEvent,
   ThemeName,
+  TimeMotion,
   TimeWindow,
   VisSpec,
 } from './api';
 import { defaultLatch } from './canvas2d/Canvas2DEngine';
+import { lineAutoDomain } from './canvas2d/draw';
+import { REVEAL_ARM_MS } from './controller/morph';
 import { FrameController } from './controller/controller';
 import type { ControllerDeps, Stage } from './controller/stage';
 import type { EngineFrame } from './wasm/frame';
@@ -59,13 +70,38 @@ export class ControlledFrame implements ChartFrame {
   private lastHover: HoverEvent | null = null;
   /** The last `setEvents` (ADR-0023): [] = none, and no label band. */
   private events: readonly EventMarker[] = [];
+  /** The inputs the morph's auto value domain reads. */
+  private spec: VisSpec | null = null;
+  private data: FrameData | null = null;
+  private cssW = 0;
+  private cssH = 0;
+  /** When a `morph` window change armed the next data's reveal; null: not armed. */
+  private armedAt: number | null = null;
+  /** When the last Camera record carrying the value tween was written (its a11y comes later). */
+  private morphSentAt = -Infinity;
+  /** The animation frame of the running morph; null: none. */
+  private animation: number | null = null;
+  private readonly now: () => number;
+  private readonly requestFrame: (cb: () => void) => number;
+  private readonly cancelFrame: (id: number) => void;
 
   constructor(
     canvas: HTMLCanvasElement,
     init: FrameInit,
     private readonly inner: EngineFrame,
-    deps: Partial<Omit<ControllerDeps, 'emit'>> & { defer?: (cb: () => void) => void } = {},
+    deps: Partial<Omit<ControllerDeps, 'emit'>> & {
+      defer?: (cb: () => void) => void;
+      requestFrame?: (cb: () => void) => number;
+      cancelFrame?: (id: number) => void;
+    } = {},
   ) {
+    this.now = deps.now ?? (() => performance.now());
+    this.requestFrame = deps.requestFrame ?? ((cb) => requestAnimationFrame(cb));
+    this.cancelFrame =
+      deps.cancelFrame ??
+      ((id) => {
+        cancelAnimationFrame(id);
+      });
     this.defer =
       deps.defer ??
       ((cb) => {
@@ -97,13 +133,23 @@ export class ControlledFrame implements ChartFrame {
         this.overlayDirty = true;
         this.schedule();
       },
+      autoDomain: () =>
+        this.spec === null
+          ? null
+          : lineAutoDomain({
+              spec: this.spec,
+              data: this.data,
+              cssW: this.cssW,
+              cssH: this.cssH,
+              events: this.events,
+            }),
     };
     this.controller = new FrameController(
       canvas,
       init,
       stage,
       {
-        now: deps.now ?? (() => performance.now()),
+        now: this.now,
         setTimer: deps.setTimer ?? ((cb, ms) => Number(setTimeout(cb, ms))),
         clearTimer:
           deps.clearTimer ??
@@ -122,7 +168,13 @@ export class ControlledFrame implements ChartFrame {
         if (s === null) this.controller.abortGesture();
       }),
       inner.on('a11y', (ev) => {
-        this.emit('a11y', ev);
+        // A summary of a value tween frame (written up to a few frames ago) is an auto axis.
+        const va = ev.valueAxis;
+        const morphed =
+          va !== null &&
+          va.manual &&
+          (this.controller.valueMorphing || this.now() - this.morphSentAt < 500);
+        this.emit('a11y', morphed ? { ...ev, valueAxis: { ...va, manual: false } } : ev);
       }),
       inner.on('drawn', (ev) => {
         this.emit('drawn', ev);
@@ -145,6 +197,7 @@ export class ControlledFrame implements ChartFrame {
     if (this.cameraDirty) {
       this.cameraDirty = false;
       const view = c.view;
+      if (c.valueMorphing) this.morphSentAt = this.now();
       if (view !== null) this.inner.setCamera({ view, value: c.valueView, band: c.bandHold });
     }
     if (this.overlayDirty) {
@@ -173,8 +226,22 @@ export class ControlledFrame implements ChartFrame {
     });
   }
 
+  /** While a tween runs: tick it and write its camera once per animation frame. */
+  private animate(): void {
+    if (this.disposed || this.animation !== null || !this.controller.animating) return;
+    this.animation = this.requestFrame(() => {
+      this.animation = null;
+      if (this.disposed) return;
+      this.controller.tick(this.now());
+      this.cameraDirty = true;
+      this.flush();
+      this.animate();
+    });
+  }
+
   setSpec(spec: VisSpec): void {
     if (this.disposed) return;
+    this.spec = spec;
     this.controller.setSpec(spec);
     this.controller.layoutChanged();
     this.flush();
@@ -183,15 +250,31 @@ export class ControlledFrame implements ChartFrame {
 
   setData(data: FrameData): void {
     if (this.disposed) return;
+    const prev = this.data;
+    this.data = data;
+    const armed = this.armedAt !== null && this.now() - this.armedAt < REVEAL_ARM_MS;
+    const line =
+      this.spec?.kind === 'line' &&
+      data.kind === 'series' &&
+      prev?.kind === 'series' &&
+      data.series !== prev.series;
+    const reveal = line && armed;
+    if (reveal) this.armedAt = null;
+    // New data for a morphed range: the auto value domain glides to it.
+    if (line && (armed || this.controller.animating)) this.controller.startValueMorph();
     this.controller.layoutChanged();
     this.flush();
-    this.inner.setData(data);
+    this.inner.setData(data, reveal);
+    this.animate();
   }
 
-  setTimeWindow(w: TimeWindow): void {
+  setTimeWindow(w: TimeWindow, motion: TimeMotion = 'cut'): void {
     if (this.disposed) return;
-    if (this.controller.setTimeWindow(w)) this.controller.layoutChanged();
+    const morph = motion === 'morph' && this.spec?.kind === 'line';
+    this.armedAt = morph ? this.now() : null;
+    if (this.controller.setTimeWindow(w, morph ? 'morph' : 'cut')) this.controller.layoutChanged();
     this.flush();
+    this.animate();
   }
 
   setTheme(t: ThemeName): void {
@@ -222,6 +305,8 @@ export class ControlledFrame implements ChartFrame {
 
   resize(cssWidth: number, cssHeight: number, dpr: number): void {
     if (this.disposed) return;
+    this.cssW = cssWidth;
+    this.cssH = cssHeight;
     this.controller.resize(cssWidth, cssHeight);
     this.controller.layoutChanged();
     this.flush();
@@ -255,6 +340,8 @@ export class ControlledFrame implements ChartFrame {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    if (this.animation !== null) this.cancelFrame(this.animation);
+    this.animation = null;
     this.controller.dispose();
     for (const off of this.offs.splice(0)) off();
     this.listeners.clear();

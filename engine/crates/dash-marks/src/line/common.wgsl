@@ -18,6 +18,9 @@ struct View {
   use_colour: u32,
   area_alpha: f32,
   colour: vec4<f32>,
+  // The range morph's reveal: (x, trail) in device px; x = f32 max: none; trail 0: no head.
+  reveal: vec2<f32>,
+  pad: vec2<f32>,
 };
 
 const ALL_LANES: u32 = 0xFFFFFFFFu;
@@ -39,6 +42,18 @@ fn device(x: f32, y: f32, z: f32) -> vec2<f32> {
 
 fn to_clip(p: vec2<f32>) -> vec4<f32> {
   return vec4<f32>(p.x / view.device_px.x * 2.0 - 1.0, 1.0 - p.y / view.device_px.y * 2.0, 0.0, 1.0);
+}
+
+/// The reveal at device x: < 0 right of the sweep (not drawn), else the head's glow 0..1.
+fn reveal_glow(x: f32) -> f32 {
+  let behind = view.reveal.x - x;
+  if (behind < 0.0) {
+    return -1.0;
+  }
+  if (view.reveal.y <= 0.0) {
+    return 0.0;
+  }
+  return clamp(1.0 - behind / view.reveal.y, 0.0, 1.0);
 }
 
 fn clipped_u(code: u32) -> f32 {

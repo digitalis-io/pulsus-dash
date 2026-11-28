@@ -6,6 +6,7 @@ mod build;
 pub mod camera;
 pub mod hover;
 pub mod layer;
+pub mod reveal;
 pub mod selection;
 mod spec;
 mod summary;
@@ -69,6 +70,9 @@ pub struct Fade {
     pub prev_fit: Option<Range64>,
     pub started_ms: f64,
     pub now_ms: f64,
+    /// The range morph: the new data sweeps in over this long before the fade; 0 = the fade
+    /// alone ([`reveal::REVEAL_MS`] for a reveal).
+    pub sweep_ms: f64,
 }
 
 /// The crossfade's length, ms (T02-007).

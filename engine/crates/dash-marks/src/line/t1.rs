@@ -158,7 +158,7 @@ impl Renderer {
         };
         let batches = self.batches(ctx, all);
         let single = batches.len() == 1;
-        let passes = plan(line);
+        let passes = plan(line, f.list.dpr);
         let c: &Compute = c;
         for (pi, p) in passes.iter().enumerate() {
             if p.kind == PassKind::A3 {
@@ -233,7 +233,7 @@ impl Renderer {
             HEADER_BYTES,
             &mut self.counters,
         );
-        let passes = plan(line);
+        let passes = plan(line, f.list.dpr);
         let mut enc = ctx.device.create_command_encoder(&Default::default());
         Self::p1_p3(&mut enc, c, &pass_bg, &data_bg, series, n);
         Self::p4_p5(&mut enc, c, &pass_bg, &data_bg, series, n);

@@ -112,7 +112,7 @@ describe('RoutingEngine (D-ROUTE)', () => {
       none,
       { method: 'setSpec', args: [LINE_B] },
       none,
-      { method: 'setData', args: [D] },
+      { method: 'setData', args: [D, false] },
       camera,
       none,
       camera,

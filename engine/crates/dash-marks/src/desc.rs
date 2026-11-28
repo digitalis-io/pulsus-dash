@@ -57,6 +57,8 @@ pub enum MarkItem {
         far: bool,
         /// The gradient area under the line's joins (ADR-0036); None = no area.
         area: Option<Area>,
+        /// The range morph's reveal: strokes and area only left of a sweep; None = all of it.
+        reveal: Option<Reveal>,
     },
     /// The overlay (plan #68 C2b §3.2): crosshair, hover dots and box band, drawn last, unclipped,
     /// in CSS px.
@@ -83,6 +85,18 @@ pub struct Area {
     /// `opacity.chart-area` ÷ the series shown (1–4).
     pub alpha_top: f32,
 }
+
+/// A Line item's reveal (the range morph): the item is drawn only left of `x_css`; with `head`, the
+/// strokes brighten over the last [`REVEAL_TRAIL_CSS`] before it (the glowing leading edge).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Reveal {
+    /// CSS px of the canvas.
+    pub x_css: f32,
+    pub head: bool,
+}
+
+/// The bright trail behind a reveal's head, CSS px (Canvas 2D's `HEAD_TRAIL`).
+pub const REVEAL_TRAIL_CSS: f32 = 28.0;
 
 /// One overlay shape, CSS px.
 #[derive(Clone, Copy, Debug, PartialEq)]

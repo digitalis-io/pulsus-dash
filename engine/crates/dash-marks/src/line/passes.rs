@@ -81,6 +81,16 @@ pub(super) struct Pass {
     pub(super) dimmed: f32,
     /// The area pass: its top alpha (ADR-0036); 0 otherwise.
     pub(super) area_alpha: f32,
+    /// The range morph's reveal: (x, trail) in device px; x = `f32::MAX`: none; trail 0: no head.
+    pub(super) reveal: [f32; 2],
+}
+
+/// No reveal: everything is drawn.
+pub(super) const NO_REVEAL: [f32; 2] = [f32::MAX, 0.0];
+
+/// An emphasis draws its own passes: a series matched, or (a crossfade) every series dimmed.
+pub(super) fn effective(e: &crate::desc::Emphasis) -> bool {
+    e.matched.iter().any(|m| *m) || e.dimmed < 1.0
 }
 
 impl Pass {
@@ -95,15 +105,32 @@ impl Pass {
             target: Target::Frame,
             dimmed: 1.0,
             area_alpha: 0.0,
+            reveal: NO_REVEAL,
         }
     }
 }
 
 /// The passes of `line` (§3.3): one without an emphasis (or with no series matched), else A1, A2,
 /// A3, then B_r and C_r for each matched series in shown order.
-pub(super) fn plan(line: &LineRef) -> Vec<Pass> {
+pub(super) fn plan(line: &LineRef, dpr: f32) -> Vec<Pass> {
+    let reveal = line.reveal.map_or(NO_REVEAL, |r| {
+        let trail = if r.head {
+            crate::desc::REVEAL_TRAIL_CSS * dpr
+        } else {
+            0.0
+        };
+        [r.x_css * dpr, trail]
+    });
+    let mut out = plan_passes(line);
+    for p in &mut out {
+        p.reveal = reveal;
+    }
+    out
+}
+
+fn plan_passes(line: &LineRef) -> Vec<Pass> {
     let w = line.width_css;
-    let Some(e) = line.emphasis.filter(|e| e.matched.iter().any(|m| *m)) else {
+    let Some(e) = line.emphasis.filter(|e| effective(e)) else {
         // ADR-0036: the area (with the guides under it) before the line, which then draws no
         // guides.
         return match line.area {
@@ -131,6 +158,7 @@ pub(super) fn plan(line: &LineRef) -> Vec<Pass> {
         target,
         dimmed: 1.0,
         area_alpha: 0.0,
+        reveal: NO_REVEAL,
     };
     let mut out = vec![
         lines(PassKind::A1, NO_LANE, true, Target::Frame),
@@ -294,9 +322,10 @@ impl Renderer {
     /// The dim layer for `list` at the target's `size`: kept, made (again at a new size), or
     /// released when no Line item of the list has an emphasis.
     pub(super) fn prepare_dim(&mut self, ctx: &GpuContext, list: &DrawList, size: (u32, u32)) {
-        let wanted = list.items.iter().any(|i| {
-            matches!(i, MarkItem::Line { emphasis: Some(e), .. } if e.matched.iter().any(|m| *m))
-        });
+        let wanted = list
+            .items
+            .iter()
+            .any(|i| matches!(i, MarkItem::Line { emphasis: Some(e), .. } if effective(e)));
         if !wanted {
             self.dim = None;
             return;
@@ -441,7 +470,7 @@ impl Renderer {
                 far,
             })
         };
-        let passes = plan(line);
+        let passes = plan(line, f.list.dpr);
         let mut first = Some(run(0..max));
         let all = g + first.as_ref().map_or(0, |d| d.total);
         self.size_instances(ctx, all);

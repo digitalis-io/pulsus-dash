@@ -72,7 +72,8 @@ export interface OverlayState {
 /** An engine frame (plan #68 C2a2 §3.2): `ControlledFrame` drives its camera. */
 export interface EngineFrame {
   setSpec(s: VisSpec): void;
-  setData(d: FrameData): void;
+  /** `reveal` (the range morph): the data sweeps in over the data drawn before. */
+  setData(d: FrameData, reveal?: boolean): void;
   setTheme(t: ThemeName): void;
   setEvents(e: readonly EventMarker[]): void;
   setSelection(s: FrameSelection | null): void;
@@ -245,7 +246,7 @@ export class WasmFrame implements EngineFrame {
    * The data (plan #68 D2 §4.2): a series array registered against a chunk of this worker's epoch
    * goes by reference (`data-chunk`); anything else by value, as before.
    */
-  setData(data: FrameData): void {
+  setData(data: FrameData, reveal = false): void {
     if (this.disposed) return;
     // The fit first (#304 §A.3), when it changed: the build that takes the data reads it.
     const fit = data.kind === 'series' ? data.fit : undefined;
@@ -257,6 +258,7 @@ export class WasmFrame implements EngineFrame {
       this.post({ t: 'fit', id: this.id, fromMs: from, toMs: to });
     }
     const fade = data.kind === 'series' && data.transition === 'crossfade';
+    const sweep = reveal && data.kind === 'series';
     const ref = data.kind === 'series' ? refOf(data.series) : undefined;
     if (ref !== undefined && this.epoch !== 0 && ref.epoch === this.epoch) {
       this.byRef = { chunk: ref.chunk, data };
@@ -267,6 +269,7 @@ export class WasmFrame implements EngineFrame {
         chunk: ref.chunk,
         epoch: ref.epoch,
         ...(fade ? { crossfade: true as const } : {}),
+        ...(sweep ? { reveal: true as const } : {}),
       });
       return;
     }
@@ -276,6 +279,7 @@ export class WasmFrame implements EngineFrame {
       id: this.id,
       series: series(data),
       ...(fade ? { crossfade: true as const } : {}),
+      ...(sweep ? { reveal: true as const } : {}),
     });
   }
 

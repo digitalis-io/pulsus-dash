@@ -401,6 +401,7 @@ pub fn line_list(
         items.push(MarkItem::Line {
             far: is_far(&enc, chunk.finite),
             area: None,
+            reveal: None,
             series: 0..s,
             window,
             n: plot[2].floor() as u32,
