@@ -568,6 +568,7 @@ export const messages = {
   'explore.table.caption': 'Series. Choose a series to show it alone; choose it again to show all.',
   'explore.table.series': 'Series',
   'explore.table.last': 'Last',
+  'explore.table.lastAt': 'Value at {time}',
   'explore.table.max': 'Max',
   'explore.table.mean': 'Mean',
   'explore.table.more': 'Showing the first {shown} of {total} series',
