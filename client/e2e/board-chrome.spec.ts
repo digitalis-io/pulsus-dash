@@ -85,4 +85,26 @@ test.describe('e2e:board-chrome', () => {
       expect(await css(panel(page, title), 'border-top-color'), title).not.toBe(TRANSPARENT);
     }
   });
+
+  // #287: the line legend showed its header but clipped its rows (the 40 % cap resolved against
+  // the legend's own auto track, so the legend scrolled its table under the header). Every drawn
+  // series has a row that is on screen: the topmost element at its centre is inside it.
+  test('the b-1 line legend shows a row per series', async ({ page }) => {
+    await open(page, '/t/demo/board/b-1');
+    const legend = panel(page, 'Request rate').locator('[data-panel-legend="table"]');
+    const rows = legend.locator('tbody tr');
+    await expect(rows).toHaveCount(3);
+    for (let i = 0; i < 3; i++) {
+      const row = rows.nth(i);
+      await expect(row).toContainText(`stub_metric{series="${String(i)}"}`);
+      const shown = await row.evaluate((e) => {
+        const r = e.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return hit !== null && e.contains(hit);
+      });
+      expect(shown, `row ${String(i)} is on screen`).toBe(true);
+      const values = (await row.locator('td').allInnerTexts()).slice(-3);
+      for (const v of values) expect(v.trim()).toMatch(/^\d/);
+    }
+  });
 });
