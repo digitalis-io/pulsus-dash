@@ -205,7 +205,7 @@ describe('ChartFrame engine recovery (T03 §9.2)', () => {
     expectRetired(canvases[0]);
     expect(canvases[0]).toBe(original);
     expect(canvases[1]?.dataset['engine']).toBe('wasm-webgpu');
-    expect(b.inner.frames[1]?.last('setData')).toEqual([DATA]);
+    expect(b.inner.frames[1]?.last('setData')).toEqual([DATA, false]);
     expect(b.inner.frames[1]?.last('resize')).toEqual([900, 240, globalThis.devicePixelRatio]);
     expect(host().querySelector('[data-engine-notice]')?.textContent).toBe(NOTICE);
 

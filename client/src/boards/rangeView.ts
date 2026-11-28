@@ -8,6 +8,7 @@
 import { bucketOf, type Run } from '../data/buckets';
 import { identityKey, type RangeIdentity, type RangeView } from '../data/rangeStore';
 import { promGrid } from '../data/step';
+import { clampToNow } from '../state/clampToNow';
 import type { TimeWindow } from '../engine/api';
 
 /** `@ start()` / `@ end()` make a value depend on the request window: not stitchable. */
@@ -89,7 +90,9 @@ export interface LadderLevel {
 
 /**
  * The 3× and 9× levels: spans of k·W centred on the window's centre at `promGrid(span, widthPx)`'s
- * step; a level whose step is the view's or the previous level's is skipped.
+ * step, ending no later than the clock anchor (`clampToNow`: the width past it goes to the past,
+ * nothing past now is prefetched); a level whose step is the view's or the previous level's is
+ * skipped.
  */
 export function ladderOf(v: RangeView, widthPx: number): readonly LadderLevel[] {
   const c = (v.grid.startMs + v.grid.endMs) / 2;
@@ -97,7 +100,8 @@ export function ladderOf(v: RangeView, widthPx: number): readonly LadderLevel[] 
   let prev = v.id.stepMs;
   for (const factor of [3, 9] as const) {
     const half = (factor * v.windowMs) / 2;
-    const g = promGrid(c - half, c + half, widthPx);
+    const [lo, hi] = clampToNow(c - half, c + half, Math.max(v.anchorMs, v.grid.endMs));
+    const g = promGrid(lo, hi, widthPx);
     if (g === null || g.stepMs === v.id.stepMs || g.stepMs === prev) continue;
     prev = g.stepMs;
     out.push({ factor, stepMs: g.stepMs, run: runOf(g.startMs, g.endMs, g.stepMs) });

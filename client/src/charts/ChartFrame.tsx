@@ -70,6 +70,7 @@ import { cx } from '../kit/cx';
 import { Tooltip } from '../kit/Tooltip';
 import { printTimeExpr } from '../state/timeExpr';
 import { useTimeZone } from '../state/timeZone';
+import { clampToNow } from '../state/clampToNow';
 import { useTimeContext } from '../state/useTimeContext';
 import { size, space } from '../styles/tokens';
 import { useResolvedTheme } from '../theme/useResolvedTheme';
@@ -494,6 +495,8 @@ export function ChartFrame({
     };
     const offs = [
       frame.on('a11y', (s) => {
+        // The drawn window (e2e: the range morph's intermediate frames).
+        host.dataset['view'] = `${String(s.fromMs)}:${String(s.toMs)}`;
         setSummary(s);
         latest.current.onSummary?.(s);
       }),
@@ -524,11 +527,18 @@ export function ChartFrame({
       frame.on('commit', (c) => {
         const l = latest.current;
         // A time move is one push, as the brush (T03-016); every chart on the page follows it.
+        // Zooming out or panning forward never moves the end past now (clampToNow): the frame
+        // morphs back to the clamped window.
         if (c.window !== null) {
+          const [from, to] = clampToNow(
+            c.window.fromMs,
+            c.window.toMs,
+            Math.max(Date.now(), l.toMs),
+          );
           l.dispatch({
             type: 'setRange',
-            from: printTimeExpr({ kind: 'absolute', ms: c.window.fromMs }),
-            to: printTimeExpr({ kind: 'absolute', ms: c.window.toMs }),
+            from: printTimeExpr({ kind: 'absolute', ms: from }),
+            to: printTimeExpr({ kind: 'absolute', ms: to }),
           });
         }
         // A time-only commit (`value === null`) leaves the pin as it is.
@@ -603,6 +613,7 @@ export function ChartFrame({
       frame.dispose();
       canvas.remove();
       delete host.dataset['frameId'];
+      delete host.dataset['view'];
       frameRef.current = null;
       canvasRef.current = null;
       setDrawnTo(false, false);
@@ -622,7 +633,8 @@ export function ChartFrame({
     frameRef.current?.setData(frameData);
   }, [frameData]);
   useEffect(() => {
-    frameRef.current?.setTimeWindow({ fromMs, toMs });
+    // The range morph: the camera glides to the new window; under reduced motion it cuts.
+    frameRef.current?.setTimeWindow({ fromMs, toMs }, reducedMotion() ? 'cut' : 'morph');
   }, [fromMs, toMs]);
   useEffect(() => {
     frameRef.current?.setTheme(theme);
