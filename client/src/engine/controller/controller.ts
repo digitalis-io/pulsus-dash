@@ -182,7 +182,7 @@ export class FrameController {
     const from = this.morphY !== null ? this.valueRange : (this.host.model()?.valueDomain ?? null);
     const to = this.host.autoDomain?.() ?? null;
     if (from === null || to === null || sameRange(from, to)) return;
-    this.morphY = new RangeTween(from, this.deps.now());
+    this.morphY = new RangeTween(from);
     this.valueRange = from;
   }
 
@@ -259,7 +259,7 @@ export class FrameController {
     const target = spanOf(win);
     const from = this.viewSpan;
     if (motion === 'morph' && g === null && from !== null && this.spec?.kind === 'line') {
-      this.morphX = SpanTween.of(from, target, this.deps.now());
+      this.morphX = SpanTween.of(from, target);
       if (this.morphX === null) this.viewSpan = target;
       this.startValueMorph();
     } else {

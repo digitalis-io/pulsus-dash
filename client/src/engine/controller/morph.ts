@@ -86,22 +86,28 @@ export function lerpRange(a: ValueRange, b: ValueRange, e: number): ValueRange {
   return { min: a.min + (b.min - a.min) * e, max: a.max + (b.max - a.max) * e };
 }
 
-/** A tween of a time span: from the span on screen when it started to its target. */
+/**
+ * A tween of a time span: from the span on screen when it started to its target. Its clock starts
+ * at its first frame (`at`), so a slow first frame (the render that changed the range) never eats
+ * into the motion.
+ */
 export class SpanTween {
+  private startMs = NaN;
+
   private constructor(
     readonly from: Span,
     readonly to: Span,
-    readonly startMs: number,
   ) {}
 
-  /** A tween from `from` to `to` starting at `now`; null when they are equal. */
-  static of(from: Span, to: Span, now: number): SpanTween | null {
+  /** A tween from `from` to `to`; null when they are equal. */
+  static of(from: Span, to: Span): SpanTween | null {
     if (from.lo === to.lo && from.hi === to.hi) return null;
-    return new SpanTween(from, to, now);
+    return new SpanTween(from, to);
   }
 
-  /** The span at `now`, and whether the tween has ended. */
+  /** The span at `now`, and whether the tween has ended; the first call starts the clock. */
   at(now: number): { readonly span: Span; readonly done: boolean } {
+    if (Number.isNaN(this.startMs)) this.startMs = now;
     const x = (now - this.startMs) / MORPH_MS;
     if (x >= 1) return { span: this.to, done: true };
     return { span: lerpSpan(this.from, this.to, smooth(Math.max(0, x))), done: false };
@@ -113,12 +119,13 @@ export class SpanTween {
  * of the frame's current inputs, read each frame (it moves as data arrives).
  */
 export class RangeTween {
-  constructor(
-    readonly from: ValueRange,
-    readonly startMs: number,
-  ) {}
+  private startMs = NaN;
 
+  constructor(readonly from: ValueRange) {}
+
+  /** The range at `now` toward `to`, and whether the tween has ended; the first call starts it. */
   at(now: number, to: ValueRange): { readonly range: ValueRange; readonly done: boolean } {
+    if (Number.isNaN(this.startMs)) this.startMs = now;
     const x = (now - this.startMs) / MORPH_MS;
     if (x >= 1) return { range: to, done: true };
     return { range: lerpRange(this.from, to, smooth(Math.max(0, x))), done: false };

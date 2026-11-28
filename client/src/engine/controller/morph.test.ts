@@ -44,8 +44,9 @@ describe('range morph interpolation', () => {
   });
 
   it('span tween', () => {
-    expect(SpanTween.of(a, { ...a }, 0)).toBeNull();
-    const t = SpanTween.of(a, b, 1_000);
+    expect(SpanTween.of(a, { ...a })).toBeNull();
+    const t = SpanTween.of(a, b);
+    // The clock starts at the first frame.
     expect(t?.at(1_000).span).toEqual(a);
     const mid = t?.at(1_000 + MORPH_MS / 2);
     expect(mid?.done).toBe(false);

@@ -83,6 +83,8 @@ describe('range morph, engine frame', () => {
     const { f, inner, step, pending } = setup();
     f.setTimeWindow(W1, 'morph');
     expect(inner.cameras.at(-1)?.view).toEqual({ lo: W0.fromMs, hi: W0.toMs });
+    // The first animation frame starts the clock.
+    step(16);
     step(MORPH_MS / 2);
     const mid = inner.cameras.at(-1)?.view;
     expect(mid?.lo).toBeGreaterThan(W0.fromMs);

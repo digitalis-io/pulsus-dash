@@ -69,9 +69,23 @@ describe('range morph, Canvas 2D', () => {
     expect(h.queued()).toBe(0);
   });
 
+  it('a slow first frame', () => {
+    const h = start();
+    h.frame.setTimeWindow(W1, 'morph');
+    // The render that changed the range took 300 ms: the tween starts at its first frame.
+    h.advance(300);
+    h.flush();
+    expect(win(h)).toEqual(W0);
+    h.advance(MORPH_MS / 2);
+    h.flush();
+    expect(win(h).fromMs).toBeGreaterThan(W0.fromMs);
+    expect(win(h).fromMs).toBeLessThan(W1.fromMs);
+  });
+
   it('retarget mid-tween', () => {
     const h = start();
     h.frame.setTimeWindow(W1, 'morph');
+    h.flush();
     h.advance(MORPH_MS / 2);
     h.flush();
     const mid = win(h);
@@ -104,6 +118,7 @@ describe('range morph, Canvas 2D', () => {
     const before = h.a11y.at(-1)?.valueAxis?.max ?? NaN;
     h.frame.setData(flat(100));
     h.frame.setTimeWindow(W1, 'morph');
+    h.flush();
     h.advance(MORPH_MS / 2);
     h.flush();
     const mid = h.a11y.at(-1)?.valueAxis;
@@ -120,10 +135,12 @@ describe('range morph, Canvas 2D', () => {
   it('reveal clip 2d', () => {
     const h = start();
     h.frame.setTimeWindow(W1, 'morph');
+    h.flush();
     h.advance(MORPH_MS);
     h.flush();
     const plot = h.a11y.at(-1)?.plot ?? { x: NaN, width: NaN };
-    h.frame.setData(flat(12));
+    // New arrays, the same values: no value tween, so the heads stay inside the plot.
+    h.frame.setData(flat(10));
     h.advance(REVEAL_MS / 2);
     h.layer().clearOps();
     h.flush();
