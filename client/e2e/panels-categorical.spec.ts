@@ -382,8 +382,11 @@ test.describe('panels-categorical (fake)', () => {
       await hoverBar(page, p1, 0, 120);
       await expect(tooltip(p1)).toContainText('Values are reduced over');
 
-      await p1.getByRole('button', { name: 'Panel menu: P1' }).click();
-      await page.getByRole('menuitem', { name: 'Show baseline ghost' }).click();
+      // By keyboard: the open 720 px Inspector (#317) floats over the panel's menu button.
+      await p1.getByRole('button', { name: 'Panel menu: P1' }).focus();
+      await page.keyboard.press('Enter');
+      await page.getByRole('menuitem', { name: 'Show baseline ghost' }).focus();
+      await page.keyboard.press('Enter');
       await expect
         .poll(() => sent.filter((r) => r.from === FROM - DAY && r.to === TO - DAY).length)
         .toBe(1);
@@ -494,14 +497,24 @@ test.describe('panels-categorical (fake)', () => {
     await clickBar(page, p1, 1, 50);
     await expect(frameIn(p1)).toHaveAttribute('data-selection-keys', aKey);
     await page.mouse.move(0, 0);
-    let now = await probes(p1, values);
-    expect(near(now[0] ?? [0, 0, 0], load[0] ?? [0, 0, 0])).toBe(false);
+    // Polled: the bars ease to their selection state (#318).
+    await expect
+      .poll(async () => near((await probes(p1, values))[0] ?? [0, 0, 0], load[0] ?? [0, 0, 0]))
+      .toBe(false);
 
-    await p2.getByRole('button', { name: /^Select .*region="us"/ }).click();
+    // By keyboard: the open 720 px Inspector (#317) floats over P2.
+    await p2.getByRole('button', { name: /^Select .*region="us"/ }).focus();
+    await page.keyboard.press('Enter');
     await expect(frameIn(p1)).toHaveAttribute('data-selection-keys', bKey);
-    now = await probes(p1, values);
-    expect(near(now[1] ?? [0, 0, 0], load[1] ?? [0, 0, 0])).toBe(false);
-    expect(near(now[0] ?? [0, 0, 0], load[0] ?? [0, 0, 0])).toBe(true);
+    await expect
+      .poll(async () => {
+        const now = await probes(p1, values);
+        return [
+          near(now[1] ?? [0, 0, 0], load[1] ?? [0, 0, 0]),
+          near(now[0] ?? [0, 0, 0], load[0] ?? [0, 0, 0]),
+        ];
+      })
+      .toEqual([false, true]);
 
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
