@@ -6,9 +6,18 @@
   --tooltip-sheen: color-mix(in oklab, var(--text) 10%, transparent);
 }
 
+/* The light theme's ink, read at the root before the tooltip swaps its text colours. */
+:global(:root[data-theme='light']) {
+  --tooltip-ink: var(--text);
+}
+
 :global(:root[data-theme='light']) .tooltip {
-  --tooltip-surface: color-mix(in oklab, var(--surface-1) 96%, var(--accent));
-  --tooltip-sheen: color-mix(in oklab, var(--surface-1) 90%, transparent);
+  --tooltip-surface: color-mix(in oklab, var(--tooltip-ink) 94%, var(--accent));
+  --tooltip-sheen: color-mix(in oklab, var(--surface-1) 14%, transparent);
+  --text: var(--surface-1);
+  --text-muted: color-mix(in oklab, var(--surface-2) 72%, var(--border-field));
+
+  border-color: transparent;
 }
 
 .tooltip {
