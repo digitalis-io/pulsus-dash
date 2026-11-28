@@ -171,10 +171,13 @@ test.describe('e2e:board-variables (fake)', () => {
     await dialog
       .getByRole('textbox', { name: 'Values query' })
       .fill('label_values(vars_uptime, instance)');
-    await dialog.getByRole('checkbox', { name: 'Several values' }).check();
-    await dialog.getByRole('checkbox', { name: 'Include All' }).check();
+    await dialog.getByText('Several values', { exact: true }).click();
+    await expect(dialog.getByRole('checkbox', { name: 'Several values' })).toBeChecked();
+    await dialog.getByText('Include All', { exact: true }).click();
+    await expect(dialog.getByRole('checkbox', { name: 'Include All' })).toBeChecked();
     await dialog.getByRole('textbox', { name: 'All value' }).fill('.+');
-    await dialog.getByRole('checkbox', { name: 'Default to All' }).check();
+    await dialog.getByText('Default to All', { exact: true }).click();
+    await expect(dialog.getByRole('checkbox', { name: 'Default to All' })).toBeChecked();
     const preview = dialog.getByRole('region', { name: 'Value preview' });
     await expect(preview.getByText('n1', { exact: true })).toBeVisible();
     await dialog.getByRole('button', { name: 'Done' }).click();
