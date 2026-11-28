@@ -22,9 +22,17 @@ afterEach(() => {
 
 describe('unit:zoom-origin', () => {
   it('a press notes its origin element: a log row from its text, a chart point, a control', () => {
-    document.body.innerHTML = `
-      <div data-log-row data-zoom-origin id="row"><span id="msg">GET /</span></div>
-      <div data-zoom-point id="chart"><canvas id="c"></canvas><button id="b">x</button></div>`;
+    const el = (tag: string, id: string, attrs: string[] = []): HTMLElement => {
+      const e = document.createElement(tag);
+      e.id = id;
+      for (const a of attrs) e.setAttribute(a, '');
+      return e;
+    };
+    const rowEl = el('div', 'row', ['data-log-row', 'data-zoom-origin']);
+    rowEl.append(el('span', 'msg'));
+    const chartEl = el('div', 'chart', ['data-zoom-point']);
+    chartEl.append(el('canvas', 'c'), el('button', 'b'));
+    document.body.append(rowEl, chartEl);
     const row = document.getElementById('row');
     const msg = document.getElementById('msg');
     msg?.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 5, clientY: 6 }));
