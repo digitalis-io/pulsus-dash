@@ -357,6 +357,13 @@ and at least four scrapes. It was `max(4 × step, step + S, 4 × S)`, which aver
 over 4 min and hid short peaks. The log routes keep #62's grid (`pulsusdb.LogGrid`, the first of
 1 s … 1 d at least range / CSS px) until a log-step change of their own.
 
+*v1, two points per CSS px.* Boards and Explore ask `PromGrid` for 2 × CSS px points (the client's
+`sampleWidthPx`; the coarse pass a quarter of that, range / (CSS px / 2)) and send the step as
+`step_ms`, checked by `PromGridStep`; `PromGrid` and its fixture are unchanged, and `width_px`
+alone still gives one point per px. At one per px a quarter-width panel over 6 h got 60 s and a
+75 s rate window, which averaged bursts shorter than a minute away; at two it gets 30 s. The
+renderers keep each pixel column's min and max, so the extra points cost no peak.
+
 **Level-split refine.** At 2 d, the level caps the chart at 240 points across 1 600 px. When the
 viewport is **focused** and budget allows, the fine pass splits the range into chunks that each fall
 under the next switch point (for 2 d: 4 × 12 h, each read at 60 s with a 2 m step, 1 440 points). It
