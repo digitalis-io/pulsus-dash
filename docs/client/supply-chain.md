@@ -302,9 +302,10 @@ entry, `src/widgets/text/TextMarkdown.tsx`, which `bundle-budgets.json` lists in
 Both are under the 120 000-byte lazy-chunk budget, and the `BoardPage` chunk holds no Markdown
 module (`markdown-in-route`). `unit:sanitise-bundle` still builds its probe
 (`scripts/__fixtures__/sanitise-probe/`): a lazy import of `classifyUrl`, `findIframes`,
-`convertImportedText` and `renderMarkdown` with this project's alias and React external, at most
-**100 000** bytes (97 077 with the renderer, which also brings in the i18n catalogue; in the app
-the catalogue is already in the main bundle). A second probe that extends `node:stream`'s
+`convertImportedText` and `renderMarkdown` with this project's alias, React and the i18n
+catalogue external, at most **100 000** bytes (88 786 with the renderer). The catalogue is
+external because in the app it is already in the main bundle, under the `initialJs` budget; until
+#300 the probe counted it (99 961 bytes just before). A second probe that extends `node:stream`'s
 `Transform`, as `SAXParser` does, must give a `forbidden-module` finding, which proves Vite's
 browser-external id is caught.
 
