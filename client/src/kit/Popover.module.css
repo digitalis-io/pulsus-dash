@@ -1,6 +1,8 @@
 /* Popovers, menus and listboxes (#282, VL-017 as amended): the menu material where the browser can
    blur, opaque surface-1 otherwise and under reduced transparency or forced colours; elevation 2;
-   it scales and fades open from its trigger, in the dialog zoom's curve, and back on close. */
+   it zooms open from the pressed trigger (FLIP: `--zoom-*`, set by `Popover` from `zoomOrigin`;
+   else a small scale about the trigger's anchor point), in the dialog zoom's curve but quicker
+   (`motion.pop-*`), and closes back into it. */
 .popover {
   min-width: var(--size-sidebar-collapsed);
   max-width: calc(100vw - var(--space-6));
@@ -11,7 +13,7 @@
   background: var(--surface-1);
   box-shadow: var(--elevation-2);
   color: var(--text);
-  transform-origin: var(--trigger-anchor-point);
+  transform-origin: var(--zoom-transform-origin, var(--trigger-anchor-point));
 }
 
 /* The material where the browser can blur (VL-017 as amended, #282). A browser without the
@@ -52,7 +54,11 @@
 @keyframes enter {
   from {
     opacity: 0;
-    transform: scale(0.92);
+    transform: translate(var(--zoom-x, 0), var(--zoom-y, 0)) scale(var(--zoom-scale, 0.92));
+  }
+
+  40% {
+    opacity: 1;
   }
 
   to {
@@ -67,8 +73,12 @@
     transform: none;
   }
 
+  60% {
+    opacity: 1;
+  }
+
   to {
     opacity: 0;
-    transform: scale(0.96);
+    transform: translate(var(--zoom-x, 0), var(--zoom-y, 0)) scale(var(--zoom-scale, 0.96));
   }
 }

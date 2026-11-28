@@ -100,8 +100,12 @@ export function ladderOf(v: RangeView, widthPx: number): readonly LadderLevel[] 
   let prev = v.id.stepMs;
   for (const factor of [3, 9] as const) {
     const half = (factor * v.windowMs) / 2;
-    const [lo, hi] = clampToNow(c - half, c + half, Math.max(v.anchorMs, v.grid.endMs));
-    const g = promGrid(lo, hi, widthPx);
+    const w = clampToNow(
+      { fromMs: c - half, toMs: c + half },
+      v.grid.endMs,
+      Math.max(v.anchorMs, v.grid.endMs),
+    );
+    const g = promGrid(w.fromMs, w.toMs, widthPx);
     if (g === null || g.stepMs === v.id.stepMs || g.stepMs === prev) continue;
     prev = g.stepMs;
     out.push({ factor, stepMs: g.stepMs, run: runOf(g.startMs, g.endMs, g.stepMs) });

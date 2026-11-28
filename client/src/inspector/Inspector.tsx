@@ -2,12 +2,14 @@
  * The Inspector sheet (T25-003, T25-008, T25-011, T25-013, T25-015, T25 §4.8; plan #192 §4.4, plan
  * #234 Part 4 §4.2): a floating translucent sheet over the content column that never reflows it.
  * Its sections are fixed, in order: header, value, details, labels, members (if any), pivots, query
- * and actions. The sheet opens with a 200 ms fade and slide; a new view (`viewKey`: a new target, a
- * push or a pop) crossfades its content over 150 ms (the outgoing layer is inert); a close fades
- * out over 150 ms. Under reduced motion nothing animates, and every change is instant. With a
+ * and actions. The sheet zooms open from the pressed log row or chart point (#282, `zoom`) over
+ * `motion.zoom-open`; a new view (`viewKey`: a new target, a push or a pop) crossfades its content
+ * over 150 ms (the outgoing layer is inert); a close shrinks back into the origin while it is on
+ * screen, else fades, over `motion.zoom-close` (200 ms). Under reduced motion nothing animates, and every change is instant. With a
  * navigation stack the header shows "Back to ‹previous›" and the path. It collapses to a 40 px tab.
  */
 import {
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -22,6 +24,7 @@ import { formatClockMs } from '../i18n/format';
 import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
 import { Icon, type IconName } from '../kit/Icon';
+import { placeZoom, zoomRect, type ZoomOrigin } from '../kit/zoomOrigin';
 import { useTimeZone } from '../state/timeZone';
 import { StateEncoding } from '../theme/stateEncoding';
 import styles from './Inspector.module.css';
@@ -39,6 +42,8 @@ import type { InspectorModel, NavView, Pivot } from './types';
 
 /** The crossfade and the close (T25 §4.4): `motion.fast`. */
 const FADE_MS = 150;
+/** The close (#282): `motion.zoom-close`. */
+const CLOSE_MS = 200;
 /** "Couldn't copy" shows this long (T25-015). */
 const COPY_FAILED_MS = 4_000;
 
@@ -52,6 +57,8 @@ export interface InspectorProps {
   readonly scope: string;
   /** +1 per inspect. */
   readonly seq: number;
+  /** The open request's zoom origin (#282); null: the sheet fades. */
+  readonly zoom: ZoomOrigin | null;
   /**
    * The shown view's identity (T25 §4.8): it keys the content and the layers, and a change within
    * one `seq` (a push or a pop) focuses the heading.
@@ -148,6 +155,7 @@ export function Inspector({
   model,
   scope,
   seq,
+  zoom,
   viewKey,
   focusHeading,
   nav,
@@ -184,11 +192,43 @@ export function Inspector({
     if (!closing) return;
     const id = setTimeout(() => {
       setLayers((l) => (l.closing ? noLayers(l.scope) : l));
-    }, FADE_MS);
+    }, CLOSE_MS);
     return () => {
       clearTimeout(id);
     };
   }, [closing]);
+
+  // The zoom (#282): an open starts from the request's origin; a close ends in the last open's
+  // origin while it is on screen, else it fades (no `data-zoom-close`).
+  const sheetRef = useRef<HTMLElement | null>(null);
+  const setSheet = useCallback(
+    (el: HTMLElement | null) => {
+      sheetRef.current = el;
+      if (typeof ref === 'function') ref(el);
+      else if (ref !== undefined && ref !== null) ref.current = el;
+    },
+    [ref],
+  );
+  const lastZoom = useRef<ZoomOrigin | null>(null);
+  useLayoutEffect(() => {
+    if (zoom !== null) lastZoom.current = zoom;
+  }, [zoom]);
+  const sheetOpen = next.current !== null && !closing;
+  useLayoutEffect(() => {
+    const el = sheetRef.current;
+    if (el === null) return;
+    if (sheetOpen) {
+      placeZoom(el, zoomRect(zoom));
+      el.removeAttribute('data-zoom-close');
+      return;
+    }
+    if (closing) {
+      if (placeZoom(el, zoomRect(lastZoom.current))) el.setAttribute('data-zoom-close', '');
+      else el.removeAttribute('data-zoom-close');
+    }
+    // The open's origin is read once per open, not per new target.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sheetOpen, closing]);
 
   // A keyboard open focuses the heading, also from the collapsed tab (T25-008).
   useLayoutEffect(() => {
@@ -223,7 +263,7 @@ export function Inspector({
 
   return (
     <aside
-      ref={ref}
+      ref={setSheet}
       className={cx(styles['sheet'])}
       aria-labelledby={collapsed ? undefined : headingId}
       aria-label={collapsed ? current.model.heading : undefined}

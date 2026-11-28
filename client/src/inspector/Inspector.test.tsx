@@ -185,7 +185,7 @@ describe('unit:inspector-crossfade', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close Inspector' }));
     expect(document.querySelector('[data-inspector][data-closing]')).not.toBeNull();
     act(() => {
-      vi.advanceTimersByTime(149);
+      vi.advanceTimersByTime(199);
     });
     expect(document.querySelector('[data-inspector]')).not.toBeNull();
     act(() => {
@@ -331,5 +331,54 @@ describe('unit:inspector-viewkey', () => {
     h.inspect(titled('Q'));
     expect(layers()).toHaveLength(1);
     expect(layers()[0]?.textContent).toContain('Q');
+  });
+});
+
+describe('unit:inspector-zoom (#282)', () => {
+  function sized(): () => void {
+    const w = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
+    const h = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+      configurable: true,
+      get: () => 400,
+    });
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+      configurable: true,
+      get: () => 600,
+    });
+    return () => {
+      if (w !== undefined) Object.defineProperty(HTMLElement.prototype, 'offsetWidth', w);
+      if (h !== undefined) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', h);
+    };
+  }
+
+  it('opens from the origin row and shrinks back into it; an origin gone fades', () => {
+    vi.useFakeTimers();
+    const motion = stubReducedMotion(false);
+    const unsize = sized();
+    restore = () => {
+      motion();
+      unsize();
+    };
+    const row = document.createElement('div');
+    row.getBoundingClientRect = () => new DOMRect(20, 300, 200, 18);
+    document.body.append(row);
+    const h = renderHost();
+    h.inspect(titled('A', { zoom: { el: row, point: null } }));
+    const aside = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-inspector]');
+    expect(aside()?.style.getPropertyValue('--zoom-scale')).toBe('0.040');
+    expect(aside()?.style.getPropertyValue('--zoom-x')).not.toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'Close Inspector' }));
+    expect(aside()).toHaveAttribute('data-zoom-close');
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(aside()).toBeNull();
+
+    h.inspect(titled('B', { zoom: { el: row, point: null } }));
+    row.remove();
+    fireEvent.click(screen.getByRole('button', { name: 'Close Inspector' }));
+    expect(aside()).toHaveAttribute('data-closing');
+    expect(aside()).not.toHaveAttribute('data-zoom-close');
   });
 });
