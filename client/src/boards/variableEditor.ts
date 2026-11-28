@@ -105,7 +105,7 @@ export function duplicateVariable(vs: readonly BoardVariable[], i: number): Boar
   const label =
     v.label === ''
       ? ''
-      : Array.from(t('variables.editor.copyLabel', { label: v.label }))
+      : Array.from(t('panel.copyTitle', { title: v.label }))
           .slice(0, MAX_LABEL)
           .join('');
   return [...vs.slice(0, i + 1), { ...v, name, label }, ...vs.slice(i + 1)];

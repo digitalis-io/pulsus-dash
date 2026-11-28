@@ -42,9 +42,9 @@ export async function variablesEditor(s: Script, url: string): Promise<void> {
   await pick('button "PromQL Query language"', 1);
   await pick('button "LogQL Query language"', 0);
   await pick('button "As listed Sort"', 4);
-  await pick('button "Numeric, descending Sort"', 0);
-  await pick('button "On board load Refresh"', 1);
-  await pick('button "On time range change Refresh"', 0);
+  await pick('button "9 to 0 Sort"', 0);
+  await pick('button "On load Refresh"', 1);
+  await pick('button "On time change Refresh"', 0);
   // The choice keys: All brings the All value and Default to All.
   await s.on('checkbox "Several values"', 'Space');
   await s.on('checkbox "Include All"', 'Space');

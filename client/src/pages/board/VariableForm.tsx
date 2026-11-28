@@ -29,25 +29,25 @@ import { TextField } from '../../kit/TextField';
 import styles from './BoardVariables.module.css';
 
 const KINDS: readonly SelectOption<VariableKind>[] = [
-  { id: 'query', label: t('variables.editor.kind.query') },
-  { id: 'custom', label: t('variables.editor.kind.custom') },
-  { id: 'constant', label: t('variables.editor.kind.constant') },
+  { id: 'query', label: t('editor.query') },
+  { id: 'custom', label: t('varEditor.kind.custom') },
+  { id: 'constant', label: t('varEditor.kind.constant') },
 ];
 const LANGS: readonly SelectOption<QueryLang>[] = [
   { id: 'promql', label: t('editor.lang.promql') },
   { id: 'logql', label: t('editor.lang.logql') },
 ];
 const SORTS: readonly SelectOption<VariableSort>[] = [
-  { id: 'none', label: t('variables.editor.sort.none') },
-  { id: 'alphaAsc', label: t('variables.editor.sort.alphaAsc') },
-  { id: 'alphaDesc', label: t('variables.editor.sort.alphaDesc') },
-  { id: 'numAsc', label: t('variables.editor.sort.numAsc') },
-  { id: 'numDesc', label: t('variables.editor.sort.numDesc') },
+  { id: 'none', label: t('varEditor.sort.none') },
+  { id: 'alphaAsc', label: t('varEditor.sort.alphaAsc') },
+  { id: 'alphaDesc', label: t('varEditor.sort.alphaDesc') },
+  { id: 'numAsc', label: t('varEditor.sort.numAsc') },
+  { id: 'numDesc', label: t('varEditor.sort.numDesc') },
 ];
 type Refresh = NonNullable<BoardVariable['refresh']>;
 const REFRESH: readonly SelectOption<Refresh>[] = [
-  { id: 'load', label: t('variables.editor.refresh.load') },
-  { id: 'timeChange', label: t('variables.editor.refresh.timeChange') },
+  { id: 'load', label: t('varEditor.refresh.load') },
+  { id: 'timeChange', label: t('varEditor.refresh.timeChange') },
 ];
 
 /**
@@ -114,7 +114,7 @@ export function VariableForm({
     <div className={cx(styles['form'])}>
       <div className={cx(styles['row'])}>
         <TextField
-          label={t('variables.editor.name')}
+          label={t('boards.name')}
           value={v.name}
           mono
           autoComplete="off"
@@ -126,7 +126,7 @@ export function VariableForm({
           }}
         />
         <TextField
-          label={t('variables.editor.label')}
+          label={t('filters.label')}
           value={v.label}
           autoComplete="off"
           error={err('label')}
@@ -135,7 +135,7 @@ export function VariableForm({
           }}
         />
         <Select
-          label={t('variables.editor.kind')}
+          label={t('varEditor.kind')}
           value={v.kind}
           options={KINDS}
           error={err('kind')}
@@ -147,7 +147,7 @@ export function VariableForm({
       {query !== null && (
         <div className={cx(styles['row'], styles['queryRow'])}>
           <Select
-            label={t('variables.editor.lang')}
+            label={t('editor.lang')}
             value={query.lang}
             options={LANGS}
             onChange={(lang) => {
@@ -155,12 +155,12 @@ export function VariableForm({
             }}
           />
           <TextField
-            label={t('variables.editor.query')}
+            label={t('varEditor.query')}
             value={query.text}
             mono
             autoComplete="off"
             spellCheck="false"
-            placeholder={t('variables.editor.queryHint')}
+            placeholder={t('varEditor.queryHint')}
             error={err('query')}
             onChange={(text) => {
               onChange({ ...v, query: { ...query, text } });
@@ -170,10 +170,9 @@ export function VariableForm({
       )}
       {v.kind === 'custom' && (
         <LinesField
-          label={t('variables.editor.values')}
+          label={t('varEditor.values')}
           values={v.values ?? []}
           error={err('values')}
-          placeholder={t('variables.editor.valuesHint')}
           onChange={(values) => {
             onChange({ ...v, values });
           }}
@@ -181,7 +180,7 @@ export function VariableForm({
       )}
       {constant && (
         <TextField
-          label={t('variables.editor.value')}
+          label={t('filters.value')}
           value={v.values?.[0] ?? ''}
           mono
           autoComplete="off"
@@ -200,7 +199,7 @@ export function VariableForm({
                 onChange(withMulti(v, on));
               }}
             >
-              {t('variables.editor.multi')}
+              {t('varEditor.multi')}
             </Checkbox>
             <Checkbox
               isSelected={v.includeAll === true}
@@ -208,7 +207,7 @@ export function VariableForm({
                 onChange(withIncludeAll(v, on));
               }}
             >
-              {t('variables.editor.includeAll')}
+              {t('varEditor.includeAll')}
             </Checkbox>
             {v.includeAll === true && (
               <Checkbox
@@ -217,7 +216,7 @@ export function VariableForm({
                   onChange(withKey(v, 'default', encodeDefault({ all: on, values: [] })));
                 }}
               >
-                {t('variables.editor.defaultAll')}
+                {t('varEditor.defaultAll')}
               </Checkbox>
             )}
           </div>
@@ -231,12 +230,11 @@ export function VariableForm({
           )}
           {v.includeAll === true && (
             <TextField
-              label={t('variables.editor.allValue')}
+              label={t('varEditor.allValue')}
               value={v.allValue ?? ''}
               mono
               autoComplete="off"
               spellCheck="false"
-              placeholder={t('variables.editor.allValueHint')}
               error={err('allValue')}
               onChange={(x) => {
                 onChange(withKey(v, 'allValue', x === '' ? undefined : x));
@@ -247,19 +245,17 @@ export function VariableForm({
             err('default') !== null && <p className={cx(styles['error'])}>{err('default')}</p>
           ) : v.multi === true ? (
             <LinesField
-              label={t('variables.editor.default')}
+              label={t('varEditor.default')}
               values={dflt.values}
               error={err('default')}
-              placeholder={t('variables.editor.defaultHint')}
               onChange={setDefault}
             />
           ) : (
             <TextField
-              label={t('variables.editor.default')}
+              label={t('varEditor.default')}
               value={dflt.values[0] ?? ''}
               mono
               autoComplete="off"
-              placeholder={t('variables.editor.defaultHint')}
               error={err('default')}
               onChange={(x) => {
                 setDefault(x === '' ? [] : [x]);
@@ -268,7 +264,7 @@ export function VariableForm({
           )}
           <div className={cx(styles['row'])}>
             <Select
-              label={t('variables.editor.sort')}
+              label={t('editor.options.sort')}
               value={v.sort ?? 'none'}
               options={SORTS}
               error={err('sort')}
@@ -278,7 +274,7 @@ export function VariableForm({
             />
             {v.kind === 'query' && (
               <Select
-                label={t('variables.editor.refresh')}
+                label={t('varEditor.refresh')}
                 value={v.refresh ?? 'load'}
                 options={REFRESH}
                 error={err('refresh')}

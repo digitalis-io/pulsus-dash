@@ -52,7 +52,7 @@ export function BoardVariablesButton(p: BoardVariablesButtonProps): ReactElement
           setOpen(true);
         }}
       >
-        {n > 0 ? t('variables.editor.triggerCount', { n }) : t('variables.editor.trigger')}
+        {n > 0 ? t('varEditor.triggerCount', { n }) : t('varEditor.trigger')}
       </Button>
       {open && (
         <BoardVariablesDialog
@@ -114,7 +114,7 @@ function BoardVariablesDialog(p: DialogProps): ReactElement {
     const r = moveVariable(vs, from, to);
     if ('refused' in r) {
       const user = vs.find((v) => v.name === r.refused);
-      const text = t('variables.editor.moveRefused', {
+      const text = t('varEditor.moveRefused', {
         name: user === undefined ? r.refused : displayName(user),
       });
       // Read out by the refusal's own live region.
@@ -126,7 +126,7 @@ function BoardVariablesDialog(p: DialogProps): ReactElement {
     setRefusal('');
     focusNext.current = `[data-variable-row="${String(item.id)}"]`;
     say(
-      t('variables.editor.moved', {
+      t('varEditor.moved', {
         name: displayName(item.v),
         n: to + 1,
         total: items.length,
@@ -159,7 +159,7 @@ function BoardVariablesDialog(p: DialogProps): ReactElement {
     setRefusal('');
     focusNext.current =
       next === undefined ? '[data-variable-add]' : `[data-variable-row="${String(next.id)}"]`;
-    say(t('variables.editor.deleted', { name: displayName(current.v) }));
+    say(t('varEditor.deleted', { name: displayName(current.v) }));
   };
   const full = items.length >= MAX_VARIABLES;
   const here = problems.fields[index];
@@ -167,7 +167,7 @@ function BoardVariablesDialog(p: DialogProps): ReactElement {
 
   return (
     <ModalDialog
-      title={t('variables.editor.title')}
+      title={t('varEditor.title')}
       isOpen
       size="editor"
       onOpenChange={(open) => {
@@ -177,9 +177,9 @@ function BoardVariablesDialog(p: DialogProps): ReactElement {
       <div ref={rootRef} className={cx(styles['body'])}>
         <div className={cx(styles['side'])}>
           {items.length === 0 ? (
-            <p className={cx(styles['none'])}>{t('variables.editor.none')}</p>
+            <p className={cx(styles['none'])}>{t('varEditor.none')}</p>
           ) : (
-            <ul aria-label={t('variables.editor.list')} className={cx(styles['list'])}>
+            <ul aria-label={t('varEditor.trigger')} className={cx(styles['list'])}>
               {items.map((item, i) => (
                 <li key={item.id}>
                   <Button
@@ -217,15 +217,15 @@ function BoardVariablesDialog(p: DialogProps): ReactElement {
           <div className={cx(styles['actions'])}>
             <Button onPress={add} isDisabled={full} data-variable-add="">
               <Icon name="plus" />
-              {t('variables.editor.add')}
+              {t('varEditor.add')}
             </Button>
             <Button onPress={duplicate} isDisabled={current === undefined || full}>
               <Icon name="copy" />
-              {t('variables.editor.duplicate')}
+              {t('panel.duplicate')}
             </Button>
             <Button onPress={remove} isDisabled={current === undefined}>
               <Icon name="x" />
-              {t('variables.editor.delete')}
+              {t('boards.delete')}
             </Button>
             <Button
               onPress={() => {
@@ -233,7 +233,7 @@ function BoardVariablesDialog(p: DialogProps): ReactElement {
               }}
               isDisabled={current === undefined || index === 0}
             >
-              {t('variables.editor.moveUp')}
+              {t('varEditor.moveUp')}
             </Button>
             <Button
               onPress={() => {
@@ -241,7 +241,7 @@ function BoardVariablesDialog(p: DialogProps): ReactElement {
               }}
               isDisabled={current === undefined || index === items.length - 1}
             >
-              {t('variables.editor.moveDown')}
+              {t('varEditor.moveDown')}
             </Button>
           </div>
           <p aria-live="polite" className={cx(styles['error'])}>
@@ -278,11 +278,11 @@ function BoardVariablesDialog(p: DialogProps): ReactElement {
         {announcer.text}
       </p>
       <p id={badId} hidden>
-        {t('variables.editor.problems')}
+        {t('varEditor.problems')}
       </p>
       <div className={cx(styles['footer'])}>
         <Button variant="primary" slot="close">
-          {t('variables.editor.done')}
+          {t('editor.close')}
         </Button>
       </div>
     </ModalDialog>

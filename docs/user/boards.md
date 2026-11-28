@@ -824,8 +824,8 @@ On the right is the selected variable's form. Only the fields its kind takes are
 | **Several values** | Query, Custom | The chip takes several values (a query then needs `=~`) |
 | **Include All** and **All value** | Query, Custom | Offer **All**, sent as the **All value** regex; empty sends `.*` |
 | **Default to All** and **Default** | Query, Custom | What the board shows with no choice in the address: All, or the values you type (one per line with **Several values**). Empty: the first listed value. For a Custom variable each default must be one of its values. Type values as they are: a value starting with `$` is stored escaped |
-| **Sort** | Query, Custom | **As listed**, **A to Z**, **Z to A**, **Numeric, ascending** or **Numeric, descending** |
-| **Refresh** | Query | **On board load** (the list is read once per visit) or **On time range change** |
+| **Sort** | Query, Custom | **As listed**, **A to Z**, **Z to A**, **0 to 9** or **9 to 0** (numbers first, then the other values A to Z) |
+| **Refresh** | Query | **On load** (the list is read once per visit) or **On time change** (read again when the time range changes) |
 
 Each problem shows under its field as you type, with the same text a save would give: for example
 "Uses a later variable" under **Values query**, "Invalid default" under **Default** when a Custom
@@ -837,13 +837,13 @@ list is read from the server for the board's current time window, with the value
 variables have now, a moment after you stop typing. It shows the number of values and the first
 50, "Waiting for ‹label›" when an earlier variable it uses has no value, and the server's message
 when the server refuses the query. A query that does not read as `label_values(…)` is not sent:
-"Fix the query to see its values".
+"Fix the query to preview it".
 
 **Done**, Escape or a click outside closes the dialog and puts the variables into the board's
 changes; focus goes back to **Variables**. **Save** saves them as a new version, and **Discard**
 throws them away with the other changes. A board whose variables have a problem cannot be saved:
-the status line says "Fix the board variables to save: open Variables", and the dialog shows each
-problem under its field. Renaming a variable does not change the queries that use it.
+the status line says "Fix the variables to save", and **Variables** shows each problem under its
+field. Renaming a variable does not change the queries that use it.
 
 ### Unsaved changes
 

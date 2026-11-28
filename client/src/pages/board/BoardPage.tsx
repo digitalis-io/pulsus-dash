@@ -740,7 +740,7 @@ function BoardEditor({
           {saveFieldMessage(s.draft, f)}
         </p>
       ))}
-      {variablesInvalid && <p className={cx(styles['status'])}>{t('variables.editor.invalid')}</p>}
+      {variablesInvalid && <p className={cx(styles['status'])}>{t('varEditor.invalid')}</p>}
       <p aria-live="polite" className={cx(styles['live'])} data-board-live="">
         {s.announce}
       </p>

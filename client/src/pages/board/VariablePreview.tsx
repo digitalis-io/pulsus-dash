@@ -17,7 +17,7 @@ import styles from './BoardVariables.module.css';
 
 /** The settle time of an edit before the preview reads it. */
 export const PREVIEW_SETTLE_MS = 300;
-/** At most this many values are listed; the rest are a count. */
+/** At most this many values are listed; the count above gives the rest. */
 const SHOWN = 50;
 
 export interface VariablePreviewProps {
@@ -80,7 +80,7 @@ export function VariablePreview(p: VariablePreviewProps): ReactElement {
   } else if (stale) {
     body = <p className={cx(styles['previewNote'])}>{t('variables.loading')}</p>;
   } else if (!ready) {
-    body = <p className={cx(styles['previewNote'])}>{t('variables.editor.previewFix')}</p>;
+    body = <p className={cx(styles['previewNote'])}>{t('varEditor.previewFix')}</p>;
   } else {
     const state = states.get(target.name);
     const list = lists.get(target.name);
@@ -102,24 +102,18 @@ export function VariablePreview(p: VariablePreviewProps): ReactElement {
       body = <p className={cx(styles['previewNote'])}>{t('variables.none')}</p>;
     } else {
       const n = list.values.length;
-      const more = n - SHOWN;
       body = (
         <>
           <p className={cx(styles['previewNote'])}>
             {list.truncated
-              ? t('variables.editor.previewTruncated', { n })
-              : t('variables.editor.previewCount', { n })}
+              ? t('varEditor.previewTruncated', { n })
+              : t('varEditor.previewCount', { n })}
           </p>
           <ul className={cx(styles['previewList'])}>
             {list.values.slice(0, SHOWN).map((v) => (
               <li key={v}>{v}</li>
             ))}
           </ul>
-          {more > 0 && (
-            <p className={cx(styles['previewNote'])}>
-              {t('variables.editor.previewMore', { n: more })}
-            </p>
-          )}
         </>
       );
     }
@@ -127,7 +121,7 @@ export function VariablePreview(p: VariablePreviewProps): ReactElement {
   return (
     <section aria-labelledby={headingId} className={cx(styles['preview'])}>
       <h3 id={headingId} className={cx(styles['previewTitle'])}>
-        {t('variables.editor.preview')}
+        {t('varEditor.preview')}
       </h3>
       {body}
     </section>
