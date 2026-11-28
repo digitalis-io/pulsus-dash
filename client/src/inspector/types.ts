@@ -6,6 +6,7 @@
 import type { LogLevel } from '../data/logFrame';
 import type { CategoryRow, Mark } from '../data/frames';
 import type { FrameSelection, TimeWindow, Unit } from '../engine/api';
+import type { ZoomOrigin } from '../kit/zoomOrigin';
 import type { BoardFilter } from '../state/boardParams';
 import type { ContextSearch } from '../state/contextSearch';
 import type { State } from '../theme/stateEncoding';
@@ -103,6 +104,11 @@ export interface InspectRequest {
   readonly selection: Selection;
   readonly source: 'pointer' | 'keyboard';
   readonly returnFocus: HTMLElement | null;
+  /**
+   * What the sheet zooms open from and closes back into (#282): the pressed log row or chart point.
+   * Omitted: the host reads the last press (`lastZoomOrigin`); null: none (the sheet fades).
+   */
+  readonly zoom?: ZoomOrigin | null;
 }
 
 export type PivotId = 'explore' | 'logs' | 'traces' | 'profiles' | 'entity' | 'labelFilter';

@@ -61,13 +61,13 @@ import type {
 } from '../engine/api';
 import { ChartUnsupportedError } from '../engine/canvas2d/Canvas2DEngine';
 import { ChartEngineContext } from '../engine/index';
+import { formatTime } from '../i18n/format';
 import { t } from '../i18n/t';
 import { useSelection } from '../inspector/host';
 import type { InspectorTarget } from '../inspector/types';
 import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
 import { Tooltip } from '../kit/Tooltip';
-import { printTimeExpr } from '../state/timeExpr';
 import { useTimeZone } from '../state/timeZone';
 import { useTimeContext } from '../state/useTimeContext';
 import { size, space } from '../styles/tokens';
@@ -87,7 +87,9 @@ import {
   valueUnit,
 } from './chartText';
 import { geoTooltip, hoverItemOf, statTarget, targetOf } from './inspectTarget';
+import { namedHover, seriesNames } from '../vis/legendFormat';
 import { useAreaAllowed } from './useAreaAllowed';
+import { useReadout } from './readout';
 
 /** The geomap tooltip's offset from the pointer, CSS px. */
 const GEO_TIP_GAP = 12;
@@ -140,6 +142,13 @@ export interface ChartFrameProps {
   readonly onSummary?: (s: FrameSummary) => void;
   /** `geo`: the host div is the map's plot surface and key target (T24 §5.14); default `chart`. */
   readonly surface?: 'chart' | 'geo';
+  /** Each crosshair hover and its end (null): the legend shows the hovered values. */
+  readonly onHover?: (h: HoverEvent | null) => void;
+  /**
+   * The panel's legend name template (#204): the tooltip, the crosshair text and the Inspector
+   * name each series by it; absent or null = the full label set.
+   */
+  readonly legendFormat?: string | null;
 }
 
 interface HoverState {
@@ -269,7 +278,9 @@ export function ChartFrame({
   markLines,
   onFrame,
   onSummary,
+  onHover,
   surface = 'chart',
+  legendFormat = null,
 }: ChartFrameProps) {
   const engine = useContext(ChartEngineContext);
   const { window: win, dispatch } = useTimeContext();
@@ -280,6 +291,8 @@ export function ChartFrame({
     () => (issue === null ? data : emptyFrameData(spec)),
     [issue, data, spec],
   );
+  // The shown series names by key (#204); null without a template.
+  const names = useMemo(() => seriesNames(frameData, legendFormat), [frameData, legendFormat]);
   const { fromMs, toMs } = win;
   const isStat = spec.kind === 'stat';
   // A bar chart has no crosshair: its bars report `mark` and `pick` (ADR-0028).
@@ -311,6 +324,7 @@ export function ChartFrame({
   const sliderRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
+  const pillRef = useRef<HTMLDivElement>(null);
   const resetRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<EngineFrame | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -320,6 +334,7 @@ export function ChartFrame({
     engineSpec,
     pinKey,
     frameData,
+    names,
     fromMs,
     toMs,
     theme,
@@ -331,6 +346,7 @@ export function ChartFrame({
     onPick,
     onFrame,
     onSummary,
+    onHover,
   });
   useLayoutEffect(() => {
     latest.current = {
@@ -338,6 +354,7 @@ export function ChartFrame({
       engineSpec,
       pinKey,
       frameData,
+      names,
       fromMs,
       toMs,
       theme,
@@ -349,6 +366,7 @@ export function ChartFrame({
       onPick,
       onFrame,
       onSummary,
+      onHover,
     };
   });
   // The page selection (T25-006): every frame draws it, the source included.
@@ -357,7 +375,12 @@ export function ChartFrame({
   const selectedKeys = useMemo(() => new Set(selection?.keys ?? []), [selection]);
 
   const [summary, setSummary] = useState<FrameSummary | null>(null);
-  const [{ hover, selected }, setHoverState] = useState<HoverState>({ hover: null, selected: 0 });
+  const [{ hover: engineHover, selected }, setHoverState] = useState<HoverState>({
+    hover: null,
+    selected: 0,
+  });
+  // The engines name rows by their full label sets; the legend name template renames them (#204).
+  const hover = useMemo(() => namedHover(engineHover, names), [engineHover, names]);
   const [mark, setMark] = useState<MarkEvent | null>(null);
   const markRef = useRef<HTMLDivElement>(null);
   const geoTipRef = useRef<HTMLDivElement>(null);
@@ -438,6 +461,8 @@ export function ChartFrame({
       }),
       frame.on('hover', (h) => {
         setHoverState({ hover: h, selected: 0 });
+        // The legend gets the rows by their display names (#204), as the card shows them.
+        latest.current.onHover?.(namedHover(h, latest.current.names));
       }),
       frame.on('mark', (m) => {
         setMark(m);
@@ -454,21 +479,13 @@ export function ChartFrame({
           d({ type: 'zoom', dir: 'out' });
           return;
         }
-        d({
-          type: 'setRange',
-          from: printTimeExpr({ kind: 'absolute', ms: b.fromMs }),
-          to: printTimeExpr({ kind: 'absolute', ms: b.toMs }),
-        });
+        d({ type: 'chartWindow', fromMs: b.fromMs, toMs: b.toMs });
       }),
       frame.on('commit', (c) => {
         const l = latest.current;
         // A time move is one push, as the brush (T03-016); every chart on the page follows it.
         if (c.window !== null) {
-          l.dispatch({
-            type: 'setRange',
-            from: printTimeExpr({ kind: 'absolute', ms: c.window.fromMs }),
-            to: printTimeExpr({ kind: 'absolute', ms: c.window.toMs }),
-          });
+          l.dispatch({ type: 'chartWindow', fromMs: c.window.fromMs, toMs: c.window.toMs });
         }
         // A time-only commit (`value === null`) leaves the pin as it is.
         if (c.value !== null) setPin(c.value === 'auto' ? null : { key: l.pinKey, range: c.value });
@@ -482,7 +499,7 @@ export function ChartFrame({
         }
         // A geomap mark returns focus to the map's surface (T24-092).
         const back = e.item.kind === 'geo' ? hostRef.current : sliderRef.current;
-        l.onInspect?.(targetOf(l.spec, l.frameData, e.item), e.source, back);
+        l.onInspect?.(targetOf(l.spec, l.frameData, e.item, l.names), e.source, back);
       }),
       frame.on('drawn', (d) => {
         // A draw at a superseded size leaves the progress up.
@@ -536,6 +553,7 @@ export function ChartFrame({
 
     return () => {
       latest.current.onFrame?.(null);
+      latest.current.onHover?.(null);
       for (const off of offs) off();
       ro.disconnect();
       mql?.removeEventListener('change', onDpr);
@@ -587,14 +605,23 @@ export function ChartFrame({
     else canvasRef.current?.removeAttribute('aria-describedby');
   }, [spec, summary, tz, engine, isStat, isBar, isGeo, barListId]);
 
-  // Tooltip beside the crosshair, flipped left at the host's right edge (CSSOM, T18-004).
+  // The readout card outside the panel, never over the plot (CSSOM, T18-004).
+  useReadout(tooltipRef, hostRef, isGeo ? null : hover, summary?.plot ?? null, [
+    hover,
+    summary,
+    selected,
+    isGeo,
+  ]);
+
+  // The hovered time's pill on the time axis under the crosshair, kept inside the plot's width.
   useLayoutEffect(() => {
-    const tip = tooltipRef.current;
-    const host = hostRef.current;
-    if (tip === null || host === null || hover === null) return;
-    const left = tooltipLeft(hover.xCss, tip.offsetWidth, host.clientWidth);
-    tip.style.translate = `${px(left)} ${px(summary?.plot.y ?? 0)}`;
-  }, [hover, summary, selected]);
+    const pill = pillRef.current;
+    if (pill === null || hover === null || summary === null) return;
+    const p = summary.plot;
+    const half = pill.offsetWidth / 2;
+    const x = Math.min(Math.max(hover.xCss, p.x + half), p.x + Math.max(half, p.width - half));
+    pill.style.translate = `${px(Math.round(x - half))} ${px(p.y + p.height + space['0-5'])}`;
+  }, [hover, summary]);
 
   // The geomap's tooltip beside the hovered mark, flipped at the edges (CSSOM, T18-004).
   useLayoutEffect(() => {
@@ -610,14 +637,8 @@ export function ChartFrame({
     tip.style.translate = `${px(left)} ${px(top)}`;
   }, [hover, isGeo]);
 
-  // The bar chart's tooltip beside the marked bar, centred on its band (CSSOM, T18-004).
-  useLayoutEffect(() => {
-    const tip = markRef.current;
-    const host = hostRef.current;
-    if (tip === null || host === null || mark === null) return;
-    const left = tooltipLeft(mark.xCss, tip.offsetWidth, host.clientWidth);
-    tip.style.translate = `${px(left)} ${px(Math.max(0, mark.yCss - tip.offsetHeight / 2))}`;
-  }, [mark]);
+  // The bar chart's card outside the panel, level with the marked bar (CSSOM, T18-004).
+  useReadout(markRef, hostRef, mark, summary?.plot ?? null, [mark, summary]);
 
   // The crosshair slider covers the plot; pointer input passes through to the canvas.
   useLayoutEffect(() => {
@@ -650,7 +671,7 @@ export function ChartFrame({
       if (hover === null || hover.tMs === null || row === undefined) return;
       e.preventDefault();
       const item = hoverItemOf(spec, frameData, { ...hover, tMs: hover.tMs }, row, toMs);
-      onInspect(targetOf(spec, frameData, item), 'keyboard', e.currentTarget);
+      onInspect(targetOf(spec, frameData, item, names), 'keyboard', e.currentTarget);
       return;
     }
     if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
@@ -676,6 +697,7 @@ export function ChartFrame({
   return (
     <div
       ref={hostRef}
+      data-zoom-point=""
       className={cx(
         styles['frame'],
         fill ? styles['fill'] : isStat ? styles['stat'] : styles['chart'],
@@ -718,7 +740,7 @@ export function ChartFrame({
           aria-label={t('inspector.inspect', { title: spec.title })}
           onClick={(e) => {
             onInspect(
-              statTarget(spec, frameData),
+              statTarget(spec, frameData, names),
               e.detail === 0 ? 'keyboard' : 'pointer',
               e.currentTarget,
             );
@@ -746,6 +768,11 @@ export function ChartFrame({
             ? {}
             : { lines: markLines(markRow) })}
         />
+      )}
+      {!noCrosshair && hover !== null && hover.tMs !== null && summary !== null && (
+        <div ref={pillRef} className={cx(styles['timePill'])} data-hover-time="" aria-hidden="true">
+          {formatTime(hover.tMs, tz)}
+        </div>
       )}
       {!noCrosshair && (
         <ChartTooltip

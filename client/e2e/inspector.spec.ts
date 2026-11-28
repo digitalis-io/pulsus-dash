@@ -30,6 +30,7 @@ import {
   iso,
   panel,
   plotPoint,
+  sheetSettled,
   withBoard,
 } from './inspectorBoards.ts';
 
@@ -596,11 +597,12 @@ test.describe('e2e:inspector (fake)', () => {
           async () => {
             // The sheet's computed state in the first animation frame after the next pointer or
             // key gesture: armed in the page before the gesture, so a slow round trip cannot let
-            // a 150 ms transition end before it is read.
+            // the open's animation end before it is read.
             interface Probe {
               present: boolean;
               opacity: string;
-              translate: string;
+              transform: string;
+              animation: string;
               duration: string;
               layers: number;
               layerDuration: string;
@@ -628,8 +630,9 @@ test.describe('e2e:inspector (fake)', () => {
                           w.__probe = {
                             present: a !== null,
                             opacity: st?.opacity ?? '',
-                            translate: st?.translate ?? '',
-                            duration: st?.transitionDuration ?? '',
+                            transform: st?.transform ?? '',
+                            animation: st?.animationName ?? '',
+                            duration: st?.animationDuration ?? '',
                             layers: document.querySelectorAll('[data-inspector-content]').length,
                             layerDuration:
                               layer === null ? '' : getComputedStyle(layer).transitionDuration,
@@ -656,21 +659,25 @@ test.describe('e2e:inspector (fake)', () => {
             await arm('pointerup');
             await page.mouse.click(at.x, at.y);
             const open = await read();
+            await sheetSettled(page);
             await arm('pointerup');
             await page.mouse.click(at2.x, at2.y);
             const change = await read();
             await page.keyboard.press('Escape');
-            // Read right after the close's commit: a slow engine may skip frames for 150 ms.
+            // Read right after the close's commit: a slow engine may skip frames for 200 ms.
             await arm('keyup', false);
             await page.keyboard.press('Escape');
             const closed = await read();
             if (reducedMotion === 'reduce') {
               expect(open.opacity).toBe('1');
-              expect(open.translate).toBe('none');
+              expect(open.transform).toBe('none');
+              expect(open.animation).toBe('none');
               expect(change.layers).toBe(1);
               expect(closed.present).toBe(false);
             } else {
-              expect(open.duration).toContain('0.2s');
+              // #282: the sheet zooms open from the clicked point over `motion.zoom-open`.
+              expect(open.animation).toContain('sheet-in');
+              expect(open.duration).toBe('0.4s');
               expect(change.layers).toBe(2);
               expect(change.layerDuration).toBe('0.15s');
               expect(closed.present).toBe(true);
