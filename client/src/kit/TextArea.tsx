@@ -15,9 +15,18 @@ export interface TextAreaProps extends Omit<AriaTextFieldProps, 'className' | 'c
   error?: string | null;
   mono?: boolean;
   rows?: number;
+  /** Shown in the empty field; never instead of the label. */
+  placeholder?: string;
 }
 
-export function TextArea({ label, error, mono = false, rows = 3, ...props }: TextAreaProps) {
+export function TextArea({
+  label,
+  error,
+  mono = false,
+  rows = 3,
+  placeholder,
+  ...props
+}: TextAreaProps) {
   const invalid = error !== null && error !== undefined;
   return (
     <AriaTextField
@@ -29,6 +38,7 @@ export function TextArea({ label, error, mono = false, rows = 3, ...props }: Tex
       <Label className={cx(styles['label'])}>{label}</Label>
       <AriaTextArea
         rows={rows}
+        {...(placeholder === undefined ? {} : { placeholder })}
         className={cx(styles['input'], mono ? styles['mono'] : undefined)}
       />
       <FieldError className={cx(styles['error'])}>{error}</FieldError>
