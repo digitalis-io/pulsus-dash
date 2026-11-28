@@ -54,10 +54,10 @@ export function engine_wants_frame(): boolean;
 export function frame_create(id: number, canvas: OffscreenCanvas, frame_id?: string | null): void;
 
 /**
- * Whether the frame's next data fades in over its current one (ADR-0039): called before every
- * `data` and `data-chunk`; false cuts.
+ * How the frame's next data replaces its current one: called before every `data` and
+ * `data-chunk`; 1 fades it in (ADR-0039), 2 sweeps it in first (the range morph), else it cuts.
  */
-export function frame_crossfade(id: number, on: boolean): void;
+export function frame_crossfade(id: number, mode: number): void;
 
 export function frame_data_begin(id: number): void;
 

@@ -210,6 +210,7 @@
   --material-filter: blur(24px) saturate(180%);
   --motion-easing-in: cubic-bezier(0.4, 0, 1, 1);
   --motion-easing-out: cubic-bezier(0.2, 0, 0, 1);
+  --motion-easing-smooth: cubic-bezier(0.45, 0, 0.2, 1);
   --motion-easing-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --motion-easing-zoom: cubic-bezier(0.16, 1, 0.3, 1);
   --motion-fast: 150ms;
@@ -218,6 +219,8 @@
   --motion-pop-close: 120ms;
   --motion-pop-open: 180ms;
   --motion-quick: 100ms;
+  --motion-range-morph: 450ms;
+  --motion-range-reveal: 350ms;
   --motion-sidebar: 240ms;
   --motion-slide: 220ms;
   --motion-standard: 250ms;
@@ -297,6 +300,8 @@
     --motion-pop-close: 0ms;
     --motion-pop-open: 0ms;
     --motion-quick: 0ms;
+    --motion-range-morph: 0ms;
+    --motion-range-reveal: 0ms;
     --motion-sidebar: 0ms;
     --motion-slide: 0ms;
     --motion-standard: 0ms;

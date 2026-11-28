@@ -14,6 +14,13 @@
  * A bar chart (ADR-0028, ADR-0029) has no camera: its pointer events and its key target's keydown,
  * `focus` and `focusout` go to the `BarHooks`, and its wheel, gestures, double click and context
  * menu are ignored.
+ *
+ * The range morph (`morph.ts`): `setTimeWindow(w, 'morph')` with no gesture tweens the drawn view
+ * from the one on screen to `w`, and the auto value domain from the drawn one to the stage's
+ * `autoDomain()`; `startValueMorph()` tweens the value domain alone (new data). The frame calls
+ * `tick(now)` before each draw while `animating`. A gesture stops both where they are; a pin ends
+ * the value tween. While the value domain tweens, `valueView` carries it and `valueMorphing` is
+ * true: it is drawn as an auto axis, never committed as a pin.
  */
 import type { CommitEvent, FrameInit, PlotRect, TimeWindow, ValueRange, VisSpec } from '../api';
 import {
@@ -27,6 +34,7 @@ import {
   type Span,
 } from '../canvas2d/camera';
 import { brushSnapUnit } from '../canvas2d/columns';
+import { RangeTween, SpanTween } from './morph';
 import {
   gestureScale,
   listen,
@@ -82,6 +90,10 @@ export class FrameController {
   private listening = false;
   private disposed = false;
   private committed: Committed = { window: null, valueView: null, band: null };
+  /** The range morph's time tween; null: none. */
+  private morphX: SpanTween | null = null;
+  /** The range morph's value tween (auto axis only); null: none. */
+  private morphY: RangeTween | null = null;
   private readonly canvasHandlers: readonly Handler[];
   private readonly keyHandlers: readonly Handler[];
 
@@ -122,6 +134,67 @@ export class FrameController {
     return this.valueRange;
   }
 
+  /** The value view is the morph's tween of the auto domain, not a pin. */
+  get valueMorphing(): boolean {
+    return this.morphY !== null;
+  }
+
+  /** A time or value tween is running: the frame calls `tick` before each draw. */
+  get animating(): boolean {
+    return this.morphX !== null || this.morphY !== null;
+  }
+
+  /**
+   * Moves the tweens to `now`: the drawn view and value view follow them. True while one still
+   * runs (the frame draws again next frame).
+   */
+  tick(now: number): boolean {
+    if (this.disposed) return false;
+    const x = this.morphX;
+    if (x !== null) {
+      const a = x.at(now);
+      this.viewSpan = a.span;
+      if (a.done) this.morphX = null;
+    }
+    const y = this.morphY;
+    if (y !== null) {
+      const to = this.host.autoDomain?.() ?? null;
+      if (to === null) {
+        this.morphY = null;
+        this.valueRange = null;
+      } else {
+        const a = y.at(now, to);
+        this.valueRange = a.done ? null : a.range;
+        if (a.done) this.morphY = null;
+      }
+    }
+    return this.animating;
+  }
+
+  /**
+   * Tweens the auto value domain from the one on screen to the stage's `autoDomain()` (new data
+   * for the range, the morph). Nothing under a pin, a gesture, or without a drawn domain.
+   */
+  startValueMorph(): void {
+    if (this.disposed || this.spec?.kind !== 'line' || rangeOf(this.spec) !== null) return;
+    if (this.gesture !== null) return;
+    if (this.morphY === null && this.valueRange !== null) return;
+    const from = this.morphY !== null ? this.valueRange : (this.host.model()?.valueDomain ?? null);
+    const to = this.host.autoDomain?.() ?? null;
+    if (from === null || to === null || sameRange(from, to)) return;
+    this.morphY = new RangeTween(from);
+    this.valueRange = from;
+  }
+
+  /** A gesture takes the camera: the tweens stop where they are (the value back to auto). */
+  private stopMorph(): void {
+    this.morphX = null;
+    if (this.morphY !== null) {
+      this.morphY = null;
+      this.valueRange = null;
+    }
+  }
+
   get bandHold(): number | null {
     return this.held;
   }
@@ -150,13 +223,18 @@ export class FrameController {
     // A kind or unit change, or a pin cleared (Reset Y axis, the fit commit), releases the band.
     if (relayout || (rangeOf(prev) !== null && next === null)) this.held = null;
     this.spec = spec;
-    if (this.gesture?.changed.y !== true) this.valueRange = next;
+    // A pin (or another kind) ends a value tween; otherwise the tween keeps the value view.
+    if (next !== null || spec.kind !== 'line') this.morphY = null;
+    if (this.gesture?.changed.y !== true && this.morphY === null) this.valueRange = next;
     this.committed = { window: this.committed.window, valueView: next, band: this.held };
     this.syncListeners();
   }
 
-  /** True: the frame redraws as for any layout input (`layoutChanged`). */
-  setTimeWindow(w: TimeWindow): boolean {
+  /**
+   * True: the frame redraws as for any layout input (`layoutChanged`). `morph`: a line chart's
+   * view tweens from the one on screen to `w` (the range morph) instead of cutting to it.
+   */
+  setTimeWindow(w: TimeWindow, motion: 'morph' | 'cut' = 'cut'): boolean {
     if (this.disposed) return false;
     const win = { fromMs: w.fromMs, toMs: w.toMs };
     const g = this.gesture;
@@ -178,7 +256,16 @@ export class FrameController {
       this.held = null;
     }
     this.window = win;
-    this.viewSpan = spanOf(win);
+    const target = spanOf(win);
+    const from = this.viewSpan;
+    if (motion === 'morph' && g === null && from !== null && this.spec?.kind === 'line') {
+      this.morphX = SpanTween.of(from, target);
+      if (this.morphX === null) this.viewSpan = target;
+      this.startValueMorph();
+    } else {
+      this.morphX = null;
+      this.viewSpan = target;
+    }
     this.setCommittedWindow(win);
     return true;
   }
@@ -295,6 +382,7 @@ export class FrameController {
   }
 
   private setView(next: Span, changed: Changed): void {
+    this.stopMorph();
     if (next === this.viewSpan) return;
     this.viewSpan = next;
     changed.x = true;
@@ -302,6 +390,7 @@ export class FrameController {
   }
 
   private setValueView(next: Span, changed: Changed): void {
+    this.stopMorph();
     const cur = this.valueRange;
     if (cur !== null && next.lo === cur.min && next.hi === cur.max) return;
     this.valueRange = { min: next.lo, max: next.hi };
@@ -327,6 +416,7 @@ export class FrameController {
   private wheelGesture(p: Point): WheelGesture {
     let g = this.gesture;
     if (g?.kind !== 'wheel') {
+      this.stopMorph();
       g = {
         kind: 'wheel',
         timer: -1,
@@ -556,6 +646,7 @@ export class FrameController {
     if (this.gesture?.kind === 'wheel') this.endWheel();
     e.preventDefault();
     this.capture(e.pointerId);
+    this.stopMorph();
     this.gesture = {
       kind: 'press',
       press,

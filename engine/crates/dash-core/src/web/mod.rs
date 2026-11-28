@@ -281,11 +281,14 @@ pub fn frame_set_fit(id: u32, from_ms: Option<f64>, to_ms: Option<f64>) {
     });
 }
 
-/// Whether the frame's next data fades in over its current one (ADR-0039): called before every
-/// `data` and `data-chunk`; false cuts.
+/// How the frame's next data replaces its current one: called before every `data` and
+/// `data-chunk`; 1 fades it in (ADR-0039), 2 sweeps it in first (the range morph), else it cuts.
 #[wasm_bindgen]
-pub fn frame_crossfade(id: u32, on: bool) {
-    with(|e| e.frames.set_crossfade(id, on));
+pub fn frame_crossfade(id: u32, mode: u32) {
+    with(|e| {
+        e.frames
+            .set_crossfade(id, crate::frames::Transition::from_mode(mode))
+    });
 }
 
 /// The page selection (plan #68 C2c2 §3.1): its keys (only 16 lower-case hex digits can match a

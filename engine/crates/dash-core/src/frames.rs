@@ -48,6 +48,29 @@ use serde_json::{Value, json};
 use crate::CoreError;
 use crate::events;
 use crate::input::{Decoded, Record};
+use dash_scene::reveal::REVEAL_MS;
+
+/// How a frame's next data replaces the data drawn (`frame_crossfade`'s mode).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Transition {
+    /// At once.
+    Cut,
+    /// ADR-0039: the previous data fades out as the new fades in over 150 ms.
+    Crossfade,
+    /// The range morph: the new data sweeps in over the previous, which then fades out.
+    Reveal,
+}
+
+impl Transition {
+    /// The wire mode: 1 crossfade, 2 reveal, anything else a cut.
+    pub fn from_mode(mode: u32) -> Self {
+        match mode {
+            1 => Self::Crossfade,
+            2 => Self::Reveal,
+            _ => Self::Cut,
+        }
+    }
+}
 
 /// The camera of a Camera record: the time range, a manual value range (None = auto) and a fixed
 /// value-label band in CSS px (None = measured).
@@ -196,9 +219,11 @@ struct Frame {
     onscreen: Option<Arc<PickSnap>>,
     /// The line's auto-fit window (#304 §A.3): a layer input.
     fit: Option<Range64>,
-    /// A data crossfade (ADR-0039): the previous chunk and when it started (NaN: at the next
-    /// build); cleared at 150 ms, by a camera change or by data without a crossfade.
-    fade: Option<(Arc<Chunk>, f64)>,
+    /// A data crossfade (ADR-0039) or the range morph's reveal: the previous chunk, when it
+    /// started (NaN: at the next build) and its sweep, ms (0: the crossfade alone); cleared once
+    /// over or by data without a transition. It is drawn under the live camera, so a camera change
+    /// (the morph's tween, a gesture) keeps it.
+    fade: Option<(Arc<Chunk>, f64, f64)>,
 }
 
 impl Frame {
@@ -359,10 +384,6 @@ impl Frames {
                 f.applied = true;
                 match CameraIn::from_record(view, value, band) {
                     Some(c) => {
-                        // A camera change ends a fade at once: input never waits for it.
-                        if f.camera.map(|o| o.view) != Some(c.view) {
-                            f.fade = None;
-                        }
                         f.camera = Some(c);
                         f.layer_dirty = true;
                         Some(frame)
@@ -553,15 +574,20 @@ impl Frames {
         }
     }
 
-    /// The next data fades in over the frame's current chunk (ADR-0039); without a chunk drawn,
-    /// nothing. `false`: the next data cuts (any fade in progress ends).
-    pub fn set_crossfade(&mut self, id: u32, on: bool) {
+    /// How the next data replaces the frame's current chunk: [`Transition::Crossfade`] fades it in
+    /// (ADR-0039), [`Transition::Reveal`] sweeps it in first (the range morph); without a chunk
+    /// drawn, nothing. [`Transition::Cut`]: the next data cuts (any transition in progress ends).
+    pub fn set_crossfade(&mut self, id: u32, mode: Transition) {
         if let Some(f) = self.frames.get_mut(&id) {
-            f.fade = if on {
-                f.data.clone().map(|c| (c, f64::NAN))
-            } else {
-                None
+            let sweep = match mode {
+                Transition::Cut => {
+                    f.fade = None;
+                    return;
+                }
+                Transition::Crossfade => 0.0,
+                Transition::Reveal => REVEAL_MS,
             };
+            f.fade = f.data.clone().map(|c| (c, f64::NAN, sweep));
         }
     }
 
@@ -711,11 +737,11 @@ impl Frames {
                 fade: None,
             };
             let mut v = v;
-            if let Some((prev, started)) = f.fade.as_mut() {
+            if let Some((prev, started, sweep)) = f.fade.as_mut() {
                 if started.is_nan() {
                     *started = self.now_ms;
                 }
-                if self.now_ms - *started >= FADE_MS {
+                if self.now_ms - *started >= *sweep + FADE_MS {
                     f.fade = None;
                 } else {
                     v.fade = Some(Fade {
@@ -723,6 +749,7 @@ impl Frames {
                         prev_fit: None,
                         started_ms: *started,
                         now_ms: self.now_ms,
+                        sweep_ms: *sweep,
                     });
                 }
             }

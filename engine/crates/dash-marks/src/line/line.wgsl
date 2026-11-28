@@ -139,9 +139,15 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
   } else {
     d = abs(ap.x * ab.y - ap.y * ab.x) / sqrt(len2);
   }
-  let cov = clamp(i.r + 0.5 - d, 0.0, 1.0);
+  let glow = reveal_glow(p.x);
+  if (glow < 0.0) {
+    discard;
+  }
+  // The head's trail: the stroke widens by up to 1.5 device px and brightens toward white.
+  let cov = clamp(i.r + 0.5 + glow * 1.5 - d, 0.0, 1.0);
   if (cov <= 0.0) {
     discard;
   }
-  return vec4<f32>(i.colour.rgb, i.colour.a * cov);
+  let rgb = mix(i.colour.rgb, vec3<f32>(1.0), 0.55 * glow * glow);
+  return vec4<f32>(rgb, i.colour.a * cov);
 }

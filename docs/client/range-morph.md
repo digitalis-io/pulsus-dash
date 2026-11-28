@@ -1,0 +1,93 @@
+# The range morph
+
+When a line chart's time range changes (a quick range or the picker, a zoom or a pan), the chart
+morphs from the view on screen to the new one instead of jumping. The camera glides to the new
+range, then the data that arrives for it sweeps in from the left behind a glowing head, and any
+coarse data drawn before fades out. Both engines do it: Canvas 2D and the GPU/WASM engine. It
+builds on the range store and its held data ([range-store.md](range-store.md)) and on the data
+crossfade of [ADR-0039](../../designs/adr/0039-data-crossfade-on-the-seam.md).
+
+## What the user sees
+
+| Step | What happens | Length and curve |
+|---|---|---|
+| Camera tween | The x-domain moves from the old range to the new: its centre linearly, its width geometrically, so a 7 d to 1 h change zooms at a steady visual rate. The axes, gridlines, thresholds and event markers move with it. The data already held (the store's fill or the previous answer) is drawn under the moving scale. When the auto y-range differs, the value domain moves from the one on screen to the new auto domain on the same curve. | `motion.range-morph` (450 ms), `motion.easing-smooth` |
+| Reveal sweep | The first new data for the range is drawn only left of a sweep that crosses the plot left to right. Each series has a glowing head at the sweep (concentric discs in its colour) and a brighter, slightly wider trail just behind it. The shaded area (ADR-0036) follows the sweep. The line drawn before stays under it in full. | `motion.range-reveal` (350 ms), `motion.easing-smooth` |
+| Crossfade | The line drawn before fades out under the new one. | 150 ms (ADR-0039) |
+
+A refinement that arrives later (rank 1 over a rank 0 fill) only crossfades, as before.
+
+**Rapid changes.** A new range while the tween runs starts a new tween from the view on screen at
+that instant, so the chart never snaps back. A cancelled load changes nothing: the tween runs on,
+over the data held.
+
+**Gestures.** A wheel, pinch, drag or axis gesture stops the tween where it is and takes the
+camera. Its commit (the window the gesture ends on) becomes the new range, so it arms a reveal of
+the data that loads for it but has no tween of its own (the view is already there).
+
+**Reduced motion.** Under `prefers-reduced-motion: reduce`, `ChartFrame` passes `cut`: the camera
+jumps to the new range and the data is replaced at once, as before the morph.
+
+**Now.** A zoom or pan commit never ends past now: the context reducer clamps the end to now and
+adds the lost width to the past (`state/clampToNow.ts`), so the tween's target is the clamped range. The
+zoom-out ladder of the range store ends at the clock anchor in the same way (nothing past now is
+prefetched); the right flank already stopped there.
+
+## How it works
+
+The application calls `ChartFrame.setTimeWindow(w, motion)` (`engine/api.ts`), where `motion` is
+`'morph'` or `'cut'` (the default). `ChartFrame` passes `'morph'` for every window change unless
+the user prefers reduced motion, and `'cut'` for a frame's first window.
+
+| Part | Where | Role |
+|---|---|---|
+| Easing, span and value interpolation, tweens, reveal phases | `engine/controller/morph.ts` | Pure, the caller's clock. `smooth` evaluates the `easing-smooth` cubic Bézier. |
+| The tweens | `FrameController` (`engine/controller/controller.ts`) | `setTimeWindow(w, 'morph')` with no gesture starts a time tween and a value tween. `tick(now)` moves them and sets the drawn view and value view. `startValueMorph()` tweens the value domain alone, when new data arrives. `valueMorphing` marks the value view as a tween, which is drawn as an auto axis and never committed as a pin. |
+| The auto domain | `lineAutoDomain` (`engine/canvas2d/draw.ts`) | The value domain a line layer draws with auto axes for given inputs. It is the value tween's target in both engines, read each frame, so it follows data as it arrives. |
+| Canvas 2D | `Canvas2DFrame` | Each frame ticks the controller and redraws the layer from the resident data. A `morph` window change arms the reveal of the next line data that arrives within 4 s (`REVEAL_ARM_MS`). `drawLine` takes a `reveal` (`LineReveal`): the previous series under the new ones, the new ones and their area clipped left of the sweep, and the heads. |
+| Engine, main thread | `ControlledFrame` (`engine/controlled.ts`) | While a tween runs, each animation frame ticks it and writes one Camera record. No data is posted again. The armed next data goes to the worker with `reveal` (`WasmFrame.setData(d, true)`, the `reveal` flag of the `data` and `data-chunk` messages). A summary of a value-tween frame is reported with `manual: false`. |
+| Engine, worker | `Frames::set_crossfade(id, Transition)` (`dash-core`), `frame_crossfade(id, mode)` | Mode 0 cuts, 1 crossfades, 2 reveals. A transition is drawn under the live camera, so a camera change no longer ends it. |
+| Engine, scene | `dash_scene::reveal`, `build_frame` | `phase` splits the transition into the sweep and the fade. In the sweep, the previous chunk is a Line item in full and the new one a Line item with a `Reveal` (`x_css`, `head`). The heads are overlay discs at each series' value at the sweep's time (`head_shapes`). |
+| Engine, GPU | `line.wgsl`, `area.wgsl`, `common.wgsl` | The view uniform carries `reveal` (x and the trail, device px). A fragment right of x is discarded (strokes and area; guides are not clipped). Within the trail the stroke widens by up to 1.5 device px and brightens toward white. |
+
+The tween and the reveal animate only a transform and a uniform: the camera's view and value range,
+and the reveal's x. Nothing is uploaded again per frame. Canvas 2D redraws its layer from the
+resident data, as a gesture's preview does.
+
+A crossfade alone (ADR-0039) is now drawn with the previous line's opacity going from 1 to 0 in
+both engines. On the GPU, an emphasis with no series matched but an opacity below 1 now takes the
+dim layer passes, so the faded line is composited at that opacity.
+
+## Tokens
+
+`design/tokens.toml` `[motion]`: `range-morph = 450`, `range-reveal = 350` and
+`easing-smooth = "cubic-bezier(0.45, 0, 0.2, 1)"`. `npm run tokens` writes them to
+`client/src/styles/tokens.ts`, `tokens.css` and `engine/crates/dash-tokens/src/tokens.rs`, which
+the worker reads (`RANGE_REVEAL`, `EASING_SMOOTH`).
+
+## Testing
+
+| Test | Covers |
+|---|---|
+| `engine/controller/morph.test.ts` | The easing (with a parity value shared with `dash_scene::reveal`), span and value interpolation, the span tween, the reveal phases |
+| `engine/canvas2d/Canvas2DEngine.morph.test.ts` | The tween's intermediate windows, a retarget mid-tween, a cut, the value tween drawn as auto, the reveal's clip and heads |
+| `engine/controlled.morph.test.ts` | Camera records at the tweened view with no data posted again, the reveal flag once, a cut |
+| `dash-scene` `tests/build.rs` `reveal_phases`, `reveal::tests` | The sweep, fade and end of a reveal in the draw list |
+| `dash-marks` `tests/reveal.rs` | The reveal clip of strokes and area on T1 and T2, and the head's trail |
+| `e2e/chart-morph.spec.ts` (`e2e:chart-morph`, chromium) | On Explore › Metrics, a quick range draws frames at windows between the old and the new range; under reduced motion every frame is at the new range |
+
+The frame host carries `data-view` (`fromMs:toMs` of the last drawn frame's summary), which the
+e2e spec watches.
+
+## Limits
+
+- The reveal runs for the first line data that arrives within 4 s of a morphed window change.
+  Later data, a refresh included, does not sweep.
+- With a selection, Canvas 2D draws no reveal (the data cuts in). The engine sweeps the new line
+  with its emphasis.
+- The previous line has no shaded area during a reveal, so the area right of the sweep disappears
+  when the sweep starts.
+- The tween's clock starts at its first drawn frame, so a slow render of the range change does not
+  use up the motion. A frame that takes longer than the tween still ends it: Canvas 2D redraws
+  every morphing line layer each frame, so a page of many dense charts on a slow (software) canvas
+  shows few intermediate frames. The engine path writes only a Camera record per frame.

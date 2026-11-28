@@ -397,6 +397,11 @@ hover = 120
 sidebar = 240
 pop-open = 180
 pop-close = 120
+# A line chart's camera morphing to a new time range, and the new data's left-to-right reveal
+# sweep after it: an ease-in-out, so the scale glides off and settles.
+range-morph = 450
+range-reveal = 350
+easing-smooth = "cubic-bezier(0.45, 0, 0.2, 1)"
 easing-spring = "cubic-bezier(0.22, 1, 0.36, 1)"
 easing-zoom = "cubic-bezier(0.16, 1, 0.3, 1)"
 easing-out = "cubic-bezier(0.2, 0, 0, 1)"

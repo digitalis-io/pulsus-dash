@@ -517,6 +517,8 @@ export function ChartFrame({
     };
     const offs = [
       frame.on('a11y', (s) => {
+        // The drawn window (e2e: the range morph's intermediate frames).
+        host.dataset['view'] = `${String(s.fromMs)}:${String(s.toMs)}`;
         setSummary(s);
         latest.current.onSummary?.(s);
       }),
@@ -545,6 +547,7 @@ export function ChartFrame({
       frame.on('commit', (c) => {
         const l = latest.current;
         // A time move is one push, as the brush (T03-016); every chart on the page follows it.
+        // The reducer clamps a move past now (clampToNow); the frame morphs to the clamped window.
         if (c.window !== null) {
           l.dispatch({ type: 'chartWindow', fromMs: c.window.fromMs, toMs: c.window.toMs });
         }
@@ -624,6 +627,7 @@ export function ChartFrame({
       frame.dispose();
       canvas.remove();
       delete host.dataset['frameId'];
+      delete host.dataset['view'];
       frameRef.current = null;
       canvasRef.current = null;
       setDrawnTo(false, false);
@@ -643,7 +647,8 @@ export function ChartFrame({
     frameRef.current?.setData(frameData);
   }, [frameData]);
   useEffect(() => {
-    frameRef.current?.setTimeWindow({ fromMs, toMs });
+    // The range morph: the camera glides to the new window; under reduced motion it cuts.
+    frameRef.current?.setTimeWindow({ fromMs, toMs }, reducedMotion() ? 'cut' : 'morph');
   }, [fromMs, toMs]);
   useEffect(() => {
     frameRef.current?.setTheme(theme);

@@ -82,6 +82,18 @@ describe('rangeView (#304 §4.1, §A.7)', () => {
     });
   });
 
+  it('ladder ends at now', () => {
+    // A window ending at the anchor: the 3× level ends there too, its extra width in the past.
+    const end = 100 * B + 6 * H;
+    const v = plan(100 * B, end, { anchorMs: end });
+    const three = v === null ? undefined : ladderOf(v, 1200)[0];
+    const k = 256 * 60_000;
+    expect(three?.run).toEqual({
+      k0: Math.floor((end - 18 * H) / k),
+      k1: Math.floor(end / k) + 1,
+    });
+  });
+
   it('coarse step', () => {
     const one = plan(100 * B, 100 * B + H);
     const six = plan(100 * B, 100 * B + 6 * H);

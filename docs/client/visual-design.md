@@ -80,7 +80,7 @@ every state pair needs new state colours and is tracked in #284.
 | `font.tracking` | `lg` −0.011 em, `xl` −0.017 em, `display` −0.022 em (`--tracking-*`); Inter only, 0 on Apple systems |
 | `elevation` | `1`, `2`, `3` (`--elevation-*`): a 1 px top highlight, an ambient and (2, 3) a key shadow. Part 2a: `card` (the top highlight, a 1 px `hairline` ring, an ambient and a soft 6/18 px shadow) and `state` (a 1 px ring in `failing` and an 8/32 px glow in `failing-glow`; only on a failing board panel). The state colours are named in the token itself: a custom property's `var()` is resolved on the element that declares it (the root), so a token cannot pick up a `--state-colour` set later on the panel |
 | `material` | `filter`: `blur(24px) saturate(180%)` (`--material-filter`) |
-| `motion` | adds `quick` 100 ms and `easing-in` `cubic-bezier(0.4, 0, 1, 1)`; `slide` 220 ms and `easing-spring` `cubic-bezier(0.22, 1, 0.36, 1)` (an ease-out with no overshoot) for the sliding indicators, `hover` 120 ms for hover fills, `sidebar` 240 ms for collapsing and expanding, `pop-open` 180 ms and `pop-close` 120 ms for popovers and menus; reduced motion sets every duration to 0 ms |
+| `motion` | adds `quick` 100 ms and `easing-in` `cubic-bezier(0.4, 0, 1, 1)`; `slide` 220 ms and `easing-spring` `cubic-bezier(0.22, 1, 0.36, 1)` (an ease-out with no overshoot) for the sliding indicators, `hover` 120 ms for hover fills, `sidebar` 240 ms for collapsing and expanding, `pop-open` 180 ms and `pop-close` 120 ms for popovers and menus; `range-morph` 450 ms, `range-reveal` 350 ms and `easing-smooth` `cubic-bezier(0.45, 0, 0.2, 1)` for a line chart's range morph ([range-morph.md](range-morph.md)); reduced motion sets every duration to 0 ms |
 
 The generator accepts strings in `font.family`, `elevation`, `material` and `motion` only without
 `;`, `{`, `}`, `<`, `>` or `\`, and a tracking value only within ±0.05 em; otherwise it exits 2
@@ -156,6 +156,7 @@ module, on React Aria's `data-entering` and `data-exiting`):
 | Controls | colour and background over `motion.hover` (hover fills fade in over 120 ms) | — |
 | Sidebar current row, segmented selection | one shared element slides to the new row or segment on `transform` over `motion.slide` (220 ms), `easing-spring`; the segmented thumb is a FLIP from the old segment's offset and width | — |
 | Sidebar collapse and expand | the grid column's width over `motion.sidebar` (240 ms), `easing-out`; labels fade in as it widens, fade out (`data-leaving`) as it narrows, then leave the DOM | — |
+| Line chart range change | the camera tweens to the new range over `motion.range-morph` (450 ms), `easing-smooth`; the new data sweeps in over `motion.range-reveal` (350 ms) with a glowing head per series, then the data before fades over 150 ms ([range-morph.md](range-morph.md)); under reduced motion an instant cut | — |
 
 **Zoom origin** (`kit/zoomOrigin.ts`). Every surface a click opens zooms from one shared origin.
 A capture-phase listener notes the last press, a pointer down or Enter or Space, on the nearest

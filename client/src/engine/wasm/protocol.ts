@@ -62,6 +62,8 @@ export type MainToRender =
       readonly series: readonly SeriesMessage[] | null;
       /** ADR-0039: fade in over the data drawn before (only sent when true). */
       readonly crossfade?: true;
+      /** The range morph: sweep in over the data drawn before, then fade it (only when true). */
+      readonly reveal?: true;
     }
   /** #304 §A.3: the line's auto-fit window, posted before its data when it changes; null = all. */
   | {
@@ -102,6 +104,8 @@ export type MainToRender =
       readonly epoch: number;
       /** ADR-0039: fade in over the data drawn before (only sent when true). */
       readonly crossfade?: true;
+      /** The range morph: sweep in over the data drawn before, then fade it (only when true). */
+      readonly reveal?: true;
     }
   /** The registered series array was collected; another epoch's release is ignored. */
   | { readonly t: 'chunk-release'; readonly chunk: number; readonly epoch: number }

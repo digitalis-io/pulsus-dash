@@ -52,6 +52,11 @@ interface BootStatusLike {
 }
 
 /** The engine exports both modes have (`dash_core_mt.d.ts`, `dash_core_st.d.ts`). */
+/** The `frame_crossfade` mode of a data message: 0 cut, 1 crossfade, 2 reveal. */
+function transitionOf(m: { readonly crossfade?: true; readonly reveal?: true }): number {
+  return m.reveal === true ? 2 : m.crossfade === true ? 1 : 0;
+}
+
 export interface RenderBindings {
   readonly mode: 'mt' | 'st';
   init(o: { module_or_path: WebAssembly.Module }): Promise<{ memory: WebAssembly.Memory }>;
@@ -76,8 +81,8 @@ export interface RenderBindings {
   frame_set_events(id: number, atMs: Float64Array): void;
   /** #304 §A.3: the line's fit window; both null = every sample. */
   readonly frame_set_fit?: (id: number, fromMs?: number | null, toMs?: number | null) => void;
-  /** ADR-0039: the next data fades in (true) or cuts (false). */
-  readonly frame_crossfade?: (id: number, on: boolean) => void;
+  /** ADR-0039 and the range morph: the next data cuts (0), fades in (1) or sweeps in (2). */
+  readonly frame_crossfade?: (id: number, mode: number) => void;
   frame_set_selection(
     id: number,
     keys: string[],
@@ -252,7 +257,7 @@ export function runRender(b: RenderBindings): void {
         b.engine_decode_abort?.(m.req);
         break;
       case 'data-chunk':
-        b.frame_crossfade?.(m.id, m.crossfade === true);
+        b.frame_crossfade?.(m.id, transitionOf(m));
         if (b.frame_set_chunk_ref?.(m.id, m.chunk, m.epoch) !== true) {
           scope.postMessage({ t: 'chunk-missing', id: m.id, chunk: m.chunk });
           return;
@@ -322,7 +327,7 @@ export function runRender(b: RenderBindings): void {
         b.frame_set_fit?.(m.id, m.fromMs, m.toMs);
         break;
       case 'data':
-        b.frame_crossfade?.(m.id, m.crossfade === true);
+        b.frame_crossfade?.(m.id, transitionOf(m));
         if (m.series === null) {
           b.frame_data_clear(m.id);
           break;

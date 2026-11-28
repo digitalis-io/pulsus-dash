@@ -28,6 +28,16 @@ crossfade on data replacement. The seam had no way to say that a `setData` repla
 5. A panel sets `transition` only on the rank 1 answer of a view that started over a rank 0 fill;
    pans and new keys cut.
 
+### Amendment: the range morph (after #304, 2026-11-28)
+
+A transition is drawn under the live camera, so a camera change no longer ends it (points 3 and 4):
+the range morph tweens the camera while new data arrives. Both engines draw the previous series
+under the new ones at `1 − t` (Canvas 2D from the series, not a bitmap). `frame_crossfade(id, mode)`
+takes 0 cut, 1 crossfade, 2 reveal; a reveal first sweeps the new line in over the previous one
+for `motion.range-reveal`, then fades. On the GPU an emphasis with no series matched and an
+opacity below 1 takes the dim layer passes, so the faded line is composited at that opacity.
+See [docs/client/range-morph.md](../../docs/client/range-morph.md).
+
 ## Consequences
 
 - A fade never delays input: the camera applies to the new data at once (PRF-003).
