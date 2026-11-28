@@ -110,13 +110,41 @@
   gap: var(--space-1);
   max-width: calc(var(--size-sidebar-expanded) * 2);
   padding: var(--space-2);
-  border: var(--border-hairline) solid var(--hairline);
+  border: var(--border-hairline) solid var(--border-control);
   border-radius: var(--radius);
-  background: var(--surface-2);
+  background: var(--tooltip-surface);
+  box-shadow: var(--elevation-3);
   color: var(--text);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-tight);
   pointer-events: none;
+}
+
+/* Lifted off the panel it floats over: a lighter glass than the card in dark, white with a deep
+   shadow in light. Opaque where the browser cannot blur, or the viewer reduces transparency. */
+.tooltip,
+:global(:root[data-theme='dark']) .tooltip {
+  --tooltip-surface: color-mix(in oklab, var(--surface-2) 84%, var(--text));
+}
+
+:global(:root[data-theme='light']) .tooltip {
+  --tooltip-surface: var(--surface-1);
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .tooltip {
+    background: color-mix(in oklab, var(--tooltip-surface) 90%, transparent);
+    -webkit-backdrop-filter: var(--material-filter);
+    backdrop-filter: var(--material-filter);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .tooltip {
+    background: var(--tooltip-surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 
 .tooltip[hidden] {
