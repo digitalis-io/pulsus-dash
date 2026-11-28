@@ -75,18 +75,27 @@ export function wheelIntent(
   return null;
 }
 
-/** `Ctrl` or `⌘` is held: a time chart zooms only with it (a plain wheel scrolls the page). */
-export function hasZoomModifier(e: Pick<WheelEvent, 'ctrlKey' | 'metaKey'>): boolean {
-  return e.ctrlKey || e.metaKey;
+/**
+ * `Alt` or `⌘` is held, or the wheel is a trackpad pinch: a time chart zooms only then (a plain
+ * wheel scrolls the page). Not `Ctrl`: `Ctrl` + wheel is the browser's page zoom on Linux and
+ * Windows (owner, 2026-11-28).
+ */
+export function hasZoomModifier(
+  e: Pick<WheelEvent, 'ctrlKey' | 'metaKey' | 'altKey' | 'deltaMode' | 'deltaY'>,
+): boolean {
+  return e.altKey || e.metaKey || isPinch(e);
 }
 
 /**
- * The wheel rows of §4.1 for a time chart: null without `Ctrl`/`⌘` (the page scrolls). With it, a
+ * The wheel rows of §4.1 for a time chart: null without `Alt`/`⌘` or a pinch (the page scrolls). With it, a
  * pinch zooms time; otherwise the modifier is the gate and the rest maps as `wheelIntent` without
  * it: vertical zooms time, `Shift` zooms values, a mostly horizontal swipe pans time.
  */
 export function timeWheelIntent(
-  e: Pick<WheelEvent, 'deltaX' | 'deltaY' | 'deltaMode' | 'shiftKey' | 'ctrlKey' | 'metaKey'>,
+  e: Pick<
+    WheelEvent,
+    'deltaX' | 'deltaY' | 'deltaMode' | 'shiftKey' | 'ctrlKey' | 'metaKey' | 'altKey'
+  >,
   plot: PlotRect,
 ): WheelIntent | null {
   if (!hasZoomModifier(e)) return null;

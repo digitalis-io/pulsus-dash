@@ -442,7 +442,7 @@ describe('ControlledFrame hover, select and batching (plan #68 C2b §4.1)', () =
     const c0 = inner.cameras.length;
     const o0 = inner.overlays.length;
     // A Ctrl+Shift+wheel zooms values: nothing before the flush, then one Camera and one Overlay.
-    wheel(canvas, 320, 108, { deltaY: -100, ctrlKey: true, shiftKey: true });
+    wheel(canvas, 320, 108, { deltaY: -100, altKey: true, shiftKey: true });
     expect([inner.cameras.length, inner.overlays.length]).toEqual([c0, o0]);
     run();
     expect([inner.cameras.length, inner.overlays.length]).toEqual([c0 + 1, o0 + 1]);

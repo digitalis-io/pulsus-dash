@@ -25,7 +25,7 @@ export function resetWheelHint(): void {
 
 export function wheelHintText(): string {
   const apple = typeof navigator !== 'undefined' && isApplePlatform(navigator);
-  return t('chart.wheelHint', { key: apple ? '⌘' : 'Ctrl' });
+  return t('chart.wheelHint', { key: apple ? '⌘' : 'Alt' });
 }
 
 /** `show` for the frame's `wheelHint` event; `hint` goes inside the positioned frame. */
