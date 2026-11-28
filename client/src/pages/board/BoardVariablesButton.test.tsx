@@ -164,7 +164,7 @@ describe('unit:board-variables-editor', () => {
     await m.user.click(m.trigger());
     expect(errorOf(m.field('Values query'))).toBe('Uses a later variable');
     const list = within(m.dialog()).getByRole('list', { name: 'Variables' });
-    expect(within(list).getAllByRole('button')[0]).toHaveAccessibleName(/Disk.*has problems/);
+    expect(within(list).getAllByRole('button')[0]).toHaveAccessibleDescription('Has problems');
   });
 
   it('a reorder that breaks the order rule is refused with its message', async () => {

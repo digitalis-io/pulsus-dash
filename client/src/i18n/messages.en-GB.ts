@@ -163,7 +163,7 @@ export const messages = {
   'variables.editor.moved': '{name} moved to position {n} of {total}',
   'variables.editor.moveRefused': '{name} would use a later variable: not moved',
   'variables.editor.deleted': '{name} deleted',
-  'variables.editor.problems': 'has problems',
+  'variables.editor.problems': 'Has problems',
   'variables.editor.copyLabel': '{label} (copy)',
   'variables.editor.done': 'Done',
   'variables.editor.name': 'Name',

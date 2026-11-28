@@ -9,7 +9,7 @@
  * the list to the draft (Save stores it with the board's version history, Discard reverts it), and
  * focus returns to the trigger.
  */
-import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react';
 import type { BoardVariable } from '../../api/types';
 import { fieldMessage } from '../../boards/fieldMessages';
 import {
@@ -163,6 +163,7 @@ function BoardVariablesDialog(p: DialogProps): ReactElement {
   };
   const full = items.length >= MAX_VARIABLES;
   const here = problems.fields[index];
+  const badId = useId();
 
   return (
     <ModalDialog
@@ -186,6 +187,8 @@ function BoardVariablesDialog(p: DialogProps): ReactElement {
                     className={cx(styles['item'])}
                     aria-current={item.id === selected}
                     data-variable-row={String(item.id)}
+                    // The name stays the variable's; a problem is its description (T08-008).
+                    {...((problems.fields[i]?.size ?? 0) > 0 ? { 'aria-describedby': badId } : {})}
                     onPress={() => {
                       setSelected(item.id);
                       setRefusal('');
@@ -202,11 +205,8 @@ function BoardVariablesDialog(p: DialogProps): ReactElement {
                     <span className={cx(styles['itemLabel'])}>{displayName(item.v)}</span>
                     <span className={cx(styles['itemName'])}>${item.v.name}</span>
                     {(problems.fields[i]?.size ?? 0) > 0 && (
-                      <span className={cx(styles['itemBad'])}>
-                        <span aria-hidden="true">!</span>
-                        <span className={cx(styles['hidden'])}>
-                          , {t('variables.editor.problems')}
-                        </span>
+                      <span className={cx(styles['itemBad'])} aria-hidden="true">
+                        !
                       </span>
                     )}
                   </Button>
@@ -276,6 +276,9 @@ function BoardVariablesDialog(p: DialogProps): ReactElement {
       </div>
       <p aria-live="polite" className={cx(styles['hidden'])}>
         {announcer.text}
+      </p>
+      <p id={badId} hidden>
+        {t('variables.editor.problems')}
       </p>
       <div className={cx(styles['footer'])}>
         <Button variant="primary" slot="close">
