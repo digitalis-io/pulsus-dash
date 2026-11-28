@@ -260,8 +260,10 @@ test.describe('e2e:log-stream', () => {
     const loaded = await page.evaluate(() => window.__logStreamBenchWrites ?? 0);
     await page.waitForTimeout(2_000);
     const later = await page.evaluate(() => window.__logStreamBenchWrites ?? 0);
-    // One settling re-slice may follow the first measurements; a still viewport never re-slices twice.
-    expect.soft(loaded, 'scrollTop writes of the untouched list').toBeLessThanOrEqual(1);
+    // One settling re-slice may follow the first measurements, and one more when JetBrains Mono
+    // arrives: rows first measured in the fallback face (13 lines of 24 px) re-measure at 16 lines
+    // and take the extent over maxPx. A still viewport then never re-slices again.
+    expect.soft(loaded, 'scrollTop writes of the untouched list').toBeLessThanOrEqual(2);
     expect.soft(later, 'scrollTop writes 2 s later').toBe(loaded);
     // 2. After scrollToOrd, at rest: neither the slice nor the writes change for 2 s.
     await openBench(page, config);

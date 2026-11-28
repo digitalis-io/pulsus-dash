@@ -59,10 +59,12 @@ const FORBIDDEN = 'iframe, script, object, embed, frame, base, link, meta, form'
 /** Every case's board: one Text panel at {0, 0, 12, 8}. */
 const PANEL: TextPanelInput = { id: 'p-1', title: 'Text', content: '', grid: [0, 0, 12, 8] };
 /**
- * The twin's content: inert text and one kept link, so the Markdown chunk and the new-tab glyph's
- * icon (a kit `Icon` mask image) are in the baseline as every rendered link loads them.
+ * The twin's content: inert text, one kept link and one code span, so the Markdown chunk, the
+ * new-tab glyph's icon (a kit `Icon` mask image) and the mono face are in the baseline, as every
+ * rendered link loads the icon and every code span or block the mono face (since #311 the board's
+ * chrome no longer loads it).
  */
-const TWIN_CONTENT = 'x [x](/b)';
+const TWIN_CONTENT = 'x [x](/b) `x`';
 
 const unique = (what: string, project: string): string =>
   `E2E ${what} ${project} ${crypto.randomUUID()}`;
