@@ -6,6 +6,7 @@ import { colour, seriesPalette } from '../../styles/tokens';
 import { StateEncoding } from '../../theme/stateEncoding';
 import { Canvas2DEngine } from './Canvas2DEngine';
 import { seriesColourIndex, themeColours } from './palette';
+import { barFills } from '../../test/barFills';
 
 const TS = [0, 1_000, 2_000];
 const W = { fromMs: 0, toMs: 2_000 };
@@ -36,10 +37,7 @@ function fills(spec: VisSpec, series: SeriesFrame[]): string[] {
   h.frame.setTimeWindow({ fromMs: 0, toMs: 3_000 });
   h.frame.resize(400, 200, 1);
   h.flush();
-  return h
-    .layer()
-    .calls('fillRect')
-    .map((o) => o.fillStyle);
+  return barFills(h.layer(), new Set<string>(seriesPalette.dark)).map((o) => o.fillStyle);
 }
 
 const bars = (order: readonly string[]): VisSpec => ({
@@ -124,5 +122,15 @@ describe('unit:state-colours (T02-004)', () => {
     expect(c.state.failing).toBe(StateEncoding.failing.colour.light);
     expect(c.state.failing).toBe(colour.light.failing);
     expect(themeColours('dark').state.degraded).toBe(colour.dark.degraded);
+  });
+
+  it('text takes the state text colours from StateEncoding (#284)', () => {
+    for (const t of ['dark', 'light'] as const) {
+      const c = themeColours(t);
+      for (const s of ['ok', 'watch', 'degraded', 'failing', 'unknown'] as const) {
+        expect(c.stateText[s]).toBe(StateEncoding[s].textColour[t]);
+        expect(c.stateText[s]).toBe(colour[t][`${s}-text`]);
+      }
+    }
   });
 });

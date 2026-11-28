@@ -55,6 +55,7 @@ import { CategoryChart } from '../../charts/CategoryChart';
 import { ChartFrame, type ChartFrameProps, type FrameSize } from '../../charts/ChartFrame';
 import type { SeriesTableProps } from '../../charts/SeriesTable';
 import { SeriesTable } from '../../charts/SeriesTable';
+import { useHeightLock, useHoveredValues } from '../../charts/readout';
 import { statValue } from '../../data/frames';
 import type { PickEvent, ThresholdState, Unit } from '../../engine/api';
 import { nextSort, sortRows, toggleIsolation, type SortState } from '../../explore/seriesRows';
@@ -88,6 +89,7 @@ import {
 import styles from './Board.module.css';
 import { BoardModeContext } from './boardMode';
 import { LegendCompact } from './LegendCompact';
+import { panelCard } from './panelCard';
 import { PanelFullScreen } from './PanelFullScreen';
 import { PanelNotices } from './PanelNotices';
 import { WidgetFrame } from './WidgetFrame';
@@ -142,6 +144,8 @@ export interface PanelGeo {
   readonly thresholds: Thresholds | null;
   readonly run: PanelRun;
   readonly unit: Unit;
+  /** The panel's legend name template (#204): the marks' names; null = the full label set. */
+  readonly legendFormat: string | null;
   /** False in the editor preview (§4.1). */
   readonly inspectorSource?: boolean;
 }
@@ -155,6 +159,7 @@ export function panelGeo(panel: DataPanelSpec, run: PanelRun, inspectorSource = 
     run,
     // The panel's unit (T22-015): its stored unit, rated after the rewrite; else `/s` or none.
     unit: panelUnits(panel.vis, 'geomap', run.outcome?.planned.rateApplied === true).value,
+    legendFormat: panel.vis.legendFormat ?? null,
     inspectorSource,
   };
 }
@@ -263,11 +268,15 @@ const PanelChart = memo(function PanelChart({
 }) {
   const [isolatedKey, setIsolatedKey] = useState<string | null>(null);
   const [sort, setSort] = useState<SortState | null>(null);
+  const [hovered, onHover] = useHoveredValues();
+  const legendRef = useRef<HTMLDivElement>(null);
+  // While hovering, the legend keeps its height: a resized chart would end its own hover.
+  useHeightLock(legendRef, hovered !== null);
   const [stackRef, layout, measured] = useLegendLayout();
   // The board's markers (plan #64 Part C §3.8): one reference for every panel.
   const { markers } = useContext(BoardEventsContext);
   const cellRef = useRef<HTMLDivElement>(null);
-  const rows = legendRows(view.result);
+  const rows = legendRows(view.result, view.legendFormat);
   const legend = view.legend === 'table' && rows.length > 0;
   // The chart cell is smaller than the body by the legend (a stat's fills it): its size
   // goes into the memo in the commit, before the chart's mount effect pre-sizes from it, so a
@@ -310,6 +319,8 @@ const PanelChart = memo(function PanelChart({
       sizeMemo={memo}
       events={markers}
       {...(view.stale === undefined ? {} : { stale: view.stale })}
+      onHover={onHover}
+      legendFormat={view.legendFormat}
       {...(onInspect === undefined ? {} : { onInspect })}
       {...(inspect?.onEmptyClick === undefined ? {} : { onEmptyClick: inspect.onEmptyClick })}
     />
@@ -338,6 +349,7 @@ const PanelChart = memo(function PanelChart({
     rows: sorted,
     total: rows.length,
     isolatedKey: isolation,
+    hovered,
   };
   return (
     <div ref={stackRef} className={cx(styles['frameStack'])} data-legend={view.legend}>
@@ -347,11 +359,11 @@ const PanelChart = memo(function PanelChart({
       </div>
       {legend &&
         (layout === 'table' ? (
-          <div className={cx(styles['legend'])} data-panel-legend="table">
+          <div ref={legendRef} className={cx(styles['legend'])} data-panel-legend="table">
             <SeriesTable {...table} />
           </div>
         ) : (
-          <LegendCompact table={table} />
+          <LegendCompact ref={legendRef} table={table} />
         ))}
     </div>
   );
@@ -1043,6 +1055,7 @@ const DataPanelFrame = forwardRef<
         onNarrow={view.kind === 'category' ? onCategoryNarrow : onNarrow}
         category={fullCategory}
         geo={geo}
+        origin={() => panelCard(document, panel.id)}
         onClose={() => {
           setFull(false);
         }}
