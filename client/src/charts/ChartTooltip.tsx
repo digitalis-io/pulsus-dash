@@ -6,7 +6,7 @@
  */
 import type { Ref } from 'react';
 import type { HoverEvent, PlotRect, Unit } from '../engine/api';
-import { formatTime, formatValue } from '../i18n/format';
+import { formatDate, formatTime, formatValue, formatZoneShort } from '../i18n/format';
 import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
 import styles from './ChartFrame.module.css';
@@ -44,7 +44,9 @@ export function ChartTooltip({ hover, selected, plot, unit, timeZone, ref }: Cha
       {hover !== null && (
         <>
           <div className={cx(styles['time'])} data-time="">
-            {hover.tMs === null ? '' : formatTime(hover.tMs, timeZone)}
+            {hover.tMs === null
+              ? ''
+              : `${formatDate(hover.tMs, timeZone)}, ${formatTime(hover.tMs, timeZone)} ${formatZoneShort(timeZone, hover.tMs)}`}
           </div>
           {rows.slice(start, end).map((r, k) => (
             <div
