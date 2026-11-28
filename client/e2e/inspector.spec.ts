@@ -30,6 +30,7 @@ import {
   iso,
   panel,
   plotPoint,
+  sheetSettled,
   withBoard,
 } from './inspectorBoards.ts';
 
@@ -651,6 +652,7 @@ test.describe('e2e:inspector (fake)', () => {
             await arm('pointerup');
             await page.mouse.click(at.x, at.y);
             const open = await read();
+            await sheetSettled(page);
             await arm('pointerup');
             await page.mouse.click(at2.x, at2.y);
             const change = await read();
