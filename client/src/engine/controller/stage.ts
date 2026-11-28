@@ -33,6 +33,11 @@ export interface Stage {
   select(p: Point): void;
   /** The box band moved, appeared or went. */
   boxChanged(): void;
+  /**
+   * The auto value domain the frame's current inputs draw (a line, no pin), for the range morph's
+   * value tween; absent or null: no value tween.
+   */
+  autoDomain?(): ValueRange | null;
 }
 
 /**

@@ -1,0 +1,144 @@
+/**
+ * The range morph (owner request, builds on #304): a line chart's camera glides from the time
+ * range on screen to a new one over `motion.range-morph` (450 ms) on `motion.easing-smooth`, and
+ * the auto value domain follows; new data is then revealed by a left-to-right sweep over
+ * `motion.range-reveal` (350 ms), after which the data drawn before fades out over the crossfade's
+ * 150 ms (ADR-0039). Pure: the clock is the caller's.
+ *
+ * The time span is interpolated about its centre with a geometric width, so a 7 d → 1 h change
+ * zooms at a steady visual rate instead of rushing at the end. A retarget starts from the span on
+ * screen at that instant: rapid changes never snap back.
+ */
+import type { ValueRange } from '../api';
+import { motion } from '../../styles/tokens';
+import type { Span } from '../canvas2d/camera';
+
+export const MORPH_MS: number = motion['range-morph'];
+export const REVEAL_MS: number = motion['range-reveal'];
+/** The data crossfade after a reveal (ADR-0039, T02-007). */
+export const REVEAL_FADE_MS = 150;
+/** A window change arms the reveal of the data that arrives for it within this long. */
+export const REVEAL_ARM_MS = 4_000;
+
+/** The four control values of a CSS `cubic-bezier(x1, y1, x2, y2)`. */
+function parseBezier(text: string): readonly [number, number, number, number] {
+  const m = /cubic-bezier\(\s*([^,]+),\s*([^,]+),\s*([^,]+),\s*([^)]+)\)/.exec(text);
+  const n = m === null ? [] : m.slice(1).map(Number);
+  const [a = 0.42, b = 0, c = 0.58, d = 1] = n.every(Number.isFinite) ? n : [];
+  return [a, b, c, d];
+}
+
+/** A CSS cubic Bézier timing function: progress x ∈ [0, 1] → eased y (Newton, then bisection). */
+export function bezier(text: string): (x: number) => number {
+  const [x1, y1, x2, y2] = parseBezier(text);
+  const cx = 3 * x1;
+  const bx = 3 * (x2 - x1) - cx;
+  const ax = 1 - cx - bx;
+  const cy = 3 * y1;
+  const by = 3 * (y2 - y1) - cy;
+  const ay = 1 - cy - by;
+  const sx = (t: number): number => ((ax * t + bx) * t + cx) * t;
+  const sy = (t: number): number => ((ay * t + by) * t + cy) * t;
+  const dx = (t: number): number => (3 * ax * t + 2 * bx) * t + cx;
+  return (x) => {
+    if (!(x > 0)) return 0;
+    if (x >= 1) return 1;
+    let t = x;
+    for (let k = 0; k < 8; k++) {
+      const e = sx(t) - x;
+      if (Math.abs(e) < 1e-7) return sy(t);
+      const d = dx(t);
+      if (Math.abs(d) < 1e-6) break;
+      t -= e / d;
+    }
+    let lo = 0;
+    let hi = 1;
+    t = x;
+    for (let k = 0; k < 40; k++) {
+      const v = sx(t);
+      if (Math.abs(v - x) < 1e-7) break;
+      if (v < x) lo = t;
+      else hi = t;
+      t = (lo + hi) / 2;
+    }
+    return sy(t);
+  };
+}
+
+/** `motion.easing-smooth`. */
+export const smooth: (x: number) => number = bezier(motion['easing-smooth']);
+
+/** The span at eased progress `e`: the centre linear, the width geometric (both ends exact). */
+export function lerpSpan(a: Span, b: Span, e: number): Span {
+  if (e <= 0) return a;
+  if (e >= 1) return b;
+  const wa = a.hi - a.lo;
+  const wb = b.hi - b.lo;
+  const w = wa > 0 && wb > 0 ? wa * Math.pow(wb / wa, e) : wa + (wb - wa) * e;
+  const c = (a.lo + a.hi) / 2 + ((b.lo + b.hi) / 2 - (a.lo + a.hi) / 2) * e;
+  return { lo: c - w / 2, hi: c + w / 2 };
+}
+
+/** The value range at eased progress `e`, both ends linear. */
+export function lerpRange(a: ValueRange, b: ValueRange, e: number): ValueRange {
+  if (e <= 0) return a;
+  if (e >= 1) return b;
+  return { min: a.min + (b.min - a.min) * e, max: a.max + (b.max - a.max) * e };
+}
+
+/** A tween of a time span: from the span on screen when it started to its target. */
+export class SpanTween {
+  private constructor(
+    readonly from: Span,
+    readonly to: Span,
+    readonly startMs: number,
+  ) {}
+
+  /** A tween from `from` to `to` starting at `now`; null when they are equal. */
+  static of(from: Span, to: Span, now: number): SpanTween | null {
+    if (from.lo === to.lo && from.hi === to.hi) return null;
+    return new SpanTween(from, to, now);
+  }
+
+  /** The span at `now`, and whether the tween has ended. */
+  at(now: number): { readonly span: Span; readonly done: boolean } {
+    const x = (now - this.startMs) / MORPH_MS;
+    if (x >= 1) return { span: this.to, done: true };
+    return { span: lerpSpan(this.from, this.to, smooth(Math.max(0, x))), done: false };
+  }
+}
+
+/**
+ * A tween of the auto value domain: from the domain on screen when it started to the auto domain
+ * of the frame's current inputs, read each frame (it moves as data arrives).
+ */
+export class RangeTween {
+  constructor(
+    readonly from: ValueRange,
+    readonly startMs: number,
+  ) {}
+
+  at(now: number, to: ValueRange): { readonly range: ValueRange; readonly done: boolean } {
+    const x = (now - this.startMs) / MORPH_MS;
+    if (x >= 1) return { range: to, done: true };
+    return { range: lerpRange(this.from, to, smooth(Math.max(0, x))), done: false };
+  }
+}
+
+/** Where a reveal is at `elapsed` ms: the sweep's fraction of the plot, then the fade's alpha. */
+export interface RevealAt {
+  /** 0..1 of the plot's width drawn of the new data; 1 once the sweep ended. */
+  readonly sweep: number;
+  /** The previous data's opacity: 1 during the sweep, then down to 0 over the fade. */
+  readonly prevAlpha: number;
+  readonly done: boolean;
+}
+
+/** A reveal (sweep, then crossfade) `elapsed` ms after it started; `sweepMs` 0: the fade alone. */
+export function revealAt(elapsed: number, sweepMs: number = REVEAL_MS): RevealAt {
+  const t = Math.max(0, elapsed);
+  if (t < sweepMs) return { sweep: smooth(t / sweepMs), prevAlpha: 1, done: false };
+  const f = (t - sweepMs) / REVEAL_FADE_MS;
+  if (f >= 1) return { sweep: 1, prevAlpha: 0, done: true };
+  return { sweep: 1, prevAlpha: 1 - f, done: false };
+}

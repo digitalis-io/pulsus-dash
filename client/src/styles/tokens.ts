@@ -302,6 +302,7 @@ export const material = {
 export const motion = {
   "easing-in": "cubic-bezier(0.4, 0, 1, 1)",
   "easing-out": "cubic-bezier(0.2, 0, 0, 1)",
+  "easing-smooth": "cubic-bezier(0.45, 0, 0.2, 1)",
   "easing-spring": "cubic-bezier(0.22, 1, 0.36, 1)",
   "easing-zoom": "cubic-bezier(0.16, 1, 0.3, 1)",
   "fast": 150,
@@ -310,6 +311,8 @@ export const motion = {
   "pop-close": 120,
   "pop-open": 180,
   "quick": 100,
+  "range-morph": 450,
+  "range-reveal": 350,
   "sidebar": 240,
   "slide": 220,
   "standard": 250,

@@ -19,6 +19,8 @@ export type { Unit } from '../i18n/format';
 export type ThemeName = 'dark' | 'light';
 /** I3 adds `pie` (T22); ADR-0027 the geomap. */
 export type VisKind = 'line' | 'bars' | 'heatmap' | 'stat' | 'barchart' | 'geomap';
+/** How a frame moves to a new time window: the range morph, or an instant cut. */
+export type TimeMotion = 'morph' | 'cut';
 export interface TimeWindow {
   readonly fromMs: number;
   readonly toMs: number;
@@ -407,8 +409,12 @@ export interface ChartEngine {
 export interface ChartFrame {
   setSpec(spec: VisSpec): void;
   setData(data: FrameData): void;
-  /** A no-op on a geomap frame (ADR-0027). */
-  setTimeWindow(w: TimeWindow): void;
+  /**
+   * A no-op on a geomap frame (ADR-0027). `morph` (the range morph): a line chart's camera tweens
+   * from the range on screen to `w`, and the data that arrives for it next is revealed by a sweep;
+   * absent or `cut`: an instant cut (reduced motion, the first window).
+   */
+  setTimeWindow(w: TimeWindow, motion?: TimeMotion): void;
   setTheme(t: ThemeName): void;
   /** Replaces the event markers; [] = none (ADR-0023); a no-op on a geomap frame (ADR-0027). */
   setEvents(events: readonly EventMarker[]): void;

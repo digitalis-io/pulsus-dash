@@ -27,6 +27,7 @@ import type {
   FrameInit,
   FrameSelection,
   ThemeName,
+  TimeMotion,
   TimeWindow,
   VisSpec,
 } from './api';
@@ -184,9 +185,9 @@ class RoutingFrame implements ChartFrame {
     this.inner?.setData(d);
   }
 
-  setTimeWindow(w: TimeWindow): void {
+  setTimeWindow(w: TimeWindow, motion?: TimeMotion): void {
     this.state.window = w;
-    this.inner?.setTimeWindow(w);
+    this.inner?.setTimeWindow(w, motion);
   }
 
   setTheme(theme: ThemeName): void {
