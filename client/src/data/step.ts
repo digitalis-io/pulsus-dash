@@ -20,6 +20,14 @@ export const LOG_LADDER_MS: readonly number[] = [
   1e3, 5e3, 10e3, 15e3, 30e3, 60e3, 300e3, 900e3, 3600e3, 21600e3, 86400e3,
 ];
 
+/** PromQL points asked per CSS px of a chart (stub). */
+export const PROM_POINTS_PER_PX = 2;
+
+/** The width `promGrid` is given for a chart `widthPx` CSS px wide (stub). */
+export function sampleWidthPx(widthPx: number): number {
+  return widthPx;
+}
+
 /** The most steps a range grid has (`promGrid` and `logGrid` are null past it). */
 export const MAX_STEPS = 11000;
 

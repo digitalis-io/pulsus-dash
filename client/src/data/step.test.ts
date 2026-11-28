@@ -2,7 +2,17 @@ import { describe, expect, it } from 'vitest';
 import logCasesRaw from '../../../wire/fixtures/json/log-step.json?raw';
 import atCasesRaw from '../../../wire/fixtures/json/promql-step-at.json?raw';
 import casesRaw from '../../../wire/fixtures/json/promql-step.json?raw';
-import { LOG_LADDER_MS, PROM_LADDER_MS, logGrid, promGrid, promGridAt, type Grid } from './step';
+import {
+  LOG_LADDER_MS,
+  MAX_STEPS,
+  PROM_LADDER_MS,
+  PROM_POINTS_PER_PX,
+  logGrid,
+  promGrid,
+  promGridAt,
+  sampleWidthPx,
+  type Grid,
+} from './step';
 
 interface StepCase {
   from: number;
@@ -60,6 +70,25 @@ describe('promGridAt parity (#304 §A.1)', () => {
       const name = `${String(c.from)}..${String(c.to)} @${String(c.step_ms)}`;
       if (c.error !== undefined) expect(g, name).toBeNull();
       else expect(g, name).toEqual({ startMs: c.start, endMs: c.end, stepMs: c.step_ms });
+    }
+  });
+});
+
+describe('two PromQL points per CSS px', () => {
+  const H = 3_600_000;
+  it('6 h at 400 px is 30 s', () => {
+    expect(PROM_POINTS_PER_PX).toBe(2);
+    expect(sampleWidthPx(400)).toBe(800);
+    expect(promGrid(0, 6 * H, sampleWidthPx(400))?.stepMs).toBe(30_000);
+    // One point per px would be 60 s: the bursts shorter than a minute average away.
+    expect(promGrid(0, 6 * H, 400)?.stepMs).toBe(60_000);
+  });
+
+  it('the 11 000-step cap still holds on a wide chart', () => {
+    for (const span of [H, 24 * H, 7 * 24 * H, 30 * 24 * H, 365 * 24 * H]) {
+      const g = promGrid(0, span, sampleWidthPx(10_000));
+      expect(g).not.toBeNull();
+      if (g !== null) expect((g.endMs - g.startMs) / g.stepMs).toBeLessThanOrEqual(MAX_STEPS);
     }
   });
 });

@@ -8,7 +8,7 @@ const B = 3_840_000;
 const plan = (
   fromMs: number,
   toMs: number,
-  o: { line?: boolean; anchorMs?: number; text?: string } = {},
+  o: { line?: boolean; anchorMs?: number; text?: string; widthPx?: number } = {},
 ) =>
   planRangeView({
     tenant: 'demo',
@@ -18,7 +18,7 @@ const plan = (
     rate: true,
     line: o.line ?? true,
     window: { fromMs, toMs },
-    widthPx: 1200,
+    widthPx: o.widthPx ?? 1200,
     epoch: 0,
     anchorMs: o.anchorMs ?? 1_000 * B,
   });
@@ -99,5 +99,19 @@ describe('rangeView (#304 §4.1, §A.7)', () => {
     const six = plan(100 * B, 100 * B + 6 * H);
     expect(one === null ? undefined : coarseStep(one, 1200)).toBeNull();
     expect(six === null ? undefined : coarseStep(six, 1200)).toBe(60_000);
+  });
+
+  it('two points per px: 6 h at 400 px', () => {
+    const v = plan(100 * B, 100 * B + 6 * H, { widthPx: 400 });
+    expect(v?.id.stepMs).toBe(30_000);
+    expect(v?.grid.stepMs).toBe(30_000);
+    // The CSS width is still what is sent as width_px.
+    expect(v?.widthPx).toBe(400);
+    // The coarse pass at a quarter of the sample width: 6 h over 200 points.
+    expect(v === null ? undefined : coarseStep(v, 400)).toBe(120_000);
+    expect(v === null ? undefined : ladderOf(v, 400).map((l) => [l.factor, l.stepMs])).toEqual([
+      [3, 60_000],
+      [9, 300_000],
+    ]);
   });
 });

@@ -69,7 +69,7 @@ interface Mounted {
 function mount(
   panels: readonly DataPanelSpec[],
   window: { fromMs: number; toMs: number },
-  o: { degraded?: boolean } = {},
+  o: { degraded?: boolean; widthPx?: number } = {},
 ): Mounted {
   installResizeObserver();
   const stub = new StubApi();
@@ -109,7 +109,7 @@ function mount(
       panel: p,
       text: p.query.text,
       enabled: true,
-      widthPx: 1200,
+      widthPx: o.widthPx ?? 1200,
       ...(o.degraded === true ? { degraded: true } : {}),
     });
     const view = panelView(run, p.vis, p.id);
@@ -502,5 +502,90 @@ describe('ranks in the panel run (#304 Part B §4.3)', () => {
     await m.go(T0 + H, T0 + 2 * H);
     const d = frameData(m.recs.get('p')?.views.at(-1));
     expect(d?.kind === 'series' ? d.transition : 'none').toBeUndefined();
+  });
+});
+
+describe('two PromQL points per CSS px (short peaks survive)', () => {
+  const SIX = { fromMs: T0, toMs: T0 + 6 * H };
+  /** The step of the series the chart was last given. */
+  const drawnStep = (v: PanelView | undefined): number | null => {
+    const ts = v?.kind === 'frame' && v.data.kind === 'series' ? v.data.series[0]?.timestamps : [];
+    const a = ts?.[0];
+    const b = ts?.[1];
+    return a === undefined || b === undefined ? null : b - a;
+  };
+  const open = (m: Mounted, stepMs: number, w: { fromMs: number; toMs: number }) =>
+    m.api.open().filter((c) => c.req.stepMs === stepMs && meets(c, w.fromMs, w.toMs));
+
+  it('a 6 h line panel 400 px wide asks for 30 s', async () => {
+    const m = mount([panel('p', 'up')], SIX, { widthPx: 400 });
+    m.api.auto = answer(ONE);
+    await waitFor(() => {
+      expect(m.recs.get('p')?.run?.rank).toBe(1);
+    });
+    expect(m.recs.get('p')?.run?.stepMs).toBe(30_000);
+    const visible = m.api.calls.filter((c) => meets(c, SIX.fromMs, SIX.toMs));
+    expect(visible.map((c) => c.req.stepMs)).toContain(30_000);
+    expect(visible.map((c) => c.req.stepMs)).not.toContain(60_000);
+    for (const c of visible) expect(c.req.widthPx).toBe(400);
+    expect(drawnStep(m.recs.get('p')?.views.at(-1))).toBe(30_000);
+  });
+
+  it('a single-request panel sends the step it chose', async () => {
+    const m = mount(
+      [panel('g', 'up', { kind: 'barchart', options: { baselineOffset: '1d' } })],
+      SIX,
+      { widthPx: 400 },
+    );
+    m.api.auto = answer(ONE);
+    await waitFor(() => {
+      expect(m.recs.get('g')?.run?.outcome).not.toBeNull();
+    });
+    expect(m.api.calls).toHaveLength(2);
+    for (const c of m.api.calls) {
+      expect(c.req.stepMs).toBe(30_000);
+      expect(c.req.widthPx).toBe(400);
+    }
+  });
+
+  it('the coarse placeholder gives way to the visible step, after a range change too', async () => {
+    const m = mount([panel('p', 'up')], SIX, { widthPx: 400 });
+    // Cold: the coarse pass (6 h over 200 points: 120 s) paints first.
+    await waitFor(() => {
+      expect(open(m, 120_000, SIX)).toHaveLength(1);
+    });
+    open(m, 120_000, SIX)[0]?.respond({ series: ONE, scope: STUB });
+    await waitFor(() => {
+      expect(drawnStep(m.recs.get('p')?.views.at(-1))).toBe(120_000);
+    });
+    expect(m.recs.get('p')?.run?.rank).toBe(0);
+    await waitFor(() => {
+      expect(open(m, 30_000, SIX)).toHaveLength(1);
+    });
+    open(m, 30_000, SIX)[0]?.respond({ series: ONE, scope: STUB });
+    await waitFor(() => {
+      expect(m.recs.get('p')?.run?.rank).toBe(1);
+    });
+    expect(drawnStep(m.recs.get('p')?.views.at(-1))).toBe(30_000);
+
+    // A range change to a cold window (the morph's target): the fine answer lands before the
+    // coarse one; the late coarse answer must not replace it.
+    const next = { fromMs: T0 + 10 * DAY, toMs: T0 + 10 * DAY + 6 * H };
+    await m.go(next.fromMs, next.toMs);
+    await waitFor(() => {
+      expect(open(m, 120_000, next)).toHaveLength(1);
+      expect(open(m, 30_000, next)).toHaveLength(1);
+    });
+    const late = open(m, 120_000, next)[0];
+    open(m, 30_000, next)[0]?.respond({ series: ONE, scope: STUB });
+    await waitFor(() => {
+      expect(m.recs.get('p')?.run?.rank).toBe(1);
+      expect(drawnStep(m.recs.get('p')?.views.at(-1))).toBe(30_000);
+    });
+    late?.respond({ series: ONE, scope: STUB });
+    await drain();
+    expect(m.recs.get('p')?.run?.rank).toBe(1);
+    expect(m.recs.get('p')?.run?.outcome?.key[8]).toBe(next.fromMs);
+    expect(drawnStep(m.recs.get('p')?.views.at(-1))).toBe(30_000);
   });
 });
