@@ -1,10 +1,20 @@
-/* Tooltips (#282): the menu material over an opaque surface-1 fallback, elevation 2, 12 px. */
+/* Tooltips (#282): a lifted glass, lighter than the cards in dark and white in light, over an
+   opaque fallback, elevation 3, 12 px. */
+.tooltip,
+:global(:root[data-theme='dark']) .tooltip {
+  --tooltip-surface: color-mix(in oklab, var(--surface-2) 84%, var(--text));
+}
+
+:global(:root[data-theme='light']) .tooltip {
+  --tooltip-surface: var(--surface-1);
+}
+
 .tooltip {
   padding: var(--space-1) var(--space-2);
   border: var(--border-hairline) solid var(--border-control);
   border-radius: var(--radius);
-  background: var(--surface-1);
-  box-shadow: var(--elevation-2);
+  background: var(--tooltip-surface);
+  box-shadow: var(--elevation-3);
   color: var(--text);
   font-size: var(--font-size-sm);
 }
@@ -14,7 +24,7 @@
    override it back to the opaque base below. */
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   .tooltip {
-    background: var(--material-menu);
+    background: color-mix(in oklab, var(--tooltip-surface) 90%, transparent);
     /* Prefixed first: the minifier keeps the last of the pair and adds what the targets need. */
     -webkit-backdrop-filter: var(--material-filter);
     backdrop-filter: var(--material-filter);
@@ -23,7 +33,7 @@
 
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
   .tooltip {
-    background: var(--surface-1);
+    background: var(--tooltip-surface);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
