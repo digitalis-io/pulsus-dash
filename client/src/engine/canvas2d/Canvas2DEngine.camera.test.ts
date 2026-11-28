@@ -50,7 +50,7 @@ describe('camera', () => {
           : mode === 1
             ? { deltaY: d, shiftKey: true }
             : mode === 2
-              ? { deltaY: Math.round(d), ctrlKey: true }
+              ? { deltaY: Math.round(d), altKey: true }
               : { deltaY: d + 0.25, ctrlKey: true };
       wheel(h.canvas, p.x, p.y, init);
       h.flush();
@@ -115,14 +115,14 @@ describe('camera', () => {
   it('Ctrl+wheel zooms time only; Ctrl+Shift+wheel zooms values', () => {
     const h = setup();
     const p = at(last(h), 0.3);
-    expect(wheel(h.canvas, p.x, p.y, { deltaY: -100, ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(wheel(h.canvas, p.x, p.y, { deltaY: -100, altKey: true }).defaultPrevented).toBe(true);
     h.flush();
     expect(last(h).valueAxis?.manual).toBe(false);
     h.advance(300);
     expect(h.commit).toHaveLength(1);
     expect(h.commit[0]?.window).not.toBeNull();
     expect(h.commit[0]?.value).toBeNull();
-    wheel(h.canvas, p.x, p.y, { deltaY: -100, ctrlKey: true, shiftKey: true });
+    wheel(h.canvas, p.x, p.y, { deltaY: -100, altKey: true, shiftKey: true });
     h.flush();
     expect(last(h).valueAxis?.manual).toBe(true);
   });
@@ -141,6 +141,17 @@ describe('camera', () => {
     expect(last(h)).toEqual(s0);
     expect(h.commit).toHaveLength(0);
     expect(hints).toEqual([null, null]);
+  });
+
+  it('Ctrl + a mouse wheel is the browser page zoom: left to the page', () => {
+    const h = setup();
+    const s0 = last(h);
+    const p = at(s0, 0.3);
+    const e = wheel(h.canvas, p.x, p.y, { deltaY: -100, ctrlKey: true });
+    h.flush();
+    h.advance(300);
+    expect(e.defaultPrevented).toBe(false);
+    expect(last(h)).toEqual(s0);
   });
 
   it('pinch zooms time only', () => {

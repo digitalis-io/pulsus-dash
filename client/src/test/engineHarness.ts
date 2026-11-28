@@ -242,14 +242,16 @@ export interface WheelInit {
   shiftKey?: boolean;
   ctrlKey?: boolean;
   metaKey?: boolean;
+  altKey?: boolean;
   /** Overrides the event's `timeStamp` (the scroll latch compares it). */
   timeStamp?: number;
 }
 
 /**
  * A cancelable wheel event at canvas-relative CSS px; returns it (`defaultPrevented`). A time
- * chart zooms only with `Ctrl`/`⌘` held, so `ctrlKey` defaults to true unless `metaKey` is set;
- * pass `ctrlKey: false` for a plain (page) wheel.
+ * chart zooms only with `Alt`/`⌘` held (or a pinch), so `altKey` defaults to true unless `metaKey`
+ * or `ctrlKey` is given; pass `ctrlKey: false` for a plain (page) wheel, `ctrlKey: true` for a
+ * pinch or the browser's page zoom.
  */
 export function wheel(target: EventTarget, x: number, y: number, init: WheelInit = {}): WheelEvent {
   const e = new WheelEvent('wheel', {
@@ -259,8 +261,9 @@ export function wheel(target: EventTarget, x: number, y: number, init: WheelInit
     deltaY: init.deltaY ?? 0,
     deltaMode: init.deltaMode ?? 0,
     shiftKey: init.shiftKey ?? false,
-    ctrlKey: init.ctrlKey ?? init.metaKey !== true,
+    ctrlKey: init.ctrlKey ?? false,
     metaKey: init.metaKey ?? false,
+    altKey: init.altKey ?? (init.metaKey !== true && init.ctrlKey === undefined),
     bubbles: true,
     cancelable: true,
   });
