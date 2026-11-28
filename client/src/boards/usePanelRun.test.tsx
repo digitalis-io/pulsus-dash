@@ -109,7 +109,8 @@ function mount(
       panel: p,
       text: p.query.text,
       enabled: true,
-      widthPx: o.widthPx ?? 1200,
+      // 600 CSS px: 1 200 points (two per px).
+      widthPx: o.widthPx ?? 600,
       ...(o.degraded === true ? { degraded: true } : {}),
     });
     const view = panelView(run, p.vis, p.id);
@@ -279,7 +280,11 @@ describe('store-backed panel run (#304 §4.1)', () => {
       expect(m.recs.get('s')?.run?.outcome).not.toBeNull();
       expect(m.recs.get('g')?.run?.outcome).not.toBeNull();
     });
-    for (const c of m.api.calls) expect(c.req.stepMs).toBeUndefined();
+    // Single requests over the panel's window (and the baseline's), not bucket runs.
+    for (const c of m.api.calls) {
+      expect([T0 + H, T0 + H - DAY]).toContain(c.req.toMs);
+      expect(c.req.stepMs).toBe(15_000);
+    }
     expect(m.recs.get('s')?.run?.store).toBe('off');
     const prev = m.recs.get('s')?.run?.outcome;
     m.api.auto = null;
@@ -319,7 +324,9 @@ describe('store-backed panel run (#304 §4.1)', () => {
     await waitFor(() => {
       expect(seriesOf(m.recs.get('p')?.views.at(-1))).toHaveLength(2_000);
     });
-    const single = m.api.calls.filter((c) => c.req.stepMs === undefined);
+    const single = m.api.calls.filter(
+      (c) => c.req.fromMs === T0 && c.req.toMs === T0 + 1_200 * 15_000,
+    );
     expect(single).toHaveLength(1);
     expect(document.querySelector('[data-run="p"]')).toHaveAttribute('data-store', 'bypass');
   });
@@ -524,9 +531,11 @@ describe('two PromQL points per CSS px (short peaks survive)', () => {
       expect(m.recs.get('p')?.run?.rank).toBe(1);
     });
     expect(m.recs.get('p')?.run?.stepMs).toBe(30_000);
-    const visible = m.api.calls.filter((c) => meets(c, SIX.fromMs, SIX.toMs));
-    expect(visible.map((c) => c.req.stepMs)).toContain(30_000);
-    expect(visible.map((c) => c.req.stepMs)).not.toContain(60_000);
+    // The visible pass (the prefetched zoom-out ladder is low priority).
+    const visible = m.api.calls.filter(
+      (c) => meets(c, SIX.fromMs, SIX.toMs) && c.req.priority !== 'low',
+    );
+    expect(visible.map((c) => c.req.stepMs)).toEqual([120_000, 30_000]);
     for (const c of visible) expect(c.req.widthPx).toBe(400);
     expect(drawnStep(m.recs.get('p')?.views.at(-1))).toBe(30_000);
   });

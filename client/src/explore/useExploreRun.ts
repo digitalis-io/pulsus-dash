@@ -62,7 +62,7 @@ export interface RunInputs {
   readonly lang: QueryLanguage | null;
   /** The field's imports failed: run without a language when it is not loaded (#147). */
   readonly degraded: boolean;
-  /** `promGrid(fromMs, toMs, widthPx).stepMs`; null while the width is unknown. */
+  /** `promGrid(fromMs, toMs, sampleWidthPx(widthPx)).stepMs`; null while the width is unknown. */
   readonly stepMs: number | null;
   readonly rate: boolean;
 }
@@ -246,7 +246,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
         const r = await store.scheduler.exec(signal, (sig, priority) =>
           api.queryRange(
             tenant,
-            { query: q, fromMs, toMs, widthPx: widthRef.current ?? 0, rate, priority },
+            { query: q, fromMs, toMs, widthPx: widthRef.current ?? 0, rate, stepMs, priority },
             sig,
           ),
         );

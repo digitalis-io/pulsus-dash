@@ -1,13 +1,14 @@
 /**
  * Range view planning (#304 §4.1, §A.7; Part B §3.2): a panel's PromQL range run as the range
- * store sees it. The grid is today's `promGrid` of the window at the panel's width, sent as
+ * store sees it. The grid is `promGrid` of the window at the panel's sample width (`sampleWidthPx`,
+ * two points per CSS px), sent as
  * `step_ms`; its visible buckets, and for a line one window either side (PRF-028), are what the
  * store holds. Part B adds the zoom-out ladder (3× and 9× the window about its centre, each at its
  * own `promGrid` step) and the coarse first pass at a quarter of the width (PRF-027).
  */
 import { bucketOf, type Run } from '../data/buckets';
 import { identityKey, type RangeIdentity, type RangeView } from '../data/rangeStore';
-import { promGrid } from '../data/step';
+import { promGrid, sampleWidthPx } from '../data/step';
 import { clampToNow } from '../state/clampToNow';
 import type { TimeWindow } from '../engine/api';
 
@@ -41,7 +42,7 @@ const runOf = (startMs: number, endMs: number, stepMs: number): Run => ({
 
 /** The view, or null when the window has no grid at this width (more than 11 000 steps of 1 d). */
 export function planRangeView(a: ViewInput): RangeView | null {
-  const grid = promGrid(a.window.fromMs, a.window.toMs, a.widthPx);
+  const grid = promGrid(a.window.fromMs, a.window.toMs, sampleWidthPx(a.widthPx));
   if (grid === null) return null;
   const windowMs = a.window.toMs - a.window.fromMs;
   const id: RangeIdentity = {
@@ -89,7 +90,8 @@ export interface LadderLevel {
 }
 
 /**
- * The 3× and 9× levels: spans of k·W centred on the window's centre at `promGrid(span, widthPx)`'s
+ * The 3× and 9× levels: spans of k·W centred on the window's centre at
+ * `promGrid(span, sampleWidthPx(widthPx))`'s
  * step, ending no later than the clock anchor (`clampToNow`: the width past it goes to the past,
  * nothing past now is prefetched); a level whose step is the view's or the previous level's is
  * skipped.
@@ -105,7 +107,7 @@ export function ladderOf(v: RangeView, widthPx: number): readonly LadderLevel[] 
       v.grid.endMs,
       Math.max(v.anchorMs, v.grid.endMs),
     );
-    const g = promGrid(w.fromMs, w.toMs, widthPx);
+    const g = promGrid(w.fromMs, w.toMs, sampleWidthPx(widthPx));
     if (g === null || g.stepMs === v.id.stepMs || g.stepMs === prev) continue;
     prev = g.stepMs;
     out.push({ factor, stepMs: g.stepMs, run: runOf(g.startMs, g.endMs, g.stepMs) });
@@ -113,9 +115,16 @@ export function ladderOf(v: RangeView, widthPx: number): readonly LadderLevel[] 
   return out;
 }
 
-/** `promGrid(window, max(1, ⌊widthPx / 4⌋))`'s step, or null when it is the view's (PRF-027). */
+/**
+ * `promGrid(window, max(1, ⌊sampleWidthPx(widthPx) / 4⌋))`'s step, or null when it is the view's
+ * (PRF-027): a quarter of the visible pass's points.
+ */
 export function coarseStep(v: RangeView, widthPx: number): number | null {
-  const g = promGrid(v.grid.startMs, v.grid.endMs, Math.max(1, Math.floor(widthPx / 4)));
+  const g = promGrid(
+    v.grid.startMs,
+    v.grid.endMs,
+    Math.max(1, Math.floor(sampleWidthPx(widthPx) / 4)),
+  );
   return g === null || g.stepMs === v.id.stepMs ? null : g.stepMs;
 }
 

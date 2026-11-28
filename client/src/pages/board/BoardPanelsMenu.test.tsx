@@ -314,7 +314,8 @@ describe('panel menu', () => {
 
   it.each([
     [ABS, 'avg_over_time(x[15s]) + rate(y[1m])'],
-    [ABS24, 'avg_over_time(x[1m]) + rate(y[75s])'],
+    // 24 h at 1 000 CSS px: 2 000 points, 30 s.
+    [ABS24, 'avg_over_time(x[30s]) + rate(y[1m])'],
   ])('open in Explore keeps the macros: %s', async (search, want) => {
     const t = openBoard([panel('p-1', 'Mix', MIX)], { search });
     await ready('Mix');
@@ -342,7 +343,8 @@ describe('panel menu', () => {
     show('Mix');
     await settled(t, 'Mix');
     act(() => {
-      resizeAll(100, 240);
+      // 50 CSS px: 100 points over 1 h, 30 s.
+      resizeAll(50, 240);
     });
     await calls(t, 2);
     await settled(t, 'Mix');
@@ -376,10 +378,11 @@ describe('panel menu', () => {
       const frames = t.engine.frames.length;
       const h = holdRange(t);
       act(() => {
-        resizeAll(100, 240);
+        // 50 CSS px: 100 points over 1 h, 30 s.
+        resizeAll(50, 240);
       });
       await calls(t, 2);
-      expect(h.held[0]?.req.widthPx).toBe(100);
+      expect(h.held[0]?.req.widthPx).toBe(50);
       expect(t.engine.frames).toHaveLength(frames);
       // The chart stays (its own cover shows until it has drawn at the new size, #90).
       expect(panelState('Mix')).toBe('frame');
@@ -407,7 +410,7 @@ describe('panel menu', () => {
       await h.held[0]?.resolve();
       await waitFor(async () => {
         const s = await exploreState(t, 'Mix');
-        expect(qOf(s.itemHref)).toBe('avg_over_time(x[1m]) + rate(y[75s])');
+        expect(qOf(s.itemHref)).toBe('avg_over_time(x[30s]) + rate(y[1m])');
         const p = new URL(s.itemHref ?? '', 'http://x').searchParams;
         expect([p.get('from'), p.get('to')]).toEqual([
           '2026-11-18T13:00:00.000Z',
@@ -446,7 +449,8 @@ describe('panel menu', () => {
         new ApiError('queryInvalid', 'bad', { detail: c === 'planned' ? { planned: P } : {} }),
       );
       act(() => {
-        resizeAll(100, 240);
+        // 50 CSS px: 100 points over 1 h, 30 s.
+        resizeAll(50, 240);
       });
       await calls(t, 2);
       await waitFor(() => {

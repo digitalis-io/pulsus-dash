@@ -41,7 +41,8 @@ function view(o: ViewOpts): RangeView {
     rate: true,
     line: o.line ?? false,
     window: { fromMs: o.fromMs, toMs: o.toMs },
-    widthPx: o.widthPx ?? 1200,
+    // 600 CSS px: 1 200 points (two per px).
+    widthPx: o.widthPx ?? 600,
     epoch: o.epoch ?? 0,
     anchorMs: o.anchorMs ?? FAR,
   });
@@ -482,7 +483,7 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
     const a = store.peek(v);
     expect(a?.rank).toBe(1);
     // A late coarse response of the same family lands.
-    const coarse = view({ ...W1, widthPx: 300 });
+    const coarse = view({ ...W1, widthPx: 150 });
     await store.load('o2', coarse);
     const b = store.peek(v);
     expect(b?.rank).toBe(1);

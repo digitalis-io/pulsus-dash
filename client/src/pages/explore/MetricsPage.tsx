@@ -11,7 +11,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../../app/providers';
 import type { PromMetadata } from '../../data/decode';
-import { promGrid } from '../../data/step';
+import { promGrid, sampleWidthPx } from '../../data/step';
 import type { PromQLEditorHandle } from '../../editor/PromQLEditor';
 import type { Diagnostic } from '../../editor/lang/types';
 import { promMetadataQuery } from '../../explore/promMetadata';
@@ -70,7 +70,9 @@ export function MetricsPage() {
   const meta = metaQ.data?.metrics ?? NO_META;
   const [chartRef, widthPx] = useElementWidth<HTMLDivElement>();
   const stepMs =
-    widthPx === null ? null : (promGrid(win.fromMs, win.toMs, widthPx)?.stepMs ?? null);
+    widthPx === null
+      ? null
+      : (promGrid(win.fromMs, win.toMs, sampleWidthPx(widthPx))?.stepMs ?? null);
   const rate = params.rate !== 'off';
   // The field is final: the editor, or the fallback text area when the editor failed.
   const editorReady = modules.editor !== null || modules.editorFailed;
