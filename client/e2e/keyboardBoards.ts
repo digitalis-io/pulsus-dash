@@ -528,8 +528,8 @@ export function boardSteps(s: Script) {
         await expect(page.getByRole('button', { name: 'Edit board' })).toBeVisible();
 
         // The Variables dialog (#300) edits a copy that a replay from here does not hold: K5 (L30)
-        // drains it with a variable added. Here it opens and closes, so the edit drains below do
-        // not enter it.
+        // operates it, scripted. Here it opens and closes, so the edit drains below do not enter
+        // it.
         await s.goto('/t/demo/board/b-1');
         await s.on('button "Edit board"');
         await s.on('button "Variables"');
