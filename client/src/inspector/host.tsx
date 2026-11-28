@@ -21,6 +21,7 @@ import {
 import { useLocation } from 'react-router';
 import { CAPABILITIES } from '../app/capabilities';
 import { cx } from '../kit/cx';
+import { lastZoomOrigin } from '../kit/zoomOrigin';
 import { useShellRoute } from '../shell/useShellRoute';
 import type { BoardFilter } from '../state/boardParams';
 import { useTimeContext } from '../state/useTimeContext';
@@ -85,6 +86,11 @@ export function useSelection(): Selection | null {
 /** The board panel the Inspector was opened from, for its outline (T25-014). */
 export function useInspectedPanelId(): string | null {
   return useContext(OriginContext);
+}
+
+/** The request with its zoom origin: its own, else the last press (#282). */
+export function withZoom(r: InspectRequest): InspectRequest {
+  return r.zoom === undefined ? { ...r, zoom: lastZoomOrigin() } : r;
 }
 
 /** At most one live-region write per this many ms; the latest text wins (T08-018). */
@@ -201,7 +207,7 @@ export function InspectorHost({
       inspect(r) {
         const l = latest.current;
         opened.current = { key: l.originKey(r.origin.panelId), pathname: l.pathname };
-        dispatch({ type: 'inspect', req: r });
+        dispatch({ type: 'inspect', req: withZoom(r) });
       },
       select(s) {
         dispatch({ type: 'select', sel: s });
@@ -366,6 +372,7 @@ export function InspectorHost({
             model={model}
             scope={tenant}
             seq={seq}
+            zoom={req?.zoom ?? null}
             viewKey={key}
             focusHeading={req?.source === 'keyboard' ? seq : null}
             nav={navProps}

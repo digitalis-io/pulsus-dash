@@ -683,6 +683,7 @@ export function ChartFrame({
   return (
     <div
       ref={hostRef}
+      data-zoom-point=""
       className={cx(
         styles['frame'],
         fill ? styles['fill'] : isStat ? styles['stat'] : styles['chart'],
