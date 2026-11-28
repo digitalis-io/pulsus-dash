@@ -10,6 +10,7 @@
 import type {
   Board,
   BoardSpec,
+  BoardVariable,
   DataPanelSpec,
   FieldError,
   GridPos,
@@ -84,6 +85,7 @@ export type BoardAction =
   | { type: 'keyOp'; id: string; op: LayoutOp }
   | { type: 'setTime'; time: TimeRangeSpec | null }
   | { type: 'setTags'; tags: readonly string[] }
+  | { type: 'setVariables'; variables: readonly BoardVariable[] }
   | { type: 'saveStart' }
   | { type: 'saveOk'; board: Board }
   | { type: 'saveFailed' }
@@ -416,6 +418,8 @@ export function boardReducer(s: BoardPageState, a: BoardAction): BoardPageState 
       delete rest.tags;
       return edited(s, rest);
     }
+    case 'setVariables':
+      return s;
     case 'saveStart':
       // Saving again from the conflict dialog closes it.
       return { ...s, conflict: null, save: { status: 'saving', fields: [] } };
