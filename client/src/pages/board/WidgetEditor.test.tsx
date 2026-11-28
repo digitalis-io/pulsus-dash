@@ -71,6 +71,7 @@ describe('unit:widget-editor', () => {
   it('Content, Format and Language edit the draft; Done returns to the panel menu', async () => {
     const t = open();
     const save = vi.spyOn(t.api, 'saveBoard');
+    await t.user.click(await screen.findByRole('button', { name: 'Edit board' }));
     const d = await editRunbook(t);
     await setContent(t, d, '# Hello');
     const preview = within(d).getByRole('region', { name: 'Preview: Runbook' });

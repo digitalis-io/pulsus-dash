@@ -11,6 +11,7 @@ import { resetQueryLanguages } from '../../boards/useQueryLanguage';
 import { LogBuffer } from '../../logs/logBuffer';
 import {
   ABS_SEARCH,
+  editorInEdit,
   editorOn,
   flush,
   frameOf,
@@ -560,7 +561,7 @@ describe('unit:board-log-panels', () => {
   it('BL23 the saved vis kinds survive a save and a reload', async () => {
     const Pa = panel('p-3', 'Pa', 'up');
     const t = await open([{ ...V, vis: { kind: 'auto' } }, Pa]);
-    const d = await editorOn(t, 'V');
+    const d = await editorInEdit(t, 'V');
     await t.user.click(within(d).getByRole('button', { name: /Visualisation$/ }));
     await t.user.click(await screen.findByRole('option', { name: 'Bars' }));
     await t.user.click(within(d).getByRole('button', { name: 'Done' }));
