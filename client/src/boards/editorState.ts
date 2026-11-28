@@ -5,7 +5,8 @@
  * (§4.1) adds sections: add, rename, remove and, in Edit mode, collapse (saved with the board); a
  * View-mode collapse is a URL override (`isCollapsed`), not state here. #198 Part 3a (§3.3) adds a
  * widget (`addWidget`, with the vis and size its registry def gives) and edits one (`updateWidget`).
- * #216 Part 2b (§4.3) sets the board's tags (`setTags`).
+ * #216 Part 2b (§4.3) sets the board's tags (`setTags`); #300 its variable definitions
+ * (`setVariables`).
  */
 import type {
   Board,
@@ -190,6 +191,7 @@ const EDITS: ReadonlySet<BoardAction['type']> = new Set([
   'keyOp',
   'setTime',
   'setTags',
+  'setVariables',
   'addSection',
   'updateSection',
   'removeSection',
@@ -418,8 +420,14 @@ export function boardReducer(s: BoardPageState, a: BoardAction): BoardPageState 
       delete rest.tags;
       return edited(s, rest);
     }
-    case 'setVariables':
-      return s;
+    case 'setVariables': {
+      if (a.variables.length > 0) return edited(s, { ...s.draft, variables: [...a.variables] });
+      // Deleting every variable of a board saved without any leaves the draft clean.
+      if (s.head.spec.variables !== undefined) return edited(s, { ...s.draft, variables: [] });
+      const rest = { ...s.draft };
+      delete rest.variables;
+      return edited(s, rest);
+    }
     case 'saveStart':
       // Saving again from the conflict dialog closes it.
       return { ...s, conflict: null, save: { status: 'saving', fields: [] } };
