@@ -4,7 +4,7 @@ import { pointerWindowStart } from '../src/charts/chartText.ts';
 import { seriesName } from '../src/data/frames.ts';
 import { GALLERY_SEED } from '../src/dev/gallery.ts';
 import { LEVELS, synthLineValue } from '../src/dev/synth.ts';
-import { formatTime, formatValue } from '../src/i18n/format.ts';
+import { formatDate, formatTime, formatValue, formatZoneShort } from '../src/i18n/format.ts';
 import {
   frame,
   GALLERY_FROM,
@@ -51,7 +51,9 @@ test.describe('e2e:chart-hover', () => {
     const t = GALLERY_FROM + k * STEP;
     const tip = f.locator('[data-chart-tooltip]');
     await expect(tip).toBeVisible();
-    await expect(tip.locator('[data-time]')).toHaveText(formatTime(t, 'Europe/London'));
+    await expect(tip.locator('[data-time]')).toHaveText(
+      `${formatDate(t, 'Europe/London')}, ${formatTime(t, 'Europe/London')} ${formatZoneShort('Europe/London', t)}`,
+    );
     await expect(tip.locator('[data-row]')).toHaveCount(3);
     const rows = [0, 1, 2].map((j) => {
       const labels = { __name__: 'queue_depth', pod: `pod-${String(j).padStart(3, '0')}` };
