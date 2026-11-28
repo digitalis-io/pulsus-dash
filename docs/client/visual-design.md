@@ -149,12 +149,25 @@ module, on React Aria's `data-entering` and `data-exiting`):
 
 | Surface | Enter | Exit |
 |---|---|---|
-| Popover, menu, listbox | `motion.pop-open` (180 ms): opacity and `scale(0.92)` to 1 from `--trigger-anchor-point`, `easing-zoom` (the dialog zoom's curve) | `motion.pop-close` (120 ms): opacity and `scale(0.96)`, `easing-in` |
+| Popover, menu, listbox | `motion.pop-open` (180 ms): a zoom from the pressed trigger (below), `easing-zoom`; without an origin, `scale(0.92)` to 1 about `--trigger-anchor-point` | `motion.pop-close` (120 ms): back into the trigger (else `scale(0.96)`), `easing-in` |
 | Tooltip | 100 ms opacity | 100 ms opacity |
-| Modal | `motion.float-open` (200 ms): opacity and an 8 px rise, `easing-out`; the overlay fades over 200 ms | `motion.fast` (150 ms) opacity |
+| Modal (dialogs, the panel editor, full screen) | `motion.zoom-open` (400 ms): a zoom from its origin (below), `easing-zoom`; the overlay fades alongside; without an origin, from the centre at `scale(0.04)` | `motion.zoom-close` (200 ms): back into the origin, `easing-in` |
+| Inspector sheet | `motion.zoom-open` (400 ms): a zoom from the pressed log row or chart point, `easing-zoom` | `motion.zoom-close` (200 ms): back into the origin while it is on screen, else a plain fade |
 | Controls | colour and background over `motion.hover` (hover fills fade in over 120 ms) | — |
 | Sidebar current row, segmented selection | one shared element slides to the new row or segment on `transform` over `motion.slide` (220 ms), `easing-spring`; the segmented thumb is a FLIP from the old segment's offset and width | — |
 | Sidebar collapse and expand | the grid column's width over `motion.sidebar` (240 ms), `easing-out`; labels fade in as it widens, fade out (`data-leaving`) as it narrows, then leave the DOM | — |
+
+**Zoom origin** (`kit/zoomOrigin.ts`). Every surface a click opens zooms from one shared origin.
+A capture-phase listener notes the last press, a pointer down or Enter or Space, on the nearest
+origin element: an element marked `data-zoom-origin` (a log row) or an interactive role (a button, a
+menu item, an option, a link). A press inside `data-zoom-point` (a chart's surface) notes the
+pressed point instead, unless it lands on a control inside it. A surface reads the origin as it
+opens (`lastZoomOrigin`, valid for 2 s while the element is in the document) and sets `--zoom-x`,
+`--zoom-y` and `--zoom-scale` on itself (`placeZoom`: a FLIP from its layout box, at least
+`scale(0.04)`). It reads the origin again as it closes (`zoomRect`), which returns null once the
+origin has left the document or the viewport. A `ModalDialog` may name its origin
+(`origin`: the panel card for the panel editor and full screen), and an `InspectRequest` may carry
+its own (`zoom`). Only `transform` and `opacity` animate.
 
 Under reduced motion there is no animation, so React Aria mounts and unmounts a popover or dialog
 on the same frame (VL-016); the indicators jump, the sidebar snaps. Nothing bounces (VL-014). The
