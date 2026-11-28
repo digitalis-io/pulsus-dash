@@ -8,6 +8,7 @@ import { expect, test } from '@playwright/test';
 import { enc, ORIGIN } from './helpers.ts';
 import { inspectorSheet } from './keyboardInspector.ts';
 import type { Script } from './keyboardScript.ts';
+import { variablesEditor } from './keyboardVariables.ts';
 
 const EDGE = 'Edge gateway, eu-west-1: p99 latency by pod and region after the last deploy';
 const B1_PANELS = ['Request rate', 'Error ratio', 'Errors', 'Request latency'];
@@ -923,14 +924,7 @@ export function boardSteps(s: Script) {
           await s.goto(url);
           await s.on('button "Variable region: not set"');
         });
-        // The Variables dialog (#300) with a variable added: it edits a copy, so each replay of
-        // its lists, kinds and fields starts from Add variable (K7 only opens and closes it).
-        await s.drain('b-3 edit, variable added', async () => {
-          await s.goto(url);
-          await s.on('button "Edit board"');
-          await s.on('button "Variables"');
-          await s.on('button "Add variable"');
-        });
+        await variablesEditor(s, url);
       });
     },
     async filters(): Promise<void> {
