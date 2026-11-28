@@ -28,8 +28,8 @@ the data that loads for it but has no tween of its own (the view is already ther
 **Reduced motion.** Under `prefers-reduced-motion: reduce`, `ChartFrame` passes `cut`: the camera
 jumps to the new range and the data is replaced at once, as before the morph.
 
-**Now.** A zoom or pan commit never ends past now: `ChartFrame` clamps the end to now and adds the
-lost width to the past (`state/clampToNow.ts`), so the tween's target is the clamped range. The
+**Now.** A zoom or pan commit never ends past now: the context reducer clamps the end to now and
+adds the lost width to the past (`state/clampToNow.ts`), so the tween's target is the clamped range. The
 zoom-out ladder of the range store ends at the clock anchor in the same way (nothing past now is
 prefetched); the right flank already stopped there.
 
