@@ -202,13 +202,20 @@ pub fn stack_series(series: &[(Vec<f64>, Vec<f64>, Option<StackStyle>)]) -> Vec<
                 } else {
                     x0
                 };
+                // A percent pile never passes ±100 (TS `stackSeries`).
                 if x >= 0.0 {
                     base[k] = pos[k];
                     pos[k] += x;
+                    if pct && pos[k] > 100.0 {
+                        pos[k] = 100.0;
+                    }
                     top[k] = pos[k];
                 } else {
                     base[k] = neg[k];
                     neg[k] += x;
+                    if pct && neg[k] < -100.0 {
+                        neg[k] = -100.0;
+                    }
                     top[k] = neg[k];
                 }
             }

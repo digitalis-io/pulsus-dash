@@ -354,7 +354,8 @@ the [board spec v20 keys](../server/boards-api.md#line-fill-and-stacking-v20)):
 **Stacks** (T27-004, `stackSeries`). Each group (mode and group) stacks in legend order on the
 union of its members' sample times, in f64: a series without a finite sample at a time adds 0
 there and its own top is NaN there, so its line and band show the gap; `percent` divides each value
-by the group's sum of |v| at that time (×100; a sum of 0 gives every share 0); a value ≥ 0 piles up
+by the group's sum of |v| at that time (×100; a sum of 0 gives every share 0; a pile is held within
+±100, so the shares' rounding never widens the axis past 100 %); a value ≥ 0 piles up
 from 0, one < 0 down from 0 in a pile of its own. The line strokes the tops, and the summary's min,
 max and last, the auto domain and the range morph's target are read from them. A percent stack's
 value axis is in `percent` (0–100 %), its minimum band too (`axisUnitOf`); the tooltip keeps the

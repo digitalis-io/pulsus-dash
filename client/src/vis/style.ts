@@ -101,8 +101,8 @@ function onTimes(s: SeriesFrame, times: Float64Array): Float64Array {
 /**
  * The stacks of `series` (T27-004): each group (`mode` and `group`) in legend order (the order of
  * `series`), on its union times, in f64. A value that is not finite adds 0 and leaves its own top
- * NaN; `percent` divides by the group's sum of |v| at that time (×100; sum 0 → 0); a value ≥ 0
- * piles up from 0, one < 0 down from 0 in its own pile.
+ * NaN; `percent` divides by the group's sum of |v| at that time (×100; sum 0 → 0), each pile held
+ * within ±100; a value ≥ 0 piles up from 0, one < 0 down from 0 in its own pile.
  */
 export function stackSeries(
   series: readonly SeriesFrame[],
@@ -148,13 +148,16 @@ export function stackSeries(
         if (!Number.isFinite(x0)) continue;
         const total = sum[k] ?? 0;
         const x = pct ? (total === 0 ? 0 : (x0 / total) * 100) : x0;
+        // A percent pile never passes ±100 (the shares' rounding would widen the axis to 120 %).
         if (x >= 0) {
           base[k] = pos[k] ?? 0;
           pos[k] = (pos[k] ?? 0) + x;
+          if (pct && (pos[k] ?? 0) > 100) pos[k] = 100;
           top[k] = pos[k] ?? 0;
         } else {
           base[k] = neg[k] ?? 0;
           neg[k] = (neg[k] ?? 0) + x;
+          if (pct && (neg[k] ?? 0) < -100) neg[k] = -100;
           top[k] = neg[k] ?? 0;
         }
       }
