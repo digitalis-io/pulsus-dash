@@ -63,7 +63,7 @@ pub enum Record {
     },
     /// A click at (x, y) CSS px (plan #68 C2b §3.1).
     Select { frame: u32, x: f64, y: f64 },
-    /// The 3D view (#69 Part 1, ADR-0041): validated by `Frames::apply`.
+    /// The 3D view (#69 Part 1, ADR-0042): validated by `Frames::apply`.
     View {
         frame: u32,
         mode: u8,

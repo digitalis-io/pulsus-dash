@@ -144,7 +144,7 @@ impl OverlayIn {
     }
 }
 
-/// The 3D view of a View record (#69 Part 1, plan §3.2, §3.6; ADR-0041).
+/// The 3D view of a View record (#69 Part 1, plan §3.2, §3.6; ADR-0042).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ViewIn {
     Flat,

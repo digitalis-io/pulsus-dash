@@ -95,7 +95,7 @@ export class ControlledFrame implements ChartFrame {
   private readonly now: () => number;
   private readonly requestFrame: (cb: () => void) => number;
   private readonly cancelFrame: (id: number) => void;
-  /** #69 Part 1 (plan §3.6, ADR-0041): the 2D ↔ 3D view and its input in 3D. */
+  /** #69 Part 1 (plan §3.6, ADR-0042): the 2D ↔ 3D view and its input in 3D. */
   private readonly view: ViewController;
   private readonly canvas: HTMLCanvasElement;
   private view3dInput: (() => void) | null = null;
@@ -426,7 +426,7 @@ export class ControlledFrame implements ChartFrame {
     // The engine draws no geomap.
   }
 
-  /** ADR-0041 (#69 Part 1 §3.6): the 3D view, morphing or cut (reduced motion cuts). */
+  /** ADR-0042 (#69 Part 1 §3.6): the 3D view, morphing or cut (reduced motion cuts). */
   setView(view: '2d' | '3d', motion: 'morph' | 'cut'): void {
     if (this.disposed) return;
     this.view.set(view, motion);

@@ -116,4 +116,4 @@ worker), `probe-device` and `probe-instances`. Release builds do not contain the
 [T02](../../designs/technical/T02-vis-engine.md) §4.2 (M8), T02-006, T02-011, T02-018, T02-019;
 [T03 §7.3](../../designs/technical/T03-browser-runtime.md#73-wasm-size-budget);
 [T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md) §4.3;
-[ADR-0041](../../designs/adr/0041-chart-3d-view-and-engine-rebind.md).
+[ADR-0042](../../designs/adr/0042-chart-3d-view-and-engine-rebind.md).

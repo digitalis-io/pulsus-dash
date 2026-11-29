@@ -561,7 +561,7 @@ class Canvas2DFrame implements ChartFrame {
     this.geo?.cameraKey(k);
   }
 
-  /** ADR-0041: Canvas 2D draws no 3D (T27-012): a no-op; `view3d.available` is false. */
+  /** ADR-0042: Canvas 2D draws no 3D (T27-012): a no-op; `view3d.available` is false. */
   setView(): void {
     // The routing frame reports the frame unavailable for 3D.
   }

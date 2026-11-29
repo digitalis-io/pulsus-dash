@@ -22,7 +22,7 @@ pub mod rec {
     pub const OVERLAY: u8 = 0x24;
     /// A click (plan #68 C2b): discrete, never coalesced.
     pub const SELECT: u8 = 0x25;
-    /// The 3D view (#69 Part 1, ADR-0041): flat, the morph or the orbit; a state record.
+    /// The 3D view (#69 Part 1, ADR-0042): flat, the morph or the orbit; a state record.
     pub const VIEW: u8 = 0x27;
 }
 

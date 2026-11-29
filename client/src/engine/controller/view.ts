@@ -1,5 +1,5 @@
 /**
- * The view controller (#69 Part 1, plan §3.6; ADR-0041, ADR-0030): the 2D ↔ 3D state machine of an
+ * The view controller (#69 Part 1, plan §3.6; ADR-0042, ADR-0030): the 2D ↔ 3D state machine of an
  * engine frame, on the main thread. It sends the engine one View record per animation frame while
  * the view moves: `flat`, the `morph` (eased progress t, linear p, toward the default pose) or the
  * `orbit` (a pose). The worker draws the same instances under the new view (plan §3.1).

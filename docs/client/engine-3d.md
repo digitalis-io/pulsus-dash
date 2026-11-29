@@ -2,7 +2,7 @@
 
 Every chart the GPU engine draws can be seen in 3D (#69 Part 1, owner decision D16). Part 1 brings
 the line chart with its overlays; the other metrics kinds follow, each with its 3D form, as they
-move to the engine. The seam is [ADR-0041](../../designs/adr/0041-chart-3d-view-and-engine-rebind.md);
+move to the engine. The seam is [ADR-0042](../../designs/adr/0042-chart-3d-view-and-engine-rebind.md);
 the forms are [T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md) §4.3.
 
 ## Using it
@@ -103,7 +103,7 @@ The comparison lanes are hidden at the front pose, where they would hide the ser
 
 ## Designs
 
-[ADR-0041](../../designs/adr/0041-chart-3d-view-and-engine-rebind.md);
+[ADR-0042](../../designs/adr/0042-chart-3d-view-and-engine-rebind.md);
 [T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md) T27-011, T27-012, §4.3;
 [T02](../../designs/technical/T02-vis-engine.md) §4.2 (depth), §4.6 (cameras);
 [05](../../designs/product/05-visualisation-catalogue.md) VIZ-031, VIZ-085, VIZ-086, VIZ-147;
