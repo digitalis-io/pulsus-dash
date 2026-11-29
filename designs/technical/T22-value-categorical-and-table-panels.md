@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.20-rc · 2026-11-29 |
+| **Version** | 1.21-rc · 2026-11-29 |
 | **Milestone** | M-UI1 (stat delta), M-UI2 (bar chart), M-UI5 (pie, stat grid, table, bar gauge, gauge); M-UI1 (bullet) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0028](../adr/0028-chart-seam-bar-chart.md) (the I1 seam, #173 Part 2), [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md) (the bar chart's keys and brush, #173 Part 3a) |
 | **Source draft** | plans/151/plan.md (not tracked) |
@@ -34,7 +34,6 @@ The 3D forms of the bar chart, pie and stat are #404's (§4.2); the category mat
 - `SummaryFacts` is the T21 type from #150; #160 renders its text.
 
 **Non-goals:**
-- #167: grouped and stacked bar charts (`plans/167/draft-from-151.md`).
 - #157: matrix, 3D columns and Segments (`plans/157/draft-from-151.md`).
 - Not covered here: field config, import pipeline (#17), radar, value-mapped text, derived baselines (T13), anomaly scores (Epic #9), and engine `select` for line.
 
@@ -62,6 +61,7 @@ The 3D forms of the bar chart, pie and stat are #404's (§4.2); the category mat
 | [VIZ-102](../product/05-visualisation-catalogue.md#viz-102--problems-stand-out) | T22-023 (#155; every later T22 kind and T21's status history) | `unit:issue-chip`, `e2e:bargauge-panel`, `golden:3d-forms` |
 | [VIZ-039](../product/05-visualisation-catalogue.md#viz-039--bullet-preferred-for-value-vs-threshold), [VIZ-065](../product/05-visualisation-catalogue.md#viz-065--auto-vis-rules) (row 7) | T22-031 (#165) | `unit:autovis-table` |
 | [VIZ-096](../product/05-visualisation-catalogue.md#viz-096--gauge), [VIZ-097](../product/05-visualisation-catalogue.md#viz-097--bullet-with-target-and-ranges) | T22-032 to T22-034, §4.8 (#165) | `unit:gauge-plan`, `unit:bullet-plan`, `unit:board-spec-gauge`, `e2e:board-gauge` |
+| [VIZ-037](../product/05-visualisation-catalogue.md#viz-037--bars-are-filters), [VIZ-005](../product/05-visualisation-catalogue.md#viz-005--lod-never-hides-signal-silently), [VIZ-067](../product/05-visualisation-catalogue.md#viz-067--colour-is-never-the-only-channel) (grouped and stacked bars) | T22-035 to T22-039, §4.9 (#167) | `unit:grouped-plan`, `unit:group-cap`, `unit:stack-other`, `e2e:bars-filter`, `e2e:grouped-table-view`, `golden:greyscale` |
 | [VIZ-001](../product/05-visualisation-catalogue.md#viz-001--gpu-rendering-by-one-shared-engine), [VIZ-031](../product/05-visualisation-catalogue.md#viz-031--3d-only-when-it-encodes-a-dimension), [VIZ-086](../product/05-visualisation-catalogue.md#viz-086--true-3d-only) (D16) | T22-021, T22-022, §4.7.7 (#155) | `golden:gallery`, `golden:3d-forms`, `e2e:morph-3d`, `bench:morph-3d` |
 | [VL-012](../product/08-visual-language.md#vl-012--numbers-for-humans), [VIZ-057](../product/05-visualisation-catalogue.md#viz-057--field-configuration-parity) (the units subset of Table 5-10) | T22-015, T22-016, T22-017, §6.2 (#290) | `unit:unit-catalogue`, `unit:panel-units`, `unit:unit-picker`, `unit:board-spec-units`, `unit:number-format`, `e2e:board-units` |
 
@@ -205,7 +205,7 @@ Rows 5, 6, 7 and 8 (the geomap, #184) still come first: a histogram gives a heat
 - Stat colour, text and graph modes and orientation keep their keys (graph `area` → `sparkline`).
 - Pie: type → `donut`, the first label → `labels`, and `parts: true`.
 - `min`/`max` → `options.min`/`options.max` on barchart and stat (pie: dropped, with a note).
-- Bar orientation and show-values → `orientation`, `valueLabels`; a stacked or grouped bar panel imports per #167.
+- Bar orientation and show-values → `orientation`, `valueLabels`; a stacked or grouped bar panel imports per §4.9.2 (#167).
 - Thresholds → board thresholds.
 - A multi-value stat → `layout: 'grid'`.
 
@@ -681,6 +681,141 @@ themes and forced colours, keyboard, reduced motion).
 | D2 (#431) | Gauge and bullet panels on the GPU engine with the Canvas 2D fallback, Inspector, table view, editor | D1, #69 (M5, M3, M8, M9), #415 | VIZ-096, VIZ-097, VIZ-102; T22-021, T22-023, T22-032 to T22-034; goldens, `e2e:board-gauge` |
 | D3 (#432) | 3D forms and morph for gauge and bullet | D2, #94, #420 | VIZ-031, VIZ-086; T22-022; `golden:3d-forms`, `e2e:morph-3d`, `bench:morph-3d` |
 
+### 4.9 Grouped and stacked bar charts (#167)
+
+A bar chart with `groupBy` splits each category into groups: side by side (`groupMode: 'grouped'`),
+stacked (`stacked`) or stacked to 100 % (`percent`). It keeps everything of §4.1 to §4.4: one mark
+per series, keyed by its series key, reduced, named, capped, selected and filtered as T22-003 to
+T22-014 say, with the additions below. Without `groupBy` nothing changes. The ungrouped bar chart's
+own 3D form is #404's.
+
+#### T22-035 — Groups and slots
+**MUST** — A mark's **category** is its effective label's value (T22-005) and its **group** is its
+`groupBy` value, or the absent marker `groupBy absent` (T22-004 form). `groupBy` equal to the
+effective label is `board.options.groupBy.invalid`. Groups are ordered by the sum of \|value\| over
+the panel (descending), then by name. If two series fall into one (category, group) **slot**, their
+group names are told apart by T22-004's shortest distinguishing label set (`eu · pod="a"`,
+`eu · pod="b"`), so they become two groups. Marks are never merged, except into the `other ± (n)`
+segments of T22-037. The category cap (T22-006) runs on categories: a category's value is its stacked
+total (stacked, percent) or its largest \|value\| (grouped), and its state is the worst of its marks.
+Each category band is at least max(14 px, 6 px × drawn groups) (grouped) or 14 px (stacked).
+
+#### T22-036 — The group cap keeps the signal
+**MUST** — Grouped mode draws at most 7 groups (`CATEGORY_PATTERNS` holds 7). Over 7, the drawn
+set is chosen in this order, each step adding groups only while slots remain:
+1. the group holding the panel's maximum finite value, then the group holding its minimum;
+2. the groups holding a mark in the worst non-OK state present, by their count of such marks
+   (descending), then group order;
+3. the remaining groups in group order.
+
+Drawn groups keep group order. The meter (VIZ-005, VIZ-027) states only what was kept:
+`showing 7 of 10 groups; kept max (us), min (ap), 5 of 8 groups with failing; 3 groups with failing
+not shown`. When one group holds both extremes it reads `kept max and min (us)`. Omitted groups stay
+in the table view and CSV, with `drawn` = `no`. Stacked and percent modes have no group cap: they
+merge by T22-037.
+
+#### T22-037 — Stacks and `other ±`
+**MUST** — In a stack, positive values pile up from 0 and negative values pile down from 0, each in
+group order, so a +2 and a −2 never cancel. A segment of group index ≥ 7, or one thinner than 6 px,
+merges into **`other + (n)`** at the top of the positive pile or **`other − (n)`** at the bottom of
+the negative pile, with `OTHER_PATTERN` and members (T22-004). The exception is a segment in a non-OK
+state: it is never merged, is drawn at its true size (at least 1 device px), and has its glyph on a
+leader line (T22-023). An `other ±` thinner than 6 px gets a leader-line label. In `percent` mode each
+segment is its share of the category's total; a category with a negative or non-finite part is drawn
+as `stacked`, with the notice `Negative values: shown as stacked`. The stacked total is a
+`text-secondary` label at the end of each pile when `valueLabels` is on.
+
+#### T22-038 — Group identity
+**MUST** — (VIZ-067.) Each drawn group i has `CATEGORY_PATTERNS[i]` and, without thresholds, the
+colour `series-{1 + (xxh3(group value) mod 8)}`; with thresholds, every mark takes its state colour
+(T22-004) and keeps its group's pattern over the fill at 35 % alpha. The legend lists the groups
+(swatch, pattern, name) and `other ±: a, b, c` with their members. A grouped bar also shows its
+group's name in its value label when the band is at least 48 px wide. In greyscale every group and
+state stays distinct.
+
+#### T22-039 — Grouped interactions
+**MUST** — Clicking or pressing Enter on a bar or segment applies its **pair set**, the category
+label pair and the `groupBy` pair, as one board filter action (T22-007): if both are already filters,
+both are removed; otherwise both are set, each replacing a filter with the same key, with one re-run.
+Without a category label or a `groupBy` value the click filters on the pair that exists, and the
+tooltip names the missing one. `other ± (n)` filters nothing (T22-007 aggregates). Selection,
+dimming and the Inspector follow T22-008 (`InspectTarget` gains `group: string | null`).
+- **Keyboard** (T22-010): arrows along the category axis move between categories; the perpendicular
+  arrows move through the category's bars or segments in draw order; Shift extends the brush in both.
+- **Tooltip:** category, group, value, and in a stack `total 140 (3 parts)`.
+- **Table view and CSV:** `name, group, value, baseline, state, drawn, shown as`, one row per mark
+  before any cap. `shown as` is `other + (3)` for a merged member.
+
+#### 4.9.1 Marks and 3D forms (T22-021, T22-022)
+
+| Mode | 2D marks (#69) | 3D form | X | Y (up) | Z | 3D budget |
+|---|---|---|---|---|---|---|
+| grouped | M3 bars with the shader patterns; M8; M1 thresholds and ghost | **Grouped 3D columns**: an M11 box per mark | category | value | group lane | 200 categories × 7 groups |
+| stacked, percent | M3 segments; M8; M1 | **Stacked 3D columns**: a box per segment piled as in 2D, on one row; the **Spread** preset moves each group's segment to its own lane (the grouped form), and **Stack** brings it back | category | stacked value | one row, or group lane after Spread | 200 × 8 piles |
+
+Threshold lines become translucent planes across X and Z. The morph (T22-022) raises each bar into its
+box and, for grouped bars, slides each group back to its lane as it rises. `other ±` boxes keep
+`OTHER_PATTERN` on their faces. Non-OK boxes stay lit and the others fog (T22-023). The category
+matrix's 3D columns (VIZ-080) are #157's: two category labels without groups.
+
+#### 4.9.2 Board spec: the grouped-bars version
+
+The **grouped-bars version** is the next free board spec version
+([T24](T24-geo-schematic-and-widget-panels.md) §5.0), an identity upcast; an older server refuses the
+keys with `board.json.unknownKey` ("This server does not support grouped bars yet").
+
+| Key | Values | Default | Kinds |
+|---|---|---|---|
+| groupBy | absent, null or a `FILTER_LABEL` key (not the effective label) | absent (ungrouped) | barchart |
+| groupMode | `grouped`\|`stacked`\|`percent` (only with `groupBy`) | `grouped` | barchart |
+
+`groupMode` without `groupBy` is `board.options.groupMode.invalid`. A kind change to pie drops both.
+**Import (VIZ-060):** a bar chart's stacking off, normal or percent → `groupMode` `grouped`, `stacked`
+or `percent`, with `groupBy` the second label of its series; a stacked time series is T27's.
+
+#### 4.9.3 The panel editor
+
+`BarchartOptionsField` gains a **Group by** select (the preview's label keys other than the category
+label, with `None`) and, once set, a **Mode** segmented control (Grouped, Stacked, 100 %). With more
+than 7 groups in grouped mode the field shows `10 groups: 7 drawn (max, min and failing kept)`. The
+T22 §4.7.9 quality bar applies.
+
+#### 4.9.4 Performance budget
+
+| Case | Target | Gate |
+|---|---|---|
+| 200 categories × 7 groups (1 400 bars) | ≤ 4 ms per frame (engine); p95 ≤ 8 ms (Canvas 2D) | `bench:frame-gallery`, `bench:frame-interim-categories` |
+| `barchartModel` with groups, 2 000 series | ≤ 16 ms on the main thread | `unit:grouped-plan` |
+| Morph and orbit, 1 400 boxes | T27-012; orbit median 60 fps on (b) | `bench:morph-3d` |
+
+#### 4.9.5 Tests
+
+Fixture `grouped`: versions 2.29–2.33 × regions eu, us, ap (15 series), values from `byVersion`
+scaled by region 1, 0.5 and 0.25; `grouped10`: 5 versions × 10 regions r0…r9 where r0 holds the minimum, r8
+the only failing value and r9 the maximum.
+
+| Gate | Expected |
+|---|---|
+| `unit:grouped-plan` | `grouped` → 5 categories, 3 groups in order eu, us, ap; bands 18 px; each bar keyed by its series key. Two series in slot (2.31, eu) differing by `pod` → groups `eu · pod="a"` and `eu · pod="b"` |
+| `unit:group-cap` | `grouped10` → 7 groups: r9 (max), r0 (min), r8 (failing), then the first 4 other groups in group order; text `showing 7 of 10 groups; kept max (r9), min (r0), 1 of 1 group with failing`. Ten groups of which eight hold failing values and a ninth the maximum → max, min, 5 failing groups; `5 of 8 groups with failing; 3 groups with failing not shown` |
+| `unit:stack-other` | Stack [80, 15, +2, −2, −30] at 1 px per unit → `other + (1)` on top and `other − (1)` below, each with a leader label and its member; the same with the +2 segment failing → drawn at 2 px with its glyph, not merged. Percent with a −2 part → stacked, with the notice |
+| `unit:category-colour` (grouped) | Without thresholds, each group's colour is `series-{1 + hash mod 8}` and its pattern `CATEGORY_PATTERNS[i]`; with thresholds, state colours and group patterns |
+| `unit:barchart-keys` (grouped) | ArrowDown within a category moves through eu, us, ap; ArrowRight moves to the next category's first bar; Shift brushes across both |
+| `unit:board-spec-grouped` | The version's fixtures in TS and Go; `groupMode` without `groupBy` → `board.options.groupMode.invalid`; `groupBy` equal to `categoryBy` → `board.options.groupBy.invalid`; the previous version upcasts unchanged |
+| `e2e:bars-filter` (grouped) | With `f=version=2.31` set, clicking (2.31, eu) sets both pairs; clicking again removes both; with `f=region=us` set, clicking (2.31, eu) → `version=2.31`, `region=eu`; clicking `other + (1)` adds nothing and shows the T22-007 text |
+| `e2e:grouped-table-view` | `Shift+T` on `grouped10` lists 50 rows with `group`; the 15 rows of r5, r6 and r7 read `drawn` `no`; the CSV matches |
+| `golden:gallery`, `golden:interim-gallery` `barchart-grouped`, `barchart-stacked`, `stack-small`, `barchart-percent` (and greyscale) | T1 = T2 = Canvas 2D; in greyscale, groups differ by pattern and name; `stack-small` (80, 15, 2, 2, 1 at 100 px) shows one `other + (3)` segment with a leader label |
+| `golden:3d-forms` `barchart-grouped-3d`, `barchart-stacked-3d` | T1 = T2; occlusion between two poses; Spread puts each group on its own lane; non-OK boxes lit |
+| `e2e:morph-3d` | Grouped and stacked panels morph and return (T22-022); Spread and Stack keep the selection |
+
+#### 4.9.6 Implementation issues (build order)
+
+| # | Issue | Depends | Covers |
+|---|---|---|---|
+| E1 (#434) | Grouped and stacked bar model: groups and slots, the group cap, stacks and `other ±`, names, the grouped-bars version | #173's bar chart (landed) | VIZ-005, VIZ-037; T22-035 to T22-037; `unit:grouped-plan`, `unit:group-cap`, `unit:stack-other`, `unit:board-spec-grouped` |
+| E2 (#435) | Grouped and stacked bars on the GPU engine with the Canvas 2D fallback: patterns, legend, filters, keys, Inspector, table view, editor, import | E1, #69 (M3 with patterns, M8) | VIZ-037, VIZ-066, VIZ-067, VIZ-102; T22-021, T22-023, T22-038, T22-039; goldens, `e2e:bars-filter`, `e2e:grouped-table-view` |
+| E3 (#436) | Grouped and stacked 3D columns with Spread and Stack, and the morph | E2, #94, #420 | VIZ-031, VIZ-086; T22-022; `golden:3d-forms`, `e2e:morph-3d`, `bench:morph-3d` |
+
 ## 5. Interfaces
 
 ### 5.1 Seam types (every field `readonly` in the files)
@@ -729,7 +864,7 @@ export interface PickEvent { keys: string[]; gesture: 'click' | 'brush';
 // Payload for the T25 Inspector host: the InspectorTarget member {type:'mark'; target: InspectTarget}; members per T25-011
 // In client/src/inspector/types.ts (amended by #173 Part 3a): panelId null on Explore, query null before a run;
 // `kind` is 'barchart' in I1 (I2 and I3 add theirs)
-export interface InspectTarget { panelId: string | null; kind: 'barchart'; title: string; mark: Mark;
+export interface InspectTarget { panelId: string | null; kind: 'barchart'; title: string; mark: Mark;   // #167 adds group: string | null (T22-039)
   members: CategoryRow['members'];   // aggregate: the Inspector shows members[0] as `<name> (in other)` plus the list
   unit: Unit; window: TimeWindow; query: { lang: 'promql' | 'logql'; text: string } | null }
 ```
@@ -978,7 +1113,7 @@ Validated options, plain-text labels (T02-019), `f=` filters, no storage.
 
 ## 11. Rollout
 
-The table and bar gauge (#155) are filed in the order of §4.7.12, gauge and bullet (#165) in §4.8.6. #151's four implementation issues,
+The table and bar gauge (#155) are filed in the order of §4.7.12, gauge and bullet (#165) in §4.8.6, grouped and stacked bars (#167) in §4.9.6. #151's four implementation issues,
 filed in this order:
 
 - **I1 — Bar chart, frames, filters, selection, table view.** 2D now; depends on #164. Covers VIZ-037, -065 r11, -003, -005, -027, -066, -068 (facts); rules T22-002, -003, -005…-008, -010, -011, -013, -014. Writes the seam ADR (`categories`, `barchart`, `mark`, `pick`, interim coverage, "every engine implements T22 kinds before replacing `engine/index.ts`") and board spec v3.
@@ -1026,3 +1161,4 @@ None.
 | 1.18-rc | 2026-11-29 | #159: §4.2's 3D column points to #404 (VIZ-031 and VIZ-086 amended by owner decision D16: every metrics chart morphs between 2D and 3D) |
 | 1.19-rc | 2026-11-29 | #155: §4.7 the table and bar gauge: T22-021 GPU first (`ENGINE_KINDS`), T22-022 the 3D form and morph and T22-023 problems stand out (owner decision D16; the morph by T27-011 and T27-012; VIZ-102), for every later metrics kind; T22-024 to T22-027 the table (model and transforms, cell types, interactions, the GPU grid), T22-028 to T22-030 the bar gauge; the table version; §3 rows; §11 issues B1 to B8 |
 | 1.20-rc | 2026-11-29 | #165: §4.8 gauge and bullet over the `stats` frame: T22-031 bullet before gauge (auto-vis row 7, boards through `legacyAuto`), T22-032 the gauge, T22-033 the bullet, T22-034 their interactions; their marks and the 3D forms of gauge and bullet (extruded, in an entity grid); the gauge version; §3 rows (VIZ-039, VIZ-065 row 7, VIZ-096, VIZ-097); §10.4 points at §4.8 instead of a planning file; §11 issues D1 to D3 |
+| 1.21-rc | 2026-11-29 | #167: §4.9 grouped and stacked bar charts: T22-035 groups and slots (duplicate slots told apart, the category cap on totals), T22-036 the group cap keeping max, min and the worst groups with exact disclosure, T22-037 stacks with `other + (n)` and `other − (n)` (non-OK segments never merged; percent falls back on negatives), T22-038 group identity (patterns, colours, legend), T22-039 the pair-set filter, keys, tooltip, Inspector `group` and table rows; marks and the grouped and stacked 3D columns with Spread; the grouped-bars version; §3 row; §11 issues E1 to E3 |

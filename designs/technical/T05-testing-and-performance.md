@@ -1387,6 +1387,11 @@ The existing gates `bench:rooms-long-tasks` (the "histogram 2·10⁶ values" sce
 | `unit:bullet-plan` | T22-033, VIZ-097: the measure's state, `vs target` and its arrow colour by direction | PR |
 | `unit:board-spec-gauge` | §4.8.2: the gauge version's fixtures in TS and Go; `target` rules; the previous version upcasts unchanged | PR |
 | `e2e:board-gauge` | T22-031, T22-034, VIZ-039: a gauge panel, the auto bullet with a threshold, the Inspector's target, the table's `target`, the ghost tick | PR |
+| `unit:grouped-plan` | T22-035 (#167): groups and their order, slot duplicates told apart, bands, the category cap on totals; 2 000 series ≤ 16 ms | PR |
+| `unit:group-cap` | T22-036, VIZ-005: max, min and worst groups kept within 7, the exact meter text, omitted groups in the table | PR |
+| `unit:stack-other` | T22-037: `other + (n)` and `other − (n)` piles, non-OK segments never merged, percent's fallback on negatives | PR |
+| `unit:board-spec-grouped` | §4.9.2: the grouped-bars version's fixtures in TS and Go; `groupMode` and `groupBy` rules; the previous version upcasts unchanged | PR |
+| `e2e:grouped-table-view` | T22-039, VIZ-066: every mark with `group`, omitted groups `drawn` `no`, the CSV equal | PR |
 
 `unit:board-spec` covers board spec v3 (#173 Part 1): `v3-full.json` round-trips with the same
 canonical SHA-256 on both sides, the `options-*` rows of `invalid.json` match on both, and the
