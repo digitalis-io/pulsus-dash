@@ -1241,3 +1241,32 @@ describe('unit:board-spec-queries (TS)', () => {
     }
   });
 });
+
+// unit:board-spec "state panel spec validation" (#170; T21 §5, T21-011, T11-016): board spec v18,
+// the state-timeline version (after v16 and v17 of #370 and #372).
+describe('unit:board-spec-state-timeline (TS)', () => {
+  it("the v18 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v18-stateTimeline.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (board_test.go v18CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(V18_SHA256);
+  });
+
+  it('state panel spec validation: rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('state-'));
+    expect(rows).toHaveLength(15);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+  });
+});
+
+/** The SHA-256 of `v18-stateTimeline.json`'s canonical form (the Go `v18CanonicalSHA256`). */
+const V18_SHA256 = 'tbd';

@@ -208,6 +208,30 @@ type Options struct {
 	Level     *string  `json:"level,omitempty"`
 	// Stat (v14, the stat-instant version, #292): range (default) or instant.
 	QueryType *string `json:"queryType,omitempty"`
+	// State timeline (v18, the state-timeline version, #170; T21 §5): value mappings.
+	Mappings []ValueMapping `json:"mappings,omitempty"`
+}
+
+// ValueMapping is one state timeline value mapping (T21-011).
+type ValueMapping struct {
+	Match  MappingMatch  `json:"match"`
+	Text   string        `json:"text"`
+	Colour MappingColour `json:"colour"`
+}
+
+// MappingMatch is what a value mapping matches: a value, a range [From, To) or no data (nan).
+type MappingMatch struct {
+	Kind  string   `json:"kind"`
+	Value *float64 `json:"value,omitempty"`
+	From  *float64 `json:"from,omitempty"`
+	To    *float64 `json:"to,omitempty"`
+}
+
+// MappingColour is a mapping's colour: a health state, or a series colour index 0 to 7.
+type MappingColour struct {
+	Role  string  `json:"role"`
+	State *string `json:"state,omitempty"`
+	Index *int64  `json:"index,omitempty"`
 }
 
 // GeoLocation is a geomap's location option (T24 §5.11 LocationOption): Mode auto, coords (Lat and
