@@ -15,9 +15,9 @@ every version, the actor of every audit event, and the owner of the starred and 
 The tables are described in [the database page](database.md#schema-migration-2), and the board
 tags cache in [migration 4](database.md#schema-migration-4).
 
-## Board spec v12
+## Board spec v13
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 12. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 13. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -30,7 +30,8 @@ version 10, the legend-name version (#204), adds the optional `vis.legendFormat`
 ([legend names](#legend-names-v10)); version 11, the legend-list version (#295), adds the legend
 mode `list` with its optional `placement` and `value` ([list legends](#list-legends-v11));
 version 12, the log-display version (#298), adds a Logs panel's options `wrap`, `order`,
-`rowLabels` and `level` ([log display](#log-display-v12)).
+`rowLabels` and `level` ([log display](#log-display-v12)); version 13, the refresh-zone version
+(#294), adds the optional `refresh` and `timeZone` ([refresh and zone](#refresh-and-zone-v13)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -322,6 +323,32 @@ The rules, in the legend's place (after the thresholds, before the unit), in thi
 | a `value` with a mode other than `list` | `…/vis/legend/value` | `board.json.unknownKey` |
 | a `value` not `last` or `none` | `…/vis/legend/value` | `board.legend.value.invalid` |
 
+#### Refresh and zone (v13)
+
+Two optional board keys say what the board opens with (the client's
+[first open](../client/boards.md#the-boards-time-on-first-open-ia-002)):
+
+| Key | Values | Absent means |
+|---|---|---|
+| `refresh` | `off`, `10s`, `30s`, `1m`, `5m`, `15m` | the link's interval |
+| `timeZone` | `browser` (the viewer's own) or a zone name, 1 to 64 bytes, of the form of a clock zone | the link's zone |
+
+```json
+{ "title": "ClickHouse", "refresh": "1m", "timeZone": "UTC", "panels": [], "sections": [] }
+```
+
+The rules, after the time and before the tags:
+
+| Condition | Pointer | `message_key` |
+|---|---|---|
+| not a string | `/refresh`, `/timeZone` | `board.json.type` |
+| `refresh` not one of the intervals | `/refresh` | `board.refresh.invalid` |
+| `timeZone` empty, over 64 bytes, `Local`, or not of the form `Area/Location` (letters, digits, `_`, `+`, `-`) | `/timeZone` | `board.timeZone.invalid` |
+| on a write, a `timeZone` other than `browser` that is not a zone of this build (and not already on the head) | `/timeZone` | `board.timeZone.invalid` |
+
+The existence check is the clock zones' (`CheckZones`): the build's embedded zone list, before the
+panels' zones, so a zone stored once stays valid on later saves.
+
 #### Log display (v12)
 
 A `logs` panel's `vis.options` may hold its display (the client's
@@ -500,8 +527,9 @@ logs panels, `v9-variables.json` with a query, a custom and a constant variable,
 `v10-legend-format.json` with a template on line, bars, stat, barchart, heatmap and a section's
 line, spaced, repeated and literal braces among them, and `v11-legend-list.json` with list legends
 by default, at the right without values, at the bottom with values and in a section, beside a
-table and a hidden legend, and `v12-log-display.json` with Logs panels with every display key,
-some keys, none, and eight row labels in a section), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
+table and a hidden legend, `v12-log-display.json` with Logs panels with every display key,
+some keys, none, and eight row labels in a section, and `v13-refresh-zone.json` with refresh 1m,
+zone UTC and a saved time), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
 the client, which does not check existence.
@@ -524,24 +552,26 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 12 is the current
-version; a version 1 to 11 spec is a subset of it and reads unchanged (the identity upcast: versions
-1 to 12 decode unchanged). Every write stores version 12. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 13 is the current
+version; a version 1 to 12 spec is a subset of it and reads unchanged (the identity upcast: versions
+1 to 13 decode unchanged). Every write stores version 13. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v11 row | Reads a v12 row | Writes |
+| Server | Reads a v1 to v12 row | Reads a v13 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 12 |
-| the previous release (v11), during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | 11 |
+| this release | unchanged | parsed | `schema_version` 13 |
+| the previous release (v12), during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | 12 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v12 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with a Logs panel's display options sent to the previous release (`POST`, or `PUT` over a board it
-can read) is 400, the first field `board.json.unknownKey` at the first such key, such as
-`/panels/<i>/vis/options/wrap`: it knows no such option, so nothing is written. The web client
-shows that refusal as "This server does not support saved log display options yet". The v11 → v10
+v13 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with a `refresh` or `timeZone` sent to the previous release (`POST`, or `PUT` over a board it can
+read) is 400, the first field `board.json.unknownKey` at `/refresh` (or `/timeZone`): it knows no
+such key, so nothing is written. The web client shows that refusal as "This server does not
+support a saved refresh or time zone yet". The v12 → v11 upgrade behaved the same way for a Logs
+panel's display options, with `board.json.unknownKey` at the first such key, such as
+`/panels/<i>/vis/options/wrap` ("This server does not support saved log display options yet"). The v11 → v10
 upgrade behaved the same way for a list legend, with `board.legend.mode.invalid` at
 `/panels/<i>/vis/legend/mode` ("This server does not support list legends yet").
 The v10 → v9 upgrade behaved the same way for a `vis.legendFormat`, with `board.json.unknownKey`

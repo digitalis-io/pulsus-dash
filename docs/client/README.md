@@ -204,9 +204,19 @@ page summary and Copy link all resolve `now` to the same instant.
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Quick ranges (5 m … 30 d) | `now-<x>` … `now`, closes the dialog                                                                                                                                      |
 | From / To fields, Apply   | validates both; From at or after To gives "To must be later than From"; the first invalid field gets focus and `aria-invalid` with the error linked by `aria-describedby` |
-| Calendar                  | a whole-day range in the browser zone: From = start of the first day, To = start of the day after the last (so 47 h across the March change, 25 h across October)         |
+| Calendar                  | a whole-day range in the Context's zone: From = start of the first day, To = start of the day after the last (so 47 h across the March change, 25 h across October)         |
 | `[` / `]`                 | step the window back or forward by its width                                                                                                                              |
 | `-` / `=`                 | zoom out (twice as wide, around the centre) / in (half as wide)                                                                                                           |
+
+**The time zone** (#294). The Context resolves and shows times in one zone: the URL's `tz` when it
+names a zone the browser knows (`state/zoneParam.ts`: `zoneParam`, `isZoneName`), else the
+browser's. `AppShell` provides it (`UrlTimeZone`, a `TimeZoneContext` provider over the shell), so
+the header, the window keys, the Context summary and every page use it. The time range dialog's
+"Time zone" select (under the calendar) offers "Browser: `<zone>`", UTC, and the URL's zone when it
+is another; choosing one sets or removes `tz` (`useTimeContext().setZone`, a push), keeping every
+other key in key order (`withZoneParam`). `tz` is not a Context key: it rides in `rest`, so every
+Context write keeps it, and a link elsewhere without it returns to the browser's zone. A board
+opens with its saved zone ([boards](boards.md#the-boards-time-on-first-open-ia-002)).
 
 **The live edge** (`state/clampToNow.ts`): a move that would push the window's end later and past
 now (`]`, `-`, and a chart's brush, wheel or drag commit, the `chartWindow` action) is shifted back

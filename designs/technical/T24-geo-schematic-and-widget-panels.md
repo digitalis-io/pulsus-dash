@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.27-rc · 2026-11-29 |
+| **Version** | 1.28-rc · 2026-11-29 |
 | **Milestone** | M-UI1 (sanitiser, links) → M-UI3 (geomap 2D core) → M-UI5 (widgets) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0024](../adr/0024-markdown-runtime-dependencies.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0027](../adr/0027-geomap-frame-seam.md) |
 | **Source draft** | plans/153, plans/181, plans/184 (not tracked) |
@@ -1371,6 +1371,7 @@ gate whatever its number).
 | legend-name version | `vis.legendFormat` ([T22](T22-value-categorical-and-table-panels.md) T22-018, §6.3) | #204, landed | v10 |
 | legend-list version | `vis.legend` mode `list`, `placement`, `value` ([T22](T22-value-categorical-and-table-panels.md) T22-019, §6.4) | #295, landed | v11 |
 | log-display version | a Logs panel's `vis.options` `wrap`, `order`, `rowLabels`, `level` (§4.9; rules `board.options.<key>.invalid`, `rowLabels` reported at the list) | #298, landed | v12 |
+| refresh-zone version | the board's `refresh` (an interval or `off`) and `timeZone` (`browser` or a zone of the build, checked as clock zones; [02](../product/02-information-architecture.md) IA-020) | #294, landed | v13 |
 
 An older server refuses a head saved at a newer version (`ErrSchemaTooNew`).
 
@@ -3238,3 +3239,4 @@ None.
 | 1.25-rc | 2026-11-28 | #204: §5.0 the legend-name version (`vis.legendFormat`, [T22](T22-value-categorical-and-table-panels.md) §6.3) landed as v10 |
 | 1.26-rc | 2026-11-29 | #295: §5.0 the legend-list version (`vis.legend` mode `list`, [T22](T22-value-categorical-and-table-panels.md) §6.4) landed as v11 |
 | 1.27-rc | 2026-11-29 | #298: §4.9 the saved log display (wrap, order, row labels, level tag) met; §5.0 the log-display version landed as v12 |
+| 1.28-rc | 2026-11-29 | #294: §5.0 the refresh-zone version (`refresh`, `timeZone`) landed as v13 |
