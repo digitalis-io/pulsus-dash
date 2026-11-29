@@ -823,6 +823,7 @@ Brotli sizes, checked per PR by gate `ci:bundle-size` ([PRF-009](../product/09-p
 | *As built (#68 C2d2):* each engine mode's loaded closure | ≤ 1 900 KB each | `ci:bundle-size` rows `engine-mt` (`dash-engine-mt-*`: wasm, glue, render and pool workers) and `engine-st` (`dash-engine-st-*`: wasm, glue, ST render worker), each with every shared `dash-engine-*` chunk (adapter, frames, ring); each mode's wasm and glue are required; PRF-009's core total (initial JS + initial CSS + that mode's row, < 3 MB) is checked per mode |
 | **Eager total** | **≤ 2 600 KB** | 400 KB headroom below the 3 MB ceiling of [PRF-009](../product/09-performance-contract.md#prf-009--core-bundle-size-and-lazy-loading) |
 | MSDF atlases (Inter + JetBrains Mono, Latin) | ≤ 250 KB | not WASM; other scripts lazy |
+| Fallback faces (Noto Sans, Symbols 2, Math, Arabic, Hebrew, Devanagari, Thai, CJK subset) | each measured, not in the eager total | lazy: fetched by the render worker the first time a label needs the face (#69 Part 1); `client/src/assets/fonts/fallback/`; a fetch that fails draws the missing glyph's box |
 | `dash-editor.wasm` | ≤ 600 KB | lazy |
 | ~~`dash-rooms-admin.wasm`~~ | — | Withdrawn (React route chunks) |
 | Each workbench satellite | ≤ 400 KB | lazy |
