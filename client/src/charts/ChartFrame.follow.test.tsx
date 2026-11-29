@@ -6,7 +6,7 @@
  */
 import { act, render, waitFor } from '@testing-library/react';
 import { QueryClient } from '@tanstack/react-query';
-import { useMemo } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 import { createMemoryRouter, RouterProvider, type DataRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { StubApi } from '../api/StubApi';
@@ -35,10 +35,30 @@ const dataOf = (w: TimeWindow): FrameData => ({
   ],
 });
 
+/** The run's `fetching`, set by the test. */
+const loading = (() => {
+  let on = false;
+  const subs = new Set<() => void>();
+  return {
+    get: () => on,
+    set: (v: boolean) => {
+      on = v;
+      for (const cb of subs) cb();
+    },
+    subscribe: (cb: () => void) => {
+      subs.add(cb);
+      return () => {
+        subs.delete(cb);
+      };
+    },
+  };
+})();
+
 function WindowData() {
   const { window: w } = useTimeContext();
   const data = useMemo(() => dataOf(w), [w]);
-  return <ChartFrame spec={LINE} data={data} />;
+  const fetching = useSyncExternalStore(loading.subscribe, loading.get);
+  return <ChartFrame spec={LINE} data={data} fetching={fetching} />;
 }
 
 interface Rendered {
@@ -96,6 +116,7 @@ const windows = (f: FakeFrame) => f.calls.filter((c) => c.method === 'setTimeWin
 
 beforeEach(() => {
   installResizeObserver();
+  loading.set(false);
 });
 
 describe('refresh follow, ChartFrame', () => {
@@ -127,6 +148,27 @@ describe('refresh follow, ChartFrame', () => {
       .filter((m) => m === 'setTimeWindow' || m === 'setData');
     // The window goes before the data that answers it, so the follow glides with it.
     expect(order).toEqual(['setTimeWindow', 'setData']);
+  });
+
+  it('follow waits for the answer', async () => {
+    const { f, refresh } = await renderFrame(fakeEngine());
+    const from = f.calls.length;
+    const sent = () =>
+      f.calls
+        .slice(from)
+        .map((c) => c.method)
+        .filter((m) => m === 'setTimeWindow' || m === 'setData');
+    act(() => {
+      loading.set(true);
+    });
+    refresh(10_000);
+    // The data drawn while the answer loads (a placeholder) is held back.
+    expect(sent()).toEqual(['setTimeWindow']);
+    act(() => {
+      loading.set(false);
+    });
+    expect(sent()).toEqual(['setTimeWindow', 'setData']);
+    expect(f.last('setData')).toEqual([dataOf({ fromMs: T - HOUR + 10_000, toMs: T + 10_000 })]);
   });
 
   it('follow reduced motion', async () => {
