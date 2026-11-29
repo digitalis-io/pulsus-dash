@@ -51,6 +51,9 @@ export interface FilteredLogListProps {
   readonly tz: string;
   readonly selection: Selection | null;
   readonly onRerun: () => void;
+  /** As the unfiltered list's (#298). */
+  readonly level: 'tag' | 'none';
+  readonly rowLabels: readonly string[];
   readonly onInspect?: (
     t: InspectorTarget,
     source: 'pointer' | 'keyboard',
@@ -98,8 +101,21 @@ function capOf(
 }
 
 export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
-  const { pager, state, view, text, label, wrap, perLine, tz, selection, onRerun, onInspect } =
-    props;
+  const {
+    pager,
+    state,
+    view,
+    text,
+    label,
+    wrap,
+    perLine,
+    tz,
+    selection,
+    onRerun,
+    onInspect,
+    level: levelDisplay,
+    rowLabels,
+  } = props;
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const focusedIndex = useRef<number | null>(null);
@@ -275,7 +291,14 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
               },
             })}
       >
-        <LogRowContent row={row} tz={tz} match={match} mute={mute} />
+        <LogRowContent
+          row={row}
+          tz={tz}
+          match={match}
+          mute={mute}
+          level={levelDisplay}
+          rowLabels={rowLabels}
+        />
       </div>
     );
   });

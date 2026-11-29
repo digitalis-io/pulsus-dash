@@ -56,6 +56,36 @@ func (e AuthorKind) Valid() bool {
 	}
 }
 
+// Defines values for BoardSpecRefresh.
+const (
+	N10s BoardSpecRefresh = "10s"
+	N15m BoardSpecRefresh = "15m"
+	N1m  BoardSpecRefresh = "1m"
+	N30s BoardSpecRefresh = "30s"
+	N5m  BoardSpecRefresh = "5m"
+	Off  BoardSpecRefresh = "off"
+)
+
+// Valid indicates whether the value is a known member of the BoardSpecRefresh enum.
+func (e BoardSpecRefresh) Valid() bool {
+	switch e {
+	case N10s:
+		return true
+	case N15m:
+		return true
+	case N1m:
+		return true
+	case N30s:
+		return true
+	case N5m:
+		return true
+	case Off:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BoardVariableKind.
 const (
 	BoardVariableKindConstant BoardVariableKind = "constant"
@@ -317,6 +347,7 @@ func (e HealthStatus) Valid() bool {
 // Defines values for LegendMode.
 const (
 	Hidden LegendMode = "hidden"
+	List   LegendMode = "list"
 	Table  LegendMode = "table"
 )
 
@@ -325,7 +356,45 @@ func (e LegendMode) Valid() bool {
 	switch e {
 	case Hidden:
 		return true
+	case List:
+		return true
 	case Table:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LegendPlacement.
+const (
+	Bottom LegendPlacement = "bottom"
+	Right  LegendPlacement = "right"
+)
+
+// Valid indicates whether the value is a known member of the LegendPlacement enum.
+func (e LegendPlacement) Valid() bool {
+	switch e {
+	case Bottom:
+		return true
+	case Right:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LegendValue.
+const (
+	LegendValueLast LegendValue = "last"
+	LegendValueNone LegendValue = "none"
+)
+
+// Valid indicates whether the value is a known member of the LegendValue enum.
+func (e LegendValue) Valid() bool {
+	switch e {
+	case LegendValueLast:
+		return true
+	case LegendValueNone:
 		return true
 	default:
 		return false
@@ -881,30 +950,66 @@ func (e VisOptionsLayout) Valid() bool {
 	}
 }
 
+// Defines values for VisOptionsLevel.
+const (
+	VisOptionsLevelNone VisOptionsLevel = "none"
+	VisOptionsLevelTag  VisOptionsLevel = "tag"
+)
+
+// Valid indicates whether the value is a known member of the VisOptionsLevel enum.
+func (e VisOptionsLevel) Valid() bool {
+	switch e {
+	case VisOptionsLevelNone:
+		return true
+	case VisOptionsLevelTag:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for VisOptionsMode.
 const (
-	Code     VisOptionsMode = "code"
-	Markdown VisOptionsMode = "markdown"
-	Recent   VisOptionsMode = "recent"
-	Search   VisOptionsMode = "search"
-	Starred  VisOptionsMode = "starred"
-	Tag      VisOptionsMode = "tag"
+	VisOptionsModeCode     VisOptionsMode = "code"
+	VisOptionsModeMarkdown VisOptionsMode = "markdown"
+	VisOptionsModeRecent   VisOptionsMode = "recent"
+	VisOptionsModeSearch   VisOptionsMode = "search"
+	VisOptionsModeStarred  VisOptionsMode = "starred"
+	VisOptionsModeTag      VisOptionsMode = "tag"
 )
 
 // Valid indicates whether the value is a known member of the VisOptionsMode enum.
 func (e VisOptionsMode) Valid() bool {
 	switch e {
-	case Code:
+	case VisOptionsModeCode:
 		return true
-	case Markdown:
+	case VisOptionsModeMarkdown:
 		return true
-	case Recent:
+	case VisOptionsModeRecent:
 		return true
-	case Search:
+	case VisOptionsModeSearch:
 		return true
-	case Starred:
+	case VisOptionsModeStarred:
 		return true
-	case Tag:
+	case VisOptionsModeTag:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for VisOptionsOrder.
+const (
+	Newest VisOptionsOrder = "newest"
+	Oldest VisOptionsOrder = "oldest"
+)
+
+// Valid indicates whether the value is a known member of the VisOptionsOrder enum.
+func (e VisOptionsOrder) Valid() bool {
+	switch e {
+	case Newest:
+		return true
+	case Oldest:
 		return true
 	default:
 		return false
@@ -934,31 +1039,31 @@ func (e VisOptionsOrientation) Valid() bool {
 
 // Defines values for VisOptionsReducer.
 const (
-	Count VisOptionsReducer = "count"
-	First VisOptionsReducer = "first"
-	Last  VisOptionsReducer = "last"
-	Max   VisOptionsReducer = "max"
-	Mean  VisOptionsReducer = "mean"
-	Min   VisOptionsReducer = "min"
-	Sum   VisOptionsReducer = "sum"
+	VisOptionsReducerCount VisOptionsReducer = "count"
+	VisOptionsReducerFirst VisOptionsReducer = "first"
+	VisOptionsReducerLast  VisOptionsReducer = "last"
+	VisOptionsReducerMax   VisOptionsReducer = "max"
+	VisOptionsReducerMean  VisOptionsReducer = "mean"
+	VisOptionsReducerMin   VisOptionsReducer = "min"
+	VisOptionsReducerSum   VisOptionsReducer = "sum"
 )
 
 // Valid indicates whether the value is a known member of the VisOptionsReducer enum.
 func (e VisOptionsReducer) Valid() bool {
 	switch e {
-	case Count:
+	case VisOptionsReducerCount:
 		return true
-	case First:
+	case VisOptionsReducerFirst:
 		return true
-	case Last:
+	case VisOptionsReducerLast:
 		return true
-	case Max:
+	case VisOptionsReducerMax:
 		return true
-	case Mean:
+	case VisOptionsReducerMean:
 		return true
-	case Min:
+	case VisOptionsReducerMin:
 		return true
-	case Sum:
+	case VisOptionsReducerSum:
 		return true
 	default:
 		return false
@@ -1205,13 +1310,18 @@ type BoardSaveResult struct {
 
 // BoardSpec defines model for BoardSpec.
 type BoardSpec struct {
-	Panels    []Panel          `json:"panels"`
-	Sections  []Section        `json:"sections"`
-	Tags      *[]AnnotationTag `json:"tags,omitempty"`
-	Time      *TimeRange       `json:"time,omitempty"`
-	Title     string           `json:"title"`
-	Variables *[]BoardVariable `json:"variables,omitempty"`
+	Panels    []Panel           `json:"panels"`
+	Refresh   *BoardSpecRefresh `json:"refresh,omitempty"`
+	Sections  []Section         `json:"sections"`
+	Tags      *[]AnnotationTag  `json:"tags,omitempty"`
+	Time      *TimeRange        `json:"time,omitempty"`
+	TimeZone  *string           `json:"timeZone,omitempty"`
+	Title     string            `json:"title"`
+	Variables *[]BoardVariable  `json:"variables,omitempty"`
 }
+
+// BoardSpecRefresh defines model for BoardSpec.Refresh.
+type BoardSpecRefresh string
 
 // BoardSummary defines model for BoardSummary.
 type BoardSummary struct {
@@ -1392,11 +1502,19 @@ type HealthStatus string
 
 // Legend defines model for Legend.
 type Legend struct {
-	Mode LegendMode `json:"mode"`
+	Mode      LegendMode       `json:"mode"`
+	Placement *LegendPlacement `json:"placement,omitempty"`
+	Value     *LegendValue     `json:"value,omitempty"`
 }
 
 // LegendMode defines model for Legend.Mode.
 type LegendMode string
+
+// LegendPlacement defines model for Legend.Placement.
+type LegendPlacement string
+
+// LegendValue defines model for Legend.Value.
+type LegendValue string
 
 // LogDirection defines model for LogDirection.
 type LogDirection string
@@ -1819,15 +1937,18 @@ type VisOptions struct {
 	Labels         *VisOptionsLabels         `json:"labels,omitempty"`
 	Language       *VisOptionsLanguage       `json:"language,omitempty"`
 	Layout         *VisOptionsLayout         `json:"layout,omitempty"`
+	Level          *VisOptionsLevel          `json:"level,omitempty"`
 	Limit          *int                      `json:"limit,omitempty"`
 	Location       *GeoLocation              `json:"location,omitempty"`
 	Max            *float64                  `json:"max,omitempty"`
 	Min            *float64                  `json:"min,omitempty"`
 	Mode           *VisOptionsMode           `json:"mode,omitempty"`
+	Order          *VisOptionsOrder          `json:"order,omitempty"`
 	Orientation    *VisOptionsOrientation    `json:"orientation,omitempty"`
 	Parts          *bool                     `json:"parts,omitempty"`
 	Query          *string                   `json:"query,omitempty"`
 	Reducer        *VisOptionsReducer        `json:"reducer,omitempty"`
+	RowLabels      *[]string                 `json:"rowLabels,omitempty"`
 	Seconds        *bool                     `json:"seconds,omitempty"`
 	Size           *GeoSize                  `json:"size,omitempty"`
 	Sort           *VisOptionsSort           `json:"sort,omitempty"`
@@ -1837,6 +1958,7 @@ type VisOptions struct {
 	ValueLabels    *bool                     `json:"valueLabels,omitempty"`
 	View           *GeoView                  `json:"view,omitempty"`
 	WheelZoom      *bool                     `json:"wheelZoom,omitempty"`
+	Wrap           *bool                     `json:"wrap,omitempty"`
 	Zones          *[]ClockZone              `json:"zones,omitempty"`
 }
 
@@ -1864,8 +1986,14 @@ type VisOptionsLanguage string
 // VisOptionsLayout defines model for VisOptions.Layout.
 type VisOptionsLayout string
 
+// VisOptionsLevel defines model for VisOptions.Level.
+type VisOptionsLevel string
+
 // VisOptionsMode defines model for VisOptions.Mode.
 type VisOptionsMode string
+
+// VisOptionsOrder defines model for VisOptions.Order.
+type VisOptionsOrder string
 
 // VisOptionsOrientation defines model for VisOptions.Orientation.
 type VisOptionsOrientation string

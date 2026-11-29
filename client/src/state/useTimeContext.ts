@@ -16,6 +16,7 @@ import {
 } from './contextSearch';
 import { resolveTimeString } from './timeExpr';
 import { useTimeZone } from './timeZone';
+import { withZoneParam, zoneParam } from './zoneParam';
 
 export const ClockContext = createContext<Clock>(createClock());
 
@@ -33,6 +34,10 @@ export interface TimeContext {
   refreshNow: () => void;
   /** `useSyncExternalStore(clock.subscribe, clock.epoch)`. */
   refreshEpoch: number;
+  /** The URL's zone (`tz`, #294), or null for the browser's. */
+  zoneParam: string | null;
+  /** Sets the session's zone in the URL, or removes it (null: the browser's). */
+  setZone: (zone: string | null) => void;
 }
 
 export function useTimeContext(): TimeContext {
@@ -91,5 +96,25 @@ export function useTimeContext(): TimeContext {
     void queryClient.invalidateQueries({ queryKey: ['data'] });
   }, [clock, queryClient, search, timeZone, window]);
 
-  return { search, rest, window, timeZone, anchorMs, dispatch, refreshNow, refreshEpoch };
+  const urlZone = zoneParam(params);
+  const setZone = useCallback(
+    (zone: string | null) => {
+      if (zone === urlZone) return;
+      void navigate({ pathname, search: contextSearchString(search, withZoneParam(rest, zone)) });
+    },
+    [urlZone, navigate, pathname, search, rest],
+  );
+
+  return {
+    search,
+    rest,
+    window,
+    timeZone,
+    anchorMs,
+    dispatch,
+    refreshNow,
+    refreshEpoch,
+    zoneParam: urlZone,
+    setZone,
+  };
 }

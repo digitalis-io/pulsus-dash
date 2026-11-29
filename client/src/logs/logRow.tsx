@@ -57,25 +57,63 @@ export function selectingIn(el: HTMLElement): boolean {
   return s !== null && !s.isCollapsed && s.anchorNode !== null && el.contains(s.anchorNode);
 }
 
-/** A row's content: the hidden "selected", the level tag and name, the timestamp and the line. */
+export const NO_LABELS: readonly string[] = Object.freeze([]);
+
+/**
+ * A row's saved stream labels (#298): `name=value` for each name the row's stream has, in the
+ * saved order, muted and monospaced between the timestamp and the line; nothing when none is
+ * present.
+ */
+function RowLabels({
+  names,
+  labels,
+}: {
+  readonly names: readonly string[];
+  readonly labels: Readonly<Record<string, string>>;
+}): JSX.Element | null {
+  const shown = names.filter((n) => Object.hasOwn(labels, n));
+  if (shown.length === 0) return null;
+  return (
+    <span className={cx(styles['labels'])} data-log-labels="">
+      {shown.map((n, i) => (
+        <span key={n} className={cx(styles['label'])}>
+          {i > 0 ? ' ' : ''}
+          {n}={labels[n]}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/**
+ * A row's content: the hidden "selected", the level tag (or, with `level` `none`, the level name
+ * for screen readers only, #298), the timestamp, the saved row labels and the line.
+ */
 export function LogRowContent(props: {
   readonly row: LogRow;
   readonly tz: string;
   readonly match: boolean;
   readonly mute: boolean;
+  readonly level: 'tag' | 'none';
+  readonly rowLabels: readonly string[];
 }): JSX.Element {
-  const { row, tz, match, mute } = props;
+  const { row, tz, match, mute, rowLabels } = props;
   const level = LOG_LEVELS[row.level] ?? 'unknown';
   return (
     <>
       {match && <span className={cx(styles['srOnly'])}>{t('inspector.selected')}</span>}
-      <span className={cx(styles['gutter'])}>
-        <span className={cx(styles['tag'])} aria-hidden="true" data-log-glyph="">
-          {t(LEVEL_GLYPH[level])}
+      {props.level === 'tag' ? (
+        <span className={cx(styles['gutter'])}>
+          <span className={cx(styles['tag'])} aria-hidden="true" data-log-glyph="">
+            {t(LEVEL_GLYPH[level])}
+          </span>
+          <span className={cx(styles['srOnly'])}>{t(LEVEL_NAME[level])}</span>
         </span>
+      ) : (
         <span className={cx(styles['srOnly'])}>{t(LEVEL_NAME[level])}</span>
-      </span>
+      )}
       <span className={cx(styles['ts'])}>{formatLogTime(Number(row.tsNs / 1_000_000n), tz)}</span>
+      <RowLabels names={rowLabels} labels={row.stream.labels} />
       <span className={cx(styles['line'], mute && styles['muted'])} data-log-line="">
         {row.line}
       </span>

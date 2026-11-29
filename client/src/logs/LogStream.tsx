@@ -39,6 +39,7 @@ import { LogFilterField } from './LogFilterField';
 import { wrapLines, type LogRow } from './logBuffer';
 import {
   LogRowContent,
+  NO_LABELS,
   headSentinel,
   logRowMatch,
   logTarget,
@@ -92,6 +93,10 @@ export interface LogStreamProps {
   /** The list's accessible name. */
   readonly label: string;
   readonly wrap: boolean;
+  /** The stream labels shown on each row as `name=value`, in order (#298); default none. */
+  readonly rowLabels?: readonly string[];
+  /** `tag` (default): the level tag in the gutter; `none`: no tag, the level read only (#298). */
+  readonly level?: 'tag' | 'none';
   readonly onWrapChange: (wrap: boolean) => void;
   /** The order control shows `pager.input.direction`. */
   readonly onDirectionChange: (d: 'backward' | 'forward') => void;
@@ -170,6 +175,8 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     pager,
     label,
     wrap,
+    rowLabels = NO_LABELS,
+    level: levelDisplay = 'tag',
     onWrapChange,
     onDirectionChange,
     onRerun,
@@ -761,7 +768,14 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
               },
             })}
       >
-        <LogRowContent row={row} tz={tz} match={match} mute={mute} />
+        <LogRowContent
+          row={row}
+          tz={tz}
+          match={match}
+          mute={mute}
+          level={levelDisplay}
+          rowLabels={rowLabels}
+        />
       </div>
     );
   });
@@ -832,6 +846,8 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
             tz={tz}
             selection={selection}
             onRerun={onRerun}
+            level={levelDisplay}
+            rowLabels={rowLabels}
             {...(onInspect === undefined ? {} : { onInspect })}
           />
         )}

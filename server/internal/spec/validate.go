@@ -44,6 +44,9 @@ const (
 	// maxUnitSuffixRunes bounds a custom unit's suffix (board spec v8; the client's MAX_UNIT_SUFFIX).
 	maxUnitSuffixRunes = 16
 
+	// maxRowLabels bounds a Logs panel's row labels (board spec v12; the client's MAX_ROW_LABELS).
+	maxRowLabels = 8
+
 	// maxLegendFormatRunes bounds a legend name template (board spec v10; the client's
 	// MAX_LEGEND_FORMAT).
 	maxLegendFormatRunes = 256
@@ -61,7 +64,10 @@ var (
 	widgetKinds = []string{"text", "clock", "boardList"}
 	directions  = []string{"above", "below"}
 	stepStates  = []string{"watch", "degraded", "failing"}
-	legendModes = []string{"table", "hidden"}
+	legendModes = []string{"table", "list", "hidden"}
+	// legendPlacements and legendValues are a list legend's (board spec v11, #295).
+	legendPlacements = []string{"bottom", "right"}
+	legendValues     = []string{"last", "none"}
 	// unitIDs are the panel unit ids of board spec v8 (#290, T22-016), in catalogue order: they
 	// equal api/fixtures/board-spec/unit-ids.json and the client's UNIT_IDS.
 	unitIDs = []string{"count", "none", "custom", "seconds", "milliseconds", "microseconds",
@@ -71,7 +77,13 @@ var (
 
 	// The option values of board spec v3 (T22 §6.1; client boards/options.ts OPTION_VALUES).
 	// labelPattern is the client's FILTER_LABEL.
-	labelPattern    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.]{0,99}$`)
+	labelPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.]{0,99}$`)
+	// refreshIntervals are a board's saved refresh (board spec v13, #294; the client's
+	// REFRESH_INTERVALS).
+	refreshIntervals = []string{"off", "10s", "30s", "1m", "5m", "15m"}
+	// logOrders and logLevels are a Logs panel's order and level display (board spec v12, #298).
+	logOrders       = []string{"newest", "oldest"}
+	logLevels       = []string{"tag", "none"}
 	reducers        = []string{"last", "first", "mean", "min", "max", "sum", "count"}
 	baselineOffsets = []string{"1h", "1d", "7d", "28d"}
 	sorts           = []string{"valueDesc", "valueAsc", "label", "none"}
@@ -194,6 +206,19 @@ func (b Board) Validate() error {
 		}
 		v.str("/time/from", b.Time.From, valid)
 		v.str("/time/to", b.Time.To, valid)
+	}
+	// The refresh and the zone the board opens with (board spec v13, #294); whether the zone exists
+	// is CheckZones' (writes only).
+	if b.Refresh != nil {
+		v.str("/refresh", *b.Refresh, oneOf(refreshIntervals, "board.refresh.invalid"))
+	}
+	if b.TimeZone != nil {
+		v.str("/timeZone", *b.TimeZone, func(s string) string {
+			if s != browserZone && (s == "" || len(s) > maxZoneNameBytes || !tzName.MatchString(s) || s == "Local") {
+				return "board.timeZone.invalid"
+			}
+			return ""
+		})
 	}
 	v.tags(b.Tags)
 	v.variables(b.Variables)
@@ -323,7 +348,7 @@ func (v *validator) vis(pointer string, vis Vis) {
 		}
 	}
 	if l := vis.Legend; l != nil && !widget {
-		v.str(pointer+"/legend/mode", l.Mode, oneOf(legendModes, "board.legend.mode.invalid"))
+		v.legend(pointer+"/legend", *l)
 	}
 	if vis.Unit != nil {
 		v.unit(pointer+"/unit", *vis.Unit, widget)
@@ -335,6 +360,27 @@ func (v *validator) vis(pointer string, vis Vis) {
 		v.options(pointer+"/options", vis.Kind, *vis.Options)
 		if vis.Kind == "geomap" {
 			v.geomapOptions(pointer+"/options", *vis.Options, vis.Thresholds != nil && len(vis.Thresholds.Steps) > 0)
+		}
+	}
+}
+
+// legend checks a data panel's legend: the mode, then a list legend's placement and value (board
+// spec v11, the legend-list version, #295). Another mode has neither: each is an unknown key.
+func (v *validator) legend(pointer string, l Legend) {
+	v.str(pointer+"/mode", l.Mode, oneOf(legendModes, "board.legend.mode.invalid"))
+	list := l.Mode == "list"
+	if p := l.Placement; p != nil {
+		if list {
+			v.str(pointer+"/placement", *p, oneOf(legendPlacements, "board.legend.placement.invalid"))
+		} else {
+			v.add(pointer+"/placement", keyUnknownKey)
+		}
+	}
+	if x := l.Value; x != nil {
+		if list {
+			v.str(pointer+"/value", *x, oneOf(legendValues, "board.legend.value.invalid"))
+		} else {
+			v.add(pointer+"/value", keyUnknownKey)
 		}
 	}
 }
@@ -510,6 +556,26 @@ func (v *validator) options(pointer, kind string, o Options) {
 	v.widgetOptions(pointer, kind, o)
 	if kind == "boardList" {
 		v.boardListOptions(pointer, o)
+	}
+	// A Logs panel's display (board spec v12, #298), after the widget keys in OPTION_ORDER.
+	enum("order", o.Order, logOrders)
+	if o.RowLabels != nil {
+		v.rowLabels(pointer+"/rowLabels", o.RowLabels)
+	}
+	enum("level", o.Level, logLevels)
+}
+
+// rowLabels checks a Logs panel's row labels (board spec v12, #298): 1 to 8 unique label names
+// (labelPattern), any problem reported once at the list.
+func (v *validator) rowLabels(pointer string, names []string) {
+	ok := len(names) >= 1 && len(names) <= maxRowLabels
+	for i, n := range names {
+		if !labelPattern.MatchString(n) || slices.Contains(names[:i], n) {
+			ok = false
+		}
+	}
+	if !ok {
+		v.add(pointer, optionKey("rowLabels"))
 	}
 }
 

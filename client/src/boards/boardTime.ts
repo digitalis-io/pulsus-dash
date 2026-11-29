@@ -8,10 +8,12 @@ import type { TimeRangeSpec } from '../api/types';
 import { contextReducer } from '../state/contextReducer';
 import {
   contextSearchString,
-  normalisedSearch,
   readContextSearch,
   type ContextSearch,
+  type RefreshInterval,
 } from '../state/contextSearch';
+import { withZoneParam, ZONE_KEY } from '../state/zoneParam';
+import { BROWSER_ZONE } from './spec';
 
 export interface TimeInit {
   /** The full search to navigate to (formatted as `normalisedSearch` does). */
@@ -25,38 +27,48 @@ export interface TimeInit {
 
 export type TimeTarget = TimeInit | 'url';
 
-/** Pure. The one navigation the first-open effect makes, or null when the URL's time stands. */
+/**
+ * Pure. The one navigation the first-open effect makes, or null when the URL's time stands. The
+ * saved refresh and zone (board spec v13, #294) apply where the saved time does: on a URL without a
+ * time (unless it has its own `refresh` or `tz`) and on a board link. A saved zone `browser`
+ * removes the URL's `tz`.
+ */
 export function boardTimeInit(a: {
   readonly search: string;
   readonly linkState: boolean;
   readonly saved: TimeRangeSpec | undefined;
+  readonly savedRefresh?: RefreshInterval | undefined;
+  readonly savedZone?: string | undefined;
   readonly nowMs: number;
   readonly timeZone: string;
 }): TimeInit | null {
   const env = { nowMs: a.nowMs, timeZone: a.timeZone };
   const params = new URLSearchParams(a.search);
   const { search: parsed, rest } = readContextSearch(params, env);
-  const withSaved = (saved: TimeRangeSpec): TimeInit => {
-    // A saved time the reducer rejects leaves the parsed (or default) window as the target.
-    const next = contextReducer(parsed, { type: 'setRange', from: saved.from, to: saved.to }, env);
-    return {
-      search: contextSearchString(next, rest),
-      from: next.from,
-      to: next.to,
-      tick: next.from !== parsed.from || next.to !== parsed.to,
-    };
+  const fresh = !params.has('from') && !params.has('to');
+  if (!fresh && !a.linkState) return null; // I4
+  // A saved time the reducer rejects leaves the parsed (or default) window as the target.
+  let next =
+    a.saved === undefined
+      ? parsed
+      : contextReducer(parsed, { type: 'setRange', from: a.saved.from, to: a.saved.to }, env);
+  if (a.savedRefresh !== undefined && (a.linkState || !params.has('refresh'))) {
+    next = { ...next, refresh: a.savedRefresh };
+  }
+  const nextRest =
+    a.savedZone !== undefined && (a.linkState || !params.has(ZONE_KEY))
+      ? withZoneParam(rest, a.savedZone === BROWSER_ZONE ? null : a.savedZone)
+      : rest;
+  const search = contextSearchString(next, nextRest);
+  const init = {
+    search,
+    from: next.from,
+    to: next.to,
+    tick: next.from !== parsed.from || next.to !== parsed.to,
   };
-  if (!params.has('from') && !params.has('to')) {
-    if (a.saved !== undefined) return withSaved(a.saved); // I1
-    const n = normalisedSearch(a.search, env) ?? contextSearchString(parsed, rest); // I2
-    const s = readContextSearch(new URLSearchParams(n), env).search;
-    return { search: n, from: s.from, to: s.to, tick: false };
-  }
-  if (a.linkState && a.saved !== undefined) {
-    const r = withSaved(a.saved); // I3
-    return r.from === parsed.from && r.to === parsed.to ? null : r;
-  }
-  return null; // I4
+  if (fresh) return init; // I1, I2
+  // I3: a board link over the URL's own time; nothing when it already holds the saved values.
+  return search === contextSearchString(parsed, rest) ? null : init;
 }
 
 /** The URL holds `from` and `to`, and they are the target's (always true for 'url'). */

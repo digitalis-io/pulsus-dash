@@ -308,6 +308,8 @@ function streamRun(pager: LogPager | null, state: LogPagerState | null): PanelRu
       pager,
       state,
       wrap: false,
+      rowLabels: [],
+      level: 'tag',
       setWrap: () => undefined,
       setDirection: () => undefined,
       rerun: () => undefined,
@@ -371,7 +373,7 @@ describe('unit:panel-view LogQL', () => {
       kind: 'frame',
       vis: 'bars',
       volume: true,
-      legend: 'table',
+      legend: { mode: 'table' },
       thresholds: TH,
       spec: {
         kind: 'bars',

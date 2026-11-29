@@ -63,7 +63,8 @@ var (
 	stepShape       = []field{{"value", true, tNumber}, {"state", true, tString}, {"label", true, tString}}
 	thresholdsShape = []field{{"direction", true, tString},
 		{"steps", true, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: stepShape}}}}
-	legendShape = []field{{"mode", true, tString}}
+	// Board spec v11 (#295): a list legend's placement and value.
+	legendShape = []field{{"mode", true, tString}, {"placement", false, tString}, {"value", false, tString}}
 	// Board spec v8 (#290, T22 §6.2): the unit, an id and an optional suffix.
 	unitShape = []field{{"id", true, tString}, {"suffix", false, tString}}
 	// Board spec v3 (#173 Part 1, T22 §6.1): options, checked against the kind's shape.
@@ -97,7 +98,10 @@ var (
 		{"size", false, valueType{kind: kObject, shape: sizeShape}},
 		{"colour", false, tString}, {"groupBy", false, valueType{kind: kString, nullable: true}},
 		{"symbol", false, tString}, {"cluster", false, tBool}, {"wheelZoom", false, tBool},
-		{"view", false, valueType{kind: kObject, shape: viewShape, nullable: true}}}
+		{"view", false, valueType{kind: kObject, shape: viewShape, nullable: true}},
+		// Board spec v12 (#298): a Logs panel's display; rowLabels is an array of label names.
+		{"wrap", false, tBool}, {"order", false, tString},
+		{"rowLabels", false, valueType{kind: kArray, elem: &tString}}, {"level", false, tString}}
 	// The geomap's object keys (board spec v7, T24 §5.15; the client's OPTION_OBJECT_MEMBERS):
 	// typed members, required or optional; which members a location mode allows is the rules pass's.
 	locationShape = []field{{"mode", true, tString}, {"lat", false, tString}, {"lon", false, tString},
@@ -112,7 +116,7 @@ var (
 		"bars":      {},
 		"heatmap":   {},
 		"stat":      {"reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "colourMode", "textMode", "graphMode"},
-		"logs":      {},
+		"logs":      {"wrap", "order", "rowLabels", "level"},
 		"barchart":  {"reducer", "baselineOffset", "categoryBy", "sort", "orientation", "valueLabels", "min", "max"},
 		"pie":       {"reducer", "categoryBy", "sort", "donut", "labels", "parts"},
 		"text":      {"mode", "content", "language"},
@@ -132,6 +136,8 @@ var (
 	boardShape   = []field{{"title", true, tString}, {"panels", true, tPanels},
 		{"sections", true, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: sectionShape}}},
 		{"time", false, valueType{kind: kObject, shape: timeShape}},
+		// Board spec v13 (#294): the refresh and the time zone the board opens with.
+		{"refresh", false, tString}, {"timeZone", false, tString},
 		// Board spec v4 (#215, T24-029): tags.
 		{"tags", false, valueType{kind: kArray, elem: &tString}},
 		// Board spec v9 (#289): variables.

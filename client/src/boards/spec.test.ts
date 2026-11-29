@@ -282,6 +282,7 @@ describe('unit:board-spec (TS)', () => {
     }
     expect(cases.filter((c) => c.client_fields !== undefined).map((c) => c.name)).toEqual([
       'w-zone-unknown',
+      'board-time-zone-unknown',
     ]);
     expect(raw.sort()).toEqual(
       [
@@ -593,7 +594,7 @@ describe('unit:board-spec (TS)', () => {
 
   it('every option key has text', () => {
     const catalogue = new Set<string>(Object.values(messages));
-    expect(OPTION_ORDER).toHaveLength(34);
+    expect(OPTION_ORDER).toHaveLength(38);
     // The widget keys (T24 §5.1): content has a byte bound, seconds and date no rule; the geomap's
     // cluster and wheelZoom (T24 §5.15) none either.
     const keyOf: Partial<Record<string, string | null>> = {
@@ -602,6 +603,8 @@ describe('unit:board-spec (TS)', () => {
       date: null,
       cluster: null,
       wheelZoom: null,
+      // A Logs panel's wrap (board spec v12, #298): a bool, no rule.
+      wrap: null,
     };
     for (const k of OPTION_ORDER) {
       const rule = keyOf[k] === undefined ? `${k}.invalid` : keyOf[k];
@@ -986,5 +989,175 @@ describe('unit:board-spec-legend-format (TS)', () => {
         messageKey: 'board.legendFormat.invalid',
       }),
     ).toBe('Use 1 to 256 characters.');
+  });
+});
+
+// unit:board-spec-legend-list (#295; VIZ-057, T11-016): the legend-list version.
+describe('unit:board-spec-legend-list (TS)', () => {
+  it("the v11 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v11-legend-list.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (board_test.go v11CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      '132a8de4bd28d3682b550372a03a758da54a39aa9f1e598ff0516d46623215a1',
+    );
+    expect(x.panels[0]?.vis.legend).toEqual({ mode: 'list' });
+  });
+
+  it('list legend rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('legend-'));
+    expect(rows.map((c) => c.name).filter((n) => !n.startsWith('legend-format-'))).toEqual([
+      'legend-mode',
+      'legend-list-placement',
+      'legend-list-value',
+      'legend-placement-not-list',
+      'legend-value-not-list',
+      'legend-placement-type',
+    ]);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+  });
+
+  it('the save text: an old server refuses a list legend', () => {
+    const spec = fixture('v11-legend-list.json') as BoardSpec;
+    expect(
+      saveFieldMessage(spec, {
+        pointer: '/panels/0/vis/legend/mode',
+        messageKey: 'board.legend.mode.invalid',
+      }),
+    ).toBe('This server does not support list legends yet');
+    for (const pointer of [
+      '/panels/1/vis/legend/placement',
+      '/panels/1/vis/legend/value',
+      '/sections/0/panels/0/vis/legend/placement',
+    ]) {
+      expect(saveFieldMessage(spec, { pointer, messageKey: 'board.json.unknownKey' })).toBe(
+        'This server does not support list legends yet',
+      );
+    }
+    // A table legend's invalid mode keeps its own text.
+    expect(
+      saveFieldMessage(spec, {
+        pointer: '/panels/3/vis/legend/mode',
+        messageKey: 'board.legend.mode.invalid',
+      }),
+    ).toBe('Choose Table, List or Hidden.');
+  });
+});
+
+// unit:board-spec-log-display (#298; T11-016): the log-display version.
+describe('unit:board-spec-log-display (TS)', () => {
+  it("the v12 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v12-log-display.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (board_test.go v12CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      'ba260b4a0406160c5673ab1714d7c8006843fee21607c31ff297f6325f103839',
+    );
+    expect(Object.keys(x.panels[0]?.vis.options ?? {})[0]).toBe('wrap');
+  });
+
+  it('log display rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('log-'));
+    expect(rows.map((c) => c.name)).toEqual([
+      'log-order',
+      'log-level',
+      'log-wrap-type',
+      'log-row-labels-empty',
+      'log-row-labels-many',
+      'log-row-labels-name',
+      'log-row-labels-duplicate',
+      'log-row-labels-type',
+      'log-wrap-line',
+    ]);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+  });
+
+  it('the save text: an old server refuses the log display options', () => {
+    const spec = fixture('v12-log-display.json') as BoardSpec;
+    for (const pointer of [
+      '/panels/0/vis/options/wrap',
+      '/panels/0/vis/options/order',
+      '/panels/0/vis/options/rowLabels',
+      '/sections/0/panels/0/vis/options/rowLabels',
+      '/panels/1/vis/options/level',
+    ]) {
+      expect(saveFieldMessage(spec, { pointer, messageKey: 'board.json.unknownKey' })).toBe(
+        'This server does not support saved log display options yet',
+      );
+    }
+    // On another kind the key is the client's own refusal: its usual text.
+    const line = cases.find((c) => c.name === 'log-wrap-line')?.spec as BoardSpec;
+    expect(
+      saveFieldMessage(line, {
+        pointer: '/panels/0/vis/options/wrap',
+        messageKey: 'board.json.unknownKey',
+      }),
+    ).toBe(fieldMessage('board.json.unknownKey'));
+  });
+});
+
+// unit:board-spec-refresh-zone (#294; T11-016): the refresh-zone version.
+describe('unit:board-spec-refresh-zone (TS)', () => {
+  it("the v13 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v13-refresh-zone.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (board_test.go v13CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      '61327451d5721af41f86b46aa633b013689bef35f8714376467424bf501c6191',
+    );
+    expect(x.refresh).toBe('1m');
+    expect(x.timeZone).toBe('UTC');
+    expect(checkBoardSpec({ ...x, timeZone: 'browser', refresh: 'off' })).toEqual([]);
+  });
+
+  it('refresh and zone rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter(
+      (c) => c.name.startsWith('board-refresh') || c.name.startsWith('board-time-zone'),
+    );
+    expect(rows.map((c) => c.name)).toEqual([
+      'board-refresh',
+      'board-refresh-type',
+      'board-time-zone-form',
+      'board-time-zone-empty',
+      'board-time-zone-unknown',
+    ]);
+    for (const c of rows) {
+      const want = c.client_fields ?? c.fields;
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        want.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+  });
+
+  it('the save text: an old server refuses the refresh or the zone', () => {
+    const spec = fixture('v13-refresh-zone.json') as BoardSpec;
+    for (const pointer of ['/refresh', '/timeZone']) {
+      expect(saveFieldMessage(spec, { pointer, messageKey: 'board.json.unknownKey' })).toBe(
+        'This server does not support a saved refresh or time zone yet',
+      );
+    }
   });
 });

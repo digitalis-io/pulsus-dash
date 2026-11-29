@@ -60,7 +60,7 @@ import {
 } from '../../boards/fieldMessages';
 import type { LayoutOp } from '../../boards/layout';
 import { invalidateBoardLists } from '../../boards/queries';
-import { checkBoardSpec } from '../../boards/spec';
+import { BROWSER_ZONE, checkBoardSpec } from '../../boards/spec';
 import { tagError } from '../../boards/tags';
 import { boardVariables } from '../../boards/variables';
 import { referencedVariables } from '../../boards/variableRefs';
@@ -296,6 +296,8 @@ function BoardEditor({
       search: location.search,
       linkState,
       saved: latest.spec.time,
+      savedRefresh: latest.spec.refresh,
+      savedZone: latest.spec.timeZone,
       nowMs: clock.anchor(),
       timeZone,
     });
@@ -726,6 +728,7 @@ function BoardEditor({
             busy={busy}
             dirty={dirty}
             savesTime={s.draft.time !== undefined}
+            savesRefreshZone={s.draft.refresh !== undefined || s.draft.timeZone !== undefined}
             onAdd={() => {
               dispatch({ type: 'addPanel' });
             }}
@@ -754,6 +757,15 @@ function BoardEditor({
               dispatch({
                 type: 'setTime',
                 time: on ? { from: time.search.from, to: time.search.to } : null,
+              });
+            }}
+            onSaveRefreshZone={(on) => {
+              // The session's refresh and zone (the URL's), saved as what the board opens with.
+              dispatch({
+                type: 'setRefreshZone',
+                value: on
+                  ? { refresh: time.search.refresh, timeZone: time.zoneParam ?? BROWSER_ZONE }
+                  : null,
               });
             }}
             onDiscard={discard}

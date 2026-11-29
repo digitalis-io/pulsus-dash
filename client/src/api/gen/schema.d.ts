@@ -782,6 +782,9 @@ export interface components {
         BoardSpec: {
             title: string;
             time?: components["schemas"]["TimeRange"];
+            /** @enum {string} */
+            refresh?: "off" | "10s" | "30s" | "1m" | "5m" | "15m";
+            timeZone?: string;
             tags?: components["schemas"]["AnnotationTag"][];
             variables?: components["schemas"]["BoardVariable"][];
             panels: components["schemas"]["Panel"][];
@@ -895,6 +898,12 @@ export interface components {
             cluster?: boolean;
             wheelZoom?: boolean;
             view?: components["schemas"]["GeoView"] | null;
+            wrap?: boolean;
+            /** @enum {string} */
+            order?: "newest" | "oldest";
+            rowLabels?: string[];
+            /** @enum {string} */
+            level?: "tag" | "none";
         };
         GeoLocation: {
             /** @enum {string} */
@@ -947,7 +956,11 @@ export interface components {
         };
         Legend: {
             /** @enum {string} */
-            mode: "table" | "hidden";
+            mode: "table" | "list" | "hidden";
+            /** @enum {string} */
+            placement?: "bottom" | "right";
+            /** @enum {string} */
+            value?: "last" | "none";
         };
         Author: {
             /** @enum {string} */

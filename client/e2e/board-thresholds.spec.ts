@@ -371,5 +371,17 @@ test.describe('e2e:board-thresholds (fake)', () => {
     await back();
     await expect.poll(() => sparkInk(page, 'Free')).toBe(spark);
     expect(await bandInk(page, 'Free', 'value')).toBe(value);
+    // A browser may drop an off-screen canvas's bitmap with no context event at all (#296):
+    // coming back into view repaints it.
+    await away();
+    await free
+      .locator('[data-chart-frame] canvas')
+      .first()
+      .evaluate((c: HTMLCanvasElement) => {
+        c.getContext('2d')?.clearRect(0, 0, c.width, c.height);
+      });
+    await back();
+    await expect.poll(() => sparkInk(page, 'Free')).toBe(spark);
+    expect(await bandInk(page, 'Free', 'value')).toBe(value);
   });
 });

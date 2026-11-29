@@ -29,6 +29,10 @@ export interface Harness {
   /** The layer canvas's context (marks), and the visible canvas's (blit and overlay). */
   layer(): RecordingContext;
   visible(): RecordingContext;
+  /** Reports the visible canvas in (true) or out of (false) the viewport (#296). */
+  inView(v: boolean): void;
+  /** Canvases the frame watches in the viewport now (#296). */
+  watched(): number;
   /** The layer canvas itself (its `contextrestored`, #296). */
   layerCanvas(): HTMLCanvasElement;
   /** The dim layer's scratch canvas (plan #68 C2c2, ADR-0032) and its context. */
@@ -70,7 +74,14 @@ export function harness(
   let clock = 0;
   const contexts = new Map<HTMLCanvasElement, RecordingContext>();
   const layers: HTMLCanvasElement[] = [];
+  const watches = new Map<Element, (v: boolean) => void>();
   const engine = new Engine({
+    viewport: (el, cb) => {
+      watches.set(el, cb);
+      return () => {
+        if (watches.get(el) === cb) watches.delete(el);
+      };
+    },
     requestFrame: (cb) => {
       next += 1;
       queue.set(next, cb);
@@ -144,6 +155,10 @@ export function harness(
     queued: () => queue.size,
     layer: () => ctxOf(layers[0]),
     visible: () => ctxOf(canvas),
+    inView: (v) => {
+      watches.get(canvas)?.(v);
+    },
+    watched: () => watches.size,
     layerCanvas: () => {
       const c = layers[0];
       if (c === undefined) throw new Error('no layer canvas');

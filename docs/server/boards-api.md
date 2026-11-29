@@ -15,9 +15,9 @@ every version, the actor of every audit event, and the owner of the starred and 
 The tables are described in [the database page](database.md#schema-migration-2), and the board
 tags cache in [migration 4](database.md#schema-migration-4).
 
-## Board spec v10
+## Board spec v13
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 10. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 13. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -27,7 +27,11 @@ version 7 (#234 Part 1) adds the `geomap` data kind and its options ([geomap](#g
 version 8, the units version (#290), adds the optional `vis.unit` ([panel units](#panel-units-v8));
 version 9, the variables version (#289), adds the optional `variables` ([board variables](#board-variables-v9));
 version 10, the legend-name version (#204), adds the optional `vis.legendFormat`
-([legend names](#legend-names-v10)).
+([legend names](#legend-names-v10)); version 11, the legend-list version (#295), adds the legend
+mode `list` with its optional `placement` and `value` ([list legends](#list-legends-v11));
+version 12, the log-display version (#298), adds a Logs panel's options `wrap`, `order`,
+`rowLabels` and `level` ([log display](#log-display-v12)); version 13, the refresh-zone version
+(#294), adds the optional `refresh` and `timeZone` ([refresh and zone](#refresh-and-zone-v13)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -69,7 +73,7 @@ Each version is otherwise the same as the one before (see
 | `panels[].query` | object; required on a data panel, refused on a widget (v5) | `lang` `promql` or `logql`; `text` at most 16 384 bytes |
 | `panels[].vis` | object | `kind`: a data kind `auto`, `line`, `bars`, `heatmap`, `stat`, `logs`, `barchart`, `pie` or `geomap` (v7), or a widget `text` or `clock` (v5), or `boardList` (v6). The web client draws `barchart` (#173 Part 3b) but not `pie` or `geomap` yet: such a panel sends no query and says so ([the panel runtime](../client/boards.md#bar-chart-panels-173-part-3b), [map panels](../client/boards.md#map-panels-234-part-1)); nor `text`, `clock` and `boardList` yet ([widgets](../client/widgets.md)) |
 | `panels[].vis.thresholds` | object, optional | `direction` `above` or `below`, and `steps`: 1 to 8 objects of `value` (a number: 0, or 1e-9 ≤ \|value\| ≤ 1e15; no two equal), `state` (`watch`, `degraded` or `failing`) and `label` (at most 200 characters; `""` shows the value). Valid on every data kind; drawn on line, bars and stat. Refused on a widget |
-| `panels[].vis.legend` | object, optional | `mode` `table` or `hidden`; absent means `table`. Refused on a widget |
+| `panels[].vis.legend` | object, optional | `mode` `table`, `list` (v11) or `hidden`; absent means `table`. A `list` may set `placement` and `value` ([below](#list-legends-v11)). Refused on a widget |
 | `panels[].vis.unit` | object, optional (v8) | the panel's unit, `PanelUnit`: `id` required, `suffix` with `custom` only ([below](#panel-units-v8)). Valid on every data kind; refused on a widget |
 | `panels[].vis.legendFormat` | string, optional (v10) | the series name template, such as `{{instance}} select`: 1 to 256 code points ([below](#legend-names-v10)). Valid on every data kind; refused on a widget |
 | `panels[].vis.options` | object, optional | the kind's options, every key optional (below). `{}` is valid on every kind; `null` is refused |
@@ -293,6 +297,84 @@ The rules, after the unit and before the options:
 Any text is allowed within the bound (a NUL is `board.string.nul`, as in every string): braces
 that are not a `{{label}}` placeholder are shown as written.
 
+#### List legends (v11)
+
+`vis.legend.mode` `list` draws the legend as a dense list of swatch, name and last value instead of
+the table (VIZ-057; [the client](../client/boards.md#list-legends-295)). Two optional members go
+with it, and only with it:
+
+| Member | Values | Absent means |
+|---|---|---|
+| `placement` | `bottom` (under the plot) or `right` (beside it) | `bottom` |
+| `value` | `last` (each series' last value) or `none` (names only) | `last` |
+
+```json
+{ "kind": "line", "legend": { "mode": "list", "placement": "right", "value": "none" } }
+```
+
+The rules, in the legend's place (after the thresholds, before the unit), in this order:
+
+| Condition | Pointer | `message_key` |
+|---|---|---|
+| `mode` not `table`, `list` or `hidden` | `…/vis/legend/mode` | `board.legend.mode.invalid` |
+| `placement` or `value` not a string | `…/vis/legend/placement`, `…/vis/legend/value` | `board.json.type` |
+| a `placement` with a mode other than `list` | `…/vis/legend/placement` | `board.json.unknownKey` |
+| a `placement` not `bottom` or `right` | `…/vis/legend/placement` | `board.legend.placement.invalid` |
+| a `value` with a mode other than `list` | `…/vis/legend/value` | `board.json.unknownKey` |
+| a `value` not `last` or `none` | `…/vis/legend/value` | `board.legend.value.invalid` |
+
+#### Refresh and zone (v13)
+
+Two optional board keys say what the board opens with (the client's
+[first open](../client/boards.md#the-boards-time-on-first-open-ia-002)):
+
+| Key | Values | Absent means |
+|---|---|---|
+| `refresh` | `off`, `10s`, `30s`, `1m`, `5m`, `15m` | the link's interval |
+| `timeZone` | `browser` (the viewer's own) or a zone name, 1 to 64 bytes, of the form of a clock zone | the link's zone |
+
+```json
+{ "title": "ClickHouse", "refresh": "1m", "timeZone": "UTC", "panels": [], "sections": [] }
+```
+
+The rules, after the time and before the tags:
+
+| Condition | Pointer | `message_key` |
+|---|---|---|
+| not a string | `/refresh`, `/timeZone` | `board.json.type` |
+| `refresh` not one of the intervals | `/refresh` | `board.refresh.invalid` |
+| `timeZone` empty, over 64 bytes, `Local`, or not of the form `Area/Location` (letters, digits, `_`, `+`, `-`) | `/timeZone` | `board.timeZone.invalid` |
+| on a write, a `timeZone` other than `browser` that is not a zone of this build (and not already on the head) | `/timeZone` | `board.timeZone.invalid` |
+
+The existence check is the clock zones' (`CheckZones`): the build's embedded zone list, before the
+panels' zones, so a zone stored once stays valid on later saves.
+
+#### Log display (v12)
+
+A `logs` panel's `vis.options` may hold its display (the client's
+[saved log display](../client/boards.md#saved-log-display-298)); every key is optional, and any
+other kind refuses them (`board.json.unknownKey`):
+
+| Key | Type | Values | Absent means |
+|---|---|---|---|
+| `wrap` | bool | | false |
+| `order` | string | `newest`, `oldest` | `newest` |
+| `rowLabels` | array of strings | 1 to 8 unique label names (`^[A-Za-z_][A-Za-z0-9_.]{0,99}$`) | none |
+| `level` | string | `tag`, `none` | `tag` |
+
+```json
+{ "kind": "logs", "options": { "wrap": true, "order": "oldest", "rowLabels": ["app", "pod"], "level": "none" } }
+```
+
+The rules, after the other option keys, in this order:
+
+| Condition | Pointer | `message_key` |
+|---|---|---|
+| a key not of its type | `…/vis/options/<key>` | `board.json.type` |
+| `order` not `newest` or `oldest` | `…/vis/options/order` | `board.options.order.invalid` |
+| `rowLabels` empty, over 8, a name not matching, or a name twice | `…/vis/options/rowLabels` | `board.options.rowLabels.invalid` |
+| `level` not `tag` or `none` | `…/vis/options/level` | `board.options.level.invalid` |
+
 #### Board variables (v9)
 
 `variables` is an array of at most 32 `BoardVariable` objects (#289, IA-006): saved definitions
@@ -401,7 +483,8 @@ Only a spec with a clean shape goes on to the rules:
 | else a step value equal to an earlier step's | `…/vis/thresholds/steps/<k>/value` | `board.thresholds.value.duplicate` |
 | a step state not `watch`, `degraded` or `failing` | `…/steps/<k>/state` | `board.thresholds.state.invalid` |
 | a step label over 200 characters | `…/steps/<k>/label` | `board.thresholds.label.tooLong` |
-| `legend.mode` not `table` or `hidden` | `…/vis/legend/mode` | `board.legend.mode.invalid` |
+| `legend.mode` not `table`, `list` or `hidden` | `…/vis/legend/mode` | `board.legend.mode.invalid` |
+| a list legend's `placement` or `value` against the [list legend rules](#list-legends-v11) (v11) | `…/vis/legend/placement`, `…/vis/legend/value` | `board.json.unknownKey`, `board.legend.placement.invalid`, `board.legend.value.invalid` |
 | a `unit` against the [unit rules](#panel-units-v8) (v8) | `…/vis/unit`, `…/vis/unit/id`, `…/vis/unit/suffix` | `board.json.unknownKey`, `board.unit.id.invalid`, `board.unit.suffix.invalid` |
 | a `legendFormat` against the [legend name rules](#legend-names-v10) (v10) | `…/vis/legendFormat` | `board.json.unknownKey`, `board.legendFormat.invalid` |
 | an option value outside its values (an enum, a `categoryBy` that is neither `""` nor a label name, a `min` or `max` over 1e15 in size, `orientation` `auto` off stat, `textMode` `value` with `layout` `grid`) | `…/vis/options/<key>` | `board.options.<key>.invalid` |
@@ -442,7 +525,11 @@ value, `null` `groupBy` and `view`, a geohash, an IATA and a region lookup, and 
 every unit id on a line panel (`custom` with `rps`) and a unit on stat, barchart, heatmap, geomap and
 logs panels, `v9-variables.json` with a query, a custom and a constant variable, and
 `v10-legend-format.json` with a template on line, bars, stat, barchart, heatmap and a section's
-line, spaced, repeated and literal braces among them), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
+line, spaced, repeated and literal braces among them, and `v11-legend-list.json` with list legends
+by default, at the right without values, at the bottom with values and in a section, beside a
+table and a hidden legend, `v12-log-display.json` with Logs panels with every display key,
+some keys, none, and eight row labels in a section, and `v13-refresh-zone.json` with refresh 1m,
+zone UTC and a saved time), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
 the client, which does not check existence.
@@ -465,24 +552,30 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 10 is the current
-version; a version 1 to 9 spec is a subset of it and reads unchanged (the identity upcast: versions
-1 to 10 decode unchanged). Every write stores version 10. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 13 is the current
+version; a version 1 to 12 spec is a subset of it and reads unchanged (the identity upcast: versions
+1 to 13 decode unchanged). Every write stores version 13. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v9 row | Reads a v10 row | Writes |
+| Server | Reads a v1 to v12 row | Reads a v13 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 10 |
-| the previous release (v9), during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | 9 |
+| this release | unchanged | parsed | `schema_version` 13 |
+| the previous release (v12), during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | 12 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v10 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with a `vis.legendFormat` sent to the previous release (`POST`, or `PUT` over a board it can read)
-is 400, the first field `board.json.unknownKey` at `/panels/<i>/vis/legendFormat`: it knows no
+v13 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with a `refresh` or `timeZone` sent to the previous release (`POST`, or `PUT` over a board it can
+read) is 400, the first field `board.json.unknownKey` at `/refresh` (or `/timeZone`): it knows no
 such key, so nothing is written. The web client shows that refusal as "This server does not
-support legend names yet". The v9 → v8 upgrade behaved the same way for `variables`, with
+support a saved refresh or time zone yet". The v12 → v11 upgrade behaved the same way for a Logs
+panel's display options, with `board.json.unknownKey` at the first such key, such as
+`/panels/<i>/vis/options/wrap` ("This server does not support saved log display options yet"). The v11 → v10
+upgrade behaved the same way for a list legend, with `board.legend.mode.invalid` at
+`/panels/<i>/vis/legend/mode` ("This server does not support list legends yet").
+The v10 → v9 upgrade behaved the same way for a `vis.legendFormat`, with `board.json.unknownKey`
+at `/panels/<i>/vis/legendFormat` ("This server does not support legend names yet"). The v9 → v8 upgrade behaved the same way for `variables`, with
 `board.json.unknownKey` at `/variables` ("This server does not support board variables yet"). The v8 →
 v7 upgrade behaved the same way for a unit, with `board.json.unknownKey` at `/panels/<i>/vis/unit`
 ("This server does not support panel units yet",

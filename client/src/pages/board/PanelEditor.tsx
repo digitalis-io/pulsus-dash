@@ -34,6 +34,8 @@ import {
   fieldMessage,
   kindFieldMessage,
   legendFormatUnsupported,
+  legendListRefused,
+  logDisplayRefused,
   unitsUnsupported,
 } from '../../boards/fieldMessages';
 import { PENDING_KINDS, withKind } from '../../boards/options';
@@ -56,7 +58,9 @@ import { PanelPreview } from './PanelFrame';
 import { PanelLogqlField } from './PanelLogqlField';
 import { PanelQueryField } from './PanelQueryField';
 import { ThresholdsField } from './ThresholdsField';
+import { LegendField } from './LegendField';
 import { LegendFormatField } from './LegendFormatField';
+import { LogDisplayField } from './LogDisplayField';
 import { UnitField } from './UnitField';
 
 const LANGS: readonly { id: QueryLang; label: MessageId }[] = [
@@ -72,11 +76,6 @@ const VIS_LABELS: Readonly<Record<VisKind, MessageId>> = {
   barchart: 'editor.vis.barchart',
   geomap: 'editor.vis.geomap',
 };
-
-const LEGENDS: readonly { id: 'table' | 'hidden'; label: MessageId }[] = [
-  { id: 'table', label: 'editor.legend.table' },
-  { id: 'hidden', label: 'editor.legend.hidden' },
-];
 
 const NO_UNIT: Unit = { kind: 'none' };
 
@@ -181,6 +180,8 @@ const VisExtras = memo(function VisExtras({
     // shows it.
     if (unitsUnsupported(f)) return t('board.save.unitsUnsupported');
     if (legendFormatUnsupported(f)) return t('board.save.legendFormatUnsupported');
+    if (legendListRefused(vis, f)) return t('board.save.legendListUnsupported');
+    if (logDisplayRefused(vis, f)) return t('board.save.logDisplayUnsupported');
     return fieldMessage(f.messageKey);
   };
   return (
@@ -223,15 +224,21 @@ const VisExtras = memo(function VisExtras({
         </div>
       ) : (
         <div className={cx(styles['editorWide'])}>
-          <Select
-            label={t('editor.legend')}
-            value={vis.legend?.mode ?? 'table'}
-            options={LEGENDS.map((l) => ({ id: l.id, label: t(l.label) }))}
-            onChange={(mode) => {
-              onVis(mode === 'hidden' ? { ...vis, legend: { mode } } : without(vis, 'legend'));
-            }}
-            error={errorAt('/vis/legend/mode')}
-            isDisabled={readOnly}
+          <LegendField
+            vis={vis}
+            errorAt={(suffix) => errorAt(`/vis/legend${suffix}`)}
+            readOnly={readOnly}
+            onVis={onVis}
+          />
+        </div>
+      )}
+      {vis.kind === 'logs' && (
+        <div className={cx(styles['editorWide'])}>
+          <LogDisplayField
+            vis={vis}
+            errorAt={(key) => errorAt(`/vis/options/${key}`)}
+            readOnly={readOnly}
+            onVis={onVis}
           />
         </div>
       )}

@@ -2,9 +2,9 @@
  * The text of a field error (plan #61 Part B §3.5, Appendix B-A §A.3): `message_key` → the
  * catalogue id `field.<key>` (T08-027). Unknown keys fall back to the generic "could not be read".
  * A save's errors read through `saveFieldMessage` (an older server's geomap, tags, units,
- * variables or legend name refusal).
+ * variables, legend name, list legend, log display, or refresh and zone refusal).
  */
-import type { BoardSpec, FieldError } from '../api/types';
+import type { BoardSpec, FieldError, PanelSpec } from '../api/types';
 import { messages } from '../i18n/messages.en-GB';
 import { t, type MessageId } from '../i18n/t';
 
@@ -31,6 +31,9 @@ export function saveFieldMessage(spec: BoardSpec, f: FieldError): string {
   if (unitsUnsupported(f)) return t('board.save.unitsUnsupported');
   if (variablesUnsupported(f)) return t('board.save.variablesUnsupported');
   if (legendFormatUnsupported(f)) return t('board.save.legendFormatUnsupported');
+  if (legendListUnsupported(spec, f)) return t('board.save.legendListUnsupported');
+  if (logDisplayUnsupported(spec, f)) return t('board.save.logDisplayUnsupported');
+  if (refreshZoneUnsupported(f)) return t('board.save.refreshZoneUnsupported');
   return fieldMessage(f.messageKey);
 }
 
@@ -92,4 +95,73 @@ const LEGEND_FORMAT_POINTER = /^(?:\/sections\/\d+)?\/panels\/\d+\/vis\/legendFo
  */
 export function legendFormatUnsupported(f: FieldError): boolean {
   return f.messageKey === 'board.json.unknownKey' && LEGEND_FORMAT_POINTER.test(f.pointer);
+}
+
+const LEGEND_MODE_POINTER = /^(?:\/sections\/(\d+))?\/panels\/(\d+)\/vis\/legend\/mode$/;
+const LEGEND_LIST_POINTER = /^(?:\/sections\/\d+)?\/panels\/\d+\/vis\/legend\/(?:placement|value)$/;
+
+/**
+ * Whether `f` is an older server's refusal of a list legend of `spec` (#295): a server before the
+ * legend-list version answers `board.legend.mode.invalid` at the `…/vis/legend/mode` of a list
+ * legend, or `board.json.unknownKey` at its `…/legend/placement` or `…/legend/value`, shown as "This
+ * server does not support list legends yet". (A legend-list server refuses a placement or value only
+ * on another mode, which the client's own check blocks before the save.)
+ */
+export function legendListUnsupported(spec: BoardSpec, f: FieldError): boolean {
+  const m = LEGEND_MODE_POINTER.exec(f.pointer);
+  const panels = m?.[1] === undefined ? spec.panels : spec.sections[Number(m[1])]?.panels;
+  const vis = m === null ? undefined : panels?.[Number(m[2])]?.vis;
+  return legendListRefused(vis, f);
+}
+
+/**
+ * `legendListUnsupported` for a panel's `vis` (the panel editor's errors): `f` is at its legend's
+ * placement or value as an unknown key, or at its mode as an invalid mode while the mode is list.
+ */
+export function legendListRefused(vis: PanelSpec['vis'] | undefined, f: FieldError): boolean {
+  if (f.messageKey === 'board.json.unknownKey') return LEGEND_LIST_POINTER.test(f.pointer);
+  return (
+    f.messageKey === 'board.legend.mode.invalid' &&
+    LEGEND_MODE_POINTER.test(f.pointer) &&
+    vis !== undefined &&
+    'legend' in vis &&
+    vis.legend.mode === 'list'
+  );
+}
+
+const LOG_OPTION_POINTER =
+  /^(?:\/sections\/(\d+))?\/panels\/(\d+)\/vis\/options\/(?:wrap|order|rowLabels|level)$/;
+
+/**
+ * Whether `f` is an older server's refusal of a Logs panel's display options of `spec` (#298): a
+ * server before the log-display version answers `board.json.unknownKey` at its `…/vis/options/wrap`,
+ * `order`, `rowLabels` or `level`, shown as "This server does not support saved log display options
+ * yet". On another kind the key is refused by the client's own check, which keeps its text.
+ */
+export function logDisplayUnsupported(spec: BoardSpec, f: FieldError): boolean {
+  const m = f.messageKey === 'board.json.unknownKey' ? LOG_OPTION_POINTER.exec(f.pointer) : null;
+  if (m === null) return false;
+  const panels = m[1] === undefined ? spec.panels : spec.sections[Number(m[1])]?.panels;
+  return logDisplayRefused(panels?.[Number(m[2])]?.vis, f);
+}
+
+/** `logDisplayUnsupported` for a panel's `vis` (the panel editor's errors). */
+export function logDisplayRefused(vis: PanelSpec['vis'] | undefined, f: FieldError): boolean {
+  return (
+    vis?.kind === 'logs' &&
+    f.messageKey === 'board.json.unknownKey' &&
+    LOG_OPTION_POINTER.test(f.pointer)
+  );
+}
+
+/**
+ * Whether `f` is an older server's refusal of the board's saved refresh or zone (#294): a server
+ * before the refresh-zone version answers `board.json.unknownKey` at `/refresh` or `/timeZone`,
+ * shown as "This server does not support a saved refresh or time zone yet".
+ */
+export function refreshZoneUnsupported(f: FieldError): boolean {
+  return (
+    (f.pointer === '/refresh' || f.pointer === '/timeZone') &&
+    f.messageKey === 'board.json.unknownKey'
+  );
 }

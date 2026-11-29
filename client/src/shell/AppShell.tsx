@@ -10,6 +10,7 @@ import { engineMode, onEngineMode } from '../engine/mode';
 import { useAutoRefresh } from '../state/useAutoRefresh';
 import { useTimeContext } from '../state/useTimeContext';
 import { useWindowKeys } from '../state/useWindowKeys';
+import { UrlTimeZone } from '../state/zoneParam';
 import { safeStorage } from '../theme/theme';
 import { EngineModeBanner } from './EngineModeBanner';
 import { Header } from './Header';
@@ -20,7 +21,16 @@ import { SkipLink } from './SkipLink';
 import styles from './AppShell.module.css';
 import { cx } from '../kit/cx';
 
+/** The shell under the URL's zone (#294): the header, the window keys and every page use it. */
 export function AppShell() {
+  return (
+    <UrlTimeZone>
+      <ShellBody />
+    </UrlTimeZone>
+  );
+}
+
+function ShellBody() {
   const time = useTimeContext();
   const focusRequest = useShellFocusRequest();
   const mainRef = useRef<HTMLElement>(null);

@@ -85,6 +85,11 @@ export type BoardAction =
   | { type: 'layout'; grid: GridRef; items: LayoutItem[] }
   | { type: 'keyOp'; id: string; op: LayoutOp }
   | { type: 'setTime'; time: TimeRangeSpec | null }
+  /** The refresh and zone the board opens with (board spec v13, #294); null removes both. */
+  | {
+      type: 'setRefreshZone';
+      value: { refresh: NonNullable<BoardSpec['refresh']>; timeZone: string } | null;
+    }
   | { type: 'setTags'; tags: readonly string[] }
   | { type: 'setVariables'; variables: readonly BoardVariable[] }
   | { type: 'saveStart' }
@@ -190,6 +195,7 @@ const EDITS: ReadonlySet<BoardAction['type']> = new Set([
   'layout',
   'keyOp',
   'setTime',
+  'setRefreshZone',
   'setTags',
   'setVariables',
   'addSection',
@@ -411,6 +417,12 @@ export function boardReducer(s: BoardPageState, a: BoardAction): BoardPageState 
         return edited(s, rest);
       }
       return edited(s, { ...s.draft, time: a.time });
+    }
+    case 'setRefreshZone': {
+      const rest = { ...s.draft };
+      delete rest.refresh;
+      delete rest.timeZone;
+      return edited(s, a.value === null ? rest : { ...rest, ...a.value });
     }
     case 'setTags': {
       if (a.tags.length > 0) return edited(s, { ...s.draft, tags: [...a.tags] });

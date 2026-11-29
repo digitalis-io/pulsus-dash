@@ -132,7 +132,7 @@ Explore's keys keep their own freshness (#63); the epoch covers panel keys only.
 
 The tenant loader (`app/router.tsx`) leaves a board URL with neither `from` nor `to` to the page
 (no normalising redirect). `BoardEditor`'s first-open effect calls
-`boardTimeInit({search, linkState, saved, nowMs, timeZone})`:
+`boardTimeInit({search, linkState, saved, savedRefresh, savedZone, nowMs, timeZone})`:
 
 | # | Link state | URL has `from` or `to` | Saved time | Navigation |
 |---|---|---|---|---|
@@ -140,6 +140,13 @@ The tenant loader (`app/router.tsx`) leaves a board URL with neither `from` nor 
 | I2 | any | no | none | the normalised default (`now-1h` to `now`) |
 | I3 | a board link | yes | set | the saved time, unless the URL already holds it |
 | I4 | otherwise | | | none |
+
+The saved refresh and zone (board spec v13, the refresh-zone version, #294; `spec.refresh`,
+`spec.timeZone`) apply in the same rows: in I1 and I2 unless the URL has its own `refresh` or `tz`,
+and in I3 over the URL's (a saved zone `browser` removes `tz`); I3 navigates when any of the three
+differs. So a board saved with refresh 1m and zone UTC opens at `refresh=1m&tz=UTC`, refreshing
+every minute (`useAutoRefresh`) and showing UTC times. A viewer's later change of the interval or
+the zone is the URL's, for the session; a reload keeps it, a board link reapplies the saved ones.
 
 It makes at most one `replace` navigation (the time and the cleared link state), ticks the clock
 when the window changes, and sets the target. `timeReady` latches while rendering once
@@ -215,7 +222,7 @@ afresh.
 `panelView(run, panel.vis, title)` takes the panel's whole `vis`. A frame view also carries the
 result (`result`, for the legend and isolation), its resolved `units` ([below](#panel-units-290)),
 the panel's `thresholds`
-(`panel.vis.thresholds ?? null`), `legend` (`panel.vis.legend?.mode ?? 'table'`) and
+(`panel.vis.thresholds ?? null`), `legend` (`panelLegend(panel.vis)`, [below](#list-legends-295)) and
 `legendFormat` (`panel.vis.legendFormat ?? null`, [below](#legend-names-204)). On line and
 bars its spec has `thresholds = thresholdLines(thresholds, spec.unit)` (the seam lines of
 [ADR-0022](../../designs/adr/0022-chart-thresholds-and-stat-sparkline.md)); heatmap and stat specs
@@ -345,7 +352,10 @@ since #216 Part 2b edits them from the Edit toolbar's **Tags** button ([below](#
   time and before the panels. The shared `invalid.json` rows and `v4-board-tags.json` hold the two
   suites together, the canonical form's SHA-256 included.
 - The editor never drops them: every action rebuilds the draft from the previous one, and turning
-  off **Save current time range** (`setTime` with `null`) removes only `time`. A tagged board opens,
+  off **Save current time range** (`setTime` with `null`) removes only `time`. **Save refresh and
+  time zone** (#294) is checked while the draft has `refresh` or `timeZone`; checking stores the
+  session's interval and zone (`tz`, or `browser` without one) through `setRefreshZone`, and
+  unchecking removes both. A tagged board opens,
   edits and saves with its tags unchanged.
 - The en-GB texts are `field.board.tags.invalid` ("Use at most 16 tags of lower-case letters,
   digits and _ . : / -, each up to 64 characters") and `field.board.tags.duplicate` ("Use each tag
@@ -708,6 +718,48 @@ reads "Use 1 to 256 characters."
 as "This server does not support legend names yet" (`legendFormatUnsupported`,
 `saveFieldMessage`). A v9 binary cannot read a v10 head at all (`ErrSchemaTooNew`, 503).
 
+### List legends (#295)
+
+Board spec v11, the legend-list version ([the boards API](../server/boards-api.md#list-legends-v11)),
+adds the legend mode `list` (VIZ-057) with an optional `placement` (`bottom`, the default, or
+`right`) and `value` (`last`, the default, or `none`), both refused on another mode.
+`checkBoardSpec` checks them as the server does (the `legend-` rows of `invalid.json`,
+`v11-legend-list.json`).
+
+`panelLegend(vis)` (`boards/legend.ts`) is the stored legend with its defaults: `{ mode: 'table' }`
+with no legend, `{ mode: 'hidden' }`, or `{ mode: 'list', placement, value }`. A frame view's
+`legend` is that value.
+
+`LegendList` (`pages/board/LegendList.tsx`, `[data-panel-legend="list"]` with `data-placement`)
+replaces the table and the compact legend at every panel height: one item per series, at most 50
+(`LEGEND_ROWS`), each a 24 px button (`[data-legend-item]`, `aria-pressed`, `title` = the full
+name) with an 8 px swatch dot in the series colour, the name (cut with an ellipsis) and, with
+`value: 'last'`, the last value (`[data-legend-value]`, the same `LastValue` as the compact legend:
+mono and muted, or `text` with a threshold state's glyph and name). There is no tint, no table and
+no Legend table popover. The item isolates its series as a table row does, and while the crosshair
+hovers, the values are the hovered ones.
+
+| Placement | Layout |
+|---|---|
+| `bottom` | under the plot (`.frameStack` a column): the items wrap, `gap` 0 × 12 px, at most two lines (48 px), then the list scrolls; the plot takes the rest of the body |
+| `right` | beside the plot (`.frameStack[data-legend-placement="right"]` a row): one column of at most 33 % of the body's width, scrolling past its height |
+
+Hover gives an item `surface-hover` (no transition); the isolated item has a 1 px `accent` inset
+ring, and the focus ring is drawn inside the item. Under forced colours the isolated item has a
+`Highlight` outline and the dot keeps its colour.
+
+**The editor.** `LegendField` (`pages/board/LegendField.tsx`) is the Legend select: Table, List or
+Hidden. With List it shows "Legend placement" (a SegmentedControl, Bottom or Right) and the
+checkbox "Last value". Only non-defaults are stored: Table removes `vis.legend`, a list at the
+bottom with the last value is `{ "mode": "list" }`, and a change of mode drops `placement` and
+`value`.
+
+**An older server.** A server before the legend-list version refuses a list legend with
+`board.legend.mode.invalid` at its `…/vis/legend/mode` (or `board.json.unknownKey` at a
+`placement` or `value`); the board page and the editor show it as "This server does not support
+list legends yet" (`legendListUnsupported`, `legendListRefused`, `saveFieldMessage`). A v10 binary
+cannot read a v11 head at all (`ErrSchemaTooNew`, 503).
+
 ## Thresholds, legends and stat tiles (#64 Part B)
 
 Board spec version 2 adds two optional members to a panel's `vis`
@@ -810,7 +862,7 @@ choosing one sets `from=now-<range>&to=now`. The trigger still opens the time ra
 
 ### The editor's Thresholds and Legend
 
-`ThresholdsField` and the Legend select follow Visualisation (and the Unit field, #290). Every vis edit is one `updatePanel`
+`ThresholdsField` and the Legend field ([list legends](#list-legends-295)) follow Visualisation (and the Unit field, #290). Every vis edit is one `updatePanel`
 of a `vis` built from `panel.vis` by spread, so a kind change keeps the thresholds and the legend.
 A kind change goes through `withKind(vis, kind)`, which also keeps only the `vis.options` keys the
 new kind allows (`keepOptions`, the `OPTION_KEYS` table) and drops the `options` member when none
@@ -998,7 +1050,42 @@ requests abort). So a new window, text, variable, direction, refresh (`refreshEp
 same text (`runSeq`) or drift's Run again (`driftSeq`) is a new pager: at once on screen, on
 scrolling in off screen. The panel behind its open editor (`editing`) holds none; the preview owns
 one, and Done gives the panel a new one. The order, wrap and `driftSeq` are the hook's state, not
-saved and not in the URL.
+saved and not in the URL; the order and wrap start from the saved display below, and a changed
+saved value (a save, or the editor's draft) resets them.
+
+### Saved log display (#298)
+
+Board spec v12, the log-display version ([the boards API](../server/boards-api.md#log-display-v12)),
+gives kind `logs` four `vis.options` keys (`OPTION_KEYS.logs`, `option-keys.json`):
+
+| Key | Values | Absent means | Rule |
+|---|---|---|---|
+| `wrap` | bool | false | — |
+| `order` | `newest`, `oldest` | `newest` | `board.options.order.invalid` |
+| `rowLabels` | 1 to 8 (`MAX_ROW_LABELS`) unique label names (`FILTER_LABEL`) | none | `board.options.rowLabels.invalid`, at the list |
+| `level` | `tag`, `none` | `tag` | `board.options.level.invalid` |
+
+`logDisplay(options)` (`boards/logDisplay.ts`) is them with the defaults, `order` as the pager's
+`direction` (`oldest` is `forward`). `useLogPanelRun` starts its `dir` and `wrap` state from it,
+and resets both when the saved pair changes (the "seen" pattern while rendering); the panel's
+toolbar changes only that state. The `PanelStream` also carries the saved `rowLabels` and `level`
+to `LogStream`:
+
+- `rowLabels` → `RowLabels`, after the timestamp: `name=value` for each name the row's stream
+  has, in order (`[data-log-labels]`, muted, monospaced, at most 40 % of the row, each value cut
+  with an ellipsis); nothing when none is present. Explore passes none.
+- `level: 'none'` → no gutter and no tag; the level name stays as screen-reader text.
+
+**The editor.** `LogDisplayField` (`pages/board/LogDisplayField.tsx`, `[data-log-display]`) is the
+Logs panel's fieldset "Log display": the Order SegmentedControl (Newest first, Oldest first), the
+checkboxes Wrap lines and Show level, and the text field "Row labels" (comma-separated; parts
+trimmed, empty parts dropped) with its hint. Each stores only non-defaults; when none is left the
+`options` member goes. A kind change keeps none of them (`withKind`, `keepOptions`).
+
+**An older server.** A server before the log-display version refuses the keys with
+`board.json.unknownKey` at `…/vis/options/<key>` of a Logs panel; the board page and the editor show
+"This server does not support saved log display options yet" (`logDisplayUnsupported`,
+`logDisplayRefused`, `saveFieldMessage`). A v11 binary cannot read a v12 head (`ErrSchemaTooNew`).
 
 The view (`PanelView` kind `stream`) is `LogStream` with `prefetchRows` `PANEL_PREFETCH_ROWS` (50),
 so a board of log panels loads one page each until a reader scrolls near an end. While the panel's

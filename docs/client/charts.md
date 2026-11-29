@@ -60,14 +60,25 @@ the summary changed, and blits the layer under the overlay (crosshair, hover dot
 most one `hover` is emitted per frame. Every draw starts with `setTransform(dpr, 0, 0, dpr, 0, 0)`,
 and the backing store is `round(css × dpr)`.
 
-A canvas keeps its pixels while it is out of view: scrolling a frame away and back draws nothing.
-When the browser loses a 2D context (a GPU reset, or memory reclaimed from a GPU-backed canvas) it
-gives the canvas back blank and fires `contextrestored` on it. The frame listens for that event on
-its visible canvas and on its layer canvas, and then draws both again from its stored inputs;
-`dispose()` removes the listeners. Without it a frame whose inputs do not change again, such as a
-stat tile, would stay blank. This is hardening for #296 (stat tiles reported blank after scrolling
-out of view and back): the report did not reproduce in headless Chromium, Firefox or WebKit, and a
-lost context is the likely cause but is not confirmed.
+Nothing redraws a frame whose inputs did not change, such as a stat tile, so a frame relies on
+the browser keeping both of its bitmaps (the visible canvas and the detached layer canvas, which
+every hover blit copies). Browsers do not always keep them (#296):
+
+- **Lost context.** When the browser loses a 2D context (a GPU reset, or memory reclaimed from a
+  GPU-backed canvas) it gives the canvas back blank and fires `contextrestored` on it. The frame
+  listens for that event on its visible canvas and on its layer canvas, and then draws both again
+  from its stored inputs.
+- **Off-screen bitmap dropped silently.** Not every browser fires the context events for a 2D
+  canvas, and a GPU-backed bitmap of a canvas out of view can be dropped without one. The frame
+  therefore watches its visible canvas in the viewport (`canvas2d/viewport.ts`: one
+  `IntersectionObserver` per page, root the viewport, threshold 0, shared by every Canvas 2D frame
+  on any page) and draws both canvases again from its stored inputs each time the canvas comes
+  back into view after it left. A frame that never left the viewport is not redrawn by this, and
+  without `IntersectionObserver` nothing repaints on scroll.
+
+`dispose()` removes the listeners and stops the watch. The cost is one layer draw per frame each
+time it scrolls back into view. This watch is not the board's panel tracker
+(`boards/visibility.ts`, T07-012), which only decides which panels run their queries.
 
 ### Adding a chart
 
