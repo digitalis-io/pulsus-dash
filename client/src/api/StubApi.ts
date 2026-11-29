@@ -137,6 +137,7 @@ export const STUB_FAIL_STAR_KEY = 'pulsus-dash.stub.failStar';
 export const STUB_QUERY_DELAY_KEY = 'pulsus-dash.stub.queryDelayMs';
 export const STUB_FAIL_QUERY_KEY = 'pulsus-dash.stub.failQuery';
 export const STUB_BOARDS_KEY = 'pulsus-dash.stub.boards';
+export const STUB_VALUE_SCALE_KEY = 'pulsus-dash.stub.valueScale';
 
 /** The most boards `listBoards` and the most starred boards `listStarred` return (as the BFF). */
 const MAX_LISTED_BOARDS = 1000;
