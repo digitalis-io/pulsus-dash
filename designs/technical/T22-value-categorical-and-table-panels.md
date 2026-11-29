@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.13-rc · 2026-11-28 |
+| **Version** | 1.14-rc · 2026-11-29 |
 | **Milestone** | M-UI1 (stat delta), M-UI2 (bar chart), M-UI5 (pie, stat grid) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0028](../adr/0028-chart-seam-bar-chart.md) (the I1 seam, #173 Part 2), [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md) (the bar chart's keys and brush, #173 Part 3a) |
 | **Source draft** | plans/151/plan.md (not tracked) |
@@ -170,6 +170,9 @@ Amended by #216 Part 2a: `PanelTable` shows any `TableView` (§5; `PanelRows` is
 
 #### T22-018 — Legend name template
 **MUST** — A data panel MAY store one legend name template, `vis.legendFormat` (§6.3), such as `{{instance}} select`. Every series name a panel shows MUST then be the template with each `{{label}}` (a PromQL label name, with optional spaces inside the braces) replaced by that series' value of the label, and by the empty string when the series has no such label; a value is inserted as it is and never read as a template, a repeated placeholder is replaced each time, and any other brace text is literal (`renderLegendFormat`, `client/src/vis/legendFormat.ts`, main thread). Without a template the name is unchanged, the full label set (`seriesName`). The shown name applies to the legend table and its compact chips, the tooltip and the crosshair text (both engines' hover rows are renamed by series key), the Inspector's point and value targets, a bar chart's and a map's mark names (the template replaces the category label as the base name, before T22-004's disambiguation), and so the accessible bar list, the table view and the CSV cells. Only the name changes: keys, isolation, the Context selection (T22-008) and every sort tie-break stay on the series key, so two series that render one name stay two rows, two hover rows and two selectable series. A heatmap's buckets and the log panels name no series; the panel editor's Legend name field (Line, Bars, Stat, Bar chart, Map and Auto) lists the label names of the preview's result as its hint.
+
+#### T22-019 — List legend
+**MUST** — A line or bars panel MAY store the legend mode `list` (§6.4, VIZ-057) with a placement, `bottom` (default) or `right`, and a value, `last` (default) or `none`. Its legend MUST then be one item per series (at most 50, the table's rows and order): a swatch in the series colour, the shown name (T22-018) and, with `last`, the last value in the panel's unit with a threshold state's glyph and name, as the table's Last. At the bottom the items wrap under the plot in at most two lines of one target height (24 px), then scroll; at the right they are one column of at most a third of the body's width, scrolling past its height. The plot takes the rest of the body. The list is the same at every panel height (no table layout and no table popover). An item isolates its series locally as a table row does, and shows the crosshair's value while the chart is hovered. Placement and value are refused on another mode.
 
 ### 4.5 Auto-vis (Table 5-13) and import (VIZ-060)
 | Row | Condition | Result |
@@ -344,6 +347,19 @@ Versions 1 to 7 decode unchanged into the units version (the identity upcast, [T
 
 The editor removes the key when the field is cleared. Versions 1 to 9 decode unchanged into the legend-name version (the identity upcast, [T11-016](T11-postgres-schema.md#t11-016--document-upcasters-are-golden-tested)); an older server reads none of it (`ErrSchemaTooNew`) and refuses a `vis.legendFormat` with `board.json.unknownKey` at the panel's `…/vis/legendFormat`, which the client shows as "This server does not support legend names yet". The number is the next free one ([T24](T24-geo-schematic-and-widget-panels.md) §5.0; v10 when it landed).
 
+### 6.4 Board spec v11, the legend-list version (OpenAPI `Legend`, Go `internal/spec`, TS `boards/spec.ts`)
+`Legend.mode` gains `list`, and `Legend` the optional `placement` (`bottom`, `right`) and `value` (`last`, `none`) (T22-019). The rules, in Go `legend()` and TS `checkBoardSpec`, in the legend's place (after the thresholds, before the unit):
+
+| Condition | Pointer | Key |
+|---|---|---|
+| `mode` not `table`, `list` or `hidden` | `…/vis/legend/mode` | `board.legend.mode.invalid` |
+| `placement` or `value` not a string | `…/vis/legend/placement`, `…/vis/legend/value` | `board.json.type` |
+| `placement` or `value` with another mode | the member | `board.json.unknownKey` |
+| `placement` not `bottom` or `right` | `…/vis/legend/placement` | `board.legend.placement.invalid` |
+| `value` not `last` or `none` | `…/vis/legend/value` | `board.legend.value.invalid` |
+
+The editor stores only non-defaults (`{ "mode": "list" }` for a bottom list with values). Versions 1 to 10 decode unchanged into the legend-list version (the identity upcast, [T11-016](T11-postgres-schema.md#t11-016--document-upcasters-are-golden-tested)); an older server reads none of it (`ErrSchemaTooNew`) and refuses a list legend with `board.legend.mode.invalid` at its `…/vis/legend/mode`, which the client shows as "This server does not support list legends yet". The number is the next free one ([T24](T24-geo-schematic-and-widget-panels.md) §5.0; v11 when it landed).
+
 ## 7. Performance budget
 
 Targets: 200 bars, 6 wedges, 64 tiles. `bench:frame-interim-categories` takes 50 timed draws per T22 gallery page and reports p50/p95 (report only until #68). Engine gates come with I4 (§11).
@@ -494,3 +510,4 @@ None.
 | 1.11-rc | 2026-11-27 | #290 (panel units): T22-015 one stored unit per panel, resolved by `panelUnits` on the drawn kind (isolation and the caches keyed by the resolved unit); T22-016 the catalogue and the format rules in `format.ts`, mirrored by `dash-units` on shared fixtures; T22-017 a rate rewrite makes data and count units per second, never time or percent; §6.2 the units version (`vis.unit`); §3 VL-012 and VIZ-057 (units subset) |
 | 1.12-rc | 2026-11-28 | Bar fill polish: T22-001 allows a bar's own-colour alpha ramp along the value axis, a 1 px lighter value edge and a value-end radius of at most 3 px; forced colours draw plain fills |
 | 1.13-rc | 2026-11-28 | #204 (legend names, the panel-level part): T22-018 the legend name template (`{{label}}` replaced by the series' value, empty when absent; the name only, keys and selection unchanged) on every surface that names a series; §6.3 the legend-name version (`vis.legendFormat`, 1 to 256 code points) |
+| 1.14-rc | 2026-11-29 | #295 (list legends): T22-019 the list legend (swatch, name and optional last value; bottom in at most two lines or a right column; the same at every height; local isolation); §6.4 board spec v11, the legend-list version (`Legend.mode` `list`, `placement`, `value`) |

@@ -320,6 +320,8 @@ Hidden). A line or bars panel shows a legend table under its chart (mean, max an
 values beyond a threshold in the threshold's state, and click to isolate), compact with the table in
 a popover on short panels; threshold lines are dashed with their labels. A stat panel with
 thresholds shows a state chip and its threshold text, and a range query draws a sparkline.
+*Note (#295):* Legend also offers List: a dense list of swatch, name and optional last value under
+the chart (at most two lines) or at its right, chosen per panel ([T22](../technical/T22-value-categorical-and-table-panels.md) T22-019).
 
 #### SRF-014 — Board layout
 **MUST** · M-UI5 · Engineer, SRE, NOC

@@ -103,7 +103,7 @@ BFF serves a fixed local principal.
 | VIZ-010 Line, area and bar style options | M-UI1 | gaps, stacking (step 2, #58) | the other options |
 | VIZ-013 Axes are first-class objects | M-UI1 | one time axis and one value axis (step 2, #58) | multiple axes |
 | VIZ-069 Gallery is the vis test corpus | M-UI1 | interim gallery goldens (step 2, #58) | manifest, frame-time gate |
-| VIZ-057 Field configuration parity | M-UI1 | thresholds absolute with state steps drawn as lines, legend tables with mean, max and last and click to isolate, on board panels (step 8, #64 Part B) | percentage thresholds, areas, units catalogue, tooltip modes, list legends and placement, shift-click multi-select, headless parity |
+| VIZ-057 Field configuration parity | M-UI1 | thresholds absolute with state steps drawn as lines, legend tables with mean, max and last and click to isolate, on board panels (step 8, #64 Part B) | percentage thresholds, areas, units catalogue, tooltip modes, shift-click multi-select, headless parity (list legends with bottom or right placement landed with #295) |
 | VIZ-011 Overlays on any time vis | M-UI1 | threshold lines on line and bars (step 8, #64 Part B); event markers on line, bars and heatmap (step 8, #64 Part C) | baseline and anomaly bands, regions, exemplars, forecast, annotation editing, cursor sync, other heatmap overlays |
 | INT-031 Events on the time axis | M-UI1 | deploy, config, feature flag and note markers as vertical lines with a label above the plot on board time panels, from Postgres annotations posted through the API (step 8, #64 Part C) | click-to-compare (INT-030), ranged regions, Explore, alert transitions (M-UI4), the change feed (R8), the Time Ribbon, a note UI |
 
