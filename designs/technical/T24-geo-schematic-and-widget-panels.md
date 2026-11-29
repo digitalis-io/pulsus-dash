@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.26-rc · 2026-11-29 |
+| **Version** | 1.27-rc · 2026-11-29 |
 | **Milestone** | M-UI1 (sanitiser, links) → M-UI3 (geomap 2D core) → M-UI5 (widgets) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0024](../adr/0024-markdown-runtime-dependencies.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0027](../adr/0027-geomap-frame-seam.md) |
 | **Source draft** | plans/153, plans/181, plans/184 (not tracked) |
@@ -1164,6 +1164,7 @@ implementation documents it in `docs/client/logs.md`:
 | Dedupe, context lines (034) | Missing | L2 |
 | Patterns with the NEW badge (035) | Missing | L3 |
 | Severity gutter, wrap, paging (034) | Met | — |
+| Saved display: wrap, order, row labels, level tag (034) | Met (#298): a Logs panel's `vis.options` `wrap`, `order` (`newest`, `oldest`), `rowLabels` (1 to 8 unique label names, `name=value` after each line's time) and `level` (`tag`, `none`), the log-display version (§5.0); the panel toolbar's order and wrap start from them and stay the viewer's for the session | — |
 
 ### 4.10 Geomap auto rules (part E; T24-081)
 
@@ -1369,6 +1370,7 @@ gate whatever its number).
 | variables version | `variables` (board variables, [T07](T07-scene-query-planner.md) T07-031; [04](../product/04-surfaces.md) SRF-017) | #289, landed | v9 |
 | legend-name version | `vis.legendFormat` ([T22](T22-value-categorical-and-table-panels.md) T22-018, §6.3) | #204, landed | v10 |
 | legend-list version | `vis.legend` mode `list`, `placement`, `value` ([T22](T22-value-categorical-and-table-panels.md) T22-019, §6.4) | #295, landed | v11 |
+| log-display version | a Logs panel's `vis.options` `wrap`, `order`, `rowLabels`, `level` (§4.9; rules `board.options.<key>.invalid`, `rowLabels` reported at the list) | #298, landed | v12 |
 
 An older server refuses a head saved at a newer version (`ErrSchemaTooNew`).
 
@@ -3235,3 +3237,4 @@ None.
 | 1.24-rc | 2026-11-27 | #289: §5.0 the units version landed as v8; the variables version (`variables`, #289) landed as v9 |
 | 1.25-rc | 2026-11-28 | #204: §5.0 the legend-name version (`vis.legendFormat`, [T22](T22-value-categorical-and-table-panels.md) §6.3) landed as v10 |
 | 1.26-rc | 2026-11-29 | #295: §5.0 the legend-list version (`vis.legend` mode `list`, [T22](T22-value-categorical-and-table-panels.md) §6.4) landed as v11 |
+| 1.27-rc | 2026-11-29 | #298: §4.9 the saved log display (wrap, order, row labels, level tag) met; §5.0 the log-display version landed as v12 |

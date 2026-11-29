@@ -44,6 +44,9 @@ const (
 	// maxUnitSuffixRunes bounds a custom unit's suffix (board spec v8; the client's MAX_UNIT_SUFFIX).
 	maxUnitSuffixRunes = 16
 
+	// maxRowLabels bounds a Logs panel's row labels (board spec v12; the client's MAX_ROW_LABELS).
+	maxRowLabels = 8
+
 	// maxLegendFormatRunes bounds a legend name template (board spec v10; the client's
 	// MAX_LEGEND_FORMAT).
 	maxLegendFormatRunes = 256
@@ -74,7 +77,10 @@ var (
 
 	// The option values of board spec v3 (T22 §6.1; client boards/options.ts OPTION_VALUES).
 	// labelPattern is the client's FILTER_LABEL.
-	labelPattern    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.]{0,99}$`)
+	labelPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.]{0,99}$`)
+	// logOrders and logLevels are a Logs panel's order and level display (board spec v12, #298).
+	logOrders       = []string{"newest", "oldest"}
+	logLevels       = []string{"tag", "none"}
 	reducers        = []string{"last", "first", "mean", "min", "max", "sum", "count"}
 	baselineOffsets = []string{"1h", "1d", "7d", "28d"}
 	sorts           = []string{"valueDesc", "valueAsc", "label", "none"}
@@ -534,6 +540,26 @@ func (v *validator) options(pointer, kind string, o Options) {
 	v.widgetOptions(pointer, kind, o)
 	if kind == "boardList" {
 		v.boardListOptions(pointer, o)
+	}
+	// A Logs panel's display (board spec v12, #298), after the widget keys in OPTION_ORDER.
+	enum("order", o.Order, logOrders)
+	if o.RowLabels != nil {
+		v.rowLabels(pointer+"/rowLabels", o.RowLabels)
+	}
+	enum("level", o.Level, logLevels)
+}
+
+// rowLabels checks a Logs panel's row labels (board spec v12, #298): 1 to 8 unique label names
+// (labelPattern), any problem reported once at the list.
+func (v *validator) rowLabels(pointer string, names []string) {
+	ok := len(names) >= 1 && len(names) <= maxRowLabels
+	for i, n := range names {
+		if !labelPattern.MatchString(n) || slices.Contains(names[:i], n) {
+			ok = false
+		}
+	}
+	if !ok {
+		v.add(pointer, optionKey("rowLabels"))
 	}
 }
 

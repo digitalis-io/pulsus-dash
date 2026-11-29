@@ -495,6 +495,8 @@ export function PanelBody({
             pager={s.pager}
             label={t('panel.logs.label', { title })}
             wrap={s.wrap}
+            rowLabels={s.rowLabels}
+            level={s.level}
             onWrapChange={s.setWrap}
             onDirectionChange={s.setDirection}
             onRerun={s.rerun}

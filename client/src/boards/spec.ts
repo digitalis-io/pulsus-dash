@@ -1,10 +1,11 @@
 /**
- * Board spec v11 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
+ * Board spec v12 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
  * Part 1 §3.2–3.4, v4 by plan #215 §3.7: tags, accepted and kept; v5 by plan #198 Part 1 §4.1:
  * widgets, query optional, text and clock; v6 by plan #216 Part 1 §4.1: the board list; v7 by plan
  * #234 Part 1 §3.3: the geomap; v8, the units version, by #290 §3.1: `vis.unit`; v9, the variables
  * version, by #289; v10, the legend-name version, by #204: `vis.legendFormat`; v11, the
- * legend-list version, by #295: the list legend): the server's validator
+ * legend-list version, by #295: the list legend; v12, the log-display version, by #298: a Logs
+ * panel's options): the server's validator
  * (`server/internal/spec/shape.go`, `validate.go`) ported to parsed JSON, canonical JSON and panel
  * ids. The two are held together by the shared fixtures `api/fixtures/board-spec/`.
  *
@@ -35,6 +36,7 @@ import {
   GEO_VIEW,
   MAX_BOARD_QUERY,
   MAX_OPTION_ABS,
+  MAX_ROW_LABELS,
   OPTION_KEYS,
   OPTION_MEMBERS,
   OPTION_NULLABLE,
@@ -199,6 +201,8 @@ function optionValueType(k: string): ValueType {
     location: typedShape(OPTION_OBJECT_MEMBERS.location),
     size: typedShape(OPTION_OBJECT_MEMBERS.size),
     view: typedShape(OPTION_OBJECT_MEMBERS.view),
+    // Board spec v12 (#298): a Logs panel's row labels, an array of label names.
+    rowLabels: { kind: 'array', elem: tString },
   });
   const t = optionValueTypes[k] ?? tString;
   return (OPTION_NULLABLE as readonly string[]).includes(k) ? { ...t, nullable: true } : t;
@@ -581,6 +585,18 @@ function checkRules(c: Collector, b: BoardSpec): void {
     enumOf('graphMode', o.graphMode, OPTION_VALUES.graphMode);
     widgetOptions(pointer, kind, o);
     if (kind === 'boardList') boardListOptions(pointer, o);
+    // A Logs panel's display (`validate.go` `options`, board spec v12, #298): 1 to 8 unique label
+    // names, any problem reported once at the list.
+    enumOf('order', o.order, OPTION_VALUES.order);
+    const rl = o.rowLabels;
+    if (rl !== undefined) {
+      const ok =
+        rl.length >= 1 &&
+        rl.length <= MAX_ROW_LABELS &&
+        rl.every((n, i) => FILTER_LABEL.test(n) && !rl.slice(0, i).includes(n));
+      if (!ok) c.add(`${pointer}/rowLabels`, invalid('rowLabels'));
+    }
+    enumOf('level', o.level, OPTION_VALUES.level);
   };
   // The text and clock options (`validate.go` `widgetOptions`, board spec v5): zone existence is
   // the server's only; mode takes the kind's values (text, or the board list's by v6).

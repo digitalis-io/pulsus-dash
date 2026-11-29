@@ -1,5 +1,5 @@
 // Package spec is the board spec (plan #61 §3.4; v2 by plan #64 Part B §3.1, v3 by #173 Part 1, v4 by
-// #215, v5 by #198 Part 1, v6 by #216 Part 1, v7 by #234 Part 1, v8 by #290, v9 by #289, v10 by #204, v11 by #295): strict,
+// #215, v5 by #198 Part 1, v6 by #216 Part 1, v7 by #234 Part 1, v8 by #290, v9 by #289, v10 by #204, v11 by #295, v12 by #298): strict,
 // presence-aware decoding, validation with JSON-pointer field errors, the upcaster entry point
 // (T11 §4.0), canonical JSON and the RFC 6902 patch recorded in the audit trail (T11-006).
 package spec
@@ -19,8 +19,9 @@ import (
 // T24 §5.15); 8, the units version, adds vis.unit (#290, T22 §6.2); 9, the variables version,
 // adds variables (#289, IA-006); 10, the legend-name version, adds vis.legendFormat (#204, T22-001);
 // 11, the legend-list version, adds the legend mode list with its placement and value (#295,
-// VIZ-057). Each version is a subset of the next.
-const BoardSchemaVersion int64 = 11 // adds list legends, the legend-list version (#295)
+// VIZ-057); 12, the log-display version, adds a Logs panel's options wrap, order, rowLabels and
+// level (#298). Each version is a subset of the next.
+const BoardSchemaVersion int64 = 12 // adds the log display options, the log-display version (#298)
 
 // Board is a board spec. Panels are the ungrouped panels drawn above the sections. Tags are 0 to
 // 16 unique AnnotationTags in their order; an empty list is the same as none (no key).
@@ -178,6 +179,13 @@ type Options struct {
 	Cluster   *bool        `json:"cluster,omitempty"`
 	WheelZoom *bool        `json:"wheelZoom,omitempty"`
 	View      *GeoView     `json:"view,omitempty"`
+	// Logs (v12, the log-display version, #298): wrap lines, the order (newest or oldest), the
+	// stream labels shown on each row (1 to 8 unique label names) and the level display (tag or
+	// none).
+	Wrap      *bool    `json:"wrap,omitempty"`
+	Order     *string  `json:"order,omitempty"`
+	RowLabels []string `json:"rowLabels,omitempty"`
+	Level     *string  `json:"level,omitempty"`
 }
 
 // GeoLocation is a geomap's location option (T24 §5.11 LocationOption): Mode auto, coords (Lat and
@@ -289,7 +297,7 @@ func DecodeBoard(raw []byte, schemaVersion int64) (Board, error) {
 }
 
 // DecodeBoardUpTo decodes a stored spec of schemaVersion when schemaMax is the newest version the
-// caller reads. Versions 1 to 11 decode unchanged (each is a subset of the next: the identity upcast); a
+// caller reads. Versions 1 to 12 decode unchanged (each is a subset of the next: the identity upcast); a
 // version above schemaMax returns ErrSchemaTooNew and a version below 1 ErrSchemaVersion. With
 // schemaMax 1 it decodes as the previous release did (plan #64 Part B §4.7).
 func DecodeBoardUpTo(raw []byte, schemaVersion, schemaMax int64) (Board, error) {

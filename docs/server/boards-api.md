@@ -15,9 +15,9 @@ every version, the actor of every audit event, and the owner of the starred and 
 The tables are described in [the database page](database.md#schema-migration-2), and the board
 tags cache in [migration 4](database.md#schema-migration-4).
 
-## Board spec v11
+## Board spec v12
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 11. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 12. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -28,7 +28,9 @@ version 8, the units version (#290), adds the optional `vis.unit` ([panel units]
 version 9, the variables version (#289), adds the optional `variables` ([board variables](#board-variables-v9));
 version 10, the legend-name version (#204), adds the optional `vis.legendFormat`
 ([legend names](#legend-names-v10)); version 11, the legend-list version (#295), adds the legend
-mode `list` with its optional `placement` and `value` ([list legends](#list-legends-v11)).
+mode `list` with its optional `placement` and `value` ([list legends](#list-legends-v11));
+version 12, the log-display version (#298), adds a Logs panel's options `wrap`, `order`,
+`rowLabels` and `level` ([log display](#log-display-v12)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -320,6 +322,32 @@ The rules, in the legend's place (after the thresholds, before the unit), in thi
 | a `value` with a mode other than `list` | `…/vis/legend/value` | `board.json.unknownKey` |
 | a `value` not `last` or `none` | `…/vis/legend/value` | `board.legend.value.invalid` |
 
+#### Log display (v12)
+
+A `logs` panel's `vis.options` may hold its display (the client's
+[saved log display](../client/boards.md#saved-log-display-298)); every key is optional, and any
+other kind refuses them (`board.json.unknownKey`):
+
+| Key | Type | Values | Absent means |
+|---|---|---|---|
+| `wrap` | bool | | false |
+| `order` | string | `newest`, `oldest` | `newest` |
+| `rowLabels` | array of strings | 1 to 8 unique label names (`^[A-Za-z_][A-Za-z0-9_.]{0,99}$`) | none |
+| `level` | string | `tag`, `none` | `tag` |
+
+```json
+{ "kind": "logs", "options": { "wrap": true, "order": "oldest", "rowLabels": ["app", "pod"], "level": "none" } }
+```
+
+The rules, after the other option keys, in this order:
+
+| Condition | Pointer | `message_key` |
+|---|---|---|
+| a key not of its type | `…/vis/options/<key>` | `board.json.type` |
+| `order` not `newest` or `oldest` | `…/vis/options/order` | `board.options.order.invalid` |
+| `rowLabels` empty, over 8, a name not matching, or a name twice | `…/vis/options/rowLabels` | `board.options.rowLabels.invalid` |
+| `level` not `tag` or `none` | `…/vis/options/level` | `board.options.level.invalid` |
+
 #### Board variables (v9)
 
 `variables` is an array of at most 32 `BoardVariable` objects (#289, IA-006): saved definitions
@@ -472,7 +500,8 @@ logs panels, `v9-variables.json` with a query, a custom and a constant variable,
 `v10-legend-format.json` with a template on line, bars, stat, barchart, heatmap and a section's
 line, spaced, repeated and literal braces among them, and `v11-legend-list.json` with list legends
 by default, at the right without values, at the bottom with values and in a section, beside a
-table and a hidden legend), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
+table and a hidden legend, and `v12-log-display.json` with Logs panels with every display key,
+some keys, none, and eight row labels in a section), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
 the client, which does not check existence.
@@ -495,24 +524,26 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 11 is the current
-version; a version 1 to 10 spec is a subset of it and reads unchanged (the identity upcast: versions
-1 to 11 decode unchanged). Every write stores version 11. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 12 is the current
+version; a version 1 to 11 spec is a subset of it and reads unchanged (the identity upcast: versions
+1 to 12 decode unchanged). Every write stores version 12. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v10 row | Reads a v11 row | Writes |
+| Server | Reads a v1 to v11 row | Reads a v12 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 11 |
-| the previous release (v10), during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | 10 |
+| this release | unchanged | parsed | `schema_version` 12 |
+| the previous release (v11), during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | 11 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v11 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with a list legend sent to the previous release (`POST`, or `PUT` over a board it can read) is
-400, the first field `board.legend.mode.invalid` at `/panels/<i>/vis/legend/mode` (and
-`board.json.unknownKey` at a `placement` or `value`): it knows no such mode, so nothing is
-written. The web client shows that refusal as "This server does not support list legends yet".
+v12 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with a Logs panel's display options sent to the previous release (`POST`, or `PUT` over a board it
+can read) is 400, the first field `board.json.unknownKey` at the first such key, such as
+`/panels/<i>/vis/options/wrap`: it knows no such option, so nothing is written. The web client
+shows that refusal as "This server does not support saved log display options yet". The v11 → v10
+upgrade behaved the same way for a list legend, with `board.legend.mode.invalid` at
+`/panels/<i>/vis/legend/mode` ("This server does not support list legends yet").
 The v10 → v9 upgrade behaved the same way for a `vis.legendFormat`, with `board.json.unknownKey`
 at `/panels/<i>/vis/legendFormat` ("This server does not support legend names yet"). The v9 → v8 upgrade behaved the same way for `variables`, with
 `board.json.unknownKey` at `/variables` ("This server does not support board variables yet"). The v8 →

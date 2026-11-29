@@ -98,7 +98,10 @@ var (
 		{"size", false, valueType{kind: kObject, shape: sizeShape}},
 		{"colour", false, tString}, {"groupBy", false, valueType{kind: kString, nullable: true}},
 		{"symbol", false, tString}, {"cluster", false, tBool}, {"wheelZoom", false, tBool},
-		{"view", false, valueType{kind: kObject, shape: viewShape, nullable: true}}}
+		{"view", false, valueType{kind: kObject, shape: viewShape, nullable: true}},
+		// Board spec v12 (#298): a Logs panel's display; rowLabels is an array of label names.
+		{"wrap", false, tBool}, {"order", false, tString},
+		{"rowLabels", false, valueType{kind: kArray, elem: &tString}}, {"level", false, tString}}
 	// The geomap's object keys (board spec v7, T24 §5.15; the client's OPTION_OBJECT_MEMBERS):
 	// typed members, required or optional; which members a location mode allows is the rules pass's.
 	locationShape = []field{{"mode", true, tString}, {"lat", false, tString}, {"lon", false, tString},
@@ -113,7 +116,7 @@ var (
 		"bars":      {},
 		"heatmap":   {},
 		"stat":      {"reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "colourMode", "textMode", "graphMode"},
-		"logs":      {},
+		"logs":      {"wrap", "order", "rowLabels", "level"},
 		"barchart":  {"reducer", "baselineOffset", "categoryBy", "sort", "orientation", "valueLabels", "min", "max"},
 		"pie":       {"reducer", "categoryBy", "sort", "donut", "labels", "parts"},
 		"text":      {"mode", "content", "language"},

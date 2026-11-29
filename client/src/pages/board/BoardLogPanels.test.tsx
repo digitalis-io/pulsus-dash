@@ -709,4 +709,57 @@ describe('unit:board-log-panels', () => {
     await flush();
     expect(t.logs).toHaveLength(2);
   });
+
+  // unit:log-display-saved (#298): the saved wrap, order, row labels and level display are the
+  // panel's start; a viewer's change is this session's only and never saved.
+  it('BL30 the saved display options: restored on load, viewer changes not saved', async () => {
+    const saved = {
+      ...S,
+      vis: {
+        kind: 'logs' as const,
+        options: {
+          wrap: true,
+          order: 'oldest' as const,
+          rowLabels: ['app'],
+          level: 'none' as const,
+        },
+      },
+    };
+    const t = await open([saved]);
+    const saveSpy = vi.spyOn(t.api, 'saveBoard');
+    show('S');
+    await waitFor(() => {
+      expect(t.logs).toHaveLength(1);
+    });
+    expect(t.logs[0]?.req.direction).toBe('forward');
+    await t.logs[0]?.resolve(lines(3));
+    await streamShows('S', 'p0r0');
+    const p = within(panelOf('S'));
+    expect(p.getByRole('radio', { name: 'Oldest first' })).toBeChecked();
+    expect(p.getByRole('checkbox', { name: 'Wrap lines' })).toBeChecked();
+    const row = list('S').querySelector<HTMLElement>('[data-log-row]');
+    expect(row?.querySelector('[data-log-labels]')?.textContent).toBe('app=x');
+    expect(row?.querySelector('[data-log-glyph]')).toBeNull();
+    // The level stays in the row's text for screen readers.
+    expect(row?.textContent).toContain('Info');
+    await t.user.click(p.getByRole('checkbox', { name: 'Wrap lines' }));
+    expect(p.getByRole('checkbox', { name: 'Wrap lines' })).not.toBeChecked();
+    await flush();
+    expect(saveSpy).not.toHaveBeenCalled();
+  });
+
+  it('BL31 no saved options: the defaults, and the level tag', async () => {
+    const t = await open([{ ...S, vis: { kind: 'logs' } }]);
+    show('S');
+    await waitFor(() => {
+      expect(t.logs).toHaveLength(1);
+    });
+    expect(t.logs[0]?.req.direction).toBe('backward');
+    await t.logs[0]?.resolve(lines(3));
+    await streamShows('S', 'p0r0');
+    expect(within(panelOf('S')).getByRole('checkbox', { name: 'Wrap lines' })).not.toBeChecked();
+    const row = list('S').querySelector<HTMLElement>('[data-log-row]');
+    expect(row?.querySelector('[data-log-labels]')).toBeNull();
+    expect(row?.querySelector('[data-log-glyph]')).not.toBeNull();
+  });
 });

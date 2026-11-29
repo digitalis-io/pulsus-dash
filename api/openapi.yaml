@@ -871,6 +871,14 @@ components:
         cluster: { type: boolean }
         wheelZoom: { type: boolean }
         view: { oneOf: [ { $ref: '#/components/schemas/GeoView' }, { type: 'null' } ] }
+        # Board spec v12, the log-display version (#298): a Logs panel's saved display. Wrap lines
+        # (false when absent), the order (newest when absent), the stream labels shown on each row
+        # (1 to 8 unique label names; none when absent) and the level tag (tag when absent).
+        # Server rules (board.options.<key>.invalid).
+        wrap: { type: boolean }
+        order: { type: string, enum: [newest, oldest] }
+        rowLabels: { type: array, minItems: 1, maxItems: 8, items: { type: string } }
+        level: { type: string, enum: [tag, none] }
     # A geomap's location (T24 §5.11): auto; coords with the lat and lon label keys; geohash with its
     # label (field); or lookup with the label (field), the gazetteer and, for regions only, an ISO
     # 3166-1 alpha-2 country that prefixes a value without '-'.
