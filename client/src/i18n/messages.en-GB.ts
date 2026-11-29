@@ -652,6 +652,15 @@ export const messages = {
   'explore.table.mean': 'Mean',
   'explore.table.more': 'Showing the first {shown} of {total} series',
 
+  'table.field.value': 'Value',
+  'table.field.time': 'Time',
+  'table.field.query': 'Query',
+  'table.field.series': 'Series',
+  'table.filter.regexInvalid': 'Not a valid regular expression: {reason}',
+  'table.filter.regexLong': 'A regular expression is at most 256 characters',
+  'table.filter.unknownField': 'No column {field}',
+  'table.filter.expr': 'Expression: {reason}',
+
   'admin.title': 'Admin',
   'admin.dataSources': 'Data sources',
   'admin.noDataSources': 'No data sources configured',
