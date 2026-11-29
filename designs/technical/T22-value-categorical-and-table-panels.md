@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.17-rc · 2026-11-29 |
+| **Version** | 1.18-rc · 2026-11-29 |
 | **Milestone** | M-UI1 (stat delta), M-UI2 (bar chart), M-UI5 (pie, stat grid) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0028](../adr/0028-chart-seam-bar-chart.md) (the I1 seam, #173 Part 2), [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md) (the bar chart's keys and brush, #173 Part 3a) |
 | **Source draft** | plans/151/plan.md (not tracked) |
@@ -76,9 +76,9 @@ All three accept PromQL instant/range and LogQL metric results; stat also takes 
 
 | Kind | Marks (T02 §4.2) | 3D (VIZ-031, VIZ-086) |
 |---|---|---|
-| barchart | M3, M8, M1 thresholds | No: one category axis (two dimensions = #157's matrix) |
-| pie / donut | M5 wedges, M8 | No: forbidden (VIZ-031, VIZ-038) |
-| stat tiles | M8, M1 sparkline, M3 fill | No: text |
+| barchart | M3, M8, M1 thresholds | #404 (VIZ-031 amended, D16 2026-11-29; #157's matrix keeps its own) |
+| pie / donut | M5 wedges, M8 | #404: never a tilted pie (VIZ-031, VIZ-038) |
+| stat tiles | M8, M1 sparkline, M3 fill | #404 |
 
 - **Value mark:** state colour with thresholds, else the series colour (T22-004).
 - **Stat `background`:** state colour at 20 % alpha; the glyph always shows.
@@ -541,3 +541,4 @@ None.
 | 1.15-rc | 2026-11-29 | #292 (instant stat): T22-020 a stat's `queryType` `instant`, one instant query at the window's end, no sparkline; §6.5 board spec v14, the stat-instant version |
 | 1.16-rc | 2026-11-29 | #204 (multiple queries per panel): §6.6 board spec v15, the multi-query version (`queries` A–D beside `query`, `PanelQueryRef`, the rules and keys, identity upcast from v14, the old-server text); §3 SRF-030 row (board panels) with gates `unit:board-spec-queries`, `unit:expr-expand-line-comment`, `unit:panel-merge`, `itest:planner-expressions`, `e2e:board-two-queries`; the run, key and naming rules of a multi-query panel |
 | 1.17-rc | 2026-11-29 | #193 (T25 I3; numbered after #204's 1.16-rc): §4.3 the label chip is T25's enabled Label filter chip (`e2e:bars-inspect` asserts `f=version=2.31`); T22-007's I1 interim: #193 makes Explore apply `f=`, board panels still do not |
+| 1.18-rc | 2026-11-29 | #159: §4.2's 3D column points to #404 (VIZ-031 and VIZ-086 amended by owner decision D16: every metrics chart morphs between 2D and 3D) |

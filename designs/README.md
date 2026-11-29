@@ -108,6 +108,7 @@ Changes to an Accepted doc go through review and are recorded in that doc's chan
 | D13 | Gate sensitivity proofs (T05-002): unit, component and end-to-end gates may prove that they fail with a local regression run whose output is recorded in the PR; a CI proof PR (a `gate-proof/*` branch with a red run) is needed only for CI-specific gates (workflow and build-artefact checks) (owner, 2026-11-20) | [T05](technical/T05-testing-and-performance.md#t05-002--every-gate-is-proven-to-fail) T05-002; [12](product/12-roadmap.md#3-decisions-taken) D13 |
 | D14 | Visual refresh direction (owner, 2026-11-27): "a calm instrument in a finished case": graphite neutrals, one accent, depth from light (hue-free elevation in DOM chrome), translucent materials only where content passes beneath with opaque fallbacks, compact radii (3–10 px), dense layout, depth from elevation (owner, 2026-11-27), the platform UI face on Apple systems; shaded charts: an area fill under line series (owner approved the concept, 2026-11-27) | [08](product/08-visual-language.md) resolutions 11 and 12; [ADR-0035](adr/0035-platform-ui-face.md); [ADR-0036](adr/0036-line-spec-area.md); #282 |
 | D15 | The service map API (owner, 2026-11-28): a binary topology snapshot per scope and level of detail, a server-pushed delta stream for live traffic, health and topology changes, and REST detail reads; no GraphQL | [ADR-0040](adr/0040-service-map-api-snapshot-and-stream.md); #334, #336 |
+| D16 | All metrics charts on the GPU engine, and all morph between 2D and 3D on `T` (owner, 2026-11-29), for easy viewing of infrastructure performance and issues; where data has no third dimension the kind's design defines one that carries data (series or entity on depth, comparison layers, a value extrusion, a baseline surface) | [05](product/05-visualisation-catalogue.md) VIZ-031, VIZ-086 amended; [T27](technical/T27-time-series-style-axes-and-overlays.md) §4.3; #404 |
 
 ## 3. Assumptions
 
@@ -171,6 +172,7 @@ See the sections below. They are completed as documents are promoted.
 | T24 | [Geo, schematic & widget panels](technical/T24-geo-schematic-and-widget-panels.md) (part A: Text / Markdown and Clock widgets, #153) | Review |
 | T25 | [Inspector and pivots](technical/T25-inspector-and-pivots.md) (#164) | Review |
 | T26 | [Log panel](technical/T26-log-panel.md) (part L1: minimap, JSON tree, prettify, #226; part L2: dedupe, context lines, #227; part L3: patterns with the NEW badge, #225; part L4: the fling across slices, #228) | Review |
+| T27 | [Time-series style, axes and overlays](technical/T27-time-series-style-axes-and-overlays.md) (#159) | Review |
 | — | [PulsusDB requirements](technical/pulsusdb-requirements.md) | Sent; rev. 7 (2026-11-29) adds R18 (patterns for a query's lines) |
 
 **Not yet promoted:** these remain drafts in `plans/tech/`.
