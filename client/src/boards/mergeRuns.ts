@@ -162,6 +162,50 @@ function streamOutcome(p: RunPart): PanelOutcome | null {
   return o;
 }
 
+/** `r` with each series named by `format` (`seriesDisplayName`); any other result is `r`. */
+function relabel(r: ExploreResult, format: string): ExploreResult {
+  if (r.kind !== 'series') return r;
+  return { ...r, series: r.series.map((x) => ({ ...x, name: seriesDisplayName(x, format) })) };
+}
+
+const relabelled = new WeakMap<object, Map<string, PanelOutcome>>();
+
+/** `o` with its series results (the result, the held span, the baseline) named by `format`. */
+function relabelOutcome(o: PanelOutcome, format: string): PanelOutcome {
+  let byFormat = relabelled.get(o);
+  if (byFormat === undefined) {
+    byFormat = new Map();
+    relabelled.set(o, byFormat);
+  }
+  let n = byFormat.get(format);
+  if (n === undefined) {
+    const b = o.baseline;
+    n = {
+      ...o,
+      result: relabel(o.result, format),
+      ...(o.held === undefined ? {} : { held: relabel(o.held, format) }),
+      ...(b === undefined || b === 'failed' ? {} : { baseline: relabel(b, format) }),
+    };
+    byFormat.set(format, n);
+  }
+  return n;
+}
+
+/**
+ * The run of the one live ref of a multi-query panel (path b): unchanged, except that a series
+ * answer takes the ref's own legend name. A LogQL Auto probe's metric answer becomes the run's
+ * outcome (drawn as a line, as the stream path does); log lines and a pending probe stay the run.
+ */
+function named(p: RunPart): PanelRun {
+  const format = p.legendFormat;
+  if (format === null) return p.run;
+  const o = p.run.outcome;
+  if (o !== null)
+    return o.result.kind === 'series' ? { ...p.run, outcome: relabelOutcome(o, format) } : p.run;
+  const so = p.run.stream === null ? null : streamOutcome(p);
+  return so === null ? p.run : { ...p.run, stream: null, outcome: relabelOutcome(so, format) };
+}
+
 /** Cached merges: the same outcomes give the same object (stable props for the frame). */
 const cache = new WeakMap<
   PanelOutcome,
@@ -194,22 +238,21 @@ function cachedMerge(parts: readonly MergePart[], panelLegend: string | null): P
 }
 
 /**
- * The panel's run from its refs' runs: one ref is its own run; blank refs are skipped (all blank:
- * the first ref's run; one ref left keeps its run unless it has its own legend name, which the
- * merge applies); the first ref that is blocked or failed is the run shown; otherwise one
- * outcome once every ref has one (until then none, fetching while any fetches).
+ * The panel's run from its refs' runs; blank refs are skipped. (a) No live ref: the first ref's run.
+ * (b) One live ref: its run unchanged, a series answer named by the ref's own legend name
+ * (`named`). (c) Two or more: the first ref that is blocked or failed is the run shown; otherwise
+ * one merged outcome once every ref has one (until then none, fetching while any fetches).
  */
 export function mergeRuns(parts: readonly RunPart[], panelLegend: string | null): PanelRun {
   const live = parts.filter((p) => !p.blank);
   const first = live[0] ?? parts[0];
   if (first === undefined) throw new Error('mergeRuns: no parts');
-  // One ref (alone, or left by blank refs): its own run, unless it has a legend name of its own,
-  // which only the merge applies (review r3). Log lines and a probe still pending stay its run.
-  if (live.length <= 1) {
-    const st = first.run.stream?.state ?? null;
-    const lines = first.run.stream !== null && st?.phase !== 'series';
-    if (parts.length <= 1 || first.legendFormat === null || lines) return first.run;
-  }
+  // (a) No live ref: the first ref's run (its empty-query state), unchanged.
+  if (live.length === 0) return first.run;
+  // (b) One live ref: its run, unchanged in type and behaviour; only a series answer takes the
+  // ref's own legend name.
+  if (live.length === 1) return parts.length === 1 ? first.run : named(first);
+  // (c) Two or more live refs: the merge.
   const stopped = live.find((p) => p.run.blocked !== null || p.run.error !== null);
   if (stopped !== undefined) return stopped.run;
   const fetching = live.some((p) => p.run.fetching);
