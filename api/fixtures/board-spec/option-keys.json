@@ -38,7 +38,9 @@
     "order": "string",
     "rowLabels": "array",
     "level": "string",
-    "queryType": "string"
+    "queryType": "string",
+    "minimap": "bool",
+    "prettify": "bool"
   },
   "members": {
     "zones": ["tz", "label"],
@@ -50,7 +52,7 @@
     "bars": [],
     "heatmap": [],
     "stat": ["reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "colourMode", "textMode", "graphMode", "queryType"],
-    "logs": ["wrap", "order", "rowLabels", "level"],
+    "logs": ["wrap", "order", "rowLabels", "level", "minimap", "prettify"],
     "barchart": ["reducer", "baselineOffset", "categoryBy", "sort", "orientation", "valueLabels", "min", "max"],
     "pie": ["reducer", "categoryBy", "sort", "donut", "labels", "parts"],
     "text": ["mode", "content", "language"],

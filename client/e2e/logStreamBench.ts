@@ -30,6 +30,8 @@ export interface BenchConfig {
   readonly errors?: 'synth' | 'band' | 'bands';
   /** The minimap column at first (default true). */
   readonly minimap?: boolean;
+  /** Prettify JSON at first (default false; Display › Prettify JSON toggles it, #370). */
+  readonly prettify?: boolean;
   /** `log-json` (#369): JSON, logfmt and plain lines in turn. */
   readonly page?: 'log-json';
 }

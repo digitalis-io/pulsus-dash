@@ -54,3 +54,13 @@ export class RowEstimates {
     this.hi = Math.min(this.hi, to);
   }
 }
+
+/** T26-009 (stub). */
+export function lineRowsOf(
+  _row: { readonly wrapUnits: number; readonly breaks: number },
+  _pretty: number,
+  _wrap: boolean,
+  _perLine: number,
+): number {
+  return 1;
+}

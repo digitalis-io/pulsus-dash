@@ -1,6 +1,6 @@
-// unit:log-stream-json (T26 §10, #369): `LogStream` in jsdom over fixture J: the disclosure slot,
-// open and close without inspect, the exact unmeasured height, EXPAND_MAX, the tree keys and roles
-// (T26-007, T26-008).
+// unit:log-stream-json (T26 §10, #369, #370): `LogStream` in jsdom over fixture J: the disclosure
+// slot, open and close without inspect, the exact unmeasured height, EXPAND_MAX, the tree keys and
+// roles (T26-007, T26-008); Prettify JSON and the Display menu's items (T26-009, T26-010).
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LogLevel } from '../data/logFrame';
@@ -299,5 +299,80 @@ describe('unit:log-stream-json', () => {
     const b = filtered.querySelector<HTMLElement>('[data-log-disclosure]');
     fireEvent.click(b ?? document.body);
     expect(within(filtered).queryByRole('tree')).toBeNull();
+  });
+});
+
+/** Fixture J row 0 printed (T26 §10). */
+const J0_PRETTY =
+  '{\n  "a": 1,\n  "b": {\n    "c": [\n      1,\n      2.50,\n      {}\n    ]\n  },\n' +
+  '  "d": "x\\u00e9",\n  "e": 12345678901234567890\n}';
+const lineText = (ord: number): string | null =>
+  row(ord).querySelector('[data-log-line]')?.textContent ?? null;
+
+describe('unit:log-stream-json prettify (#370)', () => {
+  it('S9 Prettify JSON prints JSON rows only; the tree, the filter and the Inspector use the raw line', async () => {
+    const onInspect = vi.fn();
+    await mount({ prettify: true, onInspect });
+    expect(lineText(0)).toBe(J0_PRETTY);
+    expect(lineText(1)).toBe('[]');
+    expect(lineText(2)).toBe('level=info msg="a b" n=3');
+    expect(lineText(3)).toBe('plain line 3');
+    // JSON candidates are measured rows (as wrapped rows); the others keep the fixed height.
+    expect(row(0)).toHaveAttribute('data-pretty');
+    expect(row(1)).toHaveAttribute('data-pretty');
+    expect(row(2)).not.toHaveAttribute('data-pretty');
+    // The tree reads the raw line.
+    fireEvent.click(disclosure(0) ?? document.body);
+    expect(nodes(0).map((e) => e.textContent)).toEqual([
+      'a: 1',
+      'b: {…} 1 key',
+      'd: "xé"',
+      'e: 12345678901234567890',
+    ]);
+    // An open prettified row is measured, not set.
+    expect(row(0).style.height).toBe('');
+    fireEvent.click(row(0));
+    expect(onInspect).toHaveBeenCalledTimes(1);
+    expect(onInspect.mock.calls[0]?.[0]).toMatchObject({ line: J0 });
+    // Filter lines matches the raw text (`"a":1` is not in the printed text).
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter lines' }), {
+      target: { value: '"a":1' },
+    });
+    const filtered = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-log-filtered] [data-log-row]');
+      if (el === null) throw new Error('no filtered row');
+      return el;
+    });
+    expect(filtered.dataset['ord']).toBe('0');
+    expect(filtered.querySelector('[data-log-line]')?.textContent).toBe(J0_PRETTY);
+  });
+
+  it('S11 the Display menu toggles Minimap and Prettify JSON', async () => {
+    const onMinimapChange = vi.fn();
+    const onPrettifyChange = vi.fn();
+    const r = await mount({ onMinimapChange, onPrettifyChange });
+    expect(lineText(0)).toBe(J0);
+    fireEvent.click(screen.getByRole('button', { name: 'Display' }));
+    const pretty = await screen.findByRole('menuitemcheckbox', { name: 'Prettify JSON' });
+    expect(pretty).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Minimap' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    fireEvent.click(pretty);
+    expect(onPrettifyChange).toHaveBeenCalledWith(true);
+    expect(onMinimapChange).not.toHaveBeenCalled();
+    r.rerenderWith({ prettify: true });
+    expect(lineText(0)).toBe(J0_PRETTY);
+    r.rerenderWith({ prettify: false });
+    expect(lineText(0)).toBe(J0);
+    expect(row(0)).not.toHaveAttribute('data-pretty');
+  });
+
+  it('S12 only the items with a change handler are shown', async () => {
+    await mount({ onPrettifyChange: vi.fn() });
+    fireEvent.click(screen.getByRole('button', { name: 'Display' }));
+    await screen.findByRole('menuitemcheckbox', { name: 'Prettify JSON' });
+    expect(screen.queryByRole('menuitemcheckbox', { name: 'Minimap' })).toBeNull();
   });
 });

@@ -387,6 +387,11 @@ export class LogBuffer {
     return lo;
   }
 
+  /** T26-009 (stub). */
+  prettyLinesAt(_ord: number): number {
+    return 0;
+  }
+
   /** `wrapLines` of a held row without making a row object; 1 outside the held range. */
   wrapLinesAt(ord: number, perLine: number): number {
     const p = this.pageOf(ord);

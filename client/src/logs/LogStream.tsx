@@ -113,6 +113,10 @@ export interface LogStreamProps {
   readonly minimap?: boolean;
   /** The Display menu's Minimap item (T26-010); absent: no Minimap item. */
   readonly onMinimapChange?: (on: boolean) => void;
+  /** Prettify JSON (T26-009); default false (stub). */
+  readonly prettify?: boolean;
+  /** The Display menu's Prettify JSON item (T26-010); absent: no item (stub). */
+  readonly onPrettifyChange?: (on: boolean) => void;
   /** The order control shows `pager.input.direction`. */
   readonly onDirectionChange: (d: 'backward' | 'forward') => void;
   /** Drift's "Run again": the caller makes a new pager. */

@@ -500,3 +500,18 @@ export function hasTree(s: Structured): boolean {
   const r = s.root;
   return r.kind === 'object' ? r.entries.length > 0 : r.kind === 'array' && r.items.length > 0;
 }
+
+/** T26-009 (stub). */
+export function prettyJson(_line: string): string | null {
+  return null;
+}
+
+/** T26-009 (stub). */
+export function prettyLineCount(_line: string): number {
+  return 0;
+}
+
+/** T26-009 (stub). */
+export function prettyOf(_pager: object, _ord: number, _line: string): string | null {
+  return null;
+}

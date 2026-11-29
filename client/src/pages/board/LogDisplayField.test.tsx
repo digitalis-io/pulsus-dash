@@ -66,3 +66,27 @@ describe('unit:log-display-field', () => {
     expect(screen.getByRole('textbox', { name: 'Row labels' })).toHaveValue('app, pod');
   });
 });
+
+// The log-view version (#370, T26-010): Show minimap and Prettify JSON.
+describe('unit:log-display-field log view', () => {
+  it('Show minimap and Prettify JSON write only what differs from the defaults', async () => {
+    const { calls, user } = mount();
+    const minimap = screen.getByRole('checkbox', { name: 'Show minimap' });
+    const pretty = screen.getByRole('checkbox', { name: 'Prettify JSON' });
+    expect(minimap).toBeChecked();
+    expect(pretty).not.toBeChecked();
+    await user.click(minimap);
+    expect(calls.at(-1)).toEqual({ kind: 'logs', options: { minimap: false } });
+    await user.click(pretty);
+    expect(calls.at(-1)).toEqual({ kind: 'logs', options: { minimap: false, prettify: true } });
+    await user.click(minimap);
+    await user.click(pretty);
+    expect(calls.at(-1)).toEqual({ kind: 'logs' });
+  });
+
+  it('shows the saved minimap and prettify', () => {
+    mount({ kind: 'logs', options: { minimap: false, prettify: true } });
+    expect(screen.getByRole('checkbox', { name: 'Show minimap' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Prettify JSON' })).toBeChecked();
+  });
+});

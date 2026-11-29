@@ -208,6 +208,9 @@ type Options struct {
 	Level     *string  `json:"level,omitempty"`
 	// Stat (v14, the stat-instant version, #292): range (default) or instant.
 	QueryType *string `json:"queryType,omitempty"`
+	// Logs (v16, stub).
+	Minimap  *bool `json:"minimap,omitempty"`
+	Prettify *bool `json:"prettify,omitempty"`
 }
 
 // GeoLocation is a geomap's location option (T24 §5.11 LocationOption): Mode auto, coords (Lat and

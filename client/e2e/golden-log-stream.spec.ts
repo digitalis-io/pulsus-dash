@@ -3,7 +3,8 @@
  * an open JSON tree (a container opened, a closed one, strings, numbers and literals as written)
  * and an open logfmt row, in dark, light and forced colours. Chromium only (pixel goldens,
  * T05-005), like `golden-gallery.spec.ts`. #368 adds the page `log-minimap` (errors banded, the
- * box mid-way); prettified rows (#370) and later pages join this spec.
+ * box mid-way); #370 the page `log-json` with Prettify JSON on (`log-json-pretty`: printed JSON
+ * rows between logfmt and plain rows, one of them open); later pages join this spec.
  */
 import { expect, test, type Page } from '@playwright/test';
 import { waitReady } from './helpers.ts';
@@ -40,6 +41,39 @@ test.describe('golden:log-stream', () => {
         () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
       );
       await expect(list).toHaveScreenshot(`log-json-${theme}.png`, { animations: 'disabled' });
+    }
+  });
+
+  // #370 (T26-009): printed JSON rows (measured, 100 lines at most) between unchanged logfmt and
+  // plain rows; the first row open, its tree under the printed text.
+  test('golden:log-stream log-json-pretty', async ({ page }) => {
+    test.setTimeout(90_000);
+    await openBench(page, {
+      page: 'log-json',
+      total: 400,
+      prefillTo: 400,
+      latencyMs: 0,
+      prettify: true,
+    });
+    await expect(page.locator('[data-log-row][data-ord="0"]')).toHaveAttribute('data-pretty', '');
+    await page.locator('[data-log-row][data-ord="0"] [data-log-disclosure]').click();
+    await expect(nodes(page, 0)).toHaveCount(9);
+    await page.mouse.move(0, 0);
+    const list = page.locator('[data-log-scroller]');
+    for (const theme of ['dark', 'light', 'forced'] as const) {
+      if (theme === 'forced') await page.emulateMedia({ forcedColors: 'active' });
+      else {
+        await page.emulateMedia({ forcedColors: 'none' });
+        await page.evaluate((t) => {
+          document.documentElement.dataset['theme'] = t;
+        }, theme);
+      }
+      await page.evaluate(
+        () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+      );
+      await expect(list).toHaveScreenshot(`log-json-pretty-${theme}.png`, {
+        animations: 'disabled',
+      });
     }
   });
 });
