@@ -8,7 +8,7 @@ const B = 3_840_000;
 const plan = (
   fromMs: number,
   toMs: number,
-  o: { line?: boolean; anchorMs?: number; text?: string } = {},
+  o: { line?: boolean; anchorMs?: number; text?: string; widthPx?: number } = {},
 ) =>
   planRangeView({
     tenant: 'demo',
@@ -18,7 +18,7 @@ const plan = (
     rate: true,
     line: o.line ?? true,
     window: { fromMs, toMs },
-    widthPx: 1200,
+    widthPx: o.widthPx ?? 1200,
     epoch: 0,
     anchorMs: o.anchorMs ?? 1_000 * B,
   });
@@ -53,11 +53,12 @@ describe('rangeView (#304 §4.1, §A.7)', () => {
     expect(plan(10 * B, 10 * B + H, { text: 'increase(x[$__range])' })?.id.rangeMs).toBe(H);
   });
 
+  // 600 CSS px: 1 200 points (two per px).
   it('ladder levels', () => {
-    const at = (span: number) => plan(100 * B, 100 * B + span);
+    const at = (span: number) => plan(100 * B, 100 * B + span, { widthPx: 600 });
     const steps = (span: number) => {
       const v = at(span);
-      return v === null ? null : ladderOf(v, 1200).map((l) => [l.factor, l.stepMs]);
+      return v === null ? null : ladderOf(v, 600).map((l) => [l.factor, l.stepMs]);
     };
     expect(at(H)?.id.stepMs).toBe(15_000);
     expect(steps(H)).toEqual([[9, 30_000]]);
@@ -72,7 +73,7 @@ describe('rangeView (#304 §4.1, §A.7)', () => {
       [9, 600_000],
     ]);
     const v = at(6 * H);
-    const three = v === null ? undefined : ladderOf(v, 1200)[0];
+    const three = v === null ? undefined : ladderOf(v, 600)[0];
     // 18 h about the centre at 60 s: buckets of 256 min.
     const c = 100 * B + 3 * H;
     const k = 256 * 60_000;
@@ -85,8 +86,8 @@ describe('rangeView (#304 §4.1, §A.7)', () => {
   it('ladder ends at now', () => {
     // A window ending at the anchor: the 3× level ends there too, its extra width in the past.
     const end = 100 * B + 6 * H;
-    const v = plan(100 * B, end, { anchorMs: end });
-    const three = v === null ? undefined : ladderOf(v, 1200)[0];
+    const v = plan(100 * B, end, { anchorMs: end, widthPx: 600 });
+    const three = v === null ? undefined : ladderOf(v, 600)[0];
     const k = 256 * 60_000;
     expect(three?.run).toEqual({
       k0: Math.floor((end - 18 * H) / k),
@@ -95,9 +96,23 @@ describe('rangeView (#304 §4.1, §A.7)', () => {
   });
 
   it('coarse step', () => {
-    const one = plan(100 * B, 100 * B + H);
-    const six = plan(100 * B, 100 * B + 6 * H);
-    expect(one === null ? undefined : coarseStep(one, 1200)).toBeNull();
-    expect(six === null ? undefined : coarseStep(six, 1200)).toBe(60_000);
+    const one = plan(100 * B, 100 * B + H, { widthPx: 600 });
+    const six = plan(100 * B, 100 * B + 6 * H, { widthPx: 600 });
+    expect(one === null ? undefined : coarseStep(one, 600)).toBeNull();
+    expect(six === null ? undefined : coarseStep(six, 600)).toBe(60_000);
+  });
+
+  it('two points per px: 6 h at 400 px', () => {
+    const v = plan(100 * B, 100 * B + 6 * H, { widthPx: 400 });
+    expect(v?.id.stepMs).toBe(30_000);
+    expect(v?.grid.stepMs).toBe(30_000);
+    // The CSS width is still what is sent as width_px.
+    expect(v?.widthPx).toBe(400);
+    // The coarse pass at a quarter of the sample width: 6 h over 200 points.
+    expect(v === null ? undefined : coarseStep(v, 400)).toBe(120_000);
+    expect(v === null ? undefined : ladderOf(v, 400).map((l) => [l.factor, l.stepMs])).toEqual([
+      [3, 60_000],
+      [9, 300_000],
+    ]);
   });
 });

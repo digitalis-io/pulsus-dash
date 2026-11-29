@@ -92,6 +92,8 @@ describe('panel runs', () => {
       widthPx: 1000,
       vars: {},
       rate: true,
+      // The step the client chose (two points per CSS px): 1 h over 2 000 points is 15 s.
+      stepMs: 15_000,
       // Through the board range scheduler (#304 §4.6): an interactive request.
       priority: 'high',
     });

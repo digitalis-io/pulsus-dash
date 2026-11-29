@@ -22,7 +22,7 @@ import {
 import { useApi } from '../app/providers';
 import { isApiError, type DataPanelSpec } from '../api/types';
 import { StoreBypass } from '../data/rangeStore';
-import { promGrid } from '../data/step';
+import { promGrid, sampleWidthPx } from '../data/step';
 import type { Diagnostic } from '../editor/lang/types';
 import type { TimeWindow } from '../engine/api';
 import { refusalOf, runKind, type Refusal } from '../explore/useExploreRun';
@@ -168,7 +168,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   // Nothing is planned before the board's time is set (§4.6).
   const stepMs =
     timeReady && widthPx !== null && widthPx > 0
-      ? (promGrid(fromMs, toMs, widthPx)?.stepMs ?? null)
+      ? (promGrid(fromMs, toMs, sampleWidthPx(widthPx))?.stepMs ?? null)
       : null;
   const kind = useMemo(
     // A loading variable holds the idle key: the panel shows Loading (plan #289 §4.4).
@@ -313,6 +313,8 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
                 widthPx,
                 vars: sent,
                 rate: true,
+                // The step chosen above (two points per CSS px), not the server's from the width.
+                stepMs,
                 priority,
               },
               sig,

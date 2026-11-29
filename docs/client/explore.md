@@ -51,7 +51,7 @@ was sent from the result's `planned`.
 |---|---|---|
 | `query` | the URL query `q`, as is | as is |
 | the rate chip | `rate` (`true` unless `rate=off`) | — |
-| the width and step | `widthPx` (the server derives the step) | `stepMs` (the grid step of the window at the chart's width) |
+| the width and step | `widthPx` and `stepMs` (two points per CSS px, [the PromQL step](boards.md#the-promql-step-two-points-per-css-px)) | `stepMs` (the same step) |
 
 **Through the range store (#304).** A range run that is chunkable (no `@ start()` / `@ end()`)
 reads from the page's [range store](range-store.md) like a board line panel (owner `explore:…`):
@@ -880,7 +880,7 @@ server, wire or database change.
   `degraded`; with `degraded` and no language every query is a range query. A loaded language
   always wins.
   `runnable(inputs)`: a language (or `degraded`) and the step are known (the step is
-  `promGrid(fromMs, toMs, widthPx).stepMs`).
+  `promGrid(fromMs, toMs, sampleWidthPx(widthPx)).stepMs`, two points per CSS px).
 - `refusal = refusalOf(q)`: `queryTooLarge` above 128 KB of UTF-8 (T09-015); nothing else is
   refused here, the server checks the planned size.
 - The query key is `['data', 'explore', tenant, q, kind, rate, fromMs, toMs, step]`; the request

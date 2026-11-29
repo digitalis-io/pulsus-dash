@@ -35,7 +35,8 @@ the raw text, the variables the text references, the rate chip, the window the r
 `stepMs`) is a **family**.
 
 `planRangeView` turns a panel's window and width into a **view**: the visible grid (`promGrid` of
-the window at the width, today's grid), its visible run, and for a line panel the **flanks**: one
+the window at `sampleWidthPx(width)`, two points per CSS px; see
+[the PromQL step](boards.md#the-promql-step-two-points-per-css-px)), its visible run, and for a line panel the **flanks**: one
 window either side, the left one clamped at bucket 0 and the right one cut after the clock anchor's
 bucket (no future buckets).
 
@@ -141,21 +142,27 @@ their volume.
 
 | Producer | When |
 |---|---|
-| the **zoom-out ladder** | after a line view's flanks are fresh: 3× and 9× the window about its centre, each at its own `promGrid` step (about one point per pixel), `background`; a level at the view's step or the previous level's is skipped |
-| **coarse first** (PRF-027) | a cold line view (nothing held at its step, no fill covering it): a run at `coarseStep` (width / 4) `interactive`, then the fine run `refine` once the view has been unchanged for 120 ms (T07-011); skipped when the coarse step equals the fine one. A failed coarse pass fails the load at once (its error is the panel's) |
+| the **zoom-out ladder** | after a line view's flanks are fresh: 3× and 9× the window about its centre, each at its own `promGrid` step (two points per CSS px), `background`; a level at the view's step or the previous level's is skipped |
+| **coarse first** (PRF-027) | a cold line view (nothing held at its step, no fill covering it): a run at `coarseStep` (`promGrid` at a quarter of the sample width: half a point per CSS px) `interactive`, then the fine run `refine` once the view has been unchanged for 120 ms (T07-011); skipped when the coarse step equals the fine one. A failed coarse pass fails the load at once (its error is the panel's) |
 | the **fill** | `peekFilled`: missing visible buckets drawn from the family's other steps at their own sample times (never resampled), the step nearest the view's by ratio (a tie to the finer); a span nothing covers is a gap |
 
 A fill is **rank 0** and is the panel's placeholder; the view's own step is **rank 1**. Ranks never
 regress: rank 1 is assembled from view-step buckets only. When the rank 1 answer replaces a rank 0
 fill of the same key, the line frame's data carries `transition: 'crossfade'`: both engines fade
 the series over 150 ms (ADR-0039); under `prefers-reduced-motion: reduce` `ChartFrame` cuts.
-Worked numbers at 1 200 px:
+Worked numbers at 600 CSS px (1 200 points):
 
 | Window | View step | Coarse step | 3× level | 9× level |
 |---|---|---|---|---|
 | 1 h | 15 s | none (12 s → 15 s) | skipped (15 s) | 30 s |
 | 6 h | 15 s | 60 s | 60 s | 120 s |
 | 24 h | 60 s | 300 s | 300 s | 600 s |
+
+And at 400 CSS px (a quarter-width panel): 6 h is 30 s, coarse 120 s, 3× 60 s, 9× 300 s.
+
+The coarse pass is only a placeholder: once every visible bucket is held at the view's step the
+panel shows rank 1, and a coarse answer that lands later (after a range change, behind the range
+morph) is stored but never replaces it (`usePanelRun.test.tsx`, "the coarse placeholder gives way").
 
 Zooming out 3× about the centre lands on the 3× level's step and buckets: full resolution, no
 request.
@@ -166,7 +173,7 @@ request.
 |---|---|
 | segments, pinned included | `STORE_BYTES` 128 MiB; LRU over the unpinned (a segment is pinned while a retained view wants one of its buckets) |
 | stitched spans of retained views | `ASSEMBLY_BYTES` 64 MiB; flank buckets trimmed outermost first |
-| one held span | `HELD_CELLS` 2²¹ series × points |
+| one held span | `HELD_CELLS` 2²¹ series × points (at two points per CSS px a 1 000 px line view holds about 6 000 points with its flanks: about 350 series before it bypasses) |
 | responses in flight | at most 6; once an identity's series count is known, flank and ladder runs past `HELD_CELLS` are not requested |
 
 A segment counts `8 × points × (series + 1) + points × series / 8` bytes. A **visible** run over

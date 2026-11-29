@@ -801,7 +801,8 @@ for a slot, then fails with 429 `budget_exhausted`, `hint.reason: tenant_concurr
 ### Grid
 
 The browser sends the range and its chart width; the BFF picks the grid (T07-003). A PromQL range
-(`pulsusdb.PromGrid`, #303) aims at one point per CSS pixel of plot width:
+(`pulsusdb.PromGrid`, #303) aims at one point per unit of `width_px` (boards and Explore send their
+own step as `step_ms`, at two points per CSS px, and the BFF checks it with `PromGridStep`):
 
 - `step` is the entry of the ladder 15 s, 30 s, 1 min, 2 min, 5 min, 10 min, 12 min, 15 min,
   30 min, 1 h, 2 h, 3 h, 6 h, 12 h, 1 d (T07's `NICE` ladder from the 15 s scrape interval up)

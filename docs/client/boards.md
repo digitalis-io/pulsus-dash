@@ -31,7 +31,7 @@ substitutes, rewrites and size-checks the query and returns `planned`.
 
 | Route | Request |
 |---|---|
-| range | `queryRange(tenant, {query: text, fromMs, toMs, widthPx, vars, rate: true})` |
+| range | `queryRange(tenant, {query: text, fromMs, toMs, widthPx, vars, rate: true, stepMs})` |
 | instant | `queryInstant(tenant, {query: text, atMs: toMs, vars, stepMs})` |
 
 - `text` is the panel text as saved, raw (or the dialog's run text, below).
@@ -41,9 +41,11 @@ substitutes, rewrites and size-checks the query and returns `planned`.
   defines sends a `VarValue` (`{values: […]}` or `{all: regex}`), one it does not define the URL's
   first value as a plain string ([board variables](#board-variables-289)).
 - `widthPx` is the panel body's width, read through a ref when the query function runs (a width
-  change within one step does not refetch). `stepMs` is `promGrid(fromMs, toMs, widthPx).stepMs`
-  for both routes; the instant route sends it so the server can size `$__interval` and the rate
-  window.
+  change within one step does not refetch). `stepMs` is
+  `promGrid(fromMs, toMs, sampleWidthPx(widthPx)).stepMs` (two points per CSS px, below) for both
+  routes; the range route sends it as `step_ms`, so the server plans on that grid rather than its
+  own one-point-per-px grid from `width_px`, and the instant route sends it so the server can size
+  `$__interval` and the rate window.
 - The route comes from the Lezer `shape(text).valueType` of the **raw** text (`runKind`, shared
   with Explore): `instant` for a scalar or string, else `range`. A scalar whose `$var` breaks the
   parse goes to the range route and draws as a one-series line; the saved override Stat still
@@ -52,6 +54,34 @@ substitutes, rewrites and size-checks the query and returns `planned`.
 From the response, `planned.rateApplied` and `planned.histogram` feed auto-vis and the unit ("in
 /s"), and `planned.expanded` feeds Open in Explore. The hook reads no metric metadata: the server
 (or the stub's planning mirror) resolves the types.
+
+### The PromQL step: two points per CSS px
+
+A panel or Explore chart asks for `PROM_POINTS_PER_PX` (2) points per CSS px of its width:
+`sampleWidthPx(widthPx)` (`data/step.ts`) is what every client caller gives `promGrid`
+(`usePanelRun`, `planRangeView` and its ladder and coarse pass, the Metrics page). `promGrid`, the
+Go `PromGrid` and `wire/fixtures/json/promql-step.json` are unchanged; the client sends the step it
+chose as `step_ms` (a ladder entry, checked by the server's `PromGridStep`), and `width_px` stays the
+chart's CSS width.
+
+The step is also the base of the rate window (`max(step + 15 s, 60 s)`), so at one point per px a
+quarter-width panel over 6 h (60 s, a 75 s window) averaged away bursts shorter than a minute: the
+object storage write peak read 21 req/s at 60 s against 28.5 at 30 s. Two per px give 30 s there.
+
+| Window, CSS width | Step | `$__rate_interval` |
+|---|---|---|
+| 1 h, 600 px | 15 s (the floor) | `1m` |
+| 6 h, 400 px | 30 s | `1m` |
+| 6 h, 600 px | 15 s | `1m` |
+| 24 h, 600 px | 1 min | `75s` |
+| 7 d, 1 000 px | 5 min | `315s` |
+
+The renderers draw every point: the WebGPU and WebGL2 line paths (`dash-scales::decimate` and its
+WGSL mirror) and Canvas 2D (`canvas2d/columns.ts`) reduce each pixel column to its first, last,
+min and max, never an average, so a peak between two points of one column is still drawn. The
+11 000-step cap still applies: on a chart wider than 5 500 CSS px, where two points per px would be
+more than 11 000 steps, `promGrid` takes the next ladder entry.
+
 
 ## The key
 
