@@ -137,6 +137,12 @@
     forced-color-adjust: none;
     background-color: ButtonText;
   }
+
+  /* A Label filter chip's text is a span too (#193): it keeps the system colours. */
+  .chip > .pair {
+    forced-color-adjust: auto;
+    background-color: transparent;
+  }
 }
 
 .chrome {
