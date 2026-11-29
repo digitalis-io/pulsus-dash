@@ -217,6 +217,71 @@ describe('board legend (#64 Part B §4.5)', () => {
   });
 });
 
+// unit:legend-list (#295): the list legend, at the bottom or the right, with or without the last
+// value; it isolates like the table and is the same at every panel height.
+describe('board list legend (#295)', () => {
+  const listOf = async (): Promise<HTMLElement> =>
+    waitFor(() => {
+      const el = panelOf('Memory').querySelector<HTMLElement>('[data-panel-legend="list"]');
+      expect(el, 'no list legend').not.toBeNull();
+      if (el === null) throw new Error('no list legend');
+      return el;
+    });
+
+  it('bottom list with the last values, at every height', async () => {
+    await openWith(withVis({ kind: 'line', thresholds: ABOVE, legend: { mode: 'list' } }));
+    const list = await listOf();
+    expect(stackOf('Memory')).toHaveAttribute('data-legend', 'list');
+    expect(stackOf('Memory')).toHaveAttribute('data-legend-placement', 'bottom');
+    const items = list.querySelectorAll<HTMLElement>('[data-legend-item]');
+    expect([...items].map((i) => i.getAttribute('title'))).toEqual([
+      '{instance="a"}',
+      '{instance="b"}',
+      '{instance="c"}',
+    ]);
+    // Each item: swatch, name and its last value; a threshold state's value has its glyph.
+    expect(items[0]?.querySelector('[data-swatch]')).not.toBeNull();
+    const values = [...list.querySelectorAll('[data-legend-value]')];
+    expect(values.map((v) => v.getAttribute('data-state'))).toEqual([null, 'watch', null]);
+    // No table and no Legend table button, at a tall or a short height.
+    expect(within(list).queryByRole('table')).toBeNull();
+    expect(within(list).queryByRole('button', { name: 'Legend table' })).toBeNull();
+    act(() => {
+      resizeOf(stackOf('Memory'), 1000, 156);
+    });
+    await waitFor(() => {
+      expect(panelOf('Memory').querySelector('[data-panel-legend="compact"]')).toBeNull();
+    });
+    expect(panelOf('Memory').querySelector('[data-panel-legend="list"]')).not.toBeNull();
+  });
+
+  it('right list without values', async () => {
+    await openWith(
+      withVis({ kind: 'line', legend: { mode: 'list', placement: 'right', value: 'none' } }),
+    );
+    const list = await listOf();
+    expect(stackOf('Memory')).toHaveAttribute('data-legend-placement', 'right');
+    expect(list.querySelectorAll('[data-legend-item]')).toHaveLength(3);
+    expect(list.querySelector('[data-legend-value]')).toBeNull();
+  });
+
+  it('a list item isolates locally', async () => {
+    const t = await openWith(withVis({ kind: 'line', legend: { mode: 'list' } }));
+    const list = await listOf();
+    const user = userEvent.setup();
+    const a = within(list).getByRole('button', { name: /\{instance="a"\}/ });
+    await user.click(a);
+    expect(a).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => {
+      expect(seriesCount(t, 'Memory')).toBe(1);
+    });
+    await user.click(a);
+    await waitFor(() => {
+      expect(seriesCount(t, 'Memory')).toBe(3);
+    });
+  });
+});
+
 describe('board stat tile (#64 Part B §4.4)', () => {
   const fmt = (x: number): string => formatValue(x, { kind: 'none' });
   const step = (state: Steps[number]['state'], value: number, label = '') => ({

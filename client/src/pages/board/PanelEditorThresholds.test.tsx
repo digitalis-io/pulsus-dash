@@ -181,4 +181,24 @@ describe('panel editor thresholds (#64 Part B §4.6)', () => {
     expect(last).toEqual({ kind: 'line' });
     expect(last !== undefined && 'legend' in last).toBe(false);
   });
+
+  // unit:legend-list-editor (#295): List shows Placement and Last value; only non-defaults are kept.
+  it('legend list stores its placement and value', async () => {
+    const e = await editor({ kind: 'line' });
+    const { t, d, save } = e;
+    await choose(t, await within(d).findByRole('button', { name: /Legend$/ }), 'List');
+    await saveNow(e, 1);
+    expect(save().at(-1)).toEqual({ kind: 'line', legend: { mode: 'list' } });
+    await t.user.click(within(d).getByRole('radio', { name: 'Right' }));
+    await t.user.click(within(d).getByRole('checkbox', { name: 'Last value' }));
+    await saveNow(e, 2);
+    expect(save().at(-1)).toEqual({
+      kind: 'line',
+      legend: { mode: 'list', placement: 'right', value: 'none' },
+    });
+    await choose(t, within(d).getByRole('button', { name: /Legend$/ }), 'Hidden');
+    await saveNow(e, 3);
+    expect(save().at(-1)).toEqual({ kind: 'line', legend: { mode: 'hidden' } });
+    expect(within(d).queryByRole('radiogroup', { name: 'Legend placement' })).toBeNull();
+  });
 });

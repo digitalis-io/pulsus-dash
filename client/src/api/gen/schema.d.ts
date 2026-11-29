@@ -956,7 +956,11 @@ export interface components {
         };
         Legend: {
             /** @enum {string} */
-            mode: "table" | "hidden";
+            mode: "table" | "list" | "hidden";
+            /** @enum {string} */
+            placement?: "bottom" | "right";
+            /** @enum {string} */
+            value?: "last" | "none";
         };
         Author: {
             /** @enum {string} */

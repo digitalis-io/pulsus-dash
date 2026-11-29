@@ -193,8 +193,9 @@ and what the server makes of it:
 
 - **The query as you wrote it**, with the values of the board variables it uses (see
   [the filter bar](#the-filter-bar)). The server puts the values in, expands the macros and sends
-  the result to the data source: `$__interval` is the panel's step (about one point per pixel of
-  its width, never under 15 s: 30 s for 6 h on a 560 px panel), `$__rate_interval` the rate
+  the result to the data source: `$__interval` is the panel's step (about two points per pixel of
+  its width, never under 15 s: 30 s for 6 h on a 400 px panel, so bursts under a minute still
+  show), `$__rate_interval` the rate
   window for that step (the step plus 15 s, at least 1 minute: `1m` at 30 s), and `$__range` the
   board's time range (`$__range_s` and `$__range_ms` the same in seconds and milliseconds), so
   `sum(increase(x_total[$__range]))` is the total over the board's window. A query whose result
@@ -309,6 +310,15 @@ are more).
   values) shows each series' value at the crosshair, under a "Value at hh:mm" header; it returns to
   Last when you move off the chart.
 - **Hidden.** Set **Legend** to **Hidden** in the panel editor to show the chart alone.
+- **List.** Set **Legend** to **List** for a compact legend that leaves the chart its height: each
+  series is one short item (its colour dot, its name and its last value) and the items wrap. Under
+  the chart (**Legend placement** **Bottom**, the default) the list takes at most two lines and
+  scrolls past them, so a 12-series panel 6 rows high keeps a full-height plot; at the **Right**
+  it is one column of at most a third of the panel's width. Clear **Last value** to show the names
+  only. A list item isolates its series as a table row does, and shows the value at the crosshair
+  while you hover the chart; the list has no Mean and Max columns and no sorting. A server that
+  does not know list legends yet refuses the save with "This server does not support list legends
+  yet".
 
 #### Legend names
 
@@ -360,10 +370,9 @@ A stat panel shows one number: the scalar, or the last value of the first series
 query, a **sparkline** of that series runs under the number when the panel is tall enough (104 px
 of chart). The sparkline shows the trend: it joins the points across gaps in the data, and a
 single point shows as a dot. A panel whose graph mode is **none** (`options.graphMode: "none"`, for
-example from an imported dashboard) shows the number alone, centred, with no sparkline. If a tile
-is ever blank after it scrolls back into view, report it with the browser and GPU you use: the
-chart redraws when the browser restores a lost drawing surface, but the cause of the reported blank
-tiles is not yet confirmed (#296). With thresholds, the tile also shows:
+example from an imported dashboard) shows the number alone, centred, with no sparkline. A tile
+draws its number and sparkline again each time it scrolls back into view, so a browser that
+discarded the drawing while the tile was off screen does not leave it blank. With thresholds, the tile also shows:
 
 - a **state chip** above the number: the state of the value (OK when it crosses no threshold,
   Unknown when there is no value);
@@ -661,7 +670,7 @@ query and the current time range. Under it are the fields:
 | **Visualisation** | **Auto (`<vis>`)**, naming what auto-vis picked for the current result (see [PromQL panels](#promql-panels); a LogQL panel's reads **Auto (Logs)** for log lines and **Auto (Line)** for a metric query), Line, Bars, Heatmap, Stat or Logs |
 | **Unit** | **Auto** or a unit of the catalogue, and **Suffix** for **Custom** (see [Choosing a unit](#choosing-a-unit)); not on a Logs panel |
 | **Thresholds** | **Add threshold** (up to 8; "Up to 8 thresholds" when full), then per threshold **Value**, **State** and **Label**, and **Remove threshold n**; **Worse when** sets the direction (see [Thresholds](#thresholds)) |
-| **Legend** | **Table** (the default) or **Hidden** (see [Legends](#legends)) |
+| **Legend** | **Table** (the default), **List** with its **Legend placement** (Bottom or Right) and **Last value**, or **Hidden** (see [Legends](#legends)) |
 | **Legend name** | a template such as `{{instance}} select` that names each series (see [Legend names](#legend-names)); not on a Heatmap or Logs panel |
 
 For PromQL the **Query** field is the editor of Explore › Metrics, with highlighting, completion
@@ -948,7 +957,7 @@ but cannot be saved." Leaving the page still asks first.
   a variable in the queries that use it, several queries in a log panel, hiding one query of a
   panel, expressions over expressions, log patterns,
   saving a log panel's order and wrap, repeated panels, percentage thresholds, threshold areas,
-  list legends and legend placement, adding or editing notes on the board, clicking a marker to
+  legend values other than the last in a list, adding or editing notes on the board, clicking a marker to
   compare before and after (INT-030), event markers in Explore, the anomaly strip of a
   collapsed section, folders, tag suggestions, viewing or restoring old versions, and permissions (everyone
   can edit every board).

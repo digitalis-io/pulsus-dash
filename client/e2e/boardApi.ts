@@ -15,7 +15,7 @@ export interface PanelInput {
   vis?: { kind: string; options?: Record<string, unknown> } & Record<string, unknown>;
   /** The query language; absent = `promql`. */
   lang?: 'promql' | 'logql';
-  /** A multi-query panel's refs (board spec v11, #204): sent instead of `text`'s query. */
+  /** A multi-query panel's refs (board spec v12, #204): sent instead of `text`'s query. */
   queries?: readonly { ref: string; lang: string; text: string; legendFormat?: string }[];
 }
 

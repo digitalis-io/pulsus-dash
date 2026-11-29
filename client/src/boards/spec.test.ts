@@ -989,14 +989,75 @@ describe('unit:board-spec-legend-format (TS)', () => {
   });
 });
 
-// unit:board-spec-queries (#204; SRF-030, T11-016): board spec v11, the multi-query version.
-describe('unit:board-spec-queries (TS)', () => {
+// unit:board-spec-legend-list (#295; VIZ-057, T11-016): the legend-list version.
+describe('unit:board-spec-legend-list (TS)', () => {
   it("the v11 fixture is valid, and its canonical form is the server's", () => {
-    const x = fixture('v11-queries.json') as BoardSpec;
+    const x = fixture('v11-legend-list.json') as BoardSpec;
     expect(checkBoardSpec(x)).toEqual([]);
     const c = canonicalJson(x);
     expect(JSON.parse(c)).toEqual(x);
     // The Go suite (board_test.go v11CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      '132a8de4bd28d3682b550372a03a758da54a39aa9f1e598ff0516d46623215a1',
+    );
+    expect(x.panels[0]?.vis.legend).toEqual({ mode: 'list' });
+  });
+
+  it('list legend rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('legend-'));
+    expect(rows.map((c) => c.name).filter((n) => !n.startsWith('legend-format-'))).toEqual([
+      'legend-mode',
+      'legend-list-placement',
+      'legend-list-value',
+      'legend-placement-not-list',
+      'legend-value-not-list',
+      'legend-placement-type',
+    ]);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+  });
+
+  it('the save text: an old server refuses a list legend', () => {
+    const spec = fixture('v11-legend-list.json') as BoardSpec;
+    expect(
+      saveFieldMessage(spec, {
+        pointer: '/panels/0/vis/legend/mode',
+        messageKey: 'board.legend.mode.invalid',
+      }),
+    ).toBe('This server does not support list legends yet');
+    for (const pointer of [
+      '/panels/1/vis/legend/placement',
+      '/panels/1/vis/legend/value',
+      '/sections/0/panels/0/vis/legend/placement',
+    ]) {
+      expect(saveFieldMessage(spec, { pointer, messageKey: 'board.json.unknownKey' })).toBe(
+        'This server does not support list legends yet',
+      );
+    }
+    // A table legend's invalid mode keeps its own text.
+    expect(
+      saveFieldMessage(spec, {
+        pointer: '/panels/3/vis/legend/mode',
+        messageKey: 'board.legend.mode.invalid',
+      }),
+    ).toBe('Choose Table, List or Hidden.');
+  });
+});
+
+// unit:board-spec-queries (#204; SRF-030, T11-016): board spec v12, the multi-query version.
+describe('unit:board-spec-queries (TS)', () => {
+  it("the v12 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v12-queries.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (board_test.go v12CanonicalSHA256) holds the same hash: byte-equal forms.
     expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
       '97e95359ed379325b5ae16680c51e9e711edfaf8d0653f2b65ff3a6b94a366c9',
     );
@@ -1018,7 +1079,7 @@ describe('unit:board-spec-queries (TS)', () => {
   });
 
   it('the save text: an old server refuses queries', () => {
-    const spec = fixture('v11-queries.json') as BoardSpec;
+    const spec = fixture('v12-queries.json') as BoardSpec;
     for (const pointer of ['/panels/0/queries', '/sections/0/panels/0/queries']) {
       expect(saveFieldMessage(spec, { pointer, messageKey: 'board.json.unknownKey' })).toBe(
         'This server does not support multiple queries yet',

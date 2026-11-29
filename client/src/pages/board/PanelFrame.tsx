@@ -5,8 +5,8 @@
  * handle in Edit mode. Tools stay in the tab order and show on hover and focus. The panel runs its
  * query through `usePanelRuns` (one run per query ref, #204) while it is in the viewport or at full screen (T07-012); a refetch
  * shows the shimmer after 300 ms (VL-015). `PanelPreview` is the panel editor's live preview (#90).
- * A line or bars body has its legend below the chart (a table, or compact on short panels) with
- * local isolation and the threshold highlights; a stat body has the chart and the threshold text,
+ * A line or bars body has its legend below the chart (a table, or compact on short panels), or a
+ * list at the bottom or the right (#295), with local isolation and the threshold highlights; a stat body has the chart and the threshold text,
  * and its state chip is a tag in the header (plan #64 Part B §3.9, §4.4, §4.5; #282 Part 2a §4.4).
  * A failing stat panel takes the failing state class (its ring and glow) and reports itself to the
  * board's health status line (#282 Part 2a §4.9). A LogQL stream panel's body is its `LogStream` (plan
@@ -91,6 +91,7 @@ import {
 import styles from './Board.module.css';
 import { BoardModeContext } from './boardMode';
 import { LegendCompact } from './LegendCompact';
+import { LegendList } from './LegendList';
 import { panelCard } from './panelCard';
 import { PanelFullScreen } from './PanelFullScreen';
 import { PanelNotices } from './PanelNotices';
@@ -279,11 +280,12 @@ const PanelChart = memo(function PanelChart({
   const { markers } = useContext(BoardEventsContext);
   const cellRef = useRef<HTMLDivElement>(null);
   const rows = legendRows(view.result, view.legendFormat);
-  const legend = view.legend === 'table' && rows.length > 0;
+  const legend = view.legend.mode !== 'hidden' && rows.length > 0;
+  const placement = view.legend.mode === 'list' ? view.legend.placement : undefined;
   // The chart cell is smaller than the body by the legend (a stat's fills it): its size
   // goes into the memo in the commit, before the chart's mount effect pre-sizes from it, so a
   // re-created chart is sized once and draws in its first frame (#90, ADR-0019).
-  const structure = `${view.vis}|${String(legend)}|${layout}|${String(measured)}|${String(view.thresholds !== null)}`;
+  const structure = `${view.vis}|${String(legend)}|${view.legend.mode}|${placement ?? ''}|${layout}|${String(measured)}|${String(view.thresholds !== null)}`;
   const ownMemo = useRef<FrameSize | null>(null);
   const memo = sizeMemo ?? ownMemo;
   // eslint-disable-next-line react-hooks/immutability -- the memo is the caller's ref, kept for the chart's pre-size (#90)
@@ -354,13 +356,25 @@ const PanelChart = memo(function PanelChart({
     hovered,
   };
   return (
-    <div ref={stackRef} className={cx(styles['frameStack'])} data-legend={view.legend}>
+    <div
+      ref={stackRef}
+      className={cx(styles['frameStack'])}
+      data-legend={view.legend.mode}
+      data-legend-placement={placement}
+    >
       {/* The chart mounts once the stack is measured, so the legend layout is final (see above). */}
       <div ref={cellRef} className={cx(styles['chartCell'])}>
         {measured ? chart : null}
       </div>
       {legend &&
-        (layout === 'table' ? (
+        (view.legend.mode === 'list' ? (
+          <LegendList
+            ref={legendRef}
+            table={table}
+            placement={view.legend.placement}
+            value={view.legend.value}
+          />
+        ) : layout === 'table' ? (
           <div ref={legendRef} className={cx(styles['legend'])} data-panel-legend="table">
             <SeriesTable {...table} />
           </div>

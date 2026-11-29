@@ -764,6 +764,11 @@
   flex: none;
 }
 
+/* A list legend at the right (#295): the plot and the list side by side, the plot taking the rest. */
+.frameStack[data-legend-placement='right'] {
+  flex-direction: row;
+}
+
 /* From 240 px of stack: the table at its natural height, at most 40 % of the stack; its scroll
    region shrinks to the cap and scrolls inside it. */
 .legend {
@@ -1009,6 +1014,20 @@
   margin: 0;
   color: var(--text);
   font-size: var(--font-size-sm);
+}
+
+/* The panel editor's Legend (#295): the mode, then a list's placement and Last value in one row. */
+.legendField {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.legendListOptions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: end;
 }
 
 /* The panel editor's queries A–D (#204): one block per ref, then Add query and Add expression. */

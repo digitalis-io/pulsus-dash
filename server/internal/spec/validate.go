@@ -48,7 +48,7 @@ const (
 	// MAX_LEGEND_FORMAT).
 	maxLegendFormatRunes = 256
 
-	// A multi-query panel has 2 to 4 refs (board spec v11, #204; the client's MAX_PANEL_QUERIES);
+	// A multi-query panel has 2 to 4 refs (board spec v12, #204; the client's MAX_PANEL_QUERIES);
 	// one query is the panel's query.
 	minPanelQueries = 2
 	maxPanelQueries = 4
@@ -62,7 +62,7 @@ var (
 	// tagPattern is the OpenAPI AnnotationTag (the gateway's tagPattern, the client's TAG_PATTERN).
 	tagPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_.:/-]{0,63}$`)
 	queryLangs = []string{"promql", "logql"}
-	// queryRefs and refLangs are a multi-query panel's refs and languages (board spec v11, #204;
+	// queryRefs and refLangs are a multi-query panel's refs and languages (board spec v12, #204;
 	// the client's QUERY_REFS and REF_LANGS): an expression runs in the panel's data language.
 	queryRefs = []string{"A", "B", "C", "D"}
 	refLangs  = []string{"promql", "logql", langExpression}
@@ -72,7 +72,10 @@ var (
 	widgetKinds = []string{"text", "clock", "boardList"}
 	directions  = []string{"above", "below"}
 	stepStates  = []string{"watch", "degraded", "failing"}
-	legendModes = []string{"table", "hidden"}
+	legendModes = []string{"table", "list", "hidden"}
+	// legendPlacements and legendValues are a list legend's (board spec v11, #295).
+	legendPlacements = []string{"bottom", "right"}
+	legendValues     = []string{"last", "none"}
 	// unitIDs are the panel unit ids of board spec v8 (#290, T22-016), in catalogue order: they
 	// equal api/fixtures/board-spec/unit-ids.json and the client's UNIT_IDS.
 	unitIDs = []string{"count", "none", "custom", "seconds", "milliseconds", "microseconds",
@@ -304,7 +307,7 @@ func (v *validator) queryText(pointer, text string) {
 	})
 }
 
-// queries checks a multi-query panel's refs (board spec v11, #204; SRF-030), after query: a widget
+// queries checks a multi-query panel's refs (board spec v12, #204; SRF-030), after query: a widget
 // has none, and a data panel has query or queries, not both (each reported at the panel's queries,
 // and nothing more). Then 2 to 4 refs, none on a logs panel; per ref, in order, the ref (A to D,
 // unique), the language (a data language unlike the first data ref's is mixed), the text and the
@@ -401,7 +404,7 @@ func (v *validator) vis(pointer string, vis Vis) {
 		}
 	}
 	if l := vis.Legend; l != nil && !widget {
-		v.str(pointer+"/legend/mode", l.Mode, oneOf(legendModes, "board.legend.mode.invalid"))
+		v.legend(pointer+"/legend", *l)
 	}
 	if vis.Unit != nil {
 		v.unit(pointer+"/unit", *vis.Unit, widget)
@@ -413,6 +416,27 @@ func (v *validator) vis(pointer string, vis Vis) {
 		v.options(pointer+"/options", vis.Kind, *vis.Options)
 		if vis.Kind == "geomap" {
 			v.geomapOptions(pointer+"/options", *vis.Options, vis.Thresholds != nil && len(vis.Thresholds.Steps) > 0)
+		}
+	}
+}
+
+// legend checks a data panel's legend: the mode, then a list legend's placement and value (board
+// spec v11, the legend-list version, #295). Another mode has neither: each is an unknown key.
+func (v *validator) legend(pointer string, l Legend) {
+	v.str(pointer+"/mode", l.Mode, oneOf(legendModes, "board.legend.mode.invalid"))
+	list := l.Mode == "list"
+	if p := l.Placement; p != nil {
+		if list {
+			v.str(pointer+"/placement", *p, oneOf(legendPlacements, "board.legend.placement.invalid"))
+		} else {
+			v.add(pointer+"/placement", keyUnknownKey)
+		}
+	}
+	if x := l.Value; x != nil {
+		if list {
+			v.str(pointer+"/value", *x, oneOf(legendValues, "board.legend.value.invalid"))
+		} else {
+			v.add(pointer+"/value", keyUnknownKey)
 		}
 	}
 }

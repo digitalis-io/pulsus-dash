@@ -24,6 +24,7 @@ import { thresholdLines, type Thresholds } from '../vis/thresholds';
 import { panelUnits, type PanelUnits } from '../vis/units';
 import type { LogPager, LogPagerState } from '../logs/logPager';
 import type { PanelRun } from './usePanelRun';
+import { panelLegend, type PanelLegend } from './legend';
 
 type StreamSeries = NonNullable<LogPagerState['series']>;
 
@@ -96,8 +97,8 @@ export type PanelView =
       readonly units: PanelUnits;
       /** `panel.vis.thresholds ?? null`. */
       readonly thresholds: Thresholds | null;
-      /** `panel.vis.legend?.mode ?? 'table'`. */
-      readonly legend: 'table' | 'hidden';
+      /** `panelLegend(panel.vis)`: table, hidden, or a list with its placement and value (#295). */
+      readonly legend: PanelLegend;
       /** `panel.vis.legendFormat ?? null`: the series' shown names (#204). */
       readonly legendFormat: string | null;
       /** The log volume by level (a LogQL Bars panel on a log query, plan #67 §3.4). */
@@ -361,7 +362,7 @@ function frameView(
     result: r,
     units,
     thresholds,
-    legend: panelVis.legend?.mode ?? 'table',
+    legend: panelLegend(panelVis),
     legendFormat: panelVis.legendFormat ?? null,
   };
 }
@@ -538,7 +539,7 @@ export function panelView(run: PanelRun, panelVis: DataPanelSpec['vis'], title: 
       // The log volume ignores `vis.unit` (§4.1): its levels are line counts.
       units: VOLUME_UNITS,
       thresholds,
-      legend: panelVis.legend?.mode ?? 'table',
+      legend: panelLegend(panelVis),
       // The levels are the series (`{{level}}` names them, #204).
       legendFormat: panelVis.legendFormat ?? null,
       volume: true,

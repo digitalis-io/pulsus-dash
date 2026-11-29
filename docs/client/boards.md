@@ -31,7 +31,7 @@ substitutes, rewrites and size-checks the query and returns `planned`.
 
 | Route | Request |
 |---|---|
-| range | `queryRange(tenant, {query: text, fromMs, toMs, widthPx, vars, rate: true})` |
+| range | `queryRange(tenant, {query: text, fromMs, toMs, widthPx, vars, rate: true, stepMs})` |
 | instant | `queryInstant(tenant, {query: text, atMs: toMs, vars, stepMs})` |
 
 - `text` is the panel text as saved, raw (or the dialog's run text, below).
@@ -41,9 +41,11 @@ substitutes, rewrites and size-checks the query and returns `planned`.
   defines sends a `VarValue` (`{values: […]}` or `{all: regex}`), one it does not define the URL's
   first value as a plain string ([board variables](#board-variables-289)).
 - `widthPx` is the panel body's width, read through a ref when the query function runs (a width
-  change within one step does not refetch). `stepMs` is `promGrid(fromMs, toMs, widthPx).stepMs`
-  for both routes; the instant route sends it so the server can size `$__interval` and the rate
-  window.
+  change within one step does not refetch). `stepMs` is
+  `promGrid(fromMs, toMs, sampleWidthPx(widthPx)).stepMs` (two points per CSS px, below) for both
+  routes; the range route sends it as `step_ms`, so the server plans on that grid rather than its
+  own one-point-per-px grid from `width_px`, and the instant route sends it so the server can size
+  `$__interval` and the rate window.
 - The route comes from the Lezer `shape(text).valueType` of the **raw** text (`runKind`, shared
   with Explore): `instant` for a scalar or string, else `range`. A scalar whose `$var` breaks the
   parse goes to the range route and draws as a one-series line; the saved override Stat still
@@ -52,6 +54,34 @@ substitutes, rewrites and size-checks the query and returns `planned`.
 From the response, `planned.rateApplied` and `planned.histogram` feed auto-vis and the unit ("in
 /s"), and `planned.expanded` feeds Open in Explore. The hook reads no metric metadata: the server
 (or the stub's planning mirror) resolves the types.
+
+### The PromQL step: two points per CSS px
+
+A panel or Explore chart asks for `PROM_POINTS_PER_PX` (2) points per CSS px of its width:
+`sampleWidthPx(widthPx)` (`data/step.ts`) is what every client caller gives `promGrid`
+(`usePanelRun`, `planRangeView` and its ladder and coarse pass, the Metrics page). `promGrid`, the
+Go `PromGrid` and `wire/fixtures/json/promql-step.json` are unchanged; the client sends the step it
+chose as `step_ms` (a ladder entry, checked by the server's `PromGridStep`), and `width_px` stays the
+chart's CSS width.
+
+The step is also the base of the rate window (`max(step + 15 s, 60 s)`), so at one point per px a
+quarter-width panel over 6 h (60 s, a 75 s window) averaged away bursts shorter than a minute: the
+object storage write peak read 21 req/s at 60 s against 28.5 at 30 s. Two per px give 30 s there.
+
+| Window, CSS width | Step | `$__rate_interval` |
+|---|---|---|
+| 1 h, 600 px | 15 s (the floor) | `1m` |
+| 6 h, 400 px | 30 s | `1m` |
+| 6 h, 600 px | 15 s | `1m` |
+| 24 h, 600 px | 1 min | `75s` |
+| 7 d, 1 000 px | 5 min | `315s` |
+
+The renderers draw every point: the WebGPU and WebGL2 line paths (`dash-scales::decimate` and its
+WGSL mirror) and Canvas 2D (`canvas2d/columns.ts`) reduce each pixel column to its first, last,
+min and max, never an average, so a peak between two points of one column is still drawn. The
+11 000-step cap still applies: on a chart wider than 5 500 CSS px, where two points per px would be
+more than 11 000 steps, `promGrid` takes the next ladder entry.
+
 
 ## The key
 
@@ -185,7 +215,7 @@ afresh.
 `panelView(run, panel.vis, title)` takes the panel's whole `vis`. A frame view also carries the
 result (`result`, for the legend and isolation), its resolved `units` ([below](#panel-units-290)),
 the panel's `thresholds`
-(`panel.vis.thresholds ?? null`), `legend` (`panel.vis.legend?.mode ?? 'table'`) and
+(`panel.vis.thresholds ?? null`), `legend` (`panelLegend(panel.vis)`, [below](#list-legends-295)) and
 `legendFormat` (`panel.vis.legendFormat ?? null`, [below](#legend-names-204)). On line and
 bars its spec has `thresholds = thresholdLines(thresholds, spec.unit)` (the seam lines of
 [ADR-0022](../../designs/adr/0022-chart-thresholds-and-stat-sparkline.md)); heatmap and stat specs
@@ -678,13 +708,55 @@ reads "Use 1 to 256 characters."
 as "This server does not support legend names yet" (`legendFormatUnsupported`,
 `saveFieldMessage`). A v9 binary cannot read a v10 head at all (`ErrSchemaTooNew`, 503).
 
+### List legends (#295)
+
+Board spec v11, the legend-list version ([the boards API](../server/boards-api.md#list-legends-v11)),
+adds the legend mode `list` (VIZ-057) with an optional `placement` (`bottom`, the default, or
+`right`) and `value` (`last`, the default, or `none`), both refused on another mode.
+`checkBoardSpec` checks them as the server does (the `legend-` rows of `invalid.json`,
+`v11-legend-list.json`).
+
+`panelLegend(vis)` (`boards/legend.ts`) is the stored legend with its defaults: `{ mode: 'table' }`
+with no legend, `{ mode: 'hidden' }`, or `{ mode: 'list', placement, value }`. A frame view's
+`legend` is that value.
+
+`LegendList` (`pages/board/LegendList.tsx`, `[data-panel-legend="list"]` with `data-placement`)
+replaces the table and the compact legend at every panel height: one item per series, at most 50
+(`LEGEND_ROWS`), each a 24 px button (`[data-legend-item]`, `aria-pressed`, `title` = the full
+name) with an 8 px swatch dot in the series colour, the name (cut with an ellipsis) and, with
+`value: 'last'`, the last value (`[data-legend-value]`, the same `LastValue` as the compact legend:
+mono and muted, or `text` with a threshold state's glyph and name). There is no tint, no table and
+no Legend table popover. The item isolates its series as a table row does, and while the crosshair
+hovers, the values are the hovered ones.
+
+| Placement | Layout |
+|---|---|
+| `bottom` | under the plot (`.frameStack` a column): the items wrap, `gap` 0 × 12 px, at most two lines (48 px), then the list scrolls; the plot takes the rest of the body |
+| `right` | beside the plot (`.frameStack[data-legend-placement="right"]` a row): one column of at most 33 % of the body's width, scrolling past its height |
+
+Hover gives an item `surface-hover` (no transition); the isolated item has a 1 px `accent` inset
+ring, and the focus ring is drawn inside the item. Under forced colours the isolated item has a
+`Highlight` outline and the dot keeps its colour.
+
+**The editor.** `LegendField` (`pages/board/LegendField.tsx`) is the Legend select: Table, List or
+Hidden. With List it shows "Legend placement" (a SegmentedControl, Bottom or Right) and the
+checkbox "Last value". Only non-defaults are stored: Table removes `vis.legend`, a list at the
+bottom with the last value is `{ "mode": "list" }`, and a change of mode drops `placement` and
+`value`.
+
+**An older server.** A server before the legend-list version refuses a list legend with
+`board.legend.mode.invalid` at its `…/vis/legend/mode` (or `board.json.unknownKey` at a
+`placement` or `value`); the board page and the editor show it as "This server does not support
+list legends yet" (`legendListUnsupported`, `legendListRefused`, `saveFieldMessage`). A v10 binary
+cannot read a v11 head at all (`ErrSchemaTooNew`, 503).
+
 ### Multi-query panels (#204)
 
-Board spec v11, the multi-query version ([the boards API](../server/boards-api.md#multiple-queries-v11)),
+Board spec v12, the multi-query version ([the boards API](../server/boards-api.md#multiple-queries-v12)),
 lets a data panel hold 2 to 4 queries, refs `A` to `D`, in `queries` instead of its one `query`
 (SRF-030). Each ref has its language, text and an optional legend name; a ref of language
 `expression` is an expression over the others, such as `A / B`. `checkBoardSpec` checks them as the
-server does (the `queries-` rows of `invalid.json`, `v11-queries.json`). A one-query panel keeps
+server does (the `queries-` rows of `invalid.json`, `v12-queries.json`). A one-query panel keeps
 `query`, so every older board loads unchanged; the editor writes `query` again when one query is
 left.
 
@@ -749,8 +821,8 @@ expanded text (T07-030, operand reuse, comes with the parser design).
 
 **An older server.** A server before the multi-query version refuses `queries` with
 `board.json.unknownKey` at the panel's `…/queries`; the board page shows it as "This server does
-not support multiple queries yet" (`queriesUnsupported`, `saveFieldMessage`). A v10 binary cannot
-read a v11 head (`ErrSchemaTooNew`, 503).
+not support multiple queries yet" (`queriesUnsupported`, `saveFieldMessage`). A v11 binary cannot
+read a v12 head (`ErrSchemaTooNew`, 503).
 
 **Tests.** `unit:board-spec-queries` (Go and TS, same fixture and hash), `unit:expr-expand-line-comment`
 (`boards/panelQueries.test.ts`), `unit:panel-merge` (`boards/mergeRuns.test.ts`), the board and
@@ -860,7 +932,7 @@ choosing one sets `from=now-<range>&to=now`. The trigger still opens the time ra
 
 ### The editor's Thresholds and Legend
 
-`ThresholdsField` and the Legend select follow Visualisation (and the Unit field, #290). Every vis edit is one `updatePanel`
+`ThresholdsField` and the Legend field ([list legends](#list-legends-295)) follow Visualisation (and the Unit field, #290). Every vis edit is one `updatePanel`
 of a `vis` built from `panel.vis` by spread, so a kind change keeps the thresholds and the legend.
 A kind change goes through `withKind(vis, kind)`, which also keeps only the `vis.options` keys the
 new kind allows (`keepOptions`, the `OPTION_KEYS` table) and drops the `options` member when none
@@ -1134,7 +1206,7 @@ failing 0.05 "SLO breach").
 - [04 Surfaces](../../designs/product/04-surfaces.md): SRF-030 (auto-vis on panels; multiple
   queries and expressions on boards, #204), SRF-017 (subset: variables re-query only their panels).
 - Multi-query panels (#204): [T22](../../designs/technical/T22-value-categorical-and-table-panels.md)
-  §6.4 (board spec v11); [T07](../../designs/technical/T07-scene-query-planner.md) §4.14 (the v1
+  §6.5 (board spec v12); [T07](../../designs/technical/T07-scene-query-planner.md) §4.14 (the v1
   expression form), §0.
 - [05 Visualisation catalogue](../../designs/product/05-visualisation-catalogue.md): VIZ-065,
   Table 5-13 rows 5, 6, 7, 14.

@@ -1,6 +1,6 @@
 /// <reference types="node" />
 /**
- * A panel's queries A–D (board spec v11, #204; SRF-030, T07 §4.14 v1): the refs of either form,
+ * A panel's queries A–D (board spec v12, #204; SRF-030, T07 §4.14 v1): the refs of either form,
  * the first data query, the canonical form an edit writes, and the client's expansion of an
  * expression into one query text.
  */
@@ -81,7 +81,7 @@ describe('unit:expr-expand-line-comment', () => {
   });
 });
 
-describe('panel queries (board spec v11)', () => {
+describe('panel queries (board spec v12)', () => {
   it('a one-query panel is ref A; a multi-query panel lists its refs in order', () => {
     expect(panelQueries(base)).toEqual([{ ref: 'A', lang: 'promql', text: 'up' }]);
     const p = multi([

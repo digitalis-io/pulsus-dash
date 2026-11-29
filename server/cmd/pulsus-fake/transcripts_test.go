@@ -37,6 +37,8 @@ func TestE2ETranscripts(t *testing.T) {
 		"inspector-hist-sel", "inspector-hist", "inspector-logs-checkout", "inspector-logs-pivot-prod",
 		"inspector-logs-pivot", "inspector-logs-sel", "inspector-p99", "inspector-two",
 		"labels",
+		// The list legend at 6 rows (#295).
+		"legend-list-twelve",
 		// The Explore › Logs set (plan #66 Part C §3.13).
 		"logs-checkout-1h", "logs-checkout-brushed", "logs-checkout-volume-1h",
 		"logs-checkout-volume-brushed", "logs-label-values-app", "logs-labels", "logs-metric-checkout",

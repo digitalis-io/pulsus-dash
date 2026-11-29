@@ -20,6 +20,23 @@ export const LOG_LADDER_MS: readonly number[] = [
   1e3, 5e3, 10e3, 15e3, 30e3, 60e3, 300e3, 900e3, 3600e3, 21600e3, 86400e3,
 ];
 
+/**
+ * PromQL points a chart asks for per CSS px of its width. At one point per px a quarter-width
+ * panel over 6 h gets a 60 s step, and with it a rate window of 75 s: bursts shorter than a minute
+ * average away. Two points per px keep them (6 h at 400 px: 30 s); the renderers reduce each pixel
+ * column to its min and max, so the extra points cost no peak.
+ */
+export const PROM_POINTS_PER_PX = 2;
+
+/**
+ * The width `promGrid` is given for a chart `widthPx` CSS px wide: every place that turns a
+ * panel's or Explore chart's width into a PromQL step goes through it. The chart's CSS width is
+ * still what is sent as `width_px`; the step is sent as `step_ms`.
+ */
+export function sampleWidthPx(widthPx: number): number {
+  return widthPx * PROM_POINTS_PER_PX;
+}
+
 /** The most steps a range grid has (`promGrid` and `logGrid` are null past it). */
 export const MAX_STEPS = 11000;
 
@@ -32,7 +49,9 @@ function align(fromMs: number, toMs: number, stepMs: number): Grid {
 }
 
 /**
- * The PromQL grid (#303): about one point per CSS pixel. The step is the ladder entry nearest to
+ * The PromQL grid (#303): about one point per unit of `widthPx` (the client passes
+ * `sampleWidthPx`, two per CSS px; the server's `width_px`-only path, one). The step is the ladder
+ * entry nearest to
  * `(toMs − fromMs) / widthPx`, the larger of two neighbours from their midpoint up
  * (`2 × span ≥ (lo + hi) × width`), at least 15 s, and raised to the next entry while the grid
  * would have more than 11 000 steps. The step is also the base of the rate window

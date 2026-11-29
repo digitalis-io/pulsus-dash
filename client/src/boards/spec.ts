@@ -1,11 +1,11 @@
 /**
- * Board spec v11 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
+ * Board spec v12 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
  * Part 1 §3.2–3.4, v4 by plan #215 §3.7: tags, accepted and kept; v5 by plan #198 Part 1 §4.1:
  * widgets, query optional, text and clock; v6 by plan #216 Part 1 §4.1: the board list; v7 by plan
  * #234 Part 1 §3.3: the geomap; v8, the units version, by #290 §3.1: `vis.unit`; v9, the variables
  * version, by #289; v10, the legend-name version, by #204: `vis.legendFormat`; v11, the
- * multi-query version, by #204: `queries` A–D): the
- * server's validator
+ * legend-list version, by #295: the list legend; v12, the multi-query version, by #204:
+ * `queries` A–D): the server's validator
  * (`server/internal/spec/shape.go`, `validate.go`) ported to parsed JSON, canonical JSON and panel
  * ids. The two are held together by the shared fixtures `api/fixtures/board-spec/`.
  *
@@ -99,7 +99,7 @@ export const MIN_THRESHOLD_ABS = 1e-9;
 export const MAX_THRESHOLD_ABS = 1e15;
 
 const QUERY_LANGS: readonly string[] = ['promql', 'logql'];
-/** A multi-query panel's ref languages (board spec v11, the Go `refLangs`). */
+/** A multi-query panel's ref languages (board spec v12, the Go `refLangs`). */
 const REF_LANGS: readonly string[] = ['promql', 'logql', 'expression'];
 /** Two or more refs are `queries`; one is `query` (the Go `minPanelQueries`). */
 const MIN_PANEL_QUERIES = 2;
@@ -122,7 +122,10 @@ const TIME_PATTERN =
 const ID_PATTERN = /^[a-z0-9-]{1,40}$/;
 const DIRECTIONS: readonly string[] = ['above', 'below'];
 const STEP_STATES: readonly string[] = ['watch', 'degraded', 'failing'];
-const LEGEND_MODES: readonly string[] = ['table', 'hidden'];
+const LEGEND_MODES: readonly string[] = ['table', 'list', 'hidden'];
+/** A list legend's placements and values (board spec v11, #295; the Go `legendPlacements`, `legendValues`). */
+const LEGEND_PLACEMENTS: readonly string[] = ['bottom', 'right'];
+const LEGEND_VALUES: readonly string[] = ['last', 'none'];
 /** Only Go's `unicode.IsSpace` characters (what the server's `strings.TrimSpace` trims). */
 const BLANK = /^[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*$/;
 
@@ -158,7 +161,8 @@ const visShape = [
     'thresholds',
     obj([req('direction', tString), req('steps', { kind: 'array', elem: obj(stepShape) })]),
   ),
-  opt('legend', obj([req('mode', tString)])),
+  // Board spec v11 (#295): a list legend's placement and value.
+  opt('legend', obj([req('mode', tString), opt('placement', tString), opt('value', tString)])),
   // Board spec v8 (#290): the unit, an id and an optional suffix.
   opt('unit', obj([req('id', tString), opt('suffix', tString)])),
   // Board spec v10 (#204): the legend name template.
@@ -218,7 +222,7 @@ const panelShape = [
   req('grid', obj(gridShape)),
   // Optional from board spec v5: the rules pass requires it on a data panel (plan #198 Part 1).
   opt('query', obj([req('lang', tString), req('text', tString)])),
-  // Board spec v11 (#204): a multi-query panel's refs; the rules pass requires one of the two.
+  // Board spec v12 (#204): a multi-query panel's refs; the rules pass requires one of the two.
   opt('queries', {
     kind: 'array',
     elem: obj([
@@ -469,9 +473,29 @@ function checkRules(c: Collector, b: BoardSpec): void {
       vis(`${pp}/vis`, p.vis);
     });
   };
+  // A data panel's legend (`validate.go` `legend`): the mode, then a list legend's placement and
+  // value (board spec v11, #295); another mode has neither (an unknown key).
+  const legend = (pointer: string, l: NonNullable<PanelSpec['vis']['legend']>): void => {
+    str(`${pointer}/mode`, l.mode, oneOf(LEGEND_MODES, 'board.legend.mode.invalid'));
+    const list = l.mode === 'list';
+    if (l.placement !== undefined) {
+      if (list) {
+        str(
+          `${pointer}/placement`,
+          l.placement,
+          oneOf(LEGEND_PLACEMENTS, 'board.legend.placement.invalid'),
+        );
+      } else c.add(`${pointer}/placement`, 'board.json.unknownKey');
+    }
+    if (l.value !== undefined) {
+      if (list)
+        str(`${pointer}/value`, l.value, oneOf(LEGEND_VALUES, 'board.legend.value.invalid'));
+      else c.add(`${pointer}/value`, 'board.json.unknownKey');
+    }
+  };
   const queryText = (s: string): string | null =>
     utf8Bytes(s) > MAX_QUERY_BYTES ? 'board.query.text.tooLong' : null;
-  // A multi-query panel's refs (`validate.go` `queries`, board spec v11, #204), after query: none
+  // A multi-query panel's refs (`validate.go` `queries`, board spec v12, #204), after query: none
   // on a widget, not beside query (each only that); 2 to 4, none on logs; per ref its ref, language
   // (one data language), text and legend name; then at least one data ref.
   const queries = (
@@ -548,13 +572,7 @@ function checkRules(c: Collector, b: BoardSpec): void {
         str(`${sp}/label`, s.label, maxRunes('board.thresholds.label.tooLong'));
       });
     }
-    if (v.legend !== undefined && !widget) {
-      str(
-        `${pointer}/legend/mode`,
-        v.legend.mode,
-        oneOf(LEGEND_MODES, 'board.legend.mode.invalid'),
-      );
-    }
+    if (v.legend !== undefined && !widget) legend(`${pointer}/legend`, v.legend);
     if (v.unit !== undefined) unit(`${pointer}/unit`, v.unit, widget);
     // The legend name template (`validate.go` `legendFormat`, #204), after the unit: a widget has
     // none; 1 to 256 code points.

@@ -782,7 +782,7 @@ components:
         title: { type: string, maxLength: 200 }
         grid: { $ref: '#/components/schemas/Grid' }
         query: { $ref: '#/components/schemas/Query' }
-        # Board spec v11, the multi-query version (#204, SRF-030): the refs A to D of a data panel,
+        # Board spec v12, the multi-query version (#204, SRF-030): the refs A to D of a data panel,
         # in their display order. A data panel has query or queries, not both
         # (board.panel.queries.conflict); 2 to 4 refs (board.queries.count), none on a logs panel
         # (board.queries.kind); refs unique (board.queries.ref.duplicate); one data language
@@ -794,7 +794,7 @@ components:
           maxItems: 4
           items: { $ref: '#/components/schemas/PanelQueryRef' }
         vis: { $ref: '#/components/schemas/Vis' }
-    # One query of a multi-query panel (board spec v11, #204). An expression (T07 §4.14 v1) names
+    # One query of a multi-query panel (board spec v12, #204). An expression (T07 §4.14 v1) names
     # the panel's other refs, A / B, and runs in the panel's data language; legendFormat names the
     # ref's series (T22-018 rules).
     PanelQueryRef:
@@ -961,7 +961,10 @@ components:
         value: { type: number, format: double }
         state: { type: string, enum: [watch, degraded, failing] }
         label: { type: string, maxLength: 200 }
-    Legend: { type: object, additionalProperties: false, required: [mode], properties: { mode: { type: string, enum: [table, hidden] } } }
+    # Board spec v11, the legend-list version (#295): mode list, with an optional placement (bottom
+    # when absent) and value (last when absent); placement and value only with list
+    # (board.json.unknownKey otherwise). Server rules.
+    Legend: { type: object, additionalProperties: false, required: [mode], properties: { mode: { type: string, enum: [table, list, hidden] }, placement: { type: string, enum: [bottom, right] }, value: { type: string, enum: [last, none] } } }
     Author: { type: object, additionalProperties: false, required: [kind, name], properties: { kind: { type: string, enum: [local] }, name: { type: string } } }
     BoardSummary:
       type: object

@@ -1,5 +1,5 @@
 /**
- * The panel editor's queries (#204; SRF-030, T07 §4.14 v1, board spec v11): one query is today's
+ * The panel editor's queries (#204; SRF-030, T07 §4.14 v1, board spec v12): one query is today's
  * Query field. Add query and Add expression add refs B–D (the first free letter, at most four);
  * with two or more, each ref is a block with its letter, Move up, Move down and Remove, its Query
  * field (PromQL or LogQL, `Query B`) or Expression field (`Expression C`, a text such as `A / B`),
