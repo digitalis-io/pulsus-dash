@@ -95,12 +95,12 @@ describe('unit:log-filter', () => {
     if (wide === null || narrow === null) throw new Error('matcher');
     const index = new LineFilterIndex(wide);
     run(index, b);
-    const refined = LineFilterIndex.refine(index, narrow);
+    const refined = LineFilterIndex.refine(index, narrow, b);
     expect(refined.complete).toBe(true);
     expect(refined.ords).toEqual([0, 10, 20, 30, 40, 50, 60, 70, 80, 90]);
-    expect(LineFilterIndex.refine(index, lineMatcher('20 hit') ?? wide).ords).toEqual([20]);
+    expect(LineFilterIndex.refine(index, lineMatcher('20 hit') ?? wide, b).ords).toEqual([20]);
     // Not narrower: a new scan.
-    const other = LineFilterIndex.refine(index, lineMatcher('line 1') ?? wide);
+    const other = LineFilterIndex.refine(index, lineMatcher('line 1') ?? wide, b);
     expect(other.complete).toBe(false);
     expect(other.ords).toEqual([]);
   });
