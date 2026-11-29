@@ -332,6 +332,37 @@ export function showsPoints(mode: PointsMode, path: SeriesPath, pointSize: numbe
   return path.spanPx / (path.count - 1) >= 3 * pointSize + 4;
 }
 
+/**
+ * `showsPoints('auto', seriesPath(…), pointSize)` without building the path: the same count and
+ * span from one scan of the window's samples, so a dense series costs no allocation per frame.
+ */
+export function autoPointsShown(
+  ts: Float64Array,
+  vs: Float64Array,
+  w: TimeWindow,
+  plot: PlotRect,
+  pointSize: number,
+): boolean {
+  const len = Math.min(ts.length, vs.length);
+  if (columnCount(plot) === 0 || !(w.toMs > w.fromMs) || len === 0) return false;
+  const span = w.toMs - w.fromMs;
+  const linX = (t: number): number => plot.x + ((t - w.fromMs) / span) * plot.width;
+  const a = firstAt(ts.subarray(0, len), w.fromMs, false);
+  const b = firstAt(ts.subarray(0, len), w.toMs, true);
+  let count = 0;
+  let firstT = NaN;
+  let lastT = NaN;
+  for (let k = a; k < b; k++) {
+    if (!Number.isFinite(vs[k] ?? NaN)) continue;
+    const t = ts[k] ?? NaN;
+    count += 1;
+    if (Number.isNaN(firstT)) firstT = t;
+    lastT = t;
+  }
+  const spanPx = count > 1 ? linX(lastT) - linX(firstT) : 0;
+  return showsPoints('auto', { pieces: [], points: [], count, spanPx }, pointSize);
+}
+
 /** A bar, CSS px, clipped to the plot. */
 export interface BarRect {
   readonly x: number;

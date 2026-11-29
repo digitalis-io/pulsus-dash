@@ -7,6 +7,7 @@
  */
 import type { LineStyle, PlotRect, TimeWindow, ValueRange } from '../api';
 import {
+  autoPointsShown,
   barRects,
   dashRuns,
   dotCentres,
@@ -70,6 +71,11 @@ export function drawStyledSeries(
       ctx.fillRect(r.x, r.y, r.w, r.h);
     }
     return;
+  }
+  // Points over a plain line with `auto`: decide before building the path (a dense series, the
+  // common case, draws none).
+  if (!parts.strokes && d.draw === 'line' && d.points === 'auto') {
+    if (!autoPointsShown(s.ts, s.vs, w, plot, d.pointSize)) return;
   }
   const path = seriesPath(s.ts, s.vs, w, plot, domain);
   const colour = withAlpha(s.colour, s.alpha);

@@ -16,7 +16,8 @@ use dash_wire::Chunk;
 
 use crate::camera::{Camera, YRange, js_round};
 use crate::draw_style::{
-    DrawStyle, Parts, PointsMode, StyledSeries, replaces_stroke, style_shapes, width_of,
+    DrawStyle, Parts, PointsMode, StyledSeries, auto_points_shown, point_size_of, replaces_stroke,
+    style_shapes, width_of,
 };
 use crate::layer::{event_shapes, threshold_shapes, with_thresholds};
 use crate::reveal::{Phase, head_shapes, phase};
@@ -638,8 +639,25 @@ fn marks_item(
         .min(m.spec.max_series.min(MAX_LANES) as usize);
     let pal = series_palette(m.theme);
     let mut shapes = Vec::new();
+    // Points over a plain line with `auto`: decided before the times are gathered (a dense series,
+    // the common case, draws none and allocates nothing).
+    let auto_only = !parts.strokes
+        && m.spec.style.draw == DrawStyle::Line
+        && m.spec.style.points == PointsMode::Auto;
     for s in 0..shown {
         let n = (chunk.offsets[s + 1] - chunk.offsets[s]) as usize;
+        if auto_only
+            && !auto_points_shown(
+                n,
+                |k| chunk.t_ms(s, k),
+                chunk.series_values(s),
+                m.window,
+                m.plot,
+                point_size_of(&m.spec.style),
+            )
+        {
+            continue;
+        }
         let ts: Vec<f64> = (0..n).map(|k| chunk.t_ms(s, k)).collect();
         let base = stacked
             .and_then(|st| st.bases.get(s))

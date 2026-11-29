@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import type { SeriesFrame } from '../data/frames';
 import type { LineStyle } from '../engine/api';
 import {
+  autoPointsShown,
   barFloor,
   barRects,
   dashRuns,
@@ -161,6 +162,39 @@ describe('points (T27-001, S3)', () => {
     expect(showsPoints('auto', at(10), 5)).toBe(false);
     expect(showsPoints('always', at(10), 5)).toBe(true);
     expect(showsPoints('never', at(40), 5)).toBe(false);
+  });
+
+  it('the allocation-free check decides as the path does', () => {
+    const cases: [number[], number[]][] = [
+      [
+        [10, 50, 90],
+        [1, 2, 3],
+      ],
+      [
+        [10, 20, 30],
+        [1, NaN, 3],
+      ],
+      [
+        [-10, 50, 110],
+        [1, 2, 3],
+      ],
+      [
+        [10, 11, 12, 13],
+        [1, 2, 3, 4],
+      ],
+      [[50], [1]],
+      [
+        [10, 60],
+        [NaN, NaN],
+      ],
+    ];
+    for (const [t, v] of cases) {
+      const ts = f64(t);
+      const vs = f64(v);
+      expect(autoPointsShown(ts, vs, W, PLOT, 5), t.join()).toBe(
+        showsPoints('auto', seriesPath(ts, vs, W, PLOT, D), 5),
+      );
+    }
   });
 });
 

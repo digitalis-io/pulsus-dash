@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use dash_marks::desc::OverlayShape;
 use dash_scene::draw_style::{
-    BarAlign, BarStyle, Dash, DrawStyle, PointsMode, bar_rects, dash_runs, dot_centres,
-    lone_centres, series_path, shows_points,
+    BarAlign, BarStyle, Dash, DrawStyle, PointsMode, auto_points_shown, bar_rects, dash_runs,
+    dot_centres, lone_centres, series_path, shows_points,
 };
 use dash_scene::hover::{HoverAt, hover_at};
 use dash_scene::{
@@ -125,10 +125,24 @@ fn paths_dashes_dots_and_points_equal_the_fixture() {
             &pts(&r["lone"]),
             &format!("{name} lone"),
         );
+        let auto = r["autoPoints"].as_bool().unwrap_or(false);
         assert_eq!(
             shows_points(PointsMode::Auto, &p, 5.0),
-            r["autoPoints"].as_bool().unwrap_or(false),
+            auto,
             "{name} autoPoints"
+        );
+        // The allocation-free check decides the same.
+        assert_eq!(
+            auto_points_shown(
+                t.len(),
+                |k| t[k],
+                &v,
+                window_of(&r["window"]),
+                &plot_of(&r["plot"]),
+                5.0
+            ),
+            auto,
+            "{name} auto_points_shown"
         );
     }
 }

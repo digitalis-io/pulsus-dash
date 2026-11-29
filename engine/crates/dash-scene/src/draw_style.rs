@@ -385,6 +385,64 @@ pub fn shows_points(mode: PointsMode, path: &SeriesPath, point_size: f64) -> boo
     path.span_px / (path.count - 1) as f64 >= 3.0 * point_size + 4.0
 }
 
+/// TS `autoPointsShown`: `shows_points(Auto, series_path(…), point_size)` from one scan of the
+/// window's samples (`n` of them, the time of sample k `t_of(k)`), with no allocation.
+pub fn auto_points_shown(
+    n: usize,
+    t_of: impl Fn(usize) -> f64,
+    vs: &[f64],
+    w: Range64,
+    plot: &PlotRect,
+    point_size: f64,
+) -> bool {
+    let len = n.min(vs.len());
+    if column_count(plot) == 0
+        || w.hi.partial_cmp(&w.lo) != Some(std::cmp::Ordering::Greater)
+        || len == 0
+    {
+        return false;
+    }
+    let span = w.hi - w.lo;
+    let lin_x = |t: f64| plot.x + (t - w.lo) / span * plot.width;
+    let bound = |x: f64, after: bool| {
+        let (mut lo, mut hi) = (0, len);
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            let t = t_of(mid);
+            if if after { t <= x } else { t < x } {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        lo
+    };
+    let (a, b) = (bound(w.lo, false), bound(w.hi, true));
+    let (mut count, mut first_t, mut last_t) = (0usize, f64::NAN, f64::NAN);
+    for (k, v) in vs.iter().enumerate().take(b).skip(a) {
+        if !v.is_finite() {
+            continue;
+        }
+        let t = t_of(k);
+        count += 1;
+        if first_t.is_nan() {
+            first_t = t;
+        }
+        last_t = t;
+    }
+    let span_px = if count > 1 {
+        lin_x(last_t) - lin_x(first_t)
+    } else {
+        0.0
+    };
+    let path = SeriesPath {
+        count,
+        span_px,
+        ..SeriesPath::default()
+    };
+    shows_points(PointsMode::Auto, &path, point_size)
+}
+
 /// TS `BarRect`, CSS px.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BarRect {
