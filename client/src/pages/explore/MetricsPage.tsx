@@ -39,6 +39,7 @@ import { cx } from '../../kit/cx';
 import { ContextSummary } from '../../shell/ContextSummary';
 import { usePageTitle } from '../../shell/PageTitle';
 import { useShellRoute } from '../../shell/useShellRoute';
+import { useExploreFilters } from '../../state/useExploreFilters';
 import { useExploreParams } from '../../state/useExploreParams';
 import { useTimeContext } from '../../state/useTimeContext';
 import { autoVis, chooseVis, EXPLORE_VIS, type VisParam } from '../../vis/autovis';
@@ -46,14 +47,13 @@ import { barchartModel } from '../../vis/barchart';
 import { canIsolate, framePlan } from '../../vis/framePlan';
 import { panelUnits } from '../../vis/units';
 import styles from '../pages.module.css';
+import { ExploreFilters } from './ExploreFilters';
 import { QueryCard } from './QueryCard';
 import { QueryStatus, statusView } from './QueryStatus';
 import { ResultCard } from './ResultCard';
 
 const NO_META: PromMetadata['metrics'] = Object.freeze({});
 const NO_DIAGNOSTICS: readonly Diagnostic[] = Object.freeze([]);
-/** Explore applies no board filters (T25-010, until I3). */
-const NO_FILTERS = Object.freeze([]);
 
 export function MetricsPage() {
   usePageTitle(t('explore.metrics.title'));
@@ -62,6 +62,8 @@ export function MetricsPage() {
   const { tenant } = useShellRoute();
   const { window: win, dispatch, anchorMs, refreshEpoch } = useTimeContext();
   const { params, set } = useExploreParams();
+  // The board's label filters, which the server applies to every selector (#193, T25-010).
+  const exploreFilters = useExploreFilters();
   const q = params.q;
 
   const modules = useEditorModules();
@@ -92,6 +94,7 @@ export function MetricsPage() {
     window: win,
     anchorMs,
     epoch: refreshEpoch,
+    filters: exploreFilters.filters,
   });
 
   // The draft lives in a ref: typing re-renders nothing unless one of the flags below flips.
@@ -253,12 +256,13 @@ export function MetricsPage() {
   return (
     <InspectorHost
       surface="explore"
-      filters={NO_FILTERS}
+      filters={exploreFilters.filters}
       originKey={originKey}
       onEditQuery={onEditQuery}
     >
       <div className={cx(styles['page'])}>
         <ContextSummary />
+        <ExploreFilters state={exploreFilters} />
         <QueryCard
           modules={modules}
           tenant={tenant}

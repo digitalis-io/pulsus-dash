@@ -2,6 +2,7 @@
  * The pure parts of an Explore › Logs run (plan #66 Part C §3.8, §4.2, §4.3): the pager input,
  * the layout and what it keeps, the volume and metric frame plans, and the status line.
  */
+import type { LabelFilter } from '../api/types';
 import type { LogsResult, VolumeResult } from '../data/decode';
 import type { FrameData } from '../data/frames';
 import type { Diagnostic } from '../editor/lang/types';
@@ -35,6 +36,8 @@ export function pagerInput(a: {
   readonly window: { readonly fromMs: number; readonly toMs: number };
   readonly step: StepWidth | null;
   readonly dir: 'backward' | 'forward';
+  /** The label filters (#193); absent = none. */
+  readonly filters?: readonly LabelFilter[];
 }): LogPagerInput | null {
   const { q, step } = a;
   if (q.trim() === '' || overQueryLimit(q) || step === null) return null;
@@ -45,6 +48,7 @@ export function pagerInput(a: {
     toMs: a.window.toMs,
     widthPx: step.widthPx,
     direction: a.dir,
+    ...(a.filters === undefined || a.filters.length === 0 ? {} : { filters: a.filters }),
   };
 }
 

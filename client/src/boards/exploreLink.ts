@@ -3,7 +3,8 @@
  * text of its current key's own response (`planned.expanded`, before the rate rewrite): its board
  * variables and its `$__interval` / `$__rate_interval` at the panel's step, with the board's window.
  * Without that response there is no link. A LogQL panel links the server's substituted text of its
- * current answer to Explore › Logs (plan #67 §2), and has no link without one.
+ * current answer to Explore › Logs (plan #67 §2), and has no link without one. Both carry the
+ * board's label filters, which Explore applies (#193).
  */
 import type { DataPanelSpec, LabelFilter } from '../api/types';
 import type { VisKind } from '../engine/api';
@@ -36,8 +37,11 @@ export function exploreHrefFor(
   text: string,
   filters: readonly LabelFilter[] = [],
 ): string {
-  void filters;
-  const time = contextSearchString(search);
+  // The board's filters in URL order (`f` sorts before `q`, as `writeExploreParams` keeps it):
+  // Explore applies them (#193, T25-010).
+  const time =
+    contextSearchString(search) +
+    filters.map((f) => `&f=${encodeURIComponent(`${f.key}=${f.value}`)}`).join('');
   if (lang === 'logql') return `/t/${tenant}/explore/logs${time}&q=${encodeURIComponent(text)}`;
   const v = vis === 'auto' ? '' : `&vis=${vis}`;
   return `/t/${tenant}/explore/metrics${time}&q=${encodeURIComponent(text)}${v}`;

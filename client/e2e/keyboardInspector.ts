@@ -2,8 +2,9 @@
  * The Inspector's controls by keyboard (T25, #192), shared by L35 (a board) and L32 (Explore ›
  * Metrics). A drain cannot re-open the sheet (it is not an overlay, so a fresh entry of the route
  * has none), so every control of the sheet is operated here, each with what it does: the copies,
- * the disabled pivots and actions (nothing happens), Collapse and Expand, the Explore pivot (boards
- * only), Edit query, Close (focus returns to the opener) and the Esc ladder.
+ * the disabled pivots and actions (nothing happens), Collapse and Expand, the Label filter chip of
+ * the stub's `series` label (#193), the Explore pivot (boards only), Edit query, Close (focus
+ * returns to the opener) and the Esc ladder.
  */
 import { expect, type Locator } from '@playwright/test';
 import type { Script } from './keyboardScript.ts';
@@ -29,7 +30,6 @@ const DISABLED = [
   'link "Traces"',
   'link "Profiles"',
   'link "Entity"',
-  'link "Label filter"',
   'button "Pin"',
   'button "Create alert"',
   'button "Ask AI ✦"',
@@ -51,6 +51,12 @@ export async function inspectorSheet(s: Script, o: SheetSteps): Promise<void> {
     await expect(sheet).toBeVisible();
     expect(s.path()).toBe(path);
   }
+  // The stub's first series is {__name__="stub_metric", series="0"}: one Label filter chip, Explore
+  // on the same query with f=series=0 (T25 §4.3, #193).
+  await s.on('link "Filter Explore by series=0"');
+  await expect.poll(() => s.path()).toBe('/t/demo/explore/metrics');
+  expect(s.search()['f']).toBe('series=0');
+  await o.open();
   await s.on('button "Collapse Inspector"');
   await expect(sheet).toHaveAttribute('data-collapsed', '');
   await s.on('button "Expand Inspector"');

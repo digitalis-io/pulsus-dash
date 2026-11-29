@@ -36,19 +36,19 @@ import { useLogPager, useLogPagerState } from '../../logs/useLogPager';
 import { ContextSummary } from '../../shell/ContextSummary';
 import { usePageTitle } from '../../shell/PageTitle';
 import { useShellRoute } from '../../shell/useShellRoute';
+import { useExploreFilters } from '../../state/useExploreFilters';
 import { useLogsParams } from '../../state/useLogsParams';
 import { useTimeContext } from '../../state/useTimeContext';
 import pageStyles from '../pages.module.css';
 import styles from './Explore.module.css';
 import { LogsMetricCard } from './LogsMetricCard';
+import { ExploreFilters } from './ExploreFilters';
 import { LogsQueryCard } from './LogsQueryCard';
 import { LogsStreamCard } from './LogsStreamCard';
 import { LogsVolumeCard } from './LogsVolumeCard';
 import { QueryStatus } from './QueryStatus';
 
 const NO_DIAGNOSTICS: readonly Diagnostic[] = Object.freeze([]);
-/** Explore applies no board filters (T25-010, until I3). */
-const NO_FILTERS = Object.freeze([]);
 
 export function LogsPage() {
   usePageTitle(t('explore.logs.title'));
@@ -57,6 +57,8 @@ export function LogsPage() {
   const { tenant } = useShellRoute();
   const { window: win, dispatch, refreshEpoch } = useTimeContext();
   const { params, set } = useLogsParams();
+  // The board's label filters, which the server applies to every selector (#193, T25-010).
+  const exploreFilters = useExploreFilters();
   const { q, dir, wrap } = params;
 
   const modules = useLogqlModules();
@@ -72,8 +74,9 @@ export function LogsPage() {
 
   const [runSeq, setRunSeq] = useState(0);
   const input = useMemo(
-    () => pagerInput({ tenant, q, window: win, step: runStep, dir }),
-    [tenant, q, win, runStep, dir],
+    () =>
+      pagerInput({ tenant, q, window: win, step: runStep, dir, filters: exploreFilters.filters }),
+    [tenant, q, win, runStep, dir, exploreFilters.filters],
   );
   const pager = useLogPager(input, api, `${String(refreshEpoch)}.${String(runSeq)}`);
   const state = useLogPagerState(pager);
@@ -83,6 +86,7 @@ export function LogsPage() {
     window: win,
     step: runStep,
     enabled: q.trim() !== '' && urlRefusal === null && runStep !== null,
+    filters: exploreFilters.filters,
   });
 
   // The last first-page answer of this tenant (§4.2), kept while rendering: a tenant switch never
@@ -204,12 +208,13 @@ export function LogsPage() {
   return (
     <InspectorHost
       surface="explore"
-      filters={NO_FILTERS}
+      filters={exploreFilters.filters}
       originKey={originKey}
       onEditQuery={onEditQuery}
     >
       <div className={cx(pageStyles['page'])}>
         <ContextSummary />
+        <ExploreFilters state={exploreFilters} />
         <LogsQueryCard
           modules={modules}
           q={q}

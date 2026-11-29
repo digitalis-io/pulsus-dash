@@ -7,6 +7,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 import { useApi } from '../app/providers';
+import type { LabelFilter } from '../api/types';
 import type { VolumeResult } from '../data/decode';
 import type { StepWidth } from './stepWidth';
 
@@ -16,9 +17,13 @@ export function logsVolumeKey(
   q: string,
   w: { readonly fromMs: number; readonly toMs: number },
   stepMs: number,
+  filters = '[]',
 ): readonly unknown[] {
-  return ['data', 'logs', 'volume', tenant, q, w.fromMs, w.toMs, stepMs];
+  const k = ['data', 'logs', 'volume', tenant, q, w.fromMs, w.toMs, stepMs];
+  return filters === '[]' ? k : [...k, filters];
 }
+
+const NO_FILTERS: readonly LabelFilter[] = Object.freeze([]);
 
 export interface LogsVolume {
   /** The last success of this tenant (D-RUN); null when `q` is ''. */
@@ -46,18 +51,22 @@ export function useLogsVolume(a: {
   readonly step: StepWidth | null;
   /** q not blank, no refusal, step known. */
   readonly enabled: boolean;
+  /** The label filters (#193); absent = none. */
+  readonly filters?: readonly LabelFilter[];
 }): LogsVolume {
   const api = useApi();
   const queryClient = useQueryClient();
   const { tenant, q, step } = a;
   const { fromMs, toMs } = a.window;
   const stepMs = step?.stepMs ?? null;
+  const filters = a.filters ?? NO_FILTERS;
+  const fJson = JSON.stringify(filters.map((f) => [f.key, f.value]));
   const key = useMemo(
     () =>
       stepMs === null
         ? ['data', 'logs', 'volume', tenant, q, null]
-        : logsVolumeKey(tenant, q, { fromMs, toMs }, stepMs),
-    [tenant, q, fromMs, toMs, stepMs],
+        : logsVolumeKey(tenant, q, { fromMs, toMs }, stepMs, fJson),
+    [tenant, q, fromMs, toMs, stepMs, fJson],
   );
 
   const query = useQuery({
@@ -70,7 +79,17 @@ export function useLogsVolume(a: {
     // `step` is part of the key through `stepMs`; its width changes only with the step.
     queryFn: ({ signal }): Promise<VolumeResult> => {
       if (step === null) throw new Error('logs volume: a run without its step');
-      return api.queryVolume(tenant, { query: q, fromMs, toMs, widthPx: step.widthPx }, signal);
+      return api.queryVolume(
+        tenant,
+        {
+          query: q,
+          fromMs,
+          toMs,
+          widthPx: step.widthPx,
+          ...(filters.length === 0 ? {} : { filters }),
+        },
+        signal,
+      );
     },
   });
 

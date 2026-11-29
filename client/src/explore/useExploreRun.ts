@@ -22,6 +22,7 @@ import { useRangeStore } from '../data/useRangeStore';
 import { chunkable, planRangeView } from '../boards/rangeView';
 import { StoreBypass, type Assembled } from '../data/rangeStore';
 import type { PlannedQuery } from '../data/decode';
+import type { LabelFilter } from '../api/types';
 import type { QueryLanguage } from '../editor/lang/types';
 import { fromInstant, fromRange, type ExploreResult } from '../vis/autovis';
 import type { FramePlan } from '../vis/framePlan';
@@ -77,6 +78,8 @@ export interface RunInput {
   /** The clock anchor and the refresh epoch of the window (the range store's freshness, #304). */
   readonly anchorMs?: number;
   readonly epoch?: number;
+  /** The label filters the server adds to every selector (#193); absent = none. */
+  readonly filters?: readonly LabelFilter[];
 }
 
 /** True when the language (or `degraded`) and the step are known: the inputs of a run. */
@@ -105,7 +108,10 @@ export function refusalOf(text: string): 'queryTooLarge' | null {
   return overQueryLimit(text) ? 'queryTooLarge' : null;
 }
 
-/** `['data', 'explore', tenant, q, kind, rate, fromMs, toMs, step]`. */
+/**
+ * `['data', 'explore', tenant, q, kind, rate, fromMs, toMs, step]`, then the filters' JSON when
+ * there are any (#193).
+ */
 export function exploreRunKey(
   tenant: string,
   q: string,
@@ -113,9 +119,17 @@ export function exploreRunKey(
   rate: boolean,
   w: { readonly fromMs: number; readonly toMs: number },
   stepMs: number,
+  filters = '[]',
 ): readonly unknown[] {
-  return ['data', 'explore', tenant, q, kind, rate, w.fromMs, w.toMs, stepMs];
+  const k = ['data', 'explore', tenant, q, kind, rate, w.fromMs, w.toMs, stepMs];
+  return filters === '[]' ? k : [...k, filters];
 }
+
+const NO_FILTERS: readonly LabelFilter[] = Object.freeze([]);
+
+/** JSON of the `[key, value]` pairs. */
+const filtersJson = (f: readonly LabelFilter[]): string =>
+  JSON.stringify(f.map((x) => [x.key, x.value]));
 
 function isAbort(e: unknown): boolean {
   return e instanceof DOMException && e.name === 'AbortError';
@@ -132,6 +146,8 @@ export function useExploreRun(a: RunInput): ExploreRun {
   const { tenant, q, inputs } = a;
   const { fromMs, toMs } = a.window;
   const { lang, degraded, stepMs, rate } = inputs;
+  const filters = a.filters ?? NO_FILTERS;
+  const fJson = filtersJson(filters);
   const kind = useMemo(() => runKind(q, lang, degraded), [q, lang, degraded]);
   const refusal = useMemo(() => refusalOf(q), [q]);
   const widthRef = useRef(a.widthPx);
@@ -143,8 +159,8 @@ export function useExploreRun(a: RunInput): ExploreRun {
     () =>
       kind === null || stepMs === null
         ? ['data', 'explore', tenant, q, null]
-        : exploreRunKey(tenant, q, kind, rate, { fromMs, toMs }, stepMs),
-    [tenant, q, kind, rate, fromMs, toMs, stepMs],
+        : exploreRunKey(tenant, q, kind, rate, { fromMs, toMs }, stepMs, fJson),
+    [tenant, q, kind, rate, fromMs, toMs, stepMs, fJson],
   );
 
   // The range run through the page's range store (#304 Part B §2), with Part A's eligibility;
@@ -177,6 +193,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
             scope,
             text: q,
             vars: '[]',
+            ...(fJson === '[]' ? {} : { filters: fJson }),
             rate,
             line: true,
             window: { fromMs, toMs },
@@ -185,7 +202,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
             anchorMs,
           })
         : null,
-    [store, kind, stepMs, q, widthPx, tenant, scope, rate, fromMs, toMs, epoch, anchorMs],
+    [store, kind, stepMs, q, widthPx, tenant, scope, rate, fromMs, toMs, epoch, anchorMs, fJson],
   );
   const bypassed = useSyncExternalStore(
     (cb) => store.subscribe(planned?.idKey ?? '', cb),
@@ -246,7 +263,16 @@ export function useExploreRun(a: RunInput): ExploreRun {
         const r = await store.scheduler.exec(signal, (sig, priority) =>
           api.queryRange(
             tenant,
-            { query: q, fromMs, toMs, widthPx: widthRef.current ?? 0, rate, stepMs, priority },
+            {
+              query: q,
+              fromMs,
+              toMs,
+              widthPx: widthRef.current ?? 0,
+              rate,
+              stepMs,
+              priority,
+              ...(filters.length === 0 ? {} : { filters }),
+            },
             sig,
           ),
         );
@@ -255,7 +281,11 @@ export function useExploreRun(a: RunInput): ExploreRun {
         }
         return done(r.planned, fromRange(r));
       }
-      const r = await api.queryInstant(tenant, { query: q, atMs: toMs, stepMs }, signal);
+      const r = await api.queryInstant(
+        tenant,
+        { query: q, atMs: toMs, stepMs, ...(filters.length === 0 ? {} : { filters }) },
+        signal,
+      );
       return done(r.planned, fromInstant(r));
     },
   });

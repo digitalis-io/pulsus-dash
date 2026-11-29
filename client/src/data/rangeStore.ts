@@ -39,6 +39,8 @@ export interface RangeIdentity {
   readonly scope: string;
   readonly text: string;
   readonly vars: string;
+  /** JSON of the label filters' `[key, value]` pairs (#193); absent or `[]` = none. */
+  readonly filters?: string;
   readonly rate: boolean;
   /** The window the range macros see; null unless the text uses one. */
   readonly rangeMs: number | null;
@@ -155,13 +157,41 @@ export interface StoreDeps {
   };
 }
 
+/** The filters member of a key: none without filters, so an unfiltered key is unchanged (#193). */
+const filtersPart = (id: RangeIdentity): string[] =>
+  id.filters === undefined || id.filters === '[]' ? [] : [id.filters];
+
 export function identityKey(id: RangeIdentity): string {
-  return JSON.stringify([id.tenant, id.scope, id.text, id.vars, id.rate, id.rangeMs, id.stepMs]);
+  return JSON.stringify([
+    id.tenant,
+    id.scope,
+    id.text,
+    id.vars,
+    id.rate,
+    id.rangeMs,
+    id.stepMs,
+    ...filtersPart(id),
+  ]);
 }
 
 /** `idKey` without `stepMs`: every step of one query shares a family (Part B §3.1). */
 export function familyKey(id: RangeIdentity): string {
-  return JSON.stringify([id.tenant, id.scope, id.text, id.vars, id.rate, id.rangeMs]);
+  return JSON.stringify([
+    id.tenant,
+    id.scope,
+    id.text,
+    id.vars,
+    id.rate,
+    id.rangeMs,
+    ...filtersPart(id),
+  ]);
+}
+
+/** The request's filters of `id` (#193); no member with none. */
+function filtersMember(id: RangeIdentity): { filters?: { key: string; value: string }[] } {
+  if (id.filters === undefined || id.filters === '[]') return {};
+  const pairs = JSON.parse(id.filters) as [string, string][];
+  return { filters: pairs.map(([key, value]) => ({ key, value })) };
 }
 
 interface Segment {
@@ -626,6 +656,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
               toMs: bucketLastMs(r.k1 - 1, id.stepMs),
               widthPx: Math.min(10_000, Math.max(1, Math.round(v.widthPx))),
               vars: Object.fromEntries(JSON.parse(id.vars) as [string, string][]),
+              ...filtersMember(id),
               rate: id.rate,
               stepMs: id.stepMs,
               ...(id.rangeMs === null ? {} : { rangeMs: id.rangeMs }),

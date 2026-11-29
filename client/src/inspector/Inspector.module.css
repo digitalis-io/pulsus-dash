@@ -574,6 +574,24 @@
   color: var(--text-muted);
 }
 
+/* The Label filter group (#193): its name over the pair chips, each pair `key=` muted. */
+.groupLabel {
+  margin: 0 0 var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.pair {
+  min-width: 0;
+  max-width: calc(var(--space-12) * 4);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pairKey {
+  color: var(--text-muted);
+}
+
 .context,
 .reason {
   margin: var(--space-1) 0 0;

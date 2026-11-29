@@ -799,7 +799,9 @@ const DataPanelFrame = forwardRef<
   const health = panelHealth(view);
   useReportHealth(panel.id, health === 'failing');
   const g = panel.grid;
-  const explore = exploreHref(tenant, panel, search, run.expanded);
+  // The board's label filters ride along: Explore applies them (#193).
+  const boardFilters = useContext(BoardFiltersContext)?.filters ?? NO_FILTERS;
+  const explore = exploreHref(tenant, panel, search, run.expanded, boardFilters);
   // The Inspector's origin (T25 §5), memoised on its fields so the chart's props stay stable.
   const lang = panel.query.lang;
   const expanded = run.expanded;
