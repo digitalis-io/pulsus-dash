@@ -162,6 +162,9 @@ export interface Sources {
   themeColours: (t: string) => unknown;
   hash01: (...ints: number[]) => number;
   galleryEntries: (w: Window, seed?: number) => Entry[];
+  stackedOf: (s: readonly Series[], style: unknown) => { series: readonly Series[] };
+  styleOf: (spec: unknown) => unknown;
+  axisUnitOf: (spec: unknown) => Unit;
   font: { size: { xs: number }; advance: { mono: number } };
   InputRing: new (
     memory: { buffer: SharedArrayBuffer },
@@ -232,6 +235,7 @@ async function load(): Promise<Sources> {
       'engine/canvas2d/palette.ts',
       'dev/synth.ts',
       'dev/gallery.ts',
+      'vis/style.ts',
       'styles/tokens.ts',
       'engine/wasm/ring.ts',
       'engine/canvas2d/pick.ts',

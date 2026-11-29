@@ -277,7 +277,10 @@ fn stack_cached(
         return None;
     };
     let st = spec.style.stack.as_ref()?;
-    if let Some(c) = cache.as_ref().filter(|c| c.source == data.id && c.style == *st) {
+    if let Some(c) = cache
+        .as_ref()
+        .filter(|c| c.source == data.id && c.style == *st)
+    {
         return Some(c.clone());
     }
     let shown = data.series.len().min(spec.max_series as usize);
