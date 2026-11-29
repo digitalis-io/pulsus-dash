@@ -110,6 +110,8 @@ describe('unit:log-stream-dedupe', () => {
       expect(badge?.previousElementSibling?.textContent).toMatch(/^2026-01-01 /);
     }
     expect(footer()).toBe('3 duplicate lines hidden');
+    // Busy while a stage scans; done here.
+    expect(derived()?.querySelector('[role="list"]')).toHaveAttribute('aria-busy', 'false');
     await waitFor(() => {
       expect(live()).toBe('7 rows for 10 loaded lines');
     });

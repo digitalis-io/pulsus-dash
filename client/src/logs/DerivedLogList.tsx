@@ -78,7 +78,7 @@ export interface DerivedLogListProps {
   readonly state: LogPagerState;
   /** The shown rows; null until the first slice of every active stage is published. */
   readonly seq: ShownSequence | null;
-  /** Changes whenever the rows change (the stages' published versions). */
+  /** Changes whenever the rows change (the stages' published versions): a new render. */
   readonly version: string;
   /** The stages and their scan, for the footer's notes (`capped` is the list's own). */
   readonly stages: Omit<DerivedState, 'capped'>;
@@ -172,7 +172,6 @@ export function DerivedLogList(props: DerivedLogListProps): JSX.Element {
     pager,
     state,
     seq: seqOrNull,
-    version,
     stages,
     dedupe,
     resetKey,
@@ -217,13 +216,13 @@ export function DerivedLogList(props: DerivedLogListProps): JSX.Element {
       const tree = expand.isOpen(o) ? treeExtraPx(expand, pager, buffer.rowAt(o)) : 0;
       return ROW_PX * buffer.lineRowsAt(o, wrap, prettify, perLine) + tree;
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `version` stands for the rows
-    [shown, wrap, prettify, buffer, seq, version, perLine, expand, pager],
+    // `seq` keeps its identity while rows are only appended (`DedupeIndex.view`): the rows laid
+    // out stay, and only the added ones are measured.
+    [shown, wrap, prettify, buffer, seq, perLine, expand, pager],
   );
   const getItemKey = useCallback(
     (i: number): number | string => (i >= shown ? 'footer' : seq.ordAt(i)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `version` stands for the rows
-    [shown, seq, version],
+    [shown, seq],
   );
 
   // eslint-disable-next-line react-hooks/incompatible-library -- the build has no React Compiler; nothing memoises the virtualiser's functions
@@ -534,7 +533,14 @@ export function DerivedLogList(props: DerivedLogListProps): JSX.Element {
       tabIndex={0}
       onKeyDown={onScrollerKey}
     >
-      <div ref={listRef} className={cx(styles['list'])} role="list" aria-label={label}>
+      <div
+        ref={listRef}
+        className={cx(styles['list'])}
+        role="list"
+        aria-label={label}
+        // A stage still scanning: the rows are not final yet (the footer says so).
+        aria-busy={!complete}
+      >
         {rows}
       </div>
     </div>

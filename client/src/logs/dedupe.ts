@@ -398,29 +398,43 @@ export class DedupeIndex {
     return sameLine(this.mode, buffer.lineAt(a) ?? '', buffer.lineAt(b) ?? '');
   }
 
-  /** The groups as a sequence: each group's first row, with the lines it represents. */
+  /** `view()` while the group arrays are the same: appends keep it, so a list keyed by it does
+   *  not lay out every row again on each published step. */
+  private viewOf: { starts: number[]; held: boolean; seq: ShownSequence } | null = null;
+
+  /** The groups as a sequence: each group's first row, with the lines it represents. The same
+   *  object while groups are only appended or extended (its `length` follows them). */
   view(): ShownSequence {
     const starts = this.starts;
-    const counts = this.counts;
-    const countAt = (g: number): number => counts[g] ?? 1;
-    const input = this.input;
-    if (this.held || input === null) {
-      return {
-        length: starts.length,
-        ordAt: (g) => starts[g] ?? -1,
-        hitAt: HIT,
-        gapBefore: NO_GAP,
-        countAt,
-        source: starts,
-      };
-    }
-    return {
-      length: starts.length,
-      ordAt: (g) => input.ordAt(starts[g] ?? -1),
-      hitAt: (g) => input.hitAt(starts[g] ?? -1),
-      gapBefore: (g) => input.gapBefore(starts[g] ?? -1),
-      countAt,
-      source: starts,
-    };
+    const held = this.held || this.input === null;
+    const hit = this.viewOf;
+    if (hit !== null && hit.starts === starts && hit.held === held) return hit.seq;
+    // Read through `this`: the arrays are replaced only with a new view, the input on every step.
+    const counts = (): number[] => this.counts;
+    const countAt = (g: number): number => counts()[g] ?? 1;
+    const inputRow = (g: number): number => starts[g] ?? -1;
+    const seq: ShownSequence = held
+      ? {
+          get length() {
+            return starts.length;
+          },
+          ordAt: (g) => starts[g] ?? -1,
+          hitAt: HIT,
+          gapBefore: NO_GAP,
+          countAt,
+          source: starts,
+        }
+      : {
+          get length() {
+            return starts.length;
+          },
+          ordAt: (g) => this.input?.ordAt(inputRow(g)) ?? -1,
+          hitAt: (g) => this.input?.hitAt(inputRow(g)) ?? true,
+          gapBefore: (g) => this.input?.gapBefore(inputRow(g)) ?? 0,
+          countAt,
+          source: starts,
+        };
+    this.viewOf = { starts, held, seq };
+    return seq;
   }
 }
