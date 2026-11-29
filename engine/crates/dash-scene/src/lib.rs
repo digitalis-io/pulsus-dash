@@ -4,6 +4,7 @@
 pub mod area;
 mod build;
 pub mod camera;
+pub mod draw_style;
 pub mod hover;
 pub mod layer;
 pub mod reveal;

@@ -319,6 +319,12 @@ export function layerRows(
     fromGallery('line-stacked'),
     fromGallery('line-percent'),
     fromGallery('line-breach'),
+    // #406 (T27-001, T27-005): the draw styles.
+    fromGallery('line-styles'),
+    fromGallery('line-dots'),
+    fromGallery('line-points'),
+    fromGallery('line-bars'),
+    fromGallery('line-negative'),
     {
       id: 'thresholds-mixed',
       // Above, below and inside the data, a NaN (null on the wire), and 10 lines (8 kept: the 9th

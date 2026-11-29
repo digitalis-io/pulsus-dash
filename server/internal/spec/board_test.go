@@ -185,8 +185,16 @@ func TestUpcasterAcceptsV1Unchanged(t *testing.T) {
 			if got, want := canon(t, b20), canon(t, raw); !bytes.Equal(got, want) {
 				t.Errorf("DecodeBoard(raw, 20) = %s, want %s", got, want)
 			}
-			if _, err := DecodeBoard(raw, 21); !errors.Is(err, ErrSchemaTooNew) {
-				t.Errorf("DecodeBoard(raw, 21) = %v, want ErrSchemaTooNew", err)
+			// Version 22 adds a line's draw style, the draw-style version (#406): the identity again.
+			b22, err := DecodeBoard(raw, 22)
+			if err != nil {
+				t.Fatalf("DecodeBoard(raw, 22): %v", err)
+			}
+			if got, want := canon(t, b22), canon(t, raw); !bytes.Equal(got, want) {
+				t.Errorf("DecodeBoard(raw, 22) = %s, want %s", got, want)
+			}
+			if _, err := DecodeBoard(raw, 23); !errors.Is(err, ErrSchemaTooNew) {
+				t.Errorf("DecodeBoard(raw, 23) = %v, want ErrSchemaTooNew", err)
 			}
 			if _, err := DecodeBoard(raw, 0); !errors.Is(err, ErrSchemaVersion) {
 				t.Errorf("DecodeBoard(raw, 0) = %v, want ErrSchemaVersion", err)
@@ -233,8 +241,8 @@ func TestDecodeBoardUpTo(t *testing.T) {
 	if got, want := canon(t, b), canon(t, raw); !bytes.Equal(got, want) {
 		t.Errorf("DecodeBoardUpTo(raw, 2, 2) = %s, want %s", got, want)
 	}
-	if BoardSchemaVersion != 20 {
-		t.Errorf("BoardSchemaVersion = %d, want 20", BoardSchemaVersion)
+	if BoardSchemaVersion != 22 {
+		t.Errorf("BoardSchemaVersion = %d, want 22", BoardSchemaVersion)
 	}
 }
 
@@ -1098,9 +1106,6 @@ const v20CanonicalSHA256 = "dfff754ad756f4fb437a12c6cf9334df0ae7e57fe278038d47b6
 // option is fillOpacity, for itest:board-spec-old-binary. It is valid and readable by this version
 // only, round-trips canonically, and v15 upcasts unchanged.
 func TestV20StyleFixture(t *testing.T) {
-	if BoardSchemaVersion != 20 {
-		t.Errorf("BoardSchemaVersion = %d, want 20", BoardSchemaVersion)
-	}
 	raw := fixture(t, "v20-style.json")
 	b, err := ParseNewBoard(raw)
 	if err != nil {
@@ -1139,5 +1144,62 @@ func TestV20StyleFixture(t *testing.T) {
 	}
 	if _, err := DecodeBoardUpTo(raw, 20, 15); !errors.Is(err, ErrSchemaTooNew) {
 		t.Errorf("DecodeBoardUpTo(v20, 20, 15) = %v, want ErrSchemaTooNew", err)
+	}
+}
+
+// v22CanonicalSHA256 is the SHA-256 of v22-draw-style.json's canonical form; boards/spec.test.ts
+// holds the same value, so the two canonical forms are byte-equal.
+const v22CanonicalSHA256 = "abb14195d74c1e78e586813cc4818d9c6224276380e99af69d47b5ec1b84bc78"
+
+// unit:board-spec-style (#406; T27 §6, T11-016): board spec v22, the draw-style version (21 is held
+// by work in flight). The fixture holds a dashed line with its points, a dotted line, stacked bars
+// after their samples and negated points; its first panel's first option is drawStyle, for
+// itest:board-spec-old-binary. It is valid and readable by this version only, round-trips
+// canonically, and v20 upcasts unchanged.
+func TestV22DrawStyleFixture(t *testing.T) {
+	if BoardSchemaVersion != 22 {
+		t.Errorf("BoardSchemaVersion = %d, want 22", BoardSchemaVersion)
+	}
+	raw := fixture(t, "v22-draw-style.json")
+	b, err := ParseNewBoard(raw)
+	if err != nil {
+		t.Fatalf("ParseNewBoard: %v", err)
+	}
+	c := canon(t, b)
+	if want := canon(t, raw); !bytes.Equal(c, want) {
+		t.Errorf("Canonical(board) = %s\nwant Canonical(raw) = %s", c, want)
+	}
+	h := ContentHash(c)
+	if got := hex.EncodeToString(h[:]); got != v22CanonicalSHA256 {
+		t.Errorf("ContentHash = %s, want %s", got, v22CanonicalSHA256)
+	}
+	again, err := ParseBoard(c)
+	if err != nil {
+		t.Fatalf("ParseBoard(canonical): %v", err)
+	}
+	if !reflect.DeepEqual(again, b) {
+		t.Errorf("ParseBoard(Canonical(board)) = %+v, want %+v", again, b)
+	}
+	o := b.Panels[0].Vis.Options
+	if o == nil || o.LineStyle == nil || *o.LineStyle != "dash" || !reflect.DeepEqual(o.Dash, []float64{6, 3}) {
+		t.Fatalf("panel 0 options = %+v, want lineStyle dash and dash [6, 3]", o)
+	}
+	if o4 := b.Panels[3].Vis.Options; o4 == nil || o4.Transform == nil || *o4.Transform != "negativeY" {
+		t.Fatalf("panel 3 options = %+v, want transform negativeY", o4)
+	}
+	v20 := fixture(t, "v20-style.json")
+	up, err := DecodeBoardUpTo(v20, 20, 22)
+	if err != nil {
+		t.Fatalf("DecodeBoardUpTo(v20-style, 20, 22): %v", err)
+	}
+	parsed20, err := ParseBoard(v20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := canon(t, up), canon(t, parsed20); !bytes.Equal(got, want) {
+		t.Errorf("DecodeBoardUpTo(v20-style, 20, 22) = %s, want %s", got, want)
+	}
+	if _, err := DecodeBoardUpTo(raw, 22, 20); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoardUpTo(v22, 22, 20) = %v, want ErrSchemaTooNew", err)
 	}
 }

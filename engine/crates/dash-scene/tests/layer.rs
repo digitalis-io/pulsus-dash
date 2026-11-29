@@ -272,6 +272,7 @@ fn build_layer_items() {
                 MarkItem::Line { .. } => "Line",
                 MarkItem::Overlay { .. } => "Overlay",
                 MarkItem::Fill { .. } => "Fill",
+                MarkItem::Marks { .. } => "Marks",
             })
             .collect()
     };

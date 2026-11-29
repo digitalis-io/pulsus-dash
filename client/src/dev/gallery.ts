@@ -23,7 +23,12 @@ export type GalleryId =
   | 'line-fill'
   | 'line-stacked'
   | 'line-percent'
-  | 'line-breach';
+  | 'line-breach'
+  | 'line-styles'
+  | 'line-dots'
+  | 'line-points'
+  | 'line-bars'
+  | 'line-negative';
 export interface GalleryEntry {
   readonly id: GalleryId;
   readonly spec: VisSpec;
@@ -357,6 +362,62 @@ export function galleryEntries(w: TimeWindow, seed?: number): GalleryEntry[] {
         style: { fill: { opacity: 40, gradient: 'scheme' }, stack: null },
       },
       data: lines(22, 1, 240, 'node_cpu_utilisation', 0.78, 0.2),
+    },
+    // #406 (T27-001, T27-005): the draw styles.
+    {
+      id: 'line-styles',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineStyles'),
+        unit: { kind: 'time', base: 'ms' },
+        style: { fill: 'auto', stack: null, width: 2, dash: [8, 4], points: 'always' },
+      },
+      data: lines(23, 2, 24, 'checkout_latency_ms', 180, 60),
+    },
+    {
+      id: 'line-dots',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineDots'),
+        unit: { kind: 'suffix', suffix: 'rps' },
+        style: { fill: 'auto', stack: null, width: 2, dash: 'dot' },
+      },
+      data: lines(24, 2, 240, 'http_requests_baseline', 600, 150),
+    },
+    {
+      id: 'line-points',
+      spec: {
+        kind: 'line',
+        title: t('gallery.linePoints'),
+        unit: { kind: 'time', base: 'ms' },
+        style: { fill: 'auto', stack: null, draw: 'points', pointSize: 4 },
+      },
+      data: lines(25, 3, 60, 'gc_pause_ms', 40, 25),
+    },
+    {
+      id: 'line-bars',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineBars'),
+        unit: { kind: 'suffix', suffix: 'req' },
+        style: {
+          fill: { opacity: 85, gradient: 'none' },
+          stack: { mode: 'normal', group: 'A' },
+          draw: 'bars',
+          bar: { width: 0.8, align: 'centre' },
+        },
+      },
+      data: lines(26, 2, 30, 'http_requests_per_2m', 900, 300),
+    },
+    {
+      id: 'line-negative',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineNegative'),
+        unit: { kind: 'bytes', perSecond: true },
+        style: { fill: { opacity: 30, gradient: 'opacity' }, stack: null, negateY: true },
+      },
+      data: lines(27, 1, 240, 'node_network_transmit_bytes', 4e6, 2e6),
     },
   ];
 }

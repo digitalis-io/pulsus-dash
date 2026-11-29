@@ -38,6 +38,13 @@ impl From<&OverlayShape> for ShapeInst {
                 kind: 1.0,
                 pad: [0.0; 3],
             },
+            // Stub (#406): not drawn yet.
+            OverlayShape::Segment { colour, .. } => Self {
+                geom: [0.0; 4],
+                colour: colour.to_f32(),
+                kind: 0.0,
+                pad: [0.0; 3],
+            },
         }
     }
 }

@@ -18,6 +18,7 @@ describe('unit:engine-fixtures', () => {
       'pow.json',
       'selection.json',
       'style-bands.json',
+      'style-draw.json',
       'style-stack.json',
       'summary.json',
       'synth.json',

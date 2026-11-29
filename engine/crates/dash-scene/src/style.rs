@@ -83,13 +83,28 @@ pub struct StackStyle {
     pub group: String,
 }
 
-/// TS `LineStyle` (T27 §5): the I-1 members, fill and stack.
+/// TS `LineStyle` (T27 §5): the I-1 members, fill and stack; stub draw members (#406).
 #[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LineStyle {
     #[serde(default)]
     pub fill: Fill,
     #[serde(default)]
     pub stack: Option<StackStyle>,
+    #[serde(default)]
+    pub draw: crate::draw_style::DrawStyle,
+    #[serde(default)]
+    pub width: Option<f64>,
+    #[serde(default)]
+    pub dash: crate::draw_style::Dash,
+    #[serde(default)]
+    pub points: crate::draw_style::PointsMode,
+    #[serde(default)]
+    pub point_size: Option<f64>,
+    #[serde(default)]
+    pub negate_y: bool,
+    #[serde(default)]
+    pub bar: crate::draw_style::BarStyle,
 }
 
 /// Which way thresholds are worse (the `scheme` fill's steps).

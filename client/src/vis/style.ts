@@ -17,6 +17,9 @@ export const DEFAULT_STACK_GROUP = 'A';
 /** The style of a panel with no style option: the ADR-0036 picture, no stack. */
 export const AUTO_STYLE: LineStyle = Object.freeze({ fill: 'auto', stack: null });
 
+/** Stub (#406): the board style. */
+export const BOARD_STYLE: LineStyle = AUTO_STYLE;
+
 /** The fill of the options (T27-003): absent `fillOpacity` = auto; `gradientMode` absent = none. */
 function fillOf(o: VisOptions | undefined): FillStyle {
   if (o?.fillOpacity === undefined) return 'auto';

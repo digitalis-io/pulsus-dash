@@ -66,14 +66,44 @@ export interface StackStyle {
   readonly group: string;
 }
 
+/** How a series is drawn (T27-001): a stroke, one bar per sample, or points only. */
+export type DrawStyle = 'line' | 'bars' | 'points';
+
+/** A stroke's pattern (T27-001): `[on, off]` CSS px dashes, `'dot'` round dots, null solid. */
+export type DashStyle = readonly [number, number] | 'dot' | null;
+
+/** When a line draws its points (T27-001). */
+export type PointsMode = 'auto' | 'always' | 'never';
+
+/** The bars draw style's bar (T27-001): `width` of the step (0.1–1), aligned to the sample time. */
+export interface BarStyle {
+  readonly width: number;
+  readonly align: 'before' | 'centre' | 'after';
+}
+
 /**
  * The resolved style of a line's series (T27 §5, ADR-0043): the fill and the stack of T27 I-1
- * (#405). The draw style, interpolation, width, dash, points, nulls, negative-Y, bars and axis
- * members join with #406–#408.
+ * (#405); the draw style, width, dash, points, negative-Y and bar of T27 I-2 (#406). The draw
+ * members are optional on the seam: absent is today's picture (a solid `chart-line` stroke, no
+ * points, no transform). Interpolation, nulls and the axis join with #407 and #408.
  */
 export interface LineStyle {
   readonly fill: FillStyle;
   readonly stack: StackStyle | null;
+  /** Absent = `line`. */
+  readonly draw?: DrawStyle;
+  /** CSS px, 0–10 (0 draws no stroke); absent = the `chart-line` token. */
+  readonly width?: number;
+  /** Absent = solid. */
+  readonly dash?: DashStyle;
+  /** Absent = `never` (a board panel resolves its default, `auto`). */
+  readonly points?: PointsMode;
+  /** The points' diameter, CSS px (1–40); absent = 5. */
+  readonly pointSize?: number;
+  /** Draw −v (T27-005); hover, legend, table and CSV keep v. Absent = false. */
+  readonly negateY?: boolean;
+  /** Absent = 0.8 of the step, centred. */
+  readonly bar?: BarStyle;
 }
 
 /**

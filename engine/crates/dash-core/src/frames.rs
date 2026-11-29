@@ -329,7 +329,10 @@ pub fn series_of(list: &DrawList) -> u32 {
         .iter()
         .map(|i| match i {
             MarkItem::Line { series, .. } => series.end.saturating_sub(series.start),
-            MarkItem::Guides { .. } | MarkItem::Overlay { .. } | MarkItem::Fill { .. } => 0,
+            MarkItem::Guides { .. }
+            | MarkItem::Overlay { .. }
+            | MarkItem::Fill { .. }
+            | MarkItem::Marks { .. } => 0,
         })
         .sum()
 }

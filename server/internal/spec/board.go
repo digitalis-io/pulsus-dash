@@ -215,6 +215,16 @@ type Options struct {
 	GradientMode *string  `json:"gradientMode,omitempty"`
 	Stack        *string  `json:"stack,omitempty"`
 	StackGroup   *string  `json:"stackGroup,omitempty"`
+	// Stub (#406): the draw-style fields.
+	DrawStyle    *string   `json:"drawStyle,omitempty"`
+	LineWidth    *float64  `json:"lineWidth,omitempty"`
+	LineStyle    *string   `json:"lineStyle,omitempty"`
+	Dash         []float64 `json:"dash,omitempty"`
+	ShowPoints   *string   `json:"showPoints,omitempty"`
+	PointSize    *float64  `json:"pointSize,omitempty"`
+	Transform    *string   `json:"transform,omitempty"`
+	BarWidth     *float64  `json:"barWidth,omitempty"`
+	BarAlignment *string   `json:"barAlignment,omitempty"`
 }
 
 // GeoLocation is a geomap's location option (T24 §5.11 LocationOption): Mode auto, coords (Lat and

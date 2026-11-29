@@ -935,6 +935,22 @@ components:
         gradientMode: { type: string, enum: [none, opacity, hue, scheme] }
         stack: { type: string, enum: [none, normal, percent] }
         stackGroup: { type: string }
+        # Board spec v22, the draw-style version (#406, T27 §6): a line's draw style (line, bars or
+        # points; default line), its stroke width (0 to 10 CSS px in 0.5 steps; 0 draws no
+        # stroke), its stroke style (solid, dash or dot) and the dash (two integers 1 to 64 CSS px,
+        # only with dash; default [8, 4]), when its points show (auto, always or never; default
+        # auto) and their size (an integer 1 to 40; default 5), the negative-Y transform, and the
+        # bars draw style's bar width (0.1 to 1 of the step; default 0.8) and alignment (default
+        # centre). Server rules (board.options.<key>.invalid).
+        drawStyle: { type: string, enum: [line, bars, points] }
+        lineWidth: { type: number }
+        lineStyle: { type: string, enum: [solid, dash, dot] }
+        dash: { type: array, minItems: 2, maxItems: 2, items: { type: number } }
+        showPoints: { type: string, enum: [auto, always, never] }
+        pointSize: { type: number }
+        transform: { type: string, enum: [none, negativeY] }
+        barWidth: { type: number }
+        barAlignment: { type: string, enum: [before, centre, after] }
     # A geomap's location (T24 §5.11): auto; coords with the lat and lon label keys; geohash with its
     # label (field); or lookup with the label (field), the gazetteer and, for regions only, an ISO
     # 3166-1 alpha-2 country that prefixes a value without '-'.

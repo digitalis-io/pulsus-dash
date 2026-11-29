@@ -343,7 +343,10 @@ impl<'a> LineRef<'a> {
                 area: *area,
                 reveal: *reveal,
             }),
-            MarkItem::Guides { .. } | MarkItem::Overlay { .. } | MarkItem::Fill { .. } => None,
+            MarkItem::Guides { .. }
+            | MarkItem::Overlay { .. }
+            | MarkItem::Fill { .. }
+            | MarkItem::Marks { .. } => None,
         }
     }
 
@@ -446,7 +449,10 @@ impl Renderer {
                 MarkItem::Line {
                     chunk, encoding, ..
                 } => chunk.id == r.chunk && *encoding == r.enc,
-                MarkItem::Guides { .. } | MarkItem::Overlay { .. } | MarkItem::Fill { .. } => false,
+                MarkItem::Guides { .. }
+                | MarkItem::Overlay { .. }
+                | MarkItem::Fill { .. }
+                | MarkItem::Marks { .. } => false,
             })
         });
     }

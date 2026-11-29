@@ -931,6 +931,20 @@ export interface components {
             /** @enum {string} */
             stack?: "none" | "normal" | "percent";
             stackGroup?: string;
+            /** @enum {string} */
+            drawStyle?: "line" | "bars" | "points";
+            lineWidth?: number;
+            /** @enum {string} */
+            lineStyle?: "solid" | "dash" | "dot";
+            dash?: number[];
+            /** @enum {string} */
+            showPoints?: "auto" | "always" | "never";
+            pointSize?: number;
+            /** @enum {string} */
+            transform?: "none" | "negativeY";
+            barWidth?: number;
+            /** @enum {string} */
+            barAlignment?: "before" | "centre" | "after";
         };
         GeoLocation: {
             /** @enum {string} */

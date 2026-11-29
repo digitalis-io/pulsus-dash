@@ -42,7 +42,16 @@
     "fillOpacity": "number",
     "gradientMode": "string",
     "stack": "string",
-    "stackGroup": "string"
+    "stackGroup": "string",
+    "drawStyle": "string",
+    "lineWidth": "number",
+    "lineStyle": "string",
+    "dash": "array",
+    "showPoints": "string",
+    "pointSize": "number",
+    "transform": "string",
+    "barWidth": "number",
+    "barAlignment": "string"
   },
   "members": {
     "zones": ["tz", "label"],
@@ -50,7 +59,7 @@
   },
   "kinds": {
     "auto": ["reducer", "parts"],
-    "line": ["fillOpacity", "gradientMode", "stack", "stackGroup"],
+    "line": ["fillOpacity", "gradientMode", "stack", "stackGroup", "drawStyle", "lineWidth", "lineStyle", "dash", "showPoints", "pointSize", "transform", "barWidth", "barAlignment"],
     "bars": [],
     "heatmap": [],
     "stat": ["reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "colourMode", "textMode", "graphMode", "queryType"],
