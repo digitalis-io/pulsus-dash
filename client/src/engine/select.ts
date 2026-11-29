@@ -68,3 +68,13 @@ export function probe(failedThisSession: boolean): Probe {
     failedThisSession,
   };
 }
+
+/**
+ * The page's engine flag forces Canvas 2D (#69 Part 1 §3.5 `gpuUsable`): the URL's `?engine=`, else
+ * the build's `VITE_ENGINE`, is `canvas2d`.
+ */
+export function engineFlagCanvas2d(): boolean {
+  const search = typeof location === 'undefined' ? '' : location.search;
+  const flag = new URLSearchParams(search).get('engine') ?? import.meta.env.VITE_ENGINE;
+  return flag === 'canvas2d';
+}

@@ -1,12 +1,40 @@
 /**
- * The view controller (#69 Part 1, plan §3.6; ADR-0041): the 2D ↔ 3D state machine of an engine
- * frame, on the main thread (ADR-0030).
+ * The view controller (#69 Part 1, plan §3.6; ADR-0041, ADR-0030): the 2D ↔ 3D state machine of an
+ * engine frame, on the main thread. It sends the engine one View record per animation frame while
+ * the view moves: `flat`, the `morph` (eased progress t, linear p, toward the default pose) or the
+ * `orbit` (a pose). The worker draws the same instances under the new view (plan §3.1).
+ *
+ * | State | Input | Next |
+ * |---|---|---|
+ * | 2D | `T`, the button | morph in over `motion.morph-3d` (300 ms, `easing-smooth`); reduced motion: 3D next frame |
+ * | morphing | `T`, Esc | reverse from the current p |
+ * | morphing | new data | held, then applied at the morph's end (T27-012) |
+ * | 3D | `T`, the button, Esc | morph out (reduced motion: 2D next frame) |
+ * | 3D | drag / right or middle drag | orbit (pitch −10°…89°) / pan the target |
+ * | 3D | wheel | dolly along the pointer's ray, its z = 0 point kept under it (T02-021) |
+ * | 3D | double-click | the default pose (VIZ-078) |
  */
-import type { Pose, Stage3d } from './view3dMath';
+import { motion } from '../../styles/tokens';
+import { bezier } from './morph';
+import {
+  PITCH_MAX,
+  PITCH_MIN,
+  basis,
+  defaultPose,
+  dollyAbout,
+  rayToPlane,
+  type Pose,
+  type Stage3d,
+} from './view3dMath';
+
+export const MORPH_3D_MS: number = motion['morph-3d'];
+const ease = bezier(motion['easing-smooth']);
 
 export interface ViewRecord {
   readonly mode: 'flat' | 'morph' | 'orbit';
+  /** The eased progress (the camera's). */
   readonly t: number;
+  /** The linear progress (the lane and plane fades). */
   readonly p: number;
   readonly pose: Pose;
 }
@@ -18,9 +46,13 @@ export interface ViewClock {
 }
 
 export interface ViewHost {
+  /** The record to the engine frame. */
   send(r: ViewRecord): void;
+  /** The `view3d` event. */
   emit(s: { readonly view: '2d' | '3d'; readonly p: number }): void;
-  stage(): Stage3d | null;
+  /** The frame's plot on its canvas, and its 3D box's depth; null before the first draw. */
+  stage(): (Stage3d & { readonly depth?: number }) | null;
+  /** Lanes of the frame's 3D form (its box's depth when the stage has none). */
   lanes(): number;
 }
 
@@ -29,43 +61,206 @@ export interface ViewOptions {
   readonly reducedMotion: () => boolean;
 }
 
+/** The world box's depth of `lanes` lanes (dash-scene `box_depth`). */
+export function boxDepth(lanes: number): number {
+  return lanes <= 1 ? 0.25 : Math.min(1.6, Math.max(0.5, 0.18 * lanes));
+}
+
+const FALLBACK_STAGE: Stage3d = {
+  css: { w: 1000, h: 600 },
+  plot: { x: 0, y: 0, width: 1000, height: 600 },
+};
+
+/** Radians of orbit per CSS px of drag. */
+const ORBIT_PER_PX = Math.PI / 600;
+/** The dolly per wheel notch (100 px of deltaY). */
+const DOLLY_PER_100 = 0.88;
+
 export class ViewController {
+  /** The linear progress: 0 in 2D, 1 in 3D. */
+  private p = 0;
+  /** Where the morph is heading: 1 (in) or 0 (out); null: at rest. */
+  private dir: 0 | 1 | null = null;
+  private last = 0;
+  private raf: number | null = null;
+  /** The orbit's pose once in 3D, and the default it was fitted to. */
+  private pose: Pose | null = null;
+  private home: Pose | null = null;
+  private dirty = false;
+  private readonly held: (() => void)[] = [];
+  private disposed = false;
+
   constructor(
     private readonly host: ViewHost,
     private readonly o: ViewOptions,
   ) {}
 
   state(): { view: '2d' | '3d'; p: number } {
-    return { view: '2d', p: 0 };
+    return { view: this.view(), p: this.p };
   }
 
-  toggle(): void {}
-
-  set(view: '2d' | '3d', motion: 'morph' | 'cut'): void {
-    void view;
-    void motion;
+  /** 3D while in 3D or heading there. */
+  private view(): '2d' | '3d' {
+    if (this.dir !== null) return this.dir === 1 ? '3d' : '2d';
+    return this.p >= 1 ? '3d' : '2d';
   }
 
+  /** `T` or the button: to the other view. */
+  toggle(): void {
+    this.set(this.view() === '3d' ? '2d' : '3d', 'morph');
+  }
+
+  /** Esc: back to 2D (a no-op in 2D at rest). */
+  escape(): boolean {
+    if (this.view() === '2d' && this.dir === null) return false;
+    this.set('2d', 'morph');
+    return true;
+  }
+
+  set(view: '2d' | '3d', how: 'morph' | 'cut'): void {
+    if (this.disposed) return;
+    const to: 0 | 1 = view === '3d' ? 1 : 0;
+    if (to === 1 && this.pose === null) this.fit();
+    if (this.dir === null && this.p === to) return;
+    const cut = how === 'cut' || this.o.reducedMotion();
+    if (cut) {
+      this.dir = null;
+      this.p = to;
+      this.request();
+      return;
+    }
+    this.dir = to;
+    this.last = this.o.clock.now();
+    this.request();
+  }
+
+  /** Data during a morph: held to its end (T27-012); true when held. */
   hold(apply: () => void): boolean {
-    void apply;
-    return false;
+    if (this.dir === null) return false;
+    this.held.push(apply);
+    return true;
   }
 
+  /** A left drag: yaw and pitch (pitch kept in −10°…89°). */
   orbit(dx: number, dy: number): void {
-    void dx;
-    void dy;
+    const p = this.pose;
+    if (p === null || this.p < 1) return;
+    const pitch = Math.min(PITCH_MAX, Math.max(PITCH_MIN, p.pitch - dy * ORBIT_PER_PX));
+    this.pose = { ...p, yaw: p.yaw + dx * ORBIT_PER_PX, pitch };
+    this.changed();
   }
 
+  /** A right or middle drag: the target moves in the view plane, with the pointer. */
+  pan(dx: number, dy: number): void {
+    const p = this.pose;
+    const s = this.stage();
+    if (p === null || this.p < 1) return;
+    const { r, u } = basis(p);
+    const k =
+      (2 *
+        (p.projection.kind === 'perspective'
+          ? p.distance * Math.tan(p.projection.fovY / 2)
+          : p.projection.halfHeight)) /
+      s.plot.height;
+    const t = p.target;
+    this.pose = {
+      ...p,
+      target: [
+        t[0] - (r[0] * dx - u[0] * dy) * k,
+        t[1] - (r[1] * dx - u[1] * dy) * k,
+        t[2] - (r[2] * dx - u[2] * dy) * k,
+      ],
+    };
+    this.changed();
+  }
+
+  /** A wheel: dolly along the pointer's ray, its z = 0 point staying under the pointer. */
   wheel(x: number, y: number, deltaY: number): void {
-    void x;
-    void y;
-    void deltaY;
+    const p = this.pose;
+    if (p === null || this.p < 1) return;
+    const s = this.stage();
+    const h = rayToPlane(p, s, { x, y });
+    const factor = DOLLY_PER_100 ** (-deltaY / 100);
+    const next =
+      h === null
+        ? dollyAbout(p, [p.target[0], p.target[1], p.target[2]], factor)
+        : dollyAbout(p, h, factor);
+    if (next.projection.kind === 'perspective' && next.distance < 0.05) return;
+    this.pose = next;
+    this.changed();
   }
 
-  reset(): void {}
+  /** A double-click: the default pose. */
+  reset(): void {
+    if (this.home === null || this.p < 1) return;
+    this.pose = this.home;
+    this.changed();
+  }
 
   dispose(): void {
-    void this.host;
-    void this.o;
+    this.disposed = true;
+    if (this.raf !== null) this.o.clock.cancel(this.raf);
+    this.raf = null;
+    this.held.length = 0;
+  }
+
+  private stage(): Stage3d {
+    return this.host.stage() ?? FALLBACK_STAGE;
+  }
+
+  /** The default pose for the frame's box (its depth from the stage, else from its lanes). */
+  private fit(): void {
+    const s = this.host.stage();
+    const depth = s?.depth ?? boxDepth(this.host.lanes());
+    this.home = defaultPose(s ?? FALLBACK_STAGE, depth);
+    this.pose = this.home;
+  }
+
+  private changed(): void {
+    this.dirty = true;
+    this.request();
+  }
+
+  private request(): void {
+    if (this.raf !== null || this.disposed) return;
+    this.raf = this.o.clock.frame((now) => {
+      this.raf = null;
+      this.tick(now);
+    });
+  }
+
+  private tick(now: number): void {
+    if (this.disposed) return;
+    if (this.dir !== null) {
+      const step = (now - this.last) / MORPH_3D_MS;
+      this.last = now;
+      this.p = this.dir === 1 ? Math.min(1, this.p + step) : Math.max(0, this.p - step);
+      if (this.p === this.dir) this.dir = null;
+      this.send();
+      // Back in 2D: the next 3D starts at the default pose again.
+      if (this.p === 0 && this.dir === null) this.pose = this.home;
+      if (this.dir !== null) this.request();
+      else this.release();
+      return;
+    }
+    if (this.dirty || this.p === 0 || this.p === 1) {
+      this.dirty = false;
+      this.send();
+    }
+  }
+
+  private send(): void {
+    const pose = this.pose ?? defaultPose(this.stage(), boxDepth(this.host.lanes()));
+    const p = this.p;
+    const mode = p <= 0 ? 'flat' : p >= 1 ? 'orbit' : 'morph';
+    const t = mode === 'morph' ? ease(p) : p;
+    // A morph in heads to the default pose; a morph out leaves from the pose on screen.
+    const target = mode === 'morph' && this.dir === 1 ? (this.home ?? pose) : pose;
+    this.host.send({ mode, t, p, pose: target });
+    this.host.emit({ view: this.view(), p });
+  }
+
+  private release(): void {
+    for (const apply of this.held.splice(0)) apply();
   }
 }

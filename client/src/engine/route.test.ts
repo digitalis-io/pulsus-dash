@@ -134,7 +134,7 @@ describe('RoutingEngine (D-ROUTE)', () => {
     expect(seen).toEqual([300]);
   });
 
-  it('a kind swap moves an engine frame to Canvas 2D on a fresh canvas, for good', async () => {
+  it('a kind swap moves an engine frame to Canvas 2D on a fresh canvas; back to a line rebinds (#69 §3.5)', async () => {
     const b = backend();
     const c2d = fakeEngine();
     const e = new RoutingEngine(() => Promise.resolve(b), c2d);
@@ -164,12 +164,14 @@ describe('RoutingEngine (D-ROUTE)', () => {
     ]);
     expect(c2d.frames[0]?.last('setSpec')).toEqual([BARS]);
     expect(host.querySelector('[data-engine-notice]')).toBeNull();
-    // Back to a line: it stays on Canvas 2D, with no second transfer.
+    // Back to a line (#69 Part 1 §3.5): the rebind, on a fresh canvas, with a second transfer.
     f.setSpec(LINE_B);
     await flush();
-    expect(c2d.frames[0]?.last('setSpec')).toEqual([LINE_B]);
-    expect(b.inner.frames).toHaveLength(1);
-    expect(transfers).toBe(1);
+    expect(c2d.frames[0]?.disposed).toBe(1);
+    expect(b.inner.frames).toHaveLength(2);
+    expect(b.inner.frames[1]?.last('setSpec')).toEqual([LINE_B]);
+    expect(transfers).toBe(2);
+    expect(host.querySelectorAll('canvas[data-retired]')).toHaveLength(1);
   });
 
   it('a non-line frame goes to Canvas 2D at once, on the same canvas', () => {
@@ -300,12 +302,13 @@ describe('RoutingEngine (D-ROUTE)', () => {
     // The kind swap: the engine frame goes, its hover with it.
     f.setSpec(BARS);
     expect(hovers).toEqual([h, null]);
+    // #69 Part 1 §3.5: the rebind to the engine clears the hover once too.
     f.setSpec(LINE_B);
     await flush();
-    expect(hovers).toEqual([h, null]);
-    // No hover shown: nothing on unbind.
+    expect(hovers).toEqual([h, null, null]);
+    // No hover shown: nothing on dispose.
     f.dispose();
-    expect(hovers).toEqual([h, null]);
+    expect(hovers).toEqual([h, null, null]);
   });
 
   it('geomap: setFocusMark and cameraKey forwarded, the focus mark replayed on a rebind, the geo events forwarded (ADR-0027 §7)', async () => {
@@ -480,7 +483,13 @@ describe('unit:route-rebind (#69 Part 1 §3.5)', () => {
     expect(c2d.frames[0]?.disposed).toBe(1);
     const again = b.inner.frames[1];
     if (again === undefined) throw new Error('not rebound');
-    expect(replayOrder(again)).toEqual(['setSpec', 'setData', 'setEvents', 'setSelection', 'resize']);
+    expect(replayOrder(again)).toEqual([
+      'setSpec',
+      'setData',
+      'setEvents',
+      'setSelection',
+      'resize',
+    ]);
     expect(retired(root)).toBeLessThanOrEqual(1);
     expect(root.querySelectorAll('canvas:not([data-retired])')).toHaveLength(1);
     // One hover: null per swap (two swaps).
@@ -569,7 +578,13 @@ describe('unit:route-boot-race (#69 Part 1 §3.5)', () => {
     expect(c2d.frames[0]?.disposed).toBe(1);
     const inner = b.inner.frames[0];
     if (inner === undefined) throw new Error('not rebound at boot');
-    expect(replayOrder(inner)).toEqual(['setSpec', 'setData', 'setEvents', 'setSelection', 'resize']);
+    expect(replayOrder(inner)).toEqual([
+      'setSpec',
+      'setData',
+      'setEvents',
+      'setSelection',
+      'resize',
+    ]);
     expect(inner.last('setSpec')).toEqual([LINE_A]);
     expect(hovers).toEqual([null]);
     const drawn: number[] = [];

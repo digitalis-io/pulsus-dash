@@ -37,6 +37,27 @@ export function engine_on_wake(wake: Function): void;
 export function engine_start(force_t2: boolean, caps_bits: number, epoch: number): Promise<BootStatus>;
 
 /**
+ * #69 Part 1 (§4.1): a latin atlas: its JSON and its pages' PNG bytes (an array of
+ * `Uint8Array`), in the JSON's order. Every frame is drawn again with it.
+ */
+export function engine_text_atlas(json: Uint8Array | number[], pages: Array<any>): void;
+
+/**
+ * #69 Part 1 (§4.1): a face's font file (a UI face, or a fallback face the worker asked for).
+ */
+export function engine_text_face(file: string, bytes: Uint8Array | number[]): void;
+
+/**
+ * A fallback face did not load: its clusters draw last-resort boxes (§4.2).
+ */
+export function engine_text_face_failed(file: string): void;
+
+/**
+ * The fallback faces shaping asked for since the last call (their files), each once.
+ */
+export function engine_text_wants(): string[];
+
+/**
  * One animation frame at `now_ms` (main time origin): the events as a JSON array, or "".
  */
 export function engine_tick(now_ms: number): string;
@@ -47,6 +68,22 @@ export function engine_tick(now_ms: number): string;
  * (`input::before_sleep`): then it ticks again.
  */
 export function engine_wants_frame(): boolean;
+
+/**
+ * #69 Part 1 (§4.5): starts the frame's comparison layers.
+ */
+export function frame_comparison_begin(id: number): void;
+
+/**
+ * Ends the comparison layers: they replace the frame's.
+ */
+export function frame_comparison_end(id: number): void;
+
+/**
+ * One comparison layer: its offset in days, its state (0 loading, 1 ready, 2 failed) and, ready,
+ * its one series (its samples already shifted forward by the offset).
+ */
+export function frame_comparison_layer(id: number, offset_days: number, state: number, key: string, names: string[], values: string[], t_ms: Float64Array | number[], v: Float64Array | number[]): void;
 
 /**
  * A new engine frame on its transferred canvas.
@@ -89,6 +126,12 @@ export function frame_set_events(id: number, at_ms: Float64Array | number[]): vo
 export function frame_set_fit(id: number, from_ms?: number | null, to_ms?: number | null): void;
 
 /**
+ * #69 Part 1: the events' detail (ADR-0023 labels, T27 I-5 ranged events), in call order: ids,
+ * start and end (NaN: a point), the kind's glyph (0: none) and title. A layer input.
+ */
+export function frame_set_marks(id: number, ids: string[], at_ms: Float64Array | number[], end_ms: Float64Array | number[], glyphs: Uint32Array | number[], titles: string[]): void;
+
+/**
  * The page selection (plan #68 C2c2 §3.1): its keys (only 16 lower-case hex digits can match a
  * series key), and its interval; a layer input, so the frame is rebuilt.
  */
@@ -100,6 +143,12 @@ export function frame_set_spec(id: number, json: string): void;
  * 0 dark, 1 light.
  */
 export function frame_set_theme(id: number, theme: number): void;
+
+/**
+ * #69 Part 1 (§4.1): the time zone's offsets, `[start, offset, start, offset, …]` ms (`zones.ts`,
+ * at most 64 pairs): a layer input.
+ */
+export function frame_set_zone(id: number, pairs: Float64Array | number[]): void;
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
@@ -114,8 +163,15 @@ export interface InitOutput {
     readonly engine_input_batch: (a: number, b: number) => number;
     readonly engine_on_wake: (a: any) => void;
     readonly engine_start: (a: number, b: number, c: number) => any;
+    readonly engine_text_atlas: (a: number, b: number, c: any) => [number, number];
+    readonly engine_text_face: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly engine_text_face_failed: (a: number, b: number) => void;
+    readonly engine_text_wants: () => [number, number];
     readonly engine_tick: (a: number) => [number, number];
     readonly engine_wants_frame: () => number;
+    readonly frame_comparison_begin: (a: number) => void;
+    readonly frame_comparison_end: (a: number) => void;
+    readonly frame_comparison_layer: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => void;
     readonly frame_create: (a: number, b: any, c: number, d: number) => [number, number];
     readonly frame_crossfade: (a: number, b: number) => void;
     readonly frame_data_begin: (a: number) => void;
@@ -125,16 +181,18 @@ export interface InitOutput {
     readonly frame_dispose: (a: number) => void;
     readonly frame_set_events: (a: number, b: number, c: number) => void;
     readonly frame_set_fit: (a: number, b: number, c: number, d: number, e: number) => void;
+    readonly frame_set_marks: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => void;
     readonly frame_set_selection: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly frame_set_spec: (a: number, b: number, c: number) => [number, number];
     readonly frame_set_theme: (a: number, b: number) => void;
+    readonly frame_set_zone: (a: number, b: number, c: number) => void;
     readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___js_sys_d91882e5995570d3___Function_fn_wasm_bindgen_c668c5b1fab83e48___JsValue_____wasm_bindgen_c668c5b1fab83e48___sys__Undefined___js_sys_d91882e5995570d3___Function_fn_wasm_bindgen_c668c5b1fab83e48___JsValue_____wasm_bindgen_c668c5b1fab83e48___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
     readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___wasm_bindgen_c668c5b1fab83e48___JsValue__core_28b6126153244bc8___result__Result_____wasm_bindgen_c668c5b1fab83e48___JsError___true_: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___wasm_bindgen_c668c5b1fab83e48___sys__JsNullable_wgpu_e7347bf7fa5e5f17___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_28b6126153244bc8___result__Result_____wasm_bindgen_c668c5b1fab83e48___JsError___true_: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___wasm_bindgen_c668c5b1fab83e48___sys__JsNullable_wgpu_e7347bf7fa5e5f17___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_28b6126153244bc8___result__Result_____wasm_bindgen_c668c5b1fab83e48___JsError___true__27: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___wasm_bindgen_c668c5b1fab83e48___sys__JsNullable_wgpu_e7347bf7fa5e5f17___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_28b6126153244bc8___result__Result_____wasm_bindgen_c668c5b1fab83e48___JsError___true__28: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___wgpu_e7347bf7fa5e5f17___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true_: (a: number, b: number, c: any) => void;
-    readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___wgpu_e7347bf7fa5e5f17___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true__26: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___wasm_bindgen_c668c5b1fab83e48___sys__JsNullable_wgpu_658df1a0c27ca3b4___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_28b6126153244bc8___result__Result_____wasm_bindgen_c668c5b1fab83e48___JsError___true_: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___wasm_bindgen_c668c5b1fab83e48___sys__JsNullable_wgpu_658df1a0c27ca3b4___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_28b6126153244bc8___result__Result_____wasm_bindgen_c668c5b1fab83e48___JsError___true__36: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___wasm_bindgen_c668c5b1fab83e48___sys__JsNullable_wgpu_658df1a0c27ca3b4___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_28b6126153244bc8___result__Result_____wasm_bindgen_c668c5b1fab83e48___JsError___true__37: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___wgpu_658df1a0c27ca3b4___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true_: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___wgpu_658df1a0c27ca3b4___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true__35: (a: number, b: number, c: any) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;

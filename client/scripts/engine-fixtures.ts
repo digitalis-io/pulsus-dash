@@ -1072,8 +1072,9 @@ const DAY = 86_400_000;
  * zone table the main thread sends (window ± one span) and `timeTicks` measured in the axis face.
  */
 function timeTickRows(s: Sources): unknown[] {
-  const measure = (t: string): number => Array.from(t).length * s.font.advance.mono * s.font.size.xs;
-  const minGap = s.space['2'];
+  const measure = (t: string): number =>
+    Array.from(t).length * s.font.advance.mono * s.font.size.xs;
+  const minGap = s.space['2'] ?? 8;
   const rows: unknown[] = [];
   const row = (zone: string, fromMs: number, toMs: number, widthPx: number): void => {
     rows.push({
@@ -1147,7 +1148,8 @@ function textStrings(labels: readonly string[], ticks: readonly unknown[]): stri
   for (let c = 0x20; c <= 0x7e; c++) out.add(String.fromCharCode(c));
   for (const l of labels) out.add(l);
   const tickLabels = new Set<string>();
-  for (const r of ticks) for (const t of (r as { ticks: { label: string }[] }).ticks) tickLabels.add(t.label);
+  for (const r of ticks)
+    for (const t of (r as { ticks: { label: string }[] }).ticks) tickLabels.add(t.label);
   for (const l of [...tickLabels].sort()) out.add(l);
   for (const f of FIXED_STRINGS) out.add(f);
   return [...out];

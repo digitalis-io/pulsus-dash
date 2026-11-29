@@ -44,7 +44,11 @@ describe('unit:atlas-font-hash (boot)', () => {
   });
 
   it('a font the manifest does not list is stale too', () => {
-    const r = verifyAtlas([MANIFEST[2] as ManifestFile], [{ file: UI, sha384: 'ui-hash' }], () => undefined);
+    const r = verifyAtlas(
+      [MANIFEST[2] as ManifestFile],
+      [{ file: UI, sha384: 'ui-hash' }],
+      () => undefined,
+    );
     expect(r).toEqual({ ok: false, file: UI });
   });
 

@@ -38,7 +38,9 @@ export function markOnFailure<A extends unknown[], T>(
 ): (...a: A) => Promise<T> {
   return (...a: A) =>
     load(...a).catch((e: unknown) => {
-      if (!(e instanceof Error && e.name === 'EngineAbsent')) mark();
+      // A build without the engine, or an atlas made from another font (a build defect, #69
+      // Part 1): the next build takes effect at the next reload.
+      if (!(e instanceof Error && (e.name === 'EngineAbsent' || e.name === 'AtlasStale'))) mark();
       throw e;
     });
 }

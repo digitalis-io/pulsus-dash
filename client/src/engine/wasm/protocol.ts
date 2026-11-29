@@ -73,8 +73,42 @@ export type MainToRender =
       readonly toMs: number | null;
     }
   | { readonly t: 'theme'; readonly id: number; readonly theme: 0 | 1 }
-  /** Plan #68 C2c1: every `EventMarker.atMs` of a `setEvents`, in call order (NaN kept). */
-  | { readonly t: 'events'; readonly id: number; readonly atMs: Float64Array }
+  /**
+   * Plan #68 C2c1: every `EventMarker.atMs` of a `setEvents`, in call order (NaN kept); #69 Part 1:
+   * each event's end (NaN: a point), id, kind glyph (0: none) and title, for the labels.
+   */
+  | {
+      readonly t: 'events';
+      readonly id: number;
+      readonly atMs: Float64Array;
+      readonly endMs?: Float64Array;
+      readonly ids?: readonly string[];
+      readonly glyphs?: Uint32Array;
+      readonly titles?: readonly string[];
+    }
+  /** #69 Part 1 §4.1: the time zone's offsets, `[start, offset, …]` ms (`zones.ts`). */
+  | { readonly t: 'zone'; readonly id: number; readonly pairs: Float64Array }
+  /** #69 Part 1 §4.5: the single series' comparison layers (state 0 loading, 1 ready, 2 failed). */
+  | {
+      readonly t: 'comparison';
+      readonly id: number;
+      readonly layers: readonly {
+        readonly offsetDays: number;
+        readonly state: 0 | 1 | 2;
+        readonly series: SeriesMessage | null;
+      }[];
+    }
+  /** #69 Part 1 §4.1: a latin atlas (its JSON) and its PNG pages, in the JSON's order. */
+  | { readonly t: 'atlas'; readonly json: Uint8Array; readonly pages: readonly Uint8Array[] }
+  /** A face's font file: a UI face at boot, or a fallback face the worker asked for. */
+  | { readonly t: 'face'; readonly file: string; readonly bytes: Uint8Array }
+  | { readonly t: 'face-failed'; readonly file: string }
+  /** The test build's hooks (#69 Part 1 §5, T03-024): answered with `probe-reply`. */
+  | { readonly t: 'probe-device'; readonly req: number }
+  | { readonly t: 'probe-contexts'; readonly req: number }
+  | { readonly t: 'probe-text'; readonly req: number; readonly id: number }
+  | { readonly t: 'probe-instances'; readonly req: number; readonly id: number; readonly p: number }
+  | { readonly t: 'probe-counters'; readonly req: number; readonly id: number }
   /** Plan #68 C2c2: the page selection's keys and interval (`null` → no keys, no interval). */
   | {
       readonly t: 'selection';
@@ -189,7 +223,11 @@ export type RenderToMain =
       readonly bytes: number;
     }
   /** The probe build: `probe-chunk`'s answer, `{series, points, bytes}` JSON or `null`. */
-  | { readonly t: 'probe-chunk'; readonly id: number; readonly json: string };
+  | { readonly t: 'probe-chunk'; readonly id: number; readonly json: string }
+  /** #69 Part 1: the fallback faces the worker's text needs (their files). */
+  | { readonly t: 'face-need'; readonly files: readonly string[] }
+  /** The test build's hooks: a reply's JSON. */
+  | { readonly t: 'probe-reply'; readonly req: number; readonly json: string };
 
 /** Why a decode failed (plan #68 D2 §3.1). */
 export type DecodeFailKind = 'error' | 'limit' | 'invalid' | 'ids' | 'busy';
@@ -212,12 +250,31 @@ export interface PoolMessage {
 }
 
 /** A presentation's stage as the worker reports it. */
+/** A View record's content (#69 Part 1 §3.6; `controller/view.ts` `ViewRecord`). */
+export interface ViewWire {
+  readonly mode: 'flat' | 'morph' | 'orbit';
+  readonly t: number;
+  readonly p: number;
+  readonly pose: {
+    readonly yaw: number;
+    readonly pitch: number;
+    readonly distance: number;
+    readonly target: readonly [number, number, number];
+    readonly projection:
+      | { readonly kind: 'perspective'; readonly fovY: number }
+      | { readonly kind: 'orthographic'; readonly halfHeight: number };
+    readonly depth: number;
+  };
+}
+
 export interface StageWire {
   readonly plot: PlotRect;
   readonly domain: ValueRange | null;
   readonly labelW: number;
   /** Samples of series 0 (plan #68 C2b §3.3): the keyboard crosshair's range. */
   readonly pickCount: number;
+  /** #69 Part 1: the 3D form's box depth. */
+  readonly boxDepth?: number;
 }
 
 export type RenderEvent =

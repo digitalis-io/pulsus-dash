@@ -55,10 +55,17 @@ import { defaultLatch } from './canvas2d/Canvas2DEngine';
 import { lineAutoDomain } from './canvas2d/draw';
 import { REVEAL_ARM_MS } from './controller/morph';
 import { FrameController } from './controller/controller';
+import { ViewController, type ViewClock } from './controller/view';
+import { windowZone } from './zones';
 import type { ControllerDeps, Stage } from './controller/stage';
 import type { EngineFrame } from './wasm/frame';
 
 type Listener = (ev: never) => void;
+
+/** The page's reduced-motion preference (VL-016): the morph cuts. */
+function reducedMotion(): boolean {
+  return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
 
 export class ControlledFrame implements ChartFrame {
   private readonly controller: FrameController;
@@ -88,6 +95,14 @@ export class ControlledFrame implements ChartFrame {
   private readonly now: () => number;
   private readonly requestFrame: (cb: () => void) => number;
   private readonly cancelFrame: (id: number) => void;
+  /** #69 Part 1 (plan §3.6, ADR-0041): the 2D ↔ 3D view and its input in 3D. */
+  private readonly view: ViewController;
+  private readonly canvas: HTMLCanvasElement;
+  private view3dInput: (() => void) | null = null;
+  private readonly timeZone: string;
+  /** The window the last zone table covers (#69 Part 1 §4.1), and whether it was UTC. */
+  private zoneCover: { lo: number; hi: number; span: number } | null = null;
+  private zoneUtc = true;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -97,8 +112,13 @@ export class ControlledFrame implements ChartFrame {
       defer?: (cb: () => void) => void;
       requestFrame?: (cb: () => void) => number;
       cancelFrame?: (id: number) => void;
+      /** #69 Part 1: the view controller's clock and the reduced-motion query (tests). */
+      viewClock?: ViewClock;
+      reducedMotion?: () => boolean;
     } = {},
   ) {
+    this.canvas = canvas;
+    this.timeZone = init.timeZone;
     this.now = deps.now ?? (() => performance.now());
     this.requestFrame = deps.requestFrame ?? ((cb) => requestAnimationFrame(cb));
     this.cancelFrame =
@@ -169,6 +189,42 @@ export class ControlledFrame implements ChartFrame {
       },
       null,
     );
+    const clock: ViewClock = deps.viewClock ?? {
+      now: () => performance.now(),
+      frame: (cb) => {
+        return requestAnimationFrame(cb);
+      },
+      cancel: (id) => {
+        cancelAnimationFrame(id);
+      },
+    };
+    this.view = new ViewController(
+      {
+        send: (r) => {
+          if (!this.disposed) inner.setView3d(r);
+        },
+        emit: (s) => {
+          this.emit('view3d', { available: true, view: s.view, p: s.p });
+          // In 3D (and while morphing) the view controller has the pointer and the wheel.
+          this.controller.suspend(s.p > 0 || s.view === '3d');
+          this.listen3d(s.p >= 1);
+        },
+        stage: () => {
+          const st = inner.stage();
+          if (st === null || !(this.cssW > 0 && this.cssH > 0)) return null;
+          return {
+            css: { w: this.cssW, h: this.cssH },
+            plot: st.plot,
+            ...(st.boxDepth === undefined ? {} : { depth: st.boxDepth }),
+          };
+        },
+        lanes: () => (this.data?.kind === 'series' ? Math.max(1, this.data.series.length) : 1),
+      },
+      {
+        clock,
+        reducedMotion: deps.reducedMotion ?? reducedMotion,
+      },
+    );
     this.offs.push(
       inner.onStage((s) => {
         if (s === null) this.controller.abortGesture();
@@ -204,7 +260,10 @@ export class ControlledFrame implements ChartFrame {
       this.cameraDirty = false;
       const view = c.view;
       if (c.valueMorphing) this.morphSentAt = this.now();
-      if (view !== null) this.inner.setCamera({ view, value: c.valueView, band: c.bandHold });
+      if (view !== null) {
+        this.zone(view.lo, view.hi);
+        this.inner.setCamera({ view, value: c.valueView, band: c.bandHold });
+      }
     }
     if (this.overlayDirty) {
       this.overlayDirty = false;
@@ -220,6 +279,24 @@ export class ControlledFrame implements ChartFrame {
         box: c.box(),
       });
     }
+  }
+
+  /**
+   * The zone table of the time axis (#69 Part 1 §4.1): the frame's zone over its window ± one span,
+   * sent again when the window leaves what the last table covers or its span changes 2×. The
+   * engine's zone is UTC until told otherwise, so a UTC table goes only to replace another.
+   */
+  private zone(lo: number, hi: number): void {
+    const span = hi - lo;
+    if (!(span > 0) || !Number.isFinite(lo)) return;
+    const z = this.zoneCover;
+    if (z !== null && lo >= z.lo && hi <= z.hi && span <= 2 * z.span && span >= z.span / 2) return;
+    const pairs = windowZone(this.timeZone, lo, hi);
+    this.zoneCover = { lo: lo - span, hi: hi + span, span };
+    const utc = pairs.every(([, o]) => o === 0);
+    if (utc && this.zoneUtc) return;
+    this.zoneUtc = utc;
+    this.inner.setZone(Float64Array.from(pairs.flat()));
   }
 
   /** One flush per task: the input events of a task write one Camera and one Overlay at most. */
@@ -258,6 +335,13 @@ export class ControlledFrame implements ChartFrame {
 
   setData(data: FrameData): void {
     if (this.disposed) return;
+    // Data during a 2D ↔ 3D morph is held to its end, then applied (T27-012).
+    if (
+      this.view.hold(() => {
+        this.setData(data);
+      })
+    )
+      return;
     const prev = this.data;
     this.data = data;
     const armed = this.armedAt !== null && this.now() - this.armedAt < REVEAL_ARM_MS;
@@ -342,6 +426,71 @@ export class ControlledFrame implements ChartFrame {
     // The engine draws no geomap.
   }
 
+  /** ADR-0041 (#69 Part 1 §3.6): the 3D view, morphing or cut (reduced motion cuts). */
+  setView(view: '2d' | '3d', motion: 'morph' | 'cut'): void {
+    if (this.disposed) return;
+    this.view.set(view, motion);
+  }
+
+  /**
+   * The 3D input (plan §3.6): a left drag orbits, a right or middle drag pans, the wheel dollies
+   * about the pointer, a double-click restores the default pose; on while in 3D at rest.
+   */
+  private listen3d(on: boolean): void {
+    if (on === (this.view3dInput !== null)) return;
+    if (!on) {
+      this.view3dInput?.();
+      this.view3dInput = null;
+      return;
+    }
+    const c = this.canvas;
+    let drag: { x: number; y: number; pan: boolean; id: number } | null = null;
+    const down = (e: PointerEvent): void => {
+      drag = { x: e.clientX, y: e.clientY, pan: e.button !== 0, id: e.pointerId };
+      c.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    };
+    const move = (e: PointerEvent): void => {
+      if (drag === null || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.x;
+      const dy = e.clientY - drag.y;
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+      if (drag.pan) this.view.pan(dx, dy);
+      else this.view.orbit(dx, dy);
+    };
+    const up = (): void => {
+      drag = null;
+    };
+    const wheel = (e: WheelEvent): void => {
+      const r = c.getBoundingClientRect();
+      this.view.wheel(e.clientX - r.left, e.clientY - r.top, e.deltaY);
+      e.preventDefault();
+    };
+    const dbl = (): void => {
+      this.view.reset();
+    };
+    const menu = (e: Event): void => {
+      e.preventDefault();
+    };
+    c.addEventListener('pointerdown', down);
+    c.addEventListener('pointermove', move);
+    c.addEventListener('pointerup', up);
+    c.addEventListener('pointercancel', up);
+    c.addEventListener('wheel', wheel, { passive: false });
+    c.addEventListener('dblclick', dbl);
+    c.addEventListener('contextmenu', menu);
+    this.view3dInput = () => {
+      c.removeEventListener('pointerdown', down);
+      c.removeEventListener('pointermove', move);
+      c.removeEventListener('pointerup', up);
+      c.removeEventListener('pointercancel', up);
+      c.removeEventListener('wheel', wheel);
+      c.removeEventListener('dblclick', dbl);
+      c.removeEventListener('contextmenu', menu);
+    };
+  }
+
   on<E extends keyof FrameEvents>(e: E, cb: (ev: FrameEvents[E]) => void): () => void {
     if (this.disposed) return () => undefined;
     let set = this.listeners.get(e);
@@ -359,6 +508,9 @@ export class ControlledFrame implements ChartFrame {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.view.dispose();
+    this.view3dInput?.();
+    this.view3dInput = null;
     if (this.animation !== null) this.cancelFrame(this.animation);
     this.animation = null;
     this.controller.dispose();

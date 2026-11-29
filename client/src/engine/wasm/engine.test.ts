@@ -136,8 +136,11 @@ const canvases = (h: HTMLElement): HTMLCanvasElement[] => [...h.querySelectorAll
 const notices = (h: HTMLElement): number => h.querySelectorAll('[data-engine-notice]').length;
 
 let transferred: unknown[] = [];
-beforeEach(() => {
+beforeEach(async () => {
   sessionStorage.clear();
+  // #69 Part 1: the routing frames read the session flag (`gpuUsable`); a test that ended the
+  // engine set it in module memory too.
+  (await import('../failFlag')).clearSessionFailed();
   transferred = [];
   Object.defineProperty(HTMLCanvasElement.prototype, 'transferControlToOffscreen', {
     configurable: true,
@@ -203,7 +206,9 @@ describe('engine restart policy (T03 §9.2)', () => {
     w2.trap();
     await flush();
     expect(p.render).toHaveLength(2);
-    const c3 = canvases(p.host)[2];
+    // #69 Part 1 §3.5: the restart's canvas (this frame's own) is removed, not retired.
+    const c3 = canvases(p.host).at(-1);
+    expect(p.host.querySelectorAll('canvas[data-retired]')).toHaveLength(1);
     expect(c3?.dataset['engine']).toBe('canvas2d');
     expect(p.c2d.createCalls.map((c) => c.canvas)).toEqual([c3]);
     const fr = p.c2d.frames[0];

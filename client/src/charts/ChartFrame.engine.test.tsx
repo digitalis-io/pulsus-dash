@@ -242,7 +242,7 @@ describe('ChartFrame engine recovery (T03 §9.2)', () => {
     expect(document.querySelectorAll('[data-engine-notice]')).toHaveLength(0);
   });
 
-  it('a kind swap moves the frame to Canvas 2D without a notice, and it stays there', async () => {
+  it('a kind swap moves the frame to Canvas 2D without a notice, and back to the engine (ADR-0041 §5)', async () => {
     const b = backend();
     const c2d = canvas2d();
     let transfers = 0;
@@ -277,12 +277,15 @@ describe('ChartFrame engine recovery (T03 §9.2)', () => {
     act(() => {
       setSpec(LINE);
     });
-    await act(async () => {
-      await Promise.resolve();
+    await waitFor(() => {
+      expect(b.inner.frames).toHaveLength(2);
     });
-    expect(transfers).toBe(1);
-    expect(b.inner.frames).toHaveLength(1);
-    expect(host().querySelectorAll('canvas:not([data-retired])')[0]).toBe(live);
+    expect(transfers).toBe(2);
+    const live2 = host().querySelectorAll('canvas:not([data-retired])');
+    expect(live2).toHaveLength(1);
+    expect(live2[0]).not.toBe(live);
+    expect(host().querySelectorAll('canvas[data-retired]').length).toBeLessThanOrEqual(1);
+    expect(host().querySelector('[data-engine-notice]')).toBeNull();
     view.unmount();
     expect(document.querySelectorAll('canvas')).toHaveLength(0);
   });

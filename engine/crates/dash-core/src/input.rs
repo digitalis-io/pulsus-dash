@@ -308,7 +308,11 @@ pub fn log_json(d: &Decoded) -> serde_json::Value {
             mode,
             projection,
             v,
-        } => (rec::VIEW, frame, json!([frame, mode, projection, v])),
+        } => {
+            let mut f = vec![json!(frame), json!(mode), json!(projection)];
+            f.extend(v.iter().map(|x| json!(x)));
+            (rec::VIEW, frame, serde_json::Value::Array(f))
+        }
     };
     json!({"seq": d.seq, "kind": kind, "frame": frame, "tMs": d.t_ms, "f": f})
 }

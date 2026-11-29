@@ -1,19 +1,31 @@
 /**
- * The routing engine (plan #68 C1 §3.4, §4.1, §4.3; D-ROUTE): one routing frame per ChartFrame,
- * bound to a backend when its first spec arrives. A line frame goes to the WASM engine once it
- * has booted (status 1 or 2: the canvas is transferred); any other kind, or a failed boot, goes
- * to Canvas 2D on the same canvas. A WASM frame whose spec changes to another kind swaps to
- * Canvas 2D on a fresh canvas, without a notice, and stays there (the kind swap); a Canvas 2D
- * frame stays on Canvas 2D whatever its kind.
+ * The routing engine (plan #68 C1 §3.4, §4.1, §4.3; D-ROUTE; #69 Part 1 §3.5): one routing frame
+ * per ChartFrame, bound to a backend when its first spec arrives. A frame whose kind is in
+ * `ENGINE_KINDS` goes to the WASM engine once it has booted (status 1 or 2: the canvas is
+ * transferred); any other kind, or a failed boot, goes to Canvas 2D on the same canvas.
+ *
+ * | From | Spec becomes | Then |
+ * |---|---|---|
+ * | engine | an engine kind | same canvas; `spec` posted |
+ * | engine | a kind not in the set | Canvas 2D on a fresh canvas (the kind swap, no notice) |
+ * | Canvas 2D | an engine kind, `gpuUsable()` | the **rebind** to the engine on a fresh canvas |
+ * | Canvas 2D | an engine kind, not usable | Canvas 2D (the fallback) |
+ * | any | `failed` | Canvas 2D with the notice; never the engine again for this frame |
+ *
+ * The rebind creates a canvas with ChartFrame's class, role and label, retires the current one
+ * (ChartFrame's own is hidden, one this frame created is removed: at most one retired canvas),
+ * disposes the Canvas 2D frame, emits `hover: null` once, and replays the spec, data, window,
+ * theme, events, selection, size and the 2D view into the engine frame. No notice; the first
+ * `drawn` is the engine's. Each frame also subscribes once to the boot: at its settle it reads the
+ * latest spec and rebinds when that is an engine kind on Canvas 2D and the GPU is usable; a frame
+ * disposed by then does nothing, and a failed boot leaves Canvas 2D (the session is marked).
  *
  * The routing frame keeps the frame's latest state (spec, data, window, theme, events, selection,
- * size) and its listeners, so it can replay them into a backend at bind, after a fallback and
- * after an engine restart. A fallback or restart needs a fresh `<canvas>` (a transferred one has
- * no 2D context, and is committed to its worker): the fresh canvas goes after the current one,
- * which stays for ChartFrame's reference, retired and hidden; its title and class are mirrored
- * to the live canvas. A notice tells the user. Dispose removes what this frame created; ChartFrame
- * removes its own canvas. Unbinding a frame whose last forwarded hover was shown (a restart, a
- * fallback, the kind swap) emits `hover: null` once (plan #68 C2b §4.4).
+ * size, view) and its listeners, so it can replay them into a backend at bind, after a fallback
+ * and after an engine restart. A fallback or restart needs a fresh `<canvas>` (a transferred one
+ * has no 2D context, and is committed to its worker). A notice tells the user of a fallback.
+ * Dispose removes what this frame created; ChartFrame removes its own canvas. Every bind reports
+ * the frame's `view3d` (ADR-0041): available on the engine, not on Canvas 2D.
  */
 import { t } from '../i18n/t';
 import { faultOf, installFaults, type FaultSite } from './faults';
@@ -32,8 +44,14 @@ import type {
   VisSpec,
 } from './api';
 import { ControlledFrame } from './controlled';
+import { sessionFailed } from './failFlag';
 import styles from './route.module.css';
+import { engineFlagCanvas2d } from './select';
 import type { EngineFrame } from './wasm/frame';
+import type { VisKind } from './api';
+
+/** The kinds the engine draws (plan §3.5); each part of #69 adds its kinds, 2D and 3D together. */
+export const ENGINE_KINDS: ReadonlySet<VisKind> = new Set<VisKind>(['line']);
 
 /**
  * The WASM engine as the routing frames use it (`wasm/engine.ts`). `onFail` reasons: `surface`
@@ -66,6 +84,7 @@ const FORWARDED: Readonly<Record<keyof FrameEvents, true>> = {
   geoBrush: true,
   geoMarks: true,
   wheelHint: true,
+  view3d: true,
 };
 const EVENTS = Object.keys(FORWARDED) as (keyof FrameEvents)[];
 
@@ -81,6 +100,7 @@ if (import.meta.env.VITE_ENGINE_FAULTS === '1') {
 }
 
 interface State {
+  view: '2d' | '3d';
   spec?: VisSpec;
   data?: FrameData;
   window?: TimeWindow;
@@ -92,21 +112,51 @@ interface State {
   focusMark: string | null;
 }
 
+export interface RoutingOptions {
+  /** The engine's kinds (tests); default `ENGINE_KINDS`. */
+  readonly kinds?: ReadonlySet<VisKind>;
+}
+
 export class RoutingEngine implements ChartEngine {
   private backend: Promise<WasmBackend | null> | null = null;
   private dead = false;
+  /** The booted backend, once its boot resolved; null before and after a failed boot. */
+  private booted: WasmBackend | null = null;
+  readonly kinds: ReadonlySet<VisKind>;
 
   constructor(
     private readonly load: () => Promise<WasmBackend>,
     private readonly canvas2d: ChartEngine,
-  ) {}
+    o: RoutingOptions = {},
+  ) {
+    this.kinds = o.kinds ?? ENGINE_KINDS;
+  }
 
   createFrame(canvas: HTMLCanvasElement, init: FrameInit): ChartFrame {
-    this.backend ??= this.load().catch((e: unknown) => {
-      console.warn(`pulsus engine unavailable: ${e instanceof Error ? e.message : String(e)}`);
-      return null;
-    });
+    this.backend ??= this.load().then(
+      (b) => {
+        this.booted = b;
+        return b;
+      },
+      (e: unknown) => {
+        console.warn(`pulsus engine unavailable: ${e instanceof Error ? e.message : String(e)}`);
+        return null;
+      },
+    );
     return new RoutingFrame(this, canvas, init);
+  }
+
+  /** The backend now, when it has booted and is not dead (synchronous). */
+  bootedNow(): WasmBackend | null {
+    return this.dead ? null : this.booted;
+  }
+
+  /**
+   * Whether an engine kind may go to the GPU now (plan §3.5): no `canvas2d` flag, the session not
+   * failed, the engine booted and alive.
+   */
+  gpuUsable(): boolean {
+    return !engineFlagCanvas2d() && !sessionFailed() && this.bootedNow() !== null;
   }
 
   /** The backend, or null when it did not boot or has failed for good. */
@@ -130,7 +180,7 @@ export class RoutingEngine implements ChartEngine {
 }
 
 class RoutingFrame implements ChartFrame {
-  private readonly state: State = { events: [], selection: null, focusMark: null };
+  private readonly state: State = { view: '2d', events: [], selection: null, focusMark: null };
   private readonly listeners = new Map<keyof FrameEvents, Set<Listener>>();
   private inner: ChartFrame | null = null;
   private innerOffs: (() => void)[] = [];
@@ -144,6 +194,8 @@ class RoutingFrame implements ChartFrame {
   private hoverShown = false;
   private readonly created: Element[] = [];
   private observer: MutationObserver | null = null;
+  /** The engine failed this frame (`failed`): it never goes back to the engine (plan §3.5). */
+  private frameFailed = false;
 
   constructor(
     private readonly engine: RoutingEngine,
@@ -151,32 +203,96 @@ class RoutingFrame implements ChartFrame {
     private readonly init: FrameInit,
   ) {
     this.live = original;
+    // The boot completion (plan §3.5): once, with the latest spec at that moment.
+    void engine.backendNow().then((b) => {
+      this.onBoot(b);
+    });
+  }
+
+  private engineKind(spec: VisSpec | undefined): boolean {
+    return spec !== undefined && this.engine.kinds.has(spec.kind);
+  }
+
+  private usable(): boolean {
+    return this.engine.gpuUsable() && !this.frameFailed;
   }
 
   setSpec(spec: VisSpec): void {
     this.state.spec = spec;
-    if (this.inner !== null && !this.on2d && spec.kind !== 'line') {
-      // The kind swap: the engine draws lines only (until #69).
-      this.unbind();
+    if (this.inner !== null && !this.on2d) {
+      if (this.engineKind(spec)) {
+        this.inner.setSpec(spec);
+        return;
+      }
+      // The kind swap: Canvas 2D on a fresh canvas, without a notice.
+      this.swapOut();
       this.bindCanvas2d(this.freshCanvas());
       return;
     }
     if (this.inner !== null) {
+      const b = this.engine.bootedNow();
+      if (b !== null && this.engineKind(spec) && this.usable()) {
+        this.rebind(b);
+        return;
+      }
       this.inner.setSpec(spec);
       return;
     }
+    if (this.mode === 'binding') {
+      // An engine kind replaced by another while the engine boots binds Canvas 2D at once.
+      if (!this.engineKind(spec)) this.bindCanvas2d(this.live);
+      return;
+    }
     if (this.mode !== 'unbound') return;
-    if (spec.kind !== 'line' || this.engine.isDead()) {
+    if (!this.engineKind(spec) || this.engine.isDead() || engineFlagCanvas2d()) {
       this.bindCanvas2d(this.live);
       return;
     }
+    const b = this.engine.bootedNow();
+    if (b !== null) {
+      this.bindWasm(b, this.live);
+      return;
+    }
     this.mode = 'binding';
-    void this.engine.backendNow().then((b) => {
-      if (this.mode !== 'binding') return;
-      // The latest spec decides (review r1 #1): it may have left `line` while the engine booted.
-      if (b === null || this.state.spec?.kind !== 'line') this.bindCanvas2d(this.live);
-      else this.bindWasm(b, this.live);
-    });
+  }
+
+  /** The boot settled (plan §3.5): bind a waiting frame, or rebind a Canvas 2D one. */
+  private onBoot(b: WasmBackend | null): void {
+    if (this.mode === 'disposed') return;
+    if (b === null || this.engine.isDead()) {
+      if (this.mode === 'binding') this.bindCanvas2d(this.live);
+      return;
+    }
+    const spec = this.state.spec;
+    if (this.mode === 'binding') {
+      if (this.engineKind(spec) && this.usable()) this.bindWasm(b, this.live);
+      else this.bindCanvas2d(this.live);
+      return;
+    }
+    if (this.mode === 'bound' && this.on2d && this.engineKind(spec) && this.usable()) {
+      this.rebind(b);
+    }
+  }
+
+  /**
+   * The rebind (plan §3.5): a fresh canvas, the current one retired, the Canvas 2D frame disposed
+   * and `hover: null` emitted once, then the state replayed into the engine frame.
+   */
+  private rebind(b: WasmBackend): void {
+    const fresh = this.freshCanvas();
+    this.swapOut();
+    this.bindWasm(b, fresh);
+  }
+
+  /** Unbinds for a swap: the frame's hover goes with it, once. */
+  private swapOut(): void {
+    this.hoverShown = true;
+    this.unbind();
+  }
+
+  setView(view: '2d' | '3d', motion: 'morph' | 'cut'): void {
+    this.state.view = view;
+    this.inner?.setView(view, motion);
   }
 
   setData(data: FrameData): void {
@@ -255,7 +371,7 @@ class RoutingFrame implements ChartFrame {
     }
   }
 
-  /** Attaches `frame` and replays the state into it, in order. */
+  /** Attaches `frame` and replays the state into it, in order (plan §3.5). */
   private attach(frame: ChartFrame): void {
     this.inner = frame;
     this.mode = 'bound';
@@ -276,6 +392,10 @@ class RoutingFrame implements ChartFrame {
     frame.setSelection(s.selection);
     if (s.size !== undefined) frame.resize(...s.size);
     if (s.focusMark !== null) frame.setFocusMark(s.focusMark);
+    // A bind starts in 2D (plan §3.5: the view replayed as 2D, cut); the frame's 3D availability.
+    s.view = '2d';
+    if (!this.on2d) frame.setView('2d', 'cut');
+    this.emit('view3d', { available: !this.on2d, view: '2d', p: 0 });
   }
 
   private bindCanvas2d(canvas: HTMLCanvasElement): void {
@@ -305,13 +425,17 @@ class RoutingFrame implements ChartFrame {
   private onFail(b: WasmBackend, reason: string): void {
     this.unbind();
     if (reason === 'trap') this.engine.kill();
+    if (reason !== 'restart') this.frameFailed = true;
     const fresh = this.freshCanvas();
     if (reason === 'restart' && !this.engine.isDead()) this.bindWasm(b, fresh);
     else this.bindCanvas2d(fresh);
     this.notice();
   }
 
-  /** Retires the live canvas and puts a fresh one after it. */
+  /**
+   * Retires the live canvas and puts a fresh one after it: ChartFrame's own canvas is hidden; one
+   * this frame created is removed, so at most one canvas is ever retired (plan §3.5).
+   */
   private freshCanvas(): HTMLCanvasElement {
     const old = this.live;
     old.setAttribute('data-retired', '');
@@ -325,6 +449,11 @@ class RoutingFrame implements ChartFrame {
     const label = this.original.getAttribute('aria-label');
     if (label !== null) fresh.setAttribute('aria-label', label);
     old.after(fresh);
+    if (old !== this.original) {
+      old.remove();
+      const k = this.created.indexOf(old);
+      if (k >= 0) this.created.splice(k, 1);
+    }
     this.created.push(fresh);
     this.live = fresh;
     if (this.observer === null && typeof MutationObserver !== 'undefined') {

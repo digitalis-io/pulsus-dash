@@ -71,6 +71,7 @@ export function fakeEngine(o: { unsupported?: boolean } = {}): FakeEngine {
         cameraKey: record('cameraKey'),
         setView: record('setView'),
         setView3d: record('setView3d'),
+        setZone: record('setZone'),
         setCamera: record('setCamera'),
         setOverlay: record('setOverlay'),
         select: record('select'),
