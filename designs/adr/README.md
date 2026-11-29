@@ -15,7 +15,7 @@
 | [0011](0011-terraform-provider-in-go.md) | Terraform provider written in Go | Proposed |
 | [0012](0012-derived-state-in-postgres.md) | Dash-derived state (alert history, baselines, anomaly scores, change events, fallback pyramids) lives in PostgreSQL | **Accepted** (2026-11-18) |
 | [0013](0013-metrics-data-scopes.md) | Data scopes on metrics without promoted resource attributes | Proposed — **open decision** |
-| [0014](0014-typescript-react-web-client.md) | TypeScript, React and Vite web client; a WASM chart engine later behind a typed API | **Accepted** (2026-11-19; amended by 0016, 0017, 0019, 0020, 0022, 0023, 0024, 0025, 0026, 0027, 0028, 0031, 0038, 0039, 0042) |
+| [0014](0014-typescript-react-web-client.md) | TypeScript, React and Vite web client; a WASM chart engine later behind a typed API | **Accepted** (2026-11-19; amended by 0016, 0017, 0019, 0020, 0022, 0023, 0024, 0025, 0026, 0027, 0028, 0031, 0038, 0039, 0044) |
 | [0015](0015-go-bff.md) | The BFF is written in Go | **Accepted** (2026-11-19; amended by 0021, query validation) |
 | [0016](0016-asset-integrity-verified-by-bff.md) | Asset integrity is verified by the BFF, not per module in the browser (amends 0014's lazy-chunk SRI) | **Accepted** (2026-11-19) |
 | [0017](0017-react-router.md) | React Router (data mode) replaces TanStack Router | **Accepted** (2026-11-19) |
@@ -42,7 +42,7 @@
 | [0038](0038-page-range-store-and-scope-lease.md) | Board range data from a page-wide store of 256-step buckets under a scope epoch, `scope_seq` and a 5 min lease; the client picks a ladder step, the server validates and plans; a line frame holds its window ± 1 with `fit`; one scheduler for every board range request; amends 0021 §1, 0014 §3, 0034 §3 | **Accepted** (on merge of #304) |
 | [0039](0039-data-crossfade-on-the-seam.md) | The series `FrameData` carries `transition: 'crossfade'`; both engines fade the line over 150 ms; reduced motion cuts; amends 0014 §3 | **Accepted** (on merge of #304) |
 | [0040](0040-service-map-api-snapshot-and-stream.md) | The service map API is a binary topology snapshot per scope plus a server-pushed change stream, with REST detail reads; no GraphQL | **Accepted** (owner, 2026-11-28) |
-| [0042](0042-chart-3d-view-and-engine-rebind.md) | The chart seam gains the 3D view (`setView`, `view3d`), the comparison layers and the rebind to the engine; amends 0014 §3 and 0031 | **Accepted** (on merge of #69 Part 1) |
+| [0044](0044-chart-3d-view-and-engine-rebind.md) | The chart seam gains the 3D view (`setView`, `view3d`), the comparison layers and the rebind to the engine; amends 0014 §3 and 0031 | **Accepted** (on merge of #69 Part 1) |
 
 Format: context, decision, consequences. An ADR is immutable once Accepted. It can be changed
 only by a later ADR that supersedes it.

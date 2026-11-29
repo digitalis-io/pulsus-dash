@@ -1,5 +1,5 @@
 /**
- * The 3D toggle of a chart (#69 Part 1, plan §3.6; ADR-0042, T27-012, VIZ-031): a small pressed
+ * The 3D toggle of a chart (#69 Part 1, plan §3.6; ADR-0044, T27-012, VIZ-031): a small pressed
  * button in the chart's corner. On the GPU engine it morphs the chart between 2D and 3D (`T` does
  * the same); on Canvas 2D it is disabled and says why ("3D needs the GPU engine").
  */

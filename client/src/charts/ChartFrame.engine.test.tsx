@@ -242,7 +242,7 @@ describe('ChartFrame engine recovery (T03 §9.2)', () => {
     expect(document.querySelectorAll('[data-engine-notice]')).toHaveLength(0);
   });
 
-  it('a kind swap moves the frame to Canvas 2D without a notice, and back to the engine (ADR-0042 §5)', async () => {
+  it('a kind swap moves the frame to Canvas 2D without a notice, and back to the engine (ADR-0044 §5)', async () => {
     const b = backend();
     const c2d = canvas2d();
     let transfers = 0;

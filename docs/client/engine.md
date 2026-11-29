@@ -768,7 +768,7 @@ One routing frame per `ChartFrame`, bound on its first spec:
   and size, and its listeners, and replays them, in that order, at every bind.
 - **Kinds.** `ENGINE_KINDS` lists the kinds the engine draws (Part 1: `line`). An engine frame
   whose spec changes to another kind moves to Canvas 2D on a fresh canvas, without a notice.
-- **Rebind** ([ADR-0042](../../designs/adr/0042-chart-3d-view-and-engine-rebind.md) §5). A Canvas
+- **Rebind** ([ADR-0044](../../designs/adr/0044-chart-3d-view-and-engine-rebind.md) §5). A Canvas
   2D frame whose spec becomes a kind of `ENGINE_KINDS` moves back to the engine on a fresh canvas
   when the GPU is usable: no `?engine=canvas2d` flag, the session not failed, the engine booted and
   this frame never failed. Its state is replayed in the bind order, the hover is reported `null`

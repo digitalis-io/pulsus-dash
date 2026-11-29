@@ -86,7 +86,7 @@ export interface EngineFrame {
   setOverlay(o: OverlayState): void;
   /** A click at CSS px (x, y): answered with `select` against the presentation on screen. */
   select(x: number, y: number): void;
-  /** The 3D view (#69 Part 1, ADR-0042): a View record, held before `created`. */
+  /** The 3D view (#69 Part 1, ADR-0044): a View record, held before `created`. */
   setView3d(r: ViewWire): void;
   /** The time zone's offsets over the window (#69 Part 1 §4.1): `[start, offset, …]` ms. */
   setZone(pairs: Float64Array): void;

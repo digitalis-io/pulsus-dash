@@ -126,7 +126,7 @@ export const BATCH_BYTES = RING_BYTES;
 /** What a frame and the engine host need of either sink (plan #68 C2d2 §3.2). */
 export interface FrameRing {
   camera(frame: number, c: CameraState): void;
-  /** The 3D view (#69 Part 1, ADR-0042): a state record, coalesced per frame. */
+  /** The 3D view (#69 Part 1, ADR-0044): a state record, coalesced per frame. */
   view(frame: number, r: ViewWire): void;
   resize(frame: number, cssW: number, cssH: number, dpr: number): void;
   overlay(frame: number, o: OverlayState): void;

@@ -25,7 +25,7 @@
  * and after an engine restart. A fallback or restart needs a fresh `<canvas>` (a transferred one
  * has no 2D context, and is committed to its worker). A notice tells the user of a fallback.
  * Dispose removes what this frame created; ChartFrame removes its own canvas. Every bind reports
- * the frame's `view3d` (ADR-0042): available on the engine, not on Canvas 2D.
+ * the frame's `view3d` (ADR-0044): available on the engine, not on Canvas 2D.
  */
 import { t } from '../i18n/t';
 import { faultOf, installFaults, type FaultSite } from './faults';

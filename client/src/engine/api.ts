@@ -1,5 +1,5 @@
 /**
- * The chart frame seam (ADR-0014 §3, amended by ADR-0019, ADR-0020, ADR-0022, ADR-0023, ADR-0025, ADR-0027, ADR-0028 and ADR-0042). Every chart is drawn by a `ChartEngine`
+ * The chart frame seam (ADR-0014 §3, amended by ADR-0019, ADR-0020, ADR-0022, ADR-0023, ADR-0025, ADR-0027, ADR-0028 and ADR-0044). Every chart is drawn by a `ChartEngine`
  * through this interface only: the interim Canvas 2D engine now, the Rust/WASM engine later (#68), which changes
  * only `engine/index.ts`. Specs and data are validated values, never code. Events report what the
  * engine saw; the application owns the Context and the URL (ADR-0014 §2).
@@ -56,7 +56,7 @@ export interface SeriesStyle {
   readonly axis?: 'left' | 'right' | 'hidden';
 }
 
-/** A frame's 3D view (ADR-0042, #69 Part 1): whether it can go 3D, its view and the morph's p. */
+/** A frame's 3D view (ADR-0044, #69 Part 1): whether it can go 3D, its view and the morph's p. */
 export interface View3dState {
   /** False on Canvas 2D: the button is disabled with "3D needs the GPU engine" (T27-012). */
   readonly available: boolean;
@@ -440,7 +440,7 @@ export interface FrameEvents {
   geoMarks: GeoMarksEvent;
   /** A plain wheel over a time chart's plot, left to the page: the frame shows the zoom hint. */
   wheelHint: null;
-  /** The frame's 3D view (ADR-0042): on bind, and as the morph and the view change. */
+  /** The frame's 3D view (ADR-0044): on bind, and as the morph and the view change. */
   view3d: View3dState;
 }
 
@@ -468,7 +468,7 @@ export interface ChartFrame {
   /** One camera key of a geomap, about the focus mark if it is in view; a no-op elsewhere. */
   cameraKey(k: CameraKey): void;
   /**
-   * The 3D view (ADR-0042, T27-012): `morph` over `motion.morph-3d`, `cut` at once (reduced
+   * The 3D view (ADR-0044, T27-012): `morph` over `motion.morph-3d`, `cut` at once (reduced
    * motion cuts either way). A no-op where `view3d.available` is false.
    */
   setView(view: '2d' | '3d', motion: 'morph' | 'cut'): void;

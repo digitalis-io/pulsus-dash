@@ -150,7 +150,7 @@ export interface FrameSize {
 export interface ChartFrameProps {
   readonly spec: VisSpec;
   readonly data: FrameData;
-  /** The frame's 3D view changed (ADR-0042): the host runs the comparison layers in 3D. */
+  /** The frame's 3D view changed (ADR-0044): the host runs the comparison layers in 3D. */
   readonly onView3d?: (s: View3dState) => void;
   /** Fill the parent's height (board panels, full screen) instead of the fixed chart height. */
   readonly fill?: boolean;
@@ -516,7 +516,7 @@ export function ChartFrame({
   const selectedKeys = useMemo(() => new Set(selection?.keys ?? []), [selection]);
 
   const [summary, setSummary] = useState<FrameSummary | null>(null);
-  // ADR-0042 (#69 Part 1): the frame's 3D view, as its engine reports it.
+  // ADR-0044 (#69 Part 1): the frame's 3D view, as its engine reports it.
   const [view3d, setView3d] = useState<View3dState>(NO_3D);
   const [{ hover: engineHover, selected }, setHoverState] = useState<HoverState>({
     hover: null,
