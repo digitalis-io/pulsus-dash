@@ -34,11 +34,9 @@ describe('unit:bargauge-options-field', () => {
     mount();
     const mode = screen.getByRole('radiogroup', { name: 'Mode' });
     expect(within(mode).getByRole('radio', { name: 'Gradient' })).toBeChecked();
-    expect(
-      within(mode)
-        .getAllByRole('radio')
-        .map((r) => r.getAttribute('value')),
-    ).toEqual(['basic', 'gradient', 'lcd']);
+    expect(within(mode).getAllByRole('radio')).toEqual(
+      ['Basic', 'Gradient', 'LCD'].map((name) => within(mode).getByRole('radio', { name })),
+    );
     const orientation = screen.getByRole('radiogroup', { name: 'Orientation' });
     expect(within(orientation).getByRole('radio', { name: 'Horizontal' })).toBeChecked();
     expect(trigger('Sort')).toHaveTextContent('Value, descending');

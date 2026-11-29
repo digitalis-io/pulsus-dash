@@ -19,7 +19,7 @@ import { errorView, refusalText } from '../explore/statusText';
 import { t } from '../i18n/t';
 import { autoVis, chooseVis, fromRange, type ExploreResult, type VisKind } from '../vis/autovis';
 import { barchartModel, type BarchartModel } from '../vis/barchart';
-import type { BargaugeModel } from '../vis/bargauge';
+import { bargaugeModel, type BargaugeModel } from '../vis/bargauge';
 import { framePlan, type FramePlan } from '../vis/framePlan';
 import { thresholdLines, type Thresholds } from '../vis/thresholds';
 import { panelUnits, type PanelUnits } from '../vis/units';
@@ -430,6 +430,9 @@ function streamView(s: PanelStream, panelVis: DataPanelSpec['vis'], title: strin
         baseline: undefined,
       });
     }
+    if (panelVis.kind === 'bargauge' && r.kind !== 'string') {
+      return bargaugeView(r, { title, rateApplied: false, panelVis, lang: 'logql' });
+    }
     return frameView('line', r, false, panelVis, title);
   }
   return { kind: 'loading' };
@@ -497,6 +500,44 @@ export function categoryView(
     byInput.set(k, model);
   }
   return { kind: 'category', model, baselineFailed: b === 'failed', lang: o.lang };
+}
+
+const gaugeModels = new WeakMap<ExploreResult, Map<string, BargaugeModel>>();
+
+/**
+ * A saved bar gauge's view (#415, ADR-0047): `bargaugeModel` of `r` with the panel's options,
+ * thresholds and resolved unit, cached as `categoryView` caches (by `r`, then the inputs' JSON).
+ */
+export function bargaugeView(
+  r: NonString,
+  o: {
+    readonly title: string;
+    readonly rateApplied: boolean;
+    readonly panelVis: DataPanelSpec['vis'];
+    readonly lang: 'promql' | 'logql';
+  },
+): PanelView {
+  let byInput = gaugeModels.get(r);
+  if (byInput === undefined) {
+    byInput = new Map();
+    gaugeModels.set(r, byInput);
+  }
+  const thresholds = o.panelVis.thresholds ?? null;
+  const unit = panelUnits(o.panelVis, 'bargauge', o.rateApplied).value;
+  const legendFormat = o.panelVis.legendFormat ?? null;
+  const k = JSON.stringify([o.title, unit, o.panelVis.options ?? null, thresholds, legendFormat]);
+  let model = byInput.get(k);
+  if (model === undefined) {
+    model = bargaugeModel(r, {
+      title: o.title,
+      unit,
+      options: o.panelVis.options,
+      thresholds,
+      legendFormat,
+    });
+    byInput.set(k, model);
+  }
+  return { kind: 'bargauge', model, lang: o.lang };
 }
 
 /**
@@ -592,6 +633,15 @@ function viewOf(run: PanelRun, panelVis: DataPanelSpec['vis'], title: string): P
       baseline: logql ? undefined : o.baseline,
     });
   }
+  // A saved bar gauge (#415): its own model, PromQL and LogQL's series answer alike.
+  if (vis === 'bargauge') {
+    return bargaugeView(r, {
+      title,
+      rateApplied: o.planned.rateApplied,
+      panelVis,
+      lang: o.logKind !== undefined ? 'logql' : 'promql',
+    });
+  }
   // A board `auto` panel chooses from the default set (T22 §4.5, owner): never a bar chart.
   const auto = autoVis({
     histogram: o.planned.histogram,
@@ -604,7 +654,7 @@ function viewOf(run: PanelRun, panelVis: DataPanelSpec['vis'], title: string): P
   const saved =
     vis === 'auto' && o.logKind === 'series'
       ? 'line'
-      : vis === 'logs' || vis === 'pie' || vis === 'bargauge'
+      : vis === 'logs' || vis === 'pie'
         ? 'auto'
         : vis;
   const chosen = chooseVis(saved, auto) ?? 'line';

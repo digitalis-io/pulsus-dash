@@ -183,6 +183,15 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
                         Component: m.TableGalleryPage,
                       })),
                   },
+                  // The bar gauge gallery, its goldens and bench:frame-gallery's bargauge-2000 (#415).
+                  {
+                    id: 'gaugeGallery',
+                    path: 'dev/bargauge',
+                    lazy: () =>
+                      import('../dev/BargaugeGalleryPage').then((m) => ({
+                        Component: m.BargaugeGalleryPage,
+                      })),
+                  },
                   // The LogQL editor harness of the editor benches (plan #66 Part A §3.12).
                   {
                     id: 'logqlBench',

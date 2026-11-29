@@ -362,7 +362,7 @@ export const BOARD_LIMIT = Object.freeze({ min: 1, max: 50 } as const);
  * query and shows `panel.kindUnavailable`. The bar chart left it in #173 Part 3b; pie leaves in I3,
  * the geomap in #234 Part 3, the bar gauge (stored from the table version, #414) in #415.
  */
-export const PENDING_KINDS: ReadonlySet<PanelVisKind> = new Set<PanelVisKind>(['pie', 'bargauge']);
+export const PENDING_KINDS: ReadonlySet<PanelVisKind> = new Set<PanelVisKind>(['pie']);
 
 export interface BarchartOptions {
   readonly reducer: Reducer;
@@ -493,16 +493,15 @@ export function barchartOptions(o: VisOptions | undefined): BarchartOptions {
  * `valueDesc`, `horizontal`, min and max absent (auto), `gradient` and the track on.
  */
 export function bargaugeOptions(o: VisOptions | undefined): BargaugeOptions {
-  // Stub (tests first).
-  void o;
+  const sort = o?.sort;
   return {
-    reducer: 'last',
-    categoryBy: '',
-    sort: 'valueDesc',
-    orientation: 'horizontal',
-    min: undefined,
-    max: undefined,
-    mode: 'basic',
-    track: false,
+    reducer: o?.reducer ?? 'last',
+    categoryBy: o?.categoryBy ?? '',
+    sort: sort === 'worst' || isChartSort(sort) ? sort : 'valueDesc',
+    orientation: o?.orientation === 'vertical' ? 'vertical' : 'horizontal',
+    min: o?.min,
+    max: o?.max,
+    mode: o?.mode === 'basic' || o?.mode === 'lcd' ? o.mode : 'gradient',
+    track: o?.track ?? true,
   };
 }
