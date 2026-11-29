@@ -329,13 +329,17 @@ func (c *Client) RuntimeInfo(ctx context.Context, rc *core.RequestCtx) (*Runtime
 	return out, nil
 }
 
-// meta runs a completion or check call under timeout and decodes its body: status, warnings,
-// infos and truncated at the top level, data by onData (positioned before the data value).
+// meta runs a completion or check call under timeout (0: the caller's deadline only, the
+// patterns call) and decodes its body: status, warnings, infos and truncated at the top level,
+// data by onData (positioned before the data value).
 func (c *Client) meta(ctx context.Context, rc *core.RequestCtx, cl call, timeout time.Duration,
 	onData func(*upstreamDecoder, *compBuilder) error) (Completeness, error) {
 	start := time.Now()
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
 	resp, err := c.do(ctx, rc, cl)
 	if err != nil {
 		c.logCall(ctx, rc, cl.route, start, resp, err)
