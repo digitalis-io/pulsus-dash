@@ -469,8 +469,8 @@ Part L2 implementation issues, filed with this design (labels `area:signals`):
 
 | Issue | Scope | Depends on | Covers |
 |---|---|---|---|
-| L2-I1 — Dedupe (exact, numbers, signature) and the log-dedupe board spec version | §5.4 `sameLine`, `DedupeIndex`, the pipeline and `DerivedLogList`, the badge, the Dedupe section, `dedupe=`, §5.3, the editor select; harness `log-dedupe`; `docs/client/logs.md`, `docs/user/boards.md`, `docs/user/explore-logs.md` | #368 | T26-020–022, T26-024–027 |
-| L2-I2 — Context lines around Filter lines hits | `contextSequence`, gaps, hit and context marks, the Context lines section; `docs/client/logs.md`, `docs/user/explore-logs.md` | L2-I1 | T26-020, T26-023, T26-024, T26-026 |
+| #372 (L2-I1) — Dedupe (exact, numbers, signature) and the log-dedupe board spec version | §5.4 `sameLine`, `DedupeIndex`, the pipeline and `DerivedLogList`, the badge, the Dedupe section, `dedupe=`, §5.3, the editor select; harness `log-dedupe`; `docs/client/logs.md`, `docs/user/boards.md`, `docs/user/explore-logs.md` | #368 | T26-020–022, T26-024–027 |
+| #373 (L2-I2) — Context lines around Filter lines hits | `contextSequence`, gaps, hit and context marks, the Context lines section; `docs/client/logs.md`, `docs/user/explore-logs.md` | #372 | T26-020, T26-023, T26-024, T26-026 |
 
 ## 12. Alternatives considered
 
