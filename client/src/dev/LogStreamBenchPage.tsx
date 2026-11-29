@@ -2,7 +2,8 @@
  * The log stream harness (development and stub builds only; plan #66 Part B, B.2): `LogStream`
  * over the synthetic log API, prefilled to a configured size, for `e2e:log-stream` and
  * `bench:log-scroll`. A test sets `window.__logStreamBenchConfig` before the page loads; the page
- * exposes `window.__logStreamBench` (this module only).
+ * exposes `window.__logStreamBench` (this module only). The config's `page: 'log-json'` is the
+ * harness page of `golden:log-stream` (#369): JSON, logfmt and plain lines in turn.
  */
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { t } from '../i18n/t';
@@ -12,6 +13,7 @@ import { LogStream, type LogStreamHandle, type ResliceCause } from '../logs/LogS
 import { DEFAULT_VIEW, type ViewLimits } from '../logs/slice';
 import { usePageTitle } from '../shell/PageTitle';
 import { useShellRoute } from '../shell/useShellRoute';
+import { jsonLine } from './logJsonLines';
 import { createSynthLogApi, type SynthLogApi } from './logSynth';
 import styles from './LogStreamBenchPage.module.css';
 
@@ -25,6 +27,9 @@ interface LogStreamBenchConfig {
   readonly wrap?: boolean;
   readonly lineLength?: number;
   readonly wrapEstimate?: 'bound' | 'row';
+  /** `log-json` (#369): JSON, logfmt and plain lines in turn (`jsonLine`) in place of the padded
+   *  synth lines; else the bench's lines. */
+  readonly page?: 'log-json';
 }
 
 type Counts = Record<ResliceCause, number>;
@@ -133,6 +138,7 @@ export function LogStreamBenchPage(): JSX.Element {
     const synth = createSynthLogApi({
       total: config.total,
       lineLength: config.lineLength ?? 100,
+      ...(config.page === 'log-json' ? { lineOf: jsonLine } : {}),
       latencyMs: 0,
     });
     const pager = new LogPager(
@@ -202,7 +208,11 @@ export function LogStreamBenchPage(): JSX.Element {
   }, [run]);
 
   return (
-    <div className={styles['page']} data-prefilled={prefilled ? 'true' : 'false'}>
+    <div
+      className={styles['page']}
+      data-prefilled={prefilled ? 'true' : 'false'}
+      data-harness-page={config.page ?? 'log-stream'}
+    >
       {control ? (
         // A static scroller of the stream's size: the browser's floor for the same gesture.
         // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region is a tab stop

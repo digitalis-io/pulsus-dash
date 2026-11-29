@@ -24,6 +24,8 @@ export interface BenchConfig {
   readonly wrap?: boolean;
   readonly lineLength?: number;
   readonly wrapEstimate?: 'bound' | 'row';
+  /** `log-json` (#369): JSON, logfmt and plain lines in turn. */
+  readonly page?: 'log-json';
 }
 
 export const MAX_ENTRIES = 1_000_000;

@@ -29,6 +29,11 @@ export class RowEstimates {
     this.px.set(ord, px);
   }
 
+  /** Drops the estimate of `ord` (its height rule changed: a tree opened or closed). */
+  delete(ord: number): void {
+    this.px.delete(ord);
+  }
+
   /** Drops every estimate outside `[from, to)`, in O(min(ordinals dropped, size)). */
   retain(from: number, to: number): void {
     if (this.px.size === 0) return;

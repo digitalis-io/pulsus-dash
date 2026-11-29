@@ -80,6 +80,22 @@ The **Log lines** card lists the lines, **newest first** by default.
   line. The glyphs are `CRT` (critical), `ERR` (error), `WRN` (warning), `INF` (info), `DBG`
   (debug), `TRC` (trace) and `UNK` (no level). Screen readers announce the level's name, not the
   glyph.
+- **Expanding a line.** A line that is JSON (an object or an array) or logfmt (`key=value` pairs,
+  such as `level=info msg="cache refresh" took=3.20ms`) has a **›** after its level glyph. Press it
+  to show the line's fields under it, one per row; press it again to hide them. It never opens the
+  Inspector. Values show exactly as written in the line: `12345678901234567890` and `2.50` are not
+  rounded or reformatted, strings are in quotes. A nested object or array shows as `{…} 3 keys` or
+  `[…] 12 items`; press it to open it. A long list shows 200 entries, then **Show 200 more (of
+  1,234)**. A tree taller than 100 rows scrolls inside the line. Up to 50 lines can be open at once:
+  opening another closes the one opened first. The same lines stay open when you filter, and close
+  when they are let go (scrolled far away) and loaded again. Lines with text before the JSON, JSON
+  over 65 536 characters or nested more than 64 deep are shown as plain lines.
+- **Expanding by keyboard.** Focus a line (Tab to the log lines, then **Enter**), then **→** opens
+  it and **→** again moves into its fields. In the fields, ↑ and ↓ move, **→** opens a nested object
+  or moves into it, **←** closes it or goes back up, **Home** and **End** go to the first and last
+  field, and **Enter** on **Show more** shows the next entries. **←** on a top-level field or
+  **Escape** returns to the line, and **←** on the line closes it. Screen readers hear the fields
+  as a tree named "Fields of the line at" the line's time, with each field's level and position.
 - **Loading more.** The lines arrive in pages of 1 000. Scrolling near the end loads the next page;
   scrolling back past lines that were let go loads them again. **End of results** marks the last
   line of the time range. When a page fails, the list shows **Retry**.
@@ -135,16 +151,18 @@ under **Warnings**; other notes under **Notes**.
 | 1 000 lines per page | The next page loads as you scroll |
 | 10⁶ lines held | Lines far from the view are let go and loaded again when you scroll back |
 
-Not built yet: live tail, patterns, detected fields, expanding a line into its fields, links from
-a line to its trace, and the minimap of the stream.
+Not built yet: live tail, patterns, detected fields, links from a line or a field to its trace,
+copying or filtering from a field, prettified JSON, and the minimap of the stream.
 
 Requirements: [SRF-033](../../designs/product/04-surfaces.md#srf-033--log-volume-histogram),
 [SRF-036](../../designs/product/04-surfaces.md#srf-036--log-stream) (the stream, without the
-minimap), [VIZ-034](../../designs/product/05-visualisation-catalogue.md#viz-034--log-stream),
+minimap), [SRF-037](../../designs/product/04-surfaces.md#srf-037--line-expand-and-links) (the
+fields tree; links later), [VIZ-034](../../designs/product/05-visualisation-catalogue.md#viz-034--log-stream),
 [VIZ-067](../../designs/product/05-visualisation-catalogue.md#viz-067--colour-is-never-the-only-channel),
 [PRF-020](../../designs/product/09-performance-contract.md#prf-020--10-log-lines-scrollable),
 [PRF-030](../../designs/product/09-performance-contract.md#prf-030--cancel-superseded-requests),
 [PRF-031](../../designs/product/09-performance-contract.md#prf-031--truncation-honesty),
 [IA-022](../../designs/product/02-information-architecture.md#ia-022--deep-links-reproduce-the-view);
-design rules [T09](../../designs/technical/T09-query-editors.md) (query editors) and
+design rules [T09](../../designs/technical/T09-query-editors.md) (query editors),
+[T26](../../designs/technical/T26-log-panel.md) part L1 (the fields tree, T26-006 to T26-008) and
 [ADR-0021](../../designs/adr/0021-query-planning-is-server-side.md) (the server plans the query).

@@ -129,14 +129,14 @@ small cap, or very long lines filling the text cap) would load a page at one end
 
 | Topic | Rule |
 |---|---|
-| Height | without wrap every row is `size.log-row` (24 px since #282 Part 2a) and never measured, so the extent is exact; with wrap rows are measured (border box, at least one line), estimated by `wrapLines` at `perLine` = ⌊line width / (`font.size.sm` × `font.advance.mono`)⌋ columns (line width: the first mounted line, before any the scroller − 240 px). An estimate is kept (`logs/estimates.ts`) while its row is held or in the slice, so an evicted row in the slice keeps its height as a placeholder, and dropped after, so the cache is bounded by the buffer and the slice however far the reader pages. A wrapped line shows at most 100 lines (2 400 px) and scrolls inside its row beyond that |
-| Gutter | the level tag (#282 Part 2a; `[data-log-glyph]`, `aria-hidden`): the three-letter glyph (`CRT ERR WRN INF DBG TRC UNK`) in 11 px semibold mono `text`, 16 px high (`size.log-tag`, 4 px above and below in the 24 px row), three glyphs plus 8 px wide, 3 px corners, on a tint of the level's colour (`--level-<level>`, default `--level-unknown`) at `opacity.tag` through the [tint pattern](visual-design.md#the-tint-pattern-part-2a); then the level name for screen readers (VIZ-067: never colour alone). In forced colours the tag has a `CanvasText` border and no tint; the glyph still names the level (T08-019) |
+| Height | without wrap every row is `size.log-row` (24 px since #282 Part 2a) and never measured, so the extent is exact (an open row's tree adds an exact height, [Line tree](#line-tree-369)); with wrap rows are measured (border box, at least one line), estimated by `wrapLines` at `perLine` = ⌊line width / (`font.size.sm` × `font.advance.mono`)⌋ columns (line width: the first mounted line, before any the scroller − 240 px). An estimate is kept (`logs/estimates.ts`) while its row is held or in the slice, so an evicted row in the slice keeps its height as a placeholder, and dropped after, so the cache is bounded by the buffer and the slice however far the reader pages. A wrapped line shows at most 100 lines (2 400 px) and scrolls inside its row beyond that |
+| Gutter | the level tag (#282 Part 2a; `[data-log-glyph]`, `aria-hidden`): the three-letter glyph (`CRT ERR WRN INF DBG TRC UNK`) in 11 px semibold mono `text`, 16 px high (`size.log-tag`, 4 px above and below in the 24 px row), three glyphs plus 8 px wide, 3 px corners, on a tint of the level's colour (`--level-<level>`, default `--level-unknown`) at `opacity.tag` through the [tint pattern](visual-design.md#the-tint-pattern-part-2a); then the level name for screen readers (VIZ-067: never colour alone). In forced colours the tag has a `CanvasText` border and no tint; the glyph still names the level (T08-019). After the gutter every row has the 24 px disclosure slot of the [line tree](#line-tree-369) |
 | Row | 4 px inline padding; an inspectable row's hover is `surface-hover` with 4 px corners; the selected row is unchanged. The scroller has no border, corners or fill of its own: the card or the panel is the surface (its focus ring is kept) |
 | Timestamp | `formatLogTime(ms, tz)`: `2026-01-01 00:58:20.000` in the browser's zone (`useTimeZone()`), milliseconds truncated from the nanosecond timestamp |
 | Line | a text node in JetBrains Mono (`--font-mono`); never parsed as HTML |
 | Placement | each row's `translateY` and the list's height are set through CSSOM in layout effects (T08-023) |
 | Selection (T25-006) | `logRowMatch(row, selection, loaded)`: a row whose stream is among the page selection's keys (if any) and whose time is in its `[fromMs, toMs)` (if any) is `data-selected`, with the `selection` background, a 2 px `focus` bar and the hidden word "selected"; when the selection is relevant to this stream (a key among the buffer's streams, `LogBuffer.hasStream`, or an interval with no keys) the other rows are `data-muted` and show their line in `text-muted`. A selection whose keys are all foreign changes nothing |
-| Inspect (T25-005) | with `onInspect` (from `useChartInspect`): a row click inspects it (not while a text selection is anchored in the row); rows are `tabIndex=-1`; Enter on the scroller focuses the first visible row, ↑ and ↓ move by one mounted row, Enter or Space inspects; when the focused row unmounts, focus goes to the scroller. The target carries the row's stream labels, level, exact `tsNs`, line, structured metadata and parsed fields (`LogRow.metadata`, `LogRow.parsed`) |
+| Inspect (T25-005) | rows are `tabIndex=-1` with or without an Inspector host (T26-008): Enter on the scroller focuses the first visible row, ↑ and ↓ move by one mounted row, → and ← open and close a structured row's tree; when the focused row unmounts, focus goes to the scroller. With `onInspect` (from `useChartInspect`): a row click inspects it (not while a text selection is anchored in the row, and never from the disclosure or the tree), and Enter or Space on a focused row inspects. The target carries the row's stream labels, level, exact `tsNs`, line, structured metadata and parsed fields (`LogRow.metadata`, `LogRow.parsed`) |
 | Screen readers | the scroller is a named `region` and a tab stop; the list is a named `list`; each row is a `listitem` with `aria-posinset` (ordinal + 1) and `aria-setsize` (the total once known, else −1). The arrow, Page, Home and End keys scroll natively |
 
 ### Sentinels
@@ -172,13 +172,31 @@ request shapes are unchanged, so a board panel's filter never edits the panel's 
 | State | the text is the list's own state: kept across runs of the same list (order change, Run again), not in the URL and not saved; a board panel's full screen is another list with its own filter |
 | Look | one 28 px control (`size.control`), 6 px corners (`radius`), the field fill inside the `border-field` boundary, the focus ring on the whole control; `CanvasText` border in forced colours |
 
+### Line tree (#369)
+
+A JSON or logfmt line opens, under the line, as a tree of its fields (T26-006 to T26-008, SRF-037
+staged: the tree; links from values come later). On board Logs panels and Explore › Logs alike.
+
+| Topic | Rule |
+|---|---|
+| Reading | `structure(line)` (`logs/structured.ts`): **JSON** when the line, ASCII white space trimmed, starts with `{` or `[` and is one RFC 8259 value of depth ≤ `JSON_MAX_DEPTH` 64 and length ≤ `JSON_MAX_UNITS` 65 536 UTF-16 units; else **logfmt** when the whole line is two or more `key=value` pairs separated by spaces (a key has no space, `=` or `"`; a value is empty, bare up to the next space, or double-quoted with `\"` and `\\`); else **plain** with the reason `plain`, `invalid`, `tooDeep` or `tooLong`. Only whole-line JSON is structured (`level=info {"a":1}` is not) |
+| Tokens as written | an in-house recursive-descent reader, not `JSON.parse`: numbers and `true`/`false`/`null` keep their text (`12345678901234567890`, `2.50`, `-0.0e+5`), strings are decoded for display only, object members keep their order and their duplicates. Nothing is evaluated; every node is a text node (T18-013) |
+| Cache | `structOf(pager, ord, line)`: per pager, `STRUCT_CACHE` 1 024 results, least recently used out; another line at the same ordinal is read again. Only mounted rows are read; a line with no `{`, `[` or `=` is plain at once. `structure` of a 65 536-unit line takes about 1.7 ms in Node on the development host (`unit:log-json` reports it; the budget is ≤ 2 ms on (b)) |
+| Tree rows | `treeRows(s, open, shown)`: depth first, the root open (its children are depth 1), a container open when its JSON Pointer (RFC 6901, `~0` and `~1`) is in `open`. A row is `key: value`: strings in quotes (C0 controls escaped as `\n`, `\t`, `\u0001` to stay on one line), numbers and literals as written, a closed container `{…} 3 keys` or `[…] 12 items`, an open one its key only. A container lists `TREE_PAGE` 200 children, then **Show 200 more (of 1,234)**; array items are keyed by index. A logfmt line is a flat tree of its pairs (values unquoted) |
+| Disclosure | every row has a 24 px slot after the level tag (`[data-log-disclosure-slot]`); a row whose tree has a node shows a 24 × 24 button there (`[data-log-disclosure]`, `chevron-right`, turned 90° when open over `motion.fast`, none under reduced motion; "Expand line" / "Collapse line", `aria-expanded`). It is not a tab stop (the row is; → and ← are its keys). A press toggles the row and never inspects it; a press in the tree does not either. `[]` and `{}` have no node, so no button |
+| Tree | under the line, in 12 px mono: 20 px node rows (`size.log-tree-row`), indented 16 px per depth (`size.log-tree-indent`, set as `--depth` through CSSOM); depth 1 lines up with the timestamp. A 24 px column holds a container's chevron. The key is `text-muted`; values are cut with an ellipsis, strings in `syn-string`, numbers in `syn-number`, literals in `syn-keyword`, summaries in `text-muted` (the quotes, not the colour, mark a string); **Show more** is `accent` text in the UI font. Hover is `surface-hover` with 4 px corners. The tree is as wide as the viewport (`100cqi` of the scroller) and sticky at its inline start, so it stays in view while an unwrapped line scrolls sideways. It shows at most `TREE_ROWS` 100 node rows and scrolls inside the row beyond (`overscroll-behavior: contain`). New node rows fade in over `motion.fast` (opacity only; when a row is opened, and the nodes a container or page adds; not when a row scrolls back into view; none under reduced motion). Forced colours: values `CanvasText`, Show more `LinkText`, focus `Highlight` |
+| Height | without wrap an open row is exactly `24 + 20 × min(nodes, 100) + 4` px (`openRowPx`): the list sets it through `virtualizer.resizeItem` and CSSOM, never measures it, and a row closing above the viewport keeps the view in place. With wrap an open row is measured as wrapped rows are (its estimate adds the tree) |
+| Open state | `expandOf(pager)` (`logs/expand.ts`): the pager's open rows and, per row, its open containers (by JSON Pointer) and pages shown; one state for the unfiltered and the filtered list. At most `EXPAND_MAX` 50 open rows: opening a 51st closes the least recently opened. A row evicted from the held range drops its state, so re-fetched it shows closed. A new pager starts with none open |
+| Keys | on a focused structured row, → opens it and → again focuses its first node; ← closes it. In the tree (`role="tree"`, named "Fields of the line at ‹time›"; `treeitem`s with `aria-level`, `aria-setsize`, `aria-posinset` among their siblings and `aria-expanded` on containers): ↑ ↓ move, → opens a container or enters an open one, ← closes an open container or goes to the parent, Home and End go to the first and last node, Enter on **Show more** shows the next page (focus on its first new node); ← on a closed top-level node and Esc return focus to the row. Handled keys are not passed on: they never move the list's row focus, and Esc is `preventDefault`ed so the page's Esc ladder skips it (T25-007). A press on a container node opens or closes it; on Show more it shows the next page |
+
 ### Tokens
 
 `design/tokens.toml` holds `level-critical`, `level-error`, `level-warn`, `level-info`,
 `level-debug`, `level-trace` and `level-unknown` in both themes: each is the hue of VL-002 Table
 8-1a in that theme (`critical` shares `error`'s and is told apart by its glyph and name), never a
 state colour (VL-003); and `size.log-row` (24, was 20), `size.log-tag` (16), `size.log-sentinel` (40)
-and `size.log-level-bar` (3, no longer drawn since the tag replaced the bar).
+and `size.log-level-bar` (3, no longer drawn since the tag replaced the bar); `size.log-tree-row`
+(20) and `size.log-tree-indent` (16) for the line tree (#369).
 
 ## The harness and its gates
 
@@ -188,7 +206,8 @@ same data, `limit` and direction (whole groups, a split group continued by `(ts,
 nanosecond past a group), without JSON; the shared fixture `wire/fixtures/json/logql-paging.json`
 is passed by both (`unit:log-synth`, `TestPagingFixture`). A test sets
 `window.__logStreamBenchConfig` (`total`, `prefillTo`, `capEntries`, `latencyMs`, `view`, `wrap`,
-`lineLength`, `wrapEstimate`) before the page loads; the default holds 10⁶ of 2 × 10⁶ entries with
+`lineLength`, `wrapEstimate`, `page`) before the page loads; `page: 'log-json'` (#369) generates
+JSON, logfmt and plain lines in turn (`src/dev/logJsonLines.ts`) in place of the padded synth lines; the default holds 10⁶ of 2 × 10⁶ entries with
 50 ms page latency after the prefill. The stream is rendered once the prefill is done, when the
 page sets `data-prefilled="true"` and exposes `window.__logStreamBench` (`scrollToOrd`, `loadTail`, `state()`, `topRow()`,
 `reslicesLog()`, `showControl(on)`).
@@ -206,6 +225,16 @@ page sets `data-prefilled="true"` and exposes `window.__logStreamBench` (`scroll
   button restores the same top row, and Esc clears the field with focus kept. The field is 28 px
   high with 6 px corners. `unit:log-filter` and `unit:log-stream-filter` cover the matcher, the
   index (append, eviction, head re-fetch, refine) and the field in jsdom.
+- `e2e:log-json` (`e2e/log-json.spec.ts`, every browser, the tree part of T05's row; Prettify JSON
+  joins it in #370): a board Logs panel over the fake's `logs-json-1h` (a JSON line, `[]`, a logfmt
+  line and a plain line): the disclosure on the JSON and logfmt rows only, a press opens the tree and
+  not the Inspector, the open row is `24 + 20 × 4 + 4` px and the next row starts under it, and →
+  ← Esc from the row into the tree and back. `unit:log-json` (`structured.test.ts`) and
+  `unit:log-stream-json` (`LogStream.json.test.tsx`, `expand.test.ts`) cover the reader, the tree
+  rows and paging, the cache, the open state and the list in jsdom.
+- `golden:log-stream` (`e2e/golden-log-stream.spec.ts`, Chromium only): the harness page `log-json`
+  with an open JSON tree (one container open) and an open logfmt row, dark, light and forced
+  colours (`e2e/__screenshots__/golden-log-stream.spec.ts/log-json-<theme>.png`).
 - `bench:log-scroll` (`e2e/perf-log-scroll.spec.ts`, Chromium): see
   [Build, test and CI](../development/build-and-ci.md#end-to-end-tests).
 
@@ -218,8 +247,10 @@ page sets `data-prefilled="true"` and exposes `window.__logStreamBench` (`scroll
 - Over 5 000 entries at one nanosecond the BFF can repeat or skip entries at a page boundary (#65).
 - A wrapped line longer than 100 lines scrolls inside its row; keyboard users read such a line with
   wrap off.
-- No line expand (metadata and parsed fields), live tail, minimap, JSON prettify, dedupe or context
-  lines (M-UI2); no GPU text (#69).
+- The line tree reads whole-line JSON and logfmt only: no JSON after a prefix, no links from values
+  (to traces or entities) and no copy or filter from a node; a line over 65 536 units or deeper than
+  64 stays plain. No live tail, minimap, JSON prettify, dedupe or context lines (M-UI2); no GPU text
+  (#69).
 - Filter lines matches the held lines only (at most 10⁶, or fewer under the text cap): lines not
   loaded yet, or evicted, are not searched; to search the whole range, put a line filter in the
   query (`|= "text"`). There is no regular-expression or case-sensitive mode and no highlight of the
@@ -237,4 +268,6 @@ T08-018, T08-019, T08-022, T08-023, T08-027), [T05](../../designs/technical/T05-
 [ADR-0015](../../designs/adr/0015-go-bff.md),
 [ADR-0021](../../designs/adr/0021-query-planning-is-server-side.md) §2;
 [T25](../../designs/technical/T25-inspector-and-pivots.md) (T25-005, T25-006: inspect and the
-selection).
+selection); [T26](../../designs/technical/T26-log-panel.md) part L1 (T26-006 to T26-008: the line
+tree), [04 Surfaces](../../designs/product/04-surfaces.md) (SRF-037),
+[08 Visual language](../../designs/product/08-visual-language.md) (VL-016).
