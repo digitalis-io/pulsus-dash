@@ -285,7 +285,7 @@ No new request or route; the tree and pretty text are text nodes of the held lin
 
 Written first in each issue (§11); all fail today: nothing is built. **Fixture J**: 10 rows,
 `levels` `[info, error, info, info, critical, info, warn, info, info, error]`; rows 0–2 are
-`{"a":1,"b":{"c":[1,2.50,{}]},"d":"xé","e":12345678901234567890}`,
+`{"a":1,"b":{"c":[1,2.50,{}]},"d":"x\u00e9","e":12345678901234567890}`,
 `[]`, `level=info msg="a b" n=3`, the rest plain.
 
 | Test | Setup | Expected | Gate |
@@ -297,7 +297,7 @@ Written first in each issue (§11); all fail today: nothing is built. **Fixture 
 | box and pointer | n 1 000, visible 20, h 500 | `boxOf(100,20,…)` y 50, h 10; n 10⁶: h 4; `rowAtY(250,500,1000)` 500 | `unit:log-minimap` |
 | press, drag, buttons | `LogStream` jsdom, 10 000 rows, errors every 1 000 | press at 50 % → `scrollToOrd(5000 − visible/2)`; 3 moves in one frame → 1 jump; Next error from top 0 → row 1000 at viewport row 2, announcement "Error 2 of 10 loaded lines, …"; Previous at the first → "No earlier error"; no redraw on scroll | `unit:log-minimap` |
 | structure | fixture J rows 0–3; a 65 537-unit JSON; depth 65 | json, json, logfmt (3 pairs), plain `plain`; `tooLong`; `tooDeep`; row 0's `e` raw `12345678901234567890`, `d` text `xé` | `unit:log-json` |
-| prettify keeps tokens | row 0 | `{\n  "a": 1,\n  "b": {\n    "c": [\n      1,\n      2.50,\n      {}\n    ]\n  },\n  "d": "xé",\n  "e": 12345678901234567890\n}`; `prettyLineCount` 12 = printed lines | `unit:log-json` |
+| prettify keeps tokens | row 0 | `{\n  "a": 1,\n  "b": {\n    "c": [\n      1,\n      2.50,\n      {}\n    ]\n  },\n  "d": "x\u00e9",\n  "e": 12345678901234567890\n}`; `prettyLineCount` 12 = printed lines | `unit:log-json` |
 | count property | 500 generated valid JSON values (seeded) | `prettyLineCount` = printed lines; output without number or escape spellings equals `JSON.stringify(JSON.parse(l), null, 2)` | `unit:log-json` |
 | tree rows | row 0, open `{'', '/b'}` | rows `a: 1`, `b` open, `c: […] 3 items`, `d: "xé"`, `e: 12345678901234567890` at depths 1, 1, 2, 1, 1; 450 children → 200 + "Show 200 more (of 450)" | `unit:log-json` |
 | tree in the stream | jsdom, fixture J | disclosure on rows 0 and 2 only (`[]` has no node); press opens without inspect; row 0 open is 24 + 20 × 4 + 4 = 108 px, unmeasured; → / ← / Esc as T26-008; the 51st open closes the first; Minimap and Prettify JSON items toggle props | `unit:log-stream-json` |
