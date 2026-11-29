@@ -508,6 +508,9 @@ export function boardSteps(s: Script) {
         }
         await s.on('checkbox "Save current time range"', 'Space');
         await press('Space');
+        // #294: on and off again, so the saved board is unchanged.
+        await s.on('checkbox "Save refresh and time zone"', 'Space');
+        await press('Space');
         await press('ControlOrMeta+S');
         await expect(status).toHaveText('Saved');
         await s.on('button "Add panel"');

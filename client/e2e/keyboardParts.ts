@@ -169,6 +169,7 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     onBoard('none › button "Move or resize: Pods"'),
     onBoard('none › button "Save"'),
     onBoard('none › checkbox "Save current time range"'),
+    onBoard('none › checkbox "Save refresh and time zone"'),
     // Operated by K3 and K4.
     onBoard('dialog "Discard unsaved changes?" › button "Discard changes"'),
     onBoard('dialog "Discard unsaved changes?" › button "Keep editing"'),
@@ -266,6 +267,7 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     onBoard('none › button "Remove section Latency"'),
     onBoard('none › button "Save"'),
     onBoard('none › checkbox "Save current time range"'),
+    onBoard('none › checkbox "Save refresh and time zone"'),
     onBoard('none › textbox "Section 1 title"'),
     // Operated by K1 and K3.
     onBoard('none › link "Boards"'),
