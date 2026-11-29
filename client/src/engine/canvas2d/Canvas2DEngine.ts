@@ -79,6 +79,7 @@ import { themeColours } from './palette';
 import { sameSelection, type Listener } from './gesture';
 import { pickItem } from './select';
 import type { GeoScene } from './geo/scene';
+import { pageViewport, type ViewportWatch } from './viewport';
 
 export { MAX_SERIES };
 
@@ -113,6 +114,8 @@ export interface Canvas2DOptions {
    * false without it, so the bars land at once and fill as usual there.
    */
   media?: (query: string) => boolean;
+  /** Whether a frame's canvas is in the viewport (#296); default `pageViewport()`. */
+  viewport?: ViewportWatch;
 }
 
 /** The page's media queries; false without `matchMedia`. */
@@ -164,6 +167,7 @@ interface Resolved {
   media: (query: string) => boolean;
   /** `media` was given (tests): motion follows it alone. */
   ownMedia: boolean;
+  viewport: ViewportWatch;
 }
 
 /** The page's wheel latch: one passive window listener, created with the first frame. */
@@ -214,6 +218,7 @@ export class Canvas2DEngine implements ChartEngine {
       loadGeo: o.loadGeo ?? loadGeoModule,
       media: o.media ?? pageMedia,
       ownMedia: o.media !== undefined,
+      viewport: o.viewport ?? pageViewport(),
     };
     return new Canvas2DFrame(canvas, init, r);
   }
