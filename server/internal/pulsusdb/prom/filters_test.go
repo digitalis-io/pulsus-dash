@@ -1,6 +1,7 @@
 package prom
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/labelfilter"
@@ -113,5 +114,27 @@ func TestPrepareChecksFilters(t *testing.T) {
 	_, err := Prepare(Inputs{Query: "up", Kind: KindRange, StepMs: 15_000, Filters: []labelfilter.Filter{{Name: "a-b", Value: "v"}}})
 	if err == nil || err.Kind != ErrInput || len(err.Fields) != 1 || err.Fields[0].Pointer != "/filters/0/name" {
 		t.Errorf("Prepare: %+v, want /filters/0/name", err)
+	}
+}
+
+// Code review r1: the processing cap counts the two braces a bare selector gains. 10 000 bare
+// selectors each gain `{env="<192 bytes>"}` (200 bytes); the text is padded so the filtered text
+// is exactly MaxExpandedBytes (accepted) or one byte over (capped).
+func TestApplyFiltersCapBoundary(t *testing.T) {
+	const n = 10_000
+	fs := []labelfilter.Filter{{Name: "env", Value: strings.Repeat("v", 192)}}
+	base := strings.Repeat("a+", n-1) + "a"
+	for _, c := range []struct {
+		pad    int
+		capped bool
+	}{{77_153, false}, {77_154, true}} {
+		text := base + strings.Repeat(" ", c.pad)
+		out, _, ok, capped := applyFilters(text, fs)
+		if !ok || capped != c.capped {
+			t.Fatalf("pad %d: ok %v capped %v, want capped %v", c.pad, ok, capped, c.capped)
+		}
+		if !capped && len(out) != MaxExpandedBytes {
+			t.Errorf("pad %d: %d bytes, want %d", c.pad, len(out), MaxExpandedBytes)
+		}
 	}
 }

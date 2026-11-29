@@ -1148,3 +1148,33 @@ describe('MetricsPage label filters', () => {
     expect(screen.queryByRole('list', { name: 'Label filters' })).toBeNull();
   });
 });
+
+// Code review r1 (#193): a result is never shown under a filter set other than the one it ran with.
+describe('MetricsPage results per filter set', () => {
+  it('an unfiltered result is not shown while a filtered run is pending, nor after it fails', async () => {
+    const api = new StubApi();
+    const pending = deferred<RangeResult>();
+    const spy = vi
+      .spyOn(api, 'queryRange')
+      .mockResolvedValueOnce(range(S1.series))
+      .mockImplementationOnce(() => pending.promise);
+    const { router } = openExplore(url('up'), { api });
+    await ready();
+    await waitFor(() => {
+      expect(bodyRows()).toHaveLength(1);
+    });
+    await act(async () => {
+      await router.navigate(url('up', '&f=env%3Dprod'));
+    });
+    await waitFor(() => {
+      expect(spy).toHaveBeenCalledTimes(2);
+    });
+    expect(bodyRows()).toHaveLength(0);
+    await act(async () => {
+      pending.reject(new ApiError('unavailable', 'down'));
+      await pending.promise.catch(() => undefined);
+    });
+    await flush();
+    expect(bodyRows()).toHaveLength(0);
+  });
+});

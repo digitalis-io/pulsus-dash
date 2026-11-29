@@ -591,3 +591,41 @@ describe('LogsPage label filters', () => {
     expect(screen.getByRole('list', { name: 'Label filters' })).toHaveTextContent('env=prod');
   });
 });
+
+// Code review r1 (#193): a volume or metric chart is never shown under another filter set.
+describe('LogsPage results per filter set', () => {
+  it('the volume of the unfiltered run is not shown while the filtered run is pending or failed', async () => {
+    const s = await opened('{app="a"}');
+    await s.volume[0]?.resolve(volumeAnswer());
+    await s.logs[0]?.resolve(page(rowsOf(3), null));
+    expect(frames()).toHaveLength(1);
+    await act(async () => {
+      await s.router.navigate(logsUrl('{app="a"}', '&f=env%3Dprod'));
+    });
+    await waitFor(() => {
+      expect(s.volume).toHaveLength(2);
+    });
+    expect(frames()).toHaveLength(0);
+    await s.volume[1]?.reject(new ApiError('unavailable', 'down'));
+    expect(frames()).toHaveLength(0);
+  });
+
+  it('a metric chart of the unfiltered run is not shown while the filtered run is pending or failed', async () => {
+    const q = 'sum(count_over_time({app="a"}[1m]))';
+    const s = await opened(q);
+    await s.logs[0]?.resolve(seriesAnswer());
+    await s.volume[0]?.reject(new ApiError('unavailable', 'down'));
+    await waitFor(() => {
+      expect(frames()).toHaveLength(1);
+    });
+    await act(async () => {
+      await s.router.navigate(logsUrl(q, '&f=env%3Dprod'));
+    });
+    await waitFor(() => {
+      expect(s.logs).toHaveLength(2);
+    });
+    expect(frames()).toHaveLength(0);
+    await s.logs[1]?.reject(new ApiError('unavailable', 'down'));
+    expect(frames()).toHaveLength(0);
+  });
+});
