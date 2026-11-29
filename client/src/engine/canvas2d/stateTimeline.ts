@@ -13,7 +13,7 @@
  * glyph atlas (M9) and the axis text (M8). The draw keeps only the layout and the row marks for the
  * pick: hover, click and the keyboard all resolve through `hitTest`.
  */
-import { seriesName, type FrameData, type SeriesFrame } from '../../data/frames';
+import { seriesName, type SeriesFrame } from '../../data/frames';
 import type {
   DisplayColour,
   FrameSummary,
@@ -36,6 +36,7 @@ import {
   reduceRow,
   reductionCount,
   rowRuns,
+  gapStep,
   segmentOf,
   type Categories,
   type Mark,
@@ -126,19 +127,6 @@ function seriesWorst(s: SeriesFrame, spec: StateTimelineSpec, key: string): Heal
   const w = healthRank(worst) >= 2 ? worst : null;
   worstCache.set(s, { key, worst: w });
   return w;
-}
-
-/** The gap threshold: the data's step, else the smallest step between samples, else 1 ms. */
-function stepOf(data: FrameData, series: readonly SeriesFrame[]): number {
-  if (data.kind === 'series' && data.stepMs !== undefined) return data.stepMs;
-  let step = Infinity;
-  for (const s of series) {
-    for (let k = 1; k < s.timestamps.length; k++) {
-      const d = (s.timestamps[k] ?? 0) - (s.timestamps[k - 1] ?? 0);
-      if (d > 0 && d < step) step = d;
-    }
-  }
-  return Number.isFinite(step) ? step : 1;
 }
 
 const nameOf = (s: SeriesFrame): string => s.name ?? seriesName(s.labels);
@@ -370,7 +358,7 @@ export function drawStateTimeline(
   const span = w.toMs - w.fromMs;
   const x = (ms: number): number => plot.x + ((ms - w.fromMs) / span) * plot.width;
   const cats = categories(spec, all);
-  const step = stepOf(i.data, all);
+  const step = gapStep(i.data.kind === 'series' ? i.data.stepMs : undefined, all);
   const key = JSON.stringify(spec.mappings);
   const runsOf: Run[] = [];
   const rows: StateRowModel[] = here.map((s, k) => {

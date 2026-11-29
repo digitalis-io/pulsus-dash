@@ -411,6 +411,19 @@ export function stateRuns(
   return s.flatMap((x, i) => rowRuns(panelId, x, i, m, stepMs, w, unit, cats));
 }
 
+/** The gap threshold (T21-004): the query step, else the smallest step between samples, else 1 ms. */
+export function gapStep(stepMs: number | undefined, series: readonly SeriesFrame[]): number {
+  if (stepMs !== undefined) return stepMs;
+  let step = Infinity;
+  for (const s of series) {
+    for (let k = 1; k < s.timestamps.length; k++) {
+      const d = (s.timestamps[k] ?? 0) - (s.timestamps[k - 1] ?? 0);
+      if (d > 0 && d < step) step = d;
+    }
+  }
+  return Number.isFinite(step) ? step : 1;
+}
+
 /** A run's facts alone (what events and the Inspector carry). */
 export function factsOf(r: RunFacts): RunFacts {
   return {

@@ -23,6 +23,7 @@ import { Tooltip } from '../kit/Tooltip';
 import { useTimeContext } from '../state/useTimeContext';
 import { StateEncoding } from '../theme/stateEncoding';
 import { VanishedKeys } from '../boards/vanished';
+import { gapStep } from '../vis/transforms/stateRuns';
 import { stateLegend, stateTable } from '../vis/transforms/stateTable';
 import { ChartFrame, type ChartFrameProps, type FrameSize } from './ChartFrame';
 import { PanelTable } from './PanelTable';
@@ -90,7 +91,7 @@ export function StateTimelineChart(p: StateTimelineChartProps): JSX.Element {
             panelId ?? '',
             shown.slice(0, 500),
             spec.mappings,
-            step ?? 1000,
+            gapStep(step, shown),
             win,
             spec.unit,
           )
