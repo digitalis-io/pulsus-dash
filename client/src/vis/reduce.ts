@@ -84,6 +84,7 @@ export function mergeDuplicates(
       labels: first.labels,
       timestamps: Float64Array.from(m.timestamps),
       values: Float64Array.from(m.values),
+      ...(first.name === undefined ? {} : { name: first.name }),
     });
   }
   return { series: out, duplicates, conflicts };
@@ -204,7 +205,7 @@ export function disambiguator(x: Labels, others: readonly Labels[]): readonly st
  * Aggregates are never suffixed.
  */
 export function markNames(
-  rows: readonly { key: string; labels: Labels }[],
+  rows: readonly { key: string; labels: Labels; name?: string }[],
   label: string | null,
   aggregates: readonly string[] = [],
   format: string | null = null,
@@ -219,6 +220,8 @@ export function markNames(
     return m;
   };
   const bases = rows.map((r) => {
+    // A multi-query panel's own name (#204) stands.
+    if (r.name !== undefined) return r.name;
     if (format !== null) return renderLegendFormat(format, r.labels);
     const raw = label === null ? undefined : r.labels[label];
     return raw !== undefined && raw !== '' ? shownRaw(raw) : seriesName(r.labels);

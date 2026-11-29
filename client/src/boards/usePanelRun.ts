@@ -46,6 +46,7 @@ import { useLogPanelRun } from './useLogPanelRun';
 import { useQueryLanguage } from './useQueryLanguage';
 import { variableBlock } from './variableBlock';
 import { panelVars } from './variableRefs';
+import { primaryQuery, type QueryRef } from './panelQueries';
 
 export interface PanelRunInput {
   readonly tenant: string;
@@ -67,6 +68,11 @@ export interface PanelRunInput {
   readonly degraded?: boolean;
   /** The bar chart's baseline ghost is on (plan #173 Part 3b §4.2); default false. */
   readonly ghost?: boolean;
+  /**
+   * False: a multi-query panel's unused slot (#204, `usePanelRuns`): both language hooks are
+   * inactive, nothing is sent and no language loads. Default true.
+   */
+  readonly active?: boolean;
 }
 
 export type { PanelOutcome };
@@ -105,6 +111,17 @@ export interface PanelRun {
   readonly rank: 0 | 1 | null;
   /** Held spans not fresh for the view (#304 §4.3). */
   readonly stale: readonly TimeWindow[];
+  /** `blocked` `expression`: the multi-query panel's expression that does not expand (#204). */
+  readonly expression?: ExpressionRefusal;
+}
+
+/** An expression of a multi-query panel that cannot run (#204, `expandExpression`). */
+export interface ExpressionRefusal {
+  /** The expression's own ref. */
+  readonly ref: QueryRef;
+  readonly reason: 'unknown' | 'expression' | 'none';
+  /** The ref it names, for `unknown` and `expression`. */
+  readonly named?: QueryRef;
 }
 
 const NO_DIAGNOSTICS: readonly Diagnostic[] = Object.freeze([]);
@@ -125,9 +142,10 @@ export function missingOf(e: unknown): string[] | null {
 
 /** The panel's run: its language's hook (plan #67 §3.3). */
 export function usePanelRun(a: PanelRunInput): PanelRun {
-  const logql = a.panel.query.lang === 'logql';
-  const prom = usePromPanelRun(a, !logql);
-  const logs = useLogPanelRun(a, logql);
+  const active = a.active ?? true;
+  const logql = primaryQuery(a.panel).lang === 'logql';
+  const prom = usePromPanelRun(a, active && !logql);
+  const logs = useLogPanelRun(a, active && logql);
   return logql ? logs : prom;
 }
 

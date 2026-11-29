@@ -50,6 +50,13 @@ const (
 	// maxLegendFormatRunes bounds a legend name template (board spec v10; the client's
 	// MAX_LEGEND_FORMAT).
 	maxLegendFormatRunes = 256
+
+	// A multi-query panel has 2 to 4 refs (board spec v15, #204; the client's MAX_PANEL_QUERIES);
+	// one query is the panel's query.
+	minPanelQueries = 2
+	maxPanelQueries = 4
+	// langExpression is the language of an expression over a panel's other refs (T07 §4.14 v1).
+	langExpression = "expression"
 )
 
 var (
@@ -58,7 +65,11 @@ var (
 	// tagPattern is the OpenAPI AnnotationTag (the gateway's tagPattern, the client's TAG_PATTERN).
 	tagPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_.:/-]{0,63}$`)
 	queryLangs = []string{"promql", "logql"}
-	visKinds   = []string{"auto", "line", "bars", "heatmap", "stat", "logs", "barchart", "pie", "text", "clock", "boardList", "geomap"}
+	// queryRefs and refLangs are a multi-query panel's refs and languages (board spec v15, #204;
+	// the client's QUERY_REFS and REF_LANGS): an expression runs in the panel's data language.
+	queryRefs = []string{"A", "B", "C", "D"}
+	refLangs  = []string{"promql", "logql", langExpression}
+	visKinds  = []string{"auto", "line", "bars", "heatmap", "stat", "logs", "barchart", "pie", "text", "clock", "boardList", "geomap"}
 	// widgetKinds are the kinds without a query (board spec v5, T24-003; boardList by v6); the
 	// others in visKinds are data panels.
 	widgetKinds = []string{"text", "clock", "boardList"}
@@ -296,19 +307,86 @@ func (v *validator) panels(pointer string, panels []Panel) {
 		switch {
 		case p.Query != nil && widget:
 			v.add(pp+"/query", "board.panel.query.forbidden")
-		case p.Query == nil && slices.Contains(visKinds, p.Vis.Kind) && !widget:
+		case p.Query == nil && p.Queries == nil && slices.Contains(visKinds, p.Vis.Kind) && !widget:
 			v.add(pp+"/query", "board.panel.query.required")
 		case p.Query != nil:
 			v.str(pp+"/query/lang", p.Query.Lang, oneOf(queryLangs, "board.query.lang.invalid"))
-			v.str(pp+"/query/text", p.Query.Text, func(s string) string {
-				if len(s) > maxQueryBytes {
-					return "board.query.text.tooLong"
-				}
-				return ""
-			})
+			v.queryText(pp+"/query/text", p.Query.Text)
+		}
+		if p.Queries != nil {
+			v.queries(pp, p, widget)
 		}
 		v.str(pp+"/vis/kind", p.Vis.Kind, oneOf(visKinds, "board.vis.kind.invalid"))
 		v.vis(pp+"/vis", p.Vis)
+	}
+}
+
+// queryText checks a query's text: at most maxQueryBytes bytes.
+func (v *validator) queryText(pointer, text string) {
+	v.str(pointer, text, func(s string) string {
+		if len(s) > maxQueryBytes {
+			return "board.query.text.tooLong"
+		}
+		return ""
+	})
+}
+
+// queries checks a multi-query panel's refs (board spec v15, #204; SRF-030), after query: a widget
+// has none, and a data panel has query or queries, not both (each reported at the panel's queries,
+// and nothing more). Then 2 to 4 refs, none on a logs panel; per ref, in order, the ref (A to D,
+// unique), the language (a data language unlike the first data ref's is mixed), the text and the
+// legend name; last, when there is a ref, at least one that is not an expression. Which refs an expression names is
+// the client's run-time check: the server parses no query language (ADR-0015).
+func (v *validator) queries(pp string, p Panel, widget bool) {
+	qp := pp + "/queries"
+	switch {
+	case widget:
+		v.add(qp, "board.panel.query.forbidden")
+		return
+	case p.Query != nil:
+		v.add(qp, "board.panel.queries.conflict")
+		return
+	}
+	if len(p.Queries) < minPanelQueries || len(p.Queries) > maxPanelQueries {
+		v.add(qp, "board.queries.count")
+	}
+	if p.Vis.Kind == "logs" {
+		v.add(qp, "board.queries.kind")
+	}
+	seen := make([]string, 0, len(p.Queries))
+	first, data := "", false
+	for i, q := range p.Queries {
+		ip := qp + "/" + strconv.Itoa(i)
+		v.str(ip+"/ref", q.Ref, func(s string) string {
+			switch {
+			case !slices.Contains(queryRefs, s):
+				return "board.queries.ref.invalid"
+			case slices.Contains(seen, s):
+				return "board.queries.ref.duplicate"
+			}
+			seen = append(seen, s)
+			return ""
+		})
+		v.str(ip+"/lang", q.Lang, func(s string) string {
+			switch {
+			case !slices.Contains(refLangs, s):
+				return "board.query.lang.invalid"
+			case s == langExpression:
+				return ""
+			case !data:
+				first, data = s, true
+			case s != first:
+				return "board.queries.lang.mixed"
+			}
+			return ""
+		})
+		v.queryText(ip+"/text", q.Text)
+		if f := q.LegendFormat; f != nil {
+			v.legendFormat(ip+"/legendFormat", *f, false)
+		}
+	}
+	if len(p.Queries) > 0 && !slices.ContainsFunc(p.Queries, func(q PanelQueryRef) bool { return q.Lang != langExpression }) {
+		v.add(qp, "board.queries.expression.only")
 	}
 }
 

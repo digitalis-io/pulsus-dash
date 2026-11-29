@@ -39,6 +39,8 @@ export interface PanelQueryFieldProps {
   readonly onRun: (text: string) => void;
   /** The field's imports failed (#147): the edited panel runs degraded. */
   readonly onDegraded?: (degraded: boolean) => void;
+  /** The editor's name: `Query`, or `Query B` on a multi-query panel (#204). */
+  readonly label?: string;
 }
 
 const NO_META: PromMetadata['metrics'] = Object.freeze({});
@@ -128,12 +130,12 @@ export function PanelQueryField(p: PanelQueryFieldProps): JSX.Element {
           source={source}
           diagnostics={unrun ? NO_DIAGNOSTICS : p.diagnostics}
           readOnly={p.readOnly}
-          label={t('editor.query')}
+          label={p.label ?? t('editor.query')}
           placeholder={t('explore.query.placeholder')}
         />
       ) : fallback ? (
         <QueryFallback
-          label={t('editor.query')}
+          label={p.label ?? t('editor.query')}
           value={p.value}
           onChange={onDraft}
           onRun={run}

@@ -482,6 +482,51 @@ func (e LogqlStreamsResponseKind) Valid() bool {
 	}
 }
 
+// Defines values for PanelQueryRefLang.
+const (
+	PanelQueryRefLangExpression PanelQueryRefLang = "expression"
+	PanelQueryRefLangLogql      PanelQueryRefLang = "logql"
+	PanelQueryRefLangPromql     PanelQueryRefLang = "promql"
+)
+
+// Valid indicates whether the value is a known member of the PanelQueryRefLang enum.
+func (e PanelQueryRefLang) Valid() bool {
+	switch e {
+	case PanelQueryRefLangExpression:
+		return true
+	case PanelQueryRefLangLogql:
+		return true
+	case PanelQueryRefLangPromql:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PanelQueryRefRef.
+const (
+	A PanelQueryRefRef = "A"
+	B PanelQueryRefRef = "B"
+	C PanelQueryRefRef = "C"
+	D PanelQueryRefRef = "D"
+)
+
+// Valid indicates whether the value is a known member of the PanelQueryRefRef enum.
+func (e PanelQueryRefRef) Valid() bool {
+	switch e {
+	case A:
+		return true
+	case B:
+		return true
+	case C:
+		return true
+	case D:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PlannedQueryValueType.
 const (
 	PlannedQueryValueTypeMatrix  PlannedQueryValueType = "matrix"
@@ -1657,12 +1702,27 @@ type OrgInfo struct {
 
 // Panel defines model for Panel.
 type Panel struct {
-	Grid  Grid   `json:"grid"`
-	Id    string `json:"id"`
-	Query *Query `json:"query,omitempty"`
-	Title string `json:"title"`
-	Vis   Vis    `json:"vis"`
+	Grid    Grid             `json:"grid"`
+	Id      string           `json:"id"`
+	Queries *[]PanelQueryRef `json:"queries,omitempty"`
+	Query   *Query           `json:"query,omitempty"`
+	Title   string           `json:"title"`
+	Vis     Vis              `json:"vis"`
 }
+
+// PanelQueryRef defines model for PanelQueryRef.
+type PanelQueryRef struct {
+	Lang         PanelQueryRefLang `json:"lang"`
+	LegendFormat *string           `json:"legendFormat,omitempty"`
+	Ref          PanelQueryRefRef  `json:"ref"`
+	Text         string            `json:"text"`
+}
+
+// PanelQueryRefLang defines model for PanelQueryRef.Lang.
+type PanelQueryRefLang string
+
+// PanelQueryRefRef defines model for PanelQueryRef.Ref.
+type PanelQueryRefRef string
 
 // PanelUnit defines model for PanelUnit.
 type PanelUnit struct {

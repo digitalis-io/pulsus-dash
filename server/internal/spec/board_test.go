@@ -169,8 +169,16 @@ func TestUpcasterAcceptsV1Unchanged(t *testing.T) {
 			if got, want := canon(t, b14), canon(t, raw); !bytes.Equal(got, want) {
 				t.Errorf("DecodeBoard(raw, 14) = %s, want %s", got, want)
 			}
-			if _, err := DecodeBoard(raw, 15); !errors.Is(err, ErrSchemaTooNew) {
-				t.Errorf("DecodeBoard(raw, 15) = %v, want ErrSchemaTooNew", err)
+			// Version 15 adds queries, the multi-query version (#204): the identity again.
+			b15, err := DecodeBoard(raw, 15)
+			if err != nil {
+				t.Fatalf("DecodeBoard(raw, 15): %v", err)
+			}
+			if got, want := canon(t, b15), canon(t, raw); !bytes.Equal(got, want) {
+				t.Errorf("DecodeBoard(raw, 15) = %s, want %s", got, want)
+			}
+			if _, err := DecodeBoard(raw, 16); !errors.Is(err, ErrSchemaTooNew) {
+				t.Errorf("DecodeBoard(raw, 16) = %v, want ErrSchemaTooNew", err)
 			}
 			if _, err := DecodeBoard(raw, 0); !errors.Is(err, ErrSchemaVersion) {
 				t.Errorf("DecodeBoard(raw, 0) = %v, want ErrSchemaVersion", err)
@@ -217,8 +225,8 @@ func TestDecodeBoardUpTo(t *testing.T) {
 	if got, want := canon(t, b), canon(t, raw); !bytes.Equal(got, want) {
 		t.Errorf("DecodeBoardUpTo(raw, 2, 2) = %s, want %s", got, want)
 	}
-	if BoardSchemaVersion != 14 {
-		t.Errorf("BoardSchemaVersion = %d, want 14", BoardSchemaVersion)
+	if BoardSchemaVersion != 15 {
+		t.Errorf("BoardSchemaVersion = %d, want 15", BoardSchemaVersion)
 	}
 }
 
@@ -983,9 +991,6 @@ const v14CanonicalSHA256 = "c6a79ca90974628c1ac8893dc90d68e93891ef7ea215615047cf
 // itest:board-spec-old-binary). It is valid and readable by this version only, round-trips
 // canonically, and v13 upcasts unchanged.
 func TestV14StatInstantFixture(t *testing.T) {
-	if BoardSchemaVersion != 14 {
-		t.Errorf("BoardSchemaVersion = %d, want 14", BoardSchemaVersion)
-	}
 	raw := fixture(t, "v14-stat-instant.json")
 	b, err := ParseNewBoard(raw)
 	if err != nil {
@@ -1023,5 +1028,57 @@ func TestV14StatInstantFixture(t *testing.T) {
 	}
 	if _, err := DecodeBoardUpTo(raw, 14, 13); !errors.Is(err, ErrSchemaTooNew) {
 		t.Errorf("DecodeBoardUpTo(v14, 14, 13) = %v, want ErrSchemaTooNew", err)
+	}
+}
+
+// v15CanonicalSHA256 is the SHA-256 of v15-queries.json's canonical form; boards/spec.test.ts holds
+// the same value, so the two canonical forms are byte-equal.
+const v15CanonicalSHA256 = "97e95359ed379325b5ae16680c51e9e711edfaf8d0653f2b65ff3a6b94a366c9"
+
+// unit:board-spec-queries (#204; SRF-030, T11-016): board spec v15, the multi-query version. The fixture holds panels with 2, 3 and 4 refs (an expression, per-ref legend names, a reorder, a
+// LogQL panel in a section) beside a one-query panel; its first panel has queries, for
+// itest:board-spec-old-binary. It is valid and readable by this version only, round-trips
+// canonically, and v14 upcasts unchanged.
+func TestV15QueriesFixture(t *testing.T) {
+	if BoardSchemaVersion != 15 {
+		t.Errorf("BoardSchemaVersion = %d, want 15", BoardSchemaVersion)
+	}
+	raw := fixture(t, "v15-queries.json")
+	b, err := ParseNewBoard(raw)
+	if err != nil {
+		t.Fatalf("ParseNewBoard: %v", err)
+	}
+	c := canon(t, b)
+	if want := canon(t, raw); !bytes.Equal(c, want) {
+		t.Errorf("Canonical(board) = %s\nwant Canonical(raw) = %s", c, want)
+	}
+	h := ContentHash(c)
+	if got := hex.EncodeToString(h[:]); got != v15CanonicalSHA256 {
+		t.Errorf("ContentHash = %s, want %s", got, v15CanonicalSHA256)
+	}
+	again, err := ParseBoard(c)
+	if err != nil {
+		t.Fatalf("ParseBoard(canonical): %v", err)
+	}
+	if !reflect.DeepEqual(again, b) {
+		t.Errorf("ParseBoard(Canonical(board)) = %+v, want %+v", again, b)
+	}
+	if len(b.Panels) == 0 || len(b.Panels[0].Queries) != 2 || b.Panels[0].Query != nil {
+		t.Fatalf("panel 0 has no queries (itest:board-spec-old-binary)")
+	}
+	v14 := fixture(t, "v14-stat-instant.json")
+	up, err := DecodeBoardUpTo(v14, 14, 15)
+	if err != nil {
+		t.Fatalf("DecodeBoardUpTo(v14-stat-instant, 14, 15): %v", err)
+	}
+	parsed14, err := ParseBoard(v14)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := canon(t, up), canon(t, parsed14); !bytes.Equal(got, want) {
+		t.Errorf("DecodeBoardUpTo(v14-stat-instant, 14, 15) = %s, want %s", got, want)
+	}
+	if _, err := DecodeBoardUpTo(raw, 15, 14); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoardUpTo(v15, 15, 14) = %v, want ErrSchemaTooNew", err)
 	}
 }

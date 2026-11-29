@@ -1203,3 +1203,41 @@ describe('unit:board-spec-stat-instant (TS)', () => {
     ).toBe('This server does not support instant stat panels yet');
   });
 });
+
+// unit:board-spec-queries (#204; SRF-030, T11-016): board spec v15, the multi-query version.
+describe('unit:board-spec-queries (TS)', () => {
+  it("the v15 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v15-queries.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (board_test.go v15CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      '97e95359ed379325b5ae16680c51e9e711edfaf8d0653f2b65ff3a6b94a366c9',
+    );
+    expect(x.panels[0]).toHaveProperty('queries');
+    expect(x.panels[0]).not.toHaveProperty('query');
+  });
+
+  it('multi-query rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('queries-'));
+    expect(rows).toHaveLength(17);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+  });
+
+  it('the save text: an old server refuses queries', () => {
+    const spec = fixture('v15-queries.json') as BoardSpec;
+    for (const pointer of ['/panels/0/queries', '/sections/0/panels/0/queries']) {
+      expect(saveFieldMessage(spec, { pointer, messageKey: 'board.json.unknownKey' })).toBe(
+        'This server does not support multiple queries yet',
+      );
+    }
+  });
+});

@@ -41,7 +41,14 @@ import {
 } from '../../boards/fieldMessages';
 import { PENDING_KINDS, withKind } from '../../boards/options';
 import { usePanelWidth } from '../../boards/panelWidths';
-import { usePanelRun } from '../../boards/usePanelRun';
+import {
+  isMultiQuery,
+  panelQueries,
+  primaryQuery,
+  withQueries,
+  type RunTexts,
+} from '../../boards/panelQueries';
+import { usePanelRuns } from '../../boards/usePanelRuns';
 import type { Unit, VisKind } from '../../engine/api';
 import { useElementWidth } from '../../explore/useElementWidth';
 import { t, type MessageId } from '../../i18n/t';
@@ -56,8 +63,7 @@ import { resultLabelNames } from '../../vis/legendFormat';
 import { BarchartOptionsField } from './BarchartOptionsField';
 import styles from './Board.module.css';
 import { PanelPreview } from './PanelFrame';
-import { PanelLogqlField } from './PanelLogqlField';
-import { PanelQueryField } from './PanelQueryField';
+import { PanelQueriesField } from './PanelQueriesField';
 import { ThresholdsField } from './ThresholdsField';
 import { LegendField } from './LegendField';
 import { LegendFormatField } from './LegendFormatField';
@@ -119,6 +125,17 @@ function without(
   key: 'thresholds' | 'legend' | 'options',
 ): DataPanelSpec['vis'] {
   return Object.fromEntries(Object.entries(vis).filter(([k]) => k !== key)) as DataPanelSpec['vis'];
+}
+
+/**
+ * A multi-query panel's language error (#204): the first `…/queries/<i>/lang` error, which the one
+ * language select stands for.
+ */
+function langError(fields: readonly FieldError[], pointer: string): string | null {
+  const f = fields.find(
+    (x) => x.pointer.startsWith(`${pointer}/queries/`) && x.pointer.endsWith('/lang'),
+  );
+  return f === undefined ? null : fieldMessage(f.messageKey);
 }
 
 /** A stored pending kind as a disabled option, so the Select shows it (#173 Part 1). */
@@ -282,16 +299,16 @@ export interface PanelEditorProps {
   readOnly: boolean;
   /** The page's save status line, mirrored in the dialog: the board behind is aria-hidden. */
   statusText: string;
-  /** The text the preview and the panel behind run (§4.4). */
-  runText: string;
+  /** The texts the preview and the panel behind run, by ref (§4.4; #204). */
+  runTexts: RunTexts;
   /** Runs of the same text (plan #67 §3.5): a LogQL stream preview's new pager each. */
   runSeq?: number;
   /** The Query field failed to load an import: the preview runs degraded (#147). */
   runDegraded: boolean;
   /** The PromQL Query field reports whether its imports failed (#147). */
   onDegraded: (degraded: boolean) => void;
-  /** Run `text`: BoardPage sets the run text, or reruns it when it is already the run text. */
-  onRun: (text: string) => void;
+  /** Run `texts`: BoardPage sets the run texts, or reruns them when they are already the run texts. */
+  onRun: (texts: RunTexts) => void;
   onChange: (patch: PanelPatch) => void;
   onRemove: () => void;
   onClose: () => void;
@@ -306,7 +323,7 @@ export function PanelEditor({
   fields,
   readOnly,
   statusText,
-  runText,
+  runTexts,
   runSeq = 0,
   runDegraded,
   onDegraded,
@@ -327,10 +344,10 @@ export function PanelEditor({
   // The panel's own body width, so the preview sends what the panel sends; its own as a fallback.
   const [previewBody, ownWidth] = useElementWidth<HTMLDivElement>();
   const shared = usePanelWidth(panel.id);
-  const run = usePanelRun({
+  const { run, refs } = usePanelRuns({
     tenant,
     panel,
-    text: runText,
+    texts: runTexts,
     enabled: true,
     widthPx: shared ?? ownWidth,
     runSeq,
@@ -406,42 +423,31 @@ export function PanelEditor({
           />
           <Select
             label={t('editor.lang')}
-            value={panel.query.lang}
+            value={primaryQuery(panel).lang}
             options={LANGS.map((l) => ({ id: l.id, label: t(l.label) }))}
             onChange={(lang) => {
-              onChange({ query: { ...panel.query, lang } });
+              // Every data ref has the panel's language (#204).
+              onChange(
+                withQueries(
+                  panel,
+                  panelQueries(panel).map((q) => (q.lang === 'expression' ? q : { ...q, lang })),
+                ),
+              );
             }}
-            error={errorAt('/query/lang')}
+            error={errorAt('/query/lang') ?? langError(fields, pointer)}
             isDisabled={readOnly}
           />
-          {panel.query.lang === 'promql' ? (
-            <PanelQueryField
-              tenant={tenant}
-              value={panel.query.text}
-              runText={runText}
-              diagnostics={run.diagnostics}
-              error={errorAt('/query/text')}
-              readOnly={readOnly}
-              onChange={(text) => {
-                onChange({ query: { ...panel.query, text } });
-              }}
-              onRun={onRun}
-              onDegraded={onDegraded}
-            />
-          ) : (
-            <PanelLogqlField
-              tenant={tenant}
-              value={panel.query.text}
-              runText={runText}
-              diagnostics={run.diagnostics}
-              error={errorAt('/query/text')}
-              readOnly={readOnly}
-              onChange={(text) => {
-                onChange({ query: { ...panel.query, text } });
-              }}
-              onRun={onRun}
-            />
-          )}
+          <PanelQueriesField
+            panel={panel}
+            tenant={tenant}
+            runTexts={runTexts}
+            runs={refs}
+            errorAt={errorAt}
+            readOnly={readOnly}
+            onChange={onChange}
+            onRun={onRun}
+            onDegraded={onDegraded}
+          />
           <Select
             label={t('editor.vis')}
             value={panel.vis.kind}
@@ -449,6 +455,8 @@ export function PanelEditor({
               ...KINDS.map((k) => ({
                 id: k.id,
                 label: k.id === 'auto' ? autoLabel : t(k.label),
+                // A logs panel has one query (board.queries.kind, #204).
+                ...(k.id === 'logs' && isMultiQuery(panel) ? { disabled: true as const } : {}),
               })),
               ...pendingKind(panel.vis.kind),
             ]}

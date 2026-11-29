@@ -8,6 +8,7 @@
 import type { DataPanelSpec } from '../api/types';
 import type { VisKind } from '../engine/api';
 import { contextSearchString, type ContextSearch } from '../state/contextSearch';
+import { primaryQuery } from './panelQueries';
 
 export function exploreHref(
   tenant: string,
@@ -20,7 +21,7 @@ export function exploreHref(
   // Logs and the kind Explore does not draw (pie, #173 Part 1) open on Auto; a bar chart opens
   // Explore's bar chart (#173 Part 3b).
   const vis = k === 'logs' || k === 'pie' ? 'auto' : k;
-  return exploreHrefFor(tenant, panel.query.lang, vis, search, expanded);
+  return exploreHrefFor(tenant, primaryQuery(panel).lang, vis, search, expanded);
 }
 
 /**

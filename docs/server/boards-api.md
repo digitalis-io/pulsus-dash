@@ -15,9 +15,9 @@ every version, the actor of every audit event, and the owner of the starred and 
 The tables are described in [the database page](database.md#schema-migration-2), and the board
 tags cache in [migration 4](database.md#schema-migration-4).
 
-## Board spec v14
+## Board spec v15
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 14. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 15. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -33,7 +33,9 @@ version 12, the log-display version (#298), adds a Logs panel's options `wrap`, 
 `rowLabels` and `level` ([log display](#log-display-v12)); version 13, the refresh-zone version
 (#294), adds the optional `refresh` and `timeZone` ([refresh and zone](#refresh-and-zone-v13));
 version 14, the stat-instant version (#292), adds a stat's option `queryType`
-([stat query type](#stat-query-type-v14)).
+([stat query type](#stat-query-type-v14));
+version 15, the multi-query version (#204), adds a data panel's optional `queries`, A to D, in
+place of its `query` ([multiple queries](#multiple-queries-v15)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -72,7 +74,8 @@ Each version is otherwise the same as the one before (see
 | `panels[].id` | string | `^[a-z0-9-]{1,40}$`, unique in the board (panels and sections share one namespace) |
 | `panels[].title` | string | at most 200 characters |
 | `panels[].grid` | object | `x` 0–11, `w` 1–12, `x + w` ≤ 12, `y` 0–9999, `h` 1–100, all integers. The grid has 12 columns; two panels of the same grid (the top level, or one section) must not overlap |
-| `panels[].query` | object; required on a data panel, refused on a widget (v5) | `lang` `promql` or `logql`; `text` at most 16 384 bytes |
+| `panels[].query` | object; required on a data panel unless it has `queries`, refused on a widget (v5) | `lang` `promql` or `logql`; `text` at most 16 384 bytes |
+| `panels[].queries` | array, optional (v15) | 2 to 4 queries `{ref, lang, text, legendFormat?}` in place of `query` ([below](#multiple-queries-v15)); refused on a widget and on a `logs` panel |
 | `panels[].vis` | object | `kind`: a data kind `auto`, `line`, `bars`, `heatmap`, `stat`, `logs`, `barchart`, `pie` or `geomap` (v7), or a widget `text` or `clock` (v5), or `boardList` (v6). The web client draws `barchart` (#173 Part 3b) but not `pie` or `geomap` yet: such a panel sends no query and says so ([the panel runtime](../client/boards.md#bar-chart-panels-173-part-3b), [map panels](../client/boards.md#map-panels-234-part-1)); nor `text`, `clock` and `boardList` yet ([widgets](../client/widgets.md)) |
 | `panels[].vis.thresholds` | object, optional | `direction` `above` or `below`, and `steps`: 1 to 8 objects of `value` (a number: 0, or 1e-9 ≤ \|value\| ≤ 1e15; no two equal), `state` (`watch`, `degraded` or `failing`) and `label` (at most 200 characters; `""` shows the value). Valid on every data kind; drawn on line, bars and stat. Refused on a widget |
 | `panels[].vis.legend` | object, optional | `mode` `table`, `list` (v11) or `hidden`; absent means `table`. A `list` may set `placement` and `value` ([below](#list-legends-v11)). Refused on a widget |
@@ -393,6 +396,54 @@ The rules, after the other option keys, in this order:
 | `rowLabels` empty, over 8, a name not matching, or a name twice | `…/vis/options/rowLabels` | `board.options.rowLabels.invalid` |
 | `level` not `tag` or `none` | `…/vis/options/level` | `board.options.level.invalid` |
 
+#### Multiple queries (v15)
+
+A data panel has one query (`query`, as before) or 2 to 4 (`queries`, SRF-030). Each entry has a
+`ref`, `A` to `D`, unique in the panel; a `lang`, `promql`, `logql` or `expression`; a `text` of at
+most 16 384 bytes; and an optional `legendFormat` that names the ref's series, with the same rule
+as `vis.legendFormat`. The order of the list is the order the panel draws and lists the series in;
+the ref stays with its query when the list is reordered. An `expression` names the panel's other
+refs, such as `A / B` or `(A - B) / A`, and runs in the panel's data language: the client expands
+it into one query text and the server plans it as any other ([multi-query
+panels](../client/boards.md#multi-query-panels-204)). The server does not read an expression's
+text.
+
+```json
+{
+  "id": "p-2",
+  "title": "Error ratio",
+  "grid": { "x": 6, "y": 0, "w": 6, "h": 6 },
+  "queries": [
+    { "ref": "A", "lang": "promql", "text": "sum(rate(http_requests_total{code=~\"5..\"}[5m]))" },
+    { "ref": "B", "lang": "promql", "text": "sum(rate(http_requests_total[5m]))" },
+    { "ref": "C", "lang": "expression", "text": "A / B", "legendFormat": "ratio" }
+  ],
+  "vis": { "kind": "line" }
+}
+```
+
+The rules, after `query` and before `vis.kind`:
+
+| Condition | Pointer | `message_key` |
+|---|---|---|
+| `queries` on a widget (nothing else of it is checked) | `…/queries` | `board.panel.query.forbidden` |
+| both `query` and `queries` (nothing else of it is checked) | `…/queries` | `board.panel.queries.conflict` |
+| fewer than 2 or more than 4 entries | `…/queries` | `board.queries.count` |
+| `queries` on a `logs` panel | `…/queries` | `board.queries.kind` |
+| a `ref` not `A`, `B`, `C` or `D` | `…/queries/<i>/ref` | `board.queries.ref.invalid` |
+| else a `ref` used by an earlier entry | `…/queries/<i>/ref` | `board.queries.ref.duplicate` |
+| a `lang` not `promql`, `logql` or `expression` | `…/queries/<i>/lang` | `board.query.lang.invalid` |
+| else a data `lang` unlike the first data entry's (one language per panel) | `…/queries/<i>/lang` | `board.queries.lang.mixed` |
+| a `text` over 16 384 bytes | `…/queries/<i>/text` | `board.query.text.tooLong` |
+| a `legendFormat` of 0 or more than 256 code points | `…/queries/<i>/legendFormat` | `board.legendFormat.invalid` |
+| every entry an `expression` | `…/queries` | `board.queries.expression.only` |
+
+Each entry is checked in that order (`ref`, `lang`, `text`, `legendFormat`), entry by entry.
+`queries` and an entry's keys follow the shape rules of every object: an unknown key is
+`board.json.unknownKey`, a missing `ref`, `lang` or `text` `board.json.required`, `null`
+`board.json.null`. The web client writes `query` for one query and `queries` for two or more, so a
+panel has one form for each list of queries.
+
 #### Board variables (v9)
 
 `variables` is an array of at most 32 `BoardVariable` objects (#289, IA-006): saved definitions
@@ -490,9 +541,10 @@ Only a spec with a clean shape goes on to the rules:
 | a grid out of bounds | `…/grid` | `board.grid.outOfBounds` |
 | a grid overlapping an earlier panel of the same grid | `…/grid` of the later one | `board.grid.overlap` |
 | a `query` on a widget (its `lang` and `text` are not checked) | `…/query` | `board.panel.query.forbidden` |
-| no `query` on a data panel (a panel whose kind is not a kind at all reports only its kind) | `…/query` | `board.panel.query.required` |
+| neither `query` nor `queries` on a data panel (a panel whose kind is not a kind at all reports only its kind) | `…/query` | `board.panel.query.required` |
 | `query.lang` not `promql` or `logql` | `…/query/lang` | `board.query.lang.invalid` |
 | `query.text` over 16 384 bytes | `…/query/text` | `board.query.text.tooLong` |
+| `queries` against the [multiple query rules](#multiple-queries-v15) (v15) | `…/queries`, `…/queries/<i>/…` | `board.panel.query.forbidden`, `board.panel.queries.conflict`, `board.queries.*`, `board.query.lang.invalid`, `board.query.text.tooLong`, `board.legendFormat.invalid` |
 | `vis.kind` not one of the twelve kinds | `…/vis/kind` | `board.vis.kind.invalid` |
 | `thresholds` or `legend` on a widget | `…/vis/thresholds`, `…/vis/legend` | `board.json.unknownKey` |
 | `thresholds.direction` not `above` or `below` | `…/vis/thresholds/direction` | `board.thresholds.direction.invalid` |
@@ -543,11 +595,13 @@ value, `null` `groupBy` and `view`, a geohash, an IATA and a region lookup, and 
 every unit id on a line panel (`custom` with `rps`) and a unit on stat, barchart, heatmap, geomap and
 logs panels, `v9-variables.json` with a query, a custom and a constant variable, and
 `v10-legend-format.json` with a template on line, bars, stat, barchart, heatmap and a section's
-line, spaced, repeated and literal braces among them, and `v11-legend-list.json` with list legends
+line, spaced, repeated and literal braces among them, `v11-legend-list.json` with list legends
 by default, at the right without values, at the bottom with values and in a section, beside a
 table and a hidden legend, `v12-log-display.json` with Logs panels with every display key,
 some keys, none, and eight row labels in a section, `v13-refresh-zone.json` with refresh 1m,
-zone UTC and a saved time, and `v14-stat-instant.json` with instant, range and default stats), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
+zone UTC and a saved time, `v14-stat-instant.json` with instant, range and default stats, and
+`v15-queries.json` with panels of two, three and four queries (an expression, per-query legend
+names, a list not in letter order, a LogQL panel in a section) beside a one-query panel), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
 the client, which does not check existence.
@@ -570,24 +624,26 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 14 is the current
-version; a version 1 to 13 spec is a subset of it and reads unchanged (the identity upcast: versions
-1 to 14 decode unchanged). Every write stores version 14. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 15 is the current
+version; a version 1 to 14 spec is a subset of it and reads unchanged (the identity upcast:
+versions 1 to 15 decode unchanged; a one-query panel keeps its `query`). Every write stores version 15. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v13 row | Reads a v14 row | Writes |
+| Server | Reads a v1 to v14 row | Reads a v15 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 14 |
-| the previous release (v13), during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | 13 |
+| this release | unchanged | parsed | `schema_version` 15 |
+| the previous release (v14), during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | 14 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v14 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with a stat's `queryType` sent to the previous release (`POST`, or `PUT` over a board it can read)
-is 400, the first field `board.json.unknownKey` at `/panels/<i>/vis/options/queryType`: it knows no
-such option, so nothing is written. The web client shows that refusal as "This server does not
-support instant stat panels yet". The v13 → v12 upgrade behaved the same way for a `refresh` or
+v15 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with a panel's `queries` sent to the previous release (`POST`, or `PUT` over a board it can read)
+is 400, the first field `board.json.unknownKey` at `/panels/<i>/queries`: it knows no such key, so
+nothing is written. The web client shows that refusal as "This server does not support multiple
+queries yet". The v14 → v13 upgrade behaved the same way for a stat's `queryType`, with
+`board.json.unknownKey` at `/panels/<i>/vis/options/queryType` ("This server does not
+support instant stat panels yet"). The v13 → v12 upgrade behaved the same way for a `refresh` or
 `timeZone`, with `board.json.unknownKey` at `/refresh` ("This server does not support a saved
 refresh or time zone yet"). The v12 → v11 upgrade behaved the same way for a Logs
 panel's display options, with `board.json.unknownKey` at the first such key, such as
@@ -839,7 +895,10 @@ widgets version (T24-002, T24-003, §5.1; VIZ-053 staged, VIZ-031, VIZ-057), and
 version (T24-020, T24-021, §5.0, §5.5; VIZ-031, VIZ-065) in
 [T24](../../designs/technical/T24-geo-schematic-and-widget-panels.md); T11-015 (mixed versions) in
 [T11](../../designs/technical/T11-postgres-schema.md);
-board spec v3 (`vis.options`, T22-002, §6.1; VIZ-031, VIZ-086) in
-[T22](../../designs/technical/T22-value-categorical-and-table-panels.md);
+board spec v3 (`vis.options`, T22-002, §6.1; VIZ-031, VIZ-086) and board spec v15 (the
+multi-query version, §6.6; SRF-030, gate `unit:board-spec-queries`) in
+[T22](../../designs/technical/T22-value-categorical-and-table-panels.md); the expressions over a
+panel's queries (§4.14 v1, `itest:planner-expressions`) in
+[T07](../../designs/technical/T07-scene-query-planner.md);
 [ADR-0012](../../designs/adr/0012-derived-state-in-postgres.md),
 [ADR-0015](../../designs/adr/0015-go-bff.md).

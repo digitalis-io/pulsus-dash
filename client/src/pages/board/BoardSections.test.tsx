@@ -59,7 +59,7 @@ const BY_TEXT = new Map(
     ...COLLAPSED.panels,
   ]
     .filter(isDataPanel)
-    .map((x) => [x.query.text, x.id]),
+    .map((x) => [x.query?.text ?? '', x.id]),
 );
 
 /** The ids `queryRange` was called for, in call order, without repeats (plan #64 A.5). */
