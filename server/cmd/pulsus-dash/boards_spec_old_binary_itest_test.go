@@ -55,7 +55,7 @@ func firstField(t *testing.T, b []byte) string {
 
 // newFixture is this release's fixture of its newest spec version (v15, the multi-query version,
 // #204), whose first panel has the newest key, queries; oldRefusal is the previous release's first
-// field error for it (an older binary knows no queries, T05 §7.1).
+// field error for it (a v14 binary knows no queries, T05 §7.1).
 const (
 	newFixture = "v15-queries.json"
 	oldRefusal = "/panels/0/queries board.json.unknownKey"
@@ -198,7 +198,7 @@ func TestBoardSpecOldBinary(t *testing.T) {
 				t.Errorf("N get V = %d %s, want schema_version %d and V's canonical spec", code, b, spec.BoardSchemaVersion)
 			}
 			if code, _, b := do(t, n, "PUT", boardsURL+"/"+vUID, []byte(`{"spec":`+string(withNewestKind(t, canonV))+`}`), "If-Match", `"1"`); code != 200 {
-				t.Errorf("N save V with a refresh and zone = %d %s, want 200", code, b)
+				t.Errorf("N save V with an instant stat = %d %s, want 200", code, b)
 			}
 			if code, _, b := doAt(t, old, "GET", boardsURL+"/"+vUID, nil); code != 503 || errMsg(t, b) != tooNew {
 				t.Errorf("old get V = %d %s, want 503 %s", code, b, tooNew)

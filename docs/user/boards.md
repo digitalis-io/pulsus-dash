@@ -264,6 +264,9 @@ named "Log lines: `<panel>`", **newest first**:
 
 - **Newest first** and **Oldest first** set the order. A new order loads the lines again.
 - **Wrap lines** wraps long lines onto several rows; nothing is loaded again.
+- **Filter lines** narrows the panel's list to the loaded lines that contain the text, ignoring
+  case, without changing the panel's query ([Explore: logs](explore-logs.md#the-log-lines)).
+  **Load more lines** under the matches loads the next page; **×** or **Escape** clears it.
 - **Paging.** The lines arrive in pages of 1 000. The next page loads when you scroll within 50
   lines of the end, so a board of log panels loads one page each until you read on. **End of
   results** marks the last line. When lines loaded again differ from the first time, the list says
@@ -276,7 +279,8 @@ named "Log lines: `<panel>`", **newest first**:
   them yet refuses the save with "This server does not support saved log display options yet".
 - The order and wrap in the panel's own toolbar belong to you on this page: they start from the
   saved display, are not saved with the board and not in its address, and go back to the saved
-  display when the board opens again or someone saves a new one.
+  display when the board opens again or someone saves a new one. **Filter lines** is never saved:
+  the panel starts unfiltered each time the board opens, and full screen has its own filter.
 - **Full screen** shows the same list, larger; the panel says "Shown at full screen" until you
   close it. Nothing is loaded again.
 
@@ -387,7 +391,13 @@ A stat panel shows one number: the scalar, or the last value of the first series
 query, a **sparkline** of that series runs under the number when the panel is tall enough (104 px
 of chart). The sparkline shows the trend: it joins the points across gaps in the data, and a
 single point shows as a dot. A panel whose graph mode is **none** (`options.graphMode: "none"`, for
-example from an imported dashboard) shows the number alone, centred, with no sparkline. A tile
+example from an imported dashboard) shows the number alone, centred, with no sparkline. **Query
+type** in the panel editor chooses how the number is found: **Range** (the default) runs a range
+query over the time range and takes its last value, with the sparkline; **Instant** runs one
+instant query at the end of the time range and shows its value alone, with no sparkline: cheaper,
+and the meaning of a single number. A refresh runs that one instant query again. A server that
+does not know the option yet refuses the save with "This server does not support instant stat
+panels yet". A tile
 draws its number and sparkline again each time it scrolls back into view, so a browser that
 discarded the drawing while the tile was off screen does not leave it blank. With thresholds, the tile also shows:
 
@@ -947,6 +957,7 @@ but cannot be saved." Leaving the page still asks first.
 | **Shift+Enter**, **⌘/Ctrl+Enter** | the panel editor's PromQL or LogQL query | Run the query |
 | **Escape** | the panel editor's PromQL or LogQL query | Move to **Run query**; again: close the panel editor |
 | Arrows, then **Space** | a log panel's order options | Move between **Newest first** and **Oldest first**, then choose |
+| **Escape** | a log panel's **Filter lines** with text | Clear the filter; the focus stays in the field |
 
 ## Limits
 

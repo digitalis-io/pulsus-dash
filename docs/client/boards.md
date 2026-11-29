@@ -760,6 +760,30 @@ bottom with the last value is `{ "mode": "list" }`, and a change of mode drops `
 list legends yet" (`legendListUnsupported`, `legendListRefused`, `saveFieldMessage`). A v10 binary
 cannot read a v11 head at all (`ErrSchemaTooNew`, 503).
 
+### Instant stat (#292)
+
+Board spec v14, the stat-instant version ([the boards API](../server/boards-api.md#stat-query-type-v14)),
+gives kind `stat` the option `queryType`: `range` (the default: a range query reduced to the
+value, with its sparkline) or `instant` (`OPTION_KEYS.stat`, `option-keys.json`;
+`board.options.queryType.invalid`).
+
+With `instant`, `usePanelRun` runs the stat as `instant` whenever `runKind` would run it at all:
+one `queryInstant` at the window's end (`atMs: toMs`, the panel's `stepMs`) under the panel key of
+kind `instant`, so a refresh, a window change or a variable change is one instant query again,
+and the range store is not used. The answer is `fromInstant`; `framePlan('stat', …)` takes the
+first series' value, and `withGraphMode` sets `graphMode: 'none'` on the spec, so no sparkline is
+drawn. A scalar query was already instant; Range leaves every other path unchanged.
+
+**The editor.** `StatOptionsField` (`pages/board/StatOptionsField.tsx`, `[data-stat-options]`) is
+a stat's "Query type" SegmentedControl (Range, Instant) with its hint. Instant stores
+`options.queryType: 'instant'`; Range removes the key (and `options` when nothing else is left). A
+kind change drops it (`keepOptions`).
+
+**An older server.** A server before the stat-instant version refuses the key with
+`board.json.unknownKey` at `…/vis/options/queryType`; the board page and the editor show "This
+server does not support instant stat panels yet" (`statInstantUnsupported`). A v13 binary cannot
+read a v14 head (`ErrSchemaTooNew`).
+
 ### Multi-query panels (#204)
 
 Board spec v15, the multi-query version ([the boards API](../server/boards-api.md#multiple-queries-v15)),
@@ -1258,7 +1282,7 @@ failing 0.05 "SLO breach").
 - [04 Surfaces](../../designs/product/04-surfaces.md): SRF-030 (auto-vis on panels; multiple
   queries and expressions on boards, #204), SRF-017 (subset: variables re-query only their panels).
 - Multi-query panels (#204): [T22](../../designs/technical/T22-value-categorical-and-table-panels.md)
-  §6.5 (board spec v15); [T07](../../designs/technical/T07-scene-query-planner.md) §4.14 (the v1
+  §6.6 (board spec v15); [T07](../../designs/technical/T07-scene-query-planner.md) §4.14 (the v1
   expression form), §0.
 - [05 Visualisation catalogue](../../designs/product/05-visualisation-catalogue.md): VIZ-065,
   Table 5-13 rows 5, 6, 7, 14.

@@ -93,8 +93,10 @@ var (
 	// REFRESH_INTERVALS).
 	refreshIntervals = []string{"off", "10s", "30s", "1m", "5m", "15m"}
 	// logOrders and logLevels are a Logs panel's order and level display (board spec v12, #298).
-	logOrders       = []string{"newest", "oldest"}
-	logLevels       = []string{"tag", "none"}
+	logOrders = []string{"newest", "oldest"}
+	logLevels = []string{"tag", "none"}
+	// queryTypes are a stat's query type (board spec v14, #292).
+	queryTypes      = []string{"range", "instant"}
 	reducers        = []string{"last", "first", "mean", "min", "max", "sum", "count"}
 	baselineOffsets = []string{"1h", "1d", "7d", "28d"}
 	sorts           = []string{"valueDesc", "valueAsc", "label", "none"}
@@ -641,6 +643,8 @@ func (v *validator) options(pointer, kind string, o Options) {
 		v.rowLabels(pointer+"/rowLabels", o.RowLabels)
 	}
 	enum("level", o.Level, logLevels)
+	// A stat's query type (board spec v14, #292).
+	enum("queryType", o.QueryType, queryTypes)
 }
 
 // rowLabels checks a Logs panel's row labels (board spec v12, #298): 1 to 8 unique label names

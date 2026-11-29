@@ -1,0 +1,168 @@
+/**
+ * What the log list and the filtered list share (#288): a row's selection match (T25-006), its
+ * Inspector target (T25-005), its content (the level tag, the timestamp and the line), and the
+ * tail and head sentinels.
+ */
+import type { JSX, ReactNode } from 'react';
+import { LOG_LEVELS } from '../data/logFrame';
+import { formatLogTime } from '../i18n/format';
+import { t } from '../i18n/t';
+import type { InspectorTarget, Selection } from '../inspector/types';
+import { Button } from '../kit/Button';
+import { cx } from '../kit/cx';
+import type { LogRow } from './logBuffer';
+import { LEVEL_GLYPH, LEVEL_NAME } from './levels';
+import type { LogPager, LogPagerState } from './logPager';
+import styles from './LogStream.module.css';
+
+/**
+ * A row against the page selection (T25-006): `match` when its stream is among the keys (if any)
+ * and its time in [fromMs, toMs) (if an interval is given); `mute` when it does not match and the
+ * selection is relevant here (a key among the loaded streams, or an interval with no keys).
+ */
+export function logRowMatch(
+  row: Pick<LogRow, 'tsNs' | 'stream'>,
+  sel: Selection | null,
+  loaded: (key: string) => boolean,
+): { match: boolean; mute: boolean } {
+  if (sel === null || (sel.keys.length === 0 && sel.fromMs === null)) {
+    return { match: false, mute: false };
+  }
+  const ms = Number(row.tsNs / 1_000_000n);
+  const inKeys = sel.keys.length === 0 || sel.keys.includes(row.stream.key);
+  const inTime =
+    sel.fromMs === null || (ms >= sel.fromMs && ms < (sel.toMs ?? Number.POSITIVE_INFINITY));
+  const match = inKeys && inTime;
+  const relevant = sel.keys.length === 0 ? sel.fromMs !== null : sel.keys.some(loaded);
+  return { match: match && relevant, mute: !match && relevant };
+}
+
+/** A row's Inspector target (T25 §4.2). */
+export function logTarget(row: LogRow): InspectorTarget {
+  return {
+    type: 'logLine',
+    streamKey: row.stream.key,
+    labels: row.stream.labels,
+    tsNs: row.tsNs,
+    level: LOG_LEVELS[row.level] ?? 'unknown',
+    line: row.line,
+    metadata: row.metadata,
+    parsed: row.parsed,
+  };
+}
+
+/** A text selection anchored in `el` (a click that ends one is not an inspect). */
+export function selectingIn(el: HTMLElement): boolean {
+  const s = globalThis.getSelection();
+  return s !== null && !s.isCollapsed && s.anchorNode !== null && el.contains(s.anchorNode);
+}
+
+export const NO_LABELS: readonly string[] = Object.freeze([]);
+
+/**
+ * A row's saved stream labels (#298): `name=value` for each name the row's stream has, in the
+ * saved order, muted and monospaced between the timestamp and the line; nothing when none is
+ * present.
+ */
+function RowLabels({
+  names,
+  labels,
+}: {
+  readonly names: readonly string[];
+  readonly labels: Readonly<Record<string, string>>;
+}): JSX.Element | null {
+  const shown = names.filter((n) => Object.hasOwn(labels, n));
+  if (shown.length === 0) return null;
+  return (
+    <span className={cx(styles['labels'])} data-log-labels="">
+      {shown.map((n, i) => (
+        <span key={n} className={cx(styles['label'])}>
+          {i > 0 ? ' ' : ''}
+          {n}={labels[n]}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/**
+ * A row's content: the hidden "selected", the level tag (or, with `level` `none`, the level name
+ * for screen readers only, #298), the timestamp, the saved row labels and the line.
+ */
+export function LogRowContent(props: {
+  readonly row: LogRow;
+  readonly tz: string;
+  readonly match: boolean;
+  readonly mute: boolean;
+  readonly level: 'tag' | 'none';
+  readonly rowLabels: readonly string[];
+}): JSX.Element {
+  const { row, tz, match, mute, rowLabels } = props;
+  const level = LOG_LEVELS[row.level] ?? 'unknown';
+  return (
+    <>
+      {match && <span className={cx(styles['srOnly'])}>{t('inspector.selected')}</span>}
+      {props.level === 'tag' ? (
+        <span className={cx(styles['gutter'])}>
+          <span className={cx(styles['tag'])} aria-hidden="true" data-log-glyph="">
+            {t(LEVEL_GLYPH[level])}
+          </span>
+          <span className={cx(styles['srOnly'])}>{t(LEVEL_NAME[level])}</span>
+        </span>
+      ) : (
+        <span className={cx(styles['srOnly'])}>{t(LEVEL_NAME[level])}</span>
+      )}
+      <span className={cx(styles['ts'])}>{formatLogTime(Number(row.tsNs / 1_000_000n), tz)}</span>
+      <RowLabels names={rowLabels} labels={row.stream.labels} />
+      <span className={cx(styles['line'], mute && styles['muted'])} data-log-line="">
+        {row.line}
+      </span>
+    </>
+  );
+}
+
+export function tailSentinel(pager: LogPager, s: LogPagerState, onRerun: () => void): ReactNode {
+  if (s.phase === 'pending') return t('logs.loading');
+  if (s.phase === 'failed' || s.tail.status === 'error') {
+    return (
+      <>
+        {t('logs.failed')}
+        <Button onPress={() => void pager.retry('tail')}>{t('logs.retry')}</Button>
+      </>
+    );
+  }
+  if (s.tail.status === 'loading') return t('logs.loadingMore');
+  if (s.tail.status === 'drift') {
+    return (
+      <>
+        {t('logs.drift')}
+        <Button onPress={onRerun}>{t('logs.rerun')}</Button>
+      </>
+    );
+  }
+  if (s.atEnd) return s.total === 0 ? t('logs.empty') : t('logs.end');
+  return <Button onPress={() => void pager.loadTail()}>{t('logs.loadMore')}</Button>;
+}
+
+export function headSentinel(pager: LogPager, s: LogPagerState, onRerun: () => void): ReactNode {
+  switch (s.head.status) {
+    case 'loading':
+      return t('logs.loadingEarlier');
+    case 'error':
+      return (
+        <>
+          {t('logs.failed')}
+          <Button onPress={() => void pager.retry('head')}>{t('logs.retry')}</Button>
+        </>
+      );
+    case 'drift':
+      return (
+        <>
+          {t('logs.drift')}
+          <Button onPress={onRerun}>{t('logs.rerun')}</Button>
+        </>
+      );
+    case 'idle':
+      return <Button onPress={() => void pager.loadHead()}>{t('logs.loadEarlier')}</Button>;
+  }
+}

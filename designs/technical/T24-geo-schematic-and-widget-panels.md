@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.28-rc · 2026-11-29 |
+| **Version** | 1.33-rc · 2026-11-29 |
 | **Milestone** | M-UI1 (sanitiser, links) → M-UI3 (geomap 2D core) → M-UI5 (widgets) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0024](../adr/0024-markdown-runtime-dependencies.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0027](../adr/0027-geomap-frame-seam.md) |
 | **Source draft** | plans/153, plans/181, plans/184 (not tracked) |
@@ -1158,11 +1158,11 @@ implementation documents it in `docs/client/logs.md`:
 | Feature (VIZ) | Today | Follow-up |
 |---|---|---|
 | GPU text (034) | A DOM list | #69 |
-| A 10⁶-line fling at frame rate (034) | **Gap**: the fling stops at each slice end (Q-B1 in `docs/client/logs.md`) | L4, #136 |
-| Minimap of error density (034) | Missing | L1 |
-| JSON tree, prettify (034) | Missing | L1 |
-| Dedupe, context lines (034) | Missing | L2 |
-| Patterns with the NEW badge (035) | Missing | L3 |
+| A 10⁶-line fling at frame rate (034) | Designed: [T26](T26-log-panel.md) part L4 (#228): the list's own scroll position, no slices; the lab verdict stays #136 | L4, #136 |
+| Minimap of error density (034) | Designed: [T26](T26-log-panel.md) part L1 (#226) | L1 |
+| JSON tree, prettify (034) | Designed: [T26](T26-log-panel.md) part L1 (#226) | L1 |
+| Dedupe, context lines (034) | Designed: [T26](T26-log-panel.md) part L2 (#227) | L2 |
+| Patterns with the NEW badge (035) | Designed: [T26](T26-log-panel.md) part L3 (#225) | L3 |
 | Severity gutter, wrap, paging (034) | Met | — |
 | Saved display: wrap, order, row labels, level tag (034) | Met (#298): a Logs panel's `vis.options` `wrap`, `order` (`newest`, `oldest`), `rowLabels` (1 to 8 unique label names, `name=value` after each line's time) and `level` (`tag`, `none`), the log-display version (§5.0); the panel toolbar's order and wrap start from them and stay the viewer's for the session | — |
 
@@ -1371,7 +1371,11 @@ gate whatever its number).
 | legend-name version | `vis.legendFormat` ([T22](T22-value-categorical-and-table-panels.md) T22-018, §6.3) | #204, landed | v10 |
 | legend-list version | `vis.legend` mode `list`, `placement`, `value` ([T22](T22-value-categorical-and-table-panels.md) T22-019, §6.4) | #295, landed | v11 |
 | log-display version | a Logs panel's `vis.options` `wrap`, `order`, `rowLabels`, `level` (§4.9; rules `board.options.<key>.invalid`, `rowLabels` reported at the list) | #298, landed | v12 |
+| log-view version | a Logs panel's `vis.options` `minimap`, `prettify` ([T26](T26-log-panel.md) §5.3) | #370 | the next free (v14 or later) |
+| log-dedupe version | a Logs panel's `vis.options` `dedupe` ([T26](T26-log-panel.md) §5.3; rule `board.options.dedupe.invalid`) | #372 | the next free (v14 or later) |
+| log-patterns version | a Logs panel's `vis.options` `mode`, `patternBaseline` ([T26](T26-log-panel.md) §5.3; rules `board.options.<key>.invalid`) | #376 | the next free (v14 or later) |
 | refresh-zone version | the board's `refresh` (an interval or `off`) and `timeZone` (`browser` or a zone of the build, checked as clock zones; [02](../product/02-information-architecture.md) IA-020) | #294, landed | v13 |
+| stat-instant version | a stat's `vis.options.queryType` (`range`, `instant`; [T22](T22-value-categorical-and-table-panels.md) T22-020, §6.5) | #292, landed | v14 |
 
 An older server refuses a head saved at a newer version (`ErrSchemaTooNew`).
 
@@ -3111,10 +3115,10 @@ Part B2 implementation issues, filed with this design:
 | I5 — BFF: annotation entity, data scope, filters, keyset, `applied` | §5.9, §6, migration 5, `unit:entity-id`, the `itest:annotations-*` tests; `docs/server/annotations-api.md`, `docs/server/database.md` | #215 rolled out | T24-030–032, T24-038, T12-010, T12-018 |
 | I6 — Change feed widget, `e=`, the `change` target | §5.8, §5.10, [T25](T25-inspector-and-pivots.md) `change` and `unit:pivot-context` C4 (`e=`), the unit, e2e and golden tests, gallery `widget-change-feed`, `-entity`, `-states`, `-inspector`; `docs/client/widgets.md`, `docs/client/inspector.md`, `docs/client/logs.md` (§4.9), `docs/user/boards.md` | I5, I2, #198, #173 | T24-030–039, T25-002 |
 | I7 — Validate `annotations_entity_pair` (next release) | `ALTER TABLE annotations VALIDATE CONSTRAINT annotations_entity_pair`, `itest:annotations-entity-validate` | I5 released | T11-013 |
-| L1 — Log panel minimap, JSON tree and prettify (needs design) | §4.9 | — | VIZ-034 |
-| L2 — Log panel dedupe and context lines (needs design) | §4.9 | — | VIZ-034 |
-| L3 — Log patterns with the NEW badge (needs design) | §4.9 | — | VIZ-035 |
-| L4 — Log panel fling across slices at frame rate (needs design) | §4.9 | #136 | VIZ-034 |
+| L1 — Log panel minimap, JSON tree and prettify (designed in [T26](T26-log-panel.md) part L1: #368, #369, #370) | §4.9 | — | VIZ-034 |
+| L2 — Log panel dedupe and context lines (designed in [T26](T26-log-panel.md) part L2: #372, #373) | §4.9 | — | VIZ-034 |
+| L3 — Log patterns with the NEW badge (designed in [T26](T26-log-panel.md) part L3: #375, #376, #377) | §4.9 | — | VIZ-035 |
+| L4 — Log panel fling across slices at frame rate (designed in [T26](T26-log-panel.md) part L4: #379, #380) | §4.9 | #136 | VIZ-034 |
 
 I5 writes the entity, the scope, the filters, the cursor and `applied` into
 `docs/server/annotations-api.md` (CI posters keep sending `entity`), and migration 5 and I7 into
@@ -3240,3 +3244,8 @@ None.
 | 1.26-rc | 2026-11-29 | #295: §5.0 the legend-list version (`vis.legend` mode `list`, [T22](T22-value-categorical-and-table-panels.md) §6.4) landed as v11 |
 | 1.27-rc | 2026-11-29 | #298: §4.9 the saved log display (wrap, order, row labels, level tag) met; §5.0 the log-display version landed as v12 |
 | 1.28-rc | 2026-11-29 | #294: §5.0 the refresh-zone version (`refresh`, `timeZone`) landed as v13 |
+| 1.29-rc | 2026-11-29 | #226: §4.9 and §11 point the minimap, JSON tree and prettify at [T26](T26-log-panel.md) part L1; §5.0 adds the log-view version |
+| 1.30-rc | 2026-11-29 | #227: §4.9 and §11 point dedupe and context lines at [T26](T26-log-panel.md) part L2; §5.0 adds the log-dedupe version |
+| 1.31-rc | 2026-11-29 | #225: §4.9 and §11 point patterns with the NEW badge at [T26](T26-log-panel.md) part L3; §5.0 adds the log-patterns version |
+| 1.32-rc | 2026-11-29 | #228: §4.9 and §11 point the 10⁶-line fling at [T26](T26-log-panel.md) part L4 |
+| 1.33-rc | 2026-11-29 | #292: §5.0 the stat-instant version (`queryType`, [T22](T22-value-categorical-and-table-panels.md) §6.5) landed as v14 |

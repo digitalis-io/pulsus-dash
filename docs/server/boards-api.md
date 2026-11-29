@@ -32,8 +32,10 @@ mode `list` with its optional `placement` and `value` ([list legends](#list-lege
 version 12, the log-display version (#298), adds a Logs panel's options `wrap`, `order`,
 `rowLabels` and `level` ([log display](#log-display-v12)); version 13, the refresh-zone version
 (#294), adds the optional `refresh` and `timeZone` ([refresh and zone](#refresh-and-zone-v13));
+version 14, the stat-instant version (#292), adds a stat's option `queryType`
+([stat query type](#stat-query-type-v14));
 version 15, the multi-query version (#204), adds a data panel's optional `queries`, A to D, in
-place of its `query` ([multiple queries](#multiple-queries-v15)); version 14 is reserved for #292.
+place of its `query` ([multiple queries](#multiple-queries-v15)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -326,6 +328,22 @@ The rules, in the legend's place (after the thresholds, before the unit), in thi
 | a `value` with a mode other than `list` | `…/vis/legend/value` | `board.json.unknownKey` |
 | a `value` not `last` or `none` | `…/vis/legend/value` | `board.legend.value.invalid` |
 
+#### Stat query type (v14)
+
+A `stat` panel's `vis.options` may hold `queryType`: `range` (the default: a range query reduced to
+the value, with its sparkline) or `instant` (one instant query at the end of the window, no
+sparkline; T22-020, the client's [instant stat](../client/boards.md#instant-stat-292)). Any other
+kind refuses the key (`board.json.unknownKey`).
+
+```json
+{ "kind": "stat", "options": { "queryType": "instant" } }
+```
+
+| Condition | Pointer | `message_key` |
+|---|---|---|
+| not a string | `…/vis/options/queryType` | `board.json.type` |
+| not `range` or `instant` | `…/vis/options/queryType` | `board.options.queryType.invalid` |
+
 #### Refresh and zone (v13)
 
 Two optional board keys say what the board opens with (the client's
@@ -581,9 +599,9 @@ line, spaced, repeated and literal braces among them, `v11-legend-list.json` wit
 by default, at the right without values, at the bottom with values and in a section, beside a
 table and a hidden legend, `v12-log-display.json` with Logs panels with every display key,
 some keys, none, and eight row labels in a section, `v13-refresh-zone.json` with refresh 1m,
-zone UTC and a saved time, and `v15-queries.json` with panels of two, three and four queries (an
-expression, per-query legend names, a list not in letter order, a LogQL panel in a section)
-beside a one-query panel), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
+zone UTC and a saved time, `v14-stat-instant.json` with instant, range and default stats, and
+`v15-queries.json` with panels of two, three and four queries (an expression, per-query legend
+names, a list not in letter order, a LogQL panel in a section) beside a one-query panel), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
 the client, which does not check existence.
@@ -607,24 +625,26 @@ head (T11-006). A save of an identical spec is a no-op: no version, no audit eve
 and `changed: false` in the response. Versions are never updated or deleted.
 
 Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 15 is the current
-version; every earlier spec is a subset of it and reads unchanged (the identity upcast: versions
-1 to 15 decode unchanged; a one-query panel keeps its `query`). Every write stores version 15. The spec itself needs no SQL migration
+version; a version 1 to 14 spec is a subset of it and reads unchanged (the identity upcast:
+versions 1 to 15 decode unchanged; a one-query panel keeps its `query`). Every write stores version 15. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads an older row | Reads a v15 row | Writes |
+| Server | Reads a v1 to v14 row | Reads a v15 row | Writes |
 |---|---|---|---|
 | this release | unchanged | parsed | `schema_version` 15 |
-| a previous release (v14 or older), during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | its own version |
+| the previous release (v14), during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | 14 |
 
-During a rolling upgrade (T11-015), a previous release still lists a board this release saved at
+During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
 v15 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with a panel's `queries` sent to a previous release (`POST`, or `PUT` over a board it can read)
+with a panel's `queries` sent to the previous release (`POST`, or `PUT` over a board it can read)
 is 400, the first field `board.json.unknownKey` at `/panels/<i>/queries`: it knows no such key, so
 nothing is written. The web client shows that refusal as "This server does not support multiple
-queries yet". The v13 → v12 upgrade behaved the same way for a `refresh` or `timeZone`, with
-`board.json.unknownKey` at `/refresh` (or `/timeZone`; "This server does not support a saved
+queries yet". The v14 → v13 upgrade behaved the same way for a stat's `queryType`, with
+`board.json.unknownKey` at `/panels/<i>/vis/options/queryType` ("This server does not
+support instant stat panels yet"). The v13 → v12 upgrade behaved the same way for a `refresh` or
+`timeZone`, with `board.json.unknownKey` at `/refresh` ("This server does not support a saved
 refresh or time zone yet"). The v12 → v11 upgrade behaved the same way for a Logs
 panel's display options, with `board.json.unknownKey` at the first such key, such as
 `/panels/<i>/vis/options/wrap` ("This server does not support saved log display options yet"). The v11 → v10
@@ -876,7 +896,7 @@ version (T24-020, T24-021, §5.0, §5.5; VIZ-031, VIZ-065) in
 [T24](../../designs/technical/T24-geo-schematic-and-widget-panels.md); T11-015 (mixed versions) in
 [T11](../../designs/technical/T11-postgres-schema.md);
 board spec v3 (`vis.options`, T22-002, §6.1; VIZ-031, VIZ-086) and board spec v15 (the
-multi-query version, §6.5; SRF-030, gate `unit:board-spec-queries`) in
+multi-query version, §6.6; SRF-030, gate `unit:board-spec-queries`) in
 [T22](../../designs/technical/T22-value-categorical-and-table-panels.md); the expressions over a
 panel's queries (§4.14 v1, `itest:planner-expressions`) in
 [T07](../../designs/technical/T07-scene-query-planner.md);

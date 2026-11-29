@@ -544,6 +544,11 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
   (`reslices.extent`) and within `hardPx` while 80 wheel events of 2 000 px run (`reslices.hard`
   while scrolling; the list height sampled each frame stays ≤ `hardPx` + 120 000 px); E6 a CDP touch
   gesture makes no `scrollTop` write while it runs, and the top row is kept at each re-slice.
+- **`e2e:log-filter`** (`e2e/log-stream.spec.ts`, Chromium, Firefox and WebKit, #288, PRF-020): Filter
+  lines over 10⁶ held lines lists the 111 matches with the count `111 of 1,000,000` and the polite
+  announcement; the longest frame gap while it scans stays under 250 ms (annotation `longest frame
+  gap (ms)`, one frame on Chromium); clearing restores the same top row; Esc clears with focus kept
+  ([Log stream: Filter lines](../client/logs.md#filter-lines-288)).
 - **`bench:log-scroll`** (`e2e/perf-log-scroll.spec.ts`, Chromium only, PRF-020, PRF-001, PRF-003,
   PRF-004, PRF-005, #66 Part B): the harness's default config (10⁶ of 2 × 10⁶ entries held, 50 ms
   page latency after the prefill), no fake clock, a rAF recorder of `performance.now()`.

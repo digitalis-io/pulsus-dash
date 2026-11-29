@@ -264,6 +264,52 @@ export class LogBuffer {
     return null;
   }
 
+  /**
+   * Calls `visit(ord, line)` for every held row in [from, to) in ordinal order, without making a
+   * row object (the line filter's scan, #288). Ordinals outside the held range are skipped.
+   */
+  forEachLine(from: number, to: number, visit: (ord: number, line: string) => void): void {
+    for (const p of this.held) {
+      const end = p.firstOrd + p.count;
+      if (end <= from) continue;
+      if (p.firstOrd >= to) return;
+      const lines = p.frame.lines;
+      const hi = Math.min(to, end) - p.firstOrd;
+      for (let r = Math.max(from, p.firstOrd) - p.firstOrd; r < hi; r += 1) {
+        visit(p.firstOrd + r, lines[r] ?? '');
+      }
+    }
+  }
+
+  /** A held row's line without making a row object; null outside the held range. */
+  lineAt(ord: number): string | null {
+    const p = this.pageOf(ord);
+    return p === null ? null : (p.frame.lines[ord - p.firstOrd] ?? null);
+  }
+
+  /** `wrapLines` of a held row without making a row object; 1 outside the held range. */
+  wrapLinesAt(ord: number, perLine: number): number {
+    const p = this.pageOf(ord);
+    if (p === null) return 1;
+    const r = ord - p.firstOrd;
+    return wrapLines({ wrapUnits: p.wrapUnits[r] ?? 0, breaks: p.breaks[r] ?? 0 }, perLine);
+  }
+
+  private pageOf(ord: number): HeldPage | null {
+    const held = this.held;
+    let lo = 0;
+    let hi = held.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >>> 1;
+      const p = held[mid];
+      if (p === undefined) return null;
+      if (ord < p.firstOrd) hi = mid - 1;
+      else if (ord >= p.firstOrd + p.count) lo = mid + 1;
+      else return p;
+    }
+    return null;
+  }
+
   /** §4.3. `protect`: ordinals the view shows; their pages are not evicted. */
   accept(k: number, page: PageResult, protect: OrdRange | null): AcceptOutcome {
     const known = this.records.length;

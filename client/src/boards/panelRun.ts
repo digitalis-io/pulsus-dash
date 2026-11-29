@@ -238,7 +238,9 @@ function withThresholds(spec: VisSpec, t: Thresholds | null): VisSpec {
 
 /** A stat's graph mode `none` on its spec (T22 §5.1); `sparkline` or absent leaves it absent. */
 function withGraphMode(spec: VisSpec, panelVis: DataPanelSpec['vis']): VisSpec {
-  if (spec.kind !== 'stat' || panelVis.options?.graphMode !== 'none') return spec;
+  // An instant stat (#292) has one value per series: no sparkline either.
+  const none = panelVis.options?.graphMode === 'none' || panelVis.options?.queryType === 'instant';
+  if (spec.kind !== 'stat' || !none) return spec;
   return { ...spec, graphMode: 'none' };
 }
 

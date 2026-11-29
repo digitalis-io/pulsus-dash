@@ -5,8 +5,9 @@
  * #234 Part 1 §3.3: the geomap; v8, the units version, by #290 §3.1: `vis.unit`; v9, the variables
  * version, by #289; v10, the legend-name version, by #204: `vis.legendFormat`; v11, the
  * legend-list version, by #295: the list legend; v12, the log-display version, by #298: a Logs
- * panel's options; v13, the refresh-zone version, by #294: `refresh`, `timeZone`; v15, the
- * multi-query version, by #204: `queries` A–D): the server's validator
+ * panel's options; v13, the refresh-zone version, by #294: `refresh`, `timeZone`; v14, the stat-instant version,
+ * by #292: a stat's `options.queryType`; v15, the multi-query version, by #204: `queries` A–D): the
+ * server's validator
  * (`server/internal/spec/shape.go`, `validate.go`) ported to parsed JSON, canonical JSON and panel
  * ids. The two are held together by the shared fixtures `api/fixtures/board-spec/`.
  *
@@ -676,6 +677,8 @@ function checkRules(c: Collector, b: BoardSpec): void {
       if (!ok) c.add(`${pointer}/rowLabels`, invalid('rowLabels'));
     }
     enumOf('level', o.level, OPTION_VALUES.level);
+    // A stat's query type (board spec v14, #292).
+    enumOf('queryType', o.queryType, OPTION_VALUES.queryType);
   };
   // The text and clock options (`validate.go` `widgetOptions`, board spec v5): zone existence is
   // the server's only; mode takes the kind's values (text, or the board list's by v6).

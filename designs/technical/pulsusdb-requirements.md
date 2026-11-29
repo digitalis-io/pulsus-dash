@@ -27,6 +27,10 @@
 > path (owner direction, [ADR-0005](../adr/0005-arrow-wire-format.md) as amended), so R1 drops from
 > P0 to **P2**: optional, nothing in Dash waits for it.
 >
+> **Revision 7 (2026-11-29):** R18 added for the log patterns list ([T26](T26-log-panel.md) part
+> L3): patterns that honour a query's line filters, a level per pattern, and a published template
+> rule. R9's fallback is now specified (T26-042).
+>
 > **None of these block Pulsus Dash.** Every requirement has an interim fallback that the Dash
 > backend-for-frontend (BFF) implements first; PulsusDB support replaces the fallback when it lands,
 > usually with a large performance or fidelity gain. Priorities follow the Dash UI milestones
@@ -193,7 +197,8 @@ observed: `(entity, version, first_seen, last_seen)` over a window.
 **Ask:** `patterns` with a `baseline_start/baseline_end`, returning per-pattern counts for both windows
 (so NEW / GONE / ↑↓ need no client diffing).
 
-**Dash fallback:** two `patterns` calls, diffed in the BFF.
+**Dash fallback:** two `patterns` calls, diffed in the BFF, with the first 10 NEW verified by a
+line-filter count over the baseline ([T26](T26-log-panel.md) T26-042, [T07](T07-scene-query-planner.md) §4.12).
 
 ### R10 (P0) — Uniform response-completeness metadata
 
@@ -293,6 +298,21 @@ spans on AST nodes, and error recovery for editor use.
 **Dash fallback:** the parsers sit behind one `QueryLanguage` interface in the Dash client; without
 the crates, validation goes through the BFF to PulsusDB, as it does before the WASM build exists.
 
+### R18 (P1) — Patterns for a query's lines
+
+**Why:** a log panel's query usually has line filters or parsers, and `/patterns` accepts a stream
+selector only (any pipeline stage is `400`), so its templates and counts are not those of the lines
+the panel shows. The response has no level, so error patterns cannot be told apart.
+
+**Ask:** (a) `/patterns` accepting a query with line filters (`|=`, `!=`, `|~`, `!~`) and, ideally,
+label filters, counting only matching lines; (b) the detected level per pattern series, as
+`(pattern, level)`; (c) the template rule published as a conformance fixture (line → template), so
+a client can template lines identically.
+
+**Dash fallback:** for a query with a pipeline the browser templates the held lines by PulsusDB's
+documented token classes and the BFF checks those templates against the selector's baseline
+patterns ([T26](T26-log-panel.md) T26-043, T26-044); no level is shown.
+
 ## 2. Summary table
 
 | # | Pri | Requirement | Dash fallback |
@@ -311,6 +331,7 @@ the crates, validation goes through the BFF to PulsusDB, as it does before the W
 | R12 | P1 | Server-enforced data scope | BFF query rewrite (M-UI6) |
 | R16 | P1 | Resource attributes on metric series | Fail closed; collector-side copy |
 | R17 | P3 | Permissive syntax crates | One client interface; validation through the BFF |
+| R18 | P1 | Patterns for a query's lines, level, template fixture | Browser templates of held lines; selector baseline |
 | R13 | P2 | Batch query | HTTP/2 multiplexing |
 | R14 | P2 | Cost estimate dry-run | Heuristics |
 | R15 | P2 | Alerting-rule evaluation | Dash evaluator |
