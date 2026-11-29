@@ -12,6 +12,8 @@ import type { LogPager, LogPagerState } from './logPager';
 export const STEP_ROWS = 4096;
 /** At most this many ms of scanning per task. */
 export const SLICE_MS = 4;
+/** While the scan runs, its progress renders at most this often (the first slice and the end at once). */
+export const PUBLISH_MS = 100;
 
 export interface LineFilterView {
   readonly index: LineFilterIndex;
@@ -46,11 +48,18 @@ export function useLineFilter(
           : LineFilterIndex.refine(prev.index, matcher, pager.buffer);
     last.current = { pager, index };
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let published = -Infinity;
     const run = (): void => {
       timer = null;
-      const until = performance.now() + SLICE_MS;
+      const now = performance.now();
+      const until = now + SLICE_MS;
       let done = index.step(pager.buffer, STEP_ROWS);
       while (!done && performance.now() < until) done = index.step(pager.buffer, STEP_ROWS);
+      if (!done && now - published < PUBLISH_MS) {
+        timer = setTimeout(run, 0);
+        return;
+      }
+      published = now;
       const held = pager.buffer.length;
       setView((v) =>
         v !== null && v.index === index && v.version === index.version && v.held === held
