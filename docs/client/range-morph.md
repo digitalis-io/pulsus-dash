@@ -1,7 +1,8 @@
 # The range morph
 
 When a line chart's time range changes (a quick range or the picker, a zoom or a pan), the chart
-morphs from the view on screen to the new one instead of jumping. The camera glides to the new
+morphs from the view on screen to the new one instead of jumping. An auto-refresh does not morph:
+the chart follows it ([below](#the-refresh-follow)). The camera glides to the new
 range, then the data that arrives for it sweeps in from the left behind a glowing head, and any
 coarse data drawn before fades out. Both engines do it: Canvas 2D and the GPU/WASM engine. It
 builds on the range store and its held data ([range-store.md](range-store.md)) and on the data
@@ -16,6 +17,48 @@ crossfade of [ADR-0039](../../designs/adr/0039-data-crossfade-on-the-seam.md).
 | Crossfade | The line drawn before fades out under the new one. | 150 ms (ADR-0039) |
 
 A refinement that arrives later (rank 1 over a rank 0 fill) only crossfades, as before.
+
+## The refresh follow
+
+An auto-refresh tick, or Refresh now, under a relative range (`now-5m` to `now`) moves the window
+forward by the time since the last tick, at the same width. That is not a range change, so it does
+not morph. The chart *follows*:
+
+| Step | What happens | Length and curve |
+|---|---|---|
+| Hold | The chart stays as it is. The old data stays drawn and the axes do not move. There is no shimmer, no Loading text and no blank frame. | Until the answer is in, at most `FOLLOW_HOLD_MS` (2 s) |
+| Glide | When the answer is in, the new data is drawn whole and the camera moves from the window on screen to the new one. The plot, the gridlines, the x ticks, thresholds and event markers slide together. The newest points enter from the right. There is no reveal sweep, no glowing head and no fade. The auto y-range eases to the new extent on the same curve. | `motion.range-follow` (350 ms), `motion.easing-out` |
+
+The rule (`state/followWindow.ts` `windowMotion`): the `from` and `to` expressions are unchanged,
+the width is unchanged, and the window moved forward by more than 0 and at most one width. Any
+other change morphs: a new range, a step with `[` or `]`, a zoom, a commit. A refresh after the tab
+was hidden for longer than the window morphs as well.
+
+**The user comes first.** While the pointer rests on the plot, the keyboard crosshair is shown or
+a gesture runs, the chart does not glide. The crosshair stays on the time under the cursor and its
+rows are read again from the new data. The glide starts when the pointer leaves the plot, the
+keyboard crosshair is dismissed or the gesture ends, from the view on screen to the latest window.
+A gesture that moves time (a pan or zoom) drops the follow: its commit sets the window.
+
+**Reduced motion.** `ChartFrame` passes `cut`: the window and the data change in one frame.
+
+**Kinds.** Line charts in both engines; bars and heatmaps on Canvas 2D (the engine draws lines
+only). A stat value and a bar chart change in place.
+
+**Shimmer.** `useFollowing()` (`state/followWindow.ts`) is true while the last change of the
+Context's window was a follow. A board panel, the Explore result card and the Explore logs volume
+and metric cards do not show the shimmer for a follow's request while an answer is shown. A new
+range still shows it after 300 ms (VL-015).
+
+### How the follow works
+
+| Part | Where | Role |
+|---|---|---|
+| The choice | `ChartFrame` (`sendWindow`) | Sends a window only when it differs from the one sent last, so an equal window does not clear the hover. `follow` for a refresh, `morph` otherwise, `cut` under reduced motion. When the window and the data change in one commit, the window goes first, so the follow glides with its data. |
+| Timing | `engine/controller/morph.ts` | `FOLLOW` (`range-follow`, `easing-out`); `SpanTween.of(from, to, timing)` and `RangeTween(from, timing)` take a timing, `MORPH` by default. |
+| The hold and the glide | `FrameController` | `setTimeWindow(w, 'follow')` stores the base window, arms the hold timer and keeps the view, with no layout change. `followData()` (called by the frame on new data) eases the value domain and lets the follow glide when no interaction holds it. Every data until the next window change of another kind is a follow's. |
+| Canvas 2D | `Canvas2DFrame` | Follow data cuts in with no reveal; the hover is read again at the pointer. While a tween runs with the pointer on the plot, the hover is read each frame. |
+| Engine | `ControlledFrame` | Follow data goes to the worker without `reveal` and with no layout change; the Overlay record keeps the pointer. The glide writes one Camera record per animation frame: nothing is uploaded again. |
 
 **Rapid changes.** A new range while the tween runs starts a new tween from the view on screen at
 that instant, so the chart never snaps back. A cancelled load changes nothing: the tween runs on,
@@ -60,8 +103,8 @@ dim layer passes, so the faded line is composited at that opacity.
 
 ## Tokens
 
-`design/tokens.toml` `[motion]`: `range-morph = 450`, `range-reveal = 350` and
-`easing-smooth = "cubic-bezier(0.45, 0, 0.2, 1)"`. `npm run tokens` writes them to
+`design/tokens.toml` `[motion]`: `range-morph = 450`, `range-reveal = 350`, `range-follow = 350`
+and `easing-smooth = "cubic-bezier(0.45, 0, 0.2, 1)"` (the follow uses `easing-out`). `npm run tokens` writes them to
 `client/src/styles/tokens.ts`, `tokens.css` and `engine/crates/dash-tokens/src/tokens.rs`, which
 the worker reads (`RANGE_REVEAL`, `EASING_SMOOTH`).
 
@@ -75,6 +118,12 @@ the worker reads (`RANGE_REVEAL`, `EASING_SMOOTH`).
 | `dash-scene` `tests/build.rs` `reveal_phases`, `reveal::tests` | The sweep, fade and end of a reveal in the draw list |
 | `dash-marks` `tests/reveal.rs` | The reveal clip of strokes and area on T1 and T2, and the head's trail |
 | `e2e/chart-morph.spec.ts` (`e2e:chart-morph`, chromium) | On Explore › Metrics, a quick range draws frames at windows between the old and the new range; under reduced motion every frame is at the new range |
+| `state/followWindow.test.ts` | The follow rule |
+| `engine/canvas2d/Canvas2DEngine.follow.test.ts` | The hold until the data is in, the hold timeout, no sweep, the hover kept and the glide held while the pointer is on the plot, the value axis eased, bars |
+| `engine/controlled.follow.test.ts` | No camera until the data is in, the data posted once without `reveal`, Camera records at the gliding view, the hold under the pointer |
+| `charts/ChartFrame.follow.test.tsx` | `follow`, `morph` and `cut` chosen; an equal window not sent; the window before the data in one commit |
+| `pages/board/BoardPanels.test.tsx` (`refresh keeps quiet`) | No shimmer and no Loading on a refresh |
+| `e2e/chart-refresh.spec.ts` (`e2e:chart-refresh`) | On board b-1 with a 10 s refresh over the last 5 minutes, the line chart glides through windows between the old and the new one, never backwards and at the same width, and every animation frame shows the lines with no pending text, shimmer or state change; under reduced motion it cuts |
 
 The frame host carries `data-view` (`fromMs:toMs` of the last drawn frame's summary), which the
 e2e spec watches.
@@ -82,7 +131,11 @@ e2e spec watches.
 ## Limits
 
 - The reveal runs for the first line data that arrives within 4 s of a morphed window change.
-  Later data, a refresh included, does not sweep.
+  Later data, and a refresh's data, does not sweep.
+- A refresh of an absolute range moves no window: its new data changes in place (the y-range is
+  not eased).
+- A follow whose answer takes longer than 2 s glides without it; the new points then appear at
+  the right edge when the answer arrives.
 - With a selection, Canvas 2D draws no reveal (the data cuts in). The engine sweeps the new line
   with its emphasis.
 - The previous line has no shaded area during a reveal, so the area right of the sweep disappears
