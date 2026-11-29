@@ -34,6 +34,8 @@ export interface WidgetEditorProps {
   onChange: (patch: WidgetPatch) => void;
   onRemove: () => void;
   onClose: () => void;
+  /** Asked before the dialog closes: false keeps it open (`ModalDialog`'s `onCloseRequest`). */
+  onCloseRequest?: () => boolean;
   /** The body's local invalid text (null when none, and when the editor closes). */
   onLocalInvalid?: (message: string | null) => void;
 }
@@ -49,6 +51,7 @@ export function WidgetEditor({
   onChange,
   onRemove,
   onClose,
+  onCloseRequest,
   onLocalInvalid,
 }: WidgetEditorProps) {
   const titleError = fields.find((f) => f.pointer === `${pointer}/title`);
@@ -76,6 +79,7 @@ export function WidgetEditor({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
+      {...(onCloseRequest === undefined ? {} : { onCloseRequest })}
     >
       <div className={cx(styles['editorBody'])}>
         <div className={cx(styles['widgetEditorFields'])}>

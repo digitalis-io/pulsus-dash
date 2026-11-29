@@ -10,7 +10,7 @@ import { ApiError, type DataPanelSpec } from '../../api/types';
 import { fieldMessage } from '../../boards/fieldMessages';
 import { resetQueryLanguages } from '../../boards/useQueryLanguage';
 import {
-  editorOn,
+  editorInEdit,
   openBoard,
   preview,
   ready,
@@ -60,7 +60,7 @@ async function editor(vis: Vis, answer = R_A): Promise<Editor> {
   if (vis.kind !== 'barchart' && vis.kind !== 'pie' && vis.kind !== 'geomap') {
     await settled(t, 'Requests');
   }
-  const d = await editorOn(t, 'Requests');
+  const d = await editorInEdit(t, 'Requests');
   const save = (): Vis[] =>
     spy.mock.calls.map((c) => c[3].panels[0]?.vis).filter((v): v is Vis => v !== undefined);
   return { t, d, save };

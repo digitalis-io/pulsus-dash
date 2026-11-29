@@ -44,7 +44,7 @@ the keyboard focus into it (they are always reachable with Tab):
 |---|---|
 | **Open in Explore: `<panel>`** | Opens Metrics (PromQL) or Logs (LogQL) with the same time range and the panel's query (see [Open in Explore](#open-in-explore)) |
 | **Full screen: `<panel>`** | Shows the panel over most of the window; **Close** or Escape returns to the board |
-| **Panel menu: `<panel>`** | **Edit panel** (opens Edit mode with the panel editor), **Duplicate**, **Remove**, **Open in Explore** and **Copy query** (copies the query to the clipboard) |
+| **Panel menu: `<panel>`** | **Edit panel** (opens the panel editor on that panel; from View mode the board stays in View mode, see [The panel editor](#the-panel-editor)), **Duplicate**, **Remove**, **Open in Explore** and **Copy query** (copies the query to the clipboard) |
 
 **Duplicate** adds a copy of the panel ("`<title>` (copy)") in the first free place of the same
 grid, and **Remove** removes it. Both switch the board to Edit mode, because the change needs a
@@ -697,8 +697,17 @@ behind shows the same chart or message.
 
 **Remove panel** removes the panel from the board. **Done**, Escape or a click outside the window
 closes it; focus returns to the panel's menu button (to **Add panel** if the panel was removed).
-Closing never undoes anything: your changes stay in the board draft until you save or discard.
-**⌘S** / **Ctrl+S** saves from inside the editor, and the save status shows at its foot. After a
+In Edit mode, closing never undoes anything: your changes stay in the board draft until you save
+or discard. **⌘S** / **Ctrl+S** saves from inside the editor, and the save status shows at its
+foot.
+
+**Edit panel** from View mode edits that one panel: the board keeps its View chrome (no Edit
+toolbar, no **Move or resize** and no drag handles on the other panels). Closing the window with a
+change saves it: the window stays open, showing **Saving**, until the save lands, then closes and
+the board is in View mode with the change. Closing without a change just closes it. If the save
+fails, is refused or meets a newer version, the window stays open with the status (or the conflict
+choice), and your change is kept. **Remove panel** in the window, **Duplicate** or **Remove** in a
+panel menu, **Edit board** and **Shift+E** switch to the full Edit mode. After a
 save with problems, the editor opens on the first panel with one, and each error shows under its
 field.
 

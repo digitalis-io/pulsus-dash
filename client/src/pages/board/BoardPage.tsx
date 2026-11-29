@@ -226,6 +226,16 @@ function BoardEditor({
   const saving = s.save.status === 'saving';
   const busy = saving || discarding;
   const edit = s.mode === 'edit';
+  // "Edit panel" from View mode edits that one panel: the board keeps its View chrome, and closing
+  // the editor saves the change (or just closes it) and returns to View mode.
+  const [solo, setSolo] = useState(false);
+  const soloRef = useRef(solo);
+  const editRef = useRef(edit);
+  useLayoutEffect(() => {
+    soloRef.current = solo;
+    editRef.current = edit;
+  });
+  const chromeMode = solo ? 'view' : s.mode;
   // The board's defined variables (spec v9, plan #289): read with the `$` escape from the URL.
   const defs = useMemo(() => s.draft.variables ?? NO_VARIABLES, [s.draft.variables]);
   const definedNames = useMemo(() => new Set(defs.map((d) => d.name)), [defs]);
@@ -253,10 +263,10 @@ function BoardEditor({
   // every way into Edit (button, Shift+E, a new board's link state).
   const { clearSectionOverrides } = boardParams;
   useEffect(() => {
-    if (edit) clearSectionOverrides();
-  }, [edit, clearSectionOverrides]);
+    if (edit && !solo) clearSectionOverrides();
+  }, [edit, solo, clearSectionOverrides]);
 
-  usePageTitle(edit ? t('board.editingTitle', { title: s.head.title }) : s.head.title);
+  usePageTitle(edit && !solo ? t('board.editingTitle', { title: s.head.title }) : s.head.title);
 
   // Every later read of the board (window focus, invalidation) is a remote head.
   const seen = useRef(latest);
@@ -336,6 +346,10 @@ function BoardEditor({
       (r) => {
         seen.current = r.board;
         dispatch({ type: 'saveOk', board: r.board });
+        if (soloRef.current) {
+          dispatch({ type: 'exitEdit' });
+          setSolo(false);
+        }
         queryClient.setQueryData(['board', tenant, uid], r.board);
         // The title may have changed: the list and the sidebar groups show it.
         void invalidateBoardLists(queryClient);
@@ -388,7 +402,13 @@ function BoardEditor({
   // Shift+E and ⌘S / Ctrl+S (T08-024), on the latest state.
   const keys = useRef({ edit, done, save, busy: false, discarding: false });
   useEffect(() => {
-    keys.current = { edit, done, save, busy: busy || s.conflict !== null, discarding };
+    keys.current = {
+      edit: edit && !solo,
+      done,
+      save,
+      busy: busy || s.conflict !== null,
+      discarding,
+    };
   });
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
@@ -400,7 +420,10 @@ function BoardEditor({
         if (!k.busy) k.save();
       } else if (k.discarding) return;
       else if (k.edit) k.done();
-      else dispatch({ type: 'enterEdit' });
+      else {
+        setSolo(false);
+        dispatch({ type: 'enterEdit' });
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
@@ -424,17 +447,21 @@ function BoardEditor({
       cancelAnimationFrame(raf);
     };
   }, [focusAdd]);
+  // A one-panel edit closes into View mode: its focus goes to the Panel menu as in Edit mode.
+  const editedSolo = useRef(false);
   useEffect(() => {
     const was = editedId.current;
+    const wasSolo = editedSolo.current;
     editedId.current = s.selected;
-    if (was === null || s.selected !== null || !edit) return;
+    editedSolo.current = solo;
+    if (was === null || s.selected !== null || !(edit || wasSolo)) return;
     const raf = requestAnimationFrame(() => {
       focusAfterEditor(document, was);
     });
     return () => {
       cancelAnimationFrame(raf);
     };
-  }, [s.selected, edit]);
+  }, [s.selected, edit, solo]);
 
   const selected =
     s.selected === null ? undefined : allPanels(s.draft).find((x) => x.panel.id === s.selected);
@@ -541,6 +568,7 @@ function BoardEditor({
   // The editor opens in a transition: React renders the dialog in slices that yield to the
   // browser instead of in one long task after the click (#111, PRF-005).
   const onEdit = useCallback((id: string) => {
+    if (!editRef.current) setSolo(true);
     startTransition(() => {
       dispatch({ type: 'enterEdit' });
       dispatch({ type: 'select', id });
@@ -549,12 +577,33 @@ function BoardEditor({
   const onKeyOp = useCallback((id: string, op: LayoutOp) => {
     dispatch({ type: 'keyOp', id, op });
   }, []);
+  // Closing the editor. In a one-panel edit a change is saved first: the dialog stays open, with
+  // the status, until the save lands (`saveOk` then returns to View mode) or shows why it did not.
+  const requestClose = (): boolean => {
+    if (!solo) return true;
+    if (busy) return false;
+    if (dirty) {
+      save();
+      return false;
+    }
+    return true;
+  };
+  const closeEditor = (): void => {
+    if (!solo) {
+      dispatch({ type: 'select', id: null });
+      return;
+    }
+    dispatch({ type: 'exitEdit' });
+    setSolo(false);
+  };
   // From the panel menu (plan #64 Q3): the change needs a save, so it enters Edit mode.
   const onDuplicate = useCallback((id: string) => {
+    setSolo(false);
     dispatch({ type: 'enterEdit' });
     dispatch({ type: 'duplicatePanel', id });
   }, []);
   const onRemove = useCallback((id: string) => {
+    setSolo(false);
     dispatch({ type: 'enterEdit' });
     dispatch({ type: 'removePanel', id });
     setFocusAdd(true);
@@ -592,7 +641,7 @@ function BoardEditor({
   // components, so no panel mounts again.
   const grid = (panels: readonly PanelSpec[], ref: GridRef) => (
     <BoardGrid
-      mode={s.mode}
+      mode={chromeMode}
       panels={panels}
       readOnly={busy}
       onLayout={(items) => {
@@ -671,7 +720,7 @@ function BoardEditor({
           </span>
         )}
         <BoardFilterBar variables={legacy} defined={defs} lists={variables} state={boardParams} />
-        {edit ? (
+        {edit && !solo ? (
           <BoardToolbar
             mode="edit"
             busy={busy}
@@ -719,6 +768,7 @@ function BoardEditor({
             onEdit={() => {
               // In a transition, as the panel editor's opening (#111): React renders the Edit
               // chrome in slices.
+              setSolo(false);
               startTransition(() => {
                 dispatch({ type: 'enterEdit' });
               });
@@ -726,7 +776,7 @@ function BoardEditor({
           />
         )}
       </div>
-      {edit ? (
+      {edit && !solo ? (
         <p role="status" aria-label={t('board.saveStatus')} className={cx(styles['status'])}>
           {statusText}
         </p>
@@ -766,18 +816,18 @@ function BoardEditor({
               <>
                 {(s.draft.panels.length > 0 || edit) && grid(s.draft.panels, 'top')}
                 {s.draft.sections.map((sec, j) => {
-                  const collapsed = isCollapsed(s.mode, sec, boardParams.params.sections);
+                  const collapsed = isCollapsed(chromeMode, sec, boardParams.params.sections);
                   return (
                     <BoardSection
                       key={sec.id}
                       section={sec}
                       index={j}
-                      mode={s.mode}
+                      mode={chromeMode}
                       collapsed={collapsed}
                       busy={busy}
                       titleError={titleErrorOf(j)}
                       onToggle={() => {
-                        if (edit) {
+                        if (edit && !solo) {
                           dispatch({ type: 'toggleSection', id: sec.id });
                           return;
                         }
@@ -829,11 +879,11 @@ function BoardEditor({
               dispatch({ type: 'updatePanel', id: selected.panel.id, patch });
             }}
             onRemove={() => {
+              setSolo(false);
               dispatch({ type: 'removePanel', id: selected.panel.id });
             }}
-            onClose={() => {
-              dispatch({ type: 'select', id: null });
-            }}
+            onClose={closeEditor}
+            onCloseRequest={requestClose}
           />
         )}
         {dialogWidget !== null && widgetDef !== undefined && selected !== undefined && (
@@ -850,11 +900,11 @@ function BoardEditor({
               dispatch({ type: 'updateWidget', id: dialogWidget.id, patch });
             }}
             onRemove={() => {
+              setSolo(false);
               dispatch({ type: 'removePanel', id: dialogWidget.id });
             }}
-            onClose={() => {
-              dispatch({ type: 'select', id: null });
-            }}
+            onClose={closeEditor}
+            onCloseRequest={requestClose}
             onLocalInvalid={onLocalInvalid}
           />
         )}
@@ -888,7 +938,13 @@ function BoardEditor({
             if (s.conflict !== null) save(s.conflict.etag);
           }}
           onTakeTheirs={() => {
-            if (s.conflict !== null) dispatch({ type: 'loaded', board: s.conflict });
+            if (s.conflict === null) return;
+            dispatch({ type: 'loaded', board: s.conflict });
+            // A one-panel edit has nothing left to edit: back to View mode.
+            if (solo) {
+              dispatch({ type: 'exitEdit' });
+              setSolo(false);
+            }
           }}
         />
       )}
@@ -906,7 +962,7 @@ function BoardEditor({
       livePanels={livePanels}
     >
       <BoardEventsContext.Provider value={events}>
-        <BoardModeContext.Provider value={s.mode}>
+        <BoardModeContext.Provider value={chromeMode}>
           <BoardFiltersContext.Provider value={boardFilters}>
             <BoardHealthContext.Provider value={health}>
               <InspectorHost

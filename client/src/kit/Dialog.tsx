@@ -25,6 +25,11 @@ export interface ModalDialogProps {
   /** False: only the dialog's own buttons close it (a choice the user must make). */
   isDismissable?: boolean;
   /**
+   * Asked when the user closes the dialog (Escape, the overlay, a `slot="close"` button), before
+   * the exit plays: false keeps it open, and `onOpenChange` is not called. Omitted: it closes.
+   */
+  onCloseRequest?: () => boolean;
+  /**
    * `wide`: most of the viewport (a full-screen panel). `editor`: a fixed-size editing window,
    * 800 × 720 px, capped to the viewport less 24 px a side; it neither moves nor resizes.
    */
@@ -71,6 +76,7 @@ export function ModalDialog({
   isDismissable = true,
   size = 'default',
   origin,
+  onCloseRequest,
 }: ModalDialogProps) {
   const [closing, setClosing] = useState(false);
   const closingRef = useRef(false);
@@ -106,6 +112,7 @@ export function ModalDialog({
           onOpenChange(true);
           return;
         }
+        if (onCloseRequest !== undefined && !onCloseRequest()) return;
         closingRef.current = true;
         setClosing(true);
       }}

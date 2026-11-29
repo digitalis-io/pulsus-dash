@@ -275,6 +275,8 @@ export interface PanelEditorProps {
   onChange: (patch: PanelPatch) => void;
   onRemove: () => void;
   onClose: () => void;
+  /** Asked before the dialog closes: false keeps it open (`ModalDialog`'s `onCloseRequest`). */
+  onCloseRequest?: () => boolean;
 }
 
 export function PanelEditor({
@@ -292,6 +294,7 @@ export function PanelEditor({
   onChange,
   onRemove,
   onClose,
+  onCloseRequest,
 }: PanelEditorProps) {
   const errorAt = (suffix: string): string | null => {
     const f = fields.find((x) => x.pointer === `${pointer}${suffix}`);
@@ -366,6 +369,7 @@ export function PanelEditor({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
+      {...(onCloseRequest === undefined ? {} : { onCloseRequest })}
     >
       <div className={cx(styles['editorBody'])}>
         <PanelPreview panel={panel} run={run} bodyRef={previewBody} />

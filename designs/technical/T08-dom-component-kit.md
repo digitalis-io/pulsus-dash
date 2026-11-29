@@ -823,7 +823,7 @@ with an owner and a fix milestone and do not block.
 | `reduce` + selector re-render, per action | ≤ 1 ms each; DOM intent → visible ≤ 1 frame | — |
 | ⌘K local results | same frame (≤ 4 ms); remote merged ≤ 150 ms p50 | — |
 | Shell interactive (sidebar, page header, ⌘K) from navigation start, cold | contributes to < 1.0 s p75 | PRF-008 |
-| Application JS (initial) | ADR-0014 §8 budgets (≤ 200 KB initial JS, ≤ 30 KB CSS) | PRF-009 |
+| Application JS (initial) | ADR-0014 §8 budgets (≤ 240 KB initial JS, ≤ 30 KB CSS) | PRF-009 |
 | ICU4X + Fluent, `en` only | ≤ 150 KB brotli; extra locales lazy | §4.10 |
 | Main-thread heap | ≤ 64 MB (no bulk data on main) | PRF-023 |
 

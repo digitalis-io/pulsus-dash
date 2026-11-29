@@ -1,7 +1,7 @@
 /**
  * Render and mount counts of the board's panels (#111; stabilised by plan #198 Part 3a §4.5). One grid serves View and Edit mode, so
- * entering Edit mode (Edit board, or Edit panel from View mode) and leaving it neither unmount,
- * mount nor render a panel; opening the editor from View mode renders no other panel.
+ * entering Edit mode (Edit board) and leaving it neither unmount, mount nor render a panel;
+ * opening the editor from View mode (which keeps the View chrome) renders no other panel.
  * In Edit mode, opening the panel editor, editing in it and closing it render only the panel being
  * edited. A panel is counted through its `PanelFullScreen`, which every `PanelFrame` render
  * renders and which mounts and unmounts with it.
@@ -282,8 +282,9 @@ describe('board render counts (#111)', { timeout: TEST_MS }, () => {
     clear();
     await user.click(await screen.findByRole('menuitem', { name: 'Edit panel' }));
     await screen.findByRole('dialog', { name: 'Edit panel' });
-    await editChrome();
     await settle();
+    // The board keeps its View chrome: no panel shows a drag handle.
+    expect(document.querySelectorAll('[data-drag-handle]')).toHaveLength(0);
     expect(of(counts.unmounts, ALL)).toEqual(each(ALL, 0));
     expect(of(counts.mounts, ALL)).toEqual(each(ALL, 0));
     expectRenders(OTHERS, 0);
