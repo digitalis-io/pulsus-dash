@@ -585,10 +585,12 @@ test('e2e:log-minimap', async ({ page }) => {
     w.__gapStop = true;
     return w.__gap;
   });
-  test.info().annotations.push(
-    { type: 'longest frame gap while dragging (ms)', description: gap.toFixed(1) },
-    { type: 'minimap redraw (ms)', description: drawMs.toFixed(2) },
-  );
+  test
+    .info()
+    .annotations.push(
+      { type: 'longest frame gap while dragging (ms)', description: gap.toFixed(1) },
+      { type: 'minimap redraw (ms)', description: drawMs.toFixed(2) },
+    );
   expect(gap, 'the drag jumps at most once per frame').toBeLessThan(250);
   await atRest(page);
   const top = await topRow(page);

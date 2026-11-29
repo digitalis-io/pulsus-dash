@@ -10,11 +10,13 @@
 import { useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
 import {
   useCallback,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   type JSX,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type Ref,
 } from 'react';
 import { LOG_LEVELS } from '../data/logFrame';
 import { t } from '../i18n/t';
@@ -38,6 +40,11 @@ const OVERSCAN = 10;
 const COUNT = new Intl.NumberFormat('en-GB');
 const NO_ORDS: readonly number[] = [];
 
+export interface FilteredLogListHandle {
+  /** Aligns match `i` (clamped to the listed matches) to the top (T26-003). */
+  scrollToIndex(i: number): void;
+}
+
 export interface FilteredLogListProps {
   readonly pager: LogPager;
   readonly state: LogPagerState;
@@ -59,6 +66,11 @@ export interface FilteredLogListProps {
     source: 'pointer' | 'keyboard',
     returnFocus: HTMLElement | null,
   ) => void;
+  /** After each commit: the first visible match and the matches visible (the minimap's box). */
+  readonly onView?: (top: number, visible: number) => void;
+  /** The matches listed (`FILTER_ROWS` and `FILTER_PX` applied), when it changes. */
+  readonly onShown?: (n: number) => void;
+  readonly ref?: Ref<FilteredLogListHandle>;
 }
 
 interface Cap {
@@ -115,6 +127,9 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
     onInspect,
     level: levelDisplay,
     rowLabels,
+    onView,
+    onShown,
+    ref,
   } = props;
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -153,6 +168,38 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
   });
   const items: VirtualItem[] = virtualizer.getVirtualItems();
   const totalPx = virtualizer.getTotalSize();
+  const range = virtualizer.range;
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      scrollToIndex(i: number) {
+        const scroller = scrollerRef.current;
+        if (scroller === null || shown <= 0) return;
+        const at = Math.min(Math.max(Math.round(i), 0), shown - 1);
+        // The match's start as laid out (estimated until measured with wrap); the browser clamps
+        // the write to the scroll range.
+        const offset = virtualizer.measurementsCache[at]?.start;
+        if (offset !== undefined) scroller.scrollTop = offset;
+      },
+    }),
+    [virtualizer, shown],
+  );
+
+  // The visible matches, for the minimap's box (the footer is not a match).
+  useLayoutEffect(() => {
+    if (onView === undefined) return;
+    if (range === null || shown <= 0) {
+      onView(0, 0);
+      return;
+    }
+    const top = Math.min(range.startIndex, shown - 1);
+    onView(top, Math.min(range.endIndex, shown - 1) - top + 1);
+  });
+
+  useLayoutEffect(() => {
+    onShown?.(shown);
+  }, [shown, onShown]);
 
   // A new text starts at the top.
   const textSeen = useRef(text);

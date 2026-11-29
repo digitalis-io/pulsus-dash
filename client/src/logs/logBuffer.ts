@@ -7,11 +7,20 @@
  * with the same request and checked against what was seen (count, returned cursor and content
  * fingerprint): a mismatch is drift and changes nothing.
  */
-import type { LogFrame, LogStreamInfo } from '../data/logFrame';
+import { LOG_LEVELS, type LogFrame, type LogStreamInfo } from '../data/logFrame';
 
 export const MAX_ENTRIES = 1_000_000;
 /** Line text held, in UTF-16 code units (Q3: about 256 MiB). */
 export const MAX_TEXT_UNITS = 2 ** 27;
+
+const ERROR = LOG_LEVELS.indexOf('error');
+const CRITICAL = LOG_LEVELS.indexOf('critical');
+/** An error row (T26-002): level `error` or `critical`. */
+const isError = (level: number): boolean => level === ERROR || level === CRITICAL;
+
+/** Per held page: `p[r]` = errors among rows [0, r); 16-bit while a page fits (pages are at most
+ *  5 000 rows, T26 §5.1). */
+type ErrPrefix = Uint16Array | Uint32Array;
 
 /** Ordinals [from, to): positions in the run's page order. */
 export interface OrdRange {
@@ -67,14 +76,16 @@ interface HeldPage {
   readonly textUnits: number;
   readonly wrapUnits: Uint32Array;
   readonly breaks: Uint32Array;
+  readonly errPrefix: ErrPrefix;
 }
 
-/** One pass over a page: fingerprint, text units and wrap measures. */
+/** One pass over a page: fingerprint, text units, wrap measures and the error prefix. */
 interface Scanned {
   readonly fingerprint: string;
   readonly textUnits: number;
   readonly wrapUnits: Uint32Array;
   readonly breaks: Uint32Array;
+  readonly errPrefix: ErrPrefix;
 }
 
 const hex8 = (n: number): string => (n >>> 0).toString(16).padStart(8, '0');
@@ -107,9 +118,16 @@ function scan(frame: LogFrame, measure: boolean): Scanned {
   const h = new Hasher();
   const wrapUnits = new Uint32Array(measure ? n : 0);
   const breaks = new Uint32Array(measure ? n : 0);
+  const m = measure ? n + 1 : 0;
+  const errPrefix = n < 0xffff ? new Uint16Array(m) : new Uint32Array(m);
+  let errors = 0;
   let textUnits = 0;
   for (let r = 0; r < n; r += 1) {
     const line = frame.lines[r] ?? '';
+    if (measure) {
+      errPrefix[r] = errors;
+      if (isError(frame.levels[r] ?? 0)) errors += 1;
+    }
     h.text(String(frame.tsNs[r] ?? 0n));
     h.unit(0);
     h.text(frame.streams[frame.streamIndex[r] ?? 0]?.key ?? '');
@@ -142,7 +160,8 @@ function scan(frame: LogFrame, measure: boolean): Scanned {
       breaks[r] = lf;
     }
   }
-  return { fingerprint: h.digest(), textUnits, wrapUnits, breaks };
+  if (measure) errPrefix[n] = errors;
+  return { fingerprint: h.digest(), textUnits, wrapUnits, breaks, errPrefix };
 }
 
 /** An upper bound of a wrapped row's lines at `perLine` monospace columns: min(100, ceil(2 ×
@@ -287,14 +306,85 @@ export class LogBuffer {
     return p === null ? null : (p.frame.lines[ord - p.firstOrd] ?? null);
   }
 
-  /** Errors (level `error` or `critical`) among the held rows [from, to) (T26-002). */
-  errorsIn(_from: number, _to: number): number {
-    return 0;
+  /** The level code of a held row without making a row object; −1 outside the held range. */
+  levelAt(ord: number): number {
+    const p = this.pageOf(ord);
+    return p === null ? -1 : (p.frame.levels[ord - p.firstOrd] ?? -1);
   }
 
-  /** The first error ordinal ≥ `from` (dir 1) or the last ≤ `from` (dir −1); null when none. */
-  nextError(_from: number, _dir: 1 | -1): number | null {
+  /** Errors (level `error` or `critical`) among the held rows [from, to) (T26-002): from the
+   *  pages' prefix arrays, O(log pages + pages spanned), no per-row work. */
+  errorsIn(from: number, to: number): number {
+    const held = this.held;
+    let i = this.pageIndexAtOrAfter(from);
+    let n = 0;
+    for (; i < held.length; i += 1) {
+      const p = held[i];
+      if (p === undefined || p.firstOrd >= to) break;
+      const r0 = Math.max(from, p.firstOrd) - p.firstOrd;
+      const r1 = Math.min(to, p.firstOrd + p.count) - p.firstOrd;
+      if (r1 > r0) n += (p.errPrefix[r1] ?? 0) - (p.errPrefix[r0] ?? 0);
+    }
+    return n;
+  }
+
+  /** The first error ordinal ≥ `from` (dir 1) or the last ≤ `from` (dir −1); null when none.
+   *  Pages without one are skipped; inside a page the prefix array is searched. */
+  nextError(from: number, dir: 1 | -1): number | null {
+    const held = this.held;
+    if (dir === 1) {
+      for (let i = this.pageIndexAtOrAfter(from); i < held.length; i += 1) {
+        const p = held[i];
+        if (p === undefined) break;
+        const r0 = Math.max(from, p.firstOrd) - p.firstOrd;
+        const base = p.errPrefix[r0] ?? 0;
+        if ((p.errPrefix[p.count] ?? 0) === base) continue;
+        // The least r ≥ r0 with prefix[r + 1] > base.
+        let lo = r0;
+        let hi = p.count - 1;
+        while (lo < hi) {
+          const mid = (lo + hi) >>> 1;
+          if ((p.errPrefix[mid + 1] ?? 0) > base) hi = mid;
+          else lo = mid + 1;
+        }
+        return p.firstOrd + lo;
+      }
+      return null;
+    }
+    let i = this.pageIndexAtOrAfter(from);
+    if ((held[i]?.firstOrd ?? Infinity) > from) i -= 1;
+    for (; i >= 0; i -= 1) {
+      const p = held[i];
+      if (p === undefined) break;
+      const r1 = Math.min(from - p.firstOrd + 1, p.count);
+      const top = p.errPrefix[r1] ?? 0;
+      if (top === 0) continue;
+      // The greatest r < r1 with prefix[r] < top: row r is that error.
+      let lo = 0;
+      let hi = r1 - 1;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >>> 1;
+        if ((p.errPrefix[mid] ?? 0) < top) lo = mid;
+        else hi = mid - 1;
+      }
+      return p.firstOrd + lo;
+    }
     return null;
+  }
+
+  /** The index of the held page holding `ord`, else of the first page after it (held.length when
+   *  none). */
+  private pageIndexAtOrAfter(ord: number): number {
+    const held = this.held;
+    let lo = 0;
+    let hi = held.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      const p = held[mid];
+      if (p === undefined || p.firstOrd + p.count > ord) hi = mid;
+      else lo = mid + 1;
+    }
+    return lo;
   }
 
   /** `wrapLines` of a held row without making a row object; 1 outside the held range. */
@@ -401,5 +491,6 @@ function heldOf(k: number, firstOrd: number, page: PageResult, s: Scanned): Held
     textUnits: s.textUnits,
     wrapUnits: s.wrapUnits,
     breaks: s.breaks,
+    errPrefix: s.errPrefix,
   };
 }

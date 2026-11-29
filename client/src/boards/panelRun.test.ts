@@ -311,6 +311,8 @@ function streamRun(pager: LogPager | null, state: LogPagerState | null): PanelRu
       rowLabels: [],
       level: 'tag',
       setWrap: () => undefined,
+      minimap: true,
+      setMinimap: () => undefined,
       setDirection: () => undefined,
       rerun: () => undefined,
     },

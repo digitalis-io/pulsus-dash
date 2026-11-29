@@ -63,8 +63,7 @@ function sparseSource(n: number, errors: readonly number[]): MinimapSource {
     errorsIn: (i0, i1) => below(i1) - below(i0),
     linesIn: (i0, i1) => i1 - i0,
     nextError: (i, dir) =>
-      (dir === 1 ? errors.find((e) => e >= i) : [...errors].reverse().find((e) => e <= i)) ??
-      null,
+      (dir === 1 ? errors.find((e) => e >= i) : [...errors].reverse().find((e) => e <= i)) ?? null,
   };
 }
 

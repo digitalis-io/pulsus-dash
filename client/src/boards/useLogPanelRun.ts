@@ -104,6 +104,7 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   const [seen, setSeen] = useState(savedKey);
   const [dir, setDir] = useState<'backward' | 'forward'>(display.direction);
   const [wrap, setWrap] = useState(display.wrap);
+  const [minimap, setMinimap] = useState(true);
   if (seen !== savedKey) {
     setSeen(savedKey);
     setDir(display.direction);
@@ -232,9 +233,20 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   const stream = useMemo<PanelStream | null>(
     () =>
       streamPath
-        ? { pager, state, wrap, rowLabels, level, setWrap, setDirection: setDir, rerun }
+        ? {
+            pager,
+            state,
+            wrap,
+            rowLabels,
+            level,
+            setWrap,
+            minimap,
+            setMinimap,
+            setDirection: setDir,
+            rerun,
+          }
         : null,
-    [streamPath, pager, state, wrap, rowLabels, level, rerun],
+    [streamPath, pager, state, wrap, rowLabels, level, minimap, rerun],
   );
   const ready = blocked === null && (streamPath ? next !== null : runKey !== null);
   const fetching = !streamPath && query.isFetching;

@@ -2,14 +2,10 @@
  * Layout for `LogStream` in jsdom (plan #66 Part B §2): jsdom lays nothing out, so the scroller
  * (`[data-log-scroller]`) gets fixed `offsetWidth`/`offsetHeight` and `clientWidth`/`clientHeight`
  * (the virtualiser reads the client box), and the minimap's strip (`[data-log-minimap-strip]`,
- * T26-001) is 12 × `strip` px (default 300). Other elements keep jsdom's 0. Returns a restore
+ * T26-001) is 12 × `strip` px (default 0: nothing is drawn). Other elements keep jsdom's 0. Returns a restore
  * function.
  */
-export function installLayout(size: {
-  width: number;
-  height: number;
-  strip?: number;
-}): () => void {
+export function installLayout(size: { width: number; height: number; strip?: number }): () => void {
   const names = ['offsetWidth', 'offsetHeight', 'clientWidth', 'clientHeight'] as const;
   const saved = names.map(
     (n) => [n, Object.getOwnPropertyDescriptor(HTMLElement.prototype, n)] as const,
@@ -25,7 +21,7 @@ export function installLayout(size: {
           return n.endsWith('Width') ? size.width : size.height;
         }
         if (this.hasAttribute('data-log-minimap-strip')) {
-          return n.endsWith('Width') ? 12 : (size.strip ?? 300);
+          return n.endsWith('Width') ? 12 : (size.strip ?? 0);
         }
         const v: unknown = base?.get?.call(this);
         return typeof v === 'number' ? v : 0;

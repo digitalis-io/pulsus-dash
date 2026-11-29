@@ -57,7 +57,7 @@ export function LogsPage() {
   const { tenant } = useShellRoute();
   const { window: win, dispatch, refreshEpoch } = useTimeContext();
   const { params, set } = useLogsParams();
-  const { q, dir, wrap } = params;
+  const { q, dir, wrap, minimap } = params;
 
   const modules = useLogqlModules();
   const [resultsRef, widthPx] = useElementWidth<HTMLDivElement>();
@@ -179,6 +179,12 @@ export function LogsPage() {
     },
     [set],
   );
+  const onMinimapChange = useCallback(
+    (on: boolean) => {
+      set({ minimap: on }, { replace: true });
+    },
+    [set],
+  );
 
   const lang = modules.lang;
   const runError = firstPageError(state);
@@ -251,6 +257,8 @@ export function LogsPage() {
                 state={state}
                 wrap={wrap}
                 onWrapChange={onWrapChange}
+                minimap={minimap}
+                onMinimapChange={onMinimapChange}
                 onDirectionChange={onDirectionChange}
                 onRerun={onRerun}
                 onNarrow={onNarrow}

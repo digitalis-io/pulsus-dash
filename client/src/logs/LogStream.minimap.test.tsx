@@ -28,6 +28,8 @@ const input: LogPagerInput = {
 let restore: () => void = () => undefined;
 beforeEach(() => {
   restore = installLayout({ width: 800, height: 400, strip: STRIP });
+  // jsdom has no 2D context (the strip is then not drawn, T26 §9); MS9 records one.
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
 });
 afterEach(() => {
   restore();

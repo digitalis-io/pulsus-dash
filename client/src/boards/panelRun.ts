@@ -70,6 +70,9 @@ export interface PanelStream {
   /** The saved level display (#298). */
   readonly level: 'tag' | 'none';
   readonly setWrap: (w: boolean) => void;
+  /** The minimap (T26-010): on, a viewer's change kept for the session. */
+  readonly minimap: boolean;
+  readonly setMinimap: (on: boolean) => void;
   readonly setDirection: (d: 'backward' | 'forward') => void;
   /** Drift's Run again. */
   readonly rerun: () => void;

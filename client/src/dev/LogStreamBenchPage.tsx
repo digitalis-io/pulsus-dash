@@ -2,9 +2,12 @@
  * The log stream harness (development and stub builds only; plan #66 Part B, B.2): `LogStream`
  * over the synthetic log API, prefilled to a configured size, for `e2e:log-stream` and
  * `bench:log-scroll`. A test sets `window.__logStreamBenchConfig` before the page loads; the page
- * exposes `window.__logStreamBench` (this module only).
+ * exposes `window.__logStreamBench` (this module only). `?page=log-minimap` is the golden page of
+ * `golden:log-stream` (T26 §10): 10 000 lines with banded errors, scrolled half-way.
  */
 import { useEffect, useRef, useState, type JSX } from 'react';
+import { useLocation } from 'react-router';
+import { LOG_LEVELS } from '../data/logFrame';
 import { t } from '../i18n/t';
 import { MAX_ENTRIES } from '../logs/logBuffer';
 import { LogPager, PAGE_LIMIT, type EndStatus } from '../logs/logPager';
@@ -25,6 +28,10 @@ interface LogStreamBenchConfig {
   readonly wrap?: boolean;
   readonly lineLength?: number;
   readonly wrapEstimate?: 'bound' | 'row';
+  /** The entries' levels: `synth` (default) i % 7; `band` errors every second entry in
+   *  700 000–720 000 and at 25 000 + k × 50 000, info otherwise (`e2e:log-minimap`); `bands` the
+   *  golden page's bands. */
+  readonly errors?: 'synth' | 'band' | 'bands';
 }
 
 type Counts = Record<ResliceCause, number>;
@@ -77,7 +84,44 @@ const BENCH_CONFIG: LogStreamBenchConfig = {
   capEntries: MAX_ENTRIES,
   latencyMs: 50,
 };
+/** `?page=log-minimap` (`golden:log-stream`): all of 10 000 lines held, banded errors, the top
+ *  row at `start`. */
+const PAGES: Readonly<Record<string, Partial<LogStreamBenchConfig> & { start: number }>> = {
+  'log-minimap': {
+    total: 10_000,
+    prefillTo: 10_000,
+    latencyMs: 0,
+    errors: 'bands',
+    start: 5_000,
+  },
+};
 const QUERY = '{service_name="synth"}';
+const ERROR = LOG_LEVELS.indexOf('error');
+const CRITICAL = LOG_LEVELS.indexOf('critical');
+const INFO = LOG_LEVELS.indexOf('info');
+
+/** The level of entry i for `errors` (the synth API's `levelOf`). */
+function levelsOf(errors: LogStreamBenchConfig['errors']): ((i: number) => number) | undefined {
+  switch (errors) {
+    case 'band':
+      return (i) =>
+        (i >= 700_000 && i < 720_000 && i % 2 === 0) || i % 50_000 === 25_000 ? ERROR : INFO;
+    case 'bands':
+      return (i) => {
+        if (i === 9_300) return CRITICAL;
+        const err =
+          (i >= 1_200 && i < 1_400 && i % 3 === 0) ||
+          (i >= 4_000 && i < 4_100) ||
+          (i >= 6_600 && i < 7_000 && i % 10 === 0) ||
+          i === 2_500 ||
+          i === 8_800;
+        // Trace, debug, info and warn in turn elsewhere.
+        return err ? ERROR : 1 + (i % 4);
+      };
+    default:
+      return undefined;
+  }
+}
 const FROM_MS = 1767225600000;
 const TO_MS = 1767312000000;
 
@@ -110,10 +154,14 @@ interface Run {
 export function LogStreamBenchPage(): JSX.Element {
   usePageTitle(t('logStreamBench.title'));
   const { tenant } = useShellRoute();
+  const { search } = useLocation();
+  const [preset] = useState(() => PAGES[new URLSearchParams(search).get('page') ?? ''] ?? null);
   const [config] = useState<LogStreamBenchConfig>(() => ({
     ...BENCH_CONFIG,
+    ...preset,
     ...window.__logStreamBenchConfig,
   }));
+  const [minimap, setMinimap] = useState(true);
   const [direction, setDirection] = useState<'backward' | 'forward'>('backward');
   const [runId, setRunId] = useState(0);
   const [wrap, setWrap] = useState(config.wrap ?? false);
@@ -130,10 +178,12 @@ export function LogStreamBenchPage(): JSX.Element {
   });
 
   useEffect(() => {
+    const levelOf = levelsOf(config.errors);
     const synth = createSynthLogApi({
       total: config.total,
       lineLength: config.lineLength ?? 100,
       latencyMs: 0,
+      ...(levelOf === undefined ? {} : { levelOf }),
     });
     const pager = new LogPager(
       synth,
@@ -169,6 +219,12 @@ export function LogStreamBenchPage(): JSX.Element {
       pager.dispose();
     };
   }, [config, direction, runId, tenant]);
+
+  // A page preset starts at its row once the stream is mounted.
+  useEffect(() => {
+    if (!prefilled || preset === null) return;
+    stream.current?.scrollToOrd(preset.start);
+  }, [prefilled, preset]);
 
   useEffect(() => {
     if (run === null) return undefined;
@@ -216,6 +272,8 @@ export function LogStreamBenchPage(): JSX.Element {
           label={t('logStreamBench.list')}
           wrap={wrap}
           onWrapChange={setWrap}
+          minimap={minimap}
+          onMinimapChange={setMinimap}
           onDirectionChange={setDirection}
           onRerun={() => {
             setRunId((n) => n + 1);
