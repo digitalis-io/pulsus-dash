@@ -74,7 +74,10 @@ func applyFilters(text string, fs []labelfilter.Filter) (out string, segs []segm
 				continue
 			}
 			at = append(at, ins{at: j, comma: comma})
-			size += len(m) + 1
+			size += len(m)
+			if comma {
+				size++
+			}
 			i = j + 1
 		default:
 			i++

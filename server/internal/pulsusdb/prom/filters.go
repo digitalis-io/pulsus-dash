@@ -150,7 +150,13 @@ func applyFilters(text string, fs []labelfilter.Filter) (out string, segs []segm
 			return "", nil, false, false
 		}
 		ins = append(ins, in)
-		size += len(m) + 1
+		// `{m}` after a bare name, `,m` before a brace, `m` in empty braces: count the most.
+		size += len(m)
+		if in.braces {
+			size += 2
+		} else if in.leadingComma {
+			size++
+		}
 	}
 	if size > MaxExpandedBytes {
 		return "", nil, true, true
