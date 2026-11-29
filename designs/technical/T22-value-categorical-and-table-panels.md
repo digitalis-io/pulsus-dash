@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.18-rc · 2026-11-29 |
-| **Milestone** | M-UI1 (stat delta), M-UI2 (bar chart), M-UI5 (pie, stat grid, table, bar gauge) |
+| **Version** | 1.19-rc · 2026-11-29 |
+| **Milestone** | M-UI1 (stat delta), M-UI2 (bar chart), M-UI5 (pie, stat grid, table, bar gauge, gauge); M-UI1 (bullet) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0028](../adr/0028-chart-seam-bar-chart.md) (the I1 seam, #173 Part 2), [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md) (the bar chart's keys and brush, #173 Part 3a) |
 | **Source draft** | plans/151/plan.md (not tracked) |
 
@@ -35,7 +35,6 @@ The 3D forms of the bar chart and pie (#167) and of the stat (#165) follow VIZ-0
 
 **Non-goals:**
 - #167: grouped and stacked bar charts (`plans/167/draft-from-151.md`).
-- #165: gauge and bullet (`plans/165/draft-from-151.md`).
 - #157: matrix, 3D columns and Segments (`plans/157/draft-from-151.md`).
 - Not covered here: field config, import pipeline (#17), radar, value-mapped text, derived baselines (T13), anomaly scores (Epic #9), and engine `select` for line.
 
@@ -61,6 +60,8 @@ The 3D forms of the bar chart and pie (#167) and of the stat (#165) follow VIZ-0
 | [VIZ-043](../product/05-visualisation-catalogue.md#viz-043--gpu-text-grid-above-10k-rows) | T22-027 (#155) | `e2e:table-grid`, `bench:table-grid-1e6` |
 | [VIZ-101](../product/05-visualisation-catalogue.md#viz-101--bar-gauge-modes-and-headroom) | T22-028 to T22-030 (#155) | `unit:bargauge-plan`, `e2e:bargauge-panel` |
 | [VIZ-102](../product/05-visualisation-catalogue.md#viz-102--problems-stand-out) | T22-023 (#155; every later T22 kind and T21's status history) | `unit:issue-chip`, `e2e:bargauge-panel`, `golden:3d-forms` |
+| [VIZ-039](../product/05-visualisation-catalogue.md#viz-039--bullet-preferred-for-value-vs-threshold), [VIZ-065](../product/05-visualisation-catalogue.md#viz-065--auto-vis-rules) (row 7) | T22-031 (#165) | `unit:autovis-table` |
+| [VIZ-096](../product/05-visualisation-catalogue.md#viz-096--gauge), [VIZ-097](../product/05-visualisation-catalogue.md#viz-097--bullet-with-target-and-ranges) | T22-032 to T22-034, §4.8 (#165) | `unit:gauge-plan`, `unit:bullet-plan`, `unit:board-spec-gauge`, `e2e:board-gauge` |
 | [VIZ-001](../product/05-visualisation-catalogue.md#viz-001--gpu-rendering-by-one-shared-engine), [VIZ-031](../product/05-visualisation-catalogue.md#viz-031--3d-only-when-it-encodes-a-dimension), [VIZ-086](../product/05-visualisation-catalogue.md#viz-086--true-3d-only) (amended 2026-11-29) | T22-021, T22-022, §4.7.7 (#155) | `golden:gallery`, `golden:3d-forms`, `e2e:morph-3d`, `bench:frame-morph-3d` |
 | [VL-012](../product/08-visual-language.md#vl-012--numbers-for-humans), [VIZ-057](../product/05-visualisation-catalogue.md#viz-057--field-configuration-parity) (the units subset of Table 5-10) | T22-015, T22-016, T22-017, §6.2 (#290) | `unit:unit-catalogue`, `unit:panel-units`, `unit:unit-picker`, `unit:board-spec-units`, `unit:number-format`, `e2e:board-units` |
 
@@ -191,7 +192,7 @@ Amended by #216 Part 2a: `PanelTable` shows any `TableView` (§5; `PanelRows` is
 |---|---|---|
 | 11 | *reduced categories*: 2 ≤ N ≤ 50 distinct series keys (any number of varying label keys; names follow T22-005), and either an instant vector (`source === 'instant'`, every series at most one sample) or a range result on a panel with an explicit `options.reducer` | `pie` if (`options.parts` or `planned.partition`), N ≤ 6, every value ≥ 0 and total > 0; else `barchart` (always `barchart` until I3 ships) |
 
-Rows 5, 6, 7 and 8 (the geomap, #184) still come first: a histogram gives a heatmap, a rate rewrite a line, a single value a stat, and placed series a geomap. Row 11 picks only a kind in the caller's `available` set (#173 Part 2). **By surface (owner, #173 Part 3b):** a board `auto` panel passes the default set (without `barchart`), on the stored spec and on the editor's draft alike (the draft preview included), so no stored `auto` panel switches and the bar chart is chosen in the editor; map-sync's `legacyAuto` ([T24-099](T24-geo-schematic-and-widget-panels.md#t24-099--auto-vis-row-8-import), #237) brings rows 8 and 11 to boards together. Explore passes `EXPLORE_VIS` (the default set and `barchart`): it stores nothing, so no stored choice can switch; it sends vectors on the range route without a reducer, so a vector query stays a line until Explore runs instant vectors. A range result without a `reducer` falls through to row 14 (line). Row 7 picks `stat` only while the Bullet kind is not implemented (VIZ-065: auto-vis is limited to the kinds available). Once #165's Bullet ships, a single value with a threshold or a `target` MUST select `bullet` (VIZ-039, T02 §4.7), and a single value with neither still selects `stat`.
+Rows 5, 6, 7 and 8 (the geomap, #184) still come first: a histogram gives a heatmap, a rate rewrite a line, a single value a stat, and placed series a geomap. Row 11 picks only a kind in the caller's `available` set (#173 Part 2). **By surface (owner, #173 Part 3b):** a board `auto` panel passes the default set (without `barchart`), on the stored spec and on the editor's draft alike (the draft preview included), so no stored `auto` panel switches and the bar chart is chosen in the editor; map-sync's `legacyAuto` ([T24-099](T24-geo-schematic-and-widget-panels.md#t24-099--auto-vis-row-8-import), #237) brings rows 8 and 11 to boards together. Explore passes `EXPLORE_VIS` (the default set and `barchart`): it stores nothing, so no stored choice can switch; it sends vectors on the range route without a reducer, so a vector query stays a line until Explore runs instant vectors. A range result without a `reducer` falls through to row 14 (line). Row 7 picks `stat` only while the Bullet kind is not implemented (VIZ-065: auto-vis is limited to the kinds available). Once #165's Bullet ships, a single value with a threshold or a `target` MUST select `bullet` (VIZ-039, T02 §4.7), and a single value with neither still selects `stat` (T22-031, §4.8).
 
 **Parts of a whole.** When it is uncertain whether the values are parts of a whole, the panel shows bars. A whole is recognised in two ways:
 - the panel option `parts: true`;
@@ -551,6 +552,133 @@ animates for 120 ms, cut under reduced motion; a cell type that needs thresholds
 Each issue also ships its gallery pages, a `docs/client/panels.md` section (and `docs/user/boards.md`
 for B2, B3 and B8) and its [T05](T05-testing-and-performance.md) §7.1 rows.
 
+### 4.8 Gauge and bullet (#165)
+
+Two kinds over the stat's `stats` frame (§5.1: `StatTile`, `reduceSeries`, `capMarks` at 64 tiles,
+`layout`, `reducer`, `sort`, `queryType`, the baseline of T22-012): **gauge**, a radial arc kept for
+parity and imports, and **bullet**, the default for a value against a threshold or target (VIZ-039).
+Both are GPU vis under T22-021 to T22-023. The scale is `resolveBounds(min, max, auto)` with the auto
+range [0 or the least negative value, `niceMax`] (T22-028); `target` is one of `niceMax`'s inputs, and
+for a percent unit the maximum stays 100 unless a value or the target is above it.
+
+#### T22-031 — Bullet before gauge
+**MUST** — Auto-vis row 7 (§4.5) MUST give `bullet` for one series with one value, or a scalar, when
+the panel has thresholds **or** a `target`, and `stat` when it has neither (VIZ-039). Gauge is never
+automatic. Row 7 picks only from `available`: a board `auto` panel keeps the pre-bullet set until
+map-sync's `legacyAuto` ([T24-099](T24-geo-schematic-and-widget-panels.md#t24-099--auto-vis-row-8-import),
+#237) covers rows 7, 8, 11 and 13, so no stored board switches; the editor's draft preview and Explore
+pass the set with `bullet`.
+
+#### T22-032 — Gauge
+**MUST** — A gauge tile draws a 240° arc, open at the bottom, from `min` (left) to `max` (right):
+- a **track** in `surface-2`, and a **value arc** from min to the value: the state colour with
+  thresholds, else the series colour (T22-004); a value outside the scale fills to the end and adds
+  `K values outside the fixed range` (§6.1);
+- with `bands` (default on), a 4 px **band ring** outside the track: each threshold band runs from its
+  step to the next step or the scale end, in its state colour at 35 % alpha, and the band holding the
+  value at 100 % (T22-023); OK bands are `surface-3`;
+- the **value** in the centre (the stat's type scale, fitted to 60 % of the inner diameter), the
+  state glyph before it when non-OK, the **name** under it in a grid (T22-004), and `min` and `max` at
+  the arc ends in `text-muted`;
+- with the baseline ghost on, a 2 px `text-muted` dashed tick across the arc at b, and the delta under
+  the value (T22-012).
+
+The arc's stroke is 12 % of the tile's smaller side, at least 6 px. Below 64 × 64 px the tile keeps
+the value and glyph and drops the arc, with the note `Arc hidden: tile too small`.
+
+#### T22-033 — Bullet
+**MUST** — A bullet tile is a horizontal (default) or vertical bar on the scale:
+- **qualitative ranges**: the threshold bands, full thickness, in their state colours at 18 % alpha
+  (OK bands `surface-2`), with the value's band at 30 %; without thresholds, one `surface-2` range;
+- the **measure bar**, one third of the thickness, centred: the state colour or the series colour;
+- the **target**, a 2 px line, two thirds of the thickness, in `text-primary`, with the label
+  `target <v>` in the tooltip and the table view;
+- the baseline ghost as a dashed `text-muted` tick of full thickness;
+- the name left (horizontal) or under (vertical), the value right with the glyph when non-OK, and, with
+  a target, `▲ 12 % vs target` or `▼ 12 % vs target` in `text-secondary`; the arrow is in the state
+  colour only when the miss is on the threshold's bad side (`direction`).
+
+Bullet tiles in a grid share one scale; a single tile has a 5-tick value axis.
+
+#### T22-034 — Gauge and bullet interactions
+**MUST** — Both follow the stat's row of §4.3: a click, Enter or Space selects the tile's key
+(T22-008) and sends `{type:'mark'}` with `kind: 'gauge' | 'bullet'`, `target` and the scale; there
+is no filter (a single value has no category). In a grid, arrows move the tile focus in reading
+order, Shift+arrows brush tiles (`pick` `brush`), and Esc clears (T22-010). The crosshair is n/a with
+`Values are reduced over <window>`. The table view and CSV have `name, value, target, min, max,
+state, baseline, delta, drawn`. Summary facts as T22-014, with `target` in the current-value text.
+
+#### 4.8.1 Marks and 3D forms (T22-021, T22-022)
+
+| Kind | 2D marks (#69) | 3D form | X | Y (up) | Z | 3D budget |
+|---|---|---|---|---|---|---|
+| gauge | M5 track, value arc and band ring; M1 ticks; M8; M9 | **Extruded arcs in an entity grid**: each tile's arc an M11 ring-segment prism standing upright (depth 15 % of its radius), the band ring a lower prism behind it | grid column | the arc's plane | grid row | 64 tiles |
+| bullet | M3 ranges, measure and target; M1 axis; M8; M9 | **Extruded bullets in an entity grid**: the measure an M11 box along X, the ranges low translucent slabs, the target a thin upright plane | the value | the measure's thickness | grid row (one bullet per row) | 64 rows |
+
+The entity grid is ⌈√n⌉ columns in sort order, row-major (bullets: one per row). The stat's own 3D
+form is #404's, which keeps it consistent with these. The morph (T22-022: T27-011, T27-012) raises
+each 2D tile into its prism; selection, focus and the issue chip carry over, non-OK tiles stay lit and
+the others fog (T22-023). A single tile is a grid of one.
+
+#### 4.8.2 Board spec: the gauge version
+
+The **gauge version** is the next free board spec version ([T24](T24-geo-schematic-and-widget-panels.md)
+§5.0), an identity upcast. The kind enum gains `gauge` and `bullet`; an older server refuses them with
+`board.vis.kind.invalid` ("This server does not support gauge panels yet").
+
+| Key | Values | Default | Kinds |
+|---|---|---|---|
+| reducer, sort, layout, baselineOffset, queryType | as §6.1 and §6.5 | as stat | gauge, bullet |
+| min, max | as §6.1 | auto (T22-028) | gauge, bullet |
+| target | number, \|v\| ≤ 1e15 | absent | bullet, auto |
+| bands | bool | true | gauge |
+| orientation | `horizontal`\|`vertical` | `horizontal` | bullet |
+
+`target` outside an explicit [min, max] (both set) is `board.options.target.invalid`. A kind change
+keeps the valid keys (`keepOptions`): stat ↔ gauge ↔ bullet keep `reducer`, `layout`, `min`, `max`;
+`target` survives only to bullet or auto.
+
+**Import (VIZ-060):** a gauge panel → `gauge`, with min, max and thresholds; show-threshold-markers →
+`bands`; several values → `layout: 'grid'`; text size and orientation are dropped with a note. A
+single-value panel with a target field maps `target` to bullet.
+
+#### 4.8.3 The panel editor
+
+`GaugeOptionsField` and `BulletOptionsField`, in the editor's side column like the stat's: Reducer,
+Query type, Layout, Min/Max (number fields with the §6.1 errors and the auto value as placeholder),
+and Bands (gauge), or Target (a number field with the panel unit as suffix, and the error inline) and
+Orientation (bullet). A notice under the kind select when Auto would give a bullet: `Auto shows a
+bullet: the panel has a threshold`. The T22 §4.7.9 quality bar applies (dense, 4–6 px radii, both
+themes and forced colours, keyboard, reduced motion).
+
+#### 4.8.4 Performance budget
+
+| Case | Target | Gate |
+|---|---|---|
+| 64 gauge or bullet tiles | ≤ 4 ms per frame (engine); p95 ≤ 8 ms (Canvas 2D) | `bench:frame-gallery`, `bench:frame-interim-categories` |
+| Morph and orbit, 64 tiles | T27-012 (≤ 300 ms, ≥ 55 fps p50); orbit median 60 fps on (b) | `bench:morph-3d` |
+
+#### 4.8.5 Tests
+
+| Gate | Expected |
+|---|---|
+| `unit:autovis-table` (row 7) | With `bullet` available: one value with thresholds → `bullet`; with only a `target` → `bullet`; with neither → `stat`. Without `bullet`: all three → `stat`. A board `auto` panel stored before the gauge version stays `stat` |
+| `unit:gauge-plan` | 87 % → scale 0–100; 3.2 → 0–5; −4 with max 10 → −4–10; value 87 and `target` 120, no unit → 0–200; 87 % with target 95 % → 0–100; bands for steps watch 80, failing 90 over 0–100 → [80, 90) watch, [90, 100] failing, with the value's band at full alpha |
+| `unit:bullet-plan` | value 70, target 80, thresholds below (watch 75): the measure in the watch colour, `▼ 12.5 % vs target` with the arrow in the watch colour; above direction, same numbers → the arrow in `text-secondary` |
+| `unit:board-spec-gauge` | The gauge version's fixtures in TS and Go; `target` on stat → `board.json.unknownKey`; `target` 150 with min 0 and max 100 → `board.options.target.invalid`; `bands` on bullet → unknown; the previous version upcasts unchanged |
+| `golden:gallery`, `golden:interim-gallery` `gauge`, `gauge-grid`, `bullet`, `bullet-grid` (and greyscale) | T1 = T2 = Canvas 2D; in greyscale, bands and states differ by glyph and alpha |
+| `golden:3d-forms` `gauge-3d`, `bullet-3d` | T1 = T2; occlusion between two poses; non-OK tiles lit, others fogged |
+| `e2e:board-gauge` | A gauge panel draws a gauge; the same query on `auto` with a threshold in the editor preview draws a bullet; a tile click opens the Inspector with value, target and state; `Shift+T` lists `target`; the ghost tick sits at b |
+| `e2e:morph-3d` | Gauge and bullet panels morph and return as T22-022 |
+
+#### 4.8.6 Implementation issues (build order)
+
+| # | Issue | Depends | Covers |
+|---|---|---|---|
+| D1 | Gauge and bullet model, auto-vis row 7, the gauge version | #413 (`niceMax`: whichever of #415 and D1 lands first adds it) | VIZ-039, VIZ-065 r7; T22-031; `unit:autovis-table`, `unit:gauge-plan`, `unit:bullet-plan`, `unit:board-spec-gauge` |
+| D2 | Gauge and bullet panels on the GPU engine with the Canvas 2D fallback, Inspector, table view, editor | D1, #69 (M5, M3, M8, M9), #415 | VIZ-096, VIZ-097, VIZ-102; T22-021, T22-023, T22-032 to T22-034; goldens, `e2e:board-gauge` |
+| D3 | 3D forms and morph for gauge and bullet | D2, #94, #420 | VIZ-031, VIZ-086; T22-022; `golden:3d-forms`, `e2e:morph-3d`, `bench:morph-3d` |
+
 ## 5. Interfaces
 
 ### 5.1 Seam types (every field `readonly` in the files)
@@ -576,7 +704,7 @@ export interface Coverage { total: number; drawn: number;            // pre-cap 
 // FrameDataIssue adds { code: 'parts'; parts: number } | { code: 'cap'; count: number; max: number }
 
 // client/src/engine/api.ts — additions
-export type VisKind = 'line' | 'bars' | 'heatmap' | 'stat' | 'barchart' | 'pie';   // barchart in I1 (ADR-0028), pie in I3; #165 adds gauge, bullet
+export type VisKind = 'line' | 'bars' | 'heatmap' | 'stat' | 'barchart' | 'pie';   // barchart in I1 (ADR-0028), pie in I3; #155 adds table, bargauge (§4.7), #165 gauge, bullet (§4.8)
 type Ov = { ghost: boolean; anomaly: boolean };                              // §4.3 toggles
 export type VisSpec = /* existing line | bars | heatmap */
   | ({ kind: 'stat'; title: string; unit: Unit;                              // absent keys = today
@@ -817,7 +945,7 @@ Validated options, plain-text labels (T02-019), `f=` filters, no storage.
 | `unit:stat-tiles` | `stat3`, grid → keys s1, s2, s3; values 9, 5, 1; states failing, watch, ok; labels kept. 70 series with values 70…1 where only value 3 is failing → 64 tiles, including the value-3, value-1 (min) and value-70 (max) keys |
 | `unit:stat-single-multi` | `layout: 'single'` on `stat3` (3 series), with a baseline run of the same 3 series at 6, 5, 2 → planned as a grid of 3 tiles in sort order s1, s2, s3, with notice `3 series: shown as a grid`. Each tile's baseline is matched by key (s1 9 vs 6 → `▲ 50 %`; s2 5 vs 5 → `= 0 %`; s3 1 vs 2 → `▼ 50 %`). `summaryFacts` focuses on s1 (failing). A single series stays `single`, with no notice |
 | `unit:stat-single-value-multi` | `layout: 'single'` with `textMode: 'value'` (valid) on `stat3` → a 3-tile grid in which every tile shows name and value, with notice `3 series: shown as a grid with names`. The saved options are unchanged: after reload, `textMode` is still `value`. One series → one tile, value only |
-| `unit:autovis-table` (row 7, before #165) | with the available-kinds set lacking `bullet`, a single value with thresholds → `stat` and a single value without → `stat`. The same fixture with `bullet` in the set → `bullet` (this case runs once #165 lands, see `plans/165/draft-from-151.md`) |
+| `unit:autovis-table` (row 7, before #165) | with the available-kinds set lacking `bullet`, a single value with thresholds → `stat` and a single value without → `stat`. The same fixture with `bullet` in the set → `bullet` (this case runs once #165 lands: §4.8, T22-031, `unit:autovis-table` row 7 of §4.8.5) |
 | `e2e:stat-bounds` | An imported stat: `options` {min: 0, max: 200} over series [100, 120, 150]. Save and reload validate. `FrameSummary.valueAxis` = {0, 200, manual true}. The sparkline point for 100 is at half the sparkline height (canvas probe, ±1 px). `min` 300 alone → axis {300, 350} and the outside note |
 | `unit:stat-delta` | 120 vs 100 → `▲ 20 %`; vs 0 → no delta, with the reason; equal → `= 0 %`; unmatched key → null; complete baseline 100 → `▲ 20 %`, ratio 1.2; baseline with 1 warning, not truncated → `▲ 20 % (baseline limited)`, ghost tooltip `baseline limited (1 warning)`, ratio null; truncated baseline → `▲ 20 % (baseline truncated)`, ratio null |
 | `e2e:board-stat-delta` | shifted window stubbed at 100/s → `▲ 20 %`, tooltip `100/s 1 d ago`; baseline HTTP 500 → value kept, delta hidden, `panel.baselineFailed`; a tile click opens the Inspector |
@@ -848,7 +976,7 @@ Validated options, plain-text labels (T02-019), `f=` filters, no storage.
 
 ## 11. Rollout
 
-The table and bar gauge (#155) are filed in the order of §4.7.12. #151's four implementation issues,
+The table and bar gauge (#155) are filed in the order of §4.7.12, gauge and bullet (#165) in §4.8.6. #151's four implementation issues,
 filed in this order:
 
 - **I1 — Bar chart, frames, filters, selection, table view.** 2D now; depends on #164. Covers VIZ-037, -065 r11, -003, -005, -027, -066, -068 (facts); rules T22-002, -003, -005…-008, -010, -011, -013, -014. Writes the seam ADR (`categories`, `barchart`, `mark`, `pick`, interim coverage, "every engine implements T22 kinds before replacing `engine/index.ts`") and board spec v3.
@@ -894,3 +1022,4 @@ None.
 | 1.16-rc | 2026-11-29 | #204 (multiple queries per panel): §6.6 board spec v15, the multi-query version (`queries` A–D beside `query`, `PanelQueryRef`, the rules and keys, identity upcast from v14, the old-server text); §3 SRF-030 row (board panels) with gates `unit:board-spec-queries`, `unit:expr-expand-line-comment`, `unit:panel-merge`, `itest:planner-expressions`, `e2e:board-two-queries`; the run, key and naming rules of a multi-query panel |
 | 1.17-rc | 2026-11-29 | #193 (T25 I3; numbered after #204's 1.16-rc): §4.3 the label chip is T25's enabled Label filter chip (`e2e:bars-inspect` asserts `f=version=2.31`); T22-007's I1 interim: #193 makes Explore apply `f=`, board panels still do not |
 | 1.18-rc | 2026-11-29 | #155: §4.7 the table and bar gauge: T22-021 GPU first (`ENGINE_KINDS`), T22-022 the 3D form and morph and T22-023 problems stand out (owner decision 2026-11-29, VIZ-031 and VIZ-086 amended; VIZ-102), for every later metrics kind; T22-024 to T22-027 the table (model and transforms, cell types, interactions, the GPU grid), T22-028 to T22-030 the bar gauge; the table version; §3 rows; §4.2 3D column (bar chart and pie in #167, stat in #165); §11 issues B1 to B8 |
+| 1.19-rc | 2026-11-29 | #165: §4.8 gauge and bullet over the `stats` frame: T22-031 bullet before gauge (auto-vis row 7, boards through `legacyAuto`), T22-032 the gauge, T22-033 the bullet, T22-034 their interactions; their marks and the 3D forms of gauge and bullet (extruded, in an entity grid); the gauge version; §3 rows (VIZ-039, VIZ-065 row 7, VIZ-096, VIZ-097); §10.4 points at §4.8 instead of a planning file; §11 issues D1 to D3 |

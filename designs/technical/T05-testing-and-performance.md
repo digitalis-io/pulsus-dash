@@ -1360,6 +1360,10 @@ The existing gates `bench:rooms-long-tasks` (the "histogram 2·10⁶ values" sce
 | `bench:table-dom` | T22 §4.7.10: 10 000 × 20 first paint ≤ 150 ms, no long task over 50 ms while scrolling, a worker sort ≤ 50 ms | PR (report until the lab) |
 | `bench:table-grid-1e6` | VIZ-043: 10⁶-row scroll median 60 fps, p99 ≥ 45 fps on (b); sort ≤ 1 s | merge (lab) |
 | `bench:frame-morph-3d` | T22-022: each kind's morph ≤ 250 ms at ≥ 55 fps and orbit median 60 fps on (b) at its 3D budget | merge (lab) |
+| `unit:gauge-plan` | T22-032, VIZ-096 (#165): the scale with `niceMax` and the target, the bands and the value's band | PR |
+| `unit:bullet-plan` | T22-033, VIZ-097: the measure's state, `vs target` and its arrow colour by direction | PR |
+| `unit:board-spec-gauge` | §4.8.2: the gauge version's fixtures in TS and Go; `target` rules; the previous version upcasts unchanged | PR |
+| `e2e:board-gauge` | T22-031, T22-034, VIZ-039: a gauge panel, the auto bullet with a threshold, the Inspector's target, the table's `target`, the ghost tick | PR |
 
 `unit:board-spec` covers board spec v3 (#173 Part 1): `v3-full.json` round-trips with the same
 canonical SHA-256 on both sides, the `options-*` rows of `invalid.json` match on both, and the
