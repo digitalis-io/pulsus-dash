@@ -636,6 +636,9 @@ impl Renderer {
                     if !runs.is_empty() {
                         let load = Self::load_op(f);
                         self.text.draw(ctx, &f.view, f.size, f.list, load, runs);
+                        // A label waits for a lazy face (plan §4.1, T02 §9): this presentation
+                        // is not the frame's drawn one; the frame is drawn again when it lands.
+                        complete &= !self.text.waiting;
                     }
                 }
                 _ => {}
