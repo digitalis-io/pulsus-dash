@@ -53,9 +53,13 @@ export async function inspectorSheet(s: Script, o: SheetSteps): Promise<void> {
   }
   // The stub's first series is {__name__="stub_metric", series="0"}: one Label filter chip, Explore
   // on the same query with f=series=0 (T25 §4.3, #193).
+  // Back, not a reload, returns to the page: a reload would reset its toolbars' roving tab stops.
+  const before = page.url();
   await s.on('link "Filter Explore by series=0"');
   await expect.poll(() => s.path()).toBe('/t/demo/explore/metrics');
   expect(s.search()['f']).toBe('series=0');
+  await page.goBack();
+  await expect.poll(() => page.url()).toBe(before);
   await o.open();
   await s.on('button "Collapse Inspector"');
   await expect(sheet).toHaveAttribute('data-collapsed', '');
