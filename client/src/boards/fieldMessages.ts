@@ -132,13 +132,13 @@ export function legendListRefused(vis: PanelSpec['vis'] | undefined, f: FieldErr
 }
 
 const LOG_OPTION_POINTER =
-  /^(?:\/sections\/(\d+))?\/panels\/(\d+)\/vis\/options\/(?:wrap|order|rowLabels|level|minimap|prettify)$/;
+  /^(?:\/sections\/(\d+))?\/panels\/(\d+)\/vis\/options\/(?:wrap|order|rowLabels|level|minimap|prettify|dedupe)$/;
 
 /**
  * Whether `f` is an older server's refusal of a Logs panel's display options of `spec` (#298): a
  * server before the log-display version answers `board.json.unknownKey` at its `…/vis/options/wrap`,
  * `order`, `rowLabels` or `level` (and one before the log-view version, #370, at `minimap` or
- * `prettify`), shown as "This server does not support saved log display options
+ * `prettify`, or before the log-dedupe version, #372, at `dedupe`), shown as "This server does not support saved log display options
  * yet". On another kind the key is refused by the client's own check, which keeps its text.
  */
 export function logDisplayUnsupported(spec: BoardSpec, f: FieldError): boolean {

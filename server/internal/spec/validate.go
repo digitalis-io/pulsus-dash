@@ -95,6 +95,8 @@ var (
 	// logOrders and logLevels are a Logs panel's order and level display (board spec v12, #298).
 	logOrders = []string{"newest", "oldest"}
 	logLevels = []string{"tag", "none"}
+	// logDedupes are a Logs panel's dedupe modes (board spec v17, #372).
+	logDedupes = []string{"off", "exact", "numbers", "signature"}
 	// queryTypes are a stat's query type (board spec v14, #292).
 	queryTypes      = []string{"range", "instant"}
 	reducers        = []string{"last", "first", "mean", "min", "max", "sum", "count"}
@@ -645,6 +647,8 @@ func (v *validator) options(pointer, kind string, o Options) {
 	enum("level", o.Level, logLevels)
 	// A stat's query type (board spec v14, #292).
 	enum("queryType", o.QueryType, queryTypes)
+	// A Logs panel's dedupe (board spec v17, #372).
+	enum("dedupe", o.Dedupe, logDedupes)
 }
 
 // rowLabels checks a Logs panel's row labels (board spec v12, #298): 1 to 8 unique label names

@@ -2,7 +2,8 @@
  * Panel options (board spec v3; T22 §6.1, plan #173 Part 1 §3.3 and §3.6; the widget keys by board
  * spec v5, plan #198 Part 1, T24 §5.1; the board list keys by v6, plan #216 Part 1, T24 §5.5; the
  * geomap keys by v7, plan #234 Part 1 §3.3, T24 §5.15; the log display keys by v12, #298; the stat's queryType by v14, #292;
- * a Logs panel's minimap and prettify by v16, the log-view version, #370): the
+ * a Logs panel's minimap and prettify by v16, the log-view version, #370; its dedupe by v17, the
+ * log-dedupe version, #372): the
  * keys each kind allows, their types, members and values, the kinds not drawn yet, a kind change
  * (valid values only, #173 Part 3a), and the bar chart's defaults. The Go tables
  * (`server/internal/spec/shape.go`, `validate.go`) are the same; both
@@ -61,6 +62,7 @@ export const OPTION_ORDER: readonly OptionKey[] = Object.freeze([
   'queryType',
   'minimap',
   'prettify',
+  'dedupe',
 ] as const);
 
 /** The JSON type of each key (the shape pass). */
@@ -108,6 +110,7 @@ export const OPTION_TYPES: Readonly<
   queryType: 'string',
   minimap: 'bool',
   prettify: 'bool',
+  dedupe: 'string',
 });
 
 /**
@@ -160,7 +163,7 @@ export const OPTION_KEYS: Readonly<Record<PanelVisKind, readonly OptionKey[]>> =
     'graphMode',
     'queryType',
   ],
-  logs: ['wrap', 'order', 'rowLabels', 'level', 'minimap', 'prettify'],
+  logs: ['wrap', 'order', 'rowLabels', 'level', 'minimap', 'prettify', 'dedupe'],
   barchart: [
     'reducer',
     'baselineOffset',
@@ -219,6 +222,7 @@ export const OPTION_VALUES = Object.freeze({
   order: ['newest', 'oldest'],
   level: ['tag', 'none'],
   queryType: ['range', 'instant'],
+  dedupe: ['off', 'exact', 'numbers', 'signature'],
 } as const satisfies Record<string, readonly string[]>);
 
 /** `|min|` and `|max|` are at most this. */
