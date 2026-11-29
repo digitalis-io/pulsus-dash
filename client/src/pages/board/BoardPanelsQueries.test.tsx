@@ -14,6 +14,7 @@ import {
   flush,
   lastData,
   openBoard,
+  qOf,
   ready,
   reqs,
   settled,
@@ -116,6 +117,23 @@ describe('multi-query panels (#204)', () => {
     });
     await waitFor(() => {
       expect(legendNames('Rates')).toEqual(['selects', 'inserts', 'ratio']);
+    });
+  });
+});
+
+describe('the first data ref (#204, review r2)', () => {
+  it('Open in Explore opens the first data query, not an expression listed before it', async () => {
+    const p: DataPanelSpec = {
+      ...twoQueries,
+      queries: [
+        { ref: 'C', lang: 'expression', text: 'A / B', legendFormat: 'ratio' },
+        ...(twoQueries.queries ?? []),
+      ],
+    };
+    await open(p);
+    await waitFor(() => {
+      const link = screen.getByRole('link', { name: 'Open in Explore: Rates' });
+      expect(qOf(link.getAttribute('href'))).toBe(SEL);
     });
   });
 });
