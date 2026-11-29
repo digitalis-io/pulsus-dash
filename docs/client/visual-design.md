@@ -170,6 +170,21 @@ origin has left the document or the viewport. A `ModalDialog` may name its origi
 (`origin`: the panel card for the panel editor and full screen), and an `InspectRequest` may carry
 its own (`zoom`). Only `transform` and `opacity` animate.
 
+A popover measures its zoom start only once React Aria has placed it. It mounts unplaced, at the
+top left of the viewport, and gets `data-entering` in the commit after placement, so `Popover`
+places the zoom when that attribute appears (a `MutationObserver`, whose callback runs before the
+frame is drawn). A start measured at mount is off by the whole placement: the first frames sit
+hundreds of pixels off screen and widen the page.
+
+While a popover zooms in or out (`data-entering`, `data-exiting`) it takes no pointer input. A menu
+or Select opens on the press of its trigger and its zoom starts over that trigger, so the release
+of the same press would land on an item. React Aria reads that as a press, drag and release onto
+the item: the menu would pick it and close at once. Closing, the popover zooms back over the
+trigger and the page, and must not catch clicks meant for them.
+
+`e2e/popover-settle.spec.ts` checks, in Chromium, Firefox and WebKit, that a menu and a Select
+open without widening the page, take a click, close and apply the choice.
+
 Under reduced motion there is no animation, so React Aria mounts and unmounts a popover or dialog
 on the same frame (VL-016); the indicators jump, the sidebar snaps. Nothing bounces (VL-014). The
 sidebar's width is the one animation outside `transform` and `opacity`: the content column reflows
