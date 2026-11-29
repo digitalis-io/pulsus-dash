@@ -213,6 +213,8 @@ type Options struct {
 	// JSON (false when absent).
 	Minimap  *bool `json:"minimap,omitempty"`
 	Prettify *bool `json:"prettify,omitempty"`
+	// Logs (v17, stub).
+	Dedupe *string `json:"dedupe,omitempty"`
 }
 
 // GeoLocation is a geomap's location option (T24 §5.11 LocationOption): Mode auto, coords (Lat and

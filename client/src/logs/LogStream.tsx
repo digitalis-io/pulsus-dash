@@ -120,6 +120,10 @@ export interface LogStreamProps {
   readonly prettify?: boolean;
   /** The Display menu's Prettify JSON item (T26-010); absent: no Prettify JSON item. */
   readonly onPrettifyChange?: (on: boolean) => void;
+  /** Dedupe (T26-021); default `off` (stub). */
+  readonly dedupe?: 'off' | 'exact' | 'numbers' | 'signature';
+  /** The Display menu's Dedupe section (T26-025) (stub). */
+  readonly onDedupeChange?: (m: 'off' | 'exact' | 'numbers' | 'signature') => void;
   /** The order control shows `pager.input.direction`. */
   readonly onDirectionChange: (d: 'backward' | 'forward') => void;
   /** Drift's "Run again": the caller makes a new pager. */

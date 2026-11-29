@@ -23,6 +23,8 @@ export interface LogsParams {
   readonly minimap: boolean;
   /** `pretty=on` in the URL; absent or any other value = off (T26-010). */
   readonly prettify: boolean;
+  /** Stub (T26-025). */
+  readonly dedupe: 'off' | 'exact' | 'numbers' | 'signature';
 }
 
 export const DEFAULT_LOGS: LogsParams = Object.freeze({
@@ -31,6 +33,7 @@ export const DEFAULT_LOGS: LogsParams = Object.freeze({
   wrap: false,
   minimap: true,
   prettify: false,
+  dedupe: 'off',
 });
 
 const LOGS_KEYS: readonly string[] = ['q', 'dir', 'wrap', 'minimap', 'pretty'];
@@ -44,6 +47,7 @@ export function readLogsParams(rest: readonly SearchParamPair[]): LogsParams {
     wrap: first('wrap') === 'on',
     minimap: first('minimap') !== 'off',
     prettify: first('pretty') === 'on',
+    dedupe: 'off',
   };
 }
 

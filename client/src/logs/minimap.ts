@@ -128,3 +128,8 @@ export function boxOf(
   const y = Math.min(Math.max(0, (top / n) * heightPx), heightPx - h);
   return { y, h };
 }
+
+/** T26-026 (stub). */
+export function sequenceSource(_b: LogBuffer, _s: unknown, _n: number): MinimapSource {
+  return { length: 0, errorsIn: () => 0, linesIn: () => 0, nextError: () => null };
+}
