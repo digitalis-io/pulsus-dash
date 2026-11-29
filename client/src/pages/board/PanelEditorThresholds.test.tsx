@@ -189,7 +189,7 @@ describe('panel editor thresholds (#64 Part B §4.6)', () => {
     await choose(t, await within(d).findByRole('button', { name: /Legend$/ }), 'List');
     await saveNow(e, 1);
     expect(save().at(-1)).toEqual({ kind: 'line', legend: { mode: 'list' } });
-    await choose(t, within(d).getByRole('button', { name: /Legend placement$/ }), 'Right');
+    await t.user.click(within(d).getByRole('radio', { name: 'Right' }));
     await t.user.click(within(d).getByRole('checkbox', { name: 'Last value' }));
     await saveNow(e, 2);
     expect(save().at(-1)).toEqual({
@@ -199,6 +199,6 @@ describe('panel editor thresholds (#64 Part B §4.6)', () => {
     await choose(t, within(d).getByRole('button', { name: /Legend$/ }), 'Hidden');
     await saveNow(e, 3);
     expect(save().at(-1)).toEqual({ kind: 'line', legend: { mode: 'hidden' } });
-    expect(within(d).queryByRole('button', { name: /Legend placement$/ })).toBeNull();
+    expect(within(d).queryByRole('radiogroup', { name: 'Legend placement' })).toBeNull();
   });
 });

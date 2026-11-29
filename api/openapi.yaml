@@ -938,7 +938,10 @@ components:
         value: { type: number, format: double }
         state: { type: string, enum: [watch, degraded, failing] }
         label: { type: string, maxLength: 200 }
-    Legend: { type: object, additionalProperties: false, required: [mode], properties: { mode: { type: string, enum: [table, hidden] } } }
+    # Board spec v11, the legend-list version (#295): mode list, with an optional placement (bottom
+    # when absent) and value (last when absent); placement and value only with list
+    # (board.json.unknownKey otherwise). Server rules.
+    Legend: { type: object, additionalProperties: false, required: [mode], properties: { mode: { type: string, enum: [table, list, hidden] }, placement: { type: string, enum: [bottom, right] }, value: { type: string, enum: [last, none] } } }
     Author: { type: object, additionalProperties: false, required: [kind, name], properties: { kind: { type: string, enum: [local] }, name: { type: string } } }
     BoardSummary:
       type: object

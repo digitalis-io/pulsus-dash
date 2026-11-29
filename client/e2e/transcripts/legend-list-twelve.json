@@ -1,0 +1,10 @@
+{
+  "name": "legend-list-twelve",
+  "provenance": {"synthetic": "twelve series n1…n12 for the list legend at 6 rows (#295)"},
+  "match": {"method": "POST", "paths": ["/api/v1/query_range"], "query": "ch_queries"},
+  "response": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json", "X-Pulsus-Query-Id": "fake-legend-list-1"},
+    "body": {"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"ch_queries","instance":"n1"},"values":[[1767225600,"1"],[1767227400,"2"],[1767229200,"1.5"]]},{"metric":{"__name__":"ch_queries","instance":"n2"},"values":[[1767225600,"2"],[1767227400,"4"],[1767229200,"2.5"]]},{"metric":{"__name__":"ch_queries","instance":"n3"},"values":[[1767225600,"3"],[1767227400,"6"],[1767229200,"3.5"]]},{"metric":{"__name__":"ch_queries","instance":"n4"},"values":[[1767225600,"4"],[1767227400,"8"],[1767229200,"4.5"]]},{"metric":{"__name__":"ch_queries","instance":"n5"},"values":[[1767225600,"5"],[1767227400,"10"],[1767229200,"5.5"]]},{"metric":{"__name__":"ch_queries","instance":"n6"},"values":[[1767225600,"6"],[1767227400,"12"],[1767229200,"6.5"]]},{"metric":{"__name__":"ch_queries","instance":"n7"},"values":[[1767225600,"7"],[1767227400,"14"],[1767229200,"7.5"]]},{"metric":{"__name__":"ch_queries","instance":"n8"},"values":[[1767225600,"8"],[1767227400,"16"],[1767229200,"8.5"]]},{"metric":{"__name__":"ch_queries","instance":"n9"},"values":[[1767225600,"9"],[1767227400,"18"],[1767229200,"9.5"]]},{"metric":{"__name__":"ch_queries","instance":"n10"},"values":[[1767225600,"10"],[1767227400,"20"],[1767229200,"10.5"]]},{"metric":{"__name__":"ch_queries","instance":"n11"},"values":[[1767225600,"11"],[1767227400,"22"],[1767229200,"11.5"]]},{"metric":{"__name__":"ch_queries","instance":"n12"},"values":[[1767225600,"12"],[1767227400,"24"],[1767229200,"12.5"]]}]}}
+  }
+}

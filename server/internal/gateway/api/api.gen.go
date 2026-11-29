@@ -317,6 +317,7 @@ func (e HealthStatus) Valid() bool {
 // Defines values for LegendMode.
 const (
 	Hidden LegendMode = "hidden"
+	List   LegendMode = "list"
 	Table  LegendMode = "table"
 )
 
@@ -325,7 +326,45 @@ func (e LegendMode) Valid() bool {
 	switch e {
 	case Hidden:
 		return true
+	case List:
+		return true
 	case Table:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LegendPlacement.
+const (
+	Bottom LegendPlacement = "bottom"
+	Right  LegendPlacement = "right"
+)
+
+// Valid indicates whether the value is a known member of the LegendPlacement enum.
+func (e LegendPlacement) Valid() bool {
+	switch e {
+	case Bottom:
+		return true
+	case Right:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LegendValue.
+const (
+	LegendValueLast LegendValue = "last"
+	LegendValueNone LegendValue = "none"
+)
+
+// Valid indicates whether the value is a known member of the LegendValue enum.
+func (e LegendValue) Valid() bool {
+	switch e {
+	case LegendValueLast:
+		return true
+	case LegendValueNone:
 		return true
 	default:
 		return false
@@ -934,31 +973,31 @@ func (e VisOptionsOrientation) Valid() bool {
 
 // Defines values for VisOptionsReducer.
 const (
-	Count VisOptionsReducer = "count"
-	First VisOptionsReducer = "first"
-	Last  VisOptionsReducer = "last"
-	Max   VisOptionsReducer = "max"
-	Mean  VisOptionsReducer = "mean"
-	Min   VisOptionsReducer = "min"
-	Sum   VisOptionsReducer = "sum"
+	VisOptionsReducerCount VisOptionsReducer = "count"
+	VisOptionsReducerFirst VisOptionsReducer = "first"
+	VisOptionsReducerLast  VisOptionsReducer = "last"
+	VisOptionsReducerMax   VisOptionsReducer = "max"
+	VisOptionsReducerMean  VisOptionsReducer = "mean"
+	VisOptionsReducerMin   VisOptionsReducer = "min"
+	VisOptionsReducerSum   VisOptionsReducer = "sum"
 )
 
 // Valid indicates whether the value is a known member of the VisOptionsReducer enum.
 func (e VisOptionsReducer) Valid() bool {
 	switch e {
-	case Count:
+	case VisOptionsReducerCount:
 		return true
-	case First:
+	case VisOptionsReducerFirst:
 		return true
-	case Last:
+	case VisOptionsReducerLast:
 		return true
-	case Max:
+	case VisOptionsReducerMax:
 		return true
-	case Mean:
+	case VisOptionsReducerMean:
 		return true
-	case Min:
+	case VisOptionsReducerMin:
 		return true
-	case Sum:
+	case VisOptionsReducerSum:
 		return true
 	default:
 		return false
@@ -1392,11 +1431,19 @@ type HealthStatus string
 
 // Legend defines model for Legend.
 type Legend struct {
-	Mode LegendMode `json:"mode"`
+	Mode      LegendMode       `json:"mode"`
+	Placement *LegendPlacement `json:"placement,omitempty"`
+	Value     *LegendValue     `json:"value,omitempty"`
 }
 
 // LegendMode defines model for Legend.Mode.
 type LegendMode string
+
+// LegendPlacement defines model for Legend.Placement.
+type LegendPlacement string
+
+// LegendValue defines model for Legend.Value.
+type LegendValue string
 
 // LogDirection defines model for LogDirection.
 type LogDirection string
