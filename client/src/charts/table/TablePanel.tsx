@@ -81,7 +81,10 @@ function identity(m: TableModel): View {
 
 /** The view of `m` under `state`: on this thread up to 2 000 rows, else in the worker. */
 function useView(panelId: string | null, m: TableModel, state: TableState): View {
-  const q = useMemo(() => queryOf(state), [state]);
+  // By value: a new state object with the same query runs no new view.
+  const qKey = JSON.stringify([state.sort, state.filters, state.issuesOnly]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `qKey` holds the query's inputs
+  const q = useMemo(() => queryOf(state), [qKey]);
   const small = m.n <= MAIN_THREAD_ROWS;
   const sync = useMemo(() => (small ? tableView(m, q) : null), [small, m, q]);
   const [async, setAsync] = useState<{ m: TableModel; v: View } | null>(null);

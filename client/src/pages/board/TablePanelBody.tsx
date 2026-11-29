@@ -150,10 +150,13 @@ export function TablePanelBody({
   );
   const [session, setSession] = useState<{ base: string; s: TableState } | null>(null);
   const [issuesOnly, setIssuesOnly] = useState(false);
-  const state: TableState = {
-    ...(session !== null && session.base === storedKey ? session.s : stored),
-    issuesOnly,
-  };
+  const state: TableState = useMemo(
+    () => ({
+      ...(session !== null && session.base === storedKey ? session.s : stored),
+      issuesOnly,
+    }),
+    [session, storedKey, stored, issuesOnly],
+  );
   const onState = useCallback(
     (s: TableState) => {
       setIssuesOnly(s.issuesOnly);
