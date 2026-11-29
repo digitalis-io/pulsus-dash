@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.31-rc · 2026-11-29 |
+| **Version** | 1.32-rc · 2026-11-29 |
 | **Milestone** | M-UI1 (sanitiser, links) → M-UI3 (geomap 2D core) → M-UI5 (widgets) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0024](../adr/0024-markdown-runtime-dependencies.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0027](../adr/0027-geomap-frame-seam.md) |
 | **Source draft** | plans/153, plans/181, plans/184 (not tracked) |
@@ -1158,7 +1158,7 @@ implementation documents it in `docs/client/logs.md`:
 | Feature (VIZ) | Today | Follow-up |
 |---|---|---|
 | GPU text (034) | A DOM list | #69 |
-| A 10⁶-line fling at frame rate (034) | **Gap**: the fling stops at each slice end (Q-B1 in `docs/client/logs.md`) | L4, #136 |
+| A 10⁶-line fling at frame rate (034) | Designed: [T26](T26-log-panel.md) part L4 (#228): the list's own scroll position, no slices; the lab verdict stays #136 | L4, #136 |
 | Minimap of error density (034) | Designed: [T26](T26-log-panel.md) part L1 (#226) | L1 |
 | JSON tree, prettify (034) | Designed: [T26](T26-log-panel.md) part L1 (#226) | L1 |
 | Dedupe, context lines (034) | Designed: [T26](T26-log-panel.md) part L2 (#227) | L2 |
@@ -3117,7 +3117,7 @@ Part B2 implementation issues, filed with this design:
 | L1 — Log panel minimap, JSON tree and prettify (designed in [T26](T26-log-panel.md) part L1: #368, #369, #370) | §4.9 | — | VIZ-034 |
 | L2 — Log panel dedupe and context lines (designed in [T26](T26-log-panel.md) part L2: #372, #373) | §4.9 | — | VIZ-034 |
 | L3 — Log patterns with the NEW badge (designed in [T26](T26-log-panel.md) part L3: #375, #376, #377) | §4.9 | — | VIZ-035 |
-| L4 — Log panel fling across slices at frame rate (needs design) | §4.9 | #136 | VIZ-034 |
+| L4 — Log panel fling across slices at frame rate (designed in [T26](T26-log-panel.md) part L4: #379, #380) | §4.9 | #136 | VIZ-034 |
 
 I5 writes the entity, the scope, the filters, the cursor and `applied` into
 `docs/server/annotations-api.md` (CI posters keep sending `entity`), and migration 5 and I7 into
@@ -3246,3 +3246,4 @@ None.
 | 1.29-rc | 2026-11-29 | #226: §4.9 and §11 point the minimap, JSON tree and prettify at [T26](T26-log-panel.md) part L1; §5.0 adds the log-view version |
 | 1.30-rc | 2026-11-29 | #227: §4.9 and §11 point dedupe and context lines at [T26](T26-log-panel.md) part L2; §5.0 adds the log-dedupe version |
 | 1.31-rc | 2026-11-29 | #225: §4.9 and §11 point patterns with the NEW badge at [T26](T26-log-panel.md) part L3; §5.0 adds the log-patterns version |
+| 1.32-rc | 2026-11-29 | #228: §4.9 and §11 point the 10⁶-line fling at [T26](T26-log-panel.md) part L4 |

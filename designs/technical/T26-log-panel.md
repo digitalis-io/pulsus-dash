@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.2-rc · 2026-11-29 |
+| **Version** | 1.3-rc · 2026-11-29 |
 | **Milestone** | M-UI2 |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
-| **Source draft** | plans/225, plans/226, plans/227 (not tracked) |
+| **Source draft** | plans/225, plans/226, plans/227, plans/228 (not tracked) |
 
 This document is the log stream's reading tools beyond the M-UI1 list: what the board Logs panel and
 Explore › Logs show on top of the buffer, pager and virtualised `LogStream` of #66 (as built in
@@ -17,8 +17,8 @@ written in parts, each with its own rule block:
 |---|---|---|---|
 | L1 | Minimap of error density, JSON and logfmt tree expand, JSON prettify | #226 | T26-001–019 |
 | L2 | Dedupe (exact, numbers, signature) and context lines around a hit | #227 | T26-020–039 |
-| L3 | Log patterns with the NEW badge (VIZ-035; this revision) | #225 | T26-040–059 |
-| L4 | A fling across slices at frame rate (#136) | — | T26-060–079 |
+| L3 | Log patterns with the NEW badge (VIZ-035) | #225 | T26-040–059 |
+| L4 | A fling across slices at frame rate (#136; this revision) | #228 | T26-060–079 |
 
 ## 1. Context & problem
 
@@ -65,6 +65,18 @@ shows a pipeline (counts that disagree with the lines beside them); a client-onl
 baseline's lines (10⁶ lines to prove an absence); an online clusterer in the browser (templates that
 could never match the server's).
 
+**Approach (L4).** A fling over 10⁶ lines stops at every slice end today because the scroller's
+native extent covers at most 200 000 rows: 10⁶ rows of 24 px are 24 × 10⁶ px, past Firefox's element
+height limit. L4 gives the list **its own scroll position**: a row index and an offset into that row,
+over the whole shown list. The viewport no longer scrolls natively. Wheel, touch, keys and a
+scrollbar move the position, and one transform places a small pool of rows. There are no slices, so
+nothing stops at a slice end; heights measured above the top move nothing, and the bound of the
+derived list rises to the held rows. The position model does not depend on how rows are painted, so
+the GPU text of #69 can replace the DOM rows without changing it. Rejected: a scaled native extent
+(wheel steps become several rows and the thumb drifts from the rows); re-slicing during a fling (a
+`scrollTop` write ends the platform's fling); waiting for #69 (text paint is not what stops the
+fling).
+
 ## 2. Goals / non-goals
 
 Goals (L1): the minimap, its bins, press, drag and previous/next error; the tree for JSON and logfmt
@@ -98,6 +110,15 @@ Non-goals (L3):
 - a level per pattern (PulsusDB returns none, R18);
 - the Logs workbench's left Patterns region (SRF-034's layout; it reuses this list).
 
+Goals (L4): the position model and layout; wheel, touch, keyboard and scrollbar input with chaining
+at the ends; loading while moving; the derived list up to 10⁶ rows; the `bench:log-scroll` sweep
+that #136's lab verdict reads.
+
+Non-goals (L4):
+- GPU text (#69); the lab run itself (#136);
+- the patterns list (≤ 10 000 rows, 24 px, which stays on its virtualiser);
+- middle-button autoscroll and the browser's find-in-page beyond mounted rows (limits, as today).
+
 ## 3. Satisfies
 
 | Requirement | Satisfied by (§) | Verification (T05 gate) |
@@ -118,6 +139,9 @@ Non-goals (L3):
 | [AUD-010](../product/01a-audiences-and-perspectives.md#aud-010--care-is-the-default-order) (log patterns: the care order) | §4 (T26-048) | `unit:log-patterns-view` |
 | [VIZ-057](../product/05-visualisation-catalogue.md#viz-057--field-configuration-parity), [IA-022](../product/02-information-architecture.md#ia-022--deep-links-reproduce-the-view) (`mode`, `baseline`; part L3) | §4 (T26-051), §5.3 | `unit:board-spec-log-patterns`; `unit:logs-params` |
 | [VIZ-067](../product/05-visualisation-catalogue.md#viz-067--colour-is-never-the-only-channel), [VL-016](../product/08-visual-language.md#vl-016--reduced-motion) (part L3) | §4 (T26-046, T26-047) | `golden:log-stream`; `unit:log-patterns-view` |
+| [VIZ-034](../product/05-visualisation-catalogue.md#viz-034--log-stream) (the 10⁶-line fling; part L4) | §4 (T26-060 to T26-069), §5.6 | `unit:log-viewport`; `unit:log-scroll-input`; `e2e:log-fling`; `bench:log-scroll` |
+| [PRF-020](../product/09-performance-contract.md#prf-020--10⁶-log-lines-scrollable), [PRF-001](../product/09-performance-contract.md#prf-001--frame-rate-during-interaction), [PRF-003](../product/09-performance-contract.md#prf-003--input-to-photon), [PRF-005](../product/09-performance-contract.md#prf-005--no-main-thread-long-tasks-during-interaction) (part L4) | §4 (T26-066, T26-069), §7 | `bench:log-scroll`; `e2e:log-fling` |
+| [VL-016](../product/08-visual-language.md#vl-016--reduced-motion) (part L4: glides) | §4 (T26-062, T26-064) | `unit:log-scroll-input` |
 
 ## 4. Design
 
@@ -141,7 +165,7 @@ does no per-row work for held rows.
 **MUST** — A primary press on the strip outside the viewport box jumps so the row under the pointer
 (`rowAtY`) is centred; a press on the box keeps the pointer's offset within it. While the pointer is
 held, the list follows it, at most one jump per animation frame; release ends the drag. A jump on the
-unfiltered list is `scrollToOrd` (a re-slice, counted as a move towards the row for loading, as
+unfiltered list is `scrollToOrd` (a position change from L4, T26-060, counted as a move towards the row for loading, as
 today); on the filtered list it is that list's `scrollToIndex`. The press counts as a pointer press
 for the anchor rule (it stops the wrap re-anchor). Wheel and touch scrolling over the strip are not
 handled.
@@ -240,7 +264,7 @@ mounted rows and the cache. A fling over 10⁶ held lines with the minimap and p
 then context around them (T26-023) when Context is not None, then dedupe (T26-021) when Dedupe is
 not Off. With no stage active the unfiltered list shows; otherwise the derived list (#288's
 `FilteredLogList`, now `DerivedLogList`) shows the result, with the bounds, footer, loading, focus
-and fade of #288. Its row bound is `DERIVED_ROWS` 100 000 shown rows (was `FILTER_ROWS`); past it
+and fade of #288. Its row bound is `DERIVED_ROWS` 100 000 shown rows (was `FILTER_ROWS`; 10⁶ from L4); past it
 the footer says "Showing the first 100,000 rows." and, without a filter, "Turn dedupe off to see
 the rest." A stage change keeps the top row's ordinal when it is still shown, else starts at the top.
 
@@ -419,6 +443,82 @@ in slices with the longest frame gap under 250 ms (recorded with the scan time),
 4 bytes per held row plus `PATTERN_MAX` × (60 × 4 bytes + the template), and sends at most one
 status call per 2 s. Switching Lines and Patterns rebuilds neither list.
 
+#### T26-060 — One position over the shown list
+**MUST** — The unfiltered and the derived lists each hold a **position** `{index, offset}`: the
+shown row at the viewport's top and the pixels of it above the top (`0 ≤ offset < height`). It is
+the only scroll state: there is no slice, no `scrollTop` and no native vertical scrolling (the
+viewport is `overflow-y: hidden`; horizontal overflow of unwrapped lines stays native). Every move
+(T26-062 to T26-065, `scrollToOrd`, `scrollToIndex`) sets the position; where L1 and L2 say
+re-slice, read a position change. `DERIVED_ROWS` becomes 10⁶, and `FILTER_PX` is removed.
+`DEFAULT_VIEW`, `ViewLimits` and the `view`, `onReslice` and `onScrollWrite` props are removed.
+
+#### T26-061 — Layout
+**MUST** — From the position, `layoutRows` walks down from `index` until the rows cover the viewport
+plus `OVERSCAN` 10 rows each side, using each row's height: 24 px exact, or for wrapped,
+prettified or open rows the measured height, else the estimate (as today). A pool of row elements,
+keyed by slot (`index mod pool`), shows those rows; the row layer is placed by one
+`transform: translateY(−offset − above)` and each row's `top` through CSSOM (T08-023). A height
+change of a row at or above the top changes no shown pixel; below it, the rows below move.
+Measuring is by `ResizeObserver` on mounted rows only.
+
+#### T26-062 — Wheel
+**MUST** — A non-passive `wheel` listener on the viewport turns `deltaY` into pixels (mode 0 as is;
+mode 1 × 24 px; mode 2 × the viewport height − 24 px) and moves the position once per animation
+frame by the sum. It calls `preventDefault` only when the list moves. At an end in that
+direction the event passes on, so the page or board scrolls, unless the list moved in the last
+`LATCH_MS` 300 ms of the same wheel sequence. Events with `ctrlKey` or a dominant `deltaX` are not
+handled. One event of more than 72 px (a mouse notch) glides over `motion.fast` with ease-out; the
+sum of a run of glides is kept, so a new notch extends the run. Under reduced motion it jumps.
+
+#### T26-063 — Touch and pen
+**MUST** — The viewport has `touch-action: pan-x pinch-zoom`; a primary touch or pen pointer
+drags the position 1:1. On release, the velocity over the last 100 ms continues as momentum
+`v(t) = v₀ · e^(−t / 325 ms)`, and stops below 0.02 px/ms, at an end, or on any press, wheel or key.
+Momentum is kept under reduced motion: it is the platform's response to the gesture, not added
+motion. A text selection drag held above or below the viewport moves the list by up to 40 rows a
+second, in proportion to the distance.
+
+#### T26-064 — Keys
+**MUST** — On the focused viewport (or a focused row), ↑ and ↓ move by 24 px (rows keep their own
+↑ ↓ focus moves, T25-005), Page Up and Page Down and Space and Shift+Space by the viewport height
+less 24 px, and Home and End go to the first and the last row. Page, Space, Home and End glide over
+`motion.fast` (transform only; none under reduced motion). Focus moving to a row outside the view
+brings it fully into view.
+
+#### T26-065 — Scrollbar
+**MUST** — With the minimap on, its strip and box (T26-001 to T26-005) are the scrollbar. With it
+off, a 12 px column at the inline end holds a 6 px track (`segment-track`, 3 px corners) and a thumb
+(`segment-thumb`, 1 px `border-control` edge, 3 px corners, at least 24 px). Both map the **row
+fraction** `(index + offset / height) / n`, as the minimap maps rows, so unknown heights never move
+the thumb. A drag sets the position from the pointer at most once per frame; a press on the track
+moves one viewport towards the pointer. The column is `aria-hidden` (the keys are the accessible
+form). In forced colours the thumb is `CanvasText`.
+
+#### T26-066 — Ends, loading and momentum
+**MUST** — The position is clamped so the last row (the tail sentinel) ends at the viewport's
+bottom, and the first starts at its top. Loading near the ends is as today, read from the
+position's rows, and the reader's direction from the sign of each move. A page appended while a
+fling or a glide runs extends the list under it: the motion continues and stops only at an end.
+Eviction at the head lowers `index` by the evicted rows, so nothing on screen moves.
+
+#### T26-067 — Anchoring
+**MUST** — The anchor is the position itself, as an ordinal and offset: a wrap, prettify, tree or
+stage change keeps the top row's ordinal and offset when it is still shown (else T26-020's rule),
+with no re-apply loop. `scrollToOrd(ord)` and `scrollToIndex(i)` set `{i, 0}`, clamped.
+
+#### T26-068 — Screen readers
+**MUST** — The region, `list` and `listitem` roles, `aria-posinset` and `aria-setsize` stay as
+today; only pooled rows are in the tree. The region's arrow, Page, Home and End keys are T26-064's,
+so they scroll as natively before.
+
+#### T26-069 — Budget
+**MUST** — While moving, a frame runs the layout and the pool update in at most 4 ms of script on
+(b), with no forced layout but the measuring of new wrapped rows; a fling at 250 rows a frame
+keeps it. A sweep over 10⁶ held rows (wheel flings from 1 000 rows before ordinals 200 000,
+400 000, 600 000 and 800 000, and a thumb drag from the first row to the last in 3 s) meets the
+`bench:log-scroll` criteria, with no **stall** (a frame during input in which the position does
+not move while the list could). The loop runs only while something moves.
+
 ## 5. Interfaces
 
 ### 5.1 Buffer and minimap (`logs/logBuffer.ts`, `logs/minimap.ts`)
@@ -516,7 +616,7 @@ export class DedupeIndex {
   readonly hidden: number;                  // input lines folded away
   readonly version: number;
 }
-export const DERIVED_ROWS = 100_000, CONTEXT_CHOICES = [0, 2, 5, 10] as const;
+export const DERIVED_ROWS = 100_000 /* 1_000_000 from L4 */, CONTEXT_CHOICES = [0, 2, 5, 10] as const;
 // LogStreamProps: readonly dedupe?: DedupeMode (default 'off'); readonly onDedupeChange?: (m: DedupeMode) => void;
 // MinimapSource gains sequenceSource(b: LogBuffer, s: ShownSequence) with prefix sums of countAt.
 ```
@@ -561,6 +661,30 @@ export const SPARK_BINS = 60, PATTERN_MAX = 10_000, STATUS_BATCH = 200, NEW_VERI
 The JSON answer is the `log_patterns/1` columns ([T04](T04-wire-format-and-data-plane.md)) that L3
 uses: `level`, `baseline_total` and the GONE and ↑↓ statuses stay out until a design shows them.
 
+### 5.6 Position and input (`logs/viewport.ts`, `logs/useLogScroll.ts`, `logs/LogScrollbar.tsx`)
+
+```ts
+export interface ScrollPos { readonly index: number; readonly offset: number }
+export interface RowHeights { readonly length: number; heightAt(i: number): number }  // rows; i = length: the sentinel
+export function movePos(p: ScrollPos, dy: number, h: RowHeights, viewportPx: number):
+  { pos: ScrollPos; moved: number };                                     // clamped (T26-066)
+export function layoutRows(p: ScrollPos, viewportPx: number, h: RowHeights):
+  { first: number; end: number; tops: Float64Array; above: number };     // with OVERSCAN
+export function fractionOf(p: ScrollPos, h: RowHeights): number;          // row fraction
+export function posAtFraction(f: number, h: RowHeights, viewportPx: number): ScrollPos;
+export function shiftForEviction(p: ScrollPos, removedBefore: number): ScrollPos;
+export class Momentum {                                                    // T26-063
+  constructor(v0PxPerMs: number);
+  step(dtMs: number): number;                                              // px this step; 0 when done
+  readonly done: boolean;
+}
+export function wheelPixels(e: Pick<WheelEvent, 'deltaY' | 'deltaMode'>, viewportPx: number): number;
+export const OVERSCAN = 10, LATCH_MS = 300, MOMENTUM_TAU_MS = 325, MOMENTUM_MIN = 0.02,
+  WHEEL_GLIDE_PX = 72, SCROLLBAR_PX = 12, THUMB_MIN_PX = 24;
+// useLogScroll(viewport, heights, onMove): the wheel, pointer and key wiring, one rAF loop while moving.
+// LogStreamHandle and the derived list's handle keep scrollToOrd and scrollToIndex.
+```
+
 ## 6. Data & storage
 
 No Postgres change: the options live in the board spec document. The client holds per held page
@@ -581,6 +705,8 @@ No Postgres change: the options live in the board spec document. The client hold
 | Patterns route, server source | 2 upstream calls in parallel + ≤ 10 counts; the fold O(samples) | `unit:logql-patterns-route` |
 | Loaded source over 10⁶ held lines | longest frame gap < 250 ms while scanning (recorded with the scan time); ≤ 1 status call per 2 s | `e2e:log-patterns` |
 | `templateOf` | ≤ 2 µs per 200-byte line on (b) | `unit:log-templates` (reported) |
+| A frame while moving (L4) | ≤ 4 ms script on (b) at 250 rows a frame; no forced layout but new wrapped rows | `bench:log-scroll` (annotation) |
+| Sweep over 10⁶ held rows | `bench:log-scroll` lab criteria; 0 stalls (always) | `bench:log-scroll`; `e2e:log-fling` |
 
 ## 8. Security, tenancy & RBAC
 
@@ -607,6 +733,10 @@ and its upstream calls take the tenant's slots and deadline (T06-010).
 | A browser template differs from PulsusDB's | it reads as absent; verification by fragment turns the first 10 back to seen |
 | Status call fails | no badges; "Could not check the baseline." + Retry |
 | Over `PATTERN_MAX` templates | later templates count in Other |
+| A wheel at the list's end | passes on to the page, unless the list moved in the last 300 ms |
+| Rows above the top measure taller | nothing on screen moves (T26-061) |
+| Momentum reaches the tail while a page loads | stops at the sentinel; a page that lands first carries it on |
+| `ResizeObserver` absent | rows keep their estimates; the anchor holds |
 
 ## 10. Testing
 
@@ -673,6 +803,24 @@ Written first in each issue (§11); all fail today: nothing is built. **Fixture 
 | 10⁶ loaded | harness, 10⁶ held, a query with a pipeline | the scan's longest frame gap < 250 ms (recorded); status calls ≥ 2 s apart; NEW on templates the fake's baseline lacks | `e2e:log-patterns` |
 | look | harness page `log-patterns` (NEW rows, sparklines, the summary) | dark, light, forced colours | `golden:log-stream` |
 
+L4, over fixed 24 px rows unless said, viewport 240 px:
+
+| Test | Setup | Expected | Gate |
+|---|---|---|---|
+| move | n 1 000, `{0, 0}` | `+100` → `{4, 4}`; then `−10` → `{3, 18}`; `−1 000` → `{0, 0}`, `moved` −90; n 10 + sentinel 40 px: the end is `{1, 16}` | `unit:log-viewport` |
+| variable rows | heights 24, 100, 24 … | `+50` from `{0, 0}` → `{1, 26}`; row 0 measured 48 keeps `{1, 26}` | `unit:log-viewport` |
+| fraction | n 10⁶ | `posAtFraction(fractionOf(p))` = p for 1 000 seeded p; `fractionOf({500 000, 12})` 0.5000005 | `unit:log-viewport` |
+| eviction | `{250 000, 7}`, 1 000 rows evicted before | `{249 000, 7}` | `unit:log-viewport` |
+| momentum | `v₀` 1 px/ms | 310 ± 1 px after 1 s; done below 0.02 px/ms, total 318 ± 1 px | `unit:log-viewport` |
+| wheel | jsdom `LogStream`, 10⁶ rows | `deltaY` 30, 3, 1 in modes 0, 1, 2 → 30, 72, 216 px; three events in a frame → one move; at the top `−30` not prevented; after a move within 300 ms prevented; `ctrlKey` and dominant `deltaX` not prevented; a 100 px event glides, instant under reduced motion | `unit:log-scroll-input` |
+| touch and keys | pointer sequence 300 px in 100 ms, release | momentum carries on, a press stops it; Page Down moves 216 px (glide, instant under reduced motion), End shows the last row, ↓ on a row keeps row focus | `unit:log-scroll-input` |
+| no slice | jsdom, 10⁶ rows | no `scrollTop` write ever; a filter of 300 000 matches shows all of them (`DERIVED_ROWS` 10⁶) | `unit:log-stream` |
+| fling across | harness, 10⁶ held, every browser | wheel flings from ordinals 199 000, 399 000, 599 000, 799 000 travel the gesture's distance ± 2 % with 0 stalls; a thumb drag first → last row in 3 s ends on the last row; the top row's ordinal and offset survive head eviction (fixed and wrapped) | `e2e:log-fling` |
+| chaining | board with a Logs panel at its last row | a wheel down scrolls the board | `e2e:log-fling` |
+| touch fling | Chromium, CDP touch gesture at 20 000 px/s | the list moves for ≥ 500 ms after the last touch | `e2e:log-fling` |
+| sweep | `bench:log-scroll` phase sweep | lab: fling median ≤ 1 vsync, `EventLatency` median ≤ 1 and p99 ≤ 2 vsyncs, no task over 16 ms; always: 0 stalls | `bench:log-scroll` |
+| look | harness page `log-scrollbar` (minimap off, thumb mid-way) | dark, light, forced colours | `golden:log-stream` |
+
 ## 11. Rollout
 
 Part L1 implementation issues, filed with this design (labels `area:signals`):
@@ -698,6 +846,14 @@ Part L3 implementation issues, filed with this design (labels `area:signals`):
 | #376 (L3-I2) — Patterns view with sparklines and the NEW badge | `queryPatterns`, `PatternList`, the Show, Baseline and Sort controls, `view=`/`baseline=`, the log-patterns board spec version, the editor fields; harness `log-patterns`; `docs/client/logs.md`, `docs/user/explore-logs.md`, `docs/user/boards.md` | #375 | T26-040, T26-041, T26-045–T26-051 |
 | #377 (L3-I3) — Patterns of loaded lines for queries with a pipeline | `templateOf`, `PatternIndex`, status calls; `docs/client/logs.md` | #376 | T26-043, T26-044, T26-052 |
 
+Part L4 implementation issues, filed with this design (labels `area:signals`). #136's lab run reads
+the sweep; if DOM rows still miss PRF-001 there, #69 replaces the row painter and keeps §5.6.
+
+| Issue | Scope | Depends on | Covers |
+|---|---|---|---|
+| #379 (L4-I1) — The log list owns its scroll position | §5.6, the pool and layout, wheel, touch, keys, the scrollbar, `LogStream` and `DerivedLogList` on it, slices and `DEFAULT_VIEW` removed, `DERIVED_ROWS` 10⁶; harness page `log-scrollbar`; `e2e:log-stream` moved to positions; `docs/client/logs.md` (Q-B1 removed) | — | T26-060–068 |
+| #380 (L4-I2) — `bench:log-scroll` sweep across the old slice ends | the sweep phase, stall count and frame-script annotation; `docs/development/build-and-ci.md` | #379 | T26-069 |
+
 ## 12. Alternatives considered
 
 | Alternative | Why not |
@@ -713,6 +869,9 @@ Part L3 implementation issues, filed with this design (labels `area:signals`):
 | Selector patterns beside a pipelined stream | counts that disagree with the lines shown |
 | Baseline lines fetched to the browser | up to 10⁶ lines read to prove an absence |
 | An online clusterer in the browser | its templates could never match PulsusDB's, so NEW would be a guess |
+| A scaled native extent (thumb px × k) | wheel steps grow with n and the thumb drifts from the rows |
+| Re-slicing during a fling | the `scrollTop` write ends the platform's fling in every engine |
+| Waiting for GPU text (#69) | the stop is the extent, not the paint |
 
 ## 13. Open questions
 
@@ -723,7 +882,10 @@ the same level; Numbers folds ASCII digit runs; Signature drops letters and digi
 lines match; context is counted in rows, not time, and offered as 2, 5 or 10. And (#225): the
 baseline is the same-length window 7 days earlier by default, with the previous window and 1 day
 earlier offered; NEW is the only change mark; patterns are keyed by template alone; the care order is
-NEW first, then count; a row has no action until SRF-034's filter and exclude.
+NEW first, then count; a row has no action until SRF-034's filter and exclude. And (#228): the
+list's own position replaces native vertical scrolling for every log list; touch momentum stays
+under reduced motion while glides do not; a wheel at an end chains to the page; the minimap is the
+scrollbar when on.
 
 ## 14. Change log
 
@@ -732,3 +894,4 @@ NEW first, then count; a row has no action until SRF-034's filter and exclude.
 | 1.0-rc | 2026-11-29 | #226: part L1, the minimap, JSON and logfmt tree, prettify (T26-001 to T26-011) |
 | 1.1-rc | 2026-11-29 | #227: part L2, the shown-list pipeline, dedupe, context lines (T26-020 to T26-027); the minimap over derived rows |
 | 1.2-rc | 2026-11-29 | #225: part L3, log patterns with sparklines, counts and the NEW badge, the patterns route and the loaded source (T26-040 to T26-052) |
+| 1.3-rc | 2026-11-29 | #228: part L4, the list's own scroll position, wheel, touch, keys and scrollbar input, no slices, `DERIVED_ROWS` 10⁶ (T26-060 to T26-069) |
