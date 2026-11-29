@@ -17,9 +17,16 @@ export interface LogsParams {
   readonly dir: 'backward' | 'forward';
   /** `wrap=on` in the URL; absent or any other value = off. */
   readonly wrap: boolean;
+  /** `minimap=off` in the URL; absent or any other value = on (T26-010). */
+  readonly minimap: boolean;
 }
 
-export const DEFAULT_LOGS: LogsParams = Object.freeze({ q: '', dir: 'backward', wrap: false });
+export const DEFAULT_LOGS: LogsParams = Object.freeze({
+  q: '',
+  dir: 'backward',
+  wrap: false,
+  minimap: true,
+});
 
 const LOGS_KEYS: readonly string[] = ['q', 'dir', 'wrap'];
 
@@ -30,6 +37,7 @@ export function readLogsParams(rest: readonly SearchParamPair[]): LogsParams {
     q: first('q') ?? DEFAULT_LOGS.q,
     dir: first('dir') === 'forward' ? 'forward' : 'backward',
     wrap: first('wrap') === 'on',
+    minimap: true,
   };
 }
 

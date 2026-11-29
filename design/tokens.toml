@@ -294,6 +294,11 @@ log-row = 24
 log-sentinel = 40
 log-level-bar = 3
 log-tag = 16
+# The log minimap (T26-001, T26-005): its column at the list's inline end, the track (also the
+# longest bar) and the viewport box's least height.
+log-minimap = 24
+log-minimap-track = 12
+log-minimap-box-min = 4
 # The Log lines card of Explore › Logs (#66 Part C): the list's height.
 log-stream = 560
 # The Inspector (T25 §4.4): the sheet's width, its collapsed tab and its inset from the content.

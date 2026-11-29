@@ -248,6 +248,9 @@ pub mod size {
     pub const LIST_CHIP: f32 = 20.0;
     pub const LIST_ROW: f32 = 36.0;
     pub const LOG_LEVEL_BAR: f32 = 3.0;
+    pub const LOG_MINIMAP: f32 = 24.0;
+    pub const LOG_MINIMAP_BOX_MIN: f32 = 4.0;
+    pub const LOG_MINIMAP_TRACK: f32 = 12.0;
     pub const LOG_ROW: f32 = 24.0;
     pub const LOG_SENTINEL: f32 = 40.0;
     pub const LOG_STREAM: f32 = 560.0;

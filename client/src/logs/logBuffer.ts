@@ -287,6 +287,16 @@ export class LogBuffer {
     return p === null ? null : (p.frame.lines[ord - p.firstOrd] ?? null);
   }
 
+  /** Errors (level `error` or `critical`) among the held rows [from, to) (T26-002). */
+  errorsIn(_from: number, _to: number): number {
+    return 0;
+  }
+
+  /** The first error ordinal ≥ `from` (dir 1) or the last ≤ `from` (dir −1); null when none. */
+  nextError(_from: number, _dir: 1 | -1): number | null {
+    return null;
+  }
+
   /** `wrapLines` of a held row without making a row object; 1 outside the held range. */
   wrapLinesAt(ord: number, perLine: number): number {
     const p = this.pageOf(ord);

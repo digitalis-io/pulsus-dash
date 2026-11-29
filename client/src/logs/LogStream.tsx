@@ -98,6 +98,10 @@ export interface LogStreamProps {
   /** `tag` (default): the level tag in the gutter; `none`: no tag, the level read only (#298). */
   readonly level?: 'tag' | 'none';
   readonly onWrapChange: (wrap: boolean) => void;
+  /** The minimap column (T26-001); default true. */
+  readonly minimap?: boolean;
+  /** The Display menu's Minimap item (T26-010); absent: no Minimap item. */
+  readonly onMinimapChange?: (on: boolean) => void;
   /** The order control shows `pager.input.direction`. */
   readonly onDirectionChange: (d: 'backward' | 'forward') => void;
   /** Drift's "Run again": the caller makes a new pager. */

@@ -277,7 +277,7 @@ function pivots(req: InspectRequest, env: InspectorEnv): Pivot[] {
       to: absolute(w.toMs),
       refresh: 'off' as const,
     };
-    const rest = writeLogsParams([], { q: sel.q, dir: 'backward', wrap: false });
+    const rest = writeLogsParams([], { q: sel.q, dir: 'backward', wrap: false, minimap: true });
     const context = [carried(sel.notCarried.length > 0)];
     if (sel.notCarried.length > 0) {
       context.push(t('inspector.context.logs', { keys: sel.notCarried.join(', ') }));
