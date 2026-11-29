@@ -12,6 +12,7 @@ import { mergeRuns, type RunPart } from './mergeRuns';
 import {
   isMultiQuery,
   MAX_PANEL_QUERIES,
+  panelQueries,
   refRuns,
   savedRunTexts,
   type QueryRef,
@@ -30,6 +31,11 @@ export interface PanelRuns {
   readonly run: PanelRun;
   /** Each ref's own run, in the panel's order. */
   readonly refs: readonly { readonly ref: QueryRef; readonly run: PanelRun }[];
+  /**
+   * The first data ref's own run (not an expression): its `expanded` is what Open in Explore and
+   * the Inspector's origin show, beside `primaryQuery`'s language.
+   */
+  readonly primary: PanelRun;
 }
 
 /** The slot panel of `r`: the panel with `r`'s query alone (a one-query panel is itself). */
@@ -89,13 +95,15 @@ export function usePanelRuns(a: PanelRunsInput): PanelRuns {
       const run = slots[i] ?? s0;
       return { ref: r.ref, run: r.refused === null ? run : refusedRun(run, r) };
     });
-    if (!multi) return { run: list[0]?.run ?? s0, refs: list };
+    const dataIndex = panelQueries(panel).findIndex((q) => q.lang !== 'expression');
+    const primary = list[Math.max(0, dataIndex)]?.run ?? s0;
+    if (!multi) return { run: list[0]?.run ?? s0, refs: list, primary };
     const parts: RunPart[] = refs.map((r, i) => ({
       ref: r.ref,
       legendFormat: r.legendFormat,
       run: list[i]?.run ?? s0,
       blank: r.refused === null && r.text.trim() === '',
     }));
-    return { run: mergeRuns(parts, legend), refs: list };
-  }, [s0, s1, s2, s3, refs, multi, legend]);
+    return { run: mergeRuns(parts, legend), refs: list, primary };
+  }, [s0, s1, s2, s3, refs, multi, legend, panel]);
 }

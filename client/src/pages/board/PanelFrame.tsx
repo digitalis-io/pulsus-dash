@@ -775,7 +775,7 @@ const DataPanelFrame = forwardRef<
   useEffect(() => {
     if (widthPx !== null) widths.set(panel.id, widthPx);
   }, [widths, panel.id, widthPx]);
-  const { run } = usePanelRuns({
+  const { run, primary } = usePanelRuns({
     tenant,
     panel,
     ...(runTexts === undefined ? {} : { texts: runTexts }),
@@ -799,10 +799,11 @@ const DataPanelFrame = forwardRef<
   const health = panelHealth(view);
   useReportHealth(panel.id, health === 'failing');
   const g = panel.grid;
-  const explore = exploreHref(tenant, panel, search, run.expanded);
+  // The first data ref's text (#204): never an expression listed before it.
+  const explore = exploreHref(tenant, panel, search, primary.expanded);
   // The Inspector's origin (T25 §5), memoised on its fields so the chart's props stay stable.
   const lang = primaryQuery(panel).lang;
-  const expanded = run.expanded;
+  const expanded = primary.expanded;
   const originUnit =
     view.kind === 'frame' ? view.spec.unit : view.kind === 'geomap' ? geo.unit : null;
   const origin = useMemo<Omit<InspectOrigin, 'window'>>(
