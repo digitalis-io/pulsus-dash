@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/labelfilter"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/vars"
 )
 
@@ -47,6 +48,8 @@ type Inputs struct {
 	StepMs int64 // the grid step
 	// RangeMs is the request window, to − from, for $__range, $__range_s and $__range_ms; 0 = none.
 	RangeMs int64
+	// Filters are the label filters (#193): every stream selector gains each as an equality matcher.
+	Filters []labelfilter.Filter
 }
 
 // Planned is a plan: the text sent to PulsusDB and what the client reads of it.
@@ -56,8 +59,10 @@ type Planned struct {
 	StepMs          int64
 	// Class is Classify(Query), its spans on the planned text: the authoritative classification
 	// (plan #116 §3.2).
-	Class   Class
-	sub, rw []segment
+	Class Class
+	// sub maps Expanded to the raw text, flt the filtered text to Expanded (nil: no filters, the
+	// identity) and rw the sent text to the filtered text.
+	sub, flt, rw []segment
 }
 
 // PlannedWire is the wire form of a plan (OpenAPI LogqlPlannedQuery).
@@ -74,11 +79,18 @@ func (p Planned) Wire() PlannedWire {
 }
 
 // ToSource maps a byte offset of the sent text to the raw text (plan #116 §4.2): none inside the
-// volume prefix or suffix (its first byte included), or out of range.
+// volume prefix or suffix (its first byte included), or out of range; a byte of an inserted label
+// filter maps to its insertion point (#193).
 func (p Planned) ToSource(sentByte int) (rawByte int, ok bool) {
 	e, ok := at(p.rw, len(p.Query), sentByte)
 	if !ok {
 		return 0, false
+	}
+	if p.flt != nil {
+		last := p.flt[len(p.flt)-1]
+		if e, ok = at(p.flt, last.sentFrom+last.sentLen, e); !ok {
+			return 0, false
+		}
 	}
 	return at(p.sub, len(p.Expanded), e)
 }
@@ -184,7 +196,13 @@ func checkInputs(in Inputs) *PlanError {
 	if len(in.Query) == 0 || len(in.Query) > MaxRawBytes {
 		return inputError("/query", "field.range", "query must be 1 to 131072 bytes")
 	}
-	return checkVars(in.Vars)
+	if e := checkVars(in.Vars); e != nil {
+		return e
+	}
+	if p := labelfilter.Check(in.Filters); p != nil {
+		return filterError(p)
+	}
+	return nil
 }
 
 // CheckVars is rows 3–5 of §3.1 alone: the count, the names and the values of vs (the value
@@ -325,15 +343,27 @@ func (p *Prepared) Plan(stepMs int64) (Planned, *PlanError) {
 	}
 	sub := substitute(p.in.Query, p.in.Vars, macrosAt(stepMs, p.in.RangeMs), true, scanOptions{})
 	expanded := sub.text
-	out := Planned{Query: expanded, Expanded: expanded, StepMs: stepMs, sub: sub.segs,
-		rw: []segment{{sentFrom: 0, sentLen: len(expanded), rawFrom: 0, rawLen: len(expanded), kind: segCopy}}}
+	// The label filters (#193) go on every stream selector before the volume template; Expanded
+	// stays the substituted text.
+	filtered, flt := expanded, []segment(nil)
+	if len(p.in.Filters) > 0 {
+		text, segs, capped := applyFilters(expanded, p.in.Filters)
+		if capped {
+			return Planned{}, processingCap()
+		}
+		if len(segs) > 0 {
+			filtered, flt = text, segs
+		}
+	}
+	out := Planned{Query: filtered, Expanded: expanded, StepMs: stepMs, sub: sub.segs, flt: flt,
+		rw: []segment{{sentFrom: 0, sentLen: len(filtered), rawFrom: 0, rawLen: len(filtered), kind: segCopy}}}
 	if p.in.Kind == KindVolume {
 		suffix := volumeSuffix(stepMs)
-		out.Query = volumePrefix + expanded + suffix
+		out.Query = volumePrefix + filtered + suffix
 		out.rw = []segment{
 			{sentFrom: 0, sentLen: len(volumePrefix), kind: segAdded},
-			{sentFrom: len(volumePrefix), sentLen: len(expanded), rawFrom: 0, rawLen: len(expanded), kind: segCopy},
-			{sentFrom: len(volumePrefix) + len(expanded), sentLen: len(suffix), kind: segAdded},
+			{sentFrom: len(volumePrefix), sentLen: len(filtered), rawFrom: 0, rawLen: len(filtered), kind: segCopy},
+			{sentFrom: len(volumePrefix) + len(filtered), sentLen: len(suffix), kind: segAdded},
 		}
 	}
 	// Row 9b on the final text, in defence: macros and the template add no '#', so after Prepare

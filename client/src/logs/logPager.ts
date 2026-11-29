@@ -7,7 +7,7 @@
  * is bumped and the listeners are called.
  */
 import type { Api } from '../api/Api';
-import { ApiError, type LogsRequest, type VarValue } from '../api/types';
+import { ApiError, type LabelFilter, type LogsRequest, type VarValue } from '../api/types';
 import type { Completeness, LogqlPlannedQuery, LogsResult } from '../data/decode';
 import { LogBuffer, type AcceptOutcome, type BufferCaps, type OrdRange } from './logBuffer';
 
@@ -19,6 +19,8 @@ export interface LogPagerInput {
   /** The raw text (ADR-0021 §2): never substituted or planned here. */
   readonly query: string;
   readonly vars?: Readonly<Record<string, VarValue>>;
+  /** The label filters (#193); absent or [] = none. */
+  readonly filters?: readonly LabelFilter[];
   readonly fromMs: number;
   readonly toMs: number;
   readonly widthPx: number;
@@ -77,6 +79,10 @@ export function logPagerKey(input: LogPagerInput): string {
     input.direction,
     input.limit ?? PAGE_LIMIT,
     input.timeoutMs ?? null,
+    // The filters only when given, so an unfiltered key is unchanged (#193).
+    ...(input.filters === undefined || input.filters.length === 0
+      ? []
+      : [input.filters.map((f) => [f.key, f.value])]),
   ]);
 }
 
@@ -236,6 +242,7 @@ export class LogPager {
       ...(cursor === null ? {} : { cursor }),
       ...(i.timeoutMs === undefined ? {} : { timeoutMs: i.timeoutMs }),
       ...(i.vars === undefined ? {} : { vars: i.vars }),
+      ...(i.filters === undefined || i.filters.length === 0 ? {} : { filters: i.filters }),
     };
   }
 

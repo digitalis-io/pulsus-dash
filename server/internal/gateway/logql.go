@@ -11,6 +11,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/keyhash"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb"
+	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/labelfilter"
 	logplan "github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/logs"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/vars"
 )
@@ -29,6 +30,8 @@ type logCommon struct {
 	WidthPx   *int64   `json:"width_px"`
 	TimeoutMs *int64   `json:"timeout_ms"`
 	Vars      vars.Map `json:"vars"`
+	// Filters are the label filters (#193), checked by the planner.
+	Filters []labelfilter.Filter `json:"filters"`
 }
 
 // rawQuery is readBody's UTF-8 pointer: bad bytes in the query are /query, else /vars.
@@ -50,6 +53,7 @@ type logWindow struct {
 	tenant   string
 	query    string
 	vars     vars.Map
+	filters  []labelfilter.Filter
 	from, to int64
 	grid     pulsusdb.Grid
 	timeout  time.Duration
@@ -76,7 +80,7 @@ func (q *dataRoutes) readLogWindow(w http.ResponseWriter, r *http.Request, dst a
 		writeReqError(w, e)
 		return logWindow{}, false
 	}
-	lw := logWindow{tenant: tenant, query: *c.Query, vars: c.Vars, from: *c.From, to: *c.To}
+	lw := logWindow{tenant: tenant, query: *c.Query, vars: c.Vars, filters: c.Filters, from: *c.From, to: *c.To}
 	timeout, te := timeoutOf(c.TimeoutMs)
 	wpx := *c.WidthPx
 	if e := firstError(rangeIf(lw.from < 0, "/from", "from must be at least 0"), toBeyond(lw.to),
@@ -101,7 +105,7 @@ func (q *dataRoutes) readLogWindow(w http.ResponseWriter, r *http.Request, dst a
 // planLogWindow is steps 3–6 of plan #116 §4.4 for lw: the plan, or false once the refusal is written.
 func (q *dataRoutes) planLogWindow(w http.ResponseWriter, r *http.Request, lw logWindow, kind logplan.Kind) (logplan.Planned, bool) {
 	planned, e := q.logPlanFor(r.Context(), logplan.Inputs{Query: lw.query, Vars: lw.vars, Kind: kind, StepMs: lw.grid.Step,
-		RangeMs: lw.to - lw.from})
+		RangeMs: lw.to - lw.from, Filters: lw.filters})
 	if e != nil {
 		writeReqError(w, e)
 		return logplan.Planned{}, false

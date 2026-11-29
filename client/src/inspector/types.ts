@@ -124,6 +124,8 @@ export interface Pivot {
   readonly notCarried: readonly string[];
   /** The Context lines under an enabled chip (T25-010); [] for a disabled one. */
   readonly context: readonly string[];
+  /** A Label filter chip's pair (T25 §4.3, #193); absent on every other chip. */
+  readonly filter?: BoardFilter;
 }
 
 export interface PivotContext {

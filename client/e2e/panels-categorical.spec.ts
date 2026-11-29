@@ -298,13 +298,13 @@ test.describe('panels-categorical (fake)', () => {
     const s = new URL(href, 'http://x').searchParams;
     expect(s.get('q')).toBe('bars_by_version');
     expect(s.get('vis')).toBe('barchart');
-    await expect(aside.locator('[data-pivot="labelFilter"]')).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    );
-    await expect(aside.locator('[data-section="pivots"]')).toContainText(
-      'Filtering Explore by a label arrives with label filters',
-    );
+    // T22 §4.3: the label pair is T25's Label filter chip, Explore with f=version=2.31 (#193).
+    const chip = aside.locator('a[data-pivot="labelFilter"]');
+    await expect(chip).toHaveCount(1);
+    await expect(chip).toContainText('version=2.31');
+    const f = new URL((await chip.getAttribute('href')) ?? '', 'http://x').searchParams;
+    expect(f.getAll('f')).toEqual(['version=2.31']);
+    expect(f.get('q')).toBe('bars_by_version');
   });
 
   // The ghost probe needs a whole device pixel of a 1 CSS px stroke at a fractional x: 2× scale.

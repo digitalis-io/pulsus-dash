@@ -827,6 +827,29 @@ describe('HttpApi planning (plan #112 A.7, A.11)', () => {
     expect(await b.requests[0]?.text()).toBe('{"query":"x_total","from":1,"to":2,"width_px":1200}');
   });
 
+  it('H1b: the bodies carry filters as {name, value} when given (#193)', async () => {
+    const f = [{ key: 'env', value: 'prod' }];
+    const { api: a, requests } = api(() => Promise.resolve(json(200, counterRaw)));
+    await a.queryRange('demo', { query: 'x_total', fromMs: 1, toMs: 2, widthPx: 1200, filters: f });
+    expect(await requests[0]?.text()).toBe(
+      '{"query":"x_total","from":1,"to":2,"width_px":1200,"filters":[{"name":"env","value":"prod"}]}',
+    );
+    const b = api(() => Promise.resolve(json(200, gaugeRaw)));
+    await b.api.queryInstant('demo', { query: 'q', atMs: 5, filters: f });
+    expect(await b.requests[0]?.text()).toBe(
+      '{"query":"q","at":5,"filters":[{"name":"env","value":"prod"}]}',
+    );
+    const c = api(() => Promise.resolve(json(200, counterRaw)));
+    await c.api.queryRange('demo', {
+      query: 'x_total',
+      fromMs: 1,
+      toMs: 2,
+      widthPx: 1200,
+      filters: [],
+    });
+    expect(await c.requests[0]?.text()).toBe('{"query":"x_total","from":1,"to":2,"width_px":1200}');
+  });
+
   it('H2: the instant body carries step_ms', async () => {
     const { api: a, requests } = api(() => Promise.resolve(json(200, gaugeRaw)));
     await a.queryInstant('demo', { query: 'q', atMs: 5, stepMs: 15000 });

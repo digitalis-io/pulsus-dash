@@ -52,3 +52,21 @@ describe('exploreHref', () => {
     expect(exploreHref('demo', panel, ABS, expanded)).toBe(href);
   });
 });
+
+// #193: Explore applies the board's label filters, so the link carries `f=` in URL order, before q.
+describe('exploreHref with filters', () => {
+  const F = [
+    { key: 'env', value: 'prod' },
+    { key: 'job', value: 'shop/web' },
+  ];
+  it('L10: f= pairs, encoded, before q', () => {
+    expect(exploreHref('demo', p('up', 'bars'), ABS, 'up', F)).toBe(
+      `/t/demo/explore/metrics?${Q}&f=env%3Dprod&f=job%3Dshop%2Fweb&q=up&vis=bars`,
+    );
+  });
+  it('L11: a LogQL panel carries them too', () => {
+    expect(exploreHref('demo', p('{a="1"}', 'auto', 'logql'), ABS, '{a="1"}', F.slice(0, 1))).toBe(
+      `/t/demo/explore/logs?${Q}&f=env%3Dprod&q=%7Ba%3D%221%22%7D`,
+    );
+  });
+});

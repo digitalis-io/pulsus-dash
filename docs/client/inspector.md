@@ -29,7 +29,7 @@ covers the code in `client/src/inspector/` and its wiring; the design is
 | Prop | Board | Explore |
 |---|---|---|
 | `surface` | `'board'` | `'explore'` |
-| `filters` | the board's `f=` filters, in URL order | `[]` (Explore applies none until I3) |
+| `filters` | the board's `f=` filters, in URL order | Explore's own `f=` filters, which it applies (#193) |
 | `originKey(panelId)` | JSON of the panel's `[query, vis]`, or null when the panel is gone | the page's `q` |
 | `onEditQuery(origin)` | opens the panel editor for `origin.panelId` | focuses the query editor |
 
@@ -219,17 +219,18 @@ own Esc in `ChartFrame` and the engine.
 
 ## Pivots and their Context (T25-009, T25-010)
 
-The chips, in order: Explore (boards only), Logs ±1 min, Traces, Profiles, Entity, Label filter.
+The chips, in order: Explore (boards only), Logs ±1 min, Traces, Profiles, Entity, Label filter
+(one chip per label pair, #193).
 An enabled chip is a link: a plain or Shift click navigates in place; ⌘ or Ctrl and the middle
 button open a new tab (INT-036 interim). A disabled chip stays focusable, dashed, described by its
 reason, which is also listed under the chips.
 
 | Chip | Available when | Goes to |
 |---|---|---|
-| Explore | the board panel has run (`origin.query`) | `exploreHrefFor(tenant, lang, vis, search, text)`: the panel's expanded query, with the Context's time and refresh; no `f=` |
+| Explore | the board panel has run (`origin.query`) | `exploreHrefFor(tenant, lang, vis, search, text, filters)`: the panel's expanded query, with the Context's time and refresh and the board's `f=` in URL order, which Explore applies (#193) |
 | Logs ±1 min | the logs selector has a matcher | Explore › Logs at the target's instant ± 1 min (a bucket: its column ± 1 min; no instant: the origin window), refresh off, `q` the selector |
 | Traces, Profiles, Entity | never in I1 | — |
-| Label filter | from I3 | — |
+| Label filter | the origin has a query and the target a label pair to add | one chip per label pair, in the Labels order (`job=shop/checkout`): Explore on the origin's query with the Context's filters and `f=<k>=<v>` added, replacing a filter with the same key (#193; on Explore, Explore's own filters) |
 
 **The logs selector** is the target's identity AND the translated filters, every constraint kept:
 the identity is `service_name`, else `job` translated; a log line uses every stream label. The
@@ -238,12 +239,18 @@ empty), drops `instance`, and keeps any other key. Matchers are deduplicated, so
 value, and LogQL-escaped (`\`, `"`, LF). A filter that sets an identity key to another value stays
 too, so the destination honestly matches nothing.
 
+**Label filter chips** skip the metric name (`__name__`), a pair `f=` cannot hold (a key outside `^[A-Za-z_][A-Za-z0-9_.]{0,99}$`, an empty or over-200-character value)
+and a new key past the 20-filter limit. With no pair left the one chip is disabled, "No label to
+filter by"; without a query it is disabled, "Run the panel to open it in Explore". The enabled
+chips wrap as one group under the **Label filter** heading and one Context line; each chip shows
+`key=` muted, then the value (ellipsised past 192 px), and is named "Filter Explore by
+`key=value`".
+
 **Context lines** under each enabled chip:
 
-- `Carried: time, filters · Not carried yet: baseline` when the chip carries every active filter,
-  else `Carried: time · Not carried yet: baseline`;
-- Explore with filters: `Filters not applied in Explore yet: env, instance` (unique keys, URL
-  order);
+- `Carried: time, filters · Not carried yet: baseline` when the chip carries every active filter
+  (Explore and the Label filter chips always do), else `Carried: time · Not carried yet:
+  baseline`;
 - Logs: `Not carried to logs: instance` for each dropped filter key, and `Context filter
   job=shop/web conflicts with this target: no logs can match` per conflicting filter.
 
@@ -294,7 +301,7 @@ the content width less 24 px). It never reflows the board, so nothing re-queries
 ## Limits
 
 - Nothing is persisted and there is no API: the selection and the Inspector die with the page.
-- Traces, Profiles, Entity and Label filter are listed but disabled; Pin, Create alert and Ask AI
+- Traces, Profiles and Entity are listed but disabled; Pin, Create alert and Ask AI
   arrive with M-UI4; the dock and split views are later issues (T25 §11).
 - Members appear only for kinds that have them (state runs, marks, flames: #170, #173, #177).
 

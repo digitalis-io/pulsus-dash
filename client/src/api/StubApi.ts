@@ -80,6 +80,7 @@ import {
   type BoardSpec,
   type DataSourceStatus,
   type InstantRequest,
+  type LabelFilter,
   type LogMatchRequest,
   type LogsRequest,
   type PromMatchRequest,
@@ -250,6 +251,18 @@ const EMPTY_COMPLETENESS: Completeness = {
 };
 
 /** Three synthetic series `stub_metric{series="0|1|2"}` at the given timestamps. */
+/**
+ * The series that match every label filter (#193): the stub plans no matcher, so it keeps the
+ * series the server's equality matchers would (a missing label never equals a value).
+ */
+function matching<T extends { readonly labels: Readonly<Record<string, string>> }>(
+  series: T[],
+  filters: readonly LabelFilter[] | undefined,
+): T[] {
+  if (filters === undefined || filters.length === 0) return series;
+  return series.filter((s) => filters.every((f) => s.labels[f.key] === f.value));
+}
+
 function stubSeries(timestamps: Float64Array): SeriesFrame[] {
   return [0, 1, 2].map((j) => {
     const labels = { __name__: 'stub_metric', series: String(j) };
@@ -617,9 +630,10 @@ export class StubApi implements Api {
     return settle(() => {
       const n = (g.endMs - g.startMs) / g.stepMs + 1;
       const timestamps = Float64Array.from({ length: n }, (_, i) => g.startMs + i * g.stepMs);
-      const series = /_bucket\b/.test(planned.query)
-        ? stubBuckets(timestamps)
-        : stubSeries(timestamps);
+      const series = matching(
+        /_bucket\b/.test(planned.query) ? stubBuckets(timestamps) : stubSeries(timestamps),
+        req.filters,
+      );
       const c = completeness(warn);
       return {
         planned,
@@ -669,7 +683,7 @@ export class StubApi implements Api {
         planned,
         kind: 'series',
         resultType: 'vector',
-        series: stubSeries(Float64Array.of(req.atMs)),
+        series: matching(stubSeries(Float64Array.of(req.atMs)), req.filters),
         atMs: req.atMs,
         completeness: completeness(warn),
       };

@@ -99,7 +99,10 @@ const search = (t: Board): URLSearchParams => new URLSearchParams(t.router.state
 function inspected(title: string): string | null {
   const aside = screen.queryByRole('complementary', { name: title });
   if (aside === null) return null;
-  const version = within(aside).queryByText('2.31') !== null ? '2.31' : '?';
+  // The Labels section's value (the Label filter chip shows the pair too, #193).
+  const labels = aside.querySelector('[data-section="labels"]');
+  const version =
+    labels !== null && within(labels as HTMLElement).queryByText('2.31') !== null ? '2.31' : '?';
   const value = aside.querySelector('[data-inspector-value]')?.textContent ?? '';
   return `${version} ${value}`;
 }

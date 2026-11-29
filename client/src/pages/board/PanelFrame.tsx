@@ -807,8 +807,10 @@ const DataPanelFrame = forwardRef<
   const health = panelHealth(view);
   useReportHealth(panel.id, health === 'failing');
   const g = panel.grid;
-  // The first data ref's text (#204): never an expression listed before it.
-  const explore = exploreHref(tenant, panel, search, primary.expanded);
+  // The first data ref's text (#204): never an expression listed before it. The board's label
+  // filters ride along: Explore applies them (#193).
+  const boardFilters = useContext(BoardFiltersContext)?.filters ?? NO_FILTERS;
+  const explore = exploreHref(tenant, panel, search, primary.expanded, boardFilters);
   // The Inspector's origin (T25 §5), memoised on its fields so the chart's props stay stable.
   const lang = primaryQuery(panel).lang;
   const expanded = primary.expanded;

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/labelfilter"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/vars"
 )
 
@@ -48,6 +49,8 @@ type Inputs struct {
 	// RangeMs is the request window, to − from, for $__range, $__range_s and $__range_ms: range,
 	// the request's; instant, 0 (the request carries no window).
 	RangeMs int64
+	// Filters are the label filters (#193): every selector gains each as an equality matcher.
+	Filters []labelfilter.Filter
 }
 
 // Planned is a plan: the text sent to PulsusDB and the facts the client reads.
@@ -57,7 +60,9 @@ type Planned struct {
 	ValueType                             ValueType
 	RateCandidate, RateApplied, Histogram bool
 	StepMs, RateWindowMs                  int64 // RateWindowMs is 0 unless RateApplied
-	sub, rw                               []segment
+	// sub maps Expanded to the raw text, flt the filtered text to Expanded (nil: no filters, the
+	// identity) and rw the sent text to the filtered text.
+	sub, flt, rw []segment
 }
 
 // PlannedWire is the wire form of a plan (OpenAPI PlannedQuery).
@@ -81,13 +86,29 @@ func (p Planned) Wire() PlannedWire {
 }
 
 // ToSource maps a byte offset of the sent text to the raw text (plan #112 §4.2): none inside a
-// rewrite prefix or suffix (its first byte included), or out of range.
+// rewrite prefix or suffix (its first byte included), or out of range; a byte of an inserted
+// label filter maps to its insertion point (#193).
 func (p Planned) ToSource(sentByte int) (rawByte int, ok bool) {
-	e, ok := at(p.rw, len(p.Query), sentByte)
+	f, ok := at(p.rw, len(p.Query), sentByte)
 	if !ok {
 		return 0, false
 	}
+	e := f
+	if p.flt != nil {
+		if e, ok = at(p.flt, p.filteredLen(), f); !ok {
+			return 0, false
+		}
+	}
 	return at(p.sub, len(p.Expanded), e)
+}
+
+// filteredLen is the length of the filtered text: the rw map's input side.
+func (p Planned) filteredLen() int {
+	if p.flt == nil {
+		return len(p.Expanded)
+	}
+	last := p.flt[len(p.flt)-1]
+	return last.sentFrom + last.sentLen
 }
 
 // Source is the data source a query reads (T07 §4.1 step 1a).
@@ -213,7 +234,13 @@ func checkInputs(in Inputs) *PlanError {
 	if len(in.Query) == 0 || len(in.Query) > MaxRawBytes {
 		return inputError("/query", "field.range", "query must be 1 to 131072 bytes")
 	}
-	return checkVars(in.Vars)
+	if e := checkVars(in.Vars); e != nil {
+		return e
+	}
+	if p := labelfilter.Check(in.Filters); p != nil {
+		return filterError(p)
+	}
+	return nil
 }
 
 // CheckVars is rows 3–5 of §3.1 alone: the count, the names and the values of vs (the value
@@ -300,6 +327,10 @@ func Prepare(in Inputs) (*Prepared, *PlanError) {
 	}
 	text := substitute(in.Query, in.Vars, placeholders(), true, scanOptions{}).text
 	shape := ShapeOf(text)
+	// Row 9c (#193): filters need a text the parser reads; the macros never change that.
+	if len(in.Filters) > 0 && shape.ValueType == ValueUnknown {
+		return nil, filtersUnparsed()
+	}
 	return &Prepared{in: in, substituted: text, shape: shape, class: ClassifyShape(shape)}, nil
 }
 
@@ -363,13 +394,26 @@ func (p *Prepared) Plan(stepMs int64, types MetricTypes) (Planned, *PlanError) {
 	}
 	sub := substitute(p.in.Query, p.in.Vars, macrosAt(stepMs, p.in.RangeMs), true, scanOptions{})
 	expanded := sub.text
-	shape := ShapeOf(expanded)
-	out := Planned{Query: expanded, Expanded: expanded, ValueType: shape.ValueType, StepMs: stepMs, sub: sub.segs,
-		rw: []segment{{sentFrom: 0, sentLen: len(expanded), rawFrom: 0, rawLen: len(expanded), kind: segCopy}}}
+	// The label filters (#193) go on every selector before the rewrites, so a rate wraps the
+	// filtered selector; Expanded stays the substituted text.
+	filtered, flt := expanded, []segment(nil)
+	if len(p.in.Filters) > 0 {
+		text, segs, ok, capped := applyFilters(expanded, p.in.Filters)
+		switch {
+		case !ok:
+			return Planned{}, filtersUnparsed()
+		case capped:
+			return Planned{}, processingCap()
+		}
+		filtered, flt = text, segs
+	}
+	shape := ShapeOf(filtered)
+	out := Planned{Query: filtered, Expanded: expanded, ValueType: shape.ValueType, StepMs: stepMs, sub: sub.segs, flt: flt,
+		rw: []segment{{sentFrom: 0, sentLen: len(filtered), rawFrom: 0, rawLen: len(filtered), kind: segCopy}}}
 	rated := stepMs > 0 && p.in.Rate
 	wrap := func(prefix, suffix string, histogram bool) {
 		b := shape.Bare
-		span := expanded[b.From:b.To]
+		span := filtered[b.From:b.To]
 		out.Query = prefix + span + suffix
 		out.RateCandidate, out.RateApplied, out.Histogram = true, true, histogram
 		out.RateWindowMs = RateWindowMs(stepMs)

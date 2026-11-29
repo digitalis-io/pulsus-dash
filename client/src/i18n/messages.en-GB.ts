@@ -574,6 +574,9 @@ export const messages = {
 
   'explore.title': 'Explore',
   'explore.metrics.title': 'Metrics',
+  'explore.filters.title': 'Filters',
+  'explore.filters.label': 'Label filters',
+  'explore.filters.remove': 'Remove filter {pair}',
   'explore.metrics.empty': 'Run a query to see a chart',
   'explore.metrics.emptyDetail':
     'Type a PromQL query or pick a metric, then press Shift+Enter or Run.',
@@ -964,12 +967,12 @@ export const messages = {
   'inspector.reason.traces': 'Traces are not available yet',
   'inspector.reason.profiles': 'Profiles are not available yet',
   'inspector.reason.entity': 'The entity catalogue is not available yet',
-  'inspector.reason.labelFilter': 'Filtering Explore by a label arrives with label filters',
+  'inspector.reason.labelFilter': 'No label to filter by',
+  'inspector.pivot.labelFilterName': 'Filter Explore by {pair}',
   'inspector.reasonLine': '{label}: {reason}',
   'inspector.context.carried': 'Carried: {list} · Not carried yet: baseline',
   'inspector.context.time': 'time',
   'inspector.context.timeFilters': 'time, filters',
-  'inspector.context.explore': 'Filters not applied in Explore yet: {keys}',
   'inspector.context.logs': 'Not carried to logs: {keys}',
   'inspector.context.conflict':
     'Context filter {key}={value} conflicts with this target: no logs can match',
