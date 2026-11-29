@@ -1,0 +1,156 @@
+{
+  "title": "List legends",
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "Selects",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 6
+      },
+      "query": {
+        "lang": "promql",
+        "text": "rate(clickhouse_select_total[5m])"
+      },
+      "vis": {
+        "kind": "line",
+        "legend": {
+          "mode": "list"
+        }
+      }
+    },
+    {
+      "id": "p-2",
+      "title": "Inserts",
+      "grid": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 6
+      },
+      "query": {
+        "lang": "promql",
+        "text": "rate(clickhouse_insert_total[5m])"
+      },
+      "vis": {
+        "kind": "bars",
+        "legend": {
+          "mode": "list",
+          "placement": "right",
+          "value": "none"
+        }
+      }
+    },
+    {
+      "id": "p-3",
+      "title": "Merges",
+      "grid": {
+        "x": 0,
+        "y": 6,
+        "w": 6,
+        "h": 6
+      },
+      "query": {
+        "lang": "promql",
+        "text": "up"
+      },
+      "vis": {
+        "kind": "line",
+        "legend": {
+          "mode": "list",
+          "placement": "bottom",
+          "value": "last"
+        }
+      }
+    },
+    {
+      "id": "p-4",
+      "title": "Table",
+      "grid": {
+        "x": 6,
+        "y": 6,
+        "w": 6,
+        "h": 6
+      },
+      "query": {
+        "lang": "promql",
+        "text": "up"
+      },
+      "vis": {
+        "kind": "line",
+        "legend": {
+          "mode": "table"
+        }
+      }
+    },
+    {
+      "id": "p-5",
+      "title": "Hidden",
+      "grid": {
+        "x": 0,
+        "y": 12,
+        "w": 6,
+        "h": 6
+      },
+      "query": {
+        "lang": "promql",
+        "text": "up"
+      },
+      "vis": {
+        "kind": "line",
+        "legend": {
+          "mode": "hidden"
+        }
+      }
+    },
+    {
+      "id": "p-6",
+      "title": "Plain",
+      "grid": {
+        "x": 6,
+        "y": 12,
+        "w": 6,
+        "h": 6
+      },
+      "query": {
+        "lang": "promql",
+        "text": "up"
+      },
+      "vis": {
+        "kind": "line"
+      }
+    }
+  ],
+  "sections": [
+    {
+      "id": "s-1",
+      "title": "More",
+      "collapsed": false,
+      "panels": [
+        {
+          "id": "p-7",
+          "title": "Right",
+          "grid": {
+            "x": 0,
+            "y": 0,
+            "w": 6,
+            "h": 6
+          },
+          "query": {
+            "lang": "promql",
+            "text": "up"
+          },
+          "vis": {
+            "kind": "line",
+            "legend": {
+              "mode": "list",
+              "placement": "right"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
