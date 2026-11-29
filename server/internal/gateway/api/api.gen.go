@@ -2020,10 +2020,12 @@ type VisOptions struct {
 	Location       *GeoLocation              `json:"location,omitempty"`
 	Max            *float64                  `json:"max,omitempty"`
 	Min            *float64                  `json:"min,omitempty"`
+	Minimap        *bool                     `json:"minimap,omitempty"`
 	Mode           *VisOptionsMode           `json:"mode,omitempty"`
 	Order          *VisOptionsOrder          `json:"order,omitempty"`
 	Orientation    *VisOptionsOrientation    `json:"orientation,omitempty"`
 	Parts          *bool                     `json:"parts,omitempty"`
+	Prettify       *bool                     `json:"prettify,omitempty"`
 	Query          *string                   `json:"query,omitempty"`
 	QueryType      *VisOptionsQueryType      `json:"queryType,omitempty"`
 	Reducer        *VisOptionsReducer        `json:"reducer,omitempty"`
