@@ -173,6 +173,7 @@ See the sections below. They are completed as documents are promoted.
 | T25 | [Inspector and pivots](technical/T25-inspector-and-pivots.md) (#164) | Review |
 | T26 | [Log panel](technical/T26-log-panel.md) (part L1: minimap, JSON tree, prettify, #226; part L2: dedupe, context lines, #227; part L3: patterns with the NEW badge, #225; part L4: the fling across slices, #228) | Review |
 | T27 | [Time-series style, axes and overlays](technical/T27-time-series-style-axes-and-overlays.md) (#159) | Review |
+| T28 | [Field configuration and import](technical/T28-field-configuration-and-import.md) (#158) | Review |
 | — | [PulsusDB requirements](technical/pulsusdb-requirements.md) | Sent; rev. 7 (2026-11-29) adds R18 (patterns for a query's lines) |
 
 **Not yet promoted:** these remain drafts in `plans/tech/`.
