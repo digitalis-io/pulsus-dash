@@ -41,7 +41,10 @@ func TestE2ETranscripts(t *testing.T) {
 		"legend-list-twelve",
 		// The Explore › Logs set (plan #66 Part C §3.13).
 		"logs-checkout-1h", "logs-checkout-brushed", "logs-checkout-volume-1h",
-		"logs-checkout-volume-brushed", "logs-label-values-app", "logs-labels", "logs-metric-checkout",
+		"logs-checkout-volume-brushed",
+		// The JSON tree on a board Logs panel (#369).
+		"logs-json-1h",
+		"logs-label-values-app", "logs-labels", "logs-metric-checkout",
 		"logs-paging-1", "logs-paging-2", "logs-paging-volume", "logs-parse-error", "logs-slow-volume",
 		"logs-slow", "logs-too-broad", "logs-truncated-volume", "logs-truncated",
 		"metadata", "metric-names",

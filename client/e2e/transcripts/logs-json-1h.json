@@ -1,0 +1,10 @@
+{
+  "name": "logs-json-1h",
+  "provenance": {"synthetic": "a JSON line (T26 fixture J row 0), an empty array, a logfmt line and a plain line in 12:00-13:00, for e2e:log-json (#369)"},
+  "match": {"method": "GET", "paths": ["/api/logs/v1/query_range"], "query": "{app=\"json\"}", "form": {"end": "1767272400000000000", "limit": "1001", "direction": "backward"}},
+  "response": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json", "X-Pulsus-Query-Id": "fake-logs-json-1h-1"},
+    "body": {"status":"success","data":{"resultType":"streams","encodingFlags":["categorize-labels"],"result":[{"stream":{"app":"json"},"values":[["1767272100000000000","{\"a\":1,\"b\":{\"c\":[1,2.50,{}]},\"d\":\"x\\u00e9\",\"e\":12345678901234567890}",{"structuredMetadata":{"detected_level":"info"}}],["1767271200000000000","[]",{"structuredMetadata":{"detected_level":"error"}}],["1767270240000000000","level=info msg=\"a b\" n=3",{"structuredMetadata":{"detected_level":"info"}}],["1767269100000000000","plain json-panel line",{"structuredMetadata":{"detected_level":"warn"}}]]}],"stats":{"streams":1,"entries":4}}}
+  }
+}
