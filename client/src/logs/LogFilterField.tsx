@@ -4,8 +4,8 @@
  * is text). Esc clears a non-empty field and keeps focus in it (react-aria `SearchField`).
  * The count is visible text; the caller announces it politely (T08-018).
  */
-import type { JSX } from 'react';
-import { Button, Input, SearchField } from 'react-aria-components';
+import { useRef, type JSX } from 'react';
+import { Button, ButtonContext, Input, SearchField } from 'react-aria-components';
 import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
 import { Icon } from '../kit/Icon';
@@ -22,6 +22,7 @@ export interface LogFilterFieldProps {
 }
 
 export function LogFilterField(p: LogFilterFieldProps): JSX.Element {
+  const inputRef = useRef<HTMLInputElement | null>(null);
   return (
     <SearchField
       aria-label={t('logs.filter')}
@@ -32,7 +33,12 @@ export function LogFilterField(p: LogFilterFieldProps): JSX.Element {
       data-log-filter=""
     >
       <Icon name="filter" className={cx(styles['glyph'])} />
-      <Input className={cx(styles['input'])} placeholder={t('logs.filter')} spellCheck={false} />
+      <Input
+        ref={inputRef}
+        className={cx(styles['input'])}
+        placeholder={t('logs.filter')}
+        spellCheck={false}
+      />
       {p.count !== null && (
         <span
           className={cx(styles['count'])}
@@ -43,15 +49,22 @@ export function LogFilterField(p: LogFilterFieldProps): JSX.Element {
           {p.count}
         </span>
       )}
-      {/* A tab stop (react-aria leaves it out of the order): every control is keyboard-operable
-          (IA-015). Pressing it returns focus to the input. */}
-      <Button
-        className={cx(styles['clear'])}
-        aria-label={t('logs.filter.clear')}
-        excludeFromTabOrder={false}
-      >
-        <Icon name="x" />
-      </Button>
+      {/* Our own clear button, outside the field's slot: react-aria's moves focus to the input on
+          press start, which cancels a keyboard press, and leaves the button out of the tab order.
+          Here it is a tab stop while there is text (IA-015: every control is keyboard-operable),
+          and pressing it clears and returns focus to the input. */}
+      <ButtonContext.Provider value={null}>
+        <Button
+          className={cx(styles['clear'])}
+          aria-label={t('logs.filter.clear')}
+          onPress={() => {
+            p.onChange('');
+            inputRef.current?.focus();
+          }}
+        >
+          <Icon name="x" />
+        </Button>
+      </ButtonContext.Provider>
     </SearchField>
   );
 }
