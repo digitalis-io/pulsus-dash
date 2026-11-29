@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.5-rc · 2026-11-27 |
+| **Version** | 1.6-rc · 2026-11-29 |
 | **Milestone** | M-UI3 (state timeline; histogram CDF/ECDF overlay) · M-UI5 (standalone histogram) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) |
 | **Source draft** | plans (not tracked) |
@@ -579,8 +579,8 @@ apply. A `validateFrameData` issue shows the existing notice.
 |---|---|---|---|---|---|---|---|
 | line (> 1 series) | Fleet line stack VIZ-085 | time | value | lane per series | VIZ-085 presets; band + outliers when far | 2 000 lanes (PRF-046) | #94 |
 | heatmap | Latency surface VIZ-079 | time | count (M11 height field) | bucket (log) | contours; slices dock 2D | 2k × 200 | #94 |
-| stateTimeline | none: states are categorical, and depth adds nothing beyond rows × time | | | | | | |
-| histogram (instant) | none: no third dimension | | | | | | |
+| stateTimeline | #404 (VIZ-031 amended, D16 2026-11-29) | | | | | | |
+| histogram (instant) | #404 (VIZ-031 amended, D16 2026-11-29) | | | | | | |
 | histogram (range) | Waterfall of distributions VIZ-081 (#203); `T` with the engine only | | | | | | |
 
 Every 3D form meets VIZ-078 and VL-023 to VL-028. Contact shadows (VL-026) exist only in 3D.
@@ -1046,3 +1046,4 @@ None.
 | 1.3-rc | 2026-11-25 | #206 (Part 2a-ii): histograms of histogram buckets ([VIZ-090](../product/05-visualisation-catalogue.md#viz-090--histogram-and-cumulative-overlay) amended): T21-060 to T21-069 (bucket sources and families with a strict `parseLe`, the shared bound set by drawable valid mass, snapshots validated on the original bounds and never repaired, one bin per bound with display extents and true-bound text, log exclusions of the open first bucket and of buckets crossing 0, groups and the CDF from cumulative counts, labelled estimates and facts, family selection and the Inspector, the meter, notices and table rows, validation); T21-012 sends `le` results to the bucket path and the `buckets` notice is removed (T21-016 notices, §5 `HistogramResult`); §1, §2 (the non-goal removed), §3 rows, §4.2 row; §5 bucket seam additions and `buckets.ts`; §10 H8 rewritten for I-G and the former H8 kept as I-F H8a (the interim `buckets` notice until I-G), B1 to B22, H21b and the H22 scenario; §11 I-G (#212); mockup 43-bucket-histogram |
 | 1.4-rc | 2026-11-25 | #208 Part 1 (I-F-a): T21-013 powers of ten as the exact `Number('1e' + e)` (`10 ** x` only for log-axis edges and the terminal rule, compared at a relative 1e−12); §10 H1c, H24 and H26 recomputed with it; §5 `histogramCoverageText(c, unit)` (the unit formats the widened width) and `summaryFacts(title, f, unit)`; `Slicer` in `slice.ts` with an optional `yieldNow`; `binEdges` takes the sorted drawable values in value units; the `groupKey` hash input; the worker batch entry's `cont` field (a chunk continuing the previous entry's series); §11 I-F in two parts (I-F-a, I-F-b). While GitHub Actions is off (owner decision, 2026-11-25), changed goldens are regenerated in a local container pinned to the CI job's versions ([T05](T05-testing-and-performance.md) `golden-update` path suspended) |
 | 1.5-rc | 2026-11-27 | #290: the histogram's `unit` comment names the panel unit ([T22-015](T22-value-categorical-and-table-panels.md#t22-015--one-stored-unit-per-panel)) in place of "#158's unit option later" |
+| 1.6-rc | 2026-11-29 | #159: §4.3's state timeline and instant histogram rows point to #404 (VIZ-031 and VIZ-086 amended by owner decision D16) |
