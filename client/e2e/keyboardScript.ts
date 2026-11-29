@@ -243,7 +243,7 @@ export function script(page: Page, h: KeyboardHarness) {
   /** The operating key of each role that can occur in a drained region (Appendix B-A §A.5). */
   async function operate(name: string, key: string): Promise<void> {
     const role = key.split(' ')[0] ?? '';
-    if (role === 'menuitem' || role === 'option') {
+    if (role === 'menuitem' || role === 'menuitemcheckbox' || role === 'option') {
       // Menus and list boxes move focus with the arrow keys; Tab leaves them.
       await press('Home');
       for (let i = 0; i < 40 && (await h.focusName()) !== key; i++) await press('ArrowDown');
@@ -251,8 +251,10 @@ export function script(page: Page, h: KeyboardHarness) {
     } else {
       await reach(name, key);
     }
-    if (['link', 'button', 'menuitem', 'option'].includes(role)) await press('Enter');
-    else if (['checkbox', 'switch', 'radio'].includes(role)) await press('Space');
+    // Enter on a checkbox item toggles it and closes its menu (the Display menu, #368).
+    if (['link', 'button', 'menuitem', 'menuitemcheckbox', 'option'].includes(role)) {
+      await press('Enter');
+    } else if (['checkbox', 'switch', 'radio'].includes(role)) await press('Space');
     else if (role === 'slider') {
       await press('End');
       await press('Escape');

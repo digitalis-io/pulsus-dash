@@ -744,7 +744,6 @@ export const messages = {
   'logs.filter.capped': 'Showing the first {n} matches. Narrow the filter to see the rest.',
   'logs.filter.listLabel': '{label}, filtered by “{q}”',
   'logs.display': 'Display',
-  'logs.display.menu': 'Display options',
   'logs.minimap': 'Minimap',
   'logs.minimap.previous': 'Previous error',
   'logs.minimap.next': 'Next error',

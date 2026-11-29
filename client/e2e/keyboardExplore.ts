@@ -154,7 +154,7 @@ export async function exploreLoops(s: Script): Promise<void> {
     // Display › Minimap (T26-010): Space toggles it and keeps the menu open, Enter toggles it back
     // and closes the menu. Then Previous and Next error (T26-004) keep the focus.
     await s.on('button "Display"');
-    const display = page.getByRole('menu', { name: 'Display options' });
+    const display = page.getByRole('menu', { name: 'Display' });
     await expect(display).toBeVisible();
     await s.on('menuitemcheckbox "Minimap"', 'Space');
     await expect.poll(() => s.search()['minimap']).toBe('off');

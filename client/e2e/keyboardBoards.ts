@@ -199,10 +199,10 @@ export function boardSteps(s: Script) {
          *  the item and keeps the menu open, Enter toggles it back and closes it. */
         const minimapControls = async (n: string): Promise<void> => {
           await s.on(`button "Display"${n}`);
-          await expect(page.getByRole('menu', { name: 'Display options' })).toBeVisible();
+          await expect(page.getByRole('menu', { name: 'Display' })).toBeVisible();
           await s.on('menuitemcheckbox "Minimap"', 'Space');
           await press('Enter');
-          await expect(page.getByRole('menu', { name: 'Display options' })).toBeHidden();
+          await expect(page.getByRole('menu', { name: 'Display' })).toBeHidden();
           await s.on(`button "Next error"${n}`);
           await s.on(`button "Previous error"${n}`);
         };

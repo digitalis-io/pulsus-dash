@@ -39,7 +39,6 @@ export function LogDisplayMenu({
       />
       <Popover placement="bottom end">
         <Menu
-          aria-label={t('logs.display.menu')}
           selectionMode="multiple"
           selectedKeys={selected}
           onSelectionChange={onSelectionChange}
