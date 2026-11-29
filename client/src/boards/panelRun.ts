@@ -9,10 +9,11 @@
  * `barchartModel` (plan #173 Part 3b §4.1); the key's last element is its baseline offset.
  */
 import type { DataPanelSpec, PlannedQuery } from '../api/types';
-import type { VolumeResult } from '../data/decode';
-import type { FrameData } from '../data/frames';
+import type { Completeness, VolumeResult } from '../data/decode';
+import type { FrameData, SeriesFrame } from '../data/frames';
 import type { Diagnostic } from '../editor/lang/types';
-import type { TimeWindow, VisSpec } from '../engine/api';
+import type { HistogramSpec, TimeWindow, VisSpec } from '../engine/api';
+import type { HistogramOptions } from '../vis/transforms/histogram';
 import { volumePlan } from '../explore/logsRun';
 import { seriesRows, type SeriesRow } from '../explore/seriesRows';
 import { errorView, refusalText } from '../explore/statusText';
@@ -130,7 +131,20 @@ export type PanelView =
       readonly lang: 'promql' | 'logql';
     }
   /** A geomap panel (plan #234 Part 3 §4.7): its host plans the run, loading and error included. */
-  | { readonly kind: 'geomap' };
+  | { readonly kind: 'geomap' }
+  /**
+   * A saved histogram (#208, T21 §5): its series go to the panel's worker with the options
+   * (T21-016); `data-panel-state` `frame`.
+   */
+  | {
+      readonly kind: 'histogram';
+      readonly spec: HistogramSpec;
+      readonly options: HistogramOptions;
+      readonly series: readonly SeriesFrame[];
+      readonly source: 'instant' | 'range';
+      readonly query: Completeness;
+      readonly lang: 'promql' | 'logql';
+    };
 
 /** The most rows a panel legend shows (plan #64 Part B §4.5). */
 export const LEGEND_ROWS = 50;
@@ -152,7 +166,9 @@ export type PanelState =
   /** A multi-query panel's expression that does not expand (#204, T07 §4.14 v1). */
   | 'expression'
   /** A multi-query LogQL Auto panel with a log-lines answer: lines are not overlaid (#204). */
-  | 'logLines';
+  | 'logLines'
+  /** A histogram over a scalar answer: it bins series values only (T21-012). */
+  | 'notSeries';
 
 /** The head: indices 0–6 (through `kind`). */
 export const PANEL_KEY_HEAD = 7;

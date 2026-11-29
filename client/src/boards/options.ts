@@ -1,7 +1,8 @@
 /**
  * Panel options (board spec v3; T22 §6.1, plan #173 Part 1 §3.3 and §3.6; the widget keys by board
  * spec v5, plan #198 Part 1, T24 §5.1; the board list keys by v6, plan #216 Part 1, T24 §5.5; the
- * geomap keys by v7, plan #234 Part 1 §3.3, T24 §5.15; the log display keys by v12, #298; the stat's queryType by v14, #292): the
+ * geomap keys by v7, plan #234 Part 1 §3.3, T24 §5.15; the log display keys by v12, #298; the stat's queryType by v14, #292;
+ * the histogram's keys by v21, #208, T21 §5): the
  * keys each kind allows, their types, members and values, the kinds not drawn yet, a kind change
  * (valid values only, #173 Part 3a), and the bar chart's defaults. The Go tables
  * (`server/internal/spec/shape.go`, `validate.go`) are the same; both
@@ -58,6 +59,12 @@ export const OPTION_ORDER: readonly OptionKey[] = Object.freeze([
   'rowLabels',
   'level',
   'queryType',
+  'binMode',
+  'binCount',
+  'binWidth',
+  'scale',
+  'groupMode',
+  'cumulative',
 ] as const);
 
 /** The JSON type of each key (the shape pass). */
@@ -103,6 +110,12 @@ export const OPTION_TYPES: Readonly<
   rowLabels: 'array',
   level: 'string',
   queryType: 'string',
+  binMode: 'string',
+  binCount: 'number',
+  binWidth: 'number',
+  scale: 'string',
+  groupMode: 'string',
+  cumulative: 'string',
 });
 
 /**
@@ -182,6 +195,7 @@ export const OPTION_KEYS: Readonly<Record<PanelVisKind, readonly OptionKey[]>> =
     'wheelZoom',
     'view',
   ],
+  histogram: ['groupBy', 'binMode', 'binCount', 'binWidth', 'scale', 'groupMode', 'cumulative'],
 });
 
 /**
@@ -214,7 +228,14 @@ export const OPTION_VALUES = Object.freeze({
   order: ['newest', 'oldest'],
   level: ['tag', 'none'],
   queryType: ['range', 'instant'],
+  binMode: ['auto', 'count', 'width'],
+  scale: ['linear', 'log'],
+  groupMode: ['stack', 'overlay'],
+  cumulative: ['none', 'cdf', 'ecdf'],
 } as const satisfies Record<string, readonly string[]>);
+
+/** A histogram's bins (T21 §5): binCount 1…200 (default 20); 0 < binWidth ≤ 1e15. */
+export const HIST_BINS = Object.freeze({ maxCount: 200, defaultCount: 20, maxWidth: 1e15 } as const);
 
 /** `|min|` and `|max|` are at most this. */
 export const MAX_OPTION_ABS = 1e15;
@@ -353,5 +374,29 @@ export function barchartOptions(o: VisOptions | undefined): BarchartOptions {
     valueLabels: o?.valueLabels ?? true,
     min: o?.min,
     max: o?.max,
+  };
+}
+
+/** A histogram's options as the worker reads them (T21 §5), without the panel unit. */
+export interface HistogramPanelOptions {
+  readonly binMode: 'auto' | 'count' | 'width';
+  readonly binCount: number;
+  readonly binWidth: number | null;
+  readonly scale: 'linear' | 'log';
+  readonly groupBy: string | null;
+  readonly groupMode: 'stack' | 'overlay';
+  readonly cumulative: 'none' | 'cdf' | 'ecdf';
+}
+
+/** Stub (tests first). */
+export function histogramOptions(_o: VisOptions | undefined): HistogramPanelOptions {
+  return {
+    binMode: 'auto',
+    binCount: 0,
+    binWidth: null,
+    scale: 'linear',
+    groupBy: null,
+    groupMode: 'stack',
+    cumulative: 'none',
   };
 }

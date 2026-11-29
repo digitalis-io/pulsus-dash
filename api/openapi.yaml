@@ -842,7 +842,7 @@ components:
       additionalProperties: false
       required: [kind]
       properties:
-        kind: { type: string, enum: [auto, line, bars, heatmap, stat, logs, barchart, pie, text, clock, boardList, geomap] }
+        kind: { type: string, enum: [auto, line, bars, heatmap, stat, logs, barchart, pie, text, clock, boardList, geomap, histogram] }
         thresholds: { $ref: '#/components/schemas/Thresholds' }
         legend: { $ref: '#/components/schemas/Legend' }
         unit: { $ref: '#/components/schemas/PanelUnit' }
@@ -927,6 +927,17 @@ components:
         # reduced, with its sparkline; the default) or instant (one instant query at the window's
         # end, no sparkline). Server rules (board.options.queryType.invalid).
         queryType: { type: string, enum: [range, instant] }
+        # Board spec v21, the histogram version (#208, T21 §5): the bins (auto, count or width;
+        # binCount a whole number 1 to 200, only with count, default 20; binWidth finite with
+        # 0 < w <= 1e15, required with width, never with another mode or a log scale), the value
+        # axis (linear or log), the groups (groupBy above: '' or a label key; stack or overlay) and
+        # the cumulative curve (none, cdf or ecdf). Server rules (board.options.<key>.invalid).
+        binMode: { type: string, enum: [auto, count, width] }
+        binCount: { type: number, format: double }
+        binWidth: { type: number, format: double }
+        scale: { type: string, enum: [linear, log] }
+        groupMode: { type: string, enum: [stack, overlay] }
+        cumulative: { type: string, enum: [none, cdf, ecdf] }
     # A geomap's location (T24 §5.11): auto; coords with the lat and lon label keys; geohash with its
     # label (field); or lookup with the label (field), the gazetteer and, for regions only, an ISO
     # 3166-1 alpha-2 country that prefixes a value without '-'.

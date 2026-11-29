@@ -59,6 +59,7 @@ import {
   stackedTotals,
   type Stats,
 } from './summary';
+import { drawHistogram } from './histogram';
 import { drawEventLabels, drawEventLines, eventBandOf, layoutEventLabels } from './eventMark';
 import { drawFocusRing, drawSelectionBand, matchedKeys } from './selection';
 import { drawSparkline, finiteInWindow } from './sparkline';
@@ -1113,6 +1114,7 @@ export function measureValueBand(i: LayerInput): number {
     case 'stat':
     case 'barchart':
     case 'geomap':
+    case 'histogram':
       return 0;
   }
 }
@@ -1137,6 +1139,8 @@ export function drawLayer(i: LayerInput): LayerModel {
         : drawBarchart(i, spec, [], EMPTY_COVERAGE);
     case 'geomap':
       return drawGeomap(i);
+    case 'histogram':
+      return drawHistogram(i, spec);
   }
 }
 

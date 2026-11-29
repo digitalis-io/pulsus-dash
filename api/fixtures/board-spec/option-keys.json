@@ -38,7 +38,13 @@
     "order": "string",
     "rowLabels": "array",
     "level": "string",
-    "queryType": "string"
+    "queryType": "string",
+    "binMode": "string",
+    "binCount": "number",
+    "binWidth": "number",
+    "scale": "string",
+    "groupMode": "string",
+    "cumulative": "string"
   },
   "members": {
     "zones": ["tz", "label"],
@@ -56,7 +62,8 @@
     "text": ["mode", "content", "language"],
     "clock": ["zones", "hourCycle", "seconds", "date", "countdown"],
     "boardList": ["sort", "mode", "query", "tag", "limit"],
-    "geomap": ["reducer", "labels", "location", "size", "colour", "groupBy", "symbol", "cluster", "wheelZoom", "view"]
+    "geomap": ["reducer", "labels", "location", "size", "colour", "groupBy", "symbol", "cluster", "wheelZoom", "view"],
+    "histogram": ["groupBy", "binMode", "binCount", "binWidth", "scale", "groupMode", "cumulative"]
   },
   "nullable": ["groupBy", "view"],
   "objectMembers": {

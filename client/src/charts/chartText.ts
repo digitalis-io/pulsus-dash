@@ -18,8 +18,8 @@ import { t, type MessageId } from '../i18n/t';
 /** Rows the tooltip shows at once. */
 export const TOOLTIP_ROWS = 20;
 
-/** The kinds `summaryBase` names (a geomap has its own label). */
-const KIND: Readonly<Record<Exclude<VisSpec['kind'], 'geomap'>, MessageId>> = {
+/** The kinds `summaryBase` names (a geomap and a histogram have their own labels). */
+const KIND: Readonly<Record<Exclude<VisSpec['kind'], 'geomap' | 'histogram'>, MessageId>> = {
   line: 'chart.kind.line',
   bars: 'chart.kind.bars',
   heatmap: 'chart.kind.heatmap',
@@ -121,6 +121,7 @@ export function thresholdsText(spec: VisSpec): string {
 export function summaryLabel(spec: VisSpec, s: FrameSummary, tz: string): string {
   // The geomap's label is its title until its frame draws marks (#234 Part 2).
   if (spec.kind === 'geomap') return spec.title;
+  if (spec.kind === 'histogram') return histogramLabel(spec.title, s);
   const base =
     spec.kind === 'barchart'
       ? t('chart.bar.label', { title: spec.title, count: s.seriesShown })
@@ -132,8 +133,19 @@ export function summaryLabel(spec: VisSpec, s: FrameSummary, tz: string): string
   return count === 0 ? withThresholds : `${withThresholds} ${t('chart.events', { count })}`;
 }
 
+/**
+ * A histogram's label (T21-015, VIZ-068): `{title}: histogram, {bins} bins, {groups} groups.`, then
+ * its summary facts ("median …; mode …").
+ */
+function histogramLabel(title: string, s: FrameSummary): string {
+  const h = s.histogram;
+  const base = t('chart.hist.label', { title, bins: h?.bins ?? 0, groups: h?.groups ?? 0 });
+  const facts = s.facts?.current?.text;
+  return facts === undefined ? base : `${base} ${facts}.`;
+}
+
 function summaryBase(
-  spec: Exclude<VisSpec, { kind: 'geomap' }>,
+  spec: Exclude<VisSpec, { kind: 'geomap' | 'histogram' }>,
   s: FrameSummary,
   tz: string,
 ): string {
@@ -199,5 +211,7 @@ export function issueText(i: FrameDataIssue): string {
       return t('chart.issue.cap', { count: i.count, max: i.max });
     case 'geo':
       return t('chart.geo.invalid', { detail: i.detail });
+    case 'bins':
+      return t('chart.issue.bins');
   }
 }

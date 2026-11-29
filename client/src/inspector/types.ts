@@ -11,6 +11,7 @@ import type { BoardFilter } from '../state/boardParams';
 import type { ContextSearch } from '../state/contextSearch';
 import type { State } from '../theme/stateEncoding';
 import type { GeoInspectorTarget } from '../vis/geo/targets';
+import type { BinInspectorTarget } from '../vis/transforms/binTarget';
 import type { MemberSection } from './members';
 
 export type Labels = Readonly<Record<string, string>>;
@@ -38,7 +39,7 @@ export interface InspectTarget {
   readonly query: { readonly lang: 'promql' | 'logql'; readonly text: string } | null;
 }
 
-/** I1's targets and #173's `mark` (T25 §5); #170 adds `stateRun`, #177 `flame`. */
+/** I1's targets and #173's `mark` (T25 §5); #170 adds `stateRun`, #177 `flame`, #208 `bin`. */
 export type InspectorTarget =
   | {
       readonly type: 'point';
@@ -81,7 +82,9 @@ export type InspectorTarget =
     }
   | { readonly type: 'mark'; readonly target: InspectTarget }
   /** A geomap mark, cluster, aggregate or group (T25 §4.9, T24 §5.16; #234 Part 3). */
-  | { readonly type: 'geo'; readonly target: GeoInspectorTarget };
+  | { readonly type: 'geo'; readonly target: GeoInspectorTarget }
+  /** A histogram bin (T21 §5, T21-015, T25-011; #208). */
+  | { readonly type: 'bin'; readonly target: BinInspectorTarget };
 
 /** The page selection: the engine seam's `FrameSelection` (ADR-0025). */
 export type Selection = FrameSelection;

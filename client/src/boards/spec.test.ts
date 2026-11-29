@@ -7,7 +7,7 @@ import type { BoardSpec, PanelSpec } from '../api/types';
 import { messages } from '../i18n/messages.en-GB';
 import { fieldMessage, saveFieldMessage } from './fieldMessages';
 import { GRID_LIMITS } from './layout';
-import { geomapOptions, OPTION_ORDER } from './options';
+import { geomapOptions, histogramOptions, OPTION_ORDER } from './options';
 import { boardListOptions } from '../widgets/boardList/options';
 import {
   canonicalJson,
@@ -594,7 +594,7 @@ describe('unit:board-spec (TS)', () => {
 
   it('every option key has text', () => {
     const catalogue = new Set<string>(Object.values(messages));
-    expect(OPTION_ORDER).toHaveLength(39);
+    expect(OPTION_ORDER).toHaveLength(45);
     // The widget keys (T24 §5.1): content has a byte bound, seconds and date no rule; the geomap's
     // cluster and wheelZoom (T24 §5.15) none either.
     const keyOf: Partial<Record<string, string | null>> = {
@@ -1241,3 +1241,51 @@ describe('unit:board-spec-queries (TS)', () => {
     }
   });
 });
+
+// unit:board-spec H19 (#208 Part 2; T21 §5, T21 §10 H19, T11-016): board spec v21, the histogram
+// version (after v16 to v20 of #370, #372, #170, #414 and #405).
+describe('unit:board-spec-histogram (TS)', () => {
+  it("the v21 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v21-histogram.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (board_test.go v21CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(V21_SHA256);
+  });
+
+  it('H19: histogram option rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('hist-'));
+    expect(rows).toHaveLength(19);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+  });
+
+  it('histogramOptions: the T21 §5 defaults, and the stored values', () => {
+    expect(histogramOptions(undefined)).toEqual({
+      binMode: 'auto',
+      binCount: 20,
+      binWidth: null,
+      scale: 'linear',
+      groupBy: null,
+      groupMode: 'stack',
+      cumulative: 'none',
+    });
+    expect(
+      histogramOptions({ binMode: 'width', binWidth: 5, groupBy: '', scale: 'linear' }),
+    ).toMatchObject({ binMode: 'width', binWidth: 5, groupBy: null });
+    expect(histogramOptions({ groupBy: 'service', cumulative: 'ecdf' })).toMatchObject({
+      groupBy: 'service',
+      cumulative: 'ecdf',
+    });
+  });
+});
+
+/** The SHA-256 of `v21-histogram.json`'s canonical form (the Go `v21CanonicalSHA256`). */
+const V21_SHA256 = 'TBD';

@@ -855,7 +855,7 @@ export interface components {
         };
         Vis: {
             /** @enum {string} */
-            kind: "auto" | "line" | "bars" | "heatmap" | "stat" | "logs" | "barchart" | "pie" | "text" | "clock" | "boardList" | "geomap";
+            kind: "auto" | "line" | "bars" | "heatmap" | "stat" | "logs" | "barchart" | "pie" | "text" | "clock" | "boardList" | "geomap" | "histogram";
             thresholds?: components["schemas"]["Thresholds"];
             legend?: components["schemas"]["Legend"];
             unit?: components["schemas"]["PanelUnit"];
@@ -925,6 +925,18 @@ export interface components {
             level?: "tag" | "none";
             /** @enum {string} */
             queryType?: "range" | "instant";
+            /** @enum {string} */
+            binMode?: "auto" | "count" | "width";
+            /** Format: double */
+            binCount?: number;
+            /** Format: double */
+            binWidth?: number;
+            /** @enum {string} */
+            scale?: "linear" | "log";
+            /** @enum {string} */
+            groupMode?: "stack" | "overlay";
+            /** @enum {string} */
+            cumulative?: "none" | "cdf" | "ecdf";
         };
         GeoLocation: {
             /** @enum {string} */

@@ -56,6 +56,7 @@ import type {
   MarkEvent,
   PickEvent,
   PlotRect,
+  SelectEvent,
   TimeMotion,
   TimeWindow,
   ValueRange,
@@ -79,6 +80,7 @@ import stateStyles from '../theme/stateEncoding.module.css';
 import styles from './ChartFrame.module.css';
 import { ChartTooltip } from './ChartTooltip';
 import { BarList } from './BarList';
+import { BinList } from './BinList';
 import { MarkTooltip } from './MarkTooltip';
 import { useWheelHint } from './WheelHint';
 import {
@@ -135,6 +137,11 @@ export interface ChartFrameProps {
   readonly onEmptyClick?: () => void;
   /** Barchart: a click on a bar or on no bar, or a brush (ADR-0028, ADR-0029). */
   readonly onPick?: (e: PickEvent, returnFocus: HTMLElement | null) => void;
+  /**
+   * Histogram (ADR-0043): a click on a bin or on no bin, Enter or Space on a bin, or a value brush
+   * (an `xRange` item), with the bin listbox as the focus to return to. Absent: ignored.
+   */
+  readonly onBinSelect?: (e: SelectEvent, returnFocus: HTMLElement | null) => void;
   /** Barchart: the tooltip's lines for a row (plan #173 Part 3a §3.5); absent = none. */
   readonly markLines?: (row: CategoryRow) => readonly string[];
   /**
@@ -352,6 +359,7 @@ export function ChartFrame({
   onInspect,
   onEmptyClick,
   onPick,
+  onBinSelect,
   markLines,
   onFrame,
   onSummary,
@@ -388,7 +396,9 @@ export function ChartFrame({
   const isBar = spec.kind === 'barchart';
   // A geomap's host div is its plot surface and key target (T24 §5.14): no crosshair or label targets.
   const isGeo = surface === 'geo';
-  const noCrosshair = isStat || isBar || isGeo;
+  // A histogram has no time axis: its bins are its key target's options (ADR-0043).
+  const isHist = spec.kind === 'histogram';
+  const noCrosshair = isStat || isBar || isGeo || isHist;
 
   // The value-axis pin (#93): a kind or unit change drops it. Clearing it during render (React's
   // "adjust state during render") re-runs the render with no pin before any effect or paint, so a
@@ -442,6 +452,7 @@ export function ChartFrame({
     onInspect,
     onEmptyClick,
     onPick,
+    onBinSelect,
     onFrame,
     onSummary,
     onHover,
@@ -464,6 +475,7 @@ export function ChartFrame({
       onInspect,
       onEmptyClick,
       onPick,
+      onBinSelect,
       onFrame,
       onSummary,
       onHover,
@@ -517,7 +529,8 @@ export function ChartFrame({
     try {
       frame = engine.createFrame(canvas, {
         timeZone: tz,
-        keyTarget: isGeo ? host : isBar ? listRef.current : isStat ? null : sliderRef.current,
+        keyTarget:
+          isGeo ? host : isBar || isHist ? listRef.current : isStat ? null : sliderRef.current,
         id,
       });
     } catch (e) {
@@ -596,6 +609,11 @@ export function ChartFrame({
       frame.on('select', (e) => {
         // T25-005: a click on a mark inspects it; an empty click clears the selection.
         const l = latest.current;
+        // A histogram's bins and brush go to its panel, which reads the bin's series (T21-015).
+        if (l.spec.kind === 'histogram' || e.item?.kind === 'bin' || e.item?.kind === 'xRange') {
+          l.onBinSelect?.(e, listRef.current);
+          return;
+        }
         if (e.item === null) {
           l.onEmptyClick?.();
           return;
@@ -674,7 +692,7 @@ export function ChartFrame({
       canvasRef.current = null;
       setDrawnTo(false, false);
     };
-  }, [engine, tz, noCrosshair, isBar, isStat, isGeo, fill, memo, showWheelHint]);
+  }, [engine, tz, noCrosshair, isBar, isHist, isStat, isGeo, fill, memo, showWheelHint]);
 
   useEffect(() => {
     // A kind change on a kept frame clears its canvas (the engine), so it is not drawn.
@@ -741,9 +759,9 @@ export function ChartFrame({
       summary === null ? spec.title : summaryLabel(spec, summary, tz),
     );
     // A bar chart's bars, by name and value, for assistive technology (T22-013 subset, VIZ-068).
-    if (isBar) canvasRef.current?.setAttribute('aria-describedby', barListId);
+    if (isBar || isHist) canvasRef.current?.setAttribute('aria-describedby', barListId);
     else canvasRef.current?.removeAttribute('aria-describedby');
-  }, [spec, summary, tz, engine, isStat, isBar, isGeo, barListId]);
+  }, [spec, summary, tz, engine, isStat, isBar, isHist, isGeo, barListId]);
 
   // The readout card outside the panel, never over the plot (CSSOM, T18-004).
   useReadout(tooltipRef, hostRef, isGeo ? null : hover, summary?.plot ?? null, [
@@ -825,7 +843,8 @@ export function ChartFrame({
   };
 
   const plot = summary?.plot ?? null;
-  const geoItem = isGeo && hover !== null && 'item' in hover ? hover.item : null;
+  const geoItem =
+    isGeo && hover !== null && 'item' in hover && hover.item.kind === 'geo' ? hover.item : null;
   const geoLines =
     geoItem === null || frameData.kind !== 'geo'
       ? []
@@ -895,6 +914,19 @@ export function ChartFrame({
           data={frameData}
           active={mark?.source === 'keyboard' ? mark.index : null}
           selected={selectedKeys}
+        />
+      )}
+      {spec.kind === 'histogram' && frameData.kind === 'histogram' && (
+        <BinList
+          ref={listRef}
+          id={barListId}
+          spec={spec}
+          frame={frameData.histogram}
+          active={
+            hover?.source === 'keyboard' && 'item' in hover && hover.item.kind === 'bin'
+              ? hover.item.index
+              : null
+          }
         />
       )}
       {isBar && (
@@ -985,7 +1017,7 @@ export function ChartFrame({
         <p className={cx(styles['notice'])}>{t('chart.invalid', { reason: issueText(issue) })}</p>
       )}
       {unsupported && <p className={cx(styles['notice'])}>{t('chart.unsupported')}</p>}
-      {!isStat && !isGeo && !isBar && wheelHint.hint}
+      {!isStat && !isGeo && !isBar && !isHist && wheelHint.hint}
       {pending !== undefined && !drawn && !unsupported && (
         <div className={cx(styles['pending'])} data-chart-pending="">
           {pending}

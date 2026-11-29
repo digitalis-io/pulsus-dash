@@ -695,3 +695,51 @@ describe('unit:panel-units', () => {
     expect(modelOf('percentUnit')).toBe(pct);
   });
 });
+
+// unit:panel-view-histogram (#208 Part 2, T21 §5): a saved histogram is a histogram view of the
+// result's series with the panel's options, unit and query language; a scalar is the kind notice.
+describe('unit:panel-view-histogram', () => {
+  it('a saved histogram carries its series, options, unit and completeness', () => {
+    const r = rangeByVersion();
+    const panelVis = {
+      kind: 'histogram',
+      unit: { id: 'seconds' },
+      options: { binMode: 'count', binCount: 40, scale: 'log', groupBy: 'version' },
+    } as const;
+    const v = panelView({ ...BASE, outcome: catOutcome(r) }, panelVis, 'Latency');
+    expect(v).toMatchObject({
+      kind: 'histogram',
+      lang: 'promql',
+      source: 'range',
+      spec: {
+        kind: 'histogram',
+        title: 'Latency',
+        unit: { kind: 'time', base: 's' },
+        scale: 'log',
+        groupMode: 'stack',
+        cumulative: 'none',
+      },
+      options: {
+        binMode: 'count',
+        binCount: 40,
+        binWidth: null,
+        scale: 'log',
+        groupBy: 'version',
+        unit: { kind: 'time', base: 's' },
+      },
+    });
+    if (v.kind !== 'histogram') throw new Error('not a histogram view');
+    expect(v.series).toBe(r.kind === 'series' ? r.series : null);
+    expect(v.query).toBe(r.completeness);
+  });
+
+  it('a scalar answer is not a histogram: the notice', () => {
+    const r = fromInstant({
+      kind: 'scalar',
+      scalar: { value: 1, timestampMs: 0 },
+      completeness: EC,
+    } as Parameters<typeof fromInstant>[0]);
+    const v = panelView({ ...BASE, outcome: catOutcome(r) }, { kind: 'histogram' }, 'T');
+    expect(v).toMatchObject({ kind: 'message', state: 'notSeries' });
+  });
+});

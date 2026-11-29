@@ -208,6 +208,16 @@ type Options struct {
 	Level     *string  `json:"level,omitempty"`
 	// Stat (v14, the stat-instant version, #292): range (default) or instant.
 	QueryType *string `json:"queryType,omitempty"`
+	// Histogram (v21, the histogram version, #208; T21 §5): the bins (auto, count or width), the
+	// bin count (a whole number 1 to 200, only with count), the bin width (0 < w <= 1e15, required
+	// with width, never with a log scale), the value axis (linear or log), stacked or overlaid
+	// groups (GroupBy above names the label) and the cumulative curve (none, cdf or ecdf).
+	BinMode    *string  `json:"binMode,omitempty"`
+	BinCount   *float64 `json:"binCount,omitempty"`
+	BinWidth   *float64 `json:"binWidth,omitempty"`
+	Scale      *string  `json:"scale,omitempty"`
+	GroupMode  *string  `json:"groupMode,omitempty"`
+	Cumulative *string  `json:"cumulative,omitempty"`
 }
 
 // GeoLocation is a geomap's location option (T24 §5.11 LocationOption): Mode auto, coords (Lat and

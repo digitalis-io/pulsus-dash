@@ -1,5 +1,5 @@
 /**
- * The chart frame seam (ADR-0014 §3, amended by ADR-0019, ADR-0020, ADR-0022, ADR-0023, ADR-0025, ADR-0027 and ADR-0028). Every chart is drawn by a `ChartEngine`
+ * The chart frame seam (ADR-0014 §3, amended by ADR-0019, ADR-0020, ADR-0022, ADR-0023, ADR-0025, ADR-0027, ADR-0028 and ADR-0043). Every chart is drawn by a `ChartEngine`
  * through this interface only: the interim Canvas 2D engine now, the Rust/WASM engine later (#68), which changes
  * only `engine/index.ts`. Specs and data are validated values, never code. Events report what the
  * engine saw; the application owns the Context and the URL (ADR-0014 §2).
@@ -12,13 +12,14 @@ export type {
   FrameData,
   SeriesFrame,
   HeatmapFrame,
+  HistogramFrame,
   ScalarFrame,
 } from '../data/frames';
 export type { Unit } from '../i18n/format';
 
 export type ThemeName = 'dark' | 'light';
-/** I3 adds `pie` (T22); ADR-0027 the geomap. */
-export type VisKind = 'line' | 'bars' | 'heatmap' | 'stat' | 'barchart' | 'geomap';
+/** I3 adds `pie` (T22); ADR-0027 the geomap; ADR-0043 the histogram (T21 §5). */
+export type VisKind = 'line' | 'bars' | 'heatmap' | 'stat' | 'barchart' | 'geomap' | 'histogram';
 /**
  * How a frame moves to a new time window: the range morph, an instant cut, or a refresh's follow
  * (the window moved forward at the same width: the camera glides there once its data is in).
@@ -102,6 +103,30 @@ export interface GeoMapSpec {
   readonly thresholds?: readonly ThresholdLine[];
 }
 
+/** A value range of a histogram (T21-015, ADR-0043): raw bin edges, `from < to`. */
+export interface XRange {
+  readonly from: number;
+  readonly to: number;
+}
+
+/**
+ * A histogram over raw values (T21 §5, ADR-0043): bars over value bins, stacked or overlaid by
+ * group, with an optional CDF or ECDF on a 0–100 % right axis. It has no time axis. `ghost` and
+ * `anomaly` are accepted and draw nothing (T21-015). `xRange` is the value brush's band (T21-015
+ * `setXRange`, carried in the spec so the seam gains no method); absent or null = none.
+ */
+export interface HistogramSpec {
+  readonly kind: 'histogram';
+  readonly title: string;
+  readonly unit: Unit;
+  readonly ghost?: boolean;
+  readonly anomaly?: boolean;
+  readonly scale: 'linear' | 'log';
+  readonly groupMode: 'stack' | 'overlay';
+  readonly cumulative: 'none' | 'cdf' | 'ecdf';
+  readonly xRange?: XRange | null;
+}
+
 /** Validated data, never code. One axis per side; the time axis is the Context window. */
 export type VisSpec =
   | {
@@ -145,7 +170,8 @@ export type VisSpec =
       readonly graphMode?: 'sparkline' | 'none';
     }
   | BarchartSpec
-  | GeoMapSpec;
+  | GeoMapSpec
+  | HistogramSpec;
 
 export interface FrameInit {
   /** IANA zone for the time axis. */
@@ -193,8 +219,25 @@ export interface GeoHoverEvent {
   readonly item: Extract<HoverItem, { kind: 'geo' }>;
 }
 
-/** Consumers of `tMs` narrow on `tMs !== null`; only a geomap emits a `GeoHoverEvent`. */
-export type HoverEvent = TimeHoverEvent | GeoHoverEvent;
+/**
+ * The hover of a histogram (T21-015, ADR-0043): no time (other panels draw no cursor), no rows;
+ * `item` is the bin segment under the pointer or the keyboard focus, and (`xCss`, `yCss`) its top
+ * centre.
+ */
+export interface BinHoverEvent {
+  readonly source: 'pointer' | 'keyboard';
+  readonly tMs: null;
+  readonly xCss: number;
+  readonly yCss: number;
+  readonly rows: readonly [];
+  readonly item: Extract<HoverItem, { kind: 'bin' }>;
+}
+
+/**
+ * Consumers of `tMs` narrow on `tMs !== null`; only a geomap emits a `GeoHoverEvent`, only a
+ * histogram a `BinHoverEvent`.
+ */
+export type HoverEvent = TimeHoverEvent | GeoHoverEvent | BinHoverEvent;
 
 export interface BrushEvent {
   readonly fromMs: number;
@@ -233,7 +276,40 @@ export type HoverItem =
       readonly count: number;
     }
   /** A geomap mark (ADR-0027): a row key or `cluster:` + seed, and its row keys, sorted. */
-  | { readonly kind: 'geo'; readonly id: string; readonly keys: readonly string[] };
+  | { readonly kind: 'geo'; readonly id: string; readonly keys: readonly string[] }
+  /**
+   * A histogram bin segment (T21 §5, T21-015): bin `index` of drawn group `group`, its raw edges,
+   * count, share of the panel's drawable values, share of its group's, and the cumulative share
+   * at `to` (null when the panel shows no cumulative curve).
+   */
+  | {
+      readonly kind: 'bin';
+      readonly index: number;
+      readonly group: number;
+      readonly from: number;
+      readonly to: number;
+      readonly count: number;
+      readonly share: number;
+      readonly groupShare: number;
+      readonly cumulative: number | null;
+    }
+  /**
+   * A histogram's value brush (T21 §5 `XRangeEvent`, ADR-0043): whole bins `first` to `last`,
+   * from = their first raw edge and to = their last (`from < to`). It comes as a `select` item.
+   */
+  | {
+      readonly kind: 'xRange';
+      readonly first: number;
+      readonly last: number;
+      readonly from: number;
+      readonly to: number;
+    };
+
+/** A histogram's value brush (T21 §5): the `select` event whose item is an `xRange`. */
+export interface XRangeEvent {
+  readonly source: 'pointer' | 'keyboard';
+  readonly item: Extract<HoverItem, { kind: 'xRange' }>;
+}
 
 /** A click on the plot (ADR-0025): the mark under it, or null for an empty click. */
 export interface SelectEvent {
@@ -312,6 +388,25 @@ export interface FrameSummary {
   readonly namesHidden?: true;
   /** Barchart: no value labels were drawn (the spec's `valueLabels` is false). */
   readonly valuesHidden?: true;
+  /** Histogram: what the frame drew (ADR-0043); absent on the other kinds. */
+  readonly histogram?: HistogramSummary;
+  /** Histogram: the summary facts (T21-015); absent on the other kinds. */
+  readonly facts?: SummaryFacts;
+}
+
+/** A histogram's drawn bins (ADR-0043): `valueAxis` is its count axis. */
+export interface HistogramSummary {
+  /** Bins (k) and drawn groups. */
+  readonly bins: number;
+  readonly groups: number;
+  /** The edge labels drawn on the value axis, in edge order (`binLabels`, thinned to fit). */
+  readonly labels: readonly string[];
+  /** The right 0–100 % axis is drawn (a CDF or ECDF). */
+  readonly cumulative: boolean;
+  /** The value brush band, as drawn; null = none. */
+  readonly xRange: XRange | null;
+  /** A selection dims the bars (`selectedCounts` matched); false = nothing dims. */
+  readonly dimmed: boolean;
 }
 
 /**

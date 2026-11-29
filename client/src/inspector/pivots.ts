@@ -4,6 +4,7 @@
  */
 import type { TimeWindow } from '../engine/api';
 import type { BoardFilter } from '../state/boardParams';
+import type { BinInspectorTarget } from '../vis/transforms/binTarget';
 import type { InspectorTarget } from './types';
 
 const MINUTE = 60_000;
@@ -32,6 +33,8 @@ function identity(t: InspectorTarget): BoardFilter[] {
     return Object.entries(t.labels).map(([key, value]) => ({ key, value }));
   }
   if (t.type === 'bucket') return [];
+  // A bin's identity is its group's label (T21-015); `other` and no groupBy have none.
+  if (t.type === 'bin') return binIdentity(t.target.group);
   // A geo marker's labels (T25 §4.3); a cluster, group or the aggregate has no pivots.
   const labels =
     t.type === 'mark'
@@ -46,6 +49,16 @@ function identity(t: InspectorTarget): BoardFilter[] {
   const job = labels['job'];
   if (job === undefined) return [];
   const m = translateFilter({ key: 'job', value: job });
+  return m === null ? [] : [m];
+}
+
+/** A bin group's labels as identity matchers: `service_name` or `job` only, as for a point. */
+function binIdentity(g: BinInspectorTarget['group']): BoardFilter[] {
+  const labels = g === null || g.other ? {} : g.labels;
+  const service = labels['service_name'];
+  if (service !== undefined) return [{ key: 'service_name', value: service }];
+  const job = labels['job'];
+  const m = job === undefined ? null : translateFilter({ key: 'job', value: job });
   return m === null ? [] : [m];
 }
 
@@ -97,7 +110,9 @@ export function pivotInstant(t: InspectorTarget): number | null {
       return t.tMs;
     case 'mark':
     case 'geo':
-      // A bar is reduced over the window, a map shows one: the pivot keeps the origin window.
+    case 'bin':
+      // A bar is reduced over the window, a map shows one, a bin pools it (T21-015): the pivot
+      // keeps the origin window.
       return null;
   }
 }
