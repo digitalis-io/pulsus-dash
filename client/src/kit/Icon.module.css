@@ -57,10 +57,6 @@
   mask-image: url('../icons/chevron-right.svg');
 }
 
-.chevronUp {
-  mask-image: url('../icons/chevron-up.svg');
-}
-
 .slidersHorizontal {
   mask-image: url('../icons/sliders-horizontal.svg');
 }

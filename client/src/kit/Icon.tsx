@@ -57,7 +57,6 @@ const CLASS: Readonly<Record<IconName, string | undefined>> = {
   'chevron-down': styles['chevronDown'],
   'chevron-up': styles['chevronUp'],
   'chevron-right': styles['chevronRight'],
-  'chevron-up': styles['chevronUp'],
   'sliders-horizontal': styles['slidersHorizontal'],
   sun: styles['sun'],
   moon: styles['moon'],
