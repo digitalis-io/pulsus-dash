@@ -31,6 +31,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
+  type RefObject,
 } from 'react';
 import { MenuTrigger } from 'react-aria-components';
 import type { TimeWindow } from '../../engine/api';
@@ -193,6 +194,120 @@ const BodyRow = memo(function BodyRow({
   );
 });
 
+interface GridBodyHandle {
+  scrollToIndex(i: number): void;
+}
+
+/**
+ * The virtualised rows (overscan 10), the only part of the grid a scroll renders again. The
+ * focused row stays mounted when it is scrolled away; `onLayout` tells the grid each commit, so
+ * a focus waiting for its row takes it once the row is there.
+ */
+const GridBody = memo(
+  forwardRef<
+    GridBodyHandle,
+    {
+      gridRef: RefObject<HTMLDivElement | null>;
+      rowPx: number;
+      view: View;
+      model: TableModel;
+      shown: readonly Shown[];
+      focus: GridPos;
+      selection: Selection | null;
+      picked: readonly number[];
+      frozen: number;
+      renderCell: CellRenderer;
+      timeZone: string;
+      window: TimeWindow | null;
+      onClick: (e: MouseEvent<HTMLElement>, at: number) => void;
+      onLayout: () => void;
+    }
+  >(function GridBody(
+    {
+      gridRef,
+      rowPx,
+      view,
+      model,
+      shown,
+      focus,
+      selection,
+      picked,
+      frozen,
+      renderCell,
+      timeZone,
+      window,
+      onClick,
+      onLayout,
+    },
+    ref,
+  ): JSX.Element {
+    const bodyRef = useRef<HTMLDivElement>(null);
+    const n = view.order.length;
+    const focusRow = focus.row;
+    const rangeExtractor = useCallback(
+      (range: Range): number[] => {
+        const out = defaultRangeExtractor(range);
+        if (focusRow < 0 || out.includes(focusRow)) return out;
+        return [...out, focusRow].sort((a, b) => a - b);
+      },
+      [focusRow],
+    );
+    const virtualizer = useVirtualizer({
+      count: n,
+      getScrollElement: () => gridRef.current,
+      estimateSize: () => rowPx,
+      overscan: OVERSCAN,
+      rangeExtractor,
+      scrollMargin: rowPx,
+      scrollPaddingStart: rowPx,
+    });
+    useImperativeHandle(ref, () => ({
+      scrollToIndex(i: number) {
+        virtualizer.scrollToIndex(i, { align: 'auto' });
+      },
+    }));
+    const items = virtualizer.getVirtualItems();
+    const totalPx = virtualizer.getTotalSize();
+    useLayoutEffect(() => {
+      const body = bodyRef.current;
+      if (body === null) return;
+      body.style.height = px(totalPx);
+      const byIndex = new Map(items.map((it) => [it.index, it]));
+      for (const el of body.children) {
+        if (!(el instanceof HTMLElement)) continue;
+        const it = byIndex.get(Number(el.dataset['index']));
+        if (it !== undefined) el.style.transform = `translateY(${px(it.start - rowPx)})`;
+      }
+      onLayout();
+    });
+    return (
+      <div ref={bodyRef} role="rowgroup" className={cx(styles['body'])}>
+        {items.map((it) => {
+          const at = it.index;
+          const row = view.order[at] ?? 0;
+          return (
+            <BodyRow
+              key={model.keys[row] ?? at}
+              model={model}
+              row={row}
+              at={at}
+              shown={shown}
+              focusCol={focus.row === at ? focus.col : -1}
+              selected={matches(model, row, selection)}
+              picked={picked.includes(row)}
+              frozen={frozen}
+              renderCell={renderCell}
+              timeZone={timeZone}
+              window={window}
+              onClick={onClick}
+            />
+          );
+        })}
+      </div>
+    );
+  }),
+);
+
 export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function TableGrid(
   {
     model,
@@ -214,7 +329,6 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
   ref,
 ): JSX.Element {
   const gridRef = useRef<HTMLDivElement>(null);
-  const bodyRef = useRef<HTMLDivElement>(null);
   const rowPx = density === 'compact' ? COMPACT_PX : ROW_PX;
   const shown: Shown[] = useMemo(() => {
     const byId = new Map(model.fields.map((f) => [f.id, f]));
@@ -227,11 +341,14 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
   const cols = shown.length;
   // The focused cell, kept in range of the shown rows and columns.
   const [focusRaw, setFocusRaw] = useState<GridPos>({ row: -1, col: 0 });
-  const focus: GridPos = {
-    row: Math.min(focusRaw.row, n - 1),
-    col: Math.max(0, Math.min(focusRaw.col, cols - 1)),
-  };
+  const wantRef = useRef(false);
+  const focusRow = Math.min(focusRaw.row, n - 1);
+  const focusCol = Math.max(0, Math.min(focusRaw.col, cols - 1));
+  const focus: GridPos = useMemo(() => ({ row: focusRow, col: focusCol }), [focusRow, focusCol]);
   const [wantFocus, setWantFocus] = useState(false);
+  useLayoutEffect(() => {
+    wantRef.current = wantFocus;
+  });
   const [menuCol, setMenuCol] = useState<number | null>(null);
   const [filterCol, setFilterCol] = useState<number | null>(null);
   const [dropAt, setDropAt] = useState<{ col: number; after: boolean } | null>(null);
@@ -242,26 +359,13 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
   const headerRefs = useRef(new Map<number, HTMLDivElement>());
   const openingFilter = useRef(false);
 
-  const rangeExtractor = useCallback(
-    (range: Range): number[] => {
-      const out = defaultRangeExtractor(range);
-      const at = focus.row;
-      if (at < 0 || out.includes(at)) return out;
-      return [...out, at].sort((a, b) => a - b);
-    },
-    [focus.row],
-  );
-  const virtualizer = useVirtualizer({
-    count: n,
-    getScrollElement: () => gridRef.current,
-    estimateSize: () => rowPx,
-    overscan: OVERSCAN,
-    rangeExtractor,
-    scrollMargin: rowPx,
-    scrollPaddingStart: rowPx,
-  });
-  const items = virtualizer.getVirtualItems();
-  const totalPx = virtualizer.getTotalSize();
+  // The body (its virtualiser) scrolls; the header does not render again on a scroll.
+  const body = useRef<GridBodyHandle>(null);
+  const [mounted, setMounted] = useState(0);
+  const onBodyLayout = useCallback(() => {
+    // Only a focus waiting for its row needs another try.
+    if (wantRef.current) setMounted((k) => k + 1);
+  }, []);
 
   // Widths, frozen offsets and row positions through CSSOM.
   const template = shown.map((s) => px(s.width)).join(' ');
@@ -278,17 +382,6 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
       left += shown[i]?.width ?? 0;
     }
   }, [template, totalWidth, rowPx, shown]);
-  useLayoutEffect(() => {
-    const body = bodyRef.current;
-    if (body === null) return;
-    body.style.height = px(totalPx);
-    const byIndex = new Map(items.map((it) => [it.index, it]));
-    for (const el of body.children) {
-      if (!(el instanceof HTMLElement)) continue;
-      const it = byIndex.get(Number(el.dataset['index']));
-      if (it !== undefined) el.style.transform = `translateY(${px(it.start - rowPx)})`;
-    }
-  });
   // The focused cell takes the DOM focus once it is mounted, after a key or a chip press.
   useLayoutEffect(() => {
     if (!wantFocus) return;
@@ -303,12 +396,12 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
       el.focus({ preventScroll: true });
       setWantFocus(false);
     }
-  }, [wantFocus, focus.row, focus.col, items]);
+  }, [wantFocus, focus.row, focus.col, mounted]);
 
   const moveTo = (to: GridPos): void => {
     setFocusRaw(to);
     setWantFocus(true);
-    if (to.row >= 0) virtualizer.scrollToIndex(to.row, { align: 'auto' });
+    if (to.row >= 0) body.current?.scrollToIndex(to.row);
   };
 
   useImperativeHandle(ref, () => ({
@@ -685,29 +778,23 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
           })}
         </div>
       </div>
-      <div ref={bodyRef} role="rowgroup" className={cx(styles['body'])}>
-        {items.map((it) => {
-          const at = it.index;
-          const row = view.order[at] ?? 0;
-          return (
-            <BodyRow
-              key={model.keys[row] ?? at}
-              model={model}
-              row={row}
-              at={at}
-              shown={shown}
-              focusCol={focus.row === at ? focus.col : -1}
-              selected={matches(model, row, selection)}
-              picked={picked.includes(row)}
-              frozen={state.frozen}
-              renderCell={renderCell}
-              timeZone={timeZone}
-              window={window}
-              onClick={onRowClickRef}
-            />
-          );
-        })}
-      </div>
+      <GridBody
+        ref={body}
+        gridRef={gridRef}
+        rowPx={rowPx}
+        view={view}
+        model={model}
+        shown={shown}
+        focus={focus}
+        selection={selection}
+        picked={picked}
+        frozen={state.frozen}
+        renderCell={renderCell}
+        timeZone={timeZone}
+        window={window}
+        onClick={onRowClickRef}
+        onLayout={onBodyLayout}
+      />
       {filterField !== undefined && filterHeader !== undefined && (
         <FilterPopover
           triggerRef={{ current: filterHeader }}
