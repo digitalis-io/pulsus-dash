@@ -1,10 +1,10 @@
 /**
  * `e2e:a11y-rooms` keyboard script (plan #57 §5.3, IA-015, T01-007, T08-008, INT-032; plan #58 L22;
  * plan #61 Part B L23–L28, Appendix B-A §A.5; Part C L29–L31, Appendix C-A §A.3; plan #63 L32;
- * plan #66 Part C L33; plan #67 L34): loops L1–L34, keyboard only, as six independent parts,
- * K1–K5 and K7 (#130). Input goes through `press` and `type` of `keyboardCoverage.ts` (ESLint bans other input
+ * plan #66 Part C L33; plan #67 L34): loops L1–L34, keyboard only, as seven independent parts,
+ * K1–K7 (#130). Input goes through `press` and `type` of `keyboardCoverage.ts` (ESLint bans other input
  * here). Each part that passes writes what it collected, operated and visited (`keyboardParts.ts`);
- * the coverage check over all six (`scripts/keyboard-coverage.ts`, run by the reporter at the end of
+ * the coverage check over all seven (`scripts/keyboard-coverage.ts`, run by the reporter at the end of
  * a full run and by CI over the merged shards) fails on any control never operated and any state
  * never visited.
  */
@@ -56,6 +56,9 @@ const INTERVAL_LABEL: Record<(typeof INTERVALS)[number], string> = {
   '5m': '5m',
   '15m': '15m',
 };
+/** b-1's panels in L24, split between K3 and K6. */
+const B1_FIRST = ['Request rate', 'Error ratio'] as const;
+const B1_SECOND = ['Errors', 'Request latency'] as const;
 const NOV_18 = `from=${enc('2026-11-18T09:00:00.000Z')}&to=${enc('2026-11-18T10:00:00.000Z')}`;
 const AT_10_11 = `from=${enc('2026-11-19T10:00:00.000Z')}&to=${enc('2026-11-19T11:00:00.000Z')}&refresh=off`;
 
@@ -65,7 +68,7 @@ declare global {
   }
 }
 test.describe('e2e:a11y-rooms keyboard', () => {
-  // Six independent parts (#130), run in parallel and in any CI shard; the coverage rule holds over
+  // Seven independent parts (#130), run in parallel and in any CI shard; the coverage rule holds over
   // the union of their files (scripts/keyboard-coverage.ts). No retry: the traversal is
   // deterministic, so a retry only hides a real failure.
   test.describe.configure({ mode: 'parallel', retries: 0 });
@@ -76,18 +79,23 @@ test.describe('e2e:a11y-rooms keyboard', () => {
   test.use({ reducedMotion: 'reduce' });
   part('K1', 'shell and chart frames (L1–L22)', ['@kbd', '@kbd-a'], (s) => shellLoops(s));
   part('K2', 'panel editor (L27)', ['@kbd', '@kbd-a'], (s) => boardSteps(s).editor());
+  // K3 and K6 are the two halves of the `kbd-b` shard, split inside L24 b-1 when K3 alone neared
+  // its 30-minute timeout: K3 takes b-1's first two panels, K6 the other two and the View drain.
   part(
     'K3',
-    'board list, log panels, Inspector and b-1 view tools (L23, L34, L35, L24 b-1)',
+    'board list, log panels, Inspector and b-1 view tools 1 (L23, L34, L35, L24 b-1)',
     ['@kbd', '@kbd-b'],
     async (s) => {
       const b = boardSteps(s);
       await b.boardList();
       await b.logPanels();
       await b.inspector();
-      await b.viewTools('b-1');
+      await b.viewTools('b-1', { titles: B1_FIRST, view: false });
     },
   );
+  part('K6', 'b-1 view tools 2 (L24 b-1)', ['@kbd', '@kbd-b'], async (s) => {
+    await boardSteps(s).viewTools('b-1', { titles: B1_SECOND, shell: false });
+  });
   // K4 and K7 are the two halves of the `kbd-c` shard, split at the L24/L25 boundary (plan §3.5).
   part('K4', 'b-3 and b-2 view tools (L24 b-3 b-2)', ['@kbd', '@kbd-c'], async (s) => {
     const b = boardSteps(s);
