@@ -124,7 +124,7 @@
             {
               "field": "Value #A",
               "op": "cmp",
-              "cmp": ">=",
+              "cmp": "!=",
               "value": 5
             },
             {
@@ -136,7 +136,7 @@
             {
               "field": "Value #A",
               "op": "expr",
-              "expr": "`Value #A` > 5 and not job = \"web\""
+              "expr": "`Value #A` = 5 or not job = \"web\""
             }
           ],
           "footerScope": "all",

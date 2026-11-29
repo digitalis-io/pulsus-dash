@@ -91,7 +91,13 @@ describe('unit:board-options', () => {
     // Board spec v7 (#234 Part 1): the geomap's nullable keys and its object members.
     expect([...OPTION_NULLABLE]).toEqual(f.nullable);
     expect(OPTION_OBJECT_MEMBERS).toEqual(f.objectMembers);
-    expect(Object.keys(f.objectMembers)).toEqual(['location', 'size', 'view', 'columns', 'filters']);
+    expect(Object.keys(f.objectMembers)).toEqual([
+      'location',
+      'size',
+      'view',
+      'columns',
+      'filters',
+    ]);
     expect(f.kinds['geomap']).toEqual([
       'reducer',
       'labels',

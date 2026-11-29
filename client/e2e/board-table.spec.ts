@@ -134,7 +134,7 @@ test.describe('e2e:table-panel (fake)', () => {
     await columnMenu(page, grid, 'Last #B', 'Hide');
     await expect.poll(() => headers(grid)).toEqual(['Last #A', 'instance']);
 
-    await page.keyboard.press('ControlOrMeta+S');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
     await page.reload();
     await expect(hosts.getByText('2 of 3 rows')).toBeVisible();

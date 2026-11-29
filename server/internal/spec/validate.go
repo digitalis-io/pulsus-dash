@@ -139,14 +139,13 @@ var (
 	sortDirs       = []string{"asc", "desc"}
 	columnAligns   = []string{"auto", "left", "right", "center"}
 	footerCalcs    = []string{"sum", "mean", "min", "max", "count", "p95", "last"}
-	filterOps      = []string{"contains", "regex", "cmp", "between", "expr"}
 	filterCmps     = []string{">", ">=", "<", "<=", "=", "!="}
 	bargaugeSorts  = []string{"valueDesc", "valueAsc", "label", "none", "worst"}
 	bargaugeModes  = []string{"basic", "gradient", "lcd"}
 	backgroundMode = []string{"basic", "gradient"}
 	pivotIDs       = []string{"explore", "logs", "traces", "profiles", "entity", "labelFilter"}
-	// cellTypes are T22-025's cell types; plainCells take no member but type.
-	cellTypes  = []string{"auto", "colorText", "colorBackground", "gauge", "sparkline", "json", "tags", "markdown", "image", "link", "action", "entity", "state", "heatmap", "delta", "pivots"}
+	// plainCells are T22-025's cell types that take no member but type; validCell knows the others
+	// (colorBackground, gauge, link, action).
 	plainCells = []string{"auto", "colorText", "sparkline", "json", "tags", "markdown", "image", "entity", "state", "heatmap", "delta", "pivots"}
 )
 

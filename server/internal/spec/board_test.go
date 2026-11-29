@@ -1118,12 +1118,13 @@ func TestV15QueriesFixture(t *testing.T) {
 
 // v19CanonicalSHA256 is the SHA-256 of v19-table.json's canonical form; boards/spec.test.ts holds
 // the same value, so the two canonical forms are byte-equal.
-const v19CanonicalSHA256 = "2abf0a30943111b34166620641cd9179640e48fdfd654194475db2d4eb055152"
+const v19CanonicalSHA256 = "f68fa9cfb5e287449ebe67af87f9ae2079e49fb2e4e08e3ce4c23b640be38411"
 
 // unit:board-spec-table (#414; T22 §4.7.8, T11-016): board spec v19, the table version. It follows
 // 16 to 18 (#370, #372, #170), which until they land decode as identity upcasts. The fixture holds
 // a joined two-query table with every option key, a time table, a LogQL table with no options and
 // two bar gauges (one in a section); its first panel is a table, for itest:board-spec-old-binary.
+// It holds no <, > or &: the API escapes them in a response, and that gate compares the bytes.
 // It is valid and readable by this version only, round-trips canonically, and v15 upcasts
 // unchanged.
 func TestV19TableFixture(t *testing.T) {

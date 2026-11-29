@@ -1253,7 +1253,7 @@ describe('unit:board-spec-table (TS)', () => {
     expect(JSON.parse(c)).toEqual(x);
     // The Go suite (board_test.go v19CanonicalSHA256) holds the same hash: byte-equal forms.
     expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
-      '2abf0a30943111b34166620641cd9179640e48fdfd654194475db2d4eb055152',
+      'f68fa9cfb5e287449ebe67af87f9ae2079e49fb2e4e08e3ce4c23b640be38411',
     );
     expect(x.panels[0]?.vis.kind).toBe('table');
     // The previous version's fixture is still valid at this version (the identity upcast).

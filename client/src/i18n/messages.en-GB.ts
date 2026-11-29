@@ -908,7 +908,8 @@ export const messages = {
   'logs.glyph.unknown': 'UNK',
 
   'tableGallery.title': 'Table gallery',
-  'tableGallery.intro': 'The table panel on fixture results: the join fixture, and 10 000 rows × 20 columns.',
+  'tableGallery.intro':
+    'The table panel on fixture results: the join fixture, and 10 000 rows × 20 columns.',
   'tableGallery.basic': 'Hosts joined by instance',
   'tableGallery.tenK': '10 000 hosts',
   'gallery.title': 'Chart gallery',
