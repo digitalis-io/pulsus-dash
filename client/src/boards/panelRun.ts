@@ -20,6 +20,7 @@ import { t } from '../i18n/t';
 import { autoVis, chooseVis, fromRange, type ExploreResult, type VisKind } from '../vis/autovis';
 import { barchartModel, type BarchartModel } from '../vis/barchart';
 import { framePlan, type FramePlan } from '../vis/framePlan';
+import { AUTO_STYLE, resolveStyle } from '../vis/style';
 import { thresholdLines, type Thresholds } from '../vis/thresholds';
 import { panelUnits, type PanelUnits } from '../vis/units';
 import type { LogPager, LogPagerState } from '../logs/logPager';
@@ -241,6 +242,26 @@ function withThresholds(spec: VisSpec, t: Thresholds | null): VisSpec {
   return { ...spec, thresholds: thresholdLines(t, spec.unit) };
 }
 
+/**
+ * A line panel's style on its spec (T27 §5, #405): its fill and stack options resolved
+ * (`resolveStyle`), and a `below` thresholds direction for the `scheme` fill; a panel with no style
+ * option keeps the spec as it is (the ADR-0036 picture).
+ */
+export function withStyle(spec: VisSpec, panelVis: DataPanelSpec['vis']): VisSpec {
+  if (spec.kind !== 'line') return spec;
+  const style = resolveStyle(panelVis.options);
+  if (style === AUTO_STYLE) return spec;
+  const below = panelVis.thresholds?.direction === 'below';
+  return { ...spec, style, ...(below ? { thresholdDirection: 'below' as const } : {}) };
+}
+
+/** The style members of `from` (a line's `style`, `thresholdDirection`) on `spec`. */
+function sameStyle(spec: VisSpec, from: VisSpec): VisSpec {
+  if (spec.kind !== 'line' || from.kind !== 'line' || from.style === undefined) return spec;
+  const dir = from.thresholdDirection;
+  return { ...spec, style: from.style, ...(dir === undefined ? {} : { thresholdDirection: dir }) };
+}
+
 /** A stat's graph mode `none` on its spec (T22 §5.1); `sparkline` or absent leaves it absent. */
 function withGraphMode(spec: VisSpec, panelVis: DataPanelSpec['vis']): VisSpec {
   // An instant stat (#292) has one value per series: no sparkline either.
@@ -279,7 +300,8 @@ export function panelFrame(
   }
   const plan = cachedPlan(v.vis, v.held ?? v.result, v.units, v.spec.title, key);
   if (plan.spec === null || plan.data === null) return v;
-  return { spec: withThresholds(plan.spec, v.thresholds), data: withFit(plan.data, v.fit) };
+  const spec = sameStyle(withThresholds(plan.spec, v.thresholds), v.spec);
+  return { spec, data: withFit(plan.data, v.fit) };
 }
 
 /** `data` with the line's fit and transition (#304 §A.3, ADR-0039), per data object. */
@@ -372,7 +394,7 @@ function frameView(
   const thresholds = panelVis.thresholds ?? null;
   return {
     kind: 'frame',
-    spec: withGraphMode(withThresholds(plan.spec, thresholds), panelVis),
+    spec: withStyle(withGraphMode(withThresholds(plan.spec, thresholds), panelVis), panelVis),
     data: plan.data,
     vis: chosen,
     result: r,

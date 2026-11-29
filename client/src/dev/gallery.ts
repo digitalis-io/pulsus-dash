@@ -19,7 +19,11 @@ export type GalleryId =
   | 'line-bytes-rate'
   | 'stat-uptime'
   | 'line-area'
-  | 'line-area-manual';
+  | 'line-area-manual'
+  | 'line-fill'
+  | 'line-stacked'
+  | 'line-percent'
+  | 'line-breach';
 export interface GalleryEntry {
   readonly id: GalleryId;
   readonly spec: VisSpec;
@@ -128,7 +132,46 @@ function areaManualSeries(w: TimeWindow): FrameData {
 }
 
 /**
- * The fifteen entries in table order; entry `i` uses seed `(seed ?? GALLERY_SEED) + i`. Entries 7
+ * `line-stacked` (#405, T27-004): four series stacked; series 2 has samples only over 25–75 % of
+ * the window (it adds 0 elsewhere), series 3 a NaN run at 40–50 % (its band shows the gap).
+ */
+function stackedSeries(w: TimeWindow, seed: number): FrameData {
+  const all = synthLines({
+    seed,
+    series: 4,
+    points: 240,
+    ...w,
+    name: 'http_requests_by_route',
+    base: 300,
+    amp: 120,
+  });
+  const span = w.toMs - w.fromMs;
+  const at = (t: number): number => (t - w.fromMs) / span;
+  const series = all.map((s, j) => {
+    if (j === 1) {
+      const keep = (t: number): boolean => at(t) >= 0.25 && at(t) <= 0.75;
+      return {
+        ...s,
+        timestamps: s.timestamps.filter(keep),
+        values: s.values.filter((_, k) => keep(s.timestamps[k] ?? NaN)),
+      };
+    }
+    if (j === 2) {
+      return {
+        ...s,
+        values: s.values.map((v, k) => {
+          const f = at(s.timestamps[k] ?? w.fromMs);
+          return f >= 0.4 && f <= 0.5 ? NaN : v;
+        }),
+      };
+    }
+    return s;
+  });
+  return { kind: 'series', series };
+}
+
+/**
+ * The entries in table order; entry `i` uses seed `(seed ?? GALLERY_SEED) + i`. Entries 7
  * and 8 show threshold lines and a stat sparkline (#64 Part B, ADR-0022); entry 9 spans values near
  * the largest finite number (#97); entry 10 has three event markers, two of them gathered into a
  * `+2` chip (#64 Part C, ADR-0023); entries 11 and 12 are in the panel units of #290 (bytes per second
@@ -266,6 +309,54 @@ export function galleryEntries(w: TimeWindow, seed?: number): GalleryEntry[] {
         area: true,
       },
       data: areaManualSeries(win),
+    },
+    // #405 (T27-003, T27-004): the styled fills and the stacks.
+    {
+      id: 'line-fill',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineFill'),
+        unit: { kind: 'time', base: 'ms' },
+        style: { fill: { opacity: 35, gradient: 'hue' }, stack: null },
+      },
+      data: lines(19, 2, 240, 'payment_latency_ms', 120, 50),
+    },
+    {
+      id: 'line-stacked',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineStacked'),
+        unit: { kind: 'suffix', suffix: 'rps' },
+        style: {
+          fill: { opacity: 60, gradient: 'opacity' },
+          stack: { mode: 'normal', group: 'A' },
+        },
+      },
+      data: stackedSeries(win, s0 + 20),
+    },
+    {
+      id: 'line-percent',
+      spec: {
+        kind: 'line',
+        title: t('gallery.linePercent'),
+        unit: { kind: 'suffix', suffix: 'rps' },
+        style: { fill: { opacity: 70, gradient: 'none' }, stack: { mode: 'percent', group: 'A' } },
+      },
+      data: lines(21, 3, 240, 'http_requests_by_code', 400, 200),
+    },
+    {
+      id: 'line-breach',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineBreach'),
+        unit: { kind: 'percentunit' },
+        thresholds: [
+          { value: 0.8, state: 'watch', label: '≥ 80 %' },
+          { value: 0.95, state: 'failing', label: '≥ 95 %' },
+        ],
+        style: { fill: { opacity: 40, gradient: 'scheme' }, stack: null },
+      },
+      data: lines(22, 1, 240, 'node_cpu_utilisation', 0.78, 0.2),
     },
   ];
 }

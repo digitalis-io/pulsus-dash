@@ -404,9 +404,12 @@ export function ChartFrame({
       valueRange !== null && (spec.kind === 'line' || spec.kind === 'bars')
         ? { ...spec, valueRange }
         : spec;
-    return pinned.kind === 'line' && pinned.area === true && !areaAllowed
-      ? { ...pinned, area: false }
-      : pinned;
+    if (pinned.kind !== 'line' || areaAllowed) return pinned;
+    // T27-003: and no styled fill either (ADR-0036 decision 5).
+    const unshaded = pinned.area === true ? { ...pinned, area: false } : pinned;
+    return unshaded.style !== undefined && unshaded.style.fill !== null
+      ? { ...unshaded, style: { ...unshaded.style, fill: null } }
+      : unshaded;
   }, [spec, valueRange, areaAllowed]);
 
   const hostRef = useRef<HTMLDivElement>(null);
@@ -922,6 +925,7 @@ export function ChartFrame({
           plot={plot}
           unit={valueUnit(spec)}
           timeZone={tz}
+          stacked={spec.kind === 'line' && spec.style?.stack != null}
         />
       )}
       {isGeo && (

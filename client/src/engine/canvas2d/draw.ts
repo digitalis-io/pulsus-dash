@@ -42,6 +42,8 @@ import type {
 import { drawBarchart, type BarPick } from './barchart';
 import { drawEdgeSegments } from './edgeSegments';
 import { drawAreas } from './area';
+import { bandPolygons, drawFills } from './fill';
+import { axisUnitOf, stackedOf, styleOf } from '../../vis/style';
 import { fillBar } from './barFill';
 import { bucketScale, type BucketScale } from './bucketScale';
 import { bucketEnd, columnCount, lineColumns, mergeBuckets, type Column } from './columns';
@@ -256,7 +258,10 @@ export type PickModel =
   | {
       readonly kind: 'line';
       readonly ref: Float64Array;
+      /** As drawn: a stacked series' values are its tops (T27-004). */
       readonly series: readonly SeriesFrame[];
+      /** Each series' own values on its drawn times when stacked (the rows' `value`); absent = none stacked. */
+      readonly raw?: readonly Float64Array[];
       readonly y: (v: number) => number;
     }
   | {
@@ -596,12 +601,14 @@ const axisSummary = (i: LayerInput, a: ValueAxis): FrameSummary['valueAxis'] => 
 });
 
 function lineModel(i: LayerInput, series: readonly SeriesFrame[]) {
-  const shown = series.slice(0, MAX_SERIES);
+  // The series as drawn (T27-004): a stacked series' values are its tops.
+  const st = stackedOf(series.slice(0, MAX_SERIES), styleOf(i.spec));
+  const shown = st.series;
   const stats = lineStats(shown, i.data.kind === 'series' ? i.data.fit : undefined);
   // The auto domain includes every finite threshold (§4.2); a pin (`valueRange`) wins.
   const w = withThresholds(stats.min, stats.max, thresholdsOf(i.spec));
-  const axis = valueAxis(i, w.min, w.max, i.spec.unit);
-  return { shown, stats, axis };
+  const axis = valueAxis(i, w.min, w.max, axisUnitOf(i.spec));
+  return { shown, stats, axis, st };
 }
 
 /** What `lineAutoDomain` reads: the line layer's inputs that decide its auto value domain. */
@@ -620,17 +627,19 @@ export interface AutoDomainInput {
 export function lineAutoDomain(a: AutoDomainInput): ValueRange | null {
   const { spec, data } = a;
   if (spec.kind !== 'line' || spec.valueRange !== undefined || data?.kind !== 'series') return null;
-  const stats = lineStats(data.series.slice(0, MAX_SERIES), data.fit);
+  const st = stackedOf(data.series.slice(0, MAX_SERIES), styleOf(spec));
+  const stats = lineStats(st.series, data.fit);
   if (stats.min === null || stats.max === null) return null;
   const w = withThresholds(stats.min, stats.max, thresholdsOf(spec));
   const height = layoutPlot('line', a.cssW, a.cssH, 0, eventBandOf('line', a.events)).height;
   if (!(height > 0)) return null;
-  const vt = valueTicks(Math.min(0, w.min), w.max, height, LABEL_HEIGHT, tickBase(spec.unit));
+  const unit = axisUnitOf(spec);
+  const vt = valueTicks(Math.min(0, w.min), w.max, height, LABEL_HEIGHT, tickBase(unit));
   return { min: vt.min, max: vt.max };
 }
 
 function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
-  const { shown, stats, axis } = lineModel(i, series);
+  const { shown, stats, axis, st } = lineModel(i, series);
   const { plot, y, labels } = axis;
   const base = frameSummary(
     'line',
@@ -644,22 +653,33 @@ function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
   // A held span (#304 §A.3): the crosshair and the hover read only the samples inside `fit`, so
   // the keys never walk into the flanks off screen.
   const fit = i.data.kind === 'series' ? i.data.fit : undefined;
-  const picked =
+  const stackedRaw = st.bases.some((b) => b !== null) ? st.raw : undefined;
+  const bounds = shown.map((s) =>
     fit === undefined
-      ? shown
-      : shown.map((s) => {
-          const lo = lowerBound(s.timestamps, fit.fromMs);
-          const hi = lowerBound(s.timestamps, fit.toMs, true);
-          return {
-            ...s,
-            timestamps: s.timestamps.subarray(lo, hi),
-            values: s.values.subarray(lo, hi),
-          };
-        });
+      ? null
+      : ([lowerBound(s.timestamps, fit.fromMs), lowerBound(s.timestamps, fit.toMs, true)] as const),
+  );
+  const picked = shown.map((s, k) => {
+    const b = bounds[k];
+    if (b === null || b === undefined) return s;
+    return {
+      ...s,
+      timestamps: s.timestamps.subarray(b[0], b[1]),
+      values: s.values.subarray(b[0], b[1]),
+    };
+  });
   const pick: PickModel = {
     kind: 'line',
     ref: picked[0]?.timestamps ?? new Float64Array(0),
     series: picked,
+    ...(stackedRaw === undefined
+      ? {}
+      : {
+          raw: stackedRaw.map((r, k) => {
+            const b = bounds[k];
+            return b === null || b === undefined ? r : r.subarray(b[0], b[1]);
+          }),
+        }),
     y,
   };
   const model = (summary: FrameSummary): LayerModel => ({
@@ -690,7 +710,7 @@ function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
   if (rv !== null && rv.prevAlpha > 0) {
     clipped(i, plot, () => {
       i.ctx.globalAlpha = rv.prevAlpha;
-      for (const s of rv.prev.slice(0, MAX_SERIES)) {
+      for (const s of stackedOf(rv.prev.slice(0, MAX_SERIES), styleOf(i.spec)).series) {
         const cols = lineColumns(s.timestamps, s.values, i.window, plot);
         drawLineSeries(i.ctx, cols, plot, y, colourOf(s), size['chart-line']);
       }
@@ -704,7 +724,23 @@ function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
     i.ctx.rect(0, 0, Math.max(0, rv.x), i.cssH);
     i.ctx.clip();
   }
-  drawAreas(i.ctx, i.spec, i.selection, shown, i.window, plot, axis.domain, colourOf);
+  const style = styleOf(i.spec);
+  if (style.fill === 'auto') {
+    drawAreas(i.ctx, i.spec, i.selection, shown, i.window, plot, axis.domain, colourOf);
+  } else if (style.fill !== null) {
+    // T27-003: every shown series filled from its base (T27-004) or the floor; under a
+    // selection the unmatched fills dim with their lines.
+    const fills = shown.map((s, k) => ({
+      polys: bandPolygons(s.timestamps, s.values, st.bases[k] ?? null, i.window, plot, axis.domain),
+      colour: colourOf(s),
+      alphaMul: matched === null || matched.has(s.key) ? 1 : i.colours.dimmed,
+    }));
+    drawFills(i.ctx, style.fill, fills, plot, axis.domain, {
+      lines: thresholdsOf(i.spec),
+      direction: i.spec.kind === 'line' ? (i.spec.thresholdDirection ?? 'above') : 'above',
+      state: i.colours.state,
+    });
+  }
   const sc = i.scratch;
   if (matched !== null && sc !== null && sc !== undefined) {
     // ADR-0032: the others dimmed together, one layer composited once at `dimmed`.
@@ -1170,7 +1206,7 @@ export function drawOverlay(
     const pick = model.pick;
     if (pick?.kind === 'line') {
       for (const r of hover.rows) {
-        const y = pick.y(r.value);
+        const y = pick.y(r.drawn ?? r.value);
         // A manual value axis can leave a value outside the plot (#93): no dot there.
         if (!(y >= plot.y && y <= plot.y + plot.height)) continue;
         ctx.fillStyle = colours.series[r.colourIndex ?? 0] ?? '';
