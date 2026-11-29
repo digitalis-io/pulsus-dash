@@ -59,7 +59,8 @@ import type { BarHooks, Point, Stage, StageModel } from '../controller/stage';
 import { BarInput } from './barInput';
 import { BarMotion } from './barMotion';
 import { BAR_FONT } from './layout';
-import { drawBarOverlay, type BarPick, type BarScroll, type GaugePick } from './barchart';
+import { drawBarOverlay, type BarPick, type BarScroll } from './barchart';
+import { GaugeScroll } from './gaugeScroll';
 import type { Ctx2D } from './ctx';
 import {
   AXIS_FONT,
@@ -231,13 +232,6 @@ export class Canvas2DEngine implements ChartEngine {
 const isCategorical = (spec: VisSpec | null): boolean =>
   spec?.kind === 'barchart' || spec?.kind === 'bargauge';
 
-/** A wheel's rows: pixels as given, lines as one row each, pages as the viewport. */
-function wheelRows(e: WheelEvent, g: GaugePick): number {
-  if (e.deltaMode === 1) return e.deltaY * g.pitch;
-  if (e.deltaMode === 2) return e.deltaY * g.height;
-  return e.deltaY;
-}
-
 class Canvas2DFrame implements ChartFrame {
   private readonly ctx: Ctx2D;
   private readonly layer: HTMLCanvasElement;
@@ -285,15 +279,15 @@ class Canvas2DFrame implements ChartFrame {
   private barData = '';
   /** The last frame drew the bar chart in motion. */
   private barWasAnimating = false;
-  /** A bar gauge's rows scroll (ADR-0047): CSS px from the top, clamped by each draw. */
-  private gaugeScroll = 0;
-  /** A bar gauge's focus row asked for before its layer was drawn (`setFocusMark`). */
-  private gaugeFocus: string | null = null;
+  /** A bar gauge's row scroll (ADR-0047). */
+  private readonly gauge = new GaugeScroll(() => {
+    this.invalidate();
+  });
   /** The bar gauge's scroll as its pick model reads it. */
   private readonly gaugeApi: BarScroll = {
-    offset: () => this.gaugeScroll,
+    offset: () => this.gauge.offset,
     reveal: (i) => {
-      this.revealGaugeRow(i);
+      this.gauge.reveal(i, this.barPick()?.gauge ?? null);
     },
   };
   /** The camera (#93): the shared controller, this frame its stage. */
@@ -353,7 +347,13 @@ class Canvas2DFrame implements ChartFrame {
         this.bar.key(e, this.barPick());
         this.syncBarHover();
       },
-      wheel: (e) => this.gaugeWheel(e),
+      wheel: (e) => {
+        if (!this.gauge.wheel(e, this.barPick()?.gauge ?? null)) return false;
+        // The rows moved under the pointer: its mark ends until it moves again.
+        this.bar.clearMark();
+        this.syncBarHover();
+        return true;
+      },
       focus: () => {
         this.bar.focusIn(this.barPick());
         this.syncBarHover();
@@ -575,7 +575,7 @@ class Canvas2DFrame implements ChartFrame {
       // ADR-0047: the bar gauge's keyboard focus row, scrolled into view.
       const pick = this.barPick();
       if (id === null) return;
-      if (pick === null) this.gaugeFocus = id;
+      if (pick === null) this.gauge.pending = id;
       else this.bar.focusKey(pick, id);
       return;
     }
@@ -861,11 +861,11 @@ class Canvas2DFrame implements ChartFrame {
       }
       if (isCategorical(this.spec)) {
         const pick = this.barPick();
-        if (pick?.gauge != null) this.gaugeScroll = pick.gauge.scroll;
+        this.gauge.drawn(pick?.gauge ?? null);
         this.bar.laidOut(pick);
-        const key = this.gaugeFocus;
+        const key = this.gauge.pending;
         if (key !== null && pick !== null) {
-          this.gaugeFocus = null;
+          this.gauge.pending = null;
           this.bar.focusKey(pick, key);
         }
       }
@@ -939,7 +939,7 @@ class Canvas2DFrame implements ChartFrame {
       reveal: this.revealNow(v),
       plain: this.r.media('(forced-colors: active)'),
       gauge:
-        this.spec.kind === 'bargauge' ? { scroll: this.gaugeScroll, api: this.gaugeApi } : null,
+        this.spec.kind === 'bargauge' ? { scroll: this.gauge.offset, api: this.gaugeApi } : null,
       barMotion: isCategorical(this.spec)
         ? {
             grow: this.barMotion.grow(this.r.now()),
@@ -989,36 +989,5 @@ class Canvas2DFrame implements ChartFrame {
   private barPick(): BarPick | null {
     const pick = this.model?.pick;
     return isCategorical(this.spec) && pick?.kind === 'barchart' ? pick : null;
-  }
-
-  /**
-   * A wheel over a bar gauge (ADR-0047): scrolls the rows when they overflow and can move that way,
-   * then true (the frame keeps the wheel); false leaves it to the page (the rows fit, or an end).
-   */
-  private gaugeWheel(e: WheelEvent): boolean {
-    const g = this.barPick()?.gauge ?? null;
-    if (g === null || !(g.maxScroll > 0) || e.ctrlKey || e.metaKey) return false;
-    const next = Math.min(g.maxScroll, Math.max(0, this.gaugeScroll + wheelRows(e, g)));
-    if (next === this.gaugeScroll) return false;
-    this.gaugeScroll = next;
-    // The rows moved under the pointer: its mark ends until it moves again.
-    this.bar.clearMark();
-    this.syncBarHover();
-    this.invalidate();
-    return true;
-  }
-
-  /** Scrolls a bar gauge so that row `i` is in view (the keyboard focus, `setFocusMark`). */
-  private revealGaugeRow(i: number): void {
-    const g = this.barPick()?.gauge ?? null;
-    if (g === null) return;
-    const top = i * g.pitch;
-    let next = this.gaugeScroll;
-    if (top < next) next = top;
-    else if (top + g.pitch > next + g.height) next = top + g.pitch - g.height;
-    next = Math.min(g.maxScroll, Math.max(0, next));
-    if (next === this.gaugeScroll) return;
-    this.gaugeScroll = next;
-    this.invalidate();
   }
 }
