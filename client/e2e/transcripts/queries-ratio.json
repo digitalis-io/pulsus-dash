@@ -1,0 +1,6 @@
+{
+  "name": "queries-ratio",
+  "provenance": {"synthetic": "multiple queries per panel (#204): A / B as PulsusDB answers its expanded text (T07 §4.14 v1)"},
+  "match": {"method": "POST", "paths": ["/api/v1/query_range"], "query": "(queries_select_rate\n) / (queries_insert_rate\n)"},
+  "response": {"status": 200, "headers": {"Content-Type": "application/json", "X-Pulsus-Query-Id": "fake-queries-ratio-1"}, "body": {"status": "success", "data": {"resultType": "matrix", "result": [{"metric": {"instance": "a:9100"}, "values": [[1767225600, "2"], [1767227400, "2"], [1767229200, "2"]]}]}}}
+}

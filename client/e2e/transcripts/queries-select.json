@@ -1,0 +1,6 @@
+{
+  "name": "queries-select",
+  "provenance": {"synthetic": "multiple queries per panel (#204): query A"},
+  "match": {"method": "POST", "paths": ["/api/v1/query_range"], "query": "queries_select_rate"},
+  "response": {"status": 200, "headers": {"Content-Type": "application/json", "X-Pulsus-Query-Id": "fake-queries-select-1"}, "body": {"status": "success", "data": {"resultType": "matrix", "result": [{"metric": {"__name__": "queries_select_rate", "instance": "a:9100"}, "values": [[1767225600, "4"], [1767227400, "6"], [1767229200, "8"]]}]}}}
+}
