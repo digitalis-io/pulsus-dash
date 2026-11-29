@@ -153,8 +153,16 @@ func TestUpcasterAcceptsV1Unchanged(t *testing.T) {
 			if got, want := canon(t, b12), canon(t, raw); !bytes.Equal(got, want) {
 				t.Errorf("DecodeBoard(raw, 12) = %s, want %s", got, want)
 			}
-			if _, err := DecodeBoard(raw, 13); !errors.Is(err, ErrSchemaTooNew) {
-				t.Errorf("DecodeBoard(raw, 13) = %v, want ErrSchemaTooNew", err)
+			// Version 13 adds the board refresh and time zone, the refresh-zone version (#294).
+			b13, err := DecodeBoard(raw, 13)
+			if err != nil {
+				t.Fatalf("DecodeBoard(raw, 13): %v", err)
+			}
+			if got, want := canon(t, b13), canon(t, raw); !bytes.Equal(got, want) {
+				t.Errorf("DecodeBoard(raw, 13) = %s, want %s", got, want)
+			}
+			if _, err := DecodeBoard(raw, 14); !errors.Is(err, ErrSchemaTooNew) {
+				t.Errorf("DecodeBoard(raw, 14) = %v, want ErrSchemaTooNew", err)
 			}
 			if _, err := DecodeBoard(raw, 0); !errors.Is(err, ErrSchemaVersion) {
 				t.Errorf("DecodeBoard(raw, 0) = %v, want ErrSchemaVersion", err)
@@ -201,8 +209,8 @@ func TestDecodeBoardUpTo(t *testing.T) {
 	if got, want := canon(t, b), canon(t, raw); !bytes.Equal(got, want) {
 		t.Errorf("DecodeBoardUpTo(raw, 2, 2) = %s, want %s", got, want)
 	}
-	if BoardSchemaVersion != 12 {
-		t.Errorf("BoardSchemaVersion = %d, want 12", BoardSchemaVersion)
+	if BoardSchemaVersion != 13 {
+		t.Errorf("BoardSchemaVersion = %d, want 13", BoardSchemaVersion)
 	}
 }
 
@@ -857,9 +865,6 @@ const v12CanonicalSHA256 = "ba260b4a0406160c5673ab1714d7c8006843fee21607c31ff297
 // options; its first panel has the four keys, wrap first (for itest:board-spec-old-binary). It is
 // valid and readable by this version only, round-trips canonically, and v11 upcasts unchanged.
 func TestV12LogDisplayFixture(t *testing.T) {
-	if BoardSchemaVersion != 12 {
-		t.Errorf("BoardSchemaVersion = %d, want 12", BoardSchemaVersion)
-	}
 	raw := fixture(t, "v12-log-display.json")
 	b, err := ParseNewBoard(raw)
 	if err != nil {
@@ -897,5 +902,69 @@ func TestV12LogDisplayFixture(t *testing.T) {
 	}
 	if _, err := DecodeBoardUpTo(raw, 12, 11); !errors.Is(err, ErrSchemaTooNew) {
 		t.Errorf("DecodeBoardUpTo(v12, 12, 11) = %v, want ErrSchemaTooNew", err)
+	}
+}
+
+// v13CanonicalSHA256 is the SHA-256 of v13-refresh-zone.json's canonical form; boards/spec.test.ts
+// holds the same value, so the two canonical forms are byte-equal.
+const v13CanonicalSHA256 = "61327451d5721af41f86b46aa633b013689bef35f8714376467424bf501c6191"
+
+// unit:board-spec-refresh-zone (#294; T11-016): board spec v13, the refresh-zone version. The
+// fixture saves refresh 1m and zone UTC beside a time; it is valid and readable by this version
+// only, round-trips canonically, and v12 upcasts unchanged.
+func TestV13RefreshZoneFixture(t *testing.T) {
+	if BoardSchemaVersion != 13 {
+		t.Errorf("BoardSchemaVersion = %d, want 13", BoardSchemaVersion)
+	}
+	raw := fixture(t, "v13-refresh-zone.json")
+	b, err := ParseNewBoard(raw)
+	if err != nil {
+		t.Fatalf("ParseNewBoard: %v", err)
+	}
+	c := canon(t, b)
+	if want := canon(t, raw); !bytes.Equal(c, want) {
+		t.Errorf("Canonical(board) = %s\nwant Canonical(raw) = %s", c, want)
+	}
+	h := ContentHash(c)
+	if got := hex.EncodeToString(h[:]); got != v13CanonicalSHA256 {
+		t.Errorf("ContentHash = %s, want %s", got, v13CanonicalSHA256)
+	}
+	again, err := ParseBoard(c)
+	if err != nil {
+		t.Fatalf("ParseBoard(canonical): %v", err)
+	}
+	if !reflect.DeepEqual(again, b) {
+		t.Errorf("ParseBoard(Canonical(board)) = %+v, want %+v", again, b)
+	}
+	v12 := fixture(t, "v12-log-display.json")
+	up, err := DecodeBoardUpTo(v12, 12, 13)
+	if err != nil {
+		t.Fatalf("DecodeBoardUpTo(v12-log-display, 12, 13): %v", err)
+	}
+	parsed12, err := ParseBoard(v12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := canon(t, up), canon(t, parsed12); !bytes.Equal(got, want) {
+		t.Errorf("DecodeBoardUpTo(v12-log-display, 12, 13) = %s, want %s", got, want)
+	}
+	if _, err := DecodeBoardUpTo(raw, 13, 12); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoardUpTo(v13, 13, 12) = %v, want ErrSchemaTooNew", err)
+	}
+	// "browser" is the viewer's zone, never looked up; a stored zone stays valid on a save.
+	browser := []byte(`{"title":"B","timeZone":"browser","panels":[],"sections":[]}`)
+	if _, err := ParseNewBoard(browser); err != nil {
+		t.Errorf("ParseNewBoard(timeZone browser): %v", err)
+	}
+	mars := []byte(`{"title":"B","timeZone":"Mars/Base","panels":[],"sections":[]}`)
+	mb, err := ParseBoard(mars)
+	if err != nil {
+		t.Fatalf("ParseBoard(Mars/Base): %v", err)
+	}
+	if err := mb.CheckZones(map[string]bool{"Mars/Base": true}); err != nil {
+		t.Errorf("CheckZones(kept Mars/Base) = %v, want nil", err)
+	}
+	if !mb.Zones()["Mars/Base"] {
+		t.Errorf("Zones() lacks the board zone")
 	}
 }

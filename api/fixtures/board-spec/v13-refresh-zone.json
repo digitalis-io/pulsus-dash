@@ -1,0 +1,29 @@
+{
+  "title": "Refresh and zone",
+  "refresh": "1m",
+  "timeZone": "UTC",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "Selects",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 6
+      },
+      "query": {
+        "lang": "promql",
+        "text": "rate(clickhouse_select_total[5m])"
+      },
+      "vis": {
+        "kind": "line"
+      }
+    }
+  ],
+  "sections": []
+}

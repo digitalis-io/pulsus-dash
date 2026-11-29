@@ -1112,3 +1112,51 @@ describe('unit:board-spec-log-display (TS)', () => {
     ).toBe(fieldMessage('board.json.unknownKey'));
   });
 });
+
+// unit:board-spec-refresh-zone (#294; T11-016): the refresh-zone version.
+describe('unit:board-spec-refresh-zone (TS)', () => {
+  it("the v13 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v13-refresh-zone.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (board_test.go v13CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      '61327451d5721af41f86b46aa633b013689bef35f8714376467424bf501c6191',
+    );
+    expect(x.refresh).toBe('1m');
+    expect(x.timeZone).toBe('UTC');
+    expect(checkBoardSpec({ ...x, timeZone: 'browser', refresh: 'off' })).toEqual([]);
+  });
+
+  it('refresh and zone rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter(
+      (c) => c.name.startsWith('board-refresh') || c.name.startsWith('board-time-zone'),
+    );
+    expect(rows.map((c) => c.name)).toEqual([
+      'board-refresh',
+      'board-refresh-type',
+      'board-time-zone-form',
+      'board-time-zone-empty',
+      'board-time-zone-unknown',
+    ]);
+    for (const c of rows) {
+      const want = c.client_fields ?? c.fields;
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        want.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+  });
+
+  it('the save text: an old server refuses the refresh or the zone', () => {
+    const spec = fixture('v13-refresh-zone.json') as BoardSpec;
+    for (const pointer of ['/refresh', '/timeZone']) {
+      expect(saveFieldMessage(spec, { pointer, messageKey: 'board.json.unknownKey' })).toBe(
+        'This server does not support a saved refresh or time zone yet',
+      );
+    }
+  });
+});
