@@ -42,3 +42,13 @@ export function markOnFailure<A extends unknown[], T>(
       throw e;
     });
 }
+
+/** Tests only: clears the page and session flag. */
+export function clearSessionFailed(): void {
+  failed = false;
+  try {
+    sessionStorage.removeItem(KEY);
+  } catch {
+    // Nothing to clear.
+  }
+}

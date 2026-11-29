@@ -48,6 +48,7 @@ fn summaries_match_ts() {
             selection: Default::default(),
             fit: None,
             fade: None,
+            view: Default::default(),
         };
         let got = build(&v)
             .1

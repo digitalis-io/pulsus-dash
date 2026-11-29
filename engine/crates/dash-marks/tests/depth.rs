@@ -1,0 +1,138 @@
+//! unit:instance-depth (#69 Part 1, plan §3.3, §5; VIZ-086): each instance carries its lane; with
+//! `DepthMode::Off` a list draws exactly today's pixels whatever its lanes; with `Test` the lanes
+//! are depth-tested world geometry: four thick overlapping lines in lanes 0..3 (red, green, blue,
+//! white, drawn in that order) show lane 0 where they overlap at C2, and lane 3 once the camera has
+//! orbited to yaw +150°, so the order on screen is depth, not draw order.
+mod common;
+
+use std::sync::Arc;
+
+use common::*;
+use dash_gpu::Tier;
+use dash_marks::line::{Renderer, RendererOptions, Sync};
+use dash_marks::{DepthMode, DrawList, MarkItem, View3d};
+use dash_scales::Range64;
+use dash_scene::camera::{Camera, OrbitCamera, PlotCamera, YRange};
+use dash_scene::{PlotRect, Size64};
+use dash_tokens::Rgba8;
+use dash_wire::{Chunk, ChunkBuilder, ChunkId, SeriesMeta};
+
+const CSS: (f64, f64) = (600.0, 400.0);
+const PLOT: [f64; 4] = [0.0, 0.0, 600.0, 400.0];
+const SPACING: f32 = 0.01;
+
+fn flat4() -> Arc<Chunk> {
+    let mut b = ChunkBuilder::explicit(ChunkId(0xde97));
+    let ts: Vec<f64> = (0..600).map(|c| f64::from(c) + 0.5).collect();
+    for s in 0..4u64 {
+        let vs = vec![0.5; 600];
+        let meta = SeriesMeta {
+            key_hash: s,
+            labels: Vec::new().into(),
+        };
+        ok(b.push_series(meta, Some(&ts), &vs), "series");
+    }
+    Arc::new(b.finish())
+}
+
+fn plot_cam() -> PlotCamera {
+    PlotCamera {
+        x: Range64 { lo: 0.0, hi: 600.0 },
+        y: YRange::Manual(Range64 { lo: 0.0, hi: 1.0 }),
+    }
+}
+
+/// The four lanes, thick, at `camera` (None: 2D), `depth` as given.
+fn list(camera: Option<Camera>, depth: DepthMode, lanes: bool) -> DrawList {
+    let mut l = line_list(
+        flat4(),
+        CSS,
+        1.0,
+        PLOT,
+        (0.0, 600.0),
+        Range64 { lo: 0.0, hi: 1.0 },
+        false,
+    );
+    l.palette[0] = Rgba8([255, 0, 0, 255]);
+    l.palette[1] = Rgba8([0, 255, 0, 255]);
+    l.palette[2] = Rgba8([0, 0, 255, 255]);
+    l.palette[3] = WHITE;
+    for i in &mut l.items {
+        if let MarkItem::Line {
+            lanes: ln,
+            width_css,
+            colour_slots,
+            ..
+        } = i
+        {
+            *ln = lanes.then(|| vec![0, 1, 2, 3]);
+            *width_css = 24.0;
+            *colour_slots = vec![0, 1, 2, 3];
+        }
+    }
+    if let Some(c) = camera {
+        let plot = PlotRect {
+            x: PLOT[0],
+            y: PLOT[1],
+            width: PLOT[2],
+            height: PLOT[3],
+        };
+        l.view_proj = reduce(c.view_proj_in(Size64 { w: CSS.0, h: CSS.1 }, &plot));
+        l.view = View3d {
+            lane_spacing: SPACING,
+            morph_t: 1.0,
+            p: 1.0,
+            plot_h: 400.0,
+            billboards: true,
+        };
+    }
+    l.depth = depth;
+    l
+}
+
+fn draw(tier: Tier, l: &DrawList) -> Vec<u8> {
+    let ctx = ctx(tier);
+    let mut r = Renderer::new(
+        &ctx,
+        wgpu::TextureFormat::Rgba8Unorm,
+        RendererOptions {
+            max_instances: None,
+            sync: Sync::Block,
+        },
+    );
+    render(&ctx, &mut r, l).0
+}
+
+fn orbit(yaw: f64) -> Camera {
+    let mut o = OrbitCamera::default_pose(plot_cam(), 1.5, f64::from(SPACING) * 3.0);
+    o.yaw = yaw.to_radians();
+    Camera::Orbit3D(o)
+}
+
+/// The colour at the pixel nearest the lanes' common centre (the plot centre).
+fn centre(img: &[u8]) -> [u8; 3] {
+    let (w, h) = (CSS.0 as usize, CSS.1 as usize);
+    let i = ((h / 2) * w + w / 2) * 4;
+    [img[i], img[i + 1], img[i + 2]]
+}
+
+#[test]
+fn off_is_todays_pipeline() {
+    for tier in [Tier::T1, Tier::T2] {
+        let plain = draw(tier, &list(None, DepthMode::Off, false));
+        let laned = draw(tier, &list(None, DepthMode::Off, true));
+        assert!(plain == laned, "{tier:?}: lanes changed a flat draw");
+        // Painter's order in 2D: the last series (white) is on top.
+        assert_eq!(centre(&plain), [255, 255, 255], "{tier:?}");
+    }
+}
+
+#[test]
+fn depth_decides_what_is_in_front() {
+    for tier in [Tier::T1, Tier::T2] {
+        let front = draw(tier, &list(Some(orbit(-30.0)), DepthMode::Test, true));
+        assert_eq!(centre(&front), [255, 0, 0], "{tier:?}: lane 0 in front at C2");
+        let behind = draw(tier, &list(Some(orbit(150.0)), DepthMode::Test, true));
+        assert_eq!(centre(&behind), [255, 255, 255], "{tier:?}: lane 3 in front at +150°");
+    }
+}

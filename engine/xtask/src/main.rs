@@ -4,7 +4,8 @@
 //! - `spec-lint [--root <engine dir>]`;
 //! - `gen-layout [--check] [--root <engine dir>]`: `client/src/engine/wasm/layout.gen.ts`;
 //! - `build-wasm [--st] [--probe] [--out DIR]`: the threaded engine (`xtask::wasm`); `--st` the
-//!   single-thread engine (plan #68 C2d2); `--probe` the probe build's engine (plan #68 C2a1).
+//!   single-thread engine (plan #68 C2d2); `--probe` the probe build's engine (plan #68 C2a1);
+//! - `gen-msdf [--check] [--root <engine dir>]`: the latin MSDF atlases (#69 Part 1, `xtask::msdf`).
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -65,6 +66,17 @@ fn build_wasm(root: &std::path::Path, out: Option<PathBuf>, st: bool, probe: boo
     }
 }
 
+fn gen_msdf(root: &std::path::Path, check: bool) -> ExitCode {
+    match xtask::msdf::run(root, check) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::from(1),
+        Err(e) => {
+            eprintln!("error[gen-msdf] {e}");
+            ExitCode::from(2)
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let value = |name: &str| {
@@ -78,6 +90,7 @@ fn main() -> ExitCode {
     match args.first().map(String::as_str) {
         Some("spec-lint") => spec_lint(&root),
         Some("gen-layout") => gen_layout(&root, args.iter().any(|a| a == "--check")),
+        Some("gen-msdf") => gen_msdf(&root, args.iter().any(|a| a == "--check")),
         Some("build-wasm") => build_wasm(
             &root,
             value("--out"),
@@ -86,7 +99,7 @@ fn main() -> ExitCode {
         ),
         _ => {
             eprintln!(
-                "usage: cargo xtask spec-lint | gen-layout [--check] | build-wasm [--st] [--probe] [--out DIR] [--root <engine dir>]"
+                "usage: cargo xtask spec-lint | gen-layout [--check] | gen-msdf [--check] | build-wasm [--st] [--probe] [--out DIR] [--root <engine dir>]"
             );
             ExitCode::from(2)
         }

@@ -191,6 +191,7 @@ fn line50_manual() -> Arc<PickSnap> {
         selection: Default::default(),
         fit: None,
         fade: None,
+        view: Default::default(),
     };
     let b = build_frame(&v);
     assert!(b.stage.is_some(), "a stage");

@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use dash_wire::Chunk;
 
-use crate::camera::{Camera, YRange, js_round};
+use crate::camera::{YRange, js_round};
 use crate::layer::{event_shapes, threshold_shapes, with_thresholds};
 use crate::reveal::{Phase, head_shapes, phase};
 use crate::selection::{emphasis, matched, selection_band};
@@ -136,7 +136,7 @@ pub fn build_frame(v: &Viewport) -> Built {
     let mut palette = [colour(v.theme, ColourRole::ChartGrid); 10];
     palette[..8].copy_from_slice(&series_palette(v.theme));
     palette[9] = colour(v.theme, ColourRole::ChartAxis);
-    let Camera::Plot2D(cam) = v.camera;
+    let cam = *v.camera.plot();
     let view_proj = v.camera.view_proj(Size64 {
         w: v.css.w,
         h: v.css.h,
@@ -149,6 +149,8 @@ pub fn build_frame(v: &Viewport) -> Built {
         palette,
         clip: None,
         items: Vec::new(),
+        depth: dash_marks::DepthMode::Off,
+        view: dash_marks::View3d::default(),
     };
     let none = |list| Built {
         list,
@@ -242,6 +244,7 @@ pub fn build_frame(v: &Viewport) -> Built {
                 far: is_far(&enc, c.finite),
                 area,
                 reveal,
+                depth: dash_marks::LineDepth::default(),
             }
         })
     };

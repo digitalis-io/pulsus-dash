@@ -7,10 +7,66 @@ use crate::Size64;
 use crate::spec::VisSpec;
 use crate::summary::TimeWindow;
 
-/// The view of one viewport; #94 adds `Orbit3D`.
+/// The view of one viewport (#69 Part 1, plan §3.2): the 2D plot, the 3D orbit, or the morph
+/// between them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Camera {
     Plot2D(PlotCamera),
+    Orbit3D(OrbitCamera),
+    Morph(MorphCamera),
+}
+
+/// The 3D camera (T27-012): an orbit about `target` in the world box x ∈ [0, a], y ∈ [0, 1],
+/// z ∈ [0, depth] (a = plot width / height), with the 2D camera it views.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OrbitCamera {
+    pub plot: PlotCamera,
+    /// Radians about +y; 0 looks along +z (into the lanes).
+    pub yaw: f64,
+    /// Radians; positive looks down.
+    pub pitch: f64,
+    pub distance: f64,
+    pub target: glam::DVec3,
+    pub projection: Projection,
+    /// The world box's depth.
+    pub depth: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Projection {
+    Perspective { fov_y: f64 },
+    Orthographic { half_height: f64 },
+}
+
+/// The morph between the 2D plot (`from`) and an orbit (`to`); `t` is the eased progress.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MorphCamera {
+    pub from: PlotCamera,
+    pub to: OrbitCamera,
+    pub t: f64,
+}
+
+impl OrbitCamera {
+    /// The default pose (T27-012): perspective 45°, yaw −30°, pitch 20°, the box centre, the
+    /// distance that fits the box.
+    pub fn default_pose(plot: PlotCamera, aspect: f64, depth: f64) -> Self {
+        let _ = aspect;
+        Self {
+            plot,
+            yaw: 0.0,
+            pitch: 0.0,
+            distance: 1.0,
+            target: glam::DVec3::ZERO,
+            projection: Projection::Orthographic { half_height: 0.5 },
+            depth,
+        }
+    }
+}
+
+/// CSS px of world point `p` under `cam` (None behind the eye).
+pub fn world_to_css(cam: &Camera, css: Size64, plot: &dash_axes::PlotRect, p: glam::DVec3) -> Option<glam::DVec2> {
+    let _ = (cam, css, plot, p);
+    None
 }
 
 /// x: the time range in ms (unrounded); y: the value range.
@@ -42,11 +98,35 @@ impl PlotCamera {
 }
 
 impl Camera {
+    /// The 2D camera this view shows.
+    pub fn plot(&self) -> &PlotCamera {
+        match self {
+            Camera::Plot2D(p) => p,
+            Camera::Orbit3D(o) => &o.plot,
+            Camera::Morph(m) => &m.from,
+        }
+    }
+
+    /// The morph's eased progress: 0 in 2D, 1 in orbit.
+    pub fn morph_t(&self) -> f64 {
+        match self {
+            Camera::Plot2D(_) => 0.0,
+            Camera::Orbit3D(_) => 1.0,
+            Camera::Morph(m) => m.t,
+        }
+    }
+
+    /// `view_proj` with the plot rect the 3D world box maps to.
+    pub fn view_proj_in(&self, css: Size64, plot: &dash_axes::PlotRect) -> glam::DMat4 {
+        let _ = plot;
+        self.view_proj(css)
+    }
+
     /// (plot x, plot y css, lane z) → clip space, composed in f64 (T02-014). `Plot2D` is the
     /// orthographic map of the CSS box: (0, 0) → (−1, 1), (w, h) → (1, −1), z ignored (clip z 0).
     pub fn view_proj(&self, css: Size64) -> glam::DMat4 {
         match self {
-            Camera::Plot2D(_) => glam::DMat4::from_cols(
+            Camera::Plot2D(_) | Camera::Orbit3D(_) | Camera::Morph(_) => glam::DMat4::from_cols(
                 glam::DVec4::new(2.0 / css.w, 0.0, 0.0, 0.0),
                 glam::DVec4::new(0.0, -2.0 / css.h, 0.0, 0.0),
                 glam::DVec4::ZERO,

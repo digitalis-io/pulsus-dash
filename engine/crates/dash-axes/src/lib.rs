@@ -4,6 +4,11 @@
 use dash_scales::Range64;
 use dash_units::Unit;
 
+pub mod labels;
+pub mod time;
+
+pub use time::{TimeTick, ZoneTable, time_ticks};
+
 /// The chart kinds of the TS `VisKind`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "lowercase")]

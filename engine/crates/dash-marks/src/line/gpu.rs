@@ -304,6 +304,7 @@ pub(super) struct LineRef<'a> {
     pub(super) emphasis: Option<&'a crate::desc::Emphasis>,
     pub(super) area: Option<crate::desc::Area>,
     pub(super) reveal: Option<crate::desc::Reveal>,
+    pub(super) depth: crate::desc::LineDepth,
 }
 
 impl<'a> LineRef<'a> {
@@ -324,6 +325,7 @@ impl<'a> LineRef<'a> {
                 emphasis,
                 area,
                 reveal,
+                depth,
             } => Some(Self {
                 chunk,
                 series,
@@ -339,8 +341,12 @@ impl<'a> LineRef<'a> {
                 emphasis: emphasis.as_ref(),
                 area: *area,
                 reveal: *reveal,
+                depth: *depth,
             }),
-            MarkItem::Guides { .. } | MarkItem::Overlay { .. } => None,
+            MarkItem::Guides { .. }
+            | MarkItem::Overlay { .. }
+            | MarkItem::Text { .. }
+            | MarkItem::Planes { .. } => None,
         }
     }
 
@@ -442,7 +448,10 @@ impl Renderer {
                 MarkItem::Line {
                     chunk, encoding, ..
                 } => chunk.id == r.chunk && *encoding == r.enc,
-                MarkItem::Guides { .. } | MarkItem::Overlay { .. } => false,
+                MarkItem::Guides { .. }
+                | MarkItem::Overlay { .. }
+                | MarkItem::Text { .. }
+                | MarkItem::Planes { .. } => false,
             })
         });
     }

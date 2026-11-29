@@ -4,6 +4,7 @@
 pub mod area;
 mod build;
 pub mod camera;
+pub mod depth;
 pub mod hover;
 pub mod layer;
 pub mod reveal;
@@ -13,7 +14,8 @@ mod summary;
 
 pub use area::{AreaPiece, PieceClass, area_pieces, join_ends};
 pub use build::{Built, StageInfo, build, build_frame};
-pub use camera::{Camera, PlotCamera, YRange};
+pub use camera::{Camera, MorphCamera, OrbitCamera, PlotCamera, Projection, YRange};
+pub use depth::{DepthPlan, MAX_SERIES_3D, lane_alpha, plane_alpha};
 pub use selection::{SelectionIn, emphasis, matched, selection_band};
 pub use spec::{
     LineSpec, MAX_THRESHOLDS, SpecError, ThresholdLine, ThresholdState, ValueRange, VisSpec,
@@ -60,6 +62,36 @@ pub struct Viewport {
     pub fit: Option<Range64>,
     /// A data crossfade in progress (ADR-0039); None = none.
     pub fade: Option<Fade>,
+    /// The 3D view's inputs (#69 Part 1): the morph's progress and the comparison layers.
+    pub view: ViewInputs,
+}
+
+/// One comparison layer's state (VIZ-147, plan §4.5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ComparisonState {
+    Loading,
+    Ready,
+    Failed,
+}
+
+/// A single series' comparison layer: the panel query at `offset_days` back, its samples shifted
+/// forward by the same.
+#[derive(Clone, Debug)]
+pub struct Comparison {
+    pub offset_days: u32,
+    pub state: ComparisonState,
+    pub data: Option<Arc<Chunk>>,
+}
+
+/// The 3D view's inputs of a viewport (#69 Part 1).
+#[derive(Clone, Debug, Default)]
+pub struct ViewInputs {
+    /// The morph's linear progress p (0 in 2D, 1 in orbit): the lane and plane fades.
+    pub p: f64,
+    /// The −1d and −7d layers of a single series (ignored in 2D).
+    pub comparison: Arc<[Comparison]>,
+    /// The ribbon → lanes crossfade: its progress, 1 when none runs.
+    pub compare_fade: Option<f64>,
 }
 
 /// A line crossfade (ADR-0039): the series drawn before, faded out over [`FADE_MS`] while the new

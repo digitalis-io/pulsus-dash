@@ -1,0 +1,23 @@
+[package]
+name = "dash-text"
+description = "M8 text: the MSDF atlas, shaping and measuring (rustybuzz), the Noto fallback chain and the runtime glyph pages"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+brotli-decompressor.workspace = true
+fdsm.workspace = true
+image.workspace = true
+nalgebra.workspace = true
+rustybuzz.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]

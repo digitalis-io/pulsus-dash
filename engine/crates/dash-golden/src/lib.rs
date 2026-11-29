@@ -1,6 +1,7 @@
 //! Headless golden renders on lavapipe (T05-004, T05-005), ꟻLIP comparison and the decimation
 //! references (plan #68 §3.12, A.4, A.15.2).
 
+pub mod depth;
 pub mod flip;
 pub mod reference;
 
@@ -180,6 +181,7 @@ pub fn page_viewport(
         selection: Default::default(),
         fit: None,
         fade: None,
+        view: Default::default(),
     }
 }
 
@@ -264,6 +266,7 @@ pub fn layer_viewport(id: &str, theme: Theme, css: Size64, dpr: f32) -> Result<V
         selection: Default::default(),
         fit: None,
         fade: None,
+        view: Default::default(),
     })
 }
 
@@ -402,6 +405,7 @@ pub fn line_list(
             far: is_far(&enc, chunk.finite),
             area: None,
             reveal: None,
+            depth: dash_marks::LineDepth::default(),
             series: 0..s,
             window,
             n: plot[2].floor() as u32,
@@ -428,6 +432,8 @@ pub fn line_list(
         palette: [WHITE; 10],
         clip: clip.then(|| plot.map(|x| x as f32)),
         items,
+        depth: dash_marks::DepthMode::Off,
+        view: dash_marks::View3d::default(),
     }
 }
 

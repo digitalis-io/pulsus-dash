@@ -84,6 +84,7 @@ fn viewport_of(r: &Value, f: &Value) -> Viewport {
         selection: Default::default(),
         fit: None,
         fade: None,
+        view: Default::default(),
     }
 }
 
@@ -259,6 +260,7 @@ fn build_layer_items() {
             selection: Default::default(),
             fit: None,
             fade: None,
+            view: Default::default(),
         }
     };
     let plain = build_frame(&viewport(spec.clone(), Vec::new()));
@@ -269,6 +271,8 @@ fn build_layer_items() {
                 MarkItem::Guides { .. } => "Guides",
                 MarkItem::Line { .. } => "Line",
                 MarkItem::Overlay { .. } => "Overlay",
+                MarkItem::Text { .. } => "Text",
+                MarkItem::Planes { .. } => "Planes",
             })
             .collect()
     };

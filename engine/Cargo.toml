@@ -39,6 +39,14 @@ dash-gpu = { path = "crates/dash-gpu" }
 dash-marks = { path = "crates/dash-marks" }
 pulsus-synth = { path = "crates/pulsus-synth" }
 dash-protocol = { path = "crates/dash-protocol" }
+dash-text = { path = "crates/dash-text" }
+# #69 Part 1 (plan §2.2): text shaping (no cosmic-text, §8) and MSDF generation (fdsm, build time
+# and the runtime fallback pages), the fallback faces' WOFF2 (Brotli, no transform).
+rustybuzz = { version = "=0.20.1", default-features = false, features = ["std"] }
+fdsm = "=0.8.0"
+nalgebra = { version = "=0.34.2", default-features = false, features = ["std"] }
+image = { version = "=0.25.10", default-features = false }
+brotli-decompressor = { version = "=5.0.0", default-features = false, features = ["std"] }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
@@ -54,6 +62,19 @@ disallowed_types = "deny"
 # crate in the dev/test profile keeps unit:dsf-fuzz-smoke under its 30 s (plan #68 B2 §5).
 # Overflow checks and debug assertions stay on.
 [profile.dev.package.dash-wire]
+opt-level = 2
+
+# #69 Part 1: MSDF generation (gen-msdf --check, the runtime fallback pages in tests) and shaping
+# in the dev/test profile at speed.
+[profile.dev.package.fdsm]
+opt-level = 3
+[profile.dev.package.nalgebra]
+opt-level = 3
+[profile.dev.package.rustybuzz]
+opt-level = 2
+[profile.dev.package.ttf-parser]
+opt-level = 2
+[profile.dev.package.dash-text]
 opt-level = 2
 
 # T03 §5.6; used by Part C.
