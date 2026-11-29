@@ -1,0 +1,325 @@
+/**
+ * The filtered log list (#288): the held rows that match the Filter lines text, in page order, as
+ * a second list virtualised by `@tanstack/react-virtual` over the matches. It is laid over the
+ * unfiltered list, which stays mounted (hidden and inert) so clearing the filter shows the reader's
+ * position unchanged. At most `FILTER_ROWS` matches and, with wrap, `FILTER_PX` estimated pixels
+ * are listed (the list stays within the element height limit, as the slice does); the last row is
+ * the footer: the scan, cap and no-match notes and the tail sentinel (Load more lines loads the
+ * next page, which is scanned in turn).
+ */
+import { useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  type JSX,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+} from 'react';
+import { LOG_LEVELS } from '../data/logFrame';
+import { t } from '../i18n/t';
+import type { InspectorTarget, Selection } from '../inspector/types';
+import { cx } from '../kit/cx';
+import { size } from '../styles/tokens';
+import { LogRowContent, logRowMatch, logTarget, selectingIn, tailSentinel } from './logRow';
+import type { LogPager, LogPagerState } from './logPager';
+import type { LineFilterView } from './useLineFilter';
+import styles from './LogStream.module.css';
+
+/** Matches listed at most. */
+export const FILTER_ROWS = 100_000;
+/** Estimated pixels listed at most with wrap (the slice's `maxPx`). */
+export const FILTER_PX = 8_000_000;
+
+const ROW_PX = size['log-row'];
+const SENTINEL_PX = size['log-sentinel'];
+const OVERSCAN = 10;
+
+const COUNT = new Intl.NumberFormat('en-GB');
+const NO_ORDS: readonly number[] = [];
+
+export interface FilteredLogListProps {
+  readonly pager: LogPager;
+  readonly state: LogPagerState;
+  /** Null until the first slice of the scan is published. */
+  readonly view: LineFilterView | null;
+  readonly text: string;
+  readonly label: string;
+  readonly wrap: boolean;
+  /** The unfiltered list's columns per line (its wrap estimate). */
+  readonly perLine: number;
+  readonly tz: string;
+  readonly selection: Selection | null;
+  readonly onRerun: () => void;
+  readonly onInspect?: (
+    t: InspectorTarget,
+    source: 'pointer' | 'keyboard',
+    returnFocus: HTMLElement | null,
+  ) => void;
+}
+
+interface Cap {
+  readonly ords: readonly number[];
+  readonly perLine: number;
+  readonly count: number;
+  readonly px: number;
+  /** The cap stopped the count (a later append changes nothing). */
+  readonly full: boolean;
+}
+
+/** The matches listed: at most FILTER_ROWS, and with wrap at most FILTER_PX of estimates. Appends
+ *  continue the previous count (`ords` is the same array). */
+function capOf(
+  ords: readonly number[],
+  wrap: boolean,
+  perLine: number,
+  pager: LogPager,
+  prev: Cap | null,
+): Cap {
+  if (!wrap) {
+    const count = Math.min(ords.length, FILTER_ROWS);
+    return { ords, perLine, count, px: count * ROW_PX, full: count < ords.length };
+  }
+  let count = 0;
+  let px = 0;
+  if (prev !== null && prev.ords === ords && prev.perLine === perLine && prev.px > 0) {
+    if (prev.full) return prev;
+    count = prev.count;
+    px = prev.px;
+  }
+  const buffer = pager.buffer;
+  while (count < ords.length && count < FILTER_ROWS) {
+    const next = px + ROW_PX * buffer.wrapLinesAt(ords[count] ?? 0, perLine);
+    if (next > FILTER_PX) break;
+    px = next;
+    count += 1;
+  }
+  return { ords, perLine, count, px, full: count < ords.length };
+}
+
+export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
+  const { pager, state, view, text, label, wrap, perLine, tz, selection, onRerun, onInspect } =
+    props;
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const focusedIndex = useRef<number | null>(null);
+  const capRef = useRef<Cap | null>(null);
+  const buffer = pager.buffer;
+  const ords = view?.index.ords ?? NO_ORDS;
+  const complete = view?.index.complete ?? false;
+  // `view.version` changes with every published step: the cap follows the appended matches.
+  const cap = capOf(ords, wrap, perLine, pager, capRef.current);
+  capRef.current = cap;
+  const shown = cap.count;
+  /** The footer is the row after the last match. */
+  const count = shown + 1;
+
+  const estimateSize = useCallback(
+    (i: number): number => {
+      if (i >= shown) return SENTINEL_PX;
+      return wrap ? ROW_PX * buffer.wrapLinesAt(ords[i] ?? 0, perLine) : ROW_PX;
+    },
+    [shown, wrap, buffer, ords, perLine],
+  );
+  const getItemKey = useCallback(
+    (i: number): number | string => (i >= shown ? 'footer' : (ords[i] ?? i)),
+    [shown, ords],
+  );
+
+  // eslint-disable-next-line react-hooks/incompatible-library -- the build has no React Compiler; nothing memoises the virtualiser's functions
+  const virtualizer = useVirtualizer({
+    count,
+    getScrollElement: () => scrollerRef.current,
+    estimateSize,
+    getItemKey,
+    overscan: OVERSCAN,
+    measureElement: (el) => Math.max(ROW_PX, Math.round(el.getBoundingClientRect().height)),
+  });
+  const items: VirtualItem[] = virtualizer.getVirtualItems();
+  const totalPx = virtualizer.getTotalSize();
+
+  // A new text starts at the top.
+  const textSeen = useRef(text);
+  useLayoutEffect(() => {
+    if (textSeen.current === text) return;
+    textSeen.current = text;
+    if (scrollerRef.current !== null) scrollerRef.current.scrollTop = 0;
+  }, [text]);
+
+  // Rows and the list's height through CSSOM (T08-023).
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (list === null) return;
+    list.style.height = `${String(totalPx)}px`;
+    const byIndex = new Map(items.map((it) => [it.index, it]));
+    for (const el of list.children) {
+      if (!(el instanceof HTMLElement)) continue;
+      const it = byIndex.get(Number(el.dataset['index']));
+      if (it !== undefined) el.style.transform = `translateY(${String(it.start)}px)`;
+    }
+  });
+
+  // The focused row unmounted (scrolled out, filtered out): focus goes to the scroller.
+  useLayoutEffect(() => {
+    const i = focusedIndex.current;
+    if (i === null) return;
+    if (listRef.current?.querySelector(`[data-index="${String(i)}"][data-log-row]`) != null) {
+      return;
+    }
+    focusedIndex.current = null;
+    const a = document.activeElement;
+    if (a === null || a === document.body) scrollerRef.current?.focus();
+  });
+
+  const rowRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      if (wrap) virtualizer.measureElement(el);
+    },
+    // perLine: a new ref re-measures every mounted row after the estimate changed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [virtualizer, wrap, perLine],
+  );
+
+  /** ↑/↓ by one mounted match; Enter or Space inspects (T25 §4.2). */
+  const onRowKey = (
+    e: ReactKeyboardEvent<HTMLDivElement>,
+    index: number,
+    target: InspectorTarget,
+  ): void => {
+    if (onInspect === undefined || e.target !== e.currentTarget) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const step = e.key === 'ArrowDown' ? 1 : -1;
+      e.preventDefault();
+      listRef.current
+        ?.querySelector<HTMLElement>(`[data-index="${String(index + step)}"][data-log-row]`)
+        ?.focus();
+      return;
+    }
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      e.stopPropagation();
+      onInspect(target, 'keyboard', e.currentTarget);
+    }
+  };
+
+  /** Enter on the scroller focuses the first visible match. */
+  const onScrollerKey = (e: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (onInspect === undefined || e.key !== 'Enter' || e.target !== e.currentTarget) return;
+    const top = e.currentTarget.getBoundingClientRect().top;
+    const rowsNow = [...(listRef.current?.querySelectorAll<HTMLElement>('[data-log-row]') ?? [])];
+    const first = rowsNow.find((r) => r.getBoundingClientRect().bottom > top) ?? rowsNow[0];
+    if (first === undefined) return;
+    e.preventDefault();
+    first.focus();
+  };
+
+  const loaded = (key: string): boolean => buffer.hasStream(key);
+  const rows = items.map((it) => {
+    if (it.index >= shown) {
+      return (
+        <div
+          key="footer"
+          data-index={it.index}
+          className={cx(styles['sentinel'])}
+          role="listitem"
+          data-log-filter-footer=""
+        >
+          {footer(pager, state, view, text, cap, complete, onRerun)}
+        </div>
+      );
+    }
+    const o = ords[it.index] ?? -1;
+    const row = buffer.rowAt(o);
+    if (row === null) {
+      return (
+        <div
+          key={o}
+          data-index={it.index}
+          data-placeholder=""
+          className={cx(styles['row'])}
+          aria-hidden="true"
+        />
+      );
+    }
+    const level = LOG_LEVELS[row.level] ?? 'unknown';
+    const { match, mute } = logRowMatch(row, selection, loaded);
+    const target = logTarget(row);
+    return (
+      <div
+        key={o}
+        ref={rowRef}
+        data-index={it.index}
+        data-ord={o}
+        data-log-row=""
+        data-zoom-origin=""
+        data-level={level}
+        data-selected={match ? '' : undefined}
+        data-muted={mute ? '' : undefined}
+        className={cx(styles['row'], onInspect !== undefined && styles['inspectable'])}
+        role="listitem"
+        aria-posinset={it.index + 1}
+        aria-setsize={complete && !cap.full ? shown : -1}
+        {...(onInspect === undefined
+          ? {}
+          : {
+              tabIndex: -1,
+              onClick: (e: ReactMouseEvent<HTMLDivElement>) => {
+                if (selectingIn(e.currentTarget)) return;
+                onInspect(target, 'pointer', e.currentTarget);
+              },
+              onKeyDown: (e: ReactKeyboardEvent<HTMLDivElement>) => {
+                onRowKey(e, it.index, target);
+              },
+              onFocus: () => {
+                focusedIndex.current = it.index;
+              },
+            })}
+      >
+        <LogRowContent row={row} tz={tz} match={match} mute={mute} />
+      </div>
+    );
+  });
+
+  const listLabel = t('logs.filter.listLabel', { label, q: text });
+  return (
+    // Enter on the region focuses its first visible match (T25 §4.2).
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
+    <div
+      ref={scrollerRef}
+      className={cx(styles['scroller'], styles['filtered'])}
+      data-log-scroller="filtered"
+      data-log-filtered=""
+      role="region"
+      aria-label={listLabel}
+      // A scrollable region is a tab stop (as the unfiltered list).
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+      tabIndex={0}
+      onKeyDown={onScrollerKey}
+    >
+      <div ref={listRef} className={cx(styles['list'])} role="list" aria-label={listLabel}>
+        {rows}
+      </div>
+    </div>
+  );
+}
+
+function footer(
+  pager: LogPager,
+  state: LogPagerState,
+  view: LineFilterView | null,
+  text: string,
+  cap: Cap,
+  complete: boolean,
+  onRerun: () => void,
+): JSX.Element {
+  let note: string | null = null;
+  if (!complete) note = t('logs.filter.scanning');
+  else if (cap.full) note = t('logs.filter.capped', { n: COUNT.format(cap.count) });
+  else if ((view?.index.ords.length ?? 0) === 0) note = t('logs.filter.none', { q: text });
+  return (
+    <>
+      {note !== null && <span className={cx(styles['filterNote'])}>{note}</span>}
+      {tailSentinel(pager, state, onRerun)}
+    </>
+  );
+}

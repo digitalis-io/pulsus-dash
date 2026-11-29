@@ -1,0 +1,110 @@
+/* The Filter lines field (#288): one 28 px control in the log toolbar, the field fill inside a 3:1
+   boundary (VL-009) with 6 px corners, a muted filter glyph, the match count in tabular figures
+   and a 20 px clear button that fades in once there is text. */
+
+.field {
+  display: flex;
+  flex: 0 1 calc(var(--size-control) * 9);
+  align-items: center;
+  gap: var(--space-1);
+  box-sizing: border-box;
+  min-width: calc(var(--size-control) * 5);
+  height: var(--size-control);
+  padding-inline: var(--space-2) var(--space-0-5);
+  border: var(--border-hairline) solid var(--border-field);
+  border-radius: var(--radius);
+  background: var(--field);
+  color: var(--text);
+}
+
+.field[data-focused] {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: 0;
+}
+
+.glyph {
+  color: var(--text-muted);
+}
+
+.input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-size-md);
+  outline: none;
+}
+
+.input::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+/* The native cancel button is replaced by `.clear`. */
+.input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.count {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.count[data-scanning] {
+  font-style: italic;
+}
+
+.clear {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--size-control) - var(--space-2));
+  height: calc(var(--size-control) - var(--space-2));
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.clear[data-hovered] {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.clear[data-pressed] {
+  transform: scale(0.92);
+}
+
+.clear[data-focus-visible] {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: 0;
+}
+
+.field[data-empty] .clear {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .clear {
+    transition:
+      opacity var(--motion-fast) var(--motion-easing-out),
+      transform var(--motion-fast) var(--motion-easing-out);
+  }
+}
+
+@media (forced-colors: active) {
+  .field {
+    border-color: CanvasText;
+  }
+}

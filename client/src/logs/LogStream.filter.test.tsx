@@ -153,7 +153,8 @@ describe('unit:log-stream-filter', () => {
 
   it('LF5 Load more lines in the filtered list loads the next page and scans it', async () => {
     const { synth, pager } = await synthPager(1, 3000);
-    mount(pager);
+    // A board panel's prefetch: the list itself loads nothing more at its top.
+    mount(pager, { prefetchRows: 50 });
     type('line 10');
     await waitFor(() => {
       expect(count()).toBe('11 of 1,000');
