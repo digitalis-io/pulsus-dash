@@ -32,6 +32,8 @@ interface LogStreamBenchConfig {
    *  700 000–720 000 and at 25 000 + k × 50 000, info otherwise (`e2e:log-minimap`); `bands` the
    *  golden page's bands. */
   readonly errors?: 'synth' | 'band' | 'bands';
+  /** The minimap column at first (default true; Display › Minimap toggles it). */
+  readonly minimap?: boolean;
 }
 
 type Counts = Record<ResliceCause, number>;
@@ -161,7 +163,7 @@ export function LogStreamBenchPage(): JSX.Element {
     ...preset,
     ...window.__logStreamBenchConfig,
   }));
-  const [minimap, setMinimap] = useState(true);
+  const [minimap, setMinimap] = useState(config.minimap ?? true);
   const [direction, setDirection] = useState<'backward' | 'forward'>('backward');
   const [runId, setRunId] = useState(0);
   const [wrap, setWrap] = useState(config.wrap ?? false);

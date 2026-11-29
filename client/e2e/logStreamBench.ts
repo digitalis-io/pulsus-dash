@@ -28,6 +28,8 @@ export interface BenchConfig {
    *  700 000–720 000 and at 25 000 + k × 50 000 elsewhere, info otherwise; `bands`: the golden
    *  page's bands (T26 §10). */
   readonly errors?: 'synth' | 'band' | 'bands';
+  /** The minimap column at first (default true). */
+  readonly minimap?: boolean;
 }
 
 export const MAX_ENTRIES = 1_000_000;

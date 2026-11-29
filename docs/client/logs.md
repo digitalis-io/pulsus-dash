@@ -218,7 +218,8 @@ same data, `limit` and direction (whole groups, a split group continued by `(ts,
 nanosecond past a group), without JSON; the shared fixture `wire/fixtures/json/logql-paging.json`
 is passed by both (`unit:log-synth`, `TestPagingFixture`). A test sets
 `window.__logStreamBenchConfig` (`total`, `prefillTo`, `capEntries`, `latencyMs`, `view`, `wrap`,
-`lineLength`, `wrapEstimate`, `errors`) before the page loads; `errors` sets the levels: `synth`
+`lineLength`, `wrapEstimate`, `errors`, `minimap`) before the page loads; `minimap: false` starts
+without the minimap column (E5b keeps the line width it was written for); `errors` sets the levels: `synth`
 (default, entry `i` has level `i % 7`), `band` (errors every second entry in 700 000–720 000 and at
 25 000 + k × 50 000, info otherwise) or `bands` (the golden page's bands). `?page=log-minimap` is
 the golden page: 10 000 lines, all held, banded errors, scrolled to row 5 000; the default holds 10⁶ of 2 × 10⁶ entries with

@@ -239,9 +239,12 @@ test.describe('e2e:log-stream', () => {
 
   // E5's stationary check on its own, on a lighter pixel-limited slice: 2 000-character lines
   // (about 14 lines a row) under a 400 000 px bound give a slice of about 1 400 rows, whose
-  // margin is a quarter of it; a still viewport must not re-slice or write again.
+  // margin is a quarter of it; a still viewport must not re-slice or write again. The write
+  // counts below are for the line width the list has without the minimap column (#368): 24 px
+  // narrower lines settle in one more re-slice in Firefox and WebKit, also without the column.
   test('E5b a pixel-limited slice does not re-slice at rest', async ({ page }) => {
     const config = {
+      minimap: false,
       total: 30_000,
       prefillTo: 30_000,
       capEntries: MAX_ENTRIES,
