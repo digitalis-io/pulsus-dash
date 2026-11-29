@@ -21,8 +21,11 @@
  * from the resident data. It arms a reveal: the next line data within `REVEAL_ARM_MS` is drawn left
  * of a sweep with a glowing head, over the series drawn before, which then fade out (the crossfade
  * of ADR-0039). A crossfade alone is the same without the sweep. Under reduced motion the caller
- * cuts (`ChartFrame`), so none of it runs. A `follow` (a refresh; line, bars, heatmap) holds the view
- * until the controller glides it; its data cuts in under the camera with the hover kept.
+ * cuts (`ChartFrame`), so none of it runs. A `follow` (a refresh; line, bars, heatmap, stat) holds
+ * the view until the controller glides it; its data cuts in under the camera with the hover kept.
+ * A follow to the same window (a fixed range's refresh) crossfades a line's changed points as its
+ * value axis eases. A stat's follow counts its number and eases its sparkline's range with the
+ * glide (`statMotion.ts`), held while the pointer is over the tile.
  *
  * Event markers (ADR-0023, `setEvents`) are drawn with the layer, through the drawn view, so they
  * follow the preview; their labels' boxes go out in the `a11y` summary (`eventLabels`).
@@ -75,7 +78,10 @@ import {
   type LayerModel,
   type LineReveal,
 } from './draw';
-import { REVEAL_ARM_MS, REVEAL_MS, revealAt } from '../controller/morph';
+import { REVEAL_ARM_MS, REVEAL_MS, revealAt, sameSeries } from '../controller/morph';
+import { statValue } from '../../data/frames';
+import { sparkRange } from './sparkline';
+import { StatTween, type StatShown } from './statMotion';
 import { windowWheelLatch, type WheelLatch } from './input';
 import { hoverAt } from './pick';
 import { themeColours } from './palette';
@@ -263,6 +269,8 @@ class Canvas2DFrame implements ChartFrame {
   } | null = null;
   /** When a `morph` window change armed the reveal of the next data; null: not armed. */
   private armedAt: number | null = null;
+  /** A stat's refresh motion (its number and sparkline range); null: none. */
+  private statTween: StatTween | null = null;
   private readonly listeners = new Map<keyof FrameEvents, Set<Listener>>();
   /** The bar chart's `mark` and `pick` (ADR-0028). */
   private readonly bar = new BarInput(this.emit.bind(this), () => {
@@ -371,6 +379,12 @@ class Canvas2DFrame implements ChartFrame {
               cssH: this.cssH,
               events: this.events,
             }),
+      followed: () => {
+        // A stat's motion held under the pointer runs with the glide.
+        if (this.statTween === null) return;
+        this.statTween.start();
+        this.invalidate();
+      },
     };
     this.ctl = new FrameController(
       canvas,
@@ -441,12 +455,19 @@ class Canvas2DFrame implements ChartFrame {
       this.model !== null &&
       data.series !== prev.series;
     this.data = data;
+    const stat = this.spec?.kind === 'stat' && (data.kind === 'series' || data.kind === 'scalar');
     // A refresh's data (the follow): no reveal and no layout change; the value axis eases.
-    const follow = data.kind === 'series' && this.ctl.followData();
+    const follow = (data.kind === 'series' || stat) && this.ctl.followData();
+    this.statTween = stat && follow ? this.statMotion(data) : null;
+    // A fixed range's refresh: the changed points crossfade under the easing axis.
+    const changed =
+      line && follow && this.ctl.followInPlace && !sameSeries(prev.series, data.series);
     this.fade = null;
     if (
       line &&
-      (follow ? data.transition === 'crossfade' : armed || data.transition === 'crossfade')
+      (follow
+        ? changed || data.transition === 'crossfade'
+        : armed || data.transition === 'crossfade')
     ) {
       // The first data for a morphed range sweeps in; a later crossfade only fades.
       const sweep = armed && !follow;
@@ -481,6 +502,7 @@ class Canvas2DFrame implements ChartFrame {
     const follow = motion === 'follow';
     this.armedAt = morph ? this.r.now() : null;
     if (!morph && !follow) this.fade = null;
+    if (!follow) this.statTween = null;
     // A geomap stores the window and draws nothing for it (ADR-0027 (2)). A follow the controller
     // holds returns false: nothing changes on screen yet.
     const m = morph ? 'morph' : follow ? 'follow' : 'cut';
@@ -578,6 +600,7 @@ class Canvas2DFrame implements ChartFrame {
   dispose(): void {
     if (this.disposed) return;
     this.fade = null;
+    this.statTween = null;
     this.disposed = true;
     this.geoGen += 1;
     this.geoPending = null;
@@ -795,7 +818,8 @@ class Canvas2DFrame implements ChartFrame {
     // The range morph: the camera's tweens and the reveal redraw the layer every frame.
     const ticking = this.ctl.animating;
     if (ticking) this.ctl.tick(this.r.now());
-    if (ticking || this.fade !== null) this.layerDirty = true;
+    const counting = this.statTween?.started === true;
+    if (ticking || counting || this.fade !== null) this.layerDirty = true;
     // A pointer on a moving plot: the crosshair reads the time under it each frame.
     if (ticking && this.ctl.pointer !== null) this.hoverDirty = true;
     // A bar chart in motion redraws its layer each frame, and once more where the motion lands.
@@ -842,7 +866,8 @@ class Canvas2DFrame implements ChartFrame {
     this.drawVisible(hover);
     // Never at a zero size or disposed.
     this.presented();
-    if (this.ctl.animating || this.fade !== null || this.barWasAnimating) this.schedule();
+    const motion = this.ctl.animating || this.fade !== null || this.barWasAnimating;
+    if (motion || this.statTween?.started === true) this.schedule();
   }
 
   /** The bar chart's hovered (marked) bar changed: its emphasis eases in the next frames. */
@@ -897,6 +922,7 @@ class Canvas2DFrame implements ChartFrame {
       dpr: this.dpr,
       scratch: this.dim,
       reveal: this.revealNow(v),
+      stat: this.statNow(),
       plain: this.r.media('(forced-colors: active)'),
       barMotion:
         this.spec.kind === 'barchart'
@@ -910,6 +936,37 @@ class Canvas2DFrame implements ChartFrame {
     const va = m.summary.valueAxis;
     if (va === null || !this.ctl.valueMorphing) return m;
     return { ...m, summary: { ...m.summary, valueAxis: { ...va, manual: false } } };
+  }
+
+  /**
+   * A stat's refresh motion from what is on screen to `data`'s number and its sparkline's range over
+   * the follow's target window; started at once unless the follow is held (the pointer on the
+   * tile), then by `followed`. Null: nothing to count (no drawn number, or the same one).
+   */
+  private statMotion(data: FrameData): StatTween | null {
+    const from: StatShown | undefined = this.statTween?.at(this.r.now()).shown ?? this.model?.stat;
+    const w = this.ctl.baseWindow;
+    if (from === undefined || w === null) return null;
+    const first = data.kind === 'series' ? data.series[0] : undefined;
+    const to: StatShown = {
+      value: statValue(data),
+      spark: first === undefined ? null : sparkRange(first, w),
+    };
+    const t = StatTween.of(from, to);
+    if (t !== null && !this.ctl.followHeld) t.start();
+    return t;
+  }
+
+  /** A stat's motion at this frame, or null once it ended (which clears it). */
+  private statNow(): StatShown | null {
+    const t = this.statTween;
+    if (t === null || this.spec?.kind !== 'stat') return null;
+    const a = t.at(this.r.now());
+    if (a.done) {
+      this.statTween = null;
+      return null;
+    }
+    return a.shown;
   }
 
   /** The reveal at this frame, or null once it ended (which clears it). */
