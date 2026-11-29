@@ -130,7 +130,10 @@ async function readState(page: Page): Promise<{ h1: string; overlay: Overlay }> 
       ),
     ].filter(
       (el) =>
-        el.closest('#root') === null && el.closest('[data-trigger="TooltipTrigger"]') === null,
+        el.closest('#root') === null &&
+        el.closest('[data-trigger="TooltipTrigger"]') === null &&
+        // A closing overlay (its exit animation) is no longer the state.
+        el.closest('[data-exiting]') === null,
     );
     const top = roots.at(-1);
     if (top === undefined) return { h1, overlay: { key: 'none', kind: 'none' as const } };
@@ -419,7 +422,9 @@ export function keyboardHarness(
     },
     async pendingHere() {
       await settle();
-      const r = await stableRead(() => snapshot(), stateNow, 3, settle);
+      // Bounded, as in `collect`: a root that unmounts under the read fails it, and it is read
+      // again, instead of waiting for the root until the part's timeout.
+      const r = await stableRead(() => snapshot(5_000), stateNow, 3, settle);
       if (r === undefined) throw unstable();
       return drainPending(r.value, r.state, operated, done);
     },

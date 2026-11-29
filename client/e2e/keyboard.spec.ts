@@ -23,7 +23,16 @@ import {
   type PartCoverage,
 } from './keyboardParts.ts';
 import { script, TRIGGER, type Script } from './keyboardScript.ts';
-import { enc, GALLERY_FROM, GALLERY_TO, GALLERY_URL, ORIGIN, T, timeTrigger } from './helpers.ts';
+import {
+  enc,
+  GALLERY_FROM,
+  GALLERY_IDS,
+  GALLERY_TO,
+  GALLERY_URL,
+  ORIGIN,
+  T,
+  timeTrigger,
+} from './helpers.ts';
 
 const QUICK = [
   ['5m', 'Last 5 minutes'],
@@ -60,6 +69,11 @@ test.describe('e2e:a11y-rooms keyboard', () => {
   // the union of their files (scripts/keyboard-coverage.ts). No retry: the traversal is
   // deterministic, so a retry only hides a real failure.
   test.describe.configure({ mode: 'parallel', retries: 0 });
+  // The script reads the topmost overlay after each key: under motion a closing popover or dialog
+  // stays in the page for its exit (#308, #310, #311), so reads raced it and a snapshot could wait
+  // for a root that had gone. Without motion overlays mount and unmount in one frame (kit-chrome
+  // covers the motion).
+  test.use({ reducedMotion: 'reduce' });
   part('K1', 'shell and chart frames (L1–L22)', ['@kbd', '@kbd-a'], (s) => shellLoops(s));
   part('K2', 'panel editor (L27)', ['@kbd', '@kbd-a'], (s) => boardSteps(s).editor());
   part(
@@ -628,7 +642,9 @@ async function shellLoops(s: Script): Promise<void> {
 
   await test.step('L22 Chart frames: the crosshair slider of every chart', async () => {
     await s.goto(GALLERY_URL);
-    await expect(page.locator('[data-chart-frame][data-frame-ready="true"]')).toHaveCount(16);
+    await expect(page.locator('[data-chart-frame][data-frame-ready="true"]')).toHaveCount(
+      GALLERY_IDS.length,
+    );
     const MIN = 60_000;
     const lineStep = Math.floor((GALLERY_TO - GALLERY_FROM) / 1_440);
     // Title, last sample or bucket start, the second one, and the rows at a sample.

@@ -110,13 +110,60 @@
   gap: var(--space-1);
   max-width: calc(var(--size-sidebar-expanded) * 2);
   padding: var(--space-2);
-  border: var(--border-hairline) solid var(--hairline);
+  border: var(--border-hairline) solid var(--border-control);
   border-radius: var(--radius);
-  background: var(--surface-2);
+  background:
+    linear-gradient(180deg, var(--tooltip-sheen), transparent 70%),
+    var(--tooltip-surface);
+  box-shadow:
+    inset 0 1px 0 var(--tooltip-sheen),
+    var(--elevation-3);
   color: var(--text);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-tight);
   pointer-events: none;
+}
+
+/* Lifted off the panel it floats over: a lighter glass than the card in dark, white with a deep
+   shadow in light. Opaque where the browser cannot blur, or the viewer reduces transparency. */
+.tooltip,
+:global(:root[data-theme='dark']) .tooltip {
+  --tooltip-surface: color-mix(in oklab, color-mix(in oklab, var(--surface-2) 82%, var(--text)) 90%, var(--accent));
+  --tooltip-sheen: color-mix(in oklab, var(--text) 10%, transparent);
+}
+
+/* The light theme's ink, read at the root before the tooltip swaps its text colours. */
+:global(:root[data-theme='light']) {
+  --tooltip-ink: var(--text);
+}
+
+:global(:root[data-theme='light']) .tooltip {
+  --tooltip-surface: color-mix(in oklab, var(--tooltip-ink) 94%, var(--accent));
+  --tooltip-sheen: color-mix(in oklab, var(--surface-1) 14%, transparent);
+  --text: var(--surface-1);
+  --text-muted: color-mix(in oklab, var(--surface-2) 72%, var(--border-field));
+
+  border-color: transparent;
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .tooltip {
+    background:
+      linear-gradient(180deg, var(--tooltip-sheen), transparent 70%),
+      color-mix(in oklab, var(--tooltip-surface) 88%, transparent);
+    -webkit-backdrop-filter: var(--material-filter);
+    backdrop-filter: var(--material-filter);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .tooltip {
+    background:
+    linear-gradient(180deg, var(--tooltip-sheen), transparent 70%),
+    var(--tooltip-surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 
 .tooltip[hidden] {

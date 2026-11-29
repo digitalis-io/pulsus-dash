@@ -11,6 +11,7 @@ import {
   EXPLORE_RESULT,
   LOGS_RESULT,
   frame,
+  GALLERY_IDS,
   GALLERY_URL,
   galleryReady,
   open,
@@ -674,7 +675,8 @@ test.describe('e2e:a11y-rooms gallery', () => {
   test('gallery canvases expose their summary', async ({ page }) => {
     await open(page, GALLERY_URL);
     await galleryReady(page);
-    await expect(page.locator('canvas[role="img"]')).toHaveCount(16);
+    // One canvas per gallery frame.
+    await expect(page.locator('canvas[role="img"]')).toHaveCount(GALLERY_IDS.length);
     const label = (id: string) => frame(page, id).locator('canvas').getAttribute('aria-label');
     const range = '12:00 – 13:00 GMT';
     expect(await label('line-50')).toMatch(

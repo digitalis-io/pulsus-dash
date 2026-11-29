@@ -71,6 +71,8 @@ test.describe('e2e:inspector (fake)', () => {
 
   test('e2e:inspector-open', async ({ page, request, browserName }) => {
     test.setTimeout(120_000);
+    // Wide enough that the right-hand column's plots start left of the open 720 px sheet (#317).
+    await page.setViewportSize({ width: 2400, height: 900 });
     await withBoard(
       page,
       request,
@@ -87,7 +89,7 @@ test.describe('e2e:inspector (fake)', () => {
         await expect(current(page).locator('[data-inspector-value]')).toContainText('2.84');
         await expect(panel(page, 'p1')).toHaveAttribute('data-inspector-origin', '');
         // p2 bars, p3 heatmap: a click inspects them.
-        // The right-hand column, left of the open sheet (it floats over the content).
+        // The right-hand column, its left part clear of the open sheet (it floats over the content).
         await clickAt(page, await plotPoint(page, 'p2', K_FROM + 600_000, 0.97, K_FROM, K_TO));
         await expect(heading(page)).toHaveText('p99 bars');
         await expect(panel(page, 'p2')).toHaveAttribute('data-inspector-origin', '');
@@ -253,8 +255,16 @@ test.describe('e2e:inspector (fake)', () => {
         await expect(panel(page, 'p1')).toHaveAttribute('data-rank', '1');
         await slider.focus();
         await page.keyboard.press('End');
-        // 15 s samples: 13:44 back to 13:41:30.
-        for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowLeft');
+        await expect(slider).not.toHaveAttribute(
+          'aria-valuetext',
+          'Use the arrow keys to read values',
+        );
+        // 15 s samples: 13:44 back to 13:41:30, one step at a time (WebKit drops a key pressed
+        // before the previous one has moved the crosshair).
+        for (let i = 1; i <= 10; i++) {
+          await page.keyboard.press('ArrowLeft');
+          await expect(slider).toHaveAttribute('aria-valuenow', String(K_TO - i * 15_000));
+        }
         await expect(slider).toHaveAttribute('aria-valuenow', String(P_T));
         await page.keyboard.press('Enter');
         await expect(heading(page)).toBeFocused();
@@ -283,8 +293,11 @@ test.describe('e2e:inspector (fake)', () => {
         await expect(slider).toBeFocused();
         // With the panel editor open, Esc closes only the editor.
         await inspectP(page);
-        await panel(page, 'p1').getByRole('button', { name: 'Panel menu: p99 latency' }).click();
-        await page.getByRole('menuitem', { name: 'Edit panel' }).click();
+        // By keyboard: the 720 px sheet (#317) floats over the panel's menu button.
+        await panel(page, 'p1').getByRole('button', { name: 'Panel menu: p99 latency' }).focus();
+        await page.keyboard.press('Enter');
+        await page.getByRole('menuitem', { name: 'Edit panel' }).focus();
+        await page.keyboard.press('Enter');
         const editor = page.getByRole('dialog', { name: 'Edit panel' });
         await expect(editor).toBeVisible();
         await editor.getByRole('textbox', { name: 'Title' }).focus();
@@ -517,8 +530,9 @@ test.describe('e2e:inspector (fake)', () => {
             ]);
         }
         // (d) The s2 row in L2: only it, in L1 too.
-        // The right-hand panel's row, left of the open sheet (it floats over the content).
-        await line('l2', 's2 line at 12:00:20').click({ position: { x: 40, y: 10 } });
+        // The right-hand panel's row, by keyboard: the open 720 px sheet (#317) floats over it.
+        await line('l2', 's2 line at 12:00:20').focus();
+        await page.keyboard.press('Enter');
         for (const id of ['l1', 'l2']) {
           await expect
             .poll(() => state(id))
@@ -653,7 +667,8 @@ test.describe('e2e:inspector (fake)', () => {
               return page.evaluate(() => (window as unknown as { __probe: Probe }).__probe);
             };
             const at = await plotPoint(page, 'p1', P_T, 0.12, K_FROM, K_TO);
-            const at2 = await plotPoint(page, 'p1', P_T - 60_000, 0.12, K_FROM, K_TO);
+            // Left of the open 720 px sheet (#317), which floats over the right of the plot.
+            const at2 = await plotPoint(page, 'p1', K_FROM + 30 * 60_000, 0.12, K_FROM, K_TO);
             await arm('pointerup');
             await page.mouse.click(at.x, at.y);
             const open = await read();

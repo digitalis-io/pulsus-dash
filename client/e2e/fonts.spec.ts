@@ -20,6 +20,13 @@ async function asApple(page: Page): Promise<void> {
   });
 }
 
+/**
+ * A data cell in JetBrains Mono: b-1's first legend value. The "Showing" summary is in the UI face
+ * with tabular figures since #311.
+ */
+const legendValue = (page: Page) =>
+  page.locator('[data-panel-legend="table"] tbody tr').first().locator('td').last();
+
 test.describe('e2e:font-origin', () => {
   test('fonts are self-hosted and applied', async ({ page }) => {
     const fonts: string[] = [];
@@ -43,10 +50,8 @@ test.describe('e2e:font-origin', () => {
       .getByRole('heading', { level: 1 })
       .evaluate((e) => getComputedStyle(e).fontFamily);
     expect(first(h1)).toBe('Inter Variable');
-    const summary = await page
-      .getByText(/^Showing /)
-      .evaluate((e) => getComputedStyle(e).fontFamily);
-    expect(first(summary)).toBe('JetBrains Mono Variable');
+    const data = await legendValue(page).evaluate((e) => getComputedStyle(e).fontFamily);
+    expect(first(data)).toBe('JetBrains Mono Variable');
   });
 
   test('Apple platforms: the system UI face; data stays JetBrains Mono, fonts same-origin', async ({
@@ -63,10 +68,8 @@ test.describe('e2e:font-origin', () => {
       .getByRole('heading', { level: 1 })
       .evaluate((e) => getComputedStyle(e).fontFamily);
     expect(first(h1)).toBe('-apple-system');
-    const summary = await page
-      .getByText(/^Showing /)
-      .evaluate((e) => getComputedStyle(e).fontFamily);
-    expect(first(summary)).toBe('JetBrains Mono Variable');
+    const data = await legendValue(page).evaluate((e) => getComputedStyle(e).fontFamily);
+    expect(first(data)).toBe('JetBrains Mono Variable');
     for (const f of fonts) expect(new URL(f).origin).toBe(ORIGIN);
   });
 

@@ -1,10 +1,35 @@
-/* Tooltips (#282): the menu material over an opaque surface-1 fallback, elevation 2, 12 px. */
+/* Tooltips (#282): a lifted glass, lighter than the cards in dark and white in light, over an
+   opaque fallback, elevation 3, 12 px. */
+.tooltip,
+:global(:root[data-theme='dark']) .tooltip {
+  --tooltip-surface: color-mix(in oklab, color-mix(in oklab, var(--surface-2) 82%, var(--text)) 90%, var(--accent));
+  --tooltip-sheen: color-mix(in oklab, var(--text) 10%, transparent);
+}
+
+/* The light theme's ink, read at the root before the tooltip swaps its text colours. */
+:global(:root[data-theme='light']) {
+  --tooltip-ink: var(--text);
+}
+
+:global(:root[data-theme='light']) .tooltip {
+  --tooltip-surface: color-mix(in oklab, var(--tooltip-ink) 94%, var(--accent));
+  --tooltip-sheen: color-mix(in oklab, var(--surface-1) 14%, transparent);
+  --text: var(--surface-1);
+  --text-muted: color-mix(in oklab, var(--surface-2) 72%, var(--border-field));
+
+  border-color: transparent;
+}
+
 .tooltip {
   padding: var(--space-1) var(--space-2);
   border: var(--border-hairline) solid var(--border-control);
   border-radius: var(--radius);
-  background: var(--surface-1);
-  box-shadow: var(--elevation-2);
+  background:
+    linear-gradient(180deg, var(--tooltip-sheen), transparent 70%),
+    var(--tooltip-surface);
+  box-shadow:
+    inset 0 1px 0 var(--tooltip-sheen),
+    var(--elevation-3);
   color: var(--text);
   font-size: var(--font-size-sm);
 }
@@ -14,7 +39,9 @@
    override it back to the opaque base below. */
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   .tooltip {
-    background: var(--material-menu);
+    background:
+      linear-gradient(180deg, var(--tooltip-sheen), transparent 70%),
+      color-mix(in oklab, var(--tooltip-surface) 88%, transparent);
     /* Prefixed first: the minifier keeps the last of the pair and adds what the targets need. */
     -webkit-backdrop-filter: var(--material-filter);
     backdrop-filter: var(--material-filter);
@@ -23,7 +50,9 @@
 
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
   .tooltip {
-    background: var(--surface-1);
+    background:
+    linear-gradient(180deg, var(--tooltip-sheen), transparent 70%),
+    var(--tooltip-surface);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
