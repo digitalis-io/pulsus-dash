@@ -372,6 +372,26 @@ describe('time changes and refresh', () => {
     expect(f.disposed).toBe(0);
   });
 
+  it('refresh keeps quiet', async () => {
+    let now = T;
+    const t = openBoard([panel('p-1', 'Requests', 'node_memory_free_bytes')], {
+      search: REL,
+      now: () => now,
+    });
+    await ready('Requests');
+    show('Requests');
+    await settled(t, 'Requests');
+    const h = holdRange(t);
+    now += 10_000;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh now' }));
+    await calls(t, 2);
+    // A refresh moved the window forward: the chart stays as it is, with no shimmer.
+    await new Promise((r) => setTimeout(r, 450));
+    expect(panelOf('Requests').querySelector('[data-shimmer]')).toBeNull();
+    expect(within(panelOf('Requests')).queryByText('Loading')).toBeNull();
+    await h.held[0]?.resolve();
+  });
+
   it('refresh absolute: button', async () => {
     const t = openBoard(memory());
     t.range.mockResolvedValueOnce(R_A).mockResolvedValueOnce(R_A).mockResolvedValue(R_B);

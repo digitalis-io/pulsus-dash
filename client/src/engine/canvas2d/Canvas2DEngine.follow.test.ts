@@ -1,0 +1,174 @@
+/**
+ * The refresh follow on Canvas 2D (`controller/morph.ts`, `FrameController`): a `follow` window
+ * change holds the view on screen until the window's data is in (or `FOLLOW_HOLD_MS` passed), then
+ * glides to it over `FOLLOW_MS` with no reveal sweep; the auto value axis eases; the hover stays,
+ * and the glide waits while the pointer is on the plot.
+ */
+import { describe, expect, it } from 'vitest';
+import type { FrameData, TimeWindow, VisSpec } from '../api';
+import { FOLLOW_HOLD_MS, FOLLOW_MS } from '../controller/morph';
+import { Canvas2DEngine } from './Canvas2DEngine';
+import {
+  harness,
+  LINE_NONE,
+  pointer,
+  seriesData,
+  seriesFrame,
+  type Harness,
+} from '../../test/engineHarness';
+
+const K = '00000000000000a1';
+const H = 3_600_000;
+const M = 60_000;
+const W0: TimeWindow = { fromMs: 0, toMs: H };
+/** W0 moved forward by a 10 min refresh. */
+const WF: TimeWindow = { fromMs: 10 * M, toMs: H + 10 * M };
+
+/** Samples every minute over [−2 h, 6 h], at `v`. */
+const flat = (v: number): FrameData => {
+  const ts = Array.from({ length: 481 }, (_, i) => -2 * H + i * M);
+  return seriesData(
+    seriesFrame(
+      K,
+      ts,
+      ts.map(() => v),
+    ),
+  );
+};
+
+const BARS: VisSpec = {
+  kind: 'bars',
+  title: 'T',
+  unit: { kind: 'none' },
+  stacking: 'normal',
+  categoryLabel: 'level',
+  categoryOrder: ['info'],
+};
+
+function start(spec: VisSpec = LINE_NONE): Harness {
+  const h = harness(Canvas2DEngine, { clockNow: true });
+  h.frame.setSpec(spec);
+  h.frame.setData(flat(10));
+  h.frame.setTimeWindow(W0);
+  h.frame.resize(800, 240, 1);
+  h.flush();
+  return h;
+}
+
+const win = (h: Harness): TimeWindow => {
+  const s = h.a11y.at(-1);
+  return { fromMs: s?.fromMs ?? NaN, toMs: s?.toMs ?? NaN };
+};
+
+const between = (w: TimeWindow): boolean =>
+  w.fromMs > W0.fromMs && w.fromMs < WF.fromMs && w.toMs - w.fromMs === H;
+
+/** The reveal's sweep clip: a rect from the canvas's top-left corner. */
+const sweepClips = (h: Harness): number =>
+  h
+    .layer()
+    .calls('rect')
+    .filter((o) => {
+      const a = o.args as number[];
+      return a[0] === 0 && a[1] === 0;
+    }).length;
+
+describe('refresh follow, Canvas 2D', () => {
+  it('follow holds, then glides', () => {
+    const h = start();
+    h.frame.setTimeWindow(WF, 'follow');
+    h.flush();
+    h.advance(200);
+    h.flush();
+    // The old data stays drawn where it was until the new answer is in.
+    expect(win(h)).toEqual(W0);
+    h.frame.setData(flat(10));
+    h.flush();
+    h.advance(FOLLOW_MS / 2);
+    h.layer().clearOps();
+    h.flush();
+    expect(between(win(h))).toBe(true);
+    // No sweep: the new data is drawn whole under the moving scale.
+    expect(sweepClips(h)).toBe(0);
+    h.advance(FOLLOW_MS / 2);
+    h.flush();
+    expect(win(h)).toEqual(WF);
+    expect(h.queued()).toBe(0);
+  });
+
+  it('follow hold timeout', () => {
+    const h = start();
+    h.frame.setTimeWindow(WF, 'follow');
+    h.flush();
+    h.advance(FOLLOW_HOLD_MS - 100);
+    h.flush();
+    expect(win(h)).toEqual(W0);
+    // No data came: the camera glides anyway.
+    h.advance(100);
+    h.flush();
+    h.advance(FOLLOW_MS / 2);
+    h.flush();
+    expect(between(win(h))).toBe(true);
+    h.advance(FOLLOW_MS);
+    h.flush();
+    expect(win(h)).toEqual(WF);
+  });
+
+  it('follow keeps the hover', () => {
+    const h = start();
+    const plot = h.a11y.at(-1)?.plot ?? { x: NaN, y: NaN, width: NaN, height: NaN };
+    const x = plot.x + plot.width / 2;
+    pointer(h.canvas, 'pointermove', x, plot.y + plot.height / 2);
+    h.flush();
+    const t = h.hover.at(-1)?.tMs;
+    expect(t).toBeDefined();
+    h.frame.setTimeWindow(WF, 'follow');
+    h.frame.setData(flat(10));
+    h.flush();
+    h.advance(FOLLOW_MS * 2);
+    h.flush();
+    // The pointer rests on the plot: no glide, the crosshair stays on its time.
+    expect(win(h)).toEqual(W0);
+    expect(h.hover.at(-1)?.tMs).toBe(t);
+    expect(h.hover).not.toContain(null);
+    pointer(h.canvas, 'pointerleave', -10, -10);
+    h.flush();
+    h.advance(FOLLOW_MS / 2);
+    h.flush();
+    expect(between(win(h))).toBe(true);
+    h.advance(FOLLOW_MS);
+    h.flush();
+    expect(win(h)).toEqual(WF);
+  });
+
+  it('follow eases the value axis', () => {
+    const h = start();
+    const before = h.a11y.at(-1)?.valueAxis?.max ?? NaN;
+    h.frame.setTimeWindow(WF, 'follow');
+    h.frame.setData(flat(100));
+    h.flush();
+    h.advance(FOLLOW_MS / 2);
+    h.flush();
+    const mid = h.a11y.at(-1)?.valueAxis;
+    expect(mid?.max).toBeGreaterThan(before);
+    expect(mid?.max).toBeLessThan(100);
+    expect(mid?.manual).toBe(false);
+    h.advance(FOLLOW_MS);
+    h.flush();
+    expect(h.a11y.at(-1)?.valueAxis?.max).toBeGreaterThanOrEqual(100);
+    expect(h.a11y.at(-1)?.valueAxis?.manual).toBe(false);
+  });
+
+  it('follow glides bars', () => {
+    const h = start(BARS);
+    h.frame.setTimeWindow(WF, 'follow');
+    h.frame.setData(flat(10));
+    h.flush();
+    h.advance(FOLLOW_MS / 2);
+    h.flush();
+    expect(between(win(h))).toBe(true);
+    h.advance(FOLLOW_MS);
+    h.flush();
+    expect(win(h)).toEqual(WF);
+  });
+});

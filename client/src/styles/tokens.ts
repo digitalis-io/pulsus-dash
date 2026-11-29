@@ -331,6 +331,7 @@ export const motion = {
   "pop-close": 120,
   "pop-open": 180,
   "quick": 100,
+  "range-follow": 350,
   "range-morph": 450,
   "range-reveal": 350,
   "sidebar": 240,

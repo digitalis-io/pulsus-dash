@@ -19,6 +19,10 @@ export const REVEAL_MS: number = motion['range-reveal'];
 export const REVEAL_FADE_MS = 150;
 /** A window change arms the reveal of the data that arrives for it within this long. */
 export const REVEAL_ARM_MS = 4_000;
+/** The refresh follow's glide (`motion.range-follow`, on `motion.easing-out`). */
+export const FOLLOW_MS: number = motion['range-follow'];
+/** A follow waits this long for its window's data before it glides anyway. */
+export const FOLLOW_HOLD_MS = 2_000;
 
 /** The four control values of a CSS `cubic-bezier(x1, y1, x2, y2)`. */
 function parseBezier(text: string): readonly [number, number, number, number] {
@@ -67,6 +71,19 @@ export function bezier(text: string): (x: number) => number {
 
 /** `motion.easing-smooth`. */
 export const smooth: (x: number) => number = bezier(motion['easing-smooth']);
+/** `motion.easing-out`. */
+export const easeOut: (x: number) => number = bezier(motion['easing-out']);
+
+/** A tween's length and curve. */
+export interface Timing {
+  readonly ms: number;
+  readonly ease: (x: number) => number;
+}
+
+/** The range morph: `motion.range-morph` on `easing-smooth`. */
+export const MORPH: Timing = { ms: MORPH_MS, ease: smooth };
+/** The refresh follow: `motion.range-follow` on `easing-out`. */
+export const FOLLOW: Timing = { ms: FOLLOW_MS, ease: easeOut };
 
 /** The span at eased progress `e`: the centre linear, the width geometric (both ends exact). */
 export function lerpSpan(a: Span, b: Span, e: number): Span {
@@ -100,7 +117,7 @@ export class SpanTween {
   ) {}
 
   /** A tween from `from` to `to`; null when they are equal. */
-  static of(from: Span, to: Span): SpanTween | null {
+  static of(from: Span, to: Span, _timing: Timing = MORPH): SpanTween | null {
     if (from.lo === to.lo && from.hi === to.hi) return null;
     return new SpanTween(from, to);
   }
