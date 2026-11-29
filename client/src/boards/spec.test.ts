@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { BoardSpec, PanelSpec } from '../api/types';
+import type { BoardSpec, PanelSpec, VisOptions } from '../api/types';
 import { messages } from '../i18n/messages.en-GB';
 import { fieldMessage, saveFieldMessage } from './fieldMessages';
 import { GRID_LIMITS } from './layout';
@@ -1321,7 +1321,7 @@ describe('unit:board-spec-draw-style (TS)', () => {
   });
 
   it('a kind change keeps the draw keys only on a line, and a dash only with its style', () => {
-    const o = {
+    const o: VisOptions = {
       drawStyle: 'bars',
       lineWidth: 2.5,
       lineStyle: 'dash',
@@ -1331,7 +1331,7 @@ describe('unit:board-spec-draw-style (TS)', () => {
       transform: 'negativeY',
       barWidth: 0.6,
       barAlignment: 'after',
-    } as const;
+    };
     expect(keepOptions('line', o)).toEqual(o);
     expect(keepOptions('bars', o)).toBeUndefined();
     expect(keepOptions('line', { lineStyle: 'dot', dash: [6, 3] })).toEqual({ lineStyle: 'dot' });

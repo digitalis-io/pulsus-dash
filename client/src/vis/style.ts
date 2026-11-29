@@ -43,8 +43,9 @@ function stackOf(o: VisOptions | undefined): StackStyle | null {
 function dashOf(o: VisOptions | undefined): DashStyle {
   switch (o?.lineStyle) {
     case 'dash': {
-      const d = o.dash;
-      return d?.length === 2 ? [d[0], d[1]] : DEFAULT_DASH;
+      const on = o.dash?.[0];
+      const off = o.dash?.[1];
+      return on !== undefined && off !== undefined ? [on, off] : DEFAULT_DASH;
     }
     case 'dot':
       return 'dot';
