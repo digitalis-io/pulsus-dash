@@ -111,9 +111,14 @@ test.describe('e2e:board-variables (fake)', () => {
     }
 
     // A pick: the multi-select list toggles n1 (clearing All), then Apply. The fake keeps every
-    // request since it started, so the n1 queries are counted before.
+    // request since it started, so the n1 queries are counted before. Only the visible run is
+    // counted (the view's 15 s step, meeting the window): the range store also prefetches the
+    // flanks and the zoom-out ladder at once.
+    const [fromS, toS] = [Date.parse(FROM) / 1000, Date.parse(TO) / 1000];
     const n1 = async (m: string) =>
-      (await fakeRequests(request, { query: nodeQuery(m, '(?-i:(?:n1))') })).length;
+      (await fakeRequests(request, { query: nodeQuery(m, '(?-i:(?:n1))') })).filter(
+        (r) => r.step === '15' && Number(r.start) <= toS && Number(r.end) >= fromS,
+      ).length;
     const before = await Promise.all(['uptime', 'queries', 'memory'].map(n1));
     await chip.click();
     const dialog = page.getByRole('dialog', { name: 'Variable Node' });
