@@ -40,6 +40,7 @@ import type {
   VisSpec,
 } from '../api';
 import { drawBarchart, type BarPick } from './barchart';
+import { drawEdgeSegments } from './edgeSegments';
 import { drawAreas } from './area';
 import { fillBar } from './barFill';
 import { bucketScale, type BucketScale } from './bucketScale';
@@ -702,6 +703,7 @@ function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
         if (matched.has(s.key)) continue;
         const cols = lineColumns(s.timestamps, s.values, i.window, plot);
         drawLineSeries(ctx, cols, plot, y, colourOf(s), size['chart-line']);
+        drawEdgeSegments(ctx, s, i.window, plot, y, colourOf(s), size['chart-line']);
       }
     });
   }
@@ -709,6 +711,8 @@ function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
     const draw = (s: SeriesFrame, colour: string, width: number): void => {
       const cols = lineColumns(s.timestamps, s.values, i.window, plot);
       drawLineSeries(i.ctx, cols, plot, y, colour, width);
+      // On to the samples past the edges (clipped): a point gliding in enters along its segment.
+      drawEdgeSegments(i.ctx, s, i.window, plot, y, colour, width);
     };
     if (matched === null) {
       for (const s of shown) draw(s, colourOf(s), size['chart-line']);

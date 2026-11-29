@@ -8,6 +8,9 @@
  * The time span is interpolated about its centre with a geometric width, so a 7 d → 1 h change
  * zooms at a steady visual rate instead of rushing at the end. A retarget starts from the span on
  * screen at that instant: rapid changes never snap back.
+ *
+ * The refresh follow (`FOLLOW`): a window moved forward at the same width glides there over
+ * `motion.range-follow` (350 ms) on `motion.easing-out`, once its data is in, with no reveal.
  */
 import type { ValueRange } from '../api';
 import { motion } from '../../styles/tokens';
@@ -19,6 +22,10 @@ export const REVEAL_MS: number = motion['range-reveal'];
 export const REVEAL_FADE_MS = 150;
 /** A window change arms the reveal of the data that arrives for it within this long. */
 export const REVEAL_ARM_MS = 4_000;
+/** The refresh follow's glide (`motion.range-follow`, on `motion.easing-out`). */
+export const FOLLOW_MS: number = motion['range-follow'];
+/** A follow waits this long for its window's data before it glides anyway. */
+export const FOLLOW_HOLD_MS = 2_000;
 
 /** The four control values of a CSS `cubic-bezier(x1, y1, x2, y2)`. */
 function parseBezier(text: string): readonly [number, number, number, number] {
@@ -67,6 +74,19 @@ export function bezier(text: string): (x: number) => number {
 
 /** `motion.easing-smooth`. */
 export const smooth: (x: number) => number = bezier(motion['easing-smooth']);
+/** `motion.easing-out`. */
+export const easeOut: (x: number) => number = bezier(motion['easing-out']);
+
+/** A tween's length and curve. */
+export interface Timing {
+  readonly ms: number;
+  readonly ease: (x: number) => number;
+}
+
+/** The range morph: `motion.range-morph` on `easing-smooth`. */
+export const MORPH: Timing = { ms: MORPH_MS, ease: smooth };
+/** The refresh follow: `motion.range-follow` on `easing-out`. */
+export const FOLLOW: Timing = { ms: FOLLOW_MS, ease: easeOut };
 
 /** The span at eased progress `e`: the centre linear, the width geometric (both ends exact). */
 export function lerpSpan(a: Span, b: Span, e: number): Span {
@@ -97,20 +117,21 @@ export class SpanTween {
   private constructor(
     readonly from: Span,
     readonly to: Span,
+    private readonly timing: Timing,
   ) {}
 
-  /** A tween from `from` to `to`; null when they are equal. */
-  static of(from: Span, to: Span): SpanTween | null {
+  /** A tween from `from` to `to` (the morph's timing by default); null when they are equal. */
+  static of(from: Span, to: Span, timing: Timing = MORPH): SpanTween | null {
     if (from.lo === to.lo && from.hi === to.hi) return null;
-    return new SpanTween(from, to);
+    return new SpanTween(from, to, timing);
   }
 
   /** The span at `now`, and whether the tween has ended; the first call starts the clock. */
   at(now: number): { readonly span: Span; readonly done: boolean } {
     if (Number.isNaN(this.startMs)) this.startMs = now;
-    const x = (now - this.startMs) / MORPH_MS;
-    if (x >= 1) return { span: this.to, done: true };
-    return { span: lerpSpan(this.from, this.to, smooth(Math.max(0, x))), done: false };
+    const x = (now - this.startMs) / this.timing.ms;
+    if (!(x < 1)) return { span: this.to, done: true };
+    return { span: lerpSpan(this.from, this.to, this.timing.ease(Math.max(0, x))), done: false };
   }
 }
 
@@ -121,14 +142,17 @@ export class SpanTween {
 export class RangeTween {
   private startMs = NaN;
 
-  constructor(readonly from: ValueRange) {}
+  constructor(
+    readonly from: ValueRange,
+    private readonly timing: Timing = MORPH,
+  ) {}
 
   /** The range at `now` toward `to`, and whether the tween has ended; the first call starts it. */
   at(now: number, to: ValueRange): { readonly range: ValueRange; readonly done: boolean } {
     if (Number.isNaN(this.startMs)) this.startMs = now;
-    const x = (now - this.startMs) / MORPH_MS;
-    if (x >= 1) return { range: to, done: true };
-    return { range: lerpRange(this.from, to, smooth(Math.max(0, x))), done: false };
+    const x = (now - this.startMs) / this.timing.ms;
+    if (!(x < 1)) return { range: to, done: true };
+    return { range: lerpRange(this.from, to, this.timing.ease(Math.max(0, x))), done: false };
   }
 }
 

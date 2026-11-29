@@ -1,7 +1,10 @@
 /** The range morph's pure parts (`morph.ts`): the easing, the span and value interpolation, the reveal's phases. */
 import { describe, expect, it } from 'vitest';
+import { motion } from '../../styles/tokens';
 import {
   bezier,
+  FOLLOW,
+  FOLLOW_MS,
   lerpRange,
   lerpSpan,
   MORPH_MS,
@@ -68,5 +71,29 @@ describe('range morph reveal', () => {
     expect(revealAt(REVEAL_MS + REVEAL_FADE_MS).done).toBe(true);
     // A crossfade alone: no sweep.
     expect(revealAt(75, 0)).toEqual({ sweep: 1, prevAlpha: 0.5, done: false });
+  });
+});
+
+describe('refresh follow timing', () => {
+  it('follow tokens', () => {
+    expect(FOLLOW_MS).toBe(motion['range-follow']);
+    expect(FOLLOW.ms).toBe(FOLLOW_MS);
+    expect(FOLLOW.ease(0.5)).toBeCloseTo(bezier(motion['easing-out'])(0.5), 9);
+  });
+
+  it('follow tween', () => {
+    const a = { lo: 0, hi: 100 };
+    const b = { lo: 10, hi: 110 };
+    const t = SpanTween.of(a, b, FOLLOW);
+    if (t === null) throw new Error('no tween');
+    expect(t.at(1_000).span).toBe(a);
+    const mid = t.at(1_000 + FOLLOW_MS / 2).span;
+    // An ease-out: past the halfway point at half time; the width is kept on the way.
+    expect(mid.lo).toBeGreaterThan(5);
+    expect(mid.lo).toBeLessThan(10);
+    expect(mid.hi - mid.lo).toBeCloseTo(100, 9);
+    const end = t.at(1_000 + FOLLOW_MS);
+    expect(end.done).toBe(true);
+    expect(end.span).toBe(b);
   });
 });
