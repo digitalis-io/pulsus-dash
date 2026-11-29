@@ -234,6 +234,7 @@ describe('unit:widget-spec-roundtrip', () => {
     const original = fixture.panels[0]?.vis.options?.content ?? '';
 
     // Edit, then type the original back: the draft is clean again (no Undo, SRF-020).
+    await t.user.click(screen.getByRole('button', { name: 'Edit board' }));
     let d = await editText(t, 'Runbook');
     await t.user.type(contentOf(d), '!');
     await waitFor(() => {
@@ -290,6 +291,7 @@ describe('unit:text-vis-roundtrip (board)', () => {
     const t = open();
     const save = vi.spyOn(t.api, 'saveBoard');
     await ready(...ALL);
+    await t.user.click(screen.getByRole('button', { name: 'Edit board' }));
     let d = await editText(t, 'Notes');
     await t.user.type(contentOf(d), 'abc');
     await waitFor(() => {
@@ -492,6 +494,7 @@ describe('unit:board-list-editor-invalid', () => {
     const t = openFind();
     const save = vi.spyOn(t.api, 'saveBoard');
     await ready('Find');
+    await t.user.click(screen.getByRole('button', { name: 'Edit board' }));
     let d = await editList(t, 'Find');
     const text = () => within(d).getByRole('textbox', { name: 'Search text' });
     const rows = () => within(d).getByRole('textbox', { name: 'Rows' });
@@ -550,6 +553,7 @@ describe('unit:board-list-editor-length', () => {
     const t = openFind();
     const save = vi.spyOn(t.api, 'saveBoard');
     await ready('Find');
+    await t.user.click(screen.getByRole('button', { name: 'Edit board' }));
     const d = await editList(t, 'Find');
     const text = () => within(d).getByRole('textbox', { name: 'Search text' });
     const done = () => within(d).getByRole('button', { name: 'Done' });

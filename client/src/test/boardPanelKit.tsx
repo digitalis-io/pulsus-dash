@@ -220,6 +220,13 @@ export async function editorOn(t: Board, title: string): Promise<HTMLElement> {
   return d;
 }
 
+/** Edit board, then Edit panel on `title`: the editor with the board in Edit mode (its Save). */
+export async function editorInEdit(t: Board, title: string): Promise<HTMLElement> {
+  await t.user.click(await screen.findByRole('button', { name: 'Edit board' }));
+  await screen.findByRole('button', { name: 'Done' });
+  return editorOn(t, title);
+}
+
 export function preview(d: HTMLElement): HTMLElement {
   return within(d).getByRole('region', { name: 'Preview' });
 }

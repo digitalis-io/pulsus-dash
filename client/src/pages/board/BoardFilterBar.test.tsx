@@ -198,7 +198,8 @@ describe('filter bar', () => {
 
   it('chips follow the draft', async () => {
     const { user } = open('/t/demo/board/b-1');
-    // Edit panel from the View-mode menu enters Edit with the editor on the panel.
+    // In Edit mode, the panel's draft query adds its variable's chip until Discard.
+    await user.click(await screen.findByRole('button', { name: 'Edit board' }));
     await user.click(await screen.findByRole('button', { name: 'Panel menu: Request rate' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Edit panel' }));
     const editor = await screen.findByRole('dialog', { name: 'Edit panel' });

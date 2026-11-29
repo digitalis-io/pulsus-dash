@@ -7,7 +7,14 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DataPanelSpec } from '../../api/types';
 import { resetQueryLanguages } from '../../boards/useQueryLanguage';
-import { editorOn, openBoard, ready, settled, show, type Board } from '../../test/boardPanelKit';
+import {
+  editorInEdit,
+  openBoard,
+  ready,
+  settled,
+  show,
+  type Board,
+} from '../../test/boardPanelKit';
 import { panel } from '../../test/boardTestKit';
 import { fakeEditorSource } from '../../test/fakeEditor';
 import {
@@ -55,7 +62,7 @@ async function editor(vis: Vis): Promise<Editor> {
   await ready('Requests');
   show('Requests');
   await settled(t, 'Requests');
-  const d = await editorOn(t, 'Requests');
+  const d = await editorInEdit(t, 'Requests');
   const save = (): Vis[] =>
     spy.mock.calls.map((c) => c[3].panels[0]?.vis).filter((v): v is Vis => v !== undefined);
   return { t, d, save };

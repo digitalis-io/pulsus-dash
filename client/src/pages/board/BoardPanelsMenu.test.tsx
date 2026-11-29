@@ -14,6 +14,7 @@ import {
   ABS24,
   ABS_SEARCH,
   calls,
+  editorInEdit,
   editorOn,
   exploreItem,
   exploreState,
@@ -470,7 +471,7 @@ describe('panel editor query field', () => {
     await ready('Requests');
     show('Requests');
     await settled(t, 'Requests');
-    const d = await editorOn(t, 'Requests');
+    const d = await editorInEdit(t, 'Requests');
     typeQuery(d, 'up');
     await flush();
     expect(t.range).toHaveBeenCalledTimes(1);
@@ -693,7 +694,7 @@ describe('query field while the board is busy (review r1 #2)', () => {
     await ready('Requests');
     show('Requests');
     await settled(t, 'Requests');
-    const d = await editorOn(t, 'Requests');
+    const d = await editorInEdit(t, 'Requests');
     typeQuery(d, 'up');
     await flush();
     return { t, d };

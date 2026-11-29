@@ -29,7 +29,7 @@ import {
   panelTitles,
   stubBoard,
 } from '../../test/boardTestKit';
-import { editorOn, openBoard, ready, show } from '../../test/boardPanelKit';
+import { editorInEdit, openBoard, ready, show } from '../../test/boardPanelKit';
 import {
   installIntersectionObserver,
   uninstallIntersectionObserver,
@@ -1784,7 +1784,7 @@ describe('stored auto keeps line (T22 §4.5, owner; #173 Part 3b)', () => {
       });
     };
     await isLine();
-    const d = await editorOn(t, 'B');
+    const d = await editorInEdit(t, 'B');
     fireEvent.change(within(d).getByRole('textbox', { name: 'Title' }), {
       target: { value: 'B renamed' },
     });
