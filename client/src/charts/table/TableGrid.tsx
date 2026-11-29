@@ -31,7 +31,6 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
-  type RefObject,
 } from 'react';
 import { MenuTrigger } from 'react-aria-components';
 import type { TimeWindow } from '../../engine/api';
@@ -207,7 +206,8 @@ const GridBody = memo(
   forwardRef<
     GridBodyHandle,
     {
-      gridRef: RefObject<HTMLDivElement | null>;
+      /** The grid, the scroll element: state, so the body renders again once it is mounted. */
+      scrollEl: HTMLDivElement | null;
       rowPx: number;
       view: View;
       model: TableModel;
@@ -224,7 +224,7 @@ const GridBody = memo(
     }
   >(function GridBody(
     {
-      gridRef,
+      scrollEl,
       rowPx,
       view,
       model,
@@ -254,7 +254,7 @@ const GridBody = memo(
     );
     const virtualizer = useVirtualizer({
       count: n,
-      getScrollElement: () => gridRef.current,
+      getScrollElement: () => scrollEl,
       estimateSize: () => rowPx,
       overscan: OVERSCAN,
       rangeExtractor,
@@ -341,6 +341,11 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
   const cols = shown.length;
   // The focused cell, kept in range of the shown rows and columns.
   const [focusRaw, setFocusRaw] = useState<GridPos>({ row: -1, col: 0 });
+  const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
+  const gridCallback = useCallback((el: HTMLDivElement | null) => {
+    gridRef.current = el;
+    setScrollEl(el);
+  }, []);
   const wantRef = useRef(false);
   const focusRow = Math.min(focusRaw.row, n - 1);
   const focusCol = Math.max(0, Math.min(focusRaw.col, cols - 1));
@@ -567,7 +572,7 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
 
   return (
     <div
-      ref={gridRef}
+      ref={gridCallback}
       role="grid"
       aria-label={title}
       aria-rowcount={n + 1}
@@ -780,7 +785,7 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
       </div>
       <GridBody
         ref={body}
-        gridRef={gridRef}
+        scrollEl={scrollEl}
         rowPx={rowPx}
         view={view}
         model={model}
