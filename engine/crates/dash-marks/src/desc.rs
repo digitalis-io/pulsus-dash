@@ -210,8 +210,13 @@ pub enum MarkItem {
         /// The 3D form (#69 Part 1): lane fades, the ribbon and the item's alpha.
         depth: LineDepth,
     },
-    /// M8 text (#69 Part 1, §4.1): runs in order, over the marks before them.
-    Text { runs: Vec<TextRun> },
+    /// M8 text (#69 Part 1, §4.1): runs in order, over the marks before them, and the label
+    /// layer's rules (time ticks, threshold label leaders, CSS px) under them. Both are drawn only
+    /// by a renderer with fonts, so a renderer without text draws the 2D picture of before.
+    Text {
+        runs: Vec<TextRun>,
+        shapes: Vec<OverlayShape>,
+    },
     /// M2 world planes and slabs (#69 Part 1, §4.6): drawn translucent, back to front.
     Planes { quads: Vec<PlaneQuad> },
     /// The overlay (plan #68 C2b §3.2): crosshair, hover dots and box band, drawn last, unclipped,

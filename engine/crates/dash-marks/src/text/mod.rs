@@ -474,6 +474,11 @@ impl TextPass {
     }
 
     /// One pass over `view` drawing `runs`, `load` first; nothing without fonts.
+    /// Whether the renderer has fonts (`set_text`): without them no label layer is drawn.
+    pub(crate) fn enabled(&self) -> bool {
+        self.shared.is_some()
+    }
+
     pub(crate) fn draw(
         &mut self,
         ctx: &GpuContext,

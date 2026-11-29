@@ -478,7 +478,11 @@ pub fn build_frame(v: &Viewport) -> Built {
     }
     shapes.extend(event_shapes(&plot, window, &v.events, axis.manual, v.theme));
     shapes.extend(heads);
-    shapes.extend(std::mem::take(&mut layer.over));
+    // The label layer's rules: on the front plane in 3D, else with the text (drawn with fonts only).
+    let mut text_shapes = std::mem::take(&mut layer.over);
+    if three_d {
+        shapes.append(&mut text_shapes);
+    }
     let info = forms::Info3d {
         plot,
         depth: plan.depth,
@@ -508,8 +512,11 @@ pub fn build_frame(v: &Viewport) -> Built {
     } else if !shapes.is_empty() {
         list.items.push(MarkItem::Overlay { shapes });
     }
-    if !layer.runs.is_empty() {
-        list.items.push(MarkItem::Text { runs: layer.runs });
+    if !layer.runs.is_empty() || !text_shapes.is_empty() {
+        list.items.push(MarkItem::Text {
+            runs: layer.runs,
+            shapes: text_shapes,
+        });
     }
     if axis.manual && !three_d {
         list.clip = Some(rect(&plot));

@@ -627,9 +627,16 @@ impl Renderer {
                         .draw(ctx, &f.view, depth.as_ref(), clear, f.list, load, quads);
                     f.depth_first = false;
                 }
-                MarkItem::Text { runs } if !runs.is_empty() => {
-                    let load = Self::load_op(f);
-                    self.text.draw(ctx, &f.view, f.size, f.list, load, runs);
+                MarkItem::Text { runs, shapes } if self.text.enabled() => {
+                    if !shapes.is_empty() {
+                        let load = Self::load_op(f);
+                        self.overlay
+                            .draw(ctx, &f.view, f.size, f.list.dpr, load, shapes);
+                    }
+                    if !runs.is_empty() {
+                        let load = Self::load_op(f);
+                        self.text.draw(ctx, &f.view, f.size, f.list, load, runs);
+                    }
                 }
                 _ => {}
             }

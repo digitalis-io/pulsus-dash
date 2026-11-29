@@ -298,10 +298,14 @@ fn build_layer_items() {
             })
             .collect()
     };
-    // #69 Part 1: the time axis's ticks (an Overlay) and the labels (Text) are the engine's own.
-    assert_eq!(
-        kinds(&plain.list.items),
-        ["Guides", "Line", "Overlay", "Text"]
+    // #69 Part 1: the time axis's ticks and labels are the engine's own, in the Text item (drawn
+    // only by a renderer with fonts, so the 2D picture without them is the one before).
+    assert_eq!(kinds(&plain.list.items), ["Guides", "Line", "Text"]);
+    assert!(
+        plain.list.items.iter().any(
+            |i| matches!(i, MarkItem::Text { shapes, runs } if !shapes.is_empty() && !runs.is_empty())
+        ),
+        "the time ticks and labels"
     );
     let Some(s0) = plain.summary else {
         panic!("no summary")
