@@ -1040,7 +1040,42 @@ requests abort). So a new window, text, variable, direction, refresh (`refreshEp
 same text (`runSeq`) or drift's Run again (`driftSeq`) is a new pager: at once on screen, on
 scrolling in off screen. The panel behind its open editor (`editing`) holds none; the preview owns
 one, and Done gives the panel a new one. The order, wrap and `driftSeq` are the hook's state, not
-saved and not in the URL.
+saved and not in the URL; the order and wrap start from the saved display below, and a changed
+saved value (a save, or the editor's draft) resets them.
+
+### Saved log display (#298)
+
+Board spec v12, the log-display version ([the boards API](../server/boards-api.md#log-display-v12)),
+gives kind `logs` four `vis.options` keys (`OPTION_KEYS.logs`, `option-keys.json`):
+
+| Key | Values | Absent means | Rule |
+|---|---|---|---|
+| `wrap` | bool | false | — |
+| `order` | `newest`, `oldest` | `newest` | `board.options.order.invalid` |
+| `rowLabels` | 1 to 8 (`MAX_ROW_LABELS`) unique label names (`FILTER_LABEL`) | none | `board.options.rowLabels.invalid`, at the list |
+| `level` | `tag`, `none` | `tag` | `board.options.level.invalid` |
+
+`logDisplay(options)` (`boards/logDisplay.ts`) is them with the defaults, `order` as the pager's
+`direction` (`oldest` is `forward`). `useLogPanelRun` starts its `dir` and `wrap` state from it,
+and resets both when the saved pair changes (the "seen" pattern while rendering); the panel's
+toolbar changes only that state. The `PanelStream` also carries the saved `rowLabels` and `level`
+to `LogStream`:
+
+- `rowLabels` → `RowLabels`, after the timestamp: `name=value` for each name the row's stream
+  has, in order (`[data-log-labels]`, muted, monospaced, at most 40 % of the row, each value cut
+  with an ellipsis); nothing when none is present. Explore passes none.
+- `level: 'none'` → no gutter and no tag; the level name stays as screen-reader text.
+
+**The editor.** `LogDisplayField` (`pages/board/LogDisplayField.tsx`, `[data-log-display]`) is the
+Logs panel's fieldset "Log display": the Order SegmentedControl (Newest first, Oldest first), the
+checkboxes Wrap lines and Show level, and the text field "Row labels" (comma-separated; parts
+trimmed, empty parts dropped) with its hint. Each stores only non-defaults; when none is left the
+`options` member goes. A kind change keeps none of them (`withKind`, `keepOptions`).
+
+**An older server.** A server before the log-display version refuses the keys with
+`board.json.unknownKey` at `…/vis/options/<key>` of a Logs panel; the board page and the editor show
+"This server does not support saved log display options yet" (`logDisplayUnsupported`,
+`logDisplayRefused`, `saveFieldMessage`). A v11 binary cannot read a v12 head (`ErrSchemaTooNew`).
 
 The view (`PanelView` kind `stream`) is `LogStream` with `prefetchRows` `PANEL_PREFETCH_ROWS` (50),
 so a board of log panels loads one page each until a reader scrolls near an end. While the panel's
