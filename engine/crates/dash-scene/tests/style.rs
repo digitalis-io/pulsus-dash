@@ -15,7 +15,7 @@ use dash_scene::style::{
     scheme_pieces, stack_chunk, stack_series,
 };
 use dash_scene::{
-    Band, Camera, PlotCamera, PlotRect, Range64, ThresholdLine, ThresholdState, Theme, Viewport,
+    Band, Camera, PlotCamera, PlotRect, Range64, Theme, ThresholdLine, ThresholdState, Viewport,
     VisSpec, build_frame,
 };
 use dash_tokens::Rgba8;
@@ -51,15 +51,29 @@ fn stacks_equal_the_fixture() {
             .as_array()
             .into_iter()
             .flatten()
-            .map(|s| (fixture::nums(&s["t"]), fixture::nums(&s["v"]), stack_of(&s["stack"])))
+            .map(|s| {
+                (
+                    fixture::nums(&s["t"]),
+                    fixture::nums(&s["v"]),
+                    stack_of(&s["stack"]),
+                )
+            })
             .collect();
         let out = stack_series(&input);
         let want = r["out"].as_array().cloned().unwrap_or_default();
         assert_eq!(out.len(), want.len(), "{name}");
         for (k, (o, w)) in out.iter().zip(&want).enumerate() {
             same_all(&o.times, &fixture::nums(&w["t"]), &format!("{name} {k} t"));
-            same_all(&o.top, &fixture::nums(&w["top"]), &format!("{name} {k} top"));
-            same_all(&o.raw, &fixture::nums(&w["raw"]), &format!("{name} {k} raw"));
+            same_all(
+                &o.top,
+                &fixture::nums(&w["top"]),
+                &format!("{name} {k} top"),
+            );
+            same_all(
+                &o.raw,
+                &fixture::nums(&w["raw"]),
+                &format!("{name} {k} raw"),
+            );
             match (&o.base, w["base"].is_null()) {
                 (None, true) => {}
                 (Some(b), false) => {
@@ -74,9 +88,22 @@ fn stacks_equal_the_fixture() {
 /// T27 §10 S2: the values themselves.
 #[test]
 fn stacks_s2() {
-    let a = || Some(StackStyle { mode: StackMode::Normal, group: "A".into() });
-    let p = || Some(StackStyle { mode: StackMode::Percent, group: "A".into() });
-    let b = Some(StackStyle { mode: StackMode::Normal, group: "B".into() });
+    let a = || {
+        Some(StackStyle {
+            mode: StackMode::Normal,
+            group: "A".into(),
+        })
+    };
+    let p = || {
+        Some(StackStyle {
+            mode: StackMode::Percent,
+            group: "A".into(),
+        })
+    };
+    let b = Some(StackStyle {
+        mode: StackMode::Normal,
+        group: "B".into(),
+    });
     let t = vec![0.0, 1.0];
     let out = stack_series(&[
         (t.clone(), vec![1.0, 2.0], a()),
@@ -184,7 +211,11 @@ fn bands_equal_the_fixture() {
                 let c = turn["in"].as_str().unwrap_or_default();
                 let deg = fixture::num(&turn["deg"]);
                 let got = hex(hue_shift(rgba(c), deg));
-                assert_eq!(got, turn["out"].as_str().unwrap_or_default(), "hue {c} {deg}");
+                assert_eq!(
+                    got,
+                    turn["out"].as_str().unwrap_or_default(),
+                    "hue {c} {deg}"
+                );
             }
             seen.2 += 1;
             continue;
@@ -271,7 +302,8 @@ fn spec_style_parses() {
         assert_eq!(s.style.fill, want, "{fill}");
         assert_eq!(s.style.stack, None);
     }
-    let Ok(VisSpec::Line(s)) = VisSpec::from_json(r#"{"kind":"line","title":"T","unit":{"kind":"none"}}"#)
+    let Ok(VisSpec::Line(s)) =
+        VisSpec::from_json(r#"{"kind":"line","title":"T","unit":{"kind":"none"}}"#)
     else {
         panic!("no line spec")
     };
@@ -342,7 +374,11 @@ fn a_stacked_fill_builds_before_its_strokes_with_raw_hover_values() {
     };
     assert!(!vertices.is_empty());
     for x in vertices {
-        assert!((x.colour[3] - 0.5).abs() < 0.003, "flat alpha 0.5: {:?}", x.colour);
+        assert!(
+            (x.colour[3] - 0.5).abs() < 0.003,
+            "flat alpha 0.5: {:?}",
+            x.colour
+        );
     }
     let Some(dash_marks::MarkItem::Line { chunk, .. }) = built.list.items.get(2) else {
         panic!("no line")
@@ -379,7 +415,11 @@ fn a_percent_stack_draws_on_a_percent_axis() {
     let Some(s) = built.summary else {
         panic!("no summary")
     };
-    assert!(s.max.is_some_and(|m| (m - 100.0).abs() < 1e-9), "{:?}", s.max);
+    assert!(
+        s.max.is_some_and(|m| (m - 100.0).abs() < 1e-9),
+        "{:?}",
+        s.max
+    );
     let Some(axis) = s.value_axis else {
         panic!("no axis")
     };
