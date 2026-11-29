@@ -40,7 +40,9 @@ function identity(t: InspectorTarget): BoardFilter[] {
         ? t.target.kind === 'marker'
           ? (t.target.rows[0]?.labels ?? {})
           : {}
-        : t.labels;
+        : t.type === 'tableRow'
+          ? t.target.labels
+          : t.labels;
   const service = labels['service_name'];
   if (service !== undefined) return [{ key: 'service_name', value: service }];
   const job = labels['job'];
@@ -99,6 +101,9 @@ export function pivotInstant(t: InspectorTarget): number | null {
     case 'geo':
       // A bar is reduced over the window, a map shows one: the pivot keeps the origin window.
       return null;
+    case 'tableRow':
+      // A time row is an instant; a series or joined row is reduced over the window.
+      return t.target.interval?.fromMs ?? null;
   }
 }
 

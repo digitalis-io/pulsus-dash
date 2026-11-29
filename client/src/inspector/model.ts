@@ -167,6 +167,48 @@ function body(req: InspectRequest, tz: string): Body {
         copyValue: String(mark.value),
       };
     }
+    case 'tableRow': {
+      // A row (T22-026): its first value cell is the primary; every value cell is a fact, then
+      // the row's worst state; its label cells are the labels.
+      const r = target.target;
+      const values = r.fields.filter((f) => f.unit !== null);
+      const first = values[0];
+      const primary =
+        first === undefined
+          ? (r.fields[0]?.text ?? '')
+          : first.value === null
+            ? t('inspector.noValue')
+            : first.text;
+      const facts: InspectorFact[] = values.map((f) => ({
+        label: f.header,
+        value: f.value === null ? t('inspector.noValue') : f.text,
+      }));
+      let worst: State | null = null;
+      for (const f of values) {
+        if (
+          f.state !== null &&
+          (worst === null || CROSSED.indexOf(f.state) > CROSSED.indexOf(worst))
+        )
+          worst = f.state;
+      }
+      if (worst !== null) {
+        facts.push({ label: t('inspector.fact.state'), value: t(StateEncoding[worst].label) });
+      }
+      const time = r.interval?.fromMs ?? null;
+      return {
+        ...base,
+        subheading: time === null ? '' : formatClockMs(time, tz),
+        primary,
+        primaryState:
+          first?.state !== null && first !== undefined && CROSSED.includes(first.state)
+            ? first.state
+            : null,
+        facts,
+        labels: byKey(r.labels),
+        announce: announce(primary, time),
+        copyValue: first?.value === null || first === undefined ? primary : String(first.value),
+      };
+    }
     case 'geo': {
       // `inspectorModel` renders geo targets through `geoModel` (T24 §4.13).
       const g = geoModel(target.target, unit, origin.panelId);
@@ -230,6 +272,7 @@ function visOf(target: InspectorTarget): VisKind | 'auto' {
     case 'mark':
       return 'barchart';
     case 'geo':
+    case 'tableRow':
       return 'auto';
   }
 }

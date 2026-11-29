@@ -30,6 +30,7 @@ import {
   isApiError,
   type Board,
   type BoardSpec,
+  type DataPanelSpec,
   type FieldError,
   type BoardVariable,
   type PanelSpec,
@@ -612,6 +613,10 @@ function BoardEditor({
     dispatch({ type: 'removePanel', id });
     setFocusAdd(true);
   }, []);
+  // A table's sort, filters and columns from its body, in Edit mode (#414).
+  const onVis = useCallback((id: string, vis: DataPanelSpec['vis']) => {
+    dispatch({ type: 'updatePanel', id, patch: { vis } });
+  }, []);
   // The Inspector (T25-001, T25-012): it closes when its panel goes or its query or vis changes.
   const draft = s.draft;
   const originKey = useCallback(
@@ -636,6 +641,7 @@ function BoardEditor({
     onKeyOp,
     onDuplicate,
     onRemove,
+    onVis,
     ...(editRun?.id === p.id
       ? { runTexts: editRun.texts, runSeq: editRun.seq, runDegraded: editRun.degraded }
       : {}),

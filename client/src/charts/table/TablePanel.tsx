@@ -1,20 +1,289 @@
-/** The table panel (#414): a stub until the implementation. */
-import type { JSX } from 'react';
+/**
+ * The table panel (T22 §4.7.3, §4.7.4, T22-023, T22-026; VIZ-041, VIZ-042, VIZ-102; #414): a DOM
+ * grid up to 10 000 rows over one table model. The toolbar holds the caption `<shown> of <n>
+ * rows`, the issue chip with `Show issues only`, `Columns` (every field with a checkbox, Alt+↑/↓
+ * moves) and the table actions (`Copy as TSV`, `Export CSV`). The grid (`TableGrid`) sorts,
+ * filters, resizes, reorders, hides and freezes columns, and its rows are selection sources.
+ *
+ * The view runs on the main thread up to 2 000 rows and in the panel's table worker above
+ * (`runTableView`); a pending worker view keeps the last one shown. The model and the cell
+ * renderer are this component's only inputs of data: the GPU grid (#419) and the 3D column field
+ * (#420) take the same model, state and view.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { DialogTrigger, MenuTrigger } from 'react-aria-components';
+import type { ThresholdState, TimeWindow } from '../../engine/api';
 import type { Selection } from '../../inspector/types';
+import { t } from '../../i18n/t';
+import { Checkbox } from '../../kit/Checkbox';
+import { cx } from '../../kit/cx';
+import { IconButton } from '../../kit/IconButton';
+import { Menu, MenuItem } from '../../kit/Menu';
+import { Popover } from '../../kit/Popover';
+import { Button } from '../../kit/Button';
+import { Dialog } from '../../kit/Dialog';
+import { firstIssue, tableIssues } from '../../vis/issues';
+import { csvFileName } from '../../vis/reduce';
 import type { TableModel } from '../../vis/table/model';
-import type { TableState } from '../../vis/table/tableState';
+import { tableCsv, tableTsv } from '../../vis/table/tableExport';
+import {
+  moveColumn,
+  queryOf,
+  setHidden,
+  visibleColumns,
+  type TableState,
+} from '../../vis/table/tableState';
+import { tableView, type View } from '../../vis/table/view';
+import { MAIN_THREAD_ROWS, runTableView } from '../../vis/table/viewClient';
+import { IssueChip } from '../IssueChip';
+import { renderCell, type CellRenderer } from './cells';
+import { TableGrid, type TableGridHandle } from './TableGrid';
+import styles from './TablePanel.module.css';
 
 export interface TablePanelProps {
   readonly model: TableModel;
   readonly state: TableState;
   readonly onState: (s: TableState) => void;
+  /** The grid's accessible name: the panel title. */
   readonly title: string;
+  /** The panel (its worker slot); null outside a board. */
   readonly panelId: string | null;
+  /** The board's zone, for time cells. */
   readonly timeZone: string;
+  /** The page selection: matching rows are highlighted (T22-026). */
   readonly selection: Selection | null;
+  /** The Context window, for a link cell's `${__from}` and `${__to}`. */
+  readonly window?: TimeWindow | null;
+  /** 28 px rows, or 24 px in compact density. */
+  readonly density?: 'comfortable' | 'compact';
+  /** A row was chosen (click, Enter): select its keys and inspect it. */
   readonly onPick?: (row: number, source: 'pointer' | 'keyboard', el: HTMLElement) => void;
+  /** A range (Shift) or a toggled set (Ctrl/Cmd) of rows: select their keys. */
   readonly onSelectRows?: (rows: readonly number[]) => void;
+  /** The cell renderer; default the DOM's (`cells.tsx`). */
+  readonly renderCell?: CellRenderer;
 }
-export function TablePanel(p: TablePanelProps): JSX.Element {
-  return <div role="grid" aria-label={p.title} />;
+
+const COUNT = new Intl.NumberFormat('en-GB');
+/** How long Shift+T's note shows. */
+const OWN_TABLE_MS = 2000;
+
+/** The identity view of `m`: every row in model order (a worker view's placeholder). */
+function identity(m: TableModel): View {
+  return {
+    order: Uint32Array.from({ length: m.n }, (_, i) => i),
+    total: m.n,
+    shown: m.n,
+    groups: null,
+    errors: [],
+  };
+}
+
+/** The view of `m` under `state`: on this thread up to 2 000 rows, else in the worker. */
+function useView(panelId: string | null, m: TableModel, state: TableState): View {
+  const q = useMemo(() => queryOf(state), [state]);
+  const small = m.n <= MAIN_THREAD_ROWS;
+  const sync = useMemo(() => (small ? tableView(m, q) : null), [small, m, q]);
+  const [async, setAsync] = useState<{ m: TableModel; v: View } | null>(null);
+  useEffect(() => {
+    if (small) return;
+    const ac = new AbortController();
+    runTableView(panelId ?? 'table', m, q, ac.signal).then(
+      (v) => {
+        setAsync({ m, v });
+      },
+      () => undefined,
+    );
+    return () => {
+      ac.abort();
+    };
+  }, [small, panelId, m, q]);
+  if (sync !== null) return sync;
+  return async !== null && async.m === m ? async.v : identity(m);
+}
+
+/** Downloads `text` as `name`; the object URL is revoked on the next task. */
+function download(text: string, name: string): void {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 0);
+}
+
+/** The Columns popover: every field with a checkbox; Alt+↑/↓ on a row moves it. */
+function ColumnsList({
+  model,
+  state,
+  onState,
+}: {
+  model: TableModel;
+  state: TableState;
+  onState: (s: TableState) => void;
+}): JSX.Element {
+  const present = state.columns.filter((c) => c.present);
+  const headerOf = (id: string): string => model.fields.find((f) => f.id === id)?.header ?? id;
+  return (
+    <Dialog aria-label={t('table.columns')} className={cx(styles['columns'])}>
+      <p className={cx(styles['columnsHint'])}>{t('table.columns.hint')}</p>
+      <ul className={cx(styles['columnsList'])}>
+        {present.map((c) => (
+          // Alt+↑/↓ from the row's checkbox bubbles here.
+          // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
+          <li
+            key={c.field}
+            className={cx(styles['columnsItem'])}
+            data-column-item={c.field}
+            onKeyDown={(e) => {
+              if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+              e.preventDefault();
+              const by = e.key === 'ArrowUp' ? -1 : 1;
+              // Moves among every present column, shown or hidden.
+              const all = state.columns;
+              const i = all.findIndex((x) => x.field === c.field);
+              let j = i + by;
+              while (all[j] !== undefined && all[j]?.present !== true) j += by;
+              const other = all[j];
+              if (other === undefined) return;
+              const next = [...all];
+              next[i] = other;
+              next[j] = c;
+              onState({ ...state, columns: next, ordered: true });
+            }}
+          >
+            <Checkbox
+              isSelected={!c.hidden}
+              onChange={(on) => {
+                onState(setHidden(state, c.field, !on));
+              }}
+            >
+              {headerOf(c.field)}
+            </Checkbox>
+          </li>
+        ))}
+      </ul>
+    </Dialog>
+  );
+}
+
+export function TablePanel({
+  model,
+  state,
+  onState,
+  title,
+  panelId,
+  timeZone,
+  selection,
+  window = null,
+  density = 'comfortable',
+  onPick,
+  onSelectRows,
+  renderCell: render = renderCell,
+}: TablePanelProps): JSX.Element {
+  const view = useView(panelId, model, state);
+  // Shift+T's note (T22-011), shown in place of the caption for 2 s.
+  const [ownTable, setOwnTable] = useState(false);
+  useEffect(() => {
+    if (!ownTable) return;
+    const id = setTimeout(() => {
+      setOwnTable(false);
+    }, OWN_TABLE_MS);
+    return () => {
+      clearTimeout(id);
+    };
+  }, [ownTable]);
+  const counts = useMemo(() => tableIssues(model), [model]);
+  const gridRef = useRef<TableGridHandle>(null);
+  const shownFields = useMemo(() => {
+    const byId = new Map(model.fields.map((f) => [f.id, f]));
+    return visibleColumns(state).flatMap((c) => {
+      const f = byId.get(c.field);
+      return f === undefined ? [] : [f];
+    });
+  }, [model, state]);
+  const onFocusWorst = useCallback(
+    (s: ThresholdState) => {
+      const at = firstIssue(model, view.order, s);
+      if (at !== null) gridRef.current?.focusRow(at);
+    },
+    [model, view.order],
+  );
+  const copyTsv = (): void => {
+    navigator.clipboard
+      .writeText(tableTsv(model, shownFields, view.order, timeZone))
+      .catch(() => undefined);
+  };
+  return (
+    <div className={cx(styles['root'])} data-table-panel="">
+      <div className={cx(styles['toolbar'])}>
+        <p className={cx(styles['caption'])} aria-live="polite" data-table-caption="">
+          {ownTable
+            ? t('table.ownTable')
+            : t('table.shownOf', { shown: COUNT.format(view.shown), n: COUNT.format(view.total) })}
+        </p>
+        <IssueChip
+          counts={counts}
+          onFocusWorst={onFocusWorst}
+          issuesOnly={state.issuesOnly}
+          onIssuesOnly={(on) => {
+            onState({ ...state, issuesOnly: on });
+          }}
+        />
+        <DialogTrigger>
+          <Button variant="ghost" className={cx(styles['toolButton'])}>
+            {t('table.columns')}
+          </Button>
+          <Popover placement="bottom end">
+            <ColumnsList model={model} state={state} onState={onState} />
+          </Popover>
+        </DialogTrigger>
+        <MenuTrigger>
+          <IconButton icon="ellipsis" aria-label={t('table.actions', { title })} />
+          <Popover placement="bottom end">
+            <Menu
+              aria-label={t('table.actions', { title })}
+              onAction={(id) => {
+                if (id === 'tsv') copyTsv();
+                if (id === 'csv') {
+                  download(tableCsv(model, shownFields, view.order, timeZone), csvFileName(title));
+                }
+              }}
+            >
+              <MenuItem id="tsv">{t('table.copyTsv')}</MenuItem>
+              <MenuItem id="csv">{t('table.exportCsv')}</MenuItem>
+            </Menu>
+          </Popover>
+        </MenuTrigger>
+      </div>
+      <TableGrid
+        ref={gridRef}
+        model={model}
+        view={view}
+        state={state}
+        onState={onState}
+        title={title}
+        timeZone={timeZone}
+        window={window}
+        density={density}
+        selection={selection}
+        renderCell={render}
+        onCopy={(rows) => {
+          navigator.clipboard
+            .writeText(tableTsv(model, shownFields, rows, timeZone))
+            .catch(() => undefined);
+        }}
+        {...(onPick === undefined ? {} : { onPick })}
+        {...(onSelectRows === undefined ? {} : { onSelectRows })}
+        onOwnTable={() => {
+          setOwnTable(true);
+        }}
+        onMoveColumn={(field, by) => {
+          onState(moveColumn(state, field, by));
+        }}
+      />
+    </div>
+  );
 }
