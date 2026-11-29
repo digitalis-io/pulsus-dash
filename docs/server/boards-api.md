@@ -15,9 +15,9 @@ every version, the actor of every audit event, and the owner of the starred and 
 The tables are described in [the database page](database.md#schema-migration-2), and the board
 tags cache in [migration 4](database.md#schema-migration-4).
 
-## Board spec v13
+## Board spec v14
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 13. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 14. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -31,7 +31,9 @@ version 10, the legend-name version (#204), adds the optional `vis.legendFormat`
 mode `list` with its optional `placement` and `value` ([list legends](#list-legends-v11));
 version 12, the log-display version (#298), adds a Logs panel's options `wrap`, `order`,
 `rowLabels` and `level` ([log display](#log-display-v12)); version 13, the refresh-zone version
-(#294), adds the optional `refresh` and `timeZone` ([refresh and zone](#refresh-and-zone-v13)).
+(#294), adds the optional `refresh` and `timeZone` ([refresh and zone](#refresh-and-zone-v13));
+version 14, the stat-instant version (#292), adds a stat's option `queryType`
+([stat query type](#stat-query-type-v14)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -323,6 +325,22 @@ The rules, in the legend's place (after the thresholds, before the unit), in thi
 | a `value` with a mode other than `list` | `…/vis/legend/value` | `board.json.unknownKey` |
 | a `value` not `last` or `none` | `…/vis/legend/value` | `board.legend.value.invalid` |
 
+#### Stat query type (v14)
+
+A `stat` panel's `vis.options` may hold `queryType`: `range` (the default: a range query reduced to
+the value, with its sparkline) or `instant` (one instant query at the end of the window, no
+sparkline; T22-020, the client's [instant stat](../client/boards.md#instant-stat-292)). Any other
+kind refuses the key (`board.json.unknownKey`).
+
+```json
+{ "kind": "stat", "options": { "queryType": "instant" } }
+```
+
+| Condition | Pointer | `message_key` |
+|---|---|---|
+| not a string | `…/vis/options/queryType` | `board.json.type` |
+| not `range` or `instant` | `…/vis/options/queryType` | `board.options.queryType.invalid` |
+
 #### Refresh and zone (v13)
 
 Two optional board keys say what the board opens with (the client's
@@ -528,8 +546,8 @@ logs panels, `v9-variables.json` with a query, a custom and a constant variable,
 line, spaced, repeated and literal braces among them, and `v11-legend-list.json` with list legends
 by default, at the right without values, at the bottom with values and in a section, beside a
 table and a hidden legend, `v12-log-display.json` with Logs panels with every display key,
-some keys, none, and eight row labels in a section, and `v13-refresh-zone.json` with refresh 1m,
-zone UTC and a saved time), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
+some keys, none, and eight row labels in a section, `v13-refresh-zone.json` with refresh 1m,
+zone UTC and a saved time, and `v14-stat-instant.json` with instant, range and default stats), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
 the client, which does not check existence.
@@ -552,24 +570,26 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 13 is the current
-version; a version 1 to 12 spec is a subset of it and reads unchanged (the identity upcast: versions
-1 to 13 decode unchanged). Every write stores version 13. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 14 is the current
+version; a version 1 to 13 spec is a subset of it and reads unchanged (the identity upcast: versions
+1 to 14 decode unchanged). Every write stores version 14. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v12 row | Reads a v13 row | Writes |
+| Server | Reads a v1 to v13 row | Reads a v14 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 13 |
-| the previous release (v12), during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | 12 |
+| this release | unchanged | parsed | `schema_version` 14 |
+| the previous release (v13), during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | 13 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v13 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with a `refresh` or `timeZone` sent to the previous release (`POST`, or `PUT` over a board it can
-read) is 400, the first field `board.json.unknownKey` at `/refresh` (or `/timeZone`): it knows no
-such key, so nothing is written. The web client shows that refusal as "This server does not
-support a saved refresh or time zone yet". The v12 → v11 upgrade behaved the same way for a Logs
+v14 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with a stat's `queryType` sent to the previous release (`POST`, or `PUT` over a board it can read)
+is 400, the first field `board.json.unknownKey` at `/panels/<i>/vis/options/queryType`: it knows no
+such option, so nothing is written. The web client shows that refusal as "This server does not
+support instant stat panels yet". The v13 → v12 upgrade behaved the same way for a `refresh` or
+`timeZone`, with `board.json.unknownKey` at `/refresh` ("This server does not support a saved
+refresh or time zone yet"). The v12 → v11 upgrade behaved the same way for a Logs
 panel's display options, with `board.json.unknownKey` at the first such key, such as
 `/panels/<i>/vis/options/wrap` ("This server does not support saved log display options yet"). The v11 → v10
 upgrade behaved the same way for a list legend, with `board.legend.mode.invalid` at

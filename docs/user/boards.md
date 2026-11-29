@@ -387,7 +387,13 @@ A stat panel shows one number: the scalar, or the last value of the first series
 query, a **sparkline** of that series runs under the number when the panel is tall enough (104 px
 of chart). The sparkline shows the trend: it joins the points across gaps in the data, and a
 single point shows as a dot. A panel whose graph mode is **none** (`options.graphMode: "none"`, for
-example from an imported dashboard) shows the number alone, centred, with no sparkline. A tile
+example from an imported dashboard) shows the number alone, centred, with no sparkline. **Query
+type** in the panel editor chooses how the number is found: **Range** (the default) runs a range
+query over the time range and takes its last value, with the sparkline; **Instant** runs one
+instant query at the end of the time range and shows its value alone, with no sparkline: cheaper,
+and the meaning of a single number. A refresh runs that one instant query again. A server that
+does not know the option yet refuses the save with "This server does not support instant stat
+panels yet". A tile
 draws its number and sparkline again each time it scrolls back into view, so a browser that
 discarded the drawing while the tile was off screen does not leave it blank. With thresholds, the tile also shows:
 
