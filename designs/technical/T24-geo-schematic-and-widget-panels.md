@@ -1379,6 +1379,7 @@ gate whatever its number).
 | table version | the kinds `table` and `bargauge` and their `vis.options` ([T22](T22-value-categorical-and-table-panels.md) §4.7.8) | #155 (B2, B3) | the next free (v16 or later) |
 | gauge version | the kinds `gauge` and `bullet` and their `vis.options` (`target`, `bands`; [T22](T22-value-categorical-and-table-panels.md) §4.8.2) | #165 (D1) | the next free (v17 or later) |
 | grouped-bars version | a bar chart's `vis.options` `groupBy` and `groupMode` ([T22](T22-value-categorical-and-table-panels.md) §4.9.2) | #167 (E1) | the next free (v18 or later) |
+| status-history version | the kind `statusHistory` and its `vis.options` (`worstIs`, `rowSort`; [T21](T21-time-and-distribution-panels.md) §4.7.2), after the state timeline's (#170) | #166 (G1) | the next free (v19 or later) |
 
 An older server refuses a head saved at a newer version (`ErrSchemaTooNew`).
 

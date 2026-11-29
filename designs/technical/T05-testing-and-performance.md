@@ -1306,7 +1306,7 @@ to gate at 3 %.
 |---|---|---|
 | `unit:state-runs` | T21-003, T21-004, T21-005, T21-011 | PR |
 | `unit:summary-facts` | T21-010 | PR |
-| `e2e:chart-select` | T21-009 against the #164 Inspector | PR |
+| `e2e:chart-select` | T21-009 against the #164 Inspector; from #166 the status cell (T21-044: `selected` part vs `displayed` column) | PR |
 | `unit:dist-bins` | T21-012, T21-013, T21-014, T21-016 meter, and the hit regions | PR |
 | `unit:hist-worker` | T21-016 batching, abort and stale drop | PR |
 | `e2e:hist-inspect` | T21-015 click, keys, brush and Esc against the T25 host | PR |
@@ -1392,6 +1392,9 @@ The existing gates `bench:rooms-long-tasks` (the "histogram 2·10⁶ values" sce
 | `unit:stack-other` | T22-037: `other + (n)` and `other − (n)` piles, non-OK segments never merged, percent's fallback on negatives | PR |
 | `unit:board-spec-grouped` | §4.9.2: the grouped-bars version's fixtures in TS and Go; `groupMode` and `groupBy` rules; the previous version upcasts unchanged | PR |
 | `e2e:grouped-table-view` | T22-039, VIZ-066: every mark with `group`, omitted groups `drawn` `no`, the CSV equal | PR |
+| `unit:status-rebin` | [T21](T21-time-and-distribution-panels.md) T21-041, VIZ-009 (#166): overlap, misaligned, uncovered and tie fixtures, 2 000 cells in 400 px, the ranks of series-mapped, unmapped and health values; 500 × 1 440 at 400 px ≤ 16 ms | PR |
+| `unit:status-grid` | T21-040: the sparse grid through `commonGrid`, Unknown for missing data, `rowSort` | PR |
+| `unit:board-spec-status` | T21 §4.7.2: the status-history version's fixtures in TS and Go; `worstIs` and `rowSort` rules; the previous version upcasts unchanged | PR |
 
 `unit:board-spec` covers board spec v3 (#173 Part 1): `v3-full.json` round-trips with the same
 canonical SHA-256 on both sides, the `options-*` rows of `invalid.json` match on both, and the
