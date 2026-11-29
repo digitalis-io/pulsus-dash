@@ -19,15 +19,24 @@ import { Popover } from '../../kit/Popover';
 import { StateEncoding } from '../../theme/stateEncoding';
 import styles from './Board.module.css';
 
-function LastValue({ table, v }: { table: SeriesTableProps; v: number | null }) {
+/** A legend item's value: mono and muted, or `text` with a threshold state's glyph and label. */
+export function LastValue({ table, v }: { table: SeriesTableProps; v: number | null }) {
   const text = v === null ? '—' : formatValue(v, table.unit);
   const state = table.cellState?.(v) ?? null;
   if (state === null) {
-    return <span className={cx(tableStyles['num'], styles['legendValue'])}>{text}</span>;
+    return (
+      <span className={cx(tableStyles['num'], styles['legendValue'])} data-legend-value="">
+        {text}
+      </span>
+    );
   }
   const e = StateEncoding[state];
   return (
-    <span className={cx(tableStyles['num'], styles['legendValue'], e.className)} data-state={state}>
+    <span
+      className={cx(tableStyles['num'], styles['legendValue'], e.className)}
+      data-state={state}
+      data-legend-value=""
+    >
       <span aria-hidden="true" className={cx(styles['legendGlyph'])}>
         {e.glyph}
       </span>{' '}

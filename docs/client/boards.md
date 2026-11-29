@@ -215,7 +215,7 @@ afresh.
 `panelView(run, panel.vis, title)` takes the panel's whole `vis`. A frame view also carries the
 result (`result`, for the legend and isolation), its resolved `units` ([below](#panel-units-290)),
 the panel's `thresholds`
-(`panel.vis.thresholds ?? null`), `legend` (`panel.vis.legend?.mode ?? 'table'`) and
+(`panel.vis.thresholds ?? null`), `legend` (`panelLegend(panel.vis)`, [below](#list-legends-295)) and
 `legendFormat` (`panel.vis.legendFormat ?? null`, [below](#legend-names-204)). On line and
 bars its spec has `thresholds = thresholdLines(thresholds, spec.unit)` (the seam lines of
 [ADR-0022](../../designs/adr/0022-chart-thresholds-and-stat-sparkline.md)); heatmap and stat specs
@@ -708,6 +708,48 @@ reads "Use 1 to 256 characters."
 as "This server does not support legend names yet" (`legendFormatUnsupported`,
 `saveFieldMessage`). A v9 binary cannot read a v10 head at all (`ErrSchemaTooNew`, 503).
 
+### List legends (#295)
+
+Board spec v11, the legend-list version ([the boards API](../server/boards-api.md#list-legends-v11)),
+adds the legend mode `list` (VIZ-057) with an optional `placement` (`bottom`, the default, or
+`right`) and `value` (`last`, the default, or `none`), both refused on another mode.
+`checkBoardSpec` checks them as the server does (the `legend-` rows of `invalid.json`,
+`v11-legend-list.json`).
+
+`panelLegend(vis)` (`boards/legend.ts`) is the stored legend with its defaults: `{ mode: 'table' }`
+with no legend, `{ mode: 'hidden' }`, or `{ mode: 'list', placement, value }`. A frame view's
+`legend` is that value.
+
+`LegendList` (`pages/board/LegendList.tsx`, `[data-panel-legend="list"]` with `data-placement`)
+replaces the table and the compact legend at every panel height: one item per series, at most 50
+(`LEGEND_ROWS`), each a 24 px button (`[data-legend-item]`, `aria-pressed`, `title` = the full
+name) with an 8 px swatch dot in the series colour, the name (cut with an ellipsis) and, with
+`value: 'last'`, the last value (`[data-legend-value]`, the same `LastValue` as the compact legend:
+mono and muted, or `text` with a threshold state's glyph and name). There is no tint, no table and
+no Legend table popover. The item isolates its series as a table row does, and while the crosshair
+hovers, the values are the hovered ones.
+
+| Placement | Layout |
+|---|---|
+| `bottom` | under the plot (`.frameStack` a column): the items wrap, `gap` 0 × 12 px, at most two lines (48 px), then the list scrolls; the plot takes the rest of the body |
+| `right` | beside the plot (`.frameStack[data-legend-placement="right"]` a row): one column of at most 33 % of the body's width, scrolling past its height |
+
+Hover gives an item `surface-hover` (no transition); the isolated item has a 1 px `accent` inset
+ring, and the focus ring is drawn inside the item. Under forced colours the isolated item has a
+`Highlight` outline and the dot keeps its colour.
+
+**The editor.** `LegendField` (`pages/board/LegendField.tsx`) is the Legend select: Table, List or
+Hidden. With List it shows "Legend placement" (a SegmentedControl, Bottom or Right) and the
+checkbox "Last value". Only non-defaults are stored: Table removes `vis.legend`, a list at the
+bottom with the last value is `{ "mode": "list" }`, and a change of mode drops `placement` and
+`value`.
+
+**An older server.** A server before the legend-list version refuses a list legend with
+`board.legend.mode.invalid` at its `…/vis/legend/mode` (or `board.json.unknownKey` at a
+`placement` or `value`); the board page and the editor show it as "This server does not support
+list legends yet" (`legendListUnsupported`, `legendListRefused`, `saveFieldMessage`). A v10 binary
+cannot read a v11 head at all (`ErrSchemaTooNew`, 503).
+
 ## Thresholds, legends and stat tiles (#64 Part B)
 
 Board spec version 2 adds two optional members to a panel's `vis`
@@ -810,7 +852,7 @@ choosing one sets `from=now-<range>&to=now`. The trigger still opens the time ra
 
 ### The editor's Thresholds and Legend
 
-`ThresholdsField` and the Legend select follow Visualisation (and the Unit field, #290). Every vis edit is one `updatePanel`
+`ThresholdsField` and the Legend field ([list legends](#list-legends-295)) follow Visualisation (and the Unit field, #290). Every vis edit is one `updatePanel`
 of a `vis` built from `panel.vis` by spread, so a kind change keeps the thresholds and the legend.
 A kind change goes through `withKind(vis, kind)`, which also keeps only the `vis.options` keys the
 new kind allows (`keepOptions`, the `OPTION_KEYS` table) and drops the `options` member when none

@@ -61,7 +61,10 @@ var (
 	widgetKinds = []string{"text", "clock", "boardList"}
 	directions  = []string{"above", "below"}
 	stepStates  = []string{"watch", "degraded", "failing"}
-	legendModes = []string{"table", "hidden"}
+	legendModes = []string{"table", "list", "hidden"}
+	// legendPlacements and legendValues are a list legend's (board spec v11, #295).
+	legendPlacements = []string{"bottom", "right"}
+	legendValues     = []string{"last", "none"}
 	// unitIDs are the panel unit ids of board spec v8 (#290, T22-016), in catalogue order: they
 	// equal api/fixtures/board-spec/unit-ids.json and the client's UNIT_IDS.
 	unitIDs = []string{"count", "none", "custom", "seconds", "milliseconds", "microseconds",
@@ -323,7 +326,7 @@ func (v *validator) vis(pointer string, vis Vis) {
 		}
 	}
 	if l := vis.Legend; l != nil && !widget {
-		v.str(pointer+"/legend/mode", l.Mode, oneOf(legendModes, "board.legend.mode.invalid"))
+		v.legend(pointer+"/legend", *l)
 	}
 	if vis.Unit != nil {
 		v.unit(pointer+"/unit", *vis.Unit, widget)
@@ -335,6 +338,27 @@ func (v *validator) vis(pointer string, vis Vis) {
 		v.options(pointer+"/options", vis.Kind, *vis.Options)
 		if vis.Kind == "geomap" {
 			v.geomapOptions(pointer+"/options", *vis.Options, vis.Thresholds != nil && len(vis.Thresholds.Steps) > 0)
+		}
+	}
+}
+
+// legend checks a data panel's legend: the mode, then a list legend's placement and value (board
+// spec v11, the legend-list version, #295). Another mode has neither: each is an unknown key.
+func (v *validator) legend(pointer string, l Legend) {
+	v.str(pointer+"/mode", l.Mode, oneOf(legendModes, "board.legend.mode.invalid"))
+	list := l.Mode == "list"
+	if p := l.Placement; p != nil {
+		if list {
+			v.str(pointer+"/placement", *p, oneOf(legendPlacements, "board.legend.placement.invalid"))
+		} else {
+			v.add(pointer+"/placement", keyUnknownKey)
+		}
+	}
+	if x := l.Value; x != nil {
+		if list {
+			v.str(pointer+"/value", *x, oneOf(legendValues, "board.legend.value.invalid"))
+		} else {
+			v.add(pointer+"/value", keyUnknownKey)
 		}
 	}
 }

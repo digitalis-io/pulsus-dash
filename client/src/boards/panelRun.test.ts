@@ -371,7 +371,7 @@ describe('unit:panel-view LogQL', () => {
       kind: 'frame',
       vis: 'bars',
       volume: true,
-      legend: 'table',
+      legend: { mode: 'table' },
       thresholds: TH,
       spec: {
         kind: 'bars',
