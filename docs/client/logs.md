@@ -2,7 +2,8 @@
 
 The client side of a LogQL log query's lines (issue #66 Part B): `src/logs/` holds the in-memory
 log buffer, the cursor pager over `Api.queryLogs`, the virtualised list `LogStream` with its
-severity gutter, wrap and order controls, and the hooks a page mounts it with. Explore › Logs
+severity gutter, wrap and order controls and the Filter lines field (#288), and the hooks a page
+mounts it with. Explore › Logs
 (#66 Part C, [Explore: the Logs page](explore.md#logs-page)) mounts it in its **Log lines** card;
 the dev-only harness `/t/:tenant/dev/log-stream` drives it for the gates.
 
@@ -150,6 +151,27 @@ small cap, or very long lines filling the text cap) would load a page at one end
 | tail | otherwise | Load more lines |
 | head (an evicted head) | loading / failed / drift / idle | Loading earlier lines… / Could not load log lines. + Retry / the drift notice + Run again / Load earlier lines |
 
+### Filter lines (#288)
+
+The toolbar's first control is **Filter lines** (`logs/LogFilterField.tsx`): a react-aria
+`SearchField` (native `<input type="search">`, T08-008) with the `filter` glyph, the count and a
+clear button. It narrows the **held** lines in the browser only: the query, the pager and the
+request shapes are unchanged, so a board panel's filter never edits the panel's query.
+
+| Topic | Rule |
+|---|---|
+| Match | `lineMatcher(text)` (`logs/lineFilter.ts`): a literal substring that ignores case (a `RegExp` with `i` over the escaped text; `includes` when the text has no cased character). The empty text is no filter. At most `FILTER_MAX_LENGTH` 200 characters |
+| Index | `LineFilterIndex`: the matching ordinals, ascending (page order, so the order control applies), over a scanned range it keeps inside the held range. `step(buffer, rows)` drops the matches of evicted pages, scans an appended page (tail) and a re-fetched page (head), at most `rows` rows a step, through `LogBuffer.forEachLine` (no row objects). A text that contains the previous one (ignoring case) refines at most `REFINE_MAX` 50 000 previous matches instead of scanning again |
+| Scan | `useLineFilter(pager, state, text)` steps the index in a layout effect (the first slice is painted with the keystroke), then in `setTimeout` tasks of at most `SLICE_MS` 4 ms, `STEP_ROWS` 4 096 rows a step, and renders progress at most every `PUBLISH_MS` 100 ms. Every pager change steps it again. Over 10⁶ held lines the longest frame gap measured while it scans is one frame (`e2e:log-filter`, Chromium) |
+| List | `FilteredLogList` is a second virtualised list over the matches, laid over the unfiltered one (`position: absolute`), which stays mounted with `inert` and `visibility: hidden`, so its slice and `scrollTop` survive and clearing shows the same top row. While hidden it neither loads, protects nor re-slices. The filtered list fades in over `motion.fast` (opacity only, none under reduced motion) and starts at the top for each new text |
+| Bounds | at most `FILTER_ROWS` 100 000 matches, and with wrap at most `FILTER_PX` 8 × 10⁶ px of `wrapLines` estimates (`LogBuffer.wrapLinesAt`, no row objects); the footer then says "Showing the first N matches. Narrow the filter to see the rest." |
+| Footer | the last row: "Filtering…" while the scan runs, the cap note, or "No loaded lines match “…”", then the tail sentinel (Load more lines, Loading more lines…, Retry, Run again, End of results). The filtered list loads only when asked: Load more lines appends the next page, which is scanned in turn and may evict head pages as in the unfiltered list |
+| Rows | the same content as the unfiltered list (`logs/logRow.tsx`: tag, timestamp, line, selection match and mute, Inspector target); `aria-posinset` is the position among the matches, `aria-setsize` the match count once the scan is done and not capped, else −1. ↑/↓ move between mounted matches; Enter or Space inspects; Enter on the region focuses the first visible match |
+| Count | `12 of 3,400` (matches of held lines, `en-GB` grouping) at the field's end in `font.size.xs` tabular figures, italic while scanning; `aria-hidden`, since a polite live region (`useListAnnouncer`, T08-018: one write per 2 s, latest wins) announces "12 of 3,400 loaded lines match" or "No loaded lines match" once the scan is done |
+| Keys | Esc in a non-empty field clears it and keeps focus; in an empty field it does nothing (the field is not marked `data-escape-ladder`, so the page's Esc ladder skips it, T25-007). The clear button (×, 20 px, fades in with text) is a pointer target only, as in every react-aria search field |
+| State | the text is the list's own state: kept across runs of the same list (order change, Run again), not in the URL and not saved; a board panel's full screen is another list with its own filter |
+| Look | one 28 px control (`size.control`), 6 px corners (`radius`), the field fill inside the `border-field` boundary, the focus ring on the whole control; `CanvasText` border in forced colours |
+
 ### Tokens
 
 `design/tokens.toml` holds `level-critical`, `level-error`, `level-warn`, `level-info`,
@@ -178,6 +200,12 @@ page sets `data-prefilled="true"` and exposes `window.__logStreamBench` (`scroll
   not re-slice at rest; rows taller than estimated (40 000-character lines at a pinned 1 440 × 900
   viewport) are re-sliced back within the bound, at rest and while scrolling; wrapping keeps the
   top row.
+- `e2e:log-filter` (`e2e/log-stream.spec.ts`, every browser): over 10⁶ held lines a filter narrows
+  them to the 111 matches with the count and the polite announcement, the longest frame gap while
+  it scans stays under 250 ms (recorded as an annotation), the unfiltered list is inert, the clear
+  button restores the same top row, and Esc clears the field with focus kept. The field is 28 px
+  high with 6 px corners. `unit:log-filter` and `unit:log-stream-filter` cover the matcher, the
+  index (append, eviction, head re-fetch, refine) and the field in jsdom.
 - `bench:log-scroll` (`e2e/perf-log-scroll.spec.ts`, Chromium): see
   [Build, test and CI](../development/build-and-ci.md#end-to-end-tests).
 
@@ -192,14 +220,18 @@ page sets `data-prefilled="true"` and exposes `window.__logStreamBench` (`scroll
   wrap off.
 - No line expand (metadata and parsed fields), live tail, minimap, JSON prettify, dedupe or context
   lines (M-UI2); no GPU text (#69).
+- Filter lines matches the held lines only (at most 10⁶, or fewer under the text cap): lines not
+  loaded yet, or evicted, are not searched; to search the whole range, put a line filter in the
+  query (`|= "text"`). There is no regular-expression or case-sensitive mode and no highlight of the
+  matched text.
 
 ## Design references
 
 [05 Visualisation catalogue](../../designs/product/05-visualisation-catalogue.md) (VIZ-034 subset,
 VIZ-067), [09 Performance contract](../../designs/product/09-performance-contract.md) (PRF-001,
 PRF-003, PRF-004, PRF-005, PRF-020), [08 Visual language](../../designs/product/08-visual-language.md)
-(VL-002 Table 8-1a, VL-003), [T08](../../designs/technical/T08-dom-component-kit.md) (T08-007,
-T08-019, T08-022, T08-023, T08-027), [T05](../../designs/technical/T05-testing-and-performance.md)
+(VL-002 Table 8-1a, VL-003), [T08](../../designs/technical/T08-dom-component-kit.md) (T08-007, T08-008,
+T08-018, T08-019, T08-022, T08-023, T08-027), [T05](../../designs/technical/T05-testing-and-performance.md)
 §7.1 (the gates), [ADR-0007](../../designs/adr/0007-in-house-vis-engine.md),
 [ADR-0014](../../designs/adr/0014-typescript-react-web-client.md) §2 and §7,
 [ADR-0015](../../designs/adr/0015-go-bff.md),

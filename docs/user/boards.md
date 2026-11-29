@@ -254,12 +254,16 @@ named "Log lines: `<panel>`", **newest first**:
 
 - **Newest first** and **Oldest first** set the order. A new order loads the lines again.
 - **Wrap lines** wraps long lines onto several rows; nothing is loaded again.
+- **Filter lines** narrows the panel's list to the loaded lines that contain the text, ignoring
+  case, without changing the panel's query ([Explore: logs](explore-logs.md#the-log-lines)).
+  **Load more lines** under the matches loads the next page; **×** or **Escape** clears it.
 - **Paging.** The lines arrive in pages of 1 000. The next page loads when you scroll within 50
   lines of the end, so a board of log panels loads one page each until you read on. **End of
   results** marks the last line. When lines loaded again differ from the first time, the list says
   "These lines changed since they were loaded." with **Run again**.
-- The order and wrap belong to the panel on this page: they are not saved with the board and not
-  in its address, and the panel starts newest first, unwrapped, each time the board opens.
+- The order, wrap and filter belong to the panel on this page (full screen has its own filter):
+  they are not saved with the board and not in its address, and the panel starts newest first,
+  unwrapped and unfiltered, each time the board opens.
 - **Full screen** shows the same list, larger; the panel says "Shown at full screen" until you
   close it. Nothing is loaded again.
 
@@ -894,6 +898,7 @@ but cannot be saved." Leaving the page still asks first.
 | **Shift+Enter**, **⌘/Ctrl+Enter** | the panel editor's PromQL or LogQL query | Run the query |
 | **Escape** | the panel editor's PromQL or LogQL query | Move to **Run query**; again: close the panel editor |
 | Arrows, then **Space** | a log panel's order options | Move between **Newest first** and **Oldest first**, then choose |
+| **Escape** | a log panel's **Filter lines** with text | Clear the filter; the focus stays in the field |
 
 ## Limits
 
