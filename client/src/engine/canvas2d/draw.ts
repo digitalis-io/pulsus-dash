@@ -43,7 +43,7 @@ import { drawBarchart, type BarPick } from './barchart';
 import { drawEdgeSegments } from './edgeSegments';
 import { drawAreas } from './area';
 import { bandPolygons, drawFills } from './fill';
-import { axisUnitOf, stackedOf, styleOf } from '../../vis/style';
+import { axisUnitOf, stackedOf, styleOf, type StackedFrame } from '../../vis/style';
 import { fillBar } from './barFill';
 import { bucketScale, type BucketScale } from './bucketScale';
 import { bucketEnd, columnCount, lineColumns, mergeBuckets, type Column } from './columns';
@@ -600,9 +600,18 @@ const axisSummary = (i: LayerInput, a: ValueAxis): FrameSummary['valueAxis'] => 
   manual: i.valueRange !== null,
 });
 
+/**
+ * The first `MAX_SERIES` series as drawn under the spec's style (T27-004): cached per series list
+ * (`stackedOf`), so a list within the cap keeps its identity and its stack across frames.
+ */
+function drawnSeries(series: readonly SeriesFrame[], spec: VisSpec): StackedFrame {
+  const shown = series.length > MAX_SERIES ? series.slice(0, MAX_SERIES) : series;
+  return stackedOf(shown, styleOf(spec));
+}
+
 function lineModel(i: LayerInput, series: readonly SeriesFrame[]) {
   // The series as drawn (T27-004): a stacked series' values are its tops.
-  const st = stackedOf(series.slice(0, MAX_SERIES), styleOf(i.spec));
+  const st = drawnSeries(series, i.spec);
   const shown = st.series;
   const stats = lineStats(shown, i.data.kind === 'series' ? i.data.fit : undefined);
   // The auto domain includes every finite threshold (§4.2); a pin (`valueRange`) wins.
@@ -627,7 +636,7 @@ export interface AutoDomainInput {
 export function lineAutoDomain(a: AutoDomainInput): ValueRange | null {
   const { spec, data } = a;
   if (spec.kind !== 'line' || spec.valueRange !== undefined || data?.kind !== 'series') return null;
-  const st = stackedOf(data.series.slice(0, MAX_SERIES), styleOf(spec));
+  const st = drawnSeries(data.series, spec);
   const stats = lineStats(st.series, data.fit);
   if (stats.min === null || stats.max === null) return null;
   const w = withThresholds(stats.min, stats.max, thresholdsOf(spec));
@@ -710,7 +719,7 @@ function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
   if (rv !== null && rv.prevAlpha > 0) {
     clipped(i, plot, () => {
       i.ctx.globalAlpha = rv.prevAlpha;
-      for (const s of stackedOf(rv.prev.slice(0, MAX_SERIES), styleOf(i.spec)).series) {
+      for (const s of drawnSeries(rv.prev, i.spec).series) {
         const cols = lineColumns(s.timestamps, s.values, i.window, plot);
         drawLineSeries(i.ctx, cols, plot, y, colourOf(s), size['chart-line']);
       }
