@@ -407,6 +407,8 @@ export interface HistogramSummary {
   readonly xRange: XRange | null;
   /** A selection dims the bars (`selectedCounts` matched); false = nothing dims. */
   readonly dimmed: boolean;
+  /** Bins of an isolated tail, cued above their bars (ADR-0043), ascending. */
+  readonly outliers: readonly number[];
 }
 
 /**

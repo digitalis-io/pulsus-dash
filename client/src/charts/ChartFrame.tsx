@@ -529,8 +529,13 @@ export function ChartFrame({
     try {
       frame = engine.createFrame(canvas, {
         timeZone: tz,
-        keyTarget:
-          isGeo ? host : isBar || isHist ? listRef.current : isStat ? null : sliderRef.current,
+        keyTarget: isGeo
+          ? host
+          : isBar || isHist
+            ? listRef.current
+            : isStat
+              ? null
+              : sliderRef.current,
         id,
       });
     } catch (e) {

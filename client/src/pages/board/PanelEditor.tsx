@@ -61,6 +61,7 @@ import { TextField } from '../../kit/TextField';
 import { autoVis } from '../../vis/autovis';
 import { resultLabelNames } from '../../vis/legendFormat';
 import { BarchartOptionsField } from './BarchartOptionsField';
+import { HistogramOptionsField } from './HistogramOptionsField';
 import styles from './Board.module.css';
 import { PanelPreview } from './PanelFrame';
 import { PanelQueriesField } from './PanelQueriesField';
@@ -152,6 +153,7 @@ const KINDS: readonly { id: DataVisKind; label: MessageId }[] = [
   { id: 'heatmap', label: 'editor.vis.heatmap' },
   { id: 'stat', label: 'editor.vis.stat' },
   { id: 'barchart', label: 'editor.vis.barchart' },
+  { id: 'histogram', label: 'editor.vis.histogram' },
   // The map with its option defaults (plan #234 Part 3 §2): no options fieldset yet.
   { id: 'geomap', label: 'editor.vis.geomap' },
   { id: 'logs', label: 'editor.vis.logs' },
@@ -221,18 +223,32 @@ const VisExtras = memo(function VisExtras({
           </div>
         </AfterFirstFrame>
       )}
-      <div className={cx(styles['editorWide'])}>
-        <ThresholdsField
-          value={vis.thresholds}
-          onChange={(thresholds) => {
-            onVis(thresholds === undefined ? without(vis, 'thresholds') : { ...vis, thresholds });
-          }}
-          errorAt={(suffix) => errorAt(`/vis/thresholds${suffix}`)}
-          unit={unit}
-          readOnly={readOnly}
-        />
-      </div>
-      {vis.kind === 'geomap' ? null : vis.kind === 'barchart' ? (
+      {/* A histogram has no thresholds (T21 §5). */}
+      {vis.kind !== 'histogram' && (
+        <div className={cx(styles['editorWide'])}>
+          <ThresholdsField
+            value={vis.thresholds}
+            onChange={(thresholds) => {
+              onVis(thresholds === undefined ? without(vis, 'thresholds') : { ...vis, thresholds });
+            }}
+            errorAt={(suffix) => errorAt(`/vis/thresholds${suffix}`)}
+            unit={unit}
+            readOnly={readOnly}
+          />
+        </div>
+      )}
+      {vis.kind === 'histogram' ? (
+        <div className={cx(styles['editorWide'])}>
+          <HistogramOptionsField
+            options={vis.options}
+            errorAt={(key) => errorAt(`/vis/options/${key}`)}
+            readOnly={readOnly}
+            onChange={(options) => {
+              onVis(options === undefined ? without(vis, 'options') : { ...vis, options });
+            }}
+          />
+        </div>
+      ) : vis.kind === 'geomap' ? null : vis.kind === 'barchart' ? (
         <div className={cx(styles['editorWide'])}>
           <BarchartOptionsField
             options={vis.options}

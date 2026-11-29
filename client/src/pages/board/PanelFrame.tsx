@@ -54,6 +54,7 @@ import { usePanelRuns } from '../../boards/usePanelRuns';
 import { primaryQuery, type RunTexts } from '../../boards/panelQueries';
 import { useInViewport } from '../../boards/visibility';
 import { CategoryChart } from '../../charts/CategoryChart';
+import { HistogramChart } from '../../charts/HistogramChart';
 import { ChartFrame, type ChartFrameProps, type FrameSize } from '../../charts/ChartFrame';
 import type { SeriesTableProps } from '../../charts/SeriesTable';
 import { SeriesTable } from '../../charts/SeriesTable';
@@ -132,12 +133,12 @@ export function keyOp(e: {
 /** `data-panel-state`: the view kind, or the message's state; a bar chart and a map are a `frame`. */
 function stateOf(v: PanelView): string {
   if (v.kind === 'message') return v.state;
-  return v.kind === 'category' || v.kind === 'geomap' ? 'frame' : v.kind;
+  return v.kind === 'category' || v.kind === 'geomap' || v.kind === 'histogram' ? 'frame' : v.kind;
 }
 
 /** `data-panel-vis`: the drawn kind of a frame or a bar chart; none for the other views. */
 function visOf(v: PanelView): string | undefined {
-  if (v.kind === 'geomap') return 'geomap';
+  if (v.kind === 'geomap' || v.kind === 'histogram') return v.kind;
   return v.kind === 'frame' ? v.vis : v.kind === 'category' ? 'barchart' : undefined;
 }
 
@@ -387,7 +388,10 @@ const PanelChart = memo(function PanelChart({
   );
 });
 
-/** A category view's session state and actions (plan #173 Part 3b §4.3). */
+/**
+ * A category view's session state and actions (plan #173 Part 3b §4.3); a histogram reads the same
+ * toggles and origin (ADR-0043), and inspects through its own body.
+ */
 export interface PanelCategory {
   readonly ghost: boolean;
   readonly anomaly: boolean;
@@ -532,6 +536,25 @@ export function PanelBody({
           category={category}
         />
       );
+    case 'histogram':
+      return (
+        <HistogramChart
+          panelId={category?.origin.panelId ?? title}
+          spec={view.spec}
+          options={view.options}
+          series={view.series}
+          source={view.source}
+          query={view.query}
+          origin={
+            category?.origin ?? { surface: 'board', panelId: null, title, query: null, unit: null }
+          }
+          {...(sizeMemo === undefined ? {} : { sizeMemo })}
+          ghost={category?.ghost ?? false}
+          anomaly={category?.anomaly ?? false}
+          table={category?.table ?? false}
+          {...(category?.onTable === undefined ? {} : { onTable: category.onTable })}
+        />
+      );
     case 'geomap':
       return geo === undefined ? null : (
         <GeoMapBody
@@ -570,7 +593,11 @@ export function PanelBody({
  */
 function noticesOf(run: PanelRun, view: PanelView) {
   // A bar chart's header badge too (PRF-031): its meter shows the detail under the bars.
-  const drawn = view.kind === 'frame' || view.kind === 'category' || view.kind === 'message';
+  const drawn =
+    view.kind === 'frame' ||
+    view.kind === 'category' ||
+    view.kind === 'histogram' ||
+    view.kind === 'message';
   if (run.stream !== null) {
     return drawn || view.kind === 'stream' ? streamMeta(run.stream.state).completeness : null;
   }
@@ -614,7 +641,8 @@ export function PanelPreview({
   const onNarrow = useCallback(() => {
     dispatch({ type: 'zoom', dir: 'in' });
   }, [dispatch]);
-  const unit = view.kind === 'frame' ? unitLabel(view.spec.unit) : null;
+  const unit =
+    view.kind === 'frame' || view.kind === 'histogram' ? unitLabel(view.spec.unit) : null;
   const health = panelHealth(view);
   // A bar chart previews with its pick context and no pick (plan #173 Part 3b §4.3).
   const category = useMemo<PanelCategory>(
@@ -802,7 +830,8 @@ const DataPanelFrame = forwardRef<
   const notices = noticesOf(run, view);
   // The body's size, across message states and remounts of its chart (#90); full screen holds its own.
   const frameSize = useRef<FrameSize | null>(null);
-  const unit = view.kind === 'frame' ? unitLabel(view.spec.unit) : null;
+  const unit =
+    view.kind === 'frame' || view.kind === 'histogram' ? unitLabel(view.spec.unit) : null;
   // A stat's state (#282 Part 2a): the header tag, the failing ring and glow, the board's count.
   const health = panelHealth(view);
   useReportHealth(panel.id, health === 'failing');
@@ -815,7 +844,11 @@ const DataPanelFrame = forwardRef<
   const lang = primaryQuery(panel).lang;
   const expanded = primary.expanded;
   const originUnit =
-    view.kind === 'frame' ? view.spec.unit : view.kind === 'geomap' ? geo.unit : null;
+    view.kind === 'frame' || view.kind === 'histogram'
+      ? view.spec.unit
+      : view.kind === 'geomap'
+        ? geo.unit
+        : null;
   const origin = useMemo<Omit<InspectOrigin, 'window'>>(
     () => ({
       surface: 'board',
@@ -888,7 +921,8 @@ const DataPanelFrame = forwardRef<
     }),
     [bodyCategory, act],
   );
-  const categoryLang = view.kind === 'category' ? view.lang : null;
+  const categoryLang = view.kind === 'category' || view.kind === 'histogram' ? view.lang : null;
+  const isHistogram = view.kind === 'histogram';
 
   const rootRef = (node: HTMLElement | null): void => {
     assignRef(ref, node);
@@ -1054,6 +1088,22 @@ const DataPanelFrame = forwardRef<
                       }}
                     >
                       {t(anomaly ? 'panel.menu.anomalyOff' : 'panel.menu.anomalyOn')}
+                    </MenuItem>
+                  )}
+                  {/* No time axis (T21-015): what a histogram receives and draws nothing for. */}
+                  {isHistogram && (
+                    <MenuItem id="na-crosshair" isDisabled>
+                      {t('hist.na.crosshair')}
+                    </MenuItem>
+                  )}
+                  {isHistogram && ghost && (
+                    <MenuItem id="na-ghost" isDisabled>
+                      {t('hist.na.ghost')}
+                    </MenuItem>
+                  )}
+                  {isHistogram && anomaly && (
+                    <MenuItem id="na-anomaly" isDisabled>
+                      {t('hist.na.anomaly')}
                     </MenuItem>
                   )}
                 </Menu>

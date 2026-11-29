@@ -12,6 +12,9 @@
  * strength under a 2 px `focus` step outline per group (T21-015). Bins at least 6 px wide keep a
  * 1 px gap; no radius, gradient or shadow. Forced colours draw flat full fills (`plain`).
  *
+ * Outliers stand out (ADR-0043): a bar with values is never thinner than 2 px (grown upward), and
+ * the bins of an isolated tail (`outlierBins`) carry a small caret above their bars in `text`.
+ *
  * The overlay pass draws the pointer's segment outline, the keyboard focus outline (2 px `focus`)
  * and a brush in progress.
  */
@@ -57,6 +60,15 @@ export interface HistogramDraw {
   readonly selected: Float64Array | null;
 }
 
+/** A bar with values is at least this tall (CSS px): a lone value stays visible. */
+const MIN_BAR_PX = 2;
+/** An isolated run of bins holding at most this share of the values is a tail (`outlierBins`). */
+const TAIL_SHARE = 0.05;
+/** The outlier caret: its width and height, and its gap above the bar (CSS px). */
+const CARET_W = 6;
+const CARET_H = 4;
+const CARET_GAP = 3;
+
 /** The share of the fill (stack) and of the overlay's unpatterned fill (T21-014). */
 const STACK_FILL = 0.72;
 const OVERLAY_FILL = 0.12;
@@ -93,6 +105,40 @@ function countMax(f: HistogramFrame, mode: 'stack' | 'overlay'): number {
     if (mode === 'stack') max = Math.max(max, sum);
   }
   return max > 0 ? max : 1;
+}
+
+/**
+ * The bins of the isolated tails: maximal runs of bins with values, apart from the run holding the
+ * most values (the body, the first on a tie), that hold at most 5 % of the drawable values. An
+ * empty bin separates every run, so only values cut off from the body count; ascending.
+ */
+export function outlierBins(f: HistogramFrame): number[] {
+  const k = f.edges.length - 1;
+  const totals = new Float64Array(k);
+  for (let g = 0; g < f.groups.length; g++) {
+    for (let b = 0; b < k; b++) totals[b] = (totals[b] ?? 0) + (f.counts[g * k + b] ?? 0);
+  }
+  const runs: { from: number; to: number; total: number }[] = [];
+  for (let b = 0; b < k; b++) {
+    if ((totals[b] ?? 0) <= 0) continue;
+    const last = runs[runs.length - 1];
+    if (last !== undefined && last.to === b - 1) {
+      last.to = b;
+      last.total += totals[b] ?? 0;
+    } else runs.push({ from: b, to: b, total: totals[b] ?? 0 });
+  }
+  if (runs.length < 2) return [];
+  let body = 0;
+  runs.forEach((r, j) => {
+    if (r.total > (runs[body]?.total ?? 0)) body = j;
+  });
+  const limit = TAIL_SHARE * f.coverage.drawable;
+  const out: number[] = [];
+  runs.forEach((r, j) => {
+    if (j === body || r.total > limit) return;
+    for (let b = r.from; b <= r.to; b++) out.push(b);
+  });
+  return out;
 }
 
 /** The value at plot px `px` (the inverse of `edgePx` within bin `b`). */
@@ -269,8 +315,8 @@ export function drawHistogram(
         }
         const below = mode === 'stack' ? stackBelow(f, counts, g, b) : 0;
         const [x0, x1] = xs(b);
-        const yTop = yAt(below + n);
         const yBot = yAt(below);
+        const yTop = Math.min(yAt(below + n), yBot - MIN_BAR_PX);
         tops.push(yTop);
         ctx.globalAlpha = alpha;
         const share = mode === 'stack' ? STACK_FILL : OVERLAY_FILL;
@@ -320,10 +366,30 @@ export function drawHistogram(
     const at = Math.min(Math.max(l.at, l.w / 2), i.cssW - l.w / 2);
     ctx.fillText(l.text, at, base + size['chart-tick'] + space['1']);
   }
+  // The isolated tails' carets, above each bin's tallest bar.
+  const outliers = outlierBins(f);
+  ctx.fillStyle = c.text;
+  for (const b of outliers) {
+    const [x0, x1] = xs(b);
+    let tall = 0;
+    for (let g = 0; g < f.groups.length; g++) {
+      const n = f.counts[g * k + b] ?? 0;
+      tall = mode === 'stack' ? tall + n : Math.max(tall, n);
+    }
+    const yTip = Math.min(yAt(tall), base - MIN_BAR_PX) - CARET_GAP;
+    const cx = (x0 + x1) / 2;
+    ctx.beginPath();
+    ctx.moveTo(cx - CARET_W / 2, yTip - CARET_H);
+    ctx.lineTo(cx + CARET_W / 2, yTip - CARET_H);
+    ctx.lineTo(cx, yTip);
+    ctx.closePath();
+    ctx.fill();
+  }
   if (cumulative) drawCurves(i, spec, f, layout, plot);
   const pick: HistPick = { kind: 'histogram', ref: NO_REF, frame: f, spec, plot, layout, top };
   const texts = shown.map((l) => l.text);
-  return model(i, spec, plot, f, pick, axisMax, texts, shownBand === null ? null : band, dim);
+  const drawn = shownBand === null ? null : band;
+  return model(i, spec, plot, f, pick, axisMax, texts, drawn, dim, outliers);
 }
 
 /** The right 0–100 % axis and the CDF or ECDF curves (T21-014). */
@@ -398,6 +464,7 @@ function model(
   labels: readonly string[],
   xRange: XRange | null,
   dimmed: boolean,
+  outliers: readonly number[] = [],
 ): LayerModel {
   let min: number | null = null;
   let max: number | null = null;
@@ -433,6 +500,7 @@ function model(
         cumulative: spec.cumulative !== 'none',
         xRange,
         dimmed,
+        outliers,
       },
       ...facts,
     },

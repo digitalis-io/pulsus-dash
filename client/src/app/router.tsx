@@ -156,6 +156,15 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
                     lazy: () =>
                       import('../dev/GalleryPage').then((m) => ({ Component: m.GalleryPage })),
                   },
+                  // The histogram gallery of golden:interim-gallery and e2e:hist-inspect (#208).
+                  {
+                    id: 'histogramGallery',
+                    path: 'dev/histograms',
+                    lazy: () =>
+                      import('../dev/HistogramGalleryPage').then((m) => ({
+                        Component: m.HistogramGalleryPage,
+                      })),
+                  },
                   // The widget gallery of golden:widget-gallery (plan #198 Part 3b §2).
                   {
                     id: 'widgetGallery',
