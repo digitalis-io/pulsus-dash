@@ -906,6 +906,8 @@ export function ChartFrame({
       )}
       data-chart-frame=""
       data-frame-ready={summary === null ? 'false' : 'true'}
+      // Drawn at the current size with every label (#69 Part 1: a label may wait for a lazy face).
+      data-frame-drawn={drawn ? 'true' : 'false'}
       data-selection-keys={selection === null ? '' : selection.keys.join(',')}
       data-plot={plot === null ? undefined : [plot.x, plot.y, plot.width, plot.height].join(',')}
       data-value-axis={valueAxisAttr(summary)}
