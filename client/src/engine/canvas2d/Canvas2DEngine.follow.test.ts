@@ -171,4 +171,25 @@ describe('refresh follow, Canvas 2D', () => {
     h.flush();
     expect(win(h)).toEqual(WF);
   });
+
+  it('follow edge segment', () => {
+    // Samples every 15 min: none at the window's end, the next one past it.
+    const ts = [-30, -15, 0, 15, 30, 45, 60, 75].map((m) => m * M);
+    const h = harness(Canvas2DEngine, { clockNow: true });
+    h.frame.setSpec(LINE_NONE);
+    h.frame.setData(seriesData(seriesFrame(K, ts, [1, 2, 3, 4, 5, 6, 7, 8])));
+    h.frame.setTimeWindow({ fromMs: 5 * M, toMs: 55 * M });
+    h.frame.resize(800, 240, 1);
+    h.layer().clearOps();
+    h.flush();
+    const plot = h.a11y.at(-1)?.plot ?? { x: NaN, y: NaN, width: NaN, height: NaN };
+    const xs = h
+      .layer()
+      .calls('lineTo')
+      .map((o) => (o.args as number[])[0] ?? NaN);
+    // The line runs on to the samples outside the plot (clipped there), so a point gliding in
+    // from the right enters along its segment instead of popping in.
+    expect(xs.some((x) => x > plot.x + plot.width)).toBe(true);
+    expect(xs.some((x) => x < plot.x)).toBe(true);
+  });
 });
