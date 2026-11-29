@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.21-rc · 2026-11-29 |
+| **Version** | 1.22-rc · 2026-11-29 |
 | **Milestone** | M-UI1 (stat delta), M-UI2 (bar chart), M-UI5 (pie, stat grid, table, bar gauge, gauge); M-UI1 (bullet) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0028](../adr/0028-chart-seam-bar-chart.md) (the I1 seam, #173 Part 2), [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md) (the bar chart's keys and brush, #173 Part 3a) |
 | **Source draft** | plans/151/plan.md (not tracked) |
@@ -85,9 +85,9 @@ All three accept PromQL instant/range and LogQL metric results; stat also takes 
 
 | Kind | Marks (T02 §4.2) | 3D (VIZ-031, VIZ-086) |
 |---|---|---|
-| barchart | M3, M8, M1 thresholds | #404 (VIZ-031 amended, D16 2026-11-29; #157's matrix keeps its own) |
-| pie / donut | M5 wedges, M8 | #404: never a tilted pie (VIZ-031, VIZ-038) |
-| stat tiles | M8, M1 sparkline, M3 fill | #404 |
+| barchart | M3, M8, M1 thresholds | Comparison layers, [T29](T29-3d-forms-of-the-metrics-kinds.md) §4.2 (grouped: §4.9.1; #157's matrix keeps its own) |
+| pie / donut | M5 wedges, M8 | Comparison rings, never a tilted pie ([T29](T29-3d-forms-of-the-metrics-kinds.md) T29-007; VIZ-031, VIZ-038) |
+| stat tiles | M8, M1 sparkline, M3 fill | Stat columns and history ribbons, [T29](T29-3d-forms-of-the-metrics-kinds.md) §4.2 |
 
 - **Value mark:** state colour with thresholds, else the series colour (T22-004).
 - **Stat `background`:** state colour at 20 % alpha; the glyph always shows.
@@ -242,8 +242,8 @@ orthographic pose equals the 2D picture) and [T27-012](T27-time-series-style-axe
 state, and the disabled button on Canvas 2D). 2D is the default (VIZ-077), and the 3D view is never a
 spec key, so T22-002 stands. Keys, colours, selection, focus, the table view and the meter are unchanged
 across the morph. Every 3D form meets VIZ-078 and VL-023/VL-024; over its 3D budget it uses its row's
-LOD and the meter says so; its `a11y` summary is the 2D one plus `3D view`. #404 keeps the forms of the
-other metrics kinds consistent with these.
+LOD and the meter says so; its `a11y` summary is the 2D one plus `3D view`. [T29](T29-3d-forms-of-the-metrics-kinds.md) gives the forms of the
+other metrics kinds and the shared rules (T29-002 to T29-006) these forms also follow.
 
 #### T22-023 — Problems stand out
 **MUST** — (VIZ-102; the categorical counterpart of
@@ -618,7 +618,7 @@ state, baseline, delta, drawn`. Summary facts as T22-014, with `target` in the c
 | bullet | M3 ranges, measure and target; M1 axis; M8; M9 | **Extruded bullets in an entity grid**: the measure an M11 box along X, the ranges low translucent slabs, the target a thin upright plane | the value | the measure's thickness | grid row (one bullet per row) | 64 rows |
 
 The entity grid is ⌈√n⌉ columns in sort order, row-major (bullets: one per row). The stat's own 3D
-form is #404's, which keeps it consistent with these. The morph (T22-022: T27-011, T27-012) raises
+form is [T29](T29-3d-forms-of-the-metrics-kinds.md)'s stat columns, on the same floor grid. The morph (T22-022: T27-011, T27-012) raises
 each 2D tile into its prism; selection, focus and the issue chip carry over, non-OK tiles stay lit and
 the others fog (T22-023). A single tile is a grid of one.
 
@@ -1162,3 +1162,4 @@ None.
 | 1.19-rc | 2026-11-29 | #155: §4.7 the table and bar gauge: T22-021 GPU first (`ENGINE_KINDS`), T22-022 the 3D form and morph and T22-023 problems stand out (owner decision D16; the morph by T27-011 and T27-012; VIZ-102), for every later metrics kind; T22-024 to T22-027 the table (model and transforms, cell types, interactions, the GPU grid), T22-028 to T22-030 the bar gauge; the table version; §3 rows; §11 issues B1 to B8 |
 | 1.20-rc | 2026-11-29 | #165: §4.8 gauge and bullet over the `stats` frame: T22-031 bullet before gauge (auto-vis row 7, boards through `legacyAuto`), T22-032 the gauge, T22-033 the bullet, T22-034 their interactions; their marks and the 3D forms of gauge and bullet (extruded, in an entity grid); the gauge version; §3 rows (VIZ-039, VIZ-065 row 7, VIZ-096, VIZ-097); §10.4 points at §4.8 instead of a planning file; §11 issues D1 to D3 |
 | 1.21-rc | 2026-11-29 | #167: §4.9 grouped and stacked bar charts: T22-035 groups and slots (duplicate slots told apart, the category cap on totals), T22-036 the group cap keeping max, min and the worst groups with exact disclosure, T22-037 stacks with `other + (n)` and `other − (n)` (non-OK segments never merged; percent falls back on negatives), T22-038 group identity (patterns, colours, legend), T22-039 the pair-set filter, keys, tooltip, Inspector `group` and table rows; marks and the grouped and stacked 3D columns with Spread; the grouped-bars version; §3 row; §11 issues E1 to E3 |
+| 1.22-rc | 2026-11-29 | #404: §4.2's 3D column, T22-022 and §4.8.1 point to [T29](T29-3d-forms-of-the-metrics-kinds.md) for the bar chart, pie and stat; the table grid's mirror in 3D is T29-008 |
