@@ -191,6 +191,8 @@ type Options struct {
 	Order     *string  `json:"order,omitempty"`
 	RowLabels []string `json:"rowLabels,omitempty"`
 	Level     *string  `json:"level,omitempty"`
+	// Stat (v14, the stat-instant version, #292): range (default) or instant.
+	QueryType *string `json:"queryType,omitempty"`
 }
 
 // GeoLocation is a geomap's location option (T24 §5.11 LocationOption): Mode auto, coords (Lat and

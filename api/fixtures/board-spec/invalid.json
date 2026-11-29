@@ -206,5 +206,8 @@
 {"name":"board-refresh-type","spec":{"title":"B","refresh":60,"panels":[],"sections":[]},"fields":[{"pointer":"/refresh","message_key":"board.json.type"}]},
 {"name":"board-time-zone-form","spec":{"title":"B","timeZone":"Europe/../London","panels":[],"sections":[]},"fields":[{"pointer":"/timeZone","message_key":"board.timeZone.invalid"}]},
 {"name":"board-time-zone-empty","spec":{"title":"B","timeZone":"","panels":[],"sections":[]},"fields":[{"pointer":"/timeZone","message_key":"board.timeZone.invalid"}]},
-{"name":"board-time-zone-unknown","spec":{"title":"B","timeZone":"Mars/Base","panels":[],"sections":[]},"fields":[{"pointer":"/timeZone","message_key":"board.timeZone.invalid"}],"client_fields":[]}
+{"name":"board-time-zone-unknown","spec":{"title":"B","timeZone":"Mars/Base","panels":[],"sections":[]},"fields":[{"pointer":"/timeZone","message_key":"board.timeZone.invalid"}],"client_fields":[]},
+{"name":"stat-query-type","spec":{"title":"B","panels":[{"id":"p-1","title":"A","grid":{"x":0,"y":0,"w":6,"h":8},"query":{"lang":"promql","text":"up"},"vis":{"kind":"stat","options":{"queryType":"latest"}}}],"sections":[]},"fields":[{"pointer":"/panels/0/vis/options/queryType","message_key":"board.options.queryType.invalid"}]},
+{"name":"stat-query-type-type","spec":{"title":"B","panels":[{"id":"p-1","title":"A","grid":{"x":0,"y":0,"w":6,"h":8},"query":{"lang":"promql","text":"up"},"vis":{"kind":"stat","options":{"queryType":true}}}],"sections":[]},"fields":[{"pointer":"/panels/0/vis/options/queryType","message_key":"board.json.type"}]},
+{"name":"stat-query-type-line","spec":{"title":"B","panels":[{"id":"p-1","title":"A","grid":{"x":0,"y":0,"w":6,"h":8},"query":{"lang":"promql","text":"up"},"vis":{"kind":"line","options":{"queryType":"instant"}}}],"sections":[]},"fields":[{"pointer":"/panels/0/vis/options/queryType","message_key":"board.json.unknownKey"}]}
 ]
