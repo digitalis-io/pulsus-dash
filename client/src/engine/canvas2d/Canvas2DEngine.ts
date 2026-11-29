@@ -4,7 +4,9 @@
  * frame; the frame redraws a cached layer when an input changed, then blits it and draws the
  * overlay (crosshair, hover dots, box band), and reports the completed draw (`drawn`, ADR-0019).
  * A canvas whose 2D context the browser lost and restored (`contextrestored`) is blank: the frame
- * draws the layer and the visible canvas again from its stored inputs (#296).
+ * draws the layer and the visible canvas again from its stored inputs (#296). It does the same
+ * when its canvas comes back into the viewport (`viewport.ts`): a browser may drop an off-screen
+ * bitmap with no context event, and nothing else redraws a frame whose inputs did not change.
  *
  * The interim 2D camera (#93, T02 §4.6, ADR-0020) is the shared `FrameController`
  * (`controller/controller.ts`, plan #68 C2a2): a view (time window and value range) previewed every
@@ -282,6 +284,10 @@ class Canvas2DFrame implements ChartFrame {
   private geoFocus: string | null = null;
   /** The scene's last hover was a mark: leaving the kind clears it. */
   private geoHover = false;
+  /** The canvas left the viewport since its last report in view (#296). */
+  private away = false;
+  /** Stops the viewport watch (#296). */
+  private readonly unwatch: () => void;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -382,6 +388,17 @@ class Canvas2DFrame implements ChartFrame {
     // the visible canvas from the stored inputs (#296). Nothing else redraws a frame whose inputs
     // did not change, such as a stat that only scrolled out of view and back.
     for (const c of [canvas, this.layer]) c.addEventListener('contextrestored', this.onRestored);
+    // A browser may also drop an off-screen bitmap with no context event (#296): coming back into
+    // view repaints both canvases from the stored inputs.
+    this.unwatch = r.viewport(canvas, (inView) => {
+      if (!inView) {
+        this.away = true;
+        return;
+      }
+      if (!this.away) return;
+      this.away = false;
+      this.invalidate();
+    });
     for (const f of [AXIS_FONT, BAR_FONT, STAT_FONT]) {
       const loaded = (): void => {
         forgetValueBands(this.layerCtx);
@@ -558,6 +575,7 @@ class Canvas2DFrame implements ChartFrame {
     this.ctl.dispose();
     this.listeners.clear();
     releaseScratch(this.dim);
+    this.unwatch();
     for (const c of [this.canvas, this.layer]) {
       c.removeEventListener('contextrestored', this.onRestored);
       c.width = 0;
