@@ -93,7 +93,8 @@ export function framePlan(
   if (r.kind === 'string') return { spec: null, data: null, notice: 'string' };
   // A bar chart is planned by `vis/barchart.ts` (ADR-0028): Explore draws it from its model, and
   // this line plan only carries the unit of the Inspector's origin.
-  if (vis === 'barchart') return framePlan('line', r, o);
+  // A bar gauge likewise (`vis/bargauge.ts`, ADR-0047).
+  if (vis === 'barchart' || vis === 'bargauge') return framePlan('line', r, o);
   const { title } = o;
   const unit = o.units.value;
   const heat: VisSpec = { kind: 'heatmap', title, unit, countUnit: o.units.count };

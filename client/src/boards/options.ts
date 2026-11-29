@@ -375,6 +375,18 @@ export interface BarchartOptions {
   readonly max: number | undefined;
 }
 
+/** A bar gauge's options (T22 §4.7.8) with their defaults (`bargaugeOptions`). */
+export interface BargaugeOptions {
+  readonly reducer: Reducer;
+  readonly categoryBy: string;
+  readonly sort: Sort | 'worst';
+  readonly orientation: 'horizontal' | 'vertical';
+  readonly min: number | undefined;
+  readonly max: number | undefined;
+  readonly mode: 'basic' | 'gradient' | 'lcd';
+  readonly track: boolean;
+}
+
 export { optionValueValid };
 
 /**
@@ -473,5 +485,24 @@ export function barchartOptions(o: VisOptions | undefined): BarchartOptions {
     valueLabels: o?.valueLabels ?? true,
     min: o?.min,
     max: o?.max,
+  };
+}
+
+/**
+ * A bar gauge's options with the T22 §4.7.8 defaults: `last`, `''` (the effective label),
+ * `valueDesc`, `horizontal`, min and max absent (auto), `gradient` and the track on.
+ */
+export function bargaugeOptions(o: VisOptions | undefined): BargaugeOptions {
+  // Stub (tests first).
+  void o;
+  return {
+    reducer: 'last',
+    categoryBy: '',
+    sort: 'valueDesc',
+    orientation: 'horizontal',
+    min: undefined,
+    max: undefined,
+    mode: 'basic',
+    track: false,
   };
 }

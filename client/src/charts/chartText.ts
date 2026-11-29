@@ -25,6 +25,7 @@ const KIND: Readonly<Record<Exclude<VisSpec['kind'], 'geomap'>, MessageId>> = {
   heatmap: 'chart.kind.heatmap',
   stat: 'chart.kind.stat',
   barchart: 'chart.kind.barchart',
+  bargauge: 'chart.kind.bargauge',
 };
 
 /**

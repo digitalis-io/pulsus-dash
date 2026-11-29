@@ -19,6 +19,7 @@ import { errorView, refusalText } from '../explore/statusText';
 import { t } from '../i18n/t';
 import { autoVis, chooseVis, fromRange, type ExploreResult, type VisKind } from '../vis/autovis';
 import { barchartModel, type BarchartModel } from '../vis/barchart';
+import type { BargaugeModel } from '../vis/bargauge';
 import { framePlan, type FramePlan } from '../vis/framePlan';
 import { thresholdLines, type Thresholds } from '../vis/thresholds';
 import { panelUnits, type PanelUnits } from '../vis/units';
@@ -127,6 +128,12 @@ export type PanelView =
       readonly model: BarchartModel;
       /** The baseline run failed: the bars draw without a ghost, with the note. */
       readonly baselineFailed: boolean;
+      readonly lang: 'promql' | 'logql';
+    }
+  | {
+      /** A saved bar gauge (#415, ADR-0047): `data-panel-state` `frame`. */
+      readonly kind: 'bargauge';
+      readonly model: BargaugeModel;
       readonly lang: 'promql' | 'logql';
     }
   /** A geomap panel (plan #234 Part 3 §4.7): its host plans the run, loading and error included. */

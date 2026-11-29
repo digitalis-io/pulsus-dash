@@ -946,6 +946,7 @@ export const messages = {
   'chart.kind.heatmap': 'heatmap',
   'chart.kind.stat': 'stat',
   'chart.kind.barchart': 'bar chart',
+  'chart.kind.bargauge': 'bar gauge',
   'chart.summary': '{title}: {kind}, {count} {noun}, {range}. Min {min}, max {max}, last {last}.',
   'chart.noun.series': 'series',
   'chart.noun.buckets': 'buckets',

@@ -84,6 +84,7 @@ const VIS_LABELS: Readonly<Record<VisKind, MessageId>> = {
   stat: 'editor.vis.stat',
   barchart: 'editor.vis.barchart',
   geomap: 'editor.vis.geomap',
+  bargauge: 'editor.vis.bargauge',
 };
 
 const NO_UNIT: Unit = { kind: 'none' };

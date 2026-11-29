@@ -39,6 +39,7 @@ import type {
   ValueRange,
   VisSpec,
 } from '../api';
+import { drawBargauge } from './bargauge';
 import { drawBarchart, type BarPick } from './barchart';
 import { drawEdgeSegments } from './edgeSegments';
 import { drawAreas } from './area';
@@ -1153,6 +1154,7 @@ export function measureValueBand(i: LayerInput): number {
         .width;
     case 'stat':
     case 'barchart':
+    case 'bargauge':
     case 'geomap':
       return 0;
   }
@@ -1176,6 +1178,10 @@ export function drawLayer(i: LayerInput): LayerModel {
       return data.kind === 'categories'
         ? drawBarchart(i, spec, data.categories, data.coverage)
         : drawBarchart(i, spec, [], EMPTY_COVERAGE);
+    case 'bargauge':
+      return data.kind === 'categories'
+        ? drawBargauge(i, spec, data.categories, data.coverage)
+        : drawBargauge(i, spec, [], EMPTY_COVERAGE);
     case 'geomap':
       return drawGeomap(i);
   }
