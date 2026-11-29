@@ -398,7 +398,7 @@ async function boardStates(page: Page, check: (state: string) => Promise<void>):
   await check('b-1 view, value axis pinned');
 }
 
-/** b-1 in View mode with `Request rate`'s value axis pinned by `Ctrl`+`Shift`+wheel (#93). */
+/** b-1 in View mode with `Request rate`'s value axis pinned by `Alt`+`Shift`+wheel (#93, #324). */
 async function valueAxisPinned(page: Page): Promise<void> {
   await open(page, '/t/demo/board/b-1');
   // On screen: Request rate and Error ratio; Request latency, below the fold, does not query (T07-012).
@@ -413,18 +413,20 @@ async function valueAxisPinned(page: Page): Promise<void> {
   const box = await f.boundingBox();
   if (box === null) throw new Error('Request rate has no box');
   await page.mouse.move(box.x + x + w / 2, box.y + y + h / 2);
-  await page.keyboard.down('Control');
+  await page.keyboard.down('Alt');
   await page.keyboard.down('Shift');
   await page.mouse.wheel(0, -200);
   await page.keyboard.up('Shift');
-  await page.keyboard.up('Control');
+  await page.keyboard.up('Alt');
   await page.getByRole('button', { name: 'Reset Y axis: Request rate' }).waitFor();
 }
 
 test.describe('e2e:a11y-rooms boards', () => {
   for (const theme of ['dark', 'light'] as const) {
     test(`${theme} board list and board states`, async ({ page }) => {
-      test.setTimeout(120_000);
+      // About thirty states, each with an axe scan: 1.4 min alone on Chromium, up to 2 min on
+      // WebKit, so 2 min left no margin once the walk reached its last state again (#324).
+      test.setTimeout(240_000);
       await page.addInitScript((t) => {
         localStorage.setItem('pulsus-dash.theme', t);
       }, theme);
