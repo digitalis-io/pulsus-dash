@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.18-rc · 2026-11-29 |
-| **Milestone** | M-UI1 (stat delta), M-UI2 (bar chart), M-UI5 (pie, stat grid) |
+| **Version** | 1.19-rc · 2026-11-29 |
+| **Milestone** | M-UI1 (stat delta), M-UI2 (bar chart), M-UI5 (pie, stat grid, table, bar gauge) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0028](../adr/0028-chart-seam-bar-chart.md) (the I1 seam, #173 Part 2), [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md) (the bar chart's keys and brush, #173 Part 3a) |
 | **Source draft** | plans/151/plan.md (not tracked) |
 
@@ -13,14 +13,17 @@
 [05](../product/05-visualisation-catalogue.md) §5 lists the bar chart, the pie and donut, and the
 stat, but no technical design exists for these kinds. This document covers bar chart, pie and stat
 (#151). Grouped and stacked bars follow in #167, gauge and bullet in #165, table and bar gauge in
-#155 (§4.7), and the category matrix, 3D columns and Segments in #157 (§4.6).
+#155 (§4.7), and the category matrix, 3D columns and Segments in #157 (§4.6). From #155, every metrics
+kind renders on the GPU engine and morphs between 2D and 3D (owner decision D16, VIZ-031 as amended;
+T22-021 to T22-023; the other kinds of §4.2 in #404).
 
 ## 2. Goals / non-goals
 
 **Goals.** The TS panel component reduces, sorts, caps and evaluates thresholds. The engine
 draws the resulting `categories` or `stats` frames in data order. Every mark carries its labels, series
 key, baseline and anomaly score, and the table view, CSV and summary facts use all marks before the cap.
-None of the three kinds gets a 3D form (§4.2); 3D columns move to #157.
+The 3D forms of the bar chart, pie and stat are #404's (§4.2); the category matrix's 3D columns are
+#157's.
 
 **Coordination:**
 - New IDs come from VIZ-095–099. This design follows #150, which adds VIZ-086.
@@ -33,7 +36,6 @@ None of the three kinds gets a 3D form (§4.2); 3D columns move to #157.
 **Non-goals:**
 - #167: grouped and stacked bar charts (`plans/167/draft-from-151.md`).
 - #165: gauge and bullet (`plans/165/draft-from-151.md`).
-- #155: table and bar gauge.
 - #157: matrix, 3D columns and Segments (`plans/157/draft-from-151.md`).
 - Not covered here: field config, import pipeline (#17), radar, value-mapped text, derived baselines (T13), anomaly scores (Epic #9), and engine `select` for line.
 
@@ -54,14 +56,20 @@ None of the three kinds gets a 3D form (§4.2); 3D columns move to #157.
 | [VIZ-068](../product/05-visualisation-catalogue.md#viz-068--screen-reader-summary-per-viewport) | T22-014 (facts; text in #160) | `unit:category-summary-facts` |
 | [VIZ-095](../product/05-visualisation-catalogue.md#viz-095--stat-baseline-delta) | T22-012 | `e2e:board-stat-delta` |
 | [SRF-030](../product/04-surfaces.md#srf-030--metrics-auto-vis-and-multiple-queries) (board panels: queries A–D and expressions, #204) | §6.6; [T07](T07-scene-query-planner.md) §4.14 v1 | `unit:board-spec-queries`, `unit:expr-expand-line-comment`, `unit:panel-merge`, `itest:planner-expressions`, `e2e:board-two-queries` |
+| [VIZ-040](../product/05-visualisation-catalogue.md#viz-040--table-cell-types), [VIZ-100](../product/05-visualisation-catalogue.md#viz-100--tables-from-query-results) | T22-024, T22-025 (#155) | `unit:table-model`, `unit:table-cells`, `golden:gallery` |
+| [VIZ-041](../product/05-visualisation-catalogue.md#viz-041--table-interactions), [VIZ-042](../product/05-visualisation-catalogue.md#viz-042--rows-are-selection-sources) | T22-026 (#155) | `unit:table-view`, `unit:table-keys`, `e2e:table-panel`, `itest:export-parquet` |
+| [VIZ-043](../product/05-visualisation-catalogue.md#viz-043--gpu-text-grid-above-10k-rows) | T22-027 (#155) | `e2e:table-grid`, `bench:table-grid-1e6` |
+| [VIZ-101](../product/05-visualisation-catalogue.md#viz-101--bar-gauge-modes-and-headroom) | T22-028 to T22-030 (#155) | `unit:bargauge-plan`, `e2e:bargauge-panel` |
+| [VIZ-102](../product/05-visualisation-catalogue.md#viz-102--problems-stand-out) | T22-023 (#155; every later T22 kind and T21's status history) | `unit:issue-chip`, `e2e:bargauge-panel`, `golden:3d-forms` |
+| [VIZ-001](../product/05-visualisation-catalogue.md#viz-001--gpu-rendering-by-one-shared-engine), [VIZ-031](../product/05-visualisation-catalogue.md#viz-031--3d-only-when-it-encodes-a-dimension), [VIZ-086](../product/05-visualisation-catalogue.md#viz-086--true-3d-only) (D16) | T22-021, T22-022, §4.7.7 (#155) | `golden:gallery`, `golden:3d-forms`, `e2e:morph-3d`, `bench:morph-3d` |
 | [VL-012](../product/08-visual-language.md#vl-012--numbers-for-humans), [VIZ-057](../product/05-visualisation-catalogue.md#viz-057--field-configuration-parity) (the units subset of Table 5-10) | T22-015, T22-016, T22-017, §6.2 (#290) | `unit:unit-catalogue`, `unit:panel-units`, `unit:unit-picker`, `unit:board-spec-units`, `unit:number-format`, `e2e:board-units` |
 
 New gates are defined in §10. Each issue adds its gates to [T05](T05-testing-and-performance.md) §7.1.
 
 ## 4. Design
 
-§4.6 (category matrix, 3D columns and Segments) is reserved for #157 and §4.7 (table and bar gauge)
-for #155.
+§4.6 (category matrix, 3D columns and Segments) is reserved for #157; §4.7 is the table and bar
+gauge (#155).
 
 ### 4.1 Pipeline (panel React component, main thread)
 1. Reduce, sort, apply `stateOf` and match baselines → `all`. If the kind is pie, run the T22-009 guard on `all`; on fallback, the kind becomes barchart.
@@ -104,7 +112,7 @@ Quoted n/a lines are tooltip text.
 **MUST** — (VIZ-086.) A 3D form MUST be a real scene: depth geometry, a perspective camera with orbit, pan and dolly, depth-tested occlusion, and VL-023 light. A 2D kind MUST NOT fake depth: no bevels, extruded textures, drop shadows, isometric skins, tilts or luminance shading. Gradients are allowed only as value-axis colour ramps. A bar's fill MAY also ramp its own colour's alpha along the value axis (full at the value end, at least 70 % at the base) with a 1 px lighter edge at the value end and a value-end corner radius of at most 3 px: these encode no depth and keep the colour's meaning; forced colours draw plain fills
 
 #### T22-002 — No depth options on 2D kinds
-**MUST** — A 3D form MUST be its own kind. barchart, pie and stat options MUST NOT include `perspective`, `projection`, `depth`, `tilt`, `shadow` or `3d`; each is `board.json.unknownKey`
+**MUST** — A 3D form MUST be its own kind, or (amended by #155) the 3D view of its kind under T22-022, which is view state and never an option. No T22 kind's options MAY include `perspective`, `projection`, `depth`, `tilt`, `shadow` or `3d`; each is `board.json.unknownKey`
 
 #### T22-003 — One reduction path
 **MUST** — `reduceSeries` MUST reduce over finite samples: `last`/`first` is the last/first finite sample, `mean`, `min`, `max` and `sum` are computed as named, and `count` is the number of finite samples. With no finite samples the result is NaN (`count` gives 0). An instant sample is returned as is. **Duplicate label sets:** series with the same label set have the same key (T04-004), so they are one series. Before reducing, they MUST be combined into one: their finite samples are merged into one strictly increasing series, so no timestamp ever has two samples. Where several duplicates have a finite sample at the same timestamp, the merged value is the largest (deterministic, and the worst for an above-threshold reading). For a range result, each timestamp shared by two or more series counts as one conflict. For an instant result, each series contributes its latest finite sample and the latest timestamp wins, so only a tie at that latest timestamp counts as a conflict (amended by #173 Part 1: the shared `mergeKey` of `client/src/vis/merge.ts`, T21 parity). The reducer, `summaryFacts` and the baseline all read this merged series. The combined series keeps the shared key. Coverage discloses the number of series combined (`duplicates`) and the number of conflicting timestamps (`conflicts`). The baseline run's duplicates are combined the same way, so baselines still match by key
@@ -199,6 +207,351 @@ Rows 5, 6, 7 and 8 (the geomap, #184) still come first: a histogram gives a heat
 - Bar orientation and show-values → `orientation`, `valueLabels`; a stacked or grouped bar panel imports per #167.
 - Thresholds → board thresholds.
 - A multi-value stat → `layout: 'grid'`.
+
+### 4.7 Table and bar gauge (#155)
+
+Two kinds: `table` and `bargauge`. Both read one **table model** (§4.7.2), built on the main thread up
+to 2 000 rows and in the table worker above. The table is a DOM grid up to 10 000 rows
+([05](../product/05-visualisation-catalogue.md) §6), with its chart cells drawn by the engine, and
+the GPU text grid above (VIZ-043). The bar gauge is a GPU vis. T22-021 to T22-023 hold for every
+metrics kind from this part on: gauge and bullet (#165), grouped and stacked bars (#167) and status
+history ([T21](T21-time-and-distribution-panels.md), #166). Units, thresholds and value mappings are
+the panel's field configuration: [T28](T28-field-configuration-and-import.md) (#158) owns units,
+thresholds, overrides and value mappings (T28-001 to T28-005), which every column reads per field;
+nothing here redefines them.
+
+#### 4.7.1 Rules shared by the metrics kinds
+
+#### T22-021 — GPU first
+**MUST** — Every kind of this part and its successors MUST draw through the `ChartFrame` seam on
+the WASM engine when it is active (T1 WebGPU or T2 WebGL2, [ADR-0031](../adr/0031-gpu-engine-default-renderer.md)),
+and on Canvas 2D only as the capability fallback. `engine/route.ts` replaces its line-only test with
+the set `ENGINE_KINDS`. A kind joins that set in the issue that adds its engine marks, and that
+issue is done only when `golden:gallery` matches on T1 and T2 (T02-029) and the Canvas 2D fallback
+draws the same fixtures (`golden:interim-gallery`). Both renderers get the same `FrameData`. Reducing,
+joining, sorting, capping and state stay in TS (§4.1). The marks come from #69 (M1, M3, M5, M8 text
+and axes, M9 glyphs) and #94 (M11 boxes, the 3D camera); each kind lists its own marks.
+
+#### T22-022 — 3D form and morph
+**MUST** — (VIZ-031 as amended, owner decision D16.) Every kind MUST have one true 3D form (T22-001),
+given in its part's 3D table, and morph to it and back exactly as the time kinds do:
+[T27-011](T27-time-series-style-axes-and-overlays.md#t27-011--every-style-has-a-3d-form) (the front
+orthographic pose equals the 2D picture) and [T27-012](T27-time-series-style-axes-and-overlays.md#t27-012--the-morph)
+(`T` or the 3D button, `motion.morph-3d`, reversal mid-morph, the reduced-motion cut, the URL view
+state, and the disabled button on Canvas 2D). 2D is the default (VIZ-077), and the 3D view is never a
+spec key, so T22-002 stands. Keys, colours, selection, focus, the table view and the meter are unchanged
+across the morph. Every 3D form meets VIZ-078 and VL-023/VL-024; over its 3D budget it uses its row's
+LOD and the meter says so; its `a11y` summary is the 2D one plus `3D view`. #404 keeps the forms of the
+other metrics kinds consistent with these.
+
+#### T22-023 — Problems stand out
+**MUST** — (VIZ-102; the categorical counterpart of
+[T27-009](T27-time-series-style-axes-and-overlays.md#t27-009--problems-stand-out) for time charts.)
+Every kind with thresholds or states MUST (a) draw non-OK marks in the state
+colour with the glyph at full alpha, never dropped by LOD (caps keep the worst, T22-006); (b) show
+the header **issue chip** when any pre-cap mark is non-OK, e.g. `■ 3 failing · ◉ 1 degraded · ◐ 2
+watch` (worst first, zero counts left out), a button that focuses the first worst mark in draw order
+and scrolls to it; a table or bar gauge adds `Show issues only`, a session filter keeping non-OK
+rows; (c) in 3D keep non-OK marks fully lit with a glyph billboard (VIZ-076) and fog OK marks to 60 %
+(VL-024), as VIZ-085's outlier lanes; (d) use state colours only for states (T02-004). Without
+thresholds there is no chip. In forced colours the chip (`CanvasText`) and marks keep their glyphs.
+
+#### 4.7.2 The table model (`client/src/vis/table/model.ts`)
+
+#### T22-024 — Rows from results
+**MUST** — `tableModel` MUST build the rows, columns, keys and states of the table below from every
+result shape, with no user transformation; `tableView` MUST filter, sort and group them as specified.
+
+
+| Result | `rows: 'series'` (default) | `rows: 'time'` |
+|---|---|---|
+| Instant vector | One row per series: label columns, then `Value` | As series |
+| Range matrix, LogQL metric | One row per series: label columns, then one column per entry of `reducers` (default `['last']`; headers `Last`, `Mean`, …, T22-003) | One row per timestamp of the union, ascending: `Time`, then one column per series, named by T22-018 |
+| Scalar | One row, `Value` | One row, `Time` and `Value` |
+| 2–4 refs (#204), `joinBy` unset | Each ref's rows in ref order, after a `Query` column | Outer join on the timestamp |
+| 2–4 refs, `joinBy` set | Outer join on the tuple of `joinBy` values: one row per distinct tuple, the `joinBy` columns, then `<Reducer> #<ref>` per ref | As unset |
+
+- **Labels to columns.** With `labels: 'columns'` (default), the label keys of the union are the
+  columns, `__name__` first, then by the number of rows that have them (descending), then by key. A
+  key a row lacks is an empty cell. With `labels: 'name'`, there is one `Series` column (T22-018).
+- **Duplicates.** Series are merged by T22-003 first. In a join, two series of one ref with the same
+  tuple keep the larger value, and `Coverage.conflicts` counts them. A series that lacks a `joinBy`
+  label joins under that label's absent value and shows its cell empty.
+- **Keys.** A series row's key is the series key. A joined row's key is `j:` + the xxh3 of its
+  canonical tuple, with `members` = its series keys. A time row's key is `t:<ms>`.
+- **Cell values.** Value columns take the panel unit (T22-015) and the threshold state (`stateOf`,
+  T22-004). Numbers are kept as `Float64Array` and strings in a dictionary (`Uint32Array` codes), so
+  the worker can transfer them.
+- **Auto-vis row 13** ("many columns"): when `table` is in `available`, an instant vector of more
+  than 50 series, or two or more refs that each return an instant vector, is a table. Board `auto`
+  panels keep the pre-table set (§4.5).
+- **Import (VIZ-060, VIZ-062):** organise fields → `columns`; labels to fields → `labels`; reduce
+  and series to rows → `rows: 'series'`, `reducers`; join by field → `joinBy`; cell display mode →
+  `cell`; filter and footer → `filters`, `footer`; the bar gauge's display mode, orientation, show
+  unfilled, min and max → `mode`, `orientation`, `track`, `min`, `max`; anything else → a note. An
+  unknown plugin imports as a table (VIZ-062).
+
+```ts
+// client/src/vis/table/model.ts
+export type FieldType = 'string' | 'number' | 'time' | 'json';
+export interface TableField { readonly id: string; readonly header: string; readonly type: FieldType;
+  readonly unit: Unit | null; readonly ref: QueryRef | null; readonly reducer: Reducer | null }
+export interface TableModel { readonly fields: readonly TableField[]; readonly n: number;
+  readonly keys: readonly string[]; readonly members: readonly (readonly string[] | null)[];
+  readonly num: ReadonlyMap<string, Float64Array>; readonly str: ReadonlyMap<string, Uint32Array>;
+  readonly dict: readonly string[]; readonly states: ReadonlyMap<string, Uint8Array>;  // State index, 255 = none
+  readonly spark: ReadonlyMap<string, SeriesFrame> | null; readonly coverage: Coverage }
+export interface TableOptions { readonly rows: 'series' | 'time'; readonly reducers: readonly Reducer[];
+  readonly labels: 'columns' | 'name'; readonly joinBy: readonly string[] }
+export function tableModel(results: readonly RefResult[], base: ExploreResult | null, o: TableOptions,
+  ctx: { unit: Unit; thresholds: Thresholds | null; legendFormat: string | null }): TableModel;
+export interface View { readonly order: Uint32Array; readonly total: number; readonly shown: number;
+  readonly groups: readonly { value: string; from: number; to: number; worst: State | null }[] | null }
+export function tableView(m: TableModel, q: TableQuery): View;   // filter → sort → group; ≤ 2 000 rows on main, else worker
+export interface TableQuery { readonly sort: readonly { field: string; dir: 'asc' | 'desc' }[];   // ≤ 3
+  readonly filters: readonly ColumnFilter[]; readonly issuesOnly: boolean; readonly groupBy: string | null }
+export type ColumnFilter = { field: string } & (
+  | { op: 'contains'; text: string } | { op: 'regex'; pattern: string }
+  | { op: 'cmp'; cmp: '>' | '>=' | '<' | '<=' | '=' | '!='; value: number }
+  | { op: 'between'; from: number; to: number } | { op: 'expr'; expr: string });
+```
+
+- **Sorting.** Sorting is stable. Nulls go last in both directions, and ties are broken by the row
+  key.
+- **Filters.** `contains` ignores case and NFC-normalises both sides. A `regex` pattern is compiled
+  with `u`, may be at most 256 code points, and an invalid one shows an inline error. An `expr` is
+  `<field> <cmp> <literal>` joined by `and`, `or`, `not` and parentheses, read by our own parser
+  (`vis/table/expr.ts`): no functions, at most 32 terms.
+- **Groups.** Groups are ordered by worst state (descending), then by value (ascending) (T22-023).
+
+#### 4.7.3 Cell types (VIZ-040, Table 5-7)
+
+#### T22-025 — Cell types
+**MUST** — Every column MUST render with its `cell` type (inferred: `auto`) as in the table below,
+drawing chart cells on the engine (T22-021). No cell MAY execute markup (T02-019).
+
+
+DOM text cells are React. Gauge, sparkline and mini-heatmap cells are drawn by one `tableCells`
+frame per table body: a canvas under the virtualised rows that receives the visible cell rectangles
+and scrolls as a camera translation (T22-021). In the GPU grid (§4.7.5) the engine draws every cell.
+A cell that needs DOM (Markdown, JSON, image, action, entity preview) shows its one-line text there
+and opens a popover on Enter or a click.
+
+| `cell.type` | Draws | Engine marks |
+|---|---|---|
+| `auto` | Numbers right-aligned with tabular digits in the field unit; time in the board zone (`YYYY-MM-DD HH:mm:ss`); strings left; JSON compact | M8 |
+| `colorText` | Text in the state colour with the glyph (thresholds needed; without them the editor notes `Needs thresholds`) | M8, M9 |
+| `colorBackground` `{mode: 'basic' \| 'gradient', row?: boolean}` | The state colour at 20 % alpha, or the threshold ramp up to the value; `row` colours the whole row by this cell's state; the glyph is kept | M3 |
+| `gauge` `{mode: 'basic' \| 'gradient' \| 'lcd'}` | The bar gauge row (T22-030) inside the cell, on the column's scale | M3, M8 |
+| `sparkline` | The row's series over the window, 1 px, min/max per pixel, with the last point as a dot (series rows of a range only) | M1, M4 |
+| `json` | One line; a popover with the field tree (T26, #369) | M8 |
+| `tags` | Up to 4 tags of the comma-split value or JSON array, then `+k`; 4 px radius, `surface-2` | M3, M8 |
+| `markdown` | Sanitised by `security/sanitise` (ADR-0024, lazy), 2 lines, popover with the whole text | DOM |
+| `image` | `<img loading=lazy referrerpolicy=no-referrer>` for a URL that the CSP `img-src` allows (T18); otherwise `Image blocked by policy` | DOM |
+| `link` `{url, label?}` | A data link: `${__value}`, `${__value.raw}`, `${<label>}`, `${__from}`, `${__to}`, URL-encoded; http(s) or relative only; `rel="noopener noreferrer"` | M8 |
+| `action` `{label, url}` or `{label, pivot}` | A button that opens a link template or a T25 pivot. It sends no request of its own; server-side actions are out of scope | DOM |
+| `entity` | A chip with the health glyph, resolved from labels by T12 identity; hover or focus opens the Lens preview (once the Lens exists; until then the labels and health) | M3, M8, M9 |
+| `state` | The glyph and state name | M8, M9 |
+| `heatmap` | The row's series in at most 32 cells on the sequential ramp | M3 |
+| `delta` | Against the T22-012 baseline: `▲ 20 %` in `text-secondary`; with at least 5 finite baseline samples and sd > 0, z = (v − mean_b)/sd_b, and \|z\| ≥ 3 adds a bold arrow and `3.4σ` | M8 |
+| `pivots` | T25 pivot chips for the row's labels, with unavailable pivots disclosed (T25-009) | DOM |
+
+#### 4.7.4 Interactions (VIZ-041, VIZ-042)
+
+#### T22-026 — Table interactions
+**MUST** — The table MUST provide every interaction below, reflected in copy and export, and its rows
+MUST be selection sources.
+
+
+| Feature | Behaviour |
+|---|---|
+| Sort | A header click cycles asc → desc → none; Shift+click adds or cycles a secondary key (at most 3); `aria-sort` on the first |
+| Filter | The header menu's `Filter…` popover (contains, regex, comparison, between, expression); a filtered header shows a funnel glyph; the caption reads `<shown> of <n> rows` |
+| Frozen | The first `frozen` columns (0–3) are sticky |
+| Resize | A 4 px handle (`role="separator"`, `aria-valuenow` in px): drag, ±8 px by arrow, ±32 px with Shift; min 48 px, max 800 px; a double click fits the header and the visible rows (at most 480 px) |
+| Reorder | Drag a header (drop line in `focus`), Alt+Shift+←/→ on a focused header, or the menu's `Move left` and `Move right` |
+| Hide | The menu's `Hide`; the toolbar's `Columns` popover lists every field with a checkbox and keyboard reorder |
+| Group | `groupBy`: group header rows with the count, the worst glyph and footer values; ←/→ collapse and expand |
+| Nested | A row's chevron (or → on the row) opens its detail, 160 px: a line chart of its series (`Chart`) or its samples (`Samples`), as tabs; a time row has no detail |
+| Footer | A per-column `footer` of `sum`, `mean`, `min`, `max`, `count`, `p95` (nearest rank) or `last`, over the filtered rows (`footerScope: 'filtered'`, default) or all rows |
+| Virtual scroll | `@tanstack/react-virtual`, 28 px rows (24 px in compact density), overscan 10; wrapped cells are measured, at most 5 lines |
+| Copy | Ctrl/Cmd+C copies the selected rows (or the focused cell) as TSV; the table menu has `Copy as TSV` and `Copy as Markdown` (`\|` escaped) for the filtered rows and visible columns |
+| Export | `Export CSV` (T22-013 `csvCell`: raw values, filtered rows, visible columns in shown order); `Export Parquet` through `POST /api/v1/export/parquet` (an Arrow IPC body of the same rows; at most 10⁶ rows and 64 MiB; Apache Arrow Go writes the file; the response is the download) |
+
+- **Selection (VIZ-042, T25-016).** A row click, or Enter, sets the selection to the row's keys (a
+  joined row's members) through the T25 host's `select` with source `{kind:'tableRow', panelId}`. It
+  also opens the Inspector with `{type:'tableRow', target: TableRowTarget}` (a new T25-002 member:
+  fields, values, units, states and labels). Shift+click or Shift+↑/↓ selects a range of rows (the
+  union of their keys, as a brush), and Ctrl/Cmd+click toggles one row. Esc follows T25-007.
+- **Matching rows.** Rows that match the page selection get the `selection` background and a 2 px
+  leading `focus` bar. The others are not dimmed, so the text stays readable. A time row selects its
+  interval [t, t + step) with no keys.
+- **Grid keyboard (T08).** `role="grid"`; `aria-rowcount` and `aria-colcount` count every row and
+  column. Arrows move the cell focus; Home/End go to the row's ends and Ctrl+Home/End to the grid's;
+  PageUp/PageDown move a page. Enter on a header opens its menu.
+- **Universal interactions (T22-011).** `Shift+T` is accepted with the tooltip `This panel is its
+  own table`. A line panel's crosshair highlights the matching time row (time mode), else n/a `A
+  table has no time axis`.
+
+#### 4.7.5 The GPU text grid above 10 000 rows (VIZ-043)
+
+#### T22-027 — The GPU grid
+**MUST** — Above 10 000 rows the table MUST draw as below, keeping T22-026, with no main-thread task
+over 16 ms for a sort or filter.
+
+
+When the model has more than 10 000 rows (after transforms, before filters), the body becomes one
+`tableGrid` frame; the header row stays the DOM component, so sort, filter, resize and reorder are
+identical. The engine draws M8 MSDF text (T02-006), M3 backgrounds, selection, tracks and gauges, M1
+sparklines and M9 glyphs; Canvas 2D draws the same visible rows as the fallback. Rows live in
+`vis/table/table.worker.ts` as the model's typed arrays; sort, filter and group run there and return
+`order` (a transferred `Uint32Array`). The frame holds pages of 256 rows; scrolling is a camera
+translation, pages within ±2 of the view are requested ahead, and a missing page draws `skeleton`
+rows (no spinner, T02-007). An offscreen `role="grid"` mirror holds the visible rows and the active
+one (`aria-rowcount` N + 1, `aria-activedescendant`), as the bar chart's mirror listbox
+([ADR-0029](../adr/0029-bar-chart-keys-and-brush.md)). At most 10⁶ rows, then `capMarks` (T22-006)
+and the meter `showing 1 000 000 of N rows`.
+
+#### 4.7.6 Bar gauge
+
+#### T22-028 — Bar gauge rows and scale
+**MUST** — A `bargauge` panel draws one row per mark (`categoryRows`, T22-005, reducer, sort; `sort`
+also takes `worst`: the worst state first, then the value descending). All rows share the scale
+[min, max] = `resolveBounds(min, max, auto)` (§6.1). The auto minimum is 0, or the least value when it
+is negative. The auto maximum is `niceMax(values, steps, unit)`: 100 for `percent`, 1 for
+`percentUnit`, otherwise the smallest 1, 2 or 5 × 10^k that is at least 1.1 × the largest finite
+\|value\| or threshold step, and 1 when that is 0. #165 reuses `niceMax` (`client/src/vis/scale.ts`).
+
+#### T22-029 — Bar gauge layout and virtualisation
+**MUST** — Horizontal (default): the name on the left in at most 40 % of the width, middle-fitted
+(T22-004); the track; the value on the right in tabular digits. Rows are at least 24 px (20 px in
+compact density) and scroll on the engine camera, as in §4.7.5. Up to 2 000 rows are virtualised; above
+2 000, `capMarks` keeps min, max and the worst (T22-006). Vertical: columns at least 24 px wide,
+capped by the extent with `capMarks`. Each threshold step is a 1 px tick on the track.
+
+#### T22-030 — Bar gauge modes
+**MUST** — `basic`: the fill is the state colour with thresholds, else the series colour (T22-004).
+`gradient`: the fill ramps through the threshold steps' colours from the scale start to the value (a
+value-axis ramp, T22-001); without thresholds, the series colour from 70 % to full alpha.
+`lcd`: segments of 4 px with 2 px gaps; a lit segment takes the state of its own scale position, and an
+unlit one is the `track` colour. The **track** (`track: true`, default) is the unfilled remainder up
+to max, in `surface-2`. It shows the headroom. Every non-OK row also draws its glyph before the value
+(T22-023). Forced colours draw plain fills, glyphs and a `CanvasText` outline on the track.
+
+The bar gauge's interactions are the bar chart's (T22-007 to T22-011, the mirror listbox,
+[ADR-0029](../adr/0029-bar-chart-keys-and-brush.md)). The table view and CSV have the columns
+`name, value, min, max, state, drawn`.
+
+#### 4.7.7 Marks and 3D forms (T22-021, T22-022)
+
+| Kind | 2D marks (#69) | 3D form | X | Y (up) | Z | 3D budget, LOD |
+|---|---|---|---|---|---|---|
+| table (DOM) | `tableCells`: M1, M3, M4 | Column field: an M11 box per (row, numeric column) | the visible numeric columns as lanes, each with its own scale label | the value on its column's [min, max] | the rows in view order | 500 rows × 16 columns; past that the first 500 rows of the view, with the meter `showing 500 of N rows in 3D` |
+| table (grid) | `tableGrid`: M8, M3, M1, M9 | as above | | | | as above |
+| bargauge | M3, M8, M9 | Bar gauge columns: an M11 box per row on a ⌈√n⌉ floor grid in sort order (row-major), with a translucent track box up to max | grid column | the value on the shared scale | grid row | 2 000 boxes |
+
+- **Table row in 3D.** Enter or a double click on a row flies to it (a camera transition of at most
+  250 ms) and replaces its boxes with its **series ribbon**: an M2 ribbon along X = time at that row's
+  Z, with height = value on the first numeric column's scale. A row without a series (a time row, a
+  scalar) has no ribbon. Esc closes the ribbon.
+- **The morph** (T22-022): the boxes rise out of their 2D cells or bars; for the bar gauge, each bar
+  slides to its grid cell as it rises.
+- **2D dimming in 3D.** Under the shared selection, the unmatched boxes dim to `dimmed` (T22-008).
+
+#### 4.7.8 Board spec: the table version
+
+The **table version** is the next free board spec version ([T24](T24-geo-schematic-and-widget-panels.md)
+§5.0). It is an identity upcast from the version before it. The kind enum gains `table` and
+`bargauge`. An older server refuses the kinds with `board.vis.kind.invalid`, which the client shows as
+"This server does not support table panels yet".
+
+| Key | Values | Default | Kinds |
+|---|---|---|---|
+| rows | `series`\|`time` | `series` | table |
+| reducers | 1–7 distinct `Reducer`s | `['last']` | table |
+| labels | `columns`\|`name` (table only; other kinds keep their values) | `columns` | table |
+| joinBy | 1–8 distinct `FILTER_LABEL` keys | absent | table |
+| columns | ≤ 256 `{field, width?, hidden?, cell?, align?, wrap?, footer?}`: `field` 1–256 code points, unique; `width` 48–800; `align` `auto`\|`left`\|`right`\|`center`; `footer` a footer calc | absent | table |
+| sort | table: ≤ 3 `{field, dir}`; bargauge: `Sort` or `worst` | none; `valueDesc` | table, bargauge |
+| filters | ≤ 32 `ColumnFilter`s | absent | table |
+| footerScope | `filtered`\|`all` | `filtered` | table |
+| frozen | integer 0–3 | 0 | table |
+| groupBy | a field id | absent | table |
+| reducer, categoryBy, orientation, min, max | as §6.1 | as §6.1 | bargauge |
+| mode | `basic`\|`gradient`\|`lcd` (bargauge's values) | `gradient` | bargauge |
+| track | bool | true | bargauge |
+
+The keys are validated in TS `checkBoardSpec` and Go `internal/spec` from the shared fixtures
+(`v‹N›-table.json`, `table-` rows of `invalid.json`), in `OPTION_ORDER` after `queryType`. `cell` is
+validated against the §4.7.3 union (`board.options.columns.invalid` at the entry); a T28 override
+(T28-001, T28-002) MAY set the same `cell`, and T28-001's precedence puts it above the column entry,
+which is above the inferred type. The table's `sort`
+object form and the bar gauge's `mode` take per-kind value tables, as `statOrientation` does.
+
+#### 4.7.9 The panel editor
+
+Both kinds get an options field (like `BarchartOptionsField`), in a card of the editor's side column.
+- **Table:** `Rows` (segmented: Series, Time); `Reducers` (a multi-select, shown for range results);
+  `Labels` (Columns, Name); `Join by` (a label multi-select from the preview's labels, shown with two
+  or more refs); `Columns` (a list with a visibility checkbox, a drag handle with Alt+↑/↓, a `Cell`
+  select with the type's own sub-options in an inline disclosure, and `Width`); `Frozen` (0–3);
+  `Group by`; `Footer scope`.
+- **Bar gauge:** `Mode` (Basic, Gradient, LCD); `Orientation`; `Sort` (with `Worst first`);
+  `Min`/`Max` with the T22 §6.1 errors; `Track`.
+
+Quality bar: dense 28 px controls, 4–6 px control radii, 8 px cards, tokens only (`ci:token-lint`);
+dark and light themes; forced colours with system colours and a `Highlight` focus ring; every control
+labelled and keyboard-operable with visible focus; the preview redraws on each change; reorder
+animates for 120 ms, cut under reduced motion; a cell type that needs thresholds says so inline.
+
+#### 4.7.10 Performance budget
+
+| Case | Target | Gate |
+|---|---|---|
+| DOM table 10 000 × 20, first paint after the model | ≤ 150 ms; no long task > 50 ms while scrolling end to end | `bench:table-dom` (PR, report until the lab) |
+| Sort or filter at 2 000 rows (main) / 10 000 rows (worker) | ≤ 16 ms on main / ≤ 50 ms to the new order | `unit:table-view-perf`, `bench:table-dom` |
+| `tableCells` 60 visible rows × 3 chart columns | ≤ 4 ms per frame (engine), p95 ≤ 8 ms (Canvas 2D) | `bench:frame-gallery`, `bench:frame-interim-categories` |
+| GPU grid 10⁶ rows, scroll end to end | median 60 fps, p99 ≥ 45 fps on (b); sort ≤ 1 s with no main-thread task over 16 ms | `bench:table-grid-1e6` (lab, merge) |
+| Bar gauge 2 000 rows, scroll | median 60 fps, p99 ≥ 45 fps on (b) | `bench:frame-gallery` |
+| Morph to 3D: 500 × 16 table boxes, 2 000 gauge boxes | T27-012 (≤ 300 ms, ≥ 55 fps p50, no upload during the morph); orbit median 60 fps on (b) | `bench:morph-3d` (lab, merge) |
+| Parquet export of 10⁶ rows | ≤ 3 s at the BFF; ≤ 64 MiB body | `itest:export-parquet` |
+
+#### 4.7.11 Tests
+
+| Gate | Expected |
+|---|---|
+| `unit:table-model` | Instant `{instance, job}` × 3 → 3 rows, columns `instance`, `job`, `Value`; range with `reducers` [last, max] → `Last`, `Max`; `rows: 'time'` with 2 series over 4 steps → 4 rows, `Time` and 2 columns; refs A (3 instances) and B (2 of them) with `joinBy` [instance] → 3 rows with B's empty cell blank; without `joinBy`, 5 rows with `Query`; a join conflict counted; `labels: 'name'` → one `Series` column; keys as §4.7.2 |
+| `unit:table-view` | Multi-sort (job asc, Value desc), stable and nulls last; `contains` (case, NFC), `regex` (invalid → error), `cmp`, `between`, `expr` `Value > 5 and not job = "api"`; issues only; `groupBy` ordered worst first |
+| `unit:table-view-perf` | 2 000 rows sort on main ≤ 16 ms; a 10 000-row view goes through the worker |
+| `unit:table-cells` | Each §4.7.3 type: formats, `colorText` glyph, `colorBackground` row mode, gauge modes, `delta` 3.4σ, a `link` with `${instance}` encoded and a `javascript:` URL refused, an image blocked by policy, Markdown sanitised (a `<script>` dropped) |
+| `unit:table-keys` | Arrows, Home/End, Ctrl+Home/End, PageUp/PageDown, Enter (pick), Shift+↓ (range), Ctrl+click; header Enter opens the menu; the resize separator ±8/±32 px; Alt+Shift+→ moves a column |
+| `unit:board-spec-table` | The table version's fixtures round-trip with the same hash in TS and Go; each `table-` invalid row (a duplicate `field`, width 40, 4 sorts, `frozen` 4, a bad `cell`, `mode: lcd` on barchart); the previous version upcasts unchanged |
+| `unit:bargauge-plan` | `niceMax`: 87 % → 100, 0.4 `percentUnit` → 1, 3.2 → 5, 0 → 1; `sort: 'worst'`; 2 500 rows → `capMarks` keeps min, max and the failing; the lcd segment states at watch 80 and failing 90 |
+| `unit:issue-chip` | T22-023: counts over pre-cap rows, worst first, zeros left out; the click focuses the first failing row; no thresholds → no chip |
+| `golden:gallery` + `golden:interim-gallery` `table-cells`, `bargauge-lcd`, `bargauge-gradient`, `table-grid-1e6` (also greyscale) | T1 = T2 = Canvas 2D within T05-005; in greyscale, states differ by glyph |
+| `golden:3d-forms` `table-3d`, `bargauge-3d` | T1 = T2; the occlusion check of VIZ-086 between two poses; non-OK boxes lit with glyphs, OK ones fogged |
+| `e2e:table-panel` | A board table on the join fixture: sort, filter, resize, reorder, hide and save → reload keeps them; `Copy as TSV` equals the filtered rows; `Export CSV` has only the filtered rows (VIZ-041); a row click highlights the matching line series in a second panel and opens the Inspector with its labels (VIZ-042) |
+| `e2e:table-grid` | 10⁶ synthetic rows: End reaches row 1 000 000; sorting by `Value` keeps the main thread free of tasks over 16 ms (probe) |
+| `e2e:bargauge-panel` | 300 hosts with 3 failing: the chip `■ 3 failing`, its click focuses the first failing row; `Show issues only` leaves 3; clicking a row sets `f=host=…` |
+| `e2e:morph-3d` | T27-012's checks on a table and a bar gauge, with the same selection after the round trip |
+| `itest:export-parquet` | 10 000 rows round-trip through the route; 64 MiB + 1 B → 413 |
+| `bench:table-dom`, `bench:table-grid-1e6`, `bench:morph-3d` | §4.7.10 |
+
+#### 4.7.12 Implementation issues (build order)
+
+| # | Issue | Depends | Covers |
+|---|---|---|---|
+| B1 (#413) | Table model, transforms, view and worker | — | VIZ-100; §4.7.2; `unit:table-model`, `unit:table-view`, `unit:table-view-perf` |
+| B2 (#414) | Table panel (DOM): text cells, sort, filter, resize, reorder, hide, frozen, row selection and the `tableRow` target, the issue chip, the table version, the editor | B1, #164 | VIZ-041 (part), VIZ-042, VIZ-102, T22-023; `unit:table-keys`, `unit:board-spec-table`, `unit:issue-chip`, `e2e:table-panel` |
+| B3 (#415) | Bar gauge panel on the engine with the Canvas 2D fallback | B1, #69 (M3, M8) | VIZ-101, T22-021, T22-028 to T22-030; `unit:bargauge-plan`, `e2e:bargauge-panel`, its goldens |
+| B4 (#416) | Table chart cells on the `tableCells` frame (gauge, sparkline, mini-heatmap, coloured text and background, state, delta) | B2, B3 | VIZ-040 (part); `unit:table-cells`, `table-cells` golden |
+| B5 (#417) | Table rich cells: JSON, tags, Markdown, image, link, action, entity, pivots | B2 | VIZ-040 (rest) |
+| B6 (#418) | Table groups, row detail, footer, wrap, copy as TSV and Markdown, Parquet export | B2 | VIZ-041 (rest); `itest:export-parquet` |
+| B7 (#419) | GPU text grid above 10 000 rows | B4, #69 | VIZ-043; `e2e:table-grid`, `bench:table-grid-1e6` |
+| B8 (#420) | 3D forms and morph for the table and bar gauge | B3, B4, #94 | VIZ-031, VIZ-086, T22-022; `golden:3d-forms`, `e2e:morph-3d`, `bench:morph-3d` |
+
+Each issue also ships its gallery pages, a `docs/client/panels.md` section (and `docs/user/boards.md`
+for B2, B3 and B8) and its [T05](T05-testing-and-performance.md) §7.1 rows.
 
 ## 5. Interfaces
 
@@ -497,7 +850,8 @@ Validated options, plain-text labels (T02-019), `f=` filters, no storage.
 
 ## 11. Rollout
 
-Four implementation issues, filed in this order:
+The table and bar gauge (#155) are filed in the order of §4.7.12. #151's four implementation issues,
+filed in this order:
 
 - **I1 — Bar chart, frames, filters, selection, table view.** 2D now; depends on #164. Covers VIZ-037, -065 r11, -003, -005, -027, -066, -068 (facts); rules T22-002, -003, -005…-008, -010, -011, -013, -014. Writes the seam ADR (`categories`, `barchart`, `mark`, `pick`, interim coverage, "every engine implements T22 kinds before replacing `engine/index.ts`") and board spec v3.
 - **I2 — Stat tiles, modes, baseline delta.** 2D now; depends on I1. Covers VIZ-095, -057; rules T22-004, -012, -014. Writes the seam ADR (`stats`).
@@ -542,3 +896,4 @@ None.
 | 1.16-rc | 2026-11-29 | #204 (multiple queries per panel): §6.6 board spec v15, the multi-query version (`queries` A–D beside `query`, `PanelQueryRef`, the rules and keys, identity upcast from v14, the old-server text); §3 SRF-030 row (board panels) with gates `unit:board-spec-queries`, `unit:expr-expand-line-comment`, `unit:panel-merge`, `itest:planner-expressions`, `e2e:board-two-queries`; the run, key and naming rules of a multi-query panel |
 | 1.17-rc | 2026-11-29 | #193 (T25 I3; numbered after #204's 1.16-rc): §4.3 the label chip is T25's enabled Label filter chip (`e2e:bars-inspect` asserts `f=version=2.31`); T22-007's I1 interim: #193 makes Explore apply `f=`, board panels still do not |
 | 1.18-rc | 2026-11-29 | #159: §4.2's 3D column points to #404 (VIZ-031 and VIZ-086 amended by owner decision D16: every metrics chart morphs between 2D and 3D) |
+| 1.19-rc | 2026-11-29 | #155: §4.7 the table and bar gauge: T22-021 GPU first (`ENGINE_KINDS`), T22-022 the 3D form and morph and T22-023 problems stand out (owner decision D16; the morph by T27-011 and T27-012; VIZ-102), for every later metrics kind; T22-024 to T22-027 the table (model and transforms, cell types, interactions, the GPU grid), T22-028 to T22-030 the bar gauge; the table version; §3 rows; §11 issues B1 to B8 |

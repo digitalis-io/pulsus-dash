@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.15-rc · 2026-11-29 |
+| **Version** | 1.16-rc · 2026-11-29 |
 | **Requirement area** | `VIZ` |
 | **Source draft** | plans/05-visualisation-catalogue.md (not tracked) |
 | **Depends on** | [03 Interaction model](03-interaction-model.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [04 Surfaces](04-surfaces.md) · [07 Alerting](07-alerting.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -692,6 +692,8 @@ the rule in the table holds. Each has a 2D equivalent on `T` and a table view on
 | **3D columns** | Two categorical dimensions × a value (e.g. region × tier × error rate) | 100 × 100 | 3D variant of the Segments matrix; 2D stays the Segments default (VIZ-080) | M-UI5 |
 | **3D scatter** | Three numeric attributes per entity (e.g. CPU × memory × p99) | 10⁵ points | Size / colour as 4th and 5th channels; log axes (VIZ-083) | M-UI5 |
 | **Imported 3D models** | Data-centre and rack geometry for the physical-layout variant | — | glTF, geometry only (VIZ-084) | M-UI6 |
+| **Table column field** | A table's numeric columns × its rows (hosts × CPU, memory, errors) | 500 rows × 16 columns | Boxes on a floor of column lanes × rows, height = the value on its column's own scale; a row opens into its series ribbon ([T22](../technical/T22-value-categorical-and-table-panels.md) §4.7) | M-UI5 |
+| **Bar gauge columns** | Many values against one scale | 2 000 columns | One box per row on a square floor grid, height = value, a translucent track to the scale maximum (T22 §4.7) | M-UI5 |
 | **3D flame** | Profile hot spots | 10⁵ frames | X share, Z depth, Y self; top = icicle (VIZ-105) | M-UI3 |
 
 Mockup: [25-fleet-line-stack-3d](../mockups/25-fleet-line-stack-3d.svg).
@@ -948,6 +950,31 @@ MUST show its value without a delta and say why in its tooltip.
 then it shows `▲ 20 %` and the tooltip says `100/s 1 d ago`; and given a shifted value of 0, then no
 delta is shown and the tooltip says `No baseline: 0 1 d ago`.
 
+#### VIZ-101 — Bar gauge modes and headroom
+**MUST** · M-UI5 · NOC, SRE, Platform, Business
+
+The bar gauge MUST draw one row per reduced series on one shared scale, in basic, gradient or
+LCD-segment mode, coloured by threshold state with its glyph, with the unfilled track showing the
+headroom to the scale maximum, and MUST scroll 2 000 rows. Each row is a filter and a selection source
+as a bar is (VIZ-037, VIZ-042).
+
+*Acceptance:* Given 2 000 disk-usage series in percent with thresholds watch 80 and failing 90, when
+the bar gauge renders in LCD mode, then the scale is 0–100 %, a 95 % row's lit segments past 90 are in
+the failing colour with the failing glyph on the row, every row is reachable by scroll and keyboard,
+and clicking a row sets the filter of its label.
+
+#### VIZ-102 — Problems stand out
+**MUST** · M-UI2 · NOC, SRE, Platform
+
+Every metrics vis with thresholds or states MUST make breaches visible at a glance: non-OK marks keep
+state colour and glyph and are never removed by LOD; the viewport header shows a count of marks per
+non-OK state that moves focus to the first worst mark; tables and bar gauges offer "Show issues only";
+and in 3D, non-OK marks stay fully lit with their glyph while OK marks recede into the depth fog.
+
+*Acceptance:* Given a bar gauge of 300 hosts with 3 failing and 1 degraded, then the header reads
+`■ 3 failing · ◉ 1 degraded` and activating it focuses the first failing row; "Show issues only"
+leaves 4 rows; and in 3D the 4 columns keep full light and glyphs while the others are fogged.
+
 ## 6. Tables
 
 The table is a first-class vis, not an afterthought. In practice it is the most-used panel type in
@@ -995,6 +1022,21 @@ viewport highlights it, exactly as clicking a chart mark does.
 
 *Acceptance:* Given a table of pods next to a small-multiples viewport, when the user clicks a row,
 then the matching tile is highlighted and the Inspector shows that pod.
+
+#### VIZ-100 — Tables from query results
+**MUST** · M-UI5 · Engineer, SRE, Platform, Business
+
+A table MUST turn PromQL and LogQL instant and range results into rows without a hand-written
+transformation: one row per series with each label as a column and the value, or the reduced values
+(last, mean, max…) of a range; one row per timestamp with a column per series; and the rows of two to
+four queries joined by chosen labels. It MUST render as DOM up to 10 000 rows, with its chart cells
+drawn by the GPU engine, and keep its interactions under the budgets of
+[T22](../technical/T22-value-categorical-and-table-panels.md) §4.7.
+
+*Acceptance:* Given `sum by (instance, job) (rate(errors[5m]))` and `up` as queries A and B joined by
+`instance`, when the table renders, then each instance is one row with `instance`, `job`, `Last #A`
+and `Last #B` columns, an instance missing from B has an empty `Last #B`; and given a 10 000-row
+result, sorting by a column takes at most 50 ms and scrolling has no long task over 50 ms.
 
 #### VIZ-043 — GPU text grid above 10k rows
 **MUST** · M-UI5 · Engineer, Platform
@@ -1582,6 +1624,9 @@ board.
 | VIZ-041 | Table interactions | MUST | M-UI5 |
 | VIZ-042 | Rows are selection sources | MUST | M-UI1 |
 | VIZ-043 | GPU text grid above 10k rows | MUST | M-UI5 |
+| VIZ-100 | Tables from query results | MUST | M-UI5 |
+| VIZ-101 | Bar gauge modes and headroom | MUST | M-UI5 |
+| VIZ-102 | Problems stand out | MUST | M-UI2 |
 | VIZ-044 | Geospatial layers | MUST | M-UI3 |
 | VIZ-045 | Location sources | MUST | M-UI3 |
 | VIZ-046 | Own basemap renderer, offline basemap | MUST | M-UI3 |
@@ -1661,6 +1706,7 @@ board.
 | 1.13-rc | 2026-11-27 | #173 Part 3b: VIZ-065 row 11 staging (Explore only; board `auto` panels keep the pre-bars set until `legacyAuto` covers rows 8 and 11, T24-099) |
 | 1.14-rc | 2026-11-29 | #159 ([T27](../technical/T27-time-series-style-axes-and-overlays.md)): VIZ-145 to VIZ-149 (problems stand out, every style on every renderer, every style morphs into 3D, board cursor sync, the style editor); VIZ-031 and VIZ-086 amended by owner decision D16 (every metrics chart on the GPU with a 2D↔3D morph) |
 | 1.15-rc | 2026-11-29 | #158 ([T28](../technical/T28-field-configuration-and-import.md)): VIZ-140 to VIZ-144 (field defaults and overrides, value and range mappings, field-level import, data links, the field editor); Table 5-10 value mappings and overrides move from M-UI5 to M-UI1 (metrics dashboards first) |
+| 1.16-rc | 2026-11-29 | #155 ([T22](../technical/T22-value-categorical-and-table-panels.md) §4.7): VIZ-100 (tables from query results), VIZ-101 (bar gauge), VIZ-102 (problems stand out); Table 5-4a rows Table column field and Bar gauge columns (T22 §4.7) |
 
 ## Resolved during formalisation
 

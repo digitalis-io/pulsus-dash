@@ -251,7 +251,7 @@ any 8×8 block inside a text region exceeds 0.25. Goldens MUST change only in a 
 | `bench:frame-line-1e8` | M1 polyline + GPU decimation | pan/zoom loop | 10⁸ points held, 1 000 series |
 | `bench:frame-style-stack` | M2 stacked areas + M1 + threshold areas, regions and ranged events ([T27](T27-time-series-style-axes-and-overlays.md) §7, #159) | pan/zoom loop on T1 and T2 | 200 series × 10k, percent, 2 groups; stack build ≤ 8 ms in the worker; 8 areas, 8 regions, 64 events in ≤ 2 extra draws |
 | `bench:field-resolve` | the field resolver and mappings ([T28](T28-field-configuration-and-import.md) §7, #158) | resolve on every run; a table page of mappings | 1 000 fields × 32 overrides ≤ 2 ms main thread; 10⁵ mapped cells ≤ 4 ms in the table worker |
-| `bench:morph-3d` | the 2D↔3D morph of every [T27](T27-time-series-style-axes-and-overlays.md) §4.3 form (T27-012) | `T` in and out | 2 000 lanes: ≤ 300 ms, ≥ 55 fps p50, no buffer upload during the morph; reduced motion: one frame |
+| `bench:morph-3d` | the 2D↔3D morph of every [T27](T27-time-series-style-axes-and-overlays.md) §4.3 form (T27-012), and from #155 of every [T22](T22-value-categorical-and-table-panels.md) 3D form at its own 3D budget (T22-022) | `T` in and out | 2 000 lanes: ≤ 300 ms, ≥ 55 fps p50, no buffer upload during the morph; reduced motion: one frame |
 | `bench:frame-series-1e4` | M2 band + M1 outliers | pan/zoom loop | 10⁴ series |
 | `bench:frame-scatter-1e7` | M4 point (T1) / M10 density; M4 sprites (T2 leg) | brush + zoom | 10⁷ held; T2 sprites at 2–3 × 10⁶ visible |
 | `bench:globe-sites-arcs` | M11 globe mesh + M5 extruded sites + M6 great-circle arcs with particles | 10 s orbit, then dive to a region | 500 sites, 5 000 arcs; 60 fps median on (a), 45 fps p99 on (b) ([EST-073](../product/15-estate-navigation.md#est-073--globe-at-scale)) |
@@ -1085,7 +1085,7 @@ the merge train), nightly (release blocker).
 |---|---|
 | `e2e:shim-fuzz` | From #68, on engine canvases: 10⁴ random DOM events decoded identically by the engine, in order, loss only as counted overflow. #68 Part C2a1 (until #94 writes raw input records): the adapter's records decoded identically, in the probe build (`make e2e-build-probe`, project `probe` on lavapipe; the probe engine logs what it decodes): two probe frames with `line-50` data take 10⁴ seeded ops (resize, time window, spec; batches of 1–2 000, the first before the frames are created); the worker's log equals the adapter's (length, order, fields), records coalesced, `overflow` 0 (from #68 C2b, only Selects dropped by the per-frame cap, each counted), both frames settled with the last window and the last size drawn; a rollover case (the counters from 0xFFFF_F000 cross 2³², the head advanced by exactly the bytes published) and a wake case (one record wakes an idle worker, settled within 1 s). #68 Part C2a2: the 10⁴-op run adds DOM events at random (seed 68) on both frames' canvases (wheels with deltaX/Y ±600, modes 0–2 and Shift/Ctrl/Meta; pointer down, move, up and cancel with buttons 0–2; double clicks) through the main-thread camera controller ([ADR-0030](../adr/0030-engine-camera-controller-on-main.md)); the gestures end before the final ops, and each frame's last summary shows its last published Camera's view. #68 Part C2b: the DOM events add hover moves, clicks and arrow keys, so the logs carry Overlay and Select records (fields compared too); `INPUT_BAD` 0, and every Select the ring took is published or counted in `INPUT_OVERFLOW` |
 | `e2e:board-cursor-sync` | [T27](T27-time-series-style-axes-and-overlays.md) T27-008: four panels (line, bars, heatmap, state timeline): a hover shows the crosshair in the other three in the next frame; `tooltip` opens them; `off` draws none; pointer leave and Esc clear |
-| `e2e:morph-3d` | [T27](T27-time-series-style-axes-and-overlays.md) T27-012: `T` morphs in and out, `T` mid-morph reverses, reduced motion cuts, the URL reopens in 3D, Canvas 2D shows the disabled button |
+| `e2e:morph-3d` | [T27](T27-time-series-style-axes-and-overlays.md) T27-012 (and from #155 every [T22](T22-value-categorical-and-table-panels.md) kind, T22-022, keeping the selection): `T` morphs in and out, `T` mid-morph reverses, reduced motion cuts, the URL reopens in 3D, Canvas 2D shows the disabled button |
 | `e2e:panel-style-editor` | [T27](T27-time-series-style-axes-and-overlays.md) §4.4: keyboard only, a preset then 100 %, Log 10 and threshold areas; the preview and the saved spec match |
 | `e2e:panel-fields-editor` | [T28](T28-field-configuration-and-import.md) §4.2: keyboard only, an override by regex with unit and colour, the live match count, `Alt+↑` reorder; the preview and saved spec match |
 | `e2e:panel-data-links` | [T28](T28-field-configuration-and-import.md) T28-007: a pinned tooltip offers the field link with encoded labels; a refused scheme is not offered |
@@ -1368,6 +1368,21 @@ The existing gates `bench:rooms-long-tasks` (the "histogram 2·10⁶ values" sce
 | `e2e:selection-keys` | T22-008, T25-006: a bar and a line panel's legend Select share one selection by key; the Inspector's series key and the table row key | PR |
 | `e2e:categorical-table-view` | T22-013, VIZ-066: `bars_many` at a 588–602 px plot: the cap of 42, the table's rows, End, Export CSV (250 rows, 208 not drawn, NaN empty) | PR |
 | `bench:frame-interim-categories` | VIZ-004: the 200-bar `barchart-cap` over 50 theme changes; p50 and p95 reported, no threshold | PR (report) |
+| `unit:table-model` | T22-024, VIZ-100 (#155): series, reducer and time rows; joins by label with blank cells and conflicts; `Query` rows; `labels: 'name'`; row keys | PR |
+| `unit:table-view` | T22-024, T22-026: stable multi-sort with nulls last; contains, regex, comparison, between and expression filters; issues only; groups worst first | PR |
+| `unit:table-view-perf` | T22-024: 2 000-row sort on main ≤ 16 ms; larger views go through the worker | PR |
+| `unit:table-cells` | T22-025, VIZ-040: every cell type; refused `javascript:` links; images blocked by policy; Markdown sanitised; the delta's σ | PR |
+| `unit:table-keys` | T22-026: grid keys, row pick and range, header menu, resize separator, column move | PR |
+| `unit:board-spec-table` | §4.7.8: the table version's fixtures in TS and Go with the same hash; the `table-` invalid rows; the previous version upcasts unchanged | PR |
+| `unit:bargauge-plan` | T22-028 to T22-030, VIZ-101: `niceMax`, `worst` sort, the cap past 2 000, LCD segment states | PR |
+| `unit:issue-chip` | T22-023, VIZ-102: counts over pre-cap marks, worst first, focus on the first worst mark; none without thresholds | PR |
+| `golden:3d-forms` | T22-022, VIZ-031, VIZ-086 (#155 and later parts): each kind's 3D page on T1 = T2, the occlusion check between two poses, non-OK marks lit with glyphs and OK marks fogged | merge |
+| `e2e:table-panel` | VIZ-041, VIZ-042: sort, filter, resize, reorder and hide survive a save; copy and CSV export only the filtered rows; a row selects across panels and opens the Inspector | PR |
+| `e2e:table-grid` | VIZ-043: 10⁶ rows reach the end; a sort leaves no main-thread task over 16 ms | PR |
+| `e2e:bargauge-panel` | VIZ-101, VIZ-102: the issue chip and its focus, `Show issues only`, a row click sets the filter | PR |
+| `itest:export-parquet` | T22-026: 10 000 rows round-trip; a body over 64 MiB → 413 | PR |
+| `bench:table-dom` | T22 §4.7.10: 10 000 × 20 first paint ≤ 150 ms, no long task over 50 ms while scrolling, a worker sort ≤ 50 ms | PR (report until the lab) |
+| `bench:table-grid-1e6` | VIZ-043: 10⁶-row scroll median 60 fps, p99 ≥ 45 fps on (b); sort ≤ 1 s | merge (lab) |
 
 `unit:board-spec` covers board spec v3 (#173 Part 1): `v3-full.json` round-trips with the same
 canonical SHA-256 on both sides, the `options-*` rows of `invalid.json` match on both, and the
