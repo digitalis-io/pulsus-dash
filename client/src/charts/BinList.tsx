@@ -1,5 +1,5 @@
 /**
- * A histogram's mirror listbox (ADR-0043, T21-015; the bar chart's `BarList` pattern, ADR-0029):
+ * A histogram's mirror listbox (ADR-0045, T21-015; the bar chart's `BarList` pattern, ADR-0029):
  * visually hidden, one option per bin in value order with its range and count ("1 – 4: 4 values,
  * 66.7 %"; "empty bin" at 0). It is the frame's key target: the engine moves the focus outline on
  * its keys (←/→ bins, ↑/↓ drawn groups, Home/End, Shift+←/→ the brush, Enter/Space), and

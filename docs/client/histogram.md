@@ -5,7 +5,7 @@ or log value axis, optionally grouped by a label, stacked or overlaid, with a CD
 on a 0–100 % right axis. It has no time axis: the board window only scopes the query. It
 implements [T21](../../designs/technical/T21-time-and-distribution-panels.md) T21-012 to T21-016
 (VIZ-090, VIZ-028, VIZ-003, VIZ-005, VIZ-066, VIZ-067, PRF-005) and the seam decision
-[ADR-0043](../../designs/adr/0043-histogram-seam.md). The pure transforms (bins, groups, hit
+[ADR-0045](../../designs/adr/0045-histogram-seam.md). The pure transforms (bins, groups, hit
 regions, worker) are in [Charts: Histogram transforms](charts.md#histogram-transforms-208-part-1).
 
 ## Where the code is

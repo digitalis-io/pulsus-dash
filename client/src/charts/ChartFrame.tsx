@@ -138,7 +138,7 @@ export interface ChartFrameProps {
   /** Barchart: a click on a bar or on no bar, or a brush (ADR-0028, ADR-0029). */
   readonly onPick?: (e: PickEvent, returnFocus: HTMLElement | null) => void;
   /**
-   * Histogram (ADR-0043): a click on a bin or on no bin, Enter or Space on a bin, or a value brush
+   * Histogram (ADR-0045): a click on a bin or on no bin, Enter or Space on a bin, or a value brush
    * (an `xRange` item), with the bin listbox as the focus to return to. Absent: ignored.
    */
   readonly onBinSelect?: (e: SelectEvent, returnFocus: HTMLElement | null) => void;
@@ -396,7 +396,7 @@ export function ChartFrame({
   const isBar = spec.kind === 'barchart';
   // A geomap's host div is its plot surface and key target (T24 §5.14): no crosshair or label targets.
   const isGeo = surface === 'geo';
-  // A histogram has no time axis: its bins are its key target's options (ADR-0043).
+  // A histogram has no time axis: its bins are its key target's options (ADR-0045).
   const isHist = spec.kind === 'histogram';
   const noCrosshair = isStat || isBar || isGeo || isHist;
 

@@ -146,7 +146,7 @@ export type FrameData =
     }
   /** A geomap's validated rows over its basemap (ADR-0027, T24 §5.15). */
   | { readonly kind: 'geo'; readonly geo: GeoFrame }
-  /** A histogram's bins, groups and contributions (T21 §5, ADR-0043). */
+  /** A histogram's bins, groups and contributions (T21 §5, ADR-0045). */
   | { readonly kind: 'histogram'; readonly histogram: HistogramFrame };
 
 /** A basemap with nothing on it: an empty geomap frame's (ADR-0027). */

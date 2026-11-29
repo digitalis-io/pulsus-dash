@@ -1,4 +1,4 @@
-/* A histogram panel's body (ADR-0043): the cell, the notices, the meter and the legend. */
+/* A histogram panel's body (ADR-0045): the cell, the notices, the meter and the legend. */
 .root {
   display: flex;
   flex-direction: column;

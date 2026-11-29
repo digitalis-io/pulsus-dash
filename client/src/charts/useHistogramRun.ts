@@ -1,5 +1,5 @@
 /**
- * A histogram panel's run (T21-016, ADR-0043): its series go to the panel's worker through
+ * A histogram panel's run (T21-016, ADR-0045): its series go to the panel's worker through
  * `runHistogram`, one run per input change; a newer run, an unmount or a new input aborts the older
  * one (its late answer is dropped), and the last result stays shown until the next one lands. Each
  * mounted chart has its own worker slot (`slot`), so a panel's body and its full screen never

@@ -1,5 +1,5 @@
 /**
- * The chart frame seam (ADR-0014 §3, amended by ADR-0019, ADR-0020, ADR-0022, ADR-0023, ADR-0025, ADR-0027, ADR-0028 and ADR-0043). Every chart is drawn by a `ChartEngine`
+ * The chart frame seam (ADR-0014 §3, amended by ADR-0019, ADR-0020, ADR-0022, ADR-0023, ADR-0025, ADR-0027, ADR-0028 and ADR-0045). Every chart is drawn by a `ChartEngine`
  * through this interface only: the interim Canvas 2D engine now, the Rust/WASM engine later (#68), which changes
  * only `engine/index.ts`. Specs and data are validated values, never code. Events report what the
  * engine saw; the application owns the Context and the URL (ADR-0014 §2).
@@ -18,7 +18,7 @@ export type {
 export type { Unit } from '../i18n/format';
 
 export type ThemeName = 'dark' | 'light';
-/** I3 adds `pie` (T22); ADR-0027 the geomap; ADR-0043 the histogram (T21 §5). */
+/** I3 adds `pie` (T22); ADR-0027 the geomap; ADR-0045 the histogram (T21 §5). */
 export type VisKind = 'line' | 'bars' | 'heatmap' | 'stat' | 'barchart' | 'geomap' | 'histogram';
 /**
  * How a frame moves to a new time window: the range morph, an instant cut, or a refresh's follow
@@ -103,14 +103,14 @@ export interface GeoMapSpec {
   readonly thresholds?: readonly ThresholdLine[];
 }
 
-/** A value range of a histogram (T21-015, ADR-0043): raw bin edges, `from < to`. */
+/** A value range of a histogram (T21-015, ADR-0045): raw bin edges, `from < to`. */
 export interface XRange {
   readonly from: number;
   readonly to: number;
 }
 
 /**
- * A histogram over raw values (T21 §5, ADR-0043): bars over value bins, stacked or overlaid by
+ * A histogram over raw values (T21 §5, ADR-0045): bars over value bins, stacked or overlaid by
  * group, with an optional CDF or ECDF on a 0–100 % right axis. It has no time axis. `ghost` and
  * `anomaly` are accepted and draw nothing (T21-015). `xRange` is the value brush's band (T21-015
  * `setXRange`, carried in the spec so the seam gains no method); absent or null = none.
@@ -220,7 +220,7 @@ export interface GeoHoverEvent {
 }
 
 /**
- * The hover of a histogram (T21-015, ADR-0043): no time (other panels draw no cursor), no rows;
+ * The hover of a histogram (T21-015, ADR-0045): no time (other panels draw no cursor), no rows;
  * `item` is the bin segment under the pointer or the keyboard focus, and (`xCss`, `yCss`) its top
  * centre.
  */
@@ -294,7 +294,7 @@ export type HoverItem =
       readonly cumulative: number | null;
     }
   /**
-   * A histogram's value brush (T21 §5 `XRangeEvent`, ADR-0043): whole bins `first` to `last`,
+   * A histogram's value brush (T21 §5 `XRangeEvent`, ADR-0045): whole bins `first` to `last`,
    * from = their first raw edge and to = their last (`from < to`). It comes as a `select` item.
    */
   | {
@@ -388,13 +388,13 @@ export interface FrameSummary {
   readonly namesHidden?: true;
   /** Barchart: no value labels were drawn (the spec's `valueLabels` is false). */
   readonly valuesHidden?: true;
-  /** Histogram: what the frame drew (ADR-0043); absent on the other kinds. */
+  /** Histogram: what the frame drew (ADR-0045); absent on the other kinds. */
   readonly histogram?: HistogramSummary;
   /** Histogram: the summary facts (T21-015); absent on the other kinds. */
   readonly facts?: SummaryFacts;
 }
 
-/** A histogram's drawn bins (ADR-0043): `valueAxis` is its count axis. */
+/** A histogram's drawn bins (ADR-0045): `valueAxis` is its count axis. */
 export interface HistogramSummary {
   /** Bins (k) and drawn groups. */
   readonly bins: number;
@@ -407,7 +407,7 @@ export interface HistogramSummary {
   readonly xRange: XRange | null;
   /** A selection dims the bars (`selectedCounts` matched); false = nothing dims. */
   readonly dimmed: boolean;
-  /** Bins of an isolated tail, cued above their bars (ADR-0043), ascending. */
+  /** Bins of an isolated tail, cued above their bars (ADR-0045), ascending. */
   readonly outliers: readonly number[];
 }
 

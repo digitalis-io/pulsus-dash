@@ -129,7 +129,7 @@ export interface LayerInput {
    * range to draw instead of the data's own; absent or null = the data's.
    */
   readonly stat?: StatShown | null;
-  /** A histogram's pattern tiles and selection counts (ADR-0043); absent or null = none. */
+  /** A histogram's pattern tiles and selection counts (ADR-0045); absent or null = none. */
   readonly histogram?: HistogramDraw | null;
 }
 

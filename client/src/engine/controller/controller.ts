@@ -625,7 +625,7 @@ export class FrameController {
   }
 
   private isBar(): boolean {
-    // A histogram's input is the frame's too (ADR-0043): no camera on a kind without time.
+    // A histogram's input is the frame's too (ADR-0045): no camera on a kind without time.
     return this.spec?.kind === 'barchart' || this.spec?.kind === 'histogram';
   }
 

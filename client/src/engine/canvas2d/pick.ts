@@ -107,7 +107,7 @@ export function hoverRows(
     }
     case 'barchart':
     case 'histogram':
-      // No time axis: a bar chart reports `mark`, a histogram `HistInput`'s hover (ADR-0043).
+      // No time axis: a bar chart reports `mark`, a histogram `HistInput`'s hover (ADR-0045).
       break;
   }
   return { tMs, rows };

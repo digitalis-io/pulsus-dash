@@ -390,7 +390,7 @@ const PanelChart = memo(function PanelChart({
 
 /**
  * A category view's session state and actions (plan #173 Part 3b §4.3); a histogram reads the same
- * toggles and origin (ADR-0043), and inspects through its own body.
+ * toggles and origin (ADR-0045), and inspects through its own body.
  */
 export interface PanelCategory {
   readonly ghost: boolean;

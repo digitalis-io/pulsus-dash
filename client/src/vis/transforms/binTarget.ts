@@ -26,7 +26,7 @@ export interface BinMembers {
   readonly groups: MemberList | null;
 }
 
-/** The Inspector target of a bin (T21 §5 `BinInspectorTarget`; ADR-0043 additions marked). */
+/** The Inspector target of a bin (T21 §5 `BinInspectorTarget`; ADR-0045 additions marked). */
 export interface BinInspectorTarget {
   readonly kind: 'bin';
   readonly panelId: string;
@@ -35,7 +35,7 @@ export interface BinInspectorTarget {
   readonly to: number;
   /** The last bin: [from, to] closed. */
   readonly closed: boolean;
-  /** ADR-0043: the range as the axis shows it ("4 – 7", or "≈ x" collapsed). */
+  /** ADR-0045: the range as the axis shows it ("4 – 7", or "≈ x" collapsed). */
   readonly range: string;
   readonly group:
     | {
@@ -46,14 +46,14 @@ export interface BinInspectorTarget {
       }
     | { readonly other: true; readonly key: 'other'; readonly name: string }
     | null;
-  /** ADR-0043: the panel's groupBy label, for "L: (no value)" on an absent group. */
+  /** ADR-0045: the panel's groupBy label, for "L: (no value)" on an absent group. */
   readonly groupBy: string | null;
   readonly count: number;
   readonly share: number;
   readonly groupShare: number;
   readonly cumulative: number | null;
   readonly countBasis: 'series' | 'samples';
-  /** ADR-0043: the bin's series keys, sorted: the selection (T21-015). */
+  /** ADR-0045: the bin's series keys, sorted: the selection (T21-015). */
   readonly keys: readonly string[];
   readonly members: MemberSection;
   readonly binId: string;

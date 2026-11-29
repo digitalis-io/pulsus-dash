@@ -1,5 +1,5 @@
 /**
- * The histogram's input (ADR-0043, T21-015), split from `Canvas2DEngine.ts` as the bar chart's
+ * The histogram's input (ADR-0045, T21-015), split from `Canvas2DEngine.ts` as the bar chart's
  * `BarInput` is. Pointer: `hover` (a `BinHoverEvent`, `tMs` null) when the segment under the pointer
  * changes, null once on leaving every segment; a left press without a modifier released within
  * `DRAG_MIN_PX` (`chart-brush-min`) selects the segment under it (`select` with the `bin` item, or

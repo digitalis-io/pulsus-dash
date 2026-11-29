@@ -41,8 +41,8 @@
 | [0037](0037-stat-graph-mode-none.md) | A stat's graph mode `none` draws the value alone, centred, with no sparkline; absent means sparkline; amends 0022 decision 4 | **Accepted** (on merge of the #297 fix) |
 | [0038](0038-page-range-store-and-scope-lease.md) | Board range data from a page-wide store of 256-step buckets under a scope epoch, `scope_seq` and a 5 min lease; the client picks a ladder step, the server validates and plans; a line frame holds its window ± 1 with `fit`; one scheduler for every board range request; amends 0021 §1, 0014 §3, 0034 §3 | **Accepted** (on merge of #304) |
 | [0039](0039-data-crossfade-on-the-seam.md) | The series `FrameData` carries `transition: 'crossfade'`; both engines fade the line over 150 ms; reduced motion cuts; amends 0014 §3 | **Accepted** (on merge of #304) |
-| [0043](0043-histogram-seam.md) | The histogram on the seam: a `histogram` spec and frame, `bin` and `xRange` select items, the value brush band in the spec; amends 0014 §3 | **Accepted** (on merge of #208) |
 | [0040](0040-service-map-api-snapshot-and-stream.md) | The service map API is a binary topology snapshot per scope plus a server-pushed change stream, with REST detail reads; no GraphQL | **Accepted** (owner, 2026-11-28) |
+| [0045](0045-histogram-seam.md) | The histogram on the seam: a `histogram` spec and frame, `bin` and `xRange` select items, the value brush band in the spec; amends 0014 §3 | **Accepted** (on merge of #208) |
 
 Format: context, decision, consequences. An ADR is immutable once Accepted. It can be changed
 only by a later ADR that supersedes it.

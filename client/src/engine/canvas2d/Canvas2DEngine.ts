@@ -34,7 +34,7 @@
  * to `BarInput` (`mark`, `pick`, the focus mark and the brush band in the overlay), and its wheel,
  * gestures, double click and context menu are ignored.
  *
- * A histogram (ADR-0043) has no camera either: its pointer and key events go to `HistInput`
+ * A histogram (ADR-0045) has no camera either: its pointer and key events go to `HistInput`
  * (`hover` with `tMs` null, `select` with a `bin` or `xRange` item, the focus outline and the brush
  * in the overlay), which also reads the page selection's counts for the layer (T21-015).
  *
@@ -283,7 +283,7 @@ class Canvas2DFrame implements ChartFrame {
   private readonly bar = new BarInput(this.emit.bind(this), () => {
     this.schedule();
   });
-  /** The histogram's `hover`, `select` and selection read (ADR-0043). */
+  /** The histogram's `hover`, `select` and selection read (ADR-0045). */
   private readonly hist = new HistInput(
     this.emit.bind(this),
     () => {
@@ -336,7 +336,7 @@ class Canvas2DFrame implements ChartFrame {
     this.dim = { canvas: scratch, ctx: scratchCtx };
     releaseScratch(this.dim);
     this.tiles = patternTiles(r.createCanvas, r.contextOf);
-    // A histogram's input goes to `HistInput` through the same hooks (ADR-0043).
+    // A histogram's input goes to `HistInput` through the same hooks (ADR-0045).
     const h = this.hist;
     const hooks: BarHooks = {
       down: (e, p) => (this.isHist() ? h.down(e, p) : this.bar.down(e, p, this.barPick())),
@@ -681,7 +681,7 @@ class Canvas2DFrame implements ChartFrame {
     this.stageModel = null;
   }
 
-  // Histogram (ADR-0043).
+  // Histogram (ADR-0045).
 
   private isHist(): boolean {
     return this.spec?.kind === 'histogram';

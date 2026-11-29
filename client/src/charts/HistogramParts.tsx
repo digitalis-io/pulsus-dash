@@ -1,5 +1,5 @@
 /**
- * A histogram's coverage meter and legend (T21-014, T21-016; ADR-0043). The meter is one line of
+ * A histogram's coverage meter and legend (T21-014, T21-016; ADR-0045). The meter is one line of
  * the T21-016 parts joined by " · " (`100 %` when complete); the `≤ 0`, `infinite` and `out of
  * range` parts are buttons that open the per-group popover ("B: 1 ≤ 0, 1 infinite", members of
  * `other (n)` suffixed "(in other (n))"), so what was left out is always one press away. The legend

@@ -1,4 +1,4 @@
-// unit:hist-frame (the Canvas 2D histogram behind the ChartFrame seam; #208 Part 2, ADR-0043,
+// unit:hist-frame (the Canvas 2D histogram behind the ChartFrame seam; #208 Part 2, ADR-0045,
 // T21-013 to T21-015; T21 §10 H5, H13, H14, H15, H16, H23): the bars and edge labels, hover with
 // `tMs` null, click and Enter select, the value brush as an `xRange` item, keys, the selection
 // read and the band.

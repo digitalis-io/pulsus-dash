@@ -1,5 +1,5 @@
 /**
- * A histogram panel's body (ADR-0043; T21-014 to T21-016): the run through the panel's worker
+ * A histogram panel's body (ADR-0045; T21-014 to T21-016): the run through the panel's worker
  * (`useHistogramRun`), the frame behind the `ChartFrame` seam, the notices, the legend, the
  * coverage meter with its per-group popover, the bin tooltip, and the table (Shift+T, with Export
  * CSV). A click, Enter or Space on a bin reads its series (`binMembers`, in 8 ms steps), selects

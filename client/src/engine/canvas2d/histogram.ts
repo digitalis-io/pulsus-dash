@@ -1,5 +1,5 @@
 /**
- * The Canvas 2D histogram (ADR-0043; T21-013 to T21-015, T21 §4.6): the interim drawing behind the
+ * The Canvas 2D histogram (ADR-0045; T21-013 to T21-015, T21 §4.6): the interim drawing behind the
  * `ChartFrame` seam, with the marks the engine port (I-F2, #209) draws in M1, M3 and M8. Bars over
  * the value bins from the pure transforms (`vis/transforms/histogram.ts`): stacked segments at a
  * 72 % fill with the group's pattern and a full top edge, or overlaid groups at a 12 % fill under a
@@ -12,7 +12,7 @@
  * strength under a 2 px `focus` step outline per group (T21-015). Bins at least 6 px wide keep a
  * 1 px gap; no radius, gradient or shadow. Forced colours draw flat full fills (`plain`).
  *
- * Outliers stand out (ADR-0043): a bar with values is never thinner than 2 px (grown upward), and
+ * Outliers stand out (ADR-0045): a bar with values is never thinner than 2 px (grown upward), and
  * the bins of an isolated tail (`outlierBins`) carry a small caret above their bars in `text`.
  *
  * The overlay pass draws the pointer's segment outline, the keyboard focus outline (2 px `focus`)

@@ -1,4 +1,4 @@
-# ADR-0043: The histogram on the seam: a `histogram` spec and frame, `bin` and `xRange` items, the band in the spec
+# ADR-0045: The histogram on the seam: a `histogram` spec and frame, `bin` and `xRange` items, the band in the spec
 
 | | |
 |---|---|
