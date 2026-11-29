@@ -109,7 +109,12 @@ var (
 		{"queryType", false, tString},
 		// Board spec v20 (#405, T27 §6): a line's fill and stacking.
 		{"fillOpacity", false, tNumber}, {"gradientMode", false, tString},
-		{"stack", false, tString}, {"stackGroup", false, tString}}
+		{"stack", false, tString}, {"stackGroup", false, tString},
+		// Board spec v22 (#406, T27 §6): a line's draw style; dash is an array of numbers.
+		{"drawStyle", false, tString}, {"lineWidth", false, tNumber}, {"lineStyle", false, tString},
+		{"dash", false, valueType{kind: kArray, elem: &tNumber}}, {"showPoints", false, tString},
+		{"pointSize", false, tNumber}, {"transform", false, tString}, {"barWidth", false, tNumber},
+		{"barAlignment", false, tString}}
 	// The geomap's object keys (board spec v7, T24 §5.15; the client's OPTION_OBJECT_MEMBERS):
 	// typed members, required or optional; which members a location mode allows is the rules pass's.
 	locationShape = []field{{"mode", true, tString}, {"lat", false, tString}, {"lon", false, tString},
@@ -119,8 +124,9 @@ var (
 	zoneShape      = []field{{"tz", true, tString}, {"label", true, tString}}
 	countdownShape = []field{{"to", true, tString}, {"label", true, tString}, {"after", true, tString}}
 	optionKinds    = map[string][]string{
-		"auto":      {"reducer", "parts"},
-		"line":      {"fillOpacity", "gradientMode", "stack", "stackGroup"},
+		"auto": {"reducer", "parts"},
+		"line": {"fillOpacity", "gradientMode", "stack", "stackGroup", "drawStyle", "lineWidth", "lineStyle",
+			"dash", "showPoints", "pointSize", "transform", "barWidth", "barAlignment"},
 		"bars":      {},
 		"heatmap":   {},
 		"stat":      {"reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "colourMode", "textMode", "graphMode", "queryType"},
