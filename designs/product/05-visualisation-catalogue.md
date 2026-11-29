@@ -1262,7 +1262,7 @@ removed, and the report lists the three in order with their JSON pointers.
 A field MUST be able to carry up to 8 links whose URL templates take field, value, time-range and board
 variables, URL-encoded, offered only when the result passes the URL scheme allowlist.
 
-*Acceptance:* Given a link `https://runbook/?pod=${__field.labels.pod}` on a series whose pod is
+*Acceptance:* Given a link `/runbooks/pod?pod=${__field.labels.pod}` on a series whose pod is
 `a b/c`, when the user pins the tooltip and opens the link, then the URL ends `pod=a%20b%2Fc`; and a
 template that yields a `data:` URL is not offered.
 
