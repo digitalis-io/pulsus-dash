@@ -21,7 +21,7 @@ import { seriesColourIndex } from '../../engine/canvas2d/seriesColour';
 import { CATEGORY_PATTERNS, HEALTH_PATTERN, OTHER_PATTERN } from '../../engine/patterns';
 import { t } from '../../i18n/t';
 import { capMarks, disambiguator, mergeDuplicates, part, reduceSeries } from '../reduce';
-import { displayName } from '../legendFormat';
+import { seriesDisplayName } from '../legendFormat';
 import { SEVERITY, stateOf, type Thresholds } from '../thresholds';
 import { locate, type LocationOption, type LocationResult } from './locate';
 import type { Basemap, Gazetteer } from './types';
@@ -374,7 +374,7 @@ export function geoRowSet(
     return {
       key: s.key,
       labels: s.labels,
-      name: displayName(s.labels, legendFormat),
+      name: seriesDisplayName(s, legendFormat),
       value,
       valueStatus,
       state: stateFor(th, value, valueStatus),

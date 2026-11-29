@@ -821,7 +821,16 @@ export interface components {
             title: string;
             grid: components["schemas"]["Grid"];
             query?: components["schemas"]["Query"];
+            queries?: components["schemas"]["PanelQueryRef"][];
             vis: components["schemas"]["Vis"];
+        };
+        PanelQueryRef: {
+            /** @enum {string} */
+            ref: "A" | "B" | "C" | "D";
+            /** @enum {string} */
+            lang: "promql" | "logql" | "expression";
+            text: string;
+            legendFormat?: string;
         };
         Grid: {
             x: number;
@@ -904,6 +913,8 @@ export interface components {
             rowLabels?: string[];
             /** @enum {string} */
             level?: "tag" | "none";
+            /** @enum {string} */
+            queryType?: "range" | "instant";
         };
         GeoLocation: {
             /** @enum {string} */

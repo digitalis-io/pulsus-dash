@@ -121,14 +121,20 @@ export function isDirty(s: BoardPageState): boolean {
 }
 
 /** The fields the panel editor changes (a data panel's). */
-export type PanelPatch = Partial<Pick<DataPanelSpec, 'title' | 'query' | 'vis'>>;
+export type PanelPatch = {
+  [K in 'title' | 'query' | 'queries' | 'vis']?: DataPanelSpec[K] | undefined;
+};
 
 /** The fields the widget editor changes (plan #198 Part 3a §3.3). */
 export type WidgetPatch = { title?: string; vis?: WidgetPanelSpec['vis'] };
 
 /** `p` with `patch`: a data panel takes all of it, a widget only its title (plan #198 Part 1 §4.2). */
 function patched(p: PanelSpec, patch: PanelPatch): PanelSpec {
-  if (isDataPanel(p)) return { ...p, ...patch };
+  if (isDataPanel(p)) {
+    // A key patched to undefined is removed: one of `query` and `queries` (#204).
+    const next = Object.entries({ ...p, ...patch }).filter(([, v]) => v !== undefined);
+    return Object.fromEntries(next) as unknown as PanelSpec;
+  }
   return patch.title === undefined ? p : { ...p, title: patch.title };
 }
 

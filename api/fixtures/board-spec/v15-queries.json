@@ -1,0 +1,158 @@
+{
+  "title": "Multiple queries",
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "Selects and inserts",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 6
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "lang": "promql",
+          "text": "sum(rate(clickhouse_select_total[5m]))",
+          "legendFormat": "selects"
+        },
+        {
+          "ref": "B",
+          "lang": "promql",
+          "text": "sum(rate(clickhouse_insert_total[5m]))",
+          "legendFormat": "inserts"
+        }
+      ],
+      "vis": {
+        "kind": "line",
+        "unit": {
+          "id": "perSecond"
+        }
+      }
+    },
+    {
+      "id": "p-2",
+      "title": "Error ratio",
+      "grid": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 6
+      },
+      "queries": [
+        {
+          "ref": "B",
+          "lang": "promql",
+          "text": "sum(rate(http_requests_total[5m])) # all"
+        },
+        {
+          "ref": "A",
+          "lang": "promql",
+          "text": "sum(rate(http_requests_total{code=~\"5..\"}[5m]))"
+        },
+        {
+          "ref": "C",
+          "lang": "expression",
+          "text": "A / B",
+          "legendFormat": "ratio"
+        }
+      ],
+      "vis": {
+        "kind": "line",
+        "legendFormat": "{{job}}"
+      }
+    },
+    {
+      "id": "p-3",
+      "title": "Up",
+      "grid": {
+        "x": 0,
+        "y": 6,
+        "w": 6,
+        "h": 6
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "lang": "promql",
+          "text": "up{job=\"api\"}"
+        },
+        {
+          "ref": "B",
+          "lang": "promql",
+          "text": "up{job=\"db\"}"
+        },
+        {
+          "ref": "C",
+          "lang": "promql",
+          "text": "up{job=\"web\"}"
+        },
+        {
+          "ref": "D",
+          "lang": "promql",
+          "text": "up{job=\"cache\"}"
+        }
+      ],
+      "vis": {
+        "kind": "stat"
+      }
+    },
+    {
+      "id": "p-4",
+      "title": "Single",
+      "grid": {
+        "x": 6,
+        "y": 6,
+        "w": 6,
+        "h": 6
+      },
+      "query": {
+        "lang": "promql",
+        "text": "up"
+      },
+      "vis": {
+        "kind": "line"
+      }
+    }
+  ],
+  "sections": [
+    {
+      "id": "s-1",
+      "title": "Logs",
+      "collapsed": false,
+      "panels": [
+        {
+          "id": "p-5",
+          "title": "Log rates",
+          "grid": {
+            "x": 0,
+            "y": 0,
+            "w": 12,
+            "h": 6
+          },
+          "queries": [
+            {
+              "ref": "A",
+              "lang": "logql",
+              "text": "sum(count_over_time({app=\"api\"} |= \"error\" [5m]))"
+            },
+            {
+              "ref": "B",
+              "lang": "logql",
+              "text": "sum(count_over_time({app=\"api\"}[5m]))"
+            },
+            {
+              "ref": "C",
+              "lang": "expression",
+              "text": "A / B"
+            }
+          ],
+          "vis": {
+            "kind": "line"
+          }
+        }
+      ]
+    }
+  ]
+}

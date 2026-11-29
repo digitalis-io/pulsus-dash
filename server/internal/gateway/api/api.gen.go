@@ -482,6 +482,51 @@ func (e LogqlStreamsResponseKind) Valid() bool {
 	}
 }
 
+// Defines values for PanelQueryRefLang.
+const (
+	PanelQueryRefLangExpression PanelQueryRefLang = "expression"
+	PanelQueryRefLangLogql      PanelQueryRefLang = "logql"
+	PanelQueryRefLangPromql     PanelQueryRefLang = "promql"
+)
+
+// Valid indicates whether the value is a known member of the PanelQueryRefLang enum.
+func (e PanelQueryRefLang) Valid() bool {
+	switch e {
+	case PanelQueryRefLangExpression:
+		return true
+	case PanelQueryRefLangLogql:
+		return true
+	case PanelQueryRefLangPromql:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PanelQueryRefRef.
+const (
+	A PanelQueryRefRef = "A"
+	B PanelQueryRefRef = "B"
+	C PanelQueryRefRef = "C"
+	D PanelQueryRefRef = "D"
+)
+
+// Valid indicates whether the value is a known member of the PanelQueryRefRef enum.
+func (e PanelQueryRefRef) Valid() bool {
+	switch e {
+	case A:
+		return true
+	case B:
+		return true
+	case C:
+		return true
+	case D:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PlannedQueryValueType.
 const (
 	PlannedQueryValueTypeMatrix  PlannedQueryValueType = "matrix"
@@ -1031,6 +1076,24 @@ func (e VisOptionsOrientation) Valid() bool {
 	case VisOptionsOrientationHorizontal:
 		return true
 	case VisOptionsOrientationVertical:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for VisOptionsQueryType.
+const (
+	Instant VisOptionsQueryType = "instant"
+	Range   VisOptionsQueryType = "range"
+)
+
+// Valid indicates whether the value is a known member of the VisOptionsQueryType enum.
+func (e VisOptionsQueryType) Valid() bool {
+	switch e {
+	case Instant:
+		return true
+	case Range:
 		return true
 	default:
 		return false
@@ -1639,12 +1702,27 @@ type OrgInfo struct {
 
 // Panel defines model for Panel.
 type Panel struct {
-	Grid  Grid   `json:"grid"`
-	Id    string `json:"id"`
-	Query *Query `json:"query,omitempty"`
-	Title string `json:"title"`
-	Vis   Vis    `json:"vis"`
+	Grid    Grid             `json:"grid"`
+	Id      string           `json:"id"`
+	Queries *[]PanelQueryRef `json:"queries,omitempty"`
+	Query   *Query           `json:"query,omitempty"`
+	Title   string           `json:"title"`
+	Vis     Vis              `json:"vis"`
 }
+
+// PanelQueryRef defines model for PanelQueryRef.
+type PanelQueryRef struct {
+	Lang         PanelQueryRefLang `json:"lang"`
+	LegendFormat *string           `json:"legendFormat,omitempty"`
+	Ref          PanelQueryRefRef  `json:"ref"`
+	Text         string            `json:"text"`
+}
+
+// PanelQueryRefLang defines model for PanelQueryRef.Lang.
+type PanelQueryRefLang string
+
+// PanelQueryRefRef defines model for PanelQueryRef.Ref.
+type PanelQueryRefRef string
 
 // PanelUnit defines model for PanelUnit.
 type PanelUnit struct {
@@ -1947,6 +2025,7 @@ type VisOptions struct {
 	Orientation    *VisOptionsOrientation    `json:"orientation,omitempty"`
 	Parts          *bool                     `json:"parts,omitempty"`
 	Query          *string                   `json:"query,omitempty"`
+	QueryType      *VisOptionsQueryType      `json:"queryType,omitempty"`
 	Reducer        *VisOptionsReducer        `json:"reducer,omitempty"`
 	RowLabels      *[]string                 `json:"rowLabels,omitempty"`
 	Seconds        *bool                     `json:"seconds,omitempty"`
@@ -1997,6 +2076,9 @@ type VisOptionsOrder string
 
 // VisOptionsOrientation defines model for VisOptions.Orientation.
 type VisOptionsOrientation string
+
+// VisOptionsQueryType defines model for VisOptions.QueryType.
+type VisOptionsQueryType string
 
 // VisOptionsReducer defines model for VisOptions.Reducer.
 type VisOptionsReducer string

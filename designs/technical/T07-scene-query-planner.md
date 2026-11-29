@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.16-rc · 2026-11-27 |
+| **Version** | 1.17-rc · 2026-11-29 |
 | **Milestone** | M-UI1 (metrics, step/level, dedupe, cancel, passes P0–P4, human budgets, expressions) → M-UI2 (all signals, R2/R9 fallbacks, fusion, approach prefetch) → M-UI3 (local placement, R5/R6 fallbacks, Postgres fallback pyramids, level-split) → M-UI4 (virtual sources, BFF joins, agent budgets) → M-UI5 (Board variables, 200 viewports) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T07-scene-query-planner.md (not tracked) |
@@ -997,6 +997,16 @@ Test: `unit:expr-expand-line-comment` (client, Vitest): with A = `up # note` and
 expands to `(up # note` + newline + `) / (up` + newline + `)`; against `pulsus-fake` it returns
 the same series as `up / up`, and an operand without a comment expands with the same newline.
 
+**Board panels (#204).** A board panel holds refs A–D in `queries` (board spec v15,
+[T22](T22-value-categorical-and-table-panels.md) §6.6); a ref of language `expression` is expanded
+by the same v1 rule (`client/src/boards/panelQueries.ts`). A reference is `A`–`D` as a whole word
+(not next to `[A-Za-z0-9_:]`), outside string literals and `#` comments. An expression that names
+a ref the panel lacks, another expression (no chaining in v1) or no ref is not sent. Each ref is
+one ordinary query, planned and keyed on its own (one result set per ref); the cases are shared in
+`wire/fixtures/expressions/expand.json`, which `itest:planner-expressions`
+(`server/internal/gateway/expressions_test.go`, three physical queries against `pulsus-fake`, the
+expression sent byte for byte, equal to A / B within 1e-12) also reads.
+
 #### T07-030 — Expressions reuse operand fetches
 **MUST** (from the parser design, §0; v1 uses the expanded form above) — An expression over workbench queries MUST be evaluated from its operands' results on a
 common step grid, without issuing additional physical queries for the operands, and MUST apply the
@@ -1240,3 +1250,4 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.14-rc | 2026-11-27 | #303: T07-003 rounds the step to the nearest `NICE` entry (midpoint rule) instead of up, and §4.3 `resolve` with it; T07-003 v1 note: the PromQL range grid (`PromGrid`: fine pass, 15 s scrape floor, no level prediction) and the rate window `max(step + S, 4 × S)` (was `max(4 × step, step + S, 4 × S)`); the log routes keep #62's grid |
 | 1.15-rc | 2026-11-27 | #289: new T07-031 (structured variable values render only in allowlisted contexts: the context table, the `(?-i:(?:…))` group, the regex position rules and the probe guard that fails closed); T07-013 v1 note (defined variables, `VarValue` pairs in the key, lists in spec order); SRF-017 row |
 | 1.16-rc | 2026-11-27 | #304 ([ADR-0038](../adr/0038-page-range-store-and-scope-lease.md)): T07-012 v1 (line panels prefetch one window either side, then the 3×/9× zoom-out ladder; store-backed freshness per bucket); §4.6 v1 note (P2 coarse at width / 4, P3 fine after 120 ms, P4 flanks, the ladder as P5, no linger, cap 6) |
+| 1.17-rc | 2026-11-29 | #204: §4.14 board panels use the v1 expression form over refs A–D (board spec v15, T22 §6.6): the reference token rule, no expression over an expression, one planned query per ref; the expansion cases and the `itest:planner-expressions` case shared in `wire/fixtures/expressions/expand.json` |

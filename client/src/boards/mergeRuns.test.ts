@@ -1,0 +1,385 @@
+/**
+ * unit:panel-merge (#204; SRF-030): a multi-query panel shows every ref's result set as one
+ * outcome. Keys stay 16 hex digits and differ per ref, names come from the ref's legend name, the
+ * panel's, or the label set with ` · R` when two refs give the same name; a blank ref is skipped,
+ * the first blocked or failed ref is what the panel shows, and one ref is its own run.
+ */
+import { describe, expect, it } from 'vitest';
+import { EMPTY_COMPLETENESS } from '../test/histogramFixtures';
+import { KEY_PATTERN, type SeriesFrame } from '../data/frames';
+import { fromRange } from '../vis/autovis';
+import type { LogPager, LogPagerState } from '../logs/logPager';
+import { mergeOutcomes, mergeRuns, refKey, type MergePart } from './mergeRuns';
+import { panelView, type PanelOutcome, type PanelStream } from './panelRun';
+import type { PanelRun } from './usePanelRun';
+
+const PLANNED = {
+  query: 'q',
+  expanded: 'q',
+  bytes: 1,
+  valueType: 'vector' as const,
+  rateCandidate: false,
+  rateApplied: false,
+  histogram: false,
+};
+
+function ser(key: string, labels: Record<string, string>, values: number[]): SeriesFrame {
+  return {
+    key,
+    labels,
+    timestamps: Float64Array.from(values, (_, i) => 1000 * i),
+    values: Float64Array.from(values),
+  };
+}
+
+function outcome(tag: string, series: SeriesFrame[]): PanelOutcome {
+  return {
+    key: ['data', 'panel', 'demo', 'p-1', tag],
+    planned: { ...PLANNED, query: tag, expanded: tag },
+    result: fromRange({
+      startMs: 0,
+      endMs: 2000,
+      stepMs: 1000,
+      series,
+      completeness: EMPTY_COMPLETENESS,
+    }),
+  };
+}
+
+function run(o: PanelOutcome | null, extra: Partial<PanelRun> = {}): PanelRun {
+  return {
+    text: 't',
+    blocked: null,
+    missing: [],
+    tooMany: null,
+    refusal: null,
+    ready: true,
+    outcome: o,
+    error: null,
+    diagnostics: [],
+    fetching: false,
+    stepMs: 1000,
+    expanded: o?.planned.expanded ?? null,
+    stream: null,
+    placeholder: false,
+    retry: () => undefined,
+    store: 'off',
+    rank: null,
+    stale: [],
+    ...extra,
+  };
+}
+
+const K1 = '00000000000000a1';
+const K2 = '00000000000000b2';
+
+describe('unit:panel-merge', () => {
+  it('ref A keeps its keys; other refs get other 16-hex keys', () => {
+    expect(refKey('A', K1)).toBe(K1);
+    const keys = (['A', 'B', 'C', 'D'] as const).map((r) => refKey(r, K1));
+    expect(new Set(keys).size).toBe(4);
+    for (const k of keys) expect(k).toMatch(KEY_PATTERN);
+  });
+
+  it('series of every ref, in ref order, named by the ref legend, the panel legend or labels', () => {
+    const parts: MergePart[] = [
+      {
+        ref: 'B',
+        legendFormat: 'errors {{job}}',
+        outcome: outcome('b', [ser(K1, { job: 'api' }, [1, 2])]),
+      },
+      { ref: 'A', legendFormat: null, outcome: outcome('a', [ser(K2, { job: 'db' }, [3, 4])]) },
+    ];
+    const m = mergeOutcomes(parts, '{{job}} total');
+    expect(m.result.kind).toBe('series');
+    if (m.result.kind !== 'series') return;
+    expect(m.result.series.map((s) => s.name)).toEqual(['errors api', 'db total']);
+    expect(m.result.series.map((s) => s.key)).toEqual([refKey('B', K1), refKey('A', K2)]);
+    expect(m.planned.query).toBe('b');
+    expect(m.held).toBeUndefined();
+  });
+
+  it('a name two refs both give gets the ref', () => {
+    const m = mergeOutcomes(
+      [
+        { ref: 'A', legendFormat: null, outcome: outcome('a', [ser(K1, { job: 'x' }, [1])]) },
+        { ref: 'B', legendFormat: null, outcome: outcome('b', [ser(K1, { job: 'x' }, [2])]) },
+        { ref: 'C', legendFormat: 'ratio', outcome: outcome('c', [ser(K2, {}, [0.5])]) },
+      ],
+      null,
+    );
+    if (m.result.kind !== 'series') throw new Error('not series');
+    expect(m.result.series.map((s) => s.name)).toEqual(['{job="x"} · A', '{job="x"} · B', 'ratio']);
+  });
+
+  it('a legend name two refs both set gets the ref too (review r1 #3)', () => {
+    const m = mergeOutcomes(
+      [
+        { ref: 'A', legendFormat: 'rate', outcome: outcome('a', [ser(K1, { job: 'x' }, [1])]) },
+        { ref: 'B', legendFormat: 'rate', outcome: outcome('b', [ser(K2, { job: 'y' }, [2])]) },
+        { ref: 'C', legendFormat: 'ratio', outcome: outcome('c', [ser(K2, {}, [0.5])]) },
+      ],
+      null,
+    );
+    if (m.result.kind !== 'series') throw new Error('not series');
+    expect(m.result.series.map((s) => s.name)).toEqual(['rate · A', 'rate · B', 'ratio']);
+  });
+
+  it('one active ref is its own run; blank refs are skipped', () => {
+    const a = run(outcome('a', [ser(K1, {}, [1])]));
+    expect(mergeRuns([{ ref: 'A', legendFormat: null, run: a, blank: false }], null)).toBe(a);
+    const blank = run(null, { blocked: 'empty', ready: false });
+    expect(
+      mergeRuns(
+        [
+          { ref: 'A', legendFormat: null, run: a, blank: false },
+          { ref: 'B', legendFormat: null, run: blank, blank: true },
+        ],
+        null,
+      ),
+    ).toBe(a);
+  });
+
+  it('one ref left by blank refs still takes its own legend name (review r3)', () => {
+    const b = run(outcome('b', [ser(K1, { job: 'x' }, [1])]));
+    const blank = run(null, { blocked: 'empty', ready: false });
+    const m = mergeRuns(
+      [
+        { ref: 'A', legendFormat: null, run: blank, blank: true },
+        { ref: 'B', legendFormat: 'inserts {{job}}', run: b, blank: false },
+      ],
+      '{{job}} total',
+    );
+    expect(m.blocked).toBeNull();
+    const r = m.outcome?.result;
+    expect(r?.kind === 'series' ? r.series.map((s) => s.name) : null).toEqual(['inserts x']);
+    // Still loading: no outcome, the ref's own state.
+    const loading = run(null, { fetching: true });
+    const l = mergeRuns(
+      [
+        { ref: 'A', legendFormat: null, run: blank, blank: true },
+        { ref: 'B', legendFormat: 'inserts', run: loading, blank: false },
+      ],
+      null,
+    );
+    expect(l.outcome).toBeNull();
+    expect(l.fetching).toBe(true);
+  });
+
+  // Review r4: the three paths, explicit — no live ref, one live ref, two or more.
+  describe('paths by live refs', () => {
+    const blank = run(null, { blocked: 'empty', ready: false });
+    const blankPart = (ref: 'A' | 'B' | 'C', legendFormat: string | null = null) => ({
+      ref,
+      legendFormat,
+      run: blank,
+      blank: true,
+    });
+    const scalarOutcome = (): PanelOutcome => ({
+      key: ['data', 'panel', 'demo', 'p-1', 's'],
+      planned: PLANNED,
+      result: {
+        kind: 'scalar',
+        scalar: { value: 7, timestampMs: 1000 },
+        completeness: EMPTY_COMPLETENESS,
+      },
+    });
+    const stringOutcome = (): PanelOutcome => ({
+      key: ['data', 'panel', 'demo', 'p-1', 't'],
+      planned: PLANNED,
+      result: { kind: 'string', value: 'hello', completeness: EMPTY_COMPLETENESS },
+    });
+
+    it('no live ref: the first run unchanged, a legend name on it or not', () => {
+      expect(mergeRuns([blankPart('A', 'named'), blankPart('B')], null)).toBe(blank);
+      expect(mergeRuns([blankPart('A')], 'panel')).toBe(blank);
+    });
+
+    it('one live scalar or string ref beside a blank ref: its run unchanged', () => {
+      for (const o of [scalarOutcome(), stringOutcome()]) {
+        const r = run(o);
+        expect(
+          mergeRuns(
+            [{ ref: 'A', legendFormat: 'named', run: r, blank: false }, blankPart('B')],
+            null,
+          ),
+        ).toBe(r);
+      }
+      const failed = run(null, { error: new Error('boom') });
+      expect(
+        mergeRuns(
+          [blankPart('A'), { ref: 'B', legendFormat: 'n', run: failed, blank: false }],
+          null,
+        ),
+      ).toBe(failed);
+    });
+
+    it('one live series ref with a legend name: the same run, its series relabelled', () => {
+      const r = run(outcome('b', [ser(K1, { job: 'x' }, [1, 2])]));
+      const m = mergeRuns(
+        [blankPart('A'), { ref: 'B', legendFormat: 'inserts {{job}}', run: r, blank: false }],
+        null,
+      );
+      expect(m).toEqual({ ...r, outcome: m.outcome });
+      expect(m.outcome?.key).toEqual(r.outcome?.key);
+      const res = m.outcome?.result;
+      expect(res?.kind).toBe('series');
+      if (res?.kind === 'series') {
+        expect(res.series.map((x) => [x.key, x.name])).toEqual([[K1, 'inserts x']]);
+        expect(res.source).toBe('range');
+      }
+      // The same answer gives the same object (stable props).
+      expect(
+        mergeRuns(
+          [blankPart('A'), { ref: 'B', legendFormat: 'inserts {{job}}', run: r, blank: false }],
+          null,
+        ).outcome,
+      ).toBe(m.outcome);
+      // Without a legend name of its own: its run unchanged.
+      expect(
+        mergeRuns([blankPart('A'), { ref: 'B', legendFormat: null, run: r, blank: false }], 'p'),
+      ).toBe(r);
+    });
+
+    it('two live refs: a scalar or string is left out, the series overlaid', () => {
+      for (const o of [scalarOutcome(), stringOutcome()]) {
+        const m = mergeRuns(
+          [
+            { ref: 'A', legendFormat: null, run: run(o), blank: false },
+            {
+              ref: 'B',
+              legendFormat: 'b',
+              run: run(outcome('b', [ser(K1, {}, [1])])),
+              blank: false,
+            },
+          ],
+          null,
+        );
+        const res = m.outcome?.result;
+        expect(res?.kind === 'series' ? res.series.map((x) => x.name) : null).toEqual(['b']);
+      }
+    });
+  });
+
+  it('the first blocked or failed ref is shown; no outcome until every ref has one', () => {
+    const a = run(outcome('a', [ser(K1, {}, [1])]));
+    const failed = run(null, { error: new Error('boom') });
+    const partA = { ref: 'A' as const, legendFormat: null, run: a, blank: false };
+    const partB = { ref: 'B' as const, legendFormat: null, run: failed, blank: false };
+    expect(mergeRuns([partA, partB], null)).toBe(failed);
+    const loading = run(null, { fetching: true });
+    const m = mergeRuns([partA, { ...partB, run: loading }], null);
+    expect(m.outcome).toBeNull();
+    expect(m.fetching).toBe(true);
+    const b = run(outcome('b', [ser(K2, {}, [2])]));
+    const both = mergeRuns([partA, { ...partB, run: b }], null);
+    expect(both.outcome?.result.kind).toBe('series');
+    if (both.outcome?.result.kind === 'series') expect(both.outcome.result.series).toHaveLength(2);
+  });
+
+  // Review r1 #1: an Auto panel of LogQL refs runs each ref on the stream path (the probe).
+  describe('LogQL Auto refs', () => {
+    const state = (phase: LogPagerState['phase'], series: SeriesFrame[] = []): LogPagerState =>
+      ({
+        version: 1,
+        phase,
+        series:
+          phase === 'series'
+            ? {
+                kind: 'series',
+                startMs: 0,
+                endMs: 2000,
+                stepMs: 1000,
+                series,
+                completeness: EMPTY_COMPLETENESS,
+              }
+            : null,
+        planned: null,
+        completeness: EMPTY_COMPLETENESS,
+      }) as unknown as LogPagerState;
+    const stream = (st: LogPagerState): PanelStream => ({
+      pager: {} as LogPager,
+      state: st,
+      wrap: false,
+      rowLabels: [],
+      level: 'tag',
+      setWrap: () => undefined,
+      setDirection: () => undefined,
+      rerun: () => undefined,
+    });
+    const part = (ref: 'A' | 'B', st: LogPagerState) => ({
+      ref,
+      legendFormat: null,
+      run: run(null, { stream: stream(st) }),
+      blank: false,
+    });
+
+    it('two metric answers are one line of both refs', () => {
+      const m = mergeRuns(
+        [
+          part('A', state('series', [ser(K1, { app: 'api' }, [1, 2])])),
+          part('B', state('series', [ser(K2, { app: 'web' }, [3, 4])])),
+        ],
+        null,
+      );
+      expect(m.stream).toBeNull();
+      expect(m.outcome?.logKind).toBe('series');
+      const v = panelView(m, { kind: 'auto' }, 'Logs');
+      expect(v.kind).toBe('frame');
+      if (v.kind === 'frame') {
+        expect(v.vis).toBe('line');
+        expect(v.result.kind === 'series' ? v.result.series.length : 0).toBe(2);
+      }
+    });
+
+    it('one live ref: log lines and a pending probe stay its run; a metric answer takes its name', () => {
+      const blank = {
+        ref: 'A' as const,
+        legendFormat: null,
+        run: run(null, { blocked: 'empty' }),
+        blank: true,
+      };
+      for (const st of [state('streams'), state('pending')]) {
+        const r = run(null, { stream: stream(st) });
+        expect(
+          mergeRuns([blank, { ref: 'B', legendFormat: 'n', run: r, blank: false }], null),
+        ).toBe(r);
+      }
+      const m = mergeRuns(
+        [
+          blank,
+          {
+            ...part('B', state('series', [ser(K1, { app: 'api' }, [1])])),
+            legendFormat: 'n {{app}}',
+          },
+        ],
+        null,
+      );
+      const v = panelView(m, { kind: 'auto' }, 'Logs');
+      expect(
+        v.kind === 'frame' && v.result.kind === 'series'
+          ? v.result.series.map((x) => x.name)
+          : null,
+      ).toEqual(['n api']);
+    });
+
+    it('until every ref answers: loading; a log-lines answer: a message', () => {
+      const pending = mergeRuns(
+        [part('A', state('series', [ser(K1, {}, [1])])), part('B', state('pending'))],
+        null,
+      );
+      expect(pending.stream).toBeNull();
+      expect(pending.outcome).toBeNull();
+      expect(panelView(pending, { kind: 'auto' }, 'Logs').kind).toBe('loading');
+      const lines = mergeRuns(
+        [part('A', state('series', [ser(K1, {}, [1])])), part('B', state('streams'))],
+        null,
+      );
+      expect(lines.blocked).toBe('logLines');
+      const v = panelView(lines, { kind: 'auto' }, 'Logs');
+      expect(v.kind === 'message' ? v.text : '').toBe(
+        'Log lines cannot be shown with other queries: use metric queries, such as count_over_time',
+      );
+    });
+  });
+});

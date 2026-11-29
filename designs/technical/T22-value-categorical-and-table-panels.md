@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.14-rc · 2026-11-29 |
+| **Version** | 1.16-rc · 2026-11-29 |
 | **Milestone** | M-UI1 (stat delta), M-UI2 (bar chart), M-UI5 (pie, stat grid) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0028](../adr/0028-chart-seam-bar-chart.md) (the I1 seam, #173 Part 2), [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md) (the bar chart's keys and brush, #173 Part 3a) |
 | **Source draft** | plans/151/plan.md (not tracked) |
@@ -53,6 +53,7 @@ None of the three kinds gets a 3D form (§4.2); 3D columns move to #157.
 | [VIZ-067](../product/05-visualisation-catalogue.md#viz-067--colour-is-never-the-only-channel), [VIZ-069](../product/05-visualisation-catalogue.md#viz-069--gallery-is-the-vis-test-corpus) | T22-004, §10 | `unit:category-colour`; `golden:interim-gallery` with greyscale variants |
 | [VIZ-068](../product/05-visualisation-catalogue.md#viz-068--screen-reader-summary-per-viewport) | T22-014 (facts; text in #160) | `unit:category-summary-facts` |
 | [VIZ-095](../product/05-visualisation-catalogue.md#viz-095--stat-baseline-delta) | T22-012 | `e2e:board-stat-delta` |
+| [SRF-030](../product/04-surfaces.md#srf-030--metrics-auto-vis-and-multiple-queries) (board panels: queries A–D and expressions, #204) | §6.6; [T07](T07-scene-query-planner.md) §4.14 v1 | `unit:board-spec-queries`, `unit:expr-expand-line-comment`, `unit:panel-merge`, `itest:planner-expressions`, `e2e:board-two-queries` |
 | [VL-012](../product/08-visual-language.md#vl-012--numbers-for-humans), [VIZ-057](../product/05-visualisation-catalogue.md#viz-057--field-configuration-parity) (the units subset of Table 5-10) | T22-015, T22-016, T22-017, §6.2 (#290) | `unit:unit-catalogue`, `unit:panel-units`, `unit:unit-picker`, `unit:board-spec-units`, `unit:number-format`, `e2e:board-units` |
 
 New gates are defined in §10. Each issue adds its gates to [T05](T05-testing-and-performance.md) §7.1.
@@ -173,6 +174,9 @@ Amended by #216 Part 2a: `PanelTable` shows any `TableView` (§5; `PanelRows` is
 
 #### T22-019 — List legend
 **MUST** — A line or bars panel MAY store the legend mode `list` (§6.4, VIZ-057) with a placement, `bottom` (default) or `right`, and a value, `last` (default) or `none`. Its legend MUST then be one item per series (at most 50, the table's rows and order): a swatch in the series colour, the shown name (T22-018) and, with `last`, the last value in the panel's unit with a threshold state's glyph and name, as the table's Last. At the bottom the items wrap under the plot in at most two lines of one target height (24 px), then scroll; at the right they are one column of at most a third of the body's width, scrolling past its height. The plot takes the rest of the body. The list is the same at every panel height (no table layout and no table popover). An item isolates its series locally as a table row does, and shows the crosshair's value while the chart is hovered. Placement and value are refused on another mode.
+
+#### T22-020 — Instant stat
+**MUST** — A stat panel MAY store `vis.options.queryType` `instant` (§6.5; `range` is the default). It MUST then send one instant query at the end of the window (the panel's step) for every run, refresh, window or variable change, instead of a range query, and show the value of the answer's first series (or its scalar) with no sparkline (`graphMode` `none` on the spec), its threshold chip and text as usual. `range` and an absent key keep today's range query, reduction and sparkline.
 
 ### 4.5 Auto-vis (Table 5-13) and import (VIZ-060)
 | Row | Condition | Result |
@@ -360,6 +364,29 @@ The editor removes the key when the field is cleared. Versions 1 to 9 decode unc
 
 The editor stores only non-defaults (`{ "mode": "list" }` for a bottom list with values). Versions 1 to 10 decode unchanged into the legend-list version (the identity upcast, [T11-016](T11-postgres-schema.md#t11-016--document-upcasters-are-golden-tested)); an older server reads none of it (`ErrSchemaTooNew`) and refuses a list legend with `board.legend.mode.invalid` at its `…/vis/legend/mode`, which the client shows as "This server does not support list legends yet". The number is the next free one ([T24](T24-geo-schematic-and-widget-panels.md) §5.0; v11 when it landed).
 
+### 6.5 Board spec v14, the stat-instant version (OpenAPI `VisOptions.queryType`, Go `internal/spec`, TS `boards/spec.ts`)
+`VisOptions` gains `queryType`, a string `range` or `instant`, on kind `stat` only (T22-020): another kind refuses it (`board.json.unknownKey`), another value is `board.options.queryType.invalid` at `…/vis/options/queryType`, after the other option keys. The editor stores only `instant`. Versions 1 to 13 decode unchanged (the identity upcast, [T11-016](T11-postgres-schema.md#t11-016--document-upcasters-are-golden-tested)); an older server refuses the key with `board.json.unknownKey`, which the client shows as "This server does not support instant stat panels yet". The number is the next free one ([T24](T24-geo-schematic-and-widget-panels.md) §5.0; v14 when it landed).
+
+### 6.6 Board spec v15, the multi-query version (OpenAPI `Panel.queries`, `PanelQueryRef`, Go `internal/spec`, TS `boards/spec.ts`)
+A data panel holds one query (`query`, unchanged) or 2 to 4 refs in `queries` (SRF-030, #204), following the `options` convention of §6.1: an optional member, validated on both sides from the shared fixtures, with an identity upcast. `PanelQueryRef` is `{ref, lang, text, legendFormat?}` (`additionalProperties: false`): `ref` `A`–`D`; `lang` `promql`, `logql` or `expression`; `text` as `query.text`; `legendFormat` the ref's series name template (T22-018 rules). The list's order is the draw and legend order; the ref is the identity and moves with its query. An `expression` names the panel's other refs and runs in the panel's data language, expanded by the client ([T07](T07-scene-query-planner.md) §4.14 v1); the server parses none of it (ADR-0015). The rules, in Go `queries()` and TS `checkBoardSpec`, after `query` and before `vis.kind`:
+
+| Condition | Pointer | Key |
+|---|---|---|
+| `queries` on a widget kind (nothing else checked) | `…/queries` | `board.panel.query.forbidden` |
+| both `query` and `queries` (nothing else checked) | `…/queries` | `board.panel.queries.conflict` |
+| neither on a data panel | `…/query` | `board.panel.query.required` |
+| fewer than 2 or more than 4 | `…/queries` | `board.queries.count` |
+| on a `logs` panel | `…/queries` | `board.queries.kind` |
+| a ref not `A`–`D`; else a repeated ref | `…/queries/<i>/ref` | `board.queries.ref.invalid`, `board.queries.ref.duplicate` |
+| a lang outside the three; else a data lang unlike the first data ref's | `…/queries/<i>/lang` | `board.query.lang.invalid`, `board.queries.lang.mixed` |
+| a text over 16 384 bytes | `…/queries/<i>/text` | `board.query.text.tooLong` |
+| a legend name of 0 or more than 256 code points | `…/queries/<i>/legendFormat` | `board.legendFormat.invalid` |
+| every ref an expression | `…/queries` | `board.queries.expression.only` |
+
+One query stays `query` (the editor writes `query` for one data ref and `queries` for two or more), so versions 1 to 14 decode unchanged into the multi-query version (the identity upcast, [T11-016](T11-postgres-schema.md#t11-016--document-upcasters-are-golden-tested)); an older server reads none of it (`ErrSchemaTooNew`) and refuses `queries` with `board.json.unknownKey` at the panel's `…/queries`, which the client shows as "This server does not support multiple queries yet". The number is the next free one ([T24](T24-geo-schematic-and-widget-panels.md) §5.0; v15 when it landed, after #292's v14 (§6.5)). **Owner-level choices taken in #204:** `query` kept beside `queries` (no migration), one language per panel, no expression over an expression, no per-ref hide (a follow-up).
+
+The panel runs each ref as its own planned query (one result set per ref) and shows them overlaid: ref A keeps its series keys, B–D take theirs XOR a per-ref constant (still `KEY_PATTERN`); a series is named by its ref's legend name, else `vis.legendFormat`, else its label set, with ` · R` when two refs give one name (`SeriesFrame.name`, read by every surface T22-018 lists). Scalars and strings are left out of the overlay. A blank ref is skipped; the first blocked or failed ref is the panel's state; an expression that names an unknown ref, an expression or no ref is the panel state `expression`.
+
 ## 7. Performance budget
 
 Targets: 200 bars, 6 wedges, 64 tiles. `bench:frame-interim-categories` takes 50 timed draws per T22 gallery page and reports p50/p95 (report only until #68). Engine gates come with I4 (§11).
@@ -511,3 +538,5 @@ None.
 | 1.12-rc | 2026-11-28 | Bar fill polish: T22-001 allows a bar's own-colour alpha ramp along the value axis, a 1 px lighter value edge and a value-end radius of at most 3 px; forced colours draw plain fills |
 | 1.13-rc | 2026-11-28 | #204 (legend names, the panel-level part): T22-018 the legend name template (`{{label}}` replaced by the series' value, empty when absent; the name only, keys and selection unchanged) on every surface that names a series; §6.3 the legend-name version (`vis.legendFormat`, 1 to 256 code points) |
 | 1.14-rc | 2026-11-29 | #295 (list legends): T22-019 the list legend (swatch, name and optional last value; bottom in at most two lines or a right column; the same at every height; local isolation); §6.4 board spec v11, the legend-list version (`Legend.mode` `list`, `placement`, `value`) |
+| 1.15-rc | 2026-11-29 | #292 (instant stat): T22-020 a stat's `queryType` `instant`, one instant query at the window's end, no sparkline; §6.5 board spec v14, the stat-instant version |
+| 1.16-rc | 2026-11-29 | #204 (multiple queries per panel): §6.6 board spec v15, the multi-query version (`queries` A–D beside `query`, `PanelQueryRef`, the rules and keys, identity upcast from v14, the old-server text); §3 SRF-030 row (board panels) with gates `unit:board-spec-queries`, `unit:expr-expand-line-comment`, `unit:panel-merge`, `itest:planner-expressions`, `e2e:board-two-queries`; the run, key and naming rules of a multi-query panel |

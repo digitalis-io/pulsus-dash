@@ -394,7 +394,13 @@ A stat panel shows one number: the scalar, or the last value of the first series
 query, a **sparkline** of that series runs under the number when the panel is tall enough (104 px
 of chart). The sparkline shows the trend: it joins the points across gaps in the data, and a
 single point shows as a dot. A panel whose graph mode is **none** (`options.graphMode: "none"`, for
-example from an imported dashboard) shows the number alone, centred, with no sparkline. A tile
+example from an imported dashboard) shows the number alone, centred, with no sparkline. **Query
+type** in the panel editor chooses how the number is found: **Range** (the default) runs a range
+query over the time range and takes its last value, with the sparkline; **Instant** runs one
+instant query at the end of the time range and shows its value alone, with no sparkline: cheaper,
+and the meaning of a single number. A refresh runs that one instant query again. A server that
+does not know the option yet refuses the save with "This server does not support instant stat
+panels yet". A tile
 draws its number and sparkline again each time it scrolls back into view, so a browser that
 discarded the drawing while the tile was off screen does not leave it blank. With thresholds, the tile also shows:
 
@@ -779,6 +785,33 @@ Pick the unit the query's values are in: a counter of bytes is **Bytes**, a dura
 Changing the visualisation keeps the unit. A server that does not know units yet refuses the save
 with "This server does not support panel units yet".
 
+### Several queries in one panel
+
+A chart can draw up to four queries together, lettered **A** to **D**. In the panel editor, under
+the query, **Add query** adds the next letter with an empty query, and **Add expression** adds an
+expression over the others, such as `A / B` (the error ratio of an errors query A and a total
+query B) or `(A - B) / A`. Each query has its own block with **Move up**, **Move down** and
+**Remove**, and its own **Legend name** for its series (`selects`, `{{instance}} errors`). A query
+runs when you run it (**Run query**, **Shift+Enter**, or leaving the field; an expression on
+**Enter** or leaving it); the others keep what they last ran.
+
+- Every query of a panel uses the panel's language (PromQL or LogQL); an expression uses it too.
+- The series are drawn in the order of the queries. A series with no legend name of its own takes
+  the panel's **Legend name**, else its labels; when two queries give a series the same name, each
+  name ends with its letter (`{job="api"} · A`), even when the two names are legend names you set.
+- An expression names only queries: `B / C` where C is an expression does not run, and neither
+  does a letter the panel has no query for. The panel says which (`Expression C: B is not a query of
+  this panel`).
+- An expression is sent as one more query: a panel with A, B and `A / B` makes three requests.
+- A log panel has one query, so **Logs** is not offered with two or more.
+- With LogQL on **Auto**, several metric queries (`count_over_time`, `rate`) draw one line chart;
+  a query that returns log lines cannot be shown with others, and the panel says so.
+- Removing queries down to one makes it an ordinary one-query panel again; its legend name moves to
+  the panel's **Legend name**.
+
+A server that does not know several queries yet refuses the save with "This server does not
+support multiple queries yet".
+
 ### Editing a text panel
 
 **Edit panel** on a Text panel, or adding one, opens the **Edit text panel** window: the same
@@ -937,6 +970,7 @@ but cannot be saved." Leaving the page still asks first.
 - 12 columns; rows up to 10 000 (a panel's top row), panels up to 100 rows high.
 - At most 20 filters; values up to 200 characters; the board's address up to 4 096 bytes.
 - A panel's query text is at most 16 384 bytes when saved, and at most 200 panels have one. A
+  panel has at most four queries (A to D), in one language. A
   query over 128 KB is not sent ("This query is over 128 KB…"); the query the server would send,
   with the variables and macros filled in and any rate applied, is at most 64 KiB, and the server
   refuses a longer one ("The query to send … is over 64 KiB…"), with no request to the data source.
@@ -955,7 +989,8 @@ but cannot be saved." Leaving the page still asks first.
   bytes.
 - Not yet: Clock panels drawn or added, undo and history, moving panels between sections, reordering sections, filters changing
   the queries, variable kinds other than query, custom and constant, regex value filters, renaming
-  a variable in the queries that use it, several queries in one panel, log patterns,
+  a variable in the queries that use it, several queries in a log panel, hiding one query of a
+  panel, expressions over expressions, log patterns,
   repeated panels, percentage thresholds, threshold areas,
   legend values other than the last in a list, adding or editing notes on the board, clicking a marker to
   compare before and after (INT-030), event markers in Explore, the anomaly strip of a
