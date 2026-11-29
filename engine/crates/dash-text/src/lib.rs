@@ -466,6 +466,11 @@ impl Fonts {
         self.pages.take_uploads()
     }
 
+    /// A new texture (a device restored, more layers): queue every page's texels again.
+    pub fn replay(&mut self) {
+        self.pages.replay();
+    }
+
     /// The texture layers in use: the atlas pages, then the runtime pages.
     pub fn layers(&self) -> u32 {
         self.pages.layers()

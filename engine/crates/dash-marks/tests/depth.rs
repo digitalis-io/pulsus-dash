@@ -2,7 +2,8 @@
 //! `DepthMode::Off` a list draws exactly today's pixels whatever its lanes; with `Test` the lanes
 //! are depth-tested world geometry: four thick overlapping lines in lanes 0..3 (red, green, blue,
 //! white, drawn in that order) show lane 0 where they overlap at C2, and lane 3 once the camera has
-//! orbited to yaw +150°, so the order on screen is depth, not draw order.
+//! orbited to yaw +150°, so the order on screen is depth, not draw order. The light (VL-023)
+//! changes luminance only, so the checks read the hue.
 mod common;
 
 use std::sync::Arc;
@@ -77,13 +78,17 @@ fn list(camera: Option<Camera>, depth: DepthMode, lanes: bool) -> DrawList {
             width: PLOT[2],
             height: PLOT[3],
         };
-        l.view_proj = reduce(c.view_proj_in(Size64 { w: CSS.0, h: CSS.1 }, &plot));
+        let css = Size64 { w: CSS.0, h: CSS.1 };
+        l.view_proj = reduce(c.view_proj_in(css, &plot));
+        let cue = c.depth_cue(css, &plot);
         l.view = View3d {
             lane_spacing: SPACING,
             morph_t: 1.0,
             p: 1.0,
             plot_h: 400.0,
             billboards: true,
+            back_lane: 3.0,
+            cue: cue.map(|c| c as f32),
         };
     }
     l.depth = depth;
@@ -116,6 +121,18 @@ fn centre(img: &[u8]) -> [u8; 3] {
     [img[i], img[i + 1], img[i + 2]]
 }
 
+/// The hue of a lit pixel (VL-023 changes luminance only): red, or a grey (white).
+fn hue(px: [u8; 3]) -> &'static str {
+    let [r, g, b] = px.map(i32::from);
+    if r > 60 && g < 8 && b < 8 {
+        "red"
+    } else if r > 60 && (r - g).abs() <= 2 && (r - b).abs() <= 2 {
+        "white"
+    } else {
+        "other"
+    }
+}
+
 #[test]
 fn off_is_todays_pipeline() {
     for tier in [Tier::T1, Tier::T2] {
@@ -132,14 +149,14 @@ fn depth_decides_what_is_in_front() {
     for tier in [Tier::T1, Tier::T2] {
         let front = draw(tier, &list(Some(orbit(-30.0)), DepthMode::Test, true));
         assert_eq!(
-            centre(&front),
-            [255, 0, 0],
+            hue(centre(&front)),
+            "red",
             "{tier:?}: lane 0 in front at C2"
         );
         let behind = draw(tier, &list(Some(orbit(150.0)), DepthMode::Test, true));
         assert_eq!(
-            centre(&behind),
-            [255, 255, 255],
+            hue(centre(&behind)),
+            "white",
             "{tier:?}: lane 3 in front at +150°"
         );
     }

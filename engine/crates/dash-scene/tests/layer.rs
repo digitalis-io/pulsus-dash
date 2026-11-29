@@ -89,6 +89,8 @@ fn viewport_of(r: &Value, f: &Value) -> Viewport {
 }
 
 /// The layer `Overlay` item's shapes: none when the list has no Overlay item.
+/// The threshold and event shapes of the layer's Overlay item: #69 Part 1 adds the time axis's
+/// ticks (under the plot) and the threshold labels' leaders (1 px at `plot.x + space.1`), left out.
 fn layer_shapes(items: &[MarkItem]) -> Vec<OverlayShape> {
     let overlays: Vec<&Vec<OverlayShape>> = items
         .iter()
@@ -98,7 +100,27 @@ fn layer_shapes(items: &[MarkItem]) -> Vec<OverlayShape> {
         })
         .collect();
     assert!(overlays.len() <= 1, "one layer Overlay item at most");
-    overlays.first().map(|s| (*s).clone()).unwrap_or_default()
+    let plot = items.iter().find_map(|i| match i {
+        MarkItem::Guides { plot, .. } => Some(*plot),
+        _ => None,
+    });
+    let Some([px, py, _, ph]) = plot else {
+        return Vec::new();
+    };
+    overlays
+        .first()
+        .map(|s| (*s).clone())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|s| match s {
+            OverlayShape::Rect { css, .. } => {
+                let tick = css[2] == 1.0 && css[3] == 4.0 && css[1] == py + ph;
+                let leader = css[2] == 1.0 && css[0] == px + 3.5;
+                !tick && !leader
+            }
+            OverlayShape::Disc { .. } => true,
+        })
+        .collect()
 }
 
 fn same(a: f64, b: f64, what: &str) {
@@ -276,7 +298,11 @@ fn build_layer_items() {
             })
             .collect()
     };
-    assert_eq!(kinds(&plain.list.items), ["Guides", "Line"]);
+    // #69 Part 1: the time axis's ticks (an Overlay) and the labels (Text) are the engine's own.
+    assert_eq!(
+        kinds(&plain.list.items),
+        ["Guides", "Line", "Overlay", "Text"]
+    );
     let Some(s0) = plain.summary else {
         panic!("no summary")
     };
@@ -285,14 +311,16 @@ fn build_layer_items() {
         ThresholdLine {
             value: Some(1e4),
             state: ThresholdState::Failing,
+            label: String::new(),
         },
         ThresholdLine {
             value: Some(100.0),
             state: ThresholdState::Watch,
+            label: String::new(),
         },
     ];
     let b = build_frame(&viewport(with, vec![GALLERY_WINDOW.0 + 1_800_000.0]));
-    assert_eq!(kinds(&b.list.items), ["Guides", "Line", "Overlay"]);
+    assert_eq!(kinds(&b.list.items), ["Guides", "Line", "Overlay", "Text"]);
     let shapes = layer_shapes(&b.list.items);
     let muted = colour(Theme::Light, ColourRole::TextMuted);
     let last = shapes.last().cloned();

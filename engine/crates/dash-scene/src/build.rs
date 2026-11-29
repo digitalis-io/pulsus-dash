@@ -5,8 +5,8 @@
 //! domain, events reserve the label band, and both are drawn as a layer `Overlay` item. Plan #68
 //! C2c2: the selection tags the Line item with its emphasis and puts its band first in that item.
 
-use dash_axes::{PlotRect, VisKind, event_band, value_axis};
-use dash_marks::desc::{Area, DrawList, Emphasis, MarkItem, Reveal};
+use dash_axes::{PlotRect, ValueAxis, VisKind, event_band, value_axis};
+use dash_marks::desc::{Area, DrawList, Emphasis, LineDepth, MarkItem, Reveal};
 use dash_scales::Range64;
 use dash_scales::encode::{axis_map, choose_encoding, is_far};
 use dash_tokens::{ColourRole, colour, series_palette};
@@ -14,12 +14,15 @@ use std::sync::Arc;
 
 use dash_wire::Chunk;
 
-use crate::camera::{YRange, js_round};
+use crate::camera::{Camera, YRange, js_round};
+use crate::depth::{DepthPlan, MAX_SERIES_3D, plan_lanes};
+use crate::forms;
 use crate::layer::{event_shapes, threshold_shapes, with_thresholds};
 use crate::reveal::{Phase, head_shapes, phase};
 use crate::selection::{emphasis, matched, selection_band};
 use crate::spec::VisSpec;
 use crate::summary::{FrameSummary, ValueAxisSummary};
+use crate::text_layer::{self, LayerText};
 use crate::{Size64, Viewport};
 
 /// The most lanes an instance can carry (16 bits).
@@ -110,6 +113,8 @@ pub struct StageInfo {
     pub band_w: f64,
     /// Samples of series 0 when a series is shown, else 0: the keyboard crosshair's range.
     pub pick_count: u32,
+    /// The 3D form's world box depth (#69 Part 1): the view controller fits its pose to it.
+    pub box_depth: f64,
 }
 
 /// One build of a viewport (plan #68 C2b §3.2): the draw list, summary, stage and what picking
@@ -120,6 +125,10 @@ pub struct Built {
     pub summary: Option<FrameSummary>,
     pub stage: Option<StageInfo>,
     pub pick: Option<std::sync::Arc<crate::hover::PickSnap>>,
+    /// What a new view needs to redraw this list without building it again (plan §3.1).
+    pub view3d: Option<forms::Info3d>,
+    /// The lanes of the list's 3D form (`probe-instances`).
+    pub plan: Option<DepthPlan>,
 }
 
 /// The draw list of `v` and its summary. No data, no window, an unsupported kind or an empty plot
@@ -132,15 +141,23 @@ pub fn build(v: &Viewport) -> (DrawList, Option<FrameSummary>) {
 /// [`build`] with the stage of the list (its plot, value domain, band (`band_w`: the held band, or
 /// the measured one) and pick count) and its pick snapshot; both None exactly when there is no
 /// summary (no data, no window, an unsupported kind or an empty plot).
+///
+/// #69 Part 1: a viewport whose camera is 3D (`Morph` or `Orbit3D`) builds the 3D form (plan §4.5,
+/// §4.5a, §4.6): up to [`MAX_SERIES_3D`] series, one lane each (the ones past the 2D cap fading in
+/// over p ∈ [0.5, 1]), a single series against its comparison layers or as a ribbon, the right
+/// axis's lanes behind a one-lane gap, the overlays as front quads and planes and slabs, the labels
+/// on the plot plane. Every instance carries its lane, so a new view only calls [`forms::apply_view`].
 pub fn build_frame(v: &Viewport) -> Built {
     let mut palette = [colour(v.theme, ColourRole::ChartGrid); 10];
     palette[..8].copy_from_slice(&series_palette(v.theme));
     palette[9] = colour(v.theme, ColourRole::ChartAxis);
     let cam = *v.camera.plot();
-    let view_proj = v.camera.view_proj(Size64 {
+    let three_d = !matches!(v.camera, Camera::Plot2D(_));
+    let css = Size64 {
         w: v.css.w,
         h: v.css.h,
-    });
+    };
+    let view_proj = Camera::Plot2D(cam).view_proj(css);
     let mut list = DrawList {
         clear: colour(v.theme, ColourRole::Surface1),
         css: (v.css.w, v.css.h),
@@ -157,6 +174,8 @@ pub fn build_frame(v: &Viewport) -> Built {
         summary: None,
         stage: None,
         pick: None,
+        view3d: None,
+        plan: None,
     };
     let (VisSpec::Line(spec), Some(chunk)) = (&v.spec, &v.data) else {
         return none(list);
@@ -165,11 +184,36 @@ pub fn build_frame(v: &Viewport) -> Built {
     if !(window.lo.is_finite() && window.hi.is_finite() && window.hi > window.lo) {
         return none(list);
     }
-    let shown = chunk
-        .series
-        .len()
-        .min(spec.max_series.min(MAX_LANES) as usize);
-    let (min, max, last) = line_stats(chunk, shown, v.fit);
+    let total = chunk.series.len();
+    let cap_2d = spec.max_series.min(MAX_LANES) as usize;
+    let cap = if three_d {
+        cap_2d.max(MAX_SERIES_3D as usize)
+    } else {
+        cap_2d
+    };
+    let shown = total.min(cap);
+    // T27-006 (§4.6): with a right axis, the series whose style names it are drawn on it.
+    let right_of = |s: usize| {
+        spec.right_axis()
+            && spec
+                .series_style
+                .get(&format!("{:016x}", chunk.series[s].key_hash))
+                .and_then(|st| st.axis)
+                == Some(crate::spec::AxisPlacement::Right)
+    };
+    let right_idx: Vec<usize> = (0..shown).filter(|s| right_of(*s)).collect();
+    let left_idx: Vec<usize> = (0..shown).filter(|s| !right_of(*s)).collect();
+    let split = !right_idx.is_empty() && !left_idx.is_empty();
+    let (left_chunk, right_chunk) = if split {
+        (
+            Arc::new(forms::subset(chunk, &left_idx, 1)),
+            Some(Arc::new(forms::subset(chunk, &right_idx, 2))),
+        )
+    } else {
+        (chunk.clone(), None)
+    };
+    let left_shown = if split { left_idx.len() } else { shown };
+    let (min, max, last) = line_stats(&left_chunk, left_shown, v.fit);
     let manual = match cam.y {
         YRange::Manual(r) => Some(r),
         YRange::Auto => None,
@@ -177,7 +221,7 @@ pub fn build_frame(v: &Viewport) -> Built {
     // The auto domain includes every finite threshold (TS `lineModel`); the summary's min and max
     // stay the data's. The event label band is reserved once the frame holds an event (ADR-0023).
     let (lo, hi) = with_thresholds(min, max, &spec.thresholds);
-    let axis = value_axis(
+    let mut axis = value_axis(
         VisKind::Line,
         v.css.w,
         v.css.h,
@@ -188,26 +232,92 @@ pub fn build_frame(v: &Viewport) -> Built {
         v.band,
         event_band(VisKind::Line, v.events.len()),
     );
+    // The right axis (§4.6): its own ticks over its series; the plot gives up its band.
+    let right_axis = right_chunk.as_ref().map(|rc| {
+        let (rmin, rmax, _) = line_stats(rc, rc.series.len(), v.fit);
+        forms::right_axis(&mut axis, rmin, rmax, &spec.unit, v.css.h)
+    });
     let plot = axis.plot;
     if !(plot.width > 0.0 && plot.height > 0.0) {
         return none(list);
     }
+    // The lanes of the 3D form (always planned: the stage reports its box depth).
+    let single = shown == 1 && !split;
+    let gap_after = split.then_some(left_idx.len() as u32);
+    let mut plan = if single {
+        plan_lanes(3, 3, None)
+    } else {
+        plan_lanes(shown as u32, cap_2d.min(shown) as u32, gap_after)
+    };
+    if single {
+        plan.lanes = vec![0];
+        plan.fade_from = u32::MAX;
+    }
+    let (min_all, max_all, last_all) = if split {
+        line_stats(chunk, shown, v.fit)
+    } else {
+        (min, max, last)
+    };
+    let mut layer = LayerText::default();
+    text_layer::value_labels(&axis, &spec.unit, v.band, v.theme, &mut layer);
+    text_layer::time_labels(&plot, window, &v.view.zone, v.theme, &mut layer);
+    let display = spec.threshold_display;
+    use crate::spec::ThresholdDisplay as D;
+    if matches!(display, D::Lines | D::LinesAndAreas) {
+        text_layer::threshold_label_runs(&axis, &spec.thresholds, v.theme, &mut layer);
+    }
+    text_layer::event_label_runs(&plot, window, &v.view.marks, v.theme, &mut layer);
+    if let Some((ra, rc)) = right_axis.as_ref().zip(right_chunk.as_ref()) {
+        let s0 = &rc.series[0];
+        let c = series_palette(v.theme)
+            [usize::from(dash_colour::series_colour_index(s0.key_hash, &s0.labels)) % 8];
+        let lane = plan
+            .lanes
+            .get(left_idx.len())
+            .copied()
+            .map_or(0.0, f32::from);
+        text_layer::right_labels(ra, c, lane, &mut layer);
+    }
     let summary = FrameSummary {
         kind: VisKind::Line,
-        series_total: chunk.series.len() as u32,
+        series_total: total as u32,
         series_shown: shown as u32,
         from_ms: window.lo,
         to_ms: window.hi,
-        min,
-        max,
-        last,
+        min: min_all,
+        max: max_all,
+        last: last_all,
         plot,
         value_axis: Some(ValueAxisSummary {
             min: axis.domain.lo,
             max: axis.domain.hi,
             manual: axis.manual,
         }),
+        threshold_labels: std::mem::take(&mut layer.threshold_boxes),
+        event_labels: std::mem::take(&mut layer.event_boxes),
     };
+    // Under the series: threshold areas, time regions, ranged events (T27-007).
+    let mut under = Vec::new();
+    if matches!(display, D::Areas | D::LinesAndAreas) {
+        under.extend(text_layer::threshold_areas(
+            &axis,
+            &spec.thresholds,
+            spec.threshold_direction,
+            v.theme,
+        ));
+    }
+    under.extend(text_layer::bands(
+        &plot,
+        window,
+        &spec.regions,
+        &v.view.marks,
+        v.theme,
+    ));
+    if !under.is_empty() && !three_d {
+        list.items.push(MarkItem::Overlay {
+            shapes: under.clone(),
+        });
+    }
     let lines = axis
         .labels
         .iter()
@@ -220,12 +330,15 @@ pub fn build_frame(v: &Viewport) -> Built {
     });
     let dpr = f64::from(v.dpr);
     let line_of = |c: &Arc<Chunk>,
+                   ax: &ValueAxis,
                    emphasis: Option<Emphasis>,
                    area: Option<Area>,
-                   reveal: Option<Reveal>| {
-        let n_shown = c.series.len().min(spec.max_series.min(MAX_LANES) as usize);
-        choose_encoding(c.finite.map(Range64::from), axis.domain, plot.height * dpr).map(|enc| {
-            let m = axis_map(&enc, axis.domain, plot.height);
+                   reveal: Option<Reveal>,
+                   lanes: Option<Vec<u16>>,
+                   depth: LineDepth| {
+        let n_shown = c.series.len().min(cap.min(MAX_LANES as usize));
+        choose_encoding(c.finite.map(Range64::from), ax.domain, plot.height * dpr).map(|enc| {
+            let m = axis_map(&enc, ax.domain, plot.height);
             MarkItem::Line {
                 chunk: c.clone(),
                 series: 0..n_shown as u32,
@@ -238,83 +351,170 @@ pub fn build_frame(v: &Viewport) -> Built {
                     .iter()
                     .map(|s| dash_colour::series_colour_index(s.key_hash, &s.labels))
                     .collect(),
-                lanes: None,
+                lanes,
                 emphasis,
                 width_css: dash_tokens::size::CHART_LINE,
                 far: is_far(&enc, c.finite),
                 area,
                 reveal,
-                depth: dash_marks::LineDepth::default(),
+                depth,
             }
         })
     };
-    // A data crossfade (ADR-0039): the previous line under the new one, each composited at its
-    // share of the 150 ms (the dim layer's compositing, every series unmatched); the axes, the
-    // summary and the hover are the new data's from the first frame. The range morph's reveal
-    // first sweeps the new line (and its area) in over the previous one, with a glowing head on
-    // each series, then fades the previous one out under it.
-    let fade_p = v
-        .fade
-        .as_ref()
-        .and_then(|f| phase(f.now_ms - f.started_ms, f.sweep_ms).map(|p| (f, p)));
     let mut heads = Vec::new();
-    let faded = |c: &Arc<Chunk>, alpha: f32| {
-        let n_shown = c.series.len().min(spec.max_series.min(MAX_LANES) as usize);
-        let mut e = emphasis(vec![false; n_shown], v.theme);
-        e.dimmed = alpha;
-        Some(e)
-    };
-    let own = || matched(chunk, shown, &v.selection).map(|m| emphasis(m, v.theme));
-    let own_area = area_of(spec, shown, &v.selection, &None);
-    match fade_p {
-        Some((f, Phase::Sweep(e))) => {
-            // The previous line in full (no area), the new one left of the sweep.
-            let x = plot.x + e * plot.width;
-            list.items.extend(line_of(&f.prev, None, None, None));
-            let rv = Reveal {
-                x_css: x as f32,
-                head: true,
-            };
-            list.items.extend(line_of(chunk, own(), own_area, Some(rv)));
-            let t = window.lo + e * (window.hi - window.lo);
-            let pal = series_palette(v.theme);
-            let colours: Vec<_> = chunk.series[..shown]
-                .iter()
-                .map(|s| {
-                    pal[usize::from(dash_colour::series_colour_index(s.key_hash, &s.labels)) % 8]
-                })
-                .collect();
-            heads = head_shapes(chunk, &colours, &axis, &plot, x, t);
-        }
-        Some((f, Phase::Fade { t, after_sweep })) => {
-            let t = t as f32;
-            list.items
-                .extend(line_of(&f.prev, faded(&f.prev, 1.0 - t), None, None));
-            if after_sweep {
-                list.items.extend(line_of(chunk, own(), own_area, None));
-            } else {
-                // No shaded area during a crossfade alone: the two areas would add up.
+    if three_d {
+        forms::push_lines_3d(
+            &mut list,
+            &forms::Lines3d {
+                spec,
+                left: &left_chunk,
+                right: right_chunk.as_ref(),
+                axis: &axis,
+                right_axis: right_axis.as_ref(),
+                plan: &plan,
+                single,
+                view: &v.view,
+            },
+            &line_of,
+        );
+    } else {
+        // A data crossfade (ADR-0039): the previous line under the new one, each composited at
+        // its share of the 150 ms (the dim layer's compositing, every series unmatched); the
+        // axes, the summary and the hover are the new data's from the first frame. The range
+        // morph's reveal first sweeps the new line (and its area) in over the previous one, with
+        // a glowing head on each series, then fades the previous one out under it.
+        let fade_p = v
+            .fade
+            .as_ref()
+            .and_then(|f| phase(f.now_ms - f.started_ms, f.sweep_ms).map(|p| (f, p)));
+        let faded = |c: &Arc<Chunk>, alpha: f32| {
+            let n_shown = c.series.len().min(cap.min(MAX_LANES as usize));
+            let mut e = emphasis(vec![false; n_shown], v.theme);
+            e.dimmed = alpha;
+            Some(e)
+        };
+        let own = || matched(&left_chunk, left_shown, &v.selection).map(|m| emphasis(m, v.theme));
+        let own_area = area_of(spec, shown, &v.selection, &None);
+        let flat = LineDepth::default();
+        match fade_p {
+            Some((f, Phase::Sweep(e))) if !split => {
+                // The previous line in full (no area), the new one left of the sweep.
+                let x = plot.x + e * plot.width;
                 list.items
-                    .extend(line_of(chunk, faded(chunk, t), None, None));
+                    .extend(line_of(&f.prev, &axis, None, None, None, None, flat));
+                let rv = Reveal {
+                    x_css: x as f32,
+                    head: true,
+                };
+                list.items
+                    .extend(line_of(chunk, &axis, own(), own_area, Some(rv), None, flat));
+                let t = window.lo + e * (window.hi - window.lo);
+                let pal = series_palette(v.theme);
+                let colours: Vec<_> = chunk.series[..shown]
+                    .iter()
+                    .map(|s| {
+                        pal[usize::from(dash_colour::series_colour_index(s.key_hash, &s.labels))
+                            % 8]
+                    })
+                    .collect();
+                heads = head_shapes(chunk, &colours, &axis, &plot, x, t);
+            }
+            Some((f, Phase::Fade { t, after_sweep })) if !split => {
+                let t = t as f32;
+                list.items.extend(line_of(
+                    &f.prev,
+                    &axis,
+                    faded(&f.prev, 1.0 - t),
+                    None,
+                    None,
+                    None,
+                    flat,
+                ));
+                if after_sweep {
+                    list.items
+                        .extend(line_of(chunk, &axis, own(), own_area, None, None, flat));
+                } else {
+                    // No shaded area during a crossfade alone: the two areas would add up.
+                    list.items.extend(line_of(
+                        chunk,
+                        &axis,
+                        faded(chunk, t),
+                        None,
+                        None,
+                        None,
+                        flat,
+                    ));
+                }
+            }
+            _ => {
+                list.items.extend(line_of(
+                    &left_chunk,
+                    &axis,
+                    own(),
+                    own_area,
+                    None,
+                    None,
+                    flat,
+                ));
+                if let (Some(rc), Some(ra)) = (right_chunk.as_ref(), right_axis.as_ref()) {
+                    list.items
+                        .extend(line_of(rc, ra, None, None, None, None, flat));
+                }
             }
         }
-        None => list.items.extend(line_of(chunk, own(), own_area, None)),
     }
     // The layer marks (plan #68 C2c1 §4.2, C2c2 §4.2): the selection band, thresholds, then events
     // (Canvas 2D's order), over the series and under the hover overlay; inside the plot by
-    // construction.
-    let mut shapes: Vec<_> = selection_band(&plot, window, &v.selection, v.dpr, v.theme)
-        .into_iter()
-        .collect();
-    shapes.extend(threshold_shapes(&axis, &spec.thresholds, v.theme));
+    // construction. #69 Part 1: the time ticks and threshold leaders with them.
+    let mut shapes: Vec<_> = if three_d {
+        Vec::new()
+    } else {
+        selection_band(&plot, window, &v.selection, v.dpr, v.theme)
+            .into_iter()
+            .collect()
+    };
+    if matches!(display, D::Lines | D::LinesAndAreas) {
+        shapes.extend(threshold_shapes(&axis, &spec.thresholds, v.theme));
+    }
     shapes.extend(event_shapes(&plot, window, &v.events, axis.manual, v.theme));
     shapes.extend(heads);
-    if !shapes.is_empty() {
+    shapes.extend(std::mem::take(&mut layer.over));
+    let info = forms::Info3d {
+        plot,
+        depth: plan.depth,
+        spacing: plan.spacing,
+        back_lane: plan.lane_count.saturating_sub(1).max(1) as f32,
+    };
+    if three_d {
+        let quads = forms::planes_3d(&forms::Overlays3d {
+            plot: &plot,
+            axis: &axis,
+            spec,
+            window,
+            events: &v.events,
+            under: &under,
+            over: &shapes,
+            back_lane: info.back_lane,
+            theme: v.theme,
+        });
+        if !quads.is_empty() {
+            list.items.push(MarkItem::Planes { quads });
+        }
+        if single {
+            layer
+                .runs
+                .extend(forms::comparison_labels(&plot, &v.view, v.theme));
+        }
+    } else if !shapes.is_empty() {
         list.items.push(MarkItem::Overlay { shapes });
     }
-    if axis.manual {
+    if !layer.runs.is_empty() {
+        list.items.push(MarkItem::Text { runs: layer.runs });
+    }
+    if axis.manual && !three_d {
         list.clip = Some(rect(&plot));
     }
+    forms::apply_view(&mut list, &v.camera, v.view.p, css, &info);
     let pick_count = if shown > 0 {
         chunk.offsets[1] - chunk.offsets[0]
     } else {
@@ -325,10 +525,11 @@ pub fn build_frame(v: &Viewport) -> Built {
         domain: Some(axis.domain),
         band_w: axis.band_w,
         pick_count,
+        box_depth: plan.depth,
     };
     let pick = crate::hover::PickSnap {
         chunk: chunk.clone(),
-        shown: shown as u32,
+        shown: left_shown.min(shown) as u32,
         view: window,
         axis,
     };
@@ -337,5 +538,7 @@ pub fn build_frame(v: &Viewport) -> Built {
         summary: Some(summary),
         stage: Some(stage),
         pick: Some(std::sync::Arc::new(pick)),
+        view3d: Some(info),
+        plan: Some(plan),
     }
 }

@@ -379,6 +379,52 @@ impl Camera {
         }
     }
 
+    /// The depth cue of VL-023's light (#69 Part 1): (k_w, k_z, k_0, strength) such that
+    /// `k_w·clip.w + k_z·clip.z/clip.w + k_0` is 0 at the box's nearest corner and 1 at its farthest,
+    /// and the strength grows as the view leaves the front (none at the front pose, where the
+    /// lanes lie on each other and the picture is the 2D one, T27-011).
+    pub fn depth_cue(&self, css: Size64, plot: &dash_axes::PlotRect) -> [f64; 4] {
+        let vp = self.view_proj_in(css, plot);
+        let depth = match self {
+            Camera::Orbit3D(o) => o.depth,
+            Camera::Morph(m) => m.to.depth,
+            Camera::Plot2D(_) => return [0.0; 4],
+        };
+        let q = match self {
+            Camera::Orbit3D(o) => o.rotation(),
+            Camera::Morph(m) => glam::DQuat::IDENTITY.slerp(m.to.rotation(), m.t),
+            Camera::Plot2D(_) => glam::DQuat::IDENTITY,
+        };
+        let f = q * glam::DVec3::Z;
+        let strength = (f.cross(glam::DVec3::Z).length() * 1.8).clamp(0.0, 1.0);
+        let a = plot.width / plot.height;
+        let perspective = match self {
+            Camera::Orbit3D(o) => matches!(o.projection, Projection::Perspective { .. }),
+            Camera::Morph(m) => {
+                matches!(m.to.projection, Projection::Perspective { fov_y } if m.t * fov_y >= ORTHO_LIMIT)
+            }
+            Camera::Plot2D(_) => false,
+        };
+        let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+        for c in box_corners(a, depth) {
+            let p = glam::DVec3::new(
+                plot.x + c.x * plot.height,
+                plot.y + (1.0 - c.y) * plot.height,
+                c.z,
+            );
+            let q = vp * p.extend(1.0);
+            let v = if perspective { q.w } else { q.z / q.w };
+            lo = lo.min(v);
+            hi = hi.max(v);
+        }
+        let span = (hi - lo).max(1e-9);
+        if perspective {
+            [1.0 / span, 0.0, -lo / span, strength]
+        } else {
+            [0.0, 1.0 / span, -lo / span, strength]
+        }
+    }
+
     /// The 2D map of the CSS box.
     fn flat(css: Size64) -> glam::DMat4 {
         glam::DMat4::from_cols(

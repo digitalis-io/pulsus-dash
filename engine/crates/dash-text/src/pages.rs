@@ -78,6 +78,8 @@ impl Runtime {
 /// The pages and where each glyph is.
 #[derive(Debug, Default)]
 pub struct Pages {
+    /// The atlas pages' texels, kept to upload again into a new texture (`replay`).
+    atlas_texels: Vec<Upload>,
     atlas_layers: u32,
     /// Atlas glyphs (never evicted).
     atlas: HashMap<(Face, u16), Slot>,
@@ -131,14 +133,16 @@ impl Pages {
             if w > PAGE_PX || h > PAGE_PX {
                 return Err(TextError::Atlas(format!("page {w}×{h}")));
             }
-            self.uploads.push(Upload {
+            let up = Upload {
                 layer: base + k as u32,
                 x: 0,
                 y: 0,
                 w,
                 h,
                 rgba,
-            });
+            };
+            self.atlas_texels.push(up.clone());
+            self.uploads.push(up);
         }
         for g in &file.glyphs {
             let (id, page, x, y, w, h, l, b, r, t) = *g;
@@ -255,6 +259,14 @@ impl Pages {
         });
         self.touch(layer);
         Some(slot)
+    }
+
+    /// A new texture: every atlas page is uploaded again, every runtime glyph generated again.
+    pub fn replay(&mut self) {
+        self.uploads = self.atlas_texels.clone();
+        self.runtime.clear();
+        self.runtime_map.clear();
+        self.generation += 1;
     }
 
     pub fn take_uploads(&mut self) -> Vec<Upload> {

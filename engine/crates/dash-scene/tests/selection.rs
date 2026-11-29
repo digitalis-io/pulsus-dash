@@ -134,10 +134,12 @@ fn build_selection_items() {
         ThresholdLine {
             value: Some(1e4),
             state: ThresholdState::Failing,
+            label: String::new(),
         },
         ThresholdLine {
             value: Some(100.0),
             state: ThresholdState::Watch,
+            label: String::new(),
         },
     ];
     let key3 = format!("{:016x}", chunk.series[3].key_hash);

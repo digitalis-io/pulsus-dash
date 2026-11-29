@@ -81,16 +81,24 @@ fn golden_3d_forms() {
 #[test]
 fn golden_3d_occlusion() {
     let t1 = ctx(Tier::T1);
-    let px = |img: &Image, (x, y): (u32, u32)| {
+    // The light (VL-023) changes luminance only: the checks read the hue.
+    let hue = |img: &Image, (x, y): (u32, u32)| {
         let i = ((y * img.w + x) * 4) as usize;
-        [img.rgba[i], img.rgba[i + 1], img.rgba[i + 2]]
+        let [r, g, b] = [img.rgba[i], img.rgba[i + 1], img.rgba[i + 2]].map(i32::from);
+        if r > 60 && g < 8 && b < 8 {
+            "red"
+        } else if r > 60 && (r - g).abs() <= 2 && (r - b).abs() <= 2 {
+            "white"
+        } else {
+            "other"
+        }
     };
     let (front, at) = ok(render_occlusion(&t1, Pose::Default), "C2");
-    assert_eq!(px(&front, at), [255, 0, 0], "lane 0 (red) in front at C2");
+    assert_eq!(hue(&front, at), "red", "lane 0 (red) in front at C2");
     let (behind, at) = ok(render_occlusion(&t1, Pose::Yaw(150.0)), "yaw +150°");
     assert_eq!(
-        px(&behind, at),
-        [255, 255, 255],
+        hue(&behind, at),
+        "white",
         "lane 3 (white) in front from behind"
     );
 }
@@ -120,4 +128,36 @@ fn golden_text_fallback() {
     let img = ok(render_text_fallback(&t1, Theme::Dark), "text-fallback");
     baseline("text-fallback", &img, 0.005, &mut failures);
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// Not a gate: writes every page's renders to `$DUMP_DIR` to look at (`--ignored`).
+#[test]
+#[ignore = "a preview, not a gate"]
+fn dump_previews() {
+    let Ok(dir) = std::env::var("DUMP_DIR") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let t1 = ctx(Tier::T1);
+    for id in PAGES_3D {
+        let mut imgs = Vec::new();
+        for (pose, name) in [
+            (Pose::Flat, "flat"),
+            (Pose::FrontOrtho, "front"),
+            (Pose::Default, "c2"),
+        ] {
+            let img = ok(render_3d(&t1, id, Theme::Dark, pose), id);
+            let w = img.write_png(&dir.join(format!("{id}-{name}.png")));
+            assert!(w.is_ok(), "{w:?}");
+            imgs.push(img);
+        }
+        eprintln!(
+            "{id}: front vs flat mean FLIP {}",
+            flip_mean(&imgs[0], &imgs[1], &[])
+        );
+    }
+    let a = ok(render_axes_page(&t1, Theme::Dark), "axes");
+    assert!(a.write_png(&dir.join("axes-3l1r.png")).is_ok());
+    let f = ok(render_text_fallback(&t1, Theme::Dark), "fallback");
+    assert!(f.write_png(&dir.join("text-fallback.png")).is_ok());
 }

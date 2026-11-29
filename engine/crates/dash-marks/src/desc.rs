@@ -50,6 +50,11 @@ pub struct View3d {
     pub plot_h: f32,
     /// Labels on the plot plane (p < 1) or billboards (p = 1).
     pub billboards: bool,
+    /// The back wall's lane (the guides lie on it in 3D).
+    pub back_lane: f32,
+    /// VL-023's depth cue: `cue[0]·clip.w + cue[1]·clip.z/clip.w + cue[2]` runs 0 (nearest) to 1
+    /// (farthest) over the box; `cue[3]` is its strength (dash-scene `Camera::depth_cue`).
+    pub cue: [f32; 4],
 }
 
 impl Default for View3d {
@@ -60,6 +65,8 @@ impl Default for View3d {
             p: 0.0,
             plot_h: 1.0,
             billboards: false,
+            back_lane: 0.0,
+            cue: [0.0; 4],
         }
     }
 }
@@ -73,6 +80,9 @@ pub struct LineDepth {
     pub ribbon: bool,
     /// The item's alpha (the ribbon → lanes crossfade).
     pub alpha: f32,
+    /// The item shows as the view leaves the front pose (the comparison layers: none at the front
+    /// pose, where the 3D form is the 2D picture, T27-011).
+    pub angular: bool,
 }
 
 impl Default for LineDepth {
@@ -81,6 +91,7 @@ impl Default for LineDepth {
             fade_from: u32::MAX,
             ribbon: false,
             alpha: 1.0,
+            angular: false,
         }
     }
 }

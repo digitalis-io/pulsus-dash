@@ -5,12 +5,14 @@ pub mod area;
 mod build;
 pub mod camera;
 pub mod depth;
+pub mod forms;
 pub mod hover;
 pub mod layer;
 pub mod reveal;
 pub mod selection;
 mod spec;
 mod summary;
+pub mod text_layer;
 
 pub use area::{AreaPiece, PieceClass, area_pieces, join_ends};
 pub use build::{Built, StageInfo, build, build_frame};
@@ -18,9 +20,14 @@ pub use camera::{Camera, MorphCamera, OrbitCamera, PlotCamera, Projection, YRang
 pub use depth::{DepthPlan, MAX_SERIES_3D, lane_alpha, plane_alpha};
 pub use selection::{SelectionIn, emphasis, matched, selection_band};
 pub use spec::{
-    LineSpec, MAX_THRESHOLDS, SpecError, ThresholdLine, ThresholdState, ValueRange, VisSpec,
+    AxisPlacement, AxisSide, AxisSpec, LineSpec, MAX_THRESHOLDS, RegionBand, SeriesStyle,
+    SpecError, ThresholdDirection, ThresholdDisplay, ThresholdLine, ThresholdState, ValueRange,
+    VisSpec,
 };
-pub use summary::{CommitEvent, FrameSummary, Gesture, TimeWindow, ValueAxisSummary, ValueCommit};
+pub use summary::{
+    CommitEvent, EventLabelBox, FrameSummary, Gesture, LabelBox, TimeWindow, ValueAxisSummary,
+    ValueCommit,
+};
 
 pub use dash_axes::{Band, PlotRect, ValueAxis, VisKind};
 pub use dash_scales::Range64;
@@ -83,9 +90,26 @@ pub struct Comparison {
     pub data: Option<Arc<Chunk>>,
 }
 
-/// The 3D view's inputs of a viewport (#69 Part 1).
+/// An event marker's detail (ADR-0023, T27 I-5): its label and, for a ranged event, its end.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EventMark {
+    pub id: String,
+    pub at_ms: f64,
+    /// A ranged event's end, ms (T27 I-5): its band; None for a point.
+    pub end_ms: Option<f64>,
+    /// The kind's glyph (TS `EventGlyph`): `◆` deploy, `⚙` config, `⚑` flag, none for a note.
+    pub glyph: Option<char>,
+    pub title: String,
+}
+
+/// The 3D view's inputs of a viewport (#69 Part 1), and the layer inputs it added: the time
+/// zone of the time axis and the events' detail.
 #[derive(Clone, Debug, Default)]
 pub struct ViewInputs {
+    /// The zone's offsets over the window ± a span (`zones.ts`); empty = UTC.
+    pub zone: Arc<dash_axes::ZoneTable>,
+    /// The events' labels and ranges, in call order; empty = no labels.
+    pub marks: Arc<[EventMark]>,
     /// The morph's linear progress p (0 in 2D, 1 in orbit): the lane and plane fades.
     pub p: f64,
     /// The −1d and −7d layers of a single series (ignored in 2D).

@@ -21,6 +21,14 @@ struct View {
   // The range morph's reveal: (x, trail) in device px; x = f32 max: none; trail 0: no head.
   reveal: vec2<f32>,
   pad: vec2<f32>,
+  // #69 Part 1 (plan §3.3): the 3D draw. x: the alpha of the lanes at or above `fade_from` (the
+  // second-half fade), y: the item's alpha, z: the guides' z (the back wall), w: 1 when lit.
+  depth3d: vec4<f32>,
+  // x: `fade_from`; y: the ribbon mode (0 none, 1 the value-extruded ribbon, 2 the fill ribbon);
+  // z: 1 when depth-tested; w: 1 when the item shows only as the view leaves the front (`cue.w`).
+  depth3u: vec4<u32>,
+  // VL-023's depth cue (k_w, k_z, k_0, strength): 0 at the box's nearest corner, 1 at its farthest.
+  cue: vec4<f32>,
 };
 
 const ALL_LANES: u32 = 0xFFFFFFFFu;
@@ -40,8 +48,43 @@ fn device(x: f32, y: f32, z: f32) -> vec2<f32> {
   return vec2<f32>((ndc.x + 1.0) * 0.5 * view.device_px.x, (1.0 - ndc.y) * 0.5 * view.device_px.y);
 }
 
+/// The depth of a point after the divide (0 near, 1 far), whether it is in front of the eye, and
+/// its depth cue (0 nearest, 1 farthest over the box).
+fn depth_of(x: f32, y: f32, z: f32) -> vec3<f32> {
+  let clip = view.view_proj * vec4<f32>(x, y, z, 1.0);
+  let ndc = clip.z / clip.w;
+  let cue = view.cue.x * clip.w + view.cue.y * ndc + view.cue.z;
+  return vec3<f32>(clamp(ndc, 0.0, 1.0), select(0.0, 1.0, clip.w > 1e-6), clamp(cue, 0.0, 1.0));
+}
+
+/// The item's alpha: its own, the second-half fade of the lanes from `fade_from` on, and for an
+/// angular item (the comparison layers) the view's departure from the front pose.
+fn item_alpha(lane: u32) -> f32 {
+  var a = view.depth3d.y;
+  if (lane >= view.depth3u.x) {
+    a = a * view.depth3d.x;
+  }
+  if (view.depth3u.w == 1u) {
+    a = a * view.cue.w;
+  }
+  return a;
+}
+
+/// VL-023's light on a line: luminance falls with the depth cue (farther lanes recede); hue kept.
+fn lit(rgb: vec3<f32>, cue: f32) -> vec3<f32> {
+  if (view.depth3d.w < 0.5) {
+    return rgb;
+  }
+  return rgb * mix(1.0, 0.62, clamp(cue, 0.0, 1.0) * view.cue.w);
+}
+
 fn to_clip(p: vec2<f32>) -> vec4<f32> {
   return vec4<f32>(p.x / view.device_px.x * 2.0 - 1.0, 1.0 - p.y / view.device_px.y * 2.0, 0.0, 1.0);
+}
+
+/// `to_clip` at depth `z` (the depth-tested draw).
+fn to_clip_z(p: vec2<f32>, z: f32) -> vec4<f32> {
+  return vec4<f32>(p.x / view.device_px.x * 2.0 - 1.0, 1.0 - p.y / view.device_px.y * 2.0, z, 1.0);
 }
 
 /// The reveal at device x: < 0 right of the sweep (not drawn), else the head's glow 0..1.

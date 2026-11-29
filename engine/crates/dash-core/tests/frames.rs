@@ -566,6 +566,8 @@ fn stage_json(plot: dash_axes::PlotRect, domain: (f64, f64), label_w: f64) -> Va
         "domain": {"min": domain.0, "max": domain.1},
         "labelW": label_w,
         "pickCount": 1440,
+        // #69 Part 1: the 3D form's box depth (the gallery's 50 series: 1.6 plot heights).
+        "boxDepth": 1.6,
     }))
 }
 
@@ -769,22 +771,13 @@ fn plot_of(p: &Presented) -> dash_axes::PlotRect {
     }
 }
 
-/// The overlay item of a list.
+/// The overlay item of a list: the last item (#69 Part 1: the layer's own Overlay, the time axis's
+/// ticks, comes before it).
 fn overlay_of(list: &dash_marks::DrawList) -> Vec<dash_marks::OverlayShape> {
-    let items: Vec<_> = list
-        .items
-        .iter()
-        .filter_map(|i| match i {
-            MarkItem::Overlay { shapes } => Some(shapes.clone()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(items.len(), 1, "one overlay item: {:?}", list.items.len());
-    assert!(
-        matches!(list.items.last(), Some(MarkItem::Overlay { .. })),
-        "the overlay is last"
-    );
-    items.into_iter().next().unwrap_or_default()
+    match list.items.last() {
+        Some(MarkItem::Overlay { shapes }) => shapes.clone(),
+        other => panic!("the overlay is last: {other:?}"),
+    }
 }
 
 /// Builds frame `id`: its list and its `hover` event (parsed).
