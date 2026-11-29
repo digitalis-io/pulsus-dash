@@ -1,7 +1,7 @@
 /**
  * The Filter lines field (#288) of the log list's toolbar: a native search input (T08-008) with a
- * filter glyph, the count of matches of the held lines, and a clear button. Esc clears a non-empty
- * field and keeps focus in it; on an empty field it reaches the page (react-aria `SearchField`).
+ * filter glyph, the count of matches of the held lines, and a clear button (a tab stop while there
+ * is text). Esc clears a non-empty field and keeps focus in it (react-aria `SearchField`).
  * The count is visible text; the caller announces it politely (T08-018).
  */
 import type { JSX } from 'react';
@@ -43,7 +43,13 @@ export function LogFilterField(p: LogFilterFieldProps): JSX.Element {
           {p.count}
         </span>
       )}
-      <Button className={cx(styles['clear'])} aria-label={t('logs.filter.clear')}>
+      {/* A tab stop (react-aria leaves it out of the order): every control is keyboard-operable
+          (IA-015). Pressing it returns focus to the input. */}
+      <Button
+        className={cx(styles['clear'])}
+        aria-label={t('logs.filter.clear')}
+        excludeFromTabOrder={false}
+      >
         <Icon name="x" />
       </Button>
     </SearchField>
