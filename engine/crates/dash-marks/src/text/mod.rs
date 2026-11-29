@@ -56,7 +56,12 @@ impl SharedText {
 
     /// Writes the pending texels, (re)creating the texture with enough layers first.
     fn sync(&mut self, ctx: &GpuContext) {
-        let need = self.fonts.layers().max(1);
+        // WebGL2 (wgpu's GL backend) takes a 2D texture of 6·k layers for a cube map, which a
+        // D2Array view cannot sample: such counts get one more (unused) layer.
+        let mut need = self.fonts.layers().max(2);
+        if need.is_multiple_of(6) {
+            need += 1;
+        }
         if self.tex.as_ref().is_none_or(|t| t.layers < need) {
             let had = self.tex.is_some();
             let texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
