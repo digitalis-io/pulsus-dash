@@ -301,6 +301,8 @@ describe('unit:panel-merge', () => {
       pager: {} as LogPager,
       state: st,
       wrap: false,
+      rowLabels: [],
+      level: 'tag',
       setWrap: () => undefined,
       setDirection: () => undefined,
       rerun: () => undefined,

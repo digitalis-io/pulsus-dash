@@ -44,11 +44,14 @@ const (
 	// maxUnitSuffixRunes bounds a custom unit's suffix (board spec v8; the client's MAX_UNIT_SUFFIX).
 	maxUnitSuffixRunes = 16
 
+	// maxRowLabels bounds a Logs panel's row labels (board spec v12; the client's MAX_ROW_LABELS).
+	maxRowLabels = 8
+
 	// maxLegendFormatRunes bounds a legend name template (board spec v10; the client's
 	// MAX_LEGEND_FORMAT).
 	maxLegendFormatRunes = 256
 
-	// A multi-query panel has 2 to 4 refs (board spec v12, #204; the client's MAX_PANEL_QUERIES);
+	// A multi-query panel has 2 to 4 refs (board spec v15, #204; the client's MAX_PANEL_QUERIES);
 	// one query is the panel's query.
 	minPanelQueries = 2
 	maxPanelQueries = 4
@@ -62,7 +65,7 @@ var (
 	// tagPattern is the OpenAPI AnnotationTag (the gateway's tagPattern, the client's TAG_PATTERN).
 	tagPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_.:/-]{0,63}$`)
 	queryLangs = []string{"promql", "logql"}
-	// queryRefs and refLangs are a multi-query panel's refs and languages (board spec v12, #204;
+	// queryRefs and refLangs are a multi-query panel's refs and languages (board spec v15, #204;
 	// the client's QUERY_REFS and REF_LANGS): an expression runs in the panel's data language.
 	queryRefs = []string{"A", "B", "C", "D"}
 	refLangs  = []string{"promql", "logql", langExpression}
@@ -85,7 +88,13 @@ var (
 
 	// The option values of board spec v3 (T22 §6.1; client boards/options.ts OPTION_VALUES).
 	// labelPattern is the client's FILTER_LABEL.
-	labelPattern    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.]{0,99}$`)
+	labelPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.]{0,99}$`)
+	// refreshIntervals are a board's saved refresh (board spec v13, #294; the client's
+	// REFRESH_INTERVALS).
+	refreshIntervals = []string{"off", "10s", "30s", "1m", "5m", "15m"}
+	// logOrders and logLevels are a Logs panel's order and level display (board spec v12, #298).
+	logOrders       = []string{"newest", "oldest"}
+	logLevels       = []string{"tag", "none"}
 	reducers        = []string{"last", "first", "mean", "min", "max", "sum", "count"}
 	baselineOffsets = []string{"1h", "1d", "7d", "28d"}
 	sorts           = []string{"valueDesc", "valueAsc", "label", "none"}
@@ -209,6 +218,19 @@ func (b Board) Validate() error {
 		v.str("/time/from", b.Time.From, valid)
 		v.str("/time/to", b.Time.To, valid)
 	}
+	// The refresh and the zone the board opens with (board spec v13, #294); whether the zone exists
+	// is CheckZones' (writes only).
+	if b.Refresh != nil {
+		v.str("/refresh", *b.Refresh, oneOf(refreshIntervals, "board.refresh.invalid"))
+	}
+	if b.TimeZone != nil {
+		v.str("/timeZone", *b.TimeZone, func(s string) string {
+			if s != browserZone && (s == "" || len(s) > maxZoneNameBytes || !tzName.MatchString(s) || s == "Local") {
+				return "board.timeZone.invalid"
+			}
+			return ""
+		})
+	}
 	v.tags(b.Tags)
 	v.variables(b.Variables)
 	total := len(b.Panels)
@@ -307,7 +329,7 @@ func (v *validator) queryText(pointer, text string) {
 	})
 }
 
-// queries checks a multi-query panel's refs (board spec v12, #204; SRF-030), after query: a widget
+// queries checks a multi-query panel's refs (board spec v15, #204; SRF-030), after query: a widget
 // has none, and a data panel has query or queries, not both (each reported at the panel's queries,
 // and nothing more). Then 2 to 4 refs, none on a logs panel; per ref, in order, the ref (A to D,
 // unique), the language (a data language unlike the first data ref's is mixed), the text and the
@@ -612,6 +634,26 @@ func (v *validator) options(pointer, kind string, o Options) {
 	v.widgetOptions(pointer, kind, o)
 	if kind == "boardList" {
 		v.boardListOptions(pointer, o)
+	}
+	// A Logs panel's display (board spec v12, #298), after the widget keys in OPTION_ORDER.
+	enum("order", o.Order, logOrders)
+	if o.RowLabels != nil {
+		v.rowLabels(pointer+"/rowLabels", o.RowLabels)
+	}
+	enum("level", o.Level, logLevels)
+}
+
+// rowLabels checks a Logs panel's row labels (board spec v12, #298): 1 to 8 unique label names
+// (labelPattern), any problem reported once at the list.
+func (v *validator) rowLabels(pointer string, names []string) {
+	ok := len(names) >= 1 && len(names) <= maxRowLabels
+	for i, n := range names {
+		if !labelPattern.MatchString(n) || slices.Contains(names[:i], n) {
+			ok = false
+		}
+	}
+	if !ok {
+		v.add(pointer, optionKey("rowLabels"))
 	}
 }
 

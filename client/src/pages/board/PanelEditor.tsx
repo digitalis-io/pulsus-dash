@@ -35,6 +35,7 @@ import {
   kindFieldMessage,
   legendFormatUnsupported,
   legendListRefused,
+  logDisplayRefused,
   unitsUnsupported,
 } from '../../boards/fieldMessages';
 import { PENDING_KINDS, withKind } from '../../boards/options';
@@ -65,6 +66,7 @@ import { PanelQueriesField } from './PanelQueriesField';
 import { ThresholdsField } from './ThresholdsField';
 import { LegendField } from './LegendField';
 import { LegendFormatField } from './LegendFormatField';
+import { LogDisplayField } from './LogDisplayField';
 import { UnitField } from './UnitField';
 
 const LANGS: readonly { id: QueryLang; label: MessageId }[] = [
@@ -196,6 +198,7 @@ const VisExtras = memo(function VisExtras({
     if (unitsUnsupported(f)) return t('board.save.unitsUnsupported');
     if (legendFormatUnsupported(f)) return t('board.save.legendFormatUnsupported');
     if (legendListRefused(vis, f)) return t('board.save.legendListUnsupported');
+    if (logDisplayRefused(vis, f)) return t('board.save.logDisplayUnsupported');
     return fieldMessage(f.messageKey);
   };
   return (
@@ -241,6 +244,16 @@ const VisExtras = memo(function VisExtras({
           <LegendField
             vis={vis}
             errorAt={(suffix) => errorAt(`/vis/legend${suffix}`)}
+            readOnly={readOnly}
+            onVis={onVis}
+          />
+        </div>
+      )}
+      {vis.kind === 'logs' && (
+        <div className={cx(styles['editorWide'])}>
+          <LogDisplayField
+            vis={vis}
+            errorAt={(key) => errorAt(`/vis/options/${key}`)}
             readOnly={readOnly}
             onVis={onVis}
           />

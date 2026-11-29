@@ -997,7 +997,7 @@ Test: `unit:expr-expand-line-comment` (client, Vitest): with A = `up # note` and
 expands to `(up # note` + newline + `) / (up` + newline + `)`; against `pulsus-fake` it returns
 the same series as `up / up`, and an operand without a comment expands with the same newline.
 
-**Board panels (#204).** A board panel holds refs A–D in `queries` (board spec v12,
+**Board panels (#204).** A board panel holds refs A–D in `queries` (board spec v15,
 [T22](T22-value-categorical-and-table-panels.md) §6.5); a ref of language `expression` is expanded
 by the same v1 rule (`client/src/boards/panelQueries.ts`). A reference is `A`–`D` as a whole word
 (not next to `[A-Za-z0-9_:]`), outside string literals and `#` comments. An expression that names
@@ -1250,4 +1250,4 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.14-rc | 2026-11-27 | #303: T07-003 rounds the step to the nearest `NICE` entry (midpoint rule) instead of up, and §4.3 `resolve` with it; T07-003 v1 note: the PromQL range grid (`PromGrid`: fine pass, 15 s scrape floor, no level prediction) and the rate window `max(step + S, 4 × S)` (was `max(4 × step, step + S, 4 × S)`); the log routes keep #62's grid |
 | 1.15-rc | 2026-11-27 | #289: new T07-031 (structured variable values render only in allowlisted contexts: the context table, the `(?-i:(?:…))` group, the regex position rules and the probe guard that fails closed); T07-013 v1 note (defined variables, `VarValue` pairs in the key, lists in spec order); SRF-017 row |
 | 1.16-rc | 2026-11-27 | #304 ([ADR-0038](../adr/0038-page-range-store-and-scope-lease.md)): T07-012 v1 (line panels prefetch one window either side, then the 3×/9× zoom-out ladder; store-backed freshness per bucket); §4.6 v1 note (P2 coarse at width / 4, P3 fine after 120 ms, P4 flanks, the ladder as P5, no linger, cap 6) |
-| 1.17-rc | 2026-11-29 | #204: §4.14 board panels use the v1 expression form over refs A–D (board spec v12, T22 §6.5): the reference token rule, no expression over an expression, one planned query per ref; the expansion cases and the `itest:planner-expressions` case shared in `wire/fixtures/expressions/expand.json` |
+| 1.17-rc | 2026-11-29 | #204: §4.14 board panels use the v1 expression form over refs A–D (board spec v15, T22 §6.5): the reference token rule, no expression over an expression, one planned query per ref; the expansion cases and the `itest:planner-expressions` case shared in `wire/fixtures/expressions/expand.json` |

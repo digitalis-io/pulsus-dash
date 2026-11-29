@@ -232,6 +232,16 @@ relative range ("Last 1 hour") with the range moved to now, under an absolute ra
 range. A query still running is cancelled first, so each panel makes one request. Panels off
 screen refresh when they scroll in.
 
+**Saved refresh and time zone.** A board can save an auto-refresh interval and a time zone (**Save
+refresh and time zone** in Edit mode). Opened from a link without a time, or from a board link, it
+starts with them: a board saved with 1m and UTC refreshes every minute and shows every time in UTC
+(the header, "Showing … (UTC)", the axes, tooltips and log lines). You can still change the
+interval in the header and the zone in the time range dialog (**Time zone**: your browser's, UTC,
+or the board's); that change is yours for this visit, kept in the address, and never saved. A server
+that does not know these settings yet refuses the save with "This server does not support a saved
+refresh or time zone yet", and a zone the server does not know is refused with "Use a time zone
+such as UTC or Europe/London."
+
 In the development build (`npm run dev`) the panels run against the in-app stub, which plans the
 query as the server does and answers with seeded synthetic series.
 
@@ -258,8 +268,15 @@ named "Log lines: `<panel>`", **newest first**:
   lines of the end, so a board of log panels loads one page each until you read on. **End of
   results** marks the last line. When lines loaded again differ from the first time, the list says
   "These lines changed since they were loaded." with **Run again**.
-- The order and wrap belong to the panel on this page: they are not saved with the board and not
-  in its address, and the panel starts newest first, unwrapped, each time the board opens.
+- **Saved display.** In the panel editor, a **Logs** panel has **Log display**: **Order**, **Wrap
+  lines**, **Show level** (the level tag before each line; cleared, the tag is not drawn and the
+  level is still read out to screen readers) and **Row labels**, label names separated by commas
+  (up to 8, such as `app, pod`), shown as `name=value` after each line's time. They are saved with
+  the board, and the panel starts from them each time the board opens. A server that does not know
+  them yet refuses the save with "This server does not support saved log display options yet".
+- The order and wrap in the panel's own toolbar belong to you on this page: they start from the
+  saved display, are not saved with the board and not in its address, and go back to the saved
+  display when the board opens again or someone saves a new one.
 - **Full screen** shows the same list, larger; the panel says "Shown at full screen" until you
   close it. Nothing is loaded again.
 
@@ -616,6 +633,7 @@ toolbar becomes:
 | **Tags** ("Tags (2)" with two) | The board's tags ([below](#board-tags)) |
 | **Variables** ("Variables (2)" with two) | The board's variable definitions ([below](#board-variables-in-edit-mode)) |
 | **Save current time range** | Checked when the board has a saved time range. Checking saves the current one with the board; unchecking removes it |
+| **Save refresh and time zone** | Checked when the board has a saved auto-refresh interval and time zone. Checking saves the current interval and zone with the board (the browser's zone is saved as "the viewer's own"); unchecking removes them |
 | **Discard** | Throws away the unsaved changes: reloads the board and returns to View mode. While it reloads, the board cannot be edited or saved |
 | **Save** (**⌘S** on macOS, **Ctrl+S** elsewhere) | Saves the changes as a new version. Disabled when there is nothing to save |
 | **Done** (or **Shift+E**) | Returns to View mode; with unsaved changes it asks first |
@@ -945,7 +963,8 @@ but cannot be saved." Leaving the page still asks first.
 - Recent shows five boards.
 - At most 8 thresholds per panel, labels up to 200 characters; a legend shows at most 50 series.
 - Log panels: pages of 1 000 lines and 10⁶ lines held per panel (lines far from the view are let go
-  and loaded again when you scroll back), as Explore › Logs; the order and wrap are not saved.
+  and loaded again when you scroll back), as Explore › Logs; a viewer's order and wrap are not
+  saved (the editor's Log display is). At most 8 row labels.
 - At most the newest 500 event markers in a time range; marker text up to 500 characters.
 - Charts: no glide after a flick, no zoom by scrolling over an axis, no value zoom on heatmaps, no
   touch gestures, and other panels follow a zoom only when it ends.
@@ -958,7 +977,7 @@ but cannot be saved." Leaving the page still asks first.
   the queries, variable kinds other than query, custom and constant, regex value filters, renaming
   a variable in the queries that use it, several queries in a log panel, hiding one query of a
   panel, expressions over expressions, log patterns,
-  saving a log panel's order and wrap, repeated panels, percentage thresholds, threshold areas,
+  repeated panels, percentage thresholds, threshold areas,
   legend values other than the last in a list, adding or editing notes on the board, clicking a marker to
   compare before and after (INT-030), event markers in Explore, the anomaly strip of a
   collapsed section, folders, tag suggestions, viewing or restoring old versions, and permissions (everyone

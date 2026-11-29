@@ -1,6 +1,6 @@
 // Package spec is the board spec (plan #61 §3.4; v2 by plan #64 Part B §3.1, v3 by #173 Part 1, v4 by
-// #215, v5 by #198 Part 1, v6 by #216 Part 1, v7 by #234 Part 1, v8 by #290, v9 by #289, v10 by #204, v11 by #295,
-// v12 by #204): strict,
+// #215, v5 by #198 Part 1, v6 by #216 Part 1, v7 by #234 Part 1, v8 by #290, v9 by #289, v10 by #204, v11 by #295, v12 by #298, v13 by #294,
+// v15 by #204): strict,
 // presence-aware decoding, validation with JSON-pointer field errors, the upcaster entry point
 // (T11 §4.0), canonical JSON and the RFC 6902 patch recorded in the audit trail (T11-006).
 package spec
@@ -20,15 +20,21 @@ import (
 // T24 §5.15); 8, the units version, adds vis.unit (#290, T22 §6.2); 9, the variables version,
 // adds variables (#289, IA-006); 10, the legend-name version, adds vis.legendFormat (#204, T22-001);
 // 11, the legend-list version, adds the legend mode list with its placement and value (#295,
-// VIZ-057); 12, the multi-query version, adds a data panel's queries A to D (#204, SRF-030, T22
-// §6.5). Each version is a subset of the next.
-const BoardSchemaVersion int64 = 12 // adds queries, the multi-query version (#204)
+// VIZ-057); 12, the log-display version, adds a Logs panel's options wrap, order, rowLabels and
+// level (#298); 13, the refresh-zone version, adds the board's refresh and timeZone (#294); 15, the
+// multi-query version, adds a data panel's queries A to D (#204, SRF-030, T22 §6.5), after v14
+// (#292). Each version is a subset of the next.
+const BoardSchemaVersion int64 = 15 // adds queries, the multi-query version (#204)
 
 // Board is a board spec. Panels are the ungrouped panels drawn above the sections. Tags are 0 to
 // 16 unique AnnotationTags in their order; an empty list is the same as none (no key).
 type Board struct {
-	Title     string     `json:"title"`
-	Time      *TimeRange `json:"time,omitempty"`
+	Title string     `json:"title"`
+	Time  *TimeRange `json:"time,omitempty"`
+	// Refresh and TimeZone are what the board opens with (board spec v13, the refresh-zone
+	// version, #294): an interval of refreshIntervals, and "browser" or a zone of this build.
+	Refresh   *string    `json:"refresh,omitempty"`
+	TimeZone  *string    `json:"timeZone,omitempty"`
 	Tags      []string   `json:"tags,omitempty"`
 	Variables []Variable `json:"variables,omitempty"`
 	Panels    []Panel    `json:"panels"`
@@ -67,19 +73,19 @@ type Section struct {
 	Panels    []Panel `json:"panels"`
 }
 
-// Panel is one panel of a grid. A data panel has a Query, or from board spec v12 Queries (2 to 4
+// Panel is one panel of a grid. A data panel has a Query, or from board spec v15 Queries (2 to 4
 // refs); a widget (text, clock, boardList) has neither.
 type Panel struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
 	Grid  Grid   `json:"grid"`
 	Query *Query `json:"query,omitempty"`
-	// Queries are a data panel's refs A to D (board spec v12, the multi-query version, #204).
+	// Queries are a data panel's refs A to D (board spec v15, the multi-query version, #204).
 	Queries []PanelQueryRef `json:"queries,omitempty"`
 	Vis     Vis             `json:"vis"`
 }
 
-// PanelQueryRef is one query of a multi-query panel (board spec v12): Ref A to D, Lang promql,
+// PanelQueryRef is one query of a multi-query panel (board spec v15): Ref A to D, Lang promql,
 // logql or expression, its Text and an optional LegendFormat for its series.
 type PanelQueryRef struct {
 	Ref          string  `json:"ref"`
@@ -192,6 +198,13 @@ type Options struct {
 	Cluster   *bool        `json:"cluster,omitempty"`
 	WheelZoom *bool        `json:"wheelZoom,omitempty"`
 	View      *GeoView     `json:"view,omitempty"`
+	// Logs (v12, the log-display version, #298): wrap lines, the order (newest or oldest), the
+	// stream labels shown on each row (1 to 8 unique label names) and the level display (tag or
+	// none).
+	Wrap      *bool    `json:"wrap,omitempty"`
+	Order     *string  `json:"order,omitempty"`
+	RowLabels []string `json:"rowLabels,omitempty"`
+	Level     *string  `json:"level,omitempty"`
 }
 
 // GeoLocation is a geomap's location option (T24 §5.11 LocationOption): Mode auto, coords (Lat and
@@ -303,7 +316,7 @@ func DecodeBoard(raw []byte, schemaVersion int64) (Board, error) {
 }
 
 // DecodeBoardUpTo decodes a stored spec of schemaVersion when schemaMax is the newest version the
-// caller reads. Versions 1 to 11 decode unchanged (each is a subset of the next: the identity upcast); a
+// caller reads. Versions 1 to 13 decode unchanged (each is a subset of the next: the identity upcast); a
 // version above schemaMax returns ErrSchemaTooNew and a version below 1 ErrSchemaVersion. With
 // schemaMax 1 it decodes as the previous release did (plan #64 Part B §4.7).
 func DecodeBoardUpTo(raw []byte, schemaVersion, schemaMax int64) (Board, error) {

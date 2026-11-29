@@ -132,7 +132,7 @@ Explore's keys keep their own freshness (#63); the epoch covers panel keys only.
 
 The tenant loader (`app/router.tsx`) leaves a board URL with neither `from` nor `to` to the page
 (no normalising redirect). `BoardEditor`'s first-open effect calls
-`boardTimeInit({search, linkState, saved, nowMs, timeZone})`:
+`boardTimeInit({search, linkState, saved, savedRefresh, savedZone, nowMs, timeZone})`:
 
 | # | Link state | URL has `from` or `to` | Saved time | Navigation |
 |---|---|---|---|---|
@@ -140,6 +140,13 @@ The tenant loader (`app/router.tsx`) leaves a board URL with neither `from` nor 
 | I2 | any | no | none | the normalised default (`now-1h` to `now`) |
 | I3 | a board link | yes | set | the saved time, unless the URL already holds it |
 | I4 | otherwise | | | none |
+
+The saved refresh and zone (board spec v13, the refresh-zone version, #294; `spec.refresh`,
+`spec.timeZone`) apply in the same rows: in I1 and I2 unless the URL has its own `refresh` or `tz`,
+and in I3 over the URL's (a saved zone `browser` removes `tz`); I3 navigates when any of the three
+differs. So a board saved with refresh 1m and zone UTC opens at `refresh=1m&tz=UTC`, refreshing
+every minute (`useAutoRefresh`) and showing UTC times. A viewer's later change of the interval or
+the zone is the URL's, for the session; a reload keeps it, a board link reapplies the saved ones.
 
 It makes at most one `replace` navigation (the time and the cleared link state), ticks the clock
 when the window changes, and sets the target. `timeReady` latches while rendering once
@@ -345,7 +352,10 @@ since #216 Part 2b edits them from the Edit toolbar's **Tags** button ([below](#
   time and before the panels. The shared `invalid.json` rows and `v4-board-tags.json` hold the two
   suites together, the canonical form's SHA-256 included.
 - The editor never drops them: every action rebuilds the draft from the previous one, and turning
-  off **Save current time range** (`setTime` with `null`) removes only `time`. A tagged board opens,
+  off **Save current time range** (`setTime` with `null`) removes only `time`. **Save refresh and
+  time zone** (#294) is checked while the draft has `refresh` or `timeZone`; checking stores the
+  session's interval and zone (`tz`, or `browser` without one) through `setRefreshZone`, and
+  unchecking removes both. A tagged board opens,
   edits and saves with its tags unchanged.
 - The en-GB texts are `field.board.tags.invalid` ("Use at most 16 tags of lower-case letters,
   digits and _ . : / -, each up to 64 characters") and `field.board.tags.duplicate` ("Use each tag
@@ -752,11 +762,11 @@ cannot read a v11 head at all (`ErrSchemaTooNew`, 503).
 
 ### Multi-query panels (#204)
 
-Board spec v12, the multi-query version ([the boards API](../server/boards-api.md#multiple-queries-v12)),
+Board spec v15, the multi-query version ([the boards API](../server/boards-api.md#multiple-queries-v15)),
 lets a data panel hold 2 to 4 queries, refs `A` to `D`, in `queries` instead of its one `query`
 (SRF-030). Each ref has its language, text and an optional legend name; a ref of language
 `expression` is an expression over the others, such as `A / B`. `checkBoardSpec` checks them as the
-server does (the `queries-` rows of `invalid.json`, `v12-queries.json`). A one-query panel keeps
+server does (the `queries-` rows of `invalid.json`, `v15-queries.json`). A one-query panel keeps
 `query`, so every older board loads unchanged; the editor writes `query` again when one query is
 left.
 
@@ -828,8 +838,8 @@ expanded text (T07-030, operand reuse, comes with the parser design).
 
 **An older server.** A server before the multi-query version refuses `queries` with
 `board.json.unknownKey` at the panel's `…/queries`; the board page shows it as "This server does
-not support multiple queries yet" (`queriesUnsupported`, `saveFieldMessage`). A v11 binary cannot
-read a v12 head (`ErrSchemaTooNew`, 503).
+not support multiple queries yet" (`queriesUnsupported`, `saveFieldMessage`). An older binary cannot
+read a v15 head (`ErrSchemaTooNew`, 503).
 
 **Tests.** `unit:board-spec-queries` (Go and TS, same fixture and hash), `unit:expr-expand-line-comment`
 (`boards/panelQueries.test.ts`), `unit:panel-merge` (`boards/mergeRuns.test.ts`), the board and
@@ -1127,7 +1137,42 @@ requests abort). So a new window, text, variable, direction, refresh (`refreshEp
 same text (`runSeq`) or drift's Run again (`driftSeq`) is a new pager: at once on screen, on
 scrolling in off screen. The panel behind its open editor (`editing`) holds none; the preview owns
 one, and Done gives the panel a new one. The order, wrap and `driftSeq` are the hook's state, not
-saved and not in the URL.
+saved and not in the URL; the order and wrap start from the saved display below, and a changed
+saved value (a save, or the editor's draft) resets them.
+
+### Saved log display (#298)
+
+Board spec v12, the log-display version ([the boards API](../server/boards-api.md#log-display-v12)),
+gives kind `logs` four `vis.options` keys (`OPTION_KEYS.logs`, `option-keys.json`):
+
+| Key | Values | Absent means | Rule |
+|---|---|---|---|
+| `wrap` | bool | false | — |
+| `order` | `newest`, `oldest` | `newest` | `board.options.order.invalid` |
+| `rowLabels` | 1 to 8 (`MAX_ROW_LABELS`) unique label names (`FILTER_LABEL`) | none | `board.options.rowLabels.invalid`, at the list |
+| `level` | `tag`, `none` | `tag` | `board.options.level.invalid` |
+
+`logDisplay(options)` (`boards/logDisplay.ts`) is them with the defaults, `order` as the pager's
+`direction` (`oldest` is `forward`). `useLogPanelRun` starts its `dir` and `wrap` state from it,
+and resets both when the saved pair changes (the "seen" pattern while rendering); the panel's
+toolbar changes only that state. The `PanelStream` also carries the saved `rowLabels` and `level`
+to `LogStream`:
+
+- `rowLabels` → `RowLabels`, after the timestamp: `name=value` for each name the row's stream
+  has, in order (`[data-log-labels]`, muted, monospaced, at most 40 % of the row, each value cut
+  with an ellipsis); nothing when none is present. Explore passes none.
+- `level: 'none'` → no gutter and no tag; the level name stays as screen-reader text.
+
+**The editor.** `LogDisplayField` (`pages/board/LogDisplayField.tsx`, `[data-log-display]`) is the
+Logs panel's fieldset "Log display": the Order SegmentedControl (Newest first, Oldest first), the
+checkboxes Wrap lines and Show level, and the text field "Row labels" (comma-separated; parts
+trimmed, empty parts dropped) with its hint. Each stores only non-defaults; when none is left the
+`options` member goes. A kind change keeps none of them (`withKind`, `keepOptions`).
+
+**An older server.** A server before the log-display version refuses the keys with
+`board.json.unknownKey` at `…/vis/options/<key>` of a Logs panel; the board page and the editor show
+"This server does not support saved log display options yet" (`logDisplayUnsupported`,
+`logDisplayRefused`, `saveFieldMessage`). A v11 binary cannot read a v12 head (`ErrSchemaTooNew`).
 
 The view (`PanelView` kind `stream`) is `LogStream` with `prefetchRows` `PANEL_PREFETCH_ROWS` (50),
 so a board of log panels loads one page each until a reader scrolls near an end. While the panel's
@@ -1213,7 +1258,7 @@ failing 0.05 "SLO breach").
 - [04 Surfaces](../../designs/product/04-surfaces.md): SRF-030 (auto-vis on panels; multiple
   queries and expressions on boards, #204), SRF-017 (subset: variables re-query only their panels).
 - Multi-query panels (#204): [T22](../../designs/technical/T22-value-categorical-and-table-panels.md)
-  §6.5 (board spec v12); [T07](../../designs/technical/T07-scene-query-planner.md) §4.14 (the v1
+  §6.5 (board spec v15); [T07](../../designs/technical/T07-scene-query-planner.md) §4.14 (the v1
   expression form), §0.
 - [05 Visualisation catalogue](../../designs/product/05-visualisation-catalogue.md): VIZ-065,
   Table 5-13 rows 5, 6, 7, 14.

@@ -145,7 +145,7 @@ func TestUpcasterAcceptsV1Unchanged(t *testing.T) {
 			if got, want := canon(t, b11), canon(t, raw); !bytes.Equal(got, want) {
 				t.Errorf("DecodeBoard(raw, 11) = %s, want %s", got, want)
 			}
-			// Version 12 adds queries, the multi-query version (#204): the identity again.
+			// Version 12 adds the log display options, the log-display version (#298): the identity again.
 			b12, err := DecodeBoard(raw, 12)
 			if err != nil {
 				t.Fatalf("DecodeBoard(raw, 12): %v", err)
@@ -153,8 +153,27 @@ func TestUpcasterAcceptsV1Unchanged(t *testing.T) {
 			if got, want := canon(t, b12), canon(t, raw); !bytes.Equal(got, want) {
 				t.Errorf("DecodeBoard(raw, 12) = %s, want %s", got, want)
 			}
-			if _, err := DecodeBoard(raw, 13); !errors.Is(err, ErrSchemaTooNew) {
-				t.Errorf("DecodeBoard(raw, 13) = %v, want ErrSchemaTooNew", err)
+			// Version 13 adds the board refresh and time zone, the refresh-zone version (#294).
+			b13, err := DecodeBoard(raw, 13)
+			if err != nil {
+				t.Fatalf("DecodeBoard(raw, 13): %v", err)
+			}
+			if got, want := canon(t, b13), canon(t, raw); !bytes.Equal(got, want) {
+				t.Errorf("DecodeBoard(raw, 13) = %s, want %s", got, want)
+			}
+			// Version 15 adds queries, the multi-query version (#204; version 14 is #292's): the
+			// identity again, through 14 and 15.
+			for _, v := range []int64{14, 15} {
+				bv, err := DecodeBoard(raw, v)
+				if err != nil {
+					t.Fatalf("DecodeBoard(raw, %d): %v", v, err)
+				}
+				if got, want := canon(t, bv), canon(t, raw); !bytes.Equal(got, want) {
+					t.Errorf("DecodeBoard(raw, %d) = %s, want %s", v, got, want)
+				}
+			}
+			if _, err := DecodeBoard(raw, 16); !errors.Is(err, ErrSchemaTooNew) {
+				t.Errorf("DecodeBoard(raw, 16) = %v, want ErrSchemaTooNew", err)
 			}
 			if _, err := DecodeBoard(raw, 0); !errors.Is(err, ErrSchemaVersion) {
 				t.Errorf("DecodeBoard(raw, 0) = %v, want ErrSchemaVersion", err)
@@ -201,8 +220,8 @@ func TestDecodeBoardUpTo(t *testing.T) {
 	if got, want := canon(t, b), canon(t, raw); !bytes.Equal(got, want) {
 		t.Errorf("DecodeBoardUpTo(raw, 2, 2) = %s, want %s", got, want)
 	}
-	if BoardSchemaVersion != 12 {
-		t.Errorf("BoardSchemaVersion = %d, want 12", BoardSchemaVersion)
+	if BoardSchemaVersion != 15 {
+		t.Errorf("BoardSchemaVersion = %d, want 15", BoardSchemaVersion)
 	}
 }
 
@@ -848,20 +867,16 @@ func TestV11LegendListFixture(t *testing.T) {
 	}
 }
 
-// v12CanonicalSHA256 is the SHA-256 of v12-queries.json's canonical form; boards/spec.test.ts holds
-// the same value, so the two canonical forms are byte-equal.
-const v12CanonicalSHA256 = "97e95359ed379325b5ae16680c51e9e711edfaf8d0653f2b65ff3a6b94a366c9"
+// v12CanonicalSHA256 is the SHA-256 of v12-log-display.json's canonical form; boards/spec.test.ts
+// holds the same value, so the two canonical forms are byte-equal.
+const v12CanonicalSHA256 = "ba260b4a0406160c5673ab1714d7c8006843fee21607c31ff297f6325f103839"
 
-// unit:board-spec-queries (#204; SRF-030, T11-016): board spec v12, the multi-query version. The
-// fixture holds panels with 2, 3 and 4 refs (an expression, per-ref legend names, a reorder, a
-// LogQL panel in a section) beside a one-query panel; its first panel has queries, for
-// itest:board-spec-old-binary. It is valid and readable by this version only, round-trips
-// canonically, and v11 upcasts unchanged.
-func TestV12QueriesFixture(t *testing.T) {
-	if BoardSchemaVersion != 12 {
-		t.Errorf("BoardSchemaVersion = %d, want 12", BoardSchemaVersion)
-	}
-	raw := fixture(t, "v12-queries.json")
+// unit:board-spec-log-display (#298; T11-016): board spec v12, the log-display version. The fixture
+// holds log panels with wrap, order, row labels (one to eight) and level display, and one without
+// options; its first panel has the four keys, wrap first (for itest:board-spec-old-binary). It is
+// valid and readable by this version only, round-trips canonically, and v11 upcasts unchanged.
+func TestV12LogDisplayFixture(t *testing.T) {
+	raw := fixture(t, "v12-log-display.json")
 	b, err := ParseNewBoard(raw)
 	if err != nil {
 		t.Fatalf("ParseNewBoard: %v", err)
@@ -881,8 +896,8 @@ func TestV12QueriesFixture(t *testing.T) {
 	if !reflect.DeepEqual(again, b) {
 		t.Errorf("ParseBoard(Canonical(board)) = %+v, want %+v", again, b)
 	}
-	if len(b.Panels) == 0 || len(b.Panels[0].Queries) != 2 || b.Panels[0].Query != nil {
-		t.Fatalf("panel 0 has no queries (itest:board-spec-old-binary)")
+	if len(b.Panels) == 0 || b.Panels[0].Vis.Options == nil || b.Panels[0].Vis.Options.Wrap == nil {
+		t.Fatalf("panel 0 has no options.wrap (itest:board-spec-old-binary)")
 	}
 	v11 := fixture(t, "v11-legend-list.json")
 	up, err := DecodeBoardUpTo(v11, 11, 12)
@@ -898,5 +913,119 @@ func TestV12QueriesFixture(t *testing.T) {
 	}
 	if _, err := DecodeBoardUpTo(raw, 12, 11); !errors.Is(err, ErrSchemaTooNew) {
 		t.Errorf("DecodeBoardUpTo(v12, 12, 11) = %v, want ErrSchemaTooNew", err)
+	}
+}
+
+// v13CanonicalSHA256 is the SHA-256 of v13-refresh-zone.json's canonical form; boards/spec.test.ts
+// holds the same value, so the two canonical forms are byte-equal.
+const v13CanonicalSHA256 = "61327451d5721af41f86b46aa633b013689bef35f8714376467424bf501c6191"
+
+// unit:board-spec-refresh-zone (#294; T11-016): board spec v13, the refresh-zone version. The
+// fixture saves refresh 1m and zone UTC beside a time; it is valid and readable by this version
+// only, round-trips canonically, and v12 upcasts unchanged.
+func TestV13RefreshZoneFixture(t *testing.T) {
+	raw := fixture(t, "v13-refresh-zone.json")
+	b, err := ParseNewBoard(raw)
+	if err != nil {
+		t.Fatalf("ParseNewBoard: %v", err)
+	}
+	c := canon(t, b)
+	if want := canon(t, raw); !bytes.Equal(c, want) {
+		t.Errorf("Canonical(board) = %s\nwant Canonical(raw) = %s", c, want)
+	}
+	h := ContentHash(c)
+	if got := hex.EncodeToString(h[:]); got != v13CanonicalSHA256 {
+		t.Errorf("ContentHash = %s, want %s", got, v13CanonicalSHA256)
+	}
+	again, err := ParseBoard(c)
+	if err != nil {
+		t.Fatalf("ParseBoard(canonical): %v", err)
+	}
+	if !reflect.DeepEqual(again, b) {
+		t.Errorf("ParseBoard(Canonical(board)) = %+v, want %+v", again, b)
+	}
+	v12 := fixture(t, "v12-log-display.json")
+	up, err := DecodeBoardUpTo(v12, 12, 13)
+	if err != nil {
+		t.Fatalf("DecodeBoardUpTo(v12-log-display, 12, 13): %v", err)
+	}
+	parsed12, err := ParseBoard(v12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := canon(t, up), canon(t, parsed12); !bytes.Equal(got, want) {
+		t.Errorf("DecodeBoardUpTo(v12-log-display, 12, 13) = %s, want %s", got, want)
+	}
+	if _, err := DecodeBoardUpTo(raw, 13, 12); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoardUpTo(v13, 13, 12) = %v, want ErrSchemaTooNew", err)
+	}
+	// "browser" is the viewer's zone, never looked up; a stored zone stays valid on a save.
+	browser := []byte(`{"title":"B","timeZone":"browser","panels":[],"sections":[]}`)
+	if _, err := ParseNewBoard(browser); err != nil {
+		t.Errorf("ParseNewBoard(timeZone browser): %v", err)
+	}
+	mars := []byte(`{"title":"B","timeZone":"Mars/Base","panels":[],"sections":[]}`)
+	mb, err := ParseBoard(mars)
+	if err != nil {
+		t.Fatalf("ParseBoard(Mars/Base): %v", err)
+	}
+	if err := mb.CheckZones(map[string]bool{"Mars/Base": true}); err != nil {
+		t.Errorf("CheckZones(kept Mars/Base) = %v, want nil", err)
+	}
+	if !mb.Zones()["Mars/Base"] {
+		t.Errorf("Zones() lacks the board zone")
+	}
+}
+
+// v15CanonicalSHA256 is the SHA-256 of v15-queries.json's canonical form; boards/spec.test.ts holds
+// the same value, so the two canonical forms are byte-equal.
+const v15CanonicalSHA256 = "97e95359ed379325b5ae16680c51e9e711edfaf8d0653f2b65ff3a6b94a366c9"
+
+// unit:board-spec-queries (#204; SRF-030, T11-016): board spec v15, the multi-query version (after
+// #292's v14). The fixture holds panels with 2, 3 and 4 refs (an expression, per-ref legend names, a reorder, a
+// LogQL panel in a section) beside a one-query panel; its first panel has queries, for
+// itest:board-spec-old-binary. It is valid and readable by this version only, round-trips
+// canonically, and v13 upcasts unchanged.
+func TestV15QueriesFixture(t *testing.T) {
+	if BoardSchemaVersion != 15 {
+		t.Errorf("BoardSchemaVersion = %d, want 15", BoardSchemaVersion)
+	}
+	raw := fixture(t, "v15-queries.json")
+	b, err := ParseNewBoard(raw)
+	if err != nil {
+		t.Fatalf("ParseNewBoard: %v", err)
+	}
+	c := canon(t, b)
+	if want := canon(t, raw); !bytes.Equal(c, want) {
+		t.Errorf("Canonical(board) = %s\nwant Canonical(raw) = %s", c, want)
+	}
+	h := ContentHash(c)
+	if got := hex.EncodeToString(h[:]); got != v15CanonicalSHA256 {
+		t.Errorf("ContentHash = %s, want %s", got, v15CanonicalSHA256)
+	}
+	again, err := ParseBoard(c)
+	if err != nil {
+		t.Fatalf("ParseBoard(canonical): %v", err)
+	}
+	if !reflect.DeepEqual(again, b) {
+		t.Errorf("ParseBoard(Canonical(board)) = %+v, want %+v", again, b)
+	}
+	if len(b.Panels) == 0 || len(b.Panels[0].Queries) != 2 || b.Panels[0].Query != nil {
+		t.Fatalf("panel 0 has no queries (itest:board-spec-old-binary)")
+	}
+	v13 := fixture(t, "v13-refresh-zone.json")
+	up, err := DecodeBoardUpTo(v13, 13, 15)
+	if err != nil {
+		t.Fatalf("DecodeBoardUpTo(v13-refresh-zone, 13, 15): %v", err)
+	}
+	parsed13, err := ParseBoard(v13)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := canon(t, up), canon(t, parsed13); !bytes.Equal(got, want) {
+		t.Errorf("DecodeBoardUpTo(v13-refresh-zone, 13, 15) = %s, want %s", got, want)
+	}
+	if _, err := DecodeBoardUpTo(raw, 15, 14); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoardUpTo(v15, 15, 14) = %v, want ErrSchemaTooNew", err)
 	}
 }

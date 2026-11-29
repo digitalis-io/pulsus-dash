@@ -1,5 +1,5 @@
 /**
- * A panel's queries A–D (board spec v12, the multi-query version, #204; SRF-030, T07 §4.14 v1).
+ * A panel's queries A–D (board spec v15, the multi-query version, #204; SRF-030, T07 §4.14 v1).
  * A data panel has one `query` (ref A) or 2 to 4 `queries`, each a ref with its language, text and
  * optional legend name; an expression names the panel's other refs (`A / B`) and runs in the
  * panel's data language. The client expands an expression into one query text (§4.14 v1): each

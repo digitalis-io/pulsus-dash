@@ -57,11 +57,18 @@ export interface PanelOutcome {
   readonly vsig?: string;
 }
 
-/** A LogQL stream panel's pager and its unsaved controls (plan #67 §3.1). */
+/**
+ * A LogQL stream panel's pager and its session controls (plan #67 §3.1), which start from the
+ * saved display (#298), and the saved row labels and level display.
+ */
 export interface PanelStream {
   readonly pager: LogPager | null;
   readonly state: LogPagerState | null;
   readonly wrap: boolean;
+  /** The saved row labels (#298). */
+  readonly rowLabels: readonly string[];
+  /** The saved level display (#298). */
+  readonly level: 'tag' | 'none';
   readonly setWrap: (w: boolean) => void;
   readonly setDirection: (d: 'backward' | 'forward') => void;
   /** Drift's Run again. */

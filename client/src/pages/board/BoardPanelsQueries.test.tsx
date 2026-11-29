@@ -1,5 +1,5 @@
 /**
- * Multiple queries per panel (#204; SRF-030, T07 §4.14 v1, board spec v12): a two-query line panel
+ * Multiple queries per panel (#204; SRF-030, T07 §4.14 v1, board spec v15): a two-query line panel
  * sends one request per ref and draws both result sets, named by their legend names; an
  * expression is sent as its expanded text; the editor adds, reorders and removes refs and writes
  * the per-ref legend name, and one ref left writes `query` again.

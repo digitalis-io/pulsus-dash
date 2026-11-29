@@ -15,7 +15,7 @@ export interface PanelInput {
   vis?: { kind: string; options?: Record<string, unknown> } & Record<string, unknown>;
   /** The query language; absent = `promql`. */
   lang?: 'promql' | 'logql';
-  /** A multi-query panel's refs (board spec v12, #204): sent instead of `text`'s query. */
+  /** A multi-query panel's refs (board spec v15, #204): sent instead of `text`'s query. */
   queries?: readonly { ref: string; lang: string; text: string; legendFormat?: string }[];
 }
 
@@ -34,9 +34,11 @@ export async function createBoard(
   request: APIRequestContext,
   title: string,
   panels: readonly PanelInput[],
+  /** Board-level keys of the spec, such as `time`, `refresh` or `timeZone`. */
+  extra: Readonly<Record<string, unknown>> = {},
 ): Promise<string> {
   const created = await request.post(BOARDS_API, {
-    data: { spec: { title, panels: panels.map(panelSpec), sections: [] } },
+    data: { spec: { title, ...extra, panels: panels.map(panelSpec), sections: [] } },
   });
   expect(created.status()).toBe(201);
   return ((await created.json()) as { uid: string }).uid;

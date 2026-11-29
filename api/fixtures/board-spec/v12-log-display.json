@@ -1,0 +1,130 @@
+{
+  "title": "Log display",
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "Checkout",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "logql",
+        "text": "{app=\"checkout\"}"
+      },
+      "vis": {
+        "kind": "logs",
+        "options": {
+          "wrap": true,
+          "order": "oldest",
+          "rowLabels": [
+            "app",
+            "pod"
+          ],
+          "level": "none"
+        }
+      }
+    },
+    {
+      "id": "p-2",
+      "title": "Newest",
+      "grid": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "logql",
+        "text": "{app=\"checkout\"}"
+      },
+      "vis": {
+        "kind": "logs",
+        "options": {
+          "order": "newest",
+          "level": "tag"
+        }
+      }
+    },
+    {
+      "id": "p-3",
+      "title": "Wrapped",
+      "grid": {
+        "x": 0,
+        "y": 8,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "logql",
+        "text": "{app=\"checkout\"}"
+      },
+      "vis": {
+        "kind": "logs",
+        "options": {
+          "wrap": false,
+          "rowLabels": [
+            "namespace.name"
+          ]
+        }
+      }
+    },
+    {
+      "id": "p-4",
+      "title": "Plain",
+      "grid": {
+        "x": 6,
+        "y": 8,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "logql",
+        "text": "{app=\"checkout\"}"
+      },
+      "vis": {
+        "kind": "logs"
+      }
+    }
+  ],
+  "sections": [
+    {
+      "id": "s-1",
+      "title": "More",
+      "collapsed": false,
+      "panels": [
+        {
+          "id": "p-5",
+          "title": "Payments",
+          "grid": {
+            "x": 0,
+            "y": 0,
+            "w": 6,
+            "h": 8
+          },
+          "query": {
+            "lang": "logql",
+            "text": "{app=\"payments\"}"
+          },
+          "vis": {
+            "kind": "logs",
+            "options": {
+              "rowLabels": [
+                "_k",
+                "a",
+                "b",
+                "c",
+                "d",
+                "e",
+                "f",
+                "g"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

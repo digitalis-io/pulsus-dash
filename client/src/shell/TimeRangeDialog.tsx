@@ -1,6 +1,7 @@
 /**
  * The time range dialog (IA-020, IA-023, T08-008), loaded lazily by `TimeRangePicker`. In DOM order:
- * quick ranges, From and To fields, a range calendar in the browser zone, the zone, Apply, and the
+ * quick ranges, From and To fields, a range calendar in the Context's zone, the zone select (the
+ * browser's, UTC or the URL's, #294), Apply, and the
  * share controls (`ShareLinkControls`). Apply validates both fields and focuses the first invalid
  * one.
  */
@@ -24,10 +25,16 @@ import {
   type RangeValue,
   type Selection,
 } from 'react-aria-components';
-import { formatZone, QUICK_RANGES, quickRangeLabel, quickRangeOf } from '../i18n/format';
+import {
+  browserTimeZone,
+  formatZone,
+  QUICK_RANGES,
+  quickRangeLabel,
+  quickRangeOf,
+} from '../i18n/format';
 import { t } from '../i18n/t';
 import { Button } from '../kit/Button';
-import { Icon } from '../kit/Icon';
+import { Select } from '../kit/Select';
 import { TextField } from '../kit/TextField';
 import {
   parseTimeExpr,
@@ -50,13 +57,29 @@ function calendarRange(fromMs: number, toMs: number, timeZone: string): RangeVal
   return { start, end };
 }
 
+/** The zone select's id for the browser's zone (no `tz` in the URL). */
+const BROWSER = 'browser';
+
+/**
+ * The zone choices (#294): the browser's, UTC, and the URL's zone when it is another (a board's
+ * saved zone, or a shared link's).
+ */
+function zoneOptions(current: string | null, atMs: number): { id: string; label: string }[] {
+  const out = [
+    { id: BROWSER, label: t('time.zone.browser', { zone: formatZone(browserTimeZone(), atMs) }) },
+    { id: 'UTC', label: 'UTC' },
+  ];
+  if (current !== null && current !== 'UTC') out.push({ id: current, label: current });
+  return out;
+}
+
 export interface TimeRangeDialogProps {
   time: TimeContext;
   onClose: () => void;
 }
 
 export function TimeRangeDialog({ time, onClose }: TimeRangeDialogProps) {
-  const { search, window, timeZone, anchorMs, dispatch } = time;
+  const { search, window, timeZone, anchorMs, dispatch, zoneParam, setZone } = time;
   const [from, setFrom] = useState(search.from);
   const [to, setTo] = useState(search.to);
   const [fromError, setFromError] = useState<string | null>(null);
@@ -175,10 +198,16 @@ export function TimeRangeDialog({ time, onClose }: TimeRangeDialogProps) {
             {(date) => <CalendarCell date={date} className={cx(styles['cell'])} />}
           </CalendarGrid>
         </RangeCalendar>
-        <p className={cx(styles['zone'])}>
-          <Icon name="calendar" />
-          {t('time.zone', { zone: formatZone(timeZone, anchorMs) })}
-        </p>
+        <div className={cx(styles['zone'])}>
+          <Select<string>
+            label={t('time.zone.label')}
+            value={zoneParam ?? BROWSER}
+            options={zoneOptions(zoneParam, anchorMs)}
+            onChange={(z) => {
+              setZone(z === BROWSER ? null : z);
+            }}
+          />
+        </div>
         <div className={cx(styles['actions'])}>
           <Button variant="primary" onPress={apply}>
             {t('time.apply')}

@@ -12,7 +12,7 @@ import { BOARDS_API, createBoard, deleteBoard } from './boardApi.ts';
 const FROM = '2026-01-01T00:00:00.000Z';
 const TO = '2026-01-01T01:00:00.000Z';
 /** The board spec version that adds `queries` (a save stores it or a later one). */
-const QUERIES_VERSION = 12;
+const QUERIES_VERSION = 15;
 
 const boardUrl = (uid: string): string =>
   `/t/demo/board/${uid}?from=${encodeURIComponent(FROM)}&to=${encodeURIComponent(TO)}&refresh=off`;

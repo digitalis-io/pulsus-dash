@@ -1030,6 +1030,24 @@
   align-items: end;
 }
 
+/* The panel editor's log display (#298): a legend over the order, the two checkboxes in a row and
+   the row labels across both columns. */
+.optionsLegend {
+  grid-column: 1 / -1;
+  margin-bottom: var(--space-1);
+  padding: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.logDisplayChecks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: center;
+  min-height: var(--size-target-min);
+}
+
 /* The panel editor's queries A–D (#204): one block per ref, then Add query and Add expression. */
 .queryRefs {
   display: flex;

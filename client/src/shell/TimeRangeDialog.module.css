@@ -155,13 +155,11 @@
   color: var(--text-muted);
 }
 
+/* The zone select (#294): the session's zone, under the calendar. */
 .zone {
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
+  flex-direction: column;
   margin: 0;
-  color: var(--text-muted);
-  font-size: var(--font-size-sm);
 }
 
 .actions {

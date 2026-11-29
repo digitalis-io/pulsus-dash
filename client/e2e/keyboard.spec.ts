@@ -769,6 +769,14 @@ async function chrome(s: Script, url: string): Promise<void> {
   await s.on('button "Next"');
   await s.focus('grid "Calendar"');
   await press('ArrowRight');
+  // The session's zone (#294): UTC, then the browser's again.
+  await s.on(/^button ".+ Time zone"$/);
+  await press('Home');
+  await press('ArrowDown');
+  await press('Enter');
+  await s.on(/^button "UTC Time zone"$/);
+  await press('Home');
+  await press('Enter');
   // Share controls exist only on pages with a view URL pattern (not on the dev gallery).
   if ((await s.dialog().getByRole('checkbox', { name: 'Keep relative' }).count()) > 0) {
     await s.on('checkbox "Keep relative"', 'Space');
