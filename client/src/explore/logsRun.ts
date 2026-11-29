@@ -84,10 +84,10 @@ export function nextLast(
   const of = (layout: LogsLayout, series: SeriesResult | null): LastLogsResult =>
     filters === '[]' ? { tenant, layout, series } : { tenant, filters, layout, series };
   if (s?.phase === 'streams') {
-    return same && prev?.layout === 'streams' && prev.series === null ? prev : of('streams', null);
+    return same && prev.layout === 'streams' && prev.series === null ? prev : of('streams', null);
   }
   if (s?.phase === 'series' && s.series !== null) {
-    return same && prev?.layout === 'series' && prev.series === s.series
+    return same && prev.layout === 'series' && prev.series === s.series
       ? prev
       : of('series', s.series);
   }
