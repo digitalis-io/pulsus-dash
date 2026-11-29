@@ -266,8 +266,31 @@ pub fn layer_viewport(id: &str, theme: Theme, css: Size64, dpr: f32) -> Result<V
         selection: Default::default(),
         fit: None,
         fade: None,
-        view: Default::default(),
+        view: dash_scene::ViewInputs {
+            marks: Arc::from(fixture_marks(&row["marks"])),
+            ..Default::default()
+        },
     })
+}
+
+/// The events' labels of a layer row (`marks`, #69 Part 1): as the client posts them.
+fn fixture_marks(v: &serde_json::Value) -> Vec<dash_scene::EventMark> {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .map(|m| dash_scene::EventMark {
+            id: m["id"].as_str().unwrap_or_default().to_owned(),
+            at_ms: fixture_num(&m["atMs"]),
+            end_ms: None,
+            glyph: match m["kind"].as_str() {
+                Some("deploy") => Some('\u{25C6}'),
+                Some("config") => Some('\u{2699}'),
+                Some("flag") => Some('\u{2691}'),
+                _ => None,
+            },
+            title: m["title"].as_str().unwrap_or_default().to_owned(),
+        })
+        .collect()
 }
 
 /// Renders a layer page (plan #68 C2c1).
