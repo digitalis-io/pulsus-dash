@@ -372,7 +372,7 @@ export function galleryEntries(w: TimeWindow, seed?: number): GalleryEntry[] {
         unit: { kind: 'time', base: 'ms' },
         style: { fill: 'auto', stack: null, width: 2, dash: [8, 4], points: 'always' },
       },
-      data: lines(23, 2, 24, 'checkout_latency_ms', 180, 60),
+      data: lines(23, 2, 24, 'checkout_step_latency_ms', 180, 60),
     },
     {
       id: 'line-dots',

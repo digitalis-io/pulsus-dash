@@ -99,9 +99,12 @@ describe('Canvas 2D draw styles (T27-001)', () => {
       line({ fill: { opacity: 50, gradient: 'none' }, stack: null, draw: 'bars' }),
       one(10),
     );
-    expect(translucent.layer().calls('fillRect').some((o) => o.fillStyle.endsWith('80'))).toBe(
-      true,
-    );
+    expect(
+      translucent
+        .layer()
+        .calls('fillRect')
+        .some((o) => o.fillStyle.endsWith('80')),
+    ).toBe(true);
     // No band fill under the bars.
     expect(translucent.layer().calls('createLinearGradient')).toHaveLength(0);
   });

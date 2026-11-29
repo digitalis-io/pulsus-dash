@@ -54,7 +54,7 @@ describe('seriesPath (T27-001)', () => {
     expect(p.spanPx).toBe(20);
   });
 
-  it("a dense column keeps its first, extremes and last in time order", () => {
+  it('a dense column keeps its first, extremes and last in time order', () => {
     // Four samples in column 10 (10.0–10.9 ms): first 50, max 90, min 10, last 40.
     const p = seriesPath(f64([10, 10.2, 10.5, 10.8]), f64([50, 90, 10, 40]), W, PLOT, D);
     expect(r9(p.pieces)).toEqual([
@@ -249,7 +249,7 @@ describe('negative-Y (T27-005, S3)', () => {
     labels: { s: 'tx' },
     timestamps: f64([1, 2]),
     values: f64([5, NaN]),
-  } as SeriesFrame;
+  };
   it('draws −5 and keeps 5 for the tooltip', () => {
     const f = stackedOf([s], { ...BASE, negateY: true });
     expect(Array.from(f.series[0]?.values ?? [])).toEqual([-5, NaN]);

@@ -4,21 +4,27 @@
  * on the same fixtures (`engine/fixtures/style-stack.json`, T27-010): both stack in f64, in legend
  * order per group, on the union of the group's sample times.
  *
- * I-1 resolves the fill (T27-003) and the stack (T27-004); the other `LineStyle` members of T27 §5
- * (draw style, interpolation, width, dash, points, nulls, negative-Y, bars, axis) land with #406–#408.
+ * I-1 resolves the fill (T27-003) and the stack (T27-004); I-2 (#406) the draw style, width, dash,
+ * points, negative-Y (T27-005: the values are negated before they stack, the raw values kept for
+ * the tooltips) and the bar (T27-001; their geometry is `vis/drawStyle.ts`). Interpolation, nulls
+ * and the axis land with #407 and #408.
  */
 import type { VisOptions } from '../api/types';
 import type { SeriesFrame } from '../data/frames';
-import type { FillStyle, LineStyle, StackStyle, Unit, VisSpec } from '../engine/api';
+import type { DashStyle, FillStyle, LineStyle, StackStyle, Unit, VisSpec } from '../engine/api';
+import { DEFAULT_BAR, DEFAULT_DASH, negatedSeries } from './drawStyle';
 
 /** The stack group of a series without `stackGroup` (T27 §6). */
 export const DEFAULT_STACK_GROUP = 'A';
 
-/** The style of a panel with no style option: the ADR-0036 picture, no stack. */
+/** The style of a spec with no style: the ADR-0036 picture, no stack, no points. */
 export const AUTO_STYLE: LineStyle = Object.freeze({ fill: 'auto', stack: null });
 
-/** Stub (#406): the board style. */
-export const BOARD_STYLE: LineStyle = AUTO_STYLE;
+/**
+ * The style of a board line panel with no style option (T27 §6): the ADR-0036 picture with the
+ * board's default points, `auto` (#406).
+ */
+export const BOARD_STYLE: LineStyle = Object.freeze({ fill: 'auto', stack: null, points: 'auto' });
 
 /** The fill of the options (T27-003): absent `fillOpacity` = auto; `gradientMode` absent = none. */
 function fillOf(o: VisOptions | undefined): FillStyle {
@@ -33,11 +39,49 @@ function stackOf(o: VisOptions | undefined): StackStyle | null {
   return { mode, group: o?.stackGroup ?? DEFAULT_STACK_GROUP };
 }
 
-/** The panel-level style of a line panel's (valid) options. */
+/** The stroke pattern of the options (T27-001): `dash` takes its `[on, off]` (default [8, 4]). */
+function dashOf(o: VisOptions | undefined): DashStyle {
+  switch (o?.lineStyle) {
+    case 'dash': {
+      const d = o.dash;
+      return d?.length === 2 ? [d[0], d[1]] : DEFAULT_DASH;
+    }
+    case 'dot':
+      return 'dot';
+    default:
+      return null;
+  }
+}
+
+/**
+ * The draw members of the options (T27-001, T27-005), each only when its key is set; `points`
+ * always (its board default is `auto`, T27 §6).
+ */
+function drawMembersOf(o: VisOptions | undefined): Omit<LineStyle, 'fill' | 'stack'> {
+  const bar =
+    o?.barWidth === undefined && o?.barAlignment === undefined
+      ? undefined
+      : { width: o.barWidth ?? DEFAULT_BAR.width, align: o.barAlignment ?? DEFAULT_BAR.align };
+  const dash = dashOf(o);
+  return {
+    points: o?.showPoints ?? 'auto',
+    ...(o?.drawStyle === undefined ? {} : { draw: o.drawStyle }),
+    ...(o?.lineWidth === undefined ? {} : { width: o.lineWidth }),
+    ...(dash === null ? {} : { dash }),
+    ...(o?.pointSize === undefined ? {} : { pointSize: o.pointSize }),
+    ...(o?.transform === 'negativeY' ? { negateY: true } : {}),
+    ...(bar === undefined ? {} : { bar }),
+  };
+}
+
+/**
+ * The panel-level style of a line panel's (valid) options: the fill and stack (#405), and the
+ * draw members (#406), with the board's `showPoints` default, `auto`.
+ */
 export function resolveStyle(o: VisOptions | undefined): LineStyle {
-  const fill = fillOf(o);
-  const stack = stackOf(o);
-  return fill === 'auto' && stack === null ? AUTO_STYLE : { fill, stack };
+  const s: LineStyle = { fill: fillOf(o), stack: stackOf(o), ...drawMembersOf(o) };
+  const plain = s.fill === 'auto' && s.stack === null && Object.keys(s).length === 3;
+  return plain && s.points === 'auto' ? BOARD_STYLE : s;
 }
 
 /**
@@ -189,6 +233,14 @@ export function isStyled(style: LineStyle): boolean {
   return style.stack !== null || style.fill !== 'auto';
 }
 
+/**
+ * Whether the series as drawn differ from the data (a stack or the negative-Y transform): the
+ * tooltips then show the raw values.
+ */
+export function transformsValues(style: LineStyle): boolean {
+  return style.stack !== null || style.negateY === true;
+}
+
 const stacked = new WeakMap<readonly SeriesFrame[], Map<string, StackedFrame>>();
 
 /**
@@ -196,7 +248,8 @@ const stacked = new WeakMap<readonly SeriesFrame[], Map<string, StackedFrame>>()
  * series as they are (null bases) when the style does not stack.
  */
 export function stackedOf(series: readonly SeriesFrame[], style: LineStyle): StackedFrame {
-  if (style.stack === null) {
+  const negate = style.negateY === true;
+  if (style.stack === null && !negate) {
     return {
       series,
       bases: series.map(() => null),
@@ -209,10 +262,14 @@ export function stackedOf(series: readonly SeriesFrame[], style: LineStyle): Sta
     byStyle = new Map();
     stacked.set(series, byStyle);
   }
-  const k = `${style.stack.mode}\u0000${style.stack.group}`;
+  const st = style.stack;
+  const k = `${st === null ? '' : `${st.mode}\u0000${st.group}`}\u0000${negate ? 'neg' : ''}`;
   let f = byStyle.get(k);
   if (f === undefined) {
-    f = stackSeries(series, () => style);
+    // T27-005: the values are negated before they stack; the raw values stay v.
+    const src = negate ? negatedSeries(series) : series;
+    const out = stackSeries(src, () => style);
+    f = negate ? { ...out, raw: out.raw.map((r) => r.map((v) => -v)) } : out;
     byStyle.set(k, f);
   }
   return f;

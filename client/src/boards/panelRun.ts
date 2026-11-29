@@ -20,7 +20,7 @@ import { t } from '../i18n/t';
 import { autoVis, chooseVis, fromRange, type ExploreResult, type VisKind } from '../vis/autovis';
 import { barchartModel, type BarchartModel } from '../vis/barchart';
 import { framePlan, type FramePlan } from '../vis/framePlan';
-import { AUTO_STYLE, resolveStyle } from '../vis/style';
+import { resolveStyle } from '../vis/style';
 import { thresholdLines, type Thresholds } from '../vis/thresholds';
 import { panelUnits, type PanelUnits } from '../vis/units';
 import type { LogPager, LogPagerState } from '../logs/logPager';
@@ -243,14 +243,13 @@ function withThresholds(spec: VisSpec, t: Thresholds | null): VisSpec {
 }
 
 /**
- * A line panel's style on its spec (T27 §5, #405): its fill and stack options resolved
+ * A line panel's style on its spec (T27 §5, #405, #406): its fill, stack and draw options resolved
  * (`resolveStyle`), and a `below` thresholds direction for the `scheme` fill; a panel with no style
- * option keeps the spec as it is (the ADR-0036 picture).
+ * option draws the ADR-0036 picture with the board's default points, `auto` (T27 §6).
  */
 export function withStyle(spec: VisSpec, panelVis: DataPanelSpec['vis']): VisSpec {
   if (spec.kind !== 'line') return spec;
   const style = resolveStyle(panelVis.options);
-  if (style === AUTO_STYLE) return spec;
   const below = panelVis.thresholds?.direction === 'below';
   return { ...spec, style, ...(below ? { thresholdDirection: 'below' as const } : {}) };
 }
