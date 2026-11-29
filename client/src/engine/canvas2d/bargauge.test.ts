@@ -162,8 +162,7 @@ describe('unit:bargauge-canvas modes (T22-030)', () => {
     expect(stops).toContain(colours.state.watch);
     expect(stops).toContain(colours.state.failing);
     const plain = harness(Canvas2DEngine);
-    const { thresholds: _, ...bare } = spec({ mode: 'gradient' });
-    void _;
+    const bare = spec({ mode: 'gradient', thresholds: [] });
     show(plain, bare, cats([host(1, 60, false)]));
     const ramp = plain.layer().ops.find((o) => o.op === 'fill' && o.stops !== null);
     const series = seriesPalette.dark;

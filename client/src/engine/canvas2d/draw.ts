@@ -39,7 +39,7 @@ import type {
   ValueRange,
   VisSpec,
 } from '../api';
-import { drawBargauge } from './bargauge';
+import { drawBargauge, type GaugeInput } from './bargauge';
 import { drawBarchart, type BarPick } from './barchart';
 import { drawEdgeSegments } from './edgeSegments';
 import { drawAreas } from './area';
@@ -121,6 +121,8 @@ export interface LayerInput {
    * bar's hover alpha; absent = landed, no hover.
    */
   readonly barMotion?: { readonly grow: number; readonly alpha: (key: string) => number } | null;
+  /** A bar gauge's rows scroll (ADR-0047): the frame's offset and its scroll calls; absent = 0. */
+  readonly gauge?: GaugeInput | null;
 }
 
 /**

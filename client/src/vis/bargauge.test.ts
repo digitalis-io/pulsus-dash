@@ -149,8 +149,9 @@ describe('unit:bargauge-plan cap (T22-029, T22-006)', () => {
     const fit = fitBargauge(m, { width: 480, height: 300 }, measure);
     expect(fit.notice).toBeNull();
     if (fit.notice !== null) return;
-    expect(fit.cap).toBe(20);
-    expect(fit.data.categories).toHaveLength(20);
+    // (480 − 2 × 8 px padding) / 24 px.
+    expect(fit.cap).toBe(19);
+    expect(fit.data.categories).toHaveLength(19);
     expect(fit.coverage.total).toBe(100);
   });
 
@@ -192,8 +193,7 @@ describe('unit:bargauge-plan LCD (T22-030)', () => {
   it('a value below the first step lights only OK segments; no thresholds → no state', () => {
     expect(lcdStates(spec, 600, 50).filter((x) => x !== null)).toHaveLength(50);
     expect(lcdStates(spec, 600, 50).includes('watch')).toBe(false);
-    const { thresholds: _, ...plain } = spec;
-    void _;
+    const plain: BargaugeSpec = { ...spec, thresholds: [] };
     expect(new Set(lcdStates(plain, 60, 100))).toEqual(new Set(['ok']));
   });
 

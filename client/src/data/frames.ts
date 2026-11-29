@@ -286,8 +286,9 @@ export function validateFrameData(spec: VisSpec, data: FrameData): FrameDataIssu
         ? categoriesIssue(data.categories, MAX_CATEGORIES)
         : { code: 'kind' };
     case 'bargauge':
-      // Stub (tests first).
-      return { code: 'kind' };
+      return data.kind === 'categories'
+        ? categoriesIssue(data.categories, MAX_GAUGE_ROWS)
+        : { code: 'kind' };
     case 'geomap':
       return data.kind === 'geo' ? null : { code: 'kind' };
   }
