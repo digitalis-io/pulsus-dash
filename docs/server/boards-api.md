@@ -15,9 +15,9 @@ every version, the actor of every audit event, and the owner of the starred and 
 The tables are described in [the database page](database.md#schema-migration-2), and the board
 tags cache in [migration 4](database.md#schema-migration-4).
 
-## Board spec v20
+## Board spec v22
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 20. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 22. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -37,9 +37,11 @@ version 14, the stat-instant version (#292), adds a stat's option `queryType`
 version 15, the multi-query version (#204), adds a data panel's optional `queries`, A to D, in
 place of its `query` ([multiple queries](#multiple-queries-v15)); version 20, the style version
 (#405), adds a line's options `fillOpacity`, `gradientMode`, `stack` and `stackGroup`
-([line fill and stacking](#line-fill-and-stacking-v20)). Versions 16 to 19 are taken by other work
-in flight; until it lands they read as the identity like every older version, and the style
-version stacks on them.
+([line fill and stacking](#line-fill-and-stacking-v20)); version 22, the draw-style version
+(#406), adds a line's options `drawStyle`, `lineWidth`, `lineStyle`, `dash`, `showPoints`,
+`pointSize`, `transform`, `barWidth` and `barAlignment` ([line draw styles](#line-draw-styles-v22)).
+Versions 16 to 19 and 21 are taken by other work in flight; until it lands they read as the
+identity like every older version, and the style versions stack on them.
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -371,6 +373,40 @@ drops a `gradientMode` whose `fillOpacity` it drops.
 | `stack` not `none`, `normal` or `percent` | `…/vis/options/stack` | `board.options.stack.invalid` |
 | `stackGroup` not 1 to 40 of the allowed characters | `…/vis/options/stackGroup` | `board.options.stackGroup.invalid` |
 
+#### Line draw styles (v22)
+
+A `line` panel's `vis.options` may also hold its draw style
+([T27 §6](../../designs/technical/T27-time-series-style-axes-and-overlays.md#6-data--storage), the
+client's [draw styles](../client/charts.md#draw-styles)): `drawStyle`, `line` (the default),
+`bars` or `points`; `lineWidth`, 0 to 10 CSS px in steps of 0.5 (0 draws no stroke; absent: the
+`chart-line` width, 1.5); `lineStyle`, `solid` (the default), `dash` or `dot`; `dash`, the dash
+and the gap, two whole numbers from 1 to 64 CSS px, only with `lineStyle` `dash` (absent: `[8,
+4]`); `showPoints`, `auto` (the default: points when they are at least 3 × size + 4 px apart),
+`always` or `never`; `pointSize`, a whole number from 1 to 40 (default 5); `transform`, `none`
+(the default) or `negativeY` (drawn as −v; tooltips, the legend, the table and the CSV show v);
+`barWidth`, 0.1 to 1 of the step (default 0.8), and `barAlignment`, `before`, `centre` (the
+default) or `after`, for the bars draw style. Any other kind refuses the keys
+(`board.json.unknownKey`); a kind change keeps them on a line only, and drops a `dash` whose
+`lineStyle` is not `dash`.
+
+```json
+{ "kind": "line", "options": { "drawStyle": "line", "lineWidth": 2.5, "lineStyle": "dash", "dash": [6, 3], "showPoints": "always" } }
+```
+
+| Condition | Pointer | `message_key` |
+|---|---|---|
+| `lineWidth`, `pointSize` or `barWidth` not a number, `dash` not an array, any other key not a string | `…/vis/options/<key>` | `board.json.type` |
+| a `dash` member not a number | `…/vis/options/dash/<i>` | `board.json.type` |
+| `drawStyle` not `line`, `bars` or `points` | `…/vis/options/drawStyle` | `board.options.drawStyle.invalid` |
+| `lineWidth` outside 0 to 10, or not a multiple of 0.5 | `…/vis/options/lineWidth` | `board.options.lineWidth.invalid` |
+| `lineStyle` not `solid`, `dash` or `dot` | `…/vis/options/lineStyle` | `board.options.lineStyle.invalid` |
+| `dash` not two whole numbers from 1 to 64, or without `lineStyle` `dash` | `…/vis/options/dash` | `board.options.dash.invalid` |
+| `showPoints` not `auto`, `always` or `never` | `…/vis/options/showPoints` | `board.options.showPoints.invalid` |
+| `pointSize` not a whole number from 1 to 40 | `…/vis/options/pointSize` | `board.options.pointSize.invalid` |
+| `transform` not `none` or `negativeY` | `…/vis/options/transform` | `board.options.transform.invalid` |
+| `barWidth` outside 0.1 to 1 | `…/vis/options/barWidth` | `board.options.barWidth.invalid` |
+| `barAlignment` not `before`, `centre` or `after` | `…/vis/options/barAlignment` | `board.options.barAlignment.invalid` |
+
 #### Refresh and zone (v13)
 
 Two optional board keys say what the board opens with (the client's
@@ -630,7 +666,8 @@ zone UTC and a saved time, `v14-stat-instant.json` with instant, range and defau
 `v15-queries.json` with panels of two, three and four queries (an expression, per-query legend
 names, a list not in letter order, a LogQL panel in a section) beside a one-query panel, and
 `v20-style.json` with a stacked line with an opacity gradient, a percent stack in a named group, a
-hue fill and a scheme fill with thresholds), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
+hue fill and a scheme fill with thresholds, and `v22-draw-style.json` with a dashed line with every
+point, a dotted line, stacked bars after their samples and negated points), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
 the client, which does not check existence.
@@ -653,24 +690,26 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 20 is the current
-version; a version 1 to 19 spec is a subset of it and reads unchanged (the identity upcast:
-versions 1 to 20 decode unchanged; a one-query panel keeps its `query`). Every write stores version 20. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 22 is the current
+version; a version 1 to 21 spec is a subset of it and reads unchanged (the identity upcast:
+versions 1 to 22 decode unchanged; a one-query panel keeps its `query`). Every write stores version 22. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v15 row | Reads a v20 row | Writes |
+| Server | Reads a v1 to v20 row | Reads a v22 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 20 |
-| the previous release (v15), during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | 15 |
+| this release | unchanged | parsed | `schema_version` 22 |
+| the previous release (v15 or v20), during a rolling upgrade | yes (its own versions) | 503 `unavailable` (too new); nothing is written | 15 or 20 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v20 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with a line's `fillOpacity` (or `gradientMode`, `stack`, `stackGroup`) sent to the previous release
-(`POST`, or `PUT` over a board it can read) is 400, the first field `board.json.unknownKey` at
-`/panels/<i>/vis/options/fillOpacity`: it knows no such key, so nothing is written. The web client
-shows that refusal as "This server does not support these style options yet". The v15 → v14
+v22 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with a line's `drawStyle` (or any other v22 key) sent to the previous release (`POST`, or `PUT`
+over a board it can read) is 400, the first field `board.json.unknownKey` at
+`/panels/<i>/vis/options/drawStyle`: it knows no such key, so nothing is written. The web client
+shows that refusal as "This server does not support these style options yet". The v20 → v15
+upgrade behaved the same way for a line's `fillOpacity` (or `gradientMode`, `stack`,
+`stackGroup`), at `/panels/<i>/vis/options/fillOpacity`, with the same text. The v15 → v14
 upgrade behaved the same way for a panel's `queries`, with `board.json.unknownKey` at
 `/panels/<i>/queries` ("This server does not support multiple queries yet"). The v14 → v13 upgrade behaved the same way for a stat's `queryType`, with
 `board.json.unknownKey` at `/panels/<i>/vis/options/queryType` ("This server does not
