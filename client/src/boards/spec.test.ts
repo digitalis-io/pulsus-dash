@@ -593,7 +593,7 @@ describe('unit:board-spec (TS)', () => {
 
   it('every option key has text', () => {
     const catalogue = new Set<string>(Object.values(messages));
-    expect(OPTION_ORDER).toHaveLength(34);
+    expect(OPTION_ORDER).toHaveLength(38);
     // The widget keys (T24 §5.1): content has a byte bound, seconds and date no rule; the geomap's
     // cluster and wheelZoom (T24 §5.15) none either.
     const keyOf: Partial<Record<string, string | null>> = {
@@ -602,6 +602,8 @@ describe('unit:board-spec (TS)', () => {
       date: null,
       cluster: null,
       wheelZoom: null,
+      // A Logs panel's wrap (board spec v12, #298): a bool, no rule.
+      wrap: null,
     };
     for (const k of OPTION_ORDER) {
       const rule = keyOf[k] === undefined ? `${k}.invalid` : keyOf[k];

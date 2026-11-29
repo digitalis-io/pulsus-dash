@@ -308,6 +308,8 @@ function streamRun(pager: LogPager | null, state: LogPagerState | null): PanelRu
       pager,
       state,
       wrap: false,
+      rowLabels: [],
+      level: 'tag',
       setWrap: () => undefined,
       setDirection: () => undefined,
       rerun: () => undefined,

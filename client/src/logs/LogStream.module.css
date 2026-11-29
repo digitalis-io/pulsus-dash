@@ -151,6 +151,24 @@
   white-space: pre;
 }
 
+/* A row's saved stream labels (#298): `name=value`, muted and monospaced like the timestamp, one
+   column before the line; a long value is cut with an ellipsis. */
+.labels {
+  display: flex;
+  flex: none;
+  max-width: 40%;
+  padding-right: var(--space-2);
+  overflow: hidden;
+  color: var(--text-muted);
+  white-space: pre;
+}
+
+.label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* A flex item is blockified; kept so that max-height applies to the wrapped line. */
 .line {
   display: block;

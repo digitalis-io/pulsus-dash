@@ -1,7 +1,8 @@
 /**
  * Board LogQL panels against the PulsusDB fake through the http-mode BFF (plan #67 §5.3): a board
  * with a PromQL panel, a stream panel and a Bars panel saved and reloaded; the volume brush
- * narrowing every panel's window; and a stream panel paging to its end. Each test reads the
+ * narrowing every panel's window; a stream panel paging to its end; and a Logs panel's saved
+ * display (#298). Each test reads the
  * panels' requests in the browser. The window is the log transcripts' (`L0`…`L0 + 1 h`).
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
@@ -153,6 +154,47 @@ test.describe('e2e:board-logql (fake)', () => {
       await expect(page.locator('[data-panel] h3')).toHaveText(['P1', 'P2', 'P3']);
       await check();
       widthChecked(b.volume[0]);
+    } finally {
+      await deleteBoard(request, uid);
+    }
+  });
+
+  // e2e:board-logql-display (#298): a Logs panel's saved display is its start on every load; the
+  // viewer's toolbar change is the session's only.
+  test('e2e:board-logql-display', async ({ page, request }, info) => {
+    test.setTimeout(90_000);
+    const uid = await createBoard(request, `LQ4 ${info.project.name} ${crypto.randomUUID()}`, [
+      {
+        id: 'p-1',
+        title: 'L1',
+        text: '{app="checkout"}',
+        grid: [0, 0, 12, 8],
+        lang: 'logql',
+        vis: { kind: 'logs', options: { wrap: true, rowLabels: ['app'], level: 'none' } },
+      },
+    ]);
+    try {
+      await page.goto(boardUrl(uid));
+      await page.locator('html[data-shell-ready="true"]').waitFor();
+      const p = panel(page, 'L1');
+      const wrap = p.getByRole('checkbox', { name: 'Wrap lines' });
+      const check = async (): Promise<void> => {
+        await expect(rows(page, 'L1')).toHaveCount(6);
+        await expect(p.getByRole('radio', { name: 'Newest first' })).toBeChecked();
+        await expect(wrap).toBeChecked();
+        await expect(rows(page, 'L1').first().locator('[data-log-labels]')).toHaveText(
+          'app=checkout',
+        );
+        await expect(p.locator('[data-log-glyph]')).toHaveCount(0);
+        await expect(p.locator('[data-wrap="true"]')).toHaveCount(1);
+      };
+      await check();
+      // The visible label: the checkbox input itself is visually hidden.
+      await p.getByText('Wrap lines', { exact: true }).click();
+      await expect(wrap).not.toBeChecked();
+      await expect(p.locator('[data-wrap="false"]')).toHaveCount(1);
+      await page.reload();
+      await check();
     } finally {
       await deleteBoard(request, uid);
     }

@@ -895,6 +895,12 @@ export interface components {
             cluster?: boolean;
             wheelZoom?: boolean;
             view?: components["schemas"]["GeoView"] | null;
+            wrap?: boolean;
+            /** @enum {string} */
+            order?: "newest" | "oldest";
+            rowLabels?: string[];
+            /** @enum {string} */
+            level?: "tag" | "none";
         };
         GeoLocation: {
             /** @enum {string} */

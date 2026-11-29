@@ -1,11 +1,123 @@
-import type { JSX } from 'react';
-import type { DataPanelSpec } from '../../api/types';
+/**
+ * The panel editor's log display for a Logs panel (#298): Order (Newest first or Oldest first),
+ * Wrap lines, Show level and Row labels (label names separated by commas). Each writes
+ * `vis.options` with only what differs from the defaults (`logDisplay`), so a panel without
+ * changes keeps no options. The panel starts from these on every load; the panel toolbar's order
+ * and wrap stay the viewer's, for the session.
+ */
+import { useId, useState, type JSX } from 'react';
+import type { DataPanelSpec, VisOptions } from '../../api/types';
+import { logDisplay } from '../../boards/logDisplay';
+import { t } from '../../i18n/t';
+import { Checkbox } from '../../kit/Checkbox';
+import { cx } from '../../kit/cx';
+import { SegmentedControl } from '../../kit/SegmentedControl';
+import { TextField } from '../../kit/TextField';
+import styles from './Board.module.css';
 
-export function LogDisplayField(_p: {
-  readonly vis: DataPanelSpec['vis'];
+type Vis = DataPanelSpec['vis'];
+
+/** The placeholder: example label names (not text to translate). */
+const EXAMPLE = 'app, pod';
+type LogKey = 'wrap' | 'order' | 'rowLabels' | 'level';
+
+/** `vis` with option `key` set to `v`, or removed when `v` is undefined (then `options` if empty). */
+function withOption<K extends LogKey>(vis: Vis, key: K, v: VisOptions[K] | undefined): Vis {
+  const { options, ...rest } = vis;
+  const kept = Object.entries(options ?? {}).filter(([k]) => k !== key);
+  const next: VisOptions = Object.fromEntries(v === undefined ? kept : [...kept, [key, v]]);
+  return Object.keys(next).length === 0 ? rest : { ...rest, options: next };
+}
+
+/** The names of `text`: trimmed, split at commas, empty parts dropped. */
+function namesOf(text: string): string[] {
+  return text
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s !== '');
+}
+
+export function LogDisplayField({
+  vis,
+  errorAt,
+  readOnly,
+  onVis,
+}: {
+  readonly vis: Vis;
+  /** The error under `…/vis/options/<key>`, or null. */
   readonly errorAt: (key: string) => string | null;
   readonly readOnly: boolean;
-  readonly onVis: (next: DataPanelSpec['vis']) => void;
+  readonly onVis: (next: Vis) => void;
 }): JSX.Element {
-  return <fieldset />;
+  const hintId = useId();
+  const d = logDisplay(vis.options);
+  const joined = d.rowLabels.join(', ');
+  const [text, setText] = useState(joined);
+  const [seen, setSeen] = useState(joined);
+  // A change from outside (another field, undo) re-seeds the text unless it already reads so.
+  if (seen !== joined) {
+    setSeen(joined);
+    if (namesOf(text).join(', ') !== joined) setText(joined);
+  }
+  const error = errorAt('order') ?? errorAt('wrap') ?? errorAt('level');
+  return (
+    <fieldset className={cx(styles['options'])} data-log-display="">
+      <legend className={cx(styles['optionsLegend'])}>{t('editor.logs.display')}</legend>
+      <SegmentedControl
+        label={t('logs.order')}
+        options={[
+          { id: 'backward', label: t('logs.order.backward') },
+          { id: 'forward', label: t('logs.order.forward') },
+        ]}
+        value={d.direction}
+        onChange={(dir) => {
+          onVis(withOption(vis, 'order', dir === 'forward' ? 'oldest' : undefined));
+        }}
+        isDisabled={readOnly}
+      />
+      <div className={cx(styles['logDisplayChecks'])}>
+        <Checkbox
+          isSelected={d.wrap}
+          isDisabled={readOnly}
+          onChange={(on) => {
+            onVis(withOption(vis, 'wrap', on ? true : undefined));
+          }}
+        >
+          {t('logs.wrap')}
+        </Checkbox>
+        <Checkbox
+          isSelected={d.level === 'tag'}
+          isDisabled={readOnly}
+          onChange={(on) => {
+            onVis(withOption(vis, 'level', on ? undefined : 'none'));
+          }}
+        >
+          {t('editor.logs.level')}
+        </Checkbox>
+      </div>
+      <div className={cx(styles['editorWide'], styles['unitField'])}>
+        <TextField
+          label={t('editor.logs.rowLabels')}
+          placeholder={EXAMPLE}
+          value={text}
+          mono
+          isReadOnly={readOnly}
+          autoComplete="off"
+          spellCheck="false"
+          aria-describedby={hintId}
+          error={errorAt('rowLabels')}
+          onChange={(s) => {
+            setText(s);
+            const names = namesOf(s);
+            setSeen(names.join(', '));
+            onVis(withOption(vis, 'rowLabels', names.length === 0 ? undefined : names));
+          }}
+        />
+        <p id={hintId} className={cx(styles['unitHint'])}>
+          {t('editor.logs.rowLabels.hint')}
+        </p>
+      </div>
+      {error !== null && <p className={cx(styles['optionsError'])}>{error}</p>}
+    </fieldset>
+  );
 }

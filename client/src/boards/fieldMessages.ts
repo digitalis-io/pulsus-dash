@@ -2,7 +2,7 @@
  * The text of a field error (plan #61 Part B §3.5, Appendix B-A §A.3): `message_key` → the
  * catalogue id `field.<key>` (T08-027). Unknown keys fall back to the generic "could not be read".
  * A save's errors read through `saveFieldMessage` (an older server's geomap, tags, units,
- * variables, legend name or list legend refusal).
+ * variables, legend name, list legend or log display refusal).
  */
 import type { BoardSpec, FieldError, PanelSpec } from '../api/types';
 import { messages } from '../i18n/messages.en-GB';
@@ -32,6 +32,7 @@ export function saveFieldMessage(spec: BoardSpec, f: FieldError): string {
   if (variablesUnsupported(f)) return t('board.save.variablesUnsupported');
   if (legendFormatUnsupported(f)) return t('board.save.legendFormatUnsupported');
   if (legendListUnsupported(spec, f)) return t('board.save.legendListUnsupported');
+  if (logDisplayUnsupported(spec, f)) return t('board.save.logDisplayUnsupported');
   return fieldMessage(f.messageKey);
 }
 
@@ -124,5 +125,30 @@ export function legendListRefused(vis: PanelSpec['vis'] | undefined, f: FieldErr
     vis !== undefined &&
     'legend' in vis &&
     vis.legend.mode === 'list'
+  );
+}
+
+const LOG_OPTION_POINTER =
+  /^(?:\/sections\/(\d+))?\/panels\/(\d+)\/vis\/options\/(?:wrap|order|rowLabels|level)$/;
+
+/**
+ * Whether `f` is an older server's refusal of a Logs panel's display options of `spec` (#298): a
+ * server before the log-display version answers `board.json.unknownKey` at its `…/vis/options/wrap`,
+ * `order`, `rowLabels` or `level`, shown as "This server does not support saved log display options
+ * yet". On another kind the key is refused by the client's own check, which keeps its text.
+ */
+export function logDisplayUnsupported(spec: BoardSpec, f: FieldError): boolean {
+  const m = f.messageKey === 'board.json.unknownKey' ? LOG_OPTION_POINTER.exec(f.pointer) : null;
+  if (m === null) return false;
+  const panels = m[1] === undefined ? spec.panels : spec.sections[Number(m[1])]?.panels;
+  return logDisplayRefused(panels?.[Number(m[2])]?.vis, f);
+}
+
+/** `logDisplayUnsupported` for a panel's `vis` (the panel editor's errors). */
+export function logDisplayRefused(vis: PanelSpec['vis'] | undefined, f: FieldError): boolean {
+  return (
+    vis?.kind === 'logs' &&
+    f.messageKey === 'board.json.unknownKey' &&
+    LOG_OPTION_POINTER.test(f.pointer)
   );
 }
