@@ -163,6 +163,9 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     onBoard('none › button "Add section"'),
     onBoard('none › button "Discard"'),
     onBoard('none › button "Move or resize: Edge errors"'),
+    // The Variables dialog (#300) edits a copy that a replay does not hold: K7 opens it, and K5
+    // operates it, scripted, in L30.
+    onBoard('none › button "Variables"'),
     onBoard('none › button "Move or resize: Pods"'),
     onBoard('none › button "Save"'),
     onBoard('none › checkbox "Save current time range"'),
@@ -250,6 +253,8 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     // Operated by K2.
     onBoard('none › button "Variable env: prod"'),
     onBoard('none › link "Open in Explore: Pods"'),
+    // Operated by K7 (#300): the Variables dialog is operated, scripted, in L30.
+    onBoard('none › button "Variables"'),
     // Operated by K7.
     onBoard('none › button "Add panel to Latency"'),
     onBoard('none › button "Add section"'),

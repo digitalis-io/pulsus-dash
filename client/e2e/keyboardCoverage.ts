@@ -318,6 +318,13 @@ export function keyboardHarness(
 
   async function collect(): Promise<void> {
     await settle();
+    // A closing overlay's controls are not the state's (#300): since overlays zoom closed (#322),
+    // a select's list box stays in the page through its exit, so the read waits for it to go.
+    await page
+      .waitForFunction(() => document.querySelector('[data-exiting]') === null, null, {
+        timeout: 2_000,
+      })
+      .catch(() => undefined);
     // Undefined: an overlay opened or closed under every read; the next keystroke collects again.
     const r = await stableRead(() => snapshot(5_000), stateNow, 3, settle);
     if (r === undefined) return;

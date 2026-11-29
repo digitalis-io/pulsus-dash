@@ -3,7 +3,8 @@
  * (multi, All as `.+`) against the PulsusDB fake through the http-mode BFF. Without a `var-` the
  * board runs every panel with All and no "Set a value"; a pick in the picker adds `var-node` and
  * redraws only the three `$node` panels with the picked value; Back returns to All. The window is
- * the one of the `variables-*` transcripts.
+ * the one of the `variables-*` transcripts. `e2e:board-variables-editor` (#300) defines the same
+ * `node` variable on a board without variables in Edit mode, saves it, and reloads to "Node: All".
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
@@ -132,5 +133,64 @@ test.describe('e2e:board-variables (fake)', () => {
     await page.goBack();
     await expect(page.getByRole('button', { name: 'Variable Node: All' })).toBeVisible();
     await expect(page).not.toHaveURL(/var-node=/);
+  });
+
+  test('e2e:board-variables-editor defines node in Edit mode', async ({ page, request }, info) => {
+    test.setTimeout(120_000);
+    const created = await request.post(BOARDS_API, {
+      data: {
+        spec: {
+          title: `V2 ${info.project.name} ${crypto.randomUUID()}`,
+          panels: NODE_PANELS.map((title, i) =>
+            panelSpec({
+              id: `p-${String(i + 1)}`,
+              title,
+              text: nodeQuery(['uptime', 'queries', 'memory'][i] ?? 'uptime', '$node'),
+              grid: [(i % 2) * 6, Math.floor(i / 2) * 6, 6, 6],
+              vis: { kind: 'line' },
+            }),
+          ),
+          sections: [],
+        },
+      },
+    });
+    expect(created.status()).toBe(201);
+    uid = ((await created.json()) as { uid: string }).uid;
+
+    await page.goto(boardUrl(uid));
+    // No definition yet: `$node` is a plain variable chip and the panels wait for a value.
+    await expect(page.getByRole('button', { name: 'Variable node: not set' })).toBeVisible();
+    await page.getByRole('button', { name: 'Edit board' }).click();
+    await page.getByRole('button', { name: 'Variables', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Board variables' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Add variable' }).click();
+    const name = dialog.getByRole('textbox', { name: 'Name', exact: true });
+    await name.fill('node');
+    await dialog.getByRole('textbox', { name: 'Label', exact: true }).fill('Node');
+    await dialog
+      .getByRole('textbox', { name: 'Values query' })
+      .fill('label_values(vars_uptime, instance)');
+    await dialog.getByText('Several values', { exact: true }).click();
+    await expect(dialog.getByRole('checkbox', { name: 'Several values' })).toBeChecked();
+    await dialog.getByText('Include All', { exact: true }).click();
+    await expect(dialog.getByRole('checkbox', { name: 'Include All' })).toBeChecked();
+    await dialog.getByRole('textbox', { name: 'All value' }).fill('.+');
+    await dialog.getByText('Default to All', { exact: true }).click();
+    await expect(dialog.getByRole('checkbox', { name: 'Default to All' })).toBeChecked();
+    const preview = dialog.getByRole('region', { name: 'Value preview' });
+    await expect(preview.getByText('n1', { exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Done' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Variables (1)' })).toBeFocused();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Variable Node: All' })).toBeVisible();
+    for (const title of NODE_PANELS) {
+      await expect(panel(page, title).locator('[data-frame-ready="true"]')).toHaveCount(1);
+    }
+    await expect(page.getByText(/Set a value/)).toHaveCount(0);
   });
 });

@@ -56,6 +56,7 @@ import {
   geomapUnsupported,
   saveFieldMessage,
   tagsUnsupported,
+  variablesUnsupported,
 } from '../../boards/fieldMessages';
 import type { LayoutOp } from '../../boards/layout';
 import { invalidateBoardLists } from '../../boards/queries';
@@ -102,6 +103,10 @@ const BoardGrid = lazy(loadGrid);
 const PANEL_POINTER = /^(?:\/sections\/(\d+))?\/panels\/(\d+)(?:\/|$)/;
 /** A section title's error shows under its field, not under the status line. */
 const SECTION_TITLE_POINTER = /^\/sections\/(\d+)\/title$/;
+/** A variable's error (not an older server's refusal of them all) shows in the Variables dialog. */
+const VARIABLE_POINTER = /^\/variables(?:\/|$)/;
+const variableError = (f: FieldError): boolean =>
+  VARIABLE_POINTER.test(f.pointer) && !variablesUnsupported(f);
 
 function isLinkState(v: unknown): v is BoardLinkState {
   return typeof v === 'object' && v !== null && 'applySavedTime' in v;
@@ -521,8 +526,12 @@ function BoardEditor({
   const boardErrors = invalid.filter(
     (f) =>
       geomapUnsupported(s.draft, f) ||
-      (!PANEL_POINTER.test(f.pointer) && !SECTION_TITLE_POINTER.test(f.pointer)),
+      (!PANEL_POINTER.test(f.pointer) &&
+        !SECTION_TITLE_POINTER.test(f.pointer) &&
+        !variableError(f)),
   );
+  // A variable's problems show under its field in the Variables dialog (#300): one line here.
+  const variablesInvalid = invalid.some(variableError);
   const titleErrorOf = (j: number): string | null => {
     const f = invalid.find((x) => x.pointer === `/sections/${String(j)}/title`);
     return f === undefined ? null : fieldMessage(f.messageKey);
@@ -682,6 +691,16 @@ function BoardEditor({
             onTags={(tags) => {
               dispatch({ type: 'setTags', tags });
             }}
+            variables={{
+              variables: defs,
+              tenant,
+              uid,
+              address: boardParams.params.vars,
+              timeReady,
+              onChange: (variables) => {
+                dispatch({ type: 'setVariables', variables });
+              },
+            }}
             onSaveTime={(on) => {
               dispatch({
                 type: 'setTime',
@@ -721,6 +740,7 @@ function BoardEditor({
           {saveFieldMessage(s.draft, f)}
         </p>
       ))}
+      {variablesInvalid && <p className={cx(styles['status'])}>{t('varEditor.invalid')}</p>}
       <p aria-live="polite" className={cx(styles['live'])} data-board-live="">
         {s.announce}
       </p>

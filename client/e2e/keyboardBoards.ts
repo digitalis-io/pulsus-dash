@@ -8,6 +8,7 @@ import { expect, test } from '@playwright/test';
 import { enc, ORIGIN } from './helpers.ts';
 import { inspectorSheet } from './keyboardInspector.ts';
 import type { Script } from './keyboardScript.ts';
+import { variablesEditor } from './keyboardVariables.ts';
 
 const EDGE = 'Edge gateway, eu-west-1: p99 latency by pod and region after the last deploy';
 const B1_PANELS = ['Request rate', 'Error ratio', 'Errors', 'Request latency'];
@@ -526,6 +527,15 @@ export function boardSteps(s: Script) {
         await s.on('button "Done"');
         await expect(page.getByRole('button', { name: 'Edit board' })).toBeVisible();
 
+        // The Variables dialog (#300) edits a copy that a replay from here does not hold: K5 (L30)
+        // operates it, scripted. Here it opens and closes, so the edit drains below do not enter
+        // it.
+        await s.goto('/t/demo/board/b-1');
+        await s.on('button "Edit board"');
+        await s.on('button "Variables"');
+        await expect(page.getByRole('dialog', { name: 'Board variables' })).toBeVisible();
+        await press('Escape');
+        await expect(page.getByRole('dialog', { name: 'Board variables' })).toBeHidden();
         for (const uid of ['b-1', 'b-2', 'b-3']) {
           const u = `/t/demo/board/${uid}`;
           const edit = async (): Promise<void> => {
@@ -914,6 +924,7 @@ export function boardSteps(s: Script) {
           await s.goto(url);
           await s.on('button "Variable region: not set"');
         });
+        await variablesEditor(s, url);
       });
     },
     async filters(): Promise<void> {

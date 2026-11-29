@@ -408,3 +408,33 @@ describe('unit:widget-add (plan #198 Part 3a §3.3)', () => {
     expect(run(s, { type: 'updateWidget', id: 'p-2', patch: { title: 'T' } })).toBe(s);
   });
 });
+
+describe('unit:board-variables-draft (#300)', () => {
+  const edit = (spec: BoardSpec) => run(initialState(board('1', spec)), { type: 'enterEdit' });
+  const NODE = {
+    name: 'node',
+    label: 'Node',
+    kind: 'custom' as const,
+    values: ['n1'],
+    multi: false,
+    includeAll: false,
+    sort: 'none' as const,
+  };
+
+  it('setVariables joins the draft; [] on a head without variables leaves it clean', () => {
+    let s = run(edit(MINIMAL), { type: 'setVariables', variables: [NODE] });
+    expect(s.draft.variables).toEqual([NODE]);
+    expect(isDirty(s)).toBe(true);
+    s = run(s, { type: 'setVariables', variables: [] });
+    expect(s.draft).not.toHaveProperty('variables');
+    expect(isDirty(s)).toBe(false);
+  });
+
+  it('setVariables [] on a head with variables is dirty; refused while saving', () => {
+    const s = run(edit({ ...MINIMAL, variables: [NODE] }), { type: 'setVariables', variables: [] });
+    expect(s.draft.variables).toEqual([]);
+    expect(isDirty(s)).toBe(true);
+    const saving = run(edit(MINIMAL), { type: 'saveStart' });
+    expect(run(saving, { type: 'setVariables', variables: [NODE] }).draft).toBe(saving.draft);
+  });
+});

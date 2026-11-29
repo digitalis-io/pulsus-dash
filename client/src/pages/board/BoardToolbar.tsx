@@ -1,7 +1,7 @@
 /**
  * The board toolbar (plan #61 Part B §4.4), under the page header and right-aligned. View: the
  * time since the last refresh, Share and Edit board. Edit: Add panel, Add widget (plan #198 Part 3a
- * §4.4), Add section (Part C), Tags (plan #216 Part 2b §4.2), Save current time range, Discard, Save
+ * §4.4), Add section (Part C), Tags (plan #216 Part 2b §4.2), Variables (#300), Save current time range, Discard, Save
  * and Done. In Edit mode the toolbar is a tray (`data-mode`, #282 Part 2a §4.3).
  */
 import { useEffect, useState } from 'react';
@@ -17,6 +17,7 @@ import { AddWidgetMenu } from './AddWidgetMenu';
 import styles from './Board.module.css';
 import { BoardShare } from './BoardShare';
 import { BoardTagsButton } from './BoardTagsButton';
+import { BoardVariablesButton, type BoardVariablesButtonProps } from './BoardVariablesButton';
 
 const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
@@ -67,6 +68,8 @@ export type BoardToolbarProps =
       /** A save's error at `/tags` (its text), else null. */
       tagsError: string | null;
       onTags: (tags: readonly string[]) => void;
+      /** The draft's variables and what their editor's preview reads (#300). */
+      variables: Omit<BoardVariablesButtonProps, 'busy'>;
       onSaveTime: (on: boolean) => void;
       onDiscard: () => void;
       onSave: () => void;
@@ -113,6 +116,7 @@ export function BoardToolbar(props: BoardToolbarProps) {
         busy={busy}
         onChange={props.onTags}
       />
+      <BoardVariablesButton {...props.variables} busy={busy} />
       <Checkbox isSelected={props.savesTime} onChange={props.onSaveTime} isDisabled={busy}>
         {t('board.saveTime')}
       </Checkbox>

@@ -2,7 +2,9 @@
  * unit:sanitise-bundle (plan #198 Part 2a §3.6, §5; ADR-0024, ADR-0014 §8): a Vite build of a probe
  * that lazily imports the sanitiser modules, the Markdown renderer included (Part 2b). The lazy chunk holds the ADR-0024 packages, no
  * forbidden module (minimist, a Node built-in, `SAXParser`), and is at most 100 000 bytes after
- * brotli 11. A second build of a module that extends `node:stream`'s `Transform` (as `SAXParser`
+ * brotli 11. The message catalogue is external to the probe, as it is to the lazy chunk in the app
+ * (it is in the initial chunk, under the `initialJs` budget of `npm run size`), so the catalogue's
+ * growth does not count against the sanitiser (#300). A second build of a module that extends `node:stream`'s `Transform` (as `SAXParser`
  * does) must be caught.
  */
 import { fileURLToPath } from 'node:url';
@@ -28,7 +30,10 @@ async function chunks(input: string): Promise<Rolldown.OutputChunk[]> {
       write: false,
       minify: true,
       modulePreload: { polyfill: false },
-      rolldownOptions: { input, external: [/^react(?:-dom)?(?:\/|$)/] },
+      rolldownOptions: {
+        input,
+        external: [/^react(?:-dom)?(?:\/|$)/, /\/src\/i18n\/messages\.en-GB\.ts$/],
+      },
     },
   });
   const results = Array.isArray(out) ? out : [out];
