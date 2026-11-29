@@ -3,11 +3,11 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.14-rc · 2026-11-29 |
+| **Version** | 1.15-rc · 2026-11-29 |
 | **Requirement area** | `VIZ` |
 | **Source draft** | plans/05-visualisation-catalogue.md (not tracked) |
 | **Depends on** | [03 Interaction model](03-interaction-model.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [04 Surfaces](04-surfaces.md) · [07 Alerting](07-alerting.md) · [15 Estate navigation](15-estate-navigation.md) |
-| **Technical designs** | [T02 Vis engine](../technical/T02-vis-engine.md) · [T01 Frontend architecture](../technical/T01-frontend-architecture.md) · [T05 Testing & performance](../technical/T05-testing-and-performance.md) · [T07 Scene query planner](../technical/T07-scene-query-planner.md) · [T21 Time, distribution & comparison panels](../technical/T21-time-and-distribution-panels.md) · [T27 Time-series style, axes and overlays](../technical/T27-time-series-style-axes-and-overlays.md) |
+| **Technical designs** | [T02 Vis engine](../technical/T02-vis-engine.md) · [T01 Frontend architecture](../technical/T01-frontend-architecture.md) · [T05 Testing & performance](../technical/T05-testing-and-performance.md) · [T07 Scene query planner](../technical/T07-scene-query-planner.md) · [T21 Time, distribution & comparison panels](../technical/T21-time-and-distribution-panels.md) · [T27 Time-series style, axes and overlays](../technical/T27-time-series-style-axes-and-overlays.md) · [T28 Field configuration and import](../technical/T28-field-configuration-and-import.md) |
 | **Mockups** | [06-metrics-workbench](../mockups/06-metrics-workbench.svg) · [05-service-lens](../mockups/05-service-lens.svg) · [07-logs-workbench](../mockups/07-logs-workbench.svg) · [08-traces-workbench](../mockups/08-traces-workbench.svg) · [22-topology-3d](../mockups/22-topology-3d.svg) · [03-infra-cluster](../mockups/03-infra-cluster.svg) · [14-board](../mockups/14-board.svg) · [16-gallery](../mockups/16-gallery.svg) · [19-estate-3d-landscape](../mockups/19-estate-3d-landscape.svg) · [20-city-cluster-3d](../mockups/20-city-cluster-3d.svg) · [21-floors-3d](../mockups/21-floors-3d.svg) · [22-topology-3d](../mockups/22-topology-3d.svg) · [25-fleet-line-stack-3d](../mockups/25-fleet-line-stack-3d.svg) |
 
 Section numbers §1–§14 are kept identical to the source draft because other documents cite them
@@ -1203,8 +1203,8 @@ These are needed for 1:1 dashboard import and expected by every power user.
 |---|---|---|
 | **Units & formatting** | Full unit catalogue (SI/IEC bytes, durations, rates, currency, percent, custom), decimals, min/max | M-UI1 |
 | **Thresholds** | Absolute / percentage; colour steps; drawn as lines/areas; drag to edit, which shares a gesture with alert authoring ([07](07-alerting.md)) | M-UI1 |
-| **Value mappings** | Value / range / regex / special (null, NaN, true/false) → text + colour + icon | M-UI5 |
-| **Overrides** | By field name, regex, type, query, or value; any property | M-UI5 |
+| **Value mappings** | Value / range / regex / special (null, NaN, true/false) → text + colour + icon | M-UI1 |
+| **Overrides** | By field name, regex, type, query, or value; any property | M-UI1 |
 | **Data links** | URL templates with field/Context variables; **pivot chips** are the structured, preferred form | M-UI5 |
 | **Transformations** | Reduce, join (by field / time / labels), merge, group-by, pivot ("rows to fields"), organise/rename, filter by value, calculate field (binary/unary/expressions), sort, limit, histogram, partition, config-from-query, extract fields (JSON/logfmt/regex), labels-to-fields, concatenate, series-to-rows | M-UI5 |
 | **Legends** | List / table, placement, values (last, mean, max…), click to isolate, shift-click to multi-select | M-UI1 |
@@ -1221,6 +1221,60 @@ pass one shared fixture corpus of inputs and expected outputs.
 *Acceptance:* Given an imported panel using units, thresholds, value mappings and overrides,
 when rendered in the browser and when rendered headless by the BFF, then both outputs are identical
 and match the source tool's formatting of the same values.
+
+#### VIZ-140 — Field defaults and overrides
+**MUST** · M-UI1 · Engineer, SRE
+
+Every data panel MUST offer field defaults and ordered overrides that set any field property (unit,
+decimals, min/max, display name, colour, thresholds, mappings, links, style, axis, hide) on the fields
+a matcher selects, by name, regex, type, query or reduced value, with one precedence: panel properties,
+then defaults, then each matching override in order, the later winning per property.
+
+*Acceptance:* Given a panel in bytes with an override by regex `^rx` setting bits and a later override
+by name `rx0` setting a fixed colour, when it renders, then `rx0` and `rx1` show bits, only `rx0` takes
+the colour, every other series keeps bytes, and the editor shows "matches 2" and "matches 1".
+
+#### VIZ-141 — Value and range mappings
+**MUST** · M-UI1 · Engineer, SRE, NOC
+
+Value, text, range, regex and special (null, NaN, true, false, empty) mappings MUST map a value to text,
+colour and icon on every data kind, first match winning, with the raw value kept in the table view's CSV.
+A mapping MUST NOT recolour missing data as healthy.
+
+*Acceptance:* Given a stat grid with 0 → "down" (failing), 1 → "up" (ok) and null → "no data", when the
+values are 0, 1 and null, then the tiles read "down", "up" and "no data" in their colours with their
+glyphs, and the CSV lists 0, 1 and empty beside the texts.
+
+#### VIZ-142 — Field-level import is exact or disclosed
+**MUST** · M-UI5 · Admin, Engineer
+
+Importing a standard panel MUST convert its field defaults and overrides (units, decimals, min/max,
+colours, thresholds, mappings, links, style) to the field configuration, and MUST list in the import
+report every property it dropped, approximated or clamped, with its location.
+
+*Acceptance:* Given the import corpus panel with an unknown unit, a hex colour and a `javascript:` link,
+when imported, then the unit becomes a custom suffix, the colour the nearest token and the link is
+removed, and the report lists the three in order with their JSON pointers.
+
+#### VIZ-143 — Data links on fields
+**MUST** · M-UI5 · SRE, Engineer
+
+A field MUST be able to carry up to 8 links whose URL templates take field, value, time-range and board
+variables, URL-encoded, offered only when the result passes the URL scheme allowlist.
+
+*Acceptance:* Given a link `https://runbook/?pod=${__field.labels.pod}` on a series whose pod is
+`a b/c`, when the user pins the tooltip and opens the link, then the URL ends `pod=a%20b%2Fc`; and a
+template that yields a `data:` URL is not offered.
+
+#### VIZ-144 — Field editor at the product bar
+**MUST** · M-UI1 · Engineer
+
+The panel editor MUST offer the field defaults, overrides with a live match count, and the mapping table
+in a dense Fields section, usable with the keyboard alone in both themes, the preview updating in the
+next frame.
+
+*Acceptance:* Given a line panel, when the user adds an override by regex, sets its unit and colour and
+moves it above another with `Alt+↑` using only the keyboard, then the preview and the saved spec match.
 
 #### VIZ-058 — Transformations run locally, push down when possible
 **MUST** · M-UI5 · Engineer
@@ -1575,6 +1629,11 @@ board.
 | VIZ-095 | Stat baseline delta | MUST | M-UI1 |
 | VIZ-105 | 3D flame | MUST | M-UI3 |
 | VIZ-106 | Flame top suspects | MUST | M-UI2 |
+| VIZ-140 | Field defaults and overrides | MUST | M-UI1 |
+| VIZ-141 | Value and range mappings | MUST | M-UI1 |
+| VIZ-142 | Field-level import is exact or disclosed | MUST | M-UI5 |
+| VIZ-143 | Data links on fields | MUST | M-UI5 |
+| VIZ-144 | Field editor at the product bar | MUST | M-UI1 |
 | VIZ-145 | Problems stand out on time charts | MUST | M-UI1 |
 | VIZ-146 | Every time-series style on every renderer | MUST | M-UI1 |
 | VIZ-147 | Every time-series style morphs into 3D | MUST | M-UI3 |
@@ -1601,6 +1660,7 @@ board.
 | 1.12-rc | 2026-11-26 | #256 ([ADR-0031](../adr/0031-gpu-engine-default-renderer.md)): the VIZ-001 note: line frames are on the engine by default, the other kinds on Canvas 2D until #69; VIZ-001 stays M-UI0 and incomplete (D6) |
 | 1.13-rc | 2026-11-27 | #173 Part 3b: VIZ-065 row 11 staging (Explore only; board `auto` panels keep the pre-bars set until `legacyAuto` covers rows 8 and 11, T24-099) |
 | 1.14-rc | 2026-11-29 | #159 ([T27](../technical/T27-time-series-style-axes-and-overlays.md)): VIZ-145 to VIZ-149 (problems stand out, every style on every renderer, every style morphs into 3D, board cursor sync, the style editor); VIZ-031 and VIZ-086 amended by owner decision D16 (every metrics chart on the GPU with a 2D↔3D morph) |
+| 1.15-rc | 2026-11-29 | #158 ([T28](../technical/T28-field-configuration-and-import.md)): VIZ-140 to VIZ-144 (field defaults and overrides, value and range mappings, field-level import, data links, the field editor); Table 5-10 value mappings and overrides move from M-UI5 to M-UI1 (metrics dashboards first) |
 
 ## Resolved during formalisation
 
