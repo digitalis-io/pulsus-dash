@@ -164,6 +164,27 @@ function roundRect(ctx: Ctx2D, x: number, y: number, w: number, h: number, r: nu
   ctx.closePath();
 }
 
+/** The relative luminance of '#RRGGBB[AA]' (WCAG 2.x); 0.5 when unparsable. */
+function luminance(hex: string): number {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(hex);
+  if (m === null) return 0.5;
+  const lin = (h: string | undefined): number => {
+    const v = parseInt(h ?? '0', 16) / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * lin(m[1]) + 0.7152 * lin(m[2]) + 0.0722 * lin(m[3]);
+}
+
+/** Of `a` and `b`, the colour with more contrast on `fill`. */
+function inkOn(fill: string, a: string, b: string): string {
+  const f = luminance(fill);
+  const ratio = (x: string): number => {
+    const l = luminance(x);
+    return (Math.max(f, l) + 0.05) / (Math.min(f, l) + 0.05);
+  };
+  return ratio(a) >= ratio(b) ? a : b;
+}
+
 /** The state glyph centred on (`x`, `y`), on a disc of the background colour so it reads anywhere. */
 function drawGlyph(
   ctx: Ctx2D,
@@ -220,7 +241,9 @@ function drawRun(d: RowDraw, row: StateRowModel, r: Run, last: boolean): void {
     ctx.font = GLYPH_FONT(glyphPx);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = r.noData ? c.stateText.unknown : c.background;
+    ctx.fillStyle = r.noData
+      ? c.stateText.unknown
+      : inkOn(fillOf(c, r.colour), c.background, c.text);
     ctx.fillText(StateEncoding[r.state].glyph, textX, row.barY + row.barH / 2);
     textX += glyphPx + space['1'];
   }
@@ -231,12 +254,16 @@ function drawRun(d: RowDraw, row: StateRowModel, r: Run, last: boolean): void {
   if (room < 12) return;
   const text = ctx.measureText(r.text).width <= room ? r.text : fitText(ctx, r.text, room);
   if (text === null) return;
-  const tw = ctx.measureText(text).width;
-  const h = Math.min(row.barH - 2, font.size.sm + 4);
-  ctx.fillStyle = c.chip;
-  roundRect(ctx, textX - 2, row.barY + (row.barH - h) / 2, tw + 4, h, 2);
-  ctx.fill();
-  ctx.fillStyle = c.text;
+  // Under a pattern the text sits on a clean patch: the fill, or the background on no data.
+  if (tile !== null && tile !== undefined) {
+    const tw = ctx.measureText(text).width;
+    ctx.fillStyle = r.noData ? c.background : fillOf(c, r.colour);
+    roundRect(ctx, textX - 2, row.barY + 2, tw + 4, Math.max(0, row.barH - 4), 2);
+    ctx.fill();
+  }
+  // The text in whichever of the background or text colour reads better on the fill (a pattern
+  // and the quiet alpha keep the fill's lightness close).
+  ctx.fillStyle = r.noData ? c.text : inkOn(fillOf(c, r.colour), c.background, c.text);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillText(text, textX, row.barY + row.barH / 2);
@@ -266,7 +293,7 @@ function drawReduction(
       Math.min(TICK_H, (row.barH - h) / 2 + 1),
     );
   }
-  const px = Math.max(9, Math.min(font.size.sm, Math.floor(row.barH)));
+  const px = Math.max(10, Math.min(font.size.sm, Math.floor(row.barH)));
   for (const g of m.glyphs) {
     drawGlyph(ctx, c, g.state, plot.x + g.x, row.barY + row.barH / 2, px, c.stateText[g.state]);
   }

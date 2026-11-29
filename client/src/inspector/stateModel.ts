@@ -37,7 +37,7 @@ export function stateBody(
   const facts: InspectorFact[] = [
     { label: t('inspector.fact.shownAs'), value: shownAs(g) },
     {
-      label: t('inspector.fact.at', { time: formatClockMs(g.atMs, tz) }),
+      label: t('inspector.fact.part'),
       value: range(s.fromMs, s.toMs),
     },
     {
