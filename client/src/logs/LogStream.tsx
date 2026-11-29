@@ -448,9 +448,12 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
       if (it === undefined) continue;
       el.style.transform = `translateY(${String(it.start)}px)`;
       if (el.dataset['placeholder'] !== undefined) el.style.height = `${String(it.size)}px`;
-      // An open unwrapped row's exact height (T26-007); every other row keeps its CSS height.
-      else
-        el.style.height = !wrap && el.dataset['open'] !== undefined ? `${String(it.size)}px` : '';
+      else {
+        // An open unwrapped row's exact height (T26-007); every other row keeps its CSS height.
+        // Written only when it changes: every commit of a scroll runs this for every row.
+        const h = !wrap && el.dataset['open'] !== undefined ? `${String(it.size)}px` : '';
+        if (el.style.height !== h) el.style.height = h;
+      }
     }
     committedRef.current = {
       items: items.map((it) => ({ index: it.index, start: it.start, end: it.end })),

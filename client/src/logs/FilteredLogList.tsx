@@ -218,7 +218,8 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
       el.style.transform = `translateY(${String(it.start)}px)`;
       // An open unwrapped row's exact height (T26-007).
       if (el.dataset['logRow'] !== undefined) {
-        el.style.height = !wrap && el.dataset['open'] !== undefined ? `${String(it.size)}px` : '';
+        const h = !wrap && el.dataset['open'] !== undefined ? `${String(it.size)}px` : '';
+        if (el.style.height !== h) el.style.height = h;
       }
     }
   });
