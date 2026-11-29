@@ -80,8 +80,15 @@ export function PanelQueriesField(p: PanelQueriesFieldProps): JSX.Element {
   const remove = (i: number): void => {
     const q = list[i];
     if (q === undefined) return;
-    set(list.filter((_, j) => j !== i));
-    onRun(withoutRef(runTexts, q.ref));
+    const next = list.filter((_, j) => j !== i);
+    set(next);
+    const only = next.length === 1 ? next[0] : undefined;
+    // One data ref left is the one-query form, ref A: it keeps the text it last ran.
+    onRun(
+      only !== undefined && only.lang !== 'expression'
+        ? { A: runTexts[only.ref] ?? only.text }
+        : withoutRef(runTexts, q.ref),
+    );
   };
   const full = nextRef(list) === null;
   // The list's own errors (2 to 4 refs, none on logs, one of query and queries, a data ref).

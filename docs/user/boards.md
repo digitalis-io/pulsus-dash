@@ -767,12 +767,14 @@ runs when you run it (**Run query**, **Shift+Enter**, or leaving the field; an e
 - Every query of a panel uses the panel's language (PromQL or LogQL); an expression uses it too.
 - The series are drawn in the order of the queries. A series with no legend name of its own takes
   the panel's **Legend name**, else its labels; when two queries give a series the same name, each
-  name ends with its letter (`{job="api"} · A`).
+  name ends with its letter (`{job="api"} · A`), even when the two names are legend names you set.
 - An expression names only queries: `B / C` where C is an expression does not run, and neither
   does a letter the panel has no query for. The panel says which (`Expression C: B is not a query of
   this panel`).
 - An expression is sent as one more query: a panel with A, B and `A / B` makes three requests.
 - A log panel has one query, so **Logs** is not offered with two or more.
+- With LogQL on **Auto**, several metric queries (`count_over_time`, `rate`) draw one line chart;
+  a query that returns log lines cannot be shown with others, and the panel says so.
 - Removing queries down to one makes it an ordinary one-query panel again; its legend name moves to
   the panel's **Legend name**.
 

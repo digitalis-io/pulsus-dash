@@ -795,12 +795,16 @@ language), so each ref has its own key, placeholder, range store entry and reque
 - otherwise, once every ref has an answer, one series result: each ref's series in ref order.
   Ref A keeps its series keys; B, C and D get theirs XOR a constant per ref, still 16 hex digits,
   so the same series from two refs is two series with two colours. Scalar and string answers are
-  left out. A bar chart's baseline is merged the same way. The store's held span is not merged:
-  the panel draws the merged result as it is.
+  left out. A bar chart's baseline is merged the same way;
+- an Auto panel of LogQL refs runs each on the stream path (the probe): their metric answers are
+  merged the same way and drawn as a line; until each has answered the panel is Loading, and a
+  ref that answers log lines makes the panel say `Log lines cannot be shown with other queries:
+  use metric queries, such as count_over_time` (state `logLines`). The store's held span is not
+  merged: the panel draws the merged result as it is.
 
 **Names.** Each series of ref R is named by R's legend name, else the panel's `vis.legendFormat`,
-else its label set; a name that two refs both give, and that is not a ref's own legend name, gets
-` · R` (`{job="api"} · A`, `{job="api"} · B`). The name travels on the series (`SeriesFrame.name`),
+else its label set; a name that two refs both give, a ref's own legend name included, gets ` · R`
+(`{job="api"} · A`, `{job="api"} · B`). The name travels on the series (`SeriesFrame.name`),
 so the legend rows, the tooltip and the crosshair text (`seriesNames`), a bar chart's marks
 (`markNames`) and a map's rows read it.
 
@@ -811,7 +815,8 @@ four). With two or more, each ref is a block with its letter, **Move B up**, **M
 B`, the PromQL or LogQL editor, or `Expression C`, a text field that runs on Enter or when focus
 leaves it) and its **Legend name B** (clearing it removes the key). Each ref runs on its own
 field's Run rules; the dialog holds the run texts of every ref (`RunTexts`), so a run of B leaves A
-as it ran. A new ref runs nothing until its first run. The language select changes every data ref.
+as it ran. A new ref runs nothing until its first run. Removing refs down to one makes the ref
+left ref A of the one-query form with the text it last ran, so a draft it has not run is not run. The language select changes every data ref.
 With two or more queries the Logs visualisation is disabled (a log panel has one query). The
 panel's own Legend name stays: it names the series of refs without one.
 

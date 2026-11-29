@@ -138,7 +138,9 @@ export type PanelState =
   | 'tooManyTimestamps'
   | 'string'
   /** A multi-query panel's expression that does not expand (#204, T07 §4.14 v1). */
-  | 'expression';
+  | 'expression'
+  /** A multi-query LogQL Auto panel with a log-lines answer: lines are not overlaid (#204). */
+  | 'logLines';
 
 /** The head: indices 0–6 (through `kind`). */
 export const PANEL_KEY_HEAD = 7;
@@ -498,6 +500,8 @@ export function panelView(run: PanelRun, panelVis: DataPanelSpec['vis'], title: 
       return message('refused', refusalText(run.refusal ?? 'queryTooLarge'));
     case 'expression':
       return message('expression', expressionText(run));
+    case 'logLines':
+      return message('logLines', t('panel.logLines'));
     default:
       break;
   }
@@ -565,7 +569,13 @@ export function panelView(run: PanelRun, panelVis: DataPanelSpec['vis'], title: 
   });
   // PromQL `logs` and the pending kind pie are blocked above, a geomap routed to its host; any
   // other saved kind overrides the auto vis.
-  const saved = vis === 'logs' || vis === 'pie' ? 'auto' : vis;
+  // A LogQL metric answer on Auto is a line, as on the stream path (`streamView`; #204's merge).
+  const saved =
+    vis === 'auto' && o.logKind === 'series'
+      ? 'line'
+      : vis === 'logs' || vis === 'pie'
+        ? 'auto'
+        : vis;
   const chosen = chooseVis(saved, auto) ?? 'line';
   const v = frameView(
     chosen,

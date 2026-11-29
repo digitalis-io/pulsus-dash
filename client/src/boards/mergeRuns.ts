@@ -3,13 +3,15 @@
  * (each its own planned request), shown overlaid. Series keep 16-hex keys (`KEY_PATTERN`, the
  * engines' rule): ref A keeps its keys, B–D get theirs XOR a constant per ref, so the same series
  * from two refs stays two series with their own colours. Each series is named by its ref's legend
- * name, else the panel's, else its label set; a name two refs both give gets ` · R`. Scalars and
+ * name, else the panel's, else its label set; a name two refs both give gets ` · R`. An Auto
+ * panel of LogQL refs runs each on the stream path: their metric answers are merged the same way
+ * (drawn as a line), and a log-lines answer is the state `logLines` (lines are not overlaid). Scalars and
  * strings are left out of the overlay. Store fields (`held`, `fit`, `rank`) are not merged: the
  * merged result draws as it is.
  */
 import type { Completeness } from '../data/decode';
 import type { SeriesFrame } from '../data/frames';
-import type { ExploreResult } from '../vis/autovis';
+import { fromRange, type ExploreResult } from '../vis/autovis';
 import { seriesDisplayName } from '../vis/legendFormat';
 import type { PanelOutcome } from './panelRun';
 import type { QueryRef } from './panelQueries';
@@ -75,14 +77,13 @@ function mergeResults(
       ref: p.ref,
       s,
       base: seriesDisplayName(s, p.legendFormat ?? panelLegend),
-      own: p.legendFormat !== null,
     })),
   );
-  // A base name that more than one ref gives (and that is not a ref's own legend name).
+  // A base name that more than one ref gives, a ref's own legend name included.
   const refsOf = new Map<string, Set<QueryRef>>();
   for (const r of rows) refsOf.set(r.base, (refsOf.get(r.base) ?? new Set()).add(r.ref));
   const series = rows.map((r): SeriesFrame => {
-    const shared = !r.own && (refsOf.get(r.base)?.size ?? 0) > 1;
+    const shared = (refsOf.get(r.base)?.size ?? 0) > 1;
     return { ...r.s, key: refKey(r.ref, r.s.key), name: shared ? `${r.base} · ${r.ref}` : r.base };
   });
   const results = parts.map((p) => p.result);
@@ -129,6 +130,38 @@ export function mergeOutcomes(
   };
 }
 
+/** Planned facts of a LogQL probe answer (no PromQL rate or histogram facts). */
+function probePlanned(text: string, expanded: string | null): PanelOutcome['planned'] {
+  return {
+    query: text,
+    expanded: expanded ?? text,
+    bytes: 0,
+    valueType: 'unknown',
+    rateCandidate: false,
+    rateApplied: false,
+    histogram: false,
+  };
+}
+
+const streamOutcomes = new WeakMap<object, PanelOutcome>();
+
+/** A LogQL Auto ref's metric answer as an outcome (cached per answer); null until it has one. */
+function streamOutcome(p: RunPart): PanelOutcome | null {
+  const st = p.run.stream?.state ?? null;
+  if (st?.phase !== 'series' || st.series === null) return null;
+  let o = streamOutcomes.get(st.series);
+  if (o === undefined) {
+    o = {
+      key: ['stream', p.ref, p.run.text],
+      planned: probePlanned(p.run.text, p.run.expanded),
+      result: fromRange(st.series),
+      logKind: 'series',
+    };
+    streamOutcomes.set(st.series, o);
+  }
+  return o;
+}
+
 /** Cached merges: the same outcomes give the same object (stable props for the frame). */
 const cache = new WeakMap<
   PanelOutcome,
@@ -173,7 +206,14 @@ export function mergeRuns(parts: readonly RunPart[], panelLegend: string | null)
   const stopped = live.find((p) => p.run.blocked !== null || p.run.error !== null);
   if (stopped !== undefined) return stopped.run;
   const fetching = live.some((p) => p.run.fetching);
-  const outcomes = live.map((p) => p.run.outcome);
+  // LogQL Auto refs (the stream path): each probe's metric answer is the ref's outcome.
+  if (live.some((p) => p.run.stream !== null)) {
+    const states = live.map((p) => p.run.stream?.state ?? null);
+    if (states.some((s) => s?.phase === 'streams')) {
+      return { ...first.run, blocked: 'logLines', ready: false, outcome: null, stream: null };
+    }
+  }
+  const outcomes = live.map((p) => p.run.outcome ?? streamOutcome(p));
   const outcome = outcomes.every((o): o is PanelOutcome => o !== null)
     ? cachedMerge(
         live.map((p, i) => ({
@@ -186,6 +226,7 @@ export function mergeRuns(parts: readonly RunPart[], panelLegend: string | null)
     : null;
   return {
     ...first.run,
+    stream: null,
     ready: live.every((p) => p.run.ready),
     outcome,
     fetching,

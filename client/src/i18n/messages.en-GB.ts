@@ -290,6 +290,8 @@ export const messages = {
   'panel.unit': 'in {unit}',
   'panel.loading': 'Loading',
   'panel.empty': 'Add a query',
+  'panel.logLines':
+    'Log lines cannot be shown with other queries: use metric queries, such as count_over_time',
   'panel.expression.unknown': 'Expression {ref}: {named} is not a query of this panel',
   'panel.expression.chained': 'Expression {ref}: {named} is an expression; use queries only',
   'panel.expression.none': 'Expression {ref} names no query: use A, B, C or D',
