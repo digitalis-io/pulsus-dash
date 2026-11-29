@@ -92,7 +92,7 @@ export function LogsPage() {
   // The last first-page answer of this tenant (§4.2), kept while rendering: a tenant switch never
   // shows the old tenant's layout or series, even for one frame.
   const [last, setLast] = useState<LastLogsResult | null>(null);
-  const cur = nextLast(last, tenant, state);
+  const cur = nextLast(last, tenant, state, exploreFilters.key);
   if (cur !== last) setLast(cur);
   const layout = layoutOf(state?.phase ?? null, cur?.layout ?? null);
 

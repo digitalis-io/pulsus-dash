@@ -41,8 +41,13 @@ function isAbort(e: unknown): boolean {
 
 interface Last {
   readonly tenant: string;
+  /** The filters' JSON the result ran with (#193): it is never shown under another set. */
+  readonly filters: string;
   readonly result: VolumeResult;
 }
+
+/** The filters' JSON of a `logsVolumeKey` (`[]` when the key has none). */
+const keyFilters = (k: readonly unknown[]): unknown => (k.length > 8 ? k[8] : '[]');
 
 export function useLogsVolume(a: {
   readonly tenant: string;
@@ -75,7 +80,9 @@ export function useLogsVolume(a: {
     retry: false,
     structuralSharing: false,
     placeholderData: (prev: VolumeResult | undefined, prevQuery) =>
-      prevQuery?.queryKey[3] === tenant ? prev : undefined,
+      prevQuery?.queryKey[3] === tenant && keyFilters(prevQuery.queryKey) === fJson
+        ? prev
+        : undefined,
     // `step` is part of the key through `stepMs`; its width changes only with the step.
     queryFn: ({ signal }): Promise<VolumeResult> => {
       if (step === null) throw new Error('logs volume: a run without its step');
@@ -104,11 +111,11 @@ export function useLogsVolume(a: {
   if (
     data !== undefined &&
     !query.isPlaceholderData &&
-    (last?.tenant !== tenant || last.result !== data)
+    (last?.tenant !== tenant || last.filters !== fJson || last.result !== data)
   ) {
-    setLast({ tenant, result: data });
+    setLast({ tenant, filters: fJson, result: data });
   }
-  const kept = last?.tenant === tenant ? last.result : null;
+  const kept = last?.tenant === tenant && last.filters === fJson ? last.result : null;
   const shown = q === '' ? null : query.isError ? kept : (data ?? kept);
   const error = query.isError && !isAbort(query.error) ? query.error : null;
 

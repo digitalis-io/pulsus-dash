@@ -137,8 +137,13 @@ function isAbort(e: unknown): boolean {
 
 interface Last {
   readonly tenant: string;
+  /** The filters' JSON the outcome ran with (#193): it is never shown under another set. */
+  readonly filters: string;
   readonly outcome: RunOutcome;
 }
+
+/** The filters' JSON of an `exploreRunKey` (`[]` when the key has none). */
+const keyFilters = (k: readonly unknown[]): unknown => (k.length > 9 ? k[9] : '[]');
 
 export function useExploreRun(a: RunInput): ExploreRun {
   const api = useApi();
@@ -239,6 +244,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
           },
     placeholderData: (prev: RunOutcome | undefined, prevQuery) =>
       prevQuery?.queryKey[2] === tenant &&
+      keyFilters(prevQuery.queryKey) === fJson &&
       (prev?.scope === undefined || (lease && prev.scope === scope))
         ? prev
         : undefined,
@@ -312,12 +318,12 @@ export function useExploreRun(a: RunInput): ExploreRun {
   if (
     data !== undefined &&
     !query.isPlaceholderData &&
-    (last?.tenant !== tenant || last.outcome !== data)
+    (last?.tenant !== tenant || last.filters !== fJson || last.outcome !== data)
   ) {
-    setLast({ tenant, outcome: data });
+    setLast({ tenant, filters: fJson, outcome: data });
   }
 
-  const kept = last?.tenant === tenant ? last.outcome : null;
+  const kept = last?.tenant === tenant && last.filters === fJson ? last.outcome : null;
   const candidate = q === '' ? null : query.isError ? kept : (data ?? kept);
   // Store-derived data past the lease, or of another scope, is not shown before revalidation.
   const leased = candidate?.scope !== undefined && (!lease || candidate.scope !== scope);

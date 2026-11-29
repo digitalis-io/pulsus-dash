@@ -100,6 +100,15 @@ describe('unit:logs-run', () => {
     expect(nextLast(last, 'u', failed(new Error('x')))).toBeNull();
     expect(nextLast(last, 'u', null)).toBeNull();
     expect(nextLast(last, 'u', STREAMS)).toEqual({ tenant: 'u', layout: 'streams', series: null });
+    // #193: another filter set keeps the layout, never the series.
+    const other = nextLast(last, 't', PENDING, '[["env","prod"]]');
+    expect(other).toEqual({
+      tenant: 't',
+      filters: '[["env","prod"]]',
+      layout: 'series',
+      series: null,
+    });
+    expect(nextLast(other, 't', PENDING, '[["env","prod"]]')).toBe(other);
   });
 
   it('layoutOf: §4.2', () => {

@@ -205,7 +205,11 @@ and `useLogsVolume`), to the `InspectorHost` and to `ExploreFilters.tsx`, which 
 without a filter, else a **Filters** row of `key=value` chips (`aria-label` "Label filters", each
 with **Remove filter `key=value`**, a push). The requests carry `filters` only when there is one,
 and every key gains the filters' JSON only then (`exploreRunKey`, `logsVolumeKey`, `logPagerKey`,
-the range store's `identityKey` and `familyKey`), so unfiltered keys are unchanged. The server
+the range store's `identityKey` and `familyKey`), so unfiltered keys are unchanged. A result is never shown under a filter set other than the one it ran
+with: the run's and the volume's kept last success and their placeholders are keyed by the
+filters too, and Explore › Logs keeps its layout but not a metric series across a filter change
+(`nextLast(prev, tenant, state, filters)`), so a pending or failed run after a change shows no
+data rather than the previous set's. The server
 applies them ([PulsusDB: label filters](../server/pulsusdb.md#label-filters-193)); `StubApi` keeps
 the PromQL series whose labels equal every filter and does not filter its log streams.
 
