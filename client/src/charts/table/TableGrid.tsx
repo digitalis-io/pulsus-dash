@@ -68,7 +68,7 @@ const OVERSCAN = 10;
 const FIT_MAX = 480;
 /** The default widths by type, before a resize. */
 const DEFAULT_TEXT = 160;
-const DEFAULT_NUMBER = 104;
+const DEFAULT_NUMBER = 128;
 const px = (n: number): string => `${String(n)}px`;
 
 export interface TableGridHandle {

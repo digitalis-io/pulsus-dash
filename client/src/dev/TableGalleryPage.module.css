@@ -1,5 +1,6 @@
 /* The table gallery (#414): one panel-like cell of a fixed height; the table fills its body. */
 .body {
   position: relative;
+  margin: 0 var(--space-4) var(--space-4);
   height: calc(var(--size-chart) + var(--size-chart));
 }
