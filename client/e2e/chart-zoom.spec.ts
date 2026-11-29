@@ -117,8 +117,8 @@ async function zoomWheel(page: Page, dx: number, dy: number): Promise<void> {
   await page.keyboard.up('Alt');
 }
 
-async function gallery(page: Page, id = 'line-1') {
-  await open(page, GALLERY_URL);
+async function gallery(page: Page, id = 'line-1', now = T) {
+  await open(page, GALLERY_URL, now);
   await galleryReady(page);
   const f = frame(page, id);
   // Charts below the fold are brought to the middle of the viewport first.
@@ -136,9 +136,16 @@ async function centre(f: Locator): Promise<void> {
 
 test('Z1: wheel zoom keeps the time under the pointer and is one history entry', async ({
   page,
+  browserName,
 }) => {
+  // WebKit answers one wheel over the gallery's canvases in up to 9 s in the e2e image (Chromium
+  // and Firefox in under 0.4 s): ten of them need more than the default 30 s.
+  test.slow(browserName === 'webkit');
   await page.addInitScript(recordWheels);
-  const { plot, box } = await gallery(page);
+  // "Now" two hours past the window's end: the gesture's widest zoom-out (×2.3, after its ninth
+  // wheel) never reaches the live edge, where a zoom-out is shifted to end at now and the time
+  // under the pointer moves on purpose (#319, Z11).
+  const { plot, box } = await gallery(page, 'line-1', T + 2 * HOUR);
   const p = point(box, plot, 0.3);
   const ta = timeAt(box.x, plot, p.x, GALLERY_FROM, GALLERY_TO);
   const before = page.url();
@@ -225,7 +232,7 @@ test('Z2b: a plain wheel over the plot scrolls the page, never zooms, and shows 
   await page.mouse.wheel(0, 200);
   await expect.poll(() => scrollY(page)).toBeGreaterThan(y0);
   await expect(f.locator('[data-wheel-hint]')).toHaveAttribute('data-visible', 'true');
-  await expect(f.locator('[data-wheel-hint]')).toHaveText(/^Hold (Ctrl|⌘) to zoom$/);
+  await expect(f.locator('[data-wheel-hint]')).toHaveText(/^Hold (Alt|⌘) to zoom$/);
   // Past the wheel-idle commit: no window change.
   await page.waitForTimeout(450);
   expect(page.url()).toBe(url);
