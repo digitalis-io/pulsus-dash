@@ -1104,3 +1104,47 @@ describe('Explore bar chart (#173 Part 3b §4.4)', () => {
     expect(screen.getByRole('radio', { name: 'Auto (Line)' })).toBeInTheDocument();
   });
 });
+
+// unit:explore-filters (#193, T25-010): Explore reads the board's `f=` and the server applies them.
+describe('MetricsPage label filters', () => {
+  it('sends f= as filters, shows them, and a removal reruns without it', async () => {
+    const api = new StubApi();
+    const spy = vi.spyOn(api, 'queryRange');
+    const { router } = openExplore(url('up', '&f=env%3Dprod&f=job%3Dshop%2Fweb'), { api });
+    await ready();
+    await waitFor(() => {
+      expect(spy).toHaveBeenCalledTimes(1);
+    });
+    expect(spy.mock.calls[0]?.[1].filters).toEqual([
+      { key: 'env', value: 'prod' },
+      { key: 'job', value: 'shop/web' },
+    ]);
+    const list = screen.getByRole('list', { name: 'Label filters' });
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((e) => e.textContent),
+    ).toEqual(['env=prod', 'job=shop/web']);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove filter env=prod' }));
+    await waitFor(() => {
+      expect(new URLSearchParams(router.state.location.search).getAll('f')).toEqual([
+        'job=shop/web',
+      ]);
+    });
+    await waitFor(() => {
+      expect(spy.mock.calls.at(-1)?.[1].filters).toEqual([{ key: 'job', value: 'shop/web' }]);
+    });
+  });
+
+  it('without f= no filters are sent and no list shows', async () => {
+    const api = new StubApi();
+    const spy = vi.spyOn(api, 'queryRange');
+    openExplore(url('up'), { api });
+    await ready();
+    await waitFor(() => {
+      expect(spy).toHaveBeenCalledTimes(1);
+    });
+    expect(spy.mock.calls[0]?.[1]).not.toHaveProperty('filters');
+    expect(screen.queryByRole('list', { name: 'Label filters' })).toBeNull();
+  });
+});

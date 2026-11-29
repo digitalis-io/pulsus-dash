@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/labelfilter"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/vars"
 )
 
@@ -47,6 +48,8 @@ type Inputs struct {
 	StepMs int64 // the grid step
 	// RangeMs is the request window, to − from, for $__range, $__range_s and $__range_ms; 0 = none.
 	RangeMs int64
+	// Filters are the label filters (#193): every stream selector gains each as an equality matcher.
+	Filters []labelfilter.Filter
 }
 
 // Planned is a plan: the text sent to PulsusDB and what the client reads of it.

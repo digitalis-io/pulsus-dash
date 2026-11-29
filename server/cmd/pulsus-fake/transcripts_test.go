@@ -35,7 +35,7 @@ func TestE2ETranscripts(t *testing.T) {
 		"empty", "gauge-range", "histogram",
 		// The Inspector set (#192).
 		"inspector-hist-sel", "inspector-hist", "inspector-logs-checkout", "inspector-logs-pivot-prod",
-		"inspector-logs-pivot", "inspector-logs-sel", "inspector-p99", "inspector-two",
+		"inspector-logs-pivot", "inspector-logs-sel", "inspector-p99-prod", "inspector-p99", "inspector-two",
 		"labels",
 		// The list legend at 6 rows (#295).
 		"legend-list-twelve",

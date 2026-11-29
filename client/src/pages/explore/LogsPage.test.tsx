@@ -578,3 +578,16 @@ describe('unit:explore-tenant-canvas (T25 §8)', () => {
     expect(selections.every((c) => c.args[0] === null)).toBe(true);
   });
 });
+
+// unit:explore-filters (#193, T25-010): Explore › Logs sends the board's `f=` to both routes.
+describe('LogsPage label filters', () => {
+  it('sends f= as filters to the page and the volume', async () => {
+    const s = await opened('{app="a"}', { url: logsUrl('{app="a"}', '&f=env%3Dprod') });
+    await waitFor(() => {
+      expect(s.volume).toHaveLength(1);
+    });
+    expect(s.logs[0]?.req.filters).toEqual([{ key: 'env', value: 'prod' }]);
+    expect(s.volume[0]?.req.filters).toEqual([{ key: 'env', value: 'prod' }]);
+    expect(screen.getByRole('list', { name: 'Label filters' })).toHaveTextContent('env=prod');
+  });
+});

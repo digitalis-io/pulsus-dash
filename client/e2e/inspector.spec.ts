@@ -192,13 +192,17 @@ test.describe('e2e:inspector (fake)', () => {
           'query',
           'actions',
         ]);
-        await expect(current(page).locator('a[data-pivot]')).toHaveCount(2);
-        await expect(current(page).locator('[data-pivot][aria-disabled="true"]')).toHaveCount(4);
+        // Explore, Logs and a Label filter chip per label pair (job, quantile; #193).
+        await expect(current(page).locator('a[data-pivot]')).toHaveCount(4);
+        await expect(current(page).locator('a[data-pivot="labelFilter"]')).toHaveText([
+          'job=shop/checkout',
+          'quantile=0.99',
+        ]);
+        await expect(current(page).locator('[data-pivot][aria-disabled="true"]')).toHaveCount(3);
         for (const reason of [
           'Traces are not available yet',
           'Profiles are not available yet',
           'The entity catalogue is not available yet',
-          'Filtering Explore by a label arrives with label filters',
         ]) {
           await expect(current(page).getByText(reason)).toBeVisible();
         }
@@ -347,10 +351,10 @@ test.describe('e2e:inspector (fake)', () => {
           'Copy value',
           'Explore',
           'Logs ±1 min',
+          'Filter Explore by service_name=checkout',
           'Traces',
           'Profiles',
           'Entity',
-          'Label filter',
           'Copy query',
           'Edit query',
           'Pin',
@@ -359,7 +363,6 @@ test.describe('e2e:inspector (fake)', () => {
           ['traces', 'Traces are not available yet'],
           ['profiles', 'Profiles are not available yet'],
           ['entity', 'The entity catalogue is not available yet'],
-          ['labelFilter', 'Filtering Explore by a label arrives with label filters'],
         ] as const) {
           const chip = current(page).locator(`[data-pivot="${id}"]`);
           const described = await chip.getAttribute('aria-describedby');
@@ -567,9 +570,9 @@ test.describe('e2e:inspector (fake)', () => {
       async () => {
         await inspectP(page);
         const explore = current(page).locator('a[data-pivot="explore"]');
-        await expect(explore.locator('xpath=..')).toContainText(
-          'Filters not applied in Explore yet: env',
-        );
+        // #193: Explore applies the filters, so the chip carries them and names nothing dropped.
+        await expect(explore.locator('xpath=..')).toContainText('Carried: time, filters');
+        await expect(explore.locator('xpath=..')).not.toContainText('Filters not applied');
         const exploreHref = (await explore.getAttribute('href')) ?? '';
         await current(page).locator('a[data-pivot="logs"]').click();
         await expect(page).toHaveURL(/\/explore\/logs\?/);
@@ -581,12 +584,26 @@ test.describe('e2e:inspector (fake)', () => {
         expect(mine[0]?.query).toContain('service_name="checkout"');
         await page.goBack();
         await inspectP(page);
+        const beforeExplore = Date.now();
         await current(page).locator('a[data-pivot="explore"]').click();
         await expect(page).toHaveURL(/\/explore\/metrics\?/);
         const u = new URL(page.url());
         expect(u.searchParams.get('q')).toBe(P99);
-        expect(u.searchParams.has('f')).toBe(false);
+        expect(u.searchParams.getAll('f')).toEqual(['env=prod']);
         expect(new URL(exploreHref, 'http://x').searchParams.get('q')).toBe(P99);
+        await expect(page.getByRole('list', { name: 'Label filters' })).toContainText('env=prod');
+        // The Explore › Metrics request applies the filter as an equality matcher (T25-010).
+        await expect
+          .poll(async () => {
+            const prom = await fakeRequests(request, { path: '/api/v1/query_range' });
+            return prom.some(
+              (r) =>
+                r.receivedAtMs >= beforeExplore &&
+                r.query.includes('env="prod"') &&
+                r.query.includes('histogram_quantile'),
+            );
+          })
+          .toBe(true);
       },
     );
   });

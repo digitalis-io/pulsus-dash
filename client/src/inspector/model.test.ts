@@ -66,7 +66,6 @@ describe('unit:inspector-model', () => {
       traces: 'Traces are not available yet',
       profiles: 'Profiles are not available yet',
       entity: 'The entity catalogue is not available yet',
-      labelFilter: 'Filtering Explore by a label arrives with label filters',
     } as const;
     for (const [id, reason] of Object.entries(reasons)) {
       const p = pivot(m.pivots, id as Pivot['id']);
@@ -162,7 +161,69 @@ describe('unit:inspector-pivots', () => {
       'profiles',
       'entity',
       'labelFilter',
+      'labelFilter',
     ]);
+  });
+
+  it('the Label filter chips: Explore with f=<k>=<v> added (T25 §4.3, #193)', () => {
+    const search = pEnv().ctx.search;
+    const text = 'histogram_quantile(0.99, x)';
+    const m = inspectorModel(pRequest(), pEnv([{ key: 'env', value: 'prod' }]));
+    const chips = m.pivots.filter((p) => p.id === 'labelFilter');
+    expect(chips.map((p) => [p.label, p.filter, p.reason])).toEqual([
+      ['job=shop/checkout', { key: 'job', value: 'shop/checkout' }, null],
+      ['quantile=0.99', { key: 'quantile', value: '0.99' }, null],
+    ]);
+    expect(chips[0]?.href).toBe(
+      exploreHrefFor('acme', 'promql', 'line', search, text, [
+        { key: 'env', value: 'prod' },
+        { key: 'job', value: 'shop/checkout' },
+      ]),
+    );
+    const u = new URL(chips[1]?.href ?? '', 'http://x');
+    expect(u.pathname).toBe('/t/acme/explore/metrics');
+    expect(u.searchParams.getAll('f')).toEqual(['env=prod', 'quantile=0.99']);
+    expect(u.searchParams.get('q')).toBe(text);
+    expect(chips[0]?.context).toEqual(['Carried: time, filters · Not carried yet: baseline']);
+  });
+
+  it('a Label filter chip replaces a filter with its key and skips one already applied', () => {
+    const f = [
+      { key: 'job', value: 'shop/web' },
+      { key: 'quantile', value: '0.99' },
+    ];
+    const m = inspectorModel(pRequest(), pEnv(f));
+    const chips = m.pivots.filter((p) => p.id === 'labelFilter');
+    expect(chips.map((p) => p.label)).toEqual(['job=shop/checkout']);
+    const u = new URL(chips[0]?.href ?? '', 'http://x');
+    expect(u.searchParams.getAll('f')).toEqual(['job=shop/checkout', 'quantile=0.99']);
+  });
+
+  it('the Label filter chip is disabled without a query or a label', () => {
+    const noQuery = inspectorModel(pRequest({ origin: { ...P_ORIGIN, query: null } }), pEnv());
+    const a = noQuery.pivots.filter((p) => p.id === 'labelFilter');
+    expect(a.map((p) => [p.label, p.href, p.reason])).toEqual([
+      ['Label filter', null, 'Run the panel to open it in Explore'],
+    ]);
+    const none = inspectorModel(
+      pRequest({ target: point({ __name__: 'up', bad: 'x'.repeat(201) }) }),
+      pEnv(),
+    );
+    const b = none.pivots.filter((p) => p.id === 'labelFilter');
+    expect(b.map((p) => [p.label, p.href, p.reason])).toEqual([
+      ['Label filter', null, 'No label to filter by'],
+    ]);
+  });
+
+  it("on Explore the Label filter chip adds to Explore's own filters", () => {
+    const m = inspectorModel(
+      pRequest({ origin: { ...P_ORIGIN, surface: 'explore', panelId: null } }),
+      pEnv([{ key: 'env', value: 'prod' }]),
+    );
+    const chip = m.pivots.find((p) => p.id === 'labelFilter');
+    const u = new URL(chip?.href ?? '', 'http://x');
+    expect(u.pathname).toBe('/t/acme/explore/metrics');
+    expect(u.searchParams.getAll('f')).toEqual(['env=prod', 'job=shop/checkout']);
   });
 
   it('the logs selector per identity', () => {
@@ -243,7 +304,7 @@ describe('unit:pivot-context', () => {
     ]);
   });
 
-  it("C1': no conflict; Explore names the filters it does not apply", () => {
+  it("C1': no conflict; Explore carries the filters in URL order (#193)", () => {
     const m = inspectorModel(pRequest(), pEnv(C1b));
     expect(logsQ(m.pivots)).toBe('{env="prod",service_name="checkout"}');
     const logs = pivot(m.pivots, 'logs');
@@ -251,11 +312,25 @@ describe('unit:pivot-context', () => {
     expect(logs?.context.some((l) => l.includes('Not carried yet: baseline'))).toBe(true);
     const explore = pivot(m.pivots, 'explore');
     const u = new URL(explore?.href ?? '', 'http://x');
-    expect(u.searchParams.has('f')).toBe(false);
-    expect(explore?.context).toEqual([
-      'Carried: time · Not carried yet: baseline',
-      'Filters not applied in Explore yet: env, instance, job',
+    expect(u.searchParams.getAll('f')).toEqual([
+      'env=prod',
+      'instance=10.0.0.1:9090',
+      'job=shop/checkout',
     ]);
+    expect(explore?.context).toEqual(['Carried: time, filters · Not carried yet: baseline']);
+    expect(explore?.notCarried).toEqual([]);
+  });
+
+  it('C1: the Explore href carries every filter and no "Filters not applied" line', () => {
+    const m = inspectorModel(pRequest(), pEnv(C1));
+    const explore = pivot(m.pivots, 'explore');
+    const u = new URL(explore?.href ?? '', 'http://x');
+    expect(u.searchParams.getAll('f')).toEqual([
+      'env=prod',
+      'instance=10.0.0.1:9090',
+      'job=shop/web',
+    ]);
+    expect(explore?.context.some((l) => l.includes('Filters not applied'))).toBe(false);
   });
 
   it('C2: every Context member but the time a pivot sets is carried', () => {
@@ -387,9 +462,9 @@ describe('unit:geo-inspect (T24 §4.13, T25 §4.9; plan #234 Part 3 §4.5)', () 
     expect(fact(m, 'Draw')).toBe('On the map');
     expect(m.members).toBeNull();
     expect(pivot(m.pivots, 'explore')?.href).not.toBeNull();
-    expect(pivot(m.pivots, 'explore')?.context).toContain(
-      'Filters not applied in Explore yet: env',
-    );
+    expect(pivot(m.pivots, 'explore')?.context).toEqual([
+      'Carried: time, filters · Not carried yet: baseline',
+    ]);
     // T25-010: the selector is the identity AND the filters, so f=env=prod alone enables Logs.
     expect(logsQ(m.pivots)).toBe('{env="prod"}');
     // With no filter, k01 has no log stream label: Logs is off.
