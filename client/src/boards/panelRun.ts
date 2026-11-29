@@ -22,6 +22,7 @@ import { barchartModel, type BarchartModel } from '../vis/barchart';
 import { framePlan, type FramePlan } from '../vis/framePlan';
 import { thresholdLines, type Thresholds } from '../vis/thresholds';
 import { panelUnits, type PanelUnits } from '../vis/units';
+import type { DedupeMode } from '../logs/dedupe';
 import type { LogPager, LogPagerState } from '../logs/logPager';
 import type { PanelRun } from './usePanelRun';
 import { panelLegend, type PanelLegend } from './legend';
@@ -77,6 +78,9 @@ export interface PanelStream {
   /** Prettify JSON (T26-009, T26-010): the saved start (off by default), as the minimap. */
   readonly prettify: boolean;
   readonly setPrettify: (on: boolean) => void;
+  /** Dedupe (T26-021, T26-025): the saved start (off by default), as the minimap. */
+  readonly dedupe: DedupeMode;
+  readonly setDedupe: (m: DedupeMode) => void;
   readonly setDirection: (d: 'backward' | 'forward') => void;
   /** Drift's Run again. */
   readonly rerun: () => void;

@@ -152,10 +152,10 @@ describe('unit:log-dedupe', () => {
 
   it('D7 over a filtered sequence it rebuilds when the sequence changes', () => {
     const b = bufferK();
-    // Filter `12ms`: rows 0, 1, 8, 9.
+    // Filter `12ms`: rows 0, 1, 8, 9, consecutive in the filtered list (no gap without context).
     const a = run('exact', b, matchSequence([0, 1, 8, 9], 4));
-    expect(groups(a.view())).toEqual(['0×2', '8×2']);
-    expect(a.hidden).toBe(2);
+    expect(groups(a.view())).toEqual(['0×4']);
+    expect(a.hidden).toBe(3);
     // Filter `GET`: rows 0–5, 8, 9 (the index continues over the same array as it grows).
     const ords = [0, 1, 2, 3, 4];
     const x = new DedupeIndex('numbers');

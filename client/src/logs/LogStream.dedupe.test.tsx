@@ -159,10 +159,12 @@ describe('unit:log-stream-dedupe', () => {
     fireEvent.change(screen.getByRole('searchbox', { name: 'Filter lines' }), {
       target: { value: '12ms' },
     });
+    // The matches 0, 1, 8 and 9 are consecutive in the filtered list: one group of 4.
     await waitFor(() => {
-      expect(ordsOf(derivedRows())).toEqual([0, 8]);
+      expect(ordsOf(derivedRows())).toEqual([0]);
     });
-    expect(footer()).toBe('2 duplicate lines hidden');
+    expect(derivedRows()[0]?.querySelector('[data-log-dupes]')?.textContent).toBe('×4');
+    expect(footer()).toBe('3 duplicate lines hidden');
     // The filter's count stays the matches.
     expect(document.querySelector('[data-log-filter-count]')?.textContent).toBe('4 of 10');
   });
