@@ -106,7 +106,10 @@ var (
 		{"wrap", false, tBool}, {"order", false, tString},
 		{"rowLabels", false, valueType{kind: kArray, elem: &tString}}, {"level", false, tString},
 		// Board spec v14 (#292): a stat's query type.
-		{"queryType", false, tString}}
+		{"queryType", false, tString},
+		// Board spec v20 (#405, T27 §6): a line's fill and stacking.
+		{"fillOpacity", false, tNumber}, {"gradientMode", false, tString},
+		{"stack", false, tString}, {"stackGroup", false, tString}}
 	// The geomap's object keys (board spec v7, T24 §5.15; the client's OPTION_OBJECT_MEMBERS):
 	// typed members, required or optional; which members a location mode allows is the rules pass's.
 	locationShape = []field{{"mode", true, tString}, {"lat", false, tString}, {"lon", false, tString},
@@ -117,7 +120,7 @@ var (
 	countdownShape = []field{{"to", true, tString}, {"label", true, tString}, {"after", true, tString}}
 	optionKinds    = map[string][]string{
 		"auto":      {"reducer", "parts"},
-		"line":      {},
+		"line":      {"fillOpacity", "gradientMode", "stack", "stackGroup"},
 		"bars":      {},
 		"heatmap":   {},
 		"stat":      {"reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "colourMode", "textMode", "graphMode", "queryType"},

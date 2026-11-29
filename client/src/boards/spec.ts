@@ -1,12 +1,13 @@
 /**
- * Board spec v15 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
+ * Board spec v20 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
  * Part 1 §3.2–3.4, v4 by plan #215 §3.7: tags, accepted and kept; v5 by plan #198 Part 1 §4.1:
  * widgets, query optional, text and clock; v6 by plan #216 Part 1 §4.1: the board list; v7 by plan
  * #234 Part 1 §3.3: the geomap; v8, the units version, by #290 §3.1: `vis.unit`; v9, the variables
  * version, by #289; v10, the legend-name version, by #204: `vis.legendFormat`; v11, the
  * legend-list version, by #295: the list legend; v12, the log-display version, by #298: a Logs
  * panel's options; v13, the refresh-zone version, by #294: `refresh`, `timeZone`; v14, the stat-instant version,
- * by #292: a stat's `options.queryType`; v15, the multi-query version, by #204: `queries` A–D): the
+ * by #292: a stat's `options.queryType`; v15, the multi-query version, by #204: `queries` A–D; v20,
+ * the style version, by #405: a line's `fillOpacity`, `gradientMode`, `stack` and `stackGroup`): the
  * server's validator
  * (`server/internal/spec/shape.go`, `validate.go`) ported to parsed JSON, canonical JSON and panel
  * ids. The two are held together by the shared fixtures `api/fixtures/board-spec/`.
@@ -47,6 +48,7 @@ import {
   OPTION_OBJECT_MEMBERS,
   OPTION_TYPES,
   OPTION_VALUES,
+  STACK_GROUP,
   type OptionKey,
 } from './options';
 
@@ -679,6 +681,25 @@ function checkRules(c: Collector, b: BoardSpec): void {
     enumOf('level', o.level, OPTION_VALUES.level);
     // A stat's query type (board spec v14, #292).
     enumOf('queryType', o.queryType, OPTION_VALUES.queryType);
+    // A line's fill and stacking (board spec v20, the style version, #405, T27 §6): an integer
+    // opacity 0–100; a gradient only with it; the stack mode and its group.
+    const fo = o.fillOpacity;
+    if (fo !== undefined && !(Number.isInteger(fo) && fo >= 0 && fo <= 100)) {
+      c.add(`${pointer}/fillOpacity`, invalid('fillOpacity'));
+    }
+    if (o.gradientMode !== undefined) {
+      str(`${pointer}/gradientMode`, o.gradientMode, (s) =>
+        fo === undefined || !(OPTION_VALUES.gradientMode as readonly string[]).includes(s)
+          ? invalid('gradientMode')
+          : null,
+      );
+    }
+    enumOf('stack', o.stack, OPTION_VALUES.stack);
+    if (o.stackGroup !== undefined) {
+      str(`${pointer}/stackGroup`, o.stackGroup, (s) =>
+        STACK_GROUP.test(s) ? null : invalid('stackGroup'),
+      );
+    }
   };
   // The text and clock options (`validate.go` `widgetOptions`, board spec v5): zone existence is
   // the server's only; mode takes the kind's values (text, or the board list's by v6).
@@ -939,6 +960,8 @@ export function optionValueValid(kind: PanelVisKind, key: OptionKey, v: unknown)
             ? 'tag'
             : null;
   const options: Record<string, unknown> = mode === null ? {} : { mode };
+  // A gradient is checked with a fill opacity, the key it belongs to (board spec v20).
+  if (key === 'gradientMode') options['fillOpacity'] = 0;
   options[key] = v;
   const panel = {
     id: 'p-1',

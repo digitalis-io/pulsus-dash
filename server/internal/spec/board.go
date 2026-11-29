@@ -1,6 +1,6 @@
 // Package spec is the board spec (plan #61 §3.4; v2 by plan #64 Part B §3.1, v3 by #173 Part 1, v4 by
 // #215, v5 by #198 Part 1, v6 by #216 Part 1, v7 by #234 Part 1, v8 by #290, v9 by #289, v10 by #204, v11 by #295, v12 by #298, v13 by #294, v14 by #292,
-// v15 by #204): strict,
+// v15 by #204, v20 by #405): strict,
 // presence-aware decoding, validation with JSON-pointer field errors, the upcaster entry point
 // (T11 §4.0), canonical JSON and the RFC 6902 patch recorded in the audit trail (T11-006).
 package spec
@@ -23,9 +23,10 @@ import (
 // VIZ-057); 12, the log-display version, adds a Logs panel's options wrap, order, rowLabels and
 // level (#298); 13, the refresh-zone version, adds the board's refresh and timeZone (#294); 14, the
 // stat-instant version, adds a stat's options.queryType (#292, T22-020); 15, the multi-query
-// version, adds a data panel's queries A to D (#204, SRF-030, T22 §6.6). Each version is a subset
-// of the next.
-const BoardSchemaVersion int64 = 15 // adds queries, the multi-query version (#204)
+// version, adds a data panel's queries A to D (#204, SRF-030, T22 §6.6); 20, the style version, adds a
+// line's options fillOpacity, gradientMode, stack and stackGroup (#405, T27 §6; 16 to 19 are held by
+// other work in flight, so this version stacks on them). Each version is a subset of the next.
+const BoardSchemaVersion int64 = 20 // adds a line's fill and stacking, the style version (#405)
 
 // Board is a board spec. Panels are the ungrouped panels drawn above the sections. Tags are 0 to
 // 16 unique AnnotationTags in their order; an empty list is the same as none (no key).
@@ -325,7 +326,7 @@ func DecodeBoard(raw []byte, schemaVersion int64) (Board, error) {
 }
 
 // DecodeBoardUpTo decodes a stored spec of schemaVersion when schemaMax is the newest version the
-// caller reads. Versions 1 to 14 decode unchanged (each is a subset of the next: the identity upcast); a
+// caller reads. Versions 1 to 20 decode unchanged (each is a subset of the next: the identity upcast); a
 // version above schemaMax returns ErrSchemaTooNew and a version below 1 ErrSchemaVersion. With
 // schemaMax 1 it decodes as the previous release did (plan #64 Part B §4.7).
 func DecodeBoardUpTo(raw []byte, schemaVersion, schemaMax int64) (Board, error) {
