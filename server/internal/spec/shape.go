@@ -115,7 +115,9 @@ var (
 	viewShape      = []field{{"lat", true, tNumber}, {"lon", true, tNumber}, {"zoom", true, tNumber}}
 	zoneShape      = []field{{"tz", true, tString}, {"label", true, tString}}
 	countdownShape = []field{{"to", true, tString}, {"label", true, tString}, {"after", true, tString}}
-	optionKinds    = map[string][]string{
+	// cellShape is a table column's cell (the table version, #414): a stub until its rules land.
+	cellShape   = []field{}
+	optionKinds = map[string][]string{
 		"auto":      {"reducer", "parts"},
 		"line":      {},
 		"bars":      {},

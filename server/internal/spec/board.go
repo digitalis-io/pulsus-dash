@@ -163,7 +163,7 @@ type Options struct {
 	Reducer        *string  `json:"reducer,omitempty"`
 	BaselineOffset *string  `json:"baselineOffset,omitempty"`
 	CategoryBy     *string  `json:"categoryBy,omitempty"`
-	Sort           *string  `json:"sort,omitempty"`
+	Sort           *Sort    `json:"sort,omitempty"`
 	Orientation    *string  `json:"orientation,omitempty"`
 	ValueLabels    *bool    `json:"valueLabels,omitempty"`
 	Min            *float64 `json:"min,omitempty"`
@@ -208,6 +208,83 @@ type Options struct {
 	Level     *string  `json:"level,omitempty"`
 	// Stat (v14, the stat-instant version, #292): range (default) or instant.
 	QueryType *string `json:"queryType,omitempty"`
+	// Table (v19, the table version, #414, T22 §4.7.8): series or time rows, the reducers of a
+	// range, the join labels, the columns, the filters, the footer scope and the frozen columns.
+	// The bar gauge's track (v19).
+	Rows        *string       `json:"rows,omitempty"`
+	Reducers    []string      `json:"reducers,omitempty"`
+	JoinBy      []string      `json:"joinBy,omitempty"`
+	Columns     []TableColumn `json:"columns,omitempty"`
+	Filters     []TableFilter `json:"filters,omitempty"`
+	FooterScope *string       `json:"footerScope,omitempty"`
+	Frozen      *float64      `json:"frozen,omitempty"` // a JSON number; the rules pass requires 0–3
+	Track       *bool         `json:"track,omitempty"`
+}
+
+// Sort is options.sort: a name (every kind but the table) or a table's 1 to 3 keys (v19). The
+// shape pass has typed it per kind, so exactly one is set.
+type Sort struct {
+	Name *string
+	Keys []SortKey
+}
+
+// SortKey is one key of a table's sort (v19).
+type SortKey struct {
+	Field string `json:"field"`
+	Dir   string `json:"dir"`
+}
+
+// UnmarshalJSON decodes a name or an array of keys.
+func (s *Sort) UnmarshalJSON(b []byte) error {
+	if len(b) > 0 && b[0] == '[' {
+		s.Keys = []SortKey{}
+		return json.Unmarshal(b, &s.Keys)
+	}
+	return json.Unmarshal(b, &s.Name)
+}
+
+// MarshalJSON encodes the name or the keys.
+func (s Sort) MarshalJSON() ([]byte, error) {
+	if s.Name != nil {
+		return json.Marshal(*s.Name)
+	}
+	return json.Marshal(s.Keys)
+}
+
+// TableColumn is one entry of a table's columns (v19): the field id, the width in CSS px (48–800),
+// hidden, the cell type, the alignment, wrap and the footer calculation.
+type TableColumn struct {
+	Field  string     `json:"field"`
+	Width  *float64   `json:"width,omitempty"`
+	Hidden *bool      `json:"hidden,omitempty"`
+	Cell   *TableCell `json:"cell,omitempty"`
+	Align  *string    `json:"align,omitempty"`
+	Wrap   *bool      `json:"wrap,omitempty"`
+	Footer *string    `json:"footer,omitempty"`
+}
+
+// TableCell is a column's cell type (T22-025) and the members its type takes.
+type TableCell struct {
+	Type  string  `json:"type"`
+	Mode  *string `json:"mode,omitempty"`
+	Row   *bool   `json:"row,omitempty"`
+	URL   *string `json:"url,omitempty"`
+	Label *string `json:"label,omitempty"`
+	Pivot *string `json:"pivot,omitempty"`
+}
+
+// TableFilter is one of a table's filters (v19, T22 §4.7.2 ColumnFilter): the field, the operator
+// and its operands.
+type TableFilter struct {
+	Field   string   `json:"field"`
+	Op      string   `json:"op"`
+	Text    *string  `json:"text,omitempty"`
+	Pattern *string  `json:"pattern,omitempty"`
+	Cmp     *string  `json:"cmp,omitempty"`
+	Value   *float64 `json:"value,omitempty"`
+	From    *float64 `json:"from,omitempty"`
+	To      *float64 `json:"to,omitempty"`
+	Expr    *string  `json:"expr,omitempty"`
 }
 
 // GeoLocation is a geomap's location option (T24 §5.11 LocationOption): Mode auto, coords (Lat and

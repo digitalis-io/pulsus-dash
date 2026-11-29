@@ -38,7 +38,15 @@
     "order": "string",
     "rowLabels": "array",
     "level": "string",
-    "queryType": "string"
+    "queryType": "string",
+    "rows": "string",
+    "reducers": "array",
+    "joinBy": "array",
+    "columns": "array",
+    "filters": "array",
+    "footerScope": "string",
+    "frozen": "number",
+    "track": "bool"
   },
   "members": {
     "zones": ["tz", "label"],
@@ -56,7 +64,9 @@
     "text": ["mode", "content", "language"],
     "clock": ["zones", "hourCycle", "seconds", "date", "countdown"],
     "boardList": ["sort", "mode", "query", "tag", "limit"],
-    "geomap": ["reducer", "labels", "location", "size", "colour", "groupBy", "symbol", "cluster", "wheelZoom", "view"]
+    "geomap": ["reducer", "labels", "location", "size", "colour", "groupBy", "symbol", "cluster", "wheelZoom", "view"],
+    "table": ["sort", "labels", "groupBy", "rows", "reducers", "joinBy", "columns", "filters", "footerScope", "frozen"],
+    "bargauge": ["reducer", "categoryBy", "sort", "orientation", "min", "max", "mode", "track"]
   },
   "nullable": ["groupBy", "view"],
   "objectMembers": {
@@ -77,6 +87,42 @@
       "lat": ["number", "required"],
       "lon": ["number", "required"],
       "zoom": ["number", "required"]
+    },
+    "columns": {
+      "field": ["string", "required"],
+      "width": ["number", "optional"],
+      "hidden": ["bool", "optional"],
+      "cell": ["object", "optional"],
+      "align": ["string", "optional"],
+      "wrap": ["bool", "optional"],
+      "footer": ["string", "optional"]
+    },
+    "filters": {
+      "field": ["string", "required"],
+      "op": ["string", "required"],
+      "text": ["string", "optional"],
+      "pattern": ["string", "optional"],
+      "cmp": ["string", "optional"],
+      "value": ["number", "optional"],
+      "from": ["number", "optional"],
+      "to": ["number", "optional"],
+      "expr": ["string", "optional"]
+    }
+  },
+  "cell": {
+    "type": ["string", "required"],
+    "mode": ["string", "optional"],
+    "row": ["bool", "optional"],
+    "url": ["string", "optional"],
+    "label": ["string", "optional"],
+    "pivot": ["string", "optional"]
+  },
+  "kindTypes": {
+    "table": {
+      "sort": {
+        "field": ["string", "required"],
+        "dir": ["string", "required"]
+      }
     }
   }
 }

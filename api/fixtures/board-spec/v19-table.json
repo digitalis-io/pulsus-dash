@@ -1,0 +1,245 @@
+{
+  "title": "Tables",
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "Hosts",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "lang": "promql",
+          "text": "table_cpu"
+        },
+        {
+          "ref": "B",
+          "lang": "promql",
+          "text": "table_mem"
+        }
+      ],
+      "vis": {
+        "kind": "table",
+        "thresholds": {
+          "direction": "above",
+          "steps": [
+            {
+              "value": 80,
+              "state": "watch",
+              "label": ""
+            },
+            {
+              "value": 90,
+              "state": "failing",
+              "label": ""
+            }
+          ]
+        },
+        "options": {
+          "sort": [
+            {
+              "field": "Value #A",
+              "dir": "desc"
+            },
+            {
+              "field": "instance",
+              "dir": "asc"
+            }
+          ],
+          "labels": "columns",
+          "joinBy": [
+            "instance"
+          ],
+          "columns": [
+            {
+              "field": "instance",
+              "width": 160
+            },
+            {
+              "field": "Value #A",
+              "cell": {
+                "type": "colorText"
+              },
+              "align": "right",
+              "footer": "max"
+            },
+            {
+              "field": "Value #B",
+              "hidden": true
+            },
+            {
+              "field": "job",
+              "cell": {
+                "type": "link",
+                "url": "/t/demo/explore?q=${instance}",
+                "label": "Explore ${instance}"
+              }
+            },
+            {
+              "field": "state",
+              "cell": {
+                "type": "state"
+              }
+            },
+            {
+              "field": "bg",
+              "cell": {
+                "type": "colorBackground",
+                "mode": "gradient",
+                "row": true
+              }
+            },
+            {
+              "field": "g",
+              "cell": {
+                "type": "gauge",
+                "mode": "lcd"
+              },
+              "wrap": false
+            },
+            {
+              "field": "act",
+              "cell": {
+                "type": "action",
+                "label": "Logs",
+                "pivot": "logs"
+              }
+            }
+          ],
+          "filters": [
+            {
+              "field": "instance",
+              "op": "contains",
+              "text": "a"
+            },
+            {
+              "field": "job",
+              "op": "regex",
+              "pattern": "^api"
+            },
+            {
+              "field": "Value #A",
+              "op": "cmp",
+              "cmp": ">=",
+              "value": 5
+            },
+            {
+              "field": "Value #B",
+              "op": "between",
+              "from": 0,
+              "to": 1
+            },
+            {
+              "field": "Value #A",
+              "op": "expr",
+              "expr": "`Value #A` > 5 and not job = \"web\""
+            }
+          ],
+          "footerScope": "all",
+          "frozen": 1
+        }
+      }
+    },
+    {
+      "id": "p-2",
+      "title": "Over time",
+      "grid": {
+        "x": 0,
+        "y": 8,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "rate(http_requests_total[5m])"
+      },
+      "vis": {
+        "kind": "table",
+        "options": {
+          "rows": "time",
+          "reducers": [
+            "last",
+            "max",
+            "mean"
+          ],
+          "labels": "name",
+          "groupBy": "job"
+        }
+      }
+    },
+    {
+      "id": "p-3",
+      "title": "Plain table",
+      "grid": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "logql",
+        "text": "sum by (app) (rate({app=~\".+\"}[1m]))"
+      },
+      "vis": {
+        "kind": "table"
+      }
+    },
+    {
+      "id": "p-4",
+      "title": "Gauges",
+      "grid": {
+        "x": 6,
+        "y": 8,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "node_load1"
+      },
+      "vis": {
+        "kind": "bargauge",
+        "options": {
+          "reducer": "max",
+          "categoryBy": "instance",
+          "sort": "worst",
+          "orientation": "vertical",
+          "min": 0,
+          "max": 10,
+          "mode": "lcd",
+          "track": false
+        }
+      }
+    }
+  ],
+  "sections": [
+    {
+      "id": "s-1",
+      "title": "More",
+      "collapsed": false,
+      "panels": [
+        {
+          "id": "p-5",
+          "title": "Bar gauge",
+          "grid": {
+            "x": 0,
+            "y": 0,
+            "w": 8,
+            "h": 6
+          },
+          "query": {
+            "lang": "promql",
+            "text": "up"
+          },
+          "vis": {
+            "kind": "bargauge"
+          }
+        }
+      ]
+    }
+  ]
+}

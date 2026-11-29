@@ -355,3 +355,8 @@ export function barchartOptions(o: VisOptions | undefined): BarchartOptions {
     max: o?.max,
   };
 }
+
+/** A column's `cell` members (the table version, #414): a stub until its rules land. */
+export const OPTION_CELL_MEMBERS: Readonly<Record<string, readonly [string, string]>> = {};
+/** Per-kind option types (the table version, #414): a stub until its rules land. */
+export const OPTION_KIND_TYPES: Readonly<Record<string, unknown>> = {};

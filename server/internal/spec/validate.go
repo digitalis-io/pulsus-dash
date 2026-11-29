@@ -599,10 +599,12 @@ func (v *validator) options(pointer, kind string, o Options) {
 			return ""
 		})
 	}
-	if kind == "boardList" {
-		enum("sort", o.Sort, boardListSorts)
-	} else {
-		enum("sort", o.Sort, sorts)
+	if o.Sort != nil {
+		if kind == "boardList" {
+			enum("sort", o.Sort.Name, boardListSorts)
+		} else {
+			enum("sort", o.Sort.Name, sorts)
+		}
 	}
 	if kind == "stat" {
 		enum("orientation", o.Orientation, statOrients)
