@@ -480,3 +480,61 @@ test('e2e:log-tags', async ({ page }) => {
     expect(await tag.evaluate((e) => getComputedStyle(e).borderTopStyle)).toBe('solid');
   }
 });
+
+// e2e:log-filter (#288; PRF-020): Filter lines over 10⁶ held lines narrows them client-side in
+// time slices (typing never waits on one long scan), the count is announced politely, and
+// clearing shows the unfiltered list at the reader's position.
+test('e2e:log-filter', async ({ page }) => {
+  test.setTimeout(300_000);
+  await openBench(page, { latencyMs: 0 }, 240_000);
+  await scrollToOrd(page, 5_000);
+  await atRest(page);
+  const before = await topRow(page);
+  const field = page.getByRole('searchbox', { name: 'Filter lines' });
+  const control = page.locator('[data-log-filter]');
+  const box = await control.boundingBox();
+  expect(box?.height).toBe(size.control);
+  expect(await control.evaluate((e) => getComputedStyle(e).borderTopLeftRadius)).toBe('6px');
+  // The longest gap between animation frames while the scan runs.
+  await page.evaluate(() => {
+    const w = window as unknown as { __gap: number; __gapStop: boolean };
+    w.__gap = 0;
+    w.__gapStop = false;
+    let last = performance.now();
+    const tick = (now: number) => {
+      w.__gap = Math.max(w.__gap, now - last);
+      last = now;
+      if (!w.__gapStop) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await field.fill('SYNTH LINE 4242');
+  const count = page.locator('[data-log-filter-count]');
+  await expect(count).toHaveText('111 of 1,000,000', { timeout: 30_000 });
+  await expect(count).not.toHaveAttribute('data-scanning');
+  const gap = await page.evaluate(() => {
+    const w = window as unknown as { __gap: number; __gapStop: boolean };
+    w.__gapStop = true;
+    return w.__gap;
+  });
+  test.info().annotations.push({ type: 'longest frame gap (ms)', description: gap.toFixed(1) });
+  expect(gap, 'the scan yields between slices').toBeLessThan(250);
+  const lines = page.locator('[data-log-filtered] [data-log-row] [data-log-line]');
+  await expect(lines.first()).toContainText('synth line 4242');
+  for (const l of await lines.allTextContents()) expect(l).toMatch(/^synth line 4242/);
+  await expect(page.locator('[data-log-filter-live]')).toHaveText(
+    '111 of 1,000,000 loaded lines match',
+  );
+  // The unfiltered list is hidden and inert, not unmounted.
+  await expect(page.locator('[data-log-scroller=""]')).toHaveAttribute('inert', '');
+  await page.getByRole('button', { name: 'Clear filter' }).click();
+  await expect(page.locator('[data-log-filtered]')).toHaveCount(0);
+  await expect(field).toHaveValue('');
+  expect(await topRow(page)).toEqual(before);
+  // Esc clears from the keyboard; focus stays in the field.
+  await field.fill('line 7');
+  await expect(page.locator('[data-log-filtered]')).toHaveCount(1);
+  await field.press('Escape');
+  await expect(field).toHaveValue('');
+  await expect(field).toBeFocused();
+});

@@ -69,6 +69,13 @@ The **Log lines** card lists the lines, **newest first** by default.
 
 - **Order**: **Newest first** or **Oldest first**. Changing it runs the query again in that order.
 - **Wrap lines** wraps long lines onto several rows. It changes nothing that is loaded.
+- **Filter lines** narrows the list, as you type, to the loaded lines that contain the text. Case is
+  ignored and the text is matched as written (`.`, `*` and the like are not patterns). It runs in
+  the browser only: the query is not changed and nothing is loaded again. The field shows how many
+  of the loaded lines match (for example `12 of 3,400`, in italics while it is still counting), and
+  screen readers hear the count once it is done. A line loaded later (**Load more lines** under the
+  matches) is filtered too. **×** or **Escape** clears the filter and shows every line again, at the
+  place you were reading. At most 100 000 matches are listed; narrow the filter to see the rest.
 - Each line starts with a coloured bar and a three-letter level glyph, then the time and the
   line. The glyphs are `CRT` (critical), `ERR` (error), `WRN` (warning), `INF` (info), `DBG`
   (debug), `TRC` (trace) and `UNK` (no level). Screen readers announce the level's name, not the

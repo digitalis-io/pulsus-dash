@@ -256,7 +256,7 @@ export function script(page: Page, h: KeyboardHarness) {
     else if (role === 'slider') {
       await press('End');
       await press('Escape');
-    } else if (role === 'textbox') await press('End');
+    } else if (role === 'textbox' || role === 'searchbox') await press('End');
     else if (role === 'combobox') {
       // The metric picker (plan #64): its list opens on focus; ArrowDown moves in it, Escape closes.
       await press('ArrowDown');

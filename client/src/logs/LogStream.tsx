@@ -21,24 +21,33 @@ import {
   type JSX,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
-  type ReactNode,
   type Ref,
 } from 'react';
 import { LOG_LEVELS } from '../data/logFrame';
-import { formatLogTime } from '../i18n/format';
 import { t } from '../i18n/t';
 import { useSelection } from '../inspector/host';
-import type { InspectorTarget, Selection } from '../inspector/types';
-import { Button } from '../kit/Button';
+import type { InspectorTarget } from '../inspector/types';
 import { Checkbox } from '../kit/Checkbox';
 import { cx } from '../kit/cx';
 import { SegmentedControl } from '../kit/SegmentedControl';
 import { useTimeZone } from '../state/timeZone';
 import { font, size } from '../styles/tokens';
 import { RowEstimates } from './estimates';
+import { useListAnnouncer } from '../widgets/lists/announce';
+import { FilteredLogList } from './FilteredLogList';
+import { LogFilterField } from './LogFilterField';
 import { wrapLines, type LogRow } from './logBuffer';
-import { LEVEL_GLYPH, LEVEL_NAME } from './levels';
-import type { LogPager, LogPagerState } from './logPager';
+import {
+  LogRowContent,
+  NO_LABELS,
+  headSentinel,
+  logRowMatch,
+  logTarget,
+  selectingIn,
+  tailSentinel,
+} from './logRow';
+import type { LogPager } from './logPager';
+import { useLineFilter } from './useLineFilter';
 import {
   DEFAULT_VIEW,
   anchorOf,
@@ -56,6 +65,8 @@ import {
 } from './slice';
 import styles from './LogStream.module.css';
 
+export { logRowMatch } from './logRow';
+
 export const PREFETCH_ROWS = 2_000;
 export const OVERSCAN = 10;
 
@@ -63,6 +74,7 @@ const ROW_PX = size['log-row'];
 const SENTINEL_PX = size['log-sentinel'];
 /** A monospace column at `font.size.sm`. */
 const COLUMN_PX = font.size.sm * font.advance.mono;
+const COUNT = new Intl.NumberFormat('en-GB');
 /** The gutter and timestamp, before any line is mounted to measure. */
 const LINE_INSET_PX = 240;
 /** Frames the wrapped re-slice re-applies its anchor while rows measure (§4.5 step 4). */
@@ -139,48 +151,6 @@ function measureRow(el: Element, entry: ResizeObserverEntry | undefined): number
 
 const sameSlice = (a: Slice, b: Slice): boolean => a.start === b.start && a.end === b.end;
 
-/**
- * A row against the page selection (T25-006): `match` when its stream is among the keys (if any)
- * and its time in [fromMs, toMs) (if an interval is given); `mute` when it does not match and the
- * selection is relevant here (a key among the loaded streams, or an interval with no keys).
- */
-export function logRowMatch(
-  row: Pick<LogRow, 'tsNs' | 'stream'>,
-  sel: Selection | null,
-  loaded: (key: string) => boolean,
-): { match: boolean; mute: boolean } {
-  if (sel === null || (sel.keys.length === 0 && sel.fromMs === null)) {
-    return { match: false, mute: false };
-  }
-  const ms = Number(row.tsNs / 1_000_000n);
-  const inKeys = sel.keys.length === 0 || sel.keys.includes(row.stream.key);
-  const inTime =
-    sel.fromMs === null || (ms >= sel.fromMs && ms < (sel.toMs ?? Number.POSITIVE_INFINITY));
-  const match = inKeys && inTime;
-  const relevant = sel.keys.length === 0 ? sel.fromMs !== null : sel.keys.some(loaded);
-  return { match: match && relevant, mute: !match && relevant };
-}
-
-/** A row's Inspector target (T25 §4.2). */
-function logTarget(row: LogRow): InspectorTarget {
-  return {
-    type: 'logLine',
-    streamKey: row.stream.key,
-    labels: row.stream.labels,
-    tsNs: row.tsNs,
-    level: LOG_LEVELS[row.level] ?? 'unknown',
-    line: row.line,
-    metadata: row.metadata,
-    parsed: row.parsed,
-  };
-}
-
-/** A text selection anchored in `el` (a click that ends one is not an inspect). */
-function selectingIn(el: HTMLElement): boolean {
-  const s = globalThis.getSelection();
-  return s !== null && !s.isCollapsed && s.anchorNode !== null && el.contains(s.anchorNode);
-}
-
 function initialSlice(pager: LogPager, view: ViewLimits): Slice {
   const b = pager.buffer;
   return sliceAround(b.firstOrd, b.firstOrd, b.endOrd, view, () => ROW_PX);
@@ -198,34 +168,6 @@ function visibleOrds(
     return o === 'head' ? s.start : o === 'tail' ? s.end - 1 : Math.min(Math.max(o, s.start), edge);
   };
   return { a: ord(range.startIndex, s.end - 1), b: ord(range.endIndex, s.end - 1) };
-}
-
-const NO_LABELS: readonly string[] = Object.freeze([]);
-
-/**
- * A row's saved stream labels (#298): `name=value` for each name the row's stream has, in the
- * saved order, muted and monospaced between the timestamp and the line; nothing when none is
- * present.
- */
-function RowLabels({
-  names,
-  labels,
-}: {
-  readonly names: readonly string[];
-  readonly labels: Readonly<Record<string, string>>;
-}): JSX.Element | null {
-  const shown = names.filter((n) => Object.hasOwn(labels, n));
-  if (shown.length === 0) return null;
-  return (
-    <span className={cx(styles['labels'])} data-log-labels="">
-      {shown.map((n, i) => (
-        <span key={n} className={cx(styles['label'])}>
-          {i > 0 ? ' ' : ''}
-          {n}={labels[n]}
-        </span>
-      ))}
-    </span>
-  );
 }
 
 export function LogStream(props: LogStreamProps): JSX.Element | null {
@@ -260,6 +202,26 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     [limits],
   );
   const tz = useTimeZone();
+  /** The Filter lines text (#288): client-side only, kept across runs of this list. */
+  const [filterText, setFilterText] = useState('');
+  const filter = useLineFilter(pager, state, filterText);
+  const filtering = filterText !== '';
+  const { text: filterLive, announce } = useListAnnouncer();
+  const matchCount = filter?.index.ords.length ?? 0;
+  const filterDone = filter?.index.complete ?? false;
+  const heldCount = filter?.held ?? 0;
+  // The match count, politely, once the scan has reached every held line (T08-018).
+  useEffect(() => {
+    if (!filtering || !filterDone) return;
+    announce(
+      matchCount === 0
+        ? t('logs.filter.announce.none')
+        : t('logs.filter.announce', {
+            n: COUNT.format(matchCount),
+            total: COUNT.format(heldCount),
+          }),
+    );
+  }, [filtering, filterDone, matchCount, heldCount, announce]);
   const buffer = pager.buffer;
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   /** The mounted scroller, as state: its input listeners follow the element (a series result
@@ -628,7 +590,8 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
 
   // After a render whose visible range or state changed: protect, grow, load, re-slice (§4.5).
   useEffect(() => {
-    if (state.phase !== 'streams' || current.restore !== null) return;
+    // While the filtered list is shown, the hidden list neither loads nor re-slices (#288).
+    if (state.phase !== 'streams' || current.restore !== null || filtering) return;
     // Until the virtualiser has seen the scroller's offset (a write's scroll event is async), its
     // items describe another position than `scrollTop`: wait for the scroll event's render.
     const scroller = scrollerRef.current;
@@ -679,6 +642,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     extentPx,
     current.restore,
     direction,
+    filtering,
   ]);
 
   useImperativeHandle(ref, () => ({
@@ -804,22 +768,14 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
               },
             })}
       >
-        {match && <span className={cx(styles['srOnly'])}>{t('inspector.selected')}</span>}
-        {levelDisplay === 'tag' ? (
-          <span className={cx(styles['gutter'])}>
-            <span className={cx(styles['tag'])} aria-hidden="true" data-log-glyph="">
-              {t(LEVEL_GLYPH[level])}
-            </span>
-            <span className={cx(styles['srOnly'])}>{t(LEVEL_NAME[level])}</span>
-          </span>
-        ) : (
-          <span className={cx(styles['srOnly'])}>{t(LEVEL_NAME[level])}</span>
-        )}
-        <span className={cx(styles['ts'])}>{formatLogTime(Number(row.tsNs / 1_000_000n), tz)}</span>
-        <RowLabels names={rowLabels} labels={row.stream.labels} />
-        <span className={cx(styles['line'], mute && styles['muted'])} data-log-line="">
-          {row.line}
-        </span>
+        <LogRowContent
+          row={row}
+          tz={tz}
+          match={match}
+          mute={mute}
+          level={levelDisplay}
+          rowLabels={rowLabels}
+        />
       </div>
     );
   });
@@ -827,6 +783,19 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
   return (
     <div className={cx(styles['root'])} data-wrap={wrap ? 'true' : 'false'}>
       <div className={cx(styles['toolbar'])}>
+        <LogFilterField
+          value={filterText}
+          onChange={setFilterText}
+          count={
+            filter === null
+              ? null
+              : t('logs.filter.count', {
+                  n: COUNT.format(matchCount),
+                  total: COUNT.format(heldCount),
+                })
+          }
+          scanning={filtering && !filterDone}
+        />
         <SegmentedControl
           label={t('logs.order')}
           options={[
@@ -840,75 +809,52 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
           {t('logs.wrap')}
         </Checkbox>
       </div>
-      {/* Enter on the region focuses its first visible row (T25 §4.2). */}
-      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
-      <div
-        ref={scrollerCallback}
-        className={cx(styles['scroller'])}
-        data-log-scroller=""
-        role="region"
-        aria-label={label}
-        // A scrollable region is a tab stop (as SeriesTable).
-        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-        tabIndex={0}
-        onKeyDown={onScrollerKey}
-      >
+      <div className={cx(styles['body'])}>
+        {/* Enter on the region focuses its first visible row (T25 §4.2). */}
+        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
         <div
-          ref={listRef}
-          className={cx(styles['list'])}
-          role="list"
+          ref={scrollerCallback}
+          className={cx(styles['scroller'])}
+          data-log-scroller=""
+          inert={filtering}
+          role="region"
           aria-label={label}
-          data-slice-start={slice.start}
+          // A scrollable region is a tab stop (as SeriesTable).
+          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+          tabIndex={0}
+          onKeyDown={onScrollerKey}
         >
-          {rows}
+          <div
+            ref={listRef}
+            className={cx(styles['list'])}
+            role="list"
+            aria-label={label}
+            data-slice-start={slice.start}
+          >
+            {rows}
+          </div>
         </div>
+        {filtering && (
+          <FilteredLogList
+            pager={pager}
+            state={state}
+            view={filter}
+            text={filterText}
+            label={label}
+            wrap={wrap}
+            perLine={perLine}
+            tz={tz}
+            selection={selection}
+            onRerun={onRerun}
+            level={levelDisplay}
+            rowLabels={rowLabels}
+            {...(onInspect === undefined ? {} : { onInspect })}
+          />
+        )}
       </div>
+      <span className={cx(styles['srOnly'])} aria-live="polite" data-log-filter-live="">
+        {filterLive}
+      </span>
     </div>
   );
-}
-
-function tailSentinel(pager: LogPager, s: LogPagerState, onRerun: () => void): ReactNode {
-  if (s.phase === 'pending') return t('logs.loading');
-  if (s.phase === 'failed' || s.tail.status === 'error') {
-    return (
-      <>
-        {t('logs.failed')}
-        <Button onPress={() => void pager.retry('tail')}>{t('logs.retry')}</Button>
-      </>
-    );
-  }
-  if (s.tail.status === 'loading') return t('logs.loadingMore');
-  if (s.tail.status === 'drift') {
-    return (
-      <>
-        {t('logs.drift')}
-        <Button onPress={onRerun}>{t('logs.rerun')}</Button>
-      </>
-    );
-  }
-  if (s.atEnd) return s.total === 0 ? t('logs.empty') : t('logs.end');
-  return <Button onPress={() => void pager.loadTail()}>{t('logs.loadMore')}</Button>;
-}
-
-function headSentinel(pager: LogPager, s: LogPagerState, onRerun: () => void): ReactNode {
-  switch (s.head.status) {
-    case 'loading':
-      return t('logs.loadingEarlier');
-    case 'error':
-      return (
-        <>
-          {t('logs.failed')}
-          <Button onPress={() => void pager.retry('head')}>{t('logs.retry')}</Button>
-        </>
-      );
-    case 'drift':
-      return (
-        <>
-          {t('logs.drift')}
-          <Button onPress={onRerun}>{t('logs.rerun')}</Button>
-        </>
-      );
-    case 'idle':
-      return <Button onPress={() => void pager.loadHead()}>{t('logs.loadEarlier')}</Button>;
-  }
 }

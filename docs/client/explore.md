@@ -1105,6 +1105,7 @@ volume is enabled under the same conditions.
 | Refresh now / auto-refresh, window does not move | `refreshEpoch + 1` → new generation | the `['data']` cancel and invalidate |
 | Order control | URL `dir` replaced → new key | unchanged |
 | Wrap control | URL `wrap` replaced; no new pager | unchanged |
+| Filter lines (#288) | none: `LogStream`'s own state, not in the URL; no new pager ([Log stream: Filter lines](logs.md#filter-lines-288)) | unchanged |
 | Drift's Run again | `runSeq + 1` | unchanged |
 | Resize within one step | unchanged | unchanged |
 | Resize to another step | new key | new key |
