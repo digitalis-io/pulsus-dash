@@ -303,7 +303,9 @@ Heatmap cells use `ramp[min(8, floor(9 · count / max))]`; zero counts are not f
   inside the data still gives finite coordinates. Every area is filled under a plot clip before any
   stroke. `ChartFrame` sends `area: false` under `(forced-colors: active)` or
   `(prefers-reduced-transparency: reduce)` (`charts/useAreaAllowed.ts`). Bars, heatmaps and stats
-  are not shaded this way. The gallery's `line-area` and `line-area-manual` pages show it.
+  are not shaded this way. The gallery's `line-area` and `line-area-manual` pages show it. A line
+  spec's `style` other than the `auto` fill replaces this area ([Style and overlays](#style-and-overlays)).
+- **Style and overlays** (#405, T27 I-1). See [below](#style-and-overlays).
 - **Stacked bars.** Categories (`labels[categoryLabel]`) stack in `categoryOrder`, then the unlisted
   ones by name; the first 500 are drawn. Bucket _i_ spans from its start to the next bucket's start
   (the last one by the previous step); bars are 1 px narrower than their span. When there are more
@@ -333,6 +335,60 @@ height: h − 72 }`, the window across it; the finite values' max is at `y + 1.5
   [T22 §5.1](../../designs/technical/T22-value-categorical-and-table-panels.md#51-seam-types-every-field-readonly-in-the-files));
   absent and `sparkline` leave it absent, which draws the sparkline (#297,
   [ADR-0037](../../designs/adr/0037-stat-graph-mode-none.md)).
+
+### Style and overlays
+
+A line spec's `style` ([T27 §5](../../designs/technical/T27-time-series-style-axes-and-overlays.md#5-interfaces),
+[ADR-0041](../../designs/adr/0041-line-spec-style.md)) is one `LineStyle` for every series: its
+`fill` and its `stack` (T27 I-1, #405; draw styles, interpolation, axes and the overlays follow in
+#406–#409). A board's line panel resolves it from `vis.options` (`vis/style.ts` `resolveStyle`;
+the [board spec v20 keys](../server/boards-api.md#line-fill-and-stacking-v20)):
+
+| Option         | Style                                                                | Default        |
+| -------------- | -------------------------------------------------------------------- | -------------- |
+| `fillOpacity`  | `fill: { opacity, gradient }`, 0–100; absent = `'auto'` (ADR-0036)   | auto           |
+| `gradientMode` | `none`, `opacity`, `hue` or `scheme` (only with `fillOpacity`)       | `none`         |
+| `stack`        | `stack: { mode, group }` for `normal` and `percent`; `none` = null   | `none` (line)  |
+| `stackGroup`   | the group, 1–40 of `A–Z a–z 0–9 space _ -`                           | `A`            |
+
+**Stacks** (T27-004, `stackSeries`). Each group (mode and group) stacks in legend order on the
+union of its members' sample times, in f64: a series without a finite sample at a time adds 0
+there and its own top is NaN there, so its line and band show the gap; `percent` divides each value
+by the group's sum of |v| at that time (×100; a sum of 0 gives every share 0); a value ≥ 0 piles up
+from 0, one < 0 down from 0 in a pile of its own. The line strokes the tops, and the summary's min,
+max and last, the auto domain and the range morph's target are read from them. A percent stack's
+value axis is in `percent` (0–100 %), its minimum band too (`axisUnitOf`); the tooltip keeps the
+panel's unit. The hover rows carry each series' own value (`value`) and, stacked, the top it is
+drawn at (`drawn`: the dots and the click's nearest row use it); the tooltip adds a **Stacked
+total** row, the sum of the rows' own values.
+
+**Fill** (T27-003, `canvas2d/fill.ts`). With a value, every shown series is filled (no 1–4 cap, no
+selection cut-off; under a selection the unmatched fills dim to `opacity.dimmed` with their lines)
+before any stroke. A series' band runs from its base (a stacked series' bottom, else the plot's
+floor) to its line over each of the line's joins (ADR-0036 decision 3) and the joins across the
+plot's edges (`edgeJoins`), so it runs to the edges while a refresh glides the window. Each join is
+a trapezoid with vertical sides, split where its top crosses its base (a series changing pile),
+and clipped to the plot rectangle (so above the plot it fills from the top row and below it not at
+all, decision 4); slivers under 10⁻⁹ px² are dropped. The paint is vertical over the plot:
+
+| `gradientMode` | Paint                                                                                              |
+| -------------- | -------------------------------------------------------------------------------------------------- |
+| `none`         | the series colour at `fillOpacity` %                                                               |
+| `opacity`      | from `fillOpacity` % at the plot's top row to 0 at its floor                                       |
+| `hue`          | at `fillOpacity` %, the series hue turned +12° at the top and −12° at the floor in OKLCH (clipped to sRGB, `hueShift`) |
+| `scheme`       | each piece above a threshold row in its step's state colour (`direction` above or below, the most severe step crossed), else the series colour: breaches stand out |
+
+`ChartFrame` sends `fill: null` (no fill) with `area: false` under forced colours or reduced
+transparency (ADR-0036 decision 5). The engine draws the same polygons and paints
+([Engine › Styled fills and stacks](engine.md)): `engine/fixtures/style-stack.json` and
+`style-bands.json` (stacks, band polygons, scheme pieces and hue turns, written by
+`scripts/engine-fixtures-style.ts`) hold the TS results the Rust `dash-scene::style` equals bit for
+bit (`unit:style-geometry`, `unit:engine-fixtures`), and `layer.json` holds the four gallery pages
+below for the layout parity and the native goldens. **Limits:** the style is one per panel until
+field overrides (T28, #158) set it per series; bars take the keys with bars on the engine (#69);
+the 3D depth layers of the stacks (T27 §4.3) land with the 3D work. An older server refuses the
+keys (`board.json.unknownKey` at `…/vis/options/fillOpacity`), shown as "This server does not
+support these style options yet".
 
 ### Threshold lines (ADR-0022, #64 Part B)
 
@@ -914,7 +970,7 @@ disabled, and a caller's `caption` and `closeLabel` (#216 Part 2a: the Board lis
 `/t/:tenant/dev/gallery` (development and stub builds only: the route is in the router only when
 `import.meta.env.DEV` or `VITE_API_MODE` is not `http`, so `http` builds contain neither the route
 nor its chunk; CI checks the `http` build's manifest). There is no navigation entry. The page draws
-eighteen charts: thirteen frames from seeded synthetic data for the current window (`src/dev/synth.ts`,
+twenty-four charts: nineteen frames from seeded synthetic data for the current window (`src/dev/synth.ts`,
 `src/dev/gallery.ts`, seed `GALLERY_SEED` = 20261120 plus the entry index; keys from a development
 FNV-1a stand-in for `key_hash`, `src/dev/keyHash.ts`):
 
@@ -933,6 +989,12 @@ FNV-1a stand-in for `key_hash`, `src/dev/keyHash.ts`):
 | `line-events`     | Request rate with deploy and change markers, 1 series × 1 440 points (`rps`): a deploy at 30 % of the window, and a config and a feature flag change 30 s apart at 70 %, gathered into a `+2` chip (#64 Part C)     |
 | `line-bytes-rate` | Network receive rate, 1 series × 1 440 points in bytes per second (synthetic base 2.5 MiB/s, amplitude 0.8 MiB/s, both scaled by the series' seeded factor), on IEC ticks: `0 B/s`, `512 KiB/s`, `1 MiB/s` … (#290) |
 | `stat-uptime`     | Uptime, 671 000 s → `7.77 d` (#290)                                                                                                                                                                                 |
+| `line-area`       | Shaded series with a partial span and a gap (#282 Part 2b)                                                                                                                                                          |
+| `line-area-manual` | Shaded series on a pinned axis [40, 80] (#282 Part 2b)                                                                                                                                                             |
+| `line-fill`       | Latency with a hue fill, 2 series × 240 points (ms), `fillOpacity` 35 (#405)                                                                                                                                        |
+| `line-stacked`    | Requests stacked, 4 series × 240 points (`rps`), the second only over 25–75 % of the window, the third with a NaN run at 40–50 %; opacity gradient 60 (#405)                                                       |
+| `line-percent`    | Share of requests by code, 3 series 100 % stacked, flat fill 70 (#405)                                                                                                                                              |
+| `line-breach`     | CPU (`percentunit`) filled in its threshold states: watch at 80 %, failing at 95 %, `scheme` 40 (#405)                                                                                                             |
 
 and five bar charts (#173 Part 2, `src/dev/galleryBars.ts`), each a `barchartModel` in
 `CategoryChart`, horizontal, its canvas `--size-chart` high with the meter line below:
@@ -954,7 +1016,9 @@ The same window always gives the same pixels; the gallery is the corpus of
 The minimum value band (#93) widened the band of the line, bars and heatmap charts, so their
 baselines were re-baselined once under the `golden-update` label; stat is unchanged. The two #64 Part B
 entries, `line-extreme` (#97) and `line-events` (#64 Part C) got their baselines from CI under the same label;
-`line-bytes-rate` and `stat-uptime` (#290) got theirs in the pinned e2e container. They are not Rust parity fixtures:
+`line-bytes-rate` and `stat-uptime` (#290) got theirs in the pinned e2e container, as did the four
+#405 pages (`line-fill`, `line-stacked`, `line-percent`, `line-breach`), which are also native
+engine goldens (`dash-golden` `LAYER_PAGES`, from `layer.json`). They are not Rust parity fixtures:
 `scripts/engine-fixtures.ts` selects `PARITY_LINE_IDS` (`line-1`, `line-50`, `line-gaps`,
 `line-600`) and projects each summary to its parity fields, so `engine/fixtures/` is unchanged. The
 script (and `scripts/threshold-draw-probe.ts`) load a CSS module as a class-name proxy, so

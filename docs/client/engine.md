@@ -106,6 +106,31 @@ more draw per Line item; no compute pass, buffer or read-back (`area_cost`). `co
 value guides), 9 `chart-axis` (the baseline, one more guide instance at `Guides.baseline` =
 `round(plot.y + plot.h) − 1`); a guide takes its slot from its flags.
 
+**Styled fills and stacks** (#405, [T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md)
+T27-003, T27-004, [ADR-0041](../../designs/adr/0041-line-spec-style.md)). The spec's `style`
+parses into `LineSpec.style` (`dash_scene::style::LineStyle`: `fill` auto, none or a value with
+its gradient; `stack` none or a mode and group) and `threshold_direction`. Under a stack, `build`
+draws the data as `style::stack_chunk` gives it (`Stacked`: a chunk of the shown series' tops on
+their group's union times, every other series unchanged, each band's bases and each sample's own
+value, `raw`, parallel to the chunk's values). The render worker builds it once per data and stack
+(`Frames`' cache, a fresh local chunk id, so the renderer's resident values and column ranges
+never mix two stacks) and keeps the crossfade's previous one with the previous chunk; without the
+cache `build` stacks on the spot under a derived id (`source ^ 2⁶²`, `^ 2⁶¹` for percent). The
+summary, the auto domain and the range morph's target read the tops; a percent stack's axis is in
+`percent` (and so is its minimum band). With a fill value, `build` pushes a `MarkItem::Fill` before
+the new data's Line item: the series' band polygons (`style::band_polygons`, from each base or
+the floor, clipped to the plot on the CPU) as triangle fans whose vertex colours follow the paint
+(`fill_paint`, `scheme_pieces`), the unmatched series of a selection at `opacity.dimmed`, and the
+reveal's x during the range morph's sweep. The renderer draws the guides gathered before the item
+in a pass of their own, then the item (`dash-marks::fill`, `fill.wgsl`: positions through
+`view_proj` at z 0, straight-alpha sRGB vertex colours, no scissor, discard right of the reveal),
+then the Line item without guides, so the fill lies over the guides and under every stroke as on
+Canvas 2D. It is one vertex buffer (grown to a power of two, never shrunk) and one draw per frame,
+the same on T1 and T2; the `auto` fill keeps the area pass above. Hover rows carry the raw value
+and, stacked, `drawn` (the top), where the overlay's dots and the click's nearest row are placed.
+`Stacked` keeps every layer in data space (times, tops, bases) for the depth layers of T27 §4.3,
+which land with the 3D work (#69, #410).
+
 `Renderer::render` returns `Some(DrawnEvent)` only for a complete frame at a non-zero size with at
 least one item (the `drawn` event of ADR-0019, #90; Part C emits it).
 
