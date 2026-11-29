@@ -267,6 +267,10 @@ named "Log lines: `<panel>`", **newest first**:
 - **Filter lines** narrows the panel's list to the loaded lines that contain the text, ignoring
   case, without changing the panel's query ([Explore: logs](explore-logs.md#the-log-lines)).
   **Load more lines** under the matches loads the next page; **×** or **Escape** clears it.
+- **The minimap** at the right of the list marks where the loaded lines' errors are, with
+  **Previous error** and **Next error** above it ([Explore: logs](explore-logs.md#the-log-lines)).
+  **Display** › **Minimap** hides or shows it for you on this page; it is on each time the board
+  opens.
 - **Paging.** The lines arrive in pages of 1 000. The next page loads when you scroll within 50
   lines of the end, so a board of log panels loads one page each until you read on. **End of
   results** marks the last line. When lines loaded again differ from the first time, the list says
@@ -925,6 +929,7 @@ but cannot be saved." Leaving the page still asks first.
 | **Escape** | the panel editor's PromQL or LogQL query | Move to **Run query**; again: close the panel editor |
 | Arrows, then **Space** | a log panel's order options | Move between **Newest first** and **Oldest first**, then choose |
 | **Escape** | a log panel's **Filter lines** with text | Clear the filter; the focus stays in the field |
+| **Enter**, **Space** | a log panel's **Previous error**, **Next error** | Go to the error before or after the top of the list |
 
 ## Limits
 

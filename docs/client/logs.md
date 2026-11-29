@@ -2,8 +2,9 @@
 
 The client side of a LogQL log query's lines (issue #66 Part B): `src/logs/` holds the in-memory
 log buffer, the cursor pager over `Api.queryLogs`, the virtualised list `LogStream` with its
-severity gutter, wrap and order controls and the Filter lines field (#288), and the hooks a page
-mounts it with. Explore › Logs
+severity gutter, wrap and order controls, the Filter lines field (#288), the minimap of error
+density with Previous error and Next error and the Display menu (#368, T26 part L1), and the hooks a
+page mounts it with. Explore › Logs
 (#66 Part C, [Explore: the Logs page](explore.md#logs-page)) mounts it in its **Log lines** card;
 the dev-only harness `/t/:tenant/dev/log-stream` drives it for the gates.
 
@@ -30,6 +31,7 @@ return pager === null ? null : (
     pager={pager}
     label={t('…')}                            // the list's accessible name
     wrap={wrap} onWrapChange={setWrap}
+    minimap={minimap} onMinimapChange={setMinimap} // optional: default on, no Display item
     onDirectionChange={setDirection}           // a new direction is a new run (a new input)
     onRerun={rerun}                            // "Run again" after drift: make a new input
   />
@@ -50,7 +52,13 @@ return pager === null ? null : (
 - `LogStream` renders nothing for a metric result (`phase: 'series'`); the caller draws
   `state.series`. The caller sizes the root (`height: 100%` inside a sized box).
 - The handle (`ref`) has `scrollToOrd(ord)`: clamped to the held range, re-slices around `ord` and
-  aligns it to the top.
+  aligns it to the top; and `scrollToIndex(i)`: row `i` of the **shown list** to the top, which is
+  `scrollToOrd(firstOrd + i)` on the unfiltered list and the filtered list's own `scrollToIndex`
+  while Filter lines narrows it.
+- `minimap` (default `true`) shows the minimap column; `onMinimapChange` adds the **Minimap** item
+  to the Display menu (absent: no item, and with no item no Display button). Explore › Logs keeps it
+  in the URL as `minimap=off`; a board Logs panel keeps a viewer's change for the session
+  (`PanelStream.minimap`, on when the board opens; the saved option is #370).
 
 ## `LogBuffer` (`logs/logBuffer.ts`)
 
@@ -67,6 +75,7 @@ A run's lines are held as **whole pages**, as the decoder hands them over: per p
 | Re-fetch | an evicted page is requested again with its chain cursor; the answer must have the recorded count, the recorded returned cursor **and** the recorded fingerprint, else it is **drift**: nothing changes |
 | Fingerprint | `pageFingerprint(frame)`: 16 hex digits, two 32-bit lanes over the UTF-16 units of `${tsNs}\0${stream key}\0${level}\0${line}\1` of every row in order. A change in `metadata` or `parsed` alone is not shown, so it is not drift |
 | Wrap measures | per row `wrapUnits` (tab 8, code point ≥ U+1100 2, LF 0, else 1) and `breaks` (LF count), in the fingerprint's pass. `wrapLines(row, perLine)` = min(100, ⌈2 × units / perLine⌉ + 1 + breaks), an upper bound of a wrapped row's lines |
+| Error prefix (T26-011) | per held page `errPrefix` (`Uint16Array(count + 1)`, `Uint32Array` for a page of 65 535 rows or more): `errPrefix[r]` is the errors (level `error` or `critical`) among rows `[0, r)`, made in the same accept pass (no second pass over a page; 2 bytes per row, released with the page). `errorsIn(from, to)` sums the pages it spans (a binary search for the first, O(log pages + pages spanned)); `nextError(from, dir)` is the first error ordinal ≥ `from` (dir 1) or the last ≤ `from` (dir −1), skipping pages without one and binary-searching inside the page; `levelAt(ord)` reads a level without a row object |
 
 `accept(k, page, protect)` returns `first` (page 0 into an empty buffer), `appended` (the next new
 page, or a matching re-fetch at the tail), `prepended` (a matching re-fetch before the head),
@@ -172,13 +181,34 @@ request shapes are unchanged, so a board panel's filter never edits the panel's 
 | State | the text is the list's own state: kept across runs of the same list (order change, Run again), not in the URL and not saved; a board panel's full screen is another list with its own filter |
 | Look | one 28 px control (`size.control`), 6 px corners (`radius`), the field fill inside the `border-field` boundary, the focus ring on the whole control; `CanvasText` border in forced colours |
 
+### Minimap and error navigation (#368)
+
+With `minimap` on, the body is the lists (the unfiltered list and the filtered list laid over it),
+then a 24 px column (`size.log-minimap`) at the inline end: **Previous error** and **Next error**
+(24 × 24 ghost icon buttons, `chevron-up` and `chevron-down`) over the **strip**
+(`logs/LogMinimap.tsx`, model in `logs/minimap.ts`).
+
+| Topic | Rule |
+|---|---|
+| Shown list | the strip maps the rows of the list on screen, top to bottom: every held row `[firstOrd, endOrd)` (`heldSource`, row `i` = ordinal `firstOrd + i`), or the matches the filtered list lists while Filter lines narrows it (`matchSource(buffer, ords, n)`: one pass over the `n` listed matches makes a prefix of their errors). Row `i` of `n` occupies `[i / n, (i + 1) / n)` of the strip; `n = 0` is an empty track. A metric result draws nothing |
+| Bins | `B` = the strip's height in device pixels, at most `MINIMAP_MAX_BINS` 2 048; with `n ≤ B` each row is its own bin. `minimapBins(src, B)` gives `min(B, n)` densities, bin `b` over rows `[⌊b·n/B⌋, ⌊(b+1)·n/B⌋)`, `d = errors / lines`; a held redraw reads only the prefix arrays (no per-row work) |
+| Bars | `barLength(d, dmax, 12)`: 0 for `d = 0`, else `max(2, round(12 × d / dmax))` px from the track's inline start, `dmax` the strip's densest bin: one error never vanishes, the densest band is the longest bar. Length, not colour, carries density (VIZ-067) |
+| Look | the track is 12 px (`size.log-minimap-track`), centred, `segment-track` fill, 3 px corners (`radius.tag`), clipping the canvas; the viewport box under the bars is `segment-thumb` with a 1 px `border-control` edge and 3 px corners, at least 4 px high (`size.log-minimap-box-min`, `boxOf`); bars are the canvas's CSS colour, `level-error` in the current theme. Forced colours: bars `CanvasText`, the box edge `Highlight`, the track outlined in `CanvasText` |
+| Redraw (T26-011) | one `requestAnimationFrame` per change of the shown list (a page in or out, a published filter step, the listed match count), the strip's size (a `ResizeObserver`), the theme (`data-theme`) or forced colours, never on scroll. The canvas records `data-draw-ms` and `data-draws` (the gates read them). No 2D context: no strip, the buttons stay |
+| Box | placed through CSSOM (`translateY` and height, T08-023) by the handle's `place(top, visible)`, which each list calls from its own commit with its first visible row and visible count: scrolling moves only the box. The column is memoised and re-renders only when the shown list changes |
+| Press | a primary press on the strip outside the box jumps so the row under the pointer (`rowAtY`) is centred (`top = row − ⌊visible / 2⌋`); a press on the box keeps the pointer's row offset in it. While the pointer is held (pointer capture), moves are coalesced to one jump per animation frame; release (or a move without buttons) ends the drag. A jump is `scrollToIndex` (on the unfiltered list a re-slice that counts as a move towards the row for loading). The press stops the wrap re-anchor. Wheel and touch over the strip are not handled |
+| Buttons (T26-004) | from the first visible row `t`, Next error goes to the first error below `t`, Previous error to the last error above it, brought to the second row (`scrollToIndex(max(0, e − 1))`); focus stays on the button. The polite announcer (T08-018, the list's live region, one write per 2 s) says "Error 3 of 41 loaded lines, 12:00:01.123" (rank among the shown list's errors, `en-GB` grouping, the row's time of day in the page's zone); with none that way "No later error" / "No earlier error" and nothing moves. Both are disabled while the shown list has no error. The strip is `aria-hidden` and not a tab stop |
+| Motion (VL-016) | a press outside the box or a button glides the box over `motion.fast` (a transform transition, set for that jump only); turning the minimap on fades the column in over `motion.fast` (opacity; not when it mounts with the list); neither under reduced motion |
+| Display menu (T26-010) | after Wrap lines, a 28 px `sliders-horizontal` icon button **Display** (`logs/LogDisplayMenu.tsx`) opens a multiple-selection menu with the checkbox item **Minimap**; a pointer or Space toggles and keeps it open, Enter toggles and closes it |
+
 ### Tokens
 
 `design/tokens.toml` holds `level-critical`, `level-error`, `level-warn`, `level-info`,
 `level-debug`, `level-trace` and `level-unknown` in both themes: each is the hue of VL-002 Table
 8-1a in that theme (`critical` shares `error`'s and is told apart by its glyph and name), never a
 state colour (VL-003); and `size.log-row` (24, was 20), `size.log-tag` (16), `size.log-sentinel` (40)
-and `size.log-level-bar` (3, no longer drawn since the tag replaced the bar).
+and `size.log-level-bar` (3, no longer drawn since the tag replaced the bar); `size.log-minimap`
+(24), `size.log-minimap-track` (12) and `size.log-minimap-box-min` (4) (#368).
 
 ## The harness and its gates
 
@@ -188,7 +218,10 @@ same data, `limit` and direction (whole groups, a split group continued by `(ts,
 nanosecond past a group), without JSON; the shared fixture `wire/fixtures/json/logql-paging.json`
 is passed by both (`unit:log-synth`, `TestPagingFixture`). A test sets
 `window.__logStreamBenchConfig` (`total`, `prefillTo`, `capEntries`, `latencyMs`, `view`, `wrap`,
-`lineLength`, `wrapEstimate`) before the page loads; the default holds 10⁶ of 2 × 10⁶ entries with
+`lineLength`, `wrapEstimate`, `errors`) before the page loads; `errors` sets the levels: `synth`
+(default, entry `i` has level `i % 7`), `band` (errors every second entry in 700 000–720 000 and at
+25 000 + k × 50 000, info otherwise) or `bands` (the golden page's bands). `?page=log-minimap` is
+the golden page: 10 000 lines, all held, banded errors, scrolled to row 5 000; the default holds 10⁶ of 2 × 10⁶ entries with
 50 ms page latency after the prefill. The stream is rendered once the prefill is done, when the
 page sets `data-prefilled="true"` and exposes `window.__logStreamBench` (`scrollToOrd`, `loadTail`, `state()`, `topRow()`,
 `reslicesLog()`, `showControl(on)`).
@@ -206,6 +239,20 @@ page sets `data-prefilled="true"` and exposes `window.__logStreamBench` (`scroll
   button restores the same top row, and Esc clears the field with focus kept. The field is 28 px
   high with 6 px corners. `unit:log-filter` and `unit:log-stream-filter` cover the matcher, the
   index (append, eviction, head re-fetch, refine) and the field in jsdom.
+- `unit:log-minimap` (`logs/minimap.test.ts`, `logs/LogStream.minimap.test.tsx`): fixture J's
+  prefix counts over two pages, the bins and bars, one error surviving in a 1 000-line bin, the
+  match source, `boxOf` and `rowAtY`; in jsdom the column, a press centring the row, a drag of three
+  moves in one frame making one jump, a press on the box, Next and Previous error with their
+  announcements, disabled buttons without errors, one draw and none while scrolling, the Display
+  menu and the filtered list's `scrollToIndex`.
+- `e2e:log-minimap` (`e2e/log-stream.spec.ts`, every browser): over 10⁶ held lines (`errors:
+  'band'`) the column is 24 px and the track 12 px with 3 px corners; a drag from the box to the
+  band at 71 % puts the top row in ordinals 700 000–720 000 with the longest frame gap under 250 ms
+  (recorded with the redraw time as annotations); Next error from row 680 000 puts 699 999 at the top
+  and announces "Error 15 of 10,020 loaded lines, …" with focus kept; Display › Minimap removes the
+  column.
+- `golden:log-stream` (`e2e/golden-log-stream.spec.ts`, Chromium): the harness page `log-minimap`
+  in dark, light and forced colours against `e2e/__screenshots__/golden-log-stream.spec.ts/`.
 - `bench:log-scroll` (`e2e/perf-log-scroll.spec.ts`, Chromium): see
   [Build, test and CI](../development/build-and-ci.md#end-to-end-tests).
 
@@ -218,8 +265,12 @@ page sets `data-prefilled="true"` and exposes `window.__logStreamBench` (`scroll
 - Over 5 000 entries at one nanosecond the BFF can repeat or skip entries at a page boundary (#65).
 - A wrapped line longer than 100 lines scrolls inside its row; keyboard users read such a line with
   wrap off.
-- No line expand (metadata and parsed fields), live tail, minimap, JSON prettify, dedupe or context
-  lines (M-UI2); no GPU text (#69).
+- No line expand (metadata and parsed fields), live tail, JSON prettify, dedupe or context lines
+  (M-UI2); no GPU text (#69).
+- The minimap maps the held lines only (at most 10⁶), not the query's whole time range; a jump to a
+  row whose page was let go loads it again as scrolling does. While Filter lines narrows the list it
+  maps the listed matches (at most 100 000). The minimap's on/off is not saved with a board yet
+  (#370).
 - Filter lines matches the held lines only (at most 10⁶, or fewer under the text cap): lines not
   loaded yet, or evicted, are not searched; to search the whole range, put a line filter in the
   query (`|= "text"`). There is no regular-expression or case-sensitive mode and no highlight of the
@@ -237,4 +288,6 @@ T08-018, T08-019, T08-022, T08-023, T08-027), [T05](../../designs/technical/T05-
 [ADR-0015](../../designs/adr/0015-go-bff.md),
 [ADR-0021](../../designs/adr/0021-query-planning-is-server-side.md) §2;
 [T25](../../designs/technical/T25-inspector-and-pivots.md) (T25-005, T25-006: inspect and the
-selection).
+selection); [T26](../../designs/technical/T26-log-panel.md) part L1 (T26-001 to T26-005, T26-010
+the minimap item, T26-011: the minimap, Previous and Next error, the Display menu; SRF-036,
+VL-016).
