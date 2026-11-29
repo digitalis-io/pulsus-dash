@@ -97,12 +97,14 @@ test.describe('e2e:table-panel (fake)', () => {
     const hosts = panel(page, 'Hosts');
     const grid = hosts.getByRole('grid', { name: 'Hosts' });
     await expect(hosts.getByText('3 of 3 rows')).toBeVisible();
-    expect(await headers(grid)).toEqual(['instance', 'Last #A', 'Last #B']);
-    expect(await rows(grid)).toEqual([
-      ['a:9100', '30', '0.5'],
-      ['b:9100', '3', '0.25'],
-      ['c:9100', '9', ''],
-    ]);
+    await expect.poll(() => headers(grid)).toEqual(['instance', 'Last #A', 'Last #B']);
+    await expect
+      .poll(() => rows(grid))
+      .toEqual([
+        ['a:9100', '30', '0.5'],
+        ['b:9100', '3', '0.25'],
+        ['c:9100', '9', ''],
+      ]);
 
     await page.getByRole('button', { name: 'Edit board' }).click();
     // Sort by Last #A, descending.
@@ -138,16 +140,18 @@ test.describe('e2e:table-panel (fake)', () => {
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
     await page.reload();
     await expect(hosts.getByText('2 of 3 rows')).toBeVisible();
-    expect(await headers(grid)).toEqual(['Last #A', 'instance']);
+    await expect.poll(() => headers(grid)).toEqual(['Last #A', 'instance']);
     await expect(grid.getByRole('columnheader').first()).toHaveAttribute('aria-sort', 'descending');
     await expect(grid.getByRole('separator', { name: 'Resize instance' })).toHaveAttribute(
       'aria-valuenow',
       String(width + 16),
     );
-    expect(await rows(grid)).toEqual([
-      ['30', 'a:9100'],
-      ['9', 'c:9100'],
-    ]);
+    await expect
+      .poll(() => rows(grid))
+      .toEqual([
+        ['30', 'a:9100'],
+        ['9', 'c:9100'],
+      ]);
     const stored = (await (await request.get(`${BOARDS_API}/${uid}`)).json()) as {
       schema_version: number;
     };
