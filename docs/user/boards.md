@@ -270,7 +270,8 @@ named "Log lines: `<panel>`", **newest first**:
 - **The minimap** at the right of the list marks where the loaded lines' errors are, with
   **Previous error** and **Next error** above it ([Explore: logs](explore-logs.md#the-log-lines)).
   **Display** › **Minimap** hides or shows it, and **Display** › **Prettify JSON** lays each JSON
-  line out over several rows ([Explore: logs](explore-logs.md#the-log-lines)), for you on this page.
+  line out over several rows, and **Display** › **Dedupe** folds runs of the same line into one row
+  with a count ([Explore: logs](explore-logs.md#the-log-lines)), for you on this page.
   Both start from the panel's saved display each time the board opens.
 - **Expanding a line.** A JSON or logfmt line has a **›** after its level: press it (or **→** on
   the focused line) to show its fields under it, with values exactly as written; it never opens the
@@ -282,7 +283,8 @@ named "Log lines: `<panel>`", **newest first**:
 - **Saved display.** In the panel editor, a **Logs** panel has **Log display**: **Order**, **Wrap
   lines**, **Show level** (the level tag before each line; cleared, the tag is not drawn and the
   level is still read out to screen readers), **Show minimap** (on unless cleared), **Prettify
-  JSON** (off unless set) and **Row labels**, label names separated by commas
+  JSON** (off unless set), **Dedupe** (Off, Exact, Numbers or Signature) and **Row labels**, label
+  names separated by commas
   (up to 8, such as `app, pod`), shown as `name=value` after each line's time. They are saved with
   the board, and the panel starts from them each time the board opens. A server that does not know
   them yet refuses the save with "This server does not support saved log display options yet".
@@ -984,8 +986,8 @@ but cannot be saved." Leaving the page still asks first.
 - Recent shows five boards.
 - At most 8 thresholds per panel, labels up to 200 characters; a legend shows at most 50 series.
 - Log panels: pages of 1 000 lines and 10⁶ lines held per panel (lines far from the view are let go
-  and loaded again when you scroll back), as Explore › Logs; a viewer's order, wrap, minimap and
-  Prettify JSON are not saved (the editor's Log display is). At most 8 row labels.
+  and loaded again when you scroll back), as Explore › Logs; a viewer's order, wrap, minimap,
+  Prettify JSON and dedupe are not saved (the editor's Log display is). At most 8 row labels.
 - At most the newest 500 event markers in a time range; marker text up to 500 characters.
 - Charts: no glide after a flick, no zoom by scrolling over an axis, no value zoom on heatmaps, no
   touch gestures, and other panels follow a zoom only when it ends.
