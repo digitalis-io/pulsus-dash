@@ -541,14 +541,14 @@ animates for 120 ms, cut under reduced motion; a cell type that needs thresholds
 
 | # | Issue | Depends | Covers |
 |---|---|---|---|
-| B1 | Table model, transforms, view and worker | — | VIZ-100; §4.7.2; `unit:table-model`, `unit:table-view`, `unit:table-view-perf` |
-| B2 | Table panel (DOM): text cells, sort, filter, resize, reorder, hide, frozen, row selection and the `tableRow` target, the issue chip, the table version, the editor | B1, #164 | VIZ-041 (part), VIZ-042, VIZ-102, T22-023; `unit:table-keys`, `unit:board-spec-table`, `unit:issue-chip`, `e2e:table-panel` |
-| B3 | Bar gauge panel on the engine with the Canvas 2D fallback | B1, #69 (M3, M8) | VIZ-101, T22-021, T22-028 to T22-030; `unit:bargauge-plan`, `e2e:bargauge-panel`, its goldens |
-| B4 | Table chart cells on the `tableCells` frame (gauge, sparkline, mini-heatmap, coloured text and background, state, delta) | B2, B3 | VIZ-040 (part); `unit:table-cells`, `table-cells` golden |
-| B5 | Table rich cells: JSON, tags, Markdown, image, link, action, entity, pivots | B2 | VIZ-040 (rest) |
-| B6 | Table groups, row detail, footer, wrap, copy as TSV and Markdown, Parquet export | B2 | VIZ-041 (rest); `itest:export-parquet` |
-| B7 | GPU text grid above 10 000 rows | B4, #69 | VIZ-043; `e2e:table-grid`, `bench:table-grid-1e6` |
-| B8 | 3D forms and morph for the table and bar gauge | B3, B4, #94 | VIZ-031, VIZ-086, T22-022; `golden:3d-forms`, `e2e:morph-3d`, `bench:morph-3d` |
+| B1 (#413) | Table model, transforms, view and worker | — | VIZ-100; §4.7.2; `unit:table-model`, `unit:table-view`, `unit:table-view-perf` |
+| B2 (#414) | Table panel (DOM): text cells, sort, filter, resize, reorder, hide, frozen, row selection and the `tableRow` target, the issue chip, the table version, the editor | B1, #164 | VIZ-041 (part), VIZ-042, VIZ-102, T22-023; `unit:table-keys`, `unit:board-spec-table`, `unit:issue-chip`, `e2e:table-panel` |
+| B3 (#415) | Bar gauge panel on the engine with the Canvas 2D fallback | B1, #69 (M3, M8) | VIZ-101, T22-021, T22-028 to T22-030; `unit:bargauge-plan`, `e2e:bargauge-panel`, its goldens |
+| B4 (#416) | Table chart cells on the `tableCells` frame (gauge, sparkline, mini-heatmap, coloured text and background, state, delta) | B2, B3 | VIZ-040 (part); `unit:table-cells`, `table-cells` golden |
+| B5 (#417) | Table rich cells: JSON, tags, Markdown, image, link, action, entity, pivots | B2 | VIZ-040 (rest) |
+| B6 (#418) | Table groups, row detail, footer, wrap, copy as TSV and Markdown, Parquet export | B2 | VIZ-041 (rest); `itest:export-parquet` |
+| B7 (#419) | GPU text grid above 10 000 rows | B4, #69 | VIZ-043; `e2e:table-grid`, `bench:table-grid-1e6` |
+| B8 (#420) | 3D forms and morph for the table and bar gauge | B3, B4, #94 | VIZ-031, VIZ-086, T22-022; `golden:3d-forms`, `e2e:morph-3d`, `bench:morph-3d` |
 
 Each issue also ships its gallery pages, a `docs/client/panels.md` section (and `docs/user/boards.md`
 for B2, B3 and B8) and its [T05](T05-testing-and-performance.md) §7.1 rows.
