@@ -1371,7 +1371,7 @@ gate whatever its number).
 | legend-name version | `vis.legendFormat` ([T22](T22-value-categorical-and-table-panels.md) T22-018, §6.3) | #204, landed | v10 |
 | legend-list version | `vis.legend` mode `list`, `placement`, `value` ([T22](T22-value-categorical-and-table-panels.md) T22-019, §6.4) | #295, landed | v11 |
 | log-display version | a Logs panel's `vis.options` `wrap`, `order`, `rowLabels`, `level` (§4.9; rules `board.options.<key>.invalid`, `rowLabels` reported at the list) | #298, landed | v12 |
-| log-view version | a Logs panel's `vis.options` `minimap`, `prettify` ([T26](T26-log-panel.md) §5.3) | #226 L1-I3 | the next free (v14 or later) |
+| log-view version | a Logs panel's `vis.options` `minimap`, `prettify` ([T26](T26-log-panel.md) §5.3) | #370 | the next free (v14 or later) |
 | refresh-zone version | the board's `refresh` (an interval or `off`) and `timeZone` (`browser` or a zone of the build, checked as clock zones; [02](../product/02-information-architecture.md) IA-020) | #294, landed | v13 |
 
 An older server refuses a head saved at a newer version (`ErrSchemaTooNew`).
@@ -3112,7 +3112,7 @@ Part B2 implementation issues, filed with this design:
 | I5 — BFF: annotation entity, data scope, filters, keyset, `applied` | §5.9, §6, migration 5, `unit:entity-id`, the `itest:annotations-*` tests; `docs/server/annotations-api.md`, `docs/server/database.md` | #215 rolled out | T24-030–032, T24-038, T12-010, T12-018 |
 | I6 — Change feed widget, `e=`, the `change` target | §5.8, §5.10, [T25](T25-inspector-and-pivots.md) `change` and `unit:pivot-context` C4 (`e=`), the unit, e2e and golden tests, gallery `widget-change-feed`, `-entity`, `-states`, `-inspector`; `docs/client/widgets.md`, `docs/client/inspector.md`, `docs/client/logs.md` (§4.9), `docs/user/boards.md` | I5, I2, #198, #173 | T24-030–039, T25-002 |
 | I7 — Validate `annotations_entity_pair` (next release) | `ALTER TABLE annotations VALIDATE CONSTRAINT annotations_entity_pair`, `itest:annotations-entity-validate` | I5 released | T11-013 |
-| L1 — Log panel minimap, JSON tree and prettify (designed in [T26](T26-log-panel.md) part L1, issues in its §11) | §4.9 | — | VIZ-034 |
+| L1 — Log panel minimap, JSON tree and prettify (designed in [T26](T26-log-panel.md) part L1: #368, #369, #370) | §4.9 | — | VIZ-034 |
 | L2 — Log panel dedupe and context lines (needs design) | §4.9 | — | VIZ-034 |
 | L3 — Log patterns with the NEW badge (needs design) | §4.9 | — | VIZ-035 |
 | L4 — Log panel fling across slices at frame rate (needs design) | §4.9 | #136 | VIZ-034 |

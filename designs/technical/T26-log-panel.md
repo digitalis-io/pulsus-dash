@@ -312,9 +312,9 @@ Part L1 implementation issues, filed with this design (labels `area:signals`):
 
 | Issue | Scope | Depends on | Covers |
 |---|---|---|---|
-| L1-I1 — Minimap of error density and previous/next error | §5.1, the Display menu with Minimap, `minimap=off`; harness `log-minimap`; `docs/client/logs.md` | — | T26-001–005, T26-010 (minimap), T26-011 |
-| L1-I2 — JSON and logfmt tree expand | §5.2 `structure`, `treeRows`, the disclosure slot and keys; `docs/client/logs.md`, `docs/user/explore-logs.md` | — | T26-006–008 |
-| L1-I3 — Prettify JSON and the log-view board spec version | `prettyJson`, the accept-pass count, Prettify JSON, `pretty=on`, §5.3 options, the editor fields; `docs/client/logs.md`, `docs/user/boards.md` | L1-I1, L1-I2 | T26-009, T26-010, T26-011 |
+| #368 (L1-I1) — Minimap of error density and previous/next error | §5.1, the Display menu with Minimap, `minimap=off`; harness `log-minimap`; `docs/client/logs.md` | — | T26-001–005, T26-010 (minimap), T26-011 |
+| #369 (L1-I2) — JSON and logfmt tree expand | §5.2 `structure`, `treeRows`, the disclosure slot and keys; `docs/client/logs.md`, `docs/user/explore-logs.md` | — | T26-006–008 |
+| #370 (L1-I3) — Prettify JSON and the log-view board spec version | `prettyJson`, the accept-pass count, Prettify JSON, `pretty=on`, §5.3 options, the editor fields; `docs/client/logs.md`, `docs/user/boards.md` | #368, #369 | T26-009, T26-010, T26-011 |
 
 ## 12. Alternatives considered
 
