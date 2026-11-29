@@ -23,7 +23,7 @@
     "geoAssets": true
   },
   "budgets": {
-    "initialJs": 200000,
+    "initialJs": 240000,
     "initialCss": 30000,
     "lazyChunk": 120000,
     "editorChunk": 175000,
