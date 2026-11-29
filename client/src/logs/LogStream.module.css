@@ -16,6 +16,15 @@
   padding-bottom: var(--space-2);
 }
 
+/* The list area: the unfiltered list, and the filtered list laid over it (#288). */
+.body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
 /* No border or fill of its own (#282 Part 2a §4.7): the card or the panel is the surface. */
 .scroller {
   flex: 1;
@@ -33,6 +42,33 @@
 
 .list {
   position: relative;
+}
+
+/* While a filter is set the unfiltered list keeps its layout and scroll position, unseen and
+   inert, under the filtered list (#288). */
+.scroller[inert] {
+  visibility: hidden;
+}
+
+.filtered {
+  position: absolute;
+  inset: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .filtered {
+    animation: filtered-in var(--motion-fast) var(--motion-easing-out);
+  }
+}
+
+@keyframes filtered-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.filterNote {
+  color: var(--text-muted);
 }
 
 .row,
