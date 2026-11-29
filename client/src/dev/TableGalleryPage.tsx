@@ -15,6 +15,7 @@ import { DEFAULT_TABLE_OPTIONS, tableModel } from '../vis/table/model';
 import { tableState, type TableState } from '../vis/table/tableState';
 import { joinRefs, wide } from './tableSynth';
 import styles from './WidgetGalleryPage.module.css';
+import own from './TableGalleryPage.module.css';
 
 const TH: Thresholds = {
   direction: 'above',
@@ -91,7 +92,7 @@ function TenK(): JSX.Element {
     });
   }, [built, t0]);
   return (
-    <div ref={ref} className={cx(styles['body'])} data-table-bench="">
+    <div ref={ref} className={cx(own['body'])} data-table-bench="">
       <TablePanel
         model={model}
         state={state}
@@ -116,7 +117,13 @@ export function TableGalleryPage(): JSX.Element {
         <h2 className={cx(styles['title'])}>
           {which === 'table-10k' ? t('tableGallery.tenK') : t('tableGallery.basic')}
         </h2>
-        <div className={cx(styles['body'])}>{which === 'table-10k' ? <TenK /> : <Basic />}</div>
+        {which === 'table-10k' ? (
+          <TenK />
+        ) : (
+          <div className={cx(own['body'])}>
+            <Basic />
+          </div>
+        )}
       </section>
     </div>
   );

@@ -19,6 +19,7 @@
 import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/react-virtual';
 import {
   forwardRef,
+  memo,
   useCallback,
   useImperativeHandle,
   useLayoutEffect,
@@ -118,6 +119,79 @@ function matches(m: TableModel, r: number, sel: Selection | null): boolean {
   if (keys.has(key)) return true;
   return (m.members[r] ?? []).some((k) => keys.has(k));
 }
+
+/**
+ * One body row, memoised: a scroll mounts the rows that come into view and leaves the others as
+ * they are. The focused column is −1 on every row but the focused one.
+ */
+const BodyRow = memo(function BodyRow({
+  model,
+  row,
+  at,
+  shown,
+  focusCol,
+  selected,
+  picked,
+  frozen,
+  renderCell,
+  timeZone,
+  window,
+  onClick,
+}: {
+  model: TableModel;
+  row: number;
+  at: number;
+  shown: readonly Shown[];
+  focusCol: number;
+  selected: boolean;
+  picked: boolean;
+  frozen: number;
+  renderCell: CellRenderer;
+  timeZone: string;
+  window: TimeWindow | null;
+  onClick: (e: MouseEvent<HTMLElement>, at: number) => void;
+}): JSX.Element {
+  return (
+    // A row's keys are the grid's (Enter, Shift+↑/↓); the click is the pointer's pick.
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus
+    <div
+      role="row"
+      aria-rowindex={at + 2}
+      aria-selected={selected}
+      data-index={at}
+      data-row-key={model.keys[row]}
+      className={cx(styles['row'], styles['bodyRow'], picked ? styles['picked'] : undefined)}
+      onClick={(e) => {
+        onClick(e, at);
+      }}
+    >
+      {shown.map((s, col) => {
+        const c = cellContent(model, s.field, row, s.col.cell, s.col.align, { timeZone, window });
+        return (
+          <div
+            key={s.col.field}
+            role="gridcell"
+            aria-colindex={col + 1}
+            tabIndex={focusCol === col ? 0 : -1}
+            data-cell=""
+            data-row={at}
+            data-col={col}
+            className={cx(
+              styles['cell'],
+              styles[c.align],
+              c.kind === 'text' && c.numeric ? styles['numeric'] : undefined,
+              col < frozen ? styles[`frozen${String(col)}`] : undefined,
+            )}
+          >
+            <span className={cx(styles['cellText'])} data-text="">
+              {renderCell(c)}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+});
 
 export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function TableGrid(
   {
@@ -310,7 +384,7 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
     }
   };
 
-  const onRowClick = (e: MouseEvent<HTMLDivElement>, at: number): void => {
+  const onRowClick = (e: MouseEvent<HTMLElement>, at: number): void => {
     if ((e.target as HTMLElement).closest('a') !== null) return;
     const row = view.order[at];
     if (row === undefined) return;
@@ -327,6 +401,15 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
     }
     pick(at, 'pointer', e.currentTarget);
   };
+
+  // The rows are memoised: they call the latest click handler through a ref.
+  const clickRef = useRef(onRowClick);
+  useLayoutEffect(() => {
+    clickRef.current = onRowClick;
+  });
+  const onRowClickRef = useCallback((e: MouseEvent<HTMLElement>, at: number) => {
+    clickRef.current(e, at);
+  }, []);
 
   // Resize: pointer drag on the separator writes the width through CSSOM, then commits it.
   const resizing = useRef<{ field: string; start: number; x: number; col: number } | null>(null);
@@ -400,6 +483,14 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
       tabIndex={-1}
       className={cx(styles['grid'], density === 'compact' ? styles['compact'] : undefined)}
       onKeyDown={onKeyDown}
+      onFocus={(e) => {
+        // A body cell took the focus (a click, the roving tab stop): it is the focused cell.
+        const el = e.target as HTMLElement;
+        const row = el.dataset['row'];
+        const col = el.dataset['col'];
+        if (row !== undefined && col !== undefined)
+          setFocusRaw({ row: Number(row), col: Number(col) });
+      }}
       data-table-grid=""
     >
       <div role="rowgroup" className={cx(styles['head'])}>
@@ -598,57 +689,22 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
         {items.map((it) => {
           const at = it.index;
           const row = view.order[at] ?? 0;
-          const selected = matches(model, row, selection);
           return (
-            // A row's keys are the grid's (Enter, Shift+↑/↓); the click is the pointer's pick.
-            // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus
-            <div
+            <BodyRow
               key={model.keys[row] ?? at}
-              role="row"
-              aria-rowindex={at + 2}
-              aria-selected={selected}
-              data-index={at}
-              data-row-key={model.keys[row]}
-              className={cx(
-                styles['row'],
-                styles['bodyRow'],
-                picked.includes(row) ? styles['picked'] : undefined,
-              )}
-              onClick={(e) => {
-                onRowClick(e, at);
-              }}
-            >
-              {shown.map((s, col) => {
-                const c = cellContent(model, s.field, row, s.col.cell, s.col.align, {
-                  timeZone,
-                  window,
-                });
-                return (
-                  <div
-                    key={s.col.field}
-                    role="gridcell"
-                    aria-colindex={col + 1}
-                    tabIndex={tabbable(at, col)}
-                    data-cell=""
-                    data-row={at}
-                    data-col={col}
-                    className={cx(
-                      styles['cell'],
-                      styles[c.align],
-                      c.kind === 'text' && c.numeric ? styles['numeric'] : undefined,
-                      frozenClass(col),
-                    )}
-                    onFocus={() => {
-                      setFocusRaw({ row: at, col });
-                    }}
-                  >
-                    <span className={cx(styles['cellText'])} data-text="">
-                      {renderCell(c)}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
+              model={model}
+              row={row}
+              at={at}
+              shown={shown}
+              focusCol={focus.row === at ? focus.col : -1}
+              selected={matches(model, row, selection)}
+              picked={picked.includes(row)}
+              frozen={state.frozen}
+              renderCell={renderCell}
+              timeZone={timeZone}
+              window={window}
+              onClick={onRowClickRef}
+            />
           );
         })}
       </div>

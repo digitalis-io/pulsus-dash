@@ -57,13 +57,23 @@ test.describe('bench:table-dom', () => {
     await grid.evaluate((el) => {
       el.scrollTop = 0;
     });
-    const first = grid.locator('[role="row"][data-index="0"] [data-col="0"]');
-    const before = await first.textContent();
-    const t0 = await page.evaluate(() => performance.now());
-    await grid.getByRole('button', { name: 'Sort by l01' }).click();
-    await expect(first).not.toHaveText(before ?? '');
-    const sortMs = (await page.evaluate(() => performance.now())) - t0;
-
+    // In the page: the press, then each frame until the first row shows another host.
+    const sortMs = await grid.evaluate(async (el) => {
+      const cell = (): string =>
+        el.querySelector('[role="row"][data-index="0"] [data-col="0"]')?.textContent ?? '';
+      const before = cell();
+      const button = el.querySelector<HTMLButtonElement>('button[aria-label="Sort by l01"]');
+      const t0 = performance.now();
+      button?.click();
+      while (cell() === before && performance.now() - t0 < 10_000) {
+        await new Promise((r) => {
+          requestAnimationFrame(() => {
+            r(null);
+          });
+        });
+      }
+      return performance.now() - t0;
+    });
     const result = {
       gate: 'bench:table-dom',
       rows: 10_000,

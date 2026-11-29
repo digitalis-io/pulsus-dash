@@ -174,6 +174,8 @@ export function TablePanelBody({
   );
 
   const stepMs = run.stepMs ?? 1;
+  const { fromMs, toMs } = win;
+  const tableWindow = useMemo(() => ({ fromMs, toMs }), [fromMs, toMs]);
   const onPick = useCallback(
     (row: number, source: 'pointer' | 'keyboard', el: HTMLElement) => {
       if (!inspectorSource || onInspect === undefined) return;
@@ -219,7 +221,7 @@ export function TablePanelBody({
         panelId={panel.id}
         timeZone={timeZone}
         selection={inspectorSource ? selection : null}
-        window={{ fromMs: win.fromMs, toMs: win.toMs }}
+        window={tableWindow}
         onPick={onPick}
         onSelectRows={onSelectRows}
       />
