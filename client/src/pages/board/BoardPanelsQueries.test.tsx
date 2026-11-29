@@ -11,6 +11,7 @@ import type { DataPanelSpec, PanelSpec } from '../../api/types';
 import type { RangeResult } from '../../data/decode';
 import { resetQueryLanguages } from '../../boards/useQueryLanguage';
 import {
+  flush,
   lastData,
   openBoard,
   ready,
@@ -160,6 +161,23 @@ describe('editor: queries A–D (#204)', () => {
       { ref: 'A', lang: 'promql', text: SEL },
       { ref: 'B', lang: 'promql', text: INS, legendFormat: 'inserts' },
     ]);
+  });
+
+  // Review r1 #2: the ref left becomes ref A of the one-query form, with the text it last ran.
+  it('Remove A keeps B running its last run text, not its draft', async () => {
+    const { t, d, saved } = await editorFor(twoQueries);
+    const b = await within(d).findByRole('textbox', { name: 'Query B' });
+    const draft = 'sum(rate(draft_total[5m]))';
+    fireEvent.input(b, { target: { value: draft } });
+    await t.user.click(within(d).getByRole('button', { name: 'Remove A' }));
+    await within(d).findByRole('textbox', { name: 'Query' });
+    const q = await saved(1);
+    expect(q?.query).toEqual({ lang: 'promql', text: draft });
+    await flush();
+    expect(reqs(t).map((r) => r.query)).not.toContain(draft);
+    expect(
+      within(d).getByText('Press Shift+Enter or Run query to update the preview.'),
+    ).toBeVisible();
   });
 
   it('Move B up reorders; Remove B writes query again', async () => {

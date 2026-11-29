@@ -8,8 +8,9 @@ import { describe, expect, it } from 'vitest';
 import { EMPTY_COMPLETENESS } from '../test/histogramFixtures';
 import { KEY_PATTERN, type SeriesFrame } from '../data/frames';
 import { fromRange } from '../vis/autovis';
+import type { LogPager, LogPagerState } from '../logs/logPager';
 import { mergeOutcomes, mergeRuns, refKey, type MergePart } from './mergeRuns';
-import type { PanelOutcome } from './panelRun';
+import { panelView, type PanelOutcome, type PanelStream } from './panelRun';
 import type { PanelRun } from './usePanelRun';
 
 const PLANNED = {
@@ -111,6 +112,19 @@ describe('unit:panel-merge', () => {
     expect(m.result.series.map((s) => s.name)).toEqual(['{job="x"} · A', '{job="x"} · B', 'ratio']);
   });
 
+  it('a legend name two refs both set gets the ref too (review r1 #3)', () => {
+    const m = mergeOutcomes(
+      [
+        { ref: 'A', legendFormat: 'rate', outcome: outcome('a', [ser(K1, { job: 'x' }, [1])]) },
+        { ref: 'B', legendFormat: 'rate', outcome: outcome('b', [ser(K2, { job: 'y' }, [2])]) },
+        { ref: 'C', legendFormat: 'ratio', outcome: outcome('c', [ser(K2, {}, [0.5])]) },
+      ],
+      null,
+    );
+    if (m.result.kind !== 'series') throw new Error('not series');
+    expect(m.result.series.map((s) => s.name)).toEqual(['rate · A', 'rate · B', 'ratio']);
+  });
+
   it('one active ref is its own run; blank refs are skipped', () => {
     const a = run(outcome('a', [ser(K1, {}, [1])]));
     expect(mergeRuns([{ ref: 'A', legendFormat: null, run: a, blank: false }], null)).toBe(a);
@@ -140,5 +154,78 @@ describe('unit:panel-merge', () => {
     const both = mergeRuns([partA, { ...partB, run: b }], null);
     expect(both.outcome?.result.kind).toBe('series');
     if (both.outcome?.result.kind === 'series') expect(both.outcome.result.series).toHaveLength(2);
+  });
+
+  // Review r1 #1: an Auto panel of LogQL refs runs each ref on the stream path (the probe).
+  describe('LogQL Auto refs', () => {
+    const state = (phase: LogPagerState['phase'], series: SeriesFrame[] = []): LogPagerState =>
+      ({
+        version: 1,
+        phase,
+        series:
+          phase === 'series'
+            ? {
+                kind: 'series',
+                startMs: 0,
+                endMs: 2000,
+                stepMs: 1000,
+                series,
+                completeness: EMPTY_COMPLETENESS,
+              }
+            : null,
+        planned: null,
+        completeness: EMPTY_COMPLETENESS,
+      }) as unknown as LogPagerState;
+    const stream = (st: LogPagerState): PanelStream => ({
+      pager: {} as LogPager,
+      state: st,
+      wrap: false,
+      setWrap: () => undefined,
+      setDirection: () => undefined,
+      rerun: () => undefined,
+    });
+    const part = (ref: 'A' | 'B', st: LogPagerState) => ({
+      ref,
+      legendFormat: null,
+      run: run(null, { stream: stream(st) }),
+      blank: false,
+    });
+
+    it('two metric answers are one line of both refs', () => {
+      const m = mergeRuns(
+        [
+          part('A', state('series', [ser(K1, { app: 'api' }, [1, 2])])),
+          part('B', state('series', [ser(K2, { app: 'web' }, [3, 4])])),
+        ],
+        null,
+      );
+      expect(m.stream).toBeNull();
+      expect(m.outcome?.logKind).toBe('series');
+      const v = panelView(m, { kind: 'auto' }, 'Logs');
+      expect(v.kind).toBe('frame');
+      if (v.kind === 'frame') {
+        expect(v.vis).toBe('line');
+        expect(v.result.kind === 'series' ? v.result.series.length : 0).toBe(2);
+      }
+    });
+
+    it('until every ref answers: loading; a log-lines answer: a message', () => {
+      const pending = mergeRuns(
+        [part('A', state('series', [ser(K1, {}, [1])])), part('B', state('pending'))],
+        null,
+      );
+      expect(pending.stream).toBeNull();
+      expect(pending.outcome).toBeNull();
+      expect(panelView(pending, { kind: 'auto' }, 'Logs').kind).toBe('loading');
+      const lines = mergeRuns(
+        [part('A', state('series', [ser(K1, {}, [1])])), part('B', state('streams'))],
+        null,
+      );
+      expect(lines.blocked).toBe('logLines');
+      const v = panelView(lines, { kind: 'auto' }, 'Logs');
+      expect(v.kind === 'message' ? v.text : '').toBe(
+        'Log lines cannot be shown with other queries: use metric queries, such as count_over_time',
+      );
+    });
   });
 });
