@@ -8,6 +8,9 @@
  * The time span is interpolated about its centre with a geometric width, so a 7 d → 1 h change
  * zooms at a steady visual rate instead of rushing at the end. A retarget starts from the span on
  * screen at that instant: rapid changes never snap back.
+ *
+ * The refresh follow (`FOLLOW`): a window moved forward at the same width glides there over
+ * `motion.range-follow` (350 ms) on `motion.easing-out`, once its data is in, with no reveal.
  */
 import type { ValueRange } from '../api';
 import { motion } from '../../styles/tokens';
@@ -114,20 +117,21 @@ export class SpanTween {
   private constructor(
     readonly from: Span,
     readonly to: Span,
+    private readonly timing: Timing,
   ) {}
 
-  /** A tween from `from` to `to`; null when they are equal. */
-  static of(from: Span, to: Span, _timing: Timing = MORPH): SpanTween | null {
+  /** A tween from `from` to `to` (the morph's timing by default); null when they are equal. */
+  static of(from: Span, to: Span, timing: Timing = MORPH): SpanTween | null {
     if (from.lo === to.lo && from.hi === to.hi) return null;
-    return new SpanTween(from, to);
+    return new SpanTween(from, to, timing);
   }
 
   /** The span at `now`, and whether the tween has ended; the first call starts the clock. */
   at(now: number): { readonly span: Span; readonly done: boolean } {
     if (Number.isNaN(this.startMs)) this.startMs = now;
-    const x = (now - this.startMs) / MORPH_MS;
-    if (x >= 1) return { span: this.to, done: true };
-    return { span: lerpSpan(this.from, this.to, smooth(Math.max(0, x))), done: false };
+    const x = (now - this.startMs) / this.timing.ms;
+    if (!(x < 1)) return { span: this.to, done: true };
+    return { span: lerpSpan(this.from, this.to, this.timing.ease(Math.max(0, x))), done: false };
   }
 }
 
@@ -138,14 +142,17 @@ export class SpanTween {
 export class RangeTween {
   private startMs = NaN;
 
-  constructor(readonly from: ValueRange) {}
+  constructor(
+    readonly from: ValueRange,
+    private readonly timing: Timing = MORPH,
+  ) {}
 
   /** The range at `now` toward `to`, and whether the tween has ended; the first call starts it. */
   at(now: number, to: ValueRange): { readonly range: ValueRange; readonly done: boolean } {
     if (Number.isNaN(this.startMs)) this.startMs = now;
-    const x = (now - this.startMs) / MORPH_MS;
-    if (x >= 1) return { range: to, done: true };
-    return { range: lerpRange(this.from, to, smooth(Math.max(0, x))), done: false };
+    const x = (now - this.startMs) / this.timing.ms;
+    if (!(x < 1)) return { range: to, done: true };
+    return { range: lerpRange(this.from, to, this.timing.ease(Math.max(0, x))), done: false };
   }
 }
 

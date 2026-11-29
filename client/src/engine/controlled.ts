@@ -33,6 +33,10 @@
  * in, then fades out the data drawn before). The value tween's auto domain is computed here from the
  * frame's inputs (`lineAutoDomain`, the Canvas 2D layout the engine mirrors); while it runs the
  * engine draws it as a manual range, so its `a11y` summaries are reported as auto.
+ *
+ * The refresh follow: `setTimeWindow(w, 'follow')` writes no camera until the controller glides
+ * (its data is in, no interaction); the data goes without `reveal` and with no layout change (the
+ * Overlay record keeps the pointer), and the glide is one Camera record per animation frame.
  */
 import type {
   ChartFrame,
@@ -112,6 +116,8 @@ export class ControlledFrame implements ChartFrame {
       redraw: () => {
         this.cameraDirty = true;
         this.schedule();
+        // A tween the controller started on its own (a follow released by a timer or the pointer).
+        this.animate();
       },
       hover: () => {
         this.overlayDirty = true;
@@ -234,6 +240,8 @@ export class ControlledFrame implements ChartFrame {
       if (this.disposed) return;
       this.controller.tick(this.now());
       this.cameraDirty = true;
+      // A pointer on a moving plot: the engine reads the hover at it again.
+      if (this.controller.pointer !== null) this.overlayDirty = true;
       this.flush();
       this.animate();
     });
@@ -258,11 +266,20 @@ export class ControlledFrame implements ChartFrame {
       data.kind === 'series' &&
       prev?.kind === 'series' &&
       data.series !== prev.series;
-    const reveal = line && armed;
+    // A refresh's data (the follow): no reveal, no layout change, the hover kept at the pointer.
+    const follow = data.kind === 'series' && this.controller.followData();
+    const reveal = line && armed && !follow;
     if (reveal) this.armedAt = null;
     // New data for a morphed range: the auto value domain glides to it.
-    if (line && (armed || this.controller.animating)) this.controller.startValueMorph();
-    this.controller.layoutChanged();
+    if (line && !follow && (armed || this.controller.animating)) {
+      this.controller.startValueMorph();
+    }
+    if (follow) {
+      this.cameraDirty = true;
+      this.overlayDirty = true;
+    } else {
+      this.controller.layoutChanged();
+    }
     this.flush();
     this.inner.setData(data, reveal);
     this.animate();
@@ -270,9 +287,11 @@ export class ControlledFrame implements ChartFrame {
 
   setTimeWindow(w: TimeWindow, motion: TimeMotion = 'cut'): void {
     if (this.disposed) return;
-    const morph = motion === 'morph' && this.spec?.kind === 'line';
+    const line = this.spec?.kind === 'line';
+    const morph = motion === 'morph' && line;
+    const m = morph ? 'morph' : motion === 'follow' && line ? 'follow' : 'cut';
     this.armedAt = morph ? this.now() : null;
-    if (this.controller.setTimeWindow(w, morph ? 'morph' : 'cut')) this.controller.layoutChanged();
+    if (this.controller.setTimeWindow(w, m)) this.controller.layoutChanged();
     this.flush();
     this.animate();
   }
