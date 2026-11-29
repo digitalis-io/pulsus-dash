@@ -152,7 +152,7 @@ build (`vite preview` with the production headers until the BFF serves it, then 
 
 | Artefact | Budget | Class |
 |---|---|---|
-| Initial JS (entry + chunks needed to render `/t/{tenant}/boards`) | ≤ 200 KB | required |
+| Initial JS (entry + chunks needed to render `/t/{tenant}/boards`) | ≤ 240 KB (200 KB until 2026-11-29, raised by the owner) | required |
 | Initial CSS | ≤ 30 KB | required |
 | Each lazy route chunk | ≤ 120 KB | required |
 | Editor chunk (CodeMirror + language support) | ≤ 175 KB | required |
