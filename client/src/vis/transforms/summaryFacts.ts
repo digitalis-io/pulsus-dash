@@ -1,12 +1,43 @@
-/** Stub (tests first, #170). */
+/**
+ * The state timeline's summary facts (T21-010; #160 renders them as text): `current` is the
+ * highest-ranked display state at the last covered instant across rows, with its series; `change`
+ * is that series' latest transition into that state. `extent` and `baselineRatio` are null.
+ */
 import type { SummaryFacts, TimeWindow } from '../../engine/api';
-import type { Run } from './stateRuns';
+import { healthRank, type Run } from './stateRuns';
 
 export function summaryFacts(
   title: string,
-  _rows: readonly Run[],
+  rows: readonly Run[],
   _w: TimeWindow,
-  _name?: (key: string) => string,
+  name: (key: string) => string = (k) => k,
 ): SummaryFacts {
-  return { subject: title, current: null, change: null, extent: null, baselineRatio: null };
+  // The last covered instant: the latest end of a run with a sample.
+  let last = -Infinity;
+  for (const r of rows) if (r.samples > 0 && r.toMs > last) last = r.toMs;
+  const none = { subject: title, current: null, change: null, extent: null, baselineRatio: null };
+  if (last === -Infinity) return none;
+  let best: Run | undefined;
+  for (const r of rows) {
+    if (!(r.fromMs < last && last <= r.toMs)) continue;
+    if (best === undefined || healthRank(r.state) > healthRank(best.state)) best = r;
+  }
+  if (best === undefined) return none;
+  const series = name(best.key);
+  // Walk back over the series' runs in the same state: the change is into the first of them.
+  const own = rows.filter((r) => r.series === best.series);
+  let i = own.indexOf(best);
+  while (i > 0 && own[i - 1]?.state === best.state) i -= 1;
+  const into = own[i];
+  const before = own[i - 1];
+  return {
+    subject: title,
+    current: { text: best.text, series },
+    change:
+      into === undefined || before === undefined
+        ? null
+        : { series, from: before.text, to: into.text, atMs: into.fromMs },
+    extent: null,
+    baselineRatio: null,
+  };
 }

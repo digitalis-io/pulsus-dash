@@ -217,7 +217,7 @@ export class FrameController {
   /** A time chart: the kinds a follow glides (the others cut). */
   private followable(): boolean {
     const k = this.spec?.kind;
-    return k === 'line' || k === 'bars' || k === 'heatmap';
+    return k === 'line' || k === 'bars' || k === 'heatmap' || k === 'stateTimeline';
   }
 
   /** The user is working the chart: a gesture, the pointer on the plot, the keyboard crosshair. */
@@ -343,10 +343,12 @@ export class FrameController {
     this.window = win;
     const target = spanOf(win);
     const from = this.viewSpan;
-    if (motion === 'morph' && g === null && from !== null && this.spec?.kind === 'line') {
+    const morphs = this.spec?.kind === 'line' || this.spec?.kind === 'stateTimeline';
+    if (motion === 'morph' && g === null && from !== null && morphs) {
       this.morphX = SpanTween.of(from, target);
       if (this.morphX === null) this.viewSpan = target;
-      this.startValueMorph();
+      // A state timeline has no value axis: the time tween only.
+      if (this.spec?.kind === 'line') this.startValueMorph();
     } else {
       this.morphX = null;
       this.viewSpan = target;
@@ -882,6 +884,8 @@ export class FrameController {
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    // A frame's own marks (the state timeline, T21-005) take their keys first.
+    if (this.host.key?.(e) === true) return;
     const n = this.host.model()?.pickCount ?? 0;
     const i = this.keyAt;
     let next: number | null | undefined;
@@ -934,6 +938,7 @@ export class FrameController {
       this.bar?.blur();
       return;
     }
+    this.host.blur?.();
     if (this.keyAt === null) return;
     this.keyAt = null;
     this.host.hover();

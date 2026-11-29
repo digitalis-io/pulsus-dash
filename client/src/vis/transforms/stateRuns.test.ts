@@ -22,7 +22,12 @@ const W: TimeWindow = { fromMs: 0, toMs: 6000 };
 const STEP = 1000;
 
 function series(ts: readonly number[], vs: readonly number[], key = K): SeriesFrame {
-  return { key, labels: { job: key }, timestamps: Float64Array.from(ts), values: Float64Array.from(vs) };
+  return {
+    key,
+    labels: { job: key },
+    timestamps: Float64Array.from(ts),
+    values: Float64Array.from(vs),
+  };
 }
 
 const grid = (n: number, step = STEP, from = 0): number[] =>
@@ -108,7 +113,15 @@ describe('stateRuns', () => {
 
   it('F5 stopped source', () => {
     const ts = grid(42, 15_000); // 0 … 615 000
-    const rs = row(series(ts, ts.map(() => 1)), [], 15_000, { fromMs: 0, toMs: 900_000 });
+    const rs = row(
+      series(
+        ts,
+        ts.map(() => 1),
+      ),
+      [],
+      15_000,
+      { fromMs: 0, toMs: 900_000 },
+    );
     expect(shape(rs)).toEqual([
       ['1', [0, 630_000]],
       ['no data', [630_000, 900_000]],
@@ -294,7 +307,12 @@ describe('reduceRow', () => {
       ...Array<number>(100).fill(0),
     ];
     const cw = { fromMs: 0, toMs: close.length };
-    const cm = reduceRow('P', row(series(grid(close.length, 1), close), m, 1, cw), cw, close.length);
+    const cm = reduceRow(
+      'P',
+      row(series(grid(close.length, 1), close), m, 1, cw),
+      cw,
+      close.length,
+    );
     const reds = cm.filter((k) => k.kind === 'reduction');
     expect(reds).toHaveLength(1);
     const cr = reds[0];

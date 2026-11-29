@@ -1,11 +1,12 @@
 /**
- * Auto-vis (plan #63 §4.2; VIZ-065 Table 5-13 rows 5, 6, 7, 11, 14; SRF-030): the vis the Explore
+ * Auto-vis (plan #63 §4.2; VIZ-065 Table 5-13 rows 5, 6, 7, 9, 11, 14; SRF-030): the vis the Explore
  * page and a board panel draw a result with, unless the URL's or the panel's `vis` overrides it.
  * The first matching row wins; a row picks only a kind in `available` (#173 Part 2).
  */
 import type { Completeness, InstantResult, RangeFrame } from '../data/decode';
 import type { ScalarFrame, SeriesFrame } from '../data/frames';
-import type { VisKind as SeamVisKind } from '../engine/api';
+import type { ValueMapping, VisKind as SeamVisKind } from '../engine/api';
+import { matchMapping } from './valueMappings';
 
 /**
  * The kinds the auto-vis table and Explore choose from: every seam kind but the geomap, which only
@@ -58,7 +59,7 @@ export function fromInstant(r: InstantResult): ExploreResult {
 export interface AutoVis {
   readonly vis: VisKind | null;
   /** The Table 5-13 row that chose `vis`. */
-  readonly rule: 5 | 6 | 7 | 11 | 14 | null;
+  readonly rule: 5 | 6 | 7 | 9 | 11 | 14 | null;
 }
 
 /**
@@ -72,8 +73,16 @@ export const SHIPPED_VIS: ReadonlySet<VisKind> = new Set<VisKind>([
   'stat',
 ]);
 
-/** Explore's set (#173 Part 3b): the default set and the bar chart, so row 11 can fire there. */
-export const EXPLORE_VIS: ReadonlySet<VisKind> = new Set<VisKind>([...SHIPPED_VIS, 'barchart']);
+/**
+ * Explore's set (#173 Part 3b, #170): the default set, the bar chart and the state timeline, so rows
+ * 9 and 11 can fire there. A board's stored `auto` panel keeps the default set and never switches
+ * (T22 §4.5, owner): the state timeline is chosen in the editor there.
+ */
+export const EXPLORE_VIS: ReadonlySet<VisKind> = new Set<VisKind>([
+  ...SHIPPED_VIS,
+  'barchart',
+  'stateTimeline',
+]);
 
 /**
  * The auto vis of a result. A range result is never a stat (row 7 is "1 series, 1 value"): the
@@ -88,6 +97,8 @@ export function autoVis(i: {
   readonly reducer?: boolean;
   /** Default `SHIPPED_VIS`. */
   readonly available?: ReadonlySet<VisKind>;
+  /** The panel's state timeline mappings (row 9); absent = none. */
+  readonly mappings?: readonly ValueMapping[];
 }): AutoVis {
   const r = i.result;
   if (r.kind === 'string') return { vis: null, rule: null };
@@ -101,10 +112,38 @@ export function autoVis(i: {
   ) {
     return { vis: 'stat', rule: 7 };
   }
-  if (barchartRow(r, i.reducer === true) && (i.available ?? SHIPPED_VIS).has('barchart')) {
+  const available = i.available ?? SHIPPED_VIS;
+  if (available.has('stateTimeline') && stateLike(r, i.mappings ?? [])) {
+    return { vis: 'stateTimeline', rule: 9 };
+  }
+  if (barchartRow(r, i.reducer === true) && available.has('barchart')) {
     return { vis: 'barchart', rule: 11 };
   }
   return { vis: 'line', rule: 14 };
+}
+
+/**
+ * Row 9 (T21-007): a range result with at least one finite value whose finite values all lie in
+ * {0, 1}, or are all covered by the panel's mappings. Instant results never match.
+ */
+function stateLike(
+  r: Exclude<ExploreResult, { kind: 'string' }>,
+  m: readonly ValueMapping[],
+): boolean {
+  if (r.kind !== 'series' || r.source !== 'range') return false;
+  let any = false;
+  let binary = true;
+  let mapped = m.length > 0;
+  for (const s of r.series) {
+    for (const v of s.values) {
+      if (!Number.isFinite(v)) continue;
+      any = true;
+      if (v !== 0 && v !== 1) binary = false;
+      if (mapped && matchMapping(m, v) === null) mapped = false;
+      if (!binary && !mapped) return false;
+    }
+  }
+  return any && (binary || mapped);
 }
 
 /** The most series row 11 reduces to bars (T22 §4.5). */

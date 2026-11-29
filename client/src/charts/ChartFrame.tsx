@@ -93,6 +93,7 @@ import {
 import { geoTooltip, hoverItemOf, statTarget, targetOf } from './inspectTarget';
 import { namedHover, seriesNames } from '../vis/legendFormat';
 import { useAreaAllowed } from './useAreaAllowed';
+import { useStateMembers } from './useStateMembers';
 import { useReadout } from './readout';
 
 /** The geomap tooltip's offset from the pointer, CSS px. */
@@ -161,6 +162,11 @@ export interface ChartFrameProps {
    * with the answer.
    */
   readonly fetching?: boolean;
+  /**
+   * The board panel (T21 §5): a state timeline's run ids and member lists are unique per panel, and
+   * the panel's resolver answers the Inspector's "+k more" (T25-011); absent off a board.
+   */
+  readonly panelId?: string;
 }
 
 interface HoverState {
@@ -360,6 +366,7 @@ export function ChartFrame({
   surface = 'chart',
   legendFormat = null,
   fetching = false,
+  panelId,
 }: ChartFrameProps) {
   const engine = useContext(ChartEngineContext);
   const { window: win, search, dispatch } = useTimeContext();
@@ -389,6 +396,9 @@ export function ChartFrame({
   // A geomap's host div is its plot surface and key target (T24 §5.14): no crosshair or label targets.
   const isGeo = surface === 'geo';
   const noCrosshair = isStat || isBar || isGeo;
+  // A state timeline's keys move mark by mark in the engine (T21-005); its member lists (T25-011).
+  const isState = spec.kind === 'stateTimeline';
+  const members = useStateMembers(panelId);
 
   // The value-axis pin (#93): a kind or unit change drops it. Clearing it during render (React's
   // "adjust state during render") re-runs the render with no pin before any effect or paint, so a
@@ -517,6 +527,7 @@ export function ChartFrame({
         timeZone: tz,
         keyTarget: isGeo ? host : isBar ? listRef.current : isStat ? null : sliderRef.current,
         id,
+        ...(panelId === undefined ? {} : { panelId }),
       });
     } catch (e) {
       canvas.remove();
@@ -600,7 +611,8 @@ export function ChartFrame({
         }
         // A geomap mark returns focus to the map's surface (T24-092).
         const back = e.item.kind === 'geo' ? hostRef.current : sliderRef.current;
-        l.onInspect?.(targetOf(l.spec, l.frameData, e.item, l.names), e.source, back);
+        if (e.item.kind === 'segment') members.remember(e.item);
+        l.onInspect?.(targetOf(l.spec, l.frameData, e.item, l.names, panelId), e.source, back);
       }),
       frame.on('drawn', (d) => {
         // A draw at a superseded size leaves the progress up.
@@ -672,7 +684,7 @@ export function ChartFrame({
       canvasRef.current = null;
       setDrawnTo(false, false);
     };
-  }, [engine, tz, noCrosshair, isBar, isStat, isGeo, fill, memo, showWheelHint]);
+  }, [engine, tz, noCrosshair, isBar, isStat, isGeo, fill, memo, showWheelHint, panelId, members]);
 
   useEffect(() => {
     // A kind change on a kept frame clears its canvas (the engine), so it is not drawn.
@@ -792,6 +804,8 @@ export function ChartFrame({
       if (hover !== null) e.stopPropagation();
       return;
     }
+    // The engine moves and selects a state timeline's marks (T21-005, T21-009).
+    if (isState) return;
     if ((e.key === 'Enter' || e.key === ' ') && onInspect !== undefined) {
       // T25-005: the keyboard crosshair's selected row is inspected.
       const row = hover?.source === 'keyboard' ? sortedRows(hover.rows)[selected] : undefined;
@@ -812,7 +826,8 @@ export function ChartFrame({
   };
 
   const plot = summary?.plot ?? null;
-  const geoItem = isGeo && hover !== null && 'item' in hover ? hover.item : null;
+  const geoItem =
+    isGeo && hover !== null && 'item' in hover && hover.item.kind === 'geo' ? hover.item : null;
   const geoLines =
     geoItem === null || frameData.kind !== 'geo'
       ? []

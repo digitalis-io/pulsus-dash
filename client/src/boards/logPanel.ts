@@ -17,7 +17,7 @@ export const PANEL_PREFETCH_ROWS = 50;
 export type LogPanelPath = 'stream' | 'logs-bars' | 'logs-frame';
 
 /**
- * auto, logs → stream; bars → logs-bars; line, heatmap, stat, barchart, pie, geomap → logs-frame
+ * auto, logs → stream; bars → logs-bars; line, heatmap, stat, barchart, pie, geomap, stateTimeline → logs-frame
  * (the pending kinds send nothing, plan #173 Part 1, #234 Part 1).
  */
 export function logPanelPath(kind: DataVisKind): LogPanelPath {
@@ -33,6 +33,7 @@ export function logPanelPath(kind: DataVisKind): LogPanelPath {
     case 'barchart':
     case 'pie':
     case 'geomap':
+    case 'stateTimeline':
       return 'logs-frame';
   }
 }

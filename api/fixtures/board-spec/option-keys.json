@@ -38,7 +38,11 @@
     "order": "string",
     "rowLabels": "array",
     "level": "string",
-    "queryType": "string"
+    "queryType": "string",
+    "mappings": "array",
+    "showValues": "string",
+    "rowHeight": "number",
+    "perPage": "number"
   },
   "members": {
     "zones": ["tz", "label"],
@@ -49,14 +53,47 @@
     "line": [],
     "bars": [],
     "heatmap": [],
-    "stat": ["reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "colourMode", "textMode", "graphMode", "queryType"],
+    "stat": [
+      "reducer",
+      "baselineOffset",
+      "sort",
+      "orientation",
+      "min",
+      "max",
+      "layout",
+      "colourMode",
+      "textMode",
+      "graphMode",
+      "queryType"
+    ],
     "logs": ["wrap", "order", "rowLabels", "level"],
-    "barchart": ["reducer", "baselineOffset", "categoryBy", "sort", "orientation", "valueLabels", "min", "max"],
+    "barchart": [
+      "reducer",
+      "baselineOffset",
+      "categoryBy",
+      "sort",
+      "orientation",
+      "valueLabels",
+      "min",
+      "max"
+    ],
     "pie": ["reducer", "categoryBy", "sort", "donut", "labels", "parts"],
     "text": ["mode", "content", "language"],
     "clock": ["zones", "hourCycle", "seconds", "date", "countdown"],
     "boardList": ["sort", "mode", "query", "tag", "limit"],
-    "geomap": ["reducer", "labels", "location", "size", "colour", "groupBy", "symbol", "cluster", "wheelZoom", "view"]
+    "geomap": [
+      "reducer",
+      "labels",
+      "location",
+      "size",
+      "colour",
+      "groupBy",
+      "symbol",
+      "cluster",
+      "wheelZoom",
+      "view"
+    ],
+    "stateTimeline": ["mappings", "showValues", "rowHeight", "perPage"]
   },
   "nullable": ["groupBy", "view"],
   "objectMembers": {
@@ -77,6 +114,20 @@
       "lat": ["number", "required"],
       "lon": ["number", "required"],
       "zoom": ["number", "required"]
+    }
+  },
+  "nestedMembers": {
+    "mappings": {
+      "match": ["object", "required"],
+      "match.kind": ["string", "required"],
+      "match.value": ["number", "optional"],
+      "match.from": ["number", "optional"],
+      "match.to": ["number", "optional"],
+      "text": ["string", "required"],
+      "colour": ["object", "required"],
+      "colour.role": ["string", "required"],
+      "colour.state": ["string", "optional"],
+      "colour.index": ["number", "optional"]
     }
   }
 }

@@ -344,6 +344,7 @@ func TestOptionKeys(t *testing.T) {
 		Kinds         map[string][]string            `json:"kinds"`
 		Nullable      []string                       `json:"nullable"`
 		ObjectMembers map[string]map[string][]string `json:"objectMembers"`
+		NestedMembers map[string]map[string][]string `json:"nestedMembers"`
 	}
 	if err := json.Unmarshal(fixture(t, "option-keys.json"), &want); err != nil {
 		t.Fatal(err)
@@ -364,6 +365,20 @@ func TestOptionKeys(t *testing.T) {
 			shape = f.t.elem.shape
 		}
 		if len(shape) == 0 {
+			continue
+		}
+		if _, nested := want.NestedMembers[f.name]; nested {
+			// Board spec v18 (#170): the mappings' members and their members, flattened by dots.
+			got := map[string][]string{}
+			for _, m := range shape {
+				got[m.name] = []string{names[m.t.kind], presence[m.required]}
+				for _, n := range m.t.shape {
+					got[m.name+"."+n.name] = []string{names[n.t.kind], presence[n.required]}
+				}
+			}
+			if !reflect.DeepEqual(got, want.NestedMembers[f.name]) {
+				t.Errorf("%s members = %v, want %v", f.name, got, want.NestedMembers[f.name])
+			}
 			continue
 		}
 		if _, typed := want.ObjectMembers[f.name]; typed {
@@ -1093,7 +1108,7 @@ func TestV15QueriesFixture(t *testing.T) {
 
 // v18CanonicalSHA256 is the SHA-256 of v18-stateTimeline.json's canonical form;
 // boards/spec.test.ts holds the same value, so the two canonical forms are byte-equal.
-const v18CanonicalSHA256 = "tbd"
+const v18CanonicalSHA256 = "275173aa4af48b4e487b6e6372e503da5f82faf366d4c6da64204a6a5650a051"
 
 // unit:board-spec "state panel spec validation" (#170; T21 §5, T21-011, T11-016): board spec v18,
 // the state-timeline version, stacked after v16 and v17 (#370, #372). The fixture holds a state

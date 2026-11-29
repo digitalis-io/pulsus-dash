@@ -22,6 +22,7 @@ import { barchartModel, type BarchartModel } from '../vis/barchart';
 import { framePlan, type FramePlan } from '../vis/framePlan';
 import { thresholdLines, type Thresholds } from '../vis/thresholds';
 import { panelUnits, type PanelUnits } from '../vis/units';
+import { stateOptions } from '../vis/valueMappings';
 import type { LogPager, LogPagerState } from '../logs/logPager';
 import type { PanelRun } from './usePanelRun';
 import { panelLegend, type PanelLegend } from './legend';
@@ -249,6 +250,12 @@ function withGraphMode(spec: VisSpec, panelVis: DataPanelSpec['vis']): VisSpec {
   return { ...spec, graphMode: 'none' };
 }
 
+/** A state timeline's spec with the panel's options (T21 §5): mappings, values, row height, pages. */
+function withStateOptions(spec: VisSpec, panelVis: DataPanelSpec['vis']): VisSpec {
+  if (spec.kind !== 'stateTimeline' || panelVis.kind !== 'stateTimeline') return spec;
+  return { ...spec, ...stateOptions(panelVis.options) };
+}
+
 type FrameView = Extract<PanelView, { kind: 'frame' }>;
 
 /** A volume frame's data with one level isolated, per data and key. */
@@ -372,7 +379,10 @@ function frameView(
   const thresholds = panelVis.thresholds ?? null;
   return {
     kind: 'frame',
-    spec: withGraphMode(withThresholds(plan.spec, thresholds), panelVis),
+    spec: withStateOptions(
+      withGraphMode(withThresholds(plan.spec, thresholds), panelVis),
+      panelVis,
+    ),
     data: plan.data,
     vis: chosen,
     result: r,

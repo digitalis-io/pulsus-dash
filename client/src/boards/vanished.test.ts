@@ -22,18 +22,35 @@ const WARNED: Completeness = { ...EMPTY_COMPLETENESS, warnings: ['partial'] };
 
 const keys = (xs: readonly SeriesFrame[]) => xs.map((x) => [x.key, x.vanished === true]);
 const texts = (xs: readonly SeriesFrame[]) =>
-  stateRuns('P', xs, [{ match: { kind: 'nan' }, text: 'offline', colour: { role: 'state', state: 'unknown' } }], 1000, W)
-    .map((r) => [r.key, r.text, r.fromMs, r.toMs]);
+  stateRuns(
+    'P',
+    xs,
+    [{ match: { kind: 'nan' }, text: 'offline', colour: { role: 'state', state: 'unknown' } }],
+    1000,
+    W,
+  ).map((r) => [r.key, r.text, r.fromMs, r.toMs]);
 
 describe('VanishedKeys', () => {
   it('F6 vanished keys stay Unknown', () => {
     const m = new VanishedKeys();
-    expect(keys(m.apply('q1', [s(A), s(B)], COMPLETE))).toEqual([[A, false], [B, false]]);
+    expect(keys(m.apply('q1', [s(A), s(B)], COMPLETE))).toEqual([
+      [A, false],
+      [B, false],
+    ]);
     const r2 = m.apply('q1', [s(A)], COMPLETE);
-    expect(keys(r2)).toEqual([[A, false], [B, true]]);
+    expect(keys(r2)).toEqual([
+      [A, false],
+      [B, true],
+    ]);
     expect(texts(r2)).toContainEqual([B, 'no longer returned', 0, 6000]);
-    expect(keys(m.apply('q1', [s(A)], COMPLETE))).toEqual([[A, false], [B, true]]);
-    expect(keys(m.apply('q1', [s(A), s(B)], COMPLETE))).toEqual([[A, false], [B, false]]);
+    expect(keys(m.apply('q1', [s(A)], COMPLETE))).toEqual([
+      [A, false],
+      [B, true],
+    ]);
+    expect(keys(m.apply('q1', [s(A), s(B)], COMPLETE))).toEqual([
+      [A, false],
+      [B, false],
+    ]);
     expect(keys(m.apply('q2', [s(A)], COMPLETE))).toEqual([[A, false]]);
   });
 
@@ -53,7 +70,10 @@ describe('VanishedKeys', () => {
     expect(keys(m.apply('q', [s(A)], TRUNCATED))).toEqual([[A, false]]);
     expect(keys(m.apply('q', [s(A)], WARNED))).toEqual([[A, false]]);
     const r3 = m.apply('q', [s(A)], COMPLETE);
-    expect(keys(r3)).toEqual([[A, false], [B, true]]);
+    expect(keys(r3)).toEqual([
+      [A, false],
+      [B, true],
+    ]);
     const b = r3[1];
     expect(b?.timestamps).toBeInstanceOf(Float64Array);
     expect(b?.timestamps.length).toBe(0);

@@ -594,7 +594,7 @@ describe('unit:board-spec (TS)', () => {
 
   it('every option key has text', () => {
     const catalogue = new Set<string>(Object.values(messages));
-    expect(OPTION_ORDER).toHaveLength(39);
+    expect(OPTION_ORDER).toHaveLength(43);
     // The widget keys (T24 §5.1): content has a byte bound, seconds and date no rule; the geomap's
     // cluster and wheelZoom (T24 §5.15) none either.
     const keyOf: Partial<Record<string, string | null>> = {
@@ -1269,4 +1269,4 @@ describe('unit:board-spec-state-timeline (TS)', () => {
 });
 
 /** The SHA-256 of `v18-stateTimeline.json`'s canonical form (the Go `v18CanonicalSHA256`). */
-const V18_SHA256 = 'tbd';
+const V18_SHA256 = '275173aa4af48b4e487b6e6372e503da5f82faf366d4c6da64204a6a5650a051';

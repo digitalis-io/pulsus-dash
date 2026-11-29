@@ -35,9 +35,11 @@ describe('valueMappings', () => {
     expect(r.mapping).toEqual(f.imported);
     expect(r.note).toBe(f.reportNote);
     // Booleans arrive as 1 and 0 and match `value`.
-    expect(importSpecialMapping('true', 'yes', { role: 'series', index: 2 }).mapping.match).toEqual({
-      kind: 'value',
-      value: 1,
-    });
+    expect(importSpecialMapping('true', 'yes', { role: 'series', index: 2 }).mapping.match).toEqual(
+      {
+        kind: 'value',
+        value: 1,
+      },
+    );
   });
 });

@@ -1,0 +1,527 @@
+/**
+ * The state timeline in the interim Canvas 2D frame (T21-002 to T21-005, T21-009; ADR-0041). One
+ * row per series (the 500-row cap, then pages of at most `perPage` rows of 16 to 28 CSS px), time
+ * across. Each row's runs (`vis/transforms/stateRuns.ts`) are reduced at the plot width
+ * (`reduceRow`) and drawn as marks: a health run as a solid fill in its state colour with the
+ * knocked-out state glyph at its start; a category with its series colour and its pattern; "other
+ * (n)" in `category-other` with the grid; no data and Unknown with the hatch; a reduction mark as a
+ * neutral half-height bar in `reduced`, with a tick per clustered alert run and a state glyph per
+ * isolated run or cluster. Healthy runs are drawn quieter than watch, degraded and failing ones,
+ * and a row with an alert run names its worst state in the label column, so breaches stand out.
+ *
+ * The marks are the engine's port target (T21-002): instanced rects with a pattern id (M3), the
+ * glyph atlas (M9) and the axis text (M8). The draw keeps only the layout and the row marks for the
+ * pick: hover, click and the keyboard all resolve through `hitTest`.
+ */
+import { seriesName, type FrameData, type SeriesFrame } from '../../data/frames';
+import type {
+  DisplayColour,
+  FrameSummary,
+  HealthState,
+  HoverItem,
+  PlotRect,
+  StateHoverEvent,
+  StateSummary,
+  StateTimelineSpec,
+  TimeWindow,
+} from '../api';
+import { NO_DATA_PATTERN } from '../patterns';
+import { font, radius, size, space } from '../../styles/tokens';
+import { StateEncoding } from '../../theme/stateEncoding';
+import {
+  categoriesOf,
+  hitTest,
+  healthRank,
+  markAt,
+  reduceRow,
+  reductionCount,
+  rowRuns,
+  segmentOf,
+  type Categories,
+  type Mark,
+  type Run,
+} from '../../vis/transforms/stateRuns';
+import { summaryFacts } from '../../vis/transforms/summaryFacts';
+import { matchMapping } from '../../vis/valueMappings';
+import type { Ctx2D } from './ctx';
+import type { LayerInput, LayerModel } from './draw';
+import { drawAxes } from './draw';
+import { drawEventLabels, drawEventLines, eventBandOf, layoutEventLabels } from './eventMark';
+import { BAR_FONT, BOTTOM } from './layout';
+import type { ThemeColours } from './palette';
+import type { PatternTiles } from './patternTiles';
+import { drawSelectionBand, matchedKeys } from './selection';
+import { NONE, frameSummary } from './summary';
+import { fitText } from './text';
+
+/** The interim row cap (T21 §7, §4.4): "showing 500 of N". */
+export const STATE_ROW_CAP = 500;
+/** A row is never shorter (T21-003: a 6 px pattern tile always fits at rowHeight 0.5). */
+export const ROW_MIN = 16;
+/** Nor taller: a dense timeline, whatever the panel height. */
+export const ROW_MAX = 28;
+/** The widest label column, and its share of the frame. */
+const LABEL_MAX = 168;
+const LABEL_SHARE = 0.3;
+/** The label column is dropped below this frame width. */
+const LABEL_MIN_FRAME = 200;
+/** Healthy runs are drawn at this alpha, so alerts stand out (not under forced colours). */
+const QUIET = 0.62;
+/** Ticks: 1 device px wide, this tall (T21-003). */
+const TICK_H = 4;
+const GLYPH_FONT = (px: number): string =>
+  `${String(font.weight.semibold)} ${String(px)}px ${font.family.ui}`;
+
+/** One drawn row: its geometry (CSS px) and its marks at the plot width. */
+export interface StateRowModel {
+  readonly key: string;
+  readonly name: string;
+  /** The row band's top and height (the pitch). */
+  readonly y: number;
+  readonly pitch: number;
+  readonly barY: number;
+  readonly barH: number;
+  readonly marks: readonly Mark[];
+  readonly worst: HealthState | null;
+}
+
+/** What hover, click and the keyboard need of the last state timeline draw. */
+export interface StatePick {
+  readonly kind: 'stateTimeline';
+  /** No crosshair reference: the keyboard moves mark by mark (`stateInput.ts`). */
+  readonly ref: Float64Array;
+  readonly rows: readonly StateRowModel[];
+  readonly plot: PlotRect;
+  readonly window: TimeWindow;
+}
+
+const NO_REF = new Float64Array(0);
+
+/** Per series array and mappings: the categories (one scan of the values). */
+const catCache = new WeakMap<readonly SeriesFrame[], { key: string; cats: Categories }>();
+
+function categories(spec: StateTimelineSpec, series: readonly SeriesFrame[]): Categories {
+  const key = JSON.stringify([spec.mappings, spec.unit]);
+  const hit = catCache.get(series);
+  if (hit?.key === key) return hit.cats;
+  const cats = categoriesOf(series, spec.mappings, spec.unit);
+  catCache.set(series, { key, cats });
+  return cats;
+}
+
+/** Per series: its worst mapped state over every sample (the page markers); null when healthy. */
+const worstCache = new WeakMap<SeriesFrame, { key: string; worst: HealthState | null }>();
+
+function seriesWorst(s: SeriesFrame, spec: StateTimelineSpec, key: string): HealthState | null {
+  const hit = worstCache.get(s);
+  if (hit?.key === key) return hit.worst;
+  let worst: HealthState | null = null;
+  for (const v of s.values) {
+    const i = matchMapping(spec.mappings, Number.isFinite(v) ? v : null);
+    const c = i === null ? undefined : spec.mappings[i]?.colour;
+    const st = c?.role === 'state' ? c.state : null;
+    if (healthRank(st) > healthRank(worst)) worst = st;
+    if (worst === 'failing') break;
+  }
+  const w = healthRank(worst) >= 2 ? worst : null;
+  worstCache.set(s, { key, worst: w });
+  return w;
+}
+
+/** The gap threshold: the data's step, else the smallest step between samples, else 1 ms. */
+function stepOf(data: FrameData, series: readonly SeriesFrame[]): number {
+  if (data.kind === 'series' && data.stepMs !== undefined) return data.stepMs;
+  let step = Infinity;
+  for (const s of series) {
+    for (let k = 1; k < s.timestamps.length; k++) {
+      const d = (s.timestamps[k] ?? 0) - (s.timestamps[k - 1] ?? 0);
+      if (d > 0 && d < step) step = d;
+    }
+  }
+  return Number.isFinite(step) ? step : 1;
+}
+
+const nameOf = (s: SeriesFrame): string => s.name ?? seriesName(s.labels);
+
+function fillOf(c: ThemeColours, colour: DisplayColour): string {
+  if (colour.role === 'state') return c.state[colour.state];
+  if (colour.role === 'series') return c.series[colour.index] ?? c.series[0] ?? c.text;
+  return c.categoryOther;
+}
+
+function roundRect(ctx: Ctx2D, x: number, y: number, w: number, h: number, r: number): void {
+  const k = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + k, y);
+  ctx.lineTo(x + w - k, y);
+  ctx.arc(x + w - k, y + k, k, -Math.PI / 2, 0);
+  ctx.lineTo(x + w, y + h - k);
+  ctx.arc(x + w - k, y + h - k, k, 0, Math.PI / 2);
+  ctx.lineTo(x + k, y + h);
+  ctx.arc(x + k, y + h - k, k, Math.PI / 2, Math.PI);
+  ctx.lineTo(x, y + k);
+  ctx.arc(x + k, y + k, k, Math.PI, (3 * Math.PI) / 2);
+  ctx.closePath();
+}
+
+/** The state glyph centred on (`x`, `y`), on a disc of the background colour so it reads anywhere. */
+function drawGlyph(
+  ctx: Ctx2D,
+  c: ThemeColours,
+  s: HealthState,
+  x: number,
+  y: number,
+  px: number,
+  ink: string,
+): void {
+  ctx.fillStyle = c.background;
+  ctx.beginPath();
+  ctx.arc(x, y, px * 0.62, 0, 2 * Math.PI);
+  ctx.fill();
+  ctx.font = GLYPH_FONT(px);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = ink;
+  ctx.fillText(StateEncoding[s].glyph, x, y);
+}
+
+interface RowDraw {
+  readonly i: LayerInput;
+  readonly spec: StateTimelineSpec;
+  readonly tiles: PatternTiles | null;
+  readonly plot: PlotRect;
+  readonly x: (ms: number) => number;
+}
+
+function drawRun(d: RowDraw, row: StateRowModel, r: Run, last: boolean): void {
+  const { i, plot, x } = d;
+  const { ctx, colours: c } = i;
+  const x0 = Math.max(plot.x, x(r.fromMs));
+  const x1 = Math.min(plot.x + plot.width, x(r.toMs));
+  // A 1 px seam between adjacent runs; none after the last.
+  const w = Math.max(0, x1 - x0 - (last ? 0 : 1));
+  if (!(w > 0)) return;
+  const quiet = !i.plain && r.state === 'ok';
+  ctx.globalAlpha = quiet ? QUIET : r.noData ? 0.45 : 1;
+  ctx.fillStyle = fillOf(c, r.colour);
+  ctx.fillRect(x0, row.barY, w, row.barH);
+  ctx.globalAlpha = 1;
+  const tile =
+    r.pattern === 'solid' ? null : d.tiles?.get(ctx, r.pattern, c.patternInk, i.dpr ?? 1);
+  if (tile !== null && tile !== undefined) {
+    ctx.fillStyle = tile;
+    ctx.fillRect(x0, row.barY, w, row.barH);
+  }
+  // The state glyph at the start of a health run (T02-003), knocked out of the fill.
+  let textX = x0 + space['1'];
+  const glyphPx = Math.min(font.size.xs, Math.floor(row.barH - 2));
+  const healthGlyph = r.pattern === 'solid' || r.pattern === NO_DATA_PATTERN;
+  if (healthGlyph && r.state !== null && glyphPx >= 8 && w >= glyphPx + space['1'] * 2) {
+    ctx.font = GLYPH_FONT(glyphPx);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = r.noData ? c.stateText.unknown : c.background;
+    ctx.fillText(StateEncoding[r.state].glyph, textX, row.barY + row.barH / 2);
+    textX += glyphPx + space['1'];
+  }
+  const show = d.spec.showValues;
+  if (show === 'never' || (show === 'auto' && row.barH < 14)) return;
+  ctx.font = BAR_FONT;
+  const room = x0 + w - textX - space['1'];
+  if (room < 12) return;
+  const text = ctx.measureText(r.text).width <= room ? r.text : fitText(ctx, r.text, room);
+  if (text === null) return;
+  const tw = ctx.measureText(text).width;
+  const h = Math.min(row.barH - 2, font.size.sm + 4);
+  ctx.fillStyle = c.chip;
+  roundRect(ctx, textX - 2, row.barY + (row.barH - h) / 2, tw + 4, h, 2);
+  ctx.fill();
+  ctx.fillStyle = c.text;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, textX, row.barY + row.barH / 2);
+}
+
+function drawReduction(
+  d: RowDraw,
+  row: StateRowModel,
+  m: Extract<Mark, { kind: 'reduction' }>,
+): void {
+  const { i, plot, x } = d;
+  const { ctx, colours: c } = i;
+  const dpr = i.dpr ?? 1;
+  const x0 = Math.max(plot.x, x(m.facts.fromMs));
+  const x1 = Math.min(plot.x + plot.width, x(m.facts.toMs));
+  const w = Math.max(1 / dpr, x1 - x0);
+  const h = Math.max(2, row.barH / 2);
+  ctx.fillStyle = c.reduced;
+  ctx.fillRect(x0, row.barY + (row.barH - h) / 2, w, h);
+  // Ticks above the half bar, in the state colour; glyphs centred on the bar with a halo.
+  for (const t of m.ticks) {
+    ctx.fillStyle = c.state[t.state];
+    ctx.fillRect(
+      plot.x + Math.floor(t.x * dpr) / dpr,
+      row.barY,
+      1 / dpr,
+      Math.min(TICK_H, (row.barH - h) / 2 + 1),
+    );
+  }
+  const px = Math.max(9, Math.min(font.size.sm, Math.floor(row.barH)));
+  for (const g of m.glyphs) {
+    drawGlyph(ctx, c, g.state, plot.x + g.x, row.barY + row.barH / 2, px, c.stateText[g.state]);
+  }
+}
+
+/** The label column: the row's worst alert state's glyph, then its name. */
+function drawLabels(i: LayerInput, rows: readonly StateRowModel[], labelW: number): void {
+  if (labelW <= 0) return;
+  const { ctx, colours: c } = i;
+  ctx.font = BAR_FONT;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  const glyphW = font.size.sm + space['1'];
+  for (const r of rows) {
+    const y = r.y + r.pitch / 2;
+    const x0 = space['2'];
+    if (r.worst !== null) {
+      ctx.font = GLYPH_FONT(font.size.xs);
+      ctx.fillStyle = c.stateText[r.worst];
+      ctx.fillText(StateEncoding[r.worst].glyph, x0, y);
+      ctx.font = BAR_FONT;
+    }
+    const room = labelW - glyphW - space['2'];
+    const text =
+      ctx.measureText(r.name).width <= room ? r.name : (fitText(ctx, r.name, room) ?? '');
+    ctx.fillStyle = r.worst !== null ? c.text : c.axisText;
+    ctx.fillText(text, x0 + glyphW, y);
+  }
+}
+
+/** The frame's layout: the label column, the plot and the rows a page holds. */
+function layout(i: LayerInput, names: readonly string[], rows: number) {
+  const band = eventBandOf('stateTimeline', i.events);
+  let labelW = 0;
+  if (i.cssW >= LABEL_MIN_FRAME && names.length > 0) {
+    i.ctx.font = BAR_FONT;
+    let widest = 0;
+    for (const n of names) widest = Math.max(widest, i.ctx.measureText(n).width);
+    const glyphW = font.size.sm + space['1'];
+    labelW = Math.ceil(Math.min(LABEL_MAX, i.cssW * LABEL_SHARE, widest + glyphW + space['3']));
+  }
+  const x = labelW + space['2'];
+  const top = space['2'] + band;
+  const avail = Math.max(0, i.cssH - top - BOTTOM);
+  const fit = Math.max(1, Math.floor(avail / ROW_MIN));
+  return { labelW, x, top, avail, fit, width: Math.max(0, i.cssW - x - space['2']), rows };
+}
+
+/** The `a11y` summary's state part and facts, with the pick, of a drawn state timeline. */
+export function drawStateTimeline(
+  i: LayerInput,
+  spec: StateTimelineSpec,
+  tiles: PatternTiles | null,
+  panelId: string,
+): LayerModel {
+  const all = i.data.kind === 'series' ? i.data.series : [];
+  const capped = all.slice(0, STATE_ROW_CAP);
+  const perPage = Math.max(1, Math.min(spec.perPage, 100));
+  // Names of every capped row, so the label column keeps its width from page to page.
+  const names = capped.map(nameOf);
+  const l = layout(i, names, capped.length);
+  const per = Math.max(1, Math.min(perPage, l.fit));
+  const pages = Math.max(1, Math.ceil(capped.length / per));
+  const page = Math.min(Math.max(0, Math.floor(spec.page ?? 0)), pages - 1);
+  const here = capped.slice(page * per, page * per + per);
+  const pitch = here.length === 0 ? 0 : Math.max(ROW_MIN, Math.min(ROW_MAX, l.avail / here.length));
+  const plot: PlotRect = {
+    x: l.x,
+    y: l.top,
+    width: l.width,
+    height: here.length === 0 ? l.avail : Math.min(l.avail, pitch * here.length),
+  };
+  const w = i.window;
+  const span = w.toMs - w.fromMs;
+  const x = (ms: number): number => plot.x + ((ms - w.fromMs) / span) * plot.width;
+  const cats = categories(spec, all);
+  const step = stepOf(i.data, all);
+  const key = JSON.stringify(spec.mappings);
+  const runsOf: Run[] = [];
+  const rows: StateRowModel[] = here.map((s, k) => {
+    const idx = page * per + k;
+    const runs = span > 0 ? rowRuns(panelId, s, idx, spec.mappings, step, w, spec.unit, cats) : [];
+    for (const r of runs) runsOf.push(r);
+    const barH = Math.max(4, Math.round(pitch * spec.rowHeight));
+    const y = plot.y + k * pitch;
+    let worst: HealthState | null = null;
+    for (const r of runs) if (healthRank(r.state) > healthRank(worst)) worst = r.state;
+    return {
+      key: s.key,
+      name: names[idx] ?? '',
+      y,
+      pitch,
+      barY: Math.round(y + (pitch - barH) / 2),
+      barH,
+      marks: reduceRow(panelId, runs, w, plot.width),
+      worst: healthRank(worst) >= 2 ? worst : null,
+    };
+  });
+  const { ctx, colours: c } = i;
+  const hit = matchedKeys(
+    i.selection,
+    here.map((s) => s.key),
+  );
+  const d: RowDraw = { i, spec, tiles, plot, x };
+  if (span > 0 && plot.width > 0) {
+    for (const r of rows) {
+      ctx.save();
+      if (hit !== null && !hit.has(r.key)) ctx.globalAlpha = c.dimmed;
+      // Row guides between rows, quiet; the bar's band clipped to small rounded corners.
+      if (r.pitch >= 20) {
+        ctx.fillStyle = c.grid;
+        ctx.fillRect(plot.x, Math.round(r.y + r.pitch) - 0.5, plot.width, 0.5);
+      }
+      roundRect(ctx, plot.x, r.barY, plot.width, r.barH, radius.tag);
+      ctx.clip();
+      const alpha = ctx.globalAlpha;
+      r.marks.forEach((m, n) => {
+        ctx.globalAlpha = alpha;
+        if (m.kind === 'run') drawRun(d, r, m.run, n === r.marks.length - 1);
+        else drawReduction(d, r, m);
+      });
+      ctx.restore();
+    }
+    drawSelectionBand(ctx, c, plot, w, i.selection, i.dpr ?? 1);
+    if (hit !== null) {
+      for (const r of rows) {
+        if (!hit.has(r.key)) continue;
+        ctx.strokeStyle = c.focus;
+        ctx.lineWidth = 2;
+        roundRect(ctx, plot.x - 1, r.barY - 1, plot.width + 2, r.barH + 2, radius.xs);
+        ctx.stroke();
+      }
+    }
+  }
+  drawLabels(i, rows, l.labelW);
+  drawAxes(i, plot, [], false);
+  const events = layoutEventLabels(ctx, plot, w, i.events ?? []);
+  drawEventLines(i, plot, events.lines);
+  const eventLabels = drawEventLabels(i, events.labels);
+  const red = reductionCount(rows.map((r) => r.marks));
+  const pageWorst: (HealthState | null)[] = [];
+  for (let p = 0; p < pages; p++) {
+    let worst: HealthState | null = null;
+    for (const s of capped.slice(p * per, p * per + per)) {
+      const sw = seriesWorst(s, spec, key);
+      if (healthRank(sw) > healthRank(worst)) worst = sw;
+    }
+    pageWorst.push(worst);
+  }
+  const states: StateSummary = {
+    total: all.length,
+    capped: capped.length,
+    page,
+    pages,
+    rows: here.length,
+    reduced: red.k,
+    reducedParts: red.n,
+    vanished: all.filter((s) => s.vanished === true).length,
+    pageWorst,
+  };
+  const byKey = new Map(here.map((s, k) => [s.key, names[page * per + k] ?? s.key]));
+  const summary: FrameSummary = {
+    ...frameSummary('stateTimeline', w, plot, all.length, capped.length, NONE, null),
+    eventLabels,
+    states,
+    facts: summaryFacts(spec.title, runsOf, w, (k) => byKey.get(k) ?? k),
+  };
+  const pick: StatePick = { kind: 'stateTimeline', ref: NO_REF, rows, plot, window: w };
+  return { summary, pick, labelW: l.labelW, valueDomain: null, bandHeld: false };
+}
+
+/** The row under `y`, or −1. */
+export function rowAt(pick: StatePick, y: number): number {
+  const first = pick.rows[0];
+  if (first === undefined || !(first.pitch > 0)) return -1;
+  const k = Math.floor((y - first.y) / first.pitch);
+  return k >= 0 && k < pick.rows.length ? k : -1;
+}
+
+/** The instant at `xCss` over the drawn window (T21-005 hit-test). */
+export function atMsOf(pick: StatePick, xCss: number): number {
+  const { plot, window: w } = pick;
+  return w.fromMs + ((xCss - plot.x) * (w.toMs - w.fromMs)) / plot.width;
+}
+
+/** The segment of row `k` at `atMs`, or null outside its coverage. */
+export function segmentAt(
+  pick: StatePick,
+  k: number,
+  atMs: number,
+): Extract<HoverItem, { kind: 'segment' }> | null {
+  const row = pick.rows[k];
+  if (row === undefined) return null;
+  const h = hitTest(row.marks, atMs);
+  return h === null ? null : segmentOf(row.key, atMs, h, row.marks);
+}
+
+/** The pointer's segment as a hover (T21 §4.2), or null off the rows or coverage. */
+export function stateHoverAt(
+  pick: StatePick,
+  p: { readonly x: number; readonly y: number },
+): StateHoverEvent | null {
+  const { plot } = pick;
+  if (p.x < plot.x || p.x >= plot.x + plot.width) return null;
+  const k = rowAt(pick, p.y);
+  if (k < 0) return null;
+  const item = segmentAt(pick, k, atMsOf(pick, p.x));
+  return item === null
+    ? null
+    : { source: 'pointer', tMs: item.atMs, xCss: p.x, yCss: p.y, rows: [], item };
+}
+
+/** The x extent (CSS px) of mark `m` of a row, clipped to the plot. */
+export function markBox(pick: StatePick, m: Mark): { x0: number; x1: number } {
+  const { plot, window: w } = pick;
+  const from = m.kind === 'run' ? m.run.fromMs : m.facts.fromMs;
+  const to = m.kind === 'run' ? m.run.toMs : m.facts.toMs;
+  const x = (ms: number): number => plot.x + ((ms - w.fromMs) / (w.toMs - w.fromMs)) * plot.width;
+  return { x0: Math.max(plot.x, x(from)), x1: Math.min(plot.x + plot.width, x(to)) };
+}
+
+/**
+ * The overlay: the hovered mark's outline and the crosshair (pointer), or the focused mark's 2 px
+ * focus ring (keyboard), then the brush band.
+ */
+export function drawStateOverlay(
+  ctx: Ctx2D,
+  pick: StatePick,
+  c: ThemeColours,
+  hover: StateHoverEvent | null,
+  brush: { x0: number; x: number } | null,
+): void {
+  const { plot } = pick;
+  if (hover !== null) {
+    const k = pick.rows.findIndex(
+      (r) => r.key === hover.item.key && hover.yCss >= r.y && hover.yCss < r.y + r.pitch,
+    );
+    const row = pick.rows[k >= 0 ? k : pick.rows.findIndex((r) => r.key === hover.item.key)];
+    const mark = row?.marks[markAt(row.marks, hover.item.atMs)];
+    if (hover.source === 'pointer') {
+      ctx.fillStyle = c.crosshair;
+      ctx.fillRect(Math.round(hover.xCss), plot.y, 1, plot.height);
+    }
+    if (row !== undefined && mark !== undefined) {
+      const b = markBox(pick, mark);
+      const keyboard = hover.source === 'keyboard';
+      ctx.strokeStyle = keyboard ? c.focus : c.text;
+      ctx.lineWidth = keyboard ? 2 : size['chart-line'];
+      const o = keyboard ? 1.5 : 0.5;
+      roundRect(ctx, b.x0 - o, row.barY - o, Math.max(1, b.x1 - b.x0) + 2 * o, row.barH + 2 * o, 2);
+      ctx.stroke();
+    }
+  }
+  if (brush !== null) {
+    ctx.fillStyle = c.brush;
+    ctx.fillRect(Math.min(brush.x0, brush.x), plot.y, Math.abs(brush.x - brush.x0), plot.height);
+  }
+}

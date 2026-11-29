@@ -44,6 +44,14 @@ const (
 	// maxUnitSuffixRunes bounds a custom unit's suffix (board spec v8; the client's MAX_UNIT_SUFFIX).
 	maxUnitSuffixRunes = 16
 
+	// The state timeline's bounds (board spec v18, T21 §5; the client's MAX_MAPPINGS,
+	// MAX_MAPPING_TEXT, ROW_HEIGHT_MIN, ROW_HEIGHT_MAX, PER_PAGE_MAX).
+	maxMappings         = 32
+	maxMappingTextRunes = 64
+	minRowHeight        = 0.5
+	maxRowHeight        = 1
+	maxPerPage          = 100
+
 	// maxRowLabels bounds a Logs panel's row labels (board spec v12; the client's MAX_ROW_LABELS).
 	maxRowLabels = 8
 
@@ -69,7 +77,7 @@ var (
 	// the client's QUERY_REFS and REF_LANGS): an expression runs in the panel's data language.
 	queryRefs = []string{"A", "B", "C", "D"}
 	refLangs  = []string{"promql", "logql", langExpression}
-	visKinds  = []string{"auto", "line", "bars", "heatmap", "stat", "logs", "barchart", "pie", "text", "clock", "boardList", "geomap"}
+	visKinds  = []string{"auto", "line", "bars", "heatmap", "stat", "logs", "barchart", "pie", "text", "clock", "boardList", "geomap", "stateTimeline"}
 	// widgetKinds are the kinds without a query (board spec v5, T24-003; boardList by v6); the
 	// others in visKinds are data panels.
 	widgetKinds = []string{"text", "clock", "boardList"}
@@ -95,6 +103,9 @@ var (
 	// logOrders and logLevels are a Logs panel's order and level display (board spec v12, #298).
 	logOrders = []string{"newest", "oldest"}
 	logLevels = []string{"tag", "none"}
+	// showValues and healthStates are a state timeline's (board spec v18, #170, T21 §5).
+	showValues   = []string{"auto", "always", "never"}
+	healthStates = []string{"ok", "watch", "degraded", "failing", "unknown"}
 	// queryTypes are a stat's query type (board spec v14, #292).
 	queryTypes      = []string{"range", "instant"}
 	reducers        = []string{"last", "first", "mean", "min", "max", "sum", "count"}
@@ -403,13 +414,15 @@ func inThresholdRange(x float64) bool {
 // unknown key, reported here because the shape pass cannot know a kind that comes later.
 func (v *validator) vis(pointer string, vis Vis) {
 	widget := slices.Contains(widgetKinds, vis.Kind)
-	if vis.Thresholds != nil && widget {
+	// A state timeline's states come from its mappings: it has no thresholds (T21 §5).
+	noThresholds := widget || vis.Kind == "stateTimeline"
+	if vis.Thresholds != nil && noThresholds {
 		v.add(pointer+"/thresholds", keyUnknownKey)
 	}
 	if vis.Legend != nil && widget {
 		v.add(pointer+"/legend", keyUnknownKey)
 	}
-	if t := vis.Thresholds; t != nil && !widget {
+	if t := vis.Thresholds; t != nil && !noThresholds {
 		tp := pointer + "/thresholds"
 		v.str(tp+"/direction", t.Direction, oneOf(directions, "board.thresholds.direction.invalid"))
 		if len(t.Steps) == 0 || len(t.Steps) > maxThresholdSteps {
@@ -645,6 +658,77 @@ func (v *validator) options(pointer, kind string, o Options) {
 	enum("level", o.Level, logLevels)
 	// A stat's query type (board spec v14, #292).
 	enum("queryType", o.QueryType, queryTypes)
+	v.stateOptions(pointer, o)
+}
+
+// stateOptions checks a state timeline's options (board spec v18, #170, T21 §5; the client's
+// stateOptions): at most 32 mappings, each checked by mappingIssue at the member at fault;
+// showValues; rowHeight 0.5 to 1; perPage a whole number 1 to 100.
+func (v *validator) stateOptions(pointer string, o Options) {
+	if o.Mappings != nil {
+		if len(o.Mappings) > maxMappings {
+			v.add(pointer+"/mappings", optionKey("mappings"))
+		} else {
+			for i, m := range o.Mappings {
+				if at := mappingIssue(m); at != "" {
+					v.add(pointer+"/mappings/"+strconv.Itoa(i)+"/"+at, optionKey("mappings"))
+				}
+			}
+		}
+	}
+	if o.ShowValues != nil {
+		v.str(pointer+"/showValues", *o.ShowValues, oneOf(showValues, optionKey("showValues")))
+	}
+	if x := o.RowHeight; x != nil && !(*x >= minRowHeight && *x <= maxRowHeight) {
+		v.add(pointer+"/rowHeight", optionKey("rowHeight"))
+	}
+	if x := o.PerPage; x != nil && (*x != math.Trunc(*x) || *x < 1 || *x > maxPerPage) {
+		v.add(pointer+"/perPage", optionKey("perPage"))
+	}
+}
+
+// mappingIssue is the member of a state timeline mapping at fault (T21-011; the client's
+// mappingIssue), or "" when it is valid: a value mapping has a value only, a range a from below its
+// to only, a nan mapping no member; a text is 1 to 64 runes and not blank; a state colour names a
+// health state (unknown on a nan mapping) and a series colour an index 0 to 7 (not on nan).
+func mappingIssue(m ValueMapping) string {
+	x := m.Match
+	switch x.Kind {
+	case "value":
+		if x.Value == nil || x.From != nil || x.To != nil {
+			return "match"
+		}
+	case "range":
+		if x.From == nil || x.To == nil || x.Value != nil || !(*x.From < *x.To) {
+			return "match"
+		}
+	case "nan":
+		if x.Value != nil || x.From != nil || x.To != nil {
+			return "match"
+		}
+	default:
+		return "match"
+	}
+	if n := utf8.RuneCountInString(m.Text); n < 1 || n > maxMappingTextRunes || strings.TrimSpace(m.Text) == "" {
+		return "text"
+	}
+	c := m.Colour
+	switch c.Role {
+	case "state":
+		if c.State == nil || !slices.Contains(healthStates, *c.State) || c.Index != nil {
+			return "colour"
+		}
+		if x.Kind == "nan" && *c.State != "unknown" {
+			return "colour"
+		}
+	case "series":
+		if c.Index == nil || *c.Index != math.Trunc(*c.Index) || *c.Index < 0 || *c.Index > 7 || c.State != nil || x.Kind == "nan" {
+			return "colour"
+		}
+	default:
+		return "colour"
+	}
+	return ""
 }
 
 // rowLabels checks a Logs panel's row labels (board spec v12, #298): 1 to 8 unique label names

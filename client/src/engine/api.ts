@@ -18,7 +18,8 @@ export type { Unit } from '../i18n/format';
 
 export type ThemeName = 'dark' | 'light';
 /** I3 adds `pie` (T22); ADR-0027 the geomap; ADR-0041 the state timeline (T21 §5). */
-export type VisKind = 'line' | 'bars' | 'heatmap' | 'stat' | 'barchart' | 'geomap' | 'stateTimeline';
+export type VisKind =
+  'line' | 'bars' | 'heatmap' | 'stat' | 'barchart' | 'geomap' | 'stateTimeline';
 /**
  * How a frame moves to a new time window: the range morph, an instant cut, or a refresh's follow
  * (the window moved forward at the same width: the camera glides there once its data is in).
@@ -363,6 +364,8 @@ export type HoverItem =
       readonly displayed: RunFacts;
       readonly reason: 'covers' | 'reduced';
       readonly lists: RunMemberList;
+      /** The parts `displayed` holds ("reduced: n parts", T21-009). */
+      readonly parts: number;
     };
 
 /** A click on the plot (ADR-0025): the mark under it, or null for an empty click. */
@@ -463,6 +466,8 @@ export interface StateSummary {
   readonly reducedParts: number;
   /** Series no longer returned (T21-008 (b)). */
   readonly vanished: number;
+  /** Per page: the worst watch, degraded or failing state of its rows, else null. */
+  readonly pageWorst: readonly (HealthState | null)[];
 }
 
 /**

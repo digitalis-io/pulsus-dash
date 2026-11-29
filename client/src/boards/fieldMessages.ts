@@ -27,6 +27,7 @@ const KIND_POINTER = /^(?:\/sections\/(\d+))?\/panels\/(\d+)\/vis\/kind$/;
  */
 export function saveFieldMessage(spec: BoardSpec, f: FieldError): string {
   if (geomapUnsupported(spec, f)) return t('board.save.geomapUnsupported');
+  if (stateTimelineUnsupported(spec, f)) return t('board.save.stateTimelineUnsupported');
   if (tagsUnsupported(f)) return t('board.save.tagsUnsupported');
   if (unitsUnsupported(f)) return t('board.save.unitsUnsupported');
   if (variablesUnsupported(f)) return t('board.save.variablesUnsupported');
@@ -44,17 +45,31 @@ export function saveFieldMessage(spec: BoardSpec, f: FieldError): string {
  * server's `board.vis.kind.invalid` on a geomap reads as the unsupported-kind text, as on the board.
  */
 export function kindFieldMessage(kind: string, messageKey: string): string {
-  return kind === 'geomap' && messageKey === 'board.vis.kind.invalid'
-    ? t('board.save.geomapUnsupported')
-    : fieldMessage(messageKey);
+  if (messageKey !== 'board.vis.kind.invalid') return fieldMessage(messageKey);
+  if (kind === 'geomap') return t('board.save.geomapUnsupported');
+  if (kind === 'stateTimeline') return t('board.save.stateTimelineUnsupported');
+  return fieldMessage(messageKey);
+}
+
+/** Whether `f` is an older server's refusal of a `kind` panel of `spec`. */
+function kindUnsupported(spec: BoardSpec, f: FieldError, kind: string): boolean {
+  const m = f.messageKey === 'board.vis.kind.invalid' ? KIND_POINTER.exec(f.pointer) : null;
+  if (m === null) return false;
+  const panels = m[1] === undefined ? spec.panels : spec.sections[Number(m[1])]?.panels;
+  return panels?.[Number(m[2])]?.vis.kind === kind;
 }
 
 /** Whether `f` is an older server's refusal of a geomap panel of `spec` (§4.5). */
 export function geomapUnsupported(spec: BoardSpec, f: FieldError): boolean {
-  const m = f.messageKey === 'board.vis.kind.invalid' ? KIND_POINTER.exec(f.pointer) : null;
-  if (m === null) return false;
-  const panels = m[1] === undefined ? spec.panels : spec.sections[Number(m[1])]?.panels;
-  return panels?.[Number(m[2])]?.vis.kind === 'geomap';
+  return kindUnsupported(spec, f, 'geomap');
+}
+
+/**
+ * Whether `f` is an older server's refusal of a state timeline panel of `spec` (#170): a server
+ * before the state-timeline version answers `board.vis.kind.invalid` at its `/vis/kind`.
+ */
+export function stateTimelineUnsupported(spec: BoardSpec, f: FieldError): boolean {
+  return kindUnsupported(spec, f, 'stateTimeline');
 }
 
 /**
