@@ -12,6 +12,11 @@ import type { VisKind as SeamVisKind } from '../engine/api';
  * a board panel names (T24-099 row 8 is part E step 2; #234 Part 1).
  */
 export type VisKind = Exclude<SeamVisKind, 'geomap'>;
+/**
+ * The kinds auto-vis can choose: the seam kinds and the DOM table (row 13, #413). A caller gets
+ * `table` only when its `available` set holds it, so the other callers keep `VisKind`.
+ */
+export type AutoKind = VisKind | 'table';
 import { isHistogram } from './histogram';
 
 /** A query result as the Explore page shows it. */
@@ -55,10 +60,10 @@ export function fromInstant(r: InstantResult): ExploreResult {
   }
 }
 
-export interface AutoVis {
-  readonly vis: VisKind | null;
+export interface AutoVis<K extends AutoKind = VisKind> {
+  readonly vis: K | null;
   /** The Table 5-13 row that chose `vis`. */
-  readonly rule: 5 | 6 | 7 | 11 | 14 | null;
+  readonly rule: 5 | 6 | 7 | 11 | 13 | 14 | null;
 }
 
 /**
@@ -80,31 +85,31 @@ export const EXPLORE_VIS: ReadonlySet<VisKind> = new Set<VisKind>([...SHIPPED_VI
  * BFF grids it, so a series with one sample is a series with gaps. Row 11 (bar chart) needs the
  * kind in `available` (default `SHIPPED_VIS`, without it; Explore passes `EXPLORE_VIS`).
  */
-export function autoVis(i: {
+export function autoVis<K extends AutoKind = VisKind>(i: {
   readonly histogram: boolean;
   readonly rateApplied: boolean;
   readonly result: ExploreResult;
   /** The panel has an explicit `options.reducer`. */
   readonly reducer?: boolean;
   /** Default `SHIPPED_VIS`. */
-  readonly available?: ReadonlySet<VisKind>;
-}): AutoVis {
+  readonly available?: ReadonlySet<K>;
+  /** A multi-query panel's results, one per ref in display order (row 13). */
+  readonly refs?: readonly ExploreResult[];
+}): AutoVis<K> {
+  const pick = (vis: AutoKind, rule: AutoVis['rule']): AutoVis<K> => ({ vis: vis as K, rule });
   const r = i.result;
   if (r.kind === 'string') return { vis: null, rule: null };
-  if (i.histogram && r.kind === 'series' && isHistogram(r.series)) {
-    return { vis: 'heatmap', rule: 5 };
-  }
-  if (i.rateApplied) return { vis: 'line', rule: 6 };
+  if (i.histogram && r.kind === 'series' && isHistogram(r.series)) return pick('heatmap', 5);
+  if (i.rateApplied) return pick('line', 6);
   if (
     r.kind === 'scalar' ||
     (r.source === 'instant' && r.series.length === 1 && r.series[0]?.timestamps.length === 1)
   ) {
-    return { vis: 'stat', rule: 7 };
+    return pick('stat', 7);
   }
-  if (barchartRow(r, i.reducer === true) && (i.available ?? SHIPPED_VIS).has('barchart')) {
-    return { vis: 'barchart', rule: 11 };
-  }
-  return { vis: 'line', rule: 14 };
+  const available: ReadonlySet<AutoKind> = i.available ?? SHIPPED_VIS;
+  if (barchartRow(r, i.reducer === true) && available.has('barchart')) return pick('barchart', 11);
+  return pick('line', 14);
 }
 
 /** The most series row 11 reduces to bars (T22 §4.5). */
