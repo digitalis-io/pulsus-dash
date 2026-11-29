@@ -86,6 +86,7 @@ export const messages = {
   'board.save.legendListUnsupported': 'This server does not support list legends yet',
   'board.save.refreshZoneUnsupported':
     'This server does not support a saved refresh or time zone yet',
+  'board.save.statInstantUnsupported': 'This server does not support instant stat panels yet',
   'board.save.logDisplayUnsupported': 'This server does not support saved log display options yet',
   'board.save.editorInvalid': 'Fix the highlighted field in the panel editor first',
   'board.tags': 'Tags',
@@ -443,6 +444,7 @@ export const messages = {
   'field.board.thresholds.value.range': 'Use 0 or a value between 1e-9 and 1e15 in size.',
   'field.board.thresholds.state.invalid': 'Choose Watch, Degraded or Failing.',
   'field.board.thresholds.label.tooLong': 'Use at most 200 characters.',
+  'field.board.options.queryType.invalid': 'Choose Range or Instant.',
   'field.board.options.order.invalid': 'Choose Newest first or Oldest first.',
   'field.board.options.level.invalid': 'Choose Tag or None.',
   'field.board.options.rowLabels.invalid': 'Use 1 to 8 different label names, such as app or pod.',
@@ -735,6 +737,12 @@ export const messages = {
   'logs.order.forward': 'Oldest first',
   'logs.wrap': 'Wrap lines',
   'editor.logs.display': 'Log display',
+  'editor.stat.queryType': 'Query type',
+  'editor.stat.queryType.range': 'Range',
+  'editor.stat.queryType.instant': 'Instant',
+  'editor.stat.queryType.hint.range': 'The value over the time range, with its sparkline',
+  'editor.stat.queryType.hint.instant':
+    'One value at the end of the time range: cheaper, no sparkline',
   'editor.logs.level': 'Show level',
   'editor.logs.rowLabels': 'Row labels',
   'editor.logs.rowLabels.hint': 'Label names shown on each line, separated by commas (up to 8)',

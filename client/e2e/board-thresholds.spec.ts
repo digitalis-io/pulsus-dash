@@ -3,7 +3,7 @@
  * (plan #64 Part B Appendix B.3, E7–E9): the legend table with its threshold states, isolation, the
  * compact legend of a 4-row panel by keyboard, Legend Hidden and a threshold edit through save and
  * reload, an unparsable value that blocks the save, and the stat tile's chip, threshold text and
- * sparkline; graph mode none (#297), and a stat scrolled out of view and back (#296). The window is
+ * sparkline; graph mode none (#297), an instant stat (#292), and a stat scrolled out of view and back (#296). The window is
  * the one the `gauge-range` transcript's samples are on.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
@@ -329,6 +329,35 @@ test.describe('e2e:board-thresholds (fake)', () => {
     await expect.poll(() => sparkInk(page, 'Spark')).toBeGreaterThan(40);
     await expect.poll(() => bandInk(page, 'None', 'value')).toBeGreaterThan(40);
     expect(await sparkInk(page, 'None')).toBe(0);
+  });
+
+  // e2e:board-stat-instant (#292): an instant stat sends one instant query per refresh (no range
+  // query) and shows its value alone, with no sparkline.
+  test('e2e:board-stat-instant', async ({ page, request }, info) => {
+    test.setTimeout(120_000);
+    uid = await createBoard(request, `E8i ${info.project.name} ${crypto.randomUUID()}`, [
+      {
+        id: 'p-1',
+        title: 'Now',
+        text: GAUGE,
+        grid: [0, 0, 4, 5],
+        vis: { kind: 'stat', options: { queryType: 'instant' } },
+      },
+    ]);
+    const sent = { instant: 0, range: 0 };
+    page.on('request', (r) => {
+      const path = new URL(r.url()).pathname;
+      if (path === '/api/dash/v1/query/promql/instant') sent.instant += 1;
+      if (path === '/api/dash/v1/query/promql/range') sent.range += 1;
+    });
+    await page.goto(boardUrl(uid));
+    await expect(panel(page, 'Now').locator('[data-frame-ready="true"]')).toHaveCount(1);
+    await expect.poll(() => sent.instant).toBe(1);
+    await expect.poll(() => bandInk(page, 'Now', 'value')).toBeGreaterThan(40);
+    expect(await sparkInk(page, 'Now')).toBe(0);
+    await page.getByRole('button', { name: 'Refresh now' }).click();
+    await expect.poll(() => sent.instant).toBe(2);
+    expect(sent.range).toBe(0);
   });
 
   test('e2e:board-stat-scroll', async ({ page, request }, info) => {

@@ -170,11 +170,16 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
     timeReady && widthPx !== null && widthPx > 0
       ? (promGrid(fromMs, toMs, sampleWidthPx(widthPx))?.stepMs ?? null)
       : null;
+  // A stat with `queryType: 'instant'` (#292) sends one instant query at the window's end.
+  const instantStat = panel.vis.kind === 'stat' && panel.vis.options?.queryType === 'instant';
   const kind = useMemo(
     // A loading variable holds the idle key: the panel shows Loading (plan #289 §4.4).
-    () =>
-      active && timeReady && pre === null && !block.loading ? runKind(text, lang, degraded) : null,
-    [active, timeReady, pre, block.loading, text, lang, degraded],
+    () => {
+      if (!active || !timeReady || pre !== null || block.loading) return null;
+      const k = runKind(text, lang, degraded);
+      return instantStat && k !== null ? 'instant' : k;
+    },
+    [active, timeReady, pre, block.loading, text, lang, degraded, instantStat],
   );
   const sentPairs = useMemo(() => panelVars(text, vars), [text, vars]);
   const varsJson = useMemo(() => JSON.stringify(sentPairs), [sentPairs]);

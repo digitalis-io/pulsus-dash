@@ -1037,6 +1037,24 @@ func (e VisOptionsOrientation) Valid() bool {
 	}
 }
 
+// Defines values for VisOptionsQueryType.
+const (
+	Instant VisOptionsQueryType = "instant"
+	Range   VisOptionsQueryType = "range"
+)
+
+// Valid indicates whether the value is a known member of the VisOptionsQueryType enum.
+func (e VisOptionsQueryType) Valid() bool {
+	switch e {
+	case Instant:
+		return true
+	case Range:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for VisOptionsReducer.
 const (
 	VisOptionsReducerCount VisOptionsReducer = "count"
@@ -1947,6 +1965,7 @@ type VisOptions struct {
 	Orientation    *VisOptionsOrientation    `json:"orientation,omitempty"`
 	Parts          *bool                     `json:"parts,omitempty"`
 	Query          *string                   `json:"query,omitempty"`
+	QueryType      *VisOptionsQueryType      `json:"queryType,omitempty"`
 	Reducer        *VisOptionsReducer        `json:"reducer,omitempty"`
 	RowLabels      *[]string                 `json:"rowLabels,omitempty"`
 	Seconds        *bool                     `json:"seconds,omitempty"`
@@ -1997,6 +2016,9 @@ type VisOptionsOrder string
 
 // VisOptionsOrientation defines model for VisOptions.Orientation.
 type VisOptionsOrientation string
+
+// VisOptionsQueryType defines model for VisOptions.QueryType.
+type VisOptionsQueryType string
 
 // VisOptionsReducer defines model for VisOptions.Reducer.
 type VisOptionsReducer string
