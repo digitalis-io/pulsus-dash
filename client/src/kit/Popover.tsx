@@ -16,9 +16,9 @@ export interface PopoverProps extends Omit<AriaPopoverProps, 'className' | 'offs
  * it on close. The start is measured once React Aria has placed the popover: it mounts unplaced
  * (at the top left of the viewport) and marks it `data-entering` in the commit after its layout
  * effect places it. A start measured at mount is off by the whole placement, so the first frames
- * of the zoom would sit far off screen and widen the page; where scrollbars take space (Firefox,
- * Safari) that moves the trigger, re-places the popover and can close it on the scroll. The
- * observer's callback runs after that commit and before the frame is drawn.
+ * of the zoom would sit far off screen and widen the page (a scrollbar, in Firefox and Safari).
+ * The observer's callback runs after that commit and before the frame is drawn. While it zooms,
+ * the popover takes no pointer input (`Popover.module.css`).
  */
 function zoomFromPress(el: HTMLElement | null): void {
   if (el === null) return;

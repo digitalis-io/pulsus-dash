@@ -40,6 +40,15 @@
   outline: none;
 }
 
+/* A popover takes no pointer input while it zooms in or out. It opens on the press of its
+   trigger and starts its zoom over that trigger, so the release of the same press would land on
+   an item, which React Aria takes as a press-drag-release choice: the menu or list would pick
+   that item and close at once. Closing, it zooms back over the trigger and the page. */
+.popover[data-entering],
+.popover[data-exiting] {
+  pointer-events: none;
+}
+
 /* VL-014, VL-016: none under reduced motion, so React Aria mounts and unmounts on one frame. */
 @media (prefers-reduced-motion: no-preference) {
   .popover[data-entering] {

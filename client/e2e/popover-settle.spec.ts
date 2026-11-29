@@ -2,7 +2,8 @@
  * Menus and Select lists settle in every engine (#322's zoom from the origin): the popover zooms
  * open, its items hold still and take a click, and the chosen item closes it and applies. The
  * actions run with a short timeout, so a popover that never settles (an item that is never stable,
- * an exit that never ends) fails here, not as a later spec's timeout.
+ * a list that closes on the release of the press that opened it, an exit that never ends) fails
+ * here, not as a later spec's timeout.
  */
 import { expect, test, type Page } from '@playwright/test';
 import { open, openUserMenu } from './helpers.ts';
@@ -57,6 +58,9 @@ test.describe('popover settle (#322)', () => {
     const base = await wideBy(page);
     await watchOverflow(page);
     const menu = await openUserMenu(page);
+    // The release of the press that opened the menu chose nothing: the menu stays open.
+    await expect(menu).toBeVisible(QUICK);
+    expect(await page.locator('html').getAttribute('data-theme')).toBe(before);
     await menu.getByRole('menuitemradio', { name: next }).click(QUICK);
     await expect(page.locator('html')).toHaveAttribute('data-theme', next.toLowerCase(), QUICK);
     await expectNoPopover(page);
