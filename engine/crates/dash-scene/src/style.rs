@@ -49,9 +49,23 @@ pub enum Fill {
 
 impl<'de> serde::Deserialize<'de> for Fill {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let _ = serde::de::IgnoredAny::deserialize(d)?;
-        Ok(Fill::Auto)
-}
+        #[derive(serde::Deserialize)]
+        #[serde(untagged)]
+        enum Wire {
+            Auto(AutoTag),
+            Value(FillValue),
+        }
+        #[derive(serde::Deserialize)]
+        enum AutoTag {
+            #[serde(rename = "auto")]
+            Auto,
+        }
+        Ok(match Option::<Wire>::deserialize(d)? {
+            None => Fill::None,
+            Some(Wire::Auto(AutoTag::Auto)) => Fill::Auto,
+            Some(Wire::Value(v)) => Fill::Value(v),
+        })
+    }
 }
 
 /// A stack's mode (T27-004).
@@ -131,7 +145,7 @@ fn on_times(own: &[f64], values: &[f64], times: &[f64]) -> Vec<f64> {
 /// TS `stackSeries`: each series' (times, values) with its stack (None: unstacked), in legend
 /// order; groups are (mode, group).
 pub fn stack_series(series: &[(Vec<f64>, Vec<f64>, Option<StackStyle>)]) -> Vec<StackedSeries> {
-    series
+    let mut out: Vec<StackedSeries> = series
         .iter()
         .map(|(t, v, _)| StackedSeries {
             times: t.clone(),
@@ -139,7 +153,74 @@ pub fn stack_series(series: &[(Vec<f64>, Vec<f64>, Option<StackStyle>)]) -> Vec<
             base: None,
             raw: v.clone(),
         })
-        .collect()
+        .collect();
+    let mut groups: Vec<(&StackStyle, Vec<usize>)> = Vec::new();
+    for (i, (_, _, st)) in series.iter().enumerate() {
+        let Some(st) = st else { continue };
+        match groups.iter_mut().find(|(g, _)| *g == st) {
+            Some((_, idx)) => idx.push(i),
+            None => groups.push((st, vec![i])),
+        }
+    }
+    for (g, idx) in groups {
+        let own: Vec<&[f64]> = idx.iter().map(|&i| series[i].0.as_slice()).collect();
+        let times = union_times(&own);
+        let n = times.len();
+        let values: Vec<Vec<f64>> = idx
+            .iter()
+            .map(|&i| on_times(&series[i].0, &series[i].1, &times))
+            .collect();
+        let pct = g.mode == StackMode::Percent;
+        let mut sum = vec![0.0f64; n];
+        if pct {
+            for v in &values {
+                for (s, x) in sum.iter_mut().zip(v) {
+                    if x.is_finite() {
+                        *s += x.abs();
+                    }
+                }
+            }
+        }
+        let mut pos = vec![0.0f64; n];
+        let mut neg = vec![0.0f64; n];
+        for (m, &i) in idx.iter().enumerate() {
+            let v = &values[m];
+            let mut top = vec![f64::NAN; n];
+            let mut base = vec![f64::NAN; n];
+            for k in 0..n {
+                let x0 = v[k];
+                if !x0.is_finite() {
+                    continue;
+                }
+                let total = sum[k];
+                let x = if pct {
+                    if total == 0.0 {
+                        0.0
+                    } else {
+                        x0 / total * 100.0
+                    }
+                } else {
+                    x0
+                };
+                if x >= 0.0 {
+                    base[k] = pos[k];
+                    pos[k] += x;
+                    top[k] = pos[k];
+                } else {
+                    base[k] = neg[k];
+                    neg[k] += x;
+                    top[k] = neg[k];
+                }
+            }
+            out[i] = StackedSeries {
+                times: times.clone(),
+                top,
+                base: Some(base),
+                raw: v.clone(),
+            };
+        }
+    }
+    out
 }
 
 /// A frame's data as drawn under a stacking style: `chunk` holds the shown series' tops on their
@@ -165,8 +246,35 @@ fn times_of(c: &Chunk, s: usize) -> Vec<f64> {
 /// The first `shown` series of `c` stacked under `style` (one group: the panel's style), as a
 /// chunk `id`; None when `style` does not stack or a series cannot be rebuilt.
 pub fn stack_chunk(c: &Chunk, shown: usize, style: &LineStyle, id: ChunkId) -> Option<Stacked> {
-    let _ = (c, shown, style, id);
-    None
+    let st = style.stack.clone()?;
+    let shown = shown.min(c.series.len());
+    let input: Vec<(Vec<f64>, Vec<f64>, Option<StackStyle>)> = (0..c.series.len())
+        .map(|s| {
+            (
+                times_of(c, s),
+                c.series_values(s).to_vec(),
+                (s < shown).then(|| st.clone()),
+            )
+        })
+        .collect();
+    let stacked = stack_series(&input);
+    let mut b = ChunkBuilder::explicit(id);
+    let mut raw = Vec::with_capacity(c.values.len());
+    let mut bases = Vec::with_capacity(stacked.len());
+    for (s, out) in stacked.into_iter().enumerate() {
+        let meta: SeriesMeta = c.series[s].clone();
+        b.push_series(meta, Some(&out.times), &out.top).ok()?;
+        raw.extend_from_slice(&out.raw);
+        bases.push(out.base);
+    }
+    Some(Stacked {
+        source: c.id,
+        style: st.clone(),
+        chunk: Arc::new(b.finish()),
+        bases,
+        raw: Arc::from(raw),
+        percent: st.mode == StackMode::Percent,
+    })
 }
 
 /// A point, CSS px.
@@ -292,8 +400,96 @@ pub fn band_polygons(
     plot: &PlotRect,
     domain: Range64,
 ) -> Vec<Vec<Pt>> {
-    let _ = (ts, top, base, w, plot, domain);
-    Vec::new()
+    let n = column_count(plot);
+    if n == 0 || w.hi.partial_cmp(&w.lo) != Some(std::cmp::Ordering::Greater) {
+        return Vec::new();
+    }
+    let bottom = plot.y + plot.height;
+    let y = |v: f64| tick_y(v, domain.lo, domain.hi, plot.y, plot.height);
+    let finite = |i: usize| top[i].is_finite() && base.is_none_or(|b| b[i].is_finite());
+    let yt = |i: usize| y(top[i]);
+    let yb = |i: usize| base.map_or(bottom, |b| y(b[i]));
+    // (column, first, last, gap_lead) per drawn column.
+    let mut cols: Vec<(usize, usize, usize, bool)> = Vec::new();
+    let mut gap = false;
+    for (i, &t) in ts.iter().enumerate().take(top.len()) {
+        if !(t >= w.lo && t <= w.hi) {
+            continue;
+        }
+        if !finite(i) {
+            gap = true;
+            continue;
+        }
+        let x = column_of(t, w, n);
+        match cols.last_mut() {
+            Some(c) if c.0 == x => c.2 = i,
+            _ => cols.push((x, i, i, gap)),
+        }
+        gap = false;
+    }
+    let mut joins = Vec::new();
+    let join = |x0: f64, i: usize, x1: f64, j: usize| Join {
+        x0,
+        x1,
+        t0: yt(i),
+        t1: yt(j),
+        b0: yb(i),
+        b1: yb(j),
+    };
+    let span = w.hi - w.lo;
+    let x_of = |t: f64| {
+        if t >= w.lo && t <= w.hi {
+            plot.x + column_of(t, w, n) as f64 + 0.5
+        } else {
+            plot.x + (t - w.lo) / span * plot.width
+        }
+    };
+    let len = ts.len().min(top.len());
+    let edge = |a: Option<usize>| -> Option<Join> {
+        let a = a?;
+        if a + 1 >= len || !finite(a) || !finite(a + 1) {
+            return None;
+        }
+        let (ta, tb) = (ts[a], ts[a + 1]);
+        (tb > ta).then(|| join(x_of(ta), a, x_of(tb), a + 1))
+    };
+    let (left, right) = if len < 2 {
+        (None, None)
+    } else {
+        (
+            first_at(&ts[..len], w.lo, false).checked_sub(1),
+            first_at(&ts[..len], w.hi, true).checked_sub(1),
+        )
+    };
+    joins.extend(edge(left));
+    for k in 1..cols.len() {
+        let (p, c) = (cols[k - 1], cols[k]);
+        if c.3 {
+            continue;
+        }
+        joins.push(join(
+            plot.x + p.0 as f64 + 0.5,
+            p.2,
+            plot.x + c.0 as f64 + 0.5,
+            c.1,
+        ));
+    }
+    if right != left {
+        joins.extend(edge(right));
+    }
+    let mut out = Vec::new();
+    for j in &joins {
+        if ![j.t0, j.t1, j.b0, j.b1].iter().all(|v| v.is_finite()) || j.x1 <= j.x0 {
+            continue;
+        }
+        for p in join_polys(j) {
+            let c = clip_rect(&p, plot);
+            if !c.is_empty() {
+                out.push(c);
+            }
+        }
+    }
+    out
 }
 
 fn to_linear(c: f64) -> f64 {
@@ -314,8 +510,27 @@ fn to_srgb(c: f64) -> f64 {
 
 /// TS `hueShift`: the colour's OKLCH hue turned by `deg`, clipped to sRGB (alpha kept).
 pub fn hue_shift(c: Rgba8, deg: f64) -> Rgba8 {
-    let _ = deg;
-    c
+    let ch = |k: usize| to_linear(f64::from(c.0[k]) / 255.0);
+    let (r, g, b) = (ch(0), ch(1), ch(2));
+    let l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b).cbrt();
+    let m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b).cbrt();
+    let s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b).cbrt();
+    let big_l = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s;
+    let big_a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+    let big_b = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+    let chroma = big_a.hypot(big_b);
+    let h = big_b.atan2(big_a) + deg * std::f64::consts::PI / 180.0;
+    let (a2, b2) = (chroma * h.cos(), chroma * h.sin());
+    let l2 = (big_l + 0.3963377774 * a2 + 0.2158037573 * b2).powi(3);
+    let m2 = (big_l - 0.1055613458 * a2 - 0.0638541728 * b2).powi(3);
+    let s2 = (big_l - 0.0894841775 * a2 - 1.291485548 * b2).powi(3);
+    let out = [
+        4.0767416621 * l2 - 3.3077115913 * m2 + 0.2309699292 * s2,
+        -1.2684380046 * l2 + 2.6097574011 * m2 - 0.3413193965 * s2,
+        -0.0041960863 * l2 - 0.7034186147 * m2 + 1.707614701 * s2,
+    ];
+    let q = |v: f64| (to_srgb(v.clamp(0.0, 1.0)) * 255.0).round() as u8;
+    Rgba8([q(out[0]), q(out[1]), q(out[2]), c.0[3]])
 }
 
 /// The hue turn of the `hue` gradient, each way (TS `HUE_TURN`).
@@ -382,8 +597,31 @@ pub fn scheme_pieces(
     plot: &PlotRect,
     domain: Range64,
 ) -> Vec<(Vec<Pt>, Option<ThresholdState>)> {
-    let _ = (polys, lines, dir, plot, domain);
-    Vec::new()
+    let bottom = plot.y + plot.height;
+    let mut rows: Vec<f64> = lines
+        .iter()
+        .filter_map(|l| l.value.filter(|v| v.is_finite()))
+        .map(|v| tick_y(v, domain.lo, domain.hi, plot.y, plot.height))
+        .filter(|r| *r > plot.y && *r < bottom)
+        .collect();
+    rows.sort_by(f64::total_cmp);
+    rows.dedup();
+    let mut cuts = vec![plot.y];
+    cuts.extend(rows);
+    cuts.push(bottom);
+    let value_at = |yr: f64| domain.lo + (bottom - yr) / plot.height * (domain.hi - domain.lo);
+    let mut out = Vec::new();
+    for k in 0..cuts.len() - 1 {
+        let (y0, y1) = (cuts[k], cuts[k + 1]);
+        let state = step_state(lines, dir, value_at((y0 + y1) / 2.0));
+        for p in polys {
+            let c = clip_plane(&clip_plane(p, 1, y0, true), 1, y1, false);
+            if c.len() >= 3 && area2(&c) > MIN_AREA2 {
+                out.push((c, state));
+            }
+        }
+    }
+    out
 }
 
 /// A canvas alpha as `withAlpha` writes it: rounded to 1/255.
@@ -399,5 +637,26 @@ pub fn paint_triangles(
     plot: &PlotRect,
     out: &mut Vec<dash_marks::desc::FillVertex>,
 ) {
-    let _ = (polys, paint, plot, out);
+    let top = paint.top.0.to_f32();
+    let bot = paint.bottom.0.to_f32();
+    let (ta, ba) = (alpha8(paint.top.1), alpha8(paint.bottom.1));
+    let colour_at = |y: f64| {
+        let f = ((y - plot.y) / plot.height).clamp(0.0, 1.0);
+        let mix = |a: f32, b: f32| (f64::from(a) + (f64::from(b) - f64::from(a)) * f) as f32;
+        [
+            mix(top[0], bot[0]),
+            mix(top[1], bot[1]),
+            mix(top[2], bot[2]),
+            (ta + (ba - ta) * f) as f32,
+        ]
+    };
+    let vertex = |p: &Pt| dash_marks::desc::FillVertex {
+        pos: [p[0] as f32, p[1] as f32],
+        colour: colour_at(p[1]),
+    };
+    for p in polys {
+        for k in 1..p.len().saturating_sub(1) {
+            out.extend([vertex(&p[0]), vertex(&p[k]), vertex(&p[k + 1])]);
+        }
+    }
 }

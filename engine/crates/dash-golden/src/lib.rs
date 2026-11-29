@@ -187,11 +187,16 @@ pub fn page_viewport(
 /// The layer pages (plan #68 C2c1): gallery pages with threshold lines and event lines, whose
 /// inputs (spec JSON, series and event times) are the `engine/fixtures/layer.json` cases of the
 /// same id (written from `dev/gallery.ts` by `engine-fixtures.ts`).
-pub const LAYER_PAGES: [&str; 4] = [
+pub const LAYER_PAGES: [&str; 8] = [
     "line-thresholds",
     "line-events",
     "line-area",
     "line-area-manual",
+    // #405 (T27-003, T27-004): the styled fills and the stacks.
+    "line-fill",
+    "line-stacked",
+    "line-percent",
+    "line-breach",
 ];
 
 /// A fixture number: a JSON number or "NaN", "Infinity", "-Infinity".
