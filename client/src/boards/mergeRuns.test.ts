@@ -140,6 +140,32 @@ describe('unit:panel-merge', () => {
     ).toBe(a);
   });
 
+  it('one ref left by blank refs still takes its own legend name (review r3)', () => {
+    const b = run(outcome('b', [ser(K1, { job: 'x' }, [1])]));
+    const blank = run(null, { blocked: 'empty', ready: false });
+    const m = mergeRuns(
+      [
+        { ref: 'A', legendFormat: null, run: blank, blank: true },
+        { ref: 'B', legendFormat: 'inserts {{job}}', run: b, blank: false },
+      ],
+      '{{job}} total',
+    );
+    expect(m.blocked).toBeNull();
+    const r = m.outcome?.result;
+    expect(r?.kind === 'series' ? r.series.map((s) => s.name) : null).toEqual(['inserts x']);
+    // Still loading: no outcome, the ref's own state.
+    const loading = run(null, { fetching: true });
+    const l = mergeRuns(
+      [
+        { ref: 'A', legendFormat: null, run: blank, blank: true },
+        { ref: 'B', legendFormat: 'inserts', run: loading, blank: false },
+      ],
+      null,
+    );
+    expect(l.outcome).toBeNull();
+    expect(l.fetching).toBe(true);
+  });
+
   it('the first blocked or failed ref is shown; no outcome until every ref has one', () => {
     const a = run(outcome('a', [ser(K1, {}, [1])]));
     const failed = run(null, { error: new Error('boom') });
