@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.89-rc · 2026-11-29 |
+| **Version** | 1.90-rc · 2026-11-29 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1322,8 +1322,8 @@ The existing gates `bench:rooms-long-tasks` (the "histogram 2·10⁶ values" sce
 | `unit:panel-run-cancel` | T22-012, T22 §4.1: a failed main request aborts the baseline and shows its error; a window change aborts both with no error view; a failed baseline keeps the main result (bars, no ghost, the note); a late baseline changes nothing | PR |
 | `e2e:categorical-coverage` | T22-006, VIZ-027 (the bar rows; the stat row is I2): `100 %`, `limited (1 warning)` and its popover, `truncated` and the meter's Narrow to Explore with `vis=barchart` | PR |
 | `e2e:bars-bounds` | T22 §6.1, ADR-0022: fixed `min`/`max` through a reload (`data-value-axis`), `5 values outside the fixed range` | PR |
-| `e2e:bars-filter` | VIZ-037, T22-007: a click toggles and replaces `f=version=…` with its chip; no new request (interim until #193) | PR |
-| `e2e:bars-inspect` | T22 §4.3, T25-009: the Inspector's value and labels, its Explore chip with `vis=barchart`, the disabled Label filter | PR |
+| `e2e:bars-filter` | VIZ-037, T22-007: a click toggles and replaces `f=version=…` with its chip; no new request (interim until board panels read `f=`) | PR |
+| `e2e:bars-inspect` | T22 §4.3, T25-009: the Inspector's value and labels, its Explore chip with `vis=barchart`, its Label filter chip `version=2.31` (Explore with `f=version=2.31`, #193) | PR |
 | `e2e:categorical-interactions` | T22-010, T22-011, T22-012: the listbox keys, the Shift brush dimming another panel, Esc, Enter, the tooltip's reduced window, the baseline ghost (the request one day earlier, a `text-muted` pixel, `baseline 60`) | PR |
 | `e2e:selection-empty` | T22-008: bars in their series colours, a pointer brush dims the other panel's unselected bars, Esc restores every bar | PR |
 | `e2e:selection-keys` | T22-008, T25-006: a bar and a line panel's legend Select share one selection by key; the Inspector's series key and the table row key | PR |
@@ -1552,3 +1552,4 @@ Meta-testing:
 | 1.87-rc | 2026-11-27 | #289 (board variables; numbered after #303's 1.86-rc): §7.1 adds `unit:board-spec` (v9), `unit:var-render`, `unit:regex-probe-guard` (with `FuzzMultiRegexRoundTrip`), `unit:vars-decode`, `unit:variable-query`, `unit:board-params-multi`, `unit:resolve-variables`, `unit:variable-lists`, `unit:variable-too-many`, `unit:board-variables-run`, `unit:variable-picker`, `e2e:board-variables` and `itest:variable-values`; `unit:plan-parity`, `itest:plan-authority` and `itest:logql-planned` add the structured-value cases; `itest:board-spec-old-binary` names the variables version |
 | 1.88-rc | 2026-11-27 | #304 (numbered after #289's 1.87-rc): §7.1 adds `e2e:board-overscan`, `e2e:board-zoom`, `bench:range-stitch` (report-only), `unit:range-store` and `itest:scope-seq`; `e2e:board-visible-only` counts the requests that cover the window; `replay:progressive` and `replay:cancel-storm` v1 notes |
 | 1.89-rc | 2026-11-29 | #296: §7.1 `e2e:board-stat-scroll` adds a canvas cleared with no event while out of view; adds `unit:canvas2d-viewport` and `unit:canvas2d-viewport-watch` |
+| 1.90-rc | 2026-11-29 | #193 (T25 I3): §7.1 `e2e:bars-inspect` asserts the enabled Label filter chip; `e2e:bars-filter`'s interim waits for board panels to read `f=` |

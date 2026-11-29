@@ -112,6 +112,18 @@ chart's crosshair, move with the arrow keys and press **Enter**. In the series t
 **Logs ±1 min** chip opens Explore › Logs around the point for the series' service. **Escape**
 clears the selection, then closes the Inspector. The Inspector closes when you run another query.
 
+## Label filters
+
+A link from a board (its **Explore** or **Label filter** pivot, or a panel's **Open in Explore**)
+brings the board's filters along as `f=<label>=<value>` in the address. Explore applies each to
+every selector of the query as an equality matcher, on the server: `sum(rate(x[5m]))` with
+`f=env=prod` runs as `sum(rate(x{env="prod"}[5m]))`. A filter never replaces a matcher the query
+already has: `x{env="dev"}` with `f=env=prod` matches nothing. The filters show under the time
+summary as **Filters** chips; **Remove filter `label=value`** drops one and reruns (Back brings it
+back). Explore has no way to add a filter itself; the Inspector's **Label filter** chips add one
+from a clicked series. With filters, a query the server cannot parse is refused with "label
+filters need a query the planner can parse" rather than run without them.
+
 ## Partial data and notes
 
 When PulsusDB returns only part of the result, the **Partial data** badge shows with its message
@@ -125,8 +137,8 @@ notes show under **Notes**. At most five of each are listed.
 - **Refresh now** and the auto-refresh interval rerun the query, cancelling one still in flight.
 - Changing the time range (the picker, a brush on the chart, or the `[` `]` `-` `=` keys outside the
   editor) reruns the query; a request for the old range still running is cancelled.
-- The address keeps the query (`q`), the visualisation (`vis`, when not Auto) and `rate=off` when
-  the chip is off, with the time range. Reloading or sharing it shows the same view. The sorted
+- The address keeps the query (`q`), the visualisation (`vis`, when not Auto), `rate=off` when
+  the chip is off and the label filters (`f`), with the time range. Reloading or sharing it shows the same view. The sorted
   column and the isolated series are not kept.
 
 ## Limits
@@ -138,6 +150,7 @@ notes show under **Notes**. At most five of each are listed.
 | 500 series | The chart and the table show the first 500 |
 | 10 000 metric names | Completion and the picker use the first 10 000 names the data source returns |
 | 100 picker options | Keep typing to narrow the list |
+| 20 label filters, values up to 200 characters | The server refuses more, or a longer value |
 
 Requirements: [SRF-027](../../designs/product/04-surfaces.md#srf-027--promql-editor),
 [SRF-030](../../designs/product/04-surfaces.md#srf-030--metrics-auto-vis-and-multiple-queries),
