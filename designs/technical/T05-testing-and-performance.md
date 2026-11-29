@@ -1343,6 +1343,23 @@ The existing gates `bench:rooms-long-tasks` (the "histogram 2·10⁶ values" sce
 | `e2e:selection-keys` | T22-008, T25-006: a bar and a line panel's legend Select share one selection by key; the Inspector's series key and the table row key | PR |
 | `e2e:categorical-table-view` | T22-013, VIZ-066: `bars_many` at a 588–602 px plot: the cap of 42, the table's rows, End, Export CSV (250 rows, 208 not drawn, NaN empty) | PR |
 | `bench:frame-interim-categories` | VIZ-004: the 200-bar `barchart-cap` over 50 theme changes; p50 and p95 reported, no threshold | PR (report) |
+| `unit:table-model` | T22-024, VIZ-100 (#155): series, reducer and time rows; joins by label with blank cells and conflicts; `Query` rows; `labels: 'name'`; row keys | PR |
+| `unit:table-view` | T22-024, T22-026: stable multi-sort with nulls last; contains, regex, comparison, between and expression filters; issues only; groups worst first | PR |
+| `unit:table-view-perf` | T22-024: 2 000-row sort on main ≤ 16 ms; larger views go through the worker | PR |
+| `unit:table-cells` | T22-025, VIZ-040: every cell type; refused `javascript:` links; images blocked by policy; Markdown sanitised; the delta's σ | PR |
+| `unit:table-keys` | T22-026: grid keys, row pick and range, header menu, resize separator, column move | PR |
+| `unit:board-spec-table` | §4.7.8: the table version's fixtures in TS and Go with the same hash; the `table-` invalid rows; the previous version upcasts unchanged | PR |
+| `unit:bargauge-plan` | T22-028 to T22-030, VIZ-101: `niceMax`, `worst` sort, the cap past 2 000, LCD segment states | PR |
+| `unit:issue-chip` | T22-023, VIZ-102: counts over pre-cap marks, worst first, focus on the first worst mark; none without thresholds | PR |
+| `golden:3d-forms` | T22-022, VIZ-031, VIZ-086 (#155 and later parts): each kind's 3D page on T1 = T2, the occlusion check between two poses, non-OK marks lit with glyphs and OK marks fogged | merge |
+| `e2e:table-panel` | VIZ-041, VIZ-042: sort, filter, resize, reorder and hide survive a save; copy and CSV export only the filtered rows; a row selects across panels and opens the Inspector | PR |
+| `e2e:table-grid` | VIZ-043: 10⁶ rows reach the end; a sort leaves no main-thread task over 16 ms | PR |
+| `e2e:bargauge-panel` | VIZ-101, VIZ-102: the issue chip and its focus, `Show issues only`, a row click sets the filter | PR |
+| `e2e:morph-3d` | T22-022 (#155 and later parts): the 3D button and `T` morph and return with the selection; `v3d=` reopens 3D; reduced motion cuts; disabled on Canvas 2D | PR |
+| `itest:export-parquet` | T22-026: 10 000 rows round-trip; a body over 64 MiB → 413 | PR |
+| `bench:table-dom` | T22 §4.7.10: 10 000 × 20 first paint ≤ 150 ms, no long task over 50 ms while scrolling, a worker sort ≤ 50 ms | PR (report until the lab) |
+| `bench:table-grid-1e6` | VIZ-043: 10⁶-row scroll median 60 fps, p99 ≥ 45 fps on (b); sort ≤ 1 s | merge (lab) |
+| `bench:frame-morph-3d` | T22-022: each kind's morph ≤ 250 ms at ≥ 55 fps and orbit median 60 fps on (b) at its 3D budget | merge (lab) |
 
 `unit:board-spec` covers board spec v3 (#173 Part 1): `v3-full.json` round-trips with the same
 canonical SHA-256 on both sides, the `options-*` rows of `invalid.json` match on both, and the

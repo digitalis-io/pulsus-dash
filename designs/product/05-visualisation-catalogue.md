@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.13-rc · 2026-11-27 |
+| **Version** | 1.14-rc · 2026-11-29 |
 | **Requirement area** | `VIZ` |
 | **Source draft** | plans/05-visualisation-catalogue.md (not tracked) |
 | **Depends on** | [03 Interaction model](03-interaction-model.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [04 Surfaces](04-surfaces.md) · [07 Alerting](07-alerting.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -508,15 +508,26 @@ the count.
 #### VIZ-031 — 3D only when it encodes a dimension
 **MUST** · M-UI3 · SRE, Platform, NOC
 
-A 3D vis MUST encode an extra data dimension (height = metric, depth = service, tier, lane or time,
-the vertical axis = layer of the stack) or aid navigation at scale. The estate's spatial vis are 3D
-by default under this rule ([15](15-estate-navigation.md) EST-055). Every 3D view MUST have a 2D
+A 3D vis MUST encode an extra data dimension (height = metric, depth = service, tier, lane, entity or
+time, the vertical axis = layer of the stack) or aid navigation at scale. The estate's spatial vis are
+3D by default under this rule ([15](15-estate-navigation.md) EST-055). Every 3D view MUST have a 2D
 equivalent reachable with `T`. There MUST NOT be 3D pie charts or decorative perspective on 2D
 charts.
 
-*Acceptance:* Given any 3D vis in Table 5-4, when the user presses `T`, then the 2D equivalent shows
-the same data and selection; and the vis spec schema rejects 3D or perspective on pie, bar and line
-vis.
+**Every metrics chart has a 3D form** (owner decision, 2026-11-29: easy viewing of infrastructure
+performance and issues). Every metrics panel type MUST render on the GPU engine
+([VIZ-001](#viz-001--gpu-rendering-by-one-shared-engine)) and MUST offer one true 3D form (VIZ-086)
+that its 2D view morphs into with the panel's 3D button or `T`, and back. Its height or depth MUST
+carry data: a value, a state's severity, an entity or a time. The 2D view stays the default
+(VIZ-077), the morph is an instant cut under reduced motion, and the 3D form is view state, never a
+property of the vis spec. A pie keeps no 3D form of its own: its 3D form is that of the bar chart it
+is shown as. Where the GPU engine is unavailable, the 3D button is disabled and says why.
+
+*Acceptance:* Given any 3D vis in Table 5-4 or 5-4a, when the user presses `T`, then the 2D
+equivalent shows the same data and selection; the vis spec schema rejects 3D or perspective on pie,
+bar and line vis; and given one panel of every metrics type on the GPU engine, each shows the 3D
+button, morphs into its Table 5-4a form and back with the same keys and selection, and the morph is
+instant with reduced motion.
 
 #### VIZ-086 — True 3D only
 **MUST** · M-UI3 · SRE, Platform, NOC, Engineer
@@ -526,7 +537,8 @@ orbit, pan and dolly (perspective by default; the orthographic toggle of VIZ-078
 the same scene), depth-tested occlusion, and lighting per [08](08-visual-language.md) VL-023. A 2D vis
 MUST NOT imitate depth: no bevels, extruded-looking fills or textures, drop shadows, isometric skins
 or lighting-like gradient shading. Gradients that encode data (VIZ-010 gradient fill, ramps of VL-006)
-are not shading. A vis type either has a true 3D form under VIZ-031 or stays 2D.
+are not shading. Every metrics vis has a true 3D form (VIZ-031, owner decision 2026-11-29); any
+other vis type either has a true 3D form under VIZ-031 or stays 2D.
 
 *Acceptance:* Given each 3D vis at its milestone, when the camera orbits between two poses, then a mark
 that occludes another at the first pose no longer occludes it at the second, and the per-pixel depth
@@ -622,6 +634,8 @@ the rule in the table holds. Each has a 2D equivalent on `T` and a table view on
 | **3D columns** | Two categorical dimensions × a value (e.g. region × tier × error rate) | 100 × 100 | 3D variant of the Segments matrix; 2D stays the Segments default (VIZ-080) | M-UI5 |
 | **3D scatter** | Three numeric attributes per entity (e.g. CPU × memory × p99) | 10⁵ points | Size / colour as 4th and 5th channels; log axes (VIZ-083) | M-UI5 |
 | **Imported 3D models** | Data-centre and rack geometry for the physical-layout variant | — | glTF, geometry only (VIZ-084) | M-UI6 |
+| **Table column field** | A table's numeric columns × its rows (hosts × CPU, memory, errors) | 500 rows × 16 columns | Boxes on a floor of column lanes × rows, height = the value on its column's own scale; a row opens into its series ribbon ([T22](../technical/T22-value-categorical-and-table-panels.md) §4.7) | M-UI5 |
+| **Bar gauge columns** | Many values against one scale | 2 000 columns | One box per row on a square floor grid, height = value, a translucent track to the scale maximum (T22 §4.7) | M-UI5 |
 | **3D flame** | Profile hot spots | 10⁵ frames | X share, Z depth, Y self; top = icicle (VIZ-105) | M-UI3 |
 
 Mockup: [25-fleet-line-stack-3d](../mockups/25-fleet-line-stack-3d.svg).
@@ -878,6 +892,31 @@ MUST show its value without a delta and say why in its tooltip.
 then it shows `▲ 20 %` and the tooltip says `100/s 1 d ago`; and given a shifted value of 0, then no
 delta is shown and the tooltip says `No baseline: 0 1 d ago`.
 
+#### VIZ-101 — Bar gauge modes and headroom
+**MUST** · M-UI5 · NOC, SRE, Platform, Business
+
+The bar gauge MUST draw one row per reduced series on one shared scale, in basic, gradient or
+LCD-segment mode, coloured by threshold state with its glyph, with the unfilled track showing the
+headroom to the scale maximum, and MUST scroll 2 000 rows. Each row is a filter and a selection source
+as a bar is (VIZ-037, VIZ-042).
+
+*Acceptance:* Given 2 000 disk-usage series in percent with thresholds watch 80 and failing 90, when
+the bar gauge renders in LCD mode, then the scale is 0–100 %, a 95 % row's lit segments past 90 are in
+the failing colour with the failing glyph on the row, every row is reachable by scroll and keyboard,
+and clicking a row sets the filter of its label.
+
+#### VIZ-102 — Problems stand out
+**MUST** · M-UI2 · NOC, SRE, Platform
+
+Every metrics vis with thresholds or states MUST make breaches visible at a glance: non-OK marks keep
+state colour and glyph and are never removed by LOD; the viewport header shows a count of marks per
+non-OK state that moves focus to the first worst mark; tables and bar gauges offer "Show issues only";
+and in 3D, non-OK marks stay fully lit with their glyph while OK marks recede into the depth fog.
+
+*Acceptance:* Given a bar gauge of 300 hosts with 3 failing and 1 degraded, then the header reads
+`■ 3 failing · ◉ 1 degraded` and activating it focuses the first failing row; "Show issues only"
+leaves 4 rows; and in 3D the 4 columns keep full light and glyphs while the others are fogged.
+
 ## 6. Tables
 
 The table is a first-class vis, not an afterthought. In practice it is the most-used panel type in
@@ -925,6 +964,21 @@ viewport highlights it, exactly as clicking a chart mark does.
 
 *Acceptance:* Given a table of pods next to a small-multiples viewport, when the user clicks a row,
 then the matching tile is highlighted and the Inspector shows that pod.
+
+#### VIZ-100 — Tables from query results
+**MUST** · M-UI5 · Engineer, SRE, Platform, Business
+
+A table MUST turn PromQL and LogQL instant and range results into rows without a hand-written
+transformation: one row per series with each label as a column and the value, or the reduced values
+(last, mean, max…) of a range; one row per timestamp with a column per series; and the rows of two to
+four queries joined by chosen labels. It MUST render as DOM up to 10 000 rows, with its chart cells
+drawn by the GPU engine, and keep its interactions under the budgets of
+[T22](../technical/T22-value-categorical-and-table-panels.md) §4.7.
+
+*Acceptance:* Given `sum by (instance, job) (rate(errors[5m]))` and `up` as queries A and B joined by
+`instance`, when the table renders, then each instance is one row with `instance`, `job`, `Last #A`
+and `Last #B` columns, an instance missing from B has an empty `Last #B`; and given a 10 000-row
+result, sorting by a column takes at most 50 ms and scrolling has no long task over 50 ms.
 
 #### VIZ-043 — GPU text grid above 10k rows
 **MUST** · M-UI5 · Engineer, Platform
@@ -1458,6 +1512,9 @@ board.
 | VIZ-041 | Table interactions | MUST | M-UI5 |
 | VIZ-042 | Rows are selection sources | MUST | M-UI1 |
 | VIZ-043 | GPU text grid above 10k rows | MUST | M-UI5 |
+| VIZ-100 | Tables from query results | MUST | M-UI5 |
+| VIZ-101 | Bar gauge modes and headroom | MUST | M-UI5 |
+| VIZ-102 | Problems stand out | MUST | M-UI2 |
 | VIZ-044 | Geospatial layers | MUST | M-UI3 |
 | VIZ-045 | Location sources | MUST | M-UI3 |
 | VIZ-046 | Own basemap renderer, offline basemap | MUST | M-UI3 |
@@ -1525,6 +1582,7 @@ board.
 | 1.11-rc | 2026-11-26 | #215: VIZ-065 row 8 and the VIZ-060 Geomap import name the map-sync board spec version (T24 §5.0) instead of v8: every panel stored before it keeps its existing vis (`legacyAuto`) |
 | 1.12-rc | 2026-11-26 | #256 ([ADR-0031](../adr/0031-gpu-engine-default-renderer.md)): the VIZ-001 note: line frames are on the engine by default, the other kinds on Canvas 2D until #69; VIZ-001 stays M-UI0 and incomplete (D6) |
 | 1.13-rc | 2026-11-27 | #173 Part 3b: VIZ-065 row 11 staging (Explore only; board `auto` panels keep the pre-bars set until `legacyAuto` covers rows 8 and 11, T24-099) |
+| 1.14-rc | 2026-11-29 | #155: VIZ-031 and VIZ-086 amended (owner decision 2026-11-29: every metrics chart renders on the GPU engine and has a true 3D form with a morph, for easy viewing of infrastructure performance and issues; 2D stays the default; a pie's 3D form is its bar chart's); VIZ-100 (tables from query results), VIZ-101 (bar gauge), VIZ-102 (problems stand out); Table 5-4a rows Table column field and Bar gauge columns (T22 §4.7) |
 
 ## Resolved during formalisation
 
