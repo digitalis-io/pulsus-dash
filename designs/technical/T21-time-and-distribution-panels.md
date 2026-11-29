@@ -747,9 +747,9 @@ quality bar.
 
 | # | Issue | Depends | Covers |
 |---|---|---|---|
-| G1 | Status history transforms: the grid, worst-wins columns, ranks, auto-vis row 9's regular step, the status-history version | #170 | VIZ-009, VIZ-065 r9; T21-040 to T21-042; `unit:status-rebin`, `unit:status-grid`, `unit:autovis-table`, `unit:board-spec-status` |
-| G2 | Status history panel on the GPU engine with the Canvas 2D fallback: cells, glyphs and ticks, Inspector target, keys, table view, issue chip, editor | G1, #69 (M3, M8, M9), #171, #415 | VIZ-003, VIZ-066, VIZ-067, VIZ-102; T21-043 to T21-045; goldens, `e2e:chart-select`, the benches |
-| G3 | The status grid in 3D and the morph | G2, #94, #420 | VIZ-031, VIZ-086; T21-046; `golden:3d-forms`, `e2e:morph-3d`, `bench:morph-3d` |
+| G1 (#438) | Status history transforms: the grid, worst-wins columns, ranks, auto-vis row 9's regular step, the status-history version | #170 | VIZ-009, VIZ-065 r9; T21-040 to T21-042; `unit:status-rebin`, `unit:status-grid`, `unit:autovis-table`, `unit:board-spec-status` |
+| G2 (#439) | Status history panel on the GPU engine with the Canvas 2D fallback: cells, glyphs and ticks, Inspector target, keys, table view, issue chip, editor | G1, #69 (M3, M8, M9), #171, #415 | VIZ-003, VIZ-066, VIZ-067, VIZ-102; T21-043 to T21-045; goldens, `e2e:chart-select`, the benches |
+| G3 (#440) | The status grid in 3D and the morph | G2, #94, #420 | VIZ-031, VIZ-086; T21-046; `golden:3d-forms`, `e2e:morph-3d`, `bench:morph-3d` |
 
 ## 5. Interfaces
 
