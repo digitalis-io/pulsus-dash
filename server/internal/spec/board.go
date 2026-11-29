@@ -70,7 +70,18 @@ type Panel struct {
 	Title string `json:"title"`
 	Grid  Grid   `json:"grid"`
 	Query *Query `json:"query,omitempty"`
-	Vis   Vis    `json:"vis"`
+	// Queries are a data panel's refs A to D (board spec v11, the multi-query version, #204).
+	Queries []PanelQueryRef `json:"queries,omitempty"`
+	Vis     Vis             `json:"vis"`
+}
+
+// PanelQueryRef is one query of a multi-query panel (board spec v11): Ref A to D, Lang promql,
+// logql or expression, its Text and an optional LegendFormat for its series.
+type PanelQueryRef struct {
+	Ref          string  `json:"ref"`
+	Lang         string  `json:"lang"`
+	Text         string  `json:"text"`
+	LegendFormat *string `json:"legendFormat,omitempty"`
 }
 
 // Grid is a panel's position in its grid of 12 columns: column X, row Y, W columns, H rows.

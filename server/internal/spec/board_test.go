@@ -742,9 +742,6 @@ const v10CanonicalSHA256 = "6c460f4a528ebd8c55ad9b9753a07f9ecac943f729ff4642a04d
 // (its first panel has one, for itest:board-spec-old-binary); it is valid and readable by this
 // version only, round-trips canonically, and v9 upcasts unchanged.
 func TestV10LegendFormatFixture(t *testing.T) {
-	if BoardSchemaVersion != 10 {
-		t.Errorf("BoardSchemaVersion = %d, want 10", BoardSchemaVersion)
-	}
 	raw := fixture(t, "v10-legend-format.json")
 	b, err := ParseNewBoard(raw)
 	if err != nil {
@@ -782,5 +779,58 @@ func TestV10LegendFormatFixture(t *testing.T) {
 	}
 	if _, err := DecodeBoardUpTo(raw, 10, 9); !errors.Is(err, ErrSchemaTooNew) {
 		t.Errorf("DecodeBoardUpTo(v10, 10, 9) = %v, want ErrSchemaTooNew", err)
+	}
+}
+
+// v11CanonicalSHA256 is the SHA-256 of v11-queries.json's canonical form; boards/spec.test.ts holds
+// the same value, so the two canonical forms are byte-equal.
+const v11CanonicalSHA256 = "97e95359ed379325b5ae16680c51e9e711edfaf8d0653f2b65ff3a6b94a366c9"
+
+// unit:board-spec-queries (#204; SRF-030, T11-016): board spec v11, the multi-query version. The
+// fixture holds panels with 2, 3 and 4 refs (an expression, per-ref legend names, a reorder, a
+// LogQL panel in a section) beside a one-query panel; its first panel has queries, for
+// itest:board-spec-old-binary. It is valid and readable by this version only, round-trips
+// canonically, and v10 upcasts unchanged.
+func TestV11QueriesFixture(t *testing.T) {
+	if BoardSchemaVersion != 11 {
+		t.Errorf("BoardSchemaVersion = %d, want 11", BoardSchemaVersion)
+	}
+	raw := fixture(t, "v11-queries.json")
+	b, err := ParseNewBoard(raw)
+	if err != nil {
+		t.Fatalf("ParseNewBoard: %v", err)
+	}
+	c := canon(t, b)
+	if want := canon(t, raw); !bytes.Equal(c, want) {
+		t.Errorf("Canonical(board) = %s\nwant Canonical(raw) = %s", c, want)
+	}
+	h := ContentHash(c)
+	if got := hex.EncodeToString(h[:]); got != v11CanonicalSHA256 {
+		t.Errorf("ContentHash = %s, want %s", got, v11CanonicalSHA256)
+	}
+	again, err := ParseBoard(c)
+	if err != nil {
+		t.Fatalf("ParseBoard(canonical): %v", err)
+	}
+	if !reflect.DeepEqual(again, b) {
+		t.Errorf("ParseBoard(Canonical(board)) = %+v, want %+v", again, b)
+	}
+	if len(b.Panels) == 0 || len(b.Panels[0].Queries) != 2 || b.Panels[0].Query != nil {
+		t.Fatalf("panel 0 has no queries (itest:board-spec-old-binary)")
+	}
+	v10 := fixture(t, "v10-legend-format.json")
+	up, err := DecodeBoardUpTo(v10, 10, 11)
+	if err != nil {
+		t.Fatalf("DecodeBoardUpTo(v10-legend-format, 10, 11): %v", err)
+	}
+	parsed10, err := ParseBoard(v10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := canon(t, up), canon(t, parsed10); !bytes.Equal(got, want) {
+		t.Errorf("DecodeBoardUpTo(v10-legend-format, 10, 11) = %s, want %s", got, want)
+	}
+	if _, err := DecodeBoardUpTo(raw, 11, 10); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoardUpTo(v11, 11, 10) = %v, want ErrSchemaTooNew", err)
 	}
 }
