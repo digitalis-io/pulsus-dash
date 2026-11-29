@@ -677,9 +677,9 @@ themes and forced colours, keyboard, reduced motion).
 
 | # | Issue | Depends | Covers |
 |---|---|---|---|
-| D1 | Gauge and bullet model, auto-vis row 7, the gauge version | #413 (`niceMax`: whichever of #415 and D1 lands first adds it) | VIZ-039, VIZ-065 r7; T22-031; `unit:autovis-table`, `unit:gauge-plan`, `unit:bullet-plan`, `unit:board-spec-gauge` |
-| D2 | Gauge and bullet panels on the GPU engine with the Canvas 2D fallback, Inspector, table view, editor | D1, #69 (M5, M3, M8, M9), #415 | VIZ-096, VIZ-097, VIZ-102; T22-021, T22-023, T22-032 to T22-034; goldens, `e2e:board-gauge` |
-| D3 | 3D forms and morph for gauge and bullet | D2, #94, #420 | VIZ-031, VIZ-086; T22-022; `golden:3d-forms`, `e2e:morph-3d`, `bench:morph-3d` |
+| D1 (#430) | Gauge and bullet model, auto-vis row 7, the gauge version | #413 (`niceMax`: whichever of #415 and D1 lands first adds it) | VIZ-039, VIZ-065 r7; T22-031; `unit:autovis-table`, `unit:gauge-plan`, `unit:bullet-plan`, `unit:board-spec-gauge` |
+| D2 (#431) | Gauge and bullet panels on the GPU engine with the Canvas 2D fallback, Inspector, table view, editor | D1, #69 (M5, M3, M8, M9), #415 | VIZ-096, VIZ-097, VIZ-102; T22-021, T22-023, T22-032 to T22-034; goldens, `e2e:board-gauge` |
+| D3 (#432) | 3D forms and morph for gauge and bullet | D2, #94, #420 | VIZ-031, VIZ-086; T22-022; `golden:3d-forms`, `e2e:morph-3d`, `bench:morph-3d` |
 
 ## 5. Interfaces
 
