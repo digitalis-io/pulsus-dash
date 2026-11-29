@@ -255,6 +255,8 @@ pub mod size {
     pub const LOG_SENTINEL: f32 = 40.0;
     pub const LOG_STREAM: f32 = 560.0;
     pub const LOG_TAG: f32 = 16.0;
+    pub const LOG_TREE_INDENT: f32 = 16.0;
+    pub const LOG_TREE_ROW: f32 = 20.0;
     pub const PAGE_PADDING: f32 = 20.0;
     pub const PAGE_PADDING_TOP: f32 = 12.0;
     pub const SIDEBAR_COLLAPSED: f32 = 56.0;

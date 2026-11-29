@@ -299,6 +299,9 @@ log-tag = 16
 log-minimap = 24
 log-minimap-track = 12
 log-minimap-box-min = 4
+# A JSON or logfmt tree under an expanded log line (T26-007): a node row and the indent per depth.
+log-tree-row = 20
+log-tree-indent = 16
 # The Log lines card of Explore › Logs (#66 Part C): the list's height.
 log-stream = 560
 # The Inspector (T25 §4.4): the sheet's width, its collapsed tab and its inset from the content.

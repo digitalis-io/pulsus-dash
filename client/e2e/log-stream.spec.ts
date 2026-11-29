@@ -265,8 +265,11 @@ test.describe('e2e:log-stream', () => {
     const later = await page.evaluate(() => window.__logStreamBenchWrites ?? 0);
     // One settling re-slice may follow the first measurements, and one more when JetBrains Mono
     // arrives: rows first measured in the fallback face (13 lines of 24 px) re-measure at 16 lines
-    // and take the extent over maxPx. A still viewport then never re-slices again.
-    expect.soft(loaded, 'scrollTop writes of the untouched list').toBeLessThanOrEqual(2);
+    // and take the extent over maxPx. Where `wrapLines` under-counts a row by a line (Firefox and
+    // WebKit, with the 24 px disclosure slot of #369 narrowing the line), the rows that re-slice
+    // mounts measure taller once more and settle it with a third. A still viewport then never
+    // re-slices again.
+    expect.soft(loaded, 'scrollTop writes of the untouched list').toBeLessThanOrEqual(3);
     expect.soft(later, 'scrollTop writes 2 s later').toBe(loaded);
     // 2. After scrollToOrd, at rest: neither the slice nor the writes change for 2 s.
     await openBench(page, config);

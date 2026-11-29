@@ -30,6 +30,8 @@ export interface BenchConfig {
   readonly errors?: 'synth' | 'band' | 'bands';
   /** The minimap column at first (default true). */
   readonly minimap?: boolean;
+  /** `log-json` (#369): JSON, logfmt and plain lines in turn. */
+  readonly page?: 'log-json';
 }
 
 export const MAX_ENTRIES = 1_000_000;

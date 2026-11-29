@@ -3,6 +3,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOG_LEVELS } from '../data/logFrame';
+import { jsonLine } from '../dev/logJsonLines';
 import { createSynthLogApi } from '../dev/logSynth';
 import { TimeZoneContext } from '../state/timeZone';
 import { size } from '../styles/tokens';
@@ -291,5 +292,37 @@ describe('unit:log-minimap (LogStream)', () => {
     await settle(filtered);
     expect(filtered.scrollTop).toBe(110 * ROW);
     expect(box().dataset['top']).toBe('110');
+  });
+
+  it('MS13 with a line tree open the minimap, its box and Next error still work (#369)', async () => {
+    const synth = createSynthLogApi({
+      total: 3_000,
+      lineOf: jsonLine,
+      levelOf: (i) => (i === 1_500 ? ERROR : INFO),
+    });
+    const pager = new LogPager(synth, input);
+    await pager.start();
+    for (let i = 1; i < 3; i += 1) await pager.loadTail();
+    mount(pager);
+    await ready();
+    // Row 0 is JSON: open its tree (taller than a row), then step to the error.
+    const disclosure = document.querySelector<HTMLElement>(
+      '[data-log-row][data-ord="0"] [data-log-disclosure]',
+    );
+    expect(disclosure).not.toBeNull();
+    if (disclosure !== null) fireEvent.click(disclosure);
+    await waitFor(() => {
+      expect(document.querySelector('[data-log-row][data-ord="0"] [role="tree"]')).not.toBeNull();
+    });
+    expect(box().dataset['n']).toBe('3000');
+    const next = screen.getByRole('button', { name: 'Next error' });
+    next.focus();
+    fireEvent.click(next);
+    await settle();
+    await waitFor(() => {
+      expect(box().dataset['top']).toBe('1499');
+    });
+    expect(live()).toMatch(/^Error 1 of 1 loaded lines, /);
+    expect(document.activeElement).toBe(next);
   });
 });

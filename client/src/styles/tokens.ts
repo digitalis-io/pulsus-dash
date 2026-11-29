@@ -243,6 +243,8 @@ export const size = {
   "log-sentinel": 40,
   "log-stream": 560,
   "log-tag": 16,
+  "log-tree-indent": 16,
+  "log-tree-row": 20,
   "page-padding": 20,
   "page-padding-top": 12,
   "sidebar-collapsed": 56,

@@ -13,6 +13,7 @@ import {
   useImperativeHandle,
   useLayoutEffect,
   useRef,
+  useSyncExternalStore,
   type JSX,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -23,8 +24,11 @@ import { t } from '../i18n/t';
 import type { InspectorTarget, Selection } from '../inspector/types';
 import { cx } from '../kit/cx';
 import { size } from '../styles/tokens';
-import { LogRowContent, logRowMatch, logTarget, selectingIn, tailSentinel } from './logRow';
+import { expandOf } from './expand';
+import type { LogRow } from './logBuffer';
+import { logRowMatch, logTarget, selectingIn, tailSentinel } from './logRow';
 import type { LogPager, LogPagerState } from './logPager';
+import { RowBody, rowArrowKey, treeExtraPx } from './LogTree';
 import type { LineFilterView } from './useLineFilter';
 import styles from './LogStream.module.css';
 
@@ -43,6 +47,18 @@ const NO_ORDS: readonly number[] = [];
 export interface FilteredLogListHandle {
   /** Aligns match `i` (clamped to the listed matches) to the top (T26-003). */
   scrollToIndex(i: number): void;
+}
+
+/** The index of `ord` among the first `n` of the ascending `ords`, else null. */
+function indexOfOrd(ords: readonly number[], n: number, ord: number): number | null {
+  let lo = 0;
+  let hi = n;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if ((ords[mid] ?? 0) < ord) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo < n && ords[lo] === ord ? lo : null;
 }
 
 export interface FilteredLogListProps {
@@ -145,12 +161,18 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
   /** The footer is the row after the last match. */
   const count = shown + 1;
 
+  /** The pager's open rows (T26-007), shared with the unfiltered list. */
+  const expand = expandOf(pager);
+  useSyncExternalStore(expand.subscribe, expand.getVersion);
   const estimateSize = useCallback(
     (i: number): number => {
       if (i >= shown) return SENTINEL_PX;
-      return wrap ? ROW_PX * buffer.wrapLinesAt(ords[i] ?? 0, perLine) : ROW_PX;
+      const o = ords[i] ?? 0;
+      // An open unwrapped row is exactly its tree's height, never measured (T26-007).
+      const tree = expand.isOpen(o) ? treeExtraPx(expand, pager, buffer.rowAt(o)) : 0;
+      return (wrap ? ROW_PX * buffer.wrapLinesAt(o, perLine) : ROW_PX) + tree;
     },
-    [shown, wrap, buffer, ords, perLine],
+    [shown, wrap, buffer, ords, perLine, expand, pager],
   );
   const getItemKey = useCallback(
     (i: number): number | string => (i >= shown ? 'footer' : (ords[i] ?? i)),
@@ -201,6 +223,27 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
     onShown?.(shown);
   }, [shown, onShown]);
 
+  // A row opened or closed: its new height, set without wrap, measured with wrap when mounted.
+  const onTreeChange = useRef<(changed: readonly number[]) => void>(() => undefined);
+  useLayoutEffect(() => {
+    onTreeChange.current = (changed) => {
+      for (const ord of changed) {
+        const i = indexOfOrd(ords, shown, ord);
+        if (i === null) continue;
+        const mounted = listRef.current?.querySelector(`[data-log-row][data-ord="${String(ord)}"]`);
+        if (wrap && mounted != null) continue;
+        virtualizer.resizeItem(i, estimateSize(i));
+      }
+    };
+  });
+  useLayoutEffect(
+    () =>
+      expand.subscribe((changed) => {
+        onTreeChange.current(changed);
+      }),
+    [expand],
+  );
+
   // A new text starts at the top.
   const textSeen = useRef(text);
   useLayoutEffect(() => {
@@ -218,7 +261,13 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
     for (const el of list.children) {
       if (!(el instanceof HTMLElement)) continue;
       const it = byIndex.get(Number(el.dataset['index']));
-      if (it !== undefined) el.style.transform = `translateY(${String(it.start)}px)`;
+      if (it === undefined) continue;
+      el.style.transform = `translateY(${String(it.start)}px)`;
+      // An open unwrapped row's exact height (T26-007).
+      if (el.dataset['logRow'] !== undefined) {
+        const h = !wrap && el.dataset['open'] !== undefined ? `${String(it.size)}px` : '';
+        if (el.style.height !== h) el.style.height = h;
+      }
     }
   });
 
@@ -243,13 +292,11 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
     [virtualizer, wrap, perLine],
   );
 
-  /** ↑/↓ by one mounted match; Enter or Space inspects (T25 §4.2). */
-  const onRowKey = (
-    e: ReactKeyboardEvent<HTMLDivElement>,
-    index: number,
-    target: InspectorTarget,
-  ): void => {
-    if (onInspect === undefined || e.target !== e.currentTarget) return;
+  /** ↑/↓ by one mounted match; → and ← open and close a structured row (T26-008); Enter or Space
+   *  inspects, with an Inspector host (T25 §4.2). */
+  const onRowKey = (e: ReactKeyboardEvent<HTMLDivElement>, index: number, row: LogRow): void => {
+    if (e.target !== e.currentTarget) return;
+    if (rowArrowKey(e, expand, pager, row)) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       const step = e.key === 'ArrowDown' ? 1 : -1;
       e.preventDefault();
@@ -258,16 +305,16 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
         ?.focus();
       return;
     }
-    if (e.key === 'Enter' || e.key === ' ') {
+    if (onInspect !== undefined && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
       e.stopPropagation();
-      onInspect(target, 'keyboard', e.currentTarget);
+      onInspect(logTarget(row), 'keyboard', e.currentTarget);
     }
   };
 
   /** Enter on the scroller focuses the first visible match. */
   const onScrollerKey = (e: ReactKeyboardEvent<HTMLDivElement>): void => {
-    if (onInspect === undefined || e.key !== 'Enter' || e.target !== e.currentTarget) return;
+    if (e.key !== 'Enter' || e.target !== e.currentTarget) return;
     const top = e.currentTarget.getBoundingClientRect().top;
     const rowsNow = [...(listRef.current?.querySelectorAll<HTMLElement>('[data-log-row]') ?? [])];
     const first = rowsNow.find((r) => r.getBoundingClientRect().bottom > top) ?? rowsNow[0];
@@ -306,7 +353,7 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
     }
     const level = LOG_LEVELS[row.level] ?? 'unknown';
     const { match, mute } = logRowMatch(row, selection, loaded);
-    const target = logTarget(row);
+    const open = treeExtraPx(expand, pager, row) > 0;
     return (
       <div
         key={o}
@@ -318,27 +365,37 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
         data-level={level}
         data-selected={match ? '' : undefined}
         data-muted={mute ? '' : undefined}
-        className={cx(styles['row'], onInspect !== undefined && styles['inspectable'])}
+        data-open={open ? '' : undefined}
+        className={cx(
+          styles['row'],
+          open && styles['rowOpen'],
+          onInspect !== undefined && styles['inspectable'],
+        )}
         role="listitem"
         aria-posinset={it.index + 1}
         aria-setsize={complete && !cap.full ? shown : -1}
+        {...{
+          // Rows are focusable whether or not an Inspector host is present (T26-008).
+          tabIndex: -1,
+          onKeyDown: (e: ReactKeyboardEvent<HTMLDivElement>) => {
+            onRowKey(e, it.index, row);
+          },
+          onFocus: () => {
+            focusedIndex.current = it.index;
+          },
+        }}
         {...(onInspect === undefined
           ? {}
           : {
-              tabIndex: -1,
               onClick: (e: ReactMouseEvent<HTMLDivElement>) => {
                 if (selectingIn(e.currentTarget)) return;
-                onInspect(target, 'pointer', e.currentTarget);
-              },
-              onKeyDown: (e: ReactKeyboardEvent<HTMLDivElement>) => {
-                onRowKey(e, it.index, target);
-              },
-              onFocus: () => {
-                focusedIndex.current = it.index;
+                onInspect(logTarget(row), 'pointer', e.currentTarget);
               },
             })}
       >
-        <LogRowContent
+        <RowBody
+          x={expand}
+          pager={pager}
           row={row}
           tz={tz}
           match={match}

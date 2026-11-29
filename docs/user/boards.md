@@ -271,6 +271,9 @@ named "Log lines: `<panel>`", **newest first**:
   **Previous error** and **Next error** above it ([Explore: logs](explore-logs.md#the-log-lines)).
   **Display** › **Minimap** hides or shows it for you on this page; it is on each time the board
   opens.
+- **Expanding a line.** A JSON or logfmt line has a **›** after its level: press it (or **→** on
+  the focused line) to show its fields under it, with values exactly as written; it never opens the
+  Inspector ([Explore: logs](explore-logs.md#the-log-lines)). Open lines are not saved.
 - **Paging.** The lines arrive in pages of 1 000. The next page loads when you scroll within 50
   lines of the end, so a board of log panels loads one page each until you read on. **End of
   results** marks the last line. When lines loaded again differ from the first time, the list says
