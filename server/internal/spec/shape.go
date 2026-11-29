@@ -59,6 +59,9 @@ var (
 
 	gridShape  = []field{{"x", true, tInt}, {"y", true, tInt}, {"w", true, tInt}, {"h", true, tInt}}
 	queryShape = []field{{"lang", true, tString}, {"text", true, tString}}
+	// Board spec v15 (#204): one query of a multi-query panel, with its own legend name template.
+	queryRefShape = []field{{"ref", true, tString}, {"lang", true, tString}, {"text", true, tString},
+		{"legendFormat", false, tString}}
 	// Board spec v2 (#64 Part B §3.1): thresholds and legend are optional members of vis.
 	stepShape       = []field{{"value", true, tNumber}, {"state", true, tString}, {"label", true, tString}}
 	thresholdsShape = []field{{"direction", true, tString},
@@ -101,7 +104,9 @@ var (
 		{"view", false, valueType{kind: kObject, shape: viewShape, nullable: true}},
 		// Board spec v12 (#298): a Logs panel's display; rowLabels is an array of label names.
 		{"wrap", false, tBool}, {"order", false, tString},
-		{"rowLabels", false, valueType{kind: kArray, elem: &tString}}, {"level", false, tString}}
+		{"rowLabels", false, valueType{kind: kArray, elem: &tString}}, {"level", false, tString},
+		// Board spec v14 (#292): a stat's query type.
+		{"queryType", false, tString}}
 	// The geomap's object keys (board spec v7, T24 §5.15; the client's OPTION_OBJECT_MEMBERS):
 	// typed members, required or optional; which members a location mode allows is the rules pass's.
 	locationShape = []field{{"mode", true, tString}, {"lat", false, tString}, {"lon", false, tString},
@@ -115,7 +120,7 @@ var (
 		"line":      {},
 		"bars":      {},
 		"heatmap":   {},
-		"stat":      {"reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "colourMode", "textMode", "graphMode"},
+		"stat":      {"reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "colourMode", "textMode", "graphMode", "queryType"},
 		"logs":      {"wrap", "order", "rowLabels", "level"},
 		"barchart":  {"reducer", "baselineOffset", "categoryBy", "sort", "orientation", "valueLabels", "min", "max"},
 		"pie":       {"reducer", "categoryBy", "sort", "donut", "labels", "parts"},
@@ -129,6 +134,9 @@ var (
 		// Optional from board spec v5 (#198 Part 1): the rules pass requires it on a data panel and
 		// refuses it on a widget (validate.go).
 		{"query", false, valueType{kind: kObject, shape: queryShape}},
+		// Board spec v15 (#204): the refs A to D of a multi-query panel; the rules pass requires
+		// exactly one of query and queries on a data panel.
+		{"queries", false, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: queryRefShape}}},
 		{"vis", true, valueType{kind: kObject, shape: visShape}}}
 	tPanels      = valueType{kind: kArray, elem: &valueType{kind: kObject, shape: panelShape}}
 	sectionShape = []field{{"id", true, tString}, {"title", true, tString}, {"collapsed", true, tBool}, {"panels", true, tPanels}}

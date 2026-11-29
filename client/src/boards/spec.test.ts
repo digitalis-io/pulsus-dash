@@ -594,7 +594,7 @@ describe('unit:board-spec (TS)', () => {
 
   it('every option key has text', () => {
     const catalogue = new Set<string>(Object.values(messages));
-    expect(OPTION_ORDER).toHaveLength(38);
+    expect(OPTION_ORDER).toHaveLength(39);
     // The widget keys (T24 §5.1): content has a byte bound, seconds and date no rule; the geomap's
     // cluster and wheelZoom (T24 §5.15) none either.
     const keyOf: Partial<Record<string, string | null>> = {
@@ -1157,6 +1157,86 @@ describe('unit:board-spec-refresh-zone (TS)', () => {
     for (const pointer of ['/refresh', '/timeZone']) {
       expect(saveFieldMessage(spec, { pointer, messageKey: 'board.json.unknownKey' })).toBe(
         'This server does not support a saved refresh or time zone yet',
+      );
+    }
+  });
+});
+
+// unit:board-spec-stat-instant (#292; T22-020, T11-016): the stat-instant version.
+describe('unit:board-spec-stat-instant (TS)', () => {
+  it("the v14 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v14-stat-instant.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (board_test.go v14CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      'c6a79ca90974628c1ac8893dc90d68e93891ef7ea215615047cf7a8d6b4bb843',
+    );
+    expect(x.panels[0]?.vis.options?.queryType).toBe('instant');
+  });
+
+  it('query type rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('stat-query-type'));
+    expect(rows.map((c) => c.name)).toEqual([
+      'stat-query-type',
+      'stat-query-type-type',
+      'stat-query-type-line',
+    ]);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+  });
+
+  it('the save text: an old server refuses the query type', () => {
+    const spec = fixture('v14-stat-instant.json') as BoardSpec;
+    expect(
+      saveFieldMessage(spec, {
+        pointer: '/panels/0/vis/options/queryType',
+        messageKey: 'board.json.unknownKey',
+      }),
+    ).toBe('This server does not support instant stat panels yet');
+  });
+});
+
+// unit:board-spec-queries (#204; SRF-030, T11-016): board spec v15, the multi-query version.
+describe('unit:board-spec-queries (TS)', () => {
+  it("the v15 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v15-queries.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (board_test.go v15CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      '97e95359ed379325b5ae16680c51e9e711edfaf8d0653f2b65ff3a6b94a366c9',
+    );
+    expect(x.panels[0]).toHaveProperty('queries');
+    expect(x.panels[0]).not.toHaveProperty('query');
+  });
+
+  it('multi-query rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('queries-'));
+    expect(rows).toHaveLength(17);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+  });
+
+  it('the save text: an old server refuses queries', () => {
+    const spec = fixture('v15-queries.json') as BoardSpec;
+    for (const pointer of ['/panels/0/queries', '/sections/0/panels/0/queries']) {
+      expect(saveFieldMessage(spec, { pointer, messageKey: 'board.json.unknownKey' })).toBe(
+        'This server does not support multiple queries yet',
       );
     }
   });

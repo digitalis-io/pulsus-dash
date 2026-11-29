@@ -107,7 +107,7 @@ function mount(
     const run = usePanelRun({
       tenant: 'demo',
       panel: p,
-      text: p.query.text,
+      text: p.query?.text ?? '',
       enabled: true,
       // 600 CSS px: 1 200 points (two per px).
       widthPx: o.widthPx ?? 600,

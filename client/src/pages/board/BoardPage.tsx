@@ -59,6 +59,7 @@ import {
   variablesUnsupported,
 } from '../../boards/fieldMessages';
 import type { LayoutOp } from '../../boards/layout';
+import { sameRunTexts, savedRunTexts, type RunTexts } from '../../boards/panelQueries';
 import { invalidateBoardLists } from '../../boards/queries';
 import { BROWSER_ZONE, checkBoardSpec } from '../../boards/spec';
 import { tagError } from '../../boards/tags';
@@ -472,9 +473,10 @@ function BoardEditor({
   // `seq` counts the runs of the same text: a LogQL stream preview's new pager (plan #67 §3.5).
   // `degraded`: the dialog's Query field failed to load an import, so the edited panel runs
   // without a language if it has none (#147); other panels keep `langFailed`.
+  // `texts`: each ref's run text (#204); a one-query panel has A only.
   const [editRun, setEditRun] = useState<{
     id: string;
-    text: string;
+    texts: RunTexts;
     seq: number;
     degraded: boolean;
   } | null>(null);
@@ -508,12 +510,12 @@ function BoardEditor({
   if (dialogPanel === null) {
     if (editRun !== null) setEditRun(null);
   } else if (editRun?.id !== dialogPanel.id) {
-    setEditRun({ id: dialogPanel.id, text: dialogPanel.query.text, seq: 0, degraded: false });
+    setEditRun({ id: dialogPanel.id, texts: savedRunTexts(dialogPanel), seq: 0, degraded: false });
   }
-  const runEdited = (text: string): void => {
+  const runEdited = (texts: RunTexts): void => {
     if (editRun === null) return;
-    if (text !== editRun.text) {
-      setEditRun({ ...editRun, text });
+    if (!sameRunTexts(texts, editRun.texts)) {
+      setEditRun({ ...editRun, texts });
       return;
     }
     // The same text again: abort the run in flight, first fetch included, and run it again.
@@ -615,7 +617,7 @@ function BoardEditor({
   const originKey = useCallback(
     (id: string | null): string | null => {
       const p = allPanels(draft).find((x) => x.panel.id === id)?.panel;
-      return p === undefined ? null : JSON.stringify([p.query, p.vis]);
+      return p === undefined ? null : JSON.stringify([p.query, p.queries, p.vis]);
     },
     [draft],
   );
@@ -635,7 +637,7 @@ function BoardEditor({
     onDuplicate,
     onRemove,
     ...(editRun?.id === p.id
-      ? { runText: editRun.text, runSeq: editRun.seq, runDegraded: editRun.degraded }
+      ? { runTexts: editRun.texts, runSeq: editRun.seq, runDegraded: editRun.degraded }
       : {}),
   });
 
@@ -882,7 +884,7 @@ function BoardEditor({
             fields={s.save.status === 'invalid' ? s.save.fields : []}
             readOnly={busy}
             statusText={statusText}
-            runText={editRun?.id === dialogPanel.id ? editRun.text : dialogPanel.query.text}
+            runTexts={editRun?.id === dialogPanel.id ? editRun.texts : savedRunTexts(dialogPanel)}
             runSeq={editRun?.id === selected.panel.id ? editRun.seq : 0}
             runDegraded={editRun?.id === selected.panel.id ? editRun.degraded : false}
             onDegraded={onDegraded}

@@ -15,13 +15,17 @@ export interface PanelInput {
   vis?: { kind: string; options?: Record<string, unknown> } & Record<string, unknown>;
   /** The query language; absent = `promql`. */
   lang?: 'promql' | 'logql';
+  /** A multi-query panel's refs (board spec v15, #204): sent instead of `text`'s query. */
+  queries?: readonly { ref: string; lang: string; text: string; legendFormat?: string }[];
 }
 
 export const panelSpec = (p: PanelInput) => ({
   id: p.id,
   title: p.title,
   grid: { x: p.grid[0], y: p.grid[1], w: p.grid[2], h: p.grid[3] },
-  query: { lang: p.lang ?? 'promql', text: p.text },
+  ...(p.queries === undefined
+    ? { query: { lang: p.lang ?? 'promql', text: p.text } }
+    : { queries: p.queries }),
   vis: p.vis ?? { kind: 'auto' },
 });
 

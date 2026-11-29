@@ -175,6 +175,40 @@ describe('panel runs', () => {
     });
   });
 
+  // unit:stat-instant (#292): an instant stat sends one instant query at the window's end per run
+  // and refresh, shows its value with no sparkline; the range mode is unchanged.
+  it('instant stat: one instant query per refresh, no sparkline', async () => {
+    const t = openBoard([
+      {
+        ...panel('p-1', 'Free', 'node_memory_free_bytes', 'stat'),
+        vis: { kind: 'stat', options: { queryType: 'instant' } },
+      },
+    ]);
+    await ready('Free');
+    show('Free');
+    await waitFor(() => {
+      expect(t.instant).toHaveBeenCalledTimes(1);
+    });
+    expect(t.instant.mock.calls[0]?.[1]).toMatchObject({
+      query: 'node_memory_free_bytes',
+      atMs: T13,
+    });
+    expect(t.range).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(panelOf('Free')).toHaveAttribute('data-panel-vis', 'stat');
+    });
+    await waitFor(() => {
+      const f = frameOf(t, 'Free');
+      const spec = f?.last('setSpec')?.[0];
+      expect(spec).toMatchObject({ kind: 'stat', graphMode: 'none' });
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh now' }));
+    await waitFor(() => {
+      expect(t.instant).toHaveBeenCalledTimes(2);
+    });
+    expect(t.range).not.toHaveBeenCalled();
+  });
+
   it('states without a request', async () => {
     const t = openBoard([
       panel('p-1', 'Empty', ''),

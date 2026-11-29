@@ -1,12 +1,13 @@
 /**
- * Board spec v13 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
+ * Board spec v15 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
  * Part 1 §3.2–3.4, v4 by plan #215 §3.7: tags, accepted and kept; v5 by plan #198 Part 1 §4.1:
  * widgets, query optional, text and clock; v6 by plan #216 Part 1 §4.1: the board list; v7 by plan
  * #234 Part 1 §3.3: the geomap; v8, the units version, by #290 §3.1: `vis.unit`; v9, the variables
  * version, by #289; v10, the legend-name version, by #204: `vis.legendFormat`; v11, the
  * legend-list version, by #295: the list legend; v12, the log-display version, by #298: a Logs
- * panel's options; v13, the refresh-zone version, by #294: `refresh`, `timeZone`): the server's
- * validator
+ * panel's options; v13, the refresh-zone version, by #294: `refresh`, `timeZone`; v14, the stat-instant version,
+ * by #292: a stat's `options.queryType`; v15, the multi-query version, by #204: `queries` A–D): the
+ * server's validator
  * (`server/internal/spec/shape.go`, `validate.go`) ported to parsed JSON, canonical JSON and panel
  * ids. The two are held together by the shared fixtures `api/fixtures/board-spec/`.
  *
@@ -14,6 +15,7 @@
  * a duplicate key, and an integer written as `1e2` or `6.0` (the server rejects those; the client
  * only ever sends `JSON.stringify` output).
  */
+import { MAX_PANEL_QUERIES, QUERY_REFS } from './panelQueries';
 import { checkVariables } from './variablesSpec';
 import type {
   BoardSpec,
@@ -103,6 +105,10 @@ export const MIN_THRESHOLD_ABS = 1e-9;
 export const MAX_THRESHOLD_ABS = 1e15;
 
 const QUERY_LANGS: readonly string[] = ['promql', 'logql'];
+/** A multi-query panel's ref languages (board spec v15, the Go `refLangs`). */
+const REF_LANGS: readonly string[] = ['promql', 'logql', 'expression'];
+/** Two or more refs are `queries`; one is `query` (the Go `minPanelQueries`). */
+const MIN_PANEL_QUERIES = 2;
 const VIS_KINDS: readonly string[] = [
   'auto',
   'line',
@@ -224,6 +230,16 @@ const panelShape = [
   req('grid', obj(gridShape)),
   // Optional from board spec v5: the rules pass requires it on a data panel (plan #198 Part 1).
   opt('query', obj([req('lang', tString), req('text', tString)])),
+  // Board spec v15 (#204): a multi-query panel's refs; the rules pass requires one of the two.
+  opt('queries', {
+    kind: 'array',
+    elem: obj([
+      req('ref', tString),
+      req('lang', tString),
+      req('text', tString),
+      opt('legendFormat', tString),
+    ]),
+  }),
   req('vis', obj(visShape)),
 ];
 const tPanels: ValueType = { kind: 'array', elem: obj(panelShape) };
@@ -452,16 +468,18 @@ function checkRules(c: Collector, b: BoardSpec): void {
       // Board spec v5 (T24-003): a widget has no query, a data panel needs one; a panel of an
       // invalid kind reports only its kind. `p` is unvalidated JSON here: the union does not hold.
       const q: { lang: string; text: string } | undefined = p.query;
+      const qs:
+        readonly { ref: string; lang: string; text: string; legendFormat?: string }[] | undefined =
+        p.queries;
       const widget = isWidgetKind(p.vis.kind);
       if (q !== undefined && widget) c.add(`${pp}/query`, 'board.panel.query.forbidden');
-      else if (q === undefined && VIS_KINDS.includes(p.vis.kind) && !widget) {
+      else if (q === undefined && qs === undefined && VIS_KINDS.includes(p.vis.kind) && !widget) {
         c.add(`${pp}/query`, 'board.panel.query.required');
       } else if (q !== undefined) {
         str(`${pp}/query/lang`, q.lang, oneOf(QUERY_LANGS, 'board.query.lang.invalid'));
-        str(`${pp}/query/text`, q.text, (s) =>
-          utf8Bytes(s) > MAX_QUERY_BYTES ? 'board.query.text.tooLong' : null,
-        );
+        str(`${pp}/query/text`, q.text, queryText);
       }
+      if (qs !== undefined) queries(pp, qs, widget, q !== undefined, p.vis.kind);
       str(`${pp}/vis/kind`, p.vis.kind, oneOf(VIS_KINDS, 'board.vis.kind.invalid'));
       vis(`${pp}/vis`, p.vis);
     });
@@ -484,6 +502,61 @@ function checkRules(c: Collector, b: BoardSpec): void {
       if (list)
         str(`${pointer}/value`, l.value, oneOf(LEGEND_VALUES, 'board.legend.value.invalid'));
       else c.add(`${pointer}/value`, 'board.json.unknownKey');
+    }
+  };
+  const queryText = (s: string): string | null =>
+    utf8Bytes(s) > MAX_QUERY_BYTES ? 'board.query.text.tooLong' : null;
+  // A multi-query panel's refs (`validate.go` `queries`, board spec v15, #204), after query: none
+  // on a widget, not beside query (each only that); 2 to 4, none on logs; per ref its ref, language
+  // (one data language), text and legend name; then at least one data ref.
+  const queries = (
+    pp: string,
+    qs: readonly { ref: string; lang: string; text: string; legendFormat?: string }[],
+    widget: boolean,
+    single: boolean,
+    kind: string,
+  ): void => {
+    const qp = `${pp}/queries`;
+    if (widget) {
+      c.add(qp, 'board.panel.query.forbidden');
+      return;
+    }
+    if (single) {
+      c.add(qp, 'board.panel.queries.conflict');
+      return;
+    }
+    if (qs.length < MIN_PANEL_QUERIES || qs.length > MAX_PANEL_QUERIES) {
+      c.add(qp, 'board.queries.count');
+    }
+    if (kind === 'logs') c.add(qp, 'board.queries.kind');
+    const seen: string[] = [];
+    let first: string | null = null;
+    qs.forEach((x, i) => {
+      const ip = `${qp}/${String(i)}`;
+      str(`${ip}/ref`, x.ref, (s) => {
+        if (!(QUERY_REFS as readonly string[]).includes(s)) return 'board.queries.ref.invalid';
+        if (seen.includes(s)) return 'board.queries.ref.duplicate';
+        seen.push(s);
+        return null;
+      });
+      str(`${ip}/lang`, x.lang, (s) => {
+        if (!REF_LANGS.includes(s)) return 'board.query.lang.invalid';
+        if (s === 'expression') return null;
+        if (first === null) {
+          first = s;
+          return null;
+        }
+        return s === first ? null : 'board.queries.lang.mixed';
+      });
+      str(`${ip}/text`, x.text, queryText);
+      if (x.legendFormat !== undefined) {
+        str(`${ip}/legendFormat`, x.legendFormat, (s) =>
+          isLegendFormat(s) ? null : 'board.legendFormat.invalid',
+        );
+      }
+    });
+    if (qs.length > 0 && qs.every((x) => x.lang === 'expression')) {
+      c.add(qp, 'board.queries.expression.only');
     }
   };
   // Thresholds and legend (`validate.go` `vis`), after vis.kind; every step is checked, even past 8.
@@ -604,6 +677,8 @@ function checkRules(c: Collector, b: BoardSpec): void {
       if (!ok) c.add(`${pointer}/rowLabels`, invalid('rowLabels'));
     }
     enumOf('level', o.level, OPTION_VALUES.level);
+    // A stat's query type (board spec v14, #292).
+    enumOf('queryType', o.queryType, OPTION_VALUES.queryType);
   };
   // The text and clock options (`validate.go` `widgetOptions`, board spec v5): zone existence is
   // the server's only; mode takes the kind's values (text, or the board list's by v6).

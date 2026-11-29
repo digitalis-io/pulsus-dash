@@ -30,50 +30,57 @@ function covers(i: ReadoutInput, x: number, y: number): boolean {
 }
 
 describe('placeReadout', () => {
-  it('sits right of the panel, centred on the cursor', () => {
+  // The fixture's plot is the panel inset by 40 px left and top, 10 px right and 30 px bottom.
+  it('sits above the plot, on the cursor, when the cursor is in its upper half', () => {
     const i = input({ x: 100, y: 200, width: 400, height: 300 });
     const p = placeReadout(i);
-    expect(p).toEqual({ side: 'right', x: 508, y: 300 });
+    expect(p).toEqual({ side: 'above', x: 200, y: 240 - GAP - CARD.height });
     expect(covers(i, p.x, p.y)).toBe(false);
   });
 
-  it('flips left when the right has no room', () => {
-    const i = input({ x: 700, y: 200, width: 400, height: 300 });
+  it('sits below the plot when the cursor is near its bottom', () => {
+    const i = input({ x: 100, y: 200, width: 400, height: 300 }, { cursorY: 460 });
     const p = placeReadout(i);
-    expect(p).toEqual({ side: 'left', x: 492, y: 300 });
+    expect(p).toEqual({ side: 'below', x: 200, y: 470 + GAP });
     expect(covers(i, p.x, p.y)).toBe(false);
   });
 
-  it('docks above the plot when neither side has room (a full-width panel)', () => {
-    const i = input({ x: 0, y: 300, width: 1200, height: 400 });
+  it('sits right of the plot, on the cursor, when that is nearest', () => {
+    const i = input({ x: 100, y: 0, width: 400, height: 800 }, { cursorX: 480, cursorY: 400 });
     const p = placeReadout(i);
-    expect(p.side).toBe('above');
-    expect(p.y).toBe(340 - GAP - CARD.height);
-    expect(p.x).toBe(600 - CARD.width / 2);
+    expect(p).toEqual({ side: 'right', x: 490 + GAP, y: 350 });
     expect(covers(i, p.x, p.y)).toBe(false);
   });
 
-  it('docks below the plot when there is no room above either', () => {
-    const i = input({ x: 0, y: 0, width: 1200, height: 400 });
+  it('sits left of the plot when that is nearest', () => {
+    const i = input({ x: 400, y: 0, width: 400, height: 800 }, { cursorX: 450, cursorY: 400 });
     const p = placeReadout(i);
-    expect(p.side).toBe('below');
-    expect(p.y).toBe(370 + GAP);
+    expect(p).toEqual({ side: 'left', x: 440 - GAP - CARD.width, y: 350 });
     expect(covers(i, p.x, p.y)).toBe(false);
   });
 
-  it('clamps vertically to the viewport beside the panel', () => {
-    const top = placeReadout(input({ x: 100, y: 0, width: 400, height: 300 }, { cursorY: 5 }));
-    expect(top.y).toBe(GAP);
-    const bottom = placeReadout(
-      input({ x: 100, y: 500, width: 400, height: 300 }, { cursorY: 795 }),
-    );
-    expect(bottom.y).toBe(VIEW.height - GAP - CARD.height);
+  it('keeps its side until another is clearly nearer', () => {
+    const panel = { x: 100, y: 200, width: 400, height: 300 };
+    expect(placeReadout(input(panel, { side: 'below' })).side).toBe('below');
+    expect(placeReadout(input(panel, { side: 'below', cursorY: 260 })).side).toBe('above');
   });
 
-  it('clamps horizontally to the viewport when docked', () => {
+  it('never covers the plot, wherever the cursor is', () => {
+    const panel = { x: 300, y: 200, width: 500, height: 360 };
+    for (let cx = 340; cx <= 790; cx += 50)
+      for (let cy = 240; cy <= 530; cy += 29) {
+        const i = input(panel, { cursorX: cx, cursorY: cy });
+        const p = placeReadout(i);
+        expect(covers(i, p.x, p.y), `${String(cx)},${String(cy)}`).toBe(false);
+      }
+  });
+
+  it('clamps horizontally to the viewport above or below', () => {
     const panel = { x: 0, y: 300, width: 1200, height: 400 };
-    expect(placeReadout(input(panel, { cursorX: 3 })).x).toBe(GAP);
-    expect(placeReadout(input(panel, { cursorX: 1199 })).x).toBe(VIEW.width - GAP - CARD.width);
+    expect(placeReadout(input(panel, { cursorX: 3, cursorY: 345 })).x).toBe(GAP);
+    expect(placeReadout(input(panel, { cursorX: 1199, cursorY: 345 })).x).toBe(
+      VIEW.width - GAP - CARD.width,
+    );
   });
 
   it('keeps the top edge on screen for a card taller than the viewport', () => {

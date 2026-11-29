@@ -32,7 +32,10 @@ func TestE2ETranscripts(t *testing.T) {
 		// The engine's DSF cases (plan #68 D2): a matrix cut after its first series (E5), a slow
 		// answer and a stream that stalls after its first series (E4).
 		"dsf-cut", "dsf-slow", "dsf-stall",
-		"empty", "gauge-range", "histogram",
+		"empty", "gauge-range",
+		// The instant stat (#292): the gauge's instant answer, a copy of the fake's testdata.
+		"gauge",
+		"histogram",
 		// The Inspector set (#192).
 		"inspector-hist-sel", "inspector-hist", "inspector-logs-checkout", "inspector-logs-pivot-prod",
 		"inspector-logs-pivot", "inspector-logs-sel", "inspector-p99", "inspector-two",
@@ -47,7 +50,10 @@ func TestE2ETranscripts(t *testing.T) {
 		"metadata", "metric-names",
 		// The range store's set (#304 §A.4): generated waves.
 		"overscan-slow", "overscan-spike", "overscan-wave",
-		"parse-error-nopos", "parse-error-position", "runtimeinfo",
+		"parse-error-nopos", "parse-error-position",
+		// The multi-query panel set (#204 e2e:board-two-queries): A, B and A / B expanded.
+		"queries-insert", "queries-ratio", "queries-select",
+		"runtimeinfo",
 		"scalar", "slow-final-chromium", "slow-final-firefox", "slow-final-webkit", "slow",
 		"too-broad", "truncated",
 		// The panel units set (#290 §5 E1–E2).
@@ -60,7 +66,7 @@ func TestE2ETranscripts(t *testing.T) {
 	if !slices.Equal(names, want) {
 		t.Errorf("transcripts %v, want %v", names, want)
 	}
-	for _, name := range []string{"runtimeinfo", "histogram", "scalar", "too-broad", "logs-parse-error", "logs-too-broad"} {
+	for _, name := range []string{"runtimeinfo", "histogram", "scalar", "too-broad", "logs-parse-error", "logs-too-broad", "gauge"} {
 		// #nosec G304 -- fixed test paths under the repository.
 		got, err := os.ReadFile(filepath.Join(e2eTranscripts, name+".json"))
 		if err != nil {

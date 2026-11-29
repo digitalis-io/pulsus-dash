@@ -15,6 +15,7 @@ export type IconName =
   | 'clock'
   | 'refresh-cw'
   | 'chevron-down'
+  | 'chevron-up'
   | 'chevron-right'
   | 'chevron-up'
   | 'sliders-horizontal'
@@ -54,6 +55,7 @@ const CLASS: Readonly<Record<IconName, string | undefined>> = {
   clock: styles['clock'],
   'refresh-cw': styles['refreshCw'],
   'chevron-down': styles['chevronDown'],
+  'chevron-up': styles['chevronUp'],
   'chevron-right': styles['chevronRight'],
   'chevron-up': styles['chevronUp'],
   'sliders-horizontal': styles['slidersHorizontal'],
