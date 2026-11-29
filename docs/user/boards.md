@@ -467,8 +467,42 @@ text, State, or Link with a URL template such as `/explore?q=${instance}`) and *
 text and State need thresholds, and say so otherwise.
 
 A server that does not know tables yet refuses the save with "This server does not support table
-panels yet". A **Bar gauge** panel saved by a newer version shows "This chart type isn't available
-in this version yet".
+panels yet". It refuses a bar gauge the same way.
+
+### Bar gauge panels
+
+A **Bar gauge** panel draws one bar per series, all on one scale, with the unfilled part of each
+track showing the headroom to the maximum. It suits many values against one limit: disk usage per
+host, quota per tenant.
+
+- **Scale.** Every row shares one scale. It starts at 0 (or at the lowest value, when a value is
+  negative) and ends at 100 % for percent, 1 for a 0–1 ratio, or otherwise a round number just
+  above the largest value or threshold. Min and Max in the panel editor fix either end.
+- **Modes.** **Basic** fills each bar in its threshold state's colour (or its series colour without
+  thresholds). **Gradient** shades each bar through the thresholds' colours along the scale, so a
+  colour always means the same value. **LCD** draws segments; each lit segment takes the colour of
+  its own place on the scale, so a 95 % bar with a failing threshold at 90 turns failing past 90.
+- **Thresholds.** Each threshold is a thin tick across every track. A row that is not OK shows its
+  state's glyph (■ failing, ◉ degraded, ◐ watch) before its value.
+- **Many rows.** Up to 2 000 rows scroll inside the panel with the mouse wheel. Past 2 000, the
+  panel keeps the highest, the lowest and the worst rows, and the meter under the panel says how
+  many it shows. A vertical gauge shows as many columns as fit.
+- **Problems stand out.** With thresholds, a chip above the bars counts the rows by state, for
+  example `■ 3 failing · ◉ 1 degraded`. Choose it to go to the first of the worst rows: it scrolls
+  into view and takes the keyboard focus. **Show issues only** hides the rows that are OK until you
+  leave the board.
+- **Rows act like bars.** Hover a row for its value and the window it was reduced over. Choose a
+  row to select its series on every panel, open the Inspector and set the board filter of its label
+  (choose it again to remove the filter). Drag across rows, or use Shift with the arrow keys, to
+  select several.
+- **Keys.** Tab to the gauge, then use ↑ and ↓, Home and End to move between rows (the gauge
+  scrolls with you), Enter to choose one and Shift+T for the table view.
+- **Table view.** Shift+T or the panel menu's **Show as table** lists every row with its name,
+  value, the scale's min and max, its state and whether it is drawn; **Export CSV** saves them.
+
+In the panel editor, the Bar gauge card has **Mode**, **Orientation**, **Sort** (including **Worst
+first**: failing rows, then degraded, then watch, each by value), **Min**, **Max** and **Track**
+(show the headroom).
 
 ### Event markers
 
