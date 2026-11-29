@@ -61,7 +61,10 @@ fn a_changed_font_fails_the_check_naming_it() {
     assert!(std::fs::write(&font, &bytes).is_ok());
     let (code, err) = xtask(&["gen-msdf", "--check"], &root);
     assert_eq!(code, 1, "{err}");
-    assert!(err.contains("jetbrains-mono-latin-wght-normal.woff2"), "{err}");
+    assert!(
+        err.contains("jetbrains-mono-latin-wght-normal.woff2"),
+        "{err}"
+    );
     assert!(!err.contains("inter-latin-wght-normal.woff2"), "{err}");
 }
 

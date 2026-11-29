@@ -13,10 +13,11 @@ fn markup_is_literal_text() {
 
 #[test]
 fn a_tag_shapes_as_its_characters() {
-    let mut f = match native::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")) {
-        Ok(f) => f,
-        Err(e) => panic!("{e}"),
-    };
+    let mut f =
+        match native::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")) {
+            Ok(f) => f,
+            Err(e) => panic!("{e}"),
+        };
     let s = "<script>";
     let run = f.shape(&sanitise(s), Family::Mono, 11.0);
     assert_eq!(run.glyphs.len(), s.chars().count(), "{run:?}");

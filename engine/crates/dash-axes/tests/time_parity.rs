@@ -36,11 +36,25 @@ fn time_ticks_match_ts() {
         );
         let want = r["ticks"].as_array().cloned().unwrap_or_default();
         let zone = r["zone"].as_str().unwrap_or_default();
-        assert_eq!(got.len(), want.len(), "row {i} ({zone}): {got:?} vs {want:?}");
+        assert_eq!(
+            got.len(),
+            want.len(),
+            "row {i} ({zone}): {got:?} vs {want:?}"
+        );
         for (g, w) in got.iter().zip(&want) {
-            assert!(fixture::same(g.ms, fixture::num(&w["ms"])), "row {i}: ms {g:?} vs {w}");
-            assert!(fixture::same(g.x, fixture::num(&w["x"])), "row {i}: x {g:?} vs {w}");
-            assert_eq!(Some(g.label.as_str()), w["label"].as_str(), "row {i} ({zone})");
+            assert!(
+                fixture::same(g.ms, fixture::num(&w["ms"])),
+                "row {i}: ms {g:?} vs {w}"
+            );
+            assert!(
+                fixture::same(g.x, fixture::num(&w["x"])),
+                "row {i}: x {g:?} vs {w}"
+            );
+            assert_eq!(
+                Some(g.label.as_str()),
+                w["label"].as_str(),
+                "row {i} ({zone})"
+            );
             assert_eq!(Some(g.major), w["major"].as_bool(), "row {i}: major");
             ticks += 1;
         }

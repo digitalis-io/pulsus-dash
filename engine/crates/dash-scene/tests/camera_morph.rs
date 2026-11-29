@@ -12,7 +12,10 @@ use dash_scene::camera::{
 use dash_scene::{PlotRect, Range64, Size64};
 use glam::DVec3;
 
-const CSS: Size64 = Size64 { w: 1000.0, h: 600.0 };
+const CSS: Size64 = Size64 {
+    w: 1000.0,
+    h: 600.0,
+};
 const PLOT: PlotRect = PlotRect {
     x: 0.0,
     y: 0.0,
@@ -31,7 +34,13 @@ fn plot_cam() -> PlotCamera {
     }
 }
 
-fn orbit(yaw: f64, pitch: f64, distance: f64, target: DVec3, projection: Projection) -> OrbitCamera {
+fn orbit(
+    yaw: f64,
+    pitch: f64,
+    distance: f64,
+    target: DVec3,
+    projection: Projection,
+) -> OrbitCamera {
     OrbitCamera {
         plot: plot_cam(),
         yaw: yaw.to_radians(),
@@ -54,7 +63,10 @@ fn cases() -> Vec<(&'static str, OrbitCamera)> {
             orbit(0.0, 0.0, 1.2071, DVec3::new(A / 2.0, 0.5, 0.0), persp),
         ),
         ("C2", orbit(-30.0, 20.0, 2.0, centre, persp)),
-        ("C3", orbit(-30.0, 20.0, 0.25, DVec3::new(0.4, 0.7, 0.5), persp)),
+        (
+            "C3",
+            orbit(-30.0, 20.0, 0.25, DVec3::new(0.4, 0.7, 0.5), persp),
+        ),
         (
             "C4",
             orbit(
@@ -97,10 +109,15 @@ fn bits(c: &Camera) -> Vec<u64> {
         .collect()
 }
 
+/// Each corner's CSS px where it is on the canvas, else None: behind the eye, or off the canvas (a
+/// corner next to the eye plane of C3, inside the box, maps arbitrarily far and fast).
 fn px(c: &Camera) -> Vec<Option<glam::DVec2>> {
     corners()
         .into_iter()
-        .map(|p| world_to_css(c, CSS, &PLOT, p))
+        .map(|p| {
+            world_to_css(c, CSS, &PLOT, p)
+                .filter(|q| (0.0..=CSS.w).contains(&q.x) && (0.0..=CSS.h).contains(&q.y))
+        })
         .collect()
 }
 
@@ -129,7 +146,7 @@ fn morph_ends_are_bit_equal() {
             bits(&Camera::Orbit3D(to)),
             "{name}: t = 1"
         );
-        // Every corner of the box is in front of the 2D view and of the default pose.
+        // Every corner of the box is on the canvas of the 2D view.
         assert!(px(&flat).iter().all(Option::is_some), "{name}: 2D corners");
     }
 }
@@ -159,9 +176,10 @@ fn morph_path_is_steady() {
             let path: f64 = steps.iter().sum();
             let limit = 3.0 * path / STEPS as f64 + 0.5;
             let worst = steps.iter().copied().fold(0.0, f64::max);
+            let at = steps.iter().position(|s| *s == worst);
             assert!(
                 worst <= limit,
-                "{name}: corner {c} moves {worst} px in one step (limit {limit}, path {path})"
+                "{name}: corner {c} moves {worst} px in one step {at:?} (limit {limit}, path {path})"
             );
         }
     }
@@ -170,10 +188,20 @@ fn morph_path_is_steady() {
 #[test]
 fn default_pose_fits_the_box() {
     let o = OrbitCamera::default_pose(plot_cam(), A, 1.0);
-    assert!((o.yaw - (-30f64).to_radians()).abs() < 1e-12, "yaw {}", o.yaw);
-    assert!((o.pitch - 20f64.to_radians()).abs() < 1e-12, "pitch {}", o.pitch);
+    assert!(
+        (o.yaw - (-30f64).to_radians()).abs() < 1e-12,
+        "yaw {}",
+        o.yaw
+    );
+    assert!(
+        (o.pitch - 20f64.to_radians()).abs() < 1e-12,
+        "pitch {}",
+        o.pitch
+    );
     assert_eq!(o.target, DVec3::new(A / 2.0, 0.5, 0.5));
-    assert!(matches!(o.projection, Projection::Perspective { fov_y } if (fov_y - 45f64.to_radians()).abs() < 1e-12));
+    assert!(
+        matches!(o.projection, Projection::Perspective { fov_y } if (fov_y - 45f64.to_radians()).abs() < 1e-12)
+    );
     for p in px(&Camera::Orbit3D(o)) {
         let p = p.unwrap_or(glam::DVec2::splat(f64::NAN));
         assert!(

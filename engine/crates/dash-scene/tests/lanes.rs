@@ -28,7 +28,7 @@ fn chunk() -> dash_wire::Chunk {
             .wrapping_add(1_442_695_040_888_963_407);
         let phase = (state >> 33) as f64 / f64::from(u32::MAX >> 1);
         let vs: Vec<f64> = (0..60)
-            .map(|k| 50.0 + 40.0 * (f64::from(k) / 9.0 + phase * 6.283).sin())
+            .map(|k| 50.0 + 40.0 * (f64::from(k) / 9.0 + phase * std::f64::consts::TAU).sin())
             .collect();
         let meta = SeriesMeta {
             key_hash: 0x6900_0000_0000_0000 | s,

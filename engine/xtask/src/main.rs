@@ -5,7 +5,8 @@
 //! - `gen-layout [--check] [--root <engine dir>]`: `client/src/engine/wasm/layout.gen.ts`;
 //! - `build-wasm [--st] [--probe] [--out DIR]`: the threaded engine (`xtask::wasm`); `--st` the
 //!   single-thread engine (plan #68 C2d2); `--probe` the probe build's engine (plan #68 C2a1);
-//! - `gen-msdf [--check] [--root <engine dir>]`: the latin MSDF atlases (#69 Part 1, `xtask::msdf`).
+//! - `gen-msdf [--check] [--root <engine dir>]`: the latin MSDF atlases (#69 Part 1, `xtask::msdf`);
+//! - `gen-fallback --src DIR`: the Noto fallback faces from their OFL sources (`xtask::fallback`).
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -77,6 +78,22 @@ fn gen_msdf(root: &std::path::Path, check: bool) -> ExitCode {
     }
 }
 
+fn gen_fallback(root: &std::path::Path, src: Option<PathBuf>) -> ExitCode {
+    let Some(src) = src else {
+        eprintln!(
+            "error[gen-fallback] --src DIR (the OFL sources of fonts/SOURCES.md) is required"
+        );
+        return ExitCode::from(2);
+    };
+    match xtask::fallback::run(root, &src) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error[gen-fallback] {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let value = |name: &str| {
@@ -91,6 +108,7 @@ fn main() -> ExitCode {
         Some("spec-lint") => spec_lint(&root),
         Some("gen-layout") => gen_layout(&root, args.iter().any(|a| a == "--check")),
         Some("gen-msdf") => gen_msdf(&root, args.iter().any(|a| a == "--check")),
+        Some("gen-fallback") => gen_fallback(&root, value("--src")),
         Some("build-wasm") => build_wasm(
             &root,
             value("--out"),
@@ -99,7 +117,7 @@ fn main() -> ExitCode {
         ),
         _ => {
             eprintln!(
-                "usage: cargo xtask spec-lint | gen-layout [--check] | gen-msdf [--check] | build-wasm [--st] [--probe] [--out DIR] [--root <engine dir>]"
+                "usage: cargo xtask spec-lint | gen-layout [--check] | gen-msdf [--check] | gen-fallback --src DIR | build-wasm [--st] [--probe] [--out DIR] [--root <engine dir>]"
             );
             ExitCode::from(2)
         }

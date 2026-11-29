@@ -43,7 +43,10 @@ fn time_labels_never_overlap_or_leave_the_plot() {
         let mut right = f64::NEG_INFINITY;
         for t in &ticks {
             let w = measure(&t.label);
-            assert!(t.x - w / 2.0 >= 0.0 && t.x + w / 2.0 <= width, "axis {k}: {t:?} outside {width}");
+            assert!(
+                t.x - w / 2.0 >= 0.0 && t.x + w / 2.0 <= width,
+                "axis {k}: {t:?} outside {width}"
+            );
             assert!(t.x - w / 2.0 - right >= 8.0, "axis {k}: {t:?} overlaps");
             right = t.x + w / 2.0;
         }
@@ -63,7 +66,11 @@ fn held_value_labels_stay_in_their_band_or_the_plot() {
         let ticks: Vec<f64> = (0..6).map(|i| f64::from(i) * scale).collect();
         let unit = &units[k % units.len()];
         let labels = held_labels(&ticks, unit, band, room);
-        assert_eq!(labels.len(), ticks.len(), "axis {k}: one label per tick (gridlines kept)");
+        assert_eq!(
+            labels.len(),
+            ticks.len(),
+            "axis {k}: one label per tick (gridlines kept)"
+        );
         for l in &labels {
             let w = measure(&l.text);
             if l.chip {
@@ -79,8 +86,14 @@ fn held_value_labels_stay_in_their_band_or_the_plot() {
 fn too_narrow_draws_no_label() {
     let labels = held_labels(&[0.0, 1e9, 2e9], &Unit::bytes(), 0.0, 4.0);
     assert_eq!(labels.len(), 3, "the gridlines stay");
-    assert!(labels.iter().all(|l| l.text.is_empty() && !l.chip), "{labels:?}");
+    assert!(
+        labels.iter().all(|l| l.text.is_empty() && !l.chip),
+        "{labels:?}"
+    );
     // A wide enough band draws every label.
     let wide = held_labels(&[0.0, 1e9, 2e9], &Unit::bytes(), 200.0, 1000.0);
-    assert!(wide.iter().all(|l| !l.text.is_empty() && !l.chip), "{wide:?}");
+    assert!(
+        wide.iter().all(|l| !l.text.is_empty() && !l.chip),
+        "{wide:?}"
+    );
 }

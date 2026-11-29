@@ -88,7 +88,11 @@ fn golden_3d_occlusion() {
     let (front, at) = ok(render_occlusion(&t1, Pose::Default), "C2");
     assert_eq!(px(&front, at), [255, 0, 0], "lane 0 (red) in front at C2");
     let (behind, at) = ok(render_occlusion(&t1, Pose::Yaw(150.0)), "yaw +150°");
-    assert_eq!(px(&behind, at), [255, 255, 255], "lane 3 (white) in front from behind");
+    assert_eq!(
+        px(&behind, at),
+        [255, 255, 255],
+        "lane 3 (white) in front from behind"
+    );
 }
 
 #[test]
@@ -99,7 +103,12 @@ fn golden_axes_page() {
         let a = ok(render_axes_page(&t1, theme), "axes-3l1r");
         let b = ok(render_axes_page(&t2, theme), "axes-3l1r");
         assert!(a == b, "axes-3l1r: T1 and T2 differ");
-        baseline(&format!("axes-3l1r-{}", theme_name(theme)), &a, 0.005, &mut failures);
+        baseline(
+            &format!("axes-3l1r-{}", theme_name(theme)),
+            &a,
+            0.005,
+            &mut failures,
+        );
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }

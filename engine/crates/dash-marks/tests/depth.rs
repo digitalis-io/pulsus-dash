@@ -131,8 +131,16 @@ fn off_is_todays_pipeline() {
 fn depth_decides_what_is_in_front() {
     for tier in [Tier::T1, Tier::T2] {
         let front = draw(tier, &list(Some(orbit(-30.0)), DepthMode::Test, true));
-        assert_eq!(centre(&front), [255, 0, 0], "{tier:?}: lane 0 in front at C2");
+        assert_eq!(
+            centre(&front),
+            [255, 0, 0],
+            "{tier:?}: lane 0 in front at C2"
+        );
         let behind = draw(tier, &list(Some(orbit(150.0)), DepthMode::Test, true));
-        assert_eq!(centre(&behind), [255, 255, 255], "{tier:?}: lane 3 in front at +150°");
+        assert_eq!(
+            centre(&behind),
+            [255, 255, 255],
+            "{tier:?}: lane 3 in front at +150°"
+        );
     }
 }

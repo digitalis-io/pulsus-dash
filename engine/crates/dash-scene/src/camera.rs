@@ -47,26 +47,268 @@ pub struct MorphCamera {
 }
 
 impl OrbitCamera {
-    /// The default pose (T27-012): perspective 45°, yaw −30°, pitch 20°, the box centre, the
-    /// distance that fits the box.
+    /// The default pose (T27-012): perspective 45°, yaw −30°, pitch 20°, the box centre, and the
+    /// distance that fits the box's eight corners inside 92 % of the plot.
     pub fn default_pose(plot: PlotCamera, aspect: f64, depth: f64) -> Self {
-        let _ = aspect;
-        Self {
+        let mut o = Self {
             plot,
-            yaw: 0.0,
-            pitch: 0.0,
+            yaw: (-30f64).to_radians(),
+            pitch: 20f64.to_radians(),
             distance: 1.0,
-            target: glam::DVec3::ZERO,
-            projection: Projection::Orthographic { half_height: 0.5 },
+            target: glam::DVec3::new(aspect / 2.0, 0.5, depth / 2.0),
+            projection: Projection::Perspective {
+                fov_y: 45f64.to_radians(),
+            },
             depth,
+        };
+        o.distance = fit_distance(&o, aspect, 0.92);
+        o
+    }
+
+    /// The pose's half-height s at the target: `distance · tan(fov/2)` or `half_height`.
+    pub fn scale(&self) -> f64 {
+        match self.projection {
+            Projection::Perspective { fov_y } => self.distance * (fov_y / 2.0).tan(),
+            Projection::Orthographic { half_height } => half_height,
+        }
+    }
+
+    /// The rotation of the pose: yaw about +y, then pitch about the camera's x.
+    pub fn rotation(&self) -> glam::DQuat {
+        glam::DQuat::from_rotation_y(self.yaw) * glam::DQuat::from_rotation_x(self.pitch)
+    }
+}
+
+/// The smallest distance at which every box corner is inside `margin` of NDC (bisection).
+fn fit_distance(o: &OrbitCamera, aspect: f64, margin: f64) -> f64 {
+    let fits = |d: f64| {
+        let mut c = *o;
+        c.distance = d;
+        let pose = Pose::of(&c);
+        let m = pose_matrix(&pose, aspect, o.depth);
+        box_corners(aspect, o.depth).iter().all(|p| {
+            let q = m * p.extend(1.0);
+            q.w > 1e-9 && (q.x / q.w).abs() <= margin && (q.y / q.w).abs() <= margin
+        })
+    };
+    let (mut lo, mut hi) = (0.01, 1000.0);
+    if !fits(hi) {
+        return hi;
+    }
+    for _ in 0..64 {
+        let mid = 0.5 * (lo + hi);
+        if fits(mid) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    hi
+}
+
+/// The eight corners of the world box.
+fn box_corners(a: f64, depth: f64) -> [glam::DVec3; 8] {
+    let mut out = [glam::DVec3::ZERO; 8];
+    for (i, c) in out.iter_mut().enumerate() {
+        *c = glam::DVec3::new(
+            if i & 1 == 0 { 0.0 } else { a },
+            if i & 2 == 0 { 0.0 } else { 1.0 },
+            if i & 4 == 0 { 0.0 } else { depth },
+        );
+    }
+    out
+}
+
+/// A camera pose (plan §3.2): rotation, centre, half-height at the centre, projection.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Pose {
+    q: glam::DQuat,
+    c: glam::DVec3,
+    s: f64,
+    /// None: orthographic; Some(fov): perspective.
+    fov: Option<f64>,
+}
+
+/// Below this field of view the perspective morph uses its orthographic limit (≤ 0.25 px apart at
+/// 1 000 px for a box one plot height deep).
+const ORTHO_LIMIT: f64 = 1e-3;
+
+impl Pose {
+    fn of(o: &OrbitCamera) -> Self {
+        Self {
+            q: o.rotation(),
+            c: o.target,
+            s: o.scale(),
+            fov: match o.projection {
+                Projection::Perspective { fov_y } => Some(fov_y),
+                Projection::Orthographic { .. } => None,
+            },
+        }
+    }
+
+    /// The 2D endpoint: identity, the plot's centre at z = 0, half-height ½, orthographic.
+    fn flat(a: f64) -> Self {
+        Self {
+            q: glam::DQuat::IDENTITY,
+            c: glam::DVec3::new(a / 2.0, 0.5, 0.0),
+            s: 0.5,
+            fov: None,
+        }
+    }
+
+    /// The morph's pose at eased progress t.
+    fn morph(a: f64, to: &OrbitCamera, t: f64) -> Self {
+        let from = Self::flat(a);
+        let end = Self::of(to);
+        let fov = end.fov.map(|f| t * f).filter(|f| *f >= ORTHO_LIMIT);
+        Self {
+            q: from.q.slerp(end.q, t),
+            c: from.c.lerp(end.c, t),
+            s: from.s.powf(1.0 - t) * end.s.powf(t),
+            fov,
         }
     }
 }
 
+/// World → NDC of the plot's viewport (x, y ∈ [−1, 1], z ∈ [0, 1]) for `pose`; the near and far
+/// planes bound the box.
+fn pose_matrix(p: &Pose, a: f64, depth: f64) -> glam::DMat4 {
+    let r = p.q * glam::DVec3::X;
+    let u = p.q * glam::DVec3::Y;
+    let f = p.q * glam::DVec3::Z;
+    let corners = box_corners(a, depth);
+    match p.fov {
+        None => {
+            // View axes (right, up, forward) about the centre.
+            let view = glam::DMat4::from_cols(
+                glam::DVec4::new(r.x, u.x, f.x, 0.0),
+                glam::DVec4::new(r.y, u.y, f.y, 0.0),
+                glam::DVec4::new(r.z, u.z, f.z, 0.0),
+                glam::DVec4::new(-r.dot(p.c), -u.dot(p.c), -f.dot(p.c), 1.0),
+            );
+            let (mut zn, mut zf) = (f64::INFINITY, f64::NEG_INFINITY);
+            for k in &corners {
+                let z = (*k - p.c).dot(f);
+                zn = zn.min(z);
+                zf = zf.max(z);
+            }
+            let pad = 0.05 * (zf - zn).max(1e-6);
+            let (zn, zf) = (zn - pad, zf + pad);
+            let proj = glam::DMat4::from_cols(
+                glam::DVec4::new(1.0 / (p.s * a), 0.0, 0.0, 0.0),
+                glam::DVec4::new(0.0, 1.0 / p.s, 0.0, 0.0),
+                glam::DVec4::new(0.0, 0.0, 1.0 / (zf - zn), 0.0),
+                glam::DVec4::new(0.0, 0.0, -zn / (zf - zn), 1.0),
+            );
+            proj * view
+        }
+        Some(fov) => {
+            let tan = (fov / 2.0).tan();
+            let eye = p.c - f * (p.s / tan);
+            let view = glam::DMat4::from_cols(
+                glam::DVec4::new(r.x, u.x, f.x, 0.0),
+                glam::DVec4::new(r.y, u.y, f.y, 0.0),
+                glam::DVec4::new(r.z, u.z, f.z, 0.0),
+                glam::DVec4::new(-r.dot(eye), -u.dot(eye), -f.dot(eye), 1.0),
+            );
+            let mut zf = 0.0f64;
+            for k in &corners {
+                zf = zf.max((*k - eye).dot(f));
+            }
+            let zf = zf * 1.05 + 1e-6;
+            let zn = (zf * 1e-4).max(1e-6);
+            let proj = glam::DMat4::from_cols(
+                glam::DVec4::new(1.0 / (tan * a), 0.0, 0.0, 0.0),
+                glam::DVec4::new(0.0, 1.0 / tan, 0.0, 0.0),
+                glam::DVec4::new(0.0, 0.0, zf / (zf - zn), 1.0),
+                glam::DVec4::new(0.0, 0.0, -zn * zf / (zf - zn), 0.0),
+            );
+            proj * view
+        }
+    }
+}
+
+/// (CSS x, CSS y, lane z) → world: x and y in plot heights from the plot's bottom-left, z as is.
+fn css_to_world(plot: &dash_axes::PlotRect) -> glam::DMat4 {
+    let h = plot.height;
+    glam::DMat4::from_cols(
+        glam::DVec4::new(1.0 / h, 0.0, 0.0, 0.0),
+        glam::DVec4::new(0.0, -1.0 / h, 0.0, 0.0),
+        glam::DVec4::new(0.0, 0.0, 1.0, 0.0),
+        glam::DVec4::new(-plot.x / h, 1.0 + plot.y / h, 0.0, 1.0),
+    )
+}
+
+/// The plot viewport's NDC → the canvas's clip space.
+fn place(css: Size64, plot: &dash_axes::PlotRect) -> glam::DMat4 {
+    let kx = plot.width / css.w;
+    let bx = (2.0 * plot.x + plot.width) / css.w - 1.0;
+    let ky = plot.height / css.h;
+    let by = 1.0 - (2.0 * plot.y + plot.height) / css.h;
+    glam::DMat4::from_cols(
+        glam::DVec4::new(kx, 0.0, 0.0, 0.0),
+        glam::DVec4::new(0.0, ky, 0.0, 0.0),
+        glam::DVec4::new(0.0, 0.0, 1.0, 0.0),
+        glam::DVec4::new(bx, by, 0.0, 1.0),
+    )
+}
+
+/// (CSS x, CSS y, lane z) → clip space of the canvas for `pose`.
+fn pose_view_proj(p: &Pose, css: Size64, plot: &dash_axes::PlotRect, depth: f64) -> glam::DMat4 {
+    let a = plot.width / plot.height;
+    place(css, plot) * pose_matrix(p, a, depth) * css_to_world(plot)
+}
+
 /// CSS px of world point `p` under `cam` (None behind the eye).
-pub fn world_to_css(cam: &Camera, css: Size64, plot: &dash_axes::PlotRect, p: glam::DVec3) -> Option<glam::DVec2> {
-    let _ = (cam, css, plot, p);
-    None
+pub fn world_to_css(
+    cam: &Camera,
+    css: Size64,
+    plot: &dash_axes::PlotRect,
+    p: glam::DVec3,
+) -> Option<glam::DVec2> {
+    let css_pt = glam::DVec3::new(
+        plot.x + p.x * plot.height,
+        plot.y + (1.0 - p.y) * plot.height,
+        p.z,
+    );
+    let q = cam.view_proj_in(css, plot) * css_pt.extend(1.0);
+    if q.w <= 1e-12 {
+        return None;
+    }
+    let (nx, ny) = (q.x / q.w, q.y / q.w);
+    Some(glam::DVec2::new(
+        (nx + 1.0) * 0.5 * css.w,
+        (1.0 - ny) * 0.5 * css.h,
+    ))
+}
+
+/// The ray through CSS point (x, y) under `cam`: its origin and unit direction, in world.
+pub fn css_ray(
+    cam: &Camera,
+    css: Size64,
+    plot: &dash_axes::PlotRect,
+    x: f64,
+    y: f64,
+) -> Option<(glam::DVec3, glam::DVec3)> {
+    let inv = (cam.view_proj_in(css, plot)).inverse();
+    let nx = 2.0 * x / css.w - 1.0;
+    let ny = 1.0 - 2.0 * y / css.h;
+    let at = |z: f64| {
+        let q = inv * glam::DVec4::new(nx, ny, z, 1.0);
+        (q.w.abs() > 1e-12).then(|| q.truncate() / q.w)
+    };
+    let (a, b) = (at(0.0)?, at(1.0)?);
+    // CSS (x, y, z) → world.
+    let w = |c: glam::DVec3| {
+        glam::DVec3::new(
+            (c.x - plot.x) / plot.height,
+            1.0 - (c.y - plot.y) / plot.height,
+            c.z,
+        )
+    };
+    let (a, b) = (w(a), w(b));
+    let d = (b - a).normalize_or_zero();
+    (d != glam::DVec3::ZERO).then_some((a, d))
 }
 
 /// x: the time range in ms (unrounded); y: the value range.
@@ -116,21 +358,51 @@ impl Camera {
         }
     }
 
-    /// `view_proj` with the plot rect the 3D world box maps to.
+    /// `view_proj` with the plot rect the 3D world box maps to (x ∈ [0, a] over the plot's width,
+    /// y ∈ [0, 1] over its height, z in lanes). `Plot2D` and `Morph` at t = 0 are bit-equal to
+    /// [`Camera::view_proj`]; `Morph` at t = 1 is bit-equal to its `Orbit3D` (plan §3.2).
     pub fn view_proj_in(&self, css: Size64, plot: &dash_axes::PlotRect) -> glam::DMat4 {
-        let _ = plot;
-        self.view_proj(css)
+        if !(plot.width > 0.0 && plot.height > 0.0) {
+            return Self::flat(css);
+        }
+        match self {
+            Camera::Plot2D(_) => Self::flat(css),
+            Camera::Orbit3D(o) => pose_view_proj(&Pose::of(o), css, plot, o.depth),
+            Camera::Morph(m) if m.t <= 0.0 => Self::flat(css),
+            Camera::Morph(m) if m.t >= 1.0 => {
+                pose_view_proj(&Pose::of(&m.to), css, plot, m.to.depth)
+            }
+            Camera::Morph(m) => {
+                let a = plot.width / plot.height;
+                pose_view_proj(&Pose::morph(a, &m.to, m.t), css, plot, m.to.depth)
+            }
+        }
+    }
+
+    /// The 2D map of the CSS box.
+    fn flat(css: Size64) -> glam::DMat4 {
+        glam::DMat4::from_cols(
+            glam::DVec4::new(2.0 / css.w, 0.0, 0.0, 0.0),
+            glam::DVec4::new(0.0, -2.0 / css.h, 0.0, 0.0),
+            glam::DVec4::ZERO,
+            glam::DVec4::new(-1.0, 1.0, 0.0, 1.0),
+        )
     }
 
     /// (plot x, plot y css, lane z) → clip space, composed in f64 (T02-014). `Plot2D` is the
     /// orthographic map of the CSS box: (0, 0) → (−1, 1), (w, h) → (1, −1), z ignored (clip z 0).
     pub fn view_proj(&self, css: Size64) -> glam::DMat4 {
         match self {
-            Camera::Plot2D(_) | Camera::Orbit3D(_) | Camera::Morph(_) => glam::DMat4::from_cols(
-                glam::DVec4::new(2.0 / css.w, 0.0, 0.0, 0.0),
-                glam::DVec4::new(0.0, -2.0 / css.h, 0.0, 0.0),
-                glam::DVec4::ZERO,
-                glam::DVec4::new(-1.0, 1.0, 0.0, 1.0),
+            Camera::Plot2D(_) => Self::flat(css),
+            // The 3D cameras with the whole canvas as their plot; `view_proj_in` takes the plot.
+            Camera::Orbit3D(_) | Camera::Morph(_) => self.view_proj_in(
+                css,
+                &dash_axes::PlotRect {
+                    x: 0.0,
+                    y: 0.0,
+                    width: css.w,
+                    height: css.h,
+                },
             ),
         }
     }

@@ -20,14 +20,56 @@ pub struct DepthPlan {
     pub fade_from: u32,
 }
 
-/// The alpha of `lane` at morph progress `p`.
+/// The fade over p ∈ [0.5, 1]: 0 up to ½, a smoothstep to 1 (WGSL `fade_in` is the same).
+fn second_half(p: f64) -> f32 {
+    let x = ((p - 0.5) * 2.0).clamp(0.0, 1.0);
+    (x * x * (3.0 - 2.0 * x)) as f32
+}
+
+/// The alpha of `lane` at morph progress `p`: 1 below `fade_from`, else the second-half fade.
 pub fn lane_alpha(lane: u32, fade_from: u32, p: f64) -> f32 {
-    let _ = (lane, fade_from, p);
-    1.0
+    if lane < fade_from {
+        1.0
+    } else {
+        second_half(p)
+    }
 }
 
 /// The alpha of the overlay planes at morph progress `p` (T27-012: they fade in over [0.5, 1]).
 pub fn plane_alpha(p: f64) -> f32 {
-    let _ = p;
-    1.0
+    second_half(p)
+}
+
+/// The box depth of `lanes` lanes, world units (plot heights): a square-ish stack for a few lanes,
+/// at most 1.6 plot heights for a fleet.
+pub fn box_depth(lanes: u32) -> f64 {
+    match lanes {
+        0 | 1 => 0.25,
+        n => (0.18 * f64::from(n)).clamp(0.5, 1.6),
+    }
+}
+
+/// The plan of `shown` series, `cap_2d` of them in 2D: one lane per series in legend order, the
+/// lanes past the 2D cap fading in; `gap_after` adds a one-lane gap after that many lanes (the
+/// right axis, §4.6).
+pub fn plan_lanes(shown: u32, cap_2d: u32, gap_after: Option<u32>) -> DepthPlan {
+    let lanes: Vec<u16> = (0..shown)
+        .map(|s| {
+            let gap = gap_after.is_some_and(|g| s >= g);
+            (s + u32::from(gap)).min(u32::from(u16::MAX)) as u16
+        })
+        .collect();
+    let lane_count = lanes.last().map_or(1, |l| u32::from(*l) + 1);
+    let depth = box_depth(lane_count);
+    DepthPlan {
+        lanes,
+        lane_count,
+        spacing: if lane_count > 1 {
+            depth / f64::from(lane_count - 1)
+        } else {
+            depth
+        },
+        depth,
+        fade_from: if shown > cap_2d { cap_2d } else { u32::MAX },
+    }
 }

@@ -8,10 +8,11 @@ pub const LABEL: &str = "Ωмир 東京 ✓ \u{F8FF}";
 
 #[test]
 fn the_chain_names_a_face_per_cluster() {
-    let mut f = match native::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")) {
-        Ok(f) => f,
-        Err(e) => panic!("{e}"),
-    };
+    let mut f =
+        match native::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")) {
+            Ok(f) => f,
+            Err(e) => panic!("{e}"),
+        };
     let run = f.shape(LABEL, Family::Ui, 12.0);
     assert!(!run.waiting, "every face is on disk natively");
     let face_of = |needle: &str| {
@@ -27,7 +28,9 @@ fn the_chain_names_a_face_per_cluster() {
     assert_eq!(face_of("✓"), Some(Face::NotoSymbols2));
     assert_eq!(face_of("\u{F8FF}"), Some(Face::LastResort));
     assert!(
-        run.glyphs.iter().all(|g| g.face == Face::LastResort || g.id != 0),
+        run.glyphs
+            .iter()
+            .all(|g| g.face == Face::LastResort || g.id != 0),
         "a .notdef glyph: {run:?}"
     );
     assert!(run.advance > 0.0);
