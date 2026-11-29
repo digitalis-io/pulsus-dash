@@ -106,7 +106,10 @@ var (
 		{"wrap", false, tBool}, {"order", false, tString},
 		{"rowLabels", false, valueType{kind: kArray, elem: &tString}}, {"level", false, tString},
 		// Board spec v14 (#292): a stat's query type.
-		{"queryType", false, tString}}
+		{"queryType", false, tString},
+		// Board spec v21 (#208, T21 §5): a histogram's bins, axis, groups and cumulative curve.
+		{"binMode", false, tString}, {"binCount", false, tNumber}, {"binWidth", false, tNumber},
+		{"scale", false, tString}, {"groupMode", false, tString}, {"cumulative", false, tString}}
 	// The geomap's object keys (board spec v7, T24 §5.15; the client's OPTION_OBJECT_MEMBERS):
 	// typed members, required or optional; which members a location mode allows is the rules pass's.
 	locationShape = []field{{"mode", true, tString}, {"lat", false, tString}, {"lon", false, tString},
@@ -128,6 +131,7 @@ var (
 		"clock":     {"zones", "hourCycle", "seconds", "date", "countdown"},
 		"boardList": {"sort", "mode", "query", "tag", "limit"},
 		"geomap":    {"reducer", "labels", "location", "size", "colour", "groupBy", "symbol", "cluster", "wheelZoom", "view"},
+		"histogram": {"groupBy", "binMode", "binCount", "binWidth", "scale", "groupMode", "cumulative"},
 	}
 	panelShape = []field{{"id", true, tString}, {"title", true, tString},
 		{"grid", true, valueType{kind: kObject, shape: gridShape}},

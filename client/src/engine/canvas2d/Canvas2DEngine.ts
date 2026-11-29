@@ -34,6 +34,10 @@
  * to `BarInput` (`mark`, `pick`, the focus mark and the brush band in the overlay), and its wheel,
  * gestures, double click and context menu are ignored.
  *
+ * A histogram (ADR-0043) has no camera either: its pointer and key events go to `HistInput`
+ * (`hover` with `tMs` null, `select` with a `bin` or `xRange` item, the focus outline and the brush
+ * in the overlay), which also reads the page selection's counts for the layer (T21-015).
+ *
  * A geomap (ADR-0027, plan #234 Part 2 §4.1) is drawn by its scene (`geo/scene.ts`), imported on the
  * frame's first `geomap` spec (`loadGeoModule`). The frame stores and forwards its inputs; the
  * scene owns the camera and input and paints the visible canvas directly (no layer cache). Until the
@@ -89,6 +93,9 @@ import { sameSelection, type Listener } from './gesture';
 import { pickItem } from './select';
 import type { GeoScene } from './geo/scene';
 import { pageViewport, type ViewportWatch } from './viewport';
+import { patternTiles, type PatternTiles } from './geo/patterns';
+import { drawHistOverlay, type HistPick } from './histogram';
+import { HistInput } from './histInput';
 
 export { MAX_SERIES };
 
@@ -276,6 +283,19 @@ class Canvas2DFrame implements ChartFrame {
   private readonly bar = new BarInput(this.emit.bind(this), () => {
     this.schedule();
   });
+  /** The histogram's `hover`, `select` and selection read (ADR-0043). */
+  private readonly hist = new HistInput(
+    this.emit.bind(this),
+    () => {
+      this.schedule();
+    },
+    () => {
+      this.invalidate();
+    },
+    () => this.r.now(),
+  );
+  /** The histogram's pattern tiles (T21-014). */
+  private readonly tiles: PatternTiles;
   /** The bar chart's grow-in and hover emphasis. */
   private readonly barMotion = new BarMotion(() => motionReduced(this.r.media, this.r.ownMedia));
   /** The drawn categories' keys and values: a change grows the bars in again. */
@@ -315,39 +335,69 @@ class Canvas2DFrame implements ChartFrame {
     if (scratchCtx === null) throw new ChartUnsupportedError('no 2D context for the dim layer');
     this.dim = { canvas: scratch, ctx: scratchCtx };
     releaseScratch(this.dim);
+    this.tiles = patternTiles(r.createCanvas, r.contextOf);
+    // A histogram's input goes to `HistInput` through the same hooks (ADR-0043).
+    const h = this.hist;
     const hooks: BarHooks = {
-      down: (e, p) => this.bar.down(e, p, this.barPick()),
+      down: (e, p) => (this.isHist() ? h.down(e, p) : this.bar.down(e, p, this.barPick())),
       move: (e, p) => {
+        if (this.isHist()) {
+          h.move(this.histPick(), e.pointerId, p);
+          return;
+        }
         this.bar.move(this.barPick(), e.pointerId, p);
         this.syncBarHover();
       },
       up: (e, p) => {
-        this.bar.up(this.barPick(), e.pointerId, p);
+        if (this.isHist()) h.up(this.histPick(), e.pointerId, p);
+        else this.bar.up(this.barPick(), e.pointerId, p);
       },
       cancel: () => {
-        this.bar.cancel();
+        if (this.isHist()) h.cancel();
+        else this.bar.cancel();
       },
       clearMark: () => {
+        if (this.isHist()) {
+          h.clearHover();
+          return;
+        }
         this.bar.clearMark();
         this.syncBarHover();
       },
       leave: () => {
+        if (this.isHist()) {
+          h.hoverEnd(this.histPick());
+          return;
+        }
         this.bar.hoverEnd(this.barPick());
         this.syncBarHover();
       },
       key: (e) => {
+        if (this.isHist()) {
+          h.key(e, this.histPick());
+          return;
+        }
         this.bar.key(e, this.barPick());
         this.syncBarHover();
       },
       focus: () => {
+        if (this.isHist()) {
+          h.focusIn(this.histPick());
+          return;
+        }
         this.bar.focusIn(this.barPick());
         this.syncBarHover();
       },
       blur: () => {
+        if (this.isHist()) {
+          h.blur();
+          return;
+        }
         this.bar.blur();
         this.syncBarHover();
       },
       dispose: () => {
+        h.dispose();
         this.bar.dispose();
       },
     };
@@ -480,6 +530,10 @@ class Canvas2DFrame implements ChartFrame {
       return;
     }
     this.bar.newData();
+    if (this.isHist()) {
+      this.hist.newData();
+      this.readSelection();
+    }
     if (this.spec?.kind === 'barchart' && data.kind === 'categories') {
       const sig = JSON.stringify(data.categories.map((r) => [r.key, r.value]));
       if (sig !== this.barData) {
@@ -530,6 +584,11 @@ class Canvas2DFrame implements ChartFrame {
       sel === null ? null : { keys: [...sel.keys], fromMs: sel.fromMs, toMs: sel.toMs };
     if (this.spec?.kind === 'geomap') {
       this.geo?.setSelection(this.selection);
+      return;
+    }
+    // A histogram redraws once its counts are read (T21-016).
+    if (this.isHist()) {
+      this.readSelection();
       return;
     }
     this.invalidate();
@@ -620,6 +679,24 @@ class Canvas2DFrame implements ChartFrame {
     }
     this.model = null;
     this.stageModel = null;
+  }
+
+  // Histogram (ADR-0043).
+
+  private isHist(): boolean {
+    return this.spec?.kind === 'histogram';
+  }
+
+  /** The histogram's pick model, or null when this frame is not a drawn histogram. */
+  private histPick(): HistPick | null {
+    const pick = this.model?.pick;
+    return this.isHist() && pick?.kind === 'histogram' ? pick : null;
+  }
+
+  /** The page selection's counts in the histogram's frame (T21-015). */
+  private readSelection(): void {
+    const d = this.data;
+    this.hist.select(d?.kind === 'histogram' ? d.histogram : null, this.selection?.keys ?? []);
   }
 
   // Geomap (ADR-0027, plan #234 Part 2 §4.1).
@@ -853,6 +930,7 @@ class Canvas2DFrame implements ChartFrame {
         }
       }
       if (this.spec?.kind === 'barchart') this.bar.laidOut(this.barPick());
+      if (this.isHist()) this.hist.laidOut(this.histPick());
     }
     let hover = this.lastHover;
     if (this.hoverDirty) {
@@ -894,8 +972,9 @@ class Canvas2DFrame implements ChartFrame {
     const ctx = this.layerCtx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const colours = themeColours(this.theme);
-    // A bar chart has no time axis: it draws without a window (ADR-0028).
-    const v = this.ctl.view ?? (this.spec?.kind === 'barchart' ? { lo: 0, hi: 0 } : null);
+    // A bar chart and a histogram have no time axis: they draw without a window (ADR-0028).
+    const noTime = this.spec?.kind === 'barchart' || this.isHist();
+    const v = this.ctl.view ?? (noTime ? { lo: 0, hi: 0 } : null);
     // The dim layer exists only while a line layer dims (ADR-0032).
     if (this.spec?.kind !== 'line') releaseScratch(this.dim);
     if (this.spec === null || this.data === null || v === null) {
@@ -931,6 +1010,7 @@ class Canvas2DFrame implements ChartFrame {
               alpha: (key) => this.barMotion.alphaOf(key, this.r.now()),
             }
           : null,
+      histogram: this.isHist() ? { tiles: this.tiles, selected: this.hist.selected() } : null,
     });
     // The value tween is drawn as an auto axis: it is not a pin.
     const va = m.summary.valueAxis;
@@ -990,7 +1070,10 @@ class Canvas2DFrame implements ChartFrame {
     ctx.drawImage(this.layer, 0, 0, this.cssW, this.cssH);
     if (this.model === null) return;
     const bar = this.barPick();
+    const hist = this.histPick();
     if (bar !== null) drawBarOverlay(ctx, bar, themeColours(this.theme), this.bar.overlay());
+    else if (hist !== null)
+      drawHistOverlay(ctx, hist, themeColours(this.theme), this.hist.overlay());
     else drawOverlay(ctx, this.model, themeColours(this.theme), hover, this.ctl.box());
   }
 

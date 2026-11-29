@@ -1288,4 +1288,4 @@ describe('unit:board-spec-histogram (TS)', () => {
 });
 
 /** The SHA-256 of `v21-histogram.json`'s canonical form (the Go `v21CanonicalSHA256`). */
-const V21_SHA256 = 'TBD';
+const V21_SHA256 = 'f34b6e525b2052993539344c15312d8923d316fc572a5a333eb25afca9387e0d';

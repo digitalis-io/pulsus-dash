@@ -47,6 +47,11 @@ const (
 	// maxRowLabels bounds a Logs panel's row labels (board spec v12; the client's MAX_ROW_LABELS).
 	maxRowLabels = 8
 
+	// A histogram's bins (board spec v21, T21 §5; the client's HIST_BINS): 1 to 200 counted bins, a
+	// width above 0 and at most 1e15.
+	maxBinCount = 200
+	maxBinWidth = 1e15
+
 	// maxLegendFormatRunes bounds a legend name template (board spec v10; the client's
 	// MAX_LEGEND_FORMAT).
 	maxLegendFormatRunes = 256
@@ -69,7 +74,7 @@ var (
 	// the client's QUERY_REFS and REF_LANGS): an expression runs in the panel's data language.
 	queryRefs = []string{"A", "B", "C", "D"}
 	refLangs  = []string{"promql", "logql", langExpression}
-	visKinds  = []string{"auto", "line", "bars", "heatmap", "stat", "logs", "barchart", "pie", "text", "clock", "boardList", "geomap"}
+	visKinds  = []string{"auto", "line", "bars", "heatmap", "stat", "logs", "barchart", "pie", "text", "clock", "boardList", "geomap", "histogram"}
 	// widgetKinds are the kinds without a query (board spec v5, T24-003; boardList by v6); the
 	// others in visKinds are data panels.
 	widgetKinds = []string{"text", "clock", "boardList"}
@@ -96,7 +101,12 @@ var (
 	logOrders = []string{"newest", "oldest"}
 	logLevels = []string{"tag", "none"}
 	// queryTypes are a stat's query type (board spec v14, #292).
-	queryTypes      = []string{"range", "instant"}
+	queryTypes = []string{"range", "instant"}
+	// A histogram's enums (board spec v21, #208, T21 §5).
+	binModes        = []string{"auto", "count", "width"}
+	scales          = []string{"linear", "log"}
+	groupModes      = []string{"stack", "overlay"}
+	cumulatives     = []string{"none", "cdf", "ecdf"}
 	reducers        = []string{"last", "first", "mean", "min", "max", "sum", "count"}
 	baselineOffsets = []string{"1h", "1d", "7d", "28d"}
 	sorts           = []string{"valueDesc", "valueAsc", "label", "none"}
@@ -403,13 +413,15 @@ func inThresholdRange(x float64) bool {
 // unknown key, reported here because the shape pass cannot know a kind that comes later.
 func (v *validator) vis(pointer string, vis Vis) {
 	widget := slices.Contains(widgetKinds, vis.Kind)
-	if vis.Thresholds != nil && widget {
+	// A histogram's value axis holds bins, not thresholds (T21 §5): it has none.
+	noThresholds := widget || vis.Kind == "histogram"
+	if vis.Thresholds != nil && noThresholds {
 		v.add(pointer+"/thresholds", keyUnknownKey)
 	}
 	if vis.Legend != nil && widget {
 		v.add(pointer+"/legend", keyUnknownKey)
 	}
-	if t := vis.Thresholds; t != nil && !widget {
+	if t := vis.Thresholds; t != nil && !noThresholds {
 		tp := pointer + "/thresholds"
 		v.str(tp+"/direction", t.Direction, oneOf(directions, "board.thresholds.direction.invalid"))
 		if len(t.Steps) == 0 || len(t.Steps) > maxThresholdSteps {
@@ -440,6 +452,9 @@ func (v *validator) vis(pointer string, vis Vis) {
 		v.options(pointer+"/options", vis.Kind, *vis.Options)
 		if vis.Kind == "geomap" {
 			v.geomapOptions(pointer+"/options", *vis.Options, vis.Thresholds != nil && len(vis.Thresholds.Steps) > 0)
+		}
+		if vis.Kind == "histogram" {
+			v.histogramOptions(pointer+"/options", *vis.Options)
 		}
 	}
 }
@@ -554,6 +569,46 @@ func (v *validator) geomapOptions(pointer string, o Options, steps bool) {
 	if w := o.View; w != nil && (math.Abs(w.Lat) > geoMaxLat || w.Lon < -180 || w.Lon >= 180 || w.Zoom < 0 || w.Zoom > geoMaxZoom) {
 		v.add(pointer+"/view", optionKey("view"))
 	}
+}
+
+// histogramOptions checks a histogram's keys (board spec v21, #208, T21 §5; the client's
+// histogramRules), each with one error at its key: binMode; binCount a whole number 1 to 200, only
+// with count; binWidth 0 < w <= 1e15, required with width and never with another mode or a log
+// scale; scale; groupBy ” or a label key; groupMode and cumulative.
+func (v *validator) histogramOptions(pointer string, o Options) {
+	enum := func(key string, s *string, set []string) {
+		if s != nil {
+			v.str(pointer+"/"+key, *s, oneOf(set, optionKey(key)))
+		}
+	}
+	enum("binMode", o.BinMode, binModes)
+	mode := "auto"
+	if o.BinMode != nil {
+		mode = *o.BinMode
+	}
+	if n := o.BinCount; n != nil && (mode != "count" || *n != math.Trunc(*n) || *n < 1 || *n > maxBinCount) {
+		v.add(pointer+"/binCount", optionKey("binCount"))
+	}
+	log := o.Scale != nil && *o.Scale == "log"
+	switch w := o.BinWidth; {
+	case w == nil:
+		if mode == "width" {
+			v.add(pointer+"/binWidth", optionKey("binWidth"))
+		}
+	case mode != "width" || log || !(*w > 0 && *w <= maxBinWidth):
+		v.add(pointer+"/binWidth", optionKey("binWidth"))
+	}
+	enum("scale", o.Scale, scales)
+	if o.GroupBy != nil && *o.GroupBy != "" {
+		v.str(pointer+"/groupBy", *o.GroupBy, func(s string) string {
+			if !labelPattern.MatchString(s) {
+				return optionKey("groupBy")
+			}
+			return ""
+		})
+	}
+	enum("groupMode", o.GroupMode, groupModes)
+	enum("cumulative", o.Cumulative, cumulatives)
 }
 
 // validLocation reports whether a geomap's location is valid (the client's validLocation, T24

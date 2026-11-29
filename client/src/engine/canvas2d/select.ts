@@ -41,7 +41,8 @@ export function pickItem(model: LayerModel, view: Span, p: Point): HoverItem | n
       };
     }
     case 'barchart':
-      // A bar chart reports `pick`, never `select` (ADR-0028).
+    case 'histogram':
+      // A bar chart reports `pick`; a histogram's select is `HistInput`'s (ADR-0028, ADR-0043).
       return null;
   }
 }

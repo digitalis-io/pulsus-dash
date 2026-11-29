@@ -26,6 +26,7 @@ import { panelUnits, type PanelUnits } from '../vis/units';
 import type { LogPager, LogPagerState } from '../logs/logPager';
 import type { PanelRun } from './usePanelRun';
 import { panelLegend, type PanelLegend } from './legend';
+import { histogramOptions } from './options';
 
 type StreamSeries = NonNullable<LogPagerState['series']>;
 
@@ -504,6 +505,40 @@ export function categoryView(
 }
 
 /**
+ * A saved histogram's view (#208, T21 §5, T21-012): the result's series with the panel's options
+ * and resolved unit (T22-015, rated after the rewrite); a scalar is the `notSeries` notice.
+ */
+export function histogramView(
+  r: NonString,
+  o: {
+    readonly title: string;
+    readonly rateApplied: boolean;
+    readonly panelVis: DataPanelSpec['vis'];
+    readonly lang: 'promql' | 'logql';
+  },
+): PanelView {
+  if (r.kind !== 'series') return message('notSeries', t('panel.hist.notSeries'));
+  const unit = panelUnits(o.panelVis, 'histogram', o.rateApplied).value;
+  const h = histogramOptions(o.panelVis.options);
+  return {
+    kind: 'histogram',
+    spec: {
+      kind: 'histogram',
+      title: o.title,
+      unit,
+      scale: h.scale,
+      groupMode: h.groupMode,
+      cumulative: h.cumulative,
+    },
+    options: { ...h, unit },
+    series: r.series,
+    source: r.source,
+    query: r.completeness,
+    lang: o.lang,
+  };
+}
+
+/**
  * Pure: §4.2's table, first match. `panelVis` is the panel's `vis` (its kind, thresholds and
  * legend); `title` is the panel title (`panelTitle`). A LogQL panel's rows (plan #67 §3.4) follow
  * the blocked and error rows: its stream path, then its frame path by the probe's answer kind.
@@ -585,6 +620,15 @@ function viewOf(run: PanelRun, panelVis: DataPanelSpec['vis'], title: string): P
     };
   }
   if (r.kind === 'string') return message('string', t('explore.result.string', { value: r.value }));
+  // A saved histogram (#208, T21 §5): its series go to the panel's worker (T21-016).
+  if (vis === 'histogram') {
+    return histogramView(r, {
+      title,
+      rateApplied: o.planned.rateApplied,
+      panelVis,
+      lang: o.logKind !== undefined ? 'logql' : 'promql',
+    });
+  }
   // A saved bar chart (#173 Part 3b §4.1): PromQL with its baseline, LogQL's series answer without.
   if (vis === 'barchart') {
     const logql = o.logKind !== undefined;

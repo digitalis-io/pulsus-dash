@@ -235,7 +235,11 @@ export const OPTION_VALUES = Object.freeze({
 } as const satisfies Record<string, readonly string[]>);
 
 /** A histogram's bins (T21 §5): binCount 1…200 (default 20); 0 < binWidth ≤ 1e15. */
-export const HIST_BINS = Object.freeze({ maxCount: 200, defaultCount: 20, maxWidth: 1e15 } as const);
+export const HIST_BINS = Object.freeze({
+  maxCount: 200,
+  defaultCount: 20,
+  maxWidth: 1e15,
+} as const);
 
 /** `|min|` and `|max|` are at most this. */
 export const MAX_OPTION_ABS = 1e15;
@@ -347,7 +351,10 @@ export function keepOptions(kind: PanelVisKind, o: VisOptions | undefined): VisO
  * (`keepOptions`), and the `options` member omitted when none is left.
  */
 export function withKind(vis: DataPanelSpec['vis'], kind: DataVisKind): DataPanelSpec['vis'] {
-  const { options, ...rest } = vis;
+  // A histogram has no thresholds (T21 §5): they are dropped on the change to it.
+  const { options, ...all } = vis;
+  const { thresholds, ...unthresholded } = all;
+  const rest = kind === 'histogram' || thresholds === undefined ? unthresholded : all;
   const kept = keepOptions(kind, options);
   return kept === undefined ? { ...rest, kind } : { ...rest, kind, options: kept };
 }
@@ -388,15 +395,21 @@ export interface HistogramPanelOptions {
   readonly cumulative: 'none' | 'cdf' | 'ecdf';
 }
 
-/** Stub (tests first). */
-export function histogramOptions(_o: VisOptions | undefined): HistogramPanelOptions {
+/**
+ * A histogram's options with the T21 §5 defaults: auto bins (20 when counted), no width, a linear
+ * axis, no groups ('' and null are none), stacked, no cumulative curve. `o` is valid.
+ */
+export function histogramOptions(o: VisOptions | undefined): HistogramPanelOptions {
+  const binMode = o?.binMode ?? 'auto';
+  const groupBy = o?.groupBy ?? null;
   return {
-    binMode: 'auto',
-    binCount: 0,
-    binWidth: null,
-    scale: 'linear',
-    groupBy: null,
-    groupMode: 'stack',
-    cumulative: 'none',
+    binMode,
+    binCount:
+      binMode === 'count' ? (o?.binCount ?? HIST_BINS.defaultCount) : HIST_BINS.defaultCount,
+    binWidth: binMode === 'width' ? (o?.binWidth ?? null) : null,
+    scale: o?.scale ?? 'linear',
+    groupBy: groupBy === '' ? null : groupBy,
+    groupMode: o?.groupMode ?? 'stack',
+    cumulative: o?.cumulative ?? 'none',
   };
 }

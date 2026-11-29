@@ -59,7 +59,7 @@ import {
   stackedTotals,
   type Stats,
 } from './summary';
-import { drawHistogram } from './histogram';
+import { drawHistogram, type HistPick, type HistogramDraw } from './histogram';
 import { drawEventLabels, drawEventLines, eventBandOf, layoutEventLabels } from './eventMark';
 import { drawFocusRing, drawSelectionBand, matchedKeys } from './selection';
 import { drawSparkline, finiteInWindow } from './sparkline';
@@ -129,6 +129,8 @@ export interface LayerInput {
    * range to draw instead of the data's own; absent or null = the data's.
    */
   readonly stat?: StatShown | null;
+  /** A histogram's pattern tiles and selection counts (ADR-0043); absent or null = none. */
+  readonly histogram?: HistogramDraw | null;
 }
 
 /**
@@ -281,7 +283,8 @@ export type PickModel =
       readonly scale: BucketScale;
       readonly unit: Unit;
     }
-  | BarPick;
+  | BarPick
+  | HistPick;
 
 export interface LayerModel {
   readonly summary: FrameSummary;
@@ -1140,7 +1143,7 @@ export function drawLayer(i: LayerInput): LayerModel {
     case 'geomap':
       return drawGeomap(i);
     case 'histogram':
-      return drawHistogram(i, spec);
+      return drawHistogram(i, spec, i.histogram ?? undefined);
   }
 }
 

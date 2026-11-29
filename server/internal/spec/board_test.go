@@ -1093,7 +1093,7 @@ func TestV15QueriesFixture(t *testing.T) {
 
 // v21CanonicalSHA256 is the SHA-256 of v21-histogram.json's canonical form; boards/spec.test.ts
 // holds the same value, so the two canonical forms are byte-equal.
-const v21CanonicalSHA256 = "TBD"
+const v21CanonicalSHA256 = "f34b6e525b2052993539344c15312d8923d316fc572a5a333eb25afca9387e0d"
 
 // unit:board-spec H19 (#208 Part 2; T21 §5, T21 §10 H19, T11-016): board spec v21, the histogram
 // version, stacked after v16 to v20 (#370, #372, #170, #414, #405). The fixture holds a grouped
