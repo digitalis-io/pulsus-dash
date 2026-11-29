@@ -5,7 +5,7 @@
 | **Status** | Review |
 | **Version** | 1.0-rc · 2026-11-29 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
-| **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0041](../adr/0041-line-spec-style.md) |
+| **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
 
 ## 1. Context & problem
@@ -222,7 +222,7 @@ scheme imports as `opacity`, noted in the report.
 ## 5. Interfaces
 
 ```ts
-// client/src/engine/api.ts (the seam; the I-1 ADR, ADR-0041, amends ADR-0014 §3)
+// client/src/engine/api.ts (the seam; the I-1 ADR, ADR-0043, amends ADR-0014 §3)
 export interface LineStyle {
   readonly draw: 'line' | 'bars' | 'points';
   readonly interpolation: 'linear' | 'smooth' | 'stepBefore' | 'stepAfter';
@@ -374,4 +374,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | Version | Date | Change |
 |---|---|---|
 | 1.0-rc | 2026-11-29 | #159: first version |
-| 1.0-rc | 2026-11-29 | #405 (I-1): fill and stacking on line, ADR-0041, board spec v20; bars take the keys with bars on the engine (#69) |
+| 1.0-rc | 2026-11-29 | #405 (I-1): fill and stacking on line, ADR-0043, board spec v20; bars take the keys with bars on the engine (#69) |

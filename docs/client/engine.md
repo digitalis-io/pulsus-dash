@@ -107,7 +107,7 @@ value guides), 9 `chart-axis` (the baseline, one more guide instance at `Guides.
 `round(plot.y + plot.h) − 1`); a guide takes its slot from its flags.
 
 **Styled fills and stacks** (#405, [T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md)
-T27-003, T27-004, [ADR-0041](../../designs/adr/0041-line-spec-style.md)). The spec's `style`
+T27-003, T27-004, [ADR-0043](../../designs/adr/0043-line-spec-style.md)). The spec's `style`
 parses into `LineSpec.style` (`dash_scene::style::LineStyle`: `fill` auto, none or a value with
 its gradient; `stack` none or a mode and group) and `threshold_direction`. Under a stack, `build`
 draws the data as `style::stack_chunk` gives it (`Stacked`: a chunk of the shown series' tops on

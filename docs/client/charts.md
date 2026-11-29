@@ -339,7 +339,7 @@ height: h − 72 }`, the window across it; the finite values' max is at `y + 1.5
 ### Style and overlays
 
 A line spec's `style` ([T27 §5](../../designs/technical/T27-time-series-style-axes-and-overlays.md#5-interfaces),
-[ADR-0041](../../designs/adr/0041-line-spec-style.md)) is one `LineStyle` for every series: its
+[ADR-0043](../../designs/adr/0043-line-spec-style.md)) is one `LineStyle` for every series: its
 `fill` and its `stack` (T27 I-1, #405; draw styles, interpolation, axes and the overlays follow in
 #406–#409). A board's line panel resolves it from `vis.options` (`vis/style.ts` `resolveStyle`;
 the [board spec v20 keys](../server/boards-api.md#line-fill-and-stacking-v20)):

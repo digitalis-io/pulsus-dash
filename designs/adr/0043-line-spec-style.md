@@ -1,4 +1,4 @@
-# ADR-0041: The line `VisSpec` carries `style`; both engines draw fills and stacks from it; amends 0014 §3
+# ADR-0043: The line `VisSpec` carries `style`; both engines draw fills and stacks from it; amends 0014 §3
 
 | | |
 |---|---|

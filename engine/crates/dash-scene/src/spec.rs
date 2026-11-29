@@ -66,7 +66,7 @@ pub struct LineSpec {
     /// The gradient area under 1–4 series (ADR-0036); absent = false (no area).
     #[serde(default)]
     pub area: bool,
-    /// Every series' style (T27 §5, ADR-0041): the fill and the stack; absent = auto, no stack.
+    /// Every series' style (T27 §5, ADR-0043): the fill and the stack; absent = auto, no stack.
     #[serde(default)]
     pub style: crate::style::LineStyle,
     /// Which way the thresholds are worse (the `scheme` fill's steps); absent = above.

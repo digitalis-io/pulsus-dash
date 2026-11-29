@@ -67,7 +67,7 @@ export interface StackStyle {
 }
 
 /**
- * The resolved style of a line's series (T27 §5, ADR-0041): the fill and the stack of T27 I-1
+ * The resolved style of a line's series (T27 §5, ADR-0043): the fill and the stack of T27 I-1
  * (#405). The draw style, interpolation, width, dash, points, nulls, negative-Y, bars and axis
  * members join with #406–#408.
  */
@@ -144,7 +144,7 @@ export type VisSpec =
       readonly thresholds?: readonly ThresholdLine[];
       /** A gradient area under 1–4 series (ADR-0036); absent or false = none. */
       readonly area?: boolean;
-      /** Every series' style (T27 §5, ADR-0041); absent = `{ fill: 'auto', stack: null }`. */
+      /** Every series' style (T27 §5, ADR-0043); absent = `{ fill: 'auto', stack: null }`. */
       readonly style?: LineStyle;
       /** Which way the thresholds are worse (the `scheme` fill's steps); absent = `above`. */
       readonly thresholdDirection?: 'above' | 'below';
