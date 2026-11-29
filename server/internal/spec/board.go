@@ -208,6 +208,12 @@ type Options struct {
 	Level     *string  `json:"level,omitempty"`
 	// Stat (v14, the stat-instant version, #292): range (default) or instant.
 	QueryType *string `json:"queryType,omitempty"`
+	// Line (v20, the style version, #405, T27 §6): the fill opacity (an integer 0 to 100; absent =
+	// auto), its gradient (only with an opacity), the stack mode and the stack group.
+	FillOpacity  *float64 `json:"fillOpacity,omitempty"`
+	GradientMode *string  `json:"gradientMode,omitempty"`
+	Stack        *string  `json:"stack,omitempty"`
+	StackGroup   *string  `json:"stackGroup,omitempty"`
 }
 
 // GeoLocation is a geomap's location option (T24 §5.11 LocationOption): Mode auto, coords (Lat and

@@ -66,6 +66,12 @@ pub struct LineSpec {
     /// The gradient area under 1–4 series (ADR-0036); absent = false (no area).
     #[serde(default)]
     pub area: bool,
+    /// Every series' style (T27 §5, ADR-0041): the fill and the stack; absent = auto, no stack.
+    #[serde(default)]
+    pub style: crate::style::LineStyle,
+    /// Which way the thresholds are worse (the `scheme` fill's steps); absent = above.
+    #[serde(default)]
+    pub threshold_direction: crate::style::Direction,
     /// 500 while the interim cap holds (ADR-0014 §4).
     #[serde(skip, default = "max_series_default")]
     pub max_series: u32,
@@ -78,6 +84,8 @@ impl LineSpec {
             value_range: None,
             thresholds: Vec::new(),
             area: false,
+            style: crate::style::LineStyle::default(),
+            threshold_direction: crate::style::Direction::Above,
             max_series: max_series_default(),
         }
     }

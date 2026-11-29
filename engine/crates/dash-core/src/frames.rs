@@ -298,7 +298,7 @@ pub fn series_of(list: &DrawList) -> u32 {
         .iter()
         .map(|i| match i {
             MarkItem::Line { series, .. } => series.end.saturating_sub(series.start),
-            MarkItem::Guides { .. } | MarkItem::Overlay { .. } => 0,
+            MarkItem::Guides { .. } | MarkItem::Overlay { .. } | MarkItem::Fill { .. } => 0,
         })
         .sum()
 }
@@ -735,6 +735,7 @@ impl Frames {
                 selection: f.selection.clone(),
                 fit: f.fit,
                 fade: None,
+                stacked: None,
             };
             let mut v = v;
             if let Some((prev, started, sweep)) = f.fade.as_mut() {
@@ -750,6 +751,7 @@ impl Frames {
                         started_ms: *started,
                         now_ms: self.now_ms,
                         sweep_ms: *sweep,
+                        prev_stacked: None,
                     });
                 }
             }

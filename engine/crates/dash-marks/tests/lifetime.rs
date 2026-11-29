@@ -52,6 +52,7 @@ fn ranges_and_values_have_their_own_lifetimes() {
             selection: Default::default(),
             fit: None,
             fade: None,
+            stacked: None,
         };
         let mut r = Renderer::new(
             &ctx,
@@ -219,6 +220,7 @@ fn cpu_batches_hold_one_batch() {
         selection: Default::default(),
         fit: None,
         fade: None,
+        stacked: None,
     };
     let max = 1000u64;
     let mut r = Renderer::new(

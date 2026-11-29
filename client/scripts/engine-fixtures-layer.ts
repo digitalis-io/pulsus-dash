@@ -54,6 +54,7 @@ interface LayerCase {
     thresholds?: Threshold[];
     valueRange?: Span2;
     area?: boolean;
+    style?: unknown;
   };
   series: readonly Series[];
   events: Marker[];
@@ -159,7 +160,13 @@ function frameOf(s: Sources, c: LayerCase, win: Window, w: number, h: number, dp
     colours,
     valueRange,
     band: null,
-    minBand: s.minValueBand(ctx, c.spec.unit),
+    // A percent stack's axis is in percent (T27-004, `axisUnitOf`).
+    minBand: s.minValueBand(
+      ctx,
+      (c.spec.style as { stack?: { mode?: string } } | undefined)?.stack?.mode === 'percent'
+        ? { kind: 'percent' }
+        : c.spec.unit,
+    ),
     events: c.events,
     dpr,
   });
@@ -307,6 +314,11 @@ export function layerRows(
     // #282 Part 2b (ADR-0036): the shaded pages, auto and pinned.
     fromGallery('line-area'),
     fromGallery('line-area-manual'),
+    // #405 (T27-003, T27-004): the styled fills and the stacks.
+    fromGallery('line-fill'),
+    fromGallery('line-stacked'),
+    fromGallery('line-percent'),
+    fromGallery('line-breach'),
     {
       id: 'thresholds-mixed',
       // Above, below and inside the data, a NaN (null on the wire), and 10 lines (8 kept: the 9th

@@ -925,6 +925,12 @@ export interface components {
             level?: "tag" | "none";
             /** @enum {string} */
             queryType?: "range" | "instant";
+            fillOpacity?: number;
+            /** @enum {string} */
+            gradientMode?: "none" | "opacity" | "hue" | "scheme";
+            /** @enum {string} */
+            stack?: "none" | "normal" | "percent";
+            stackGroup?: string;
         };
         GeoLocation: {
             /** @enum {string} */

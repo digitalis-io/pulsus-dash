@@ -129,6 +129,8 @@ describe('unit:board-options (values)', () => {
     'w-text-language-md',
     'bl-recent-query',
     'bl-starred-tag',
+    // A gradient needs its fill opacity (board spec v20, #405).
+    'style-gradient-alone',
   ]);
 
   it('optionValueValid is false exactly where the validator reports a value', () => {

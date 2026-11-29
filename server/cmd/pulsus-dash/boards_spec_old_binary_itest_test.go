@@ -53,15 +53,15 @@ func firstField(t *testing.T, b []byte) string {
 	return p + " " + k
 }
 
-// newFixture is this release's fixture of its newest spec version (v15, the multi-query version,
-// #204), whose first panel has the newest key, queries; oldRefusal is the previous release's first
-// field error for it (a v14 binary knows no queries, T05 §7.1).
+// newFixture is this release's fixture of its newest spec version (v20, the style version, #405),
+// whose first panel's first option is the newest key, fillOpacity; oldRefusal is the previous
+// release's first field error for it (a v15 binary knows no line options, T05 §7.1).
 const (
-	newFixture = "v15-queries.json"
-	oldRefusal = "/panels/0/queries board.json.unknownKey"
+	newFixture = "v20-style.json"
+	oldRefusal = "/panels/0/vis/options/fillOpacity board.json.unknownKey"
 )
 
-// withNewestKind is spec with a panel of the newest version's shape (a line with two queries) added
+// withNewestKind is spec with a panel of the newest version's shape (a stacked, filled line) added
 // below its top-level panels.
 func withNewestKind(t *testing.T, raw []byte) []byte {
 	t.Helper()
@@ -77,11 +77,11 @@ func withNewestKind(t *testing.T, raw []byte) []byte {
 		h, _ := g["h"].(float64)
 		bottom = max(bottom, y+h)
 	}
-	s["panels"] = append(panels, map[string]any{"id": "queries-newest", "title": "Selects",
-		"grid": map[string]any{"x": 0, "y": bottom, "w": 4, "h": 4},
-		"queries": []any{map[string]any{"ref": "A", "lang": "promql", "text": "up"},
-			map[string]any{"ref": "B", "lang": "promql", "text": "down"}},
-		"vis": map[string]any{"kind": "line"}})
+	s["panels"] = append(panels, map[string]any{"id": "style-newest", "title": "Stacked",
+		"grid":  map[string]any{"x": 0, "y": bottom, "w": 4, "h": 4},
+		"query": map[string]any{"lang": "promql", "text": "up"},
+		"vis": map[string]any{"kind": "line",
+			"options": map[string]any{"fillOpacity": 40, "stack": "normal"}}})
 	b, err := json.Marshal(s)
 	if err != nil {
 		t.Fatal(err)

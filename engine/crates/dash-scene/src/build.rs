@@ -328,6 +328,7 @@ pub fn build_frame(v: &Viewport) -> Built {
         shown: shown as u32,
         view: window,
         axis,
+        raw: None,
     };
     Built {
         list,

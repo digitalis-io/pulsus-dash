@@ -47,6 +47,36 @@ export interface ThresholdLine {
 }
 
 /**
+ * A series' fill (T27-003): `'auto'` is the ADR-0036 picture (`area`); null draws none (forced
+ * colours, reduced transparency); a value fills every shown series at `opacity` (0–100), flat,
+ * fading to the floor (`opacity`), shifting its hue (`hue`) or in each threshold step's state
+ * colour (`scheme`).
+ */
+export type FillStyle =
+  | 'auto'
+  | null
+  | {
+      readonly opacity: number;
+      readonly gradient: 'none' | 'opacity' | 'hue' | 'scheme';
+    };
+
+/** A stack (T27-004): `normal` adds values, `percent` their shares; per `group` (1–40 chars). */
+export interface StackStyle {
+  readonly mode: 'normal' | 'percent';
+  readonly group: string;
+}
+
+/**
+ * The resolved style of a line's series (T27 §5, ADR-0041): the fill and the stack of T27 I-1
+ * (#405). The draw style, interpolation, width, dash, points, nulls, negative-Y, bars and axis
+ * members join with #406–#408.
+ */
+export interface LineStyle {
+  readonly fill: FillStyle;
+  readonly stack: StackStyle | null;
+}
+
+/**
  * A bar chart of reduced categories (ADR-0028, T22 §5.1): one bar per `categories` row, in data
  * order. The panel's fit (`vis/barchart.ts`) sets `names` and may lower `valueLabels`.
  */
@@ -114,6 +144,10 @@ export type VisSpec =
       readonly thresholds?: readonly ThresholdLine[];
       /** A gradient area under 1–4 series (ADR-0036); absent or false = none. */
       readonly area?: boolean;
+      /** Every series' style (T27 §5, ADR-0041); absent = `{ fill: 'auto', stack: null }`. */
+      readonly style?: LineStyle;
+      /** Which way the thresholds are worse (the `scheme` fill's steps); absent = `above`. */
+      readonly thresholdDirection?: 'above' | 'below';
     }
   | {
       readonly kind: 'bars';
@@ -169,7 +203,10 @@ export interface HoverRow {
   readonly name: string;
   /** 0..7 → series-1..8; null for heatmap rows. */
   readonly colourIndex: number | null;
+  /** The series' own value (a stacked series' raw value, T27-004). */
   readonly value: number;
+  /** Where the value is drawn when that differs: a stacked series' top (T27-004); absent = value. */
+  readonly drawn?: number;
 }
 
 /** The hover of a time chart: the crosshair's time and the rows under it. */

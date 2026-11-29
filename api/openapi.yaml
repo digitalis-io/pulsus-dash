@@ -927,6 +927,14 @@ components:
         # reduced, with its sparkline; the default) or instant (one instant query at the window's
         # end, no sparkline). Server rules (board.options.queryType.invalid).
         queryType: { type: string, enum: [range, instant] }
+        # Board spec v20, the style version (#405, T27 §6): a line's fill opacity (an integer 0 to
+        # 100; absent = auto, the shaded area of ADR-0036), its gradient (only with fillOpacity),
+        # its stacking and the stack group (1 to 40 of A-Z a-z 0-9 space _ -; default A). Server
+        # rules (board.options.<key>.invalid).
+        fillOpacity: { type: number }
+        gradientMode: { type: string, enum: [none, opacity, hue, scheme] }
+        stack: { type: string, enum: [none, normal, percent] }
+        stackGroup: { type: string }
     # A geomap's location (T24 §5.11): auto; coords with the lat and lon label keys; geohash with its
     # label (field); or lookup with the label (field), the gazetteer and, for regions only, an ISO
     # 3166-1 alpha-2 country that prefixes a value without '-'.

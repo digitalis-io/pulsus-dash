@@ -21,6 +21,7 @@ import { registerHooks } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { layerRows, selectionRows } from './engine-fixtures-layer.ts';
+import { styleBandRows, styleStackRows } from './engine-fixtures-style.ts';
 
 export const CLIENT_ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const FIXTURE_DIR = join(CLIENT_ROOT, '..', 'engine', 'fixtures');
@@ -1061,6 +1062,8 @@ export async function fixtures(): Promise<Record<string, string>> {
     'layer.json': json(layerRows(s, entries, GALLERY_WINDOW, seriesOf)),
     'selection.json': json(selectionRows(s, GALLERY_WINDOW, seriesOf)),
     'area-pieces.json': json(areaPiecesRows()),
+    'style-stack.json': json(await styleStackRows(CLIENT_ROOT, GALLERY_WINDOW)),
+    'style-bands.json': json(await styleBandRows(CLIENT_ROOT, GALLERY_WINDOW)),
   };
 }
 

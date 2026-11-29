@@ -58,6 +58,10 @@ export const OPTION_ORDER: readonly OptionKey[] = Object.freeze([
   'rowLabels',
   'level',
   'queryType',
+  'fillOpacity',
+  'gradientMode',
+  'stack',
+  'stackGroup',
 ] as const);
 
 /** The JSON type of each key (the shape pass). */
@@ -103,6 +107,10 @@ export const OPTION_TYPES: Readonly<
   rowLabels: 'array',
   level: 'string',
   queryType: 'string',
+  fillOpacity: 'number',
+  gradientMode: 'string',
+  stack: 'string',
+  stackGroup: 'string',
 });
 
 /**

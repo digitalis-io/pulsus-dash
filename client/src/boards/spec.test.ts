@@ -7,7 +7,7 @@ import type { BoardSpec, PanelSpec } from '../api/types';
 import { messages } from '../i18n/messages.en-GB';
 import { fieldMessage, saveFieldMessage } from './fieldMessages';
 import { GRID_LIMITS } from './layout';
-import { geomapOptions, OPTION_ORDER } from './options';
+import { geomapOptions, keepOptions, OPTION_ORDER } from './options';
 import { boardListOptions } from '../widgets/boardList/options';
 import {
   canonicalJson,
@@ -594,7 +594,7 @@ describe('unit:board-spec (TS)', () => {
 
   it('every option key has text', () => {
     const catalogue = new Set<string>(Object.values(messages));
-    expect(OPTION_ORDER).toHaveLength(39);
+    expect(OPTION_ORDER).toHaveLength(43);
     // The widget keys (T24 §5.1): content has a byte bound, seconds and date no rule; the geomap's
     // cluster and wheelZoom (T24 §5.15) none either.
     const keyOf: Partial<Record<string, string | null>> = {
@@ -1237,6 +1237,57 @@ describe('unit:board-spec-queries (TS)', () => {
     for (const pointer of ['/panels/0/queries', '/sections/0/panels/0/queries']) {
       expect(saveFieldMessage(spec, { pointer, messageKey: 'board.json.unknownKey' })).toBe(
         'This server does not support multiple queries yet',
+      );
+    }
+  });
+});
+
+// unit:board-spec-style (#405; T27 §6, T11-016): board spec v20, the style version.
+describe('unit:board-spec-style (TS)', () => {
+  it("the v20 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v20-style.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (board_test.go v20CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      'dfff754ad756f4fb437a12c6cf9334df0ae7e57fe278038d47b674b053bc241c',
+    );
+    expect(Object.keys(x.panels[0]?.vis.options ?? {})[0]).toBe('fillOpacity');
+  });
+
+  it('style rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('style-'));
+    expect(rows).toHaveLength(13);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+  });
+
+  it('a kind change keeps the style keys only on a line', () => {
+    const o = { fillOpacity: 40, gradientMode: 'hue', stack: 'percent', stackGroup: 'B' } as const;
+    expect(keepOptions('line', o)).toEqual(o);
+    expect(keepOptions('bars', o)).toBeUndefined();
+    expect(keepOptions('line', { ...o, fillOpacity: 101 })).toEqual({
+      stack: 'percent',
+      stackGroup: 'B',
+    });
+  });
+
+  it('the save text: an old server refuses the style options', () => {
+    const spec = fixture('v20-style.json') as BoardSpec;
+    for (const pointer of [
+      '/panels/0/vis/options/fillOpacity',
+      '/panels/1/vis/options/stack',
+      '/sections/0/panels/3/vis/options/stackGroup',
+    ]) {
+      expect(saveFieldMessage(spec, { pointer, messageKey: 'board.json.unknownKey' })).toBe(
+        'This server does not support these style options yet',
       );
     }
   });

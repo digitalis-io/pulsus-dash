@@ -180,6 +180,7 @@ pub fn page_viewport(
         selection: Default::default(),
         fit: None,
         fade: None,
+        stacked: None,
     }
 }
 
@@ -264,6 +265,7 @@ pub fn layer_viewport(id: &str, theme: Theme, css: Size64, dpr: f32) -> Result<V
         selection: Default::default(),
         fit: None,
         fade: None,
+        stacked: None,
     })
 }
 

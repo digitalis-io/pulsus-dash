@@ -8,4 +8,6 @@ pub mod line;
 #[cfg(feature = "gpu")]
 mod overlay;
 
-pub use desc::{Area, DrawList, DrawnEvent, Emphasis, MarkItem, OverlayShape, Reveal};
+pub use desc::{
+    Area, DrawList, DrawnEvent, Emphasis, FillVertex, MarkItem, OverlayShape, Reveal,
+};

@@ -41,5 +41,6 @@ pub fn viewport(chunk: Chunk, spec: LineSpec, window: Range64, band: Band) -> Vi
         selection: Default::default(),
         fit: None,
         fade: None,
+        stacked: None,
     }
 }

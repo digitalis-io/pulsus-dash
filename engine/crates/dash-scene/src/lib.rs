@@ -9,6 +9,7 @@ pub mod layer;
 pub mod reveal;
 pub mod selection;
 mod spec;
+pub mod style;
 mod summary;
 
 pub use area::{AreaPiece, PieceClass, area_pieces, join_ends};
@@ -60,6 +61,9 @@ pub struct Viewport {
     pub fit: Option<Range64>,
     /// A data crossfade in progress (ADR-0039); None = none.
     pub fade: Option<Fade>,
+    /// `data` stacked under the spec's style (T27-004), cached by the caller; None, or one of
+    /// other data or another stack, is rebuilt by `build` (`style::stack_chunk`).
+    pub stacked: Option<Arc<style::Stacked>>,
 }
 
 /// A line crossfade (ADR-0039): the series drawn before, faded out over [`FADE_MS`] while the new
@@ -73,6 +77,8 @@ pub struct Fade {
     /// The range morph: the new data sweeps in over this long before the fade; 0 = the fade
     /// alone ([`reveal::REVEAL_MS`] for a reveal).
     pub sweep_ms: f64,
+    /// `prev` stacked under the spec's style, as [`Viewport::stacked`].
+    pub prev_stacked: Option<Arc<style::Stacked>>,
 }
 
 /// The crossfade's length, ms (T02-007).

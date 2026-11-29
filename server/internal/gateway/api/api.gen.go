@@ -875,6 +875,30 @@ func (e VisOptionsColourMode) Valid() bool {
 	}
 }
 
+// Defines values for VisOptionsGradientMode.
+const (
+	VisOptionsGradientModeHue     VisOptionsGradientMode = "hue"
+	VisOptionsGradientModeNone    VisOptionsGradientMode = "none"
+	VisOptionsGradientModeOpacity VisOptionsGradientMode = "opacity"
+	VisOptionsGradientModeScheme  VisOptionsGradientMode = "scheme"
+)
+
+// Valid indicates whether the value is a known member of the VisOptionsGradientMode enum.
+func (e VisOptionsGradientMode) Valid() bool {
+	switch e {
+	case VisOptionsGradientModeHue:
+		return true
+	case VisOptionsGradientModeNone:
+		return true
+	case VisOptionsGradientModeOpacity:
+		return true
+	case VisOptionsGradientModeScheme:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for VisOptionsGraphMode.
 const (
 	VisOptionsGraphModeNone      VisOptionsGraphMode = "none"
@@ -1157,6 +1181,27 @@ func (e VisOptionsSort) Valid() bool {
 	case VisOptionsSortValueAsc:
 		return true
 	case VisOptionsSortValueDesc:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for VisOptionsStack.
+const (
+	VisOptionsStackNone    VisOptionsStack = "none"
+	VisOptionsStackNormal  VisOptionsStack = "normal"
+	VisOptionsStackPercent VisOptionsStack = "percent"
+)
+
+// Valid indicates whether the value is a known member of the VisOptionsStack enum.
+func (e VisOptionsStack) Valid() bool {
+	switch e {
+	case VisOptionsStackNone:
+		return true
+	case VisOptionsStackNormal:
+		return true
+	case VisOptionsStackPercent:
 		return true
 	default:
 		return false
@@ -2028,6 +2073,8 @@ type VisOptions struct {
 	Countdown      *ClockCountdown           `json:"countdown,omitempty"`
 	Date           *bool                     `json:"date,omitempty"`
 	Donut          *bool                     `json:"donut,omitempty"`
+	FillOpacity    *float32                  `json:"fillOpacity,omitempty"`
+	GradientMode   *VisOptionsGradientMode   `json:"gradientMode,omitempty"`
 	GraphMode      *VisOptionsGraphMode      `json:"graphMode,omitempty"`
 	GroupBy        *string                   `json:"groupBy,omitempty"`
 	HourCycle      *VisOptionsHourCycle      `json:"hourCycle,omitempty"`
@@ -2050,6 +2097,8 @@ type VisOptions struct {
 	Seconds        *bool                     `json:"seconds,omitempty"`
 	Size           *GeoSize                  `json:"size,omitempty"`
 	Sort           *VisOptionsSort           `json:"sort,omitempty"`
+	Stack          *VisOptionsStack          `json:"stack,omitempty"`
+	StackGroup     *string                   `json:"stackGroup,omitempty"`
 	Symbol         *VisOptionsSymbol         `json:"symbol,omitempty"`
 	Tag            *AnnotationTag            `json:"tag,omitempty"`
 	TextMode       *VisOptionsTextMode       `json:"textMode,omitempty"`
@@ -2068,6 +2117,9 @@ type VisOptionsColour string
 
 // VisOptionsColourMode defines model for VisOptions.ColourMode.
 type VisOptionsColourMode string
+
+// VisOptionsGradientMode defines model for VisOptions.GradientMode.
+type VisOptionsGradientMode string
 
 // VisOptionsGraphMode defines model for VisOptions.GraphMode.
 type VisOptionsGraphMode string
@@ -2104,6 +2156,9 @@ type VisOptionsReducer string
 
 // VisOptionsSort defines model for VisOptions.Sort.
 type VisOptionsSort string
+
+// VisOptionsStack defines model for VisOptions.Stack.
+type VisOptionsStack string
 
 // VisOptionsSymbol defines model for VisOptions.Symbol.
 type VisOptionsSymbol string

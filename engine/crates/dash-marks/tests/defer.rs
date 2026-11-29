@@ -34,6 +34,7 @@ fn list(line: GalleryLine) -> DrawList {
         selection: Default::default(),
         fit: None,
         fade: None,
+        stacked: None,
     };
     build(&v).0
 }
