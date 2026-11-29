@@ -113,9 +113,9 @@ test.describe('e2e:table-panel (fake)', () => {
     // Filter Last #A ≥ 5.
     await columnMenu(page, grid, 'Last #A', 'Filter…');
     const filter = page.getByRole('dialog', { name: 'Filter Last #A' });
-    await filter.getByRole('button', { name: /Operator/ }).click();
-    await page.getByRole('option', { name: 'Comparison' }).click();
-    await filter.getByRole('button', { name: /Comparison/ }).click();
+    // A number column opens on Comparison (the operator's default there), `>` first.
+    await expect(filter.getByRole('button', { name: /Operator/ })).toContainText('Comparison');
+    await filter.getByRole('button', { name: /^>\s*Comparison$/ }).click();
     await page.getByRole('option', { name: '≥', exact: true }).click();
     await filter.getByRole('textbox', { name: 'Value' }).fill('5');
     await filter.getByRole('button', { name: 'Apply' }).click();
