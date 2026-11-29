@@ -78,15 +78,13 @@ test('e2e:log-dedupe', async ({ page }) => {
   const seen = await page.evaluate(() => (window as unknown as { __notes: string[] }).__notes);
   expect(seen).toContain('Deduplicating…');
   // The rows: every fourth line, with its ×4 badge and hidden text.
-  const first = derived.locator('[data-log-row]').first();
   await derived.focus();
   await page.keyboard.press('Home');
-  await expect(first.locator('[data-log-dupes]')).toHaveText('×4');
-  await expect(first).toContainText('4 similar lines');
-  const rows = await derived
-    .locator('[data-log-row]')
-    .evaluateAll((els) => els.slice(0, 4).map((e) => Number((e as HTMLElement).dataset['ord'])));
-  expect(rows).toEqual([0, 4, 8, 12]);
+  const row = (ord: number) => derived.locator(`[data-log-row][data-ord="${String(ord)}"]`);
+  await expect(row(0).locator('[data-log-dupes]')).toHaveText('×4');
+  await expect(row(0)).toContainText('4 similar lines');
+  for (const ord of [4, 8, 12]) await expect(row(ord)).toHaveCount(1);
+  for (const ord of [1, 2, 3, 5]) await expect(row(ord)).toHaveCount(0);
 
   // Off: the unfiltered list again.
   await display.click();
