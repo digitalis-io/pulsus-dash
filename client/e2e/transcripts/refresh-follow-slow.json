@@ -1,0 +1,11 @@
+{
+  "name": "refresh-follow-slow",
+  "provenance": {"synthetic": "a function of time only on the request's grid, answered after 1100 ms (a line's head bucket on a real data source takes about 1 s): a refresh's answers come in one by one (ADR-0048)"},
+  "match": {"method": "POST", "paths": ["/api/v1/query_range"], "query_prefix": "refresh_follow_slow"},
+  "response": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json", "X-Pulsus-Query-Id": "fake-refresh-follow-slow"},
+    "delay_ms": 1100,
+    "generate": {"series": 2, "fn": "wave"}
+  }
+}
