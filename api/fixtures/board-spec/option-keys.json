@@ -33,7 +33,11 @@
     "symbol": "string",
     "cluster": "bool",
     "wheelZoom": "bool",
-    "view": "object"
+    "view": "object",
+    "wrap": "bool",
+    "order": "string",
+    "rowLabels": "array",
+    "level": "string"
   },
   "members": {
     "zones": ["tz", "label"],
@@ -45,7 +49,7 @@
     "bars": [],
     "heatmap": [],
     "stat": ["reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "colourMode", "textMode", "graphMode"],
-    "logs": [],
+    "logs": ["wrap", "order", "rowLabels", "level"],
     "barchart": ["reducer", "baselineOffset", "categoryBy", "sort", "orientation", "valueLabels", "min", "max"],
     "pie": ["reducer", "categoryBy", "sort", "donut", "labels", "parts"],
     "text": ["mode", "content", "language"],

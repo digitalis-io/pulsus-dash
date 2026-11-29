@@ -178,6 +178,7 @@ type Options struct {
 	Cluster   *bool        `json:"cluster,omitempty"`
 	WheelZoom *bool        `json:"wheelZoom,omitempty"`
 	View      *GeoView     `json:"view,omitempty"`
+	Wrap      *bool        `json:"wrap,omitempty"`
 }
 
 // GeoLocation is a geomap's location option (T24 §5.11 LocationOption): Mode auto, coords (Lat and
