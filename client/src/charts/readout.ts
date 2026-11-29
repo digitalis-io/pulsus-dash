@@ -1,7 +1,9 @@
 /**
- * The hover readout's placement: the card never covers the plot. It floats just outside the panel,
- * to the right, else to the left, vertically on the cursor; with no room on either side it docks
- * above the plot (over the panel's header band), else below it. Every position is clamped to the
+ * The hover readout's placement: the card never covers the plot, and sits as close to the cursor as
+ * it can. It hugs the plot on one of four sides: above or below (over the panel's header band or
+ * axis, horizontally on the cursor), or right or left (vertically on the cursor). The nearest side
+ * that fits on screen wins; the side it is already on is kept until another is clearly nearer, so
+ * the card does not jump as the cursor crosses the middle. Every position is clamped to the
  * viewport. The card is a manual popover in the top layer, so no panel or grid clips it.
  */
 import { type RefObject, useCallback, useLayoutEffect, useState } from 'react';
@@ -36,9 +38,14 @@ export interface ReadoutInput {
   readonly cursorX: number;
   readonly cursorY: number;
   readonly viewport: { readonly width: number; readonly height: number };
-  /** The space between the card and the panel, and the card and the viewport edge. */
+  /** The space between the card and the plot, and the card and the viewport edge. */
   readonly gap: number;
+  /** The side the card is on now, kept unless another side is nearer by more than `SWITCH_PX`. */
+  readonly side?: ReadoutSide;
 }
+
+/** How much nearer another side must be before the card moves off its current side. */
+export const SWITCH_PX = 32;
 
 /** `v` clamped to [lo, hi]; `lo` wins when the range is empty. */
 function clamp(v: number, lo: number, hi: number): number {
@@ -46,18 +53,36 @@ function clamp(v: number, lo: number, hi: number): number {
 }
 
 export function placeReadout(p: ReadoutInput): ReadoutPlacement {
-  const { panel, plot, card, viewport, gap } = p;
-  const y = clamp(p.cursorY - card.height / 2, gap, viewport.height - gap - card.height);
-  const right = panel.x + panel.width + gap;
-  if (right + card.width <= viewport.width - gap) return { x: right, y, side: 'right' };
-  const left = panel.x - gap - card.width;
-  if (left >= gap) return { x: left, y, side: 'left' };
-  const x = clamp(p.cursorX - card.width / 2, gap, viewport.width - gap - card.width);
+  const { plot, card, viewport, gap } = p;
+  const cx = clamp(p.cursorX - card.width / 2, gap, viewport.width - gap - card.width);
+  const cy = clamp(p.cursorY - card.height / 2, gap, viewport.height - gap - card.height);
   const above = plot.y - gap - card.height;
-  if (above >= gap) return { x, y: above, side: 'above' };
   const below = plot.y + plot.height + gap;
-  if (below + card.height <= viewport.height - gap) return { x, y: below, side: 'below' };
-  return { x, y: Math.max(gap, above), side: 'above' };
+  const right = plot.x + plot.width + gap;
+  const left = plot.x - gap - card.width;
+  const candidates: (ReadoutPlacement & { readonly fits: boolean })[] = [
+    { x: cx, y: above, side: 'above', fits: above >= gap },
+    { x: cx, y: below, side: 'below', fits: below + card.height <= viewport.height - gap },
+    { x: right, y: cy, side: 'right', fits: right + card.width <= viewport.width - gap },
+    { x: left, y: cy, side: 'left', fits: left >= gap },
+  ];
+  // The distance from the cursor to the nearest point of the card.
+  const distance = (c: ReadoutPlacement): number => {
+    const dx = Math.max(c.x - p.cursorX, 0, p.cursorX - (c.x + card.width));
+    const dy = Math.max(c.y - p.cursorY, 0, p.cursorY - (c.y + card.height));
+    return Math.hypot(dx, dy);
+  };
+  let best: ReadoutPlacement | null = null;
+  let bestD = Infinity;
+  for (const c of candidates) {
+    if (!c.fits) continue;
+    const d = distance(c) - (c.side === p.side ? SWITCH_PX : 0);
+    if (d < bestD) {
+      best = { x: c.x, y: c.y, side: c.side };
+      bestD = d;
+    }
+  }
+  return best ?? { x: cx, y: Math.max(gap, above), side: 'above' };
 }
 
 /** The board panel around `host`, else `host`. */
@@ -113,6 +138,7 @@ export function useReadout(
         height: document.documentElement.clientHeight,
       },
       gap: space['2'],
+      ...(fresh ? {} : { side: tip.dataset['side'] as ReadoutSide }),
     });
     // Without the popover top layer the card stays absolute in the host.
     const [ox, oy] = popoverSupported(tip) ? [0, 0] : [h.x, h.y];
