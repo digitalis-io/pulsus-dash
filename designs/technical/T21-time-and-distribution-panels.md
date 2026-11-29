@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.7-rc · 2026-11-29 |
+| **Version** | 1.8-rc · 2026-11-29 |
 | **Milestone** | M-UI3 (state timeline; histogram CDF/ECDF overlay) · M-UI5 (standalone histogram) |
-| **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) |
+| **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0043](../adr/0043-histogram-seam.md) |
 | **Source draft** | plans (not tracked) |
 
 ## 1. Context & problem
@@ -1185,3 +1185,4 @@ None.
 | 1.5-rc | 2026-11-27 | #290: the histogram's `unit` comment names the panel unit ([T22-015](T22-value-categorical-and-table-panels.md#t22-015--one-stored-unit-per-panel)) in place of "#158's unit option later" |
 | 1.6-rc | 2026-11-29 | #159: §4.3's state timeline and instant histogram rows point to #404 (VIZ-031 and VIZ-086 amended by owner decision D16) |
 | 1.7-rc | 2026-11-29 | #166: §4.7 the status history: T21-040 the grid (`commonGrid`, Unknown for missing data, row order), T21-041 worst wins with ranks for series-mapped and unmapped values, T21-042 auto-vis row 9's regular step (amends T21-007), T21-043 cells, glyphs and ticks at every width, T21-044 the `statusCell` Inspector target (selected part vs displayed cell), T21-045 interactions, table rows and the issue chip, T21-046 the entity × time × state grid in 3D (D16); marks, the status-history version, editor, budget and tests; §3 rows; §11 issues G1 to G3 |
+| 1.8-rc | 2026-11-29 | #208 Part 2 (I-F-b): the seam ADR is [ADR-0043](../adr/0043-histogram-seam.md): the value brush's band is `HistogramSpec.xRange` (no `setXRange`) and the brush a `select` with an `xRange` item (no new event key); `BinInspectorTarget` gains `range`, `groupBy` and `keys`; `FrameSummary` gains `histogram` and `facts`. Board spec v21 (after v16 to v20) adds the §5 histogram keys; `vis.thresholds` on a histogram is `board.json.unknownKey`. A refused worker (CSP, Trusted Types) leaves the page's runs on the main thread. Outliers: bars with values are ≥ 2 px and isolated tails carry a caret |

@@ -20,21 +20,21 @@ the T22-004 disambiguator), `vis/thresholds`, `engine/canvas2d/seriesColour`, `e
 `i18n/format`; `targets.ts` imports only `i18n/t` at run time (its imports of `frame.ts` are
 types).
 
-| Module | What it holds |
-|---|---|
-| `aliases.ts` | `normKey`, the alias lists, `HINT_KEY`, `GEO_AUTO_RULES` and `GEO_ALIAS_KEYS` (no imports) |
-| `geohash.ts` | `decodeGeohash` (no imports) |
-| `locate.ts` | `locate` and its types `GeoSource`, `GeoPlace`, `LocationResult`, `LocationOption` |
-| `types.ts` | `Basemap`, `BasemapCountry`, `Gazetteer` and its rows, `GeoData` |
-| `decode.ts` | `decodeBasemap`, `decodeGazetteer` (type-only imports, so `ci:geo-data` runs it in Node) |
-| `urls.ts` | `basemapUrl`, `gazetteerUrl`: the assets imported with `?url` (the `geo-assets` build input, which nothing imports) |
-| `assets.ts` | `geoLoader`, `loadGeoData` (it imports the two `?url` assets itself, so the `geo-assets` entry stays standalone; #234 Part 3); re-exports the decoders |
-| `frame.ts` | the map frame's rows (#234 Part 1): `geoRowSet`, `validateGeoRows`, `geoFrame`, `finalLabels`, `valueStatusOf` and their types |
-| `rows.ts` | `geoTable`, `geoCsv`, `geoFacts` |
-| `targets.ts` | `geoTarget`, `geoPlace`, `locationDetail`, `resolveGeoMembers`, `seedOf`, `worstState`, `seedOrdered` (type-only imports of `frame.ts`, so the shared Inspector can take it alone) |
-| `plan.ts` | `planGeo`, `geoSpec`, `GeoMapFrameProps`, `GeoPlan` (#234 Part 3) |
-| `fixtures/series.ts` | the T24 §10.4 and §10.5 fixtures as series (G, H, O, X, Cap, …) and gazetteer T, for the tests |
-| `data/basemap.json`, `data/gazetteer.json` | the assets, built by `tools/geo/build.py` ([below](#how-the-assets-are-built)) |
+| Module                                     | What it holds                                                                                                                                                                      |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `aliases.ts`                               | `normKey`, the alias lists, `HINT_KEY`, `GEO_AUTO_RULES` and `GEO_ALIAS_KEYS` (no imports)                                                                                         |
+| `geohash.ts`                               | `decodeGeohash` (no imports)                                                                                                                                                       |
+| `locate.ts`                                | `locate` and its types `GeoSource`, `GeoPlace`, `LocationResult`, `LocationOption`                                                                                                 |
+| `types.ts`                                 | `Basemap`, `BasemapCountry`, `Gazetteer` and its rows, `GeoData`                                                                                                                   |
+| `decode.ts`                                | `decodeBasemap`, `decodeGazetteer` (type-only imports, so `ci:geo-data` runs it in Node)                                                                                           |
+| `urls.ts`                                  | `basemapUrl`, `gazetteerUrl`: the assets imported with `?url` (the `geo-assets` build input, which nothing imports)                                                                |
+| `assets.ts`                                | `geoLoader`, `loadGeoData` (it imports the two `?url` assets itself, so the `geo-assets` entry stays standalone; #234 Part 3); re-exports the decoders                             |
+| `frame.ts`                                 | the map frame's rows (#234 Part 1): `geoRowSet`, `validateGeoRows`, `geoFrame`, `finalLabels`, `valueStatusOf` and their types                                                     |
+| `rows.ts`                                  | `geoTable`, `geoCsv`, `geoFacts`                                                                                                                                                   |
+| `targets.ts`                               | `geoTarget`, `geoPlace`, `locationDetail`, `resolveGeoMembers`, `seedOf`, `worstState`, `seedOrdered` (type-only imports of `frame.ts`, so the shared Inspector can take it alone) |
+| `plan.ts`                                  | `planGeo`, `geoSpec`, `GeoMapFrameProps`, `GeoPlan` (#234 Part 3)                                                                                                                  |
+| `fixtures/series.ts`                       | the T24 §10.4 and §10.5 fixtures as series (G, H, O, X, Cap, …) and gazetteer T, for the tests                                                                                     |
+| `data/basemap.json`, `data/gazetteer.json` | the assets, built by `tools/geo/build.py` ([below](#how-the-assets-are-built))                                                                                                     |
 
 ## Resolving a location (`locate`)
 
@@ -55,15 +55,15 @@ values they merge, and the first raw key in UTF-16 order names the merged key.
 The first rule with a present alias decides; there is no fallback to a later rule (T24-081 (c)).
 Within a rule the aliases are in precedence order:
 
-| # | Aliases (normal form) | Source |
-|---|---|---|
-| 1 | lat `lat`, `latitude`, `geo_location_lat`; lon `lon`, `lng`, `longitude`, `geo_location_lon` | coordinates |
-| 2 | `geohash`, `geo_hash` | geohash |
-| 3 | `cloud_region` (hint `cloud_provider`) | cloud |
-| 4 | `geo_region_iso_code`, `region_iso_code` | region (ISO 3166-2) |
-| 5 | `geo_country_iso_code`, `country_code`, `country` | country (ISO 3166-1) |
-| 6 | `iata`, `iata_code`, `airport` | airport |
-| 7 | `region` (hint `cloud_provider`) | cloud or region |
+| #   | Aliases (normal form)                                                                        | Source               |
+| --- | -------------------------------------------------------------------------------------------- | -------------------- |
+| 1   | lat `lat`, `latitude`, `geo_location_lat`; lon `lon`, `lng`, `longitude`, `geo_location_lon` | coordinates          |
+| 2   | `geohash`, `geo_hash`                                                                        | geohash              |
+| 3   | `cloud_region` (hint `cloud_provider`)                                                       | cloud                |
+| 4   | `geo_region_iso_code`, `region_iso_code`                                                     | region (ISO 3166-2)  |
+| 5   | `geo_country_iso_code`, `country_code`, `country`                                            | country (ISO 3166-1) |
+| 6   | `iata`, `iata_code`, `airport`                                                               | airport              |
+| 7   | `region` (hint `cloud_provider`)                                                             | cloud or region      |
 
 The order of outcomes:
 
@@ -101,40 +101,40 @@ cloud `‹provider› ‹id›`, and `‹raw key›=‹value›` for `keyCollisi
 
 ### Explicit modes
 
-| Option | Reads | Notes |
-|---|---|---|
-| `{ mode: 'coords', lat, lon }` | the two named fields | none present `noLocation`; one `incompleteCoords`; then as rule 1 |
-| `{ mode: 'geohash', field }` | the field | absent `noLocation`; then as rule 2 |
+| Option                                           | Reads                                       | Notes                                                                                                                                                             |
+| ------------------------------------------------ | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `{ mode: 'coords', lat, lon }`                   | the two named fields                        | none present `noLocation`; one `incompleteCoords`; then as rule 1                                                                                                 |
+| `{ mode: 'geohash', field }`                     | the field                                   | absent `noLocation`; then as rule 2                                                                                                                               |
 | `{ mode: 'lookup', field, gazetteer, country? }` | the field, and `cloud_provider` for `cloud` | absent `noLocation`; no gazetteer `gazetteerUnavailable`; with `gazetteer: 'region'` and `country`, a value without `-` is prefixed `‹country›-` (`CA` → `US-CA`) |
 
 ### One example per status
 
 Against a gazetteer holding the rows named (auto mode unless given):
 
-| Labels | Result |
-|---|---|
-| `cloud_region=eu-west-1` | `placed`: cloud, `eu-west-1`, aws, Dublin, lat 53.34, lon −6.25 |
-| `service=web` | `noLocation` |
-| `cloud_region=eu-west-1` with no gazetteer | `gazetteerUnavailable` (coordinates and geohashes still place) |
-| `lat=91 lon=0` | `invalid: coords`, key `lat` |
-| `latitude=10` | `invalid: incompleteCoords`, key `latitude` |
-| `geohash=U4PA` | `invalid: geohash` (`a` is not a geohash character) |
-| `cloud_region=mars-north-1` | `unknownCode`: cloud, `cloud_region`, `mars-north-1` |
-| `cloud_provider=gcp cloud_region=eu-west-1` | `providerMismatch`: `cloud_region`, gcp, [`aws eu-west-1`] |
-| `cloud.region=eu-west-1 cloud_region=eu-west-2` | `ambiguous: keyCollision` |
-| `lat=10 latitude=11 lon=5` | `ambiguous: aliasConflict` [`lat=10`, `latitude=11`] |
-| `country=ZZ` (two `ZZ` rows) | `ambiguous: sharedCode` |
-| `country=atlantis` (two rows of that name) | `ambiguous: name` |
-| `cloud_region=xx-dup-1` (two providers) | `ambiguous: providers` |
-| `region=xx-dup` (a region and a cloud id) | `ambiguous: regionOrCloud` |
+| Labels                                          | Result                                                          |
+| ----------------------------------------------- | --------------------------------------------------------------- |
+| `cloud_region=eu-west-1`                        | `placed`: cloud, `eu-west-1`, aws, Dublin, lat 53.34, lon −6.25 |
+| `service=web`                                   | `noLocation`                                                    |
+| `cloud_region=eu-west-1` with no gazetteer      | `gazetteerUnavailable` (coordinates and geohashes still place)  |
+| `lat=91 lon=0`                                  | `invalid: coords`, key `lat`                                    |
+| `latitude=10`                                   | `invalid: incompleteCoords`, key `latitude`                     |
+| `geohash=U4PA`                                  | `invalid: geohash` (`a` is not a geohash character)             |
+| `cloud_region=mars-north-1`                     | `unknownCode`: cloud, `cloud_region`, `mars-north-1`            |
+| `cloud_provider=gcp cloud_region=eu-west-1`     | `providerMismatch`: `cloud_region`, gcp, [`aws eu-west-1`]      |
+| `cloud.region=eu-west-1 cloud_region=eu-west-2` | `ambiguous: keyCollision`                                       |
+| `lat=10 latitude=11 lon=5`                      | `ambiguous: aliasConflict` [`lat=10`, `latitude=11`]            |
+| `country=ZZ` (two `ZZ` rows)                    | `ambiguous: sharedCode`                                         |
+| `country=atlantis` (two rows of that name)      | `ambiguous: name`                                               |
+| `cloud_region=xx-dup-1` (two providers)         | `ambiguous: providers`                                          |
+| `region=xx-dup` (a region and a cloud id)       | `ambiguous: regionOrCloud`                                      |
 
 ### Precision
 
-| Source | Position |
-|---|---|
-| Coordinates | exactly the label's numbers (`-0` places at 0) |
-| Geohash | the cell's centre; `cell` gives its size (11 characters ≈ 1.3 × 10⁻⁶ degrees) |
-| Gazetteer | the row's label point, quantised to 0.01°: a country's Natural Earth label point, a region's, an airport's position, a cloud region's metro (below) |
+| Source      | Position                                                                                                                                            |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Coordinates | exactly the label's numbers (`-0` places at 0)                                                                                                      |
+| Geohash     | the cell's centre; `cell` gives its size (11 characters ≈ 1.3 × 10⁻⁶ degrees)                                                                       |
+| Gazetteer   | the row's label point, quantised to 0.01°: a country's Natural Earth label point, a region's, an airport's position, a cloud region's metro (below) |
 
 ## The assets
 
@@ -161,11 +161,11 @@ Sizes: 138 106 and 260 490 bytes raw; 31 441 and 91 842 bytes brotli, inside the
 id, as of the date on its first line (`# as of 2026-11-26`). It was reconciled on that date with
 each provider's published public-cloud region list, named by title in each record's `source`:
 
-| Provider | Published list (`source`) | Date the page shows | Included |
-|---|---|---|---|
-| aws | AWS Regions - AWS Regions and Availability Zones | none | every row of "Available AWS Regions" (opt-in regions included) |
-| gcp | Regions and zones - Compute Engine | 2026-11-25 | every region with zones |
-| azure | List of Azure Regions - Microsoft Learn | 2026-10-13 | every row, restricted-access regions included (`australiacentral2`, `brazilsoutheast`, `francesouth`, `germanynorth`, `norwaywest`, `southafricawest`, `switzerlandwest`, `uaecentral`): they are deployable sites whose ids telemetry carries |
+| Provider | Published list (`source`)                        | Date the page shows | Included                                                                                                                                                                                                                                       |
+| -------- | ------------------------------------------------ | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| aws      | AWS Regions - AWS Regions and Availability Zones | none                | every row of "Available AWS Regions" (opt-in regions included)                                                                                                                                                                                 |
+| gcp      | Regions and zones - Compute Engine               | 2026-11-25          | every region with zones                                                                                                                                                                                                                        |
+| azure    | List of Azure Regions - Microsoft Learn          | 2026-10-13          | every row, restricted-access regions included (`australiacentral2`, `brazilsoutheast`, `francesouth`, `germanynorth`, `norwaywest`, `southafricawest`, `switzerlandwest`, `uaecentral`): they are deployable sites whose ids telemetry carries |
 
 `client/src/vis/geo/fixtures/cloud-inventory.json` is the same dated id list, and
 `unit:geo-assets` checks the gazetteer against it exactly. **Excluded:**
@@ -187,35 +187,35 @@ metro where it is known, else the obvious data-centre metro, always a Natural Ea
 so the name and the position agree. `unit:geo-assets` fails if any place is a bare country or a US
 or Australian state name (Hong Kong and Singapore are cities too). The curated choices:
 
-| Region | Provider location | Curated city (and position) |
-|---|---|---|
-| aws `us-east-1` | N. Virginia | Alexandria (the Ashburn area; Natural Earth has no Ashburn) |
-| aws `us-east-2`; `us-west-1` | Ohio; N. California | Columbus; San Jose |
-| aws `us-west-2` | Oregon | Pendleton (the nearest Oregon place to the Boardman campus) |
-| aws `ca-central-1`; `mx-central-1` | Canada; Mexico | Montréal; Querétaro |
-| aws `ap-southeast-5`, `-6`, `-7` | Malaysia; New Zealand; Thailand | Kuala Lumpur; Auckland; Bangkok |
-| aws `eu-west-1`; `eu-south-2` | Ireland; Spain | Dublin; Zaragoza (Aragón) |
-| aws `me-central-1`; `me-south-1` | United Arab Emirates; Bahrain | Abu Dhabi; Manama |
-| azure `eastus`; `eastus2` | Virginia | Roanoke (at the provider's published coordinates); Danville (the nearest Virginia place to the Boydton campus) |
-| azure `centralus`; `northcentralus`; `southcentralus` | Iowa; Illinois; Texas | Des Moines; Chicago; San Antonio |
-| azure `westus`; `westus2`; `westcentralus` | California; Washington; Wyoming | San Francisco; Wenatchee (by the Quincy campus); Cheyenne |
-| azure `australiaeast`; `australiasoutheast` | New South Wales; Victoria | Sydney; Melbourne |
-| azure `brazilsouth`; `mexicocentral` | Sao Paulo State; Querétaro State | São Paulo; Querétaro |
-| azure `northeurope`; `westeurope` | Ireland; Netherlands | Dublin; Amsterdam |
-| azure `norwayeast`; `norwaywest`; `israelcentral` | Norway; Norway; Israel | Oslo; Stavanger; Tel Aviv |
+| Region                                                | Provider location                | Curated city (and position)                                                                                    |
+| ----------------------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| aws `us-east-1`                                       | N. Virginia                      | Alexandria (the Ashburn area; Natural Earth has no Ashburn)                                                    |
+| aws `us-east-2`; `us-west-1`                          | Ohio; N. California              | Columbus; San Jose                                                                                             |
+| aws `us-west-2`                                       | Oregon                           | Pendleton (the nearest Oregon place to the Boardman campus)                                                    |
+| aws `ca-central-1`; `mx-central-1`                    | Canada; Mexico                   | Montréal; Querétaro                                                                                            |
+| aws `ap-southeast-5`, `-6`, `-7`                      | Malaysia; New Zealand; Thailand  | Kuala Lumpur; Auckland; Bangkok                                                                                |
+| aws `eu-west-1`; `eu-south-2`                         | Ireland; Spain                   | Dublin; Zaragoza (Aragón)                                                                                      |
+| aws `me-central-1`; `me-south-1`                      | United Arab Emirates; Bahrain    | Abu Dhabi; Manama                                                                                              |
+| azure `eastus`; `eastus2`                             | Virginia                         | Roanoke (at the provider's published coordinates); Danville (the nearest Virginia place to the Boydton campus) |
+| azure `centralus`; `northcentralus`; `southcentralus` | Iowa; Illinois; Texas            | Des Moines; Chicago; San Antonio                                                                               |
+| azure `westus`; `westus2`; `westcentralus`            | California; Washington; Wyoming  | San Francisco; Wenatchee (by the Quincy campus); Cheyenne                                                      |
+| azure `australiaeast`; `australiasoutheast`           | New South Wales; Victoria        | Sydney; Melbourne                                                                                              |
+| azure `brazilsouth`; `mexicocentral`                  | Sao Paulo State; Querétaro State | São Paulo; Querétaro                                                                                           |
+| azure `northeurope`; `westeurope`                     | Ireland; Netherlands             | Dublin; Amsterdam                                                                                              |
+| azure `norwayeast`; `norwaywest`; `israelcentral`     | Norway; Norway; Israel           | Oslo; Stavanger; Tel Aviv                                                                                      |
 
 **Positions.** For every other region the position is the Natural Earth populated place `ne_id` of
 the published location; where that location is not one (a campus or a district), it is a curated
 populated place in the same country, the named city where there is one, else the nearest:
 
-| Region | Place | Natural Earth place used |
-|---|---|---|
-| gcp `us-east4` | Ashburn | Alexandria |
-| gcp `asia-east1`; `asia-south2` | Changhua County; Delhi | Changhua; New Delhi |
-| gcp `asia-southeast1`; `southamerica-east1` | Jurong West; Osasco | Singapore; São Paulo |
-| gcp `europe-north1`; `europe-west1`; `europe-west4` | Hamina; St. Ghislain; Eemshaven | Kouvola; Mons; Groningen |
-| gcp `us-east1`; `us-west1` | Moncks Corner; The Dalles | Charleston; Vancouver (WA) |
-| azure `brazilsoutheast`; `japaneast` | Rio; Tokyo, Saitama | Rio de Janeiro; Tokyo |
+| Region                                              | Place                           | Natural Earth place used   |
+| --------------------------------------------------- | ------------------------------- | -------------------------- |
+| gcp `us-east4`                                      | Ashburn                         | Alexandria                 |
+| gcp `asia-east1`; `asia-south2`                     | Changhua County; Delhi          | Changhua; New Delhi        |
+| gcp `asia-southeast1`; `southamerica-east1`         | Jurong West; Osasco             | Singapore; São Paulo       |
+| gcp `europe-north1`; `europe-west1`; `europe-west4` | Hamina; St. Ghislain; Eemshaven | Kouvola; Mons; Groningen   |
+| gcp `us-east1`; `us-west1`                          | Moncks Corner; The Dalles       | Charleston; Vancouver (WA) |
+| azure `brazilsoutheast`; `japaneast`                | Rio; Tokyo, Saitama             | Rio de Janeiro; Tokyo      |
 
 Spelling-only differences (Osaka and Ōsaka, Zurich and Zürich, Quebec and Québec, Copenhagen and
 København, Queretaro and Querétaro) are not listed.
@@ -312,13 +312,13 @@ units, so the same series in any order give the same row set. Each row has:
 - **`location`**: `locate(labels, o.location, g)` ([above](#resolving-a-location-locate));
 - **`draw`**, the first that holds (zoom-independent):
 
-| Draw status | When | Example (T24 §10.4 fixture G) |
-|---|---|---|
-| `notPlaced` | the location is not `placed` | `cloud_region=mars-north-1` (unknown code) |
-| `outsideMap` | placed, but \|lat\| > 85.0511 | `lat=-89.9 lon=0` |
-| `excluded` | placed on the map, but the value is not `ok` (the row is in the table and the meter only) | `lat=10 lon=10` with no value |
-| `capped` | left out by the cap: above 5 000 drawable rows, `capMarks` keeps the max, the min, the worst state's rows (up to 500) and then the rest in key order (T22-006) | the Cap fixture's `c4999`–`c5001` |
-| `shown` | drawn | `cloud_region=eu-west-1` (Dublin) |
+| Draw status  | When                                                                                                                                                           | Example (T24 §10.4 fixture G)              |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| `notPlaced`  | the location is not `placed`                                                                                                                                   | `cloud_region=mars-north-1` (unknown code) |
+| `outsideMap` | placed, but \|lat\| > 85.0511                                                                                                                                  | `lat=-89.9 lon=0`                          |
+| `excluded`   | placed on the map, but the value is not `ok` (the row is in the table and the meter only)                                                                      | `lat=10 lon=10` with no value              |
+| `capped`     | left out by the cap: above 5 000 drawable rows, `capMarks` keeps the max, the min, the worst state's rows (up to 500) and then the rest in key order (T22-006) | the Cap fixture's `c4999`–`c5001`          |
+| `shown`      | drawn                                                                                                                                                          | `cloud_region=eu-west-1` (Dublin)          |
 
 `geoFrame(s, basemap, seq)` adds `shown`, the indices of the `shown` rows.
 
@@ -386,16 +386,16 @@ T24-090, T24-091). The work splits by what depends on the renderer, so the GPU e
 kind later by reusing the first half and replacing the painter
 ([ADR-0031](../../designs/adr/0031-gpu-engine-default-renderer.md)):
 
-| Module | What it holds |
-|---|---|
-| `engine/controller/inertia.ts` | `spring`, `releaseVelocity`: the T02-022 spring, shared |
-| `engine/controller/geo/project.ts` | `normLon`, `uOf`, `vOf`, `lonOf`, `latOf`, `worldPx`: one Web Mercator world |
-| `engine/controller/geo/camera.ts` | `zoomRange`, `insetOf`, `contain`, `fitView`, `fitBox`, `zoomAbout`, `panPx`, `boundsOf`, `toPx`, `fromPx` |
-| `engine/controller/geo/marks.ts` | `radiiOf`, `levelMarks` (clusters), `drawOrder`, `keyboardOrder`, `placeLabels` |
-| `engine/controller/geo/pick.ts` | `placeMarks`, `pickMark`, `marksInBox` |
-| `engine/controller/geo/controller.ts` | `GeoController`: the listeners, gestures, wheel, keys, eases, inertia, ownership and commits |
-| `engine/canvas2d/geo/basemap.ts`, `paint.ts`, `patterns.ts` | the painter: basemap, marks, patterns, glyphs, labels, rings, bands |
-| `engine/canvas2d/geo/scene.ts` | `createGeoScene`, the dynamic entry: the controller and the painter, the geo events and the summary |
+| Module                                                      | What it holds                                                                                              |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `engine/controller/inertia.ts`                              | `spring`, `releaseVelocity`: the T02-022 spring, shared                                                    |
+| `engine/controller/geo/project.ts`                          | `normLon`, `uOf`, `vOf`, `lonOf`, `latOf`, `worldPx`: one Web Mercator world                               |
+| `engine/controller/geo/camera.ts`                           | `zoomRange`, `insetOf`, `contain`, `fitView`, `fitBox`, `zoomAbout`, `panPx`, `boundsOf`, `toPx`, `fromPx` |
+| `engine/controller/geo/marks.ts`                            | `radiiOf`, `levelMarks` (clusters), `drawOrder`, `keyboardOrder`, `placeLabels`                            |
+| `engine/controller/geo/pick.ts`                             | `placeMarks`, `pickMark`, `marksInBox`                                                                     |
+| `engine/controller/geo/controller.ts`                       | `GeoController`: the listeners, gestures, wheel, keys, eases, inertia, ownership and commits               |
+| `engine/canvas2d/geo/basemap.ts`, `paint.ts`, `patterns.ts` | the painter: basemap, marks, patterns, glyphs, labels, rings, bands                                        |
+| `engine/canvas2d/geo/scene.ts`                              | `createGeoScene`, the dynamic entry: the controller and the painter, the geo events and the summary        |
 
 The `controller/geo/` modules import no renderer. Nothing geo is in the board route's static
 closure: `Canvas2DFrame` imports `geo/scene.ts` on its first `geomap` spec (`loadGeoModule`), and
@@ -496,15 +496,15 @@ the world's edge); no spiderfying of a cluster at zoom 14.
 
 A board panel of kind `geomap` is drawn by the map host. Its modules:
 
-| Module | What it holds |
-|---|---|
-| `pages/board/GeoMapBody.tsx` | the panel body in the board route: the lazy host inside a panel-local error boundary, and the load-failure state |
+| Module                                     | What it holds                                                                                                                      |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `pages/board/GeoMapBody.tsx`               | the panel body in the board route: the lazy host inside a panel-local error boundary, and the load-failure state                   |
 | `charts/GeoMapFrame.tsx` (+ `.module.css`) | the host, a dynamic entry (default export): the plan, the view hand-off, the events, the states, the list, legend, meter and table |
-| `charts/geo/GeoMarkList.tsx` | the hidden keyboard mark list and `geoMarkName` |
-| `charts/geo/GeoLegend.tsx` | the legend buttons (two groups or more) |
-| `charts/geo/geoText.ts` | the state texts; re-exports `drawStatusText` and `valueStatusText` |
-| `inspector/geoModel.ts` | the Inspector model of the four geo targets, `drawStatusText`, `valueStatusText` |
-| `kit/announce.ts` | `usePoliteAnnouncer()`: one polite live region, at most one write per 500 ms, the latest text wins (T08-018) |
+| `charts/geo/GeoMarkList.tsx`               | the hidden keyboard mark list and `geoMarkName`                                                                                    |
+| `charts/geo/GeoLegend.tsx`                 | the legend buttons (two groups or more)                                                                                            |
+| `charts/geo/geoText.ts`                    | the state texts; re-exports `drawStatusText` and `valueStatusText`                                                                 |
+| `inspector/geoModel.ts`                    | the Inspector model of the four geo targets, `drawStatusText`, `valueStatusText`                                                   |
+| `kit/announce.ts`                          | `usePoliteAnnouncer()`: one polite live region, at most one write per 500 ms, the latest text wins (T08-018)                       |
 
 ### Routing
 
@@ -522,15 +522,15 @@ never inspects or selects.
 
 `planGeo(props, size, view, {seq, motion, staleAtMs})` returns the first state that holds:
 
-| Order | Condition | State |
-|---|---|---|
-| 1 | the assets are loading, or the run has no answer and no error, or the run shows a placeholder while fetching | `loading` |
-| 2 | the run failed and has no answer of its own (none, or a placeholder) | `error` |
-| 3 | a string result (`{code: 'kind'}`), or `validateGeoRows` refuses the rows | `invalid` |
-| 4 | no basemap | `mapDataUnavailable` |
-| 5 | the plot is under 160 × 120 CSS px | `tooSmall` |
-| 6 | no rows; no shown row | `empty`; `noneShown` |
-| 7 | — | `ok` |
+| Order | Condition                                                                                                    | State                |
+| ----- | ------------------------------------------------------------------------------------------------------------ | -------------------- |
+| 1     | the assets are loading, or the run has no answer and no error, or the run shows a placeholder while fetching | `loading`            |
+| 2     | the run failed and has no answer of its own (none, or a placeholder)                                         | `error`              |
+| 3     | a string result (`{code: 'kind'}`), or `validateGeoRows` refuses the rows                                    | `invalid`            |
+| 4     | no basemap                                                                                                   | `mapDataUnavailable` |
+| 5     | the plot is under 160 × 120 CSS px                                                                           | `tooSmall`           |
+| 6     | no rows; no shown row                                                                                        | `empty`; `noneShown` |
+| 7     | —                                                                                                            | `ok`                 |
 
 Only `empty`, `noneShown` and `ok` build a frame. A scalar result is one `SCALAR_KEY` series. A
 refetch that fails on the same key keeps its rows, with `coverage.staleAtMs` set to when the
@@ -564,16 +564,16 @@ per new row set.
 
 ### Selection and targets (T24-092)
 
-| Gesture | Effect |
-|---|---|
-| a marker click, or Enter/Space on a list marker | a `marker` target; the selection is its key |
-| a cluster click, or Enter/Space on a list cluster | a `cluster` target with its keys; no filter |
-| a legend entry (two groups or more) | selects the group's keys (`member`) only |
-| the legend's `other (n)` | an `aggregate` target; the selection is its rows' keys |
-| Alt+drag (`geoBrush`) | selects the covered keys (`brush`); an empty brush changes nothing |
-| a click on no mark | clears the selection |
-| a table row's toggle | selects that row (`tableRow`), or clears when it is selected |
-| a table row's Inspect | a `marker` target of any row, drawn or not |
+| Gesture                                           | Effect                                                             |
+| ------------------------------------------------- | ------------------------------------------------------------------ |
+| a marker click, or Enter/Space on a list marker   | a `marker` target; the selection is its key                        |
+| a cluster click, or Enter/Space on a list cluster | a `cluster` target with its keys; no filter                        |
+| a legend entry (two groups or more)               | selects the group's keys (`member`) only                           |
+| the legend's `other (n)`                          | an `aggregate` target; the selection is its rows' keys             |
+| Alt+drag (`geoBrush`)                             | selects the covered keys (`brush`); an empty brush changes nothing |
+| a click on no mark                                | clears the selection                                               |
+| a table row's toggle                              | selects that row (`tableRow`), or clears when it is selected       |
+| a table row's Inspect                             | a `marker` target of any row, drawn or not                         |
 
 Targets are snapshots (`geoTarget`): a refetch never changes an open one. A selected row that is
 not drawn reads its draw status in the table ("Not placed"). The editor preview neither inspects
@@ -589,15 +589,15 @@ in view, else −1). Names:
 - a marker: `‹name›, ‹value›[, ‹state›], ‹place›[, selected]`;
 - a cluster: `Cluster of ‹n›, near ‹seed place›[, worst ‹state›][, ‹k› selected]`.
 
-| Key on a list item | Action |
-|---|---|
-| ↑ ← / ↓ → | the previous / next mark |
-| Home / End | the first / last mark |
-| PageUp / PageDown | 10 back / on, clamped |
-| Enter, Space | inspect; a keyboard inspect focuses the Inspector's heading |
-| Shift+arrows | pan the map 25 % of the plot (`cameraKey`) |
-| `+` `=` / `-` / `0` | zoom in, out (about the focused mark when it is in view), fit |
-| anything else, Esc included | goes on to the page's Esc ladder |
+| Key on a list item          | Action                                                        |
+| --------------------------- | ------------------------------------------------------------- |
+| ↑ ← / ↓ →                   | the previous / next mark                                      |
+| Home / End                  | the first / last mark                                         |
+| PageUp / PageDown           | 10 back / on, clamped                                         |
+| Enter, Space                | inspect; a keyboard inspect focuses the Inspector's heading   |
+| Shift+arrows                | pan the map 25 % of the plot (`cameraKey`)                    |
+| `+` `=` / `-` / `0`         | zoom in, out (about the focused mark when it is in view), fit |
+| anything else, Esc included | goes on to the page's Esc ladder                              |
 
 The focused mark is the engine's focus mark (`setFocusMark`), cleared when focus leaves both the
 list and the surface. With no mark in view the list holds one item, "No marks in view · Fit"
@@ -620,17 +620,17 @@ draw status. Export CSV downloads the CSV. "Show table" focuses the first toggle
 
 ### States (T24-095, T24 §4.12)
 
-| State | The map cell | Focus target | Announced |
-|---|---|---|---|
-| loading | a busy status; "Loading…" after 300 ms | the status | — |
-| error | "Couldn't load data" and Retry (`run.retry()`) | Retry | "Couldn't load data" |
-| invalid | "Invalid map data (‹detail›)" | the status | the text |
-| mapDataUnavailable | "Map data unavailable" and Show table | Show table | the text |
-| tooSmall | "Too small to show a map: ‹N› series" and Show table | Show table | the text |
-| empty | the basemap and "No series in this window" | that line | the text |
-| noneShown | the basemap, "No series could be placed: ‹parts›" and Show table | that line | the text |
-| ok | the marks, the list | the first item (or the placeholder), once the marks arrive | "‹n› marks" |
-| a refetch that failed | the map kept; the meter `… · stale (HH:mm:ss)` | unchanged | "Couldn't refresh" |
+| State                 | The map cell                                                     | Focus target                                               | Announced            |
+| --------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------- | -------------------- |
+| loading               | a busy status; "Loading…" after 300 ms                           | the status                                                 | —                    |
+| error                 | "Couldn't load data" and Retry (`run.retry()`)                   | Retry                                                      | "Couldn't load data" |
+| invalid               | "Invalid map data (‹detail›)"                                    | the status                                                 | the text             |
+| mapDataUnavailable    | "Map data unavailable" and Show table                            | Show table                                                 | the text             |
+| tooSmall              | "Too small to show a map: ‹N› series" and Show table             | Show table                                                 | the text             |
+| empty                 | the basemap and "No series in this window"                       | that line                                                  | the text             |
+| noneShown             | the basemap, "No series could be placed: ‹parts›" and Show table | that line                                                  | the text             |
+| ok                    | the marks, the list                                              | the first item (or the placeholder), once the marks arrive | "‹n› marks"          |
+| a refetch that failed | the map kept; the meter `… · stale (HH:mm:ss)`                   | unchanged                                                  | "Couldn't refresh"   |
 
 Every state but `ok` has a `role="status"` region (`tabIndex=-1`) from its first render. Focus
 moves to the new state's target, and the announcement follows, only when focus was inside the
@@ -658,17 +658,17 @@ The members of a cluster, a group and the aggregate are buttons that open a deep
 same Inspector request (the [navigation stack](inspector.md#the-navigation-stack-234-part-4),
 [T25 §4.8, §4.9](../../designs/technical/T25-inspector-and-pivots.md)):
 
-| From | An entry opens | Its selection | Its title |
-|---|---|---|---|
-| a cluster or a group | the `marker` of that row | `[key]` | the row's name |
+| From                      | An entry opens                                                        | Its selection    | Its title        |
+| ------------------------- | --------------------------------------------------------------------- | ---------------- | ---------------- |
+| a cluster or a group      | the `marker` of that row                                              | `[key]`          | the row's name   |
 | the aggregate `other (n)` | the `group` of that entry (`geoTarget({kind: 'group', from, entry})`) | the group's keys | the entry's text |
-| a marker | — (no members) | — | — |
+| a marker                  | — (no members)                                                        | —                | —                |
 
 - **Snapshots (T25-012).** Every view is built from the root target's row set (`target.set`), so a
   refresh that removes a row leaves the open views and their entries as they were, and Back shows
   them again. A marker view's pivots use the request's origin window.
 - **Members past eight (T25-011).** Each view has its own "+k more": `resolveGeoMembers(top,
-  'geo:' + top.id)` answers from the top view's own entries, so a board panel, its full screen and
+'geo:' + top.id)` answers from the top view's own entries, so a board panel, its full screen and
   the editor preview resolve alike. Pushing or popping starts the next view with its first eight.
 - **Back, the path and Esc (T25-007).** "Back to ‹previous›" and the path above the heading pop
   the stack; Esc pops one view before it clears the selection, then closes the Inspector (focus
@@ -701,11 +701,11 @@ The other panels stay usable. `e2e:geomap-chunk` records which path each engine 
 once, then lets it load, and records which path ran (a test annotation and a `geomap-chunk` line in
 the report). On 2026-11-27, against this build:
 
-| Engine | Host chunk | Scene chunk |
-|---|---|---|
-| Chromium | Retry | Retry |
-| Firefox | Retry | Retry |
-| WebKit | Retry | Retry |
+| Engine   | Host chunk | Scene chunk |
+| -------- | ---------- | ----------- |
+| Chromium | Retry      | Retry       |
+| Firefox  | Retry      | Retry       |
+| WebKit   | Retry      | Retry       |
 
 No engine kept the failed module, so Reload was not needed; the Reload path stays covered by
 `unit:geo-render-failed` (d) and `unit:geo-chunk-failed` (b).
@@ -732,44 +732,44 @@ and coverage meter in the three themes; `bench:geomap-markers` pans and zooms th
 
 ## Tests
 
-| Gate | Where | What |
-|---|---|---|
-| `unit:geo-locate` | `src/vis/geo/locate.test.ts` | the T24 §10.3 fixtures L, C, E and G0, coordinate aliases X1–X3, row identity, the normal form, 500 random label maps |
-| `unit:geo-geohash` | `src/vis/geo/geohash.test.ts` | cell centres and sizes; `''`, 13 characters and `u4pa` are null |
-| `unit:geo-decode` | `src/vis/geo/assets.test.ts` | the build fixtures decode (round trip); M1–M15, the ×100 hole cases and G1–G8 are null |
-| `unit:geo-assets` | same | the bundled assets decode, the counts, the cloud inventory and exclusions, Dublin, St. Ghislain and Amsterdam, the manifest digests |
-| `unit:geo-load` | same | one shared promise, two `force-cache` requests, a failed asset nulls only itself with one debug line |
-| `unit:geo-build`, `unit:geo-gazetteer-build` | `tools/geo/test_build.py` (`make geo-test`) | the exact build outputs and errors of T24 §10.3, assembly, the gazetteer rules, digests before parsing, `--check`, the fixtures, the notices |
-| `ci:geo-data` | `scripts/check-geo-data.ts` (`make geo-data`) | the committed assets match `tools/geo/manifest.json` and decode |
-| `unit:geo-rows`, `unit:geo-identity` | `src/vis/geo/frame.test.ts` | fixture G's statuses with and without thresholds, each invalid set's detail, order independence; the groups, labels, patterns and colours of G, H, H′, A, O, Q, D, U, one row and S |
-| `unit:geo-coverage` | `src/vis/reduce.test.ts` | G's meter line; the Cap selection and "showing 5,000 of 5,003; kept min, max" |
-| `unit:geo-table-csv`, `unit:geo-facts` | `src/vis/geo/rows.test.ts` | CSV G and CSV X byte for byte, the unguarded table cells; the facts block |
-| `unit:geo-targets` (builder rows) | `src/vis/geo/targets.test.ts` | the marker, cluster, O2 aggregate and `e8` group targets; `geoPlace` |
-| `unit:geo-radius-project`, `unit:geo-marks-options` | `src/engine/controller/geo/marks.test.ts` | G's radii, the min 2 / max 4 sets, the projection block; a live scene's size and cluster changes |
-| `unit:geo-camera`, `unit:geo-ownership` | `src/engine/controller/geo/camera.test.ts` | the zoom range, inset, fit, containment, persisted views, the anchored wheels and their drift; who owns the camera |
-| `unit:geo-keys-engine`, `unit:geo-inertia`, `unit:geo-ease-origin` | `src/engine/controller/geo/input.test.ts` | the camera keys and the wheel pan; the spring and a fling, interrupted; what a stopped ease commits |
-| `unit:geo-marks` | `src/engine/controller/geo/pick.test.ts` | G's marks at fit and Z3–Z6, `cluster: false`, the orders, picks, the tie, the crossfade, the UTF-16 order line |
-| `unit:geo-basemap-draw` | `src/engine/canvas2d/geo/basemap.test.ts` | RT's fill paths and winding, the coast and border strokes; ANT's clamped edges never stroked |
-| `unit:geo-state-glyph` | `src/engine/canvas2d/geo/paint.test.ts` | the state fill, pattern and glyph; the chip below r 8; the group fill with the state outline |
-| `unit:geo-scene`, `unit:geo-scene-lifecycle`, `unit:geo-marks-emit` | `src/engine/canvas2d/Canvas2DEngine.geo.test.ts` | the lazy scene, its summary and events; the generation guard and the retry after a rejected import; when `geoMarks` goes out |
-| `unit:selection-draw` (geomap rows) | `src/engine/canvas2d/Canvas2DEngine.selection.test.ts` | G with [k03], [k10] and [zz]: the ring and the dimming |
-| `unit:geo-plan` | `src/vis/geo/plan.test.ts` | `planGeo`'s order (a)–(j): loading, error, invalid, mapDataUnavailable, tooSmall, empty, noneShown, ok, a placeholder, a kept refetch failure |
-| `unit:geo-host`, `unit:geo-targets` (host rows), `unit:geo-single-group`, `unit:geo-states`, `unit:geo-render-failed` (c, d), `unit:geo-preview-members` (a, b) | `src/charts/GeoMapFrame.test.tsx` | the view hand-off and an engine swap; the selections and targets; one group; every state's focus and announcement; Retry and Reload over the real Canvas 2D engine; the preview and full screen |
-| `unit:geo-select-hover` | `src/charts/ChartFrame.inspect.test.tsx` | the geo surface, a cluster's target and selection, the marker and cluster tooltips |
-| `unit:geo-list`, `unit:geo-list-keys`, `unit:geo-list-repair` | `src/charts/geo/GeoMarkList.test.tsx` | the T24 §10.5 list and G3 blocks on the real scene's marks; the keys (Shift+← 256 px, Shift+→ held at the east edge); repair (a)–(d) |
-| `unit:geo-inspect` | `src/inspector/model.test.ts` | the four kinds' header, facts, members and pivots; k01 with and without `f=env=prod` |
-| `unit:geo-render-failed` (a, b) | `src/engine/canvas2d/Canvas2DEngine.geo.test.ts` | the one `geo: null` summary, and none after a line spec or dispose |
-| `unit:geo-chunk-failed` | `src/pages/board/GeoMapBody.test.tsx` | the host chunk failing once and twice on a board with a line panel |
-| `unit:geo-preview-members` (c) | `src/inspector/host.test.tsx` | the per-panel resolver stack |
-| `unit:geo-members` | `src/inspector/members.test.ts`, `src/charts/GeoMapFrame.nav.test.tsx` | M12's cluster and N's aggregate and e18 group: the texts with parallel labels, the 12 resolved, `next` to the marker or group; the snapshot after a refresh; bins and state runs keep `next` null |
-| `unit:geo-members-fullscreen` | `src/inspector/host.test.tsx`, `src/charts/GeoMapFrame.nav.test.tsx` | "+4 more" resolving 12 at the root and at e18 before, during and after a full screen of the panel |
-| `unit:geo-announce`, `unit:geo-nav`, `unit:geo-nav-life`, `unit:geo-targets` (member rows) | `src/charts/GeoMapFrame.nav.test.tsx` | the level texts and the 500 ms limiter; the keyboard path with its selections, path, focus and close; snapshots, the origin window, every close, a double press, an unmount, the per-view "+4 more"; O2's e8 group and q10 |
-| `unit:geo-inspect` (levels) | `src/inspector/model.test.ts` | the N aggregate at depth 0 and its e18 group at depth 1 |
-| `unit:panel-table` (amended) | `src/charts/PanelTable.test.tsx` | the toggle, Inspect and the note |
-| `unit:bundle-modules` (geo) | `scripts/check-bundle-modules.test.ts` | the geo fixtures: clean, geo in the initial and board closures, targets allowed, a static host |
-| `e2e:geomap-offline`, `e2e:geomap`, `e2e:geomap-a11y`, `e2e:geomap-chunk` | `e2e/geomap.spec.ts` | the offline basemap's pixels; a board map's Inspector, Esc, table and CSV G, and the drill-down leg (`other (11)` → its first group → its row → Back → Back, by keys, then Esc twice: the first clears the selection, the second closes the Inspector and focus returns to the legend entry); axe per state, Tab order, keys, reduced motion; the chunk failures |
-| `golden:gallery` (geomap pages) | `e2e/golden-gallery.spec.ts` | the three pages in three themes |
-| `bench:geomap-markers` (report-only) | `e2e/perf-geomap-markers.spec.ts` | the p95 of `chart-draw` (`kind: geomap`) against 16 ms |
+| Gate                                                                                                                                                            | Where                                                                  | What                                                                                                                                                                                                                                                                                                                                                             |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unit:geo-locate`                                                                                                                                               | `src/vis/geo/locate.test.ts`                                           | the T24 §10.3 fixtures L, C, E and G0, coordinate aliases X1–X3, row identity, the normal form, 500 random label maps                                                                                                                                                                                                                                            |
+| `unit:geo-geohash`                                                                                                                                              | `src/vis/geo/geohash.test.ts`                                          | cell centres and sizes; `''`, 13 characters and `u4pa` are null                                                                                                                                                                                                                                                                                                  |
+| `unit:geo-decode`                                                                                                                                               | `src/vis/geo/assets.test.ts`                                           | the build fixtures decode (round trip); M1–M15, the ×100 hole cases and G1–G8 are null                                                                                                                                                                                                                                                                           |
+| `unit:geo-assets`                                                                                                                                               | same                                                                   | the bundled assets decode, the counts, the cloud inventory and exclusions, Dublin, St. Ghislain and Amsterdam, the manifest digests                                                                                                                                                                                                                              |
+| `unit:geo-load`                                                                                                                                                 | same                                                                   | one shared promise, two `force-cache` requests, a failed asset nulls only itself with one debug line                                                                                                                                                                                                                                                             |
+| `unit:geo-build`, `unit:geo-gazetteer-build`                                                                                                                    | `tools/geo/test_build.py` (`make geo-test`)                            | the exact build outputs and errors of T24 §10.3, assembly, the gazetteer rules, digests before parsing, `--check`, the fixtures, the notices                                                                                                                                                                                                                     |
+| `ci:geo-data`                                                                                                                                                   | `scripts/check-geo-data.ts` (`make geo-data`)                          | the committed assets match `tools/geo/manifest.json` and decode                                                                                                                                                                                                                                                                                                  |
+| `unit:geo-rows`, `unit:geo-identity`                                                                                                                            | `src/vis/geo/frame.test.ts`                                            | fixture G's statuses with and without thresholds, each invalid set's detail, order independence; the groups, labels, patterns and colours of G, H, H′, A, O, Q, D, U, one row and S                                                                                                                                                                              |
+| `unit:geo-coverage`                                                                                                                                             | `src/vis/reduce.test.ts`                                               | G's meter line; the Cap selection and "showing 5,000 of 5,003; kept min, max"                                                                                                                                                                                                                                                                                    |
+| `unit:geo-table-csv`, `unit:geo-facts`                                                                                                                          | `src/vis/geo/rows.test.ts`                                             | CSV G and CSV X byte for byte, the unguarded table cells; the facts block                                                                                                                                                                                                                                                                                        |
+| `unit:geo-targets` (builder rows)                                                                                                                               | `src/vis/geo/targets.test.ts`                                          | the marker, cluster, O2 aggregate and `e8` group targets; `geoPlace`                                                                                                                                                                                                                                                                                             |
+| `unit:geo-radius-project`, `unit:geo-marks-options`                                                                                                             | `src/engine/controller/geo/marks.test.ts`                              | G's radii, the min 2 / max 4 sets, the projection block; a live scene's size and cluster changes                                                                                                                                                                                                                                                                 |
+| `unit:geo-camera`, `unit:geo-ownership`                                                                                                                         | `src/engine/controller/geo/camera.test.ts`                             | the zoom range, inset, fit, containment, persisted views, the anchored wheels and their drift; who owns the camera                                                                                                                                                                                                                                               |
+| `unit:geo-keys-engine`, `unit:geo-inertia`, `unit:geo-ease-origin`                                                                                              | `src/engine/controller/geo/input.test.ts`                              | the camera keys and the wheel pan; the spring and a fling, interrupted; what a stopped ease commits                                                                                                                                                                                                                                                              |
+| `unit:geo-marks`                                                                                                                                                | `src/engine/controller/geo/pick.test.ts`                               | G's marks at fit and Z3–Z6, `cluster: false`, the orders, picks, the tie, the crossfade, the UTF-16 order line                                                                                                                                                                                                                                                   |
+| `unit:geo-basemap-draw`                                                                                                                                         | `src/engine/canvas2d/geo/basemap.test.ts`                              | RT's fill paths and winding, the coast and border strokes; ANT's clamped edges never stroked                                                                                                                                                                                                                                                                     |
+| `unit:geo-state-glyph`                                                                                                                                          | `src/engine/canvas2d/geo/paint.test.ts`                                | the state fill, pattern and glyph; the chip below r 8; the group fill with the state outline                                                                                                                                                                                                                                                                     |
+| `unit:geo-scene`, `unit:geo-scene-lifecycle`, `unit:geo-marks-emit`                                                                                             | `src/engine/canvas2d/Canvas2DEngine.geo.test.ts`                       | the lazy scene, its summary and events; the generation guard and the retry after a rejected import; when `geoMarks` goes out                                                                                                                                                                                                                                     |
+| `unit:selection-draw` (geomap rows)                                                                                                                             | `src/engine/canvas2d/Canvas2DEngine.selection.test.ts`                 | G with [k03], [k10] and [zz]: the ring and the dimming                                                                                                                                                                                                                                                                                                           |
+| `unit:geo-plan`                                                                                                                                                 | `src/vis/geo/plan.test.ts`                                             | `planGeo`'s order (a)–(j): loading, error, invalid, mapDataUnavailable, tooSmall, empty, noneShown, ok, a placeholder, a kept refetch failure                                                                                                                                                                                                                    |
+| `unit:geo-host`, `unit:geo-targets` (host rows), `unit:geo-single-group`, `unit:geo-states`, `unit:geo-render-failed` (c, d), `unit:geo-preview-members` (a, b) | `src/charts/GeoMapFrame.test.tsx`                                      | the view hand-off and an engine swap; the selections and targets; one group; every state's focus and announcement; Retry and Reload over the real Canvas 2D engine; the preview and full screen                                                                                                                                                                  |
+| `unit:geo-select-hover`                                                                                                                                         | `src/charts/ChartFrame.inspect.test.tsx`                               | the geo surface, a cluster's target and selection, the marker and cluster tooltips                                                                                                                                                                                                                                                                               |
+| `unit:geo-list`, `unit:geo-list-keys`, `unit:geo-list-repair`                                                                                                   | `src/charts/geo/GeoMarkList.test.tsx`                                  | the T24 §10.5 list and G3 blocks on the real scene's marks; the keys (Shift+← 256 px, Shift+→ held at the east edge); repair (a)–(d)                                                                                                                                                                                                                             |
+| `unit:geo-inspect`                                                                                                                                              | `src/inspector/model.test.ts`                                          | the four kinds' header, facts, members and pivots; k01 with and without `f=env=prod`                                                                                                                                                                                                                                                                             |
+| `unit:geo-render-failed` (a, b)                                                                                                                                 | `src/engine/canvas2d/Canvas2DEngine.geo.test.ts`                       | the one `geo: null` summary, and none after a line spec or dispose                                                                                                                                                                                                                                                                                               |
+| `unit:geo-chunk-failed`                                                                                                                                         | `src/pages/board/GeoMapBody.test.tsx`                                  | the host chunk failing once and twice on a board with a line panel                                                                                                                                                                                                                                                                                               |
+| `unit:geo-preview-members` (c)                                                                                                                                  | `src/inspector/host.test.tsx`                                          | the per-panel resolver stack                                                                                                                                                                                                                                                                                                                                     |
+| `unit:geo-members`                                                                                                                                              | `src/inspector/members.test.ts`, `src/charts/GeoMapFrame.nav.test.tsx` | M12's cluster and N's aggregate and e18 group: the texts with parallel labels, the 12 resolved, `next` to the marker or group; the snapshot after a refresh; bins and state runs keep `next` null                                                                                                                                                                |
+| `unit:geo-members-fullscreen`                                                                                                                                   | `src/inspector/host.test.tsx`, `src/charts/GeoMapFrame.nav.test.tsx`   | "+4 more" resolving 12 at the root and at e18 before, during and after a full screen of the panel                                                                                                                                                                                                                                                                |
+| `unit:geo-announce`, `unit:geo-nav`, `unit:geo-nav-life`, `unit:geo-targets` (member rows)                                                                      | `src/charts/GeoMapFrame.nav.test.tsx`                                  | the level texts and the 500 ms limiter; the keyboard path with its selections, path, focus and close; snapshots, the origin window, every close, a double press, an unmount, the per-view "+4 more"; O2's e8 group and q10                                                                                                                                       |
+| `unit:geo-inspect` (levels)                                                                                                                                     | `src/inspector/model.test.ts`                                          | the N aggregate at depth 0 and its e18 group at depth 1                                                                                                                                                                                                                                                                                                          |
+| `unit:panel-table` (amended)                                                                                                                                    | `src/charts/PanelTable.test.tsx`                                       | the toggle, Inspect and the note                                                                                                                                                                                                                                                                                                                                 |
+| `unit:bundle-modules` (geo)                                                                                                                                     | `scripts/check-bundle-modules.test.ts`                                 | the geo fixtures: clean, geo in the initial and board closures, targets allowed, a static host                                                                                                                                                                                                                                                                   |
+| `e2e:geomap-offline`, `e2e:geomap`, `e2e:geomap-a11y`, `e2e:geomap-chunk`                                                                                       | `e2e/geomap.spec.ts`                                                   | the offline basemap's pixels; a board map's Inspector, Esc, table and CSV G, and the drill-down leg (`other (11)` → its first group → its row → Back → Back, by keys, then Esc twice: the first clears the selection, the second closes the Inspector and focus returns to the legend entry); axe per state, Tab order, keys, reduced motion; the chunk failures |
+| `golden:gallery` (geomap pages)                                                                                                                                 | `e2e/golden-gallery.spec.ts`                                           | the three pages in three themes                                                                                                                                                                                                                                                                                                                                  |
+| `bench:geomap-markers` (report-only)                                                                                                                            | `e2e/perf-geomap-markers.spec.ts`                                      | the p95 of `chart-draw` (`kind: geomap`) against 16 ms                                                                                                                                                                                                                                                                                                           |
 
 The client build fixtures under `src/vis/geo/fixtures/build/` are written by `build.py --fixtures`
 from `tools/geo/fixtures/basemap-cases.json`; `unit:geo-build` checks they are current.

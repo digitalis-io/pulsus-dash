@@ -8,31 +8,31 @@ and the board's event markers (#64 Part C). The board page itself (modes, saving
 Widget panels (board spec v5: Text and Clock, no query) are on [the widgets page](widgets.md); a
 widget never reaches anything on this page.
 
-| Module | Role |
-|---|---|
-| `src/boards/usePanelRun.ts` | the run hook: the language's hook (`usePromPanelRun` or `useLogPanelRun`); PromQL's inputs, key, query, the facts read back |
-| `src/boards/useLogPanelRun.ts`, `logPanel.ts` | a LogQL panel's run (the stream and frame paths) and its pure parts |
-| `src/boards/panelRun.ts` | the key (`panelRunKey`, `panelIdleKey`, `sameExceptWindow`, `sameKey`) and `panelView` |
-| `src/boards/variableRefs.ts` | `referencedVariables`, `panelVars` |
-| `src/boards/boardRun.tsx`, `boardRunContext.ts` | `BoardRunProvider` and `BoardRunContext` (vars, widths, visibility, `timeReady`); the window epoch |
-| `src/boards/visibility.ts`, `panelWidths.ts` | the shared viewport tracker; the panel width store |
-| `src/boards/boardTime.ts` | `boardTimeInit`, `isTimeReady` (first open) |
-| `src/boards/boardEvents.ts` | `useBoardEvents`, `BoardEventsContext`, `NO_EVENTS`, `toMarkers` (event markers) |
-| `src/boards/boardHealth.ts` | `BoardHealthContext`, `useBoardHealthStore`, `useReportHealth` (the health status line, [below](#panel-chrome-and-the-health-status-line-282-part-2a)) |
-| `src/boards/exploreLink.ts` | `exploreHref` |
-| `src/boards/useQueryLanguage.ts` | one `LANGUAGES[id]()` per language per page load; `null` loads none |
-| `src/pages/board/PanelFrame.tsx`, `PanelNotices.tsx`, `PanelEditor.tsx` | the panel chrome (a widget's `WidgetFrame`, else `DataPanelFrame`), the completeness badge, the editor |
-| `src/pages/board/PanelQueryField.tsx`, `PanelLogqlField.tsx`, `useQueryFieldRun.ts` | the editor's Query field per language and their shared run rules |
+| Module                                                                              | Role                                                                                                                                                   |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/boards/usePanelRun.ts`                                                         | the run hook: the language's hook (`usePromPanelRun` or `useLogPanelRun`); PromQL's inputs, key, query, the facts read back                            |
+| `src/boards/useLogPanelRun.ts`, `logPanel.ts`                                       | a LogQL panel's run (the stream and frame paths) and its pure parts                                                                                    |
+| `src/boards/panelRun.ts`                                                            | the key (`panelRunKey`, `panelIdleKey`, `sameExceptWindow`, `sameKey`) and `panelView`                                                                 |
+| `src/boards/variableRefs.ts`                                                        | `referencedVariables`, `panelVars`                                                                                                                     |
+| `src/boards/boardRun.tsx`, `boardRunContext.ts`                                     | `BoardRunProvider` and `BoardRunContext` (vars, widths, visibility, `timeReady`); the window epoch                                                     |
+| `src/boards/visibility.ts`, `panelWidths.ts`                                        | the shared viewport tracker; the panel width store                                                                                                     |
+| `src/boards/boardTime.ts`                                                           | `boardTimeInit`, `isTimeReady` (first open)                                                                                                            |
+| `src/boards/boardEvents.ts`                                                         | `useBoardEvents`, `BoardEventsContext`, `NO_EVENTS`, `toMarkers` (event markers)                                                                       |
+| `src/boards/boardHealth.ts`                                                         | `BoardHealthContext`, `useBoardHealthStore`, `useReportHealth` (the health status line, [below](#panel-chrome-and-the-health-status-line-282-part-2a)) |
+| `src/boards/exploreLink.ts`                                                         | `exploreHref`                                                                                                                                          |
+| `src/boards/useQueryLanguage.ts`                                                    | one `LANGUAGES[id]()` per language per page load; `null` loads none                                                                                    |
+| `src/pages/board/PanelFrame.tsx`, `PanelNotices.tsx`, `PanelEditor.tsx`             | the panel chrome (a widget's `WidgetFrame`, else `DataPanelFrame`), the completeness badge, the editor                                                 |
+| `src/pages/board/PanelQueryField.tsx`, `PanelLogqlField.tsx`, `useQueryFieldRun.ts` | the editor's Query field per language and their shared run rules                                                                                       |
 
 ## What a panel sends (ADR-0021)
 
 A panel sends **inputs, never a planned text** (T06-029): the server's `prom.Plan` (#112)
 substitutes, rewrites and size-checks the query and returns `planned`.
 
-| Route | Request |
-|---|---|
-| range | `queryRange(tenant, {query: text, fromMs, toMs, widthPx, vars, rate: true, stepMs})` |
-| instant | `queryInstant(tenant, {query: text, atMs: toMs, vars, stepMs})` |
+| Route   | Request                                                                              |
+| ------- | ------------------------------------------------------------------------------------ |
+| range   | `queryRange(tenant, {query: text, fromMs, toMs, widthPx, vars, rate: true, stepMs})` |
+| instant | `queryInstant(tenant, {query: text, atMs: toMs, vars, stepMs})`                      |
 
 - `text` is the panel text as saved, raw (or the dialog's run text, below).
 - `vars` is `panelVars(text, vars)`: the value of each variable the text references
@@ -68,20 +68,19 @@ The step is also the base of the rate window (`max(step + 15 s, 60 s)`), so at o
 quarter-width panel over 6 h (60 s, a 75 s window) averaged away bursts shorter than a minute: the
 object storage write peak read 21 req/s at 60 s against 28.5 at 30 s. Two per px give 30 s there.
 
-| Window, CSS width | Step | `$__rate_interval` |
-|---|---|---|
-| 1 h, 600 px | 15 s (the floor) | `1m` |
-| 6 h, 400 px | 30 s | `1m` |
-| 6 h, 600 px | 15 s | `1m` |
-| 24 h, 600 px | 1 min | `75s` |
-| 7 d, 1 000 px | 5 min | `315s` |
+| Window, CSS width | Step             | `$__rate_interval` |
+| ----------------- | ---------------- | ------------------ |
+| 1 h, 600 px       | 15 s (the floor) | `1m`               |
+| 6 h, 400 px       | 30 s             | `1m`               |
+| 6 h, 600 px       | 15 s             | `1m`               |
+| 24 h, 600 px      | 1 min            | `75s`              |
+| 7 d, 1 000 px     | 5 min            | `315s`             |
 
 The renderers draw every point: the WebGPU and WebGL2 line paths (`dash-scales::decimate` and its
 WGSL mirror) and Canvas 2D (`canvas2d/columns.ts`) reduce each pixel column to its first, last,
 min and max, never an average, so a peak between two points of one column is still drawn. The
 11 000-step cap still applies: on a chart wider than 5 500 CSS px, where two points per px would be
 more than 11 000 steps, `promGrid` takes the next ladder entry.
-
 
 ## The key
 
@@ -116,15 +115,15 @@ with `timeReady` (a board open) and on every change of the resolved window (`fro
 mark is a layout effect, so it lands before the panels' passive effects move their observers to
 the new keys. Then:
 
-| Event | Requests |
-|---|---|
-| board open | each visible panel once (a cached result from an earlier visit is marked) |
-| time change, including A → B → A | each visible panel once, cached or not; off-screen panels when they scroll in |
-| scroll out and in, same epoch | none: a success clears the mark |
-| Refresh now, absolute window | `refreshNow()` cancels and invalidates `['data']`: visible panels once; off-screen ones when they scroll in |
-| Refresh now, relative window | the window moves: new keys and a new epoch, one request per visible panel |
-| variable change | only the panels whose `vars` element changes (T07-013) |
-| visualisation change | none |
+| Event                            | Requests                                                                                                    |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| board open                       | each visible panel once (a cached result from an earlier visit is marked)                                   |
+| time change, including A → B → A | each visible panel once, cached or not; off-screen panels when they scroll in                               |
+| scroll out and in, same epoch    | none: a success clears the mark                                                                             |
+| Refresh now, absolute window     | `refreshNow()` cancels and invalidates `['data']`: visible panels once; off-screen ones when they scroll in |
+| Refresh now, relative window     | the window moves: new keys and a new epoch, one request per visible panel                                   |
+| variable change                  | only the panels whose `vars` element changes (T07-013)                                                      |
+| visualisation change             | none                                                                                                        |
 
 Explore's keys keep their own freshness (#63); the epoch covers panel keys only.
 
@@ -134,12 +133,12 @@ The tenant loader (`app/router.tsx`) leaves a board URL with neither `from` nor 
 (no normalising redirect). `BoardEditor`'s first-open effect calls
 `boardTimeInit({search, linkState, saved, savedRefresh, savedZone, nowMs, timeZone})`:
 
-| # | Link state | URL has `from` or `to` | Saved time | Navigation |
-|---|---|---|---|---|
-| I1 | any | no | set | the saved time (through `contextReducer`'s `setRange`; a rejected one leaves the default) |
-| I2 | any | no | none | the normalised default (`now-1h` to `now`) |
-| I3 | a board link | yes | set | the saved time, unless the URL already holds it |
-| I4 | otherwise | | | none |
+| #   | Link state   | URL has `from` or `to` | Saved time | Navigation                                                                                |
+| --- | ------------ | ---------------------- | ---------- | ----------------------------------------------------------------------------------------- |
+| I1  | any          | no                     | set        | the saved time (through `contextReducer`'s `setRange`; a rejected one leaves the default) |
+| I2  | any          | no                     | none       | the normalised default (`now-1h` to `now`)                                                |
+| I3  | a board link | yes                    | set        | the saved time, unless the URL already holds it                                           |
+| I4  | otherwise    |                        |            | none                                                                                      |
 
 The saved refresh and zone (board spec v13, the refresh-zone version, #294; `spec.refresh`,
 `spec.timeZone`) apply in the same rows: in I1 and I2 unless the URL has its own `refresh` or `tz`,
@@ -189,22 +188,22 @@ panel's width goes and a new panel that reuses its id starts without it.
 
 First match; the text is from `messages.en-GB.ts`.
 
-| Condition | View | Text |
-|---|---|---|
-| a pending kind (Pie, Map; PromQL or LogQL) | message `kindUnavailable` | "This chart type isn't available in this version yet." |
-| PromQL, visualisation Logs | message `logs` | "A metric query has no log lines. Choose Auto or a chart." |
-| blank text | message `empty` | "Add a query" |
-| a referenced variable whose selection is over 200 values or 65 536 bytes | message `variableTooMany` | "Too many values selected for ‹label›" (no request) |
-| a referenced variable without a value (unset, waiting for another, or its list failed) | message `variable` | "Set a value for `$a, $b` to run this panel" |
-| the language module failed | message `langFailed` | "PromQL support could not be loaded. Reload the page." |
-| over 128 KB, or the server's 413 | message `refused` | `refusalText('queryTooLarge')` or `refusalText('tooLong')` |
-| any other error | error | "Something went wrong", the `errorView` text and, for a query error with a position, " (line L, column C)"; Narrow when the error is about the window |
-| no outcome yet, or a referenced variable's list is loading (the idle key) | loading | "Loading" |
-| a string result | message `string` | "String result: …" |
-| `framePlan` notice | message `noBuckets` / `tooManyTimestamps` | Explore's texts |
-| saved Bar chart, a series or scalar result | `category` ([below](#bar-chart-panels-173-part-3b)) | |
-| LogQL | the LogQL rows ([below](#panel-views)) | |
-| otherwise | frame | `framePlan(chooseVis(saved or auto, autoVis(planned, result)), …)` |
+| Condition                                                                              | View                                                | Text                                                                                                                                                  |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| a pending kind (Pie, Map; PromQL or LogQL)                                             | message `kindUnavailable`                           | "This chart type isn't available in this version yet."                                                                                                |
+| PromQL, visualisation Logs                                                             | message `logs`                                      | "A metric query has no log lines. Choose Auto or a chart."                                                                                            |
+| blank text                                                                             | message `empty`                                     | "Add a query"                                                                                                                                         |
+| a referenced variable whose selection is over 200 values or 65 536 bytes               | message `variableTooMany`                           | "Too many values selected for ‹label›" (no request)                                                                                                   |
+| a referenced variable without a value (unset, waiting for another, or its list failed) | message `variable`                                  | "Set a value for `$a, $b` to run this panel"                                                                                                          |
+| the language module failed                                                             | message `langFailed`                                | "PromQL support could not be loaded. Reload the page."                                                                                                |
+| over 128 KB, or the server's 413                                                       | message `refused`                                   | `refusalText('queryTooLarge')` or `refusalText('tooLong')`                                                                                            |
+| any other error                                                                        | error                                               | "Something went wrong", the `errorView` text and, for a query error with a position, " (line L, column C)"; Narrow when the error is about the window |
+| no outcome yet, or a referenced variable's list is loading (the idle key)              | loading                                             | "Loading"                                                                                                                                             |
+| a string result                                                                        | message `string`                                    | "String result: …"                                                                                                                                    |
+| `framePlan` notice                                                                     | message `noBuckets` / `tooManyTimestamps`           | Explore's texts                                                                                                                                       |
+| saved Bar chart, a series or scalar result                                             | `category` ([below](#bar-chart-panels-173-part-3b)) |                                                                                                                                                       |
+| LogQL                                                                                  | the LogQL rows ([below](#panel-views))              |                                                                                                                                                       |
+| otherwise                                                                              | frame                                               | `framePlan(chooseVis(saved or auto, autoVis(planned, result)), …)`                                                                                    |
 
 The client checks (the 128 KB pre-check and the referenced-variable hint) are hints made before a
 request. The server is the authority: a 400 whose fields are all `variable.missing` gives the same
@@ -264,12 +263,12 @@ the Inspector origin of the panel and the Context window. The coverage meter's *
 Explore with the panel's query (`vis=barchart`), or zooms in when the panel has no Explore link yet
 (T22-006). `onPick` decides with `barAction` and the panel applies it:
 
-| Action | Effect, in order |
-|---|---|
-| `click` | `onInspect(target, source, returnFocus)`: writes the bar's selection and opens the Inspector on the `mark` target; then the filter toggle when the bar has a label pair (`setFilter`, a push) |
-| `brush` | `onSelect(selection, 'brush')`: the keys are the selection, no Inspector |
-| `clear` (an empty pick) | `onEmptyClick()`: the selection is cleared |
-| `none` | nothing |
+| Action                  | Effect, in order                                                                                                                                                                              |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `click`                 | `onInspect(target, source, returnFocus)`: writes the bar's selection and opens the Inspector on the `mark` target; then the filter toggle when the bar has a label pair (`setFilter`, a push) |
+| `brush`                 | `onSelect(selection, 'brush')`: the keys are the selection, no Inspector                                                                                                                      |
+| `clear` (an empty pick) | `onEmptyClick()`: the selection is cleared                                                                                                                                                    |
+| `none`                  | nothing                                                                                                                                                                                       |
 
 A table row's name button picks its row as a click. **Full screen** renders the same body with the
 same toggles and actions; because the modal makes the Inspector inert, a click there closes the
@@ -288,11 +287,11 @@ so the Inspector stays open (T25-012). Bars without a label pair say why in the 
 A category view's menu adds, after Copy query, three session toggles (`useState` in the panel,
 never saved, shared with full screen):
 
-| Item | Off / on | Effect |
-|---|---|---|
-| Show as table / Show chart | `table` | the `PanelTable` view (also Shift+T in the chart) |
+| Item                                      | Off / on              | Effect                                                                    |
+| ----------------------------------------- | --------------------- | ------------------------------------------------------------------------- |
+| Show as table / Show chart                | `table`               | the `PanelTable` view (also Shift+T in the chart)                         |
 | Show baseline ghost / Hide baseline ghost | `ghost` (PromQL only) | the dashed baseline outline; with no `baselineOffset`, a 1 d baseline run |
-| Show anomalies / Hide anomalies | `anomaly` | the anomaly flag on the spec; the tooltip says there are no scores |
+| Show anomalies / Hide anomalies           | `anomaly`             | the anomaly flag on the spec; the tooltip says there are no scores        |
 
 #### The baseline run
 
@@ -303,12 +302,12 @@ the panel's one query function sends the main request and the same body on the w
 by `baselineMs` (range: both ends, the same `widthPx`; instant: `atMs`), under one run controller
 linked to the query's signal:
 
-| Case | Result |
-|---|---|
-| both answer | the main outcome with `baseline` = the shifted result; the bars carry its values (tooltip `baseline <v>`, the ghost, the meter's baseline completeness) |
-| the baseline fails | the main outcome with `baseline: 'failed'`: the panel never fails, the bars draw without a ghost and the note "Baseline unavailable: the shifted query failed." shows |
-| the main request fails | the run controller aborts the baseline; the panel shows the main error as before |
-| the query's signal aborts (a new key, an unmount) | both requests abort; the run rejects with the main request's `AbortError` (no error view) |
+| Case                                              | Result                                                                                                                                                                |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| both answer                                       | the main outcome with `baseline` = the shifted result; the bars carry its values (tooltip `baseline <v>`, the ghost, the meter's baseline completeness)               |
+| the baseline fails                                | the main outcome with `baseline: 'failed'`: the panel never fails, the bars draw without a ghost and the note "Baseline unavailable: the shifted query failed." shows |
+| the main request fails                            | the run controller aborts the baseline; the panel shows the main error as before                                                                                      |
+| the query's signal aborts (a new key, an unmount) | both requests abort; the run rejects with the main request's `AbortError` (no error view)                                                                             |
 
 A late baseline after the controller aborted settles an unread promise. The offset is outside the
 key's head, so a ghost toggle keeps the previous outcome as the placeholder. With neither the
@@ -371,10 +370,10 @@ and `tagsStale` members are read by the API layer
 **State.** `setTags` (`boards/editorState.ts`, in `EDITS`, so refused while saving) writes the
 draft's tags:
 
-| Action | Draft |
-|---|---|
-| `setTags` with tags | `{...draft, tags: [...tags]}` |
-| `setTags []`, the head has `tags` | `{...draft, tags: []}` |
+| Action                               | Draft                                                                      |
+| ------------------------------------ | -------------------------------------------------------------------------- |
+| `setTags` with tags                  | `{...draft, tags: [...tags]}`                                              |
+| `setTags []`, the head has `tags`    | `{...draft, tags: []}`                                                     |
 | `setTags []`, the head has no `tags` | the `tags` key deleted, so typing the tags back out leaves the draft clean |
 
 A save sends the draft as before; the client's `checkBoardSpec` rules above still run first.
@@ -413,14 +412,14 @@ optional and adds the widget kinds `text` and `clock`. `PanelSpec` is the union
 `isDataPanel` (`widgets/spec.ts`), with no `!` and no cast, so `npm run typecheck` finds any new
 reader that forgets the widgets:
 
-| Reader | Takes |
-|---|---|
-| `usePanelRun`, `panelView`, `exploreHref`, `logPanelPath`, `withKind` | a data panel (`DataPanelSpec`, `DataVisKind`) |
-| `PanelFrame` | any panel: a widget renders `WidgetFrame`, a data panel `DataPanelFrame` (today's body) |
-| `PanelEditor`, `PanelPreview` | a data panel only: `BoardPage` opens the editor, and sets the edited run, only when `edit` and the selected panel `isDataPanel` |
-| `updatePanel` (`editorState.ts`) | a `PanelPatch` of a data panel's title, query or vis; on a widget only the title applies |
-| `boardVariables` (`variables.ts`) | the data panels' queries, then the Markdown Text panels' content (Part 3a, below) |
-| `HttpApi` `toBoard` | the wire spec: a widget kind becomes a `WidgetPanelSpec`; a data panel without a query is a `badResponse` |
+| Reader                                                                | Takes                                                                                                                           |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `usePanelRun`, `panelView`, `exploreHref`, `logPanelPath`, `withKind` | a data panel (`DataPanelSpec`, `DataVisKind`)                                                                                   |
+| `PanelFrame`                                                          | any panel: a widget renders `WidgetFrame`, a data panel `DataPanelFrame` (today's body)                                         |
+| `PanelEditor`, `PanelPreview`                                         | a data panel only: `BoardPage` opens the editor, and sets the edited run, only when `edit` and the selected panel `isDataPanel` |
+| `updatePanel` (`editorState.ts`)                                      | a `PanelPatch` of a data panel's title, query or vis; on a widget only the title applies                                        |
+| `boardVariables` (`variables.ts`)                                     | the data panels' queries, then the Markdown Text panels' content (Part 3a, below)                                               |
+| `HttpApi` `toBoard`                                                   | the wire spec: a widget kind becomes a `WidgetPanelSpec`; a data panel without a query is a `badResponse`                       |
 
 `checkBoardSpec` checks the v5 rules as the server does, in the same order and with the same
 pointers and keys ([the widgets page](widgets.md#validation)); the client does not know which zones
@@ -445,11 +444,11 @@ type WidgetPatch = { title?: string; vis?: WidgetPanelSpec['vis'] };
 | { type: 'updateWidget'; id: string; patch: WidgetPatch }
 ```
 
-| Action | Rule |
-|---|---|
-| `addWidget` | Shares `addPanel`'s path (`addAt(s, grid, size, make)`): at `MAX_PANELS` it announces `board.fullPanels`; with no `firstFree(size)` cell `board.full`; a collapsed section opens; it adds `{id: nextPanelId, title: '', grid, vis}` and selects it. A data `vis.kind` changes nothing |
-| `updateWidget` | `{...p, ...patch}` on a widget whose kind equals `patch.vis?.kind`, or with no vis in the patch; otherwise nothing changes |
-| `updatePanel` | unchanged: on a widget only `title` applies |
+| Action         | Rule                                                                                                                                                                                                                                                                                  |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `addWidget`    | Shares `addPanel`'s path (`addAt(s, grid, size, make)`): at `MAX_PANELS` it announces `board.fullPanels`; with no `firstFree(size)` cell `board.full`; a collapsed section opens; it adds `{id: nextPanelId, title: '', grid, vis}` and selects it. A data `vis.kind` changes nothing |
+| `updateWidget` | `{...p, ...patch}` on a widget whose kind equals `patch.vis?.kind`, or with no vis in the patch; otherwise nothing changes                                                                                                                                                            |
+| `updatePanel`  | unchanged: on a widget only `title` applies                                                                                                                                                                                                                                           |
 
 Both are in `EDITS`, so neither applies while a save is in flight. The reducer needs no registry:
 the caller passes the def's vis and size.
@@ -483,10 +482,10 @@ listStarred(tenant, signal?): Promise<RefPage>;
 listRecent(tenant, signal?, limit?: number): Promise<RefPage>;   // limit defaults to RECENT_LIMIT (5)
 ```
 
-| Type | Members |
-|---|---|
+| Type        | Members                                                                                                                                                          |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `BoardPage` | `items` (`BoardListItem`: a `BoardSummary` with `tags`, `null` when not known), `truncated`, `applied` (`{q?, tag?}`, or `null` from an old server), `tagsStale` |
-| `RefPage` | `items` (`BoardRef`), `truncated`, `applied` (`{}`, or `null` from an old server) |
+| `RefPage`   | `items` (`BoardRef`), `truncated`, `applied` (`{}`, or `null` from an old server)                                                                                |
 
 `HttpApi` sends `q` only when it is non-empty and `tag` only when it is given (`GET
 /api/dash/v1/boards?q=x&tag=a`), and `limit` on every Recent call. An **old server** (one before
@@ -542,16 +541,16 @@ options included, keeps its own text: a v7 server never reports `geomap` as an i
 Board spec v9 adds saved variable definitions (`variables`, [the API](../server/boards-api.md#board-variables-v9)).
 Their values are in the board URL only; nothing about a pick is saved.
 
-| Module | Holds |
-|---|---|
-| `state/boardParams.ts` | `readBoardParams(rest, defined)`: `var-<name>` may repeat; a defined variable's values are decoded with the `$` escape and kept canonically encoded, distinct, in address order; `ALL_TOKEN`, `decodeValue`, `encodeValue`, `withVarValues` |
-| `state/useBoardParams.ts` | `setVarValues(name, encoded \| null)`: a navigation (Back undoes it), refused with `url.tooLong` over the budget |
-| `boards/variableQuery.ts` | `parseVariableQuery(lang, text)`, the server's `varquery.Parse` |
-| `boards/resolveVariables.ts` | `resolveVariables(defs, address, lists, legacy)`: each variable's `VarState`, in spec order; `sortValues`, `selectionBytes`, `displayOf` |
-| `boards/useVariableLists.ts` | the value lists and the states of a board |
-| `boards/variableBlock.ts` | what a panel's references block: missing, too many, loading |
-| `boards/variablesSpec.ts` | the v9 rules, the server's `spec/variables.go` |
-| `pages/board/VariablePicker.tsx`, `kit/ListBox.tsx` | the chip and the picker |
+| Module                                              | Holds                                                                                                                                                                                                                                       |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `state/boardParams.ts`                              | `readBoardParams(rest, defined)`: `var-<name>` may repeat; a defined variable's values are decoded with the `$` escape and kept canonically encoded, distinct, in address order; `ALL_TOKEN`, `decodeValue`, `encodeValue`, `withVarValues` |
+| `state/useBoardParams.ts`                           | `setVarValues(name, encoded \| null)`: a navigation (Back undoes it), refused with `url.tooLong` over the budget                                                                                                                            |
+| `boards/variableQuery.ts`                           | `parseVariableQuery(lang, text)`, the server's `varquery.Parse`                                                                                                                                                                             |
+| `boards/resolveVariables.ts`                        | `resolveVariables(defs, address, lists, legacy)`: each variable's `VarState`, in spec order; `sortValues`, `selectionBytes`, `displayOf`                                                                                                    |
+| `boards/useVariableLists.ts`                        | the value lists and the states of a board                                                                                                                                                                                                   |
+| `boards/variableBlock.ts`                           | what a panel's references block: missing, too many, loading                                                                                                                                                                                 |
+| `boards/variablesSpec.ts`                           | the v9 rules, the server's `spec/variables.go`                                                                                                                                                                                              |
+| `pages/board/VariablePicker.tsx`, `kit/ListBox.tsx` | the chip and the picker                                                                                                                                                                                                                     |
 
 **The address and the `$` escape.** For a defined variable a bare `$__all` is All; any other value
 that starts with `$` loses one `$` when read, and a literal that starts with `$` is written with one
@@ -625,23 +624,23 @@ one unit per data panel in `vis.unit`: `{id}` with an id of the catalogue, or `{
 suffix}`. `checkBoardSpec` checks it as the server does (the `unit-` rows of `invalid.json`,
 `v8-units.json`). The catalogue is `UNIT_CATALOGUE` in `src/vis/units.ts`, 19 ids in five groups:
 
-| Group | Ids (runtime `Unit`) |
-|---|---|
-| General | `count` (`none`, SI prefixes), `none` (`plain`), `custom` (its suffix) |
-| Time | `seconds`, `milliseconds`, `microseconds`, `nanoseconds` (`time` s, ms, us, ns) |
-| Data | `bytes` (IEC), `bytesSI`, `bits` (SI), `bitsIEC` |
-| Rate | `perSecond` (`/s`), `reqPerSecond` (`req/s`), `bytesPerSecond`, `bytesSIPerSecond`, `bitsPerSecond`, `bitsIECPerSecond` |
-| Percent | `percent` (0–100), `percentUnit` (0–1) |
+| Group   | Ids (runtime `Unit`)                                                                                                    |
+| ------- | ----------------------------------------------------------------------------------------------------------------------- |
+| General | `count` (`none`, SI prefixes), `none` (`plain`), `custom` (its suffix)                                                  |
+| Time    | `seconds`, `milliseconds`, `microseconds`, `nanoseconds` (`time` s, ms, us, ns)                                         |
+| Data    | `bytes` (IEC), `bytesSI`, `bits` (SI), `bitsIEC`                                                                        |
+| Rate    | `perSecond` (`/s`), `reqPerSecond` (`req/s`), `bytesPerSecond`, `bytesSIPerSecond`, `bitsPerSecond`, `bitsIECPerSecond` |
+| Percent | `percent` (0–100), `percentUnit` (0–1)                                                                                  |
 
 `unitOf(vis.unit)` is the runtime unit ([Charts › Numbers](charts.md#numbers-vl-012-t08-027)).
 Every panel plan resolves its units with one pure function, `panelUnits(vis, kind, rateApplied)`
 (T22-015), where `kind` is the drawn kind after Auto (`chooseVis`'s result, so an Auto histogram is
 a heatmap):
 
-| Stored `vis.unit` | Not a heatmap: `value` | Heatmap: `value` (bucket bounds) | `count` (heatmap counts) |
-|---|---|---|---|
-| absent | `/s` after the rate rewrite, else `none` | `none` | `/s` after the rewrite, else `none` |
-| set | `rated(unitOf(u))` after the rewrite, else `unitOf(u)` | `unitOf(u)`, never rated | `/s` after the rewrite, else `none` |
+| Stored `vis.unit` | Not a heatmap: `value`                                 | Heatmap: `value` (bucket bounds) | `count` (heatmap counts)            |
+| ----------------- | ------------------------------------------------------ | -------------------------------- | ----------------------------------- |
+| absent            | `/s` after the rate rewrite, else `none`               | `none`                           | `/s` after the rewrite, else `none` |
+| set               | `rated(unitOf(u))` after the rewrite, else `unitOf(u)` | `unitOf(u)`, never rated         | `/s` after the rewrite, else `none` |
 
 `rated` (T22-017) makes `none` `/s`, a suffix `x/s`, and bytes and bits per second; time and
 percent stay. `framePlan` uses `value` on line, bars and stat and `{unit: value, countUnit: count}`
@@ -684,14 +683,14 @@ refused on a widget: the `legend-format-` rows of `invalid.json`, `v10-legend-fo
 
 `src/vis/legendFormat.ts` holds the rule (T22-018):
 
-| Function | What it does |
-|---|---|
+| Function                             | What it does                                                                                                                                                                                                                                                                                                                                  |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `renderLegendFormat(format, labels)` | each `{{label}}` (a label name, spaces allowed inside the braces) replaced by the label's value, `''` when the series has no such label; a value is inserted as it is (never read as a template, no `$&` patterns); a repeated placeholder is replaced each time; any other brace text (`{x}`, `{{}}`, `{{ 1x }}`, a lone `}}`) stays literal |
-| `displayName(labels, format)` | the rendered template, or `seriesName(labels)` (the full label set) when `format` is null |
-| `seriesNames(data, format)` | series key → shown name of a series frame, cached per frame and template; null without a template |
-| `namedHover(hover, names)` | the hover event with its rows renamed by key |
-| `resultLabelNames(result)` | the result's label names, once each, in code unit order (the editor's hint) |
-| `isLegendFormat(s)` | 1 to 256 code points |
+| `displayName(labels, format)`        | the rendered template, or `seriesName(labels)` (the full label set) when `format` is null                                                                                                                                                                                                                                                     |
+| `seriesNames(data, format)`          | series key → shown name of a series frame, cached per frame and template; null without a template                                                                                                                                                                                                                                             |
+| `namedHover(hover, names)`           | the hover event with its rows renamed by key                                                                                                                                                                                                                                                                                                  |
+| `resultLabelNames(result)`           | the result's label names, once each, in code unit order (the editor's hint)                                                                                                                                                                                                                                                                   |
+| `isLegendFormat(s)`                  | 1 to 256 code points                                                                                                                                                                                                                                                                                                                          |
 
 Where it applies: `seriesRows(result, format)` names the legend table's and the compact legend's
 rows; `ChartFrame` takes `legendFormat` and renames both engines' hover rows by series key, so the
@@ -739,10 +738,10 @@ mono and muted, or `text` with a threshold state's glyph and name). There is no 
 no Legend table popover. The item isolates its series as a table row does, and while the crosshair
 hovers, the values are the hovered ones.
 
-| Placement | Layout |
-|---|---|
-| `bottom` | under the plot (`.frameStack` a column): the items wrap, `gap` 0 × 12 px, at most two lines (48 px), then the list scrolls; the plot takes the rest of the body |
-| `right` | beside the plot (`.frameStack[data-legend-placement="right"]` a row): one column of at most 33 % of the body's width, scrolling past its height |
+| Placement | Layout                                                                                                                                                          |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bottom`  | under the plot (`.frameStack` a column): the items wrap, `gap` 0 × 12 px, at most two lines (48 px), then the list scrolls; the plot takes the rest of the body |
+| `right`   | beside the plot (`.frameStack[data-legend-placement="right"]` a row): one column of at most 33 % of the body's width, scrolling past its height                 |
 
 Hover gives an item `surface-hover` (no transition); the isolated item has a 1 px `accent` inset
 ring, and the focus ring is drawn inside the item. Under forced colours the isolated item has a
@@ -796,14 +795,14 @@ left.
 
 `src/boards/panelQueries.ts` holds the helpers:
 
-| Function | What it does |
-|---|---|
-| `panelQueries(panel)` | the refs in display order; a one-query panel is ref `A` |
-| `primaryQuery(panel)` | the first ref that is not an expression: what Open in Explore, Copy query and the language select use |
-| `withQueries(panel, list)` | the editor's patch: `query` for one data ref (its legend name moves to `vis.legendFormat` when that is empty), else `queries` |
-| `nextRef(list)` | the first free letter, or null at four |
-| `expandExpression(expr, refs)` | T07 §4.14 v1: each reference to a ref becomes `"(" + text + "\n)"` |
-| `refRuns(panel, texts)` | each ref with the text it runs (the run text, else the saved text; an expression expanded) |
+| Function                       | What it does                                                                                                                  |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `panelQueries(panel)`          | the refs in display order; a one-query panel is ref `A`                                                                       |
+| `primaryQuery(panel)`          | the first ref that is not an expression: what Open in Explore, Copy query and the language select use                         |
+| `withQueries(panel, list)`     | the editor's patch: `query` for one data ref (its legend name moves to `vis.legendFormat` when that is empty), else `queries` |
+| `nextRef(list)`                | the first free letter, or null at four                                                                                        |
+| `expandExpression(expr, refs)` | T07 §4.14 v1: each reference to a ref becomes `"(" + text + "\n)"`                                                            |
+| `refRuns(panel, texts)`        | each ref with the text it runs (the run text, else the saved text; an expression expanded)                                    |
 
 **Expressions.** A reference is `A`, `B`, `C` or `D` as a whole word: not next to a letter, digit,
 `_` or `:`, and not inside a `"…"`, `'…'` or `` `…` `` string or after `#` on its line. The newline
@@ -835,7 +834,7 @@ language), so each ref has its own key, placeholder, range store entry and reque
 - an Auto panel of LogQL refs runs each on the stream path (the probe): their metric answers are
   merged the same way and drawn as a line; until each has answered the panel is Loading, and a
   ref that answers log lines makes the panel say `Log lines cannot be shown with other queries:
-  use metric queries, such as count_over_time` (state `logLines`). The store's held span is not
+use metric queries, such as count_over_time` (state `logLines`). The store's held span is not
   merged: the panel draws the merged result as it is.
 
 **Names.** Each series of ref R is named by R's legend name, else the panel's `vis.legendFormat`,
@@ -894,24 +893,24 @@ Board spec version 2 adds two optional members to a panel's `vis`
 The one threshold evaluator of the client (T02-018 in the interim client): the legend highlight,
 the stat chip and the threshold labels all use it.
 
-| Function | Rule |
-|---|---|
-| `crosses(t, s, v)` | above: v ≥ s.value; below: v ≤ s.value; false for NaN; ±Inf compare normally |
-| `crossed(t, v)` | the most severe step v crosses (watch < degraded < failing); ties go to the furthest (above: the largest value; below: the smallest) |
-| `stateOf(t, v)` | null without thresholds; `unknown` for null or NaN; `ok` when nothing is crossed; else the crossed step's state |
-| `nextStep(t, v)` | above: the smallest value > v; below: the largest value < v; for null or NaN, the first step in the direction; null when every step is crossed |
-| `displayText(t, s, unit)` | the label when it has a non-space character, else `≥ <value>` (above) or `≤ <value>` (below) |
-| `thresholdLines(t, unit)` | the seam lines: finite steps in spec order, labelled with `displayText` |
+| Function                  | Rule                                                                                                                                           |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `crosses(t, s, v)`        | above: v ≥ s.value; below: v ≤ s.value; false for NaN; ±Inf compare normally                                                                   |
+| `crossed(t, v)`           | the most severe step v crosses (watch < degraded < failing); ties go to the furthest (above: the largest value; below: the smallest)           |
+| `stateOf(t, v)`           | null without thresholds; `unknown` for null or NaN; `ok` when nothing is crossed; else the crossed step's state                                |
+| `nextStep(t, v)`          | above: the smallest value > v; below: the largest value < v; for null or NaN, the first step in the direction; null when every step is crossed |
+| `displayText(t, s, unit)` | the label when it has a non-space character, else `≥ <value>` (above) or `≤ <value>` (below)                                                   |
+| `thresholdLines(t, unit)` | the seam lines: finite steps in spec order, labelled with `displayText`                                                                        |
 
 ### The panel body
 
 `PanelChart` renders by the drawn vis (`view.vis`):
 
-| Vis | DOM |
-|---|---|
-| line, bars | `.frameStack[data-legend]`: the chart cell, then the legend when `legend` is `table` and there are rows: `[data-panel-legend="table"]` (`SeriesTable` with Mean, Max, Last, at most `LEGEND_ROWS` = 50) or `LegendCompact` (`[data-panel-legend="compact"]`) |
-| stat | `.statStack[data-stat-stack]`: the chart cell filling the body, and `[data-stat-threshold]` over it as the subline (with `data-crossed` when the value crossed a step). The chip is the header's tag, `[data-stat-chip][data-state]` (`StateGlyph` variant `tag`), when the panel has thresholds ([Panels › Stat tiles](panels.md#stat-tiles-282-part-2a)) |
-| heatmap | the chart alone: no legend; thresholds are ignored |
+| Vis        | DOM                                                                                                                                                                                                                                                                                                                                                        |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| line, bars | `.frameStack[data-legend]`: the chart cell, then the legend when `legend` is `table` and there are rows: `[data-panel-legend="table"]` (`SeriesTable` with Mean, Max, Last, at most `LEGEND_ROWS` = 50) or `LegendCompact` (`[data-panel-legend="compact"]`)                                                                                               |
+| stat       | `.statStack[data-stat-stack]`: the chart cell filling the body, and `[data-stat-threshold]` over it as the subline (with `data-crossed` when the value crossed a step). The chip is the header's tag, `[data-stat-chip][data-state]` (`StateGlyph` variant `tag`), when the panel has thresholds ([Panels › Stat tiles](panels.md#stat-tiles-282-part-2a)) |
+| heatmap    | the chart alone: no legend; thresholds are ignored                                                                                                                                                                                                                                                                                                         |
 
 - **Layout.** `useLegendLayout()` observes the stack's content height (one `ResizeObserver`): the
   table from `size.board-legend-table-min` (240 px) and while not yet measured, compact below. The
@@ -941,16 +940,16 @@ the stat chip and the threshold labels all use it.
 The board's look ([VL-004, VL-017 and VL-019 as amended](../../designs/product/08-visual-language.md),
 [Visual design](visual-design.md)):
 
-| Element | Look |
-|---|---|
-| Panel (`.panel`) | `surface-1`, 8 px corners, `elevation-card` (its ring replaces the border; the 1 px border is transparent and draws in `CanvasText` under forced colours) |
-| Header | 36 px (`size.board-panel-header`): the title (13 px semibold), the unit, the stat tag, the completeness badge (4 px corners); the tools fade in over `motion.quick` on hover and focus |
-| Failing stat panel | `data-stat-state="failing"` and the failing StateEncoding class: `elevation-state`, a ring and a glow in the failing colour (`failing-glow`). Under forced colours a 2 px `CanvasText` border. The ring encodes health together with the tag's glyph (VL-007); no other state has a ring |
-| Edited panel (Edit mode, `data-selected`) | a 3 px `accent` outline at 1 px offset |
-| Dragged panel | `elevation-3` |
-| Grid | 12 columns of 40 px rows with 12 px gaps (`size.board-gap`; `GAP` in `boards/layout.ts`). Saved boards keep their grid units, so an 8-row panel is 404 px tall (was 432) |
-| Page | 12 px between the bar, the status lines and the grids; notices are `surface-2` with 6 px corners, no dashed border |
-| Edit toolbar (`[role=group][data-mode="edit"]`) | a `surface-2` tray, 8 px corners, 4 px padding and gap; the Tags chips have 3 px corners |
+| Element                                         | Look                                                                                                                                                                                                                                                                                     |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Panel (`.panel`)                                | `surface-1`, 8 px corners, `elevation-card` (its ring replaces the border; the 1 px border is transparent and draws in `CanvasText` under forced colours)                                                                                                                                |
+| Header                                          | 36 px (`size.board-panel-header`): the title (13 px semibold), the unit, the stat tag, the completeness badge (4 px corners); the tools fade in over `motion.quick` on hover and focus                                                                                                   |
+| Failing stat panel                              | `data-stat-state="failing"` and the failing StateEncoding class: `elevation-state`, a ring and a glow in the failing colour (`failing-glow`). Under forced colours a 2 px `CanvasText` border. The ring encodes health together with the tag's glyph (VL-007); no other state has a ring |
+| Edited panel (Edit mode, `data-selected`)       | a 3 px `accent` outline at 1 px offset                                                                                                                                                                                                                                                   |
+| Dragged panel                                   | `elevation-3`                                                                                                                                                                                                                                                                            |
+| Grid                                            | 12 columns of 40 px rows with 12 px gaps (`size.board-gap`; `GAP` in `boards/layout.ts`). Saved boards keep their grid units, so an 8-row panel is 404 px tall (was 432)                                                                                                                 |
+| Page                                            | 12 px between the bar, the status lines and the grids; notices are `surface-2` with 6 px corners, no dashed border                                                                                                                                                                       |
+| Edit toolbar (`[role=group][data-mode="edit"]`) | a `surface-2` tray, 8 px corners, 4 px padding and gap; the Tags chips have 3 px corners                                                                                                                                                                                                 |
 
 **The health status line.** In the bar, after the Context summary, `<span data-board-health>` shows
 the failing glyph ■ (`aria-hidden`, the failing colour) and "1 panel failing" or "n panels failing"
@@ -1007,26 +1006,26 @@ them ([Charts › Event markers](charts.md#event-markers)).
 
 `useBoardEvents(tenant, enabled)` (`src/boards/boardEvents.ts`) is one `useQuery`:
 
-| Option | Value |
-|---|---|
-| `queryKey` | `['data', 'events', tenant, fromMs, toMs]`: the resolved window, under the `['data']` prefix |
-| `queryFn` | `api.listAnnotations(tenant, { fromMs, toMs }, signal)`: `GET /api/dash/v1/annotations?from&to` (no `limit`: the server's 500) |
-| `enabled` | `timeReady && allPanels(spec).length > 0` in `BoardPage`: the top grid and every section, collapsed ones included |
-| `staleTime`, `refetchOnWindowFocus`, `placeholderData` | `0`, `false`, `keepPreviousData` |
+| Option                                                 | Value                                                                                                                          |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `queryKey`                                             | `['data', 'events', tenant, fromMs, toMs]`: the resolved window, under the `['data']` prefix                                   |
+| `queryFn`                                              | `api.listAnnotations(tenant, { fromMs, toMs }, signal)`: `GET /api/dash/v1/annotations?from&to` (no `limit`: the server's 500) |
+| `enabled`                                              | `timeReady && allPanels(spec).length > 0` in `BoardPage`: the top grid and every section, collapsed ones included              |
+| `staleTime`, `refetchOnWindowFocus`, `placeholderData` | `0`, `false`, `keepPreviousData`                                                                                               |
 
 It returns `{ markers, truncated, failed }`. The items become `EventMarker`s
 (`{ id, atMs: at, endMs: end_at, kind, title: text }`), sorted by `(atMs, id)` and memoised on the
 data, so every panel gets the same array. `failed` is a rejection that is not an abort; it carries
 no markers. Outside a board (`BoardEventsContext`'s default, `NO_EVENTS`) there are none.
 
-| Trigger | Events request |
-|---|---|
-| Board open | One, once the board's time is ready |
-| Window change | A new key; the old request is aborted, and the old markers stay until the new ones arrive |
+| Trigger                      | Events request                                                                                                            |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Board open                   | One, once the board's time is ready                                                                                       |
+| Window change                | A new key; the old request is aborted, and the old markers stay until the new ones arrive                                 |
 | Refresh now, absolute window | `refreshNow` cancels the in-flight `['data']` queries, then invalidates `['data']`: the request is aborted and made again |
-| Refresh now, relative window | A new key, as a window change |
-| A panel scrolls in or out | None |
-| Failure | The notice "Events could not be loaded."; no markers; the panels are unaffected |
+| Refresh now, relative window | A new key, as a window change                                                                                             |
+| A panel scrolls in or out    | None                                                                                                                      |
+| Failure                      | The notice "Events could not be loaded."; no markers; the panels are unaffected                                           |
 
 The panel queries keep their own rules: the window epoch of `BoardRunProvider` marks only
 `['data', 'panel', tenant]`, so the events query is not part of a panel's request count.
@@ -1072,14 +1071,14 @@ For PromQL the Query field is `PanelQueryField`: the metric picker, the Run hint
 preview."). Typing changes the draft (`updatePanel`) per change; the dialog's **run text**
 (`BoardPage` state `editRun`) is what the preview and the panel behind run:
 
-| Event | Run text | Requests |
-|---|---|---|
-| dialog opens on a panel | its saved text | none new (shared key) |
-| typing | unchanged | none |
-| Run, Shift+Enter, Mod+Enter, text differs | the text | one, shared |
-| same, text equal | unchanged | `cancelQueries` then `invalidateQueries` on `['data', 'panel', tenant, id]`: abort and rerun |
-| focus leaves the field, text differs | the text | one |
-| dialog closes | cleared: the panel runs its draft text | one if the last text did not run |
+| Event                                     | Run text                               | Requests                                                                                     |
+| ----------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------- |
+| dialog opens on a panel                   | its saved text                         | none new (shared key)                                                                        |
+| typing                                    | unchanged                              | none                                                                                         |
+| Run, Shift+Enter, Mod+Enter, text differs | the text                               | one, shared                                                                                  |
+| same, text equal                          | unchanged                              | `cancelQueries` then `invalidateQueries` on `['data', 'panel', tenant, id]`: abort and rerun |
+| focus leaves the field, text differs      | the text                               | one                                                                                          |
+| dialog closes                             | cleared: the panel runs its draft text | one if the last text did not run                                                             |
 
 Escape inside the editor is the editor's: it closes the completion list, or moves focus to Run
 query; the field stops it from reaching the dialog, so a second Escape (on Run query) closes the
@@ -1115,13 +1114,13 @@ and a string literal gets the server's range error; errors carry no editor diagn
 keep their `langFailed` state. The 128 KB refusal (T09-015) and blank text still send nothing.
 LogQL runs need no language, so `useLogPanelRun` ignores `degraded`.
 
-| Field modules | Field | Alert | Run query | Edited panel's run |
-|---|---|---|---|---|
-| loading | loading placeholder | — | disabled | as before |
-| editor mounted, nothing failed | editor | — | enabled unless read-only | as before |
-| editor failed (language loaded, pending or failed) | `QueryFallback` | yes | enabled unless read-only | degraded |
-| language failed, editor pending | empty placeholder | yes | disabled | degraded |
-| language failed, editor mounted | editor | yes | enabled unless read-only | degraded |
+| Field modules                                      | Field               | Alert | Run query                | Edited panel's run |
+| -------------------------------------------------- | ------------------- | ----- | ------------------------ | ------------------ |
+| loading                                            | loading placeholder | —     | disabled                 | as before          |
+| editor mounted, nothing failed                     | editor              | —     | enabled unless read-only | as before          |
+| editor failed (language loaded, pending or failed) | `QueryFallback`     | yes   | enabled unless read-only | degraded           |
+| language failed, editor pending                    | empty placeholder   | yes   | disabled                 | degraded           |
+| language failed, editor mounted                    | editor              | yes   | enabled unless read-only | degraded           |
 
 Tests: `PanelEditorFallback.test.tsx` (B1: the editor fails, the PromQL text area runs on Run
 query and the three Run keys), `PanelEditorFallback.bothFailed.test.tsx` (B2: both imports fail,
@@ -1141,11 +1140,11 @@ imports LogQL. Nothing is planned in the browser (ADR-0021 §2): the panel sends
 `vars = Object.fromEntries(panelVars(text, vars))` (`{}` included). The saved vis picks the path
 (`logPanelPath`):
 
-| Vis | Path | Requests |
-|---|---|---|
-| Auto, Logs | stream | a `LogPager` (`useLogPager`): `queryLogs` pages of `limit` 1 000, the first without `cursor` |
-| Bars | `logs-bars` | under the panel key: `queryLogs({...req, limit: 1})` (the kind probe) and `queryVolume(req)` in parallel |
-| Line, Heatmap, Stat | `logs-frame` | under the panel key: the kind probe only |
+| Vis                 | Path         | Requests                                                                                                 |
+| ------------------- | ------------ | -------------------------------------------------------------------------------------------------------- |
+| Auto, Logs          | stream       | a `LogPager` (`useLogPager`): `queryLogs` pages of `limit` 1 000, the first without `cursor`             |
+| Bars                | `logs-bars`  | under the panel key: `queryLogs({...req, limit: 1})` (the kind probe) and `queryVolume(req)` in parallel |
+| Line, Heatmap, Stat | `logs-frame` | under the panel key: the kind probe only                                                                 |
 
 `req` is `{query: text, fromMs, toMs, widthPx, vars}`.
 
@@ -1169,12 +1168,12 @@ saved value (a save, or the editor's draft) resets them.
 Board spec v12, the log-display version ([the boards API](../server/boards-api.md#log-display-v12)),
 gives kind `logs` four `vis.options` keys (`OPTION_KEYS.logs`, `option-keys.json`):
 
-| Key | Values | Absent means | Rule |
-|---|---|---|---|
-| `wrap` | bool | false | — |
-| `order` | `newest`, `oldest` | `newest` | `board.options.order.invalid` |
-| `rowLabels` | 1 to 8 (`MAX_ROW_LABELS`) unique label names (`FILTER_LABEL`) | none | `board.options.rowLabels.invalid`, at the list |
-| `level` | `tag`, `none` | `tag` | `board.options.level.invalid` |
+| Key         | Values                                                        | Absent means | Rule                                           |
+| ----------- | ------------------------------------------------------------- | ------------ | ---------------------------------------------- |
+| `wrap`      | bool                                                          | false        | —                                              |
+| `order`     | `newest`, `oldest`                                            | `newest`     | `board.options.order.invalid`                  |
+| `rowLabels` | 1 to 8 (`MAX_ROW_LABELS`) unique label names (`FILTER_LABEL`) | none         | `board.options.rowLabels.invalid`, at the list |
+| `level`     | `tag`, `none`                                                 | `tag`        | `board.options.level.invalid`                  |
 
 `logDisplay(options)` (`boards/logDisplay.ts`) is them with the defaults, `order` as the pager's
 `direction` (`oldest` is `forward`). `useLogPanelRun` starts its `dir` and `wrap` state from it,
@@ -1217,7 +1216,7 @@ is `fetchLogFrame(api, tenant, req, path === 'logs-bars', signal)`:
 2. Bars: the volume starts at once; its rejection is always handled.
 3. The probe; a rejection aborts the volume and rejects.
 4. A metric answer (`kind: 'series'`) aborts the volume: `{result: fromRange(probe), logKind:
-   'series'}`.
+'series'}`.
 5. A log answer without volume: an empty series result, `logKind: 'streams'`.
 6. A log answer with volume: `{result: fromRange(volume), logKind: 'streams', volume}`; the
    volume's rejection rejects.
@@ -1229,17 +1228,17 @@ Every outcome has `planned: fromLogqlPlanned(probe.planned)` (the LogQL facts, `
 
 After the blocked and error rows (`empty`, `variable`, `refused` as PromQL's):
 
-| Path | Answer | View | `data-panel-vis` |
-|---|---|---|---|
-| stream | no pager, or pending | `loading` | |
-| stream | `streams` | `stream` | |
-| stream | `series`, Auto | frame `line` of `fromRange(state.series)` (cached per answer) | `line` |
-| stream | `series`, Logs | message `logs`: "A metric query has no log lines. Choose Auto or a chart." | |
-| `logs-bars` | `streams` | frame `volumePlan(volume)`, thresholds, legend, `volume: true` | `bars` |
-| `logs-bars`, `logs-frame` | `series` | frame of the saved vis (PromQL's code) | the vis |
-| `logs-frame` (Bar chart), stream `series` (Bar chart) | `series` | `category` of the answer, no baseline; the menu has no ghost item | `barchart` |
-| `logs-frame` | `streams` | message `notMetric`: "Line, Heatmap and Stat draw metric queries. Choose Auto, Logs or Bars for log lines." | |
-| frame | no outcome | `loading` | |
+| Path                                                  | Answer               | View                                                                                                        | `data-panel-vis` |
+| ----------------------------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------- | ---------------- |
+| stream                                                | no pager, or pending | `loading`                                                                                                   |                  |
+| stream                                                | `streams`            | `stream`                                                                                                    |                  |
+| stream                                                | `series`, Auto       | frame `line` of `fromRange(state.series)` (cached per answer)                                               | `line`           |
+| stream                                                | `series`, Logs       | message `logs`: "A metric query has no log lines. Choose Auto or a chart."                                  |                  |
+| `logs-bars`                                           | `streams`            | frame `volumePlan(volume)`, thresholds, legend, `volume: true`                                              | `bars`           |
+| `logs-bars`, `logs-frame`                             | `series`             | frame of the saved vis (PromQL's code)                                                                      | the vis          |
+| `logs-frame` (Bar chart), stream `series` (Bar chart) | `series`             | `category` of the answer, no baseline; the menu has no ghost item                                           | `barchart`       |
+| `logs-frame`                                          | `streams`            | message `notMetric`: "Line, Heatmap and Stat draw metric queries. Choose Auto, Logs or Bars for log lines." |                  |
+| frame                                                 | no outcome           | `loading`                                                                                                   |                  |
 
 `panelFrame(view, key)` on a volume frame keeps its spec (the level stack, `VOLUME_STACK`) and
 draws only the series of `key` (cached per data and key). The editor's Auto option reads

@@ -63,12 +63,12 @@ A failed query shows its message in the status line, and the previous result sta
 
 With **Auto** selected, the page picks the chart from the query and its result:
 
-| Query or result | Chart |
-|---|---|
-| Histogram buckets (series with an `le` label of a histogram metric) | Heatmap |
-| A bare counter (`http_requests_total`), with the rate applied | Line of its per-second rate |
-| A scalar, or an instant query with one series and one value | Stat |
-| Anything else | Line |
+| Query or result                                                     | Chart                       |
+| ------------------------------------------------------------------- | --------------------------- |
+| Histogram buckets (series with an `le` label of a histogram metric) | Heatmap                     |
+| A bare counter (`http_requests_total`), with the rate applied       | Line of its per-second rate |
+| A scalar, or an instant query with one series and one value         | Stat                        |
+| Anything else                                                       | Line                        |
 
 The first option of **Visualisation** reads `Auto (Line)`, `Auto (Heatmap)` and so on, to say what
 Auto chose. **Line**, **Bars**, **Heatmap** and **Stat** override it; the choice is kept in the
@@ -143,14 +143,14 @@ notes show under **Notes**. At most five of each are listed.
 
 ## Limits
 
-| Limit | What happens |
-|---|---|
-| 128 KB of query text (UTF-8) | Completion pauses and a note says so; Run sends nothing and shows the message |
+| Limit                                            | What happens                                                                                                                                      |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 128 KB of query text (UTF-8)                     | Completion pauses and a note says so; Run sends nothing and shows the message                                                                     |
 | 64 KiB of query **sent** (with any rate applied) | The server refuses it with the same message: "The query to send, with any rate applied, is over 64 KiB, the most the server accepts. Shorten it." |
-| 500 series | The chart and the table show the first 500 |
-| 10 000 metric names | Completion and the picker use the first 10 000 names the data source returns |
-| 100 picker options | Keep typing to narrow the list |
-| 20 label filters, values up to 200 characters | The server refuses more, or a longer value |
+| 500 series                                       | The chart and the table show the first 500                                                                                                        |
+| 10 000 metric names                              | Completion and the picker use the first 10 000 names the data source returns                                                                      |
+| 100 picker options                               | Keep typing to narrow the list                                                                                                                    |
+| 20 label filters, values up to 200 characters    | The server refuses more, or a longer value                                                                                                        |
 
 Requirements: [SRF-027](../../designs/product/04-surfaces.md#srf-027--promql-editor),
 [SRF-030](../../designs/product/04-surfaces.md#srf-030--metrics-auto-vis-and-multiple-queries),

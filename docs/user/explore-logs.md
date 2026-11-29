@@ -169,11 +169,11 @@ under **Warnings**; other notes under **Notes**.
 
 ## Limits
 
-| Limit | What happens |
-|---|---|
-| 128 KB of query text (UTF-8) | Completion pauses and a note says so; Run sends nothing and shows the message |
-| 1 000 lines per page | The next page loads as you scroll |
-| 10⁶ lines held | Lines far from the view are let go and loaded again when you scroll back |
+| Limit                             | What happens                                                                                           |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| 128 KB of query text (UTF-8)      | Completion pauses and a note says so; Run sends nothing and shows the message                          |
+| 1 000 lines per page              | The next page loads as you scroll                                                                      |
+| 10⁶ lines held                    | Lines far from the view are let go and loaded again when you scroll back                               |
 | The minimap maps the loaded lines | Lines not loaded yet, or let go, are not on the strip; a jump that needs lines let go loads them again |
 
 Not built yet: live tail, patterns, detected fields, links from a line or a field to its trace,

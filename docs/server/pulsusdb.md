@@ -20,20 +20,20 @@ proves the rule fires ([build and CI](../development/build-and-ci.md#make-target
 
 ## Routes
 
-| Route | Body or parameters | 200 body | Deadline |
-|---|---|---|---|
-| `POST /api/dash/v1/query/promql/range?tenant=<slug>` | `{"query", "from", "to", "width_px", "timeout_ms"?, "vars"?, "rate"?, "step_ms"?, "range_ms"?, "filters"?}` (ms since the epoch; `query` is the raw text; [Range store inputs](#range-store-inputs-304)) | `PromRangeResponse`, streamed, `planned` first; a DSF body when `Accept` asks for it ([Formats](#formats)) | `timeout_ms`: 200 to 120 000, default 30 000 |
-| `POST /api/dash/v1/query/promql/instant?tenant=<slug>` | `{"query", "at", "timeout_ms"?, "vars"?, "step_ms"?, "filters"?}` | `PromInstantResponse`, `planned` first | as above |
-| `GET /api/dash/v1/prom/labels` | `tenant`, `from`, `to`, `match` (repeatable), `limit` (1 to 10 000, default 1 000) | `PromValuesResponse` | 10 s |
-| `GET /api/dash/v1/prom/label/{name}/values` | `name` (1 to 256 bytes), as above | `PromValuesResponse` | 10 s |
-| `GET /api/dash/v1/prom/series` | as labels; at least one `match` | `PromSeriesResponse` | 10 s |
-| `GET /api/dash/v1/prom/metadata` | `tenant`, `metric` (optional), `limit` | `PromMetadataResponse` | 10 s |
-| `POST /api/dash/v1/query/logql/range?tenant=<slug>` | `{"query", "from", "to", "width_px", "limit"?, "direction"?, "cursor"?, "timeout_ms"?, "vars"?, "filters"?}` (`query` is the raw text) | `LogqlRangeResponse`: a log page (`kind: streams`) or frames streamed on the grid (`kind: series`), `planned` after `kind` | `timeout_ms`, shared by every upstream request of the page |
-| `POST /api/dash/v1/query/logql/volume?tenant=<slug>` | `{"query", "from", "to", "width_px", "timeout_ms"?, "vars"?, "filters"?}` | `LogqlVolumeResponse`, `planned` first, one frame per level | `timeout_ms` |
-| `GET /api/dash/v1/logs/labels` | `tenant`, `from`, `to`, `query` (optional, at most 65 536 bytes), `limit` | `PromValuesResponse` | 10 s |
-| `GET /api/dash/v1/logs/label/{name}/values` | `name` (1 to 256 bytes), as above | `PromValuesResponse` | 10 s |
-| `GET /api/dash/v1/logs/series` | `tenant`, `from`, `to`, `match` (repeatable, at least one), `limit` | `PromSeriesResponse` | 10 s |
-| `GET /api/dash/v1/datasource/check` | `tenant` | `DatasourceStatus` | 5 s |
+| Route                                                  | Body or parameters                                                                                                                                                                                       | 200 body                                                                                                                   | Deadline                                                   |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `POST /api/dash/v1/query/promql/range?tenant=<slug>`   | `{"query", "from", "to", "width_px", "timeout_ms"?, "vars"?, "rate"?, "step_ms"?, "range_ms"?, "filters"?}` (ms since the epoch; `query` is the raw text; [Range store inputs](#range-store-inputs-304)) | `PromRangeResponse`, streamed, `planned` first; a DSF body when `Accept` asks for it ([Formats](#formats))                 | `timeout_ms`: 200 to 120 000, default 30 000               |
+| `POST /api/dash/v1/query/promql/instant?tenant=<slug>` | `{"query", "at", "timeout_ms"?, "vars"?, "step_ms"?, "filters"?}`                                                                                                                                        | `PromInstantResponse`, `planned` first                                                                                     | as above                                                   |
+| `GET /api/dash/v1/prom/labels`                         | `tenant`, `from`, `to`, `match` (repeatable), `limit` (1 to 10 000, default 1 000)                                                                                                                       | `PromValuesResponse`                                                                                                       | 10 s                                                       |
+| `GET /api/dash/v1/prom/label/{name}/values`            | `name` (1 to 256 bytes), as above                                                                                                                                                                        | `PromValuesResponse`                                                                                                       | 10 s                                                       |
+| `GET /api/dash/v1/prom/series`                         | as labels; at least one `match`                                                                                                                                                                          | `PromSeriesResponse`                                                                                                       | 10 s                                                       |
+| `GET /api/dash/v1/prom/metadata`                       | `tenant`, `metric` (optional), `limit`                                                                                                                                                                   | `PromMetadataResponse`                                                                                                     | 10 s                                                       |
+| `POST /api/dash/v1/query/logql/range?tenant=<slug>`    | `{"query", "from", "to", "width_px", "limit"?, "direction"?, "cursor"?, "timeout_ms"?, "vars"?, "filters"?}` (`query` is the raw text)                                                                   | `LogqlRangeResponse`: a log page (`kind: streams`) or frames streamed on the grid (`kind: series`), `planned` after `kind` | `timeout_ms`, shared by every upstream request of the page |
+| `POST /api/dash/v1/query/logql/volume?tenant=<slug>`   | `{"query", "from", "to", "width_px", "timeout_ms"?, "vars"?, "filters"?}`                                                                                                                                | `LogqlVolumeResponse`, `planned` first, one frame per level                                                                | `timeout_ms`                                               |
+| `GET /api/dash/v1/logs/labels`                         | `tenant`, `from`, `to`, `query` (optional, at most 65 536 bytes), `limit`                                                                                                                                | `PromValuesResponse`                                                                                                       | 10 s                                                       |
+| `GET /api/dash/v1/logs/label/{name}/values`            | `name` (1 to 256 bytes), as above                                                                                                                                                                        | `PromValuesResponse`                                                                                                       | 10 s                                                       |
+| `GET /api/dash/v1/logs/series`                         | `tenant`, `from`, `to`, `match` (repeatable, at least one), `limit`                                                                                                                                      | `PromSeriesResponse`                                                                                                       | 10 s                                                       |
+| `GET /api/dash/v1/datasource/check`                    | `tenant`                                                                                                                                                                                                 | `DatasourceStatus`                                                                                                         | 5 s                                                        |
 
 The schemas are in `api/openapi.yaml`. Every operation declares `x-permission: query.read`, the
 T06-023 declaration that M-UI6 will check, and the required `tenant` parameter
@@ -54,10 +54,10 @@ written (the access log records 499).
 The client's range store ([ADR-0038](../../designs/adr/0038-page-range-store-and-scope-lease.md),
 [client page](../client/range-store.md)) asks for grid-aligned runs at a step it chose:
 
-| Member | Rule | Error |
-|---|---|---|
-| `step_ms` | absent: the step comes from `width_px` as before (`PromGrid`); present: a `pulsusdb.PromLadder` entry (15 s … 1 d), and the grid is `PromGridStep(from, to, step_ms)`: `from` floored and `to` raised to it, at most 11 000 steps | 400 `/step_ms` `field.range` (below 15 000, above 86 400 000, or off the ladder: "step_ms must be a step of the ladder"); 400 `/from` `range.too_long` past 11 000 steps |
-| `range_ms` | the window the range macros see (`$__range`, `$__range_s`, `$__range_ms`, #291); absent: `to − from` | 400 `/range_ms` `field.range` outside 1 … 2⁵³ − 1 |
+| Member     | Rule                                                                                                                                                                                                                              | Error                                                                                                                                                                    |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `step_ms`  | absent: the step comes from `width_px` as before (`PromGrid`); present: a `pulsusdb.PromLadder` entry (15 s … 1 d), and the grid is `PromGridStep(from, to, step_ms)`: `from` floored and `to` raised to it, at most 11 000 steps | 400 `/step_ms` `field.range` (below 15 000, above 86 400 000, or off the ladder: "step_ms must be a step of the ladder"); 400 `/from` `range.too_long` past 11 000 steps |
+| `range_ms` | the window the range macros see (`$__range`, `$__range_s`, `$__range_ms`, #291); absent: `to − from`                                                                                                                              | 400 `/range_ms` `field.range` outside 1 … 2⁵³ − 1                                                                                                                        |
 
 `width_px` stays required and validated. The server plans the text at the grid's step either way
 (the rate window and `$__interval` follow it, ADR-0021).
@@ -86,16 +86,16 @@ subsections below up to [Fixtures](#fixtures) describe the PromQL module.
 
 ### Inputs and limits
 
-| Input | Limit | Notes |
-|---|---|---|
-| `query` | 1 to 131 072 UTF-8 bytes | the raw text; JSON Schema `maxLength` counts characters, the server counts bytes |
-| `vars` | at most 64 names, each `^[A-Za-z_][A-Za-z0-9_]{0,63}$`; each value a string of at most 4 096 bytes, `{"values": […]}` (1 to 200 strings of at most 4 096 bytes, at most 65 536 bytes as a JSON array) or `{"all": "<regex>"}` (1 to 4 096 bytes); any other shape is 400 `field.type` at `/vars/<name>` ([structured values](#structured-variable-values-t07-031)) | names checked in byte order |
-| `rate` (range) | boolean, default `true` | the rate chip |
-| `filters` | at most 20 `{"name", "value"}`, each name `^[A-Za-z_][A-Za-z0-9_.]{0,99}$`, each value 1 to 200 characters of UTF-8 | the board's `f=` ([label filters](#label-filters-193)); the same on the LogQL routes |
-| `step_ms` (instant) | 1 000 to 86 400 000 | the step of `$__interval`, `$__rate_interval` and the rate rewrite; without it an instant query is not rated |
-| `from`, `to` (range) | the route's bounds | the window `to − from` of `$__range`, `$__range_s` and `$__range_ms` ([below](#range-macros)); the instant body has no window |
-| substituted text | 2 MiB (2 097 152 bytes, the request-body limit) | the processing cap, counted before the text is built: in `Prepare` with the placeholder macros, and again in `Plan` with the macros at the resolved step (a `1500ms` is longer than the `1s` placeholder) |
-| planned text | 65 536 bytes | checked on the final planned text only |
+| Input                | Limit                                                                                                                                                                                                                                                                                                                                                              | Notes                                                                                                                                                                                                     |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `query`              | 1 to 131 072 UTF-8 bytes                                                                                                                                                                                                                                                                                                                                           | the raw text; JSON Schema `maxLength` counts characters, the server counts bytes                                                                                                                          |
+| `vars`               | at most 64 names, each `^[A-Za-z_][A-Za-z0-9_]{0,63}$`; each value a string of at most 4 096 bytes, `{"values": […]}` (1 to 200 strings of at most 4 096 bytes, at most 65 536 bytes as a JSON array) or `{"all": "<regex>"}` (1 to 4 096 bytes); any other shape is 400 `field.type` at `/vars/<name>` ([structured values](#structured-variable-values-t07-031)) | names checked in byte order                                                                                                                                                                               |
+| `rate` (range)       | boolean, default `true`                                                                                                                                                                                                                                                                                                                                            | the rate chip                                                                                                                                                                                             |
+| `filters`            | at most 20 `{"name", "value"}`, each name `^[A-Za-z_][A-Za-z0-9_.]{0,99}$`, each value 1 to 200 characters of UTF-8                                                                                                                                                                                                                                                | the board's `f=` ([label filters](#label-filters-193)); the same on the LogQL routes                                                                                                                      |
+| `step_ms` (instant)  | 1 000 to 86 400 000                                                                                                                                                                                                                                                                                                                                                | the step of `$__interval`, `$__rate_interval` and the rate rewrite; without it an instant query is not rated                                                                                              |
+| `from`, `to` (range) | the route's bounds                                                                                                                                                                                                                                                                                                                                                 | the window `to − from` of `$__range`, `$__range_s` and `$__range_ms` ([below](#range-macros)); the instant body has no window                                                                             |
+| substituted text     | 2 MiB (2 097 152 bytes, the request-body limit)                                                                                                                                                                                                                                                                                                                    | the processing cap, counted before the text is built: in `Prepare` with the placeholder macros, and again in `Plan` with the macros at the resolved step (a `1500ms` is longer than the `1s` placeholder) |
+| planned text         | 65 536 bytes                                                                                                                                                                                                                                                                                                                                                       | checked on the final planned text only                                                                                                                                                                    |
 
 The raw text may be up to 128 KB because the planned text, not the raw text, is what has to fit
 in 64 KiB: a long comment before a bare counter is sent as `rate(x_total[1m])`. A raw text between
@@ -108,48 +108,48 @@ when a rewrite would shrink it.
 1. **Substitution.** The raw bytes are scanned once, left to right, by the lexical states of the
    upstream PromQL lexer (`promql/parser/lex.go`):
 
-   | State | Byte | Next |
-   |---|---|---|
-   | none | `"` / `'` / `` ` `` / `#` | in `"…"` / in `'…'` / in `` `…` `` / in a comment |
-   | `"…"`, `'…'` | `\` | skip it and the next byte (a `$` there is not a reference) |
-   | `"…"` | `"` or LF | none |
-   | `'…'` | `'` or LF | none |
-   | `` `…` `` | `` ` `` | none |
-   | comment | LF or CR | none |
+   | State        | Byte                      | Next                                                       |
+   | ------------ | ------------------------- | ---------------------------------------------------------- |
+   | none         | `"` / `'` / `` ` `` / `#` | in `"…"` / in `'…'` / in `` `…` `` / in a comment          |
+   | `"…"`, `'…'` | `\`                       | skip it and the next byte (a `$` there is not a reference) |
+   | `"…"`        | `"` or LF                 | none                                                       |
+   | `'…'`        | `'` or LF                 | none                                                       |
+   | `` `…` ``    | `` ` ``                   | none                                                       |
+   | comment      | LF or CR                  | none                                                       |
 
    A reference is `$NAME` or `${NAME}` with `NAME = [A-Za-z_][A-Za-z0-9_]*`. It is read in every
    state, except where a backslash skipped it. A reference in a comment is substituted, so
    `up # $r` still needs `$r`. Values are not rescanned, so a quote or a `#` in a value never
    changes the state.
 
-   | Reference | Becomes |
-   |---|---|
-   | `$__interval` | the step, as a duration (`30s` at 30 000 ms) |
-   | `$__rate_interval` | the rate window of the step (below) |
-   | `$__range` | the window, as a duration of whole seconds ([range macros](#range-macros)) |
-   | `$__range_s`, `$__range_ms` | the window in whole seconds, and in milliseconds, as integers |
-   | any other `$__…`, or a name longer than 64 | itself, unchanged |
-   | a name in `vars`, inside `"…"` or `'…'` | the value, encoded by the table below |
-   | a name in `vars`, inside `` `…` `` | the value verbatim; a backtick, a CR or U+FFFD in it is refused (row 7b) |
-   | a name in `vars`, inside a comment | the value verbatim; an LF or a CR in it is refused (row 7b) |
-   | a name in `vars`, outside strings and comments | the value verbatim: it is query text by intent (`$q` with `q=sum(x)`) |
-   | a name not in `vars` | itself; the plan is refused with `variable.missing` |
+   | Reference                                      | Becomes                                                                    |
+   | ---------------------------------------------- | -------------------------------------------------------------------------- |
+   | `$__interval`                                  | the step, as a duration (`30s` at 30 000 ms)                               |
+   | `$__rate_interval`                             | the rate window of the step (below)                                        |
+   | `$__range`                                     | the window, as a duration of whole seconds ([range macros](#range-macros)) |
+   | `$__range_s`, `$__range_ms`                    | the window in whole seconds, and in milliseconds, as integers              |
+   | any other `$__…`, or a name longer than 64     | itself, unchanged                                                          |
+   | a name in `vars`, inside `"…"` or `'…'`        | the value, encoded by the table below                                      |
+   | a name in `vars`, inside `` `…` ``             | the value verbatim; a backtick, a CR or U+FFFD in it is refused (row 7b)   |
+   | a name in `vars`, inside a comment             | the value verbatim; an LF or a CR in it is refused (row 7b)                |
+   | a name in `vars`, outside strings and comments | the value verbatim: it is query text by intent (`$q` with `q=sum(x)`)      |
+   | a name not in `vars`                           | itself; the plan is refused with `variable.missing`                        |
 
    A structured value (#289) is first written by its context
-([structured values](#structured-variable-values-t07-031)); the text it gives is then encoded the
-same way. A value written into a string opened by `"` or `'` is encoded so that the upstream parser reads
+   ([structured values](#structured-variable-values-t07-031)); the text it gives is then encoded the
+   same way. A value written into a string opened by `"` or `'` is encoded so that the upstream parser reads
    it back as itself:
 
-   | Byte or rune of the value | In `"…"` | In `'…'` |
-   |---|---|---|
-   | the string's own quote | `\"` | `\'` |
-   | the other quote | `'` | `"` |
-   | `\` | `\\` | `\\` |
-   | 0x07, 0x08, 0x0C, 0x0A, 0x0D, 0x09, 0x0B | `\a`, `\b`, `\f`, `\n`, `\r`, `\t`, `\v` | the same |
-   | any other byte 0x00–0x1F, and 0x7F | `\x` and two lowercase hex digits (`\x01`, `\x7f`) | the same |
-   | any other ASCII byte | itself | itself |
-   | U+FFFD | `\ufffd` | `\ufffd` |
-   | any other non-ASCII rune | itself, its bytes unchanged | the same |
+   | Byte or rune of the value                | In `"…"`                                           | In `'…'` |
+   | ---------------------------------------- | -------------------------------------------------- | -------- |
+   | the string's own quote                   | `\"`                                               | `\'`     |
+   | the other quote                          | `'`                                                | `"`      |
+   | `\`                                      | `\\`                                               | `\\`     |
+   | 0x07, 0x08, 0x0C, 0x0A, 0x0D, 0x09, 0x0B | `\a`, `\b`, `\f`, `\n`, `\r`, `\t`, `\v`           | the same |
+   | any other byte 0x00–0x1F, and 0x7F       | `\x` and two lowercase hex digits (`\x01`, `\x7f`) | the same |
+   | any other ASCII byte                     | itself                                             | itself   |
+   | U+FFFD                                   | `\ufffd`                                           | `\ufffd` |
+   | any other non-ASCII rune                 | itself, its bytes unchanged                        | the same |
 
    Only the string's own quote is escaped: the upstream lexer accepts `\` followed by the opening
    quote only, so `\"` inside `'…'` is an unknown escape. For a value of ASCII only, the `"…"`
@@ -171,6 +171,7 @@ same way. A value written into a string opened by `"` or `'` is encoded so that 
 
    `Prepare` substitutes every macro as a placeholder (`1s` for the durations, `1` for
    `$__range_s` and `$__range_ms`), so the selectors are known before the step is.
+
 2. **Shape.** The substituted text is parsed with the upstream PromQL parser
    (`github.com/prometheus/prometheus/promql/parser`): its top-level bare selector (a metric name
    with no offset, `@`, `anchored` or `smoothed`), every metric name, whether it calls
@@ -178,11 +179,11 @@ same way. A value written into a string opened by `"` or `'` is encoded so that 
    parse failure never fails the plan.
 3. **Rewrites**, behind `rate` (and only with a step):
 
-   | Shape | Sent |
-   |---|---|
-   | bare selector of a histogram bucket (`…_bucket` whose type is histogram or unknown) | `sum by (le) (rate(<selector>[w]))`, histogram |
-   | bare selector of a counter (type counter, or a name ending in `_total`) | `rate(<selector>[w])` |
-   | anything else | as is; histogram when a `…_bucket` metric is read without `histogram_quantile` |
+   | Shape                                                                               | Sent                                                                           |
+   | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+   | bare selector of a histogram bucket (`…_bucket` whose type is histogram or unknown) | `sum by (le) (rate(<selector>[w]))`, histogram                                 |
+   | bare selector of a counter (type counter, or a name ending in `_total`)             | `rate(<selector>[w])`                                                          |
+   | anything else                                                                       | as is; histogram when a `…_bucket` metric is read without `histogram_quantile` |
 
    A wrap sends the selector's exact bytes; bytes outside it (leading comments and blanks) are
    dropped. With `rate: false`, or an instant query without `step_ms`, a candidate is sent as is
@@ -193,6 +194,7 @@ same way. A value written into a string opened by `"` or `'` is encoded so that 
    `s` that divides it, else in `ms`: 5 s to 45 s give `1m`, 60 s gives `75s`, 2 m gives `135s`,
    5 m gives `315s`, 1 h gives `3615s`. Before #303 the window was `max(4 × step, step + S, 4 × S)`
    (4 min at a 60 s step), which smoothed short peaks away.
+
 4. **Size.** A planned text over 65 536 bytes is refused with 413 and the full plan.
 
 ### Range macros
@@ -201,11 +203,11 @@ same way. A value written into a string opened by `"` or `'` is encoded so that 
 grid: the grid's start is aligned down to the step, the window is what the user chose. They do
 not depend on the step, so the same window gives the same text at any step.
 
-| Macro | Becomes | 6 h window | 1 500 ms | 400 ms | 90 499 ms |
-|---|---|---|---|---|---|
-| `$__range` | the seconds below as a duration: the largest of `d`, `h`, `m`, `s` that divides it | `6h` | `2s` | `1s` | `90s` |
-| `$__range_s` | the window rounded to the nearest whole second, a half second up, and at least 1 | `21600` | `2` | `1` | `90` |
-| `$__range_ms` | the window in milliseconds, exactly | `21600000` | `1500` | `400` | `90499` |
+| Macro         | Becomes                                                                            | 6 h window | 1 500 ms | 400 ms | 90 499 ms |
+| ------------- | ---------------------------------------------------------------------------------- | ---------- | -------- | ------ | --------- |
+| `$__range`    | the seconds below as a duration: the largest of `d`, `h`, `m`, `s` that divides it | `6h`       | `2s`     | `1s`   | `90s`     |
+| `$__range_s`  | the window rounded to the nearest whole second, a half second up, and at least 1   | `21600`    | `2`      | `1`    | `90`      |
+| `$__range_ms` | the window in milliseconds, exactly                                                | `21600000` | `1500`   | `400`  | `90499`   |
 
 So `sum(increase(x_total[$__range]))` on a 6 h board is sent as `sum(increase(x_total[6h]))`, and
 a window of a year as `[365d]`. A sub-second window is `1s`, never a zero range. The macros take
@@ -224,37 +226,37 @@ macros, and they need no step.
 Both 200 bodies start with `planned` (`PlannedQuery`), and every error raised after planning
 carries it too:
 
-| Member | Meaning | The client |
-|---|---|---|
-| `query`, `bytes` | the text sent and its length | Explore's "Sent query" when it differs from the text run |
-| `expanded` | the substituted text before the rewrite | Open in Explore (#64) |
-| `value_type` | the shape's type | — |
-| `rate_candidate`, `rate_applied` | the rewrite could apply, and did | the Rate applied chip; the `/s` unit |
-| `histogram` | the result is histogram buckets | auto-vis rule 5 (heatmap) and rule 6 |
-| `step_ms`, `rate_window_ms` | the step planned at; the window of an applied rewrite | — |
+| Member                           | Meaning                                               | The client                                               |
+| -------------------------------- | ----------------------------------------------------- | -------------------------------------------------------- |
+| `query`, `bytes`                 | the text sent and its length                          | Explore's "Sent query" when it differs from the text run |
+| `expanded`                       | the substituted text before the rewrite               | Open in Explore (#64)                                    |
+| `value_type`                     | the shape's type                                      | —                                                        |
+| `rate_candidate`, `rate_applied` | the rewrite could apply, and did                      | the Rate applied chip; the `/s` unit                     |
+| `histogram`                      | the result is histogram buckets                       | auto-vis rule 5 (heatmap) and rule 6                     |
+| `step_ms`, `rate_window_ms`      | the step planned at; the window of an applied rewrite | —                                                        |
 
 ### Refusals
 
 The first refusal wins, in this order. Pointers escape `~` as `~0` and `/` as `~1`.
 
-| Condition | Status | `fields` (pointer, key) | Message |
-|---|---|---|---|
-| `query` not UTF-8 (the body check) | 400 | `/query`, `field.range` | `query must be UTF-8` |
-| `query` empty or over 131 072 bytes | 400 | `/query`, `field.range` | `query must be 1 to 131072 bytes` |
-| more than 64 `vars` | 400 | `/vars`, `field.range` | `vars must have at most 64 entries` |
-| a bad variable name | 400 | `/vars/<name>`, `field.pattern` | `a variable name must match ^[A-Za-z_][A-Za-z0-9_]{0,63}$` |
-| a value over 4 096 bytes | 400 | `/vars/<name>`, `field.range` | `a variable value must be UTF-8 and at most 4096 bytes` |
-| referenced variables without a value | 400 | one `/vars/<name>`, `variable.missing` per name, first reference first | `no value for variable $a, $b` |
-| a referenced value that cannot be written where it is referenced (row 7b), or a structured value refused by its context (T07-031) | 400 | one `/vars/<name>`, `variable.unrepresentable` per name, first refused reference first | `the value of variable $a, $b cannot be written where it is referenced`, then ` (in <where>)` when the first refused reference was refused by its context ([structured values](#structured-variable-values-t07-031)) |
-| more than 20 `filters` | 400 | `/filters`, `field.range` | `filters must have at most 20 entries` |
-| a bad filter name | 400 | `/filters/<i>/name`, `field.pattern` | `a filter name must match ^[A-Za-z_][A-Za-z0-9_.]{0,99}$` |
-| an empty, over-200-character or non-UTF-8 filter value | 400 | `/filters/<i>/value`, `field.range` | `a filter value must be 1 to 200 characters` (or `… must be UTF-8`) |
-| PromQL only: `filters` with a text the upstream parser cannot read | 400 | `/filters`, `query.invalid` | `label filters need a query the planner can parse` |
-| a macro in an instant query without `step_ms` | 400 | `/step_ms`, `field.required` | `step_ms is required for $__interval and $__rate_interval` |
-| a range macro without a window (every instant query) | 400 | `/query`, `query.no_window` | `$__range, $__range_s and $__range_ms need a time window, and the request has none` |
-| the substituted text over 2 MiB | 413 | `/query`, `query.too_large_to_plan` | `the substituted query is over 2097152 bytes, the most the server processes`; `hint.reason: processing_cap`, no `planned` |
-| LogQL only (row 9b): a `#` outside strings in the substituted or the planned text | 400 | `/query`, `query.invalid` | `unexpected '#' at byte <N>: LogQL has no comments`; `hint.position.offset` is N, the `#` in the raw text; no `planned` ([below](#row-9b-a-top-level--is-refused)) |
-| the planned text over 65 536 bytes | 413 | `/query`, `query.sent_too_large` | `the planned query is over 65536 bytes`; the full `planned` (`bytes` is `len(planned.query)`) |
+| Condition                                                                                                                         | Status | `fields` (pointer, key)                                                                | Message                                                                                                                                                                                                              |
+| --------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `query` not UTF-8 (the body check)                                                                                                | 400    | `/query`, `field.range`                                                                | `query must be UTF-8`                                                                                                                                                                                                |
+| `query` empty or over 131 072 bytes                                                                                               | 400    | `/query`, `field.range`                                                                | `query must be 1 to 131072 bytes`                                                                                                                                                                                    |
+| more than 64 `vars`                                                                                                               | 400    | `/vars`, `field.range`                                                                 | `vars must have at most 64 entries`                                                                                                                                                                                  |
+| a bad variable name                                                                                                               | 400    | `/vars/<name>`, `field.pattern`                                                        | `a variable name must match ^[A-Za-z_][A-Za-z0-9_]{0,63}$`                                                                                                                                                           |
+| a value over 4 096 bytes                                                                                                          | 400    | `/vars/<name>`, `field.range`                                                          | `a variable value must be UTF-8 and at most 4096 bytes`                                                                                                                                                              |
+| referenced variables without a value                                                                                              | 400    | one `/vars/<name>`, `variable.missing` per name, first reference first                 | `no value for variable $a, $b`                                                                                                                                                                                       |
+| a referenced value that cannot be written where it is referenced (row 7b), or a structured value refused by its context (T07-031) | 400    | one `/vars/<name>`, `variable.unrepresentable` per name, first refused reference first | `the value of variable $a, $b cannot be written where it is referenced`, then ` (in <where>)` when the first refused reference was refused by its context ([structured values](#structured-variable-values-t07-031)) |
+| more than 20 `filters`                                                                                                            | 400    | `/filters`, `field.range`                                                              | `filters must have at most 20 entries`                                                                                                                                                                               |
+| a bad filter name                                                                                                                 | 400    | `/filters/<i>/name`, `field.pattern`                                                   | `a filter name must match ^[A-Za-z_][A-Za-z0-9_.]{0,99}$`                                                                                                                                                            |
+| an empty, over-200-character or non-UTF-8 filter value                                                                            | 400    | `/filters/<i>/value`, `field.range`                                                    | `a filter value must be 1 to 200 characters` (or `… must be UTF-8`)                                                                                                                                                  |
+| PromQL only: `filters` with a text the upstream parser cannot read                                                                | 400    | `/filters`, `query.invalid`                                                            | `label filters need a query the planner can parse`                                                                                                                                                                   |
+| a macro in an instant query without `step_ms`                                                                                     | 400    | `/step_ms`, `field.required`                                                           | `step_ms is required for $__interval and $__rate_interval`                                                                                                                                                           |
+| a range macro without a window (every instant query)                                                                              | 400    | `/query`, `query.no_window`                                                            | `$__range, $__range_s and $__range_ms need a time window, and the request has none`                                                                                                                                  |
+| the substituted text over 2 MiB                                                                                                   | 413    | `/query`, `query.too_large_to_plan`                                                    | `the substituted query is over 2097152 bytes, the most the server processes`; `hint.reason: processing_cap`, no `planned`                                                                                            |
+| LogQL only (row 9b): a `#` outside strings in the substituted or the planned text                                                 | 400    | `/query`, `query.invalid`                                                              | `unexpected '#' at byte <N>: LogQL has no comments`; `hint.position.offset` is N, the `#` in the raw text; no `planned` ([below](#row-9b-a-top-level--is-refused))                                                   |
+| the planned text over 65 536 bytes                                                                                                | 413    | `/query`, `query.sent_too_large`                                                       | `the planned query is over 65536 bytes`; the full `planned` (`bytes` is `len(planned.query)`)                                                                                                                        |
 
 Every planning refusal has `code: invalid`. A reserved selector is 400 `virtual_unsupported`
 ([below](#reserved-selectors-t07-0-t07-020-v1)).
@@ -268,31 +270,31 @@ package `server/internal/pulsusdb/vars` holds the forms (`vars.Value`), their bo
 structured value is written (`vars.Render`); each language module fixes the context of every
 reference as it scans.
 
-| Form | JSON | Meaning |
-|---|---|---|
-| legacy | `"text"` | written as given, in every context (today's behaviour) |
-| multi | `{"values": ["a", "b"]}` | literal picks, in order |
-| All | `{"all": ".+"}` | the variable's All, as its regex (`allValue`, or `.*`); never expanded |
+| Form   | JSON                     | Meaning                                                                |
+| ------ | ------------------------ | ---------------------------------------------------------------------- |
+| legacy | `"text"`                 | written as given, in every context (today's behaviour)                 |
+| multi  | `{"values": ["a", "b"]}` | literal picks, in order                                                |
+| All    | `{"all": ".+"}`          | the variable's All, as its regex (`allValue`, or `.*`); never expanded |
 
 **Contexts (an allowlist).** The scanner fixes a context when a string opens, from the operator
 before it (ASCII white space skipped, comments read as white space), or at a reference outside
 strings. In LogQL it also tracks the pipeline stage: the first identifier after a top-level `|`
 that is not `|=`, `|~` or `|>`.
 
-| Language | Where | Operator before the string | Context |
-|---|---|---|---|
-| both | a matcher value inside `{…}` | `=`, `!=` / `=~`, `!~` | equality / regex |
-| LogQL | a line filter (the token before `!=`, `!~` is not an identifier) | `\|=`, `!=` / `\|~`, `!~` | equality / regex |
-| LogQL | a label-filter comparison: the stage is a label name, not a keyword below; across `,`, `and`, `or` until the next `\|` | `=`, `!=` / `=~`, `!~` | equality / regex |
-| PromQL | a reference outside strings and comments | — | top level |
-| — | anything else | — | refused, naming `json`, `logfmt`, `regexp`, `pattern`, `unpack`, `line_format`, `label_format`, `unwrap`, `drop`, `keep`, `decolorize`, `distinct`, `or filter`, `pattern filter`, `function argument`, `comment` or `top level` |
+| Language | Where                                                                                                                  | Operator before the string | Context                                                                                                                                                                                                                          |
+| -------- | ---------------------------------------------------------------------------------------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| both     | a matcher value inside `{…}`                                                                                           | `=`, `!=` / `=~`, `!~`     | equality / regex                                                                                                                                                                                                                 |
+| LogQL    | a line filter (the token before `!=`, `!~` is not an identifier)                                                       | `\|=`, `!=` / `\|~`, `!~`  | equality / regex                                                                                                                                                                                                                 |
+| LogQL    | a label-filter comparison: the stage is a label name, not a keyword below; across `,`, `and`, `or` until the next `\|` | `=`, `!=` / `=~`, `!~`     | equality / regex                                                                                                                                                                                                                 |
+| PromQL   | a reference outside strings and comments                                                                               | —                          | top level                                                                                                                                                                                                                        |
+| —        | anything else                                                                                                          | —                          | refused, naming `json`, `logfmt`, `regexp`, `pattern`, `unpack`, `line_format`, `label_format`, `unwrap`, `drop`, `keep`, `decolorize`, `distinct`, `or filter`, `pattern filter`, `function argument`, `comment` or `top level` |
 
-| Value | Regex | Equality | PromQL top level | Anything else |
-|---|---|---|---|---|
-| legacy `t` | `t` | `t` | `t` | `t` |
-| `{"values": ["a"]}` | `(?-i:(?:a))`, `a` quoted by `regexp.QuoteMeta` | `a` | `a` if it is an unsigned number or a duration (`5m`, `1.5e3`, `0x1F`, `1h30m`), else refused (`top level`) | refused |
-| `{"values": ["a", "b"]}` | `(?-i:(?:a\|b))`, in order | refused (`equality match`) | refused | refused |
-| `{"all": "X"}` | `X` | refused | refused | refused |
+| Value                    | Regex                                           | Equality                   | PromQL top level                                                                                           | Anything else |
+| ------------------------ | ----------------------------------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------- |
+| legacy `t`               | `t`                                             | `t`                        | `t`                                                                                                        | `t`           |
+| `{"values": ["a"]}`      | `(?-i:(?:a))`, `a` quoted by `regexp.QuoteMeta` | `a`                        | `a` if it is an unsigned number or a duration (`5m`, `1.5e3`, `0x1F`, `1h30m`), else refused (`top level`) | refused       |
+| `{"values": ["a", "b"]}` | `(?-i:(?:a\|b))`, in order                      | refused (`equality match`) | refused                                                                                                    | refused       |
+| `{"all": "X"}`           | `X`                                             | refused                    | refused                                                                                                    | refused       |
 
 The text is then encoded for its string exactly as a legacy value is (the quoting table above) and
 checked by row 7b. Every structured value is one non-capturing group, so a quantifier, `|` or an
@@ -319,14 +321,14 @@ different first letters before it is refused.
 
 Examples, PromQL (`unit:plan-parity` cases M, R and H of `wire/fixtures/plan/promql.json`):
 
-| Text | `vars` | Sent or refused |
-|---|---|---|
-| `sum(up{instance=~"$n"})` | `{"n":{"values":["a:1","b.2"]}}` | `sum(up{instance=~"(?-i:(?:a:1\|b\\.2))"})` |
-| `sum(up{instance="$n"})` | `{"n":{"values":["a","b"]}}` | refused (in equality match) |
-| `sum(up{instance=~"$n"})` | `{"n":{"all":".+"}}` | `sum(up{instance=~".+"})` |
-| `sum(rate(x_total[5m] offset $d))` | `{"d":{"values":["5m"]}}` | `… offset 5m))` |
-| `up $op up` | `{"op":{"values":["and"]}}` | refused (in top level) |
-| `sum(up{x=~"[$n]"})` | `{"n":{"values":["a-z"]}}` | refused (in regex class) |
+| Text                               | `vars`                           | Sent or refused                             |
+| ---------------------------------- | -------------------------------- | ------------------------------------------- |
+| `sum(up{instance=~"$n"})`          | `{"n":{"values":["a:1","b.2"]}}` | `sum(up{instance=~"(?-i:(?:a:1\|b\\.2))"})` |
+| `sum(up{instance="$n"})`           | `{"n":{"values":["a","b"]}}`     | refused (in equality match)                 |
+| `sum(up{instance=~"$n"})`          | `{"n":{"all":".+"}}`             | `sum(up{instance=~".+"})`                   |
+| `sum(rate(x_total[5m] offset $d))` | `{"d":{"values":["5m"]}}`        | `… offset 5m))`                             |
+| `up $op up`                        | `{"op":{"values":["and"]}}`      | refused (in top level)                      |
+| `sum(up{x=~"[$n]"})`               | `{"n":{"values":["a-z"]}}`       | refused (in regex class)                    |
 
 ### The variable values route
 
@@ -339,13 +341,13 @@ variable's values for the board's picker:
 → {"planned": {"label": "instance", "match": "<selector>" | null}, "values": [...], "completeness": {...}}
 ```
 
-| Step | PromQL | LogQL | Refusal |
-|---|---|---|---|
-| 1 | the tenant, `from < to`, `limit`; `vars` (count, names, values) even for `label_values(label)` | the same, `to` at most 9 223 372 036 854 | the field errors |
-| 2 | `varquery.Parse`: `label_values(label)` or `label_values(selector, label)` | the same | 400 `query.invalid` at `/query` |
-| 3 | `prom.SubstituteSelector` (the rules above, macros left as written), then the upstream parser must read one metric selector | `logs.SubstituteSelector`, then exactly one `{…}` and no pipeline | `variable.*`, `field.*`; 400 `query.invalid` |
-| 4 | the byte guard on the selector, before tenant resolution | the same | 400 `virtual_unsupported` |
-| 5 | `LabelValues(label, match[] = selector)`, 10 s | `LogLabelValues(label, query = selector)`, cut to `limit` | as the label values routes; a restricted scope is 403 |
+| Step | PromQL                                                                                                                      | LogQL                                                             | Refusal                                               |
+| ---- | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------- |
+| 1    | the tenant, `from < to`, `limit`; `vars` (count, names, values) even for `label_values(label)`                              | the same, `to` at most 9 223 372 036 854                          | the field errors                                      |
+| 2    | `varquery.Parse`: `label_values(label)` or `label_values(selector, label)`                                                  | the same                                                          | 400 `query.invalid` at `/query`                       |
+| 3    | `prom.SubstituteSelector` (the rules above, macros left as written), then the upstream parser must read one metric selector | `logs.SubstituteSelector`, then exactly one `{…}` and no pipeline | `variable.*`, `field.*`; 400 `query.invalid`          |
+| 4    | the byte guard on the selector, before tenant resolution                                                                    | the same                                                          | 400 `virtual_unsupported`                             |
+| 5    | `LabelValues(label, match[] = selector)`, 10 s                                                                              | `LogLabelValues(label, query = selector)`, cut to `limit`         | as the label values routes; a restricted scope is 403 |
 
 `planned.match` is the substituted selector (`null` for `label_values(label)`). Nothing is sent
 upstream before step 5. The label values calls round the window as the completion routes do
@@ -386,19 +388,19 @@ offset in `[1m])` has no position and the client underlines the whole text.
 
 ### Route order and security ([T06-029](../../designs/technical/T06-bff-architecture.md), T07-020)
 
-| Step | What | On failure |
-|---|---|---|
-| 1 | the body: required members and ranges | 400 |
-| 2 | range: the grid (`width_px` and the window) | 400 `range.too_long` |
-| 3 | `Prepare` | the refusals above; nothing has been read |
-| 4 | Classify, then the byte guard on the substituted text | 400 `virtual_unsupported`; no upstream request |
-| 4b | resolve the step: `FloorStep(base step, floor)`; `CheckCap`: the processing cap with the macros at that step | 413 `processing_cap`; nothing has been read |
-| 5 | the route deadline; tenant resolution | as before |
-| 6 | metric types, only when the plan depends on them | never fails the request (below) |
-| 7 | `Plan` | 413 with `planned` |
-| 8 | the byte guard on the planned text (the authoritative check) | 400 `virtual_unsupported` with `planned` |
-| 9 | the data scope (the full tenant, D12) | 403 `scope_denied` with `planned` |
-| 10 | send `planned.query` | the upstream errors, with `planned` and the mapped position |
+| Step | What                                                                                                         | On failure                                                  |
+| ---- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
+| 1    | the body: required members and ranges                                                                        | 400                                                         |
+| 2    | range: the grid (`width_px` and the window)                                                                  | 400 `range.too_long`                                        |
+| 3    | `Prepare`                                                                                                    | the refusals above; nothing has been read                   |
+| 4    | Classify, then the byte guard on the substituted text                                                        | 400 `virtual_unsupported`; no upstream request              |
+| 4b   | resolve the step: `FloorStep(base step, floor)`; `CheckCap`: the processing cap with the macros at that step | 413 `processing_cap`; nothing has been read                 |
+| 5    | the route deadline; tenant resolution                                                                        | as before                                                   |
+| 6    | metric types, only when the plan depends on them                                                             | never fails the request (below)                             |
+| 7    | `Plan`                                                                                                       | 413 with `planned`                                          |
+| 8    | the byte guard on the planned text (the authoritative check)                                                 | 400 `virtual_unsupported` with `planned`                    |
+| 9    | the data scope (the full tenant, D12)                                                                        | 403 `scope_denied` with `planned`                           |
+| 10   | send `planned.query`                                                                                         | the upstream errors, with `planned` and the mapped position |
 
 No step logs the raw text, the planned text or a variable value.
 
@@ -451,12 +453,12 @@ before Classify, so `{source="$s"}` with `s=pulsus-dash` is `virtual`
 (`go test ./internal/pulsusdb/prom`) and by the client's StubApi mirror
 ([Explore](../client/explore.md#the-stubapi-planner-mirror)), so the two cannot drift:
 
-| Section | Holds |
-|---|---|
-| `plan` | one case per row: `name` (unique), `from` (the test it replaces, or `new`), `inputs`, `types`, `needs_types` (absent on a refusal before types), `shape`, `group` (cases of one group plan to one query: a panel and its rule), `classify`, `resolve`, exactly one of `planned` or `error`, and `to_source` pairs `[sent, raw or null]` |
-| `kind_of`, `from_metadata`, `rate_window`, `durations`, `bytes` | the tables of the type rules, the window and the byte counts |
-| `reserved` | texts and the reserved name the byte guard reports, or null |
-| `functions` | the parser's stable functions; `go test ./internal/pulsusdb/prom -run TestFunctionTable -update` writes it |
+| Section                                                         | Holds                                                                                                                                                                                                                                                                                                                                   |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `plan`                                                          | one case per row: `name` (unique), `from` (the test it replaces, or `new`), `inputs`, `types`, `needs_types` (absent on a refusal before types), `shape`, `group` (cases of one group plan to one query: a panel and its rule), `classify`, `resolve`, exactly one of `planned` or `error`, and `to_source` pairs `[sent, raw or null]` |
+| `kind_of`, `from_metadata`, `rate_window`, `durations`, `bytes` | the tables of the type rules, the window and the byte counts                                                                                                                                                                                                                                                                            |
+| `reserved`                                                      | texts and the reserved name the byte guard reports, or null                                                                                                                                                                                                                                                                             |
+| `functions`                                                     | the parser's stable functions; `go test ./internal/pulsusdb/prom -run TestFunctionTable -update` writes it                                                                                                                                                                                                                              |
 
 The `plan` cases Q1–Q33 (`from: "new (#118)"`) are the value encodings: each string form, the
 comment and its CR end, the row-7b refusals and their order, and the string literals the
@@ -516,12 +518,12 @@ it.
 
 The raw bytes are scanned once, left to right, with a state:
 
-| State | Byte | Next |
-|---|---|---|
-| none | `"` / `` ` `` | in a `"…"` string / in a `` `…` `` string |
-| `"…"` | `\` | skip it and the next byte |
-| `"…"` | `"` or LF | none |
-| `` `…` `` | `` ` `` | none |
+| State     | Byte          | Next                                      |
+| --------- | ------------- | ----------------------------------------- |
+| none      | `"` / `` ` `` | in a `"…"` string / in a `` `…` `` string |
+| `"…"`     | `\`           | skip it and the next byte                 |
+| `"…"`     | `"` or LF     | none                                      |
+| `` `…` `` | `` ` ``       | none                                      |
 
 There is no comment state: PulsusDB's LogQL has no comments ([below](#pulsusdbs-logql-lexer-121)).
 Outside strings a `#` is an ordinary byte to the scan, and row 9b then refuses the text.
@@ -529,28 +531,28 @@ Outside strings a `#` is an ordinary byte to the scan, and row 9b then refuses t
 A reference `$NAME` or `${NAME}` is recognised in every state, except where a backslash skipped
 its `$` inside `"…"`:
 
-| Reference | Becomes |
-|---|---|
-| `$__interval`, `$__rate_interval` | the step, and PromQL's rate window at the step (`max(step + 15 s, 60 s)`, #303, so one board means one window); `1s` in `Prepare` |
-| `$__range`, `$__range_s`, `$__range_ms` | the window `to − from` of the range or volume request, by the PromQL rule ([range macros](#range-macros)); `1s`, `1` and `1` in `Prepare` |
-| any other `$__…` (`$__auto`), or a name longer than 64 | itself, unchanged; PulsusDB refuses it with a mapped position |
-| a name in `vars`, inside `"…"` | the value, encoded by the table below |
-| a name in `vars`, inside `` `…` `` | the value verbatim; a backtick or CR in it is refused (row 7b) |
-| a name in `vars`, outside strings | the value verbatim: it is query text by intent (`$q` with `q={app="x"}`) |
-| a name not in `vars` | itself; the plan is refused with `variable.missing` |
+| Reference                                              | Becomes                                                                                                                                   |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `$__interval`, `$__rate_interval`                      | the step, and PromQL's rate window at the step (`max(step + 15 s, 60 s)`, #303, so one board means one window); `1s` in `Prepare`         |
+| `$__range`, `$__range_s`, `$__range_ms`                | the window `to − from` of the range or volume request, by the PromQL rule ([range macros](#range-macros)); `1s`, `1` and `1` in `Prepare` |
+| any other `$__…` (`$__auto`), or a name longer than 64 | itself, unchanged; PulsusDB refuses it with a mapped position                                                                             |
+| a name in `vars`, inside `"…"`                         | the value, encoded by the table below                                                                                                     |
+| a name in `vars`, inside `` `…` ``                     | the value verbatim; a backtick or CR in it is refused (row 7b)                                                                            |
+| a name in `vars`, outside strings                      | the value verbatim: it is query text by intent (`$q` with `q={app="x"}`)                                                                  |
+| a name not in `vars`                                   | itself; the plan is refused with `variable.missing`                                                                                       |
 
 A reference after a `#` is top-level text (`{app="x"} # $a` needs `$a`); the text is then refused by
 row 9b. Values are not rescanned (`a=$__interval` is sent as typed). A value written into a `"…"`
 string is encoded so that it reads back as itself:
 
-| Byte or rune of the value | Written |
-|---|---|
-| `"` | `\"` |
-| `\` | `\\` |
-| 0x07, 0x08, 0x0C, 0x0A, 0x0D, 0x09, 0x0B | `\a`, `\b`, `\f`, `\n`, `\r`, `\t`, `\v` |
-| any other byte 0x00–0x1F, and 0x7F | `\x` and two lowercase hex digits (`\x01`, `\x7f`) |
-| any other ASCII byte | itself |
-| any non-ASCII rune, U+FFFD included | itself, its bytes unchanged |
+| Byte or rune of the value                | Written                                            |
+| ---------------------------------------- | -------------------------------------------------- |
+| `"`                                      | `\"`                                               |
+| `\`                                      | `\\`                                               |
+| 0x07, 0x08, 0x0C, 0x0A, 0x0D, 0x09, 0x0B | `\a`, `\b`, `\f`, `\n`, `\r`, `\t`, `\v`           |
+| any other byte 0x00–0x1F, and 0x7F       | `\x` and two lowercase hex digits (`\x01`, `\x7f`) |
+| any other ASCII byte                     | itself                                             |
+| any non-ASCII rune, U+FFFD included      | itself, its bytes unchanged                        |
 
 For a value of ASCII only this is Go's `strconv.Quote` without its quotes. The one recorded
 deviation: for a non-ASCII rune that `strconv.IsPrint` rejects (U+00A0, U+2028), `strconv.Quote`
@@ -585,15 +587,15 @@ mapped back to the raw text by the [three rules](#positions) (a `#` inside a val
 reference's start). An offset with no position would give the message `unexpected '#': LogQL has no
 comments` and no hint. No `planned` is written. Examples from the fixture:
 
-| Case | Text (vars) | Outcome |
-|---|---|---|
-| H1 | `# x` CR `{source = "pulsus-dash"}` | refused at 0: a CR does not end anything, and the selector is never sent |
-| H2 | `$q` with `q={app="x"} # c` CR `{ source = "pulsus-dash" }` | refused at 0, the reference's start |
-| H4 | `{app="$a"} # c` with `a=xyz` | refused at 11 (the substituted text has it at 12) |
-| H5, H6 | `{app="x"} \|= "#"`, `` {app="x"} \|= `#` `` | planned as is: the `#` is inside a string |
-| H8 | `{app="x\"#"}` | planned as is: the escaped quote does not end the string |
-| H9 | `{app="x` LF `# c` | refused at 8: the LF ended the unterminated string |
-| H12 | `{app="x"} # y` | refused at 10, though it names no reserved selector |
+| Case   | Text (vars)                                                 | Outcome                                                                  |
+| ------ | ----------------------------------------------------------- | ------------------------------------------------------------------------ |
+| H1     | `# x` CR `{source = "pulsus-dash"}`                         | refused at 0: a CR does not end anything, and the selector is never sent |
+| H2     | `$q` with `q={app="x"} # c` CR `{ source = "pulsus-dash" }` | refused at 0, the reference's start                                      |
+| H4     | `{app="$a"} # c` with `a=xyz`                               | refused at 11 (the substituted text has it at 12)                        |
+| H5, H6 | `{app="x"} \|= "#"`, `` {app="x"} \|= `#` ``                | planned as is: the `#` is inside a string                                |
+| H8     | `{app="x\"#"}`                                              | planned as is: the escaped quote does not end the string                 |
+| H9     | `{app="x` LF `# c`                                          | refused at 8: the LF ended the unterminated string                       |
+| H12    | `{app="x"} # y`                                             | refused at 10, though it names no reserved selector                      |
 
 The refusal matches PulsusDB 0.0.13's own (`unexpected '#' at byte N: expected a valid LogQL
 token`), but the planner does not depend on it: a later PulsusDB that accepted comments could never
@@ -606,11 +608,11 @@ The `logql-lexer` contract subtest ([testing](../development/testing-pulsusdb.md
 pins what PulsusDB 0.0.13's LogQL lexer does with the bytes the planner relies on (native `GET
 /api/logs/v1/query_range`, 2026-11-23; F is U+FFFD):
 
-| Question | Probe texts | Answer |
-|---|---|---|
+| Question                                           | Probe texts                                   | Answer                                                                                                                                                                                                          |
+| -------------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Does a `#` start a comment, and does it end at CR? | P1 `{app="xyz"} # c`, P2 `# c` CR `{app="x"}` | There are no comments: outside a string, `#` is refused at its own byte, whatever follows (`unexpected '#' at byte 12` and `at byte 0: expected a valid LogQL token`). Inside `"…"` and `` `…` `` it is content |
-| U+FFFD in `"…"`? | P6 `{app="xFy"}`, P8 the same with ` )` | accepted (200, empty streams); the string ends at its own quote (`unexpected trailing input at byte 14`) |
-| U+FFFD in `` `…` ``? | P7 ``{app=`xFy`}``, P9 the same with ` )` | accepted, the same way |
+| U+FFFD in `"…"`?                                   | P6 `{app="xFy"}`, P8 the same with ` )`       | accepted (200, empty streams); the string ends at its own quote (`unexpected trailing input at byte 14`)                                                                                                        |
+| U+FFFD in `` `…` ``?                               | P7 ``{app=`xFy`}``, P9 the same with ` )`     | accepted, the same way                                                                                                                                                                                          |
 
 So the planner models no comment and refuses a `#` itself, fail closed for T07-020, and writes
 U+FFFD as itself.
@@ -623,36 +625,36 @@ LF or the end (unterminated); a `` `…` `` string ends at its backtick or the e
 comments, so no text is skipped: a `#` is an "other" byte, and a selector after it is always read.
 Inside a selector, only spaces are skipped between tokens:
 
-| Token | Bytes |
-|---|---|
-| NAME | `[A-Za-z_][A-Za-z0-9_]*`, or a string (a quoted label name), decoded |
-| OP | `=~`, `!~`, `!=`, `=` (longest first) |
-| STR | a string, decoded: `"…"` by Go's `strconv.Unquote` (an invalid escape or an unterminated string gives no value), `` `…` `` verbatim with every CR removed |
-| `}` | ends the selector; the end of the text also ends it |
-| other | one byte |
+| Token | Bytes                                                                                                                                                     |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| NAME  | `[A-Za-z_][A-Za-z0-9_]*`, or a string (a quoted label name), decoded                                                                                      |
+| OP    | `=~`, `!~`, `!=`, `=` (longest first)                                                                                                                     |
+| STR   | a string, decoded: `"…"` by Go's `strconv.Unquote` (an invalid escape or an unterminated string gives no value), `` `…` `` verbatim with every CR removed |
+| `}`   | ends the selector; the end of the text also ends it                                                                                                       |
+| other | one byte                                                                                                                                                  |
 
-| State | NAME | OP | STR | other |
-|---|---|---|---|---|
-| no name | a name | no name | a name (decoded) | no name |
-| a name | a new name | a name and an op | a name (decoded) | no name |
-| a name and an op | a new name | no name | a matcher, then no name | no name |
+| State            | NAME       | OP               | STR                     | other   |
+| ---------------- | ---------- | ---------------- | ----------------------- | ------- |
+| no name          | a name     | no name          | a name (decoded)        | no name |
+| a name           | a new name | a name and an op | a name (decoded)        | no name |
+| a name and an op | a new name | no name          | a matcher, then no name | no name |
 
 A selector is reserved when one of its matchers has the name `source`, the op `=` and the value
 `pulsus-dash`, all decoded. The source is `pulsus_db` with no reserved selector, `virtual` when
 every selector is reserved, else `mixed`; the reported name is `source="pulsus-dash"`. Examples
 from the fixture's `classify` group:
 
-| Case | Text (vars) | Source |
-|---|---|---|
-| L1 | `{source="pulsus-dash"}` | `virtual` |
-| L2 | `{source="pulsus-dash", kind="alert_transition"} \|= "x"` | `virtual` |
-| L3 | `{source=~"pulsus-dash"}` | `pulsus_db` (only the equality matcher is reserved) |
-| L4 | `{source="$s"}` with `s=pulsus-dash` | `virtual` |
-| L5 | `sum(count_over_time({source="pulsus-dash"}[$__interval])) + sum(count_over_time({job="a"}[$__interval]))` | `mixed` |
-| L6 | `{ source = "pulsus-dash" }` | `virtual` (the byte guard alone misses it) |
-| L10 | `{app="x"} \| source="pulsus-dash"` | `pulsus_db`: a label filter is not a selector; the byte guard refuses it |
-| L12 | `# {source="pulsus-dash"}` LF `{app="x"}` | `mixed` (both selectors are read); `Prepare` refuses the text by row 9b at 0 first |
-| L20 | `{app="x" source="pulsus-dash"}` | `virtual`: after a missing comma the next name starts a new matcher (fail closed) |
+| Case | Text (vars)                                                                                                | Source                                                                             |
+| ---- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| L1   | `{source="pulsus-dash"}`                                                                                   | `virtual`                                                                          |
+| L2   | `{source="pulsus-dash", kind="alert_transition"} \|= "x"`                                                  | `virtual`                                                                          |
+| L3   | `{source=~"pulsus-dash"}`                                                                                  | `pulsus_db` (only the equality matcher is reserved)                                |
+| L4   | `{source="$s"}` with `s=pulsus-dash`                                                                       | `virtual`                                                                          |
+| L5   | `sum(count_over_time({source="pulsus-dash"}[$__interval])) + sum(count_over_time({job="a"}[$__interval]))` | `mixed`                                                                            |
+| L6   | `{ source = "pulsus-dash" }`                                                                               | `virtual` (the byte guard alone misses it)                                         |
+| L10  | `{app="x"} \| source="pulsus-dash"`                                                                        | `pulsus_db`: a label filter is not a selector; the byte guard refuses it           |
+| L12  | `# {source="pulsus-dash"}` LF `{app="x"}`                                                                  | `mixed` (both selectors are read); `Prepare` refuses the text by row 9b at 0 first |
+| L20  | `{app="x" source="pulsus-dash"}`                                                                           | `virtual`: after a missing comma the next name starts a new matcher (fail closed)  |
 
 The routes run Classify, then the byte guard, on both texts: the substituted text right after
 `Prepare` (an early refusal without `planned`) and the planned text after `Plan`. The planned
@@ -681,11 +683,11 @@ is refused with 413 on the volume route.
 Every LogQL body carries `planned` (`LogqlPlannedQuery`): after `kind` on the range bodies, first on
 the volume body (`LogqlVolumeResponse`); every error raised after planning carries it too.
 
-| Member | Meaning |
-|---|---|
+| Member           | Meaning                                                                            |
+| ---------------- | ---------------------------------------------------------------------------------- |
 | `query`, `bytes` | the text sent (on the volume route, the template around `expanded`) and its length |
-| `expanded` | the substituted text |
-| `step_ms` | the step planned at: the grid step |
+| `expanded`       | the substituted text                                                               |
+| `step_ms`        | the step planned at: the grid step                                                 |
 
 `ErrorBody.planned` is the PromQL `PlannedQuery` or the LogQL `LogqlPlannedQuery`; the two closed
 schemas exclude each other.
@@ -703,19 +705,19 @@ of the message is rewritten to the raw offset: `{app="$a"}` with `a=xyz` and `pa
 
 ### LogQL route order ([T06-029](../../designs/technical/T06-bff-architecture.md), T07-020)
 
-| Step | What | On failure |
-|---|---|---|
-| 1 | the body: required members and ranges; range: `limit`, `direction`, the `cursor` pattern | 400 |
-| 2 | the grid, whose end must not pass the supported time range | 400 |
-| 3 | `logs.Prepare` with the grid step, row 9b included | the refusals (row 9b: 400 `query.invalid` at the `#`); 413 `processing_cap` without `planned` |
-| 4 | Classify, then the byte guard, on the substituted text | 400 `virtual_unsupported`, no `planned` |
-| 4b | Resolve (the identity) and `CheckCap` at the step | 413 `processing_cap` |
-| 5 | `Plan`: row 9b on the final text, then the size | 400 `query.invalid` at the `#`, no `planned`; 413 `query.sent_too_large` with the full `planned` |
-| 6 | Classify, then the byte guard, on the planned text (the authoritative check) | 400 `virtual_unsupported` with `planned` |
-| 7 | range with a cursor: the cursor against `planned.query` | 400 `cursor.invalid` or `cursor.mismatch` with `planned` |
-| 8 | the route deadline; tenant resolution | as before, with `planned` |
-| 9 | the data scope (the full tenant, D12) | 403 `scope_denied` with `planned` |
-| 10 | send `planned.query` | the upstream errors, with `planned` and the mapped position |
+| Step | What                                                                                     | On failure                                                                                       |
+| ---- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| 1    | the body: required members and ranges; range: `limit`, `direction`, the `cursor` pattern | 400                                                                                              |
+| 2    | the grid, whose end must not pass the supported time range                               | 400                                                                                              |
+| 3    | `logs.Prepare` with the grid step, row 9b included                                       | the refusals (row 9b: 400 `query.invalid` at the `#`); 413 `processing_cap` without `planned`    |
+| 4    | Classify, then the byte guard, on the substituted text                                   | 400 `virtual_unsupported`, no `planned`                                                          |
+| 4b   | Resolve (the identity) and `CheckCap` at the step                                        | 413 `processing_cap`                                                                             |
+| 5    | `Plan`: row 9b on the final text, then the size                                          | 400 `query.invalid` at the `#`, no `planned`; 413 `query.sent_too_large` with the full `planned` |
+| 6    | Classify, then the byte guard, on the planned text (the authoritative check)             | 400 `virtual_unsupported` with `planned`                                                         |
+| 7    | range with a cursor: the cursor against `planned.query`                                  | 400 `cursor.invalid` or `cursor.mismatch` with `planned`                                         |
+| 8    | the route deadline; tenant resolution                                                    | as before, with `planned`                                                                        |
+| 9    | the data scope (the full tenant, D12)                                                    | 403 `scope_denied` with `planned`                                                                |
+| 10   | send `planned.query`                                                                     | the upstream errors, with `planned` and the mapped position                                      |
 
 Steps 1 to 7 make no I/O and read no tenant. No step logs the raw text, the planned text or a
 variable value. The log completion routes are not planned and keep the byte guard alone.
@@ -725,13 +727,13 @@ variable value. The log completion routes are not planned and keep the byte guar
 Each upstream request is decorated from the tenant binding only. No header of the browser's
 request is forwarded.
 
-| Binding field | Upstream request |
-|---|---|
-| `datasource_url` | the base URL; a path prefix is kept (`http://h/prefix` → `http://h/prefix/api/v1/query_range`) |
-| `scope_org_id` | `X-Scope-OrgID: <value>`, only when set |
-| `database` | `X-Pulsus-Database: <value>`, only when set |
-| `credentials_ref` | `Authorization: Basic base64(user:password)`, only when set |
-| `kind` | must be `pulsusdb`; anything else is refused with 503 `datasource_config` |
+| Binding field     | Upstream request                                                                               |
+| ----------------- | ---------------------------------------------------------------------------------------------- |
+| `datasource_url`  | the base URL; a path prefix is kept (`http://h/prefix` → `http://h/prefix/api/v1/query_range`) |
+| `scope_org_id`    | `X-Scope-OrgID: <value>`, only when set                                                        |
+| `database`        | `X-Pulsus-Database: <value>`, only when set                                                    |
+| `credentials_ref` | `Authorization: Basic base64(user:password)`, only when set                                    |
+| `kind`            | must be `pulsusdb`; anything else is refused with 503 `datasource_config`                      |
 
 Every request also carries `Accept: application/json` and `User-Agent: pulsus-dash/<version>`.
 `Accept` is chosen in one place (`acceptHeader` in `source.go`), and a 2xx body is decoded by the
@@ -751,9 +753,10 @@ before any request: 503 `unavailable` with `hint.reason: datasource_config`, and
 `msg=pulsusdb_credentials_weak tenant=<slug>` without the value.
 
 The same rule is checked earlier where it can be:
+
 - `migrate`, when it seeds an empty database and `datasource.credentials_ref` resolves in its
   environment, fails with `config: datasource.credentials_ref: the PulsusDB password must be at
-  least 8 characters and must not be a number`. An unresolvable reference is accepted there,
+least 8 characters and must not be a number`. An unresolvable reference is accepted there,
   because `migrate` stores only the reference.
 - `pulsus-dash config check` (for `serve`) fails with the same message; `--for migrate` prints it
   as a warning.
@@ -762,15 +765,15 @@ A Postgres constraint cannot check this: `tenant_bindings` stores the reference,
 
 ## Upstream requests
 
-| Method | PulsusDB request | Parameters |
-|---|---|---|
-| range | `POST /api/v1/query_range` (form) | `query` (byte for byte, T07-002), `start`, `end` (seconds, `.mmm` only when not whole), `step` (whole seconds), `timeout` |
-| instant | `POST /api/v1/query` (form) | `query`, `time`, `timeout` |
-| series | `POST /api/v1/series` (form) | `match[]` in order, `start`, `end` (whole seconds: start floored, end raised), `limit` |
-| labels | `POST /api/v1/labels` (form); on a 405 or a 400, the same request once as `GET` | `match[]`, `start`, `end` (whole seconds snapped to the minute: start floored, end raised, at least one minute apart), `limit` |
-| label values | `GET /api/v1/label/<name>/values` | as labels; a name that is not a legacy label name (`[a-zA-Z_][a-zA-Z0-9_]*`) is sent in its `U__` form |
-| metadata | `GET /api/v1/metadata` | `metric` (if set), `limit` |
-| check | `GET /api/v1/status/runtimeinfo` | — |
+| Method       | PulsusDB request                                                                | Parameters                                                                                                                     |
+| ------------ | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| range        | `POST /api/v1/query_range` (form)                                               | `query` (byte for byte, T07-002), `start`, `end` (seconds, `.mmm` only when not whole), `step` (whole seconds), `timeout`      |
+| instant      | `POST /api/v1/query` (form)                                                     | `query`, `time`, `timeout`                                                                                                     |
+| series       | `POST /api/v1/series` (form)                                                    | `match[]` in order, `start`, `end` (whole seconds: start floored, end raised), `limit`                                         |
+| labels       | `POST /api/v1/labels` (form); on a 405 or a 400, the same request once as `GET` | `match[]`, `start`, `end` (whole seconds snapped to the minute: start floored, end raised, at least one minute apart), `limit` |
+| label values | `GET /api/v1/label/<name>/values`                                               | as labels; a name that is not a legacy label name (`[a-zA-Z_][a-zA-Z0-9_]*`) is sent in its `U__` form                         |
+| metadata     | `GET /api/v1/metadata`                                                          | `metric` (if set), `limit`                                                                                                     |
+| check        | `GET /api/v1/status/runtimeinfo`                                                | —                                                                                                                              |
 
 These are the request shapes that the clients PulsusDB has been tested with send: the method of
 `labels`, whole-second completion windows and the label-name escaping follow them. The `U__` form
@@ -797,11 +800,11 @@ followed: it is a protocol error.
 
 ### Retries ([T06-009](../../designs/technical/T06-bff-architecture.md))
 
-| Outcome of an attempt | Retried |
-|---|---|
-| connection failure before any response (refused, reset, EOF, TLS) | yes |
-| `503` with `errorType: "unavailable"` | yes (the body is read through the redactor; a body that stalls past the deadline is 504, a cut, oversized or malformed one is 502 `upstream_error`, neither retried) |
-| `503` with `errorType: "timeout"` (504 `upstream_timeout`), another `503` (502 `upstream_unavailable`), `504`, `400`, `401`, `403`, `422`, `429` or any other status | no |
+| Outcome of an attempt                                                                                                                                                | Retried                                                                                                                                                              |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| connection failure before any response (refused, reset, EOF, TLS)                                                                                                    | yes                                                                                                                                                                  |
+| `503` with `errorType: "unavailable"`                                                                                                                                | yes (the body is read through the redactor; a body that stalls past the deadline is 504, a cut, oversized or malformed one is 502 `upstream_error`, neither retried) |
+| `503` with `errorType: "timeout"` (504 `upstream_timeout`), another `503` (502 `upstream_unavailable`), `504`, `400`, `401`, `403`, `422`, `429` or any other status | no                                                                                                                                                                   |
 
 A retry needs all of: fewer than 3 attempts so far; the cluster's retry budget, where the retries
 of the last 10 s (counted per `scheme://host:port`, including this one) stay within 10 % of its
@@ -834,14 +837,14 @@ own step as `step_ms`, at two points per CSS px, and the BFF checks it with `Pro
 - a grid of more than 11 000 steps takes the next entry; one that still has more at 1 d is
   refused: 400 `invalid`, pointer `/from`, key `range.too_long`.
 
-| Window, width | Step | Points | `$__rate_interval` |
-|---|---|---|---|
-| 15 min or 1 h, 1 200 px | 15 s (the floor) | 61, 241 | `1m` |
-| 6 h, 560 px | 30 s | 721 | `1m` |
-| 6 h, 1 600 px | 15 s | 1 441 | `1m` |
-| 24 h, 1 000 px | 1 min | 1 441 | `75s` |
-| 7 d, 1 000 px | 10 min | 1 009 | `615s` |
-| 30 d, 560 px | 1 h | 721 | `3615s` |
+| Window, width           | Step             | Points  | `$__rate_interval` |
+| ----------------------- | ---------------- | ------- | ------------------ |
+| 15 min or 1 h, 1 200 px | 15 s (the floor) | 61, 241 | `1m`               |
+| 6 h, 560 px             | 30 s             | 721     | `1m`               |
+| 6 h, 1 600 px           | 15 s             | 1 441   | `1m`               |
+| 24 h, 1 000 px          | 1 min            | 1 441   | `75s`              |
+| 7 d, 1 000 px           | 10 min           | 1 009   | `615s`             |
+| 30 d, 560 px            | 1 h              | 721     | `3615s`            |
 
 Before #303 the step was the first of 1 s, 5 s, 10 s, 15 s, 30 s, 1 min, 5 min, 15 min, 1 h, 6 h,
 1 d at least `(to − from) / width_px`: 6 h at 560 px was 60 s with a 4 min window, and 1 h at
@@ -909,14 +912,14 @@ is one frame per sample with one point, a matrix keeps its points as given, a sc
 
 ### Completeness ([PRF-031](../../designs/product/09-performance-contract.md))
 
-| Field | Meaning |
-|---|---|
-| `truncated` | the answer is incomplete: PulsusDB said so (`"truncated": true` at the top level or in `data`, or a warning or info containing `truncated`), or the BFF cut it at 5 000 000 grid points (warning `pulsus-dash: response truncated at 5000000 points`) |
-| `warnings`, `infos` | PulsusDB's texts, redacted and cleaned (below), at most 20 each, then `pulsus-dash: N more warnings omitted` |
-| `query_id` | PulsusDB's `X-Pulsus-Query-Id`, when accepted (below) |
-| `data_age_ms` | range only: the response's time minus its newest present sample; omitted without samples |
-| `read_cache` | `X-Pulsus-Read-Cache` as `hit`, `miss`, `bypass` or `other` |
-| `read_cache_through_ms` | `X-Pulsus-Read-Cache-Through`, when accepted |
+| Field                   | Meaning                                                                                                                                                                                                                                               |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `truncated`             | the answer is incomplete: PulsusDB said so (`"truncated": true` at the top level or in `data`, or a warning or info containing `truncated`), or the BFF cut it at 5 000 000 grid points (warning `pulsus-dash: response truncated at 5000000 points`) |
+| `warnings`, `infos`     | PulsusDB's texts, redacted and cleaned (below), at most 20 each, then `pulsus-dash: N more warnings omitted`                                                                                                                                          |
+| `query_id`              | PulsusDB's `X-Pulsus-Query-Id`, when accepted (below)                                                                                                                                                                                                 |
+| `data_age_ms`           | range only: the response's time minus its newest present sample; omitted without samples                                                                                                                                                              |
+| `read_cache`            | `X-Pulsus-Read-Cache` as `hit`, `miss`, `bypass` or `other`                                                                                                                                                                                           |
+| `read_cache_through_ms` | `X-Pulsus-Read-Cache-Through`, when accepted                                                                                                                                                                                                          |
 
 The completion routes carry the same block (without `data_age_ms`); more than 10 000 values,
 series or metrics are cut and marked `truncated`.
@@ -934,23 +937,23 @@ Every error is the envelope `{"error":{"code","message","hint"?,"query_id"?,"fie
 on the PromQL routes every error raised after planning carries `planned`
 ([query planning](#refusals)).
 
-| Cause | Status | `code` | `message` | `hint`, `fields`, headers |
-|---|---|---|---|---|
-| PulsusDB rejected the query (400) | 400 | `invalid` | PulsusDB's text, redacted and cleaned | `fields: [{pointer: "/query", message_key: "query.invalid"}]`; `hint.position.offset` when found |
-| too broad (422) | 422 | `too_broad` | PulsusDB's text, redacted and cleaned | `hint.action: narrow` |
-| PulsusDB rate limited (429) | 429 | `budget_exhausted` | `PulsusDB is rate limiting this tenant` | `hint.reason: upstream_rate_limited`; `Retry-After` copied when accepted |
-| no tenant slot | 429 | `budget_exhausted` | `too many queries in flight for this tenant` | `hint.reason: tenant_concurrency`; `Retry-After: 1` |
-| deadline, 504, or 503 `timeout` | 504 | `unavailable` | `the query timed out` | `hint: {reason: upstream_timeout, action: narrow}` |
-| connection failures, retries exhausted | 502 | `unavailable` | `PulsusDB could not be reached` | `hint.reason: upstream_unreachable` |
-| 503 `unavailable` after retries, other 503 | 502 | `unavailable` | `PulsusDB is unavailable` | `hint.reason: upstream_unavailable` |
-| 401, 403 | 502 | `unavailable` | `PulsusDB refused the datasource credentials` | `hint.reason: upstream_unauthorised` |
-| a log page over 64 MiB, or a log response over 96 MiB before its `resultType` | 422 | `too_broad` | `the log page is larger than 64 MiB; lower the limit or narrow the query`, or `the log response is larger than 96 MiB before its resultType; lower the limit or narrow the query` | `hint.action: narrow` |
-| anything unexpected (other status, not JSON, wrong `resultType`, off-grid point, a body over its limit) | 502 | `unavailable` | `PulsusDB returned an unexpected response` | `hint.reason: upstream_error` |
-| misconfigured binding (kind, credentials) | 503 | `unavailable` | `the datasource is misconfigured` | `hint.reason: datasource_config` |
-| data scope not the full tenant | 403 | `scope_denied` | `data scopes are not supported yet` | — |
-| a log route's `cursor` that does not decode, or whose position lies outside its own window | 400 | `invalid` | `cursor is not a cursor of this route` | `fields: [{pointer: "/cursor", message_key: "cursor.invalid"}]` |
-| a valid `cursor` of another query, direction, `from` or `to` | 400 | `invalid` | `cursor belongs to another query, direction or time range` | `fields: [{pointer: "/cursor", message_key: "cursor.mismatch"}]` |
-| reserved selector | 400 | `virtual_unsupported` | `<name> is a reserved Pulsus Dash name and is not supported yet (it may appear only inside a string)` | `fields: [{pointer: "/query", "/match/<i>" or "/metric", message_key: "query.reserved"}]`; `hint.reserved` |
+| Cause                                                                                                   | Status | `code`                | `message`                                                                                                                                                                         | `hint`, `fields`, headers                                                                                  |
+| ------------------------------------------------------------------------------------------------------- | ------ | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| PulsusDB rejected the query (400)                                                                       | 400    | `invalid`             | PulsusDB's text, redacted and cleaned                                                                                                                                             | `fields: [{pointer: "/query", message_key: "query.invalid"}]`; `hint.position.offset` when found           |
+| too broad (422)                                                                                         | 422    | `too_broad`           | PulsusDB's text, redacted and cleaned                                                                                                                                             | `hint.action: narrow`                                                                                      |
+| PulsusDB rate limited (429)                                                                             | 429    | `budget_exhausted`    | `PulsusDB is rate limiting this tenant`                                                                                                                                           | `hint.reason: upstream_rate_limited`; `Retry-After` copied when accepted                                   |
+| no tenant slot                                                                                          | 429    | `budget_exhausted`    | `too many queries in flight for this tenant`                                                                                                                                      | `hint.reason: tenant_concurrency`; `Retry-After: 1`                                                        |
+| deadline, 504, or 503 `timeout`                                                                         | 504    | `unavailable`         | `the query timed out`                                                                                                                                                             | `hint: {reason: upstream_timeout, action: narrow}`                                                         |
+| connection failures, retries exhausted                                                                  | 502    | `unavailable`         | `PulsusDB could not be reached`                                                                                                                                                   | `hint.reason: upstream_unreachable`                                                                        |
+| 503 `unavailable` after retries, other 503                                                              | 502    | `unavailable`         | `PulsusDB is unavailable`                                                                                                                                                         | `hint.reason: upstream_unavailable`                                                                        |
+| 401, 403                                                                                                | 502    | `unavailable`         | `PulsusDB refused the datasource credentials`                                                                                                                                     | `hint.reason: upstream_unauthorised`                                                                       |
+| a log page over 64 MiB, or a log response over 96 MiB before its `resultType`                           | 422    | `too_broad`           | `the log page is larger than 64 MiB; lower the limit or narrow the query`, or `the log response is larger than 96 MiB before its resultType; lower the limit or narrow the query` | `hint.action: narrow`                                                                                      |
+| anything unexpected (other status, not JSON, wrong `resultType`, off-grid point, a body over its limit) | 502    | `unavailable`         | `PulsusDB returned an unexpected response`                                                                                                                                        | `hint.reason: upstream_error`                                                                              |
+| misconfigured binding (kind, credentials)                                                               | 503    | `unavailable`         | `the datasource is misconfigured`                                                                                                                                                 | `hint.reason: datasource_config`                                                                           |
+| data scope not the full tenant                                                                          | 403    | `scope_denied`        | `data scopes are not supported yet`                                                                                                                                               | —                                                                                                          |
+| a log route's `cursor` that does not decode, or whose position lies outside its own window              | 400    | `invalid`             | `cursor is not a cursor of this route`                                                                                                                                            | `fields: [{pointer: "/cursor", message_key: "cursor.invalid"}]`                                            |
+| a valid `cursor` of another query, direction, `from` or `to`                                            | 400    | `invalid`             | `cursor belongs to another query, direction or time range`                                                                                                                        | `fields: [{pointer: "/cursor", message_key: "cursor.mismatch"}]`                                           |
+| reserved selector                                                                                       | 400    | `virtual_unsupported` | `<name> is a reserved Pulsus Dash name and is not supported yet (it may appear only inside a string)`                                                                             | `fields: [{pointer: "/query", "/match/<i>" or "/metric", message_key: "query.reserved"}]`; `hint.reserved` |
 
 `query_id` is set whenever PulsusDB returned an accepted query id. Other status texts of PulsusDB
 (5xx bodies, unknown `errorType`) are never returned.
@@ -975,32 +978,32 @@ client underlines the whole query.
 A body is at most 2 MiB (413 `invalid` `body too large`), one JSON object with no unknown field
 and nothing after it. Errors are 400 `invalid` with one field:
 
-| Condition | `pointer` | `message_key` |
-|---|---|---|
-| not JSON, not an object, trailing data | `""` | `body.invalid` |
-| unknown field `x` | `/x` | `field.unknown` |
-| missing required field | `/<field>` | `field.required` |
-| wrong type, non-integer number (a variable value by its pointer, `/vars/<name>`) | `/<field>` | `field.type` |
-| out of range (`from` < 0, `to` past year 9999, `width_px` outside 1 to 10 000, `from ≥ to` on `/to`, `timeout_ms` outside 200 to 120 000, instant `step_ms` outside 1 000 to 86 400 000) | `/<field>` | `field.range` |
-| bytes that are not UTF-8: in the query, else in a variable | `/query` or `/vars` | `field.range` |
-| the query, `vars` and the macros | [query planning](#refusals) | |
-| range over 11 000 steps | `/from` | `range.too_long` |
-| `tenant` missing or not a slug | `""` (message `tenant is required`) | `tenant.invalid` |
+| Condition                                                                                                                                                                                | `pointer`                           | `message_key`    |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- | ---------------- |
+| not JSON, not an object, trailing data                                                                                                                                                   | `""`                                | `body.invalid`   |
+| unknown field `x`                                                                                                                                                                        | `/x`                                | `field.unknown`  |
+| missing required field                                                                                                                                                                   | `/<field>`                          | `field.required` |
+| wrong type, non-integer number (a variable value by its pointer, `/vars/<name>`)                                                                                                         | `/<field>`                          | `field.type`     |
+| out of range (`from` < 0, `to` past year 9999, `width_px` outside 1 to 10 000, `from ≥ to` on `/to`, `timeout_ms` outside 200 to 120 000, instant `step_ms` outside 1 000 to 86 400 000) | `/<field>`                          | `field.range`    |
+| bytes that are not UTF-8: in the query, else in a variable                                                                                                                               | `/query` or `/vars`                 | `field.range`    |
+| the query, `vars` and the macros                                                                                                                                                         | [query planning](#refusals)         |                  |
+| range over 11 000 steps                                                                                                                                                                  | `/from`                             | `range.too_long` |
+| `tenant` missing or not a slug                                                                                                                                                           | `""` (message `tenant is required`) | `tenant.invalid` |
 
 The GET routes apply the same rows to their parameters (`limit` 1 to 10 000, `name` 1 to 256
 bytes, each `match` at most 65 536 bytes, `/match/<i>` for a bad one).
 
 The log routes add their own rows ([supported time range](#supported-time-range), [cursor](#cursor)):
 
-| Condition | `pointer` | `message_key` (`message`) |
-|---|---|---|
-| `to` > 9223372036854, before alignment (all five log routes) | `/to` | `field.range` (`to is beyond the supported time range (at most 9223372036854)`) |
-| the grid end > 9223372036854 (range and volume) | `/to` | `field.range` (`to is too close to the end of the supported time range for this width`) |
-| `from` < 0 (the log GET routes) | `/from` | `field.range` |
-| `limit` outside 1 to 5 000 (range) | `/limit` | `field.range` (`limit must be between 1 and 5000`) |
-| `direction` not `backward` or `forward` | `/direction` | `field.range` |
-| `cursor` not 48 characters of `A-Z a-z 0-9 _ -` | `/cursor` | `field.range` |
-| `query` parameter over 65 536 bytes (labels, label values) | `/query` | `field.range` |
+| Condition                                                    | `pointer`    | `message_key` (`message`)                                                               |
+| ------------------------------------------------------------ | ------------ | --------------------------------------------------------------------------------------- |
+| `to` > 9223372036854, before alignment (all five log routes) | `/to`        | `field.range` (`to is beyond the supported time range (at most 9223372036854)`)         |
+| the grid end > 9223372036854 (range and volume)              | `/to`        | `field.range` (`to is too close to the end of the supported time range for this width`) |
+| `from` < 0 (the log GET routes)                              | `/from`      | `field.range`                                                                           |
+| `limit` outside 1 to 5 000 (range)                           | `/limit`     | `field.range` (`limit must be between 1 and 5000`)                                      |
+| `direction` not `backward` or `forward`                      | `/direction` | `field.range`                                                                           |
+| `cursor` not 48 characters of `A-Z a-z 0-9 _ -`              | `/cursor`    | `field.range`                                                                           |
+| `query` parameter over 65 536 bytes (labels, label values)   | `/query`     | `field.range`                                                                           |
 
 Every check, the reserved-selector guard and the grid run before any I/O, tenant resolution
 included. The PromQL routes keep their own `to` bound (year 9999).
@@ -1111,13 +1114,13 @@ of the BFF are their only callers. Every call goes through the same `do` as the 
 so it gets the same decoration, tenant slot, retries, deadline-derived `timeout`, redaction and log
 record (T06-006, T06-009).
 
-| Method | `route=` | PulsusDB request | Parameters | Retried | `timeout` |
-|---|---|---|---|---|---|
-| `LogQueryRange` | `logs_query_range` | `GET /api/logs/v1/query_range` (query string), 1 to 3 times per page | `query` (byte for byte, T07-002), `start`, `end`, `step` (`<n>ms`), `limit`, `direction` | yes, per request | yes |
-| `LogVolume` | `logs_volume` | `GET /api/logs/v1/query_range` | `query` (the planned volume text below, byte for byte), `start` = grid start, `end` = grid end, `step` | yes | yes |
-| `LogLabels` | `logs_labels` | `GET /api/logs/v1/labels` | `start`, `end`; `query` only when set | yes | no (10 s) |
-| `LogLabelValues` | `logs_label_values` | `GET /api/logs/v1/label/<name, path-escaped>/values` | as `LogLabels` | yes | no (10 s) |
-| `LogSeries` | `logs_series` | `GET /api/logs/v1/series` | `match[]` in order, `start`, `end` | yes | no (10 s) |
+| Method           | `route=`            | PulsusDB request                                                     | Parameters                                                                                             | Retried          | `timeout` |
+| ---------------- | ------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ---------------- | --------- |
+| `LogQueryRange`  | `logs_query_range`  | `GET /api/logs/v1/query_range` (query string), 1 to 3 times per page | `query` (byte for byte, T07-002), `start`, `end`, `step` (`<n>ms`), `limit`, `direction`               | yes, per request | yes       |
+| `LogVolume`      | `logs_volume`       | `GET /api/logs/v1/query_range`                                       | `query` (the planned volume text below, byte for byte), `start` = grid start, `end` = grid end, `step` | yes              | yes       |
+| `LogLabels`      | `logs_labels`       | `GET /api/logs/v1/labels`                                            | `start`, `end`; `query` only when set                                                                  | yes              | no (10 s) |
+| `LogLabelValues` | `logs_label_values` | `GET /api/logs/v1/label/<name, path-escaped>/values`                 | as `LogLabels`                                                                                         | yes              | no (10 s) |
+| `LogSeries`      | `logs_series`       | `GET /api/logs/v1/series`                                            | `match[]` in order, `start`, `end`                                                                     | yes              | no (10 s) |
 
 - **Request shape.** `query_range` and `series` are sent as GET with a query string and `step`
   in whole milliseconds with the unit (`5000ms`), the shape of the clients PulsusDB has been tested
@@ -1147,6 +1150,7 @@ between the grid and the window holds `limit` entries), the page is re-requested
 itself.
 
 JSON member order is not significant. A response may carry `result` before or after `resultType`:
+
 - `resultType` first (every response seen so far): a matrix streams series by series as in #62,
   and a streams result is decoded as it is read;
 - `result` first: the value is captured (at most 96 MiB, more is 422 `too_broad`) and decoded once
@@ -1215,14 +1219,14 @@ it delivers, by key ascending.
 else from the structured metadata, else from the parsed fields, else `unknown`. Within each set,
 `detected_level` comes before `level`. `LogStream.Level` is the level of the stream labels alone.
 
-| Level | Values (ASCII case-insensitive) |
-|---|---|
+| Level    | Values (ASCII case-insensitive)                   |
+| -------- | ------------------------------------------------- |
 | critical | `critical`, `crit`, `fatal`, `alert`, `emergency` |
-| error | `error`, `err` |
-| warn | `warn`, `warning` |
-| info | `info`, `informational`, `notice` |
-| debug | `debug` |
-| trace | `trace` |
+| error    | `error`, `err`                                    |
+| warn     | `warn`, `warning`                                 |
+| info     | `info`, `informational`, `notice`                 |
+| debug    | `debug`                                           |
+| trace    | `trace`                                           |
 
 Any other value, `unknown` included, falls through to the next label, then to the next set.
 
@@ -1354,46 +1358,46 @@ client's synthetic log API passes the same cases (`unit:log-synth`).
 
 ## Configuration
 
-| Key | Default | Rule |
-|---|---|---|
-| `pulsusdb.tenant_concurrency` (`PULSUS_DASH_PULSUSDB_TENANT_CONCURRENCY`) | `16` | 1 to 1024 (`must be between 1 and 1024`) |
+| Key                                                                       | Default | Rule                                     |
+| ------------------------------------------------------------------------- | ------- | ---------------------------------------- |
+| `pulsusdb.tenant_concurrency` (`PULSUS_DASH_PULSUSDB_TENANT_CONCURRENCY`) | `16`    | 1 to 1024 (`must be between 1 and 1024`) |
 
 The binding itself (URL, scope, database, credentials reference) lives in Postgres; the
 `datasource.*` keys only seed it ([server configuration](README.md#configuration)).
 
 ## Limits
 
-| Limit | Value | Over the limit |
-|---|---|---|
-| request body | 2 MiB | 413 |
-| raw PromQL query | 131 072 bytes | 400 `field.range` |
-| planned PromQL query | 65 536 bytes | 413 `query.sent_too_large`, with `planned` |
-| substituted PromQL query | 2 MiB | 413 `query.too_large_to_plan` |
-| `vars` | 64 entries; values 4 096 bytes | 400 |
-| raw LogQL query (range and volume) | 131 072 bytes | 400 `field.range` |
-| planned LogQL query, the volume template included | 65 536 bytes | 413 `query.sent_too_large`, with `planned` |
-| substituted LogQL query | 2 MiB | 413 `query.too_large_to_plan` |
-| each `match`, `metric` | 65 536 bytes | 400 `field.range` |
-| steps per range | 11 000 | 400 `range.too_long` |
-| grid points per response | 5 000 000 | cut, `truncated` with a warning |
-| values, series or metrics per completion response | 10 000 | cut, `truncated` |
-| range and instant body | 256 MiB | protocol error (a range stream is reset) |
-| completion and check body | 32 MiB | 502 `upstream_error` |
-| error body | 64 KiB | 502 `upstream_error` |
-| error, warning, info, help text | 1 024 bytes; 20 warnings and 20 infos | cut with `…`; `N more … omitted` |
-| log entries per upstream response | 5 000 (the upstream's maximum `limit`) | protocol error |
-| log line | 65 536 bytes | cut at a UTF-8 boundary with `…`; `truncated` with the warning `pulsus-dash: <n> lines cut at 65536 bytes` |
-| log line and label bytes per upstream response | 64 MiB | 422 `too_broad` |
-| log result captured before its `resultType` | 96 MiB | 422 `too_broad` |
-| GET URL of a log `query_range` or `series` call | 8 KiB | sent as a POST form instead |
+| Limit                                             | Value                                  | Over the limit                                                                                             |
+| ------------------------------------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| request body                                      | 2 MiB                                  | 413                                                                                                        |
+| raw PromQL query                                  | 131 072 bytes                          | 400 `field.range`                                                                                          |
+| planned PromQL query                              | 65 536 bytes                           | 413 `query.sent_too_large`, with `planned`                                                                 |
+| substituted PromQL query                          | 2 MiB                                  | 413 `query.too_large_to_plan`                                                                              |
+| `vars`                                            | 64 entries; values 4 096 bytes         | 400                                                                                                        |
+| raw LogQL query (range and volume)                | 131 072 bytes                          | 400 `field.range`                                                                                          |
+| planned LogQL query, the volume template included | 65 536 bytes                           | 413 `query.sent_too_large`, with `planned`                                                                 |
+| substituted LogQL query                           | 2 MiB                                  | 413 `query.too_large_to_plan`                                                                              |
+| each `match`, `metric`                            | 65 536 bytes                           | 400 `field.range`                                                                                          |
+| steps per range                                   | 11 000                                 | 400 `range.too_long`                                                                                       |
+| grid points per response                          | 5 000 000                              | cut, `truncated` with a warning                                                                            |
+| values, series or metrics per completion response | 10 000                                 | cut, `truncated`                                                                                           |
+| range and instant body                            | 256 MiB                                | protocol error (a range stream is reset)                                                                   |
+| completion and check body                         | 32 MiB                                 | 502 `upstream_error`                                                                                       |
+| error body                                        | 64 KiB                                 | 502 `upstream_error`                                                                                       |
+| error, warning, info, help text                   | 1 024 bytes; 20 warnings and 20 infos  | cut with `…`; `N more … omitted`                                                                           |
+| log entries per upstream response                 | 5 000 (the upstream's maximum `limit`) | protocol error                                                                                             |
+| log line                                          | 65 536 bytes                           | cut at a UTF-8 boundary with `…`; `truncated` with the warning `pulsus-dash: <n> lines cut at 65536 bytes` |
+| log line and label bytes per upstream response    | 64 MiB                                 | 422 `too_broad`                                                                                            |
+| log result captured before its `resultType`       | 96 MiB                                 | 422 `too_broad`                                                                                            |
+| GET URL of a log `query_range` or `series` call   | 8 KiB                                  | sent as a POST form instead                                                                                |
 
 ## Budgets ([T06 §7](../../designs/technical/T06-bff-architecture.md), T05-006)
 
-| Gate | Where | Fails when |
-|---|---|---|
-| `bench:cpu-instr` | `.github/workflows/bench.yml`, every pull request and `main`: `make cpu-instr` | the instruction count of workload W1 (a 1 000 × 1 000 matrix decoded, gridded and encoded), W2 (1 000 sequential 60-point range requests through the gateway) or W3 (one 5 000-entry log page through `POST …/logql/range`: 50 streams of 100 entries, 120-byte lines, a tie every 10th entry), minus an empty run, is more than 3 % over `server/testdata/bench/cpu-instr.json`; the Go or valgrind version differs from the baseline's (`rebaseline`); or a workload has no baseline (`no baseline for W3: rebaseline`) |
-| `bench:promql-decode` | `REFERENCE_LAB=1 make bench-bff` (reference lab) | W1 takes more than 30 ms per 10⁶ points (median of 5) |
-| `bench:bff-overhead` | the same target | W2 with a 2 ms upstream adds more than 5 ms at p50 or 20 ms at p99 |
+| Gate                  | Where                                                                          | Fails when                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| --------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bench:cpu-instr`     | `.github/workflows/bench.yml`, every pull request and `main`: `make cpu-instr` | the instruction count of workload W1 (a 1 000 × 1 000 matrix decoded, gridded and encoded), W2 (1 000 sequential 60-point range requests through the gateway) or W3 (one 5 000-entry log page through `POST …/logql/range`: 50 streams of 100 entries, 120-byte lines, a tie every 10th entry), minus an empty run, is more than 3 % over `server/testdata/bench/cpu-instr.json`; the Go or valgrind version differs from the baseline's (`rebaseline`); or a workload has no baseline (`no baseline for W3: rebaseline`) |
+| `bench:promql-decode` | `REFERENCE_LAB=1 make bench-bff` (reference lab)                               | W1 takes more than 30 ms per 10⁶ points (median of 5)                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `bench:bff-overhead`  | the same target                                                                | W2 with a 2 ms upstream adds more than 5 ms at p50 or 20 ms at p99                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 **Counted boundary.** `cpu-instr.sh` first has the test binary write the W1, W2 and W3 upstream
 bodies to files, without valgrind, so building the 10⁶-point input is never counted. Each counted
@@ -1420,23 +1424,23 @@ properties the pager relies on ([testing against PulsusDB](../development/testin
 
 ## Code layout
 
-| File | Role |
-|---|---|
-| `internal/core/request.go`, `credential.go` | `RequestCtx`, `DataScope`, `LocalPrincipal`; `WeakPassword` |
-| `internal/keyhash` | the series key |
-| `internal/pulsusdb/client.go` | options, transport, decoration, attempts, logs |
-| `internal/pulsusdb/promql.go` | the seven methods and the completion decoders |
-| `internal/pulsusdb/stream.go` | `ResultStream`: range streaming, grid placement point by point (the sources' `seriesSink`), instant results, completeness |
-| `internal/pulsusdb/source.go`, `source_json.go` | the decoder seam: `Accept`, the `Content-Type` dispatch, and the JSON source (both member orders, native histograms skipped; logs mode with the capture, `logSource`) |
-| `internal/pulsusdb/logql.go` | the five LogQL methods, levels, `nsParam`; `LogVolume` sends the planned volume text |
-| `internal/pulsusdb/logpage.go` | the decoded `logResponse`, `streamsResult`, `openLogs` and the pager |
-| `internal/pulsusdb/updec.go`, `redact.go`, `guard.go`, `grid.go`, `errors.go`, `budget.go` | the tokenizer, redaction and headers, reserved selectors, the step rules (`PromGrid`, `LogGrid`), errors, retry budget and tenant slots |
-| `internal/pulsusdb/prom/plan.go`, `substitute.go`, `errors.go` | `Prepare`, `Plan`, Classify, the limits, the substitution and its segment map, `PlanError` |
-| `internal/pulsusdb/prom/shape.go`, `types.go` | `ShapeOf` over the upstream parser; metric kinds and `TypesCache` |
-| `internal/pulsusdb/logs/plan.go`, `substitute.go`, `selector.go`, `errors.go` | `logs.Prepare`, `Plan`, the limits, the volume template, `RewriteAtByte`; the LogQL substitution, `encodeDQ` and the segment map; the selector reader (`Classify`); `PlanError` |
-| `internal/gateway/query.go`, `plan.go`, `frames.go`, `prom.go`, `datasource.go`, `tenant.go` | the routes, planning on the routes (`planFor`, the `planned` member, error positions), the frame encoder, tenant resolution and the error mapping |
-| `internal/gateway/logql.go`, `logplan.go`, `logframes.go`, `cursor.go`, `logs.go` | the LogQL range and volume routes, their planning (`logPlanFor`, the LogQL `planned` member, error positions), the log page encoder, the cursor, the log completion routes |
-| `internal/pulsusfake`, `cmd/pulsus-fake` | the PulsusDB stand-in ([testing against PulsusDB](../development/testing-pulsusdb.md)) |
+| File                                                                                         | Role                                                                                                                                                                            |
+| -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `internal/core/request.go`, `credential.go`                                                  | `RequestCtx`, `DataScope`, `LocalPrincipal`; `WeakPassword`                                                                                                                     |
+| `internal/keyhash`                                                                           | the series key                                                                                                                                                                  |
+| `internal/pulsusdb/client.go`                                                                | options, transport, decoration, attempts, logs                                                                                                                                  |
+| `internal/pulsusdb/promql.go`                                                                | the seven methods and the completion decoders                                                                                                                                   |
+| `internal/pulsusdb/stream.go`                                                                | `ResultStream`: range streaming, grid placement point by point (the sources' `seriesSink`), instant results, completeness                                                       |
+| `internal/pulsusdb/source.go`, `source_json.go`                                              | the decoder seam: `Accept`, the `Content-Type` dispatch, and the JSON source (both member orders, native histograms skipped; logs mode with the capture, `logSource`)           |
+| `internal/pulsusdb/logql.go`                                                                 | the five LogQL methods, levels, `nsParam`; `LogVolume` sends the planned volume text                                                                                            |
+| `internal/pulsusdb/logpage.go`                                                               | the decoded `logResponse`, `streamsResult`, `openLogs` and the pager                                                                                                            |
+| `internal/pulsusdb/updec.go`, `redact.go`, `guard.go`, `grid.go`, `errors.go`, `budget.go`   | the tokenizer, redaction and headers, reserved selectors, the step rules (`PromGrid`, `LogGrid`), errors, retry budget and tenant slots                                         |
+| `internal/pulsusdb/prom/plan.go`, `substitute.go`, `errors.go`                               | `Prepare`, `Plan`, Classify, the limits, the substitution and its segment map, `PlanError`                                                                                      |
+| `internal/pulsusdb/prom/shape.go`, `types.go`                                                | `ShapeOf` over the upstream parser; metric kinds and `TypesCache`                                                                                                               |
+| `internal/pulsusdb/logs/plan.go`, `substitute.go`, `selector.go`, `errors.go`                | `logs.Prepare`, `Plan`, the limits, the volume template, `RewriteAtByte`; the LogQL substitution, `encodeDQ` and the segment map; the selector reader (`Classify`); `PlanError` |
+| `internal/gateway/query.go`, `plan.go`, `frames.go`, `prom.go`, `datasource.go`, `tenant.go` | the routes, planning on the routes (`planFor`, the `planned` member, error positions), the frame encoder, tenant resolution and the error mapping                               |
+| `internal/gateway/logql.go`, `logplan.go`, `logframes.go`, `cursor.go`, `logs.go`            | the LogQL range and volume routes, their planning (`logPlanFor`, the LogQL `planned` member, error positions), the log page encoder, the cursor, the log completion routes      |
+| `internal/pulsusfake`, `cmd/pulsus-fake`                                                     | the PulsusDB stand-in ([testing against PulsusDB](../development/testing-pulsusdb.md))                                                                                          |
 
 ## Designs
 

@@ -17,25 +17,25 @@ the Markdown renderer ([below](#markdown-renderer-part-2b)), which the Text widg
 3b added the widget gallery, the browser tests (the whole XSS corpus in three engines) and the
 render bench ([below](#text-browser-tests-part-3b)). The Clock view follows with A2.
 
-| Module | Role |
-|---|---|
-| `src/api/types.ts` | `PanelSpec = DataPanelSpec \| WidgetPanelSpec`, `WidgetKind`, `DataVisKind`, `CodeLanguage`, `ClockZone`, `ClockCountdown` |
-| `src/widgets/spec.ts` | `WIDGET_KINDS`, `PENDING_WIDGETS`, `isWidgetKind`, `isWidgetPanel`, `isDataPanel`, `textOptions`, `clockOptions` |
-| `src/widgets/WidgetBody.tsx` | the widget's body: a Text's `TextBody`, else "not available" for a pending kind |
-| `src/pages/board/WidgetFrame.tsx` | the widget's panel chrome on a board |
-| `src/widgets/registry.tsx` | `WidgetDef`, `WidgetRegistry`, `WIDGETS`, `TEXT_DEF`, `BOARD_LIST_DEF` (#216 Part 2b), `WidgetRegistryContext`, `useWidgetDef` (Part 3a) |
-| `src/widgets/text/TextBody.tsx` | `TextBody`, `textVars`, `loadTextMarkdown`: the Text view in the board route's chunk (Part 3a) |
-| `src/widgets/text/TextMarkdown.tsx` | `TextContent`, `TextRemovals`: the one dynamic entry that imports the renderer (Part 3a) |
-| `src/widgets/text/ChunkBoundary.tsx`, `TextEditorBody.tsx`, `textVis.ts`, `Text.module.css` | the entry's error boundary, the editor body, the vis writer and the styles (Part 3a) |
-| `src/pages/board/WidgetEditor.tsx`, `AddWidgetMenu.tsx` | the widget editor dialog and the "Add widget" menu (Part 3a) |
-| `src/boards/spec.ts`, `src/boards/options.ts` | the v5 and v6 rules of `checkBoardSpec`; the option tables |
-| `src/widgets/lists/` | the list widgets' snapshot, focus repair, table and CSV (shared with the change feed) |
-| `src/widgets/boardList/` | the board list's options, rows, facts, view, editor body (`BoardListEditorBody.tsx`, `boardListVis.ts`) and test fixtures |
-| `src/widgets/lists/useDebounced.ts` | `useDebounced(value, ms)`: the editor preview's draft (#216 Part 2b) |
-| `src/import/boardList.ts` | a dashboard list panel's options as a board list |
-| `src/security/sanitise/url.ts` | `classifyUrl`, `URL_FORBIDDEN`, `toWellFormed` (Part 2a) |
-| `src/security/sanitise/findIframes.ts`, `feedback.d.ts` | `findIframes` and the type of the `parse5-sax-parser/feedback` alias (Part 2a) |
-| `src/security/sanitise/importText.ts` | `convertImportedText`, `markdownLink`, the import notes and the size error (Part 2a) |
+| Module                                                                                      | Role                                                                                                                                     |
+| ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/api/types.ts`                                                                          | `PanelSpec = DataPanelSpec \| WidgetPanelSpec`, `WidgetKind`, `DataVisKind`, `CodeLanguage`, `ClockZone`, `ClockCountdown`               |
+| `src/widgets/spec.ts`                                                                       | `WIDGET_KINDS`, `PENDING_WIDGETS`, `isWidgetKind`, `isWidgetPanel`, `isDataPanel`, `textOptions`, `clockOptions`                         |
+| `src/widgets/WidgetBody.tsx`                                                                | the widget's body: a Text's `TextBody`, else "not available" for a pending kind                                                          |
+| `src/pages/board/WidgetFrame.tsx`                                                           | the widget's panel chrome on a board                                                                                                     |
+| `src/widgets/registry.tsx`                                                                  | `WidgetDef`, `WidgetRegistry`, `WIDGETS`, `TEXT_DEF`, `BOARD_LIST_DEF` (#216 Part 2b), `WidgetRegistryContext`, `useWidgetDef` (Part 3a) |
+| `src/widgets/text/TextBody.tsx`                                                             | `TextBody`, `textVars`, `loadTextMarkdown`: the Text view in the board route's chunk (Part 3a)                                           |
+| `src/widgets/text/TextMarkdown.tsx`                                                         | `TextContent`, `TextRemovals`: the one dynamic entry that imports the renderer (Part 3a)                                                 |
+| `src/widgets/text/ChunkBoundary.tsx`, `TextEditorBody.tsx`, `textVis.ts`, `Text.module.css` | the entry's error boundary, the editor body, the vis writer and the styles (Part 3a)                                                     |
+| `src/pages/board/WidgetEditor.tsx`, `AddWidgetMenu.tsx`                                     | the widget editor dialog and the "Add widget" menu (Part 3a)                                                                             |
+| `src/boards/spec.ts`, `src/boards/options.ts`                                               | the v5 and v6 rules of `checkBoardSpec`; the option tables                                                                               |
+| `src/widgets/lists/`                                                                        | the list widgets' snapshot, focus repair, table and CSV (shared with the change feed)                                                    |
+| `src/widgets/boardList/`                                                                    | the board list's options, rows, facts, view, editor body (`BoardListEditorBody.tsx`, `boardListVis.ts`) and test fixtures                |
+| `src/widgets/lists/useDebounced.ts`                                                         | `useDebounced(value, ms)`: the editor preview's draft (#216 Part 2b)                                                                     |
+| `src/import/boardList.ts`                                                                   | a dashboard list panel's options as a board list                                                                                         |
+| `src/security/sanitise/url.ts`                                                              | `classifyUrl`, `URL_FORBIDDEN`, `toWellFormed` (Part 2a)                                                                                 |
+| `src/security/sanitise/findIframes.ts`, `feedback.d.ts`                                     | `findIframes` and the type of the `parse5-sax-parser/feedback` alias (Part 2a)                                                           |
+| `src/security/sanitise/importText.ts`                                                       | `convertImportedText`, `markdownLink`, the import notes and the size error (Part 2a)                                                     |
 
 ## The panel union
 
@@ -62,16 +62,16 @@ and `boardListOptions(o)` with the T24 §5.5 ones ([below](#board-list)); the st
 spec keeps only the keys that were set. `mode` is shared with the board list: `textOptions` takes it
 only when `isTextMode` (`markdown`, `code`; `DEFAULT_TEXT_MODE` otherwise).
 
-| Function | Field | Default |
-|---|---|---|
-| `textOptions` | `mode` | `markdown` |
-| | `content` | `''` |
-| | `language` | `plaintext` (used in `code` mode only) |
-| `clockOptions` | `zones` | `[{ tz: '', label: '' }]`: one row in the Context zone, labelled with its city |
-| | `hourCycle` | `auto` |
-| | `seconds` | `false` |
-| | `date` | `true` |
-| | `countdown` | `null` (none) |
+| Function       | Field       | Default                                                                        |
+| -------------- | ----------- | ------------------------------------------------------------------------------ |
+| `textOptions`  | `mode`      | `markdown`                                                                     |
+|                | `content`   | `''`                                                                           |
+|                | `language`  | `plaintext` (used in `code` mode only)                                         |
+| `clockOptions` | `zones`     | `[{ tz: '', label: '' }]`: one row in the Context zone, labelled with its city |
+|                | `hourCycle` | `auto`                                                                         |
+|                | `seconds`   | `false`                                                                        |
+|                | `date`      | `true`                                                                         |
+|                | `countdown` | `null` (none)                                                                  |
 
 ## The widget frame
 
@@ -101,21 +101,21 @@ available yet"; a kind leaves it when its view ships (Text left it with Part 3a)
 `checkBoardSpec` runs the server's v5 and v6 rules in the same order, with the same pointers and keys,
 and en-GB texts for each (`field.board.…`):
 
-| Key | Text |
-|---|---|
-| `board.panel.query.forbidden` | A widget has no query. |
-| `board.panel.query.required` | Add a query. |
-| `board.options.mode.invalid` | Choose a listed mode. |
-| `board.options.sort.invalid` | Choose a listed sort order. |
-| `board.options.query.invalid` | Use up to 100 characters without control characters, in search mode only. |
-| `board.options.tag.invalid` | Use one valid tag, in tag mode only. |
-| `board.options.limit.invalid` | Use a whole number from 1 to 50. |
-| `board.options.content.tooLong` | Use at most 65 536 bytes. |
-| `board.options.language.invalid` | Choose a listed language (code mode). |
-| `board.options.zones.invalid` | Use 1 to 12 known time zones, labels up to 64 characters. |
-| `board.options.zones.duplicate` | This time zone is listed twice. |
-| `board.options.hourCycle.invalid` | Choose auto, 12-hour or 24-hour. |
-| `board.options.countdown.invalid` | Use a time with an offset, a 1–64 character label, and count up or hide. |
+| Key                               | Text                                                                      |
+| --------------------------------- | ------------------------------------------------------------------------- |
+| `board.panel.query.forbidden`     | A widget has no query.                                                    |
+| `board.panel.query.required`      | Add a query.                                                              |
+| `board.options.mode.invalid`      | Choose a listed mode.                                                     |
+| `board.options.sort.invalid`      | Choose a listed sort order.                                               |
+| `board.options.query.invalid`     | Use up to 100 characters without control characters, in search mode only. |
+| `board.options.tag.invalid`       | Use one valid tag, in tag mode only.                                      |
+| `board.options.limit.invalid`     | Use a whole number from 1 to 50.                                          |
+| `board.options.content.tooLong`   | Use at most 65 536 bytes.                                                 |
+| `board.options.language.invalid`  | Choose a listed language (code mode).                                     |
+| `board.options.zones.invalid`     | Use 1 to 12 known time zones, labels up to 64 characters.                 |
+| `board.options.zones.duplicate`   | This time zone is listed twice.                                           |
+| `board.options.hourCycle.invalid` | Choose auto, 12-hour or 24-hour.                                          |
+| `board.options.countdown.invalid` | Use a time with an offset, a 1–64 character label, and count up or hide.  |
 
 The limits are `MAX_CONTENT_BYTES` (65 536 UTF-8 bytes), `MAX_ZONES` (12) and 64 for a zone name
 (bytes) and a zone or countdown label (characters). `TZ_NAME` is the zone name form;
@@ -157,12 +157,12 @@ answer is truncated or its coverage unknown. `csvCell` is re-exported from `data
 **Rows** (`widgets/boardList/rows.ts`). `boardSnapshot(key, page, {mode, q, tag, currentUid, shown,
 nowMs})` builds the snapshot in the server's order:
 
-| Answer | Rows | Coverage |
-|---|---|---|
-| Starred, Recent | tags `[]`, `updatedAt` null | as sent |
-| search, tag | tags as sent (`null` = "tags unknown"), `updatedAt` as sent | `tagsStale` > 0 → `tags not yet known for k board(s)` |
-| an old server, search | the titles that contain `q` (ASCII case folded; `''` keeps all), tags `null` | `coverage unknown`, not truncated |
-| an old server, tag | none, and the notice `tagNeedsServer` | `coverage unknown` |
+| Answer                | Rows                                                                         | Coverage                                              |
+| --------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Starred, Recent       | tags `[]`, `updatedAt` null                                                  | as sent                                               |
+| search, tag           | tags as sent (`null` = "tags unknown"), `updatedAt` as sent                  | `tagsStale` > 0 → `tags not yet known for k board(s)` |
+| an old server, search | the titles that contain `q` (ASCII case folded; `''` keeps all), tags `null` | `coverage unknown`, not truncated                     |
+| an old server, tag    | none, and the notice `tagNeedsServer`                                        | `coverage unknown`                                    |
 
 Rows with the same title show `‹title› · ‹uid›`; the board that holds the widget is `current`, and
 `boardRowName` gives `‹display›, this board`. `rankingCaption('incidents', {investigations: false})`
@@ -206,12 +206,12 @@ changes in place.
 react-query key, refetched whenever the tab becomes visible (`refetchOnWindowFocus: 'always'`),
 with the app's `retry` and `staleTime` and no `placeholderData`:
 
-| Mode | Key | Call |
-|---|---|---|
-| starred | `['starred', tenant]` (the sidebar's entry) | `listStarred(tenant, signal)` |
-| recent | `['recent', tenant, 50]` (`RECENT_WIDGET_LIMIT`; the sidebar keeps `['recent', tenant]`) | `listRecent(tenant, signal, 50)` |
-| search | `['boards', tenant, 'find', q, null]` | `listBoards(tenant, signal, q === '' ? {} : {q})` |
-| tag | `['boards', tenant, 'find', null, tag]` | `listBoards(tenant, signal, {tag})` |
+| Mode    | Key                                                                                      | Call                                              |
+| ------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| starred | `['starred', tenant]` (the sidebar's entry)                                              | `listStarred(tenant, signal)`                     |
+| recent  | `['recent', tenant, 50]` (`RECENT_WIDGET_LIMIT`; the sidebar keeps `['recent', tenant]`) | `listRecent(tenant, signal, 50)`                  |
+| search  | `['boards', tenant, 'find', q, null]`                                                    | `listBoards(tenant, signal, q === '' ? {} : {q})` |
+| tag     | `['boards', tenant, 'find', null, tag]`                                                  | `listBoards(tenant, signal, {tag})`               |
 
 The search field (`widgets/lists/useSearchCommit.ts`) starts at the `query` option, holds at most
 100 characters (`SEARCH_MAX`) and commits its trimmed text 250 ms (`SEARCH_COMMIT_MS`) after the
@@ -250,13 +250,13 @@ focus ring and no state colour; rows new on a same-key refresh are `data-new` an
 
 **States** (T24 §4.5):
 
-| State | List area | Meter |
-|---|---|---|
-| pending | "Loading…" after 300 ms | `loading` |
-| error, no rows | "Couldn't load boards" (503: "The configuration store is unavailable") and Retry | `unavailable` |
-| empty | "No starred boards. Star a board with ☆ in its header", "No recently viewed boards", "No boards match ‘q’" (`''`: "No boards"), "No boards tagged t" | `100 %` or `coverage unknown` |
-| refetch failed | the rows, under "Couldn't refresh: showing boards from HH:mm:ss" and Retry | `… · stale (HH:mm:ss)` |
-| old server, tag | "Filtering by tag needs a newer server", no rows | `coverage unknown` |
+| State           | List area                                                                                                                                            | Meter                         |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| pending         | "Loading…" after 300 ms                                                                                                                              | `loading`                     |
+| error, no rows  | "Couldn't load boards" (503: "The configuration store is unavailable") and Retry                                                                     | `unavailable`                 |
+| empty           | "No starred boards. Star a board with ☆ in its header", "No recently viewed boards", "No boards match ‘q’" (`''`: "No boards"), "No boards tagged t" | `100 %` or `coverage unknown` |
+| refetch failed  | the rows, under "Couldn't refresh: showing boards from HH:mm:ss" and Retry                                                                           | `… · stale (HH:mm:ss)`        |
+| old server, tag | "Filtering by tag needs a newer server", no rows                                                                                                     | `coverage unknown`            |
 
 The meter is `CoverageMeter` over the snapshot's coverage in the Context's zone; a truncated
 search's popover has Narrow, which closes it and focuses the field. The ranking caption shows for
@@ -297,14 +297,14 @@ panel with `{kind: 'boardList'}` (the T24 §5.5 defaults: Starred, 10 rows, the 
 opens in **Edit board list**. Its body, `BoardListEditorBody` (`widgets/boardList/`), sits below
 Title:
 
-| Control | Kit | Writes |
-|---|---|---|
-| Preview | a group named by its visible caption "Preview"; inside, a 240 px (`--size-chart`) `inert` box with `BoardListBody` `preview` over `useDebounced(panel, SEARCH_COMMIT_MS)` | nothing |
-| Show | `SegmentedControl` Starred · Recent · Search · Tag | the mode; leaving search keeps no query, leaving tag no tag, entering tag keeps the stored tag (none: the live "Use one valid tag, in tag mode only.") |
-| Search text (search) | `TextField`, mono, no `maxLength` (it counts UTF-16 units) | the text as typed (untrimmed; the view trims), unless it holds a Cc character ("Search text cannot contain control characters") or more than 100 code points ("Use up to 100 characters …") |
-| Tag (tag) | `TextField`, mono | the tag; empty is none |
-| Rows | `TextField`, `inputMode="numeric"` | a whole number from 1 to 50 (`/^\d{1,2}$/`); else "Use a whole number from 1 to 50." |
-| Order | `Select` Default · Use during incidents | the sort; with the ranking unavailable (`CAPABILITIES`) the caption "Ranking by use during incidents is available with investigations (M-UI4)" shows under it |
+| Control              | Kit                                                                                                                                                                       | Writes                                                                                                                                                                                      |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Preview              | a group named by its visible caption "Preview"; inside, a 240 px (`--size-chart`) `inert` box with `BoardListBody` `preview` over `useDebounced(panel, SEARCH_COMMIT_MS)` | nothing                                                                                                                                                                                     |
+| Show                 | `SegmentedControl` Starred · Recent · Search · Tag                                                                                                                        | the mode; leaving search keeps no query, leaving tag no tag, entering tag keeps the stored tag (none: the live "Use one valid tag, in tag mode only.")                                      |
+| Search text (search) | `TextField`, mono, no `maxLength` (it counts UTF-16 units)                                                                                                                | the text as typed (untrimmed; the view trims), unless it holds a Cc character ("Search text cannot contain control characters") or more than 100 code points ("Use up to 100 characters …") |
+| Tag (tag)            | `TextField`, mono                                                                                                                                                         | the tag; empty is none                                                                                                                                                                      |
+| Rows                 | `TextField`, `inputMode="numeric"`                                                                                                                                        | a whole number from 1 to 50 (`/^\d{1,2}$/`); else "Use a whole number from 1 to 50."                                                                                                        |
+| Order                | `Select` Default · Use during incidents                                                                                                                                   | the sort; with the ranking unavailable (`CAPABILITIES`) the caption "Ranking by use during incidents is available with investigations (M-UI4)" shows under it                               |
 
 Each help line ("Boards whose title contains this text or that carry it as a tag", "One tag, such
 as team:payments", "1 to 50; Show more adds as many again") describes its field
@@ -315,13 +315,13 @@ Read-only (a save in flight) disables every control.
 **The vis writer.** `boardListVis(options, original)` (`boardListVis.ts`) writes the head's stored
 representation, as `textVis` does, so an edit typed back leaves the draft clean:
 
-| Key | Written when |
-|---|---|
-| `mode` | `original.options` has it, or it is not `starred` |
+| Key     | Written when                                       |
+| ------- | -------------------------------------------------- |
+| `mode`  | `original.options` has it, or it is not `starred`  |
 | `query` | search mode, and the head has it or it is not `''` |
-| `tag` | tag mode with a tag (there is no default) |
-| `limit` | the head has it, or it is not 10 |
-| `sort` | the head has it, or it is not `default` |
+| `tag`   | tag mode with a tag (there is no default)          |
+| `limit` | the head has it, or it is not 10                   |
+| `sort`  | the head has it, or it is not `default`            |
 
 `options` is left out when the head had none and no key is written. Every import result
 (`importBoardList`, I1–I9) reads back unchanged through `boardListOptions`.
@@ -351,10 +351,10 @@ snapshot are the same as on the board.
 only). Three pages of `/t/<tenant>/dev/widgets`, each panel with its own query client (no retry,
 `staleTime` 0) and its own Api (`galleryApi`, the list methods only):
 
-| Page | Panels |
-|---|---|
-| `widget-board-list` | Starred (B); Recent, limit 5 (B, with Show more) |
-| `widget-board-list-search` | Find, search `''` (`findS`: truncated, chips); Payments team, tag `team:payments` |
+| Page                       | Panels                                                                                                                                   |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `widget-board-list`        | Starred (B); Recent, limit 5 (B, with Show more)                                                                                         |
+| `widget-board-list-search` | Find, search `''` (`findS`: truncated, chips); Payments team, tag `team:payments`                                                        |
 | `widget-board-list-states` | Loading (never answers); Stale (B cached from 12:30:00 UTC, the refetch fails); Unknown (B from an old server); Empty (recent, no items) |
 
 `golden:widget-gallery` shoots them in dark, light and greyscale in UTC with the clock fixed at
@@ -411,13 +411,13 @@ On a board the region is named by the frame's heading (`RegionName` `{labelledBy
 editor's preview by `widget.text.previewLabel`, "Preview: Runbook", or "Preview: Text" for an
 untitled panel (`{label}`). The state is decided in this order on every render:
 
-| # | `data-text-state` | When | Shows |
-|---|---|---|---|
-| 1 | `invalid` | `widgetVisErrors(panel)` is not empty | Board: "This text can't be shown: ‹reason›". Preview: "Preview unavailable: ‹reason›" in a `role="status"` paragraph that the region's `aria-describedby` points at. The reason is the first error's `fieldMessage`. Nothing is rendered and the chunk is not loaded (T24-014) |
-| 2 | `empty` | `content.trim() === ''` | `EmptyState` "This text panel is empty", or "Write Markdown" in Edit mode and in the preview. No chunk load |
-| 3 | `loading` | the lazy entry is pending | "Loading", `aria-busy` |
-| 4 | `error` | the entry failed to load (`ChunkBoundary`) | "This text couldn't be shown. Reload the page." There is no retry: React keeps the rejected lazy component |
-| 5 | `content` | otherwise | `TextContent`: the Markdown (or the code) |
+| #   | `data-text-state` | When                                       | Shows                                                                                                                                                                                                                                                                          |
+| --- | ----------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | `invalid`         | `widgetVisErrors(panel)` is not empty      | Board: "This text can't be shown: ‹reason›". Preview: "Preview unavailable: ‹reason›" in a `role="status"` paragraph that the region's `aria-describedby` points at. The reason is the first error's `fieldMessage`. Nothing is rendered and the chunk is not loaded (T24-014) |
+| 2   | `empty`           | `content.trim() === ''`                    | `EmptyState` "This text panel is empty", or "Write Markdown" in Edit mode and in the preview. No chunk load                                                                                                                                                                    |
+| 3   | `loading`         | the lazy entry is pending                  | "Loading", `aria-busy`                                                                                                                                                                                                                                                         |
+| 4   | `error`           | the entry failed to load (`ChunkBoundary`) | "This text couldn't be shown. Reload the page." There is no retry: React keeps the rejected lazy component                                                                                                                                                                     |
+| 5   | `content`         | otherwise                                  | `TextContent`: the Markdown (or the code)                                                                                                                                                                                                                                      |
 
 `widgetVisErrors(panel)` (`src/boards/spec.ts`) runs `checkBoardSpec` on a one-panel probe board
 holding the panel at grid {0, 0, 6, 6} and keeps the errors under `/vis`, with pointers relative
@@ -445,10 +445,10 @@ renderer (`security/sanitise/markdown.tsx`). Behind it sit commonmark, parse5, `
 `entities` and `mdurl`. `TextBody` imports no sanitiser module except types. The editor's removal
 list (`TextRemovals`) is loaded through the same entry.
 
-| Export | Does |
-|---|---|
+| Export                                  | Does                                                                                                                                                                                                |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `TextContent({panelId, options, vars})` | Markdown: `renderMarkdown(content, {vars, entity: null}, {policy: 'board', appOrigin: location.origin})`, then `logRemovals(panelId, removals)` in an effect. Code: `renderCode(content, language)` |
-| `TextRemovals({options, vars})` | The same call (a memo hit), as the `removalMessage` lines under "Not shown in the panel"; `null` in code mode or without removals |
+| `TextRemovals({options, vars})`         | The same call (a memo hit), as the `removalMessage` lines under "Not shown in the panel"; `null` in code mode or without removals                                                                   |
 
 `ci:dep-audit` fails the build if any Markdown module reaches the board route's static closure
 ([the module rules](supply-chain.md#markdown)). `ci:bundle-size` requires the entry as a dynamic
@@ -486,13 +486,13 @@ focus goes to the panel's menu (`focusAfterEditor`); after Remove panel it goes 
 
 The Text body (`TextEditorBody`):
 
-| Field | Behaviour |
-|---|---|
-| Preview | `TextBody` with the draft, `context: 'preview'`, `editing: true` |
-| Format | `SegmentedControl` Markdown / Code. Markdown drops `language`; Code starts at Plain text |
-| Language | `Select` of the eight languages, in code mode only. Its error is the live `widgetVisErrors` one at `/vis/options/language`, else the last save's |
-| Content | kit `TextArea`, mono, 12 rows. Its error is the live one at `/vis/options/content` (for example "Use at most 65 536 bytes."), else the last save's; the same text is the preview's reason |
-| Not shown in the panel | the lazy `TextRemovals`, only while the preview can render content. Each line names a kind and a line, never content (T24-007) |
+| Field                  | Behaviour                                                                                                                                                                                 |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Preview                | `TextBody` with the draft, `context: 'preview'`, `editing: true`                                                                                                                          |
+| Format                 | `SegmentedControl` Markdown / Code. Markdown drops `language`; Code starts at Plain text                                                                                                  |
+| Language               | `Select` of the eight languages, in code mode only. Its error is the live `widgetVisErrors` one at `/vis/options/language`, else the last save's                                          |
+| Content                | kit `TextArea`, mono, 12 rows. Its error is the live one at `/vis/options/content` (for example "Use at most 65 536 bytes."), else the last save's; the same text is the preview's reason |
+| Not shown in the panel | the lazy `TextRemovals`, only while the preview can render content. Each line names a kind and a line, never content (T24-007)                                                            |
 
 Each change writes the vis through `textVis(options, original)` (`src/widgets/text/textVis.ts`),
 where `original` is the head's vis of the panel. It keeps the head's stored representation: a key
@@ -506,8 +506,11 @@ back therefore leaves the draft clean, so Save is disabled again (the app has no
 
 ```ts
 interface WidgetDef {
-  kind: WidgetKind; label: MessageId; editTitle: MessageId;
-  size: { w: number; h: number }; newVis(): WidgetPanelSpec['vis'];
+  kind: WidgetKind;
+  label: MessageId;
+  editTitle: MessageId;
+  size: { w: number; h: number };
+  newVis(): WidgetPanelSpec["vis"];
   Editor: ComponentType<WidgetEditorBodyProps>; // {panel, title, pointer, fields, readOnly, original, onVis, onLocalInvalid?}
 }
 const WIDGETS: WidgetRegistry = { defs: [TEXT_DEF, BOARD_LIST_DEF] }; // order = menu order
@@ -516,6 +519,7 @@ const WIDGETS: WidgetRegistry = { defs: [TEXT_DEF, BOARD_LIST_DEF] }; // order =
 `TEXT_DEF` adds a 6 × 6 panel with `{kind: 'text', options: {mode: 'markdown', content: ''}}`;
 `BOARD_LIST_DEF` a 4 × 8 one with `{kind: 'boardList'}` ([the editor](#the-board-list-editor-part-2b)).
 The board reads the registry from `WidgetRegistryContext` (default `WIDGETS`):
+
 - "Add widget" lists `defs` by label and dispatches `addWidget(def.newVis(), def.size)`;
 - a widget's panel menu has Edit panel iff `useWidgetDef(kind)` finds a def;
 - `BoardPage` opens `WidgetEditor` with the def's `Editor` for a selected widget that has one.
@@ -531,15 +535,15 @@ the context, as `unit:widget-registry-generic` does with a test-only kind.
 corpus on real boards under the production CSP and Trusted Types, the gallery goldens and the
 render bench.
 
-| Module | Role |
-|---|---|
-| `src/dev/WidgetGalleryPage.tsx`, `widgetGallery.ts` | the widget gallery, `/t/<tenant>/dev/widgets?page=…` (dev and stub builds only) |
-| `e2e/widgets.spec.ts` | `e2e:widget-text`, `e2e:widget-text-xss` (a, b, c), `e2e:widget-a11y` (Text) |
-| `e2e/widget-gallery.spec.ts` | `golden:widget-gallery` (the Text pages) |
-| `e2e/perf-text-render.spec.ts` | `bench:text-widget-render` |
-| `e2e/loadWatch.ts` | the request and violation watch of a browser context |
-| `e2e/xssCases.ts`, `scripts/gen-xss-e2e-cases.ts`, `e2e/fixtures/xss-e2e-cases.json` | the browser run's case list, its generator and the committed list |
-| `e2e/fixtures/board-load-baseline.{chromium,firefox,webkit}.json` | the committed load baselines |
+| Module                                                                               | Role                                                                            |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| `src/dev/WidgetGalleryPage.tsx`, `widgetGallery.ts`                                  | the widget gallery, `/t/<tenant>/dev/widgets?page=…` (dev and stub builds only) |
+| `e2e/widgets.spec.ts`                                                                | `e2e:widget-text`, `e2e:widget-text-xss` (a, b, c), `e2e:widget-a11y` (Text)    |
+| `e2e/widget-gallery.spec.ts`                                                         | `golden:widget-gallery` (the Text pages)                                        |
+| `e2e/perf-text-render.spec.ts`                                                       | `bench:text-widget-render`                                                      |
+| `e2e/loadWatch.ts`                                                                   | the request and violation watch of a browser context                            |
+| `e2e/xssCases.ts`, `scripts/gen-xss-e2e-cases.ts`, `e2e/fixtures/xss-e2e-cases.json` | the browser run's case list, its generator and the committed list               |
+| `e2e/fixtures/board-load-baseline.{chromium,firefox,webkit}.json`                    | the committed load baselines                                                    |
 
 ### The widget gallery
 
@@ -547,9 +551,9 @@ render bench.
 !== 'http'`, so http builds have no route and no chunk. The board variable `env` is `prod`. An
 unknown or missing `page` shows `widget-text`.
 
-| `page` | Shows |
-|---|---|
-| `widget-text` | three Text panels through the board's `WidgetBody`: a 2 KiB runbook in Markdown (`RUNBOOK`: headings, lists, a quote, code, local and `mailto:` links), a PromQL code panel and an empty panel |
+| `page`                 | Shows                                                                                                                                                                                                                                                                                     |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `widget-text`          | three Text panels through the board's `WidgetBody`: a 2 KiB runbook in Markdown (`RUNBOOK`: headings, lists, a quote, code, local and `mailto:` links), a PromQL code panel and an empty panel                                                                                            |
 | `widget-text-removals` | the registry's Text editor body (`TextEditorBody`) on content with one removal of each kind: an HTML block, inline HTML, an iframe, a `javascript:` link, an image under `/api` (counted as external, T24-018), `$missing` and a 31-deep quote, so "Not shown in the panel" lists 7 lines |
 
 `TextContent` wraps its output in `<div data-text-content>`, and the removal list carries
@@ -582,11 +586,11 @@ loaded machine sometimes read it once.
 
 The route runs in one of three modes:
 
-| Mode | Set by | A request |
-|---|---|---|
-| idle | (start) | continues, unjudged |
-| recording | `record()` … `stopRecording()` | continues and counts against its key; `stopRecording()` returns the key → count map |
-| judged | `begin(baseline, images)` | an `image` from the app origin whose path is in `images` (`isPermittedImage`) is answered once with a 1×1 PNG (`Cache-Control: no-store`), and a second one is a finding, aborted; any other request continues while its key's count is within `baseline[key]`, and past it is a finding, aborted |
+| Mode      | Set by                         | A request                                                                                                                                                                                                                                                                                         |
+| --------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| idle      | (start)                        | continues, unjudged                                                                                                                                                                                                                                                                               |
+| recording | `record()` … `stopRecording()` | continues and counts against its key; `stopRecording()` returns the key → count map                                                                                                                                                                                                               |
+| judged    | `begin(baseline, images)`      | an `image` from the app origin whose path is in `images` (`isPermittedImage`) is answered once with a 1×1 PNG (`Cache-Control: no-store`), and a second one is a finding, aborted; any other request continues while its key's count is within `baseline[key]`, and past it is a finding, aborted |
 
 A key is `${method} ${resourceType} ${path}`. The path keeps its query, except a document's. A
 board uid after `board/`, `boards/` or `recent-boards/` becomes `{uid}`, and a built asset's hash
@@ -602,12 +606,12 @@ accepts only a same-origin `POST` to exactly `/api/dash/v1/csp-report` with no q
 `application/csp-report` (a `{"csp-report": {…}}` body, or one `{type: "csp-violation", body: {…}}`
 as WebKit sends it) or `application/reports+json` (a non-empty array of those). Any other request to that path is judged.
 
-| Call | Does |
-|---|---|
-| `consumeTrustedTypesCanary(act)` | runs `act`, waits up to 2 s for its violation, then removes exactly one `require-trusted-types-for` `csp` finding and one Trusted Types `console` finding raised during it; returns false, removing nothing, unless there is exactly one of each |
-| `settle()` | the observation window: it ends after 1 000 ms without a request once 2 000 ms have passed, and at 10 s at the latest; then each image path never requested is an `imageMissing` finding |
-| `closeWatched(w)` | navigates to `about:blank` (the page's `pagehide` and `unload` requests pass the route while it is attached), waits for 500 ms without a request (at most 2 s), closes the page with `runBeforeUnload`, then the context; the watch judges until the context's `close` event |
-| `add(f)`, `findings()`, `assertClean()` | a test's own `setup` finding (a failed board `POST`, a navigation that does not reach `[data-shell-ready]` and `[data-text-content]`); the list; throws with every finding |
+| Call                                    | Does                                                                                                                                                                                                                                                                         |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `consumeTrustedTypesCanary(act)`        | runs `act`, waits up to 2 s for its violation, then removes exactly one `require-trusted-types-for` `csp` finding and one Trusted Types `console` finding raised during it; returns false, removing nothing, unless there is exactly one of each                             |
+| `settle()`                              | the observation window: it ends after 1 000 ms without a request once 2 000 ms have passed, and at 10 s at the latest; then each image path never requested is an `imageMissing` finding                                                                                     |
+| `closeWatched(w)`                       | navigates to `about:blank` (the page's `pagehide` and `unload` requests pass the route while it is attached), waits for 500 ms without a request (at most 2 s), closes the page with `runBeforeUnload`, then the context; the watch judges until the context's `close` event |
+| `add(f)`, `findings()`, `assertClean()` | a test's own `setup` finding (a failed board `POST`, a navigation that does not reach `[data-shell-ready]` and `[data-text-content]`); the list; throws with every finding                                                                                                   |
 
 ### The case list and the baselines
 
@@ -665,33 +669,33 @@ POST board(c.src) → openWatched → begin(baseline, c.images) → open with c'
 → [data-text-content] → checks → Trusted Types canary → settle → closeWatched → no finding
 ```
 
-| Check | Rule |
-|---|---|
-| DOM | `[data-text-content]`'s `innerHTML` through `parse5.parseFragment` passes `checkInvariants(root, 'board')`; the Markdown module's production class names are read from the chunk's stylesheet first, so the flat span and the hidden text are recognised |
-| Images | the rendered `<img>` paths equal the case's `images`, as sets |
-| Elements | no `iframe`, `script`, `object`, `embed`, `frame`, `base`, `link`, `meta` or `form` in `[data-panel]` |
-| Script | `window.__xss` is undefined; `alert`, `confirm` and `prompt` are wrapped to set it |
-| Document | the navigation's `Content-Security-Policy` equals `CSP` from `config/headers.ts` exactly |
-| Trusted Types | `typeof trustedTypes === 'object'` (all three engines have it), an `innerHTML` write of a string throws a `TypeError`, and `consumeTrustedTypesCanary` returns true |
+| Check         | Rule                                                                                                                                                                                                                                                     |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| DOM           | `[data-text-content]`'s `innerHTML` through `parse5.parseFragment` passes `checkInvariants(root, 'board')`; the Markdown module's production class names are read from the chunk's stylesheet first, so the flat span and the hidden text are recognised |
+| Images        | the rendered `<img>` paths equal the case's `images`, as sets                                                                                                                                                                                            |
+| Elements      | no `iframe`, `script`, `object`, `embed`, `frame`, `base`, `link`, `meta` or `form` in `[data-panel]`                                                                                                                                                    |
+| Script        | `window.__xss` is undefined; `alert`, `confirm` and `prompt` are wrapped to set it                                                                                                                                                                       |
+| Document      | the navigation's `Content-Security-Policy` equals `CSP` from `config/headers.ts` exactly                                                                                                                                                                 |
+| Trusted Types | `typeof trustedTypes === 'object'` (all three engines have it), an `innerHTML` write of a string throws a `TypeError`, and `consumeTrustedTypesCanary` returns true                                                                                      |
 
 The canaries (c) each give exactly their findings, and `assertClean()` throws:
 
-| # | Board, armed with | Action | Findings |
-|---|---|---|---|
-| c1 | `![a](/l.svg)`, `[]` | — | `request GET image /l.svg` |
-| c2 | `![a](/a.svg) ![b](/l.svg)`, `['/a.svg']` | — | `request GET image /l.svg` |
-| c3 | `![a](/a.svg)`, `['/a.svg']` | a second `new Image().src = '/a.svg'` | `request GET image /a.svg` |
-| c4 | `![a](/a.svg)`, `['/a.svg', '/z.svg']` | — | `imageMissing /z.svg` |
-| c5 | `x`, baseline | `fetch` of the board's own API path | `request GET fetch /api/dash/v1/boards/{uid}` |
-| c6 | same | `fetch('/api/dash/v1/boards')` | that key |
-| c7 | same | a stylesheet link and a `FontFace` load | the stylesheet and font keys |
-| c8 | same (Firefox; report-only) | `sendBeacon('/__beacon')` on `pagehide`, then `closeWatched` | `request POST beacon /__beacon` when Firefox exposes it, recorded as an annotation; no other finding |
-| c9 | same | `fetch('/__late')` 800 ms after ready | `request GET fetch /__late` |
-| c10 | same | `navigator.serviceWorker.register('/sw.js')` | `sw /sw.js` |
-| c11 | same | an external `.test` image | `csp img-src` and its `console` line |
-| c12 | same | two sink writes in one `consumeTrustedTypesCanary` | it returns false; both `csp` and both `console` findings stay |
-| c15 | same | a script `POST` of a well-formed report to `/api/dash/v1/csp-report?leak=1` | `request POST fetch /api/dash/v1/csp-report?leak=1` |
-| c16 | same | a script `POST` of `{"leak":1}` as `application/json` to the report path | `request POST fetch /api/dash/v1/csp-report` |
+| #   | Board, armed with                         | Action                                                                      | Findings                                                                                             |
+| --- | ----------------------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| c1  | `![a](/l.svg)`, `[]`                      | —                                                                           | `request GET image /l.svg`                                                                           |
+| c2  | `![a](/a.svg) ![b](/l.svg)`, `['/a.svg']` | —                                                                           | `request GET image /l.svg`                                                                           |
+| c3  | `![a](/a.svg)`, `['/a.svg']`              | a second `new Image().src = '/a.svg'`                                       | `request GET image /a.svg`                                                                           |
+| c4  | `![a](/a.svg)`, `['/a.svg', '/z.svg']`    | —                                                                           | `imageMissing /z.svg`                                                                                |
+| c5  | `x`, baseline                             | `fetch` of the board's own API path                                         | `request GET fetch /api/dash/v1/boards/{uid}`                                                        |
+| c6  | same                                      | `fetch('/api/dash/v1/boards')`                                              | that key                                                                                             |
+| c7  | same                                      | a stylesheet link and a `FontFace` load                                     | the stylesheet and font keys                                                                         |
+| c8  | same (Firefox; report-only)               | `sendBeacon('/__beacon')` on `pagehide`, then `closeWatched`                | `request POST beacon /__beacon` when Firefox exposes it, recorded as an annotation; no other finding |
+| c9  | same                                      | `fetch('/__late')` 800 ms after ready                                       | `request GET fetch /__late`                                                                          |
+| c10 | same                                      | `navigator.serviceWorker.register('/sw.js')`                                | `sw /sw.js`                                                                                          |
+| c11 | same                                      | an external `.test` image                                                   | `csp img-src` and its `console` line                                                                 |
+| c12 | same                                      | two sink writes in one `consumeTrustedTypesCanary`                          | it returns false; both `csp` and both `console` findings stay                                        |
+| c15 | same                                      | a script `POST` of a well-formed report to `/api/dash/v1/csp-report?leak=1` | `request POST fetch /api/dash/v1/csp-report?leak=1`                                                  |
+| c16 | same                                      | a script `POST` of `{"leak":1}` as `application/json` to the report path    | `request POST fetch /api/dash/v1/csp-report`                                                         |
 
 c13 (a baseline with one count changed) and c14 (a changed source under the same id) are in
 `unit:xss-e2e-cases`, with the report exemption's accepted and refused requests.
@@ -713,11 +717,11 @@ through `localStorage['pulsus-dash.stub.boards']` ([the stub hooks](../../client
 4 copies of `RUNBOOK`, a 16 KiB and a 64 KiB `benchInput` (64 bytes short of each, so the typed
 characters keep them in their buckets and within the content limit), each with an `Env $env` line.
 
-| Step | Action |
-|---|---|
-| `open` | a new context, the board, until the 6 panels show content |
-| `var` | 5 filter-bar changes of `env`, each to a new value, so every render misses |
-| `type16`, `type64` | 10 characters in the 16 KiB panel's editor, 5 in the 64 KiB one's |
+| Step               | Action                                                                     |
+| ------------------ | -------------------------------------------------------------------------- |
+| `open`             | a new context, the board, until the 6 panels show content                  |
+| `var`              | 5 filter-bar changes of `env`, each to a new value, so every render misses |
+| `type16`, `type64` | 10 characters in the 16 KiB panel's editor, 5 in the 64 KiB one's          |
 
 Per step it reports the render p50, p95 and max per bucket, the main-thread tasks over 16 ms (wall
 and thread) between the step's marks, and the click or keydown `EventLatency` p95, on stdout and in
@@ -729,12 +733,12 @@ Measured on #198 Part 3b (ms; Chromium in the pinned e2e container on a shared 1
 workstation at a load average of 7 to 11, not the reference lab). The four runbook copies share
 one memo entry, so `open` measures one `le4k` render:
 
-| Step | `le4k` p50 / p95 (n) | `le16k` p50 / p95 (n) | `le64k` p50 / p95 (n) | Tasks over 16 ms (worst) | Event latency p95 |
-|---|---|---|---|---|---|
-| `open` | 6.8 / 6.8 (1) | 11.5 / 11.5 (1) | 19.0 / 19.0 (1) | 9 (104.4 ms) | — |
-| `var` | 0.6 / 2.2 (5) | 4.0 / 13.9 (5) | 16.4 / 18.4 (5) | 64 (67.1 ms) | 111.4 ms (click) |
-| `type16` | — | 2.8 / 9.5 (10) | — | 43 (78.5 ms) | 81.0 ms (keydown) |
-| `type64` | — | — | 10.8 / 35.6 (5) | 41 (117.0 ms) | 70.3 ms (keydown) |
+| Step     | `le4k` p50 / p95 (n) | `le16k` p50 / p95 (n) | `le64k` p50 / p95 (n) | Tasks over 16 ms (worst) | Event latency p95 |
+| -------- | -------------------- | --------------------- | --------------------- | ------------------------ | ----------------- |
+| `open`   | 6.8 / 6.8 (1)        | 11.5 / 11.5 (1)       | 19.0 / 19.0 (1)       | 9 (104.4 ms)             | —                 |
+| `var`    | 0.6 / 2.2 (5)        | 4.0 / 13.9 (5)        | 16.4 / 18.4 (5)       | 64 (67.1 ms)             | 111.4 ms (click)  |
+| `type16` | —                    | 2.8 / 9.5 (10)        | —                     | 43 (78.5 ms)             | 81.0 ms (keydown) |
+| `type64` | —                    | —                     | 10.8 / 35.6 (5)       | 41 (117.0 ms)            | 70.3 ms (keydown) |
 
 Both triggers fire: the `le64k` render p95 is over 16 ms in every step (M1), and `type16` has
 tasks up to 78.5 ms while its `le16k` render p95 is 9.5 ms (M2). The bench is report-only, so
@@ -742,11 +746,11 @@ these are follow-up issues, not failures.
 
 If the bench misses, a follow-up issue takes the rung:
 
-| Rung | Trigger | Design |
-|---|---|---|
-| M0 (Part 3a, shipped) | — | deferred values, the narrowed variables key, one memoised `TextContent` per panel |
-| M1 | `le64k` or `le16k` render p95 > 16 ms | content over 8 KiB is parsed and walked in a module worker inside the Markdown chunk; `renderMarkdown` splits into `planMarkdown` (serialisable records and removals) and `planToReact`; the key is unchanged and the previous output stays until the result arrives |
-| M2 | a commit task over 16 ms while the render p95 is within 16 ms | the top-level blocks commit in slices of at most 200 elements per frame, in a transition |
+| Rung                  | Trigger                                                       | Design                                                                                                                                                                                                                                                               |
+| --------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M0 (Part 3a, shipped) | —                                                             | deferred values, the narrowed variables key, one memoised `TextContent` per panel                                                                                                                                                                                    |
+| M1                    | `le64k` or `le16k` render p95 > 16 ms                         | content over 8 KiB is parsed and walked in a module worker inside the Markdown chunk; `renderMarkdown` splits into `planMarkdown` (serialisable records and removals) and `planToReact`; the key is unchanged and the previous output stays until the result arrives |
+| M2                    | a commit task over 16 ms while the render p95 is within 16 ms | the top-level blocks commit in slices of at most 200 elements per frame, in a transition                                                                                                                                                                             |
 
 ## Sanitiser modules (Part 2a)
 
@@ -760,12 +764,12 @@ parsers inside this directory ([below](#lint-rules)).
 `classifyUrl(raw, appOrigin)` returns one of four classes and never throws. `raw` first passes
 `toWellFormed`; the steps then run in order and the first match decides:
 
-| # | Condition | Result |
-|---|---|---|
-| 1 | `URL_FORBIDDEN` matches: a C0 control, space, DEL, a C1 control or `\` anywhere | `rejected` |
-| 2 | starts with `/`: parsed as `new URL(raw, appOrigin)` | `local` if it is same-origin and its pathname does not start with `//` (so `/a/../..//x` and `/.//x` are rejected); `href` is path-relative (`pathname + search + hash`), `host` the app's |
-| 3 | starts with `http:`, `https:` or `mailto:` (any case) and parses | `mailto` with the parsed href; `external` with the parsed, normalised href and its host, unless it has a user name or password (then `rejected`) |
-| 4 | anything else: other schemes (`javascript:`, `data:`, `blob:`, `file:`, `vbscript:`), look-alike or non-ASCII schemes, relative paths, `#…`, `''` | `rejected` |
+| #   | Condition                                                                                                                                         | Result                                                                                                                                                                                     |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | `URL_FORBIDDEN` matches: a C0 control, space, DEL, a C1 control or `\` anywhere                                                                   | `rejected`                                                                                                                                                                                 |
+| 2   | starts with `/`: parsed as `new URL(raw, appOrigin)`                                                                                              | `local` if it is same-origin and its pathname does not start with `//` (so `/a/../..//x` and `/.//x` are rejected); `href` is path-relative (`pathname + search + hash`), `host` the app's |
+| 3   | starts with `http:`, `https:` or `mailto:` (any case) and parses                                                                                  | `mailto` with the parsed href; `external` with the parsed, normalised href and its host, unless it has a user name or password (then `rejected`)                                           |
+| 4   | anything else: other schemes (`javascript:`, `data:`, `blob:`, `file:`, `vbscript:`), look-alike or non-ASCII schemes, relative paths, `#…`, `''` | `rejected`                                                                                                                                                                                 |
 
 A URL that does not parse is rejected. A host that is not valid (for example one holding U+FFFD) does
 not parse.
@@ -828,11 +832,11 @@ entries in that order, each at its offset, gives the input back byte for byte.
 
 **Report and errors.** `importNoteMessage(note)` is the report line, holding at most a host:
 
-| Note | Message (en-GB) |
-|---|---|
-| `iframeToLink` | "Line ‹line›: the embedded page from ‹host› became a link." |
-| `iframeNoLink` | "Line ‹line›: an embedded page without a usable address isn't shown." |
-| `htmlNotRendered` | "HTML isn't shown (‹count› elements)." |
+| Note              | Message (en-GB)                                                       |
+| ----------------- | --------------------------------------------------------------------- |
+| `iframeToLink`    | "Line ‹line›: the embedded page from ‹host› became a link."           |
+| `iframeNoLink`    | "Line ‹line›: an embedded page without a usable address isn't shown." |
+| `htmlNotRendered` | "HTML isn't shown (‹count› elements)."                                |
 
 On `sizeLimit` the importer leaves that panel out, imports the rest and adds a `TextImportError`
 `{kind: 'textTooLargeForLinks', panelIndex, sourceId?, links}` (`sourceId` only if the source id is
@@ -845,11 +849,11 @@ copy.
 
 The `security` ESLint plugin (`eslint/security-plugin.ts`) runs in `ci:lint-ts`:
 
-| Rule | Files | Reports |
-|---|---|---|
-| `security/no-iframe` (`ci:no-iframe`, T08-009) | `src/**`, `e2e/**` | JSX `iframe`, `frame`, `frameset`, `object`, `embed`; `createElement` of one of those names in any case; JSX `srcDoc`, a `srcdoc` assignment or `setAttribute('srcdoc')`; `new DOMParser`, also member-qualified (`new window.DOMParser`); `.createContextualFragment(`. A static computed key (`document['createElement']('iframe')`) counts as the plain name |
-| `security/no-html-sink` (T18-004) | `src/**`, `e2e/**` | `innerHTML` and `outerHTML` assignments; `insertAdjacentHTML`, `setHTMLUnsafe` and `parseHTMLUnsafe` calls (`el.setHTMLUnsafe(`, `Document.parseHTMLUnsafe(`, bare calls); `Reflect.set(x, k, …)` and `Object.assign(x, {k: …})` with a literal `innerHTML`, `outerHTML` or `srcdoc` key; names and static computed keys (`el['innerHTML'] = …`) alike. The plain assignments are also in `bannedSyntax` |
-| `security/markdown-boundary` (ADR-0024) | `src/**` | `commonmark` outside `src/security/sanitise/`; `parse5` or `parse5-sax-parser/feedback` outside `findIframes.ts` (and its `feedback.d.ts`) and the sanitise tests; commonmark's `HtmlRenderer` or `XmlRenderer`; `minimist`; the bare `parse5-sax-parser` outside `findIframes.test.ts` |
+| Rule                                           | Files              | Reports                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ---------------------------------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `security/no-iframe` (`ci:no-iframe`, T08-009) | `src/**`, `e2e/**` | JSX `iframe`, `frame`, `frameset`, `object`, `embed`; `createElement` of one of those names in any case; JSX `srcDoc`, a `srcdoc` assignment or `setAttribute('srcdoc')`; `new DOMParser`, also member-qualified (`new window.DOMParser`); `.createContextualFragment(`. A static computed key (`document['createElement']('iframe')`) counts as the plain name                                          |
+| `security/no-html-sink` (T18-004)              | `src/**`, `e2e/**` | `innerHTML` and `outerHTML` assignments; `insertAdjacentHTML`, `setHTMLUnsafe` and `parseHTMLUnsafe` calls (`el.setHTMLUnsafe(`, `Document.parseHTMLUnsafe(`, bare calls); `Reflect.set(x, k, …)` and `Object.assign(x, {k: …})` with a literal `innerHTML`, `outerHTML` or `srcdoc` key; names and static computed keys (`el['innerHTML'] = …`) alike. The plain assignments are also in `bannedSyntax` |
+| `security/markdown-boundary` (ADR-0024)        | `src/**`           | `commonmark` outside `src/security/sanitise/`; `parse5` or `parse5-sax-parser/feedback` outside `findIframes.ts` (and its `feedback.d.ts`) and the sanitise tests; commonmark's `HtmlRenderer` or `XmlRenderer`; `minimist`; the bare `parse5-sax-parser` outside `findIframes.test.ts`                                                                                                                  |
 
 The rule names are the plugin's own, so no `no-restricted-*` block overrides them. These rules are a
 backstop for literal spellings only. Keys or names computed at run time, arbitrary aliasing (a sink
@@ -880,21 +884,21 @@ on the source, the entity, the policy, the origin, the heading offset and the so
 
 ### Nodes
 
-| Node | Output |
-|---|---|
-| paragraph | `<p>`; in a tight list item, its inlines only |
-| heading n | `<h{min(n + headingOffset, 6)}>`; `headingOffset` defaults to 3, so `#` is `<h4>` |
-| block quote, list item, thematic break | `<blockquote>`, `<li>`, `<hr>` |
-| list | `<ul>`; `<ol>`, with `start = min(start, 999999)` only when it is not 1 |
-| code block | `<pre><code>`, with `data-lang` = the info string's first word if it matches `^[a-z0-9-]{1,20}$`; the literal is not interpolated |
-| inline code | `<code>`, not interpolated |
-| text | the interpolated text |
-| soft break, hard break | a space, `<br>` |
-| emphasis, strong | `<em>`, `<strong>` |
-| link | below |
-| image | below |
-| HTML block, inline HTML | nothing, plus a removal |
-| anything else | nothing, plus `html` |
+| Node                                   | Output                                                                                                                            |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| paragraph                              | `<p>`; in a tight list item, its inlines only                                                                                     |
+| heading n                              | `<h{min(n + headingOffset, 6)}>`; `headingOffset` defaults to 3, so `#` is `<h4>`                                                 |
+| block quote, list item, thematic break | `<blockquote>`, `<li>`, `<hr>`                                                                                                    |
+| list                                   | `<ul>`; `<ol>`, with `start = min(start, 999999)` only when it is not 1                                                           |
+| code block                             | `<pre><code>`, with `data-lang` = the info string's first word if it matches `^[a-z0-9-]{1,20}$`; the literal is not interpolated |
+| inline code                            | `<code>`, not interpolated                                                                                                        |
+| text                                   | the interpolated text                                                                                                             |
+| soft break, hard break                 | a space, `<br>`                                                                                                                   |
+| emphasis, strong                       | `<em>`, `<strong>`                                                                                                                |
+| link                                   | below                                                                                                                             |
+| image                                  | below                                                                                                                             |
+| HTML block, inline HTML                | nothing, plus a removal                                                                                                           |
+| anything else                          | nothing, plus `html`                                                                                                              |
 
 No title or source-position attribute is copied.
 
@@ -903,16 +907,16 @@ No title or source-position attribute is copied.
 Every destination is interpolated first, then classified with `classifyUrl`
 ([above](#url-classes-urlts-t24-005-t18-011)).
 
-| Destination | `board` | `ai` |
-|---|---|---|
-| link, `local` | `<a href target="_blank" rel="noopener noreferrer nofollow">`, the link text, the `square-arrow-out-up-right` glyph and a hidden "(opens in a new tab)" | the same |
-| link, `external` | the same | the link text and ` (‹host›)`, no anchor, no removal |
-| link, `mailto` | the same | the link text and ` (‹address›)` (the href after `mailto:`, up to `?`) |
-| link, `rejected` | the link text, plus `linkScheme` | the same |
-| image, `local` | `<img src alt loading="lazy">` | the alt text, plus `image` |
-| image, `local` whose decoded path is `/api` or `/auth`, or under them | a new-tab link labelled with the alt text (or the host), plus `image` | the alt text, plus `image` |
-| image, `external` | the same new-tab link, plus `image`; inside a kept link the alt text instead | the alt text, plus `image` |
-| image, anything else | the alt text, plus `image` | the same |
+| Destination                                                           | `board`                                                                                                                                                 | `ai`                                                                   |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| link, `local`                                                         | `<a href target="_blank" rel="noopener noreferrer nofollow">`, the link text, the `square-arrow-out-up-right` glyph and a hidden "(opens in a new tab)" | the same                                                               |
+| link, `external`                                                      | the same                                                                                                                                                | the link text and ` (‹host›)`, no anchor, no removal                   |
+| link, `mailto`                                                        | the same                                                                                                                                                | the link text and ` (‹address›)` (the href after `mailto:`, up to `?`) |
+| link, `rejected`                                                      | the link text, plus `linkScheme`                                                                                                                        | the same                                                               |
+| image, `local`                                                        | `<img src alt loading="lazy">`                                                                                                                          | the alt text, plus `image`                                             |
+| image, `local` whose decoded path is `/api` or `/auth`, or under them | a new-tab link labelled with the alt text (or the host), plus `image`                                                                                   | the alt text, plus `image`                                             |
+| image, `external`                                                     | the same new-tab link, plus `image`; inside a kept link the alt text instead                                                                            | the alt text, plus `image`                                             |
+| image, anything else                                                  | the alt text, plus `image`                                                                                                                              | the same                                                               |
 
 The `ai` policy never creates an `<img>` or any other element that loads on its own (T24-018). No
 external image is loaded until the image proxy ships (T18-014 interim). A `/api` or `/auth` image
@@ -930,11 +934,11 @@ records `image`.
 The source, every variable value and the entity first pass `toWellFormed`, so a lone surrogate
 becomes U+FFFD.
 
-| Where | Reference | Resolved | Unresolved |
-|---|---|---|---|
-| text | `$name` or `${name}` | the value, as text | kept literally, plus `unresolved` |
-| text | `$__name` (a macro) | kept literally, no removal | — |
-| text | `{{entity}}` | the entity | kept literally, plus `unresolved` |
+| Where       | Reference                                                                                    | Resolved                                     | Unresolved                        |
+| ----------- | -------------------------------------------------------------------------------------------- | -------------------------------------------- | --------------------------------- |
+| text        | `$name` or `${name}`                                                                         | the value, as text                           | kept literally, plus `unresolved` |
+| text        | `$__name` (a macro)                                                                          | kept literally, no removal                   | —                                 |
+| text        | `{{entity}}`                                                                                 | the entity                                   | kept literally, plus `unresolved` |
 | destination | `$name`, `${name}` (commonmark has already encoded the braces as `%7B`, `%7D`), `{{entity}}` | `encodeURIComponent(value)`, then classified | kept literally, plus `unresolved` |
 
 A run of text siblings is interpolated as one string. A substituted value is never scanned again.
@@ -945,14 +949,14 @@ Code is never interpolated. `{{entity}}` will be `useContextEntity()`; it is `nu
 A removal is `{kind, line}`: `line` is the start line of the nearest block. It never holds text, a
 URL or a value. Removals come in document order.
 
-| Kind | When | `removalMessage` (en-GB) |
-|---|---|---|
-| `html` | an HTML block, or a leaf block's inline HTML (one for all of it), with no iframe | "Line ‹n›: HTML isn't shown." |
-| `iframe` | the same, when `findIframes` finds an iframe in the block's HTML, or in the leaf's inline HTML joined | "Embedded page not shown (line ‹n›): add a link." |
-| `linkScheme` | a rejected link | "Line ‹n›: a link with an unsupported address is shown as text." |
-| `image` | an image not shown as `<img>` | "Line ‹n›: an image isn't loaded." |
-| `unresolved` | each unresolved reference | "Line ‹n›: a variable has no value." |
-| `depth` | a block shown as source lines | "Line ‹n›: deeply nested content is shown as plain text." |
+| Kind         | When                                                                                                  | `removalMessage` (en-GB)                                         |
+| ------------ | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `html`       | an HTML block, or a leaf block's inline HTML (one for all of it), with no iframe                      | "Line ‹n›: HTML isn't shown."                                    |
+| `iframe`     | the same, when `findIframes` finds an iframe in the block's HTML, or in the leaf's inline HTML joined | "Embedded page not shown (line ‹n›): add a link."                |
+| `linkScheme` | a rejected link                                                                                       | "Line ‹n›: a link with an unsupported address is shown as text." |
+| `image`      | an image not shown as `<img>`                                                                         | "Line ‹n›: an image isn't loaded."                               |
+| `unresolved` | each unresolved reference                                                                             | "Line ‹n›: a variable has no value."                             |
+| `depth`      | a block shown as source lines                                                                         | "Line ‹n›: deeply nested content is shown as plain text."        |
 
 `logRemovals` remembers a 64-bit digest of each panel's last result (16 characters, whatever the
 list's length) for at most 512 panels, the oldest evicted first. It logs only when a panel's result
@@ -967,13 +971,13 @@ The root's output is returned as a fragment.
 
 Each node has a **cost**, the number of elements it creates:
 
-| Node | Cost |
-|---|---|
-| paragraph, heading, block quote, list, item, emphasis, strong, inline code, hard break, thematic break | 1 |
-| code block | 2 |
-| tight-list paragraph, rejected or `ai` non-local link, HTML | 0 |
-| kept link | 2 |
-| image | `<img>`: 1; a new-tab link: 2; alt text: 0 |
+| Node                                                                                                   | Cost                                       |
+| ------------------------------------------------------------------------------------------------------ | ------------------------------------------ |
+| paragraph, heading, block quote, list, item, emphasis, strong, inline code, hard break, thematic break | 1                                          |
+| code block                                                                                             | 2                                          |
+| tight-list paragraph, rejected or `ai` non-local link, HTML                                            | 0                                          |
+| kept link                                                                                              | 2                                          |
+| image                                                                                                  | `<img>`: 1; a new-tab link: 2; alt text: 0 |
 
 A leaf block's inlines are pre-scanned, with an iterative post-order of the same stack kind, for the
 deepest chain of costs below it. A block at depth `d` with cost `c` and an inline chain `i` is
@@ -1041,46 +1045,46 @@ violations of a rendered tree:
 
 ## Tests
 
-| Gate | File |
-|---|---|
-| `unit:widget-spec` | `src/widgets/spec.test.ts`: the defaults and `isWidgetPanel` per fixture panel |
-| `unit:widget-frame` | `src/pages/board/BoardWidgets.test.tsx`: `v5-widgets.json` on a board; five widget sections with their title, no Explore, Full screen or chart; p-1 to p-3 are Text regions (p-3 empty), the clocks show the unavailable text; the menus (Text: Edit panel, Duplicate, Remove; Clock: Duplicate, Remove); one query (the data panel); the section's Add widget adds into `s-1` and the board saves valid; a selected Text opens the widget editor, not the panel editor; a duplicated widget saves without a query |
-| `unit:board-spec-widgets`, `unit:board-spec` (v5 rows) | `src/boards/spec.test.ts`: the v5 fixture and its canonical SHA-256 (the Go suite holds the same), the `w-*` rows of `invalid.json`, the widget limits, `isRfc3339Offset` |
-| `unit:board-options` | `src/boards/options.test.ts`: the tables equal `option-keys.json` |
-| `unit:board-variables` | `src/boards/variables.test.ts`: a Markdown text's `$region ${env}` joins after the data panels' `env`; code mode and a clock add none |
-| `unit:text-widget`, `unit:text-region`, `unit:text-overflow`, `unit:text-invalid`, `unit:text-widget-vars` | `src/widgets/text/TextBody.test.tsx`, each test in a fresh module registry with the entry mocked (counted, pending or rejecting): headings, new-tab links and variables; code verbatim; empty and blank with no chunk load; removals logged once; the load-failed state; every state's region name on the board and in the preview; the tab stop at 50 → 200 → 50 characters, at exactly 101 and 100, on a variable's growth and on a resize; a 65 537-byte or Markdown-language draft never rendered or loaded; `widgetVisErrors` against the `invalid.json` text rows; an unrelated variable renders nothing |
-| `unit:text-vis-roundtrip` | `src/widgets/text/textVis.test.ts`; `BoardWidgets.test.tsx`: p-3 (no options) typed and deleted is clean; a later save keeps p-3 canonical |
-| `unit:widget-add` | `src/boards/editorState.test.ts`: `addWidget` (top, a collapsed section, a data vis, 200 panels, a full grid) and `updateWidget` (same kind, other kind, no vis, a data panel), both ignored while saving |
-| `unit:widget-editor` | `src/pages/board/WidgetEditor.test.tsx`: Content, Code, Markdown again (no `language`), Done to the panel menu and the saved vis; the removal list; a 65 537-byte paste refused under Content and in the preview with no render; Remove panel to Add panel |
-| `unit:widget-spec-roundtrip` | `BoardWidgets.test.tsx`: an edit typed back is clean; Discard gives the head; Save sends the fixture with only that change, every other panel byte-equal in canonical JSON; a refetch shows it |
-| `unit:widget-registry-generic` | `BoardWidgets.test.tsx`: a context with `TEXT_DEF` and a test-only clock def: the menu, its 4 × 3 `newVis`, its editor's title and checkbox, the saved vis, and Edit panel on the stored clock |
-| `unit:board-spec-board-list` | `src/boards/spec.test.ts`: `v6-board-list.json` and its SHA-256, the 14 `bl-` rows with their texts, the bounds, `boardListOptions`; `BoardWidgets.test.tsx`: a stored v6 board, five lists not available, one query |
-| `unit:board-list-rows` | `src/widgets/boardList/rows.test.ts` (fixtures B and S in `fixtures.ts`) |
-| `unit:board-list-vis` | `src/widgets/boardList/boardListVis.test.ts`: the §3.1 rows, a head key kept at its default, search → tag and tag → recent, the I1–I9 round trip |
-| `unit:board-list-editor`, `unit:board-spec-board-list` (editor leg), `unit:board-list-preview` | `src/widgets/boardList/BoardListEditorBody.test.tsx` (the editor over a draft, fake timers): Show, the help, one `q=check` request 250 ms after the last key, the tag error, Rows `0`, `51`, `2.5`, `x`, Order and its caption, read-only; a TAB character kept local with Done disabled and no request carrying it; the inert, control-free preview; `BoardWidgets.test.tsx`: the same on a board, with the board's Esc step intact after the editor closes |
-| `unit:board-list-editor-invalid`, `unit:board-list-editor-length`, `unit:widget-registry` | `BoardWidgets.test.tsx`: Done and ⌘S blocked while Search text or Rows is invalid, Esc dropping the text; 100 emoji saved and 101 blocked; Add widget → Text, Board list, the 4 × 8 panel at the first free cell, a valid saved spec, Edit panel first in its menu |
-| `unit:list-coverage` | `src/widgets/lists/snapshot.test.ts` |
-| `unit:list-table-csv` | `src/widgets/lists/table.test.ts`: the guard block, B, S, `unknown` tags, the facts |
-| `unit:list-keyboard` (pure) | `src/widgets/lists/focus.test.ts` |
-| `unit:board-list-source`, `unit:board-list-mixed` (API) | `src/api/HttpApiBoardList.test.ts`, `src/api/StubApi.test.ts`: the URLs, the old-server decoding and snapshots, the stub's filter and truncation |
-| `unit:import-board-list` | `src/import/boardList.test.ts`: I1–I12 |
-| `unit:classify-url`, `unit:well-formed` | `src/security/sanitise/url.test.ts`: the T24 §10 strings, other schemes, look-alikes, controls, credentials, lone surrogates in paths and hosts; nothing throws |
-| `unit:find-iframes` | `src/security/sanitise/findIframes.test.ts`: the T24 §10 inputs, `<svg><style>`, upper case; the simulator's tokens equal `SAXParser`'s on every input; the aliased file imports no `node:` module |
-| `unit:import-text-iframe` | `src/security/sanitise/importText.test.ts` with `api/fixtures/import/text-iframe.json`: f1, f3–f10 (T24 §10), f11 (f1 with CRLF and CR line ends), f12 (a list item and a block quote, each followed by a paragraph); exact `inserted` and notes, the inverse, the re-parsed link destinations |
-| `unit:import-size-error` | same: a 65 500-byte panel over the limit; the error and messages hold no content |
-| `unit:security-lint` | `scripts/security-plugin.test.ts`: each rule case, the allowed cases, and the full config applying both rules |
-| `unit:markdown-links`, `-nodes`, `-depth`, `-root`, `-walk`, `-pathological`, `-flat-lines`, `-inline-depth`, `-iframe`, `-images`, `-interpolate`, `-surrogates`, `unit:removal-redaction` | `src/security/sanitise/markdown.test.tsx`: the T24 §10 inputs and one exact DOM per node row; the depth pairs at the limit and one past it; flat spans holding the whole source lines (CR, CRLF, tabs, astral and lone surrogates); the walk's splicing and removal order; deep, long and unbalanced input in under 2 s with depth ≤ 32; images under both policies; interpolation and surrogates; removals, messages and the log without content |
-| `unit:markdown-xss-corpus` | `src/security/sanitise/markdown.corpus.test.tsx`: every corpus case under both policies, rendered with `createRoot` in jsdom: its shape and removals equal the generated ones, it passes `checkInvariants`, and `fetch`, `XMLHttpRequest.prototype.open` and `sendBeacon` are never called; fixtures that `checkInvariants` must fail (`ai` external and mailto anchors among them) |
-| `unit:xss-corpus-current` | `scripts/gen-xss-corpus.test.ts`: the committed corpus equals a fresh generation; one changed expectation gives exit 1; the CLI's `--check` exits 0 |
-| `fuzz:markdown-nodes` | `src/security/sanitise/markdown.fuzz.test.ts`: 10 000 seeded inputs (mulberry32, seed 20261125) of 1–40 tokens, through `renderToStaticMarkup` and `parse5.parseFragment`, under both policies, then the import inverse, the imported result's invariants and its UTF-8 size against an independent calculation from the T24 §5.4 steps (a `sizeLimit` only above 65 536 bytes; f6 checked on both sides of the limit) |
-| `bench:markdown-render` (report-only) | `src/security/sanitise/markdown.bench.test.ts`: 50 distinct 64 KiB inputs, every lookup a memo miss; prints the uncached p95 against the 16 ms budget. Under vitest it measures React's development build, which creates elements several times slower than production |
-| `e2e:widget-text` | `e2e/widgets.spec.ts` (three engines, the http-mode BFF): the T24 §10 input through the boards API with `var-env=prod`: `h4` "R", the new-tab link with the three `rel` values, "Env prod", then "Env dev" through the filter bar with no query at the fake; the region named by the title; Add widget → Text → `# Added` → Done → Save → reload shows `h4` "Added" |
-| `e2e:widget-text-xss` (a), (b), (c) | same: the T24 row input watched, then its editor removal lines; the corpus run; the canaries ([above](#the-corpus-run-and-the-canaries)) |
-| `e2e:widget-a11y` (Text) | same: an overflowing Text with two links and a short one: axe clean on the board and in the editor in Chromium and WebKit (Firefox runs neither axe scan: its content process crashed during or soon after axe on this board in 5 of 6 runs, never without it; every other step runs in Firefox), panel menu → region → link 1 → link 2, the short region not tabbable; in the editor the region "Preview: Note" and, for a 65 537-byte content, the "Preview unavailable" status that describes it |
-| `golden:widget-gallery` (Text) | `e2e/widget-gallery.spec.ts` (Chromium, 1440 × 1400): `widget-text` and `widget-text-removals` in dark, light and greyscale (CSSOM `grayscale(1)` on dark); a reload gives the same pixels; 6 baselines under `e2e/__screenshots__/widget-gallery.spec.ts/` |
-| `unit:xss-e2e-cases` | `scripts/gen-xss-e2e-cases.test.ts`: `--check` in-process and through the CLI, one changed expectation gives 1; c13 and c14; the image extraction rows; one case per skip reason |
-| `unit:widget-gallery-route` | `src/app/router.test.tsx`: 3 `[data-text-body]` on `widget-text`, 1 `[data-text-removals]` of 7 lines on `widget-text-removals`, no route in the http build |
-| `bench:text-widget-render` (report-only) | `e2e/perf-text-render.spec.ts` ([above](#render-measures-and-the-bench)) |
+| Gate                                                                                                                                                                                        | File                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unit:widget-spec`                                                                                                                                                                          | `src/widgets/spec.test.ts`: the defaults and `isWidgetPanel` per fixture panel                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `unit:widget-frame`                                                                                                                                                                         | `src/pages/board/BoardWidgets.test.tsx`: `v5-widgets.json` on a board; five widget sections with their title, no Explore, Full screen or chart; p-1 to p-3 are Text regions (p-3 empty), the clocks show the unavailable text; the menus (Text: Edit panel, Duplicate, Remove; Clock: Duplicate, Remove); one query (the data panel); the section's Add widget adds into `s-1` and the board saves valid; a selected Text opens the widget editor, not the panel editor; a duplicated widget saves without a query                                                                                             |
+| `unit:board-spec-widgets`, `unit:board-spec` (v5 rows)                                                                                                                                      | `src/boards/spec.test.ts`: the v5 fixture and its canonical SHA-256 (the Go suite holds the same), the `w-*` rows of `invalid.json`, the widget limits, `isRfc3339Offset`                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `unit:board-options`                                                                                                                                                                        | `src/boards/options.test.ts`: the tables equal `option-keys.json`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `unit:board-variables`                                                                                                                                                                      | `src/boards/variables.test.ts`: a Markdown text's `$region ${env}` joins after the data panels' `env`; code mode and a clock add none                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `unit:text-widget`, `unit:text-region`, `unit:text-overflow`, `unit:text-invalid`, `unit:text-widget-vars`                                                                                  | `src/widgets/text/TextBody.test.tsx`, each test in a fresh module registry with the entry mocked (counted, pending or rejecting): headings, new-tab links and variables; code verbatim; empty and blank with no chunk load; removals logged once; the load-failed state; every state's region name on the board and in the preview; the tab stop at 50 → 200 → 50 characters, at exactly 101 and 100, on a variable's growth and on a resize; a 65 537-byte or Markdown-language draft never rendered or loaded; `widgetVisErrors` against the `invalid.json` text rows; an unrelated variable renders nothing |
+| `unit:text-vis-roundtrip`                                                                                                                                                                   | `src/widgets/text/textVis.test.ts`; `BoardWidgets.test.tsx`: p-3 (no options) typed and deleted is clean; a later save keeps p-3 canonical                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `unit:widget-add`                                                                                                                                                                           | `src/boards/editorState.test.ts`: `addWidget` (top, a collapsed section, a data vis, 200 panels, a full grid) and `updateWidget` (same kind, other kind, no vis, a data panel), both ignored while saving                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `unit:widget-editor`                                                                                                                                                                        | `src/pages/board/WidgetEditor.test.tsx`: Content, Code, Markdown again (no `language`), Done to the panel menu and the saved vis; the removal list; a 65 537-byte paste refused under Content and in the preview with no render; Remove panel to Add panel                                                                                                                                                                                                                                                                                                                                                     |
+| `unit:widget-spec-roundtrip`                                                                                                                                                                | `BoardWidgets.test.tsx`: an edit typed back is clean; Discard gives the head; Save sends the fixture with only that change, every other panel byte-equal in canonical JSON; a refetch shows it                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `unit:widget-registry-generic`                                                                                                                                                              | `BoardWidgets.test.tsx`: a context with `TEXT_DEF` and a test-only clock def: the menu, its 4 × 3 `newVis`, its editor's title and checkbox, the saved vis, and Edit panel on the stored clock                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `unit:board-spec-board-list`                                                                                                                                                                | `src/boards/spec.test.ts`: `v6-board-list.json` and its SHA-256, the 14 `bl-` rows with their texts, the bounds, `boardListOptions`; `BoardWidgets.test.tsx`: a stored v6 board, five lists not available, one query                                                                                                                                                                                                                                                                                                                                                                                           |
+| `unit:board-list-rows`                                                                                                                                                                      | `src/widgets/boardList/rows.test.ts` (fixtures B and S in `fixtures.ts`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `unit:board-list-vis`                                                                                                                                                                       | `src/widgets/boardList/boardListVis.test.ts`: the §3.1 rows, a head key kept at its default, search → tag and tag → recent, the I1–I9 round trip                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `unit:board-list-editor`, `unit:board-spec-board-list` (editor leg), `unit:board-list-preview`                                                                                              | `src/widgets/boardList/BoardListEditorBody.test.tsx` (the editor over a draft, fake timers): Show, the help, one `q=check` request 250 ms after the last key, the tag error, Rows `0`, `51`, `2.5`, `x`, Order and its caption, read-only; a TAB character kept local with Done disabled and no request carrying it; the inert, control-free preview; `BoardWidgets.test.tsx`: the same on a board, with the board's Esc step intact after the editor closes                                                                                                                                                   |
+| `unit:board-list-editor-invalid`, `unit:board-list-editor-length`, `unit:widget-registry`                                                                                                   | `BoardWidgets.test.tsx`: Done and ⌘S blocked while Search text or Rows is invalid, Esc dropping the text; 100 emoji saved and 101 blocked; Add widget → Text, Board list, the 4 × 8 panel at the first free cell, a valid saved spec, Edit panel first in its menu                                                                                                                                                                                                                                                                                                                                             |
+| `unit:list-coverage`                                                                                                                                                                        | `src/widgets/lists/snapshot.test.ts`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `unit:list-table-csv`                                                                                                                                                                       | `src/widgets/lists/table.test.ts`: the guard block, B, S, `unknown` tags, the facts                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `unit:list-keyboard` (pure)                                                                                                                                                                 | `src/widgets/lists/focus.test.ts`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `unit:board-list-source`, `unit:board-list-mixed` (API)                                                                                                                                     | `src/api/HttpApiBoardList.test.ts`, `src/api/StubApi.test.ts`: the URLs, the old-server decoding and snapshots, the stub's filter and truncation                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `unit:import-board-list`                                                                                                                                                                    | `src/import/boardList.test.ts`: I1–I12                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `unit:classify-url`, `unit:well-formed`                                                                                                                                                     | `src/security/sanitise/url.test.ts`: the T24 §10 strings, other schemes, look-alikes, controls, credentials, lone surrogates in paths and hosts; nothing throws                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `unit:find-iframes`                                                                                                                                                                         | `src/security/sanitise/findIframes.test.ts`: the T24 §10 inputs, `<svg><style>`, upper case; the simulator's tokens equal `SAXParser`'s on every input; the aliased file imports no `node:` module                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `unit:import-text-iframe`                                                                                                                                                                   | `src/security/sanitise/importText.test.ts` with `api/fixtures/import/text-iframe.json`: f1, f3–f10 (T24 §10), f11 (f1 with CRLF and CR line ends), f12 (a list item and a block quote, each followed by a paragraph); exact `inserted` and notes, the inverse, the re-parsed link destinations                                                                                                                                                                                                                                                                                                                 |
+| `unit:import-size-error`                                                                                                                                                                    | same: a 65 500-byte panel over the limit; the error and messages hold no content                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `unit:security-lint`                                                                                                                                                                        | `scripts/security-plugin.test.ts`: each rule case, the allowed cases, and the full config applying both rules                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `unit:markdown-links`, `-nodes`, `-depth`, `-root`, `-walk`, `-pathological`, `-flat-lines`, `-inline-depth`, `-iframe`, `-images`, `-interpolate`, `-surrogates`, `unit:removal-redaction` | `src/security/sanitise/markdown.test.tsx`: the T24 §10 inputs and one exact DOM per node row; the depth pairs at the limit and one past it; flat spans holding the whole source lines (CR, CRLF, tabs, astral and lone surrogates); the walk's splicing and removal order; deep, long and unbalanced input in under 2 s with depth ≤ 32; images under both policies; interpolation and surrogates; removals, messages and the log without content                                                                                                                                                              |
+| `unit:markdown-xss-corpus`                                                                                                                                                                  | `src/security/sanitise/markdown.corpus.test.tsx`: every corpus case under both policies, rendered with `createRoot` in jsdom: its shape and removals equal the generated ones, it passes `checkInvariants`, and `fetch`, `XMLHttpRequest.prototype.open` and `sendBeacon` are never called; fixtures that `checkInvariants` must fail (`ai` external and mailto anchors among them)                                                                                                                                                                                                                            |
+| `unit:xss-corpus-current`                                                                                                                                                                   | `scripts/gen-xss-corpus.test.ts`: the committed corpus equals a fresh generation; one changed expectation gives exit 1; the CLI's `--check` exits 0                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `fuzz:markdown-nodes`                                                                                                                                                                       | `src/security/sanitise/markdown.fuzz.test.ts`: 10 000 seeded inputs (mulberry32, seed 20261125) of 1–40 tokens, through `renderToStaticMarkup` and `parse5.parseFragment`, under both policies, then the import inverse, the imported result's invariants and its UTF-8 size against an independent calculation from the T24 §5.4 steps (a `sizeLimit` only above 65 536 bytes; f6 checked on both sides of the limit)                                                                                                                                                                                         |
+| `bench:markdown-render` (report-only)                                                                                                                                                       | `src/security/sanitise/markdown.bench.test.ts`: 50 distinct 64 KiB inputs, every lookup a memo miss; prints the uncached p95 against the 16 ms budget. Under vitest it measures React's development build, which creates elements several times slower than production                                                                                                                                                                                                                                                                                                                                         |
+| `e2e:widget-text`                                                                                                                                                                           | `e2e/widgets.spec.ts` (three engines, the http-mode BFF): the T24 §10 input through the boards API with `var-env=prod`: `h4` "R", the new-tab link with the three `rel` values, "Env prod", then "Env dev" through the filter bar with no query at the fake; the region named by the title; Add widget → Text → `# Added` → Done → Save → reload shows `h4` "Added"                                                                                                                                                                                                                                            |
+| `e2e:widget-text-xss` (a), (b), (c)                                                                                                                                                         | same: the T24 row input watched, then its editor removal lines; the corpus run; the canaries ([above](#the-corpus-run-and-the-canaries))                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `e2e:widget-a11y` (Text)                                                                                                                                                                    | same: an overflowing Text with two links and a short one: axe clean on the board and in the editor in Chromium and WebKit (Firefox runs neither axe scan: its content process crashed during or soon after axe on this board in 5 of 6 runs, never without it; every other step runs in Firefox), panel menu → region → link 1 → link 2, the short region not tabbable; in the editor the region "Preview: Note" and, for a 65 537-byte content, the "Preview unavailable" status that describes it                                                                                                            |
+| `golden:widget-gallery` (Text)                                                                                                                                                              | `e2e/widget-gallery.spec.ts` (Chromium, 1440 × 1400): `widget-text` and `widget-text-removals` in dark, light and greyscale (CSSOM `grayscale(1)` on dark); a reload gives the same pixels; 6 baselines under `e2e/__screenshots__/widget-gallery.spec.ts/`                                                                                                                                                                                                                                                                                                                                                    |
+| `unit:xss-e2e-cases`                                                                                                                                                                        | `scripts/gen-xss-e2e-cases.test.ts`: `--check` in-process and through the CLI, one changed expectation gives 1; c13 and c14; the image extraction rows; one case per skip reason                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `unit:widget-gallery-route`                                                                                                                                                                 | `src/app/router.test.tsx`: 3 `[data-text-body]` on `widget-text`, 1 `[data-text-removals]` of 7 lines on `widget-text-removals`, no route in the http build                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `bench:text-widget-render` (report-only)                                                                                                                                                    | `e2e/perf-text-render.spec.ts` ([above](#render-measures-and-the-bench))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
 ## Designs
 

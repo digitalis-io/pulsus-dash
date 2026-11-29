@@ -4,13 +4,13 @@ For developers. The chart engine is the Rust renderer that draws chart frames be
 `ChartFrame` seam ([ADR-0014](../../designs/adr/0014-typescript-react-web-client.md) §3), in place
 of the interim Canvas 2D renderer ([Charts](charts.md)). It is built in four parts (issue #68):
 
-| Part | Scope | State |
-|---|---|---|
-| A | The `engine/` workspace and the native core: tokens, units, colour, scales, value encoding, decimation, plot layout, scene, line mark, headless goldens and the parity fixtures | this page |
-| B | Wire schemas and the Go DSF/Arrow writer (B1, [Arrow wire writer](../server/arrow.md)); the Rust DSF splitter, Arrow IPC reader and decoder into `Chunk` (B2, [below](#wire-decoding-dash-wire)); the shared wire limits (B3, [below](#limits-and-budgets)) | done |
-| C1 | The engine in the browser: the WASM build, workers, WebGPU/WebGL2, the routing engine with Canvas 2D fallback and recovery, CSP, integrity, the size row ([below](#in-the-browser-part-c1)) | done |
-| C2 | Input: the input ring, the camera controller, hover, selection, `dash-core-st` | planned |
-| D | Arrow responses on the query routes and the data worker's byte pump | planned |
+| Part | Scope                                                                                                                                                                                                                                                       | State     |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| A    | The `engine/` workspace and the native core: tokens, units, colour, scales, value encoding, decimation, plot layout, scene, line mark, headless goldens and the parity fixtures                                                                             | this page |
+| B    | Wire schemas and the Go DSF/Arrow writer (B1, [Arrow wire writer](../server/arrow.md)); the Rust DSF splitter, Arrow IPC reader and decoder into `Chunk` (B2, [below](#wire-decoding-dash-wire)); the shared wire limits (B3, [below](#limits-and-budgets)) | done      |
+| C1   | The engine in the browser: the WASM build, workers, WebGPU/WebGL2, the routing engine with Canvas 2D fallback and recovery, CSP, integrity, the size row ([below](#in-the-browser-part-c1))                                                                 | done      |
+| C2   | Input: the input ring, the camera controller, hover, selection, `dash-core-st`                                                                                                                                                                              | planned   |
+| D    | Arrow responses on the query routes and the data worker's byte pump                                                                                                                                                                                         | planned   |
 
 The engine is the default renderer
 ([ADR-0031](../../designs/adr/0031-gpu-engine-default-renderer.md), #256) and draws line frames
@@ -23,20 +23,20 @@ threshold and event labels, bars, heatmap and stat on the engine are #69.
 `engine/` is a Cargo workspace beside `client/` and `server/` (crates in `engine/crates/`, tooling
 in `engine/xtask/`), edition 2024, toolchain pinned in `engine/rust-toolchain.toml`.
 
-| Crate | Role | Layer ([T02](../../designs/technical/T02-vis-engine.md) §4.1) |
-|---|---|---|
-| `dash-tokens` | The design tokens as Rust constants (`tokens.rs`, generated) | shared |
-| `dash-units` | `Unit` and `format_value`, byte-identical to the client's `formatValue` | L2 |
-| `dash-colour` | `series_colour_index` (the client's `palette.ts` rule), `SeriesColour`, `GuideColour` | L2 |
-| `dash-wire` | `Chunk`, `ChunkBuilder`, `ChunkId`; `SharedBytes`, the DSF `FrameSplitter`, its own Arrow IPC reader and `BodyDecoder` | data |
-| `dash-scales` | `value_ticks` (the client's `valueTicks`), value encoding and segment clipping, column ranges, the CPU decimation passes | L2 |
-| `dash-axes` | `layout_plot` (the client's `layoutPlot`), `value_axis` (auto, manual, held band) | L3 |
-| `dash-scene` | `Scene`, `Viewport`, `Camera`, camera primitives, `LineSpec`, `VisSpec::from_json`, `FrameSummary`, `CommitEvent`, `build` | L4/L5 |
-| `dash-marks` | Mark descriptions (`DrawList`, `MarkItem`, `DrawnEvent`); with feature `gpu`, the line renderer and the WGSL passes | L1 |
-| `dash-gpu` | `GpuContext` (headless lavapipe), `Tier`, `FrameTarget`, `HeadlessTarget` | L0 |
-| `pulsus-synth` | Seeded data: the gallery's line entries and the decimation reference fixtures | test |
-| `dash-golden` | Golden renders, ꟻLIP comparison, the decimation references, the `dash-golden` CLI | test |
-| `xtask` | `cargo xtask spec-lint` | tooling |
+| Crate          | Role                                                                                                                       | Layer ([T02](../../designs/technical/T02-vis-engine.md) §4.1) |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `dash-tokens`  | The design tokens as Rust constants (`tokens.rs`, generated)                                                               | shared                                                        |
+| `dash-units`   | `Unit` and `format_value`, byte-identical to the client's `formatValue`                                                    | L2                                                            |
+| `dash-colour`  | `series_colour_index` (the client's `palette.ts` rule), `SeriesColour`, `GuideColour`                                      | L2                                                            |
+| `dash-wire`    | `Chunk`, `ChunkBuilder`, `ChunkId`; `SharedBytes`, the DSF `FrameSplitter`, its own Arrow IPC reader and `BodyDecoder`     | data                                                          |
+| `dash-scales`  | `value_ticks` (the client's `valueTicks`), value encoding and segment clipping, column ranges, the CPU decimation passes   | L2                                                            |
+| `dash-axes`    | `layout_plot` (the client's `layoutPlot`), `value_axis` (auto, manual, held band)                                          | L3                                                            |
+| `dash-scene`   | `Scene`, `Viewport`, `Camera`, camera primitives, `LineSpec`, `VisSpec::from_json`, `FrameSummary`, `CommitEvent`, `build` | L4/L5                                                         |
+| `dash-marks`   | Mark descriptions (`DrawList`, `MarkItem`, `DrawnEvent`); with feature `gpu`, the line renderer and the WGSL passes        | L1                                                            |
+| `dash-gpu`     | `GpuContext` (headless lavapipe), `Tier`, `FrameTarget`, `HeadlessTarget`                                                  | L0                                                            |
+| `pulsus-synth` | Seeded data: the gallery's line entries and the decimation reference fixtures                                              | test                                                          |
+| `dash-golden`  | Golden renders, ꟻLIP comparison, the decimation references, the `dash-golden` CLI                                          | test                                                          |
+| `xtask`        | `cargo xtask spec-lint`                                                                                                    | tooling                                                       |
 
 Two layering rules are checked by `cargo xtask spec-lint` (`ci:spec-lint`,
 [T02-001](../../designs/technical/T02-vis-engine.md#t02-001--every-vis-is-an-l5-spec-over-l1-marks)):
@@ -50,20 +50,20 @@ Run from the repository root unless stated otherwise. The `make` targets run in 
 image ([Build, test and CI](../development/build-and-ci.md#engine)); `cargo` commands run in
 `engine/` on the host.
 
-| Command | What it does |
-|---|---|
-| `make engine-image` | Builds the image from `engine/ci/lavapipe.Dockerfile` (`DOCKER=podman` for Podman) |
-| `make engine-test` | `cargo nextest run --workspace --exclude dash-golden` in the image |
-| `make engine-lint` | `cargo fmt --check`, `cargo clippy -D warnings`, `cargo xtask spec-lint`, `cargo deny check` in the image |
-| `make engine-goldens` | The golden tests (`cargo test -p dash-golden --release golden_`) in the image |
-| `make engine-goldens-update` | The same with `GOLDEN_UPDATE=1`: writes `engine/crates/dash-golden/goldens/*.png` |
-| `cargo xtask spec-lint` | The crate-graph, WGSL and image-literal checks; exit 1 with each violation |
-| `cargo test --workspace` | Every test on the host; the GPU tests need a lavapipe (llvmpipe) Vulkan adapter, and `golden_gallery` fails outside the image because it asserts the pinned Mesa |
-| `npm run engine-fixtures -- --write` (in `client/`) | Rewrites `engine/fixtures/*.json` from the TS sources |
-| `make engine-web-image` | Builds the engine web image from `engine/ci/web.Dockerfile` on the lavapipe image |
-| `make engine-wasm`, `make engine-wasm-check` | The browser engine into `client/src/engine/wasm/gen/`; `ci:engine-gen` |
-| `make engine-e2e`, `make engine-gpu-smoke` | The engine e2e suite; the adapters headless Chromium sees |
-| `cargo xtask gen-layout [--check]`, `cargo xtask build-wasm [--out DIR]` | `layout.gen.ts` from `dash-protocol`; the threaded engine build |
+| Command                                                                  | What it does                                                                                                                                                     |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `make engine-image`                                                      | Builds the image from `engine/ci/lavapipe.Dockerfile` (`DOCKER=podman` for Podman)                                                                               |
+| `make engine-test`                                                       | `cargo nextest run --workspace --exclude dash-golden` in the image                                                                                               |
+| `make engine-lint`                                                       | `cargo fmt --check`, `cargo clippy -D warnings`, `cargo xtask spec-lint`, `cargo deny check` in the image                                                        |
+| `make engine-goldens`                                                    | The golden tests (`cargo test -p dash-golden --release golden_`) in the image                                                                                    |
+| `make engine-goldens-update`                                             | The same with `GOLDEN_UPDATE=1`: writes `engine/crates/dash-golden/goldens/*.png`                                                                                |
+| `cargo xtask spec-lint`                                                  | The crate-graph, WGSL and image-literal checks; exit 1 with each violation                                                                                       |
+| `cargo test --workspace`                                                 | Every test on the host; the GPU tests need a lavapipe (llvmpipe) Vulkan adapter, and `golden_gallery` fails outside the image because it asserts the pinned Mesa |
+| `npm run engine-fixtures -- --write` (in `client/`)                      | Rewrites `engine/fixtures/*.json` from the TS sources                                                                                                            |
+| `make engine-web-image`                                                  | Builds the engine web image from `engine/ci/web.Dockerfile` on the lavapipe image                                                                                |
+| `make engine-wasm`, `make engine-wasm-check`                             | The browser engine into `client/src/engine/wasm/gen/`; `ci:engine-gen`                                                                                           |
+| `make engine-e2e`, `make engine-gpu-smoke`                               | The engine e2e suite; the adapters headless Chromium sees                                                                                                        |
+| `cargo xtask gen-layout [--check]`, `cargo xtask build-wasm [--out DIR]` | `layout.gen.ts` from `dash-protocol`; the threaded engine build                                                                                                  |
 
 ## The line pipeline
 
@@ -119,13 +119,13 @@ series for explicit timestamps.
 
 Five passes, the same on the GPU (T1, compute) and the CPU (T2, and far items on any tier):
 
-| Pass | Per | Does |
-|---|---|---|
-| P1 reduce | (series, column) | `ColOut` (40 B): first and last finite u, flags (gap before the first sample, inside, after the last, all gaps), the exact number of NaN-free runs and runs 0 and 1 inline |
-| P2 count | series | instances per series |
-| P3 scan | all series | `starts` (exclusive prefix from G, the guide count), `total`, draw-indirect args |
-| P4 emit | series, columns in order | per column: its runs, then the segment into it, then a dot; writes `span_at` and the join flags back |
-| P5 spill | (series, column) with > 2 runs | re-scans the column and writes run k at `span_at + k` |
+| Pass      | Per                            | Does                                                                                                                                                                       |
+| --------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P1 reduce | (series, column)               | `ColOut` (40 B): first and last finite u, flags (gap before the first sample, inside, after the last, all gaps), the exact number of NaN-free runs and runs 0 and 1 inline |
+| P2 count  | series                         | instances per series                                                                                                                                                       |
+| P3 scan   | all series                     | `starts` (exclusive prefix from G, the guide count), `total`, draw-indirect args                                                                                           |
+| P4 emit   | series, columns in order       | per column: its runs, then the segment into it, then a dot; writes `span_at` and the join flags back                                                                       |
+| P5 spill  | (series, column) with > 2 runs | re-scans the column and writes run k at `span_at + k`                                                                                                                      |
 
 What is drawn ([VIZ-006](../../designs/product/05-visualisation-catalogue.md#viz-006--line-decimation-is-visually-lossless), [T02](../../designs/technical/T02-vis-engine.md) §4.4):
 
@@ -152,11 +152,11 @@ so the pixels equal one draw (T02-002 note).
 
 **Buffer lifetimes** ([T04](../../designs/technical/T04-wire-format-and-data-plane.md) §5.7):
 
-| Artefact | Rebuilt when | Never rebuilt on |
-|---|---|---|
-| column ranges | new chunk, pan, zoom, resize, DPR change | theme; a value-range change that keeps the window and plot width |
-| encoded values (per ChunkId, Encoding) | the frame's encoding has no resident buffer for the chunk | pan, zoom, resize with the same encoding |
-| `ColOut`, counts, starts, status | grow with the item, never shrunk | — |
+| Artefact                               | Rebuilt when                                              | Never rebuilt on                                                 |
+| -------------------------------------- | --------------------------------------------------------- | ---------------------------------------------------------------- |
+| column ranges                          | new chunk, pan, zoom, resize, DPR change                  | theme; a value-range change that keeps the window and plot width |
+| encoded values (per ChunkId, Encoding) | the frame's encoding has no resident buffer for the chunk | pan, zoom, resize with the same encoding                         |
+| `ColOut`, counts, starts, status       | grow with the item, never shrunk                          | —                                                                |
 
 Before allocating, `render` releases every encoded-value buffer its draw list does not reference,
 so a chunk has one resident encoding and a dropped chunk none after the next render. Values are
@@ -176,12 +176,12 @@ The test hooks `debug_counters`, `debug_resident`, `debug_ranges`,
 CSS px; device px = CSS × DPR. `y(u) = plot.y + plot.height − (u − ou)·ku`, column x =
 `plot.x + col + 0.5`.
 
-| Kind | Geometry | Coverage |
-|---|---|---|
-| segment | capsule from the previous drawn column's last value to this column's first, radius `width_css/2` (1.5/2 CSS px) | `clamp(r + 0.5 − d, 0, 1)` in device px |
-| span | vertical capsule at the column centre from a run's max to its min, radius `width_css/2` | as segment |
-| dot | disc at the column centre, radius `width_css` | as segment |
-| hline (guide) | x ∈ plot, y ∈ [round(y), round(y) + 1) | 1 |
+| Kind          | Geometry                                                                                                        | Coverage                                |
+| ------------- | --------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| segment       | capsule from the previous drawn column's last value to this column's first, radius `width_css/2` (1.5/2 CSS px) | `clamp(r + 0.5 − d, 0, 1)` in device px |
+| span          | vertical capsule at the column centre from a run's max to its min, radius `width_css/2`                         | as segment                              |
+| dot           | disc at the column centre, radius `width_css`                                                                   | as segment                              |
+| hline (guide) | x ∈ plot, y ∈ [round(y), round(y) + 1)                                                                          | 1                                       |
 
 The vertex shader maps (x, y, lane z) through the viewport's `view_proj`, divides by w and only then
 extrudes in device px. It clips each capsule's device segment to the target's rows ± (r + 2) px
@@ -205,7 +205,7 @@ Values are uploaded as f32 `u = (v − v_ref)·2^−exp` ([T02-014](../../design
   value); a cut end carries its parameter t and lands on the f64 line, so crossings are exact to
   `dx·2⁻²³` px. Spans and dots use clamped u.
 - `value_ticks` ports the client's `niceValueTicks` and `extreme_ticks(lo, hi, height_px,
-  label_height_px)` its `extremeTicks` (#97). They equal the TS on the fixture inputs
+label_height_px)` its `extremeTicks` (#97). They equal the TS on the fixture inputs
   (`ticks.json`, `ticks-extreme.json`, including the power and decade edge rows), checked under
   Node 24.22.3 (`unit:engine-fixtures`) and, for the TS, in every browser engine Playwright pins
   (Chromium, Firefox and WebKit, `e2e:ticks-parity`); other inputs and runtimes are not claimed.
@@ -268,15 +268,15 @@ sRGB-encoded space, so token alphas composite as in CSS and Canvas 2D (T02 §4.2
 
 ## Seams for #90, #93 and #94
 
-| Contract | Provided by Part A |
-|---|---|
-| `drawn`, `FrameInit.id` (ADR-0019) | `Renderer::render → Option<DrawnEvent>`; `Viewport.frame_id` is stored and never changes pixels |
-| `VisSpec.valueRange` (line) | `LineSpec.value_range` (serde `valueRange`), `ValueRange::validated`, the manual axis and its scissor |
-| `FrameSummary.valueAxis` | always set for a line: the drawn domain and whether it is manual |
-| `commit` (ADR-0020) | `CommitEvent`, `ValueCommit` (`{min, max}` or `"auto"`), `Gesture`, `camera::to_window`; no commit rule |
-| camera arithmetic | `camera::{zoom_about, pan_by, contain, fx, fy, to_window}` |
-| held band | `Band::Fixed(w)`, `AxisLabel.fits` |
-| #94 3D | `Camera` enum, f64 `view_proj`, a 16-bit lane in every instance, extrusion after the divide |
+| Contract                                  | Provided by Part A                                                                                                                                                                                                                                                                                                           |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `drawn`, `FrameInit.id` (ADR-0019)        | `Renderer::render → Option<DrawnEvent>`; `Viewport.frame_id` is stored and never changes pixels                                                                                                                                                                                                                              |
+| `VisSpec.valueRange` (line)               | `LineSpec.value_range` (serde `valueRange`), `ValueRange::validated`, the manual axis and its scissor                                                                                                                                                                                                                        |
+| `FrameSummary.valueAxis`                  | always set for a line: the drawn domain and whether it is manual                                                                                                                                                                                                                                                             |
+| `commit` (ADR-0020)                       | `CommitEvent`, `ValueCommit` (`{min, max}` or `"auto"`), `Gesture`, `camera::to_window`; no commit rule                                                                                                                                                                                                                      |
+| camera arithmetic                         | `camera::{zoom_about, pan_by, contain, fx, fy, to_window}`                                                                                                                                                                                                                                                                   |
+| held band                                 | `Band::Fixed(w)`, `AxisLabel.fits`                                                                                                                                                                                                                                                                                           |
+| #94 3D                                    | `Camera` enum, f64 `view_proj`, a 16-bit lane in every instance, extrusion after the divide                                                                                                                                                                                                                                  |
 | `setSelection`, `select` (ADR-0025, #192) | not yet ported: the WASM engine must draw the selection in its layer pass (relevance, `opacity.dimmed`, the `focus` underlay, ring and inner stroke, the `selection` band) and emit `select` with the `HoverItem` under a click before it replaces `engine/index.ts`; the `opacity` module of `dash-tokens` carries `DIMMED` |
 
 ## Parity with the TS sources
@@ -285,17 +285,17 @@ Each Rust port is held to its TypeScript source by a JSON fixture in `engine/fix
 `client/scripts/engine-fixtures.ts` (seeded inputs; non-finite numbers as `"NaN"`, `"Infinity"`,
 `"-Infinity"`):
 
-| Fixture | TS source | Rust test |
-|---|---|---|
-| `format.json` | `i18n/format.ts` `formatValue` | `unit:number-format` |
-| `ticks.json` | `canvas2d/valueTicks.ts`, whose powers come from `pow10` and `powBase` (no `**`, #126) | `unit:layout-parity` |
-| `pow.json` | the JS engine's `**` under Node 24.22.3 (`10 ** k`, `1000 ** p`, `1024 ** p`), not the helpers it checks | `unit:layout-parity` (Rust `js_pow`), `unit:js-pow` (TS `pow10`, `powBase`) |
-| `ticks-extreme.json` | `canvas2d/valueTicks.ts` `valueTicks` and `extremeTicks`: 32 fixed rows, 8 fallback-fit rows, 57 power and decade edge rows and 300 seeded rows over the whole finite range, short plots included (#97) | `unit:layout-parity` (`value_ticks_or_extreme_match_ts`) |
-| `layout.json` | `canvas2d/layout.ts` `layoutPlot` and draw.ts's value axis (via `drawLayer` with label widths from the monospace advance) | `unit:layout-parity` |
-| `columns.json` | `canvas2d/columns.ts` `lineColumns` (plus each column's first sample) | `unit:columns-parity` |
-| `palette.json` | `canvas2d/palette.ts` `seriesColourIndex` | `unit:colour-hash` |
-| `synth.json` | `dev/synth.ts` `synthLines` via `dev/gallery.ts` | `unit:synth-parity` |
-| `summary.json` | `canvas2d/summary.ts` `frameSummary` via `drawLayer` | `unit:frame-summary-parity` |
+| Fixture              | TS source                                                                                                                                                                                               | Rust test                                                                   |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `format.json`        | `i18n/format.ts` `formatValue`                                                                                                                                                                          | `unit:number-format`                                                        |
+| `ticks.json`         | `canvas2d/valueTicks.ts`, whose powers come from `pow10` and `powBase` (no `**`, #126)                                                                                                                  | `unit:layout-parity`                                                        |
+| `pow.json`           | the JS engine's `**` under Node 24.22.3 (`10 ** k`, `1000 ** p`, `1024 ** p`), not the helpers it checks                                                                                                | `unit:layout-parity` (Rust `js_pow`), `unit:js-pow` (TS `pow10`, `powBase`) |
+| `ticks-extreme.json` | `canvas2d/valueTicks.ts` `valueTicks` and `extremeTicks`: 32 fixed rows, 8 fallback-fit rows, 57 power and decade edge rows and 300 seeded rows over the whole finite range, short plots included (#97) | `unit:layout-parity` (`value_ticks_or_extreme_match_ts`)                    |
+| `layout.json`        | `canvas2d/layout.ts` `layoutPlot` and draw.ts's value axis (via `drawLayer` with label widths from the monospace advance)                                                                               | `unit:layout-parity`                                                        |
+| `columns.json`       | `canvas2d/columns.ts` `lineColumns` (plus each column's first sample)                                                                                                                                   | `unit:columns-parity`                                                       |
+| `palette.json`       | `canvas2d/palette.ts` `seriesColourIndex`                                                                                                                                                               | `unit:colour-hash`                                                          |
+| `synth.json`         | `dev/synth.ts` `synthLines` via `dev/gallery.ts`                                                                                                                                                        | `unit:synth-parity`                                                         |
+| `summary.json`       | `canvas2d/summary.ts` `frameSummary` via `drawLayer`                                                                                                                                                    | `unit:frame-summary-parity`                                                 |
 
 A change to any of those TS files (or `drawLineSeries`, `keyHash.ts`, the tokens) must regenerate
 the fixtures (`npm run engine-fixtures -- --write`) and keep the Rust port equal: `npm test` fails on
@@ -372,12 +372,12 @@ for `wasm32-unknown-unknown`.
 
 ### What it reads
 
-| Item | Accepted |
-|---|---|
-| Messages | Schema and RecordBatch, metadata V5, little-endian; never DictionaryBatch |
-| Types | `uint8/16/32/64` (unsigned), `float64` (DOUBLE), `bool`, `utf8`, `timestamp_ms` (MILLISECOND, `"UTC"`), `list<utf8>`, `fixed_size_list<float64?>` |
-| Not accepted | dictionaries, body compression, variadic buffers, custom metadata on messages or fields, schema features, any other type |
-| Schemas | `labels/1`, `metric_matrix.grid/1`, `coverage/1`, `error/1`: exactly B1's columns (count, order, name, type, nullability) and exactly their metadata keys |
+| Item         | Accepted                                                                                                                                                  |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Messages     | Schema and RecordBatch, metadata V5, little-endian; never DictionaryBatch                                                                                 |
+| Types        | `uint8/16/32/64` (unsigned), `float64` (DOUBLE), `bool`, `utf8`, `timestamp_ms` (MILLISECOND, `"UTC"`), `list<utf8>`, `fixed_size_list<float64?>`         |
+| Not accepted | dictionaries, body compression, variadic buffers, custom metadata on messages or fields, schema features, any other type                                  |
+| Schemas      | `labels/1`, `metric_matrix.grid/1`, `coverage/1`, `error/1`: exactly B1's columns (count, order, name, type, nullability) and exactly their metadata keys |
 
 An extra column is `Unsupported("column")`. A minor version that adds a column or key ships
 together with the reader that knows it
@@ -443,17 +443,17 @@ violation as `IpcError::Flatbuffer`. It never panics.
 
 Each part follows B2's state table:
 
-| State | Frame | Result |
-|---|---|---|
-| new | `SCHEMA` (`labels/1`) | labels-open |
-| new | `META` planned | data-planned (validated, no event) |
-| new | `ERROR\|LAST` | `Upstream`, `PartEnd` (a part that never opened) |
-| labels-open | `BATCH` | rows added; with `LAST`: `PartEnd`, labels-done |
-| data-planned | `SCHEMA` (`metric_matrix.grid/1`) | `Grid` |
-| data-open | `BATCH` | `Chunk` |
-| data-open | `META` partial or final with `LAST` | `Coverage`, `PartEnd`; held until the labels part finishes |
-| data-open | `META` partial without `LAST` | `Coverage`, then closing |
-| data-open or closing | `ERROR\|LAST` | `Upstream`, `PartEnd` |
+| State                | Frame                               | Result                                                     |
+| -------------------- | ----------------------------------- | ---------------------------------------------------------- |
+| new                  | `SCHEMA` (`labels/1`)               | labels-open                                                |
+| new                  | `META` planned                      | data-planned (validated, no event)                         |
+| new                  | `ERROR\|LAST`                       | `Upstream`, `PartEnd` (a part that never opened)           |
+| labels-open          | `BATCH`                             | rows added; with `LAST`: `PartEnd`, labels-done            |
+| data-planned         | `SCHEMA` (`metric_matrix.grid/1`)   | `Grid`                                                     |
+| data-open            | `BATCH`                             | `Chunk`                                                    |
+| data-open            | `META` partial or final with `LAST` | `Coverage`, `PartEnd`; held until the labels part finishes |
+| data-open            | `META` partial without `LAST`       | `Coverage`, then closing                                   |
+| data-open or closing | `ERROR\|LAST`                       | `Upstream`, `PartEnd`                                      |
 
 Any other frame fails the part with `Failed(Order)`. Other checks also fail only their own part
 (T04-010), and the part's later frames are discarded:
@@ -483,6 +483,7 @@ linked to it fails in the same call with `Order("labels part failed")`, and any 
 holding is discarded.
 
 **Stream-level checks.** These fail every open part through `fail_stream`:
+
 - an unknown flag bit (`Flags`);
 - an END with a payload, a part, a rank or any flag (`Malformed("end")`);
 - a PING with a payload or a part (`Malformed("ping")`);
@@ -546,15 +547,15 @@ The values, the accounting and the writer's side are on the
 `cost::*`), and `unit:limits-json` checks every one against the file. Each count is computed
 from validated offsets and lengths before the `Vec` or `String` it bounds is allocated.
 
-| Limit | Default | Past it |
-|---|---|---|
-| open parts | 64 | the stream fails: every open part `Failed(Stream(Limit))` |
-| distinct part ids per body | 1 024 | the stream fails |
-| rows per batch | labels 1 048 576, grid 65 536 | the part fails (`Limit`) |
-| series per data part, label rows per labels part, label bytes per labels part | 1 048 576, 4 194 304, 16 MiB | the part fails |
-| META list elements (all lists), META or ERROR string bytes | 4 096, 1 MiB | the part fails (a part-0 ERROR fails the stream) |
-| body budget | 64 MiB | the stream fails (`Limit("body budget")`) |
-| value budget | 1 GiB | the stream fails (`Limit("value budget")`) |
+| Limit                                                                         | Default                       | Past it                                                   |
+| ----------------------------------------------------------------------------- | ----------------------------- | --------------------------------------------------------- |
+| open parts                                                                    | 64                            | the stream fails: every open part `Failed(Stream(Limit))` |
+| distinct part ids per body                                                    | 1 024                         | the stream fails                                          |
+| rows per batch                                                                | labels 1 048 576, grid 65 536 | the part fails (`Limit`)                                  |
+| series per data part, label rows per labels part, label bytes per labels part | 1 048 576, 4 194 304, 16 MiB  | the part fails                                            |
+| META list elements (all lists), META or ERROR string bytes                    | 4 096, 1 MiB                  | the part fails (a part-0 ERROR fails the stream)          |
+| body budget                                                                   | 64 MiB                        | the stream fails (`Limit("body budget")`)                 |
+| value budget                                                                  | 1 GiB                         | the stream fails (`Limit("value budget")`)                |
 
 - **Body budget.** A monotonic count of the bytes the decoder creates for the body: per part,
   per SCHEMA frame (debited before it is copied, and kept if it is rejected; its memory goes with the part, the charge
@@ -595,7 +596,7 @@ from validated offsets and lengths before the `Vec` or `String` it bounds is all
 - **Part 0.** At most one stream-level ERROR; a second fails the stream (`Malformed("part 0")`).
   It is charged as an error row and is not a part.
 - **API.** `BodyDecoder::new(first)` uses the defaults; `BodyDecoder::with_limits(first,
-  Limits)` takes another set (tests use `limits-test.json`). `retained()` returns
+Limits)` takes another set (tests use `limits-test.json`). `retained()` returns
   `(open parts, distinct part ids seen, body budget used)`.
 - **The writer-valid guarantee.** The Go writer enforces the same limits first and turns each
   into an explicit outcome (split batches, `truncated` coverage, the stream-level ERROR), so a
@@ -604,6 +605,7 @@ from validated offsets and lengths before the `Vec` or `String` it bounds is all
   writer's budget check off) fails with `Limit`.
 
 **Input and source bounds** (for Part D's byte pump):
+
 - `FrameSplitter::push` measures a chunk by `SharedBytes::backing_len()`, the whole allocation,
   and refuses one above `MAX_CHUNK` (128 MiB) with `Limit("chunk")`, sticky.
   `FrameSplitter::retained_bytes()` (the current chunk, a split payload's buffer and the header
@@ -621,18 +623,18 @@ from validated offsets and lengths before the `Vec` or `String` it bounds is all
 
 ### Gates
 
-| Gate | Test | Checks |
-|---|---|---|
-| `unit:codec-roundtrip` (Rust) | `tests/codec_roundtrip.rs` | the five B1 fixtures decode to their `.expect.json`, plus the spot checks |
-| `unit:dsf-header` (Rust) | `src/dsf.rs` | the B1 header bytes; version, reserved, type, flags and length faults |
-| `unit:fb-reader` | `src/fb.rs`, `tests/alias_alloc.rs` | hand-built and mutated flatbuffers; aliased strings refused without copying (counting allocator): defaults, bounds, alignment, references, closed field set, aliasing, depth and table counts, metadata and frame lengths |
-| `unit:dsf-bounds` | `tests/dsf_bounds.rs`, `tests/dsf_bounds_layout.rs` | split points, header and frame faults, state rules, links, padding, offsets, closed sets, IPC corruptions, arithmetic boundaries, end of input |
-| `unit:dsf-fuzz-smoke` | `tests/fuzz_smoke.rs` | 25 000 seeded mutants per fixture: no panic, consistent chunks |
-| `unit:arrow-alignment` (Rust) | `tests/arrow_alignment.rs` | every split point pins nothing; 8-but-not-64-aligned grid buffers and bodies are refused |
-| `unit:coverage-complete` (Rust) | `src/coverage.rs` | `complete`, `retention_limited` and `exact` |
-| `unit:limits-json` (Rust) | `src/limits.rs` | every limit, cost and reserve and `MAX_GRID_LEN` = `wire/schemas/limits.json` |
-| `unit:dsf-limits` | `tests/dsf_limits.rs`, `tests/limits_alloc.rs` (counting allocator: schemas debited before copying, rejected schemas exhausting the budget, stream schemas never copied, one copy behind a held grid event, bounded diagnostics) | the source, input and byte-pump bounds; open and distinct parts, rows, labels, META and ERROR strings, the body and value budgets on built bodies; every writer-valid `limits-*.dsf` fixture and `budget-over.dsf` |
-| `ci:spec-lint` (`dash-wire-deps`) | `xtask/tests/spec_lint.rs` | `dash-wire` depends only on `thiserror` and `bytemuck` |
+| Gate                              | Test                                                                                                                                                                                                                             | Checks                                                                                                                                                                                                                    |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unit:codec-roundtrip` (Rust)     | `tests/codec_roundtrip.rs`                                                                                                                                                                                                       | the five B1 fixtures decode to their `.expect.json`, plus the spot checks                                                                                                                                                 |
+| `unit:dsf-header` (Rust)          | `src/dsf.rs`                                                                                                                                                                                                                     | the B1 header bytes; version, reserved, type, flags and length faults                                                                                                                                                     |
+| `unit:fb-reader`                  | `src/fb.rs`, `tests/alias_alloc.rs`                                                                                                                                                                                              | hand-built and mutated flatbuffers; aliased strings refused without copying (counting allocator): defaults, bounds, alignment, references, closed field set, aliasing, depth and table counts, metadata and frame lengths |
+| `unit:dsf-bounds`                 | `tests/dsf_bounds.rs`, `tests/dsf_bounds_layout.rs`                                                                                                                                                                              | split points, header and frame faults, state rules, links, padding, offsets, closed sets, IPC corruptions, arithmetic boundaries, end of input                                                                            |
+| `unit:dsf-fuzz-smoke`             | `tests/fuzz_smoke.rs`                                                                                                                                                                                                            | 25 000 seeded mutants per fixture: no panic, consistent chunks                                                                                                                                                            |
+| `unit:arrow-alignment` (Rust)     | `tests/arrow_alignment.rs`                                                                                                                                                                                                       | every split point pins nothing; 8-but-not-64-aligned grid buffers and bodies are refused                                                                                                                                  |
+| `unit:coverage-complete` (Rust)   | `src/coverage.rs`                                                                                                                                                                                                                | `complete`, `retention_limited` and `exact`                                                                                                                                                                               |
+| `unit:limits-json` (Rust)         | `src/limits.rs`                                                                                                                                                                                                                  | every limit, cost and reserve and `MAX_GRID_LEN` = `wire/schemas/limits.json`                                                                                                                                             |
+| `unit:dsf-limits`                 | `tests/dsf_limits.rs`, `tests/limits_alloc.rs` (counting allocator: schemas debited before copying, rejected schemas exhausting the budget, stream schemas never copied, one copy behind a held grid event, bounded diagnostics) | the source, input and byte-pump bounds; open and distinct parts, rows, labels, META and ERROR strings, the body and value budgets on built bodies; every writer-valid `limits-*.dsf` fixture and `budget-over.dsf`        |
+| `ci:spec-lint` (`dash-wire-deps`) | `xtask/tests/spec_lint.rs`                                                                                                                                                                                                       | `dash-wire` depends only on `thiserror` and `bytemuck`                                                                                                                                                                    |
 
 The tests share a test kit (`tests/common/`) that reads and writes the Arrow flatbuffer tables
 and DSF bodies used for the mutations. `dash-wire` is built with `opt-level = 2` in the dev
@@ -653,14 +655,14 @@ streams Arrow data to a data worker.
 `client/src/engine/index.ts` calls `chooseEngine` (`select.ts`) once per page; the first match
 wins:
 
-| # | Condition | Engine |
-|---|---|---|
-| 1 | The flag (the URL's `?engine=`, else the build's `VITE_ENGINE`) is `canvas2d` | Canvas 2D |
-| 2 | The session is marked failed (`failFlag.ts`: a trap, a second device loss, or a failed boot, below) | Canvas 2D |
-| 3 | `?mode=mtr` or `?mode=static` (MT-R is #269, Static's PNGs #270) | Canvas 2D |
-| 4 | No `OffscreenCanvas`, or neither WebGPU nor WebGL2 | Canvas 2D |
-| 5 | `?mode=st`, not cross-origin isolated, or no `Atomics.waitAsync` | the routing engine on the **single-thread engine** (`mode: 'st'`, [below](#the-single-thread-engine-part-c2d2)) |
-| 6 | Otherwise: no flag, `wasm`, empty or any other value | the routing engine (line frames on the engine, the other kinds on Canvas 2D); `?mode=t2` forces WebGL2 |
+| #   | Condition                                                                                           | Engine                                                                                                          |
+| --- | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| 1   | The flag (the URL's `?engine=`, else the build's `VITE_ENGINE`) is `canvas2d`                       | Canvas 2D                                                                                                       |
+| 2   | The session is marked failed (`failFlag.ts`: a trap, a second device loss, or a failed boot, below) | Canvas 2D                                                                                                       |
+| 3   | `?mode=mtr` or `?mode=static` (MT-R is #269, Static's PNGs #270)                                    | Canvas 2D                                                                                                       |
+| 4   | No `OffscreenCanvas`, or neither WebGPU nor WebGL2                                                  | Canvas 2D                                                                                                       |
+| 5   | `?mode=st`, not cross-origin isolated, or no `Atomics.waitAsync`                                    | the routing engine on the **single-thread engine** (`mode: 'st'`, [below](#the-single-thread-engine-part-c2d2)) |
+| 6   | Otherwise: no flag, `wasm`, empty or any other value                                                | the routing engine (line frames on the engine, the other kinds on Canvas 2D); `?mode=t2` forces WebGL2          |
 
 There are two overrides, and only `canvas2d` does anything: `?engine=canvas2d` on a page, and a
 `VITE_ENGINE=canvas2d` build (the engine is still built in; the main e2e suite pins its builds this
@@ -693,14 +695,14 @@ the MT engine draws runs unchanged: the same Rust, the same TS frames, controlle
 format. Only the build, the worker topology and the input transport differ (T03 §9.2,
 [ADR-0033](../../designs/adr/0033-st-render-worker-script.md)).
 
-| | MT | ST |
-|---|---|---|
-| Build | `cargo xtask build-wasm` (`+atomics`, `build-std`, shared imported memory) → `gen/dash_core_mt*` | `cargo xtask build-wasm --st` (`--no-default-features --features st`, no `+atomics`, the module's own memory ≤ 2 GiB) → `gen-st/dash_core_st*` |
-| Glue | `virtual:dash-engine` | `virtual:dash-engine-st` |
-| Workers | `render.worker.ts` and the rayon pool | `render-st.worker.ts` only |
-| CPU decimation (T2, far items) | rayon over series | the same loops, in order (`dash-scales` without `parallel`): the same output |
-| Input | the shared input ring | `BatchRing`: the same records in transferred batches |
-| Files | `assets/dash-engine-mt-*` | `assets/dash-engine-st-*` |
+|                                | MT                                                                                               | ST                                                                                                                                             |
+| ------------------------------ | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Build                          | `cargo xtask build-wasm` (`+atomics`, `build-std`, shared imported memory) → `gen/dash_core_mt*` | `cargo xtask build-wasm --st` (`--no-default-features --features st`, no `+atomics`, the module's own memory ≤ 2 GiB) → `gen-st/dash_core_st*` |
+| Glue                           | `virtual:dash-engine`                                                                            | `virtual:dash-engine-st`                                                                                                                       |
+| Workers                        | `render.worker.ts` and the rayon pool                                                            | `render-st.worker.ts` only                                                                                                                     |
+| CPU decimation (T2, far items) | rayon over series                                                                                | the same loops, in order (`dash-scales` without `parallel`): the same output                                                                   |
+| Input                          | the shared input ring                                                                            | `BatchRing`: the same records in transferred batches                                                                                           |
+| Files                          | `assets/dash-engine-mt-*`                                                                        | `assets/dash-engine-st-*`                                                                                                                      |
 
 Both workers share their logic in `wasm/renderCore.ts`; `render.worker.ts` and
 `render-st.worker.ts` differ only in their bindings and in starting the pool. The ST wasm is
@@ -738,11 +740,11 @@ in flight: main's count, or the worker's `depth`).
 header (`role="status"`, token colours, no close button), whichever frame booted the engine, with
 the text for its reason (`engineMode()` in `engine/index.ts`, first match):
 
-| Reason | When | Text |
-|---|---|---|
-| `forced` | `?mode=st` | "Reduced performance: the single-thread chart engine was requested for this page." |
-| `isolation` | not cross-origin isolated | "Reduced performance: cross-origin isolation is off (ask your admin)." |
-| `waitAsync` | isolated, no `Atomics.waitAsync` | "Reduced performance: this browser lacks a feature the fast chart engine needs." |
+| Reason      | When                             | Text                                                                               |
+| ----------- | -------------------------------- | ---------------------------------------------------------------------------------- |
+| `forced`    | `?mode=st`                       | "Reduced performance: the single-thread chart engine was requested for this page." |
+| `isolation` | not cross-origin isolated        | "Reduced performance: cross-origin isolation is off (ask your admin)."             |
+| `waitAsync` | isolated, no `Atomics.waitAsync` | "Reduced performance: this browser lacks a feature the fast chart engine needs."   |
 
 `engineMode()` is null before the first frame, `{mode: 'mt'}`, `{mode: 'st', reason}` or
 `{mode: 'canvas2d'}` (a Canvas 2D page, a failed boot, or a fatal engine); `onEngineMode(cb)`
@@ -826,11 +828,11 @@ the BFF-verified `/asset-manifest.json` (`fetch(url, {integrity})`, one retry; w
 dev server fetches it plainly and a release build has no engine), compiles it
 (`WebAssembly.compileStreaming`) and posts the `Module`:
 
-| Thread | Does |
-|---|---|
-| main | routing frames and their state, the `Module`, the workers, the `pulsus-engine` Trusted Types policy |
+| Thread                           | Does                                                                                                                                                                                                |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| main                             | routing frames and their state, the `Module`, the workers, the `pulsus-engine` Trusted Types policy                                                                                                 |
 | render (`wasm/render.worker.ts`) | instantiates the engine on a new shared memory (≤ 2 GiB), `engine_start` (control block, GPU), the frame table, one renderer and surface per frame, the frame loop on the worker's animation frames |
-| pool × m (`wasm/pool.worker.ts`) | rayon threads on the same module and memory, started by the main thread when the render worker asks (`spawn-pool{ptr}`); m = `clamp(hwc − 3 − clamp(⌊hwc/4⌋, 1, 3), 1, 6)` |
+| pool × m (`wasm/pool.worker.ts`) | rayon threads on the same module and memory, started by the main thread when the render worker asks (`spawn-pool{ptr}`); m = `clamp(hwc − 3 − clamp(⌊hwc/4⌋, 1, 3), 1, 6)`                          |
 
 Messages are in `wasm/protocol.ts` (tag `t`): `boot`, `create` (the canvas transferred), `spec`,
 `data` (series cloned; heatmap and scalar `null`), `theme`, `dispose` and `input` (a wake-up) to
@@ -847,11 +849,11 @@ In MT, a board or Explore range query reaches the engine as DSF, and the line fr
 decoded chunk by reference. The main thread never parses the data (T03-003): it reads the response
 body as bytes and hands each read to the render worker, and the pool decodes it.
 
-| Engine | Range data |
-|---|---|
-| MT, booted (status 1 or 2) | DSF, decoded on the pool, the chunk by reference |
-| ST | JSON, as before (a resumable ST decode is #281) |
-| Canvas 2D, or before the first boot | JSON, as before |
+| Engine                              | Range data                                       |
+| ----------------------------------- | ------------------------------------------------ |
+| MT, booted (status 1 or 2)          | DSF, decoded on the pool, the chunk by reference |
+| ST                                  | JSON, as before (a resumable ST decode is #281)  |
+| Canvas 2D, or before the first boot | JSON, as before                                  |
 
 **The decoder slot.** `client/src/api/rangeDecoder.ts` holds the API layer's range decoder. It
 imports nothing from `engine/`. When an MT backend boots, `engine/index.ts` fills the slot with
@@ -862,17 +864,17 @@ application/json;q=0.1` (see [panels](panels.md#range-data-json-or-dsf-68-part-d
 
 **Messages** (`wasm/protocol.ts`; MT only):
 
-| Direction | Message | What |
-|---|---|---|
-| main → render | `decode-begin {req}` | a decode; `req` is page-unique |
-| main → render | `decode-chunk {req, buf}` | one read's exact bytes, in order, `buf` transferred |
-| render → main | `decode-credit {req, bytes}` | bytes the pool has consumed |
-| main → render | `decode-end {req}`, `decode-abort {req}` | the end of the body; the request's signal aborted |
-| render → main | `decoded {req, chunk, epoch, head, ts, vs}` | the table id and epoch of the chunk, the head (grid, `dash.planned`, the final coverage, each series' key and labels), one shared `ts` and each series over the full grid (absent points NaN), `ts` and `vs` transferred |
-| render → main | `decode-failed {req, kind, message, row?, coverage?, planned?}` | `error` (an `error/1` row), `limit` (a B3 limit), `invalid` (T04-010), `ids`, `busy` |
-| main → render | `data-chunk {id, chunk, epoch}` | `setData` by reference |
-| render → main | `chunk-missing {id, chunk}` | the chunk was evicted, or is of another epoch: the frame posts its values |
-| main → render | `chunk-release {chunk, epoch}` | the registered array was collected |
+| Direction     | Message                                                         | What                                                                                                                                                                                                                     |
+| ------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| main → render | `decode-begin {req}`                                            | a decode; `req` is page-unique                                                                                                                                                                                           |
+| main → render | `decode-chunk {req, buf}`                                       | one read's exact bytes, in order, `buf` transferred                                                                                                                                                                      |
+| render → main | `decode-credit {req, bytes}`                                    | bytes the pool has consumed                                                                                                                                                                                              |
+| main → render | `decode-end {req}`, `decode-abort {req}`                        | the end of the body; the request's signal aborted                                                                                                                                                                        |
+| render → main | `decoded {req, chunk, epoch, head, ts, vs}`                     | the table id and epoch of the chunk, the head (grid, `dash.planned`, the final coverage, each series' key and labels), one shared `ts` and each series over the full grid (absent points NaN), `ts` and `vs` transferred |
+| render → main | `decode-failed {req, kind, message, row?, coverage?, planned?}` | `error` (an `error/1` row), `limit` (a B3 limit), `invalid` (T04-010), `ids`, `busy`                                                                                                                                     |
+| main → render | `data-chunk {id, chunk, epoch}`                                 | `setData` by reference                                                                                                                                                                                                   |
+| render → main | `chunk-missing {id, chunk}`                                     | the chunk was evicted, or is of another epoch: the frame posts its values                                                                                                                                                |
+| main → render | `chunk-release {chunk, epoch}`                                  | the registered array was collected                                                                                                                                                                                       |
 
 **Backpressure** (`streamDecoder`):
 
@@ -887,11 +889,11 @@ application/json;q=0.1` (see [panels](panels.md#range-data-json-or-dsf-68-part-d
 
 **The worker** (`dash-core` `decode.rs`, `web/mod.rs`):
 
-| Thread | Owns |
-|---|---|
-| main | the fetch and its reader (bytes only), the backpressure, the assembly, `chunkRefs` |
-| render | the `DecodeService`, the chunk table and the id allocator; it never decodes |
-| pool | feeding the `FrameSplitter` and `BodyDecoder`; `join_grid` |
+| Thread | Owns                                                                               |
+| ------ | ---------------------------------------------------------------------------------- |
+| main   | the fetch and its reader (bytes only), the backpressure, the assembly, `chunkRefs` |
+| render | the `DecodeService`, the chunk table and the id allocator; it never decodes        |
+| pool   | feeding the `FrameSplitter` and `BodyDecoder`; `join_grid`                         |
 
 `engine_decode_chunk` copies a read into 64-aligned slabs (`slabs_from`) and queues them. `pump`
 starts at most one pool task per request; the task drains the queue in order and credits each slab.
@@ -914,14 +916,14 @@ A body with other than one grid part is `invalid`.
 
 **Data by reference** (`wasm/frame.ts`, `wasm/chunkRefs.ts`):
 
-| Step | Behaviour |
-|---|---|
-| `WasmFrame.setData(d)` | `refOf(d.series)` of the current epoch → `data-chunk`; else the values, as before |
-| `chunk-missing` | the frame posts the values of its last `setData` |
-| restart | a new epoch: old references are stale, so values are posted |
-| collected | the `FinalizationRegistry` posts `chunk-release`; a frame still holding the chunk keeps drawing it |
-| pressure | unheld chunks beyond 256 MiB are evicted, least recently used first: at every insert, and at the next tick after ownership changed (a frame replaced, cleared or disposed its data, or rebuilt its layer: a chunk becomes unheld when its last frame lets go); a tick with no change does not scan the table |
-| refused or abandoned | a result whose `dash.planned` main refuses, and a `decoded` that arrives for a session already aborted, are released at once (`releaseChunk` → `chunk-release`): no array will ever hold them |
+| Step                   | Behaviour                                                                                                                                                                                                                                                                                                    |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `WasmFrame.setData(d)` | `refOf(d.series)` of the current epoch → `data-chunk`; else the values, as before                                                                                                                                                                                                                            |
+| `chunk-missing`        | the frame posts the values of its last `setData`                                                                                                                                                                                                                                                             |
+| restart                | a new epoch: old references are stale, so values are posted                                                                                                                                                                                                                                                  |
+| collected              | the `FinalizationRegistry` posts `chunk-release`; a frame still holding the chunk keeps drawing it                                                                                                                                                                                                           |
+| pressure               | unheld chunks beyond 256 MiB are evicted, least recently used first: at every insert, and at the next tick after ownership changed (a frame replaced, cleared or disposed its data, or rebuilt its layer: a chunk becomes unheld when its last frame lets go); a tick with no change does not scan the table |
+| refused or abandoned   | a result whose `dash.planned` main refuses, and a `decoded` that arrives for a session already aborted, are released at once (`releaseChunk` → `chunk-release`): no array will ever hold them                                                                                                                |
 
 Only the identical array matches. A filtered, isolated or merged list (for example `framePlan`'s
 isolated series, or a bar chart's common grid) is another array and goes by value. Chunks belong to
@@ -931,21 +933,21 @@ one (T04-017).
 **The memory contract**
 ([ADR-0034](../../designs/adr/0034-grid-part-joined-into-one-chunk.md)), and the only claim made:
 
-| Memory | Bound |
-|---|---|
+| Memory    | Bound                                                                                                                                                                             |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | In flight | per decode, the B3 wire limits the decoder enforces (a frame payload of at most 64 MiB, a grid of at most 2²² points, the body and value budgets), × at most 2 decodes per worker |
-| Completed | the table's chunks held by no frame, at most 256 MiB, LRU; plus main's arrays, held by the query cache |
+| Completed | the table's chunks held by no frame, at most 256 MiB, LRU; plus main's arrays, held by the query cache                                                                            |
 
 **Fallbacks.**
 
-| Outcome | What happens |
-|---|---|
-| `limit` (a B3 limit, a joined size over 2³¹ samples, a read over `max_chunk`) | one JSON retry |
-| `ids` (the table's ids used up) | one JSON retry |
-| `busy` (two decodes already open) | JSON at once; the DSF body is not read |
-| `gone` (no running engine, or a restart or failure mid-decode) | one JSON retry |
-| `error` (an `error/1` row) | its class's `ApiError` (`errorFromRow`) |
-| `invalid` (T04-010), or a missing or invalid `dash.planned` | `ApiError('internal')` and the `rum:wire_invalid` mark; no retry |
+| Outcome                                                                       | What happens                                                     |
+| ----------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `limit` (a B3 limit, a joined size over 2³¹ samples, a read over `max_chunk`) | one JSON retry                                                   |
+| `ids` (the table's ids used up)                                               | one JSON retry                                                   |
+| `busy` (two decodes already open)                                             | JSON at once; the DSF body is not read                           |
+| `gone` (no running engine, or a restart or failure mid-decode)                | one JSON retry                                                   |
+| `error` (an `error/1` row)                                                    | its class's `ApiError` (`errorFromRow`)                          |
+| `invalid` (T04-010), or a missing or invalid `dash.planned`                   | `ApiError('internal')` and the `rum:wire_invalid` mark; no retry |
 
 **The probe** (fault builds, `?probe=1`) adds `decodes()` (begun, done, failed, aborted, retried as
 JSON, body bytes the pool consumed, by-reference `setData`), `chunks()` (the table's count, bytes and unheld bytes, and the decodes in flight, through
@@ -965,13 +967,13 @@ worker through the control block's input ring
 **Records.** A 16-byte header `0 u8 kind · 1 u8 flags · 2 u16 size · 4 u32 seq · 8 f64 t_ms` (the
 main thread's `performance.now()` at the call), little-endian, every size a multiple of 8:
 
-| Kind | Name | Size | Payload |
-|---|---|---|---|
-| `0x00` | Wrap | — | continue at the start of the ring (written in a gap at the end that a record would cross) |
-| `0x20` | Resize | 40 | `f32` CSS width, height and DPR, `u32` device width and height (`round(css × dpr)`), `u32` frame |
-| `0x23` | Camera | 64 | `u32` frame, pad, `f64` view lo and hi (ms), value min and max (NaN = auto), band (NaN = measured) |
-| `0x24` | Overlay (Part C2b) | 64 | `u32` frame, `u8` hover (0 none, 1 pointer, 2 key), `u8` box (0, 1), `u16` 0, `f64` pointer x and y (CSS px), `u32` key index, `u32` 0, `f64` box x0 and x (CSS px); fields a mode does not use are 0 |
-| `0x25` | Select (Part C2b) | 40 | `u32` frame, `u32` 0, `f64` x and y (CSS px) |
+| Kind   | Name               | Size | Payload                                                                                                                                                                                               |
+| ------ | ------------------ | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0x00` | Wrap               | —    | continue at the start of the ring (written in a gap at the end that a record would cross)                                                                                                             |
+| `0x20` | Resize             | 40   | `f32` CSS width, height and DPR, `u32` device width and height (`round(css × dpr)`), `u32` frame                                                                                                      |
+| `0x23` | Camera             | 64   | `u32` frame, pad, `f64` view lo and hi (ms), value min and max (NaN = auto), band (NaN = measured)                                                                                                    |
+| `0x24` | Overlay (Part C2b) | 64   | `u32` frame, `u8` hover (0 none, 1 pointer, 2 key), `u8` box (0, 1), `u16` 0, `f64` pointer x and y (CSS px), `u32` key index, `u32` 0, `f64` box x0 and x (CSS px); fields a mode does not use are 0 |
+| `0x25` | Select (Part C2b)  | 40   | `u32` frame, `u32` 0, `f64` x and y (CSS px)                                                                                                                                                          |
 
 `0x26` is reserved. The offsets are `dash-protocol::input`, generated into `layout.gen.ts`
 (`REC_*`, `RESIZE_*`, `CAMERA_*`, `OVERLAY_*`, `SELECT_*`).
@@ -1042,14 +1044,14 @@ controller's camera and overlay changes are batched: a task writes at most one C
 Overlay ([below](#hover-select-and-the-overlay-part-c2b)), so a Ctrl or ⌘ wheel that zooms both
 axes writes one Camera.
 
-| `ControlledFrame` call | Controller | `WasmFrame` |
-|---|---|---|
-| `setSpec` | `setSpec`, then `layoutChanged` | `setSpec` |
-| `setData`, `setTheme` | `layoutChanged` | same call |
-| `setTimeWindow` | `setTimeWindow`, `layoutChanged` when it returns true | — (the camera carries the view) |
-| `resize` | `resize`, `layoutChanged` | `resize` |
-| `setEvents`, `setSelection` | — | same call (kept, not drawn) |
-| `dispose` | `dispose` | `dispose` |
+| `ControlledFrame` call      | Controller                                            | `WasmFrame`                     |
+| --------------------------- | ----------------------------------------------------- | ------------------------------- |
+| `setSpec`                   | `setSpec`, then `layoutChanged`                       | `setSpec`                       |
+| `setData`, `setTheme`       | `layoutChanged`                                       | same call                       |
+| `setTimeWindow`             | `setTimeWindow`, `layoutChanged` when it returns true | — (the camera carries the view) |
+| `resize`                    | `resize`, `layoutChanged`                             | `resize`                        |
+| `setEvents`, `setSelection` | —                                                     | same call (kept, not drawn)     |
+| `dispose`                   | `dispose`                                             | `dispose`                       |
 
 **The stage.** The controller reads the geometry of the frame on screen (`Stage.model()`): the
 plot, the value domain and the value-label band. For an engine frame that is the stage of the
@@ -1059,7 +1061,16 @@ at submit with the rest of the presentation (`Presented.stage`) and, when the pr
 completes, sends it before its `drawn`:
 
 ```json
-{"t":"stage","id":1,"rseq":4,"stage":{"plot":{"x":50,"y":8,"width":742,"height":206},"domain":{"min":0,"max":30},"labelW":38}}
+{
+  "t": "stage",
+  "id": 1,
+  "rseq": 4,
+  "stage": {
+    "plot": { "x": 50, "y": 8, "width": 742, "height": 206 },
+    "domain": { "min": 0, "max": 30 },
+    "labelW": 38
+  }
+}
 ```
 
 It is sent only for a presentation of the frame's current Resize, and only when (rseq, stage)
@@ -1098,12 +1109,12 @@ presentation and draws the overlay (crosshair, hover dots, box band) itself.
 **Batching (`ControlledFrame`).** The controller's stage calls only mark what changed and schedule
 one flush per task (`queueMicrotask`; the `defer` option in tests):
 
-| Stage call | `ControlledFrame` |
-|---|---|
-| `redraw()` | the camera is dirty |
-| `hover()`, `boxChanged()` | the overlay is dirty |
-| `clearHover()` | a shown hover becomes `hover: null` at once; the overlay is dirty |
-| `select(p)` | `flush()`, then `select(p.x, p.y)` (a Select record) |
+| Stage call                | `ControlledFrame`                                                 |
+| ------------------------- | ----------------------------------------------------------------- |
+| `redraw()`                | the camera is dirty                                               |
+| `hover()`, `boxChanged()` | the overlay is dirty                                              |
+| `clearHover()`            | a shown hover becomes `hover: null` at once; the overlay is dirty |
+| `select(p)`               | `flush()`, then `select(p.x, p.y)` (a Select record)              |
 
 `flush()` writes the camera (when there is a view), then the overlay: the key index when the
 keyboard crosshair is on, else the pointer when it is in the plot, else none, and the box band
@@ -1114,12 +1125,12 @@ after `dispose`. Every layout input clears the hover, so it also writes an Overl
 
 **In the worker** (`dash-core::frames`, `dash-scene::hover`):
 
-| Step | Behaviour |
-|---|---|
-| Overlay applied | stores the hover and the box band and its seq (`oseq`); the frame is dirty, its layer is not |
-| Select applied | picks at once on the presentation on screen (the last completed one): one `select` event, none while nothing is on screen (no completion yet, a zero size, no plot) |
-| build | the layer (`build_frame`: the draw list, summary, stage and the pick snapshot) is rebuilt only when a layer input changed (spec, data, events, theme, Resize, Camera); otherwise the cached list is reused. When an Overlay was applied since the last build, the hover is recomputed on the list's pick and one `hover` event goes out with its `oseq`. Then the overlay item is appended last, so the list drawn in a tick carries the hover that tick emits (T02-024) |
-| submit, complete | the presentation captures the pick snapshot; when it completes it becomes what clicks pick on |
+| Step             | Behaviour                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Overlay applied  | stores the hover and the box band and its seq (`oseq`); the frame is dirty, its layer is not                                                                                                                                                                                                                                                                                                                                                                             |
+| Select applied   | picks at once on the presentation on screen (the last completed one): one `select` event, none while nothing is on screen (no completion yet, a zero size, no plot)                                                                                                                                                                                                                                                                                                      |
+| build            | the layer (`build_frame`: the draw list, summary, stage and the pick snapshot) is rebuilt only when a layer input changed (spec, data, events, theme, Resize, Camera); otherwise the cached list is reused. When an Overlay was applied since the last build, the hover is recomputed on the list's pick and one `hover` event goes out with its `oseq`. Then the overlay item is appended last, so the list drawn in a tick carries the hover that tick emits (T02-024) |
+| submit, complete | the presentation captures the pick snapshot; when it completes it becomes what clicks pick on                                                                                                                                                                                                                                                                                                                                                                            |
 
 The hover rules are the Canvas 2D line rules, ported bit for bit ([charts](charts.md#interaction-int-033-ia-020-subset)):
 the pointer snaps to the nearest sample of series 0 (ties to the earlier), and every shown series
@@ -1185,7 +1196,7 @@ edge, in its state colour (`watch`, `degraded`, `failing`, T02-004).
 **Events** go to the worker as one message per change, their times only:
 
 ```json
-{"t":"events","id":1,"atMs":[1795091400000,NaN]}
+{ "t": "events", "id": 1, "atMs": [1795091400000, NaN] }
 ```
 
 `atMs` is a `Float64Array` of every `EventMarker.atMs` in call order (NaN kept by structured
@@ -1227,7 +1238,13 @@ the last one posted (`sameSelection`: the same keys in order and the same interv
 always posts. `null` goes as no keys and no interval:
 
 ```json
-{"t":"selection","id":1,"keys":["00000000000000a1"],"fromMs":1795090200000,"toMs":1795090800000}
+{
+  "t": "selection",
+  "id": 1,
+  "keys": ["00000000000000a1"],
+  "fromMs": 1795090200000,
+  "toMs": 1795090800000
+}
 ```
 
 The worker stores it (`frame_set_selection`, `Frames::set_selection`) as a layer input, so the
@@ -1251,13 +1268,13 @@ series' instances carry its rank r (1…m, in shown order) as their lane, and ev
 lane 0. Each pass writes the view uniform (`lane_only`, `guides`, `use_colour`, `colour`, the
 width) and is its own submission:
 
-| Pass | Draws | Onto |
-|---|---|---|
-| A1 | the guides (`lane_only` none) | the frame, which it clears |
-| A2 | lane 0, the unmatched series at their colours and full alpha | the dim layer, cleared to transparent |
-| A3 | the dim layer, one full-target triangle (`dim.wgsl`) at `dimmed` | the frame |
-| B_r | lane r, `focus`, the line width + 4 CSS px | the frame |
-| C_r | lane r at its colour | the frame |
+| Pass | Draws                                                            | Onto                                  |
+| ---- | ---------------------------------------------------------------- | ------------------------------------- |
+| A1   | the guides (`lane_only` none)                                    | the frame, which it clears            |
+| A2   | lane 0, the unmatched series at their colours and full alpha     | the dim layer, cleared to transparent |
+| A3   | the dim layer, one full-target triangle (`dim.wgsl`) at `dimmed` | the frame                             |
+| B_r  | lane r, `focus`, the line width + 4 CSS px                       | the frame                             |
+| C_r  | lane r at its colour                                             | the frame                             |
 
 The order is Canvas 2D's: every unmatched series dimmed, then each matched series' underlay and
 line in shown order (ADR-0025 decision 4), so a later series' underlay covers an earlier one's line
@@ -1301,15 +1318,15 @@ at 0, with a `chart-draw` measure (`detail: {kind: 'line', series, frame}`); see
 
 ### Failures
 
-| Condition | Behaviour |
-|---|---|
-| No WebGPU adapter or device | WebGL2; neither: status 4, every frame on Canvas 2D |
-| `failed` (surface, read-back) | that frame falls back |
-| Device lost (handled at once, also while the loop is idle: the worker wakes itself) | one new device on the same canvases; if it lands on another tier (WebGPU lost, only WebGL2 left), every engine frame moves to Canvas 2D with the notice (`failed{tier}`) and later frames use the new tier; a second loss within 60 s, or no device at all, is fatal |
-| The render worker throws after a `drawn`, the first time on the page | one restart: new render and pool workers from the same `Module`; every engine frame moves to a fresh transferred canvas, replayed, with the notice |
-| The engine does not boot (integrity refused twice, a compile error, status 3 or 4, or no status in 10 s) | every frame stays on Canvas 2D without a notice; the session flag is set (not for a build without the engine) |
-| A throw before any `drawn`, a second throw, a restart without status 1 or 2 in 10 s, or `fatal` | the session flag is set (`sessionStorage` `pulsus-dash.engine-failed`, and in memory for the page); every engine frame falls back; later frames and pages use Canvas 2D |
-| A data or spec error | the frame's data or spec is cleared; `console.error` once |
+| Condition                                                                                                | Behaviour                                                                                                                                                                                                                                                            |
+| -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No WebGPU adapter or device                                                                              | WebGL2; neither: status 4, every frame on Canvas 2D                                                                                                                                                                                                                  |
+| `failed` (surface, read-back)                                                                            | that frame falls back                                                                                                                                                                                                                                                |
+| Device lost (handled at once, also while the loop is idle: the worker wakes itself)                      | one new device on the same canvases; if it lands on another tier (WebGPU lost, only WebGL2 left), every engine frame moves to Canvas 2D with the notice (`failed{tier}`) and later frames use the new tier; a second loss within 60 s, or no device at all, is fatal |
+| The render worker throws after a `drawn`, the first time on the page                                     | one restart: new render and pool workers from the same `Module`; every engine frame moves to a fresh transferred canvas, replayed, with the notice                                                                                                                   |
+| The engine does not boot (integrity refused twice, a compile error, status 3 or 4, or no status in 10 s) | every frame stays on Canvas 2D without a notice; the session flag is set (not for a build without the engine)                                                                                                                                                        |
+| A throw before any `drawn`, a second throw, a restart without status 1 or 2 in 10 s, or `fatal`          | the session flag is set (`sessionStorage` `pulsus-dash.engine-failed`, and in memory for the page); every engine frame falls back; later frames and pages use Canvas 2D                                                                                              |
+| A data or spec error                                                                                     | the frame's data or spec is cleared; `console.error` once                                                                                                                                                                                                            |
 
 Without storage the flag lasts for the page only; a reload tries the engine again.
 
@@ -1333,12 +1350,12 @@ Without storage the flag lasts for the page only; a reload tries the engine agai
   `?engine=wasm`) on a page that loads the chart engine (any page with a chart; `e2e:shim-fuzz`
   uses the gallery) sets `window.__dashProbe`, which makes probe frames on canvases at (0, 0)
   (`frame`, numbered 0, 1, … in call order), drives them (`call(n, 'setSpec' | 'setData' |
-  'setTimeWindow' | 'resize', arg)`), waits until a frame has nothing held or waiting and the
+'setTimeWindow' | 'resize', arg)`), waits until a frame has nothing held or waiting and the
   worker applied and, at a non-zero size, presented its last record (`settle`), and reads the
   last summary, the `drawn` events, the idle word, the counters and the ring's statistics. In the
   probe build (below) `inputLog()` returns the records the worker decoded and `?ringStart=<u32>`
   starts the counters there. Probe frames are `ControlledFrame`s (Part C2a2): `wheel(n, x, y,
-  init)` (returns `defaultPrevented`) and `pointer(n, type, x, y, o)` dispatch events on the
+init)` (returns `defaultPrevented`) and `pointer(n, type, x, y, o)` dispatch events on the
   frame's canvas at canvas px, built as `test/engineHarness.ts` builds them; `commits(n)` and
   `brushes(n)` return its events; `fresh(o)` makes a frame, resolves with its first summary and
   disposes it (the engine's own layout for given inputs); `id(n)` is its engine id and
@@ -1384,9 +1401,9 @@ Canvas 2D, so its engine specs pass `engine=wasm`) and, for the default legs of 
 the unflagged release BFF (port 4176), `vite preview` of an unflagged build with its computed
 manifest (4177) and the dev server (5175), in two Chromium projects of the engine web image:
 
-| Project | Tier | Gated |
-|---|---|---|
-| `lavapipe` | WebGL2 through ANGLE on the pinned Mesa (`&mode=t2`) | everything |
+| Project       | Tier                                                                  | Gated                                                                                                                                                                                                    |
+| ------------- | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lavapipe`    | WebGL2 through ANGLE on the pinned Mesa (`&mode=t2`)                  | everything                                                                                                                                                                                               |
 | `swiftshader` | WebGPU on Dawn's SwiftShader adapter (Dawn lists no lavapipe adapter) | report-only: it cannot render in the image (`onSubmittedWorkDone` and `mapAsync` reject), so `client/e2e/engine-legs.json` makes its failures soft and the run prints `WebGPU leg report-only: <reason>` |
 
 - `golden:engine-line`: the browser engine's canvas (status 2, llvmpipe, `wasm-webgl2`) against
@@ -1475,8 +1492,9 @@ Real-GPU WebGPU runs on a hardware runner later (follow-up).
 ### Measuring frames (Part C2d1)
 
 Both renderers time their frames with User Timing:
+
 - **`chart-draw`** is a measure from the start to the end of one draw. Its `detail` is `{kind,
-  series, frame}`, where `frame` is `FrameInit.id` (ADR-0019). The engine's start and end are the
+series, frame}`, where `frame` is `FrameInit.id` (ADR-0019). The engine's start and end are the
   worker's times on the main thread's clock.
 - **`chart-present`** is a mark made exactly where the frame emits `drawn`: the visible canvas is
   complete at the caller's size. Its `detail` is `{frame}`. The engine marks it when the `drawn`
@@ -1487,6 +1505,7 @@ Both are cleared from the buffer at once, so only a `PerformanceObserver` sees t
 by `detail.frame`, since every frame on the page marks.
 
 **The harness** (`client/e2e/bench/frameBench.ts`) has these parts:
+
 - **`drive(page, canvas, frameId, steps, boxMs)`** runs a script in the page, one step per
   animation frame: a wheel at the plot's centre, a drag from it, or a hover at a fraction of the
   plot. The plot comes from `data-plot` on the canvas or its frame. After the script it waits two
@@ -1510,6 +1529,7 @@ steps per presented frame. `budgets` marks PRF-001 and PRF-002 `ok`, `over` or `
 and a structured clone. Instead, the probe build's `synth(n, {series, points})` posts
 `probe-synth{id, series, points}`. The worker's `engine_probe_synth` then calls
 `Frames::synth_f1c`, which works as follows:
+
 - It builds `pulsus-synth`'s F1c grid: `f1a_value(s, k)`, key hash `s`, label `s`, a step of
   `10⁶ / points` ms from 0.
 - Values, offsets, series metas and each series' label strings are reserved with
@@ -1523,6 +1543,7 @@ and a structured clone. Instead, the probe build's `synth(n, {series, points})` 
 
 The worker answers `{t: 'probe-synth', id, ok, bytes}`, where `bytes` is the values' bytes, 0 when
 not `ok`. The probe resolves with `{ok, bytes, reason?}`. When not `ok`, `reason` is one of:
+
 - `alloc`: the worker's answer;
 - `fatal` or `restart`: the engine went first;
 - `timeout`: no answer in 120 s, or the third argument's milliseconds.
@@ -1553,10 +1574,10 @@ changed; the worker calls `frame_set_fit`, a layer input (`Viewport.fit`).
 `FrameData` with `transition: 'crossfade'` fades the line from the data drawn before over 150 ms;
 `ChartFrame` strips it under `prefers-reduced-motion: reduce`.
 
-| Engine | Fade |
-|---|---|
-| Canvas 2D | `setData` keeps the drawn layer as a bitmap (`createCanvas`) and each frame composites it at `1 − t` over the new layer, clipped to the plot, until `t = 1`; a new `setData`, a window change, a resize or `dispose` ends it |
-| GPU/WASM | `data` and `data-chunk` carry `crossfade: true` when set; the worker calls `frame_crossfade(id, on)` before applying them; the frame's previous chunk becomes `Viewport.fade` (`Fade { prev, prev_fit, started_ms, now_ms }`); `build` draws the previous line under the new one, each with every series unmatched through the dim layer at `1 − t` and `t`; the frame stays dirty until `t = 1`; a camera change or data without the flag drops it |
+| Engine    | Fade                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Canvas 2D | `setData` keeps the drawn layer as a bitmap (`createCanvas`) and each frame composites it at `1 − t` over the new layer, clipped to the plot, until `t = 1`; a new `setData`, a window change, a resize or `dispose` ends it                                                                                                                                                                                                                        |
+| GPU/WASM  | `data` and `data-chunk` carry `crossfade: true` when set; the worker calls `frame_crossfade(id, on)` before applying them; the frame's previous chunk becomes `Viewport.fade` (`Fade { prev, prev_fit, started_ms, now_ms }`); `build` draws the previous line under the new one, each with every series unmatched through the dim layer at `1 − t` and `t`; the frame stays dirty until `t = 1`; a camera change or data without the flag drops it |
 
 Axes, thresholds, events, the summary and the hover are the new data's from the first frame of a
 fade (`crossfade_alpha` in `dash-scene/tests/build.rs`).
@@ -1600,32 +1621,32 @@ apart when it decides which series a visible slice holds ([range store](range-st
 
 ## Design rules and gates
 
-| Rule | Where | Gates |
-|---|---|---|
-| T02-001 | crate layering, WGSL only in `dash-marks` | `ci:spec-lint` |
-| T02-002 | one draw per viewport, ordered batches past the limit | `unit:decimation-batches` |
-| T02-014 | column ranges in f64, per-draw value encoding, f64 segment clipping | `unit:value-encoding`, `unit:segment-clip`, `unit:epoch-adjacency`, `unit:buffer-lifetime` |
-| T02-015, VIZ-006 | one capsule per run, first/last joins | `golden:decimation-raw`, `golden:decimation-ref`, `unit:columns-parity`, `unit:decimation-prop` |
-| T02-029 | T1 = T2 | `unit:decimation-tier-parity`, `golden:gallery` |
-| T02-030 | seeded data, deterministic passes | `golden:gallery`, `unit:decimation-prop` |
-| T03-008 | no `std::sync::Mutex`/`RwLock` | `ci:engine-lint` |
-| T03-021 | fixed chunking on rayon | `unit:decimation-prop` |
-| T05-004, T05-005 | pinned lavapipe, ꟻLIP | `golden:gallery`, `golden:engine-line`, `unit:compare-tile-max` |
-| T01-001, T03-001, T03-003 | the adapter imports only the seam; no WASM on main | ESLint, `wasm/engine.test.ts` |
-| T03-005 | control block layout v1, generated TS | `unit:control-block-layout`, `ci:engine-gen` |
-| T03-004 (revised), T03-006, T03-019, T03-020 | the input ring: idle-word wake-up, SPSC release/acquire, read at frame start, state records coalesced, only Selects past the per-frame cap dropped (counted) | `unit:input-ring` (`ring`, `ring_decode`, `ring_rollover`, `ring_stress`, `wake_interleavings`, `ring_fixture`), `e2e:shim-fuzz` |
-| ADR-0019 | `drawn` of the presented capture, for the latest resize | `presentation_capture`, `wasm frame`, `probe settle` |
-| T02-024, INT-033, INT-034, INT-025, T25-005 | hover and the overlay in the tick of the Overlay; click select on the presentation on screen; the Canvas 2D rules ported bit for bit | `unit:hover-parity` (`hover_parity`, `overlay_item_shapes`), `overlay_order`, `frames_overlay`, `frames_select`, `stage_pick_count`, `controlled hover`, `controlled batch`, `wasm frame hover`, `e2e:engine-hover`, `golden:engine-overlay` |
-| T02-009, ADR-0022, ADR-0023, T02-004 | threshold lines and event lines as Canvas 2D's strokes; the auto domain and the event band | `unit:layer-parity` (`layer_parity`, `build_layer_items`), `spec_thresholds`, `layout_event_band`, `frames_events`, `wasm frame events`, `controlled events`, `e2e:engine-layer`, `golden:engine-overlay`, `golden:engine-line`, `canvas2d parity` |
-| T03-022, ADR-0026 | CSP, Trusted Types, COEP | `e2e:csp-violations`, `unit:CSP` |
-| T03-024 | no test hook in a release build; the probe export only in the probe build | `ci:probe-absent` |
-| T03-025 | fallback and recovery | `routing`, `restart policy`, `e2e:engine-recovery`, `e2e:mode-matrix` |
-| ADR-0031 | the engine is the default; only `canvas2d` forces Canvas 2D; a failed boot marks the session; every build includes the engine; the preview's computed manifest, loopback only | `select.test.ts` (U1–U19), `markOnFailure`, `ci:engine-built`, `previewManifest`, `e2e:mode-matrix` (M1–M15), `e2e:canvas2d-pin` |
-| T18-006 | integrity-checked engine wasm | `wasm/integrity.test.ts`, `e2e:mode-matrix` (integrity leg) |
-| PRF-009 | the engine row | `ci:bundle-size` |
-| VIZ-001 | the line drawn in the browser | `golden:engine-line`, `canvas2d parity` |
-| T04-001, T04-002, T04-005, T04-012 (subset) | Arrow decode into `Chunk`; exact schemas; coverage rule | `unit:codec-roundtrip`, `unit:coverage-complete` |
-| T04-009, T04-010 | DSF header, splitter and decoder bounds; the shared limits and budgets | `unit:dsf-header`, `unit:fb-reader`, `unit:dsf-bounds`, `unit:dsf-fuzz-smoke`, `unit:limits-json`, `unit:dsf-limits` |
-| T04-015 (as amended, ADR-0034) | one decode copy, nothing pinned; the join of a grid part's batches, a single batch reused | `unit:arrow-alignment`, `unit:join-grid` |
+| Rule                                                  | Where                                                                                                                                                                                                                       | Gates                                                                                                                                                                                                                                                        |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| T02-001                                               | crate layering, WGSL only in `dash-marks`                                                                                                                                                                                   | `ci:spec-lint`                                                                                                                                                                                                                                               |
+| T02-002                                               | one draw per viewport, ordered batches past the limit                                                                                                                                                                       | `unit:decimation-batches`                                                                                                                                                                                                                                    |
+| T02-014                                               | column ranges in f64, per-draw value encoding, f64 segment clipping                                                                                                                                                         | `unit:value-encoding`, `unit:segment-clip`, `unit:epoch-adjacency`, `unit:buffer-lifetime`                                                                                                                                                                   |
+| T02-015, VIZ-006                                      | one capsule per run, first/last joins                                                                                                                                                                                       | `golden:decimation-raw`, `golden:decimation-ref`, `unit:columns-parity`, `unit:decimation-prop`                                                                                                                                                              |
+| T02-029                                               | T1 = T2                                                                                                                                                                                                                     | `unit:decimation-tier-parity`, `golden:gallery`                                                                                                                                                                                                              |
+| T02-030                                               | seeded data, deterministic passes                                                                                                                                                                                           | `golden:gallery`, `unit:decimation-prop`                                                                                                                                                                                                                     |
+| T03-008                                               | no `std::sync::Mutex`/`RwLock`                                                                                                                                                                                              | `ci:engine-lint`                                                                                                                                                                                                                                             |
+| T03-021                                               | fixed chunking on rayon                                                                                                                                                                                                     | `unit:decimation-prop`                                                                                                                                                                                                                                       |
+| T05-004, T05-005                                      | pinned lavapipe, ꟻLIP                                                                                                                                                                                                       | `golden:gallery`, `golden:engine-line`, `unit:compare-tile-max`                                                                                                                                                                                              |
+| T01-001, T03-001, T03-003                             | the adapter imports only the seam; no WASM on main                                                                                                                                                                          | ESLint, `wasm/engine.test.ts`                                                                                                                                                                                                                                |
+| T03-005                                               | control block layout v1, generated TS                                                                                                                                                                                       | `unit:control-block-layout`, `ci:engine-gen`                                                                                                                                                                                                                 |
+| T03-004 (revised), T03-006, T03-019, T03-020          | the input ring: idle-word wake-up, SPSC release/acquire, read at frame start, state records coalesced, only Selects past the per-frame cap dropped (counted)                                                                | `unit:input-ring` (`ring`, `ring_decode`, `ring_rollover`, `ring_stress`, `wake_interleavings`, `ring_fixture`), `e2e:shim-fuzz`                                                                                                                             |
+| ADR-0019                                              | `drawn` of the presented capture, for the latest resize                                                                                                                                                                     | `presentation_capture`, `wasm frame`, `probe settle`                                                                                                                                                                                                         |
+| T02-024, INT-033, INT-034, INT-025, T25-005           | hover and the overlay in the tick of the Overlay; click select on the presentation on screen; the Canvas 2D rules ported bit for bit                                                                                        | `unit:hover-parity` (`hover_parity`, `overlay_item_shapes`), `overlay_order`, `frames_overlay`, `frames_select`, `stage_pick_count`, `controlled hover`, `controlled batch`, `wasm frame hover`, `e2e:engine-hover`, `golden:engine-overlay`                 |
+| T02-009, ADR-0022, ADR-0023, T02-004                  | threshold lines and event lines as Canvas 2D's strokes; the auto domain and the event band                                                                                                                                  | `unit:layer-parity` (`layer_parity`, `build_layer_items`), `spec_thresholds`, `layout_event_band`, `frames_events`, `wasm frame events`, `controlled events`, `e2e:engine-layer`, `golden:engine-overlay`, `golden:engine-line`, `canvas2d parity`           |
+| T03-022, ADR-0026                                     | CSP, Trusted Types, COEP                                                                                                                                                                                                    | `e2e:csp-violations`, `unit:CSP`                                                                                                                                                                                                                             |
+| T03-024                                               | no test hook in a release build; the probe export only in the probe build                                                                                                                                                   | `ci:probe-absent`                                                                                                                                                                                                                                            |
+| T03-025                                               | fallback and recovery                                                                                                                                                                                                       | `routing`, `restart policy`, `e2e:engine-recovery`, `e2e:mode-matrix`                                                                                                                                                                                        |
+| ADR-0031                                              | the engine is the default; only `canvas2d` forces Canvas 2D; a failed boot marks the session; every build includes the engine; the preview's computed manifest, loopback only                                               | `select.test.ts` (U1–U19), `markOnFailure`, `ci:engine-built`, `previewManifest`, `e2e:mode-matrix` (M1–M15), `e2e:canvas2d-pin`                                                                                                                             |
+| T18-006                                               | integrity-checked engine wasm                                                                                                                                                                                               | `wasm/integrity.test.ts`, `e2e:mode-matrix` (integrity leg)                                                                                                                                                                                                  |
+| PRF-009                                               | the engine row                                                                                                                                                                                                              | `ci:bundle-size`                                                                                                                                                                                                                                             |
+| VIZ-001                                               | the line drawn in the browser                                                                                                                                                                                               | `golden:engine-line`, `canvas2d parity`                                                                                                                                                                                                                      |
+| T04-001, T04-002, T04-005, T04-012 (subset)           | Arrow decode into `Chunk`; exact schemas; coverage rule                                                                                                                                                                     | `unit:codec-roundtrip`, `unit:coverage-complete`                                                                                                                                                                                                             |
+| T04-009, T04-010                                      | DSF header, splitter and decoder bounds; the shared limits and budgets                                                                                                                                                      | `unit:dsf-header`, `unit:fb-reader`, `unit:dsf-bounds`, `unit:dsf-fuzz-smoke`, `unit:limits-json`, `unit:dsf-limits`                                                                                                                                         |
+| T04-015 (as amended, ADR-0034)                        | one decode copy, nothing pinned; the join of a grid part's batches, a single batch reused                                                                                                                                   | `unit:arrow-alignment`, `unit:join-grid`                                                                                                                                                                                                                     |
 | T03-003, T04-010, T04-012, T04-013, T04-017, ADR-0034 | DSF range data decoded on the pool, never on main or render; limits retried as JSON, invalid bodies `internal`; aborts and failures release a request's state; ids and epochs; the unheld-chunk LRU; references by identity | `decode_service`, `limit_fallback`, `invalid_body`, `chunk_ids`, `chunk_table`, `query range dsf`, `read over max_chunk`, `range from decoded`, `error from row`, `invalid planned`, `chunk refs`, `e2e:engine-dsf` (E1–E6), `bench:decode-r1` (report-only) |
-| ADR-0014 §7 | no arrow-rs; `thiserror` and `bytemuck` only | `ci:spec-lint` (`dash-wire-deps`) |
+| ADR-0014 §7                                           | no arrow-rs; `thiserror` and `bytemuck` only                                                                                                                                                                                | `ci:spec-lint` (`dash-wire-deps`)                                                                                                                                                                                                                            |

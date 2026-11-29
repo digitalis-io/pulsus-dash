@@ -111,11 +111,11 @@ never `100 %`) and every table row is `no`.
 hidden), the value-label rooms and the name band. The fit calls it with an offscreen measure, the
 draw with the layer's context, so both agree.
 
-| | Horizontal (default) | Vertical |
-|---|---|---|
-| Name band | left: the widest `glyph name` + 8, at most ⌊0.4 · width⌋ | below the plot: the widest name + 8, at most ⌊0.4 · height⌋; text at −90° |
-| Plot | x = band + 8 + 4 + left room; y = 8 (+ 18 with thresholds); height = the extent; width = the rest − 8 − right room | x = 48 + 8 + 4; width = the extent; y = 8 + top room; height = the rest − bottom room − band |
-| Value labels | right room = the widest non-negative label + 4; left room = the widest negative label + 4 (only with a negative value) | top and bottom rooms of one label line (14 px), the bottom one only with a negative value |
+|              | Horizontal (default)                                                                                                   | Vertical                                                                                     |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Name band    | left: the widest `glyph name` + 8, at most ⌊0.4 · width⌋                                                               | below the plot: the widest name + 8, at most ⌊0.4 · height⌋; text at −90°                    |
+| Plot         | x = band + 8 + 4 + left room; y = 8 (+ 18 with thresholds); height = the extent; width = the rest − 8 − right room     | x = 48 + 8 + 4; width = the extent; y = 8 + top room; height = the rest − bottom room − band |
+| Value labels | right room = the widest non-negative label + 4; left room = the widest negative label + 4 (only with a negative value) | top and bottom rooms of one label line (14 px), the bottom one only with a negative value    |
 
 Rooms are 0 with value labels off. The names come from `distinctLabels` (`engine/canvas2d/text.ts`):
 
@@ -176,10 +176,10 @@ Series with the same key are one series (T04-004). `mergeDuplicates(series, sour
 by key, in first-seen order, and combines each group with `mergeKey` (`client/src/vis/merge.ts`),
 the same merge the histogram uses (T21), so both count the same conflicts:
 
-| Source | Merge | Conflict |
-|---|---|---|
-| range | the finite samples joined by timestamp, ascending; the max where several share one | each timestamp shared by 2 or more samples |
-| instant | each series' latest finite sample; the latest timestamp wins, the max on a tie | only a tie at that latest timestamp |
+| Source  | Merge                                                                              | Conflict                                   |
+| ------- | ---------------------------------------------------------------------------------- | ------------------------------------------ |
+| range   | the finite samples joined by timestamp, ascending; the max where several share one | each timestamp shared by 2 or more samples |
+| instant | each series' latest finite sample; the latest timestamp wins, the max on a tie     | only a tie at that latest timestamp        |
 
 `duplicates` is the number of series combined away (Σ group size − 1). The baseline run is merged
 the same way, so baselines still match by key. A scalar result is one row keyed
@@ -199,7 +199,7 @@ fewer than 2 rows, or with no key or several keys varying, there is none.
    an aggregate or a suffix.
 2. Rows that share a base get the shortest set of label keys that sets each apart: the keys on
    which the row differs from another member are searched breadth-first, by size, each size in key
-   order (all of them when more than 16 keys differ). The parts are appended with ` · `: a present
+   order (all of them when more than 16 keys differ). The parts are appended with `·`: a present
    value is quoted as `seriesName` quotes it (`region="eu"`), an absent key is `region absent`.
    For example `2.31 · region="us"`, `2.31 · region="eu"`, `2.30`.
 3. Names still equal, counting the `aggregates` (such as `other (4)`), get ` (1)`, ` (2)`, … in
@@ -229,20 +229,20 @@ and how many rows in it were not drawn (`omittedWorst`), the values outside a fi
 (`outside`, from `outsideCount`), the merge counts, and the run's and the baseline run's
 `Completeness` as received.
 
-`coverageText(coverage, timeZone?)` joins the parts that apply with ` · `, in this order; with none
+`coverageText(coverage, timeZone?)` joins the parts that apply with `·`, in this order; with none
 it reads `100 %`. Counts are en-GB grouped (`1,000`).
 
-| Part | Text |
-|---|---|
-| list widgets (`unknown`) | `coverage unknown`, `tags not yet known for k board(s)`, `all k pages loaded · may have changed while loading` |
-| the run | `truncated`; `limited (N warning(s))` |
+| Part                                       | Text                                                                                                                                            |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| list widgets (`unknown`)                   | `coverage unknown`, `tags not yet known for k board(s)`, `all k pages loaded · may have changed while loading`                                  |
+| the run                                    | `truncated`; `limited (N warning(s))`                                                                                                           |
 | geomap counts (`geo`, #184; zeros omitted) | `k not placed`, `k ambiguous`, `locations unavailable`, `k outside the map`, `k without a usable value (a missing, b infinite, c out of range)` |
-| the baseline run | `baseline truncated`, else `baseline limited (N warning(s))` |
-| the cap (drawn < total) | `showing X of N`, then `; kept min, max, K <state>` (only what was kept), then `; J <state> not shown` |
-| fixed bounds | `K value(s) outside the fixed range` |
-| the merge | `k duplicate series combined`, then `; c conflicts (max kept)` |
-| list widgets (`staleAtMs`) | `stale (HH:mm:ss)` in `timeZone` (default the browser's) |
-| map area (`area`, T24-098; zeros omitted) | `k outside the map area`, `k without a location`, `map area not applied to k (locations unavailable)` |
+| the baseline run                           | `baseline truncated`, else `baseline limited (N warning(s))`                                                                                    |
+| the cap (drawn < total)                    | `showing X of N`, then `; kept min, max, K <state>` (only what was kept), then `; J <state> not shown`                                          |
+| fixed bounds                               | `K value(s) outside the fixed range`                                                                                                            |
+| the merge                                  | `k duplicate series combined`, then `; c conflicts (max kept)`                                                                                  |
+| list widgets (`staleAtMs`)                 | `stale (HH:mm:ss)` in `timeZone` (default the browser's)                                                                                        |
+| map area (`area`, T24-098; zeros omitted)  | `k outside the map area`, `k without a location`, `map area not applied to k (locations unavailable)`                                           |
 
 A list widget keeps nothing, so its cap part is just `showing X of N`.
 
@@ -262,12 +262,12 @@ already refused |v| > 1e15 and min ≥ max.
 `{ model, surface: 'board' | 'explore', filters, origin, window }`, `origin` the Inspector origin
 without its window and `window` the window the rows were reduced over.
 
-| `pick` | Action |
-|---|---|
-| `keys` `[]` | `clear`: the selection is cleared |
-| `gesture: 'brush'` | `brush` with the selection `{ keys, fromMs: null, toMs: null }` |
-| a click on a key not in `model.all` | `none` |
-| any other click | `click`: the Inspector `mark` target (the row, its members, `model.spec.unit`, the window, the panel and query of `origin`), `selection = selectionOf(target)` (the row's key, or its members' keys for an aggregate), and `filter` |
+| `pick`                              | Action                                                                                                                                                                                                                              |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `keys` `[]`                         | `clear`: the selection is cleared                                                                                                                                                                                                   |
+| `gesture: 'brush'`                  | `brush` with the selection `{ keys, fromMs: null, toMs: null }`                                                                                                                                                                     |
+| a click on a key not in `model.all` | `none`                                                                                                                                                                                                                              |
+| any other click                     | `click`: the Inspector `mark` target (the row, its members, `model.spec.unit`, the window, the panel and query of `origin`), `selection = selectionOf(target)` (the row's key, or its members' keys for an aggregate), and `filter` |
 
 `filter` is set only on a board with a filter pair `filterPair(row, model.label)` = {k, v}: `{ key:
 k, value: null }` (remove) when the board's filters already hold {k, v}, else `{ key: k, value: v }`.
@@ -299,7 +299,7 @@ the note `Baseline unavailable: the shifted query failed.` to the line under the
   select or editable element, calls `onTable(!table)` and is prevented. Without `onTable` nothing
   happens and the key is not prevented.
 - **The `tooSmall` notice** is a focusable `role="group"` named `<title>: panel too small — press
-  Shift+T for the table`, showing the `tooSmall` text, so Shift+T works from it.
+Shift+T for the table`, showing the `tooSmall` text, so Shift+T works from it.
 - **The table view:** with `table` on, the cell keeps its size and holds `PanelTable` over
   `fit.rows` instead of the frame or the notice; the meter stays. Opening focuses the grid; closing
   focuses the listbox when a frame is mounted, else the notice.
@@ -315,7 +315,7 @@ read-only grid over a `TableView` (`vis/reduce.ts`, re-exported here; #216 Part 
 ([Board list](widgets.md#the-board-list-view-part-2a)).
 
 - **Bar:** the caption (`caption`, default `<n> rows · <d> drawn`), then the kit buttons `Export
-  CSV` and the way back (`closeLabel`, default `Show chart (Shift+T)`; `onClose`).
+CSV` and the way back (`closeLabel`, default `Show chart (Shift+T)`; `onClose`).
 - **Null rows:** `rows: null` (a list with nothing to show yet) shows `emptyText` as a
   `role="status"` paragraph instead of the grid, and Export is disabled.
 - **Grid:** `role="grid"`, named by the title, `aria-rowcount` n + 1, `aria-colcount` the column
@@ -388,32 +388,32 @@ With no finite mark, all four are null.
 Every panel's range query goes through `HttpApi.queryRange`, and its answer is always the same
 `RangeResult` (`data/decode.ts`). Only the transport differs.
 
-| The page | Request | Decode |
-|---|---|---|
-| no range decoder (ST, Canvas 2D, before the first engine boot) | JSON, unchanged | `decodeRange` in TS |
-| an MT engine booted | `Accept: application/vnd.pulsus.dash-stream;v=1, application/json;q=0.1` | the body goes unparsed to the engine, decoded on the pool (see [engine](engine.md#range-data-as-dsf-part-d2)) |
+| The page                                                       | Request                                                                  | Decode                                                                                                        |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| no range decoder (ST, Canvas 2D, before the first engine boot) | JSON, unchanged                                                          | `decodeRange` in TS                                                                                           |
+| an MT engine booted                                            | `Accept: application/vnd.pulsus.dash-stream;v=1, application/json;q=0.1` | the body goes unparsed to the engine, decoded on the pool (see [engine](engine.md#range-data-as-dsf-part-d2)) |
 
 With a decoder:
 
-| Answer | Behaviour |
-|---|---|
-| status ≠ 200 | the envelope's `ApiError` (`api/queryError.ts`), as before |
-| 200 JSON (a BFF that does not serve DSF) | the JSON decode |
-| 200 DSF, decoded | `rangeFromDecoded`, then the series array is registered against the engine's chunk |
-| 200 DSF, an `error/1` row | `errorFromRow` |
-| declined: `limit`, `ids`, `busy`, `gone` | the reader is cancelled and the request is sent once more, as JSON |
+| Answer                                                                        | Behaviour                                                                                                                                         |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| status ≠ 200                                                                  | the envelope's `ApiError` (`api/queryError.ts`), as before                                                                                        |
+| 200 JSON (a BFF that does not serve DSF)                                      | the JSON decode                                                                                                                                   |
+| 200 DSF, decoded                                                              | `rangeFromDecoded`, then the series array is registered against the engine's chunk                                                                |
+| 200 DSF, an `error/1` row                                                     | `errorFromRow`                                                                                                                                    |
+| declined: `limit`, `ids`, `busy`, `gone`                                      | the reader is cancelled and the request is sent once more, as JSON                                                                                |
 | `invalid` (a malformed body, T04-010), or a missing or invalid `dash.planned` | `ApiError('internal')`, shown by `errorView`'s generic text ("The query failed: …"), and the mark `rum:wire_invalid` `{route, message}`; no retry |
-| abort | the reader is cancelled, the engine's decode aborted, and the promise rejects with the abort |
+| abort                                                                         | the reader is cancelled, the engine's decode aborted, and the promise rejects with the abort                                                      |
 
 **`rangeFromDecoded(m, receivedAtMs)`** (`data/dsfRange.ts`) builds the result from the worker's
 message:
 
-| `RangeResult` field | From |
-|---|---|
-| `startMs`, `endMs`, `stepMs` | the head |
-| `series[i]` | the head's key and labels; `timestamps` is the one shared `ts` (the same object for every series), `values` is `vs[i]` over the full grid (absent points NaN) |
-| `planned` | `decodePlanned(JSON.parse(head.planned), '/planned')`, the JSON path's own validator; only this few-hundred-byte object is parsed on main |
-| `completeness` | the final `coverage/1` row: `truncated`; `warnings` (plus the truncation reason when the writer truncated, for example `wire_limit`); `infos`; `queryId` = `upstream_query_ids[0]`; `readCache` from codes 0–3; `readCacheThroughMs` = `read_cache_through`; `dataAgeMs` = receipt time − `data_end`, at least 0 (null without `data_end`) |
+| `RangeResult` field          | From                                                                                                                                                                                                                                                                                                                                       |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `startMs`, `endMs`, `stepMs` | the head                                                                                                                                                                                                                                                                                                                                   |
+| `series[i]`                  | the head's key and labels; `timestamps` is the one shared `ts` (the same object for every series), `values` is `vs[i]` over the full grid (absent points NaN)                                                                                                                                                                              |
+| `planned`                    | `decodePlanned(JSON.parse(head.planned), '/planned')`, the JSON path's own validator; only this few-hundred-byte object is parsed on main                                                                                                                                                                                                  |
+| `completeness`               | the final `coverage/1` row: `truncated`; `warnings` (plus the truncation reason when the writer truncated, for example `wire_limit`); `infos`; `queryId` = `upstream_query_ids[0]`; `readCache` from codes 0–3; `readCacheThroughMs` = `read_cache_through`; `dataAgeMs` = receipt time − `data_end`, at least 0 (null without `data_end`) |
 
 **`errorFromRow(row, coverage, planned)`** rebuilds the envelope the BFF gives the same class before
 the header and passes it to the JSON path's `queryError`, so both paths expose the same kind,
@@ -421,15 +421,15 @@ message, fields, position, action, query id and planned query. The query id come
 coverage's `upstream_query_ids[0]`, and `hint.reason` is not carried (no client code reads it). A
 `virtual_unsupported` refusal never reaches a stream: the guard raises it before any request.
 
-| `error/1` code | Envelope |
-|---|---|
-| 0 bad_query | `invalid`, field `/query` (`query.invalid`), `hint.position.offset` from the row |
-| 1 too_broad | `too_broad`, `hint.action: 'narrow'` |
-| 3 forbidden_scope | `scope_denied` |
-| 4 upstream_unavailable | `unavailable` (the row's 502 or 503) |
-| 5 timeout | `unavailable`, `hint.action: 'narrow'` |
-| 7 rate_limited | `budget_exhausted` |
-| 8 internal | `internal` |
+| `error/1` code         | Envelope                                                                         |
+| ---------------------- | -------------------------------------------------------------------------------- |
+| 0 bad_query            | `invalid`, field `/query` (`query.invalid`), `hint.position.offset` from the row |
+| 1 too_broad            | `too_broad`, `hint.action: 'narrow'`                                             |
+| 3 forbidden_scope      | `scope_denied`                                                                   |
+| 4 upstream_unavailable | `unavailable` (the row's 502 or 503)                                             |
+| 5 timeout              | `unavailable`, `hint.action: 'narrow'`                                           |
+| 7 rate_limited         | `budget_exhausted`                                                               |
+| 8 internal             | `internal`                                                                       |
 
 The tests are `client/src/data/dsfRange.test.ts` (every D1 route fixture's decoded message,
 `engine/fixtures/range-decoded/`, against the JSON body of the same request) and the `query range

@@ -12,11 +12,11 @@ tests. PostgreSQL 15 or newer is required, and no extension is needed (T11-001).
 per cluster, before the first `migrate`. It is idempotent and sets no passwords: set them with
 `ALTER ROLE … PASSWORD`, or use another authentication method.
 
-| Role | Attributes | Used by |
-|---|---|---|
-| `pulsus_owner` | `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS` | `migrate`; owns the database and every table |
-| `pulsus_app` | same | `serve`; DML on the tenant tables as [granted below](#grants), `SELECT` on `install_state` and `goose_db_version`, `EXECUTE` on the audit partition functions |
-| `pulsus_maint` | same, but `BYPASSRLS` | future maintenance jobs; `SELECT` on `install_state` and `goose_db_version` only, for now |
+| Role           | Attributes                                              | Used by                                                                                                                                                       |
+| -------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pulsus_owner` | `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS` | `migrate`; owns the database and every table                                                                                                                  |
+| `pulsus_app`   | same                                                    | `serve`; DML on the tenant tables as [granted below](#grants), `SELECT` on `install_state` and `goose_db_version`, `EXECUTE` on the audit partition functions |
+| `pulsus_maint` | same, but `BYPASSRLS`                                   | future maintenance jobs; `SELECT` on `install_state` and `goose_db_version` only, for now                                                                     |
 
 Create the database owned by the owner role, so that it may create objects in `public`:
 
@@ -45,11 +45,11 @@ with the name of an audit partition before the partition function looks for it.
 
 `server/migrations/00001_tenancy.sql` creates the tenancy subset of T11 §4.2:
 
-| Table | Tenant | Key | Contents |
-|---|---|---|---|
-| `orgs` | yes (the root: `id` is the organisation) | `id`; `slug` unique | `name`, `settings`, `perms_epoch`, `created_at`, `deleted_at` |
-| `tenant_bindings` | yes | `(org_id, id)`; `(org_id, slug)` unique | the organisation's PulsusDB binding: `datasource_url`, `database`, `scope_org_id`, `credentials_ref`, `kind` (`pulsusdb`) |
-| `install_state` | no (one row) | `singleton` | `bootstrap_org_id`, `seeded_at`: the record of the first-run seed |
+| Table             | Tenant                                   | Key                                     | Contents                                                                                                                  |
+| ----------------- | ---------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `orgs`            | yes (the root: `id` is the organisation) | `id`; `slug` unique                     | `name`, `settings`, `perms_epoch`, `created_at`, `deleted_at`                                                             |
+| `tenant_bindings` | yes                                      | `(org_id, id)`; `(org_id, slug)` unique | the organisation's PulsusDB binding: `datasource_url`, `database`, `scope_org_id`, `credentials_ref`, `kind` (`pulsusdb`) |
+| `install_state`   | no (one row)                             | `singleton`                             | `bootstrap_org_id`, `seeded_at`: the record of the first-run seed                                                         |
 
 It also creates two functions. `pulsus_org()` returns the current organisation from the
 `pulsus.org_id` setting. `pulsus_floor(domain)` returns a retention floor, which is used once
@@ -75,29 +75,29 @@ The identity tables (`users`, `teams`, `memberships`, `roles`, `role_permissions
 principal's starred and recent boards (T11 §4.3, §4.7). Every table is tenant-scoped, every key
 leads with `org_id`, and every integer column is `bigint`.
 
-| Table | Key | Contents |
-|---|---|---|
-| `folders` | `(org_id, id)`; `(org_id, uid)` unique | `uid`, `title`, `path`, `owner_team_id`, `managed_by`. Every organisation has a root folder (`uid` `root`, path `/`), written by the seed and ensured by the first board |
-| `boards` | `(org_id, id)`; `(org_id, uid)` unique | the head: `uid` (`^[a-z0-9-]{1,40}$`), `folder_id`, `title` (1–200 characters), `head_version`, `etag`, `deleted_at` (soft delete) |
-| `board_versions` | `(org_id, board_id, version)` | immutable versions (T11-006): `spec` (canonical JSON, `jsonb`), `schema_version`, `content_hash` (SHA-256, 32 bytes), `author_kind` (`local`, `user`, `service_account`), `author_id`, `message` (≤ 500), `source` (`ui` for now), `source_ref`, `created_at` |
-| `audit_events` | `(org_id, rclass, at, id)` | partitioned, see [audit partitions](#audit-partitions): `actor_kind`, `actor_id`, `on_behalf_of`, `action`, `resource_kind`, `resource_id`, `reason`, `diff` (an RFC 6902 patch), `ip`, `request_id`, `prev_hash`, `hash`. Indexed on `(org_id, actor_id, at)`, `(org_id, action, at)` and `(org_id, resource_kind, resource_id, at)` |
-| `audit_chain_heads` | `org_id` | the organisation's hash-chain head: `last_at`, `last_id`, `last_hash` (T11-017) |
-| `stars` | `(org_id, user_id, kind, object_id)` | starred objects (`kind` `board`), `created_at` |
-| `recent_views` | `(org_id, user_id, kind, id)` | `viewed_at`: the client's navigation time when given (clamped to `now()` − 1 day … `now()` + 5 min), else `now()`; an upsert keeps the greater time; on a tie (a time in the same millisecond as other rows of the user) those rows are renumbered, in order, to the millisecond's microseconds 998, 997, … and the new time becomes its microsecond 999 (the later write first, never leaving the millisecond); indexed on `(org_id, user_id, kind, viewed_at)`; kept to 200 per user (each view's upsert and trim hold `pg_advisory_xact_lock(hashtext(org_id ‖ ':' ‖ user_id))`) |
+| Table               | Key                                    | Contents                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `folders`           | `(org_id, id)`; `(org_id, uid)` unique | `uid`, `title`, `path`, `owner_team_id`, `managed_by`. Every organisation has a root folder (`uid` `root`, path `/`), written by the seed and ensured by the first board                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `boards`            | `(org_id, id)`; `(org_id, uid)` unique | the head: `uid` (`^[a-z0-9-]{1,40}$`), `folder_id`, `title` (1–200 characters), `head_version`, `etag`, `deleted_at` (soft delete)                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `board_versions`    | `(org_id, board_id, version)`          | immutable versions (T11-006): `spec` (canonical JSON, `jsonb`), `schema_version`, `content_hash` (SHA-256, 32 bytes), `author_kind` (`local`, `user`, `service_account`), `author_id`, `message` (≤ 500), `source` (`ui` for now), `source_ref`, `created_at`                                                                                                                                                                                                                                                                                                                       |
+| `audit_events`      | `(org_id, rclass, at, id)`             | partitioned, see [audit partitions](#audit-partitions): `actor_kind`, `actor_id`, `on_behalf_of`, `action`, `resource_kind`, `resource_id`, `reason`, `diff` (an RFC 6902 patch), `ip`, `request_id`, `prev_hash`, `hash`. Indexed on `(org_id, actor_id, at)`, `(org_id, action, at)` and `(org_id, resource_kind, resource_id, at)`                                                                                                                                                                                                                                               |
+| `audit_chain_heads` | `org_id`                               | the organisation's hash-chain head: `last_at`, `last_id`, `last_hash` (T11-017)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `stars`             | `(org_id, user_id, kind, object_id)`   | starred objects (`kind` `board`), `created_at`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `recent_views`      | `(org_id, user_id, kind, id)`          | `viewed_at`: the client's navigation time when given (clamped to `now()` − 1 day … `now()` + 5 min), else `now()`; an upsert keeps the greater time; on a tie (a time in the same millisecond as other rows of the user) those rows are renumbered, in order, to the millisecond's microseconds 998, 997, … and the new time becomes its microsecond 999 (the later write first, never leaving the millisecond); indexed on `(org_id, user_id, kind, viewed_at)`; kept to 200 per user (each view's upsert and trim hold `pg_advisory_xact_lock(hashtext(org_id ‖ ':' ‖ user_id))`) |
 
 The boards API that uses these tables is described in [the boards API page](boards-api.md).
 
 ### Grants
 
-| Relation | `pulsus_app` |
-|---|---|
-| `folders`, `boards` | `SELECT`, `INSERT`, `UPDATE` (a delete is a soft delete) |
-| `board_versions`, `audit_events` | `SELECT`, `INSERT`: append-only (T11-006, T11-017) |
-| `audit_chain_heads` | `SELECT`, `INSERT`, `UPDATE` |
-| `stars` | `SELECT`, `INSERT`, `DELETE` |
-| `recent_views` | `SELECT`, `INSERT`, `UPDATE`, `DELETE` |
-| `audit_events_r13` and every leaf partition | none: partitions are reached only through `audit_events`, where RLS applies (T11-026) |
-| `pulsus_audit_partitions_maintain`, `pulsus_audit_partition_horizon`, `pulsus_audit_leaf_state` | `EXECUTE` (revoked from `PUBLIC`) |
+| Relation                                                                                        | `pulsus_app`                                                                          |
+| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `folders`, `boards`                                                                             | `SELECT`, `INSERT`, `UPDATE` (a delete is a soft delete)                              |
+| `board_versions`, `audit_events`                                                                | `SELECT`, `INSERT`: append-only (T11-006, T11-017)                                    |
+| `audit_chain_heads`                                                                             | `SELECT`, `INSERT`, `UPDATE`                                                          |
+| `stars`                                                                                         | `SELECT`, `INSERT`, `DELETE`                                                          |
+| `recent_views`                                                                                  | `SELECT`, `INSERT`, `UPDATE`, `DELETE`                                                |
+| `audit_events_r13` and every leaf partition                                                     | none: partitions are reached only through `audit_events`, where RLS applies (T11-026) |
+| `pulsus_audit_partitions_maintain`, `pulsus_audit_partition_horizon`, `pulsus_audit_leaf_state` | `EXECUTE` (revoked from `PUBLIC`)                                                     |
 
 `pulsus_maint` has no privilege on the new tables yet. `pulsus_owner` owns everything.
 
@@ -113,11 +113,11 @@ month has no leaf fails with SQLSTATE `23514`, and the save that caused it answe
 Three functions in `public`, all with `search_path = pg_catalog, pg_temp` and every name
 schema-qualified, manage the leaves:
 
-| Function | What it does |
-|---|---|
+| Function                                         | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pulsus_audit_partitions_maintain(months_ahead)` | `SECURITY DEFINER`, owned by `pulsus_owner` (creating and detaching a partition needs the parent's owner). Takes an advisory lock, so concurrent callers serialise. Creates the leaves of the current UTC month and the next `months_ahead` months (1–12, else SQLSTATE `22023`), each with RLS enabled, forced and the `org_isolation` policy, and no privilege for `PUBLIC` or `pulsus_app`. Then detaches and drops every leaf whose upper bound is more than 13 months old. Returns `created`, `dropped` and `horizon`. Lock timeout 5 s |
-| `pulsus_audit_partition_horizon()` | The number of consecutive valid leaves after the current month (0–12), or −1 when the current month has no valid leaf |
-| `pulsus_audit_leaf_state(month)` | `ok`, `absent` or `collision` for one month's leaf name |
+| `pulsus_audit_partition_horizon()`               | The number of consecutive valid leaves after the current month (0–12), or −1 when the current month has no valid leaf                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `pulsus_audit_leaf_state(month)`                 | `ok`, `absent` or `collision` for one month's leaf name                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 A leaf is never trusted by its name. It is `ok` only if it is an ordinary table, a direct child of
 `public.audit_events_r13`, owned by `pulsus_owner`, with exactly the bounds of its month. Any other
@@ -140,17 +140,17 @@ replaces this when it lands.
 **Readiness and alerting.** Each run in `serve` logs, and `/readyz` reports the state as
 `checks.audit_partitions` on every response:
 
-| `audit_partitions` | When (first match) | `/readyz` |
-|---|---|---|
-| `unknown` | no run yet | from the other checks |
-| `error` | 3 or more consecutive failed runs (about 2 hours of failures), or the current month has no valid leaf (audited saves fail now) | 503 `not_ready` |
-| `low` | 1 or 2 consecutive failed runs, or a horizon of 0 or 1 month (below the 2 months T11-021 requires) | 200 `ready` |
-| `ok` | no failed run and a horizon of 2 months or more (3 after every successful run) | 200 `ready` |
+| `audit_partitions` | When (first match)                                                                                                             | `/readyz`             |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------ | --------------------- |
+| `unknown`          | no run yet                                                                                                                     | from the other checks |
+| `error`            | 3 or more consecutive failed runs (about 2 hours of failures), or the current month has no valid leaf (audited saves fail now) | 503 `not_ready`       |
+| `low`              | 1 or 2 consecutive failed runs, or a horizon of 0 or 1 month (below the 2 months T11-021 requires)                             | 200 `ready`           |
+| `ok`               | no failed run and a horizon of 2 months or more (3 after every successful run)                                                 | 200 `ready`           |
 
-| Record | Level | Fields | When |
-|---|---|---|---|
-| `audit partitions` | info | `created`, `dropped`, `horizon_months` | a successful run |
-| `audit_partitions_failed` | error | `error` (a collision names the relation) | a failed run |
+| Record                        | Level | Fields                                                           | When                                          |
+| ----------------------------- | ----- | ---------------------------------------------------------------- | --------------------------------------------- |
+| `audit partitions`            | info  | `created`, `dropped`, `horizon_months`                           | a successful run                              |
+| `audit_partitions_failed`     | error | `error` (a collision names the relation)                         | a failed run                                  |
 | `audit_partition_horizon_low` | error | `state`, `horizon_months` (`unknown` when not known), `failures` | after any run whose state is `low` or `error` |
 
 Alert on `audit_partitions != ok` in the `/readyz` body and on the `audit_partition_horizon_low`
@@ -178,8 +178,8 @@ on their time panels (T11 §4.4,
 [ADR-0023](../../designs/adr/0023-chart-event-markers.md)). It creates one new, empty table, with
 no backfill and no lock on an existing table (T11-012, T11-013).
 
-| Table | Key | Contents |
-|---|---|---|
+| Table         | Key                                                          | Contents                                                                                                                                                                                                                                                                                                                      |
+| ------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `annotations` | `(org_id, id)`; indexed on `(org_id, at)` (`annotations_at`) | `at`, `end_at` (null for a point), `kind` (`deploy`, `config`, `flag` or `annotation`), `entity_key` (the `EntityId` of the change's entity, or null; see migration 5), `text` (1–500 characters), `tags` (`text[]`, default `{}`, at most 16), `author_kind` (`local`, `user`, `service_account`), `author_id`, `created_at` |
 
 CHECKs repeat the API's rules: the four kinds, the text length, the tag count, and
@@ -198,10 +198,10 @@ names `org_id = $1` (T11-002).
 `server/migrations/00004_board_tags.sql` (#215) adds the board tags cache that the board list
 searches and returns (T24-029, T24 §6, T11 §4.3):
 
-| Column of `boards` | Type | Meaning |
-|---|---|---|
-| `tags` | `text[] NOT NULL DEFAULT '{}'` | the tags of the head version's spec, in their order |
-| `tags_version` | `bigint NOT NULL DEFAULT 0` | the head version the cache was taken from |
+| Column of `boards` | Type                           | Meaning                                             |
+| ------------------ | ------------------------------ | --------------------------------------------------- |
+| `tags`             | `text[] NOT NULL DEFAULT '{}'` | the tags of the head version's spec, in their order |
+| `tags_version`     | `bigint NOT NULL DEFAULT 0`    | the head version the cache was taken from           |
 
 and the constraint `boards_tags_max CHECK (cardinality(tags) <= 16) NOT VALID`. The defaults are
 constants, so the columns are added without rewriting a row (the table keeps its `relfilenode`),
@@ -221,7 +221,7 @@ the request's organisation (`Db.Tx`), and commits it before the list:
 
 - it sets `statement_timeout` to 2 s and `lock_timeout` to 500 ms for that transaction;
 - it takes at most 200 stale live rows of the organisation (`ORDER BY id LIMIT 200 FOR UPDATE SKIP
-  LOCKED`: a row a save holds is skipped, never waited for) and sets `tags` from the head version's
+LOCKED`: a row a save holds is skipped, never waited for) and sets `tags` from the head version's
   `spec->'tags'` and `tags_version` to `head_version`;
 - it writes no audit event and does not change the `etag`;
 - a failure (a timeout, a lock wait, any error) rolls back only the repair: the server logs
@@ -249,12 +249,12 @@ board spec version of both trees (`BoardSchemaVersion` in `server/internal/spec/
 missing fails the gate) and their highest migration numbers (`server/migrations/NNNNN_*.sql`;
 either missing fails the gate), and runs every `Test*OldBinary` test in `server/cmd/pulsus-dash` with:
 
-| Variable | Value |
-|---|---|
-| `DASH_OLD_BINARY` | the previous release's binary |
-| `DASH_OLD_SPEC_VERSION` | its board spec version (a positive integer, else the tests fail) |
-| `DASH_OLD_FIXTURE` | its own fixture of that version: the first, by name, of `api/fixtures/board-spec/v<P>-*.json` in its tree |
-| `DASH_OLD_SCHEMA` | its highest migration number (a positive integer, else the tests that need it fail) |
+| Variable                | Value                                                                                                     |
+| ----------------------- | --------------------------------------------------------------------------------------------------------- |
+| `DASH_OLD_BINARY`       | the previous release's binary                                                                             |
+| `DASH_OLD_SPEC_VERSION` | its board spec version (a positive integer, else the tests fail)                                          |
+| `DASH_OLD_FIXTURE`      | its own fixture of that version: the first, by name, of `api/fixtures/board-spec/v<P>-*.json` in its tree |
+| `DASH_OLD_SCHEMA`       | its highest migration number (a positive integer, else the tests that need it fail)                       |
 
 The selector is `^Test[A-Za-z0-9_]*OldBinary$` (any test name ending in `OldBinary`, digits and
 `_` included); `make itest-old-binary` first runs `server/scripts/itest-old-binary.sh --self-test`,
@@ -269,7 +269,7 @@ the board schema or spec and to the annotations schema.
 - **`TestBoardSpecOldBinary`** (`itest:board-spec-old-binary`,
   `boards_spec_old_binary_itest_test.go`) skips when the spec version is unchanged. Per Postgres
   version it migrates a database with this release, starts the previous release as `serve
-  --api-only` on a free loopback port beside this one, and checks: this release creates W from the
+--api-only` on a free loopback port beside this one, and checks: this release creates W from the
   newest version's fixture (`newFixture`, now `v7-geomap.json`, whose first panel is a geomap)
   and reads it back at its `schema_version` (7) as the canonical form of the parsed fixture (a
   `null` option is stored absent); the previous release gets 503 on
@@ -306,9 +306,9 @@ the board schema or spec and to the annotations schema.
 `server/migrations/00005_annotation_entity.sql` (#222) adds the canonical entity of an annotation
 (T24 §6, T11 §4.4):
 
-| Column of `annotations` | Type | Meaning |
-|---|---|---|
-| `entity` | `jsonb`, nullable | the canonical entity, or null for an organisation-wide change |
+| Column of `annotations` | Type              | Meaning                                                       |
+| ----------------------- | ----------------- | ------------------------------------------------------------- |
+| `entity`                | `jsonb`, nullable | the canonical entity, or null for an organisation-wide change |
 
 and the constraint `annotations_entity_pair CHECK ((entity_key IS NULL) = (entity IS NULL)) NOT
 VALID`: `entity_key` and `entity` are set or null together. The column has no default and the
@@ -320,9 +320,14 @@ all null/null; the next release validates the constraint (I7, #224). There is no
 The stored entity is
 
 ```json
-{"id": "bb7487bd-100d-a998-e0f0-3c65f11da1a7", "binding": "prod-eu",
- "binding_id": "00000000-0000-4000-8000-0000000000e1", "kind": "service",
- "ident": [null, "checkout"], "attrs": {"service.name": "checkout"}}
+{
+  "id": "bb7487bd-100d-a998-e0f0-3c65f11da1a7",
+  "binding": "prod-eu",
+  "binding_id": "00000000-0000-4000-8000-0000000000e1",
+  "kind": "service",
+  "ident": [null, "checkout"],
+  "attrs": { "service.name": "checkout" }
+}
 ```
 
 `id` is the `EntityId` and equals `entity_key`; `binding` and `binding_id` are the tenant binding's
@@ -337,10 +342,10 @@ write null/null, which passes the constraint, and it lists entity rows without t
 `server/migrations/00006_scope_seq.sql` (#304, [ADR-0038](../../designs/adr/0038-page-range-store-and-scope-lease.md))
 adds the binding's scope sequence, which orders the scope epochs the BFF sends:
 
-| Object | Meaning |
-|---|---|
-| `tenant_binding_scope_seq` | one global `bigint` sequence, starting at 2; `pulsus_app` has `USAGE` |
-| `tenant_bindings.scope_seq` | `bigint NOT NULL DEFAULT 1`: existing rows keep 1 (a constant default rewrites no row, T11-013) |
+| Object                                                       | Meaning                                                                                                                                                                                                                                                                                                                          |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tenant_binding_scope_seq`                                   | one global `bigint` sequence, starting at 2; `pulsus_app` has `USAGE`                                                                                                                                                                                                                                                            |
+| `tenant_bindings.scope_seq`                                  | `bigint NOT NULL DEFAULT 1`: existing rows keep 1 (a constant default rewrites no row, T11-013)                                                                                                                                                                                                                                  |
 | `pulsus_scope_seq()` and trigger `tenant_bindings_scope_seq` | `BEFORE INSERT OR UPDATE`: an insert takes the next value (a deleted and recreated binding never reuses a lower one); an update that changes `datasource_url`, `database`, `scope_org_id`, `credentials_ref` or `kind` takes the next value; an update that lowers `scope_seq` fails with SQLSTATE `23514` (`scope_seq_lowered`) |
 
 A slug change, or `credentials_ref` set to the same reference (a credential rotated behind it),
@@ -368,7 +373,7 @@ lint). `Db.Tx(ctx, org, fn)` is the only way to get a transaction:
 1. The zero organisation is refused with `ErrNoOrg` before a connection is taken.
 2. It begins a `READ COMMITTED` transaction.
 3. It runs `SELECT set_config('pulsus.org_id', $1, true), set_config('pulsus.floor.audit', $2,
-   true)` (see [retention floor](#retention-floor)). The settings are transaction-local, so a pooled
+true)` (see [retention floor](#retention-floor)). The settings are transaction-local, so a pooled
    connection carries no organisation and no floor after commit or rollback.
 4. It runs `fn`. An error or panic rolls back, and a panic is re-raised. Otherwise it commits.
 

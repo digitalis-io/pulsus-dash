@@ -57,12 +57,12 @@ In production the BFF serves the client: `make build` embeds an `http`-mode buil
 start it with `serve --api-only` (or a full build) and run `VITE_API_MODE=http npm run dev` with
 `PULSUS_DASH_DEV_BFF` pointing at it; About then shows the server version.
 
-| Variable              | Read by                                          | Values                                                  | Default                 |
-| --------------------- | ------------------------------------------------ | ------------------------------------------------------- | ----------------------- |
-| `VITE_API_MODE`       | the client at build and dev time (`createApi()`) | `stub` (in-repo seeded data) or `http` (the BFF client) | `stub`                  |
-| `PULSUS_DASH_DEV_BFF` | `vite.config.ts` (dev server only)               | base URL the dev server proxies `/api` and `/auth` to   | `http://localhost:8080` |
-| `VITE_GIT_SHA`        | the About dialog                                 | commit SHA (CI sets it); shown as 12 characters         | `dev`                   |
-| `VITE_ENGINE`         | the client at build and dev time (`select.ts`)   | `canvas2d` forces Canvas 2D (the engine is still built in); any other value, or none, the engine; the URL's `?engine=` beats it | unset (the engine) |
+| Variable              | Read by                                          | Values                                                                                                                          | Default                 |
+| --------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| `VITE_API_MODE`       | the client at build and dev time (`createApi()`) | `stub` (in-repo seeded data) or `http` (the BFF client)                                                                         | `stub`                  |
+| `PULSUS_DASH_DEV_BFF` | `vite.config.ts` (dev server only)               | base URL the dev server proxies `/api` and `/auth` to                                                                           | `http://localhost:8080` |
+| `VITE_GIT_SHA`        | the About dialog                                 | commit SHA (CI sets it); shown as 12 characters                                                                                 | `dev`                   |
+| `VITE_ENGINE`         | the client at build and dev time (`select.ts`)   | `canvas2d` forces Canvas 2D (the engine is still built in); any other value, or none, the engine; the URL's `?engine=` beats it | unset (the engine)      |
 
 The proxy target is never logged. In `http` mode the client is `HttpApi` (below).
 
@@ -71,14 +71,14 @@ The proxy target is never logged. In `http` mode the client is `HttpApi` (below)
 The shell follows the owner-approved layout of [mockup 35](../../designs/mockups/35-application-shell.svg).
 Sizes come from the tokens, at a 1440 × 900 reference:
 
-| Element | Behaviour |
-|---|---|
-| Skip link | First tab stop, "Skip to main content"; moves focus to `<main id="main">` |
-| Sidebar, 212 px (56 px collapsed) | Full height. Top block 56 px, its bottom hairline continuing the header's: product mark (link to Boards) and the org and tenant block. With two or more tenant bindings the tenant name is a menu button (`Switch tenant, current: <name>`) listing the bindings; choosing one opens that tenant's Boards with the current time range (push). With one binding the block is static text. Collapsed: the mark, and a 32 px org-initial menu button named "`<initial>`, switch tenant, current: `<name>`", so its name starts with the letter it shows (with a blank org name it is "Switch tenant, current: `<name>`"), when there are two or more bindings |
+| Element                           | Behaviour                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Skip link                         | First tab stop, "Skip to main content"; moves focus to `<main id="main">`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Sidebar, 212 px (56 px collapsed) | Full height. Top block 56 px, its bottom hairline continuing the header's: product mark (link to Boards) and the org and tenant block. With two or more tenant bindings the tenant name is a menu button (`Switch tenant, current: <name>`) listing the bindings; choosing one opens that tenant's Boards with the current time range (push). With one binding the block is static text. Collapsed: the mark, and a 32 px org-initial menu button named "`<initial>`, switch tenant, current: `<name>`", so its name starts with the letter it shows (with a blank org name it is "Switch tenant, current: `<name>`"), when there are two or more bindings                                              |
 | Sidebar navigation (`nav` "Main") | Boards; Explore with Metrics and Logs; Starred (the user's starred boards, from the BFF, in title order, empty text "No starred boards", "Could not load starred boards" on failure); Recent (the last five boards the user opened, from the BFF, newest first, empty text "No recent boards", "Could not load recent boards" on failure). Both are per user, the same in every browser and tenant (IA-021), and refetch on every return to the tab. Collapsed: icon links with tooltips; Starred and Recent hidden. The current page is marked with `aria-current="page"` (Boards also on a board page). Links carry the current `from`, `to` and `refresh`, and preload their page on hover and focus |
-| Sidebar footer | Admin (administrators only); the data-source line "Data source: `<tenant slug>` · `<state>`" for the current tenant (expanded sidebar only, IA-021; nothing when the tenant has no data-source state): the result of the data-source check, "Connected", "Unreachable", "Not authorised" or "Error", and "Not checked" while it is pending or when it fails (`useQuery` key `['datasource', tenant]`, reused for 60 s, no retry); and "Collapse sidebar" / "Expand sidebar" (`aria-expanded`). There is no keyboard shortcut for the toggle: `[` is the window-step key (INT-032). The state persists in `localStorage` |
-| Page header, 56 px | Left: a breadcrumb (`Boards` link on a board, `Explore` text on Explore pages, none elsewhere), the page title `<h1>` (22 px bold; truncates with an ellipsis, full title in `title`), and on a board the "Star board" toggle. Right, in this order: the time range group (the 15m, 1h, 6h, 24h and 7d presets from 1280 px wide, then the trigger), refresh split control, user menu. No command palette entry until the palette exists |
-| Page body | Scrolls; 12 px padding above, 20 px at the sides and below (#282 Part 2a) |
+| Sidebar footer                    | Admin (administrators only); the data-source line "Data source: `<tenant slug>` · `<state>`" for the current tenant (expanded sidebar only, IA-021; nothing when the tenant has no data-source state): the result of the data-source check, "Connected", "Unreachable", "Not authorised" or "Error", and "Not checked" while it is pending or when it fails (`useQuery` key `['datasource', tenant]`, reused for 60 s, no retry); and "Collapse sidebar" / "Expand sidebar" (`aria-expanded`). There is no keyboard shortcut for the toggle: `[` is the window-step key (INT-032). The state persists in `localStorage`                                                                                 |
+| Page header, 56 px                | Left: a breadcrumb (`Boards` link on a board, `Explore` text on Explore pages, none elsewhere), the page title `<h1>` (22 px bold; truncates with an ellipsis, full title in `title`), and on a board the "Star board" toggle. Right, in this order: the time range group (the 15m, 1h, 6h, 24h and 7d presets from 1280 px wide, then the trigger), refresh split control, user menu. No command palette entry until the palette exists                                                                                                                                                                                                                                                                |
+| Page body                         | Scrolls; 12 px padding above, 20 px at the sides and below (#282 Part 2a)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 The grid is `var(--size-sidebar) minmax(0, 1fr)`, so the content column shrinks instead of
 overflowing; the title is the element that gives way.
@@ -123,10 +123,10 @@ zone) are passed by closure.
 | `/t/:tenant` (index)                                                          | `replace()` to `/t/:tenant/boards`, keeping the (canonical) search                                                                                                                                                            |
 | `/t/:tenant/boards`, `board/:uid`, `explore/metrics`, `explore/logs`, `admin` | Lazy pages; `TimeRangeDialog` is lazy too                                                                                                                                                                                     |
 | `/t/:tenant/explore/metrics` (loader)                                         | A non-canonical `q`, `vis` or `rate` → `replace()` to the canonical search ([Explore](explore.md#url-keys-ia-022))                                                                                                            |
-| `/t/:tenant/explore/logs` (loader)                                            | A non-canonical `q`, `dir` or `wrap` → `replace()` to the canonical search ([Explore: the Logs page](explore.md#url-keys)) |
+| `/t/:tenant/explore/logs` (loader)                                            | A non-canonical `q`, `dir` or `wrap` → `replace()` to the canonical search ([Explore: the Logs page](explore.md#url-keys))                                                                                                    |
 | `/t/:tenant/dev/gallery`                                                      | Lazy `GalleryPage`, the chart gallery ([Charts](charts.md#the-chart-gallery)). Development and stub builds only (`import.meta.env.DEV` or `VITE_API_MODE` ≠ `http`); no sidebar entry, no breadcrumb, no `routeModules` entry |
-| `/t/:tenant/dev/logql-editor?q=…`                                             | Lazy `LogQLEditorBenchPage`, the LogQL editor harness of the editor benches ([Explore](explore.md#the-logql-editor-harness-devlogql-editor)). The same condition as the gallery |
-| `/t/:tenant/dev/log-stream`                                                   | Lazy `LogStreamBenchPage`, the log stream harness of `e2e:log-stream` and `bench:log-scroll` ([Log stream](logs.md#the-harness-and-its-gates)). The same condition as the gallery |
+| `/t/:tenant/dev/logql-editor?q=…`                                             | Lazy `LogQLEditorBenchPage`, the LogQL editor harness of the editor benches ([Explore](explore.md#the-logql-editor-harness-devlogql-editor)). The same condition as the gallery                                               |
+| `/t/:tenant/dev/log-stream`                                                   | Lazy `LogStreamBenchPage`, the log stream harness of `e2e:log-stream` and `bench:log-scroll` ([Log stream](logs.md#the-harness-and-its-gates)). The same condition as the gallery                                             |
 | `/t/:tenant/*`                                                                | Not found inside the shell                                                                                                                                                                                                    |
 | `*`                                                                           | Standalone Not found                                                                                                                                                                                                          |
 
@@ -204,7 +204,7 @@ page summary and Copy link all resolve `now` to the same instant.
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Quick ranges (5 m … 30 d) | `now-<x>` … `now`, closes the dialog                                                                                                                                      |
 | From / To fields, Apply   | validates both; From at or after To gives "To must be later than From"; the first invalid field gets focus and `aria-invalid` with the error linked by `aria-describedby` |
-| Calendar                  | a whole-day range in the Context's zone: From = start of the first day, To = start of the day after the last (so 47 h across the March change, 25 h across October)         |
+| Calendar                  | a whole-day range in the Context's zone: From = start of the first day, To = start of the day after the last (so 47 h across the March change, 25 h across October)       |
 | `[` / `]`                 | step the window back or forward by its width                                                                                                                              |
 | `-` / `=`                 | zoom out (twice as wide, around the centre) / in (half as wide)                                                                                                           |
 
@@ -339,14 +339,14 @@ one function per step) and the Explore loops L32 (metrics) and L33 (logs) in
 independent tests, the parts (#130), each in its own browser context from the same preamble (the
 clipboard stub and the fixed clock), in parallel and in any CI shard:
 
-| Part | Tags | Loops |
-|---|---|---|
-| K1 shell and chart frames | `@kbd @kbd-a` | L1–L19, L21, L20, L22 (`shellLoops`, with `chrome()` for L20) |
-| K2 panel editor | `@kbd @kbd-a` | L27 |
+| Part                                                    | Tags          | Loops                                                                              |
+| ------------------------------------------------------- | ------------- | ---------------------------------------------------------------------------------- |
+| K1 shell and chart frames                               | `@kbd @kbd-a` | L1–L19, L21, L20, L22 (`shellLoops`, with `chrome()` for L20)                      |
+| K2 panel editor                                         | `@kbd @kbd-a` | L27                                                                                |
 | K3 board list, log panels, Inspector and b-1 view tools | `@kbd @kbd-b` | L23, L34 (the board log panels, #67), L35 (the Inspector on b-1, #192), L24 on b-1 |
-| K4 b-3 and b-2 view tools | `@kbd @kbd-c` | L24 on b-3 and b-2 |
-| K7 toolbar, edit layout | `@kbd @kbd-c` | L25, L26 |
-| K5 guard, sections, variables, filters, Explore | `@kbd` | L28–L31, L32, L33 |
+| K4 b-3 and b-2 view tools                               | `@kbd @kbd-c` | L24 on b-3 and b-2                                                                 |
+| K7 toolbar, edit layout                                 | `@kbd @kbd-c` | L25, L26                                                                           |
+| K5 guard, sections, variables, filters, Explore         | `@kbd`        | L28–L31, L32, L33                                                                  |
 
 A part that passes writes what it collected, operated and visited to
 `test-results/keyboard-coverage/<project>-K<n>.json` (`PartCoverage` in `e2e/keyboardParts.ts`;
@@ -430,22 +430,22 @@ The checker fails a key that no part before it in `SINGLE_TEST_ORDER` operated
 entry carries a comment naming the part(s) that operate it. The lists today (all keys on
 `/t/:tenant/board/:uid`):
 
-| Part | Keys | What they are | Operated by |
-|---|---|---|---|
-| K1, K3 | 0 | | |
-| K4 | 5 | the board log panels' `radio "Oldest first"` options (on the board, its `#2` copy, full screen and the panel editor) and `Full screen: Edge errors (copy)`: drain failures after #67's L34, which runs in K3. A radio group has one tab stop, so a drain cannot reach its second option (K4's four b-1 link skips were for L25–L26 and became unused when those loops moved to K7) | K3 |
-| K7 | 70 | the b-1 `link "Open in Explore: Request rate"` and `radio "Oldest first"` (drain failures), and 68 from the redundant-drain rule: board controls and Edit panel, Share, variable and discard dialog controls that K3 or K4 operate. The rule gave 140; one clean-up removed 70 that K7 no longer collected on any engine, mostly controls inside dialogs whose openers are now skipped, and a later one removed the Edit panel's `Auto Visualisation` and `Query`, unbacked after #67 | K1, K3, K4 |
-| K2 | 78 | `Add panel`, `Share`, `Full screen: Edge p99` (drain failures), `radio "Oldest first"` (a drain failure after #67); 74 from the coverage-gap rule: 26 board controls (panel menus, legend buttons, Edit board, Save, Done…) and 48 in the Edit panel dialog, its selects and menus, the variable dialogs and the discard guard. The Edit panel's `Auto Visualisation`, the `Auto` option and `Query` were removed after #67 (unbacked); K2 operates them itself | K3, K4, K7 |
-| K5 | 73 | `Share` and `radio "Oldest first"` (drain failures; the radio after #67); 71 from the coverage-gap rule (found on webkit): 49 board controls and 22 in the Edit panel, Add filter, Share board, variable and discard dialogs. The Request latency crosshair and, after #67, the Edit panel `Auto Visualisation` were removed when the split left it unbacked (K7 does not operate it), so K5 now operates it itself | K1–K4, K7 |
+| Part   | Keys | What they are                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Operated by |
+| ------ | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| K1, K3 | 0    |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |             |
+| K4     | 5    | the board log panels' `radio "Oldest first"` options (on the board, its `#2` copy, full screen and the panel editor) and `Full screen: Edge errors (copy)`: drain failures after #67's L34, which runs in K3. A radio group has one tab stop, so a drain cannot reach its second option (K4's four b-1 link skips were for L25–L26 and became unused when those loops moved to K7)                                                                                                    | K3          |
+| K7     | 70   | the b-1 `link "Open in Explore: Request rate"` and `radio "Oldest first"` (drain failures), and 68 from the redundant-drain rule: board controls and Edit panel, Share, variable and discard dialog controls that K3 or K4 operate. The rule gave 140; one clean-up removed 70 that K7 no longer collected on any engine, mostly controls inside dialogs whose openers are now skipped, and a later one removed the Edit panel's `Auto Visualisation` and `Query`, unbacked after #67 | K1, K3, K4  |
+| K2     | 78   | `Add panel`, `Share`, `Full screen: Edge p99` (drain failures), `radio "Oldest first"` (a drain failure after #67); 74 from the coverage-gap rule: 26 board controls (panel menus, legend buttons, Edit board, Save, Done…) and 48 in the Edit panel dialog, its selects and menus, the variable dialogs and the discard guard. The Edit panel's `Auto Visualisation`, the `Auto` option and `Query` were removed after #67 (unbacked); K2 operates them itself                       | K3, K4, K7  |
+| K5     | 73   | `Share` and `radio "Oldest first"` (drain failures; the radio after #67); 71 from the coverage-gap rule (found on webkit): 49 board controls and 22 in the Edit panel, Add filter, Share board, variable and discard dialogs. The Request latency crosshair and, after #67, the Edit panel `Auto Visualisation` were removed when the split left it unbacked (K7 does not operate it), so K5 now operates it itself                                                                   | K1–K4, K7   |
 
 A list grows only by these rules, the first two applied on Chromium first. `earlier(P)` is the union of the
 `operated` files of the parts before P in `SINGLE_TEST_ORDER`, from one full run of the same
 project.
 
-| Rule | Trigger | Add to `DRAIN_SKIP[P]` |
-|---|---|---|
-| Drain failure | P alone fails `drain <n> › <k1> › … : cannot reach <x>` (or `still pending`) | the first of k1, …, x whose full key (the state at the drain's entry, ` › `, the key) is in `earlier(P)` |
-| Coverage gap | the merged check reports `keyboard-uncovered` keys that only P collected | every key of P's `operated` that is in `earlier(P)` and not yet in the list |
+| Rule                                   | Trigger                                                                      | Add to `DRAIN_SKIP[P]`                                                                                                                                                                                                                                                                       |
+| -------------------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Drain failure                          | P alone fails `drain <n> › <k1> › … : cannot reach <x>` (or `still pending`) | the first of k1, …, x whose full key (the state at the drain's entry, `›`, the key) is in `earlier(P)`                                                                                                                                                                                       |
+| Coverage gap                           | the merged check reports `keyboard-uncovered` keys that only P collected     | every key of P's `operated` that is in `earlier(P)` and not yet in the list                                                                                                                                                                                                                  |
 | Redundant drain (K7 only, #130 plan 7) | K7, split from K4, spent its time draining keys K1, K3 or K4 already operate | every key in `operated(K7) ∩ earlier(K7)` in every (engine, run) pair of the part files used (runs 11 and 12; firefox's run 12 had no K7 file), then the clean-up once. The same rule applies to a new part made by the timeout fallback, from the part files of a run after the part exists |
 
 Each addition carries a comment naming the backing part(s). After it, run P alone and the merged
@@ -483,23 +483,23 @@ PromQL queries, data-source check and `/prom/*` reads of #62) and one
 `fields` is `[]` and `detail` is `{}` when there is nothing to carry.
 `createApi()` returns `HttpApi` when `VITE_API_MODE` is `http`, else `StubApi`.
 
-| Method | Result |
-|---|---|
-| `getSession()` | `{user, org, tenants, defaultTenant, server, canSignOut}` |
-| `listBoards(tenant)` | `{items, truncated}`; an item is `{uid, title, version, updatedAt, updatedBy}` |
-| `getBoard(tenant, uid)` | `Board`: the item plus `etag` and `spec` (generated `BoardSpec`) |
-| `createBoard(tenant, spec)`, `saveBoard(tenant, uid, etag, spec)`, `deleteBoard(tenant, uid, etag)` | `Board`, `{board, changed}`, nothing |
-| `listStarred(tenant)` | `BoardRef[]` (`{uid, title}`), in the server's order (title, then uid) |
-| `setStarred(tenant, uid, starred)` | nothing; star of an unknown or deleted board → `notFound`; unstar is idempotent |
-| `listRecent(tenant)` | `BoardRef[]`: the `RECENT_LIMIT` (5) most recently opened, newest first |
-| `recordView(tenant, uid, at, signal)` | nothing; `at` is the navigation time (integer ms since the epoch), the greater of the stored and the new time wins; unknown → `notFound`; an abort is rethrown |
-| `signOut()` | as before |
-| `queryRange(tenant, req, signal)`, `queryInstant(tenant, req, signal)` | the PromQL range and instant results of #62 (below) |
-| `queryLogs(tenant, req, signal)` | `LogsResult` (#65): a log page `{kind: 'streams', fromMs, toMs, stepMs, frame, cursor, completeness}` or a metric result `{kind: 'series', …RangeFrame}` (no `planned`); `req` is `{query, fromMs, toMs, widthPx, limit?, direction?, cursor?, timeoutMs?}` |
-| `queryVolume(tenant, req, signal)` | `RangeFrame` (no `planned`) with one series per level, labelled `{level}`; `req` is `{query, fromMs, toMs, widthPx, timeoutMs?}` |
-| `checkDataSource(tenant, signal)` | `{state, checkedAtMs?}` (T06-025) |
-| `promLabels`, `promLabelValues`, `promSeries`, `promMetadata` | the `/prom/*` reads of #62, used by the editor's completion ([Explore](explore.md)) |
-| `logLabels(tenant, req, signal)`, `logLabelValues(tenant, name, req, signal)` | `PromValues` (`{values, completeness}`): the log label names and the values of one label, used by the LogQL editor's completion (#66, [LogQL](explore.md#logql-langlogql)); `req` is `LogMatchRequest` `{fromMs, toMs, query?, limit?}`, `query` one stream selector as written, `limit` 1..10 000 (the BFF's default 1 000) |
+| Method                                                                                              | Result                                                                                                                                                                                                                                                                                                                       |
+| --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `getSession()`                                                                                      | `{user, org, tenants, defaultTenant, server, canSignOut}`                                                                                                                                                                                                                                                                    |
+| `listBoards(tenant)`                                                                                | `{items, truncated}`; an item is `{uid, title, version, updatedAt, updatedBy}`                                                                                                                                                                                                                                               |
+| `getBoard(tenant, uid)`                                                                             | `Board`: the item plus `etag` and `spec` (generated `BoardSpec`)                                                                                                                                                                                                                                                             |
+| `createBoard(tenant, spec)`, `saveBoard(tenant, uid, etag, spec)`, `deleteBoard(tenant, uid, etag)` | `Board`, `{board, changed}`, nothing                                                                                                                                                                                                                                                                                         |
+| `listStarred(tenant)`                                                                               | `BoardRef[]` (`{uid, title}`), in the server's order (title, then uid)                                                                                                                                                                                                                                                       |
+| `setStarred(tenant, uid, starred)`                                                                  | nothing; star of an unknown or deleted board → `notFound`; unstar is idempotent                                                                                                                                                                                                                                              |
+| `listRecent(tenant)`                                                                                | `BoardRef[]`: the `RECENT_LIMIT` (5) most recently opened, newest first                                                                                                                                                                                                                                                      |
+| `recordView(tenant, uid, at, signal)`                                                               | nothing; `at` is the navigation time (integer ms since the epoch), the greater of the stored and the new time wins; unknown → `notFound`; an abort is rethrown                                                                                                                                                               |
+| `signOut()`                                                                                         | as before                                                                                                                                                                                                                                                                                                                    |
+| `queryRange(tenant, req, signal)`, `queryInstant(tenant, req, signal)`                              | the PromQL range and instant results of #62 (below)                                                                                                                                                                                                                                                                          |
+| `queryLogs(tenant, req, signal)`                                                                    | `LogsResult` (#65): a log page `{kind: 'streams', fromMs, toMs, stepMs, frame, cursor, completeness}` or a metric result `{kind: 'series', …RangeFrame}` (no `planned`); `req` is `{query, fromMs, toMs, widthPx, limit?, direction?, cursor?, timeoutMs?}`                                                                  |
+| `queryVolume(tenant, req, signal)`                                                                  | `RangeFrame` (no `planned`) with one series per level, labelled `{level}`; `req` is `{query, fromMs, toMs, widthPx, timeoutMs?}`                                                                                                                                                                                             |
+| `checkDataSource(tenant, signal)`                                                                   | `{state, checkedAtMs?}` (T06-025)                                                                                                                                                                                                                                                                                            |
+| `promLabels`, `promLabelValues`, `promSeries`, `promMetadata`                                       | the `/prom/*` reads of #62, used by the editor's completion ([Explore](explore.md))                                                                                                                                                                                                                                          |
+| `logLabels(tenant, req, signal)`, `logLabelValues(tenant, name, req, signal)`                       | `PromValues` (`{values, completeness}`): the log label names and the values of one label, used by the LogQL editor's completion (#66, [LogQL](explore.md#logql-langlogql)); `req` is `LogMatchRequest` `{fromMs, toMs, query?, limit?}`, `query` one stream selector as written, `limit` 1..10 000 (the BFF's default 1 000) |
 
 Boards belong to the organisation: `tenant` is checked against the session's tenants (unknown →
 `notFound`) and otherwise only selects the data source of the queries. Each tenant
@@ -511,26 +511,26 @@ stub mode; `canSignOut` is false under the fixed local principal.
 `HttpApi` is `openapi-fetch` 0.17.0 over `paths` from `src/api/gen/schema.d.ts`, which is generated
 from `api/openapi.yaml` (ADR-0014 §1, ADR-0015); requests go to the page's origin.
 
-| Method | Request | Mapping |
-|---|---|---|
-| `getSession` | `GET /api/dash/v1/bootstrap` | `principal` → `user`, `org.name`, tenants with `dataSource.state` `notChecked`, `default_tenant`, `server`, `can_sign_out` → `canSignOut` |
-| `listBoards` | `GET /api/dash/v1/boards` | `updated_at` → `updatedAt`, `updated_by.name` → `updatedBy`, `truncated` |
-| `getBoard` | `GET /api/dash/v1/boards/{uid}` | 404 → `notFound` |
-| `createBoard` | `POST /api/dash/v1/boards` `{spec}` | 201 → `Board`; 400 → `invalid` with the envelope's `fields` |
-| `saveBoard` | `PUT /api/dash/v1/boards/{uid}` `{spec}`, `If-Match: "<etag>"` | 200 → `{board, changed}`; 409 → `BoardConflictError(current)`; 400 → `invalid`; 404 → `notFound` |
-| `deleteBoard` | `DELETE /api/dash/v1/boards/{uid}`, `If-Match: "<etag>"` | 204; 409 → `BoardConflictError`; 404 → `notFound` |
-| `listStarred` | `GET /api/dash/v1/me/starred-boards` | 200 → `items` |
-| `setStarred` | `PUT` (star) or `DELETE` (unstar) `/api/dash/v1/me/starred-boards/{uid}` | 204; 404 → `notFound` |
-| `listRecent` | `GET /api/dash/v1/me/recent-boards?limit=5` | 200 → `items` |
-| `recordView` | `PUT /api/dash/v1/me/recent-boards/{uid}?at=<ms>`, with the signal | 204; 404 → `notFound` |
-| `signOut` | none | resolves; never offered, because `canSignOut` is false |
-| `queryRange` | `POST /api/dash/v1/query/promql/range?tenant=…` `{query, from, to, width_px}` (`step_ms`, `range_ms`, `vars`, `rate` and `timeout_ms` only when given; boards and Explore always send `step_ms`) | decoded by `data/decode.ts` into `{startMs, endMs, stepMs, series, completeness}`; errors below |
-| `queryInstant` | `POST …/query/promql/instant?tenant=…` `{query, at}` | a `series` (vector or matrix), `scalar` or `string` result; errors below |
-| `queryLogs` | `POST …/query/logql/range?tenant=…` `{query, from, to, width_px}`, plus `limit`, `direction`, `cursor` and `timeout_ms` only when given, with the signal | decoded by `decodeLogs`; errors below (a 400 on `/cursor`, `/limit` or `/direction` is `unknown`) |
-| `queryVolume` | `POST …/query/logql/volume?tenant=…` `{query, from, to, width_px}` (`timeout_ms` only when given) | decoded by `decodeVolume`; errors below |
-| `checkDataSource` | `GET /api/dash/v1/datasource/check?tenant=…` | `{state, checkedAtMs?}` (`not_checked` → `notChecked`); errors below |
-| `logLabels` | `GET /api/dash/v1/logs/labels?tenant=…&from=…&to=…`, plus `query` only when it is a non-empty string and `limit` only when given, with the signal | decoded by `decodeValues`; errors below (no `planned`: completion bodies carry none), so a scope the server's reserved-selector screen refuses (400 `virtual_unsupported`) is `queryInvalid`, as on the `/prom/*` reads |
-| `logLabelValues` | `GET /api/dash/v1/logs/label/{name}/values?…` (the same query; openapi-fetch percent-encodes `name`) | as `logLabels` |
+| Method            | Request                                                                                                                                                                                          | Mapping                                                                                                                                                                                                                 |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `getSession`      | `GET /api/dash/v1/bootstrap`                                                                                                                                                                     | `principal` → `user`, `org.name`, tenants with `dataSource.state` `notChecked`, `default_tenant`, `server`, `can_sign_out` → `canSignOut`                                                                               |
+| `listBoards`      | `GET /api/dash/v1/boards`                                                                                                                                                                        | `updated_at` → `updatedAt`, `updated_by.name` → `updatedBy`, `truncated`                                                                                                                                                |
+| `getBoard`        | `GET /api/dash/v1/boards/{uid}`                                                                                                                                                                  | 404 → `notFound`                                                                                                                                                                                                        |
+| `createBoard`     | `POST /api/dash/v1/boards` `{spec}`                                                                                                                                                              | 201 → `Board`; 400 → `invalid` with the envelope's `fields`                                                                                                                                                             |
+| `saveBoard`       | `PUT /api/dash/v1/boards/{uid}` `{spec}`, `If-Match: "<etag>"`                                                                                                                                   | 200 → `{board, changed}`; 409 → `BoardConflictError(current)`; 400 → `invalid`; 404 → `notFound`                                                                                                                        |
+| `deleteBoard`     | `DELETE /api/dash/v1/boards/{uid}`, `If-Match: "<etag>"`                                                                                                                                         | 204; 409 → `BoardConflictError`; 404 → `notFound`                                                                                                                                                                       |
+| `listStarred`     | `GET /api/dash/v1/me/starred-boards`                                                                                                                                                             | 200 → `items`                                                                                                                                                                                                           |
+| `setStarred`      | `PUT` (star) or `DELETE` (unstar) `/api/dash/v1/me/starred-boards/{uid}`                                                                                                                         | 204; 404 → `notFound`                                                                                                                                                                                                   |
+| `listRecent`      | `GET /api/dash/v1/me/recent-boards?limit=5`                                                                                                                                                      | 200 → `items`                                                                                                                                                                                                           |
+| `recordView`      | `PUT /api/dash/v1/me/recent-boards/{uid}?at=<ms>`, with the signal                                                                                                                               | 204; 404 → `notFound`                                                                                                                                                                                                   |
+| `signOut`         | none                                                                                                                                                                                             | resolves; never offered, because `canSignOut` is false                                                                                                                                                                  |
+| `queryRange`      | `POST /api/dash/v1/query/promql/range?tenant=…` `{query, from, to, width_px}` (`step_ms`, `range_ms`, `vars`, `rate` and `timeout_ms` only when given; boards and Explore always send `step_ms`) | decoded by `data/decode.ts` into `{startMs, endMs, stepMs, series, completeness}`; errors below                                                                                                                         |
+| `queryInstant`    | `POST …/query/promql/instant?tenant=…` `{query, at}`                                                                                                                                             | a `series` (vector or matrix), `scalar` or `string` result; errors below                                                                                                                                                |
+| `queryLogs`       | `POST …/query/logql/range?tenant=…` `{query, from, to, width_px}`, plus `limit`, `direction`, `cursor` and `timeout_ms` only when given, with the signal                                         | decoded by `decodeLogs`; errors below (a 400 on `/cursor`, `/limit` or `/direction` is `unknown`)                                                                                                                       |
+| `queryVolume`     | `POST …/query/logql/volume?tenant=…` `{query, from, to, width_px}` (`timeout_ms` only when given)                                                                                                | decoded by `decodeVolume`; errors below                                                                                                                                                                                 |
+| `checkDataSource` | `GET /api/dash/v1/datasource/check?tenant=…`                                                                                                                                                     | `{state, checkedAtMs?}` (`not_checked` → `notChecked`); errors below                                                                                                                                                    |
+| `logLabels`       | `GET /api/dash/v1/logs/labels?tenant=…&from=…&to=…`, plus `query` only when it is a non-empty string and `limit` only when given, with the signal                                                | decoded by `decodeValues`; errors below (no `planned`: completion bodies carry none), so a scope the server's reserved-selector screen refuses (400 `virtual_unsupported`) is `queryInvalid`, as on the `/prom/*` reads |
+| `logLabelValues`  | `GET /api/dash/v1/logs/label/{name}/values?…` (the same query; openapi-fetch percent-encodes `name`)                                                                                             | as `logLabels`                                                                                                                                                                                                          |
 
 Errors: an `AbortError` from `fetch` is re-thrown unchanged; any other `fetch` rejection becomes
 `ApiError('network')`; any other status without its success body becomes `ApiError('unknown')`
@@ -538,16 +538,16 @@ with the error envelope's `message`. A failed session shows the session error pa
 The query and check methods map the BFF's answers
 ([PulsusDB routes](../server/pulsusdb.md#errors-t06-52)) further:
 
-| Response | `ApiError` |
-|---|---|
-| 400 `virtual_unsupported` (a reserved selector) | `queryInvalid`, `detail.hint` |
+| Response                                                            | `ApiError`                                                                                        |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| 400 `virtual_unsupported` (a reserved selector)                     | `queryInvalid`, `detail.hint`                                                                     |
 | 400 with `fields[0].pointer` `/query` (PulsusDB rejected the query) | `queryInvalid`, `detail.position` (from `hint.position.offset`) and `detail.queryId` when present |
-| other 400, 413 | `unknown` with the envelope's message |
-| 422 | `tooBroad`, `detail.hint` (`action: narrow`) |
-| 429 | `busy` |
-| 502, 503 | `unavailable`, `detail.hint` (`reason`) |
-| 504 | `timeout` |
-| 200 that the decoder refuses | `badResponse`, the message naming the JSON pointer of the bad element |
+| other 400, 413                                                      | `unknown` with the envelope's message                                                             |
+| 422                                                                 | `tooBroad`, `detail.hint` (`action: narrow`)                                                      |
+| 429                                                                 | `busy`                                                                                            |
+| 502, 503                                                            | `unavailable`, `detail.hint` (`reason`)                                                           |
+| 504                                                                 | `timeout`                                                                                         |
+| 200 that the decoder refuses                                        | `badResponse`, the message naming the JSON pointer of the bad element                             |
 
 A connection reset in the middle of a range body (the BFF's abort after a failure) is a `network`
 error, never a partial result.
@@ -570,13 +570,13 @@ and completeness of `decodeRangeFrame`. `decodeRange` is `decodeRangeFrame` plus
 PromQL `planned`, and `decodeVolume` the LogQL `planned` plus level frames. A `kind: 'streams'` body
 becomes a columnar `LogFrame` (`data/logFrame.ts`):
 
-| Column | Type | Content |
-|---|---|---|
-| `tsNs` | `BigInt64Array` | ns since the epoch, exact: a double cannot hold a nanosecond epoch (`BigInt(Number('1767229100000000300'))` is not `1767229100000000300n`) |
-| `streamIndex` | `Uint32Array` | an index into `streams` (`{key, labels}`, in the BFF's key order) |
-| `lines` | `string[]` | the line |
-| `levels` | `Uint8Array` | an index into `LOG_LEVELS` (`unknown`, `trace`, `debug`, `info`, `warn`, `error`, `critical`: the T04 level codes) |
-| `metadata`, `parsed` | `(Record<string, string> \| null)[]` | the row's structured metadata and parsed fields, `null` if none |
+| Column               | Type                                 | Content                                                                                                                                    |
+| -------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `tsNs`               | `BigInt64Array`                      | ns since the epoch, exact: a double cannot hold a nanosecond epoch (`BigInt(Number('1767229100000000300'))` is not `1767229100000000300n`) |
+| `streamIndex`        | `Uint32Array`                        | an index into `streams` (`{key, labels}`, in the BFF's key order)                                                                          |
+| `lines`              | `string[]`                           | the line                                                                                                                                   |
+| `levels`             | `Uint8Array`                         | an index into `LOG_LEVELS` (`unknown`, `trace`, `debug`, `info`, `warn`, `error`, `critical`: the T04 level codes)                         |
+| `metadata`, `parsed` | `(Record<string, string> \| null)[]` | the row's structured metadata and parsed fields, `null` if none                                                                            |
 
 Rows are in request direction (`frame.direction`), merged across streams by ts in direction, then
 stream index, then entry index; this rebuilds the BFF's page order. The checks: `direction` is
@@ -649,14 +649,14 @@ are no longer read.
 Test hooks, each a positive integer n in `localStorage` that makes the next n calls fail and counts
 down:
 
-| Key                              | Effect                                                                                                                             |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `pulsus-dash.stub.failSession`   | `getSession` rejects `network`                                                                                                     |
-| `pulsus-dash.stub.failSignOut`   | `signOut` rejects `network` (keyboard L21)                                                                                         |
-| `pulsus-dash.stub.failSave`      | `saveBoard` rejects `network`                                                                                                      |
-| `pulsus-dash.stub.conflictSave`  | `saveBoard` moves the head on by one version (same spec, as if someone else saved) and rejects `BoardConflictError` (keyboard L28) |
-| `pulsus-dash.stub.failStar`      | `setStarred` rejects `network` and changes nothing (`e2e:a11y-rooms` state `b-1 star failed`)                                      |
-| `pulsus-dash.stub.failQuery`     | `queryRange` and `queryInstant` reject `network` ("stub: query failed") after the delay below, before planning (#90, plan #64; `panel-editor-dialog.spec.ts` E11, E13, E15; `e2e:a11y-rooms` state `b-1 view, panel error`) |
+| Key                             | Effect                                                                                                                                                                                                                      |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pulsus-dash.stub.failSession`  | `getSession` rejects `network`                                                                                                                                                                                              |
+| `pulsus-dash.stub.failSignOut`  | `signOut` rejects `network` (keyboard L21)                                                                                                                                                                                  |
+| `pulsus-dash.stub.failSave`     | `saveBoard` rejects `network`                                                                                                                                                                                               |
+| `pulsus-dash.stub.conflictSave` | `saveBoard` moves the head on by one version (same spec, as if someone else saved) and rejects `BoardConflictError` (keyboard L28)                                                                                          |
+| `pulsus-dash.stub.failStar`     | `setStarred` rejects `network` and changes nothing (`e2e:a11y-rooms` state `b-1 star failed`)                                                                                                                               |
+| `pulsus-dash.stub.failQuery`    | `queryRange` and `queryInstant` reject `network` ("stub: query failed") after the delay below, before planning (#90, plan #64; `panel-editor-dialog.spec.ts` E11, E13, E15; `e2e:a11y-rooms` state `b-1 view, panel error`) |
 
 `pulsus-dash.stub.queryDelayMs` (#90, plan #64 §3.10), a positive integer n, makes every
 `queryRange` and `queryInstant` call wait n ms before it is planned; it is read on every call and
@@ -721,6 +721,7 @@ overlay's own restore), which focuses the panel's `[data-panel-menu]` button, el
 
 **Render scope** (#111; PRF-005, T05 §4.3). The panels stay mounted across View and Edit mode,
 and a mode change renders none of them:
+
 - **One grid.** `BoardGrid` is the same component, with the same per-panel keys under the same
   parent, in both modes (above), so entering or leaving Edit mode changes its props, not the
   component tree.
@@ -742,6 +743,7 @@ grid (a new `react-grid-layout` instance), which mounts its panels again.
 
 `BoardRenders.test.tsx` counts each panel's renders, mounts and unmounts through its
 `PanelFullScreen` (a `useEffect` cleanup spy). It fails if:
+
 - entering Edit mode, by Edit board or from View mode, unmounts or mounts a panel, or renders one
   more than once;
 - opening the editor from View mode renders another panel;
@@ -758,15 +760,15 @@ width from the board's width store), so the preview adds no request. For PromQL 
 `PanelQueryField` (the PromQL editor, the picker and Run query); a query runs on Run, the Run keys
 or leaving the field, not on typing (plan #64 §4.4). What a change shows:
 
-| Change | In the change's commit | Then |
-|---|---|---|
-| Title | the preview title and the chart spec; no request | drawn in the next frame |
-| Visualisation | the same result drawn with the new vis (or a message); never a request | drawn in the next frame, also after a Logs message |
-| Query typed | the draft only; "Press Shift+Enter or Run query to update the preview." | nothing runs |
-| Query run, key already fresh in this window epoch | the cached result; no request | drawn in the next frame, also after an error |
-| Same, not cached | one request, shared with the panel behind; `Loading` | the chart, or the error view (no retry) |
-| Run again before a result | the newest key, or the same key cancelled and rerun | only the newest result renders |
-| Language → LogQL | the text kept and run as LogQL ([LogQL panels](boards.md#logql-panels-67)); no PromQL request | the LogQL field mounts a frame after the change |
+| Change                                            | In the change's commit                                                                        | Then                                               |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| Title                                             | the preview title and the chart spec; no request                                              | drawn in the next frame                            |
+| Visualisation                                     | the same result drawn with the new vis (or a message); never a request                        | drawn in the next frame, also after a Logs message |
+| Query typed                                       | the draft only; "Press Shift+Enter or Run query to update the preview."                       | nothing runs                                       |
+| Query run, key already fresh in this window epoch | the cached result; no request                                                                 | drawn in the next frame, also after an error       |
+| Same, not cached                                  | one request, shared with the panel behind; `Loading`                                          | the chart, or the error view (no retry)            |
+| Run again before a result                         | the newest key, or the same key cancelled and rerun                                           | only the newest result renders                     |
+| Language → LogQL                                  | the text kept and run as LogQL ([LogQL panels](boards.md#logql-panels-67)); no PromQL request | the LogQL field mounts a frame after the change    |
 
 **Chart readiness** (`ChartFrame.tsx`, #90; [ADR-0019](../../designs/adr/0019-chart-frame-drawn-event-and-frame-id.md)).
 `ChartFrame` takes `pending` (shown over the frame) and `sizeMemo`. `pending` stays until the
