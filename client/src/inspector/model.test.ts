@@ -187,16 +187,19 @@ describe('unit:inspector-pivots', () => {
     expect(chips[0]?.context).toEqual(['Carried: time, filters · Not carried yet: baseline']);
   });
 
-  it('a Label filter chip replaces a filter with its key and skips one already applied', () => {
+  it('a Label filter chip replaces a filter with its key; one already applied keeps it', () => {
     const f = [
       { key: 'job', value: 'shop/web' },
       { key: 'quantile', value: '0.99' },
     ];
     const m = inspectorModel(pRequest(), pEnv(f));
     const chips = m.pivots.filter((p) => p.id === 'labelFilter');
-    expect(chips.map((p) => p.label)).toEqual(['job=shop/checkout']);
+    expect(chips.map((p) => p.label)).toEqual(['job=shop/checkout', 'quantile=0.99']);
     const u = new URL(chips[0]?.href ?? '', 'http://x');
     expect(u.searchParams.getAll('f')).toEqual(['job=shop/checkout', 'quantile=0.99']);
+    // A bar click writes its pair as a board filter first (T22-007): the chip stays, unchanged f=.
+    const v = new URL(chips[1]?.href ?? '', 'http://x');
+    expect(v.searchParams.getAll('f')).toEqual(['job=shop/web', 'quantile=0.99']);
   });
 
   it('the Label filter chip is disabled without a query or a label', () => {

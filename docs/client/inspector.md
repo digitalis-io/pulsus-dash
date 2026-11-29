@@ -239,8 +239,7 @@ empty), drops `instance`, and keeps any other key. Matchers are deduplicated, so
 value, and LogQL-escaped (`\`, `"`, LF). A filter that sets an identity key to another value stays
 too, so the destination honestly matches nothing.
 
-**Label filter chips** skip the metric name (`__name__`), a pair already applied, a pair `f=`
-cannot hold (a key outside `^[A-Za-z_][A-Za-z0-9_.]{0,99}$`, an empty or over-200-character value)
+**Label filter chips** skip the metric name (`__name__`), a pair `f=` cannot hold (a key outside `^[A-Za-z_][A-Za-z0-9_.]{0,99}$`, an empty or over-200-character value)
 and a new key past the 20-filter limit. With no pair left the one chip is disabled, "No label to
 filter by"; without a query it is disabled, "Run the panel to open it in Explore". The enabled
 chips wrap as one group under the **Label filter** heading and one Context line; each chip shows

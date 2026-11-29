@@ -106,7 +106,7 @@ carry under each chip:
   why.
 - **Label filter** has one chip per label of what you clicked (`job=shop/checkout`): it opens the
   panel's query in Explore with that label added to the board's filters (replacing a filter on
-  the same label). A label already filtered on gets no chip; with none left the chip is disabled.
+  the same label). Without any label to add, the chip is disabled.
 - **Traces**, **Profiles** and **Entity** are listed but not available yet; their reasons are
   written under the chips.
 

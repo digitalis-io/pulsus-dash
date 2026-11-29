@@ -260,8 +260,9 @@ function withPair(filters: readonly BoardFilter[], pair: BoardFilter): BoardFilt
 /**
  * The Label filter chips (T25 §4.3, T22 §4.3, #193): one per label pair of the target, in the
  * Labels section's order, each Explore on the origin's query with `f=<k>=<v>` added (replacing a
- * filter with that key). A pair already applied, the metric name, a pair `f=` cannot hold and a
- * new key past `MAX_FILTERS` get no chip; with none, or no query, one disabled chip says why.
+ * filter with that key; a pair already applied opens Explore as the Context has it, as after a bar
+ * click). The metric name, a pair `f=` cannot hold and a new key past `MAX_FILTERS` get no chip;
+ * with none, or no query, one disabled chip says why.
  */
 function labelFilterPivots(
   req: InspectRequest,
@@ -277,7 +278,6 @@ function labelFilterPivots(
   for (const pair of labels) {
     const [key, value] = pair;
     if (!filterable(pair)) continue;
-    if (ctx.filters.some((f) => f.key === key && f.value === value)) continue;
     const filters = withPair(ctx.filters, { key, value });
     if (filters.length > MAX_FILTERS) continue;
     out.push({
