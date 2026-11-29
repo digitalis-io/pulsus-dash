@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.0-rc · 2026-11-29 |
+| **Version** | 1.1-rc · 2026-11-29 |
 | **Milestone** | M-UI2 |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
-| **Source draft** | plans/226 (not tracked) |
+| **Source draft** | plans/226, plans/227 (not tracked) |
 
 This document is the log stream's reading tools beyond the M-UI1 list: what the board Logs panel and
 Explore › Logs show on top of the buffer, pager and virtualised `LogStream` of #66 (as built in
@@ -15,8 +15,8 @@ written in parts, each with its own rule block:
 
 | Part | Scope | Issue | Rules |
 |---|---|---|---|
-| L1 | Minimap of error density, JSON and logfmt tree expand, JSON prettify (this revision) | #226 | T26-001–019 |
-| L2 | Dedupe (exact, numbers, signature) and context lines around a hit | #227 | T26-020–039 |
+| L1 | Minimap of error density, JSON and logfmt tree expand, JSON prettify | #226 | T26-001–019 |
+| L2 | Dedupe (exact, numbers, signature) and context lines around a hit (this revision) | #227 | T26-020–039 |
 | L3 | Log patterns with the NEW badge (VIZ-035) | — | T26-040–059 |
 | L4 | A fling across slices at frame rate (#136) | — | T26-060–079 |
 
@@ -43,6 +43,16 @@ range from the volume route (it would not match the rows a press jumps to); `JSO
 `JSON.stringify` (changes large integers, number spellings and escapes); a tree in the Inspector only
 (SRF-037 asks for it on the line).
 
+**Approach (L2).** VIZ-034 also lists dedupe (exact, numbers, signature) and context lines around a
+hit. Both are views of the held lines, so the shown list becomes a pipeline: held rows, then Filter
+lines (#288), then context, then dedupe. Any active stage renders in the derived list that Filter
+lines already lays over the unfiltered one, with its bound. Dedupe folds runs of consecutive equal
+rows, compared without allocation and scanned in 4 ms slices, as the filter is. A **hit** is a match
+of Filter lines; context adds the held rows around each hit. Rejected: dedupe across the whole
+buffer, which reorders rows; context fetched from the server per row (another request shape, and the
+query's own line filter would hide the context); a dedupe key without the level, which could fold an
+error into an info line.
+
 ## 2. Goals / non-goals
 
 Goals (L1): the minimap, its bins, press, drag and previous/next error; the tree for JSON and logfmt
@@ -56,6 +66,15 @@ Non-goals (L1):
 - editing, copying or filtering from a tree node;
 - GPU text (#69): the rules hold for the DOM list and carry over.
 
+Goals (L2): the pipeline; the three dedupe modes, their scan, count badge and saved and URL forms;
+context lines around Filter lines hits, with gaps; the minimap and error buttons over derived rows.
+
+Non-goals (L2):
+- context from the server around a row of the same stream (a follow-up if asked);
+- expanding a folded group (turn dedupe off to see its rows);
+- dedupe or context beyond the derived list's 100 000 rows (L4 lifts the bound with the slice);
+- saving the context choice (it belongs to the filter, which is not saved).
+
 ## 3. Satisfies
 
 | Requirement | Satisfied by (§) | Verification (T05 gate) |
@@ -67,6 +86,10 @@ Non-goals (L1):
 | [VIZ-057](../product/05-visualisation-catalogue.md#viz-057--field-configuration-parity) (the log-view version) | §4 (T26-010), §5.3 | `unit:board-spec-log-view` |
 | [IA-022](../product/02-information-architecture.md#ia-022--deep-links-reproduce-the-view) (Explore › Logs `minimap`, `pretty`) | §4 (T26-010), §5.3 | `unit:logs-params` |
 | [VIZ-067](../product/05-visualisation-catalogue.md#viz-067--colour-is-never-the-only-channel), [VL-016](../product/08-visual-language.md#vl-016--reduced-motion) | §4 (T26-005, T26-007) | `golden:log-stream`; `e2e:log-minimap` |
+| [VIZ-034](../product/05-visualisation-catalogue.md#viz-034--log-stream) (staged: dedupe, context lines; part L2) | §4 (T26-020 to T26-027), §5.4 | `unit:log-dedupe`; `unit:log-context`; `unit:log-stream-dedupe`; `e2e:log-dedupe`; `e2e:log-context` |
+| [VIZ-057](../product/05-visualisation-catalogue.md#viz-057--field-configuration-parity), [IA-022](../product/02-information-architecture.md#ia-022--deep-links-reproduce-the-view) (`dedupe`; part L2) | §4 (T26-025), §5.3 | `unit:board-spec-log-dedupe`; `unit:logs-params` |
+| [VIZ-067](../product/05-visualisation-catalogue.md#viz-067--colour-is-never-the-only-channel), [VL-016](../product/08-visual-language.md#vl-016--reduced-motion) (part L2) | §4 (T26-024, T26-026) | `golden:log-stream`; `unit:log-stream-dedupe` |
+| [PRF-020](../product/09-performance-contract.md#prf-020--10⁶-log-lines-scrollable) (dedupe over 10⁶ held lines) | §4 (T26-027), §7 | `e2e:log-dedupe` |
 
 ## 4. Design
 
@@ -184,6 +207,76 @@ buffer, shown-list, size or theme change, never on scroll. Tree and prettify wor
 mounted rows and the cache. A fling over 10⁶ held lines with the minimap and prettify on meets the
 `bench:log-scroll` criteria.
 
+#### T26-020 — The shown list is a pipeline
+**MUST** — The shown list is: the held rows, then Filter lines' matches when it has text (#288),
+then context around them (T26-023) when Context is not None, then dedupe (T26-021) when Dedupe is
+not Off. With no stage active the unfiltered list shows; otherwise the derived list (#288's
+`FilteredLogList`, now `DerivedLogList`) shows the result, with the bounds, footer, loading, focus
+and fade of #288. Its row bound is `DERIVED_ROWS` 100 000 shown rows (was `FILTER_ROWS`); past it
+the footer says "Showing the first 100,000 rows." and, without a filter, "Turn dedupe off to see
+the rest." A stage change keeps the top row's ordinal when it is still shown, else starts at the top.
+
+#### T26-021 — Dedupe modes
+**MUST** — Two consecutive rows of the sequence the dedupe stage receives are **duplicates** when
+they have the same level, the same role (both hits or both context, T26-023), no gap between them,
+and their lines are equal under the mode:
+
+| Mode | Lines are equal when |
+|---|---|
+| Exact | the UTF-16 texts are equal |
+| Numbers | they are equal with each maximal run of ASCII digits read as one token `0` |
+| Signature | they are equal with every letter and digit (`\p{L}`, `\p{N}`) removed and each run of white space read as one space |
+
+A **group** is a maximal run of duplicates; it shows as its first row, with the count. Comparison
+walks both strings and allocates nothing (`sameLine`). Duplicates are only ever adjacent: dedupe
+never reorders rows or joins rows across a gap.
+
+#### T26-022 — Dedupe scan
+**MUST** — `DedupeIndex` holds the group starts and counts over its input. Over the held rows it
+extends the last group with an appended page, joins a re-fetched head page to the first group, and
+drops or trims the groups of an evicted page; over a filtered or context sequence it rebuilds when
+that sequence changes. It steps as Filter lines does: in the layout effect, then in `setTimeout`
+tasks of at most `SLICE_MS` 4 ms and `STEP_ROWS` 4 096 rows, publishing at most every 100 ms. While
+it runs the footer says "Deduplicating…"; when done, it says "1,234 duplicate lines hidden" (none
+when 0) and the polite announcer says "120 rows for 3,400 loaded lines".
+
+#### T26-023 — Context lines around a hit
+**MUST** — With Filter lines active and Context `N` ∈ {2, 5, 10} (default None), the shown sequence
+is every held row within `N` rows of a hit in display order, clipped to the held range; overlapping
+or touching ranges merge into one **run**. Hits are the matches; the rest are context rows. The
+first row of a run after skipped rows carries the **gap**: a 1 px `hairline` rule above it with 4 px
+space (the row is 29 px, exact) and the hidden text "1,234 lines skipped". The filter's count stays
+"12 of 3,400" (hits), and `aria-setsize` counts shown rows. Context is the list's own state, like the
+filter text, and is reset to None when the filter is cleared.
+
+#### T26-024 — Row marks
+**MUST** — A group of two or more shows a count badge after the timestamp: `×12` in `font.size.xs`
+tabular figures, 16 px high (`size.log-tag`), 3 px corners (`radius.tag`), `segment-track` fill,
+`aria-hidden`, with the hidden text "12 identical lines" (Exact) or "12 similar lines" (Numbers,
+Signature). With Context on, a hit has a 2 px `accent` bar at its inline start and the hidden word
+"match", and a context row shows its line in `text-muted` (the bar, not the tint, tells them apart;
+a selected hit shows the selection's bar). In forced colours the badge has a `CanvasText` border and
+the bar is `Highlight`. A group's Inspector target is its first row (T25-005).
+
+#### T26-025 — Dedupe control and saved option
+**MUST** — The Display menu (T26-010) gains a **Dedupe** section (single choice: Off, Exact,
+Numbers, Signature) and a **Context lines** section (None, 2, 5, 10), disabled with the description
+"Filter lines first" while the filter is empty. Dedupe is a controlled prop of `LogStream`. Explore ›
+Logs keeps it in the URL as `dedupe=exact|numbers|signature` (Off omitted). A board Logs panel
+starts from its saved `vis.options.dedupe` (§5.3) and keeps a viewer's change for the session; the
+panel editor's log display gains a **Dedupe** select writing only a value other than Off.
+
+#### T26-026 — Minimap and errors over derived rows
+**MUST** — The minimap (T26-001) and the error buttons (T26-004) map the derived list's shown rows.
+A row represents its group's lines: `linesIn` sums the counts, and `errorsIn` sums the counts of
+error rows (a group is all errors or none, T26-021). A gap is not drawn. Turning a stage on or off
+redraws once; the list's motion is #288's (opacity over `motion.fast`, none under reduced motion).
+
+#### T26-027 — Budget
+**MUST** — Dedupe over 10⁶ held lines in any mode finishes in slices with the longest frame gap
+under 250 ms while it runs; a context sequence of 100 000 shown rows builds in one pass over the
+hits; a minimap redraw over the derived list reads prefix sums of the counts, not every row.
+
 ## 5. Interfaces
 
 ### 5.1 Buffer and minimap (`logs/logBuffer.ts`, `logs/minimap.ts`)
@@ -247,9 +340,39 @@ readonly onPrettifyChange?: (on: boolean) => void; // absent: no Prettify JSON i
 | same | `prettify` | bool | `false` | same |
 | Explore › Logs URL (`state/logsParams.ts`) | `minimap` | `off` | on | the first value; any other value is on |
 | same | `pretty` | `on` | off | the first value; any other value is off |
+| Board spec, Logs panel `vis.options` (the **log-dedupe version**, the next free number) | `dedupe` | `off`, `exact`, `numbers`, `signature` | `off` | another value is `board.options.dedupe.invalid`; identity upcaster |
+| Explore › Logs URL | `dedupe` | `exact`, `numbers`, `signature` | off | the first value; any other value is off |
 
 `LogDisplay` gains `minimap: boolean` and `prettify: boolean`. Go and TS validate the same fixture
-`v‹N›-log-view.json` and agree on its canonical hash, as for the log-display version.
+`v‹N›-log-view.json` and agree on its canonical hash, as for the log-display version. L2 adds
+`dedupe: DedupeMode` to `LogDisplay` and the fixture `v‹N›-log-dedupe.json`.
+
+### 5.4 Dedupe and context (`logs/dedupe.ts`, `logs/context.ts`)
+
+```ts
+export type DedupeMode = 'off' | 'exact' | 'numbers' | 'signature';
+export function sameLine(mode: Exclude<DedupeMode, 'off'>, a: string, b: string): boolean;
+export interface ShownSequence {            // what a stage hands to the next
+  readonly length: number;
+  ordAt(i: number): number;
+  hitAt(i: number): boolean;                // true for every row without context
+  gapBefore(i: number): number;             // held rows skipped before row i, 0 if none
+  countAt(i: number): number;               // lines row i represents (1 before dedupe)
+}
+export function heldSequence(b: LogBuffer): ShownSequence;
+export function matchSequence(ords: ArrayLike<number>, n: number): ShownSequence;
+export function contextSequence(hits: ArrayLike<number>, n: number, held: OrdRange, ctx: 2 | 5 | 10): ShownSequence;
+export class DedupeIndex {
+  constructor(mode: Exclude<DedupeMode, 'off'>);
+  step(buffer: LogBuffer, input: ShownSequence, rows: number): boolean;  // true when done
+  view(): ShownSequence;                    // group starts, counts summed
+  readonly hidden: number;                  // input lines folded away
+  readonly version: number;
+}
+export const DERIVED_ROWS = 100_000, CONTEXT_CHOICES = [0, 2, 5, 10] as const;
+// LogStreamProps: readonly dedupe?: DedupeMode (default 'off'); readonly onDedupeChange?: (m: DedupeMode) => void;
+// MinimapSource gains sequenceSource(b: LogBuffer, s: ShownSequence) with prefix sums of countAt.
+```
 
 ## 6. Data & storage
 
@@ -265,6 +388,8 @@ No Postgres change: the options live in the board spec document. The client hold
 | Drag over 10⁶ held rows for 2 s | ≤ 1 jump per frame; longest frame gap < 250 ms (recorded), lab: median ≤ 1 vsync | `e2e:log-minimap`; `bench:log-scroll` |
 | `structure` of a 65 536-unit line | ≤ 2 ms on (b) | `unit:log-json` (reported) |
 | Fling, minimap and prettify on | `bench:log-scroll` criteria | `bench:log-scroll` |
+| Dedupe of 10⁶ held lines, any mode | longest frame gap < 250 ms while scanning (recorded with the scan time) | `e2e:log-dedupe` |
+| Context sequence of 100 000 rows | one pass over the hits, ≤ 10 ms on (b) | `unit:log-context` (reported) |
 
 ## 8. Security, tenancy & RBAC
 
@@ -280,6 +405,9 @@ No new request or route; the tree and pretty text are text nodes of the held lin
 | A candidate whose count misses (invalid) | measured height corrects the estimate (wrap's anchor rule) |
 | All bins zero | no bars; the buttons are disabled |
 | An open row evicted | its state is dropped; re-fetched it shows closed |
+| A group's rows partly evicted | the group keeps its held rows and count; its first held row shows |
+| Context range at the held edge | clipped; it grows when the next page arrives and is scanned |
+| Over `DERIVED_ROWS` | the cap note; Load more lines still appends and scans |
 
 ## 10. Testing
 
@@ -306,6 +434,27 @@ Written first in each issue (§11); all fail today: nothing is built. **Fixture 
 | JSON on a board | board Logs panel on the fake, JSON lines | expand shows the tree; Prettify JSON shows 12-line rows; saved `prettify: true` starts prettified | `e2e:log-json` |
 | look | harness pages `log-minimap`, `log-json` | dark, light, forced colours | `golden:log-stream` |
 
+**Fixture K** (L2): 10 rows in display order; rows 4 and 5 `error`, the rest `info`; lines
+`GET /a 200 12ms`, `GET /a 200 12ms`, `GET /a 200 15ms`, `GET /b 404 3ms`, `GET /b 404 3ms`,
+`GET /b 404 3ms`, `user=alice logged in`, `user=bob logged in`, `GET /a 200 12ms`, `GET /a 200 12ms`.
+
+| Test | Setup | Expected | Gate |
+|---|---|---|---|
+| exact | fixture K, Exact | groups (start×count) 0×2, 2, 3, 4×2, 6, 7, 8×2: 7 rows, `hidden` 3 (row 3 is `info`, so it does not join 4–5) | `unit:log-dedupe` |
+| numbers | fixture K, Numbers | 0×3, 3, 4×2, 6, 7, 8×2: 6 rows, `hidden` 4 | `unit:log-dedupe` |
+| signature | fixture K, Signature | 0×4, 4×2, 6×2, 8×2: 4 rows, `hidden` 6 | `unit:log-dedupe` |
+| incremental | fixture K as pages 0–4 and 5–9 (Exact), then evict 0–4 | after page 2 the same groups as one pass; after eviction 4 rows from 5×1, 6, 7, 8×2 | `unit:log-dedupe` |
+| no allocation | `sameLine` on 10⁵ pairs | equal to the regex reference on a seeded 2 000-pair corpus; no string created per call (heap snapshot delta) | `unit:log-dedupe` |
+| context | fixture K, filter `12ms` (hits 0, 1, 8, 9), Context 2 | runs 0–3 and 6–9: 8 rows; row 6 `gapBefore` 2, 29 px; hits 0, 1, 8, 9; count "4 of 10" | `unit:log-context` |
+| context and dedupe | as above, Exact | rows 0×2 (hit), 2, 3, 6, 7, 8×2 (hit): 6 rows | `unit:log-context` |
+| context clears | clear the filter | Context back to None, the unfiltered list, the same top row | `unit:log-stream-dedupe` |
+| minimap counts | fixture K, Exact | `linesIn(0,7)` 10, `errorsIn(0,7)` 2; Next error from 0 → row 3 | `unit:log-stream-dedupe` |
+| badge and marks | jsdom, fixture K, Exact, then filter `404` with Context 2 | `×2` badges on the groups at ordinals 0, 4 and 8, with "2 identical lines"; hits carry the bar and "match", context rows `text-muted`; Context items disabled while the filter is empty | `unit:log-stream-dedupe` |
+| saved and URL forms | `v‹N›-log-dedupe.json`; `dedupe: 'loud'`; `?dedupe=numbers` | Go and TS accept, same hash; `board.options.dedupe.invalid`; params `{dedupe:'numbers'}` | `unit:board-spec-log-dedupe`; `unit:logs-params` |
+| 10⁶ dedupe | harness, 10⁶ held, every line repeated 4 times | Signature: "Deduplicating…" then "750,000 duplicate lines hidden"; frame gap < 250 ms; the cap note at 100 000 rows | `e2e:log-dedupe` |
+| context on a board | board Logs panel on the fake | filter `timeout`, Context 5: the hits with 5 rows each side and gaps; Esc in the field clears filter and context | `e2e:log-context` |
+| look | harness page `log-dedupe` (badges, a context run, a gap) | dark, light, forced colours | `golden:log-stream` |
+
 ## 11. Rollout
 
 Part L1 implementation issues, filed with this design (labels `area:signals`):
@@ -316,6 +465,13 @@ Part L1 implementation issues, filed with this design (labels `area:signals`):
 | #369 (L1-I2) — JSON and logfmt tree expand | §5.2 `structure`, `treeRows`, the disclosure slot and keys; `docs/client/logs.md`, `docs/user/explore-logs.md` | — | T26-006–008 |
 | #370 (L1-I3) — Prettify JSON and the log-view board spec version | `prettyJson`, the accept-pass count, Prettify JSON, `pretty=on`, §5.3 options, the editor fields; `docs/client/logs.md`, `docs/user/boards.md` | #368, #369 | T26-009, T26-010, T26-011 |
 
+Part L2 implementation issues, filed with this design (labels `area:signals`):
+
+| Issue | Scope | Depends on | Covers |
+|---|---|---|---|
+| #372 (L2-I1) — Dedupe (exact, numbers, signature) and the log-dedupe board spec version | §5.4 `sameLine`, `DedupeIndex`, the pipeline and `DerivedLogList`, the badge, the Dedupe section, `dedupe=`, §5.3, the editor select; harness `log-dedupe`; `docs/client/logs.md`, `docs/user/boards.md`, `docs/user/explore-logs.md` | #368 | T26-020–022, T26-024–027 |
+| #373 (L2-I2) — Context lines around Filter lines hits | `contextSequence`, gaps, hit and context marks, the Context lines section; `docs/client/logs.md`, `docs/user/explore-logs.md` | #372 | T26-020, T26-023, T26-024, T26-026 |
+
 ## 12. Alternatives considered
 
 | Alternative | Why not |
@@ -325,15 +481,21 @@ Part L1 implementation issues, filed with this design (labels `area:signals`):
 | Opacity for density | length reads better at 12 px and does not rest on colour |
 | `JSON.parse` + `JSON.stringify` | loses integers above 2⁵³, rewrites `2.50` and escapes |
 | An always-measured row for the disclosure | breaks the exact unwrapped extent; the slot is fixed |
+| Dedupe of all equal lines wherever they are | reorders the stream and hides when repeats happened |
+| Hashing lines for dedupe | adjacent comparison needs no hash, no collisions and no memory |
+| Server-side context per row | another request per row; a query's own line filter would still hide the context |
 
 ## 13. Open questions
 
 None. Product choices taken as conventional (#226): the minimap is on by default and counts error and
 critical; it maps the held lines (not the query range); only whole-line JSON is structured; prettify
-never changes a token; the tree opens at depth 1.
+never changes a token; the tree opens at depth 1. And (#227): dedupe folds only consecutive rows of
+the same level; Numbers folds ASCII digit runs; Signature drops letters and digits; a hit is a Filter
+lines match; context is counted in rows, not time, and offered as 2, 5 or 10.
 
 ## 14. Change log
 
 | Version | Date | Change |
 |---|---|---|
 | 1.0-rc | 2026-11-29 | #226: part L1, the minimap, JSON and logfmt tree, prettify (T26-001 to T26-011) |
+| 1.1-rc | 2026-11-29 | #227: part L2, the shown-list pipeline, dedupe, context lines (T26-020 to T26-027); the minimap over derived rows |
