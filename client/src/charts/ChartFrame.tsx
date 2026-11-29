@@ -56,6 +56,7 @@ import type {
   MarkEvent,
   PickEvent,
   PlotRect,
+  TimeMotion,
   TimeWindow,
   ValueRange,
   VisSpec,
@@ -154,6 +155,12 @@ export interface ChartFrameProps {
    * name each series by it; absent or null = the full label set.
    */
   readonly legendFormat?: string | null;
+  /**
+   * A new answer for the window is loading (default false). After a refresh's `follow` the data
+   * shown meanwhile (the previous answer, a partial fill) is held back, so the chart glides once,
+   * with the answer.
+   */
+  readonly fetching?: boolean;
 }
 
 interface HoverState {
@@ -226,13 +233,14 @@ function sendWindow(
   frame: EngineFrame | null,
   sent: { current: ResolvedWindow | null },
   w: ResolvedWindow,
-): void {
+): TimeMotion | null {
   const prev = sent.current;
-  if (frame === null) return;
+  if (frame === null) return null;
   sent.current = w;
-  if (prev !== null && prev.fromMs === w.fromMs && prev.toMs === w.toMs) return;
-  const win = { fromMs: w.fromMs, toMs: w.toMs };
-  frame.setTimeWindow(win, reducedMotion() ? 'cut' : windowMotion(prev, w));
+  if (prev !== null && prev.fromMs === w.fromMs && prev.toMs === w.toMs) return null;
+  const motion = reducedMotion() ? 'cut' : windowMotion(prev, w);
+  frame.setTimeWindow({ fromMs: w.fromMs, toMs: w.toMs }, motion);
+  return motion;
 }
 
 const NO_STALE: readonly TimeWindow[] = Object.freeze([]);
@@ -351,6 +359,7 @@ export function ChartFrame({
   onHover,
   surface = 'chart',
   legendFormat = null,
+  fetching = false,
 }: ChartFrameProps) {
   const engine = useContext(ChartEngineContext);
   const { window: win, search, dispatch } = useTimeContext();
@@ -409,6 +418,9 @@ export function ChartFrame({
   const frameRef = useRef<EngineFrame | null>(null);
   /** The window the frame has: an equal one is not sent again. */
   const sentRef = useRef<ResolvedWindow | null>(null);
+  /** The data the frame has, and whether a follow was sent that its answer has not reached yet. */
+  const shownRef = useRef<FrameData | null>(null);
+  const followRef = useRef(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   // The latest inputs, for the mount effect and the event callbacks (not effect dependencies).
   const latest = useRef({
@@ -600,6 +612,8 @@ export function ChartFrame({
     const l = latest.current;
     frame.setSpec(l.engineSpec);
     frame.setData(l.frameData);
+    shownRef.current = l.frameData;
+    followRef.current = false;
     sentRef.current = { from: l.from, to: l.to, fromMs: l.fromMs, toMs: l.toMs };
     frame.setTimeWindow({ fromMs: l.fromMs, toMs: l.toMs });
     frame.setTheme(l.theme);
@@ -672,17 +686,27 @@ export function ChartFrame({
   useEffect(() => {
     // A window changed in the same commit goes first: a refresh's follow glides with its data.
     const l = latest.current;
-    sendWindow(frameRef.current, sentRef, {
+    const m = sendWindow(frameRef.current, sentRef, {
       from: l.from,
       to: l.to,
       fromMs: l.fromMs,
       toMs: l.toMs,
     });
-    frameRef.current?.setData(frameData);
-  }, [frameData]);
+    if (m !== null) followRef.current = m === 'follow';
+    const frame = frameRef.current;
+    if (frame === null) return;
+    // A follow waits for its answer: the data shown while it loads is held back.
+    if (followRef.current && fetching) return;
+    // The load ended with the data already shown (a failure, the same answer): the follow glides.
+    if (frameData === shownRef.current && !followRef.current) return;
+    followRef.current = false;
+    shownRef.current = frameData;
+    frame.setData(frameData);
+  }, [frameData, fetching]);
   useEffect(() => {
     // The range morph (or a refresh's follow): the camera glides; under reduced motion it cuts.
-    sendWindow(frameRef.current, sentRef, { from, to, fromMs, toMs });
+    const m = sendWindow(frameRef.current, sentRef, { from, to, fromMs, toMs });
+    if (m !== null) followRef.current = m === 'follow';
   }, [from, to, fromMs, toMs]);
   useEffect(() => {
     frameRef.current?.setTheme(theme);

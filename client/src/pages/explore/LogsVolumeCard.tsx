@@ -73,7 +73,9 @@ export function LogsVolumeCard({
       )}
       <div className={cx(styles['chartHost'])} aria-busy={shimmer}>
         {shimmer && <div className={cx(styles['shimmer'])} aria-hidden="true" data-shimmer="" />}
-        {plan !== null && <ChartFrame spec={plan.spec} data={plan.data} {...inspect} />}
+        {plan !== null && (
+          <ChartFrame spec={plan.spec} data={plan.data} fetching={volume.fetching} {...inspect} />
+        )}
       </div>
     </Card>
   );

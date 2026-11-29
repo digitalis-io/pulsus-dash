@@ -205,6 +205,7 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
           <ChartFrame
             spec={p.plan.spec}
             data={p.plan.data}
+            fetching={p.run.fetching}
             onHover={onHover}
             {...(onInspect === undefined ? {} : { onInspect })}
             {...(onEmptyClick === undefined ? {} : { onEmptyClick })}

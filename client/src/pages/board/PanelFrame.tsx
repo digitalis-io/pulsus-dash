@@ -324,6 +324,7 @@ const PanelChart = memo(function PanelChart({
       sizeMemo={memo}
       events={markers}
       {...(view.stale === undefined ? {} : { stale: view.stale })}
+      fetching={view.fetching === true}
       onHover={onHover}
       legendFormat={view.legendFormat}
       {...(onInspect === undefined ? {} : { onInspect })}

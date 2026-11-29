@@ -58,7 +58,7 @@ export function LogsMetricCard({
       <div className={cx(styles['chartHost'])} aria-busy={shimmer}>
         {shimmer && <div className={cx(styles['shimmer'])} aria-hidden="true" data-shimmer="" />}
         {plan !== null && plan.spec !== null && plan.data !== null && (
-          <ChartFrame spec={plan.spec} data={plan.data} {...inspect} />
+          <ChartFrame spec={plan.spec} data={plan.data} fetching={fetching} {...inspect} />
         )}
       </div>
     </Card>
