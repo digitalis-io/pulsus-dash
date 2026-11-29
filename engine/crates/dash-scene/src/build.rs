@@ -187,6 +187,12 @@ pub fn build_frame(v: &Viewport) -> Built {
     // The auto domain includes every finite threshold (TS `lineModel`); the summary's min and max
     // stay the data's. The event label band is reserved once the frame holds an event (ADR-0023).
     let (lo, hi) = with_thresholds(min, max, &spec.thresholds);
+    // A negated line keeps 0 at the top of its auto domain (T27-005, TS `negatedExtent`).
+    let hi = if spec.style.negate_y && hi < 0.0 {
+        0.0
+    } else {
+        hi
+    };
     // A percent stack's axis shows 0–100 % (T27-004).
     let percent = dash_units::Unit::Percent;
     let unit = if stacked.as_ref().is_some_and(|s| s.percent) {

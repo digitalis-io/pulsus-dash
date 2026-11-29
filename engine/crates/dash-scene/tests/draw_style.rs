@@ -347,6 +347,8 @@ fn negative_y_draws_minus_v_and_hovers_v() {
         panic!("no summary")
     };
     assert_eq!(s.max, Some(-5.0));
+    // The axis keeps 0 at its top: the picture hangs from 0.
+    assert_eq!(s.value_axis.map(|a| a.max), Some(0.0));
     let Some(pick) = built.pick else {
         panic!("no pick")
     };

@@ -431,6 +431,17 @@ export function barRects(
   return out;
 }
 
+/**
+ * The auto value domain's data extent under `style` (T27-005): a negated line keeps 0 on its axis
+ * (the top), as an unnegated one keeps it at the bottom, so the picture hangs from 0.
+ */
+export function negatedExtent(
+  w: { readonly min: number; readonly max: number },
+  style: LineStyle,
+): { min: number; max: number } {
+  return style.negateY === true && w.max < 0 ? { min: w.min, max: 0 } : { ...w };
+}
+
 const negatedCache = new WeakMap<readonly SeriesFrame[], readonly SeriesFrame[]>();
 
 /** The series with every value negated (T27-005), cached per list. */

@@ -130,7 +130,8 @@ describe('Canvas 2D negative-Y (T27-005, S3)', () => {
     const h = show(line({ ...BASE, negateY: true }), one(10));
     const s = last(h);
     expect(s.max).toBe(-5);
-    expect(s.valueAxis?.max).toBeLessThanOrEqual(0);
+    // The axis keeps 0 at its top: the picture hangs from 0.
+    expect(s.valueAxis?.max).toBe(0);
     const plot = s.plot;
     pointer(h.canvas, 'pointermove', plot.x + plot.width / 2, plot.y + 10);
     h.flush();

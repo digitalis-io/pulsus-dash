@@ -165,6 +165,7 @@ export interface Sources {
   galleryEntries: (w: Window, seed?: number) => Entry[];
   stackedOf: (s: readonly Series[], style: unknown) => { series: readonly Series[] };
   styleOf: (spec: unknown) => unknown;
+  negatedExtent: (w: { min: number; max: number }, style: unknown) => { min: number; max: number };
   axisUnitOf: (spec: unknown) => Unit;
   font: { size: { xs: number }; advance: { mono: number } };
   InputRing: new (
@@ -237,6 +238,7 @@ async function load(): Promise<Sources> {
       'dev/synth.ts',
       'dev/gallery.ts',
       'vis/style.ts',
+      'vis/drawStyle.ts',
       'styles/tokens.ts',
       'engine/wasm/ring.ts',
       'engine/canvas2d/pick.ts',

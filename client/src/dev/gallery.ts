@@ -415,7 +415,11 @@ export function galleryEntries(w: TimeWindow, seed?: number): GalleryEntry[] {
         kind: 'line',
         title: t('gallery.lineNegative'),
         unit: { kind: 'bytes', perSecond: true },
-        style: { fill: { opacity: 30, gradient: 'opacity' }, stack: null, negateY: true },
+        style: {
+          fill: { opacity: 30, gradient: 'opacity' },
+          stack: { mode: 'normal', group: 'A' },
+          negateY: true,
+        },
       },
       data: lines(27, 1, 240, 'node_network_transmit_bytes', 4e6, 2e6),
     },

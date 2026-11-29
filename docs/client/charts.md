@@ -439,7 +439,8 @@ The geometry is `vis/drawStyle.ts`, in plot CSS px:
   colour at the fill opacity (opaque without one); no band fill or ADR-0036 area is drawn under
   bars, points only or a width of 0.
 - **Negative-Y** (`negatedSeries`, `stackedOf`): every value is drawn as −v, negated before the
-  stack, so a stack piles down from 0; the hover rows keep v (`value`) with −v as `drawn`, and the
+  stack, so a stack piles down from 0, and the auto value domain keeps 0 at its top
+  (`negatedExtent`), so the picture hangs from 0; the hover rows keep v (`value`) with −v as `drawn`, and the
   legend's Last, the table view and the CSV read the data, so they show v too.
 
 Under a selection the unmatched series' shapes are drawn at `opacity.dimmed` (no focus underlay);

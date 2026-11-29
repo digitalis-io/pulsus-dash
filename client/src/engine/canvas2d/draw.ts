@@ -44,7 +44,7 @@ import { drawEdgeSegments } from './edgeSegments';
 import { drawAreas } from './area';
 import { bandPolygons, drawFills } from './fill';
 import { axisUnitOf, stackedOf, styleOf, type StackedFrame } from '../../vis/style';
-import { drawOf, replacesStroke, strokeOf } from '../../vis/drawStyle';
+import { drawOf, negatedExtent, replacesStroke, strokeOf } from '../../vis/drawStyle';
 import { drawStyledSeries, type StyledParts } from './drawStyle';
 import { fillBar } from './barFill';
 import { bucketScale, type BucketScale } from './bucketScale';
@@ -652,7 +652,11 @@ function lineModel(i: LayerInput, series: readonly SeriesFrame[]) {
   const shown = st.series;
   const stats = lineStats(shown, i.data.kind === 'series' ? i.data.fit : undefined);
   // The auto domain includes every finite threshold (§4.2); a pin (`valueRange`) wins.
-  const w = withThresholds(stats.min, stats.max, thresholdsOf(i.spec));
+  // A negated line keeps 0 at the top of its auto domain (T27-005).
+  const w = negatedExtent(
+    withThresholds(stats.min, stats.max, thresholdsOf(i.spec)),
+    styleOf(i.spec),
+  );
   const axis = valueAxis(i, w.min, w.max, axisUnitOf(i.spec));
   return { shown, stats, axis, st };
 }
@@ -676,7 +680,7 @@ export function lineAutoDomain(a: AutoDomainInput): ValueRange | null {
   const st = drawnSeries(data.series, spec);
   const stats = lineStats(st.series, data.fit);
   if (stats.min === null || stats.max === null) return null;
-  const w = withThresholds(stats.min, stats.max, thresholdsOf(spec));
+  const w = negatedExtent(withThresholds(stats.min, stats.max, thresholdsOf(spec)), styleOf(spec));
   const height = layoutPlot('line', a.cssW, a.cssH, 0, eventBandOf('line', a.events)).height;
   if (!(height > 0)) return null;
   const unit = axisUnitOf(spec);

@@ -150,7 +150,7 @@ guides gathered before the item, then the item through the overlay's shape pipel
 d⊥) with a disc past a round end and the box overlap past a butt end), scissored to the item's
 plot and discarded right of the reveal's x, the same on T1 and T2. Negative-Y builds the drawn
 chunk negated before the stack (`stack_chunk`, cached as a stack is, under `source ^ 2⁶⁰` without
-the cache); `raw` keeps v for the hover. The shapes are built per frame from the drawn chunk in
+the cache); `raw` keeps v for the hover, and the auto domain keeps 0 at its top. The shapes are built per frame from the drawn chunk in
 data space, so the 3D forms (#410) can draw the same chunk per lane.
 
 `Renderer::render` returns `Some(DrawnEvent)` only for a complete frame at a non-zero size with at
