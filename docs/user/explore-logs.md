@@ -76,6 +76,19 @@ The **Log lines** card lists the lines, **newest first** by default.
   screen readers hear the count once it is done. A line loaded later (**Load more lines** under the
   matches) is filtered too. **×** or **Escape** clears the filter and shows every line again, at the
   place you were reading. At most 100 000 matches are listed; narrow the filter to see the rest.
+- **The minimap** is the narrow column at the right of the list. Its strip stands for every loaded
+  line from top to bottom (or every match while **Filter lines** narrows the list), not only the
+  part you can scroll to with the scrollbar. A red bar marks where errors are: the longer the bar,
+  the more of the lines there are errors or critical (the densest band is the longest bar, and a
+  single error still shows a short one). The box over the strip is the part of the list on screen.
+  Press anywhere on the strip to jump there (the place you pressed comes to the middle of the
+  list), or drag the box to move through the lines.
+- **Previous error** and **Next error** (the arrows above the strip) go to the error before or
+  after the top of the list and show it on the list's second row; screen readers hear "Error 3 of
+  41 loaded lines" and its time. With no error that way they say "No earlier error" or "No later
+  error" and nothing moves; with no error loaded at all both are greyed out. The strip itself is
+  for the pointer: the two buttons do the same from the keyboard.
+- **Display** (the sliders button after Wrap lines) has **Minimap**, to hide or show the column.
 - Each line starts with a coloured bar and a three-letter level glyph, then the time and the
   line. The glyphs are `CRT` (critical), `ERR` (error), `WRN` (warning), `INF` (info), `DBG`
   (debug), `TRC` (trace) and `UNK` (no level). Screen readers announce the level's name, not the
@@ -139,8 +152,8 @@ under **Warnings**; other notes under **Notes**.
   time range (two dates, not "Last 1 hour") the list goes back to its first page each time.
 - Changing the time range (the picker, a brush on the volume, or the `[` `]` `-` `=` keys outside
   the editor) runs both again; the requests for the old range are cancelled.
-- The address keeps the query (`q`), `dir=forward` for **Oldest first** and `wrap=on` for **Wrap
-  lines**, with the time range. Reloading or sharing it shows the same view. The scroll position is
+- The address keeps the query (`q`), `dir=forward` for **Oldest first**, `wrap=on` for **Wrap
+  lines** and `minimap=off` when the minimap is hidden, with the time range. Reloading or sharing it shows the same view. The scroll position is
   not kept.
 
 ## Limits
@@ -150,12 +163,13 @@ under **Warnings**; other notes under **Notes**.
 | 128 KB of query text (UTF-8) | Completion pauses and a note says so; Run sends nothing and shows the message |
 | 1 000 lines per page | The next page loads as you scroll |
 | 10⁶ lines held | Lines far from the view are let go and loaded again when you scroll back |
+| The minimap maps the loaded lines | Lines not loaded yet, or let go, are not on the strip; a jump that needs lines let go loads them again |
 
 Not built yet: live tail, patterns, detected fields, links from a line or a field to its trace,
-copying or filtering from a field, prettified JSON, and the minimap of the stream.
+copying or filtering from a field, prettified JSON, dedupe and context lines.
 
 Requirements: [SRF-033](../../designs/product/04-surfaces.md#srf-033--log-volume-histogram),
-[SRF-036](../../designs/product/04-surfaces.md#srf-036--log-stream) (the stream, without the
+[SRF-036](../../designs/product/04-surfaces.md#srf-036--log-stream) (the stream and its
 minimap), [SRF-037](../../designs/product/04-surfaces.md#srf-037--line-expand-and-links) (the
 fields tree; links later), [VIZ-034](../../designs/product/05-visualisation-catalogue.md#viz-034--log-stream),
 [VIZ-067](../../designs/product/05-visualisation-catalogue.md#viz-067--colour-is-never-the-only-channel),
@@ -164,5 +178,5 @@ fields tree; links later), [VIZ-034](../../designs/product/05-visualisation-cata
 [PRF-031](../../designs/product/09-performance-contract.md#prf-031--truncation-honesty),
 [IA-022](../../designs/product/02-information-architecture.md#ia-022--deep-links-reproduce-the-view);
 design rules [T09](../../designs/technical/T09-query-editors.md) (query editors),
-[T26](../../designs/technical/T26-log-panel.md) part L1 (the fields tree, T26-006 to T26-008) and
+[T26](../../designs/technical/T26-log-panel.md) part L1 (the minimap, T26-001 to T26-005; the fields tree, T26-006 to T26-008) and
 [ADR-0021](../../designs/adr/0021-query-planning-is-server-side.md) (the server plans the query).

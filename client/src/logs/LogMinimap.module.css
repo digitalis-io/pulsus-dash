@@ -1,0 +1,104 @@
+/* The log minimap column (T26-001, T26-004, T26-005): two 24 px buttons over the strip; the track,
+   the viewport box under the bars and the bars' canvas. Placed through CSSOM (T08-023). */
+
+.column {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  width: var(--size-log-minimap);
+  min-height: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .column[data-fade] {
+    animation: minimap-in var(--motion-fast) var(--motion-easing-out);
+  }
+}
+
+@keyframes minimap-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* 24 × 24 (`size.target-min`), not the toolbar's 28 px. */
+.column .button {
+  width: var(--size-target-min);
+  height: var(--size-target-min);
+  border-radius: var(--radius-xs);
+}
+
+.strip {
+  display: flex;
+  flex: 1;
+  justify-content: center;
+  width: 100%;
+  min-height: 0;
+  margin-block: var(--space-1);
+  cursor: default;
+  user-select: none;
+}
+
+.track {
+  position: relative;
+  width: var(--size-log-minimap-track);
+  height: 100%;
+  overflow: hidden;
+  border-radius: var(--radius-tag);
+  background: var(--segment-track);
+}
+
+.box {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: 100%;
+  border: var(--border-hairline) solid var(--border-control);
+  border-radius: var(--radius-tag);
+  background: var(--segment-thumb);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .box[data-glide] {
+    transition: transform var(--motion-fast) var(--motion-easing-out);
+  }
+}
+
+/* Bars are drawn in this element's colour: `level-error` in the current theme. */
+.canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--level-error);
+  pointer-events: none;
+}
+
+/* Forced colours: the kit's mask icons would take the forced background and vanish; these
+   buttons draw their glyph in `ButtonText` (`GrayText` while disabled) (T26-005). */
+@media (forced-colors: active) {
+  .glyph span {
+    forced-color-adjust: none;
+    background-color: ButtonText;
+  }
+
+  .glyph[data-disabled] span {
+    background-color: GrayText;
+  }
+
+  .track {
+    outline: var(--border-hairline) solid CanvasText;
+    outline-offset: calc(var(--border-hairline) * -1);
+  }
+
+  .box {
+    border-color: Highlight;
+  }
+
+  .canvas {
+    color: CanvasText;
+  }
+}

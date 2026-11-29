@@ -304,6 +304,8 @@ describe('unit:panel-merge', () => {
       rowLabels: [],
       level: 'tag',
       setWrap: () => undefined,
+      minimap: true,
+      setMinimap: () => undefined,
       setDirection: () => undefined,
       rerun: () => undefined,
     });

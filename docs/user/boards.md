@@ -267,6 +267,10 @@ named "Log lines: `<panel>`", **newest first**:
 - **Filter lines** narrows the panel's list to the loaded lines that contain the text, ignoring
   case, without changing the panel's query ([Explore: logs](explore-logs.md#the-log-lines)).
   **Load more lines** under the matches loads the next page; **×** or **Escape** clears it.
+- **The minimap** at the right of the list marks where the loaded lines' errors are, with
+  **Previous error** and **Next error** above it ([Explore: logs](explore-logs.md#the-log-lines)).
+  **Display** › **Minimap** hides or shows it for you on this page; it is on each time the board
+  opens.
 - **Expanding a line.** A JSON or logfmt line has a **›** after its level: press it (or **→** on
   the focused line) to show its fields under it, with values exactly as written; it never opens the
   Inspector ([Explore: logs](explore-logs.md#the-log-lines)). Open lines are not saved.
@@ -961,6 +965,7 @@ but cannot be saved." Leaving the page still asks first.
 | **Escape** | the panel editor's PromQL or LogQL query | Move to **Run query**; again: close the panel editor |
 | Arrows, then **Space** | a log panel's order options | Move between **Newest first** and **Oldest first**, then choose |
 | **Escape** | a log panel's **Filter lines** with text | Clear the filter; the focus stays in the field |
+| **Enter**, **Space** | a log panel's **Previous error**, **Next error** | Go to the error before or after the top of the list |
 
 ## Limits
 

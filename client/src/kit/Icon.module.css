@@ -57,6 +57,10 @@
   mask-image: url('../icons/chevron-right.svg');
 }
 
+.slidersHorizontal {
+  mask-image: url('../icons/sliders-horizontal.svg');
+}
+
 .sun {
   mask-image: url('../icons/sun.svg');
 }

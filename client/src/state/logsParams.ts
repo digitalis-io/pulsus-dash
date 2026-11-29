@@ -1,6 +1,7 @@
 /**
  * The Explore › Logs keys of the URL search (IA-022, plan #66 Part C §3.1): `q` (the LogQL query),
- * `dir` (`forward` = oldest first; absent = newest first) and `wrap` (`on` wraps the lines). With
+ * `dir` (`forward` = oldest first; absent = newest first), `wrap` (`on` wraps the lines) and
+ * `minimap` (`off` hides the minimap, T26-010). With
  * `contextSearch.ts` this is the only reader and writer of these keys (ADR-0017). Reading defaults
  * and canonicalises; writing omits default values and keeps every pair sorted by key.
  */
@@ -17,11 +18,18 @@ export interface LogsParams {
   readonly dir: 'backward' | 'forward';
   /** `wrap=on` in the URL; absent or any other value = off. */
   readonly wrap: boolean;
+  /** `minimap=off` in the URL; absent or any other value = on (T26-010). */
+  readonly minimap: boolean;
 }
 
-export const DEFAULT_LOGS: LogsParams = Object.freeze({ q: '', dir: 'backward', wrap: false });
+export const DEFAULT_LOGS: LogsParams = Object.freeze({
+  q: '',
+  dir: 'backward',
+  wrap: false,
+  minimap: true,
+});
 
-const LOGS_KEYS: readonly string[] = ['q', 'dir', 'wrap'];
+const LOGS_KEYS: readonly string[] = ['q', 'dir', 'wrap', 'minimap'];
 
 /** First value of each key, as `readExploreParams`. */
 export function readLogsParams(rest: readonly SearchParamPair[]): LogsParams {
@@ -30,10 +38,11 @@ export function readLogsParams(rest: readonly SearchParamPair[]): LogsParams {
     q: first('q') ?? DEFAULT_LOGS.q,
     dir: first('dir') === 'forward' ? 'forward' : 'backward',
     wrap: first('wrap') === 'on',
+    minimap: first('minimap') !== 'off',
   };
 }
 
-/** `rest` without `q`, `dir`, `wrap`, plus the non-default keys, sorted by key (stable, UTF-16). */
+/** `rest` without `q`, `dir`, `wrap`, `minimap`, plus the non-default keys, sorted by key (stable, UTF-16). */
 export function writeLogsParams(
   rest: readonly SearchParamPair[],
   p: LogsParams,
@@ -42,6 +51,7 @@ export function writeLogsParams(
   if (p.q !== '') out.push(['q', p.q]);
   if (p.dir === 'forward') out.push(['dir', 'forward']);
   if (p.wrap) out.push(['wrap', 'on']);
+  if (!p.minimap) out.push(['minimap', 'off']);
   // Array.prototype.sort is stable; `<` compares UTF-16 code units, as `readContextSearch`.
   return out.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
 }

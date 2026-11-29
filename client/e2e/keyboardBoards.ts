@@ -195,6 +195,17 @@ export function boardSteps(s: Script) {
       await test.step('L34 Board log panels', async () => {
         const rowsOf = (title: string) =>
           page.getByRole('list', { name: `Log lines: ${title}` }).locator('[data-log-row]');
+        /** The minimap's buttons and Display › Minimap of `n` (T26-004, T26-010): Space toggles
+         *  the item and keeps the menu open, Enter toggles it back and closes it. */
+        const minimapControls = async (n: string): Promise<void> => {
+          await s.on(`button "Display"${n}`);
+          await expect(page.getByRole('menu', { name: 'Display' })).toBeVisible();
+          await s.on('menuitemcheckbox "Minimap"', 'Space');
+          await press('Enter');
+          await expect(page.getByRole('menu', { name: 'Display' })).toBeHidden();
+          await s.on(`button "Next error"${n}`);
+          await s.on(`button "Previous error"${n}`);
+        };
         /** The order options (one tab stop; arrows move, Space selects) and Wrap lines of `n`. */
         const streamControls = async (title: string, n = ''): Promise<void> => {
           await expect(rowsOf(title).first()).toBeVisible();
@@ -210,6 +221,7 @@ export function boardSteps(s: Script) {
           await expect(rowsOf(title).first()).toBeVisible();
           await s.on(`checkbox "Wrap lines"${n}`, 'Space');
           await press('Space');
+          await minimapControls(n);
           await s.focus(`region "Log lines: ${title}"`, { max: 160 });
         };
         for (const [uid, title] of [

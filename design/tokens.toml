@@ -294,6 +294,11 @@ log-row = 24
 log-sentinel = 40
 log-level-bar = 3
 log-tag = 16
+# The log minimap (T26-001, T26-005): its column at the list's inline end, the track (also the
+# longest bar) and the viewport box's least height.
+log-minimap = 24
+log-minimap-track = 12
+log-minimap-box-min = 4
 # A JSON or logfmt tree under an expanded log line (T26-007): a node row and the indent per depth.
 log-tree-row = 20
 log-tree-indent = 16

@@ -6,7 +6,9 @@
  * re-slicing and wrap never move what the reader sees. Rows are a fixed `size.log-row` without
  * wrap and measured with wrap (at most 100 lines; a longer line scrolls inside its row). The gutter
  * shows the level as a tag (#282 Part 2a §4.7): the three-letter glyph on a tint of the level's
- * colour, and the level name for screen readers.
+ * colour, and the level name for screen readers. With the minimap on (T26-001), the body ends in
+ * the minimap column, which maps the whole shown list (every held row, or the matches of Filter
+ * lines) and jumps the list on a press, a drag and Previous or Next error.
  */
 import { elementScroll, useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
 import {
@@ -30,14 +32,18 @@ import type { InspectorTarget } from '../inspector/types';
 import { Checkbox } from '../kit/Checkbox';
 import { cx } from '../kit/cx';
 import { SegmentedControl } from '../kit/SegmentedControl';
+import { formatClockMs } from '../i18n/format';
 import { useTimeZone } from '../state/timeZone';
 import { font, size } from '../styles/tokens';
 import { RowEstimates } from './estimates';
 import { useListAnnouncer } from '../widgets/lists/announce';
 import { expandOf } from './expand';
-import { FilteredLogList } from './FilteredLogList';
+import { FilteredLogList, type FilteredLogListHandle } from './FilteredLogList';
+import { LogDisplayMenu } from './LogDisplayMenu';
 import { LogFilterField } from './LogFilterField';
 import { wrapLines, type LogRow } from './logBuffer';
+import { LogMinimap, type ErrorStep, type LogMinimapHandle } from './LogMinimap';
+import { heldSource, matchSource } from './minimap';
 import {
   NO_LABELS,
   headSentinel,
@@ -85,6 +91,9 @@ const RESTORE_FRAMES = 10;
 export interface LogStreamHandle {
   /** Clamped to the held range; re-slices around `ord`, then aligns it to the top. */
   scrollToOrd(ord: number): void;
+  /** Aligns row `i` of the shown list to the top: `scrollToOrd(firstOrd + i)` on the unfiltered
+   *  list, the filtered list's `scrollToIndex` while Filter lines narrows it (T26-003). */
+  scrollToIndex(i: number): void;
 }
 
 /** Why a re-slice wrote `scrollTop` (B.4): `edge`, `extent` and `hard` are §4.5's triggers. */
@@ -100,6 +109,10 @@ export interface LogStreamProps {
   /** `tag` (default): the level tag in the gutter; `none`: no tag, the level read only (#298). */
   readonly level?: 'tag' | 'none';
   readonly onWrapChange: (wrap: boolean) => void;
+  /** The minimap column (T26-001); default true. */
+  readonly minimap?: boolean;
+  /** The Display menu's Minimap item (T26-010); absent: no Minimap item. */
+  readonly onMinimapChange?: (on: boolean) => void;
   /** The order control shows `pager.input.direction`. */
   readonly onDirectionChange: (d: 'backward' | 'forward') => void;
   /** Drift's "Run again": the caller makes a new pager. */
@@ -180,6 +193,8 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     rowLabels = NO_LABELS,
     level: levelDisplay = 'tag',
     onWrapChange,
+    minimap = true,
+    onMinimapChange,
     onDirectionChange,
     onRerun,
     prefetchRows = PREFETCH_ROWS,
@@ -225,6 +240,26 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     );
   }, [filtering, filterDone, matchCount, heldCount, announce]);
   const buffer = pager.buffer;
+  const minimapRef = useRef<LogMinimapHandle | null>(null);
+  const filteredRef = useRef<FilteredLogListHandle | null>(null);
+  /** The shown list's first visible row (the minimap's box), for Previous and Next error. */
+  const shownTopRef = useRef(0);
+  /** The matches the filtered list lists (its caps applied): the minimap maps those. */
+  const [filterShown, setFilterShown] = useState(0);
+  // The column fades in when the minimap is turned on, not when it mounts with the list.
+  const [minimapSeen, setMinimapSeen] = useState(minimap);
+  const [minimapFade, setMinimapFade] = useState(false);
+  if (minimapSeen !== minimap) {
+    setMinimapSeen(minimap);
+    setMinimapFade(minimap);
+  }
+  const filterOrds = filter?.index.ords;
+  const minimapSource = useMemo(
+    () => (filtering ? matchSource(buffer, filterOrds ?? [], filterShown) : heldSource(buffer)),
+    // firstOrd and endOrd: a page in or out is a new held source; `filter`: a published step.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [buffer, state.firstOrd, state.endOrd, filtering, filter, filterOrds, filterShown],
+  );
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   /** The mounted scroller, as state: its input listeners follow the element (a series result
    *  removes it, a later stream mounts another). */
@@ -689,19 +724,90 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     filtering,
   ]);
 
-  useImperativeHandle(ref, () => ({
-    scrollToOrd(ord: number) {
-      const b = pager.buffer;
-      if (b.endOrd <= b.firstOrd) return;
-      const o = Math.min(Math.max(Math.round(ord), b.firstOrd), b.endOrd - 1);
-      const scroller = scrollerRef.current;
-      if (scroller !== null) {
-        const at = anchorOf(items, scroller.scrollTop, slice, layout, state.firstOrd, state.endOrd);
-        if (o !== at.ord) setDirection(o < at.ord ? 'up' : 'down');
-      }
-      reslice('scrollTo', { ord: o, offsetPx: 0 });
+  const scrollToOrd = (ord: number): void => {
+    const b = pager.buffer;
+    if (b.endOrd <= b.firstOrd) return;
+    const o = Math.min(Math.max(Math.round(ord), b.firstOrd), b.endOrd - 1);
+    const scroller = scrollerRef.current;
+    if (scroller !== null) {
+      const at = anchorOf(items, scroller.scrollTop, slice, layout, state.firstOrd, state.endOrd);
+      if (o !== at.ord) setDirection(o < at.ord ? 'up' : 'down');
+    }
+    reslice('scrollTo', { ord: o, offsetPx: 0 });
+  };
+  /** Row `i` of the shown list to the top (the minimap's jumps, T26-003). */
+  const scrollToIndex = (i: number): void => {
+    if (filtering) filteredRef.current?.scrollToIndex(i);
+    else scrollToOrd(pager.buffer.firstOrd + i);
+  };
+
+  useImperativeHandle(ref, () => ({ scrollToOrd, scrollToIndex }));
+
+  // The minimap's box over the unfiltered list's visible rows, in this render's commit (scrolling
+  // moves only the box, T26-005); the filtered list places it from its own commit.
+  useLayoutEffect(() => {
+    if (filtering) return;
+    const n = state.endOrd - state.firstOrd;
+    if (range === null || n <= 0) {
+      shownTopRef.current = 0;
+      minimapRef.current?.place(0, 0);
+      return;
+    }
+    const { a, b } = visibleOrds(range, slice, layout);
+    const top = Math.min(Math.max(a - state.firstOrd, 0), n - 1);
+    const end = Math.min(Math.max(b - state.firstOrd, top), n - 1);
+    shownTopRef.current = top;
+    minimapRef.current?.place(top, end - top + 1);
+  });
+
+  /** The latest jump and step handlers, behind stable callbacks: the memoised minimap re-renders
+   *  only when the shown list changes. */
+  const minimapActs = useRef<{
+    scrollToIndex: (i: number) => void;
+    step: (dir: 1 | -1, step: ErrorStep | null) => void;
+  }>({ scrollToIndex, step: () => undefined });
+  useLayoutEffect(() => {
+    minimapActs.current = {
+      scrollToIndex,
+      step: (dir, step) => {
+        if (step === null) {
+          announce(t(dir === 1 ? 'logs.minimap.noLater' : 'logs.minimap.noEarlier'));
+          return;
+        }
+        // The target on the viewport's second row (T26-004).
+        const top = Math.max(0, step.row - 1);
+        if (top !== shownTopRef.current) scrollToIndex(top);
+        const ord = filtering ? (filterOrds?.[step.row] ?? -1) : pager.buffer.firstOrd + step.row;
+        const row = pager.buffer.rowAt(ord);
+        const time = row === null ? '' : formatClockMs(Number(row.tsNs / 1_000_000n), tz);
+        announce(
+          t('logs.minimap.announce', {
+            rank: COUNT.format(step.rank),
+            total: COUNT.format(step.total),
+            time,
+          }),
+        );
+      },
+    };
+  });
+  const onMinimapJump = useCallback((i: number) => {
+    minimapActs.current.scrollToIndex(i);
+  }, []);
+  const onMinimapStep = useCallback((dir: 1 | -1, step: ErrorStep | null) => {
+    minimapActs.current.step(dir, step);
+  }, []);
+  const onMinimapPress = useCallback(() => {
+    // A pointer press stops the wrap re-anchor (§4.5 step 4).
+    cancelRestoreRef.current?.();
+  }, []);
+  const onFilteredView = useCallback(
+    (top: number, visible: number) => {
+      if (!filtering) return;
+      shownTopRef.current = top;
+      minimapRef.current?.place(top, visible);
     },
-  }));
+    [filtering],
+  );
 
   // The focused row unmounted (scrolled out, evicted): focus goes to the scroller.
   useLayoutEffect(() => {
@@ -839,7 +945,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
   });
 
   return (
-    <div className={cx(styles['root'])} data-wrap={wrap ? 'true' : 'false'}>
+    <div className={cx(styles['root'])} data-wrap={wrap ? 'true' : 'false'} data-log-stream="">
       <div className={cx(styles['toolbar'])}>
         <LogFilterField
           value={filterText}
@@ -866,47 +972,66 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
         <Checkbox isSelected={wrap} onChange={onWrapChange}>
           {t('logs.wrap')}
         </Checkbox>
+        <LogDisplayMenu
+          minimap={minimap}
+          {...(onMinimapChange === undefined ? {} : { onMinimapChange })}
+        />
       </div>
       <div className={cx(styles['body'])}>
-        {/* Enter on the region focuses its first visible row (T25 §4.2). */}
-        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
-        <div
-          ref={scrollerCallback}
-          className={cx(styles['scroller'])}
-          data-log-scroller=""
-          inert={filtering}
-          role="region"
-          aria-label={label}
-          // A scrollable region is a tab stop (as SeriesTable).
-          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-          tabIndex={0}
-          onKeyDown={onScrollerKey}
-        >
+        <div className={cx(styles['lists'])}>
+          {/* Enter on the region focuses its first visible row (T25 §4.2). */}
+          {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
           <div
-            ref={listRef}
-            className={cx(styles['list'])}
-            role="list"
+            ref={scrollerCallback}
+            className={cx(styles['scroller'])}
+            data-log-scroller=""
+            inert={filtering}
+            role="region"
             aria-label={label}
-            data-slice-start={slice.start}
+            // A scrollable region is a tab stop (as SeriesTable).
+            // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+            tabIndex={0}
+            onKeyDown={onScrollerKey}
           >
-            {rows}
+            <div
+              ref={listRef}
+              className={cx(styles['list'])}
+              role="list"
+              aria-label={label}
+              data-slice-start={slice.start}
+            >
+              {rows}
+            </div>
           </div>
+          {filtering && (
+            <FilteredLogList
+              pager={pager}
+              state={state}
+              view={filter}
+              text={filterText}
+              label={label}
+              wrap={wrap}
+              perLine={perLine}
+              tz={tz}
+              selection={selection}
+              onRerun={onRerun}
+              level={levelDisplay}
+              rowLabels={rowLabels}
+              onView={onFilteredView}
+              onShown={setFilterShown}
+              ref={filteredRef}
+              {...(onInspect === undefined ? {} : { onInspect })}
+            />
+          )}
         </div>
-        {filtering && (
-          <FilteredLogList
-            pager={pager}
-            state={state}
-            view={filter}
-            text={filterText}
-            label={label}
-            wrap={wrap}
-            perLine={perLine}
-            tz={tz}
-            selection={selection}
-            onRerun={onRerun}
-            level={levelDisplay}
-            rowLabels={rowLabels}
-            {...(onInspect === undefined ? {} : { onInspect })}
+        {minimap && (
+          <LogMinimap
+            ref={minimapRef}
+            source={minimapSource}
+            onJump={onMinimapJump}
+            onPress={onMinimapPress}
+            onErrorStep={onMinimapStep}
+            fadeIn={minimapFade}
           />
         )}
       </div>

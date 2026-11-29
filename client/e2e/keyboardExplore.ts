@@ -3,7 +3,8 @@
  * editor's Run keys and Escape, the crosshair, the rate chip, the table's sort buttons, rows and
  * region, the vis options and the metric picker — and with a query the server refuses (plan #112);
  * and L33 (plan #66 Part C §5.3): Explore › Logs with the stub's stream — the editor, Run, the
- * volume's crosshair, the order options, Wrap lines, Filter lines (#288) and the `Log lines`
+ * volume's crosshair, the order options, Wrap lines, the Display menu and Previous and Next error
+ * (#368), Filter lines (#288) and the `Log lines`
  * region. Run inside the one keyboard test, so the final coverage check covers them.
  */
 import { expect, test } from '@playwright/test';
@@ -149,6 +150,21 @@ export async function exploreLoops(s: Script): Promise<void> {
     await expect.poll(() => s.search()['wrap']).toBe('on');
     await press('Space');
     await expect.poll(() => s.search()['wrap']).toBeUndefined();
+
+    // Display › Minimap (T26-010): Space toggles it and keeps the menu open, Enter toggles it back
+    // and closes the menu. Then Previous and Next error (T26-004) keep the focus.
+    await s.on('button "Display"');
+    const display = page.getByRole('menu', { name: 'Display' });
+    await expect(display).toBeVisible();
+    await s.on('menuitemcheckbox "Minimap"', 'Space');
+    await expect.poll(() => s.search()['minimap']).toBe('off');
+    await expect(page.locator('[data-log-minimap]')).toHaveCount(0);
+    await press('Enter');
+    await expect(display).toBeHidden();
+    await expect.poll(() => s.search()['minimap']).toBeUndefined();
+    await s.on('button "Next error"');
+    await expect(page.getByRole('button', { name: 'Next error' })).toBeFocused();
+    await s.on('button "Previous error"');
 
     // Filter lines (#288): typing narrows the loaded lines; the clear button returns focus to the
     // field; Escape clears it too.

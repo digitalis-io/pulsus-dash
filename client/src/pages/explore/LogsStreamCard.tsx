@@ -21,6 +21,9 @@ export interface LogsStreamCardProps {
   readonly state: LogPagerState | null;
   readonly wrap: boolean;
   readonly onWrapChange: (wrap: boolean) => void;
+  /** The minimap (T26-010): `minimap=off` in the URL hides it. */
+  readonly minimap: boolean;
+  readonly onMinimapChange: (on: boolean) => void;
   readonly onDirectionChange: (d: 'backward' | 'forward') => void;
   readonly onRerun: () => void;
   readonly onNarrow: () => void;
@@ -52,6 +55,8 @@ export function LogsStreamCard(p: LogsStreamCardProps): JSX.Element {
             label={t('explore.logs.stream.label')}
             wrap={p.wrap}
             onWrapChange={p.onWrapChange}
+            minimap={p.minimap}
+            onMinimapChange={p.onMinimapChange}
             onDirectionChange={p.onDirectionChange}
             onRerun={p.onRerun}
             {...(onInspect === undefined ? {} : { onInspect })}
