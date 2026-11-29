@@ -130,7 +130,12 @@ export type PanelView =
       readonly lang: 'promql' | 'logql';
     }
   /** A geomap panel (plan #234 Part 3 §4.7): its host plans the run, loading and error included. */
-  | { readonly kind: 'geomap' };
+  | { readonly kind: 'geomap' }
+  /**
+   * A table panel (#414, T22 §4.7): its body builds the model from each ref's own run (the join
+   * needs them apart), loading and error included.
+   */
+  | { readonly kind: 'table' };
 
 /** The most rows a panel legend shows (plan #64 Part B §4.5). */
 export const LEGEND_ROWS = 50;
@@ -526,9 +531,9 @@ function viewOf(run: PanelRun, panelVis: DataPanelSpec['vis'], title: string): P
   }
   // A geomap's host renders loading and the error itself (T24-088); a LogQL log answer has no
   // values to place.
-  if (vis === 'geomap') {
+  if (vis === 'geomap' || vis === 'table') {
     const streams = run.outcome?.logKind === 'streams' || run.stream?.state?.phase === 'streams';
-    return streams ? message('notMetric', t('panel.logs.notMetric')) : { kind: 'geomap' };
+    return streams ? message('notMetric', t('panel.logs.notMetric')) : { kind: vis };
   }
   if (run.error !== null) {
     const ev = errorView(run.error, run.diagnostics) ?? { text: t('error.generic'), narrow: false };
@@ -592,7 +597,7 @@ function viewOf(run: PanelRun, panelVis: DataPanelSpec['vis'], title: string): P
   const saved =
     vis === 'auto' && o.logKind === 'series'
       ? 'line'
-      : vis === 'logs' || vis === 'pie'
+      : vis === 'logs' || vis === 'pie' || vis === 'bargauge'
         ? 'auto'
         : vis;
   const chosen = chooseVis(saved, auto) ?? 'line';
