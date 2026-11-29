@@ -1191,10 +1191,13 @@ impl Engine {
                     size,
                 };
                 let d = r.render(ctx, list, &mut target);
-                if r.text_waiting() {
-                    self.dirty.insert(id);
-                }
+                let waiting = r.text_waiting();
                 ctx.queue.present(target.texture);
+                // A label waits for a lazy face (#69 Part 1 §4.1): shown without it, not drawn,
+                // and drawn again next tick.
+                if waiting {
+                    return Err(Skip::Retry);
+                }
                 Ok(d)
             }
             (None, Some(shared)) => {
@@ -1224,9 +1227,7 @@ impl Engine {
                     size,
                 };
                 let d = r.render(ctx, list, &mut target);
-                if r.text_waiting() {
-                    self.dirty.insert(id);
-                }
+                let waiting = r.text_waiting();
                 ctx.queue.present(target.texture);
                 let bitmap = shared
                     .canvas
@@ -1236,6 +1237,9 @@ impl Engine {
                 fg.canvas.set_height(size.1);
                 if let Some(b) = fg.bitmap.as_ref() {
                     b.transfer_from_image_bitmap(&bitmap);
+                }
+                if waiting {
+                    return Err(Skip::Retry);
                 }
                 Ok(d)
             }
