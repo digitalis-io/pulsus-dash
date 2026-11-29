@@ -69,11 +69,11 @@ when `GITHUB_ACTIONS` is `true`. No script prints environment values.
 
 ### Keyboard coverage and e2e completeness
 
-The keyboard script of `e2e:a11y-rooms` runs as six parts, K1–K5 and K7
+The keyboard script of `e2e:a11y-rooms` runs as seven parts, K1–K7
 ([the client page](../client/README.md#keyboard-coverage)). Each part that passes writes
 `test-results/keyboard-coverage/<project>-K<n>.json` (`version: 1`, `project`, `part`, and the
 sorted `collected`, `operated` and `visited` lists). The coverage rule is checked over the union of
-one project's six files:
+one project's seven files:
 
 | Rule | When | Subject |
 |---|---|---|
@@ -842,7 +842,7 @@ test is in exactly one of them (a retried test is still one test).
 | Shard | Filter | Tests |
 |---|---|---|
 | `kbd-a` | `grep /@kbd-a(?![\w-])/` | K1 and K2, in parallel |
-| `kbd-b` | `grep /@kbd-b(?![\w-])/` | K3 alone |
+| `kbd-b` | `grep /@kbd-b(?![\w-])/` | K3 and K6, in parallel |
 | `kbd-c` | `grep /@kbd-c(?![\w-])/` | K4 and K7, in parallel |
 | `rest` | `grepInvert` of the `kbd` tags and the `REST_B_FILES` | K5, `golden-gallery.spec.ts`, the Chromium-only specs and every spec file not in `REST_B_FILES` |
 | `rest-b` | `grep` of the `REST_B_FILES`, `grepInvert` of the `kbd` tags | the spec files of `REST_B_FILES` |
@@ -857,9 +857,11 @@ test `e2eShards.test.ts`). The current list comes from run 45285529104, where K5
 outweighed every other file together (866 s), so every one of them is in `rest-b`. A new spec file
 runs in `rest` until it is added.
 
-K3 runs alone because two long parts in one job contend for its four vCPUs (K3 and K4 together hit
-the old 20-minute part timeout in drains). K4 was split from K7 at the L24/L25 boundary for the same
-reason (#130 plan 6); `K6` is kept for a split of K3.
+Two long parts in one job contend for its four vCPUs (K3 and K4 together hit the old 20-minute part
+timeout in drains), so each keyboard shard holds the two halves of one part. K4 was split from K7 at
+the L24/L25 boundary for that reason (#130 plan 6). K3 was split from K6 inside L24 b-1 when K3
+alone neared its 30-minute timeout: K3 keeps L23, L34, L35 and b-1's first two panels, and K6 takes
+the other two panels and the b-1 View drain.
 
 #### E2E timeouts
 
@@ -879,9 +881,10 @@ margins are wide because firefox varies by up to 1.5× between runs of one head 
 took 16.1–24.0 minutes over six runs).
 
 **The timing rule:** times are recorded, not gated. A slow but green job is reported, not acted
-on; only a real timeout acts. **Fallback:** if a keyboard part hits its 30-minute timeout, split K7
-into K7 `toolbar (L25)` and K8 `edit layout (L26)` (both `@kbd @kbd-c`, K8 right after K7 in
-`SINGLE_TEST_ORDER`), and move K4 to `@kbd-b` beside K3. Add K8 to `KEYBOARD_PARTS`, widen
+on; only a real timeout acts. **Fallback:** if a keyboard part hits its 30-minute timeout, split it
+as K3 and K6 were split. For K7: K7 `toolbar (L25)` and K8 `edit layout (L26)` (both `@kbd
+@kbd-c`, K8 right after K7 in `SINGLE_TEST_ORDER`), and rebalance the shards so that none runs
+more than two parts. Add K8 to `KEYBOARD_PARTS`, widen
 `partOfTitle` to `K[1-8]`, start `DRAIN_SKIP.K8` at `[]`, run once so K8 has part files, then apply
 the [drain-skip rules](../client/README.md#keyboard-coverage) (including the redundant-drain rule)
 from that run's files. A part that then times out again is a failure to report. No branch
