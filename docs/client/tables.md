@@ -94,6 +94,12 @@ tableView(m, {sort, filters, issuesOnly, groupBy}): {order, total, shown, groups
 - A newer run of the panel, an abort or `disposeTableView` rejects the pending run with an
   `AbortError`. Replies of an older run are dropped.
 - The worker keeps the newest two models.
+- **Under the production CSP the worker does not start yet.** `new Worker` is a Trusted Types
+  sink, and the `pulsus-engine` policy admits only the engine's worker scripts (ADR-0026,
+  ADR-0033). The engine adapter cannot import the table worker's URL (T03-001), so admitting it is
+  a design decision still to make. Until then the first refusal marks the worker unavailable, and
+  every later view of the page runs on the main thread, with no further attempt and no further CSP
+  report. Development and test builds have no such CSP and use the worker.
 
 ## Auto-vis row 13 (VIZ-065, T22 §4.7.2)
 
@@ -131,8 +137,9 @@ replace the grid without an API change.
   values; CSV through `csvCell`).
 - **Grid.** `role="grid"`, with `aria-rowcount` counting the header row plus every shown row, and
   `aria-colcount` counting the visible columns. Rows are virtualised (`@tanstack/react-virtual`,
-  28 px, or 24 px in compact density, overscan 10). Widths, frozen offsets and row positions are
-  set through CSSOM custom properties.
+  28 px, or 24 px in compact density, overscan 10). The virtualiser sits in its own memoised body,
+  and each row is memoised too, so a scroll renders the body alone and mounts only the rows that
+  come into view. Widths, frozen offsets and row positions are set through CSSOM custom properties.
 - **Keys** (`gridKeys.ts`, pure). One cell holds the focus.
   - Arrows move it. Home and End go to the row's ends; Ctrl or Cmd with Home or End go to the
     grid's. PageUp and PageDown move a page.
@@ -237,8 +244,10 @@ with #418.
 - A regex is at most 256 code points, and an expression at most 32 terms.
 - At most 3 sort keys are used.
 - xxh3 runs on `BigInt`: it is for short keys, not bulk data.
-- The DOM grid is for up to 10 000 rows (the GPU grid above is #419). `bench:table-dom` measures
-  10 000 × 20 on the gallery page `?page=table-10k`.
+- The DOM grid is for up to 10 000 rows (the GPU grid above is #419). `bench:table-dom`
+  (`e2e/bench-table-dom.spec.ts`, Chromium, report only) measures 10 000 × 20 on the gallery page
+  `?page=table-10k`: the first paint after the model, the longest task while scrolling end to end
+  a page per frame, and a sort's time to the new first row.
 
 ## Tests
 
