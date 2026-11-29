@@ -93,7 +93,7 @@ import { sameSelection, type Listener } from './gesture';
 import { pickItem } from './select';
 import type { GeoScene } from './geo/scene';
 import { pageViewport, type ViewportWatch } from './viewport';
-import { patternTiles, type PatternTiles } from './geo/patterns';
+import { patternTiles, type PatternTiles } from './patternTiles';
 import { drawHistOverlay, type HistPick } from './histogram';
 import { HistInput } from './histInput';
 

@@ -32,7 +32,7 @@ import {
 import type { HistogramFrame, HistogramSpec, PlotRect, XRange } from '../api';
 import type { Ctx2D } from './ctx';
 import type { LayerInput, LayerModel } from './draw';
-import type { PatternTiles } from './geo/patterns';
+import type { PatternTiles } from './patternTiles';
 import { AXIS_FONT, BOTTOM, LABEL_HEIGHT } from './layout';
 import { withAlpha, type ThemeColours } from './palette';
 import { frameSummary } from './summary';

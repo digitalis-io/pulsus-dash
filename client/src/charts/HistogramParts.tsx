@@ -108,7 +108,7 @@ export function HistogramMeter({
   );
 }
 
-/** The pattern strokes of a 6 × 6 tile (`engine/canvas2d/geo/patterns.ts`), as SVG paths. */
+/** The pattern strokes of a 6 × 6 tile (`engine/canvas2d/patternTiles.ts`), as SVG paths. */
 const PATHS: Readonly<Record<string, string>> = {
   backDiagonal: 'M-1 -1L7 7M-1 5L1 7M5 -1L7 1',
   horizontal: 'M0 3.5H6',
