@@ -278,14 +278,19 @@ pub fn render_layer_page(
     css: Size64,
     dpr: f32,
 ) -> Result<Image, String> {
-    let v = layer_viewport(id, theme, css, dpr)?;
-    let (list, _) = dash_scene::build(&v);
+    let list = layer_page_list(id, theme, css, dpr)?;
     let mut r = Renderer::new(
         ctx,
         wgpu::TextureFormat::Rgba8Unorm,
         RendererOptions::default(),
     );
     Ok(render_list(ctx, &mut r, &list))
+}
+
+/// The draw list of a layer page (plan #68 C2c1).
+pub fn layer_page_list(id: &str, theme: Theme, css: Size64, dpr: f32) -> Result<DrawList, String> {
+    let v = layer_viewport(id, theme, css, dpr)?;
+    Ok(dash_scene::build(&v).0)
 }
 
 /// The middle 40 % of the page's auto domain (the `-manual` golden).
@@ -359,6 +364,25 @@ pub fn render_page_overlay(
     o: OverlayAt,
     selection: &SelectionIn,
 ) -> Image {
+    let list = page_overlay_list(page, theme, css, dpr, value_range, o, selection);
+    let mut r = Renderer::new(
+        ctx,
+        wgpu::TextureFormat::Rgba8Unorm,
+        RendererOptions::default(),
+    );
+    render_list(ctx, &mut r, &list)
+}
+
+/// The draw list of `render_page_overlay`.
+pub fn page_overlay_list(
+    page: GalleryLine,
+    theme: Theme,
+    css: Size64,
+    dpr: f32,
+    value_range: Option<ValueRange>,
+    o: OverlayAt,
+    selection: &SelectionIn,
+) -> DrawList {
     let mut v = page_viewport(page, theme, css, dpr, value_range);
     v.selection = Arc::new(selection.clone());
     let b = dash_scene::build_frame(&v);
@@ -369,12 +393,7 @@ pub fn render_page_overlay(
             .and_then(|(x, y)| hover_at(p, HoverAt::Pointer { x, y }));
         list.items.push(overlay_item(p, h.as_ref(), o.box_x, theme));
     }
-    let mut r = Renderer::new(
-        ctx,
-        wgpu::TextureFormat::Rgba8Unorm,
-        RendererOptions::default(),
-    );
-    render_list(ctx, &mut r, &list)
+    list
 }
 
 pub const WHITE: Rgba8 = Rgba8([255, 255, 255, 255]);

@@ -170,10 +170,13 @@ test.describe('e2e:morph-3d (hooks)', () => {
     for (const id of OVERLAYS) {
       await ready(page, id);
       const f = await frameIdOf(page, id);
+      // The frame answers once it is sized and has its camera (an entry scrolled into view).
+      await expect.poll(async () => instances(page, f, 0.5), { message: id }).not.toBeNull();
       const half = await instances(page, f, 0.5);
       const most = await instances(page, f, 0.9);
       const full = await instances(page, f, 1);
-      expect(full.planes, id).toBeGreaterThan(0);
+      // Two axes put the right axis's series on lanes behind a gap: no planes of its own.
+      if (id !== 'line-two-axes') expect(full.planes, id).toBeGreaterThan(0);
       expect(half.planeAlpha, id).toBe(0);
       expect(most.planeAlpha, id).toBeGreaterThan(0);
       expect(most.planeAlpha, id).toBeLessThan(1);

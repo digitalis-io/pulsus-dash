@@ -30,7 +30,9 @@ async function runs(page: Page, id: string) {
 
 /** The width and the baseline offset of `text` in a DOM span of the axis face. */
 async function domSpan(page: Page, text: string): Promise<{ width: number; baseline: number }> {
-  return page.evaluate((t) => {
+  return page.evaluate(async (t) => {
+    // The DOM's face must be loaded, not a fallback the page has not needed yet.
+    await document.fonts.load('11px "JetBrains Mono Variable"', t);
     const s = document.createElement('span');
     s.style.font = '11px "JetBrains Mono Variable", ui-monospace, monospace';
     s.style.position = 'absolute';
@@ -64,8 +66,11 @@ test.describe('e2e:text-fallback', () => {
     await expect(
       entry(page, 'text-fallback').locator('canvas:not([data-retired])'),
     ).toHaveAttribute('data-engine', 'wasm-webgl2');
+    // The CJK face is fetched lazily (about 1 MB) and its glyphs generated in the worker.
     await expect
-      .poll(async () => (await runs(page, 'text-fallback')).some((r) => r.text.includes('東京')))
+      .poll(async () => (await runs(page, 'text-fallback')).some((r) => r.text.includes('東京')), {
+        timeout: 30_000,
+      })
       .toBe(true);
     const run = (await runs(page, 'text-fallback')).find((r) => r.text.includes(LABEL));
     expect(run?.faces).toEqual(

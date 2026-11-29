@@ -293,7 +293,8 @@ test.describe('e2e:engine-layer', () => {
       expect(s.plot).toEqual(want.plot);
       expect(s.plot.y).toBe(s0.plot.y + 18);
       expect(s.thresholdLabels).toEqual([]);
-      expect(s.eventLabels).toEqual([]);
+      // #69 Part 1: the engine lays out and draws the event's label (ADR-0023), as Canvas 2D does.
+      expect(s.eventLabels.map((l) => l.ids)).toEqual([['e']]);
       const after = await page.evaluate(
         (n) => (window as unknown as { __dashProbe: Probe }).__dashProbe.hovers(n),
         n,

@@ -345,6 +345,11 @@ dash-golden render  --page line-50 --theme dark --size 1118x240 --dpr 1 --tier t
 dash-golden compare a.png b.png [--region x,y,w,h]… [--max 0.005] [--tile-max V]   # mean ꟻLIP (and the largest 8×8 tile mean); exit 1 above a limit
 ```
 
+Since #69 Part 1 `render` draws as the browser does, with the engine's text: the axis labels, the
+time ticks and the threshold and event labels, from the repository's fonts. The committed
+`golden:gallery` pages are rendered without fonts, and a renderer without fonts draws no label
+layer, so those images did not change.
+
 Baselines are written only by CI with the `golden-update` label (or `make engine-goldens-update`
 in the image) and reviewed as images in the PR. The decimation references need no baseline:
 `golden:decimation-raw` compares the decimated render with every raw sample drawn through the same

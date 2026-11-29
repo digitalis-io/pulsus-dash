@@ -16,6 +16,7 @@ test('e2e:engine-kind-swap: line → geomap → line rebinds to the engine', asy
     const live = e.locator('canvas:not([data-retired])');
     await expect(live).toHaveAttribute('data-engine', tier.engine);
     await e.getByRole('button', { name: 'Select pod a' }).click();
+    await expect(chart(page, 'kind-swap')).toHaveAttribute('data-view', /./);
     const view = await chart(page, 'kind-swap').getAttribute('data-view');
     await e.getByRole('button', { name: 'Show as geomap' }).click();
     await expect(live).toHaveAttribute('data-engine', 'canvas2d');
