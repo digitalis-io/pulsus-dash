@@ -60,6 +60,12 @@ describe('reducer', () => {
     expect(s.draft.time).toEqual({ from: 'now-6h', to: 'now' });
     s = run(s, { type: 'setTime', time: null });
     expect('time' in s.draft).toBe(false);
+    // #294: the saved refresh and zone, set and removed together.
+    s = run(s, { type: 'setRefreshZone', value: { refresh: '1m', timeZone: 'UTC' } });
+    expect(s.draft.refresh).toBe('1m');
+    expect(s.draft.timeZone).toBe('UTC');
+    s = run(s, { type: 'setRefreshZone', value: null });
+    expect('refresh' in s.draft || 'timeZone' in s.draft).toBe(false);
   });
 
   it('remote heads', () => {

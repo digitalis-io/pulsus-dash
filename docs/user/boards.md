@@ -232,6 +232,16 @@ relative range ("Last 1 hour") with the range moved to now, under an absolute ra
 range. A query still running is cancelled first, so each panel makes one request. Panels off
 screen refresh when they scroll in.
 
+**Saved refresh and time zone.** A board can save an auto-refresh interval and a time zone (**Save
+refresh and time zone** in Edit mode). Opened from a link without a time, or from a board link, it
+starts with them: a board saved with 1m and UTC refreshes every minute and shows every time in UTC
+(the header, "Showing … (UTC)", the axes, tooltips and log lines). You can still change the
+interval in the header and the zone in the time range dialog (**Time zone**: your browser's, UTC,
+or the board's); that change is yours for this visit, kept in the address, and never saved. A server
+that does not know these settings yet refuses the save with "This server does not support a saved
+refresh or time zone yet", and a zone the server does not know is refused with "Use a time zone
+such as UTC or Europe/London."
+
 In the development build (`npm run dev`) the panels run against the in-app stub, which plans the
 query as the server does and answers with seeded synthetic series.
 
@@ -623,6 +633,7 @@ toolbar becomes:
 | **Tags** ("Tags (2)" with two) | The board's tags ([below](#board-tags)) |
 | **Variables** ("Variables (2)" with two) | The board's variable definitions ([below](#board-variables-in-edit-mode)) |
 | **Save current time range** | Checked when the board has a saved time range. Checking saves the current one with the board; unchecking removes it |
+| **Save refresh and time zone** | Checked when the board has a saved auto-refresh interval and time zone. Checking saves the current interval and zone with the board (the browser's zone is saved as "the viewer's own"); unchecking removes them |
 | **Discard** | Throws away the unsaved changes: reloads the board and returns to View mode. While it reloads, the board cannot be edited or saved |
 | **Save** (**⌘S** on macOS, **Ctrl+S** elsewhere) | Saves the changes as a new version. Disabled when there is nothing to save |
 | **Done** (or **Shift+E**) | Returns to View mode; with unsaved changes it asks first |

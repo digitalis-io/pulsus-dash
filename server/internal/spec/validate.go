@@ -78,6 +78,9 @@ var (
 	// The option values of board spec v3 (T22 §6.1; client boards/options.ts OPTION_VALUES).
 	// labelPattern is the client's FILTER_LABEL.
 	labelPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.]{0,99}$`)
+	// refreshIntervals are a board's saved refresh (board spec v13, #294; the client's
+	// REFRESH_INTERVALS).
+	refreshIntervals = []string{"off", "10s", "30s", "1m", "5m", "15m"}
 	// logOrders and logLevels are a Logs panel's order and level display (board spec v12, #298).
 	logOrders       = []string{"newest", "oldest"}
 	logLevels       = []string{"tag", "none"}
@@ -203,6 +206,19 @@ func (b Board) Validate() error {
 		}
 		v.str("/time/from", b.Time.From, valid)
 		v.str("/time/to", b.Time.To, valid)
+	}
+	// The refresh and the zone the board opens with (board spec v13, #294); whether the zone exists
+	// is CheckZones' (writes only).
+	if b.Refresh != nil {
+		v.str("/refresh", *b.Refresh, oneOf(refreshIntervals, "board.refresh.invalid"))
+	}
+	if b.TimeZone != nil {
+		v.str("/timeZone", *b.TimeZone, func(s string) string {
+			if s != browserZone && (s == "" || len(s) > maxZoneNameBytes || !tzName.MatchString(s) || s == "Local") {
+				return "board.timeZone.invalid"
+			}
+			return ""
+		})
 	}
 	v.tags(b.Tags)
 	v.variables(b.Variables)

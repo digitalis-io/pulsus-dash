@@ -84,4 +84,40 @@ describe('boardTimeInit and isTimeReady', () => {
     const c = at('');
     expect(isTimeReady({ ...target, from: 'now-1h' }, c.params, c.search)).toBe(false);
   });
+
+  // unit:board-refresh-zone-open (#294): the saved refresh and zone apply where the saved time does
+  // (no time in the URL, or a board link); a URL's own refresh or zone stands otherwise.
+  it('the saved refresh and zone on open', () => {
+    const open = (search: string, linkState: boolean, saved?: { from: string; to: string }) =>
+      boardTimeInit({ search, linkState, saved, savedRefresh: '1m', savedZone: 'UTC', ...env });
+    expect(open('', false)).toEqual({
+      search: '?from=now-1h&to=now&refresh=1m&tz=UTC',
+      from: 'now-1h',
+      to: 'now',
+      tick: false,
+    });
+    expect(open('', false, { from: 'now-6h', to: 'now' })?.search).toBe(
+      '?from=now-6h&to=now&refresh=1m&tz=UTC',
+    );
+    // A URL's own refresh and zone are kept without a link…
+    expect(open('?refresh=10s&tz=Europe%2FParis', false)?.search).toBe(
+      '?from=now-1h&to=now&refresh=10s&tz=Europe%2FParis',
+    );
+    expect(open('?from=now-1h&to=now&refresh=off', false)).toBeNull();
+    // …and a board link applies the saved ones over them.
+    expect(open('?from=now-1h&to=now&refresh=off&tz=Europe%2FParis', true)?.search).toBe(
+      '?from=now-1h&to=now&refresh=1m&tz=UTC',
+    );
+    expect(open('?from=now-1h&to=now&refresh=1m&tz=UTC', true)).toBeNull();
+    // A saved browser zone removes the URL's.
+    expect(
+      boardTimeInit({
+        search: '?from=now-1h&to=now&refresh=off&tz=UTC',
+        linkState: true,
+        saved: undefined,
+        savedZone: 'browser',
+        ...env,
+      })?.search,
+    ).toBe('?from=now-1h&to=now&refresh=off');
+  });
 });

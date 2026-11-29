@@ -1,11 +1,12 @@
 /**
- * Board spec v12 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
+ * Board spec v13 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
  * Part 1 §3.2–3.4, v4 by plan #215 §3.7: tags, accepted and kept; v5 by plan #198 Part 1 §4.1:
  * widgets, query optional, text and clock; v6 by plan #216 Part 1 §4.1: the board list; v7 by plan
  * #234 Part 1 §3.3: the geomap; v8, the units version, by #290 §3.1: `vis.unit`; v9, the variables
  * version, by #289; v10, the legend-name version, by #204: `vis.legendFormat`; v11, the
  * legend-list version, by #295: the list legend; v12, the log-display version, by #298: a Logs
- * panel's options): the server's validator
+ * panel's options; v13, the refresh-zone version, by #294: `refresh`, `timeZone`): the server's
+ * validator
  * (`server/internal/spec/shape.go`, `validate.go`) ported to parsed JSON, canonical JSON and panel
  * ids. The two are held together by the shared fixtures `api/fixtures/board-spec/`.
  *
@@ -26,6 +27,7 @@ import type {
 } from '../api/types';
 import { isWidgetKind } from '../widgets/spec';
 import { FILTER_LABEL } from '../state/boardParams';
+import { REFRESH_INTERVALS } from '../state/contextSearch';
 import { MAX_THRESHOLD_STEPS } from '../vis/thresholds';
 import { isLegendFormat } from '../vis/legendFormat';
 import { isUnitSuffix, UNIT_IDS } from '../vis/units';
@@ -65,6 +67,8 @@ const MAX_WIDGET_LABEL = 64;
  * The form of a zone name (the Go `tzName`). Whether it exists is the server's check, on writes
  * only, against the zone names of its build (plan #198 Part 1 §4.1): the client knows no zone list.
  */
+/** A board's saved zone meaning the viewer's own (board spec v13, #294; the Go `browserZone`). */
+export const BROWSER_ZONE = 'browser';
 export const TZ_NAME = /^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+)*$/;
 const RFC3339_OFFSET =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,9})?(Z|[+-](\d{2}):(\d{2}))$/;
@@ -234,6 +238,9 @@ const tBoard = obj([
   req('panels', tPanels),
   req('sections', { kind: 'array', elem: obj(sectionShape) }),
   opt('time', obj([req('from', tString), req('to', tString)])),
+  // Board spec v13 (#294): the refresh and the time zone the board opens with.
+  opt('refresh', tString),
+  opt('timeZone', tString),
   // Board spec v4 (plan #215, T24-029): tags.
   opt('tags', { kind: 'array', elem: tString }),
   // Board spec v9 (plan #289 §3.1): variables; which optional keys a kind takes is the rules pass's.
@@ -723,6 +730,19 @@ function checkRules(c: Collector, b: BoardSpec): void {
       TIME_PATTERN.test(s) ? null : 'board.time.invalid';
     str('/time/from', b.time.from, valid);
     str('/time/to', b.time.to, valid);
+  }
+  // The refresh and zone the board opens with (`validate.go`, board spec v13, #294): whether the
+  // zone exists is the server's only, on writes.
+  if (b.refresh !== undefined) {
+    str('/refresh', b.refresh, oneOf(REFRESH_INTERVALS, 'board.refresh.invalid'));
+  }
+  if (b.timeZone !== undefined) {
+    str('/timeZone', b.timeZone, (s) =>
+      s === BROWSER_ZONE ||
+      (s !== '' && utf8Bytes(s) <= MAX_ZONE_NAME_BYTES && TZ_NAME.test(s) && s !== 'Local')
+        ? null
+        : 'board.timeZone.invalid',
+    );
   }
   // Tags (`validate.go` `tags`): more than 16 at /tags, then each item, unique in order.
   const tags = b.tags ?? [];

@@ -132,7 +132,7 @@ Explore's keys keep their own freshness (#63); the epoch covers panel keys only.
 
 The tenant loader (`app/router.tsx`) leaves a board URL with neither `from` nor `to` to the page
 (no normalising redirect). `BoardEditor`'s first-open effect calls
-`boardTimeInit({search, linkState, saved, nowMs, timeZone})`:
+`boardTimeInit({search, linkState, saved, savedRefresh, savedZone, nowMs, timeZone})`:
 
 | # | Link state | URL has `from` or `to` | Saved time | Navigation |
 |---|---|---|---|---|
@@ -140,6 +140,13 @@ The tenant loader (`app/router.tsx`) leaves a board URL with neither `from` nor 
 | I2 | any | no | none | the normalised default (`now-1h` to `now`) |
 | I3 | a board link | yes | set | the saved time, unless the URL already holds it |
 | I4 | otherwise | | | none |
+
+The saved refresh and zone (board spec v13, the refresh-zone version, #294; `spec.refresh`,
+`spec.timeZone`) apply in the same rows: in I1 and I2 unless the URL has its own `refresh` or `tz`,
+and in I3 over the URL's (a saved zone `browser` removes `tz`); I3 navigates when any of the three
+differs. So a board saved with refresh 1m and zone UTC opens at `refresh=1m&tz=UTC`, refreshing
+every minute (`useAutoRefresh`) and showing UTC times. A viewer's later change of the interval or
+the zone is the URL's, for the session; a reload keeps it, a board link reapplies the saved ones.
 
 It makes at most one `replace` navigation (the time and the cleared link state), ticks the clock
 when the window changes, and sets the target. `timeReady` latches while rendering once
@@ -345,7 +352,10 @@ since #216 Part 2b edits them from the Edit toolbar's **Tags** button ([below](#
   time and before the panels. The shared `invalid.json` rows and `v4-board-tags.json` hold the two
   suites together, the canonical form's SHA-256 included.
 - The editor never drops them: every action rebuilds the draft from the previous one, and turning
-  off **Save current time range** (`setTime` with `null`) removes only `time`. A tagged board opens,
+  off **Save current time range** (`setTime` with `null`) removes only `time`. **Save refresh and
+  time zone** (#294) is checked while the draft has `refresh` or `timeZone`; checking stores the
+  session's interval and zone (`tz`, or `browser` without one) through `setRefreshZone`, and
+  unchecking removes both. A tagged board opens,
   edits and saves with its tags unchanged.
 - The en-GB texts are `field.board.tags.invalid` ("Use at most 16 tags of lower-case letters,
   digits and _ . : / -, each up to 64 characters") and `field.board.tags.duplicate` ("Use each tag

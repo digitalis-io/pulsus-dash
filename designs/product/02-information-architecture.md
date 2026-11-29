@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.8-rc · 2026-11-27 |
+| **Version** | 1.9-rc · 2026-11-29 |
 | **Requirement area** | `IA` |
 | **Source draft** | plans/02-information-architecture.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [03](03-interaction-model.md), [04](04-surfaces.md), [06](06-ai-copilot.md), [07](07-alerting.md), [11](11-enterprise.md), [13](13-core-flow-storyboard.md), [15](15-estate-navigation.md), [T11](../technical/T11-postgres-schema.md) |
@@ -336,13 +336,18 @@ control MUST offer refresh now, an auto-refresh interval (off by default) and LI
 MUST change the same Context window, and the picker MUST show the result. From 1280 px wide the
 picker MUST also show the 15 min, 1 h, 6 h, 24 h and 7 d presets inline before its trigger (#282
 Part 2a), the current one selected and none for any other range; the dialog is unchanged. In Space
-scenes the Time Ribbon (IA-028) controls the same window.
+scenes the Time Ribbon (IA-028) controls the same window. The picker's dialog MUST let the viewer
+choose the time zone for the session: the browser's, UTC, or the board's (#294; the URL key `tz`). A
+board MAY save an auto-refresh interval and a time zone, which it opens with (from a link without a
+time, or a board link); the viewer's change of either stays theirs for the session and is never
+saved (board spec v13, [T24](../technical/T24-geo-schematic-and-widget-panels.md) §5.0).
 
 *Acceptance:* On a board and in Explore → Metrics, choosing "Last 6 hours" in the header picker
 re-queries every visible chart and updates the URL; brushing 10 minutes on any chart sets the picker
 to that absolute range; choosing a 30 s auto-refresh re-queries every visible panel every 30 s, and
 "Off" stops it; at 1280 px the inline "1h" preset sets the last hour and is shown selected, and at
-1279 px the presets are hidden.
+1279 px the presets are hidden; a board saved with refresh 1 m and zone UTC opens refreshing every
+minute and showing UTC times.
 
 #### IA-021 — Left navigation sidebar
 **MUST** · M-UI1 · NOC, SRE, Platform, Engineer, Business, Support, IC, Admin
@@ -584,3 +589,4 @@ tenant table, with the acceptance unchanged.
 | 1.6-rc | 2026-11-25 | #184 ([T24](../technical/T24-geo-schematic-and-widget-panels.md) part E step 2): §4 the board pattern gains `map={mapView}` (repeated, one per scope) and `geo={mapArea}` (at most one), with their forms and the eviction order over the 4 096-byte budget; IA-026 map-area note (a filter like `f=`, effective only while its writer has the option on; the table is unchanged) |
 | 1.7-rc | 2026-11-27 | #282 Part 2a: IA-020 adds the inline presets (15 min, 1 h, 6 h, 24 h, 7 d) from 1280 px wide; the dialog is unchanged |
 | 1.8-rc | 2026-11-27 | #289: §4 the board pattern's `var-<name>` repeats for a multi-value defined variable, `$__all` is All, the `$$` escape, the address over the saved default; §5 "Open a Board" gives the order |
+| 1.9-rc | 2026-11-29 | #294: IA-020 the session time zone in the picker's dialog (browser, UTC or the board's; `tz`) and a board's saved refresh and zone, applied on open, never saved by a viewer's change |

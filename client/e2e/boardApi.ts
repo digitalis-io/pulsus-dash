@@ -30,9 +30,11 @@ export async function createBoard(
   request: APIRequestContext,
   title: string,
   panels: readonly PanelInput[],
+  /** Board-level keys of the spec, such as `time`, `refresh` or `timeZone`. */
+  extra: Readonly<Record<string, unknown>> = {},
 ): Promise<string> {
   const created = await request.post(BOARDS_API, {
-    data: { spec: { title, panels: panels.map(panelSpec), sections: [] } },
+    data: { spec: { title, ...extra, panels: panels.map(panelSpec), sections: [] } },
   });
   expect(created.status()).toBe(201);
   return ((await created.json()) as { uid: string }).uid;

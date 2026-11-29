@@ -56,6 +56,36 @@ func (e AuthorKind) Valid() bool {
 	}
 }
 
+// Defines values for BoardSpecRefresh.
+const (
+	N10s BoardSpecRefresh = "10s"
+	N15m BoardSpecRefresh = "15m"
+	N1m  BoardSpecRefresh = "1m"
+	N30s BoardSpecRefresh = "30s"
+	N5m  BoardSpecRefresh = "5m"
+	Off  BoardSpecRefresh = "off"
+)
+
+// Valid indicates whether the value is a known member of the BoardSpecRefresh enum.
+func (e BoardSpecRefresh) Valid() bool {
+	switch e {
+	case N10s:
+		return true
+	case N15m:
+		return true
+	case N1m:
+		return true
+	case N30s:
+		return true
+	case N5m:
+		return true
+	case Off:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BoardVariableKind.
 const (
 	BoardVariableKindConstant BoardVariableKind = "constant"
@@ -1280,13 +1310,18 @@ type BoardSaveResult struct {
 
 // BoardSpec defines model for BoardSpec.
 type BoardSpec struct {
-	Panels    []Panel          `json:"panels"`
-	Sections  []Section        `json:"sections"`
-	Tags      *[]AnnotationTag `json:"tags,omitempty"`
-	Time      *TimeRange       `json:"time,omitempty"`
-	Title     string           `json:"title"`
-	Variables *[]BoardVariable `json:"variables,omitempty"`
+	Panels    []Panel           `json:"panels"`
+	Refresh   *BoardSpecRefresh `json:"refresh,omitempty"`
+	Sections  []Section         `json:"sections"`
+	Tags      *[]AnnotationTag  `json:"tags,omitempty"`
+	Time      *TimeRange        `json:"time,omitempty"`
+	TimeZone  *string           `json:"timeZone,omitempty"`
+	Title     string            `json:"title"`
+	Variables *[]BoardVariable  `json:"variables,omitempty"`
 }
+
+// BoardSpecRefresh defines model for BoardSpec.Refresh.
+type BoardSpecRefresh string
 
 // BoardSummary defines model for BoardSummary.
 type BoardSummary struct {
