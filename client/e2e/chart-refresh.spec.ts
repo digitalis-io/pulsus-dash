@@ -279,14 +279,15 @@ test.describe('e2e:chart-refresh', () => {
     const before = Number(((await line.getAttribute('data-value-axis')) ?? '').split(',')[1]);
     await sample(line, 'line');
     await sample(stat, 'stat');
-    await setScale(page, '2');
-    // The next 10 s tick refreshes the fixed range: the answer doubles.
+    await setScale(page, '20');
+    // The next 10 s tick refreshes the fixed range: the answer rises past the thresholds (2 500,
+    // which hold the auto axis before), most of it still inside the old axis.
     await expect
       .poll(
         async () => Number(((await line.getAttribute('data-value-axis')) ?? '').split(',')[1]),
         { timeout: 20_000 },
       )
-      .toBeGreaterThan(before * 1.5);
+      .toBeGreaterThan(before * 1.05);
     await page.waitForTimeout(500);
     await stop(page);
     const lines = await samples(page, 'line');

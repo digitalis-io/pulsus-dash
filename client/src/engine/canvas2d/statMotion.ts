@@ -1,7 +1,8 @@
 /**
  * A stat tile's refresh motion (the refresh follow, after #398): when a refresh's answer is in, the
  * number counts from the one on screen to the new value and the sparkline's value range eases to
- * the new one, over `motion.range-follow` on `motion.easing-out` (`FOLLOW`), while the controller
+ * the new one (never narrower than the new points', so none is eased off the tile), over
+ * `motion.range-follow` on `motion.easing-out` (`FOLLOW`), while the controller
  * glides the window. A tween made while the user rests the pointer on the tile is held (`from` is
  * drawn) until the controller lets the follow go (`start`). Its clock starts at its first drawn
  * frame. Pure, the caller's clock.
@@ -25,6 +26,12 @@ export function lerpStat(a: number, b: number, e: number): number {
   const v = a + (b - a) * Math.max(0, e);
   return Number.isInteger(a) && Number.isInteger(b) ? Math.round(v) : v;
 }
+
+/** The smallest range holding both: the new points are never eased off the tile. */
+const hull = (a: ValueRange, b: ValueRange): ValueRange => ({
+  min: Math.min(a.min, b.min),
+  max: Math.max(a.max, b.max),
+});
 
 const sameSpark = (a: ValueRange | null, b: ValueRange | null): boolean =>
   a === null || b === null ? a === b : a.min === b.min && a.max === b.max;
@@ -68,7 +75,7 @@ export class StatTween {
     return {
       shown: {
         value: lerpStat(this.from.value, this.to.value, e),
-        spark: f !== null && t !== null ? lerpRange(f, t, e) : t,
+        spark: f !== null && t !== null ? hull(lerpRange(f, t, e), t) : t,
       },
       done: false,
     };

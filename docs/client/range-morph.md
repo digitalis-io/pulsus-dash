@@ -49,7 +49,7 @@ lines only). A bar chart changes in place.
 glides with the window (it runs on to the nearest point past each end of the window, clipped to the
 tile, so a point enters along its segment). With the glide, the number counts from the one on screen
 to the new value and the sparkline's value range eases to the new one, on the same token and curve
-(`canvas2d/statMotion.ts`). Both ends whole: the number counts in whole steps; otherwise it tweens.
+(`canvas2d/statMotion.ts`); the eased range always holds the new points, so none leaves the tile. Both ends whole: the number counts in whole steps; otherwise it tweens.
 It is drawn with tabular figures (`canvas2d/tabular.ts`: each digit in a cell as wide as the widest
 digit), so its width does not jitter. A scalar stat (an instant query) counts the same way. The
 threshold text under the number and the header's state tag crossfade their colour when the state
