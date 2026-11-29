@@ -363,8 +363,18 @@ export function drawHistogram(
     ctx.fillStyle = c.axis;
     ctx.fillRect(Math.round(l.at), base, 1, size['chart-tick']);
     ctx.fillStyle = c.axisText;
-    const at = Math.min(Math.max(l.at, l.w / 2), i.cssW - l.w / 2);
-    ctx.fillText(l.text, at, base + size['chart-tick'] + space['1']);
+    // A label that would cross a canvas edge is aligned to that edge instead.
+    const y = base + size['chart-tick'] + space['1'];
+    if (l.at - l.w / 2 < 0) {
+      ctx.textAlign = 'left';
+      ctx.fillText(l.text, 0, y);
+    } else if (l.at + l.w / 2 > i.cssW - space['2']) {
+      ctx.textAlign = 'right';
+      ctx.fillText(l.text, i.cssW - space['2'], y);
+    } else {
+      ctx.textAlign = 'center';
+      ctx.fillText(l.text, l.at, y);
+    }
   }
   // The isolated tails' carets, above each bin's tallest bar.
   const outliers = outlierBins(f);

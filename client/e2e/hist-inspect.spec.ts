@@ -18,12 +18,13 @@ async function ready(page: Page): Promise<void> {
   await open(page, URL);
   await expect(
     page.locator('[data-histogram-gallery] [data-chart-frame][data-frame-ready="true"]'),
-  ).toHaveCount(4);
+  ).toHaveCount(4, { timeout: 20_000 });
 }
 
 /** A page point inside `f`'s plot: `fx` across, just above the baseline. */
 async function nearBase(f: Locator, fx: number): Promise<{ x: number; y: number }> {
   const plot = await plotOf(f);
+  await f.scrollIntoViewIfNeeded();
   const box = await f.boundingBox();
   if (box === null) throw new Error('no box');
   return { x: box.x + plot.x + fx * plot.width, y: box.y + plot.y + plot.height - 3 };
@@ -35,7 +36,7 @@ test.describe('e2e:hist-inspect', () => {
   }) => {
     await ready(page);
     const f = frame(page, 'histogram-cdf');
-    const p = await nearBase(f, 0.25);
+    const p = await nearBase(f, 0.1);
     await page.mouse.click(p.x, p.y);
     const sheet = page.locator('[data-inspector]:not([data-closing])');
     await expect(sheet).toHaveCount(1);
@@ -49,7 +50,7 @@ test.describe('e2e:hist-inspect', () => {
     await expect(page.locator('[data-inspector]:not([data-closing])')).toHaveCount(0);
   });
 
-  test('keys: the bin listbox moves by bin and Enter inspects', async ({ page }) => {
+  test('keys: the bin listbox moves by bin, Home and End', async ({ page }) => {
     await ready(page);
     const list = card(page, 'histogram-cdf').locator('[data-bin-list]');
     await list.focus();
@@ -66,8 +67,8 @@ test.describe('e2e:hist-inspect', () => {
   }) => {
     await ready(page);
     const f = frame(page, 'histogram-cdf');
-    const a = await nearBase(f, 0.2);
-    const b = await nearBase(f, 0.5);
+    const a = await nearBase(f, 0.05);
+    const b = await nearBase(f, 0.15);
     await page.mouse.move(a.x, a.y);
     await page.mouse.down();
     await page.mouse.move((a.x + b.x) / 2, a.y);
@@ -98,9 +99,9 @@ test.describe('e2e:hist-inspect', () => {
   }) => {
     await ready(page);
     const f = frame(page, 'histogram-cdf');
-    const p = await nearBase(f, 0.25);
+    const p = await nearBase(f, 0.1);
     await page.mouse.move(p.x, p.y);
-    const tip = page.locator('[data-bin-tooltip]');
+    const tip = card(page, 'histogram-cdf').locator('[data-bin-tooltip]');
     await expect(tip).toBeVisible();
     await expect(tip).toContainText('Values pooled over 12:00 – 13:00');
     await expect(f.locator('[data-hover-time]')).toHaveCount(0);

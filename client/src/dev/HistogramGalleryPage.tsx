@@ -5,7 +5,7 @@
  * Inspector as on a board. `golden:interim-gallery`, `golden:greyscale` and `e2e:hist-inspect` run
  * on it.
  */
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { HistogramChart } from '../charts/HistogramChart';
 import { t } from '../i18n/t';
 import { InspectorHost } from '../inspector/host';
@@ -39,6 +39,8 @@ const ORIGIN_KEY = (panelId: string | null): string | null => panelId;
 
 function HistogramCard({ e }: { readonly e: HistogramGalleryEntry }) {
   const ref = useRef<HTMLDivElement>(null);
+  // Shift+T flips the table, as on a board panel.
+  const [table, setTable] = useState(false);
   useLayoutEffect(() => {
     // CSSOM, not inline styles (CSP style-src, T01-010).
     if (ref.current !== null) ref.current.style.width = `${String(HISTOGRAM_GALLERY_W)}px`;
@@ -69,6 +71,8 @@ function HistogramCard({ e }: { readonly e: HistogramGalleryEntry }) {
           source="range"
           query={COMPLETE}
           origin={origin}
+          table={table}
+          onTable={setTable}
         />
       </div>
     </Card>
