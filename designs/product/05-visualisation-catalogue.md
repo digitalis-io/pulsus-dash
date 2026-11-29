@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.18-rc · 2026-11-29 |
+| **Version** | 1.19-rc · 2026-11-29 |
 | **Requirement area** | `VIZ` |
 | **Source draft** | plans/05-visualisation-catalogue.md (not tracked) |
 | **Depends on** | [03 Interaction model](03-interaction-model.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [04 Surfaces](04-surfaces.md) · [07 Alerting](07-alerting.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -693,6 +693,7 @@ the rule in the table holds. Each has a 2D equivalent on `T` and a table view on
 | **3D scatter** | Three numeric attributes per entity (e.g. CPU × memory × p99) | 10⁵ points | Size / colour as 4th and 5th channels; log axes (VIZ-083) | M-UI5 |
 | **Imported 3D models** | Data-centre and rack geometry for the physical-layout variant | — | glTF, geometry only (VIZ-084) | M-UI6 |
 | **Table column field** | A table's numeric columns × its rows (hosts × CPU, memory, errors) | 500 rows × 16 columns | Boxes on a floor of column lanes × rows, height = the value on its column's own scale; a row opens into its series ribbon ([T22](../technical/T22-value-categorical-and-table-panels.md) §4.7) | M-UI5 |
+| **3D status grid** | A status history's entities × time × state | 500 × 500 boxes | Box height = state severity, failures tallest and lit, OK floor tiles in the fog; top preset = the 2D grid ([T21](../technical/T21-time-and-distribution-panels.md) §4.7) | M-UI5 |
 | **Grouped and stacked 3D columns** | A bar chart split by a second label (errors by version × region) | 200 × 7 | One box per bar on category × group lanes, or piled segments with a Spread preset to lanes (T22 §4.9) | M-UI5 |
 | **Extruded gauges and bullets** | Gauge and bullet tiles of a set of entities | 64 tiles | Upright arc prisms or bullet boxes along X, on a floor grid of entities ([T22](../technical/T22-value-categorical-and-table-panels.md) §4.8) | M-UI5 |
 | **Bar gauge columns** | Many values against one scale | 2 000 columns | One box per row on a square floor grid, height = value, a translucent track to the scale maximum (T22 §4.7) | M-UI5 |
@@ -1498,6 +1499,9 @@ taking the first match, restricted to the vis available at the current milestone
 change the encoding preset (e.g. wall density) but MUST NOT change which rule matches. The user MUST
 be able to override the choice, and the override MUST persist with the viewport.
 
+> **Note:** "regular step" in row 9 means that every series has a finite sample at no less than 90 % of
+> the query grid's steps ([T21](../technical/T21-time-and-distribution-panels.md) T21-042).
+
 *Acceptance:* Given a fixture query per row of Table 5-13, when each is run with vis "auto", then
 the listed vis is chosen; and after the user switches one to Table, reloading keeps Table.
 
@@ -1734,6 +1738,7 @@ board.
 | 1.16-rc | 2026-11-29 | #155 ([T22](../technical/T22-value-categorical-and-table-panels.md) §4.7): VIZ-100 (tables from query results), VIZ-101 (bar gauge), VIZ-102 (problems stand out); Table 5-4a rows Table column field and Bar gauge columns (T22 §4.7) |
 | 1.17-rc | 2026-11-29 | #165: VIZ-096 (gauge), VIZ-097 (bullet with target and ranges); Table 5-4a row Extruded gauges and bullets (T22 §4.8) |
 | 1.18-rc | 2026-11-29 | #167: Table 5-4a row Grouped and stacked 3D columns (T22 §4.9) |
+| 1.19-rc | 2026-11-29 | #166: VIZ-065 note on "regular step"; Table 5-4a row 3D status grid (T21 §4.7) |
 
 ## Resolved during formalisation
 

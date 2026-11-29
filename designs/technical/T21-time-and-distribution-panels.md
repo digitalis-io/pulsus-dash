@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.6-rc · 2026-11-29 |
+| **Version** | 1.7-rc · 2026-11-29 |
 | **Milestone** | M-UI3 (state timeline; histogram CDF/ECDF overlay) · M-UI5 (standalone histogram) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) |
 | **Source draft** | plans (not tracked) |
@@ -57,7 +57,7 @@ histograms of histogram buckets (T21-060 to T21-069).
 - A baseline-distribution outline (follow-up); value-axis zoom; a log count axis.
 - Universal Compare (VIZ-025); violin and box plots.
 - Candlestick (#161).
-- Status history (its own issue, §11).
+- Status history: §4.7 (#166).
 - Style and overlays (#159).
 - Full field configuration and import (#158).
 - Screen-reader text (#160).
@@ -76,6 +76,9 @@ histograms of histogram buckets (T21-060 to T21-069).
 | [VIZ-003](../product/05-visualisation-catalogue.md#viz-003--universal-interactions-on-every-vis) | §4.2, T21-009 (Inspector via #164) | `e2e:chart-select`; `e2e:chart-hover` |
 | [VIZ-068](../product/05-visualisation-catalogue.md#viz-068--screen-reader-summary-per-viewport) | T21-010, T21-015 (facts; the text is #160) | `unit:summary-facts` |
 | [VIZ-057](../product/05-visualisation-catalogue.md#viz-057--field-configuration-parity), [VIZ-060](../product/05-visualisation-catalogue.md#viz-060--standard-panel-types-import-11) | T21-011, §4.5 (subset; co-satisfied by #158) | `unit:board-spec`; `unit:state-runs` |
+| [VIZ-009](../product/05-visualisation-catalogue.md#viz-009--state-merging-rules), [VIZ-065](../product/05-visualisation-catalogue.md#viz-065--auto-vis-rules) (row 9, regular step) | T21-040 to T21-042, §4.7 (#166) | `unit:status-rebin`, `unit:status-grid`, `unit:autovis-table` |
+| [VIZ-003](../product/05-visualisation-catalogue.md#viz-003--universal-interactions-on-every-vis), [VIZ-066](../product/05-visualisation-catalogue.md#viz-066--table-view-and-csv-for-every-vis), [VIZ-067](../product/05-visualisation-catalogue.md#viz-067--colour-is-never-the-only-channel), [VIZ-102](../product/05-visualisation-catalogue.md#viz-102--problems-stand-out) (status history) | T21-043 to T21-045 (#166) | `e2e:chart-select`, `golden:greyscale`, `unit:issue-chip` |
+| [VIZ-031](../product/05-visualisation-catalogue.md#viz-031--3d-only-when-it-encodes-a-dimension), [VIZ-086](../product/05-visualisation-catalogue.md#viz-086--true-3d-only) (D16; status history) | T21-046 (#166) | `golden:3d-forms`, `e2e:morph-3d`, `bench:morph-3d` |
 | [VIZ-005](../product/05-visualisation-catalogue.md#viz-005--lod-never-hides-signal-silently) | §7, T21-002 | `golden:interim-gallery`; `bench:frame-gallery` |
 | [VIZ-069](../product/05-visualisation-catalogue.md#viz-069--gallery-is-the-vis-test-corpus) | §10 | `ci:gallery-manifest` |
 | [VIZ-077](../product/05-visualisation-catalogue.md#viz-077--space-is-3d-signals-are-2d-and-both-are-linked), [VIZ-078](../product/05-visualisation-catalogue.md#viz-078--shared-3d-chart-features), [VIZ-079](../product/05-visualisation-catalogue.md#viz-079--latency-surface), [VIZ-085](../product/05-visualisation-catalogue.md#viz-085--fleet-line-stack) | §4.3 (co-satisfied with T02) | `golden:3d-occlusion`; `replay:3d-linked-2d` |
@@ -195,8 +198,8 @@ active and the data has the third dimension. 2D and 3D share data, selection and
 
 #### T21-007 — Auto-vis row 9
 **MUST** — A range result is state-like when every series' finite values lie in {0, 1}, or when the
-panel's mappings cover every distinct finite value. A state-like result picks stateTimeline. The
-status-history issue later adds the "regular step" branch to this rule. Instant results never match
+panel's mappings cover every distinct finite value. A state-like result picks stateTimeline. T21-042
+(#166) adds the "regular step" branch to this rule. Instant results never match
 row 9. Rules 1–8 keep precedence (T02-028).
 
 #### T21-008 — Freshness and disclosure
@@ -610,6 +613,144 @@ M3, M8 and M9 (glyphs) draw the state timeline, M3 the selection band, and M1 th
 histogram draws its bars, fills and the `xRange` band with M3; its step outlines, CDF and ECDF curves
 and focus outline with M1; and its edge labels, axes and notices with M8.
 
+### 4.7 Status history (#166)
+
+The **status history** is the periodic grid of [05](../product/05-visualisation-catalogue.md)
+Table 5-1: one row per series, one cell per query step, each cell the state of that step. It reuses
+Part 1 whole: value mappings (T21-011, kept valid by [T28](T28-field-configuration-and-import.md)
+T28-005), `coverage` and parts (T21-004), the rank of T21-005, Unknown for missing data (T21-008), the
+selection and Inspector (T21-009) and the summary facts (T21-010). What it adds is the grid, the
+worst-wins re-binning to pixel columns (VIZ-009) and the regular-step branch of auto-vis row 9. It is a
+GPU vis under [T22](T22-value-categorical-and-table-panels.md) T22-021 to T22-023 (marks below),
+with Canvas 2D as the fallback. It ships after the state timeline (#170).
+
+#### T21-040 — The grid
+**MUST** — A `statusHistory` panel accepts PromQL range results and LogQL metric results
+(`fromRange`). The series are first normalised onto one timestamp grid with the existing `commonGrid`
+(`vis/framePlan.ts`), which inserts NaN where a series lacks a timestamp; past `MAX_GRID_CELLS` the panel
+shows the existing `tooManyTimestamps` notice. Cell (r, i) covers [t_i, t_i + stepMs) ∩ the window, and
+its parts are T21-004's for that interval: a finite sample maps through the mappings (first match), and
+NaN, uncovered time and a vanished series are Unknown with the no-data hatch, never OK. The not-yet-due
+tail (T21-004) is blank. Rows keep the series order (`rowSort: 'none'`), or go worst first
+(`worst`: by the row's worst state, then its count of worst cells, then name) or by `name`. At most
+500 rows on Canvas 2D and 5 000 on the engine, paged by `perPage` as the state timeline is (T21-003).
+
+#### T21-041 — Worst wins
+**MUST** — (VIZ-009.) The grid has `columns` = min(⌊plotPx⌋, n) for n steps in the window. Column c
+spans [a_c, b_c) = [w.from + c·d, w.from + (c + 1)·d) with d = (w.to − w.from)/columns. It considers
+every part (T21-004, unmerged) that overlaps it by a positive length; intervals are half-open, so
+touching endpoints do not overlap. Uncovered length inside the column is a no-data part, except the
+not-yet-due tail, which counts as nothing. The column shows the part with the greatest key:
+1. **healthRank**: failing 4, degraded 3, watch 2, unknown or no data 1; ok, `role: 'series'`
+   mappings and unmapped values 0;
+2. **numeric**: v for `worstIs: 'higher'` (default), −v for `'lower'`, −∞ for no data;
+3. **earliest start**.
+
+`merged` is the number of parts the column considered. With columns = n and an aligned window, every
+column is one cell and `merged` = 1, so re-binning only ever happens when cells are narrower than one
+pixel.
+
+#### T21-042 — Auto-vis row 9, regular step
+**MUST** — This amends T21-007. A state-like range result (T21-007) is **regular-step** when every
+series has a finite sample at no less than 90 % of the grid's steps. A state-like and regular-step
+result picks `statusHistory` when it is in `available`; any other state-like result picks
+`stateTimeline`. Instant results never match row 9, and rows 1–8 keep precedence. Board `auto` panels
+keep their kind until `legacyAuto` ([T24-099](T24-geo-schematic-and-widget-panels.md#t24-099--auto-vis-row-8-import),
+#237).
+
+#### T21-043 — Cells, glyphs and values
+**MUST** — A cell is an M3 rectangle with a 1 px `canvas` gap on each side when it is at least 4 px
+wide, and none below; rows are at least 16 px tall. Health values fill in the state colour
+(`HEALTH_PATTERN`); categories use T21-003's patterns and colours, and no data the hatch. The second
+channel (VIZ-067) is kept at every width:
+- a run of equal non-OK columns at least 12 px wide draws its state glyph at its start;
+- narrower non-OK runs draw a 2 px **tick** at the column's top edge in the state colour, which no
+  other mark uses (T21-003's alert cue), and the row label shows the row's worst glyph and count
+  (`■ 3`);
+- with `showValues` (`auto`: cells ≥ 40 px), the cell shows its text (T21-004) in M8.
+
+#### T21-044 — The status-cell Inspector target
+**MUST** — A click, or Enter or Space on the focused cell, emits `select` with a `statusCell` item. The
+page host writes the T25 `Selection` { keys = [row key], fromMs, toMs = the **column's** interval }
+(T25-006) and opens the Inspector with `{type:'statusCell', target: StatusCellTarget}` (a new T25-002
+member). `selected` is the part under the pointer's instant (keyboard: the column's start), labelled
+"At <time>"; `displayed` is the column as drawn, its worst part and `merged`, labelled "Shown as", with
+"(worst of <merged> parts)" when `merged` > 1. The two differ whenever the click is outside the worst
+part. Esc follows T25-007.
+
+#### T21-045 — Interactions
+**MUST** — Hover shows the displayed cell (text, state, its interval, `merged`) and the shared
+crosshair (T27-008 cursor sync) outlines the column under it. ←/→ move the column, ↑/↓ the row,
+Home/End the row's ends, PageUp/PageDown a page of rows; Shift+←/→ extends a time brush that writes
+the selection interval for the focused row. `Shift+T` and CSV list one row per source part: `series,
+column, from, to, value, text, state, drawn`. The issue chip (T22-023) counts rows by their worst
+state (`■ 3 failing rows · ◐ 5 watch rows`) and focuses the first worst cell; `Show issues only` keeps
+the rows with a non-OK cell. Summary facts are T21-010's.
+
+#### 4.7.1 Marks and 3D form
+
+| Kind | 2D marks (#69) | 3D form | X | Y (up) | Z | 3D budget, LOD |
+|---|---|---|---|---|---|---|
+| statusHistory | M3 cells and ticks, M8 values and row labels, M9 glyphs | **Entity × time × state grid**: an M11 box per drawn cell, height = its healthRank (failing 4 units, degraded 3, watch 2, ok and categories a 0.25-unit floor tile, no data a flat hatched tile) | time (columns) | severity | row (entity) | 500 rows × 500 columns drawn; columns re-binned by T21-041 at the projected width, rows past 500 merged worst-wins in groups of ⌈rows/500⌉, with the meter `rows merged in 3D: <k> per box` |
+
+#### T21-046 — The status grid in 3D
+**MUST** — (D16, [T22-022](T22-value-categorical-and-table-panels.md).) The 3D form is the grid above:
+failures stand as the tallest boxes, lit and with glyph billboards, while OK floor tiles recede into the
+fog (T22-023). The top orthographic preset is the 2D grid (T27-011), and the morph raises each cell
+into its box (T27-012). A click on a box is T21-044's click on its cell. The state timeline's own 3D
+form is #404's; it SHOULD reuse this form.
+
+#### 4.7.2 Board spec: the status-history version
+
+The **status-history version** is the next free board spec version
+([T24](T24-geo-schematic-and-widget-panels.md) §5.0), after the state timeline's (#170), an identity
+upcast. The kind enum gains `statusHistory`; an older server refuses it with `board.vis.kind.invalid`
+("This server does not support status history panels yet"). Its `vis.options` are the state
+timeline's `mappings`, `showValues`, `rowHeight` and `perPage`, plus:
+
+| Key | Values | Default | Kinds |
+|---|---|---|---|
+| worstIs | `higher`\|`lower` | `higher` | statusHistory |
+| rowSort | `none`\|`worst`\|`name` | `none` | statusHistory |
+
+**Import (VIZ-060):** a standard status-history panel maps as the state timeline does (§4.5), plus row
+height and show values; colour by value without mappings → `worstIs: 'higher'`, noted.
+
+**Panel editor:** a `StatusHistoryOptionsField` with Mappings (the state timeline's editor), Worst is
+(Higher, Lower), Row order (Series, Worst first, Name), Show values and Row height, at the T22 §4.7.9
+quality bar.
+
+#### 4.7.3 Performance budget
+
+| Case | Target | Gate |
+|---|---|---|
+| 5 000 rows × 2 000 steps, pan and zoom | median 60 fps, p99 ≥ 45 fps on (b) (VIZ-004) | `bench:frame-gallery` (`status-history-5000x2000`) |
+| 500 × 1 440 on Canvas 2D | p50 and p95 reported | `bench:frame-interim-time-kinds` (report) |
+| `statusCells` for 500 × 1 440 at 400 px | ≤ 16 ms on the main thread | `unit:status-rebin` |
+| Morph and orbit at the 3D budget | T27-012; orbit median 60 fps on (b) | `bench:morph-3d` |
+
+#### 4.7.4 Tests
+
+| Gate | Expected |
+|---|---|
+| `unit:status-rebin` | **Overlap:** step 60 s, w [0, 360 s), plotPx 4 (d = 90 s), cells [ok, failing, ok, ok, ok, ok] → columns [failing, failing, ok, ok], merged [2, 2, 2, 2]. **Misaligned:** w [30 s, 390 s), cell 1 [60, 120) failing → col 0 [30, 120) failing; col 1 [120, 210) ok (touching, not overlapping). **Uncovered:** cells only up to 240 s, all ok, plotPx 2 → col 0 ok, col 1 no data. **Tie:** two failing parts in one column → the earlier one. **VIZ-009:** 2 000 one-minute cells with one down minute in 400 px → that column down. **Ranks:** one column holding a series-mapped `PRIMARY` (1), an unmapped 7 and an ok 0 → the unmapped 7 (`higher`), the ok 0 with `lower`; with a watch part added → watch |
+| `unit:status-grid` | **Sparse grid:** w [0, 240 s), step 60 s; A ts [0, 60, 120, 180] ok, B [0, 180] ok, C [0, 60] ok then stopped → A ok ok ok ok; B ok noData noData ok; C ok ok noData noData; `rowSort: 'worst'` orders rows by worst state, count, name |
+| `unit:autovis-table` (row 9) | `up` gridded at 100 % → statusHistory when available, else stateTimeline; {0, 1} at 40 % → stateTimeline; {0, 1, 2} without mappings → line; a histogram → heatmap |
+| `unit:board-spec-status` | The version's fixtures in TS and Go; `worstIs` `max` → `board.options.worstIs.invalid`; `rowSort` on stateTimeline → `board.json.unknownKey`; the previous version upcasts unchanged |
+| `e2e:chart-select` (status cell) | A board status history at plotPx 4 over the overlap fixture, key K: clicking column 1 at 100 s opens the Inspector with `selected` the ok part [60 s, 120 s) and `displayed` {fromMs 90 000, toMs 180 000, text `failing`, merged 2}, labelled "(worst of 2 parts)"; Enter on the focused column gives the same with `selected` at 90 s; Esc clears |
+| `golden:gallery`, `golden:interim-gallery` `status-history`, `status-history-dense` (and greyscale) | T1 = T2 = Canvas 2D; in greyscale, failing and watch differ by glyph, tick and row label |
+| `golden:3d-forms` `status-history-3d` | T1 = T2; occlusion between two poses; failing boxes tallest and lit, OK tiles fogged |
+| `e2e:morph-3d` | A status history morphs and returns (T22-022); a box click opens the same Inspector target as its cell |
+| `bench:frame-gallery`, `bench:frame-interim-time-kinds`, `bench:morph-3d` | §4.7.3 |
+
+#### 4.7.5 Implementation issues (build order)
+
+| # | Issue | Depends | Covers |
+|---|---|---|---|
+| G1 (#438) | Status history transforms: the grid, worst-wins columns, ranks, auto-vis row 9's regular step, the status-history version | #170 | VIZ-009, VIZ-065 r9; T21-040 to T21-042; `unit:status-rebin`, `unit:status-grid`, `unit:autovis-table`, `unit:board-spec-status` |
+| G2 (#439) | Status history panel on the GPU engine with the Canvas 2D fallback: cells, glyphs and ticks, Inspector target, keys, table view, issue chip, editor | G1, #69 (M3, M8, M9), #171, #415 | VIZ-003, VIZ-066, VIZ-067, VIZ-102; T21-043 to T21-045; goldens, `e2e:chart-select`, the benches |
+| G3 (#440) | The status grid in 3D and the morph | G2, #94, #420 | VIZ-031, VIZ-086; T21-046; `golden:3d-forms`, `e2e:morph-3d`, `bench:morph-3d` |
+
 ## 5. Interfaces
 
 Seam and transform types. Every field is `readonly`; the I-A ADR adopts them.
@@ -641,7 +782,7 @@ export interface RunFacts { fromMs: number; toMs: number; text: string /* the di
 // MemberFacts and MemberList come from client/src/inspector/members.ts (T25 §5).
 // The panel registers its resolver with the T25 host (registerMembers); the Inspector calls resolveMembers(panelId, runId)
 // for the complete lists when the user opens "+k more", and shows them per T25-011 (k = count − shown).
-export type HoverItem =    // #154, #161 and the status-history issue add members
+export type HoverItem =    // #154, #161 and the status history (§4.7, #166: 'statusCell') add members
   { kind: 'segment'; key: string; atMs: number; part: PartFacts; run: RunFacts;
     displayed: RunFacts; reason: 'covers' | 'reduced' };
 // HoverEvent gains item: HoverItem | null. #154 adds the 'bin' member (below).
@@ -995,13 +1136,9 @@ Part 2a-ii (#206), filed after merge:
 
 I-F2 (#209), the engine port, runs the B fixtures too.
 
-A new design issue, to be filed: **"Design: status history panel (worst-wins grid)"**. It covers VIZ-009,
-VIZ-065 (row 9 regular step), VIZ-066 and VIZ-067, depends on #150 and #164, and starts from a draft
-(not tracked). That draft carries the open items:
-
-- a status cell clicked outside its worst part;
-- a rank for series-mapped values;
-- the "regular step" note.
+The status history (#166) is §4.7, filed in the order of §4.7.5; it closes the three open items the
+earlier draft carried (a status cell clicked outside its worst part, T21-044; a rank for series-mapped
+values, T21-041; the "regular step" note, T21-042 and 05 §12).
 
 How this design relates to the other issues:
 
@@ -1017,8 +1154,8 @@ How this design relates to the other issues:
 | #206 | Bucket histograms: T21-060 to T21-069, implemented by I-G (#212) |
 
 **IDs.** Part 1 uses VIZ-086 and T21-001 to T21-011. Part 2a (#154) uses VIZ-090 and T21-012 to
-T21-016 of its range T21-012 to T21-029, #161 owns T21-030 to T21-039, and #206 owns T21-060 to
-T21-069.
+T21-016 of its range T21-012 to T21-029, #161 owns T21-030 to T21-039, #166 (the status history) uses
+T21-040 to T21-046 of T21-040 to T21-049, and #206 owns T21-060 to T21-069.
 
 ## 12. Alternatives considered
 
@@ -1047,3 +1184,4 @@ None.
 | 1.4-rc | 2026-11-25 | #208 Part 1 (I-F-a): T21-013 powers of ten as the exact `Number('1e' + e)` (`10 ** x` only for log-axis edges and the terminal rule, compared at a relative 1e−12); §10 H1c, H24 and H26 recomputed with it; §5 `histogramCoverageText(c, unit)` (the unit formats the widened width) and `summaryFacts(title, f, unit)`; `Slicer` in `slice.ts` with an optional `yieldNow`; `binEdges` takes the sorted drawable values in value units; the `groupKey` hash input; the worker batch entry's `cont` field (a chunk continuing the previous entry's series); §11 I-F in two parts (I-F-a, I-F-b). While GitHub Actions is off (owner decision, 2026-11-25), changed goldens are regenerated in a local container pinned to the CI job's versions ([T05](T05-testing-and-performance.md) `golden-update` path suspended) |
 | 1.5-rc | 2026-11-27 | #290: the histogram's `unit` comment names the panel unit ([T22-015](T22-value-categorical-and-table-panels.md#t22-015--one-stored-unit-per-panel)) in place of "#158's unit option later" |
 | 1.6-rc | 2026-11-29 | #159: §4.3's state timeline and instant histogram rows point to #404 (VIZ-031 and VIZ-086 amended by owner decision D16) |
+| 1.7-rc | 2026-11-29 | #166: §4.7 the status history: T21-040 the grid (`commonGrid`, Unknown for missing data, row order), T21-041 worst wins with ranks for series-mapped and unmapped values, T21-042 auto-vis row 9's regular step (amends T21-007), T21-043 cells, glyphs and ticks at every width, T21-044 the `statusCell` Inspector target (selected part vs displayed cell), T21-045 interactions, table rows and the issue chip, T21-046 the entity × time × state grid in 3D (D16); marks, the status-history version, editor, budget and tests; §3 rows; §11 issues G1 to G3 |
