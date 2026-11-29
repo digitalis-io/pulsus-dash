@@ -904,6 +904,8 @@ export interface components {
             rowLabels?: string[];
             /** @enum {string} */
             level?: "tag" | "none";
+            /** @enum {string} */
+            queryType?: "range" | "instant";
         };
         GeoLocation: {
             /** @enum {string} */

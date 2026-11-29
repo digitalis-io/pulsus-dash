@@ -1,0 +1,86 @@
+{
+  "title": "Instant stats",
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "Up now",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "query": {
+        "lang": "promql",
+        "text": "sum(up)"
+      },
+      "vis": {
+        "kind": "stat",
+        "options": {
+          "queryType": "instant"
+        }
+      }
+    },
+    {
+      "id": "p-2",
+      "title": "Up over range",
+      "grid": {
+        "x": 4,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "query": {
+        "lang": "promql",
+        "text": "sum(up)"
+      },
+      "vis": {
+        "kind": "stat",
+        "options": {
+          "queryType": "range",
+          "reducer": "mean"
+        }
+      }
+    },
+    {
+      "id": "p-3",
+      "title": "Plain",
+      "grid": {
+        "x": 8,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "query": {
+        "lang": "promql",
+        "text": "sum(up)"
+      },
+      "vis": {
+        "kind": "stat"
+      }
+    },
+    {
+      "id": "p-4",
+      "title": "Free memory",
+      "grid": {
+        "x": 0,
+        "y": 4,
+        "w": 4,
+        "h": 4
+      },
+      "query": {
+        "lang": "promql",
+        "text": "node_memory_free_bytes"
+      },
+      "vis": {
+        "kind": "stat",
+        "options": {
+          "queryType": "instant",
+          "graphMode": "sparkline",
+          "textMode": "value"
+        }
+      }
+    }
+  ],
+  "sections": []
+}

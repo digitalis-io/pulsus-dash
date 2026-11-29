@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.32-rc · 2026-11-29 |
+| **Version** | 1.33-rc · 2026-11-29 |
 | **Milestone** | M-UI1 (sanitiser, links) → M-UI3 (geomap 2D core) → M-UI5 (widgets) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0024](../adr/0024-markdown-runtime-dependencies.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0027](../adr/0027-geomap-frame-seam.md) |
 | **Source draft** | plans/153, plans/181, plans/184 (not tracked) |
@@ -1375,6 +1375,7 @@ gate whatever its number).
 | log-dedupe version | a Logs panel's `vis.options` `dedupe` ([T26](T26-log-panel.md) §5.3; rule `board.options.dedupe.invalid`) | #372 | the next free (v14 or later) |
 | log-patterns version | a Logs panel's `vis.options` `mode`, `patternBaseline` ([T26](T26-log-panel.md) §5.3; rules `board.options.<key>.invalid`) | #376 | the next free (v14 or later) |
 | refresh-zone version | the board's `refresh` (an interval or `off`) and `timeZone` (`browser` or a zone of the build, checked as clock zones; [02](../product/02-information-architecture.md) IA-020) | #294, landed | v13 |
+| stat-instant version | a stat's `vis.options.queryType` (`range`, `instant`; [T22](T22-value-categorical-and-table-panels.md) T22-020, §6.5) | #292, landed | v14 |
 
 An older server refuses a head saved at a newer version (`ErrSchemaTooNew`).
 
@@ -3247,3 +3248,4 @@ None.
 | 1.30-rc | 2026-11-29 | #227: §4.9 and §11 point dedupe and context lines at [T26](T26-log-panel.md) part L2; §5.0 adds the log-dedupe version |
 | 1.31-rc | 2026-11-29 | #225: §4.9 and §11 point patterns with the NEW badge at [T26](T26-log-panel.md) part L3; §5.0 adds the log-patterns version |
 | 1.32-rc | 2026-11-29 | #228: §4.9 and §11 point the 10⁶-line fling at [T26](T26-log-panel.md) part L4 |
+| 1.33-rc | 2026-11-29 | #292: §5.0 the stat-instant version (`queryType`, [T22](T22-value-categorical-and-table-panels.md) §6.5) landed as v14 |
