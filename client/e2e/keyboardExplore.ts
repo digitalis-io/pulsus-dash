@@ -3,8 +3,8 @@
  * editor's Run keys and Escape, the crosshair, the rate chip, the table's sort buttons, rows and
  * region, the vis options and the metric picker — and with a query the server refuses (plan #112);
  * and L33 (plan #66 Part C §5.3): Explore › Logs with the stub's stream — the editor, Run, the
- * volume's crosshair, the order options, Wrap lines and the `Log lines` region. Run inside the one
- * keyboard test, so the final coverage check covers them.
+ * volume's crosshair, the order options, Wrap lines, Filter lines (#288) and the `Log lines`
+ * region. Run inside the one keyboard test, so the final coverage check covers them.
  */
 import { expect, test } from '@playwright/test';
 import { EXPLORE_RESULT, LOGS_RESULT } from './helpers.ts';
@@ -149,6 +149,20 @@ export async function exploreLoops(s: Script): Promise<void> {
     await expect.poll(() => s.search()['wrap']).toBe('on');
     await press('Space');
     await expect.poll(() => s.search()['wrap']).toBeUndefined();
+
+    // Filter lines (#288): typing narrows the loaded lines; the clear button returns focus to the
+    // field; Escape clears it too.
+    const filtered = page.locator('[data-log-filtered] [data-log-row]');
+    await s.on('searchbox "Filter lines"', 'End');
+    await h.type('line 1');
+    await expect(filtered).toHaveCount(11);
+    await s.on('button "Clear filter"');
+    await expect(filtered).toHaveCount(0);
+    await expect(page.getByRole('searchbox', { name: 'Filter lines' })).toBeFocused();
+    await h.type('line 29');
+    await expect(filtered).toHaveCount(1);
+    await press('Escape');
+    await expect(filtered).toHaveCount(0);
 
     // The second `Log lines` region: the card's section is the first, the scroller the second.
     await s.focus('region "Log lines" #2');
