@@ -1,0 +1,376 @@
+# T27 — Time-series style, axes and overlays
+
+| | |
+|---|---|
+| **Status** | Review |
+| **Version** | 1.0-rc · 2026-11-29 |
+| **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
+| **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md) |
+| **Source draft** | plans (not tracked) |
+
+## 1. Context & problem
+
+Line panels draw one look today: one stroke width with the ADR-0036 gradient under 1–4 series. There
+is no fill choice, no stacking, no points, width, dash or interpolation, no null handling, no log or
+symlog axis, no soft or hard limits, no second axis, threshold lines only, and no time regions or
+board cursor sync. Common dashboard shapes (stacked area, 100 % stacked, bars over time, step lines,
+latency on log) cannot be built, and imported time-series panels lose their look (VIZ-010, VIZ-011
+of [05](../product/05-visualisation-catalogue.md) §1).
+
+This design adds the style, axis and overlay options of the time kinds. Each is drawn by the GPU
+engine first (T1 WebGPU, T2 WebGL2) with Canvas 2D as the fallback, has a 3D form reached by the #94
+morph (owner decision D16, 2026-11-29), and makes problems stand out. This design owns the style and
+axis properties; T28 (#158, field configuration) matches them to series.
+
+## 2. Goals / non-goals
+
+**Goals.** The style keys of `line` and `bars`, `vis.axes`, threshold display, time regions and board
+cursor sync (§6); problem emphasis; one picture on three renderers; the 3D form and morph of each
+style and overlay (§4.3); the editor (§4.4); import (§4.5).
+
+**Non-goals.** Field matching, units per field, value mappings, links (T28). Stacked lanes (VIZ-017,
+M-UI2) and more than two Y axes per side. Baseline ghost, anomaly band, forecast, exemplars (their own
+issues; T27-008 binds them to axes when they land). The 3D forms of stat, bar chart, pie, gauge,
+histogram and the state kinds (#404). Fill between two series.
+
+## 3. Satisfies
+
+| Requirement | Satisfied by (§) | Verification (T05 gate) |
+|---|---|---|
+| VIZ-010 | T27-001 to T27-005, §6 (overrides with T28) | `unit:style-geometry`, `unit:board-spec-style`, `golden:engine-style`, `golden:tier-parity`, `golden:interim-gallery` |
+| VIZ-011, VIZ-022 | T27-007, T27-008 | `unit:overlays`, `e2e:board-cursor-sync`, `golden:engine-overlay` |
+| VIZ-013, VIZ-014, VIZ-019 | T27-006 (two Y axes, log/symlog, limits) | `unit:axis-scales`, `golden:engine-style` |
+| VIZ-005 | T27-002, T27-006 (disclosed exclusions) | `unit:style-geometry`, `unit:axis-scales` |
+| VIZ-145, VIZ-067 | T27-009 | `golden:engine-breach`, `golden:greyscale` |
+| VIZ-146 | T27-010 | `golden:tier-parity`, `golden:engine-style`, `golden:interim-gallery` |
+| VIZ-147, VIZ-031, VIZ-085 | T27-011, T27-012, §4.3 | `golden:3d-style-forms`, `golden:3d-occlusion`, `bench:morph-3d`, `replay:3d-linked-2d` |
+| VIZ-148 | T27-008 | `e2e:board-cursor-sync` |
+| VIZ-149 | §4.4 | `e2e:panel-style-editor`, `golden:panel-style-editor` |
+| PRF-001 | §7 | `bench:frame-line-1e8`, `bench:frame-style-stack` |
+
+## 4. Design
+
+### 4.1 Design rules
+
+#### T27-001 — Draw styles
+**MUST** — `drawStyle` `line` strokes the series (M1); `bars` draws one M3 bar per sample, `barWidth`
+(0.1–1, default 0.8) of the step, aligned `before`, `centre` (default) or `after` the sample time, from
+the axis floor (0, or the axis minimum when 0 is outside it); `points` draws M4 circles only. `lineWidth`
+is 0–10 CSS px in 0.5 steps (default the `chart-line` token); 0 draws no stroke. `lineStyle` `solid`,
+`dash` (`dash: [on, off]`, each 1–64 CSS px, default [8, 4]) or `dot` (round caps, gap 2 × width + 1),
+in screen space, the pattern continuous across columns. `showPoints` `auto` draws points only when the
+drawn mean sample spacing is ≥ 3 × `pointSize` + 4 CSS px; `always` draws them at every sample that is
+not decimated away (a decimated column draws its first, last, min and max); `pointSize` 1–40 (default 5).
+
+#### T27-002 — Interpolation and missing data
+**MUST** — `interpolation` `linear` joins samples straight; `stepBefore` holds the next value from the
+previous sample; `stepAfter` holds each value to the next sample; `smooth` is monotone cubic
+(Fritsch–Carlson) over finite samples and never overshoots a local extreme. Interpolation applies to the
+joins between drawn columns; a decimated column keeps its min/max capsule (T02-015), so the coverage is
+still lossless. `smooth` with spacing < 4 CSS px joins linearly (the curve is within 0.5 px there).
+`nulls` `gap` (default) keeps ADR-0036 decision 3. `connect` bridges a NaN run whose time span is
+< `connectBelowMs` (absent = always). `zero` draws a NaN as 0 and the tooltip shows "no value".
+`gapAboveMs` breaks a join between two finite samples further apart than it, as a NaN would.
+
+#### T27-003 — Fill and gradients
+**MUST** — `fillOpacity` 0–100 (absent = `auto`: the ADR-0036 picture, unchanged). With a value, every
+shown series is filled (no 1–4 cap, no selection cut-off; under a selection unmatched fills dim with
+their line). `gradientMode`: `none` flat at the opacity; `opacity` from the opacity at the plot top to
+0 at the floor; `hue` the series hue at the opacity, shifted ±12° in OKLCH from floor to top; `scheme`
+the field colour scheme (T28) or, with thresholds, each band of the line and fill in its step's state
+colour. The fill follows the ADR-0036 gap and piecewise edge rules on every renderer. Forced colours or
+reduced transparency set every fill to none (ADR-0036 decision 5).
+
+#### T27-004 — Stacking
+**MUST** — `stack` `none` (default on line), `normal` (default on bars) or `percent`; `stackGroup`
+(1–40 chars, default `A`) partitions the stacked series. Stacks build in f64 on the CPU (L2), in legend
+order per group and axis, on the union of the group's sample times: a series without a sample at a time
+adds 0 there, while its own band shows its gap. `percent` divides each value by the group's sum of
+absolute values at that time (sum 0 → every share 0) and the axis shows 0–100 %. Negative values stack
+downward from 0 in their own pile. Tooltips, the table view and the CSV show the raw value, plus
+"stacked total" for the group. A stacked series' fill runs from its base to its top.
+
+#### T27-005 — Negative-Y
+**MUST** — `transform: 'negativeY'` draws −v; tooltips, the legend's Last, the table view and the CSV
+show v. Used with stacking it builds the mirrored in/out picture (rx above, tx below).
+
+#### T27-006 — Axes
+**MUST** — A panel has the default Y axis `left` and an optional `right` axis (`vis.axes`). A series
+binds by its `axisPlacement` (T28 overrides; default `left`); `hidden` draws the series on the left
+scale with no tick band. Each axis has `scale` `linear`, `log` (base 2 or 10) or `symlog` (base 10,
+`linearThreshold` c > 0, default 1: sign(v)·log₁₀(1 + |v|/c)), `softMin`/`softMax` (widen the auto
+domain only), `min`/`max` (fixed: values outside draw clipped at the edge with the T22 note "K values
+outside the fixed range"), a `label` (≤ 64 chars) and `decimals` (0–10 on tick labels). A log axis
+omits values ≤ 0, and the coverage meter reads "N ≤ 0 not shown". The camera pin (#93) wins for the
+session; double-click on a band restores the stored limits. With two axes each takes its first series'
+colour and the legend shows the ownership glyph (VIZ-019). Auto-configuration (VIZ-014) adds `right`
+when the T28 units of two series are incompatible and no axis is stored; it sets log when the drawn
+range spans more than 3 decades and the axis is not stored.
+
+#### T27-007 — Thresholds and time regions
+**MUST** — `vis.thresholds.display` `lines` (default, today's dashed lines), `areas`, `linesAndAreas` or
+`off`. Steps sorted ascending; with `above`, step i fills [vᵢ, vᵢ₊₁) in its state colour at
+`opacity.threshold-area` and the last step to the plot top; with `below`, step i fills (vᵢ₋₁, vᵢ] and the
+first step to the plot bottom. Areas draw behind the series, clipped to the plot, on the left axis, or on
+the bucket axis of a heatmap. A time region (`vis.overlays.timeRegions`, ≤ 8) repeats on its weekdays
+from `from` to `to` (HH:MM, `to` < `from` crosses midnight) in the board's time zone, DST-correct (a local
+time that does not exist starts at the next valid minute), drawn behind the marks in the `region` token
+with its label in the event band. A ranged event (`endMs` ≠ null, ADR-0023) draws a band from `atMs` to
+`endMs` in its kind's colour at `opacity.threshold-area`.
+
+#### T27-008 — Overlays declare their axis; cursor sync
+**MUST** — Every threshold, region, event and future overlay names its axis (thresholds `left`, regions
+and events the time axis) and moves only with it (T02-010). Board `cursorSync`: `crosshair` (default)
+draws the hovered time as the crosshair on every other visible time panel of the board in the same
+animation frame; `tooltip` also opens their tooltips; `off` draws none. The hovered time lives in a board
+page store, cleared on pointer leave, Esc and route change; a panel whose window excludes the time draws
+none. Heatmap, line, bars, the state kinds and the 3D views (a plane, VIZ-085) all take it.
+
+#### T27-009 — Problems stand out
+**MUST** — With thresholds, every sample beyond the first step (by direction) is a **breach**. In 2D:
+(a) breached spans of the line and fill take the step's state colour and are 0.5 px wider; (b) a breach
+ribbon, 3 px under the plot on the time axis, marks each breached interval in its worst state colour
+with the state hatch (T02-003), and its first instant carries the state glyph; (c) a **problem series**
+(any breach in the window, or a band outlier, T02-017; later an anomaly score, Epic #9) draws above the
+other series and leads the legend's sort ties. In 3D: breach planes stay at full alpha, problem lanes are
+lifted and lit while the others recede in depth fog (VL-024, VIZ-085), and the ribbon lies on the
+floor's front edge. `display: 'off'` turns (a) and (b) off; the legend glyph stays.
+
+#### T27-010 — One picture on three renderers
+**MUST** — Every style, axis and overlay is drawn by the GPU engine on T1 and T2 and by Canvas 2D, from
+the same resolved `LineStyle` and shared geometry fixtures (`engine/fixtures/style-*.json`: joins, step
+corners, smooth control points, stack bases, region intervals). T1 and T2 agree within the
+`golden:tier-parity` threshold; Canvas 2D agrees with the engine within ±1 device px on every fixture
+vertex. A renderer that cannot draw a resolved style is a defect, never a silent fallback. Interpolation
+and stacking are computed once in TS (`vis/style.ts`) for Canvas 2D and in Rust (`dash-scene::style`)
+for the engine, on the same fixtures.
+
+#### T27-011 — Every style has a 3D form
+**MUST** — The 3D form never changes x or y: it adds z and a camera (§4.3). At the front orthographic
+pose (yaw 0, pitch 0) it is pixel-equal to the 2D picture within the `golden:tier-parity` threshold, so
+the morph is continuous. Every mark is depth-tested world geometry (VIZ-086).
+
+#### T27-012 — The morph
+**MUST** — `T` or the 3D button morphs in over `motion.morph-3d` (300 ms, `motion.easing-smooth`): the
+camera moves from the front orthographic pose to the default pose (perspective, yaw −30°, pitch 20°)
+while z = lane × spacing × p grows with progress p; overlay planes fade in over p ∈ [0.5, 1]; DOM axis
+labels hand over to billboards at p = 1. Morph-out is the reverse. `T` or Esc during a morph reverses
+from the current p. Data arriving during a morph is applied with the crossfade after it. Reduced motion:
+an instant cut both ways. The view (2D or 3D, the pose) is panel view state in the URL (#94). Canvas 2D
+draws no 3D: the button is disabled with "3D needs the GPU engine".
+
+### 4.2 Pipeline
+
+On the main thread, `resolveStyles` turns the options and the T28 overrides into one `LineStyle` per
+series key; the line `VisSpec` carries them with the axes, thresholds, regions and `breach` (§5). The
+engine builds the geometry in `dash-scene::style` (T1 compute decimation, T2 the CPU pool, the same
+passes); Canvas 2D uses `vis/style.ts`. Region intervals are resolved to absolute ms by the app
+(`vis/regions.ts`, `Intl` zone rules), so no engine needs zone data.
+
+### 4.3 3D forms (engine T1 and T2)
+
+| 2D style | 3D form (z = ) | Marks |
+|---|---|---|
+| line, ≥ 2 series | one lane per series in legend order: the fleet line stack (VIZ-085) | M1 line strips per lane |
+| line, 1 series | comparison layers: now, −1d, −7d (the panel query at those offsets, T07 offset), front to back; while they load or if they fail, the one lane as a value-extruded ribbon of one lane's depth, with a notice | M1, M2 |
+| fill / gradient | a ribbon per lane from the floor (or stack base) to the line, the gradient vertical | M2 strip in world space |
+| stack normal / percent | depth layers: each layer keeps its 2D base and top and moves to its own z; the group total is a `text-muted` dashed line on the front lane | M2, M1 |
+| bars (draw style or kind) | an M11 box per sample at its lane, its 2D base and height | M11 |
+| points | M4 sprites at (t, v, lane) | M4 |
+| interpolation, nulls, dash, width, negative-Y | the same 2D curve per lane; width and dash in screen space | M1 |
+| log / symlog / soft / hard limits | the axis cube's Y scale and range (VIZ-078) | M8 ticks |
+| two Y axes | left-axis lanes in front, right-axis lanes behind a one-lane gap; the right scale on the cube's right wall in its axis colour | M8 |
+| threshold lines / areas | translucent planes spanning x and z / slabs between planes | M2 |
+| time regions, ranged events | vertical slabs over the x interval, the full y and z | M2 |
+| event markers, cursor | vertical planes through all lanes | M1, M2 |
+| heatmap | the latency surface (VIZ-079) | M11 height field |
+
+### 4.4 Panel editor: the Style section (line and bars)
+
+A collapsible section after Unit, dense (24 px rows, 6 px control radius, 8 px card), from theme tokens
+in both themes. **Shape presets** (one row of chips: Line, Area, Stacked, 100 %, Bars, Points, Step) set
+several keys at once; editing any key after a preset deselects the chip. Groups, each with a "Reset" and a
+dot on non-default values:
+
+| Group | Controls |
+|---|---|
+| Graph | Draw style segmented (Line, Bars, Points) |
+| Line | Interpolation segmented with glyphs; Width stepper; Style select (Solid, Dash with on/off, Dot) |
+| Fill | Opacity slider + number (blank = Auto); Gradient select |
+| Stack | segmented (None, Normal, 100 %); Group field |
+| Points | segmented (Auto, Always, Never); Size stepper |
+| Missing data | Gaps / Connect / Connect below [duration] / Zero; Break above [duration] |
+| Axes | per axis: Scale (Linear, Log 2/10, Symlog + threshold), Soft min/max, Min/max, Placement, Label, Decimals |
+| Thresholds | Show as (Lines, Areas, Lines and areas, Off) |
+| Regions | list of ≤ 8 (label, days, from, to) |
+
+Segmented controls are ARIA radio groups (arrows move, Space selects); every field is in tab order with a
+visible focus ring; invalid values show the T22 field message under the field and are not applied; the
+preview redraws in the next frame (number typing debounced 150 ms). Board settings gain Cursor sync.
+
+### 4.5 Import (VIZ-010, with T28, #158)
+
+The standard time-series keys map by name: draw style, interpolation, line width and style, fill
+opacity, gradient mode, show points, point size, bar alignment and width factor, stacking mode and
+group, and the negative-Y transform go to the same-named `vis.options` keys; span nulls (never, always,
+a duration) to `nulls` gap, connect, or connect with `connectBelowMs`; insert nulls to `gapAboveMs`;
+scale distribution, soft and hard limits, placement and label to `vis.axes.<side>` (per-field limits
+merged per axis, T28); thresholds style to `display` (dashed and solid both `lines`); time regions to
+`timeRegions`; the shared crosshair or tooltip to board `cursorSync`. A `scheme` gradient without a
+scheme imports as `opacity`, noted in the report.
+
+## 5. Interfaces
+
+```ts
+// client/src/engine/api.ts (the seam; the I-1 ADR amends ADR-0014 §3)
+export interface LineStyle {
+  readonly draw: 'line' | 'bars' | 'points';
+  readonly interpolation: 'linear' | 'smooth' | 'stepBefore' | 'stepAfter';
+  readonly width: number;                                  // CSS px, 0–10
+  readonly dash: readonly [number, number] | 'dot' | null; // null = solid
+  readonly fill: 'auto' | null | { readonly opacity: number; readonly gradient: 'none' | 'opacity' | 'hue' | 'scheme' };
+  readonly points: 'auto' | 'always' | 'never';
+  readonly pointSize: number;
+  readonly nulls: { readonly mode: 'gap' | 'zero' } | { readonly mode: 'connect'; readonly belowMs: number | null };
+  readonly gapAboveMs: number | null;
+  readonly negateY: boolean;
+  readonly stack: { readonly mode: 'normal' | 'percent'; readonly group: string } | null;
+  readonly bar: { readonly width: number; readonly align: 'before' | 'centre' | 'after' };
+  readonly axis: 'left' | 'right' | 'hidden';
+}
+export type AxisScale = { readonly kind: 'linear' } | { readonly kind: 'log'; readonly base: 2 | 10 }
+  | { readonly kind: 'symlog'; readonly linearThreshold: number };
+export interface AxisSpec {
+  readonly side: 'left' | 'right';
+  readonly scale: AxisScale;
+  readonly softMin: number | null; readonly softMax: number | null;
+  readonly min: number | null; readonly max: number | null;
+  readonly label: string; readonly decimals: number | null;
+}
+export interface RegionBand { readonly id: string; readonly label: string; readonly fromMs: number; readonly toMs: number }
+// The line VisSpec gains (all optional; absent = today's picture):
+//   style?: LineStyle; seriesStyle?: Readonly<Record<string, LineStyle>>; axes?: readonly AxisSpec[];
+//   thresholdDisplay?: 'lines' | 'areas' | 'linesAndAreas' | 'off'; thresholdDirection?: 'above' | 'below';
+//   regions?: readonly RegionBand[]; breach?: boolean;
+// bars and heatmap gain thresholdDisplay, thresholdDirection, regions; bars gains style.
+// ChartFrame gains setCursor(tMs: number | null): void (I-5, board cursor sync, no event back)
+// and setView(view: '2d' | '3d', motion: 'morph' | 'cut'): void (I-6 with #94, T27-012).
+```
+
+```ts
+// client/src/vis/style.ts (main thread; mirrored by dash-scene::style)
+export function resolveStyles(kind: 'line' | 'bars', options: VisOptions, overrides: ReadonlyMap<string, Partial<LineStyle>>, keys: readonly string[]): ReadonlyMap<string, LineStyle>;
+export function stackSeries(series: readonly SeriesFrame[], styles: ReadonlyMap<string, LineStyle>): StackedFrame;
+export function joinPath(cols: ColumnPoints, s: LineStyle): Float64Array;   // x,y pairs in plot px
+// client/src/vis/regions.ts
+export function regionBands(regions: readonly TimeRegion[], window: TimeWindow, zone: string): readonly RegionBand[];
+```
+
+## 6. Data & storage
+
+Board spec, the **style version** (the next free one, [T24](T24-geo-schematic-and-widget-panels.md)
+§5.0; v16 at the time of writing). Each implementation issue that adds keys takes the next free
+version, with the identity upcast ([T11-016](T11-postgres-schema.md#t11-016--document-upcasters-are-golden-tested))
+and a `vN-….json` fixture; an older server refuses the new keys with `board.json.unknownKey`, shown as
+"This server does not support these style options yet". The editor stores only non-defaults.
+
+| `vis.options` key | Values | Default | Kinds |
+|---|---|---|---|
+| drawStyle | `line` \| `bars` \| `points` | `line` | line |
+| lineInterpolation | `linear` \| `smooth` \| `stepBefore` \| `stepAfter` | `linear` | line |
+| lineWidth | 0–10, multiple of 0.5 | `chart-line` | line |
+| lineStyle, dash | `solid` \| `dash` \| `dot`; [on, off] integers 1–64 (only with `dash`) | `solid`; [8, 4] | line |
+| fillOpacity | integer 0–100 | absent (auto) | line, bars |
+| gradientMode | `none` \| `opacity` \| `hue` \| `scheme` (only with fillOpacity) | `none` | line, bars |
+| stack, stackGroup | `none` \| `normal` \| `percent`; 1–40 chars `^[A-Za-z0-9 _-]+$` | line `none`, bars `normal`; `A` | line, bars |
+| showPoints, pointSize | `auto` \| `always` \| `never`; integer 1–40 | `auto`; 5 | line |
+| nulls, connectBelowMs | `gap` \| `connect` \| `zero`; integer ms ≥ 1 (only with `connect`) | `gap` | line |
+| gapAboveMs | integer ms ≥ 1 | absent | line |
+| transform | `none` \| `negativeY` | `none` | line, bars |
+| barWidth, barAlignment | 0.1–1; `before` \| `centre` \| `after` | 0.8; `centre` | line (bars draw style), bars |
+
+`vis.axes` (line, bars, heatmap's value axis: `scale` only): `{ left?: Axis, right?: Axis }`, `Axis` =
+`{ scale?: {kind:'linear'} | {kind:'log', base: 2|10} | {kind:'symlog', linearThreshold: number}, softMin?,
+softMax?, min?, max?, label?, decimals?, placement?: 'auto'|'hidden' }`. Numbers finite, |v| ≤ 1e15;
+`min` < `max`, `softMin` < `softMax`; on log, every set limit > 0 (`board.axes.<key>.invalid`).
+`vis.thresholds.display` as T27-007 (`board.thresholds.display.invalid`). `vis.overlays.timeRegions`:
+≤ 8 of `{ id ^[a-z0-9-]{1,40}$ unique, label ≤ 64, days ⊆ mon…sun non-empty unique, from, to HH:MM, from ≠ to }`
+(`board.overlays.timeRegions.invalid`). Board root `cursorSync`: `crosshair` \| `tooltip` \| `off`.
+Go `internal/spec` and TS `boards/spec.ts` share the fixtures; `keepOptions` keeps the line/bars keys
+both allow on a kind change.
+
+## 7. Performance budget
+
+| Scenario | Renderer | Budget | Gate |
+|---|---|---|---|
+| 1 000 series × 100k, any 2D style (smooth, dash, points auto) | T1 | p50 frame ≤ 16.7 ms, style passes ≤ +10 % over plain | `bench:frame-line-1e8` |
+| 200 series stacked percent × 10k, 2 groups | T1, T2 | stack build ≤ 8 ms (worker), pan p50 ≤ 16.7 ms | `bench:frame-style-stack` |
+| 8 threshold areas + 8 regions + 64 ranged events | T1, T2 | ≤ 2 extra draws, ≤ 0.5 ms | `bench:frame-style-stack` |
+| Cursor sync over 24 panels | all | every crosshair in the same frame, ≤ 2 ms main thread | `e2e:board-cursor-sync` |
+| Morph in/out, 2 000 lanes | T1 | ≤ 300 ms, ≥ 55 fps p50, no upload during the morph | `bench:morph-3d` |
+| 3D fleet stack / depth layers, 2 000 lanes / 200 layers | T1 | 60 fps median (PRF-046) | `bench:frame-gallery` |
+| 50 series × 10k, any style | Canvas 2D | p95 draw ≤ 16 ms (report only) | `bench:frame-interim-line` |
+
+## 8. Security, tenancy & RBAC
+
+Options are validated data (ADR-0014 §3); labels are canvas text (T02-019). Comparison layers run the
+panel's query under the same tenant and scopes as the panel. No new endpoint.
+
+## 9. Failure modes & degradation
+
+A failed comparison layer leaves the other lanes and a notice naming the offset. A device loss in 3D
+follows T03 recovery and returns to 2D on Canvas 2D with the existing banner. A log axis with every value
+≤ 0 draws an empty plot with the meter note. An older client refuses newer keys (`board.json.unknownKey`)
+and the panel keeps its last good spec.
+
+## 10. Testing
+
+| Id | File (gate) | Assertion |
+|---|---|---|
+| S1 | `vis/style.test.ts` (`unit:style-geometry`) | Fixture 0,10,0,10 at 1 min: `stepAfter` vertices (0,10)(1,10)(1,0)…; `stepBefore` mirrored; smooth max = 10 exactly; `connectBelowMs` 60 000 bridges a 30 s NaN run, not 90 s; `zero` draws 0; `gapAboveMs` 120 000 breaks a 3 min join |
+| S2 | same | Stacks: groups A and B independent; a missing sample adds 0; percent of 1,3 → 25 %, 75 %; sum 0 → 0; negatives pile down; tooltip shows raw v and the total |
+| S3 | same | negativeY draws −5, tooltip 5; points `auto` on at 40 px spacing, off at 10 px; dash [8,4] continuous across a column boundary |
+| S4 | `vis/axes.test.ts` (`unit:axis-scales`) | log10 omits 0 and −1 with "2 ≤ 0 not shown"; symlog(c=1) of 9 = 1, of −9 = −1; softMax 100 over max 40 → top ≥ 100; min/max clip with "3 values outside the fixed range"; a #93 pin wins |
+| S5 | `vis/regions.test.ts` (`unit:overlays`) | Mon–Fri 09:00–17:00 Europe/London across 2026-10-25 starts at local 09:00 both weeks; 22:00–06:00 crosses midnight; threshold areas `above` steps 10, 20 → [10,20) watch, [20,top) failing; `below` → [bottom,10], (10,20] |
+| S6 | `boards/spec.test.ts` + Go (`unit:board-spec-style`) | `vN-style.json` round-trips with one hash in TS and Go; each invalid row of §6 gives its key and pointer; `vis.options.bevel` → `unknownKey`; the previous version upcasts unchanged |
+| S7 | `dash-scene` tests (`unit:engine-fixtures`) | Rust geometry equals `style-*.json` vertex for vertex (T27-010) |
+| S8 | `golden:engine-style`, `golden:tier-parity`, `golden:interim-gallery` | Gallery pages `line-styles`, `line-stacked`, `line-percent`, `line-bars`, `line-log`, `line-two-axes` on T1, T2 and Canvas 2D, both themes; T1 = T2 within threshold; Canvas 2D within ±1 px on fixture vertices |
+| S9 | `golden:engine-breach`, `golden:greyscale` | Steps 80 watch, 95 failing: spans recoloured, hatched ribbon with glyphs, problem series on top, distinct in greyscale |
+| S10 | `e2e:board-cursor-sync` | Hover panel 1 of 4 (line, bars, heatmap, stateTimeline): crosshairs in the other three in the next frame; `tooltip` opens them; `off` none; pointer leave clears |
+| S11 | `golden:3d-style-forms`, `golden:3d-occlusion` | Front orthographic pose equals 2D within threshold for every S8 page; default pose of each §4.3 row matches its golden; a front lane occludes a back one, not after orbiting 180° |
+| S12 | `bench:morph-3d`, `e2e:morph-3d` | 2 000 lanes morph ≤ 300 ms ≥ 55 fps; reduced motion cuts in one frame; `T` mid-morph reverses; the URL reopens in 3D; Canvas 2D shows the disabled button |
+| S13 | `e2e:panel-style-editor`, `golden:panel-style-editor` | Keyboard only: Stacked preset, 100 %, Log 10, Areas; preview = saved spec; editor goldens in both themes |
+
+## 11. Rollout
+
+Filed with this design, in build order. Each issue ships its gallery pages, its fixtures and the docs page
+`docs/client/charts.md` § "Style and overlays".
+
+| # | Issue | Depends | IDs | Tests |
+|---|---|---|---|---|
+| I-1 (#405) | Line fill and stacking on every renderer: fillOpacity, gradient, stack normal/percent, groups | #69 for bars on the engine | VIZ-010, VIZ-146 | S2, S6, S7, S8 (stacked, percent) |
+| I-2 (#406) | Line draw styles: width, dash, dot, points, bars draw style, negative-Y | I-1 | VIZ-010, VIZ-146 | S3, S6, S8 |
+| I-3 (#407) | Interpolation and missing data: step, smooth, connect, zero, break above | I-1 | VIZ-010, VIZ-005 | S1, S7, S8 |
+| I-4 (#408) | Axes: log/symlog, soft and hard limits, right axis, label, decimals | I-1 | VIZ-013, VIZ-014, VIZ-019 | S4, S6, S8 |
+| I-5 (#409) | Threshold areas, breach emphasis, time regions, ranged events, cursor sync | I-1 | VIZ-011, VIZ-022, VIZ-145, VIZ-148 | S5, S9, S10 |
+| I-6 (#410) | 3D forms and the morph for every style and overlay | #94, I-1–I-5 | VIZ-147, VIZ-085, VIZ-086 | S11, S12 |
+| I-7 (#411) | Panel editor Style section and import of the style keys | I-1 (grows with each) | VIZ-149, VIZ-010 | S13 |
+
+#404 designs the 3D forms of the other metrics kinds under amended VIZ-031.
+
+## 12. Alternatives considered
+
+Rejected: a separate `vis.style` object (the kind-keyed `vis.options` already has validation, kind change
+and editor plumbing); overrides here (one matcher model in T28 serves every kind); 3D that restacks from
+the floor (T27-011 keeps the front pose equal to 2D); Canvas 2D first (ADR-0031, D16).
+
+## 13. Open questions
+
+None. Conventional choices taken: cursor sync defaults to `crosshair`; `fillOpacity` absent keeps the
+ADR-0036 picture; single-series 3D uses −1d and −7d layers.
+
+## 14. Change log
+
+| Version | Date | Change |
+|---|---|---|
+| 1.0-rc | 2026-11-29 | #159: first version |

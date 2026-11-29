@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.18-rc · 2026-11-29 |
+| **Version** | 1.19-rc · 2026-11-29 |
 | **Milestone** | M-UI1 (stat delta), M-UI2 (bar chart), M-UI5 (pie, stat grid, table, bar gauge) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0028](../adr/0028-chart-seam-bar-chart.md) (the I1 seam, #173 Part 2), [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md) (the bar chart's keys and brush, #173 Part 3a) |
 | **Source draft** | plans/151/plan.md (not tracked) |
@@ -14,16 +14,16 @@
 stat, but no technical design exists for these kinds. This document covers bar chart, pie and stat
 (#151). Grouped and stacked bars follow in #167, gauge and bullet in #165, table and bar gauge in
 #155 (§4.7), and the category matrix, 3D columns and Segments in #157 (§4.6). From #155, every metrics
-kind renders on the GPU engine and has a true 3D form with a morph (owner decision 2026-11-29,
-T22-021 to T22-023).
+kind renders on the GPU engine and morphs between 2D and 3D (owner decision D16, VIZ-031 as amended;
+T22-021 to T22-023; the other kinds of §4.2 in #404).
 
 ## 2. Goals / non-goals
 
 **Goals.** The TS panel component reduces, sorts, caps and evaluates thresholds. The engine
 draws the resulting `categories` or `stats` frames in data order. Every mark carries its labels, series
 key, baseline and anomaly score, and the table view, CSV and summary facts use all marks before the cap.
-The 3D forms of the bar chart and pie (#167) and of the stat (#165) follow VIZ-031 as amended
-(T22-022); the category matrix's 3D columns are #157's.
+The 3D forms of the bar chart, pie and stat are #404's (§4.2); the category matrix's 3D columns are
+#157's.
 
 **Coordination:**
 - New IDs come from VIZ-095–099. This design follows #150, which adds VIZ-086.
@@ -61,7 +61,7 @@ The 3D forms of the bar chart and pie (#167) and of the stat (#165) follow VIZ-0
 | [VIZ-043](../product/05-visualisation-catalogue.md#viz-043--gpu-text-grid-above-10k-rows) | T22-027 (#155) | `e2e:table-grid`, `bench:table-grid-1e6` |
 | [VIZ-101](../product/05-visualisation-catalogue.md#viz-101--bar-gauge-modes-and-headroom) | T22-028 to T22-030 (#155) | `unit:bargauge-plan`, `e2e:bargauge-panel` |
 | [VIZ-102](../product/05-visualisation-catalogue.md#viz-102--problems-stand-out) | T22-023 (#155; every later T22 kind and T21's status history) | `unit:issue-chip`, `e2e:bargauge-panel`, `golden:3d-forms` |
-| [VIZ-001](../product/05-visualisation-catalogue.md#viz-001--gpu-rendering-by-one-shared-engine), [VIZ-031](../product/05-visualisation-catalogue.md#viz-031--3d-only-when-it-encodes-a-dimension), [VIZ-086](../product/05-visualisation-catalogue.md#viz-086--true-3d-only) (amended 2026-11-29) | T22-021, T22-022, §4.7.7 (#155) | `golden:gallery`, `golden:3d-forms`, `e2e:morph-3d`, `bench:frame-morph-3d` |
+| [VIZ-001](../product/05-visualisation-catalogue.md#viz-001--gpu-rendering-by-one-shared-engine), [VIZ-031](../product/05-visualisation-catalogue.md#viz-031--3d-only-when-it-encodes-a-dimension), [VIZ-086](../product/05-visualisation-catalogue.md#viz-086--true-3d-only) (D16) | T22-021, T22-022, §4.7.7 (#155) | `golden:gallery`, `golden:3d-forms`, `e2e:morph-3d`, `bench:morph-3d` |
 | [VL-012](../product/08-visual-language.md#vl-012--numbers-for-humans), [VIZ-057](../product/05-visualisation-catalogue.md#viz-057--field-configuration-parity) (the units subset of Table 5-10) | T22-015, T22-016, T22-017, §6.2 (#290) | `unit:unit-catalogue`, `unit:panel-units`, `unit:unit-picker`, `unit:board-spec-units`, `unit:number-format`, `e2e:board-units` |
 
 New gates are defined in §10. Each issue adds its gates to [T05](T05-testing-and-performance.md) §7.1.
@@ -84,9 +84,9 @@ All three accept PromQL instant/range and LogQL metric results; stat also takes 
 
 | Kind | Marks (T02 §4.2) | 3D (VIZ-031, VIZ-086) |
 |---|---|---|
-| barchart | M3, M8, M1 thresholds | 3D columns (#167, T22-022) |
-| pie / donut | M5 wedges, M8 | Never a 3D pie (VIZ-038): its 3D form is its bar chart's |
-| stat tiles | M8, M1 sparkline, M3 fill | Extruded tiles in an entity grid (#165, T22-022) |
+| barchart | M3, M8, M1 thresholds | #404 (VIZ-031 amended, D16 2026-11-29; #157's matrix keeps its own) |
+| pie / donut | M5 wedges, M8 | #404: never a tilted pie (VIZ-031, VIZ-038) |
+| stat tiles | M8, M1 sparkline, M3 fill | #404 |
 
 - **Value mark:** state colour with thresholds, else the series colour (T22-004).
 - **Stat `background`:** state colour at 20 % alpha; the glyph always shows.
@@ -216,8 +216,9 @@ to 2 000 rows and in the table worker above. The table is a DOM grid up to 10 00
 the GPU text grid above (VIZ-043). The bar gauge is a GPU vis. T22-021 to T22-023 hold for every
 metrics kind from this part on: gauge and bullet (#165), grouped and stacked bars (#167) and status
 history ([T21](T21-time-and-distribution-panels.md), #166). Units, thresholds and value mappings are
-the panel's (T22-015, ADR-0022, T21-011). Per-column units, value mappings and overrides come from
-#158's field configuration, and nothing here redefines them.
+the panel's field configuration: [T28](T28-field-configuration-and-import.md) (#158) owns units,
+thresholds, overrides and value mappings (T28-001 to T28-005), which every column reads per field;
+nothing here redefines them.
 
 #### 4.7.1 Rules shared by the metrics kinds
 
@@ -232,21 +233,21 @@ joining, sorting, capping and state stay in TS (§4.1). The marks come from #69 
 and axes, M9 glyphs) and #94 (M11 boxes, the 3D camera); each kind lists its own marks.
 
 #### T22-022 — 3D form and morph
-**MUST** — (VIZ-031 as amended on 2026-11-29.) Every kind MUST have one true 3D form (T22-001), given
-in its part's 3D table; 2D is the default (VIZ-077). The panel header has a `3D` toggle button
-(`aria-pressed`), and `T` toggles while the frame has focus. The state is view state (`v3d=<panelId>`
-in the URL, #94 acceptance 4), never a spec key, so T22-002 stands. **Morph:** one camera transition
-and one GPU tween of instance attributes (T02 §4.2), 250 ms on `motion.easing-smooth`: each 2D mark
-rises from its 2D rectangle or arc to its 3D geometry (height 0 → h), and the camera moves from an
-orthographic front pose to the default pose (perspective, pitch 30°, yaw −35°, fitted at 90 %); back
-is the reverse. Keys, colours, selection, focus, the table view and the meter are unchanged. Reduced
-motion is an instant cut; any input during the morph ends it. On Canvas 2D the button is disabled
-with the tooltip `3D needs the GPU engine`, and `T` announces it. Every 3D form meets VIZ-078 and
-VL-023/VL-024; over its 3D budget it uses its row's LOD and the meter says so; its `a11y` summary is
-the 2D one plus `3D view`.
+**MUST** — (VIZ-031 as amended, owner decision D16.) Every kind MUST have one true 3D form (T22-001),
+given in its part's 3D table, and morph to it and back exactly as the time kinds do:
+[T27-011](T27-time-series-style-axes-and-overlays.md#t27-011--every-style-has-a-3d-form) (the front
+orthographic pose equals the 2D picture) and [T27-012](T27-time-series-style-axes-and-overlays.md#t27-012--the-morph)
+(`T` or the 3D button, `motion.morph-3d`, reversal mid-morph, the reduced-motion cut, the URL view
+state, and the disabled button on Canvas 2D). 2D is the default (VIZ-077), and the 3D view is never a
+spec key, so T22-002 stands. Keys, colours, selection, focus, the table view and the meter are unchanged
+across the morph. Every 3D form meets VIZ-078 and VL-023/VL-024; over its 3D budget it uses its row's
+LOD and the meter says so; its `a11y` summary is the 2D one plus `3D view`. #404 keeps the forms of the
+other metrics kinds consistent with these.
 
 #### T22-023 — Problems stand out
-**MUST** — (VIZ-102.) Every kind with thresholds or states MUST (a) draw non-OK marks in the state
+**MUST** — (VIZ-102; the categorical counterpart of
+[T27-009](T27-time-series-style-axes-and-overlays.md#t27-009--problems-stand-out) for time charts.)
+Every kind with thresholds or states MUST (a) draw non-OK marks in the state
 colour with the glyph at full alpha, never dropped by LOD (caps keep the worst, T22-006); (b) show
 the header **issue chip** when any pre-cap mark is non-OK, e.g. `■ 3 failing · ◉ 1 degraded · ◐ 2
 watch` (worst first, zero counts left out), a button that focuses the first worst mark in draw order
@@ -482,8 +483,9 @@ The **table version** is the next free board spec version ([T24](T24-geo-schemat
 
 The keys are validated in TS `checkBoardSpec` and Go `internal/spec` from the shared fixtures
 (`v‹N›-table.json`, `table-` rows of `invalid.json`), in `OPTION_ORDER` after `queryType`. `cell` is
-validated against the §4.7.3 union (`board.options.columns.invalid` at the entry), and #158's
-overrides MAY later set the same `cell` (override > column entry > inferred). The table's `sort`
+validated against the §4.7.3 union (`board.options.columns.invalid` at the entry); a T28 override
+(T28-001, T28-002) MAY set the same `cell`, and T28-001's precedence puts it above the column entry,
+which is above the inferred type. The table's `sort`
 object form and the bar gauge's `mode` take per-kind value tables, as `statOrientation` does.
 
 #### 4.7.9 The panel editor
@@ -511,7 +513,7 @@ animates for 120 ms, cut under reduced motion; a cell type that needs thresholds
 | `tableCells` 60 visible rows × 3 chart columns | ≤ 4 ms per frame (engine), p95 ≤ 8 ms (Canvas 2D) | `bench:frame-gallery`, `bench:frame-interim-categories` |
 | GPU grid 10⁶ rows, scroll end to end | median 60 fps, p99 ≥ 45 fps on (b); sort ≤ 1 s with no main-thread task over 16 ms | `bench:table-grid-1e6` (lab, merge) |
 | Bar gauge 2 000 rows, scroll | median 60 fps, p99 ≥ 45 fps on (b) | `bench:frame-gallery` |
-| Morph to 3D: 500 × 16 table boxes, 2 000 gauge boxes | ≤ 250 ms at ≥ 55 fps on (b); orbit median 60 fps | `bench:frame-morph-3d` (lab, merge) |
+| Morph to 3D: 500 × 16 table boxes, 2 000 gauge boxes | T27-012 (≤ 300 ms, ≥ 55 fps p50, no upload during the morph); orbit median 60 fps on (b) | `bench:morph-3d` (lab, merge) |
 | Parquet export of 10⁶ rows | ≤ 3 s at the BFF; ≤ 64 MiB body | `itest:export-parquet` |
 
 #### 4.7.11 Tests
@@ -531,9 +533,9 @@ animates for 120 ms, cut under reduced motion; a cell type that needs thresholds
 | `e2e:table-panel` | A board table on the join fixture: sort, filter, resize, reorder, hide and save → reload keeps them; `Copy as TSV` equals the filtered rows; `Export CSV` has only the filtered rows (VIZ-041); a row click highlights the matching line series in a second panel and opens the Inspector with its labels (VIZ-042) |
 | `e2e:table-grid` | 10⁶ synthetic rows: End reaches row 1 000 000; sorting by `Value` keeps the main thread free of tasks over 16 ms (probe) |
 | `e2e:bargauge-panel` | 300 hosts with 3 failing: the chip `■ 3 failing`, its click focuses the first failing row; `Show issues only` leaves 3; clicking a row sets `f=host=…` |
-| `e2e:morph-3d` | Table and bar gauge: the 3D button and `T` morph and return with the same selection; `v3d=` reopens in 3D; reduced motion cuts (no intermediate frame); on Canvas 2D the button is disabled with `3D needs the GPU engine` |
+| `e2e:morph-3d` | T27-012's checks on a table and a bar gauge, with the same selection after the round trip |
 | `itest:export-parquet` | 10 000 rows round-trip through the route; 64 MiB + 1 B → 413 |
-| `bench:table-dom`, `bench:table-grid-1e6`, `bench:frame-morph-3d` | §4.7.10 |
+| `bench:table-dom`, `bench:table-grid-1e6`, `bench:morph-3d` | §4.7.10 |
 
 #### 4.7.12 Implementation issues (build order)
 
@@ -546,7 +548,7 @@ animates for 120 ms, cut under reduced motion; a cell type that needs thresholds
 | B5 | Table rich cells: JSON, tags, Markdown, image, link, action, entity, pivots | B2 | VIZ-040 (rest) |
 | B6 | Table groups, row detail, footer, wrap, copy as TSV and Markdown, Parquet export | B2 | VIZ-041 (rest); `itest:export-parquet` |
 | B7 | GPU text grid above 10 000 rows | B4, #69 | VIZ-043; `e2e:table-grid`, `bench:table-grid-1e6` |
-| B8 | 3D forms and morph for the table and bar gauge | B3, B4, #94 | VIZ-031, VIZ-086, T22-022; `golden:3d-forms`, `e2e:morph-3d`, `bench:frame-morph-3d` |
+| B8 | 3D forms and morph for the table and bar gauge | B3, B4, #94 | VIZ-031, VIZ-086, T22-022; `golden:3d-forms`, `e2e:morph-3d`, `bench:morph-3d` |
 
 Each issue also ships its gallery pages, a `docs/client/panels.md` section (and `docs/user/boards.md`
 for B2, B3 and B8) and its [T05](T05-testing-and-performance.md) §7.1 rows.
@@ -893,4 +895,5 @@ None.
 | 1.15-rc | 2026-11-29 | #292 (instant stat): T22-020 a stat's `queryType` `instant`, one instant query at the window's end, no sparkline; §6.5 board spec v14, the stat-instant version |
 | 1.16-rc | 2026-11-29 | #204 (multiple queries per panel): §6.6 board spec v15, the multi-query version (`queries` A–D beside `query`, `PanelQueryRef`, the rules and keys, identity upcast from v14, the old-server text); §3 SRF-030 row (board panels) with gates `unit:board-spec-queries`, `unit:expr-expand-line-comment`, `unit:panel-merge`, `itest:planner-expressions`, `e2e:board-two-queries`; the run, key and naming rules of a multi-query panel |
 | 1.17-rc | 2026-11-29 | #193 (T25 I3; numbered after #204's 1.16-rc): §4.3 the label chip is T25's enabled Label filter chip (`e2e:bars-inspect` asserts `f=version=2.31`); T22-007's I1 interim: #193 makes Explore apply `f=`, board panels still do not |
-| 1.18-rc | 2026-11-29 | #155: §4.7 the table and bar gauge: T22-021 GPU first (`ENGINE_KINDS`), T22-022 the 3D form and morph and T22-023 problems stand out (owner decision 2026-11-29, VIZ-031 and VIZ-086 amended; VIZ-102), for every later metrics kind; T22-024 to T22-027 the table (model and transforms, cell types, interactions, the GPU grid), T22-028 to T22-030 the bar gauge; the table version; §3 rows; §4.2 3D column (bar chart and pie in #167, stat in #165); §11 issues B1 to B8 |
+| 1.18-rc | 2026-11-29 | #159: §4.2's 3D column points to #404 (VIZ-031 and VIZ-086 amended by owner decision D16: every metrics chart morphs between 2D and 3D) |
+| 1.19-rc | 2026-11-29 | #155: §4.7 the table and bar gauge: T22-021 GPU first (`ENGINE_KINDS`), T22-022 the 3D form and morph and T22-023 problems stand out (owner decision D16; the morph by T27-011 and T27-012; VIZ-102), for every later metrics kind; T22-024 to T22-027 the table (model and transforms, cell types, interactions, the GPU grid), T22-028 to T22-030 the bar gauge; the table version; §3 rows; §11 issues B1 to B8 |
