@@ -60,6 +60,10 @@ test.describe('golden:log-stream', () => {
     await expect(nodes(page, 0)).toHaveCount(9);
     await page.mouse.move(0, 0);
     const list = page.locator('[data-log-scroller]');
+    // The end of the printed row, its tree, the logfmt and plain rows and the next printed row.
+    await list.evaluate((el) => {
+      el.scrollTop = 380;
+    });
     for (const theme of ['dark', 'light', 'forced'] as const) {
       if (theme === 'forced') await page.emulateMedia({ forcedColors: 'active' });
       else {
