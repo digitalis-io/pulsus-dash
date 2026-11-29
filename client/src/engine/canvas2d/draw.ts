@@ -790,8 +790,8 @@ function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
     if (!styled)
       drawAreas(i.ctx, i.spec, i.selection, shown, i.window, plot, axis.domain, colourOf);
   } else if (style.fill !== null && drawOf(style).draw !== 'bars') {
-    // T27-003 (the bars draw style takes the fill opacity as its own): every shown series filled from its base (T27-004) or the floor; under a
-    // selection the unmatched fills dim with their lines.
+    // T27-003: every shown series filled from its base (T27-004) or the floor; under a selection
+    // the unmatched fills dim with their lines. The bars draw style takes the opacity as its own.
     const fills = shown.map((s, k) => ({
       polys: bandPolygons(s.timestamps, s.values, st.bases[k] ?? null, i.window, plot, axis.domain),
       colour: colourOf(s),
