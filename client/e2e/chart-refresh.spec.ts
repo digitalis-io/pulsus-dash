@@ -126,7 +126,7 @@ async function refreshOnce(page: Page): Promise<Sample[]> {
 test.describe('e2e:chart-refresh', () => {
   test.use({ viewport: { width: 1440, height: 1600 } });
 
-  test('a refresh glides with no blank frame', async ({ page }) => {
+  test('a refresh glides with no blank frame', async ({ page, browserName }) => {
     test.setTimeout(60_000);
     await open(page, URL);
     const all = await refreshOnce(page);
@@ -142,7 +142,10 @@ test.describe('e2e:chart-refresh', () => {
     const from = all.map((s) => viewOf(s)[0]);
     // The glide: frames at windows strictly between the old and the new one, never backwards.
     const between = new Set(from.filter((f) => f > T - 5 * MIN && f < T + SHIFT - 5 * MIN));
-    expect(between.size, 'frames drawn between the windows').toBeGreaterThan(2);
+    // WebKit's headless software canvas draws few frames of a full board in the 350 ms glide
+    // (as for `e2e:chart-morph`): at least one between the windows there, more on Chromium.
+    const least = browserName === 'webkit' ? 1 : 3;
+    expect(between.size, 'frames drawn between the windows').toBeGreaterThanOrEqual(least);
     for (let i = 1; i < from.length; i++) {
       expect(from[i] ?? NaN).toBeGreaterThanOrEqual(from[i - 1] ?? NaN);
     }
