@@ -137,8 +137,16 @@ func TestUpcasterAcceptsV1Unchanged(t *testing.T) {
 			if got, want := canon(t, b10), canon(t, raw); !bytes.Equal(got, want) {
 				t.Errorf("DecodeBoard(raw, 10) = %s, want %s", got, want)
 			}
-			if _, err := DecodeBoard(raw, 11); !errors.Is(err, ErrSchemaTooNew) {
-				t.Errorf("DecodeBoard(raw, 11) = %v, want ErrSchemaTooNew", err)
+			// Version 11 adds queries, the multi-query version (#204): the identity again.
+			b11, err := DecodeBoard(raw, 11)
+			if err != nil {
+				t.Fatalf("DecodeBoard(raw, 11): %v", err)
+			}
+			if got, want := canon(t, b11), canon(t, raw); !bytes.Equal(got, want) {
+				t.Errorf("DecodeBoard(raw, 11) = %s, want %s", got, want)
+			}
+			if _, err := DecodeBoard(raw, 12); !errors.Is(err, ErrSchemaTooNew) {
+				t.Errorf("DecodeBoard(raw, 12) = %v, want ErrSchemaTooNew", err)
 			}
 			if _, err := DecodeBoard(raw, 0); !errors.Is(err, ErrSchemaVersion) {
 				t.Errorf("DecodeBoard(raw, 0) = %v, want ErrSchemaVersion", err)
@@ -185,8 +193,8 @@ func TestDecodeBoardUpTo(t *testing.T) {
 	if got, want := canon(t, b), canon(t, raw); !bytes.Equal(got, want) {
 		t.Errorf("DecodeBoardUpTo(raw, 2, 2) = %s, want %s", got, want)
 	}
-	if BoardSchemaVersion != 10 {
-		t.Errorf("BoardSchemaVersion = %d, want 10", BoardSchemaVersion)
+	if BoardSchemaVersion != 11 {
+		t.Errorf("BoardSchemaVersion = %d, want 11", BoardSchemaVersion)
 	}
 }
 

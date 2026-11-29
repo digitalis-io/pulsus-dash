@@ -53,16 +53,16 @@ func firstField(t *testing.T, b []byte) string {
 	return p + " " + k
 }
 
-// newFixture is this release's fixture of its newest spec version (v10, the legend-name version,
-// #204), whose first panel has the newest key, vis.legendFormat; oldRefusal is the previous
-// release's first field error for it (a v9 binary knows no vis.legendFormat, T05 §7.1).
+// newFixture is this release's fixture of its newest spec version (v11, the multi-query version,
+// #204), whose first panel has the newest key, queries; oldRefusal is the previous release's first
+// field error for it (a v10 binary knows no queries, T05 §7.1).
 const (
-	newFixture = "v10-legend-format.json"
-	oldRefusal = "/panels/0/vis/legendFormat board.json.unknownKey"
+	newFixture = "v11-queries.json"
+	oldRefusal = "/panels/0/queries board.json.unknownKey"
 )
 
-// withNewestKind is spec with a panel of the newest version's shape (a line with a legend name
-// template) added below its top-level panels.
+// withNewestKind is spec with a panel of the newest version's shape (a line with two queries) added
+// below its top-level panels.
 func withNewestKind(t *testing.T, raw []byte) []byte {
 	t.Helper()
 	var s map[string]any
@@ -77,10 +77,11 @@ func withNewestKind(t *testing.T, raw []byte) []byte {
 		h, _ := g["h"].(float64)
 		bottom = max(bottom, y+h)
 	}
-	s["panels"] = append(panels, map[string]any{"id": "legend-newest", "title": "Selects",
-		"grid":  map[string]any{"x": 0, "y": bottom, "w": 4, "h": 4},
-		"query": map[string]any{"lang": "promql", "text": "up"},
-		"vis":   map[string]any{"kind": "line", "legendFormat": "{{instance}} select"}})
+	s["panels"] = append(panels, map[string]any{"id": "queries-newest", "title": "Selects",
+		"grid": map[string]any{"x": 0, "y": bottom, "w": 4, "h": 4},
+		"queries": []any{map[string]any{"ref": "A", "lang": "promql", "text": "up"},
+			map[string]any{"ref": "B", "lang": "promql", "text": "down"}},
+		"vis": map[string]any{"kind": "line"}})
 	b, err := json.Marshal(s)
 	if err != nil {
 		t.Fatal(err)

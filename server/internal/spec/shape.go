@@ -59,6 +59,9 @@ var (
 
 	gridShape  = []field{{"x", true, tInt}, {"y", true, tInt}, {"w", true, tInt}, {"h", true, tInt}}
 	queryShape = []field{{"lang", true, tString}, {"text", true, tString}}
+	// Board spec v11 (#204): one query of a multi-query panel, with its own legend name template.
+	queryRefShape = []field{{"ref", true, tString}, {"lang", true, tString}, {"text", true, tString},
+		{"legendFormat", false, tString}}
 	// Board spec v2 (#64 Part B §3.1): thresholds and legend are optional members of vis.
 	stepShape       = []field{{"value", true, tNumber}, {"state", true, tString}, {"label", true, tString}}
 	thresholdsShape = []field{{"direction", true, tString},
@@ -125,6 +128,9 @@ var (
 		// Optional from board spec v5 (#198 Part 1): the rules pass requires it on a data panel and
 		// refuses it on a widget (validate.go).
 		{"query", false, valueType{kind: kObject, shape: queryShape}},
+		// Board spec v11 (#204): the refs A to D of a multi-query panel; the rules pass requires
+		// exactly one of query and queries on a data panel.
+		{"queries", false, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: queryRefShape}}},
 		{"vis", true, valueType{kind: kObject, shape: visShape}}}
 	tPanels      = valueType{kind: kArray, elem: &valueType{kind: kObject, shape: panelShape}}
 	sectionShape = []field{{"id", true, tString}, {"title", true, tString}, {"collapsed", true, tBool}, {"panels", true, tPanels}}
