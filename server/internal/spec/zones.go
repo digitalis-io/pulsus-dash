@@ -10,7 +10,10 @@ import "strconv"
 // replace it.
 var zoneExists = func(tz string) bool { _, ok := embeddedZones[tz]; return ok }
 
-// CheckZones checks that every clock zone of b exists (T24-003, plan #198 Part 1 §4.1): each tz
+// browserZone is a board's saved zone meaning the viewer's own (board spec v13, #294).
+const browserZone = "browser"
+
+// CheckZones checks that the board's zone (v13) and every clock zone of b exist (T24-003, plan #198 Part 1 §4.1): each tz
 // other than "" and not in keep must be a zone of this build, else its /…/zones/<i>/tz is
 // board.options.zones.invalid, in document order. zoneExists is asked once per distinct name. It
 // returns a *ValidationError, or nil. It runs on writes only, after ParseBoard: keep is nil on a
@@ -18,6 +21,15 @@ var zoneExists = func(tz string) bool { _, ok := embeddedZones[tz]; return ok }
 func (b Board) CheckZones(keep map[string]bool) error {
 	known := map[string]bool{}
 	var fields []FieldError
+	// The board's own zone first (board spec v13, #294; /timeZone comes before the panels):
+	// "browser" is the viewer's zone, never looked up.
+	if z := b.TimeZone; z != nil && *z != browserZone && *z != "" && !keep[*z] {
+		ok := zoneExists(*z)
+		known[*z] = ok
+		if !ok {
+			fields = append(fields, FieldError{Pointer: "/timeZone", MessageKey: "board.timeZone.invalid"})
+		}
+	}
 	check := func(pointer string, panels []Panel) {
 		for i, p := range panels {
 			if p.Vis.Options == nil {
@@ -51,9 +63,12 @@ func (b Board) CheckZones(keep map[string]bool) error {
 	return nil
 }
 
-// Zones is the set of every clock tz of b, "" included.
+// Zones is the set of every clock tz of b, "" included, and the board's own zone (v13).
 func (b Board) Zones() map[string]bool {
 	out := map[string]bool{}
+	if b.TimeZone != nil {
+		out[*b.TimeZone] = true
+	}
 	add := func(panels []Panel) {
 		for _, p := range panels {
 			if p.Vis.Options != nil {

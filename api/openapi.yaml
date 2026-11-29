@@ -740,6 +740,11 @@ components:
       properties:
         title: { type: string, minLength: 1, maxLength: 200 }
         time: { $ref: '#/components/schemas/TimeRange' }
+        # Board spec v13, the refresh-zone version (#294): the auto-refresh interval and the time
+        # zone the board opens with. timeZone is "browser" (the viewer's) or a zone of the server's
+        # build (board.timeZone.invalid). Server rules.
+        refresh: { type: string, enum: ['off', 10s, 30s, 1m, 5m, 15m] }
+        timeZone: { type: string, minLength: 1, maxLength: 64 }
         tags: { type: array, maxItems: 16, uniqueItems: true, items: { $ref: '#/components/schemas/AnnotationTag' } }
         variables: { type: array, maxItems: 32, items: { $ref: '#/components/schemas/BoardVariable' } }
         panels: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/Panel' } }

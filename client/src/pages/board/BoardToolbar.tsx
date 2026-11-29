@@ -59,6 +59,8 @@ export type BoardToolbarProps =
       busy: boolean;
       dirty: boolean;
       savesTime: boolean;
+      /** The draft saves a refresh or a zone (board spec v13, #294). */
+      savesRefreshZone: boolean;
       onAdd: () => void;
       /** A widget kind from Add widget. */
       onAddWidget: (def: WidgetDef) => void;
@@ -71,6 +73,7 @@ export type BoardToolbarProps =
       /** The draft's variables and what their editor's preview reads (#300). */
       variables: Omit<BoardVariablesButtonProps, 'busy'>;
       onSaveTime: (on: boolean) => void;
+      onSaveRefreshZone: (on: boolean) => void;
       onDiscard: () => void;
       onSave: () => void;
       onDone: () => void;
@@ -119,6 +122,13 @@ export function BoardToolbar(props: BoardToolbarProps) {
       <BoardVariablesButton {...props.variables} busy={busy} />
       <Checkbox isSelected={props.savesTime} onChange={props.onSaveTime} isDisabled={busy}>
         {t('board.saveTime')}
+      </Checkbox>
+      <Checkbox
+        isSelected={props.savesRefreshZone}
+        onChange={props.onSaveRefreshZone}
+        isDisabled={busy}
+      >
+        {t('board.saveRefreshZone')}
       </Checkbox>
       <Button onPress={props.onDiscard} isDisabled={busy || !dirty}>
         {t('board.discard')}

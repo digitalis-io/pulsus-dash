@@ -282,6 +282,7 @@ describe('unit:board-spec (TS)', () => {
     }
     expect(cases.filter((c) => c.client_fields !== undefined).map((c) => c.name)).toEqual([
       'w-zone-unknown',
+      'board-time-zone-unknown',
     ]);
     expect(raw.sort()).toEqual(
       [

@@ -166,7 +166,7 @@ describe('calendar range', () => {
     const { router, user } = renderApp(url);
     const dialog = await openPicker(user);
     expect(within(dialog).getByRole('button', { name: /Time zone$/ })).toHaveTextContent(
-      'Browser (Europe/London)',
+      'Browser: Europe/London (GMT)',
     );
     expect(within(dialog).getByText('November 2026')).toBeInTheDocument();
     await pickDays(user, dialog, '18', '19');
@@ -230,23 +230,23 @@ describe('calendar across DST', () => {
 // unit:time-zone-select (#294): the session's zone, in the URL's `tz`.
 describe('time zone', () => {
   it('UTC for the session, then the browser zone again', async () => {
-    const url = `/t/demo/boards?from=${enc('2026-11-18T09:00:00.000Z')}&to=${enc('2026-11-18T10:00:00.000Z')}`;
+    const url = `/t/demo/explore/metrics?from=${enc('2026-11-18T09:00:00.000Z')}&to=${enc('2026-11-18T10:00:00.000Z')}`;
     const { router, user } = renderApp(url);
     let dialog = await openPicker(user);
-    await user.click(within(dialog).getByRole('button', { name: /Time zone$/ }));
+    await user.click(await within(dialog).findByRole('button', { name: /Time zone$/ }));
     await user.click(await screen.findByRole('option', { name: 'UTC' }));
     await waitFor(() => {
       expect(new URLSearchParams(locationOf(router).split('?')[1] ?? '').get('tz')).toBe('UTC');
     });
-    expect(screen.getByText(/^Showing .*\(UTC\)$/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Showing .*\(UTC\)$/)).toBeInTheDocument();
     if (screen.queryByRole('dialog', { name: 'Time range' }) === null)
       dialog = await openPicker(user);
     else dialog = screen.getByRole('dialog', { name: 'Time range' });
-    await user.click(within(dialog).getByRole('button', { name: /Time zone$/ }));
-    await user.click(await screen.findByRole('option', { name: 'Browser (Europe/London)' }));
+    await user.click(await within(dialog).findByRole('button', { name: /Time zone$/ }));
+    await user.click(await screen.findByRole('option', { name: 'Browser: Europe/London (GMT)' }));
     await waitFor(() => {
       expect(new URLSearchParams(locationOf(router).split('?')[1] ?? '').has('tz')).toBe(false);
     });
-    expect(screen.getByText(/^Showing .*\(Europe\/London\)$/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Showing .*\(Europe\/London\)$/)).toBeInTheDocument();
   });
 });
