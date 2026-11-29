@@ -46,6 +46,8 @@ const PAGES: readonly { id: string; series: number; points: number }[] = [
   { id: 'line-events', series: 1, points: 1_440 },
   // #282 Part 2b: the shaded page (report-only fps until the lab, T05 §4.3).
   { id: 'line-area', series: 3, points: 1_440 + 865 + 1_440 },
+  // #405: a stacked page with its fill (report-only, as above).
+  { id: 'line-stacked', series: 4, points: 240 + 121 + 240 + 240 },
 ];
 
 const LEGS: readonly { leg: BenchLeg; query: string }[] = [

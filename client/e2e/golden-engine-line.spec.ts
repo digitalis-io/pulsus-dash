@@ -26,7 +26,7 @@ import { decodePng } from './png.ts';
 
 /**
  * Plan #68 C2c1 adds the layer pages (thresholds, events: `dash-golden render` reads `layer.json`);
- * #282 Part 2b the shaded `line-area` and `line-area-manual`.
+ * #282 Part 2b the shaded `line-area` and `line-area-manual`; #405 the styled fill and stack pages.
  */
 const PAGES = [
   'line-1',
@@ -39,6 +39,11 @@ const PAGES = [
   // #282 Part 2b (ADR-0036): the shaded pages.
   'line-area',
   'line-area-manual',
+  // #405 (ADR-0041): the styled fills and the stacks.
+  'line-fill',
+  'line-stacked',
+  'line-percent',
+  'line-breach',
 ] as const;
 const FROM = Date.UTC(2026, 10, 19, 12);
 const TO = Date.UTC(2026, 10, 19, 13);
