@@ -1,0 +1,24 @@
+{
+  "name": "logs-patterns-count-pipeline",
+  "provenance": {
+    "synthetic": "the e2e:log-patterns scenario (T26 §10): invented templates and counts in the /api/logs/v1/patterns answer shape seen on a development PulsusDB on 2026-11-29 (pattern, level, samples of [s, count] on the step)"
+  },
+  "match": {
+    "method": "GET",
+    "paths": [
+      "/api/logs/v1/query"
+    ],
+    "query": "sum(count_over_time({app=\"checkout\"} |= \"payments\" |= \"timeout calling payments after\" [1h]))",
+    "form": {
+      "time": "1794488400000000000"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Pulsus-Query-Id": "fake-logs-patterns-count-pipeline-1"
+    },
+    "body": {"status":"success","data":{"resultType":"vector","result":[],"stats":{"series":0}}}
+  }
+}

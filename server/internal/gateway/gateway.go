@@ -85,6 +85,7 @@ func New(d Deps) http.Handler {
 	r.Post("/api/dash/v1/query/promql/instant", q.serveInstant)
 	r.Post("/api/dash/v1/query/logql/range", q.serveLogsRange)
 	r.Post("/api/dash/v1/query/logql/volume", q.serveLogsVolume)
+	r.Post("/api/dash/v1/query/logql/patterns", q.servePatterns)
 	r.Post("/api/dash/v1/variables/values", q.serveVariableValues)
 	r.Method(http.MethodPost, cspReportPath, newCSPReport(d))
 	(&annotationRoutes{d: d}).mount(r)
