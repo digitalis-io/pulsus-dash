@@ -16,21 +16,21 @@ with sign-in.
 
 ## Prerequisites
 
-| Tool                                                 | Version                                                                                                       |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Tool | Version |
+|---|---|
 | Docker Compose v2, or a compatible `compose` command | any current release; set `COMPOSE` to use another command, for example `make dev-up COMPOSE="podman compose"` |
-| Go                                                   | 1.27.4 (the `toolchain` line of `server/go.mod`; see [build and CI](build-and-ci.md#server-toolchain))        |
-| Node.js                                              | 24 (for the web client; see [build and CI](build-and-ci.md#toolchain))                                        |
+| Go | 1.27.4 (the `toolchain` line of `server/go.mod`; see [build and CI](build-and-ci.md#server-toolchain)) |
+| Node.js | 24 (for the web client; see [build and CI](build-and-ci.md#toolchain)) |
 
 The smoke test also uses `docker` (for `docker ps` and `docker volume inspect`) and `curl`.
 
 ## What runs
 
-| Service       | Image                                                | Host port                                  | Data                                       | Started by                           |
-| ------------- | ---------------------------------------------------- | ------------------------------------------ | ------------------------------------------ | ------------------------------------ |
-| `pg16`        | `postgres:16.16-alpine3.24`, pinned by digest        | `127.0.0.1:55432` (`DEV_PG16_PORT`)        | volume `pg16-data`, kept across `dev-down` | `dev-db`, `dev-up`, `itest-local`    |
-| `pg15`        | `postgres:15.20-alpine3.24`, pinned by digest        | `127.0.0.1:55433` (`DEV_PG15_PORT`)        | `tmpfs`, gone when the container stops     | `itest-local` only (profile `itest`) |
-| `pulsus-fake` | built from `dev/pulsus-fake.Dockerfile` on first use | `127.0.0.1:59091` (`DEV_PULSUS_FAKE_PORT`) | none                                       | `dev-up`                             |
+| Service | Image | Host port | Data | Started by |
+|---|---|---|---|---|
+| `pg16` | `postgres:16.16-alpine3.24`, pinned by digest | `127.0.0.1:55432` (`DEV_PG16_PORT`) | volume `pg16-data`, kept across `dev-down` | `dev-db`, `dev-up`, `itest-local` |
+| `pg15` | `postgres:15.20-alpine3.24`, pinned by digest | `127.0.0.1:55433` (`DEV_PG15_PORT`) | `tmpfs`, gone when the container stops | `itest-local` only (profile `itest`) |
+| `pulsus-fake` | built from `dev/pulsus-fake.Dockerfile` on first use | `127.0.0.1:59091` (`DEV_PULSUS_FAKE_PORT`) | none | `dev-up` |
 
 `pulsus-fake` answers PulsusDB's routes from recorded transcripts, and any other range or instant
 query with one generated series `{fake="generated"}`, so a board draws a line without a PulsusDB
@@ -46,7 +46,6 @@ the Unix socket, so a container counts as healthy only once the scripts are done
 server accepts TCP connections. `up --wait`, and so `make dev-db`, returns only then.
 
 On an empty `pg16-data` volume, the image runs two init scripts:
-
 1. `server/deploy/postgres-roles.sql` creates the roles `pulsus_owner`, `pulsus_app` and
    `pulsus_maint` ([the database page](../server/database.md));
 2. `dev/postgres-init.sql` creates the database `pulsus_dash`, owned by `pulsus_owner`.
@@ -95,16 +94,16 @@ the forbidden-host list, so a local run catches a tracked copy of your real host
 
 All targets run from the repository root.
 
-| Target                      | What it does                                                                                                                                                                                                                                                                                                                                                                                                                     | Needs `dev/local.env` |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
-| `make dev-up`               | `dev-db`, then starts `pulsus-fake` (`up -d --wait`, building it on first use), then `dev-migrate`, then `build/pulsus-dash serve --api-only` in the foreground on `0.0.0.0:8080` (the default `server.listen`). `make server-build` embeds no client, so the server serves the API only; run the client with `npm run dev` ([below](#using-the-client)). Ctrl-C stops the server; the containers keep running                   | yes                   |
-| `make dev-db`               | starts `pg16` and waits until it is healthy (`up -d --wait`)                                                                                                                                                                                                                                                                                                                                                                     | no                    |
-| `make dev-migrate`          | `make server-build`, then `build/pulsus-dash migrate`: applies the migrations and, on an empty database, seeds the organisation and its tenant binding (the fake unless `dev/local.env` sets `PULSUS_DASH_DATASOURCE_URL`)                                                                                                                                                                                                       | yes                   |
-| `make dev-down`             | stops and removes the containers; the `pg16-data` volume and its data stay                                                                                                                                                                                                                                                                                                                                                       | no                    |
-| `make dev-reset`            | removes the containers and the volume; the next `dev-up` runs the init scripts and seeds again                                                                                                                                                                                                                                                                                                                                   | no                    |
-| `make itest-local`          | starts `pg16` and `pg15` in their own project `pulsus-dash-itest` on ports 57432 and 57433 (`ITEST_PROJECT`, `ITEST_PG16_PORT`, `ITEST_PG15_PORT`), runs `make itest` against both (or `ITEST_GOAL`, e.g. `make itest-local ITEST_GOAL=itest-old-binary`), and removes the containers and volume on every exit, pass or fail. If `up --wait` fails, it stops with that failure and runs no test. It never touches the dev volume | no                    |
-| `make dev-smoke`            | `dev/smoke.sh`, then `dev/smoke-selftest.sh` (`ci:dev-stack`, below)                                                                                                                                                                                                                                                                                                                                                             | no                    |
-| `make itest-local-selftest` | `dev/itest-local-selftest.sh`: checks that a failed `up --wait` fails `itest-local`, runs no test and still cleans up. Needs no containers; part of `make ci`                                                                                                                                                                                                                                                                    | no                    |
+| Target | What it does | Needs `dev/local.env` |
+|---|---|---|
+| `make dev-up` | `dev-db`, then starts `pulsus-fake` (`up -d --wait`, building it on first use), then `dev-migrate`, then `build/pulsus-dash serve --api-only` in the foreground on `0.0.0.0:8080` (the default `server.listen`). `make server-build` embeds no client, so the server serves the API only; run the client with `npm run dev` ([below](#using-the-client)). Ctrl-C stops the server; the containers keep running | yes |
+| `make dev-db` | starts `pg16` and waits until it is healthy (`up -d --wait`) | no |
+| `make dev-migrate` | `make server-build`, then `build/pulsus-dash migrate`: applies the migrations and, on an empty database, seeds the organisation and its tenant binding (the fake unless `dev/local.env` sets `PULSUS_DASH_DATASOURCE_URL`) | yes |
+| `make dev-down` | stops and removes the containers; the `pg16-data` volume and its data stay | no |
+| `make dev-reset` | removes the containers and the volume; the next `dev-up` runs the init scripts and seeds again | no |
+| `make itest-local` | starts `pg16` and `pg15` in their own project `pulsus-dash-itest` on ports 57432 and 57433 (`ITEST_PROJECT`, `ITEST_PG16_PORT`, `ITEST_PG15_PORT`), runs `make itest` against both (or `ITEST_GOAL`, e.g. `make itest-local ITEST_GOAL=itest-old-binary`), and removes the containers and volume on every exit, pass or fail. If `up --wait` fails, it stops with that failure and runs no test. It never touches the dev volume | no |
+| `make dev-smoke` | `dev/smoke.sh`, then `dev/smoke-selftest.sh` (`ci:dev-stack`, below) | no |
+| `make itest-local-selftest` | `dev/itest-local-selftest.sh`: checks that a failed `up --wait` fails `itest-local`, runs no test and still cleans up. Needs no containers; part of `make ci` | no |
 
 `dev-up` and `dev-migrate` run their steps in order inside their recipes, so the order also holds
 with `make -j`: the settings file is checked first, then Postgres is started and waited for, then
@@ -123,15 +122,15 @@ touched. The server listens on `localhost:58080`, and its datasource URL is `htt
 where nothing listens: readiness never depends on PulsusDB
 ([T06-026](../../designs/technical/T06-bff-architecture.md)).
 
-| Step | Passes when                                                                                          |
-| ---- | ---------------------------------------------------------------------------------------------------- |
-| 1    | `make dev-db` succeeds                                                                               |
-| 2    | `make dev-migrate` prints `seeded organisation "default" with tenant binding "default"`              |
-| 3    | the server, started directly with `exec`, answers `GET /readyz` with `"status":"ready"` within 30 s  |
-| 4    | after `SIGTERM` it exits 0 within 20 s, and nothing listens on port 58080                            |
-| 5    | after `make dev-down` no container is left and the `pulsus-dash-smoke_pg16-data` volume still exists |
-| 6    | after `make dev-db` and `make dev-migrate` the output says `organisation already seeded`             |
-| 7    | after `make dev-reset` the volume is gone                                                            |
+| Step | Passes when |
+|---|---|
+| 1 | `make dev-db` succeeds |
+| 2 | `make dev-migrate` prints `seeded organisation "default" with tenant binding "default"` |
+| 3 | the server, started directly with `exec`, answers `GET /readyz` with `"status":"ready"` within 30 s |
+| 4 | after `SIGTERM` it exits 0 within 20 s, and nothing listens on port 58080 |
+| 5 | after `make dev-down` no container is left and the `pulsus-dash-smoke_pg16-data` volume still exists |
+| 6 | after `make dev-db` and `make dev-migrate` the output says `organisation already seeded` |
+| 7 | after `make dev-reset` the volume is gone |
 
 A failed step prints `smoke step <n> failed` and exits 1. A cleanup trap runs on every exit: it
 stops the server (`SIGTERM`, up to 10 s, then `SIGKILL`), removes the project's containers and
@@ -168,14 +167,14 @@ next to the client version. To serve the client from the server itself, build it
 
 ## Troubleshooting
 
-| Symptom                                                                            | Cause and fix                                                                                                                                                                                                                           |
-| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Compose fails to bind port 55432                                                   | Another Postgres or stack uses it. Set `DEV_PG16_PORT` (and `DEV_PG15_PORT`) to free ports, for example `make dev-up DEV_PG16_PORT=55532`, and change the port in `PG_APP_URL` and `PG_OWNER_URL` in `dev/local.env` to match           |
+| Symptom | Cause and fix |
+|---|---|
+| Compose fails to bind port 55432 | Another Postgres or stack uses it. Set `DEV_PG16_PORT` (and `DEV_PG15_PORT`) to free ports, for example `make dev-up DEV_PG16_PORT=55532`, and change the port in `PG_APP_URL` and `PG_OWNER_URL` in `dev/local.env` to match |
 | `migrate` fails with `database "pulsus_dash" does not exist`, or a role is missing | The init scripts run only on an empty volume. A volume created before they existed, or by another version, keeps its old state. `make dev-reset` removes it, and the next `make dev-up` initialises it again. This deletes the dev data |
-| A changed `PULSUS_DASH_DATASOURCE_URL` has no effect                               | The binding is seeded once. `make dev-reset`, then `make dev-up`                                                                                                                                                                        |
-| Compose fails to bind port 59091                                                   | Set `DEV_PULSUS_FAKE_PORT` to a free port, for example `make dev-up DEV_PULSUS_FAKE_PORT=59191`, and `make dev-reset` if the binding was already seeded with the old port                                                               |
-| The sidebar says `Data source: … · Unreachable`                                    | The seeded datasource does not answer `runtimeinfo`: start the fake (`make dev-up` does) or check the URL                                                                                                                               |
-| `serve` exits at start-up with a Postgres error                                    | Run `make dev-migrate` first (`make dev-up` does), and check that the URLs in `dev/local.env` use port `DEV_PG16_PORT`                                                                                                                  |
+| A changed `PULSUS_DASH_DATASOURCE_URL` has no effect | The binding is seeded once. `make dev-reset`, then `make dev-up` |
+| Compose fails to bind port 59091 | Set `DEV_PULSUS_FAKE_PORT` to a free port, for example `make dev-up DEV_PULSUS_FAKE_PORT=59191`, and `make dev-reset` if the binding was already seeded with the old port |
+| The sidebar says `Data source: … · Unreachable` | The seeded datasource does not answer `runtimeinfo`: start the fake (`make dev-up` does) or check the URL |
+| `serve` exits at start-up with a Postgres error | Run `make dev-migrate` first (`make dev-up` does), and check that the URLs in `dev/local.env` use port `DEV_PG16_PORT` |
 
 ## Designs
 

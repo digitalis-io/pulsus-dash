@@ -48,15 +48,15 @@ apply as soon as authentication gives a principal a narrower scope.
 }
 ```
 
-| Field    | Type             | Rule                                                                                                                                                                                                                                                                                                                |
-| -------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`     | string           | a lower-case UUID (v7), assigned by the server                                                                                                                                                                                                                                                                      |
-| `at`     | integer          | ms since the Unix epoch, 0 … 253402300799999 (9999-12-31T23:59:59.999Z)                                                                                                                                                                                                                                             |
-| `end_at` | integer or null  | the end of a ranged event, in ms; `null` for a point. At or after `at`, at most 31 days (2 678 400 000 ms) after it. Boards show it in the tooltip only                                                                                                                                                             |
-| `kind`   | string           | `deploy`, `config`, `flag` or `annotation` (a note). Boards draw ◆, ⚙ and ⚑ before the text; a note has no glyph                                                                                                                                                                                                    |
-| `text`   | string           | 1 to 500 code points, not only white space, no NUL; stored as sent and drawn as plain text                                                                                                                                                                                                                          |
-| `tags`   | array of strings | at most 16, each `^[a-z0-9][a-z0-9_.:/-]{0,63}$`, no repeats; `[]` when none were sent                                                                                                                                                                                                                              |
-| `entity` | object or null   | the entity the change is about, or `null` for an organisation-wide change: `id` (its `EntityId`), `binding` (the tenant binding's slug), `kind`, and `ident` (the identifying values in schema order, `null` for an absent optional position). The binding's id and the attribute map are stored but never returned |
+| Field | Type | Rule |
+|---|---|---|
+| `id` | string | a lower-case UUID (v7), assigned by the server |
+| `at` | integer | ms since the Unix epoch, 0 … 253402300799999 (9999-12-31T23:59:59.999Z) |
+| `end_at` | integer or null | the end of a ranged event, in ms; `null` for a point. At or after `at`, at most 31 days (2 678 400 000 ms) after it. Boards show it in the tooltip only |
+| `kind` | string | `deploy`, `config`, `flag` or `annotation` (a note). Boards draw ◆, ⚙ and ⚑ before the text; a note has no glyph |
+| `text` | string | 1 to 500 code points, not only white space, no NUL; stored as sent and drawn as plain text |
+| `tags` | array of strings | at most 16, each `^[a-z0-9][a-z0-9_.:/-]{0,63}$`, no repeats; `[]` when none were sent |
+| `entity` | object or null | the entity the change is about, or `null` for an organisation-wide change: `id` (its `EntityId`), `binding` (the tenant binding's slug), `kind`, and `ident` (the identifying values in schema order, `null` for an absent optional position). The binding's id and the attribute map are stored but never returned |
 
 `AnnotationList` is
 
@@ -69,11 +69,11 @@ apply as soon as authentication gives a principal a narrower scope.
 
 ## Routes
 
-| Route                                                                                                                              | OK                   | Errors             |
-| ---------------------------------------------------------------------------------------------------------------------------------- | -------------------- | ------------------ |
-| `GET /api/dash/v1/annotations?from=<ms>&to=<ms>[&limit=<n>][&kind=…][&tag=…][&entity=…][&orgWide=…][&beforeAt=<ms>&beforeId=<id>]` | 200 `AnnotationList` | 400, 403, 503      |
-| `POST /api/dash/v1/annotations` with an `AnnotationCreate` body                                                                    | 201 `Annotation`     | 400, 403, 413, 503 |
-| `DELETE /api/dash/v1/annotations/{id}`                                                                                             | 204                  | 400, 403, 404, 503 |
+| Route | OK | Errors |
+|---|---|---|
+| `GET /api/dash/v1/annotations?from=<ms>&to=<ms>[&limit=<n>][&kind=…][&tag=…][&entity=…][&orgWide=…][&beforeAt=<ms>&beforeId=<id>]` | 200 `AnnotationList` | 400, 403, 503 |
+| `POST /api/dash/v1/annotations` with an `AnnotationCreate` body | 201 `Annotation` | 400, 403, 413, 503 |
+| `DELETE /api/dash/v1/annotations/{id}` | 204 | 400, 403, 404, 503 |
 
 ### List
 
@@ -88,12 +88,12 @@ most 253402300799999, and `from` must be less than `to`. `limit` is an integer 1
 The filters are optional; a repeated parameter is given once per value
 (`kind=deploy&kind=config`):
 
-| Parameter              | Values                                                        | Meaning                                                             |
-| ---------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `kind`                 | 1–4 kinds, no repeats                                         | any of these kinds                                                  |
-| `tag`                  | 1–8 tags, no repeats                                          | all of these tags                                                   |
-| `entity`               | 1–16 lower-case `EntityId`s, no repeats                       | any of these entities; organisation-wide changes are left out       |
-| `orgWide`              | `true` or `false`, once; only with `entity`                   | `true` also lists the organisation-wide changes                     |
+| Parameter | Values | Meaning |
+|---|---|---|
+| `kind` | 1–4 kinds, no repeats | any of these kinds |
+| `tag` | 1–8 tags, no repeats | all of these tags |
+| `entity` | 1–16 lower-case `EntityId`s, no repeats | any of these entities; organisation-wide changes are left out |
+| `orgWide` | `true` or `false`, once; only with `entity` | `true` also lists the organisation-wide changes |
 | `beforeAt`, `beforeId` | both or neither, once each: an epoch ms and a lower-case UUID | the keyset cursor: only rows with `(at, id) < (beforeAt, beforeId)` |
 
 The answer:
@@ -130,11 +130,7 @@ precision.
 `entity` (absent or `null` for an organisation-wide change) names the entity the change is about:
 
 ```json
-{
-  "binding": "prod-eu",
-  "kind": "service",
-  "attrs": { "service.name": "checkout" }
-}
+{"binding": "prod-eu", "kind": "service", "attrs": {"service.name": "checkout"}}
 ```
 
 `binding` is the slug of one of the organisation's tenant bindings, `kind` a kind of the entity
@@ -216,45 +212,45 @@ Errors use the gateway's envelope (`{"error": {"code", "message", "fields"}}`). 
 is 400 `invalid`, message "invalid request", with exactly one field: the first rule that fails, in
 this order.
 
-| Pointer           | `message_key`                | Rule                                                                                                                                                                                                                                                                                                          |
-| ----------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/from`, `/to`    | `annotations.window.invalid` | absent or not a canonical integer 0 … 253402300799999; `from` not less than `to` is reported on `/to`                                                                                                                                                                                                         |
-| `/limit`          | `annotations.limit.range`    | not an integer 1 … 500                                                                                                                                                                                                                                                                                        |
-| `/<key>`          | `annotation.unknown`         | a body key that is not in `AnnotationCreate` (the first in sorted order; RFC 6901 escaping)                                                                                                                                                                                                                   |
-| `/at`             | `annotation.at.range`        | absent, or not an integer literal 0 … 253402300799999                                                                                                                                                                                                                                                         |
-| `/end_at`         | `annotation.end.order`       | before `at`, or not an integer literal 0 … 253402300799999                                                                                                                                                                                                                                                    |
-| `/end_at`         | `annotation.end.span`        | more than 31 days after `at`                                                                                                                                                                                                                                                                                  |
-| `/kind`           | `annotation.kind.invalid`    | absent, or not one of the four kinds                                                                                                                                                                                                                                                                          |
-| `/text`           | `annotation.text.length`     | absent, not a string, only white space (Unicode spaces), containing NUL, or more than 500 code points                                                                                                                                                                                                         |
-| `/tags`           | `annotation.tags.count`      | more than 16 tags (`annotation.tags.invalid` when `tags` is not an array)                                                                                                                                                                                                                                     |
-| `/tags/<i>`       | `annotation.tags.invalid`    | the tag at index `i` is not a string matching the pattern                                                                                                                                                                                                                                                     |
-| `/tags/<i>`       | `annotation.tags.duplicate`  | the tag at index `i` repeats an earlier one                                                                                                                                                                                                                                                                   |
-| `/entity`         | `annotations.entity.invalid` | not an object with exactly `binding`, `kind` and `attrs`; `binding` or `kind` not a string; `attrs` not an object; or the entity does not canonicalise (an unknown kind, an attribute of no position, a non-string, empty, NUL-holding or over-256-code-point value, a conflict, a missing required position) |
-| `/entity/binding` | `annotations.entity.binding` | `binding` is not a slug (`^[a-z0-9-]{1,40}$`), or no tenant binding of the organisation has it                                                                                                                                                                                                                |
-| `/id`             | `annotation.id.invalid`      | the path id is not a lower-case canonical UUID                                                                                                                                                                                                                                                                |
+| Pointer | `message_key` | Rule |
+|---|---|---|
+| `/from`, `/to` | `annotations.window.invalid` | absent or not a canonical integer 0 … 253402300799999; `from` not less than `to` is reported on `/to` |
+| `/limit` | `annotations.limit.range` | not an integer 1 … 500 |
+| `/<key>` | `annotation.unknown` | a body key that is not in `AnnotationCreate` (the first in sorted order; RFC 6901 escaping) |
+| `/at` | `annotation.at.range` | absent, or not an integer literal 0 … 253402300799999 |
+| `/end_at` | `annotation.end.order` | before `at`, or not an integer literal 0 … 253402300799999 |
+| `/end_at` | `annotation.end.span` | more than 31 days after `at` |
+| `/kind` | `annotation.kind.invalid` | absent, or not one of the four kinds |
+| `/text` | `annotation.text.length` | absent, not a string, only white space (Unicode spaces), containing NUL, or more than 500 code points |
+| `/tags` | `annotation.tags.count` | more than 16 tags (`annotation.tags.invalid` when `tags` is not an array) |
+| `/tags/<i>` | `annotation.tags.invalid` | the tag at index `i` is not a string matching the pattern |
+| `/tags/<i>` | `annotation.tags.duplicate` | the tag at index `i` repeats an earlier one |
+| `/entity` | `annotations.entity.invalid` | not an object with exactly `binding`, `kind` and `attrs`; `binding` or `kind` not a string; `attrs` not an object; or the entity does not canonicalise (an unknown kind, an attribute of no position, a non-string, empty, NUL-holding or over-256-code-point value, a conflict, a missing required position) |
+| `/entity/binding` | `annotations.entity.binding` | `binding` is not a slug (`^[a-z0-9-]{1,40}$`), or no tenant binding of the organisation has it |
+| `/id` | `annotation.id.invalid` | the path id is not a lower-case canonical UUID |
 
 The list's filters are checked after `limit`, in this order, each with one field:
 
-| Pointer     | `message_key`                  | Rule                                                                                             |
-| ----------- | ------------------------------ | ------------------------------------------------------------------------------------------------ |
-| `/kind`     | `annotations.kind.invalid`     | more than 4 values, a value that is not a kind, or a repeat                                      |
-| `/tag`      | `annotations.tag.invalid`      | more than 8 values, a value that does not match the tag pattern, or a repeat                     |
-| `/entity`   | `annotations.entity.invalid`   | more than 16 values, a value that is not a lower-case UUID (`checkout`, upper case), or a repeat |
-| `/orgWide`  | `annotations.orgWide.invalid`  | given twice, not `true` or `false`, or given without `entity`                                    |
-| `/beforeAt` | `annotations.beforeAt.invalid` | given twice, not a canonical integer 0 … 253402300799999, or absent while `beforeId` is given    |
-| `/beforeId` | `annotations.beforeId.invalid` | given twice, not a lower-case canonical UUID, or absent while `beforeAt` is given                |
+| Pointer | `message_key` | Rule |
+|---|---|---|
+| `/kind` | `annotations.kind.invalid` | more than 4 values, a value that is not a kind, or a repeat |
+| `/tag` | `annotations.tag.invalid` | more than 8 values, a value that does not match the tag pattern, or a repeat |
+| `/entity` | `annotations.entity.invalid` | more than 16 values, a value that is not a lower-case UUID (`checkout`, upper case), or a repeat |
+| `/orgWide` | `annotations.orgWide.invalid` | given twice, not `true` or `false`, or given without `entity` |
+| `/beforeAt` | `annotations.beforeAt.invalid` | given twice, not a canonical integer 0 … 253402300799999, or absent while `beforeId` is given |
+| `/beforeId` | `annotations.beforeId.invalid` | given twice, not a lower-case canonical UUID, or absent while `beforeAt` is given |
 
 A missing partner of the cursor is reported on its own pointer: `beforeId` alone is a `/beforeAt`
 error.
 
-| Status                                                  | When                                                                                                                             |
-| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| 400 `invalid` "invalid request", no fields              | the body is not exactly one JSON object (empty, an array, a string, or an object followed by more data)                          |
-| 413 `invalid`                                           | the body is larger than 16 KiB                                                                                                   |
-| 403 `scope_denied` "data scope denied", no fields       | the request has no data scope, or a scope that allows nothing; no statement runs                                                 |
-| 403 `scope_denied` "outside your data scope", one field | a create outside the scope (`/entity`, `annotations.entity.scope` or `annotations.scope`)                                        |
-| 404 `not_found` "annotation not found"                  | delete of an id the organisation does not have, or outside the data scope                                                        |
-| 503 `unavailable`                                       | the server has no Postgres (no annotations service), or a store error; the error is logged with the operation and the request id |
+| Status | When |
+|---|---|
+| 400 `invalid` "invalid request", no fields | the body is not exactly one JSON object (empty, an array, a string, or an object followed by more data) |
+| 413 `invalid` | the body is larger than 16 KiB |
+| 403 `scope_denied` "data scope denied", no fields | the request has no data scope, or a scope that allows nothing; no statement runs |
+| 403 `scope_denied` "outside your data scope", one field | a create outside the scope (`/entity`, `annotations.entity.scope` or `annotations.scope`) |
+| 404 `not_found` "annotation not found" | delete of an id the organisation does not have, or outside the data scope |
+| 503 `unavailable` | the server has no Postgres (no annotations service), or a store error; the error is logged with the operation and the request id |
 
 The database repeats every rule as a CHECK (`kind`, text length, tag count, the 31-day range), so a
 row that bypasses the API cannot break them either.
@@ -265,9 +261,9 @@ Each create and each delete appends one event to the organisation's hash-chained
 same transaction (T11-017). The resource kind is `annotation` and the resource id is the
 annotation's id.
 
-| Action              | Diff                                                            |
-| ------------------- | --------------------------------------------------------------- |
-| `annotation.create` | `[{"op":"add","path":"","value":A}]`                            |
+| Action | Diff |
+|---|---|
+| `annotation.create` | `[{"op":"add","path":"","value":A}]` |
 | `annotation.delete` | `[{"op":"test","path":"","value":A},{"op":"remove","path":""}]` |
 
 `A` is the annotation as the API returns it, `entity` included. A delete of an absent id, or of a

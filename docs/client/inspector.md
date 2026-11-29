@@ -26,21 +26,21 @@ covers the code in `client/src/inspector/` and its wiring; the design is
   from a registration;
 - the page's one `document` `keydown` listener (the Esc ladder) and the live region.
 
-| Prop                  | Board                                                              | Explore                                             |
-| --------------------- | ------------------------------------------------------------------ | --------------------------------------------------- |
-| `surface`             | `'board'`                                                          | `'explore'`                                         |
-| `filters`             | the board's `f=` filters, in URL order                             | Explore's own `f=` filters, which it applies (#193) |
-| `originKey(panelId)`  | JSON of the panel's `[query, vis]`, or null when the panel is gone | the page's `q`                                      |
-| `onEditQuery(origin)` | opens the panel editor for `origin.panelId`                        | focuses the query editor                            |
+| Prop | Board | Explore |
+|---|---|---|
+| `surface` | `'board'` | `'explore'` |
+| `filters` | the board's `f=` filters, in URL order | Explore's own `f=` filters, which it applies (#193) |
+| `originKey(panelId)` | JSON of the panel's `[query, vis]`, or null when the panel is gone | the page's `q` |
+| `onEditQuery(origin)` | opens the panel editor for `origin.panelId` | focuses the query editor |
 
 Kinds reach the host only through hooks:
 
-| Hook                      | Returns                                                                                                                 |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `useInspector()`          | `InspectorHostApi` (`inspect`, `select`, `registerMembers`, `resolveMembers`, `registerEscape`), or null without a host |
-| `useSelection()`          | the page selection, or null                                                                                             |
-| `useInspectedPanelId()`   | the board panel the Inspector was opened from (the origin outline, T25-014)                                             |
-| `useChartInspect(origin)` | `{ onInspect, onEmptyClick }` for `ChartFrame` and `LogStream`; `{}` without a host                                     |
+| Hook | Returns |
+|---|---|
+| `useInspector()` | `InspectorHostApi` (`inspect`, `select`, `registerMembers`, `resolveMembers`, `registerEscape`), or null without a host |
+| `useSelection()` | the page selection, or null |
+| `useInspectedPanelId()` | the board panel the Inspector was opened from (the origin outline, T25-014) |
+| `useChartInspect(origin)` | `{ onInspect, onEmptyClick }` for `ChartFrame` and `LogStream`; `{}` without a host |
 
 **Lifetime (T25-012).** The Inspector shows a snapshot. A refresh or a window change keeps it; it
 closes when `originKey` of its panel changes (the panel removed, its query or vis edited, Explore
@@ -57,12 +57,12 @@ panels' canvases are new too. The selection survives a close.
 
 A kind sends one `InspectRequest` (`inspector/types.ts`):
 
-| Field                   | Meaning                                                                                                                                                                   |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `origin`                | `surface`, `panelId` (null on Explore), `title`, `query` (board: the panel's expanded text; Explore: `q`; null before a run), the Context `window` at the gesture, `unit` |
-| `target`                | one member of `InspectorTarget`: `point` (line, bars), `bucket` (heatmap), `value` (stat), `logLine`, `mark` (the bar chart, #173 Part 3a), `geo` (the map, #234 Part 3)  |
-| `selection`             | what the inspect selects: `selectionOf(target)`                                                                                                                           |
-| `source`, `returnFocus` | pointer or keyboard; the element focus returns to on close                                                                                                                |
+| Field | Meaning |
+|---|---|
+| `origin` | `surface`, `panelId` (null on Explore), `title`, `query` (board: the panel's expanded text; Explore: `q`; null before a run), the Context `window` at the gesture, `unit` |
+| `target` | one member of `InspectorTarget`: `point` (line, bars), `bucket` (heatmap), `value` (stat), `logLine`, `mark` (the bar chart, #173 Part 3a), `geo` (the map, #234 Part 3) |
+| `selection` | what the inspect selects: `selectionOf(target)` |
+| `source`, `returnFocus` | pointer or keyboard; the element focus returns to on close |
 
 `inspectorModel(req, env)` (`inspector/model.ts`) is pure. It renders every target into the fixed
 sections, in order: header, value, details, labels, members (when the target has them), pivots,
@@ -70,13 +70,13 @@ query and actions (T25-003). Empty sections say why: "No labels", "No query: run
 Values go through `formatValue` with a "Raw" fact; NaN reads "no value"; times are in the page's
 zone to the millisecond, and a log line also shows its exact nanoseconds (T25-004).
 
-| Target    | Primary                                                                                                        | Details                                                                                                 | Selection                                                    |
-| --------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `point`   | the value in the panel's unit                                                                                  | Raw, Time                                                                                               | `{[key], null, null}`                                        |
-| `bucket`  | the count in the count unit                                                                                    | Range (`≤ hi`, `lo – hi`, `> lo`), Raw count, From – to                                                 | `{[], tMs, toMs}`                                            |
-| `value`   | the value; a crossed threshold shows its state colour and glyph                                                | Raw, Time (if any), State (if any)                                                                      | `{[key], null, null}`, or none for a scalar                  |
-| `logLine` | the line (monospace, scrolls past 120 px)                                                                      | Level, Time in ns, Local time; Metadata and Parsed labels                                               | `{[streamKey], ms, ms + 1}`                                  |
-| `mark`    | the value in the target's unit (`no data` when not finite); a crossed threshold shows its state; no subheading | Raw, Baseline (finite only), State (if any), Series key, Reduced over `<from> – <to>` (`formatClockMs`) | `{[key], null, null}`, or the members' keys for an aggregate |
+| Target | Primary | Details | Selection |
+|---|---|---|---|
+| `point` | the value in the panel's unit | Raw, Time | `{[key], null, null}` |
+| `bucket` | the count in the count unit | Range (`≤ hi`, `lo – hi`, `> lo`), Raw count, From – to | `{[], tMs, toMs}` |
+| `value` | the value; a crossed threshold shows its state colour and glyph | Raw, Time (if any), State (if any) | `{[key], null, null}`, or none for a scalar |
+| `logLine` | the line (monospace, scrolls past 120 px) | Level, Time in ns, Local time; Metadata and Parsed labels | `{[streamKey], ms, ms + 1}` |
+| `mark` | the value in the target's unit (`no data` when not finite); a crossed threshold shows its state; no subheading | Raw, Baseline (finite only), State (if any), Series key, Reduced over `<from> – <to>` (`formatClockMs`) | `{[key], null, null}`, or the members' keys for an aggregate |
 
 A `mark` target is `{ type: 'mark', target: InspectTarget }`, where `InspectTarget` (also in
 `inspector/types.ts`) is `{ panelId, kind: 'barchart', title, mark, members, unit, window, query }`:
@@ -93,12 +93,12 @@ rows built by `geoTarget`; `inspectorModel` renders it with `inspector/geoModel.
 [T25 §4.9](../../designs/technical/T25-inspector-and-pivots.md)). The heading is the target's
 title; the selection is its rows' keys.
 
-| Kind        | Subheading                          | Primary                    | Details                                                                                                                                                                                                                                                                                                                                                      | Members                                                   | Pivots                                                          |
-| ----------- | ----------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- | --------------------------------------------------------------- |
-| `marker`    | the place, else the location status | the value; a crossed state | Value status (OK, No value, Infinite, Out of range), Location (4 dp) or its status, Source `‹key› ‹code› (‹provider›)` (coordinates: `‹key› lat, lon`), Location detail `‹status›: ‹detail›` (when not placed), Group (`… (in other (n))` for an aggregated row), Draw (On the map, Not placed, Outside the map, Not drawn: no usable value, Not drawn: cap) | —                                                         | the `mark` pivots over the origin window, from the row's labels |
-| `cluster`   | `near ‹seed place›`                 | `min – max`                | Worst state, Values                                                                                                                                                                                                                                                                                                                                          | its rows (names, with their labels)                       | none                                                            |
-| `aggregate` | `‹n› groups, ‹m› series`            | `min – max`                | —                                                                                                                                                                                                                                                                                                                                                            | its member groups (final labels, with `{groupBy: value}`) | none                                                            |
-| `group`     | `‹m› series`                        | `min – max`                | Worst state, Values                                                                                                                                                                                                                                                                                                                                          | its rows                                                  | none                                                            |
+| Kind | Subheading | Primary | Details | Members | Pivots |
+|---|---|---|---|---|---|
+| `marker` | the place, else the location status | the value; a crossed state | Value status (OK, No value, Infinite, Out of range), Location (4 dp) or its status, Source `‹key› ‹code› (‹provider›)` (coordinates: `‹key› lat, lon`), Location detail `‹status›: ‹detail›` (when not placed), Group (`… (in other (n))` for an aggregated row), Draw (On the map, Not placed, Outside the map, Not drawn: no usable value, Not drawn: cap) | — | the `mark` pivots over the origin window, from the row's labels |
+| `cluster` | `near ‹seed place›` | `min – max` | Worst state, Values | its rows (names, with their labels) | none |
+| `aggregate` | `‹n› groups, ‹m› series` | `min – max` | — | its member groups (final labels, with `{groupBy: value}`) | none |
+| `group` | `‹m› series` | `min – max` | Worst state, Values | its rows | none |
 
 Members show entries 0–7 with their label maps; with more than eight, `resolve` is
 `{panelId, runId: 'geo:' + id}`, and the host answers it from the open request's top view. `next`
@@ -116,14 +116,14 @@ A member entry can open a deeper view inside the open request
 host's state, never new requests: nothing is fetched, so there is nothing to race, and every view
 is built from the root target's snapshot (a refresh never changes an open view).
 
-| Piece                     | What it is                                                                                                                                                                                                                                                                  |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NavView` (`types.ts`)    | `{ target, selection, title }`: one deeper view                                                                                                                                                                                                                             |
-| `InspectorState.nav`      | the pushed views, in order; `[]` at rest. The **top** is `topOf(state)`: the last view, else `req.target`                                                                                                                                                                   |
+| Piece | What it is |
+|---|---|
+| `NavView` (`types.ts`) | `{ target, selection, title }`: one deeper view |
+| `InspectorState.nav` | the pushed views, in order; `[]` at rest. The **top** is `topOf(state)`: the last view, else `req.target` |
 | `push {seq, depth, view}` | applies only while a request is open, `seq` is its `seq` and `depth` is `nav.length`; the selection becomes the view's, and a collapsed sheet expands. Anything else is a no-op: an entry of an older request, a second press before the next render, a press after a close |
-| `pop {to}`                | for `0 ≤ to < nav.length`: keeps `nav.slice(0, to)`; the selection becomes the new top's (`req.selection` at 0); a collapsed sheet expands, so an Esc pop from the tab shows and focuses the parent's heading                                                               |
-| reset                     | `inspect`, `close`, a matching `originChanged` and `reset` empty the stack; `select` keeps it                                                                                                                                                                               |
-| `MemberSection.next`      | `(i) => NavView \| null`: geo targets only; null for every other kind, whose entries stay plain text                                                                                                                                                                        |
+| `pop {to}` | for `0 ≤ to < nav.length`: keeps `nav.slice(0, to)`; the selection becomes the new top's (`req.selection` at 0); a collapsed sheet expands, so an Esc pop from the tab shows and focuses the parent's heading |
+| reset | `inspect`, `close`, a matching `originChanged` and `reset` empty the stack; `select` keeps it |
+| `MemberSection.next` | `(i) => NavView \| null`: geo targets only; null for every other kind, whose entries stay plain text |
 
 The sheet renders `inspectorModel({ ...req, target: top }, env, nav.length)`. With a non-empty
 stack its header shows **Back to ‹previous›** (the title of the view below, else the root's
@@ -168,11 +168,11 @@ use the per-panel resolver stack.
 
 ## Gestures (T25-005)
 
-| Kind                | Pointer                                                                                               | Keyboard                                                                                          |
-| ------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| line, bars, heatmap | a click on the plot: the engine's `select` event names the mark (an empty click clears the selection) | Enter or Space on the crosshair slider inspects its selected row                                  |
-| stat                | a transparent "Inspect <title>" button over the tile                                                  | Enter or Space on it                                                                              |
-| logs                | a row click (not while a text selection is anchored in the row)                                       | Enter on the list focuses its first visible row; ↑ and ↓ move by one row; Enter or Space inspects |
+| Kind | Pointer | Keyboard |
+|---|---|---|
+| line, bars, heatmap | a click on the plot: the engine's `select` event names the mark (an empty click clears the selection) | Enter or Space on the crosshair slider inspects its selected row |
+| stat | a transparent "Inspect <title>" button over the tile | Enter or Space on it |
+| logs | a row click (not while a text selection is anchored in the row) | Enter on the list focuses its first visible row; ↑ and ↓ move by one row; Enter or Space inspects |
 
 A click is a left press with no modifier that travelled less than `chart-brush-min` (4 px,
 Euclidean) and committed no camera move; anything more is the camera's. Series-table rows (Explore
@@ -185,12 +185,12 @@ Every `ChartFrame` reads `useSelection()` and calls `frame.setSelection(sel)`; t
 in its layer pass on the next frame, in every panel including the source (T02-025, ADR-0025). A
 frame dims only if one of the keys is among its own series; otherwise it draws only the interval:
 
-| Kind                           | Drawing                                                                                               |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| line                           | unselected series at `opacity.dimmed` (0.35); each selected series over a `focus` underlay 4 px wider |
-| bars                           | unselected segments dimmed; a selected segment gets a 2 px inner `focus` stroke                       |
-| line, heatmap with an interval | a `selection` band over `[fromMs, toMs)`, at least one device pixel wide                              |
-| stat                           | its key selected: a 2 px `focus` ring inside the tile                                                 |
+| Kind | Drawing |
+|---|---|
+| line | unselected series at `opacity.dimmed` (0.35); each selected series over a `focus` underlay 4 px wider |
+| bars | unselected segments dimmed; a selected segment gets a 2 px inner `focus` stroke |
+| line, heatmap with an interval | a `selection` band over `[fromMs, toMs)`, at least one device pixel wide |
+| stat | its key selected: a 2 px `focus` ring inside the tile |
 
 The frame host mirrors the keys in `data-selection-keys`. `LogStream` matches rows itself
 (`logRowMatch`): a matching row gets the `selection` background, a 2 px `focus` bar, the hidden
@@ -225,12 +225,12 @@ An enabled chip is a link: a plain or Shift click navigates in place; ⌘ or Ctr
 button open a new tab (INT-036 interim). A disabled chip stays focusable, dashed, described by its
 reason, which is also listed under the chips.
 
-| Chip                     | Available when                                            | Goes to                                                                                                                                                                                                                            |
-| ------------------------ | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Explore                  | the board panel has run (`origin.query`)                  | `exploreHrefFor(tenant, lang, vis, search, text, filters)`: the panel's expanded query, with the Context's time and refresh and the board's `f=` in URL order, which Explore applies (#193)                                        |
-| Logs ±1 min              | the logs selector has a matcher                           | Explore › Logs at the target's instant ± 1 min (a bucket: its column ± 1 min; no instant: the origin window), refresh off, `q` the selector                                                                                        |
-| Traces, Profiles, Entity | never in I1                                               | —                                                                                                                                                                                                                                  |
-| Label filter             | the origin has a query and the target a label pair to add | one chip per label pair, in the Labels order (`job=shop/checkout`): Explore on the origin's query with the Context's filters and `f=<k>=<v>` added, replacing a filter with the same key (#193; on Explore, Explore's own filters) |
+| Chip | Available when | Goes to |
+|---|---|---|
+| Explore | the board panel has run (`origin.query`) | `exploreHrefFor(tenant, lang, vis, search, text, filters)`: the panel's expanded query, with the Context's time and refresh and the board's `f=` in URL order, which Explore applies (#193) |
+| Logs ±1 min | the logs selector has a matcher | Explore › Logs at the target's instant ± 1 min (a bucket: its column ± 1 min; no instant: the origin window), refresh off, `q` the selector |
+| Traces, Profiles, Entity | never in I1 | — |
+| Label filter | the origin has a query and the target a label pair to add | one chip per label pair, in the Labels order (`job=shop/checkout`): Explore on the origin's query with the Context's filters and `f=<k>=<v>` added, replacing a filter with the same key (#193; on Explore, Explore's own filters) |
 
 **The logs selector** is the target's identity AND the translated filters, every constraint kept:
 the identity is `service_name`, else `job` translated; a log line uses every stream label. The
@@ -250,9 +250,9 @@ chips wrap as one group under the **Label filter** heading and one Context line;
 
 - `Carried: time, filters · Not carried yet: baseline` when the chip carries every active filter
   (Explore and the Label filter chips always do), else `Carried: time · Not carried yet:
-baseline`;
+  baseline`;
 - Logs: `Not carried to logs: instance` for each dropped filter key, and `Context filter
-job=shop/web conflicts with this target: no logs can match` per conflicting filter.
+  job=shop/web conflicts with this target: no logs can match` per conflicting filter.
 
 ## Actions and copy (T25-015)
 
@@ -288,15 +288,15 @@ the content width less 24 px). It never reflows the board, so nothing re-queries
 
 ## Tokens
 
-| Token                                                          | Value                                                                       | Use                                        |
-| -------------------------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------ |
-| `color.material-menu`                                          | dark `#1E2127EB`, light `#FAFBFCE6`; `color.surface-1` without translucency | the sheet                                  |
-| `color.selection`                                              | `accent` at 16 %                                                            | the band, selected log rows and table rows |
-| `opacity.dimmed`                                               | 0.35                                                                        | unselected marks                           |
-| `size.inspector`, `size.inspector-tab`, `size.inspector-inset` | 360, 40, 12 px                                                              | the sheet                                  |
-| `radius.md`                                                    | 10 px (was `radius.float`)                                                  | the sheet                                  |
-| `elevation.2`, `material.filter`                               | the menu elevation; `blur(24px) saturate(180%)`                             | the sheet                                  |
-| `motion.float-open`                                            | 200 ms                                                                      | the opening                                |
+| Token | Value | Use |
+|---|---|---|
+| `color.material-menu` | dark `#1E2127EB`, light `#FAFBFCE6`; `color.surface-1` without translucency | the sheet |
+| `color.selection` | `accent` at 16 % | the band, selected log rows and table rows |
+| `opacity.dimmed` | 0.35 | unselected marks |
+| `size.inspector`, `size.inspector-tab`, `size.inspector-inset` | 360, 40, 12 px | the sheet |
+| `radius.md` | 10 px (was `radius.float`) | the sheet |
+| `elevation.2`, `material.filter` | the menu elevation; `blur(24px) saturate(180%)` | the sheet |
+| `motion.float-open` | 200 ms | the opening |
 
 ## Limits
 
@@ -319,20 +319,20 @@ the content width less 24 px). It never reflows the board, so nothing re-queries
 
 ## Design references (T25 map)
 
-| Rule                                     | Where                                                                                                                                   |
-| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| T25-001 one host per page                | `InspectorHost` in `BoardPage`, `MetricsPage`, `LogsPage`                                                                               |
-| T25-002 envelope and union               | `inspector/types.ts`, `charts/inspectTarget.ts`, `LogStream`                                                                            |
-| T25-003, T25-004 sections and raw values | `inspector/model.ts`, `Inspector.tsx`                                                                                                   |
-| T25-005 gestures                         | engine `select` (`canvas2d/select.ts`), `ChartFrame`, `LogStream`                                                                       |
-| T25-006 shared selection                 | `host.tsx`, `canvas2d/selection.ts`, `logRowMatch`                                                                                      |
-| T25-007 Esc ladder                       | `inspector/escape.ts`, `host.tsx`                                                                                                       |
-| T25-008 focus and live region            | `Inspector.tsx`, `host.tsx`                                                                                                             |
-| T25-009, T25-010 pivots and Context      | `inspector/pivots.ts`, `model.ts`, `boards/exploreLink.ts`                                                                              |
-| T25-011 members                          | `inspector/members.ts`; entry buttons in `Inspector.tsx`; geo `next` in `geoModel.ts`                                                   |
-| T25-012 lifetime                         | `host.tsx` (`originKey`), `store.ts` (the stack goes with the request)                                                                  |
-| T25 §4.8 navigation stack                | `inspector/store.ts` (`nav`, `push`, `pop`, `topOf`, `viewKey`), `Inspector.tsx` (Back, the path), `host.tsx` (the Esc pop, member ids) |
-| T25-013 look and motion                  | `Inspector.module.css`                                                                                                                  |
-| T25-014 source cue                       | `PanelFrame` (`data-inspector-origin`)                                                                                                  |
-| T25-015 actions                          | `Inspector.tsx`                                                                                                                         |
-| T25-016 table-row source                 | `SeriesTable`                                                                                                                           |
+| Rule | Where |
+|---|---|
+| T25-001 one host per page | `InspectorHost` in `BoardPage`, `MetricsPage`, `LogsPage` |
+| T25-002 envelope and union | `inspector/types.ts`, `charts/inspectTarget.ts`, `LogStream` |
+| T25-003, T25-004 sections and raw values | `inspector/model.ts`, `Inspector.tsx` |
+| T25-005 gestures | engine `select` (`canvas2d/select.ts`), `ChartFrame`, `LogStream` |
+| T25-006 shared selection | `host.tsx`, `canvas2d/selection.ts`, `logRowMatch` |
+| T25-007 Esc ladder | `inspector/escape.ts`, `host.tsx` |
+| T25-008 focus and live region | `Inspector.tsx`, `host.tsx` |
+| T25-009, T25-010 pivots and Context | `inspector/pivots.ts`, `model.ts`, `boards/exploreLink.ts` |
+| T25-011 members | `inspector/members.ts`; entry buttons in `Inspector.tsx`; geo `next` in `geoModel.ts` |
+| T25-012 lifetime | `host.tsx` (`originKey`), `store.ts` (the stack goes with the request) |
+| T25 §4.8 navigation stack | `inspector/store.ts` (`nav`, `push`, `pop`, `topOf`, `viewKey`), `Inspector.tsx` (Back, the path), `host.tsx` (the Esc pop, member ids) |
+| T25-013 look and motion | `Inspector.module.css` |
+| T25-014 source cue | `PanelFrame` (`data-inspector-origin`) |
+| T25-015 actions | `Inspector.tsx` |
+| T25-016 table-row source | `SeriesTable` |
