@@ -15,9 +15,9 @@ every version, the actor of every audit event, and the owner of the starred and 
 The tables are described in [the database page](database.md#schema-migration-2), and the board
 tags cache in [migration 4](database.md#schema-migration-4).
 
-## Board spec v15
+## Board spec v18
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 15. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 18. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -35,7 +35,9 @@ version 12, the log-display version (#298), adds a Logs panel's options `wrap`, 
 version 14, the stat-instant version (#292), adds a stat's option `queryType`
 ([stat query type](#stat-query-type-v14));
 version 15, the multi-query version (#204), adds a data panel's optional `queries`, A to D, in
-place of its `query` ([multiple queries](#multiple-queries-v15)).
+place of its `query` ([multiple queries](#multiple-queries-v15)); versions 16 and 17 are those of
+#370 and #372; version 18, the state-timeline version (#170), adds the data kind `stateTimeline`
+and its options ([state timeline](#state-timeline-statetimeline-v18)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -396,6 +398,31 @@ The rules, after the other option keys, in this order:
 | `rowLabels` empty, over 8, a name not matching, or a name twice | `…/vis/options/rowLabels` | `board.options.rowLabels.invalid` |
 | `level` not `tag` or `none` | `…/vis/options/level` | `board.options.level.invalid` |
 
+#### State timeline (`stateTimeline`, v18)
+
+A data kind (#170, [T21](../../designs/technical/T21-time-and-distribution-panels.md) §5): one
+row per series, its values drawn as states or categories. Its options, all optional, are:
+
+| Key | Type | Values | Default |
+|---|---|---|---|
+| `mappings` | array | at most 32 value mappings, first match wins | none |
+| `showValues` | string | `auto`, `always`, `never` | `auto` |
+| `rowHeight` | number | 0.5 to 1: the bar's share of a row | 0.9 |
+| `perPage` | number | a whole number 1 to 100 | 20 |
+
+A mapping is `{match, text, colour}`. `match` is `{kind: "value", value}`, `{kind: "range", from,
+to}` (from ≤ v < to, `from` < `to`) or `{kind: "nan"}` (no data: null, NaN and gaps); no other
+member. `text` is 1 to 64 characters and not blank. `colour` is `{role: "state", state}` (`ok`,
+`watch`, `degraded`, `failing`, `unknown`) or `{role: "series", index}` (a whole number 0 to 7); a
+`nan` mapping is always `{role: "state", state: "unknown"}` (T21-011). A problem is
+`board.options.mappings.invalid` at the member at fault (`…/mappings/<i>/match`, `/text` or
+`/colour`), or at `…/mappings` for more than 32; a bad `showValues`, `rowHeight` or `perPage` is
+`board.options.<key>.invalid`. A state timeline has no `thresholds` (`board.json.unknownKey`), and
+its keys are unknown on every other kind. A server older than v18 refuses the kind with
+`board.vis.kind.invalid`, which the client shows as "This server does not support state timeline
+panels yet". Fixtures: `api/fixtures/board-spec/v18-stateTimeline.json` and the `state-*` rows of
+`invalid.json`.
+
 #### Multiple queries (v15)
 
 A data panel has one query (`query`, as before) or 2 to 4 (`queries`, SRF-030). Each entry has a
@@ -624,17 +651,17 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 15 is the current
-version; a version 1 to 14 spec is a subset of it and reads unchanged (the identity upcast:
-versions 1 to 15 decode unchanged; a one-query panel keeps its `query`). Every write stores version 15. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 18 is the current
+version; a version 1 to 17 spec is a subset of it and reads unchanged (the identity upcast:
+versions 1 to 18 decode unchanged; a one-query panel keeps its `query`). Every write stores version 18. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v14 row | Reads a v15 row | Writes |
+| Server | Reads a v1 to v17 row | Reads a v18 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 15 |
-| the previous release (v14), during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | 14 |
+| this release | unchanged | parsed | `schema_version` 18 |
+| a previous release, during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | its own version |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
 v15 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec

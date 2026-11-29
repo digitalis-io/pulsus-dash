@@ -882,6 +882,12 @@ the element to return focus to, labels the canvas `<title>: <n> bars` (then the 
 shows no `Showing X of N series` notice: `CategoryChart`'s meter states the coverage. Under
 `engine=wasm` the bar chart stays on Canvas 2D until the engine implements ADR-0028 and ADR-0029.
 
+## State timeline (#170)
+
+The `stateTimeline` kind (T21, ADR-0041): value mappings, Unknown coverage, runs and reduction
+marks, the keyboard, the `segment` item and the `stateRun` Inspector target, drawn by Canvas 2D
+until the engine port. See [State timeline](state-timeline.md).
+
 ## Table view and coverage meter
 
 The kit table view and the coverage meter are documented with the categorical panels:

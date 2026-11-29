@@ -42,6 +42,7 @@
 | [0038](0038-page-range-store-and-scope-lease.md) | Board range data from a page-wide store of 256-step buckets under a scope epoch, `scope_seq` and a 5 min lease; the client picks a ladder step, the server validates and plans; a line frame holds its window ± 1 with `fit`; one scheduler for every board range request; amends 0021 §1, 0014 §3, 0034 §3 | **Accepted** (on merge of #304) |
 | [0039](0039-data-crossfade-on-the-seam.md) | The series `FrameData` carries `transition: 'crossfade'`; both engines fade the line over 150 ms; reduced motion cuts; amends 0014 §3 | **Accepted** (on merge of #304) |
 | [0040](0040-service-map-api-snapshot-and-stream.md) | The service map API is a binary topology snapshot per scope plus a server-pushed change stream, with REST detail reads; no GraphQL | **Accepted** (owner, 2026-11-28) |
+| [0041](0041-state-timeline-seam.md) | The chart seam gains the state timeline: `StateTimelineSpec`, the `segment` item, the summary's `states` and `facts`, `FrameInit.panelId` and frame-owned keys on the shared camera; Canvas 2D draws it until the engine port; amends 0014 §3, §4 | **Accepted** (on merge of #170) |
 
 Format: context, decision, consequences. An ADR is immutable once Accepted. It can be changed
 only by a later ADR that supersedes it.
