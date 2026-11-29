@@ -44,6 +44,7 @@
 | [0040](0040-service-map-api-snapshot-and-stream.md) | The service map API is a binary topology snapshot per scope plus a server-pushed change stream, with REST detail reads; no GraphQL | **Accepted** (owner, 2026-11-28) |
 | [0042](0042-app-worker-policy.md) | Application workers start through one `pulsus-app-workers` Trusted Types policy in `client/src/workers/`, admitting a build-checked allowlist of bundled worker URLs; T03-001 has no exception; amends 0026 and 0033 | Proposed |
 | [0048](0048-board-refresh-follow-glides-together.md) | A board's charts glide together on a refresh: a chart whose answer is in waits for the board's other answers (at most 2.5 s), then all glides start in one frame; the follow's hold is 3 s; an equal spec is not sent again; amends T02-007's v1 note | Proposed |
+| [0049](0049-3d-forms-equal-pose-and-comparison-layers.md) | 3D forms of the metrics kinds: front and top equal-pose classes on the T27-012 morph; the bar chart, pie and ungrouped histogram take depth from comparison layers at −1 d and −7 d; the pie in 3D is comparison rings, never tilted; amends 0014 §3 | Proposed |
 
 Format: context, decision, consequences. An ADR is immutable once Accepted. It can be changed
 only by a later ADR that supersedes it.
