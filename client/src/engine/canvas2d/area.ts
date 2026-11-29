@@ -9,13 +9,16 @@
  * not at all. Canvas 2D never projects an out-of-range value: the ends are classed in value space
  * against the axis [min, max], the crossings are cut parameters on the original line (halved when
  * the difference overflows, as the engine's `encode.rs` `cut`), and only in-range values and the
- * crossing points are projected, fraction first (`tickY`), so every coordinate is finite.
+ * crossing points are projected, fraction first (`tickY`), so every coordinate is finite. The area
+ * runs on to the first sample past each edge of the plot with the line (`edgeJoins`), clipped there,
+ * so it never ends short of the line while the window glides.
  */
 import { opacity } from '../../styles/tokens';
 import type { SeriesFrame } from '../../data/frames';
 import type { FrameSelection, PlotRect, TimeWindow, ValueRange, VisSpec } from '../api';
 import { lineColumns, type Column } from './columns';
 import type { Ctx2D } from './ctx';
+import { edgeJoins, type EdgeJoin } from './edgeSegments';
 import { withAlpha } from './palette';
 import { tickY } from './valueTicks';
 
@@ -85,15 +88,26 @@ export function areaPieces(
   return pieces;
 }
 
+/** The joins across the plot's edges (`edgeJoins`): the area runs on to them with the line. */
+export interface AreaEdges {
+  readonly lead: EdgeJoin | null;
+  readonly trail: EdgeJoin | null;
+}
+
+const NO_EDGES: AreaEdges = { lead: null, trail: null };
+
 /**
  * The area polygons of one series: a polygon per run of consecutive joins the line does not break
  * (a NaN before a column's first sample ends it, one inside a column too), from the first join's x
- * at the bottom along the pieces' top edges back to the bottom at the last join's x.
+ * at the bottom along the pieces' top edges back to the bottom at the last join's x. With `edges`,
+ * the join across the left edge leads into the first column and the one across the right edge
+ * leaves the last (both clipped to the plot by the caller), so the area ends where the line does.
  */
 export function areaPolygons(
   cols: readonly (Column | null)[],
   plot: PlotRect,
   domain: { readonly min: number; readonly max: number },
+  edges: AreaEdges = NO_EDGES,
 ): (readonly [number, number])[][] {
   const bottom = plot.y + plot.height;
   const out: (readonly [number, number])[][] = [];
@@ -105,6 +119,14 @@ export function areaPolygons(
     out.push(poly);
     poly = null;
   };
+  const add = (x0: number, x1: number, va: number, vb: number): void => {
+    const pieces = areaPieces(x0, x1, va, vb, domain.min, domain.max, plot.y, plot.height);
+    if (pieces.length === 0) return;
+    poly ??= [[x0, bottom]];
+    for (const s of pieces) poly.push([s.x0, s.y0], [s.x1, s.y1]);
+    lastX = x1;
+  };
+  if (edges.lead !== null) add(edges.lead.xa, edges.lead.xb, edges.lead.va, edges.lead.vb);
   let prev: Column | null = null;
   for (const c of cols) {
     if (c === null) continue;
@@ -113,13 +135,13 @@ export function areaPolygons(
     if (p === null) continue;
     if (c.gapLead || p.gapInner) close();
     if (c.gapLead) continue;
-    const x0 = plot.x + p.x + 0.5;
-    const x1 = plot.x + c.x + 0.5;
-    const pieces = areaPieces(x0, x1, p.last, c.first, domain.min, domain.max, plot.y, plot.height);
-    if (pieces.length === 0) continue;
-    poly ??= [[x0, bottom]];
-    for (const s of pieces) poly.push([s.x0, s.y0], [s.x1, s.y1]);
-    lastX = x1;
+    add(plot.x + p.x + 0.5, plot.x + c.x + 0.5, p.last, c.first);
+  }
+  const t = edges.trail;
+  if (t !== null) {
+    // The line breaks inside the last column: the join out of it starts a polygon of its own.
+    if (prev?.gapInner === true) close();
+    add(t.xa, t.xb, t.va, t.vb);
   }
   close();
   return out;
@@ -133,8 +155,9 @@ export function fillArea(
   domain: { readonly min: number; readonly max: number },
   colour: string,
   alphaTop: number,
+  edges: AreaEdges = NO_EDGES,
 ): void {
-  const polys = areaPolygons(cols, plot, domain);
+  const polys = areaPolygons(cols, plot, domain, edges);
   if (polys.length === 0) return;
   const bottom = plot.y + plot.height;
   const g = ctx.createLinearGradient(0, plot.y, 0, bottom);
@@ -187,7 +210,8 @@ export function drawAreas(
   ctx.clip();
   for (const s of shown) {
     const cols = lineColumns(s.timestamps, s.values, window, plot);
-    fillArea(ctx, cols, plot, domain, colourOf(s), alpha);
+    // On to the samples past the plot's edges (clipped), with the line (`edgeSegments.ts`).
+    fillArea(ctx, cols, plot, domain, colourOf(s), alpha, edgeJoins(s, window, plot));
   }
   ctx.restore();
 }

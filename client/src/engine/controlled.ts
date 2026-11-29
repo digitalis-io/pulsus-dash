@@ -36,7 +36,10 @@
  *
  * The refresh follow: `setTimeWindow(w, 'follow')` writes no camera until the controller glides
  * (its data is in, no interaction); the data goes without `reveal` and with no layout change (the
- * Overlay record keeps the pointer), and the glide is one Camera record per animation frame.
+ * Overlay record keeps the pointer), and the glide is one Camera record per animation frame. A
+ * follow to the same window (a fixed range's refresh) sends changed data as a crossfade
+ * (`transition: 'crossfade'`, ADR-0039: the worker fades the previous chunk by a uniform) while the
+ * value range eases through Camera records; the same answer again goes as a cut.
  */
 import type {
   ChartFrame,
@@ -53,7 +56,7 @@ import type {
 } from './api';
 import { defaultLatch } from './canvas2d/Canvas2DEngine';
 import { lineAutoDomain } from './canvas2d/draw';
-import { REVEAL_ARM_MS } from './controller/morph';
+import { REVEAL_ARM_MS, sameSeries } from './controller/morph';
 import { FrameController } from './controller/controller';
 import type { ControllerDeps, Stage } from './controller/stage';
 import type { EngineFrame } from './wasm/frame';
@@ -281,7 +284,10 @@ export class ControlledFrame implements ChartFrame {
       this.controller.layoutChanged();
     }
     this.flush();
-    this.inner.setData(data, reveal);
+    // A fixed range's refresh: the changed points crossfade under the easing value range.
+    const fade =
+      line && follow && this.controller.followInPlace && !sameSeries(prev.series, data.series);
+    this.inner.setData(fade ? { ...data, transition: 'crossfade' } : data, reveal);
     this.animate();
   }
 

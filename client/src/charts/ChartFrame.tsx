@@ -156,9 +156,9 @@ export interface ChartFrameProps {
    */
   readonly legendFormat?: string | null;
   /**
-   * A new answer for the window is loading (default false). After a refresh's `follow` the data
-   * shown meanwhile (the previous answer, a partial fill) is held back, so the chart glides once,
-   * with the answer.
+   * A new answer for the window is loading (default false). After a refresh's `follow` (also the
+   * follow to the same window that a fixed range's refresh sends) the data shown meanwhile (the
+   * previous answer, a partial fill) is held back, so the chart glides once, with the answer.
    */
   readonly fetching?: boolean;
 }
@@ -362,7 +362,7 @@ export function ChartFrame({
   fetching = false,
 }: ChartFrameProps) {
   const engine = useContext(ChartEngineContext);
-  const { window: win, search, dispatch } = useTimeContext();
+  const { window: win, search, refreshEpoch, dispatch } = useTimeContext();
   const { from, to } = search;
   const tz = useTimeZone();
   const theme = useResolvedTheme();
@@ -421,6 +421,8 @@ export function ChartFrame({
   /** The data the frame has, and whether a follow was sent that its answer has not reached yet. */
   const shownRef = useRef<FrameData | null>(null);
   const followRef = useRef(false);
+  /** The refresh epoch the frame has seen: a refresh that moved no window moves it. */
+  const epochRef = useRef(refreshEpoch);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   // The latest inputs, for the mount effect and the event callbacks (not effect dependencies).
   const latest = useRef({
@@ -706,8 +708,19 @@ export function ChartFrame({
   useEffect(() => {
     // The range morph (or a refresh's follow): the camera glides; under reduced motion it cuts.
     const m = sendWindow(frameRef.current, sentRef, { from, to, fromMs, toMs });
-    if (m !== null) followRef.current = m === 'follow';
-  }, [from, to, fromMs, toMs]);
+    const refreshed = epochRef.current !== refreshEpoch;
+    epochRef.current = refreshEpoch;
+    if (m !== null) {
+      followRef.current = m === 'follow';
+      return;
+    }
+    // A refresh of a fixed range (no window moved): a follow to the same window, so its answer
+    // eases in (the hover kept); under reduced motion nothing is sent and the answer cuts in.
+    const frame = frameRef.current;
+    if (!refreshed || frame === null || reducedMotion()) return;
+    frame.setTimeWindow({ fromMs, toMs }, 'follow');
+    followRef.current = true;
+  }, [from, to, fromMs, toMs, refreshEpoch]);
   useEffect(() => {
     frameRef.current?.setTheme(theme);
   }, [theme]);
