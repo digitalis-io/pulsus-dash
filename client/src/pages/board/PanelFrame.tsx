@@ -78,6 +78,7 @@ import { Popover } from '../../kit/Popover';
 import { LogStream } from '../../logs/LogStream';
 import { StateGlyph } from '../../kit/StateGlyph';
 import type { BoardFilter } from '../../state/boardParams';
+import { useFollowing } from '../../state/followWindow';
 import { useTimeContext } from '../../state/useTimeContext';
 import { StateEncoding, type State } from '../../theme/stateEncoding';
 import { barAction, type BarAction, type BarContext } from '../../vis/barAction';
@@ -323,6 +324,7 @@ const PanelChart = memo(function PanelChart({
       sizeMemo={memo}
       events={markers}
       {...(view.stale === undefined ? {} : { stale: view.stale })}
+      fetching={view.fetching === true}
       onHover={onHover}
       legendFormat={view.legendFormat}
       {...(onInspect === undefined ? {} : { onInspect })}
@@ -500,6 +502,8 @@ export function PanelBody({
             rowLabels={s.rowLabels}
             level={s.level}
             onWrapChange={s.setWrap}
+            minimap={s.minimap}
+            onMinimapChange={s.setMinimap}
             onDirectionChange={s.setDirection}
             onRerun={s.rerun}
             prefetchRows={PANEL_PREFETCH_ROWS}
@@ -792,7 +796,9 @@ const DataPanelFrame = forwardRef<
   const title = panelTitle(panel);
   const view = useMemo(() => panelView(run, panel.vis, title), [run, panel.vis, title]);
   const geo = useMemo(() => panelGeo(panel, run), [panel, run]);
-  const shimmer = useDelayedFlag(run.fetching, SHIMMER_MS);
+  // A refresh over a shown outcome stays quiet: the chart follows it (no shimmer).
+  const quiet = useFollowing() && run.outcome !== null;
+  const shimmer = useDelayedFlag(run.fetching && !quiet, SHIMMER_MS);
   const notices = noticesOf(run, view);
   // The body's size, across message states and remounts of its chart (#90); full screen holds its own.
   const frameSize = useRef<FrameSize | null>(null);

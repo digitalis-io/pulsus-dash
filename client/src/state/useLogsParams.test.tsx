@@ -42,7 +42,7 @@ const ABS = '?from=2026-11-19T12%3A00%3A00.000Z&to=2026-11-19T13%3A00%3A00.000Z&
 describe('unit:use-logs-params', () => {
   it('reads the keys; dir replaces, q pushes, the Context is kept', async () => {
     const { router, hook } = setup(`/t/demo/explore/logs${ABS}&q=up`);
-    expect(hook().params).toEqual({ q: 'up', dir: 'backward', wrap: false });
+    expect(hook().params).toEqual({ q: 'up', dir: 'backward', wrap: false, minimap: true });
 
     await act(async () => {
       hook().set({ dir: 'forward' }, { replace: true });
@@ -61,7 +61,7 @@ describe('unit:use-logs-params', () => {
     expect(new URLSearchParams(router.state.location.search).get('from')).toBe(
       '2026-11-19T12:00:00.000Z',
     );
-    expect(hook().params).toEqual({ q: '{a="b"}', dir: 'forward', wrap: false });
+    expect(hook().params).toEqual({ q: '{a="b"}', dir: 'forward', wrap: false, minimap: true });
 
     await act(async () => {
       hook().set({ wrap: true }, { replace: true });

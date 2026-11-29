@@ -21,7 +21,8 @@
  * from the resident data. It arms a reveal: the next line data within `REVEAL_ARM_MS` is drawn left
  * of a sweep with a glowing head, over the series drawn before, which then fade out (the crossfade
  * of ADR-0039). A crossfade alone is the same without the sweep. Under reduced motion the caller
- * cuts (`ChartFrame`), so none of it runs.
+ * cuts (`ChartFrame`), so none of it runs. A `follow` (a refresh; line, bars, heatmap) holds the view
+ * until the controller glides it; its data cuts in under the camera with the hover kept.
  *
  * Event markers (ADR-0023, `setEvents`) are drawn with the layer, through the drawn view, so they
  * follow the preview; their labels' boxes go out in the `a11y` summary (`eventLabels`).
@@ -439,14 +440,20 @@ class Canvas2DFrame implements ChartFrame {
       this.spec?.kind === 'line' &&
       this.model !== null &&
       data.series !== prev.series;
-    this.fade = null;
-    if (line && (armed || data.transition === 'crossfade')) {
-      // The first data for a morphed range sweeps in; a later crossfade only fades.
-      this.fade = { prev: prev.series, startMs: now, sweepMs: armed ? REVEAL_MS : 0 };
-      if (armed) this.armedAt = null;
-    }
     this.data = data;
-    if (line && (armed || this.ctl.animating)) this.ctl.startValueMorph();
+    // A refresh's data (the follow): no reveal and no layout change; the value axis eases.
+    const follow = data.kind === 'series' && this.ctl.followData();
+    this.fade = null;
+    if (
+      line &&
+      (follow ? data.transition === 'crossfade' : armed || data.transition === 'crossfade')
+    ) {
+      // The first data for a morphed range sweeps in; a later crossfade only fades.
+      const sweep = armed && !follow;
+      this.fade = { prev: prev.series, startMs: now, sweepMs: sweep ? REVEAL_MS : 0 };
+      if (sweep) this.armedAt = null;
+    }
+    if (line && !follow && (armed || this.ctl.animating)) this.ctl.startValueMorph();
     if (this.spec?.kind === 'geomap') {
       if (data.kind === 'geo') this.geo?.setData(data.geo);
       return;
@@ -459,18 +466,25 @@ class Canvas2DFrame implements ChartFrame {
         this.barMotion.restart(this.r.now());
       }
     }
+    if (follow) {
+      // The hover stays at the pointer: its rows are read again from the new data.
+      this.hoverDirty = true;
+      this.invalidate();
+      return;
+    }
     this.changed();
   }
 
   setTimeWindow(w: TimeWindow, motion: TimeMotion = 'cut'): void {
     if (this.disposed) return;
     const morph = motion === 'morph' && this.spec?.kind === 'line';
+    const follow = motion === 'follow';
     this.armedAt = morph ? this.r.now() : null;
-    if (!morph) this.fade = null;
-    // A geomap stores the window and draws nothing for it (ADR-0027 (2)).
-    if (this.ctl.setTimeWindow(w, morph ? 'morph' : 'cut') && this.spec?.kind !== 'geomap') {
-      this.changed();
-    }
+    if (!morph && !follow) this.fade = null;
+    // A geomap stores the window and draws nothing for it (ADR-0027 (2)). A follow the controller
+    // holds returns false: nothing changes on screen yet.
+    const m = morph ? 'morph' : follow ? 'follow' : 'cut';
+    if (this.ctl.setTimeWindow(w, m) && this.spec?.kind !== 'geomap') this.changed();
   }
 
   /**
@@ -782,6 +796,8 @@ class Canvas2DFrame implements ChartFrame {
     const ticking = this.ctl.animating;
     if (ticking) this.ctl.tick(this.r.now());
     if (ticking || this.fade !== null) this.layerDirty = true;
+    // A pointer on a moving plot: the crosshair reads the time under it each frame.
+    if (ticking && this.ctl.pointer !== null) this.hoverDirty = true;
     // A bar chart in motion redraws its layer each frame, and once more where the motion lands.
     const barAnim = this.spec?.kind === 'barchart' && this.barMotion.animating(this.r.now());
     if (barAnim || this.barWasAnimating) this.layerDirty = true;

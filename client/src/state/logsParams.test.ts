@@ -8,7 +8,7 @@ const CTX = '?from=now-1h&to=now&refresh=off';
 describe('unit:logs-params', () => {
   it('reads the defaults from an empty search', () => {
     expect(readLogsParams([])).toEqual(DEFAULT_LOGS);
-    expect(DEFAULT_LOGS).toEqual({ q: '', dir: 'backward', wrap: false });
+    expect(DEFAULT_LOGS).toEqual({ q: '', dir: 'backward', wrap: false, minimap: true });
   });
 
   it('reads dir: only forward is oldest first', () => {
@@ -22,6 +22,18 @@ describe('unit:logs-params', () => {
     expect(readLogsParams([['wrap', '1']]).wrap).toBe(false);
   });
 
+  it('reads minimap (T26-010): only off hides it', () => {
+    expect(readLogsParams([['minimap', 'off']]).minimap).toBe(false);
+    expect(readLogsParams([['minimap', 'on']]).minimap).toBe(true);
+    expect(readLogsParams([['minimap', '0']]).minimap).toBe(true);
+    expect(
+      readLogsParams([
+        ['minimap', 'on'],
+        ['minimap', 'off'],
+      ]).minimap,
+    ).toBe(true);
+  });
+
   it('the first value of each key wins', () => {
     expect(
       readLogsParams([
@@ -32,7 +44,7 @@ describe('unit:logs-params', () => {
         ['wrap', 'off'],
         ['wrap', 'on'],
       ]),
-    ).toEqual({ q: '{a="b"}', dir: 'backward', wrap: false });
+    ).toEqual({ q: '{a="b"}', dir: 'backward', wrap: false, minimap: true });
   });
 
   it('writes no key for the defaults', () => {
@@ -42,6 +54,7 @@ describe('unit:logs-params', () => {
           ['q', 'x'],
           ['dir', 'forward'],
           ['wrap', 'on'],
+          ['minimap', 'off'],
         ],
         DEFAULT_LOGS,
       ),
@@ -57,11 +70,12 @@ describe('unit:logs-params', () => {
           ['rate', 'off'],
           ['zz', '2'],
         ],
-        { q: '{a="b"}', dir: 'forward', wrap: true },
+        { q: '{a="b"}', dir: 'forward', wrap: true, minimap: false },
       ),
     ).toEqual([
       ['a', '1'],
       ['dir', 'forward'],
+      ['minimap', 'off'],
       ['q', '{a="b"}'],
       ['rate', 'off'],
       ['vis', 'bars'],
@@ -74,5 +88,7 @@ describe('unit:logs-params', () => {
     expect(normalisedLogsSearch(`${CTX}&wrap=1&q=x`, ENV)).toBe(`${CTX}&q=x`);
     expect(normalisedLogsSearch(`${CTX}&dir=forward&q=x&wrap=on`, ENV)).toBeNull();
     expect(normalisedLogsSearch(`${CTX}&q=x&dir=forward`, ENV)).toBe(`${CTX}&dir=forward&q=x`);
+    expect(normalisedLogsSearch(`${CTX}&minimap=on&q=x`, ENV)).toBe(`${CTX}&q=x`);
+    expect(normalisedLogsSearch(`${CTX}&minimap=off&q=x`, ENV)).toBeNull();
   });
 });

@@ -294,6 +294,14 @@ log-row = 24
 log-sentinel = 40
 log-level-bar = 3
 log-tag = 16
+# The log minimap (T26-001, T26-005): its column at the list's inline end, the track (also the
+# longest bar) and the viewport box's least height.
+log-minimap = 24
+log-minimap-track = 12
+log-minimap-box-min = 4
+# A JSON or logfmt tree under an expanded log line (T26-007): a node row and the indent per depth.
+log-tree-row = 20
+log-tree-indent = 16
 # The Log lines card of Explore › Logs (#66 Part C): the list's height.
 log-stream = 560
 # The Inspector (T25 §4.4): the sheet's width, its collapsed tab and its inset from the content.
@@ -414,6 +422,9 @@ pop-close = 120
 # sweep after it: an ease-in-out, so the scale glides off and settles.
 range-morph = 450
 range-reveal = 350
+# A chart following an auto-refresh: the camera glides to the window moved forward, once its data is
+# in (an ease-out on `easing-out`, so the newest points slide in from the right and settle).
+range-follow = 350
 easing-smooth = "cubic-bezier(0.45, 0, 0.2, 1)"
 easing-spring = "cubic-bezier(0.22, 1, 0.36, 1)"
 easing-zoom = "cubic-bezier(0.16, 1, 0.3, 1)"

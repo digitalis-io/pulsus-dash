@@ -24,6 +24,14 @@ export interface BenchConfig {
   readonly wrap?: boolean;
   readonly lineLength?: number;
   readonly wrapEstimate?: 'bound' | 'row';
+  /** The entries' levels: `synth` (default, i % 7); `band`: errors every second entry in
+   *  700 000–720 000 and at 25 000 + k × 50 000 elsewhere, info otherwise; `bands`: the golden
+   *  page's bands (T26 §10). */
+  readonly errors?: 'synth' | 'band' | 'bands';
+  /** The minimap column at first (default true). */
+  readonly minimap?: boolean;
+  /** `log-json` (#369): JSON, logfmt and plain lines in turn. */
+  readonly page?: 'log-json';
 }
 
 export const MAX_ENTRIES = 1_000_000;

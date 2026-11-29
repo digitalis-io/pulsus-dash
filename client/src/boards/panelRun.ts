@@ -70,6 +70,9 @@ export interface PanelStream {
   /** The saved level display (#298). */
   readonly level: 'tag' | 'none';
   readonly setWrap: (w: boolean) => void;
+  /** The minimap (T26-010): on, a viewer's change kept for the session. */
+  readonly minimap: boolean;
+  readonly setMinimap: (on: boolean) => void;
   readonly setDirection: (d: 'backward' | 'forward') => void;
   /** Drift's Run again. */
   readonly rerun: () => void;
@@ -115,6 +118,8 @@ export type PanelView =
       readonly fit?: TimeWindow;
       /** Held spans not fresh for the view, hatched (#304 §4.3). */
       readonly stale?: readonly TimeWindow[];
+      /** A new answer is loading (`run.fetching`): a refresh's follow waits for it. */
+      readonly fetching?: true;
     }
   | {
       /** A saved bar chart (plan #173 Part 3b §4.1): `data-panel-state` `frame`. */
@@ -488,6 +493,11 @@ export function categoryView(
  * the blocked and error rows: its stream path, then its frame path by the probe's answer kind.
  */
 export function panelView(run: PanelRun, panelVis: DataPanelSpec['vis'], title: string): PanelView {
+  const v = viewOf(run, panelVis, title);
+  return v.kind === 'frame' && run.fetching ? { ...v, fetching: true } : v;
+}
+
+function viewOf(run: PanelRun, panelVis: DataPanelSpec['vis'], title: string): PanelView {
   const vis = panelVis.kind;
   switch (run.blocked) {
     case 'logs':

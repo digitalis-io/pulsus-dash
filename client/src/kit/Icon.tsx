@@ -17,6 +17,7 @@ export type IconName =
   | 'chevron-down'
   | 'chevron-up'
   | 'chevron-right'
+  | 'sliders-horizontal'
   | 'sun'
   | 'moon'
   | 'monitor'
@@ -55,6 +56,7 @@ const CLASS: Readonly<Record<IconName, string | undefined>> = {
   'chevron-down': styles['chevronDown'],
   'chevron-up': styles['chevronUp'],
   'chevron-right': styles['chevronRight'],
+  'sliders-horizontal': styles['slidersHorizontal'],
   sun: styles['sun'],
   moon: styles['moon'],
   monitor: styles['monitor'],

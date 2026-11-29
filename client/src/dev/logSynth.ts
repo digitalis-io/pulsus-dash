@@ -26,6 +26,11 @@ export interface SynthLogOptions {
   readonly groupOf?: (g: number) => number;
   /** Generated: `synth line <i> ` padded with `x` to this many characters (default 100). */
   readonly lineLength?: number;
+  /** Generated: the level code (index into LOG_LEVELS) of entry i, default i % 7. */
+  readonly levelOf?: (i: number) => number;
+  /** Generated: the line of entry i in place of the padded `synth line <i> ` (the `log-json`
+   *  harness page, #369). */
+  readonly lineOf?: (i: number) => string;
   readonly latencyMs?: number;
 }
 
@@ -139,6 +144,8 @@ function generatedSource(
   total: number,
   groupOf: (g: number) => number,
   lineLength: number,
+  levelOf: (i: number) => number,
+  lineOf: ((i: number) => string) | undefined,
 ): Source {
   // starts[g]: the backward index of group g's first entry; the last element is ≥ total.
   const starts: number[] = [0];
@@ -159,8 +166,8 @@ function generatedSource(
       out.push({
         tsNs: ts,
         stream,
-        line: `synth line ${String(i)} `.padEnd(lineLength, 'x'),
-        level: i % 7,
+        line: lineOf?.(i) ?? `synth line ${String(i)} `.padEnd(lineLength, 'x'),
+        level: levelOf(i),
       });
     }
     return out.sort(groupOrder);
@@ -286,7 +293,13 @@ export function createSynthLogApi(o: SynthLogOptions): SynthLogApi {
   const data = o.entries === undefined ? null : [...o.entries];
   const src =
     data === null
-      ? generatedSource(o.total ?? 0, o.groupOf ?? (() => 1), o.lineLength ?? 100)
+      ? generatedSource(
+          o.total ?? 0,
+          o.groupOf ?? (() => 1),
+          o.lineLength ?? 100,
+          o.levelOf ?? ((i) => i % 7),
+          o.lineOf,
+        )
       : explicitSource(data);
   const calls: LogsRequest[] = [];
   const api: SynthLogApi = {
