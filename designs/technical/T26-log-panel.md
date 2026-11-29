@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.1-rc · 2026-11-29 |
+| **Version** | 1.2-rc · 2026-11-29 |
 | **Milestone** | M-UI2 |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
-| **Source draft** | plans/226, plans/227 (not tracked) |
+| **Source draft** | plans/225, plans/226, plans/227 (not tracked) |
 
 This document is the log stream's reading tools beyond the M-UI1 list: what the board Logs panel and
 Explore › Logs show on top of the buffer, pager and virtualised `LogStream` of #66 (as built in
@@ -16,8 +16,8 @@ written in parts, each with its own rule block:
 | Part | Scope | Issue | Rules |
 |---|---|---|---|
 | L1 | Minimap of error density, JSON and logfmt tree expand, JSON prettify | #226 | T26-001–019 |
-| L2 | Dedupe (exact, numbers, signature) and context lines around a hit (this revision) | #227 | T26-020–039 |
-| L3 | Log patterns with the NEW badge (VIZ-035) | — | T26-040–059 |
+| L2 | Dedupe (exact, numbers, signature) and context lines around a hit | #227 | T26-020–039 |
+| L3 | Log patterns with the NEW badge (VIZ-035; this revision) | #225 | T26-040–059 |
 | L4 | A fling across slices at frame rate (#136) | — | T26-060–079 |
 
 ## 1. Context & problem
@@ -53,6 +53,18 @@ buffer, which reorders rows; context fetched from the server per row (another re
 query's own line filter would hide the context); a dedupe key without the level, which could fold an
 error into an info line.
 
+**Approach (L3).** [VIZ-035](../product/05-visualisation-catalogue.md#viz-035--log-patterns-with-new-badge)
+asks for a patterns list with a sparkline and a count per pattern, and a NEW badge on patterns absent
+from a baseline window. PulsusDB's `/patterns` answers templates for a **stream selector only** and
+returns no baseline diff (R9) and no line filters (R18). So the list has two sources behind one BFF
+route: for a query that is just a selector, the BFF diffs two `/patterns` calls and verifies NEW
+([T07](T07-scene-query-planner.md) §4.12, the R9 fallback); for a query with a pipeline, the browser
+templates the **held** lines with PulsusDB's documented token rules, and the BFF only says which of
+those templates its selector's baseline lacks. Rejected: patterns over the selector while the stream
+shows a pipeline (counts that disagree with the lines beside them); a client-only diff that fetches the
+baseline's lines (10⁶ lines to prove an absence); an online clusterer in the browser (templates that
+could never match the server's).
+
 ## 2. Goals / non-goals
 
 Goals (L1): the minimap, its bins, press, drag and previous/next error; the tree for JSON and logfmt
@@ -75,6 +87,17 @@ Non-goals (L2):
 - dedupe or context beyond the derived list's 100 000 rows (L4 lifts the bound with the slice);
 - saving the context choice (it belongs to the filter, which is not saved).
 
+Goals (L3): the Lines/Patterns switch; the BFF patterns route and its two answers; the client
+templater and index for the loaded source; rows with count, sparkline and the NEW badge; the care
+order (AUD-010); the baseline choice and its saved and URL forms; the budget at 10⁶ held lines.
+
+Non-goals (L3):
+- filtering to or excluding a pattern, patterns as the default view over 10 000 lines (the rest of
+  SRF-034), and "Chart this" (SRF-039);
+- GONE patterns and ↑↓ change marks (the route keeps them out of the wire until asked);
+- a level per pattern (PulsusDB returns none, R18);
+- the Logs workbench's left Patterns region (SRF-034's layout; it reuses this list).
+
 ## 3. Satisfies
 
 | Requirement | Satisfied by (§) | Verification (T05 gate) |
@@ -90,6 +113,11 @@ Non-goals (L2):
 | [VIZ-057](../product/05-visualisation-catalogue.md#viz-057--field-configuration-parity), [IA-022](../product/02-information-architecture.md#ia-022--deep-links-reproduce-the-view) (`dedupe`; part L2) | §4 (T26-025), §5.3 | `unit:board-spec-log-dedupe`; `unit:logs-params` |
 | [VIZ-067](../product/05-visualisation-catalogue.md#viz-067--colour-is-never-the-only-channel), [VL-016](../product/08-visual-language.md#vl-016--reduced-motion) (part L2) | §4 (T26-024, T26-026) | `golden:log-stream`; `unit:log-stream-dedupe` |
 | [PRF-020](../product/09-performance-contract.md#prf-020--10⁶-log-lines-scrollable) (dedupe over 10⁶ held lines) | §4 (T26-027), §7 | `e2e:log-dedupe` |
+| [VIZ-035](../product/05-visualisation-catalogue.md#viz-035--log-patterns-with-new-badge) (part L3) | §4 (T26-040 to T26-052), §5.5 | `unit:logql-patterns-route`; `unit:log-templates`; `unit:log-pattern-index`; `unit:log-patterns-view`; `e2e:log-patterns` |
+| [SRF-034](../product/04-surfaces.md#srf-034--patterns-as-the-default-for-large-results) (staged: templates, sparklines, counts, NEW; filter, exclude and the default view later) | §4 (T26-041 to T26-047) | `unit:logql-patterns-route`; `e2e:log-patterns` |
+| [AUD-010](../product/01a-audiences-and-perspectives.md#aud-010--care-is-the-default-order) (log patterns: the care order) | §4 (T26-048) | `unit:log-patterns-view` |
+| [VIZ-057](../product/05-visualisation-catalogue.md#viz-057--field-configuration-parity), [IA-022](../product/02-information-architecture.md#ia-022--deep-links-reproduce-the-view) (`mode`, `baseline`; part L3) | §4 (T26-051), §5.3 | `unit:board-spec-log-patterns`; `unit:logs-params` |
+| [VIZ-067](../product/05-visualisation-catalogue.md#viz-067--colour-is-never-the-only-channel), [VL-016](../product/08-visual-language.md#vl-016--reduced-motion) (part L3) | §4 (T26-046, T26-047) | `golden:log-stream`; `unit:log-patterns-view` |
 
 ## 4. Design
 
@@ -277,6 +305,120 @@ redraws once; the list's motion is #288's (opacity over `motion.fast`, none unde
 under 250 ms while it runs; a context sequence of 100 000 shown rows builds in one pass over the
 hits; a minimap redraw over the derived list reads prefix sums of the counts, not every row.
 
+#### T26-040 — Lines and Patterns
+**MUST** — The toolbar gains, before Filter lines, a **Show** segmented control (**Lines**,
+**Patterns**), the controlled prop `mode` (default `lines`; absent `onModeChange`, no control). In
+Patterns the body shows `PatternList` in place of the lines; the lists of lines stay mounted with
+`inert` and `visibility: hidden` (as under Filter lines), so Lines shows the same top row again.
+Patterns hides Filter lines, the order control, Wrap and Display, and shows **Baseline** and
+**Sort** (T26-048, T26-051). A metric result offers no Show control. The switch fades the list in
+over `motion.fast` (opacity only; none under reduced motion).
+
+#### T26-041 — The pattern source
+**MUST** — Showing Patterns for a pager (and each new pager or baseline while shown) calls
+`queryPatterns` with the pager's `query`, `vars`, `fromMs`, `toMs` and the baseline; the answer is
+kept per pager and baseline, so leaving and returning sends nothing. `kind: 'patterns'` is the
+**server source**: the list is its patterns. `kind: 'pipeline'` is the **loaded source**
+(T26-044). A rejection shows "Could not load patterns." with Retry in the list body; an abort is not
+an error. A new pager or unmount aborts the call.
+
+#### T26-042 — The patterns route
+**MUST** — `POST /api/dash/v1/query/logql/patterns` (`query.read`) prepares the text as the range
+route does (`logs.Prepare`, the virtual guard first, variables substituted) and classifies it. The
+baseline window `B` has the length of `W = [from, to)`: `prev` ends at `from`, `1d` and `7d` are
+`W` shifted back 86 400 000 or 604 800 000 ms. The step is
+`max(10 s, ⌈(to − from) / SPARK_BINS / 10 s⌉ × 10 s)` for both calls.
+- **Selector only** (one selector, nothing but white space around it): the two
+  `/api/logs/v1/patterns` calls of T07 §4.12 over `W` and `B`, in parallel. Each pattern of `W`
+  keeps PulsusDB's order; its `total` sums its samples and `bins` folds them onto `SPARK_BINS` 60
+  equal bins of `W` (bin `⌊(t − from) × 60 / (to − from)⌋`). It is `new` when `B`'s list lacks it
+  and `B` is not empty, else `seen`. The first `NEW_VERIFY` 10 `new` patterns with a fragment
+  (T26-043) are checked by `sum(count_over_time(<text> |= "<fragment>" [<len B>]))` at `B`'s end;
+  a non-zero count makes them `seen`.
+- **Otherwise**, without `templates`: `{kind: 'pipeline'}` and no upstream call. With `templates`
+  (1 to 200, each at most 512 bytes; else `400 patterns.templates`): one `/patterns` call over the
+  text of the query's first selector for `B`, a `status` per template as above, the verification
+  over the **whole** text (the pipeline applies).
+
+`baselineEmpty` is true when `B`'s list is empty; then every status is `seen`. `truncated` is true
+when a list has 1 000 entries. PulsusDB errors map as on the volume route.
+
+#### T26-043 — Templates in the browser
+**MUST** — `templateOf(line)` follows PulsusDB's documented token classes: the line's first 1 024
+UTF-8 bytes (cut at a code point) are split on runs of white space into at most 64 tokens; a token
+keeps its leading run of `( [ { < " '` and trailing run of `) ] } > " ' , ; : .`; of the core, a
+`key=value` or `key:value` (key non-empty) keeps the key and separator and classifies the value,
+else the whole core is classified: it becomes `<_>` when it has an ASCII digit or is over 64 bytes.
+Tokens are joined by one space and the result cut at 512 bytes. A template's **fragment** is its
+longest literal run between `<_>` marks, trimmed, if at least 3 bytes. Cases are in the shared
+fixture `wire/fixtures/json/log-templates.json`, read by the TS and Go tests.
+
+#### T26-044 — The loaded source
+**MUST** — With the loaded source, `PatternIndex` templates the held rows. It steps as dedupe does
+(T26-022: layout effect, then `SLICE_MS` 4 ms and `STEP_ROWS` 4 096 rows, publishing at most every
+100 ms), stores per held page a `Uint32Array` of template ids, adds appended and re-fetched pages,
+and subtracts evicted ones. It keeps at most `PATTERN_MAX` 10 000 templates; a line of any later
+template counts in **Other**, shown as the footer "1,234 lines in other patterns". Each template
+has a total and `SPARK_BINS` counts over the pager's window. The index is built only once Patterns
+is first shown for a pager, and dropped with it. When a scan settles (at most every 2 s), the first
+200 templates in care order without a status are sent as `templates`; until a template's status
+arrives it has no badge.
+
+#### T26-045 — Pattern rows
+**MUST** — `PatternList` is virtualised over 24 px rows (`size.log-row`, exact, never measured):
+the badge slot (40 px), the count (72 px, end-aligned, `font.size.sm` tabular figures, `en-GB`
+grouping), the sparkline (96 × 16 px), then the template in `--font-mono` `font.size.sm` on one
+line with an ellipsis, each `<_>` in `text-muted`. The full template is the row's tooltip. A row's
+hover is `surface-hover` with 4 px corners. The template is a text node (T18-013).
+
+#### T26-046 — Sparkline
+**MUST** — An inline SVG (`aria-hidden`) of the row's 60 bins: a path through the bin centres at
+`y = 15 − round(14 × c / cmax)` px, `cmax` the row's own largest bin, stroked 1 px in `accent`
+and filled down to the base at `opacity.tag`; a row whose bins are all 0 draws a 1 px `hairline`
+base. In forced colours the stroke is `CanvasText` and there is no fill. It never animates.
+
+#### T26-047 — The NEW badge
+**MUST** — A `new` row shows **NEW** in its badge slot: 11 px semibold, 16 px high
+(`size.log-tag`), 4 px inline padding, 3 px corners (`radius.tag`), on the `accent` tint (the tint
+pattern), with the hidden text "absent from the baseline". A badge that arrives after the row is
+shown fades in over `motion.fast` (opacity only; none under reduced motion). In forced colours it
+has a `CanvasText` border. The word, not the colour, is the mark (VIZ-067).
+
+#### T26-048 — Care order
+**MUST** — **Sort** (a select, session state) is **Care** (default), **Count** or **A–Z**. Care:
+`new` first, then total descending, then the template in code-unit order; Count: total
+descending, then the template; A–Z: `Intl.Collator('en-GB')` over the template. Statuses that
+arrive re-sort Care once per publish, keeping the focused row in view.
+
+#### T26-049 — Summary and announcements
+**MUST** — A 24 px line above the list in `font.size.xs` `text-muted` says "142 patterns · 3 new ·
+baseline 7 days earlier", then "· top 1,000 patterns" when `truncated` and, for the loaded source,
+"· from 3,400 loaded lines". With `baselineEmpty` it says "No lines in the baseline window; NEW is
+not shown". While statuses are pending, "Checking the baseline…"; when the status call fails,
+"Could not check the baseline." with Retry, and no badges. No patterns: "No patterns in this time
+range". The polite announcer (T08-018) says "142 patterns, 3 new" once the list is complete.
+
+#### T26-050 — Keyboard and screen readers
+**MUST** — The list is a named `region` ("Log patterns") and a tab stop holding a `list`; rows are
+`listitem`s with `tabIndex=-1`, `aria-posinset` and `aria-setsize`; Enter on the region focuses the
+first visible row, ↑ and ↓ move by one row. A row reads "NEW, absent from the baseline. 1,832
+lines. ‹template›" (the badge part only when `new`). A row has no press action in L3.
+
+#### T26-051 — Baseline control and saved options
+**MUST** — **Baseline** is a select: **Previous window**, **1 day earlier**, **7 days earlier**
+(default). `mode` and the baseline are controlled props of `LogStream`. Explore › Logs keeps them in
+the URL as `view=patterns` and `baseline=prev|1d` (defaults omitted). A board Logs panel starts from
+its saved `vis.options.mode` and `vis.options.patternBaseline` (§5.3) and keeps a viewer's change
+for the session; the panel editor's log display gains **Show** and **Baseline**, writing only values
+other than the defaults.
+
+#### T26-052 — Budget
+**MUST** — Patterns cost nothing until shown. The server source is one route call per pager and
+baseline (two upstream calls and at most 10 counts). The loaded source over 10⁶ held lines finishes
+in slices with the longest frame gap under 250 ms (recorded with the scan time), holds at most
+4 bytes per held row plus `PATTERN_MAX` × (60 × 4 bytes + the template), and sends at most one
+status call per 2 s. Switching Lines and Patterns rebuilds neither list.
+
 ## 5. Interfaces
 
 ### 5.1 Buffer and minimap (`logs/logBuffer.ts`, `logs/minimap.ts`)
@@ -342,10 +484,15 @@ readonly onPrettifyChange?: (on: boolean) => void; // absent: no Prettify JSON i
 | same | `pretty` | `on` | off | the first value; any other value is off |
 | Board spec, Logs panel `vis.options` (the **log-dedupe version**, the next free number) | `dedupe` | `off`, `exact`, `numbers`, `signature` | `off` | another value is `board.options.dedupe.invalid`; identity upcaster |
 | Explore › Logs URL | `dedupe` | `exact`, `numbers`, `signature` | off | the first value; any other value is off |
+| Board spec, Logs panel `vis.options` (the **log-patterns version**, the next free number) | `mode` | `lines`, `patterns` | `lines` | another value is `board.options.mode.invalid`; identity upcaster |
+| same | `patternBaseline` | `prev`, `1d`, `7d` | `7d` | another value is `board.options.patternBaseline.invalid` |
+| Explore › Logs URL | `view` | `patterns` | lines | the first value; any other value is lines |
+| same | `baseline` | `prev`, `1d` | 7d | the first value; any other value is 7d |
 
 `LogDisplay` gains `minimap: boolean` and `prettify: boolean`. Go and TS validate the same fixture
 `v‹N›-log-view.json` and agree on its canonical hash, as for the log-display version. L2 adds
-`dedupe: DedupeMode` to `LogDisplay` and the fixture `v‹N›-log-dedupe.json`.
+`dedupe: DedupeMode` to `LogDisplay` and the fixture `v‹N›-log-dedupe.json`. L3 adds `mode: LogMode`
+and `patternBaseline: PatternBaseline` and the fixture `v‹N›-log-patterns.json`.
 
 ### 5.4 Dedupe and context (`logs/dedupe.ts`, `logs/context.ts`)
 
@@ -374,10 +521,51 @@ export const DERIVED_ROWS = 100_000, CONTEXT_CHOICES = [0, 2, 5, 10] as const;
 // MinimapSource gains sequenceSource(b: LogBuffer, s: ShownSequence) with prefix sums of countAt.
 ```
 
+### 5.5 Patterns (route, `api/`, `logs/templates.ts`, `logs/patterns.ts`, `logs/PatternList.tsx`)
+
+```ts
+// POST /api/dash/v1/query/logql/patterns — LogqlPatternsRequest / LogqlPatternsResponse (OpenAPI)
+export type PatternBaseline = 'prev' | '1d' | '7d';
+export interface PatternsRequest {
+  query: string; fromMs: number; toMs: number; baseline: PatternBaseline;
+  templates?: readonly string[];            // 1…200, each ≤ 512 bytes: the loaded source's statuses
+  timeoutMs?: number; vars?: Readonly<Record<string, VarValue>>;
+}
+export type PatternStatus = 'new' | 'seen';
+export type PatternsResult =
+  | { kind: 'patterns'; stepMs: number; baselineEmpty: boolean; truncated: boolean;
+      patterns: readonly { template: string; total: number; bins: readonly number[] /* 60 */;
+                           status: PatternStatus }[]; completeness: Completeness }
+  | { kind: 'statuses'; baselineEmpty: boolean; truncated: boolean;
+      statuses: readonly PatternStatus[] /* request order */; completeness: Completeness }
+  | { kind: 'pipeline' };
+// Api gains: queryPatterns(tenant: string, req: PatternsRequest, signal?: AbortSignal): Promise<PatternsResult>;
+
+export function templateOf(line: string): string;          // T26-043
+export function fragmentOf(template: string): string | null;
+export class PatternIndex {
+  step(buffer: LogBuffer, window: { fromMs: number; toMs: number }, rows: number): boolean; // true when done
+  patterns(): readonly { id: number; template: string; total: number; bins: Uint32Array }[];
+  readonly other: number;                   // lines in templates past PATTERN_MAX
+  readonly version: number;
+}
+export type LogMode = 'lines' | 'patterns';
+export type PatternSort = 'care' | 'count' | 'az';
+export function sortPatterns<T extends { template: string; total: number; status?: PatternStatus }>(
+  rows: readonly T[], sort: PatternSort): T[];
+export const SPARK_BINS = 60, PATTERN_MAX = 10_000, STATUS_BATCH = 200, NEW_VERIFY = 10;
+// LogStreamProps: mode?: LogMode (default 'lines'); onModeChange?; patternBaseline?: PatternBaseline
+// (default '7d'); onPatternBaselineChange?
+```
+
+The JSON answer is the `log_patterns/1` columns ([T04](T04-wire-format-and-data-plane.md)) that L3
+uses: `level`, `baseline_total` and the GONE and ↑↓ statuses stay out until a design shows them.
+
 ## 6. Data & storage
 
 No Postgres change: the options live in the board spec document. The client holds per held page
-3 bytes per row more (2 MiB and 1 MiB at 10⁶ rows), released with the page.
+3 bytes per row more (2 MiB and 1 MiB at 10⁶ rows), released with the page. L3's loaded source adds
+4 bytes per held row while Patterns has been shown, and at most about 5 MiB of templates and bins.
 
 ## 7. Performance budget
 
@@ -390,11 +578,17 @@ No Postgres change: the options live in the board spec document. The client hold
 | Fling, minimap and prettify on | `bench:log-scroll` criteria | `bench:log-scroll` |
 | Dedupe of 10⁶ held lines, any mode | longest frame gap < 250 ms while scanning (recorded with the scan time) | `e2e:log-dedupe` |
 | Context sequence of 100 000 rows | one pass over the hits, ≤ 10 ms on (b) | `unit:log-context` (reported) |
+| Patterns route, server source | 2 upstream calls in parallel + ≤ 10 counts; the fold O(samples) | `unit:logql-patterns-route` |
+| Loaded source over 10⁶ held lines | longest frame gap < 250 ms while scanning (recorded with the scan time); ≤ 1 status call per 2 s | `e2e:log-patterns` |
+| `templateOf` | ≤ 2 µs per 200-byte line on (b) | `unit:log-templates` (reported) |
 
 ## 8. Security, tenancy & RBAC
 
 No new request or route; the tree and pretty text are text nodes of the held line (T18-013, no
 `innerHTML`). Lines stay per tenant in the pager; the cache is the pager's and is dropped with it.
+L3's route is tenant-scoped and `query.read`, as the range route: the virtual guard runs first, the
+templates sent are only compared and quoted as a `"…"` string (`FuzzEncodeDQ`), never spliced raw,
+and its upstream calls take the tenant's slots and deadline (T06-010).
 
 ## 9. Failure modes & degradation
 
@@ -408,6 +602,11 @@ No new request or route; the tree and pretty text are text nodes of the held lin
 | A group's rows partly evicted | the group keeps its held rows and count; its first held row shows |
 | Context range at the held edge | clipped; it grows when the next page arrives and is scanned |
 | Over `DERIVED_ROWS` | the cap note; Load more lines still appends and scans |
+| Baseline before retention, or empty | `baselineEmpty`: no NEW, the summary says why |
+| Baseline list truncated at 1 000 | a NEW may only have left the top 1 000; the first 10 are verified, the summary says "top 1,000 patterns" |
+| A browser template differs from PulsusDB's | it reads as absent; verification by fragment turns the first 10 back to seen |
+| Status call fails | no badges; "Could not check the baseline." + Retry |
+| Over `PATTERN_MAX` templates | later templates count in Other |
 
 ## 10. Testing
 
@@ -455,6 +654,25 @@ Written first in each issue (§11); all fail today: nothing is built. **Fixture 
 | context on a board | board Logs panel on the fake | filter `timeout`, Context 5: the hits with 5 rows each side and gaps; Esc in the field clears filter and context | `e2e:log-context` |
 | look | harness page `log-dedupe` (badges, a context run, a gap) | dark, light, forced colours | `golden:log-stream` |
 
+**Fixture P** (L3, `wire/fixtures/json/log-templates.json`): `timeout calling payments after 1500ms`
+→ `timeout calling payments after <_>`; `GET /api/v1/users 200 12ms` → `GET <_> <_> <_>`;
+`user=alice logged in` unchanged; `status=500 path="/a"` → `status=<_> path="/a"`; `(retry 3)` →
+`(retry <_>)`; `a:b:c1` → `a:<_>`; a 70-letter word → `<_>`.
+
+| Test | Setup | Expected | Gate |
+|---|---|---|---|
+| templates | fixture P; a 2 000-byte line of 200 tokens | the outputs above, in TS and Go; fragments `timeout calling payments after`, `GET`, none for `<_>`; the long line uses its first 1 024 bytes and 64 tokens, the result ≤ 512 bytes | `unit:log-templates` |
+| selector only | Go, fake upstream: `W` 12:00–13:00 lists A (1 832 lines, all after 12:22) and B (900), `B` (7d) lists B | A `new`, B `seen`; step 60 s; A's 60 bins sum to 1 832, bins 0–21 zero; A's count call (`\|= "timeout calling payments after"`, `[1h]` at 13:00 − 7 d) answering 0 keeps `new`, 5 makes it `seen` | `unit:logql-patterns-route` |
+| baselines | the same window | `prev` reads 11:00–12:00, `1d` and `7d` the shifted windows; an empty `B` gives `baselineEmpty` and all `seen`; 1 000 entries give `truncated` | `unit:logql-patterns-route` |
+| pipeline | `{app="x"} \|= "err"` | no templates: `pipeline`, no upstream call; templates `[T1, T2]`: one call over `{app="x"}` for `B`, statuses in order, the check over the whole text; 201 templates or one of 513 bytes: `400 patterns.templates`; a reserved selector refused before any call | `unit:logql-patterns-route` |
+| index | fixture P lines repeated in two pages, a 1 h window | totals and bins per template; evicting page 0 subtracts it, its re-fetch adds it back; with `PATTERN_MAX` 3, later templates count in `other` | `unit:log-pattern-index` |
+| care order | A (`new`, 10), B (`seen`, 900), C (`new`, 50) | Care C, A, B; Count B, C, A; A–Z A, B, C | `unit:log-patterns-view` |
+| the view | `LogStream` jsdom on StubApi patterns | the Show switch; Patterns hides Filter lines, order, Wrap, Display; 24 px rows; NEW with "absent from the baseline"; the sparkline path of bins `[0, 5, 10]`; the summaries of T26-049; "3 patterns, 2 new" announced; ↑ ↓; Lines shows the same top row; the loaded source sends the first 200 templates in care order; reduced motion: no transition | `unit:log-patterns-view` |
+| saved and URL forms | `v‹N›-log-patterns.json`; `mode: 'grid'`; `?view=patterns&baseline=1d` | Go and TS accept, same hash; `board.options.mode.invalid`; params `{mode:'patterns', patternBaseline:'1d'}`, defaults omitted | `unit:board-spec-log-patterns`; `unit:logs-params` |
+| VIZ-035 | board Logs panel on the fake, `{app="checkout"}`, 12:00–13:00: "timeout calling payments after <_>" first at 12:22, the others also 7 days earlier | Patterns: that row carries NEW, the others none; its count and a sparkline flat before 12:22; Previous window keeps NEW | `e2e:log-patterns` |
+| 10⁶ loaded | harness, 10⁶ held, a query with a pipeline | the scan's longest frame gap < 250 ms (recorded); status calls ≥ 2 s apart; NEW on templates the fake's baseline lacks | `e2e:log-patterns` |
+| look | harness page `log-patterns` (NEW rows, sparklines, the summary) | dark, light, forced colours | `golden:log-stream` |
+
 ## 11. Rollout
 
 Part L1 implementation issues, filed with this design (labels `area:signals`):
@@ -472,6 +690,14 @@ Part L2 implementation issues, filed with this design (labels `area:signals`):
 | #372 (L2-I1) — Dedupe (exact, numbers, signature) and the log-dedupe board spec version | §5.4 `sameLine`, `DedupeIndex`, the pipeline and `DerivedLogList`, the badge, the Dedupe section, `dedupe=`, §5.3, the editor select; harness `log-dedupe`; `docs/client/logs.md`, `docs/user/boards.md`, `docs/user/explore-logs.md` | #368 | T26-020–022, T26-024–027 |
 | #373 (L2-I2) — Context lines around Filter lines hits | `contextSequence`, gaps, hit and context marks, the Context lines section; `docs/client/logs.md`, `docs/user/explore-logs.md` | #372 | T26-020, T26-023, T26-024, T26-026 |
 
+Part L3 implementation issues, filed with this design (labels `area:signals`):
+
+| Issue | Scope | Depends on | Covers |
+|---|---|---|---|
+| #375 (L3-I1) — The LogQL patterns route | §5.5 route and OpenAPI, the T07 §4.12 diff and verification, statuses, the fake's `/patterns`, `templates.go` and the shared fixture; `docs/server/pulsusdb.md` | — | T26-042, T26-043 |
+| #376 (L3-I2) — Patterns view with sparklines and the NEW badge | `queryPatterns`, `PatternList`, the Show, Baseline and Sort controls, `view=`/`baseline=`, the log-patterns board spec version, the editor fields; harness `log-patterns`; `docs/client/logs.md`, `docs/user/explore-logs.md`, `docs/user/boards.md` | #375 | T26-040, T26-041, T26-045–T26-051 |
+| #377 (L3-I3) — Patterns of loaded lines for queries with a pipeline | `templateOf`, `PatternIndex`, status calls; `docs/client/logs.md` | #376 | T26-043, T26-044, T26-052 |
+
 ## 12. Alternatives considered
 
 | Alternative | Why not |
@@ -484,6 +710,9 @@ Part L2 implementation issues, filed with this design (labels `area:signals`):
 | Dedupe of all equal lines wherever they are | reorders the stream and hides when repeats happened |
 | Hashing lines for dedupe | adjacent comparison needs no hash, no collisions and no memory |
 | Server-side context per row | another request per row; a query's own line filter would still hide the context |
+| Selector patterns beside a pipelined stream | counts that disagree with the lines shown |
+| Baseline lines fetched to the browser | up to 10⁶ lines read to prove an absence |
+| An online clusterer in the browser | its templates could never match PulsusDB's, so NEW would be a guess |
 
 ## 13. Open questions
 
@@ -491,7 +720,10 @@ None. Product choices taken as conventional (#226): the minimap is on by default
 critical; it maps the held lines (not the query range); only whole-line JSON is structured; prettify
 never changes a token; the tree opens at depth 1. And (#227): dedupe folds only consecutive rows of
 the same level; Numbers folds ASCII digit runs; Signature drops letters and digits; a hit is a Filter
-lines match; context is counted in rows, not time, and offered as 2, 5 or 10.
+lines match; context is counted in rows, not time, and offered as 2, 5 or 10. And (#225): the
+baseline is the same-length window 7 days earlier by default, with the previous window and 1 day
+earlier offered; NEW is the only change mark; patterns are keyed by template alone; the care order is
+NEW first, then count; a row has no action until SRF-034's filter and exclude.
 
 ## 14. Change log
 
@@ -499,3 +731,4 @@ lines match; context is counted in rows, not time, and offered as 2, 5 or 10.
 |---|---|---|
 | 1.0-rc | 2026-11-29 | #226: part L1, the minimap, JSON and logfmt tree, prettify (T26-001 to T26-011) |
 | 1.1-rc | 2026-11-29 | #227: part L2, the shown-list pipeline, dedupe, context lines (T26-020 to T26-027); the minimap over derived rows |
+| 1.2-rc | 2026-11-29 | #225: part L3, log patterns with sparklines, counts and the NEW badge, the patterns route and the loaded source (T26-040 to T26-052) |
