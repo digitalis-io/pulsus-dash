@@ -812,9 +812,9 @@ the only failing value and r9 the maximum.
 
 | # | Issue | Depends | Covers |
 |---|---|---|---|
-| E1 | Grouped and stacked bar model: groups and slots, the group cap, stacks and `other ±`, names, the grouped-bars version | #173's bar chart (landed) | VIZ-005, VIZ-037; T22-035 to T22-037; `unit:grouped-plan`, `unit:group-cap`, `unit:stack-other`, `unit:board-spec-grouped` |
-| E2 | Grouped and stacked bars on the GPU engine with the Canvas 2D fallback: patterns, legend, filters, keys, Inspector, table view, editor, import | E1, #69 (M3 with patterns, M8) | VIZ-037, VIZ-066, VIZ-067, VIZ-102; T22-021, T22-023, T22-038, T22-039; goldens, `e2e:bars-filter`, `e2e:grouped-table-view` |
-| E3 | Grouped and stacked 3D columns with Spread and Stack, and the morph | E2, #94, #420 | VIZ-031, VIZ-086; T22-022; `golden:3d-forms`, `e2e:morph-3d`, `bench:morph-3d` |
+| E1 (#434) | Grouped and stacked bar model: groups and slots, the group cap, stacks and `other ±`, names, the grouped-bars version | #173's bar chart (landed) | VIZ-005, VIZ-037; T22-035 to T22-037; `unit:grouped-plan`, `unit:group-cap`, `unit:stack-other`, `unit:board-spec-grouped` |
+| E2 (#435) | Grouped and stacked bars on the GPU engine with the Canvas 2D fallback: patterns, legend, filters, keys, Inspector, table view, editor, import | E1, #69 (M3 with patterns, M8) | VIZ-037, VIZ-066, VIZ-067, VIZ-102; T22-021, T22-023, T22-038, T22-039; goldens, `e2e:bars-filter`, `e2e:grouped-table-view` |
+| E3 (#436) | Grouped and stacked 3D columns with Spread and Stack, and the morph | E2, #94, #420 | VIZ-031, VIZ-086; T22-022; `golden:3d-forms`, `e2e:morph-3d`, `bench:morph-3d` |
 
 ## 5. Interfaces
 
