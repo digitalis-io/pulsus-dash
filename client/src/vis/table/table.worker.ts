@@ -1,27 +1,75 @@
-/** The table worker (T22 §4.7.5): stub until #413's implementation. */
-import type { TableQuery } from './view';
+/**
+ * The table worker (T22 §4.7.2, §4.7.5): it holds the models of one panel's tables as their typed
+ * arrays (a structured-clone copy; the main thread keeps its own for the cells) and runs
+ * `tableView` on them, replying with the `order` buffer transferred. A model is sent once per
+ * `modelId`; each query after it sends only the query. `onmessage` is bound only inside a
+ * dedicated worker, so the tests drive `onTableMessage` directly.
+ */
+import { tableView, type TableQuery, type View, type ViewModel } from './view';
 
 export type TableRequest =
-  | { readonly type: 'model'; readonly modelId: number }
+  | { readonly type: 'model'; readonly modelId: number; readonly model: ViewModel }
   | {
       readonly type: 'view';
       readonly runId: number;
       readonly modelId: number;
       readonly q: TableQuery;
-    };
-export type TableReply =
-  | {
-      readonly runId: number;
-      readonly order: Uint32Array;
-      readonly total: number;
-      readonly shown: number;
     }
-  | { readonly runId: number; readonly error: string };
+  | { readonly type: 'drop'; readonly modelId: number };
+
+export type TableReply =
+  ({ readonly runId: number } & View) | { readonly runId: number; readonly error: string };
+
 export interface TableWorkerState {
-  models: Map<number, unknown>;
+  readonly models: Map<number, ViewModel>;
 }
+
+/** The most models a worker keeps: the newest one and the one before it. */
+const KEEP = 2;
+
+/** Applies one request; a `view` replies with the view, or `{error}`. */
 export function onTableMessage(st: TableWorkerState, m: TableRequest): TableReply | null {
-  void st;
-  void m;
-  return null;
+  switch (m.type) {
+    case 'model':
+      st.models.set(m.modelId, m.model);
+      while (st.models.size > KEEP) {
+        const oldest = st.models.keys().next().value;
+        if (oldest === undefined) break;
+        st.models.delete(oldest);
+      }
+      return null;
+    case 'drop':
+      st.models.delete(m.modelId);
+      return null;
+    case 'view': {
+      const model = st.models.get(m.modelId);
+      if (model === undefined) return { runId: m.runId, error: 'The table worker has no model' };
+      try {
+        return { runId: m.runId, ...tableView(model, m.q) };
+      } catch (err) {
+        return { runId: m.runId, error: err instanceof Error ? err.message : String(err) };
+      }
+    }
+  }
+}
+
+interface WorkerScope {
+  onmessage: ((e: MessageEvent<TableRequest>) => void) | null;
+  postMessage(m: TableReply, transfer: Transferable[]): void;
+}
+
+function inDedicatedWorker(): boolean {
+  const scope = globalThis as { DedicatedWorkerGlobalScope?: abstract new () => unknown };
+  const ctor = scope.DedicatedWorkerGlobalScope;
+  return ctor !== undefined && globalThis instanceof ctor;
+}
+
+if (inDedicatedWorker()) {
+  const scope = globalThis as unknown as WorkerScope;
+  const state: TableWorkerState = { models: new Map() };
+  scope.onmessage = (e) => {
+    const reply = onTableMessage(state, e.data);
+    if (reply === null) return;
+    scope.postMessage(reply, 'order' in reply ? [reply.order.buffer] : []);
+  };
 }

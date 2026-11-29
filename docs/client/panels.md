@@ -157,6 +157,10 @@ only when the caller's `available` set has it; the default, `SHIPPED_VIS` (line,
 stat), does not, so boards keep their choice (T22 §4.5, owner). Explore passes `EXPLORE_VIS`
 (Part 3b), which has it.
 
+## Tables
+
+The table model, its view and auto-vis row 13 are on their own page: [Table panels](tables.md).
+
 ## Options and defaults
 
 The panel's `vis.options` (board spec v3, [the boards API](../server/boards-api.md#visoptions-v3))

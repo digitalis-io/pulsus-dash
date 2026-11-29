@@ -1,5 +1,5 @@
 /**
- * Auto-vis (plan #63 §4.2; VIZ-065 Table 5-13 rows 5, 6, 7, 11, 14; SRF-030): the vis the Explore
+ * Auto-vis (plan #63 §4.2; VIZ-065 Table 5-13 rows 5, 6, 7, 11, 13, 14; SRF-030): the vis the Explore
  * page and a board panel draw a result with, unless the URL's or the panel's `vis` overrides it.
  * The first matching row wins; a row picks only a kind in `available` (#173 Part 2).
  */
@@ -109,7 +109,19 @@ export function autoVis<K extends AutoKind = VisKind>(i: {
   }
   const available: ReadonlySet<AutoKind> = i.available ?? SHIPPED_VIS;
   if (barchartRow(r, i.reducer === true) && available.has('barchart')) return pick('barchart', 11);
+  if (available.has('table') && tableRow(r, i.refs ?? [])) return pick('table', 13);
   return pick('line', 14);
+}
+
+const isVector = (r: ExploreResult): boolean => r.kind === 'series' && r.source === 'instant';
+
+/**
+ * Row 13, "many columns" (T22 §4.7.2): an instant vector of more than 50 series, or two or more
+ * refs that each return an instant vector.
+ */
+function tableRow(r: Exclude<ExploreResult, { kind: 'string' }>, refs: readonly ExploreResult[]) {
+  if (refs.length >= 2 && refs.every(isVector)) return true;
+  return isVector(r) && r.kind === 'series' && r.series.length > ROW_11_MAX;
 }
 
 /** The most series row 11 reduces to bars (T22 §4.5). */
