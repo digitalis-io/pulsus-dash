@@ -88,7 +88,16 @@ The **Log lines** card lists the lines, **newest first** by default.
   41 loaded lines" and its time. With no error that way they say "No earlier error" or "No later
   error" and nothing moves; with no error loaded at all both are greyed out. The strip itself is
   for the pointer: the two buttons do the same from the keyboard.
-- **Display** (the sliders button after Wrap lines) has **Minimap**, to hide or show the column.
+- **Display** (the sliders button after Wrap lines) has **Minimap**, to hide or show the column,
+  and **Prettify JSON**. Click an item, or move to it with the arrow keys and press **Space**, to
+  turn it on or off with the menu kept open; **Enter** does the same and closes it, **Escape**
+  closes it.
+- **Prettify JSON** shows each JSON line (an object or an array) laid out over several rows: one
+  field or item per row, indented two spaces per level, `"key": value`. Only the spaces and line
+  breaks between the parts change: numbers, strings and their escapes stay exactly as written
+  (`2.50` stays `2.50`, `"x\u00e9"` stays as it is). Other lines show as they are. A printed line
+  shows at most 100 rows and scrolls inside itself beyond that; with **Wrap lines** on, each row
+  wraps too. **Filter lines**, the fields tree and the Inspector still use the line as written.
 - Each line starts with a coloured bar and a three-letter level glyph, then the time and the
   line. The glyphs are `CRT` (critical), `ERR` (error), `WRN` (warning), `INF` (info), `DBG`
   (debug), `TRC` (trace) and `UNK` (no level). Screen readers announce the level's name, not the
@@ -102,7 +111,8 @@ The **Log lines** card lists the lines, **newest first** by default.
   1,234)**. A tree taller than 100 rows scrolls inside the line. Up to 50 lines can be open at once:
   opening another closes the one opened first. The same lines stay open when you filter, and close
   when they are let go (scrolled far away) and loaded again. Lines with text before the JSON, JSON
-  over 65 536 characters or nested more than 64 deep are shown as plain lines.
+  over 65 536 characters or nested more than 64 deep are shown as plain lines (and are not
+  prettified).
 - **Expanding by keyboard.** Focus a line (Tab to the log lines, then **Enter**), then **→** opens
   it and **→** again moves into its fields. In the fields, ↑ and ↓ move, **→** opens a nested object
   or moves into it, **←** closes it or goes back up, **Home** and **End** go to the first and last
@@ -153,7 +163,8 @@ under **Warnings**; other notes under **Notes**.
 - Changing the time range (the picker, a brush on the volume, or the `[` `]` `-` `=` keys outside
   the editor) runs both again; the requests for the old range are cancelled.
 - The address keeps the query (`q`), `dir=forward` for **Oldest first**, `wrap=on` for **Wrap
-  lines** and `minimap=off` when the minimap is hidden, with the time range. Reloading or sharing it shows the same view. The scroll position is
+  lines**, `minimap=off` when the minimap is hidden and `pretty=on` for **Prettify JSON**, with the
+  time range. Reloading or sharing it shows the same view. The scroll position is
   not kept.
 
 ## Limits
@@ -166,7 +177,7 @@ under **Warnings**; other notes under **Notes**.
 | The minimap maps the loaded lines | Lines not loaded yet, or let go, are not on the strip; a jump that needs lines let go loads them again |
 
 Not built yet: live tail, patterns, detected fields, links from a line or a field to its trace,
-copying or filtering from a field, prettified JSON, dedupe and context lines.
+copying or filtering from a field, dedupe and context lines.
 
 Requirements: [SRF-033](../../designs/product/04-surfaces.md#srf-033--log-volume-histogram),
 [SRF-036](../../designs/product/04-surfaces.md#srf-036--log-stream) (the stream and its
@@ -178,5 +189,6 @@ fields tree; links later), [VIZ-034](../../designs/product/05-visualisation-cata
 [PRF-031](../../designs/product/09-performance-contract.md#prf-031--truncation-honesty),
 [IA-022](../../designs/product/02-information-architecture.md#ia-022--deep-links-reproduce-the-view);
 design rules [T09](../../designs/technical/T09-query-editors.md) (query editors),
-[T26](../../designs/technical/T26-log-panel.md) part L1 (the minimap, T26-001 to T26-005; the fields tree, T26-006 to T26-008) and
+[T26](../../designs/technical/T26-log-panel.md) part L1 (the minimap, T26-001 to T26-005; the fields tree, T26-006 to T26-008;
+Prettify JSON and the Display menu, T26-009 to T26-011) and
 [ADR-0021](../../designs/adr/0021-query-planning-is-server-side.md) (the server plans the query).
