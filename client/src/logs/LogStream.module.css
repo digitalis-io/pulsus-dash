@@ -1,6 +1,9 @@
 /* The log stream (plan #66 Part B §3.7): a virtualised DOM list; rows are placed through CSSOM. */
 
 .root {
+  /* The level tag's width (#282 Part 2a §4.7): three monospace letters and their padding. */
+  --log-tag-width: calc(var(--font-size-xs) * var(--font-advance-mono) * 3 + 2 * var(--space-1));
+
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -27,6 +30,8 @@
 
 /* No border or fill of its own (#282 Part 2a §4.7): the card or the panel is the surface. */
 .scroller {
+  /* An open row's tree is as wide as the viewport (T26-007): `cqi` units are the scroller's. */
+  container-type: inline-size;
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -110,7 +115,7 @@
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  width: calc(var(--font-size-xs) * var(--font-advance-mono) * 3 + 2 * var(--space-1));
+  width: var(--log-tag-width);
   height: var(--size-log-tag);
   margin-block: calc((var(--size-log-row) - var(--size-log-tag)) / 2);
   border-radius: var(--radius-tag);
@@ -164,6 +169,7 @@
   background: var(--surface-hover);
 }
 
+.row:focus-visible,
 .inspectable:focus-visible {
   outline: var(--size-focus-ring) solid var(--focus);
   outline-offset: calc(var(--size-focus-ring) * -1);
@@ -248,5 +254,198 @@
 
   .tag::before {
     display: none;
+  }
+}
+
+/* T26-007: every row has a 24 px disclosure slot after the level tag; a structured row's button
+   (a 24 px target, T08-010) turns its chevron a quarter when open. */
+.slot {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-log-row);
+  height: var(--size-log-row);
+}
+
+/* Right after the tag: the slot takes the gutter's gap. */
+.gutter + .slot {
+  margin-inline-start: calc(var(--space-2) * -1);
+}
+
+.disclosure {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-target-min);
+  height: var(--size-target-min);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.disclosure:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.disclosure > span,
+.twisty > span {
+  width: calc(var(--size-icon) * 0.75);
+  height: calc(var(--size-icon) * 0.75);
+}
+
+.disclosure[aria-expanded='true'] > span,
+.node[aria-expanded='true'] .twisty > span {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .disclosure > span,
+  .twisty > span {
+    transition: transform var(--motion-fast) var(--motion-easing-out);
+  }
+}
+
+/* An open row: its line on a 24 px line of its own, the tree under it, 4 px below the tree. Without
+   wrap its height is set exactly by the list (24 + 20 × min(nodes, 100) + 4 px). */
+.rowOpen {
+  flex-direction: column;
+  align-items: stretch;
+  padding-bottom: var(--space-1);
+}
+
+.rowLine {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  height: var(--size-log-row);
+}
+
+.root[data-wrap='true'] .rowLine {
+  height: auto;
+}
+
+/* The tree: 20 px node rows, at most 100 shown, then it scrolls inside the row. It stays in the
+   viewport while an unwrapped line scrolls sideways; depth 1 lines up with the timestamp. */
+.tree {
+  position: sticky;
+  left: 0;
+  box-sizing: border-box;
+  width: calc(100cqi - 2 * var(--space-1));
+  max-height: calc(var(--size-log-tree-row) * 100);
+  padding-inline-start: var(--log-tag-width);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font: var(--font-size-sm) / var(--size-log-tree-row) var(--font-mono);
+}
+
+.tree[data-inset='none'] {
+  padding-inline-start: 0;
+}
+
+.node {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: var(--size-log-tree-row);
+  padding-inline: calc(var(--size-log-tree-indent) * (var(--depth, 1) - 1)) var(--space-2);
+  border-radius: var(--radius-xs);
+  white-space: pre;
+  cursor: default;
+}
+
+.node:hover {
+  background: var(--surface-hover);
+}
+
+.node:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: calc(var(--size-focus-ring) * -1);
+}
+
+.branch,
+.more {
+  cursor: pointer;
+}
+
+.twisty {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-log-row);
+  color: var(--text-muted);
+}
+
+.key {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 50%;
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+}
+
+.value {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.value[data-kind='string'] {
+  color: var(--syn-string);
+}
+
+.value[data-kind='number'] {
+  color: var(--syn-number);
+}
+
+.value[data-kind='literal'] {
+  color: var(--syn-keyword);
+}
+
+.value[data-kind='summary'] {
+  color: var(--text-muted);
+}
+
+.more {
+  color: var(--accent);
+  font-family: var(--font-ui);
+}
+
+.more:hover {
+  text-decoration: underline;
+}
+
+/* New node rows fade in (opacity only; none under reduced motion, VL-016). */
+@media (prefers-reduced-motion: no-preference) {
+  .node[data-fresh] {
+    animation: tree-in var(--motion-fast) var(--motion-easing-out);
+  }
+}
+
+@keyframes tree-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (forced-colors: active) {
+  .disclosure:focus-visible,
+  .node:focus-visible {
+    outline-color: Highlight;
+  }
+
+  .value[data-kind] {
+    color: CanvasText;
+  }
+
+  .more {
+    color: LinkText;
   }
 }

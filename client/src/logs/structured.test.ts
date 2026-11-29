@@ -212,15 +212,15 @@ describe('unit:log-json', () => {
     }
     const line = `[${items.join(',')}]`;
     expect(line.length).toBeLessThanOrEqual(JSON_MAX_UNITS);
-    for (let i = 0; i < 20; i += 1) structure(line);
+    for (let i = 0; i < 50; i += 1) structure(line);
     const runs: number[] = [];
-    for (let i = 0; i < 20; i += 1) {
+    for (let i = 0; i < 50; i += 1) {
       const t0 = performance.now();
       structure(line);
       runs.push(performance.now() - t0);
     }
     runs.sort((x, y) => x - y);
-    const median = runs[10] ?? 0;
+    const median = runs[25] ?? 0;
     console.info(
       `unit:log-json structure(${String(line.length)} units) median ${median.toFixed(3)} ms`,
     );

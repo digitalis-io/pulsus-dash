@@ -87,7 +87,8 @@ function RowLabels({
 
 /**
  * A row's content: the hidden "selected", the level tag (or, with `level` `none`, the level name
- * for screen readers only, #298), the timestamp, the saved row labels and the line.
+ * for screen readers only, #298), the disclosure slot (T26-007), the timestamp, the saved row
+ * labels and the line.
  */
 export function LogRowContent(props: {
   readonly row: LogRow;
@@ -96,6 +97,8 @@ export function LogRowContent(props: {
   readonly mute: boolean;
   readonly level: 'tag' | 'none';
   readonly rowLabels: readonly string[];
+  /** The disclosure slot after the level tag (T26-007). */
+  readonly slot?: ReactNode;
 }): JSX.Element {
   const { row, tz, match, mute, rowLabels } = props;
   const level = LOG_LEVELS[row.level] ?? 'unknown';
@@ -112,6 +115,7 @@ export function LogRowContent(props: {
       ) : (
         <span className={cx(styles['srOnly'])}>{t(LEVEL_NAME[level])}</span>
       )}
+      {props.slot}
       <span className={cx(styles['ts'])}>{formatLogTime(Number(row.tsNs / 1_000_000n), tz)}</span>
       <RowLabels names={rowLabels} labels={row.stream.labels} />
       <span className={cx(styles['line'], mute && styles['muted'])} data-log-line="">

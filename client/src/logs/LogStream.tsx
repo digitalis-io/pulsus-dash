@@ -34,11 +34,11 @@ import { useTimeZone } from '../state/timeZone';
 import { font, size } from '../styles/tokens';
 import { RowEstimates } from './estimates';
 import { useListAnnouncer } from '../widgets/lists/announce';
+import { expandOf } from './expand';
 import { FilteredLogList } from './FilteredLogList';
 import { LogFilterField } from './LogFilterField';
 import { wrapLines, type LogRow } from './logBuffer';
 import {
-  LogRowContent,
   NO_LABELS,
   headSentinel,
   logRowMatch,
@@ -47,11 +47,13 @@ import {
   tailSentinel,
 } from './logRow';
 import type { LogPager } from './logPager';
+import { RowBody, rowArrowKey, treeExtraPx } from './LogTree';
 import { useLineFilter } from './useLineFilter';
 import {
   DEFAULT_VIEW,
   anchorOf,
   growSlice,
+  indexOf,
   layoutOf,
   ordAt,
   restoreOffset,
@@ -278,18 +280,26 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a new cache whenever the estimate rule changes
     [buffer, wrap, wrapEstimate, perLine],
   );
+  /** The pager's open rows (T26-007), shared with the filtered list; a change re-renders. */
+  const expand = expandOf(pager);
+  useSyncExternalStore(expand.subscribe, expand.getVersion);
   const estimateOrd = useCallback(
     (ord: number): number => {
-      if (!wrap || wrapEstimate === 'row') return ROW_PX;
+      // An open row without wrap is exactly its tree's height, never measured (T26-007).
+      // (Called for every row of the slice: a Map lookup before any row is read.)
+      if (!wrap) {
+        return expand.isOpen(ord) ? ROW_PX + treeExtraPx(expand, pager, buffer.rowAt(ord)) : ROW_PX;
+      }
+      if (wrapEstimate === 'row') return ROW_PX;
       const known = estimates.get(ord);
       if (known !== undefined) return known;
       const row = buffer.rowAt(ord);
       if (row === null) return ROW_PX;
-      const px = ROW_PX * wrapLines(row, perLine);
+      const px = ROW_PX * wrapLines(row, perLine) + treeExtraPx(expand, pager, row);
       estimates.set(ord, px);
       return px;
     },
-    [buffer, wrap, wrapEstimate, perLine, estimates],
+    [buffer, wrap, wrapEstimate, perLine, estimates, expand, pager],
   );
   const getItemKey = useCallback(
     (i: number): number | string => ordAt(i, slice, layout),
@@ -331,7 +341,35 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
   const rangeEnd = range?.endIndex ?? -1;
 
   const heightOf = (ord: number): number =>
-    wrap ? (virtualizer.itemSizeCache.get(ord) ?? estimateOrd(ord)) : ROW_PX;
+    wrap ? (virtualizer.itemSizeCache.get(ord) ?? estimateOrd(ord)) : estimateOrd(ord);
+
+  // A row opened or closed (here, in the filtered list, or by EXPAND_MAX): its new height. Without
+  // wrap it is set, exact, and never measured; with wrap a mounted row is measured as it changes,
+  // and another gets its estimate.
+  const onTreeChange = useRef<(changed: readonly number[]) => void>(() => undefined);
+  useLayoutEffect(() => {
+    onTreeChange.current = (changed) => {
+      for (const ord of changed) {
+        estimates.delete(ord);
+        const i = indexOf(ord, slice, layout);
+        if (i === null) continue;
+        const mounted = listRef.current?.querySelector(`[data-log-row][data-ord="${String(ord)}"]`);
+        if (wrap && mounted != null) continue;
+        virtualizer.resizeItem(i, estimateOrd(ord));
+      }
+    };
+  });
+  useLayoutEffect(
+    () =>
+      expand.subscribe((changed) => {
+        onTreeChange.current(changed);
+      }),
+    [expand],
+  );
+  // An evicted row's open state is dropped: re-fetched, it shows closed.
+  useEffect(() => {
+    expand.retain(state.firstOrd, state.endOrd);
+  }, [expand, state.firstOrd, state.endOrd]);
 
   const write = (scroller: HTMLElement, top: number): void => {
     scroller.scrollTop = top;
@@ -410,6 +448,9 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
       if (it === undefined) continue;
       el.style.transform = `translateY(${String(it.start)}px)`;
       if (el.dataset['placeholder'] !== undefined) el.style.height = `${String(it.size)}px`;
+      // An open unwrapped row's exact height (T26-007); every other row keeps its CSS height.
+      else
+        el.style.height = !wrap && el.dataset['open'] !== undefined ? `${String(it.size)}px` : '';
     }
     committedRef.current = {
       items: items.map((it) => ({ index: it.index, start: it.start, end: it.end })),
@@ -669,9 +710,11 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     if (a === null || a === document.body) scrollerRef.current?.focus();
   });
 
-  /** Keyboard row navigation (T25 §4.2): ↑/↓ by one mounted row; Enter or Space inspects. */
+  /** Keyboard row navigation (T25 §4.2): ↑/↓ by one mounted row; → and ← open and close a
+   *  structured row (T26-008); Enter or Space inspects, with an Inspector host. */
   const onRowKey = (e: ReactKeyboardEvent<HTMLDivElement>, row: LogRow): void => {
-    if (onInspect === undefined || e.target !== e.currentTarget) return;
+    if (e.target !== e.currentTarget) return;
+    if (rowArrowKey(e, expand, pager, row)) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       const step = e.key === 'ArrowDown' ? 1 : -1;
       const next = listRef.current?.querySelector<HTMLElement>(
@@ -681,16 +724,17 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
       next?.focus();
       return;
     }
-    if (e.key === 'Enter' || e.key === ' ') {
+    if (onInspect !== undefined && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
       e.stopPropagation();
       onInspect(logTarget(row), 'keyboard', e.currentTarget);
     }
   };
 
-  /** Enter on the scroller focuses the first visible row. */
+  /** Enter on the scroller focuses the first visible row (rows are focusable with or without an
+   *  Inspector host, T26-008). */
   const onScrollerKey = (e: ReactKeyboardEvent<HTMLDivElement>): void => {
-    if (onInspect === undefined || e.key !== 'Enter' || e.target !== e.currentTarget) return;
+    if (e.key !== 'Enter' || e.target !== e.currentTarget) return;
     const scroller = e.currentTarget;
     const top = scroller.getBoundingClientRect().top;
     const rowsNow = [...(listRef.current?.querySelectorAll<HTMLElement>('[data-log-row]') ?? [])];
@@ -737,6 +781,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     }
     const level = LOG_LEVELS[row.level] ?? 'unknown';
     const { match, mute } = logRowMatch(row, selection, loaded);
+    const open = treeExtraPx(expand, pager, row) > 0;
     return (
       <div
         key={o}
@@ -748,27 +793,37 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
         data-level={level}
         data-selected={match ? '' : undefined}
         data-muted={mute ? '' : undefined}
-        className={cx(styles['row'], onInspect !== undefined && styles['inspectable'])}
+        data-open={open ? '' : undefined}
+        className={cx(
+          styles['row'],
+          open && styles['rowOpen'],
+          onInspect !== undefined && styles['inspectable'],
+        )}
         role="listitem"
         aria-posinset={o + 1}
         aria-setsize={total ?? -1}
+        {...{
+          // Rows are focusable whether or not an Inspector host is present (T26-008).
+          tabIndex: -1,
+          onKeyDown: (e: ReactKeyboardEvent<HTMLDivElement>) => {
+            onRowKey(e, row);
+          },
+          onFocus: () => {
+            focusedOrd.current = o;
+          },
+        }}
         {...(onInspect === undefined
           ? {}
           : {
-              tabIndex: -1,
               onClick: (e: ReactMouseEvent<HTMLDivElement>) => {
                 if (selectingIn(e.currentTarget)) return;
                 onInspect(logTarget(row), 'pointer', e.currentTarget);
               },
-              onKeyDown: (e: ReactKeyboardEvent<HTMLDivElement>) => {
-                onRowKey(e, row);
-              },
-              onFocus: () => {
-                focusedOrd.current = o;
-              },
             })}
       >
-        <LogRowContent
+        <RowBody
+          x={expand}
+          pager={pager}
           row={row}
           tz={tz}
           match={match}
