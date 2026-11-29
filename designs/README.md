@@ -170,8 +170,8 @@ See the sections below. They are completed as documents are promoted.
 | T23 | [Graph, trace, profile & hierarchy panels](technical/T23-graph-trace-profile-and-hierarchy-panels.md) (flame graph, #152) | Review |
 | T24 | [Geo, schematic & widget panels](technical/T24-geo-schematic-and-widget-panels.md) (part A: Text / Markdown and Clock widgets, #153) | Review |
 | T25 | [Inspector and pivots](technical/T25-inspector-and-pivots.md) (#164) | Review |
-| T26 | [Log panel](technical/T26-log-panel.md) (part L1: minimap, JSON tree, prettify, #226; part L2: dedupe, context lines, #227) | Review |
-| — | [PulsusDB requirements](technical/pulsusdb-requirements.md) | Sent; rev. 5 (2026-11-19) records the Go and TS stack change |
+| T26 | [Log panel](technical/T26-log-panel.md) (part L1: minimap, JSON tree, prettify, #226; part L2: dedupe, context lines, #227; part L3: patterns with the NEW badge, #225) | Review |
+| — | [PulsusDB requirements](technical/pulsusdb-requirements.md) | Sent; rev. 7 (2026-11-29) adds R18 (patterns for a query's lines) |
 
 **Not yet promoted:** these remain drafts in `plans/tech/`.
 - T10 auth & data scopes (blocked on O1);
