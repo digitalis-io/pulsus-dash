@@ -8,6 +8,7 @@ import { ChartFrame } from '../../charts/ChartFrame';
 import { volumePlan } from '../../explore/logsRun';
 import { errorView } from '../../explore/statusText';
 import { useDelayedFlag } from '../../explore/useDelayedFlag';
+import { useFollowing } from '../../state/followWindow';
 import type { LogsVolume } from '../../explore/useLogsVolume';
 import { t } from '../../i18n/t';
 import type { InspectOrigin } from '../../inspector/types';
@@ -36,7 +37,9 @@ export function LogsVolumeCard({
   onNarrow,
 }: LogsVolumeCardProps): JSX.Element {
   const shown = volume.shown;
-  const shimmer = useDelayedFlag(volume.fetching, SHIMMER_DELAY_MS);
+  // A refresh over a shown volume stays quiet: the chart follows it (no shimmer).
+  const quiet = useFollowing() && shown !== null;
+  const shimmer = useDelayedFlag(volume.fetching && !quiet, SHIMMER_DELAY_MS);
   const plan = useMemo(() => (shown === null ? null : volumePlan(shown)), [shown]);
   const view = showError ? errorView(volume.error, []) : null;
   const title = plan?.spec.title ?? t('explore.logs.volume.card');

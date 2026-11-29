@@ -8,6 +8,7 @@ import { ChartFrame } from '../../charts/ChartFrame';
 import type { LogsResult } from '../../data/decode';
 import { metricPlan } from '../../explore/logsRun';
 import { useDelayedFlag } from '../../explore/useDelayedFlag';
+import { useFollowing } from '../../state/followWindow';
 import { t } from '../../i18n/t';
 import type { InspectOrigin } from '../../inspector/types';
 import { useChartInspect } from '../../inspector/useChartInspect';
@@ -33,7 +34,9 @@ export function LogsMetricCard({
   fetching,
   onNarrow,
 }: LogsMetricCardProps): JSX.Element {
-  const shimmer = useDelayedFlag(fetching, SHIMMER_DELAY_MS);
+  // A refresh over a shown series stays quiet: the chart follows it (no shimmer).
+  const quiet = useFollowing() && series !== null;
+  const shimmer = useDelayedFlag(fetching && !quiet, SHIMMER_DELAY_MS);
   const plan = useMemo(() => (series === null ? null : metricPlan(series)), [series]);
   const unit = plan?.spec?.unit ?? null;
   const origin = useMemo<Omit<InspectOrigin, 'window'>>(

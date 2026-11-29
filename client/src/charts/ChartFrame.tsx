@@ -69,6 +69,7 @@ import type { InspectorTarget } from '../inspector/types';
 import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
 import { Tooltip } from '../kit/Tooltip';
+import { windowMotion, type ResolvedWindow } from '../state/followWindow';
 import { useTimeZone } from '../state/timeZone';
 import { useTimeContext } from '../state/useTimeContext';
 import { size, space } from '../styles/tokens';
@@ -217,6 +218,23 @@ function reducedMotion(): boolean {
   );
 }
 
+/**
+ * Sends `w` to the frame unless it is the window sent last (an equal window would clear the hover):
+ * a refresh as `follow`, another change as `morph`, under reduced motion as `cut`.
+ */
+function sendWindow(
+  frame: EngineFrame | null,
+  sent: { current: ResolvedWindow | null },
+  w: ResolvedWindow,
+): void {
+  const prev = sent.current;
+  if (frame === null) return;
+  sent.current = w;
+  if (prev !== null && prev.fromMs === w.fromMs && prev.toMs === w.toMs) return;
+  const win = { fromMs: w.fromMs, toMs: w.toMs };
+  frame.setTimeWindow(win, reducedMotion() ? 'cut' : windowMotion(prev, w));
+}
+
 const NO_STALE: readonly TimeWindow[] = Object.freeze([]);
 
 /**
@@ -335,7 +353,8 @@ export function ChartFrame({
   legendFormat = null,
 }: ChartFrameProps) {
   const engine = useContext(ChartEngineContext);
-  const { window: win, dispatch } = useTimeContext();
+  const { window: win, search, dispatch } = useTimeContext();
+  const { from, to } = search;
   const tz = useTimeZone();
   const theme = useResolvedTheme();
   const issue = useMemo(() => validateFrameData(spec, data), [spec, data]);
@@ -388,6 +407,8 @@ export function ChartFrame({
   const pillRef = useRef<HTMLDivElement>(null);
   const resetRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<EngineFrame | null>(null);
+  /** The window the frame has: an equal one is not sent again. */
+  const sentRef = useRef<ResolvedWindow | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   // The latest inputs, for the mount effect and the event callbacks (not effect dependencies).
   const latest = useRef({
@@ -396,6 +417,8 @@ export function ChartFrame({
     pinKey,
     frameData,
     names,
+    from,
+    to,
     fromMs,
     toMs,
     theme,
@@ -416,6 +439,8 @@ export function ChartFrame({
       pinKey,
       frameData,
       names,
+      from,
+      to,
       fromMs,
       toMs,
       theme,
@@ -575,6 +600,7 @@ export function ChartFrame({
     const l = latest.current;
     frame.setSpec(l.engineSpec);
     frame.setData(l.frameData);
+    sentRef.current = { from: l.from, to: l.to, fromMs: l.fromMs, toMs: l.toMs };
     frame.setTimeWindow({ fromMs: l.fromMs, toMs: l.toMs });
     frame.setTheme(l.theme);
     frame.setEvents(l.events);
@@ -644,12 +670,20 @@ export function ChartFrame({
     frameRef.current?.setSpec(engineSpec);
   }, [engineSpec]);
   useEffect(() => {
+    // A window changed in the same commit goes first: a refresh's follow glides with its data.
+    const l = latest.current;
+    sendWindow(frameRef.current, sentRef, {
+      from: l.from,
+      to: l.to,
+      fromMs: l.fromMs,
+      toMs: l.toMs,
+    });
     frameRef.current?.setData(frameData);
   }, [frameData]);
   useEffect(() => {
-    // The range morph: the camera glides to the new window; under reduced motion it cuts.
-    frameRef.current?.setTimeWindow({ fromMs, toMs }, reducedMotion() ? 'cut' : 'morph');
-  }, [fromMs, toMs]);
+    // The range morph (or a refresh's follow): the camera glides; under reduced motion it cuts.
+    sendWindow(frameRef.current, sentRef, { from, to, fromMs, toMs });
+  }, [from, to, fromMs, toMs]);
   useEffect(() => {
     frameRef.current?.setTheme(theme);
   }, [theme]);

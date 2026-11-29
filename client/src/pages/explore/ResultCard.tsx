@@ -30,6 +30,7 @@ import { Icon } from '../../kit/Icon';
 import { SegmentedControl, type SegmentedOption } from '../../kit/SegmentedControl';
 import type { BoardFilter } from '../../state/boardParams';
 import type { ExploreParams } from '../../state/exploreParams';
+import { useFollowing } from '../../state/followWindow';
 import { useTimeContext } from '../../state/useTimeContext';
 import type { AutoVis, VisKind, VisParam } from '../../vis/autovis';
 import { barAction, type BarContext } from '../../vis/barAction';
@@ -102,7 +103,10 @@ function noticeText(p: FramePlan, run: ExploreRun): string {
 
 export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
   const shown = p.run.shown;
-  const shimmer = useDelayedFlag(p.run.fetching, SHIMMER_DELAY_MS);
+  const { window: win } = useTimeContext();
+  // A refresh over a shown result stays quiet: the chart follows it (no shimmer).
+  const quiet = useFollowing() && shown !== null;
+  const shimmer = useDelayedFlag(p.run.fetching && !quiet, SHIMMER_DELAY_MS);
   const empty = p.q === '';
   const rateCandidate = shown?.planned.rateCandidate === true;
   const sent = shown !== null && shown.planned.query !== shown.text ? shown.planned.query : null;
@@ -130,7 +134,6 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
   // The bar chart (§4.4): its table view, its pick context and the pick's action. Explore never
   // filters: a click inspects, a brush selects, an empty pick clears.
   const [table, setTable] = useState(false);
-  const { window: win } = useTimeContext();
   const { fromMs, toMs } = win;
   const context = useMemo<Omit<BarContext, 'model'>>(
     () => ({ surface: 'explore', filters: NO_FILTERS, origin, window: { fromMs, toMs } }),
