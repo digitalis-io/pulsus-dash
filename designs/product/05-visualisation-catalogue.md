@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.16-rc · 2026-11-29 |
+| **Version** | 1.17-rc · 2026-11-29 |
 | **Requirement area** | `VIZ` |
 | **Source draft** | plans/05-visualisation-catalogue.md (not tracked) |
 | **Depends on** | [03 Interaction model](03-interaction-model.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [04 Surfaces](04-surfaces.md) · [07 Alerting](07-alerting.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -693,6 +693,7 @@ the rule in the table holds. Each has a 2D equivalent on `T` and a table view on
 | **3D scatter** | Three numeric attributes per entity (e.g. CPU × memory × p99) | 10⁵ points | Size / colour as 4th and 5th channels; log axes (VIZ-083) | M-UI5 |
 | **Imported 3D models** | Data-centre and rack geometry for the physical-layout variant | — | glTF, geometry only (VIZ-084) | M-UI6 |
 | **Table column field** | A table's numeric columns × its rows (hosts × CPU, memory, errors) | 500 rows × 16 columns | Boxes on a floor of column lanes × rows, height = the value on its column's own scale; a row opens into its series ribbon ([T22](../technical/T22-value-categorical-and-table-panels.md) §4.7) | M-UI5 |
+| **Extruded gauges and bullets** | Gauge and bullet tiles of a set of entities | 64 tiles | Upright arc prisms or bullet boxes along X, on a floor grid of entities ([T22](../technical/T22-value-categorical-and-table-panels.md) §4.8) | M-UI5 |
 | **Bar gauge columns** | Many values against one scale | 2 000 columns | One box per row on a square floor grid, height = value, a translucent track to the scale maximum (T22 §4.7) | M-UI5 |
 | **3D flame** | Profile hot spots | 10⁵ frames | X share, Z depth, Y self; top = icicle (VIZ-105) | M-UI3 |
 
@@ -937,6 +938,27 @@ remain available when chosen explicitly or imported.
 
 *Acceptance:* Given a single-value query with a threshold, when the auto-vis runs, then a Bullet is
 shown; and given an imported gauge panel, then a Gauge is shown.
+
+#### VIZ-096 — Gauge
+**MUST** · M-UI5 · NOC, SRE, Business
+
+The gauge MUST draw a value as a 240° arc on a scale with its threshold bands, the band holding the
+value emphasised, the value and its state glyph in the centre, and a grid of gauges for several
+values. It is chosen explicitly or imported, never by auto-vis (VIZ-039).
+
+*Acceptance:* Given an imported gauge panel of CPU at 87 % with thresholds watch 80 and failing 90,
+when it renders, then the arc runs 0–100 %, the value arc and the centre glyph are in the watch
+colour, and the watch band is drawn at full strength while the failing band is muted.
+
+#### VIZ-097 — Bullet with target and ranges
+**MUST** · M-UI1 · NOC, SRE, Business
+
+The bullet MUST draw a measure bar over qualitative ranges taken from the thresholds, with a target
+line and the signed difference to the target, one per series in a grid on one shared scale.
+
+*Acceptance:* Given an availability of 99.2 % with target 99.5 % and thresholds below (failing
+99.0), when it renders, then the measure ends at 99.2 % inside the OK range, the target line is at
+99.5 %, and the text reads `▼ 0.302 % vs target`.
 
 #### VIZ-095 — Stat baseline delta
 **MUST** · M-UI1 · SRE, NOC, Business
@@ -1672,6 +1694,8 @@ board.
 | VIZ-086 | True 3D only | MUST | M-UI3 |
 | VIZ-090 | Histogram and cumulative overlay | MUST | M-UI3 |
 | VIZ-095 | Stat baseline delta | MUST | M-UI1 |
+| VIZ-096 | Gauge | MUST | M-UI5 |
+| VIZ-097 | Bullet with target and ranges | MUST | M-UI1 |
 | VIZ-105 | 3D flame | MUST | M-UI3 |
 | VIZ-106 | Flame top suspects | MUST | M-UI2 |
 | VIZ-140 | Field defaults and overrides | MUST | M-UI1 |
@@ -1707,6 +1731,7 @@ board.
 | 1.14-rc | 2026-11-29 | #159 ([T27](../technical/T27-time-series-style-axes-and-overlays.md)): VIZ-145 to VIZ-149 (problems stand out, every style on every renderer, every style morphs into 3D, board cursor sync, the style editor); VIZ-031 and VIZ-086 amended by owner decision D16 (every metrics chart on the GPU with a 2D↔3D morph) |
 | 1.15-rc | 2026-11-29 | #158 ([T28](../technical/T28-field-configuration-and-import.md)): VIZ-140 to VIZ-144 (field defaults and overrides, value and range mappings, field-level import, data links, the field editor); Table 5-10 value mappings and overrides move from M-UI5 to M-UI1 (metrics dashboards first) |
 | 1.16-rc | 2026-11-29 | #155 ([T22](../technical/T22-value-categorical-and-table-panels.md) §4.7): VIZ-100 (tables from query results), VIZ-101 (bar gauge), VIZ-102 (problems stand out); Table 5-4a rows Table column field and Bar gauge columns (T22 §4.7) |
+| 1.17-rc | 2026-11-29 | #165: VIZ-096 (gauge), VIZ-097 (bullet with target and ranges); Table 5-4a row Extruded gauges and bullets (T22 §4.8) |
 
 ## Resolved during formalisation
 
