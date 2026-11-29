@@ -36,7 +36,7 @@ func TestPlanFilters(t *testing.T) {
 		{"subquery", `max_over_time(up[10m:1m])`, envProd, `max_over_time(up{env="prod"}[10m:1m])`},
 		{"two filters", "up", two, `up{env="prod",job="shop/web"}`},
 		{"clash kept", `up{env="dev"}`, envProd, `up{env="dev",env="prod"}`},
-		{"escaped", "up", []labelfilter.Filter{{Name: "env", Value: "a\"b\\c\nd�"}}, `up{env="a\"b\\c\nd�"}`},
+		{"escaped", "up", []labelfilter.Filter{{Name: "env", Value: "a\"b\\c\nd" + replacementRune}}, `up{env="a\"b\\c\nd` + "\\ufffd" + `"}`},
 		{"dotted name", "up", []labelfilter.Filter{{Name: "service.name", Value: "x"}}, `up{"service.name"="x"}`},
 		{"number", "1 + 1", envProd, "1 + 1"},
 		{"none", `up{job="a"}`, nil, `up{job="a"}`},

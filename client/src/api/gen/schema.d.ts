@@ -517,6 +517,7 @@ export interface components {
             step_ms?: number;
             /** Format: int64 */
             range_ms?: number;
+            filters?: components["schemas"]["LabelFilters"];
         };
         PromInstantRequest: {
             query: string;
@@ -527,6 +528,13 @@ export interface components {
             vars?: components["schemas"]["QueryVars"];
             /** Format: int64 */
             step_ms?: number;
+            filters?: components["schemas"]["LabelFilters"];
+        };
+        /** @description Label filters (the board's f=, */
+        LabelFilters: components["schemas"]["LabelFilter"][];
+        LabelFilter: {
+            name: string;
+            value: string;
         };
         /** @description Variable values by name (names ^[A-Za-z_][A-Za-z0-9_]{0,63}$). A plain string is written as given (an undefined variable, today's behaviour); VarMulti carries literal picks and VarAll a regex, written only where T07-031 allows. The server substitutes them (ADR-0021). */
         QueryVars: {
@@ -673,6 +681,7 @@ export interface components {
             cursor?: string;
             /** @default 30000 */
             timeout_ms: number;
+            filters?: components["schemas"]["LabelFilters"];
         };
         LogqlVolumeRequest: {
             query: string;
@@ -684,6 +693,7 @@ export interface components {
             width_px: number;
             /** @default 30000 */
             timeout_ms: number;
+            filters?: components["schemas"]["LabelFilters"];
         };
         LogEntry: {
             ts_ns: string;
