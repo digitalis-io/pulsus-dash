@@ -2,21 +2,24 @@
 //! box band of a `MarkItem::Overlay`, drawn by `Renderer::draw` after every line and guide of the
 //! frame, in a pass of its own with `LoadOp::Load` (or the clear when nothing came before), no
 //! scissor and the line pipeline's blend. One instanced quad per shape, in CSS px × dpr, with no
-//! `view_proj`; the same on T1 and T2 (no storage buffer, no compute).
+//! `view_proj`; the same on T1 and T2 (no storage buffer, no compute). The draw styles' shapes
+//! (`MarkItem::Marks`, #406) go through the same pipeline in item order, with a plot scissor and
+//! the range morph's reveal.
 
 use dash_gpu::GpuContext;
 
 use crate::desc::OverlayShape;
 
-/// One shape: `geom` is a rect's x, y, w, h or a disc's centre and radius (CSS px); `kind` 0 rect,
-/// 1 disc.
+/// One shape: `geom` is a rect's x, y, w, h, a disc's centre and radius or a segment's ends (CSS
+/// px); `kind` 0 rect, 1 disc, 2 segment; `extra` a segment's half width (CSS px) and whether each
+/// end is round (1) or butt (0).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 struct ShapeInst {
     geom: [f32; 4],
     colour: [f32; 4],
     kind: f32,
-    pad: [f32; 3],
+    extra: [f32; 3],
 }
 
 impl From<&OverlayShape> for ShapeInst {
@@ -26,7 +29,7 @@ impl From<&OverlayShape> for ShapeInst {
                 geom: css,
                 colour: colour.to_f32(),
                 kind: 0.0,
-                pad: [0.0; 3],
+                extra: [0.0; 3],
             },
             OverlayShape::Disc {
                 centre,
@@ -36,14 +39,23 @@ impl From<&OverlayShape> for ShapeInst {
                 geom: [centre[0], centre[1], r_css, 0.0],
                 colour: colour.to_f32(),
                 kind: 1.0,
-                pad: [0.0; 3],
+                extra: [0.0; 3],
             },
-            // Stub (#406): not drawn yet.
-            OverlayShape::Segment { colour, .. } => Self {
-                geom: [0.0; 4],
+            OverlayShape::Segment {
+                a,
+                b,
+                half_w_css,
+                round,
+                colour,
+            } => Self {
+                geom: [a[0], a[1], b[0], b[1]],
                 colour: colour.to_f32(),
-                kind: 0.0,
-                pad: [0.0; 3],
+                kind: 2.0,
+                extra: [
+                    half_w_css,
+                    f32::from(u8::from(round[0])),
+                    f32::from(u8::from(round[1])),
+                ],
             },
         }
     }
@@ -55,7 +67,7 @@ impl From<&OverlayShape> for ShapeInst {
 struct OverlayU {
     device_px: [f32; 2],
     dpr: f32,
-    pad: f32,
+    reveal_x: f32,
 }
 
 const INST_BYTES: u64 = std::mem::size_of::<ShapeInst>() as u64;
@@ -106,7 +118,8 @@ impl Overlay {
             bind_group_layouts: &[Some(&bgl)],
             immediate_size: 0,
         });
-        let attributes = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32];
+        let attributes =
+            wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32, 3 => Float32x3];
         let pipeline = d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("overlay"),
             layout: Some(&layout),
@@ -159,7 +172,9 @@ impl Overlay {
         }
     }
 
-    /// One pass over `view` (`size` device px) drawing `shapes` in order, `load` first.
+    /// One pass over `view` (`size` device px) drawing `shapes` in order, `load` first; with
+    /// `clip`, scissored to that device-px rect (x, y, w, h); with `reveal_x_css`, only left of it.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw(
         &mut self,
         ctx: &GpuContext,
@@ -168,6 +183,8 @@ impl Overlay {
         dpr: f32,
         load: wgpu::LoadOp<wgpu::Color>,
         shapes: &[OverlayShape],
+        clip: Option<(u32, u32, u32, u32)>,
+        reveal_x_css: Option<f32>,
     ) {
         let n = shapes.len() as u64;
         if n > self.cap {
@@ -181,7 +198,7 @@ impl Overlay {
             let u = OverlayU {
                 device_px: [size.0 as f32, size.1 as f32],
                 dpr,
-                pad: 0.0,
+                reveal_x: reveal_x_css.map_or(f32::MAX, |x| x * dpr),
             };
             ctx.queue
                 .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
@@ -204,7 +221,11 @@ impl Overlay {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            if n > 0 {
+            let empty = clip.is_some_and(|(_, _, w, h)| w == 0 || h == 0);
+            if let Some((x, y, w, h)) = clip.filter(|_| !empty) {
+                pass.set_scissor_rect(x, y, w, h);
+            }
+            if n > 0 && !empty {
                 pass.set_pipeline(&self.pipeline);
                 pass.set_bind_group(0, &self.bind, &[]);
                 pass.set_vertex_buffer(0, self.instances.slice(..n * INST_BYTES));

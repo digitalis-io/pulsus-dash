@@ -15,6 +15,9 @@ use std::sync::Arc;
 use dash_wire::Chunk;
 
 use crate::camera::{Camera, YRange, js_round};
+use crate::draw_style::{
+    DrawStyle, Parts, PointsMode, StyledSeries, replaces_stroke, style_shapes, width_of,
+};
 use crate::layer::{event_shapes, threshold_shapes, with_thresholds};
 use crate::reveal::{Phase, head_shapes, phase};
 use crate::selection::{emphasis, matched, selection_band};
@@ -94,7 +97,8 @@ fn area_of(
 ) -> Option<Area> {
     let selected =
         !selection.keys.is_empty() || selection.from_ms.is_some() || selection.to_ms.is_some();
-    let auto = spec.style.fill == Fill::Auto;
+    // The area is the plain line's: none under bars, points only or no stroke (#406).
+    let auto = spec.style.fill == Fill::Auto && !replaces_stroke(&spec.style);
     (spec.area && auto && (1..=MAX_AREA_SERIES).contains(&shown) && !selected && lanes.is_none())
         .then(|| Area {
             alpha_top: dash_tokens::opacity::CHART_AREA / shown as f32,
@@ -253,7 +257,7 @@ pub fn build_frame(v: &Viewport) -> Built {
                     .collect(),
                 lanes: None,
                 emphasis,
-                width_css: dash_tokens::size::CHART_LINE,
+                width_css: width_of(&spec.style) as f32,
                 far: is_far(&enc, c.finite),
                 area,
                 reveal,
@@ -278,8 +282,58 @@ pub fn build_frame(v: &Viewport) -> Built {
     };
     let own = || matched(chunk, shown, &v.selection).map(|m| emphasis(m, v.theme));
     let own_area = area_of(spec, shown, &v.selection, &None);
-    // The styled fill of the new data (T27-003), before its strokes.
+    // The draw style's shapes (T27-001, #406): in place of the Line item's strokes (dash, dot,
+    // bars, points only, no stroke), or a solid line's points over it.
+    let mctx = MarksCtx {
+        spec,
+        plot: &plot,
+        window,
+        domain: axis.domain,
+        theme: v.theme,
+    };
+    let own_matched = matched(chunk, shown, &v.selection);
+    let styled = |c: &Arc<Chunk>,
+                  st: Option<&Stacked>,
+                  line: Option<MarkItem>,
+                  alpha: f64,
+                  m: Option<&[bool]>,
+                  reveal_x_css: Option<f32>,
+                  counted: bool|
+     -> Vec<MarkItem> {
+        if replaces_stroke(&spec.style) {
+            let all = Parts {
+                strokes: true,
+                points: true,
+            };
+            return marks_item(&mctx, c, st, alpha, m, all, reveal_x_css, counted)
+                .into_iter()
+                .collect();
+        }
+        let mut items: Vec<MarkItem> = line.into_iter().collect();
+        if spec.style.points != PointsMode::Never {
+            let points = Parts {
+                strokes: false,
+                points: true,
+            };
+            items.extend(marks_item(
+                &mctx,
+                c,
+                st,
+                alpha,
+                m,
+                points,
+                reveal_x_css,
+                false,
+            ));
+        }
+        items
+    };
+    // The styled fill of the new data (T27-003), before its strokes; none under bars (they take
+    // the fill opacity as their own).
     let own_fill = |reveal_x_css: Option<f32>| {
+        if spec.style.draw == DrawStyle::Bars {
+            return None;
+        }
         let ctx = FillCtx {
             spec,
             plot: &plot,
@@ -302,18 +356,32 @@ pub fn build_frame(v: &Viewport) -> Built {
             // The previous line in full (no area), the new one left of the sweep.
             let x = plot.x + e * plot.width;
             let prev = stacked_of(spec, &f.prev, f.prev_stacked.as_ref());
-            list.items.extend(line_of(
-                prev.as_ref().map_or(&f.prev, |s| &s.chunk),
+            let prev_c = prev.as_ref().map_or(&f.prev, |s| &s.chunk);
+            let prev_line = line_of(prev_c, None, None, None);
+            list.items.extend(styled(
+                prev_c,
+                prev.as_deref(),
+                prev_line,
+                1.0,
                 None,
                 None,
-                None,
+                false,
             ));
             list.items.extend(own_fill(Some(x as f32)));
             let rv = Reveal {
                 x_css: x as f32,
                 head: true,
             };
-            list.items.extend(line_of(chunk, own(), own_area, Some(rv)));
+            let line = line_of(chunk, own(), own_area, Some(rv));
+            list.items.extend(styled(
+                chunk,
+                stacked.as_deref(),
+                line,
+                1.0,
+                own_matched.as_deref(),
+                Some(x as f32),
+                true,
+            ));
             let t = window.lo + e * (window.hi - window.lo);
             let pal = series_palette(v.theme);
             let colours: Vec<_> = chunk.series[..shown]
@@ -326,22 +394,47 @@ pub fn build_frame(v: &Viewport) -> Built {
         }
         Some((f, Phase::Fade { t, after_sweep })) => {
             let t = t as f32;
-            let prev = stacked_of(spec, &f.prev, f.prev_stacked.as_ref());
-            let prev = prev.as_ref().map_or(&f.prev, |s| &s.chunk);
-            list.items
-                .extend(line_of(prev, faded(prev, 1.0 - t), None, None));
+            let prev_st = stacked_of(spec, &f.prev, f.prev_stacked.as_ref());
+            let prev = prev_st.as_ref().map_or(&f.prev, |s| &s.chunk);
+            let prev_line = line_of(prev, faded(prev, 1.0 - t), None, None);
+            list.items.extend(styled(
+                prev,
+                prev_st.as_deref(),
+                prev_line,
+                f64::from(1.0 - t),
+                None,
+                None,
+                false,
+            ));
             list.items.extend(own_fill(None));
-            if after_sweep {
-                list.items.extend(line_of(chunk, own(), own_area, None));
+            let (line, alpha) = if after_sweep {
+                (line_of(chunk, own(), own_area, None), 1.0)
             } else {
                 // No shaded area during a crossfade alone: the two areas would add up.
-                list.items
-                    .extend(line_of(chunk, faded(chunk, t), None, None));
-            }
+                (line_of(chunk, faded(chunk, t), None, None), f64::from(t))
+            };
+            list.items.extend(styled(
+                chunk,
+                stacked.as_deref(),
+                line,
+                alpha,
+                own_matched.as_deref(),
+                None,
+                true,
+            ));
         }
         None => {
             list.items.extend(own_fill(None));
-            list.items.extend(line_of(chunk, own(), own_area, None));
+            let line = line_of(chunk, own(), own_area, None);
+            list.items.extend(styled(
+                chunk,
+                stacked.as_deref(),
+                line,
+                1.0,
+                own_matched.as_deref(),
+                None,
+                true,
+            ));
         }
     }
     // The layer marks (plan #68 C2c1 §4.2, C2c2 §4.2): the selection band, thresholds, then events
@@ -389,6 +482,8 @@ pub fn build_frame(v: &Viewport) -> Built {
 /// 62 set, and bit 61 for percent, so the renderer's caches never mix it with another stack.
 const STACK_ID_BIT: u64 = 1 << 62;
 const PERCENT_ID_BIT: u64 = 1 << 61;
+/// Bit 60: the negative-Y transform (#406).
+const NEGATE_ID_BIT: u64 = 1 << 60;
 
 /// `source` stacked under `spec`'s style: `cached` when it is of this data and stack, else built
 /// afresh; None when the style does not stack.
@@ -397,13 +492,23 @@ fn stacked_of(
     source: &Arc<Chunk>,
     cached: Option<&Arc<Stacked>>,
 ) -> Option<Arc<Stacked>> {
-    let st = spec.style.stack.as_ref()?;
-    if let Some(c) = cached.filter(|c| c.source == source.id && c.style == *st) {
+    if !crate::style::transforms_values(&spec.style) {
+        return None;
+    }
+    let st = spec.style.stack.as_ref();
+    if let Some(c) = cached.filter(|c| {
+        c.source == source.id && c.style.as_ref() == st && c.negate == spec.style.negate_y
+    }) {
         return Some(c.clone());
     }
     let bits = STACK_ID_BIT
-        | if st.mode == crate::style::StackMode::Percent {
+        | if st.is_some_and(|st| st.mode == crate::style::StackMode::Percent) {
             PERCENT_ID_BIT
+        } else {
+            0
+        }
+        | if spec.style.negate_y {
+            NEGATE_ID_BIT
         } else {
             0
         };
@@ -494,6 +599,81 @@ fn fill_item(
     }
     Some(MarkItem::Fill {
         vertices,
+        reveal_x_css,
+    })
+}
+
+/// What the draw-style shapes read of the frame.
+struct MarksCtx<'a> {
+    spec: &'a crate::spec::LineSpec,
+    plot: &'a PlotRect,
+    window: Range64,
+    domain: Range64,
+    theme: dash_tokens::Theme,
+}
+
+/// The draw-style shapes of the shown series of `chunk` (T27-001, `draw_style::style_shapes`), each
+/// at `alpha` of its colour (× `opacity.dimmed` when a selection leaves it unmatched), as one Marks
+/// item clipped to the plot; None when nothing is drawn and the item stands for no Line.
+#[allow(clippy::too_many_arguments)]
+fn marks_item(
+    m: &MarksCtx<'_>,
+    chunk: &Chunk,
+    stacked: Option<&Stacked>,
+    alpha: f64,
+    matched: Option<&[bool]>,
+    parts: Parts,
+    reveal_x_css: Option<f32>,
+    counted: bool,
+) -> Option<MarkItem> {
+    let shown = chunk
+        .series
+        .len()
+        .min(m.spec.max_series.min(MAX_LANES) as usize);
+    let pal = series_palette(m.theme);
+    let mut shapes = Vec::new();
+    for s in 0..shown {
+        let n = (chunk.offsets[s + 1] - chunk.offsets[s]) as usize;
+        let ts: Vec<f64> = (0..n).map(|k| chunk.t_ms(s, k)).collect();
+        let base = stacked
+            .and_then(|st| st.bases.get(s))
+            .and_then(|b| b.as_deref());
+        let meta = &chunk.series[s];
+        let colour = pal[usize::from(dash_colour::series_colour_index(
+            meta.key_hash,
+            &meta.labels,
+        )) % 8];
+        let dim = matched.is_some_and(|mm| !mm.get(s).copied().unwrap_or(false));
+        let a = alpha
+            * if dim {
+                f64::from(dash_tokens::opacity::DIMMED)
+            } else {
+                1.0
+            };
+        let series = StyledSeries {
+            ts: &ts,
+            vs: chunk.series_values(s),
+            base,
+            colour,
+            alpha: a,
+        };
+        style_shapes(
+            &mut shapes,
+            &series,
+            &m.spec.style,
+            m.window,
+            m.plot,
+            m.domain,
+            parts,
+        );
+    }
+    if shapes.is_empty() && !counted {
+        return None;
+    }
+    Some(MarkItem::Marks {
+        series: if counted { shown as u32 } else { 0 },
+        shapes,
+        clip: rect(m.plot),
         reveal_x_css,
     })
 }

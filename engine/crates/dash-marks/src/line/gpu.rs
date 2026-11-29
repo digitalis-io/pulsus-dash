@@ -568,6 +568,34 @@ impl Renderer {
                 self.fill.draw(ctx, t, vertices, *reveal_x_css);
                 continue;
             }
+            // A line's draw-style shapes (#406): in item order, through the shape pipeline,
+            // scissored to the plot.
+            if let MarkItem::Marks {
+                shapes,
+                clip,
+                reveal_x_css,
+                ..
+            } = item
+            {
+                let g = std::mem::take(&mut guides);
+                if !g.is_empty() {
+                    self.write_view(ctx, f, guides_plot, (0.0, 0.0), &Pass::all(0.0));
+                    complete &= self.draw_list(ctx, f, &g);
+                }
+                let load = Self::load_op(f);
+                let rect = scissor(*clip, f.list.dpr, f.size);
+                self.overlay.draw(
+                    ctx,
+                    &f.view,
+                    f.size,
+                    f.list.dpr,
+                    load,
+                    shapes,
+                    Some(rect),
+                    *reveal_x_css,
+                );
+                continue;
+            }
             let Some(line) = LineRef::of(item) else {
                 continue;
             };
@@ -593,7 +621,7 @@ impl Renderer {
             {
                 let load = Self::load_op(f);
                 self.overlay
-                    .draw(ctx, &f.view, f.size, f.list.dpr, load, shapes);
+                    .draw(ctx, &f.view, f.size, f.list.dpr, load, shapes, None, None);
             }
         }
         if f.first {
