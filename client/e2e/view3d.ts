@@ -1,5 +1,5 @@
 /**
- * Helpers of the 3D view specs (#69 Part 1): the gallery's 3D set (`&set=3d`, `dev/gallery3d.ts`)
+ * Helpers of the 3D view specs (#69 Part 1): the gallery's 3D set (`&set=3d`, `dev/Gallery3d.tsx`)
  * and the test build's hooks (`window.__dashTest`, `engine/testHooks.ts`, the probe build only).
  */
 import type { Locator, Page } from '@playwright/test';
@@ -40,7 +40,9 @@ export async function seenP(page: Page, id: string): Promise<number[]> {
 export interface TestHooks {
   device(): Promise<{ deviceId: number; devicesCreated: number }>;
   contexts(): Promise<{ viewport: number; frameId: string | null; type: string }[]>;
-  text(frameId: string): Promise<{ text: string; faces: string[]; advance: number; x: number; y: number }[]>;
+  text(
+    frameId: string,
+  ): Promise<{ text: string; faces: string[]; advance: number; x: number; y: number }[]>;
   instances(
     frameId: string,
     p: number,
@@ -54,7 +56,9 @@ export interface TestHooks {
     ribbon: boolean;
   }>;
   /** The renderer's upload counters of a frame (`debug_counters`). */
-  counters(frameId: string): Promise<{ valueEncodes: number; rangesBuilds: number; valueSlices: number }>;
+  counters(
+    frameId: string,
+  ): Promise<{ valueEncodes: number; rangesBuilds: number; valueSlices: number }>;
   /** Resolves with `performance.now()` when the frame's next `drawn` reaches the main thread. */
   nextDrawn(frameId: string): Promise<number>;
 }

@@ -11,7 +11,8 @@ import { CategoryChart } from '../../charts/CategoryChart';
 import { ChartFrame } from '../../charts/ChartFrame';
 import { SeriesTable } from '../../charts/SeriesTable';
 import { useHoveredValues } from '../../charts/readout';
-import type { PickEvent } from '../../engine/api';
+import type { FrameData, PickEvent, View3dState } from '../../engine/api';
+import { useComparisonLayers } from '../../vis/useComparisonLayers';
 import {
   TABLE_ROWS,
   type SeriesRow,
@@ -135,6 +136,20 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
   // filters: a click inspects, a brush selects, an empty pick clears.
   const [table, setTable] = useState(false);
   const { fromMs, toMs } = win;
+  // #69 Part 1 §4.5: a single series in 3D runs the query at −1d and −7d.
+  const [v3, setV3] = useState<View3dState | null>(null);
+  const planData = p.plan?.data ?? null;
+  const layers = useComparisonLayers(p.run.runAt ?? null, {
+    active: p.plan?.spec?.kind === 'line' && v3 !== null && v3.p > 0,
+    seriesCount: planData?.kind === 'series' ? planData.series.length : 0,
+    window: win,
+    key: q,
+  });
+  const compared = useMemo<FrameData | null>(
+    () =>
+      planData?.kind === 'series' && layers.length > 0 ? { ...planData, comparison: layers } : null,
+    [planData, layers],
+  );
   const context = useMemo<Omit<BarContext, 'model'>>(
     () => ({ surface: 'explore', filters: NO_FILTERS, origin, window: { fromMs, toMs } }),
     [origin, fromMs, toMs],
@@ -204,7 +219,8 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
         ) : p.plan === null ? null : p.plan.data !== null ? (
           <ChartFrame
             spec={p.plan.spec}
-            data={p.plan.data}
+            data={compared ?? p.plan.data}
+            onView3d={setV3}
             fetching={p.run.fetching}
             onHover={onHover}
             {...(onInspect === undefined ? {} : { onInspect })}

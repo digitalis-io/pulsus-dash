@@ -59,8 +59,11 @@ import type {
   TimeMotion,
   TimeWindow,
   ValueRange,
+  View3dState,
   VisSpec,
 } from '../engine/api';
+import { View3DButton } from '../panels/View3DButton';
+import type { ComparisonLayer } from '../data/frames';
 import { ChartUnsupportedError } from '../engine/canvas2d/Canvas2DEngine';
 import { ChartEngineContext } from '../engine/index';
 import { formatTime } from '../i18n/format';
@@ -106,6 +109,39 @@ function valueAxisAttr(s: FrameSummary | null): string | undefined {
     : `${String(a.min)},${String(a.max)},${a.manual ? 'manual' : 'auto'}`;
 }
 
+/** Before the engine reports: 2D, not available. */
+const NO_3D: View3dState = Object.freeze({ available: false, view: '2d', p: 0 });
+
+/**
+ * The comparison layers' state in 3D (plan §4.5): the notice, and which lanes draw (`ribbon` until
+ * both settle and while none is ready, else lane 0 and the ready ones), as the engine decides.
+ */
+export function comparisonNotice(
+  v: View3dState,
+  data: FrameData,
+): { text?: string; lanes: string } | null {
+  if (v.view !== '3d' || data.kind !== 'series' || data.comparison === undefined) return null;
+  const layers: readonly ComparisonLayer[] = data.comparison;
+  if (layers.length === 0) return null;
+  const loading = layers.some((l) => l.state === 'loading');
+  const ready = layers.filter((l) => l.state === 'ready');
+  const failed = layers.filter((l) => l.state === 'failed');
+  const lanes =
+    loading || ready.length === 0
+      ? 'ribbon'
+      : `lanes:${['0', ...ready.map((l) => (l.offset === '1d' ? '1' : '2'))].join(',')}`;
+  if (loading) return { text: t('chart.compareLoading'), lanes };
+  if (failed.length === layers.length) {
+    return { text: t('chart.compareAllFailed', { reason: failed[0]?.reason ?? '' }), lanes };
+  }
+  const f = failed[0];
+  if (f !== undefined) {
+    const offset = f.offset === '1d' ? '−1d' : '−7d';
+    return { text: t('chart.compareFailed', { offset, reason: f.reason ?? '' }), lanes };
+  }
+  return { lanes };
+}
+
 export interface FrameSize {
   readonly width: number;
   readonly height: number;
@@ -114,6 +150,8 @@ export interface FrameSize {
 export interface ChartFrameProps {
   readonly spec: VisSpec;
   readonly data: FrameData;
+  /** The frame's 3D view changed (ADR-0041): the host runs the comparison layers in 3D. */
+  readonly onView3d?: (s: View3dState) => void;
   /** Fill the parent's height (board panels, full screen) instead of the fixed chart height. */
   readonly fill?: boolean;
   /** Shown over the frame until the engine has drawn it at its current size (#90). */
@@ -360,6 +398,7 @@ export function ChartFrame({
   surface = 'chart',
   legendFormat = null,
   fetching = false,
+  onView3d,
 }: ChartFrameProps) {
   const engine = useContext(ChartEngineContext);
   const { window: win, search, dispatch } = useTimeContext();
@@ -389,6 +428,8 @@ export function ChartFrame({
   // A geomap's host div is its plot surface and key target (T24 §5.14): no crosshair or label targets.
   const isGeo = surface === 'geo';
   const noCrosshair = isStat || isBar || isGeo;
+  // The time charts have a 3D form (T27 §4.3; the other kinds with #404).
+  const has3d = spec.kind === 'line' || spec.kind === 'bars' || spec.kind === 'heatmap';
 
   // The value-axis pin (#93): a kind or unit change drops it. Clearing it during render (React's
   // "adjust state during render") re-runs the render with no pin before any effect or paint, so a
@@ -443,6 +484,7 @@ export function ChartFrame({
     onFrame,
     onSummary,
     onHover,
+    onView3d,
   });
   useLayoutEffect(() => {
     latest.current = {
@@ -465,6 +507,7 @@ export function ChartFrame({
       onFrame,
       onSummary,
       onHover,
+      onView3d,
     };
   });
   // The page selection (T25-006): every frame draws it, the source included.
@@ -473,6 +516,8 @@ export function ChartFrame({
   const selectedKeys = useMemo(() => new Set(selection?.keys ?? []), [selection]);
 
   const [summary, setSummary] = useState<FrameSummary | null>(null);
+  // ADR-0041 (#69 Part 1): the frame's 3D view, as its engine reports it.
+  const [view3d, setView3d] = useState<View3dState>(NO_3D);
   const [{ hover: engineHover, selected }, setHoverState] = useState<HoverState>({
     hover: null,
     selected: 0,
@@ -553,6 +598,12 @@ export function ChartFrame({
       frame.resize(size.width, size.height, globalThis.devicePixelRatio);
     };
     const offs = [
+      frame.on('view3d', (v) => {
+        host.dataset['view3d'] = v.view;
+        host.dataset['viewP'] = String(Math.round(v.p * 1000) / 1000);
+        setView3d(v);
+        latest.current.onView3d?.(v);
+      }),
       frame.on('a11y', (s) => {
         // The drawn window (e2e: the range morph's intermediate frames).
         host.dataset['view'] = `${String(s.fromMs)}:${String(s.toMs)}`;
@@ -668,6 +719,9 @@ export function ChartFrame({
       canvas.remove();
       delete host.dataset['frameId'];
       delete host.dataset['view'];
+      delete host.dataset['view3d'];
+      delete host.dataset['viewP'];
+      setView3d(NO_3D);
       frameRef.current = null;
       canvasRef.current = null;
       setDrawnTo(false, false);
@@ -811,6 +865,26 @@ export function ChartFrame({
     }));
   };
 
+  /** `T` and Esc (T27-012, plan §3.6): the 3D view; never while typing in a field. */
+  const onFrameKey = (e: KeyboardEvent<HTMLDivElement>): void => {
+    if (!has3d || e.altKey || e.ctrlKey || e.metaKey) return;
+    const target = e.target as HTMLElement;
+    if (target.closest('input, textarea, select, [contenteditable="true"]') !== null) return;
+    const frame = frameRef.current;
+    if (frame === null) return;
+    if ((e.key === 't' || e.key === 'T') && !e.shiftKey) {
+      if (!view3d.available) return;
+      e.preventDefault();
+      frame.setView(view3d.view === '3d' ? '2d' : '3d', 'morph');
+      return;
+    }
+    if (e.key === 'Escape' && view3d.view === '3d') {
+      e.preventDefault();
+      frame.setView('2d', 'morph');
+    }
+  };
+  const compare = comparisonNotice(view3d, frameData);
+
   const plot = summary?.plot ?? null;
   const geoItem = isGeo && hover !== null && 'item' in hover ? hover.item : null;
   const geoLines =
@@ -835,6 +909,8 @@ export function ChartFrame({
       data-selection-keys={selection === null ? '' : selection.keys.join(',')}
       data-plot={plot === null ? undefined : [plot.x, plot.y, plot.width, plot.height].join(',')}
       data-value-axis={valueAxisAttr(summary)}
+      data-has-3d={has3d ? '' : undefined}
+      data-compare={compare?.lanes}
       {...(isGeo
         ? {
             // The map's plot surface: the engine's camera keys land here (T24-091).
@@ -857,7 +933,10 @@ export function ChartFrame({
           aria-valuemax={summary?.toMs ?? toMs}
           aria-valuenow={hover?.tMs ?? summary?.toMs ?? toMs}
           aria-valuetext={crosshairText(spec, hover, tz, selected)}
-          onKeyDown={onSliderKey}
+          onKeyDown={(e) => {
+            onFrameKey(e);
+            if (!e.defaultPrevented) onSliderKey(e);
+          }}
         />
       )}
       {isStat && onInspect !== undefined && (
@@ -962,6 +1041,19 @@ export function ChartFrame({
             {t('chart.valueAxis.reset')}
           </Button>
         </div>
+      )}
+      {has3d && (
+        <View3DButton
+          state={view3d}
+          onToggle={() => {
+            frameRef.current?.setView(view3d.view === '3d' ? '2d' : '3d', 'morph');
+          }}
+        />
+      )}
+      {compare?.text !== undefined && (
+        <p className={cx(styles['notice'], styles['compareNotice'])} role="status">
+          {compare.text}
+        </p>
       )}
       {!isBar && !isGeo && summary !== null && summary.seriesShown < summary.seriesTotal && (
         <p className={cx(styles['notice'])} role="status">

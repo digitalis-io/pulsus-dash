@@ -8,6 +8,7 @@
  * metric answer, or the log volume by level for Bars. A saved bar chart is a category view of its
  * `barchartModel` (plan #173 Part 3b §4.1); the key's last element is its baseline offset.
  */
+import type { RunAt } from '../vis/useComparisonLayers';
 import type { DataPanelSpec, PlannedQuery } from '../api/types';
 import type { VolumeResult } from '../data/decode';
 import type { FrameData } from '../data/frames';
@@ -120,6 +121,8 @@ export type PanelView =
       readonly stale?: readonly TimeWindow[];
       /** A new answer is loading (`run.fetching`): a refresh's follow waits for it. */
       readonly fetching?: true;
+      /** #69 Part 1 §4.5: the panel query at another window (the 3D comparison layers). */
+      readonly compare?: RunAt;
     }
   | {
       /** A saved bar chart (plan #173 Part 3b §4.1): `data-panel-state` `frame`. */
@@ -494,7 +497,9 @@ export function categoryView(
  */
 export function panelView(run: PanelRun, panelVis: DataPanelSpec['vis'], title: string): PanelView {
   const v = viewOf(run, panelVis, title);
-  return v.kind === 'frame' && run.fetching ? { ...v, fetching: true } : v;
+  if (v.kind !== 'frame') return v;
+  const withRun = run.runAt === undefined ? v : { ...v, compare: run.runAt };
+  return run.fetching ? { ...withRun, fetching: true } : withRun;
 }
 
 function viewOf(run: PanelRun, panelVis: DataPanelSpec['vis'], title: string): PanelView {

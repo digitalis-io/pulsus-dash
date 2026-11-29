@@ -51,6 +51,7 @@ async function domSpan(page: Page, text: string): Promise<{ width: number; basel
 }
 
 test.describe('e2e:text-fallback', () => {
+  // eslint-disable-next-line no-empty-pattern -- Playwright needs the fixtures pattern.
   test.beforeEach(({}, info) => {
     test.skip(info.project.name !== 'probe', 'the probe build');
   });
@@ -60,10 +61,9 @@ test.describe('e2e:text-fallback', () => {
   }) => {
     await open(page, `${SET_3D}&engine=wasm&mode=t2`);
     await hooks(page);
-    await expect(entry(page, 'text-fallback').locator('canvas:not([data-retired])')).toHaveAttribute(
-      'data-engine',
-      'wasm-webgl2',
-    );
+    await expect(
+      entry(page, 'text-fallback').locator('canvas:not([data-retired])'),
+    ).toHaveAttribute('data-engine', 'wasm-webgl2');
     await expect
       .poll(async () => (await runs(page, 'text-fallback')).some((r) => r.text.includes('東京')))
       .toBe(true);
@@ -95,9 +95,12 @@ test.describe('e2e:text-dom-match', () => {
     }
     // Main suite (Canvas 2D builds, 3 browsers): the DOM against the engine's recorded advances.
     await open(page, SET_3D);
-    const rows = JSON.parse(
-      readFileSync('../engine/fixtures/text-advances.json', 'utf8'),
-    ) as { text: string; font: string; size: number; advance: number }[];
+    const rows = JSON.parse(readFileSync('../engine/fixtures/text-advances.json', 'utf8')) as {
+      text: string;
+      font: string;
+      size: number;
+      advance: number;
+    }[];
     const ticks = rows.filter(
       (r) => r.font === 'JetBrains Mono' && r.size === 11 && /^[0-9:. a-zA-Z%-]+$/.test(r.text),
     );

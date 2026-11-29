@@ -25,6 +25,7 @@ const LEGS = [
 ] as const;
 
 test.describe('e2e:no-dom-vis', () => {
+  // eslint-disable-next-line no-empty-pattern -- Playwright needs the fixtures pattern.
   test.beforeEach(({}, info) => {
     test.skip(info.project.name !== 'probe', 'the probe build');
   });
@@ -35,7 +36,10 @@ test.describe('e2e:no-dom-vis', () => {
         const seen: { el: string; type: string }[] = [];
         (window as unknown as { __pageContexts: typeof seen }).__pageContexts = seen;
         for (const proto of [HTMLCanvasElement.prototype, OffscreenCanvas.prototype]) {
-          const orig = proto.getContext as (this: unknown, ...a: unknown[]) => unknown;
+          const orig = Reflect.get(proto, 'getContext') as (
+            this: unknown,
+            ...a: unknown[]
+          ) => unknown;
           Object.defineProperty(proto, 'getContext', {
             configurable: true,
             value(this: HTMLCanvasElement | OffscreenCanvas, type: string, ...rest: unknown[]) {
@@ -60,7 +64,8 @@ test.describe('e2e:no-dom-vis', () => {
         ).toHaveAttribute('data-engine', l.type === 'webgpu' ? 'wasm-webgpu' : 'wasm-webgl2');
       }
       const pageCtx = await page.evaluate(
-        () => (window as unknown as { __pageContexts: { el: string; type: string }[] }).__pageContexts,
+        () =>
+          (window as unknown as { __pageContexts: { el: string; type: string }[] }).__pageContexts,
       );
       expect(pageCtx.filter((c) => ENGINE_PANELS.includes(c.el) && c.type === '2d')).toEqual([]);
       const hooks = await page.evaluate(async () => {

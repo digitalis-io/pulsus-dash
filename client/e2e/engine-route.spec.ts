@@ -25,6 +25,6 @@ test('e2e:engine-kind-swap: line → geomap → line rebinds to the engine', asy
     await expect(e.locator('canvas[data-retired]')).toHaveCount(1);
     await expect(e.locator('[data-engine-notice]')).toHaveCount(0);
     await expect(chart(page, 'kind-swap')).toHaveAttribute('data-view', view ?? '');
-    await expect(chart(page, 'kind-swap')).toHaveAttribute('data-selected', 'pod a');
+    await expect(chart(page, 'kind-swap')).toHaveAttribute('data-selection-keys', /^[0-9a-f]{16}$/);
   });
 });

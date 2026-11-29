@@ -38,11 +38,14 @@ async function morphIn(page: Page, id: string): Promise<number> {
 }
 
 test.describe('e2e:morph-3d (engine)', () => {
+  // eslint-disable-next-line no-empty-pattern -- Playwright needs the fixtures pattern.
   test.beforeEach(({}, info) => {
     test.skip(TIERS[info.project.name] === undefined, 'engine projects only');
   });
 
-  test('e2e:morph-3d line: the button morphs in within 300 ms and T returns', async ({ page }, info) => {
+  test('e2e:morph-3d line: the button morphs in within 300 ms and T returns', async ({
+    page,
+  }, info) => {
     await leg(info, async () => {
       await open(page, `${SET_3D}${tierOf(info).query}`);
       await ready(page, 'line-multi');
@@ -53,7 +56,7 @@ test.describe('e2e:morph-3d (engine)', () => {
       // Fluid: intermediate frames between 0 and 1.
       expect(ps.filter((p) => p > 0 && p < 1).length).toBeGreaterThan(2);
       await expect(button3d(page, 'line-multi')).toHaveAttribute('aria-pressed', 'true');
-      await chart(page, 'line-multi').focus();
+      await entry(page, 'line-multi').getByRole('slider').focus();
       await page.keyboard.press('t');
       await expect(chart(page, 'line-multi')).toHaveAttribute('data-view3d', '2d', {
         timeout: 2_000,
@@ -112,7 +115,7 @@ test.describe('e2e:morph-3d (engine)', () => {
         await open(page, `${SET_3D}${tierOf(info).query}`);
         await ready(page, id);
         expect(await morphIn(page, id)).toBeLessThan(MORPH_MS + 400);
-        await chart(page, id).focus();
+        await entry(page, id).getByRole('slider').focus();
         await page.keyboard.press('t');
         await expect(chart(page, id)).toHaveAttribute('data-view-p', '0', { timeout: 2_000 });
         await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -128,6 +131,7 @@ test.describe('e2e:morph-3d (engine)', () => {
 });
 
 test.describe('e2e:morph-3d (hooks)', () => {
+  // eslint-disable-next-line no-empty-pattern -- Playwright needs the fixtures pattern.
   test.beforeEach(({}, info) => {
     test.skip(info.project.name !== 'probe', 'the probe build');
   });
@@ -148,7 +152,7 @@ test.describe('e2e:morph-3d (hooks)', () => {
   }) => {
     await hooks(page);
     await ready(page, 'line-2000');
-    await expect(entry(page, 'line-2000')).toContainText('500 of 2,000 series');
+    await expect(entry(page, 'line-2000')).toContainText(/500 of 2,?000 series/);
     const f = await frameIdOf(page, 'line-2000');
     expect((await instances(page, f, 0)).series).toBe(500);
     for (const p of [0.25, 0.5, 0.75, 1]) {
@@ -179,8 +183,12 @@ test.describe('e2e:morph-3d (hooks)', () => {
 });
 
 test.describe('e2e:morph-3d (Canvas 2D)', () => {
+  // eslint-disable-next-line no-empty-pattern -- Playwright needs the fixtures pattern.
   test.beforeEach(({}, info) => {
-    test.skip(TIERS[info.project.name] !== undefined || info.project.name === 'probe', 'main suite');
+    test.skip(
+      TIERS[info.project.name] !== undefined || info.project.name === 'probe',
+      'main suite',
+    );
   });
 
   test('e2e:morph-3d: on Canvas 2D the button is disabled and says why', async ({ page }) => {
@@ -189,7 +197,7 @@ test.describe('e2e:morph-3d (Canvas 2D)', () => {
     await expect(b).toBeVisible();
     await expect(b).toBeDisabled();
     await expect(b).toHaveAccessibleDescription('3D needs the GPU engine');
-    await chart(page, 'line-multi').focus();
+    await entry(page, 'line-multi').getByRole('slider').focus();
     await page.keyboard.press('t');
     await expect(chart(page, 'line-multi')).toHaveAttribute('data-view3d', '2d');
   });

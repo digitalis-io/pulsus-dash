@@ -59,7 +59,8 @@ import type { SeriesTableProps } from '../../charts/SeriesTable';
 import { SeriesTable } from '../../charts/SeriesTable';
 import { useHeightLock, useHoveredValues } from '../../charts/readout';
 import { statValue } from '../../data/frames';
-import type { PickEvent, ThresholdState, Unit } from '../../engine/api';
+import type { FrameData, PickEvent, ThresholdState, Unit, View3dState } from '../../engine/api';
+import { useComparisonLayers } from '../../vis/useComparisonLayers';
 import { nextSort, sortRows, toggleIsolation, type SortState } from '../../explore/seriesRows';
 import { useDelayedFlag } from '../../explore/useDelayedFlag';
 import { useElementWidth } from '../../explore/useElementWidth';
@@ -301,6 +302,22 @@ const PanelChart = memo(function PanelChart({
     isolatedKey !== null && rows.some((r) => r.key === isolatedKey) ? isolatedKey : null;
   const frame = useMemo(() => panelFrame(view, isolation), [view, isolation]);
   const spec = useMemo(() => ({ ...frame.spec, title }), [frame.spec, title]);
+  // #69 Part 1 §4.5: a single series in 3D runs the panel query at −1d and −7d.
+  const [v3, setV3] = useState<View3dState | null>(null);
+  const { window: win } = useTimeContext();
+  const layers = useComparisonLayers(view.compare ?? null, {
+    active: spec.kind === 'line' && v3 !== null && v3.p > 0,
+    seriesCount: frame.data.kind === 'series' ? frame.data.series.length : 0,
+    window: win,
+    key: selectPanelId ?? title,
+  });
+  const data = useMemo<FrameData>(
+    () =>
+      frame.data.kind === 'series' && layers.length > 0
+        ? { ...frame.data, comparison: layers }
+        : frame.data,
+    [frame.data, layers],
+  );
   const sorted = useMemo(() => sortRows(rows, sort), [rows, sort]);
   // A stat's value target carries its chip's state (plan #192 §3).
   const baseInspect = inspect?.onInspect;
@@ -319,7 +336,8 @@ const PanelChart = memo(function PanelChart({
     <ChartFrame
       fill
       spec={spec}
-      data={frame.data}
+      data={data}
+      onView3d={setV3}
       pending={<p className={cx(styles['message'])}>{t('panel.loading')}</p>}
       sizeMemo={memo}
       events={markers}
