@@ -16,7 +16,7 @@ import {
 import { t } from '../i18n/t';
 import { LEVEL_NAME } from '../logs/levels';
 import { contextSearchString } from '../state/contextSearch';
-import { writeLogsParams } from '../state/logsParams';
+import { DEFAULT_LOGS, writeLogsParams } from '../state/logsParams';
 import { printTimeExpr } from '../state/timeExpr';
 import { StateEncoding, type State } from '../theme/stateEncoding';
 import { geoModel } from './geoModel';
@@ -277,7 +277,7 @@ function pivots(req: InspectRequest, env: InspectorEnv): Pivot[] {
       to: absolute(w.toMs),
       refresh: 'off' as const,
     };
-    const rest = writeLogsParams([], { q: sel.q, dir: 'backward', wrap: false, minimap: true });
+    const rest = writeLogsParams([], { ...DEFAULT_LOGS, q: sel.q });
     const context = [carried(sel.notCarried.length > 0)];
     if (sel.notCarried.length > 0) {
       context.push(t('inspector.context.logs', { keys: sel.notCarried.join(', ') }));

@@ -251,8 +251,9 @@ function rng(seed: number): () => number {
 function genJson(next: () => number, plain: boolean): string {
   const pick = <T>(xs: readonly T[]): T => xs[Math.floor(next() * xs.length)] as T;
   const ws = (): string => (next() < 0.7 ? '' : pick([' ', '  ', '\t', '\n', '\r\n', ' \n ']));
+  const chars = Array.from('abcxyz ,:{}[]0');
   const word = (): string =>
-    Array.from({ length: 1 + Math.floor(next() * 6) }, () => pick([...'abcxyz ,:{}[]0'])).join('');
+    Array.from({ length: 1 + Math.floor(next() * 6) }, () => pick(chars)).join('');
   const str = (): string =>
     plain ? `"${word()}"` : `"${word()}${pick(['', '\\"', '\\\\', '\\u00e9', '\\n', 'é'])}"`;
   const num = (): string =>
@@ -274,7 +275,8 @@ function genJson(next: () => number, plain: boolean): string {
     const members = keys.map((k) => `${ws()}"${k}"${ws()}:${ws()}${value(depth + 1)}${ws()}`);
     return members.length === 0 ? `{${ws()}}` : `{${members.join(',')}}`;
   };
-  return ws() + (next() < 0.5 ? value(0) : `{"k":${value(1)}}`) + ws();
+  // The line is a container (a JSON candidate).
+  return ws() + (next() < 0.5 ? `[${ws()}${value(1)}${ws()}]` : `{"k":${value(1)}}`) + ws();
 }
 
 describe('unit:log-json prettify (#370)', () => {

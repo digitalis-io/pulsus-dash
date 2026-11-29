@@ -1,7 +1,8 @@
 /**
- * A Logs panel's display (board spec v12, the log-display version, #298): its saved `vis.options`
- * with the defaults. Wrap off, newest first (the pager's `backward`), no row labels and the level
- * tag. The panel starts from these; a viewer's change is the session's own and never saved.
+ * A Logs panel's display (board spec v12, the log-display version, #298; v16, the log-view version,
+ * #370): its saved `vis.options` with the defaults. Wrap off, newest first (the pager's
+ * `backward`), no row labels, the level tag, the minimap on and Prettify JSON off (T26-010). The
+ * panel starts from these; a viewer's change is the session's own and never saved.
  */
 import type { VisOptions } from '../api/types';
 
@@ -13,6 +14,10 @@ export interface LogDisplay {
   readonly rowLabels: readonly string[];
   /** `tag`: the level glyph tag in the gutter; `none`: no tag (the level stays for screen readers). */
   readonly level: 'tag' | 'none';
+  /** The minimap column (T26-001). */
+  readonly minimap: boolean;
+  /** Prettify JSON (T26-009). */
+  readonly prettify: boolean;
 }
 
 const NONE: readonly string[] = Object.freeze([]);
@@ -23,5 +28,7 @@ export function logDisplay(o: VisOptions | undefined): LogDisplay {
     direction: o?.order === 'oldest' ? 'forward' : 'backward',
     rowLabels: o?.rowLabels ?? NONE,
     level: o?.level ?? 'tag',
+    minimap: o?.minimap ?? true,
+    prettify: o?.prettify ?? false,
   };
 }

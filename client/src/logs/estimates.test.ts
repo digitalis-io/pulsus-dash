@@ -1,7 +1,7 @@
 // unit:log-stream (plan #66 Part B §3.5): the wrapped-row estimate cache stays bounded.
 import { describe, expect, it } from 'vitest';
-import { RowEstimates, lineRowsOf } from './estimates';
-import { wrapLines } from './logBuffer';
+import { RowEstimates } from './estimates';
+import { lineRowsOf, wrapLines } from './logBuffer';
 
 const filled = (from: number, to: number): RowEstimates => {
   const e = new RowEstimates();

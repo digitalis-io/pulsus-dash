@@ -313,6 +313,8 @@ function streamRun(pager: LogPager | null, state: LogPagerState | null): PanelRu
       setWrap: () => undefined,
       minimap: true,
       setMinimap: () => undefined,
+      prettify: false,
+      setPrettify: () => undefined,
       setDirection: () => undefined,
       rerun: () => undefined,
     },

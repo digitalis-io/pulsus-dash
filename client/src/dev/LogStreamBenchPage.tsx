@@ -4,7 +4,8 @@
  * `bench:log-scroll`. A test sets `window.__logStreamBenchConfig` before the page loads; the page
  * exposes `window.__logStreamBench` (this module only). The harness pages of `golden:log-stream`:
  * `?page=log-minimap` (T26 §10): 10 000 lines with banded errors, scrolled half-way; the config's
- * `page: 'log-json'` (#369): JSON, logfmt and plain lines in turn.
+ * `page: 'log-json'` (#369): JSON, logfmt and plain lines in turn, and with `prettify` (#370) the
+ * JSON lines printed.
  */
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useLocation } from 'react-router';
@@ -36,6 +37,8 @@ interface LogStreamBenchConfig {
   readonly errors?: 'synth' | 'band' | 'bands';
   /** The minimap column at first (default true; Display › Minimap toggles it). */
   readonly minimap?: boolean;
+  /** Prettify JSON at first (default false; Display › Prettify JSON toggles it, #370). */
+  readonly prettify?: boolean;
   /** `log-json` (#369): JSON, logfmt and plain lines in turn (`jsonLine`) in place of the padded
    *  synth lines; else the bench's lines. */
   readonly page?: 'log-json';
@@ -169,6 +172,7 @@ export function LogStreamBenchPage(): JSX.Element {
     ...window.__logStreamBenchConfig,
   }));
   const [minimap, setMinimap] = useState(config.minimap ?? true);
+  const [prettify, setPrettify] = useState(config.prettify ?? false);
   const [direction, setDirection] = useState<'backward' | 'forward'>('backward');
   const [runId, setRunId] = useState(0);
   const [wrap, setWrap] = useState(config.wrap ?? false);
@@ -286,6 +290,8 @@ export function LogStreamBenchPage(): JSX.Element {
           onWrapChange={setWrap}
           minimap={minimap}
           onMinimapChange={setMinimap}
+          prettify={prettify}
+          onPrettifyChange={setPrettify}
           onDirectionChange={setDirection}
           onRerun={() => {
             setRunId((n) => n + 1);
