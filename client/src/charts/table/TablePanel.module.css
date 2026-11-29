@@ -310,7 +310,7 @@
 
 .filterError {
   margin: 0;
-  color: var(--failing-text);
+  color: var(--text);
   font-size: var(--font-size-sm);
 }
 

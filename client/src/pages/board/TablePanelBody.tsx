@@ -141,11 +141,17 @@ export function TablePanelBody({
   );
 
   // The stored state, and the session's own changes over it (View mode, Show issues only).
-  const stored = useMemo(() => tableState(options, model.fields), [options, model.fields]);
-  const [session, setSession] = useState<{ base: TableState; s: TableState } | null>(null);
+  // Keyed by value: a refresh (a new model of the same fields) keeps the session's changes.
+  const storedKey = JSON.stringify([options ?? null, model.fields.map((f) => f.id)]);
+  const stored = useMemo(
+    () => tableState(options, model.fields),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `storedKey` holds both inputs
+    [storedKey],
+  );
+  const [session, setSession] = useState<{ base: string; s: TableState } | null>(null);
   const [issuesOnly, setIssuesOnly] = useState(false);
   const state: TableState = {
-    ...(session !== null && session.base === stored ? session.s : stored),
+    ...(session !== null && session.base === storedKey ? session.s : stored),
     issuesOnly,
   };
   const onState = useCallback(
@@ -159,9 +165,9 @@ export function TablePanelBody({
         onVis(panel.id, next === undefined ? rest : { ...rest, options: next });
         return;
       }
-      setSession({ base: stored, s });
+      setSession({ base: storedKey, s });
     },
-    [mode, onVis, options, vis, panel.id, stored],
+    [mode, onVis, options, vis, panel.id, storedKey],
   );
 
   const stepMs = run.stepMs ?? 1;
