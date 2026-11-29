@@ -790,7 +790,8 @@ language), so each ref has its own key, placeholder, range store entry and reque
 (`src/boards/mergeRuns.ts`) makes the panel's one run:
 
 - one ref: its run, unchanged (every older panel runs exactly as before);
-- a ref with a blank text is left out;
+- a ref with a blank text is left out; one ref left this way keeps its run, but takes its own
+  legend name when it has one (through the merge);
 - the first ref that is blocked or failed is the run shown (its message or error);
 - otherwise, once every ref has an answer, one series result: each ref's series in ref order.
   Ref A keeps its series keys; B, C and D get theirs XOR a constant per ref, still 16 hex digits,

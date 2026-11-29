@@ -195,14 +195,21 @@ function cachedMerge(parts: readonly MergePart[], panelLegend: string | null): P
 
 /**
  * The panel's run from its refs' runs: one ref is its own run; blank refs are skipped (all blank:
- * the first ref's run); the first ref that is blocked or failed is the run shown; otherwise one
+ * the first ref's run; one ref left keeps its run unless it has its own legend name, which the
+ * merge applies); the first ref that is blocked or failed is the run shown; otherwise one
  * outcome once every ref has one (until then none, fetching while any fetches).
  */
 export function mergeRuns(parts: readonly RunPart[], panelLegend: string | null): PanelRun {
   const live = parts.filter((p) => !p.blank);
   const first = live[0] ?? parts[0];
   if (first === undefined) throw new Error('mergeRuns: no parts');
-  if (live.length <= 1) return first.run;
+  // One ref (alone, or left by blank refs): its own run, unless it has a legend name of its own,
+  // which only the merge applies (review r3). Log lines and a probe still pending stay its run.
+  if (live.length <= 1) {
+    const st = first.run.stream?.state ?? null;
+    const lines = first.run.stream !== null && st?.phase !== 'series';
+    if (parts.length <= 1 || first.legendFormat === null || lines) return first.run;
+  }
   const stopped = live.find((p) => p.run.blocked !== null || p.run.error !== null);
   if (stopped !== undefined) return stopped.run;
   const fetching = live.some((p) => p.run.fetching);
