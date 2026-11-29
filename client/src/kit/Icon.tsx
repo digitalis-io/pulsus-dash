@@ -17,7 +17,6 @@ export type IconName =
   | 'chevron-down'
   | 'chevron-up'
   | 'chevron-right'
-  | 'chevron-up'
   | 'sliders-horizontal'
   | 'sun'
   | 'moon'
