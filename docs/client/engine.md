@@ -30,13 +30,14 @@ in `engine/xtask/`), edition 2024, toolchain pinned in `engine/rust-toolchain.to
 | `dash-colour` | `series_colour_index` (the client's `palette.ts` rule), `SeriesColour`, `GuideColour` | L2 |
 | `dash-wire` | `Chunk`, `ChunkBuilder`, `ChunkId`; `SharedBytes`, the DSF `FrameSplitter`, its own Arrow IPC reader and `BodyDecoder` | data |
 | `dash-scales` | `value_ticks` (the client's `valueTicks`), value encoding and segment clipping, column ranges, the CPU decimation passes | L2 |
-| `dash-axes` | `layout_plot` (the client's `layoutPlot`), `value_axis` (auto, manual, held band) | L3 |
+| `dash-axes` | `layout_plot` (the client's `layoutPlot`), `value_axis` (auto, manual, held band), `time_ticks` and the zone table (#69), label measuring and fitting (`labels.rs`) | L3 |
+| `dash-text` | Fonts, shaping (`rustybuzz`), the fallback chain, MSDF glyph fields and the runtime atlas pages (#69, [text](engine-text.md)) | L1 support |
 | `dash-scene` | `Scene`, `Viewport`, `Camera`, camera primitives, `LineSpec`, `VisSpec::from_json`, `FrameSummary`, `CommitEvent`, `build` | L4/L5 |
 | `dash-marks` | Mark descriptions (`DrawList`, `MarkItem`, `DrawnEvent`); with feature `gpu`, the line renderer and the WGSL passes | L1 |
 | `dash-gpu` | `GpuContext` (headless lavapipe), `Tier`, `FrameTarget`, `HeadlessTarget` | L0 |
 | `pulsus-synth` | Seeded data: the gallery's line entries and the decimation reference fixtures | test |
 | `dash-golden` | Golden renders, ꟻLIP comparison, the decimation references, the `dash-golden` CLI | test |
-| `xtask` | `cargo xtask spec-lint` | tooling |
+| `xtask` | `cargo xtask spec-lint`, `gen-layout`, `gen-msdf [--check]` and `gen-fallback` (#69) | tooling |
 
 Two layering rules are checked by `cargo xtask spec-lint` (`ci:spec-lint`,
 [T02-001](../../designs/technical/T02-vis-engine.md#t02-001--every-vis-is-an-l5-spec-over-l1-marks)):
@@ -236,11 +237,12 @@ different columns at the deepest zoom (`unit:epoch-adjacency`).
 
 ## Cameras and gesture policy
 
-`Camera` is an enum with one variant now, `Plot2D { x, y }`: x is the time range in unrounded f64
-ms, y is `Auto` or `Manual(range)`. `PlotCamera::idle(window, spec)` uses the spec's `valueRange`
-when it is valid (finite, min < max), else auto. `Camera::view_proj` composes the clip transform in
-f64; `Orbit3D` (#94) adds a variant, a depth-tested pipeline and a lane depth without changing the
-line mark.
+`Camera` is an enum of `Plot2D { x, y }`, `Orbit3D` and `Morph` (#69 Part 1): x is the time range
+in unrounded f64 ms, y is `Auto` or `Manual(range)`. `PlotCamera::idle(window, spec)` uses the
+spec's `valueRange` when it is valid (finite, min < max), else auto. `Camera::view_proj` composes
+the clip transform in f64. `Orbit3D` wraps the plot's 2D camera with a pose; `Morph` interpolates
+from a `Plot2D` to an `Orbit3D`, bit-equal to each at t = 0 and t = 1. The 3D camera, the depth
+pass and the view controller are described in [the 3D view](engine-3d.md).
 
 The engine has **camera primitives only**, bit-equal to the client's camera arithmetic (#93):
 `zoom_about(span, f, factor, limits)` (exact no-op when the span does not change),
@@ -764,8 +766,17 @@ One routing frame per `ChartFrame`, bound on its first spec:
   lazy chunk.
 - **State.** The routing frame keeps the latest spec, data, time window, theme, events, selection
   and size, and its listeners, and replays them, in that order, at every bind.
-- **Kind swap.** An engine frame whose spec changes to another kind moves to Canvas 2D on a fresh
-  canvas, without a notice, and stays there.
+- **Kinds.** `ENGINE_KINDS` lists the kinds the engine draws (Part 1: `line`). An engine frame
+  whose spec changes to another kind moves to Canvas 2D on a fresh canvas, without a notice.
+- **Rebind** ([ADR-0041](../../designs/adr/0041-chart-3d-view-and-engine-rebind.md) §5). A Canvas
+  2D frame whose spec becomes a kind of `ENGINE_KINDS` moves back to the engine on a fresh canvas
+  when the GPU is usable: no `?engine=canvas2d` flag, the session not failed, the engine booted and
+  this frame never failed. Its state is replayed in the bind order, the hover is reported `null`
+  once, no notice is shown and at most one canvas stays retired (the routing frame removes the one
+  it created before). A frame that binds while the engine boots reads its latest spec when the
+  boot settles; a frame disposed meanwhile creates nothing.
+- **3D.** Each bind reports `view3d` (`available: true` on the engine, `false` on Canvas 2D) and
+  replays the frame's view as a cut; see [the 3D view](engine-3d.md).
 - **Fallback.** A frame the engine cannot draw (`failed`: its surface, or three failed read-backs in
   a row) moves to Canvas 2D: a fresh `<canvas>` (same class, role and label) goes after the current
   one, which stays for ChartFrame's reference, retired (`data-retired`, `hidden`,
@@ -972,6 +983,7 @@ main thread's `performance.now()` at the call), little-endian, every size a mult
 | `0x23` | Camera | 64 | `u32` frame, pad, `f64` view lo and hi (ms), value min and max (NaN = auto), band (NaN = measured) |
 | `0x24` | Overlay (Part C2b) | 64 | `u32` frame, `u8` hover (0 none, 1 pointer, 2 key), `u8` box (0, 1), `u16` 0, `f64` pointer x and y (CSS px), `u32` key index, `u32` 0, `f64` box x0 and x (CSS px); fields a mode does not use are 0 |
 | `0x25` | Select (Part C2b) | 40 | `u32` frame, `u32` 0, `f64` x and y (CSS px) |
+| `0x27` | View (#69 Part 1) | 104 | `u32` frame, `u8` mode (0 flat, 1 morph, 2 orbit), `u8` projection (0 perspective, 1 orthographic), pad, `f64` t, p, yaw, pitch, distance, target x, y, z, fov or half-height, box depth; see [the 3D view](engine-3d.md#the-view-record) |
 
 `0x26` is reserved. The offsets are `dash-protocol::input`, generated into `layout.gen.ts`
 (`REC_*`, `RESIZE_*`, `CAMERA_*`, `OVERLAY_*`, `SELECT_*`).
@@ -1170,8 +1182,9 @@ presentation.
 Line frames draw their threshold lines
 ([ADR-0022](../../designs/adr/0022-chart-thresholds-and-stat-sparkline.md)) and event lines
 ([ADR-0023](../../designs/adr/0023-chart-event-markers.md)) as Canvas 2D does (T02-009);
-their labels (chips, glyphs, truncation, `+N`, leaders) come with the engine's text mark in #69,
-with the axis labels.
+since #69 Part 1 the engine draws their labels too (chips, glyphs, truncation, `+N`) with its
+text mark, beside the axis labels ([text and axes](engine-text.md)); the frame summary's
+`thresholdLabels` and `eventLabels` are the engine's, equal to Canvas 2D's.
 
 **Thresholds** come in the spec JSON (`LineSpec.thresholds`): the first 8 lines in spec order; a
 `null` value (what `JSON.stringify` writes for NaN and ±∞) is not drawn, the label is ignored until
