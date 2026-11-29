@@ -183,10 +183,12 @@ describe('refresh follow, Canvas 2D', () => {
     h.layer().clearOps();
     h.flush();
     const plot = h.a11y.at(-1)?.plot ?? { x: NaN, y: NaN, width: NaN, height: NaN };
-    const xs = h
-      .layer()
-      .calls('lineTo')
-      .map((o) => (o.args as number[])[0] ?? NaN);
+    const xs = ['moveTo', 'lineTo'].flatMap((op) =>
+      h
+        .layer()
+        .calls(op)
+        .map((o) => (o.args as number[])[0] ?? NaN),
+    );
     // The line runs on to the samples outside the plot (clipped there), so a point gliding in
     // from the right enters along its segment instead of popping in.
     expect(xs.some((x) => x > plot.x + plot.width)).toBe(true);

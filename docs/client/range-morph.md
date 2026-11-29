@@ -58,6 +58,7 @@ range still shows it after 300 ms (VL-015).
 | Timing | `engine/controller/morph.ts` | `FOLLOW` (`range-follow`, `easing-out`); `SpanTween.of(from, to, timing)` and `RangeTween(from, timing)` take a timing, `MORPH` by default. |
 | The hold and the glide | `FrameController` | `setTimeWindow(w, 'follow')` stores the base window, arms the hold timer and keeps the view, with no layout change. `followData()` (called by the frame on new data) eases the value domain and lets the follow glide when no interaction holds it. Every data until the next window change of another kind is a follow's. |
 | Canvas 2D | `Canvas2DFrame` | Follow data cuts in with no reveal; the hover is read again at the pointer. While a tween runs with the pointer on the plot, the hover is read each frame. |
+| Line edges | `engine/canvas2d/edgeSegments.ts` | A Canvas 2D line runs on to the first sample past each edge of the plot, clipped there, as the engine draws it. A point gliding in from the right enters along its segment instead of popping in when it crosses the edge. The shaded area still ends at the last sample in view. |
 | Engine | `ControlledFrame` | Follow data goes to the worker without `reveal` and with no layout change; the Overlay record keeps the pointer. The glide writes one Camera record per animation frame: nothing is uploaded again. |
 
 **Rapid changes.** A new range while the tween runs starts a new tween from the view on screen at

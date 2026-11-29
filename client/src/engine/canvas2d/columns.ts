@@ -62,7 +62,8 @@ export function columnCount(plot: PlotRect): number {
   return Math.max(0, Math.floor(plot.width));
 }
 
-function columnOf(t: number, w: TimeWindow, n: number): number {
+/** The column of time `t` in `w` over `n` columns, clamped to the plot. */
+export function columnOf(t: number, w: TimeWindow, n: number): number {
   const x = Math.floor(((t - w.fromMs) / (w.toMs - w.fromMs)) * n);
   return Math.min(n - 1, Math.max(0, x));
 }
