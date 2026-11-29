@@ -1,0 +1,288 @@
+# T28 — Field configuration and import parity
+
+| | |
+|---|---|
+| **Status** | Review |
+| **Version** | 1.0-rc · 2026-11-29 |
+| **Milestone** | M-UI1 (defaults, overrides, units and decimals per field, colour modes, value mappings, the editor) · M-UI5 (data links, the import corpus) |
+| **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md) |
+| **Source draft** | plans (not tracked) |
+
+## 1. Context & problem
+
+A panel stores one unit (T22-015), one threshold set and the kind's options. Nothing can differ per
+series: no unit or decimals per field, no colour mode, no value or range mappings outside the state
+timeline (T21-011), no overrides, no links. Imported panels that rely on these lose their meaning
+([05](../product/05-visualisation-catalogue.md) §10, VIZ-057, VIZ-060).
+
+This design adds the **field configuration**: panel defaults, ordered overrides that set any field
+property on the fields a matcher selects, one precedence, and the field-level import conversion. A
+*field* is one value column of a panel's result: each series of a time result, each value column of a
+table. The style and axis properties are [T27](T27-time-series-style-axes-and-overlays.md)'s; this
+design matches them to series.
+
+## 2. Goals / non-goals
+
+**Goals.** `vis.fields` (§6); matchers by name, regex, type, query ref and reduced value; units, decimals,
+min/max, display name, colour modes and schemes, no-value text, value/range/regex/special mappings with
+text, colour and icon, data links, hide-from; the resolver in TS with its Rust mirror on one fixture
+corpus (T02-018, VIZ-057); the Fields editor; `importFieldConfig` with disclosed notes.
+
+**Non-goals.** Transformations (VIZ-058), repeat, tooltip options beyond hide-from, the import pipeline
+and its upload UI (#17, SRF-025), pivot chips (T25).
+
+## 3. Satisfies
+
+| Requirement | Satisfied by (§) | Verification (T05 gate) |
+|---|---|---|
+| VIZ-057 | T28-001 to T28-008, §6 | `unit:field-config`, `unit:field-format-parity`, `unit:board-spec-fields` |
+| VIZ-140 | T28-001, T28-002, T28-003 | `unit:field-config`, `e2e:panel-fields-editor` |
+| VIZ-141 | T28-005 | `unit:value-mappings`, `golden:field-mappings` |
+| VIZ-142 | T28-009, §4.3 | `unit:import-fields` |
+| VIZ-143 | T28-007 | `unit:data-links`, `e2e:panel-data-links` |
+| VIZ-144 | §4.2 | `e2e:panel-fields-editor`, `golden:panel-fields-editor` |
+| VIZ-060 | T28-009 (field level) | `unit:import-fields`, `unit:import-options` |
+| VIZ-067 | T28-004, T28-005 (state colour keeps its glyph) | `golden:greyscale` |
+| VL-012 | T28-003 | `unit:number-format` |
+
+## 4. Design
+
+### 4.1 Design rules
+
+#### T28-001 — One precedence
+**MUST** — A field's resolved properties are, lowest first: the built-in defaults; the panel properties
+(`vis.unit`, `vis.thresholds`, `vis.legendFormat`, the kind's `vis.options` including T27's style keys,
+`vis.axes`); `vis.fields.defaults`; then every override whose matcher selects the field, in list order.
+A later source replaces a property whole; `style` and `hideFrom` merge key by key. Each panel default
+has exactly one home: `vis.fields.defaults` holds no unit, thresholds, display name or style key (those
+are refused there with `board.json.unknownKey`), while overrides may set any property. One pure function,
+`resolveFields(vis, kind, fields, rateApplied)` (`client/src/vis/fields.ts`, main thread), gives every
+field's resolved properties; every surface reads them (axes, legend, tooltip, table, CSV, stat, Inspector,
+accessible text, both engines).
+
+#### T28-002 — Matchers
+**MUST** — `name` equals the field's shown name (T22-018) or its series key's label text; `regex`
+(≤ 200 chars, valid in Go `regexp` and ECMAScript `u`, full match) tests the shown name; `type` is the
+field's type (`number`, `string`, `time`, `boolean`); `query` is the ref (`A`–`D`, SRF-030) that produced
+it; `value` compares the field's reduction (`last`, `mean`, `min`, `max`, `sum`, `count`, over the drawn
+window) with `gt`, `gte`, `lt`, `lte`, `eq` or `ne` and a number. A value matcher re-evaluates on every
+run; a field that leaves it returns to its other properties in the same frame. An override that matches
+nothing is kept and the editor shows "matches 0 fields".
+
+#### T28-003 — Units, decimals, min/max
+**MUST** — An override's `unit` is a T22 `PanelUnit`; T22-017 rates it after the planner's rewrite, per
+field. `decimals` (0–10) fixes the digits after the point of the scaled value (`1.20 k` with 2), on
+every surface but compact axis labels (T02-011); absent keeps the three significant digits of T22-016.
+`min`/`max` bound the field: a stat's or gauge's range, the 100 % of percent thresholds, the span of a
+`scheme` colour; on time kinds they are the hard limits of the field's axis when `vis.axes` sets none
+(the axis takes the least min and the greatest max of its fields). `noValue` (≤ 64 chars) replaces the
+"no value" text where a reduction has no finite sample. `defaults.min`/`max` are refused on kinds with
+`options.min`/`max` (stat, bar chart, T22 §6.1). Formatting stays in `i18n/format.ts` and its Rust
+mirror `dash-units`, byte for byte on `format.json` with the decimals cases.
+
+#### T28-004 — Colour modes
+**MUST** — `colour.mode`: `palette` (default; T02-005, stable per series key), `fixed` (a token: `series-1`
+to `series-8`, a health state, or `text-muted`), `thresholds` (the state of the field's value: the line,
+fill or tile takes the step's state colour per point, T27-003 `scheme`, and its glyph per T02-003), or
+`scheme` with a `scheme` id (`blues`, `greens`, `reds`, `oranges`, `purples`, `health`, `diverging`) over
+`min`..`max` (else the drawn range), by `last` value on tiles and per point on lines and bars. Colours
+come only from tokens (T02-004); every scheme passes the palette check in both themes.
+
+#### T28-005 — Value mappings
+**MUST** — `mappings` (≤ 32) are tried in order and the first match wins: `value` (number equal),
+`text` (string equal), `range` (`from` ≤ v < `to`; either may be null for open; `toInclusive` closes the
+top), `regex` (string fields; full match; `$1` style groups in the text), `special` (`null`, `nan`,
+`nullOrNaN`, `true`, `false`, `empty`). A result sets any of `text` (≤ 64, plain), `colour` (T21
+`MappedColour`) and `icon` (a T02-008 glyph); at least one. Mapped text replaces the formatted value on
+the stat, table cells, legend values, tooltip rows and the Inspector; a mapped colour colours the tile,
+cell or point; the raw value stays in the CSV next to the text. T21's `ValueMapping` stays valid with the
+same meaning: `{kind:'nan'}` is `special: 'nullOrNaN'`, a range keeps its half-open form, and a mapping
+that recolours missing data to a non-Unknown state is refused (T21-011). A state timeline keeps
+`options.mappings`; storing both it and `fields.defaults.mappings` is `board.fields.mappings.conflict`.
+
+#### T28-006 — Hide and display name
+**MUST** — `hideFrom` `{ legend, tooltip, chart }` booleans: `chart` removes the field's marks but keeps
+its row in the table view and CSV (VIZ-066); hidden from all three is still listed in the coverage meter
+as "N hidden by field rules". `displayName` (T22-018 template rules) renames the field on every surface;
+matching never reads a display name set by an override (no cycles).
+
+#### T28-007 — Data links
+**MUST** — `links` (≤ 8): `{ title ≤ 64, url ≤ 2 048, newTab }`. The template takes `${__field.name}`,
+`${__field.labels.<key>}`, `${__value.raw}`, `${__value.text}`, `${__value.time}`, `${__from}`, `${__to}`
+and board variables; each substitution is URL-encoded for its position. The result MUST pass the T18-011
+scheme allowlist (`https`, `http`, or a same-origin path); anything else is not offered and the editor
+shows why. Links show in a pinned tooltip and in the Inspector, after the T25 pivot chips.
+
+#### T28-008 — Validation and limits
+**MUST** — ≤ 32 overrides, each with 1 to 24 properties; ≤ 32 mappings per list; regexes compiled once
+per spec; an unknown property is `board.json.unknownKey`; every value obeys the rule of its owning design
+(T22, T27, this one). Go `internal/spec` and TS `boards/spec.ts` validate on the shared fixtures
+`api/fixtures/board-spec/vN-fields.json` and `invalid.json`.
+
+#### T28-009 — Import is field-exact or disclosed
+**MUST** — `importFieldConfig(source, kind)` (`client/src/import/fieldConfig.ts`, pure) converts a
+standard panel's field configuration (§4.3) into `vis.unit`, `vis.thresholds`, `vis.axes`, the kind's
+options and `vis.fields`, every output valid at the field-config version, with one ordered report note
+per property that is dropped, approximated or clamped: its JSON pointer, what was done and why.
+Nothing is dropped silently.
+
+### 4.2 Panel editor: the Fields section
+
+After Style (T27 §4.4), same density, radii and tokens in both themes. **Defaults**: Decimals, Min, Max,
+Colour (mode + scheme or token swatch picker), No value, Mappings, Links. **Overrides**: a list of compact
+cards, each "Fields with [matcher ▾] [value]" with a live chip "matches N", then its properties, added from
+an "Add property" menu grouped Standard, Style, Axis, Thresholds, Mappings, Links, Hide. Mappings are a
+table (Type, Match, Text, Colour, Icon) with inline editing. Keyboard: every control in tab order;
+`Alt+↑/↓` moves the focused override or mapping; `Delete` on a focused card asks once; `Enter` in the menu
+adds. Invalid values show the field message and are not applied; the preview redraws in the next frame.
+
+### 4.3 Import mapping (field level)
+
+| Standard field config | Target | Note |
+|---|---|---|
+| unit | `PanelUnit` (table below); unknown → `custom` with the source symbol (≤ 16 code points) or `none` | "unit X shown as Y" |
+| decimals, min, max, noValue, displayName | same keys (displayName's field variables → `{{label}}`) | unsupported variables |
+| colour fixed / named / hex | nearest token (OKLab) | "colour #hex shown as series-3" |
+| colour palette-classic, thresholds, scheme gradients | `palette`, `thresholds`, nearest `scheme` | the scheme used |
+| thresholds absolute / percentage | `vis.thresholds` `mode` absolute / percent; base step dropped; colours → nearest state | "step colour shown as watch" |
+| mappings value / range / regex / special | T28-005 kinds | icons without a glyph |
+| links | `links` (unsafe scheme dropped) | "link removed: scheme" |
+| custom.* (time series style) | T27 keys (T27 §4.5) | — |
+| overrides byName, byRegexp, byType, byFrameRefID, byValue | `name`, `regex`, `type`, `query`, `value` | other matchers dropped |
+
+Units: `none`/`short` → `none`; `bytes` → `bytes`; `decbytes` → `bytesSI`; `bits` → `bits`; `decbits` →
+`bits`; `s`, `ms`, `µs`, `ns` → the time ids; `percent`, `percentunit`; `reqps` → `reqPerSecond`; `ops`,
+`rps` → `perSecond`; `Bps` → `bytesSIPerSecond`, `binBps` → `bytesPerSecond`, `bps` → `bitsPerSecond`,
+`binbps` → `bitsIECPerSecond`.
+
+## 5. Interfaces
+
+```ts
+// client/src/api/types.ts (from OpenAPI `FieldConfig`)
+export type FieldMatcher =
+  | { by: 'name'; name: string } | { by: 'regex'; pattern: string }
+  | { by: 'type'; type: 'number' | 'string' | 'time' | 'boolean' } | { by: 'query'; ref: 'A' | 'B' | 'C' | 'D' }
+  | { by: 'value'; reducer: 'last' | 'mean' | 'min' | 'max' | 'sum' | 'count'; op: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'ne'; value: number };
+export type FieldColour = { mode: 'palette' } | { mode: 'fixed'; token: ColourToken } | { mode: 'thresholds' }
+  | { mode: 'scheme'; scheme: 'blues' | 'greens' | 'reds' | 'oranges' | 'purples' | 'health' | 'diverging' };
+export type MappingMatch = { kind: 'value'; value: number } | { kind: 'text'; text: string }
+  | { kind: 'range'; from: number | null; to: number | null; toInclusive?: boolean }
+  | { kind: 'regex'; pattern: string } | { kind: 'nan' }   // T21 alias of special nullOrNaN
+  | { kind: 'special'; special: 'null' | 'nan' | 'nullOrNaN' | 'true' | 'false' | 'empty' };
+export interface FieldMapping { match: MappingMatch; text?: string; colour?: MappedColour; icon?: GlyphId }
+export interface DataLink { title: string; url: string; newTab?: boolean }
+export interface FieldDefaults { decimals?: number; min?: number; max?: number; colour?: FieldColour;
+  noValue?: string; mappings?: FieldMapping[]; links?: DataLink[]; hideFrom?: HideFrom }
+export interface FieldProps extends FieldDefaults { unit?: PanelUnit; displayName?: string;
+  thresholds?: Thresholds; style?: Partial<StyleOptions> /* T27 §6 keys */; axisPlacement?: 'left' | 'right' | 'hidden' }
+export interface FieldOverride { match: FieldMatcher; set: FieldProps }
+export interface FieldConfig { defaults?: FieldDefaults; overrides?: FieldOverride[] }
+export interface HideFrom { legend?: boolean; tooltip?: boolean; chart?: boolean }
+// Thresholds gains mode?: 'absolute' | 'percent' (absent = absolute; percent steps are 0..100).
+```
+
+```ts
+// client/src/vis/fields.ts (main thread); Rust mirror dash-fieldcfg
+export interface FieldInfo { key: string; shownName: string; labels: Readonly<Record<string, string>>;
+  type: 'number' | 'string' | 'time' | 'boolean'; ref: string | null; reduced: Readonly<Record<Reducer, number>> }
+export interface ResolvedField { unit: Unit; decimals: number | null; min: number | null; max: number | null;
+  colour: FieldColour; noValue: string; mappings: readonly FieldMapping[]; links: readonly DataLink[];
+  thresholds: Thresholds | null; displayName: string; hideFrom: Required<HideFrom>;
+  style: Partial<StyleOptions>; axisPlacement: 'left' | 'right' | 'hidden'; matchedBy: readonly number[] }
+export function resolveFields(vis: PanelVis, kind: DataVisKind, fields: readonly FieldInfo[], rateApplied: boolean): readonly ResolvedField[];
+export function applyMapping(v: number | string | null, m: readonly FieldMapping[]): FieldMapping | null;
+export function formatField(v: number | null, f: ResolvedField): { text: string; colour: DisplayColour | null; icon: GlyphId | null };
+// client/src/import/fieldConfig.ts
+export function importFieldConfig(source: unknown, kind: DataVisKind): { vis: Partial<PanelVis>; notes: readonly ImportNote[] };
+```
+
+The seam gains per series `unit`, `decimals` and the resolved `LineStyle` (T27 §5) and per point colour
+only through `colour: 'thresholds' | 'scheme'` (a ramp id and range, not colours per sample), so the GPU
+engine colours points in the shader on T1 and T2 and Canvas 2D by the same ramp function.
+
+## 6. Data & storage
+
+Board spec, the **field-config version** (the next free one after T27's style versions,
+[T24](T24-geo-schematic-and-widget-panels.md) §5.0): `Vis` gains `fields` (`FieldConfig`,
+`additionalProperties: false` at every level); `Thresholds` gains `mode`. Identity upcast
+([T11-016](T11-postgres-schema.md#t11-016--document-upcasters-are-golden-tested)); an older server refuses
+`vis.fields` with `board.json.unknownKey`, shown as "This server does not support field overrides yet".
+Rules, after `vis.options`:
+
+| Condition | Pointer | Key |
+|---|---|---|
+| `fields` on a widget kind | `…/vis/fields` | `board.json.unknownKey` |
+| > 32 overrides; an override with 0 or > 24 properties | `…/fields/overrides`, `…/overrides/<i>/set` | `board.fields.overrides.count`, `board.fields.set.count` |
+| a regex that fails either engine, or > 200 chars | `…/match/pattern` | `board.fields.regex.invalid` |
+| decimals not an integer 0–10; min ≥ max; \|v\| > 1e15 | the member | `board.fields.<key>.invalid` |
+| a token or scheme outside the lists | `…/colour` | `board.fields.colour.invalid` |
+| > 32 mappings; a range with from ≥ to; a result with no text, colour or icon; text > 64 | `…/mappings/<i>` | `board.fields.mappings.invalid` |
+| `options.mappings` and `fields.defaults.mappings` on one panel | `…/fields/defaults/mappings` | `board.fields.mappings.conflict` |
+| > 8 links; a url > 2 048 or with a refused scheme after removing templates | `…/links/<i>` | `board.fields.links.invalid` |
+| percent thresholds with a step outside 0–100 | `…/thresholds/steps/<i>/value` | `board.thresholds.value.invalid` |
+
+## 7. Performance budget
+
+| Scenario | Budget | Gate |
+|---|---|---|
+| Resolve 1 000 fields × 32 overrides (4 regex, 2 value) | ≤ 2 ms main thread, regex compiled once per spec | `bench:field-resolve` |
+| Mappings on a 10⁵-cell table page | ≤ 4 ms in the table worker | `bench:field-resolve` |
+| Threshold or scheme colouring of 1 000 series × 100k | no extra upload; ≤ +5 % frame on T1 and T2 | `bench:frame-line-1e8` |
+
+## 8. Security, tenancy & RBAC
+
+Mapping text and link titles are plain canvas or DOM text (T02-019, T18-013). Link URLs pass T18-011 at
+validation and again after substitution; substituted values are encoded, never parsed as a scheme. Links
+open with `noopener`. Field config carries no tenant data.
+
+## 9. Failure modes & degradation
+
+A regex that compiles in one engine only is refused at validation. A value matcher whose reduction is
+not finite matches nothing. An import note never blocks the import. A resolved style the engine cannot
+draw is a defect (T27-010).
+
+## 10. Testing
+
+| Id | File (gate) | Assertion |
+|---|---|---|
+| F1 | `vis/fields.test.ts` (`unit:field-config`) | Precedence: `vis.unit` bytes, override name `rx` unit bits → `rx` bits, others bytes; two overrides on one field: the later wins per property, `style` merges per key; regex `^p9[59]$` matches `p95`, `p99`, not `p950`; query `B`; type `string`; value `last gt 90` flips when the last value drops to 80 in the next run |
+| F2 | same | Decimals 2: 1 234 → `1.23 k`, 0.5 → `0.50`; noValue "n/a" on an all-NaN stat; min/max of two fields on one axis → least and greatest |
+| F3 | `vis/mappings.test.ts` (`unit:value-mappings`) | First match wins; range [0,10) excludes 10, `toInclusive` includes it; open ranges; regex `^(\w+)-\d+$` → `$1`; specials null, NaN, true, false, empty; a T21 `{kind:'nan'}` mapping behaves as before (F7 of T21) |
+| F4 | `golden:field-mappings`, `golden:greyscale` | A stat grid and a table with value, range and special mappings in both themes; a mapped state keeps its glyph |
+| F5 | `fields.parity` (`unit:field-format-parity`) | `api/fixtures/field-config/*.json`: TS `formatField` = Rust `dash-fieldcfg` byte for byte |
+| F6 | `boards/spec.test.ts` + Go (`unit:board-spec-fields`) | `vN-fields.json` round-trips with one hash; every §6 row; the previous version upcasts unchanged |
+| F7 | `import/fieldConfig.test.ts` (`unit:import-fields`) | The import corpus fixture: every §4.3 row converts and its note is listed in order; `#73BF69` → `ok` with a note; a `javascript:` link removed with a note; T21's `import-null-mapping.json` keeps its text and Unknown |
+| F8 | `vis/links.test.ts` (`unit:data-links`); `e2e:panel-data-links` | `${__field.labels.pod}` with `a b/c` encodes to `a%20b%2Fc`; a template producing `data:` is not offered; the pinned tooltip shows the link |
+| F9 | `e2e:panel-fields-editor`, `golden:panel-fields-editor` | Keyboard only: add an override by regex, set unit and colour, see "matches 2"; reorder with `Alt+↑`; the preview and saved spec match; both themes |
+| F10 | `bench:field-resolve` | §7 rows |
+
+## 11. Rollout
+
+Filed with this design, in build order:
+
+| # | Issue | Depends | IDs | Tests |
+|---|---|---|---|---|
+| F-1 (#421) | Field config model: defaults, overrides by name, regex, type and query; per-field unit, decimals, min/max, display name, style keys | #405 | VIZ-140, VIZ-057 | F1, F2, F5, F6 |
+| F-2 (#422) | Colour modes and schemes; percent and per-field thresholds | F-1 | VIZ-057, VIZ-067 | F1, F4 |
+| F-3 (#423) | Value and range mappings with text, colour and icon; no-value text | F-1 | VIZ-141 | F3, F4, F5 |
+| F-4 (#425) | Value matcher and hide-from | F-1 | VIZ-140 | F1 |
+| F-5 (#426) | Data links | F-1 | VIZ-143 | F8 |
+| F-6 (#427) | Panel editor Fields section | F-1 (grows with each) | VIZ-144 | F9 |
+| F-7 (#428) | Field-level import conversion with disclosed notes | F-1 to F-5, #411 | VIZ-142, VIZ-060 | F7 |
+
+## 12. Alternatives considered
+
+Rejected: per-kind mapping lists (one list for every kind keeps T02-018's single implementation); hex
+colours in the spec (tokens only, T02-004); overrides that replace `vis.unit` storage (T22-015 stays the
+panel default); matching on override-set names (cycles).
+
+## 13. Open questions
+
+None. Conventional choices taken: Table 5-10 overrides and value mappings move to M-UI1 (owner direction
+2026-11-29: metrics charts first); data links stay M-UI5; imported colours snap to the nearest token.
+
+## 14. Change log
+
+| Version | Date | Change |
+|---|---|---|
+| 1.0-rc | 2026-11-29 | #158: first version |

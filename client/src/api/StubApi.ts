@@ -29,7 +29,9 @@
  * waits n ms before the call is planned (an abort clears the timer and rejects with `AbortError`;
  * read on every call, never consumed); `pulsus-dash.stub.failQuery` fails the call as `failSave`
  * does, after the delay; and every call leaves a `stub:query` performance mark with
- * `{ kind: 'range' | 'instant', query }` (the raw request text). `pulsus-dash.stub.boards`, a JSON
+ * `{ kind: 'range' | 'instant', query }` (the raw request text). `pulsus-dash.stub.valueScale`, a
+ * positive finite number, multiplies every value the queries make up (read on every call, never
+ * consumed; `e2e:chart-refresh` changes a fixed range's answer with it). `pulsus-dash.stub.boards`, a JSON
  * array of `{ uid, title, updatedAt, spec }`, adds those boards to the seed when the stub is made
  * (plan #198 Part 3b: `bench:text-widget-render`'s board); an entry whose spec fails the save's
  * rules, or whose uid is taken, is skipped, and anything but an array adds none. HTTP builds compile
@@ -138,6 +140,7 @@ export const STUB_FAIL_STAR_KEY = 'pulsus-dash.stub.failStar';
 export const STUB_QUERY_DELAY_KEY = 'pulsus-dash.stub.queryDelayMs';
 export const STUB_FAIL_QUERY_KEY = 'pulsus-dash.stub.failQuery';
 export const STUB_BOARDS_KEY = 'pulsus-dash.stub.boards';
+export const STUB_VALUE_SCALE_KEY = 'pulsus-dash.stub.valueScale';
 
 /** The most boards `listBoards` and the most starred boards `listStarred` return (as the BFF). */
 const MAX_LISTED_BOARDS = 1000;
@@ -154,6 +157,12 @@ function failOnce(key: string): boolean {
   if (!Number.isInteger(n) || n <= 0) return false;
   write(key, String(n - 1));
   return true;
+}
+
+/** The value scale of the test hook: a positive finite number, else 1. */
+function valueScale(): number {
+  const n = Number(read(STUB_VALUE_SCALE_KEY) ?? '');
+  return Number.isFinite(n) && n > 0 ? n : 1;
 }
 
 /** The query delay of the test hook, in ms; null for none. */
@@ -264,13 +273,14 @@ function matching<T extends { readonly labels: Readonly<Record<string, string>> 
 }
 
 function stubSeries(timestamps: Float64Array): SeriesFrame[] {
+  const k = valueScale();
   return [0, 1, 2].map((j) => {
     const labels = { __name__: 'stub_metric', series: String(j) };
     return {
       key: keyHash(labels),
       labels,
       timestamps,
-      values: timestamps.map((t) => synthLineValue(62, j, t, 100, 40)),
+      values: timestamps.map((t) => k * synthLineValue(62, j, t, 100, 40)),
     };
   });
 }
@@ -296,13 +306,14 @@ const BUCKET_BOUNDS = [
  * `(k + 1) × synthLineValue(62, 0, t, 100, 40) / 12`, non-decreasing in `le`.
  */
 function stubBuckets(timestamps: Float64Array): SeriesFrame[] {
+  const scale = valueScale();
   return BUCKET_BOUNDS.map((le, k) => {
     const labels = { __name__: 'stub_bucket', le };
     return {
       key: keyHash(labels),
       labels,
       timestamps,
-      values: timestamps.map((t) => ((k + 1) * synthLineValue(62, 0, t, 100, 40)) / 12),
+      values: timestamps.map((t) => (scale * (k + 1) * synthLineValue(62, 0, t, 100, 40)) / 12),
     };
   });
 }
@@ -670,7 +681,7 @@ export class StubApi implements Api {
     );
     return settle((): InstantResult => {
       if (planned.valueType === 'scalar') {
-        const value = synthLineValue(62, 0, req.atMs, 100, 40);
+        const value = valueScale() * synthLineValue(62, 0, req.atMs, 100, 40);
         return {
           planned,
           kind: 'scalar',

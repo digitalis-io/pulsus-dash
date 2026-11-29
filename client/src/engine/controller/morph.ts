@@ -12,7 +12,7 @@
  * The refresh follow (`FOLLOW`): a window moved forward at the same width glides there over
  * `motion.range-follow` (350 ms) on `motion.easing-out`, once its data is in, with no reveal.
  */
-import type { ValueRange } from '../api';
+import type { SeriesFrame, ValueRange } from '../api';
 import { motion } from '../../styles/tokens';
 import type { Span } from '../canvas2d/camera';
 
@@ -172,4 +172,29 @@ export function revealAt(elapsed: number, sweepMs: number = REVEAL_MS): RevealAt
   const f = (t - sweepMs) / REVEAL_FADE_MS;
   if (f >= 1) return { sweep: 1, prevAlpha: 0, done: true };
   return { sweep: 1, prevAlpha: 1 - f, done: false };
+}
+
+/** Same keys, timestamps and values (NaN equal to NaN): a refresh that changed nothing. */
+export function sameSeries(a: readonly SeriesFrame[], b: readonly SeriesFrame[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  const same = (x: Float64Array, y: Float64Array): boolean => {
+    if (x === y) return true;
+    if (x.length !== y.length) return false;
+    for (let k = 0; k < x.length; k++) {
+      const p = x[k] ?? NaN;
+      const q = y[k] ?? NaN;
+      if (p !== q && !(Number.isNaN(p) && Number.isNaN(q))) return false;
+    }
+    return true;
+  };
+  return a.every((s, k) => {
+    const t = b[k];
+    return (
+      t !== undefined &&
+      s.key === t.key &&
+      same(s.timestamps, t.timestamps) &&
+      same(s.values, t.values)
+    );
+  });
 }

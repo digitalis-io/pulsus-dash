@@ -126,8 +126,9 @@ these marks, and runs the same transforms and fixtures:
 - the selection band and the focus ring (M3, M1).
 
 No seam change is needed for the port. A 3D form (rows of entities in depth, time across, state
-as extruded segments) is planned with the engine's 3D model (#69, #94); T21 §4.3 lists none yet,
-and the 2D seam types already carry what it needs (rows, runs and states).
+as extruded segments, morphing from the 2D form) is planned with the engine's 3D model (#69, #94;
+T21 §4.3 points the state timeline's 3D row to #404). The 2D seam types already carry what it
+needs: the rows, the runs and their states.
 
 ## Gates
 

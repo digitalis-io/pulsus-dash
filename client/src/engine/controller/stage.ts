@@ -45,6 +45,8 @@ export interface Stage {
   key?(e: KeyboardEvent): boolean;
   /** The key target lost focus: the frame's own keyboard focus ends. */
   blur?(): void;
+  /** A held refresh follow was let go (its glide starts now): a stat's motion runs with it. */
+  followed?(): void;
 }
 
 /**
