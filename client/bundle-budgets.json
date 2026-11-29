@@ -33,7 +33,9 @@
     "engineSt": 1900000,
     "core": 2999999,
     "geoBasemap": 40000,
-    "geoGazetteer": 104000
+    "geoGazetteer": 104000,
+    "engineAtlases": 250000,
+    "fallbackFace": 1100000
   },
   "editorModules": [
     "src/editor/editor.ts",

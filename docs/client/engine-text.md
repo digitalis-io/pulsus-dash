@@ -55,7 +55,9 @@ A cluster is drawn in the first face that has every glyph of it:
 The fallback faces (`client/src/assets/fonts/fallback/*.woff2`, OFL, see `SOURCES.md`) are lazy:
 the worker asks for a face (`face-need`) the first time a label needs it, the main thread fetches
 it and posts it (`face`), and the label is redrawn with it. A face that fails to load (`face-failed`)
-draws its clusters as boxes. They are not part of the eager budget. Regenerate them from the
+draws its clusters as boxes. They are not part of the eager budget: `npm run size` measures each
+face as its own `fallback-face` row (≤ 1 100 KB) and the atlases as `engine-atlases` (≤ 250 KB),
+both outside `fonts` and the client total. Regenerate them from the
 upstream sources with `cargo xtask gen-fallback --src <dir>`: it subsets the CJK and Math faces,
 drops hinting and the MATH table, and writes null-transform WOFF2.
 
