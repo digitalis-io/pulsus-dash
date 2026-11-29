@@ -35,13 +35,13 @@ func matchersText(fs []labelfilter.Filter) string {
 func closingBrace(text string, i int) (at int, comma, ok bool) {
 	last := byte('{')
 	for j := i + 1; j < len(text); {
-		switch c := text[j]; {
-		case c == '}':
+		switch c := text[j]; c {
+		case '}':
 			return j, last != '{' && last != ',', true
-		case c == '"' || c == '`':
+		case '"', '`':
 			_, _, j = readString(text, j)
 			last = c
-		case c == ' ' || c == '\t' || c == '\r' || c == '\n':
+		case ' ', '\t', '\r', '\n':
 			j++
 		default:
 			last = c

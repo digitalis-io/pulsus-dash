@@ -76,10 +76,10 @@ func isMetricByte(b byte) bool { return isNameByte(b) || b == ':' }
 // skipSpace skips whitespace and # comments from i.
 func skipSpace(text string, i int) int {
 	for i < len(text) {
-		switch c := text[i]; {
-		case c == ' ' || c == '\t' || c == '\n' || c == '\r':
+		switch text[i] {
+		case ' ', '\t', '\n', '\r':
 			i++
-		case c == '#':
+		case '#':
 			for i < len(text) && text[i] != '\n' {
 				i++
 			}
@@ -119,12 +119,12 @@ func insertionAt(text string, i int) (insertion, bool) {
 	}
 	last := byte('{')
 	for m := k + 1; m < len(text); {
-		switch c := text[m]; {
-		case c == '}':
+		switch c := text[m]; c {
+		case '}':
 			return insertion{at: m, leadingComma: last != '{' && last != ','}, true
-		case c == '"' || c == '\'' || c == '`':
+		case '"', '\'', '`':
 			m, last = skipString(text, m), c
-		case c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '#':
+		case ' ', '\t', '\n', '\r', '#':
 			m = skipSpace(text, m)
 		default:
 			m, last = m+1, c
