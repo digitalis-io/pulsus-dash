@@ -279,6 +279,8 @@
   --size-log-sentinel: 40px;
   --size-log-stream: 560px;
   --size-log-tag: 16px;
+  --size-log-tree-indent: 16px;
+  --size-log-tree-row: 20px;
   --size-page-padding: 20px;
   --size-page-padding-top: 12px;
   --size-sidebar-collapsed: 56px;
