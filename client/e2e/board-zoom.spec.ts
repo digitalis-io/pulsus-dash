@@ -63,11 +63,12 @@ test.describe('e2e:board-zoom (fake)', () => {
     try {
       await page.goto(boardUrl(uid, c - 3 * HOUR, c + 3 * HOUR));
       await expect(panel(page)).toHaveAttribute('data-store', 'held');
-      // The ladder: 18 h at 60 s and 54 h at 120 s, after the flanks.
+      // The ladder at two points per CSS px (a ~1 300 px body): 18 h at 30 s and 54 h at 60 s,
+      // after the flanks.
       await expect
         .poll(
           async () =>
-            (await records(request, t0)).filter((r) => r.step === '120' && r.state === 'completed')
+            (await records(request, t0)).filter((r) => r.step === '60' && r.state === 'completed')
               .length,
           { timeout: 30_000 },
         )
@@ -79,7 +80,7 @@ test.describe('e2e:board-zoom (fake)', () => {
       const after = (await records(request, t0)).slice(before);
       for (const r of after) {
         expect(
-          r.step === '60' && meets(r, c - 9 * HOUR, c + 9 * HOUR),
+          r.step === '30' && meets(r, c - 9 * HOUR, c + 9 * HOUR),
           `${r.start}..${r.end}`,
         ).toBe(false);
       }
