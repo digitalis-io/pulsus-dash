@@ -678,6 +678,86 @@ reads "Use 1 to 256 characters."
 as "This server does not support legend names yet" (`legendFormatUnsupported`,
 `saveFieldMessage`). A v9 binary cannot read a v10 head at all (`ErrSchemaTooNew`, 503).
 
+### Multi-query panels (#204)
+
+Board spec v11, the multi-query version ([the boards API](../server/boards-api.md#multiple-queries-v11)),
+lets a data panel hold 2 to 4 queries, refs `A` to `D`, in `queries` instead of its one `query`
+(SRF-030). Each ref has its language, text and an optional legend name; a ref of language
+`expression` is an expression over the others, such as `A / B`. `checkBoardSpec` checks them as the
+server does (the `queries-` rows of `invalid.json`, `v11-queries.json`). A one-query panel keeps
+`query`, so every older board loads unchanged; the editor writes `query` again when one query is
+left.
+
+`src/boards/panelQueries.ts` holds the helpers:
+
+| Function | What it does |
+|---|---|
+| `panelQueries(panel)` | the refs in display order; a one-query panel is ref `A` |
+| `primaryQuery(panel)` | the first ref that is not an expression: what Open in Explore, Copy query and the language select use |
+| `withQueries(panel, list)` | the editor's patch: `query` for one data ref (its legend name moves to `vis.legendFormat` when that is empty), else `queries` |
+| `nextRef(list)` | the first free letter, or null at four |
+| `expandExpression(expr, refs)` | T07 §4.14 v1: each reference to a ref becomes `"(" + text + "\n)"` |
+| `refRuns(panel, texts)` | each ref with the text it runs (the run text, else the saved text; an expression expanded) |
+
+**Expressions.** A reference is `A`, `B`, `C` or `D` as a whole word: not next to a letter, digit,
+`_` or `:`, and not inside a `"…"`, `'…'` or `` `…` `` string or after `#` on its line. The newline
+before each closing parenthesis ends any `#` comment at the end of the operand, so the rest of the
+expression is never commented out: with A = `up # note` and B = `up`, `A / B` is sent as
+`(up # note` + newline + `) / (up` + newline + `)` (`unit:expr-expand-line-comment`,
+`wire/fixtures/expressions/expand.json`). An expression runs in the panel's language and is planned
+by the server like any other query, so `A / B` beside A and B costs three requests
+(`itest:planner-expressions`). An expression that names a ref the panel does not have, or another
+expression, or no ref, does not run: the panel shows `Expression C: B is not a query of this
+panel`, `Expression C: B is an expression; use queries only` or `Expression C names no query: use
+A, B, C or D` (state `expression`). A label named `A` to `D` in `by (…)` would be read as a
+reference; name such labels otherwise.
+
+**The run.** `usePanelRuns` (`src/boards/usePanelRuns.ts`) calls `usePanelRun` for four fixed slots,
+one per ref in the panel's order (a slot without a ref is inactive: it sends nothing and loads no
+language), so each ref has its own key, placeholder, range store entry and request. `mergeRuns`
+(`src/boards/mergeRuns.ts`) makes the panel's one run:
+
+- one ref: its run, unchanged (every older panel runs exactly as before);
+- a ref with a blank text is left out;
+- the first ref that is blocked or failed is the run shown (its message or error);
+- otherwise, once every ref has an answer, one series result: each ref's series in ref order.
+  Ref A keeps its series keys; B, C and D get theirs XOR a constant per ref, still 16 hex digits,
+  so the same series from two refs is two series with two colours. Scalar and string answers are
+  left out. A bar chart's baseline is merged the same way. The store's held span is not merged:
+  the panel draws the merged result as it is.
+
+**Names.** Each series of ref R is named by R's legend name, else the panel's `vis.legendFormat`,
+else its label set; a name that two refs both give, and that is not a ref's own legend name, gets
+` · R` (`{job="api"} · A`, `{job="api"} · B`). The name travels on the series (`SeriesFrame.name`),
+so the legend rows, the tooltip and the crosshair text (`seriesNames`), a bar chart's marks
+(`markNames`) and a map's rows read it.
+
+**The editor.** Under Query language, `PanelQueriesField` (`pages/board/PanelQueriesField.tsx`)
+shows today's Query field for one query, then **Add query** and **Add expression** (disabled at
+four). With two or more, each ref is a block with its letter, **Move B up**, **Move B down** and
+**Remove B** (the last data ref cannot be removed while an expression is left), its field (`Query
+B`, the PromQL or LogQL editor, or `Expression C`, a text field that runs on Enter or when focus
+leaves it) and its **Legend name B** (clearing it removes the key). Each ref runs on its own
+field's Run rules; the dialog holds the run texts of every ref (`RunTexts`), so a run of B leaves A
+as it ran. A new ref runs nothing until its first run. The language select changes every data ref.
+With two or more queries the Logs visualisation is disabled (a log panel has one query). The
+panel's own Legend name stays: it names the series of refs without one.
+
+**Limits.** 2 to 4 refs per multi-query panel; one language per panel; an expression names only
+data refs (no expression over an expression); expressions are evaluated by PulsusDB from the
+expanded text (T07-030, operand reuse, comes with the parser design).
+
+**An older server.** A server before the multi-query version refuses `queries` with
+`board.json.unknownKey` at the panel's `…/queries`; the board page shows it as "This server does
+not support multiple queries yet" (`queriesUnsupported`, `saveFieldMessage`). A v10 binary cannot
+read a v11 head (`ErrSchemaTooNew`, 503).
+
+**Tests.** `unit:board-spec-queries` (Go and TS, same fixture and hash), `unit:expr-expand-line-comment`
+(`boards/panelQueries.test.ts`), `unit:panel-merge` (`boards/mergeRuns.test.ts`), the board and
+editor cases of `pages/board/BoardPanelsQueries.test.tsx`, `itest:planner-expressions`
+(`server/internal/gateway/expressions_test.go`) and `e2e:board-two-queries`
+(`e2e/board-queries.spec.ts`, the `queries-*` transcripts).
+
 ## Thresholds, legends and stat tiles (#64 Part B)
 
 Board spec version 2 adds two optional members to a panel's `vis`
@@ -1051,8 +1131,11 @@ failing 0.05 "SLO breach").
   VIZ-011 (subsets: thresholds, legends), VIZ-067 (state glyphs);
   [08 Visual language](../../designs/product/08-visual-language.md): VL-003, VL-007 (the tile);
   [T11](../../designs/technical/T11-postgres-schema.md) T11-016 (the v1 upcast).
-- [04 Surfaces](../../designs/product/04-surfaces.md): SRF-030 (auto-vis on panels), SRF-017
-  (subset: variables re-query only their panels).
+- [04 Surfaces](../../designs/product/04-surfaces.md): SRF-030 (auto-vis on panels; multiple
+  queries and expressions on boards, #204), SRF-017 (subset: variables re-query only their panels).
+- Multi-query panels (#204): [T22](../../designs/technical/T22-value-categorical-and-table-panels.md)
+  §6.4 (board spec v11); [T07](../../designs/technical/T07-scene-query-planner.md) §4.14 (the v1
+  expression form), §0.
 - [05 Visualisation catalogue](../../designs/product/05-visualisation-catalogue.md): VIZ-065,
   Table 5-13 rows 5, 6, 7, 14.
 - [02 Information architecture](../../designs/product/02-information-architecture.md): IA-002,
