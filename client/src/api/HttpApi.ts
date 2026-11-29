@@ -164,13 +164,15 @@ type WirePanel = WireSpec['panels'][number];
 
 /**
  * A panel the server sent, as the client's union (plan #198 Part 1 §3.3): a widget kind without a
- * query, else a data panel, which must have one. The server sends only valid specs; a data panel
- * without a query is a bad response.
+ * query, else a data panel, which must have one or a list of them (board spec v15). The server
+ * sends only valid specs; a data panel without either is a bad response.
  */
 function toPanel(p: WirePanel): PanelSpec {
-  const { query, vis, ...rest } = p;
+  const { query, queries, vis, ...rest } = p;
   const kind = vis.kind;
   if (isWidgetKind(kind)) return { ...rest, vis: { ...vis, kind } };
+  // A data panel has a query or, from board spec v15, its queries (#204).
+  if (queries !== undefined) return { ...rest, queries, vis: { ...vis, kind } };
   if (query === undefined) {
     throw new ApiError('badResponse', `panel ${p.id} has no query`);
   }

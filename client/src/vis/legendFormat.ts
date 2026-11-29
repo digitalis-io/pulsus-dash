@@ -39,26 +39,37 @@ export function displayName(labels: Labels, format: string | null): string {
   return format === null ? seriesName(labels) : renderLegendFormat(format, labels);
 }
 
+/** The shown name of a series: its own `name` (a multi-query panel's, #204), else `displayName`. */
+export function seriesDisplayName(
+  s: { readonly labels: Labels; readonly name?: string },
+  format: string | null,
+): string {
+  return s.name ?? displayName(s.labels, format);
+}
+
 /** Series key → shown name. */
 export type SeriesNames = ReadonlyMap<string, string>;
 
+/** Per frame, by template ('' for none: a template is never empty). */
 const namesOf = new WeakMap<FrameData, Map<string, SeriesNames>>();
 
 /**
  * The shown names of a series frame's series by key (cached per frame and template); null without
- * a template or for a frame without series (the engines' own names stand).
+ * a template or a series of its own name (#204), or for a frame without series (the engines' own
+ * names stand).
  */
 export function seriesNames(data: FrameData, format: string | null): SeriesNames | null {
-  if (format === null || data.kind !== 'series') return null;
+  if (data.kind !== 'series') return null;
+  if (format === null && !data.series.some((s) => s.name !== undefined)) return null;
   let byFormat = namesOf.get(data);
   if (byFormat === undefined) {
     byFormat = new Map();
     namesOf.set(data, byFormat);
   }
-  let names = byFormat.get(format);
+  let names = byFormat.get(format ?? '');
   if (names === undefined) {
-    names = new Map(data.series.map((s) => [s.key, renderLegendFormat(format, s.labels)]));
-    byFormat.set(format, names);
+    names = new Map(data.series.map((s) => [s.key, seriesDisplayName(s, format)]));
+    byFormat.set(format ?? '', names);
   }
   return names;
 }

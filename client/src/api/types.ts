@@ -194,17 +194,21 @@ export type CodeLanguage = NonNullable<VisOptions['language']>;
 export type ClockZone = S['ClockZone'];
 export type ClockCountdown = S['ClockCountdown'];
 
+/** One query of a multi-query panel (board spec v15, #204): ref A–D, `promql`, `logql` or `expression`. */
+export type PanelQueryRef = S['PanelQueryRef'];
+
 /**
- * The panels of a valid spec (plan #198 Part 1 §3.3): a data panel has a query, a widget has none.
- * Every reader of `query` takes a `DataPanelSpec` (`isDataPanel` narrows), so the compiler guards
- * them all.
+ * The panels of a valid spec (plan #198 Part 1 §3.3): a data panel has a query, or from board spec
+ * v15 its `queries` A–D (#204), exactly one of the two (the validators' rule); a widget has
+ * neither. Read them through `boards/panelQueries.ts` (`panelQueries`, `primaryQuery`); every
+ * reader takes a `DataPanelSpec` (`isDataPanel` narrows), so the compiler guards them all.
  */
-export interface DataPanelSpec extends Omit<RawPanel, 'query' | 'vis'> {
-  query: PanelQuery;
+export interface DataPanelSpec extends Omit<RawPanel, 'vis'> {
   vis: PanelVis & { kind: DataVisKind };
 }
-export interface WidgetPanelSpec extends Omit<RawPanel, 'query' | 'vis'> {
+export interface WidgetPanelSpec extends Omit<RawPanel, 'query' | 'queries' | 'vis'> {
   query?: never;
+  queries?: never;
   vis: PanelVis & { kind: WidgetKind };
 }
 export type PanelSpec = DataPanelSpec | WidgetPanelSpec;

@@ -1,0 +1,38 @@
+{
+ "version": 1,
+ "about": "T07 §4.14 v1: the client expands an expression over queries A, B, … into one query, each reference replaced by \"(\" + text + newline + \")\". unit:expr-expand-line-comment (client) and itest:planner-expressions (server) read it.",
+ "expand": [
+  {
+   "name": "line comment",
+   "refs": {"A": "up # note", "B": "up"},
+   "expr": "A / B",
+   "expanded": "(up # note\n) / (up\n)"
+  },
+  {
+   "name": "no comment keeps the newline",
+   "refs": {"A": "sum(rate(x[5m]))"},
+   "expr": "A * 100",
+   "expanded": "(sum(rate(x[5m]))\n) * 100"
+  },
+  {
+   "name": "strings, comments and identifiers are left alone",
+   "refs": {"A": "a", "B": "b"},
+   "expr": "A + on(B_x) label_replace(B, \"A\", 'B', `C`, \"x\") # A and B\n+ A",
+   "expanded": "(a\n) + on(B_x) label_replace((b\n), \"A\", 'B', `C`, \"x\") # A and B\n+ (a\n)"
+  },
+  {
+   "name": "a reference used twice",
+   "refs": {"A": "up", "B": "down"},
+   "expr": "(A - B) / A",
+   "expanded": "((up\n) - (down\n)) / (up\n)"
+  }
+ ],
+ "planner": {
+  "A": "node_memory_free_bytes{instance=\"a:9100\"} # free",
+  "B": "node_memory_total_bytes{instance=\"a:9100\"}",
+  "expr": "A / B",
+  "expanded": "(node_memory_free_bytes{instance=\"a:9100\"} # free\n) / (node_memory_total_bytes{instance=\"a:9100\"}\n)",
+  "at": 1767229200000,
+  "values": {"A": 2.5e9, "B": 8e9}
+ }
+}

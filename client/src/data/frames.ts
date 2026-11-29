@@ -21,6 +21,12 @@ export interface SeriesFrame {
   readonly timestamps: Float64Array;
   /** Same length; NaN = gap. */
   readonly values: Float64Array;
+  /**
+   * The shown name, set by a multi-query panel's merge (#204): the ref's legend name rendered, or
+   * the label set with the ref when two refs give one name. Absent: named by the panel's legend
+   * name or the label set.
+   */
+  readonly name?: string;
 }
 
 /**

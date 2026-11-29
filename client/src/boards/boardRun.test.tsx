@@ -169,7 +169,7 @@ function mountRun(panel: DataPanelSpec, ghost: boolean) {
     const run = usePanelRun({
       tenant: 'demo',
       panel: p.panel,
-      text: p.panel.query.text,
+      text: p.panel.query?.text ?? '',
       enabled: true,
       widthPx: 1000,
       ghost: p.ghost,

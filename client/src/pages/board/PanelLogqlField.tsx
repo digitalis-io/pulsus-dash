@@ -88,12 +88,12 @@ export function PanelLogqlField(p: PanelQueryFieldProps): JSX.Element {
           source={source}
           diagnostics={unrun ? NO_DIAGNOSTICS : p.diagnostics}
           readOnly={p.readOnly}
-          label={t('editor.query')}
+          label={p.label ?? t('editor.query')}
           placeholder={t('explore.logs.placeholder')}
         />
       ) : fallback ? (
         <QueryFallback
-          label={t('editor.query')}
+          label={p.label ?? t('editor.query')}
           value={p.value}
           onChange={onDraft}
           onRun={run}

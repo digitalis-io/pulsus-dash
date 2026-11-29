@@ -6,7 +6,7 @@
 import { MAX_SERIES } from '../engine/canvas2d/Canvas2DEngine';
 import { seriesColourIndex } from '../engine/canvas2d/palette';
 import type { ExploreResult } from '../vis/autovis';
-import { displayName } from '../vis/legendFormat';
+import { seriesDisplayName } from '../vis/legendFormat';
 import { SCALAR_KEY, scalarSeries } from '../vis/framePlan';
 
 export interface SeriesRow {
@@ -68,7 +68,7 @@ export function seriesRows(r: ExploreResult, format: string | null = null): Seri
         const mean = n === 0 || Number.isNaN(sum / n) ? null : sum / n;
         return {
           key: s.key,
-          name: displayName(s.labels, format),
+          name: seriesDisplayName(s, format),
           colourIndex: seriesColourIndex(s),
           last,
           max,
