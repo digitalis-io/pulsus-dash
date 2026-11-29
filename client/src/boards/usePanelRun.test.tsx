@@ -107,7 +107,7 @@ function mount(
     const run = usePanelRun({
       tenant: 'demo',
       panel: p,
-      text: p.query.text,
+      text: p.query?.text ?? '',
       enabled: true,
       widthPx: 1200,
       ...(o.degraded === true ? { degraded: true } : {}),

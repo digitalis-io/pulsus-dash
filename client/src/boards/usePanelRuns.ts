@@ -1,0 +1,101 @@
+/**
+ * A board panel's runs, one per query ref (#204; SRF-030, T07 §4.14 v1): `usePanelRun` for four
+ * fixed slots, A–D in the panel's order, so the hook count never changes. A slot with no ref is
+ * inactive (sends nothing, loads no language). Each ref runs its run text (the saved text, or the
+ * editor's, §4.4); an expression runs its expansion over the other refs' run texts, as one ordinary
+ * query, so each ref is one result set from the planner. `run` is the panel's run (`mergeRuns`);
+ * `refs` are the refs' own runs (the editor's per-ref diagnostics).
+ */
+import { useMemo } from 'react';
+import type { DataPanelSpec } from '../api/types';
+import { mergeRuns, type RunPart } from './mergeRuns';
+import {
+  isMultiQuery,
+  MAX_PANEL_QUERIES,
+  refRuns,
+  savedRunTexts,
+  type QueryRef,
+  type RefRun,
+  type RunTexts,
+} from './panelQueries';
+import { usePanelRun, type PanelRun, type PanelRunInput } from './usePanelRun';
+
+export interface PanelRunsInput extends Omit<PanelRunInput, 'text' | 'active'> {
+  /** The text each ref runs; absent: the saved texts. */
+  readonly texts?: RunTexts;
+}
+
+export interface PanelRuns {
+  /** The panel's run: one ref's run, or the merge of all of them. */
+  readonly run: PanelRun;
+  /** Each ref's own run, in the panel's order. */
+  readonly refs: readonly { readonly ref: QueryRef; readonly run: PanelRun }[];
+}
+
+/** The slot panel of `r`: the panel with `r`'s query alone (a one-query panel is itself). */
+function slotPanel(panel: DataPanelSpec, r: RefRun | undefined, multi: boolean): DataPanelSpec {
+  if (!multi || r === undefined) return panel;
+  const rest = Object.entries(panel).filter(([k]) => k !== 'queries');
+  return { ...(Object.fromEntries(rest) as DataPanelSpec), query: { lang: r.lang, text: r.text } };
+}
+
+/** The run of a refused expression: the slot's idle run, blocked with the refusal. */
+function refusedRun(run: PanelRun, r: RefRun): PanelRun {
+  const e = r.refused;
+  if (e === null) return run;
+  return {
+    ...run,
+    blocked: 'expression',
+    ready: false,
+    expression: { ref: r.ref, reason: e.reason, ...(e.ref === undefined ? {} : { named: e.ref }) },
+  };
+}
+
+export function usePanelRuns(a: PanelRunsInput): PanelRuns {
+  const { panel, texts } = a;
+  const multi = isMultiQuery(panel);
+  // Stable across renders while the panel's refs and the run texts are unchanged.
+  const textsKey = JSON.stringify(texts ?? savedRunTexts(panel));
+  const queriesKey = JSON.stringify(panel.queries ?? panel.query);
+  const refs = useMemo(
+    () => refRuns(panel, JSON.parse(textsKey) as RunTexts),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- by value: the refs and run texts
+    [queriesKey, textsKey],
+  );
+  const r0 = refs[0];
+  const r1 = refs[1];
+  const r2 = refs[2];
+  const r3 = refs[3];
+  const p0 = useMemo(() => slotPanel(panel, r0, multi), [panel, r0, multi]);
+  const p1 = useMemo(() => slotPanel(panel, r1, multi), [panel, r1, multi]);
+  const p2 = useMemo(() => slotPanel(panel, r2, multi), [panel, r2, multi]);
+  const p3 = useMemo(() => slotPanel(panel, r3, multi), [panel, r3, multi]);
+  const slot = (p: DataPanelSpec, r: RefRun | undefined, i: number): PanelRunInput => ({
+    ...a,
+    panel: p,
+    text: r?.text ?? '',
+    // Slot 0 always runs (a one-query panel); B–D only for a ref that can run.
+    active:
+      i === 0 ? r?.refused === null || r === undefined : r !== undefined && r.refused === null,
+  });
+  const s0 = usePanelRun(slot(p0, r0, 0));
+  const s1 = usePanelRun(slot(p1, r1, 1));
+  const s2 = usePanelRun(slot(p2, r2, 2));
+  const s3 = usePanelRun(slot(p3, r3, 3));
+  const legend = panel.vis.legendFormat ?? null;
+  return useMemo(() => {
+    const slots = [s0, s1, s2, s3].slice(0, Math.min(refs.length, MAX_PANEL_QUERIES));
+    const list = refs.map((r, i) => {
+      const run = slots[i] ?? s0;
+      return { ref: r.ref, run: r.refused === null ? run : refusedRun(run, r) };
+    });
+    if (!multi) return { run: list[0]?.run ?? s0, refs: list };
+    const parts: RunPart[] = refs.map((r, i) => ({
+      ref: r.ref,
+      legendFormat: r.legendFormat,
+      run: list[i]?.run ?? s0,
+      blank: r.refused === null && r.text.trim() === '',
+    }));
+    return { run: mergeRuns(parts, legend), refs: list };
+  }, [s0, s1, s2, s3, refs, multi, legend]);
+}

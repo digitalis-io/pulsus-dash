@@ -49,8 +49,7 @@ const multi = (
   queries: RefQuery[],
   vis: DataPanelSpec['vis'] = { kind: 'line' },
 ): DataPanelSpec => {
-  const { query: _q, ...rest } = base;
-  return { ...rest, queries, vis };
+  return { id: base.id, title: base.title, grid: base.grid, queries, vis };
 };
 
 // unit:expr-expand-line-comment (T07 §4.14 v1)

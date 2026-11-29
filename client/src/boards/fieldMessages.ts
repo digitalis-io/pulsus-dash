@@ -2,7 +2,7 @@
  * The text of a field error (plan #61 Part B §3.5, Appendix B-A §A.3): `message_key` → the
  * catalogue id `field.<key>` (T08-027). Unknown keys fall back to the generic "could not be read".
  * A save's errors read through `saveFieldMessage` (an older server's geomap, tags, units,
- * variables or legend name refusal).
+ * variables, legend name or multiple queries refusal).
  */
 import type { BoardSpec, FieldError } from '../api/types';
 import { messages } from '../i18n/messages.en-GB';
@@ -31,6 +31,7 @@ export function saveFieldMessage(spec: BoardSpec, f: FieldError): string {
   if (unitsUnsupported(f)) return t('board.save.unitsUnsupported');
   if (variablesUnsupported(f)) return t('board.save.variablesUnsupported');
   if (legendFormatUnsupported(f)) return t('board.save.legendFormatUnsupported');
+  if (queriesUnsupported(f)) return t('board.save.queriesUnsupported');
   return fieldMessage(f.messageKey);
 }
 
@@ -92,4 +93,15 @@ const LEGEND_FORMAT_POINTER = /^(?:\/sections\/\d+)?\/panels\/\d+\/vis\/legendFo
  */
 export function legendFormatUnsupported(f: FieldError): boolean {
   return f.messageKey === 'board.json.unknownKey' && LEGEND_FORMAT_POINTER.test(f.pointer);
+}
+
+const QUERIES_POINTER = /^(?:\/sections\/\d+)?\/panels\/\d+\/queries$/;
+
+/**
+ * Whether `f` is an older server's refusal of a multi-query panel (#204): a server before the
+ * multi-query version answers `board.json.unknownKey` at a panel's `…/queries`, shown as "This
+ * server does not support multiple queries yet".
+ */
+export function queriesUnsupported(f: FieldError): boolean {
+  return f.messageKey === 'board.json.unknownKey' && QUERIES_POINTER.test(f.pointer);
 }

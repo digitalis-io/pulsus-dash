@@ -135,7 +135,9 @@ export type PanelState =
   | 'langFailed'
   | 'noBuckets'
   | 'tooManyTimestamps'
-  | 'string';
+  | 'string'
+  /** A multi-query panel's expression that does not expand (#204, T07 §4.14 v1). */
+  | 'expression';
 
 /** The head: indices 0–6 (through `kind`). */
 export const PANEL_KEY_HEAD = 7;
@@ -310,6 +312,20 @@ export function legendRows(
   return rows;
 }
 
+/** The text of a refused expression (#204). */
+export function expressionText(run: Pick<PanelRun, 'expression'>): string {
+  const e = run.expression;
+  if (e === undefined) return t('panel.expression.none', { ref: '' });
+  switch (e.reason) {
+    case 'unknown':
+      return t('panel.expression.unknown', { ref: e.ref, named: e.named ?? '' });
+    case 'expression':
+      return t('panel.expression.chained', { ref: e.ref, named: e.named ?? '' });
+    case 'none':
+      return t('panel.expression.none', { ref: e.ref });
+  }
+}
+
 const message = (state: PanelState, text: string): PanelView => ({
   kind: 'message',
   state,
@@ -479,6 +495,8 @@ export function panelView(run: PanelRun, panelVis: DataPanelSpec['vis'], title: 
       return message('langFailed', t('panel.langFailed'));
     case 'refused':
       return message('refused', refusalText(run.refusal ?? 'queryTooLarge'));
+    case 'expression':
+      return message('expression', expressionText(run));
     default:
       break;
   }

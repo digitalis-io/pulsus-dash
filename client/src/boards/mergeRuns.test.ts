@@ -129,17 +129,15 @@ describe('unit:panel-merge', () => {
   it('the first blocked or failed ref is shown; no outcome until every ref has one', () => {
     const a = run(outcome('a', [ser(K1, {}, [1])]));
     const failed = run(null, { error: new Error('boom') });
-    const parts = [
-      { ref: 'A' as const, legendFormat: null, run: a, blank: false },
-      { ref: 'B' as const, legendFormat: null, run: failed, blank: false },
-    ];
-    expect(mergeRuns(parts, null)).toBe(failed);
+    const partA = { ref: 'A' as const, legendFormat: null, run: a, blank: false };
+    const partB = { ref: 'B' as const, legendFormat: null, run: failed, blank: false };
+    expect(mergeRuns([partA, partB], null)).toBe(failed);
     const loading = run(null, { fetching: true });
-    const m = mergeRuns([parts[0] ?? parts[1]!, { ...parts[1]!, run: loading }], null);
+    const m = mergeRuns([partA, { ...partB, run: loading }], null);
     expect(m.outcome).toBeNull();
     expect(m.fetching).toBe(true);
     const b = run(outcome('b', [ser(K2, {}, [2])]));
-    const both = mergeRuns([parts[0]!, { ...parts[1]!, run: b }], null);
+    const both = mergeRuns([partA, { ...partB, run: b }], null);
     expect(both.outcome?.result.kind).toBe('series');
     if (both.outcome?.result.kind === 'series') expect(both.outcome.result.series).toHaveLength(2);
   });

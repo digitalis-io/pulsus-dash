@@ -6,7 +6,7 @@
  */
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { RangeRequest } from '../../api/Api';
+import type { RangeRequest } from '../../api/types';
 import type { DataPanelSpec, PanelSpec } from '../../api/types';
 import type { RangeResult } from '../../data/decode';
 import { resetQueryLanguages } from '../../boards/useQueryLanguage';

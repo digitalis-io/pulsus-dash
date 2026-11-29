@@ -3,7 +3,7 @@
  * the title, the unit subtitle, a stat's state tag, the completeness badge and the tools (Open in Explore, Full screen, Panel menu and, in
  * Edit mode, Move or resize), and the body drawn through `<ChartFrame>`. The header is the drag
  * handle in Edit mode. Tools stay in the tab order and show on hover and focus. The panel runs its
- * query through `usePanelRun` while it is in the viewport or at full screen (T07-012); a refetch
+ * query through `usePanelRuns` (one run per query ref, #204) while it is in the viewport or at full screen (T07-012); a refetch
  * shows the shimmer after 300 ms (VL-015). `PanelPreview` is the panel editor's live preview (#90).
  * A line or bars body has its legend below the chart (a table, or compact on short panels) with
  * local isolation and the threshold highlights; a stat body has the chart and the threshold text,
@@ -49,7 +49,9 @@ import {
 import { useLegendLayout } from '../../boards/useLegendLayout';
 import { PANEL_PREFETCH_ROWS, streamMeta } from '../../boards/logPanel';
 import { geomapOptions } from '../../boards/options';
-import { usePanelRun, type PanelRun } from '../../boards/usePanelRun';
+import type { PanelRun } from '../../boards/usePanelRun';
+import { usePanelRuns } from '../../boards/usePanelRuns';
+import { primaryQuery, type RunTexts } from '../../boards/panelQueries';
 import { useInViewport } from '../../boards/visibility';
 import { CategoryChart } from '../../charts/CategoryChart';
 import { ChartFrame, type ChartFrameProps, type FrameSize } from '../../charts/ChartFrame';
@@ -683,8 +685,8 @@ export interface PanelFrameProps {
   /** A save is in flight: the layout button, Duplicate and Remove are disabled. */
   readOnly: boolean;
   selected: boolean;
-  /** §4.4: the edited panel's run text (the dialog's); else the saved text runs. */
-  runText?: string;
+  /** §4.4: the edited panel's run texts by ref (the dialog's, #204); else the saved texts run. */
+  runTexts?: RunTexts;
   /** The edited panel's runs of the same text (plan #67 §3.5). */
   runSeq?: number;
   /** The edited panel's Query field failed to load an import: its run is degraded (#147). */
@@ -730,7 +732,7 @@ const DataPanelFrame = forwardRef<
     tenant,
     readOnly,
     selected,
-    runText,
+    runTexts,
     runSeq,
     runDegraded,
     onEdit,
@@ -759,14 +761,14 @@ const DataPanelFrame = forwardRef<
   useEffect(() => {
     if (widthPx !== null) widths.set(panel.id, widthPx);
   }, [widths, panel.id, widthPx]);
-  const run = usePanelRun({
+  const { run } = usePanelRuns({
     tenant,
     panel,
-    text: runText ?? panel.query.text,
+    ...(runTexts === undefined ? {} : { texts: runTexts }),
     enabled: visible || full,
     widthPx,
     // The panel behind its open editor: the preview runs (plan #67 §3.3).
-    editing: runText !== undefined,
+    editing: runTexts !== undefined,
     ...(runSeq === undefined ? {} : { runSeq }),
     degraded: runDegraded ?? false,
     ghost,
@@ -785,7 +787,7 @@ const DataPanelFrame = forwardRef<
   const g = panel.grid;
   const explore = exploreHref(tenant, panel, search, run.expanded);
   // The Inspector's origin (T25 §5), memoised on its fields so the chart's props stay stable.
-  const lang = panel.query.lang;
+  const lang = primaryQuery(panel).lang;
   const expanded = run.expanded;
   const originUnit =
     view.kind === 'frame' ? view.spec.unit : view.kind === 'geomap' ? geo.unit : null;
@@ -992,7 +994,9 @@ const DataPanelFrame = forwardRef<
                     id="copy"
                     onAction={() => {
                       // On the gesture (T08-021); a refused clipboard leaves nothing to undo.
-                      navigator.clipboard.writeText(panel.query.text).catch(() => undefined);
+                      navigator.clipboard
+                        .writeText(primaryQuery(panel).text)
+                        .catch(() => undefined);
                     }}
                   >
                     {t('panel.copyQuery')}
