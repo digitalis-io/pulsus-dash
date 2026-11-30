@@ -15,13 +15,16 @@ import { SET_3D, type TestHooks } from './view3d.ts';
 const ENGINE_PANELS = ['line-multi', 'line-single', 'line-two-axes', 'axes-3l1r'];
 
 /**
- * The legs: the tier is the one the page booted (`<html data-dash-status>` 1 WebGPU, 2 WebGL2): in
- * the image Dawn lists no lavapipe adapter, so T1 runs where the browser has WebGPU.
+ * The four legs (plan §5): T1 (WebGPU) and T2 (WebGL2), each in MT and ST. A T2 leg forces WebGL2
+ * (`mode=t2`, `mode=st-t2`); a T1 leg needs a WebGPU adapter, which the engine web image's
+ * lavapipe Chromium does not list: such a leg is reported as skipped with "environment missing",
+ * never as a pass.
  */
 const LEGS = [
-  { name: 'MT', query: '&engine=wasm' },
-  { name: 'MT T2', query: '&engine=wasm&mode=t2' },
-  { name: 'ST', query: '&engine=wasm&mode=st' },
+  { name: 'T1 MT', query: '&engine=wasm', tier: 't1', st: false },
+  { name: 'T2 MT', query: '&engine=wasm&mode=t2', tier: 't2', st: false },
+  { name: 'T1 ST', query: '&engine=wasm&mode=st', tier: 't1', st: true },
+  { name: 'T2 ST', query: '&engine=wasm&mode=st-t2', tier: 't2', st: true },
 ] as const;
 
 test.describe('e2e:no-dom-vis', () => {
@@ -57,7 +60,17 @@ test.describe('e2e:no-dom-vis', () => {
       await page.waitForFunction(() => '__dashTest' in window);
       await expect(page.locator('html')).toHaveAttribute('data-dash-status', /^[12]$/);
       const status = await page.locator('html').getAttribute('data-dash-status');
-      const l = { ...leg, type: status === '1' ? 'webgpu' : 'webgl2' };
+      // The engine mode the leg asks for.
+      await expect(page.locator('html')).toHaveAttribute('data-dash-mode', leg.st ? 'st' : 'mt');
+      if (leg.tier === 't1' && status !== '1') {
+        test.info().annotations.push({
+          type: 'environment missing',
+          description: `${leg.name}: no WebGPU adapter (status ${String(status)}); not a pass`,
+        });
+        test.skip(true, `environment missing: ${leg.name} needs a WebGPU adapter`);
+      }
+      expect(status, `${leg.name}: the tier`).toBe(leg.tier === 't1' ? '1' : '2');
+      const l = { ...leg, type: leg.tier === 't1' ? 'webgpu' : 'webgl2' };
       for (const id of ENGINE_PANELS) {
         await expect(
           page.locator(`[data-gallery-id="${id}"] canvas:not([data-retired])`),
