@@ -63,7 +63,12 @@ describe('unit:lane-names-3d', () => {
   });
 
   it('keeps context when only a number would remain', () => {
-    expect(shortNames([{ cpu: '0', host: 'h' }, { cpu: '1', host: 'h' }])).toEqual(['0', '1']);
+    expect(
+      shortNames([
+        { cpu: '0', host: 'h' },
+        { cpu: '1', host: 'h' },
+      ]),
+    ).toEqual(['0', '1']);
     expect(shortNames([{ i: 'disk-1' }, { i: 'disk-2' }])).toEqual(['disk-1', 'disk-2']);
   });
 
