@@ -63,7 +63,7 @@ import type {
   View3dState,
   VisSpec,
 } from '../engine/api';
-import { View3DButton, View3dLook } from '../panels/View3DButton';
+import { View3DButton } from '../panels/View3DButton';
 import { Chart3DWorkspace } from './Chart3DWorkspace';
 import type { ComparisonLayer } from '../data/frames';
 import { ChartUnsupportedError } from '../engine/canvas2d/Canvas2DEngine';
@@ -231,6 +231,8 @@ export interface ChartFrameProps {
 interface Workspace3d {
   /** A close was asked: morph back to 2D, then call `back`. */
   readonly closing: boolean;
+  /** The look the workspace's toggle chose. */
+  readonly look: 'waterfall' | 'perspective';
   readonly back: () => void;
 }
 
@@ -428,13 +430,14 @@ export function ChartFrame(props: ChartFrameProps) {
           onBack={() => {
             setOpen3d(false);
           }}
-          chart={(closing) => (
+          chart={(closing, look) => (
             <ChartFrameBody
               {...withoutSizeMemo(props)}
               fill
               view3dMode="workspace"
               workspace={{
                 closing,
+                look,
                 back: () => {
                   setOpen3d(false);
                 },
@@ -648,6 +651,10 @@ function ChartFrameBody({
     opened3d.current = true;
     frameRef.current?.setView('3d', 'morph');
   }, [view3dMode, closing3d, ready3d]);
+  const look3d = workspace?.look ?? 'waterfall';
+  useEffect(() => {
+    if (view3dMode === 'workspace') frameRef.current?.setView3dStyle?.(look3d);
+  }, [view3dMode, look3d]);
   const at2d = !view3d.available || (view3d.view === '2d' && view3d.p <= 0);
   useEffect(() => {
     if (!closing3d) return;
@@ -1399,14 +1406,6 @@ function ChartFrameBody({
               return;
             }
             frameRef.current?.setView(view3d.view === '3d' ? '2d' : '3d', 'morph');
-          }}
-        />
-      )}
-      {has3d && view3dMode === 'workspace' && view3d.available && (
-        <View3dLook
-          look={view3d.style ?? 'waterfall'}
-          onChange={(s) => {
-            frameRef.current?.setView3dStyle?.(s);
           }}
         />
       )}

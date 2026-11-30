@@ -51,10 +51,9 @@
   transition: none;
 }
 
-/* The workspace's look toggle (owner decision 2026-11-30): the same corner as the 3D key. */
+/* The workspace's look toggle (owner decision 2026-11-30): in the modal's action row, beside
+   Close, never over the plot. */
 .look {
-  position: absolute;
-  top: var(--space-1);
-  right: var(--space-1);
-  z-index: 2;
+  display: flex;
+  align-items: center;
 }

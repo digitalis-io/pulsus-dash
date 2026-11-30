@@ -10,6 +10,7 @@ import { t } from '../i18n/t';
 import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
 import { ModalDialog } from '../kit/Dialog';
+import { View3dLook } from '../panels/View3DButton';
 import styles from './Chart3DWorkspace.module.css';
 
 export interface Chart3DWorkspaceProps {
@@ -21,18 +22,22 @@ export interface Chart3DWorkspaceProps {
   readonly onBack: () => void;
   /**
    * The workspace's chart: `closing` once a close was asked (it morphs back to 2D, then calls
-   * `onBack`).
+   * `onBack`); `look` the toggle's choice.
    */
-  readonly chart: (closing: boolean) => ReactNode;
+  readonly chart: (closing: boolean, look: 'waterfall' | 'perspective') => ReactNode;
 }
 
 export function Chart3DWorkspace({ title, isOpen, origin, onBack, chart }: Chart3DWorkspaceProps) {
   const [closing, setClosing] = useState(false);
+  const [look, setLook] = useState<'waterfall' | 'perspective'>('waterfall');
   // A new opening starts in 2D again (state adjusted while rendering, not in an effect).
   const [wasOpen, setWasOpen] = useState(isOpen);
   if (isOpen !== wasOpen) {
     setWasOpen(isOpen);
-    if (isOpen) setClosing(false);
+    if (isOpen) {
+      setClosing(false);
+      setLook('waterfall');
+    }
   }
   return (
     <ModalDialog
@@ -50,9 +55,10 @@ export function Chart3DWorkspace({ title, isOpen, origin, onBack, chart }: Chart
       }}
     >
       <div className={cx(styles['body'])} data-workspace-3d="">
-        {chart(closing)}
+        {chart(closing, look)}
       </div>
       <div className={cx(styles['actions'])}>
+        <View3dLook look={look} onChange={setLook} />
         <Button
           variant="primary"
           onPress={() => {
