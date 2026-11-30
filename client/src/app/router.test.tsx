@@ -39,7 +39,7 @@ describe('redirects and normalises', () => {
 describe('router explore canonical', () => {
   it('the metrics route canonicalises q, vis and rate (REPLACE)', async () => {
     const { router } = renderApp(
-      '/t/demo/explore/metrics?vis=pie&q=up&from=now-1h&to=now&refresh=off&q=x',
+      '/t/demo/explore/metrics?vis=radar&q=up&from=now-1h&to=now&refresh=off&q=x',
     );
     await settled(router, '/t/demo/explore/metrics');
     await waitFor(() => {

@@ -27,7 +27,7 @@ describe('unit:explore-params', () => {
     ).toBe('up');
     expect(
       readExploreParams([
-        ['vis', 'pie'],
+        ['vis', 'radar'],
         ['vis', 'bars'],
       ]).vis,
     ).toBe('bars');
@@ -64,7 +64,7 @@ describe('unit:explore-params', () => {
   });
 
   it('normalises to the canonical search', () => {
-    expect(normalisedExploreSearch('?from=now-1h&to=now&refresh=off&vis=pie&q=up&q=x', ENV)).toBe(
+    expect(normalisedExploreSearch('?from=now-1h&to=now&refresh=off&vis=radar&q=up&q=x', ENV)).toBe(
       '?from=now-1h&to=now&refresh=off&q=up',
     );
     expect(normalisedExploreSearch('?from=now-1h&to=now&refresh=off&q=a+b', ENV)).toBeNull();
