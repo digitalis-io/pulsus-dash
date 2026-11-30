@@ -63,7 +63,9 @@ both outside `fonts` and the client total. Regenerate them from the
 upstream sources with `cargo xtask gen-fallback --src <dir>`: it subsets the CJK and Math faces,
 drops hinting and the MATH table, and writes null-transform WOFF2.
 
-Hangul and Han characters outside JIS level 1 have no face yet and draw as boxes.
+**Limitation:** the CJK fallback covers kana and the JIS level 1 Han set only. Hangul and Han
+characters outside JIS level 1 have no fallback face yet and draw as hexadecimal boxes, even
+though the full script face has their glyphs. Lazy per-script CJK coverage for them is #474.
 
 ## Sanitising
 

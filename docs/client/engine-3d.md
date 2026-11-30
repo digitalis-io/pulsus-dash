@@ -83,11 +83,15 @@ box depth.
 | threshold lines | planes across the box at their value; threshold areas as translucent slabs |
 | time regions, ranged events | vertical slabs across the lanes |
 | events | vertical lines with their labels |
-| right axis | its series behind a one-lane gap, its labels on the right wall |
+| right axis | its series behind a one-lane gap, its labels on the right wall; with every series on the right axis, the chart's one axis on the right (2D and 3D) |
 | axis and label text | wall text on the box; labels as billboards that face the camera, decluttered while orbiting |
 
-Planes and the lanes past the 2D cap fade in over the second half of the morph (p ∈ [0.5, 1]), so
-the first half looks like the 2D chart tilting away.
+Planes and the series past the 2D cap fade in over the second half of the morph (p ∈ [0.5, 1]), so
+the first half looks like the 2D chart tilting away. The fade follows membership of the 2D view's
+series (the first 500 in data order), not lane numbers: a series beyond the cap moved to the front
+still fades in, and on a two-axis chart each axis keeps the 2D view's series of that axis. The axes
+are scaled to the 2D view's series, so the morph's start is the 2D picture. An axis whose series
+are all beyond the 2D cap is not added in 3D: its series are left out, as those beyond 2 000 are.
 
 **Series caps.** 2D draws 500 series (ADR-0014 §4); 3D and the morph draw up to 2 000, one lane
 each. The coverage notice in 2D reads "500 of 2,000 series".

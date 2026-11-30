@@ -15,8 +15,10 @@ of the interim Canvas 2D renderer ([Charts](charts.md)). It is built in four par
 The engine is the default renderer
 ([ADR-0031](../../designs/adr/0031-gpu-engine-default-renderer.md), #256) and draws line frames
 only; Canvas 2D draws everything else and every frame of a page that cannot run the engine
-([below](#choosing-an-engine)). `?engine=canvas2d` forces Canvas 2D. Axis labels, ticks as text,
-threshold and event labels, bars, heatmap and stat on the engine are #69.
+([below](#choosing-an-engine)). `?engine=canvas2d` forces Canvas 2D. #69 Part 1 ships the line
+chart's text on the engine (axis labels, ticks as text, threshold and event labels;
+[engine-text.md](engine-text.md)) and its 3D view ([engine-3d.md](engine-3d.md)). Bars, heatmap
+and stat on the engine are later parts of #69.
 
 ## Workspace and crate layering
 
