@@ -629,7 +629,10 @@ test.describe('panels-categorical (fake)', () => {
     const check = async (): Promise<void> => {
       for (const t of ['Both', 'Min']) await statDrawn(panel(page, t));
       await expect(frameIn(panel(page, 'Both'))).toHaveAttribute('data-value-axis', '0,200,manual');
-      await expect(frameIn(panel(page, 'Min'))).toHaveAttribute('data-value-axis', '300,350,manual');
+      await expect(frameIn(panel(page, 'Min'))).toHaveAttribute(
+        'data-value-axis',
+        '300,350,manual',
+      );
       await expect(panel(page, 'Min').locator('[data-coverage-meter]')).toContainText(
         '3 values outside the fixed range',
       );
@@ -681,17 +684,17 @@ test.describe('panels-categorical (fake)', () => {
     await expect(tile).toHaveCount(1);
     await expect(tile).toHaveAttribute('data-delta', '▲ 20 %');
     await tile.hover();
-    await expect(rate.locator('[data-stat-tooltip]:not([hidden])')).toContainText('100/s 1 d ago');
+    await expect(rate.locator('[data-stat-tooltip]:not([hidden])')).toContainText('100 /s 1 d ago');
     // A failed baseline keeps the value and hides the delta, with the note.
     const other = none.locator('[data-stat-tile]');
-    await expect(other).toHaveAccessibleName(/120\/s/);
+    await expect(other).toHaveAccessibleName(/120 \/s/);
     await expect(other).not.toHaveAttribute('data-delta', /./);
     await expect(none.locator('[data-stat-notice]')).toContainText(
       'Baseline unavailable: the shifted query failed.',
     );
     // A tile click opens the Inspector on its value.
     await tile.click();
-    await expect(inspector(page).locator('[data-inspector-value]')).toHaveText('120/s');
+    await expect(inspector(page).locator('[data-inspector-value]')).toHaveText('120 /s');
   });
 
   test('e2e:stat-grid', async ({ page, request }, info) => {
@@ -713,7 +716,7 @@ test.describe('panels-categorical (fake)', () => {
     const tiles = p.locator('[data-stat-tile]');
     await expect(tiles).toHaveCount(5);
     // Sorted by value, each tile named; the failing one first, and the notice says why.
-    await expect(tiles.first()).toHaveAccessibleName(/2\.31.*120.*failing/);
+    await expect(tiles.first()).toHaveAccessibleName('2.31: 120, Failing');
     await expect(p.locator('[data-stat-notice]')).toContainText('5 series: shown as a grid');
     // The tiles are one tab stop; arrows move through them in reading order.
     await tiles.first().focus();

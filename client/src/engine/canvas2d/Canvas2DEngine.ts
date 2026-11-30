@@ -455,7 +455,12 @@ class Canvas2DFrame implements ChartFrame {
       this.model !== null &&
       data.series !== prev.series;
     this.data = data;
-    const stat = this.spec?.kind === 'stat' && (data.kind === 'series' || data.kind === 'scalar');
+    // A stat of one tile counts its number on a refresh (a grid's tiles cut in).
+    const stat =
+      this.spec?.kind === 'stat' &&
+      (data.kind === 'series' ||
+        data.kind === 'scalar' ||
+        (data.kind === 'stats' && data.tiles.length === 1));
     // A refresh's data (the follow): no reveal and no layout change; the value axis eases.
     const follow = (data.kind === 'series' || stat) && this.ctl.followData();
     this.statTween = stat && follow ? this.statMotion(data) : null;
@@ -947,7 +952,13 @@ class Canvas2DFrame implements ChartFrame {
     const from: StatShown | undefined = this.statTween?.at(this.r.now()).shown ?? this.model?.stat;
     const w = this.ctl.baseWindow;
     if (from === undefined || w === null) return null;
-    const first = data.kind === 'series' ? data.series[0] : undefined;
+    const tile = data.kind === 'stats' ? data.tiles[0] : undefined;
+    const first =
+      data.kind === 'series'
+        ? data.series[0]
+        : tile?.spark != null
+          ? { key: tile.key, labels: tile.labels, ...tile.spark }
+          : undefined;
     const to: StatShown = {
       value: statValue(data),
       spark: first === undefined ? null : sparkRange(first, w),

@@ -295,12 +295,31 @@ export function validateFrameData(spec: VisSpec, data: FrameData): FrameDataIssu
       return data.kind === 'heatmap' ? heatmapIssue(data.heatmap) : { code: 'kind' };
     case 'stat':
       if (data.kind === 'scalar') return null;
+      if (data.kind === 'stats') return tilesIssue(data.tiles);
       return data.kind === 'series' ? seriesIssue(data.series) : { code: 'kind' };
     case 'barchart':
       return data.kind === 'categories' ? categoriesIssue(data.categories) : { code: 'kind' };
     case 'geomap':
       return data.kind === 'geo' ? null : { code: 'kind' };
   }
+}
+
+/**
+ * ADR-0051: 1 to `MAX_STAT_TILES` tiles, then the first key that is malformed or repeated, then the
+ * first sparkline whose lengths differ or whose times do not increase.
+ */
+function tilesIssue(tiles: readonly StatTile[]): FrameDataIssue | null {
+  if (tiles.length === 0 || tiles.length > MAX_STAT_TILES) {
+    return { code: 'cap', count: tiles.length, max: MAX_STAT_TILES };
+  }
+  const seen = new Set<string>();
+  for (const x of tiles) {
+    if (!KEY_PATTERN.test(x.key) || seen.has(x.key)) return { code: 'key', key: x.key };
+    seen.add(x.key);
+  }
+  return seriesIssue(
+    tiles.flatMap((x) => (x.spark === null ? [] : [{ key: x.key, labels: x.labels, ...x.spark }])),
+  );
 }
 
 /** ADR-0028: at most `MAX_CATEGORIES` rows, then the first key that is malformed or repeated. */
@@ -372,6 +391,8 @@ export function seriesName(labels: Readonly<Record<string, string>>): string {
 /** The value a stat shows: the scalar, or the last finite value of the first series. */
 export function statValue(data: FrameData): number {
   if (data.kind === 'scalar') return data.scalar.value;
+  // A stats frame's first tile (one tile: the single stat, ADR-0051).
+  if (data.kind === 'stats') return data.tiles[0]?.value ?? NaN;
   if (data.kind !== 'series') return NaN;
   const vs = data.series[0]?.values ?? new Float64Array(0);
   for (let i = vs.length - 1; i >= 0; i--) {

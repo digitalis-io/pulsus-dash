@@ -18,6 +18,9 @@ export const STAT_FONT = `${String(font.weight.semibold)} ${String(font.size.dis
 export const STAT_HEAD =
   space['2'] + Math.ceil(font.size.display * font.lineHeight.tight) + space['5'] + space['1'];
 
+/** The smallest stat frame that draws a sparkline under its value (ADR-0022): 104 CSS px. */
+export const SPARK_MIN_H = size['chart-sparkline'] + 2 * font.size.display + space['2'];
+
 /** The height of one axis label line. */
 export const LABEL_HEIGHT = Math.ceil(font.size.xs * font.lineHeight.tight);
 

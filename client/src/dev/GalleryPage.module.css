@@ -20,3 +20,8 @@
 .barchart {
   height: calc(var(--size-chart) + var(--size-control));
 }
+
+/* A stat tile entry (#174): the tiles fill a `size.chart` high cell. */
+.statGrid {
+  height: var(--size-chart);
+}

@@ -88,7 +88,12 @@ describe('unit:stat-tiles', () => {
       labels: { n: String(70 - i) },
       value: 70 - i,
     }));
-    const opts = { reducer: 'last', sort: 'valueDesc', thresholds: null, legendFormat: null } as const;
+    const opts = {
+      reducer: 'last',
+      sort: 'valueDesc',
+      thresholds: null,
+      legendFormat: null,
+    } as const;
     // No threshold makes only the 3 fail: its state is set by hand, as the fixture says.
     const all = statTiles(instant(specs), null, opts).map((x) =>
       x.value === 3 ? { ...x, state: 'failing' as const } : { ...x, state: 'ok' as const },
@@ -172,7 +177,9 @@ describe('unit:stat-delta', () => {
       reason: 'No delta: no baseline value for this series',
       note: null,
     });
-    expect(statDelta(120, NaN, COMPLETE).reason).toBe('No delta: no baseline value for this series');
+    expect(statDelta(120, NaN, COMPLETE).reason).toBe(
+      'No delta: no baseline value for this series',
+    );
   });
 
   it('an incomplete baseline qualifies the delta and its tooltip', () => {

@@ -1,0 +1,345 @@
+/**
+ * The stat on Canvas 2D (ADR-0022, ADR-0051; #282 Part 2a §4.4, T22 §4.2): one tile, or a grid of
+ * tiles from `stats` data, on the interim engine until #69 gives the GPU engine its marks (M8 text,
+ * M1 sparkline, M3 tile fill, M9 glyphs).
+ *
+ * **One tile** (series, scalar, or one `stats` tile): the value top left, the DOM subline under it,
+ * a full-bleed sparkline under the head. A tile with no state, name or baseline draws exactly what
+ * the series did before (`stat-sparkline`). Its name (`valueAndName`) and its delta sit right of the
+ * value in `text-muted`; `name` draws the name in the value's place.
+ *
+ * **A grid** (`statGrid`): each tile on a `surface-2` card of `radius-xs`, its name (always shown
+ * in a grid, T22-004), its value fitted to the tile, the delta (T22-012) and, with room, its
+ * sparkline. Colour (`colourMode`): `value` the sparkline in the state's mark colour and a non-OK
+ * value in its text colour (an OK value stays in the text colour, so problems stand out, T22-023),
+ * `background` the card in the state colour at 20 % alpha, `none` neither. Every non-OK
+ * tile draws its glyph before the value (VIZ-067, T22-023), and colours come only from
+ * `StateEncoding` (T02-004). A selection dims the tiles it does not hold (T25-006) and rings the
+ * ones it does.
+ */
+import { font, radius, size, space } from '../../styles/tokens';
+import { statValue, type FrameData, type SeriesFrame, type StatTile } from '../../data/frames';
+import { formatValue } from '../../i18n/format';
+import { StateEncoding } from '../../theme/stateEncoding';
+import { statDelta } from '../../vis/statDelta';
+import type { PlotRect, StatSpec, ValueRange } from '../api';
+import type { Ctx2D } from './ctx';
+import type { LayerInput, LayerModel } from './draw';
+import { BAR_FONT, layoutPlot, SPARK_MIN_H, STAT_FONT, STAT_HEAD } from './layout';
+import { seriesColourIndex, withAlpha } from './palette';
+import { drawFocusRing, matchedKeys } from './selection';
+import { drawSparkline, finiteInWindow } from './sparkline';
+import { statGrid, statTextMode } from './statLayout';
+import { frameSummary } from './summary';
+import { fillTabular, tabularWidth } from './tabular';
+import { fitText } from './text';
+
+/** A tile's card fill under `background` (T22 §4.2): the state colour at 20 % alpha. */
+export const BACKGROUND_ALPHA = 0.2;
+/** The tile's inner padding. */
+const PAD = space['2'];
+/** The smallest value font in a grid tile. */
+const MIN_VALUE_PX = font.size.sm;
+/** A grid tile draws its sparkline only with at least this much height under its text. */
+const MIN_SPARK_PX = size['chart-sparkline'] / 2;
+/** The name and delta line: `font.size.sm` in the UI sans. */
+const LINE_H = Math.ceil(font.size.sm * font.lineHeight.tight);
+
+const valueFont = (px: number): string =>
+  `${String(font.weight.semibold)} ${String(px)}px ${font.family.ui}`;
+
+const isNonOk = (s: StatTile['state']): boolean =>
+  s === 'watch' || s === 'degraded' || s === 'failing';
+
+/** The tiles a frame draws: a `stats` frame's, else one stateless tile of the series or scalar. */
+function tilesOf(data: FrameData): readonly StatTile[] {
+  if (data.kind === 'stats') return data.tiles;
+  const first = data.kind === 'series' ? data.series[0] : undefined;
+  return [
+    {
+      key: first?.key ?? '',
+      labels: first?.labels ?? {},
+      name: '',
+      value: statValue(data),
+      state: null,
+      baseline: null,
+      anomaly: null,
+      spark: first === undefined ? null : { timestamps: first.timestamps, values: first.values },
+    },
+  ];
+}
+
+/** An empty `stats` frame's tile: no value. */
+const NO_TILE: StatTile = Object.freeze({
+  key: '',
+  labels: {},
+  name: '',
+  value: NaN,
+  state: null,
+  baseline: null,
+  anomaly: null,
+  spark: null,
+});
+
+const sparkSeries = (x: StatTile): SeriesFrame | null =>
+  x.spark === null
+    ? null
+    : { key: x.key, labels: x.labels, timestamps: x.spark.timestamps, values: x.spark.values };
+
+/** A rounded rectangle's path (quarter arcs: `Ctx2D` has no `roundRect`). */
+function roundRect(ctx: Ctx2D, r: PlotRect, rad: number): void {
+  const k = Math.max(0, Math.min(rad, r.width / 2, r.height / 2));
+  const { x, y, width: w, height: h } = r;
+  ctx.beginPath();
+  ctx.moveTo(x + k, y);
+  ctx.lineTo(x + w - k, y);
+  ctx.arc(x + w - k, y + k, k, -Math.PI / 2, 0);
+  ctx.lineTo(x + w, y + h - k);
+  ctx.arc(x + w - k, y + h - k, k, 0, Math.PI / 2);
+  ctx.lineTo(x + k, y + h);
+  ctx.arc(x + k, y + h - k, k, Math.PI / 2, Math.PI);
+  ctx.lineTo(x, y + k);
+  ctx.arc(x + k, y + k, k, Math.PI, (3 * Math.PI) / 2);
+  ctx.closePath();
+}
+
+/** The value's text colour and the sparkline's colour of `x` under the spec's colour mode. */
+function coloursOf(i: LayerInput, spec: StatSpec, x: StatTile, spark: SeriesFrame | null) {
+  const series = spark === null ? '' : (i.colours.series[seriesColourIndex(spark)] ?? '');
+  if ((spec.colourMode ?? 'value') !== 'value' || x.state === null || i.plain === true) {
+    return { text: i.colours.text, line: series };
+  }
+  // Problems stand out (T22-023): an OK value keeps the text colour over its OK-coloured line, so
+  // only watch, degraded and failing values are coloured.
+  const text = isNonOk(x.state) ? i.colours.stateText[x.state] : i.colours.text;
+  return { text, line: i.colours.state[x.state] };
+}
+
+/** Text in the UI sans at `font.size.sm`, `text-muted`, fitted to `room` (null: nothing fits). */
+function fillSmall(ctx: Ctx2D, i: LayerInput, text: string, x: number, y: number, room: number) {
+  ctx.font = BAR_FONT;
+  ctx.fillStyle = i.colours.axisText;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  const fitted = ctx.measureText(text).width <= room ? text : fitText(ctx, text, room);
+  if (fitted !== null) ctx.fillText(fitted, x, y);
+}
+
+/** The single tile (#282 Part 2a §4.4): as before, plus the state, name and delta when present. */
+function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): LayerModel {
+  const { ctx } = i;
+  const plot = layoutPlot('stat', i.cssW, i.cssH, 0);
+  const shown = Number.isFinite(x.value) ? x.value : null;
+  const spark = sparkSeries(x);
+  const sparkOn =
+    spark !== null &&
+    spec.graphMode !== 'none' &&
+    i.cssH >= SPARK_MIN_H &&
+    finiteInWindow(spark, i.window) >= 1;
+  const mode = statTextMode(spec.textMode, 1);
+  if ((spec.colourMode ?? 'value') === 'background' && x.state !== null && i.plain !== true) {
+    ctx.fillStyle = withAlpha(i.colours.state[x.state], BACKGROUND_ALPHA);
+    ctx.fillRect(0, 0, i.cssW, i.cssH);
+  }
+  // A refresh counts the number on screen to the new one (`statMotion.ts`).
+  const drawn = i.stat?.value ?? x.value;
+  const c = coloursOf(i, spec, x, spark);
+  // The value top left, its line's middle 28 px down (8 + 40 / 2); the DOM subline sits under it;
+  // the sparkline spans the tile under the head. Tabular figures: a counting number keeps its width.
+  ctx.font = STAT_FONT;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  const valueY = Math.min(
+    space['2'] + Math.ceil(font.size.display * font.lineHeight.tight) / 2,
+    i.cssH / 2,
+  );
+  let at = space['3'];
+  if (isNonOk(x.state) && x.state !== null) {
+    const glyph = StateEncoding[x.state].glyph;
+    ctx.fillStyle = i.colours.stateText[x.state];
+    ctx.fillText(glyph, at, valueY);
+    at += ctx.measureText(glyph).width + space['1'];
+  }
+  ctx.fillStyle = c.text;
+  const main = mode === 'name' ? x.name : formatValue(drawn, spec.unit);
+  if (mode === 'name')
+    ctx.fillText(fitText(ctx, main, i.cssW - at - space['3']) ?? main, at, valueY);
+  else fillTabular(ctx, main, at, valueY);
+  // Right of the value: the name (value and name) over the delta, in `text-muted`.
+  const end =
+    at + (mode === 'name' ? ctx.measureText(main).width : tabularWidth(ctx, main)) + space['3'];
+  const room = i.cssW - end - space['3'];
+  const d = x.baseline === null ? null : statDelta(x.value, x.baseline, baselineOf(data)).text;
+  const name = mode === 'valueAndName' && x.name !== '' ? x.name : null;
+  if (room > 0 && (name !== null || d !== null)) {
+    const both = name !== null && d !== null;
+    if (name !== null) fillSmall(ctx, i, name, end, both ? valueY - LINE_H / 2 : valueY, room);
+    if (d !== null) fillSmall(ctx, i, d, end, both ? valueY + LINE_H / 2 : valueY, room);
+  }
+  const range = sparkOn
+    ? drawSparkline(
+        ctx,
+        i.window,
+        spark,
+        { x: 0, y: STAT_HEAD, width: i.cssW, height: i.cssH - STAT_HEAD },
+        c.line,
+        i.stat?.spark ?? spec.valueRange ?? null,
+      )
+    : null;
+  // T25-006: the tile's own key selected → a 2 px focus ring inside the tile.
+  if (x.key !== '' && matchedKeys(i.selection, [x.key]) !== null) {
+    drawFocusRing(ctx, i.colours, 0, 0, i.cssW, i.cssH);
+  }
+  const axis: ValueRange | null = spec.valueRange ?? range;
+  return {
+    summary: frameSummary(
+      'stat',
+      i.window,
+      plot,
+      1,
+      1,
+      { min: shown, max: shown, last: shown },
+      axis === null || !sparkOn
+        ? null
+        : { min: axis.min, max: axis.max, manual: spec.valueRange !== undefined },
+    ),
+    pick: null,
+    labelW: 0,
+    valueDomain: null,
+    bandHeld: false,
+    stat: { value: drawn, spark: range },
+  };
+}
+
+const baselineOf = (d: FrameData) => (d.kind === 'stats' ? d.coverage.baseline : null);
+
+/** One grid tile in `r` (see the module comment). */
+function drawTile(
+  i: LayerInput,
+  spec: StatSpec,
+  x: StatTile,
+  r: PlotRect,
+  n: number,
+  dim: boolean,
+  ring: boolean,
+  data: FrameData,
+): void {
+  const { ctx } = i;
+  if (r.width < 2 * PAD || r.height < 2 * PAD) return;
+  ctx.save();
+  if (dim) ctx.globalAlpha = i.colours.dimmed;
+  const bg =
+    (spec.colourMode ?? 'value') === 'background' && x.state !== null && i.plain !== true
+      ? withAlpha(i.colours.state[x.state], BACKGROUND_ALPHA)
+      : i.colours.chip;
+  roundRect(ctx, r, radius.xs);
+  ctx.fillStyle = bg;
+  ctx.fill();
+  ctx.save();
+  roundRect(ctx, r, radius.xs);
+  ctx.clip();
+  const mode = statTextMode(spec.textMode, n);
+  const room = r.width - 2 * PAD;
+  let y = r.y + PAD;
+  if (mode !== 'name') {
+    fillSmall(ctx, i, x.name, r.x + PAD, y + LINE_H / 2, room);
+    y += LINE_H;
+  }
+  const spark = sparkSeries(x);
+  const d = x.baseline === null ? null : statDelta(x.value, x.baseline, baselineOf(data)).text;
+  const below = d === null ? 0 : LINE_H;
+  // The value fills what is left, at most the display size; a sparkline needs MIN_SPARK_PX more.
+  const wantSpark =
+    spark !== null && spec.graphMode !== 'none' && finiteInWindow(spark, i.window) >= 1;
+  const free = r.y + r.height - PAD - y - below;
+  const sparkH =
+    wantSpark && free - MIN_VALUE_PX * 1.25 >= MIN_SPARK_PX
+      ? Math.max(MIN_SPARK_PX, free * 0.4)
+      : 0;
+  const main = mode === 'name' ? x.name : formatValue(x.value, spec.unit);
+  const glyph = isNonOk(x.state) && x.state !== null ? StateEncoding[x.state].glyph : null;
+  let px = Math.min(font.size.display, Math.floor((free - sparkH) / font.lineHeight.tight));
+  ctx.font = valueFont(font.size.display);
+  const at32 = ctx.measureText(glyph === null ? main : `${glyph} ${main}`).width;
+  if (at32 > 0) px = Math.min(px, Math.floor((font.size.display * room) / at32));
+  px = Math.max(MIN_VALUE_PX, px);
+  const c = coloursOf(i, spec, x, spark);
+  if (free >= MIN_VALUE_PX) {
+    ctx.font = valueFont(px);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const vy = y + (px * font.lineHeight.tight) / 2;
+    let at = r.x + PAD;
+    if (glyph !== null && x.state !== null) {
+      ctx.fillStyle = i.colours.stateText[x.state];
+      ctx.fillText(glyph, at, vy);
+      at += ctx.measureText(`${glyph} `).width;
+    }
+    ctx.fillStyle = c.text;
+    const fitted = mode === 'name' ? (fitText(ctx, main, r.x + r.width - PAD - at) ?? main) : main;
+    if (mode === 'name') ctx.fillText(fitted, at, vy);
+    else fillTabular(ctx, fitted, at, vy);
+    y += px * font.lineHeight.tight;
+    if (d !== null) {
+      fillSmall(ctx, i, d, r.x + PAD, y + LINE_H / 2, room);
+      y += LINE_H;
+    }
+  }
+  if (sparkH > 0 && spark !== null) {
+    drawSparkline(
+      ctx,
+      i.window,
+      spark,
+      { x: r.x, y: r.y + r.height - sparkH, width: r.width, height: sparkH },
+      c.line,
+      spec.valueRange ?? null,
+    );
+  }
+  ctx.restore();
+  if (ring) drawFocusRing(ctx, i.colours, r.x, r.y, r.width, r.height);
+  ctx.restore();
+}
+
+/** The stat layer: one tile, or the grid of a `stats` frame of several. */
+export function drawStat(i: LayerInput): LayerModel {
+  const spec: StatSpec =
+    i.spec.kind === 'stat' ? i.spec : { kind: 'stat', title: '', unit: i.spec.unit };
+  const tiles = tilesOf(i.data);
+  const first = tiles[0];
+  if (tiles.length <= 1 || first === undefined) return drawOne(i, spec, first ?? NO_TILE, i.data);
+  const rects = statGrid(tiles.length, i.cssW, i.cssH, spec.orientation);
+  const matched = matchedKeys(
+    i.selection,
+    tiles.map((x) => x.key),
+  );
+  tiles.forEach((x, k) => {
+    const r = rects[k];
+    if (r === undefined) return;
+    const hit = matched?.has(x.key) === true;
+    drawTile(i, spec, x, r, tiles.length, matched !== null && !hit, hit, i.data);
+  });
+  const finite = tiles.map((x) => x.value).filter((v) => Number.isFinite(v));
+  const cov = i.data.kind === 'stats' ? i.data.coverage : null;
+  const summary = frameSummary(
+    'stat',
+    i.window,
+    layoutPlot('stat', i.cssW, i.cssH, 0),
+    cov?.total ?? tiles.length,
+    cov?.drawn ?? tiles.length,
+    {
+      min: finite.length === 0 ? null : Math.min(...finite),
+      max: finite.length === 0 ? null : Math.max(...finite),
+      last: first.value,
+    },
+    spec.valueRange === undefined
+      ? null
+      : { min: spec.valueRange.min, max: spec.valueRange.max, manual: true },
+  );
+  return {
+    summary: cov === null ? summary : { ...summary, coverage: cov },
+    pick: null,
+    labelW: 0,
+    valueDomain: null,
+    bandHeld: false,
+  };
+}

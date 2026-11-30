@@ -174,7 +174,11 @@ const texts = (h: Harness): string[] =>
 
 describe('unit:stat-defaults (frame)', () => {
   const ts = Array.from({ length: 30 }, (_, i) => i * MIN);
-  const s = seriesFrame(KEY, ts, ts.map((_, i) => (i % 5) + 1));
+  const s = seriesFrame(
+    KEY,
+    ts,
+    ts.map((_, i) => (i % 5) + 1),
+  );
   const w = { fromMs: 0, toMs: 29 * MIN };
 
   it('one stateless tile draws exactly what its series draws (today’s stat-sparkline)', () => {
@@ -186,7 +190,10 @@ describe('unit:stat-defaults (frame)', () => {
   it('reports its sparkline axis, manual when the spec fixes it', () => {
     const auto = show(stats([tile(s)]), w, 300, 160);
     expect(auto.a11y.at(-1)?.valueAxis).toEqual({ min: 1, max: 5, manual: false });
-    const fixed = show(stats([tile(s)]), w, 300, 160, { ...SPEC, valueRange: { min: 0, max: 200 } });
+    const fixed = show(stats([tile(s)]), w, 300, 160, {
+      ...SPEC,
+      valueRange: { min: 0, max: 200 },
+    });
     expect(fixed.a11y.at(-1)?.valueAxis).toEqual({ min: 0, max: 200, manual: true });
   });
 });

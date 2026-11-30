@@ -228,7 +228,7 @@ function visOf(target: InspectorTarget): VisKind | 'auto' {
     case 'logLine':
       return 'auto';
     case 'mark':
-      return 'barchart';
+      return target.target.kind;
     case 'geo':
       return 'auto';
   }
