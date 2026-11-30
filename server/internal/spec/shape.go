@@ -107,6 +107,13 @@ var (
 		{"rowLabels", false, valueType{kind: kArray, elem: &tString}}, {"level", false, tString},
 		// Board spec v14 (#292): a stat's query type.
 		{"queryType", false, tString},
+		// Board spec v16 (#370): a Logs panel's minimap and Prettify JSON.
+		{"minimap", false, tBool}, {"prettify", false, tBool},
+		// Board spec v17 (#372): a Logs panel's dedupe.
+		{"dedupe", false, tString},
+		// Board spec v18 (#170, T21 §5): a state timeline's mappings and display.
+		{"mappings", false, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: mappingShape}}},
+		{"showValues", false, tString}, {"rowHeight", false, tNumber}, {"perPage", false, tNumber},
 		// The table version (#414, T22 §4.7.8): the table's rows, reducers, join labels, columns,
 		// filters, footer scope and frozen columns, and the bar gauge's track. A table's sort is the
 		// array tableSortShape (optionShape), every other kind's a string.
@@ -130,6 +137,14 @@ var (
 		{"from", false, tNumber}, {"to", false, tNumber}, {"expr", false, tString}}
 	tableSortShape = []field{{"field", true, tString}, {"dir", true, tString}}
 	tableSort      = field{"sort", false, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: tableSortShape}}}
+	// A state timeline value mapping (board spec v18; the client's MAPPING_SHAPE): which match
+	// members a kind takes and the colour's members per role are the rules pass's.
+	mappingShape = []field{
+		{"match", true, valueType{kind: kObject, shape: []field{{"kind", true, tString},
+			{"value", false, tNumber}, {"from", false, tNumber}, {"to", false, tNumber}}}},
+		{"text", true, tString},
+		{"colour", true, valueType{kind: kObject, shape: []field{{"role", true, tString},
+			{"state", false, tString}, {"index", false, tNumber}}}}}
 	// The geomap's object keys (board spec v7, T24 §5.15; the client's OPTION_OBJECT_MEMBERS):
 	// typed members, required or optional; which members a location mode allows is the rules pass's.
 	locationShape = []field{{"mode", true, tString}, {"lat", false, tString}, {"lon", false, tString},
@@ -139,20 +154,21 @@ var (
 	zoneShape      = []field{{"tz", true, tString}, {"label", true, tString}}
 	countdownShape = []field{{"to", true, tString}, {"label", true, tString}, {"after", true, tString}}
 	optionKinds    = map[string][]string{
-		"auto":      {"reducer", "parts"},
-		"line":      {},
-		"bars":      {},
-		"heatmap":   {},
-		"stat":      {"reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "colourMode", "textMode", "graphMode", "queryType"},
-		"logs":      {"wrap", "order", "rowLabels", "level"},
-		"barchart":  {"reducer", "baselineOffset", "categoryBy", "sort", "orientation", "valueLabels", "min", "max"},
-		"pie":       {"reducer", "categoryBy", "sort", "donut", "labels", "parts"},
-		"text":      {"mode", "content", "language"},
-		"clock":     {"zones", "hourCycle", "seconds", "date", "countdown"},
-		"boardList": {"sort", "mode", "query", "tag", "limit"},
-		"geomap":    {"reducer", "labels", "location", "size", "colour", "groupBy", "symbol", "cluster", "wheelZoom", "view"},
-		"table":     {"sort", "labels", "groupBy", "rows", "reducers", "joinBy", "columns", "filters", "footerScope", "frozen"},
-		"bargauge":  {"reducer", "categoryBy", "sort", "orientation", "min", "max", "mode", "track"},
+		"auto":          {"reducer", "parts"},
+		"line":          {},
+		"bars":          {},
+		"heatmap":       {},
+		"stat":          {"reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "colourMode", "textMode", "graphMode", "queryType"},
+		"logs":          {"wrap", "order", "rowLabels", "level", "minimap", "prettify", "dedupe"},
+		"barchart":      {"reducer", "baselineOffset", "categoryBy", "sort", "orientation", "valueLabels", "min", "max"},
+		"pie":           {"reducer", "categoryBy", "sort", "donut", "labels", "parts"},
+		"text":          {"mode", "content", "language"},
+		"clock":         {"zones", "hourCycle", "seconds", "date", "countdown"},
+		"boardList":     {"sort", "mode", "query", "tag", "limit"},
+		"geomap":        {"reducer", "labels", "location", "size", "colour", "groupBy", "symbol", "cluster", "wheelZoom", "view"},
+		"stateTimeline": {"mappings", "showValues", "rowHeight", "perPage"},
+		"table":         {"sort", "labels", "groupBy", "rows", "reducers", "joinBy", "columns", "filters", "footerScope", "frozen"},
+		"bargauge":      {"reducer", "categoryBy", "sort", "orientation", "min", "max", "mode", "track"},
 	}
 	panelShape = []field{{"id", true, tString}, {"title", true, tString},
 		{"grid", true, valueType{kind: kObject, shape: gridShape}},

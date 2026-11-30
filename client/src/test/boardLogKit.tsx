@@ -134,9 +134,9 @@ export const planned = (q: string): LogqlPlannedQuery => ({
 /** A stream answer of `n` lines `p0r<i>`, with `cursor`. */
 export function lines(
   n: number,
-  o: { cursor?: string | null; truncated?: boolean; q?: string } = {},
+  o: { cursor?: string | null; truncated?: boolean; q?: string; line?: (i: number) => string } = {},
 ): Extract<LogsResult, { kind: 'streams' }> {
-  const r = streamsResult(logFrame(pageRows(0, n)), o.cursor ?? null, {
+  const r = streamsResult(logFrame(pageRows(0, n, o.line)), o.cursor ?? null, {
     truncated: o.truncated ?? false,
     fromMs: T12,
     toMs: T13,

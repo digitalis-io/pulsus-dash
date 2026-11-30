@@ -500,3 +500,149 @@ export function hasTree(s: Structured): boolean {
   const r = s.root;
   return r.kind === 'object' ? r.entries.length > 0 : r.kind === 'array' && r.items.length > 0;
 }
+
+const OPEN_OBJ = 0x7b;
+const CLOSE_OBJ = 0x7d;
+const OPEN_ARR = 0x5b;
+const CLOSE_ARR = 0x5d;
+const COMMA = 0x2c;
+const COLON = 0x3a;
+
+/** Printed lines counted at most (a printed line shows at most this many, T26-009). */
+export const PRETTY_MAX_LINES = 100;
+
+/**
+ * T26-009 (the accept pass's count, `LogBuffer.prettyLinesAt`): `min(100, 1 + c + 2k)` for a JSON
+ * candidate — after ASCII white space, `{` or `[`, at most `JSON_MAX_UNITS` units — where `c` is
+ * the commas and `k` the non-empty containers outside strings; 0 for any other line. For valid
+ * JSON it is the line count of `prettyJson`. One pass, no allocation.
+ */
+export function prettyLineCount(line: string): number {
+  const n = line.length;
+  if (n > JSON_MAX_UNITS) return 0;
+  let i = 0;
+  while (i < n && isWs(line.charCodeAt(i))) i += 1;
+  const first = line.charCodeAt(i);
+  if (first !== OPEN_OBJ && first !== OPEN_ARR) return 0;
+  let commas = 0;
+  let containers = 0;
+  let inString = false;
+  let escaped = false;
+  let pending = false;
+  for (; i < n; i += 1) {
+    const c = line.charCodeAt(i);
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (c === BACKSLASH) escaped = true;
+      else if (c === QUOTE) inString = false;
+      continue;
+    }
+    if (isWs(c)) continue;
+    if (pending) {
+      pending = false;
+      if (c !== CLOSE_OBJ && c !== CLOSE_ARR) containers += 1;
+    }
+    if (c === QUOTE) inString = true;
+    else if (c === COMMA) commas += 1;
+    else if (c === OPEN_OBJ || c === OPEN_ARR) pending = true;
+  }
+  return Math.min(PRETTY_MAX_LINES, 1 + commas + 2 * containers);
+}
+
+const BREAKS: string[] = [];
+/** A line break and two spaces per depth (made once per depth). */
+function breakAt(depth: number): string {
+  let b = BREAKS[depth];
+  if (b === undefined) {
+    b = `\n${'  '.repeat(depth)}`;
+    BREAKS[depth] = b;
+  }
+  return b;
+}
+
+/** The printed text of a line known to be valid JSON: tokens as written, white space replaced. */
+function printJson(line: string): string {
+  const n = line.length;
+  let out = '';
+  let depth = 0;
+  let i = 0;
+  while (i < n) {
+    const c = line.charCodeAt(i);
+    if (isWs(c)) {
+      i += 1;
+    } else if (c === QUOTE) {
+      let j = i + 1;
+      while (j < n) {
+        const d = line.charCodeAt(j);
+        if (d === BACKSLASH) j += 2;
+        else if (d === QUOTE) break;
+        else j += 1;
+      }
+      out += line.slice(i, j + 1);
+      i = j + 1;
+    } else if (c === OPEN_OBJ || c === OPEN_ARR) {
+      let k = i + 1;
+      while (k < n && isWs(line.charCodeAt(k))) k += 1;
+      const close = c === OPEN_OBJ ? CLOSE_OBJ : CLOSE_ARR;
+      if (line.charCodeAt(k) === close) {
+        out += c === OPEN_OBJ ? '{}' : '[]';
+        i = k + 1;
+      } else {
+        depth += 1;
+        out += c === OPEN_OBJ ? '{' : '[';
+        out += breakAt(depth);
+        i += 1;
+      }
+    } else if (c === CLOSE_OBJ || c === CLOSE_ARR) {
+      depth -= 1;
+      out += breakAt(depth);
+      out += c === CLOSE_OBJ ? '}' : ']';
+      i += 1;
+    } else if (c === COMMA) {
+      out += ',';
+      out += breakAt(depth);
+      i += 1;
+    } else if (c === COLON) {
+      out += ': ';
+      i += 1;
+    } else {
+      // A number or a literal, as written.
+      let j = i + 1;
+      while (j < n) {
+        const d = line.charCodeAt(j);
+        if (isWs(d) || d === COMMA || d === CLOSE_OBJ || d === CLOSE_ARR || d === COLON) break;
+        j += 1;
+      }
+      out += line.slice(i, j);
+      i = j;
+    }
+  }
+  return out;
+}
+
+/**
+ * T26-009: a JSON line with only the white space between its tokens changed — a line break after
+ * `{`, `[` and `,`, two spaces of indent per depth, `": "` after a key, `{}` and `[]` for empty
+ * containers. Null unless `structure(line).kind === 'json'`.
+ */
+export function prettyJson(line: string): string | null {
+  return structure(line).kind === 'json' ? printJson(line) : null;
+}
+
+/** The printed text per structured result: kept as long as the per-pager cache keeps it. */
+const printed = new WeakMap<Structured, string>();
+
+/**
+ * `prettyJson` for the row at `ord` of `pager`, over the cached structured result (`structOf`), so
+ * a mounted row is read and printed once.
+ */
+export function prettyOf(pager: object, ord: number, line: string): string | null {
+  const s = structOf(pager, ord, line);
+  if (s.kind !== 'json') return null;
+  let text = printed.get(s);
+  if (text === undefined) {
+    text = printJson(line);
+    printed.set(s, text);
+  }
+  return text;
+}

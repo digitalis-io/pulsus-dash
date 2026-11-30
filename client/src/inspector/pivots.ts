@@ -40,7 +40,7 @@ function identity(t: InspectorTarget): BoardFilter[] {
         ? t.target.kind === 'marker'
           ? (t.target.rows[0]?.labels ?? {})
           : {}
-        : t.type === 'tableRow'
+        : t.type === 'tableRow' || t.type === 'stateRun'
           ? t.target.labels
           : t.labels;
   const service = labels['service_name'];
@@ -97,6 +97,8 @@ export function pivotInstant(t: InspectorTarget): number | null {
       return t.tMs;
     case 'bucket':
       return t.tMs;
+    case 'stateRun':
+      return t.target.atMs;
     case 'mark':
     case 'geo':
       // A bar is reduced over the window, a map shows one: the pivot keeps the origin window.
@@ -110,6 +112,10 @@ export function pivotInstant(t: InspectorTarget): number | null {
 /** The pivot window (T25 §4.3): ±1 min about the pivot instant; the origin window without one. */
 export function pivotWindow(t: InspectorTarget, w: TimeWindow): TimeWindow {
   if (t.type === 'bucket') return { fromMs: t.tMs - MINUTE, toMs: t.toMs + MINUTE };
+  // A state run: its interval, ±1 min (T21-009).
+  if (t.type === 'stateRun') {
+    return { fromMs: t.target.run.fromMs - MINUTE, toMs: t.target.run.toMs + MINUTE };
+  }
   const at = pivotInstant(t);
   return at === null ? w : { fromMs: at - MINUTE, toMs: at + MINUTE };
 }

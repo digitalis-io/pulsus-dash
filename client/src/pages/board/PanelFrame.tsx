@@ -55,6 +55,7 @@ import { primaryQuery, type RunTexts } from '../../boards/panelQueries';
 import { useInViewport } from '../../boards/visibility';
 import { GaugePanel } from './GaugePanel';
 import { CategoryChart } from '../../charts/CategoryChart';
+import { StateTimelineChart } from '../../charts/StateTimelineChart';
 import { ChartFrame, type ChartFrameProps, type FrameSize } from '../../charts/ChartFrame';
 import type { SeriesTableProps } from '../../charts/SeriesTable';
 import { SeriesTable } from '../../charts/SeriesTable';
@@ -267,12 +268,14 @@ const PanelChart = memo(function PanelChart({
   sizeMemo,
   inspect,
   selectPanelId,
+  query,
 }: {
   title: string;
   view: FrameView;
   sizeMemo: SizeMemo | undefined;
   inspect: PanelInspect | undefined;
   selectPanelId: string | undefined;
+  query: string;
 }) {
   const [isolatedKey, setIsolatedKey] = useState<string | null>(null);
   const [sort, setSort] = useState<SortState | null>(null);
@@ -336,6 +339,26 @@ const PanelChart = memo(function PanelChart({
     />
   );
   if (view.vis === 'heatmap') return chart;
+  // A state timeline (#170): its own legend, pager and meter under the chart, and its table.
+  if (spec.kind === 'stateTimeline') {
+    return (
+      <StateTimelineChart
+        fill
+        spec={spec}
+        data={frame.data}
+        completeness={view.result.completeness}
+        query={query}
+        pending={<p className={cx(styles['message'])}>{t('panel.loading')}</p>}
+        sizeMemo={memo}
+        events={markers}
+        fetching={view.fetching === true}
+        legendFormat={view.legendFormat}
+        {...(selectPanelId === undefined ? {} : { panelId: selectPanelId })}
+        {...(inspect?.onInspect === undefined ? {} : { onInspect: inspect.onInspect })}
+        {...(inspect?.onEmptyClick === undefined ? {} : { onEmptyClick: inspect.onEmptyClick })}
+      />
+    );
+  }
   if (view.vis === 'stat') {
     return <StatStack t={view.thresholds} view={view} chart={chart} cellRef={cellRef} />;
   }
@@ -476,6 +499,7 @@ export function PanelBody({
   category,
   geo,
   table,
+  query,
 }: {
   /** A category view's state and actions; absent: all off, no pick. */
   category?: PanelCategory;
@@ -494,6 +518,8 @@ export function PanelBody({
   inspect?: PanelInspect;
   /** The legend table's Select toggles select for this panel (T25-016). */
   selectPanelId?: string;
+  /** The panel's expanded query: a state timeline's key memory context (T21-008 (b)). */
+  query?: string;
 }) {
   switch (view.kind) {
     case 'stream': {
@@ -511,6 +537,10 @@ export function PanelBody({
             onWrapChange={s.setWrap}
             minimap={s.minimap}
             onMinimapChange={s.setMinimap}
+            prettify={s.prettify}
+            onPrettifyChange={s.setPrettify}
+            dedupe={s.dedupe}
+            onDedupeChange={s.setDedupe}
             onDirectionChange={s.setDirection}
             onRerun={s.rerun}
             prefetchRows={PANEL_PREFETCH_ROWS}
@@ -527,6 +557,7 @@ export function PanelBody({
           sizeMemo={sizeMemo}
           inspect={inspect}
           selectPanelId={selectPanelId}
+          query={query ?? ''}
         />
       );
     case 'category':
@@ -1134,6 +1165,7 @@ const DataPanelFrame = forwardRef<
           category={bodyCategory}
           geo={geo}
           table={tableBody}
+          {...(expanded === null ? {} : { query: expanded })}
         />
       </div>
       <PanelFullScreen

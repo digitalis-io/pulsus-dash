@@ -479,7 +479,7 @@ The builders `byVersion`, `many`, `threeKeys` and the `barchart-dupes` series ar
 ## Stat tiles (#282 Part 2a)
 
 A stat panel (Canvas 2D only: stat never routes to the WASM engine, `engine/route.ts`) is drawn by
-`drawStat` (`engine/canvas2d/draw.ts`) under a DOM header and subline
+`drawStat` (`engine/canvas2d/draw.ts`, its sparkline in `sparkline.ts`) under a DOM header and subline
 ([ADR-0022](../../designs/adr/0022-chart-thresholds-and-stat-sparkline.md), T02 as amended):
 
 ```
@@ -503,12 +503,25 @@ A stat panel (Canvas 2D only: stat never routes to the WASM engine, `engine/rout
 - **The sparkline.** When the first series has at least one finite point in the window and the
   frame is at least 104 px tall: the rect `{x: 0, y: 72, width, height − 72}`; x spans the whole
   width; the points' max is at `y + chart-line`, the min at `y + 0.75 × height`, equal values at
-  the middle of that band. The line joins the finite points across absent ones (ADR-0022 §4).
-- **The area.** Under the line: the line's path from the first to the last finite point in the
-  window, closed straight down to the rect's bottom at the last point's x and back at the first
-  point's (never to the window's corners), filled with a vertical gradient from
+  the middle of that band. The line joins the finite points across absent ones (ADR-0022 §4), and
+  runs on to the nearest finite point past each end of the window, clipped to the rect, so a point
+  gliding in on a refresh enters along its segment ([The range morph › The refresh
+  follow](range-morph.md#the-refresh-follow)).
+- **The area.** Under the line: the line's path from its first to its last point (the points past
+  the window's ends included, clipped), closed straight down to the rect's bottom at the last
+  point's x and back at the first point's (never to the window's corners), filled with a vertical
+  gradient from
   `withAlpha(colour, opacity.area)` (0.28) at the rect's top to `withAlpha(colour, 0)` at its
-  bottom; then the line is stroked (`chart-line`, round joins). One point is a dot, with no area.
+  bottom; then the line is stroked (`chart-line`, round joins). One point in the window is a dot,
+  with no area.
+- **The number.** Drawn with tabular figures (`engine/canvas2d/tabular.ts` `fillTabular`): a 2D
+  context has no `font-variant-numeric`, so each digit is drawn centred in a cell as wide as the
+  widest digit of `STAT_FONT`, and the other characters (sign, separator, unit) at their own width.
+  A number that counts on a refresh keeps its width.
+- **On a refresh** ([The range morph › The refresh follow](range-morph.md#the-refresh-follow)): the
+  number counts from the one on screen to the new one, the sparkline glides with the window and its
+  value range eases, all over `motion.range-follow` on `easing-out`; the threshold text's colour and
+  the tag's colours crossfade over the same token (`Board.module.css`, 0 ms under reduced motion).
   `withAlpha('#RRGGBB', a)` (`engine/canvas2d/palette.ts`) appends the alpha byte, clamped to
   0..1 and rounded.
 - **The tag.** Whenever `panelHealth(view)` is not null (a stat with thresholds: ok, watch,

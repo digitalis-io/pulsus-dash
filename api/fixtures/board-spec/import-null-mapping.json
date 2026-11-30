@@ -1,0 +1,6 @@
+{
+  "note": "T21-011, F7: a standard-panel special mapping of null to 'offline' in green, as #158's import reads it, and the state timeline mapping it is stored as, with the import report note.",
+  "standard": { "type": "special", "options": { "match": "null", "result": { "text": "offline", "color": "green" } } },
+  "imported": { "match": { "kind": "nan" }, "text": "offline", "colour": { "role": "state", "state": "unknown" } },
+  "reportNote": "no-data colour kept as Unknown"
+}
