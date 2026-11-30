@@ -71,6 +71,9 @@ pub struct View3d {
     /// The scene the 3D view stands in (owner decision 2026-11-30): its backdrop, the lines' glow,
     /// the floor and the labels.
     pub scene: Scene3d,
+    /// The hovered lane and how far its emphasis has come in (0..1; owner decision 2026-11-30):
+    /// brighter in its own hue, thicker, a stronger glow, the other lanes dimmed. None: no hover.
+    pub hover: Option<(u32, f32)>,
 }
 
 /// How the lines' halo blends (owner decision 2026-11-30): added on the dark scene, so it glows;
@@ -144,6 +147,7 @@ impl Default for View3d {
                 dash_tokens::ColourRole::WaterfallSelected,
             ),
             scene: Scene3d::of(dash_tokens::Theme::Dark, true),
+            hover: None,
         }
     }
 }
@@ -167,6 +171,10 @@ pub struct LineDepth {
     /// The waterfall's front lane (owner direction, #69 Part 1; VIZ-085): drawn bright at full
     /// width; the other lanes thin and lower-contrast. u32::MAX: none (2D, a single series).
     pub front_lane: u32,
+    /// The front lane is the user's click-selection (owner decision 2026-11-30): only then is it
+    /// drawn as selected (the selected colour, thicker); with nothing selected every lane takes
+    /// the look's palette and only the hover emphasises one.
+    pub selected: bool,
     /// The front's move (dash-scene `lane_position`): from the order with series `.0` in front to
     /// the one with series `.1`, `.2` of the way; `.2` = 1 when none runs.
     pub front_move: (u32, u32, f32),
@@ -195,6 +203,7 @@ impl Default for LineDepth {
             alpha: 1.0,
             angular: false,
             front_lane: u32::MAX,
+            selected: false,
             front_move: (0, 0, 1.0),
             compare_lane: u32::MAX,
         }
