@@ -73,13 +73,13 @@ test.describe('e2e:workspace-3d (engine)', () => {
 test.describe('e2e:workspace-3d board header (engine)', () => {
   // eslint-disable-next-line no-empty-pattern -- Playwright needs the fixtures pattern.
   test.beforeEach(({}, info) => {
-    test.skip(info.project.name !== 'lavapipe', 'the board default runs on lavapipe');
+    test.skip(info.project.name !== 'lavapipe', 'one engine leg (lavapipe)');
   });
 
   test('e2e:workspace-3d: the panel header tool opens it; Esc returns focus to the tool', async ({
     page,
-  }) => {
-    await open(page, '/t/demo/board/b-1');
+  }, info) => {
+    await open(page, `/t/demo/board/b-1?refresh=off${tierOf(info).query}`);
     const panel = page.locator('[data-panel-id="p-1"]');
     const frame = panel.locator('[data-chart-frame]');
     await expect(frame).toHaveAttribute('data-frame-ready', 'true', { timeout: 20_000 });
