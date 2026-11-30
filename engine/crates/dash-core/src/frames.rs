@@ -265,8 +265,8 @@ impl Frame {
     }
 }
 
-/// `data` as drawn under `spec`'s style (stacked, negated): `cache` when it is of this data, stack
-/// and transform, else built with a fresh local chunk id (and cached); None when the spec draws
+/// `data` as drawn under `spec`'s style (stacked, negated, its missing data handled): `cache` when
+/// it is of this data, stack and transforms, else built with a fresh local chunk id (and cached); None when the spec draws
 /// the data's own values.
 fn stack_cached(
     cache: &mut Option<Arc<Stacked>>,
@@ -280,9 +280,7 @@ fn stack_cached(
     if !dash_scene::style::transforms_values(&spec.style) {
         return None;
     }
-    if let Some(c) = cache.as_ref().filter(|c| {
-        c.source == data.id && c.style == spec.style.stack && c.negate == spec.style.negate_y
-    }) {
+    if let Some(c) = cache.as_ref().filter(|c| c.built_for(data.id, &spec.style)) {
         return Some(c.clone());
     }
     let shown = data.series.len().min(spec.max_series as usize);

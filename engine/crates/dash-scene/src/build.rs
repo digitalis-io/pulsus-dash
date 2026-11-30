@@ -24,8 +24,8 @@ use crate::reveal::{Phase, head_shapes, phase};
 use crate::selection::{emphasis, matched, selection_band};
 use crate::spec::VisSpec;
 use crate::style::{
-    Fill, FillPaint, Gradient, Stacked, band_polygons, fill_paint, paint_triangles, scheme_pieces,
-    stack_chunk,
+    Fill, FillPaint, Gradient, Stacked, band_polygons_in, fill_paint, paint_triangles,
+    scheme_pieces, stack_chunk,
 };
 use crate::summary::{FrameSummary, ValueAxisSummary};
 use crate::{Size64, Viewport};
@@ -491,6 +491,32 @@ const STACK_ID_BIT: u64 = 1 << 62;
 const PERCENT_ID_BIT: u64 = 1 << 61;
 /// Bit 60: the negative-Y transform (#406).
 const NEGATE_ID_BIT: u64 = 1 << 60;
+/// Bit 59: the missing-data handling (#407), with bits 40 to 58 from its settings.
+const MISSING_ID_BIT: u64 = 1 << 59;
+
+/// The id bits of `style`'s missing-data handling (T27-002): none for gaps alone; else bit 59 and
+/// 19 bits of an FNV-1a hash of the mode, the connect span and the break-above, so two settings
+/// never share a renderer cache entry in practice.
+fn missing_id_bits(style: &crate::style::LineStyle) -> u64 {
+    use crate::interpolation::{Nulls, gap_above_of, transforms_missing};
+    if !transforms_missing(style) {
+        return 0;
+    }
+    let (mode, below) = match style.nulls {
+        Nulls::Gap => (0u64, f64::NAN),
+        Nulls::Zero => (1, f64::NAN),
+        Nulls::Connect { below_ms } => (2, below_ms.unwrap_or(f64::INFINITY)),
+    };
+    let gap = gap_above_of(style).unwrap_or(f64::NAN);
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for w in [mode, below.to_bits(), gap.to_bits()] {
+        for byte in w.to_le_bytes() {
+            h ^= u64::from(byte);
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    MISSING_ID_BIT | ((h & 0x7_ffff) << 40)
+}
 
 /// `source` stacked under `spec`'s style: `cached` when it is of this data and stack, else built
 /// afresh; None when the style does not stack.
@@ -503,9 +529,7 @@ fn stacked_of(
         return None;
     }
     let st = spec.style.stack.as_ref();
-    if let Some(c) = cached.filter(|c| {
-        c.source == source.id && c.style.as_ref() == st && c.negate == spec.style.negate_y
-    }) {
+    if let Some(c) = cached.filter(|c| c.built_for(source.id, &spec.style)) {
         return Some(c.clone());
     }
     let bits = STACK_ID_BIT
@@ -518,7 +542,8 @@ fn stacked_of(
             NEGATE_ID_BIT
         } else {
             0
-        };
+        }
+        | missing_id_bits(&spec.style);
     let shown = source
         .series
         .len()
@@ -559,13 +584,14 @@ fn fill_item(
         let base = stacked
             .and_then(|st| st.bases.get(s))
             .and_then(|b| b.as_deref());
-        let polys = band_polygons(
+        let polys = band_polygons_in(
             &ts,
             chunk.series_values(s),
             base,
             c.window,
             c.plot,
             c.domain,
+            c.spec.style.interpolation,
         );
         if polys.is_empty() {
             continue;
