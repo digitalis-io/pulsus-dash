@@ -77,3 +77,75 @@ test('e2e:engine-boot-slow: a render worker slower than the boot timeout still b
     expect(log).toEqual([`pulsus engine: ready on ${tier.engine}`]);
   });
 });
+
+/**
+ * Prepends `stub` to the render worker's script (the worker's `navigator.gpu` is the one the engine
+ * uses; an init script reaches only the page).
+ */
+async function stubWorkerGpu(page: Page, stub: string): Promise<void> {
+  await page.route(/\/assets\/dash-engine-(?:mt|st)-render[^/]*\.js$/, async (r) => {
+    const res = await r.fetch();
+    await r.fulfill({ response: res, body: `${stub}\n${await res.text()}` });
+  });
+}
+
+/** `requestDevice` rejects, as a driver that refuses the device would. */
+const DEVICE_REJECTS = `GPUAdapter.prototype.requestDevice = function () {
+  return Promise.reject(new DOMException('stubbed: device refused', 'OperationError'));
+};`;
+
+/**
+ * An adapter below the WebGPU defaults: its limits read lower, and a device that asks above them is
+ * refused, as such an adapter would.
+ */
+const LOW_ADAPTER = `(() => {
+  const LOW = { maxTextureDimension2D: 4096, maxStorageBuffersPerShaderStage: 4, maxColorAttachments: 4, maxTextureArrayLayers: 128 };
+  const real = Object.getOwnPropertyDescriptor(GPUAdapter.prototype, 'limits').get;
+  const low = (a) => {
+    const r = real.call(a);
+    const o = {};
+    for (const k in r) o[k] = k in LOW ? Math.min(LOW[k], r[k]) : r[k];
+    return o;
+  };
+  Object.defineProperty(GPUAdapter.prototype, 'limits', { get() { return low(this); } });
+  const request = GPUAdapter.prototype.requestDevice;
+  GPUAdapter.prototype.requestDevice = function (d) {
+    const l = low(this);
+    for (const [k, v] of Object.entries((d && d.requiredLimits) || {})) {
+      if (k in LOW && v > l[k]) return Promise.reject(new DOMException('stubbed: ' + k + ' above the adapter', 'OperationError'));
+    }
+    return request.call(this, d);
+  };
+})();`;
+
+test.describe('e2e:engine-boot-slow WebGPU failures (swiftshader)', () => {
+  // eslint-disable-next-line no-empty-pattern -- Playwright needs the fixtures pattern.
+  test.beforeEach(({}, info) => {
+    test.skip(info.project.name !== 'swiftshader', 'the WebGPU project only');
+  });
+
+  test('e2e:engine-boot-slow: requestDevice rejecting lands on WebGL2, logged, no notice', async ({
+    page,
+  }, info) => {
+    await leg(info, async () => {
+      const log = bootLog(page);
+      await stubWorkerGpu(page, DEVICE_REJECTS);
+      await open(page, `${SET_3D}&engine=wasm`);
+      const t2 = { ...tierOf(info), engine: 'wasm-webgl2' as const };
+      await endsOnEngine(page, 'line-multi', t2, 30_000);
+      expect(log).toEqual(['pulsus engine: ready on wasm-webgl2']);
+    });
+  });
+
+  test('e2e:engine-boot-slow: an adapter below the WebGPU defaults still gets a WebGPU device', async ({
+    page,
+  }, info) => {
+    await leg(info, async () => {
+      const log = bootLog(page);
+      await stubWorkerGpu(page, LOW_ADAPTER);
+      await open(page, `${SET_3D}&engine=wasm`);
+      await endsOnEngine(page, 'line-multi', tierOf(info), 30_000);
+      expect(log).toEqual(['pulsus engine: ready on wasm-webgpu']);
+    });
+  });
+});

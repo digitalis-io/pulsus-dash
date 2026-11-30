@@ -676,13 +676,31 @@ There are two overrides, and only `canvas2d` does anything: `?engine=canvas2d` o
 way, [Build, test and CI](../development/build-and-ci.md#end-to-end-tests)). The URL beats the
 build: `?engine=wasm` opts a page of a pinned build in.
 
-**A failed boot marks the session** (`markOnFailure` in `failFlag.ts`, plan #256 §4.2). When the
-engine does not boot (the integrity check refuses the wasm twice, a compile error, status 3 or 4,
-or no status in 10 s), its frames stay on Canvas 2D with no notice, as before, and the session is
-marked, so later pages take row 2 and make no engine request. The page's single `load()` promise
+**Every tier before Canvas 2D** (`bootChain.ts`). A boot that fails tries the next tier: the
+shared-memory engine (MT) on WebGPU, which falls to WebGL2 in the worker when WebGPU has no
+adapter or refuses the device; then MT forced to WebGL2 (a WebGPU start that threw or hung); then
+the single-thread engine (ST) on WebGL2, with the ST banner's `fallback` text. A page that cannot
+run MT (not cross-origin isolated, no `Atomics.waitAsync`, `?mode=st`) starts at ST. A build defect
+(`EngineAbsent`, `AtlasStale`) stops at once. The device asks for no features and for limits
+clamped to the adapter's (`dash_gpu::requested_limits`), so an adapter below a WebGPU default still
+gets a device. A WebGPU engine whose worker throws before its first `drawn` restarts once on
+WebGL2 instead of failing the session.
+
+**The boot timeout starts when the worker runs.** The render worker posts `loaded` as its script
+(with every import) starts; `BOOT_TIMEOUT_MS` (10 s) runs from there to its status. Fetching the
+worker's script is not timed by it, so a slow network (a tunnel, a dev server's unbundled module
+graph) is not a failed boot; the script has its own ceiling, `LOAD_TIMEOUT_MS` (60 s). A throw in
+the worker's boot reports status 4 with what threw, at once.
+
+**A failed boot marks the session** (`markOnFailure` in `failFlag.ts`, plan #256 §4.2). When no
+tier boots (the integrity check refuses the wasm twice, a compile error, status 3 or 4, a worker
+error, no status in 10 s of `loaded`, or no `loaded` in 60 s), its frames stay on Canvas 2D with
+no notice, as before, and the session is marked with the reason (`sessionStorage`
+`pulsus-dash.engine-failed-reason`), so later pages take row 2, make no engine request and show
+`boot-failed:<reason>`. The page's single `load()` promise
 marks at most once. A module without the engine (the unit tests' `absent.ts`: `compileEngine`
 throws `EngineAbsent`) is not marked, so building the engine takes effect at the next reload; the
-console still shows `pulsus engine unavailable: …`.
+console still shows `pulsus engine: failed: …`.
 
 **Labels on the engine** (#69 Part 1, ADR-0031). Engine line frames draw their own axis labels,
 tick text, and threshold and event labels, placed with the Canvas 2D rules
@@ -785,7 +803,24 @@ One routing frame per `ChartFrame`, bound on its first spec:
   boot settles; a frame disposed meanwhile creates nothing.
   A boot slower than `BOOT_WAIT_MS` (1 s; `BOOT_TIMEOUT_MS` covers only the worker's first status
   reply) does not keep the frame on Loading: it draws on Canvas 2D meanwhile and rebinds to the
-  engine when the boot completes.
+  engine when the boot completes. Every frame of an engine kind rebinds in the same task as the
+  boot's completion, however late it is.
+- **Why not the engine.** Each frame host (the canvas's parent, ChartFrame's host) carries
+  `data-engine-reason` while its frame is not on the engine, and none once it is:
+
+  | Value | Meaning |
+  |---|---|
+  | `boot-pending` | the engine is still booting; Canvas 2D meanwhile |
+  | `boot-failed:<reason>` | the boot failed on every tier (`<reason>` names each), or failed earlier in this session |
+  | `unsupported-kind` | the frame's kind is not in `ENGINE_KINDS` |
+  | `forced` | `?engine=canvas2d`, a `VITE_ENGINE=canvas2d` build, or a mode the engine does not serve (`?mode=mtr`, `static`) |
+  | `unsupported-browser` | no OffscreenCanvas or no GPU API |
+  | `failed:<reason>` | this frame or the engine failed after boot (`surface`, `readback`, `trap`, `engine`) |
+
+  The boot's outcome is logged once per page at info level in every build:
+  `pulsus engine: ready on wasm-webgpu|wasm-webgl2`, `pulsus engine: failed: <reason>`, or, on a
+  page that never starts the engine, `pulsus engine: off: <reason>`. Each tier that fails before
+  the next is tried logs `pulsus engine: <tier> failed: <reason>; trying <next>`.
 - **3D.** Each bind reports `view3d` (`available: true` on the engine, `false` on Canvas 2D) and
   replays the frame's view as a cut; see [the 3D view](engine-3d.md).
 - **Fallback.** A frame the engine cannot draw (`failed`: its surface, or three failed read-backs in
@@ -1356,11 +1391,12 @@ at 0, with a `chart-draw` measure (`detail: {kind: 'line', series, frame}`); see
 
 | Condition | Behaviour |
 |---|---|
-| No WebGPU adapter or device | WebGL2; neither: status 4, every frame on Canvas 2D |
+| No WebGPU adapter or device | WebGL2 in the same worker; neither: status 4, and the next tier (see "Every tier before Canvas 2D" above) |
+| The render worker throws on WebGPU before its first `drawn` | one restart on WebGL2; every engine frame moves to a fresh canvas, with the notice |
 | `failed` (surface, read-back) | that frame falls back |
 | Device lost (handled at once, also while the loop is idle: the worker wakes itself) | one new device on the same canvases; if it lands on another tier (WebGPU lost, only WebGL2 left), every engine frame moves to Canvas 2D with the notice (`failed{tier}`) and later frames use the new tier; a second loss within 60 s, or no device at all, is fatal |
 | The render worker throws after a `drawn`, the first time on the page | one restart: new render and pool workers from the same `Module`; every engine frame moves to a fresh transferred canvas, replayed, with the notice |
-| The engine does not boot (integrity refused twice, a compile error, status 3 or 4, or no status in 10 s) | every frame stays on Canvas 2D without a notice; the session flag is set (not for a build without the engine) |
+| No tier boots (integrity refused twice, a compile error, status 3 or 4, a worker error, no status in 10 s of the worker's `loaded`, or no `loaded` in 60 s) | every frame stays on Canvas 2D without a notice, `data-engine-reason="boot-failed:<reason>"`; the session flag is set with its reason (not for a build without the engine) |
 | A throw before any `drawn`, a second throw, a restart without status 1 or 2 in 10 s, or `fatal` | the session flag is set (`sessionStorage` `pulsus-dash.engine-failed`, and in memory for the page); every engine frame falls back; later frames and pages use Canvas 2D |
 | A data or spec error | the frame's data or spec is cleared; `console.error` once |
 
@@ -1372,9 +1408,11 @@ Without storage the flag lasts for the page only; a reload tries the engine agai
   WebGL2; `data-engine` on the canvas and the `<html>` attributes show what runs. On a build pinned
   with `VITE_ENGINE=canvas2d` (the e2e builds), `?engine=wasm` opts in.
 - After a failed boot the tab stays on Canvas 2D: clear `sessionStorage`
-  `pulsus-dash.engine-failed` (or open a new tab) to try the engine again.
-- The console: `pulsus engine unavailable: <reason>` (e.g. `engine_integrity_failed`),
-  `pulsus engine: frame <id> spec|data: <error>`.
+  `pulsus-dash.engine-failed` (or open a new tab) to try the engine again. A frame host's
+  `data-engine-reason` says why a frame is not on the engine.
+- The console: `pulsus engine: ready on <tier>`, `pulsus engine: failed: <reason>` (e.g.
+  `mt: engine status worker error: …`), `pulsus engine: off: <reason>`, `pulsus engine: <tier>
+  failed: <reason>; trying <next>`, `pulsus engine: frame <id> spec|data: <error>`.
 - The fault build (`VITE_ENGINE_FAULTS=1`, e2e only) takes `&fault=`: `surface` (the first line
   frame fails its surface), `trap` (the render worker throws after its first `drawn`, once),
   `trap2` (after every `drawn`), `gap` (ten samples of the first frame's first series become NaN),

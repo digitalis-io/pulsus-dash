@@ -76,6 +76,7 @@ describe('markOnFailure (plan #256 §3.2, §4.2)', () => {
   });
 
   it('keeps the failure’s reason for the session (`data-engine-reason`, the boot log)', async () => {
+    sessionStorage.clear();
     const f = await load();
     expect(f.sessionFailedReason()).toBeNull();
     await expect(

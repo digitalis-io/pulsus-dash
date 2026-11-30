@@ -190,7 +190,7 @@ describe('RoutingEngine (D-ROUTE)', () => {
   it('a failed load sends this and later frames to Canvas 2D without loading again', async () => {
     const load = vi.fn(() => Promise.reject(new Error('no engine')));
     const c2d = fakeEngine();
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
     const e = new RoutingEngine(load, c2d);
     const f1 = e.createFrame(document.createElement('canvas'), INIT);
     f1.setSpec(LINE_A);
@@ -204,8 +204,8 @@ describe('RoutingEngine (D-ROUTE)', () => {
     expect(c2d.frames).toHaveLength(2);
     expect(load).toHaveBeenCalledTimes(1);
     expect(transfers).toBe(0);
-    expect(warn).toHaveBeenCalled();
-    warn.mockRestore();
+    expect(info.mock.calls).toEqual([['pulsus engine: failed: no engine']]);
+    info.mockRestore();
   });
 
   it('a frame that leaves line while the engine boots binds Canvas 2D (review r1 #1)', async () => {

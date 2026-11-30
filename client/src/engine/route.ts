@@ -127,11 +127,16 @@ export interface RoutingOptions {
  */
 export const BOOT_WAIT_MS = 1_000;
 
+/** The `data-engine` value of a backend's frames. */
+const engineName = (b: WasmBackend): string => (b.tier === 't1' ? 'wasm-webgpu' : 'wasm-webgl2');
+
 export class RoutingEngine implements ChartEngine {
   private backend: Promise<WasmBackend | null> | null = null;
   private dead = false;
   /** The booted backend, once its boot resolved; null before and after a failed boot. */
   private booted: WasmBackend | null = null;
+  /** Why the boot failed (its error's message), once it did; null before and after a boot. */
+  private bootFailure: string | null = null;
   readonly kinds: ReadonlySet<VisKind>;
   readonly bootWaitMs: number;
 
@@ -145,17 +150,25 @@ export class RoutingEngine implements ChartEngine {
   }
 
   createFrame(canvas: HTMLCanvasElement, init: FrameInit): ChartFrame {
+    // The boot's outcome is logged once, at info, in every build.
     this.backend ??= this.load().then(
       (b) => {
         this.booted = b;
+        console.info(`pulsus engine: ready on ${engineName(b)}`);
         return b;
       },
       (e: unknown) => {
-        console.warn(`pulsus engine unavailable: ${e instanceof Error ? e.message : String(e)}`);
+        this.bootFailure = e instanceof Error ? e.message : String(e);
+        console.info(`pulsus engine: failed: ${this.bootFailure}`);
         return null;
       },
     );
     return new RoutingFrame(this, canvas, init);
+  }
+
+  /** Why the boot failed; null while it runs and after it booted. */
+  bootFailed(): string | null {
+    return this.bootFailure;
   }
 
   /** The backend now, when it has booted and is not dead (synchronous). */
@@ -208,6 +221,8 @@ class RoutingFrame implements ChartFrame {
   private observer: MutationObserver | null = null;
   /** The engine failed this frame (`failed`): it never goes back to the engine (plan §3.5). */
   private frameFailed = false;
+  /** The backend's reason when it failed this frame (`surface`, `readback`, `trap`). */
+  private failReason = '';
   /** While binding: the wait after which the frame draws on Canvas 2D until the boot completes. */
   private bootWait: ReturnType<typeof setTimeout> | null = null;
 
@@ -232,6 +247,12 @@ class RoutingFrame implements ChartFrame {
   }
 
   setSpec(spec: VisSpec): void {
+    this.route(spec);
+    this.refreshReason();
+  }
+
+  /** Binds or rebinds the frame for `spec` (the table at the head of this file). */
+  private route(spec: VisSpec): void {
     this.state.spec = spec;
     if (this.inner !== null && !this.on2d) {
       if (this.engineKind(spec)) {
@@ -282,6 +303,11 @@ class RoutingFrame implements ChartFrame {
 
   /** The boot settled (plan §3.5): bind a waiting frame, or rebind a Canvas 2D one. */
   private onBoot(b: WasmBackend | null): void {
+    this.settleBoot(b);
+    this.refreshReason();
+  }
+
+  private settleBoot(b: WasmBackend | null): void {
     this.stopBootWait();
     if (this.mode === 'disposed') return;
     if (b === null || this.engine.isDead()) {
@@ -375,6 +401,7 @@ class RoutingFrame implements ChartFrame {
 
   dispose(): void {
     this.stopBootWait();
+    this.original.parentElement?.removeAttribute('data-engine-reason');
     this.mode = 'disposed';
     this.unbind();
     this.observer?.disconnect();
@@ -422,6 +449,32 @@ class RoutingFrame implements ChartFrame {
     s.view = '2d';
     if (!this.on2d) frame.setView('2d', 'cut');
     this.emit('view3d', { available: !this.on2d, view: '2d', p: 0 });
+    this.refreshReason();
+  }
+
+  /**
+   * The frame host's `data-engine-reason` (the canvas's parent, ChartFrame's host): why this frame
+   * is not on the engine, absent when it is (or has no spec yet). `boot-pending`,
+   * `boot-failed:<reason>`, `unsupported-kind`, `forced` or `failed:<reason>` (this frame or the
+   * engine failed after boot).
+   */
+  private refreshReason(): void {
+    const host = this.original.parentElement;
+    if (host === null || this.mode === 'disposed') return;
+    const r = this.reasonNow();
+    if (r === null) host.removeAttribute('data-engine-reason');
+    else host.setAttribute('data-engine-reason', r);
+  }
+
+  private reasonNow(): string | null {
+    if (this.mode === 'unbound' || (this.mode === 'bound' && !this.on2d)) return null;
+    if (!this.engineKind(this.state.spec)) return 'unsupported-kind';
+    if (engineFlagCanvas2d()) return 'forced';
+    if (this.frameFailed) return `failed:${this.failReason}`;
+    const why = this.engine.bootFailed();
+    if (why !== null) return `boot-failed:${why}`;
+    if (this.engine.isDead() || sessionFailed()) return 'failed:engine';
+    return 'boot-pending';
   }
 
   private bindCanvas2d(canvas: HTMLCanvasElement): void {
@@ -441,7 +494,7 @@ class RoutingFrame implements ChartFrame {
     const gen = ++this.gen;
     this.on2d = false;
     const offscreen = canvas.transferControlToOffscreen();
-    canvas.dataset['engine'] = b.tier === 't1' ? 'wasm-webgpu' : 'wasm-webgl2';
+    canvas.dataset['engine'] = engineName(b);
     const inner = b.createFrame(offscreen, this.init, (reason) => {
       if (gen === this.gen && this.mode === 'bound') this.onFail(b, reason);
     });
@@ -452,7 +505,10 @@ class RoutingFrame implements ChartFrame {
   private onFail(b: WasmBackend, reason: string): void {
     this.unbind();
     if (reason === 'trap') this.engine.kill();
-    if (reason !== 'restart') this.frameFailed = true;
+    if (reason !== 'restart') {
+      this.frameFailed = true;
+      this.failReason = reason;
+    }
     const fresh = this.freshCanvas();
     if (reason === 'restart' && !this.engine.isDead()) this.bindWasm(b, fresh);
     else this.bindCanvas2d(fresh);

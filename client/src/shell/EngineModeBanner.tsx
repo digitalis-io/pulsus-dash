@@ -12,6 +12,7 @@ const KEY = {
   isolation: 'engine.st.isolation',
   waitAsync: 'engine.st.waitAsync',
   forced: 'engine.st.forced',
+  fallback: 'engine.st.fallback',
 } as const;
 
 export function EngineModeBanner({ mode }: { readonly mode: EngineMode | null }) {
