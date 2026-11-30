@@ -443,8 +443,11 @@ pub fn lane_floor(
     let front_c = with_alpha(colour(theme, ColourRole::Text), 0.35);
     let mut seen = std::collections::BTreeSet::new();
     let mut out = Vec::new();
+    // At most about 40 baselines: every lane up to 40, then every k-th (and the front one), so a
+    // fleet's floor never fills in.
+    let stride = lanes.len().div_ceil(40).max(1) as u16;
     for &l in lanes {
-        if !seen.insert(l) {
+        if (l % stride != 0 && Some(l) != front) || !seen.insert(l) {
             continue;
         }
         // A thin strip in the floor's plane: edge-on (unseen) at a front pose, so the front pose

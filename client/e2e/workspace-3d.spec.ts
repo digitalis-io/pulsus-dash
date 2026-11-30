@@ -29,8 +29,11 @@ test.describe('e2e:workspace-3d (engine)', () => {
       const dialog = page.getByRole('dialog');
       await expect(dialog).toBeVisible();
       const ws = dialog.locator('[data-frame-id]');
-      await expect(ws).toHaveAttribute('data-view3d', '3d', { timeout: 3_000 });
-      await expect(ws).toHaveAttribute('data-view-p', '1', { timeout: 3_000 });
+      // The workspace's frame boots and draws first (a second engine frame on the software
+      // rasteriser can take seconds), then morphs.
+      await expect(ws).toHaveAttribute('data-frame-ready', 'true', { timeout: 20_000 });
+      await expect(ws).toHaveAttribute('data-view3d', '3d', { timeout: 5_000 });
+      await expect(ws).toHaveAttribute('data-view-p', '1', { timeout: 5_000 });
       // The panel never left 2D.
       await expect(chart(page, ID)).toHaveAttribute('data-view3d', '2d');
       // The look toggle.
@@ -45,10 +48,10 @@ test.describe('e2e:workspace-3d (engine)', () => {
       if (box === null) throw new Error('no canvas');
       const tip = dialog.locator('[data-chart-tooltip]');
       let shown = false;
-      for (let k = 0; k < 40 && !shown; k++) {
-        await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * (0.1 + 0.02 * k));
+      for (let k = 0; k < 90 && !shown; k++) {
+        await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * (0.05 + 0.01 * k));
         shown = await tip.isVisible().catch(() => false);
-        if (!shown) await page.waitForTimeout(30);
+        if (!shown) await page.waitForTimeout(120);
       }
       expect(shown).toBe(true);
       // The keyboard steps the time and shows the tooltip.
