@@ -594,7 +594,7 @@ describe('unit:board-spec (TS)', () => {
 
   it('every option key has text', () => {
     const catalogue = new Set<string>(Object.values(messages));
-    expect(OPTION_ORDER).toHaveLength(46);
+    expect(OPTION_ORDER).toHaveLength(54);
     // The widget keys (T24 §5.1): content has a byte bound, seconds and date no rule; the geomap's
     // cluster and wheelZoom (T24 §5.15) none either.
     const keyOf: Partial<Record<string, string | null>> = {
@@ -608,6 +608,8 @@ describe('unit:board-spec (TS)', () => {
       wrap: null,
       minimap: null,
       prettify: null,
+      // The bar gauge's track (the table version, #414): a bool, no rule.
+      track: null,
     };
     for (const k of OPTION_ORDER) {
       const rule = keyOf[k] === undefined ? `${k}.invalid` : keyOf[k];
@@ -1366,3 +1368,67 @@ describe('unit:board-spec-state-timeline (TS)', () => {
 
 /** The SHA-256 of `v18-stateTimeline.json`'s canonical form (the Go `v18CanonicalSHA256`). */
 const V18_SHA256 = '275173aa4af48b4e487b6e6372e503da5f82faf366d4c6da64204a6a5650a051';
+
+// unit:board-spec-table (#414; T22 §4.7.8, T11-016): board spec v19, the table version.
+describe('unit:board-spec-table (TS)', () => {
+  it("the v19 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v19-table.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (board_test.go v19CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      'f68fa9cfb5e287449ebe67af87f9ae2079e49fb2e4e08e3ce4c23b640be38411',
+    );
+    expect(x.panels[0]?.vis.kind).toBe('table');
+    // The previous version's fixture is still valid at this version (the identity upcast).
+    expect(checkBoardSpec(fixture('v18-stateTimeline.json') as BoardSpec)).toEqual([]);
+  });
+
+  it('table rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('table-'));
+    expect(rows.map((c) => c.name)).toEqual([
+      'table-duplicate-field',
+      'table-width',
+      'table-width-fraction',
+      'table-sorts',
+      'table-sort-dir',
+      'table-sort-string',
+      'table-frozen',
+      'table-frozen-fraction',
+      'table-cell',
+      'table-cell-member',
+      'table-mode-lcd-barchart',
+      'table-mode-bargauge',
+      'table-bargauge-sort',
+      'table-worst-barchart',
+      'table-rows',
+      'table-reducers',
+      'table-reducers-empty',
+      'table-join-by',
+      'table-filters',
+      'table-group-by',
+      'table-track-type',
+      'table-option-on-line',
+    ]);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+  });
+
+  it('the save text: an old server refuses a table or bar gauge panel', () => {
+    const spec = fixture('v19-table.json') as BoardSpec;
+    const refused = (pointer: string): string =>
+      saveFieldMessage(spec, { pointer, messageKey: 'board.vis.kind.invalid' });
+    expect(refused('/panels/0/vis/kind')).toBe('This server does not support table panels yet');
+    expect(refused('/panels/3/vis/kind')).toBe('This server does not support table panels yet');
+    expect(refused('/sections/0/panels/0/vis/kind')).toBe(
+      'This server does not support table panels yet',
+    );
+  });
+});

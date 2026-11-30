@@ -171,6 +171,13 @@ export function selectionOf(t: InspectorTarget): Selection {
     case 'geo':
       // A mark, cluster, group or the aggregate selects its rows (T24-092).
       return { keys: t.target.rows.map((r) => r.key), fromMs: null, toMs: null };
+    case 'tableRow': {
+      // A joined row selects its members, a time row its interval (T22-026).
+      const r = t.target;
+      if (r.interval !== null)
+        return { keys: [], fromMs: r.interval.fromMs, toMs: r.interval.toMs };
+      return { keys: r.members === null ? [r.key] : [...r.members], fromMs: null, toMs: null };
+    }
     case 'stateRun':
       // T21-009: the series and the interval of the run under the pointer (selectedRun).
       return { keys: [t.target.seriesKey], fromMs: t.target.run.fromMs, toMs: t.target.run.toMs };

@@ -1,10 +1,13 @@
-# Table panels: the model, the view and the worker
+# Table panels: the model, the view, the grid and the board panel
 
 The table ([T22](../../designs/technical/T22-value-categorical-and-table-panels.md) §4.7) turns
-PromQL and LogQL results into rows with no hand-written transformation (VIZ-100). This page covers
-the **table model** (#413, T22 B1): the rows, columns, keys and states built from the results, and
-the **view** that filters, sorts and groups them, on the main thread or in the table worker. The
-grid that draws them is #414.
+PromQL and LogQL results into rows with no hand-written transformation (VIZ-100). This page covers:
+
+- the **table model** (#413, T22 B1): the rows, columns, keys and states built from the results;
+- the **view** that filters, sorts and groups them, on the main thread or in the table worker;
+- the **DOM grid** and the board's **table panel** (#414, T22 B2): sort, filter, resize, reorder,
+  hide, frozen columns, row selection, the issue chip, the editor and the board spec's table
+  version.
 
 Everything here is pure TypeScript in `client/src/vis/table/`. The DOM grid, the GPU text grid
 (#419) and the 3D column field (#420) all read the same `TableModel` and `View`, so they can
@@ -91,6 +94,12 @@ tableView(m, {sort, filters, issuesOnly, groupBy}): {order, total, shown, groups
 - A newer run of the panel, an abort or `disposeTableView` rejects the pending run with an
   `AbortError`. Replies of an older run are dropped.
 - The worker keeps the newest two models.
+- **Under the production CSP the worker does not start yet.** `new Worker` is a Trusted Types
+  sink, and the `pulsus-engine` policy admits only the engine's worker scripts (ADR-0026,
+  ADR-0033). The engine adapter cannot import the table worker's URL (T03-001), so admitting it is
+  a design decision still to make. Until then the first refusal marks the worker unavailable, and
+  every later view of the page runs on the main thread, with no further attempt and no further CSP
+  report. Development and test builds have no such CSP and use the worker.
 
 ## Auto-vis row 13 (VIZ-065, T22 §4.7.2)
 
@@ -104,12 +113,141 @@ The row returns `table`. `autoVis` is generic over the set it is given: a caller
 `VisKind` set (boards' `SHIPPED_VIS`, Explore's `EXPLORE_VIS`) still gets a `VisKind`. Neither set
 has `table` yet, so no stored `auto` panel switches.
 
+## The board spec: the table version (v19)
+
+Board spec v19 adds the kinds `table` and `bargauge` and their `vis.options` (T22 §4.7.8; the keys
+and rules are in [the boards API](../server/boards-api.md#tables-table-and-bargauge-v19)). It
+follows v16 to v18 (#370, #372, #170), so the number stacks on them. `checkBoardSpec`
+(`boards/spec.ts`) and Go `internal/spec` check the same rules from the shared fixtures
+(`v19-table.json`, the `table-` rows of `invalid.json`, and `option-keys.json`, whose `kindTypes`
+make a table's `sort` an array of `{field, dir}` and whose `cell` lists a column cell's members).
+A bar gauge is stored and validated, but stays a pending kind (`PENDING_KINDS`) until #415 draws
+it. An older server's `board.vis.kind.invalid` on either kind reads "This server does not support
+table panels yet" (`tableUnsupported`).
+
+## The grid (`charts/table/`)
+
+`TablePanel` is the panel's body: a toolbar, then `TableGrid`. Its data inputs are only the model,
+the state and the cell renderer, so the GPU text grid (#419) and the 3D column field (#420) can
+replace the grid without an API change.
+
+- **Toolbar.** The caption `<shown> of <n> rows`, the issue chip with `Show issues only`,
+  `Columns` (every field with a checkbox; Alt+↑/↓ moves one) and the table actions `Copy as TSV`
+  and `Export CSV` (`vis/table/tableExport.ts`: the filtered rows and the visible columns, as raw
+  values; CSV through `csvCell`).
+- **Grid.** `role="grid"`, with `aria-rowcount` counting the header row plus every shown row, and
+  `aria-colcount` counting the visible columns. Rows are virtualised (`@tanstack/react-virtual`,
+  28 px, or 24 px in compact density, overscan 10). The virtualiser sits in its own memoised body,
+  and each row is memoised too, so a scroll renders the body alone and mounts only the rows that
+  come into view. Widths, frozen offsets and row positions are set through CSSOM custom properties.
+- **Keys** (`gridKeys.ts`, pure). One cell holds the focus.
+  - Arrows move it. Home and End go to the row's ends; Ctrl or Cmd with Home or End go to the
+    grid's. PageUp and PageDown move a page.
+  - Shift+↑ and Shift+↓ select a range of rows. Enter or Space on a row picks it.
+  - Enter on a header opens its menu. Alt+Shift+← and → on a header move its column.
+  - Ctrl/Cmd+C copies the selected rows, or the focused cell, as TSV.
+  - Shift+T shows `This panel is its own table` in the caption for 2 s.
+- **Header.** A click on the name cycles the sort through asc, desc and none. Shift+click adds or
+  cycles a secondary key (at most 3), and `aria-sort` is on the first key.
+  - The menu has Sort ascending, Sort descending, Clear sort, `Filter…`, Hide, Freeze columns up
+    to here (or Unfreeze), and Move left and Move right.
+  - A filtered column shows a funnel. A header can also be dragged onto another; the drop line is
+    in `focus`.
+- **Resize.** A 4 px `role="separator"` with `aria-valuenow` in px. Drag it, or use the arrows
+  (±8 px, ±32 px with Shift); Home and End set 48 and 800. A double click fits the header and the
+  shown rows, at most 480 px.
+- **Filter popover** (`FilterPopover.tsx`). Pick the operator, enter its operands, then Apply or
+  Clear. The view's error for the column shows inline.
+- **Rows.** A click or Enter picks a row. Shift+click selects a range and Ctrl/Cmd+click toggles a
+  row (`onSelectRows`). Rows that match the page selection (a key or a member; a time row whose
+  instant is in the interval) get the `selection` background and a 2 px leading `focus` bar. The
+  others are not dimmed.
+- **Cells** (`vis/table/cells.ts`, `charts/table/cells.tsx`). `cellContent` is a pure description
+  that every renderer draws the same way, and this part draws four types:
+  - `auto`: numbers right-aligned, in tabular digits and the field unit; times
+    `YYYY-MM-DD HH:mm:ss` in the board zone; strings left-aligned.
+  - `colorText`: the text in its state colour, with the glyph and a hidden state name.
+  - `state`: the glyph and the state name.
+  - `link`: a template with `${__value}`, `${__value.raw}`, `${<field>}`, `${__from}` and
+    `${__to}`, each URL-encoded. Only http(s) and relative URLs are kept, and the link opens with
+    `rel="noopener noreferrer"`.
+
+  Any other stored type draws as `auto` until #416 and #417 add it.
+- **Themes.** Both themes, plus forced colours: system colours, a `Highlight` focus and selection,
+  and `CanvasText` glyphs. Motion uses the tokens, so it is cut under reduced motion.
+
+`tableState.ts` holds the interaction state: the sort, the filters, the columns (shown order,
+widths, visibility, cells, alignment), the frozen count and `Show issues only`. `tableState`
+reads it from the stored options and the model's fields; stored entries for absent fields are kept
+but not shown. `writeOptions` writes it back, and leaves out every key at its default.
+
+## The issue chip (`charts/IssueChip.tsx`, `vis/issues.ts`, T22-023)
+
+The chip is shared by every T22 kind. It reads `■ 3 failing · ◉ 1 degraded · ◐ 2 watch`, counting
+over every mark before any cap, worst first, with zero counts left out. It is a button that goes to
+the first worst mark; on a table, the first row whose worst cell is that state, in view order.
+
+- A table or bar gauge adds `Show issues only`, a session filter for the non-OK rows.
+- With no thresholds there is no chip.
+- `issueCounts(states)` is the counter. `tableIssues(model)` counts rows by their worst cell.
+
+## The board panel (`pages/board/TablePanelBody.tsx`)
+
+A `table` panel's view is `{kind: 'table'}` (`panelView`). Its body builds the model from each
+ref's own run (`usePanelRuns`' `refs`), because a join needs the refs apart. The model is cached
+on the results' identities and the options' values.
+
+- **Saving changes.** In Edit mode, a sort, filter, resize, move, hide or freeze writes the panel's
+  `vis.options` (`onVis`, the board's `updatePanel`), so Save keeps it. In View mode the change
+  lasts for the session only.
+- **Selecting rows.** A pick selects the row's keys (a joined row's members) and opens the
+  Inspector on its `tableRow` target (`vis/table/rowTarget.ts`, T25-002). The target holds the
+  fields with their text, raw value, unit and state, plus the labels; a time row selects its
+  interval [t, t + step). A range or a set of rows selects their keys through `select` with source
+  `tableRow`.
+- **Full screen and the preview** show the table without inspecting.
+
+## The panel editor (`pages/board/TableOptionsField.tsx`)
+
+The editor's options card for a table (T22 §4.7.9) has:
+
+- `Rows` (Series, Time) and `Labels` (Columns, Name).
+- `Reducers`, a checkbox per reducer, at least one.
+- `Join by`, shown with two or more refs and offering the preview's labels.
+- `Frozen columns`.
+- `Columns`. Each column has a handle that Alt+↑/↓ moves (the move animates for 120 ms, and not
+  under reduced motion), a visibility checkbox, a `Cell` select (Auto, Coloured text, State or
+  Link, with the link's URL and Label in an inline disclosure) and `Width`.
+
+A cell type that needs thresholds says `Needs thresholds` inline. Group by and the footer arrive
+with #418.
+
+## For the later table issues
+
+- **#415 (bar gauge).** Remove `bargauge` from `PENDING_KINDS`. Its keys (`mode`, `track`, `sort`
+  with `worst`) are in the table version already, and it reuses `IssueChip`, `issueCounts` and
+  `Show issues only`.
+- **#416 (chart cells).** Add to `DRAWN_CELLS` and wrap `renderCell` (the `CellRenderer` prop).
+  `cellContent` gains the chart kinds. `spark` and `base` are in the model.
+- **#417 (rich cells).** Add `CellContent` kinds and their DOM renderers. The stored `cell` union
+  is validated already.
+- **#418 (groups, detail, footer, copy, Parquet).** `View.groups` is computed. `groupBy`,
+  `footerScope` and a column's `wrap` and `footer` are stored already. `tableExport.ts` holds TSV
+  and CSV.
+- **#419 (GPU grid).** Take the same `TableModel`, `TableState`, `View` and `gridKeys` (the
+  offscreen mirror's keys), draw `cellContent` with M8 and M9, and keep the DOM header.
+- **#420 (3D).** Read the numeric columns from `model.num` and the rows in `View.order`.
+
 ## Limits
 
 - The main thread sorts and filters at most 2 000 rows (≤ 16 ms, `unit:table-view-perf`).
 - A regex is at most 256 code points, and an expression at most 32 terms.
 - At most 3 sort keys are used.
 - xxh3 runs on `BigInt`: it is for short keys, not bulk data.
+- The DOM grid is for up to 10 000 rows (the GPU grid above is #419). `bench:table-dom`
+  (`e2e/bench-table-dom.spec.ts`, Chromium, report only) measures 10 000 × 20 on the gallery page
+  `?page=table-10k`: the first paint after the model, the longest task while scrolling end to end
+  a page per frame, and a sort's time to the new first row.
 
 ## Tests
 
@@ -120,7 +258,15 @@ has `table` yet, so no stored `auto` panel switches.
 - `client/src/data/xxh3.test.ts` (Go vectors on every length path).
 - `client/src/vis/autovis.test.ts` (`unit:autovis-table` row 13).
 
-The fixtures are in `client/src/dev/tableSynth.ts`.
+- #414: `boards/spec.test.ts` and Go `internal/spec` (`unit:board-spec-table`), `boards/options.test.ts`
+  (the key tables), `charts/table/gridKeys.test.ts`, `vis/table/tableState.test.ts` and
+  `charts/table/TablePanel.test.tsx` (`unit:table-keys`), `vis/issues.test.ts`,
+  `charts/IssueChip.test.tsx` and the table cases of `TablePanel.test.tsx` (`unit:issue-chip`),
+  `inspector/tableRow.test.ts` (the `tableRow` target), and the e2e spec `e2e/board-table.spec.ts`
+  (`e2e:table-panel`, on the `table-cpu` and `table-mem` transcripts).
+
+The fixtures are in `client/src/dev/tableSynth.ts`. The gallery is `/t/<tenant>/dev/tables`
+(`?page=table-basic`, `?page=table-10k`), in dev and stub builds.
 
 ## Designs
 
@@ -129,3 +275,8 @@ The fixtures are in `client/src/dev/tableSynth.ts`.
 - [05 Visualisation catalogue](../../designs/product/05-visualisation-catalogue.md): VIZ-100,
   VIZ-065 (row 13).
 - [T04](../../designs/technical/T04-wire-format-and-data-plane.md) T04-004 (the xxh3 key hash).
+- #414: T22 §4.7.3, §4.7.4, §4.7.8, §4.7.9, T22-023, T22-026; VIZ-041 (sort, filter, frozen,
+  resize, reorder, hide, virtual scroll), VIZ-042, VIZ-102;
+  [T25](../../designs/technical/T25-inspector-and-pivots.md) T25-002 (the `tableRow` target),
+  T25-016; [T24](../../designs/technical/T24-geo-schematic-and-widget-panels.md) §5.0 (the version
+  order).

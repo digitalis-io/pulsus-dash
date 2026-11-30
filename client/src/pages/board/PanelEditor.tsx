@@ -63,6 +63,7 @@ import { resultLabelNames } from '../../vis/legendFormat';
 import { BarchartOptionsField } from './BarchartOptionsField';
 import styles from './Board.module.css';
 import { PanelPreview } from './PanelFrame';
+import { TableOptionsField } from './TableOptionsField';
 import { PanelQueriesField } from './PanelQueriesField';
 import { ThresholdsField } from './ThresholdsField';
 import { LegendField } from './LegendField';
@@ -156,12 +157,14 @@ const KINDS: readonly { id: DataVisKind; label: MessageId }[] = [
   { id: 'stateTimeline', label: 'editor.vis.stateTimeline' },
   // The map with its option defaults (plan #234 Part 3 §2): no options fieldset yet.
   { id: 'geomap', label: 'editor.vis.geomap' },
+  { id: 'table', label: 'editor.vis.table' },
   { id: 'logs', label: 'editor.vis.logs' },
 ];
 
 /** The labels of the kinds not drawn yet (`PENDING_KINDS`): shown, disabled, only when stored. */
 const PENDING_LABELS: Readonly<Partial<Record<DataVisKind, MessageId>>> = {
   pie: 'editor.vis.pie',
+  bargauge: 'editor.vis.bargauge',
 };
 
 /**
@@ -176,12 +179,15 @@ const VisExtras = memo(function VisExtras({
   rateApplied,
   drawnKind,
   labels,
+  refs,
   fields,
   pointer,
   readOnly,
   onVis,
 }: {
   vis: DataPanelSpec['vis'];
+  /** The panel's refs (a table's Join by, #414). */
+  refs: readonly string[];
   unit: Unit;
   /** The preview's query was rated: the Unit field's hint (#290 §4.4). */
   rateApplied: boolean;
@@ -245,7 +251,21 @@ const VisExtras = memo(function VisExtras({
           />
         </div>
       )}
-      {vis.kind === 'geomap' || vis.kind === 'stateTimeline' ? null : vis.kind === 'barchart' ? (
+      {vis.kind === 'geomap' || vis.kind === 'stateTimeline' ? null : vis.kind === 'table' ? (
+        <div className={cx(styles['editorWide'])}>
+          <TableOptionsField
+            options={vis.options}
+            labels={labels}
+            refs={refs}
+            thresholds={(vis.thresholds?.steps.length ?? 0) > 0}
+            errorAt={(key) => errorAt(`/vis/options/${key}`)}
+            readOnly={readOnly}
+            onChange={(options) => {
+              onVis(options === undefined ? without(vis, 'options') : { ...vis, options });
+            }}
+          />
+        </div>
+      ) : vis.kind === 'barchart' ? (
         <div className={cx(styles['editorWide'])}>
           <BarchartOptionsField
             options={vis.options}
@@ -394,6 +414,7 @@ export function PanelEditor({
     useMemo(() => (outcome === null ? [] : resultLabelNames(outcome.result)), [outcome]),
   );
   const visErrors = useStable(fields.filter((f) => f.pointer.startsWith(`${pointer}/vis/`)));
+  const refList = useStable(panelQueries(panel).map((q) => q.ref));
   // A LogQL answer (plan #67 §3.5): a stream answer draws log lines, a metric answer a line.
   const streamPhase = run.stream?.state?.phase ?? null;
   const autoLabel = useMemo(() => {
@@ -423,7 +444,7 @@ export function PanelEditor({
       {...(onCloseRequest === undefined ? {} : { onCloseRequest })}
     >
       <div className={cx(styles['editorBody'])}>
-        <PanelPreview panel={panel} run={run} bodyRef={previewBody} />
+        <PanelPreview panel={panel} run={run} refs={refs} bodyRef={previewBody} />
         <div className={cx(styles['editorFields'])}>
           <TextField
             label={t('editor.panelTitle')}
@@ -487,6 +508,7 @@ export function PanelEditor({
               rateApplied={outcome?.planned.rateApplied === true}
               drawnKind={drawnKind}
               labels={labels}
+              refs={refList}
               fields={visErrors}
               pointer={pointer}
               readOnly={readOnly}

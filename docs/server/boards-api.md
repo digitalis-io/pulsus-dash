@@ -15,9 +15,9 @@ every version, the actor of every audit event, and the owner of the starred and 
 The tables are described in [the database page](database.md#schema-migration-2), and the board
 tags cache in [migration 4](database.md#schema-migration-4).
 
-## Board spec v18
+## Board spec v19
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 18. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 19. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -39,7 +39,9 @@ place of its `query` ([multiple queries](#multiple-queries-v15));
 version 16, the log-view version (#370), adds a Logs panel's options `minimap` and `prettify`
 ([log view](#log-view-v16)); version 17, the log-dedupe version (#372), adds a Logs panel's option
 `dedupe` ([log dedupe](#log-dedupe-v17)); version 18, the state-timeline version (#170), adds the
-data kind `stateTimeline` and its options ([state timeline](#state-timeline-statetimeline-v18)).
+data kind `stateTimeline` and its options ([state timeline](#state-timeline-statetimeline-v18));
+version 19, the table version (#414), adds the kinds `table` and `bargauge` and their options
+([tables](#tables-table-and-bargauge-v19)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -504,6 +506,36 @@ Each entry is checked in that order (`ref`, `lang`, `text`, `legendFormat`), ent
 `board.json.null`. The web client writes `query` for one query and `queries` for two or more, so a
 panel has one form for each list of queries.
 
+#### Tables: `table` and `bargauge` (v19)
+
+The table version (#414, [T22](../../designs/technical/T22-value-categorical-and-table-panels.md)
+§4.7.8) adds the data kinds `table` and `bargauge`. A bar gauge is stored and validated now, and
+shows "This chart type isn't available in this version yet" until #415 draws it. Their
+`vis.options` keys come after `queryType` in the rules order. An older server refuses the kinds
+with `board.vis.kind.invalid`, which the client shows as "This server does not support table
+panels yet".
+
+| Key | Values | Default | Kinds | Error |
+|---|---|---|---|---|
+| `rows` | `series`, `time` | `series` | table | `rows.invalid` |
+| `reducers` | 1 to 7 distinct reducers | `["last"]` | table | `reducers.invalid` (at the list) |
+| `labels` | `columns`, `name` (other kinds keep their own values) | `columns` | table | `labels.invalid` |
+| `joinBy` | 1 to 8 distinct label names | none | table | `joinBy.invalid` (at the list) |
+| `columns` | at most 256 `{field, width?, hidden?, cell?, align?, wrap?, footer?}`; `field` 1–256 code points and unique; `width` a whole 48–800; `align` `auto`, `left`, `right`, `center`; `footer` `sum`, `mean`, `min`, `max`, `count`, `p95`, `last` | none | table | `columns.invalid` (at the entry; the count at the list) |
+| `cell` (in a column) | `{type, …}`: `colorBackground` takes `mode` (`basic`, `gradient`) and `row`; `gauge` `mode` (`basic`, `gradient`, `lcd`); `link` `url` (1–2048) and `label` (1–256); `action` `label` and one of `url` or `pivot`; every other type nothing more | `auto` | table | `columns.invalid` at the entry |
+| `sort` | table: 1 to 3 `{field, dir}` (`asc`, `desc`); bar gauge: a chart sort or `worst` | none; `valueDesc` | table, bargauge | `sort.invalid` (a table's at the list) |
+| `filters` | at most 32 `{field, op, …}`: `contains` takes `text` (≤ 1024), `regex` `pattern` (1–256), `cmp` `cmp` (`>`, `>=`, `<`, `<=`, `=`, `!=`) and `value`, `between` `from` and `to`, `expr` `expr` (1–1024) | none | table | `filters.invalid` (at the entry) |
+| `footerScope` | `filtered`, `all` | `filtered` | table | `footerScope.invalid` |
+| `frozen` | a whole 0–3 | 0 | table | `frozen.invalid` |
+| `groupBy` | a field id, 1–256 code points (a geomap's stays a label name) | none | table | `groupBy.invalid` |
+| `reducer`, `categoryBy`, `orientation`, `min`, `max` | as the bar chart's | as the bar chart's | bargauge | as the bar chart's |
+| `mode` | `basic`, `gradient`, `lcd` | `gradient` | bargauge | `mode.invalid` |
+| `track` | bool | true | bargauge | |
+
+A regex or an expression is not parsed by the server: the client's view reports an invalid one
+inline and filters nothing. The fixtures are `v19-table.json` and the `table-` rows of
+`invalid.json`.
+
 #### Board variables (v9)
 
 `variables` is an array of at most 32 `BoardVariable` objects (#289, IA-006): saved definitions
@@ -688,24 +720,26 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 18 is the current
-version; a version 1 to 17 spec is a subset of it and reads unchanged (the identity upcast:
-versions 1 to 18 decode unchanged; a one-query panel keeps its `query`). Every write stores version 18. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 19 is the current
+version; a version 1 to 18 spec is a subset of it and reads unchanged (the identity upcast:
+versions 1 to 19 decode unchanged; a one-query panel keeps its `query`). Every write stores version 19. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v17 row | Reads a v18 row | Writes |
+| Server | Reads a v1 to v18 row | Reads a v19 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 18 |
-| the previous release (v17), during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | 17 |
+| this release | unchanged | parsed | `schema_version` 19 |
+| the previous release (v18), during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | 18 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v18 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with a state timeline panel sent to the previous release (`POST`, or `PUT` over a board it can
+v19 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with a table or bar gauge panel sent to the previous release (`POST`, or `PUT` over a board it can
 read) is 400, the first field `board.vis.kind.invalid` at `/panels/<i>/vis/kind`: it knows no such
 kind, so nothing is written. The web client shows that refusal as "This server does not support
-state timeline panels yet". The v17 → v16 upgrade behaved the same way for a Logs panel's `dedupe`,
+table panels yet". The v18 → v17 upgrade behaved the same way for a state timeline panel, with
+`board.vis.kind.invalid` at `/panels/<i>/vis/kind` ("This server does not support state timeline
+panels yet"). The v17 → v16 upgrade behaved the same way for a Logs panel's `dedupe`,
 with `board.json.unknownKey` at `/panels/<i>/vis/options/dedupe` ("This server does not support
 saved log display options yet"). The v16 → v15 upgrade behaved the same way for a Logs
 panel's `minimap` or `prettify`, with `board.json.unknownKey` at `/panels/<i>/vis/options/minimap`

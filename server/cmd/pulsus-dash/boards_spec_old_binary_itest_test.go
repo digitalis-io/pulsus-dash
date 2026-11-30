@@ -53,16 +53,16 @@ func firstField(t *testing.T, b []byte) string {
 	return p + " " + k
 }
 
-// newFixture is this release's fixture of its newest spec version (v18, the state-timeline
-// version, #170), whose first panel has the newest kind, a state timeline; oldRefusal is the
-// previous release's first field error for it (an older binary knows no state timeline, T05 §7.1).
+// newFixture is this release's fixture of its newest spec version (v19, the table version, #414),
+// whose first panel is of the newest kind, table; oldRefusal is the previous release's first field
+// error for it (an older binary knows no table kind, T05 §7.1).
 const (
-	newFixture = "v18-stateTimeline.json"
+	newFixture = "v19-table.json"
 	oldRefusal = "/panels/0/vis/kind board.vis.kind.invalid"
 )
 
-// withNewestKind is spec with a panel of the newest version's shape (a state timeline with a value
-// mapping) added below its top-level panels.
+// withNewestKind is spec with a panel of the newest version's kind (a table) added below its
+// top-level panels.
 func withNewestKind(t *testing.T, raw []byte) []byte {
 	t.Helper()
 	var s map[string]any
@@ -77,12 +77,10 @@ func withNewestKind(t *testing.T, raw []byte) []byte {
 		h, _ := g["h"].(float64)
 		bottom = max(bottom, y+h)
 	}
-	s["panels"] = append(panels, map[string]any{"id": "state-newest", "title": "Up",
-		"grid":  map[string]any{"x": 0, "y": bottom, "w": 6, "h": 6},
+	s["panels"] = append(panels, map[string]any{"id": "table-newest", "title": "Hosts",
+		"grid":  map[string]any{"x": 0, "y": bottom, "w": 4, "h": 4},
 		"query": map[string]any{"lang": "promql", "text": "up"},
-		"vis": map[string]any{"kind": "stateTimeline", "options": map[string]any{"mappings": []any{
-			map[string]any{"match": map[string]any{"kind": "value", "value": 0}, "text": "down",
-				"colour": map[string]any{"role": "state", "state": "failing"}}}}}})
+		"vis":   map[string]any{"kind": "table"}})
 	b, err := json.Marshal(s)
 	if err != nil {
 		t.Fatal(err)
@@ -199,7 +197,7 @@ func TestBoardSpecOldBinary(t *testing.T) {
 				t.Errorf("N get V = %d %s, want schema_version %d and V's canonical spec", code, b, spec.BoardSchemaVersion)
 			}
 			if code, _, b := do(t, n, "PUT", boardsURL+"/"+vUID, []byte(`{"spec":`+string(withNewestKind(t, canonV))+`}`), "If-Match", `"1"`); code != 200 {
-				t.Errorf("N save V with a state timeline = %d %s, want 200", code, b)
+				t.Errorf("N save V with a table = %d %s, want 200", code, b)
 			}
 			if code, _, b := doAt(t, old, "GET", boardsURL+"/"+vUID, nil); code != 503 || errMsg(t, b) != tooNew {
 				t.Errorf("old get V = %d %s, want 503 %s", code, b, tooNew)
