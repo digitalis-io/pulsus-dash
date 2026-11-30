@@ -22,6 +22,7 @@ import {
   type HistogramResult,
   type MeterPart,
 } from '../vis/transforms/histogram';
+import { useChartPatterns } from '../theme/useChartPatterns';
 import styles from './HistogramChart.module.css';
 
 const EXCLUSIONS: ReadonlySet<MeterPart['kind']> = new Set([
@@ -124,6 +125,8 @@ const PATHS: Readonly<Record<string, string>> = {
  */
 function Swatch({ g, mode }: { g: HistogramGroup; mode: 'stack' | 'overlay' }) {
   const id = useId();
+  // The group's pattern only under the "Patterns on charts" preference (T21-003 as amended).
+  const pattern = useChartPatterns() ? g.pattern : 'solid';
   const tone = g.colourIndex < 0 ? styles['cOther'] : styles[`c${String(g.colourIndex + 1)}`];
   if (mode === 'overlay') {
     return (
@@ -136,21 +139,21 @@ function Swatch({ g, mode }: { g: HistogramGroup; mode: 'stack' | 'overlay' }) {
   const pid = `${id}-p`;
   return (
     <svg className={cx(styles['swatch'], tone)} viewBox="0 0 16 12" aria-hidden="true">
-      {g.pattern !== 'solid' && (
+      {pattern !== 'solid' && (
         <defs>
           <pattern id={pid} width="6" height="6" patternUnits="userSpaceOnUse">
-            {g.pattern === 'dots' ? (
+            {pattern === 'dots' ? (
               <circle cx="3" cy="3" r="1" className={cx(styles['ink'])} />
-            ) : g.pattern === 'checker' ? (
+            ) : pattern === 'checker' ? (
               <path d="M0 0H3V3H0ZM3 3H6V6H3Z" className={cx(styles['ink'])} />
             ) : (
-              <path d={PATHS[g.pattern] ?? ''} className={cx(styles['inkStroke'])} />
+              <path d={PATHS[pattern] ?? ''} className={cx(styles['inkStroke'])} />
             )}
           </pattern>
         </defs>
       )}
       <rect width="16" height="12" className={cx(styles['fill'])} />
-      {g.pattern !== 'solid' && <rect width="16" height="12" fill={`url(#${pid})`} />}
+      {pattern !== 'solid' && <rect width="16" height="12" fill={`url(#${pid})`} />}
     </svg>
   );
 }

@@ -132,6 +132,12 @@ export interface LayerInput {
   /** Bars and bar chart: plain flat fills, no gradient or highlight (forced colours); absent = false. */
   readonly plain?: boolean;
   /**
+   * Category patterns are on (the "Patterns on charts" preference, or forced colours / high
+   * contrast; T21-003 as amended 2026-11-30): the state timeline ticks narrow alert runs that hold
+   * no glyph; absent = false.
+   */
+  readonly patterns?: boolean;
+  /**
    * The bar chart's motion at this frame (`barMotion.ts`): the grow progress ∈ [0, 1] and each
    * bar's hover alpha; absent = landed, no hover.
    */

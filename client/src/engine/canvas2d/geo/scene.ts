@@ -54,6 +54,8 @@ export interface GeoSceneDeps {
   requestDraw(): void;
   createCanvas(): HTMLCanvasElement;
   contextOf(c: HTMLCanvasElement): Ctx2D | null;
+  /** Whether group patterns are drawn (T21-003 as amended 2026-11-30); default on. */
+  patterns?: () => boolean;
 }
 
 export interface GeoScene {
@@ -138,6 +140,7 @@ class Scene implements GeoScene {
     this.tiles = patternTiles(
       () => d.createCanvas(),
       (c) => d.contextOf(c),
+      d.patterns,
     );
     const emit: Emit = (e, ev) => {
       if (this.disposed) return;
