@@ -259,6 +259,7 @@ fn events_have_the_ts_shapes() {
         series: 50,
         stage: None,
         pick: None,
+        camera: None,
     };
     let d = parse(&events::drawn(3, &p, 10.5, 12.0));
     assert_eq!(
@@ -1318,4 +1319,44 @@ fn under_reduced_motion_the_front_cuts() {
     let (lanes, mv) = front_of(&mut f);
     assert_eq!(&lanes[..4], &[1, 2, 0, 3]);
     assert_eq!(mv.2, 1.0, "no move: {mv:?}");
+}
+
+#[test]
+fn a_click_in_3d_picks_the_lane_as_presented() {
+    let mut f = waterfall();
+    let key2 = line50().0.series[2].key_hash;
+    let Some(p) = f.submit(1) else {
+        panic!("no presentation")
+    };
+    let _ = f.complete(1, &p, 1.0, 2.0);
+    let snap = p.pick.clone().unwrap_or_else(|| panic!("no pick"));
+    let p3 = snap
+        .three_d
+        .as_ref()
+        .unwrap_or_else(|| panic!("no 3D pick"));
+    let plot = p3.plot;
+    let (z, y) = p3
+        .lane_and_y(key2, GALLERY_WINDOW.0 + 1_800_000.0)
+        .unwrap_or_else(|| panic!("series 2 not drawn"));
+    let cam = p.camera.unwrap_or_else(|| panic!("no presented camera"));
+    let css = dash_scene::Size64 {
+        w: f64::from(p.css.0),
+        h: f64::from(p.css.1),
+    };
+    let world = glam::DVec3::new(0.5 * plot.width / plot.height, y, z);
+    let at = dash_scene::camera::world_to_css(&cam, css, &plot, world)
+        .unwrap_or_else(|| panic!("behind"));
+    let click = Decoded {
+        seq: 9,
+        t_ms: 0.0,
+        rec: Record::Select {
+            frame: 1,
+            x: at.x,
+            y: at.y,
+        },
+    };
+    f.apply(&click);
+    let events = f.take_events();
+    let ev = parse(events.last().unwrap_or_else(|| panic!("no select")));
+    assert_eq!(ev["item"]["key"], format!("{key2:016x}"));
 }

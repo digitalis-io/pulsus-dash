@@ -258,6 +258,8 @@ pub struct Presented {
     pub stage: Option<StageInfo>,
     /// What picking reads of the list (plan #68 C2b §3.2): Some exactly when `stage` is.
     pub pick: Option<Arc<PickSnap>>,
+    /// The camera the list is presented under (#69 Part 1: a click in 3D picks through it).
+    pub camera: Option<Camera>,
 }
 
 /// A Resize as applied: CSS px, DPR and device px.
@@ -632,6 +634,7 @@ impl Frames {
             series: f.series,
             stage: f.stage.clone(),
             pick: f.pick.clone(),
+            camera: None,
         })
     }
 
