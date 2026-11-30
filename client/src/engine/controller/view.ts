@@ -20,7 +20,7 @@ import {
   PITCH_MAX,
   PITCH_MIN,
   basis,
-  defaultPose,
+  obliquePose,
   dollyAbout,
   rayToPlane,
   type Pose,
@@ -221,7 +221,7 @@ export class ViewController {
   private fit(): void {
     const s = this.host.stage();
     const depth = s?.depth ?? boxDepth(this.host.lanes());
-    this.home = defaultPose(s ?? FALLBACK_STAGE, depth);
+    this.home = obliquePose(s ?? FALLBACK_STAGE, depth);
     this.pose = this.home;
   }
 
@@ -270,7 +270,7 @@ export class ViewController {
   }
 
   private send(): void {
-    const pose = this.pose ?? defaultPose(this.stage(), boxDepth(this.host.lanes()));
+    const pose = this.pose ?? obliquePose(this.stage(), boxDepth(this.host.lanes()));
     const p = this.p;
     const mode = p <= 0 ? 'flat' : p >= 1 ? 'orbit' : 'morph';
     const t = mode === 'morph' ? ease(p) : p;

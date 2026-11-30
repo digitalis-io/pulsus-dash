@@ -74,9 +74,22 @@ impl OrbitCamera {
         o
     }
 
-    /// The default pose of a line (stub until the oblique pose lands).
+    /// The default pose of a line (owner direction, #69 Part 1; T27 §4.3, VIZ-085): an oblique
+    /// waterfall. No rotation; the sheared box (depth up and to the right, [`oblique_shear`])
+    /// centred and fitted inside 92 % of the plot, so every lane keeps the 2D x and value scales.
     pub fn oblique_pose(plot: PlotCamera, aspect: f64, depth: f64) -> Self {
-        Self::default_pose(plot, aspect, depth)
+        let sh = oblique_shear(depth);
+        let (w, h) = (aspect + sh.x * depth, 1.0 + sh.y * depth);
+        let half = (w / 2.0 / (0.92 * aspect)).max(h / 2.0 / 0.92);
+        Self {
+            plot,
+            yaw: 0.0,
+            pitch: 0.0,
+            distance: 1.0,
+            target: glam::DVec3::new(w / 2.0, h / 2.0, 0.0),
+            projection: Projection::Oblique { half_height: half },
+            depth,
+        }
     }
 
     /// The pose's half-height s at the target: `distance · tan(fov/2)` or `half_height`.
@@ -93,6 +106,17 @@ impl OrbitCamera {
     pub fn rotation(&self) -> glam::DQuat {
         glam::DQuat::from_rotation_y(self.yaw) * glam::DQuat::from_rotation_x(self.pitch)
     }
+}
+
+/// How far the back of the box sits up and to the right of its front in the oblique pose, as a
+/// share of the plot's height: the cabinet look at 45°.
+pub const OBLIQUE_RISE: f64 = 0.35;
+
+/// The oblique pose's shear, world units of (x, y) per unit of depth: the back lane
+/// [`OBLIQUE_RISE`] up and as far right, whatever the box's depth.
+pub fn oblique_shear(depth: f64) -> glam::DVec2 {
+    let k = OBLIQUE_RISE / depth.max(1e-6);
+    glam::DVec2::new(k, k)
 }
 
 /// The smallest distance at which every box corner is inside `margin` of NDC (bisection).
@@ -143,6 +167,8 @@ struct Pose {
     s: f64,
     /// None: orthographic; Some(fov): perspective.
     fov: Option<f64>,
+    /// The oblique shear (world x, y per unit of z); zero for the other projections.
+    shear: glam::DVec2,
 }
 
 /// Below this field of view the perspective morph uses its orthographic limit (≤ 0.25 px apart at
@@ -159,6 +185,10 @@ impl Pose {
                 Projection::Perspective { fov_y } => Some(fov_y),
                 Projection::Orthographic { .. } | Projection::Oblique { .. } => None,
             },
+            shear: match o.projection {
+                Projection::Oblique { .. } => oblique_shear(o.depth),
+                _ => glam::DVec2::ZERO,
+            },
         }
     }
 
@@ -169,6 +199,7 @@ impl Pose {
             c: glam::DVec3::new(a / 2.0, 0.5, 0.0),
             s: 0.5,
             fov: None,
+            shear: glam::DVec2::ZERO,
         }
     }
 
@@ -182,6 +213,7 @@ impl Pose {
             c: from.c.lerp(end.c, t),
             s: from.s.powf(1.0 - t) * end.s.powf(t),
             fov,
+            shear: end.shear * t,
         }
     }
 }
@@ -189,10 +221,26 @@ impl Pose {
 /// World → NDC of the plot's viewport (x, y ∈ [−1, 1], z ∈ [0, 1]) for `pose`; the near and far
 /// planes bound the box.
 fn pose_matrix(p: &Pose, a: f64, depth: f64) -> glam::DMat4 {
+    // The oblique shear first (world z moves x and y); identity for the other projections.
+    let shear = glam::DMat4::from_cols(
+        glam::DVec4::X,
+        glam::DVec4::Y,
+        glam::DVec4::new(p.shear.x, p.shear.y, 1.0, 0.0),
+        glam::DVec4::W,
+    );
+    let sheared = p.shear != glam::DVec2::ZERO;
+    let m = pose_matrix_unsheared(
+        p,
+        a,
+        box_corners(a, depth).map(|k| shear.transform_point3(k)),
+    );
+    if sheared { m * shear } else { m }
+}
+
+fn pose_matrix_unsheared(p: &Pose, a: f64, corners: [glam::DVec3; 8]) -> glam::DMat4 {
     let r = p.q * glam::DVec3::X;
     let u = p.q * glam::DVec3::Y;
     let f = p.q * glam::DVec3::Z;
-    let corners = box_corners(a, depth);
     match p.fov {
         None => {
             // View axes (right, up, forward) about the centre.

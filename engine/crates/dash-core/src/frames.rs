@@ -190,6 +190,8 @@ impl ViewIn {
         let projection = match projection {
             0 => Projection::Perspective { fov_y: lens },
             1 => Projection::Orthographic { half_height: lens },
+            // #69 Part 1: the line's oblique waterfall (its shear follows from the box depth).
+            2 => Projection::Oblique { half_height: lens },
             _ => return None,
         };
         let pose = PoseIn {
@@ -852,7 +854,7 @@ impl Frames {
         let mut v = flat.clone();
         if p > 0.0 {
             let plot = build_frame(&flat).stage?.plot;
-            let to = OrbitCamera::default_pose(plot_cam, plot.width / plot.height, 1.0);
+            let to = OrbitCamera::oblique_pose(plot_cam, plot.width / plot.height, 1.0);
             v.camera = if p >= 1.0 {
                 Camera::Orbit3D(to)
             } else {

@@ -314,7 +314,8 @@ fn viewport(id: &str, theme: Theme, css: Size64, pose: Pose) -> Result<Viewport,
             o.projection = Projection::Orthographic { half_height: 0.5 };
             Camera::Orbit3D(o)
         }
-        Pose::Default => Camera::Orbit3D(o),
+        // The line's default 3D pose: the oblique waterfall (owner direction, #69 Part 1).
+        Pose::Default => Camera::Orbit3D(OrbitCamera::oblique_pose(plot_cam, a, stage.box_depth)),
         Pose::Yaw(deg) => {
             o.yaw = deg.to_radians();
             Camera::Orbit3D(o)

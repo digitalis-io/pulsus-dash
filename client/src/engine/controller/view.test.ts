@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { ViewController, type ViewClock, type ViewRecord } from './view';
-import { project, rayToPlane } from './view3dMath';
+import { project, rayToPlane, scale } from './view3dMath';
 
 const STAGE = {
   css: { w: 1000, h: 600 },
@@ -137,7 +137,8 @@ describe('unit:view-controller', () => {
     }
     const pose = sent.at(-1)?.pose;
     if (pose === undefined) throw new Error('no pose');
-    expect(pose.distance).not.toBe(pose0.distance);
+    // The oblique default dollies its half-height (orthographic); a perspective pose its distance.
+    expect(scale(pose)).not.toBe(scale(pose0));
     const p = project(pose, STAGE, hit);
     if (p === null) throw new Error('behind the eye');
     expect(Math.hypot(p.x - at.x, p.y - at.y)).toBeLessThan(1);

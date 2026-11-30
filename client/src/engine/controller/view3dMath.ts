@@ -15,7 +15,9 @@ export interface Pose {
   readonly target: readonly [number, number, number];
   readonly projection:
     | { readonly kind: 'perspective'; readonly fovY: number }
-    | { readonly kind: 'orthographic'; readonly halfHeight: number };
+    | { readonly kind: 'orthographic'; readonly halfHeight: number }
+    /** The line's default (#69 Part 1): orthographic with depth sheared up and to the right. */
+    | { readonly kind: 'oblique'; readonly halfHeight: number };
   /** The box's depth, world units. */
   readonly depth: number;
 }
@@ -62,6 +64,32 @@ export function scale(p: Pose): number {
     : p.projection.halfHeight;
 }
 
+/**
+ * How far the back of the box sits up and to the right of its front in the oblique pose, in plot
+ * heights (`dash-scene` `OBLIQUE_RISE`): the cabinet look at 45°.
+ */
+export const OBLIQUE_RISE = 0.35;
+
+/** The oblique shear: world (x, y) per unit of depth (`dash-scene` `oblique_shear`). */
+export function obliqueShear(depth: number): readonly [number, number] {
+  const k = OBLIQUE_RISE / Math.max(depth, 1e-6);
+  return [k, k];
+}
+
+/** `world` sheared by the pose's oblique shear (unchanged for the other projections). */
+function sheared(p: Pose, w: V3): V3 {
+  if (p.projection.kind !== 'oblique') return w;
+  const [sx, sy] = obliqueShear(p.depth);
+  return [w[0] + sx * w[2], w[1] + sy * w[2], w[2]];
+}
+
+/** The inverse of `sheared` for a point (`point`) or a direction. */
+function unsheared(p: Pose, w: V3): V3 {
+  if (p.projection.kind !== 'oblique') return w;
+  const [sx, sy] = obliqueShear(p.depth);
+  return [w[0] - sx * w[2], w[1] - sy * w[2], w[2]];
+}
+
 /** The eye of a perspective pose (null: orthographic). */
 export function eye(p: Pose): V3 | null {
   if (p.projection.kind !== 'perspective') return null;
@@ -88,7 +116,7 @@ export function project(
     nx = dot(d, r) / (z * t * a);
     ny = dot(d, u) / (z * t);
   } else {
-    const d = sub(world, pose.target);
+    const d = sub(sheared(pose, world), pose.target);
     const h = pose.projection.halfHeight;
     nx = dot(d, r) / (h * a);
     ny = dot(d, u) / h;
@@ -120,7 +148,10 @@ export function ray(
   }
   const h = pose.projection.halfHeight;
   const o = add(add(pose.target, mul(r, nx * h * a)), mul(u, ny * h));
-  return { o: sub(o, mul(f, 10)), d: f };
+  // In the oblique pose the ray is a straight line in the sheared space: back to world.
+  const d = unsheared(pose, f);
+  const n = Math.hypot(...d);
+  return { o: unsheared(pose, sub(o, mul(f, 10))), d: mul(d, 1 / n) };
 }
 
 /** Where the ray through `at` meets the plane z = 0 (the front lane); null when it does not. */
@@ -146,7 +177,7 @@ export function dollyAbout(p: Pose, h: V3, factor: number): Pose {
   return {
     ...p,
     target: [target[0], target[1], target[2]],
-    projection: { kind: 'orthographic', halfHeight: p.projection.halfHeight * factor },
+    projection: { kind: p.projection.kind, halfHeight: p.projection.halfHeight * factor },
   };
 }
 
@@ -185,10 +216,23 @@ export function defaultPose(s: Stage3d, depth: number): Pose {
   return { ...base, distance: hi };
 }
 
-/** The oblique pose's rise (stub until the oblique pose lands). */
-export const OBLIQUE_RISE = 0.35;
-
-/** The line's default pose (stub until the oblique pose lands). */
+/**
+ * The line's default pose (owner direction, #69 Part 1; T27 §4.3, VIZ-085): an oblique waterfall.
+ * No rotation; the sheared box (depth up and to the right) centred and fitted inside 92 % of the
+ * plot, so every lane keeps the 2D x and value scales (`dash-scene` `OrbitCamera::oblique_pose`).
+ */
 export function obliquePose(s: Stage3d, depth: number): Pose {
-  return defaultPose(s, depth);
+  const a = s.plot.width / s.plot.height;
+  const [sx, sy] = obliqueShear(depth);
+  const w = a + sx * depth;
+  const h = 1 + sy * depth;
+  const half = Math.max(w / 2 / (0.92 * a), h / 2 / 0.92);
+  return {
+    yaw: 0,
+    pitch: 0,
+    distance: 1,
+    target: [w / 2, h / 2, 0],
+    projection: { kind: 'oblique', halfHeight: half },
+    depth,
+  };
 }

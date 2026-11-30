@@ -262,7 +262,8 @@ export interface ViewWire {
     readonly target: readonly [number, number, number];
     readonly projection:
       | { readonly kind: 'perspective'; readonly fovY: number }
-      | { readonly kind: 'orthographic'; readonly halfHeight: number };
+      | { readonly kind: 'orthographic'; readonly halfHeight: number }
+      | { readonly kind: 'oblique'; readonly halfHeight: number };
     readonly depth: number;
   };
 }
