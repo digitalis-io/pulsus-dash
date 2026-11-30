@@ -106,6 +106,8 @@ fn viewport(
         selection: Arc::new(sel),
         fit: None,
         fade: None,
+        stacked: None,
+        view: Default::default(),
     }
 }
 

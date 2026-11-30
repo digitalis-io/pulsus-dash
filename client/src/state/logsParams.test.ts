@@ -8,7 +8,14 @@ const CTX = '?from=now-1h&to=now&refresh=off';
 describe('unit:logs-params', () => {
   it('reads the defaults from an empty search', () => {
     expect(readLogsParams([])).toEqual(DEFAULT_LOGS);
-    expect(DEFAULT_LOGS).toEqual({ q: '', dir: 'backward', wrap: false, minimap: true });
+    expect(DEFAULT_LOGS).toEqual({
+      q: '',
+      dir: 'backward',
+      wrap: false,
+      minimap: true,
+      prettify: false,
+      dedupe: 'off',
+    });
   });
 
   it('reads dir: only forward is oldest first', () => {
@@ -34,6 +41,38 @@ describe('unit:logs-params', () => {
     ).toBe(true);
   });
 
+  it('reads pretty (T26-010): only on prettifies', () => {
+    expect(readLogsParams([['pretty', 'on']]).prettify).toBe(true);
+    expect(readLogsParams([['pretty', 'off']]).prettify).toBe(false);
+    expect(readLogsParams([['pretty', '1']]).prettify).toBe(false);
+    expect(
+      readLogsParams([
+        ['pretty', 'off'],
+        ['pretty', 'on'],
+      ]).prettify,
+    ).toBe(false);
+    expect(
+      readLogsParams([
+        ['minimap', 'off'],
+        ['pretty', 'on'],
+      ]),
+    ).toEqual({ ...DEFAULT_LOGS, minimap: false, prettify: true });
+  });
+
+  it('reads dedupe (T26-025): exact, numbers or signature; any other value is off', () => {
+    expect(readLogsParams([['dedupe', 'numbers']]).dedupe).toBe('numbers');
+    expect(readLogsParams([['dedupe', 'exact']]).dedupe).toBe('exact');
+    expect(readLogsParams([['dedupe', 'signature']]).dedupe).toBe('signature');
+    expect(readLogsParams([['dedupe', 'off']]).dedupe).toBe('off');
+    expect(readLogsParams([['dedupe', 'loud']]).dedupe).toBe('off');
+    expect(
+      readLogsParams([
+        ['dedupe', 'x'],
+        ['dedupe', 'exact'],
+      ]).dedupe,
+    ).toBe('off');
+  });
+
   it('the first value of each key wins', () => {
     expect(
       readLogsParams([
@@ -44,7 +83,14 @@ describe('unit:logs-params', () => {
         ['wrap', 'off'],
         ['wrap', 'on'],
       ]),
-    ).toEqual({ q: '{a="b"}', dir: 'backward', wrap: false, minimap: true });
+    ).toEqual({
+      q: '{a="b"}',
+      dir: 'backward',
+      wrap: false,
+      minimap: true,
+      prettify: false,
+      dedupe: 'off',
+    });
   });
 
   it('writes no key for the defaults', () => {
@@ -55,6 +101,8 @@ describe('unit:logs-params', () => {
           ['dir', 'forward'],
           ['wrap', 'on'],
           ['minimap', 'off'],
+          ['pretty', 'on'],
+          ['dedupe', 'exact'],
         ],
         DEFAULT_LOGS,
       ),
@@ -70,12 +118,21 @@ describe('unit:logs-params', () => {
           ['rate', 'off'],
           ['zz', '2'],
         ],
-        { q: '{a="b"}', dir: 'forward', wrap: true, minimap: false },
+        {
+          q: '{a="b"}',
+          dir: 'forward',
+          wrap: true,
+          minimap: false,
+          prettify: true,
+          dedupe: 'signature',
+        },
       ),
     ).toEqual([
       ['a', '1'],
+      ['dedupe', 'signature'],
       ['dir', 'forward'],
       ['minimap', 'off'],
+      ['pretty', 'on'],
       ['q', '{a="b"}'],
       ['rate', 'off'],
       ['vis', 'bars'],
@@ -90,5 +147,9 @@ describe('unit:logs-params', () => {
     expect(normalisedLogsSearch(`${CTX}&q=x&dir=forward`, ENV)).toBe(`${CTX}&dir=forward&q=x`);
     expect(normalisedLogsSearch(`${CTX}&minimap=on&q=x`, ENV)).toBe(`${CTX}&q=x`);
     expect(normalisedLogsSearch(`${CTX}&minimap=off&q=x`, ENV)).toBeNull();
+    expect(normalisedLogsSearch(`${CTX}&pretty=off&q=x`, ENV)).toBe(`${CTX}&q=x`);
+    expect(normalisedLogsSearch(`${CTX}&pretty=on&q=x`, ENV)).toBeNull();
+    expect(normalisedLogsSearch(`${CTX}&dedupe=loud&q=x`, ENV)).toBe(`${CTX}&q=x`);
+    expect(normalisedLogsSearch(`${CTX}&dedupe=numbers&q=x`, ENV)).toBeNull();
   });
 });

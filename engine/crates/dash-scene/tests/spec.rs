@@ -105,6 +105,7 @@ fn spec_thresholds() {
         .map(|k| ThresholdLine {
             value: (k != 2).then_some(10.0 * k as f64),
             state: state(states[k]),
+            label: format!("line {k}"),
         })
         .collect();
     assert_eq!(spec.thresholds, want);

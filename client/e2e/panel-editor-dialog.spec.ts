@@ -137,8 +137,8 @@ function installProbe(): void {
   }).observe({ type: 'mark' });
 }
 
-// The Visualisation options in order; Bar chart follows Stat (#173 Part 3b), then Histogram (#208); Map
-// precedes Logs (#234).
+// The Visualisation options in order; Bar chart follows Stat (#173 Part 3b), then Histogram (#208),
+// Pie (#175) and State timeline (#170); Map, Table (#414) and Bar gauge (#415) precede Logs (#234).
 const KINDS = [
   'Auto',
   'Line',
@@ -147,7 +147,11 @@ const KINDS = [
   'Stat',
   'Bar chart',
   'Histogram',
+  'Pie',
+  'State timeline',
   'Map',
+  'Table',
+  'Bar gauge',
   'Logs',
 ] as const;
 type Kind = (typeof KINDS)[number];
@@ -251,6 +255,22 @@ const settled = (page: Page): Promise<Snap> =>
         });
       }),
   );
+
+/**
+ * `settled`, repeated until two reads 100 ms apart show one image. New line data in the preview
+ * sweeps or crossfades in over what it replaces (#323), so an image taken two frames after it
+ * arrived can still hold the sweep; the cached first frame is the finished image.
+ */
+async function still(page: Page): Promise<Snap> {
+  let prev = await settled(page);
+  for (let i = 0; i < 50; i++) {
+    await page.waitForTimeout(100);
+    const next = await settled(page);
+    if (next.fp === prev.fp) return next;
+    prev = next;
+  }
+  throw new Error('the preview never held still');
+}
 
 /** The reference image of the preview once it shows `label` and has drawn. */
 async function reference(page: Page, label: RegExp): Promise<number | null> {
@@ -755,7 +775,8 @@ test.describe('panel editor dialog', () => {
     const line = await reference(page, LABEL['line'] ?? /./);
     await page.setViewportSize({ width: 760, height: 700 });
     await previewReady(page);
-    const small = await settled(page);
+    // The resize refetches at the new width, and the answer sweeps in.
+    const small = await still(page);
     expect(small.fp).not.toBe(line);
     const hs = small.hostBox;
     await page.setViewportSize({ width: 1280, height: 900 });

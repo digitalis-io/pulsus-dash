@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.18-rc · 2026-11-27 |
+| **Version** | 1.19-rc · 2026-11-29 |
 | **Milestone** | Engine runtime from the engine issue ([12 §2.1](../product/12-roadmap.md#21-delivery-order-2026-11-19)); the TS keymap and URL codec ship with the M-UI1 application |
-| **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersedes ADR-0001, ADR-0002, ADR-0004), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0026](../adr/0026-engine-csp-and-worker-policy.md) (CSP and the engine's worker policy), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md) (the engine is the default renderer), [ADR-0033](../adr/0033-st-render-worker-script.md) (the ST render worker script) |
+| **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersedes ADR-0001, ADR-0002, ADR-0004), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0026](../adr/0026-engine-csp-and-worker-policy.md) (CSP and the engine's worker policy), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md) (the engine is the default renderer), [ADR-0033](../adr/0033-st-render-worker-script.md) (the ST render worker script), [ADR-0042](../adr/0042-app-worker-policy.md) (application workers) |
 | **Source draft** | plans/tech/T03-browser-runtime.md (not tracked) |
 
 ## 0. Applicability under ADR-0014 (2026-11-19)
@@ -154,7 +154,11 @@ meshes) are copied in once, through a core-allocated slab.
 **MUST** — *(Revised 2026-11-19, ADR-0014; the ≤ 300-line shim budget is withdrawn.)* The engine
 adapter (`client/src/engine/wasm/`) MUST NOT import application modules other than
 `client/src/engine/api.ts` and the generated wasm-bindgen glue, and MUST NOT use `eval`, `Function`
-or `innerHTML`. ESLint import rules enforce it.
+or `innerHTML`. ESLint import rules enforce it. *(Clarified, [ADR-0042](../adr/0042-app-worker-policy.md):
+the rule has no exception for workers. The adapter lists and starts only engine workers, which are
+those whose module is under `client/src/engine/wasm/`. Application workers are started outside it,
+under T03-026. The adapter MUST NOT import `client/src/workers/`, and `client/src/workers/` MUST NOT
+import `client/src/engine/`.)*
 
 #### T03-002 — Lazy units are separate modules
 **MUST** — Anything not needed for the first chart frame and the first Space scene MUST be a separate WASM module
@@ -227,6 +231,18 @@ availability in Firefox and Safari is verified in M-UI0.
 application and the engine adapter, and no WASM module. It MUST NOT wait on an atomic, take a lock
 shared with a worker, decode Arrow data or render an engine canvas (except in MT-R mode, §9). Adapter
 work per input event MUST stay ≤ 0.05 ms at p99.
+
+#### T03-026 — Application workers start through the application worker policy
+**MUST** — *([ADR-0042](../adr/0042-app-worker-policy.md).)* A worker that is not an engine worker
+(T03-001) is an application worker, for example the table view worker (T22 §4.7.2) or the histogram
+worker (T21-016). It MUST be started with `spawnAppWorker(name)` from `client/src/workers/policy.ts`,
+and its script MUST be one `?worker&url` re-export in `client/src/workers/urls.ts`. That module is
+the allowlist of the `pulsus-app-workers` policy (T18-005). An application worker's client keeps
+its main-thread path only for inputs within its main-thread limit (for example 2 000 rows,
+T22 §4.7.2). A worker that fails to start or errors is an error of the run, reported as the client
+reports any worker error. It is not a silent fallback to the main thread. `security/worker-sink`
+(`ci:lint-ts`) and `ci:worker-allowlist` enforce the rule. Application worker bundles are named
+`assets/app-[name]-[hash].js` and are not engine chunks (§7.3).
 
 #### T03-004 — At most one doorbell per queue per frame
 **MUST** — A producer MUST wake a consumer only by clearing its idle word (compare-exchange 1 → 0)
@@ -715,7 +731,7 @@ chunk sizes, so results are independent of thread count and scheduling (T02-015,
 | `Cross-Origin-Embedder-Policy` | `require-corp` (default); `credentialless` as a per-deployment option | as above; `credentialless` eases third-party images, but browser support varies (Q5) |
 | `Cross-Origin-Resource-Policy` | `same-origin` on all Dash assets | `require-corp` |
 | `Cross-Origin-Embedder-Policy` on assets | `require-corp` on every non-document file (#68 Part C1) | a dedicated worker is cross-origin isolated only if its script carries COEP |
-| CSP (minimum; full policy in [T18](T18-security.md), [ADR-0026](../adr/0026-engine-csp-and-worker-policy.md)) | `script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; font-src 'self'; trusted-types … pulsus-engine` | WASM compile, same-origin workers through the `pulsus-engine` policy, BFF only, self-hosted fonts |
+| CSP (minimum; full policy in [T18](T18-security.md), [ADR-0026](../adr/0026-engine-csp-and-worker-policy.md), [ADR-0042](../adr/0042-app-worker-policy.md)) | `script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; font-src 'self'; trusted-types … pulsus-engine pulsus-app-workers` | WASM compile, same-origin engine workers through the `pulsus-engine` policy and application workers through `pulsus-app-workers` (T03-026), BFF only, self-hosted fonts |
 | `Cache-Control` | `public, max-age=31536000, immutable` on hashed artefacts; `no-cache` on `index.html` | warm-cache startup (§7.1) |
 
 Consequences: every subresource (avatars, map tiles, runbook images) is served or proxied
@@ -823,6 +839,7 @@ Brotli sizes, checked per PR by gate `ci:bundle-size` ([PRF-009](../product/09-p
 | *As built (#68 C2d2):* each engine mode's loaded closure | ≤ 1 900 KB each | `ci:bundle-size` rows `engine-mt` (`dash-engine-mt-*`: wasm, glue, render and pool workers) and `engine-st` (`dash-engine-st-*`: wasm, glue, ST render worker), each with every shared `dash-engine-*` chunk (adapter, frames, ring); each mode's wasm and glue are required; PRF-009's core total (initial JS + initial CSS + that mode's row, < 3 MB) is checked per mode |
 | **Eager total** | **≤ 2 600 KB** | 400 KB headroom below the 3 MB ceiling of [PRF-009](../product/09-performance-contract.md#prf-009--core-bundle-size-and-lazy-loading) |
 | MSDF atlases (Inter + JetBrains Mono, Latin) | ≤ 250 KB | not WASM; other scripts lazy |
+| Fallback faces (Noto Sans, Symbols 2, Math, Arabic, Hebrew, Devanagari, Thai, CJK subset) | ≤ 1 100 KB each (`ci:bundle-size` row `fallback-face`), not in the eager total | lazy: fetched by the render worker the first time a label needs the face (#69 Part 1); `client/src/assets/fonts/fallback/`; a fetch that fails draws the missing glyph's box |
 | `dash-editor.wasm` | ≤ 600 KB | lazy |
 | ~~`dash-rooms-admin.wasm`~~ | — | Withdrawn (React route chunks) |
 | Each workbench satellite | ≤ 400 KB | lazy |
@@ -1037,6 +1054,7 @@ which forces a reload.
 | 1.13-rc | 2026-11-26 | #68 Part C2c1: §4.2 main → render message `events{id, atMs}` (the event markers' times; a layer input, not a ring record) |
 | 1.14-rc | 2026-11-26 | #256 ([ADR-0031](../adr/0031-gpu-engine-default-renderer.md)): §9.2 the Part C1 note: the engine is the default renderer, not opt-in; `?engine=canvas2d` or a `VITE_ENGINE=canvas2d` build forces Canvas 2D; the recovery table adds the boot failure that marks the session (not for a build without the engine) |
 | 1.15-rc | 2026-11-26 | #68 Part C2c2: §4.2 main → render message `selection{id, keys, fromMs, toMs}` (the page selection; a layer input, not a ring record) |
+| 1.19-rc | 2026-11-29 | [ADR-0042](../adr/0042-app-worker-policy.md) (application workers under the Trusted Types CSP): T03-001 clarified, with no exception for workers and no imports between the adapter and `client/src/workers/`; new T03-026, under which application workers start through `spawnAppWorker` and the `pulsus-app-workers` allowlist, a worker failure is a run error and not a silent main-thread fallback, and bundles are named `app-*`; the §5.7 CSP row names the third policy |
 | 1.18-rc | 2026-11-27 | #68 Part D2 ([ADR-0034](../adr/0034-grid-part-joined-into-one-chunk.md)): §5.2 the decode, credit and chunk messages as built (MT), the boot epoch on every reference; §6 the render worker's chunk table (256 MiB of unheld chunks, LRU; `u32` ids per epoch, never reused; at most 2 decodes in flight); §9.2 ST: range data stays JSON (#281) |
 | 1.17-rc | 2026-11-27 | #68 Part C2d2 ([ADR-0033](../adr/0033-st-render-worker-script.md)): §9.2 the ST row adds "isolated but no `Atomics.waitAsync`" and the banner text per reason; the Part C1 note: MT-R and Static draw with Canvas 2D until #269 and #270, and ST as built (`BatchRing`, the record bytes unchanged, seqs at the batch copy, the `input-ack` after the applying tick, the measured ceiling); §5.2 the handshake `mode: 'st'` and the batch messages as built; §7.3 the engine budget per mode as its loaded closure with PRF-009's core total per mode; §11 M-UI0 ST shipped; §4.1 the `dash-core-st` row and §9.3 the `st` banner row match the ST selection and the banner per reason |
 | 1.16-rc | 2026-11-26 | #68 Part C2d1: §9.2 the MT-R row and the Part C1 note, and the §11 M-UI0 row, reconciled with what is accepted now: without OffscreenCanvas (MT-R) and on Static, frames draw with Canvas 2D (T03-025 holds); MT-R and Static's server-rendered PNGs are future work with their issues (filed by C2d2); ST unchanged until C2d2 |

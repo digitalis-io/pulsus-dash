@@ -54,6 +54,7 @@ interface LayerCase {
     thresholds?: Threshold[];
     valueRange?: Span2;
     area?: boolean;
+    style?: unknown;
   };
   series: readonly Series[];
   events: Marker[];
@@ -159,7 +160,8 @@ function frameOf(s: Sources, c: LayerCase, win: Window, w: number, h: number, dp
     colours,
     valueRange,
     band: null,
-    minBand: s.minValueBand(ctx, c.spec.unit),
+    // A percent stack's axis is in percent (T27-004).
+    minBand: s.minValueBand(ctx, s.axisUnitOf(c.spec)),
     events: c.events,
     dpr,
   });
@@ -171,8 +173,11 @@ function frameOf(s: Sources, c: LayerCase, win: Window, w: number, h: number, dp
   const plot = summary.plot;
   const labelW = m['labelW'] as number;
   const eventBand = s.eventBandOf('line', c.events);
-  const stats = s.lineStats(c.series.slice(0, s.MAX_SERIES));
+  // The data as drawn (#405, T27-004): a stacked series' tops.
+  const drawn = s.stackedOf(c.series.slice(0, s.MAX_SERIES), s.styleOf(c.spec)).series;
+  const stats = s.lineStats(drawn);
   const axisIn = s.withThresholds(stats.min, stats.max, s.thresholdsOf(c.spec));
+  const axisUnit = s.axisUnitOf(c.spec);
   const stateOf = (colour: string): string | null =>
     Object.entries(colours.state).find(([k, v]) => v === colour && k !== 'ok')?.[0] ?? null;
   const thresholds = strokes
@@ -234,6 +239,8 @@ function frameOf(s: Sources, c: LayerCase, win: Window, w: number, h: number, dp
     eventBand,
     layoutPlot: s.layoutPlot('line', w, h, labelW, eventBand),
     axisIn,
+    // A percent stack's axis unit (T27-004); absent = the spec's.
+    ...(axisUnit === c.spec.unit ? {} : { axisUnit }),
     labels,
     thresholds,
     events,
@@ -307,6 +314,11 @@ export function layerRows(
     // #282 Part 2b (ADR-0036): the shaded pages, auto and pinned.
     fromGallery('line-area'),
     fromGallery('line-area-manual'),
+    // #405 (T27-003, T27-004): the styled fills and the stacks.
+    fromGallery('line-fill'),
+    fromGallery('line-stacked'),
+    fromGallery('line-percent'),
+    fromGallery('line-breach'),
     {
       id: 'thresholds-mixed',
       // Above, below and inside the data, a NaN (null on the wire), and 10 lines (8 kept: the 9th
@@ -401,6 +413,8 @@ export function layerRows(
       v: [...x.values],
     })),
     events: c.events.map((e) => e.atMs),
+    // #69 Part 1: what the engine's event labels need (the client posts them as `marks`).
+    marks: c.events.map((e) => ({ id: e.id, atMs: e.atMs, kind: e.kind, title: e.title })),
     window: win,
     frames: c.sizes.map(([w, h, dpr]) => frameOf(s, c, win, w, h, dpr)),
   }));

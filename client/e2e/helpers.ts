@@ -108,12 +108,24 @@ export const GALLERY_IDS = [
   'stat-uptime',
   'line-area',
   'line-area-manual',
+  'line-fill',
+  'line-stacked',
+  'line-percent',
+  'line-breach',
+  'stat-grid',
+  'stat-delta',
   'barchart',
   'barchart-thresholds',
   'barchart-dupes',
   'barchart-subset',
   'barchart-cap',
+  'pie-six',
+  'pie-small',
+  'pie-guard',
 ] as const;
+
+/** The pies (#175): also shot whole (the pie and its legend) in greyscale (VIZ-067). */
+export const PIE_IDS = ['pie-six', 'pie-small', 'pie-guard'] as const;
 
 /** The bar chart entries (#173 Part 2), also shot in greyscale (VIZ-067). */
 export const BARCHART_IDS = [
@@ -123,6 +135,9 @@ export const BARCHART_IDS = [
   'barchart-subset',
   'barchart-cap',
 ] as const;
+
+/** The stat tile entries also shot in greyscale (VIZ-067, #174): every tile named, glyphs kept. */
+export const GREYSCALE_STAT_IDS = ['stat-grid'] as const;
 
 /** The chart frame of a gallery entry. */
 export function frame(page: Page, id: string): Locator {

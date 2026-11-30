@@ -35,12 +35,78 @@ pub enum ThresholdState {
 }
 
 /// One threshold line of a spec (TS `ThresholdLine`); its `label` is drawn with the engine's text
-/// mark (#69) and ignored until then.
+/// mark (#69 Part 1).
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
 pub struct ThresholdLine {
     /// None: JSON `null`, which is what `JSON.stringify` writes for NaN and ±∞ (not drawn).
     pub value: Option<f64>,
     pub state: ThresholdState,
+    #[serde(default)]
+    pub label: String,
+}
+
+/// How thresholds are drawn (T27-007; T27 §5 `thresholdDisplay`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ThresholdDisplay {
+    #[default]
+    Lines,
+    Areas,
+    LinesAndAreas,
+    Off,
+}
+
+/// Which side of each step its area fills (T27-007; `thresholdDirection`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThresholdDirection {
+    #[default]
+    Above,
+    Below,
+}
+
+/// A time region resolved to absolute ms by the app (T27 §5 `RegionBand`).
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RegionBand {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub label: String,
+    pub from_ms: f64,
+    pub to_ms: f64,
+}
+
+/// A Y axis's side (T27 §5 `AxisSpec.side`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AxisSide {
+    Left,
+    Right,
+}
+
+/// A Y axis of the spec (T27 §5 `AxisSpec`): the engine reads its side and label (#69 Part 1).
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct AxisSpec {
+    pub side: AxisSide,
+    #[serde(default)]
+    pub label: String,
+}
+
+/// A series' axis (T27 §5 `LineStyle.axis`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AxisPlacement {
+    Left,
+    Right,
+    Hidden,
+}
+
+/// The part of a series' `LineStyle` the engine reads (#69 Part 1): its axis.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
+pub struct SeriesStyle {
+    #[serde(default)]
+    pub axis: Option<AxisPlacement>,
 }
 
 /// The most threshold lines a frame draws, in spec order (TS `MAX_THRESHOLDS`, ADR-0022).
@@ -66,18 +132,47 @@ pub struct LineSpec {
     /// The gradient area under 1–4 series (ADR-0036); absent = false (no area).
     #[serde(default)]
     pub area: bool,
+    /// Every series' style (T27 §5, ADR-0043): the fill and the stack; absent = auto, no stack.
+    #[serde(default)]
+    pub style: crate::style::LineStyle,
+    /// T27 §5 (#69 Part 1): how thresholds draw, and the side of their areas.
+    #[serde(default)]
+    pub threshold_display: ThresholdDisplay,
+    /// Which side of each step its area fills, and which way the `scheme` fill's steps are worse.
+    #[serde(default)]
+    pub threshold_direction: ThresholdDirection,
+    /// T27 §5: time regions, absolute (the app resolves them, `vis/regions.ts`).
+    #[serde(default)]
+    pub regions: Vec<RegionBand>,
+    /// T27 §5: the Y axes; a `right` one takes the series whose style says so.
+    #[serde(default)]
+    pub axes: Vec<AxisSpec>,
+    /// T27 §5: per series key, its style (the engine reads the axis).
+    #[serde(default)]
+    pub series_style: std::collections::BTreeMap<String, SeriesStyle>,
     /// 500 while the interim cap holds (ADR-0014 §4).
     #[serde(skip, default = "max_series_default")]
     pub max_series: u32,
 }
 
 impl LineSpec {
+    /// Whether the spec has a right axis (T27-006).
+    pub fn right_axis(&self) -> bool {
+        self.axes.iter().any(|a| a.side == AxisSide::Right)
+    }
+
     pub fn new(unit: Unit) -> Self {
         Self {
             unit,
             value_range: None,
             thresholds: Vec::new(),
             area: false,
+            style: crate::style::LineStyle::default(),
+            threshold_display: ThresholdDisplay::Lines,
+            threshold_direction: ThresholdDirection::Above,
+            regions: Vec::new(),
+            axes: Vec::new(),
+            series_style: std::collections::BTreeMap::new(),
             max_series: max_series_default(),
         }
     }

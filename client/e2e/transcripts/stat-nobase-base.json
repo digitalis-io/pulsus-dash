@@ -1,0 +1,25 @@
+{
+  "name": "stat-nobase-base",
+  "provenance": {
+    "synthetic": "the baseline run of stat_nobase fails with HTTP 500 (e2e:board-stat-delta)"
+  },
+  "match": {
+    "method": "POST",
+    "paths": [
+      "/api/v1/query_range"
+    ],
+    "query": "stat_nobase",
+    "form": {
+      "start": "1767139200",
+      "end": "1767142800"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Pulsus-Query-Id": "fake-stat-nobase-base-1"
+    },
+    "body": {"status":"error","errorType":"internal","error":"baseline store unavailable"}
+  }
+}

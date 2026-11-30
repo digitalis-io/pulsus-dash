@@ -40,10 +40,11 @@ const entry = (id: string): Element => {
 };
 
 describe('unit:bar-list-selected (gallery)', () => {
-  it('every bar chart has one listbox at first paint, none selected', () => {
+  it('every bar chart and pie has one listbox at first paint, none selected', () => {
     gallery();
     const lists = screen.getAllByRole('listbox');
-    expect(lists).toHaveLength(5);
+    // Five bar charts, two pies and the pie drawn as bars (#175).
+    expect(lists).toHaveLength(8);
     for (const l of lists) {
       expect(l.querySelectorAll('[role=option][aria-selected="true"]')).toHaveLength(0);
     }
@@ -62,7 +63,7 @@ describe('gallery table', () => {
     });
     expect(entry('barchart').querySelector('[role=grid]')).not.toBeNull();
     expect(screen.getAllByRole('grid')).toHaveLength(1);
-    expect(screen.getAllByRole('listbox')).toHaveLength(4);
+    expect(screen.getAllByRole('listbox')).toHaveLength(7);
     const grid = screen.getByRole('grid');
     act(() => {
       fireEvent.keyDown(grid, { key: 'T', shiftKey: true });

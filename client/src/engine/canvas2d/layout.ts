@@ -11,6 +11,16 @@ export const AXIS_FONT = `${String(font.size.xs)}px ${font.family.mono}`;
 export const BAR_FONT = `${String(font.size.sm)}px ${font.family.ui}`;
 export const STAT_FONT = `${String(font.weight.semibold)} ${String(font.size.display)}px ${font.family.ui}`;
 
+/**
+ * The stat head: inset, value line, subline, gap = 8 + 40 + 20 + 4 = 72; 72 + chart-sparkline =
+ * SPARK_MIN_H (104, ADR-0022). Here so the e2e specs read it without the CSS modules.
+ */
+export const STAT_HEAD =
+  space['2'] + Math.ceil(font.size.display * font.lineHeight.tight) + space['5'] + space['1'];
+
+/** The smallest stat frame that draws a sparkline under its value (ADR-0022): 104 CSS px. */
+export const SPARK_MIN_H = size['chart-sparkline'] + 2 * font.size.display + space['2'];
+
 /** The height of one axis label line. */
 export const LABEL_HEIGHT = Math.ceil(font.size.xs * font.lineHeight.tight);
 
@@ -57,7 +67,8 @@ export function layoutPlot(
   valueLabelW: number,
   eventBand = 0,
 ): PlotRect {
-  if (kind === 'stat' || kind === 'geomap') return { x: 0, y: 0, width: cssW, height: cssH };
+  if (kind === 'stat' || kind === 'geomap' || kind === 'pie')
+    return { x: 0, y: 0, width: cssW, height: cssH };
   const x = valueLabelW + space['2'] + size['chart-tick'];
   const y = space['2'] + eventBand;
   return { x, y, width: cssW - x - space['2'], height: cssH - y - BOTTOM };

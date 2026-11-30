@@ -134,10 +134,12 @@ fn build_selection_items() {
         ThresholdLine {
             value: Some(1e4),
             state: ThresholdState::Failing,
+            label: String::new(),
         },
         ThresholdLine {
             value: Some(100.0),
             state: ThresholdState::Watch,
+            label: String::new(),
         },
     ];
     let key3 = format!("{:016x}", chunk.series[3].key_hash);
@@ -161,6 +163,8 @@ fn build_selection_items() {
         selection: Arc::new(sel),
         fit: None,
         fade: None,
+        stacked: None,
+        view: Default::default(),
     };
     let interval = (Some(t0 + 600_000.0), Some(t0 + 1_200_000.0));
     let plain = build_frame(&viewport(SelectionIn::default()));

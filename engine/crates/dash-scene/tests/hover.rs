@@ -73,6 +73,8 @@ fn snap_of(r: &Value) -> PickSnap {
             manual: false,
             band_w: 0.0,
         },
+        raw: None,
+        three_d: None,
     }
 }
 
@@ -191,6 +193,8 @@ fn line50_manual() -> Arc<PickSnap> {
         selection: Default::default(),
         fit: None,
         fade: None,
+        stacked: None,
+        view: Default::default(),
     };
     let b = build_frame(&v);
     assert!(b.stage.is_some(), "a stage");

@@ -1,5 +1,5 @@
 /**
- * The chart frame seam (ADR-0014 §3, amended by ADR-0019, ADR-0020, ADR-0022, ADR-0023, ADR-0025, ADR-0027, ADR-0028 and ADR-0045). Every chart is drawn by a `ChartEngine`
+ * The chart frame seam (ADR-0014 §3, amended by ADR-0019, ADR-0020, ADR-0022, ADR-0023, ADR-0025, ADR-0027, ADR-0028, ADR-0044, ADR-0045, ADR-0047 and ADR-0051). Every chart is drawn by a `ChartEngine`
  * through this interface only: the interim Canvas 2D engine now, the Rust/WASM engine later (#68), which changes
  * only `engine/index.ts`. Specs and data are validated values, never code. Events report what the
  * engine saw; the application owns the Context and the URL (ADR-0014 §2).
@@ -14,12 +14,26 @@ export type {
   HeatmapFrame,
   HistogramFrame,
   ScalarFrame,
+  StatTile,
 } from '../data/frames';
 export type { Unit } from '../i18n/format';
 
 export type ThemeName = 'dark' | 'light';
-/** I3 adds `pie` (T22); ADR-0027 the geomap; ADR-0045 the histogram (T21 §5). */
-export type VisKind = 'line' | 'bars' | 'heatmap' | 'stat' | 'barchart' | 'geomap' | 'histogram';
+/**
+ * I3 adds `pie` (T22, #175); ADR-0027 the geomap; ADR-0041 the state timeline (T21 §5); ADR-0047
+ * the bar gauge; ADR-0045 the histogram (T21 §5).
+ */
+export type VisKind =
+  | 'line'
+  | 'bars'
+  | 'heatmap'
+  | 'stat'
+  | 'barchart'
+  | 'pie'
+  | 'geomap'
+  | 'stateTimeline'
+  | 'bargauge'
+  | 'histogram';
 /**
  * How a frame moves to a new time window: the range morph, an instant cut, or a refresh's follow
  * (the window moved forward at the same width: the camera glides there once its data is in).
@@ -38,6 +52,34 @@ export interface ValueRange {
 
 export type ThresholdState = 'watch' | 'degraded' | 'failing';
 
+/** A time region resolved to absolute ms (T27 §5 `RegionBand`). */
+export interface RegionBand {
+  readonly id: string;
+  readonly label: string;
+  readonly fromMs: number;
+  readonly toMs: number;
+}
+
+/** A Y axis of a line (T27 §5 `AxisSpec`; the engine reads its side and label, #69 Part 1). */
+export interface AxisSpec {
+  readonly side: 'left' | 'right';
+  readonly label?: string;
+}
+
+/** The part of a series' `LineStyle` (T27 §5) the engine reads now: its axis. */
+export interface SeriesStyle {
+  readonly axis?: 'left' | 'right' | 'hidden';
+}
+
+/** A frame's 3D view (ADR-0044, #69 Part 1): whether it can go 3D, its view and the morph's p. */
+export interface View3dState {
+  /** False on Canvas 2D: the button is disabled with "3D needs the GPU engine" (T27-012). */
+  readonly available: boolean;
+  readonly view: '2d' | '3d';
+  /** The morph's linear progress: 0 in 2D, 1 in 3D. */
+  readonly p: number;
+}
+
 /** A horizontal threshold on the value axis (T02-009: the default axis; ADR-0022). */
 export interface ThresholdLine {
   /** Data units; a non-finite value is not drawn. */
@@ -45,6 +87,81 @@ export interface ThresholdLine {
   readonly state: ThresholdState;
   /** Display text, drawn after the state glyph; plain text, never markup. */
   readonly label: string;
+}
+
+/**
+ * A series' fill (T27-003): `'auto'` is the ADR-0036 picture (`area`); null draws none (forced
+ * colours, reduced transparency); a value fills every shown series at `opacity` (0–100), flat,
+ * fading to the floor (`opacity`), shifting its hue (`hue`) or in each threshold step's state
+ * colour (`scheme`).
+ */
+export type FillStyle =
+  | 'auto'
+  | null
+  | {
+      readonly opacity: number;
+      readonly gradient: 'none' | 'opacity' | 'hue' | 'scheme';
+    };
+
+/** A stack (T27-004): `normal` adds values, `percent` their shares; per `group` (1–40 chars). */
+export interface StackStyle {
+  readonly mode: 'normal' | 'percent';
+  readonly group: string;
+}
+
+/**
+ * The resolved style of a line's series (T27 §5, ADR-0043): the fill and the stack of T27 I-1
+ * (#405). The draw style, interpolation, width, dash, points, nulls, negative-Y, bars and axis
+ * members join with #406–#408.
+ */
+export interface LineStyle {
+  readonly fill: FillStyle;
+  readonly stack: StackStyle | null;
+}
+
+/**
+ * A pie or donut of reduced parts (T22 §5.1, ADR-0028 as amended by #175): one wedge per
+ * `categories` row, in data order, clockwise from 12 o'clock; at most 6 rows, each ≥ 0, the
+ * `other (n)` aggregate last. The panel's guard (T22-009) has already turned anything else into a
+ * bar chart.
+ */
+export interface PieSpec {
+  readonly kind: 'pie';
+  readonly title: string;
+  readonly unit: Unit;
+  /** A ring: the hole is 60 % of the radius. */
+  readonly donut: boolean;
+  /** The text on each wedge that has room for it. */
+  readonly labels: 'percent' | 'value' | 'name' | 'none';
+  /** n/a on a pie (T22 §4.3): accepted and drawn as nothing. */
+  readonly ghost: boolean;
+  readonly anomaly: boolean;
+}
+
+/**
+ * A stat (ADR-0022, ADR-0051; T22 §5.1). Absent keys draw as before: the value alone in the text
+ * colour, its sparkline in the series colour.
+ */
+export interface StatSpec {
+  readonly kind: 'stat';
+  readonly title: string;
+  readonly unit: Unit;
+  /** The board option (T22 §5.1): `none` draws the value alone; absent = `sparkline`. */
+  readonly graphMode?: 'sparkline' | 'none';
+  /**
+   * The tile colour (T22 §4.2): `value` a non-OK value in its state's text colour,
+   * `background` the tile in its state colour at 20 % alpha, `none` neither; a non-OK tile's
+   * glyph always shows. Absent = `value`.
+   */
+  readonly colourMode?: 'value' | 'background' | 'none';
+  /** What a tile shows (T22-004): absent or `auto` = the value alone for one tile, else value and name. */
+  readonly textMode?: 'auto' | 'value' | 'valueAndName' | 'name';
+  /** The tile grid (T22 §5.1): `auto` ⌈√n⌉ columns, `horizontal` one row, `vertical` one column. */
+  readonly orientation?: 'auto' | 'horizontal' | 'vertical';
+  /** Every sparkline's value axis (`resolveBounds` of `options.min`/`max`); absent = each its own. */
+  readonly valueRange?: ValueRange;
+  /** The baseline run's offset (T22-012), for the tile tooltip's `<b> 1 d ago`; absent = no run. */
+  readonly baselineOffset?: '1h' | '1d' | '7d' | '28d';
 }
 
 /**
@@ -67,6 +184,34 @@ export interface BarchartSpec {
   readonly ghost: boolean;
   /** Nothing is drawn until Epic #9. */
   readonly anomaly: boolean;
+}
+
+/**
+ * A bar gauge (ADR-0047, T22-028 to T22-030): one row (horizontal) or column (vertical) per
+ * `categories` row, in data order, every one on the shared `scale`. The panel's fit
+ * (`vis/bargauge.ts`) resolves the scale, caps the rows and may hide the names.
+ */
+export interface BargaugeSpec {
+  readonly kind: 'bargauge';
+  readonly title: string;
+  readonly unit: Unit;
+  readonly orientation: 'horizontal' | 'vertical';
+  readonly mode: 'basic' | 'gradient' | 'lcd';
+  /** The unfilled remainder up to `scale.max` (the headroom), in `surface-2`. */
+  readonly track: boolean;
+  /** The one scale of every row (T22-028): finite, min < max. */
+  readonly scale: ValueRange;
+  /**
+   * The panel's threshold steps (≤ 8): a 1 px tick each on the track, the gradient's colour stops
+   * and the LCD segments' states. Absent = none (series colours).
+   */
+  readonly thresholds?: readonly ThresholdLine[];
+  /** Which side of a step is worse (the panel's thresholds); absent = `above`. */
+  readonly direction?: 'above' | 'below';
+  /** No names are drawn (the fit, or the layout when no room holds them). */
+  readonly names?: 'hidden';
+  /** 20 px rows instead of 24 (the board's compact density). */
+  readonly density?: 'compact';
 }
 
 /** A geomap's view (ADR-0027): |lat| ≤ 85.0511, lon ∈ [−180, 180), zoom ∈ [0, 14]. */
@@ -101,6 +246,105 @@ export interface GeoMapSpec {
   readonly cluster: boolean;
   readonly wheelZoom: boolean;
   readonly thresholds?: readonly ThresholdLine[];
+}
+
+/** A health state of a state timeline (T21 §5): the state glyphs and colours of T02-004. */
+export type HealthState = 'ok' | 'watch' | 'degraded' | 'failing' | 'unknown';
+
+/** A mapping's colour (T21 §5): a health state, or one of the eight series colours. Input only. */
+export type MappedColour =
+  | { readonly role: 'state'; readonly state: HealthState }
+  | { readonly role: 'series'; readonly index: number };
+
+/** A drawn colour: a mapped colour, or the `category-other` token of "other (n)" (never in a spec). */
+export type DisplayColour = MappedColour | { readonly role: 'other' };
+
+/** What a value mapping matches (T21-011): a value, a range `from <= v < to`, or no data. */
+export type ValueMatch =
+  | { readonly kind: 'value'; readonly value: number }
+  | { readonly kind: 'range'; readonly from: number; readonly to: number }
+  /** Its colour is always `{ role: 'state', state: 'unknown' }` (T21-011). */
+  | { readonly kind: 'nan' };
+
+/** One value mapping (T21-011): at most 32, text 1 to 64 characters, plain text; first match wins. */
+export interface ValueMapping {
+  readonly match: ValueMatch;
+  readonly text: string;
+  readonly colour: MappedColour;
+}
+
+/**
+ * A state timeline (T21 §5, ADR-0041): one row per series, time across, each value drawn as its
+ * mapped state or category. `page` is the frame's paging (the panel footer), not a board key.
+ */
+export interface StateTimelineSpec {
+  readonly kind: 'stateTimeline';
+  readonly title: string;
+  readonly unit: Unit;
+  readonly mappings: readonly ValueMapping[];
+  readonly showValues: 'auto' | 'always' | 'never';
+  /** The share of a row's pitch the bar fills, 0.5 to 1. */
+  readonly rowHeight: number;
+  /** Rows per page, 1 to 100; a row is never shorter than 16 CSS px. */
+  readonly perPage: number;
+  /** The page shown, from 0; absent = 0 (clamped to the last page). */
+  readonly page?: number;
+}
+
+/** One part of a state row (T21-004): a sample's cover or uncovered time, its mapping resolved. */
+export interface PartFacts {
+  readonly fromMs: number;
+  readonly toMs: number;
+  /** Null = no data (uncovered time or a non-finite sample). */
+  readonly value: number | null;
+  /** The drawn text: `text`, or "other (n)" for a member of "other (n)". */
+  readonly displayText: string;
+  readonly displayColour: DisplayColour;
+  /** A member of "other (n)" (T21-003). */
+  readonly inOther: boolean;
+  /** The first matching mapping's index, or null. */
+  readonly mapping: number | null;
+  /** The original text (its mapping's, or the value in the unit). */
+  readonly text: string;
+  /** The health state; null for a category. */
+  readonly state: HealthState | null;
+}
+
+/** A member of a reduction mark (T25-011 `MemberFacts`). */
+export interface RunMember {
+  readonly fromMs: number;
+  readonly toMs: number;
+  readonly text: string;
+  readonly state: HealthState | null;
+}
+
+/** A run of equal display parts, or a reduction mark of short runs (T21-004, T21-005). */
+export interface RunFacts {
+  readonly fromMs: number;
+  readonly toMs: number;
+  /** The display text ("n states" for a reduction). */
+  readonly text: string;
+  readonly state: HealthState | null;
+  readonly mixed: boolean;
+  /** Finite raw values, ascending, at most 8. */
+  readonly distinct: readonly number[];
+  /** The first 8 distinct original texts, in order. */
+  readonly texts: readonly string[];
+  /** Every distinct text. */
+  readonly textCount: number;
+  /** `${panelId}:${seriesKey}:${fromMs}`, or `…:r${fromMs}` for a reduction: unique per panel. */
+  readonly runId: string;
+  /** A reduction's first 8 member runs; [] for a run. */
+  readonly members: readonly RunMember[];
+  /** 0 for a run. */
+  readonly memberCount: number;
+  readonly samples: number;
+}
+
+/** The complete member lists of a run or reduction (T25-011 `MemberList`), for "+k more". */
+export interface RunMemberList {
+  readonly texts: readonly string[];
+  readonly members: readonly RunMember[];
 }
 
 /** A value range of a histogram (T21-015, ADR-0045): raw bin edges, `from < to`. */
@@ -139,6 +383,18 @@ export type VisSpec =
       readonly thresholds?: readonly ThresholdLine[];
       /** A gradient area under 1–4 series (ADR-0036); absent or false = none. */
       readonly area?: boolean;
+      /** Every series' style (T27 §5, ADR-0043); absent = `{ fill: 'auto', stack: null }`. */
+      readonly style?: LineStyle;
+      /** T27 §5 (#69 Part 1: drawn by the engine; Canvas 2D draws today's picture): */
+      readonly thresholdDisplay?: 'lines' | 'areas' | 'linesAndAreas' | 'off';
+      /** Which side of each step its area fills, and which way the `scheme` fill's steps are worse; absent = `above`. */
+      readonly thresholdDirection?: 'above' | 'below';
+      /** Time regions, resolved to absolute ms by the app. */
+      readonly regions?: readonly RegionBand[];
+      /** The Y axes; a `right` one takes the series whose style names it. */
+      readonly axes?: readonly AxisSpec[];
+      /** Per series key, its style; the engine reads its axis. */
+      readonly seriesStyle?: Readonly<Record<string, SeriesStyle>>;
     }
   | {
       readonly kind: 'bars';
@@ -161,16 +417,16 @@ export type VisSpec =
       readonly unit: Unit;
       readonly countUnit: Unit;
     }
-  /** With series data, a sparkline of the first series is drawn under the value (ADR-0022). */
-  | {
-      readonly kind: 'stat';
-      readonly title: string;
-      readonly unit: Unit;
-      /** The board option (T22 §5.1): `none` draws the value alone; absent = `sparkline`. */
-      readonly graphMode?: 'sparkline' | 'none';
-    }
+  /**
+   * With series data, a sparkline of the first series is drawn under the value (ADR-0022); with
+   * `stats` data, one tile per stat tile in a grid (ADR-0051).
+   */
+  | StatSpec
   | BarchartSpec
+  | PieSpec
+  | BargaugeSpec
   | GeoMapSpec
+  | StateTimelineSpec
   | HistogramSpec;
 
 export interface FrameInit {
@@ -180,6 +436,8 @@ export interface FrameInit {
   readonly keyTarget: HTMLElement | null;
   /** Diagnostic identity of the frame: tags its `chart-draw` measures (#90, ADR-0019). */
   readonly id?: string;
+  /** The board panel (T21 §5 `panelId`): state timeline run ids are unique per panel; absent = `id`. */
+  readonly panelId?: string;
 }
 
 /** CSS px, relative to the canvas. */
@@ -195,7 +453,10 @@ export interface HoverRow {
   readonly name: string;
   /** 0..7 → series-1..8; null for heatmap rows. */
   readonly colourIndex: number | null;
+  /** The series' own value (a stacked series' raw value, T27-004). */
   readonly value: number;
+  /** Where the value is drawn when that differs: a stacked series' top (T27-004); absent = value. */
+  readonly drawn?: number;
 }
 
 /** The hover of a time chart: the crosshair's time and the rows under it. */
@@ -220,6 +481,19 @@ export interface GeoHoverEvent {
 }
 
 /**
+ * The hover of a state timeline (T21 §4.2): the instant under the pointer or the focused mark's
+ * start, no rows, and the segment there.
+ */
+export interface StateHoverEvent {
+  readonly source: 'pointer' | 'keyboard';
+  readonly tMs: number;
+  readonly xCss: number;
+  readonly yCss: number;
+  readonly rows: readonly [];
+  readonly item: Extract<HoverItem, { kind: 'segment' }>;
+}
+
+/**
  * The hover of a histogram (T21-015, ADR-0045): no time (other panels draw no cursor), no rows;
  * `item` is the bin segment under the pointer or the keyboard focus, and (`xCss`, `yCss`) its top
  * centre.
@@ -237,7 +511,7 @@ export interface BinHoverEvent {
  * Consumers of `tMs` narrow on `tMs !== null`; only a geomap emits a `GeoHoverEvent`, only a
  * histogram a `BinHoverEvent`.
  */
-export type HoverEvent = TimeHoverEvent | GeoHoverEvent | BinHoverEvent;
+export type HoverEvent = TimeHoverEvent | GeoHoverEvent | StateHoverEvent | BinHoverEvent;
 
 export interface BrushEvent {
   readonly fromMs: number;
@@ -277,6 +551,23 @@ export type HoverItem =
     }
   /** A geomap mark (ADR-0027): a row key or `cluster:` + seed, and its row keys, sorted. */
   | { readonly kind: 'geo'; readonly id: string; readonly keys: readonly string[] }
+  /**
+   * A state timeline segment (T21-005): the part covering `atMs`, its run, and what is drawn there
+   * (`displayed`: the run, or the reduction mark when `reason` is `reduced`). `lists` holds the
+   * complete member lists of `displayed`, which the panel's `resolveMembers` returns (T25-011).
+   */
+  | {
+      readonly kind: 'segment';
+      readonly key: string;
+      readonly atMs: number;
+      readonly part: PartFacts;
+      readonly run: RunFacts;
+      readonly displayed: RunFacts;
+      readonly reason: 'covers' | 'reduced';
+      readonly lists: RunMemberList;
+      /** The parts `displayed` holds ("reduced: n parts", T21-009). */
+      readonly parts: number;
+    }
   /**
    * A histogram bin segment (T21 §5, T21-015): bin `index` of drawn group `group`, its raw edges,
    * count, share of the panel's drawable values, share of its group's, and the cumulative share
@@ -388,9 +679,11 @@ export interface FrameSummary {
   readonly namesHidden?: true;
   /** Barchart: no value labels were drawn (the spec's `valueLabels` is false). */
   readonly valuesHidden?: true;
+  /** State timeline: what the frame drew (T21-005, T21-008); absent on the other kinds. */
+  readonly states?: StateSummary;
   /** Histogram: what the frame drew (ADR-0045); absent on the other kinds. */
   readonly histogram?: HistogramSummary;
-  /** Histogram: the summary facts (T21-015); absent on the other kinds. */
+  /** State timeline and histogram: the summary facts (T21-010, T21-015); absent on the other kinds. */
   readonly facts?: SummaryFacts;
 }
 
@@ -409,6 +702,25 @@ export interface HistogramSummary {
   readonly dimmed: boolean;
   /** Bins of an isolated tail, cued above their bars (ADR-0045), ascending. */
   readonly outliers: readonly number[];
+}
+
+/** A state timeline's drawn rows and reductions (T21-005, T21-008, §4.4). */
+export interface StateSummary {
+  /** Rows received (the "showing 500 of N" N, before the cap). */
+  readonly total: number;
+  /** Rows after the 500-row cap. */
+  readonly capped: number;
+  readonly page: number;
+  readonly pages: number;
+  /** Rows on this page. */
+  readonly rows: number;
+  /** Reduction marks drawn (k) and the parts they hold (n). */
+  readonly reduced: number;
+  readonly reducedParts: number;
+  /** Series no longer returned (T21-008 (b)). */
+  readonly vanished: number;
+  /** Per page: the worst watch, degraded or failing state of its rows, else null. */
+  readonly pageWorst: readonly (HealthState | null)[];
 }
 
 /**
@@ -455,6 +767,18 @@ export interface DrawnEvent {
   readonly cssWidth: number;
   readonly cssHeight: number;
   readonly dpr: number;
+  /**
+   * A frame of a refresh follow's motion (ADR-0054): the window and value axis it shows. The frame
+   * holds its `a11y` summary while the motion runs and reports the landed one when it ends.
+   */
+  readonly glide?: GlideView;
+}
+
+/** What a frame of a refresh follow's motion shows (ADR-0054). */
+export interface GlideView {
+  readonly fromMs: number;
+  readonly toMs: number;
+  readonly valueAxis: FrameSummary['valueAxis'];
 }
 
 /** A geomap camera gesture that moved the view (ADR-0027): the new view and bounds. */
@@ -500,6 +824,8 @@ export interface FrameEvents {
   geoMarks: GeoMarksEvent;
   /** A plain wheel over a time chart's plot, left to the page: the frame shows the zoom hint. */
   wheelHint: null;
+  /** The frame's 3D view (ADR-0044): on bind, and as the morph and the view change. */
+  view3d: View3dState;
 }
 
 export interface ChartEngine {
@@ -521,10 +847,18 @@ export interface ChartFrame {
   /** The page selection drawn in the next frame; null = none; an equal value is ignored (ADR-0025). */
   setSelection(sel: FrameSelection | null): void;
   resize(cssWidth: number, cssHeight: number, dpr: number): void;
-  /** A geomap's focus ring and zoom anchor; null = none; a no-op on other kinds (ADR-0027). */
+  /**
+   * A geomap's focus ring and zoom anchor (ADR-0027); a bar gauge's keyboard focus row, scrolled
+   * into view (ADR-0047); null = none; a no-op on other kinds.
+   */
   setFocusMark(id: string | null): void;
   /** One camera key of a geomap, about the focus mark if it is in view; a no-op elsewhere. */
   cameraKey(k: CameraKey): void;
+  /**
+   * The 3D view (ADR-0044, T27-012): `morph` over `motion.morph-3d`, `cut` at once (reduced
+   * motion cuts either way). A no-op where `view3d.available` is false.
+   */
+  setView(view: '2d' | '3d', motion: 'morph' | 'cut'): void;
   on<E extends keyof FrameEvents>(e: E, cb: (ev: FrameEvents[E]) => void): () => void;
   dispose(): void;
 }

@@ -18,6 +18,7 @@
  * frame is kept).
  */
 import type { CameraState, OverlayState } from './frame';
+import type { ViewWire } from './protocol';
 import {
   CAMERA_BAND,
   CAMERA_FRAME,
@@ -41,6 +42,20 @@ import {
   OVERLAY_Y,
   REC_CAMERA,
   REC_CAMERA_BYTES,
+  REC_VIEW,
+  REC_VIEW_BYTES,
+  VIEW_DEPTH,
+  VIEW_DISTANCE,
+  VIEW_FRAME,
+  VIEW_LENS,
+  VIEW_MODE,
+  VIEW_P,
+  VIEW_PITCH,
+  VIEW_T,
+  VIEW_TARGET_X,
+  VIEW_TARGET_Y,
+  VIEW_TARGET_Z,
+  VIEW_YAW,
   REC_OVERLAY,
   REC_OVERLAY_BYTES,
   REC_RESIZE,
@@ -111,6 +126,8 @@ export const BATCH_BYTES = RING_BYTES;
 /** What a frame and the engine host need of either sink (plan #68 C2d2 §3.2). */
 export interface FrameRing {
   camera(frame: number, c: CameraState): void;
+  /** The 3D view (#69 Part 1, ADR-0044): a state record, coalesced per frame. */
+  view(frame: number, r: ViewWire): void;
   resize(frame: number, cssW: number, cssH: number, dpr: number): void;
   overlay(frame: number, o: OverlayState): void;
   select(frame: number, x: number, y: number): void;
@@ -180,6 +197,54 @@ abstract class RecordQueue {
         d.setFloat64(at + CAMERA_BAND, v[4], true);
       },
       f: [frame, ...v.map(nul)],
+    });
+  }
+
+  /** The 3D view (#69 Part 1 §3.6): mode, projection and the pose, coalesced per frame. */
+  view(frame: number, r: ViewWire): void {
+    const mode = r.mode === 'flat' ? 0 : r.mode === 'morph' ? 1 : 2;
+    const pr = r.pose.projection;
+    const projection = pr.kind === 'perspective' ? 0 : pr.kind === 'orthographic' ? 1 : 2;
+    const lens = pr.kind === 'perspective' ? pr.fovY : pr.halfHeight;
+    const v = [
+      r.t,
+      r.p,
+      r.pose.yaw,
+      r.pose.pitch,
+      r.pose.distance,
+      r.pose.target[0],
+      r.pose.target[1],
+      r.pose.target[2],
+      lens,
+      r.pose.depth,
+    ] as const;
+    const at8 = [
+      VIEW_T,
+      VIEW_P,
+      VIEW_YAW,
+      VIEW_PITCH,
+      VIEW_DISTANCE,
+      VIEW_TARGET_X,
+      VIEW_TARGET_Y,
+      VIEW_TARGET_Z,
+      VIEW_LENS,
+      VIEW_DEPTH,
+    ];
+    this.enqueue({
+      kind: REC_VIEW,
+      frame,
+      size: REC_VIEW_BYTES,
+      tMs: this.now(),
+      write: (d, at) => {
+        d.setUint32(at + VIEW_FRAME, frame, true);
+        d.setUint8(at + VIEW_MODE, mode);
+        d.setUint8(at + VIEW_MODE + 1, projection);
+        d.setUint16(at + VIEW_MODE + 2, 0, true);
+        v.forEach((x, k) => {
+          d.setFloat64(at + (at8[k] ?? 0), x, true);
+        });
+      },
+      f: [frame, mode, projection, ...v],
     });
   }
 

@@ -54,6 +54,21 @@ fn overlay_wgsl_translates_to_glsl_es_300() {
     translates_to_glsl_es_300("src/overlay/overlay.wgsl");
 }
 
+/// The styled fill is drawn on T2 too (#405): it validates and translates to GLSL ES 3.00.
+#[test]
+fn fill_wgsl_translates_to_glsl_es_300() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/fill/fill.wgsl");
+    let src = std::fs::read_to_string(path).unwrap_or_default();
+    assert!(!src.is_empty(), "fill.wgsl missing");
+    let module = match naga::front::wgsl::parse_str(&src) {
+        Ok(m) => m,
+        Err(e) => panic!("fill.wgsl: {}", e.emit_to_string(&src)),
+    };
+    let v = Validator::new(ValidationFlags::all(), Capabilities::empty()).validate(&module);
+    assert!(v.is_ok(), "fill.wgsl: {v:?}");
+    translates_to_glsl_es_300("src/fill/fill.wgsl");
+}
+
 fn translates_to_glsl_es_300(rel: &str) {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(rel);
     let src = std::fs::read_to_string(path).unwrap_or_default();

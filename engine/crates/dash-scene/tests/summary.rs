@@ -14,7 +14,14 @@ fn norm(v: &Value) -> Value {
     match v {
         Value::Number(n) => serde_json::json!(n.as_f64()),
         Value::Array(a) => Value::Array(a.iter().map(norm).collect()),
-        Value::Object(o) => Value::Object(o.iter().map(|(k, v)| (k.clone(), norm(v))).collect()),
+        // The label boxes are `e2e:engine-labels`' and `layer.json`'s (#69 Part 1), not this
+        // fixture's.
+        Value::Object(o) => Value::Object(
+            o.iter()
+                .filter(|(k, _)| *k != "thresholdLabels" && *k != "eventLabels")
+                .map(|(k, v)| (k.clone(), norm(v)))
+                .collect(),
+        ),
         other => other.clone(),
     }
 }
@@ -48,6 +55,8 @@ fn summaries_match_ts() {
             selection: Default::default(),
             fit: None,
             fade: None,
+            stacked: None,
+            view: Default::default(),
         };
         let got = build(&v)
             .1

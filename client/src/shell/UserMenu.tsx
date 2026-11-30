@@ -1,6 +1,7 @@
 /**
- * The user menu (D9): identity, theme (Dark, Light, System), About and Sign out (VL-001). Sign out
- * is hidden when the session cannot sign out (the fixed local principal, D12).
+ * The user menu (D9): identity, theme (Dark, Light, System; VL-001), motion (Follow system, Full,
+ * Reduced; VL-016 as amended), About and Sign out. Sign out is hidden when the session cannot sign
+ * out (the fixed local principal, D12).
  */
 import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
@@ -13,7 +14,9 @@ import { Button } from '../kit/Button';
 import { Icon, type IconName } from '../kit/Icon';
 import { Menu, MenuItem, MenuSection } from '../kit/Menu';
 import { Popover } from '../kit/Popover';
+import { MOTION_PREFS, type MotionPref } from '../theme/motion';
 import { THEME_PREFS, type ThemePref } from '../theme/theme';
+import { useMotion } from '../theme/useMotion';
 import { useTheme } from '../theme/useTheme';
 import { AboutDialog } from './AboutDialog';
 import styles from './UserMenu.module.css';
@@ -29,6 +32,12 @@ const THEME: Readonly<Record<ThemePref, { label: MessageId; icon: IconName }>> =
   dark: { label: 'theme.dark', icon: 'moon' },
   light: { label: 'theme.light', icon: 'sun' },
   system: { label: 'theme.system', icon: 'monitor' },
+};
+
+const MOTION: Readonly<Record<MotionPref, { label: MessageId; icon: IconName }>> = {
+  system: { label: 'motion.system', icon: 'monitor' },
+  full: { label: 'motion.full', icon: 'play' },
+  reduced: { label: 'motion.reduced', icon: 'pause' },
 };
 
 export function initials(name: string): string {
@@ -55,6 +64,7 @@ export function UserMenu() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { pref, setPref } = useTheme();
+  const motion = useMotion();
   const [about, setAbout] = useState(false);
   const [signOutFailed, setSignOutFailed] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -104,6 +114,24 @@ export function UserMenu() {
                   }}
                 >
                   {t(THEME[p].label)}
+                </MenuItem>
+              ))}
+            </MenuSection>
+            <MenuSection
+              title={t('user.motion')}
+              selectionMode="single"
+              selectedKeys={[`motion-${motion.pref}`]}
+            >
+              {MOTION_PREFS.map((p) => (
+                <MenuItem
+                  key={p}
+                  id={`motion-${p}`}
+                  icon={<Icon name={MOTION[p].icon} />}
+                  onAction={() => {
+                    motion.setPref(p);
+                  }}
+                >
+                  {t(MOTION[p].label)}
                 </MenuItem>
               ))}
             </MenuSection>

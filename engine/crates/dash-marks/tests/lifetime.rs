@@ -52,6 +52,8 @@ fn ranges_and_values_have_their_own_lifetimes() {
             selection: Default::default(),
             fit: None,
             fade: None,
+            stacked: None,
+            view: Default::default(),
         };
         let mut r = Renderer::new(
             &ctx,
@@ -64,7 +66,7 @@ fn ranges_and_values_have_their_own_lifetimes() {
         assert_eq!(r.debug_resident().len(), 1, "{tier:?}");
         let mut peak = 1;
         let step = (WINDOW.1 - WINDOW.0) / 1000.0;
-        let Camera::Plot2D(cam) = v.camera;
+        let cam = *v.camera.plot();
         let panned = PlotCamera {
             x: Range64 {
                 lo: cam.x.lo + step,
@@ -106,7 +108,7 @@ fn ranges_and_values_have_their_own_lifetimes() {
             prev = c;
         }
         // A manual range far narrower than the data selects the axis encoding (A.3.1).
-        let Camera::Plot2D(cam) = v.camera;
+        let cam = *v.camera.plot();
         v.camera = Camera::Plot2D(PlotCamera {
             y: YRange::Manual(Range64 {
                 lo: 10.0,
@@ -219,6 +221,8 @@ fn cpu_batches_hold_one_batch() {
         selection: Default::default(),
         fit: None,
         fade: None,
+        stacked: None,
+        view: Default::default(),
     };
     let max = 1000u64;
     let mut r = Renderer::new(

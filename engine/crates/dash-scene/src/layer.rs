@@ -28,7 +28,7 @@ pub fn with_thresholds(min: Option<f64>, max: Option<f64>, t: &[ThresholdLine]) 
     (lo, hi)
 }
 
-fn state_role(s: ThresholdState) -> ColourRole {
+pub(crate) fn state_role(s: ThresholdState) -> ColourRole {
     match s {
         ThresholdState::Watch => ColourRole::Watch,
         ThresholdState::Degraded => ColourRole::Degraded,

@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.21-rc · 2026-11-29 |
+| **Version** | 1.24-rc · 2026-11-30 |
 | **Milestone** | M-UI1 (stat delta), M-UI2 (bar chart), M-UI5 (pie, stat grid, table, bar gauge, gauge); M-UI1 (bullet) |
-| **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0028](../adr/0028-chart-seam-bar-chart.md) (the I1 seam, #173 Part 2), [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md) (the bar chart's keys and brush, #173 Part 3a) |
+| **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0028](../adr/0028-chart-seam-bar-chart.md) (the I1 seam, #173 Part 2), [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md) (the bar chart's keys and brush, #173 Part 3a), [ADR-0051](../adr/0051-chart-seam-stat-tiles.md) (the I2 and I3 seam: stat tiles, #174; the pie, #175) |
 | **Source draft** | plans/151/plan.md (not tracked) |
 
 ## 1. Context & problem
@@ -85,9 +85,9 @@ All three accept PromQL instant/range and LogQL metric results; stat also takes 
 
 | Kind | Marks (T02 §4.2) | 3D (VIZ-031, VIZ-086) |
 |---|---|---|
-| barchart | M3, M8, M1 thresholds | #404 (VIZ-031 amended, D16 2026-11-29; #157's matrix keeps its own) |
-| pie / donut | M5 wedges, M8 | #404: never a tilted pie (VIZ-031, VIZ-038) |
-| stat tiles | M8, M1 sparkline, M3 fill | #404 |
+| barchart | M3, M8, M1 thresholds | Comparison layers, [T29](T29-3d-forms-of-the-metrics-kinds.md) §4.2 (grouped: §4.9.1; #157's matrix keeps its own) |
+| pie / donut | M5 wedges, M8 | Comparison rings, never a tilted pie ([T29](T29-3d-forms-of-the-metrics-kinds.md) T29-007; VIZ-031, VIZ-038) |
+| stat tiles | M8, M1 sparkline, M3 fill | Stat columns and history ribbons, [T29](T29-3d-forms-of-the-metrics-kinds.md) §4.2 |
 
 - **Value mark:** state colour with thresholds, else the series colour (T22-004).
 - **Stat `background`:** state colour at 20 % alpha; the glyph always shows.
@@ -190,9 +190,9 @@ Amended by #216 Part 2a: `PanelTable` shows any `TableView` (§5; `PanelRows` is
 ### 4.5 Auto-vis (Table 5-13) and import (VIZ-060)
 | Row | Condition | Result |
 |---|---|---|
-| 11 | *reduced categories*: 2 ≤ N ≤ 50 distinct series keys (any number of varying label keys; names follow T22-005), and either an instant vector (`source === 'instant'`, every series at most one sample) or a range result on a panel with an explicit `options.reducer` | `pie` if (`options.parts` or `planned.partition`), N ≤ 6, every value ≥ 0 and total > 0; else `barchart` (always `barchart` until I3 ships) |
+| 11 | *reduced categories*: 2 ≤ N ≤ 50 distinct series keys (any number of varying label keys; names follow T22-005), and either an instant vector (`source === 'instant'`, every series at most one sample) or a range result on a panel with an explicit `options.reducer` | `pie` if (`options.parts` or `planned.partition`), N ≤ 6, every value ≥ 0 and total > 0 (I3, #175); else `barchart` |
 
-Rows 5, 6, 7 and 8 (the geomap, #184) still come first: a histogram gives a heatmap, a rate rewrite a line, a single value a stat, and placed series a geomap. Row 11 picks only a kind in the caller's `available` set (#173 Part 2). **By surface (owner, #173 Part 3b):** a board `auto` panel passes the default set (without `barchart`), on the stored spec and on the editor's draft alike (the draft preview included), so no stored `auto` panel switches and the bar chart is chosen in the editor; map-sync's `legacyAuto` ([T24-099](T24-geo-schematic-and-widget-panels.md#t24-099--auto-vis-row-8-import), #237) brings rows 8 and 11 to boards together. Explore passes `EXPLORE_VIS` (the default set and `barchart`): it stores nothing, so no stored choice can switch; it sends vectors on the range route without a reducer, so a vector query stays a line until Explore runs instant vectors. A range result without a `reducer` falls through to row 14 (line). Row 7 picks `stat` only while the Bullet kind is not implemented (VIZ-065: auto-vis is limited to the kinds available). Once #165's Bullet ships, a single value with a threshold or a `target` MUST select `bullet` (VIZ-039, T02 §4.7), and a single value with neither still selects `stat` (T22-031, §4.8).
+Rows 5, 6, 7 and 8 (the geomap, #184) still come first: a histogram gives a heatmap, a rate rewrite a line, a single value a stat, and placed series a geomap. Row 11 picks only a kind in the caller's `available` set (#173 Part 2). **By surface (owner, #173 Part 3b):** a board `auto` panel passes the default set (without `barchart` or `pie`), on the stored spec and on the editor's draft alike (the draft preview included), so no stored `auto` panel switches and the bar chart and the pie are chosen in the editor; map-sync's `legacyAuto` ([T24-099](T24-geo-schematic-and-widget-panels.md#t24-099--auto-vis-row-8-import), #237) brings rows 8 and 11 to boards together. Explore passes `EXPLORE_VIS` (the default set, `barchart`, `pie` and `stateTimeline`): it stores nothing, so no stored choice can switch; it sends vectors on the range route without a reducer, so a vector query stays a line until Explore runs instant vectors. A range result without a `reducer` falls through to row 14 (line). Row 7 picks `stat` only while the Bullet kind is not implemented (VIZ-065: auto-vis is limited to the kinds available). Once #165's Bullet ships, a single value with a threshold or a `target` MUST select `bullet` (VIZ-039, T02 §4.7), and a single value with neither still selects `stat` (T22-031, §4.8).
 
 **Parts of a whole.** When it is uncertain whether the values are parts of a whole, the panel shows bars. A whole is recognised in two ways:
 - the panel option `parts: true`;
@@ -242,8 +242,8 @@ orthographic pose equals the 2D picture) and [T27-012](T27-time-series-style-axe
 state, and the disabled button on Canvas 2D). 2D is the default (VIZ-077), and the 3D view is never a
 spec key, so T22-002 stands. Keys, colours, selection, focus, the table view and the meter are unchanged
 across the morph. Every 3D form meets VIZ-078 and VL-023/VL-024; over its 3D budget it uses its row's
-LOD and the meter says so; its `a11y` summary is the 2D one plus `3D view`. #404 keeps the forms of the
-other metrics kinds consistent with these.
+LOD and the meter says so; its `a11y` summary is the 2D one plus `3D view`. [T29](T29-3d-forms-of-the-metrics-kinds.md) gives the forms of the
+other metrics kinds and the shared rules (T29-002 to T29-006) these forms also follow.
 
 #### T22-023 — Problems stand out
 **MUST** — (VIZ-102; the categorical counterpart of
@@ -544,7 +544,7 @@ animates for 120 ms, cut under reduced motion; a cell type that needs thresholds
 |---|---|---|---|
 | B1 (#413) | Table model, transforms, view and worker | — | VIZ-100; §4.7.2; `unit:table-model`, `unit:table-view`, `unit:table-view-perf` |
 | B2 (#414) | Table panel (DOM): text cells, sort, filter, resize, reorder, hide, frozen, row selection and the `tableRow` target, the issue chip, the table version, the editor | B1, #164 | VIZ-041 (part), VIZ-042, VIZ-102, T22-023; `unit:table-keys`, `unit:board-spec-table`, `unit:issue-chip`, `e2e:table-panel` |
-| B3 (#415) | Bar gauge panel on the engine with the Canvas 2D fallback | B1, #69 (M3, M8) | VIZ-101, T22-021, T22-028 to T22-030; `unit:bargauge-plan`, `e2e:bargauge-panel`, its goldens |
+| B3 (#415) | Bar gauge panel on the engine with the Canvas 2D fallback ([ADR-0047](../adr/0047-chart-seam-bar-gauge.md): the seam, the layout and Canvas 2D; `bargauge` joins `ENGINE_KINDS` with #69's M3, M8 and M9) | B1, #69 (M3, M8) | VIZ-101, T22-021, T22-028 to T22-030; `unit:bargauge-plan`, `e2e:bargauge-panel`, its goldens |
 | B4 (#416) | Table chart cells on the `tableCells` frame (gauge, sparkline, mini-heatmap, coloured text and background, state, delta) | B2, B3 | VIZ-040 (part); `unit:table-cells`, `table-cells` golden |
 | B5 (#417) | Table rich cells: JSON, tags, Markdown, image, link, action, entity, pivots | B2 | VIZ-040 (rest) |
 | B6 (#418) | Table groups, row detail, footer, wrap, copy as TSV and Markdown, Parquet export | B2 | VIZ-041 (rest); `itest:export-parquet` |
@@ -618,7 +618,7 @@ state, baseline, delta, drawn`. Summary facts as T22-014, with `target` in the c
 | bullet | M3 ranges, measure and target; M1 axis; M8; M9 | **Extruded bullets in an entity grid**: the measure an M11 box along X, the ranges low translucent slabs, the target a thin upright plane | the value | the measure's thickness | grid row (one bullet per row) | 64 rows |
 
 The entity grid is ⌈√n⌉ columns in sort order, row-major (bullets: one per row). The stat's own 3D
-form is #404's, which keeps it consistent with these. The morph (T22-022: T27-011, T27-012) raises
+form is [T29](T29-3d-forms-of-the-metrics-kinds.md)'s stat columns, on the same floor grid. The morph (T22-022: T27-011, T27-012) raises
 each 2D tile into its prism; selection, focus and the issue chip carry over, non-OK tiles stay lit and
 the others fog (T22-023). A single tile is a grid of one.
 
@@ -847,7 +847,8 @@ export type VisSpec = /* existing line | bars | heatmap */
   | ({ kind: 'stat'; title: string; unit: Unit;                              // absent keys = today
       colourMode?: 'value' | 'background' | 'none'; textMode?: 'auto' | 'value' | 'valueAndName' | 'name';
       graphMode?: 'sparkline' | 'none'; orientation?: 'auto' | 'horizontal' | 'vertical';
-      valueRange?: ValueRange } & Partial<Ov>)                                // sparkline value axis; absent = auto
+      valueRange?: ValueRange;                                                // sparkline value axis; absent = auto
+      baselineOffset?: '1h' | '1d' | '7d' | '28d' } & Partial<Ov>)            // the tile readout's `<b> 1 d ago` (ADR-0051)
   | ({ kind: 'barchart'; title: string; unit: Unit; orientation: 'horizontal' | 'vertical';
       valueLabels: boolean; names?: 'hidden';                                 // names: set by the fit (ADR-0028)
       valueRange?: ValueRange; thresholds?: ThresholdLine[] } & Ov)           // ghost: dashed `text-muted` (no `text-secondary` token)
@@ -863,8 +864,8 @@ export interface PickEvent { keys: string[]; gesture: 'click' | 'brush';
 
 // Payload for the T25 Inspector host: the InspectorTarget member {type:'mark'; target: InspectTarget}; members per T25-011
 // In client/src/inspector/types.ts (amended by #173 Part 3a): panelId null on Explore, query null before a run;
-// `kind` is 'barchart' in I1 (I2 and I3 add theirs)
-export interface InspectTarget { panelId: string | null; kind: 'barchart'; title: string; mark: Mark;   // #167 adds group: string | null (T22-039)
+// `kind` is 'barchart' in I1; I2 adds 'stat' (a tile, ADR-0051); I3 adds 'pie'
+export interface InspectTarget { panelId: string | null; kind: 'barchart' | 'stat' | 'pie'; title: string; mark: Mark;   // stat in I2 (#174), pie in I3 (#175); #167 adds group: string | null (T22-039)
   members: CategoryRow['members'];   // aggregate: the Inspector shows members[0] as `<name> (in other)` plus the list
   unit: Unit; window: TimeWindow; query: { lang: 'promql' | 'logql'; text: string } | null }
 ```
@@ -872,10 +873,10 @@ export interface InspectTarget { panelId: string | null; kind: 'barchart'; title
 | Kind | Accepts |
 |---|---|
 | barchart | `categories`, at most 200 |
-| pie | `categories`, at most 6, each ≥ 0 |
+| pie | `categories`, at most 6, each ≥ 0 (amended by #175, [ADR-0051](../adr/0051-chart-seam-stat-tiles.md): the `other (n)` aggregate keeps the key `other:pie`; a pie part that is negative or not finite is the issue `parts`; every engine lays out with `pieLayout`, wedges clockwise from 12 o'clock, a donut's hole 60 % of the radius; a non-OK part never merges into `other (n)`, T22-023) |
 | stat | `scalar` or `series` (as today), or `stats` with 1–64 tiles |
 
-Tiles are laid out in ⌈√n⌉ columns. `horizontal` puts them all in one row and `vertical` all in one column.
+Tiles are laid out in ⌈√n⌉ columns. `horizontal` puts them all in one row and `vertical` all in one column (amended by #174, [ADR-0051](../adr/0051-chart-seam-stat-tiles.md): `statGrid`, whole-pixel edges and a `space-1` gap, shared by every engine and the tiles' DOM buttons; with `colourMode: 'value'` an OK value keeps the text colour and only non-OK values take their state's text colour, T22-023).
 
 ### 5.2 TS transforms (`client/src/vis/reduce.ts`)
 ```ts
@@ -1162,3 +1163,6 @@ None.
 | 1.19-rc | 2026-11-29 | #155: §4.7 the table and bar gauge: T22-021 GPU first (`ENGINE_KINDS`), T22-022 the 3D form and morph and T22-023 problems stand out (owner decision D16; the morph by T27-011 and T27-012; VIZ-102), for every later metrics kind; T22-024 to T22-027 the table (model and transforms, cell types, interactions, the GPU grid), T22-028 to T22-030 the bar gauge; the table version; §3 rows; §11 issues B1 to B8 |
 | 1.20-rc | 2026-11-29 | #165: §4.8 gauge and bullet over the `stats` frame: T22-031 bullet before gauge (auto-vis row 7, boards through `legacyAuto`), T22-032 the gauge, T22-033 the bullet, T22-034 their interactions; their marks and the 3D forms of gauge and bullet (extruded, in an entity grid); the gauge version; §3 rows (VIZ-039, VIZ-065 row 7, VIZ-096, VIZ-097); §10.4 points at §4.8 instead of a planning file; §11 issues D1 to D3 |
 | 1.21-rc | 2026-11-29 | #167: §4.9 grouped and stacked bar charts: T22-035 groups and slots (duplicate slots told apart, the category cap on totals), T22-036 the group cap keeping max, min and the worst groups with exact disclosure, T22-037 stacks with `other + (n)` and `other − (n)` (non-OK segments never merged; percent falls back on negatives), T22-038 group identity (patterns, colours, legend), T22-039 the pair-set filter, keys, tooltip, Inspector `group` and table rows; marks and the grouped and stacked 3D columns with Spread; the grouped-bars version; §3 row; §11 issues E1 to E3 |
+| 1.22-rc | 2026-11-29 | #404: §4.2's 3D column, T22-022 and §4.8.1 point to [T29](T29-3d-forms-of-the-metrics-kinds.md) for the bar chart, pie and stat; the table grid's mirror in 3D is T29-008 |
+| 1.23-rc | 2026-11-30 | #174 (I2, stat tiles): new [ADR-0051](../adr/0051-chart-seam-stat-tiles.md) (header); §5.1 the stat spec's `baselineOffset` (the tile readout), `InspectTarget.kind` `stat` for a tile, the tile grid `statGrid` and the OK value in the text colour under `colourMode: 'value'` |
+| 1.24-rc | 2026-11-30 | #175 (I3, pie and donut; numbered after #174's 1.23-rc): [ADR-0051](../adr/0051-chart-seam-stat-tiles.md) decision 8 (header); §5.1 `InspectTarget.kind` `pie`, the `pie` row's aggregate key, `parts` issue and shared layout, and a non-OK part never merged; §4.5 row 11 and its surface text: the pie ships, chosen in the editor on boards and in Explore's `EXPLORE_VIS` |

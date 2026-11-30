@@ -8,6 +8,15 @@ import type { GeoFrame } from '../vis/geo/frame';
 import type { Basemap } from '../vis/geo/types';
 import type { Completeness } from './decode';
 
+/** One comparison layer of a single-series line (#69 Part 1 §4.5). */
+export interface ComparisonLayer {
+  readonly offset: '1d' | '7d';
+  readonly state: 'loading' | 'ready' | 'failed';
+  readonly series: SeriesFrame | null;
+  /** Why it failed (the notice's text); absent otherwise. */
+  readonly reason?: string;
+}
+
 /** A series' labels. */
 export type Labels = Readonly<Record<string, string>>;
 
@@ -27,6 +36,11 @@ export interface SeriesFrame {
    * name or the label set.
    */
   readonly name?: string;
+  /**
+   * A series a complete refresh no longer returned (T21-008 (b)): appended by the state timeline's
+   * key memory with no samples, and drawn Unknown, "no longer returned". Absent on every other.
+   */
+  readonly vanished?: true;
 }
 
 /**
@@ -64,6 +78,14 @@ export interface CategoryMember {
 /** A bar or wedge; `members` is non-null only on the `other (n)` aggregate (I3). */
 export interface CategoryRow extends Mark {
   readonly members: readonly CategoryMember[] | null;
+}
+
+/**
+ * A stat tile (T22 §5.1, ADR-0051): a reduced series with its sparkline (the merged series over the
+ * window; null for an instant or scalar answer, or with `graphMode: 'none'`).
+ */
+export interface StatTile extends Mark {
+  readonly spark: { readonly timestamps: Float64Array; readonly values: Float64Array } | null;
 }
 
 /**
@@ -135,6 +157,16 @@ export type FrameData =
       readonly fit?: TimeWindow;
       /** Line: fade from the series drawn before over 150 ms (ADR-0039); ignored with nothing drawn. */
       readonly transition?: 'crossfade';
+      /**
+       * A single-series line's comparison layers in 3D (#69 Part 1 §4.5, VIZ-147): the panel query
+       * at −1d and −7d, its samples shifted forward by the offset. Ignored in 2D.
+       */
+      readonly comparison?: readonly ComparisonLayer[];
+      /**
+       * State timeline: the query step, the gap threshold (T21-004); absent = the smallest step
+       * between samples, else 1 ms. Other kinds ignore it.
+       */
+      readonly stepMs?: number;
     }
   | { readonly kind: 'heatmap'; readonly heatmap: HeatmapFrame }
   | { readonly kind: 'scalar'; readonly scalar: ScalarFrame }
@@ -146,6 +178,12 @@ export type FrameData =
     }
   /** A geomap's validated rows over its basemap (ADR-0027, T24 §5.15). */
   | { readonly kind: 'geo'; readonly geo: GeoFrame }
+  /** A stat's drawn tiles, in draw order, and the panel's coverage (ADR-0051, T22 §5.1). */
+  | {
+      readonly kind: 'stats';
+      readonly tiles: readonly StatTile[];
+      readonly coverage: Coverage;
+    }
   /** A histogram's bins, groups and contributions (T21 §5, ADR-0045). */
   | { readonly kind: 'histogram'; readonly histogram: HistogramFrame };
 
@@ -158,6 +196,11 @@ export const EMPTY_BASEMAP: Basemap = Object.freeze({
 
 /** The most rows a `categories` frame holds (T22-006, T22 §5.1). */
 export const MAX_CATEGORIES = 200;
+/** The most rows a bar gauge's `categories` frame holds (T22-029, ADR-0047): virtualised. */
+export const MAX_GAUGE_ROWS = 2000;
+
+/** The most tiles a `stats` frame holds (T22-006, T22 §5.1). */
+export const MAX_STAT_TILES = 64;
 
 /** A coverage with nothing in it: no rows, a complete run and no baseline. */
 export const EMPTY_COVERAGE: Coverage = Object.freeze({
@@ -193,6 +236,8 @@ export type FrameDataIssue =
   | { code: 'finite' }
   | { code: 'grid'; key: string }
   | { code: 'cap'; count: number; max: number }
+  /** A pie's parts that are negative or not finite (T22-009). */
+  | { code: 'parts'; parts: number }
   /** A geomap row set breaks T24-089 (`validateGeoRows`): the first failing check. */
   | { code: 'geo'; detail: 'order' | 'value' | 'state' | 'draw' | 'group' | 'coverage' }
   /** A histogram frame's edges, counts, CSR offsets or sorted offsets are invalid (T21 §5). */
@@ -282,22 +327,76 @@ export function validateFrameData(spec: VisSpec, data: FrameData): FrameDataIssu
       return data.kind === 'heatmap' ? heatmapIssue(data.heatmap) : { code: 'kind' };
     case 'stat':
       if (data.kind === 'scalar') return null;
+      if (data.kind === 'stats') return tilesIssue(data.tiles);
       return data.kind === 'series' ? seriesIssue(data.series) : { code: 'kind' };
     case 'barchart':
-      return data.kind === 'categories' ? categoriesIssue(data.categories) : { code: 'kind' };
+      return data.kind === 'categories'
+        ? categoriesIssue(data.categories, MAX_CATEGORIES)
+        : { code: 'kind' };
+    case 'bargauge':
+      return data.kind === 'categories'
+        ? categoriesIssue(data.categories, MAX_GAUGE_ROWS)
+        : { code: 'kind' };
+    case 'pie':
+      return data.kind === 'categories' ? wedgesIssue(data.categories) : { code: 'kind' };
     case 'geomap':
       return data.kind === 'geo' ? null : { code: 'kind' };
+    case 'stateTimeline':
+      // T21 §5: series from a range result; the step, when given, is finite and positive.
+      if (data.kind !== 'series') return { code: 'kind' };
+      if (data.stepMs !== undefined && !(Number.isFinite(data.stepMs) && data.stepMs > 0)) {
+        return { code: 'finite' };
+      }
+      return seriesIssue(data.series);
     case 'histogram':
       if (data.kind !== 'histogram') return { code: 'kind' };
       return histogramFrameValid(data.histogram) ? null : { code: 'bins' };
   }
 }
 
-/** ADR-0028: at most `MAX_CATEGORIES` rows, then the first key that is malformed or repeated. */
-function categoriesIssue(rows: readonly CategoryRow[]): FrameDataIssue | null {
-  if (rows.length > MAX_CATEGORIES) {
-    return { code: 'cap', count: rows.length, max: MAX_CATEGORIES };
+/** The most wedges a pie draws (T22-009): its parts, or fewer with `other (n)`. */
+export const MAX_WEDGES = 6;
+
+/**
+ * A pie's wedges (T22 §5.1, #175): at most 6, each value finite and ≥ 0 (`parts`), then the first
+ * key that is malformed or repeated; the one aggregate keeps the key `other:pie`.
+ */
+function wedgesIssue(rows: readonly CategoryRow[]): FrameDataIssue | null {
+  if (rows.length > MAX_WEDGES) return { code: 'cap', count: rows.length, max: MAX_WEDGES };
+  const bad = rows.filter((r) => !(Number.isFinite(r.value) && r.value >= 0)).length;
+  if (bad > 0) return { code: 'parts', parts: bad };
+  const seen = new Set<string>();
+  for (const r of rows) {
+    const ok = r.members === null ? KEY_PATTERN.test(r.key) : r.key === 'other:pie';
+    if (!ok || seen.has(r.key)) return { code: 'key', key: r.key };
+    seen.add(r.key);
   }
+  return null;
+}
+
+/**
+ * ADR-0051: 1 to `MAX_STAT_TILES` tiles, then the first key that is malformed or repeated, then the
+ * first sparkline whose lengths differ or whose times do not increase.
+ */
+function tilesIssue(tiles: readonly StatTile[]): FrameDataIssue | null {
+  if (tiles.length === 0 || tiles.length > MAX_STAT_TILES) {
+    return { code: 'cap', count: tiles.length, max: MAX_STAT_TILES };
+  }
+  const seen = new Set<string>();
+  for (const x of tiles) {
+    if (!KEY_PATTERN.test(x.key) || seen.has(x.key)) return { code: 'key', key: x.key };
+    seen.add(x.key);
+  }
+  return seriesIssue(
+    tiles.flatMap((x) => (x.spark === null ? [] : [{ key: x.key, labels: x.labels, ...x.spark }])),
+  );
+}
+
+/**
+ * ADR-0028, ADR-0047: at most `max` rows, then the first key that is malformed or repeated.
+ */
+function categoriesIssue(rows: readonly CategoryRow[], max: number): FrameDataIssue | null {
+  if (rows.length > max) return { code: 'cap', count: rows.length, max };
   const seen = new Set<string>();
   for (const r of rows) {
     if (!KEY_PATTERN.test(r.key) || seen.has(r.key)) return { code: 'key', key: r.key };
@@ -314,6 +413,7 @@ export function emptyFrameData(spec: VisSpec): FrameData {
   switch (spec.kind) {
     case 'line':
     case 'bars':
+    case 'stateTimeline':
       return { kind: 'series', series: [] };
     case 'heatmap':
       return {
@@ -327,6 +427,8 @@ export function emptyFrameData(spec: VisSpec): FrameData {
     case 'stat':
       return { kind: 'scalar', scalar: { value: NaN, timestampMs: NaN } };
     case 'barchart':
+    case 'pie':
+    case 'bargauge':
       return { kind: 'categories', categories: [], coverage: EMPTY_COVERAGE };
     case 'geomap':
       return {
@@ -392,6 +494,8 @@ export function seriesName(labels: Readonly<Record<string, string>>): string {
 /** The value a stat shows: the scalar, or the last finite value of the first series. */
 export function statValue(data: FrameData): number {
   if (data.kind === 'scalar') return data.scalar.value;
+  // A stats frame's first tile (one tile: the single stat, ADR-0051).
+  if (data.kind === 'stats') return data.tiles[0]?.value ?? NaN;
   if (data.kind !== 'series') return NaN;
   const vs = data.series[0]?.values ?? new Float64Array(0);
   for (let i = vs.length - 1; i >= 0; i--) {

@@ -1,0 +1,138 @@
+# The 3D view and the 2D ↔ 3D morph
+
+Every chart the GPU engine draws can be seen in 3D (#69 Part 1, owner decision D16). Part 1 brings
+the line chart with its overlays; the other metrics kinds follow, each with its 3D form, as they
+move to the engine. The seam is [ADR-0044](../../designs/adr/0044-chart-3d-view-and-engine-rebind.md);
+the forms are [T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md) §4.3.
+
+## Using it
+
+| Input | In 2D | While morphing | In 3D |
+|---|---|---|---|
+| the **3D** button (top right of the chart) or `T` on the focused chart | morph to 3D | reverse from where it is | morph back to 2D |
+| `Esc` | — | reverse | morph back to 2D |
+| drag | the 2D camera (pan, brush) | — | orbit: yaw, and pitch between −10° and 89° |
+| right or middle drag | — | — | pan the target |
+| wheel | the 2D zoom | — | dolly along the pointer's ray, the point under it kept (T02-021) |
+| double-click | — | — | back to the default (oblique) pose |
+| click on a lane | — | — | selects its series: it moves to the front lane |
+
+The morph takes `motion.morph-3d` (300 ms) on `motion.easing-smooth`. Under
+[reduced motion](visual-design.md#reduced-motion-and-the-motion-preference) there is no motion: the view changes in the next frame both ways
+(VL-016). New data that arrives during a morph is held and applied when it ends (T27-012).
+
+On Canvas 2D (no GPU, `?engine=canvas2d`, or after a failure) the button is shown disabled with
+"3D needs the GPU engine"; `T` does nothing.
+
+The 3D view is not yet kept in the URL (#94).
+
+## How it works
+
+- **The view controller** (`client/src/engine/controller/view.ts`) runs on the main thread beside
+  the camera controller ([ADR-0030](../../designs/adr/0030-engine-camera-controller-on-main.md)). It
+  owns the state (2D, morphing, 3D), the pose and the clock, and while the view moves it writes one
+  View record per animation frame into the input ring. While in 3D the 2D camera controller is
+  suspended.
+- **The engine** (`dash-scene` `camera.rs`) maps a View record to a camera: `Plot2D`, `Morph` or
+  `Orbit3D`. The plot lives in a world box x ∈ [0, aspect], y ∈ [0, 1], z ∈ [0, depth]; the morph
+  interpolates the pose (rotation slerp, target lerp, distance on a geometric path) and grows the
+  field of view from 0, so t = 0 is the 2D picture bit for bit and t = 1 the 3D pose. The line's default
+  pose is an **oblique waterfall** (VIZ-085): no rotation, x and the value axis parallel to the
+  screen, depth sheared up and to the right at 45° so the back lane sits 0.35 plot heights above the
+  front (`OBLIQUE_RISE`), the sheared box fitted to 92 % of the plot. Every lane keeps the same x
+  scale, so peaks line up across lanes, and the morph from 2D starts exactly on the 2D view (the
+  shear grows from 0 with the morph). A perspective orbit (yaw −30°, pitch 20°) remains available
+  as `OrbitCamera::default_pose`.
+- **The front lane.** The selected series, on either axis, or the first, is the front lane: it
+  moves to lane 0, the lanes before its own one lane back each, the rest where they were
+  (`depth::front_order`); each series keeps its axis, and the right wall's labels follow the
+  right series. The
+  move takes `motion.morph-3d`, smoothstep-eased; under reduced motion it cuts. The front lane is
+  drawn at full width and contrast; the other lanes are 0.6 of its width and mixed toward the
+  background to `opacity.dimmed`, as far as the view has gone towards the oblique pose (none at a
+  front pose).
+- **The 3D click.** A click (no drag) is a Select record, as in 2D. The engine picks on the
+  presentation on screen: the series it draws (the 3D cap), their lanes (the front order and its
+  move, the right axis's gap), each against its own axis domain, through the camera it was
+  presented with (`hover::pick_item_3d`), within 8 px; where lines overlap, the one drawn in
+  front (the smallest presented depth among the lines covering the click) wins, as the renderer's
+  depth test shows it. The series becomes the selection and so the
+  front lane.
+- **No upload.** The worker draws the same instance buffers under the new view; only the per-frame
+  uniforms change (`bench:morph-3d`: 0 buffer uploads during the morph).
+- **Depth.** In 3D the line pass gains a depth prepass and depth test (Depth32Float on WebGPU,
+  Depth24Plus on WebGL2); a linear depth cue dims far lanes, scaled so the front pose draws the 2D
+  picture. Planes and text are drawn after the lines and tested against them.
+- **Events.** The frame reports `view3d` (`available`, `view`, `p`) on every bind and every morph
+  frame. `ChartFrame` mirrors it as `data-view3d`, `data-view-p` and `data-has-3d`.
+
+### The View record
+
+`0x27`, 104 bytes ([the input ring](engine.md#the-input-ring-part-c2a1)): the frame, the mode
+(`flat`, `morph`, `orbit`), the projection (perspective or orthographic), the eased progress t, the
+linear progress p, yaw, pitch, distance, target x, y, z, the field of view or half-height and the
+box depth.
+
+## The 3D forms of the line
+
+| 2D | 3D |
+|---|---|
+| several series | each series on its own lane, front to back in legend order, in the oblique waterfall; the box gets deeper with the lanes (0.18 per lane, between 0.5 and 1.6) |
+| one series | a ribbon with its fill, plus the comparison layers (below) |
+| area fill | a ribbon from the line down to the floor |
+| threshold lines | planes across the box at their value; threshold areas as translucent slabs |
+| time regions, ranged events | vertical slabs across the lanes |
+| events | vertical lines with their labels |
+| right axis | its series behind a one-lane gap, its labels on the right wall; with every series on the right axis, the chart's one axis on the right (2D and 3D) |
+| axis and label text | wall text on the box; labels as billboards that face the camera, decluttered while orbiting |
+
+Planes and the series past the 2D cap fade in over the second half of the morph (p ∈ [0.5, 1]), so
+the first half looks like the 2D chart tilting away. The fade follows membership of the 2D view's
+series (the first 500 in data order), not lane numbers: a series beyond the cap moved to the front
+still fades in, and on a two-axis chart each axis keeps the 2D view's series of that axis. The axes
+are scaled to the 2D view's series, so the morph's start is the 2D picture. An axis group whose
+series are all beyond the 2D cap (a late group, 3D only) is still drawn: its axis spans all its
+series, takes no label band, and its labels and series fade in with the morph. A late left group
+swaps places with the right group, which is then the chart's primary axis on the right, as in
+the 2D view.
+
+**Series caps.** 2D draws 500 series (ADR-0014 §4); 3D and the morph draw up to 2 000, one lane
+each. The coverage notice in 2D reads "500 of 2,000 series".
+
+## Comparison layers
+
+A line with exactly one series, in 3D, also shows the same query at −1 day and −7 days on lanes
+behind it, its samples shifted forward so they line up in time (VIZ-147). The host runs them
+(`vis/useComparisonLayers.ts`) through the panel's or Explore's own range request, under the same
+tenant and scopes, only while the frame is in 3D; leaving 3D or adding a series cancels them. They
+come in `FrameData.comparison`, each layer `loading`, `ready` or `failed`.
+
+| State | Shown |
+|---|---|
+| loading | the ribbon, and "Loading comparison layers (−1d, −7d)…" |
+| one failed | the other lanes, and "Comparison −7d failed: <reason>" |
+| both failed | the ribbon, and "Comparison layers failed: <reason>" |
+
+The comparison lanes are hidden at the front pose, where they would hide the series.
+
+## The dev gallery
+
+`/dev/gallery?set=3d` shows the 3D set: `line-multi`, `line-single` (with `&compare=ok`,
+`7d-slow-fail` or `fail` to simulate the comparison runs), `line-2000`, `line-regions`,
+`line-threshold-areas`, `line-ranged-events`, `line-two-axes`, `axes-3l1r`, `line-labels`,
+`text-fallback` and a kind swap (line ↔ geomap).
+
+## Tests
+
+`unit:camera-morph-ends`, `unit:camera-morph-path`, `unit:view-controller`, `unit:instance-depth`,
+`unit:lanes-2000`, `unit:comparison-layers`, `golden:3d-forms`, `golden:3d-occlusion`,
+`e2e:morph-3d` (with `-single`, `-overlays`, `-2000`) and `bench:morph-3d`
+([T05 §7.1](../../designs/technical/T05-testing-and-performance.md#71-gate-catalogue)).
+
+## Designs
+
+[ADR-0044](../../designs/adr/0044-chart-3d-view-and-engine-rebind.md);
+[T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md) T27-011, T27-012, §4.3;
+[T02](../../designs/technical/T02-vis-engine.md) §4.2 (depth), §4.6 (cameras);
+[05](../../designs/product/05-visualisation-catalogue.md) VIZ-031, VIZ-085, VIZ-086, VIZ-147;
+[08](../../designs/product/08-visual-language.md) VL-016.

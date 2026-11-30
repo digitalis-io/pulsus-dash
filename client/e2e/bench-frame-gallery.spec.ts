@@ -28,6 +28,7 @@ import {
   report,
   reportGaps,
   SCRIPT,
+  type Step,
 } from './bench/frameBench.ts';
 import { framesReady, liveCanvas, webgpuReportOnly } from './engine.ts';
 import { frame, GALLERY_IDS, GALLERY_URL } from './helpers.ts';
@@ -46,6 +47,8 @@ const PAGES: readonly { id: string; series: number; points: number }[] = [
   { id: 'line-events', series: 1, points: 1_440 },
   // #282 Part 2b: the shaded page (report-only fps until the lab, T05 §4.3).
   { id: 'line-area', series: 3, points: 1_440 + 865 + 1_440 },
+  // #405: a stacked page with its fill (report-only, as above).
+  { id: 'line-stacked', series: 4, points: 240 + 121 + 240 + 240 },
 ];
 
 const LEGS: readonly { leg: BenchLeg; query: string }[] = [
@@ -257,5 +260,44 @@ test.describe(GATE, () => {
       ]),
     );
     expect(reportGaps(readResults(GATE), want), 'the report').toEqual([]);
+  });
+});
+
+/**
+ * `bench:frame-gallery` `bargauge-2000` (#415; T22 §4.7.10, report only): the 2 000-row
+ * `bargauge-lcd` page scrolled end to end and back by 160 plain wheels of 300 px, on Canvas 2D
+ * (the bar gauge has no engine marks yet, ADR-0047). Budget: median 60 fps, p99 ≥ 45 fps on (b).
+ */
+const GAUGE_SCROLL: readonly Step[] = [
+  ...Array.from({ length: 80 }, (): Step => ({ kind: 'wheel', dy: 300, ctrl: false })),
+  ...Array.from({ length: 80 }, (): Step => ({ kind: 'wheel', dy: -300, ctrl: false })),
+];
+
+test.describe(`${GATE} bargauge`, () => {
+  test('bench:frame-gallery: bargauge-2000 scroll on canvas2d (report only)', async ({
+    browser,
+  }, info: TestInfo) => {
+    test.setTimeout(5 * 60_000);
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    try {
+      const page = await ctx.newPage();
+      await open(page, '/t/demo/dev/bargauge?page=bargauge-lcd&engine=canvas2d');
+      const host = page.locator('[data-gauge-gallery="bargauge-lcd"] [data-chart-frame]');
+      const frameId = await host.getAttribute('data-frame-id');
+      if (frameId === null) throw new Error('bargauge-lcd: no data-frame-id');
+      const sel =
+        '[data-gauge-gallery="bargauge-lcd"] [data-chart-frame] canvas:not([data-retired])';
+      const d = await drive(page, sel, frameId, GAUGE_SCROLL, GALLERY_BOX_MS);
+      const result = summarise(
+        { gate: GATE, case: 'bargauge-2000', leg: 'canvas2d', points: 2000, series: 2000 },
+        d,
+      );
+      await report(info, [result]);
+      expect.soft(result.steps, 'every step dispatched').toBe(GAUGE_SCROLL.length);
+      if (result.timedOut !== true)
+        expect.soft(result.frames, 'frames').toBeGreaterThanOrEqual(MIN_PRESENTS);
+    } finally {
+      await ctx.close();
+    }
   });
 });

@@ -22,12 +22,15 @@ pub mod rec {
     pub const OVERLAY: u8 = 0x24;
     /// A click (plan #68 C2b): discrete, never coalesced.
     pub const SELECT: u8 = 0x25;
+    /// The 3D view (#69 Part 1, ADR-0044): flat, the morph or the orbit; a state record.
+    pub const VIEW: u8 = 0x27;
 }
 
 pub const RESIZE_BYTES: u32 = 40;
 pub const CAMERA_BYTES: u32 = 64;
 pub const OVERLAY_BYTES: u32 = 64;
 pub const SELECT_BYTES: u32 = 40;
+pub const VIEW_BYTES: u32 = 104;
 
 /// Header field offsets.
 pub mod header {
@@ -80,18 +83,40 @@ pub mod select {
     pub const Y: u32 = 32;
 }
 
+/// View payload offsets (#69 Part 1, plan §3.2, §3.6): the frame id, `u8` mode (0 flat, 1 morph,
+/// 2 orbit), `u8` projection (0 perspective, 1 orthographic), a zero `u16`, then `f64`s: the eased
+/// progress t, the linear progress p, yaw and pitch (radians), distance, the target (world x, y,
+/// z), the field of view (perspective, radians) or half-height (orthographic), and the box's depth.
+pub mod view {
+    pub const FRAME: u32 = 16;
+    pub const MODE: u32 = 20;
+    pub const PROJECTION: u32 = 21;
+    pub const T: u32 = 24;
+    pub const P: u32 = 32;
+    pub const YAW: u32 = 40;
+    pub const PITCH: u32 = 48;
+    pub const DISTANCE: u32 = 56;
+    pub const TARGET_X: u32 = 64;
+    pub const TARGET_Y: u32 = 72;
+    pub const TARGET_Z: u32 = 80;
+    pub const LENS: u32 = 88;
+    pub const DEPTH: u32 = 96;
+}
+
 /// The `layout.gen.ts` constants of this module, in order.
-pub const ALL: [(&str, u32); 33] = [
+pub const ALL: [(&str, u32); 48] = [
     ("REC_WRAP", rec::WRAP as u32),
     ("REC_RESIZE", rec::RESIZE as u32),
     ("REC_CAMERA", rec::CAMERA as u32),
     ("REC_OVERLAY", rec::OVERLAY as u32),
     ("REC_SELECT", rec::SELECT as u32),
+    ("REC_VIEW", rec::VIEW as u32),
     ("REC_HEADER_BYTES", HEADER_BYTES),
     ("REC_RESIZE_BYTES", RESIZE_BYTES),
     ("REC_CAMERA_BYTES", CAMERA_BYTES),
     ("REC_OVERLAY_BYTES", OVERLAY_BYTES),
     ("REC_SELECT_BYTES", SELECT_BYTES),
+    ("REC_VIEW_BYTES", VIEW_BYTES),
     ("RESIZE_CSS_W", resize::CSS_W),
     ("RESIZE_CSS_H", resize::CSS_H),
     ("RESIZE_DPR", resize::DPR),
@@ -115,6 +140,19 @@ pub const ALL: [(&str, u32); 33] = [
     ("SELECT_FRAME", select::FRAME),
     ("SELECT_X", select::X),
     ("SELECT_Y", select::Y),
+    ("VIEW_FRAME", view::FRAME),
+    ("VIEW_MODE", view::MODE),
+    ("VIEW_PROJECTION", view::PROJECTION),
+    ("VIEW_T", view::T),
+    ("VIEW_P", view::P),
+    ("VIEW_YAW", view::YAW),
+    ("VIEW_PITCH", view::PITCH),
+    ("VIEW_DISTANCE", view::DISTANCE),
+    ("VIEW_TARGET_X", view::TARGET_X),
+    ("VIEW_TARGET_Y", view::TARGET_Y),
+    ("VIEW_TARGET_Z", view::TARGET_Z),
+    ("VIEW_LENS", view::LENS),
+    ("VIEW_DEPTH", view::DEPTH),
 ];
 
 /// `a` is at or after `b` in seq order (the worker side: valid while they are < 2³¹ apart).

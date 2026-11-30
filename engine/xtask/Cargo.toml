@@ -13,3 +13,9 @@ workspace = true
 [dependencies]
 serde_json.workspace = true
 dash-protocol.workspace = true
+dash-text.workspace = true
+rustybuzz.workspace = true
+png.workspace = true
+sha2.workspace = true
+base64.workspace = true
+brotli.workspace = true

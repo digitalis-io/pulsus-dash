@@ -2,7 +2,9 @@
  * Panel options (board spec v3; T22 §6.1, plan #173 Part 1 §3.3 and §3.6; the widget keys by board
  * spec v5, plan #198 Part 1, T24 §5.1; the board list keys by v6, plan #216 Part 1, T24 §5.5; the
  * geomap keys by v7, plan #234 Part 1 §3.3, T24 §5.15; the log display keys by v12, #298; the stat's queryType by v14, #292;
- * the histogram's keys by v21, #208, T21 §5): the
+ * a Logs panel's minimap and prettify by v16, the log-view version, #370; its dedupe by v17, the
+ * log-dedupe version, #372; the state timeline's keys by v18, #170, T21 §5; the table version's keys by v19, #414; a line's fill and stacking by v20, #405,
+ * T27 §6; the histogram's keys by v21, #208, T21 §5): the
  * keys each kind allows, their types, members and values, the kinds not drawn yet, a kind change
  * (valid values only, #173 Part 3a), and the bar chart's defaults. The Go tables
  * (`server/internal/spec/shape.go`, `validate.go`) are the same; both
@@ -59,6 +61,26 @@ export const OPTION_ORDER: readonly OptionKey[] = Object.freeze([
   'rowLabels',
   'level',
   'queryType',
+  'minimap',
+  'prettify',
+  'dedupe',
+  'mappings',
+  'showValues',
+  'rowHeight',
+  'perPage',
+  // The table version (#414, T22 §4.7.8).
+  'rows',
+  'reducers',
+  'joinBy',
+  'columns',
+  'filters',
+  'footerScope',
+  'frozen',
+  'track',
+  'fillOpacity',
+  'gradientMode',
+  'stack',
+  'stackGroup',
   'binMode',
   'binCount',
   'binWidth',
@@ -110,6 +132,25 @@ export const OPTION_TYPES: Readonly<
   rowLabels: 'array',
   level: 'string',
   queryType: 'string',
+  minimap: 'bool',
+  prettify: 'bool',
+  dedupe: 'string',
+  mappings: 'array',
+  showValues: 'string',
+  rowHeight: 'number',
+  perPage: 'number',
+  rows: 'string',
+  reducers: 'array',
+  joinBy: 'array',
+  columns: 'array',
+  filters: 'array',
+  footerScope: 'string',
+  frozen: 'number',
+  track: 'bool',
+  fillOpacity: 'number',
+  gradientMode: 'string',
+  stack: 'string',
+  stackGroup: 'string',
   binMode: 'string',
   binCount: 'number',
   binWidth: 'number',
@@ -145,14 +186,56 @@ export const OPTION_OBJECT_MEMBERS = Object.freeze({
   },
   size: { by: ['string', 'optional'], min: ['number', 'optional'], max: ['number', 'optional'] },
   view: { lat: ['number', 'required'], lon: ['number', 'required'], zoom: ['number', 'required'] },
+  // The table version (#414): a column entry and a filter, the items of `columns` and `filters`.
+  columns: {
+    field: ['string', 'required'],
+    width: ['number', 'optional'],
+    hidden: ['bool', 'optional'],
+    cell: ['object', 'optional'],
+    align: ['string', 'optional'],
+    wrap: ['bool', 'optional'],
+    footer: ['string', 'optional'],
+  },
+  filters: {
+    field: ['string', 'required'],
+    op: ['string', 'required'],
+    text: ['string', 'optional'],
+    pattern: ['string', 'optional'],
+    cmp: ['string', 'optional'],
+    value: ['number', 'optional'],
+    from: ['number', 'optional'],
+    to: ['number', 'optional'],
+    expr: ['string', 'optional'],
+  },
+} as const satisfies Partial<Record<OptionKey, Record<string, readonly [MemberType, Presence]>>>);
+
+type MemberType = 'string' | 'number' | 'bool' | 'object';
+type Presence = 'required' | 'optional';
+
+/** A column's `cell` (the table version, #414; the Go `cellShape`). */
+export const OPTION_CELL_MEMBERS = Object.freeze({
+  type: ['string', 'required'],
+  mode: ['string', 'optional'],
+  row: ['bool', 'optional'],
+  url: ['string', 'optional'],
+  label: ['string', 'optional'],
+  pivot: ['string', 'optional'],
+} as const satisfies Record<string, readonly [MemberType, Presence]>);
+
+/**
+ * A key whose JSON type is a kind's own (the Go `optionShape`): a table's `sort` is an array of
+ * `{field, dir}` (the table version, #414); every other kind's is a string.
+ */
+export const OPTION_KIND_TYPES = Object.freeze({
+  table: { sort: { field: ['string', 'required'], dir: ['string', 'required'] } },
 } as const satisfies Partial<
-  Record<OptionKey, Record<string, readonly ['string' | 'number', 'required' | 'optional']>>
+  Record<PanelVisKind, Partial<Record<OptionKey, Record<string, readonly [MemberType, Presence]>>>>
 >);
 
 /** The keys each kind allows, in `OPTION_ORDER`; any other key is `board.json.unknownKey`. */
 export const OPTION_KEYS: Readonly<Record<PanelVisKind, readonly OptionKey[]>> = Object.freeze({
   auto: ['reducer', 'parts'],
-  line: [],
+  line: ['fillOpacity', 'gradientMode', 'stack', 'stackGroup'],
   bars: [],
   heatmap: [],
   stat: [
@@ -168,7 +251,7 @@ export const OPTION_KEYS: Readonly<Record<PanelVisKind, readonly OptionKey[]>> =
     'graphMode',
     'queryType',
   ],
-  logs: ['wrap', 'order', 'rowLabels', 'level'],
+  logs: ['wrap', 'order', 'rowLabels', 'level', 'minimap', 'prettify', 'dedupe'],
   barchart: [
     'reducer',
     'baselineOffset',
@@ -195,6 +278,20 @@ export const OPTION_KEYS: Readonly<Record<PanelVisKind, readonly OptionKey[]>> =
     'wheelZoom',
     'view',
   ],
+  stateTimeline: ['mappings', 'showValues', 'rowHeight', 'perPage'],
+  table: [
+    'sort',
+    'labels',
+    'groupBy',
+    'rows',
+    'reducers',
+    'joinBy',
+    'columns',
+    'filters',
+    'footerScope',
+    'frozen',
+  ],
+  bargauge: ['reducer', 'categoryBy', 'sort', 'orientation', 'min', 'max', 'mode', 'track'],
   histogram: ['groupBy', 'binMode', 'binCount', 'binWidth', 'scale', 'groupMode', 'cumulative'],
 });
 
@@ -228,11 +325,66 @@ export const OPTION_VALUES = Object.freeze({
   order: ['newest', 'oldest'],
   level: ['tag', 'none'],
   queryType: ['range', 'instant'],
+  dedupe: ['off', 'exact', 'numbers', 'signature'],
+  showValues: ['auto', 'always', 'never'],
+  // The table version (#414, T22 §4.7.8): the table's and the bar gauge's own values.
+  rows: ['series', 'time'],
+  tableLabels: ['columns', 'name'],
+  footerScope: ['filtered', 'all'],
+  sortDir: ['asc', 'desc'],
+  align: ['auto', 'left', 'right', 'center'],
+  footer: ['sum', 'mean', 'min', 'max', 'count', 'p95', 'last'],
+  filterOp: ['contains', 'regex', 'cmp', 'between', 'expr'],
+  cmp: ['>', '>=', '<', '<=', '=', '!='],
+  bargaugeSort: ['valueDesc', 'valueAsc', 'label', 'none', 'worst'],
+  bargaugeMode: ['basic', 'gradient', 'lcd'],
+  backgroundMode: ['basic', 'gradient'],
+  pivot: ['explore', 'logs', 'traces', 'profiles', 'entity', 'labelFilter'],
+  cellType: [
+    'auto',
+    'colorText',
+    'colorBackground',
+    'gauge',
+    'sparkline',
+    'json',
+    'tags',
+    'markdown',
+    'image',
+    'link',
+    'action',
+    'entity',
+    'state',
+    'heatmap',
+    'delta',
+    'pivots',
+  ],
+  gradientMode: ['none', 'opacity', 'hue', 'scheme'],
+  stack: ['none', 'normal', 'percent'],
   binMode: ['auto', 'count', 'width'],
   scale: ['linear', 'log'],
   groupMode: ['stack', 'overlay'],
   cumulative: ['none', 'cdf', 'ecdf'],
 } as const satisfies Record<string, readonly string[]>);
+
+/** A line's stack group (board spec v20, T27 §6; the Go `stackGroupPattern`): 1 to 40 characters. */
+export const STACK_GROUP = /^[A-Za-z0-9 _-]{1,40}$/;
+
+/** The table's limits (the table version, #414; the Go `maxTable…` constants). */
+export const TABLE_LIMITS = Object.freeze({
+  reducers: 7,
+  joinBy: 8,
+  columns: 256,
+  fieldRunes: 256,
+  minWidth: 48,
+  maxWidth: 800,
+  sorts: 3,
+  filters: 32,
+  frozen: 3,
+  filterRunes: 1024,
+  patternRunes: 256,
+  urlRunes: 2048,
+  cellLabel: 256,
+} as const);
 
 /** A histogram's bins (T21 §5): binCount 1…200 (default 20); 0 < binWidth ≤ 1e15. */
 export const HIST_BINS = Object.freeze({
@@ -264,10 +416,10 @@ export const BOARD_LIMIT = Object.freeze({ min: 1, max: 50 } as const);
 
 /**
  * The kinds a stored spec may name that this version does not draw yet: such a panel sends no
- * query and shows `panel.kindUnavailable`. The bar chart left it in #173 Part 3b; pie leaves in I3,
- * the geomap in #234 Part 3.
+ * query and shows `panel.kindUnavailable`. The bar chart left it in #173 Part 3b, the pie in I3 (#175),
+ * the geomap in #234 Part 3; the bar gauge (stored from the table version, #414) leaves in #415.
  */
-export const PENDING_KINDS: ReadonlySet<PanelVisKind> = new Set<PanelVisKind>(['pie']);
+export const PENDING_KINDS: ReadonlySet<PanelVisKind> = new Set<PanelVisKind>([]);
 
 export interface BarchartOptions {
   readonly reducer: Reducer;
@@ -278,6 +430,32 @@ export interface BarchartOptions {
   readonly valueLabels: boolean;
   readonly min: number | undefined;
   readonly max: number | undefined;
+}
+
+export interface StatOptions {
+  readonly reducer: Reducer;
+  readonly baselineOffset: NonNullable<VisOptions['baselineOffset']> | null;
+  readonly sort: Sort;
+  readonly orientation: 'auto' | 'horizontal' | 'vertical';
+  readonly min: number | undefined;
+  readonly max: number | undefined;
+  readonly layout: 'single' | 'grid';
+  readonly colourMode: 'value' | 'background' | 'none';
+  readonly textMode: 'auto' | 'value' | 'valueAndName' | 'name';
+  readonly graphMode: 'sparkline' | 'none';
+  readonly queryType: 'range' | 'instant';
+}
+
+/** A bar gauge's options (T22 §4.7.8) with their defaults (`bargaugeOptions`). */
+export interface BargaugeOptions {
+  readonly reducer: Reducer;
+  readonly categoryBy: string;
+  readonly sort: Sort | 'worst';
+  readonly orientation: 'horizontal' | 'vertical';
+  readonly min: number | undefined;
+  readonly max: number | undefined;
+  readonly mode: 'basic' | 'gradient' | 'lcd';
+  readonly track: boolean;
 }
 
 export { optionValueValid };
@@ -333,7 +511,7 @@ export function geomapOptions(o: VisOptions | undefined): GeomapOptions {
 /**
  * The options of `o` that `kind` allows with a valid value (`optionValueValid`, T22 §6.1, plan
  * #173 Part 3a §3.9); then `max` is dropped when min ≥ max, and `textMode` when it is `value` with
- * the `grid` layout. Undefined when none is left.
+ * the `grid` layout, and `gradientMode` without `fillOpacity`. Undefined when none is left.
  */
 export function keepOptions(kind: PanelVisKind, o: VisOptions | undefined): VisOptions | undefined {
   if (o === undefined) return undefined;
@@ -343,18 +521,24 @@ export function keepOptions(kind: PanelVisKind, o: VisOptions | undefined): VisO
   const { min, max } = kept as VisOptions;
   if (min !== undefined && max !== undefined && min >= max) delete kept['max'];
   if (kept['textMode'] === 'value' && kept['layout'] === 'grid') delete kept['textMode'];
+  // A gradient without its fill opacity is invalid (board spec v20).
+  if (kept['fillOpacity'] === undefined) delete kept['gradientMode'];
   return Object.keys(kept).length === 0 ? undefined : kept;
 }
 
 /**
- * `vis` with `kind`: thresholds and legend kept, options reduced to the keys the new kind allows
- * (`keepOptions`), and the `options` member omitted when none is left.
+ * `vis` with `kind`: thresholds (not on a state timeline) and legend kept, options reduced to the
+ * keys the new kind allows (`keepOptions`), and the `options` member omitted when none is left.
  */
 export function withKind(vis: DataPanelSpec['vis'], kind: DataVisKind): DataPanelSpec['vis'] {
-  // A histogram has no thresholds (T21 §5): they are dropped on the change to it.
+  // A state timeline has no thresholds (its states are its mappings'), nor a histogram (its
+  // value axis holds bins); they are dropped on the change to either (T21 §5).
   const { options, ...all } = vis;
   const { thresholds, ...unthresholded } = all;
-  const rest = kind === 'histogram' || thresholds === undefined ? unthresholded : all;
+  const rest =
+    kind === 'stateTimeline' || kind === 'histogram' || thresholds === undefined
+      ? unthresholded
+      : all;
   const kept = keepOptions(kind, options);
   return kept === undefined ? { ...rest, kind } : { ...rest, kind, options: kept };
 }
@@ -381,6 +565,47 @@ export function barchartOptions(o: VisOptions | undefined): BarchartOptions {
     valueLabels: o?.valueLabels ?? true,
     min: o?.min,
     max: o?.max,
+  };
+}
+
+/**
+ * A stat's options with the T22 §6.1 defaults: `last`, no baseline, `valueDesc`, `auto`
+ * orientation, min and max absent (auto), `single`, `value` colour, `auto` text, `sparkline` and a
+ * `range` query. A stat's orientation is `auto` unless set (a bar chart's `horizontal` default does
+ * not apply).
+ */
+export function statOptions(o: VisOptions | undefined): StatOptions {
+  const orientation = o?.orientation;
+  return {
+    reducer: o?.reducer ?? 'last',
+    baselineOffset: o?.baselineOffset ?? null,
+    sort: isChartSort(o?.sort) ? o.sort : 'valueDesc',
+    orientation: orientation === 'horizontal' || orientation === 'vertical' ? orientation : 'auto',
+    min: o?.min,
+    max: o?.max,
+    layout: o?.layout ?? 'single',
+    colourMode: o?.colourMode ?? 'value',
+    textMode: o?.textMode ?? 'auto',
+    graphMode: o?.graphMode ?? 'sparkline',
+    queryType: o?.queryType ?? 'range',
+  };
+}
+
+/**
+ * A bar gauge's options with the T22 §4.7.8 defaults: `last`, `''` (the effective label),
+ * `valueDesc`, `horizontal`, min and max absent (auto), `gradient` and the track on.
+ */
+export function bargaugeOptions(o: VisOptions | undefined): BargaugeOptions {
+  const sort = o?.sort;
+  return {
+    reducer: o?.reducer ?? 'last',
+    categoryBy: o?.categoryBy ?? '',
+    sort: sort === 'worst' || isChartSort(sort) ? sort : 'valueDesc',
+    orientation: o?.orientation === 'vertical' ? 'vertical' : 'horizontal',
+    min: o?.min,
+    max: o?.max,
+    mode: o?.mode === 'basic' || o?.mode === 'lcd' ? o.mode : 'gradient',
+    track: o?.track ?? true,
   };
 }
 

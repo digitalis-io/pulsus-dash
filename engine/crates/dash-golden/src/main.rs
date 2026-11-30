@@ -22,7 +22,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use dash_golden::{
-    Image, LAYER_PAGES, OverlayAt, flip_stats, render_layer_page, render_page_overlay,
+    Image, LAYER_PAGES, OverlayAt, depth::render_with_text, flip_stats, layer_page_list,
+    page_overlay_list,
 };
 use dash_gpu::{AdapterChoice, GpuContext, Tier};
 use dash_scene::{SelectionIn, Size64, Theme, ValueRange};
@@ -103,10 +104,11 @@ fn render(args: &[String]) -> Result<(), String> {
                 "{page}: no --value-range, --hover, --box or selection"
             ));
         }
-        return render_layer_page(&ctx, page, theme, Size64 { w, h }, dpr)?.write_png(&out);
+        let list = layer_page_list(page, theme, Size64 { w, h }, dpr)?;
+        return render_with_text(&ctx, &list)?.write_png(&out);
     };
-    render_page_overlay(
-        &ctx,
+    // As the browser draws it (#69 Part 1): with the engine's text and the label layer.
+    let list = page_overlay_list(
         line,
         theme,
         Size64 { w, h },
@@ -114,8 +116,8 @@ fn render(args: &[String]) -> Result<(), String> {
         value_range,
         overlay,
         &selection,
-    )
-    .write_png(&out)
+    );
+    render_with_text(&ctx, &list)?.write_png(&out)
 }
 
 fn compare(args: &[String]) -> Result<bool, String> {

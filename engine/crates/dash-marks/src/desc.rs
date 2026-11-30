@@ -20,6 +20,172 @@ pub struct DrawList {
     /// Plot rect in CSS px; manual axis only.
     pub clip: Option<[f32; 4]>,
     pub items: Vec<MarkItem>,
+    /// `Off`: today's flat pipeline in painter's order; `Test`: depth-tested and lit (plan §3.3).
+    pub depth: DepthMode,
+    /// What a morph changes (plan §3.1): the only per-frame inputs besides `view_proj`.
+    pub view: View3d,
+}
+
+/// How a draw list is drawn (#69 Part 1, plan §3.3).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DepthMode {
+    /// `morph_t = 0`: the flat pipeline in painter's order, today's pixels.
+    #[default]
+    Off,
+    /// `morph_t > 0`: depth-tested (`Depth32Float` on T1, `Depth24Plus` on T2) and lit; opaque
+    /// marks first, then translucent ones back to front.
+    Test,
+}
+
+/// The view inputs of a 3D draw (plan §3.2, §3.3): set per frame, never in an instance.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct View3d {
+    /// World z of lane 1 at p = 1 (the lane spacing); the shader scales it by `morph_t`.
+    pub lane_spacing: f32,
+    /// The eased morph progress t (T27-012: z = lane × spacing × t).
+    pub morph_t: f32,
+    /// The linear progress p: the lane and plane fades.
+    pub p: f32,
+    /// The plot rect's height in CSS px: world units are plot heights.
+    pub plot_h: f32,
+    /// Labels on the plot plane (p < 1) or billboards (p = 1).
+    pub billboards: bool,
+    /// The back wall's lane (the guides lie on it in 3D).
+    pub back_lane: f32,
+    /// VL-023's depth cue: `cue[0]·clip.w + cue[1]·clip.z/clip.w + cue[2]` runs 0 (nearest) to 1
+    /// (farthest) over the box; `cue[3]` is its strength (dash-scene `Camera::depth_cue`).
+    pub cue: [f32; 4],
+    /// How much of the oblique waterfall's look applies (dash-scene `Camera::waterfall`): 0 in 2D
+    /// and at any pose without the oblique shear, the morph's t on the way to it, 1 there. The
+    /// back lanes' contrast and width follow it, so a front pose is the 2D picture (T27-011).
+    pub waterfall: f32,
+}
+
+impl Default for View3d {
+    fn default() -> Self {
+        Self {
+            lane_spacing: 0.0,
+            morph_t: 0.0,
+            p: 0.0,
+            plot_h: 1.0,
+            billboards: false,
+            back_lane: 0.0,
+            cue: [0.0; 4],
+            waterfall: 0.0,
+        }
+    }
+}
+
+/// A Line item's 3D form (#69 Part 1, §3.3, §4.5).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LineDepth {
+    /// The lanes the 2D view draws (the first `max_series` in data order), by natural lane (the
+    /// plan's order: the left axis's series, a gap, the right axis's): natural lanes below
+    /// `fade_from`, and from `fade_right.0` for `fade_right.1` lanes, are drawn from the morph's
+    /// start; the others fade in over p ∈ [0.5, 1] (`fade_from` u32::MAX: none fade).
+    pub fade_from: u32,
+    pub fade_right: (u32, u32),
+    /// The value-extruded ribbon one lane deep (a single series while its comparisons load).
+    pub ribbon: bool,
+    /// The item's alpha (the ribbon → lanes crossfade).
+    pub alpha: f32,
+    /// The item shows as the view leaves the front pose (the comparison layers: none at the front
+    /// pose, where the 3D form is the 2D picture, T27-011).
+    pub angular: bool,
+    /// The waterfall's front lane (owner direction, #69 Part 1; VIZ-085): drawn bright at full
+    /// width; the other lanes thin and lower-contrast. u32::MAX: none (2D, a single series).
+    pub front_lane: u32,
+    /// The front's move (dash-scene `lane_position`): from the order with series `.0` in front to
+    /// the one with series `.1`, `.2` of the way; `.2` = 1 when none runs.
+    pub front_move: (u32, u32, f32),
+}
+
+impl Default for LineDepth {
+    fn default() -> Self {
+        Self {
+            fade_from: u32::MAX,
+            fade_right: (0, 0),
+            ribbon: false,
+            alpha: 1.0,
+            angular: false,
+            front_lane: u32::MAX,
+            front_move: (0, 0, 1.0),
+        }
+    }
+}
+
+/// Text horizontal alignment at its anchor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Align {
+    Left,
+    Centre,
+    Right,
+}
+
+/// Where the anchor's y is (Canvas 2D's `textBaseline`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Baseline {
+    Top,
+    Middle,
+    Alphabetic,
+}
+
+/// The face a run is shaped in (T08: the axis face is the mono one).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FontKind {
+    Ui,
+    Mono,
+}
+
+/// How a run sits in 3D (plan §3.6: plot-plane labels hand over to billboards at p = 1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextAnchor {
+    /// On the plane through its anchor (moves with it), a billboard at p = 1.
+    Plane,
+    /// Always facing the camera at its projected anchor.
+    Billboard,
+    /// On the right wall (x = plot right): plane-anchored there in 3D (the right Y axis, §4.6).
+    Wall,
+}
+
+/// One M8 text run (#69 Part 1, §4.1): a glyph run only, never markup (T02-019).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextRun {
+    pub text: String,
+    /// The anchor: CSS px of the canvas, and its lane z (lanes).
+    pub at: [f32; 2],
+    pub lane: f32,
+    pub align: Align,
+    pub baseline: Baseline,
+    pub font: FontKind,
+    pub size_px: f32,
+    pub colour: Rgba8,
+    /// A chip under the run (T02-011): its colour, padding and radius, CSS px.
+    pub chip: Option<Chip>,
+    pub anchor: TextAnchor,
+    /// The run fades in with the overlay planes (p ∈ [0.5, 1]).
+    pub fade: bool,
+}
+
+/// A rounded rect behind a run.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Chip {
+    pub colour: Rgba8,
+    /// The box, CSS px (x, y, w, h), at the run's lane.
+    pub rect: [f32; 4],
+    pub radius: f32,
+}
+
+/// One world quad of the M2 plane mark (§4.6): `origin + a·u + b·v` for a, b ∈ [0, 1], in
+/// (CSS x, CSS y, lanes) — so a morph scales its depth with the lanes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlaneQuad {
+    pub origin: [f32; 3],
+    pub u: [f32; 3],
+    pub v: [f32; 3],
+    pub colour: Rgba8,
+    /// Alpha × the plane fade (p ∈ [0.5, 1]); false: always at its alpha (the front faces).
+    pub fade: bool,
 }
 
 /// A mark item.
@@ -59,10 +225,36 @@ pub enum MarkItem {
         area: Option<Area>,
         /// The range morph's reveal: strokes and area only left of a sweep; None = all of it.
         reveal: Option<Reveal>,
+        /// The 3D form (#69 Part 1): lane fades, the ribbon and the item's alpha.
+        depth: LineDepth,
     },
+    /// M8 text (#69 Part 1, §4.1): runs in order, over the marks before them, and the label
+    /// layer's rules (time ticks, threshold label leaders, CSS px) under them. Both are drawn only
+    /// by a renderer with fonts, so a renderer without text draws the 2D picture of before.
+    Text {
+        runs: Vec<TextRun>,
+        shapes: Vec<OverlayShape>,
+    },
+    /// M2 world planes and slabs (#69 Part 1, §4.6): drawn translucent, back to front.
+    Planes { quads: Vec<PlaneQuad> },
     /// The overlay (plan #68 C2b §3.2): crosshair, hover dots and box band, drawn last, unclipped,
     /// in CSS px.
     Overlay { shapes: Vec<OverlayShape> },
+    /// A styled fill (T27-003, T27-004; #405): triangles in CSS px, already clipped to the plot,
+    /// drawn after the guides that precede it and before the next Line item's strokes. With
+    /// `reveal_x_css`, only left of that x (the range morph's sweep).
+    Fill {
+        vertices: Vec<FillVertex>,
+        reveal_x_css: Option<f32>,
+    },
+}
+
+/// One vertex of a [`MarkItem::Fill`]: CSS px and a straight-alpha sRGB colour (not linearised,
+/// D-BLEND).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FillVertex {
+    pub pos: [f32; 2],
+    pub colour: [f32; 4],
 }
 
 /// How a Line item highlights the matched series (plan #68 C2c2 §3.2; ADR-0025, ADR-0032).

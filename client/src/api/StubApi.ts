@@ -259,7 +259,6 @@ const EMPTY_COMPLETENESS: Completeness = {
   readCacheThroughMs: null,
 };
 
-/** Three synthetic series `stub_metric{series="0|1|2"}` at the given timestamps. */
 /**
  * The series that match every label filter (#193): the stub plans no matcher, so it keeps the
  * series the server's equality matchers would (a missing label never equals a value).
@@ -272,9 +271,16 @@ function matching<T extends { readonly labels: Readonly<Record<string, string>> 
   return series.filter((s) => filters.every((f) => s.labels[f.key] === f.value));
 }
 
-function stubSeries(timestamps: Float64Array): SeriesFrame[] {
+/**
+ * A ratio of two whole sums (`sum(…) / sum(…)`, b-1's Error ratio) is one series, as a backend
+ * answers it: a stat of it is one tile (#174).
+ */
+/** Three synthetic series `stub_metric{series="0|1|2"}` at the given timestamps (one for a ratio). */
+const RATIO_OF_SUMS = /^\s*sum\s*\((?:(?!\bby\b).)*\)\s*\/\s*sum\s*\((?:(?!\bby\b).)*\)\s*$/su;
+
+function stubSeries(timestamps: Float64Array, query = ''): SeriesFrame[] {
   const k = valueScale();
-  return [0, 1, 2].map((j) => {
+  return (RATIO_OF_SUMS.test(query) ? [0] : [0, 1, 2]).map((j) => {
     const labels = { __name__: 'stub_metric', series: String(j) };
     return {
       key: keyHash(labels),
@@ -642,7 +648,9 @@ export class StubApi implements Api {
       const n = (g.endMs - g.startMs) / g.stepMs + 1;
       const timestamps = Float64Array.from({ length: n }, (_, i) => g.startMs + i * g.stepMs);
       const series = matching(
-        /_bucket\b/.test(planned.query) ? stubBuckets(timestamps) : stubSeries(timestamps),
+        /_bucket\b/.test(planned.query)
+          ? stubBuckets(timestamps)
+          : stubSeries(timestamps, planned.query),
         req.filters,
       );
       const c = completeness(warn);
@@ -694,7 +702,7 @@ export class StubApi implements Api {
         planned,
         kind: 'series',
         resultType: 'vector',
-        series: matching(stubSeries(Float64Array.of(req.atMs)), req.filters),
+        series: matching(stubSeries(Float64Array.of(req.atMs), planned.query), req.filters),
         atMs: req.atMs,
         completeness: completeness(warn),
       };

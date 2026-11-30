@@ -5,12 +5,13 @@
  */
 import type { LogLevel } from '../data/logFrame';
 import type { CategoryRow, Mark } from '../data/frames';
-import type { FrameSelection, TimeWindow, Unit } from '../engine/api';
+import type { FrameSelection, PartFacts, RunFacts, TimeWindow, Unit } from '../engine/api';
 import type { ZoomOrigin } from '../kit/zoomOrigin';
 import type { BoardFilter } from '../state/boardParams';
 import type { ContextSearch } from '../state/contextSearch';
 import type { State } from '../theme/stateEncoding';
 import type { GeoInspectorTarget } from '../vis/geo/targets';
+import type { TableRowTarget } from '../vis/table/rowTargetTypes';
 import type { BinInspectorTarget } from '../vis/transforms/binTarget';
 import type { MemberSection } from './members';
 
@@ -27,10 +28,13 @@ export interface InspectOrigin {
   readonly unit: Unit | null;
 }
 
-/** A bar's inspect (T25-002, T22 §5.1): the mark, its panel and the window it was reduced over. */
+/**
+ * A bar's or a stat tile's inspect (T25-002, T22 §5.1; the tile from #174): the mark, its panel and
+ * the window it was reduced over.
+ */
 export interface InspectTarget {
   readonly panelId: string | null;
-  readonly kind: 'barchart';
+  readonly kind: 'barchart' | 'stat' | 'pie';
   readonly title: string;
   readonly mark: Mark;
   readonly members: CategoryRow['members'];
@@ -39,7 +43,31 @@ export interface InspectTarget {
   readonly query: { readonly lang: 'promql' | 'logql'; readonly text: string } | null;
 }
 
-/** I1's targets and #173's `mark` (T25 §5); #170 adds `stateRun`, #177 `flame`, #208 `bin`. */
+/**
+ * A state timeline segment's inspect (T21 §5, T21-009): the part under the pointer ("At <time>"),
+ * what is drawn there ("Shown as": the run, or the reduction mark with its members), and the run
+ * the selection's interval comes from. `query` is the origin's, filled when the inspect is made.
+ */
+export interface StateInspectorTarget {
+  readonly kind: 'stateRun';
+  readonly panelId: string;
+  readonly seriesKey: string;
+  readonly labels: Labels;
+  /** The series' shown name. */
+  readonly name: string;
+  readonly query: { readonly lang: 'promql' | 'logql'; readonly expanded: string } | null;
+  /** Pointer: the clicked instant; keyboard: the focused mark's start. */
+  readonly atMs: number;
+  readonly selected: PartFacts;
+  readonly displayed: RunFacts;
+  readonly reason: 'covers' | 'reduced';
+  /** The run covering `atMs` (the selection's interval, T21-009). */
+  readonly run: RunFacts;
+  /** The parts `displayed` holds. */
+  readonly parts: number;
+}
+
+/** I1's targets, #173's `mark`, #234's `geo`, #170's `stateRun`, #414's `tableRow` and #208's `bin` (T25 §5); #177 adds `flame`. */
 export type InspectorTarget =
   | {
       readonly type: 'point';
@@ -83,6 +111,10 @@ export type InspectorTarget =
   | { readonly type: 'mark'; readonly target: InspectTarget }
   /** A geomap mark, cluster, aggregate or group (T25 §4.9, T24 §5.16; #234 Part 3). */
   | { readonly type: 'geo'; readonly target: GeoInspectorTarget }
+  /** A state timeline segment (T21-009, #170). */
+  | { readonly type: 'stateRun'; readonly target: StateInspectorTarget }
+  /** A table row (T25-002, T22-026; #414): its fields, values, units, states and labels. */
+  | { readonly type: 'tableRow'; readonly target: TableRowTarget }
   /** A histogram bin (T21 §5, T21-015, T25-011; #208). */
   | { readonly type: 'bin'; readonly target: BinInspectorTarget };
 

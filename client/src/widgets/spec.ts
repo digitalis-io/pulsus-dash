@@ -26,9 +26,9 @@ export const WIDGET_KINDS: ReadonlySet<PanelVisKind> = new Set<PanelVisKind>([
 
 /**
  * The widget kinds this version does not draw yet: such a panel shows `widget.kindUnavailable`.
- * The clock until A2; Text draws from #198 Part 3a, the board list from #216 Part 2a.
+ * None since the clock (T24 A2, #199); Text draws from #198 Part 3a, the board list from #216 Part 2a.
  */
-export const PENDING_WIDGETS: ReadonlySet<WidgetKind> = new Set<WidgetKind>(['clock']);
+export const PENDING_WIDGETS: ReadonlySet<WidgetKind> = new Set<WidgetKind>([]);
 
 /**
  * The widget kinds with a table view (T24-026; plan #216 Part 2a): the Panel menu has "Show as
