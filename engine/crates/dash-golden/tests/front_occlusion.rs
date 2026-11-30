@@ -129,7 +129,7 @@ fn at_front(tier: Tier, keys: &[&str], key: u64) -> ([u8; 3], Option<String>) {
 }
 
 #[test]
-fn the_selected_series_is_drawn_and_picked_in_front_on_either_axis() {
+fn golden_front_occlusion_on_either_axis() {
     for tier in [Tier::T1, Tier::T2] {
         for (sel, s) in [
             ("6900000000000003", 3usize),
