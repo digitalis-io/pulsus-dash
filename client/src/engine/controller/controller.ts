@@ -21,6 +21,20 @@
  * `tick(now)` before each draw while `animating`. A gesture stops both where they are; a pin ends
  * the value tween. While the value domain tweens, `valueView` carries it and `valueMorphing` is
  * true: it is drawn as an auto axis, never committed as a pin.
+ *
+ * The refresh follow (`morph.ts` `FOLLOW`): `setTimeWindow(w, 'follow')` on a time chart (line,
+ * bars, heatmap) stores `w` as the base window but holds the drawn view, with no layout change (the
+ * hover stays). The frame reports its data with `followData()`; the view glides to the base window
+ * once the data is in (or `FOLLOW_HOLD_MS` passed) and the user is not interacting (a gesture, the
+ * pointer on the plot, the keyboard crosshair), else at the interaction's end. Until the next other
+ * window change, every data is a follow's: the auto value domain eases to it, nothing is revealed.
+ * A gesture that moves time drops a pending follow.
+ *
+ * A stat follows too (its sparkline glides; its number counts, `canvas2d/statMotion.ts`): it has no
+ * camera input, so only the pointer over its tile (`pointerenter` and `pointerleave` on the canvas's
+ * parent, which holds the tile's inspect button over the canvas) holds it. A follow to the window
+ * already set (a refresh of a fixed range) is `followInPlace`: no glide, the data eases in. When a
+ * held follow is let go, the stage's `followed()` is told.
  */
 import type { CommitEvent, FrameInit, PlotRect, TimeWindow, ValueRange, VisSpec } from '../api';
 import {
@@ -34,7 +48,7 @@ import {
   type Span,
 } from '../canvas2d/camera';
 import { brushSnapUnit } from '../canvas2d/columns';
-import { RangeTween, SpanTween } from './morph';
+import { FOLLOW, FOLLOW_HOLD_MS, MORPH, RangeTween, SpanTween, type Timing } from './morph';
 import {
   gestureScale,
   listen,
@@ -94,6 +108,18 @@ export class FrameController {
   private morphX: SpanTween | null = null;
   /** The range morph's value tween (auto axis only); null: none. */
   private morphY: RangeTween | null = null;
+  /** A follow waiting to glide: `ready` once its data is in or its hold timer ran; null: none. */
+  private follow: { ready: boolean; timer: number } | null = null;
+  /** The last window change was a follow: data is set as a refresh's (`followData`). */
+  private following = false;
+  /** That follow was to the window already set (a refresh of a fixed range). */
+  private inPlace = false;
+  /** A stat: the pointer is over its tile (the follow waits). */
+  private overTile = false;
+  /** Where a stat's tile hover is heard: the canvas's parent (the frame's host), else the canvas. */
+  private readonly tileTarget: EventTarget;
+  private readonly tileHandlers: readonly Handler[];
+  private tileListening = false;
   private readonly canvasHandlers: readonly Handler[];
   private readonly keyHandlers: readonly Handler[];
 
@@ -123,6 +149,16 @@ export class FrameController {
       listen('keydown', this.onKeyDown.bind(this)),
       listen('focus', this.onFocus.bind(this)),
       listen('focusout', this.onFocusOut.bind(this)),
+    ];
+    this.tileTarget = canvas.parentElement ?? canvas;
+    this.tileHandlers = [
+      listen('pointerenter', () => {
+        this.overTile = true;
+      }),
+      listen('pointerleave', () => {
+        this.overTile = false;
+        this.releaseFollow();
+      }),
     ];
   }
 
@@ -175,15 +211,90 @@ export class FrameController {
    * Tweens the auto value domain from the one on screen to the stage's `autoDomain()` (new data
    * for the range, the morph). Nothing under a pin, a gesture, or without a drawn domain.
    */
-  startValueMorph(): void {
+  startValueMorph(timing: Timing = MORPH): void {
     if (this.disposed || this.spec?.kind !== 'line' || rangeOf(this.spec) !== null) return;
     if (this.gesture !== null) return;
     if (this.morphY === null && this.valueRange !== null) return;
     const from = this.morphY !== null ? this.valueRange : (this.host.model()?.valueDomain ?? null);
     const to = this.host.autoDomain?.() ?? null;
     if (from === null || to === null || sameRange(from, to)) return;
-    this.morphY = new RangeTween(from);
+    this.morphY = new RangeTween(from, timing);
     this.valueRange = from;
+  }
+
+  /**
+   * New data for the frame. True when it is a follow's (the last window change was a follow): the
+   * auto value domain eases to it and a pending follow may glide; the frame then keeps the hover
+   * and draws no reveal. False: the frame handles it as before.
+   */
+  followData(): boolean {
+    if (this.disposed || !this.following) return false;
+    this.startValueMorph(FOLLOW);
+    const f = this.follow;
+    if (f !== null) {
+      f.ready = true;
+      this.releaseFollow();
+    }
+    return true;
+  }
+
+  /** The last follow was to the window already set (a fixed range's refresh): nothing glides. */
+  get followInPlace(): boolean {
+    return this.following && this.inPlace;
+  }
+
+  /** A follow waits to be let go (its data, its hold timer or the user's interaction). */
+  get followHeld(): boolean {
+    return this.follow !== null;
+  }
+
+  /** The base window: the last `setTimeWindow` or committed view (a follow's target). */
+  get baseWindow(): TimeWindow | null {
+    return this.window;
+  }
+
+  /** A time chart or a stat: the kinds a follow glides (the others cut). */
+  private followable(): boolean {
+    const k = this.spec?.kind;
+    return k === 'line' || k === 'bars' || k === 'heatmap' || k === 'stat';
+  }
+
+  /**
+   * The user is working the chart: a gesture, the pointer on the plot, the keyboard crosshair, or
+   * the pointer over a stat's tile.
+   */
+  private interacting(): boolean {
+    return this.gesture !== null || this.pointerAt !== null || this.keyAt !== null || this.overTile;
+  }
+
+  /** A ready follow glides from the view on screen to the base window, unless the user interacts. */
+  private releaseFollow(): void {
+    const f = this.follow;
+    if (f === null || !f.ready || this.interacting() || this.disposed) return;
+    this.deps.clearTimer(f.timer);
+    this.follow = null;
+    const w = this.window;
+    const from = this.viewSpan;
+    if (w === null || from === null) return;
+    const to = spanOf(w);
+    this.morphX = SpanTween.of(from, to, FOLLOW);
+    if (this.morphX === null) this.viewSpan = to;
+    this.host.followed?.();
+    this.host.redraw();
+  }
+
+  /** A pending follow is dropped (a window change of another kind, a gesture that moved time). */
+  private dropFollow(): void {
+    if (this.follow !== null) this.deps.clearTimer(this.follow.timer);
+    this.follow = null;
+  }
+
+  /** No data came within the hold: the follow glides anyway (the old data stays drawn). */
+  private followTimeout(): void {
+    const f = this.follow;
+    if (f === null) return;
+    f.ready = true;
+    this.releaseFollow();
   }
 
   /** A gesture takes the camera: the tweens stop where they are (the value back to auto). */
@@ -233,11 +344,18 @@ export class FrameController {
   /**
    * True: the frame redraws as for any layout input (`layoutChanged`). `morph`: a line chart's
    * view tweens from the one on screen to `w` (the range morph) instead of cutting to it.
+   * `follow`: a time chart holds its view and glides to `w` once its data is in (false: no layout
+   * change).
    */
-  setTimeWindow(w: TimeWindow, motion: 'morph' | 'cut' = 'cut'): boolean {
+  setTimeWindow(w: TimeWindow, motion: 'morph' | 'cut' | 'follow' = 'cut'): boolean {
     if (this.disposed) return false;
     const win = { fromMs: w.fromMs, toMs: w.toMs };
     const g = this.gesture;
+    const follow = motion === 'follow' && this.viewSpan !== null && this.followable();
+    const base = this.window;
+    this.following = follow;
+    this.inPlace = follow && base !== null && base.fromMs === win.fromMs && base.toMs === win.toMs;
+    if (!follow) this.dropFollow();
     if (g?.changed.x === true) {
       // The user's move wins at the commit, which compares the preview with this new base.
       this.window = win;
@@ -251,7 +369,18 @@ export class FrameController {
       this.setCommittedWindow(win);
       return false;
     }
-    const base = this.window;
+    if (follow) {
+      // The view stays until the data is in; the hover and the band stay with it.
+      this.window = win;
+      this.setCommittedWindow(win);
+      this.follow ??= {
+        ready: false,
+        timer: this.deps.setTimer(() => {
+          this.followTimeout();
+        }, FOLLOW_HOLD_MS),
+      };
+      return false;
+    }
     if (g === null && (base === null || base.fromMs !== win.fromMs || base.toMs !== win.toMs)) {
       this.held = null;
     }
@@ -312,6 +441,7 @@ export class FrameController {
     this.valueRange = c.valueView;
     this.held = c.band;
     this.host.redraw();
+    this.releaseFollow();
   }
 
   dispose(): void {
@@ -319,9 +449,11 @@ export class FrameController {
     // No commit after dispose: the gesture and its timers are dropped.
     if (this.gesture?.kind === 'wheel') this.deps.clearTimer(this.gesture.timer);
     this.gesture = null;
+    this.dropFollow();
     this.clearRightPress();
     this.bar?.dispose();
     this.setListening(false);
+    this.setTileListening(false);
     this.disposed = true;
   }
 
@@ -334,6 +466,18 @@ export class FrameController {
     this.setListening(
       this.spec !== null && this.spec.kind !== 'stat' && this.spec.kind !== 'geomap',
     );
+    this.setTileListening(this.spec?.kind === 'stat');
+  }
+
+  /** A stat hears only the pointer entering and leaving its tile (the refresh follow waits). */
+  private setTileListening(on: boolean): void {
+    if (on === this.tileListening) return;
+    this.tileListening = on;
+    if (!on) this.overTile = false;
+    for (const [type, fn] of this.tileHandlers) {
+      if (on) this.tileTarget.addEventListener(type, fn);
+      else this.tileTarget.removeEventListener(type, fn);
+    }
   }
 
   private setListening(on: boolean): void {
@@ -383,6 +527,8 @@ export class FrameController {
 
   private setView(next: Span, changed: Changed): void {
     this.stopMorph();
+    // The user moves time: the gesture's commit decides the window.
+    this.dropFollow();
     if (next === this.viewSpan) return;
     this.viewSpan = next;
     changed.x = true;
@@ -446,6 +592,7 @@ export class FrameController {
     this.deps.clearTimer(g.timer);
     this.gesture = null;
     this.commit(g.changed, 'wheel');
+    this.releaseFollow();
   }
 
   /**
@@ -574,6 +721,7 @@ export class FrameController {
     this.keyAt = null;
     this.pointerAt = zone === 'plot' ? p : null;
     this.host.hover();
+    if (this.pointerAt === null) this.releaseFollow();
   }
 
   private pressMove(g: PressGesture, p: Point): void {
@@ -626,6 +774,7 @@ export class FrameController {
       this.host.redraw();
     }
     this.host.hover();
+    this.releaseFollow();
   }
 
   private onPointerDown(e: PointerEvent): void {
@@ -683,6 +832,8 @@ export class FrameController {
     this.gesture = null;
     delete this.canvas.dataset['gesture'];
     this.host.boxChanged();
+    // A press that did not move time lets a pending follow glide.
+    this.releaseFollow();
     if (!g.moved) {
       const p = this.local(e);
       const travel = Math.max(g.travel, Math.hypot(p.x - g.x0, p.y - g.y0));
@@ -737,6 +888,7 @@ export class FrameController {
       this.host.redraw();
     }
     this.host.boxChanged();
+    this.releaseFollow();
     return true;
   }
 
@@ -816,6 +968,7 @@ export class FrameController {
         if (i !== null) {
           this.keyAt = null;
           this.host.hover();
+          this.releaseFollow();
         }
         return;
       }
@@ -841,5 +994,6 @@ export class FrameController {
     if (this.keyAt === null) return;
     this.keyAt = null;
     this.host.hover();
+    this.releaseFollow();
   }
 }

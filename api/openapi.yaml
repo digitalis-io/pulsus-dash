@@ -450,6 +450,7 @@ components:
         rate: { type: boolean, default: true }   # the rate rewrite of a bare counter or histogram selector
         step_ms: { type: integer, format: int64, minimum: 15000, maximum: 86400000 }   # a PromQL ladder step (#304); absent = from width_px
         range_ms: { type: integer, format: int64, minimum: 1, maximum: 9007199254740991 }   # the window of the range macros (#304); absent = to − from
+        filters: { $ref: '#/components/schemas/LabelFilters' }   # the board's f= (#193): equality matchers on every selector
     PromInstantRequest:
       type: object
       additionalProperties: false
@@ -460,6 +461,19 @@ components:
         timeout_ms: { type: integer, minimum: 200, maximum: 120000, default: 30000 }
         vars: { $ref: '#/components/schemas/QueryVars' }
         step_ms: { type: integer, format: int64, minimum: 1000, maximum: 86400000 }   # macros and the rate rewrite apply only with it
+        filters: { $ref: '#/components/schemas/LabelFilters' }   # the board's f= (#193): equality matchers on every selector
+    LabelFilters:
+      description: Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
+      type: array
+      maxItems: 20
+      items: { $ref: '#/components/schemas/LabelFilter' }
+    LabelFilter:
+      type: object
+      additionalProperties: false
+      required: [name, value]
+      properties:
+        name: { type: string, pattern: '^[A-Za-z_][A-Za-z0-9_.]{0,99}$' }
+        value: { type: string, minLength: 1, maxLength: 200 }   # code points, valid UTF-8
     QueryVars:
       description: Variable values by name (names ^[A-Za-z_][A-Za-z0-9_]{0,63}$). A plain string is written as given (an undefined variable, today's behaviour); VarMulti carries literal picks and VarAll a regex, written only where T07-031 allows. The server substitutes them (ADR-0021).
       type: object
@@ -624,6 +638,7 @@ components:
         direction: { $ref: '#/components/schemas/LogDirection' }             # default backward
         cursor: { type: string, pattern: '^[A-Za-z0-9_-]{48}$' }             # from the previous page of the same request
         timeout_ms: { type: integer, minimum: 200, maximum: 120000, default: 30000 }
+        filters: { $ref: '#/components/schemas/LabelFilters' }   # the board's f= (#193): equality matchers on every selector
     LogqlVolumeRequest:
       type: object
       additionalProperties: false
@@ -635,6 +650,7 @@ components:
         to: { type: integer, format: int64, maximum: 9223372036854 }
         width_px: { type: integer, minimum: 1, maximum: 10000 }
         timeout_ms: { type: integer, minimum: 200, maximum: 120000, default: 30000 }
+        filters: { $ref: '#/components/schemas/LabelFilters' }   # the board's f= (#193): equality matchers on every selector
     LogEntry:
       type: object
       additionalProperties: false

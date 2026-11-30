@@ -140,6 +140,16 @@ By keyboard: Tab to the log lines, press **Enter** to focus the first visible li
 the Inspector. **Edit query** (✎) moves the focus to the query editor. The **Logs ±1 min** chip
 opens the lines one minute either side of this one, for the same stream labels.
 
+## Label filters
+
+As on [Explore › Metrics](explore-metrics.md#label-filters), the board's filters arrive as
+`f=<label>=<value>` from a board's **Explore** pivot or **Open in Explore**, and the server adds
+each to every stream selector, for the lines and the volume: `{app="checkout"} |= "error"` with
+`f=env=prod` runs as `{app="checkout",env="prod"} |= "error"`. Filters are taken as written (a
+board's `job` filter is not translated, unlike the **Logs ±1 min** pivot, whose selector already
+holds its translated filters). They show as **Filters** chips under the time summary; **Remove
+filter `label=value`** drops one.
+
 ## Metric queries
 
 A metric query (a range aggregation such as `count_over_time`, `rate` or `sum by (…)`) draws a line
@@ -163,8 +173,8 @@ under **Warnings**; other notes under **Notes**.
 - Changing the time range (the picker, a brush on the volume, or the `[` `]` `-` `=` keys outside
   the editor) runs both again; the requests for the old range are cancelled.
 - The address keeps the query (`q`), `dir=forward` for **Oldest first**, `wrap=on` for **Wrap
-  lines**, `minimap=off` when the minimap is hidden and `pretty=on` for **Prettify JSON**, with the
-  time range. Reloading or sharing it shows the same view. The scroll position is
+  lines**, `minimap=off` when the minimap is hidden, `pretty=on` for **Prettify JSON** and the label
+  filters (`f`), with the time range. Reloading or sharing it shows the same view. The scroll position is
   not kept.
 
 ## Limits

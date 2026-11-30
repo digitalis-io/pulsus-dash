@@ -16,6 +16,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb"
+	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/labelfilter"
 	promplan "github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/prom"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/vars"
 )
@@ -79,14 +80,17 @@ type rangeRequest struct {
 	Rate      *bool    `json:"rate"`
 	StepMs    *int64   `json:"step_ms"`
 	RangeMs   *int64   `json:"range_ms"`
+	// Filters are the label filters (#193), checked by the planner.
+	Filters []labelfilter.Filter `json:"filters"`
 }
 
 type instantRequest struct {
-	Query     *string  `json:"query"`
-	At        *int64   `json:"at"`
-	TimeoutMs *int64   `json:"timeout_ms"`
-	Vars      vars.Map `json:"vars"`
-	StepMs    *int64   `json:"step_ms"`
+	Query     *string              `json:"query"`
+	At        *int64               `json:"at"`
+	TimeoutMs *int64               `json:"timeout_ms"`
+	Vars      vars.Map             `json:"vars"`
+	StepMs    *int64               `json:"step_ms"`
+	Filters   []labelfilter.Filter `json:"filters"`
 }
 
 // queryHolder is a body with a query member, for readBody's UTF-8 pointer.
@@ -241,7 +245,7 @@ func (q *dataRoutes) serveRange(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 	pr, e := q.planFor(ctx, w, tenant, promplan.Inputs{Query: *req.Query, Vars: req.Vars, Kind: promplan.KindRange, Rate: rate, StepMs: grid.Step,
-		RangeMs: rangeMs})
+		RangeMs: rangeMs, Filters: req.Filters})
 	if e != nil || pr == nil {
 		if e != nil {
 			writeReqError(w, e)
@@ -419,7 +423,8 @@ func (q *dataRoutes) serveInstant(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 	// The instant body has no window, so a range macro is refused (#291).
-	pr, e := q.planFor(ctx, nil, tenant, promplan.Inputs{Query: *req.Query, Vars: req.Vars, Kind: promplan.KindInstant, Rate: true, StepMs: stepMs})
+	pr, e := q.planFor(ctx, nil, tenant, promplan.Inputs{Query: *req.Query, Vars: req.Vars, Kind: promplan.KindInstant, Rate: true, StepMs: stepMs,
+		Filters: req.Filters})
 	if e != nil || pr == nil {
 		if e != nil {
 			writeReqError(w, e)

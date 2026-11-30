@@ -1104,3 +1104,77 @@ describe('Explore bar chart (#173 Part 3b §4.4)', () => {
     expect(screen.getByRole('radio', { name: 'Auto (Line)' })).toBeInTheDocument();
   });
 });
+
+// unit:explore-filters (#193, T25-010): Explore reads the board's `f=` and the server applies them.
+describe('MetricsPage label filters', () => {
+  it('sends f= as filters, shows them, and a removal reruns without it', async () => {
+    const api = new StubApi();
+    const spy = vi.spyOn(api, 'queryRange');
+    const { router } = openExplore(url('up', '&f=env%3Dprod&f=job%3Dshop%2Fweb'), { api });
+    await ready();
+    await waitFor(() => {
+      expect(spy).toHaveBeenCalledTimes(1);
+    });
+    expect(spy.mock.calls[0]?.[1].filters).toEqual([
+      { key: 'env', value: 'prod' },
+      { key: 'job', value: 'shop/web' },
+    ]);
+    const list = screen.getByRole('list', { name: 'Label filters' });
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((e) => e.textContent),
+    ).toEqual(['env=prod', 'job=shop/web']);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove filter env=prod' }));
+    await waitFor(() => {
+      expect(new URLSearchParams(router.state.location.search).getAll('f')).toEqual([
+        'job=shop/web',
+      ]);
+    });
+    await waitFor(() => {
+      expect(spy.mock.calls.at(-1)?.[1].filters).toEqual([{ key: 'job', value: 'shop/web' }]);
+    });
+  });
+
+  it('without f= no filters are sent and no list shows', async () => {
+    const api = new StubApi();
+    const spy = vi.spyOn(api, 'queryRange');
+    openExplore(url('up'), { api });
+    await ready();
+    await waitFor(() => {
+      expect(spy).toHaveBeenCalledTimes(1);
+    });
+    expect(spy.mock.calls[0]?.[1]).not.toHaveProperty('filters');
+    expect(screen.queryByRole('list', { name: 'Label filters' })).toBeNull();
+  });
+});
+
+// Code review r1 (#193): a result is never shown under a filter set other than the one it ran with.
+describe('MetricsPage results per filter set', () => {
+  it('an unfiltered result is not shown while a filtered run is pending, nor after it fails', async () => {
+    const api = new StubApi();
+    const pending = deferred<RangeResult>();
+    const spy = vi
+      .spyOn(api, 'queryRange')
+      .mockResolvedValueOnce(range(S1.series))
+      .mockImplementationOnce(() => pending.promise);
+    const { router } = openExplore(url('up'), { api });
+    await ready();
+    await waitFor(() => {
+      expect(bodyRows()).toHaveLength(1);
+    });
+    await act(async () => {
+      await router.navigate(url('up', '&f=env%3Dprod'));
+    });
+    await waitFor(() => {
+      expect(spy).toHaveBeenCalledTimes(2);
+    });
+    expect(bodyRows()).toHaveLength(0);
+    await act(async () => {
+      pending.reject(new ApiError('unavailable', 'down'));
+      await pending.promise.catch(() => undefined);
+    });
+    await flush();
+    expect(bodyRows()).toHaveLength(0);
+  });
+});

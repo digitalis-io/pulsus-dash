@@ -729,32 +729,58 @@ function PivotsSection({ pivots }: { pivots: readonly Pivot[] }) {
     e.preventDefault();
     void navigate(href);
   };
-  const enabled = pivots.filter((p) => p.href !== null);
+  const enabled = pivots.filter((p) => p.href !== null && p.filter === undefined);
+  // The Label filter chips (#193) wrap as one group under one Context line: they carry the same.
+  const pairs = pivots.filter((p) => p.href !== null && p.filter !== undefined);
   const disabled = pivots.filter((p) => p.href === null);
+  const chip = (p: Pivot) => (
+    <a
+      key={p.label}
+      href={p.href ?? undefined}
+      className={cx(styles['chip'])}
+      data-pivot={p.id}
+      aria-label={
+        p.filter === undefined ? undefined : t('inspector.pivot.labelFilterName', { pair: p.label })
+      }
+      onClick={(e) => {
+        if (p.href !== null) onClick(e, p.href);
+      }}
+    >
+      <Icon name={PIVOT_ICON[p.id]} />
+      {p.filter === undefined ? (
+        p.label
+      ) : (
+        <span className={cx(styles['pair'])}>
+          <span className={cx(styles['pairKey'])}>{p.filter.key}=</span>
+          {p.filter.value}
+        </span>
+      )}
+      <Icon name="arrow-up-right" className={cx(styles['out'])} />
+    </a>
+  );
+  const contextLines = (p: Pivot) =>
+    p.context.map((line) => (
+      <p key={line} className={cx(styles['context'])}>
+        {line}
+      </p>
+    ));
+  const firstPair = pairs[0];
   return (
     <section className={cx(styles['section'])} data-section="pivots">
       <h3 className={cx(styles['sectionTitle'])}>{t('inspector.section.pivots')}</h3>
       {enabled.map((p) => (
         <div key={p.id} className={cx(styles['pivot'])}>
-          <a
-            href={p.href ?? undefined}
-            className={cx(styles['chip'])}
-            data-pivot={p.id}
-            onClick={(e) => {
-              if (p.href !== null) onClick(e, p.href);
-            }}
-          >
-            <Icon name={PIVOT_ICON[p.id]} />
-            {p.label}
-            <Icon name="arrow-up-right" className={cx(styles['out'])} />
-          </a>
-          {p.context.map((line) => (
-            <p key={line} className={cx(styles['context'])}>
-              {line}
-            </p>
-          ))}
+          {chip(p)}
+          {contextLines(p)}
         </div>
       ))}
+      {firstPair !== undefined && (
+        <div className={cx(styles['pivot'])} data-pivot-group="labelFilter">
+          <p className={cx(styles['groupLabel'])}>{t('inspector.pivot.labelFilter')}</p>
+          <div className={cx(styles['chips'])}>{pairs.map(chip)}</div>
+          {contextLines(firstPair)}
+        </div>
+      )}
       {disabled.length > 0 && (
         <div className={cx(styles['chips'])}>
           {disabled.map((p) => (

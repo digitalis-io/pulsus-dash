@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.23-rc · 2026-11-28 |
+| **Version** | 1.25-rc · 2026-11-29 |
 | **Milestone** | M-UI0 (L0 runtime, M1/M3/M4/M8, decimation) → M-UI1 (axis system, overlays, band, gallery) → M-UI3 (Time Ribbon in Space scenes, §0) → M-UI5 (panel parity breadth) |
 | **Related ADRs** | [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0001](../adr/0001-rust-wasm-everywhere.md), [ADR-0002](../adr/0002-no-js-ui-framework.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0032](../adr/0032-selection-dims-as-one-layer.md), [ADR-0036](../adr/0036-line-spec-area.md) |
 | **Source draft** | plans/tech/T02-vis-engine.md (not tracked) |
@@ -283,6 +283,27 @@ under reduced motion.
 range is revealed by a left-to-right sweep of `motion.range-reveal` (350 ms) with a glowing head
 on each series, then the data crossfade. Both animate a transform or a uniform only (the camera,
 the reveal's x), never a data upload. Under reduced motion all three are instant cuts.
+
+*v1 (the refresh follow, 2026-11-29):* a refresh (an auto-refresh tick or Refresh now that moves a
+relative window forward at the same width, by at most that width) is not a range change: the chart
+holds the data on screen until the new answer is in (at most 2 s), then the camera transition
+glides to the new window over `motion.range-follow` (350 ms) on `motion.easing-out`, an ease-out
+(it replaces the ≤ 250 ms for this case, so a small step reads as a slide); the new data is drawn whole, with no reveal sweep, and the auto value range eases on the same
+curve. Nothing moves while the user interacts with the chart (a gesture, the pointer on the plot,
+the keyboard crosshair): the crosshair stays on its time and the glide waits for the interaction's
+end. No loading shimmer is shown for a refresh over a shown answer. Under reduced motion it is an
+instant cut.
+
+*v1 (the refresh follow for stats, fixed ranges and areas, 2026-11-29):* a stat tile follows too:
+its sparkline glides with the window as a line does, its number counts (or tweens) from the value
+on screen to the new one over `motion.range-follow` on `easing-out`, drawn with tabular figures so
+its width holds, and the sparkline's value range eases on the same curve; its threshold text and
+state tag crossfade their colour over the same token. A refresh of a fixed range (no window move)
+holds and lets go as a follow to the same window: the auto value range eases and the changed points
+crossfade (150 ms, ADR-0039) under it, as a camera change and a uniform only; the same answer again
+changes nothing. A line's area runs on to the first sample past each edge of the plot with the
+line, so it never ends short during a glide. The interaction rule holds for all of them (a stat
+waits while the pointer rests on its tile); under reduced motion each is an instant cut.
 
 Theme and density are token sets (dark default; light from M-UI5; wall high-contrast from M-UI6;
 Comfortable and Compact density, Wall ×1.6 from M-UI6), switched by the `Prefs` message. The
@@ -899,3 +920,5 @@ basemap (bundled GeoJSON outlines via M7) before full vector tiles.
 | 1.21-rc | 2026-11-27 | #282 Part 2b ([ADR-0036](../adr/0036-line-spec-area.md)): §4.4 the line area (M2 under M1): the gap and piecewise edge rules, the area pass over the line instances before any stroke, palette slots 8 `chart-grid` and 9 `chart-axis`, the baseline, 4/5 threshold dashes |
 | 1.22-rc | 2026-11-27 | #304 (numbered after #282 Part 2a's 1.19-rc, the input mapping's 1.20-rc and #282 Part 2b's 1.21-rc) ([ADR-0038](../adr/0038-page-range-store-and-scope-lease.md), [ADR-0039](../adr/0039-data-crossfade-on-the-seam.md)): §4.3 v1 note (the line's auto-fit over `fit`); T02-007 v1 (the data crossfade as `transition: 'crossfade'` in both engines, reduced motion cuts) |
 | 1.23-rc | 2026-11-28 | The range morph (after #304): T02-007 v1 note (the 450 ms range camera transition on `easing-smooth`, the 350 ms reveal sweep, then the crossfade; reduced motion cuts) |
+| 1.24-rc | 2026-11-29 | The refresh follow: T02-007 v1 note (a refresh holds until its data is in, then a 350 ms `easing-out` camera glide with the value range eased, no sweep and no shimmer; held while the user interacts; reduced motion cuts) |
+| 1.25-rc | 2026-11-29 | The refresh follow, after 1.24-rc: T02-007 v1 note (a stat counts in tabular figures and glides its sparkline, its threshold colour crossfades; a fixed range's refresh eases the value range and crossfades the changed points; the line area runs to the plot's edges) |

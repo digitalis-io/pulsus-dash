@@ -7,6 +7,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 import { useApi } from '../app/providers';
+import type { LabelFilter } from '../api/types';
 import type { VolumeResult } from '../data/decode';
 import type { StepWidth } from './stepWidth';
 
@@ -16,9 +17,13 @@ export function logsVolumeKey(
   q: string,
   w: { readonly fromMs: number; readonly toMs: number },
   stepMs: number,
+  filters = '[]',
 ): readonly unknown[] {
-  return ['data', 'logs', 'volume', tenant, q, w.fromMs, w.toMs, stepMs];
+  const k = ['data', 'logs', 'volume', tenant, q, w.fromMs, w.toMs, stepMs];
+  return filters === '[]' ? k : [...k, filters];
 }
+
+const NO_FILTERS: readonly LabelFilter[] = Object.freeze([]);
 
 export interface LogsVolume {
   /** The last success of this tenant (D-RUN); null when `q` is ''. */
@@ -36,8 +41,13 @@ function isAbort(e: unknown): boolean {
 
 interface Last {
   readonly tenant: string;
+  /** The filters' JSON the result ran with (#193): it is never shown under another set. */
+  readonly filters: string;
   readonly result: VolumeResult;
 }
+
+/** The filters' JSON of a `logsVolumeKey` (`[]` when the key has none). */
+const keyFilters = (k: readonly unknown[]): unknown => (k.length > 8 ? k[8] : '[]');
 
 export function useLogsVolume(a: {
   readonly tenant: string;
@@ -46,18 +56,22 @@ export function useLogsVolume(a: {
   readonly step: StepWidth | null;
   /** q not blank, no refusal, step known. */
   readonly enabled: boolean;
+  /** The label filters (#193); absent = none. */
+  readonly filters?: readonly LabelFilter[];
 }): LogsVolume {
   const api = useApi();
   const queryClient = useQueryClient();
   const { tenant, q, step } = a;
   const { fromMs, toMs } = a.window;
   const stepMs = step?.stepMs ?? null;
+  const filters = a.filters ?? NO_FILTERS;
+  const fJson = JSON.stringify(filters.map((f) => [f.key, f.value]));
   const key = useMemo(
     () =>
       stepMs === null
         ? ['data', 'logs', 'volume', tenant, q, null]
-        : logsVolumeKey(tenant, q, { fromMs, toMs }, stepMs),
-    [tenant, q, fromMs, toMs, stepMs],
+        : logsVolumeKey(tenant, q, { fromMs, toMs }, stepMs, fJson),
+    [tenant, q, fromMs, toMs, stepMs, fJson],
   );
 
   const query = useQuery({
@@ -66,11 +80,23 @@ export function useLogsVolume(a: {
     retry: false,
     structuralSharing: false,
     placeholderData: (prev: VolumeResult | undefined, prevQuery) =>
-      prevQuery?.queryKey[3] === tenant ? prev : undefined,
+      prevQuery?.queryKey[3] === tenant && keyFilters(prevQuery.queryKey) === fJson
+        ? prev
+        : undefined,
     // `step` is part of the key through `stepMs`; its width changes only with the step.
     queryFn: ({ signal }): Promise<VolumeResult> => {
       if (step === null) throw new Error('logs volume: a run without its step');
-      return api.queryVolume(tenant, { query: q, fromMs, toMs, widthPx: step.widthPx }, signal);
+      return api.queryVolume(
+        tenant,
+        {
+          query: q,
+          fromMs,
+          toMs,
+          widthPx: step.widthPx,
+          ...(filters.length === 0 ? {} : { filters }),
+        },
+        signal,
+      );
     },
   });
 
@@ -85,11 +111,11 @@ export function useLogsVolume(a: {
   if (
     data !== undefined &&
     !query.isPlaceholderData &&
-    (last?.tenant !== tenant || last.result !== data)
+    (last?.tenant !== tenant || last.filters !== fJson || last.result !== data)
   ) {
-    setLast({ tenant, result: data });
+    setLast({ tenant, filters: fJson, result: data });
   }
-  const kept = last?.tenant === tenant ? last.result : null;
+  const kept = last?.tenant === tenant && last.filters === fJson ? last.result : null;
   const shown = q === '' ? null : query.isError ? kept : (data ?? kept);
   const error = query.isError && !isAbort(query.error) ? query.error : null;
 

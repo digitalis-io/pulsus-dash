@@ -22,14 +22,14 @@ proves the rule fires ([build and CI](../development/build-and-ci.md#make-target
 
 | Route | Body or parameters | 200 body | Deadline |
 |---|---|---|---|
-| `POST /api/dash/v1/query/promql/range?tenant=<slug>` | `{"query", "from", "to", "width_px", "timeout_ms"?, "vars"?, "rate"?, "step_ms"?, "range_ms"?}` (ms since the epoch; `query` is the raw text; [Range store inputs](#range-store-inputs-304)) | `PromRangeResponse`, streamed, `planned` first; a DSF body when `Accept` asks for it ([Formats](#formats)) | `timeout_ms`: 200 to 120 000, default 30 000 |
-| `POST /api/dash/v1/query/promql/instant?tenant=<slug>` | `{"query", "at", "timeout_ms"?, "vars"?, "step_ms"?}` | `PromInstantResponse`, `planned` first | as above |
+| `POST /api/dash/v1/query/promql/range?tenant=<slug>` | `{"query", "from", "to", "width_px", "timeout_ms"?, "vars"?, "rate"?, "step_ms"?, "range_ms"?, "filters"?}` (ms since the epoch; `query` is the raw text; [Range store inputs](#range-store-inputs-304)) | `PromRangeResponse`, streamed, `planned` first; a DSF body when `Accept` asks for it ([Formats](#formats)) | `timeout_ms`: 200 to 120 000, default 30 000 |
+| `POST /api/dash/v1/query/promql/instant?tenant=<slug>` | `{"query", "at", "timeout_ms"?, "vars"?, "step_ms"?, "filters"?}` | `PromInstantResponse`, `planned` first | as above |
 | `GET /api/dash/v1/prom/labels` | `tenant`, `from`, `to`, `match` (repeatable), `limit` (1 to 10 000, default 1 000) | `PromValuesResponse` | 10 s |
 | `GET /api/dash/v1/prom/label/{name}/values` | `name` (1 to 256 bytes), as above | `PromValuesResponse` | 10 s |
 | `GET /api/dash/v1/prom/series` | as labels; at least one `match` | `PromSeriesResponse` | 10 s |
 | `GET /api/dash/v1/prom/metadata` | `tenant`, `metric` (optional), `limit` | `PromMetadataResponse` | 10 s |
-| `POST /api/dash/v1/query/logql/range?tenant=<slug>` | `{"query", "from", "to", "width_px", "limit"?, "direction"?, "cursor"?, "timeout_ms"?, "vars"?}` (`query` is the raw text) | `LogqlRangeResponse`: a log page (`kind: streams`) or frames streamed on the grid (`kind: series`), `planned` after `kind` | `timeout_ms`, shared by every upstream request of the page |
-| `POST /api/dash/v1/query/logql/volume?tenant=<slug>` | `{"query", "from", "to", "width_px", "timeout_ms"?, "vars"?}` | `LogqlVolumeResponse`, `planned` first, one frame per level | `timeout_ms` |
+| `POST /api/dash/v1/query/logql/range?tenant=<slug>` | `{"query", "from", "to", "width_px", "limit"?, "direction"?, "cursor"?, "timeout_ms"?, "vars"?, "filters"?}` (`query` is the raw text) | `LogqlRangeResponse`: a log page (`kind: streams`) or frames streamed on the grid (`kind: series`), `planned` after `kind` | `timeout_ms`, shared by every upstream request of the page |
+| `POST /api/dash/v1/query/logql/volume?tenant=<slug>` | `{"query", "from", "to", "width_px", "timeout_ms"?, "vars"?, "filters"?}` | `LogqlVolumeResponse`, `planned` first, one frame per level | `timeout_ms` |
 | `GET /api/dash/v1/logs/labels` | `tenant`, `from`, `to`, `query` (optional, at most 65 536 bytes), `limit` | `PromValuesResponse` | 10 s |
 | `GET /api/dash/v1/logs/label/{name}/values` | `name` (1 to 256 bytes), as above | `PromValuesResponse` | 10 s |
 | `GET /api/dash/v1/logs/series` | `tenant`, `from`, `to`, `match` (repeatable, at least one), `limit` | `PromSeriesResponse` | 10 s |
@@ -91,6 +91,7 @@ subsections below up to [Fixtures](#fixtures) describe the PromQL module.
 | `query` | 1 to 131 072 UTF-8 bytes | the raw text; JSON Schema `maxLength` counts characters, the server counts bytes |
 | `vars` | at most 64 names, each `^[A-Za-z_][A-Za-z0-9_]{0,63}$`; each value a string of at most 4 096 bytes, `{"values": […]}` (1 to 200 strings of at most 4 096 bytes, at most 65 536 bytes as a JSON array) or `{"all": "<regex>"}` (1 to 4 096 bytes); any other shape is 400 `field.type` at `/vars/<name>` ([structured values](#structured-variable-values-t07-031)) | names checked in byte order |
 | `rate` (range) | boolean, default `true` | the rate chip |
+| `filters` | at most 20 `{"name", "value"}`, each name `^[A-Za-z_][A-Za-z0-9_.]{0,99}$`, each value 1 to 200 characters of UTF-8 | the board's `f=` ([label filters](#label-filters-193)); the same on the LogQL routes |
 | `step_ms` (instant) | 1 000 to 86 400 000 | the step of `$__interval`, `$__rate_interval` and the rate rewrite; without it an instant query is not rated |
 | `from`, `to` (range) | the route's bounds | the window `to − from` of `$__range`, `$__range_s` and `$__range_ms` ([below](#range-macros)); the instant body has no window |
 | substituted text | 2 MiB (2 097 152 bytes, the request-body limit) | the processing cap, counted before the text is built: in `Prepare` with the placeholder macros, and again in `Plan` with the macros at the resolved step (a `1500ms` is longer than the `1s` placeholder) |
@@ -245,6 +246,10 @@ The first refusal wins, in this order. Pointers escape `~` as `~0` and `/` as `~
 | a value over 4 096 bytes | 400 | `/vars/<name>`, `field.range` | `a variable value must be UTF-8 and at most 4096 bytes` |
 | referenced variables without a value | 400 | one `/vars/<name>`, `variable.missing` per name, first reference first | `no value for variable $a, $b` |
 | a referenced value that cannot be written where it is referenced (row 7b), or a structured value refused by its context (T07-031) | 400 | one `/vars/<name>`, `variable.unrepresentable` per name, first refused reference first | `the value of variable $a, $b cannot be written where it is referenced`, then ` (in <where>)` when the first refused reference was refused by its context ([structured values](#structured-variable-values-t07-031)) |
+| more than 20 `filters` | 400 | `/filters`, `field.range` | `filters must have at most 20 entries` |
+| a bad filter name | 400 | `/filters/<i>/name`, `field.pattern` | `a filter name must match ^[A-Za-z_][A-Za-z0-9_.]{0,99}$` |
+| an empty, over-200-character or non-UTF-8 filter value | 400 | `/filters/<i>/value`, `field.range` | `a filter value must be 1 to 200 characters` (or `… must be UTF-8`) |
+| PromQL only: `filters` with a text the upstream parser cannot read | 400 | `/filters`, `query.invalid` | `label filters need a query the planner can parse` |
 | a macro in an instant query without `step_ms` | 400 | `/step_ms`, `field.required` | `step_ms is required for $__interval and $__rate_interval` |
 | a range macro without a window (every instant query) | 400 | `/query`, `query.no_window` | `$__range, $__range_s and $__range_ms need a time window, and the request has none` |
 | the substituted text over 2 MiB | 413 | `/query`, `query.too_large_to_plan` | `the substituted query is over 2097152 bytes, the most the server processes`; `hint.reason: processing_cap`, no `planned` |
@@ -346,17 +351,33 @@ variable's values for the board's picker:
 upstream before step 5. The label values calls round the window as the completion routes do
 (PromQL seconds, the start floored and the end raised to the minute; LogQL nanoseconds).
 
+### Label filters (#193)
+
+`filters` are the board's `f=` filters, which Explore applies ([T25-010](../../designs/technical/T25-inspector-and-pivots.md#t25-010--pivot-context)).
+After substitution, and before the rate rewrite or the volume template, the planner adds each as
+an equality matcher `name="value"` to **every** selector: each PromQL vector selector (found with
+the upstream parser: `up` becomes `up{env="prod"}`, `x{a="1"}` becomes `x{a="1",env="prod"}`,
+inside matrix selectors, subqueries and `offset`/`@` modifiers too) and each closed LogQL stream
+selector outside strings (an unclosed one is left for PulsusDB to refuse). The matchers are
+ANDed with the selector's own: nothing is replaced, so a clash matches nothing. Values are written
+by the language's `"…"` table (the one variable values use), and a dotted name is quoted
+(`{"service.name"="x"}`). `planned.expanded` stays the substituted text; `planned.query` carries the
+matchers, and the cursor of a log page binds them. With filters, a PromQL text the upstream parser
+cannot read is refused rather than sent without them; the filtered text counts against the 2 MiB
+processing cap. The shared type and its checks are `server/internal/pulsusdb/labelfilter`.
+
 ### Positions
 
 PulsusDB's error position is a byte offset into the sent text. The server maps it back to the raw
-text through two segment maps (sent → substituted → raw), so `hint.position.offset` is always an
+text through the segment maps (sent → filtered → substituted → raw), so `hint.position.offset` is always an
 offset into what the user wrote ([T09-009](../../designs/technical/T09-query-editors.md)):
 
 1. a byte copied from the raw text maps to itself; every byte of a substituted value maps to the
    start of its reference (`$r`);
 2. the end of the whole text maps to the end of the raw text, when the text ends with copied or
    substituted bytes;
-3. anything else has no position: every byte of a rewrite's prefix or suffix, its first byte
+3. every byte of an inserted label filter maps to its insertion point (#193);
+4. anything else has no position: every byte of a rewrite's prefix or suffix, its first byte
    included, and offsets out of range.
 
 So for `x_total{job="a"}` sent as `rate(x_total{job="a"}[1m])`, PulsusDB's offset 19 is raw

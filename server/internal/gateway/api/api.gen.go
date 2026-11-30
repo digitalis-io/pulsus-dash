@@ -1563,6 +1563,15 @@ type Health struct {
 // HealthStatus defines model for Health.Status.
 type HealthStatus string
 
+// LabelFilter defines model for LabelFilter.
+type LabelFilter struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// LabelFilters Label filters (the board's f=,
+type LabelFilters = []LabelFilter
+
 // Legend defines model for Legend.
 type Legend struct {
 	Mode      LegendMode       `json:"mode"`
@@ -1613,6 +1622,9 @@ type LogqlPlannedQuery struct {
 type LogqlRangeRequest struct {
 	Cursor    *string       `json:"cursor,omitempty"`
 	Direction *LogDirection `json:"direction,omitempty"`
+
+	// Filters Label filters (the board's f=,
+	Filters   *LabelFilters `json:"filters,omitempty"`
 	From      int64         `json:"from"`
 	Limit     *int          `json:"limit,omitempty"`
 	Query     string        `json:"query"`
@@ -1665,10 +1677,12 @@ type LogqlStreamsResponseKind string
 
 // LogqlVolumeRequest defines model for LogqlVolumeRequest.
 type LogqlVolumeRequest struct {
-	From      int64  `json:"from"`
-	Query     string `json:"query"`
-	TimeoutMs *int   `json:"timeout_ms,omitempty"`
-	To        int64  `json:"to"`
+	// Filters Label filters (the board's f=,
+	Filters   *LabelFilters `json:"filters,omitempty"`
+	From      int64         `json:"from"`
+	Query     string        `json:"query"`
+	TimeoutMs *int          `json:"timeout_ms,omitempty"`
+	To        int64         `json:"to"`
 
 	// Vars Variable values by name (names ^[A-Za-z_][A-Za-z0-9_]{0,63}$). A plain string is written as given (an undefined variable, today's behaviour); VarMulti carries literal picks and VarAll a regex, written only where T07-031 allows. The server substitutes them (ADR-0021).
 	Vars    *QueryVars `json:"vars,omitempty"`
@@ -1759,10 +1773,13 @@ type PrincipalRole string
 
 // PromInstantRequest defines model for PromInstantRequest.
 type PromInstantRequest struct {
-	At        int64  `json:"at"`
-	Query     string `json:"query"`
-	StepMs    *int64 `json:"step_ms,omitempty"`
-	TimeoutMs *int   `json:"timeout_ms,omitempty"`
+	At int64 `json:"at"`
+
+	// Filters Label filters (the board's f=,
+	Filters   *LabelFilters `json:"filters,omitempty"`
+	Query     string        `json:"query"`
+	StepMs    *int64        `json:"step_ms,omitempty"`
+	TimeoutMs *int          `json:"timeout_ms,omitempty"`
 
 	// Vars Variable values by name (names ^[A-Za-z_][A-Za-z0-9_]{0,63}$). A plain string is written as given (an undefined variable, today's behaviour); VarMulti carries literal picks and VarAll a regex, written only where T07-031 allows. The server substitutes them (ADR-0021).
 	Vars *QueryVars `json:"vars,omitempty"`
@@ -1792,13 +1809,15 @@ type PromMetadataResponse struct {
 
 // PromRangeRequest defines model for PromRangeRequest.
 type PromRangeRequest struct {
-	From      int64  `json:"from"`
-	Query     string `json:"query"`
-	RangeMs   *int64 `json:"range_ms,omitempty"`
-	Rate      *bool  `json:"rate,omitempty"`
-	StepMs    *int64 `json:"step_ms,omitempty"`
-	TimeoutMs *int   `json:"timeout_ms,omitempty"`
-	To        int64  `json:"to"`
+	// Filters Label filters (the board's f=,
+	Filters   *LabelFilters `json:"filters,omitempty"`
+	From      int64         `json:"from"`
+	Query     string        `json:"query"`
+	RangeMs   *int64        `json:"range_ms,omitempty"`
+	Rate      *bool         `json:"rate,omitempty"`
+	StepMs    *int64        `json:"step_ms,omitempty"`
+	TimeoutMs *int          `json:"timeout_ms,omitempty"`
+	To        int64         `json:"to"`
 
 	// Vars Variable values by name (names ^[A-Za-z_][A-Za-z0-9_]{0,63}$). A plain string is written as given (an undefined variable, today's behaviour); VarMulti carries literal picks and VarAll a regex, written only where T07-031 allows. The server substitutes them (ADR-0021).
 	Vars    *QueryVars `json:"vars,omitempty"`

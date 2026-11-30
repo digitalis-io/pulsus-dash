@@ -38,6 +38,8 @@ export interface Stage {
    * value tween; absent or null: no value tween.
    */
   autoDomain?(): ValueRange | null;
+  /** A held refresh follow was let go (its glide starts now): a stat's motion runs with it. */
+  followed?(): void;
 }
 
 /**

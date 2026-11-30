@@ -41,6 +41,7 @@ import {
   type BoardSpec,
   type DataSourceStatus,
   type InstantRequest,
+  type LabelFilter,
   type LogMatchRequest,
   type LogsRequest,
   type PanelSpec,
@@ -198,6 +199,15 @@ type LogsBody = components['schemas']['LogqlRangeRequest'];
 type VolumeBody = components['schemas']['LogqlVolumeRequest'];
 type VariableValuesBody = components['schemas']['VariableValuesRequest'];
 
+/** The label filters as the bodies carry them (#193): `{name, value}`, omitted when there is none. */
+function filtersMember(f: readonly LabelFilter[] | undefined): {
+  filters?: { name: string; value: string }[];
+} {
+  return f === undefined || f.length === 0
+    ? {}
+    : { filters: f.map(({ key, value }) => ({ name: key, value })) };
+}
+
 /** The range request body; the optional members only when given. */
 function rangeBody(req: RangeRequest): RangeBody {
   return {
@@ -210,6 +220,7 @@ function rangeBody(req: RangeRequest): RangeBody {
     ...(req.rate === undefined ? {} : { rate: req.rate }),
     ...(req.stepMs === undefined ? {} : { step_ms: req.stepMs }),
     ...(req.rangeMs === undefined ? {} : { range_ms: req.rangeMs }),
+    ...filtersMember(req.filters),
   } as RangeBody;
 }
 
@@ -630,6 +641,7 @@ export class HttpApi implements Api {
       ...(req.timeoutMs === undefined ? {} : { timeout_ms: req.timeoutMs }),
       ...(req.vars === undefined ? {} : { vars: { ...req.vars } }),
       ...(req.stepMs === undefined ? {} : { step_ms: req.stepMs }),
+      ...filtersMember(req.filters),
     } as InstantBody;
     const { data, error, response } = await send(() =>
       this.client.POST('/api/dash/v1/query/promql/instant', {
@@ -666,6 +678,7 @@ export class HttpApi implements Api {
       ...(req.cursor === undefined ? {} : { cursor: req.cursor }),
       ...(req.timeoutMs === undefined ? {} : { timeout_ms: req.timeoutMs }),
       ...(req.vars === undefined ? {} : { vars: { ...req.vars } }),
+      ...filtersMember(req.filters),
     } as LogsBody;
     const { data, error, response } = await send(() =>
       this.client.POST('/api/dash/v1/query/logql/range', {
@@ -691,6 +704,7 @@ export class HttpApi implements Api {
       width_px: req.widthPx,
       ...(req.timeoutMs === undefined ? {} : { timeout_ms: req.timeoutMs }),
       ...(req.vars === undefined ? {} : { vars: { ...req.vars } }),
+      ...filtersMember(req.filters),
     } as VolumeBody;
     const { data, error, response } = await send(() =>
       this.client.POST('/api/dash/v1/query/logql/volume', {

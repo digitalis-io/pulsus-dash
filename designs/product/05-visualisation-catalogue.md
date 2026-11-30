@@ -3,11 +3,11 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.13-rc · 2026-11-27 |
+| **Version** | 1.20-rc · 2026-11-29 |
 | **Requirement area** | `VIZ` |
 | **Source draft** | plans/05-visualisation-catalogue.md (not tracked) |
 | **Depends on** | [03 Interaction model](03-interaction-model.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [04 Surfaces](04-surfaces.md) · [07 Alerting](07-alerting.md) · [15 Estate navigation](15-estate-navigation.md) |
-| **Technical designs** | [T02 Vis engine](../technical/T02-vis-engine.md) · [T01 Frontend architecture](../technical/T01-frontend-architecture.md) · [T05 Testing & performance](../technical/T05-testing-and-performance.md) · [T07 Scene query planner](../technical/T07-scene-query-planner.md) · [T21 Time, distribution & comparison panels](../technical/T21-time-and-distribution-panels.md) |
+| **Technical designs** | [T02 Vis engine](../technical/T02-vis-engine.md) · [T01 Frontend architecture](../technical/T01-frontend-architecture.md) · [T05 Testing & performance](../technical/T05-testing-and-performance.md) · [T07 Scene query planner](../technical/T07-scene-query-planner.md) · [T21 Time, distribution & comparison panels](../technical/T21-time-and-distribution-panels.md) · [T27 Time-series style, axes and overlays](../technical/T27-time-series-style-axes-and-overlays.md) · [T28 Field configuration and import](../technical/T28-field-configuration-and-import.md) |
 | **Mockups** | [06-metrics-workbench](../mockups/06-metrics-workbench.svg) · [05-service-lens](../mockups/05-service-lens.svg) · [07-logs-workbench](../mockups/07-logs-workbench.svg) · [08-traces-workbench](../mockups/08-traces-workbench.svg) · [22-topology-3d](../mockups/22-topology-3d.svg) · [03-infra-cluster](../mockups/03-infra-cluster.svg) · [14-board](../mockups/14-board.svg) · [16-gallery](../mockups/16-gallery.svg) · [19-estate-3d-landscape](../mockups/19-estate-3d-landscape.svg) · [20-city-cluster-3d](../mockups/20-city-cluster-3d.svg) · [21-floors-3d](../mockups/21-floors-3d.svg) · [22-topology-3d](../mockups/22-topology-3d.svg) · [25-fleet-line-stack-3d](../mockups/25-fleet-line-stack-3d.svg) |
 
 Section numbers §1–§14 are kept identical to the source draft because other documents cite them
@@ -222,6 +222,66 @@ both served by PulsusDB, and clicking one MUST open its trace.
 
 *Acceptance:* Given a latency heatmap with exemplars, when the user clicks an exemplar dot, then the
 trace waterfall for that `trace_id` opens with the Context time preserved.
+
+#### VIZ-145 — Problems stand out on time charts
+**MUST** · M-UI1 · SRE, NOC, Platform
+
+When a time chart has thresholds, every breached span MUST be drawn in its state colour and marked on
+a breach ribbon along the time axis with the state hatch and glyph, and a series with a breach or
+outside the band MUST draw above the others. In 3D, breached thresholds MUST stay opaque and problem
+lanes MUST be lifted and lit while the others recede.
+
+*Acceptance:* Given 40 series of which 2 cross a failing threshold of 95, when the panel renders in 2D,
+then the 2 series draw on top with their breached spans in the failing colour, the ribbon shows the two
+intervals with the failing glyph, and a greyscale render still separates them; and when it morphs to 3D,
+those 2 lanes are lifted and lit.
+
+#### VIZ-146 — Every time-series style on every renderer
+**MUST** · M-UI1 · Engineer, SRE
+
+Every style, axis and overlay option of VIZ-010, VIZ-011 and VIZ-013 MUST be drawn by the GPU engine on
+both its WebGPU and WebGL2 tiers and by the Canvas 2D fallback, with the same picture. No option MAY work
+on one renderer only.
+
+*Acceptance:* Given the style gallery pages, when each renders on WebGPU, WebGL2 and Canvas 2D in both
+themes, then the WebGPU and WebGL2 images agree within the real-GPU golden threshold and Canvas 2D agrees
+within 1 device px on every fixture vertex.
+
+#### VIZ-147 — Every time-series style morphs into 3D
+**MUST** · M-UI3 · SRE, Platform, NOC, Engineer
+
+Every time chart MUST morph between 2D and its 3D form on `T` (VIZ-031), and every style and overlay
+MUST have a defined 3D form: lanes of series on depth, stacked layers on depth, bars as boxes,
+thresholds and regions as planes and slabs, a single series against its time-shifted comparison layers.
+The front orthographic pose of the 3D form MUST equal the 2D picture. Under reduced motion the morph
+MUST be an instant cut.
+
+*Acceptance:* Given a 2 000-series line panel, when the user presses `T`, then the morph completes in
+≤ 300 ms at ≥ 55 fps, and the front preset matches the 2D render within the golden threshold; given a
+stacked area, then each layer keeps its 2D base and top on its own depth; and with reduced motion, the
+view switches in one frame.
+
+#### VIZ-148 — Board cursor sync
+**MUST** · M-UI1 · SRE, NOC
+
+A board MUST offer cursor sync `crosshair` (default), `tooltip` or `off`: hovering one time panel draws
+the same instant on every other visible time panel of the board, including heatmaps, state kinds and 3D
+views.
+
+*Acceptance:* Given a board with a line, a bars, a heatmap and a state timeline panel, when the user
+hovers the line at 12:20, then the other three show a crosshair at 12:20 in the next frame; with
+`tooltip` their tooltips open; and with `off` none appears.
+
+#### VIZ-149 — Style editor at the product bar
+**MUST** · M-UI1 · Engineer
+
+The panel editor MUST offer every style, axis and overlay option in a dense Style section with shape
+presets (line, area, stacked, 100 %, bars, points, step), usable with the keyboard alone, in both themes,
+with the preview updating in the next frame.
+
+*Acceptance:* Given a new line panel, when the user builds a 100 % stacked area on a log axis with
+threshold areas using only the keyboard, then the preview and the saved spec match and every control has
+a visible focus ring in both themes.
 
 ### 1.1 Axes as a design tool
 
@@ -511,12 +571,22 @@ the count.
 A 3D vis MUST encode an extra data dimension (height = metric, depth = service, tier, lane or time,
 the vertical axis = layer of the stack) or aid navigation at scale. The estate's spatial vis are 3D
 by default under this rule ([15](15-estate-navigation.md) EST-055). Every 3D view MUST have a 2D
-equivalent reachable with `T`. There MUST NOT be 3D pie charts or decorative perspective on 2D
-charts.
+equivalent reachable with `T`. **Every metrics chart** (the time, distribution, categorical and
+single-value kinds of §1, §2 and §5) MUST be drawn on the GPU engine and MUST morph between its 2D form
+and a 3D form on `T`; where its data has no third dimension, the design of the kind MUST define one
+that carries data: series or entity on depth, time-shifted comparison layers, a value extrusion, or a
+baseline surface. Signal vis still open in 2D (VIZ-077). There MUST NOT be decorative perspective on 2D
+charts, and a 3D pie MUST NOT be a tilted pie (its depth is time or comparison layers).
+
+> **Note:** Owner decision D16, 2026-11-29: all metrics charts on the GPU, and all morph between 2D
+> and 3D, for easy viewing of infrastructure performance and issues. The time kinds are designed in
+> [T27](../technical/T27-time-series-style-axes-and-overlays.md) §4.3; the other kinds in
+> [T29](../technical/T29-3d-forms-of-the-metrics-kinds.md) §4.2 (#404) and the T21 and T22 parts it lists.
 
 *Acceptance:* Given any 3D vis in Table 5-4, when the user presses `T`, then the 2D equivalent shows
-the same data and selection; and the vis spec schema rejects 3D or perspective on pie, bar and line
-vis.
+the same data and selection; given any metrics chart at its 3D milestone, when the user presses `T`,
+then it morphs to its 3D form and back; and the vis spec schema rejects depth or perspective keys on a
+2D spec.
 
 #### VIZ-086 — True 3D only
 **MUST** · M-UI3 · SRE, Platform, NOC, Engineer
@@ -526,7 +596,8 @@ orbit, pan and dolly (perspective by default; the orthographic toggle of VIZ-078
 the same scene), depth-tested occlusion, and lighting per [08](08-visual-language.md) VL-023. A 2D vis
 MUST NOT imitate depth: no bevels, extruded-looking fills or textures, drop shadows, isometric skins
 or lighting-like gradient shading. Gradients that encode data (VIZ-010 gradient fill, ramps of VL-006)
-are not shading. A vis type either has a true 3D form under VIZ-031 or stays 2D.
+are not shading. Every metrics vis type has a true 3D form under VIZ-031 (D16, 2026-11-29); any other
+vis type either has one or stays 2D.
 
 *Acceptance:* Given each 3D vis at its milestone, when the camera orbits between two poses, then a mark
 that occludes another at the first pose no longer occludes it at the second, and the per-pixel depth
@@ -622,6 +693,15 @@ the rule in the table holds. Each has a 2D equivalent on `T` and a table view on
 | **3D columns** | Two categorical dimensions × a value (e.g. region × tier × error rate) | 100 × 100 | 3D variant of the Segments matrix; 2D stays the Segments default (VIZ-080) | M-UI5 |
 | **3D scatter** | Three numeric attributes per entity (e.g. CPU × memory × p99) | 10⁵ points | Size / colour as 4th and 5th channels; log axes (VIZ-083) | M-UI5 |
 | **Imported 3D models** | Data-centre and rack geometry for the physical-layout variant | — | glTF, geometry only (VIZ-084) | M-UI6 |
+| **Table column field** | A table's numeric columns × its rows (hosts × CPU, memory, errors) | 500 rows × 16 columns | Boxes on a floor of column lanes × rows, height = the value on its column's own scale; a row opens into its series ribbon ([T22](../technical/T22-value-categorical-and-table-panels.md) §4.7) | M-UI5 |
+| **3D status grid** | A status history's entities × time × state | 500 × 500 boxes | Box height = state severity, failures tallest and lit, OK floor tiles in the fog; top preset = the 2D grid ([T21](../technical/T21-time-and-distribution-panels.md) §4.7) | M-UI5 |
+| **Grouped and stacked 3D columns** | A bar chart split by a second label (errors by version × region) | 200 × 7 | One box per bar on category × group lanes, or piled segments with a Spread preset to lanes (T22 §4.9) | M-UI5 |
+| **Extruded gauges and bullets** | Gauge and bullet tiles of a set of entities | 64 tiles | Upright arc prisms or bullet boxes along X, on a floor grid of entities ([T22](../technical/T22-value-categorical-and-table-panels.md) §4.8) | M-UI5 |
+| **Bar gauge columns** | Many values against one scale | 2 000 columns | One box per row on a square floor grid, height = value, a translucent track to the scale maximum (T22 §4.7) | M-UI5 |
+| **Stat columns** | Stat tiles of a set of values | 64 tiles | A box per tile, height = value, before its sparkline as a history ribbon; a ghost box at the baseline ([T29](../technical/T29-3d-forms-of-the-metrics-kinds.md) §4.2) | M-UI3 |
+| **Comparison layers and rings** | A one-series bar chart, pie or histogram against itself 1 d and 7 d ago | 3 layers | Now in front, −1 d and −7 d behind; a pie stays upright as rings, never tilted (T29 §4.2, T29-007) | M-UI3 (pie M-UI5) |
+| **State skyline** | A state timeline's series × time × state | 500 rows | Run boxes on row lanes, height = severity, as the 3D status grid (T29 §4.2) | M-UI3 |
+| **Point lanes** | A time scatter's series in depth | 64 lanes, 10⁷ points | Spheres at (t, v, lane); density planes per lane when zoomed out (T29 §4.2) | M-UI3 |
 | **3D flame** | Profile hot spots | 10⁵ frames | X share, Z depth, Y self; top = icicle (VIZ-105) | M-UI3 |
 
 Mockup: [25-fleet-line-stack-3d](../mockups/25-fleet-line-stack-3d.svg).
@@ -852,10 +932,17 @@ when the user clicks `2.31`, then every viewport in the scene filters to `versio
 **MUST** · M-UI5 · Business, NOC
 
 A pie or donut with more than 6 slices MUST automatically render as a bar chart and MUST show a
-notice saying so. A pie MUST NOT be rendered in 3D.
+notice saying so, in 2D and in 3D. A pie's 3D form MUST keep the disc in the plane of the 2D picture,
+never tilted, with depth carrying time: one ring per comparison layer (now, −1 d, −7 d) behind the
+current one ([T29](../technical/T29-3d-forms-of-the-metrics-kinds.md) T29-007).
+
+> **Note:** Following owner decision D16 (2026-11-29), which puts every metrics chart in 3D, this
+> replaces the earlier "a pie MUST NOT be rendered in 3D"; VIZ-031 still bans a tilted pie.
 
 *Acceptance:* Given a pie query returning 9 categories, when it renders, then a bar chart is shown
-with the notice "9 parts: shown as bars".
+with the notice "9 parts: shown as bars", and `T` gives the bar chart's 3D form; and given a 4-part
+pie, when the user presses `T`, then the current ring stays in the front plane at the front
+orthographic pose, equal to the 2D pie, with the −1 d and −7 d rings behind it.
 
 #### VIZ-039 — Bullet preferred for value vs threshold
 **MUST** · M-UI1 · NOC, SRE, Business
@@ -865,6 +952,27 @@ remain available when chosen explicitly or imported.
 
 *Acceptance:* Given a single-value query with a threshold, when the auto-vis runs, then a Bullet is
 shown; and given an imported gauge panel, then a Gauge is shown.
+
+#### VIZ-096 — Gauge
+**MUST** · M-UI5 · NOC, SRE, Business
+
+The gauge MUST draw a value as a 240° arc on a scale with its threshold bands, the band holding the
+value emphasised, the value and its state glyph in the centre, and a grid of gauges for several
+values. It is chosen explicitly or imported, never by auto-vis (VIZ-039).
+
+*Acceptance:* Given an imported gauge panel of CPU at 87 % with thresholds watch 80 and failing 90,
+when it renders, then the arc runs 0–100 %, the value arc and the centre glyph are in the watch
+colour, and the watch band is drawn at full strength while the failing band is muted.
+
+#### VIZ-097 — Bullet with target and ranges
+**MUST** · M-UI1 · NOC, SRE, Business
+
+The bullet MUST draw a measure bar over qualitative ranges taken from the thresholds, with a target
+line and the signed difference to the target, one per series in a grid on one shared scale.
+
+*Acceptance:* Given an availability of 99.2 % with target 99.5 % and thresholds below (failing
+99.0), when it renders, then the measure ends at 99.2 % inside the OK range, the target line is at
+99.5 %, and the text reads `▼ 0.302 % vs target`.
 
 #### VIZ-095 — Stat baseline delta
 **MUST** · M-UI1 · SRE, NOC, Business
@@ -877,6 +985,31 @@ MUST show its value without a delta and say why in its tooltip.
 *Acceptance:* Given a stat at 120/s with baseline offset 1d where the shifted window gives 100/s,
 then it shows `▲ 20 %` and the tooltip says `100/s 1 d ago`; and given a shifted value of 0, then no
 delta is shown and the tooltip says `No baseline: 0 1 d ago`.
+
+#### VIZ-101 — Bar gauge modes and headroom
+**MUST** · M-UI5 · NOC, SRE, Platform, Business
+
+The bar gauge MUST draw one row per reduced series on one shared scale, in basic, gradient or
+LCD-segment mode, coloured by threshold state with its glyph, with the unfilled track showing the
+headroom to the scale maximum, and MUST scroll 2 000 rows. Each row is a filter and a selection source
+as a bar is (VIZ-037, VIZ-042).
+
+*Acceptance:* Given 2 000 disk-usage series in percent with thresholds watch 80 and failing 90, when
+the bar gauge renders in LCD mode, then the scale is 0–100 %, a 95 % row's lit segments past 90 are in
+the failing colour with the failing glyph on the row, every row is reachable by scroll and keyboard,
+and clicking a row sets the filter of its label.
+
+#### VIZ-102 — Problems stand out
+**MUST** · M-UI2 · NOC, SRE, Platform
+
+Every metrics vis with thresholds or states MUST make breaches visible at a glance: non-OK marks keep
+state colour and glyph and are never removed by LOD; the viewport header shows a count of marks per
+non-OK state that moves focus to the first worst mark; tables and bar gauges offer "Show issues only";
+and in 3D, non-OK marks stay fully lit with their glyph while OK marks recede into the depth fog.
+
+*Acceptance:* Given a bar gauge of 300 hosts with 3 failing and 1 degraded, then the header reads
+`■ 3 failing · ◉ 1 degraded` and activating it focuses the first failing row; "Show issues only"
+leaves 4 rows; and in 3D the 4 columns keep full light and glyphs while the others are fogged.
 
 ## 6. Tables
 
@@ -925,6 +1058,21 @@ viewport highlights it, exactly as clicking a chart mark does.
 
 *Acceptance:* Given a table of pods next to a small-multiples viewport, when the user clicks a row,
 then the matching tile is highlighted and the Inspector shows that pod.
+
+#### VIZ-100 — Tables from query results
+**MUST** · M-UI5 · Engineer, SRE, Platform, Business
+
+A table MUST turn PromQL and LogQL instant and range results into rows without a hand-written
+transformation: one row per series with each label as a column and the value, or the reduced values
+(last, mean, max…) of a range; one row per timestamp with a column per series; and the rows of two to
+four queries joined by chosen labels. It MUST render as DOM up to 10 000 rows, with its chart cells
+drawn by the GPU engine, and keep its interactions under the budgets of
+[T22](../technical/T22-value-categorical-and-table-panels.md) §4.7.
+
+*Acceptance:* Given `sum by (instance, job) (rate(errors[5m]))` and `up` as queries A and B joined by
+`instance`, when the table renders, then each instance is one row with `instance`, `job`, `Last #A`
+and `Last #B` columns, an instance missing from B has an empty `Last #B`; and given a 10 000-row
+result, sorting by a column takes at most 50 ms and scrolling has no long task over 50 ms.
 
 #### VIZ-043 — GPU text grid above 10k rows
 **MUST** · M-UI5 · Engineer, Platform
@@ -1133,8 +1281,8 @@ These are needed for 1:1 dashboard import and expected by every power user.
 |---|---|---|
 | **Units & formatting** | Full unit catalogue (SI/IEC bytes, durations, rates, currency, percent, custom), decimals, min/max | M-UI1 |
 | **Thresholds** | Absolute / percentage; colour steps; drawn as lines/areas; drag to edit, which shares a gesture with alert authoring ([07](07-alerting.md)) | M-UI1 |
-| **Value mappings** | Value / range / regex / special (null, NaN, true/false) → text + colour + icon | M-UI5 |
-| **Overrides** | By field name, regex, type, query, or value; any property | M-UI5 |
+| **Value mappings** | Value / range / regex / special (null, NaN, true/false) → text + colour + icon | M-UI1 |
+| **Overrides** | By field name, regex, type, query, or value; any property | M-UI1 |
 | **Data links** | URL templates with field/Context variables; **pivot chips** are the structured, preferred form | M-UI5 |
 | **Transformations** | Reduce, join (by field / time / labels), merge, group-by, pivot ("rows to fields"), organise/rename, filter by value, calculate field (binary/unary/expressions), sort, limit, histogram, partition, config-from-query, extract fields (JSON/logfmt/regex), labels-to-fields, concatenate, series-to-rows | M-UI5 |
 | **Legends** | List / table, placement, values (last, mean, max…), click to isolate, shift-click to multi-select | M-UI1 |
@@ -1151,6 +1299,60 @@ pass one shared fixture corpus of inputs and expected outputs.
 *Acceptance:* Given an imported panel using units, thresholds, value mappings and overrides,
 when rendered in the browser and when rendered headless by the BFF, then both outputs are identical
 and match the source tool's formatting of the same values.
+
+#### VIZ-140 — Field defaults and overrides
+**MUST** · M-UI1 · Engineer, SRE
+
+Every data panel MUST offer field defaults and ordered overrides that set any field property (unit,
+decimals, min/max, display name, colour, thresholds, mappings, links, style, axis, hide) on the fields
+a matcher selects, by name, regex, type, query or reduced value, with one precedence: panel properties,
+then defaults, then each matching override in order, the later winning per property.
+
+*Acceptance:* Given a panel in bytes with an override by regex `^rx` setting bits and a later override
+by name `rx0` setting a fixed colour, when it renders, then `rx0` and `rx1` show bits, only `rx0` takes
+the colour, every other series keeps bytes, and the editor shows "matches 2" and "matches 1".
+
+#### VIZ-141 — Value and range mappings
+**MUST** · M-UI1 · Engineer, SRE, NOC
+
+Value, text, range, regex and special (null, NaN, true, false, empty) mappings MUST map a value to text,
+colour and icon on every data kind, first match winning, with the raw value kept in the table view's CSV.
+A mapping MUST NOT recolour missing data as healthy.
+
+*Acceptance:* Given a stat grid with 0 → "down" (failing), 1 → "up" (ok) and null → "no data", when the
+values are 0, 1 and null, then the tiles read "down", "up" and "no data" in their colours with their
+glyphs, and the CSV lists 0, 1 and empty beside the texts.
+
+#### VIZ-142 — Field-level import is exact or disclosed
+**MUST** · M-UI5 · Admin, Engineer
+
+Importing a standard panel MUST convert its field defaults and overrides (units, decimals, min/max,
+colours, thresholds, mappings, links, style) to the field configuration, and MUST list in the import
+report every property it dropped, approximated or clamped, with its location.
+
+*Acceptance:* Given the import corpus panel with an unknown unit, a hex colour and a `javascript:` link,
+when imported, then the unit becomes a custom suffix, the colour the nearest token and the link is
+removed, and the report lists the three in order with their JSON pointers.
+
+#### VIZ-143 — Data links on fields
+**MUST** · M-UI5 · SRE, Engineer
+
+A field MUST be able to carry up to 8 links whose URL templates take field, value, time-range and board
+variables, URL-encoded, offered only when the result passes the URL scheme allowlist.
+
+*Acceptance:* Given a link `/runbooks/pod?pod=${__field.labels.pod}` on a series whose pod is
+`a b/c`, when the user pins the tooltip and opens the link, then the URL ends `pod=a%20b%2Fc`; and a
+template that yields a `data:` URL is not offered.
+
+#### VIZ-144 — Field editor at the product bar
+**MUST** · M-UI1 · Engineer
+
+The panel editor MUST offer the field defaults, overrides with a live match count, and the mapping table
+in a dense Fields section, usable with the keyboard alone in both themes, the preview updating in the
+next frame.
+
+*Acceptance:* Given a line panel, when the user adds an override by regex, sets its unit and colour and
+moves it above another with `Alt+↑` using only the keyboard, then the preview and the saved spec match.
 
 #### VIZ-058 — Transformations run locally, push down when possible
 **MUST** · M-UI5 · Engineer
@@ -1309,6 +1511,9 @@ taking the first match, restricted to the vis available at the current milestone
 change the encoding preset (e.g. wall density) but MUST NOT change which rule matches. The user MUST
 be able to override the choice, and the override MUST persist with the viewport.
 
+> **Note:** "regular step" in row 9 means that every series has a finite sample at no less than 90 % of
+> the query grid's steps ([T21](../technical/T21-time-and-distribution-panels.md) T21-042).
+
 *Acceptance:* Given a fixture query per row of Table 5-13, when each is run with vis "auto", then
 the listed vis is chosen; and after the user switches one to Table, reloading keeps Table.
 
@@ -1458,6 +1663,9 @@ board.
 | VIZ-041 | Table interactions | MUST | M-UI5 |
 | VIZ-042 | Rows are selection sources | MUST | M-UI1 |
 | VIZ-043 | GPU text grid above 10k rows | MUST | M-UI5 |
+| VIZ-100 | Tables from query results | MUST | M-UI5 |
+| VIZ-101 | Bar gauge modes and headroom | MUST | M-UI5 |
+| VIZ-102 | Problems stand out | MUST | M-UI2 |
 | VIZ-044 | Geospatial layers | MUST | M-UI3 |
 | VIZ-045 | Location sources | MUST | M-UI3 |
 | VIZ-046 | Own basemap renderer, offline basemap | MUST | M-UI3 |
@@ -1503,8 +1711,20 @@ board.
 | VIZ-086 | True 3D only | MUST | M-UI3 |
 | VIZ-090 | Histogram and cumulative overlay | MUST | M-UI3 |
 | VIZ-095 | Stat baseline delta | MUST | M-UI1 |
+| VIZ-096 | Gauge | MUST | M-UI5 |
+| VIZ-097 | Bullet with target and ranges | MUST | M-UI1 |
 | VIZ-105 | 3D flame | MUST | M-UI3 |
 | VIZ-106 | Flame top suspects | MUST | M-UI2 |
+| VIZ-140 | Field defaults and overrides | MUST | M-UI1 |
+| VIZ-141 | Value and range mappings | MUST | M-UI1 |
+| VIZ-142 | Field-level import is exact or disclosed | MUST | M-UI5 |
+| VIZ-143 | Data links on fields | MUST | M-UI5 |
+| VIZ-144 | Field editor at the product bar | MUST | M-UI1 |
+| VIZ-145 | Problems stand out on time charts | MUST | M-UI1 |
+| VIZ-146 | Every time-series style on every renderer | MUST | M-UI1 |
+| VIZ-147 | Every time-series style morphs into 3D | MUST | M-UI3 |
+| VIZ-148 | Board cursor sync | MUST | M-UI1 |
+| VIZ-149 | Style editor at the product bar | MUST | M-UI1 |
 
 ## 16. Change log
 
@@ -1525,6 +1745,13 @@ board.
 | 1.11-rc | 2026-11-26 | #215: VIZ-065 row 8 and the VIZ-060 Geomap import name the map-sync board spec version (T24 §5.0) instead of v8: every panel stored before it keeps its existing vis (`legacyAuto`) |
 | 1.12-rc | 2026-11-26 | #256 ([ADR-0031](../adr/0031-gpu-engine-default-renderer.md)): the VIZ-001 note: line frames are on the engine by default, the other kinds on Canvas 2D until #69; VIZ-001 stays M-UI0 and incomplete (D6) |
 | 1.13-rc | 2026-11-27 | #173 Part 3b: VIZ-065 row 11 staging (Explore only; board `auto` panels keep the pre-bars set until `legacyAuto` covers rows 8 and 11, T24-099) |
+| 1.14-rc | 2026-11-29 | #159 ([T27](../technical/T27-time-series-style-axes-and-overlays.md)): VIZ-145 to VIZ-149 (problems stand out, every style on every renderer, every style morphs into 3D, board cursor sync, the style editor); VIZ-031 and VIZ-086 amended by owner decision D16 (every metrics chart on the GPU with a 2D↔3D morph) |
+| 1.15-rc | 2026-11-29 | #158 ([T28](../technical/T28-field-configuration-and-import.md)): VIZ-140 to VIZ-144 (field defaults and overrides, value and range mappings, field-level import, data links, the field editor); Table 5-10 value mappings and overrides move from M-UI5 to M-UI1 (metrics dashboards first) |
+| 1.16-rc | 2026-11-29 | #155 ([T22](../technical/T22-value-categorical-and-table-panels.md) §4.7): VIZ-100 (tables from query results), VIZ-101 (bar gauge), VIZ-102 (problems stand out); Table 5-4a rows Table column field and Bar gauge columns (T22 §4.7) |
+| 1.17-rc | 2026-11-29 | #165: VIZ-096 (gauge), VIZ-097 (bullet with target and ranges); Table 5-4a row Extruded gauges and bullets (T22 §4.8) |
+| 1.18-rc | 2026-11-29 | #167: Table 5-4a row Grouped and stacked 3D columns (T22 §4.9) |
+| 1.19-rc | 2026-11-29 | #166: VIZ-065 note on "regular step"; Table 5-4a row 3D status grid (T21 §4.7) |
+| 1.20-rc | 2026-11-29 | #404 ([T29](../technical/T29-3d-forms-of-the-metrics-kinds.md)): VIZ-038 drops "a pie MUST NOT be rendered in 3D" for comparison rings that are never tilted, keeping the 6-part guard in 2D and 3D (following D16); the VIZ-031 note links T29; Table 5-4a rows Stat columns, Comparison layers and rings, State skyline and Point lanes |
 
 ## Resolved during formalisation
 

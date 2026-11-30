@@ -24,6 +24,8 @@ export interface ViewInput {
   readonly text: string;
   /** JSON of the panel's `[name, value]` pairs. */
   readonly vars: string;
+  /** JSON of the label filters' `[key, value]` pairs (#193); absent = none. */
+  readonly filters?: string;
   readonly rate: boolean;
   /** A line panel: flanks (§4.1) and, Part B, the ladder. */
   readonly line: boolean;
@@ -50,6 +52,7 @@ export function planRangeView(a: ViewInput): RangeView | null {
     scope: a.scope,
     text: a.text,
     vars: a.vars,
+    ...(a.filters === undefined ? {} : { filters: a.filters }),
     rate: a.rate,
     rangeMs: usesRangeMacro(a.text) ? windowMs : null,
     stepMs: grid.stepMs,

@@ -189,12 +189,29 @@ descending, and flips on the same column.
 | `q`    | the first value (`+` is a space)                                                 | omitted when empty  |
 | `vis`  | the first of the values that is `line`, `bars`, `heatmap`, `stat` or `barchart`; else `auto` | omitted when `auto` |
 | `rate` | `off` when the first value is `off`; else `auto`                                 | `rate=off` only     |
+| `f`    | the board's label filters, by `readBoardParams` (valid pairs, one per key, at most 20), URL order | kept as read; removing one writes `withFilter(rest, key, null)` |
 
 The keys are written after the time Context, with every other key, sorted by key. The `metrics`
 route's loader replaces a non-canonical search with its canonical form, so
 `?vis=pie&q=up&from=now-1h&to=now&refresh=off&q=x` opens as
 `?from=now-1h&to=now&refresh=off&q=up` without a new history entry. `useExploreParams()` returns
 the keys and `set(partial, {replace})`, which keeps the time Context.
+
+**Label filters (#193, T25-010).** `useExploreFilters()` (`src/state/useExploreFilters.ts`) reads
+`f=` with the board's reader, so a board pivot's filters are exactly what Explore applies; it
+returns `{filters, key, remove}` (`key` the JSON of the pairs, `filters` one array per distinct
+list). Both pages pass the filters to the run (`useExploreRun`'s `filters`, the logs pager input
+and `useLogsVolume`), to the `InspectorHost` and to `ExploreFilters.tsx`, which renders nothing
+without a filter, else a **Filters** row of `key=value` chips (`aria-label` "Label filters", each
+with **Remove filter `key=value`**, a push). The requests carry `filters` only when there is one,
+and every key gains the filters' JSON only then (`exploreRunKey`, `logsVolumeKey`, `logPagerKey`,
+the range store's `identityKey` and `familyKey`), so unfiltered keys are unchanged. A result is never shown under a filter set other than the one it ran
+with: the run's and the volume's kept last success and their placeholders are keyed by the
+filters too, and Explore › Logs keeps its layout but not a metric series across a filter change
+(`nextLast(prev, tenant, state, filters)`), so a pending or failed run after a change shows no
+data rather than the previous set's. The server
+applies them ([PulsusDB: label filters](../server/pulsusdb.md#label-filters-193)); `StubApi` keeps
+the PromQL series whose labels equal every filter and does not filter its log streams.
 
 ## API
 
