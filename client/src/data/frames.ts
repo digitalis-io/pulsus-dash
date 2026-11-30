@@ -27,6 +27,11 @@ export interface SeriesFrame {
    * name or the label set.
    */
   readonly name?: string;
+  /**
+   * A series a complete refresh no longer returned (T21-008 (b)): appended by the state timeline's
+   * key memory with no samples, and drawn Unknown, "no longer returned". Absent on every other.
+   */
+  readonly vanished?: true;
 }
 
 /**
@@ -135,6 +140,11 @@ export type FrameData =
       readonly fit?: TimeWindow;
       /** Line: fade from the series drawn before over 150 ms (ADR-0039); ignored with nothing drawn. */
       readonly transition?: 'crossfade';
+      /**
+       * State timeline: the query step, the gap threshold (T21-004); absent = the smallest step
+       * between samples, else 1 ms. Other kinds ignore it.
+       */
+      readonly stepMs?: number;
     }
   | { readonly kind: 'heatmap'; readonly heatmap: HeatmapFrame }
   | { readonly kind: 'scalar'; readonly scalar: ScalarFrame }
@@ -283,6 +293,13 @@ export function validateFrameData(spec: VisSpec, data: FrameData): FrameDataIssu
       return data.kind === 'categories' ? categoriesIssue(data.categories) : { code: 'kind' };
     case 'geomap':
       return data.kind === 'geo' ? null : { code: 'kind' };
+    case 'stateTimeline':
+      // T21 §5: series from a range result; the step, when given, is finite and positive.
+      if (data.kind !== 'series') return { code: 'kind' };
+      if (data.stepMs !== undefined && !(Number.isFinite(data.stepMs) && data.stepMs > 0)) {
+        return { code: 'finite' };
+      }
+      return seriesIssue(data.series);
   }
 }
 
@@ -307,6 +324,7 @@ export function emptyFrameData(spec: VisSpec): FrameData {
   switch (spec.kind) {
     case 'line':
     case 'bars':
+    case 'stateTimeline':
       return { kind: 'series', series: [] };
     case 'heatmap':
       return {

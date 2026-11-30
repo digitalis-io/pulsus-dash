@@ -156,6 +156,15 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
                     lazy: () =>
                       import('../dev/GalleryPage').then((m) => ({ Component: m.GalleryPage })),
                   },
+                  // The state timeline gallery of golden:interim-gallery and its bench (#170).
+                  {
+                    id: 'stateGallery',
+                    path: 'dev/states',
+                    lazy: () =>
+                      import('../dev/StateGalleryPage').then((m) => ({
+                        Component: m.StateGalleryPage,
+                      })),
+                  },
                   // The widget gallery of golden:widget-gallery (plan #198 Part 3b §2).
                   {
                     id: 'widgetGallery',
@@ -172,6 +181,15 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
                     lazy: () =>
                       import('../dev/GeoGalleryPage').then((m) => ({
                         Component: m.GeoGalleryPage,
+                      })),
+                  },
+                  // The table gallery and bench:table-dom (#414).
+                  {
+                    id: 'tableGallery',
+                    path: 'dev/tables',
+                    lazy: () =>
+                      import('../dev/TableGalleryPage').then((m) => ({
+                        Component: m.TableGalleryPage,
                       })),
                   },
                   // The LogQL editor harness of the editor benches (plan #66 Part A §3.12).

@@ -123,6 +123,9 @@ map-border = "#FFFFFF1F"
 # T22-004).
 pattern-ink = "#0B0D10A6"
 category-other = "#8A919C"
+# The state timeline's reduction mark (T21-003): a neutral half-height bar for runs narrower than
+# 6 px; never a state or series colour, so it claims no identity.
+reduced = "#B4BCC8"
 # A failing board panel's glow (#282 Part 2a, VL-004 as amended): failing at 15 %. A state token:
 # only theme/stateEncoding.module.css uses it.
 failing-glow = "#E0457B26"
@@ -234,6 +237,8 @@ map-border = "#0B0D1029"
 # T22-004).
 pattern-ink = "#FFFFFFB3"
 category-other = "#6B7280"
+# The state timeline's reduction mark (T21-003): neutral, never a state or series colour.
+reduced = "#4B5361"
 # A failing board panel's glow (#282 Part 2a): failing at 10 %.
 failing-glow = "#B8285C1A"
 

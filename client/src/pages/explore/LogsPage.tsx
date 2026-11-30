@@ -32,6 +32,7 @@ import { t } from '../../i18n/t';
 import { InspectorHost } from '../../inspector/host';
 import { cx } from '../../kit/cx';
 import { EmptyState } from '../../kit/EmptyState';
+import type { DedupeMode } from '../../logs/dedupe';
 import { useLogPager, useLogPagerState } from '../../logs/useLogPager';
 import { ContextSummary } from '../../shell/ContextSummary';
 import { usePageTitle } from '../../shell/PageTitle';
@@ -59,7 +60,7 @@ export function LogsPage() {
   const { params, set } = useLogsParams();
   // The board's label filters, which the server applies to every selector (#193, T25-010).
   const exploreFilters = useExploreFilters();
-  const { q, dir, wrap, minimap, prettify } = params;
+  const { q, dir, wrap, minimap, prettify, dedupe } = params;
 
   const modules = useLogqlModules();
   const [resultsRef, widthPx] = useElementWidth<HTMLDivElement>();
@@ -195,6 +196,12 @@ export function LogsPage() {
     },
     [set],
   );
+  const onDedupeChange = useCallback(
+    (m: DedupeMode) => {
+      set({ dedupe: m }, { replace: true });
+    },
+    [set],
+  );
 
   const lang = modules.lang;
   const runError = firstPageError(state);
@@ -272,6 +279,8 @@ export function LogsPage() {
                 onMinimapChange={onMinimapChange}
                 prettify={prettify}
                 onPrettifyChange={onPrettifyChange}
+                dedupe={dedupe}
+                onDedupeChange={onDedupeChange}
                 onDirectionChange={onDirectionChange}
                 onRerun={onRerun}
                 onNarrow={onNarrow}

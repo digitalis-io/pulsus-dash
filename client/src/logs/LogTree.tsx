@@ -375,8 +375,11 @@ export function RowBody(props: {
   readonly rowLabels: readonly string[];
   /** Prettify JSON (T26-009). */
   readonly prettify: boolean;
+  /** The lines a dedupe group stands for (T26-024); absent or 1 without a badge. */
+  readonly dupes?: number;
+  readonly dupesSimilar?: boolean;
 }): JSX.Element {
-  const { x, pager, row, tz, match, mute, level, rowLabels, prettify } = props;
+  const { x, pager, row, tz, match, mute, level, rowLabels, prettify, dupes, dupesSimilar } = props;
   const printed = prettify ? prettyOf(pager, row.ord, row.line) : null;
   const content = (
     <LogRowContent
@@ -388,6 +391,7 @@ export function RowBody(props: {
       rowLabels={rowLabels}
       slot={<DisclosureSlot x={x} pager={pager} row={row} />}
       {...(printed === null ? {} : { text: printed })}
+      {...(dupes === undefined ? {} : { dupes, dupesSimilar: dupesSimilar ?? false })}
     />
   );
   const tree = openTree(x, pager, row);

@@ -1,0 +1,11 @@
+{
+  "name": "refresh-follow-mid",
+  "provenance": {"synthetic": "a function of time only on the request's grid, answered after 600 ms: a refresh's answers come in one by one, as from a real data source (ADR-0048)"},
+  "match": {"method": "POST", "paths": ["/api/v1/query_range"], "query_prefix": "refresh_follow_mid"},
+  "response": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json", "X-Pulsus-Query-Id": "fake-refresh-follow-mid"},
+    "delay_ms": 600,
+    "generate": {"series": 2, "fn": "wave"}
+  }
+}

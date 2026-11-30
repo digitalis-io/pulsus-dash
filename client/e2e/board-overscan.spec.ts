@@ -3,8 +3,9 @@
  * generated waves (§A.4), on the http-mode BFF. O1 a pan of one window issues no request for the
  * revealed window (PRF-028); O2 a cancel storm leaves only the last window's request (PRF-030); O3
  * the board's requests stay within the cap of 6; O4 the auto axis fits the visible window only;
- * O5 a relative refresh hatches only the tail and refetches only its volatile buckets; O6 Refresh
- * now hatches every held span until the refetch lands. Chromium only; each test uses its own days.
+ * O5 a relative refresh refetches only its volatile buckets; as a follow it hatches nothing, outside
+ * one (reduced motion) it hatches only the tail; O6 Refresh now outside a follow hatches every held
+ * span until the refetch lands. Chromium only; each test uses its own days.
  */
 import { expect, test, type APIRequestContext, type Page, type TestInfo } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
@@ -229,8 +230,63 @@ test.describe('e2e:board-overscan (fake)', () => {
     }
   });
 
-  test('O5 live: only the tail is hatched and refetched', async ({ page, request }) => {
+  test('O5 live follow: nothing hatched, only the tail refetched', async ({ page, request }) => {
     test.setTimeout(120_000);
+    const t0 = Date.now();
+    const uid = await createBoard(request, `O5 ${crypto.randomUUID()}`, [
+      line('p-1', 'Live', 'overscan_slow{live="1"}', [0, 0, 12, 6]),
+    ]);
+    try {
+      await page.goto(`/t/demo/board/${uid}?from=now-1h&to=now&refresh=10s`);
+      await expect(panel(page, 'Live')).toHaveAttribute('data-store', 'held');
+      await expect
+        .poll(
+          async () =>
+            (await records(request, 'overscan-slow', t0)).filter((r) => r.state === 'completed')
+              .length,
+          { timeout: 30_000 },
+        )
+        .toBeGreaterThanOrEqual(2);
+      const before = (await records(request, 'overscan-slow', t0)).length;
+      // Every animation frame from here: a refresh over the drawn answer holds it (ADR-0048).
+      await page.evaluate(() => {
+        const w = window as unknown as { __hatched?: number };
+        w.__hatched = 0;
+        const tick = (): void => {
+          w.__hatched = (w.__hatched ?? 0) + document.querySelectorAll('[data-stale-span]').length;
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      });
+      // The next tick's slow (1.5 s) refetch lands.
+      await expect
+        .poll(
+          async () =>
+            (await records(request, 'overscan-slow', t0))
+              .slice(before)
+              .filter((r) => r.state === 'completed').length,
+          { timeout: 30_000 },
+        )
+        .toBeGreaterThanOrEqual(1);
+      await page.waitForTimeout(500);
+      expect(
+        await page.evaluate(() => (window as unknown as { __hatched?: number }).__hatched ?? -1),
+      ).toBe(0);
+      const tick = (await records(request, 'overscan-slow', t0)).slice(before);
+      const floorS = Date.now() / 1000 - 300 - 256 * 15 - 120;
+      for (const r of tick) expect(Number(r.start)).toBeGreaterThanOrEqual(floorS);
+    } finally {
+      await deleteBoard(request, uid);
+    }
+  });
+
+  test('O5 live, not a follow: only the tail is hatched and refetched', async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(120_000);
+    // Reduced motion: a refresh cuts instead of following, so its held data reads as stale.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     const t0 = Date.now();
     const uid = await createBoard(request, `O5 ${crypto.randomUUID()}`, [
       line('p-1', 'Live', 'overscan_slow{live="1"}', [0, 0, 12, 6]),
@@ -271,11 +327,14 @@ test.describe('e2e:board-overscan (fake)', () => {
     }
   });
 
-  test('O6 refresh now: every held span hatched until the refetch lands', async ({
+  test('O6 refresh now, not a follow: every held span hatched until the refetch lands', async ({
     page,
     request,
   }, info) => {
     test.setTimeout(90_000);
+    // Reduced motion: Refresh now of a fixed range cuts instead of following (a follow holds the
+    // drawn answer with no hatch, as O5 shows).
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     const t0 = Date.now();
     const from = day(info, 30);
     const uid = await createBoard(request, `O6 ${crypto.randomUUID()}`, [

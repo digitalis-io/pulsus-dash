@@ -257,6 +257,32 @@
   font-family: var(--font-ui);
 }
 
+/* A dedupe group's count (T26-024): `×12` after the time, in tabular figures, 16 px high with 3 px
+   corners on the segment track; aria-hidden (the row reads "12 identical lines"). */
+.dupes {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  box-sizing: border-box;
+  height: var(--size-log-tag);
+  margin-top: calc((var(--size-log-row) - var(--size-log-tag)) / 2);
+  margin-right: var(--space-2);
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-tag);
+  background: var(--segment-track);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+@media (forced-colors: active) {
+  .dupes {
+    border: var(--border-hairline) solid CanvasText;
+    color: CanvasText;
+  }
+}
+
 .srOnly {
   position: absolute;
   width: var(--border-hairline);

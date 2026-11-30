@@ -90,3 +90,23 @@ describe('unit:log-display-field log view', () => {
     expect(screen.getByRole('checkbox', { name: 'Prettify JSON' })).toBeChecked();
   });
 });
+
+// The log-dedupe version (#372, T26-025): the Dedupe select writes only a value other than Off.
+describe('unit:log-display-field dedupe', () => {
+  it('Dedupe writes only a value other than Off', async () => {
+    const { calls, user } = mount();
+    const select = screen.getByRole('button', { name: /Dedupe/ });
+    expect(select).toHaveTextContent('Off');
+    await user.click(select);
+    await user.click(await screen.findByRole('option', { name: 'Numbers' }));
+    expect(calls.at(-1)).toEqual({ kind: 'logs', options: { dedupe: 'numbers' } });
+    await user.click(screen.getByRole('button', { name: /Dedupe/ }));
+    await user.click(await screen.findByRole('option', { name: 'Off' }));
+    expect(calls.at(-1)).toEqual({ kind: 'logs' });
+  });
+
+  it('shows the saved dedupe', () => {
+    mount({ kind: 'logs', options: { dedupe: 'signature' } });
+    expect(screen.getByRole('button', { name: /Dedupe/ })).toHaveTextContent('Signature');
+  });
+});

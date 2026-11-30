@@ -34,6 +34,7 @@ import type {
   FrameSelection,
   FrameSummary,
   HoverEvent,
+  StateHoverEvent,
   PlotRect,
   TimeWindow,
   ValueRange,
@@ -60,6 +61,8 @@ import {
   type Stats,
 } from './summary';
 import { drawEventLabels, drawEventLines, eventBandOf, layoutEventLabels } from './eventMark';
+import type { PatternTiles } from './patternTiles';
+import { drawStateOverlay, drawStateTimeline, type StatePick } from './stateTimeline';
 import { drawFocusRing, drawSelectionBand, matchedKeys } from './selection';
 import { drawSparkline, finiteInWindow } from './sparkline';
 import type { StatShown } from './statMotion';
@@ -123,6 +126,10 @@ export interface LayerInput {
    * bar's hover alpha; absent = landed, no hover.
    */
   readonly barMotion?: { readonly grow: number; readonly alpha: (key: string) => number } | null;
+  /** The state timeline's pattern tiles (T21-003); absent = no patterns. */
+  readonly tiles?: PatternTiles | null;
+  /** The board panel, for the state timeline's run ids (T21 §5); absent = ''. */
+  readonly panelId?: string;
   /**
    * A stat's refresh motion at this frame (`statMotion.ts`): the number and the sparkline's value
    * range to draw instead of the data's own; absent or null = the data's.
@@ -280,7 +287,8 @@ export type PickModel =
       readonly scale: BucketScale;
       readonly unit: Unit;
     }
-  | BarPick;
+  | BarPick
+  | StatePick;
 
 export interface LayerModel {
   readonly summary: FrameSummary;
@@ -1113,6 +1121,7 @@ export function measureValueBand(i: LayerInput): number {
     case 'stat':
     case 'barchart':
     case 'geomap':
+    case 'stateTimeline':
       return 0;
   }
 }
@@ -1137,6 +1146,8 @@ export function drawLayer(i: LayerInput): LayerModel {
         : drawBarchart(i, spec, [], EMPTY_COVERAGE);
     case 'geomap':
       return drawGeomap(i);
+    case 'stateTimeline':
+      return drawStateTimeline(i, spec, i.tiles ?? null, i.panelId ?? '');
   }
 }
 
@@ -1164,6 +1175,10 @@ export function drawOverlay(
   brush: { x0: number; x: number } | null,
 ): void {
   const { plot } = model.summary;
+  if (model.pick?.kind === 'stateTimeline') {
+    drawStateOverlay(ctx, model.pick, colours, stateHover(hover), brush);
+    return;
+  }
   if (hover !== null) {
     ctx.fillStyle = colours.crosshair;
     ctx.fillRect(Math.round(hover.xCss), plot.y, 1, plot.height);
@@ -1184,4 +1199,9 @@ export function drawOverlay(
     ctx.fillStyle = colours.brush;
     ctx.fillRect(Math.min(brush.x0, brush.x), plot.y, Math.abs(brush.x - brush.x0), plot.height);
   }
+}
+
+/** `h` when it is a state timeline's hover (it carries a `segment` item), else null. */
+function stateHover(h: HoverEvent | null): StateHoverEvent | null {
+  return h !== null && 'item' in h && h.item.kind === 'segment' ? (h as StateHoverEvent) : null;
 }

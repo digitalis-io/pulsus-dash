@@ -276,6 +276,30 @@ describe('unit:autovis-table (surfaces, #173 Part 3b)', () => {
   });
 });
 
+describe('unit:autovis-table row 9 (#170, T21-007)', () => {
+  const E = { ...S, available: EXPLORE_VIS };
+  it('row 9 picks the state timeline', () => {
+    const up = fromRange(range(one([0, 5000, 10_000], [1, 0, 1])));
+    expect(autoVis({ ...E, result: up })).toEqual({ vis: 'stateTimeline', rule: 9 });
+    const three = fromRange(range(one([0, 5000, 10_000], [0, 1, 2])));
+    expect(autoVis({ ...E, result: three })).toEqual({ vis: 'line', rule: 14 });
+    const mappings = [0, 1, 2].map((value) => ({
+      match: { kind: 'value' as const, value },
+      text: String(value),
+      colour: { role: 'series' as const, index: value },
+    }));
+    expect(autoVis({ ...E, result: three, mappings })).toEqual({ vis: 'stateTimeline', rule: 9 });
+    expect(autoVis({ ...E, result: fromRange(range(H1())) })).toEqual({ vis: 'heatmap', rule: 5 });
+    // Instant results never match row 9; nor does a result with no finite value.
+    const inst = fromInstant(instant(one([0, 5000, 10_000], [1, 0, 1]), 'matrix'));
+    expect(autoVis({ ...E, result: inst }).vis).not.toBe('stateTimeline');
+    const empty = fromRange(range(one([0, 5000, 10_000], [N, N, N])));
+    expect(autoVis({ ...E, result: empty })).toEqual({ vis: 'line', rule: 14 });
+    // The board's default set has no state timeline: a stored auto panel never switches (T22 §4.5).
+    expect(autoVis({ ...S, result: up })).toEqual({ vis: 'line', rule: 14 });
+  });
+});
+
 describe('unit:autovis-table row 13 (#413)', () => {
   const WITH_TABLE = new Set([...SHIPPED_VIS, 'table' as const]);
   const keyed = (n: number) =>
