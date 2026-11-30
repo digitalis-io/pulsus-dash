@@ -1,11 +1,11 @@
 /**
  * The threshold mark of line and bars (plan #64 Part B §4.2, ADR-0022), split from `draw.ts`,
  * which calls it after the series and re-exports `withThresholds` and `layoutThresholdLabels`:
- * dashed lines in their state colour (from `StateEncoding` through `ThemeColours.state`, T02-004),
+ * dashed lines in their state colour (from `StateColours` through `ThemeColours.state`, T02-004),
  * and labels that are stacked, truncated or gathered into an overflow chip, but never dropped.
  */
 import { border, size, space } from '../../styles/tokens';
-import { StateEncoding } from '../../theme/stateEncoding';
+import { StateColours } from '../../theme/stateColours';
 import type { PlotRect, ThresholdLabelBox, ThresholdLine, ThresholdState, VisSpec } from '../api';
 import type { Ctx2D } from './ctx';
 import type { LayerInput } from './draw';
@@ -20,6 +20,11 @@ export function thresholdsOf(spec: VisSpec): readonly ThresholdLine[] {
   return spec.kind === 'line' || spec.kind === 'bars' || spec.kind === 'barchart'
     ? (spec.thresholds ?? []).slice(0, MAX_THRESHOLDS)
     : [];
+}
+
+/** Which way the thresholds of `spec` are worse: a line's `thresholdDirection`, else `above`. */
+export function thresholdDirectionOf(spec: VisSpec): 'above' | 'below' {
+  return spec.kind === 'line' ? (spec.thresholdDirection ?? 'above') : 'above';
 }
 
 /** [min, max] widened to every finite threshold value; [0, 0] when no input is finite. */
@@ -100,7 +105,7 @@ function placeThresholdLabels(
   const items: PendingLabel[] = [];
   for (const l of lines) {
     if (!Number.isFinite(l.value)) continue;
-    const glyph = StateEncoding[l.state].glyph;
+    const glyph = StateColours[l.state].glyph;
     const text = `${glyph} ${l.label}`;
     const ly = y(l.value);
     let desired: number;

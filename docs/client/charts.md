@@ -198,6 +198,16 @@ band). State colours are never used for series (VL-003). They reach the marks on
 `StateEncoding` (`src/theme/stateEncoding.ts`, T02-004): each state has `colour` (its token per
 theme), and `themeColours(t).state[s]` is `StateEncoding[s].colour[t]`, used only by the threshold
 lines and labels. The marks take the state glyphs from `StateEncoding[s].glyph` as well.
+Chart code reads these through `StateColours` (`src/theme/stateColours.ts`), the CSS-free half of
+`StateEncoding` with the same `glyph`, `label`, `colour` and `textColour`; `StateEncoding` adds only
+the DOM `className`. Code a worker imports must use `StateColours`: a CSS module's dev hot update
+needs `document`, which a worker does not have.
+
+No worker entry (`src/**/*.worker.ts`) may reach CSS, a `.tsx` component, React, or a module using
+`document`, `window.`, `localStorage`, `sessionStorage` or `matchMedia` through its static value
+imports. `src/workerImports.test.ts` walks each worker's import graph and fails with the offending
+`module <- importer` chain. Constants a worker needs from DOM-side modules move to a leaf module,
+as `MAX_SERIES` did to `src/engine/canvas2d/limits.ts`.
 
 A series' colour depends only on its own labels and key, never on the chart, the order or the other
 series:
@@ -380,6 +390,14 @@ all, decision 4); slivers under 10⁻⁹ px² are dropped. The paint is vertical
 | `opacity`      | from `fillOpacity` % at the plot's top row to 0 at its floor                                       |
 | `hue`          | at `fillOpacity` %, the series hue turned +12° at the top and −12° at the floor in OKLCH (clipped to sRGB, `hueShift`) |
 | `scheme`       | each piece above a threshold row in its step's state colour (`direction` above or below, the most severe step crossed), else the series colour: breaches stand out |
+
+With `scheme` the line takes the same bands (T27-003: "each band of the line and fill in its step's
+state colour"). `schemeBands` (`engine/canvas2d/fill.ts`) cuts the plot at the threshold rows once;
+the fill's pieces (`schemePieces`) and the strokes share it, so both change colour at exactly the
+same row. Canvas 2D strokes each series once per band, clipped to the band's rows, in the band's
+state colour (`strokeBanded`; the series colour where no step is crossed), dimmed series included;
+a selected series' focus underlay keeps the focus colour. Without thresholds, or with another
+gradient, the line keeps its series colour.
 
 `ChartFrame` sends `fill: null` (no fill) with `area: false` under forced colours or reduced
 transparency (ADR-0036 decision 5). The engine draws the same polygons and paints
@@ -1067,7 +1085,7 @@ FNV-1a stand-in for `key_hash`, `src/dev/keyHash.ts`):
 | `line-fill`       | Latency with a hue fill, 2 series × 240 points (ms), `fillOpacity` 35 (#405)                                                                                                                                        |
 | `line-stacked`    | Requests stacked, 4 series × 240 points (`rps`), the second only over 25–75 % of the window, the third with a NaN run at 40–50 %; opacity gradient 60 (#405)                                                       |
 | `line-percent`    | Share of requests by code, 3 series 100 % stacked, flat fill 70 (#405)                                                                                                                                              |
-| `line-breach`     | CPU (`percentunit`) filled in its threshold states: watch at 80 %, failing at 95 %, `scheme` 40 (#405)                                                                                                             |
+| `line-breach`     | CPU (`percentunit`) filled and stroked in its threshold states: watch at 80 %, failing at 95 %, `scheme` 40 (#405)                                                                                                             |
 
 and five bar charts (#173 Part 2, `src/dev/galleryBars.ts`), each a `barchartModel` in
 `CategoryChart`, horizontal, its canvas `--size-chart` high with the meter line below:

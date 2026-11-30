@@ -16,5 +16,6 @@ pub mod text;
 
 pub use desc::{
     Align, Area, Baseline, Chip, DepthMode, DrawList, DrawnEvent, Emphasis, FillVertex, FontKind,
-    LineDepth, MarkItem, OverlayShape, PlaneQuad, Reveal, TextAnchor, TextRun, View3d,
+    LineBand, LineDepth, MAX_LINE_BANDS, MarkItem, OverlayShape, PlaneQuad, Reveal, TextAnchor,
+    TextRun, View3d,
 };

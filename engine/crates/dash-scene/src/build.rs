@@ -6,7 +6,9 @@
 //! C2c2: the selection tags the Line item with its emphasis and puts its band first in that item.
 
 use dash_axes::{PlotRect, ValueAxis, VisKind, event_band, value_axis};
-use dash_marks::desc::{Area, DrawList, Emphasis, LineDepth, MarkItem, Reveal};
+use dash_marks::desc::{
+    Area, DrawList, Emphasis, LineBand, LineDepth, MAX_LINE_BANDS, MarkItem, Reveal,
+};
 use dash_scales::Range64;
 use dash_scales::encode::{axis_map, choose_encoding, is_far};
 use dash_tokens::{ColourRole, colour, series_palette};
@@ -26,8 +28,8 @@ use crate::reveal::{Phase, head_shapes, phase};
 use crate::selection::{emphasis, matched, selection_band};
 use crate::spec::VisSpec;
 use crate::style::{
-    Fill, FillPaint, Gradient, Stacked, band_polygons, fill_paint, paint_triangles, scheme_pieces,
-    stack_chunk,
+    Fill, FillPaint, Gradient, Stacked, band_polygons, fill_paint, paint_triangles, scheme_bands,
+    scheme_pieces, stack_chunk,
 };
 use crate::summary::{FrameSummary, ValueAxisSummary};
 use crate::text_layer::{self, LayerText};
@@ -460,6 +462,13 @@ pub fn build_frame(v: &Viewport) -> Built {
         baseline: (js_round(plot.y + plot.height) - 1.0) as f32,
     });
     let dpr = f64::from(v.dpr);
+    // T27-003: a `scheme` fill with thresholds strokes each band of the left axis's lines in its
+    // step's state colour, cut at the fill's rows (2D only).
+    let bands = if three_d {
+        Vec::new()
+    } else {
+        line_bands(spec, &plot, axis.domain, v.theme)
+    };
     let line_of = |c: &Arc<Chunk>,
                    ax: &ValueAxis,
                    emphasis: Option<Emphasis>,
@@ -489,6 +498,12 @@ pub fn build_frame(v: &Viewport) -> Built {
                 area,
                 reveal,
                 depth,
+                // The thresholds are on the left axis: a right axis's lines keep their colours.
+                bands: if std::ptr::eq(ax, &axis) {
+                    bands.clone()
+                } else {
+                    Vec::new()
+                },
             }
         })
     };
@@ -910,6 +925,37 @@ struct FillCtx<'a> {
     window: Range64,
     domain: Range64,
     theme: dash_tokens::Theme,
+}
+
+/// The `scheme` bands of a line's strokes (T27-003; TS `schemeBands`), top to bottom: empty unless
+/// the spec fills with a `scheme` gradient and a threshold cuts the plot. The last band runs past
+/// the plot.
+fn line_bands(
+    spec: &crate::spec::LineSpec,
+    plot: &PlotRect,
+    domain: Range64,
+    theme: dash_tokens::Theme,
+) -> Vec<LineBand> {
+    let Fill::Value(fv) = spec.style.fill else {
+        return Vec::new();
+    };
+    if fv.gradient != Gradient::Scheme {
+        return Vec::new();
+    }
+    let b = scheme_bands(&spec.thresholds, spec.threshold_direction, plot, domain);
+    if b.len() < 2 {
+        return Vec::new();
+    }
+    let last = b.len() - 1;
+    b.iter()
+        .take(MAX_LINE_BANDS)
+        .enumerate()
+        .map(|(k, (_, y1, state))| LineBand {
+            y1_css: if k == last { f32::MAX } else { *y1 as f32 },
+            colour: state
+                .map(|st| dash_tokens::colour(theme, crate::layer::state_role(st)).to_f32()),
+        })
+        .collect()
 }
 
 /// The styled fill of the first `shown` series of `chunk` (T27-003): None unless the spec fills

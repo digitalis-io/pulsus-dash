@@ -23,7 +23,8 @@ import {
 } from '../scripts/lib/tokenValue.ts';
 
 const UI_DIRS = /^src\/(?:app|shell|kit|pages|theme)\//;
-const STATE_ENCODING = /^src\/theme\/stateEncoding\.(?:ts|module\.css)$/;
+/** The state encoding: the DOM class half and its CSS-free colour half (`stateColours.ts`). */
+const STATE_ENCODING = /^src\/theme\/(?:stateEncoding\.(?:ts|module\.css)|stateColours\.ts)$/;
 
 function relative(context: Rule.RuleContext): string {
   const cwd = context.cwd.replace(/\\/g, '/').replace(/\/$/, '');

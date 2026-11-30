@@ -464,3 +464,55 @@ fn stack_chunk_keeps_every_series_and_the_raw_values() {
     let none = dash_scene::style::LineStyle::default();
     assert!(stack_chunk(&c, 2, &none, ChunkId(9)).is_none());
 }
+
+/// The bands a built Line item carries: each band's bottom row and colour.
+fn line_bands(json: &str) -> (Vec<dash_marks::LineBand>, PlotRect, Range64) {
+    let built = build_frame(&viewport(json));
+    let Some(dash_marks::MarkItem::Line { bands, .. }) = built
+        .list
+        .items
+        .iter()
+        .find(|i| matches!(i, dash_marks::MarkItem::Line { .. }))
+    else {
+        panic!("no line")
+    };
+    let Some(s) = built.summary else {
+        panic!("no summary")
+    };
+    let Some(a) = s.value_axis else {
+        panic!("no value axis")
+    };
+    (
+        bands.clone(),
+        s.plot,
+        Range64 {
+            lo: a.min,
+            hi: a.max,
+        },
+    )
+}
+
+#[test]
+fn a_scheme_fill_strokes_each_threshold_band_in_its_state_colour() {
+    let (bands, plot, domain) = line_bands(
+        r#"{"kind":"line","title":"T","unit":{"kind":"none"},"style":{"fill":{"opacity":30,"gradient":"scheme"},"stack":null},"thresholds":[{"value":12,"state":"watch","label":""},{"value":18,"state":"failing","label":""}]}"#,
+    );
+    let row =
+        |v: f64| (plot.y + (1.0 - (v - domain.lo) / (domain.hi - domain.lo)) * plot.height) as f32;
+    let colour = |r: dash_tokens::ColourRole| Some(dash_tokens::colour(Theme::Dark, r).to_f32());
+    assert_eq!(bands.len(), 3, "{bands:?}");
+    // Top to bottom: failing down to the 18 row, watch down to the 12 row, then the series colour.
+    assert!((bands[0].y1_css - row(18.0)).abs() < 1e-3, "{bands:?}");
+    assert_eq!(bands[0].colour, colour(dash_tokens::ColourRole::Failing));
+    assert!((bands[1].y1_css - row(12.0)).abs() < 1e-3, "{bands:?}");
+    assert_eq!(bands[1].colour, colour(dash_tokens::ColourRole::Watch));
+    assert_eq!(bands[2].colour, None);
+}
+
+#[test]
+fn a_fill_without_scheme_strokes_in_the_series_colours() {
+    let (bands, _, _) = line_bands(
+        r#"{"kind":"line","title":"T","unit":{"kind":"none"},"style":{"fill":{"opacity":30,"gradient":"none"},"stack":null},"thresholds":[{"value":12,"state":"watch","label":""}]}"#,
+    );
+    assert!(bands.is_empty());
+}

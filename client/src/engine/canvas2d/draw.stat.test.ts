@@ -221,6 +221,35 @@ describe('unit:stat-grid-draw', () => {
     expect(all).not.toContain('9');
   });
 
+  it('name mode draws short names whole in wide tiles, and truncates only what cannot fit', () => {
+    const phases = [
+      tile(null, { key: k(1), name: 'Failed', value: 3, state: 'failing' }),
+      tile(null, { key: k(2), name: 'Pending', value: 1, state: 'watch' }),
+      tile(null, { key: k(3), name: 'Unknown', value: 0, state: 'ok' }),
+    ];
+    const wide = texts(show(stats(phases), w, 900, 200, { ...SPEC, textMode: 'name' }));
+    expect(wide).toEqual(expect.arrayContaining(['Failed', 'Pending', 'Unknown']));
+    expect(wide.filter((x) => x.endsWith('…'))).toEqual([]);
+    // 7 px a character: a 40-character name cannot fit a 2-column tile of a 300 px frame.
+    const long = 'x'.repeat(40);
+    const narrow = texts(
+      show(stats([...phases.slice(0, 2), tile(null, { key: k(4), name: long })]), w, 300, 200, {
+        ...SPEC,
+        textMode: 'name',
+      }),
+    );
+    expect(narrow).not.toContain(long);
+    expect(narrow.some((x) => x.startsWith('xx') && x.endsWith('…'))).toBe(true);
+    expect(narrow).toEqual(expect.arrayContaining(['Failed', 'Pending']));
+  });
+
+  it('a single name-mode tile draws a short name whole', () => {
+    const one = [tile(null, { key: k(1), name: 'Running', value: 4 })];
+    const all = texts(show(stats(one), w, 400, 160, { ...SPEC, textMode: 'name' }));
+    expect(all).toContain('Running');
+    expect(all.filter((x) => x.endsWith('…'))).toEqual([]);
+  });
+
   it('value mode colours each value in its state, with the glyph of a non-OK tile', () => {
     const h = show(stats(three), w, 300, 200);
     const values = h

@@ -23,6 +23,7 @@ import { Tooltip } from '../kit/Tooltip';
 import { useTimeContext } from '../state/useTimeContext';
 import { StateEncoding } from '../theme/stateEncoding';
 import { VanishedKeys } from '../boards/vanished';
+import { namedSeries } from '../vis/legendFormat';
 import { gapStep } from '../vis/transforms/stateRuns';
 import { stateLegend, stateTable } from '../vis/transforms/stateTable';
 import { ChartFrame, type ChartFrameProps, type FrameSize } from './ChartFrame';
@@ -63,9 +64,12 @@ export function StateTimelineChart(p: StateTimelineChartProps): JSX.Element {
   const series = data.kind === 'series' ? data.series : NONE;
   // T21-008 (b): the key memory's context is (panel, expanded query, window span).
   const context = JSON.stringify([panelId ?? '', query, span]);
+  const legendFormat = p.legendFormat ?? null;
+  // Rows are named as the line legend names series (#204): the panel's template, a series' own
+  // name (a per-ref template) first.
   const shown = useMemo(
-    () => keys.apply(context, series, completeness),
-    [keys, context, series, completeness],
+    () => namedSeries(keys.apply(context, series, completeness), legendFormat),
+    [keys, context, series, completeness, legendFormat],
   );
   const frameData = useMemo<FrameData>(
     () => (data.kind === 'series' && shown !== data.series ? { ...data, series: shown } : data),

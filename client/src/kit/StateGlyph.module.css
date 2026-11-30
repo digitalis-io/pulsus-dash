@@ -39,6 +39,16 @@
   color: var(--text);
 }
 
+/* A compact tag's name: read, not shown. */
+.srOnly {
+  position: absolute;
+  width: var(--border-hairline);
+  height: var(--border-hairline);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 @media (forced-colors: active) {
   .tag {
     border: var(--border-hairline) solid CanvasText;

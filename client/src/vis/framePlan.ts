@@ -7,7 +7,7 @@
 import type { FrameData, ScalarFrame, SeriesFrame } from '../data/frames';
 import type { VisKind, VisSpec } from '../engine/api';
 import { MAX_STEPS } from '../data/step';
-import { MAX_SERIES } from '../engine/canvas2d/Canvas2DEngine';
+import { MAX_SERIES } from '../engine/canvas2d/limits';
 import type { ExploreResult } from './autovis';
 import { histogramBuckets, isHistogram, isolateBucket } from './histogram';
 import type { PanelUnits } from './units';

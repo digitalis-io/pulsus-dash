@@ -285,6 +285,7 @@
 }
 
 .panelHeader {
+  position: relative;
   display: flex;
   flex: none;
   align-items: center;
@@ -326,12 +327,18 @@
   font-size: var(--font-size-sm);
 }
 
-/* Tools stay in the tab order and the accessibility tree; they show on hover and focus. */
+/* Tools stay in the tab order and the accessibility tree; they show on hover and focus. They lie
+   over the header's end instead of taking its width, so the title gets the space first (a narrow
+   panel's title is not cut for tools nobody sees); shown, they cover the end of the row. */
 .tools {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: var(--space-1);
   display: flex;
-  flex: none;
   align-items: center;
   gap: var(--space-1);
+  padding-inline-start: var(--space-2);
+  background: var(--surface-1);
   opacity: 0;
   transition: opacity var(--motion-quick) var(--motion-easing-out);
 }

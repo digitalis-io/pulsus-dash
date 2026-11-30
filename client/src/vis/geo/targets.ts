@@ -5,7 +5,7 @@
  */
 import type { Labels } from '../../data/frames';
 import { t } from '../../i18n/t';
-import type { State } from '../../theme/stateEncoding';
+import type { State } from '../../theme/stateColours';
 import type { GeoRow, GeoRowSet, GroupId } from './frame';
 import type { LocationResult } from './locate';
 

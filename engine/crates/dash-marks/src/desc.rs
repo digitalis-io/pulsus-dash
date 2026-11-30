@@ -320,6 +320,9 @@ pub enum MarkItem {
         reveal: Option<Reveal>,
         /// The 3D form (#69 Part 1): lane fades, the ribbon and the item's alpha.
         depth: LineDepth,
+        /// A `scheme` fill's bands (T27-003), top to bottom: the strokes in each band take its
+        /// colour, cut exactly at its rows. Empty: every stroke in its series colour. 2D only.
+        bands: Vec<LineBand>,
     },
     /// M8 text (#69 Part 1, §4.1): runs in order, over the marks before them, and the label
     /// layer's rules (time ticks, threshold label leaders, CSS px) under them. Both are drawn only
@@ -350,6 +353,19 @@ pub enum MarkItem {
         clip: [f32; 4],
         reveal_x_css: Option<f32>,
     },
+}
+
+/// The most bands a Line item carries: one more than the thresholds a spec keeps (8).
+pub const MAX_LINE_BANDS: usize = 9;
+
+/// One `scheme` band of a Line item's strokes (T27-003): from the band above's bottom row (the
+/// first from the top of the view) down to `y1_css`, its strokes in `colour` (None: the series
+/// colour). The last band's `y1_css` is past the plot.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LineBand {
+    pub y1_css: f32,
+    /// A straight-alpha sRGB state colour (its alpha unused: the stroke keeps its own).
+    pub colour: Option<[f32; 4]>,
 }
 
 /// One vertex of a [`MarkItem::Fill`]: CSS px and a straight-alpha sRGB colour (not linearised,

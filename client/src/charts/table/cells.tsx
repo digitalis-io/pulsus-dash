@@ -19,6 +19,19 @@ export const renderCell: CellRenderer = (c) => {
   switch (c.kind) {
     case 'text':
       if (c.state === null || c.text === '') return c.text;
+      // `colorBackground` (T22-025): the cell carries the fill; the glyph keeps the state, in its
+      // text colour, and the value stays in the text colour for contrast on the tint.
+      if (c.tint !== null) {
+        return (
+          <span className={cx(styles['tintText'], StateEncoding[c.state].className)}>
+            <span className={cx(styles['glyph'])} aria-hidden="true">
+              {StateEncoding[c.state].glyph}
+            </span>
+            {c.text}
+            <span className={cx(styles['srOnly'])}>{` ${t(StateEncoding[c.state].label)}`}</span>
+          </span>
+        );
+      }
       return (
         <span className={cx(styles['stateText'], StateEncoding[c.state].className)}>
           <span className={cx(styles['glyph'])} aria-hidden="true">
