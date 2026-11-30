@@ -8,14 +8,7 @@
  */
 import type { ChartFrame as EngineFrame, TimeMotion, TimeWindow } from '../engine/api';
 import { windowMotion, type ResolvedWindow } from '../state/followWindow';
-
-/** `prefers-reduced-motion: reduce` (VL-016): a data transition becomes an instant cut. */
-export function reducedMotion(): boolean {
-  return (
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  );
-}
+import { reducedMotion } from '../theme/motion';
 
 /**
  * The longest a refresh's window waits for its answer while that answer still loads (ADR-0055):

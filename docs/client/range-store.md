@@ -149,7 +149,7 @@ their volume.
 A fill is **rank 0** and is the panel's placeholder; the view's own step is **rank 1**. Ranks never
 regress: rank 1 is assembled from view-step buckets only. When the rank 1 answer replaces a rank 0
 fill of the same key, the line frame's data carries `transition: 'crossfade'`: both engines fade
-the series over 150 ms (ADR-0039); under `prefers-reduced-motion: reduce` `ChartFrame` cuts.
+the series over 150 ms (ADR-0039); under [reduced motion](visual-design.md#reduced-motion-and-the-motion-preference) `ChartFrame` cuts.
 Worked numbers at 600 CSS px (1 200 points):
 
 | Window | View step | Coarse step | 3× level | 9× level |

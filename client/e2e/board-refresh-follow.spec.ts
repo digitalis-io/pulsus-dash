@@ -11,8 +11,12 @@
  * others glide (the hover is not dropped when its panel's answer comes in) and glides when the
  * pointer leaves. Neither shows a stale hatch in any frame: a refresh over drawn answers holds them.
  *
- * ADR-0055 (a line whose answer takes 4.5 s, longer than the 3 s hold): F3 the chart holds its
- * window until the answer lands, then glides with it, with no hatch; F4 under reduced motion the
+ * F3 (the Motion preference, VL-016 as amended): with the system emulated as reduce, the user menu's
+ * Motion Full makes a refresh glide and Motion Reduced makes it cut, set on the open page (no
+ * reload).
+ *
+ * ADR-0055 (a line whose answer takes 4.5 s, longer than the 3 s hold): F4 the chart holds its
+ * window until the answer lands, then glides with it, with no hatch; F5 under reduced motion the
  * refresh holds the drawn answer too, then cuts to the new window and its answer in one frame, with
  * no hatch in any frame.
  */
@@ -105,6 +109,16 @@ function glideOf(rows: readonly Row[], title: string): { start: number; end: num
 }
 
 /** Frames between the windows, in order and at the same width. */
+/** Sets the user menu's Motion preference on the open page. */
+async function setMotion(page: Page, choice: 'Follow system' | 'Full' | 'Reduced'): Promise<void> {
+  await page.getByRole('button', { name: /user menu/ }).click();
+  const group = page.getByRole('menu').getByRole('group', { name: 'Motion', exact: true });
+  await group.getByRole('menuitemradio', { name: choice, exact: true }).click();
+  await expect(page.getByRole('menu')).toBeHidden();
+  // The pointer leaves the menu's place, over a panel: a chart under the pointer would hold (F2).
+  await page.mouse.move(2, 2);
+}
+
 function checkGlide(rows: readonly Row[], title: string, least: number): void {
   const views = rows.map((r) => r[title]).filter((v): v is string => v !== null);
   const from = views.map(fromOf);
@@ -188,6 +202,38 @@ test.describe('e2e:board-refresh-follow (fake)', () => {
     const rows = await stopSampling(page);
     checkGlide(rows, 'Slow line', 1);
   });
+
+  for (const [choice, moves] of [
+    ['Full', 'glides'],
+    ['Reduced', 'cuts'],
+  ] as const) {
+    test(`F3 under a reduce system, Motion ${choice} ${moves}`, async ({ page }) => {
+      test.setTimeout(90_000);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await setMotion(page, choice);
+      await expect(page.locator('html')).toHaveAttribute(
+        'data-motion',
+        choice === 'Full' ? 'full' : 'reduced',
+      );
+      await startSampling(page);
+      await page.clock.setFixedTime(T + SHIFT);
+      for (const t of TITLES) {
+        await expect(frameOf(page, t)).toHaveAttribute('data-view', NEW, { timeout: 20_000 });
+      }
+      await page.waitForTimeout(300);
+      const rows = await stopSampling(page);
+      for (const t of ['Mid line', 'Slow line']) {
+        if (choice === 'Full') {
+          checkGlide(rows, t, 3);
+        } else {
+          const between = rows
+            .map((r) => fromOf(r[t]))
+            .filter((f) => f > T - 15 * MIN && f < T + SHIFT - 15 * MIN);
+          expect(between, `${t}: no frame between the windows (a cut)`).toEqual([]);
+        }
+      }
+    });
+  }
 });
 
 const LATE: readonly PanelInput[] = [line('l-3', 'Late line', 'refresh_follow_late{p="l3"}', 0)];
@@ -230,7 +276,7 @@ test.describe('e2e:board-refresh-follow slow answer (fake)', () => {
     uid = null;
   });
 
-  test('F3 an answer slower than the hold glides when it lands', async ({ page, request }) => {
+  test('F4 an answer slower than the hold glides when it lands', async ({ page, request }) => {
     test.setTimeout(90_000);
     await openLate(page, request);
     await startSampling(page);
@@ -249,7 +295,7 @@ test.describe('e2e:board-refresh-follow slow answer (fake)', () => {
     expect(hatchedFrames, 'frames with a stale hatch').toBe(0);
   });
 
-  test('F4 reduced motion: held, then one cut, never hatched', async ({ page, request }) => {
+  test('F5 reduced motion: held, then one cut, never hatched', async ({ page, request }) => {
     test.setTimeout(90_000);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await openLate(page, request);

@@ -105,11 +105,11 @@ import { useReadout } from './readout';
 import {
   noteCut,
   NO_ANSWER_SETTLE_MS,
-  reducedMotion,
   REFRESH_LOAD_HOLD_MS,
   sendWindow,
   type PendingRefresh,
 } from './refreshFollow';
+import { reducedMotion } from '../theme/motion';
 
 /** The geomap tooltip's offset from the pointer, CSS px. */
 const GEO_TIP_GAP = 12;

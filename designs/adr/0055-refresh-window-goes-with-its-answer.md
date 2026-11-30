@@ -58,7 +58,7 @@ hatch says "this data is stale"; here it flashed over data that was about to be 
   stale (a failed refresh, a hold that expired, a new range or zoom whose data is not in).
 - The controller's own hold (`FOLLOW_HOLD_MS`) still covers a frame that gets a follow window
   without `ChartFrame`; through `ChartFrame` the window and the data now arrive together.
-- `e2e:board-refresh-follow` gains F3 (a 4.5 s answer glides when it lands, no hatch) and F4
+- `e2e:board-refresh-follow` gains F4 (a 4.5 s answer glides when it lands, no hatch) and F5
   (reduced motion: held, one cut with the answer, no hatch). `e2e:board-overscan` O5 and O6 under
   reduced motion assert no hatch.
 

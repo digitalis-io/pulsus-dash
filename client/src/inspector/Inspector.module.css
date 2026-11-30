@@ -38,18 +38,16 @@
   opacity: 0;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .sheet {
-    animation: sheet-in var(--motion-zoom-open) var(--motion-easing-zoom);
-  }
+:global(:where(:root[data-motion='full'])) .sheet {
+  animation: sheet-in var(--motion-zoom-open) var(--motion-easing-zoom);
+}
 
-  .sheet[data-closing] {
-    animation: sheet-fade var(--motion-zoom-close) var(--motion-easing-in) forwards;
-  }
+:global(:where(:root[data-motion='full'])) .sheet[data-closing] {
+  animation: sheet-fade var(--motion-zoom-close) var(--motion-easing-in) forwards;
+}
 
-  .sheet[data-closing][data-zoom-close] {
-    animation: sheet-out var(--motion-zoom-close) var(--motion-easing-in) forwards;
-  }
+:global(:where(:root[data-motion='full'])) .sheet[data-closing][data-zoom-close] {
+  animation: sheet-out var(--motion-zoom-close) var(--motion-easing-in) forwards;
 }
 
 @keyframes sheet-in {
@@ -102,11 +100,9 @@
   height: var(--size-inspector-tab);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .sheet,
-  .layer {
-    transition: none;
-  }
+:global(:where(:root[data-motion='reduced'])) .sheet,
+:global(:where(:root[data-motion='reduced'])) .layer {
+  transition: none;
 }
 
 /* The material where the browser can blur (VL-017 as amended, #282). A browser without the
@@ -220,11 +216,9 @@
   transition: opacity var(--motion-fast) var(--motion-easing-out);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  @starting-style {
-    .layer {
-      opacity: 0;
-    }
+@starting-style {
+  :global(:where(:root[data-motion='full'])) .layer {
+    opacity: 0;
   }
 }
 

@@ -207,15 +207,13 @@
   overflow: visible;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .readout[data-follow] {
-    /* About 60 ms: a short lag that smooths the pointer without trailing it. */
-    transition: translate calc(var(--motion-quick) * 0.6) var(--motion-easing-out);
-  }
+:global(:where(:root[data-motion='full'])) .readout[data-follow] {
+  /* About 60 ms: a short lag that smooths the pointer without trailing it. */
+  transition: translate calc(var(--motion-quick) * 0.6) var(--motion-easing-out);
+}
 
-  .readout:popover-open {
-    animation: readoutIn var(--motion-quick) var(--motion-easing-out);
-  }
+:global(:where(:root[data-motion='full'])) .readout:popover-open {
+  animation: readoutIn var(--motion-quick) var(--motion-easing-out);
 }
 
 @keyframes readoutIn {
