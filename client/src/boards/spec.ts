@@ -9,7 +9,8 @@
  * by #292: a stat's `options.queryType`; v15, the multi-query version, by #204: `queries` A–D; v20,
  * the style version, by #405: a line's `fillOpacity`, `gradientMode`, `stack` and `stackGroup`; v22,
  * the draw-style version, by #406: a line's `drawStyle`, `lineWidth`, `lineStyle`, `dash`,
- * `showPoints`, `pointSize`, `transform`, `barWidth` and `barAlignment`): the
+ * `showPoints`, `pointSize`, `transform`, `barWidth` and `barAlignment`; v24, the interpolation
+ * version, by #407: a line's `lineInterpolation`, `nulls`, `connectBelowMs` and `gapAboveMs`): the
  * server's validator
  * (`server/internal/spec/shape.go`, `validate.go`) ported to parsed JSON, canonical JSON and panel
  * ids. The two are held together by the shared fixtures `api/fixtures/board-spec/`.
@@ -733,6 +734,19 @@ function checkRules(c: Collector, b: BoardSpec): void {
       c.add(`${pointer}/barWidth`, invalid('barWidth'));
     }
     enumOf('barAlignment', o.barAlignment, OPTION_VALUES.barAlignment);
+    // A line's interpolation and missing data (board spec v24, the interpolation version, #407,
+    // T27 §6): the connect span, an integer ms ≥ 1, only with connect; the break-above, an integer
+    // ms ≥ 1.
+    enumOf('lineInterpolation', o.lineInterpolation, OPTION_VALUES.lineInterpolation);
+    enumOf('nulls', o.nulls, OPTION_VALUES.nulls);
+    const cb = o.connectBelowMs;
+    if (cb !== undefined && (o.nulls !== 'connect' || !(Number.isInteger(cb) && cb >= 1))) {
+      c.add(`${pointer}/connectBelowMs`, invalid('connectBelowMs'));
+    }
+    const ga = o.gapAboveMs;
+    if (ga !== undefined && !(Number.isInteger(ga) && ga >= 1)) {
+      c.add(`${pointer}/gapAboveMs`, invalid('gapAboveMs'));
+    }
   };
   // The text and clock options (`validate.go` `widgetOptions`, board spec v5): zone existence is
   // the server's only; mode takes the kind's values (text, or the board list's by v6).
@@ -997,6 +1011,8 @@ export function optionValueValid(kind: PanelVisKind, key: OptionKey, v: unknown)
   if (key === 'gradientMode') options['fillOpacity'] = 0;
   // A dash is checked with the dash line style, the key it belongs to (board spec v22).
   if (key === 'dash') options['lineStyle'] = 'dash';
+  // A connect span is checked with connect, the mode it belongs to (board spec v24).
+  if (key === 'connectBelowMs') options['nulls'] = 'connect';
   options[key] = v;
   const panel = {
     id: 'p-1',

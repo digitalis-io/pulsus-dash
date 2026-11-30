@@ -1,7 +1,7 @@
 /**
  * Panel options (board spec v3; T22 §6.1, plan #173 Part 1 §3.3 and §3.6; the widget keys by board
  * spec v5, plan #198 Part 1, T24 §5.1; the board list keys by v6, plan #216 Part 1, T24 §5.5; the
- * geomap keys by v7, plan #234 Part 1 §3.3, T24 §5.15; the log display keys by v12, #298; the stat's queryType by v14, #292; a line's fill and stacking by v20, #405, T27 §6; a line's draw style by v22, #406): the
+ * geomap keys by v7, plan #234 Part 1 §3.3, T24 §5.15; the log display keys by v12, #298; the stat's queryType by v14, #292; a line's fill and stacking by v20, #405, T27 §6; a line's draw style by v22, #406; a line's interpolation and missing data by v24, #407): the
  * keys each kind allows, their types, members and values, the kinds not drawn yet, a kind change
  * (valid values only, #173 Part 3a), and the bar chart's defaults. The Go tables
  * (`server/internal/spec/shape.go`, `validate.go`) are the same; both
@@ -71,6 +71,10 @@ export const OPTION_ORDER: readonly OptionKey[] = Object.freeze([
   'transform',
   'barWidth',
   'barAlignment',
+  'lineInterpolation',
+  'nulls',
+  'connectBelowMs',
+  'gapAboveMs',
 ] as const);
 
 /** The JSON type of each key (the shape pass). */
@@ -183,6 +187,10 @@ export const OPTION_KEYS: Readonly<Record<PanelVisKind, readonly OptionKey[]>> =
     'transform',
     'barWidth',
     'barAlignment',
+    'lineInterpolation',
+    'nulls',
+    'connectBelowMs',
+    'gapAboveMs',
   ],
   bars: [],
   heatmap: [],
@@ -265,6 +273,8 @@ export const OPTION_VALUES = Object.freeze({
   showPoints: ['auto', 'always', 'never'],
   transform: ['none', 'negativeY'],
   barAlignment: ['before', 'centre', 'after'],
+  lineInterpolation: ['linear', 'smooth', 'stepBefore', 'stepAfter'],
+  nulls: ['gap', 'connect', 'zero'],
 } as const satisfies Record<string, readonly string[]>);
 
 /** A line's stack group (board spec v20, T27 §6; the Go `stackGroupPattern`): 1 to 40 characters. */
@@ -362,7 +372,7 @@ export function geomapOptions(o: VisOptions | undefined): GeomapOptions {
 /**
  * The options of `o` that `kind` allows with a valid value (`optionValueValid`, T22 §6.1, plan
  * #173 Part 3a §3.9); then `max` is dropped when min ≥ max, and `textMode` when it is `value` with
- * the `grid` layout, `gradientMode` without `fillOpacity` and `dash` without the `dash` line style. Undefined when none is left.
+ * the `grid` layout, `gradientMode` without `fillOpacity`, `dash` without the `dash` line style and `connectBelowMs` without `nulls` `connect`. Undefined when none is left.
  */
 export function keepOptions(kind: PanelVisKind, o: VisOptions | undefined): VisOptions | undefined {
   if (o === undefined) return undefined;
@@ -376,6 +386,8 @@ export function keepOptions(kind: PanelVisKind, o: VisOptions | undefined): VisO
   // dash line style (v22).
   if (kept['fillOpacity'] === undefined) delete kept['gradientMode'];
   if (kept['lineStyle'] !== 'dash') delete kept['dash'];
+  // A connect span without connect is invalid (v24).
+  if (kept['nulls'] !== 'connect') delete kept['connectBelowMs'];
   return Object.keys(kept).length === 0 ? undefined : kept;
 }
 

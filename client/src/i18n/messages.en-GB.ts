@@ -484,6 +484,12 @@ export const messages = {
   'field.board.options.transform.invalid': 'Choose None or Negative Y.',
   'field.board.options.barWidth.invalid': 'Use a bar width from 0.1 to 1.',
   'field.board.options.barAlignment.invalid': 'Choose Before, Centre or After.',
+  'field.board.options.lineInterpolation.invalid':
+    'Choose Linear, Smooth, Step before or Step after.',
+  'field.board.options.nulls.invalid': 'Choose Gaps, Connect or Zero.',
+  'field.board.options.connectBelowMs.invalid':
+    'Use a whole number of milliseconds from 1, with Connect.',
+  'field.board.options.gapAboveMs.invalid': 'Use a whole number of milliseconds from 1.',
   'field.board.options.order.invalid': 'Choose Newest first or Oldest first.',
   'field.board.options.level.invalid': 'Choose Tag or None.',
   'field.board.options.rowLabels.invalid': 'Use 1 to 8 different label names, such as app or pod.',
@@ -893,6 +899,7 @@ export const messages = {
   'chart.crosshair.value': '{time}: {name} {value}, {index} of {total}',
   'chart.tooltip.range': 'Rows {from}–{to} of {total}',
   'chart.tooltip.stackedTotal': 'Stacked total',
+  'chart.tooltip.noValue': 'no value',
   'chart.unsupported': 'This browser cannot draw charts.',
   'chart.wheelHint': 'Hold {key} to zoom',
   'chart.engineRecovered': 'Recovered from an error: this chart uses the basic renderer.',

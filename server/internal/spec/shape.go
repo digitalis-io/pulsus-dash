@@ -114,7 +114,10 @@ var (
 		{"drawStyle", false, tString}, {"lineWidth", false, tNumber}, {"lineStyle", false, tString},
 		{"dash", false, valueType{kind: kArray, elem: &tNumber}}, {"showPoints", false, tString},
 		{"pointSize", false, tNumber}, {"transform", false, tString}, {"barWidth", false, tNumber},
-		{"barAlignment", false, tString}}
+		{"barAlignment", false, tString},
+		// Board spec v24 (#407, T27 §6): a line's interpolation and missing data.
+		{"lineInterpolation", false, tString}, {"nulls", false, tString},
+		{"connectBelowMs", false, tNumber}, {"gapAboveMs", false, tNumber}}
 	// The geomap's object keys (board spec v7, T24 §5.15; the client's OPTION_OBJECT_MEMBERS):
 	// typed members, required or optional; which members a location mode allows is the rules pass's.
 	locationShape = []field{{"mode", true, tString}, {"lat", false, tString}, {"lon", false, tString},
@@ -126,7 +129,8 @@ var (
 	optionKinds    = map[string][]string{
 		"auto": {"reducer", "parts"},
 		"line": {"fillOpacity", "gradientMode", "stack", "stackGroup", "drawStyle", "lineWidth", "lineStyle",
-			"dash", "showPoints", "pointSize", "transform", "barWidth", "barAlignment"},
+			"dash", "showPoints", "pointSize", "transform", "barWidth", "barAlignment",
+			"lineInterpolation", "nulls", "connectBelowMs", "gapAboveMs"},
 		"bars":      {},
 		"heatmap":   {},
 		"stat":      {"reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "colourMode", "textMode", "graphMode", "queryType"},
