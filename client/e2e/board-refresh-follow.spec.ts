@@ -148,7 +148,9 @@ test.describe('e2e:board-refresh-follow (fake)', () => {
     // One start for all: the charts whose answers came first waited for the slowest (a frame of
     // slack for a summary that lands in the next animation frame).
     const starts = glides.map((g) => g.start);
-    expect(Math.max(...starts) - Math.min(...starts), JSON.stringify(glides)).toBeLessThanOrEqual(1);
+    expect(Math.max(...starts) - Math.min(...starts), JSON.stringify(glides)).toBeLessThanOrEqual(
+      1,
+    );
     // WebKit's headless software canvas draws few frames of a board in the 350 ms glide (as for
     // `e2e:chart-refresh`): at least one between the windows there.
     for (const t of TITLES) checkGlide(rows, t, browserName === 'webkit' ? 1 : 5);
