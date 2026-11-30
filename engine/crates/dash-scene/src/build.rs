@@ -15,7 +15,7 @@ use std::sync::Arc;
 use dash_wire::Chunk;
 
 use crate::camera::{Camera, YRange, js_round};
-use crate::depth::{DepthPlan, MAX_SERIES_3D, plan_lanes};
+use crate::depth::{DepthPlan, MAX_SERIES_3D, front_order, plan_lanes};
 use crate::forms;
 use crate::layer::{event_shapes, threshold_shapes, with_thresholds};
 use crate::reveal::{Phase, head_shapes, phase};
@@ -253,6 +253,10 @@ pub fn build_frame(v: &Viewport) -> Built {
         plan.lanes = vec![0];
         plan.fade_from = u32::MAX;
     }
+    // The waterfall's front series (#69 Part 1): the selected left series, else the first.
+    let front_series = matched(&left_chunk, left_shown, &v.selection)
+        .and_then(|m| m.iter().position(|x| *x))
+        .unwrap_or(0);
     let (min_all, max_all, last_all) = if split {
         line_stats(chunk, shown, v.fit)
     } else {
@@ -362,24 +366,51 @@ pub fn build_frame(v: &Viewport) -> Built {
         })
     };
     let mut heads = Vec::new();
+    let mut pick3d = None;
     if three_d {
-        // The waterfall's front lane (owner direction, #69 Part 1; VIZ-085): the selected
-        // series' lane, else the first's.
+        // The waterfall's front (owner direction, #69 Part 1; VIZ-085): the selected series, else
+        // the first, moves to lane 0, the series before it one lane back each (`front_order`).
         let n_left = left_chunk.series.len().min(cap.min(MAX_LANES as usize));
-        let front_series = matched(&left_chunk, n_left, &v.selection)
-            .and_then(|m| m.iter().position(|x| *x))
-            .unwrap_or(0);
-        let front_lane = if single || n_left < 2 {
-            u32::MAX
-        } else {
-            plan.lanes
-                .get(front_series)
-                .map_or(u32::MAX, |l| u32::from(*l))
+        let reorder = !single && n_left > 1;
+        let front_lane = if reorder { 0 } else { u32::MAX };
+        let front_move = match v.view.front_move {
+            Some((from, k)) if reorder && k < 1.0 => (from, front_series as u32, k as f32),
+            _ => (0, 0, 1.0),
         };
+        if reorder {
+            for (i, l) in plan.lanes.iter_mut().take(n_left).enumerate() {
+                *l = front_order(i as u32, front_series as u32) as u16;
+            }
+        }
+        // What a click picks on (#69 Part 1): the drawn items, their lanes and axis domains.
+        let left_n = left_chunk.series.len().min(plan.lanes.len());
+        let mut items = vec![crate::hover::Pick3dItem {
+            chunk: left_chunk.clone(),
+            shown: if single { 1 } else { left_n.min(n_left) },
+            lanes: plan.lanes[..left_n].to_vec(),
+            domain: axis.domain,
+        }];
+        if let (Some(rc), Some(ra)) = (right_chunk.as_ref(), right_axis.as_ref()) {
+            let lanes = plan.lanes[left_n.min(plan.lanes.len())..].to_vec();
+            items.push(crate::hover::Pick3dItem {
+                chunk: rc.clone(),
+                shown: rc.series.len().min(lanes.len()),
+                lanes,
+                domain: ra.domain,
+            });
+        }
+        pick3d = Some(crate::hover::Pick3d {
+            items,
+            spacing: plan.spacing,
+            front_move: (front_move.0, front_move.1, f64::from(front_move.2)),
+            plot,
+            view: window,
+        });
         forms::push_lines_3d(
             &mut list,
             &forms::Lines3d {
                 front_lane,
+                front_move,
                 spec,
                 left: &left_chunk,
                 right: right_chunk.as_ref(),
@@ -553,7 +584,7 @@ pub fn build_frame(v: &Viewport) -> Built {
         shown: left_shown.min(shown) as u32,
         view: window,
         axis,
-        three_d: None,
+        three_d: pick3d,
     };
     Built {
         list,

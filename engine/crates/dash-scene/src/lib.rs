@@ -116,6 +116,9 @@ pub struct ViewInputs {
     pub comparison: Arc<[Comparison]>,
     /// The ribbon → lanes crossfade: its progress, 1 when none runs.
     pub compare_fade: Option<f64>,
+    /// The waterfall's front moving (#69 Part 1): the series in front before, and the eased
+    /// progress of the move to the current front (`motion.morph-3d`); None when none runs.
+    pub front_move: Option<(u32, f64)>,
 }
 
 /// A line crossfade (ADR-0039): the series drawn before, faded out over [`FADE_MS`] while the new

@@ -14,7 +14,7 @@
 
 use std::sync::Arc;
 
-use dash_axes::ValueAxis;
+use dash_axes::{PlotRect, ValueAxis};
 use dash_marks::desc::{MarkItem, OverlayShape};
 use dash_scales::Range64;
 use dash_tokens::{ColourRole, Theme, colour, series_palette};
@@ -35,26 +35,131 @@ pub struct PickSnap {
     pub three_d: Option<Pick3d>,
 }
 
-/// Stub until the 3D pick lands.
+/// One Line item of the 3D form as drawn (#69 Part 1): its chunk, the series it draws (a prefix),
+/// their lanes and the value domain of its axis.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Pick3d;
+pub struct Pick3dItem {
+    pub chunk: Arc<Chunk>,
+    pub shown: usize,
+    pub lanes: Vec<u16>,
+    pub domain: Range64,
+}
+
+/// The 3D form's layout as the renderer draws it (#69 Part 1): its Line items, the lane spacing
+/// (world units at t = 1), the front's move, the plot and the time view.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pick3d {
+    pub items: Vec<Pick3dItem>,
+    pub spacing: f64,
+    pub front_move: (u32, u32, f64),
+    pub plot: PlotRect,
+    pub view: Range64,
+}
+
+/// How near a lane's line a click must be, CSS px.
+pub const PICK_3D_PX: f64 = 8.0;
 
 impl Pick3d {
-    /// Stub.
-    pub fn lane_and_y(&self, _key: u64, _t: f64) -> Option<(f64, f64)> {
+    /// The world z of `lane` as drawn (the front's move included).
+    fn z_of(&self, lane: u16) -> f64 {
+        let (from, to, k) = self.front_move;
+        crate::depth::lane_position(u32::from(lane), from, to, k) * self.spacing
+    }
+
+    /// Series `key`'s world z and the world y (plot heights) of its sample nearest `t`; None when
+    /// it is not drawn.
+    pub fn lane_and_y(&self, key: u64, t: f64) -> Option<(f64, f64)> {
+        for it in &self.items {
+            for s in 0..it.shown.min(it.lanes.len()) {
+                if it.chunk.series[s].key_hash != key {
+                    continue;
+                }
+                let n = it.chunk.offsets[s + 1] - it.chunk.offsets[s];
+                let k = (0..n as usize).min_by(|a, b| {
+                    let da = (it.chunk.t_ms(s, *a) - t).abs();
+                    let db = (it.chunk.t_ms(s, *b) - t).abs();
+                    da.total_cmp(&db)
+                })?;
+                let v = it.chunk.series_values(s)[k];
+                let y = (v - it.domain.lo) / (it.domain.hi - it.domain.lo);
+                return Some((self.z_of(it.lanes[s]), y));
+            }
+        }
         None
     }
 }
 
-/// Stub until the 3D pick lands.
+/// The 3D click (#69 Part 1): the drawn series whose line passes nearest CSS point (x, y), within
+/// [`PICK_3D_PX`], under `camera`; its nearest sample. None in 2D or away from every line.
 pub fn pick_item_3d(
-    _s: &PickSnap,
-    _camera: &crate::Camera,
-    _css: crate::Size64,
-    _x: f64,
-    _y: f64,
+    s: &PickSnap,
+    camera: &crate::Camera,
+    css: crate::Size64,
+    x: f64,
+    y: f64,
 ) -> Option<HoverItem> {
-    None
+    let p3 = s.three_d.as_ref()?;
+    let plot = &p3.plot;
+    let span = p3.view.hi - p3.view.lo;
+    if !(span > 0.0 && plot.width > 0.0 && plot.height > 0.0) {
+        return None;
+    }
+    let vp = camera.view_proj_in(css, plot);
+    let to_css = |t: f64, v: f64, z: f64, d: &Range64| {
+        let cx = plot.x + (t - p3.view.lo) / span * plot.width;
+        let cy = plot.y + (1.0 - (v - d.lo) / (d.hi - d.lo)) * plot.height;
+        let q = vp * glam::DVec4::new(cx, cy, z, 1.0);
+        (q.w > 1e-12).then(|| {
+            glam::DVec2::new(
+                (q.x / q.w + 1.0) * 0.5 * css.w,
+                (1.0 - q.y / q.w) * 0.5 * css.h,
+            )
+        })
+    };
+    let at = glam::DVec2::new(x, y);
+    let mut best: Option<(f64, u64, f64, f64)> = None;
+    for it in &p3.items {
+        if !(it.domain.hi > it.domain.lo) {
+            continue;
+        }
+        for si in 0..it.shown.min(it.lanes.len()) {
+            let z = p3.z_of(it.lanes[si]);
+            let vs = it.chunk.series_values(si);
+            let n = vs.len();
+            let mut prev: Option<(glam::DVec2, f64, f64)> = None;
+            for k in 0..n {
+                let (t, v) = (it.chunk.t_ms(si, k), vs[k]);
+                if !(t.is_finite() && v.is_finite()) {
+                    prev = None;
+                    continue;
+                }
+                let Some(c) = to_css(t, v, z, &it.domain) else {
+                    prev = None;
+                    continue;
+                };
+                if let Some((a, ta, va)) = prev {
+                    let ab = c - a;
+                    let l2 = ab.length_squared();
+                    let u = if l2 > 0.0 {
+                        ((at - a).dot(ab) / l2).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    let d = (at - (a + ab * u)).length();
+                    if d <= PICK_3D_PX && best.is_none_or(|b| d < b.0) {
+                        let (bt, bv) = if u < 0.5 { (ta, va) } else { (t, v) };
+                        best = Some((d, it.chunk.series[si].key_hash, bt, bv));
+                    }
+                }
+                prev = Some((c, t, v));
+            }
+        }
+    }
+    best.map(|(_, key, t_ms, value)| HoverItem::Point {
+        key: format!("{key:016x}"),
+        t_ms,
+        value,
+    })
 }
 
 /// Where the hover is: nowhere, at a pointer (CSS px) or at a key index (the keyboard crosshair).

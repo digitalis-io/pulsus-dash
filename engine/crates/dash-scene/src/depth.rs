@@ -74,7 +74,29 @@ pub fn plan_lanes(shown: u32, cap_2d: u32, gap_after: Option<u32>) -> DepthPlan 
     }
 }
 
-/// Stub until the front reorder lands.
-pub fn lane_position(lane: u32, _from: u32, _to: u32, _k: f64) -> f64 {
-    f64::from(lane)
+/// The lane of the waterfall's left series `i` when series `front` is in front (#69 Part 1): the
+/// front series at lane 0, the series before it one lane back each, the rest where they were.
+pub fn front_order(i: u32, front: u32) -> u32 {
+    if i == front {
+        0
+    } else if i < front {
+        i + 1
+    } else {
+        i
+    }
+}
+
+/// Where `lane` (of the order with series `to` in front) is drawn while the front moves from series
+/// `from` to `to`, `k` ∈ [0, 1] of the way: its series' lane in the old order at k = 0, `lane` at
+/// k = 1. Lanes past both fronts (the right axis's) never move. The line shaders' `lane_pos`.
+pub fn lane_position(lane: u32, from: u32, to: u32, k: f64) -> f64 {
+    let i = if lane == 0 {
+        to
+    } else if lane <= to {
+        lane - 1
+    } else {
+        lane
+    };
+    let old = f64::from(front_order(i, from));
+    old + (f64::from(lane) - old) * k.clamp(0.0, 1.0)
 }

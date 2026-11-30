@@ -91,6 +91,9 @@ pub struct LineDepth {
     /// The waterfall's front lane (owner direction, #69 Part 1; VIZ-085): drawn bright at full
     /// width; the other lanes thin and lower-contrast. u32::MAX: none (2D, a single series).
     pub front_lane: u32,
+    /// The front's move (dash-scene `lane_position`): from the order with series `.0` in front to
+    /// the one with series `.1`, `.2` of the way; `.2` = 1 when none runs.
+    pub front_move: (u32, u32, f32),
 }
 
 impl Default for LineDepth {
@@ -101,6 +104,7 @@ impl Default for LineDepth {
             alpha: 1.0,
             angular: false,
             front_lane: u32::MAX,
+            front_move: (0, 0, 1.0),
         }
     }
 }

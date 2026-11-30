@@ -135,6 +135,8 @@ pub struct Lines3d<'a> {
     pub view: &'a ViewInputs,
     /// The waterfall's front lane: the selected series' lane, else the first's (u32::MAX: none).
     pub front_lane: u32,
+    /// The front's move (`LineDepth::front_move`).
+    pub front_move: (u32, u32, f32),
 }
 
 /// A Line item maker (`build`'s `line_of`).
@@ -203,6 +205,7 @@ pub fn push_lines_3d(list: &mut DrawList, l: &Lines3d, line_of: &impl LineOf) {
                 alpha: if crossfade { 1.0 - k } else { 1.0 },
                 angular: false,
                 front_lane: u32::MAX,
+                front_move: (0, 0, 1.0),
             };
             list.items.extend(line_of(
                 l.left,
@@ -221,6 +224,7 @@ pub fn push_lines_3d(list: &mut DrawList, l: &Lines3d, line_of: &impl LineOf) {
                 alpha: k,
                 angular: false,
                 front_lane: u32::MAX,
+                front_move: (0, 0, 1.0),
             };
             list.items.extend(line_of(
                 l.left,
@@ -250,6 +254,7 @@ pub fn push_lines_3d(list: &mut DrawList, l: &Lines3d, line_of: &impl LineOf) {
                     alpha: k,
                     angular: true,
                     front_lane: u32::MAX,
+                    front_move: (0, 0, 1.0),
                 },
             ));
         }
@@ -261,6 +266,7 @@ pub fn push_lines_3d(list: &mut DrawList, l: &Lines3d, line_of: &impl LineOf) {
         alpha: 1.0,
         angular: false,
         front_lane: l.front_lane,
+        front_move: l.front_move,
     };
     list.items.extend(line_of(
         l.left,
