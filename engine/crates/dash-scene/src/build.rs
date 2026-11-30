@@ -7,8 +7,8 @@
 
 use dash_axes::{PlotRect, ValueAxis, VisKind, event_band, value_axis};
 use dash_marks::desc::{
-    Area, BandPattern, DrawList, Emphasis, LineBand, LineDepth, MAX_LINE_BANDS, MarkItem, RampRows,
-    Reveal,
+    Area, BandPattern, ColourMode, ColourMorph, DrawList, Emphasis, LineBand, LineDepth,
+    MAX_LINE_BANDS, MarkItem, RampRows, Reveal,
 };
 use dash_scales::Range64;
 use dash_scales::encode::{axis_map, choose_encoding, is_far};
@@ -499,6 +499,12 @@ pub fn build_frame(v: &Viewport) -> Built {
         Colouring::Ramp(r, _) => Some(r),
         _ => None,
     };
+    // T30-004: in 3D and over the morph, both views' sources in value space.
+    let colour_morph = if three_d {
+        colour_morph_of(spec, &plot, axis.domain, auto_domain, v.theme)
+    } else {
+        None
+    };
     let line_of = |c: &Arc<Chunk>,
                    ax: &ValueAxis,
                    emphasis: Option<Emphasis>,
@@ -535,7 +541,11 @@ pub fn build_frame(v: &Viewport) -> Built {
                     Vec::new()
                 },
                 ramp: if std::ptr::eq(ax, &axis) { ramp } else { None },
-                colour_morph: None,
+                colour_morph: if std::ptr::eq(ax, &axis) {
+                    colour_morph.clone()
+                } else {
+                    None
+                },
             }
         })
     };
@@ -1017,6 +1027,94 @@ fn ramp_lut(theme: dash_tokens::Theme) -> &'static [u8; 4 * dash_tokens::VALUE_R
     }
 }
 
+/// The threshold bands of `spec` on `plot` (T30-003), top to bottom, at the rows of the drawn axis
+/// (CSS px): each band's state colour, the base in `ok`; under forced colours (`patterns`) no
+/// colour and each band's pattern (T30-006). One band still colours every stroke.
+fn threshold_bands(
+    spec: &crate::spec::LineSpec,
+    plot: &PlotRect,
+    drawn: Range64,
+    theme: dash_tokens::Theme,
+    patterns: bool,
+) -> Vec<LineBand> {
+    let b = scheme_bands(&spec.thresholds, spec.threshold_direction, plot, drawn);
+    let last = b.len().saturating_sub(1);
+    let mut out: Vec<LineBand> = b
+        .iter()
+        .take(MAX_LINE_BANDS)
+        .enumerate()
+        .map(|(k, (_, y1, state))| LineBand {
+            y1_css: if k == last { f32::MAX } else { *y1 as f32 },
+            colour: (!patterns).then(|| {
+                let role = state.map_or(ColourRole::Ok, crate::layer::state_role);
+                dash_tokens::colour(theme, role).to_f32()
+            }),
+            pattern: if patterns {
+                match state {
+                    None => BandPattern::Solid,
+                    Some(crate::spec::ThresholdState::Watch) => BandPattern::Watch,
+                    Some(crate::spec::ThresholdState::Degraded) => BandPattern::Degraded,
+                    Some(crate::spec::ThresholdState::Failing) => BandPattern::Failing,
+                }
+            } else {
+                BandPattern::Solid
+            },
+        })
+        .collect();
+    if out.len() == 1 {
+        out.push(out[0]);
+    }
+    out
+}
+
+/// The value ramp's rows of `spec` on `plot` (T30-002): the CSS rows of its domain's low and high
+/// values on the drawn axis (the spec's `colourDomain`, else `auto`, the axis's auto domain) and the
+/// theme's LUT row; a point domain is the ramp's middle everywhere.
+fn ramp_rows(
+    spec: &crate::spec::LineSpec,
+    plot: &PlotRect,
+    drawn: Range64,
+    auto: Range64,
+    theme: dash_tokens::Theme,
+) -> RampRows {
+    let d = spec
+        .colour_domain
+        .map_or(auto, |d| Range64 { lo: d.lo, hi: d.hi });
+    let bottom = plot.y + plot.height;
+    let span = drawn.hi - drawn.lo;
+    let row = |x: f64| {
+        if span > 0.0 {
+            bottom - (x - drawn.lo) / span * plot.height
+        } else {
+            bottom - plot.height / 2.0
+        }
+    };
+    let (mut lo, mut hi) = (row(d.lo), row(d.hi));
+    if (lo - hi).abs() <= 1e-9 {
+        lo += 1e6;
+        hi -= 1e6;
+    }
+    RampRows {
+        lo_css: lo as f32,
+        hi_css: hi as f32,
+        row: match theme {
+            dash_tokens::Theme::Dark => 0,
+            dash_tokens::Theme::Light => 1,
+        },
+    }
+}
+
+/// A view's source as drawn (T30-001): thresholds without a step are the value ramp.
+fn mode_of(src: crate::spec::ColourSource, steps: bool) -> ColourMode {
+    use crate::spec::ColourSource;
+    match src {
+        ColourSource::Series => ColourMode::Series,
+        ColourSource::Value => ColourMode::Ramp,
+        ColourSource::Thresholds if steps => ColourMode::Bands,
+        ColourSource::Thresholds => ColourMode::Ramp,
+    }
+}
+
 /// The 2D colour source of `spec` on `plot` (T30-001 `d2`, T30-006; TS `colouringOf`): `drawn` is
 /// the axis as drawn, `auto` its auto domain (the ramp's default).
 fn colouring_of(
@@ -1026,79 +1124,54 @@ fn colouring_of(
     auto: Range64,
     theme: dash_tokens::Theme,
 ) -> Colouring {
-    use crate::spec::ColourSource;
     let steps = crate::colour::has_steps(&spec.thresholds);
-    let bands = |patterns: bool| {
-        let b = scheme_bands(&spec.thresholds, spec.threshold_direction, plot, drawn);
-        let last = b.len().saturating_sub(1);
-        let mut out: Vec<LineBand> = b
-            .iter()
-            .take(MAX_LINE_BANDS)
-            .enumerate()
-            .map(|(k, (_, y1, state))| LineBand {
-                y1_css: if k == last { f32::MAX } else { *y1 as f32 },
-                colour: (!patterns).then(|| {
-                    let role = state.map_or(ColourRole::Ok, crate::layer::state_role);
-                    dash_tokens::colour(theme, role).to_f32()
-                }),
-                pattern: if patterns {
-                    match state {
-                        None => BandPattern::Solid,
-                        Some(crate::spec::ThresholdState::Watch) => BandPattern::Watch,
-                        Some(crate::spec::ThresholdState::Degraded) => BandPattern::Degraded,
-                        Some(crate::spec::ThresholdState::Failing) => BandPattern::Failing,
-                    }
-                } else {
-                    BandPattern::Solid
-                },
-            })
-            .collect();
-        // One band (no threshold row inside the plot) still colours every stroke.
-        if out.len() == 1 {
-            out.push(out[0]);
-        }
-        out
-    };
     if spec.band_patterns {
         return if steps {
-            Colouring::Bands(bands(true))
+            Colouring::Bands(threshold_bands(spec, plot, drawn, theme, true))
         } else {
             Colouring::Series
         };
     }
-    match spec.colour_by.map(|c| c.d2) {
-        Some(ColourSource::Thresholds) if steps => Colouring::Bands(bands(false)),
-        Some(ColourSource::Value | ColourSource::Thresholds) => {
-            let d = spec
-                .colour_domain
-                .map_or(auto, |d| Range64 { lo: d.lo, hi: d.hi });
-            let bottom = plot.y + plot.height;
-            let span = drawn.hi - drawn.lo;
-            let row = |x: f64| {
-                if span > 0.0 {
-                    bottom - (x - drawn.lo) / span * plot.height
-                } else {
-                    bottom - plot.height / 2.0
-                }
-            };
-            let (mut lo, mut hi) = (row(d.lo), row(d.hi));
-            // A point domain (lo = hi) is the ramp's middle everywhere (T30-002).
-            if (lo - hi).abs() <= 1e-9 {
-                lo += 1e6;
-                hi -= 1e6;
-            }
-            let rows = RampRows {
-                lo_css: lo as f32,
-                hi_css: hi as f32,
-                row: match theme {
-                    dash_tokens::Theme::Dark => 0,
-                    dash_tokens::Theme::Light => 1,
-                },
-            };
-            Colouring::Ramp(rows, ramp_lut(theme))
+    match spec.colour_by.map(|c| mode_of(c.d2, steps)) {
+        Some(ColourMode::Bands) => {
+            Colouring::Bands(threshold_bands(spec, plot, drawn, theme, false))
+        }
+        Some(ColourMode::Ramp) => {
+            Colouring::Ramp(ramp_rows(spec, plot, drawn, auto, theme), ramp_lut(theme))
         }
         _ => Colouring::Series,
     }
+}
+
+/// Colour by in 3D and over the morph (T30-004): both views' sources and the rows their
+/// fragments read; None for the look's colouring at both ends (and under forced colours).
+fn colour_morph_of(
+    spec: &crate::spec::LineSpec,
+    plot: &PlotRect,
+    drawn: Range64,
+    auto: Range64,
+    theme: dash_tokens::Theme,
+) -> Option<ColourMorph> {
+    let by = spec.colour_by?;
+    if spec.band_patterns {
+        return None;
+    }
+    let steps = crate::colour::has_steps(&spec.thresholds);
+    let (d2, d3) = (mode_of(by.d2, steps), mode_of(by.d3, steps));
+    if d2 == ColourMode::Series && d3 == ColourMode::Series {
+        return None;
+    }
+    let any = |m: ColourMode| d2 == m || d3 == m;
+    Some(ColourMorph {
+        d2,
+        d3,
+        bands: if any(ColourMode::Bands) {
+            threshold_bands(spec, plot, drawn, theme, false)
+        } else {
+            Vec::new()
+        },
+        ramp: any(ColourMode::Ramp).then(|| ramp_rows(spec, plot, drawn, auto, theme)),
+    })
 }
 
 /// The `scheme` bands of a line's strokes (T27-003; TS `schemeBands`), top to bottom: empty unless

@@ -15,7 +15,8 @@ mod common;
 
 use common::*;
 use dash_golden::depth::{
-    COLOUR_PAGES_3D, PAGES_3D, Pose, render_3d, render_axes_page, render_occlusion, render_text_fallback,
+    COLOUR_PAGES_3D, PAGES_3D, Pose, render_3d, render_axes_page, render_occlusion,
+    render_text_fallback,
 };
 use dash_golden::{Image, flip_mean, goldens_dir, pinned_driver};
 use dash_gpu::Tier;

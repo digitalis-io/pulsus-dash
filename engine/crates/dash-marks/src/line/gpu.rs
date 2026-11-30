@@ -33,7 +33,9 @@ use super::defer::{Readback, TotalKey};
 use super::passes::{Composite, DimLayer, Pass, PassKind, Target, lanes_of};
 use super::pipeline::{Pipelines, pipelines};
 use super::t1::Compute;
-use crate::desc::{DrawList, DrawnEvent, LineBand, MAX_LINE_BANDS, MarkItem, RampRows};
+use crate::desc::{
+    ColourMode, ColourMorph, DrawList, DrawnEvent, LineBand, MAX_LINE_BANDS, MarkItem, RampRows,
+};
 use crate::fill::{Fill, FillTarget};
 use crate::overlay::Overlay;
 
@@ -186,8 +188,14 @@ struct ViewU {
     /// T30-006: each band's stroke pattern (`BandPattern::code`), 4 per vec4.
     band_pat: [[u32; 4]; 3],
     /// T30-005: the value ramp: (1 when on, the LUT row's v coordinate, the domain's low and high
-    /// values' device rows).
+    /// values' device rows; in 3D their CSS rows).
     ramp: [f32; 4],
+    /// T30-004, in 3D and over the morph: (the 2D view's source, the 3D view's: 0 the series or
+    /// the look's colouring, 1 the ramp, 2 the bands; 1 when on; 1 when the comparison lane is
+    /// dashed).
+    cbm: [u32; 4],
+    /// T30-004: (the morph's progress p, 0, 0, 0).
+    cbp: [f32; 4],
 }
 
 /// How a Line item's strokes and area are painted (T27-003, T30): its bands and its value ramp.
@@ -195,6 +203,8 @@ struct ViewU {
 pub(super) struct Paint<'a> {
     pub(super) bands: &'a [LineBand],
     pub(super) ramp: Option<RampRows>,
+    /// In 3D and over the morph (T30-004).
+    pub(super) morph: Option<&'a ColourMorph>,
 }
 
 impl Paint<'_> {
@@ -202,7 +212,43 @@ impl Paint<'_> {
     pub(super) const NONE: Paint<'static> = Paint {
         bands: &[],
         ramp: None,
+        morph: None,
     };
+}
+
+/// The shader's code of a source (`common.wgsl` `source_rgb`).
+fn mode_code(m: ColourMode) -> u32 {
+    match m {
+        ColourMode::Series => 0,
+        ColourMode::Ramp => 1,
+        ColourMode::Bands => 2,
+    }
+}
+
+/// The band fields of the view uniform for a colour morph's bands (T30-004): their rows in CSS
+/// px, compared with each fragment's value row before `view_proj`.
+#[allow(clippy::type_complexity)]
+fn css_band_fields(
+    bands: &[LineBand],
+) -> (
+    [[f32; 4]; 2],
+    [u32; 4],
+    [[f32; 4]; MAX_LINE_BANDS],
+    [[u32; 4]; 3],
+) {
+    let mut ys = [[f32::MAX; 4]; 2];
+    let mut colours = [[0.0; 4]; MAX_LINE_BANDS];
+    let n = bands.len().min(MAX_LINE_BANDS);
+    if n < 2 {
+        return (ys, [0; 4], colours, [[0; 4]; 3]);
+    }
+    for (k, b) in bands.iter().take(n).enumerate() {
+        if k + 1 < n {
+            ys[k / 4][k % 4] = b.y1_css;
+        }
+        colours[k] = b.colour.map_or([0.0; 4], |c| [c[0], c[1], c[2], 1.0]);
+    }
+    (ys, [n as u32, 0, 0, 0], colours, [[0; 4]; 3])
 }
 
 /// The LUT rows of the ramp texture (`Renderer::ramp`): one per theme.
@@ -453,6 +499,8 @@ pub(super) struct LineRef<'a> {
     pub(super) bands: &'a [crate::desc::LineBand],
     /// Colour by value (T30-005).
     pub(super) ramp: Option<RampRows>,
+    /// Colour by in 3D and over the morph (T30-004).
+    pub(super) colour_morph: Option<&'a ColourMorph>,
 }
 
 impl LineRef<'_> {
@@ -461,6 +509,7 @@ impl LineRef<'_> {
         Paint {
             bands: self.bands,
             ramp: self.ramp,
+            morph: self.colour_morph,
         }
     }
 }
@@ -486,7 +535,7 @@ impl<'a> LineRef<'a> {
                 depth,
                 bands,
                 ramp,
-                colour_morph: _,
+                colour_morph,
             } => Some(Self {
                 chunk,
                 series,
@@ -505,6 +554,7 @@ impl<'a> LineRef<'a> {
                 depth: *depth,
                 bands,
                 ramp: *ramp,
+                colour_morph: colour_morph.as_ref(),
             }),
             MarkItem::Guides { .. }
             | MarkItem::Overlay { .. }
@@ -908,16 +958,35 @@ impl Renderer {
         p: &Pass,
         paint: Paint<'_>,
     ) {
-        let (band_y, band_n, band_colours, band_pat) = if f.depth.is_some() {
-            band_fields(&[], &f.list.view_proj, 0.0, plot)
-        } else {
-            band_fields(paint.bands, &f.list.view_proj, f.size.1 as f32, plot)
+        // In 3D and over the morph the colour morph's rows are CSS px (T30-004); in 2D the bands'
+        // and the ramp's are device rows.
+        let morph = paint.morph.filter(|_| f.depth.is_some());
+        let (band_y, band_n, band_colours, band_pat) = match (f.depth.is_some(), morph) {
+            (true, Some(m)) => css_band_fields(&m.bands),
+            (true, None) => band_fields(&[], &f.list.view_proj, 0.0, plot),
+            (false, _) => band_fields(paint.bands, &f.list.view_proj, f.size.1 as f32, plot),
         };
-        let ramp = if f.depth.is_some() {
-            [0.0; 4]
-        } else {
-            ramp_fields(paint.ramp, &f.list.view_proj, f.size.1 as f32, plot[0])
+        let ramp = match (f.depth.is_some(), morph) {
+            (true, Some(m)) => m.ramp.map_or([0.0; 4], |r| {
+                [
+                    1.0,
+                    (r.row as f32 + 0.5) / RAMP_ROWS as f32,
+                    r.lo_css,
+                    r.hi_css,
+                ]
+            }),
+            (true, None) => [0.0; 4],
+            (false, _) => ramp_fields(paint.ramp, &f.list.view_proj, f.size.1 as f32, plot[0]),
         };
+        let cbm = morph.map_or([0; 4], |m| {
+            [
+                mode_code(m.d2),
+                mode_code(m.d3),
+                1,
+                u32::from(m.d3 != ColourMode::Series),
+            ]
+        });
+        let cbp = [f.list.view.p, 0.0, 0.0, 0.0];
         let v = ViewU {
             view_proj: f.list.view_proj,
             device_px: [f.size.0 as f32, f.size.1 as f32],
@@ -960,6 +1029,8 @@ impl Renderer {
             band_colours,
             band_pat,
             ramp,
+            cbm,
+            cbp,
         };
         let v = if f.depth.is_some() {
             let d = &f.list.view;

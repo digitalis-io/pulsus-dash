@@ -96,7 +96,10 @@ fn a_3d_line_carries_both_sources_and_the_value_rows() {
     let Some(summary) = summary else {
         panic!("no summary")
     };
-    let (p, axis) = (summary.plot, summary.value_axis.unwrap_or_else(|| panic!("no axis")));
+    let (p, axis) = (
+        summary.plot,
+        summary.value_axis.unwrap_or_else(|| panic!("no axis")),
+    );
     let row = |x: f64| p.y + p.height - (x - axis.min) / (axis.max - axis.min) * p.height;
     for i in &items {
         let MarkItem::Line { colour_morph, .. } = i else {

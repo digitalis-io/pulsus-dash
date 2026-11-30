@@ -16,9 +16,9 @@ use dash_scales::Range64;
 use dash_scene::camera::{OrbitCamera, Projection};
 use dash_scene::{
     AxisPlacement, AxisSide, AxisSpec, Band, Camera, ColourBy, ColourSource, Comparison,
-    ComparisonState, EventMark,
-    LineSpec, PlotCamera, RegionBand, SeriesStyle, Size64, Theme, ThresholdDirection,
-    ThresholdDisplay, ThresholdLine, ThresholdState, ViewInputs, Viewport, VisSpec, build_frame,
+    ComparisonState, EventMark, LineSpec, PlotCamera, RegionBand, SeriesStyle, Size64, Theme,
+    ThresholdDirection, ThresholdDisplay, ThresholdLine, ThresholdState, ViewInputs, Viewport,
+    VisSpec, build_frame,
 };
 use dash_units::Unit;
 use dash_wire::{Chunk, ChunkBuilder, ChunkId, SeriesMeta};

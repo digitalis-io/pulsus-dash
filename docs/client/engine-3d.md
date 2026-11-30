@@ -206,18 +206,54 @@ come in `FrameData.comparison`, each layer `loading`, `ready` or `failed`.
 
 The comparison lanes are hidden at the front pose, where they would hide the series.
 
+## Colour by in 3D
+
+A line's colour source ([T30](../../designs/technical/T30-colour-by.md), the client's
+[colour by](charts.md#colour-by)) has a 3D side, `colourBy.d3`. `auto` is the threshold bands when
+the panel has thresholds, else the value ramp, so a panel with thresholds shows its breaches in
+their state colours as soon as it opens in 3D. Its 2D picture keeps the series colours.
+
+| Look | `value` | `thresholds` | `series` |
+|---|---|---|---|
+| waterfall | the ramp on every lane, with the look's widths and alphas; the −1d comparison lane dashed [6, 3] | the bands on every lane, the same | the look's lane colours |
+| perspective | the ramp with the look's depth fade | the bands with the depth fade | the series colours, lifted |
+| ribbons | the ramp per fragment | the bands per fragment | the series colour |
+
+**How it is drawn.** In 3D and over the morph the build puts a `ColourMorph` on the primary
+axis's Line item (`dash-scene` `colour_morph_of`). It holds both views' sources and the
+value-space rows: the bands' cuts and the ramp's rows in CSS px, before `view_proj`. The vertex
+stage passes the value rows at the capsule's kept ends (`yv`) and the series colour before the
+look (`raw`). The fragment reads its value row at its capsule parameter and takes each view's
+colour there (`source_rgb`). A ribbon's fragments read their own row. Planes, slabs and events keep
+their colours.
+
+**The morph endpoint rule** (T30-004). At p = 0 the colour is exactly the 2D view's; at p = 1 the
+3D view's; in between `morph_rgb` mixes the two in linear RGB by p. Equal ends do not crossfade,
+and reduced motion cuts the morph and so the colour. The colour bar follows the same rule: a bar
+shown at one end only fades with the same weight (its opacity), and equal bars stay. With `series`
+at both ends the item carries no `ColourMorph`, and the look's own colouring is unchanged.
+
+**The workspace's Colour control.** The workspace toolbar has a Colour control beside the Look
+toggle: Series, Value or Thresholds, with no Auto. It starts at the panel's resolved 3D source, or
+at the panel's last choice this session. It is session view state, never saved. A choice sets the
+workspace frame's `colourBy.d3` by a new spec. That is a uniform change only: no data, no new frame
+and no instance upload (`e2e:colour-by`, the probe's `counters`). The workspace shows the 3D
+source's colour bar.
+
 ## The dev gallery
 
 `/dev/gallery?set=3d` shows the 3D set: `line-multi`, `line-single` (with `&compare=ok`,
 `7d-slow-fail` or `fail` to simulate the comparison runs), `line-2000`, `line-regions`,
-`line-threshold-areas`, `line-ranged-events`, `line-two-axes`, `axes-3l1r`, `line-labels`,
-`text-fallback` and a kind swap (line ↔ geomap).
+`line-threshold-areas`, `line-colour-auto` (series colours in 2D, the bands in 3D), `line-ranged-events`,
+`line-two-axes`, `axes-3l1r`, `line-labels`, `text-fallback` and a kind swap (line ↔ geomap).
 
 ## Tests
 
 `unit:scene-3d`, `unit:lane-labels-3d`, `unit:waterfall-fixed-camera`, `unit:oblique-pose`, `unit:floor-pose`, `unit:workspace-3d`, `unit:camera-morph-ends`, `unit:camera-morph-path`, `unit:view-controller`, `unit:instance-depth`,
 `unit:lanes-2000`, `unit:comparison-layers`, `golden:3d-forms`, `golden:3d-occlusion`,
-`e2e:morph-3d` (with `-single`, `-overlays`, `-2000`) and `bench:morph-3d`
+`e2e:morph-3d` (with `-single`, `-overlays`, `-2000`), `unit:colour-by-3d`, `golden:engine-colour-by`
+(the 3D pages `3d-colour-value-waterfall` and `3d-colour-thresholds-perspective`, each front pose
+equal to its 2D page), `e2e:colour-by` (the workspace switch) and `bench:morph-3d`
 ([T05 §7.1](../../designs/technical/T05-testing-and-performance.md#71-gate-catalogue)).
 
 ## Designs
@@ -225,5 +261,7 @@ The comparison lanes are hidden at the front pose, where they would hide the ser
 [ADR-0044](../../designs/adr/0044-chart-3d-view-and-engine-rebind.md);
 [T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md) T27-011, T27-012, §4.3;
 [T02](../../designs/technical/T02-vis-engine.md) §4.2 (depth), §4.6 (cameras);
-[05](../../designs/product/05-visualisation-catalogue.md) VIZ-031, VIZ-085, VIZ-086, VIZ-147;
+[05](../../designs/product/05-visualisation-catalogue.md) VIZ-031, VIZ-085, VIZ-086, VIZ-147, VIZ-150;
+[T30](../../designs/technical/T30-colour-by.md) T30-001, T30-004, §4.3 and
+[ADR-0056](../../designs/adr/0056-line-colour-source-and-ramp-texture.md);
 [08](../../designs/product/08-visual-language.md) VL-016.
