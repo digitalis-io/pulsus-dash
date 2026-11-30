@@ -77,7 +77,18 @@ var (
 		{"unit", false, valueType{kind: kObject, shape: unitShape}},
 		// Board spec v10 (#204): the legend name template.
 		{"legendFormat", false, tString},
-		{"options", false, valueType{kind: kRawObject}}}
+		{"options", false, valueType{kind: kRawObject}},
+		// Board spec v25 (#408, T27 §6): the value axes, left and right.
+		{"axes", false, valueType{kind: kObject, shape: axesShape}}}
+	// Board spec v25 (#408, T27 §6): one value axis and its scale (the client's axisShape).
+	axisScaleShape = []field{{"kind", true, tString}, {"base", false, tNumber},
+		{"linearThreshold", false, tNumber}}
+	axisShape = []field{{"scale", false, valueType{kind: kObject, shape: axisScaleShape}},
+		{"softMin", false, tNumber}, {"softMax", false, tNumber}, {"min", false, tNumber},
+		{"max", false, tNumber}, {"label", false, tString}, {"decimals", false, tNumber},
+		{"placement", false, tString}}
+	axesShape = []field{{"left", false, valueType{kind: kObject, shape: axisShape}},
+		{"right", false, valueType{kind: kObject, shape: axisShape}}}
 
 	// optionFields are the keys of vis.options in OPTION_ORDER (client boards/options.ts), all
 	// optional; optionKinds lists the keys each kind allows. Both equal

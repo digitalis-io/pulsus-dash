@@ -7,12 +7,16 @@
  * (`server/internal/spec/shape.go`, `validate.go`) are the same; both
  * suites compare them with `api/fixtures/board-spec/option-keys.json`.
  */
-import type { DataPanelSpec, DataVisKind, PanelAxes, PanelVisKind, VisOptions } from '../api/types';
+import type { DataPanelSpec, DataVisKind, PanelVisKind, VisOptions } from '../api/types';
 import type { Reducer } from '../data/frames';
 import type { GeomapOptions } from '../vis/geo/frame';
 import type { LocationOption } from '../vis/geo/locate';
 // A cycle with `spec.ts`, safe: neither module reads the other's bindings while it loads.
 import { optionValueValid } from './spec';
+import { keepAxes } from './axes';
+
+/** The axes a kind keeps (board spec v25, `boards/axes.ts`). */
+export { keepAxes };
 
 export type OptionKey = keyof VisOptions;
 export type Sort = 'valueDesc' | 'valueAsc' | 'label' | 'none';
@@ -391,19 +395,21 @@ export function keepOptions(kind: PanelVisKind, o: VisOptions | undefined): VisO
   return Object.keys(kept).length === 0 ? undefined : kept;
 }
 
-/** The stored axes a kind keeps (stub, #408). */
-export function keepAxes(_kind: PanelVisKind, axes: PanelAxes | undefined): PanelAxes | undefined {
-  return axes;
-}
-
 /**
  * `vis` with `kind`: thresholds and legend kept, options reduced to the keys the new kind allows
- * (`keepOptions`), and the `options` member omitted when none is left.
+ * (`keepOptions`), the axes to the ones it keeps (`keepAxes`, board spec v25), and the `options`
+ * and `axes` members omitted when none is left.
  */
 export function withKind(vis: DataPanelSpec['vis'], kind: DataVisKind): DataPanelSpec['vis'] {
-  const { options, ...rest } = vis;
+  const { options, axes, ...rest } = vis;
   const kept = keepOptions(kind, options);
-  return kept === undefined ? { ...rest, kind } : { ...rest, kind, options: kept };
+  const keptAxes = keepAxes(kind, axes);
+  return {
+    ...rest,
+    kind,
+    ...(kept === undefined ? {} : { options: kept }),
+    ...(keptAxes === undefined ? {} : { axes: keptAxes }),
+  };
 }
 
 /**
