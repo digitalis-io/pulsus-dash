@@ -223,3 +223,33 @@ fn the_front_lane_is_bright_and_the_others_thin_and_dim() {
         }
     }
 }
+
+#[test]
+fn the_moved_front_lane_occludes_the_others_and_moves_over_the_animation() {
+    // Four thick overlapping lines at C2; series 3 (white) moved to the front: lanes [1, 2, 3, 0].
+    for tier in [Tier::T1, Tier::T2] {
+        let mut l = list(Some(orbit(-30.0)), DepthMode::Test, true);
+        for i in &mut l.items {
+            if let MarkItem::Line { lanes, depth, .. } = i {
+                *lanes = Some(vec![1, 2, 3, 0]);
+                depth.front_move = (0, 3, 1.0);
+            }
+        }
+        assert_eq!(
+            hue(centre(&draw(tier, &l))),
+            "white",
+            "{tier:?}: the front series in front"
+        );
+        // At the start of the move every series is still where it was: red (series 0) in front.
+        for i in &mut l.items {
+            if let MarkItem::Line { depth, .. } = i {
+                depth.front_move = (0, 3, 0.0);
+            }
+        }
+        assert_eq!(
+            hue(centre(&draw(tier, &l))),
+            "red",
+            "{tier:?}: the old order at k = 0"
+        );
+    }
+}
