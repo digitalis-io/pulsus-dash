@@ -14,7 +14,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { StubApi } from '../api/StubApi';
 import { Providers } from '../app/providers';
 import type { RouterDeps } from '../app/router';
-import type { FrameData, TimeWindow, VisSpec } from '../engine/api';
+import type { FrameData, FrameSummary, TimeWindow, VisSpec } from '../engine/api';
 import { ChartEngineContext } from '../engine/index';
 import { createClock, type Clock } from '../state/clock';
 import { FollowGate, FollowGateContext } from '../state/followGate';
@@ -58,6 +58,9 @@ type Flag = ReturnType<typeof flag>;
 
 /** Bumped by the test: the chart renders again with a new spec object of the same fields. */
 const respec = flag();
+/** Set by the test: the run's held data is not fresh for the view (#304 stale spans). */
+const staleNow = flag();
+const NO_SPANS: readonly TimeWindow[] = [];
 
 function Chart({ title, loading }: { title: string; loading: Flag }) {
   const { window: w } = useTimeContext();
@@ -65,9 +68,14 @@ function Chart({ title, loading }: { title: string; loading: Flag }) {
   const fetching = useSyncExternalStore(loading.subscribe, loading.get);
   // Renders again when the test bumps it.
   useSyncExternalStore(respec.subscribe, respec.get);
+  const isStale = useSyncExternalStore(staleNow.subscribe, staleNow.get);
+  const stale = useMemo(
+    () => (isStale ? [{ fromMs: w.fromMs, toMs: w.toMs }] : NO_SPANS),
+    [isStale, w],
+  );
   // A new object on every render, as a panel's run makes it.
   const spec: VisSpec = { kind: 'line', title, unit: { kind: 'none' } };
-  return <ChartFrame spec={spec} data={data} fetching={fetching} />;
+  return <ChartFrame spec={spec} data={data} fetching={fetching} stale={stale} />;
 }
 
 interface Rendered {
@@ -132,7 +140,26 @@ const setData = (f: FakeFrame, from: number) =>
 beforeEach(() => {
   installResizeObserver();
   respec.set(false);
+  staleNow.set(false);
 });
+
+/** A drawn summary over the whole window, so stale spans have a plot to cover. */
+function drawn(f: FakeFrame, fromMs: number, toMs: number): void {
+  act(() => {
+    f.emit('a11y', {
+      kind: 'line',
+      seriesTotal: 1,
+      seriesShown: 1,
+      fromMs,
+      toMs,
+      plot: { x: 10, y: 8, width: 600, height: 200 },
+      valueAxis: null,
+      thresholdLabels: [],
+      eventLabels: [],
+    } as unknown as FrameSummary);
+  });
+}
+const hatches = (): number => document.querySelectorAll('[data-stale-span]').length;
 
 describe('board follow, ChartFrame', () => {
   it('board follow glides together', async () => {
@@ -195,5 +222,44 @@ describe('board follow, ChartFrame', () => {
       respec.set(true);
     });
     expect(specs()).toBe(n);
+  });
+
+  it('no hatch during a follow', async () => {
+    const la = flag();
+    const lb = flag();
+    const { a, b, refresh } = await renderBoard(fakeEngine(), la, lb);
+    drawn(a, T - HOUR, T);
+    drawn(b, T - HOUR, T);
+    expect(hatches()).toBe(0);
+    // A refresh: the held data is not fresh for the moved window while its answers load.
+    act(() => {
+      la.set(true);
+      lb.set(true);
+      staleNow.set(true);
+    });
+    refresh(10_000);
+    drawn(a, T - HOUR, T);
+    expect(hatches()).toBe(0);
+    // A's answer is in and waits for B's: still no hatch.
+    act(() => {
+      la.set(false);
+    });
+    expect(hatches()).toBe(0);
+    // B's load ends with no fresh data (a failed refresh): the stale data is hatched.
+    act(() => {
+      lb.set(false);
+    });
+    expect(hatches()).toBe(2);
+  });
+
+  it('hatch outside a follow', async () => {
+    const { router, a } = await renderBoard(fakeEngine(), flag(), flag());
+    drawn(a, T, T + HOUR);
+    // A new range (a morph, not a follow) over held data that is not fresh: hatched at once.
+    await act(() => router.navigate(`/t/demo/x?from=${iso(T)}&to=${iso(T + HOUR)}&refresh=off`));
+    act(() => {
+      staleNow.set(true);
+    });
+    expect(hatches()).toBeGreaterThanOrEqual(1);
   });
 });

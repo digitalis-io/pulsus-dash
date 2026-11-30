@@ -9,7 +9,7 @@
  * answer: each passes through windows between the old and the new one for most of the 350 ms
  * glide, in order, at the same width. F2: a chart under the pointer stays where it is while the
  * others glide (the hover is not dropped when its panel's answer comes in) and glides when the
- * pointer leaves.
+ * pointer leaves. Neither shows a stale hatch in any frame: a refresh over drawn answers holds them.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
@@ -67,10 +67,13 @@ async function startSampling(page: Page): Promise<void> {
     const tick = (): void => {
       if (!on) return;
       const row: Record<string, string | null> = {};
+      let hatched = 0;
       for (const host of document.querySelectorAll<HTMLElement>('[data-chart-frame]')) {
         const title = host.closest('[data-panel]')?.querySelector('h3')?.textContent ?? '';
         row[title] = host.dataset['view'] ?? null;
+        hatched += host.querySelectorAll('[data-stale-span]').length;
       }
+      row['__hatched'] = String(hatched);
       rows.push(row);
       requestAnimationFrame(tick);
     };
@@ -154,6 +157,9 @@ test.describe('e2e:board-refresh-follow (fake)', () => {
     // WebKit's headless software canvas draws few frames of a board in the 350 ms glide (as for
     // `e2e:chart-refresh`): at least one between the windows there.
     for (const t of TITLES) checkGlide(rows, t, browserName === 'webkit' ? 1 : 5);
+    // A refresh over drawn answers never hatches: no frame shows a stale span while it loads.
+    const hatchedFrames = rows.filter((r) => r['__hatched'] !== '0').length;
+    expect(hatchedFrames, 'frames with a stale hatch').toBe(0);
   });
 
   test('F2 a chart under the pointer waits for it to leave', async ({ page }) => {
