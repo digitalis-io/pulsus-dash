@@ -249,11 +249,10 @@ on the stored spec and on the editor's draft alike, so row 11 never fires on a b
 Map-sync's `legacyAuto` ([T24](../../designs/technical/T24-geo-schematic-and-widget-panels.md)
 T24-099, #237) brings rows 8 and 11 to panels saved from then on.
 
-**Pie stays pending.** `PENDING_KINDS` (`boards/options.ts`) is `{pie}`: such a panel is blocked
-before anything is sent, in both languages (`pre` = `kindUnavailable`), shows the message above,
-and keeps its saved spec. The editor lists Pie only as the disabled option of a panel that stores
-it; Open in Explore opens it on Auto. The geomap left the set in #234 Part 3
-([below](#map-panels-234-part-1)).
+**No kind is pending.** `PENDING_KINDS` (`boards/options.ts`) is empty since the pie left it in
+#175 ([pies](panels.md#pie-and-donut-175)); the geomap left it in #234 Part 3
+([below](#map-panels-234-part-1)). A kind added to the set again would be blocked before anything
+is sent (`pre` = `kindUnavailable`) and listed in the editor only as a disabled option.
 
 #### The panel body
 

@@ -47,10 +47,8 @@
   opacity: 0.45;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .button {
-    transition: none;
-  }
+:global(:where(:root[data-motion='reduced'])) .button {
+  transition: none;
 }
 
 /* The workspace's look toggle (owner decision 2026-11-30): the same corner as the 3D key. */

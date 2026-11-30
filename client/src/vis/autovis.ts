@@ -79,13 +79,14 @@ export const SHIPPED_VIS: ReadonlySet<VisKind> = new Set<VisKind>([
 ]);
 
 /**
- * Explore's set (#173 Part 3b, #170): the default set, the bar chart and the state timeline, so rows
- * 9 and 11 can fire there. A board's stored `auto` panel keeps the default set and never switches
- * (T22 §4.5, owner): the state timeline is chosen in the editor there.
+ * Explore's set (#173 Part 3b, #170, #175): the default set, the bar chart, the pie and the state
+ * timeline, so rows 9 and 11 can fire there. A board's stored `auto` panel keeps the default set and
+ * never switches (T22 §4.5, owner): these kinds are chosen in the editor there.
  */
 export const EXPLORE_VIS: ReadonlySet<VisKind> = new Set<VisKind>([
   ...SHIPPED_VIS,
   'barchart',
+  'pie',
   'stateTimeline',
 ]);
 
@@ -106,6 +107,10 @@ export function autoVis<K extends AutoKind = VisKind>(i: {
   readonly mappings?: readonly ValueMapping[];
   /** A multi-query panel's results, one per ref in display order (row 13). */
   readonly refs?: readonly ExploreResult[];
+  /** The panel option `parts: true` (row 11's pie, T22 §4.5). */
+  readonly parts?: boolean;
+  /** The planner's `partition` (row 11's pie). */
+  readonly partition?: boolean;
 }): AutoVis<K> {
   const pick = (vis: AutoKind, rule: AutoVis['rule']): AutoVis<K> => ({ vis: vis as K, rule });
   const r = i.result;
@@ -122,7 +127,12 @@ export function autoVis<K extends AutoKind = VisKind>(i: {
   if (available.has('stateTimeline') && stateLike(r, i.mappings ?? [])) {
     return pick('stateTimeline', 9);
   }
-  if (barchartRow(r, i.reducer === true) && available.has('barchart')) return pick('barchart', 11);
+  if (barchartRow(r, i.reducer === true)) {
+    // Row 11's pie (T22 §4.5): a whole (the option or the planner's partition) of 2–6 parts.
+    const whole = i.parts === true || i.partition === true;
+    if (whole && available.has('pie') && pieRow(r)) return pick('pie', 11);
+    if (available.has('barchart')) return pick('barchart', 11);
+  }
   if (available.has('table') && tableRow(r, i.refs ?? [])) return pick('table', 13);
   return pick('line', 14);
 }
@@ -175,6 +185,25 @@ function barchartRow(r: Exclude<ExploreResult, { kind: 'string' }>, reducer: boo
   if (keys < 2 || keys > ROW_11_MAX) return false;
   if (r.source === 'instant') return r.series.every((s) => s.timestamps.length <= 1);
   return reducer;
+}
+
+/** The most parts a pie draws (T22-009). */
+const PIE_MAX = 6;
+
+/**
+ * Row 11's pie (T22 §4.5): at most 6 series, each one's last finite value ≥ 0 (a range is reduced
+ * by `last` here; the panel's guard re-checks its own reducer), and a total above 0.
+ */
+function pieRow(r: Exclude<ExploreResult, { kind: 'string' }>): boolean {
+  if (r.kind !== 'series' || new Set(r.series.map((s) => s.key)).size > PIE_MAX) return false;
+  let total = 0;
+  for (const s of r.series) {
+    let v = NaN;
+    for (let k = s.values.length - 1; k >= 0 && !Number.isFinite(v); k--) v = s.values[k] ?? NaN;
+    if (!(v >= 0)) return false;
+    total += v;
+  }
+  return total > 0;
 }
 
 /** The URL's `vis` key: a vis kind, or `auto`. */

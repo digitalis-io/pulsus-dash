@@ -27,6 +27,7 @@ const VIS_VALUES: readonly string[] = [
   'heatmap',
   'stat',
   'barchart',
+  'pie',
   'stateTimeline',
 ];
 

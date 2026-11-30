@@ -93,6 +93,7 @@ import type { GeoScene } from './geo/scene';
 import { pageViewport, type ViewportWatch } from './viewport';
 import { patternTiles, type PatternTiles } from './patternTiles';
 import { StateKeys } from './stateInput';
+import { reducedMotion } from '../../theme/motion';
 
 export { MAX_SERIES };
 
@@ -136,10 +137,13 @@ function pageMedia(query: string): boolean {
   return typeof globalThis.matchMedia === 'function' && globalThis.matchMedia(query).matches;
 }
 
-/** Motion runs only where the page can say it is wanted (`matchMedia`) and it is not reduced. */
+/**
+ * Motion runs only where the page can say it is wanted (`matchMedia`) and it is not reduced: the
+ * Motion preference over the system setting (`theme/motion`, VL-016 as amended).
+ */
 function motionReduced(media: (q: string) => boolean, own: boolean): boolean {
   if (!own && typeof globalThis.matchMedia !== 'function') return true;
-  return media('(prefers-reduced-motion: reduce)');
+  return reducedMotion(media);
 }
 
 /** The geomap scene's dynamic entry (ADR-0027): imported on a frame's first `geomap` spec. */
@@ -503,15 +507,16 @@ class Canvas2DFrame implements ChartFrame {
       this.model !== null &&
       data.series !== prev.series;
     this.data = data;
-    // A stat of one tile counts its number on a refresh (a grid's tiles cut in).
+    // A stat's data, a grid's included: a refresh's lets its follow glide (the sparklines move with
+    // the window), with the board's other charts.
     const stat =
       this.spec?.kind === 'stat' &&
-      (data.kind === 'series' ||
-        data.kind === 'scalar' ||
-        (data.kind === 'stats' && data.tiles.length === 1));
+      (data.kind === 'series' || data.kind === 'scalar' || data.kind === 'stats');
+    // A stat of one tile counts its number on a refresh (a grid's tiles cut in).
+    const counts = stat && !(data.kind === 'stats' && data.tiles.length !== 1);
     // A refresh's data (the follow): no reveal and no layout change; the value axis eases.
     const follow = (data.kind === 'series' || stat) && this.ctl.followData();
-    this.statTween = stat && follow ? this.statMotion(data) : null;
+    this.statTween = counts && follow ? this.statMotion(data) : null;
     // A fixed range's refresh: the changed points crossfade under the easing axis.
     const changed =
       line && follow && this.ctl.followInPlace && !sameSeries(prev.series, data.series);
@@ -1024,7 +1029,9 @@ class Canvas2DFrame implements ChartFrame {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const colours = themeColours(this.theme);
     // A bar chart has no time axis: it draws without a window (ADR-0028).
-    const v = this.ctl.view ?? (isCategorical(this.spec) ? { lo: 0, hi: 0 } : null);
+    const v =
+      this.ctl.view ??
+      (isCategorical(this.spec) || this.spec?.kind === 'pie' ? { lo: 0, hi: 0 } : null);
     // The dim layer exists only while a line layer dims (ADR-0032).
     if (this.spec?.kind !== 'line') releaseScratch(this.dim);
     if (this.spec === null || this.data === null || v === null) {
@@ -1052,6 +1059,8 @@ class Canvas2DFrame implements ChartFrame {
       scratch: this.dim,
       reveal: this.revealNow(v),
       stat: this.statNow(),
+      // A pie's wedge patterns (T22-004), tiled once per name, ink and DPR.
+      pattern: (name) => this.tiles.get(ctx, name, colours.patternInk, this.dpr),
       plain: this.r.media('(forced-colors: active)'),
       gauge:
         this.spec.kind === 'bargauge' ? { scroll: this.gauge.offset, api: this.gaugeApi } : null,

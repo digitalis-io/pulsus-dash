@@ -231,6 +231,7 @@ carries it too:
 | `value_type` | the shape's type | — |
 | `rate_candidate`, `rate_applied` | the rewrite could apply, and did | the Rate applied chip; the `/s` unit |
 | `histogram` | the result is histogram buckets | auto-vis rule 5 (heatmap) and rule 6 |
+| `partition` | present and true only when the values are the parts of a whole (#175, T22 §4.5): a top-level `count by (L)` of anything, or a top-level `sum by (L) (rate(m[…]))` or `sum by (L) (increase(m[…]))` where `m` is a counter by its metadata (a `_total` suffix alone is not enough); L is exactly one label, `without` never counts; absent otherwise and for LogQL | auto-vis row 11 picks a pie for 2–6 parts of a whole |
 | `step_ms`, `rate_window_ms` | the step planned at; the window of an applied rewrite | — |
 
 ### Refusals

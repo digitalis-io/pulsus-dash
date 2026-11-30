@@ -33,7 +33,7 @@ export interface InspectOrigin {
  */
 export interface InspectTarget {
   readonly panelId: string | null;
-  readonly kind: 'barchart' | 'stat';
+  readonly kind: 'barchart' | 'stat' | 'pie';
   readonly title: string;
   readonly mark: Mark;
   readonly members: CategoryRow['members'];

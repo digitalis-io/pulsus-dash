@@ -31,6 +31,8 @@ func sameShape(a, b Shape) bool {
 	if len(a.Metrics) == 0 && len(b.Metrics) == 0 {
 		a.Metrics, b.Metrics = nil, nil
 	}
+	// The fixture records no partition (#175): TestPlannedPartition covers it.
+	a.Partition, b.Partition = nil, nil
 	return reflect.DeepEqual(a, b)
 }
 

@@ -44,6 +44,7 @@ import { useExploreParams } from '../../state/useExploreParams';
 import { useTimeContext } from '../../state/useTimeContext';
 import { autoVis, chooseVis, EXPLORE_VIS, type VisParam } from '../../vis/autovis';
 import { barchartModel } from '../../vis/barchart';
+import { piePlan } from '../../vis/pie';
 import { canIsolate, framePlan } from '../../vis/framePlan';
 import { panelUnits } from '../../vis/units';
 import styles from '../pages.module.css';
@@ -192,8 +193,10 @@ export function MetricsPage() {
             histogram: shown.planned.histogram,
             rateApplied: shown.planned.rateApplied,
             result: shown.result,
-            // Row 11 can fire here: Explore stores nothing (#173 Part 3b §4.4).
+            // Row 11 can fire here: Explore stores nothing (#173 Part 3b §4.4); a partition is a
+            // whole, so up to 6 parts are a pie (#175).
             available: EXPLORE_VIS,
+            partition: shown.planned.partition === true,
           }),
     [shown],
   );
@@ -209,8 +212,20 @@ export function MetricsPage() {
       units: panelUnits(undefined, vis, shown.planned.rateApplied),
     });
   }, [shown, vis, isolatedKey]);
+  // The pie's plan (#175): its guard may draw it as bars, with the notice.
+  const pie = useMemo(() => {
+    if (vis !== 'pie' || shown === null || shown.result.kind === 'string') return null;
+    return piePlan(shown.result, {
+      title: t('explore.result.title'),
+      unit: panelUnits(undefined, 'pie', shown.planned.rateApplied).value,
+      options: undefined,
+      thresholds: null,
+      legendFormat: null,
+    });
+  }, [vis, shown]);
   // The bar chart's model (#173 Part 3b §4.4): Explore has no options, thresholds or baseline.
   const model = useMemo(() => {
+    if (pie?.kind === 'bars') return pie.model;
     if (vis !== 'barchart' || shown === null || shown.result.kind === 'string') return null;
     return barchartModel(shown.result, {
       title: t('explore.result.title'),
@@ -218,7 +233,7 @@ export function MetricsPage() {
       options: undefined,
       thresholds: null,
     });
-  }, [vis, shown]);
+  }, [vis, shown, pie]);
   const rows = useMemo(
     () => (shown === null ? [] : sortRows(seriesRows(shown.result), sort)),
     [shown, sort],
@@ -290,6 +305,8 @@ export function MetricsPage() {
           vis={vis}
           plan={plan}
           model={model}
+          pie={pie?.kind === 'pie' ? pie.model : null}
+          notice={pie?.kind === 'bars' ? pie.notice : null}
           rows={rows}
           sort={sort}
           onSort={onSort}

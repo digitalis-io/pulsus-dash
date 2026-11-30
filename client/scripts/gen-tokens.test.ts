@@ -41,7 +41,11 @@ describe('tokens generate', () => {
     }
     expect(css).not.toContain('--radius-float');
     const reduced = /@media \(prefers-reduced-motion: reduce\) \{([^]*)\}\s*$/.exec(css)?.[1] ?? '';
+    expect(reduced).toContain(":root:not([data-motion='full']) {");
     expect(reduced).toContain('--motion-quick: 0ms;');
+    // The Motion preference (VL-016 as amended): Reduced zeroes the durations whatever the system.
+    const pref = /\n:root\[data-motion='reduced'\] \{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(pref).toContain('--motion-quick: 0ms;');
     expect(ts).toMatch(/"tracking": \{[^}]*"lg": -0\.011/);
     expect(ts).toMatch(/export const elevation = \{[^}]*"1": "inset 0 1px 0 var\(--highlight\)/);
     expect(rs).toContain('pub const LG: f32 = -0.011;');

@@ -72,13 +72,10 @@ import { windowZone } from './zones';
 const CLICK_SLOP_PX = 4;
 import type { ControllerDeps, Stage } from './controller/stage';
 import type { EngineFrame } from './wasm/frame';
+// Reduced motion (VL-016 as amended): the Motion preference over the system setting; the morph cuts.
+import { reducedMotion } from '../theme/motion';
 
 type Listener = (ev: never) => void;
-
-/** The page's reduced-motion preference (VL-016): the morph cuts. */
-function reducedMotion(): boolean {
-  return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
 
 export class ControlledFrame implements ChartFrame {
   private readonly controller: FrameController;

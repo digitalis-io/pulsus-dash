@@ -3,7 +3,8 @@
  * template literal with every `${…}` replaced by `1`, is classified as a CSS value by
  * `scripts/lib/tokenValue.ts`. `colour.<theme>.<state>` and any non-literal `colour.<theme>[…]` are
  * state-token uses. A comment that disables a `tokens/` rule is itself a finding: there are no
- * inline exceptions.
+ * inline exceptions. `motion-source` (T08-029): no string naming `prefers-reduced-motion` outside
+ * `src/theme/motion.ts`, the one source of truth for reduced motion.
  *
  * Scope: `state-token`, `colour-literal` and `computed-token-name` everywhere under `src/`;
  * `size-literal` and `duration-literal` in UI code (`src/{app,shell,kit,pages,theme}/`), because
@@ -13,6 +14,9 @@ import type { ESLint, Rule } from 'eslint';
 import type * as ESTree from 'estree';
 import {
   classifyValue,
+  MOTION_FILE,
+  MOTION_MESSAGE,
+  MOTION_SOURCE,
   STATE_NAMES,
   TOKEN_MESSAGES,
   type TokenRule,
@@ -104,6 +108,25 @@ const computedTokenName: Rule.RuleModule = {
   },
 };
 
+const motionSource: Rule.RuleModule = {
+  meta: { type: 'problem', docs: { description: MOTION_MESSAGE }, schema: [] },
+  create(context) {
+    if (relative(context) === MOTION_FILE) return {};
+    const check = (node: ESTree.Node, text: string): void => {
+      if (text.toLowerCase().includes(MOTION_SOURCE))
+        context.report({ node, message: MOTION_MESSAGE });
+    };
+    return {
+      Literal(node) {
+        if (typeof node.value === 'string') check(node, node.value);
+      },
+      TemplateLiteral(node) {
+        check(node, templateText(node));
+      },
+    };
+  },
+};
+
 const suppressedTokenRule: Rule.RuleModule = {
   meta: {
     type: 'problem',
@@ -131,6 +154,7 @@ const plugin = {
     'size-literal': valueRule('size-literal'),
     'duration-literal': valueRule('duration-literal'),
     'computed-token-name': computedTokenName,
+    'motion-source': motionSource,
     'suppressed-token-rule': suppressedTokenRule,
   },
 } satisfies ESLint.Plugin;

@@ -1,0 +1,21 @@
+{
+  "name": "pie-small",
+  "provenance": {
+    "synthetic": "pie-small (T22 §10.5 e2e:pie-table-view): {version=2.36…2.41} = 90, 6, 1.5, 1, 1, 0.5 at every sample of the 2026-01-01 00:00–01:00 window"
+  },
+  "match": {
+    "method": "POST",
+    "paths": [
+      "/api/v1/query_range"
+    ],
+    "query": "pie_small"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Pulsus-Query-Id": "fake-pie-small-1"
+    },
+    "body": {"status":"success","data":{"resultType":"matrix","result":[{"metric":{"version":"2.36"},"values":[[1767225600,"90"],[1767227400,"90"],[1767229200,"90"]]},{"metric":{"version":"2.37"},"values":[[1767225600,"6"],[1767227400,"6"],[1767229200,"6"]]},{"metric":{"version":"2.38"},"values":[[1767225600,"1.5"],[1767227400,"1.5"],[1767229200,"1.5"]]},{"metric":{"version":"2.39"},"values":[[1767225600,"1"],[1767227400,"1"],[1767229200,"1"]]},{"metric":{"version":"2.40"},"values":[[1767225600,"1"],[1767227400,"1"],[1767229200,"1"]]},{"metric":{"version":"2.41"},"values":[[1767225600,"0.5"],[1767227400,"0.5"],[1767229200,"0.5"]]}]}}
+  }
+}

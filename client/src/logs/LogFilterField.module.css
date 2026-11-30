@@ -98,12 +98,10 @@
   pointer-events: none;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .clear {
-    transition:
-      opacity var(--motion-fast) var(--motion-easing-out),
-      transform var(--motion-fast) var(--motion-easing-out);
-  }
+:global(:where(:root[data-motion='full'])) .clear {
+  transition:
+    opacity var(--motion-fast) var(--motion-easing-out),
+    transform var(--motion-fast) var(--motion-easing-out);
 }
 
 @media (forced-colors: active) {

@@ -31,7 +31,7 @@ pose; the toggle moves the view there at once.
 | click on a lane | — | — | selects its series: it moves to the front lane |
 
 The morph takes `motion.morph-3d` (300 ms) on `motion.easing-smooth`. Under
-`prefers-reduced-motion: reduce` there is no motion: the view changes in the next frame both ways
+[reduced motion](visual-design.md#reduced-motion-and-the-motion-preference) there is no motion: the view changes in the next frame both ways
 (VL-016). New data that arrives during a morph is held and applied when it ends (T27-012).
 
 On Canvas 2D (no GPU, `?engine=canvas2d`, or after a failure) the button is shown disabled with

@@ -49,6 +49,20 @@ const bar = (
   vis: options === undefined ? { kind: 'barchart' } : { kind: 'barchart', options },
 });
 
+const pie = (
+  id: string,
+  title: string,
+  text: string,
+  grid: PanelInput['grid'],
+  options?: Record<string, unknown>,
+): PanelInput => ({
+  id,
+  title,
+  text,
+  grid,
+  vis: options === undefined ? { kind: 'pie' } : { kind: 'pie', options },
+});
+
 const panel = (page: Page, title: string): Locator =>
   page
     .locator('[data-panel]')
@@ -617,6 +631,74 @@ test.describe('panels-categorical (fake)', () => {
     expect(csv.slice(1).filter((l) => l.split(',')[4] === 'no')).toHaveLength(250 - 39);
     const one = csv.slice(1).find((l) => l.startsWith('1,'));
     expect(one?.split(',')[1]).toBe('');
+  });
+
+  test('e2e:pie-guard', async ({ page, request }, info) => {
+    test.setTimeout(120_000);
+    uid = await createBoard(request, `pie guard ${info.project.name} ${crypto.randomUUID()}`, [
+      pie('p-1', 'Nine', 'pie_nine', [0, 0, 6, 10]),
+      pie('p-2', 'Negative', 'pie_negative', [6, 0, 6, 10]),
+    ]);
+    await page.goto(boardUrl(uid));
+    const nine = panel(page, 'Nine');
+    const neg = panel(page, 'Negative');
+    // T22-009: both pies are planned as bar charts, each with its notice.
+    await drawn(nine);
+    await drawn(neg);
+    expect(await names(nine)).toEqual([
+      '2.21',
+      '2.22',
+      '2.23',
+      '2.24',
+      '2.25',
+      '2.26',
+      '2.27',
+      '2.28',
+      '2.29',
+    ]);
+    await expect(nine.locator('[data-pie-notice]')).toHaveText('9 parts: shown as bars');
+    await expect(neg.locator('[data-pie-notice]')).toHaveText(
+      'Negative or missing parts: shown as bars',
+    );
+  });
+
+  test('e2e:pie-table-view', async ({ page, request }, info) => {
+    test.setTimeout(120_000);
+    uid = await createBoard(request, `pie table ${info.project.name} ${crypto.randomUUID()}`, [
+      // A short panel: a pie of about 40 px radius, where the four thin parts are under 6 px.
+      pie('p-1', 'Small', 'pie_small', [0, 0, 6, 4]),
+    ]);
+    await page.goto(boardUrl(uid));
+    const p = panel(page, 'Small');
+    await expect(p).toHaveAttribute('data-panel-vis', 'pie');
+    await expect(frameIn(p)).toHaveAttribute('data-frame-ready', 'true');
+    await listIn(p).focus();
+    await page.keyboard.press('Shift+T');
+    const grid = p.getByRole('grid', { name: 'Small' });
+    await expect(grid).toBeFocused();
+    await expect(grid.getByRole('columnheader', { name: 'shown as' })).toBeVisible();
+    // The fit follows the panel's settled size: wait for it rather than read a first layout.
+    await expect(p.locator('[data-row-key]').filter({ hasText: 'other (4)' })).toHaveCount(4);
+    const shownAs: Record<string, string> = {};
+    for (const r of await p.locator('[data-row-key]').all()) {
+      const cells = await r.locator('[role="gridcell"]').allTextContents();
+      shownAs[(cells[0] ?? '').trim()] = (cells.at(-1) ?? '').trim();
+    }
+    expect(shownAs).toEqual({
+      '2.36': '2.36',
+      '2.37': '2.37',
+      '2.38': 'other (4)',
+      '2.39': 'other (4)',
+      '2.40': 'other (4)',
+      '2.41': 'other (4)',
+    });
+    const download = page.waitForEvent('download');
+    await p.getByRole('button', { name: 'Export CSV' }).click();
+    const file = await (await download).path();
+    const csv = (await readFile(file, 'utf8')).trim().split(/\r?\n/);
+    expect(csv[0]).toBe('name,value,percent,state,drawn,shown as');
+    expect(csv).toHaveLength(7);
+    expect(csv.slice(1).filter((l) => l.endsWith(',other (4)'))).toHaveLength(4);
   });
 
   test('e2e:stat-bounds', async ({ page, request }, info) => {

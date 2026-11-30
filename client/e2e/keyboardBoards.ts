@@ -676,8 +676,8 @@ export function boardSteps(s: Script) {
         await press('Escape');
         await expect(editor.getByRole('button', { name: 'Run query' })).toBeFocused();
         await expect(editor).toBeVisible();
-        // Bar chart follows Stat (#173 Part 3b), State timeline follows it (#170), then Map (#234
-        // Part 3); Table (#414) and Bar gauge (#415) precede Logs.
+        // Bar chart follows Stat (#173 Part 3b), Pie (#175) and State timeline (#170) follow it, then
+        // Map (#234 Part 3); Table (#414) and Bar gauge (#415) precede Logs.
         const kinds = [
           'Auto',
           'Line',
@@ -685,6 +685,7 @@ export function boardSteps(s: Script) {
           'Heatmap',
           'Stat',
           'Bar chart',
+          'Pie',
           'State timeline',
           'Map',
           'Table',

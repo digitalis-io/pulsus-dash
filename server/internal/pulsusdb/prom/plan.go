@@ -59,7 +59,10 @@ type Planned struct {
 	Bytes                                 int    // len(Query)
 	ValueType                             ValueType
 	RateCandidate, RateApplied, Histogram bool
-	StepMs, RateWindowMs                  int64 // RateWindowMs is 0 unless RateApplied
+	// Partition: the values are the parts of a whole (T22 §4.5, #175): a top-level `count by
+	// (L)`, or `sum by (L) (rate|increase(m[…]))` of a counter m by its metric types.
+	Partition            bool
+	StepMs, RateWindowMs int64 // RateWindowMs is 0 unless RateApplied
 	// sub maps Expanded to the raw text, flt the filtered text to Expanded (nil: no filters, the
 	// identity) and rw the sent text to the filtered text.
 	sub, flt, rw []segment
@@ -74,6 +77,7 @@ type PlannedWire struct {
 	RateCandidate bool   `json:"rate_candidate"`
 	RateApplied   bool   `json:"rate_applied"`
 	Histogram     bool   `json:"histogram"`
+	Partition     bool   `json:"partition,omitempty"`
 	StepMs        int64  `json:"step_ms,omitempty"`
 	RateWindowMs  int64  `json:"rate_window_ms,omitempty"`
 }
@@ -82,7 +86,7 @@ type PlannedWire struct {
 func (p Planned) Wire() PlannedWire {
 	return PlannedWire{Query: p.Query, Expanded: p.Expanded, Bytes: p.Bytes, ValueType: string(p.ValueType),
 		RateCandidate: p.RateCandidate, RateApplied: p.RateApplied, Histogram: p.Histogram,
-		StepMs: p.StepMs, RateWindowMs: p.RateWindowMs}
+		Partition: p.Partition, StepMs: p.StepMs, RateWindowMs: p.RateWindowMs}
 }
 
 // ToSource maps a byte offset of the sent text to the raw text (plan #112 §4.2): none inside a
@@ -363,6 +367,12 @@ func isCounter(n string, t MetricTypes) bool {
 	return strings.HasSuffix(n, "_total") || KindOf(n, t) == MetricCounter
 }
 
+// isPartition: a count by one label, or a sum by one label of a rate or increase of a counter by
+// its metadata (a `_total` suffix alone is not enough; T22 §4.5).
+func isPartition(p *PartitionShape, t MetricTypes) bool {
+	return p != nil && (p.Count || KindOf(p.Metric, t) == MetricCounter)
+}
+
 func isHistogram(n string, t MetricTypes) bool {
 	if !strings.HasSuffix(n, "_bucket") {
 		return false
@@ -409,7 +419,8 @@ func (p *Prepared) Plan(stepMs int64, types MetricTypes) (Planned, *PlanError) {
 	}
 	shape := ShapeOf(filtered)
 	out := Planned{Query: filtered, Expanded: expanded, ValueType: shape.ValueType, StepMs: stepMs, sub: sub.segs, flt: flt,
-		rw: []segment{{sentFrom: 0, sentLen: len(filtered), rawFrom: 0, rawLen: len(filtered), kind: segCopy}}}
+		Partition: isPartition(shape.Partition, types),
+		rw:        []segment{{sentFrom: 0, sentLen: len(filtered), rawFrom: 0, rawLen: len(filtered), kind: segCopy}}}
 	rated := stepMs > 0 && p.in.Rate
 	wrap := func(prefix, suffix string, histogram bool) {
 		b := shape.Bare
