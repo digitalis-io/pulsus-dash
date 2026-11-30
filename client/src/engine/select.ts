@@ -39,15 +39,17 @@ export function chooseEngine(p: Probe): EngineChoice {
   if (flag === 'canvas2d' || p.failedThisSession) return { kind: 'canvas2d' };
   if (mode !== null && CANVAS_MODES.has(mode)) return { kind: 'canvas2d' };
   if (!p.offscreen || (!p.webgpu && !p.webgl2)) return { kind: 'canvas2d' };
-  if (mode === 'st' || !p.isolated || !p.waitAsync) {
-    return { kind: 'wasm', forceT2: false, mode: 'st' };
+  // `st-t2` (#69 Part 1): the single-thread engine on WebGL2, the ST T2 leg of the gates.
+  if (mode === 'st' || mode === 'st-t2' || !p.isolated || !p.waitAsync) {
+    return { kind: 'wasm', forceT2: mode === 'st-t2', mode: 'st' };
   }
   return { kind: 'wasm', forceT2: mode === 't2', mode: 'mt' };
 }
 
 /** The ST engine's reason, first match: `?mode=st`, not isolated, no `Atomics.waitAsync`. */
 export function stReason(p: Probe): StReason {
-  if (new URLSearchParams(p.search).get('mode') === 'st') return 'forced';
+  const mode = new URLSearchParams(p.search).get('mode');
+  if (mode === 'st' || mode === 'st-t2') return 'forced';
   if (!p.isolated) return 'isolation';
   return 'waitAsync';
 }
@@ -67,4 +69,14 @@ export function probe(failedThisSession: boolean): Probe {
     waitAsync: typeof (Atomics as { waitAsync?: unknown }).waitAsync === 'function',
     failedThisSession,
   };
+}
+
+/**
+ * The page's engine flag forces Canvas 2D (#69 Part 1 §3.5 `gpuUsable`): the URL's `?engine=`, else
+ * the build's `VITE_ENGINE`, is `canvas2d`.
+ */
+export function engineFlagCanvas2d(): boolean {
+  const search = typeof location === 'undefined' ? '' : location.search;
+  const flag = new URLSearchParams(search).get('engine') ?? import.meta.env.VITE_ENGINE;
+  return flag === 'canvas2d';
 }

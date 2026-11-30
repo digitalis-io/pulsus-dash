@@ -3,6 +3,8 @@
  * (`virtual:dash-engine`) with the rayon pool, on the shared logic of `renderCore.ts`; plan #68 D2
  * adds the decode service and the chunk table exports.
  */
+// The test build's hook first (#69 Part 1): it wraps getContext before the engine makes any.
+import './testHooks.worker';
 import init, {
   engine_chunk_release,
   engine_chunk_stats,
@@ -28,6 +30,15 @@ import init, {
   frame_set_spec,
   frame_set_chunk_ref,
   frame_set_theme,
+  frame_set_marks,
+  frame_set_zone,
+  frame_comparison_begin,
+  frame_comparison_layer,
+  frame_comparison_end,
+  engine_text_atlas,
+  engine_text_face,
+  engine_text_face_failed,
+  engine_text_wants,
   pool_start,
 } from 'virtual:dash-engine';
 import { runRender, type ProbeExports } from './renderCore';
@@ -51,6 +62,15 @@ runRender({
   frame_set_selection,
   frame_set_spec,
   frame_set_theme,
+  frame_set_marks,
+  frame_set_zone,
+  frame_comparison_begin,
+  frame_comparison_layer,
+  frame_comparison_end,
+  engine_text_atlas,
+  engine_text_face,
+  engine_text_face_failed,
+  engine_text_wants,
   pool_start,
   engine_decode_begin,
   engine_decode_chunk,

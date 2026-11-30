@@ -54,6 +54,7 @@
   --ramp-8: #B1D3F7;
   --ramp-9: #D8EAFE;
   --reduced: #B4BCC8;
+  --region: #4D9BFF1A;
   --row-hover: #FFFFFF0D;
   --row-selected: #4F6A94;
   --segment-thumb: #353A43;
@@ -150,6 +151,7 @@
   --ramp-8: #365371;
   --ramp-9: #313F4D;
   --reduced: #4B5361;
+  --region: #185FCC14;
   --row-hover: #1C22330D;
   --row-selected: #5274AD;
   --segment-thumb: #FFFFFF;
@@ -228,6 +230,7 @@
   --motion-fast: 150ms;
   --motion-float-open: 200ms;
   --motion-hover: 120ms;
+  --motion-morph-3d: 300ms;
   --motion-pop-close: 120ms;
   --motion-pop-open: 180ms;
   --motion-quick: 100ms;
@@ -244,7 +247,9 @@
   --opacity-chip: 0.12;
   --opacity-dimmed: 0.35;
   --opacity-icon: 0.85;
+  --opacity-plane: 0.22;
   --opacity-tag: 0.18;
+  --opacity-threshold-area: 0.12;
   --radius: 6px;
   --radius-lg: 10px;
   --radius-md: 8px;
@@ -332,6 +337,7 @@
     --motion-fast: 0ms;
     --motion-float-open: 0ms;
     --motion-hover: 0ms;
+    --motion-morph-3d: 0ms;
     --motion-pop-close: 0ms;
     --motion-pop-open: 0ms;
     --motion-quick: 0ms;

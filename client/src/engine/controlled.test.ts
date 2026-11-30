@@ -34,6 +34,12 @@ const K = Math.exp(-0.2);
 
 /** An engine frame that records its calls; the test sets what is on screen (`show`). */
 class FakeInner implements EngineFrame {
+  setView3d(): void {
+    // The 3D view is the view controller's (#69 Part 1).
+  }
+  setZone(): void {
+    // UTC frames: no zone table (#69 Part 1).
+  }
   readonly cameras: CameraState[] = [];
   readonly calls: string[] = [];
   /** Plan #68 C2b: the overlays and clicks sent, and the order of every record-writing call. */

@@ -32,6 +32,7 @@ fn t2_has_no_compute_resources() {
         selection: Default::default(),
         fit: None,
         fade: None,
+        view: Default::default(),
     };
     let l = build(&v).0;
     for tier in [Tier::T2, Tier::T1] {

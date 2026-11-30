@@ -401,6 +401,8 @@ export function layerRows(
       v: [...x.values],
     })),
     events: c.events.map((e) => e.atMs),
+    // #69 Part 1: what the engine's event labels need (the client posts them as `marks`).
+    marks: c.events.map((e) => ({ id: e.id, atMs: e.atMs, kind: e.kind, title: e.title })),
     window: win,
     frames: c.sizes.map(([w, h, dpr]) => frameOf(s, c, win, w, h, dpr)),
   }));

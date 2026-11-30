@@ -18,6 +18,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { useApi } from '../app/providers';
+import type { RunAt } from '../vis/useComparisonLayers';
 import { useRangeStore } from '../data/useRangeStore';
 import { chunkable, planRangeView } from '../boards/rangeView';
 import { StoreBypass, type Assembled } from '../data/rangeStore';
@@ -57,6 +58,10 @@ export interface ExploreRun {
   readonly fetching: boolean;
   /** Aborts the key's request in flight, its first fetch included, then fetches again. */
   rerun(): void;
+  /** #69 Part 1 §4.5: the range query at another window (the 3D comparison layers). */
+  readonly runAt?: RunAt;
+  /** The identity and scope `runAt` answers for (the run key, the epoch, the store scope). */
+  readonly runScope?: string;
 }
 
 export interface RunInputs {
@@ -334,8 +339,43 @@ export function useExploreRun(a: RunInput): ExploreRun {
   }, [leased, enabled, isFetching, refetch]);
   const error = query.isError && !isAbort(query.error) ? query.error : null;
 
+  // #69 Part 1 §4.5: the same range request at a shifted window, through the page's scheduler.
+  const runShifted = useCallback<RunAt>(
+    async (w, signal) => {
+      const r = await store.scheduler.exec(signal, (sig, priority) =>
+        api.queryRange(
+          tenant,
+          {
+            query: q,
+            fromMs: w.fromMs,
+            toMs: w.toMs,
+            widthPx: a.widthPx ?? 0,
+            rate,
+            stepMs: stepMs ?? 0,
+            priority,
+            ...(filters.length === 0 ? {} : { filters }),
+          },
+          sig,
+        ),
+      );
+      const result = fromRange(r);
+      return result.kind === 'series' ? result.series : [];
+    },
+    [stepMs, store, api, tenant, q, rate, filters, a.widthPx],
+  );
+  const runAt: RunAt | undefined = kind !== 'range' || stepMs === null ? undefined : runShifted;
+  const runScope = useMemo(() => JSON.stringify([...key, epoch, scope]), [key, epoch, scope]);
+
   return useMemo(
-    () => ({ kind, refusal, shown, error, fetching: query.isFetching, rerun }),
-    [kind, refusal, shown, error, query.isFetching, rerun],
+    () => ({
+      kind,
+      refusal,
+      shown,
+      error,
+      fetching: query.isFetching,
+      rerun,
+      ...(runAt === undefined ? {} : { runAt, runScope }),
+    }),
+    [kind, refusal, shown, error, query.isFetching, rerun, runAt, runScope],
   );
 }
