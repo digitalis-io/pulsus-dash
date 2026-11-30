@@ -754,7 +754,8 @@ test.describe('Clock widget', () => {
     }, info) => {
       test.setTimeout(120_000);
       if (reduced) await page.emulateMedia({ reducedMotion: 'reduce' });
-      await page.clock.install({ time: CLOCK_NOW });
+      // The page loads on a running clock 30 s early, then pauses at 12:34:56Z; runFor moves it.
+      await page.clock.install({ time: new Date(CLOCK_NOW.getTime() - 30_000) });
       const uid = await createClockBoard(
         request,
         unique('clock', info.project.name),
@@ -763,6 +764,8 @@ test.describe('Clock widget', () => {
       try {
         await page.goto(`/t/demo/board/${uid}?${BOARD_TIME}`);
         const body = page.locator('[data-panel="p-1"] [data-clock-body]');
+        await expect(body).toBeVisible();
+        await page.clock.pauseAt(CLOCK_NOW);
         await expect(body).toHaveRole('region');
         await expect(body).toHaveAccessibleName('Clocks');
         const countdown = body.locator('[data-clock-countdown]');
@@ -790,7 +793,7 @@ test.describe('Clock widget', () => {
 
   test('e2e:widget-a11y (Clock)', async ({ page, request }, info) => {
     test.setTimeout(120_000);
-    await page.clock.install({ time: CLOCK_NOW });
+    await page.clock.install({ time: new Date(CLOCK_NOW.getTime() - 30_000) });
     const uid = await createClockBoard(
       request,
       unique('clock-a11y', info.project.name),
@@ -798,6 +801,7 @@ test.describe('Clock widget', () => {
     );
     try {
       await page.goto(`/t/demo/board/${uid}?${BOARD_TIME}`);
+      // The clock runs from 12:34:26Z: the rows read 21:34 and 07:34 for the next 30 s.
       const body = page.locator('[data-panel="p-1"] [data-clock-body]');
       await expect(
         body.getByRole('group', { name: 'Tokyo, 21:34, Thu 26 Nov, night, UTC+09:00' }),
