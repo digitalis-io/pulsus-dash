@@ -855,7 +855,7 @@ export interface components {
         };
         Vis: {
             /** @enum {string} */
-            kind: "auto" | "line" | "bars" | "heatmap" | "stat" | "logs" | "barchart" | "pie" | "text" | "clock" | "boardList" | "geomap";
+            kind: "auto" | "line" | "bars" | "heatmap" | "stat" | "logs" | "barchart" | "pie" | "text" | "clock" | "boardList" | "geomap" | "stateTimeline" | "table" | "bargauge";
             thresholds?: components["schemas"]["Thresholds"];
             legend?: components["schemas"]["Legend"];
             unit?: components["schemas"]["PanelUnit"];
@@ -872,8 +872,7 @@ export interface components {
             /** @enum {string} */
             baselineOffset?: "1h" | "1d" | "7d" | "28d";
             categoryBy?: string;
-            /** @enum {string} */
-            sort?: "valueDesc" | "valueAsc" | "label" | "none" | "default" | "incidents";
+            sort?: ("valueDesc" | "valueAsc" | "label" | "none" | "default" | "incidents" | "worst") | components["schemas"]["TableSortKey"][];
             /** @enum {string} */
             orientation?: "auto" | "horizontal" | "vertical";
             valueLabels?: boolean;
@@ -883,7 +882,7 @@ export interface components {
             max?: number;
             donut?: boolean;
             /** @enum {string} */
-            labels?: "percent" | "value" | "name" | "none" | "auto";
+            labels?: "percent" | "value" | "name" | "none" | "auto" | "columns";
             parts?: boolean;
             /** @enum {string} */
             layout?: "single" | "grid";
@@ -894,7 +893,7 @@ export interface components {
             /** @enum {string} */
             graphMode?: "sparkline" | "none";
             /** @enum {string} */
-            mode?: "markdown" | "code" | "starred" | "recent" | "search" | "tag";
+            mode?: "markdown" | "code" | "starred" | "recent" | "search" | "tag" | "basic" | "gradient" | "lcd";
             content?: string;
             /** @enum {string} */
             language?: "plaintext" | "json" | "yaml" | "sql" | "promql" | "logql" | "go" | "shell";
@@ -929,6 +928,87 @@ export interface components {
             prettify?: boolean;
             /** @enum {string} */
             dedupe?: "off" | "exact" | "numbers" | "signature";
+            mappings?: components["schemas"]["ValueMapping"][];
+            /** @enum {string} */
+            showValues?: "auto" | "always" | "never";
+            /** Format: double */
+            rowHeight?: number;
+            perPage?: number;
+            /** @enum {string} */
+            rows?: "series" | "time";
+            reducers?: ("last" | "first" | "mean" | "min" | "max" | "sum" | "count")[];
+            joinBy?: string[];
+            columns?: components["schemas"]["TableColumn"][];
+            filters?: components["schemas"]["TableFilter"][];
+            /** @enum {string} */
+            footerScope?: "filtered" | "all";
+            frozen?: number;
+            track?: boolean;
+        };
+        TableSortKey: {
+            field: string;
+            /** @enum {string} */
+            dir: "asc" | "desc";
+        };
+        TableColumn: {
+            field: string;
+            width?: number;
+            hidden?: boolean;
+            cell?: components["schemas"]["TableCell"];
+            /** @enum {string} */
+            align?: "auto" | "left" | "right" | "center";
+            wrap?: boolean;
+            /** @enum {string} */
+            footer?: "sum" | "mean" | "min" | "max" | "count" | "p95" | "last";
+        };
+        TableCell: {
+            /** @enum {string} */
+            type: "auto" | "colorText" | "colorBackground" | "gauge" | "sparkline" | "json" | "tags" | "markdown" | "image" | "link" | "action" | "entity" | "state" | "heatmap" | "delta" | "pivots";
+            /** @enum {string} */
+            mode?: "basic" | "gradient" | "lcd";
+            row?: boolean;
+            url?: string;
+            label?: string;
+            /** @enum {string} */
+            pivot?: "explore" | "logs" | "traces" | "profiles" | "entity" | "labelFilter";
+        };
+        TableFilter: {
+            field: string;
+            /** @enum {string} */
+            op: "contains" | "regex" | "cmp" | "between" | "expr";
+            text?: string;
+            pattern?: string;
+            /** @enum {string} */
+            cmp?: ">" | ">=" | "<" | "<=" | "=" | "!=";
+            /** Format: double */
+            value?: number;
+            /** Format: double */
+            from?: number;
+            /** Format: double */
+            to?: number;
+            expr?: string;
+        };
+        ValueMapping: {
+            match: components["schemas"]["ValueMatch"];
+            text: string;
+            colour: components["schemas"]["MappedColour"];
+        };
+        ValueMatch: {
+            /** @enum {string} */
+            kind: "value" | "range" | "nan";
+            /** Format: double */
+            value?: number;
+            /** Format: double */
+            from?: number;
+            /** Format: double */
+            to?: number;
+        };
+        MappedColour: {
+            /** @enum {string} */
+            role: "state" | "series";
+            /** @enum {string} */
+            state?: "ok" | "watch" | "degraded" | "failing" | "unknown";
+            index?: number;
         };
         GeoLocation: {
             /** @enum {string} */

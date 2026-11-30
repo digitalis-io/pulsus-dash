@@ -53,16 +53,16 @@ func firstField(t *testing.T, b []byte) string {
 	return p + " " + k
 }
 
-// newFixture is this release's fixture of its newest spec version (v17, the log-dedupe version,
-// #372), whose first panel has the newest key, a Logs panel's dedupe; oldRefusal is the previous
-// release's first field error for it (a v16 binary knows no dedupe, T05 §7.1).
+// newFixture is this release's fixture of its newest spec version (v19, the table version, #414),
+// whose first panel is of the newest kind, table; oldRefusal is the previous release's first field
+// error for it (an older binary knows no table kind, T05 §7.1).
 const (
-	newFixture = "v17-log-dedupe.json"
-	oldRefusal = "/panels/0/vis/options/dedupe board.json.unknownKey"
+	newFixture = "v19-table.json"
+	oldRefusal = "/panels/0/vis/kind board.vis.kind.invalid"
 )
 
-// withNewestKind is spec with a panel of the newest version's shape (a Logs panel saved with
-// dedupe) added below its top-level panels.
+// withNewestKind is spec with a panel of the newest version's kind (a table) added below its
+// top-level panels.
 func withNewestKind(t *testing.T, raw []byte) []byte {
 	t.Helper()
 	var s map[string]any
@@ -77,10 +77,10 @@ func withNewestKind(t *testing.T, raw []byte) []byte {
 		h, _ := g["h"].(float64)
 		bottom = max(bottom, y+h)
 	}
-	s["panels"] = append(panels, map[string]any{"id": "logs-newest", "title": "Deduplicated",
-		"grid":  map[string]any{"x": 0, "y": bottom, "w": 6, "h": 8},
-		"query": map[string]any{"lang": "logql", "text": `{app="checkout"}`},
-		"vis":   map[string]any{"kind": "logs", "options": map[string]any{"dedupe": "numbers"}}})
+	s["panels"] = append(panels, map[string]any{"id": "table-newest", "title": "Hosts",
+		"grid":  map[string]any{"x": 0, "y": bottom, "w": 4, "h": 4},
+		"query": map[string]any{"lang": "promql", "text": "up"},
+		"vis":   map[string]any{"kind": "table"}})
 	b, err := json.Marshal(s)
 	if err != nil {
 		t.Fatal(err)
@@ -197,7 +197,7 @@ func TestBoardSpecOldBinary(t *testing.T) {
 				t.Errorf("N get V = %d %s, want schema_version %d and V's canonical spec", code, b, spec.BoardSchemaVersion)
 			}
 			if code, _, b := do(t, n, "PUT", boardsURL+"/"+vUID, []byte(`{"spec":`+string(withNewestKind(t, canonV))+`}`), "If-Match", `"1"`); code != 200 {
-				t.Errorf("N save V with a log-dedupe panel = %d %s, want 200", code, b)
+				t.Errorf("N save V with a table = %d %s, want 200", code, b)
 			}
 			if code, _, b := doAt(t, old, "GET", boardsURL+"/"+vUID, nil); code != 503 || errMsg(t, b) != tooNew {
 				t.Errorf("old get V = %d %s, want 503 %s", code, b, tooNew)

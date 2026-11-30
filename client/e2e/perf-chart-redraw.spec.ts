@@ -172,3 +172,63 @@ test('bench:frame-interim-categories (report only)', async ({ page }, info) => {
     description: `p50 ${result.p50.toFixed(2)} ms, p95 ${result.p95.toFixed(2)} ms (${String(result.samples)} samples)`,
   });
 });
+
+test('bench:frame-interim-time-kinds (report only)', async ({ page }, info) => {
+  // `state-timeline-cap` alone (#170, T21 §10): 500 series × 1 440 steps, 3 states. 30 Alt+wheel
+  // zoom steps at the plot's centre, then 20 drags of 100 px; the layer redraws are reported.
+  test.setTimeout(120_000);
+  const url = `/t/demo/dev/states?from=${encodeURIComponent('2026-11-19T12:00:00.000Z')}&to=${encodeURIComponent('2026-11-19T13:00:00.000Z')}&refresh=off&bench=states`;
+  await page.goto(url);
+  await waitReady(page, url);
+  const f = page.locator('[data-chart-frame][data-frame-ready="true"]');
+  await expect(f).toHaveCount(1);
+  await page.evaluate(() => {
+    window.__chartDraws = [];
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) {
+        const detail = (e as PerformanceMeasure).detail as { kind?: string } | null;
+        if (e.name === 'chart-draw' && detail?.kind === 'stateTimeline') {
+          window.__chartDraws.push(e.duration);
+        }
+      }
+    }).observe({ type: 'measure' });
+  });
+  const box = await f.boundingBox();
+  const [px = 0, py = 0, pw = 0, ph = 0] = ((await f.getAttribute('data-plot')) ?? '')
+    .split(',')
+    .map(Number);
+  if (box === null) throw new Error('no frame box');
+  const cx = box.x + px + pw / 2;
+  const cy = box.y + py + ph / 2;
+  await page.mouse.move(cx, cy);
+  await page.keyboard.down('Alt');
+  for (let i = 0; i < 30; i++) {
+    await page.mouse.wheel(0, i < 15 ? -100 : 100);
+    await page.waitForTimeout(16);
+  }
+  await page.keyboard.up('Alt');
+  for (let i = 0; i < 20; i++) {
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.move(cx + (i % 2 === 0 ? 100 : -100), cy, { steps: 5 });
+    await page.mouse.up();
+  }
+  await expect.poll(() => page.evaluate(() => window.__chartDraws.length)).toBeGreaterThan(10);
+  const times = await page.evaluate(() => window.__chartDraws);
+  const sorted = [...times].sort((a, b) => a - b);
+  const result = {
+    samples: times.length,
+    p50: percentile(sorted, 50),
+    p95: percentile(sorted, 95),
+    unit: 'ms',
+  };
+  mkdirSync('test-results', { recursive: true });
+  writeFileSync(
+    'test-results/bench-interim-time-kinds.json',
+    `${JSON.stringify(result, null, 2)}\n`,
+  );
+  info.annotations.push({
+    type: 'bench:frame-interim-time-kinds',
+    description: `p50 ${result.p50.toFixed(2)} ms, p95 ${result.p95.toFixed(2)} ms (${String(result.samples)} samples)`,
+  });
+});

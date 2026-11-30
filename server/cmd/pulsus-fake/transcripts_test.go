@@ -60,6 +60,8 @@ func TestE2ETranscripts(t *testing.T) {
 		"refresh-follow-fast", "refresh-follow-mid", "refresh-follow-slow",
 		"runtimeinfo",
 		"scalar", "slow-final-chromium", "slow-final-firefox", "slow-final-webkit", "slow",
+		// The table panel's join fixture (#414 e2e:table-panel): A and B.
+		"table-cpu", "table-mem",
 		"too-broad", "truncated",
 		// The panel units set (#290 §5 E1–E2).
 		"units-rx-bytes", "units-uptime",
