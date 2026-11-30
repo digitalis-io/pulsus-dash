@@ -23,7 +23,7 @@ import { recordingContext, type RecordingContext } from './recordingContext';
 export interface Harness {
   readonly canvas: HTMLCanvasElement;
   readonly frame: ReturnType<EngineClass['createFrame']>;
-  /** Runs every queued frame callback. */
+  /** Runs every queued frame callback, then every timer due now. */
   flush(): void;
   queued(): number;
   /** The layer canvas's context (marks), and the visible canvas's (blit and overlay). */
@@ -151,6 +151,13 @@ export function harness(
         queue.clear();
         for (const cb of cbs) cb();
       }
+      // The tasks the frames queued for now (a 0 ms timer: the landed summary, ADR-0054) run
+      // after them, as the browser runs them after the frame.
+      for (const [k, t] of [...timerQueue]) {
+        if (t.due > clock || !timerQueue.has(k)) continue;
+        timerQueue.delete(k);
+        t.cb();
+      }
     },
     queued: () => queue.size,
     layer: () => ctxOf(layers[0]),
@@ -213,6 +220,20 @@ export function seriesFrame(
 export const seriesData = (...s: SeriesFrame[]): FrameData => ({ kind: 'series', series: s });
 
 export const LINE_NONE: VisSpec = { kind: 'line', title: 'T', unit: { kind: 'none' } };
+
+/**
+ * What the frame shows now: a refresh follow's motion frame (`drawn.glide`, ADR-0054) when the last
+ * frame drawn was one, else the last `a11y` summary.
+ */
+export function shownNow(e: {
+  readonly a11y: readonly FrameSummary[];
+  readonly drawn: readonly DrawnEvent[];
+}): { fromMs: number; toMs: number; valueAxis: FrameSummary['valueAxis'] } {
+  const g = e.drawn.at(-1)?.glide;
+  if (g !== undefined) return g;
+  const s = e.a11y.at(-1);
+  return { fromMs: s?.fromMs ?? NaN, toMs: s?.toMs ?? NaN, valueAxis: s?.valueAxis ?? null };
+}
 
 /** Pointer and mouse events at canvas-relative CSS px (jsdom's bounding box is at 0, 0). */
 export function pointer(

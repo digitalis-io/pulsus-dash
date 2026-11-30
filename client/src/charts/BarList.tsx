@@ -9,7 +9,7 @@
  * (T25-007).
  */
 import { forwardRef } from 'react';
-import type { BarchartSpec, FrameData } from '../engine/api';
+import type { BarchartSpec, BargaugeSpec, FrameData } from '../engine/api';
 import { formatValue } from '../i18n/format';
 import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
@@ -20,7 +20,8 @@ const COUNT = new Intl.NumberFormat('en-GB');
 
 export interface BarListProps {
   id: string;
-  spec: BarchartSpec;
+  /** A bar chart's, or a bar gauge's (ADR-0047: the same listbox, one option per row). */
+  spec: BarchartSpec | BargaugeSpec;
   data: Extract<FrameData, { kind: 'categories' }>;
   /** The draw index of a keyboard `mark`; null otherwise. */
   active: number | null;
@@ -42,7 +43,7 @@ export const BarList = forwardRef<HTMLDivElement, BarListProps>(function BarList
         role="listbox"
         tabIndex={0}
         aria-multiselectable="true"
-        aria-label={t('chart.bar.label', {
+        aria-label={t(spec.kind === 'bargauge' ? 'chart.gauge.rows' : 'chart.bar.label', {
           title: spec.title,
           count: COUNT.format(data.categories.length),
         })}

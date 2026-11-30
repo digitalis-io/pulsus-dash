@@ -101,7 +101,7 @@ function outcome(r: RangeResult, facts: { rateApplied?: boolean } = {}) {
 }
 
 describe('panelView', () => {
-  it('a stat carries its graph mode none to the spec (#297); absent stays absent', () => {
+  it('a stat carries its graph mode none to the spec (#297); absent is a sparkline (#174)', () => {
     const run = { ...BASE, outcome: outcome(R_A) };
     const none = panelView(run, { kind: 'stat', options: { graphMode: 'none' } }, 'T');
     expect(none).toMatchObject({ kind: 'frame', vis: 'stat', spec: { graphMode: 'none' } });
@@ -111,7 +111,7 @@ describe('panelView', () => {
     ] as const) {
       const v = panelView(run, vis, 'T');
       if (v.kind !== 'frame') throw new Error('not a frame');
-      expect(v.spec).not.toHaveProperty('graphMode');
+      expect(v.spec).toMatchObject({ graphMode: 'sparkline' });
     }
   });
 
@@ -530,6 +530,31 @@ describe('unit:panel-view-category', () => {
     });
     expect(panelView(frameRun({ logKind: 'series', result: fromRange(SER) }), geo, 'M')).toEqual({
       kind: 'geomap',
+    });
+  });
+
+  it('a saved bar gauge is a bargauge view on its own model (#415)', () => {
+    const r = rangeByVersion();
+    const v = panelView(
+      { ...BASE, outcome: catOutcome(r) },
+      { kind: 'bargauge', options: { mode: 'lcd', sort: 'label' } },
+      'T',
+    );
+    expect(v).toMatchObject({ kind: 'bargauge', lang: 'promql' });
+    if (v.kind !== 'bargauge') return;
+    expect(v.model.spec).toMatchObject({ kind: 'bargauge', mode: 'lcd', title: 'T' });
+    expect(v.model.all.map((x) => x.name)).toEqual(['2.29', '2.30', '2.31', '2.32', '2.33']);
+    // The same inputs reuse the model (a remount, full screen, the preview).
+    const again = panelView(
+      { ...BASE, outcome: catOutcome(r) },
+      { kind: 'bargauge', options: { mode: 'lcd', sort: 'label' } },
+      'T',
+    );
+    expect(again.kind === 'bargauge' && again.model).toBe(v.model);
+    const series = streamRun(PAGER, st({ phase: 'series', series: SER }));
+    expect(panelView(series, { kind: 'bargauge' }, 'S')).toMatchObject({
+      kind: 'bargauge',
+      lang: 'logql',
     });
   });
 

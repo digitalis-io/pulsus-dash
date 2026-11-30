@@ -14,6 +14,8 @@ import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { createBoard, deleteBoard, type PanelInput } from './boardApi.ts';
 import { fakeRequests, sec } from './fake.ts';
 import { plotOf, type Plot } from './helpers.ts';
+import { STAT_HEAD } from '../src/engine/canvas2d/layout.ts';
+import { size } from '../src/styles/tokens.ts';
 
 const FROM = Date.UTC(2026, 0, 1);
 const TO = FROM + 3_600_000;
@@ -53,6 +55,20 @@ const panel = (page: Page, title: string): Locator =>
     .filter({ has: page.getByRole('heading', { level: 3, name: title, exact: true }) });
 
 const frameIn = (p: Locator): Locator => p.locator('[data-chart-frame]').first();
+
+const stat = (
+  id: string,
+  title: string,
+  text: string,
+  grid: PanelInput['grid'],
+  vis: Record<string, unknown> = {},
+): PanelInput => ({ id, title, text, grid, vis: { kind: 'stat', ...vis } });
+
+/** The panel is a drawn stat. */
+async function statDrawn(p: Locator): Promise<void> {
+  await expect(p).toHaveAttribute('data-panel-vis', 'stat');
+  await expect(frameIn(p)).toHaveAttribute('data-frame-ready', 'true');
+}
 const listIn = (p: Locator): Locator => p.getByRole('listbox');
 
 /** The panel is a drawn bar chart. */
@@ -601,5 +617,119 @@ test.describe('panels-categorical (fake)', () => {
     expect(csv.slice(1).filter((l) => l.split(',')[4] === 'no')).toHaveLength(250 - 39);
     const one = csv.slice(1).find((l) => l.startsWith('1,'));
     expect(one?.split(',')[1]).toBe('');
+  });
+
+  test('e2e:stat-bounds', async ({ page, request }, info) => {
+    test.setTimeout(120_000);
+    // Shaped like the import of a stat with min and max (T22 §4.5): `options.min`/`max`.
+    uid = await createBoard(request, `stat bounds ${info.project.name} ${crypto.randomUUID()}`, [
+      stat('p-1', 'Both', 'stat_bounds', [0, 0, 6, 8], { options: { min: 0, max: 200 } }),
+      stat('p-2', 'Min', 'stat_bounds', [6, 0, 6, 8], { options: { min: 300 } }),
+    ]);
+    const check = async (): Promise<void> => {
+      for (const t of ['Both', 'Min']) await statDrawn(panel(page, t));
+      await expect(frameIn(panel(page, 'Both'))).toHaveAttribute('data-value-axis', '0,200,manual');
+      await expect(frameIn(panel(page, 'Min'))).toHaveAttribute(
+        'data-value-axis',
+        '300,350,manual',
+      );
+      await expect(panel(page, 'Min').locator('[data-coverage-meter]')).toContainText(
+        '3 values outside the fixed range',
+      );
+    };
+    await page.goto(boardUrl(uid));
+    await check();
+    await page.reload();
+    await check();
+    // The 100 sample (mid-window) sits half way down the sparkline's value band, ±1 px.
+    const p = panel(page, 'Both');
+    const plot = await plotOf(frameIn(p));
+    const x = Math.round(plot.x + plot.width / 2);
+    const line = size['chart-line'];
+    const top = STAT_HEAD + line;
+    const bottom = STAT_HEAD + 0.75 * (plot.height - STAT_HEAD);
+    const want = (top + bottom) / 2;
+    const bg = await pixel(p, x, STAT_HEAD - 2);
+    let first = -1;
+    for (let y = STAT_HEAD; y < plot.height && first < 0; y++) {
+      if (!near(await pixel(p, x, y), bg, 12)) first = y;
+    }
+    expect(first).toBeGreaterThan(0);
+    expect(Math.abs(first + line / 2 - want)).toBeLessThanOrEqual(1);
+  });
+
+  test('e2e:board-stat-delta', async ({ page, request }, info) => {
+    test.setTimeout(120_000);
+    uid = await createBoard(request, `stat delta ${info.project.name} ${crypto.randomUUID()}`, [
+      stat('p-1', 'Rate', 'stat_rate', [0, 0, 6, 8], {
+        unit: { id: 'perSecond' },
+        options: { baselineOffset: '1d' },
+      }),
+      stat('p-2', 'No base', 'stat_nobase', [6, 0, 6, 8], {
+        unit: { id: 'perSecond' },
+        options: { baselineOffset: '1d' },
+      }),
+    ]);
+    const sent = rangeRequests(page);
+    await page.goto(boardUrl(uid));
+    const rate = panel(page, 'Rate');
+    const none = panel(page, 'No base');
+    await statDrawn(rate);
+    await statDrawn(none);
+    // The shifted window runs once per panel.
+    await expect
+      .poll(() => sent.filter((r) => r.from === FROM - DAY && r.to === TO - DAY).length)
+      .toBe(2);
+    const tile = rate.locator('[data-stat-tile]');
+    await expect(tile).toHaveCount(1);
+    await expect(tile).toHaveAttribute('data-delta', '▲ 20 %');
+    await tile.hover();
+    await expect(rate.locator('[data-stat-tooltip]:not([hidden])')).toContainText('100 /s 1 d ago');
+    // A failed baseline keeps the value and hides the delta, with the note.
+    const other = none.locator('[data-stat-tile]');
+    // One tile keeps the single stat's inspect button (#192); its value is on the tile.
+    await expect(other).toHaveAccessibleName('Inspect No base');
+    await expect(other).toHaveAttribute('data-value', '120 /s');
+    await expect(other).not.toHaveAttribute('data-delta', /./);
+    await expect(none.locator('[data-stat-notice]')).toContainText(
+      'Baseline unavailable: the shifted query failed.',
+    );
+    // A tile click opens the Inspector on its value.
+    await tile.click();
+    await expect(inspector(page).locator('[data-inspector-value]')).toContainText('120');
+  });
+
+  test('e2e:stat-grid', async ({ page, request }, info) => {
+    test.setTimeout(120_000);
+    uid = await createBoard(request, `stat grid ${info.project.name} ${crypto.randomUUID()}`, [
+      stat('p-1', 'Versions', 'bars_by_version', [0, 0, 8, 10], {
+        thresholds: {
+          direction: 'above',
+          steps: [
+            { value: 30, state: 'watch', label: '' },
+            { value: 100, state: 'failing', label: '' },
+          ],
+        },
+      }),
+    ]);
+    await page.goto(boardUrl(uid));
+    const p = panel(page, 'Versions');
+    await statDrawn(p);
+    const tiles = p.locator('[data-stat-tile]');
+    await expect(tiles).toHaveCount(5);
+    // Sorted by value, each tile named; the failing one first, and the notice says why.
+    await expect(tiles.first()).toHaveAccessibleName('2.31: 120, Failing');
+    await expect(p.locator('[data-stat-notice]')).toContainText('5 series: shown as a grid');
+    // The tiles are one tab stop; arrows move through them in reading order.
+    await tiles.first().focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(tiles.nth(1)).toBeFocused();
+    await page.keyboard.press('End');
+    await expect(tiles.nth(4)).toBeFocused();
+    await page.keyboard.press('Home');
+    await expect(tiles.first()).toBeFocused();
+    await page.keyboard.press('Enter');
+    // The failing tile's value, after its state glyph.
+    await expect(inspector(page).locator('[data-inspector-value]')).toContainText('120');
   });
 });

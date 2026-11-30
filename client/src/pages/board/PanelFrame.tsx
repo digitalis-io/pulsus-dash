@@ -53,7 +53,9 @@ import type { PanelRun } from '../../boards/usePanelRun';
 import { usePanelRuns } from '../../boards/usePanelRuns';
 import { primaryQuery, type RunTexts } from '../../boards/panelQueries';
 import { useInViewport } from '../../boards/visibility';
+import { GaugePanel } from './GaugePanel';
 import { CategoryChart } from '../../charts/CategoryChart';
+import { CoverageMeter } from '../../charts/CoverageMeter';
 import { StateTimelineChart } from '../../charts/StateTimelineChart';
 import { ChartFrame, type ChartFrameProps, type FrameSize } from '../../charts/ChartFrame';
 import type { SeriesTableProps } from '../../charts/SeriesTable';
@@ -87,9 +89,11 @@ import {
   crossed,
   displayText,
   nextStep,
+  SEVERITY,
   stateOf as thresholdState,
   type Thresholds,
 } from '../../vis/thresholds';
+import { coverageText } from '../../vis/reduce';
 import styles from './Board.module.css';
 import { BoardModeContext } from './boardMode';
 import { LegendCompact } from './LegendCompact';
@@ -134,12 +138,14 @@ export function keyOp(e: {
 /** `data-panel-state`: the view kind, or the message's state; a bar chart, a map and a table are a `frame`. */
 function stateOf(v: PanelView): string {
   if (v.kind === 'message') return v.state;
-  return v.kind === 'category' || v.kind === 'geomap' || v.kind === 'table' ? 'frame' : v.kind;
+  return v.kind === 'category' || v.kind === 'bargauge' || v.kind === 'geomap' || v.kind === 'table'
+    ? 'frame'
+    : v.kind;
 }
 
 /** `data-panel-vis`: the drawn kind of a frame or a bar chart; none for the other views. */
 function visOf(v: PanelView): string | undefined {
-  if (v.kind === 'geomap' || v.kind === 'table') return v.kind;
+  if (v.kind === 'geomap' || v.kind === 'table' || v.kind === 'bargauge') return v.kind;
   return v.kind === 'frame' ? v.vis : v.kind === 'category' ? 'barchart' : undefined;
 }
 
@@ -193,18 +199,57 @@ function statState(t: Thresholds, view: FrameView) {
   } as const;
 }
 
-/** A stat frame with thresholds: its chip state (statState(...).chip); otherwise null (§4.4). */
+/** The worst state of a stat grid's tiles (every tile before the cap): ok when none is non-OK. */
+function worstTile(all: NonNullable<FrameView['stat']>['all']): State {
+  let worst: State = all.some((x) => x.state !== null) ? 'ok' : 'unknown';
+  for (const x of all) {
+    const s = x.state;
+    if (s === 'watch' || s === 'degraded' || s === 'failing') {
+      if (worst !== 'watch' && worst !== 'degraded' && worst !== 'failing') worst = s;
+      else if (SEVERITY[s] > SEVERITY[worst]) worst = s;
+    }
+  }
+  return worst;
+}
+
+/**
+ * A stat frame with thresholds: its chip state (statState(...).chip), or a grid's worst tile;
+ * otherwise null (§4.4).
+ */
 export function panelHealth(view: PanelView): State | null {
   if (view.kind !== 'frame' || view.vis !== 'stat' || view.thresholds === null) return null;
+  if (view.stat !== undefined && view.stat.all.length > 1) return worstTile(view.stat.all);
   return statState(view.thresholds, view).chip;
 }
 
-/** The stat's state tag in the panel header (#282 Part 2a §4.4). */
-function StatTag({ state }: { state: State | null }) {
+/**
+ * A grid's problems (T22-023 (b)): `■ 3 failing · ◐ 2 watch`, worst first, zero counts left out;
+ * null when no tile is non-OK or the stat is one tile.
+ */
+export function statIssues(view: PanelView): string | null {
+  if (view.kind !== 'frame' || view.stat === undefined || view.stat.all.length < 2) return null;
+  const parts: string[] = [];
+  for (const s of ['failing', 'degraded', 'watch'] as const) {
+    const n = view.stat.all.filter((x) => x.state === s).length;
+    if (n > 0) parts.push(`${StateEncoding[s].glyph} ${String(n)} ${s}`);
+  }
+  return parts.length === 0 ? null : parts.join(' · ');
+}
+
+/**
+ * The stat's state tag in the panel header (#282 Part 2a §4.4): the worst state's tag; a grid adds
+ * its problem counts after it (T22-023 (b)), muted.
+ */
+function StatTag({ state, issues = null }: { state: State | null; issues?: string | null }) {
   if (state === null) return null;
   return (
     <span className={cx(styles['statChip'])} data-stat-chip="" data-state={state}>
       <StateGlyph state={state} variant="tag" />
+      {issues !== null && (
+        <span className={cx(styles['statIssuesText'])} data-stat-issues="">
+          {issues}
+        </span>
+      )}
     </span>
   );
 }
@@ -214,7 +259,7 @@ function StatTag({ state }: { state: State | null }) {
  * the subline over it, under the value; the chip is the header's tag.
  */
 function StatStack({
-  t,
+  t: th,
   view,
   chart,
   cellRef,
@@ -224,13 +269,37 @@ function StatStack({
   chart: ReactNode;
   cellRef: RefObject<HTMLDivElement | null>;
 }) {
-  const s = t === null ? null : statState(t, view);
+  // The threshold text names one tile's value: a grid's tiles carry their own states.
+  const one = view.stat === undefined || view.stat.all.length <= 1;
+  const s = th === null || !one ? null : statState(th, view);
+  const stat = view.stat;
+  const meter = stat !== undefined && coverageText(stat.coverage) !== t('coverage.complete');
+  const footer = stat !== undefined && (stat.notice !== null || stat.baselineFailed || meter);
   return (
-    <div className={cx(styles['statStack'])} data-stat-stack="">
+    <div
+      className={cx(styles['statStack'])}
+      data-stat-stack=""
+      data-footer={footer ? '' : undefined}
+    >
       <div ref={cellRef} className={cx(styles['chartCell'])}>
         {chart}
       </div>
-      {t !== null && s?.step != null && (
+      {footer && (
+        <div className={cx(styles['statFooter'])}>
+          {stat.notice !== null && (
+            <p className={cx(styles['statNotice'])} role="status" data-stat-notice="">
+              {stat.notice}
+            </p>
+          )}
+          {stat.baselineFailed && (
+            <p className={cx(styles['statNotice'])} role="status" data-stat-notice="">
+              {t('panel.baselineFailed')}
+            </p>
+          )}
+          {meter && <CoverageMeter coverage={stat.coverage} />}
+        </div>
+      )}
+      {th !== null && s?.step != null && (
         <p
           className={cx(
             styles['statThreshold'],
@@ -240,7 +309,7 @@ function StatStack({
           data-crossed={s.hit === null ? undefined : ''}
         >
           <span aria-hidden="true">{StateEncoding[s.step.state].glyph}</span>{' '}
-          {displayText(t, s.step, view.spec.unit)}
+          {displayText(th, s.step, view.spec.unit)}
         </p>
       )}
     </div>
@@ -310,7 +379,9 @@ const PanelChart = memo(function PanelChart({
   const baseInspect = inspect?.onInspect;
   const onInspect = useMemo<ChartFrameProps['onInspect']>(() => {
     const th = view.thresholds;
-    if (baseInspect === undefined || view.vis !== 'stat' || th === null) return baseInspect;
+    // A grid's tile targets carry their own states (`StatTiles`).
+    const grid = view.data.kind === 'stats' && view.data.tiles.length > 1;
+    if (baseInspect === undefined || view.vis !== 'stat' || th === null || grid) return baseInspect;
     return (target, source, returnFocus) => {
       baseInspect(
         target.type === 'value' ? { ...target, state: statState(th, view).chip } : target,
@@ -567,6 +638,16 @@ export function PanelBody({
           category={category}
         />
       );
+    case 'bargauge':
+      return (
+        <GaugePanel
+          title={title}
+          view={view}
+          sizeMemo={sizeMemo}
+          onNarrow={onNarrow}
+          category={category}
+        />
+      );
     case 'geomap':
       return geo === undefined ? null : (
         <GeoMapBody
@@ -607,7 +688,11 @@ export function PanelBody({
  */
 function noticesOf(run: PanelRun, view: PanelView) {
   // A bar chart's header badge too (PRF-031): its meter shows the detail under the bars.
-  const drawn = view.kind === 'frame' || view.kind === 'category' || view.kind === 'message';
+  const drawn =
+    view.kind === 'frame' ||
+    view.kind === 'category' ||
+    view.kind === 'bargauge' ||
+    view.kind === 'message';
   if (run.stream !== null) {
     return drawn || view.kind === 'stream' ? streamMeta(run.stream.state).completeness : null;
   }
@@ -685,7 +770,7 @@ export function PanelPreview({
             {title}
           </p>
           {unit !== null && <p className={cx(styles['unit'])}>{t('panel.unit', { unit })}</p>}
-          <StatTag state={health} />
+          <StatTag state={health} issues={statIssues(view)} />
         </div>
       </div>
       <div ref={bodyRef} className={cx(styles['body'])} data-preview-body="">
@@ -865,7 +950,13 @@ const DataPanelFrame = forwardRef<
   const lang = primaryQuery(panel).lang;
   const expanded = primary.expanded;
   const originUnit =
-    view.kind === 'frame' ? view.spec.unit : view.kind === 'geomap' ? geo.unit : null;
+    view.kind === 'frame'
+      ? view.spec.unit
+      : view.kind === 'geomap'
+        ? geo.unit
+        : view.kind === 'bargauge'
+          ? view.model.spec.unit
+          : null;
   const origin = useMemo<Omit<InspectOrigin, 'window'>>(
     () => ({
       surface: 'board',
@@ -939,6 +1030,8 @@ const DataPanelFrame = forwardRef<
     [bodyCategory, act],
   );
   const categoryLang = view.kind === 'category' ? view.lang : null;
+  // A bar gauge has the table view, without the baseline ghost or the anomaly toggle (#415).
+  const tableLang = categoryLang ?? (view.kind === 'bargauge' ? view.lang : null);
   const tableBody = useMemo<PanelTableBody>(
     () => ({
       panel,
@@ -1003,7 +1096,7 @@ const DataPanelFrame = forwardRef<
             {title}
           </h3>
           {unit !== null && <p className={cx(styles['unit'])}>{t('panel.unit', { unit })}</p>}
-          <StatTag state={health} />
+          <StatTag state={health} issues={statIssues(view)} />
           {notices !== null && (
             <PanelNotices title={title} completeness={notices} onNarrow={onNarrow} />
           )}
@@ -1088,7 +1181,7 @@ const DataPanelFrame = forwardRef<
                   >
                     {t('panel.copyQuery')}
                   </MenuItem>
-                  {categoryLang !== null && (
+                  {tableLang !== null && (
                     <MenuItem
                       id="table"
                       onAction={() => {
@@ -1131,7 +1224,9 @@ const DataPanelFrame = forwardRef<
           title={title}
           view={view}
           sizeMemo={frameSize}
-          onNarrow={view.kind === 'category' ? onCategoryNarrow : onNarrow}
+          onNarrow={
+            view.kind === 'category' || view.kind === 'bargauge' ? onCategoryNarrow : onNarrow
+          }
           streamHidden={full}
           inspect={inspect}
           selectPanelId={panel.id}
@@ -1145,7 +1240,9 @@ const DataPanelFrame = forwardRef<
         isOpen={full}
         title={title}
         view={view}
-        onNarrow={view.kind === 'category' ? onCategoryNarrow : onNarrow}
+        onNarrow={
+          view.kind === 'category' || view.kind === 'bargauge' ? onCategoryNarrow : onNarrow
+        }
         category={fullCategory}
         geo={geo}
         table={{ ...tableBody, inspectorSource: false }}

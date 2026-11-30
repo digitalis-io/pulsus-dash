@@ -17,6 +17,7 @@ import {
   type Reducer,
   type SeriesFrame,
   type State,
+  type StatTile,
 } from '../data/frames';
 import type { SummaryFacts, ThresholdState, ValueRange } from '../engine/api';
 import { browserTimeZone, formatValue, type Unit } from '../i18n/format';
@@ -25,6 +26,7 @@ import type { ExploreResult } from './autovis';
 import { SCALAR_KEY } from './framePlan';
 import { renderLegendFormat } from './legendFormat';
 import { mergeKey } from './merge';
+import { deltaText } from './statDelta';
 import { SEVERITY, stateOf, type Thresholds } from './thresholds';
 
 export type { Sort };
@@ -36,7 +38,6 @@ const BAND_PX = 14;
 /** Above this many differing keys, a name uses all of them (no subset search, T22-004). */
 const MAX_SUBSET_KEYS = 16;
 
-const NO_UNIT: Unit = { kind: 'none' };
 const counts = new Intl.NumberFormat('en-GB');
 /** A count, en-GB grouped (`1,000`). */
 const count = (n: number): string => counts.format(n);
@@ -259,7 +260,7 @@ export interface CategoryResult {
 }
 
 /** The merged series of a result and a value each (instant: the sample; range: `reducer`). */
-function reduced(
+export function reducedSeries(
   r: ExploreResult,
   reducer: Reducer,
 ): { series: SeriesFrame[]; values: number[]; duplicates: number; conflicts: number } {
@@ -297,6 +298,12 @@ const SORTS: Readonly<Record<Exclude<Sort, 'none'>, (a: Mark, b: Mark) => number
   label: (a, b) => codeUnitOrder(a.name, b.name) || codeUnitOrder(a.key, b.key),
 };
 
+/** `marks` sorted in place by `sort` (`none`: unchanged, the result's order). */
+export function sortMarks<M extends Mark>(marks: M[], sort: Sort): M[] {
+  if (sort !== 'none') marks.sort(SORTS[sort]);
+  return marks;
+}
+
 /**
  * The categorical rows of `r` (plan §4.2): duplicates merged in `r` and `base`; one mark per key,
  * with its value, name, state (`stateOf`) and the base run's value for the same key (else null);
@@ -314,8 +321,8 @@ export function categoryRows(
     legendFormat?: string | null;
   },
 ): CategoryResult {
-  const cur = reduced(r, o.reducer);
-  const prev = base === null ? null : reduced(base, o.reducer);
+  const cur = reducedSeries(r, o.reducer);
+  const prev = base === null ? null : reducedSeries(base, o.reducer);
   const baseByKey = new Map<string, number>();
   if (prev !== null) prev.series.forEach((s, i) => baseByKey.set(s.key, prev.values[i] ?? NaN));
   const label = effectiveLabel(cur.series, o.categoryBy);
@@ -333,7 +340,7 @@ export function categoryRows(
       members: null,
     };
   });
-  if (o.sort !== 'none') rows.sort(SORTS[o.sort]);
+  sortMarks(rows, o.sort);
   return {
     rows,
     label,
@@ -649,19 +656,14 @@ export function filterBlockText(p: Exclude<FilterPair, { key: string }>): string
     : t('category.filter.missing', { label: p.label });
 }
 
-/**
- * The baseline delta (T22-012): `▲`, `▼` or `=`, a space, `formatValue(|d|)` and ` %`, with
- * d = (v − b)/|b| × 100; null when b is null, 0 or not finite, or v is not finite.
- */
-export function deltaText(v: number, b: number | null): string | null {
-  if (b === null || b === 0 || !Number.isFinite(b) || !Number.isFinite(v)) return null;
-  const d = ((v - b) / Math.abs(b)) * 100;
-  const glyph = d > 0 ? '▲' : d < 0 ? '▼' : '=';
-  return `${glyph} ${formatValue(Math.abs(d), NO_UNIT)} %`;
-}
+/** The baseline delta (T22-012), defined in `statDelta.ts` (the stat tile draws it too). */
+export { deltaText };
 
-/** The kinds with a categorical table; I2 adds `stat`, I3 `pie`; #234 the geomap (T24 §4.14). */
-export type TableKind = 'barchart' | 'geomap';
+/**
+ * The kinds with a categorical table; I2 adds `stat`, I3 `pie`; #234 the geomap (T24 §4.14);
+ * #415 the bar gauge (its rows are `vis/bargauge.ts`'s `bargaugeRows`).
+ */
+export type TableKind = 'barchart' | 'stat' | 'geomap' | 'bargauge';
 
 /**
  * The kit table's rows (T22-013; plan #216 Part 2a §3.3): the columns, then one row per item with
@@ -691,6 +693,8 @@ export interface PanelRows extends TableView {
 /** The table and CSV columns of each kind (T22-013; the geomap's, T24 §4.14). */
 export const TABLE_COLUMNS: Readonly<Record<TableKind, readonly string[]>> = Object.freeze({
   barchart: Object.freeze(['name', 'value', 'baseline', 'state', 'drawn', 'shown as']),
+  stat: Object.freeze(['name', 'value', 'baseline', 'delta', 'state', 'drawn', 'shown as']),
+  bargauge: Object.freeze(['name', 'value', 'min', 'max', 'state', 'drawn']),
   geomap: Object.freeze([
     'name',
     'key',
@@ -711,7 +715,8 @@ export const TABLE_COLUMNS: Readonly<Record<TableKind, readonly string[]>> = Obj
   ]),
 });
 
-const numberCell = (v: number | null): string => (v === null || Number.isNaN(v) ? '' : String(v));
+export const numberCell = (v: number | null): string =>
+  v === null || Number.isNaN(v) ? '' : String(v);
 
 /**
  * The table view's rows (T22-013): one per mark of `all` (real marks only), in order. `drawn` may
@@ -721,18 +726,19 @@ const numberCell = (v: number | null): string => (v === null || Number.isNaN(v) 
  * `unit`, which the view formats with (Part 3).
  */
 export function panelRows(
-  // The geomap's rows are `vis/geo/rows.ts`'s (`geoTable`).
-  kind: Exclude<TableKind, 'geomap'>,
+  // The geomap's rows are `vis/geo/rows.ts`'s (`geoTable`), the bar gauge's `bargaugeRows`.
+  kind: 'barchart' | 'stat',
   all: readonly Mark[],
-  drawn: readonly CategoryRow[],
+  drawn: readonly (CategoryRow | StatTile)[],
   // The view's unit; the cells are raw numbers (T22-013), so this kind needs none.
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   unit: Unit,
 ): PanelRows {
   const shownAs = new Map<string, string>();
   for (const d of drawn) {
-    if (d.members === null) shownAs.set(d.key, d.name);
-    else for (const m of d.members) shownAs.set(m.key, d.name);
+    const members = 'members' in d ? d.members : null;
+    if (members === null) shownAs.set(d.key, d.name);
+    else for (const m of members) shownAs.set(m.key, d.name);
   }
   const rows = all.map((mark) => {
     const as = shownAs.get(mark.key);
@@ -745,6 +751,8 @@ export function panelRows(
         mark.name,
         numberCell(mark.value),
         numberCell(mark.baseline),
+        // A stat lists its delta (T22 §4.3), unqualified: the meter says when the run is incomplete.
+        ...(kind === 'stat' ? [deltaText(mark.value, mark.baseline) ?? ''] : []),
         mark.state ?? '',
         as === undefined ? 'no' : 'yes',
         as ?? '',
@@ -819,7 +827,7 @@ export function summaryFacts(
   unit: Unit,
   baseline: Completeness | null,
 ): SummaryFacts {
-  // One kind today (barchart); I2's stat focuses on the single tile first.
+  // A stat's single tile is the only mark, so the worst-state focus is it (T22-014).
   const focus = focusOf(all);
   if (focus === null) {
     return { subject: title, current: null, change: null, extent: null, baselineRatio: null };

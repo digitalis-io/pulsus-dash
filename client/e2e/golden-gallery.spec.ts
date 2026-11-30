@@ -1,13 +1,15 @@
 /**
- * `golden:interim-gallery` (plan #58 §5, T05 §0): the twenty interim Canvas 2D gallery charts in
+ * `golden:interim-gallery` (plan #58 §5, T05 §0): the twenty-two interim Canvas 2D gallery charts in
  * both themes, compared with committed baselines, and `golden:greyscale` (VIZ-067, plan #173 Part 2):
- * the five bar charts with the canvas in greyscale, told apart without colour. Chromium only; the
+ * the five bar charts and the stat grid (#174) with the canvas in greyscale, told apart without
+ * colour. Chromium only; the
  * baselines are generated in the pinned e2e container (`PW_UPDATE_GOLDENS=1`).
  */
 import { expect, test, type Page } from '@playwright/test';
 import {
   BARCHART_IDS,
   frame,
+  GREYSCALE_STAT_IDS,
   GALLERY_IDS,
   GALLERY_URL,
   galleryReady,
@@ -48,7 +50,7 @@ test('golden:greyscale', async ({ page }) => {
   await page.evaluate(() => {
     for (const c of document.querySelectorAll('canvas')) c.style.filter = 'grayscale(1)';
   });
-  for (const id of BARCHART_IDS) {
+  for (const id of [...BARCHART_IDS, ...GREYSCALE_STAT_IDS]) {
     await expect.soft(frame(page, id)).toHaveScreenshot(`gallery-${id}-greyscale.png`);
   }
 });
@@ -163,3 +165,38 @@ test('golden:greyscale states', async ({ page }) => {
     await expect.soft(frame(page, id)).toHaveScreenshot(`gallery-${id}-greyscale.png`);
   }
 });
+
+/**
+ * `golden:gallery` and `golden:interim-gallery` (#415; T22 §4.7.11, VIZ-101): the bar gauge pages
+ * `bargauge-lcd` (2 000 hosts in percent, watch 80 and failing 90, worst first) and
+ * `bargauge-gradient` (the threshold ramp, and a vertical gauge in series colours), each in dark,
+ * light and greyscale (dark with the canvas in greyscale: the states differ by glyph). The bar
+ * gauge has no engine marks yet (#69), so both gates draw on Canvas 2D (ADR-0047).
+ */
+const GAUGE_PAGES: Readonly<Record<string, readonly string[]>> = {
+  'bargauge-lcd': ['bargauge-lcd'],
+  'bargauge-gradient': ['bargauge-gradient', 'bargauge-gradient-vertical'],
+};
+
+for (const [page, ids] of Object.entries(GAUGE_PAGES)) {
+  for (const theme of ['dark', 'light', 'greyscale'] as const) {
+    test(`golden:gallery ${page} ${theme}`, async ({ page: p }) => {
+      await p.addInitScript((t) => {
+        localStorage.setItem('pulsus-dash.theme', t === 'light' ? 'light' : 'dark');
+      }, theme);
+      await open(p, `/t/demo/dev/bargauge?page=${page}`);
+      const frames = p.locator('[data-gauge-gallery] [data-chart-frame][data-frame-ready="true"]');
+      await expect(frames).toHaveCount(ids.length);
+      if (theme === 'greyscale') {
+        await p.evaluate(() => {
+          for (const c of document.querySelectorAll('canvas')) c.style.filter = 'grayscale(1)';
+        });
+      }
+      for (const id of ids) {
+        await expect
+          .soft(p.locator(`[data-gauge-gallery="${id}"] [data-chart-frame]`))
+          .toHaveScreenshot(`${id}-${theme}.png`);
+      }
+    });
+  }
+}

@@ -93,6 +93,7 @@ import {
   valueUnit,
 } from './chartText';
 import { geoTooltip, hoverItemOf, statTarget, targetOf } from './inspectTarget';
+import { StatTiles } from './StatTiles';
 import { namedHover, seriesNames } from '../vis/legendFormat';
 import { useAreaAllowed } from './useAreaAllowed';
 import { useStateMembers } from './useStateMembers';
@@ -102,7 +103,7 @@ import { useReadout } from './readout';
 const GEO_TIP_GAP = 12;
 
 /** `min,max,manual|auto` of the drawn value axis (#173 Part 3b §3.1); none without one. */
-function valueAxisAttr(s: FrameSummary | null): string | undefined {
+function valueAxisAttr(s: Pick<FrameSummary, 'valueAxis'> | null): string | undefined {
   const a = s?.valueAxis ?? null;
   return a === null
     ? undefined
@@ -410,8 +411,9 @@ export function ChartFrame({
     ((following && (held.fromMs !== fromMs || held.toMs !== toMs)) || held.epoch !== refreshEpoch);
   const shownStale = followPending ? held.stale : stale;
   const isStat = spec.kind === 'stat';
-  // A bar chart has no crosshair: its bars report `mark` and `pick` (ADR-0028).
-  const isBar = spec.kind === 'barchart';
+  // A bar chart has no crosshair: its bars report `mark` and `pick` (ADR-0028); so do a bar
+  // gauge's rows (ADR-0047).
+  const isBar = spec.kind === 'barchart' || spec.kind === 'bargauge';
   // A geomap's host div is its plot surface and key target (T24 §5.14): no crosshair or label targets.
   const isGeo = surface === 'geo';
   const noCrosshair = isStat || isBar || isGeo;
@@ -594,10 +596,17 @@ export function ChartFrame({
       setDrawnTo(false, sync);
       frame.resize(size.width, size.height, globalThis.devicePixelRatio);
     };
+    const writeAxis = (a: FrameSummary['valueAxis']): void => {
+      const v = valueAxisAttr({ valueAxis: a });
+      if (v === undefined) host.removeAttribute('data-value-axis');
+      else if (host.getAttribute('data-value-axis') !== v) host.setAttribute('data-value-axis', v);
+    };
     const offs = [
       frame.on('a11y', (s) => {
         // The drawn window (e2e: the range morph's intermediate frames).
         host.dataset['view'] = `${String(s.fromMs)}:${String(s.toMs)}`;
+        // Written here too: a glide's frames wrote it outside React, which keeps its own last value.
+        writeAxis(s.valueAxis);
         setSummary(s);
         latest.current.onSummary?.(s);
       }),
@@ -646,6 +655,13 @@ export function ChartFrame({
         l.onInspect?.(targetOf(l.spec, l.frameData, e.item, l.names, panelId), e.source, back);
       }),
       frame.on('drawn', (d) => {
+        // A refresh follow's motion frame (ADR-0054): its window and value axis, written outside
+        // React (the summary is held until the motion ends; e2e reads these per frame).
+        const g = d.glide;
+        if (g !== undefined) {
+          host.dataset['view'] = `${String(g.fromMs)}:${String(g.toMs)}`;
+          writeAxis(g.valueAxis);
+        }
         // A draw at a superseded size leaves the progress up.
         if (d.cssWidth !== size.width || d.cssHeight !== size.height) return;
         // In the engine's frame callback: hides `pending` before this frame's paint.
@@ -942,7 +958,23 @@ export function ChartFrame({
           onKeyDown={onSliderKey}
         />
       )}
-      {isStat && onInspect !== undefined && (
+      {spec.kind === 'stat' && frameData.kind === 'stats' && (
+        <StatTiles
+          spec={spec}
+          tiles={frameData.tiles}
+          coverage={frameData.coverage}
+          size={plot}
+          hostRef={hostRef}
+          selected={selectedKeys}
+          window={{ fromMs, toMs }}
+          single={{
+            label: t('inspector.inspect', { title: spec.title }),
+            target: () => statTarget(spec, frameData, names),
+          }}
+          {...(onInspect === undefined ? {} : { onInspect })}
+        />
+      )}
+      {isStat && frameData.kind !== 'stats' && onInspect !== undefined && (
         <button
           type="button"
           className={cx(styles['inspect'])}
@@ -972,7 +1004,7 @@ export function ChartFrame({
           mark={mark}
           row={markRow}
           unit={spec.unit}
-          ghost={spec.ghost}
+          ghost={spec.kind === 'barchart' && spec.ghost}
           {...(markLines === undefined || markRow === undefined
             ? {}
             : { lines: markLines(markRow) })}
@@ -1045,11 +1077,15 @@ export function ChartFrame({
           </Button>
         </div>
       )}
-      {!isBar && !isGeo && summary !== null && summary.seriesShown < summary.seriesTotal && (
-        <p className={cx(styles['notice'])} role="status">
-          {t('chart.truncated', { shown: summary.seriesShown, total: summary.seriesTotal })}
-        </p>
-      )}
+      {!isBar &&
+        !isGeo &&
+        frameData.kind !== 'stats' &&
+        summary !== null &&
+        summary.seriesShown < summary.seriesTotal && (
+          <p className={cx(styles['notice'])} role="status">
+            {t('chart.truncated', { shown: summary.seriesShown, total: summary.seriesTotal })}
+          </p>
+        )}
       {issue !== null && (
         <p className={cx(styles['notice'])}>{t('chart.invalid', { reason: issueText(issue) })}</p>
       )}

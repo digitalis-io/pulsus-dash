@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.22-rc · 2026-11-29 |
+| **Version** | 1.23-rc · 2026-11-30 |
 | **Milestone** | M-UI1 (stat delta), M-UI2 (bar chart), M-UI5 (pie, stat grid, table, bar gauge, gauge); M-UI1 (bullet) |
-| **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0028](../adr/0028-chart-seam-bar-chart.md) (the I1 seam, #173 Part 2), [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md) (the bar chart's keys and brush, #173 Part 3a) |
+| **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0028](../adr/0028-chart-seam-bar-chart.md) (the I1 seam, #173 Part 2), [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md) (the bar chart's keys and brush, #173 Part 3a), [ADR-0051](../adr/0051-chart-seam-stat-tiles.md) (the I2 stat seam, #174) |
 | **Source draft** | plans/151/plan.md (not tracked) |
 
 ## 1. Context & problem
@@ -544,7 +544,7 @@ animates for 120 ms, cut under reduced motion; a cell type that needs thresholds
 |---|---|---|---|
 | B1 (#413) | Table model, transforms, view and worker | — | VIZ-100; §4.7.2; `unit:table-model`, `unit:table-view`, `unit:table-view-perf` |
 | B2 (#414) | Table panel (DOM): text cells, sort, filter, resize, reorder, hide, frozen, row selection and the `tableRow` target, the issue chip, the table version, the editor | B1, #164 | VIZ-041 (part), VIZ-042, VIZ-102, T22-023; `unit:table-keys`, `unit:board-spec-table`, `unit:issue-chip`, `e2e:table-panel` |
-| B3 (#415) | Bar gauge panel on the engine with the Canvas 2D fallback | B1, #69 (M3, M8) | VIZ-101, T22-021, T22-028 to T22-030; `unit:bargauge-plan`, `e2e:bargauge-panel`, its goldens |
+| B3 (#415) | Bar gauge panel on the engine with the Canvas 2D fallback ([ADR-0047](../adr/0047-chart-seam-bar-gauge.md): the seam, the layout and Canvas 2D; `bargauge` joins `ENGINE_KINDS` with #69's M3, M8 and M9) | B1, #69 (M3, M8) | VIZ-101, T22-021, T22-028 to T22-030; `unit:bargauge-plan`, `e2e:bargauge-panel`, its goldens |
 | B4 (#416) | Table chart cells on the `tableCells` frame (gauge, sparkline, mini-heatmap, coloured text and background, state, delta) | B2, B3 | VIZ-040 (part); `unit:table-cells`, `table-cells` golden |
 | B5 (#417) | Table rich cells: JSON, tags, Markdown, image, link, action, entity, pivots | B2 | VIZ-040 (rest) |
 | B6 (#418) | Table groups, row detail, footer, wrap, copy as TSV and Markdown, Parquet export | B2 | VIZ-041 (rest); `itest:export-parquet` |
@@ -847,7 +847,8 @@ export type VisSpec = /* existing line | bars | heatmap */
   | ({ kind: 'stat'; title: string; unit: Unit;                              // absent keys = today
       colourMode?: 'value' | 'background' | 'none'; textMode?: 'auto' | 'value' | 'valueAndName' | 'name';
       graphMode?: 'sparkline' | 'none'; orientation?: 'auto' | 'horizontal' | 'vertical';
-      valueRange?: ValueRange } & Partial<Ov>)                                // sparkline value axis; absent = auto
+      valueRange?: ValueRange;                                                // sparkline value axis; absent = auto
+      baselineOffset?: '1h' | '1d' | '7d' | '28d' } & Partial<Ov>)            // the tile readout's `<b> 1 d ago` (ADR-0051)
   | ({ kind: 'barchart'; title: string; unit: Unit; orientation: 'horizontal' | 'vertical';
       valueLabels: boolean; names?: 'hidden';                                 // names: set by the fit (ADR-0028)
       valueRange?: ValueRange; thresholds?: ThresholdLine[] } & Ov)           // ghost: dashed `text-muted` (no `text-secondary` token)
@@ -863,8 +864,8 @@ export interface PickEvent { keys: string[]; gesture: 'click' | 'brush';
 
 // Payload for the T25 Inspector host: the InspectorTarget member {type:'mark'; target: InspectTarget}; members per T25-011
 // In client/src/inspector/types.ts (amended by #173 Part 3a): panelId null on Explore, query null before a run;
-// `kind` is 'barchart' in I1 (I2 and I3 add theirs)
-export interface InspectTarget { panelId: string | null; kind: 'barchart'; title: string; mark: Mark;   // #167 adds group: string | null (T22-039)
+// `kind` is 'barchart' in I1; I2 adds 'stat' (a tile, ADR-0051); I3 adds its own
+export interface InspectTarget { panelId: string | null; kind: 'barchart' | 'stat'; title: string; mark: Mark;   // stat in I2 (#174); #167 adds group: string | null (T22-039)
   members: CategoryRow['members'];   // aggregate: the Inspector shows members[0] as `<name> (in other)` plus the list
   unit: Unit; window: TimeWindow; query: { lang: 'promql' | 'logql'; text: string } | null }
 ```
@@ -875,7 +876,7 @@ export interface InspectTarget { panelId: string | null; kind: 'barchart'; title
 | pie | `categories`, at most 6, each ≥ 0 |
 | stat | `scalar` or `series` (as today), or `stats` with 1–64 tiles |
 
-Tiles are laid out in ⌈√n⌉ columns. `horizontal` puts them all in one row and `vertical` all in one column.
+Tiles are laid out in ⌈√n⌉ columns. `horizontal` puts them all in one row and `vertical` all in one column (amended by #174, [ADR-0051](../adr/0051-chart-seam-stat-tiles.md): `statGrid`, whole-pixel edges and a `space-1` gap, shared by every engine and the tiles' DOM buttons; with `colourMode: 'value'` an OK value keeps the text colour and only non-OK values take their state's text colour, T22-023).
 
 ### 5.2 TS transforms (`client/src/vis/reduce.ts`)
 ```ts
@@ -1163,3 +1164,4 @@ None.
 | 1.20-rc | 2026-11-29 | #165: §4.8 gauge and bullet over the `stats` frame: T22-031 bullet before gauge (auto-vis row 7, boards through `legacyAuto`), T22-032 the gauge, T22-033 the bullet, T22-034 their interactions; their marks and the 3D forms of gauge and bullet (extruded, in an entity grid); the gauge version; §3 rows (VIZ-039, VIZ-065 row 7, VIZ-096, VIZ-097); §10.4 points at §4.8 instead of a planning file; §11 issues D1 to D3 |
 | 1.21-rc | 2026-11-29 | #167: §4.9 grouped and stacked bar charts: T22-035 groups and slots (duplicate slots told apart, the category cap on totals), T22-036 the group cap keeping max, min and the worst groups with exact disclosure, T22-037 stacks with `other + (n)` and `other − (n)` (non-OK segments never merged; percent falls back on negatives), T22-038 group identity (patterns, colours, legend), T22-039 the pair-set filter, keys, tooltip, Inspector `group` and table rows; marks and the grouped and stacked 3D columns with Spread; the grouped-bars version; §3 row; §11 issues E1 to E3 |
 | 1.22-rc | 2026-11-29 | #404: §4.2's 3D column, T22-022 and §4.8.1 point to [T29](T29-3d-forms-of-the-metrics-kinds.md) for the bar chart, pie and stat; the table grid's mirror in 3D is T29-008 |
+| 1.23-rc | 2026-11-30 | #174 (I2, stat tiles): new [ADR-0051](../adr/0051-chart-seam-stat-tiles.md) (header); §5.1 the stat spec's `baselineOffset` (the tile readout), `InspectTarget.kind` `stat` for a tile, the tile grid `statGrid` and the OK value in the text colour under `colourMode: 'value'` |

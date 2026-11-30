@@ -1,5 +1,5 @@
 /**
- * The chart frame seam (ADR-0014 §3, amended by ADR-0019, ADR-0020, ADR-0022, ADR-0023, ADR-0025, ADR-0027 and ADR-0028). Every chart is drawn by a `ChartEngine`
+ * The chart frame seam (ADR-0014 §3, amended by ADR-0019, ADR-0020, ADR-0022, ADR-0023, ADR-0025, ADR-0027, ADR-0028, ADR-0047 and ADR-0051). Every chart is drawn by a `ChartEngine`
  * through this interface only: the interim Canvas 2D engine now, the Rust/WASM engine later (#68), which changes
  * only `engine/index.ts`. Specs and data are validated values, never code. Events report what the
  * engine saw; the application owns the Context and the URL (ADR-0014 §2).
@@ -13,13 +13,14 @@ export type {
   SeriesFrame,
   HeatmapFrame,
   ScalarFrame,
+  StatTile,
 } from '../data/frames';
 export type { Unit } from '../i18n/format';
 
 export type ThemeName = 'dark' | 'light';
-/** I3 adds `pie` (T22); ADR-0027 the geomap; ADR-0041 the state timeline (T21 §5). */
+/** I3 adds `pie` (T22); ADR-0027 the geomap; ADR-0041 the state timeline (T21 §5); ADR-0047 the bar gauge. */
 export type VisKind =
-  'line' | 'bars' | 'heatmap' | 'stat' | 'barchart' | 'geomap' | 'stateTimeline';
+  'line' | 'bars' | 'heatmap' | 'stat' | 'barchart' | 'geomap' | 'stateTimeline' | 'bargauge';
 /**
  * How a frame moves to a new time window: the range morph, an instant cut, or a refresh's follow
  * (the window moved forward at the same width: the camera glides there once its data is in).
@@ -48,6 +49,32 @@ export interface ThresholdLine {
 }
 
 /**
+ * A stat (ADR-0022, ADR-0051; T22 §5.1). Absent keys draw as before: the value alone in the text
+ * colour, its sparkline in the series colour.
+ */
+export interface StatSpec {
+  readonly kind: 'stat';
+  readonly title: string;
+  readonly unit: Unit;
+  /** The board option (T22 §5.1): `none` draws the value alone; absent = `sparkline`. */
+  readonly graphMode?: 'sparkline' | 'none';
+  /**
+   * The tile colour (T22 §4.2): `value` a non-OK value in its state's text colour,
+   * `background` the tile in its state colour at 20 % alpha, `none` neither; a non-OK tile's
+   * glyph always shows. Absent = `value`.
+   */
+  readonly colourMode?: 'value' | 'background' | 'none';
+  /** What a tile shows (T22-004): absent or `auto` = the value alone for one tile, else value and name. */
+  readonly textMode?: 'auto' | 'value' | 'valueAndName' | 'name';
+  /** The tile grid (T22 §5.1): `auto` ⌈√n⌉ columns, `horizontal` one row, `vertical` one column. */
+  readonly orientation?: 'auto' | 'horizontal' | 'vertical';
+  /** Every sparkline's value axis (`resolveBounds` of `options.min`/`max`); absent = each its own. */
+  readonly valueRange?: ValueRange;
+  /** The baseline run's offset (T22-012), for the tile tooltip's `<b> 1 d ago`; absent = no run. */
+  readonly baselineOffset?: '1h' | '1d' | '7d' | '28d';
+}
+
+/**
  * A bar chart of reduced categories (ADR-0028, T22 §5.1): one bar per `categories` row, in data
  * order. The panel's fit (`vis/barchart.ts`) sets `names` and may lower `valueLabels`.
  */
@@ -67,6 +94,34 @@ export interface BarchartSpec {
   readonly ghost: boolean;
   /** Nothing is drawn until Epic #9. */
   readonly anomaly: boolean;
+}
+
+/**
+ * A bar gauge (ADR-0047, T22-028 to T22-030): one row (horizontal) or column (vertical) per
+ * `categories` row, in data order, every one on the shared `scale`. The panel's fit
+ * (`vis/bargauge.ts`) resolves the scale, caps the rows and may hide the names.
+ */
+export interface BargaugeSpec {
+  readonly kind: 'bargauge';
+  readonly title: string;
+  readonly unit: Unit;
+  readonly orientation: 'horizontal' | 'vertical';
+  readonly mode: 'basic' | 'gradient' | 'lcd';
+  /** The unfilled remainder up to `scale.max` (the headroom), in `surface-2`. */
+  readonly track: boolean;
+  /** The one scale of every row (T22-028): finite, min < max. */
+  readonly scale: ValueRange;
+  /**
+   * The panel's threshold steps (≤ 8): a 1 px tick each on the track, the gradient's colour stops
+   * and the LCD segments' states. Absent = none (series colours).
+   */
+  readonly thresholds?: readonly ThresholdLine[];
+  /** Which side of a step is worse (the panel's thresholds); absent = `above`. */
+  readonly direction?: 'above' | 'below';
+  /** No names are drawn (the fit, or the layout when no room holds them). */
+  readonly names?: 'hidden';
+  /** 20 px rows instead of 24 (the board's compact density). */
+  readonly density?: 'compact';
 }
 
 /** A geomap's view (ADR-0027): |lat| ≤ 85.0511, lon ∈ [−180, 180), zoom ∈ [0, 14]. */
@@ -236,15 +291,13 @@ export type VisSpec =
       readonly unit: Unit;
       readonly countUnit: Unit;
     }
-  /** With series data, a sparkline of the first series is drawn under the value (ADR-0022). */
-  | {
-      readonly kind: 'stat';
-      readonly title: string;
-      readonly unit: Unit;
-      /** The board option (T22 §5.1): `none` draws the value alone; absent = `sparkline`. */
-      readonly graphMode?: 'sparkline' | 'none';
-    }
+  /**
+   * With series data, a sparkline of the first series is drawn under the value (ADR-0022); with
+   * `stats` data, one tile per stat tile in a grid (ADR-0051).
+   */
+  | StatSpec
   | BarchartSpec
+  | BargaugeSpec
   | GeoMapSpec
   | StateTimelineSpec;
 
@@ -514,6 +567,18 @@ export interface DrawnEvent {
   readonly cssWidth: number;
   readonly cssHeight: number;
   readonly dpr: number;
+  /**
+   * A frame of a refresh follow's motion (ADR-0054): the window and value axis it shows. The frame
+   * holds its `a11y` summary while the motion runs and reports the landed one when it ends.
+   */
+  readonly glide?: GlideView;
+}
+
+/** What a frame of a refresh follow's motion shows (ADR-0054). */
+export interface GlideView {
+  readonly fromMs: number;
+  readonly toMs: number;
+  readonly valueAxis: FrameSummary['valueAxis'];
 }
 
 /** A geomap camera gesture that moved the view (ADR-0027): the new view and bounds. */
@@ -580,7 +645,10 @@ export interface ChartFrame {
   /** The page selection drawn in the next frame; null = none; an equal value is ignored (ADR-0025). */
   setSelection(sel: FrameSelection | null): void;
   resize(cssWidth: number, cssHeight: number, dpr: number): void;
-  /** A geomap's focus ring and zoom anchor; null = none; a no-op on other kinds (ADR-0027). */
+  /**
+   * A geomap's focus ring and zoom anchor (ADR-0027); a bar gauge's keyboard focus row, scrolled
+   * into view (ADR-0047); null = none; a no-op on other kinds.
+   */
   setFocusMark(id: string | null): void;
   /** One camera key of a geomap, about the focus mark if it is in view; a no-op elsewhere. */
   cameraKey(k: CameraKey): void;

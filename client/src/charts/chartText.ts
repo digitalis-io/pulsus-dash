@@ -27,6 +27,7 @@ const KIND: Readonly<Record<Exclude<VisSpec['kind'], 'geomap'>, MessageId>> = {
   stat: 'chart.kind.stat',
   barchart: 'chart.kind.barchart',
   stateTimeline: 'chart.kind.stateTimeline',
+  bargauge: 'chart.kind.bargauge',
 };
 
 /**
@@ -106,7 +107,10 @@ export function pointerWindowStart(n: number, yCss: number, plot: PlotRect): num
  */
 export function thresholdsText(spec: VisSpec): string {
   const lines =
-    spec.kind === 'line' || spec.kind === 'bars' || spec.kind === 'barchart'
+    spec.kind === 'line' ||
+    spec.kind === 'bars' ||
+    spec.kind === 'barchart' ||
+    spec.kind === 'bargauge'
       ? (spec.thresholds ?? [])
       : [];
   if (lines.length === 0) return '';
@@ -116,7 +120,8 @@ export function thresholdsText(spec: VisSpec): string {
 
 /**
  * `{title}: {kind}, {count} {noun}, {range}. Min {min}, max {max}, last {last}.` (a bar chart:
- * `{title}: {count} bars.`, ADR-0028), then
+ * `{title}: {count} bars.`, ADR-0028; a bar gauge: `{title}: bar gauge, {count} rows from {min} to
+ * {max}.`, ADR-0047), then
  * `Y axis fixed at {min} to {max}.` while the value axis is pinned (#93), then the thresholds,
  * then `Events in view: {count}.` when the frame has event labels (ADR-0023).
  */
@@ -126,7 +131,14 @@ export function summaryLabel(spec: VisSpec, s: FrameSummary, tz: string): string
   const base =
     spec.kind === 'barchart'
       ? t('chart.bar.label', { title: spec.title, count: s.seriesShown })
-      : summaryBase(spec, s, tz);
+      : spec.kind === 'bargauge'
+        ? t('chart.gauge.label', {
+            title: spec.title,
+            count: s.seriesShown,
+            min: formatValue(spec.scale.min, spec.unit),
+            max: formatValue(spec.scale.max, spec.unit),
+          })
+        : summaryBase(spec, s, tz);
   const th = thresholdsText(spec);
   const withThresholds = th === '' ? base : `${base} ${th}`;
   let count = 0;

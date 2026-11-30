@@ -819,6 +819,35 @@ The seam additions it implements are Part 1's: `setFocusMark`, `cameraKey`, `Fra
 the `geoCommit`, `geoBrush` and `geoMarks` events. The marks use `pattern-ink` and
 `category-other` from `design/tokens.toml`.
 
+### The bar gauge on Canvas 2D (#415)
+
+The bar gauge ([ADR-0047](../../designs/adr/0047-chart-seam-bar-gauge.md)) is not in the engine's
+kinds yet: the routing engine sends a `bargauge` spec to Canvas 2D, also under `engine=wasm`,
+until the engine has its marks (T22-021). `Canvas2DFrame` draws it with `drawBargauge`
+(`engine/canvas2d/bargauge.ts`) from the shared `gaugeLayout`, and gives it the bar chart's input
+(`BarInput`): `mark`, `pick`, the mirror listbox's keys and the Shift brush. What it adds:
+
+- **Row scroll.** A plain wheel over overflowing rows scrolls them (`gaugeScroll`, clamped by each
+  draw) and is kept by the frame; a wheel that cannot move them is the page's. Only the rows in
+  view are drawn; the bands (`BarPick.bands`, cached per row set and layout) are in content
+  coordinates and `BarPick.scroll` maps them to the view. A keyboard move scrolls its row into view
+  before its `mark` goes out.
+- **`setFocusMark(key)`** makes the row of `key` the keyboard focus and reveals it (the issue chip),
+  held until the first draw when the frame has not drawn yet.
+
+What the GPU engine needs to take the kind over (T22 §4.7.7, from #69):
+
+| Mark | For |
+|---|---|
+| M3 rects | The fills (basic and gradient, with a gradient along the value axis), the tracks, the LCD segments, the 1 px step ticks and the scrollbar |
+| M8 text | The names (horizontal; rotated under the columns), the values in the mono face |
+| M9 glyphs | The state glyph before each non-OK row's value |
+
+Its 3D form (#420, T22-022) is **bar gauge columns**: an M11 box per row on a ⌈√n⌉ floor grid in
+sort order, height the value on the shared scale, with a translucent track box up to the maximum;
+2 000 boxes at most. Each bar slides to its grid cell as it rises; non-OK boxes stay lit with their
+glyph billboards and OK ones fog (T22-023). Until then a bar gauge has no 3D view.
+
 ### Workers and memory
 
 The main thread never instantiates the module (T03-003). It fetches the wasm with the SHA-384 of
