@@ -108,6 +108,8 @@ async function setMotion(page: Page, choice: 'Follow system' | 'Full' | 'Reduced
   const group = page.getByRole('menu').getByRole('group', { name: 'Motion', exact: true });
   await group.getByRole('menuitemradio', { name: choice, exact: true }).click();
   await expect(page.getByRole('menu')).toBeHidden();
+  // The pointer leaves the menu's place, over a panel: a chart under the pointer would hold (F2).
+  await page.mouse.move(2, 2);
 }
 
 function checkGlide(rows: readonly Row[], title: string, least: number): void {
