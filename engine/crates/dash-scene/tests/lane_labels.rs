@@ -293,3 +293,47 @@ fn a_hovered_unlabelled_lane_gets_its_label() {
     assert_eq!(run.lane, f32::from(it.lanes[s]));
     assert!(run.fade && run.scene && run.anchor == TextAnchor::Billboard);
 }
+
+#[test]
+fn labels_use_the_hosts_display_names_and_keep_them_in_full() {
+    // Owner decision 2026-11-30: the 2D legend's names (`laneNames`), the raw label set without.
+    let mut spec = LineSpec::new(Unit::None);
+    let long = "checkout-service · a-very-long-display-name-for-the-second-lane-of-the-board";
+    spec.lane_names = [
+        (format!("{:016x}", 0x1a00_0000u64), "api-a · select".to_owned()),
+        (format!("{:016x}", 0x1a00_0001u64), long.to_owned()),
+    ]
+    .into_iter()
+    .collect();
+    let v = viewport(3, spec, false);
+    let p3 = build_frame(&v)
+        .pick
+        .and_then(|p| p.three_d.clone())
+        .unwrap_or_else(|| panic!("3d"));
+    let by_key = |k: u64| {
+        p3.labels
+            .iter()
+            .find(|l| l.key == k)
+            .unwrap_or_else(|| panic!("lane {k:x} unlabelled"))
+    };
+    assert_eq!(by_key(0x1a00_0000).text, "api-a · select");
+    let second = by_key(0x1a00_0001);
+    assert!(second.text.contains('…'), "cut in the middle: {}", second.text);
+    assert_eq!(second.full, long, "the full name kept");
+    // A series the host did not name keeps its label set.
+    assert_eq!(by_key(0x1a00_0002).text, "{pod=\"p2\"}");
+    let runs = label_runs(&v);
+    assert!(runs.iter().any(|r| r.text == "api-a · select"), "drawn");
+}
+
+#[test]
+fn the_spec_reads_lane_names() {
+    let json = r#"{"kind":"line","title":"t","unit":{"kind":"none"},"laneNames":{"00000000000000a1":"db-01 · select"}}"#;
+    match VisSpec::from_json(json) {
+        Ok(VisSpec::Line(l)) => assert_eq!(
+            l.lane_names.get("00000000000000a1").map(String::as_str),
+            Some("db-01 · select")
+        ),
+        other => panic!("{other:?}"),
+    }
+}

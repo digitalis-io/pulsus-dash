@@ -53,14 +53,14 @@ const SUMMARY: FrameSummary = {
   geo: null,
 };
 
-function mount(engine: FakeEngine, api: StubApi) {
+function mount(engine: FakeEngine, api: StubApi, data: FrameData = DATA) {
   const router = createMemoryRouter(
     [
       {
         path: '/t/:tenant/x',
         element: (
           <ChartEngineContext.Provider value={engine}>
-            <ChartFrame spec={LINE} data={DATA} />
+            <ChartFrame spec={LINE} data={data} />
           </ChartEngineContext.Provider>
         ),
       },
@@ -209,6 +209,41 @@ describe('unit:workspace-3d', () => {
     });
     await waitFor(() => {
       expect(canvas()).toContain('Lanes: {}.');
+    });
+  });
+
+  it('the workspace names its lanes as the legend would; the panel sends no names', async () => {
+    const two: FrameData = {
+      kind: 'series',
+      series: ['select', 'insert'].map((op, i) => ({
+        key: `00000000000000b${String(i)}`,
+        labels: { instance: 'dev-pulsusdb-01:9100', series: op },
+        timestamps: new Float64Array([FROM]),
+        values: new Float64Array([1]),
+      })),
+    };
+    const engine = fakeEngine();
+    mount(engine, new StubApi(), two);
+    const panel = engine.frames[0];
+    if (panel === undefined) throw new Error('no frame');
+    ready(panel);
+    const names = (f: FakeFrame): unknown =>
+      (f.last('setSpec')?.[0] as { laneNames?: Record<string, string> }).laneNames;
+    expect(names(panel)).toBeUndefined();
+    await userEvent.click(screen.getByRole('button', { name: '3D view' }));
+    const dialog = await screen.findByRole('dialog');
+    const ws = engine.frames[1];
+    if (ws === undefined) throw new Error('no workspace frame');
+    expect(names(ws)).toEqual({ '00000000000000b0': 'select', '00000000000000b1': 'insert' });
+    ready(ws);
+    act(() => {
+      ws.emit('view3d', { available: true, view: '3d', p: 1, style: 'waterfall' });
+    });
+    // The summary reads the same names.
+    await waitFor(() => {
+      expect(dialog.querySelector('canvas')?.getAttribute('aria-label')).toContain(
+        'Lanes: select, insert.',
+      );
     });
   });
 

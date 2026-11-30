@@ -154,6 +154,10 @@ pub struct LineSpec {
     /// T27 §5: per series key, its style (the engine reads the axis).
     #[serde(default)]
     pub series_style: std::collections::BTreeMap<String, SeriesStyle>,
+    /// The 3D lane labels' names by series key (16 lower-case hex digits): the 2D legend's display
+    /// names (owner decision 2026-11-30); a series absent here is named by its label set.
+    #[serde(default)]
+    pub lane_names: std::collections::BTreeMap<String, String>,
     /// The 3D lines' halo (owner decision 2026-11-30); absent = on. The host sends false under
     /// forced colours.
     #[serde(default = "glow_default")]
@@ -181,6 +185,7 @@ impl LineSpec {
             regions: Vec::new(),
             axes: Vec::new(),
             series_style: std::collections::BTreeMap::new(),
+            lane_names: std::collections::BTreeMap::new(),
             glow: true,
             max_series: max_series_default(),
         }
