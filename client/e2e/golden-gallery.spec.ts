@@ -165,3 +165,38 @@ test('golden:greyscale states', async ({ page }) => {
     await expect.soft(frame(page, id)).toHaveScreenshot(`gallery-${id}-greyscale.png`);
   }
 });
+
+/**
+ * `golden:gallery` and `golden:interim-gallery` (#415; T22 §4.7.11, VIZ-101): the bar gauge pages
+ * `bargauge-lcd` (2 000 hosts in percent, watch 80 and failing 90, worst first) and
+ * `bargauge-gradient` (the threshold ramp, and a vertical gauge in series colours), each in dark,
+ * light and greyscale (dark with the canvas in greyscale: the states differ by glyph). The bar
+ * gauge has no engine marks yet (#69), so both gates draw on Canvas 2D (ADR-0047).
+ */
+const GAUGE_PAGES: Readonly<Record<string, readonly string[]>> = {
+  'bargauge-lcd': ['bargauge-lcd'],
+  'bargauge-gradient': ['bargauge-gradient', 'bargauge-gradient-vertical'],
+};
+
+for (const [page, ids] of Object.entries(GAUGE_PAGES)) {
+  for (const theme of ['dark', 'light', 'greyscale'] as const) {
+    test(`golden:gallery ${page} ${theme}`, async ({ page: p }) => {
+      await p.addInitScript((t) => {
+        localStorage.setItem('pulsus-dash.theme', t === 'light' ? 'light' : 'dark');
+      }, theme);
+      await open(p, `/t/demo/dev/bargauge?page=${page}`);
+      const frames = p.locator('[data-gauge-gallery] [data-chart-frame][data-frame-ready="true"]');
+      await expect(frames).toHaveCount(ids.length);
+      if (theme === 'greyscale') {
+        await p.evaluate(() => {
+          for (const c of document.querySelectorAll('canvas')) c.style.filter = 'grayscale(1)';
+        });
+      }
+      for (const id of ids) {
+        await expect
+          .soft(p.locator(`[data-gauge-gallery="${id}"] [data-chart-frame]`))
+          .toHaveScreenshot(`${id}-${theme}.png`);
+      }
+    });
+  }
+}

@@ -138,7 +138,7 @@ function installProbe(): void {
 }
 
 // The Visualisation options in order; Bar chart follows Stat (#173 Part 3b), then State timeline
-// (#170); Map and Table precede Logs (#234, #414).
+// (#170); Map, Table (#414) and Bar gauge (#415) precede Logs (#234).
 const KINDS = [
   'Auto',
   'Line',
@@ -149,6 +149,7 @@ const KINDS = [
   'State timeline',
   'Map',
   'Table',
+  'Bar gauge',
   'Logs',
 ] as const;
 type Kind = (typeof KINDS)[number];

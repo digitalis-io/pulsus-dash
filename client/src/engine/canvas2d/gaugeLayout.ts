@@ -1,0 +1,234 @@
+/**
+ * The one bar gauge layout (ADR-0047; T22-029), used by the panel's fit (`vis/bargauge.ts`, through
+ * an offscreen measure) and by the draw (`bargauge.ts`, through the layer's context), so both agree.
+ *
+ * Horizontal: the name column on the left, at most 40 % of the width, the names middle-fitted
+ * (`distinctLabels`, T22-004); the track; a glyph slot when any row is not OK; the value column on
+ * the right in the mono face (tabular digits), its width from the mono advance so that both callers
+ * get the same number. Rows are `GAUGE_ROW` to `GAUGE_ROW_MAX` px apart and scroll inside the
+ * viewport when they do not fit (a scrollbar gutter on the right). Vertical: one column per row,
+ * `GAUGE_COL_MIN` to `GAUGE_COL_MAX` px wide, the value (and glyph) above the track and the name
+ * below it, reading bottom to top (at most 40 % of the height); the cap is the columns the width
+ * holds.
+ */
+import { font, space } from '../../styles/tokens';
+import { formatValue } from '../../i18n/format';
+import { t } from '../../i18n/t';
+import type { Thresholds } from '../../vis/thresholds';
+import type { BargaugeSpec, CategoryRow, PlotRect, ValueRange } from '../api';
+import { BAR_LABEL_HEIGHT } from './layout';
+import { distinctLabels, type Measure } from './text';
+
+/** The least row pitch (T22-029): 24 px, 20 px in compact density. */
+export const GAUGE_ROW = Object.freeze({ comfortable: 24, compact: 20 } as const);
+/** The largest row pitch: a few rows stay dense instead of filling the cell. */
+export const GAUGE_ROW_MAX = 32;
+/** The least and largest column pitch (vertical). */
+export const GAUGE_COL_MIN = 24;
+export const GAUGE_COL_MAX = 64;
+/** The LCD segment and its gap along the track (T22-030). */
+export const LCD_SEGMENT = 4;
+export const LCD_GAP = 2;
+/** The shortest track the fit mounts (CSS px along the value axis). */
+export const MIN_TRACK = 24;
+/** The scrollbar gutter on the right while the rows overflow. */
+export const SCROLLBAR = 4;
+/** The rows the frame draws and holds as bands: all of them, up to the cap (T22-029). */
+export const GAUGE_MAX_ROWS = 2000;
+/** The value column's face: the mono family (tabular digits) at the bar font's size. */
+export const GAUGE_VALUE_FONT = `${String(font.size.sm)}px ${font.family.mono}`;
+/** The width of the glyph slot before a value (`■ `). */
+export const GLYPH_SLOT = font.size.sm + space['1'];
+
+export interface GaugeLayout {
+  readonly horizontal: boolean;
+  readonly n: number;
+  /** The step between rows (H) or columns (V), and the track's thickness across it. */
+  readonly pitch: number;
+  readonly thick: number;
+  /** Where rows are hit and drawn: H the scrolling rows' window, V the columns with their names. */
+  readonly viewport: PlotRect;
+  /** H: n × pitch, the rows' full height; V: the columns' width. */
+  readonly content: number;
+  /** H: how far the rows scroll (0 when they fit); V: 0. */
+  readonly maxScroll: number;
+  /** The track along the value axis: H x0 → x1 (left to right); V y0 → y1 (bottom to top). */
+  readonly track0: number;
+  readonly track1: number;
+  /** H: the name column's width; V: the name band's height; 0 when the names are hidden. */
+  readonly nameW: number;
+  /** The visible names in row order; null = hidden. */
+  readonly names: string[] | null;
+  /** The glyph slot (0 when every row is OK or has no state). */
+  readonly glyph: number;
+  /** H: the value column's width; V: the value band's height. */
+  readonly valueW: number;
+}
+
+/** A value's text: `formatValue`, or `no data` for a non-finite value. */
+export function gaugeValueText(r: CategoryRow, spec: BargaugeSpec): string {
+  return Number.isFinite(r.value) ? formatValue(r.value, spec.unit) : t('chart.bar.noData');
+}
+
+/** The width of `s` in `GAUGE_VALUE_FONT` from the mono advance (every caller gets this number). */
+export function monoWidth(s: string): number {
+  return Array.from(s).length * font.size.sm * font.advance.mono;
+}
+
+const nonOk = (r: CategoryRow): boolean =>
+  r.state === 'watch' || r.state === 'degraded' || r.state === 'failing';
+
+/** The rows a gauge in a `cssW` × `cssH` cell draws at most: 2 000 (H), the columns it holds (V). */
+export function gaugeCap(spec: BargaugeSpec, cssW: number): number {
+  if (spec.orientation === 'horizontal') return GAUGE_MAX_ROWS;
+  const avail = Math.max(0, cssW - 2 * space['2']);
+  return Math.min(GAUGE_MAX_ROWS, Math.floor(avail / GAUGE_COL_MIN));
+}
+
+/** The least row pitch of `spec`'s density. */
+export const rowMin = (spec: BargaugeSpec): number =>
+  spec.density === 'compact' ? GAUGE_ROW.compact : GAUGE_ROW.comfortable;
+
+function horizontalLayout(
+  spec: BargaugeSpec,
+  rows: readonly CategoryRow[],
+  cssW: number,
+  cssH: number,
+  measure: Measure,
+): GaugeLayout {
+  const n = rows.length;
+  const viewport: PlotRect = {
+    x: 0,
+    y: space['1'],
+    width: cssW,
+    height: Math.max(0, cssH - 2 * space['1']),
+  };
+  const least = rowMin(spec);
+  const pitch = Math.min(
+    GAUGE_ROW_MAX,
+    Math.max(least, Math.floor(viewport.height / Math.max(1, n))),
+  );
+  const content = n * pitch;
+  const maxScroll = Math.max(0, content - viewport.height);
+  const gutter = maxScroll > 0 ? SCROLLBAR + space['1'] : 0;
+  let valueW = 0;
+  for (const r of rows) valueW = Math.max(valueW, monoWidth(gaugeValueText(r, spec)));
+  valueW = Math.ceil(valueW);
+  const glyph = rows.some(nonOk) ? GLYPH_SLOT : 0;
+  let names: string[] | null = null;
+  let nameW = 0;
+  if (spec.names !== 'hidden' && n > 0) {
+    let widest = 0;
+    for (const r of rows) widest = Math.max(widest, measure(r.name));
+    // The names start at `space.2`; the track starts one `space.2` after the widest.
+    nameW = Math.min(Math.ceil(widest) + 2 * space['2'], Math.floor(0.4 * cssW));
+    names = distinctLabels(
+      measure,
+      rows.map((r) => r.name),
+      nameW - 2 * space['2'],
+    );
+    if (names === null) nameW = 0;
+  }
+  const track0 = nameW > 0 ? nameW : space['2'];
+  const track1 = cssW - space['2'] - gutter - valueW - glyph - space['2'];
+  return {
+    horizontal: true,
+    n,
+    pitch,
+    thick: Math.max(4, Math.round(pitch * 0.5)),
+    viewport,
+    content,
+    maxScroll,
+    track0,
+    track1,
+    nameW,
+    names,
+    glyph,
+    valueW,
+  };
+}
+
+function verticalLayout(
+  spec: BargaugeSpec,
+  rows: readonly CategoryRow[],
+  cssW: number,
+  cssH: number,
+  measure: Measure,
+): GaugeLayout {
+  const n = rows.length;
+  const avail = Math.max(0, cssW - 2 * space['2']);
+  const pitch = Math.min(
+    GAUGE_COL_MAX,
+    Math.max(GAUGE_COL_MIN, Math.floor(avail / Math.max(1, n))),
+  );
+  const band = BAR_LABEL_HEIGHT + space['1'];
+  // The names read bottom to top under their columns, in a band of at most 40 % of the height.
+  let names: string[] | null = null;
+  let nameW = 0;
+  if (spec.names !== 'hidden' && n > 0) {
+    let widest = 0;
+    for (const r of rows) widest = Math.max(widest, measure(r.name));
+    nameW = Math.min(Math.ceil(widest) + space['2'], Math.floor(0.4 * cssH));
+    names = distinctLabels(
+      measure,
+      rows.map((r) => r.name),
+      nameW - space['2'],
+    );
+    if (names === null) nameW = 0;
+  }
+  const glyph = rows.some(nonOk) ? GLYPH_SLOT : 0;
+  const track0 = cssH - space['1'] - nameW;
+  const track1 = space['1'] + band;
+  return {
+    horizontal: false,
+    n,
+    pitch,
+    thick: Math.max(4, Math.round(pitch * 0.6)),
+    viewport: { x: space['2'], y: 0, width: n * pitch, height: cssH },
+    content: n * pitch,
+    maxScroll: 0,
+    track0,
+    track1,
+    nameW,
+    names,
+    glyph,
+    valueW: band,
+  };
+}
+
+/** The layout of `rows` in a `cssW` × `cssH` cell (`measure`: the bar font's text widths). */
+export function gaugeLayout(
+  spec: BargaugeSpec,
+  rows: readonly CategoryRow[],
+  cssW: number,
+  cssH: number,
+  measure: Measure,
+): GaugeLayout {
+  return spec.orientation === 'horizontal'
+    ? horizontalLayout(spec, rows, cssW, cssH, measure)
+    : verticalLayout(spec, rows, cssW, cssH, measure);
+}
+
+/** The track's length along the value axis (CSS px; ≤ 0 when there is no room). */
+export const trackLength = (l: GaugeLayout): number =>
+  l.horizontal ? l.track1 - l.track0 : l.track0 - l.track1;
+
+/** The panel's thresholds as `stateOf` reads them, from the spec's steps; null without any. */
+export function specThresholds(spec: BargaugeSpec): Thresholds | null {
+  const lines = spec.thresholds ?? [];
+  if (lines.length === 0) return null;
+  return {
+    direction: spec.direction ?? 'above',
+    steps: lines.map((l) => ({ value: l.value, state: l.state, label: l.label })),
+  };
+}
+
+/** The LCD segments a `trackPx` track holds: 4 px each with 2 px gaps. */
+export const lcdCount = (trackPx: number): number =>
+  Math.max(0, Math.floor((trackPx + LCD_GAP) / (LCD_SEGMENT + LCD_GAP)));
+
+/** Segment `i`'s centre on the scale (the position whose state it takes). */
+export function lcdValue(i: number, trackPx: number, scale: ValueRange): number {
+  const centre = i * (LCD_SEGMENT + LCD_GAP) + LCD_SEGMENT / 2;
+  return scale.min + (centre / trackPx) * (scale.max - scale.min);
+}

@@ -659,8 +659,11 @@ export function filterBlockText(p: Exclude<FilterPair, { key: string }>): string
 /** The baseline delta (T22-012), defined in `statDelta.ts` (the stat tile draws it too). */
 export { deltaText };
 
-/** The kinds with a categorical table; I3 adds `pie`; #234 the geomap (T24 §4.14). */
-export type TableKind = 'barchart' | 'stat' | 'geomap';
+/**
+ * The kinds with a categorical table; I2 adds `stat`, I3 `pie`; #234 the geomap (T24 §4.14);
+ * #415 the bar gauge (its rows are `vis/bargauge.ts`'s `bargaugeRows`).
+ */
+export type TableKind = 'barchart' | 'stat' | 'geomap' | 'bargauge';
 
 /**
  * The kit table's rows (T22-013; plan #216 Part 2a §3.3): the columns, then one row per item with
@@ -691,6 +694,7 @@ export interface PanelRows extends TableView {
 export const TABLE_COLUMNS: Readonly<Record<TableKind, readonly string[]>> = Object.freeze({
   barchart: Object.freeze(['name', 'value', 'baseline', 'state', 'drawn', 'shown as']),
   stat: Object.freeze(['name', 'value', 'baseline', 'delta', 'state', 'drawn', 'shown as']),
+  bargauge: Object.freeze(['name', 'value', 'min', 'max', 'state', 'drawn']),
   geomap: Object.freeze([
     'name',
     'key',
@@ -711,7 +715,8 @@ export const TABLE_COLUMNS: Readonly<Record<TableKind, readonly string[]>> = Obj
   ]),
 });
 
-const numberCell = (v: number | null): string => (v === null || Number.isNaN(v) ? '' : String(v));
+export const numberCell = (v: number | null): string =>
+  v === null || Number.isNaN(v) ? '' : String(v);
 
 /**
  * The table view's rows (T22-013): one per mark of `all` (real marks only), in order. `drawn` may
@@ -721,8 +726,8 @@ const numberCell = (v: number | null): string => (v === null || Number.isNaN(v) 
  * `unit`, which the view formats with (Part 3).
  */
 export function panelRows(
-  // The geomap's rows are `vis/geo/rows.ts`'s (`geoTable`).
-  kind: Exclude<TableKind, 'geomap'>,
+  // The geomap's rows are `vis/geo/rows.ts`'s (`geoTable`), the bar gauge's `bargaugeRows`.
+  kind: 'barchart' | 'stat',
   all: readonly Mark[],
   drawn: readonly (CategoryRow | StatTile)[],
   // The view's unit; the cells are raw numbers (T22-013), so this kind needs none.

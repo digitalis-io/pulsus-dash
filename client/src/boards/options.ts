@@ -381,7 +381,7 @@ export const BOARD_LIMIT = Object.freeze({ min: 1, max: 50 } as const);
  * query and shows `panel.kindUnavailable`. The bar chart left it in #173 Part 3b; pie leaves in I3,
  * the geomap in #234 Part 3, the bar gauge (stored from the table version, #414) in #415.
  */
-export const PENDING_KINDS: ReadonlySet<PanelVisKind> = new Set<PanelVisKind>(['pie', 'bargauge']);
+export const PENDING_KINDS: ReadonlySet<PanelVisKind> = new Set<PanelVisKind>(['pie']);
 
 export interface BarchartOptions {
   readonly reducer: Reducer;
@@ -406,6 +406,18 @@ export interface StatOptions {
   readonly textMode: 'auto' | 'value' | 'valueAndName' | 'name';
   readonly graphMode: 'sparkline' | 'none';
   readonly queryType: 'range' | 'instant';
+}
+
+/** A bar gauge's options (T22 §4.7.8) with their defaults (`bargaugeOptions`). */
+export interface BargaugeOptions {
+  readonly reducer: Reducer;
+  readonly categoryBy: string;
+  readonly sort: Sort | 'worst';
+  readonly orientation: 'horizontal' | 'vertical';
+  readonly min: number | undefined;
+  readonly max: number | undefined;
+  readonly mode: 'basic' | 'gradient' | 'lcd';
+  readonly track: boolean;
 }
 
 export { optionValueValid };
@@ -532,5 +544,23 @@ export function statOptions(o: VisOptions | undefined): StatOptions {
     textMode: o?.textMode ?? 'auto',
     graphMode: o?.graphMode ?? 'sparkline',
     queryType: o?.queryType ?? 'range',
+  };
+}
+
+/**
+ * A bar gauge's options with the T22 §4.7.8 defaults: `last`, `''` (the effective label),
+ * `valueDesc`, `horizontal`, min and max absent (auto), `gradient` and the track on.
+ */
+export function bargaugeOptions(o: VisOptions | undefined): BargaugeOptions {
+  const sort = o?.sort;
+  return {
+    reducer: o?.reducer ?? 'last',
+    categoryBy: o?.categoryBy ?? '',
+    sort: sort === 'worst' || isChartSort(sort) ? sort : 'valueDesc',
+    orientation: o?.orientation === 'vertical' ? 'vertical' : 'horizontal',
+    min: o?.min,
+    max: o?.max,
+    mode: o?.mode === 'basic' || o?.mode === 'lcd' ? o.mode : 'gradient',
+    track: o?.track ?? true,
   };
 }
