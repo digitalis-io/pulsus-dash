@@ -162,7 +162,11 @@ interface Faults {
 /** Runs the render worker on `b` in this worker scope. */
 export function runRender(b: RenderBindings): void {
   const scope = self as unknown as Scope;
+  // The script and its imports are here: main starts the boot timeout now (T03 §9.3).
+  scope.postMessage({ t: 'loaded' });
   let booted = false;
+  /** The boot's status went to main: a later throw is not the boot's failure. */
+  let statusPosted = false;
   const early: MainToRender[] = [];
   let shift = 0;
   let faults: Faults | null = null;
@@ -532,6 +536,7 @@ export function runRender(b: RenderBindings): void {
     if (import.meta.env.VITE_ENGINE_PROBE === '1' && m.ringStart !== undefined) {
       (await b.probe()).engine_probe_ring_start(m.ringStart);
     }
+    statusPosted = true;
     if (b.mode === 'st') {
       memory = out.memory;
       cb = st.cb;
@@ -557,7 +562,13 @@ export function runRender(b: RenderBindings): void {
   scope.addEventListener('message', (e) => {
     const m = e.data;
     if (m.t === 'boot') {
-      void boot(m);
+      boot(m).catch((e: unknown) => {
+        // A throw before the status (the engine's start, its instantiation): Failed, with why, at
+        // once rather than at the boot timeout. A later throw is the engine's (a trap).
+        if (statusPosted) throw e;
+        const reason = e instanceof Error ? e.message : String(e);
+        scope.postMessage({ t: 'status', status: 4, adapter: '', cb: 0, reason });
+      });
       return;
     }
     if (!booted) {

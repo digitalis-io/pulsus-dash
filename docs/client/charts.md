@@ -722,6 +722,8 @@ shows `Loading`, and a visualisation change redraws the same result.
 
 ## Histogram transforms (#208 Part 1)
 
+The panel that draws them (Part 2) is [Histogram panel](histogram.md).
+
 The transforms of the histogram panel over raw values live in `src/vis/transforms/`
 ([T21](../../designs/technical/T21-time-and-distribution-panels.md) T21-012 to T21-016). Nothing in
 the app calls them yet: the panel, its Canvas 2D drawing, tooltip, meter popover, table and the

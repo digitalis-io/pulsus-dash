@@ -1,6 +1,6 @@
 // Package spec is the board spec (plan #61 §3.4; v2 by plan #64 Part B §3.1, v3 by #173 Part 1, v4 by
 // #215, v5 by #198 Part 1, v6 by #216 Part 1, v7 by #234 Part 1, v8 by #290, v9 by #289, v10 by #204, v11 by #295, v12 by #298, v13 by #294, v14 by #292,
-// v15 by #204, v16 by #370, v17 by #372, v18 by #170, v19 by #414, v20 by #405): strict,
+// v15 by #204, v16 by #370, v17 by #372, v18 by #170, v19 by #414, v20 by #405, v21 by #208): strict,
 // presence-aware decoding, validation with JSON-pointer field errors, the upcaster entry point
 // (T11 §4.0), canonical JSON and the RFC 6902 patch recorded in the audit trail (T11-006).
 package spec
@@ -29,8 +29,9 @@ import (
 // stateTimeline with its options mappings, showValues, rowHeight and perPage (#170, T21 §5); 19, the
 // table version, adds the kinds table and bargauge and their options (#414, T22 §4.7.8); 20, the
 // style version, adds a line's options fillOpacity, gradientMode, stack and stackGroup (#405, T27
-// §6). Each version is a subset of the next.
-const BoardSchemaVersion int64 = 20 // adds a line's fill and stacking, the style version (#405)
+// §6); 21, the histogram version, adds vis.kind histogram with its options binMode, binCount,
+// binWidth, scale, groupMode and cumulative (#208, T21 §5). Each version is a subset of the next.
+const BoardSchemaVersion int64 = 21 // adds the histogram, the histogram version (#208)
 
 // Board is a board spec. Panels are the ungrouped panels drawn above the sections. Tags are 0 to
 // 16 unique AnnotationTags in their order; an empty list is the same as none (no key).
@@ -243,6 +244,16 @@ type Options struct {
 	GradientMode *string  `json:"gradientMode,omitempty"`
 	Stack        *string  `json:"stack,omitempty"`
 	StackGroup   *string  `json:"stackGroup,omitempty"`
+	// Histogram (v21, the histogram version, #208; T21 §5): the bins (auto, count or width), the
+	// bin count (a whole number 1 to 200, only with count), the bin width (0 < w <= 1e15, required
+	// with width, never with a log scale), the value axis (linear or log), stacked or overlaid
+	// groups (GroupBy above names the label) and the cumulative curve (none, cdf or ecdf).
+	BinMode    *string  `json:"binMode,omitempty"`
+	BinCount   *float64 `json:"binCount,omitempty"`
+	BinWidth   *float64 `json:"binWidth,omitempty"`
+	Scale      *string  `json:"scale,omitempty"`
+	GroupMode  *string  `json:"groupMode,omitempty"`
+	Cumulative *string  `json:"cumulative,omitempty"`
 }
 
 // Sort is options.sort: a name (every kind but the table) or a table's 1 to 3 keys (v19). The
@@ -442,7 +453,7 @@ func DecodeBoard(raw []byte, schemaVersion int64) (Board, error) {
 }
 
 // DecodeBoardUpTo decodes a stored spec of schemaVersion when schemaMax is the newest version the
-// caller reads. Versions 1 to 20 decode unchanged (each is a subset of the next: the identity upcast); a
+// caller reads. Versions 1 to 21 decode unchanged (each is a subset of the next: the identity upcast); a
 // version above schemaMax returns ErrSchemaTooNew and a version below 1 ErrSchemaVersion. With
 // schemaMax 1 it decodes as the previous release did (plan #64 Part B §4.7).
 func DecodeBoardUpTo(raw []byte, schemaVersion, schemaMax int64) (Board, error) {

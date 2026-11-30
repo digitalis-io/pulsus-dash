@@ -12,7 +12,11 @@ import {
 } from '../vis/transforms/histogram.worker';
 import type { HistogramEnv, HistogramWorkerLike } from '../vis/transforms/histogramClient';
 
-export type FakeReplyMode = 'reply' | 'errorReply' | 'errorEvent' | 'silent';
+/**
+ * `errorEvent`: the worker's script threw (an `ErrorEvent`); `refused`: the worker never started (a
+ * plain `error` event, as a CSP or Trusted Types refusal fires).
+ */
+export type FakeReplyMode = 'reply' | 'errorReply' | 'errorEvent' | 'refused' | 'silent';
 
 export class FakeHistogramWorker implements HistogramWorkerLike {
   readonly st: WorkerState = { runId: null, series: [] };
@@ -31,7 +35,8 @@ export class FakeHistogramWorker implements HistogramWorkerLike {
     queueMicrotask(() => {
       if (mode === 'reply') this.deliver(r);
       else if (mode === 'errorReply') this.deliver({ runId: r.runId, error: 'worker failed' });
-      else if (mode === 'errorEvent') this.onerror?.(new Event('error'));
+      else if (mode === 'errorEvent') this.onerror?.(new ErrorEvent('error', { message: 'boom' }));
+      else if (mode === 'refused') this.onerror?.(new Event('error'));
     });
   }
 

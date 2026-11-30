@@ -1,5 +1,5 @@
 /**
- * Board spec v20 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
+ * Board spec v21 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
  * Part 1 §3.2–3.4, v4 by plan #215 §3.7: tags, accepted and kept; v5 by plan #198 Part 1 §4.1:
  * widgets, query optional, text and clock; v6 by plan #216 Part 1 §4.1: the board list; v7 by plan
  * #234 Part 1 §3.3: the geomap; v8, the units version, by #290 §3.1: `vis.unit`; v9, the variables
@@ -11,7 +11,8 @@
  * the log-dedupe version, by #372: a Logs panel's `dedupe`; v18, the state-timeline version, by
  * #170: the kind `stateTimeline` and its options; v19, the table version, by #414: the kinds
  * `table` and `bargauge` and their options; v20, the style version, by #405: a line's
- * `fillOpacity`, `gradientMode`, `stack` and `stackGroup`): the server's validator
+ * `fillOpacity`, `gradientMode`, `stack` and `stackGroup`; v21, the histogram version, by #208:
+ * the kind `histogram` and its options): the server's validator
  * (`server/internal/spec/shape.go`, `validate.go`) ported to parsed JSON, canonical JSON and panel
  * ids. The two are held together by the shared fixtures `api/fixtures/board-spec/`.
  *
@@ -50,6 +51,7 @@ import {
   BOARD_LIMIT,
   GEO_SIZE,
   GEO_VIEW,
+  HIST_BINS,
   MAX_BOARD_QUERY,
   MAX_OPTION_ABS,
   MAX_ROW_LABELS,
@@ -141,6 +143,7 @@ const VIS_KINDS: readonly string[] = [
   'stateTimeline',
   'table',
   'bargauge',
+  'histogram',
 ];
 const TIME_PATTERN =
   /^(now|now\/d|now-[1-9][0-9]{0,4}[smhdw]|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{3})?)?(Z|[+-]\d{2}:\d{2}))$/;
@@ -738,8 +741,9 @@ function checkRules(c: Collector, b: BoardSpec): void {
   // A widget has neither: each is an unknown key (the shape pass cannot know a later kind).
   const vis = (pointer: string, v: PanelSpec['vis']): void => {
     const widget = isWidgetKind(v.kind);
-    // A state timeline's states come from its mappings: it has no thresholds (T21 §5).
-    const noThresholds = widget || v.kind === 'stateTimeline';
+    // A state timeline's states come from its mappings, and a histogram's value axis holds bins:
+    // neither has thresholds (T21 §5).
+    const noThresholds = widget || v.kind === 'stateTimeline' || v.kind === 'histogram';
     if (v.thresholds !== undefined && noThresholds)
       c.add(`${pointer}/thresholds`, 'board.json.unknownKey');
     if (v.legend !== undefined && widget) c.add(`${pointer}/legend`, 'board.json.unknownKey');
@@ -777,6 +781,7 @@ function checkRules(c: Collector, b: BoardSpec): void {
       if (v.kind === 'geomap') {
         geomapOptions(`${pointer}/options`, v.options, (th?.steps.length ?? 0) > 0);
       }
+      if (v.kind === 'histogram') histogramRules(`${pointer}/options`, v.options);
     }
   };
   // The unit (`validate.go` `unit`, #290 §3.1), after the legend: a widget has none; the id is
@@ -1097,6 +1102,40 @@ function checkRules(c: Collector, b: BoardSpec): void {
         v.zoom <= GEO_VIEW.maxZoom;
       if (!ok) c.add(`${pointer}/view`, invalid('view'));
     }
+  };
+  // A histogram's keys (`validate.go` `histogramOptions`, board spec v21, #208, T21 §5): binMode,
+  // binCount a whole number 1 to 200 only with count, binWidth 0 < w ≤ 1e15 required with width and
+  // never with another mode or a log scale, scale, groupBy '' or a label key, groupMode and
+  // cumulative; each an error at its key.
+  const histogramRules = (pointer: string, o: VisOptions): void => {
+    const invalid = (k: string): string => `board.options.${k}.invalid`;
+    const enumOf = (k: string, s: string | undefined, set: readonly string[]): void => {
+      if (s !== undefined) str(`${pointer}/${k}`, s, oneOf(set, invalid(k)));
+    };
+    enumOf('binMode', o.binMode, OPTION_VALUES.binMode);
+    const mode: string = o.binMode ?? 'auto';
+    const n = o.binCount;
+    if (
+      n !== undefined &&
+      (mode !== 'count' || !Number.isInteger(n) || n < 1 || n > HIST_BINS.maxCount)
+    ) {
+      c.add(`${pointer}/binCount`, invalid('binCount'));
+    }
+    const w = o.binWidth;
+    const log = o.scale === 'log';
+    if (w === undefined) {
+      if (mode === 'width') c.add(`${pointer}/binWidth`, invalid('binWidth'));
+    } else if (mode !== 'width' || log || !(w > 0 && w <= HIST_BINS.maxWidth)) {
+      c.add(`${pointer}/binWidth`, invalid('binWidth'));
+    }
+    enumOf('scale', o.scale, OPTION_VALUES.scale);
+    if (o.groupBy !== undefined && o.groupBy !== null && o.groupBy !== '') {
+      str(`${pointer}/groupBy`, o.groupBy, (x) =>
+        FILTER_LABEL.test(x) ? null : invalid('groupBy'),
+      );
+    }
+    enumOf('groupMode', o.groupMode, OPTION_VALUES.groupMode);
+    enumOf('cumulative', o.cumulative, OPTION_VALUES.cumulative);
   };
   // A clock's zones (`validate.go` `zones`): 1 to 12 at the list, then each tz and label.
   const zones = (pointer: string, list: readonly ClockZone[]): void => {

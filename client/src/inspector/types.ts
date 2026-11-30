@@ -11,7 +11,8 @@ import type { BoardFilter } from '../state/boardParams';
 import type { ContextSearch } from '../state/contextSearch';
 import type { State } from '../theme/stateEncoding';
 import type { GeoInspectorTarget } from '../vis/geo/targets';
-import type { TableRowTarget } from '../vis/table/rowTarget';
+import type { TableRowTarget } from '../vis/table/rowTargetTypes';
+import type { BinInspectorTarget } from '../vis/transforms/binTarget';
 import type { MemberSection } from './members';
 
 export type Labels = Readonly<Record<string, string>>;
@@ -66,7 +67,7 @@ export interface StateInspectorTarget {
   readonly parts: number;
 }
 
-/** I1's targets, #173's `mark`, #234's `geo`, #170's `stateRun` and #414's `tableRow` (T25 §5); #177 adds `flame`. */
+/** I1's targets, #173's `mark`, #234's `geo`, #170's `stateRun`, #414's `tableRow` and #208's `bin` (T25 §5); #177 adds `flame`. */
 export type InspectorTarget =
   | {
       readonly type: 'point';
@@ -113,7 +114,9 @@ export type InspectorTarget =
   /** A state timeline segment (T21-009, #170). */
   | { readonly type: 'stateRun'; readonly target: StateInspectorTarget }
   /** A table row (T25-002, T22-026; #414): its fields, values, units, states and labels. */
-  | { readonly type: 'tableRow'; readonly target: TableRowTarget };
+  | { readonly type: 'tableRow'; readonly target: TableRowTarget }
+  /** A histogram bin (T21 §5, T21-015, T25-011; #208). */
+  | { readonly type: 'bin'; readonly target: BinInspectorTarget };
 
 /** The page selection: the engine seam's `FrameSelection` (ADR-0025). */
 export type Selection = FrameSelection;

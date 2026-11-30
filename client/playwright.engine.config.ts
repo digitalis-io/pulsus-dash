@@ -52,7 +52,7 @@ export default defineConfig({
   testDir: 'e2e',
   // config/engineSpecs.ts (plan #263): the engine-only specs and the shared ones.
   testMatch: [...ENGINE_ONLY_SPECS, ...ENGINE_SHARED_SPECS],
-  grep: /mode-matrix|line presence|engine-line|engine-recovery|csp-violations \(engine\)|e2e:shim-fuzz|bench:shim-input-cost|e2e:engine-camera|e2e:engine-hover|e2e:engine-layer|e2e:engine-selection|selection-sources \(engine\)|e2e:engine-dsf|e2e:morph-3d|e2e:workspace-3d|e2e:engine-kind-swap|e2e:engine-labels|e2e:text-fallback|e2e:text-dom-match|e2e:no-dom-vis/,
+  grep: /mode-matrix|line presence|engine-line|engine-recovery|csp-violations \(engine\)|e2e:shim-fuzz|bench:shim-input-cost|e2e:engine-camera|e2e:engine-hover|e2e:engine-layer|e2e:engine-selection|selection-sources \(engine\)|e2e:engine-dsf|e2e:morph-3d|e2e:workspace-3d|e2e:engine-kind-swap|e2e:engine-labels|e2e:text-fallback|e2e:text-dom-match|e2e:no-dom-vis|e2e:engine-boot-slow/,
   retries: 0,
   workers: 2,
   reporter: [['list'], ['./e2e/engineLegsReporter.ts']],

@@ -3,33 +3,11 @@
  * fields (their shown text, raw number, unit and state), its labels and what it selects — a series
  * row its key, a joined row its members, a time row its interval [t, t + step) with no keys.
  */
-import type { Labels, State } from '../../data/frames';
-import type { Unit } from '../../i18n/format';
 import { displayText } from './cells';
 import { cellNumber, cellState, QUERY_ID, SERIES_ID, TIME_ID, type TableModel } from './model';
 
-export interface TableRowField {
-  readonly id: string;
-  readonly header: string;
-  readonly text: string;
-  /** A number or time cell's value; null for text and empty cells. */
-  readonly value: number | null;
-  readonly unit: Unit | null;
-  readonly state: State | null;
-}
-
-export interface TableRowTarget {
-  readonly panelId: string | null;
-  readonly title: string;
-  readonly key: string;
-  /** A joined row's series keys; null for the other rows. */
-  readonly members: readonly string[] | null;
-  /** A time row's interval; null for the other rows. */
-  readonly interval: { readonly fromMs: number; readonly toMs: number } | null;
-  readonly fields: readonly TableRowField[];
-  /** The row's label cells (series and joined rows); empty for a time row. */
-  readonly labels: Labels;
-}
+export type { TableRowField, TableRowTarget } from './rowTargetTypes';
+import type { TableRowField, TableRowTarget } from './rowTargetTypes';
 
 /** A string column that holds a label: not `Query`, `Series` or a time. */
 const isLabel = (id: string, type: string): boolean =>
