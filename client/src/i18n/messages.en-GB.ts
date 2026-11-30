@@ -1151,7 +1151,6 @@ export const messages = {
   'stat.tiles': '{title}: {n} tiles',
   'stat.tile': '{name}: {value}',
   'stat.tile.state': '{name}: {value}, {state}',
-  'stat.issues.label': 'Problems: {text}',
   'hist.line': '{name}: {parts}',
   'hist.line.nonPositive': '{n} ≤ 0',
   'hist.line.infinite': '{n} infinite',

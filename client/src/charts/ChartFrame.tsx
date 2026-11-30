@@ -883,6 +883,10 @@ export function ChartFrame({
           hostRef={hostRef}
           selected={selectedKeys}
           window={{ fromMs, toMs }}
+          single={{
+            label: t('inspector.inspect', { title: spec.title }),
+            target: () => statTarget(spec, frameData, names),
+          }}
           {...(onInspect === undefined ? {} : { onInspect })}
         />
       )}

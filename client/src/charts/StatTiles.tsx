@@ -101,6 +101,7 @@ export function StatTiles({
   hostRef,
   selected,
   window,
+  single,
   onInspect,
 }: {
   spec: StatSpec;
@@ -112,6 +113,11 @@ export function StatTiles({
   selected: ReadonlySet<string>;
   /** The Context window the tiles are reduced over (the Inspector's fact). */
   window: TimeWindow;
+  /**
+   * One tile keeps the single stat's inspect button (#192): its name `Inspect ‹title›` and its
+   * value target, with the state chip the panel adds.
+   */
+  single?: { readonly label: string; readonly target: () => InspectorTarget };
   onInspect?: (target: InspectorTarget, source: 'pointer' | 'keyboard', el: HTMLElement) => void;
 }): JSX.Element {
   const [active, setActive] = useState(0);
@@ -121,6 +127,7 @@ export function StatTiles({
   const rects =
     size === null ? [] : statGrid(tiles.length, size.width, size.height, spec.orientation);
   const at = Math.min(active, Math.max(0, tiles.length - 1));
+  const one = tiles.length === 1 && single !== undefined;
   // CSSOM, not inline styles (CSP style-src, T01-010).
   useLayoutEffect(() => {
     rects.forEach((r, i) => {
@@ -177,12 +184,13 @@ export function StatTiles({
               type="button"
               tabIndex={i === at ? 0 : -1}
               className={cx(styles['statTile'])}
-              aria-label={tileName(spec, x, d)}
+              aria-label={one ? single.label : tileName(spec, x, d)}
               aria-pressed={selected.has(x.key) ? true : undefined}
               data-stat-tile=""
               data-key={x.key}
               data-state={x.state ?? undefined}
               data-delta={d ?? undefined}
+              data-value={Number.isFinite(x.value) ? formatValue(x.value, spec.unit) : undefined}
               onKeyDown={(e) => {
                 move(e, i);
               }}
@@ -202,7 +210,7 @@ export function StatTiles({
               onClick={(e) => {
                 setActive(i);
                 onInspect?.(
-                  tileTarget(x, spec, window),
+                  one ? single.target() : tileTarget(x, spec, window),
                   e.detail === 0 ? 'keyboard' : 'pointer',
                   e.currentTarget,
                 );

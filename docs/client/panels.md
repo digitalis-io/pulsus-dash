@@ -583,8 +583,9 @@ name, the value, the state, then the delta and `<baseline> 1 d ago`, or the reas
 **The panel** (`pages/board/PanelFrame.tsx`). The threshold subline stays for one tile; a grid has
 none. Under the tiles, one line holds the notice, `Baseline unavailable: the shifted query failed.`
 and the coverage meter when it is not `100 %` (`data-stat-notice`, `[data-coverage-meter]`). The
-header tag of a grid with thresholds is the worst tile's state, with the counts when any tile is
-non-OK (`■ 1 failing · ◐ 1 watch`, worst first, zeros left out; named `Problems: …`). The baseline
+header tag of a grid with thresholds is the worst tile's state (the one-tile tag), followed by the
+counts in `text-muted` when any tile is non-OK (`■ 1 failing · ◐ 1 watch`, worst first, zeros left
+out; `data-stat-issues`). The baseline
 run (`usePanelRun`) runs for a stat with a saved `baselineOffset`, beside the main request under
 one controller, as the bar chart's; a stat has no ghost toggle.
 

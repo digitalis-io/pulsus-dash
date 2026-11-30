@@ -122,7 +122,17 @@ export function statTarget(
       state: null,
     };
   }
-  const s = seriesOf(data)[0];
+  // A `stats` frame's one tile is its series (ADR-0051): its key, labels, name and sparkline.
+  const tile = data.kind === 'stats' ? data.tiles[0] : undefined;
+  const s =
+    tile === undefined
+      ? seriesOf(data)[0]
+      : {
+          key: tile.key,
+          labels: tile.labels,
+          timestamps: tile.spark?.timestamps ?? new Float64Array(0),
+          values: tile.spark?.values ?? new Float64Array(0),
+        };
   let tMs: number | null = null;
   if (s !== undefined) {
     for (let i = s.values.length - 1; i >= 0; i--) {
@@ -136,7 +146,11 @@ export function statTarget(
     type: 'value',
     key: s?.key ?? null,
     labels: s?.labels ?? {},
-    name: s === undefined ? spec.title : (names?.get(s.key) ?? seriesName(s.labels)),
+    name:
+      s === undefined
+        ? spec.title
+        : (names?.get(s.key) ??
+          (tile !== undefined && tile.name !== '' ? tile.name : seriesName(s.labels))),
     value: statValue(data),
     tMs,
     state: null,

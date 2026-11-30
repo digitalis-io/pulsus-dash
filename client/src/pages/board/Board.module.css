@@ -960,24 +960,15 @@
   align-self: center;
 }
 
-/* A grid's problems in the header (T22-023 (b)): the glyphs and counts in the worst state's text
-   colour; the counts are tabular. */
+/* A grid's problem counts after its tag (T22-023 (b)): muted, tabular, one line. */
 .statIssuesText {
-  color: var(--state-text);
+  margin-inline-start: var(--space-2);
+  color: var(--text-muted);
   font-size: var(--font-size-xs);
   font-variant-numeric: tabular-nums;
-  font-weight: var(--font-weight-semibold);
   white-space: nowrap;
 }
 
-@media (forced-colors: active) {
-  .statIssuesText {
-    color: CanvasText;
-  }
-}
-
-/* A threshold state change on a refresh crossfades the tag's colours over the refresh follow's
-   token (0 ms under reduced motion). */
 .statChip *,
 .statChip *::before {
   transition:

@@ -231,23 +231,17 @@ export function statIssues(view: PanelView): string | null {
   return parts.length === 0 ? null : parts.join(' · ');
 }
 
-/** The stat's state tag in the panel header (#282 Part 2a §4.4); a grid's with its problems. */
+/**
+ * The stat's state tag in the panel header (#282 Part 2a §4.4): the worst state's tag; a grid adds
+ * its problem counts after it (T22-023 (b)), muted.
+ */
 function StatTag({ state, issues = null }: { state: State | null; issues?: string | null }) {
   if (state === null) return null;
   return (
-    <span
-      className={cx(styles['statChip'])}
-      data-stat-chip=""
-      data-state={state}
-      {...(issues === null ? {} : { 'aria-label': t('stat.issues.label', { text: issues }) })}
-    >
-      {issues === null ? (
-        <StateGlyph state={state} variant="tag" />
-      ) : (
-        <span
-          className={cx(StateEncoding[state].className, styles['statIssuesText'])}
-          aria-hidden="true"
-        >
+    <span className={cx(styles['statChip'])} data-stat-chip="" data-state={state}>
+      <StateGlyph state={state} variant="tag" />
+      {issues !== null && (
+        <span className={cx(styles['statIssuesText'])} data-stat-issues="">
           {issues}
         </span>
       )}

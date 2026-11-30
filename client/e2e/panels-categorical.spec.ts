@@ -687,14 +687,16 @@ test.describe('panels-categorical (fake)', () => {
     await expect(rate.locator('[data-stat-tooltip]:not([hidden])')).toContainText('100 /s 1 d ago');
     // A failed baseline keeps the value and hides the delta, with the note.
     const other = none.locator('[data-stat-tile]');
-    await expect(other).toHaveAccessibleName(/120 \/s/);
+    // One tile keeps the single stat's inspect button (#192); its value is on the tile.
+    await expect(other).toHaveAccessibleName('Inspect No base');
+    await expect(other).toHaveAttribute('data-value', '120 /s');
     await expect(other).not.toHaveAttribute('data-delta', /./);
     await expect(none.locator('[data-stat-notice]')).toContainText(
       'Baseline unavailable: the shifted query failed.',
     );
     // A tile click opens the Inspector on its value.
     await tile.click();
-    await expect(inspector(page).locator('[data-inspector-value]')).toHaveText('120 /s');
+    await expect(inspector(page).locator('[data-inspector-value]')).toContainText('120');
   });
 
   test('e2e:stat-grid', async ({ page, request }, info) => {
@@ -727,6 +729,7 @@ test.describe('panels-categorical (fake)', () => {
     await page.keyboard.press('Home');
     await expect(tiles.first()).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(inspector(page).locator('[data-inspector-value]')).toHaveText('120');
+    // The failing tile's value, after its state glyph.
+    await expect(inspector(page).locator('[data-inspector-value]')).toContainText('120');
   });
 });
