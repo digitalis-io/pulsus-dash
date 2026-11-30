@@ -1,10 +1,13 @@
 /**
  * The Explore › Logs keys of the URL search (IA-022, plan #66 Part C §3.1): `q` (the LogQL query),
- * `dir` (`forward` = oldest first; absent = newest first), `wrap` (`on` wraps the lines) and
- * `minimap` (`off` hides the minimap, T26-010). With
+ * `dir` (`forward` = oldest first; absent = newest first), `wrap` (`on` wraps the lines),
+ * `minimap` (`off` hides the minimap, T26-010), `pretty` (`on` prettifies JSON lines, T26-010) and
+ * `dedupe` (`exact`, `numbers` or `signature`, T26-025).
+ * With
  * `contextSearch.ts` this is the only reader and writer of these keys (ADR-0017). Reading defaults
  * and canonicalises; writing omits default values and keeps every pair sorted by key.
  */
+import { dedupeModeOf, type DedupeMode } from '../logs/dedupe';
 import {
   contextSearchString,
   readContextSearch,
@@ -20,6 +23,10 @@ export interface LogsParams {
   readonly wrap: boolean;
   /** `minimap=off` in the URL; absent or any other value = on (T26-010). */
   readonly minimap: boolean;
+  /** `pretty=on` in the URL; absent or any other value = off (T26-010). */
+  readonly prettify: boolean;
+  /** `dedupe=exact|numbers|signature` in the URL; absent or any other value = off (T26-025). */
+  readonly dedupe: DedupeMode;
 }
 
 export const DEFAULT_LOGS: LogsParams = Object.freeze({
@@ -27,9 +34,11 @@ export const DEFAULT_LOGS: LogsParams = Object.freeze({
   dir: 'backward',
   wrap: false,
   minimap: true,
+  prettify: false,
+  dedupe: 'off',
 });
 
-const LOGS_KEYS: readonly string[] = ['q', 'dir', 'wrap', 'minimap'];
+const LOGS_KEYS: readonly string[] = ['q', 'dir', 'wrap', 'minimap', 'pretty', 'dedupe'];
 
 /** First value of each key, as `readExploreParams`. */
 export function readLogsParams(rest: readonly SearchParamPair[]): LogsParams {
@@ -39,10 +48,12 @@ export function readLogsParams(rest: readonly SearchParamPair[]): LogsParams {
     dir: first('dir') === 'forward' ? 'forward' : 'backward',
     wrap: first('wrap') === 'on',
     minimap: first('minimap') !== 'off',
+    prettify: first('pretty') === 'on',
+    dedupe: dedupeModeOf(first('dedupe')),
   };
 }
 
-/** `rest` without `q`, `dir`, `wrap`, `minimap`, plus the non-default keys, sorted by key (stable, UTF-16). */
+/** `rest` without `q`, `dir`, `wrap`, `minimap`, `pretty`, `dedupe`, plus the non-default keys, sorted by key (stable, UTF-16). */
 export function writeLogsParams(
   rest: readonly SearchParamPair[],
   p: LogsParams,
@@ -52,6 +63,8 @@ export function writeLogsParams(
   if (p.dir === 'forward') out.push(['dir', 'forward']);
   if (p.wrap) out.push(['wrap', 'on']);
   if (!p.minimap) out.push(['minimap', 'off']);
+  if (p.prettify) out.push(['pretty', 'on']);
+  if (p.dedupe !== 'off') out.push(['dedupe', p.dedupe]);
   // Array.prototype.sort is stable; `<` compares UTF-16 code units, as `readContextSearch`.
   return out.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
 }

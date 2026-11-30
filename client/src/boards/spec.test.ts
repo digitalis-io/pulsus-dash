@@ -594,7 +594,7 @@ describe('unit:board-spec (TS)', () => {
 
   it('every option key has text', () => {
     const catalogue = new Set<string>(Object.values(messages));
-    expect(OPTION_ORDER).toHaveLength(43);
+    expect(OPTION_ORDER).toHaveLength(46);
     // The widget keys (T24 §5.1): content has a byte bound, seconds and date no rule; the geomap's
     // cluster and wheelZoom (T24 §5.15) none either.
     const keyOf: Partial<Record<string, string | null>> = {
@@ -603,8 +603,11 @@ describe('unit:board-spec (TS)', () => {
       date: null,
       cluster: null,
       wheelZoom: null,
-      // A Logs panel's wrap (board spec v12, #298): a bool, no rule.
+      // A Logs panel's wrap (board spec v12, #298): a bool, no rule; minimap and prettify (v16,
+      // the log-view version, #370) the same.
       wrap: null,
+      minimap: null,
+      prettify: null,
     };
     for (const k of OPTION_ORDER) {
       const rule = keyOf[k] === undefined ? `${k}.invalid` : keyOf[k];
@@ -1237,6 +1240,99 @@ describe('unit:board-spec-queries (TS)', () => {
     for (const pointer of ['/panels/0/queries', '/sections/0/panels/0/queries']) {
       expect(saveFieldMessage(spec, { pointer, messageKey: 'board.json.unknownKey' })).toBe(
         'This server does not support multiple queries yet',
+      );
+    }
+  });
+});
+
+// unit:board-spec-log-view (#370; T26 §5.3, T11-016): board spec v16, the log-view version.
+describe('unit:board-spec-log-view (TS)', () => {
+  it("the v16 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v16-log-view.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (board_test.go v16CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      'ffd18e07ad99992d3c63618a53b5fbaa8e43b038a0438712cab757755f71680f',
+    );
+    expect(x.panels[0]?.vis.options).toEqual({ minimap: false, prettify: true });
+  });
+
+  it('log view rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('logview-'));
+    expect(rows.map((c) => c.name)).toEqual([
+      'logview-minimap-type',
+      'logview-prettify-type',
+      'logview-minimap-line',
+      'logview-prettify-stat',
+    ]);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+  });
+
+  it('the save text: an old server refuses the minimap and prettify options', () => {
+    const spec = fixture('v16-log-view.json') as BoardSpec;
+    for (const pointer of [
+      '/panels/0/vis/options/minimap',
+      '/panels/0/vis/options/prettify',
+      '/sections/0/panels/0/vis/options/prettify',
+    ]) {
+      expect(saveFieldMessage(spec, { pointer, messageKey: 'board.json.unknownKey' })).toBe(
+        'This server does not support saved log display options yet',
+      );
+    }
+  });
+});
+
+// unit:board-spec-log-dedupe (#372; T26 §5.3, T11-016): board spec v17, the log-dedupe version.
+describe('unit:board-spec-log-dedupe (TS)', () => {
+  it("the v17 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v17-log-dedupe.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (board_test.go v17CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      'cc4970688de62f44a9df61e37cb0df978628b25a8ef43a413ca7a37bab791a14',
+    );
+    expect(x.panels[0]?.vis.options).toEqual({ dedupe: 'numbers' });
+  });
+
+  it('log dedupe rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('logdedupe-'));
+    expect(rows.map((c) => c.name)).toEqual([
+      'logdedupe-invalid',
+      'logdedupe-type',
+      'logdedupe-line',
+    ]);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+    expect(fieldMessage('board.options.dedupe.invalid')).toBe(
+      'Choose Off, Exact, Numbers or Signature.',
+    );
+  });
+
+  it('the save text: an old server refuses dedupe', () => {
+    const spec = fixture('v17-log-dedupe.json') as BoardSpec;
+    for (const pointer of [
+      '/panels/0/vis/options/dedupe',
+      '/sections/0/panels/0/vis/options/dedupe',
+    ]) {
+      expect(saveFieldMessage(spec, { pointer, messageKey: 'board.json.unknownKey' })).toBe(
+        'This server does not support saved log display options yet',
       );
     }
   });

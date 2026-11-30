@@ -56,6 +56,8 @@ func TestE2ETranscripts(t *testing.T) {
 		"parse-error-nopos", "parse-error-position",
 		// The multi-query panel set (#204 e2e:board-two-queries): A, B and A / B expanded.
 		"queries-insert", "queries-ratio", "queries-select",
+		// The board refresh follow (ADR-0048 e2e:board-refresh-follow): waves answered late.
+		"refresh-follow-fast", "refresh-follow-mid", "refresh-follow-slow",
 		"runtimeinfo",
 		"scalar", "slow-final-chromium", "slow-final-firefox", "slow-final-webkit", "slow",
 		"too-broad", "truncated",

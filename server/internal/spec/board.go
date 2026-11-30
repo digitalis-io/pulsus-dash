@@ -1,6 +1,6 @@
 // Package spec is the board spec (plan #61 §3.4; v2 by plan #64 Part B §3.1, v3 by #173 Part 1, v4 by
 // #215, v5 by #198 Part 1, v6 by #216 Part 1, v7 by #234 Part 1, v8 by #290, v9 by #289, v10 by #204, v11 by #295, v12 by #298, v13 by #294, v14 by #292,
-// v15 by #204, v18 by #170): strict,
+// v15 by #204, v16 by #370, v17 by #372, v18 by #170): strict,
 // presence-aware decoding, validation with JSON-pointer field errors, the upcaster entry point
 // (T11 §4.0), canonical JSON and the RFC 6902 patch recorded in the audit trail (T11-006).
 package spec
@@ -23,10 +23,11 @@ import (
 // VIZ-057); 12, the log-display version, adds a Logs panel's options wrap, order, rowLabels and
 // level (#298); 13, the refresh-zone version, adds the board's refresh and timeZone (#294); 14, the
 // stat-instant version, adds a stat's options.queryType (#292, T22-020); 15, the multi-query
-// version, adds a data panel's queries A to D (#204, SRF-030, T22 §6.6); 16 and 17 are the
-// versions of #370 and #372; 18, the state-timeline version, adds vis.kind stateTimeline with its
-// options mappings, showValues, rowHeight and perPage (#170, T21 §5). Each version is a subset of
-// the next.
+// version, adds a data panel's queries A to D (#204, SRF-030, T22 §6.6); 16, the log-view version,
+// adds a Logs panel's options minimap and prettify (#370, T26 §5.3); 17, the log-dedupe version,
+// adds a Logs panel's option dedupe (#372, T26 §5.3); 18, the state-timeline version, adds vis.kind
+// stateTimeline with its options mappings, showValues, rowHeight and perPage (#170, T21 §5). Each
+// version is a subset of the next.
 const BoardSchemaVersion int64 = 18 // adds the state timeline, the state-timeline version (#170)
 
 // Board is a board spec. Panels are the ungrouped panels drawn above the sections. Tags are 0 to
@@ -210,6 +211,12 @@ type Options struct {
 	Level     *string  `json:"level,omitempty"`
 	// Stat (v14, the stat-instant version, #292): range (default) or instant.
 	QueryType *string `json:"queryType,omitempty"`
+	// Logs (v16, the log-view version, #370): the minimap column (true when absent) and Prettify
+	// JSON (false when absent).
+	Minimap  *bool `json:"minimap,omitempty"`
+	Prettify *bool `json:"prettify,omitempty"`
+	// Logs (v17, the log-dedupe version, #372): off (default), exact, numbers or signature.
+	Dedupe *string `json:"dedupe,omitempty"`
 	// State timeline (v18, the state-timeline version, #170; T21 §5): value mappings (at most 32,
 	// first match wins), when to draw value texts (auto, always or never), the bar's share of a row
 	// (0.5 to 1) and rows per page (a whole number 1 to 100).

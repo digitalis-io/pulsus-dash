@@ -925,6 +925,10 @@ export interface components {
             level?: "tag" | "none";
             /** @enum {string} */
             queryType?: "range" | "instant";
+            minimap?: boolean;
+            prettify?: boolean;
+            /** @enum {string} */
+            dedupe?: "off" | "exact" | "numbers" | "signature";
             mappings?: components["schemas"]["ValueMapping"][];
             /** @enum {string} */
             showValues?: "auto" | "always" | "never";

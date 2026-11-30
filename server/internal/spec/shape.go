@@ -107,6 +107,10 @@ var (
 		{"rowLabels", false, valueType{kind: kArray, elem: &tString}}, {"level", false, tString},
 		// Board spec v14 (#292): a stat's query type.
 		{"queryType", false, tString},
+		// Board spec v16 (#370): a Logs panel's minimap and Prettify JSON.
+		{"minimap", false, tBool}, {"prettify", false, tBool},
+		// Board spec v17 (#372): a Logs panel's dedupe.
+		{"dedupe", false, tString},
 		// Board spec v18 (#170, T21 §5): a state timeline's mappings and display.
 		{"mappings", false, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: mappingShape}}},
 		{"showValues", false, tString}, {"rowHeight", false, tNumber}, {"perPage", false, tNumber}}
@@ -132,7 +136,7 @@ var (
 		"bars":          {},
 		"heatmap":       {},
 		"stat":          {"reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "colourMode", "textMode", "graphMode", "queryType"},
-		"logs":          {"wrap", "order", "rowLabels", "level"},
+		"logs":          {"wrap", "order", "rowLabels", "level", "minimap", "prettify", "dedupe"},
 		"barchart":      {"reducer", "baselineOffset", "categoryBy", "sort", "orientation", "valueLabels", "min", "max"},
 		"pie":           {"reducer", "categoryBy", "sort", "donut", "labels", "parts"},
 		"text":          {"mode", "content", "language"},

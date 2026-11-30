@@ -25,7 +25,7 @@ export const REVEAL_ARM_MS = 4_000;
 /** The refresh follow's glide (`motion.range-follow`, on `motion.easing-out`). */
 export const FOLLOW_MS: number = motion['range-follow'];
 /** A follow waits this long for its window's data before it glides anyway. */
-export const FOLLOW_HOLD_MS = 2_000;
+export const FOLLOW_HOLD_MS = 3_000;
 
 /** The four control values of a CSS `cubic-bezier(x1, y1, x2, y2)`. */
 function parseBezier(text: string): readonly [number, number, number, number] {

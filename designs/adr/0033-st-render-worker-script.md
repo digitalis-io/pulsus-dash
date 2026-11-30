@@ -3,6 +3,7 @@
 | | |
 |---|---|
 | **Status** | Accepted (2026-11-27, on merge of #68 Part C2d2, under the owner's standing authorisation for pipeline design changes) |
+| **Amended by** | [ADR-0042](0042-app-worker-policy.md) (§Consequences, last item: only engine workers join `pulsus-engine`; application workers use `pulsus-app-workers`) |
 | **Amends** | [ADR-0026](0026-engine-csp-and-worker-policy.md) decision 2 (the policy admits three worker scripts of the build, not two) and its §Consequences (no `Atomics.waitAsync`, or no cross-origin isolation, selects the single-thread engine, not Canvas 2D). Exact-URL matching, the single policy, the CSP string and decisions 1 and 3 are unchanged |
 | **Source** | Issue #68 Part C2d2 (`dash-core-st` and the ST mode) |
 | **See** | [T03](../technical/T03-browser-runtime.md) §4.1, §5.2, §7.3, §9.2; [T18](../technical/T18-security.md) T18-005, T18-006; [T05](../technical/T05-testing-and-performance.md) §7.1 (`e2e:mode-matrix`, `e2e:csp-violations`); [ADR-0016](0016-asset-integrity-verified-by-bff.md) |

@@ -1,9 +1,12 @@
 /**
- * The minimap's model (T26 §5.1; T26-001 to T26-004): the shown list as a `MinimapSource`, its
- * error density per bin, the bar length of a bin, the row under a point and the viewport box.
+ * The minimap's model (T26 §5.1; T26-001 to T26-004, T26-026): the shown list as a
+ * `MinimapSource` (the held rows, Filter lines' matches, or any derived sequence such as dedupe's
+ * groups, whose rows stand for their lines), its error density per bin, the bar length of a bin,
+ * the row under a point and the viewport box.
  * Every function is pure; `LogMinimap` draws and places from them.
  */
 import { LOG_LEVELS } from '../data/logFrame';
+import type { ShownSequence } from './dedupe';
 import type { LogBuffer } from './logBuffer';
 
 /** Bins at most: one per device pixel row of the strip (T26-002). */
@@ -40,52 +43,82 @@ export function heldSource(b: LogBuffer): MinimapSource {
   };
 }
 
-/** The first `n` matches of Filter lines (`ords`, ascending): one pass over them makes a prefix
- *  of their errors, so every count is O(1) and `nextError` a binary search. */
-export function matchSource(b: LogBuffer, ords: ArrayLike<number>, n: number): MinimapSource {
-  const length = Math.max(0, Math.min(n, ords.length));
-  const prefix = new Uint32Array(length + 1);
-  let errors = 0;
-  for (let i = 0; i < length; i += 1) {
-    const level = b.levelAt(ords[i] ?? -1);
-    if (level === ERROR || level === CRITICAL) errors += 1;
-    prefix[i + 1] = errors;
-  }
-  const at = (i: number): number => prefix[Math.min(Math.max(i, 0), length)] ?? 0;
+/** A source over prefix sums of the lines and errors rows represent: every count is O(1) and
+ *  `nextError` a binary search. */
+function prefixSource(length: number, lines: Float64Array, errors: Float64Array): MinimapSource {
+  const at = (p: Float64Array, i: number): number => p[Math.min(Math.max(i, 0), length)] ?? 0;
   return {
     length,
-    errorsIn: (i0, i1) => (i1 > i0 ? at(i1) - at(i0) : 0),
-    linesIn: (i0, i1) => Math.max(0, Math.min(i1, length) - Math.max(i0, 0)),
+    errorsIn: (i0, i1) => (i1 > i0 ? at(errors, i1) - at(errors, i0) : 0),
+    linesIn: (i0, i1) => (i1 > i0 ? at(lines, i1) - at(lines, i0) : 0),
     nextError: (i, dir) => {
       if (dir === 1) {
         const from = Math.max(i, 0);
-        if (from >= length || at(length) === at(from)) return null;
+        if (from >= length || at(errors, length) === at(errors, from)) return null;
         // The least r ≥ from with prefix[r + 1] > prefix[from].
-        const base = at(from);
+        const base = at(errors, from);
         let lo = from;
         let hi = length - 1;
         while (lo < hi) {
           const mid = (lo + hi) >>> 1;
-          if (at(mid + 1) > base) hi = mid;
+          if (at(errors, mid + 1) > base) hi = mid;
           else lo = mid + 1;
         }
         return lo;
       }
       const end = Math.min(i, length - 1) + 1;
       if (end <= 0) return null;
-      const top = at(end);
+      const top = at(errors, end);
       if (top === 0) return null;
       // The greatest r < end with prefix[r] < top.
       let lo = 0;
       let hi = end - 1;
       while (lo < hi) {
         const mid = (lo + hi + 1) >>> 1;
-        if (at(mid) < top) lo = mid;
+        if (at(errors, mid) < top) lo = mid;
         else hi = mid - 1;
       }
       return lo;
     },
   };
+}
+
+/** The first `n` matches of Filter lines (`ords`, ascending): one pass over them makes a prefix
+ *  of their errors. */
+export function matchSource(b: LogBuffer, ords: ArrayLike<number>, n: number): MinimapSource {
+  const length = Math.max(0, Math.min(n, ords.length));
+  const lines = new Float64Array(length + 1);
+  const errors = new Float64Array(length + 1);
+  let e = 0;
+  for (let i = 0; i < length; i += 1) {
+    const level = b.levelAt(ords[i] ?? -1);
+    if (level === ERROR || level === CRITICAL) e += 1;
+    lines[i + 1] = i + 1;
+    errors[i + 1] = e;
+  }
+  return prefixSource(length, lines, errors);
+}
+
+/**
+ * The first `n` rows of a derived sequence (T26-026): a row stands for `countAt` lines, all errors
+ * or none (a group never mixes levels, T26-021). One pass makes prefix sums of the lines and the
+ * errors, so a redraw reads them and never every row.
+ */
+export function sequenceSource(b: LogBuffer, s: ShownSequence, n: number): MinimapSource {
+  const length = Math.max(0, Math.min(n, s.length));
+  const lines = new Float64Array(length + 1);
+  const errors = new Float64Array(length + 1);
+  let l = 0;
+  let e = 0;
+  for (let i = 0; i < length; i += 1) {
+    const c = s.countAt(i);
+    const level = b.levelAt(s.ordAt(i));
+    l += c;
+    if (level === ERROR || level === CRITICAL) e += c;
+    lines[i + 1] = l;
+    errors[i + 1] = e;
+  }
+  return prefixSource(length, lines, errors);
 }
 
 /** The error density of each bin: `min(bins, n)` bins, bin b over rows [⌊b·n/B⌋, ⌊(b+1)·n/B⌋). */

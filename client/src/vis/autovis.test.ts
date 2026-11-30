@@ -299,3 +299,63 @@ describe('unit:autovis-table row 9 (#170, T21-007)', () => {
     expect(autoVis({ ...S, result: up })).toEqual({ vis: 'line', rule: 14 });
   });
 });
+
+describe('unit:autovis-table row 13 (#413)', () => {
+  const WITH_TABLE = new Set([...SHIPPED_VIS, 'table' as const]);
+  const keyed = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      key: (i + 1).toString(16).padStart(16, '0'),
+      labels: { host: `h-${String(i)}` },
+      timestamps: new Float64Array([0]),
+      values: new Float64Array([i]),
+    }));
+  const vector = (n: number) => fromInstant(instant(keyed(n)));
+
+  it('an instant vector of 51 series is a table when the table is available', () => {
+    expect(autoVis({ ...NO, result: vector(51), available: WITH_TABLE })).toEqual({
+      vis: 'table',
+      rule: 13,
+    });
+    expect(
+      autoVis({
+        ...NO,
+        result: vector(51),
+        available: new Set([...EXPLORE_VIS, 'table' as const]),
+      }),
+    ).toEqual({ vis: 'table', rule: 13 });
+  });
+
+  it('two instant refs are a table when the table is available', () => {
+    const refs = [vector(3), vector(2)];
+    expect(autoVis({ ...NO, result: vector(5), refs, available: WITH_TABLE })).toEqual({
+      vis: 'table',
+      rule: 13,
+    });
+    const ranged = [fromRange(range(keyed(3))), vector(2)];
+    expect(autoVis({ ...NO, result: vector(5), refs: ranged, available: WITH_TABLE }).vis).toBe(
+      'line',
+    );
+  });
+
+  it('without the table: a line, or a bar chart from row 11', () => {
+    expect(autoVis({ ...NO, result: vector(51) })).toEqual({ vis: 'line', rule: 14 });
+    expect(autoVis({ ...NO, result: vector(51), available: EXPLORE_VIS })).toEqual({
+      vis: 'line',
+      rule: 14,
+    });
+    const refs = [vector(3), vector(2)];
+    expect(autoVis({ ...NO, result: vector(5), refs, available: EXPLORE_VIS })).toEqual({
+      vis: 'barchart',
+      rule: 11,
+    });
+    expect((SHIPPED_VIS as ReadonlySet<string>).has('table')).toBe(false);
+    expect((EXPLORE_VIS as ReadonlySet<string>).has('table')).toBe(false);
+  });
+
+  it('a single value is still a stat (row 7 first)', () => {
+    expect(autoVis({ ...NO, result: vector(1), available: WITH_TABLE })).toEqual({
+      vis: 'stat',
+      rule: 7,
+    });
+  });
+});

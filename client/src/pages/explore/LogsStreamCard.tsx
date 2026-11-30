@@ -9,6 +9,7 @@ import type { InspectOrigin } from '../../inspector/types';
 import { useChartInspect } from '../../inspector/useChartInspect';
 import { Card } from '../../kit/Card';
 import { cx } from '../../kit/cx';
+import type { DedupeMode } from '../../logs/dedupe';
 import { LogStream } from '../../logs/LogStream';
 import type { LogPager, LogPagerState } from '../../logs/logPager';
 import { CompletenessNotice } from './CompletenessNotice';
@@ -24,6 +25,12 @@ export interface LogsStreamCardProps {
   /** The minimap (T26-010): `minimap=off` in the URL hides it. */
   readonly minimap: boolean;
   readonly onMinimapChange: (on: boolean) => void;
+  /** Prettify JSON (T26-010): `pretty=on` in the URL. */
+  readonly prettify: boolean;
+  readonly onPrettifyChange: (on: boolean) => void;
+  /** Dedupe (T26-025): `dedupe=` in the URL. */
+  readonly dedupe: DedupeMode;
+  readonly onDedupeChange: (m: DedupeMode) => void;
   readonly onDirectionChange: (d: 'backward' | 'forward') => void;
   readonly onRerun: () => void;
   readonly onNarrow: () => void;
@@ -57,6 +64,10 @@ export function LogsStreamCard(p: LogsStreamCardProps): JSX.Element {
             onWrapChange={p.onWrapChange}
             minimap={p.minimap}
             onMinimapChange={p.onMinimapChange}
+            prettify={p.prettify}
+            onPrettifyChange={p.onPrettifyChange}
+            dedupe={p.dedupe}
+            onDedupeChange={p.onDedupeChange}
             onDirectionChange={p.onDirectionChange}
             onRerun={p.onRerun}
             {...(onInspect === undefined ? {} : { onInspect })}

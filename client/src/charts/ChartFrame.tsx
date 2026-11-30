@@ -32,6 +32,7 @@
  * non-empty size), so a re-created frame draws in its first animation frame.
  */
 import {
+  useCallback,
   useContext,
   useId,
   useEffect,
@@ -70,7 +71,8 @@ import type { InspectorTarget } from '../inspector/types';
 import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
 import { Tooltip } from '../kit/Tooltip';
-import { windowMotion, type ResolvedWindow } from '../state/followWindow';
+import { FollowGateContext, type FollowGateKey } from '../state/followGate';
+import { useFollowing, windowMotion, type ResolvedWindow } from '../state/followWindow';
 import { useTimeZone } from '../state/timeZone';
 import { useTimeContext } from '../state/useTimeContext';
 import { size, space } from '../styles/tokens';
@@ -369,8 +371,11 @@ export function ChartFrame({
   panelId,
 }: ChartFrameProps) {
   const engine = useContext(ChartEngineContext);
+  const gate = useContext(FollowGateContext);
+  const [gateKey] = useState<FollowGateKey>(() => ({}));
   const { window: win, search, refreshEpoch, dispatch } = useTimeContext();
   const { from, to } = search;
+  const following = useFollowing();
   const tz = useTimeZone();
   const theme = useResolvedTheme();
   const issue = useMemo(() => validateFrameData(spec, data), [spec, data]);
@@ -390,6 +395,20 @@ export function ChartFrame({
   // The shown series names by key (#204); null without a template.
   const names = useMemo(() => seriesNames(frameData, legendFormat), [frameData, legendFormat]);
   const { fromMs, toMs } = win;
+  // The window, refresh epoch and stale spans of the data the frame was last given. A refresh's
+  // follow holds the answer on screen until its own is in (ADR-0048): meanwhile the spans shown are
+  // those of that data, so a refresh never flashes the stale hatch. A load that ends with no fresh
+  // data (a failed refresh) gives the frame its data again, and the hatch then shows.
+  const [held, setHeld] = useState<{
+    fromMs: number;
+    toMs: number;
+    epoch: number;
+    stale: readonly TimeWindow[];
+  }>(() => ({ fromMs, toMs, epoch: refreshEpoch, stale }));
+  const followPending =
+    !reducedMotion() &&
+    ((following && (held.fromMs !== fromMs || held.toMs !== toMs)) || held.epoch !== refreshEpoch);
+  const shownStale = followPending ? held.stale : stale;
   const isStat = spec.kind === 'stat';
   // A bar chart has no crosshair: its bars report `mark` and `pick` (ADR-0028).
   const isBar = spec.kind === 'barchart';
@@ -409,7 +428,7 @@ export function ChartFrame({
   const valueRange = pin !== null && pin.key === pinKey ? pin.range : null;
   // ADR-0036 (§4.3): no area under forced colours or reduced transparency.
   const areaAllowed = useAreaAllowed();
-  const engineSpec = useMemo<VisSpec>(() => {
+  const nextSpec = useMemo<VisSpec>(() => {
     const pinned =
       valueRange !== null && (spec.kind === 'line' || spec.kind === 'bars')
         ? { ...spec, valueRange }
@@ -418,6 +437,12 @@ export function ChartFrame({
       ? { ...pinned, area: false }
       : pinned;
   }, [spec, valueRange, areaAllowed]);
+  // An equal spec keeps its identity: a panel's run makes a new spec object on every load, and a
+  // new spec is a layout input (it redraws the layer and drops the hover and a held follow).
+  const [engineSpec, setEngineSpec] = useState(nextSpec);
+  const sameSpec =
+    engineSpec === nextSpec || JSON.stringify(engineSpec) === JSON.stringify(nextSpec);
+  if (!sameSpec) setEngineSpec(nextSpec);
 
   const hostRef = useRef<HTMLDivElement>(null);
   const sliderRef = useRef<HTMLDivElement>(null);
@@ -440,6 +465,8 @@ export function ChartFrame({
     engineSpec,
     pinKey,
     frameData,
+    stale,
+    refreshEpoch,
     names,
     from,
     to,
@@ -462,6 +489,8 @@ export function ChartFrame({
       engineSpec,
       pinKey,
       frameData,
+      stale,
+      refreshEpoch,
       names,
       from,
       to,
@@ -697,6 +726,16 @@ export function ChartFrame({
     kindRef.current = engineSpec.kind;
     frameRef.current?.setSpec(engineSpec);
   }, [engineSpec]);
+  /** Gives the frame the latest data (a follow's glides now). */
+  const showData = useCallback(() => {
+    const frame = frameRef.current;
+    if (frame === null) return;
+    const l = latest.current;
+    followRef.current = false;
+    shownRef.current = l.frameData;
+    frame.setData(l.frameData);
+    setHeld({ fromMs: l.fromMs, toMs: l.toMs, epoch: l.refreshEpoch, stale: l.stale });
+  }, []);
   useEffect(() => {
     // A window changed in the same commit goes first: a refresh's follow glides with its data.
     const l = latest.current;
@@ -710,13 +749,23 @@ export function ChartFrame({
     const frame = frameRef.current;
     if (frame === null) return;
     // A follow waits for its answer: the data shown while it loads is held back.
-    if (followRef.current && fetching) return;
+    if (followRef.current && fetching) {
+      gate?.hold(gateKey);
+      return;
+    }
     // The load ended with the data already shown (a failure, the same answer): the follow glides.
     if (frameData === shownRef.current && !followRef.current) return;
-    followRef.current = false;
-    shownRef.current = frameData;
-    frame.setData(frameData);
-  }, [frameData, fetching]);
+    // A follow's answer waits for the board's other answers: the charts glide together.
+    if (followRef.current && gate !== null) gate.ready(gateKey, showData);
+    else showData();
+  }, [frameData, fetching, gate, gateKey, showData]);
+  // An unmounted chart takes no part in the board's follow.
+  useEffect(
+    () => () => {
+      gate?.leave(gateKey);
+    },
+    [gate, gateKey],
+  );
   useEffect(() => {
     // The range morph (or a refresh's follow): the camera glides; under reduced motion it cuts.
     const m = sendWindow(frameRef.current, sentRef, { from, to, fromMs, toMs });
@@ -724,6 +773,11 @@ export function ChartFrame({
     epochRef.current = refreshEpoch;
     if (m !== null) {
       followRef.current = m === 'follow';
+      // Another window change ends a follow's wait for the board: its data goes with it.
+      if (m !== 'follow' && gate?.waiting(gateKey) === true) {
+        gate.leave(gateKey);
+        showData();
+      }
       return;
     }
     // A refresh of a fixed range (no window moved): a follow to the same window, so its answer
@@ -732,7 +786,7 @@ export function ChartFrame({
     if (!refreshed || frame === null || reducedMotion()) return;
     frame.setTimeWindow({ fromMs, toMs }, 'follow');
     followRef.current = true;
-  }, [from, to, fromMs, toMs, refreshEpoch]);
+  }, [from, to, fromMs, toMs, refreshEpoch, gate, gateKey, showData]);
   useEffect(() => {
     frameRef.current?.setTheme(theme);
   }, [theme]);
@@ -955,7 +1009,7 @@ export function ChartFrame({
         </div>
       )}
       {spec.kind === 'line' &&
-        staleBoxes(summary, stale).map((b) => (
+        staleBoxes(summary, shownStale).map((b) => (
           <StaleSpan key={`${String(b.x)}:${String(b.width)}`} box={b} />
         ))}
       {!isStat &&

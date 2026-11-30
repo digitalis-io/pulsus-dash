@@ -252,6 +252,22 @@ const settled = (page: Page): Promise<Snap> =>
       }),
   );
 
+/**
+ * `settled`, repeated until two reads 100 ms apart show one image. New line data in the preview
+ * sweeps or crossfades in over what it replaces (#323), so an image taken two frames after it
+ * arrived can still hold the sweep; the cached first frame is the finished image.
+ */
+async function still(page: Page): Promise<Snap> {
+  let prev = await settled(page);
+  for (let i = 0; i < 50; i++) {
+    await page.waitForTimeout(100);
+    const next = await settled(page);
+    if (next.fp === prev.fp) return next;
+    prev = next;
+  }
+  throw new Error('the preview never held still');
+}
+
 /** The reference image of the preview once it shows `label` and has drawn. */
 async function reference(page: Page, label: RegExp): Promise<number | null> {
   const { pv } = editor(page);
@@ -755,7 +771,8 @@ test.describe('panel editor dialog', () => {
     const line = await reference(page, LABEL['line'] ?? /./);
     await page.setViewportSize({ width: 760, height: 700 });
     await previewReady(page);
-    const small = await settled(page);
+    // The resize refetches at the new width, and the answer sweeps in.
+    const small = await still(page);
     expect(small.fp).not.toBe(line);
     const hs = small.hostBox;
     await page.setViewportSize({ width: 1280, height: 900 });

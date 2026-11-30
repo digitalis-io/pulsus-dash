@@ -103,6 +103,8 @@ var (
 	// logOrders and logLevels are a Logs panel's order and level display (board spec v12, #298).
 	logOrders = []string{"newest", "oldest"}
 	logLevels = []string{"tag", "none"}
+	// logDedupes are a Logs panel's dedupe modes (board spec v17, #372).
+	logDedupes = []string{"off", "exact", "numbers", "signature"}
 	// showValues and healthStates are a state timeline's (board spec v18, #170, T21 §5).
 	showValues   = []string{"auto", "always", "never"}
 	healthStates = []string{"ok", "watch", "degraded", "failing", "unknown"}
@@ -658,6 +660,8 @@ func (v *validator) options(pointer, kind string, o Options) {
 	enum("level", o.Level, logLevels)
 	// A stat's query type (board spec v14, #292).
 	enum("queryType", o.QueryType, queryTypes)
+	// A Logs panel's dedupe (board spec v17, #372).
+	enum("dedupe", o.Dedupe, logDedupes)
 	v.stateOptions(pointer, o)
 }
 

@@ -35,9 +35,11 @@ version 12, the log-display version (#298), adds a Logs panel's options `wrap`, 
 version 14, the stat-instant version (#292), adds a stat's option `queryType`
 ([stat query type](#stat-query-type-v14));
 version 15, the multi-query version (#204), adds a data panel's optional `queries`, A to D, in
-place of its `query` ([multiple queries](#multiple-queries-v15)); versions 16 and 17 are those of
-#370 and #372; version 18, the state-timeline version (#170), adds the data kind `stateTimeline`
-and its options ([state timeline](#state-timeline-statetimeline-v18)).
+place of its `query` ([multiple queries](#multiple-queries-v15));
+version 16, the log-view version (#370), adds a Logs panel's options `minimap` and `prettify`
+([log view](#log-view-v16)); version 17, the log-dedupe version (#372), adds a Logs panel's option
+`dedupe` ([log dedupe](#log-dedupe-v17)); version 18, the state-timeline version (#170), adds the
+data kind `stateTimeline` and its options ([state timeline](#state-timeline-statetimeline-v18)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -398,6 +400,37 @@ The rules, after the other option keys, in this order:
 | `rowLabels` empty, over 8, a name not matching, or a name twice | `…/vis/options/rowLabels` | `board.options.rowLabels.invalid` |
 | `level` not `tag` or `none` | `…/vis/options/level` | `board.options.level.invalid` |
 
+#### Log view (v16)
+
+A `logs` panel's `vis.options` may also hold the minimap and Prettify JSON (the client's
+[saved minimap and prettify](../client/boards.md#saved-minimap-and-prettify-370); T26 §5.3).
+Both are optional bools without a rule: a value of another type is `board.json.type` at
+`…/vis/options/<key>`, and any other kind refuses them (`board.json.unknownKey`).
+
+| Key | Type | Absent means |
+|---|---|---|
+| `minimap` | bool | true (the minimap column) |
+| `prettify` | bool | false (JSON lines as written) |
+
+```json
+{ "kind": "logs", "options": { "minimap": false, "prettify": true } }
+```
+
+#### Log dedupe (v17)
+
+A `logs` panel's `vis.options` may also hold its dedupe (the client's
+[saved dedupe](../client/boards.md#saved-dedupe-372); T26 §5.3): a string, `off`, `exact`,
+`numbers` or `signature`, absent meaning `off`. Any other kind refuses it (`board.json.unknownKey`).
+
+| Condition | Pointer | `message_key` |
+|---|---|---|
+| not a string | `…/vis/options/dedupe` | `board.json.type` |
+| not `off`, `exact`, `numbers` or `signature` | `…/vis/options/dedupe` | `board.options.dedupe.invalid` |
+
+```json
+{ "kind": "logs", "options": { "dedupe": "numbers" } }
+```
+
 #### State timeline (`stateTimeline`, v18)
 
 A data kind (#170, [T21](../../designs/technical/T21-time-and-distribution-panels.md) §5): one
@@ -628,7 +661,11 @@ table and a hidden legend, `v12-log-display.json` with Logs panels with every di
 some keys, none, and eight row labels in a section, `v13-refresh-zone.json` with refresh 1m,
 zone UTC and a saved time, `v14-stat-instant.json` with instant, range and default stats, and
 `v15-queries.json` with panels of two, three and four queries (an expression, per-query legend
-names, a list not in letter order, a LogQL panel in a section) beside a one-query panel), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
+names, a list not in letter order, a LogQL panel in a section) beside a one-query panel, and
+`v16-log-view.json` with Logs panels saving the minimap off and Prettify JSON on, both at their
+defaults beside `wrap`, neither, and `prettify` in a section, and `v17-log-dedupe.json` with
+dedupe `numbers`, `exact` beside `wrap` and `prettify`, `off` written, absent, and `signature` in a
+section), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
 the client, which does not check existence.
@@ -661,14 +698,19 @@ version`, and is never overwritten by the older server.
 | Server | Reads a v1 to v17 row | Reads a v18 row | Writes |
 |---|---|---|---|
 | this release | unchanged | parsed | `schema_version` 18 |
-| a previous release, during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | its own version |
+| the previous release (v17), during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | 17 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v15 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with a panel's `queries` sent to the previous release (`POST`, or `PUT` over a board it can read)
-is 400, the first field `board.json.unknownKey` at `/panels/<i>/queries`: it knows no such key, so
-nothing is written. The web client shows that refusal as "This server does not support multiple
-queries yet". The v14 → v13 upgrade behaved the same way for a stat's `queryType`, with
+v18 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with a state timeline panel sent to the previous release (`POST`, or `PUT` over a board it can
+read) is 400, the first field `board.vis.kind.invalid` at `/panels/<i>/vis/kind`: it knows no such
+kind, so nothing is written. The web client shows that refusal as "This server does not support
+state timeline panels yet". The v17 → v16 upgrade behaved the same way for a Logs panel's `dedupe`,
+with `board.json.unknownKey` at `/panels/<i>/vis/options/dedupe` ("This server does not support
+saved log display options yet"). The v16 → v15 upgrade behaved the same way for a Logs
+panel's `minimap` or `prettify`, with `board.json.unknownKey` at `/panels/<i>/vis/options/minimap`
+(the same text). The v15 → v14 upgrade behaved the same way for a panel's `queries`, with `board.json.unknownKey` at
+`/panels/<i>/queries` ("This server does not support multiple queries yet"). The v14 → v13 upgrade behaved the same way for a stat's `queryType`, with
 `board.json.unknownKey` at `/panels/<i>/vis/options/queryType` ("This server does not
 support instant stat panels yet"). The v13 → v12 upgrade behaved the same way for a `refresh` or
 `timeZone`, with `board.json.unknownKey` at `/refresh` ("This server does not support a saved
