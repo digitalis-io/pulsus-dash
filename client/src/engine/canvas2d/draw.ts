@@ -1136,6 +1136,7 @@ export function drawLayer(i: LayerInput): LayerModel {
         ? drawBarchart(i, spec, data.categories, data.coverage)
         : drawBarchart(i, spec, [], EMPTY_COVERAGE);
     case 'geomap':
+    case 'pie':
       return drawGeomap(i);
   }
 }

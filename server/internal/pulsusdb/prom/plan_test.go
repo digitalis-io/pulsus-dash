@@ -316,3 +316,43 @@ func TestStepAndWindow303(t *testing.T) {
 		}
 	}
 }
+
+// itest:planned-partition (T22 §4.5, §10.5; #175): the planner marks the parts of a whole: a
+// top-level count by one label, or a sum by one label of a rate or increase of a counter by its
+// metadata. Not a gauge, not without metadata (a `_total` suffix alone is not enough), not another
+// aggregation, not two labels.
+func TestPlannedPartition(t *testing.T) {
+	counter := MetricTypes{"http_requests_total": MetricCounter, "c": MetricCounter}
+	gauge := MetricTypes{"temperature": MetricGauge}
+	for _, c := range []struct {
+		q     string
+		types MetricTypes
+		want  bool
+	}{
+		{"sum by (route) (rate(http_requests_total[5m]))", counter, true},
+		{"sum by (route) (increase(http_requests_total[1h]))", counter, true},
+		{"(sum by (route) (rate(http_requests_total[5m])))", counter, true},
+		{"count by (a) (up)", nil, true},
+		{"sum by (region) (rate(temperature[5m]))", gauge, false},
+		{"sum by (route) (rate(http_requests_total[5m]))", nil, false},
+		{"avg by (a) (x)", counter, false},
+		{"sum by (a, b) (rate(c[5m]))", counter, false},
+		{"sum without (a) (rate(c[5m]))", counter, false},
+		{"sum by (a) (c)", counter, false},
+		{"rate(http_requests_total[5m])", counter, false},
+	} {
+		for _, kind := range []Kind{KindInstant, KindRange} {
+			in := Inputs{Query: c.q, Kind: kind, StepMs: 15_000}
+			if kind == KindRange {
+				in.RangeMs = 3_600_000
+			}
+			pl, err := Plan(in, c.types)
+			if err != nil {
+				t.Fatalf("%s: %v", c.q, err)
+			}
+			if pl.Partition != c.want || pl.Wire().Partition != c.want {
+				t.Errorf("%s (%v): partition %v, want %v", c.q, kind, pl.Partition, c.want)
+			}
+		}
+	}
+}

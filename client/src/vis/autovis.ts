@@ -95,6 +95,10 @@ export function autoVis<K extends AutoKind = VisKind>(i: {
   readonly available?: ReadonlySet<K>;
   /** A multi-query panel's results, one per ref in display order (row 13). */
   readonly refs?: readonly ExploreResult[];
+  /** The panel option `parts: true` (row 11's pie, T22 §4.5). */
+  readonly parts?: boolean;
+  /** The planner's `partition` (row 11's pie). */
+  readonly partition?: boolean;
 }): AutoVis<K> {
   const pick = (vis: AutoKind, rule: AutoVis['rule']): AutoVis<K> => ({ vis: vis as K, rule });
   const r = i.result;

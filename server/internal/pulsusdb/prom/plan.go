@@ -59,7 +59,10 @@ type Planned struct {
 	Bytes                                 int    // len(Query)
 	ValueType                             ValueType
 	RateCandidate, RateApplied, Histogram bool
-	StepMs, RateWindowMs                  int64 // RateWindowMs is 0 unless RateApplied
+	// Partition: the values are the parts of a whole (T22 §4.5, #175): a top-level `count by
+	// (L)`, or `sum by (L) (rate|increase(m[…]))` of a counter m by its metric types.
+	Partition            bool
+	StepMs, RateWindowMs int64 // RateWindowMs is 0 unless RateApplied
 	// sub maps Expanded to the raw text, flt the filtered text to Expanded (nil: no filters, the
 	// identity) and rw the sent text to the filtered text.
 	sub, flt, rw []segment
@@ -74,6 +77,7 @@ type PlannedWire struct {
 	RateCandidate bool   `json:"rate_candidate"`
 	RateApplied   bool   `json:"rate_applied"`
 	Histogram     bool   `json:"histogram"`
+	Partition     bool   `json:"partition"`
 	StepMs        int64  `json:"step_ms,omitempty"`
 	RateWindowMs  int64  `json:"rate_window_ms,omitempty"`
 }
@@ -82,7 +86,7 @@ type PlannedWire struct {
 func (p Planned) Wire() PlannedWire {
 	return PlannedWire{Query: p.Query, Expanded: p.Expanded, Bytes: p.Bytes, ValueType: string(p.ValueType),
 		RateCandidate: p.RateCandidate, RateApplied: p.RateApplied, Histogram: p.Histogram,
-		StepMs: p.StepMs, RateWindowMs: p.RateWindowMs}
+		Partition: p.Partition, StepMs: p.StepMs, RateWindowMs: p.RateWindowMs}
 }
 
 // ToSource maps a byte offset of the sent text to the raw text (plan #112 §4.2): none inside a

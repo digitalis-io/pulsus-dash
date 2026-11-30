@@ -6,12 +6,13 @@
  * (#173 Part 3b).
  */
 import { selectionOf } from '../charts/inspectTarget';
-import type { Mark } from '../data/frames';
+import type { CategoryRow, Mark } from '../data/frames';
 import type { PickEvent, TimeWindow } from '../engine/api';
 import { t } from '../i18n/t';
 import type { InspectOrigin, InspectorTarget, Selection } from '../inspector/types';
 import type { BoardFilter } from '../state/boardParams';
 import type { BarchartModel } from './barchart';
+import type { PieModel } from './pie';
 import { filterBlockText, filterPair } from './reduce';
 
 /** A board filter change: set `key` to `value`, or remove it (null). */
@@ -29,7 +30,9 @@ export type BarAction =
     };
 
 export interface BarContext {
-  readonly model: BarchartModel;
+  readonly model: BarchartModel | PieModel;
+  /** The drawn rows when they hold aggregates (a pie's `other (n)`); absent: none. */
+  readonly drawn?: readonly CategoryRow[];
   readonly surface: 'board' | 'explore';
   /** Board `f=`, in URL order; [] on Explore. */
   readonly filters: readonly BoardFilter[];

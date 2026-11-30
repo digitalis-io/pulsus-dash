@@ -661,7 +661,7 @@ export function deltaText(v: number, b: number | null): string | null {
 }
 
 /** The kinds with a categorical table; I2 adds `stat`, I3 `pie`; #234 the geomap (T24 §4.14). */
-export type TableKind = 'barchart' | 'geomap';
+export type TableKind = 'barchart' | 'pie' | 'geomap';
 
 /**
  * The kit table's rows (T22-013; plan #216 Part 2a §3.3): the columns, then one row per item with
@@ -691,6 +691,7 @@ export interface PanelRows extends TableView {
 /** The table and CSV columns of each kind (T22-013; the geomap's, T24 §4.14). */
 export const TABLE_COLUMNS: Readonly<Record<TableKind, readonly string[]>> = Object.freeze({
   barchart: Object.freeze(['name', 'value', 'baseline', 'state', 'drawn', 'shown as']),
+  pie: Object.freeze(['name', 'value', 'percent', 'state', 'drawn', 'shown as']),
   geomap: Object.freeze([
     'name',
     'key',

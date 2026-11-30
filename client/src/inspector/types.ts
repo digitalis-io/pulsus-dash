@@ -29,7 +29,7 @@ export interface InspectOrigin {
 /** A bar's inspect (T25-002, T22 §5.1): the mark, its panel and the window it was reduced over. */
 export interface InspectTarget {
   readonly panelId: string | null;
-  readonly kind: 'barchart';
+  readonly kind: 'barchart' | 'pie';
   readonly title: string;
   readonly mark: Mark;
   readonly members: CategoryRow['members'];

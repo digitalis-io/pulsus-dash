@@ -17,8 +17,8 @@ export type {
 export type { Unit } from '../i18n/format';
 
 export type ThemeName = 'dark' | 'light';
-/** I3 adds `pie` (T22); ADR-0027 the geomap. */
-export type VisKind = 'line' | 'bars' | 'heatmap' | 'stat' | 'barchart' | 'geomap';
+/** I3 adds `pie` (T22, #175); ADR-0027 the geomap. */
+export type VisKind = 'line' | 'bars' | 'heatmap' | 'stat' | 'barchart' | 'pie' | 'geomap';
 /**
  * How a frame moves to a new time window: the range morph, an instant cut, or a refresh's follow
  * (the window moved forward at the same width: the camera glides there once its data is in).
@@ -44,6 +44,25 @@ export interface ThresholdLine {
   readonly state: ThresholdState;
   /** Display text, drawn after the state glyph; plain text, never markup. */
   readonly label: string;
+}
+
+/**
+ * A pie or donut of reduced parts (T22 §5.1, ADR-0028 as amended by #175): one wedge per
+ * `categories` row, in data order, clockwise from 12 o'clock; at most 6 rows, each ≥ 0, the
+ * `other (n)` aggregate last. The panel's guard (T22-009) has already turned anything else into a
+ * bar chart.
+ */
+export interface PieSpec {
+  readonly kind: 'pie';
+  readonly title: string;
+  readonly unit: Unit;
+  /** A ring: the hole is 60 % of the radius. */
+  readonly donut: boolean;
+  /** The text on each wedge that has room for it. */
+  readonly labels: 'percent' | 'value' | 'name' | 'none';
+  /** n/a on a pie (T22 §4.3): accepted and drawn as nothing. */
+  readonly ghost: boolean;
+  readonly anomaly: boolean;
 }
 
 /**
@@ -145,6 +164,7 @@ export type VisSpec =
       readonly graphMode?: 'sparkline' | 'none';
     }
   | BarchartSpec
+  | PieSpec
   | GeoMapSpec;
 
 export interface FrameInit {
