@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.15-rc · 2026-11-27 |
+| **Version** | 1.16-rc · 2026-11-30 |
 | **Milestone** | M-UI1 (React application: store, router, tokens, keymap, kit core, application layout) → M-UI2 (tree, viewport a11y mirror, dock host) → M-UI3 (Explorer, Atlas mirror) → M-UI5 (remapping room, presets, Board editor forms) → M-UI6 (WCAG 2.2 AA audit) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersedes ADR-0001, ADR-0002, ADR-0004), [ADR-0003](../adr/0003-wgpu-rendering.md) |
 | **Source draft** | plans/tech/T08-dom-component-kit.md (not tracked) |
@@ -313,7 +313,7 @@ pixel at the same viewport size.
 | **Forms & validation** | `FormModel<T>` with `FieldSpec { id, label_key, kind, validators, async_validator }`. Sync validators run on input; async ones (uniqueness, query validity via T09, datasource connectivity via T06) are debounced 250 ms and cancellable. Server errors map to fields by JSON pointer from the T06 error envelope. An error summary appears on submit | native form controls |
 | **Date-time / range picker** | Absolute, relative (`now-1h`, `-7d`, `now/d`) and "before deploy ◆" anchors. The expression grammar is in `state/` so the header time range picker, the Time Ribbon (Space scenes) and the URL share it. A tz-aware calendar grid uses `chrono-tz` (lazy, shared with [T02](T02-vis-engine.md)). Quick ranges, keyboard date entry, and "Copy link" with "keep relative" (§4.4.4) | `dialog` + `grid` |
 | **Select / combobox** | ARIA 1.2 combobox with async options, a virtualised listbox (10k options), multi-select pills and creatable values. Fuzzy matching uses `nucleo-matcher`, shared with ⌘K (MPL-2.0: cargo-deny allow-list, see [T18](T18-security.md)) | `combobox` + `listbox` |
-| **Dialogs & sheets** | Native `<dialog>` with `showModal()` gives the focus trap, `inert` background and `Esc` for free. Sheets are non-modal side panels (the Inspector and AI dock use the dock host) | `dialog` / `complementary` |
+| **Dialogs & sheets** | Native `<dialog>` with `showModal()` gives the focus trap, `inert` background and `Esc` for free. Sheets are non-modal side panels (the Inspector and AI dock use the dock host). The 3D workspace (owner decision 2026-11-30, T27 §4.3) is a wide modal that zooms from its chart: its chart morphs 2D → 3D once drawn, and Esc or Close morphs it back to 2D before the modal shrinks back; reduced motion cuts both; focus returns to the chart's 3D button | `dialog` / `complementary` |
 | **Toasts** | Queue of at most 3 visible, 6 s default, paused on hover or focus, and never the only carrier of an error that needs action (those stay inline). Announced through the live-region scheduler (§4.5) | `status` / `alert` |
 | **Command palette ⌘K** | §4.4.3 | `combobox` in a `dialog` |
 | **Inspector** | Floating, dockable, collapsible panel ([03](../product/03-interaction-model.md) INT-034), driven by `Selection`: labels/attributes, raw values, the underlying query (T09 highlighter, editable ✎), pivot chips, and actions (Pin to investigation, Create alert, Ask AI). Pinned and multiple inspectors in Correlate. The host, payload, selection, Esc ladder, pivots and look are [T25](T25-inspector-and-pivots.md); the dock host (VL-018) is not part of T25 | `complementary` region |
@@ -930,3 +930,4 @@ shown as the restricted placeholder or omitted, never as a dead "Access denied" 
 | 1.13-rc | 2026-11-26 | #198 Part 2a: §3 VIZ-056 `ci:no-iframe` is the `security/no-iframe` ESLint rule over `client/src` and `client/e2e` (was a lint over `dash-kit`) |
 | 1.14-rc | 2026-11-27 | #282 Part 1: §4.3 sidebar opaque `sidebar`, header `material-bar` with an opaque fallback (VL-017 as amended); §4.4 kit look (shapes, elevations, materials, focus, motion); §4.7 radius scale, tracking, elevation, material and the Apple UI face (ADR-0035); Satisfies rows VL-001 (values) and VL-019 (radii) |
 | 1.15-rc | 2026-11-27 | #282 Part 2a: §4.4 kit look: radius 6 for buttons, icon buttons and the segmented track, `xs` items, `md` 8 and `lg` 10; cards on `elevation.card`; the StateGlyph `tag` variant; SegmentedControl's nullable value and `ariaLabel`; the tint pattern; `unit:radius-scale`; §4.7 radii 3/4/6/8/10 without a capsule, opacities and elevations; Satisfies row VL-019 |
+| 1.16-rc | 2026-11-30 | Owner decision: §4.4 Dialogs: the 3D workspace modal (T27 §4.3) |

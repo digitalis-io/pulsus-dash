@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.20-rc · 2026-11-29 |
+| **Version** | 1.21-rc · 2026-11-30 |
 | **Requirement area** | `VIZ` |
 | **Source draft** | plans/05-visualisation-catalogue.md (not tracked) |
 | **Depends on** | [03 Interaction model](03-interaction-model.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [04 Surfaces](04-surfaces.md) · [07 Alerting](07-alerting.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -803,6 +803,11 @@ Z = one lane per member.
   `Shift`+wheel = value, `Alt`+wheel = lane depth ([03](03-interaction-model.md) §4.1); double-click
   on a lane MUST fly to it and open the linked 2D chart of that member; a brush on time MUST apply to
   all lanes.
+- **Look (owner decision 2026-11-30):** the line's 3D view opens in the 3D workspace modal. Its
+  default is an oblique waterfall filling the plot: back lanes as thin lines in one cool hue, the
+  selected lane white and thicker, a comparison lane in the warm accent, nothing darkened; a
+  Perspective toggle shows the lanes on a level floor in their series colours with a slight depth
+  fade. The depth fog above applies to the other 3D signal views, not to these lanes.
 - **Presets:** an orthographic "flat front" preset MUST turn it into an overlay of all lines and a
   "top" preset into a lane × time heatmap, each transition animated in ≤ 250 ms.
 - **Linked 2D:** hovering a lane MUST highlight it and show its 2D series and value; the shared time
@@ -1752,6 +1757,7 @@ board.
 | 1.18-rc | 2026-11-29 | #167: Table 5-4a row Grouped and stacked 3D columns (T22 §4.9) |
 | 1.19-rc | 2026-11-29 | #166: VIZ-065 note on "regular step"; Table 5-4a row 3D status grid (T21 §4.7) |
 | 1.20-rc | 2026-11-29 | #404 ([T29](../technical/T29-3d-forms-of-the-metrics-kinds.md)): VIZ-038 drops "a pie MUST NOT be rendered in 3D" for comparison rings that are never tilted, keeping the 6-part guard in 2D and 3D (following D16); the VIZ-031 note links T29; Table 5-4a rows Stat columns, Comparison layers and rings, State skyline and Point lanes |
+| 1.21-rc | 2026-11-30 | Owner decision: VIZ-085 look: the 3D workspace modal, the waterfall in one cool hue with a white selected lane and a warm comparison lane, a Perspective toggle on a level floor, no darkening |
 
 ## Resolved during formalisation
 

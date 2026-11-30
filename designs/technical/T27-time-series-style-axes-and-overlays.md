@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.1-rc · 2026-11-29 |
+| **Version** | 1.2-rc · 2026-11-30 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md) |
 | **Source draft** | plans (not tracked) |
@@ -172,7 +172,7 @@ passes); Canvas 2D uses `vis/style.ts`. Region intervals are resolved to absolut
 
 | 2D style | 3D form (z = ) | Marks |
 |---|---|---|
-| line, ≥ 2 series | one lane per series in legend order: the fleet line stack (VIZ-085). The default pose is an oblique waterfall (owner direction, #69 Part 1): x and the value axis stay parallel to the screen, depth runs up and to the right at 45° (the back lane 0.35 plot heights above the front), so every lane keeps the same x scale and peaks line up. The selected series, on either axis, or the first, moves to the front lane (the lanes before its own one lane back each, keeping its axis, over `motion.morph-3d`, cut under reduced motion), at full width and contrast; the other lanes are thinner and mixed toward the background. A click on a lane selects its series; the engine picks on the lanes as presented, the one drawn in front winning where lines overlap. Orbit, pan and dolly start from this pose; reset returns to it | M1 line strips per lane |
+| line, ≥ 2 series | one lane per series in legend order: the fleet line stack (VIZ-085). Owner decision 2026-11-30: the 3D view opens in the 3D workspace, a large modal that zooms from the panel (T08 §4.4); the board panel and Explore's chart stay 2D. The default look is an oblique waterfall that fills the plot: x and the value axis stay parallel to the screen, the front lane's bottom left at the plot's bottom left and the deepest lane's top right at its top right, every lane offset by the same step, the offset growing with the lane count (`oblique_rise`). Its back lanes are thin lines in one cool hue (`waterfall-lane` at `opacity.waterfall-lane`), never a series colour and never darkened or mixed toward the background; the selected series (or the first) is the front lane in `text`, thicker; the comparison lane (the −1d layer of one series) is the warm accent (`waterfall-compare`). The colours crossfade from the series colours over the morph, so its 2D end is the 2D picture. The Perspective look (the workspace's toggle) is a level floor seen from 20° above and 10° round: the lanes keep their series colours, the back lanes slightly fainter (`opacity.depth-fade` at the deepest) and thinner, never darkened. The selected series moves to the front lane (the lanes before its own one lane back each, keeping its axis, over `motion.morph-3d`, cut under reduced motion). A click on a lane selects its series; the engine picks on the lanes as presented, the one drawn in front winning where lines overlap. Orbit, pan and dolly start from the look's pose; reset returns to it | M1 line strips per lane |
 | line, 1 series | comparison layers: now, −1d, −7d (the panel query at those offsets, T07 offset), front to back; while they load or if they fail, the one lane as a value-extruded ribbon of one lane's depth, with a notice | M1, M2 |
 | fill / gradient | a ribbon per lane from the floor (or stack base) to the line, the gradient vertical | M2 strip in world space |
 | stack normal / percent | depth layers: each layer keeps its 2D base and top and moves to its own z; the group total is a `text-muted` dashed line on the front lane | M2, M1 |
@@ -381,3 +381,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 |---|---|---|
 | 1.0-rc | 2026-11-29 | #159: first version |
 | 1.1-rc | 2026-11-29 | #404: T27-011 names the top pose of the row kinds (T29-002); §2 and §11 link T29 |
+| 1.2-rc | 2026-11-30 | Owner decision: §4.3 the 3D view opens in the 3D workspace modal; the waterfall fills the plot in one cool hue with a white selected lane and a warm comparison lane, no darkening; the Perspective look on a level floor |

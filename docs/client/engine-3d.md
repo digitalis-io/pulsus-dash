@@ -7,14 +7,27 @@ the forms are [T27](../../designs/technical/T27-time-series-style-axes-and-overl
 
 ## Using it
 
+**The 3D workspace** (owner decision 2026-11-30). On a board panel or in Explore the **3D** button
+(top right of the chart) or `T` on the focused chart opens the 3D workspace: a wide modal
+(`charts/Chart3DWorkspace.tsx`, the kit `ModalDialog`) that zooms from the chart. Its chart is a
+second frame on the panel's own data, so opening it queries nothing; it morphs 2D → 3D once drawn.
+`Esc` or **Close** morphs it back to 2D, then the modal shrinks back into the panel and focus
+returns to the 3D button. Under reduced motion both cut. The panel itself always stays 2D.
+`ChartFrame`'s `view3dMode` picks this (`modal`, the default), the dev gallery's in-place 3D
+(`inline`, the 3D set of the e2e specs), or the workspace's own chart (`workspace`).
+
+The workspace's **Waterfall / Perspective** toggle (top right) switches the look: the oblique
+waterfall (the default) or the perspective view on a level floor. Each look's pose is the reset
+pose; the toggle moves the view there at once.
+
 | Input | In 2D | While morphing | In 3D |
 |---|---|---|---|
-| the **3D** button (top right of the chart) or `T` on the focused chart | morph to 3D | reverse from where it is | morph back to 2D |
-| `Esc` | — | reverse | morph back to 2D |
+| `Esc` or **Close** in the workspace | — | reverse | morph back to 2D, then close |
+| the **3D** button or `T` with `view3dMode="inline"` | morph to 3D | reverse from where it is | morph back to 2D |
 | drag | the 2D camera (pan, brush) | — | orbit: yaw, and pitch between −10° and 89° |
 | right or middle drag | — | — | pan the target |
 | wheel | the 2D zoom | — | dolly along the pointer's ray, the point under it kept (T02-021) |
-| double-click | — | — | back to the default (oblique) pose |
+| double-click | — | — | back to the look's pose |
 | click on a lane | — | — | selects its series: it moves to the front lane |
 
 The morph takes `motion.morph-3d` (300 ms) on `motion.easing-smooth`. Under
@@ -37,20 +50,32 @@ The 3D view is not yet kept in the URL (#94).
   `Orbit3D`. The plot lives in a world box x ∈ [0, aspect], y ∈ [0, 1], z ∈ [0, depth]; the morph
   interpolates the pose (rotation slerp, target lerp, distance on a geometric path) and grows the
   field of view from 0, so t = 0 is the 2D picture bit for bit and t = 1 the 3D pose. The line's default
-  pose is an **oblique waterfall** (VIZ-085): no rotation, x and the value axis parallel to the
-  screen, depth sheared up and to the right at 45° so the back lane sits 0.35 plot heights above the
-  front (`OBLIQUE_RISE`), the sheared box fitted to 92 % of the plot. Every lane keeps the same x
-  scale, so peaks line up across lanes, and the morph from 2D starts exactly on the 2D view (the
-  shear grows from 0 with the morph). A perspective orbit (yaw −30°, pitch 20°) remains available
-  as `OrbitCamera::default_pose`.
+  pose is an **oblique waterfall** (VIZ-085; owner decision 2026-11-30): no rotation, x and the
+  value axis parallel to the screen, depth sheared up and to the right so the stack fills the
+  plot: the front lane's bottom left at the plot's bottom left, the deepest lane's top right at its
+  top right. The offset is `oblique_rise(depth)` of the front lane's size (0.2 to 0.6, growing with
+  the box depth, so a few lanes keep a wide front lane and a fleet spreads); every lane is offset by
+  the same step and keeps the same x scale, so peaks line up across lanes, and the morph from 2D
+  starts exactly on the 2D view (the shear grows from 0 with the morph). The **Perspective** look
+  is `OrbitCamera::floor_pose`: a level floor seen from 20° above and 10° round through a 24° lens,
+  the box centred and fitted to fill the plot (`FLOOR_*`). The box depth is
+  `depth::box_depth(lanes)`: 0.18 per lane between 0.5 and 1.6, then growing with the logarithm of
+  the lane count past nine lanes, so 4 lanes are not sparse and 200 do not collapse.
 - **The front lane.** The selected series, on either axis, or the first, is the front lane: it
   moves to lane 0, the lanes before its own one lane back each, the rest where they were
   (`depth::front_order`); each series keeps its axis, and the right wall's labels follow the
   right series. The
-  move takes `motion.morph-3d`, smoothstep-eased; under reduced motion it cuts. The front lane is
-  drawn at full width and contrast; the other lanes are 0.6 of its width and mixed toward the
-  background to `opacity.dimmed`, as far as the view has gone towards the oblique pose (none at a
-  front pose).
+  move takes `motion.morph-3d`, smoothstep-eased; under reduced motion it cuts. The lanes' look
+  (owner decision 2026-11-30): in the **waterfall** the front lane is `text` at 1.5 × the line
+  width, a comparison lane (the −1d layer of one series) the warm `waterfall-compare`, and every
+  other lane a thin line (0.6 ×) in the cool `waterfall-lane` at `opacity.waterfall-lane`; the
+  colours crossfade from the series colours over the morph (`Camera::waterfall`), so a front pose
+  and the morph's start are the 2D picture. In the **perspective** look the lanes keep their series
+  colours; the back lanes are thinner (0.7 to 0.6 ×) and fade by up to `opacity.depth-fade` toward
+  the deepest lane (`Camera::floor`). No lane is ever mixed toward the background or darkened: the
+  VL-023 light is off for styled lanes, and the depth-tested draw paints each stroke's core once
+  per pixel (`line_core`: tested `<` against a 2-unit nearer depth, then written) before its
+  anti-aliased fringes (`line_test`), so a translucent lane's overlapping segments never add up.
 - **The 3D click.** A click (no drag) is a Select record, as in 2D. The engine picks on the
   presentation on screen: the series it draws (the 3D cap), their lanes (the front order and its
   move, the right axis's gap), each against its own axis domain, through the camera it was
@@ -77,7 +102,7 @@ box depth.
 
 | 2D | 3D |
 |---|---|
-| several series | each series on its own lane, front to back in legend order, in the oblique waterfall; the box gets deeper with the lanes (0.18 per lane, between 0.5 and 1.6) |
+| several series | each series on its own lane, front to back in legend order, in the oblique waterfall; the box gets deeper with the lanes (`box_depth`) |
 | one series | a ribbon with its fill, plus the comparison layers (below) |
 | area fill | a ribbon from the line down to the floor |
 | threshold lines | planes across the box at their value; threshold areas as translucent slabs |
@@ -124,7 +149,7 @@ The comparison lanes are hidden at the front pose, where they would hide the ser
 
 ## Tests
 
-`unit:camera-morph-ends`, `unit:camera-morph-path`, `unit:view-controller`, `unit:instance-depth`,
+`unit:oblique-pose`, `unit:floor-pose`, `unit:workspace-3d`, `unit:camera-morph-ends`, `unit:camera-morph-path`, `unit:view-controller`, `unit:instance-depth`,
 `unit:lanes-2000`, `unit:comparison-layers`, `golden:3d-forms`, `golden:3d-occlusion`,
 `e2e:morph-3d` (with `-single`, `-overlays`, `-2000`) and `bench:morph-3d`
 ([T05 §7.1](../../designs/technical/T05-testing-and-performance.md#71-gate-catalogue)).
