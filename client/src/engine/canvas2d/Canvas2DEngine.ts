@@ -93,6 +93,7 @@ import type { GeoScene } from './geo/scene';
 import { pageViewport, type ViewportWatch } from './viewport';
 import { patternTiles, type PatternTiles } from './patternTiles';
 import { StateKeys } from './stateInput';
+import { reducedMotion } from '../../theme/motion';
 import { axisUnitOf } from '../../vis/style';
 
 export { MAX_SERIES };
@@ -137,10 +138,13 @@ function pageMedia(query: string): boolean {
   return typeof globalThis.matchMedia === 'function' && globalThis.matchMedia(query).matches;
 }
 
-/** Motion runs only where the page can say it is wanted (`matchMedia`) and it is not reduced. */
+/**
+ * Motion runs only where the page can say it is wanted (`matchMedia`) and it is not reduced: the
+ * Motion preference over the system setting (`theme/motion`, VL-016 as amended).
+ */
 function motionReduced(media: (q: string) => boolean, own: boolean): boolean {
   if (!own && typeof globalThis.matchMedia !== 'function') return true;
-  return media('(prefers-reduced-motion: reduce)');
+  return reducedMotion(media);
 }
 
 /** The geomap scene's dynamic entry (ADR-0027): imported on a frame's first `geomap` spec. */

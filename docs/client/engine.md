@@ -1629,7 +1629,7 @@ changed; the worker calls `frame_set_fit`, a layer input (`Viewport.fit`).
 
 **Crossfade** ([ADR-0039](../../designs/adr/0039-data-crossfade-on-the-seam.md), T02-007). A series
 `FrameData` with `transition: 'crossfade'` fades the line from the data drawn before over 150 ms;
-`ChartFrame` strips it under `prefers-reduced-motion: reduce`.
+`ChartFrame` strips it under [reduced motion](visual-design.md#reduced-motion-and-the-motion-preference).
 
 | Engine | Fade |
 |---|---|

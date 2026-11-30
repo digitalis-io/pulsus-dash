@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.15-rc · 2026-11-27 |
+| **Version** | 1.16-rc · 2026-11-30 |
 | **Milestone** | M-UI1 (React application: store, router, tokens, keymap, kit core, application layout) → M-UI2 (tree, viewport a11y mirror, dock host) → M-UI3 (Explorer, Atlas mirror) → M-UI5 (remapping room, presets, Board editor forms) → M-UI6 (WCAG 2.2 AA audit) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersedes ADR-0001, ADR-0002, ADR-0004), [ADR-0003](../adr/0003-wgpu-rendering.md) |
 | **Source draft** | plans/tech/T08-dom-component-kit.md (not tracked) |
@@ -115,7 +115,7 @@ This document fixes:
 | [VL-012](../product/08-visual-language.md#vl-012--numbers-for-humans) | §4.9 (ICU4X formatting layer) | `unit:format-humans`: 2 843 ms → `2.84 s`; 1 204 req/s → `1.2k rps`; 38 000 €/h → `€38k/h`; relative time with absolute on hover |
 | [VL-013](../product/08-visual-language.md#vl-013--density-modes) | §4.7 (density) | `golden:density`: Compact and Comfortable change type and spacing on DOM and canvas; Engineer Perspective starts Compact |
 | [VL-015](../product/08-visual-language.md#vl-015--no-spinners-on-data) | §4.4 (skeleton, shimmer; no data spinner) | `e2e:no-spinner`: with a 1 s server delay no spinner is present; the shimmer appears after 300 ms and clears on refine |
-| [VL-016](../product/08-visual-language.md#vl-016--reduced-motion) | §4.5 (reduced motion) | `e2e:reduced-motion`: with `prefers-reduced-motion: reduce` DOM transitions are instant and the render worker receives the reduced-motion pref |
+| [VL-016](../product/08-visual-language.md#vl-016--reduced-motion) | §4.5 (reduced motion), T08-019, T08-029 | `e2e:reduced-motion`: with `prefers-reduced-motion: reduce` DOM transitions are instant and the render worker receives the reduced-motion pref; `unit:motion-pref` (the resolver: Follow system, Full, Reduced); `ci:token-lint` `motion-source`; `e2e:board-refresh-follow` F3 (system `reduce`: Motion Full glides a refresh, Motion Reduced cuts it) |
 | [VL-019](../product/08-visual-language.md#vl-019--layout-grid) | §4.7 (spacing tokens on a 4 px grid) | `ci:layout-grid`: kit CSS uses only spacing tokens (multiples of 4 px; 2 px control insets), 8 px gutters, the radius scale (3 / 4 / 6 / 8 / 10 px, no capsule, #282 Part 2a; `unit:radius-scale`), 1 px hairline |
 | [VL-020](../product/08-visual-language.md#vl-020--fixed-glyph-language) | §4.4 (glyph and icon set from tokens) | `ci:single-icon-set`: every icon reference resolves to the one line set; glyph meanings come from the token table |
 | [VL-021](../product/08-visual-language.md#vl-021--one-token-source-for-canvas-and-dom) | §4.7, T08-022 | `ci:hardcoded-colour`: fails on any colour literal outside generated outputs; `golden:accent-change` |
@@ -553,8 +553,14 @@ DOM subtree, visually hidden (clip pattern), positioned over the viewport.
 - **Live regions.** One `polite` and one `assertive` region are fed by a scheduler that rate-limits
   announcements (at most 1 every 2 s for polite, coalesced) and dedupes. Alert transitions on the
   current Context use `assertive` for Failing, and `polite` otherwise.
-- **Reduced motion and forced colours.** `prefers-reduced-motion` makes DOM transitions instant and
-  is forwarded to the render worker for instant camera cuts (VL-016, PRF-007).
+- **Reduced motion and forced colours.** Reduced motion makes DOM transitions instant and is
+  forwarded to the render worker for instant camera cuts (VL-016, PRF-007). It is the user's Motion
+  preference over `prefers-reduced-motion` (T08-029): Follow system (the default), Full or Reduced,
+  in the user menu beside the theme and kept in `localStorage` (`pulsus-dash.motion`, beside
+  `pulsus-dash.theme`). `theme/motion.ts` resolves it: script reads `reducedMotion()` when a motion
+  starts; style sheets select on the root's `data-motion="full|reduced"`, which it sets before the
+  first render and keeps current on a preference or system change; the generated `tokens.css` also
+  keeps the media query for a root without the attribute.
   `forced-colors: active` switches the DOM to system colours and tells the render worker to use the
   high-contrast token set.
 - **Other WCAG 2.2 additions:** 2.4.11 sticky chrome never covers the focused element (the dock host
@@ -577,9 +583,17 @@ and `Esc` MUST close them.
 coalesced and deduplicated; assertive only for Failing transitions on the current Context.
 
 #### T08-019 — Reduced motion and forced colours
-**MUST** — `prefers-reduced-motion: reduce` MUST make every DOM transition instant and MUST be
-forwarded to the render worker; `forced-colors: active` MUST switch the DOM to system colours and the
+**MUST** — Reduced motion (T08-029) MUST make every DOM transition instant and MUST be forwarded to
+the render worker; `forced-colors: active` MUST switch the DOM to system colours and the
 render worker to the high-contrast token set.
+
+#### T08-029 — Reduced motion has one source of truth
+**MUST** — Reduced motion MUST be resolved in one module (`theme/motion.ts`): reduced when the
+Motion preference is Reduced, or when it is Follow system and `prefers-reduced-motion: reduce`
+matches; Full MUST give motion whatever the system reports. Script MUST read it through
+`reducedMotion()` at the moment a motion starts, and style sheets through the root's `data-motion`
+attribute, so a preference change applies without a reload. Other modules MUST NOT name the
+`prefers-reduced-motion` query (`ci:token-lint` `motion-source`).
 
 ### 4.6 IME and clipboard
 
@@ -930,3 +944,4 @@ shown as the restricted placeholder or omitted, never as a dead "Access denied" 
 | 1.13-rc | 2026-11-26 | #198 Part 2a: §3 VIZ-056 `ci:no-iframe` is the `security/no-iframe` ESLint rule over `client/src` and `client/e2e` (was a lint over `dash-kit`) |
 | 1.14-rc | 2026-11-27 | #282 Part 1: §4.3 sidebar opaque `sidebar`, header `material-bar` with an opaque fallback (VL-017 as amended); §4.4 kit look (shapes, elevations, materials, focus, motion); §4.7 radius scale, tracking, elevation, material and the Apple UI face (ADR-0035); Satisfies rows VL-001 (values) and VL-019 (radii) |
 | 1.15-rc | 2026-11-27 | #282 Part 2a: §4.4 kit look: radius 6 for buttons, icon buttons and the segmented track, `xs` items, `md` 8 and `lg` 10; cards on `elevation.card`; the StateGlyph `tag` variant; SegmentedControl's nullable value and `ariaLabel`; the tint pattern; `unit:radius-scale`; §4.7 radii 3/4/6/8/10 without a capsule, opacities and elevations; Satisfies row VL-019 |
+| 1.16-rc | 2026-11-30 | §4.5 and T08-019: reduced motion is the Motion preference (Follow system, Full, Reduced) over `prefers-reduced-motion`; T08-029 one source of truth (`theme/motion.ts`, `data-motion`, `ci:token-lint` `motion-source`); Satisfies row VL-016 |

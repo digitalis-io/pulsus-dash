@@ -10,6 +10,9 @@
  * glide, in order, at the same width. F2: a chart under the pointer stays where it is while the
  * others glide (the hover is not dropped when its panel's answer comes in) and glides when the
  * pointer leaves. Neither shows a stale hatch in any frame: a refresh over drawn answers holds them.
+ * F3 (the Motion preference, VL-016 as amended): with the system emulated as reduce, the user menu's
+ * Motion Full makes a refresh glide and Motion Reduced makes it cut, set on the open page (no
+ * reload).
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
@@ -99,6 +102,16 @@ function glideOf(rows: readonly Row[], title: string): { start: number; end: num
 }
 
 /** Frames between the windows, in order and at the same width. */
+/** Sets the user menu's Motion preference on the open page. */
+async function setMotion(page: Page, choice: 'Follow system' | 'Full' | 'Reduced'): Promise<void> {
+  await page.getByRole('button', { name: /user menu/ }).click();
+  const group = page.getByRole('menu').getByRole('group', { name: 'Motion', exact: true });
+  await group.getByRole('menuitemradio', { name: choice, exact: true }).click();
+  await expect(page.getByRole('menu')).toBeHidden();
+  // The pointer leaves the menu's place, over a panel: a chart under the pointer would hold (F2).
+  await page.mouse.move(2, 2);
+}
+
 function checkGlide(rows: readonly Row[], title: string, least: number): void {
   const views = rows.map((r) => r[title]).filter((v): v is string => v !== null);
   const from = views.map(fromOf);
@@ -182,4 +195,36 @@ test.describe('e2e:board-refresh-follow (fake)', () => {
     const rows = await stopSampling(page);
     checkGlide(rows, 'Slow line', 1);
   });
+
+  for (const [choice, moves] of [
+    ['Full', 'glides'],
+    ['Reduced', 'cuts'],
+  ] as const) {
+    test(`F3 under a reduce system, Motion ${choice} ${moves}`, async ({ page }) => {
+      test.setTimeout(90_000);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await setMotion(page, choice);
+      await expect(page.locator('html')).toHaveAttribute(
+        'data-motion',
+        choice === 'Full' ? 'full' : 'reduced',
+      );
+      await startSampling(page);
+      await page.clock.setFixedTime(T + SHIFT);
+      for (const t of TITLES) {
+        await expect(frameOf(page, t)).toHaveAttribute('data-view', NEW, { timeout: 20_000 });
+      }
+      await page.waitForTimeout(300);
+      const rows = await stopSampling(page);
+      for (const t of ['Mid line', 'Slow line']) {
+        if (choice === 'Full') {
+          checkGlide(rows, t, 3);
+        } else {
+          const between = rows
+            .map((r) => fromOf(r[t]))
+            .filter((f) => f > T - 15 * MIN && f < T + SHIFT - 15 * MIN);
+          expect(between, `${t}: no frame between the windows (a cut)`).toEqual([]);
+        }
+      }
+    });
+  }
 });
