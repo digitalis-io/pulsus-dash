@@ -60,6 +60,10 @@ import { REVEAL_ARM_MS, sameSeries } from './controller/morph';
 import { FrameController } from './controller/controller';
 import { ViewController, type ViewClock } from './controller/view';
 import { windowZone } from './zones';
+import { pickLane } from './controller/lanePick';
+
+/** A pointer that moves less than this between down and up is a click, CSS px. */
+const CLICK_SLOP_PX = 4;
 import type { ControllerDeps, Stage } from './controller/stage';
 import type { EngineFrame } from './wasm/frame';
 
@@ -450,10 +454,10 @@ export class ControlledFrame implements ChartFrame {
       return;
     }
     const c = this.canvas;
-    let drag: { x: number; y: number; pan: boolean; id: number } | null = null;
+    let drag: { x: number; y: number; pan: boolean; id: number; moved: number } | null = null;
     const down = (e: PointerEvent): void => {
-      drag = { x: e.clientX, y: e.clientY, pan: e.button !== 0, id: e.pointerId };
-      c.setPointerCapture(e.pointerId);
+      drag = { x: e.clientX, y: e.clientY, pan: e.button !== 0, id: e.pointerId, moved: 0 };
+      if ('setPointerCapture' in c) c.setPointerCapture(e.pointerId);
       e.preventDefault();
     };
     const move = (e: PointerEvent): void => {
@@ -462,11 +466,17 @@ export class ControlledFrame implements ChartFrame {
       const dy = e.clientY - drag.y;
       drag.x = e.clientX;
       drag.y = e.clientY;
+      drag.moved += Math.hypot(dx, dy);
       if (drag.pan) this.view.pan(dx, dy);
       else this.view.orbit(dx, dy);
     };
-    const up = (): void => {
+    const up = (e: PointerEvent): void => {
+      const d = drag;
       drag = null;
+      // A click (no drag) on a lane selects its series (owner direction; VIZ-085).
+      if (d === null || d.pan || d.moved > CLICK_SLOP_PX || e.type !== 'pointerup') return;
+      const r = c.getBoundingClientRect();
+      this.pickLane({ x: e.clientX - r.left, y: e.clientY - r.top });
     };
     const wheel = (e: WheelEvent): void => {
       const r = c.getBoundingClientRect();
@@ -495,6 +505,30 @@ export class ControlledFrame implements ChartFrame {
       c.removeEventListener('dblclick', dbl);
       c.removeEventListener('contextmenu', menu);
     };
+  }
+
+  /** The lane under `at` (CSS px of the canvas), reported as a click's `select`. */
+  private pickLane(at: { x: number; y: number }): void {
+    const pose = this.view.restingPose();
+    const st = this.inner.stage();
+    const view = this.controller.view;
+    const data = this.data;
+    if (pose === null || st === null || st.valueDomain === null || view === null) return;
+    if (data?.kind !== 'series') return;
+    const stage = { css: { w: this.cssW, h: this.cssH }, plot: st.plot };
+    const hit = pickLane(
+      pose,
+      stage,
+      st.valueDomain,
+      { fromMs: view.lo, toMs: view.hi },
+      data.series,
+      pose.depth,
+      at,
+    );
+    this.emit('select', {
+      source: 'pointer',
+      item: hit === null ? null : { kind: 'point', ...hit },
+    });
   }
 
   on<E extends keyof FrameEvents>(e: E, cb: (ev: FrameEvents[E]) => void): () => void {

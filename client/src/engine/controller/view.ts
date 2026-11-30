@@ -143,6 +143,11 @@ export class ViewController {
     this.request();
   }
 
+  /** The pose on screen at rest in 3D (null otherwise): the lane pick's. */
+  restingPose(): Pose | null {
+    return this.dir === null && this.p >= 1 ? this.pose : null;
+  }
+
   /** Data during a morph: held to its end (T27-012); true when held. */
   hold(apply: () => void): boolean {
     if (this.dir === null) return false;
