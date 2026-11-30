@@ -1160,8 +1160,8 @@ requests abort). So a new window, text, variable, direction, refresh (`refreshEp
 same text (`runSeq`) or drift's Run again (`driftSeq`) is a new pager: at once on screen, on
 scrolling in off screen. The panel behind its open editor (`editing`) holds none; the preview owns
 one, and Done gives the panel a new one. The order, wrap and `driftSeq` are the hook's state, not
-saved and not in the URL; the order, wrap, minimap and prettify start from the saved display
-below, and a changed saved value (a save, or the editor's draft) resets them.
+saved and not in the URL; the order, wrap, minimap, prettify and dedupe start from the saved
+display below, and a changed saved value (a save, or the editor's draft) resets them.
 
 ### Saved log display (#298)
 
@@ -1213,6 +1213,17 @@ state from them with the order and wrap (the same "seen" key), and `PanelStream`
 checkboxes **Show minimap** (stores `false` only) and **Prettify JSON** (stores `true` only). A
 server before v16 refuses either key with `board.json.unknownKey`, read as the saved log display
 text above (`LOG_OPTION_POINTER`). A v15 binary cannot read a v16 head (`ErrSchemaTooNew`).
+
+### Saved dedupe (#372)
+
+Board spec v17, the log-dedupe version ([the boards API](../server/boards-api.md#log-dedupe-v17)),
+adds `dedupe` to `OPTION_KEYS.logs`: `off`, `exact`, `numbers` or `signature` (`OPTION_VALUES.dedupe`;
+absent means `off`); another value is `board.options.dedupe.invalid` ("Choose Off, Exact, Numbers or
+Signature."). `logDisplay` gains `dedupe` (`dedupeModeOf`), `useLogPanelRun` starts its `dedupe`
+state from it with the others, and `PanelStream` hands `dedupe` and `setDedupe` to `LogStream` (the
+Display menu's Dedupe section). `LogDisplayField` adds the **Dedupe** select, storing only a value
+other than Off. A server before v17 refuses the key with `board.json.unknownKey`, read as the saved
+log display text above. A v16 binary cannot read a v17 head (`ErrSchemaTooNew`).
 
 The view (`PanelView` kind `stream`) is `LogStream` with `prefetchRows` `PANEL_PREFETCH_ROWS` (50),
 so a board of log panels loads one page each until a reader scrolls near an end. While the panel's

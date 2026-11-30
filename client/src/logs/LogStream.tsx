@@ -31,21 +31,19 @@ import { LOG_LEVELS } from '../data/logFrame';
 import { t } from '../i18n/t';
 import { useSelection } from '../inspector/host';
 import type { InspectorTarget } from '../inspector/types';
-import { Checkbox } from '../kit/Checkbox';
 import { cx } from '../kit/cx';
-import { SegmentedControl } from '../kit/SegmentedControl';
 import { formatClockMs } from '../i18n/format';
 import { useTimeZone } from '../state/timeZone';
 import { font, size } from '../styles/tokens';
 import { RowEstimates } from './estimates';
 import { useListAnnouncer } from '../widgets/lists/announce';
 import { expandOf } from './expand';
-import { FilteredLogList, type FilteredLogListHandle } from './FilteredLogList';
-import { LogDisplayMenu } from './LogDisplayMenu';
-import { LogFilterField } from './LogFilterField';
+import { matchSequence, type DedupeMode } from './dedupe';
+import { DerivedLogList, type DerivedLogListHandle } from './DerivedLogList';
 import { lineRowsOf, type LogRow } from './logBuffer';
+import { LogToolbar } from './LogToolbar';
 import { LogMinimap, type ErrorStep, type LogMinimapHandle } from './LogMinimap';
-import { heldSource, matchSource } from './minimap';
+import { heldSource, sequenceSource } from './minimap';
 import {
   NO_LABELS,
   headSentinel,
@@ -57,7 +55,8 @@ import {
 } from './logRow';
 import type { LogPager } from './logPager';
 import { RowBody, rowArrowKey, treeExtraPx } from './LogTree';
-import { useLineFilter } from './useLineFilter';
+import { useScrollerInput } from './useScrollerInput';
+import { useShownList } from './useShownList';
 import {
   DEFAULT_VIEW,
   anchorOf,
@@ -86,6 +85,7 @@ const SENTINEL_PX = size['log-sentinel'];
 /** A monospace column at `font.size.sm`. */
 const COLUMN_PX = font.size.sm * font.advance.mono;
 const COUNT = new Intl.NumberFormat('en-GB');
+const NO_ROWS = matchSequence([], 0);
 /** The gutter and timestamp, before any line is mounted to measure. */
 const LINE_INSET_PX = 240;
 /** Frames the wrapped re-slice re-applies its anchor while rows measure (§4.5 step 4). */
@@ -120,6 +120,10 @@ export interface LogStreamProps {
   readonly prettify?: boolean;
   /** The Display menu's Prettify JSON item (T26-010); absent: no Prettify JSON item. */
   readonly onPrettifyChange?: (on: boolean) => void;
+  /** Dedupe (T26-021): `off` (default), `exact`, `numbers` or `signature`. */
+  readonly dedupe?: DedupeMode;
+  /** The Display menu's Dedupe section (T26-025); absent: no Dedupe section. */
+  readonly onDedupeChange?: (m: DedupeMode) => void;
   /** The order control shows `pager.input.direction`. */
   readonly onDirectionChange: (d: 'backward' | 'forward') => void;
   /** Drift's "Run again": the caller makes a new pager. */
@@ -204,6 +208,8 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     onMinimapChange,
     prettify = false,
     onPrettifyChange,
+    dedupe = 'off',
+    onDedupeChange,
     onDirectionChange,
     onRerun,
     prefetchRows = PREFETCH_ROWS,
@@ -230,31 +236,30 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
   const tz = useTimeZone();
   /** The Filter lines text (#288): client-side only, kept across runs of this list. */
   const [filterText, setFilterText] = useState('');
-  const filter = useLineFilter(pager, state, filterText);
-  const filtering = filterText !== '';
   const { text: filterLive, announce } = useListAnnouncer();
+  // The shown list (T26-020): held rows, then Filter lines, then dedupe; any stage: derived.
+  const shown = useShownList(pager, state, filterText, dedupe, announce);
+  const { filter, filtering, derived, seq } = shown;
   const matchCount = filter?.index.ords.length ?? 0;
   const filterDone = filter?.index.complete ?? false;
   const heldCount = filter?.held ?? 0;
-  // The match count, politely, once the scan has reached every held line (T08-018).
-  useEffect(() => {
-    if (!filtering || !filterDone) return;
-    announce(
-      matchCount === 0
-        ? t('logs.filter.announce.none')
-        : t('logs.filter.announce', {
-            n: COUNT.format(matchCount),
-            total: COUNT.format(heldCount),
-          }),
-    );
-  }, [filtering, filterDone, matchCount, heldCount, announce]);
   const buffer = pager.buffer;
   const minimapRef = useRef<LogMinimapHandle | null>(null);
-  const filteredRef = useRef<FilteredLogListHandle | null>(null);
+  const derivedRef = useRef<DerivedLogListHandle | null>(null);
   /** The shown list's first visible row (the minimap's box), for Previous and Next error. */
   const shownTopRef = useRef(0);
-  /** The matches the filtered list lists (its caps applied): the minimap maps those. */
-  const [filterShown, setFilterShown] = useState(0);
+  /** The held ordinal at the top of the list on screen: a stage change keeps it (T26-020). */
+  const topOrdRef = useRef<number | null>(null);
+  /** The rows the derived list lists (its caps applied): the minimap maps those. */
+  const [derivedShown, setDerivedShown] = useState(0);
+  /** The derived list's key: a stage change (dedupe on or off) carries the top row; a new filter
+   *  text starts at the top (#288). */
+  const stageKey = `${filterText}|${dedupe}`;
+  const [stage, setStage] = useState({ key: stageKey, dedupe, anchor: null as number | null });
+  if (stage.key !== stageKey) {
+    const kept = stage.dedupe !== dedupe ? topOrdRef.current : null;
+    setStage({ key: stageKey, dedupe, anchor: kept });
+  }
   // The column fades in when the minimap is turned on, not when it mounts with the list.
   const [minimapSeen, setMinimapSeen] = useState(minimap);
   const [minimapFade, setMinimapFade] = useState(false);
@@ -262,12 +267,11 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     setMinimapSeen(minimap);
     setMinimapFade(minimap);
   }
-  const filterOrds = filter?.index.ords;
   const minimapSource = useMemo(
-    () => (filtering ? matchSource(buffer, filterOrds ?? [], filterShown) : heldSource(buffer)),
-    // firstOrd and endOrd: a page in or out is a new held source; `filter`: a published step.
+    () => (derived ? sequenceSource(buffer, seq ?? NO_ROWS, derivedShown) : heldSource(buffer)),
+    // firstOrd and endOrd: a page in or out is a new held source; `version`: a published step.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [buffer, state.firstOrd, state.endOrd, filtering, filter, filterOrds, filterShown],
+    [buffer, state.firstOrd, state.endOrd, derived, seq, shown.version, derivedShown],
   );
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   /** The mounted scroller, as state: its input listeners follow the element (a series result
@@ -614,85 +618,13 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     write(scroller, 0);
   });
 
-  // The reader's scroll direction: from the change of `scrollTop` in each scroll event that no
-  // programmatic write made (so a scrollbar drag counts), and from wheel, key and touch input,
-  // which also count at an edge, where nothing scrolls. The tail prefetches unless the reader last
-  // moved up, the head (an evicted page) only after the reader moved up, so loads at the two ends
-  // never evict each other's pages in turn.
-  useEffect(() => {
-    const scroller = scrollerEl;
-    if (scroller === null) return undefined;
-    let prevTop = scroller.scrollTop;
-    let touchY: number | null = null;
-    const set = (down: boolean) => {
-      setDirection(down ? 'down' : 'up');
-    };
-    const onScroll = () => {
-      const top = scroller.scrollTop;
-      const written = programmaticRef.current;
-      if (written !== null && Math.abs(top - written) < 1) {
-        programmaticRef.current = null;
-      } else if (Math.abs(top - prevTop) >= 1) {
-        set(top > prevTop);
-      }
-      prevTop = top;
-    };
-    const onWheel = (e: WheelEvent) => {
-      if (e.deltaY !== 0) set(e.deltaY > 0);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (['ArrowDown', 'PageDown', 'End', ' '].includes(e.key)) set(true);
-      else if (['ArrowUp', 'PageUp', 'Home'].includes(e.key)) set(false);
-    };
-    const onTouchStart = (e: TouchEvent) => {
-      touchY = e.touches[0]?.clientY ?? null;
-    };
-    const onTouchMove = (e: TouchEvent) => {
-      const y = e.touches[0]?.clientY;
-      if (y === undefined || touchY === null || y === touchY) return;
-      // A finger moving up scrolls the list down.
-      set(y < touchY);
-      touchY = y;
-    };
-    scroller.addEventListener('scroll', onScroll, { passive: true });
-    scroller.addEventListener('wheel', onWheel, { passive: true });
-    scroller.addEventListener('keydown', onKey);
-    scroller.addEventListener('touchstart', onTouchStart, { passive: true });
-    scroller.addEventListener('touchmove', onTouchMove, { passive: true });
-    return () => {
-      scroller.removeEventListener('scroll', onScroll);
-      scroller.removeEventListener('wheel', onWheel);
-      scroller.removeEventListener('keydown', onKey);
-      scroller.removeEventListener('touchstart', onTouchStart);
-      scroller.removeEventListener('touchmove', onTouchMove);
-    };
-  }, [setDirection, scrollerEl]);
-
-  // A touch down holds every re-slice until it ends (§4.5 "at rest"), on whichever scroller is
-  // mounted.
-  useEffect(() => {
-    const scroller = scrollerEl;
-    if (scroller === null) return undefined;
-    const down = () => {
-      setTouching(true);
-    };
-    const up = (e: TouchEvent) => {
-      if (e.touches.length === 0) setTouching(false);
-    };
-    scroller.addEventListener('touchstart', down, { passive: true });
-    scroller.addEventListener('touchend', up, { passive: true });
-    scroller.addEventListener('touchcancel', up, { passive: true });
-    return () => {
-      scroller.removeEventListener('touchstart', down);
-      scroller.removeEventListener('touchend', up);
-      scroller.removeEventListener('touchcancel', up);
-    };
-  }, [scrollerEl]);
+  // The reader's scroll direction and whether a touch is down (§4.5), on the mounted scroller.
+  useScrollerInput(scrollerEl, programmaticRef, setDirection, setTouching);
 
   // After a render whose visible range or state changed: protect, grow, load, re-slice (§4.5).
   useEffect(() => {
-    // While the filtered list is shown, the hidden list neither loads nor re-slices (#288).
-    if (state.phase !== 'streams' || current.restore !== null || filtering) return;
+    // While the derived list is shown, the hidden list neither loads nor re-slices (#288).
+    if (state.phase !== 'streams' || current.restore !== null || derived) return;
     // Until the virtualiser has seen the scroller's offset (a write's scroll event is async), its
     // items describe another position than `scrollTop`: wait for the scroll event's render.
     const scroller = scrollerRef.current;
@@ -743,7 +675,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     extentPx,
     current.restore,
     direction,
-    filtering,
+    derived,
   ]);
 
   const scrollToOrd = (ord: number): void => {
@@ -759,16 +691,26 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
   };
   /** Row `i` of the shown list to the top (the minimap's jumps, T26-003). */
   const scrollToIndex = (i: number): void => {
-    if (filtering) filteredRef.current?.scrollToIndex(i);
+    if (derived) derivedRef.current?.scrollToIndex(i);
     else scrollToOrd(pager.buffer.firstOrd + i);
   };
+
+  // Dedupe turned off with no filter: the unfiltered list shows the derived list's top row
+  // (T26-020; clearing a filter keeps #288's own position).
+  const wasDerived = useRef<{ derived: boolean; dedupe: DedupeMode }>({ derived, dedupe });
+  useLayoutEffect(() => {
+    const was = wasDerived.current;
+    wasDerived.current = { derived, dedupe };
+    const top = topOrdRef.current;
+    if (was.derived && !derived && was.dedupe !== 'off' && top !== null) scrollToOrd(top);
+  });
 
   useImperativeHandle(ref, () => ({ scrollToOrd, scrollToIndex }));
 
   // The minimap's box over the unfiltered list's visible rows, in this render's commit (scrolling
-  // moves only the box, T26-005); the filtered list places it from its own commit.
+  // moves only the box, T26-005); the derived list places it from its own commit.
   useLayoutEffect(() => {
-    if (filtering) return;
+    if (derived) return;
     const n = state.endOrd - state.firstOrd;
     if (range === null || n <= 0) {
       shownTopRef.current = 0;
@@ -779,6 +721,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     const top = Math.min(Math.max(a - state.firstOrd, 0), n - 1);
     const end = Math.min(Math.max(b - state.firstOrd, top), n - 1);
     shownTopRef.current = top;
+    topOrdRef.current = state.firstOrd + top;
     minimapRef.current?.place(top, end - top + 1);
   });
 
@@ -799,7 +742,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
         // The target on the viewport's second row (T26-004).
         const top = Math.max(0, step.row - 1);
         if (top !== shownTopRef.current) scrollToIndex(top);
-        const ord = filtering ? (filterOrds?.[step.row] ?? -1) : pager.buffer.firstOrd + step.row;
+        const ord = derived ? (seq?.ordAt(step.row) ?? -1) : pager.buffer.firstOrd + step.row;
         const row = pager.buffer.rowAt(ord);
         const time = row === null ? '' : formatClockMs(Number(row.tsNs / 1_000_000n), tz);
         announce(
@@ -822,13 +765,14 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     // A pointer press stops the wrap re-anchor (§4.5 step 4).
     cancelRestoreRef.current?.();
   }, []);
-  const onFilteredView = useCallback(
-    (top: number, visible: number) => {
-      if (!filtering) return;
+  const onDerivedView = useCallback(
+    (top: number, visible: number, topOrd: number | null) => {
+      if (!derived) return;
       shownTopRef.current = top;
+      topOrdRef.current = topOrd;
       minimapRef.current?.place(top, visible);
     },
-    [filtering],
+    [derived],
   );
 
   // The focused row unmounted (scrolled out, evicted): focus goes to the scroller.
@@ -974,39 +918,31 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
 
   return (
     <div className={cx(styles['root'])} data-wrap={wrap ? 'true' : 'false'} data-log-stream="">
-      <div className={cx(styles['toolbar'])}>
-        <LogFilterField
-          value={filterText}
-          onChange={setFilterText}
-          count={
-            filter === null
-              ? null
-              : t('logs.filter.count', {
-                  n: COUNT.format(matchCount),
-                  total: COUNT.format(heldCount),
-                })
-          }
-          scanning={filtering && !filterDone}
-        />
-        <SegmentedControl
-          label={t('logs.order')}
-          options={[
-            { id: 'backward', label: t('logs.order.backward') },
-            { id: 'forward', label: t('logs.order.forward') },
-          ]}
-          value={pager.input.direction}
-          onChange={onDirectionChange}
-        />
-        <Checkbox isSelected={wrap} onChange={onWrapChange}>
-          {t('logs.wrap')}
-        </Checkbox>
-        <LogDisplayMenu
-          minimap={minimap}
-          prettify={prettify}
-          {...(onMinimapChange === undefined ? {} : { onMinimapChange })}
-          {...(onPrettifyChange === undefined ? {} : { onPrettifyChange })}
-        />
-      </div>
+      <LogToolbar
+        filterText={filterText}
+        onFilterText={setFilterText}
+        count={
+          filter === null
+            ? null
+            : t('logs.filter.count', {
+                n: COUNT.format(matchCount),
+                total: COUNT.format(heldCount),
+              })
+        }
+        scanning={filtering && !filterDone}
+        direction={pager.input.direction}
+        onDirectionChange={onDirectionChange}
+        wrap={wrap}
+        onWrapChange={onWrapChange}
+        display={{
+          minimap,
+          prettify,
+          dedupe,
+          ...(onMinimapChange === undefined ? {} : { onMinimapChange }),
+          ...(onPrettifyChange === undefined ? {} : { onPrettifyChange }),
+          ...(onDedupeChange === undefined ? {} : { onDedupeChange }),
+        }}
+      />
       <div className={cx(styles['body'])}>
         <div className={cx(styles['lists'])}>
           {/* Enter on the region focuses its first visible row (T25 §4.2). */}
@@ -1015,7 +951,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
             ref={scrollerCallback}
             className={cx(styles['scroller'])}
             data-log-scroller=""
-            inert={filtering}
+            inert={derived}
             role="region"
             aria-label={label}
             // A scrollable region is a tab stop (as SeriesTable).
@@ -1033,13 +969,17 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
               {rows}
             </div>
           </div>
-          {filtering && (
-            <FilteredLogList
+          {derived && (
+            <DerivedLogList
               pager={pager}
               state={state}
-              view={filter}
-              text={filterText}
-              label={label}
+              seq={seq}
+              version={shown.version}
+              stages={shown.stages}
+              dedupe={dedupe}
+              resetKey={stage.key}
+              anchorOrd={stage.anchor}
+              label={filtering ? t('logs.filter.listLabel', { label, q: filterText }) : label}
               wrap={wrap}
               prettify={prettify}
               perLine={perLine}
@@ -1048,9 +988,9 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
               onRerun={onRerun}
               level={levelDisplay}
               rowLabels={rowLabels}
-              onView={onFilteredView}
-              onShown={setFilterShown}
-              ref={filteredRef}
+              onView={onDerivedView}
+              onShown={setDerivedShown}
+              ref={derivedRef}
               {...(onInspect === undefined ? {} : { onInspect })}
             />
           )}

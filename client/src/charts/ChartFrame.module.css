@@ -318,6 +318,21 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* A state timeline readout's state glyph (T21-003): the state's text colour, a swatch's width. */
+.glyph {
+  flex: none;
+  width: var(--space-2);
+  color: var(--state-text);
+  line-height: 1;
+  text-align: center;
+}
+
+/* A reduction mark's member runs, under "Shown as": indented and quieter. */
+.member {
+  padding-left: var(--space-3);
+  color: var(--text-muted);
+}
+
 .notice {
   position: absolute;
   top: var(--space-2);

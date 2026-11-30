@@ -23,6 +23,8 @@ import { piePlan, type PieModel, type PiePlan } from '../vis/pie';
 import { framePlan, type FramePlan } from '../vis/framePlan';
 import { thresholdLines, type Thresholds } from '../vis/thresholds';
 import { panelUnits, type PanelUnits } from '../vis/units';
+import { stateOptions } from '../vis/valueMappings';
+import type { DedupeMode } from '../logs/dedupe';
 import type { LogPager, LogPagerState } from '../logs/logPager';
 import type { PanelRun } from './usePanelRun';
 import { panelLegend, type PanelLegend } from './legend';
@@ -78,6 +80,9 @@ export interface PanelStream {
   /** Prettify JSON (T26-009, T26-010): the saved start (off by default), as the minimap. */
   readonly prettify: boolean;
   readonly setPrettify: (on: boolean) => void;
+  /** Dedupe (T26-021, T26-025): the saved start (off by default), as the minimap. */
+  readonly dedupe: DedupeMode;
+  readonly setDedupe: (m: DedupeMode) => void;
   readonly setDirection: (d: 'backward' | 'forward') => void;
   /** Drift's Run again. */
   readonly rerun: () => void;
@@ -139,7 +144,12 @@ export type PanelView =
   /** A saved pie (T22 §4.1, #175): `data-panel-state` `frame`, `data-panel-vis` `pie`. */
   | { readonly kind: 'pie'; readonly model: PieModel; readonly lang: 'promql' | 'logql' }
   /** A geomap panel (plan #234 Part 3 §4.7): its host plans the run, loading and error included. */
-  | { readonly kind: 'geomap' };
+  | { readonly kind: 'geomap' }
+  /**
+   * A table panel (#414, T22 §4.7): its body builds the model from each ref's own run (the join
+   * needs them apart), loading and error included.
+   */
+  | { readonly kind: 'table' };
 
 /** The most rows a panel legend shows (plan #64 Part B §4.5). */
 export const LEGEND_ROWS = 50;
@@ -256,6 +266,12 @@ function withGraphMode(spec: VisSpec, panelVis: DataPanelSpec['vis']): VisSpec {
   const none = panelVis.options?.graphMode === 'none' || panelVis.options?.queryType === 'instant';
   if (spec.kind !== 'stat' || !none) return spec;
   return { ...spec, graphMode: 'none' };
+}
+
+/** A state timeline's spec with the panel's options (T21 §5): mappings, values, row height, pages. */
+function withStateOptions(spec: VisSpec, panelVis: DataPanelSpec['vis']): VisSpec {
+  if (spec.kind !== 'stateTimeline' || panelVis.kind !== 'stateTimeline') return spec;
+  return { ...spec, ...stateOptions(panelVis.options) };
 }
 
 type FrameView = Extract<PanelView, { kind: 'frame' }>;
@@ -381,7 +397,10 @@ function frameView(
   const thresholds = panelVis.thresholds ?? null;
   return {
     kind: 'frame',
-    spec: withGraphMode(withThresholds(plan.spec, thresholds), panelVis),
+    spec: withStateOptions(
+      withGraphMode(withThresholds(plan.spec, thresholds), panelVis),
+      panelVis,
+    ),
     data: plan.data,
     vis: chosen,
     result: r,
@@ -585,9 +604,9 @@ function viewOf(run: PanelRun, panelVis: DataPanelSpec['vis'], title: string): P
   }
   // A geomap's host renders loading and the error itself (T24-088); a LogQL log answer has no
   // values to place.
-  if (vis === 'geomap') {
+  if (vis === 'geomap' || vis === 'table') {
     const streams = run.outcome?.logKind === 'streams' || run.stream?.state?.phase === 'streams';
-    return streams ? message('notMetric', t('panel.logs.notMetric')) : { kind: 'geomap' };
+    return streams ? message('notMetric', t('panel.logs.notMetric')) : { kind: vis };
   }
   if (run.error !== null) {
     const ev = errorView(run.error, run.diagnostics) ?? { text: t('error.generic'), narrow: false };
@@ -657,7 +676,12 @@ function viewOf(run: PanelRun, panelVis: DataPanelSpec['vis'], title: string): P
   // PromQL `logs` is blocked above, a geomap routed to its host, a pie planned above; any other
   // saved kind overrides the auto vis.
   // A LogQL metric answer on Auto is a line, as on the stream path (`streamView`; #204's merge).
-  const saved = vis === 'auto' && o.logKind === 'series' ? 'line' : vis === 'logs' ? 'auto' : vis;
+  const saved =
+    vis === 'auto' && o.logKind === 'series'
+      ? 'line'
+      : vis === 'logs' || vis === 'bargauge'
+        ? 'auto'
+        : vis;
   const chosen = chooseVis(saved, auto) ?? 'line';
   const v = frameView(
     chosen,

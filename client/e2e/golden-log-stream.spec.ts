@@ -4,7 +4,8 @@
  * and an open logfmt row, in dark, light and forced colours. Chromium only (pixel goldens,
  * T05-005), like `golden-gallery.spec.ts`. #368 adds the page `log-minimap` (errors banded, the
  * box mid-way); #370 the page `log-json` with Prettify JSON on (`log-json-pretty`: printed JSON
- * rows between logfmt and plain rows, one of them open); later pages join this spec.
+ * rows between logfmt and plain rows, one of them open); #372 the page `log-dedupe` (runs of equal
+ * lines folded under Exact, with their ×n badges); later pages join this spec.
  */
 import { expect, test, type Page } from '@playwright/test';
 import { waitReady } from './helpers.ts';
@@ -117,6 +118,40 @@ test.describe('golden:log-stream (log-minimap)', () => {
           .toBeGreaterThan(before);
       }
       await expect(root).toHaveScreenshot(`log-minimap-${theme}.png`, { animations: 'disabled' });
+    }
+  });
+});
+
+test.describe('golden:log-stream (log-dedupe)', () => {
+  test.use({ viewport: { width: 1100, height: 560 } });
+
+  // #372 (T26-024): Exact folds runs of equal lines; the ×n badge after the time.
+  test('golden:log-stream log-dedupe', async ({ page }) => {
+    test.setTimeout(90_000);
+    await openBench(page, {
+      page: 'log-dedupe',
+      total: 400,
+      prefillTo: 400,
+      latencyMs: 0,
+      dedupe: 'exact',
+    });
+    const derived = page.locator('[data-log-derived]');
+    await expect(derived.locator('[data-log-dupes]').first()).toHaveText('×3');
+    await page.mouse.move(0, 0);
+    for (const theme of ['dark', 'light', 'forced'] as const) {
+      if (theme === 'forced') await page.emulateMedia({ forcedColors: 'active' });
+      else {
+        await page.emulateMedia({ forcedColors: 'none' });
+        await page.evaluate((t) => {
+          document.documentElement.dataset['theme'] = t;
+        }, theme);
+      }
+      await page.evaluate(
+        () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+      );
+      await expect(derived).toHaveScreenshot(`log-dedupe-${theme}.png`, {
+        animations: 'disabled',
+      });
     }
   });
 });

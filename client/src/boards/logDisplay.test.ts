@@ -11,7 +11,14 @@ describe('unit:log-display', () => {
       level: 'tag',
       minimap: true,
       prettify: false,
+      dedupe: 'off',
     });
+  });
+
+  it('the saved dedupe (the log-dedupe version, #372)', () => {
+    expect(logDisplay({ dedupe: 'numbers' }).dedupe).toBe('numbers');
+    expect(logDisplay({ dedupe: 'off' }).dedupe).toBe('off');
+    expect(logDisplay({}).dedupe).toBe('off');
   });
 
   it('the saved minimap and prettify (the log-view version, #370)', () => {
@@ -35,6 +42,7 @@ describe('unit:log-display', () => {
       level: 'none',
       minimap: true,
       prettify: false,
+      dedupe: 'off',
     });
     expect(logDisplay({ order: 'newest' }).direction).toBe('backward');
   });

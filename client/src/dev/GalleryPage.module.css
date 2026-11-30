@@ -25,3 +25,8 @@
 .pieSmall {
   height: calc(var(--space-16) * 2 + var(--space-2) + var(--size-control));
 }
+
+/* A state timeline entry (#170): 720 px wide (set through CSSOM), the chart and its two lines. */
+.states {
+  height: calc(var(--size-chart) + 2 * var(--size-control));
+}

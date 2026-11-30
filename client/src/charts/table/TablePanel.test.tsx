@@ -1,0 +1,252 @@
+/**
+ * `unit:table-keys` and `unit:issue-chip` (T22-023, T22-026; #414): the DOM grid's keys, the row
+ * pick and range, the header menu, the resize separator, the column move, the caption and the
+ * issue chip's focus. The grid is 800 × 280 in jsdom.
+ */
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { instant } from '../../dev/categorySynth';
+import { installResizeObserver } from '../../test/fakeResizeObserver';
+import type { Thresholds } from '../../vis/thresholds';
+import { DEFAULT_TABLE_OPTIONS, tableModel, type TableModel } from '../../vis/table/model';
+import { tableState, type TableState } from '../../vis/table/tableState';
+import { TablePanel, type TablePanelProps } from './TablePanel';
+
+const VIEW_H = 280;
+let restore: () => void = () => undefined;
+
+function installGridLayout(): () => void {
+  const names = ['clientWidth', 'clientHeight', 'offsetWidth', 'offsetHeight'] as const;
+  const saved = names.map(
+    (n) => [n, Object.getOwnPropertyDescriptor(HTMLElement.prototype, n)] as const,
+  );
+  for (const n of names) {
+    const base = Object.getOwnPropertyDescriptor(HTMLElement.prototype, n);
+    Object.defineProperty(HTMLElement.prototype, n, {
+      configurable: true,
+      get(this: HTMLElement): number {
+        if (this.getAttribute('role') === 'grid') return n.endsWith('Width') ? 800 : VIEW_H;
+        const v: unknown = base?.get?.call(this);
+        return typeof v === 'number' ? v : 0;
+      },
+    });
+  }
+  return () => {
+    for (const [n, d] of saved) {
+      if (d === undefined) Reflect.deleteProperty(HTMLElement.prototype, n);
+      else Object.defineProperty(HTMLElement.prototype, n, d);
+    }
+  };
+}
+
+beforeEach(() => {
+  installResizeObserver();
+  restore = installGridLayout();
+});
+afterEach(() => {
+  restore();
+  vi.restoreAllMocks();
+});
+
+const TH: Thresholds = {
+  direction: 'above',
+  steps: [
+    { value: 50, state: 'watch', label: '' },
+    { value: 90, state: 'failing', label: '' },
+  ],
+};
+
+/** 40 hosts of 2 jobs; values 0…39 with hosts 7 and 31 failing (95) and 12 at watch (60). */
+function model(thresholds: Thresholds | null = TH): TableModel {
+  const r = instant(
+    Array.from({ length: 40 }, (_, i) => ({
+      labels: { host: `h-${String(i).padStart(2, '0')}`, job: i % 2 === 0 ? 'api' : 'web' },
+      value: i === 7 || i === 31 ? 95 : i === 12 ? 60 : i,
+    })),
+  );
+  return tableModel([{ ref: 'A', legendFormat: null, result: r }], null, DEFAULT_TABLE_OPTIONS, {
+    unit: { kind: 'none' },
+    thresholds,
+    legendFormat: null,
+  });
+}
+
+function Harness(
+  p: Omit<TablePanelProps, 'state' | 'onState'> & { onStateSpy?: (s: TableState) => void },
+) {
+  const { onStateSpy, ...rest } = p;
+  const [state, setState] = useState(() => tableState(undefined, p.model.fields));
+  return (
+    <TablePanel
+      {...rest}
+      state={state}
+      onState={(s) => {
+        onStateSpy?.(s);
+        setState(s);
+      }}
+    />
+  );
+}
+
+const base = (m: TableModel) => ({
+  model: m,
+  title: 'Hosts',
+  panelId: 'p-1',
+  timeZone: 'UTC',
+  selection: null,
+});
+
+const focused = (): { row: string | undefined; col: string | undefined } => {
+  const el = document.activeElement as HTMLElement | null;
+  return { row: el?.dataset['row'], col: el?.dataset['col'] };
+};
+
+describe('unit:table-keys (grid)', () => {
+  it('a grid with every row and column counted, the caption and the header first in the tab order', () => {
+    render(<Harness {...base(model())} />);
+    const grid = screen.getByRole('grid', { name: 'Hosts' });
+    expect(grid).toHaveAttribute('aria-rowcount', '41');
+    expect(grid).toHaveAttribute('aria-colcount', '3');
+    expect(screen.getByText('40 of 40 rows')).toBeInTheDocument();
+    const headers = within(grid).getAllByRole('columnheader');
+    expect(headers.map((h) => h.textContent)).toEqual([
+      expect.stringContaining('host'),
+      expect.stringContaining('job'),
+      expect.stringContaining('Value'),
+    ]);
+    expect(headers[0]).toHaveAttribute('tabindex', '0');
+  });
+
+  it('arrows, Home/End, Ctrl+Home/End and PageDown move the cell focus', async () => {
+    render(<Harness {...base(model())} />);
+    const grid = screen.getByRole('grid', { name: 'Hosts' });
+    within(grid).getAllByRole('columnheader')[0]?.focus();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(focused()).toEqual({ row: '0', col: '0' });
+    await userEvent.keyboard('{ArrowRight}{ArrowRight}');
+    expect(focused()).toEqual({ row: '0', col: '2' });
+    await userEvent.keyboard('{Home}');
+    expect(focused()).toEqual({ row: '0', col: '0' });
+    await userEvent.keyboard('{End}');
+    expect(focused()).toEqual({ row: '0', col: '2' });
+    await userEvent.keyboard('{PageDown}');
+    expect(Number(focused().row)).toBeGreaterThan(5);
+    await userEvent.keyboard('{Control>}{End}{/Control}');
+    expect(focused()).toEqual({ row: '39', col: '2' });
+    await userEvent.keyboard('{Control>}{Home}{/Control}');
+    expect(focused()).toEqual({ row: '0', col: '0' });
+  });
+
+  it('Enter picks the row; Shift+↓ selects a range; Ctrl+click toggles one row', async () => {
+    const onPick = vi.fn();
+    const onSelectRows = vi.fn();
+    render(<Harness {...base(model())} onPick={onPick} onSelectRows={onSelectRows} />);
+    const grid = screen.getByRole('grid', { name: 'Hosts' });
+    within(grid).getAllByRole('columnheader')[0]?.focus();
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+    expect(onPick).toHaveBeenCalledWith(1, 'keyboard', expect.any(HTMLElement));
+    await userEvent.keyboard('{Shift>}{ArrowDown}{ArrowDown}{/Shift}');
+    expect(onSelectRows).toHaveBeenLastCalledWith([1, 2, 3]);
+    const row5 = grid.querySelector('[role="row"][data-index="5"]');
+    expect(row5).not.toBeNull();
+    fireEvent.click(row5 as Element, { ctrlKey: true });
+    expect(onSelectRows).toHaveBeenLastCalledWith([1, 2, 3, 5]);
+    fireEvent.click(row5 as Element, { metaKey: true });
+    expect(onSelectRows).toHaveBeenLastCalledWith([1, 2, 3]);
+    fireEvent.click(row5 as Element);
+    expect(onPick).toHaveBeenLastCalledWith(5, 'pointer', expect.any(HTMLElement));
+  });
+
+  it('a header click sorts asc, desc, none; aria-sort names the first key', async () => {
+    render(<Harness {...base(model())} />);
+    const grid = screen.getByRole('grid', { name: 'Hosts' });
+    const value = within(grid).getAllByRole('columnheader')[2] as HTMLElement;
+    await userEvent.click(within(value).getByRole('button', { name: /Sort by Value/ }));
+    expect(value).toHaveAttribute('aria-sort', 'ascending');
+    await userEvent.click(within(value).getByRole('button', { name: /Sort by Value/ }));
+    expect(value).toHaveAttribute('aria-sort', 'descending');
+    const first = grid.querySelector('[role="row"][data-index="0"] [data-col="0"]');
+    expect(first).toHaveTextContent(/h-07|h-31/);
+    await userEvent.click(within(value).getByRole('button', { name: /Sort by Value/ }));
+    expect(value).toHaveAttribute('aria-sort', 'none');
+  });
+
+  it('Enter on a header opens its menu; Hide hides the column', async () => {
+    render(<Harness {...base(model())} />);
+    const grid = screen.getByRole('grid', { name: 'Hosts' });
+    within(grid).getAllByRole('columnheader')[1]?.focus();
+    await userEvent.keyboard('{Enter}');
+    const menu = await screen.findByRole('menu', { name: 'Column menu: job' });
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Hide' }));
+    expect(screen.getByRole('grid')).toHaveAttribute('aria-colcount', '2');
+  });
+
+  it('the resize separator: ±8 px by arrow, ±32 with Shift', async () => {
+    const spy = vi.fn();
+    render(<Harness {...base(model())} onStateSpy={spy} />);
+    const sep = screen.getByRole('separator', { name: 'Resize host' });
+    const start = Number(sep.getAttribute('aria-valuenow'));
+    sep.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    expect(sep).toHaveAttribute('aria-valuenow', String(start + 8));
+    await userEvent.keyboard('{Shift>}{ArrowRight}{/Shift}');
+    expect(sep).toHaveAttribute('aria-valuenow', String(start + 40));
+    expect(spy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        columns: expect.arrayContaining([
+          expect.objectContaining({ field: 'host', width: start + 40 }),
+        ]) as unknown,
+      }),
+    );
+  });
+
+  it('Alt+Shift+→ on a header moves its column right', async () => {
+    render(<Harness {...base(model())} />);
+    const grid = screen.getByRole('grid', { name: 'Hosts' });
+    within(grid).getAllByRole('columnheader')[0]?.focus();
+    await userEvent.keyboard('{Alt>}{Shift>}{ArrowRight}{/Shift}{/Alt}');
+    const names = within(grid)
+      .getAllByRole('columnheader')
+      .map((h) => h.dataset['field']);
+    expect(names).toEqual(['job', 'host', 'Value']);
+  });
+
+  it('a filter narrows the rows and the caption says so', async () => {
+    render(<Harness {...base(model())} />);
+    const grid = screen.getByRole('grid', { name: 'Hosts' });
+    within(grid).getAllByRole('columnheader')[1]?.focus();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.click(
+      within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Filter…' }),
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'Filter job' });
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Contains' }), 'api');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+    expect(screen.getByText('20 of 40 rows')).toBeInTheDocument();
+  });
+});
+
+describe('unit:issue-chip (table)', () => {
+  it('the chip counts every row and its press focuses the first failing row', async () => {
+    render(<Harness {...base(model())} />);
+    const chip = screen.getByRole('button', { name: /2 failing, 1 watch/ });
+    expect(chip).toHaveTextContent('■ 2 failing · ◐ 1 watch');
+    await act(async () => {
+      await userEvent.click(chip);
+    });
+    const el = document.activeElement as HTMLElement;
+    expect(el.closest('[role="row"]')).toHaveAttribute('data-index', '7');
+  });
+
+  it('Show issues only keeps the non-OK rows; no thresholds, no chip', async () => {
+    const { unmount } = render(<Harness {...base(model())} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Show issues only' }));
+    expect(screen.getByText('3 of 40 rows')).toBeInTheDocument();
+    unmount();
+    render(<Harness {...base(model(null))} />);
+    expect(screen.queryByRole('button', { name: /failing/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Show issues only' })).toBeNull();
+  });
+});

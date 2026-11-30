@@ -10,6 +10,7 @@ import type { HoverItem } from '../api';
 import type { Span } from './camera';
 import { bucketSpan, type LayerModel, type PickModel } from './draw';
 import { bucketIndex, hoverRows, nearestIndex } from './pick';
+import { stateHoverAt } from './stateTimeline';
 
 interface Point {
   readonly x: number;
@@ -43,6 +44,9 @@ export function pickItem(model: LayerModel, view: Span, p: Point): HoverItem | n
     case 'barchart':
       // A bar chart reports `pick`, never `select` (ADR-0028).
       return null;
+    case 'stateTimeline':
+      // T21-009: the segment at the click, through the same hit-test as the hover.
+      return stateHoverAt(pick, p)?.item ?? null;
   }
 }
 

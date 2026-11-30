@@ -40,7 +40,20 @@
     "level": "string",
     "queryType": "string",
     "minimap": "bool",
-    "prettify": "bool"
+    "prettify": "bool",
+    "dedupe": "string",
+    "mappings": "array",
+    "showValues": "string",
+    "rowHeight": "number",
+    "perPage": "number",
+    "rows": "string",
+    "reducers": "array",
+    "joinBy": "array",
+    "columns": "array",
+    "filters": "array",
+    "footerScope": "string",
+    "frozen": "number",
+    "track": "bool"
   },
   "members": {
     "zones": ["tz", "label"],
@@ -52,13 +65,27 @@
     "bars": [],
     "heatmap": [],
     "stat": ["reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "colourMode", "textMode", "graphMode", "queryType"],
-    "logs": ["wrap", "order", "rowLabels", "level", "minimap", "prettify"],
+    "logs": ["wrap", "order", "rowLabels", "level", "minimap", "prettify", "dedupe"],
     "barchart": ["reducer", "baselineOffset", "categoryBy", "sort", "orientation", "valueLabels", "min", "max"],
     "pie": ["reducer", "categoryBy", "sort", "donut", "labels", "parts"],
     "text": ["mode", "content", "language"],
     "clock": ["zones", "hourCycle", "seconds", "date", "countdown"],
     "boardList": ["sort", "mode", "query", "tag", "limit"],
-    "geomap": ["reducer", "labels", "location", "size", "colour", "groupBy", "symbol", "cluster", "wheelZoom", "view"]
+    "geomap": [
+      "reducer",
+      "labels",
+      "location",
+      "size",
+      "colour",
+      "groupBy",
+      "symbol",
+      "cluster",
+      "wheelZoom",
+      "view"
+    ],
+    "stateTimeline": ["mappings", "showValues", "rowHeight", "perPage"],
+    "table": ["sort", "labels", "groupBy", "rows", "reducers", "joinBy", "columns", "filters", "footerScope", "frozen"],
+    "bargauge": ["reducer", "categoryBy", "sort", "orientation", "min", "max", "mode", "track"]
   },
   "nullable": ["groupBy", "view"],
   "objectMembers": {
@@ -79,6 +106,56 @@
       "lat": ["number", "required"],
       "lon": ["number", "required"],
       "zoom": ["number", "required"]
+    },
+    "columns": {
+      "field": ["string", "required"],
+      "width": ["number", "optional"],
+      "hidden": ["bool", "optional"],
+      "cell": ["object", "optional"],
+      "align": ["string", "optional"],
+      "wrap": ["bool", "optional"],
+      "footer": ["string", "optional"]
+    },
+    "filters": {
+      "field": ["string", "required"],
+      "op": ["string", "required"],
+      "text": ["string", "optional"],
+      "pattern": ["string", "optional"],
+      "cmp": ["string", "optional"],
+      "value": ["number", "optional"],
+      "from": ["number", "optional"],
+      "to": ["number", "optional"],
+      "expr": ["string", "optional"]
+    }
+  },
+  "cell": {
+    "type": ["string", "required"],
+    "mode": ["string", "optional"],
+    "row": ["bool", "optional"],
+    "url": ["string", "optional"],
+    "label": ["string", "optional"],
+    "pivot": ["string", "optional"]
+  },
+  "kindTypes": {
+    "table": {
+      "sort": {
+        "field": ["string", "required"],
+        "dir": ["string", "required"]
+      }
+    }
+  },
+  "nestedMembers": {
+    "mappings": {
+      "match": ["object", "required"],
+      "match.kind": ["string", "required"],
+      "match.value": ["number", "optional"],
+      "match.from": ["number", "optional"],
+      "match.to": ["number", "optional"],
+      "text": ["string", "required"],
+      "colour": ["object", "required"],
+      "colour.role": ["string", "required"],
+      "colour.state": ["string", "optional"],
+      "colour.index": ["number", "optional"]
     }
   }
 }

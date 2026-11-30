@@ -12,8 +12,10 @@ import {
   matchSource,
   minimapBins,
   rowAtY,
+  sequenceSource,
   type MinimapSource,
 } from './minimap';
+import { DedupeIndex, heldSequence } from './dedupe';
 
 /** Fixture J (T26 §10). */
 const J_LEVELS: readonly LogLevel[] = [
@@ -133,5 +135,54 @@ describe('unit:log-minimap', () => {
     expect(rowAtY(250, 500, 1000)).toBe(500);
     expect(rowAtY(-3, 500, 1000)).toBe(0);
     expect(rowAtY(800, 500, 1000)).toBe(999);
+  });
+});
+
+// unit:log-stream-dedupe (T26 §10 "minimap counts", T26-026; #372): a source over the groups of
+// fixture K under Exact: a row stands for its group's lines and errors.
+describe('unit:log-stream-dedupe sequenceSource', () => {
+  it('fixture K, Exact: linesIn(0,7) 10, errorsIn(0,7) 2; Next error from 0 is row 3', () => {
+    const lines = [
+      'GET /a 200 12ms',
+      'GET /a 200 12ms',
+      'GET /a 200 15ms',
+      'GET /b 404 3ms',
+      'GET /b 404 3ms',
+      'GET /b 404 3ms',
+      'user=alice logged in',
+      'user=bob logged in',
+      'GET /a 200 12ms',
+      'GET /a 200 12ms',
+    ];
+    const b = new LogBuffer();
+    b.accept(
+      0,
+      {
+        frame: logFrame(
+          lines.map((line, i) => ({
+            ts: BigInt(100 - i),
+            level: i === 4 || i === 5 ? ('error' as const) : ('info' as const),
+            line,
+          })),
+        ),
+        cursor: null,
+      },
+      null,
+    );
+    const x = new DedupeIndex('exact');
+    while (!x.step(b, heldSequence(b), 100));
+    const src = sequenceSource(b, x.view(), 7);
+    expect(src.length).toBe(7);
+    expect(src.linesIn(0, 7)).toBe(10);
+    expect(src.errorsIn(0, 7)).toBe(2);
+    expect(src.errorsIn(3, 4)).toBe(2);
+    expect(src.linesIn(0, 1)).toBe(2);
+    expect(src.nextError(0, 1)).toBe(3);
+    expect(src.nextError(6, -1)).toBe(3);
+    expect(src.nextError(4, 1)).toBeNull();
+    // Bins over rows: the error group's bin is all errors.
+    expect(Array.from(minimapBins(src, 7))).toEqual([0, 0, 0, 1, 0, 0, 0]);
+    // Only the first `n` rows are mapped.
+    expect(sequenceSource(b, x.view(), 3).linesIn(0, 7)).toBe(4);
   });
 });

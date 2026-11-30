@@ -30,6 +30,7 @@ import {
   isApiError,
   type Board,
   type BoardSpec,
+  type DataPanelSpec,
   type FieldError,
   type BoardVariable,
   type PanelSpec,
@@ -79,6 +80,7 @@ import type { BoardLinkState } from '../../shell/SidebarBoards';
 import { useShellRoute } from '../../shell/useShellRoute';
 import type { ParamError } from '../../state/boardParams';
 import { contextSearchString } from '../../state/contextSearch';
+import { FollowGate, FollowGateContext } from '../../state/followGate';
 import { useBoardParams } from '../../state/useBoardParams';
 import { useVariableLists } from '../../boards/useVariableLists';
 import { useClock, useTimeContext } from '../../state/useTimeContext';
@@ -230,6 +232,7 @@ function BoardEditor({
   // "Edit panel" from View mode edits that one panel: the board keeps its View chrome, and closing
   // the editor saves the change (or just closes it) and returns to View mode.
   const [solo, setSolo] = useState(false);
+  const [followGate] = useState(() => new FollowGate());
   const soloRef = useRef(solo);
   const editRef = useRef(edit);
   useLayoutEffect(() => {
@@ -612,6 +615,10 @@ function BoardEditor({
     dispatch({ type: 'removePanel', id });
     setFocusAdd(true);
   }, []);
+  // A table's sort, filters and columns from its body, in Edit mode (#414).
+  const onVis = useCallback((id: string, vis: DataPanelSpec['vis']) => {
+    dispatch({ type: 'updatePanel', id, patch: { vis } });
+  }, []);
   // The Inspector (T25-001, T25-012): it closes when its panel goes or its query or vis changes.
   const draft = s.draft;
   const originKey = useCallback(
@@ -636,6 +643,7 @@ function BoardEditor({
     onKeyOp,
     onDuplicate,
     onRemove,
+    onVis,
     ...(editRun?.id === p.id
       ? { runTexts: editRun.texts, runSeq: editRun.seq, runDegraded: editRun.degraded }
       : {}),
@@ -965,6 +973,7 @@ function BoardEditor({
     </div>
   );
   // Every panel of the board reads its variables, width store, viewport tracker and time gate here.
+  // A refresh's charts glide together (`FollowGate`).
   return (
     <BoardRunProvider
       tenant={tenant}
@@ -975,22 +984,24 @@ function BoardEditor({
       timeReady={timeReady}
       livePanels={livePanels}
     >
-      <BoardEventsContext.Provider value={events}>
-        <BoardModeContext.Provider value={chromeMode}>
-          <BoardFiltersContext.Provider value={boardFilters}>
-            <BoardHealthContext.Provider value={health}>
-              <InspectorHost
-                surface="board"
-                filters={boardParams.params.filters}
-                originKey={originKey}
-                onEditQuery={onEditQuery}
-              >
-                {page}
-              </InspectorHost>
-            </BoardHealthContext.Provider>
-          </BoardFiltersContext.Provider>
-        </BoardModeContext.Provider>
-      </BoardEventsContext.Provider>
+      <FollowGateContext.Provider value={followGate}>
+        <BoardEventsContext.Provider value={events}>
+          <BoardModeContext.Provider value={chromeMode}>
+            <BoardFiltersContext.Provider value={boardFilters}>
+              <BoardHealthContext.Provider value={health}>
+                <InspectorHost
+                  surface="board"
+                  filters={boardParams.params.filters}
+                  originKey={originKey}
+                  onEditQuery={onEditQuery}
+                >
+                  {page}
+                </InspectorHost>
+              </BoardHealthContext.Provider>
+            </BoardFiltersContext.Provider>
+          </BoardModeContext.Provider>
+        </BoardEventsContext.Provider>
+      </FollowGateContext.Provider>
     </BoardRunProvider>
   );
 }

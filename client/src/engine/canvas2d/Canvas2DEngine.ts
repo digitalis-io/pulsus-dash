@@ -82,7 +82,6 @@ import { REVEAL_ARM_MS, REVEAL_MS, revealAt, sameSeries } from '../controller/mo
 import { statValue } from '../../data/frames';
 import { sparkRange } from './sparkline';
 import { StatTween, type StatShown } from './statMotion';
-import { patternTiles, type PatternTiles } from './geo/patterns';
 import { windowWheelLatch, type WheelLatch } from './input';
 import { hoverAt } from './pick';
 import { themeColours } from './palette';
@@ -90,6 +89,8 @@ import { sameSelection, type Listener } from './gesture';
 import { pickItem } from './select';
 import type { GeoScene } from './geo/scene';
 import { pageViewport, type ViewportWatch } from './viewport';
+import { patternTiles, type PatternTiles } from './patternTiles';
+import { StateKeys } from './stateInput';
 
 export { MAX_SERIES };
 
@@ -272,13 +273,14 @@ class Canvas2DFrame implements ChartFrame {
   private armedAt: number | null = null;
   /** A stat's refresh motion (its number and sparkline range); null: none. */
   private statTween: StatTween | null = null;
-  /** The fill pattern tiles (a pie's wedges), made on the first pie draw. */
-  private tiles: PatternTiles | null = null;
   private readonly listeners = new Map<keyof FrameEvents, Set<Listener>>();
   /** The bar chart's `mark` and `pick` (ADR-0028). */
   private readonly bar = new BarInput(this.emit.bind(this), () => {
     this.schedule();
   });
+  /** The state timeline's keyboard focus (T21-005) and pattern tiles (T21-003). */
+  private readonly stateKeys = new StateKeys();
+  private readonly tiles: PatternTiles;
   /** The bar chart's grow-in and hover emphasis. */
   private readonly barMotion = new BarMotion(() => motionReduced(this.r.media, this.r.ownMedia));
   /** The drawn categories' keys and values: a change grows the bars in again. */
@@ -318,6 +320,7 @@ class Canvas2DFrame implements ChartFrame {
     if (scratchCtx === null) throw new ChartUnsupportedError('no 2D context for the dim layer');
     this.dim = { canvas: scratch, ctx: scratchCtx };
     releaseScratch(this.dim);
+    this.tiles = patternTiles(r.createCanvas, r.contextOf);
     const hooks: BarHooks = {
       down: (e, p) => this.bar.down(e, p, this.barPick()),
       move: (e, p) => {
@@ -371,6 +374,13 @@ class Canvas2DFrame implements ChartFrame {
       },
       boxChanged: () => {
         this.schedule();
+      },
+      key: (e) => this.stateKey(e),
+      blur: () => {
+        if (this.stateKeys.clear()) {
+          this.hoverDirty = true;
+          this.schedule();
+        }
       },
       autoDomain: () =>
         this.spec === null
@@ -501,9 +511,11 @@ class Canvas2DFrame implements ChartFrame {
 
   setTimeWindow(w: TimeWindow, motion: TimeMotion = 'cut'): void {
     if (this.disposed) return;
-    const morph = motion === 'morph' && this.spec?.kind === 'line';
+    // A state timeline's camera tweens too (no reveal: its marks are recomputed each frame).
+    const kind = this.spec?.kind;
+    const morph = motion === 'morph' && (kind === 'line' || kind === 'stateTimeline');
     const follow = motion === 'follow';
-    this.armedAt = morph ? this.r.now() : null;
+    this.armedAt = morph && kind === 'line' ? this.r.now() : null;
     if (!morph && !follow) this.fade = null;
     if (!follow) this.statTween = null;
     // A geomap stores the window and draws nothing for it (ADR-0027 (2)). A follow the controller
@@ -928,7 +940,7 @@ class Canvas2DFrame implements ChartFrame {
       reveal: this.revealNow(v),
       stat: this.statNow(),
       // A pie's wedge patterns (T22-004), tiled once per name, ink and DPR.
-      pattern: (name) => this.patterns().get(ctx, name, colours.patternInk, this.dpr),
+      pattern: (name) => this.tiles.get(ctx, name, colours.patternInk, this.dpr),
       plain: this.r.media('(forced-colors: active)'),
       barMotion:
         this.spec.kind === 'barchart'
@@ -937,17 +949,13 @@ class Canvas2DFrame implements ChartFrame {
               alpha: (key) => this.barMotion.alphaOf(key, this.r.now()),
             }
           : null,
+      tiles: this.tiles,
+      panelId: this.init.panelId ?? this.init.id ?? '',
     });
     // The value tween is drawn as an auto axis: it is not a pin.
     const va = m.summary.valueAxis;
     if (va === null || !this.ctl.valueMorphing) return m;
     return { ...m, summary: { ...m.summary, valueAxis: { ...va, manual: false } } };
-  }
-
-  /** The pattern tiles, made once from the renderer's canvases. */
-  private patterns(): PatternTiles {
-    this.tiles ??= patternTiles(this.r.createCanvas, this.r.contextOf);
-    return this.tiles;
   }
 
   /**
@@ -1010,7 +1018,23 @@ class Canvas2DFrame implements ChartFrame {
     const m = this.model;
     const v = this.ctl.view;
     if (m === null || v === null) return null;
+    // A state timeline: the pointer's segment, else the keyboard's focused mark (T21 §4.2).
+    if (m.pick?.kind === 'stateTimeline' && this.ctl.pointer === null && this.stateKeys.active) {
+      return this.stateKeys.hover(m.pick);
+    }
     return hoverAt(m, v, this.ctl.keyIndex, this.ctl.pointer);
+  }
+
+  /** A key on a state timeline (T21-005, T21-009): false for any other kind or key. */
+  private stateKey(e: KeyboardEvent): boolean {
+    const pick = this.model?.pick;
+    if (this.spec?.kind !== 'stateTimeline' || pick?.kind !== 'stateTimeline') return false;
+    const r = this.stateKeys.key(e, pick);
+    if (!r.taken) return false;
+    this.hoverDirty = true;
+    this.schedule();
+    if (r.select !== null) this.emit('select', r.select);
+    return true;
   }
 
   /** The bar chart's pick model, or null when this frame is not a drawn bar chart. */
