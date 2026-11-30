@@ -329,6 +329,10 @@ export function layerRows(
     fromGallery('line-points'),
     fromGallery('line-bars'),
     fromGallery('line-negative'),
+    // #407 (T27-002): interpolation and missing data.
+    fromGallery('line-step'),
+    fromGallery('line-smooth'),
+    fromGallery('line-missing'),
     {
       id: 'thresholds-mixed',
       // Above, below and inside the data, a NaN (null on the wire), and 10 lines (8 kept: the 9th

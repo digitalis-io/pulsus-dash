@@ -6,6 +6,7 @@ mod build;
 pub mod camera;
 pub mod draw_style;
 pub mod hover;
+pub mod interpolation;
 pub mod layer;
 pub mod reveal;
 pub mod selection;

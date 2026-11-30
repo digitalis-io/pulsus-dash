@@ -113,6 +113,15 @@ pub struct LineStyle {
     /// Absent = 0.8 of the step, centred.
     #[serde(default)]
     pub bar: crate::draw_style::BarStyle,
+    /// Absent = linear (T27-002, #407).
+    #[serde(default)]
+    pub interpolation: crate::interpolation::Interpolation,
+    /// Absent = gap.
+    #[serde(default)]
+    pub nulls: crate::interpolation::Nulls,
+    /// Break a join between finite samples further apart than this, ms; None = never.
+    #[serde(default)]
+    pub gap_above_ms: Option<f64>,
 }
 
 /// Which way thresholds are worse (the `scheme` fill's steps).
@@ -438,6 +447,19 @@ pub(crate) fn first_at(ts: &[f64], t: f64, after: bool) -> usize {
         }
     }
     lo
+}
+
+/// TS `bandPolygons` with an interpolation (stub, #407).
+pub fn band_polygons_in(
+    ts: &[f64],
+    top: &[f64],
+    base: Option<&[f64]>,
+    w: Range64,
+    plot: &PlotRect,
+    domain: Range64,
+    _mode: crate::interpolation::Interpolation,
+) -> Vec<Vec<Pt>> {
+    band_polygons(ts, top, base, w, plot, domain)
 }
 
 /// TS `bandPolygons`: the band polygons of one series (CSS px, clipped to the plot): `top` its

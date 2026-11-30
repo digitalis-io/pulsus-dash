@@ -12,7 +12,14 @@
  * (ADR-0036 decision 4: above the plot the band fills from the top row, below it not at all). With
  * `scheme`, each piece is cut at the threshold rows and painted in its step's state colour.
  */
-import type { FillStyle, PlotRect, ThresholdLine, ThresholdState, TimeWindow } from '../api';
+import type {
+  FillStyle,
+  Interpolation,
+  PlotRect,
+  ThresholdLine,
+  ThresholdState,
+  TimeWindow,
+} from '../api';
 import { columnCount, columnOf } from './columns';
 import type { Ctx2D } from './ctx';
 import { withAlpha } from './palette';
@@ -131,6 +138,7 @@ export function bandPolygons(
   w: TimeWindow,
   plot: PlotRect,
   domain: { readonly min: number; readonly max: number },
+  _mode: Interpolation = 'linear',
 ): Pt[][] {
   const n = columnCount(plot);
   if (n === 0 || !(w.toMs > w.fromMs)) return [];

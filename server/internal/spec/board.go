@@ -231,6 +231,13 @@ type Options struct {
 	Transform    *string   `json:"transform,omitempty"`
 	BarWidth     *float64  `json:"barWidth,omitempty"`
 	BarAlignment *string   `json:"barAlignment,omitempty"`
+	// Line (v24, the interpolation version, #407, T27 §6): how the line joins its samples, what it
+	// draws at a missing value and the longest NaN run connect bridges (an integer ms >= 1, only
+	// with connect), and the longest join before it breaks (an integer ms >= 1).
+	LineInterpolation *string  `json:"lineInterpolation,omitempty"`
+	Nulls             *string  `json:"nulls,omitempty"`
+	ConnectBelowMs    *float64 `json:"connectBelowMs,omitempty"`
+	GapAboveMs        *float64 `json:"gapAboveMs,omitempty"`
 }
 
 // GeoLocation is a geomap's location option (T24 §5.11 LocationOption): Mode auto, coords (Lat and

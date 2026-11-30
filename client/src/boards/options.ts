@@ -129,6 +129,10 @@ export const OPTION_TYPES: Readonly<
   transform: 'string',
   barWidth: 'number',
   barAlignment: 'string',
+  lineInterpolation: 'string',
+  nulls: 'string',
+  connectBelowMs: 'number',
+  gapAboveMs: 'number',
 });
 
 /**

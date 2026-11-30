@@ -945,6 +945,12 @@ export interface components {
             barWidth?: number;
             /** @enum {string} */
             barAlignment?: "before" | "centre" | "after";
+            /** @enum {string} */
+            lineInterpolation?: "linear" | "smooth" | "stepBefore" | "stepAfter";
+            /** @enum {string} */
+            nulls?: "gap" | "connect" | "zero";
+            connectBelowMs?: number;
+            gapAboveMs?: number;
         };
         GeoLocation: {
             /** @enum {string} */

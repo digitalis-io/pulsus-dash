@@ -1079,6 +1079,30 @@ func (e VisOptionsLevel) Valid() bool {
 	}
 }
 
+// Defines values for VisOptionsLineInterpolation.
+const (
+	Linear     VisOptionsLineInterpolation = "linear"
+	Smooth     VisOptionsLineInterpolation = "smooth"
+	StepAfter  VisOptionsLineInterpolation = "stepAfter"
+	StepBefore VisOptionsLineInterpolation = "stepBefore"
+)
+
+// Valid indicates whether the value is a known member of the VisOptionsLineInterpolation enum.
+func (e VisOptionsLineInterpolation) Valid() bool {
+	switch e {
+	case Linear:
+		return true
+	case Smooth:
+		return true
+	case StepAfter:
+		return true
+	case StepBefore:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for VisOptionsLineStyle.
 const (
 	Dash  VisOptionsLineStyle = "dash"
@@ -1124,6 +1148,27 @@ func (e VisOptionsMode) Valid() bool {
 	case VisOptionsModeStarred:
 		return true
 	case VisOptionsModeTag:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for VisOptionsNulls.
+const (
+	Connect VisOptionsNulls = "connect"
+	Gap     VisOptionsNulls = "gap"
+	Zero    VisOptionsNulls = "zero"
+)
+
+// Valid indicates whether the value is a known member of the VisOptionsNulls enum.
+func (e VisOptionsNulls) Valid() bool {
+	switch e {
+	case Connect:
+		return true
+	case Gap:
+		return true
+	case Zero:
 		return true
 	default:
 		return false
@@ -2166,58 +2211,62 @@ type VisKind string
 
 // VisOptions defines model for VisOptions.
 type VisOptions struct {
-	BarAlignment   *VisOptionsBarAlignment   `json:"barAlignment,omitempty"`
-	BarWidth       *float32                  `json:"barWidth,omitempty"`
-	BaselineOffset *VisOptionsBaselineOffset `json:"baselineOffset,omitempty"`
-	CategoryBy     *string                   `json:"categoryBy,omitempty"`
-	Cluster        *bool                     `json:"cluster,omitempty"`
-	Colour         *VisOptionsColour         `json:"colour,omitempty"`
-	ColourMode     *VisOptionsColourMode     `json:"colourMode,omitempty"`
-	Content        *string                   `json:"content,omitempty"`
-	Countdown      *ClockCountdown           `json:"countdown,omitempty"`
-	Dash           *[]float32                `json:"dash,omitempty"`
-	Date           *bool                     `json:"date,omitempty"`
-	Donut          *bool                     `json:"donut,omitempty"`
-	DrawStyle      *VisOptionsDrawStyle      `json:"drawStyle,omitempty"`
-	FillOpacity    *float32                  `json:"fillOpacity,omitempty"`
-	GradientMode   *VisOptionsGradientMode   `json:"gradientMode,omitempty"`
-	GraphMode      *VisOptionsGraphMode      `json:"graphMode,omitempty"`
-	GroupBy        *string                   `json:"groupBy,omitempty"`
-	HourCycle      *VisOptionsHourCycle      `json:"hourCycle,omitempty"`
-	Labels         *VisOptionsLabels         `json:"labels,omitempty"`
-	Language       *VisOptionsLanguage       `json:"language,omitempty"`
-	Layout         *VisOptionsLayout         `json:"layout,omitempty"`
-	Level          *VisOptionsLevel          `json:"level,omitempty"`
-	Limit          *int                      `json:"limit,omitempty"`
-	LineStyle      *VisOptionsLineStyle      `json:"lineStyle,omitempty"`
-	LineWidth      *float32                  `json:"lineWidth,omitempty"`
-	Location       *GeoLocation              `json:"location,omitempty"`
-	Max            *float64                  `json:"max,omitempty"`
-	Min            *float64                  `json:"min,omitempty"`
-	Mode           *VisOptionsMode           `json:"mode,omitempty"`
-	Order          *VisOptionsOrder          `json:"order,omitempty"`
-	Orientation    *VisOptionsOrientation    `json:"orientation,omitempty"`
-	Parts          *bool                     `json:"parts,omitempty"`
-	PointSize      *float32                  `json:"pointSize,omitempty"`
-	Query          *string                   `json:"query,omitempty"`
-	QueryType      *VisOptionsQueryType      `json:"queryType,omitempty"`
-	Reducer        *VisOptionsReducer        `json:"reducer,omitempty"`
-	RowLabels      *[]string                 `json:"rowLabels,omitempty"`
-	Seconds        *bool                     `json:"seconds,omitempty"`
-	ShowPoints     *VisOptionsShowPoints     `json:"showPoints,omitempty"`
-	Size           *GeoSize                  `json:"size,omitempty"`
-	Sort           *VisOptionsSort           `json:"sort,omitempty"`
-	Stack          *VisOptionsStack          `json:"stack,omitempty"`
-	StackGroup     *string                   `json:"stackGroup,omitempty"`
-	Symbol         *VisOptionsSymbol         `json:"symbol,omitempty"`
-	Tag            *AnnotationTag            `json:"tag,omitempty"`
-	TextMode       *VisOptionsTextMode       `json:"textMode,omitempty"`
-	Transform      *VisOptionsTransform      `json:"transform,omitempty"`
-	ValueLabels    *bool                     `json:"valueLabels,omitempty"`
-	View           *GeoView                  `json:"view,omitempty"`
-	WheelZoom      *bool                     `json:"wheelZoom,omitempty"`
-	Wrap           *bool                     `json:"wrap,omitempty"`
-	Zones          *[]ClockZone              `json:"zones,omitempty"`
+	BarAlignment      *VisOptionsBarAlignment      `json:"barAlignment,omitempty"`
+	BarWidth          *float32                     `json:"barWidth,omitempty"`
+	BaselineOffset    *VisOptionsBaselineOffset    `json:"baselineOffset,omitempty"`
+	CategoryBy        *string                      `json:"categoryBy,omitempty"`
+	Cluster           *bool                        `json:"cluster,omitempty"`
+	Colour            *VisOptionsColour            `json:"colour,omitempty"`
+	ColourMode        *VisOptionsColourMode        `json:"colourMode,omitempty"`
+	ConnectBelowMs    *float32                     `json:"connectBelowMs,omitempty"`
+	Content           *string                      `json:"content,omitempty"`
+	Countdown         *ClockCountdown              `json:"countdown,omitempty"`
+	Dash              *[]float32                   `json:"dash,omitempty"`
+	Date              *bool                        `json:"date,omitempty"`
+	Donut             *bool                        `json:"donut,omitempty"`
+	DrawStyle         *VisOptionsDrawStyle         `json:"drawStyle,omitempty"`
+	FillOpacity       *float32                     `json:"fillOpacity,omitempty"`
+	GapAboveMs        *float32                     `json:"gapAboveMs,omitempty"`
+	GradientMode      *VisOptionsGradientMode      `json:"gradientMode,omitempty"`
+	GraphMode         *VisOptionsGraphMode         `json:"graphMode,omitempty"`
+	GroupBy           *string                      `json:"groupBy,omitempty"`
+	HourCycle         *VisOptionsHourCycle         `json:"hourCycle,omitempty"`
+	Labels            *VisOptionsLabels            `json:"labels,omitempty"`
+	Language          *VisOptionsLanguage          `json:"language,omitempty"`
+	Layout            *VisOptionsLayout            `json:"layout,omitempty"`
+	Level             *VisOptionsLevel             `json:"level,omitempty"`
+	Limit             *int                         `json:"limit,omitempty"`
+	LineInterpolation *VisOptionsLineInterpolation `json:"lineInterpolation,omitempty"`
+	LineStyle         *VisOptionsLineStyle         `json:"lineStyle,omitempty"`
+	LineWidth         *float32                     `json:"lineWidth,omitempty"`
+	Location          *GeoLocation                 `json:"location,omitempty"`
+	Max               *float64                     `json:"max,omitempty"`
+	Min               *float64                     `json:"min,omitempty"`
+	Mode              *VisOptionsMode              `json:"mode,omitempty"`
+	Nulls             *VisOptionsNulls             `json:"nulls,omitempty"`
+	Order             *VisOptionsOrder             `json:"order,omitempty"`
+	Orientation       *VisOptionsOrientation       `json:"orientation,omitempty"`
+	Parts             *bool                        `json:"parts,omitempty"`
+	PointSize         *float32                     `json:"pointSize,omitempty"`
+	Query             *string                      `json:"query,omitempty"`
+	QueryType         *VisOptionsQueryType         `json:"queryType,omitempty"`
+	Reducer           *VisOptionsReducer           `json:"reducer,omitempty"`
+	RowLabels         *[]string                    `json:"rowLabels,omitempty"`
+	Seconds           *bool                        `json:"seconds,omitempty"`
+	ShowPoints        *VisOptionsShowPoints        `json:"showPoints,omitempty"`
+	Size              *GeoSize                     `json:"size,omitempty"`
+	Sort              *VisOptionsSort              `json:"sort,omitempty"`
+	Stack             *VisOptionsStack             `json:"stack,omitempty"`
+	StackGroup        *string                      `json:"stackGroup,omitempty"`
+	Symbol            *VisOptionsSymbol            `json:"symbol,omitempty"`
+	Tag               *AnnotationTag               `json:"tag,omitempty"`
+	TextMode          *VisOptionsTextMode          `json:"textMode,omitempty"`
+	Transform         *VisOptionsTransform         `json:"transform,omitempty"`
+	ValueLabels       *bool                        `json:"valueLabels,omitempty"`
+	View              *GeoView                     `json:"view,omitempty"`
+	WheelZoom         *bool                        `json:"wheelZoom,omitempty"`
+	Wrap              *bool                        `json:"wrap,omitempty"`
+	Zones             *[]ClockZone                 `json:"zones,omitempty"`
 }
 
 // VisOptionsBarAlignment defines model for VisOptions.BarAlignment.
@@ -2256,11 +2305,17 @@ type VisOptionsLayout string
 // VisOptionsLevel defines model for VisOptions.Level.
 type VisOptionsLevel string
 
+// VisOptionsLineInterpolation defines model for VisOptions.LineInterpolation.
+type VisOptionsLineInterpolation string
+
 // VisOptionsLineStyle defines model for VisOptions.LineStyle.
 type VisOptionsLineStyle string
 
 // VisOptionsMode defines model for VisOptions.Mode.
 type VisOptionsMode string
+
+// VisOptionsNulls defines model for VisOptions.Nulls.
+type VisOptionsNulls string
 
 // VisOptionsOrder defines model for VisOptions.Order.
 type VisOptionsOrder string

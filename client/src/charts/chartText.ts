@@ -77,6 +77,11 @@ export function tooltipLeft(xCss: number, width: number, hostWidth: number): num
   return left + width > hostWidth ? xCss - space['3'] - width : left;
 }
 
+/** A hover row's value in `unit` (stub, #407). */
+export function rowValueText(v: number, unit: Unit): string {
+  return formatValue(v, unit);
+}
+
 /** Value descending, then name ascending. */
 export function sortedRows(rows: readonly HoverRow[]): HoverRow[] {
   return [...rows].sort((a, b) => {
