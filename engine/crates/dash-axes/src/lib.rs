@@ -107,6 +107,19 @@ pub fn layout_plot(
     value_label_w: f64,
     event_band: f64,
 ) -> PlotRect {
+    layout_plot_sides(kind, css_w, css_h, value_label_w, event_band, 0.0)
+}
+
+/// `layout_plot` with a line's right axis band (`right_w`, T27-006, #408; TS `layoutPlot`'s
+/// `rightW`): the plot is that much narrower.
+pub fn layout_plot_sides(
+    kind: VisKind,
+    css_w: f64,
+    css_h: f64,
+    value_label_w: f64,
+    event_band: f64,
+    right_w: f64,
+) -> PlotRect {
     if kind == VisKind::Stat {
         return PlotRect {
             x: 0.0,
@@ -124,8 +137,151 @@ pub fn layout_plot(
     PlotRect {
         x,
         y,
-        width: css_w - x - space2,
+        width: css_w - x - space2 - right_w,
         height: css_h - y - bottom,
+    }
+}
+
+/// A line's two value axes laid out beside the plot (T27-006, #408; TS `axesLayout.ts`
+/// `lineAxes`): the left axis (`axis`: its domain, ticks and label positions in plot units, the
+/// left axis's scale units) and the right one's tick labels; each axis's label (title) in a band of
+/// one label line and `space.1` outside its tick labels.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sides {
+    pub axis: ValueAxis,
+    /// The right axis's tick labels, y in CSS px; None when it is not drawn.
+    pub right_labels: Option<Vec<AxisLabel>>,
+    pub left_visible: bool,
+    pub left_title: String,
+    pub right_title: String,
+    pub right_label_w: f64,
+}
+
+/// What [`lay_out_sides`] reads.
+#[derive(Clone, Debug)]
+pub struct SidesIn<'a> {
+    pub kind: VisKind,
+    pub css_w: f64,
+    pub css_h: f64,
+    pub event_band: f64,
+    pub band: Band,
+    pub unit: &'a Unit,
+    pub left: &'a scale::AxisModel,
+    pub left_spec: Option<&'a scale::AxisSpec>,
+    pub right: Option<&'a scale::AxisModel>,
+    pub right_spec: Option<&'a scale::AxisSpec>,
+    /// The pin (#93) holds the left axis.
+    pub manual: bool,
+}
+
+/// Lays out a line's axes (TS `lineAxes`): the left labels from `format_tick`, its band measured
+/// (at least [`min_value_band`]) or held; the right band `chart-tick + space.1 + labels`; a title
+/// band of `label_height + space.1` per drawn, labelled axis.
+pub fn lay_out_sides(i: &SidesIn<'_>) -> Sides {
+    use scale::Placement;
+    let left_visible = i.left_spec.is_none_or(|s| s.placement != Placement::Hidden);
+    let right_visible = i.right.is_some()
+        && i.right_spec
+            .is_none_or(|s| s.placement != Placement::Hidden);
+    let title_band = label_height() + tok(dash_tokens::space::S_1);
+    let title = |visible: bool, s: Option<&scale::AxisSpec>| {
+        if visible {
+            s.map(|s| s.label.clone()).unwrap_or_default()
+        } else {
+            String::new()
+        }
+    };
+    let left_title = title(left_visible, i.left_spec);
+    let right_title = title(right_visible, i.right_spec);
+    let texts: Vec<String> = i
+        .left
+        .ticks
+        .iter()
+        .map(|t| dash_units::format_tick(*t, i.unit, i.left_spec.and_then(|s| s.decimals)))
+        .collect();
+    let band_w = match i.band {
+        Band::Measure => label_width(&texts).max(min_value_band(i.kind, i.unit)),
+        Band::Fixed(w) => w,
+    };
+    let left_w = if left_visible { band_w } else { 0.0 }
+        + if left_title.is_empty() {
+            0.0
+        } else {
+            title_band
+        };
+    let right_texts: Vec<String> = i.right.map_or_else(Vec::new, |r| {
+        r.ticks
+            .iter()
+            .map(|t| dash_units::format_tick(*t, i.unit, i.right_spec.and_then(|s| s.decimals)))
+            .collect()
+    });
+    let right_label_w = if right_visible {
+        label_width(&right_texts).max(min_value_band(i.kind, i.unit))
+    } else {
+        0.0
+    };
+    let right_w = if right_visible {
+        tok(dash_tokens::size::CHART_TICK)
+            + tok(dash_tokens::space::S_1)
+            + right_label_w
+            + if right_title.is_empty() {
+                0.0
+            } else {
+                title_band
+            }
+    } else {
+        0.0
+    };
+    let plot = layout_plot_sides(i.kind, i.css_w, i.css_h, left_w, i.event_band, right_w);
+    let mut axis = ValueAxis {
+        plot,
+        domain: Range64 {
+            lo: i.left.lo,
+            hi: i.left.hi,
+        },
+        ticks: if left_visible {
+            i.left.at.clone()
+        } else {
+            Vec::new()
+        },
+        labels: Vec::new(),
+        manual: i.manual,
+        band_w,
+    };
+    if left_visible {
+        axis.labels = i
+            .left
+            .at
+            .iter()
+            .zip(texts)
+            .map(|(u, text)| {
+                let fits = label_width(std::slice::from_ref(&text)) <= band_w;
+                AxisLabel {
+                    y_css: axis.y(*u),
+                    text,
+                    fits,
+                }
+            })
+            .collect();
+    }
+    let right_labels = i.right.filter(|_| right_visible).map(|r| {
+        r.ticks
+            .iter()
+            .zip(right_texts)
+            .map(|(t, text)| AxisLabel {
+                y_css: axis.y(scale::plot_units(*t, r, i.left)),
+                text,
+                fits: true,
+            })
+            .collect()
+    });
+    Sides {
+        axis,
+        right_labels,
+        left_visible,
+        left_title,
+        right_title,
+        right_label_w,
     }
 }
 

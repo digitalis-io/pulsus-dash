@@ -236,20 +236,71 @@ fn sig(x: f64) -> String {
     precision3(x)
 }
 
+/// A value's digits (TS `Digits`): three significant ones (`sig`), or exactly `d` fraction digits
+/// (`to_fixed`, an axis's `decimals`, T27-006, #408).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Digits {
+    Sig3,
+    Fixed(usize),
+}
+
+impl Digits {
+    fn of(self, x: f64) -> String {
+        match self {
+            Digits::Sig3 => sig(x),
+            Digits::Fixed(d) => to_fixed(x, d),
+        }
+    }
+}
+
+/// ECMAScript `x.toFixed(d)` for 0 ≤ x < 1e21: the integer n nearest x·10^d on the exact value,
+/// the larger on a tie, written with `d` fraction digits.
+pub fn to_fixed(x: f64, d: usize) -> String {
+    // The exact decimal expansion: an f64 has at most 1074 fraction digits.
+    let exact = format!("{x:.1100}");
+    let (int, frac) = exact.split_once('.').unwrap_or((exact.as_str(), ""));
+    let mut digits: Vec<u8> = int.bytes().chain(frac.bytes().take(d)).collect();
+    let next = frac.as_bytes().get(d).copied().unwrap_or(b'0');
+    if next >= b'5' {
+        // Half up on the exact value: carry from the last kept digit.
+        let mut k = digits.len();
+        loop {
+            if k == 0 {
+                digits.insert(0, b'1');
+                break;
+            }
+            k -= 1;
+            if digits[k] == b'9' {
+                digits[k] = b'0';
+            } else {
+                digits[k] += 1;
+                break;
+            }
+        }
+    }
+    let split = digits.len() - d;
+    let s = String::from_utf8_lossy(&digits).into_owned();
+    if d == 0 {
+        s
+    } else {
+        format!("{}.{}", &s[..split], &s[split..])
+    }
+}
+
 struct Scale {
     size: f64,
     text: &'static str,
 }
 
 /// The largest scale not above `abs`, carried to the next one while the digits reach its size.
-fn scaled(abs: f64, scales: &[Scale], space: &str) -> String {
+fn scaled(abs: f64, scales: &[Scale], space: &str, d: Digits) -> String {
     let mut i = 0;
     while i + 1 < scales.len() && abs >= scales[i + 1].size {
         i += 1;
     }
     loop {
         let s = &scales[i];
-        let digits = sig(abs / s.size);
+        let digits = d.of(abs / s.size);
         if let Some(next) = scales.get(i + 1)
             && js_number(&digits).abs() >= js_round(next.size / s.size)
         {
@@ -309,13 +360,13 @@ const POW1024: [f64; 6] = [
 
 /// `scaled` over a data unit's scales, each text followed by `tail` (`/s` or ''): the TS
 /// `scaled(abs, dataScales(unit), ' ', 3)`.
-fn scaled_data(abs: f64, texts: &[&str; 6], sizes: &[f64; 6], tail: &str) -> String {
+fn scaled_data(abs: f64, texts: &[&str; 6], sizes: &[f64; 6], tail: &str, d: Digits) -> String {
     let mut i = 0;
     while i + 1 < sizes.len() && abs >= sizes[i + 1] {
         i += 1;
     }
     loop {
-        let digits = sig(abs / sizes[i]);
+        let digits = d.of(abs / sizes[i]);
         if let Some(next) = sizes.get(i + 1)
             && js_number(&digits).abs() >= js_round(next / sizes[i])
         {
@@ -417,6 +468,20 @@ impl Unit {
 /// default three digits: a converted value c ≥ 1e21 or 0 < c < 1e−12 is `toPrecision(3)` in
 /// exponent form plus the base tail (`1e+21`, `1e-13 s`, `1e+22 B`).
 pub fn format_value(v: f64, unit: &Unit) -> String {
+    format_digits(v, unit, Digits::Sig3)
+}
+
+/// TS `formatTick`: a value-axis tick label (T27-006, #408): `format_value`, or with an axis's
+/// `decimals` (a whole number 0 to 10) exactly that many fraction digits after the unit's scaling.
+pub fn format_tick(v: f64, unit: &Unit, decimals: Option<f64>) -> String {
+    match decimals {
+        Some(d) if (0.0..=10.0).contains(&d) => format_digits(v, unit, Digits::Fixed(d as usize)),
+        _ => format_value(v, unit),
+    }
+}
+
+/// `format_value` in `digits`.
+fn format_digits(v: f64, unit: &Unit, digits: Digits) -> String {
     if v.is_nan() {
         return "—".into();
     }
@@ -427,20 +492,27 @@ pub fn format_value(v: f64, unit: &Unit) -> String {
         return "-Inf".into();
     }
     if v < 0.0 {
-        return format!("-{}", format_value(-v, unit));
+        return format!("-{}", format_digits(-v, unit, digits));
     }
     let c = unit.base_value(v);
     if c != 0.0 && !(1e-12..1e21).contains(&c) {
         return format!("{}{}", precision3(c), unit.base_tail());
     }
-    let si = |v: f64| if v < 1.0 { sig(v) } else { scaled(v, &SI, "") };
+    let n = |x: f64| digits.of(x);
+    let si = |v: f64| {
+        if v < 1.0 {
+            n(v)
+        } else {
+            scaled(v, &SI, "", digits)
+        }
+    };
     match unit {
         Unit::None => si(v),
-        Unit::Plain => sig(v),
+        Unit::Plain => n(v),
         Unit::Suffix { suffix } => format!("{} {suffix}", si(v)),
         Unit::Bytes { .. } | Unit::Bits { .. } => {
             if v < 1.0 {
-                return format!("{} {}", sig(v), unit.data_base());
+                return format!("{} {}", n(v), unit.data_base());
             }
             let bits = matches!(unit, Unit::Bits { .. });
             let texts = match (bits, unit.iec()) {
@@ -450,24 +522,19 @@ pub fn format_value(v: f64, unit: &Unit) -> String {
                 (true, true) => &IEC_BITS,
             };
             let sizes = if unit.iec() { &POW1024 } else { &POW1000 };
-            scaled_data(v, texts, sizes, unit.per_second_tail())
+            scaled_data(v, texts, sizes, unit.per_second_tail(), digits)
         }
-        Unit::Percent => format!("{} %", sig(v)),
-        Unit::Percentunit => format!("{} %", sig(v * 100.0)),
+        Unit::Percent => format!("{} %", n(v)),
+        Unit::Percentunit => format!("{} %", n(v * 100.0)),
         Unit::Time { base } => {
             let seconds = v * base.seconds();
             if seconds == 0.0 {
                 "0 s".into()
             } else {
-                scaled(seconds, &TIME, " ")
+                scaled(seconds, &TIME, " ", digits)
             }
         }
     }
-}
-
-/// TS `formatTick` (stub, #408).
-pub fn format_tick(v: f64, unit: &Unit, _decimals: Option<f64>) -> String {
-    format_value(v, unit)
 }
 
 /// The SI prefixes of the TS `formatCompact`, by power of 1000 from 10⁻¹² to 10¹⁸.

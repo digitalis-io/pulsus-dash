@@ -14,6 +14,10 @@ use std::sync::Arc;
 
 use dash_wire::Chunk;
 
+use crate::axes::{
+    LineAxes, LineAxesIn, line_axes, lines_in_plot_units, needs_scaling, scale_chunk, scaled_id,
+    uses_axes,
+};
 use crate::camera::{Camera, YRange, js_round};
 use crate::draw_style::{
     DrawStyle, Parts, PointsMode, StyledSeries, auto_points_shown, point_size_of, replaces_stroke,
@@ -27,7 +31,7 @@ use crate::style::{
     Fill, FillPaint, Gradient, Stacked, band_polygons_in, fill_paint, paint_triangles,
     scheme_pieces, stack_chunk,
 };
-use crate::summary::{FrameSummary, ValueAxisSummary};
+use crate::summary::{Excluded, FrameSummary, ValueAxisSummary};
 use crate::{Size64, Viewport};
 
 /// The most lanes an instance can carry (16 bits).
@@ -129,6 +133,10 @@ pub struct Built {
     pub summary: Option<FrameSummary>,
     pub stage: Option<StageInfo>,
     pub pick: Option<std::sync::Arc<crate::hover::PickSnap>>,
+    /// A line's axes (T27-006, #408) when it has stored axes or a right axis: both models, the
+    /// layout with the right axis's labels and each axis's title and colour, for the axis text
+    /// the engine draws with #69.
+    pub axes: Option<Arc<crate::axes::LineAxes>>,
 }
 
 /// The draw list of `v` and its summary. No data, no window, an unsupported kind or an empty plot
@@ -164,6 +172,7 @@ pub fn build_frame(v: &Viewport) -> Built {
         summary: None,
         stage: None,
         pick: None,
+        axes: None,
     };
     let (VisSpec::Line(spec), Some(source)) = (&v.spec, &v.data) else {
         return none(list);
@@ -171,16 +180,16 @@ pub fn build_frame(v: &Viewport) -> Built {
     // The data as drawn (T27-004): stacked under the spec's style, from the caller's cache when it
     // is of this data and stack.
     let stacked = stacked_of(spec, source, v.stacked.as_ref());
-    let chunk = stacked.as_ref().map_or(source, |s| &s.chunk);
+    let data_chunk = stacked.as_ref().map_or(source, |s| &s.chunk);
     let window = cam.x;
     if !(window.lo.is_finite() && window.hi.is_finite() && window.hi > window.lo) {
         return none(list);
     }
-    let shown = chunk
+    let shown = data_chunk
         .series
         .len()
         .min(spec.max_series.min(MAX_LANES) as usize);
-    let (min, max, last) = line_stats(chunk, shown, v.fit);
+    let (min, max, last) = line_stats(data_chunk, shown, v.fit);
     let manual = match cam.y {
         YRange::Manual(r) => Some(r),
         YRange::Auto => None,
@@ -201,17 +210,54 @@ pub fn build_frame(v: &Viewport) -> Built {
     } else {
         &spec.unit
     };
-    let axis = value_axis(
-        VisKind::Line,
-        v.css.w,
-        v.css.h,
-        lo,
-        hi,
-        manual,
-        unit,
-        v.band,
-        event_band(VisKind::Line, v.events.len()),
-    );
+    // T27-006 (#408): the stored axes and a right axis; the drawn chunk in the left axis's plot
+    // units when a scale or the right axis needs it (`axes::scale_chunk`).
+    let axes = uses_axes(spec).then(|| {
+        line_axes(&LineAxesIn {
+            spec,
+            chunk: data_chunk,
+            shown,
+            css_w: v.css.w,
+            css_h: v.css.h,
+            event_band: event_band(VisKind::Line, v.events.len()),
+            band: v.band,
+            pin: manual,
+            fit: v.fit,
+            window,
+            unit,
+            theme: v.theme,
+        })
+    });
+    let stacked = match &axes {
+        Some(la) if needs_scaling(la) => {
+            let id = scaled_id(data_chunk.id, la);
+            scale_chunk(data_chunk, stacked.as_deref(), la, spec, id).map(Arc::new)
+        }
+        _ => stacked,
+    };
+    let chunk = stacked.as_ref().map_or(source, |s| &s.chunk);
+    let axis = match &axes {
+        Some(la) => la.sides.axis.clone(),
+        None => value_axis(
+            VisKind::Line,
+            v.css.w,
+            v.css.h,
+            lo,
+            hi,
+            manual,
+            unit,
+            v.band,
+            event_band(VisKind::Line, v.events.len()),
+        ),
+    };
+    // The data-units domain: the summary's and the stage's (the camera's pins are data units).
+    let data_domain = axes.as_ref().map_or(axis.domain, LineAxes::data);
+    // The thresholds where they are drawn: the left axis's plot units.
+    let mapped_lines = axes
+        .as_ref()
+        .map(|la| lines_in_plot_units(&spec.thresholds, la));
+    let lines_drawn: &[crate::spec::ThresholdLine] =
+        mapped_lines.as_deref().unwrap_or(&spec.thresholds);
     let plot = axis.plot;
     if !(plot.width > 0.0 && plot.height > 0.0) {
         return none(list);
@@ -227,11 +273,18 @@ pub fn build_frame(v: &Viewport) -> Built {
         last,
         plot,
         value_axis: Some(ValueAxisSummary {
-            min: axis.domain.lo,
-            max: axis.domain.hi,
+            min: data_domain.lo,
+            max: data_domain.hi,
             manual: axis.manual,
         }),
-        excluded: None,
+        excluded: axes
+            .as_ref()
+            .map(|la| la.excluded)
+            .filter(|e| e.non_positive > 0 || e.outside > 0)
+            .map(|e| Excluded {
+                non_positive: e.non_positive,
+                outside: e.outside,
+            }),
     };
     let lines = axis
         .labels
@@ -344,6 +397,7 @@ pub fn build_frame(v: &Viewport) -> Built {
         }
         let ctx = FillCtx {
             spec,
+            thresholds: lines_drawn,
             plot: &plot,
             window,
             domain: axis.domain,
@@ -363,7 +417,7 @@ pub fn build_frame(v: &Viewport) -> Built {
         Some((f, Phase::Sweep(e))) => {
             // The previous line in full (no area), the new one left of the sweep.
             let x = plot.x + e * plot.width;
-            let prev = stacked_of(spec, &f.prev, f.prev_stacked.as_ref());
+            let prev = scaled_prev(spec, &f.prev, f.prev_stacked.as_ref(), axes.as_ref());
             let prev_c = prev.as_ref().map_or(&f.prev, |s| &s.chunk);
             let prev_line = line_of(prev_c, None, None, None);
             list.items.extend(styled(
@@ -402,7 +456,7 @@ pub fn build_frame(v: &Viewport) -> Built {
         }
         Some((f, Phase::Fade { t, after_sweep })) => {
             let t = t as f32;
-            let prev_st = stacked_of(spec, &f.prev, f.prev_stacked.as_ref());
+            let prev_st = scaled_prev(spec, &f.prev, f.prev_stacked.as_ref(), axes.as_ref());
             let prev = prev_st.as_ref().map_or(&f.prev, |s| &s.chunk);
             let prev_line = line_of(prev, faded(prev, 1.0 - t), None, None);
             list.items.extend(styled(
@@ -451,13 +505,14 @@ pub fn build_frame(v: &Viewport) -> Built {
     let mut shapes: Vec<_> = selection_band(&plot, window, &v.selection, v.dpr, v.theme)
         .into_iter()
         .collect();
-    shapes.extend(threshold_shapes(&axis, &spec.thresholds, v.theme));
+    shapes.extend(threshold_shapes(&axis, lines_drawn, v.theme));
     shapes.extend(event_shapes(&plot, window, &v.events, axis.manual, v.theme));
     shapes.extend(heads);
     if !shapes.is_empty() {
         list.items.push(MarkItem::Overlay { shapes });
     }
-    if axis.manual {
+    // A hard limit (T27-006) clips the marks to the plot as the pin does.
+    if axis.manual || axes.as_ref().is_some_and(|la| la.fixed) {
         list.clip = Some(rect(&plot));
     }
     let pick_count = if shown > 0 {
@@ -467,7 +522,7 @@ pub fn build_frame(v: &Viewport) -> Built {
     };
     let stage = StageInfo {
         plot,
-        domain: Some(axis.domain),
+        domain: Some(data_domain),
         band_w: axis.band_w,
         pick_count,
     };
@@ -483,6 +538,7 @@ pub fn build_frame(v: &Viewport) -> Built {
         summary: Some(summary),
         stage: Some(stage),
         pick: Some(std::sync::Arc::new(pick)),
+        axes: axes.map(Arc::new),
     }
 }
 
@@ -553,9 +609,29 @@ fn stacked_of(
     stack_chunk(source, shown, &spec.style, id).map(Arc::new)
 }
 
+/// The crossfade's previous data as drawn (`stacked_of`), in the current axes' plot units when
+/// they need it (T27-006).
+fn scaled_prev(
+    spec: &crate::spec::LineSpec,
+    prev: &Arc<Chunk>,
+    cached: Option<&Arc<Stacked>>,
+    axes: Option<&LineAxes>,
+) -> Option<Arc<Stacked>> {
+    let st = stacked_of(spec, prev, cached);
+    match axes {
+        Some(la) if needs_scaling(la) => {
+            let c = st.as_ref().map_or(prev, |s| &s.chunk);
+            scale_chunk(c, st.as_deref(), la, spec, scaled_id(c.id, la)).map(Arc::new)
+        }
+        _ => st,
+    }
+}
+
 /// What a styled fill reads of the frame.
 struct FillCtx<'a> {
     spec: &'a crate::spec::LineSpec,
+    /// The thresholds in the plot's units (T27-006: the left axis's scale).
+    thresholds: &'a [crate::spec::ThresholdLine],
     plot: &'a PlotRect,
     window: Range64,
     domain: Range64,
@@ -612,7 +688,7 @@ fn fill_item(
             let a = fv.opacity / 100.0 * mul;
             let pieces = scheme_pieces(
                 &polys,
-                &c.spec.thresholds,
+                c.thresholds,
                 c.spec.threshold_direction,
                 c.plot,
                 c.domain,

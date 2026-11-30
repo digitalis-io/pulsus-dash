@@ -2,6 +2,7 @@
 //! (plan #68 §3.8). No GPU dependency: `dash-marks` is used for its descriptions only.
 
 pub mod area;
+pub mod axes;
 mod build;
 pub mod camera;
 pub mod draw_style;
