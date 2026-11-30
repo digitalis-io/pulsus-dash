@@ -178,10 +178,14 @@ export function timeAt(boxX: number, plot: Plot, x: number, fromMs: number, toMs
   return fromMs + ((x - boxX - plot.x) / plot.width) * (toMs - fromMs);
 }
 
-/** Waits until every gallery chart has drawn with its fonts loaded. */
+/**
+ * Waits until every gallery chart has drawn with its fonts loaded. The wait is longer than the
+ * default: on a software GPU (lavapipe) the page's frames take more than 5 s to draw on a busy host.
+ */
 export async function galleryReady(page: Page): Promise<void> {
   await expect(page.locator('[data-chart-frame][data-frame-ready="true"]')).toHaveCount(
     GALLERY_IDS.length,
+    { timeout: 30_000 },
   );
   await page.waitForFunction(
     (fonts) => fonts.every((f) => document.fonts.check(f)),
