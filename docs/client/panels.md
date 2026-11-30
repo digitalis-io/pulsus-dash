@@ -490,6 +490,15 @@ A stat panel (Canvas 2D only: stat never routes to the WASM engine, `engine/rout
 └───────────────────────────────────────────┘
 ```
 
+- **Header fit.** `PanelTitles` (`pages/board/PanelTitles.tsx`, the board and the editor's
+  preview) gives the title the space first. When the title would be cut, the tag shrinks to its
+  glyph (`[data-stat-chip][data-compact]`, `StateGlyph` `compact`: the state's name stays for
+  screen readers, a grid's problem counts are dropped); the title is cut only when it does not fit
+  even then, and only then carries its full text as a `title` tooltip. The row is measured after
+  every render and on every resize, and the word comes back once it fits again
+  (`unit:panel-title-fit`). The header's tools (Open in Explore, Full screen, the menu) lie over
+  the header's end (`.tools` absolutely placed on `surface-1`), shown on hover and focus, so they
+  take no width from the title while hidden.
 - **Body.** A stat's body has no padding (`.panel[data-panel-vis='stat'] > .body`, board and
   preview), so the chart fills it. `StatStack` is one grid row, the chart cell; the threshold text
   (`[data-stat-threshold]`) is absolutely placed over it at `top: 8 + 40` px, 12 px from each side,

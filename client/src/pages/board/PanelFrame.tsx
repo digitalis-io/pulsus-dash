@@ -89,7 +89,6 @@ import { IconButton } from '../../kit/IconButton';
 import { Menu, MenuItem } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
 import { LogStream } from '../../logs/LogStream';
-import { StateGlyph } from '../../kit/StateGlyph';
 import type { BoardFilter } from '../../state/boardParams';
 import { useFollowing } from '../../state/followWindow';
 import { useTimeContext } from '../../state/useTimeContext';
@@ -110,6 +109,7 @@ import { LegendCompact } from './LegendCompact';
 import { LegendList } from './LegendList';
 import { panelCard } from './panelCard';
 import { PanelFullScreen } from './PanelFullScreen';
+import { PanelTitles } from './PanelTitles';
 import { PanelNotices } from './PanelNotices';
 import { WidgetFrame } from './WidgetFrame';
 import { GeoMapBody } from './GeoMapBody';
@@ -257,24 +257,6 @@ export function statIssues(view: PanelView): string | null {
     if (n > 0) parts.push(`${StateEncoding[s].glyph} ${String(n)} ${s}`);
   }
   return parts.length === 0 ? null : parts.join(' · ');
-}
-
-/**
- * The stat's state tag in the panel header (#282 Part 2a §4.4): the worst state's tag; a grid adds
- * its problem counts after it (T22-023 (b)), muted.
- */
-function StatTag({ state, issues = null }: { state: State | null; issues?: string | null }) {
-  if (state === null) return null;
-  return (
-    <span className={cx(styles['statChip'])} data-stat-chip="" data-state={state}>
-      <StateGlyph state={state} variant="tag" />
-      {issues !== null && (
-        <span className={cx(styles['statIssuesText'])} data-stat-issues="">
-          {issues}
-        </span>
-      )}
-    </span>
-  );
 }
 
 /**
@@ -896,17 +878,15 @@ export function PanelPreview({
       data-stat-state={health ?? undefined}
     >
       <div className={cx(styles['panelHeader'])}>
-        <div className={cx(styles['titles'])}>
-          <p
-            className={cx(styles['title'], panel.title === '' ? styles['untitled'] : undefined)}
-            title={title}
-            data-preview-title=""
-          >
-            {title}
-          </p>
-          {unit !== null && <p className={cx(styles['unit'])}>{t('panel.unit', { unit })}</p>}
-          <StatTag state={health} issues={statIssues(view)} />
-        </div>
+        <PanelTitles
+          heading="p"
+          title={title}
+          untitled={panel.title === ''}
+          unit={unit}
+          state={health}
+          issues={statIssues(view)}
+          titleData={{ 'data-preview-title': '' }}
+        />
       </div>
       <div ref={bodyRef} className={cx(styles['body'])} data-preview-body="">
         <div ref={hostRef} className={cx(styles['previewHost'])} data-preview-host="">
@@ -1228,20 +1208,19 @@ const DataPanelFrame = forwardRef<
       data-rank={run.rank ?? undefined}
     >
       <PanelHeader>
-        <div className={cx(styles['titles'])}>
-          <h3
-            id={headingId}
-            className={cx(styles['title'], panel.title === '' ? styles['untitled'] : undefined)}
-            title={title}
-          >
-            {title}
-          </h3>
-          {unit !== null && <p className={cx(styles['unit'])}>{t('panel.unit', { unit })}</p>}
-          <StatTag state={health} issues={statIssues(view)} />
+        <PanelTitles
+          heading="h3"
+          id={headingId}
+          title={title}
+          untitled={panel.title === ''}
+          unit={unit}
+          state={health}
+          issues={statIssues(view)}
+        >
           {notices !== null && (
             <PanelNotices title={title} completeness={notices} onNarrow={onNarrow} />
           )}
-        </div>
+        </PanelTitles>
         <div className={cx(styles['tools'])}>
           {explore === null ? (
             <IconButton
