@@ -7,7 +7,7 @@ import type { BoardSpec, PanelSpec } from '../api/types';
 import { messages } from '../i18n/messages.en-GB';
 import { fieldMessage, saveFieldMessage } from './fieldMessages';
 import { GRID_LIMITS } from './layout';
-import { geomapOptions, OPTION_ORDER } from './options';
+import { geomapOptions, keepOptions, OPTION_ORDER } from './options';
 import { boardListOptions } from '../widgets/boardList/options';
 import {
   canonicalJson,
@@ -1430,5 +1430,94 @@ describe('unit:board-spec-table (TS)', () => {
     expect(refused('/sections/0/panels/0/vis/kind')).toBe(
       'This server does not support table panels yet',
     );
+  });
+});
+
+/** The SHA-256 of `v26-gauge.json`'s canonical form (the Go `v26CanonicalSHA256`). */
+const V26_SHA256 = '3cb7e4dc1ba3f5f5729697ea5f91fe347868a04e3853ab8c690223bd38e6e53e';
+
+// unit:board-spec-gauge (#430; T22 §4.8.2, T11-016): board spec v26, the gauge version.
+describe('unit:board-spec-gauge (TS)', () => {
+  it("the v26 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v26-gauge.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (board_test.go v26CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(V26_SHA256);
+    expect(x.panels[0]?.vis.kind).toBe('gauge');
+    // The previous version's fixture is still valid at this version (the identity upcast).
+    expect(checkBoardSpec(fixture('v19-table.json') as BoardSpec)).toEqual([]);
+  });
+
+  it('gauge rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('gauge-'));
+    expect(rows.map((c) => c.name)).toEqual([
+      'gauge-target-on-stat',
+      'gauge-target-outside',
+      'gauge-target-below-min',
+      'gauge-target-bound',
+      'gauge-target-type',
+      'gauge-target-on-gauge',
+      'gauge-bands-on-bullet',
+      'gauge-bands-type',
+      'gauge-orientation-on-gauge',
+      'gauge-orientation-auto',
+      'gauge-colour-mode',
+    ]);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+  });
+
+  it('a target with only one bound, or inside both, is valid', () => {
+    const one = (options: Record<string, unknown>) =>
+      checkBoardSpec({
+        title: 'B',
+        panels: [
+          {
+            id: 'p-1',
+            title: 'A',
+            grid: { x: 0, y: 0, w: 6, h: 8 },
+            query: { lang: 'promql', text: 'up' },
+            vis: { kind: 'bullet', options },
+          },
+        ],
+        sections: [],
+      } as BoardSpec);
+    expect(one({ min: 0, target: 150 })).toEqual([]);
+    expect(one({ max: 100, target: -5 })).toEqual([]);
+    expect(one({ min: 0, max: 100, target: 100 })).toEqual([]);
+    expect(one({ min: 0, max: 100, target: 0 })).toEqual([]);
+  });
+
+  it('the save text: an old server refuses a gauge or bullet panel', () => {
+    const spec = fixture('v26-gauge.json') as BoardSpec;
+    const refused = (pointer: string): string =>
+      saveFieldMessage(spec, { pointer, messageKey: 'board.vis.kind.invalid' });
+    expect(refused('/panels/0/vis/kind')).toBe('This server does not support gauge panels yet');
+    expect(refused('/panels/1/vis/kind')).toBe('This server does not support gauge panels yet');
+    expect(refused('/sections/0/panels/0/vis/kind')).toBe(
+      'This server does not support gauge panels yet',
+    );
+  });
+
+  it('a kind change keeps the valid keys: target only to bullet or auto', () => {
+    const o = { reducer: 'max', layout: 'grid', min: 0, max: 100, target: 90 } as const;
+    expect(keepOptions('gauge', o)).toEqual({ reducer: 'max', layout: 'grid', min: 0, max: 100 });
+    expect(keepOptions('stat', o)).toEqual({ reducer: 'max', layout: 'grid', min: 0, max: 100 });
+    expect(keepOptions('bullet', o)).toEqual(o);
+    expect(keepOptions('auto', o)).toEqual({ reducer: 'max', target: 90 });
+    // A target outside the kept [min, max] is dropped with them.
+    expect(keepOptions('bullet', { min: 0, max: 100, target: 150 })).toEqual({ min: 0, max: 100 });
+    expect(keepOptions('stat', { bands: false, layout: 'grid' })).toEqual({ layout: 'grid' });
+    expect(keepOptions('gauge', { bands: false, orientation: 'vertical' })).toEqual({
+      bands: false,
+    });
   });
 });

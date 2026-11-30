@@ -1223,7 +1223,7 @@ export function nextId(spec: BoardSpec, prefix: string): string {
  * `mode: search` and its `tag` as for `mode: tag`. A key the kind does not allow is not valid.
  */
 export function optionValueValid(kind: PanelVisKind, key: OptionKey, v: unknown): boolean {
-  if (!OPTION_KEYS[kind].includes(key)) return false;
+  if (!(OPTION_KEYS[kind] as readonly OptionKey[] | undefined)?.includes(key)) return false;
   // A key whose rule depends on `mode` is checked with the mode it belongs to.
   const mode =
     key === 'language'

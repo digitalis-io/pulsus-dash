@@ -236,6 +236,9 @@ type Options struct {
 	FooterScope *string       `json:"footerScope,omitempty"`
 	Frozen      *float64      `json:"frozen,omitempty"` // a JSON number; the rules pass requires 0–3
 	Track       *bool         `json:"track,omitempty"`
+	// Gauge and bullet (v26, the gauge version, #430, T22 §4.8.2).
+	Target *float64 `json:"target,omitempty"`
+	Bands  *bool    `json:"bands,omitempty"`
 }
 
 // Sort is options.sort: a name (every kind but the table) or a table's 1 to 3 keys (v19). The

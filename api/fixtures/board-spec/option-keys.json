@@ -53,14 +53,16 @@
     "filters": "array",
     "footerScope": "string",
     "frozen": "number",
-    "track": "bool"
+    "track": "bool",
+    "target": "number",
+    "bands": "bool"
   },
   "members": {
     "zones": ["tz", "label"],
     "countdown": ["to", "label", "after"]
   },
   "kinds": {
-    "auto": ["reducer", "parts"],
+    "auto": ["reducer", "parts", "target"],
     "line": [],
     "bars": [],
     "heatmap": [],
@@ -85,7 +87,9 @@
     ],
     "stateTimeline": ["mappings", "showValues", "rowHeight", "perPage"],
     "table": ["sort", "labels", "groupBy", "rows", "reducers", "joinBy", "columns", "filters", "footerScope", "frozen"],
-    "bargauge": ["reducer", "categoryBy", "sort", "orientation", "min", "max", "mode", "track"]
+    "bargauge": ["reducer", "categoryBy", "sort", "orientation", "min", "max", "mode", "track"],
+    "gauge": ["reducer", "baselineOffset", "sort", "min", "max", "layout", "queryType", "bands"],
+    "bullet": ["reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "queryType", "target"]
   },
   "nullable": ["groupBy", "view"],
   "objectMembers": {
