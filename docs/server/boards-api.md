@@ -15,9 +15,9 @@ every version, the actor of every audit event, and the owner of the starred and 
 The tables are described in [the database page](database.md#schema-migration-2), and the board
 tags cache in [migration 4](database.md#schema-migration-4).
 
-## Board spec v22
+## Board spec v27
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 22. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 27. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -46,7 +46,10 @@ options `fillOpacity`, `gradientMode`, `stack` and `stackGroup`
 ([line fill and stacking](#line-fill-and-stacking-v20)); version 21, the histogram version (#208), adds
 the data kind `histogram` and its options ([histogram](#histogram-v21)); version 22, the draw-style
 version (#406), adds a line's options `drawStyle`, `lineWidth`, `lineStyle`, `dash`, `showPoints`,
-`pointSize`, `transform`, `barWidth` and `barAlignment` ([line draw styles](#line-draw-styles-v22)).
+`pointSize`, `transform`, `barWidth` and `barAlignment` ([line draw styles](#line-draw-styles-v22));
+versions 23 to 26 are taken by #407, #408, the table-instant fix and #430, and stack before this
+one as they land; version 27, the colour-by version (#484), adds a line's option `colourBy`
+([line colour by](#line-colour-by-v27)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -396,6 +399,20 @@ default) or `after`, for the bars draw style. Any other kind refuses the keys
 
 ```json
 { "kind": "line", "options": { "drawStyle": "line", "lineWidth": 2.5, "lineStyle": "dash", "dash": [6, 3], "showPoints": "always" } }
+```
+
+#### Line colour by (v27)
+
+A `line` panel's `vis.options` may also hold `colourBy`
+([T30 §6](../../designs/technical/T30-colour-by.md#6-data--storage), the client's
+[colour by](../client/charts.md#colour-by)): what colours its strokes and fills, `auto` (the
+default, the same as absent: series colours in 2D, the threshold bands in 3D when the panel has
+thresholds, else the value ramp), `series`, `value` or `thresholds`. Any other value is
+`board.options.colourBy.invalid`; a non-string `board.json.type`; any other kind refuses the key
+(`board.json.unknownKey`), and a kind change keeps it on a line only.
+
+```json
+{ "kind": "line", "thresholds": { "direction": "above", "steps": [{ "value": 80, "state": "watch", "label": "" }] }, "options": { "colourBy": "thresholds" } }
 ```
 
 | Condition | Pointer | `message_key` |
@@ -761,7 +778,8 @@ defaults beside `wrap`, neither, and `prettify` in a section, and `v17-log-dedup
 dedupe `numbers`, `exact` beside `wrap` and `prettify`, `off` written, absent, and `signature` in a
 section, and `v20-style.json` with a stacked line with an opacity gradient, a percent stack in a
 named group, a hue fill and a scheme fill with thresholds, and `v22-draw-style.json` with a dashed line with every point, a
-dotted line, stacked bars after their samples and negated points), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
+dotted line, stacked bars after their samples and negated points, and `v27-colour-by.json` with lines
+coloured by value, by their threshold bands, in series colours and `auto` in a section), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
 the client, which does not check existence.
@@ -784,24 +802,26 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 22 is the current
-version; a version 1 to 21 spec is a subset of it and reads unchanged (the identity upcast:
-versions 1 to 22 decode unchanged; a one-query panel keeps its `query`). Every write stores version 22. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 27 is the current
+version; a version 1 to 26 spec is a subset of it and reads unchanged (the identity upcast:
+versions 1 to 27 decode unchanged; a one-query panel keeps its `query`). Every write stores version 27. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v21 row | Reads a v22 row | Writes |
+| Server | Reads a v1 to v26 row | Reads a v27 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 22 |
-| the previous release (v21), during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | 21 |
+| this release | unchanged | parsed | `schema_version` 27 |
+| the previous release, during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | its own |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v22 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with a line's `drawStyle` (or any other v22 key) sent to the previous release (`POST`, or `PUT`
-over a board it can read) is 400, the first field `board.json.unknownKey` at
-`/panels/<i>/vis/options/drawStyle`: it knows no such key, so nothing is written. The web client
-shows that refusal as "This server does not support these style options yet". The v21 → v20
+v27 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with a line's `colourBy` sent to the previous release (`POST`, or `PUT` over a board it can read)
+is 400, the first field `board.json.unknownKey` at `/panels/<i>/vis/options/colourBy`: it knows no
+such key, so nothing is written. The web client shows that refusal as "This server does not
+support these style options yet". The v22 → v21 upgrade behaved the same way for a line's
+`drawStyle` (or any other v22 key), with `board.json.unknownKey` at
+`/panels/<i>/vis/options/drawStyle`. The v21 → v20
 upgrade behaved the same way for a histogram panel, with `board.vis.kind.invalid` at
 `/panels/<i>/vis/kind` (the field error on the panel's kind). The v20 → v19
 upgrade behaved the same way for a line's `fillOpacity` (or `gradientMode`, `stack`,
