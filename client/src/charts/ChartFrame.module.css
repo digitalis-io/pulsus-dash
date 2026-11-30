@@ -63,6 +63,35 @@
   outline-offset: calc(var(--size-focus-ring) * -1);
 }
 
+/* The stat tiles' buttons (ADR-0051): each over its drawn tile, placed through CSSOM; the group
+   passes the pointer through between them. */
+.statTiles {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.statTile {
+  position: absolute;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.statTile:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: calc(var(--size-focus-ring) * -1);
+}
+
+@media (forced-colors: active) {
+  .statTile:focus-visible {
+    outline-color: Highlight;
+  }
+}
+
 /* Over the plot's top-left corner while the value axis is pinned (#93); placed through CSSOM. */
 .resetValue {
   position: absolute;
@@ -342,4 +371,14 @@
   left: 0;
   pointer-events: none;
   opacity: 0.12;
+}
+
+/* #69 Part 1: with the 3D toggle in the corner, the notices sit under it. */
+[data-has-3d] > .notice {
+  top: calc(var(--space-2) + var(--size-target-min));
+}
+
+/* The comparison layers' notice (plan §4.5): under the truncation notice's place. */
+.compareNotice {
+  max-width: calc(100% - 2 * var(--space-2));
 }

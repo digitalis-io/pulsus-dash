@@ -26,6 +26,8 @@ primitives and budgets stand, with these readings:
 | Interim cap | The engine line keeps the interim 500-series cap (ADR-0014 §4) until band + outliers (§4.4) lands |
 | Interim 2D camera (#93) | The Canvas 2D frame holds the 2D camera of §4.6 as render-local state: a view (time window, value range) previewed per frame from resident data, committed by a `commit` event at gesture end (wheel idle 300 ms, pointer up). Time commits become the Context window; a value range is held by the chart component and returned in the spec as `valueRange` ([03](../product/03-interaction-model.md) §4.1 note). The value-label band is held from the first camera move until a layout transition (resize, kind or unit change, a value-axis reset, an outside time change while idle, the pointer leaving the chart), so neither a gesture, its commit nor the refetched data moves the plot under the pointer (T02-021); labels wider than the held band are drawn in compact form (T02-011). The minimum time span is max(1 s, 1 ms per plot px), so whole-ms commits keep the anchor below 0.51 px. Band shrink hysteresis (T02-011), inertia (T02-022) and wheel on an axis band arrive with the engine |
 | Interim kinds | Line, bars, heatmap and stat, plus the T21 2D kinds as their issues land ([T21](T21-time-and-distribution-panels.md)); 3D forms are engine-only (T21-001) |
+| Engine kinds per part (#69, D16) | `ENGINE_KINDS` grows by part, each kind with its 3D form and the 2D↔3D morph in the same PR: Part 1 the line (with text, axes, the view controller and the T27 §4.3 overlay and axis forms); Parts 2–6 bars, heatmap, stat, the series kinds and the table (DOM mirror, [ADR-0044](../adr/0044-chart-3d-view-and-engine-rebind.md) §6). A Canvas 2D frame whose kind joins `ENGINE_KINDS` rebinds to the engine on a fresh canvas when the GPU is usable (ADR-0044 §5) |
+| 3D cap (#69 Part 1) | In 3D and while morphing, a line draws up to 2 000 series, each on its own lane; the lanes past the 2D cap fade in over p ∈ [0.5, 1] |
 
 ## 1. Context & problem
 
@@ -208,6 +210,11 @@ Every pixel of every vis comes from one of these pipelines.
 | M12 | **Raster / vector tile** | Raster tiles as textured quads; vector tiles (MVT, decoded in a satellite worker with `prost`) → M7 + M1 + M8 | Geomap basemaps |
 
 Cross-cutting mark features, implemented once in L0/L1:
+- **Depth** *(#69 Part 1)*. Every instance carries a lane; a draw list says its `DepthMode`: `Off`
+  in 2D (no depth attachment), `Test` in 3D and while morphing (a line depth prepass writes where
+  the coverage is ≥ 0.5, then lines, ribbons, M2 planes and M8 text test against it; Depth32Float
+  on WebGPU, Depth24Plus on WebGL2). A linear depth cue dims far lanes, scaled so the front pose
+  draws the 2D picture.
 - **Picking.** Every mark writes an instance ID to an offscreen ID buffer. Hover and click read one
   pixel, so hit-testing is O(1) at any count. On the WebGL2 tier the ID buffer uses R32UI where it is
   supported, and RGBA8 packing otherwise. Axis bands own an ID range (§4.3). *(#68 C2b.)* 2D time
@@ -561,8 +568,12 @@ borders, in CSS px multiplied by `dpr`. Off-screen viewports neither render nor 
 stay in memory, so "back" and `Esc` show the previous scene in the first frame with no query. Under
 memory pressure at least the immediate parent scene is kept.
 
-**Cameras** *(#68)*. `dash-scene::Camera` is an enum whose only variant now is `Plot2D` (an x range
-in unrounded f64 ms and an auto or manual y range). Every mark maps (plot x, plot y, lane z)
+**Cameras** *(#68; 3D in #69 Part 1)*. `dash-scene::Camera` is an enum of `Plot2D` (an x range
+in unrounded f64 ms and an auto or manual y range), `Orbit3D` (the plot's 2D camera plus yaw,
+pitch, distance, target, a perspective or orthographic projection and the box depth) and `Morph`
+(from a `Plot2D` to an `Orbit3D` at t ∈ [0, 1]: the pose interpolated, the field of view grown
+from 0 so t = 0 is bit-equal to `Plot2D` and t = 1 to `Orbit3D`). The view controller is the
+main thread's and sends one View record per frame ([ADR-0044](../adr/0044-chart-3d-view-and-engine-rebind.md) §3). Every mark maps (plot x, plot y, lane z)
 through one per-viewport `view_proj: mat4` composed in f64 and reduced once per frame; instances
 carry a 16-bit lane and the vertex shader extrudes widths in device px after the perspective
 divide, so a 3D variant (`Orbit3D`, #94) changes only `view_proj`, a depth-tested pipeline variant
@@ -863,6 +874,12 @@ Milestones follow the vis tables of [05](../product/05-visualisation-catalogue.m
 | **M-UI4** | Alert layers on all of the above; native headless renderer for notification images; rotated time axis | Alert views ([07](../product/07-alerting.md)), segments matrix, SLO burn chart |
 | **M-UI5** | M12; map projections; Sankey; schematic editor; static and discontinuous time axes; draw behind axes; value mappings and overrides; light theme; remaining L5 specs | Geomap, schematic, Sankey, pie/gauge/radar, XY/trend, parallel coordinates, calendar, status history, box/violin: full panel parity ([05 §11](../product/05-visualisation-catalogue.md#11-panel-parity-map)) |
 | **M-UI6+** | Wall density and high-contrast tokens; screen-reader summaries; declarative third-party spec; sandboxed WASM vis modules | Extensibility, wall mode |
+
+*#69 (D16):* the M-UI0 and M-UI1 kinds move to the engine part by part, each with its 3D form and
+the morph: Part 1 the line with M8 text, the time and value axes, the 3D camera and the view
+controller ([ADR-0044](../adr/0044-chart-3d-view-and-engine-rebind.md)); then bars, heatmap, stat,
+the T21 series kinds, the table and the GPU log stream. Its gates are listed in
+[T05 §7.1](T05-testing-and-performance.md#71-gate-catalogue) (change 1.96-rc).
 
 **Risk and mitigation.** The breadth of L2–L4 (ticks, text, legends, time zones) and Geomap (tiles
 plus text labelling is a product in itself) are where a from-scratch engine usually slips. A

@@ -22,6 +22,8 @@ function rgb(hex: string): string {
 const FROM = '2026-01-01T00:00:00.000Z';
 const TO = '2026-01-01T01:00:00.000Z';
 const GAUGE = 'node_memory_free_bytes';
+/** One series of `GAUGE` (#174): a stat of several series is a grid; these tests are one tile's. */
+const GAUGE_ONE = 'node_memory_free_bytes{instance="a:9100"}';
 
 const boardUrl = (uid: string): string =>
   `/t/demo/board/${uid}?from=${encodeURIComponent(FROM)}&to=${encodeURIComponent(TO)}&refresh=off`;
@@ -274,7 +276,7 @@ test.describe('e2e:board-thresholds (fake)', () => {
       {
         id: 'p-1',
         title: 'Free',
-        text: GAUGE,
+        text: GAUGE_ONE,
         grid: [0, 0, 4, 5],
         vis: {
           kind: 'stat',
@@ -317,11 +319,11 @@ test.describe('e2e:board-thresholds (fake)', () => {
       {
         id: 'p-1',
         title: 'None',
-        text: GAUGE,
+        text: GAUGE_ONE,
         grid: [0, 0, 4, 5],
         vis: { kind: 'stat', options: { graphMode: 'none' } },
       },
-      { id: 'p-2', title: 'Spark', text: GAUGE, grid: [4, 0, 4, 5], vis: { kind: 'stat' } },
+      { id: 'p-2', title: 'Spark', text: GAUGE_ONE, grid: [4, 0, 4, 5], vis: { kind: 'stat' } },
     ]);
     await page.goto(boardUrl(uid));
     await expect(panel(page, 'None').locator('[data-frame-ready="true"]')).toHaveCount(1);

@@ -8,6 +8,7 @@
  * metric answer, or the log volume by level for Bars. A saved bar chart is a category view of its
  * `barchartModel` (plan #173 Part 3b §4.1); the key's last element is its baseline offset.
  */
+import type { RunAt } from '../vis/useComparisonLayers';
 import type { DataPanelSpec, PlannedQuery } from '../api/types';
 import type { VolumeResult } from '../data/decode';
 import type { FrameData } from '../data/frames';
@@ -21,6 +22,7 @@ import { autoVis, chooseVis, fromRange, type ExploreResult, type VisKind } from 
 import { barchartModel, type BarchartModel } from '../vis/barchart';
 import { bargaugeModel, type BargaugeModel } from '../vis/bargauge';
 import { framePlan, type FramePlan } from '../vis/framePlan';
+import { statPlan, type StatPlan } from '../vis/stat';
 import { thresholdLines, type Thresholds } from '../vis/thresholds';
 import { panelUnits, type PanelUnits } from '../vis/units';
 import { stateOptions } from '../vis/valueMappings';
@@ -130,6 +132,12 @@ export type PanelView =
       readonly stale?: readonly TimeWindow[];
       /** A new answer is loading (`run.fetching`): a refresh's follow waits for it. */
       readonly fetching?: true;
+      /** #69 Part 1 §4.5: the panel query at another window (the 3D comparison layers). */
+      readonly compare?: RunAt;
+      /** `run.runScope`: the comparison layers' query scope. */
+      readonly compareScope?: string;
+      /** A stat's plan (ADR-0051, #174): its tiles, notice, coverage, rows and facts. */
+      readonly stat?: PanelStat;
     }
   | {
       /** A saved bar chart (plan #173 Part 3b §4.1): `data-panel-state` `frame`. */
@@ -152,6 +160,20 @@ export type PanelView =
    * needs them apart), loading and error included.
    */
   | { readonly kind: 'table' };
+
+/** What a stat panel shows besides its frame (T22 §4.1, ADR-0051). */
+export interface PanelStat {
+  /** Every tile before the cap, sorted (the header's state and the table view). */
+  readonly all: StatPlan['all'];
+  readonly layout: StatPlan['layout'];
+  /** `N series: shown as a grid` (with names); null for none. */
+  readonly notice: string | null;
+  readonly coverage: StatPlan['coverage'];
+  readonly rows: StatPlan['rows'];
+  readonly facts: StatPlan['facts'];
+  /** The baseline run failed: the tiles draw without a delta, with the note (T22-012). */
+  readonly baselineFailed: boolean;
+}
 
 /** The most rows a panel legend shows (plan #64 Part B §4.5). */
 export const LEGEND_ROWS = 50;
@@ -386,8 +408,13 @@ function frameView(
   rateApplied: boolean,
   panelVis: DataPanelSpec['vis'],
   title: string,
+  baseline?: ExploreResult | 'failed',
 ): PanelView {
   const units = panelUnits(panelVis, chosen, rateApplied);
+  // A stat of series or a scalar is its tiles (ADR-0051, #174); no series keeps the empty frame.
+  if (chosen === 'stat' && (r.kind === 'scalar' || (r.kind === 'series' && r.series.length > 0))) {
+    return statView(r, units, panelVis, title, baseline);
+  }
   const plan = cachedPlan(chosen, r, units, title);
   if (plan.notice === 'noBuckets') return message('noBuckets', t('explore.vis.noBuckets'));
   if (plan.notice === 'tooManyTimestamps') {
@@ -410,6 +437,80 @@ function frameView(
     thresholds,
     legend: panelLegend(panelVis),
     legendFormat: panelVis.legendFormat ?? null,
+  };
+}
+
+/** The stat plans of one result: by baseline object, then for no baseline and a failed one. */
+interface StatPlansOf {
+  readonly byBase: WeakMap<ExploreResult, Map<string, StatPlan>>;
+  readonly none: Map<string, StatPlan>;
+  readonly failed: Map<string, StatPlan>;
+}
+
+const statPlans = new WeakMap<ExploreResult, StatPlansOf>();
+
+/**
+ * A stat panel's frame view (T22 §4.1, ADR-0051): `statPlan` of `r` with the panel's options,
+ * thresholds, legend name and, when the baseline run answered, its values by key; cached on every
+ * input (`r` and `baseline` by identity, the rest by JSON), so a remount reuses it. The title is
+ * set per call.
+ */
+function statView(
+  r: NonString,
+  units: PanelUnits,
+  panelVis: DataPanelSpec['vis'],
+  title: string,
+  b: ExploreResult | 'failed' | undefined,
+): PanelView {
+  let of = statPlans.get(r);
+  if (of === undefined) {
+    of = { byBase: new WeakMap(), none: new Map(), failed: new Map() };
+    statPlans.set(r, of);
+  }
+  let byInput: Map<string, StatPlan> | undefined;
+  if (b === undefined) byInput = of.none;
+  else if (b === 'failed') byInput = of.failed;
+  else {
+    byInput = of.byBase.get(b);
+    if (byInput === undefined) {
+      byInput = new Map();
+      of.byBase.set(b, byInput);
+    }
+  }
+  const thresholds = panelVis.thresholds ?? null;
+  const legendFormat = panelVis.legendFormat ?? null;
+  const k = JSON.stringify([units.value, panelVis.options ?? null, thresholds, legendFormat]);
+  let plan = byInput.get(k);
+  if (plan === undefined) {
+    plan = statPlan(r, {
+      title: '',
+      unit: units.value,
+      options: panelVis.options,
+      thresholds,
+      legendFormat,
+      base: b === undefined || b === 'failed' || b.kind === 'string' ? null : b,
+    });
+    byInput.set(k, plan);
+  }
+  return {
+    kind: 'frame',
+    spec: { ...plan.spec, title },
+    data: plan.data,
+    vis: 'stat',
+    result: r,
+    units,
+    thresholds,
+    legend: panelLegend(panelVis),
+    legendFormat,
+    stat: {
+      all: plan.all,
+      layout: plan.layout,
+      notice: plan.notice,
+      coverage: plan.coverage,
+      rows: plan.rows,
+      facts: { ...plan.facts, subject: title },
+      baselineFailed: b === 'failed',
+    },
   };
 }
 
@@ -456,7 +557,6 @@ function streamView(s: PanelStream, panelVis: DataPanelSpec['vis'], title: strin
   return { kind: 'loading' };
 }
 
-/** Stub (tests first). */
 type NonString = Exclude<ExploreResult, { kind: 'string' }>;
 
 /** The models of one result: by baseline object, then for no baseline and a failed one. */
@@ -565,7 +665,16 @@ export function bargaugeView(
  */
 export function panelView(run: PanelRun, panelVis: DataPanelSpec['vis'], title: string): PanelView {
   const v = viewOf(run, panelVis, title);
-  return v.kind === 'frame' && run.fetching ? { ...v, fetching: true } : v;
+  if (v.kind !== 'frame') return v;
+  const withRun =
+    run.runAt === undefined
+      ? v
+      : {
+          ...v,
+          compare: run.runAt,
+          ...(run.runScope === undefined ? {} : { compareScope: run.runScope }),
+        };
+  return run.fetching ? { ...withRun, fetching: true } : withRun;
 }
 
 function viewOf(run: PanelRun, panelVis: DataPanelSpec['vis'], title: string): PanelView {
@@ -682,6 +791,8 @@ function viewOf(run: PanelRun, panelVis: DataPanelSpec['vis'], title: string): P
     o.planned.rateApplied,
     panelVis,
     title,
+    // A saved stat's baseline run (T22-012, #174): PromQL only, as the bar chart's.
+    vis === 'stat' && o.logKind === undefined ? o.baseline : undefined,
   );
   if (v.kind !== 'frame' || chosen !== 'line' || o.held === undefined) return v;
   // A store-backed line (#304 §4.1): drawn from the held span with the visible fit; the legend

@@ -101,7 +101,7 @@ function outcome(r: RangeResult, facts: { rateApplied?: boolean } = {}) {
 }
 
 describe('panelView', () => {
-  it('a stat carries its graph mode none to the spec (#297); absent stays absent', () => {
+  it('a stat carries its graph mode none to the spec (#297); absent is a sparkline (#174)', () => {
     const run = { ...BASE, outcome: outcome(R_A) };
     const none = panelView(run, { kind: 'stat', options: { graphMode: 'none' } }, 'T');
     expect(none).toMatchObject({ kind: 'frame', vis: 'stat', spec: { graphMode: 'none' } });
@@ -111,7 +111,7 @@ describe('panelView', () => {
     ] as const) {
       const v = panelView(run, vis, 'T');
       if (v.kind !== 'frame') throw new Error('not a frame');
-      expect(v.spec).not.toHaveProperty('graphMode');
+      expect(v.spec).toMatchObject({ graphMode: 'sparkline' });
     }
   });
 

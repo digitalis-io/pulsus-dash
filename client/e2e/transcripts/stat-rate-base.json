@@ -1,0 +1,25 @@
+{
+  "name": "stat-rate-base",
+  "provenance": {
+    "synthetic": "the stat's baseline run of stat_rate: the window one day earlier, at 100"
+  },
+  "match": {
+    "method": "POST",
+    "paths": [
+      "/api/v1/query_range"
+    ],
+    "query": "stat_rate",
+    "form": {
+      "start": "1767139200",
+      "end": "1767142800"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Pulsus-Query-Id": "fake-stat-rate-base-1"
+    },
+    "body": {"status":"success","data":{"resultType":"matrix","result":[{"metric":{"job":"api"},"values":[[1767139200,"100"],[1767141000,"100"],[1767142800,"100"]]}]}}
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "stat-bounds",
+  "provenance": {
+    "synthetic": "stat bounds (T22 §10.4 e2e:stat-bounds): one series at 120, 100 and 150 at 00:00, 00:30 and 01:00 of the 2026-01-01 window, so the 100 sits mid-tile"
+  },
+  "match": {
+    "method": "POST",
+    "paths": [
+      "/api/v1/query_range"
+    ],
+    "query": "stat_bounds"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Pulsus-Query-Id": "fake-stat-bounds-1"
+    },
+    "body": {"status":"success","data":{"resultType":"matrix","result":[{"metric":{"job":"api"},"values":[[1767225600,"120"],[1767227400,"100"],[1767229200,"150"]]}]}}
+  }
+}

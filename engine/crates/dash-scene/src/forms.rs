@@ -1,0 +1,438 @@
+//! The line's 3D form (#69 Part 1, plan §3.1, §4.5, §4.5a, §4.6; T27 §4.3): lanes, the single
+//! series' comparison layers or ribbon, the right axis behind a one-lane gap, the overlays as front
+//! quads, planes and slabs, and the view a morph changes ([`apply_view`]: only uniforms).
+
+use std::sync::Arc;
+
+use dash_axes::{AxisLabel, PlotRect, ValueAxis, label_height, label_width};
+use dash_marks::desc::{Area, Emphasis, LineDepth, MarkItem, Reveal};
+use dash_marks::{
+    Align, Baseline, DepthMode, DrawList, FontKind, OverlayShape, PlaneQuad, TextAnchor, TextRun,
+    View3d,
+};
+use dash_scales::Range64;
+use dash_tokens::{ColourRole, Rgba8, Theme, colour};
+use dash_units::Unit;
+use dash_wire::{Chunk, ChunkBuilder, ChunkId, SeriesMeta};
+
+use crate::camera::Camera;
+use crate::depth::DepthPlan;
+use crate::spec::{LineSpec, ThresholdDisplay, ThresholdState};
+use crate::{ComparisonState, Size64, ViewInputs};
+
+/// What a new view needs of a built list (plan §3.1): its plot and its 3D box.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Info3d {
+    pub plot: PlotRect,
+    /// The box's depth and the lane spacing, world units (plot heights).
+    pub depth: f64,
+    pub spacing: f64,
+    /// The back wall's lane.
+    pub back_lane: f32,
+}
+
+/// Sets the list's view for `camera` at morph progress `p` (plan §3.1–§3.3): its `view_proj`, the
+/// depth mode (`Test` once t > 0), the lane spacing, the fades, the billboards (p = 1) and the
+/// depth cue. Nothing else of the list changes.
+pub fn apply_view(list: &mut DrawList, camera: &Camera, p: f64, css: Size64, info: &Info3d) {
+    let t = camera.morph_t();
+    let vp = camera.view_proj_in(css, &info.plot);
+    list.view_proj = vp.to_cols_array_2d().map(|c| c.map(|x| x as f32));
+    list.depth = if t > 0.0 {
+        DepthMode::Test
+    } else {
+        DepthMode::Off
+    };
+    let cue = camera.depth_cue(css, &info.plot);
+    list.view = View3d {
+        lane_spacing: info.spacing as f32,
+        morph_t: t as f32,
+        p: p as f32,
+        plot_h: info.plot.height as f32,
+        billboards: p >= 1.0,
+        back_lane: info.back_lane,
+        cue: cue.map(|c| c as f32),
+        waterfall: camera.waterfall() as f32,
+    };
+}
+
+/// The series `idx` of `chunk` as a chunk of their own (the right axis's split, §4.6), with an id
+/// derived from the chunk's and `tag`, so a rebuild hits the renderer's resident buffers.
+pub fn subset(chunk: &Chunk, idx: &[usize], tag: u64) -> Chunk {
+    let mut b = ChunkBuilder::explicit(ChunkId(chunk.id.0 ^ (tag << 52)));
+    for &s in idx {
+        let vs = chunk.series_values(s);
+        let ts: Vec<f64> = (0..vs.len()).map(|k| chunk.t_ms(s, k)).collect();
+        let meta = SeriesMeta {
+            key_hash: chunk.series[s].key_hash,
+            labels: chunk.series[s].labels.clone(),
+        };
+        // A series that was valid in the chunk is valid again.
+        let _ = b.push_series(meta, Some(&ts), vs);
+    }
+    b.finish()
+}
+
+fn tok(x: f32) -> f64 {
+    x.to_string().parse().unwrap_or(f64::from(x))
+}
+
+/// The chart's one axis moved to the right (every series on the right axis, T27-006): the same
+/// domain and ticks (manual range, thresholds and fit included); the plot gives up the label band
+/// on the right instead of the left (the left axis is built with no band).
+pub fn axis_to_right(axis: &mut ValueAxis) -> ValueAxis {
+    let texts: Vec<String> = axis.labels.iter().map(|l| l.text.clone()).collect();
+    let band = label_width(&texts);
+    let take = band + tok(dash_tokens::size::CHART_TICK) + tok(dash_tokens::space::S_1);
+    axis.plot.width = (axis.plot.width - take).max(0.0);
+    let mut ra = axis.clone();
+    ra.band_w = band;
+    for l in &mut ra.labels {
+        l.fits = true;
+    }
+    ra
+}
+
+/// The right axis (T27-006, §4.6): ticks over its series' [min(0, lo), hi] on the left axis's plot
+/// height; the plot gives up the right axis's label band.
+pub fn right_axis(
+    left: &mut ValueAxis,
+    rmin: Option<f64>,
+    rmax: Option<f64>,
+    unit: &Unit,
+    _css_h: f64,
+) -> ValueAxis {
+    let (lo, hi) = (rmin.unwrap_or(0.0).min(0.0), rmax.unwrap_or(0.0));
+    let height = left.plot.height;
+    let base = dash_units::tick_base(unit);
+    let vt = dash_scales::value_ticks(lo, hi, height, label_height(), base)
+        .unwrap_or_else(|| dash_scales::extreme_ticks(lo, hi, height, label_height()));
+    let texts: Vec<String> = vt
+        .ticks
+        .iter()
+        .map(|t| dash_units::format_value(*t, unit))
+        .collect();
+    let band = label_width(&texts);
+    let take = band + tok(dash_tokens::size::CHART_TICK) + tok(dash_tokens::space::S_1);
+    left.plot.width = (left.plot.width - take).max(0.0);
+    let mut ra = ValueAxis {
+        plot: left.plot,
+        domain: Range64 {
+            lo: vt.min,
+            hi: vt.max,
+        },
+        ticks: vt.ticks.clone(),
+        labels: Vec::new(),
+        manual: false,
+        band_w: band,
+    };
+    ra.labels = vt
+        .ticks
+        .iter()
+        .zip(texts)
+        .map(|(t, text)| AxisLabel {
+            y_css: ra.y(*t),
+            text,
+            fits: true,
+        })
+        .collect();
+    ra
+}
+
+/// The inputs of the 3D lines.
+pub struct Lines3d<'a> {
+    pub spec: &'a LineSpec,
+    pub left: &'a Arc<Chunk>,
+    pub right: Option<&'a Arc<Chunk>>,
+    pub axis: &'a ValueAxis,
+    pub right_axis: Option<&'a ValueAxis>,
+    pub plan: &'a DepthPlan,
+    pub single: bool,
+    pub view: &'a ViewInputs,
+    /// The waterfall's front lane: the selected series' lane, else the first's (u32::MAX: none).
+    pub front_lane: u32,
+    /// The front's move (`LineDepth::front_move`).
+    pub front_move: (u32, u32, f32),
+}
+
+/// A Line item maker (`build`'s `line_of`).
+pub trait LineOf:
+    Fn(
+    &Arc<Chunk>,
+    &ValueAxis,
+    Option<Emphasis>,
+    Option<Area>,
+    Option<Reveal>,
+    Option<Vec<u16>>,
+    LineDepth,
+) -> Option<MarkItem>
+{
+}
+
+impl<F> LineOf for F where
+    F: Fn(
+        &Arc<Chunk>,
+        &ValueAxis,
+        Option<Emphasis>,
+        Option<Area>,
+        Option<Reveal>,
+        Option<Vec<u16>>,
+        LineDepth,
+    ) -> Option<MarkItem>
+{
+}
+
+/// How a single series shows in 3D (§4.5): the ribbon until both comparisons settle and while none
+/// is ready; else the ready ones on lanes 1 (−1d) and 2 (−7d), fading in over the crossfade.
+pub fn comparison_mode(view: &ViewInputs) -> (bool, Vec<(u16, Arc<Chunk>)>) {
+    let comps = &view.comparison;
+    let settled = comps.len() == 2 && comps.iter().all(|c| c.state != ComparisonState::Loading);
+    let ready: Vec<(u16, Arc<Chunk>)> = comps
+        .iter()
+        .filter(|c| c.state == ComparisonState::Ready)
+        .filter_map(|c| {
+            let lane = if c.offset_days <= 1 { 1 } else { 2 };
+            c.data.clone().map(|d| (lane, d))
+        })
+        .collect();
+    let ribbon = !settled || ready.is_empty();
+    (ribbon, if ribbon { Vec::new() } else { ready })
+}
+
+/// Pushes the 3D Line items (§4.5, §4.5a, §4.6).
+pub fn push_lines_3d(list: &mut DrawList, l: &Lines3d, line_of: &impl LineOf) {
+    let left_n = l.left.series.len().min(l.plan.lanes.len());
+    // The fill as in 2D (ADR-0036): 1–4 series, `chart-area` split over them, so the front pose
+    // is the 2D picture (T27-011).
+    let shown = l.plan.lanes.len();
+    let area = (l.spec.area && (1..=4).contains(&shown)).then_some(Area {
+        alpha_top: dash_tokens::opacity::CHART_AREA / shown as f32,
+    });
+    if l.single {
+        let (ribbon, ready) = comparison_mode(l.view);
+        // The 150 ms after both comparisons settle (§4.5): the ribbon fades out while the main
+        // line's plain form and the lanes fade in, so the picture never drops the ribbon at once.
+        let k = l.view.compare_fade.unwrap_or(1.0).clamp(0.0, 1.0) as f32;
+        let crossfade = !ribbon && k < 1.0;
+        if ribbon || crossfade {
+            let as_ribbon = LineDepth {
+                fade_from: u32::MAX,
+                fade_right: (0, 0),
+                ribbon: true,
+                alpha: if crossfade { 1.0 - k } else { 1.0 },
+                angular: false,
+                front_lane: u32::MAX,
+                front_move: (0, 0, 1.0),
+            };
+            list.items.extend(line_of(
+                l.left,
+                l.axis,
+                None,
+                None,
+                None,
+                Some(vec![0]),
+                as_ribbon,
+            ));
+        }
+        if !ribbon {
+            let plain = LineDepth {
+                fade_from: u32::MAX,
+                fade_right: (0, 0),
+                ribbon: false,
+                alpha: k,
+                angular: false,
+                front_lane: u32::MAX,
+                front_move: (0, 0, 1.0),
+            };
+            list.items.extend(line_of(
+                l.left,
+                l.axis,
+                None,
+                area,
+                None,
+                Some(vec![0]),
+                plain,
+            ));
+        }
+        for (lane, chunk) in ready {
+            let n = chunk.series.len().min(1);
+            if n == 0 {
+                continue;
+            }
+            list.items.extend(line_of(
+                &chunk,
+                l.axis,
+                None,
+                None,
+                None,
+                Some(vec![lane]),
+                LineDepth {
+                    fade_from: 0,
+                    fade_right: (0, 0),
+                    ribbon: false,
+                    alpha: k,
+                    angular: true,
+                    front_lane: u32::MAX,
+                    front_move: (0, 0, 1.0),
+                },
+            ));
+        }
+        return;
+    }
+    let depth = LineDepth {
+        fade_from: l.plan.fade_from,
+        fade_right: l.plan.fade_right,
+        ribbon: false,
+        alpha: 1.0,
+        angular: false,
+        front_lane: l.front_lane,
+        front_move: l.front_move,
+    };
+    list.items.extend(line_of(
+        l.left,
+        l.axis,
+        None,
+        area,
+        None,
+        Some(l.plan.lanes[..left_n].to_vec()),
+        depth,
+    ));
+    if let (Some(rc), Some(ra)) = (l.right, l.right_axis) {
+        let lanes = l.plan.lanes[left_n..].to_vec();
+        list.items
+            .extend(line_of(rc, ra, None, None, None, Some(lanes), depth));
+    }
+}
+
+/// The inputs of the 3D overlays.
+pub struct Overlays3d<'a> {
+    pub plot: &'a PlotRect,
+    pub axis: &'a ValueAxis,
+    pub spec: &'a LineSpec,
+    pub window: Range64,
+    pub events: &'a [f64],
+    pub under: &'a [OverlayShape],
+    pub over: &'a [OverlayShape],
+    pub back_lane: f32,
+    pub theme: Theme,
+}
+
+fn with_alpha(c: Rgba8, a: f32) -> Rgba8 {
+    let [r, g, b, _] = c.0;
+    Rgba8([r, g, b, (a * 255.0).round().clamp(0.0, 255.0) as u8])
+}
+
+fn front(css: [f32; 4], colour: Rgba8) -> PlaneQuad {
+    PlaneQuad {
+        origin: [css[0], css[1], 0.0],
+        u: [css[2], 0.0, 0.0],
+        v: [0.0, css[3], 0.0],
+        colour,
+        fade: false,
+    }
+}
+
+/// The overlays in 3D (T27 §4.3, §4.6): every 2D shape on the front plane (so the front pose is
+/// the 2D picture), then, fading in over p ∈ [0.5, 1]: threshold lines as planes spanning x and z,
+/// the bands under the series (threshold areas, regions, ranged events) as slabs (their top and
+/// right faces), event markers as vertical planes through every lane.
+pub fn planes_3d(o: &Overlays3d) -> Vec<PlaneQuad> {
+    let mut out = Vec::new();
+    for s in o.under.iter().chain(o.over) {
+        if let OverlayShape::Rect { css, colour } = *s {
+            out.push(front(css, colour));
+        }
+    }
+    let back = o.back_lane;
+    let plane_a = dash_tokens::opacity::PLANE;
+    let p = o.plot;
+    for s in o.under {
+        if let OverlayShape::Rect { css, colour } = *s {
+            let c = with_alpha(colour, plane_a.min(f32::from(colour.0[3]) / 255.0 * 2.0));
+            // Top face.
+            out.push(PlaneQuad {
+                origin: [css[0], css[1], 0.0],
+                u: [css[2], 0.0, 0.0],
+                v: [0.0, 0.0, back],
+                colour: c,
+                fade: true,
+            });
+            // Right face.
+            out.push(PlaneQuad {
+                origin: [css[0] + css[2], css[1], 0.0],
+                u: [0.0, css[3], 0.0],
+                v: [0.0, 0.0, back],
+                colour: c,
+                fade: true,
+            });
+        }
+    }
+    if matches!(
+        o.spec.threshold_display,
+        ThresholdDisplay::Lines | ThresholdDisplay::LinesAndAreas
+    ) {
+        for l in &o.spec.thresholds {
+            let Some(v) = l.value.filter(|v| v.is_finite()) else {
+                continue;
+            };
+            let y = o.axis.y(v);
+            if !(y >= p.y && y <= p.y + p.height) {
+                continue;
+            }
+            let role = match l.state {
+                ThresholdState::Watch => ColourRole::Watch,
+                ThresholdState::Degraded => ColourRole::Degraded,
+                ThresholdState::Failing => ColourRole::Failing,
+            };
+            out.push(PlaneQuad {
+                origin: [p.x as f32, y as f32, 0.0],
+                u: [p.width as f32, 0.0, 0.0],
+                v: [0.0, 0.0, back],
+                colour: with_alpha(colour(o.theme, role), plane_a),
+                fade: true,
+            });
+        }
+    }
+    let muted = with_alpha(colour(o.theme, ColourRole::TextMuted), plane_a);
+    let w = o.window;
+    for t in o
+        .events
+        .iter()
+        .filter(|t| t.is_finite() && **t >= w.lo && **t <= w.hi)
+    {
+        let x = p.x + (t - w.lo) / (w.hi - w.lo) * p.width;
+        out.push(PlaneQuad {
+            origin: [x as f32, p.y as f32, 0.0],
+            u: [0.0, p.height as f32, 0.0],
+            v: [0.0, 0.0, back],
+            colour: muted,
+            fade: true,
+        });
+    }
+    out
+}
+
+/// The comparison lanes' offset labels (§4.5): `−1d` and `−7d` billboards at their lanes' left
+/// ends, fading in with the lanes.
+pub fn comparison_labels(plot: &PlotRect, view: &ViewInputs, theme: Theme) -> Vec<TextRun> {
+    let (ribbon, ready) = comparison_mode(view);
+    if ribbon {
+        return Vec::new();
+    }
+    ready
+        .iter()
+        .map(|(lane, _)| TextRun {
+            text: if *lane == 1 { "−1d" } else { "−7d" }.to_owned(),
+            at: [plot.x as f32, plot.y as f32],
+            lane: f32::from(*lane),
+            align: Align::Left,
+            baseline: Baseline::Top,
+            font: FontKind::Mono,
+            size_px: dash_tokens::font::size::XS,
+            colour: colour(theme, ColourRole::TextMuted),
+            chip: None,
+            anchor: TextAnchor::Billboard,
+            fade: true,
+        })
+        .collect()
+}

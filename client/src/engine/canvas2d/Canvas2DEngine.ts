@@ -503,7 +503,12 @@ class Canvas2DFrame implements ChartFrame {
       this.model !== null &&
       data.series !== prev.series;
     this.data = data;
-    const stat = this.spec?.kind === 'stat' && (data.kind === 'series' || data.kind === 'scalar');
+    // A stat of one tile counts its number on a refresh (a grid's tiles cut in).
+    const stat =
+      this.spec?.kind === 'stat' &&
+      (data.kind === 'series' ||
+        data.kind === 'scalar' ||
+        (data.kind === 'stats' && data.tiles.length === 1));
     // A refresh's data (the follow): no reveal and no layout change; the value axis eases.
     const follow = (data.kind === 'series' || stat) && this.ctl.followData();
     this.statTween = stat && follow ? this.statMotion(data) : null;
@@ -639,6 +644,11 @@ class Canvas2DFrame implements ChartFrame {
   cameraKey(k: CameraKey): void {
     if (this.disposed || this.spec?.kind !== 'geomap') return;
     this.geo?.cameraKey(k);
+  }
+
+  /** ADR-0044: Canvas 2D draws no 3D (T27-012): a no-op; `view3d.available` is false. */
+  setView(): void {
+    // The routing frame reports the frame unavailable for 3D.
   }
 
   on<E extends keyof FrameEvents>(e: E, cb: (ev: FrameEvents[E]) => void): () => void {
@@ -1069,7 +1079,13 @@ class Canvas2DFrame implements ChartFrame {
     const from: StatShown | undefined = this.statTween?.at(this.r.now()).shown ?? this.model?.stat;
     const w = this.ctl.baseWindow;
     if (from === undefined || w === null) return null;
-    const first = data.kind === 'series' ? data.series[0] : undefined;
+    const tile = data.kind === 'stats' ? data.tiles[0] : undefined;
+    const first =
+      data.kind === 'series'
+        ? data.series[0]
+        : tile?.spark != null
+          ? { key: tile.key, labels: tile.labels, ...tile.spark }
+          : undefined;
     const to: StatShown = {
       value: statValue(data),
       spark: first === undefined ? null : sparkRange(first, w),

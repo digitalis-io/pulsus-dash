@@ -479,7 +479,7 @@ The builders `byVersion`, `many`, `threeKeys` and the `barchart-dupes` series ar
 ## Stat tiles (#282 Part 2a)
 
 A stat panel (Canvas 2D only: stat never routes to the WASM engine, `engine/route.ts`) is drawn by
-`drawStat` (`engine/canvas2d/draw.ts`, its sparkline in `sparkline.ts`) under a DOM header and subline
+`drawStat` (`engine/canvas2d/stat.ts`, its sparkline in `sparkline.ts`) under a DOM header and subline
 ([ADR-0022](../../designs/adr/0022-chart-thresholds-and-stat-sparkline.md), T02 as amended):
 
 ```
@@ -528,6 +528,83 @@ A stat panel (Canvas 2D only: stat never routes to the WASM engine, `engine/rout
   degraded, failing or unknown), the header shows the tag after the title and the unit. A failing
   stat panel also takes the failing ring and glow ([Boards](boards.md#panel-chrome-and-the-health-status-line-282-part-2a)).
 - **Selection.** The T25-006 focus ring is unchanged.
+
+## Stat tiles in a grid, modes and the delta (#174)
+
+A board stat is planned by `statPlan` (`vis/stat.ts`, T22 §4.1,
+[ADR-0051](../../designs/adr/0051-chart-seam-stat-tiles.md)) whenever its answer has a series or is a
+scalar; an answer with no series keeps the empty frame. `panelRun.ts`'s `statView` caches the plan
+per result and baseline result (identity) and per unit, options, thresholds and legend name (JSON),
+and puts `stat` on the frame view: every tile, the layout, the notice, the coverage, the table rows
+and the summary facts.
+
+| Step | What it does |
+|---|---|
+| Options | `statOptions` (`boards/options.ts`): `last`, no baseline, `valueDesc`, `auto` orientation, `single`, `value` colour, `auto` text, `sparkline`, `range` |
+| Tiles | `statTiles`: duplicates merged (T22-003), one tile per key with its reduced value, its name as the bar chart's (T22-004, the legend name template first), `stateOf`, the baseline run's value by key (null when unmatched) and, for a range answer, its merged series as `spark` |
+| Cap | `capTiles`: `capMarks` at 64, keeping the max, the min and the worst state (T22-006) |
+| Layout | more than one tile is a grid; a `single` stat of N series says `N series: shown as a grid`, or `… with names` when its text is `value` (the spec's text becomes `valueAndName`; the saved options are unchanged) |
+| Bounds | `min`/`max` resolve over the drawn tiles' sparkline samples (`resolveBounds`, ADR-0022); samples outside count in the meter (`K values outside the fixed range`) |
+| Spec | `colourMode`, `textMode` (effective), `graphMode` (`none` for an instant stat), `orientation`, `valueRange` when bounded, `baselineOffset` when the baseline run answered |
+
+**Drawing** (`engine/canvas2d/stat.ts`). One tile draws as the section above, with a non-OK glyph
+before the value and, right of it in `text-muted`, the name (`valueAndName`) over the delta; a
+stateless, unnamed tile without a baseline is exactly the series stat. Several tiles sit in
+`statGrid` (`engine/canvas2d/statLayout.ts`): ⌈√n⌉ columns (`horizontal` one row, `vertical` one
+column), whole-pixel edges and a 4 px gap. A grid tile is a `surface-2` card with 4 px corners and 8
+px padding: the name (12 px, `text-muted`, middle-fitted), the value at up to 32 px fitted to the
+tile (at least 12 px), the delta, and the sparkline in the lower 40 % when at least 16 px is left.
+
+| `colourMode` | Card | Value | Sparkline |
+|---|---|---|---|
+| `value` (default) | `surface-2` | non-OK: its state's text colour; OK and no state: `text` | the series colour |
+| `background` | the state colour at 20 % alpha | `text` | the series colour |
+| `none` | `surface-2` | `text` | the series colour |
+
+Every non-OK tile draws its glyph before the value in every mode; forced colours draw no state
+fills. A selection (T25-006) dims the tiles it does not hold to `dimmed` and rings the ones it does.
+
+**The delta** (`vis/statDelta.ts`, T22-012): `statDelta(v, b, baselineRun)` gives `▲ 20 %`, `▼`
+or `= 0 %` (3 significant digits), qualified `(baseline limited)` or `(baseline truncated)` when the
+baseline run warned or was cut, with the readout note `baseline limited (1 warning)` or `baseline
+truncated`; with no delta it gives the reason: `No delta: no baseline value for this series`, `No
+delta: the baseline is 0` or `No delta: no current value`. The table rows carry the unqualified
+delta.
+
+**The tiles' DOM layer** (`charts/StatTiles.tsx`). `ChartFrame` places a button over each tile of a
+`stats` frame (`data-stat-tile`, `data-key`, `data-state`, `data-delta`) inside a group named `<title>:
+<n> tiles`. The buttons are one tab stop; ←/↑ and →/↓ move in reading order, Home and End to the
+ends. A button's name is `<name>: <value>[, <state>][, <delta>]` (one tile is named by the title).
+Click, Enter or Space sends the Inspector a `mark` target of kind `stat`, so the selection becomes
+the tile's key and the Inspector shows the value, the baseline, the state and the window it was
+reduced over. Hover or focus opens the readout card outside the panel (`data-stat-tooltip`): the
+name, the value, the state, then the delta and `<baseline> 1 d ago`, or the reason there is none.
+
+**The panel** (`pages/board/PanelFrame.tsx`). The threshold subline stays for one tile; a grid has
+none. Under the tiles, one line holds the notice, `Baseline unavailable: the shifted query failed.`
+and the coverage meter when it is not `100 %` (`data-stat-notice`, `[data-coverage-meter]`). The
+header tag of a grid with thresholds is the worst tile's state (the one-tile tag), followed by the
+counts in `text-muted` when any tile is non-OK (`■ 1 failing · ◐ 1 watch`, worst first, zeros left
+out; `data-stat-issues`). The baseline
+run (`usePanelRun`) runs for a stat with a saved `baselineOffset`, beside the main request under
+one controller, as the bar chart's; a stat has no ghost toggle.
+
+**The editor** (`StatOptionsField`): Query type, Reducer, Layout (Single, Grid), Colour (Value,
+Background, None), Text (Auto, Value, Value and name, Name; Value only for a single layout, and Grid
+drops it), Graph (Sparkline, None; fixed to None for an instant stat), Orientation (Auto,
+Horizontal, Vertical), Baseline (None, 1 h, 1 d, 7 d, 28 d), Min and Max. Choosing a default removes
+its key.
+
+**Gallery** (`dev/galleryStats.ts`): `stat-grid`, six services' p99 latency in a 3 × 2 grid with
+watch and failing thresholds (also in greyscale), and `stat-delta`, one rate against its value a
+day before (`▲ 20 %`).
+
+**Engine marks and 3D (D16).** The GPU engine draws `stats` frames once #69 adds M8 text, M1
+sparklines, M3 tile fills and M9 glyphs, with the same `statGrid`; until then stats draw on Canvas 2D
+behind the `ChartFrame` seam in every engine mode. The 3D form is T29's **stat columns**: an M11 box
+per tile on the ⌈√n⌉ floor grid, height = value on the tiles' shared scale, the sparkline as a
+history ribbon behind it, and a translucent ghost box at the baseline with the `▲ 20 %` billboard
+(#454).
 
 ## Legend chips (#282 Part 2a)
 
@@ -637,6 +714,8 @@ view), `e2e:bargauge-panel`, `golden:gallery` and `golden:interim-gallery` `barg
   CSV and the table view), T22-014 (facts), §4.1, §4.2, §4.3, §4.5 row 11 (by surface), §5.1,
   §5.2, §6.1, §10.3.
 - [ADR-0029](../../designs/adr/0029-bar-chart-keys-and-brush.md) (the keys and the brush).
+- [ADR-0051](../../designs/adr/0051-chart-seam-stat-tiles.md) (the stat tiles' seam, grid and
+  modes); T22 §10.4 (I2).
 - [T25](../../designs/technical/T25-inspector-and-pivots.md) T25-002 (the `mark` target).
 - [ADR-0028](../../designs/adr/0028-chart-seam-bar-chart.md) (the bar chart seam, the extent and
   the layout).

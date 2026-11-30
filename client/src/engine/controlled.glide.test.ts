@@ -26,6 +26,12 @@ class Inner implements EngineFrame {
   /** The worker reports a summary only when it changed. */
   private last = '';
   private readonly cbs = new Map<string, Set<Cb>>();
+  setView3d(): void {
+    // The 3D view is the view controller's (#69 Part 1).
+  }
+  setZone(): void {
+    // UTC frames: no zone table (#69 Part 1).
+  }
   setSpec(): void {}
   setData(): void {}
   setTheme(): void {}

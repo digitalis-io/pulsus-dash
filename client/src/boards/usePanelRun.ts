@@ -5,13 +5,15 @@
  * query under `['data', 'panel', …]` (the shell's refresh reaches it; a new key aborts the old
  * request, PRF-030), fresh within the window epoch only (`staleTime: Infinity`, `BoardRunProvider`).
  * A window or step change keeps the previous outcome as the placeholder; any other change does not.
- * A bar chart with a baseline offset (or its ghost on) sends the same query on the window moved
- * back by the offset beside the main one, in the same query function (plan #173 Part 3b §4.2).
+ * A bar chart with a baseline offset (or its ghost on), or a stat with one (#174), sends the same
+ * query on the window moved back by the offset beside the main one, in the same query function
+ * (plan #173 Part 3b §4.2).
  * A LogQL panel runs through `useLogPanelRun` (plan #67 §3.3); both hooks are called on every render
  * and the inactive one sends nothing and loads no language.
  */
 import { useQuery } from '@tanstack/react-query';
 import {
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -44,6 +46,7 @@ import { fromStore, outcomeOf, useStoreRun } from './panelStore';
 import { chunkable } from './rangeView';
 import { useLogPanelRun } from './useLogPanelRun';
 import { useQueryLanguage } from './useQueryLanguage';
+import type { RunAt } from '../vis/useComparisonLayers';
 import { variableBlock } from './variableBlock';
 import { panelVars } from './variableRefs';
 import { primaryQuery, type QueryRef } from './panelQueries';
@@ -113,6 +116,17 @@ export interface PanelRun {
   readonly stale: readonly TimeWindow[];
   /** `blocked` `expression`: the multi-query panel's expression that does not expand (#204). */
   readonly expression?: ExpressionRefusal;
+  /**
+   * #69 Part 1 §4.5: the panel's range query at another window, under the panel's tenant and
+   * scopes (the 3D comparison layers); absent for a panel that runs no range query.
+   */
+  readonly runAt?: RunAt;
+  /**
+   * The identity and scope `runAt` answers for (the run key: tenant, panel, expanded query,
+   * variables, step and window; the refresh epoch and the store scope): the comparison layers'
+   * scope.
+   */
+  readonly runScope?: string;
 }
 
 /** An expression of a multi-query panel that cannot run (#204, `expandExpression`). */
@@ -201,9 +215,15 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   );
   const sentPairs = useMemo(() => panelVars(text, vars), [text, vars]);
   const varsJson = useMemo(() => JSON.stringify(sentPairs), [sentPairs]);
-  // The bar chart's baseline run (plan #173 Part 3b §4.2): its offset, or null for none.
+  // The bar chart's baseline run (plan #173 Part 3b §4.2), and a stat's (T22-012, #174): its
+  // offset, or null for none. A stat has no ghost toggle: only its saved offset runs it.
   const ghost = a.ghost ?? false;
-  const off = panel.vis.kind === 'barchart' ? baselineOffset(panel.vis.options, ghost) : null;
+  const off =
+    panel.vis.kind === 'barchart'
+      ? baselineOffset(panel.vis.options, ghost)
+      : panel.vis.kind === 'stat'
+        ? baselineOffset(panel.vis.options, false)
+        : null;
   const baselineMs = off === null ? null : OFFSET_MS[off];
   const runKey = useMemo(
     () =>
@@ -432,6 +452,38 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
           : null;
 
   const fetching = query.isFetching;
+  // #69 Part 1 §4.5: the panel's range query at a shifted window (the comparison layers): the same
+  // request as the panel's own, through the page's scheduler.
+  const runShifted = useCallback<RunAt>(
+    async (w, signal) => {
+      const r = await store.scheduler.exec(signal, (sig, priority) =>
+        api.queryRange(
+          tenant,
+          {
+            query: text,
+            fromMs: w.fromMs,
+            toMs: w.toMs,
+            widthPx: widthPx ?? 0,
+            vars: Object.fromEntries(sentPairs),
+            rate: true,
+            stepMs: stepMs ?? 0,
+            priority,
+          },
+          sig,
+        ),
+      );
+      const result = fromRange(r);
+      return result.kind === 'series' ? result.series : [];
+    },
+    [stepMs, sentPairs, store, api, tenant, text, widthPx],
+  );
+  const runAt: RunAt | undefined =
+    kind !== 'range' || stepMs === null || runKey === null ? undefined : runShifted;
+  const runScope = useMemo(
+    () => (runKey === null ? undefined : JSON.stringify([...runKey, refreshEpoch, sr.scope])),
+    [runKey, refreshEpoch, sr.scope],
+  );
+
   const storeState: PanelRun['store'] = sr.view === null ? 'off' : sr.backed ? 'held' : 'bypass';
   const rank = outcome?.rank ?? null;
   const stale = sr.backed ? sr.stale : NO_STALE;
@@ -455,6 +507,8 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       store: storeState,
       rank,
       stale,
+      ...(runAt === undefined ? {} : { runAt }),
+      ...(runAt === undefined || runScope === undefined ? {} : { runScope }),
     }),
     [
       text,
@@ -472,6 +526,8 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       storeState,
       rank,
       stale,
+      runAt,
+      runScope,
     ],
   );
 }

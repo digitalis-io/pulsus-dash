@@ -1,5 +1,5 @@
 /**
- * The chart frame seam (ADR-0014 §3, amended by ADR-0019, ADR-0020, ADR-0022, ADR-0023, ADR-0025, ADR-0027, ADR-0028 and ADR-0047). Every chart is drawn by a `ChartEngine`
+ * The chart frame seam (ADR-0014 §3, amended by ADR-0019, ADR-0020, ADR-0022, ADR-0023, ADR-0025, ADR-0027, ADR-0028, ADR-0044, ADR-0047 and ADR-0051). Every chart is drawn by a `ChartEngine`
  * through this interface only: the interim Canvas 2D engine now, the Rust/WASM engine later (#68), which changes
  * only `engine/index.ts`. Specs and data are validated values, never code. Events report what the
  * engine saw; the application owns the Context and the URL (ADR-0014 §2).
@@ -13,6 +13,7 @@ export type {
   SeriesFrame,
   HeatmapFrame,
   ScalarFrame,
+  StatTile,
 } from '../data/frames';
 export type { Unit } from '../i18n/format';
 
@@ -38,6 +39,34 @@ export interface ValueRange {
 
 export type ThresholdState = 'watch' | 'degraded' | 'failing';
 
+/** A time region resolved to absolute ms (T27 §5 `RegionBand`). */
+export interface RegionBand {
+  readonly id: string;
+  readonly label: string;
+  readonly fromMs: number;
+  readonly toMs: number;
+}
+
+/** A Y axis of a line (T27 §5 `AxisSpec`; the engine reads its side and label, #69 Part 1). */
+export interface AxisSpec {
+  readonly side: 'left' | 'right';
+  readonly label?: string;
+}
+
+/** The part of a series' `LineStyle` (T27 §5) the engine reads now: its axis. */
+export interface SeriesStyle {
+  readonly axis?: 'left' | 'right' | 'hidden';
+}
+
+/** A frame's 3D view (ADR-0044, #69 Part 1): whether it can go 3D, its view and the morph's p. */
+export interface View3dState {
+  /** False on Canvas 2D: the button is disabled with "3D needs the GPU engine" (T27-012). */
+  readonly available: boolean;
+  readonly view: '2d' | '3d';
+  /** The morph's linear progress: 0 in 2D, 1 in 3D. */
+  readonly p: number;
+}
+
 /** A horizontal threshold on the value axis (T02-009: the default axis; ADR-0022). */
 export interface ThresholdLine {
   /** Data units; a non-finite value is not drawn. */
@@ -45,6 +74,32 @@ export interface ThresholdLine {
   readonly state: ThresholdState;
   /** Display text, drawn after the state glyph; plain text, never markup. */
   readonly label: string;
+}
+
+/**
+ * A stat (ADR-0022, ADR-0051; T22 §5.1). Absent keys draw as before: the value alone in the text
+ * colour, its sparkline in the series colour.
+ */
+export interface StatSpec {
+  readonly kind: 'stat';
+  readonly title: string;
+  readonly unit: Unit;
+  /** The board option (T22 §5.1): `none` draws the value alone; absent = `sparkline`. */
+  readonly graphMode?: 'sparkline' | 'none';
+  /**
+   * The tile colour (T22 §4.2): `value` a non-OK value in its state's text colour,
+   * `background` the tile in its state colour at 20 % alpha, `none` neither; a non-OK tile's
+   * glyph always shows. Absent = `value`.
+   */
+  readonly colourMode?: 'value' | 'background' | 'none';
+  /** What a tile shows (T22-004): absent or `auto` = the value alone for one tile, else value and name. */
+  readonly textMode?: 'auto' | 'value' | 'valueAndName' | 'name';
+  /** The tile grid (T22 §5.1): `auto` ⌈√n⌉ columns, `horizontal` one row, `vertical` one column. */
+  readonly orientation?: 'auto' | 'horizontal' | 'vertical';
+  /** Every sparkline's value axis (`resolveBounds` of `options.min`/`max`); absent = each its own. */
+  readonly valueRange?: ValueRange;
+  /** The baseline run's offset (T22-012), for the tile tooltip's `<b> 1 d ago`; absent = no run. */
+  readonly baselineOffset?: '1h' | '1d' | '7d' | '28d';
 }
 
 /**
@@ -242,6 +297,15 @@ export type VisSpec =
       readonly thresholds?: readonly ThresholdLine[];
       /** A gradient area under 1–4 series (ADR-0036); absent or false = none. */
       readonly area?: boolean;
+      /** T27 §5 (#69 Part 1: drawn by the engine; Canvas 2D draws today's picture): */
+      readonly thresholdDisplay?: 'lines' | 'areas' | 'linesAndAreas' | 'off';
+      readonly thresholdDirection?: 'above' | 'below';
+      /** Time regions, resolved to absolute ms by the app. */
+      readonly regions?: readonly RegionBand[];
+      /** The Y axes; a `right` one takes the series whose style names it. */
+      readonly axes?: readonly AxisSpec[];
+      /** Per series key, its style; the engine reads its axis. */
+      readonly seriesStyle?: Readonly<Record<string, SeriesStyle>>;
     }
   | {
       readonly kind: 'bars';
@@ -264,14 +328,11 @@ export type VisSpec =
       readonly unit: Unit;
       readonly countUnit: Unit;
     }
-  /** With series data, a sparkline of the first series is drawn under the value (ADR-0022). */
-  | {
-      readonly kind: 'stat';
-      readonly title: string;
-      readonly unit: Unit;
-      /** The board option (T22 §5.1): `none` draws the value alone; absent = `sparkline`. */
-      readonly graphMode?: 'sparkline' | 'none';
-    }
+  /**
+   * With series data, a sparkline of the first series is drawn under the value (ADR-0022); with
+   * `stats` data, one tile per stat tile in a grid (ADR-0051).
+   */
+  | StatSpec
   | BarchartSpec
   | BargaugeSpec
   | GeoMapSpec
@@ -600,6 +661,8 @@ export interface FrameEvents {
   geoMarks: GeoMarksEvent;
   /** A plain wheel over a time chart's plot, left to the page: the frame shows the zoom hint. */
   wheelHint: null;
+  /** The frame's 3D view (ADR-0044): on bind, and as the morph and the view change. */
+  view3d: View3dState;
 }
 
 export interface ChartEngine {
@@ -628,6 +691,11 @@ export interface ChartFrame {
   setFocusMark(id: string | null): void;
   /** One camera key of a geomap, about the focus mark if it is in view; a no-op elsewhere. */
   cameraKey(k: CameraKey): void;
+  /**
+   * The 3D view (ADR-0044, T27-012): `morph` over `motion.morph-3d`, `cut` at once (reduced
+   * motion cuts either way). A no-op where `view3d.available` is false.
+   */
+  setView(view: '2d' | '3d', motion: 'morph' | 'cut'): void;
   on<E extends keyof FrameEvents>(e: E, cb: (ev: FrameEvents[E]) => void): () => void;
   dispose(): void;
 }
