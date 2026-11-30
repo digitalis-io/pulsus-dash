@@ -34,6 +34,7 @@ export const ENGINE_SHARED_SPECS = [
   // #69 Part 1: the morph's engine and hook legs, and its Canvas 2D leg (disabled button); the
   // text fallback (probe build) and the DOM match (engine and main suites).
   'morph-3d.spec.ts',
+  'workspace-3d.spec.ts',
   'engine-text.spec.ts',
 ] as const;
 
