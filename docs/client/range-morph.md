@@ -108,6 +108,31 @@ Context's window was a follow. A board panel, the Explore result card and the Ex
 and metric cards do not show the shimmer for a follow's request while an answer is shown. A new
 range still shows it after 300 ms (VL-015).
 
+### A glide frame is a draw
+
+Each frame of a follow's motion (the glide, the value ease of a fixed range, a stat's count) is the
+chart's draw and nothing else on the main thread
+([ADR-0054](../../designs/adr/0054-refresh-glide-frames-hold-the-summary.md)):
+
+- **The summary is held.** While the motion runs (`FrameController.followMoving`, or a stat's
+  count), a frame emits no `a11y` summary. Each frame it draws is reported in `drawn` with `glide`:
+  the window (`fromMs`, `toMs`) and the value axis it shows. When the motion ends the landed
+  summary goes out once. On the engine path `ControlledFrame` holds the worker's summaries the same
+  way and emits the last one held when the glide ends.
+- **Nothing renders.** `ChartFrame` writes `glide` to its host's `data-view` and
+  `data-value-axis` attributes directly; its React state, the panel, the legend and the label boxes
+  take the landed summary. For the 350 ms of the glide they show the state before the refresh.
+- **No blit (Canvas 2D).** A motion frame draws its layer straight onto the visible canvas, then the
+  overlay. The layer cache is drawn again by the next other frame.
+- **The budget.** `bench:refresh-glide` (`e2e/perf-refresh-glide.spec.ts`, Chromium) refreshes a
+  line of 10 series of about 1 000 points on the http BFF and the PulsusDB fake (transcript
+  `refresh-follow-wide`) with a real clock: the frames that moved must be at least 80 % of the
+  display's frames over the glide's span, and no main-thread task in the span may take more than
+  8 ms. It writes `test-results/bench-refresh-glide.json`.
+
+The range morph, a gesture's preview and a crossfade outside a follow report their summaries per
+frame as before.
+
 ### How the follow works
 
 | Part | Where | Role |
@@ -194,9 +219,12 @@ the worker reads (`RANGE_REVEAL`, `EASING_SMOOTH`).
 | `charts/ChartFrame.follow.test.tsx` (`follow in place`) | A refresh that moved no window sends the same window as `follow`; nothing under reduced motion |
 | `e2e/chart-refresh.spec.ts` (`e2e:chart-refresh`) | On board b-1 with a 10 s refresh over the last 5 minutes, the line chart glides through windows between the old and the new one, never backwards and at the same width, and every animation frame shows the lines with no pending text, shimmer or state change. The stat tile glides its sparkline the same way and draws numbers between the old and the new (its head's pixels change over several frames); its threshold text and tag carry a 350 ms colour transition. Over a fixed range, the line's value axis passes through maxima between the old and the new answer (the stub's `pulsus-dash.stub.valueScale` hook doubles it) while the window stays, and the stat counts. Under reduced motion it cuts: two windows, two numbers, 0 s transitions |
 | `e2e/board-refresh-follow.spec.ts` (`e2e:board-refresh-follow`, http-mode BFF on the PulsusDB fake) | A board of four stats and two line charts over the last 15 minutes with a 10 s refresh, through the range store; the fake answers on each request's step grid (`--clip-grid`) from a function of time, after 150, 600 or 1 100 ms (`refresh-follow-*` transcripts). F1: every chart glides through windows between the old and the new one, in order, at the same width, and all start in the same animation frame. F2: a line chart under the pointer stays on the old window while the others glide, and glides when the pointer leaves. No frame of either shows a stale hatch |
+| `engine/canvas2d/Canvas2DEngine.glide.test.ts` | ADR-0054 on Canvas 2D: a glide, a fixed range's value ease and a stat's count emit no summary per frame, report each frame in `drawn.glide` and the landed summary once; a glide frame draws onto the visible canvas with no blit, and the layer cache is drawn and blitted once it lands; a range morph reports per frame |
+| `engine/controlled.glide.test.ts` | ADR-0054 on the engine path: the worker's glide summaries are held and `drawn.glide` carries them; the landed summary goes out; a range morph forwards every summary |
+| `e2e/perf-refresh-glide.spec.ts` (`bench:refresh-glide`, Chromium) | A refresh of a 10-series line of about 1 000 points per series: at least 80 % of the display's frames over the glide moved, and no main-thread task in it over 8 ms |
 
-The frame host carries `data-view` (`fromMs:toMs` of the last drawn frame's summary), which the
-e2e spec watches.
+The frame host carries `data-view` (`fromMs:toMs` of the last drawn frame: its summary's, or a
+follow's motion frame's `drawn.glide`) and `data-value-axis`, which the e2e specs watch.
 
 ## Limits
 
