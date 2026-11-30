@@ -19,6 +19,7 @@ import { fakeEngine, type FakeEngine, type FakeFrame } from '../test/fakeEngine'
 import { installResizeObserver } from '../test/fakeResizeObserver';
 import { T } from '../test/renderApp';
 import { ChartFrame } from './ChartFrame';
+import { lanesText } from './chartText';
 
 const FROM = Date.UTC(2026, 10, 19, 12);
 const TO = Date.UTC(2026, 10, 19, 13);
@@ -188,6 +189,41 @@ describe('unit:workspace-3d', () => {
     expect(tag?.textContent).toBe('3D');
     expect(tag?.getAttribute('aria-hidden')).toBe('true');
     expect(dialog.closest('[data-material="glass"]')).not.toBeNull();
+  });
+
+  it('the screen-reader summary names the lanes in 3D only', async () => {
+    const engine = fakeEngine();
+    mount(engine, new StubApi());
+    const panel = engine.frames[0];
+    if (panel === undefined) throw new Error('no frame');
+    ready(panel);
+    await userEvent.click(screen.getByRole('button', { name: '3D view' }));
+    const dialog = await screen.findByRole('dialog');
+    const ws = engine.frames[1];
+    if (ws === undefined) throw new Error('no workspace frame');
+    ready(ws);
+    const canvas = (): string =>
+      dialog.querySelector('canvas')?.getAttribute('aria-label') ?? '';
+    expect(canvas()).not.toContain('Lanes:');
+    act(() => {
+      ws.emit('view3d', { available: true, view: '3d', p: 1, style: 'waterfall' });
+    });
+    await waitFor(() => {
+      expect(canvas()).toContain('Lanes: {}.');
+    });
+  });
+
+  it('lists at most 50 lane names, then counts the rest', () => {
+    const series = Array.from({ length: 53 }, (_, i) => ({
+      key: i.toString(16).padStart(16, '0'),
+      labels: { pod: `p${String(i)}` },
+      timestamps: new Float64Array([FROM]),
+      values: new Float64Array([1]),
+    }));
+    const text = lanesText({ kind: 'series', series });
+    expect(text.startsWith('Lanes: {pod="p0"}, {pod="p1"}')).toBe(true);
+    expect(text).toContain('{pod="p49"}, and 3 more.');
+    expect(text).not.toContain('p50');
   });
 
   it('on Canvas 2D the 3D button is disabled and opens nothing', () => {

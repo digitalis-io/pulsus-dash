@@ -171,10 +171,10 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
                    m: &wgpu::ShaderModule,
                    vs: &str,
                    fs: &str,
-                     format: wgpu::TextureFormat,
-                     blend: wgpu::BlendState,
-                     depth: Option<(bool, wgpu::ColorWrites)>,
-                     core: bool| {
+                   format: wgpu::TextureFormat,
+                   blend: wgpu::BlendState,
+                   depth: Option<(bool, wgpu::ColorWrites)>,
+                   core: bool| {
         d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(label),
             layout: Some(&render_layout),
@@ -223,15 +223,14 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
             cache: None,
         })
     };
-    let make_full = |label: &str,
-                     m: &wgpu::ShaderModule,
-                     fs: &str,
-                     format: wgpu::TextureFormat,
-                     blend: wgpu::BlendState,
-                     depth: Option<(bool, wgpu::ColorWrites)>,
-                     core: bool| {
-        make_vs(label, m, "vs", fs, format, blend, depth, core)
-    };
+    let make_full =
+        |label: &str,
+         m: &wgpu::ShaderModule,
+         fs: &str,
+         format: wgpu::TextureFormat,
+         blend: wgpu::BlendState,
+         depth: Option<(bool, wgpu::ColorWrites)>,
+         core: bool| { make_vs(label, m, "vs", fs, format, blend, depth, core) };
     let make =
         |label: &str,
          m: &wgpu::ShaderModule,

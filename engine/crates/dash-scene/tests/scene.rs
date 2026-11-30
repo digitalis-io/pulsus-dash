@@ -93,7 +93,11 @@ fn the_scene_comes_in_with_the_look_and_never_at_a_front_pose() {
     assert_eq!(oblique().scene(), 1.0);
     let persp = Camera::Orbit3D(OrbitCamera::floor_pose(plot_cam(), 2.5, 0.72));
     assert_eq!(persp.scene(), 1.0);
-    assert_eq!(front_ortho().scene(), 0.0, "the front pose is the 2D picture");
+    assert_eq!(
+        front_ortho().scene(),
+        0.0,
+        "the front pose is the 2D picture"
+    );
     let to = OrbitCamera::oblique_pose(plot_cam(), 2.5, 0.72);
     for t in [0.0, 0.4, 1.0] {
         let m = Camera::Morph(MorphCamera {
@@ -210,7 +214,10 @@ fn the_floor_is_a_faint_accent_plane_with_a_cool_grid() {
     assert!(f.u[0] > 100.0 && f.u[1] == 0.0 && f.v[2] > 0.0, "{f:?}");
     let grid = colour(Theme::Dark, ColourRole::SceneGrid);
     let lines = q.iter().filter(|q| q.colour == grid).count();
-    assert!(lines >= 3, "the grid's depth lines in the scene hue: {lines}");
+    assert!(
+        lines >= 3,
+        "the grid's depth lines in the scene hue: {lines}"
+    );
     assert!(
         !q.iter()
             .any(|q| q.colour == colour(Theme::Dark, ColourRole::ChartGrid)),

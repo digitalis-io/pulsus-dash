@@ -1206,6 +1206,8 @@ export const messages = {
   'chart.valueAxis.pinned': 'Y axis fixed at {min} to {max}.',
   'chart.thresholds': 'Thresholds: {list}.',
   'chart.events': 'Events in view: {count}.',
+  'chart.lanes': 'Lanes: {names}.',
+  'chart.lanesMore': 'Lanes: {names}, and {count} more.',
   'event.kind.deploy': 'Deploy',
   'event.kind.config': 'Config change',
   'event.kind.flag': 'Feature flag',

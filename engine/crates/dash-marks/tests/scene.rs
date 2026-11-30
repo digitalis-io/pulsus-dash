@@ -31,7 +31,10 @@ fn flat(values: &[f64]) -> Arc<Chunk> {
             key_hash: s as u64,
             labels: Vec::new().into(),
         };
-        ok(b.push_series(meta, Some(&ts), &vec![*v; n as usize]), "series");
+        ok(
+            b.push_series(meta, Some(&ts), &vec![*v; n as usize]),
+            "series",
+        );
     }
     Arc::new(b.finish())
 }
@@ -174,17 +177,30 @@ fn the_backdrop_is_a_navy_gradient_with_a_vignette_and_absent_at_strength_0() {
         let surface = colour(Theme::Dark, ColourRole::Surface1).0;
         let none = draw(tier, &list(flat(&[0.2, 0.2]), cam, 0.01, Theme::Dark, 0.0));
         let clear = [surface[0], surface[1], surface[2]].map(i32::from);
-        assert_eq!(px(&none, 300, 4), clear, "{tier:?}: strength 0 is the clear");
+        assert_eq!(
+            px(&none, 300, 4),
+            clear,
+            "{tier:?}: strength 0 is the clear"
+        );
         assert_eq!(px(&none, 2, 2), clear, "{tier:?}: strength 0 is the clear");
         let img = draw(tier, &list(flat(&[0.2, 0.2]), cam, 0.01, Theme::Dark, 1.0));
         let (top, low, corner) = (px(&img, 300, 4), px(&img, 300, 395), px(&img, 2, 2));
         assert!(top[2] > top[0] + 15, "{tier:?}: a navy top: {top:?}");
         assert!(top != clear, "{tier:?}: the backdrop drawn: {top:?}");
-        assert!(sum(low) > sum(top) + 15, "{tier:?}: lighter at the floor: {top:?} {low:?}");
-        assert!(sum(corner) + 6 < sum(top), "{tier:?}: a vignette: {corner:?} {top:?}");
+        assert!(
+            sum(low) > sum(top) + 15,
+            "{tier:?}: lighter at the floor: {top:?} {low:?}"
+        );
+        assert!(
+            sum(corner) + 6 < sum(top),
+            "{tier:?}: a vignette: {corner:?} {top:?}"
+        );
         let light = draw(tier, &list(flat(&[0.2, 0.2]), cam, 0.01, Theme::Light, 1.0));
         let lt = px(&light, 300, 4);
-        assert!(lt[2] > lt[0] + 6 && lt[0] > 200, "{tier:?}: a pale cool wash: {lt:?}");
+        assert!(
+            lt[2] > lt[0] + 6 && lt[0] > 200,
+            "{tier:?}: a pale cool wash: {lt:?}"
+        );
     }
 }
 
@@ -208,7 +224,10 @@ fn each_lane_glows_in_its_hue_the_selected_lane_more_and_none_when_off() {
         let halo = |y: usize| sum(px(&on_img, x, y - 4)) - sum(px(&off_img, x, y - 4));
         let (back, selected) = (halo(rows[0]), halo(rows[1]));
         assert!(back >= 4, "{tier:?}: the back lane glows: {back}");
-        assert!(selected > back + 8, "{tier:?}: the selected glows more: {selected} {back}");
+        assert!(
+            selected > back + 8,
+            "{tier:?}: the selected glows more: {selected} {back}"
+        );
         // Off: no halo, the backdrop alone 4 px above each core.
         for y in rows {
             let d = sum(px(&off_img, x, y - 4)) - sum(px(&bg, x, y - 4));
@@ -217,7 +236,10 @@ fn each_lane_glows_in_its_hue_the_selected_lane_more_and_none_when_off() {
         // The halo keeps the lane's hue: the back lane's (cyan) adds more green than red.
         let y = cores(&off_img, &bg, x)[0] - 4;
         let (a, b) = (px(&on_img, x, y), px(&off_img, x, y));
-        assert!(a[1] - b[1] > a[0] - b[0], "{tier:?}: a cool halo: {a:?} {b:?}");
+        assert!(
+            a[1] - b[1] > a[0] - b[0],
+            "{tier:?}: a cool halo: {a:?} {b:?}"
+        );
     }
 }
 

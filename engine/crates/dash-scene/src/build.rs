@@ -507,12 +507,31 @@ pub fn build_frame(v: &Viewport) -> Built {
                 domain: ra.domain,
             });
         }
+        // The lane labels (owner decision 2026-11-30), placed for the camera's end pose.
+        let end = match v.camera {
+            Camera::Morph(m) => Camera::Orbit3D(m.to),
+            c => c,
+        };
+        let mut always: Vec<u16> = plan.lanes.first().map(|_| 0u16).into_iter().collect();
+        always.extend(crate::lane_labels::breaching(&items, spec));
+        let labels = crate::lane_labels::place(&crate::lane_labels::LabelsIn {
+            items: &items,
+            camera: &end,
+            css,
+            plot,
+            spacing: plan.spacing,
+            always: &always,
+        });
+        layer
+            .runs
+            .extend(crate::lane_labels::runs(&labels, &plot, v.theme));
         pick3d = Some(crate::hover::Pick3d {
             items,
             spacing: plan.spacing,
             front_move: (front_move.0, front_move.1, f64::from(front_move.2)),
             plot,
             view: window,
+            labels: labels.labels,
         });
         forms::push_lines_3d(
             &mut list,

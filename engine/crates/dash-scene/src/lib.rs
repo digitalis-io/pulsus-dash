@@ -7,6 +7,7 @@ pub mod camera;
 pub mod depth;
 pub mod forms;
 pub mod hover;
+pub mod lane_labels;
 pub mod layer;
 pub mod reveal;
 pub mod selection;

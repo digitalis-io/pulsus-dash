@@ -94,6 +94,7 @@ import {
   crosshairText,
   eventText,
   issueText,
+  lanesText,
   sortedRows,
   summaryLabel,
   tooltipLeft,
@@ -694,6 +695,8 @@ function ChartFrameBody({
     if (view3dMode === 'workspace') frameRef.current?.setView3dStyle?.(look3d);
   }, [view3dMode, look3d]);
   const at2d = !view3d.available || (view3d.view === '2d' && view3d.p <= 0);
+  /** The frame shows its 3D view (or is on its way): the summary names the lanes. */
+  const in3d = !at2d;
   useEffect(() => {
     if (!closing3d) return;
     if (at2d) {
@@ -801,6 +804,9 @@ function ChartFrameBody({
     const offs = [
       frame.on('view3d', (v) => {
         host.dataset['view3d'] = v.view;
+        // The look: the waterfall's camera is fixed, so no grab cursor (owner decision 2026-11-30).
+        if (v.style === undefined) delete host.dataset['view3dStyle'];
+        else host.dataset['view3dStyle'] = v.style;
         host.dataset['viewP'] = String(Math.round(v.p * 1000) / 1000);
         setView3d(v);
         latest.current.onView3d?.(v);
@@ -952,6 +958,7 @@ function ChartFrameBody({
       delete host.dataset['frameId'];
       delete host.dataset['view'];
       delete host.dataset['view3d'];
+      delete host.dataset['view3dStyle'];
       delete host.dataset['viewP'];
       setView3d(NO_3D);
       frameRef.current = null;
@@ -1152,14 +1159,14 @@ function ChartFrameBody({
   // engine emits `a11y` only when the numbers change.
   useEffect(() => {
     if (isGeo) return;
-    canvasRef.current?.setAttribute(
-      'aria-label',
-      summary === null ? spec.title : summaryLabel(spec, summary, tz),
-    );
+    const label = summary === null ? spec.title : summaryLabel(spec, summary, tz);
+    // In 3D the lanes' names too (owner decision 2026-11-30).
+    const lanes = in3d && spec.kind === 'line' ? lanesText(frameData) : '';
+    canvasRef.current?.setAttribute('aria-label', lanes === '' ? label : `${label} ${lanes}`);
     // A bar chart's bars, by name and value, for assistive technology (T22-013 subset, VIZ-068).
     if (isBar || isHist) canvasRef.current?.setAttribute('aria-describedby', barListId);
     else canvasRef.current?.removeAttribute('aria-describedby');
-  }, [spec, summary, tz, engine, isStat, isBar, isHist, isGeo, barListId]);
+  }, [spec, summary, tz, engine, isStat, isBar, isHist, isGeo, barListId, in3d, frameData]);
 
   // The readout card outside the panel, never over the plot (CSSOM, T18-004).
   useReadout(tooltipRef, hostRef, isGeo ? null : hover, summary?.plot ?? null, [

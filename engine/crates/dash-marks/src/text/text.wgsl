@@ -75,7 +75,11 @@ fn vs(
   o.uv = mix(uvr.xy, uvr.zw, k);
   // extra.z: flags; 1 when the run fades in with the planes, 2 for an axis label (the scene's tint).
   let flags = u32(extra.z + 0.5);
-  let a = select(1.0, u.fade, (flags & 1u) == 1u);
+  var a = select(1.0, u.fade, (flags & 1u) == 1u);
+  // Both: a 3D lane label, shown only with the scene (none at a front pose, T27-011).
+  if (flags == 3u) {
+    a = a * u.scene;
+  }
   let rgb = select(colour.rgb, mix(colour.rgb, u.tint.rgb, u.scene), (flags & 2u) == 2u);
   o.colour = vec4<f32>(rgb, colour.a * a);
   o.extra = vec4<f32>(extra.x, extra.y, extra.w, 0.0);

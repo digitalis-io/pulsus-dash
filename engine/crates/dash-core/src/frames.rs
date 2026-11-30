@@ -1250,6 +1250,21 @@ impl Frames {
             if !quads.is_empty() {
                 list.items.push(dash_marks::MarkItem::Planes { quads });
             }
+            // The hovered lane's label when it has none (owner decision 2026-11-30).
+            let label = p
+                .three_d
+                .as_ref()
+                .zip(h.lane.as_deref())
+                .and_then(|(p3, k)| {
+                    let key = u64::from_str_radix(k, 16).ok()?;
+                    dash_scene::lane_labels::hover_label(p3, key, f.theme)
+                });
+            if let Some(run) = label {
+                list.items.push(dash_marks::MarkItem::Text {
+                    runs: vec![run],
+                    shapes: Vec::new(),
+                });
+            }
         }
         Some((list, changed, hover))
     }

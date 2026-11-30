@@ -57,6 +57,8 @@ pub struct Pick3d {
     pub front_move: (u32, u32, f64),
     pub plot: PlotRect,
     pub view: Range64,
+    /// The lane labels drawn (owner decision 2026-11-30): pick targets as the lanes are.
+    pub labels: Vec<crate::lane_labels::LaneLabel>,
 }
 
 /// How near a lane's line a click must be, CSS px.
@@ -110,6 +112,25 @@ pub fn pick_item_3d(
     let span = p3.view.hi - p3.view.lo;
     if !(span > 0.0 && plot.width > 0.0 && plot.height > 0.0) {
         return None;
+    }
+    // A lane's label is its lane (owner decision 2026-11-30): its last sample.
+    if let Some((key, _)) = crate::lane_labels::pick_label(p3, camera, css, x, y) {
+        let last = p3.items.iter().find_map(|it| {
+            let si =
+                (0..it.shown.min(it.lanes.len())).find(|s| it.chunk.series[*s].key_hash == key)?;
+            let vs = it.chunk.series_values(si);
+            (0..vs.len())
+                .rev()
+                .find(|k| vs[*k].is_finite() && it.chunk.t_ms(si, *k).is_finite())
+                .map(|k| (it.chunk.t_ms(si, k), vs[k]))
+        });
+        if let Some((t_ms, value)) = last {
+            return Some(HoverItem::Point {
+                key: format!("{key:016x}"),
+                t_ms,
+                value,
+            });
+        }
     }
     let vp = camera.view_proj_in(css, plot);
     // CSS px and the presented depth (clip z / w: smaller is nearer, as the depth test keeps).
