@@ -198,6 +198,16 @@ band). State colours are never used for series (VL-003). They reach the marks on
 `StateEncoding` (`src/theme/stateEncoding.ts`, T02-004): each state has `colour` (its token per
 theme), and `themeColours(t).state[s]` is `StateEncoding[s].colour[t]`, used only by the threshold
 lines and labels. The marks take the state glyphs from `StateEncoding[s].glyph` as well.
+Chart code reads these through `StateColours` (`src/theme/stateColours.ts`), the CSS-free half of
+`StateEncoding` with the same `glyph`, `label`, `colour` and `textColour`; `StateEncoding` adds only
+the DOM `className`. Code a worker imports must use `StateColours`: a CSS module's dev hot update
+needs `document`, which a worker does not have.
+
+No worker entry (`src/**/*.worker.ts`) may reach CSS, a `.tsx` component, React, or a module using
+`document`, `window.`, `localStorage`, `sessionStorage` or `matchMedia` through its static value
+imports. `src/workerImports.test.ts` walks each worker's import graph and fails with the offending
+`module <- importer` chain. Constants a worker needs from DOM-side modules move to a leaf module,
+as `MAX_SERIES` did to `src/engine/canvas2d/limits.ts`.
 
 A series' colour depends only on its own labels and key, never on the chart, the order or the other
 series:

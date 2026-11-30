@@ -55,8 +55,8 @@ function forbiddenImports(entry: string): string[] {
   const seen = new Map<string, string>();
   const stack: Array<[string, string]> = [[entry, '']];
   const bad: string[] = [];
-  while (stack.length > 0) {
-    const [file, from] = stack.pop()!;
+  for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
+    const [file, from] = next;
     if (seen.has(file)) continue;
     seen.set(file, from);
     const rel = (p: string): string => (p.startsWith('/') ? relative(SRC, p) : p);
@@ -72,7 +72,10 @@ function forbiddenImports(entry: string): string[] {
     if (file.endsWith('.tsx')) bad.push(`${rel(file)} (component) <- ${rel(from)}`);
     const src = readFileSync(file, 'utf8');
     if (DOM_GLOBAL.test(code(src))) bad.push(`${rel(file)} (DOM global) <- ${rel(from)}`);
-    for (const m of src.matchAll(IMPORT)) stack.push([resolveSpec(file, m[1]!), file]);
+    for (const m of src.matchAll(IMPORT)) {
+      const spec = m[1];
+      if (spec !== undefined) stack.push([resolveSpec(file, spec), file]);
+    }
   }
   return bad;
 }
@@ -86,7 +89,10 @@ describe('worker import graphs', () => {
     expect(names).toContain('vis/table/table.worker.ts');
   });
 
-  it.each(WORKERS.map((w) => [relative(SRC, w), w]))('%s imports no CSS and no DOM-only module', (_, entry) => {
-    expect(forbiddenImports(entry)).toEqual([]);
-  });
+  it.each(WORKERS.map((w) => [relative(SRC, w), w]))(
+    '%s imports no CSS and no DOM-only module',
+    (_, entry) => {
+      expect(forbiddenImports(entry)).toEqual([]);
+    },
+  );
 });

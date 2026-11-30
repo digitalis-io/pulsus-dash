@@ -73,14 +73,15 @@ import type { StatShown } from './statMotion';
 import { drawThresholds, thresholdsOf, withThresholds } from './thresholdMark';
 import { timeTicks } from './timeTicks';
 import { tickY, valueTicks } from './valueTicks';
+import { MAX_SERIES } from './limits';
 
 /** Canvas fonts (plan #58 Appendix A §A.3), defined in `layout.ts`. */
 export { AXIS_FONT, STAT_FONT };
 /** The threshold domain and label layout (ADR-0022), defined in `thresholdMark.ts`. */
 export { layoutThresholdLabels, withThresholds } from './thresholdMark';
 
-/** The most series a frame draws (ADR-0014 §4). */
-export const MAX_SERIES = 500;
+/** The most series a frame draws (ADR-0014 §4), defined in `limits.ts`. */
+export { MAX_SERIES };
 
 /** The smallest stat frame that draws a sparkline (ADR-0022), defined in `layout.ts`. */
 export { SPARK_MIN_H };

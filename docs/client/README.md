@@ -245,8 +245,9 @@ announced and a read-only "Share link" field with the URL appears, focused and s
 
 The theme preference (`dark`, `light`, `system`) is kept in `localStorage['pulsus-dash.theme']`
 (dark when missing or invalid) and applied as `html[data-theme]`; `system` follows
-`prefers-color-scheme`. `src/theme/stateEncoding.ts` is the only TypeScript path to the state
-colours: each state has a class, a glyph (ok ●, watch ◐, degraded ◉, failing ■, unknown ○) and a
+`prefers-color-scheme`. `src/theme/stateEncoding.ts` (with its CSS-free half
+`src/theme/stateColours.ts`, which chart and worker code import) is the only TypeScript path to the
+state colours: each state has a class, a glyph (ok ●, watch ◐, degraded ◉, failing ■, unknown ○) and a
 label, so state is never shown by colour alone. No page uses it yet.
 
 The chrome's look (the colour and scale tokens, elevation, the materials and their fallbacks, the
@@ -286,7 +287,7 @@ those props.
 | `colour-literal`        | hex colours, colour functions (`rgb()`, `hsl()`, `oklch()`, `color-mix()` …), CSS named colours                                                         | `transparent`, `currentcolor`, `inherit`, `initial`, `unset`          |
 | `size-literal`          | non-zero `px`, `rem`, `em`, `pt`, `pc`, `in`, `cm`, `mm`, `q`, `ch`, `ex` (CSS, and TypeScript under `src/{app,shell,kit,pages,theme}/`)                | `0`; `%`, `fr`, viewport units; unitless numbers; media-query lengths |
 | `duration-literal`      | non-zero `ms` and `s` (same scope)                                                                                                                      | `0s`, `0ms`                                                           |
-| `state-token`           | `--ok`, `--watch`, `--degraded`, `--failing`, `--unknown` as `var()` arguments or values; `colour.<theme>.<state>` and any computed `colour.<theme>[…]` | only in `src/theme/stateEncoding.module.css` and `stateEncoding.ts`   |
+| `state-token`           | `--ok`, `--watch`, `--degraded`, `--failing`, `--unknown` as `var()` arguments or values; `colour.<theme>.<state>` and any computed `colour.<theme>[…]` | only in `src/theme/stateEncoding.module.css`, `stateEncoding.ts` and `stateColours.ts` |
 | `computed-token-name`   | a template literal building a custom property name (`` `--${x}` ``)                                                                                     | —                                                                     |
 | `suppressed-token-rule` | a comment that disables a `tokens/` rule                                                                                                                | — (there are no inline exceptions)                                    |
 
