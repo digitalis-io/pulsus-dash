@@ -34,7 +34,7 @@ requirement's milestone is the earliest milestone in which it MUST be met.
 | **M-UI8** | AI observability, phase 2 | Privacy-safe capture with the content vault and prompt registry, evaluation with version regression, GenAI-aware RCA and NL query, inference-server and GPU correlation ([17a](17a-ai-observability-quality-and-intelligence.md), [T32](../technical/T32-ai-observability-content-evaluation-and-rca.md)) | Quality and cause, not only cost and speed |
 | **M-UI9** | AI observability, phase 3 and continuous | RAG and safety, the 2D↔3D GPU views (each as its data lands), AIOps, agent sessions, GenAI MCP tools | The visual signature and depth no mainstream tool has |
 
-M-UI7 to M-UI9 are an AI observability track, ordered among themselves and design only until the
+M-UI7 to M-UI9 are an AI observability track (epic #497), ordered among themselves and design only until the
 owner schedules them (2026-11-30: metrics charts are the current priority). They depend on traces
 (M-UI2), the RCA pipeline (M-UI4) and, for content capture, the authorisation and secrets designs
 (#385, #391, #393).

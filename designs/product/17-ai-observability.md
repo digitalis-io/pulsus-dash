@@ -413,11 +413,11 @@ from the Alert Lens to the serving instance, and every page shows the incident w
 Phases follow the build order of the competitive analysis. Milestones M-UI7 to M-UI9 are the AI
 observability track ([12](12-roadmap.md)); they are design only until the owner schedules them.
 
-| Phase | Ranks | Capabilities | Milestone |
-|---|---|---|---|
-| 1 | 1–4 | Standards ingest and conformance, latency anatomy, cost governance, agent runs, overview | M-UI7 |
-| 2 | 5–8 | Privacy-safe capture and prompt registry, evaluation and regression, GenAI-aware RCA and NL query, GPU and inference-server correlation; model advice (AIO-025) | M-UI8 |
-| 3 and continuous | 9–14 | RAG, safety, the 2D↔3D GPU views (each as its data lands), AIOps, agent sessions, MCP tools | M-UI9 |
+| Phase | Ranks | Capabilities | Milestone | Issues (epic #497) |
+|---|---|---|---|---|
+| 1 | 1–4 | Standards ingest and conformance, latency anatomy, cost governance, agent runs, overview | M-UI7 | #498–#504 |
+| 2 | 5–8 | Privacy-safe capture and prompt registry, evaluation and regression, GenAI-aware RCA and NL query, GPU and inference-server correlation; model advice (AIO-025) | M-UI8 | #505–#510 |
+| 3 and continuous | 9–14 | RAG, safety, the 2D↔3D GPU views (each as its data lands), AIOps, agent sessions, MCP tools | M-UI9 | #511–#518 |
 
 ## 8. Requirements summary
 
