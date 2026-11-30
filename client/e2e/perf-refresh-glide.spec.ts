@@ -173,6 +173,13 @@ test.describe('bench:refresh-glide', () => {
     };
     mkdirSync('test-results', { recursive: true });
     writeFileSync('test-results/bench-refresh-glide.json', `${JSON.stringify(result, null, 2)}\n`);
+    // The glide's span of the trace, for a look at a slow task (Chrome's trace viewer).
+    writeFileSync(
+      'test-results/bench-refresh-glide-trace.json',
+      JSON.stringify({
+        traceEvents: events.filter((e) => e.ts >= a - 50_000 && e.ts <= z + 50_000),
+      }),
+    );
     info.annotations.push({
       type: 'bench:refresh-glide',
       description: `${String(moved)} of ${String(display)} display frames moved, longest task ${longest.toFixed(1)} ms`,
