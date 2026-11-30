@@ -28,11 +28,14 @@ test-hooks = ["dash-gpu/test-hooks"]
 probe = ["dep:pulsus-synth"]
 
 [dependencies]
+dash-axes.workspace = true
+glam.workspace = true
 dash-gpu.workspace = true
 dash-marks.workspace = true
 dash-protocol.workspace = true
 dash-scales.workspace = true
 dash-scene.workspace = true
+dash-text.workspace = true
 dash-tokens.workspace = true
 dash-wire.workspace = true
 pulsus-synth = { workspace = true, optional = true }
@@ -60,5 +63,4 @@ wgpu.workspace = true
 
 
 [dev-dependencies]
-dash-axes.workspace = true
 pulsus-synth.workspace = true

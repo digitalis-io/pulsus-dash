@@ -52,7 +52,7 @@ export default defineConfig({
   testDir: 'e2e',
   // config/engineSpecs.ts (plan #263): the engine-only specs and the shared ones.
   testMatch: [...ENGINE_ONLY_SPECS, ...ENGINE_SHARED_SPECS],
-  grep: /mode-matrix|line presence|engine-line|engine-recovery|csp-violations \(engine\)|e2e:shim-fuzz|bench:shim-input-cost|e2e:engine-camera|e2e:engine-hover|e2e:engine-layer|e2e:engine-selection|selection-sources \(engine\)|e2e:engine-dsf/,
+  grep: /mode-matrix|line presence|engine-line|engine-recovery|csp-violations \(engine\)|e2e:shim-fuzz|bench:shim-input-cost|e2e:engine-camera|e2e:engine-hover|e2e:engine-layer|e2e:engine-selection|selection-sources \(engine\)|e2e:engine-dsf|e2e:morph-3d|e2e:engine-kind-swap|e2e:engine-labels|e2e:text-fallback|e2e:text-dom-match|e2e:no-dom-vis/,
   retries: 0,
   workers: 2,
   reporter: [['list'], ['./e2e/engineLegsReporter.ts']],
@@ -67,7 +67,7 @@ export default defineConfig({
     // Gated: WebGL2 through ANGLE on the lavapipe Vulkan ICD (T05-004's Mesa pin).
     {
       name: 'lavapipe',
-      testIgnore: 'engine-shim-fuzz.spec.ts',
+      testIgnore: ['engine-shim-fuzz.spec.ts', 'no-dom-vis.spec.ts'],
       use: {
         ...devices['Desktop Chrome'],
         viewport,
@@ -79,7 +79,7 @@ export default defineConfig({
     // functionally, its goldens report-only.
     {
       name: 'swiftshader',
-      testIgnore: 'engine-shim-fuzz.spec.ts',
+      testIgnore: ['engine-shim-fuzz.spec.ts', 'no-dom-vis.spec.ts'],
       use: {
         ...devices['Desktop Chrome'],
         viewport,
@@ -114,7 +114,15 @@ export default defineConfig({
     // gated tier.
     {
       name: 'probe',
-      testMatch: ['engine-shim-fuzz.spec.ts', 'engine-hover.spec.ts', 'engine-selection.spec.ts'],
+      testMatch: [
+        'engine-shim-fuzz.spec.ts',
+        'engine-hover.spec.ts',
+        'engine-selection.spec.ts',
+        // #69 Part 1: the test build's hooks (`__dashTest`).
+        'morph-3d.spec.ts',
+        'engine-text.spec.ts',
+        'no-dom-vis.spec.ts',
+      ],
       use: {
         ...devices['Desktop Chrome'],
         viewport,
@@ -128,8 +136,12 @@ export default defineConfig({
       ? [
           {
             name: 'bench',
-            testMatch: ['bench-frame-gallery.spec.ts', 'bench-frame-line-1e8.spec.ts'],
-            grep: /bench:frame-gallery|bench:frame-line-1e8/,
+            testMatch: [
+              'bench-frame-gallery.spec.ts',
+              'bench-frame-line-1e8.spec.ts',
+              'bench-morph-3d.spec.ts',
+            ],
+            grep: /bench:frame-gallery|bench:frame-line-1e8|bench:morph-3d/,
             workers: 1,
             use: {
               ...devices['Desktop Chrome'],

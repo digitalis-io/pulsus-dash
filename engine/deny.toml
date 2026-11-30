@@ -11,6 +11,7 @@ exceptions = [
   { crate = "unicode-ident@1.0.27", allow = ["Unicode-3.0"] },  # naga, proc-macro2: Unicode data tables
   { crate = "foldhash@0.2.0", allow = ["Zlib"] },               # hashbrown <- gpu-allocator (native Vulkan only)
   { crate = "slotmap@1.1.1", allow = ["Zlib"] },                # glow <- wgpu-hal (WebGL2 backend)
+  { crate = "unicode-properties@0.1.5", allow = ["Unicode-3.0"] }, # rustybuzz (#69): Unicode data tables
 ]
 
 [licenses.private]
@@ -18,6 +19,13 @@ ignore = true                       # workspace crates: AGPL-3.0-only, publish =
 
 [advisories]
 yanked = "deny"
+# Unmaintained notices with no safe upgrade (#69 Part 1, text shaping): reviewed again on any
+# version change of the text stack; the follow-up is a maintained shaper (harfrust, skrifa).
+ignore = [
+  { id = "RUSTSEC-2026-0206", reason = "rustybuzz 0.20.1 (dash-text shaping): unmaintained, no safe upgrade" },
+  { id = "RUSTSEC-2026-0192", reason = "ttf-parser 0.25.1 <- rustybuzz, fdsm: unmaintained, no safe upgrade" },
+  { id = "RUSTSEC-2024-0436", reason = "paste 1.0.15, a build-time proc macro <- safer-bytes <- woff2-patched" },
+]
 
 [bans]
 multiple-versions = "warn"          # today: hashbrown, miniz_oxide, syn (wgpu tree)

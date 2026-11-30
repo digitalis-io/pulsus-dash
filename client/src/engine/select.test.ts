@@ -18,6 +18,8 @@ const T2 = { kind: 'wasm', forceT2: true, mode: 'mt' } as const;
 /** Plan #68 C2d2 §3.3: the single-thread engine. */
 const ST = { kind: 'wasm', forceT2: false, mode: 'st' } as const;
 const C2D = { kind: 'canvas2d' } as const;
+/** #69 Part 1: the single-thread engine on WebGL2 (the no-dom-vis ST T2 leg). */
+const ST_T2 = { kind: 'wasm', forceT2: true, mode: 'st' } as const;
 
 describe('chooseEngine (ADR-0031, T03-025)', () => {
   it.each<[string, Partial<Probe>, ReturnType<typeof chooseEngine>]>([
@@ -48,6 +50,8 @@ describe('chooseEngine (ADR-0031, T03-025)', () => {
     ['U22 not isolated, no GPU API', { isolated: false, webgpu: false, webgl2: false }, C2D],
     ['U23 ?mode=st&engine=canvas2d', { search: '?mode=st&engine=canvas2d' }, C2D],
     ['U24 ?mode=st, failed this session', { search: '?mode=st', failedThisSession: true }, C2D],
+    ['U25 ?mode=st-t2', { search: '?mode=st-t2' }, ST_T2],
+    ['U26 ?mode=st-t2&engine=canvas2d', { search: '?mode=st-t2&engine=canvas2d' }, C2D],
   ])('%s', (_name, p, want) => {
     expect(chooseEngine({ ...ALL, ...p })).toEqual(want);
   });
@@ -57,6 +61,7 @@ describe('stReason (plan #68 C2d2 §3.3)', () => {
   it.each<[string, Partial<Probe>, ReturnType<typeof stReason>]>([
     ['?mode=st, not isolated: forced first', { search: '?mode=st', isolated: false }, 'forced'],
     ['?mode=st, isolated', { search: '?mode=st' }, 'forced'],
+    ['?mode=st-t2', { search: '?mode=st-t2' }, 'forced'],
     ['not isolated', { isolated: false }, 'isolation'],
     ['not isolated, no waitAsync', { isolated: false, waitAsync: false }, 'isolation'],
     ['isolated without waitAsync', { waitAsync: false }, 'waitAsync'],

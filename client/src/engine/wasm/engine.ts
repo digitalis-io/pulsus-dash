@@ -37,6 +37,7 @@ import {
 } from './boot';
 import { WasmFrame, type Port } from './frame';
 import { fetchEngineWasm } from './integrity';
+import { loadFallbackFace, loadText, type TextResources } from './atlas';
 import {
   CB_BYTES,
   OFF_INPUT_BAD,
@@ -60,6 +61,12 @@ export interface EngineOptions {
   readonly mode?: 'mt' | 'st';
   /** Tests: the module, worker factories and the boot timeout. */
   readonly compile?: (mode: 'mt' | 'st') => Promise<WebAssembly.Module>;
+  /**
+   * #69 Part 1 §4.1: the text resources (atlases, UI faces) and the lazy fallback faces; defaults
+   * to the verified assets in a real build, none in tests that pass `compile`.
+   */
+  readonly text?: () => Promise<TextResources | null>;
+  readonly fallbackFace?: (file: string) => Promise<Uint8Array>;
   readonly spawnRender?: () => WorkerLike;
   readonly spawnPool?: () => WorkerLike;
   readonly timeoutMs?: number;
@@ -141,6 +148,10 @@ export interface Backend {
   registerChunk(series: readonly SeriesFrame[], ref: ChunkRef): void;
   /** A decoded chunk no array will hold: `chunk-release` now (review r1 #2). */
   releaseChunk(ref: ChunkRef): void;
+  /** The test build's hooks (#69 Part 1 §5): a request to the worker and its JSON reply. */
+  hook(msg: (req: number) => MainToRender): Promise<string>;
+  /** The engine frame of a ChartFrame's `FrameInit.id`, for the test build's hooks. */
+  frameOf(frameId: string): WasmFrame | null;
 }
 
 /** A decoded range as the worker posts it (the API layer's `DecodedRange`). */
@@ -249,6 +260,12 @@ class EngineHost implements Backend {
   private readonly sessions = new Map<number, Session>();
   /** The probe: `chunks()` calls waiting for the worker's table stats. */
   private readonly statWaits: ((json: string) => void)[] = [];
+  /** #69 Part 1: the text resources each worker gets at its start; the faces asked for. */
+  text: TextResources | null = null;
+  private readonly faces = new Map<string, Promise<Uint8Array | null>>();
+  /** The test build's hooks waiting for their reply, by request. */
+  private readonly hookWaits = new Map<number, (json: string) => void>();
+  private nextHook = 1;
   private readonly port: Port = {
     postMessage: (msg, transfer = []) => {
       if (this.state === 'ready' && this.render !== null)
@@ -292,6 +309,14 @@ class EngineHost implements Backend {
       ...(this.o.probe?.ringStart === undefined ? {} : { ringStart: this.o.probe.ringStart }),
       onProbeInput: (json) => {
         this.probeWaits.shift()?.(json);
+      },
+      onFaceNeed: (files) => {
+        for (const f of files) this.face(f);
+      },
+      onProbeReply: (req, json) => {
+        const w = this.hookWaits.get(req);
+        this.hookWaits.delete(req);
+        w?.(json);
       },
       onProbeSynth: (m) => {
         const i = this.synthWaits.findIndex((w) => w.id === m.id);
@@ -479,8 +504,78 @@ class EngineHost implements Backend {
       });
     }
     if (probe !== undefined && worker !== undefined) probe.onHost(this.probeHost(ring, worker, s));
+    // #69 Part 1 §4.1: the atlases and the UI faces, before any frame (copies: a restart sends
+    // them again).
+    if (worker !== undefined && this.text !== null) {
+      for (const a of this.text.atlases) {
+        worker.postMessage({
+          t: 'atlas',
+          json: a.json,
+          pages: [...a.pages],
+        } satisfies MainToRender);
+      }
+      for (const f of this.text.faces) {
+        worker.postMessage({ t: 'face', file: f.file, bytes: f.bytes } satisfies MainToRender);
+      }
+    }
+    // The fallback faces this page loaded already (a restart).
+    for (const [file, p] of this.faces) {
+      void p.then((bytes) => {
+        if (bytes !== null && this.render?.worker === worker) {
+          worker?.postMessage({ t: 'face', file, bytes } satisfies MainToRender);
+        }
+      });
+    }
     for (const [msg, transfer] of this.queue.splice(0))
       this.render?.worker.postMessage(msg, transfer);
+  }
+
+  /**
+   * A fallback face the worker's text asked for (plan §4.1): fetched once per page, verified like
+   * every asset; a face that does not load is reported failed (its clusters draw last-resort
+   * boxes) with a console warning.
+   */
+  private face(file: string): void {
+    let p = this.faces.get(file);
+    if (p === undefined) {
+      const load = this.o.fallbackFace ?? loadFallbackFace;
+      p = load(file).then(
+        (b) => b,
+        (e: unknown) => {
+          console.warn(
+            `pulsus engine: fallback face ${file}: ${e instanceof Error ? e.message : String(e)}`,
+          );
+          return null;
+        },
+      );
+      this.faces.set(file, p);
+    }
+    const worker = this.render?.worker;
+    void p.then((bytes) => {
+      if (this.render?.worker !== worker || worker === undefined) return;
+      worker.postMessage(
+        (bytes === null
+          ? { t: 'face-failed', file }
+          : { t: 'face', file, bytes }) satisfies MainToRender,
+      );
+    });
+  }
+
+  /** The test build's hooks (#69 Part 1 §5): one request to the worker, its JSON reply. */
+  hook(msg: (req: number) => MainToRender): Promise<string> {
+    const worker = this.render?.worker;
+    if (worker === undefined || this.state !== 'ready') return Promise.resolve('null');
+    const req = this.nextHook++;
+    return new Promise((resolve) => {
+      this.hookWaits.set(req, resolve);
+      worker.postMessage(msg(req));
+    });
+  }
+
+  /** The engine frame of a ChartFrame (its `FrameInit.id`), for the test build's hooks. */
+  frameOf(frameId: string): WasmFrame | null {
+    for (const e of this.frames.values()) if (e.frame.frameId === frameId) return e.frame;
+    return null;
   }
 
   /** What the probe reads of this engine (fault builds only). */
@@ -658,8 +753,15 @@ class EngineHost implements Backend {
 }
 
 export async function loadBackend(o: EngineOptions): Promise<Backend> {
-  const module = await (o.compile ?? compileEngine)(o.mode ?? 'mt');
+  // #69 Part 1 §4.1: the text resources load beside the module; a stale atlas or a file that does
+  // not load keeps the page on Canvas 2D.
+  const text = o.text ?? (o.compile === undefined ? loadText : () => Promise.resolve(null));
+  const [module, resources] = await Promise.all([
+    (o.compile ?? compileEngine)(o.mode ?? 'mt'),
+    text(),
+  ]);
   const host = new EngineHost(o, module);
+  host.text = resources;
   await host.boot();
   return host;
 }

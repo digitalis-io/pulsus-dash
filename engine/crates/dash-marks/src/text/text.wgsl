@@ -1,0 +1,112 @@
+// M8 text (#69 Part 1, plan §4.1, §3.6): one quad per glyph (or box, or chip). In 2D a quad is in
+// CSS px; in 3D a label lies on the plane through its anchor while the morph runs and turns into a
+// billboard at p = 1 (T27-012); the right axis's ticks stay on the right wall. Glyphs are MSDF:
+// the median of the three channels against ½, scaled by the field's range in screen px.
+
+struct U {
+  view_proj: mat4x4<f32>,
+  device_px: vec2<f32>,
+  dpr: f32,
+  lane_dz: f32,
+  plot_h: f32,
+  fade: f32,
+  billboards: f32,
+  range_tex: f32,
+  // How far the view has left the front pose (0 at the front): the right wall's labels turn into it.
+  wall: f32,
+  pad0: f32,
+  pad1: f32,
+  pad2: f32,
+};
+
+@group(0) @binding(0) var<uniform> u: U;
+@group(0) @binding(1) var pages: texture_2d_array<f32>;
+@group(0) @binding(2) var samp: sampler;
+
+struct Out {
+  @builtin(position) pos: vec4<f32>,
+  @location(0) uv: vec2<f32>,
+  @location(1) @interpolate(flat) colour: vec4<f32>,
+  // x: layer, y: kind (0 glyph, 1 box outline, 2 rounded rect), z: radius, w: 0.
+  @location(2) @interpolate(flat) extra: vec4<f32>,
+  // The fragment in the quad, CSS px, and the quad's size.
+  @location(3) local: vec2<f32>,
+  @location(4) @interpolate(flat) size: vec2<f32>,
+};
+
+@vertex
+fn vs(
+  @builtin(vertex_index) vi: u32,
+  @location(0) anchor: vec4<f32>,
+  @location(1) quad: vec4<f32>,
+  @location(2) uvr: vec4<f32>,
+  @location(3) colour: vec4<f32>,
+  @location(4) extra: vec4<f32>,
+) -> Out {
+  var corner = array<vec2<f32>, 6>(vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0), vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0));
+  let k = corner[vi % 6u];
+  let off = mix(quad.xy, quad.zw, k);
+  let z = anchor.z * u.lane_dz;
+  // anchor.w: 0 plane, 1 billboard, 2 wall.
+  var mode = anchor.w;
+  if (mode < 0.5 && u.billboards > 0.5) {
+    mode = 1.0;
+  }
+  // The right wall's labels are anchored on the wall (their lane's z) and read as the plot plane's
+  // do: on the plane while the morph runs, billboards at p = 1.
+  if (mode > 1.5) {
+    mode = select(0.0, 1.0, u.billboards > 0.5);
+  }
+  var o: Out;
+  if (mode > 0.5) {
+    let c = u.view_proj * vec4<f32>(anchor.x, anchor.y, z, 1.0);
+    if (c.w <= 1e-6) {
+      o.pos = vec4<f32>(-2.0, -2.0, 0.0, 1.0);
+    } else {
+      let css = u.device_px / max(u.dpr, 1e-6);
+      let ndc = c.xy / c.w + vec2<f32>(2.0 * off.x / css.x, -2.0 * off.y / css.y);
+      o.pos = vec4<f32>(ndc, 0.0, 1.0);
+    }
+  } else {
+    o.pos = u.view_proj * vec4<f32>(anchor.x + off.x, anchor.y + off.y, z, 1.0);
+  }
+  o.uv = mix(uvr.xy, uvr.zw, k);
+  // extra.z: 1 when the run fades in with the planes.
+  let a = select(1.0, u.fade, extra.z > 0.5);
+  o.colour = vec4<f32>(colour.rgb, colour.a * a);
+  o.extra = vec4<f32>(extra.x, extra.y, extra.w, 0.0);
+  o.local = (quad.zw - quad.xy) * k;
+  o.size = quad.zw - quad.xy;
+  return o;
+}
+
+fn median(r: f32, g: f32, b: f32) -> f32 {
+  return max(min(r, g), min(max(r, g), b));
+}
+
+@fragment
+fn fs(i: Out) -> @location(0) vec4<f32> {
+  // Derivatives and the sample in uniform control flow.
+  let fw = fwidth(i.uv);
+  let s = textureSampleLevel(pages, samp, i.uv, i32(i.extra.x + 0.5), 0.0);
+  var cov: f32;
+  if (i.extra.y < 0.5) {
+    let range = max(0.5 * (u.range_tex / max(fw.x, 1e-9) + u.range_tex / max(fw.y, 1e-9)), 1.0);
+    cov = clamp(range * (median(s.r, s.g, s.b) - 0.5) + 0.5, 0.0, 1.0);
+  } else if (i.extra.y < 1.5) {
+    // The last-resort box: a one device px outline inside the quad.
+    let px = 1.0 / max(u.dpr, 1e-6);
+    let m = min(min(i.local.x, i.size.x - i.local.x), min(i.local.y, i.size.y - i.local.y));
+    cov = clamp(1.0 - abs(m - 0.5 * px) / px, 0.0, 1.0);
+  } else {
+    // A chip: a rounded rect of radius extra.z, anti-aliased over one device px.
+    let r = min(i.extra.z, 0.5 * min(i.size.x, i.size.y));
+    let q = abs(i.local - 0.5 * i.size) - (0.5 * i.size - vec2<f32>(r));
+    let d = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - r;
+    cov = clamp(0.5 - d * u.dpr, 0.0, 1.0);
+  }
+  if (cov <= 0.0) {
+    discard;
+  }
+  return vec4<f32>(i.colour.rgb, i.colour.a * cov);
+}

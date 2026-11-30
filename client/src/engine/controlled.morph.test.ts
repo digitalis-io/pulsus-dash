@@ -18,6 +18,12 @@ const STAGE: StageModel = {
 };
 
 class Inner implements EngineFrame {
+  setView3d(): void {
+    // The 3D view is the view controller's (#69 Part 1).
+  }
+  setZone(): void {
+    // UTC frames: no zone table (#69 Part 1).
+  }
   readonly cameras: CameraState[] = [];
   readonly data: [FrameData, boolean | undefined][] = [];
   setSpec(): void {}

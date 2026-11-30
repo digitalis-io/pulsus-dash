@@ -125,6 +125,12 @@ struct Engine {
     /// Plan #68 D2: the DSF decodes and the chunk table (MT).
     #[cfg(feature = "mt")]
     decode: crate::decode::DecodeService,
+    /// #69 Part 1: the fonts and glyph texture every renderer of the device shares.
+    text: dash_marks::text::TextHandle,
+    /// Devices created by this worker (the test build's `probe-device`).
+    devices: u32,
+    /// Comparison layers being sent (`frame_comparison_*`).
+    comparing: BTreeMap<u32, Vec<dash_scene::Comparison>>,
 }
 
 thread_local! {
@@ -213,6 +219,9 @@ pub async fn engine_start(force_t2: bool, caps_bits: u32, epoch: u32) -> BootSta
                     epoch,
                     #[cfg(feature = "mt")]
                     decode: crate::decode::DecodeService::new(epoch),
+                    text: Rc::new(RefCell::new(dash_marks::text::SharedText::default())),
+                    devices: 1,
+                    comparing: BTreeMap::new(),
                 });
             });
             cb.set_status(status);
@@ -265,6 +274,168 @@ pub fn frame_set_events(id: u32, at_ms: Vec<f64>) {
     });
 }
 
+/// #69 Part 1: the events' detail (ADR-0023 labels, T27 I-5 ranged events), in call order: ids,
+/// start and end (NaN: a point), the kind's glyph (0: none) and title. A layer input.
+#[wasm_bindgen]
+pub fn frame_set_marks(
+    id: u32,
+    ids: Vec<String>,
+    at_ms: Vec<f64>,
+    end_ms: Vec<f64>,
+    glyphs: Vec<u32>,
+    titles: Vec<String>,
+) {
+    let marks: Vec<dash_scene::EventMark> = ids
+        .into_iter()
+        .zip(titles)
+        .enumerate()
+        .map(|(k, (id, title))| dash_scene::EventMark {
+            id,
+            at_ms: at_ms.get(k).copied().unwrap_or(f64::NAN),
+            end_ms: end_ms.get(k).copied().filter(|e| e.is_finite()),
+            glyph: glyphs
+                .get(k)
+                .copied()
+                .filter(|g| *g != 0)
+                .and_then(char::from_u32),
+            title: dash_text::sanitise(&title),
+        })
+        .collect();
+    with(|e| {
+        e.dirty.insert(id);
+        e.frames.set_marks(id, marks);
+    });
+}
+
+/// #69 Part 1 (§4.1): the time zone's offsets, `[start, offset, start, offset, …]` ms (`zones.ts`,
+/// at most 64 pairs): a layer input.
+#[wasm_bindgen]
+pub fn frame_set_zone(id: u32, pairs: Vec<f64>) {
+    let t: Vec<(f64, f64)> = pairs
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .take(64)
+        .filter(|p| p[0].is_finite() && p[1].is_finite())
+        .map(|p| (p[0], p[1]))
+        .collect();
+    with(|e| {
+        e.dirty.insert(id);
+        e.frames.set_zone(id, t);
+    });
+}
+
+/// #69 Part 1 (§4.5): starts the frame's comparison layers.
+#[wasm_bindgen]
+pub fn frame_comparison_begin(id: u32) {
+    with(|e| {
+        e.comparing.insert(id, Vec::new());
+    });
+}
+
+/// One comparison layer: its offset in days, its state (0 loading, 1 ready, 2 failed) and, ready,
+/// its one series (its samples already shifted forward by the offset).
+#[wasm_bindgen]
+#[allow(clippy::too_many_arguments)]
+pub fn frame_comparison_layer(
+    id: u32,
+    offset_days: u32,
+    state: u8,
+    key: &str,
+    names: Vec<String>,
+    values: Vec<String>,
+    t_ms: &[f64],
+    v: &[f64],
+) {
+    let data = (state == 1)
+        .then(|| crate::frames::series_chunk(key, names, values, t_ms, v))
+        .flatten();
+    let state = match (state, &data) {
+        (0, _) => dash_scene::ComparisonState::Loading,
+        (1, Some(_)) => dash_scene::ComparisonState::Ready,
+        _ => dash_scene::ComparisonState::Failed,
+    };
+    with(|e| {
+        if let Some(list) = e.comparing.get_mut(&id) {
+            list.push(dash_scene::Comparison {
+                offset_days,
+                state,
+                data,
+            });
+        }
+    });
+}
+
+/// Ends the comparison layers: they replace the frame's.
+#[wasm_bindgen]
+pub fn frame_comparison_end(id: u32) {
+    with(|e| {
+        if let Some(list) = e.comparing.remove(&id) {
+            e.dirty.insert(id);
+            e.frames.set_comparison(id, list);
+        }
+    });
+}
+
+/// #69 Part 1 (§4.1): a latin atlas: its JSON and its pages' PNG bytes (an array of
+/// `Uint8Array`), in the JSON's order. Every frame is drawn again with it.
+#[wasm_bindgen]
+pub fn engine_text_atlas(json: &[u8], pages: js_sys::Array) -> Result<(), JsError> {
+    let pngs: Vec<Vec<u8>> = pages
+        .iter()
+        .map(|p| js_sys::Uint8Array::new(&p).to_vec())
+        .collect();
+    with(|e| {
+        let r = e.text.borrow_mut().fonts.add_atlas(json, &pngs).map(|_| ());
+        e.dirty.extend(e.gpus.keys().copied());
+        r
+    })
+    .unwrap_or(Ok(()))
+    .map_err(|err| JsError::new(&err.to_string()))
+}
+
+/// #69 Part 1 (§4.1): a face's font file (a UI face, or a fallback face the worker asked for).
+#[wasm_bindgen]
+pub fn engine_text_face(file: &str, bytes: &[u8]) -> Result<(), JsError> {
+    let face = dash_text::Face::of_file(file).ok_or_else(|| JsError::new("unknown face"))?;
+    with(|e| {
+        let r = e.text.borrow_mut().fonts.add_face(face, bytes);
+        if r.is_err() {
+            e.text.borrow_mut().fonts.face_failed(face);
+        }
+        e.dirty.extend(e.gpus.keys().copied());
+        r
+    })
+    .unwrap_or(Ok(()))
+    .map_err(|err| JsError::new(&err.to_string()))
+}
+
+/// A fallback face did not load: its clusters draw last-resort boxes (§4.2).
+#[wasm_bindgen]
+pub fn engine_text_face_failed(file: &str) {
+    if let Some(face) = dash_text::Face::of_file(file) {
+        with(|e| {
+            e.text.borrow_mut().fonts.face_failed(face);
+            e.dirty.extend(e.gpus.keys().copied());
+        });
+    }
+}
+
+/// The fallback faces shaping asked for since the last call (their files), each once.
+#[wasm_bindgen]
+pub fn engine_text_wants() -> Vec<String> {
+    with(|e| {
+        e.text
+            .borrow_mut()
+            .fonts
+            .take_wants()
+            .into_iter()
+            .filter_map(|f| f.file().map(str::to_owned))
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
 /// The line's auto-fit window (#304 §A.3): the summary and the auto domain over
 /// `from_ms ≤ t ≤ to_ms` only; both None = every sample. Posted before the frame's data.
 #[wasm_bindgen]
@@ -294,11 +465,17 @@ pub fn frame_crossfade(id: u32, mode: u32) {
 /// The page selection (plan #68 C2c2 §3.1): its keys (only 16 lower-case hex digits can match a
 /// series key), and its interval; a layer input, so the frame is rebuilt.
 #[wasm_bindgen]
-pub fn frame_set_selection(id: u32, keys: Vec<String>, from_ms: Option<f64>, to_ms: Option<f64>) {
+pub fn frame_set_selection(
+    id: u32,
+    keys: Vec<String>,
+    from_ms: Option<f64>,
+    to_ms: Option<f64>,
+    cut: bool,
+) {
     let s = dash_scene::SelectionIn::new(keys.iter().map(String::as_str), from_ms, to_ms);
     with(|e| {
         e.dirty.insert(id);
-        e.frames.set_selection(id, s);
+        e.frames.set_selection(id, s, cut);
     });
 }
 
@@ -572,6 +749,70 @@ pub fn engine_chunk_stats() -> String {
         })
         .to_string()
     })
+    .unwrap_or_else(|| "null".to_owned())
+}
+
+/// The test build's `probe-device` (#69 Part 1 §5): this worker's one device's id and the devices
+/// it has created.
+#[cfg(feature = "probe")]
+#[wasm_bindgen]
+pub fn engine_probe_device() -> String {
+    with(|e| serde_json::json!({"deviceId": e.devices, "devicesCreated": e.devices}).to_string())
+        .unwrap_or_else(|| "null".to_owned())
+}
+
+/// The test build's `probe-text`: the runs frame `id` drew last (text, faces, advance, origin).
+#[cfg(feature = "probe")]
+#[wasm_bindgen]
+pub fn engine_probe_text(id: u32) -> String {
+    with(|e| {
+        let runs = e
+            .gpus
+            .get(&id)
+            .and_then(|g| g.renderer.as_ref())
+            .map(|r| r.drawn_text().to_vec())
+            .unwrap_or_default();
+        serde_json::Value::Array(
+            runs.iter()
+                .map(|r| {
+                    serde_json::json!({
+                        "text": r.text, "faces": r.faces, "advance": r.advance,
+                        "x": r.x, "y": r.y,
+                    })
+                })
+                .collect(),
+        )
+        .to_string()
+    })
+    .unwrap_or_else(|| "[]".to_owned())
+}
+
+/// The test build's `probe-instances`: frame `id` built at progress `p` of its morph.
+#[cfg(feature = "probe")]
+#[wasm_bindgen]
+pub fn engine_probe_instances(id: u32, p: f64) -> String {
+    with(|e| e.frames.probe_instances(id, p).map(|v| v.to_string()))
+        .flatten()
+        .unwrap_or_else(|| "null".to_owned())
+}
+
+/// The test build: frame `id`'s renderer's upload counters (`bench:morph-3d`).
+#[cfg(feature = "probe")]
+#[wasm_bindgen]
+pub fn engine_probe_counters(id: u32) -> String {
+    with(|e| {
+        e.gpus.get(&id).and_then(|g| g.renderer.as_ref()).map(|r| {
+            let c = r.debug_counters();
+            serde_json::json!({
+                "valueEncodes": c.value_encodes,
+                "rangesBuilds": c.ranges_builds,
+                "valueSlices": c.value_slices_submitted,
+                "markWrites": r.mark_writes(),
+            })
+            .to_string()
+        })
+    })
+    .flatten()
     .unwrap_or_else(|| "null".to_owned())
 }
 
@@ -944,16 +1185,25 @@ impl Engine {
                     }
                     _ => return Err(Skip::Retry),
                 };
-                let r = fg
-                    .renderer
-                    .get_or_insert_with(|| Renderer::new(ctx, format, Self::renderer_options()));
+                let text = self.text.clone();
+                let r = fg.renderer.get_or_insert_with(|| {
+                    let mut r = Renderer::new(ctx, format, Self::renderer_options());
+                    r.set_text(Some(text));
+                    r
+                });
                 let mut target = SurfaceTarget {
                     texture,
                     format,
                     size,
                 };
                 let d = r.render(ctx, list, &mut target);
+                let waiting = r.text_waiting();
                 ctx.queue.present(target.texture);
+                // A label waits for a lazy face (#69 Part 1 §4.1): shown without it, not drawn,
+                // and drawn again next tick.
+                if waiting {
+                    return Err(Skip::Retry);
+                }
                 Ok(d)
             }
             (None, Some(shared)) => {
@@ -971,15 +1221,19 @@ impl Engine {
                     _ => return Err(Skip::Retry),
                 };
                 let format = shared.config.format;
-                let r = fg
-                    .renderer
-                    .get_or_insert_with(|| Renderer::new(ctx, format, Self::renderer_options()));
+                let text = self.text.clone();
+                let r = fg.renderer.get_or_insert_with(|| {
+                    let mut r = Renderer::new(ctx, format, Self::renderer_options());
+                    r.set_text(Some(text));
+                    r
+                });
                 let mut target = SurfaceTarget {
                     texture,
                     format,
                     size,
                 };
                 let d = r.render(ctx, list, &mut target);
+                let waiting = r.text_waiting();
                 ctx.queue.present(target.texture);
                 let bitmap = shared
                     .canvas
@@ -989,6 +1243,9 @@ impl Engine {
                 fg.canvas.set_height(size.1);
                 if let Some(b) = fg.bitmap.as_ref() {
                     b.transfer_from_image_bitmap(&bitmap);
+                }
+                if waiting {
+                    return Err(Skip::Retry);
                 }
                 Ok(d)
             }
@@ -1013,6 +1270,8 @@ impl Engine {
                 match (outcome, gpu) {
                     (Restored::Same, Ok(g)) => {
                         e.gpu = g;
+                        e.devices += 1;
+                        e.text.borrow_mut().reset_gpu();
                         for fg in e.gpus.values_mut() {
                             fg.renderer = None;
                             fg.config = None;
@@ -1032,6 +1291,8 @@ impl Engine {
                     (Restored::TierChanged(_), Ok(g)) => {
                         // `restore_events` reported each frame failed: drop their GPU side.
                         e.gpu = g;
+                        e.devices += 1;
+                        e.text.borrow_mut().reset_gpu();
                         for id in ids {
                             e.failed.insert(id);
                             e.gpus.remove(&id);
