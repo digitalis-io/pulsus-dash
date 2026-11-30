@@ -214,6 +214,20 @@ export const seriesData = (...s: SeriesFrame[]): FrameData => ({ kind: 'series',
 
 export const LINE_NONE: VisSpec = { kind: 'line', title: 'T', unit: { kind: 'none' } };
 
+/**
+ * What the frame shows now: a refresh follow's motion frame (`drawn.glide`, ADR-0054) when the last
+ * frame drawn was one, else the last `a11y` summary.
+ */
+export function shownNow(e: {
+  readonly a11y: readonly FrameSummary[];
+  readonly drawn: readonly DrawnEvent[];
+}): { fromMs: number; toMs: number; valueAxis: FrameSummary['valueAxis'] } {
+  const g = e.drawn.at(-1)?.glide;
+  if (g !== undefined) return g;
+  const s = e.a11y.at(-1);
+  return { fromMs: s?.fromMs ?? NaN, toMs: s?.toMs ?? NaN, valueAxis: s?.valueAxis ?? null };
+}
+
 /** Pointer and mouse events at canvas-relative CSS px (jsdom's bounding box is at 0, 0). */
 export function pointer(
   target: EventTarget,

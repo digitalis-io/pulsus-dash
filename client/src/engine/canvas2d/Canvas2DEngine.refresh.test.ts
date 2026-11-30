@@ -16,6 +16,7 @@ import {
   pointer,
   seriesData,
   seriesFrame,
+  shownNow,
   type Harness,
 } from '../../test/engineHarness';
 
@@ -50,9 +51,10 @@ function start(spec: VisSpec, data: FrameData, size: readonly [number, number]):
   return h;
 }
 
+/** The window on screen: a glide frame's (ADR-0054), else the last summary's. */
 const win = (h: Harness): TimeWindow => {
-  const s = h.a11y.at(-1);
-  return { fromMs: s?.fromMs ?? NaN, toMs: s?.toMs ?? NaN };
+  const s = shownNow(h);
+  return { fromMs: s.fromMs, toMs: s.toMs };
 };
 
 const between = (w: TimeWindow): boolean =>
@@ -207,7 +209,7 @@ describe('refresh follow, stat and fixed ranges, Canvas 2D', () => {
     expect(faded()).toBeGreaterThan(0);
     h.advance(FOLLOW_MS / 2 - 60);
     h.flush();
-    const mid = h.a11y.at(-1)?.valueAxis;
+    const mid = shownNow(h).valueAxis;
     expect(mid?.max).toBeGreaterThan(before);
     expect(mid?.max).toBeLessThan(100);
     expect(mid?.manual).toBe(false);

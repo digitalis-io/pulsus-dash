@@ -358,6 +358,18 @@ export interface DrawnEvent {
   readonly cssWidth: number;
   readonly cssHeight: number;
   readonly dpr: number;
+  /**
+   * A frame of a refresh follow's motion (ADR-0054): the window and value axis it shows. The frame
+   * holds its `a11y` summary while the motion runs and reports the landed one when it ends.
+   */
+  readonly glide?: GlideView;
+}
+
+/** What a frame of a refresh follow's motion shows (ADR-0054). */
+export interface GlideView {
+  readonly fromMs: number;
+  readonly toMs: number;
+  readonly valueAxis: FrameSummary['valueAxis'];
 }
 
 /** A geomap camera gesture that moved the view (ADR-0027): the new view and bounds. */
