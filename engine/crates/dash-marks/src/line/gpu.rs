@@ -162,6 +162,8 @@ struct ViewU {
     front_move: [f32; 4],
     /// #69 Part 1: the right axis's lanes drawn in 2D (first natural lane, count, 0, 0).
     fade_right: [u32; 4],
+    /// The background (the waterfall's hidden-line fill, ribbon mode 3).
+    wf_bg: [f32; 4],
 }
 
 /// A buffer that grows on demand and is never shrunk (L3).
@@ -608,6 +610,9 @@ impl Renderer {
                 1
             } else if line.area.is_some() {
                 2
+            } else if line.depth.front_lane != u32::MAX {
+                // The waterfall's hidden-line fill (owner decision 2026-11-30).
+                3
             } else {
                 0
             };
@@ -704,6 +709,7 @@ impl Renderer {
             wf_compare: [0.0; 4],
             wf_front: [0.0; 4],
             style: [0.0, 0.0, -1.0, 1.0],
+            wf_bg: f.list.clear.to_f32(),
             front_move: [0.0, 0.0, 1.0, 0.0],
             fade_right: [0; 4],
         };
@@ -888,7 +894,11 @@ impl Renderer {
             // where no core is, so a translucent lane's overlapping segments never add up.
             let pipes = [
                 Some(&self.p.line_prepass),
-                (f.ribbon != 0).then_some(&self.p.ribbon),
+                match f.ribbon {
+                    0 => None,
+                    3 => Some(&self.p.ribbon_fill),
+                    _ => Some(&self.p.ribbon),
+                },
                 Some(&self.p.line_core),
                 Some(&self.p.line_test),
             ];

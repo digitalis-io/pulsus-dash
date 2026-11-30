@@ -16,7 +16,7 @@ returns to the 3D button. Under reduced motion both cut. The panel itself always
 `ChartFrame`'s `view3dMode` picks this (`modal`, the default), the dev gallery's in-place 3D
 (`inline`, the 3D set of the e2e specs), or the workspace's own chart (`workspace`).
 
-The workspace's **Waterfall / Perspective** toggle (top right) switches the look: the oblique
+The workspace's **Waterfall / Perspective** toggle (beside Close, never over the plot) switches the look: the oblique
 waterfall (the default) or the perspective view on a level floor. Each look's pose is the reset
 pose; the toggle moves the view there at once.
 
@@ -58,7 +58,9 @@ The 3D view is not yet kept in the URL (#94).
   the same step and keeps the same x scale, so peaks line up across lanes, and the morph from 2D
   starts exactly on the 2D view (the shear grows from 0 with the morph). The **Perspective** look
   is `OrbitCamera::floor_pose`: a level floor seen from 20° above and 10° round through a 24° lens,
-  the box centred and fitted to fill the plot (`FLOOR_*`). The box depth is
+  the box centred and fitted to fill the plot (`FLOOR_*`). Its projection is
+  `Projection::Upright` (record projection 3, the client's `upright`): the pitch is a vertical
+  lens shift, not a tilted image plane, so the value axis and every vertical stay exactly vertical. The box depth is
   `depth::box_depth(lanes)`: 0.18 per lane between 0.5 and 1.6, then growing with the logarithm of
   the lane count past nine lanes, so 4 lanes are not sparse and 200 do not collapse.
 - **The front lane.** The selected series, on either axis, or the first, is the front lane: it
@@ -72,7 +74,12 @@ The 3D view is not yet kept in the URL (#94).
   colours crossfade from the series colours over the morph (`Camera::waterfall`), so a front pose
   and the morph's start are the 2D picture. In the **perspective** look the lanes keep their series
   colours; the back lanes are thinner (0.7 to 0.6 ×) and fade by up to `opacity.depth-fade` toward
-  the deepest lane (`Camera::floor`). No lane is ever mixed toward the background or darkened: the
+  the deepest lane (`Camera::floor`). In the waterfall each lane is also drawn over a **hidden-line fill**: the area under its line down
+  to the floor in the background colour, opaque from the morph's second half and written to the
+  depth (ribbon mode 3, `ribbon_fill`), so a lane in front hides the lanes behind it and the stack
+  reads as stacked planes. Every lane has a **baseline**, a 1 px line along x at the floor in its
+  hue at 0.35 opacity, and the floor carries the **grid**'s depth lines at the time ticks
+  (`chart-grid`); both fade in with the planes (`forms::lane_floor`). No lane is ever mixed toward the background or darkened: the
   VL-023 light is off for styled lanes, and the depth-tested draw paints each stroke's core once
   per pixel (`line_core`: tested `<` against a 2-unit nearer depth, then written) before its
   anti-aliased fringes (`line_test`), so a translucent lane's overlapping segments never add up.

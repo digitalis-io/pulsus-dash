@@ -37,6 +37,8 @@ pub struct LayerText {
     pub under: Vec<OverlayShape>,
     pub threshold_boxes: Vec<LabelBox>,
     pub event_boxes: Vec<EventLabelBox>,
+    /// The time ticks' x, CSS px (the 3D floor grid's depth lines).
+    pub tick_x: Vec<f64>,
 }
 
 fn run(text: String, at: [f64; 2], align: Align, baseline: Baseline, colour: Rgba8) -> TextRun {
@@ -136,6 +138,7 @@ pub fn time_labels(
     );
     for t in ticks {
         let x = dash_units::js_round(plot.x + t.x);
+        out.tick_x.push(x);
         out.over.push(OverlayShape::Rect {
             css: [x as f32, bottom as f32, 1.0, tick as f32],
             colour: muted,

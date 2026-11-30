@@ -45,6 +45,12 @@ pub enum Projection {
     Oblique {
         half_height: f64,
     },
+    /// The line's perspective view (owner decision 2026-11-30): perspective with the pitch taken
+    /// by a vertical lens shift instead of tilting the image plane, so vertical lines (the value
+    /// axis) stay vertical while the view looks down on the floor.
+    Upright {
+        fov_y: f64,
+    },
 }
 
 /// The morph between the 2D plot (`from`) and an orbit (`to`); `t` is the eased progress.
@@ -84,7 +90,7 @@ impl OrbitCamera {
             pitch: FLOOR_PITCH_DEG.to_radians(),
             distance: 1.0,
             target: glam::DVec3::new(aspect / 2.0, 0.5, depth / 2.0),
-            projection: Projection::Perspective {
+            projection: Projection::Upright {
                 fov_y: FLOOR_FOV_DEG.to_radians(),
             },
             depth,
@@ -135,7 +141,9 @@ impl OrbitCamera {
     /// The pose's half-height s at the target: `distance · tan(fov/2)` or `half_height`.
     pub fn scale(&self) -> f64 {
         match self.projection {
-            Projection::Perspective { fov_y } => self.distance * (fov_y / 2.0).tan(),
+            Projection::Perspective { fov_y } | Projection::Upright { fov_y } => {
+                self.distance * (fov_y / 2.0).tan()
+            }
             Projection::Orthographic { half_height } | Projection::Oblique { half_height } => {
                 half_height
             }
@@ -219,6 +227,8 @@ struct Pose {
     fov: Option<f64>,
     /// The oblique shear (world x, y per unit of z); zero for the other projections.
     shear: glam::DVec2,
+    /// The upright view's vertical lens shift, NDC (0 for the other projections).
+    shift: f64,
 }
 
 /// Below this field of view the perspective morph uses its orthographic limit (≤ 0.25 px apart at
@@ -227,18 +237,36 @@ const ORTHO_LIMIT: f64 = 1e-3;
 
 impl Pose {
     fn of(o: &OrbitCamera) -> Self {
+        if let Projection::Upright { fov_y } = o.projection {
+            // The pitched camera's eye, looking level (yaw only) at the point ahead of it as far as
+            // the target is along the level; the pitch becomes the lens shift.
+            let f = o.rotation() * glam::DVec3::Z;
+            let eye = o.target - f * o.distance;
+            let q = glam::DQuat::from_rotation_y(o.yaw);
+            let level = o.distance * o.pitch.cos();
+            let tan = (fov_y / 2.0).tan();
+            return Self {
+                q,
+                c: eye + q * glam::DVec3::Z * level,
+                s: level * tan,
+                fov: Some(fov_y),
+                shear: glam::DVec2::ZERO,
+                shift: o.pitch.tan() / tan,
+            };
+        }
         Self {
             q: o.rotation(),
             c: o.target,
             s: o.scale(),
             fov: match o.projection {
-                Projection::Perspective { fov_y } => Some(fov_y),
+                Projection::Perspective { fov_y } | Projection::Upright { fov_y } => Some(fov_y),
                 Projection::Orthographic { .. } | Projection::Oblique { .. } => None,
             },
             shear: match o.projection {
                 Projection::Oblique { .. } => oblique_shear(o.depth),
                 _ => glam::DVec2::ZERO,
             },
+            shift: 0.0,
         }
     }
 
@@ -250,6 +278,7 @@ impl Pose {
             s: 0.5,
             fov: None,
             shear: glam::DVec2::ZERO,
+            shift: 0.0,
         }
     }
 
@@ -264,6 +293,7 @@ impl Pose {
             s: from.s.powf(1.0 - t) * end.s.powf(t),
             fov,
             shear: end.shear * t,
+            shift: end.shift * t,
         }
     }
 }
@@ -344,7 +374,7 @@ fn pose_matrix_unsheared(p: &Pose, a: f64, corners: [glam::DVec3; 8]) -> glam::D
             let proj = glam::DMat4::from_cols(
                 glam::DVec4::new(1.0 / (tan * a), 0.0, 0.0, 0.0),
                 glam::DVec4::new(0.0, 1.0 / tan, 0.0, 0.0),
-                glam::DVec4::new(0.0, 0.0, zf / (zf - zn), 1.0),
+                glam::DVec4::new(0.0, p.shift, zf / (zf - zn), 1.0),
                 glam::DVec4::new(0.0, 0.0, -zn * zf / (zf - zn), 0.0),
             );
             proj * view
@@ -485,7 +515,12 @@ impl Camera {
     /// How much of the perspective view's look applies (owner decision 2026-11-30): 1 at a
     /// perspective pose, the morph's t on the way to one, else 0.
     pub fn floor(&self) -> f64 {
-        let persp = |o: &OrbitCamera| matches!(o.projection, Projection::Perspective { .. });
+        let persp = |o: &OrbitCamera| {
+            matches!(
+                o.projection,
+                Projection::Perspective { .. } | Projection::Upright { .. }
+            )
+        };
         match self {
             Camera::Plot2D(_) => 0.0,
             Camera::Orbit3D(o) => f64::from(u8::from(persp(o))),
@@ -562,9 +597,12 @@ impl Camera {
             .clamp(0.0, 1.0);
         let a = plot.width / plot.height;
         let perspective = match self {
-            Camera::Orbit3D(o) => matches!(o.projection, Projection::Perspective { .. }),
+            Camera::Orbit3D(o) => matches!(
+                o.projection,
+                Projection::Perspective { .. } | Projection::Upright { .. }
+            ),
             Camera::Morph(m) => {
-                matches!(m.to.projection, Projection::Perspective { fov_y } if m.t * fov_y >= ORTHO_LIMIT)
+                matches!(m.to.projection, Projection::Perspective { fov_y } | Projection::Upright { fov_y } if m.t * fov_y >= ORTHO_LIMIT)
             }
             Camera::Plot2D(_) => false,
         };

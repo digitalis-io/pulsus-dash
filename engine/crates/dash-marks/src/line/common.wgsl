@@ -47,6 +47,8 @@ struct View {
   // The lanes the 2D view draws on the right axis (dash-scene `lane_visible_2d`): x the first
   // natural lane, y how many.
   fade_right: vec4<u32>,
+  // The background: the waterfall's hidden-line fill (ribbon mode 3).
+  wf_bg: vec4<f32>,
 };
 
 /// Where `lane` is drawn while the front moves (dash-scene `depth::lane_position`).

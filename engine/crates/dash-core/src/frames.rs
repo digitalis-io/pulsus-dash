@@ -195,6 +195,8 @@ impl ViewIn {
             1 => Projection::Orthographic { half_height: lens },
             // #69 Part 1: the line's oblique waterfall (its shear follows from the box depth).
             2 => Projection::Oblique { half_height: lens },
+            // The line's perspective view: the pitch as a lens shift (owner decision 2026-11-30).
+            3 => Projection::Upright { fov_y: lens },
             _ => return None,
         };
         let pose = PoseIn {

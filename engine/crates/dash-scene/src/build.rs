@@ -641,6 +641,17 @@ pub fn build_frame(v: &Viewport) -> Built {
             back_lane: info.back_lane,
             theme: v.theme,
         });
+        let mut quads = quads;
+        if !single {
+            quads.extend(forms::lane_floor(
+                &plot,
+                &plan.lanes,
+                plan.lanes.first().map(|_| 0),
+                &layer.tick_x,
+                info.back_lane,
+                v.theme,
+            ));
+        }
         if !quads.is_empty() {
             list.items.push(MarkItem::Planes { quads });
         }

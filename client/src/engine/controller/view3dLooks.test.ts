@@ -80,7 +80,7 @@ describe('unit:oblique-pose (client)', () => {
   it('the perspective look stands on a level floor that fills the plot', () => {
     const d = boxDepth(4);
     const p = floorPose(STAGE, d);
-    expect(p.projection.kind).toBe('perspective');
+    expect(p.projection.kind).toBe('upright');
     expect(p.pitch * (180 / Math.PI)).toBeGreaterThanOrEqual(20);
     expect(p.pitch * (180 / Math.PI)).toBeLessThanOrEqual(25);
     // The eye above the floor.
@@ -91,6 +91,12 @@ describe('unit:oblique-pose (client)', () => {
       if (q === null) throw new Error('behind');
       return q;
     };
+    // The value axis (the front lane's left edge) is exactly vertical.
+    expect(at(0, 1, 0).x).toBeCloseTo(at(0, 0, 0).x, 9);
+    // A pointer on the front lane finds its point on z = 0.
+    const h = rayToPlane(p, STAGE, at(0.9, 0.6, 0));
+    expect(h?.[0]).toBeCloseTo(0.9, 9);
+    expect(h?.[1]).toBeCloseTo(0.6, 9);
     // The floor recedes: the back edge higher and narrower than the front.
     expect(at(0, 0, d).y).toBeLessThan(at(0, 0, 0).y);
     expect(at(A, 0, d).x - at(0, 0, d).x).toBeLessThan(at(A, 0, 0).x - at(0, 0, 0).x);
@@ -144,7 +150,7 @@ describe('unit:oblique-pose (client)', () => {
     vc.setStyle('perspective');
     c.advance(20);
     const floor = sent.at(-1)?.pose;
-    expect(floor?.projection.kind).toBe('perspective');
+    expect(floor?.projection.kind).toBe('upright');
     expect(looks.at(-1)).toBe('perspective');
     vc.orbit(-80, 30);
     c.advance(20);

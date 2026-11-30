@@ -17,7 +17,12 @@ export interface Pose {
     | { readonly kind: 'perspective'; readonly fovY: number }
     | { readonly kind: 'orthographic'; readonly halfHeight: number }
     /** The line's default (#69 Part 1): orthographic with depth sheared up and to the right. */
-    | { readonly kind: 'oblique'; readonly halfHeight: number };
+    | { readonly kind: 'oblique'; readonly halfHeight: number }
+    /**
+     * The perspective view (owner decision 2026-11-30): perspective with the pitch as a vertical
+     * lens shift, so vertical lines stay vertical (`dash-scene` `Projection::Upright`).
+     */
+    | { readonly kind: 'upright'; readonly fovY: number };
   /** The box's depth, world units. */
   readonly depth: number;
 }
@@ -59,9 +64,18 @@ export function basis(p: Pose): { r: V3; u: V3; f: V3 } {
 
 /** The pose's half-height at the target. */
 export function scale(p: Pose): number {
-  return p.projection.kind === 'perspective'
+  return p.projection.kind === 'perspective' || p.projection.kind === 'upright'
     ? p.distance * Math.tan(p.projection.fovY / 2)
     : p.projection.halfHeight;
+}
+
+/** The upright view's level basis, eye and lens shift (`dash-scene` `Pose::of`). */
+function upright(p: Pose & { projection: { kind: 'upright'; fovY: number } }) {
+  const { f } = basis(p);
+  const eye = sub(p.target, mul(f, p.distance));
+  const level = basis({ ...p, pitch: 0 });
+  const t = Math.tan(p.projection.fovY / 2);
+  return { eye, ...level, t, shift: Math.tan(p.pitch) / t };
 }
 
 /**
@@ -98,7 +112,7 @@ function unsheared(p: Pose, a: number, w: V3): V3 {
 
 /** The eye of a perspective pose (null: orthographic). */
 export function eye(p: Pose): V3 | null {
-  if (p.projection.kind !== 'perspective') return null;
+  if (p.projection.kind !== 'perspective' && p.projection.kind !== 'upright') return null;
   return sub(p.target, mul(basis(p).f, p.distance));
 }
 
@@ -112,7 +126,14 @@ export function project(
   const { r, u, f } = basis(pose);
   let nx: number;
   let ny: number;
-  if (pose.projection.kind === 'perspective') {
+  if (pose.projection.kind === 'upright') {
+    const v = upright({ ...pose, projection: pose.projection });
+    const d = sub(world, v.eye);
+    const z = dot(d, v.f);
+    if (z <= 1e-9) return null;
+    nx = dot(d, v.r) / (z * v.t * a);
+    ny = dot(d, v.u) / (z * v.t) + v.shift;
+  } else if (pose.projection.kind === 'perspective') {
     const e = eye(pose);
     if (e === null) return null;
     const d = sub(world, e);
@@ -146,6 +167,12 @@ export function ray(
   const nx = ((at.x - s.plot.x) / s.plot.width) * 2 - 1;
   const ny = 1 - ((at.y - s.plot.y) / s.plot.height) * 2;
   const { r, u, f } = basis(pose);
+  if (pose.projection.kind === 'upright') {
+    const v = upright({ ...pose, projection: pose.projection });
+    const dir = add(add(v.f, mul(v.r, nx * v.t * a)), mul(v.u, (ny - v.shift) * v.t));
+    const n = Math.hypot(...dir);
+    return { o: v.eye, d: mul(dir, 1 / n) };
+  }
   if (pose.projection.kind === 'perspective') {
     const t = Math.tan(pose.projection.fovY / 2);
     const dir = add(add(f, mul(r, nx * t * a)), mul(u, ny * t));
@@ -177,7 +204,7 @@ export function rayToPlane(
 /** The pose dollied by `factor` about world point `h`: `h` stays where it is on the canvas. */
 export function dollyAbout(p: Pose, h: V3, factor: number): Pose {
   const target = add(h, mul(sub(p.target, h), factor));
-  if (p.projection.kind === 'perspective') {
+  if (p.projection.kind === 'perspective' || p.projection.kind === 'upright') {
     return { ...p, target: [target[0], target[1], target[2]], distance: p.distance * factor };
   }
   return {
@@ -299,7 +326,7 @@ export function floorPose(s: Stage3d, depth: number): Pose {
     pitch: FLOOR_PITCH,
     distance: 1,
     target: [a / 2, 0.5, depth / 2],
-    projection: { kind: 'perspective', fovY: FLOOR_FOV },
+    projection: { kind: 'upright', fovY: FLOOR_FOV },
     depth,
   };
   for (let i = 0; i < 8; i++) {

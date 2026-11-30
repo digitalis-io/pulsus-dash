@@ -205,7 +205,7 @@ export class ViewController {
     const { r, u } = basis(p);
     const k =
       (2 *
-        (p.projection.kind === 'perspective'
+        (p.projection.kind === 'perspective' || p.projection.kind === 'upright'
           ? p.distance * Math.tan(p.projection.fovY / 2)
           : p.projection.halfHeight)) /
       s.plot.height;
@@ -232,7 +232,11 @@ export class ViewController {
       h === null
         ? dollyAbout(p, [p.target[0], p.target[1], p.target[2]], factor)
         : dollyAbout(p, h, factor);
-    if (next.projection.kind === 'perspective' && next.distance < 0.05) return;
+    if (
+      (next.projection.kind === 'perspective' || next.projection.kind === 'upright') &&
+      next.distance < 0.05
+    )
+      return;
     this.pose = next;
     this.changed();
   }

@@ -4,7 +4,10 @@
 // - mode 1, the value-extruded ribbon of a single series while its comparison layers load or after
 //   they failed: the segment swept from its lane back one lane's depth;
 // - mode 2, the fill ribbon (`area`): from the segment down to the plot's floor, in the lane's
-//   plane, alpha `area_alpha` at the plot's top falling to 0 at the floor (ADR-0036's gradient).
+//   plane, alpha `area_alpha` at the plot's top falling to 0 at the floor (ADR-0036's gradient);
+// - mode 3, the waterfall's hidden-line fill (owner decision 2026-11-30): the same quad in the
+//   background colour, opaque from the morph's second half, written to the depth (`ribbon_fill`),
+//   so a lane in front hides the lanes behind it under its line.
 //
 // Lit per VL-023: luminance only, from the quad's facing (the sweep's top faces lighter).
 // Depth-tested against the strokes' prepass, never written (translucent).
@@ -69,6 +72,18 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f3
     a = 0.55;
     // A rising segment faces up and is lighter; a falling one is a lit side.
     shade = select(0.82, 1.0, yb <= ya);
+  } else if (view.depth3u.y == 3u) {
+    // The hidden-line fill: only in the waterfall, from the morph's second half.
+    let q = clamp(view.style.x * 2.0 - 1.0, 0.0, 1.0);
+    if (q <= 0.0) {
+      return hidden();
+    }
+    let x = mix(xa, xb, k.x);
+    let y = mix(mix(ya, yb, k.x), floor, k.y);
+    p = vec3<f32>(x, y, z);
+    base = vec4<f32>(view.wf_bg.rgb, 1.0);
+    a = q;
+    shade = 1.0;
   } else {
     // The fill: the segment down to the floor, in the lane's plane.
     let x = mix(xa, xb, k.x);

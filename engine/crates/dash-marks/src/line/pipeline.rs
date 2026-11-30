@@ -27,6 +27,8 @@ pub(super) struct Pipelines {
     /// The strokes' anti-aliased fringes, where no core was drawn (≤, no write).
     pub(super) line_test: wgpu::RenderPipeline,
     pub(super) ribbon: wgpu::RenderPipeline,
+    /// The waterfall's hidden-line fill (owner decision 2026-11-30): written to the depth.
+    pub(super) ribbon_fill: wgpu::RenderPipeline,
     pub(super) depth_format: wgpu::TextureFormat,
 }
 
@@ -260,6 +262,15 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
         Some((false, wgpu::ColorWrites::ALL)),
         false,
     );
+    let ribbon_fill = make_full(
+        "ribbon fill",
+        &ribbon_m,
+        "fs",
+        format,
+        alpha,
+        Some((true, wgpu::ColorWrites::ALL)),
+        false,
+    );
     let area = make("area", &area_m, format, wgpu::BlendState::ALPHA_BLENDING);
     let premultiplied = wgpu::BlendState {
         color: wgpu::BlendComponent {
@@ -282,6 +293,7 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
         line_core,
         line_test,
         ribbon,
+        ribbon_fill,
         depth_format: zfmt,
         view_bgl,
     }

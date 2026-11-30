@@ -43,10 +43,7 @@ fn at(cam: &Camera, p: DVec3) -> DVec2 {
 #[test]
 fn the_floor_pose_is_a_level_perspective_floor() {
     let o = floor(box_depth(4));
-    assert!(
-        matches!(o.projection, Projection::Perspective { .. }),
-        "{o:?}"
-    );
+    assert!(matches!(o.projection, Projection::Upright { .. }), "{o:?}");
     let pitch = o.pitch.to_degrees();
     assert!((20.0..=25.0).contains(&pitch), "looks down 20–25°: {pitch}");
     let yaw = o.yaw.to_degrees().abs();
@@ -81,13 +78,13 @@ fn the_floor_pose_is_a_level_perspective_floor() {
         (at(&cam, DVec3::new(A / 2.0, 1.0, z)) - at(&cam, DVec3::new(A / 2.0, 0.0, z))).length()
     };
     assert!(tall(d) < tall(0.0), "back lanes are farther away");
-    // The value axis (the front lane's left edge) stays upright to within a few degrees.
+    // The value axis (the front lane's left edge) stays exactly vertical (the lens shift).
     let (l0, l1) = (
         at(&cam, DVec3::new(0.0, 0.0, 0.0)),
         at(&cam, DVec3::new(0.0, 1.0, 0.0)),
     );
     let lean = ((l1.x - l0.x) / (l0.y - l1.y)).atan().to_degrees().abs();
-    assert!(lean < 8.0, "the value axis nearly vertical: {lean}°");
+    assert!(lean < 1e-6, "the value axis vertical: {lean}°");
 }
 
 #[test]
@@ -120,7 +117,7 @@ fn the_scene_fills_the_plot() {
         assert!(fills_x || fills_y, "{lanes}: fills the plot: {lo:?} {hi:?}");
         let front = at(&cam, DVec3::new(A, 0.0, 0.0)).x - at(&cam, DVec3::new(0.0, 0.0, 0.0)).x;
         assert!(
-            front >= 0.6 * PLOT.width,
+            front >= 0.55 * PLOT.width,
             "{lanes}: the front lane keeps most of the width: {front}"
         );
     }

@@ -426,6 +426,50 @@ pub fn planes_3d(o: &Overlays3d) -> Vec<PlaneQuad> {
     out
 }
 
+/// The 3D lanes' floor (owner decision 2026-11-30): each lane's baseline, a thin strip along x on
+/// the plot's floor (the value axis's minimum) in the waterfall's lane hue (the front lane's in
+/// the text colour) at 0.35 opacity, and the floor grid's depth lines at the time ticks in
+/// `chart-grid`; all fading in with the planes.
+pub fn lane_floor(
+    plot: &PlotRect,
+    lanes: &[u16],
+    front: Option<u16>,
+    tick_x: &[f64],
+    back_lane: f32,
+    theme: Theme,
+) -> Vec<PlaneQuad> {
+    let floor = (plot.y + plot.height) as f32;
+    let lane_c = with_alpha(dash_marks::desc::waterfall_lane(theme), 0.35);
+    let front_c = with_alpha(colour(theme, ColourRole::Text), 0.35);
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for &l in lanes {
+        if !seen.insert(l) {
+            continue;
+        }
+        // A thin strip in the floor's plane: edge-on (unseen) at a front pose, so the front pose
+        // stays the 2D picture (T27-011).
+        out.push(PlaneQuad {
+            origin: [plot.x as f32, floor, f32::from(l) - 0.03],
+            u: [plot.width as f32, 0.0, 0.0],
+            v: [0.0, 0.0, 0.06],
+            colour: if Some(l) == front { front_c } else { lane_c },
+            fade: true,
+        });
+    }
+    let grid = colour(theme, ColourRole::ChartGrid);
+    for &x in tick_x {
+        out.push(PlaneQuad {
+            origin: [x as f32 - 0.5, floor, 0.0],
+            u: [1.0, 0.0, 0.0],
+            v: [0.0, 0.0, back_lane],
+            colour: grid,
+            fade: true,
+        });
+    }
+    out
+}
+
 /// The comparison lanes' offset labels (§4.5): `−1d` and `−7d` billboards at their lanes' left
 /// ends, fading in with the lanes.
 pub fn comparison_labels(plot: &PlotRect, view: &ViewInputs, theme: Theme) -> Vec<TextRun> {
