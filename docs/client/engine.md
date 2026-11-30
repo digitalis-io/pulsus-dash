@@ -712,7 +712,7 @@ wins:
 | # | Condition | Engine |
 |---|---|---|
 | 1 | The flag (the URL's `?engine=`, else the build's `VITE_ENGINE`) is `canvas2d` | Canvas 2D |
-| 2 | The session is marked failed (`failFlag.ts`: a trap, a second device loss, or a failed boot, below) | Canvas 2D |
+| 2 | Three engine failures in a row this session (`failFlag.ts` `bootPolicy`: traps, second device losses or failed boots, below) | Canvas 2D |
 | 3 | `?mode=mtr` or `?mode=static` (MT-R is #269, Static's PNGs #270) | Canvas 2D |
 | 4 | No `OffscreenCanvas`, or neither WebGPU nor WebGL2 | Canvas 2D |
 | 5 | `?mode=st` (or `?mode=st-t2`, the same on WebGL2, #69 Part 1), not cross-origin isolated, or no `Atomics.waitAsync` | the routing engine on the **single-thread engine** (`mode: 'st'`, [below](#the-single-thread-engine-part-c2d2)) |
@@ -743,9 +743,24 @@ the worker's boot reports status 4 with what threw, at once.
 tier boots (the integrity check refuses the wasm twice, a compile error, status 3 or 4, a worker
 error, no status in 10 s of `loaded`, or no `loaded` in 60 s), its frames stay on Canvas 2D with
 no notice, as before, and the session is marked with the reason (`sessionStorage`
-`pulsus-dash.engine-failed-reason`), so later pages take row 2, make no engine request and show
-`boot-failed:<reason>`. The page's single `load()` promise
-marks at most once. A module without the engine (the unit tests' `absent.ts`: `compileEngine`
+`pulsus-dash.engine-failed-reason`). A page counts once, however often it marks.
+
+**A past failure retries; it never sticks** (`bootPolicy` in `failFlag.ts`). The mark
+(`sessionStorage` `pulsus-dash.engine-failed`) is the count of consecutive failures in the
+session:
+
+| Count on load | The page |
+|---|---|
+| 0 | boots the engine as usual |
+| 1 or 2 | retries the boot in the background: engine-kind frames draw on Canvas 2D at once (`data-engine-reason="retrying:<count>:<reason>"`, console `pulsus engine: retrying:<count>:<reason>`), and rebind to the engine if it boots, which clears the mark; a retry that fails keeps the mark, one higher, and the next load retries again |
+| 3 or more | stays on Canvas 2D without an engine request (row 2, `boot-failed:<reason>`) |
+
+The retry counts itself before it starts (`beginRetry`), so a boot that traps or hangs the tab is
+counted even though it never settles: a crash loop stops after three loads. A trap later on a page
+whose retry booted continues that count rather than starting at 1. Whenever the page draws on
+Canvas 2D because the engine failed (a boot, a retry, a trap, or three failures), the engine-mode
+banner says so with a **Retry GPU** button: it clears the count and reloads, so the engine boots
+again. A forced or unsupported page shows no banner. A module without the engine (the unit tests' `absent.ts`: `compileEngine`
 throws `EngineAbsent`) is not marked, so building the engine takes effect at the next reload; the
 console still shows `pulsus engine: failed: …`.
 
@@ -858,7 +873,8 @@ One routing frame per `ChartFrame`, bound on its first spec:
   | Value | Meaning |
   |---|---|
   | `boot-pending` | the engine is still booting; Canvas 2D meanwhile |
-  | `boot-failed:<reason>` | the boot failed on every tier (`<reason>` names each), or failed earlier in this session |
+  | `retrying:<count>:<reason>` | a failure earlier in the session (`<count>` in a row, the last for `<reason>`): the engine is booting again; Canvas 2D meanwhile |
+  | `boot-failed:<reason>` | the boot failed on every tier (`<reason>` names each), or three boots in a row failed this session |
   | `unsupported-kind` | the frame's kind is not in `ENGINE_KINDS` |
   | `forced` | `?engine=canvas2d`, a `VITE_ENGINE=canvas2d` build, or a mode the engine does not serve (`?mode=mtr`, `static`) |
   | `unsupported-browser` | no OffscreenCanvas or no GPU API |
@@ -1444,7 +1460,7 @@ at 0, with a `chart-draw` measure (`detail: {kind: 'line', series, frame}`); see
 | Device lost (handled at once, also while the loop is idle: the worker wakes itself) | one new device on the same canvases; if it lands on another tier (WebGPU lost, only WebGL2 left), every engine frame moves to Canvas 2D with the notice (`failed{tier}`) and later frames use the new tier; a second loss within 60 s, or no device at all, is fatal |
 | The render worker throws after a `drawn`, the first time on the page | one restart: new render and pool workers from the same `Module`; every engine frame moves to a fresh transferred canvas, replayed, with the notice |
 | No tier boots (integrity refused twice, a compile error, status 3 or 4, a worker error, no status in 10 s of the worker's `loaded`, or no `loaded` in 60 s) | every frame stays on Canvas 2D without a notice, `data-engine-reason="boot-failed:<reason>"`; the session flag is set with its reason (not for a build without the engine) |
-| A throw before any `drawn`, a second throw, a restart without status 1 or 2 in 10 s, or `fatal` | the session flag is set (`sessionStorage` `pulsus-dash.engine-failed`, and in memory for the page); every engine frame falls back; later frames and pages use Canvas 2D |
+| A throw before any `drawn`, a second throw, a restart without status 1 or 2 in 10 s, or `fatal` | the session flag is set (`sessionStorage` `pulsus-dash.engine-failed`, and in memory for the page); every engine frame falls back; later frames on the page use Canvas 2D; later pages retry (above) |
 | A data or spec error | the frame's data or spec is cleared; `console.error` once |
 
 Without storage the flag lasts for the page only; a reload tries the engine again.
@@ -1454,11 +1470,13 @@ Without storage the flag lasts for the page only; a reload tries the engine agai
 - `?engine=canvas2d` on any page draws it with Canvas 2D (labels included); `&mode=t2` forces
   WebGL2; `data-engine` on the canvas and the `<html>` attributes show what runs. On a build pinned
   with `VITE_ENGINE=canvas2d` (the e2e builds), `?engine=wasm` opts in.
-- After a failed boot the tab stays on Canvas 2D: clear `sessionStorage`
-  `pulsus-dash.engine-failed` (or open a new tab) to try the engine again. A frame host's
-  `data-engine-reason` says why a frame is not on the engine.
+- After a failed boot the next load retries the engine on its own; after three in a row the tab
+  stays on Canvas 2D until **Retry GPU** in the banner (or clearing `sessionStorage`
+  `pulsus-dash.engine-failed`, or a new tab). A frame host's `data-engine-reason` says why a
+  frame is not on the engine.
 - The console: `pulsus engine: ready on <tier>`, `pulsus engine: failed: <reason>` (e.g.
-  `mt: engine status worker error: …`), `pulsus engine: off: <reason>`, `pulsus engine: <tier>
+  `mt: engine status worker error: …`), `pulsus engine: retrying:<count>:<reason>`,
+  `pulsus engine: off: <reason>`, `pulsus engine: <tier>
   failed: <reason>; trying <next>`, `pulsus engine: frame <id> spec|data: <error>`.
 - The fault build (`VITE_ENGINE_FAULTS=1`, e2e only) takes `&fault=`: `surface` (the first line
   frame fails its surface), `trap` (the render worker throws after its first `drawn`, once),
@@ -1544,9 +1562,10 @@ manifest (4177) and the dev server (5175), in two Chromium projects of the engin
 - `e2e:mode-matrix` (plan #256): M1 the engine with no flag (both projects) and M2 a board's line
   panel on the engine with its stat on Canvas 2D, on the release BFF; M3 `?engine=canvas2d`, M5–M12
   each fallback condition (no OffscreenCanvas, `mode=static`, `st`, `mtr`, not isolated, no GPU
-  API, no `Atomics.waitAsync`, a failed session) on Canvas 2D with no engine request; M4 the pinned
-  fault build; the integrity leg, then a reload with no engine request; M13–M14 the engine and the
-  integrity leg on `vite preview`; M15 the engine on the dev server.
+  API, no `Atomics.waitAsync`, three failures this session, with the Retry GPU banner) on Canvas
+  2D with no engine request; M4 the pinned fault build; the integrity leg, then a reload that
+  retries the engine and boots; M13–M14 the engine and the integrity leg on `vite preview`; M15 the
+  engine on the dev server.
 - `e2e:engine-recovery` and the engine leg of `e2e:csp-violations`.
 - `e2e:shim-fuzz` (project `probe`: lavapipe, the probe build's BFF on port 4175, this spec only):
   two probe frames with the gallery's `line-50` data take 10⁴ seeded ops (resize, time window,

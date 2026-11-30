@@ -1542,6 +1542,8 @@ export const messages = {
     'Reduced performance: the single-thread chart engine was requested for this page.',
   'engine.st.fallback':
     'Reduced performance: the fast chart engine did not start, so the single-thread one runs.',
+  'engine.failed': 'Charts are drawn without the GPU: the chart engine failed in this session.',
+  'engine.retryGpu': 'Retry GPU',
 } as const;
 
 export type MessageId = keyof typeof messages;

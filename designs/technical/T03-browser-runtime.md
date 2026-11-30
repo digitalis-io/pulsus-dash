@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.20-rc · 2026-11-30 |
+| **Version** | 1.21-rc · 2026-11-30 |
 | **Milestone** | Engine runtime from the engine issue ([12 §2.1](../product/12-roadmap.md#21-delivery-order-2026-11-19)); the TS keymap and URL codec ship with the M-UI1 application |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersedes ADR-0001, ADR-0002, ADR-0004), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0026](../adr/0026-engine-csp-and-worker-policy.md) (CSP and the engine's worker policy), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md) (the engine is the default renderer), [ADR-0033](../adr/0033-st-render-worker-script.md) (the ST render worker script), [ADR-0042](../adr/0042-app-worker-policy.md) (application workers) |
 | **Source draft** | plans/tech/T03-browser-runtime.md (not tracked) |
@@ -921,9 +921,10 @@ frames are bound per frame by a routing engine that keeps each frame's state on 
 |---|---|
 | A frame's surface or status read-back fails (three read-backs in a row) | that frame alone moves to Canvas 2D on a fresh canvas (the transferred one stays, retired and hidden), its state replayed, with the notice "Recovered from an error: this chart uses the basic renderer." |
 | The render worker traps after a `drawn`, the first time on the page | one restart: new render and pool workers from the same compiled module; every engine frame moves to a fresh transferred canvas, replayed, with the notice |
-| A trap before any `drawn` on WebGL2, a second trap, a restart without status 1 or 2 in 10 s, or a second device loss within 60 s | the session is marked (`sessionStorage`, and in memory for the page); every engine frame moves to Canvas 2D; later frames and pages start on Canvas 2D |
+| A trap before any `drawn` on WebGL2, a second trap, a restart without status 1 or 2 in 10 s, or a second device loss within 60 s | the session is marked (`sessionStorage`, and in memory for the page); every engine frame moves to Canvas 2D; later frames on the page start on Canvas 2D; later pages retry (below) |
 | A boot fails (integrity, compile, status 3/4, a worker error, 10 s from `loaded`, or no `loaded` in 60 s) | the next tier first: MT (WebGPU, else WebGL2 in the worker), MT forced to WebGL2, ST on WebGL2 (the ST banner's fallback text); a page that cannot run MT starts at ST; a build without the engine, with a stale atlas, or whose wasm the manifest refuses stops at once |
 | No tier boots | the session is marked, with the reason; frames on Canvas 2D, no notice; each frame host's `data-engine-reason` names why (`boot-failed:<reason>`); not for a build without the engine |
+| A page loads with the session marked | the mark is a count of consecutive failures: below three, the page retries the boot in the background, its frames on Canvas 2D meanwhile (`retrying:<count>:<reason>`), and rebinds them if it boots, clearing the mark; the retry is counted before it starts, so a boot that traps the tab still counts; at three, the page stays on Canvas 2D without an engine request; whenever the engine is off after a failure, the engine-mode banner offers Retry GPU (clears the count, reloads) |
 | The render worker traps on WebGPU before any `drawn` | one restart on WebGL2 (forced), the frames rebound there with the notice; the session is not marked |
 | An engine frame's spec changes to a kind the engine does not draw (until #69) | it moves to Canvas 2D on a fresh canvas, without a notice, and stays there |
 
@@ -1059,6 +1060,7 @@ which forces a reload.
 | 1.13-rc | 2026-11-26 | #68 Part C2c1: §4.2 main → render message `events{id, atMs}` (the event markers' times; a layer input, not a ring record) |
 | 1.14-rc | 2026-11-26 | #256 ([ADR-0031](../adr/0031-gpu-engine-default-renderer.md)): §9.2 the Part C1 note: the engine is the default renderer, not opt-in; `?engine=canvas2d` or a `VITE_ENGINE=canvas2d` build forces Canvas 2D; the recovery table adds the boot failure that marks the session (not for a build without the engine) |
 | 1.15-rc | 2026-11-26 | #68 Part C2c2: §4.2 main → render message `selection{id, keys, fromMs, toMs}` (the page selection; a layer input, not a ring record) |
+| 1.21-rc | 2026-11-30 | A past engine failure no longer keeps the tab on Canvas 2D: §9.2 the session mark counts consecutive failures; below three a page retries the engine in the background and a retry that boots clears the mark; the banner's Retry GPU clears it by hand |
 | 1.20-rc | 2026-11-30 | Charts reached Canvas 2D for good over a slow network: §9.3 the boot timeout runs from the render worker's new `loaded` message (§5.2), and its script has 60 s to arrive; §9.2 a failed boot tries every tier (MT, MT on WebGL2, ST) before Canvas 2D, a WebGPU trap before any `drawn` restarts on WebGL2, and the session flag keeps its reason for `data-engine-reason` |
 | 1.19-rc | 2026-11-29 | [ADR-0042](../adr/0042-app-worker-policy.md) (application workers under the Trusted Types CSP): T03-001 clarified, with no exception for workers and no imports between the adapter and `client/src/workers/`; new T03-026, under which application workers start through `spawnAppWorker` and the `pulsus-app-workers` allowlist, a worker failure is a run error and not a silent main-thread fallback, and bundles are named `app-*`; the §5.7 CSP row names the third policy |
 | 1.18-rc | 2026-11-27 | #68 Part D2 ([ADR-0034](../adr/0034-grid-part-joined-into-one-chunk.md)): §5.2 the decode, credit and chunk messages as built (MT), the boot epoch on every reference; §6 the render worker's chunk table (256 MiB of unheld chunks, LRU; `u32` ids per epoch, never reused; at most 2 decodes in flight); §9.2 ST: range data stays JSON (#281) |
