@@ -41,7 +41,23 @@ struct View {
   // The lanes the 2D view draws on the right axis (dash-scene `lane_visible_2d`): x the first
   // natural lane, y how many.
   fade_right: vec4<u32>,
+  // T27-003: a `scheme` fill's bands. Their bottom rows in device px, top to bottom (all but the
+  // last); x of `band_n` the band count (0: none); each band's stroke colour, alpha 0 the series'.
+  band_y: array<vec4<f32>, 2>,
+  band_n: vec4<u32>,
+  band_colours: array<vec4<f32>, 9>,
 };
+
+/// The stroke colour of the `scheme` band holding device row `y` (T27-003); alpha 0: the series'.
+fn band_colour(y: f32) -> vec4<f32> {
+  var k = 0u;
+  for (var j = 0u; j + 1u < view.band_n.x; j = j + 1u) {
+    if (y > view.band_y[j / 4u][j % 4u]) {
+      k = j + 1u;
+    }
+  }
+  return view.band_colours[k];
+}
 
 /// Where `lane` is drawn while the front moves (dash-scene `depth::lane_position`).
 fn lane_pos(lane: u32) -> f32 {

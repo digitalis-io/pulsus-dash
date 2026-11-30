@@ -33,7 +33,7 @@ use super::defer::{Readback, TotalKey};
 use super::passes::{Composite, DimLayer, Pass, PassKind, Target, lanes_of};
 use super::pipeline::{Pipelines, pipelines};
 use super::t1::Compute;
-use crate::desc::{DrawList, DrawnEvent, MarkItem};
+use crate::desc::{DrawList, DrawnEvent, LineBand, MAX_LINE_BANDS, MarkItem};
 use crate::fill::{Fill, FillTarget};
 use crate::overlay::Overlay;
 
@@ -159,6 +159,45 @@ struct ViewU {
     front_move: [f32; 4],
     /// #69 Part 1: the right axis's lanes drawn in 2D (first natural lane, count, 0, 0).
     fade_right: [u32; 4],
+    /// T27-003: the `scheme` bands' bottom rows in device px, top to bottom (all but the last).
+    band_y: [[f32; 4]; 2],
+    /// T27-003: (the band count, 0: none; 0, 0, 0).
+    band_n: [u32; 4],
+    /// T27-003: each band's stroke colour; alpha 0: the series colour.
+    band_colours: [[f32; 4]; MAX_LINE_BANDS],
+}
+
+/// The device row of CSS `(x, y)` through `view_proj` (`common.wgsl` `device`).
+fn device_y(view_proj: &[[f32; 4]; 4], device_h: f32, x: f32, y: f32) -> f32 {
+    let m = view_proj;
+    let clip_y = m[0][1] * x + m[1][1] * y + m[3][1];
+    let clip_w = m[0][3] * x + m[1][3] * y + m[3][3];
+    if clip_w.abs() < 1e-12 {
+        return f32::MAX;
+    }
+    (1.0 - clip_y / clip_w) * 0.5 * device_h
+}
+
+/// The band fields of the view uniform for `bands` (T27-003): none in 3D or without bands.
+fn band_fields(
+    bands: &[LineBand],
+    view_proj: &[[f32; 4]; 4],
+    device_h: f32,
+    plot: [f32; 4],
+) -> ([[f32; 4]; 2], [u32; 4], [[f32; 4]; MAX_LINE_BANDS]) {
+    let mut ys = [[f32::MAX; 4]; 2];
+    let mut colours = [[0.0; 4]; MAX_LINE_BANDS];
+    let n = bands.len().min(MAX_LINE_BANDS);
+    if n < 2 {
+        return (ys, [0; 4], colours);
+    }
+    for (k, b) in bands.iter().take(n).enumerate() {
+        if k + 1 < n {
+            ys[k / 4][k % 4] = device_y(view_proj, device_h, plot[0], b.y1_css);
+        }
+        colours[k] = b.colour.map_or([0.0; 4], |c| [c[0], c[1], c[2], 1.0]);
+    }
+    (ys, [n as u32, 0, 0, 0], colours)
 }
 
 /// A buffer that grows on demand and is never shrunk (L3).
@@ -612,7 +651,7 @@ impl Renderer {
             {
                 let g = std::mem::take(&mut guides);
                 if !g.is_empty() {
-                    self.write_view(ctx, f, guides_plot, (0.0, 0.0), &Pass::all(0.0));
+                    self.write_view(ctx, f, guides_plot, (0.0, 0.0), &Pass::all(0.0), &[]);
                     complete &= self.draw_list(ctx, f, &g);
                 }
                 let load = Self::load_op(f);
@@ -645,14 +684,21 @@ impl Renderer {
                 Some(raw) => {
                     let mut all = g;
                     all.extend_from_slice(raw);
-                    self.write_view(ctx, f, line.plot, line.axis, &Pass::all(line.width_css));
+                    self.write_view(
+                        ctx,
+                        f,
+                        line.plot,
+                        line.axis,
+                        &Pass::all(line.width_css),
+                        line.bands,
+                    );
                     self.draw_list(ctx, f, &all)
                 }
                 None => self.draw_line(ctx, f, &line, &g),
             };
         }
         if !guides.is_empty() {
-            self.write_view(ctx, f, guides_plot, (0.0, 0.0), &Pass::all(0.0));
+            self.write_view(ctx, f, guides_plot, (0.0, 0.0), &Pass::all(0.0), &[]);
             complete &= self.draw_list(ctx, f, &guides);
         }
         // The overlay, text and planes over the lines, unclipped, in item order (plan #68 C2b
@@ -705,7 +751,13 @@ impl Renderer {
         plot: [f32; 4],
         axis: (f32, f32),
         p: &Pass,
+        bands: &[LineBand],
     ) {
+        let (band_y, band_n, band_colours) = if f.depth.is_some() {
+            band_fields(&[], &f.list.view_proj, 0.0, plot)
+        } else {
+            band_fields(bands, &f.list.view_proj, f.size.1 as f32, plot)
+        };
         let v = ViewU {
             view_proj: f.list.view_proj,
             device_px: [f.size.0 as f32, f.size.1 as f32],
@@ -731,6 +783,9 @@ impl Renderer {
             front_bg: f.list.clear.to_f32(),
             front_move: [0.0, 0.0, 1.0, 0.0],
             fade_right: [0; 4],
+            band_y,
+            band_n,
+            band_colours,
         };
         let v = if f.depth.is_some() {
             let d = &f.list.view;

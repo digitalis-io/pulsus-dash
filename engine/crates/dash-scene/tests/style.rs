@@ -495,9 +495,8 @@ fn a_scheme_fill_strokes_each_threshold_band_in_its_state_colour() {
     let (bands, plot, domain) = line_bands(
         r#"{"kind":"line","title":"T","unit":{"kind":"none"},"style":{"fill":{"opacity":30,"gradient":"scheme"},"stack":null},"thresholds":[{"value":12,"state":"watch","label":""},{"value":18,"state":"failing","label":""}]}"#,
     );
-    let row = |v: f64| {
-        (plot.y + (1.0 - (v - domain.lo) / (domain.hi - domain.lo)) * plot.height) as f32
-    };
+    let row =
+        |v: f64| (plot.y + (1.0 - (v - domain.lo) / (domain.hi - domain.lo)) * plot.height) as f32;
     let colour = |r: dash_tokens::ColourRole| Some(dash_tokens::colour(Theme::Dark, r).to_f32());
     assert_eq!(bands.len(), 3, "{bands:?}");
     // Top to bottom: failing down to the 18 row, watch down to the 12 row, then the series colour.
