@@ -22,6 +22,11 @@ export function thresholdsOf(spec: VisSpec): readonly ThresholdLine[] {
     : [];
 }
 
+/** Which way the thresholds of `spec` are worse: a line's `thresholdDirection`, else `above`. */
+export function thresholdDirectionOf(spec: VisSpec): 'above' | 'below' {
+  return spec.kind === 'line' ? (spec.thresholdDirection ?? 'above') : 'above';
+}
+
 /** [min, max] widened to every finite threshold value; [0, 0] when no input is finite. */
 export function withThresholds(
   min: number | null,

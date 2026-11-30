@@ -39,7 +39,7 @@ impl Renderer {
         if f.depth.is_none() || f.list.view.scene.strength <= 0.0 {
             return;
         }
-        self.write_view(ctx, f, [0.0; 4], (0.0, 0.0), &Pass::all(0.0));
+        self.write_view(ctx, f, [0.0; 4], (0.0, 0.0), &Pass::all(0.0), &[]);
         let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("backdrop"),
             layout: &self.p.view_bgl,
