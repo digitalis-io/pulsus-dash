@@ -356,3 +356,41 @@ func TestPlannedPartition(t *testing.T) {
 		}
 	}
 }
+
+// itest:planned-partition, review r1 (#175): the shapes around an eligible aggregation. Only a
+// top-level `count by (L)` or `sum by (L) (rate|increase(counter[…]))` is a partition, after
+// variable expansion; a wrapping expression, a nested sum or a subquery is not. An offset keeps a
+// counter's rate a counter's.
+func TestPlannedPartitionShapes(t *testing.T) {
+	counter := MetricTypes{"c": MetricCounter}
+	for _, c := range []struct {
+		name string
+		q    string
+		vs   map[string]vars.Value
+		want bool
+	}{
+		{"nested count", "count by (a) (count by (a, b) (up))", nil, true},
+		{"nested sum", "sum by (a) (sum by (a, b) (rate(c[5m])))", nil, false},
+		{"plus zero", "sum by (a) (rate(c[5m])) + 0", nil, false},
+		{"divided", "sum by (a) (rate(c[5m])) / 2", nil, false},
+		{"scaled count", "2 * count by (a) (up)", nil, false},
+		{"ratio of partitions", "count by (a) (up) / count by (a) (up)", nil, false},
+		{"subquery", "sum by (a) (rate(c[5m:1m]))", nil, false},
+		{"offset rate", "sum by (a) (rate(c[5m] offset 1h))", nil, true},
+		{"max of a partition", "max(count by (a) (up))", nil, false},
+		{"topk of a partition", "topk(3, count by (a) (up))", nil, false},
+		{"variable label", "sum by ($l) (rate(c[5m]))", map[string]vars.Value{"l": vars.Literal("route")}, true},
+		{"variable metric", "sum by (a) (rate($m[5m]))", map[string]vars.Value{"m": vars.Literal("c")}, true},
+		{"variable to a gauge", "sum by (a) (rate($m[5m]))", map[string]vars.Value{"m": vars.Literal("g")}, false},
+		{"variable to two labels", "sum by ($l) (rate(c[5m]))", map[string]vars.Value{"l": vars.Literal("a, b")}, false},
+	} {
+		in := Inputs{Query: c.q, Vars: c.vs, Kind: KindInstant, StepMs: 15_000}
+		pl, err := Plan(in, counter)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if pl.Partition != c.want {
+			t.Errorf("%s (%s): partition %v, want %v", c.name, c.q, pl.Partition, c.want)
+		}
+	}
+}

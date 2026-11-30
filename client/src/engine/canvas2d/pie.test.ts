@@ -80,3 +80,10 @@ describe('unit:pie-draw', () => {
     expect(h.layer().calls('fill').length).toBeGreaterThanOrEqual(6);
   });
 });
+
+describe('unit:pie-layout (large values, review r1)', () => {
+  it('[1e308, 1e308]: two half wedges, not two empty ones', () => {
+    const l = pieLayout([row(30, 1e308), row(31, 1e308)], 136, 136, false);
+    for (const w of l.wedges) expect(w.a1 - w.a0).toBeCloseTo(Math.PI);
+  });
+});

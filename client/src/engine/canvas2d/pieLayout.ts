@@ -25,6 +25,12 @@ export interface PieLayout {
   readonly wedges: readonly Wedge[];
 }
 
+/** Stub (tests first, review r1). */
+export function pieShares(values: readonly number[]): number[] {
+  const total = values.reduce((a, b) => a + (b > 0 ? b : 0), 0);
+  return values.map((v) => (total > 0 && v > 0 ? v / total : 0));
+}
+
 /** The donut's hole as a share of the radius. */
 export const DONUT_HOLE = 0.6;
 

@@ -80,3 +80,38 @@ describe('unit:pie-chart', () => {
     expect(model().all.find((r) => r.key === picked.keys[0])?.name).toBe('2.40');
   });
 });
+
+describe('unit:pie-chart (one thin wedge, review r1)', () => {
+  it('the legend lists other (1) with its member as a button', () => {
+    const p = piePlan(
+      instant([
+        { labels: { version: '2.50' }, value: 97 },
+        { labels: { version: '2.51' }, value: 2.5 },
+        { labels: { version: '2.52' }, value: 0.5 },
+      ]) as Exclude<ExploreResult, { kind: 'string' }>,
+      {
+        title: 'Versions',
+        unit: { kind: 'none' },
+        options: undefined,
+        thresholds: null,
+        legendFormat: null,
+      },
+    );
+    if (p.kind !== 'pie') throw new Error('not a pie');
+    const onPick = vi.fn();
+    renderChart(
+      fakeEngine(),
+      <PieChart model={p.model} title="Versions" onNarrow={vi.fn()} onPick={onPick} />,
+    );
+    const area = document.querySelector('[data-pie-area]');
+    if (area === null) throw new Error('no area');
+    act(() => {
+      resizeOf(area, 136, 136);
+    });
+    const legend = screen.getByRole('list', { name: 'Versions: legend' });
+    expect(legend.querySelector(`[data-legend-key="${OTHER_PIE_KEY}"]`)).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '2.52' }));
+    const picked = onPick.mock.calls.at(-1)?.[0] as { keys: string[] };
+    expect(p.model.all.find((r) => r.key === picked.keys[0])?.name).toBe('2.52');
+  });
+});

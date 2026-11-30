@@ -19,6 +19,7 @@ import {
 import { autoVis, type ExploreResult, type VisKind } from './autovis';
 import { barAction, barHint, type BarContext } from './barAction';
 import { fitBarchart } from './barchart';
+import { pieShares } from '../engine/canvas2d/pieLayout';
 import { fitPie, OTHER_PIE_KEY, pieGuard, piePlan, type PieModel } from './pie';
 import { coverageText, panelCsv, panelRows } from './reduce';
 
@@ -228,5 +229,80 @@ describe('unit:category-other', () => {
     const b = barAction({ keys: [key40], gesture: 'click', source: 'pointer' }, c);
     expect(b.kind === 'click' && b.filter).toEqual({ key: 'version', value: '2.40' });
     expect(COMPLETE.truncated).toBe(false);
+  });
+});
+
+describe('unit:category-other (one thin wedge, review r1)', () => {
+  // 97, 2.5 and 0.5 at a 60 px radius: 0.5 % is a 1.9 px arc, 2.5 % a 9.4 px one.
+  const ONE_THIN = [
+    { labels: { version: '2.50' }, value: 97 },
+    { labels: { version: '2.51' }, value: 2.5 },
+    { labels: { version: '2.52' }, value: 0.5 },
+  ];
+  const SIZE = { width: 136, height: 136 };
+
+  it('a single wedge under 6 px goes into other (1), with its member', () => {
+    const m = pieModel(instant(ONE_THIN));
+    const fit = fitPie(m, SIZE);
+    expect(fit.data.categories.map((r) => r.name)).toEqual(['2.50', '2.51', 'other (1)']);
+    const other = fit.data.categories[2];
+    expect(other?.key).toBe(OTHER_PIE_KEY);
+    expect(other?.members?.map((x) => x.name)).toEqual(['2.52']);
+  });
+
+  it('its table row is shown as other (1); a click selects the member and inspects it', () => {
+    const m = pieModel(instant(ONE_THIN));
+    const fit = fitPie(m, SIZE);
+    const rows = panelRows('pie', m.all, fit.data.categories, NONE);
+    expect(rows.rows.map((r) => [r.cells[0], r.cells[5]])).toEqual([
+      ['2.50', '2.50'],
+      ['2.51', '2.51'],
+      ['2.52', 'other (1)'],
+    ]);
+    const c: BarContext = {
+      model: m,
+      drawn: fit.data.categories,
+      surface: 'board',
+      filters: [],
+      origin: { surface: 'board', panelId: 'p-1', title: 'Versions', query: null, unit: NONE },
+      window: { fromMs: 0, toMs: 1 },
+    };
+    const a = barAction({ keys: [OTHER_PIE_KEY], gesture: 'click', source: 'pointer' }, c);
+    if (a.kind !== 'click') throw new Error('not a click');
+    const member = m.all.find((r) => r.name === '2.52')?.key;
+    expect(a.selection.keys).toEqual([member]);
+    expect(a.target.target.members?.map((x) => x.name)).toEqual(['2.52']);
+    expect(a.filter).toBeNull();
+  });
+});
+
+describe('unit:pie-shares (large values, review r1)', () => {
+  it('[1e308, 1e308] is two halves: a pie, two half wedges, 50 % each', () => {
+    const r = instant([
+      { labels: { v: 'a' }, value: 1e308 },
+      { labels: { v: 'b' }, value: 1e308 },
+    ]);
+    const m = pieModel(r);
+    const fit = fitPie(m, { width: 136, height: 136 });
+    expect(fit.data.categories.map((x) => x.members)).toEqual([null, null]);
+    expect(panelRows('pie', m.all, fit.data.categories, NONE).rows.map((x) => x.cells[2])).toEqual([
+      '50',
+      '50',
+    ]);
+  });
+
+  it('a share is never NaN or infinite, and the shares sum to 1', () => {
+    for (const values of [
+      [1e308, 1e308],
+      [Number.MAX_VALUE, Number.MAX_VALUE, 1],
+      [5e-324, 5e-324],
+      [3, 1],
+    ]) {
+      const s = pieShares(values);
+      for (const x of s) expect(Number.isFinite(x)).toBe(true);
+      expect(s.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 12);
+    }
+    expect(pieShares([3, 1])).toEqual([0.75, 0.25]);
+    expect(pieShares([0, 0])).toEqual([0, 0]);
   });
 });
