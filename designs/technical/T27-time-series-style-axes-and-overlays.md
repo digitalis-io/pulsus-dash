@@ -269,7 +269,7 @@ export function regionBands(regions: readonly TimeRegion[], window: TimeWindow, 
 ## 6. Data & storage
 
 Board spec, the **style version** (the next free one, [T24](T24-geo-schematic-and-widget-panels.md)
-§5.0; v16 at the time of writing; I-1 took v20, #405; I-2 took v22, #406; I-3 took v24, #407). Each implementation issue that adds keys takes the next free
+§5.0; v16 at the time of writing; I-1 took v20, #405; I-2 took v22, #406; I-3 took v24, #407; I-4 took v25, #408). Each implementation issue that adds keys takes the next free
 version, with the identity upcast ([T11-016](T11-postgres-schema.md#t11-016--document-upcasters-are-golden-tested))
 and a `vN-….json` fixture; an older server refuses the new keys with `board.json.unknownKey`, shown as
 "This server does not support these style options yet". The editor stores only non-defaults.
@@ -377,3 +377,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.0-rc | 2026-11-29 | #405 (I-1): fill and stacking on line, ADR-0043, board spec v20; bars take the keys with bars on the engine (#69) |
 | 1.0-rc | 2026-11-29 | #406 (I-2): draw styles on line (width, dash, dot, points, the bars draw style, negative-Y), board spec v22; the draw members are optional on the seam (absent = today's picture; a board panel resolves `showPoints` `auto`); a dense bars series draws one bar per CSS px column over its extremes; the bars kind takes the keys with bars on the engine (#69) |
 | 1.0-rc | 2026-11-30 | #407 (I-3): interpolation and missing data on line, board spec v24, fixture `style-interp.json`; the members are optional on the seam (absent = linear, gaps); `connect` measures a NaN run by its bracketing finite samples; the break-above applies after `zero` and `connect` and is always a gap; a zeroed NaN hovers as NaN ("no value", JSON `null` from the worker); a step or smooth line draws no ADR-0036 `auto` area; the bars kind takes the keys with bars on the engine (#69) |
+| 1.0-rc | 2026-11-30 | #408 (I-4): value axes on line, board spec v25 (`vis.axes`; a heatmap stores its left scale only), fixture `axes.json`; `AxisSpec` gains `placement`; the series are drawn in the left axis's plot units (a right series mapped onto it), the domains kept in data units for the summary, the pin and the camera; log ticks every m-th whole exponent, symlog ticks 0 and ±c·10^k outward while they clear a label; the auto log axis (VIZ-014) on a board panel with no left axis stored; the right axis by incompatible units and the legend ownership glyph wait for per-series binding (T28, #158); the engine's axis text is #69 Part 1's (`Built::axes`) |

@@ -174,6 +174,28 @@ settings' FNV-1a hash without the cache. The hover sends a NaN value as JSON `nu
 `WasmFrame` reads it back as NaN, and the tooltip reads "no value". The shapes are built per frame
 from the drawn chunk, so the 3D forms (#410) can draw the same chunk per lane with the same bends.
 
+#### Value axes
+
+**Value axes** (#408, T27-006). `LineSpec` also parses `axes` (`dash_axes::scale::AxisSpec`) and
+`seriesStyle`; `LineStyle` parses `axis`. With either (`axes::uses_axes`), `build`:
+
+- resolves both axes over the drawn chunk (`axes::line_axes`: `dash_axes::scale::resolve_axis`);
+- lays them out (`dash_axes::lay_out_sides`: the left labels from `format_tick`, the right band,
+  the title bands);
+- for a non-linear left axis or a right axis, draws the chunk in the left axis's plot units
+  (`axes::scale_chunk`). Each series goes through `plot_units` on its side's axis, with its bases;
+  `raw` stays in data units. The chunk is rebuilt by each build under an id that derives from its
+  source and domains, so the renderer keeps it while the domains hold;
+- maps the thresholds into the left axis's scale (`lines_in_plot_units`);
+- clips the list under a hard limit;
+- counts the summary's `excluded` (in the a11y JSON as `{"nonPositive", "outside"}`).
+
+The summary's value axis and the stage's domain stay in data units, so the camera's pins are
+unchanged. The Line, Fill, Marks and Overlay items and the hover all map plot units linearly.
+`Built::axes` hands the laid-out axes to the engine's axis text, which #69 Part 1 draws: both
+models, the left and right labels with their y, each title and colour, the clip and the sides. Until
+then the engine draws the guides and the plot, but not the tick labels or titles.
+
 `Renderer::render` returns `Some(DrawnEvent)` only for a complete frame at a non-zero size with at
 least one item (the `drawn` event of ADR-0019, #90; Part C emits it).
 
