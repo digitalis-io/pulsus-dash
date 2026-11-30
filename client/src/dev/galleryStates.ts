@@ -201,8 +201,9 @@ export function stateGalleryEntries(w: TimeWindow, seed = GALLERY_SEED): StateGa
       data: { kind: 'series', series: wide, stepMs: span / 480 },
     },
     {
-      // Zoomed in: runs that hold their glyph (30 px and more), three adjacent 8 px failing runs
-      // of changing text that share one centred glyph, and 8 px runs alone that get none.
+      // Zoomed in: runs that hold their glyph (30 px and more); 8 px runs of changing states that
+      // get none; adjacent 8 px `ok` and `up` runs (one state, two texts) that share one centred
+      // glyph.
       id: 'state-timeline-zoomed',
       spec: spec(t('gallery.stateZoomed'), [...health, UP]),
       data: {
