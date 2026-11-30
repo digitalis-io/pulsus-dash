@@ -184,3 +184,11 @@ export function defaultPose(s: Stage3d, depth: number): Pose {
   }
   return { ...base, distance: hi };
 }
+
+/** The oblique pose's rise (stub until the oblique pose lands). */
+export const OBLIQUE_RISE = 0.35;
+
+/** The line's default pose (stub until the oblique pose lands). */
+export function obliquePose(s: Stage3d, depth: number): Pose {
+  return defaultPose(s, depth);
+}
