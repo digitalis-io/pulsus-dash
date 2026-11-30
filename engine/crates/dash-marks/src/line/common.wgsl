@@ -49,7 +49,35 @@ struct View {
   fade_right: vec4<u32>,
   // The background: the waterfall's hidden-line fill (ribbon mode 3).
   wf_bg: vec4<f32>,
+  // The waterfall's back lanes' middle and back hues (`wf_lane` the front one).
+  wf_mid: vec4<f32>,
+  wf_far: vec4<f32>,
+  // The scene (owner decision 2026-11-30): x its strength (0: the 2D picture), y the back lanes'
+  // halo alpha, z the selected lane's, w the halo's reach past the stroke, device px.
+  scene: vec4<f32>,
+  // The backdrop: the gradient's top and floor, and the vignette (its alpha: the corners' amount).
+  bg_top: vec4<f32>,
+  bg_floor: vec4<f32>,
+  bg_vignette: vec4<f32>,
+  // The value guides' colour in the scene, and the perspective lanes' lift (alpha: its amount).
+  scene_grid: vec4<f32>,
+  lift: vec4<f32>,
 };
+
+/// The scene's backdrop at device px `p` (owner decision 2026-11-30): a vertical gradient from
+/// `bg_top` to `bg_floor` darkened toward the edges by a soft radial vignette.
+fn backdrop(p: vec2<f32>) -> vec3<f32> {
+  let uv = p / max(view.device_px, vec2<f32>(1.0));
+  let c = mix(view.bg_top.rgb, view.bg_floor.rgb, smoothstep(0.0, 1.0, uv.y));
+  let q = (uv - vec2<f32>(0.5)) * 2.0;
+  let v = smoothstep(0.6, 1.5, length(q)) * view.bg_vignette.a;
+  return mix(c, view.bg_vignette.rgb, v);
+}
+
+/// What lies under the lanes at `p`: the clear, mixed toward the backdrop by the scene's strength.
+fn scene_bg(p: vec2<f32>) -> vec3<f32> {
+  return mix(view.wf_bg.rgb, backdrop(p), clamp(view.scene.x, 0.0, 1.0));
+}
 
 /// Where `lane` is drawn while the front moves (dash-scene `depth::lane_position`).
 fn lane_pos(lane: u32) -> f32 {
@@ -147,11 +175,27 @@ fn lane_depth(lane: u32) -> f32 {
   return clamp(lane_pos(lane) / max(view.style.w, 1.0), 0.0, 1.0);
 }
 
+/// The waterfall's hue of a back `lane` (owner decision 2026-11-30): cyan at the front, through
+/// teal, to blue at the deepest lane.
+fn depth_hue(lane: u32) -> vec3<f32> {
+  let d = lane_depth(lane);
+  if (d < 0.5) {
+    return mix(view.wf_lane.rgb, view.wf_mid.rgb, d * 2.0);
+  }
+  return mix(view.wf_mid.rgb, view.wf_far.rgb, d * 2.0 - 1.0);
+}
+
+/// `rgb` lifted toward the scene's lift colour as the perspective view and its scene come in.
+fn lifted(rgb: vec3<f32>) -> vec3<f32> {
+  return mix(rgb, view.lift.rgb, view.lift.a * min(view.style.y, clamp(view.scene.x, 0.0, 1.0)));
+}
+
 /// `c` (a series colour and alpha) of `lane` styled (owner decision 2026-11-30), crossfading
 /// from the series colour over the morph: in the waterfall the selected lane in `wf_front`, the
-/// comparison lane in `wf_compare`, the others in `wf_lane` at its opacity; in the perspective
-/// view the series colours, the back lanes slightly fainter with depth. Never mixed toward the
-/// background: the alpha is real (the core and fringe passes draw each pixel of a lane once).
+/// comparison lane in `wf_compare`, the others shading with depth (`depth_hue`) at `wf_lane`'s
+/// opacity; in the perspective view the series colours lifted toward `lift`, the back lanes
+/// slightly fainter with depth. Never mixed toward the background: the alpha is real (the core and
+/// fringe passes draw each pixel of a lane once).
 fn lane_colour(lane: u32, c: vec4<f32>) -> vec4<f32> {
   if (view.front.x < 0.0) {
     return c;
@@ -159,13 +203,13 @@ fn lane_colour(lane: u32, c: vec4<f32>) -> vec4<f32> {
   let q = view.style.x;
   let lf = f32(lane);
   if (lf == view.front.x) {
-    return vec4<f32>(mix(c.rgb, view.wf_front.rgb, q), c.a);
+    return vec4<f32>(lifted(mix(c.rgb, view.wf_front.rgb, q)), c.a);
   }
   if (lf == view.style.z) {
-    return vec4<f32>(mix(c.rgb, view.wf_compare.rgb, q), c.a);
+    return vec4<f32>(lifted(mix(c.rgb, view.wf_compare.rgb, q)), c.a);
   }
   let fade = 1.0 - view.style.y * view.front.y * lane_depth(lane);
-  return vec4<f32>(mix(c.rgb, view.wf_lane.rgb, q), c.a * mix(1.0, view.wf_lane.a, q) * fade);
+  return vec4<f32>(lifted(mix(c.rgb, depth_hue(lane), q)), c.a * mix(1.0, view.wf_lane.a, q) * fade);
 }
 
 /// The width scale of `lane`: the selected lane full (thicker in the waterfall), the comparison

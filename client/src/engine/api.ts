@@ -427,6 +427,8 @@ export type VisSpec =
       readonly axes?: readonly AxisSpec[];
       /** Per series key, its style; the engine reads its axis. */
       readonly seriesStyle?: Readonly<Record<string, SeriesStyle>>;
+      /** The 3D lines' halo (owner decision 2026-11-30); absent = on. False under forced colours. */
+      readonly glow?: boolean;
     }
   | {
       readonly kind: 'bars';

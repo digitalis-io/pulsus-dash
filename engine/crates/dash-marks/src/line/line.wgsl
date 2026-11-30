@@ -20,6 +20,8 @@ struct Out {
   // #69 Part 1: the instance's depth after the divide, and its depth cue (the lit draw).
   @location(5) @interpolate(flat) depth: f32,
   @location(6) @interpolate(flat) cue: f32,
+  // The halo's reach past the stroke, device px (0: a stroke, not a halo).
+  @location(7) @interpolate(flat) halo: f32,
 };
 
 /// Clips the device-px segment a→b to the rows [−m, H + m] (x needs no clip: columns lie in the
@@ -54,7 +56,13 @@ fn clip_rows(a: vec2<f32>, b: vec2<f32>, m: f32) -> array<vec2<f32>, 2> {
 
 @vertex
 fn vs(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f32, @location(2) vb: f32, @location(3) flags: u32) -> Out {
+  return stroke(vi, col, va, vb, flags, 0.0);
+}
+
+/// An instance's quad, its extrusion reaching `halo` device px past the stroke (the halo pass).
+fn stroke(vi: u32, col: u32, va: f32, vb: f32, flags: u32, halo: f32) -> Out {
   var o: Out;
+  o.halo = halo;
   let kind = (flags >> 4u) & 3u;
   let slot = flags & 15u;
   let lane = flags >> 16u;
@@ -65,6 +73,10 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f3
   }
   o.kind = kind;
   o.colour = view.colours[min(slot, 9u)];
+  // The value guides take the scene's cool grid colour as the scene comes in.
+  if (kind == 3u && slot == 8u) {
+    o.colour = mix(o.colour, view.scene_grid, clamp(view.scene.x, 0.0, 1.0));
+  }
   // #69 Part 1: the lanes past the 2D cap fade in; the item's alpha (the ribbon crossfade).
   if (kind != 3u) {
     let styled = lane_colour(lane, o.colour);
@@ -150,7 +162,7 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f3
   var d = vec2<f32>(1.0, 0.0);
   if (len > 0.0) { d = ab / len; }
   let n = vec2<f32>(-d.y, d.x);
-  let e = r + 1.0;
+  let e = r + halo + 1.0;
   let along = select(a - d * e, b + d * e, k.x > 0.5);
   let p = along + n * select(-e, e, k.y > 0.5);
   o.a = a;
@@ -267,4 +279,88 @@ fn shade(i: Out, core: bool) -> vec4<f32> {
   }
   let rgb = mix(i.colour.rgb, vec3<f32>(1.0), 0.55 * glow * glow);
   return vec4<f32>(lit(rgb, i.cue), i.colour.a * select(cov, 1.0, core));
+}
+
+/// The halo pass (owner decision 2026-11-30): each lane's stroke again, reaching `scene.w` device
+/// px past it, in its styled hue at the back lanes' halo alpha (fewer as the lanes crowd: none
+/// past 320 lanes) or the selected lane's stronger one, by the scene's strength.
+@vertex
+fn vs_glow(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f32, @location(2) vb: f32, @location(3) flags: u32) -> Out {
+  var none: Out;
+  none.pos = vec4<f32>(-2.0, -2.0, 0.0, 1.0);
+  none.kind = 3u;
+  let kind = (flags >> 4u) & 3u;
+  let lane = flags >> 16u;
+  if (kind == 3u || view.scene.x <= 0.0) {
+    return none;
+  }
+  var a = view.scene.y * min(1.0, 16.0 / max(view.style.w + 1.0, 1.0));
+  if (f32(lane) == view.front.x) {
+    a = view.scene.z;
+  }
+  if (a < 0.01) {
+    return none;
+  }
+  var o = stroke(vi, col, va, vb, flags, view.scene.w);
+  o.colour = vec4<f32>(o.colour.rgb, o.colour.a * a * view.scene.x);
+  return o;
+}
+
+/// The halo's weight at the fragment: the lane's halo alpha, falling to 0 over its reach past
+/// the stroke; < 0: not drawn.
+fn halo_weight(i: Out) -> f32 {
+  if (i.kind == 3u || i.kind == 4u || reveal_glow(i.pos.x) < 0.0) {
+    return -1.0;
+  }
+  let p = i.pos.xy;
+  let ab = i.b - i.a;
+  let ap = p - i.a;
+  let len2 = dot(ab, ab);
+  let h = dot(ap, ab);
+  var d: f32;
+  if (len2 <= 0.0 || h <= 0.0) {
+    d = length(ap);
+  } else if (h >= len2) {
+    d = length(p - i.b);
+  } else {
+    d = abs(ap.x * ab.y - ap.y * ab.x) / sqrt(len2);
+  }
+  let t = clamp((d - i.r) / max(i.halo, 1e-3), 0.0, 1.0);
+  let g = (1.0 - t) * (1.0 - t) * i.colour.a;
+  return select(-1.0, g, g > 0.0);
+}
+
+/// The halo on the dark scene, blended `max`: the backdrop with the lane's light added, so a
+/// lane's overlapping capsules and crowded lanes never add up, and nothing brighter is dimmed.
+@fragment
+fn fs_glow_add(i: Out) -> @location(0) vec4<f32> {
+  let g = halo_weight(i);
+  if (g < 0.0) {
+    discard;
+  }
+  return vec4<f32>(scene_bg(i.pos.xy) + i.colour.rgb * g, 1.0);
+}
+
+/// The halo on the light scene, blended `min`: the backdrop mixed toward the lane's hue.
+@fragment
+fn fs_glow_over(i: Out) -> @location(0) vec4<f32> {
+  let g = halo_weight(i);
+  if (g < 0.0) {
+    discard;
+  }
+  return vec4<f32>(mix(scene_bg(i.pos.xy), i.colour.rgb, g), 1.0);
+}
+
+/// The scene's backdrop (owner decision 2026-11-30): one triangle over the frame, at the scene's
+/// strength over the clear.
+@vertex
+fn vs_backdrop(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
+  let x = f32((vi << 1u) & 2u) * 2.0 - 1.0;
+  let y = f32(vi & 2u) * 2.0 - 1.0;
+  return vec4<f32>(x, y, 1.0, 1.0);
+}
+
+@fragment
+fn fs_backdrop(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+  return vec4<f32>(backdrop(pos.xy), clamp(view.scene.x, 0.0, 1.0));
 }

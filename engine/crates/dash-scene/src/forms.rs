@@ -31,6 +31,8 @@ pub struct Info3d {
     pub back_lane: f32,
     /// The theme (the waterfall's colours).
     pub theme: Theme,
+    /// The lines' halo in the scene (the spec's `glow`: off under forced colours).
+    pub glow: bool,
 }
 
 /// Sets the list's view for `camera` at morph progress `p` (plan §3.1–§3.3): its `view_proj`, the
@@ -56,9 +58,13 @@ pub fn apply_view(list: &mut DrawList, camera: &Camera, p: f64, css: Size64, inf
         cue: cue.map(|c| c as f32),
         waterfall: camera.waterfall() as f32,
         floor: camera.floor() as f32,
-        wf_lane: dash_marks::desc::waterfall_lane(info.theme),
+        wf_lane: dash_marks::desc::waterfall_lanes(info.theme),
         wf_compare: colour(info.theme, ColourRole::WaterfallCompare),
-        wf_front: colour(info.theme, ColourRole::Text),
+        wf_front: colour(info.theme, ColourRole::WaterfallSelected),
+        scene: dash_marks::desc::Scene3d {
+            strength: camera.scene() as f32,
+            ..dash_marks::desc::Scene3d::of(info.theme, info.glow)
+        },
     };
 }
 
@@ -327,6 +333,8 @@ pub struct Overlays3d<'a> {
     pub events: &'a [f64],
     pub under: &'a [OverlayShape],
     pub over: &'a [OverlayShape],
+    /// The time axis's ticks: on the front plane, in the scene's label colour as it comes in.
+    pub ticks: &'a [OverlayShape],
     pub back_lane: f32,
     pub theme: Theme,
 }
@@ -343,6 +351,7 @@ fn front(css: [f32; 4], colour: Rgba8) -> PlaneQuad {
         v: [0.0, css[3], 0.0],
         colour,
         fade: false,
+        scene: false,
     }
 }
 
@@ -355,6 +364,14 @@ pub fn planes_3d(o: &Overlays3d) -> Vec<PlaneQuad> {
     for s in o.under.iter().chain(o.over) {
         if let OverlayShape::Rect { css, colour } = *s {
             out.push(front(css, colour));
+        }
+    }
+    for s in o.ticks {
+        if let OverlayShape::Rect { css, colour } = *s {
+            out.push(PlaneQuad {
+                scene: true,
+                ..front(css, colour)
+            });
         }
     }
     let back = o.back_lane;
@@ -370,6 +387,7 @@ pub fn planes_3d(o: &Overlays3d) -> Vec<PlaneQuad> {
                 v: [0.0, 0.0, back],
                 colour: c,
                 fade: true,
+                scene: false,
             });
             // Right face.
             out.push(PlaneQuad {
@@ -378,6 +396,7 @@ pub fn planes_3d(o: &Overlays3d) -> Vec<PlaneQuad> {
                 v: [0.0, 0.0, back],
                 colour: c,
                 fade: true,
+                scene: false,
             });
         }
     }
@@ -404,6 +423,7 @@ pub fn planes_3d(o: &Overlays3d) -> Vec<PlaneQuad> {
                 v: [0.0, 0.0, back],
                 colour: with_alpha(colour(o.theme, role), plane_a),
                 fade: true,
+                scene: false,
             });
         }
     }
@@ -421,15 +441,17 @@ pub fn planes_3d(o: &Overlays3d) -> Vec<PlaneQuad> {
             v: [0.0, 0.0, back],
             colour: muted,
             fade: true,
+            scene: false,
         });
     }
     out
 }
 
-/// The 3D lanes' floor (owner decision 2026-11-30): each lane's baseline, a thin strip along x on
-/// the plot's floor (the value axis's minimum) in the waterfall's lane hue (the front lane's in
-/// the text colour) at 0.35 opacity, and the floor grid's depth lines at the time ticks in
-/// `chart-grid`; all fading in with the planes.
+/// The 3D lanes' floor (owner decision 2026-11-30): a faint accent-tinted plane under the lanes
+/// (`scene-floor-plane`), each lane's baseline, a thin strip along x on the plot's floor (the
+/// value axis's minimum) in the waterfall's front hue (the front lane's in the selected colour) at
+/// 0.35 opacity, and the floor grid's depth lines at the time ticks in the scene's cool
+/// `scene-grid`; all fading in with the planes.
 pub fn lane_floor(
     plot: &PlotRect,
     lanes: &[u16],
@@ -439,10 +461,18 @@ pub fn lane_floor(
     theme: Theme,
 ) -> Vec<PlaneQuad> {
     let floor = (plot.y + plot.height) as f32;
-    let lane_c = with_alpha(dash_marks::desc::waterfall_lane(theme), 0.35);
-    let front_c = with_alpha(colour(theme, ColourRole::Text), 0.35);
+    let lane_c = with_alpha(dash_marks::desc::waterfall_lanes(theme)[0], 0.35);
+    let front_c = with_alpha(colour(theme, ColourRole::WaterfallSelected), 0.35);
     let mut seen = std::collections::BTreeSet::new();
-    let mut out = Vec::new();
+    // The floor plane first, under the baselines and the grid.
+    let mut out = vec![PlaneQuad {
+        origin: [plot.x as f32, floor, 0.0],
+        u: [plot.width as f32, 0.0, 0.0],
+        v: [0.0, 0.0, back_lane],
+        colour: colour(theme, ColourRole::SceneFloorPlane),
+        fade: true,
+        scene: false,
+    }];
     // At most about 40 baselines: every lane up to 40, then every k-th (and the front one), so a
     // fleet's floor never fills in.
     let stride = lanes.len().div_ceil(40).max(1) as u16;
@@ -458,9 +488,10 @@ pub fn lane_floor(
             v: [0.0, 0.0, 0.06],
             colour: if Some(l) == front { front_c } else { lane_c },
             fade: true,
+            scene: false,
         });
     }
-    let grid = colour(theme, ColourRole::ChartGrid);
+    let grid = colour(theme, ColourRole::SceneGrid);
     for &x in tick_x {
         out.push(PlaneQuad {
             origin: [x as f32 - 0.5, floor, 0.0],
@@ -468,6 +499,7 @@ pub fn lane_floor(
             v: [0.0, 0.0, back_lane],
             colour: grid,
             fade: true,
+            scene: false,
         });
     }
     out
@@ -494,6 +526,7 @@ pub fn comparison_labels(plot: &PlotRect, view: &ViewInputs, theme: Theme) -> Ve
             chip: None,
             anchor: TextAnchor::Billboard,
             fade: true,
+            scene: false,
         })
         .collect()
 }

@@ -518,12 +518,31 @@ pub fn build_frame(v: &Viewport) -> Built {
                 domain: ra.domain,
             });
         }
+        // The lane labels (owner decision 2026-11-30), placed for the camera's end pose.
+        let end = match v.camera {
+            Camera::Morph(m) => Camera::Orbit3D(m.to),
+            c => c,
+        };
+        let mut always: Vec<u16> = plan.lanes.first().map(|_| 0u16).into_iter().collect();
+        always.extend(crate::lane_labels::breaching(&items, spec));
+        let labels = crate::lane_labels::place(&crate::lane_labels::LabelsIn {
+            items: &items,
+            camera: &end,
+            css,
+            plot,
+            spacing: plan.spacing,
+            always: &always,
+        });
+        layer
+            .runs
+            .extend(crate::lane_labels::runs(&labels, &plot, v.theme));
         pick3d = Some(crate::hover::Pick3d {
             items,
             spacing: plan.spacing,
             front_move: (front_move.0, front_move.1, f64::from(front_move.2)),
             plot,
             view: window,
+            labels: labels.labels,
         });
         forms::push_lines_3d(
             &mut list,
@@ -747,12 +766,18 @@ pub fn build_frame(v: &Viewport) -> Built {
     shapes.extend(event_shapes(&plot, window, &v.events, axis.manual, v.theme));
     shapes.extend(heads);
     // The label layer's rules: on the front plane in 3D, else with the text (drawn with fonts only).
+    // The time ticks first, as the label layer drew them (2D); in 3D on the front plane, where
+    // they take the scene's label colour.
+    let ticks = std::mem::take(&mut layer.ticks);
     let mut text_shapes = std::mem::take(&mut layer.over);
     if three_d {
         shapes.append(&mut text_shapes);
+    } else {
+        text_shapes.splice(0..0, ticks.iter().copied());
     }
     let info = forms::Info3d {
         theme: v.theme,
+        glow: spec.glow,
         plot,
         depth: plan.depth,
         spacing: plan.spacing,
@@ -767,6 +792,7 @@ pub fn build_frame(v: &Viewport) -> Built {
             events: &v.events,
             under: &under,
             over: &shapes,
+            ticks: &ticks,
             back_lane: info.back_lane,
             theme: v.theme,
         });

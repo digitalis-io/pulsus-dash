@@ -282,6 +282,9 @@ fn a_translucent_back_lane_is_even_along_its_length() {
         ));
         let mut l = list_of(flat4_n(12), Some(cam), DepthMode::Test, true);
         l.view.lane_spacing = spacing;
+        // One hue at every depth (the depth palette has its own test, unit:scene-3d): the
+        // brightest blue per column is then lane 0's wherever the lanes end.
+        l.view.wf_lane = [l.view.wf_lane[0]; 3];
         for i in &mut l.items {
             if let MarkItem::Line {
                 width_css, depth, ..
