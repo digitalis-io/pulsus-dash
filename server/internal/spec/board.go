@@ -1,6 +1,7 @@
 // Package spec is the board spec (plan #61 §3.4; v2 by plan #64 Part B §3.1, v3 by #173 Part 1, v4 by
 // #215, v5 by #198 Part 1, v6 by #216 Part 1, v7 by #234 Part 1, v8 by #290, v9 by #289, v10 by #204, v11 by #295, v12 by #298, v13 by #294, v14 by #292,
-// v15 by #204, v16 by #370, v17 by #372, v18 by #170, v19 by #414, v20 by #405, v21 by #208, v25, the table-instant version): strict,
+// v15 by #204, v16 by #370, v17 by #372, v18 by #170, v19 by #414, v20 by #405, v21 by #208, v22 by
+// #406, v25, the table-instant version): strict,
 // presence-aware decoding, validation with JSON-pointer field errors, the upcaster entry point
 // (T11 §4.0), canonical JSON and the RFC 6902 patch recorded in the audit trail (T11-006).
 package spec
@@ -30,9 +31,11 @@ import (
 // table version, adds the kinds table and bargauge and their options (#414, T22 §4.7.8); 20, the
 // style version, adds a line's options fillOpacity, gradientMode, stack and stackGroup (#405, T27
 // §6); 21, the histogram version, adds vis.kind histogram with its options binMode, binCount,
-// binWidth, scale, groupMode and cumulative (#208, T21 §5); 22 to 24 are taken by the line draw
-// styles, interpolation and axes (#406, #407, #408); 25, the table-instant version, adds a table's
-// options.queryType (T22-020). Each version is a subset of the next.
+// binWidth, scale, groupMode and cumulative (#208, T21 §5); 22, the draw-style version, adds a
+// line's options drawStyle, lineWidth, lineStyle, dash, showPoints, pointSize, transform, barWidth
+// and barAlignment (#406, T27 §6); 23 and 24 are taken by the interpolation and axes (#407, #408);
+// 25, the table-instant version, adds a table's options.queryType (T22-020). Each version is a
+// subset of the next.
 const BoardSchemaVersion int64 = 25 // adds a table's queryType, the table-instant version
 
 // Board is a board spec. Panels are the ungrouped panels drawn above the sections. Tags are 0 to
@@ -257,6 +260,19 @@ type Options struct {
 	Scale      *string  `json:"scale,omitempty"`
 	GroupMode  *string  `json:"groupMode,omitempty"`
 	Cumulative *string  `json:"cumulative,omitempty"`
+	// Line (v22, the draw-style version, #406, T27 §6): the draw style, the stroke's width (0 to
+	// 10 in 0.5 steps), style and dash (two integers 1 to 64, only with the dash style), when the
+	// points show and their size (an integer 1 to 40), the negative-Y transform, and the bars draw
+	// style's bar width (0.1 to 1) and alignment.
+	DrawStyle    *string   `json:"drawStyle,omitempty"`
+	LineWidth    *float64  `json:"lineWidth,omitempty"`
+	LineStyle    *string   `json:"lineStyle,omitempty"`
+	Dash         []float64 `json:"dash,omitempty"`
+	ShowPoints   *string   `json:"showPoints,omitempty"`
+	PointSize    *float64  `json:"pointSize,omitempty"`
+	Transform    *string   `json:"transform,omitempty"`
+	BarWidth     *float64  `json:"barWidth,omitempty"`
+	BarAlignment *string   `json:"barAlignment,omitempty"`
 }
 
 // Sort is options.sort: a name (every kind but the table) or a table's 1 to 3 keys (v19). The

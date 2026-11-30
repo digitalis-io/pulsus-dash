@@ -800,3 +800,65 @@ describe('unit:route-engine-reason (slow boot over a slow network)', () => {
     expect(reason(root)).toBeNull();
   });
 });
+
+describe('unit:route-engine-retry (a failure earlier in the session)', () => {
+  afterEach(async () => {
+    const { clearSessionFailed } = await import('./failFlag');
+    clearSessionFailed();
+    document.body.replaceChildren();
+    vi.restoreAllMocks();
+  });
+
+  const reason = (root: HTMLElement): string | null => root.getAttribute('data-engine-reason');
+  const live = (root: HTMLElement): string | null | undefined =>
+    root.querySelector('canvas:not([data-retired])')?.getAttribute('data-engine');
+
+  it('draws on Canvas 2D at once, `retrying:<n>:<reason>`, then moves to the engine when the retry boots', async () => {
+    const { asRetry, bootPolicy, markOnFailure } = await import('./failFlag');
+    sessionStorage.setItem('pulsus-dash.engine-failed', '1');
+    sessionStorage.setItem('pulsus-dash.engine-failed-reason', 'engine status timeout');
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const policy = bootPolicy();
+    const p = pending();
+    const b = backend();
+    const c2d = fakeEngine();
+    const e = new RoutingEngine(markOnFailure(asRetry(policy, p.load)), c2d, {
+      retrying: 'retrying:1:engine status timeout',
+    });
+    const { root, canvas } = host();
+    const f = e.createFrame(canvas, INIT);
+    f.setSpec(LINE_A);
+    f.setData(D);
+    await flush();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(live(root)).toBe('canvas2d');
+    expect(reason(root)).toBe('retrying:1:engine status timeout');
+    p.resolve(b);
+    await flush();
+    await flush();
+    expect(live(root)).toBe('wasm-webgpu');
+    expect(reason(root)).toBeNull();
+    expect(sessionStorage.getItem('pulsus-dash.engine-failed')).toBeNull();
+    f.dispose();
+  });
+
+  it('a retry that fails stays on Canvas 2D with its reason, and the count goes up', async () => {
+    const { asRetry, bootPolicy, markOnFailure } = await import('./failFlag');
+    sessionStorage.setItem('pulsus-dash.engine-failed', '2');
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const p = pending();
+    const c2d = fakeEngine();
+    const e = new RoutingEngine(markOnFailure(asRetry(bootPolicy(), p.load)), c2d, {
+      retrying: 'retrying:2:earlier',
+    });
+    const { root, canvas } = host();
+    e.createFrame(canvas, INIT).setSpec(LINE_A);
+    p.reject(new Error('engine status timeout'));
+    await flush();
+    await flush();
+    expect(live(root)).toBe('canvas2d');
+    expect(reason(root)).toBe('boot-failed:engine status timeout');
+    expect(sessionStorage.getItem('pulsus-dash.engine-failed')).toBe('3');
+  });
+});

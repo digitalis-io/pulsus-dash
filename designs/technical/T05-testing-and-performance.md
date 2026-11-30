@@ -1472,6 +1472,23 @@ previous release (`max` 2) refuses a v3 row.
 | `golden:inspector` | T25-013, VL-014, VL-016: open and collapsed, dark, light and forced colours (opaque) | PR |
 | `bench:inspector-redraw` | The redraw comparison with a selection and the Inspector open against neither: p95 ≤ +10 % (MINOR); measures `backdrop-filter` and selection redraws | PR (report) |
 
+**AI observability ([T31](T31-ai-observability-ingest-model-and-cost.md), [T32](T32-ai-observability-content-evaluation-and-rca.md); design only, 2026-11-30)**
+
+Each gate's checks are in the §10 table of its design. GenAI fixtures come from `pulsus-synth`
+GenAI presets (agent trees, usage, evaluation events, inference-server and DCGM metrics) and the
+GenAI scenarios of the incident replay corpus (§4.5).
+
+| Gates | Design | Stage |
+|---|---|---|
+| `unit:aio-alias-table`, `unit:aio-anatomy`, `unit:aio-logical-call`, `unit:aio-forecast-backtest`, `unit:aio-run-tree`, `unit:aio-run-diff`, `unit:aio-river-widths`, `unit:aio-server-normalise`, `unit:aio-rag-metrics`, `unit:aio-change-point` | T31 §10 | PR |
+| `prop:aio-no-double-count`, `prop:aio-attribution-sum` | T31 §10 | PR |
+| `itest:aio-semconv-fixture`, `itest:aio-upstream-sdks`, `itest:aio-conformance`, `itest:aio-price-versions`, `itest:aio-burn-rate`, `itest:aio-rule-backtest`, `itest:aio-reconcile`, `itest:aio-costliest-runs`, `itest:aio-markers`, `itest:aio-instance-join`, `itest:aio-grouping` | T31 §10 | PR |
+| `e2e:aio-agent-run`, `e2e:aio-drill-path`, `e2e:aio-morph`, `golden:aio-views` | T31 §10 | PR |
+| `bench:aio-overview`, `bench:aio-deriver`, `bench:aio-run-10k`, `bench:aio-density`, `bench:aio-fleet-3d`, `bench:aio-cost-query` | T31 §7 | nightly |
+| `unit:aio-redact-corpus`, `unit:aio-numeric-grounding`, `prop:aio-regression-power`, `prop:aio-regression-fpr` | T32 §10 | PR |
+| `itest:aio-content-path`, `itest:aio-capture-ceiling`, `itest:aio-reveal-rbac`, `itest:aio-content-audit`, `itest:aio-content-retention`, `itest:aio-prompt-registry`, `itest:aio-sandbox-replay`, `itest:aio-evaluators`, `itest:aio-eval-events`, `itest:aio-eval-backpressure`, `itest:aio-golden-on-deploy`, `itest:aio-miss-precedes`, `itest:aio-security-events`, `itest:aio-detector-plugin`, `itest:aio-mcp-tools`, `e2e:aio-prompt-diff`, `e2e:aio-sessions` | T32 §10 | PR |
+| `eval:aio-grounding`, `eval:aio-safety-corpus`, `eval:aio-rca-corpus`, `eval:aio-nlq`; `bench:aio-content-put`, `bench:aio-reveal`, `bench:aio-eval-lag` | T32 §7, §10 | nightly |
+
 ## 8. Security, tenancy & RBAC
 
 - Lean bug-report replays contain no telemetry values. Full replays are scope-checked on playback,

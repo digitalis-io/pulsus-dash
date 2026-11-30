@@ -4,7 +4,7 @@
  * geomap keys by v7, plan #234 Part 1 §3.3, T24 §5.15; the log display keys by v12, #298; the stat's queryType by v14, #292;
  * a Logs panel's minimap and prettify by v16, the log-view version, #370; its dedupe by v17, the
  * log-dedupe version, #372; the state timeline's keys by v18, #170, T21 §5; the table version's keys by v19, #414; a line's fill and stacking by v20, #405,
- * T27 §6; the histogram's keys by v21, #208, T21 §5): the
+ * T27 §6; the histogram's keys by v21, #208, T21 §5; a line's draw style by v22, #406, T27 §6): the
  * keys each kind allows, their types, members and values, the kinds not drawn yet, a kind change
  * (valid values only, #173 Part 3a), and the bar chart's defaults. The Go tables
  * (`server/internal/spec/shape.go`, `validate.go`) are the same; both
@@ -87,6 +87,15 @@ export const OPTION_ORDER: readonly OptionKey[] = Object.freeze([
   'scale',
   'groupMode',
   'cumulative',
+  'drawStyle',
+  'lineWidth',
+  'lineStyle',
+  'dash',
+  'showPoints',
+  'pointSize',
+  'transform',
+  'barWidth',
+  'barAlignment',
 ] as const);
 
 /** The JSON type of each key (the shape pass). */
@@ -157,6 +166,15 @@ export const OPTION_TYPES: Readonly<
   scale: 'string',
   groupMode: 'string',
   cumulative: 'string',
+  drawStyle: 'string',
+  lineWidth: 'number',
+  lineStyle: 'string',
+  dash: 'array',
+  showPoints: 'string',
+  pointSize: 'number',
+  transform: 'string',
+  barWidth: 'number',
+  barAlignment: 'string',
 });
 
 /**
@@ -235,7 +253,21 @@ export const OPTION_KIND_TYPES = Object.freeze({
 /** The keys each kind allows, in `OPTION_ORDER`; any other key is `board.json.unknownKey`. */
 export const OPTION_KEYS: Readonly<Record<PanelVisKind, readonly OptionKey[]>> = Object.freeze({
   auto: ['reducer', 'parts'],
-  line: ['fillOpacity', 'gradientMode', 'stack', 'stackGroup'],
+  line: [
+    'fillOpacity',
+    'gradientMode',
+    'stack',
+    'stackGroup',
+    'drawStyle',
+    'lineWidth',
+    'lineStyle',
+    'dash',
+    'showPoints',
+    'pointSize',
+    'transform',
+    'barWidth',
+    'barAlignment',
+  ],
   bars: [],
   heatmap: [],
   stat: [
@@ -365,6 +397,11 @@ export const OPTION_VALUES = Object.freeze({
   scale: ['linear', 'log'],
   groupMode: ['stack', 'overlay'],
   cumulative: ['none', 'cdf', 'ecdf'],
+  drawStyle: ['line', 'bars', 'points'],
+  lineStyle: ['solid', 'dash', 'dot'],
+  showPoints: ['auto', 'always', 'never'],
+  transform: ['none', 'negativeY'],
+  barAlignment: ['before', 'centre', 'after'],
 } as const satisfies Record<string, readonly string[]>);
 
 /** A line's stack group (board spec v20, T27 §6; the Go `stackGroupPattern`): 1 to 40 characters. */
@@ -512,7 +549,7 @@ export function geomapOptions(o: VisOptions | undefined): GeomapOptions {
 /**
  * The options of `o` that `kind` allows with a valid value (`optionValueValid`, T22 §6.1, plan
  * #173 Part 3a §3.9); then `max` is dropped when min ≥ max, and `textMode` when it is `value` with
- * the `grid` layout, and `gradientMode` without `fillOpacity`. Undefined when none is left.
+ * the `grid` layout, `gradientMode` without `fillOpacity` and `dash` without the `dash` line style. Undefined when none is left.
  */
 export function keepOptions(kind: PanelVisKind, o: VisOptions | undefined): VisOptions | undefined {
   if (o === undefined) return undefined;
@@ -522,8 +559,10 @@ export function keepOptions(kind: PanelVisKind, o: VisOptions | undefined): VisO
   const { min, max } = kept as VisOptions;
   if (min !== undefined && max !== undefined && min >= max) delete kept['max'];
   if (kept['textMode'] === 'value' && kept['layout'] === 'grid') delete kept['textMode'];
-  // A gradient without its fill opacity is invalid (board spec v20).
+  // A gradient without its fill opacity is invalid (board spec v20), and a dash without the
+  // dash line style (v22).
   if (kept['fillOpacity'] === undefined) delete kept['gradientMode'];
+  if (kept['lineStyle'] !== 'dash') delete kept['dash'];
   return Object.keys(kept).length === 0 ? undefined : kept;
 }
 

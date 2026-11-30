@@ -305,7 +305,7 @@ Heatmap cells use `ramp[min(8, floor(9 · count / max))]`; zero counts are not f
   `(prefers-reduced-transparency: reduce)` (`charts/useAreaAllowed.ts`). Bars, heatmaps and stats
   are not shaded this way. The gallery's `line-area` and `line-area-manual` pages show it. A line
   spec's `style` other than the `auto` fill replaces this area ([Style and overlays](#style-and-overlays)).
-- **Style and overlays** (#405, T27 I-1). See [below](#style-and-overlays).
+- **Style and overlays** (#405 and #406, T27 I-1 and I-2). See [below](#style-and-overlays).
 - **Stacked bars.** Categories (`labels[categoryLabel]`) stack in `categoryOrder`, then the unlisted
   ones by name; the first 500 are drawn. Bucket _i_ spans from its start to the next bucket's start
   (the last one by the previous step); bars are 1 px narrower than their span. When there are more
@@ -340,9 +340,11 @@ height: h − 72 }`, the window across it; the finite values' max is at `y + 1.5
 
 A line spec's `style` ([T27 §5](../../designs/technical/T27-time-series-style-axes-and-overlays.md#5-interfaces),
 [ADR-0043](../../designs/adr/0043-line-spec-style.md)) is one `LineStyle` for every series: its
-`fill` and its `stack` (T27 I-1, #405; draw styles, interpolation, axes and the overlays follow in
-#406–#409). A board's line panel resolves it from `vis.options` (`vis/style.ts` `resolveStyle`;
-the [board spec v20 keys](../server/boards-api.md#line-fill-and-stacking-v20)):
+`fill` and its `stack` (T27 I-1, #405) and its draw members (T27 I-2, #406: below, [Draw
+styles](#draw-styles)); interpolation, axes and the overlays follow in #407–#409. A board's line
+panel resolves it from `vis.options` (`vis/style.ts` `resolveStyle`; the [board spec v20
+keys](../server/boards-api.md#line-fill-and-stacking-v20) and the [v22
+keys](../server/boards-api.md#line-draw-styles-v22)):
 
 | Option         | Style                                                                | Default        |
 | -------------- | -------------------------------------------------------------------- | -------------- |
@@ -390,6 +392,68 @@ field overrides (T28, #158) set it per series; bars take the keys with bars on t
 the 3D depth layers of the stacks (T27 §4.3) land with the 3D work. An older server refuses the
 keys (`board.json.unknownKey` at `…/vis/options/fillOpacity`), shown as "This server does not
 support these style options yet".
+
+#### Draw styles
+
+The draw members of `LineStyle` (T27-001, T27-005; #406) are optional on the seam: absent is
+today's picture (a solid `chart-line` stroke, no points, no transform), so a gallery or Explore
+spec without them draws as before. A board's line panel resolves them from its v22 options:
+
+| Option         | Style                                                                       | Board default     |
+| -------------- | --------------------------------------------------------------------------- | ----------------- |
+| `drawStyle`    | `draw`: `line`, `bars` or `points`                                          | `line`            |
+| `lineWidth`    | `width`, 0–10 CSS px in 0.5 steps; 0 draws no stroke                        | `chart-line` (1.5) |
+| `lineStyle`    | `dash`: `solid` (null), `dash` (`[on, off]`), `dot`                         | `solid`           |
+| `dash`         | the dash's `[on, off]`, integers 1–64 CSS px (only with `dash`)             | `[8, 4]`          |
+| `showPoints`   | `points`: `auto`, `always` or `never`                                       | `auto`            |
+| `pointSize`    | `pointSize`, the points' diameter, 1–40 CSS px                              | 5                 |
+| `transform`    | `negateY: true` for `negativeY`                                             | `none`            |
+| `barWidth`     | `bar.width`, 0.1–1 of the step                                              | 0.8               |
+| `barAlignment` | `bar.align`: `before`, `centre` or `after` the sample time                  | `centre`          |
+
+The geometry is `vis/drawStyle.ts`, in plot CSS px:
+
+- **The path** of a series (`seriesPath`): one vertex per drawn column (one per CSS px) at the
+  column's centre for each of its first, min, max and last samples in time order (a decimated
+  column keeps its extremes, so the coverage stays lossless), joined to the next column unless a
+  NaN lies between them (ADR-0036 decision 3), plus the joins to the samples just past each plot
+  edge (unsnapped), so the stroke runs to the edges while a refresh glides the window. A piece of
+  one vertex is a lone sample.
+- **Width.** A solid line is the plain line at `width`, its focus underlay 4 px wider.
+- **Dash** (`dashRuns`): `on` px drawn and `off` px skipped along each piece in screen space, from
+  its first vertex and continuous over its vertices (across columns); a dash that ends on a vertex
+  ends there. Each dash is stroked with butt ends and round joins at `width`.
+- **Dot** (`dotCentres`): discs of diameter `width` every `3 × width + 1` px along each piece (a gap
+  of `2 × width + 1`). A lone sample of a dashed or dotted line is a disc of radius `width`, as the
+  plain line's.
+- **Points** (`showsPoints`): discs of diameter `pointSize` at the path's in-window vertices;
+  `auto` draws them when the drawn mean spacing, (x of the last − x of the first in-window sample)
+  ÷ (count − 1), is at least `3 × pointSize + 4` px (a lone sample always), `always` always,
+  `never` not. `draw: 'points'` draws the points alone, at every drawn vertex. Points draw over the
+  line.
+- **Bars** (`barRects`): one rectangle per finite sample, `bar.width` × the series' step (its
+  smallest positive sample spacing; 1/20 of the window for one sample), before, centred on or after
+  the sample time, from its stacked base, else from the axis floor (0, or the axis minimum when 0 is
+  outside the axis) to the value, clipped to the plot. With more samples in the window than CSS px
+  columns, one 1 px bar per column spans the extremes of its bars instead. Bars are the series
+  colour at the fill opacity (opaque without one); no band fill or ADR-0036 area is drawn under
+  bars, points only or a width of 0.
+- **Negative-Y** (`negatedSeries`, `stackedOf`): every value is drawn as −v, negated before the
+  stack, so a stack piles down from 0, and the auto value domain keeps 0 at its top
+  (`negatedExtent`), so the picture hangs from 0; the hover rows keep v (`value`) with −v as `drawn`, and the
+  legend's Last, the table view and the CSV read the data, so they show v too.
+
+Under a selection the unmatched series' shapes are drawn at `opacity.dimmed` (no focus underlay);
+the range morph sweeps and fades them as it does the line. Canvas 2D draws the shapes in
+`canvas2d/drawStyle.ts`, clipped to the plot; the engine draws the same shapes
+([Engine › Draw styles](engine.md#draw-styles)) from `dash-scene::draw_style`, which equals the TS
+geometry bit for bit on `engine/fixtures/style-draw.json` (paths, dashes, dots, lone samples,
+`auto` points and bars, written by `scripts/engine-fixtures-draw.ts`; `unit:style-geometry`,
+`unit:engine-fixtures`). The gallery pages `line-styles` (2 px dashes with every point),
+`line-dots`, `line-points`, `line-bars` (stacked bars) and `line-negative` have native engine
+goldens and Canvas 2D baselines. **Limits:** one style per panel until field overrides (T28,
+#158), so the mirrored in/out picture (one series negated) needs them; the bars kind takes the keys
+with bars on the engine (#69); the 3D forms of T27 §4.3 (#410) draw the same drawn chunk per lane.
 
 ### Threshold lines (ADR-0022, #64 Part B)
 

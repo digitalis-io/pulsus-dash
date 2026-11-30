@@ -81,7 +81,7 @@ func withNewestKind(t *testing.T, raw []byte) []byte {
 	s["panels"] = append(panels, map[string]any{"id": "table-newest", "title": "Up now",
 		"grid":  map[string]any{"x": 0, "y": bottom, "w": 6, "h": 6},
 		"query": map[string]any{"lang": "promql", "text": "up"},
-		"vis": map[string]any{"kind": "table", "options": map[string]any{"queryType": "instant"}}})
+		"vis":   map[string]any{"kind": "table", "options": map[string]any{"queryType": "instant"}}})
 	b, err := json.Marshal(s)
 	if err != nil {
 		t.Fatal(err)

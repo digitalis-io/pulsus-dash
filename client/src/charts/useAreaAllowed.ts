@@ -3,29 +3,41 @@
  * colours are active or reduced transparency is asked for, true otherwise and without
  * `matchMedia`. It follows each query's `change`. The area repeats the series hue and encodes
  * nothing, so greyscale needs nothing, and nothing animates.
+ *
+ * `useGlowAllowed` is the same for the 3D lines' halo (owner decision 2026-11-30, T27 §4.3): false
+ * while forced colours are active.
  */
 import { useEffect, useState } from 'react';
 
-const QUERIES = ['(forced-colors: active)', '(prefers-reduced-transparency: reduce)'] as const;
+const AREA = ['(forced-colors: active)', '(prefers-reduced-transparency: reduce)'] as const;
+const GLOW = ['(forced-colors: active)'] as const;
 
-function allowed(): boolean {
+function allowed(queries: readonly string[]): boolean {
   if (typeof globalThis.matchMedia !== 'function') return true;
-  return QUERIES.every((q) => !globalThis.matchMedia(q).matches);
+  return queries.every((q) => !globalThis.matchMedia(q).matches);
 }
 
-export function useAreaAllowed(): boolean {
-  const [ok, setOk] = useState(allowed);
+function useNoneMatch(queries: readonly string[]): boolean {
+  const [ok, setOk] = useState(() => allowed(queries));
   useEffect(() => {
     if (typeof globalThis.matchMedia !== 'function') return undefined;
-    const lists = QUERIES.map((q) => globalThis.matchMedia(q));
+    const lists = queries.map((q) => globalThis.matchMedia(q));
     const on = (): void => {
-      setOk(allowed());
+      setOk(allowed(queries));
     };
     for (const l of lists) l.addEventListener('change', on);
     on();
     return () => {
       for (const l of lists) l.removeEventListener('change', on);
     };
-  }, []);
+  }, [queries]);
   return ok;
+}
+
+export function useAreaAllowed(): boolean {
+  return useNoneMatch(AREA);
+}
+
+export function useGlowAllowed(): boolean {
+  return useNoneMatch(GLOW);
 }

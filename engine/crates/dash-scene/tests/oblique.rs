@@ -1,13 +1,14 @@
-//! unit:oblique-pose (#69 Part 1, owner direction on the line's 3D look; T27 §4.3, VIZ-085): the
-//! default 3D pose of a line is an oblique waterfall. x and y stay parallel to the screen and depth
-//! runs up and to the right, so every lane keeps the same x scale; the morph from 2D starts
-//! bit-equal to the 2D view, each lane is offset by the same step, and the reset pose is the
-//! oblique one.
+//! unit:oblique-pose (owner decision 2026-11-30, the waterfall restyled; T27 §4.3, VIZ-085): the
+//! default 3D pose of a line is the oblique waterfall. x and y stay parallel to the screen and
+//! every lane is offset up and to the right by the same step; the stack fills the plot, the front
+//! lane at the bottom left and the deepest lane at the top right, and the offset grows with the
+//! lane count. The morph from 2D starts bit-equal to the 2D view.
 use dash_scene::camera::{
     Camera, MorphCamera, OrbitCamera, PlotCamera, Projection, YRange, world_to_css,
 };
+use dash_scene::depth::box_depth;
 use dash_scene::{PlotRect, Range64, Size64};
-use glam::DVec3;
+use glam::{DVec2, DVec3};
 
 const CSS: Size64 = Size64 {
     w: 1000.0,
@@ -19,6 +20,7 @@ const PLOT: PlotRect = PlotRect {
     width: 920.0,
     height: 560.0,
 };
+const A: f64 = 920.0 / 560.0;
 
 fn plot_cam() -> PlotCamera {
     PlotCamera {
@@ -30,67 +32,85 @@ fn plot_cam() -> PlotCamera {
     }
 }
 
-fn oblique(depth: f64) -> OrbitCamera {
-    OrbitCamera::oblique_pose(plot_cam(), PLOT.width / PLOT.height, depth)
+fn at(cam: &Camera, p: DVec3) -> DVec2 {
+    world_to_css(cam, CSS, &PLOT, p).unwrap_or_else(|| panic!("{p:?} behind"))
 }
 
 #[test]
-fn the_oblique_pose_keeps_x_and_y_parallel_to_the_screen() {
-    let o = oblique(1.0);
-    assert!(matches!(o.projection, Projection::Oblique { .. }));
-    assert_eq!((o.yaw, o.pitch), (0.0, 0.0));
-    let cam = Camera::Orbit3D(o);
-    let at = |p: DVec3| world_to_css(&cam, CSS, &PLOT, p).unwrap_or_else(|| panic!("behind"));
-    // Along x at a fixed lane: a horizontal line; along y: a vertical one (same x scale per lane).
-    for z in [0.0, 0.5, 1.0] {
-        let (a, b) = (at(DVec3::new(0.2, 0.3, z)), at(DVec3::new(1.4, 0.3, z)));
-        assert!((a.y - b.y).abs() < 1e-9, "z = {z}: x stays horizontal");
-        let c = at(DVec3::new(0.2, 0.9, z));
-        assert!((a.x - c.x).abs() < 1e-9, "z = {z}: y stays vertical");
-        let w = b.x - a.x;
-        let w0 = at(DVec3::new(1.4, 0.3, 0.0)).x - at(DVec3::new(0.2, 0.3, 0.0)).x;
+fn the_stack_fills_the_plot_with_equal_lane_offsets() {
+    for lanes in [2u32, 4, 30, 200, 2_000] {
+        let d = box_depth(lanes);
+        let o = OrbitCamera::oblique_pose(plot_cam(), A, d);
+        assert!(matches!(o.projection, Projection::Oblique { .. }));
+        assert_eq!((o.yaw, o.pitch), (0.0, 0.0));
+        let cam = Camera::Orbit3D(o);
+        let near = |p: DVec2, q: DVec2| (p - q).length() < 1e-6;
+        // The front lane's bottom left and the deepest lane's top right are the plot's corners.
         assert!(
-            (w - w0).abs() < 1e-9,
-            "z = {z}: every lane has the same x scale"
+            near(
+                at(&cam, DVec3::new(0.0, 0.0, 0.0)),
+                DVec2::new(PLOT.x, PLOT.y + PLOT.height)
+            ),
+            "{lanes}: the front lane at the bottom left"
         );
+        assert!(
+            near(
+                at(&cam, DVec3::new(A, 1.0, d)),
+                DVec2::new(PLOT.x + PLOT.width, PLOT.y)
+            ),
+            "{lanes}: the deepest lane at the top right"
+        );
+        // x and y parallel to the screen; equal offsets per lane.
+        let step = d / f64::from(lanes - 1);
+        let p = |k: u32| at(&cam, DVec3::new(0.7, 0.4, step * f64::from(k)));
+        let off = p(1) - p(0);
+        assert!(off.x > 0.0 && off.y < 0.0, "{lanes}: up and right: {off:?}");
+        assert!(((p(lanes - 1) - p(lanes - 2)) - off).length() < 1e-6);
+        let (a0, a1) = (
+            at(&cam, DVec3::new(0.2, 0.3, d)),
+            at(&cam, DVec3::new(1.4, 0.3, d)),
+        );
+        assert!((a0.y - a1.y).abs() < 1e-9, "{lanes}: x stays horizontal");
     }
-    // The whole box is on the canvas.
-    for x in [0.0, PLOT.width / PLOT.height] {
-        for y in [0.0, 1.0] {
-            for z in [0.0, 1.0] {
-                let p = at(DVec3::new(x, y, z));
-                assert!(
-                    p.x >= 0.0 && p.x <= CSS.w && p.y >= 0.0 && p.y <= CSS.h,
-                    "{p:?}"
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn lanes_step_up_and_right_by_the_same_offset() {
-    let o = oblique(1.0);
-    let cam = Camera::Orbit3D(o);
-    let at = |z: f64| world_to_css(&cam, CSS, &PLOT, DVec3::new(0.7, 0.4, z)).unwrap_or_default();
-    let lanes: Vec<_> = (0..4).map(|k| at(f64::from(k) / 3.0)).collect();
-    let step = lanes[1] - lanes[0];
+    // The stack's offset grows with the lane count; the front lane keeps most of the plot.
+    let rise = |lanes: u32| {
+        let d = box_depth(lanes);
+        let cam = Camera::Orbit3D(OrbitCamera::oblique_pose(plot_cam(), A, d));
+        let front = at(&cam, DVec3::new(A, 0.0, 0.0)).x - PLOT.x;
+        (
+            at(&cam, DVec3::new(0.0, 0.0, 0.0)).y - at(&cam, DVec3::new(0.0, 0.0, d)).y,
+            front,
+        )
+    };
+    let (r4, f4) = rise(4);
+    let (r30, _) = rise(30);
+    let (r200, f200) = rise(200);
+    assert!(r4 < r30 && r30 < r200, "{r4} {r30} {r200}");
+    // The lanes get shorter with more of them (owner decision 2026-11-30: lane height plus the
+    // rise fits the plot).
+    let height = |lanes: u32| {
+        let cam = Camera::Orbit3D(OrbitCamera::oblique_pose(plot_cam(), A, box_depth(lanes)));
+        at(&cam, DVec3::new(0.0, 0.0, 0.0)).y - at(&cam, DVec3::new(0.0, 1.0, 0.0)).y
+    };
+    let (h4, h40, h1808) = (height(4), height(40), height(1_808));
+    assert!(h4 > h40 && h40 > h1808, "{h4} {h40} {h1808}");
     assert!(
-        step.x > 0.0 && step.y < 0.0,
-        "up and to the right: {step:?}"
+        h1808 >= 0.25 * PLOT.height,
+        "a lane stays readable: {h1808}"
     );
-    for w in lanes.windows(2) {
-        let d = w[1] - w[0];
-        assert!(
-            (d - step).length() < 1e-9,
-            "equal lane offsets: {d:?} vs {step:?}"
-        );
-    }
+    assert!(
+        f4 >= 0.78 * PLOT.width,
+        "4 lanes: the front lane wide: {f4}"
+    );
+    assert!(
+        f200 >= 0.6 * PLOT.width,
+        "200 lanes: the front lane wide: {f200}"
+    );
 }
 
 #[test]
 fn the_morph_starts_bit_equal_to_2d_and_ends_on_the_oblique_pose() {
-    let o = oblique(1.0);
+    let o = OrbitCamera::oblique_pose(plot_cam(), A, box_depth(4));
     let flat = Camera::Plot2D(plot_cam()).view_proj_in(CSS, &PLOT);
     let m = |t: f64| {
         Camera::Morph(MorphCamera {
@@ -98,48 +118,15 @@ fn the_morph_starts_bit_equal_to_2d_and_ends_on_the_oblique_pose() {
             to: o,
             t,
         })
-        .view_proj_in(CSS, &PLOT)
     };
     assert_eq!(
-        m(0.0).to_cols_array(),
-        flat.to_cols_array(),
-        "t = 0 is the 2D view"
+        m(0.0).view_proj_in(CSS, &PLOT).to_cols_array(),
+        flat.to_cols_array()
     );
-    let end = Camera::Orbit3D(o).view_proj_in(CSS, &PLOT);
     assert_eq!(
-        m(1.0).to_cols_array(),
-        end.to_cols_array(),
-        "t = 1 is the oblique pose"
+        m(1.0).view_proj_in(CSS, &PLOT).to_cols_array(),
+        Camera::Orbit3D(o).view_proj_in(CSS, &PLOT).to_cols_array()
     );
-    // The front lane's points move steadily: no step jumps more than a tenth of the plot.
-    let p = DVec3::new(0.5, 0.5, 0.0);
-    let mut last = world_to_css(&Camera::Plot2D(plot_cam()), CSS, &PLOT, p).unwrap_or_default();
-    for k in 1..=100 {
-        let cam = Camera::Morph(MorphCamera {
-            from: plot_cam(),
-            to: o,
-            t: f64::from(k) / 100.0,
-        });
-        let q = world_to_css(&cam, CSS, &PLOT, p).unwrap_or_default();
-        assert!((q - last).length() < 0.1 * PLOT.height, "step {k}");
-        last = q;
-    }
-}
-
-#[test]
-fn the_shear_fits_any_box_depth() {
-    for d in [0.25, 0.5, 1.0, 1.6] {
-        let o = oblique(d);
-        let cam = Camera::Orbit3D(o);
-        let front = world_to_css(&cam, CSS, &PLOT, DVec3::new(0.0, 0.0, 0.0)).unwrap_or_default();
-        let back = world_to_css(&cam, CSS, &PLOT, DVec3::new(0.0, 0.0, d)).unwrap_or_default();
-        let off = back - front;
-        // The back lane sits up and right by the same share of the plot whatever the depth.
-        assert!(off.x > 0.0 && off.y < 0.0, "d = {d}: {off:?}");
-        let tilt = (-off.y / off.x).atan().to_degrees();
-        assert!(
-            (tilt - 45.0).abs() < 1e-6,
-            "d = {d}: the cabinet angle, {tilt}"
-        );
-    }
+    assert_eq!(m(0.0).waterfall(), 0.0);
+    assert_eq!(Camera::Orbit3D(o).waterfall(), 1.0);
 }

@@ -118,6 +118,8 @@ export class ControlledFrame implements ChartFrame {
   private readonly view: ViewController;
   private readonly canvas: HTMLCanvasElement;
   private view3dInput: (() => void) | null = null;
+  /** Where the 3D keyboard crosshair listens: the frame's key target (the line's slider). */
+  private readonly keyTarget3d: HTMLElement | null;
   private readonly timeZone: string;
   /** The page's reduced-motion preference (VL-016): the 3D morph and the front's move cut. */
   private readonly reduced: () => boolean;
@@ -142,6 +144,7 @@ export class ControlledFrame implements ChartFrame {
   ) {
     this.canvas = canvas;
     this.timeZone = init.timeZone;
+    this.keyTarget3d = init.keyTarget;
     this.reduced = deps.reducedMotion ?? reducedMotion;
     this.now = deps.now ?? (() => performance.now());
     this.setTimer = deps.setTimer ?? ((cb, ms) => Number(setTimeout(cb, ms)));
@@ -230,7 +233,7 @@ export class ControlledFrame implements ChartFrame {
           if (!this.disposed) inner.setView3d(r);
         },
         emit: (s) => {
-          this.emit('view3d', { available: true, view: s.view, p: s.p });
+          this.emit('view3d', { available: true, view: s.view, p: s.p, style: s.style });
           // In 3D (and while morphing) the view controller has the pointer and the wheel.
           this.controller.suspend(s.p > 0 || s.view === '3d');
           this.listen3d(s.p >= 1);
@@ -485,6 +488,12 @@ export class ControlledFrame implements ChartFrame {
     this.view.set(view, motion);
   }
 
+  /** The 3D look (owner decision 2026-11-30): the waterfall or the perspective floor. */
+  setView3dStyle(style: 'waterfall' | 'perspective'): void {
+    if (this.disposed) return;
+    this.view.setStyle(style);
+  }
+
   /**
    * The 3D input (plan §3.6): a left drag orbits, a right or middle drag pans, the wheel dollies
    * about the pointer, a double-click restores the default pose; on while in 3D at rest.
@@ -503,8 +512,25 @@ export class ControlledFrame implements ChartFrame {
       if ('setPointerCapture' in c) c.setPointerCapture(e.pointerId);
       e.preventDefault();
     };
+    // The 3D hover (owner decision 2026-11-30): the pointer at rest over the chart is an
+    // Overlay record; the engine resolves it on the lanes as presented. Never a camera move.
+    const hover = (x: number, y: number): void => {
+      this.inner.setOverlay({ hover: { kind: 'pointer', x, y }, box: null });
+    };
+    const leave = (): void => {
+      this.inner.setOverlay({ hover: { kind: 'none' }, box: null });
+      if (this.lastHover !== null) {
+        this.lastHover = null;
+        this.emit('hover', null);
+      }
+    };
     const move = (e: PointerEvent): void => {
-      if (drag === null || e.pointerId !== drag.id) return;
+      if (drag === null) {
+        const r = c.getBoundingClientRect();
+        hover(e.clientX - r.left, e.clientY - r.top);
+        return;
+      }
+      if (e.pointerId !== drag.id) return;
       const dx = e.clientX - drag.x;
       const dy = e.clientY - drag.y;
       drag.x = e.clientX;
@@ -512,6 +538,8 @@ export class ControlledFrame implements ChartFrame {
       drag.moved += Math.hypot(dx, dy);
       if (drag.pan) this.view.pan(dx, dy);
       else this.view.orbit(dx, dy);
+      // A drag moves the camera: the hover is cleared until the pointer rests again.
+      if (drag.moved > CLICK_SLOP_PX) leave();
     };
     const up = (e: PointerEvent): void => {
       const d = drag;
@@ -523,6 +551,8 @@ export class ControlledFrame implements ChartFrame {
       this.inner.select(e.clientX - r.left, e.clientY - r.top);
     };
     const wheel = (e: WheelEvent): void => {
+      // The waterfall's camera is fixed (owner decision 2026-11-30): the wheel and a pinch pass.
+      if (this.view.cameraFixed()) return;
       const r = c.getBoundingClientRect();
       this.view.wheel(e.clientX - r.left, e.clientY - r.top, e.deltaY);
       e.preventDefault();
@@ -533,6 +563,29 @@ export class ControlledFrame implements ChartFrame {
     const menu = (e: Event): void => {
       e.preventDefault();
     };
+    // The 3D keyboard crosshair (owner decision 2026-11-30): ←/→, Home and End step the time as
+    // in 2D (an Overlay key index); ↑/↓ step the tooltip's rows (ChartFrame), Esc clears.
+    let keyAt: number | null = null;
+    const keyTarget = this.keyTarget3d ?? c;
+    const key = (e: KeyboardEvent): void => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const n = this.inner.stage()?.pickCount ?? 0;
+      let next: number | null = null;
+      if (e.key === 'ArrowRight') next = keyAt === null ? 0 : keyAt + 1;
+      else if (e.key === 'ArrowLeft') next = keyAt === null ? n - 1 : keyAt - 1;
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = n - 1;
+      else if (e.key === 'Escape' && keyAt !== null) {
+        keyAt = null;
+        leave();
+        e.preventDefault();
+        return;
+      } else return;
+      if (n === 0) return;
+      e.preventDefault();
+      keyAt = Math.min(n - 1, Math.max(0, next));
+      this.inner.setOverlay({ hover: { kind: 'key', index: keyAt }, box: null });
+    };
     c.addEventListener('pointerdown', down);
     c.addEventListener('pointermove', move);
     c.addEventListener('pointerup', up);
@@ -540,7 +593,11 @@ export class ControlledFrame implements ChartFrame {
     c.addEventListener('wheel', wheel, { passive: false });
     c.addEventListener('dblclick', dbl);
     c.addEventListener('contextmenu', menu);
+    c.addEventListener('pointerleave', leave);
+    keyTarget.addEventListener('keydown', key);
     this.view3dInput = () => {
+      c.removeEventListener('pointerleave', leave);
+      keyTarget.removeEventListener('keydown', key);
       c.removeEventListener('pointerdown', down);
       c.removeEventListener('pointermove', move);
       c.removeEventListener('pointerup', up);

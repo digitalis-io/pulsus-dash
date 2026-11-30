@@ -177,9 +177,27 @@ func TestUpcasterAcceptsV1Unchanged(t *testing.T) {
 			if got, want := canon(t, b15), canon(t, raw); !bytes.Equal(got, want) {
 				t.Errorf("DecodeBoard(raw, 15) = %s, want %s", got, want)
 			}
-			// Versions 16 to 20 (#370, #372, #170, #414, #405), 21, the histogram version (#208),
-			// 22 to 24 (#406, #407, #408) and 25, the table-instant version: the identity again.
-			for _, v := range []int64{16, 17, 18, 19, 20, 21, 22, 23, 24, 25} {
+			// Versions 16 to 20 (#370, #372, #170, #414, #405) and 21, the histogram version
+			// (#208): the identity again.
+			for _, v := range []int64{16, 17, 18, 19, 20, 21} {
+				bv, err := DecodeBoard(raw, v)
+				if err != nil {
+					t.Fatalf("DecodeBoard(raw, %d): %v", v, err)
+				}
+				if got, want := canon(t, bv), canon(t, raw); !bytes.Equal(got, want) {
+					t.Errorf("DecodeBoard(raw, %d) = %s, want %s", v, got, want)
+				}
+			}
+			// Version 22 adds a line's draw style, the draw-style version (#406): the identity again.
+			b22, err := DecodeBoard(raw, 22)
+			if err != nil {
+				t.Fatalf("DecodeBoard(raw, 22): %v", err)
+			}
+			if got, want := canon(t, b22), canon(t, raw); !bytes.Equal(got, want) {
+				t.Errorf("DecodeBoard(raw, 22) = %s, want %s", got, want)
+			}
+			// Versions 23 and 24 (#407, #408) and 25, the table-instant version: the identity again.
+			for _, v := range []int64{23, 24, 25} {
 				bv, err := DecodeBoard(raw, v)
 				if err != nil {
 					t.Fatalf("DecodeBoard(raw, %d): %v", v, err)
@@ -1444,12 +1462,66 @@ func TestV21HistogramFixture(t *testing.T) {
 	}
 }
 
+// v22CanonicalSHA256 is the SHA-256 of v22-draw-style.json's canonical form; boards/spec.test.ts
+// holds the same value, so the two canonical forms are byte-equal.
+const v22CanonicalSHA256 = "abb14195d74c1e78e586813cc4818d9c6224276380e99af69d47b5ec1b84bc78"
+
+// unit:board-spec-style (#406; T27 §6, T11-016): board spec v22, the draw-style version, after v21
+// (#208). The fixture holds a dashed line with its points, a dotted line, stacked bars
+// after their samples and negated points; its first panel's first option is drawStyle, for
+// itest:board-spec-old-binary. It is valid and readable by this version only, round-trips
+// canonically, and v21 upcasts unchanged.
+func TestV22DrawStyleFixture(t *testing.T) {
+	raw := fixture(t, "v22-draw-style.json")
+	b, err := ParseNewBoard(raw)
+	if err != nil {
+		t.Fatalf("ParseNewBoard: %v", err)
+	}
+	c := canon(t, b)
+	if want := canon(t, raw); !bytes.Equal(c, want) {
+		t.Errorf("Canonical(board) = %s\nwant Canonical(raw) = %s", c, want)
+	}
+	h := ContentHash(c)
+	if got := hex.EncodeToString(h[:]); got != v22CanonicalSHA256 {
+		t.Errorf("ContentHash = %s, want %s", got, v22CanonicalSHA256)
+	}
+	again, err := ParseBoard(c)
+	if err != nil {
+		t.Fatalf("ParseBoard(canonical): %v", err)
+	}
+	if !reflect.DeepEqual(again, b) {
+		t.Errorf("ParseBoard(Canonical(board)) = %+v, want %+v", again, b)
+	}
+	o := b.Panels[0].Vis.Options
+	if o == nil || o.LineStyle == nil || *o.LineStyle != "dash" || !reflect.DeepEqual(o.Dash, []float64{6, 3}) {
+		t.Fatalf("panel 0 options = %+v, want lineStyle dash and dash [6, 3]", o)
+	}
+	if o4 := b.Panels[3].Vis.Options; o4 == nil || o4.Transform == nil || *o4.Transform != "negativeY" {
+		t.Fatalf("panel 3 options = %+v, want transform negativeY", o4)
+	}
+	v21 := fixture(t, "v21-histogram.json")
+	up, err := DecodeBoardUpTo(v21, 21, 22)
+	if err != nil {
+		t.Fatalf("DecodeBoardUpTo(v21-histogram, 21, 22): %v", err)
+	}
+	parsed21, err := ParseBoard(v21)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := canon(t, up), canon(t, parsed21); !bytes.Equal(got, want) {
+		t.Errorf("DecodeBoardUpTo(v21-histogram, 21, 22) = %s, want %s", got, want)
+	}
+	if _, err := DecodeBoardUpTo(raw, 22, 21); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoardUpTo(v22, 22, 21) = %v, want ErrSchemaTooNew", err)
+	}
+}
+
 // v25CanonicalSHA256 is the SHA-256 of v25-table-instant.json's canonical form; boards/spec.test.ts
 // holds the same value, so the two canonical forms are byte-equal.
 const v25CanonicalSHA256 = "1beb1529a82e0e4bd50c6d75f4b1818a6e045c5dc159702a31128f1ba051175c"
 
 // unit:board-spec-table-instant (T22-020, T11-016): board spec v25, the table-instant version, after
-// v22 to v24 (#406, #407, #408). The fixture holds an instant table and a range one; its first
+// v22 (#406) and v23 to v24 (#407, #408). The fixture holds an instant table and a range one; its first
 // panel's first option is options.queryType on a table, for itest:board-spec-old-binary. It is
 // valid and readable by this version only, round-trips canonically, and v21 upcasts unchanged.
 func TestV25TableInstantFixture(t *testing.T) {

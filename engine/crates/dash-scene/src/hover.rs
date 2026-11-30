@@ -57,6 +57,8 @@ pub struct Pick3d {
     pub front_move: (u32, u32, f64),
     pub plot: PlotRect,
     pub view: Range64,
+    /// The lane labels drawn (owner decision 2026-11-30): pick targets as the lanes are.
+    pub labels: Vec<crate::lane_labels::LaneLabel>,
 }
 
 /// How near a lane's line a click must be, CSS px.
@@ -110,6 +112,25 @@ pub fn pick_item_3d(
     let span = p3.view.hi - p3.view.lo;
     if !(span > 0.0 && plot.width > 0.0 && plot.height > 0.0) {
         return None;
+    }
+    // A lane's label is its lane (owner decision 2026-11-30): its last sample.
+    if let Some((key, _)) = crate::lane_labels::pick_label(p3, camera, css, x, y) {
+        let last = p3.items.iter().find_map(|it| {
+            let si =
+                (0..it.shown.min(it.lanes.len())).find(|s| it.chunk.series[*s].key_hash == key)?;
+            let vs = it.chunk.series_values(si);
+            (0..vs.len())
+                .rev()
+                .find(|k| vs[*k].is_finite() && it.chunk.t_ms(si, *k).is_finite())
+                .map(|k| (it.chunk.t_ms(si, k), vs[k]))
+        });
+        if let Some((t_ms, value)) = last {
+            return Some(HoverItem::Point {
+                key: format!("{key:016x}"),
+                t_ms,
+                value,
+            });
+        }
     }
     let vp = camera.view_proj_in(css, plot);
     // CSS px and the presented depth (clip z / w: smaller is nearer, as the depth test keeps).
@@ -207,6 +228,9 @@ pub struct HoverOut {
     pub x_css: f64,
     pub y_css: f64,
     pub rows: Vec<HoverRowOut>,
+    /// The hovered lane's series key in 3D (its row emphasised); absent in 2D.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lane: Option<String>,
 }
 
 /// The TS `HoverRow` of a line.
@@ -370,6 +394,7 @@ pub fn hover_at(s: &PickSnap, at: HoverAt) -> Option<HoverOut> {
                 x_css: s.x_of(t_ms),
                 y_css: plot.y,
                 rows,
+                lane: None,
             })
         }
         HoverAt::Pointer { x, y } => {
@@ -381,6 +406,7 @@ pub fn hover_at(s: &PickSnap, at: HoverAt) -> Option<HoverOut> {
                 x_css: s.x_of(t_ms),
                 y_css: y,
                 rows,
+                lane: None,
             })
         }
     }
@@ -483,4 +509,107 @@ pub fn overlay_item(
         });
     }
     MarkItem::Overlay { shapes }
+}
+
+/// The 3D hover (owner decision 2026-11-30): the pointer resolves to the nearest visible lane and
+/// its time with the depth-aware pick of a click ([`pick_item_3d`]); the rows are every series at
+/// that time, as in 2D, with the hovered lane's key. Away from every line (the empty floor): None.
+/// A key index is the time step of the keyboard crosshair, placed on the front lane.
+pub fn hover_at_3d(
+    s: &PickSnap,
+    camera: &crate::Camera,
+    css: crate::Size64,
+    at: HoverAt,
+) -> Option<HoverOut> {
+    match at {
+        HoverAt::None => None,
+        HoverAt::Key(i) => {
+            let (t_ms, rows) = s.rows_at(i as usize);
+            let p3 = s.three_d.as_ref()?;
+            let plot = &p3.plot;
+            let cx = s.x_of(t_ms);
+            let q = camera.view_proj_in(css, plot)
+                * glam::DVec4::new(cx, plot.y + plot.height / 2.0, 0.0, 1.0);
+            let (x_css, y_css) = if q.w > 1e-12 {
+                (
+                    (q.x / q.w + 1.0) * 0.5 * css.w,
+                    (1.0 - q.y / q.w) * 0.5 * css.h,
+                )
+            } else {
+                (cx, plot.y)
+            };
+            Some(HoverOut {
+                source: Source::Keyboard,
+                t_ms,
+                x_css,
+                y_css,
+                rows,
+                lane: None,
+            })
+        }
+        HoverAt::Pointer { x, y } => {
+            let HoverItem::Point { key, t_ms, .. } = pick_item_3d(s, camera, css, x, y)?;
+            let i = nearest_index(s.ref_len(), |k| s.ref_at(k), t_ms)?;
+            let (t_ms, rows) = s.rows_at(i);
+            Some(HoverOut {
+                source: Source::Pointer,
+                t_ms,
+                x_css: x,
+                y_css: y,
+                rows,
+                lane: Some(key),
+            })
+        }
+    }
+}
+
+/// The 3D crosshair of a hover (owner decision 2026-11-30): a vertical marker on the hovered lane
+/// at its time, and a thin time slice across every lane on the floor, in `colour`. Empty without
+/// a 3D layout or a hovered lane.
+pub fn crosshair_3d(
+    s: &PickSnap,
+    h: &HoverOut,
+    colour: dash_tokens::Rgba8,
+) -> Vec<dash_marks::PlaneQuad> {
+    let Some(p3) = s.three_d.as_ref() else {
+        return Vec::new();
+    };
+    let plot = &p3.plot;
+    let span = p3.view.hi - p3.view.lo;
+    if !(span > 0.0 && p3.spacing > 0.0) {
+        return Vec::new();
+    }
+    let x = (plot.x + (h.t_ms - p3.view.lo) / span * plot.width) as f32;
+    let back = p3
+        .items
+        .iter()
+        .flat_map(|it| it.lanes.iter().take(it.shown))
+        .map(|l| p3.z_of(*l) / p3.spacing)
+        .fold(0.0f64, f64::max) as f32;
+    let w = 1.5f32;
+    let floor = (plot.y + plot.height) as f32;
+    let mut out = vec![dash_marks::PlaneQuad {
+        origin: [x - w / 2.0, floor, 0.0],
+        u: [w, 0.0, 0.0],
+        v: [0.0, 0.0, back],
+        colour,
+        fade: false,
+        scene: false,
+    }];
+    let lane = h
+        .lane
+        .as_deref()
+        .and_then(|k| u64::from_str_radix(k, 16).ok())
+        .and_then(|k| p3.lane_and_y(k, h.t_ms));
+    if let Some((z, _)) = lane {
+        out.push(dash_marks::PlaneQuad {
+            origin: [x - w / 2.0, plot.y as f32, (z / p3.spacing) as f32],
+            u: [w, 0.0, 0.0],
+            v: [0.0, plot.height as f32, 0.0],
+            colour,
+            fade: false,
+            scene: false,
+        });
+    }
+    out
 }

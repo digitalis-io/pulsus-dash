@@ -148,3 +148,61 @@ test.describe('e2e:engine-boot-slow WebGPU failures (swiftshader)', () => {
     });
   });
 });
+
+/** Seeds the session's failure flag once (a reload keeps what the page wrote). */
+async function seedFailure(page: Page, count: string, reason: string): Promise<void> {
+  await page.addInitScript(
+    ([c, r]) => {
+      if (sessionStorage.getItem('e2e-seeded') !== null) return;
+      sessionStorage.setItem('e2e-seeded', '1');
+      sessionStorage.setItem('pulsus-dash.engine-failed', c);
+      sessionStorage.setItem('pulsus-dash.engine-failed-reason', r);
+    },
+    [count, reason] as const,
+  );
+}
+
+const flag = (page: Page): Promise<string | null> =>
+  page.evaluate(() => sessionStorage.getItem('pulsus-dash.engine-failed'));
+
+test('e2e:engine-boot-slow: a failure earlier in the session retries the engine, which starts and clears the flag', async ({
+  page,
+}, info) => {
+  test.setTimeout(90_000);
+  await leg(info, async () => {
+    const tier = tierOf(info);
+    const log = bootLog(page);
+    await seedFailure(page, '1', 'engine status timeout');
+    await open(page, `${SET_3D}${tier.query}`);
+    for (const id of LINES) await endsOnEngine(page, id, tier, 60_000);
+    expect(await flag(page)).toBeNull();
+    await expect(page.locator('[data-engine-mode-banner]')).toHaveCount(0);
+    expect(log).toEqual([
+      'pulsus engine: retrying:1:engine status timeout',
+      `pulsus engine: ready on ${tier.engine}`,
+    ]);
+  });
+});
+
+test('e2e:engine-boot-slow: three failures stop the retry; Retry GPU in the banner clears them and the engine starts', async ({
+  page,
+}, info) => {
+  test.setTimeout(90_000);
+  await leg(info, async () => {
+    const tier = tierOf(info);
+    await seedFailure(page, '3', 'engine status timeout');
+    await open(page, `${SET_3D}${tier.query}`);
+    const live = entry(page, 'line-multi').locator('canvas:not([data-retired])');
+    await expect(live).toHaveAttribute('data-engine', 'canvas2d');
+    await expect(chart(page, 'line-multi')).toHaveAttribute(
+      'data-engine-reason',
+      'boot-failed:engine status timeout',
+    );
+    const banner = page.locator('[data-engine-mode-banner="failed"]');
+    await expect(banner).toBeVisible();
+    await banner.getByRole('button', { name: 'Retry GPU' }).click();
+    await endsOnEngine(page, 'line-multi', tier, 60_000);
+    expect(await flag(page)).toBeNull();
+    await expect(page.locator('[data-engine-mode-banner]')).toHaveCount(0);
+  });
+});

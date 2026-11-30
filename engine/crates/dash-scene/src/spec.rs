@@ -25,6 +25,10 @@ fn max_series_default() -> u32 {
     500
 }
 
+fn glow_default() -> bool {
+    true
+}
+
 /// A threshold's state (ADR-0022): its line's colour (T02-004).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -150,6 +154,10 @@ pub struct LineSpec {
     /// T27 §5: per series key, its style (the engine reads the axis).
     #[serde(default)]
     pub series_style: std::collections::BTreeMap<String, SeriesStyle>,
+    /// The 3D lines' halo (owner decision 2026-11-30); absent = on. The host sends false under
+    /// forced colours.
+    #[serde(default = "glow_default")]
+    pub glow: bool,
     /// 500 while the interim cap holds (ADR-0014 §4).
     #[serde(skip, default = "max_series_default")]
     pub max_series: u32,
@@ -173,11 +181,16 @@ impl LineSpec {
             regions: Vec::new(),
             axes: Vec::new(),
             series_style: std::collections::BTreeMap::new(),
+            glow: true,
             max_series: max_series_default(),
         }
     }
 }
 
+/// A frame's spec. The line spec is much larger than the marker of an unsupported kind (its style
+/// grew with T27, #405, #406); one spec per frame, set rarely and never copied per sample, so it is
+/// not boxed.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum VisSpec {
     Line(LineSpec),
