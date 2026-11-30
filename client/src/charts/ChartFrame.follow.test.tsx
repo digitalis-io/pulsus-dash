@@ -176,7 +176,10 @@ describe('refresh follow, ChartFrame', () => {
     act(() => {
       loading.set(false);
     });
-    expect(windows(f)).toHaveLength(n + 1);
+    // The same answer: it goes once the load has not started again (ADR-0055's settle).
+    await waitFor(() => {
+      expect(windows(f)).toHaveLength(n + 1);
+    });
     expect(f.last('setTimeWindow')).toEqual([{ fromMs: T, toMs: T + HOUR }, 'follow']);
   });
 
@@ -367,5 +370,30 @@ describe('refresh follow, ChartFrame', () => {
     });
     // The next glide counts from 1.
     expect(host?.dataset['glideFrames']).toBe('1');
+  });
+
+  it('follow restarted load', async () => {
+    const { router, f, refreshInPlace } = await renderFrame(fakeEngine());
+    await act(() => router.navigate(`/t/demo/x?from=${iso(T)}&to=${iso(T + HOUR)}&refresh=off`));
+    const n = windows(f).length;
+    act(() => {
+      loading.set(true);
+    });
+    refreshInPlace();
+    // Refresh now cancels the refetch and runs it again: the gap is not the end of the load.
+    act(() => {
+      loading.set(false);
+    });
+    act(() => {
+      loading.set(true);
+    });
+    await new Promise((r) => setTimeout(r, 200));
+    expect(windows(f)).toHaveLength(n);
+    act(() => {
+      loading.set(false);
+    });
+    await waitFor(() => {
+      expect(windows(f)).toHaveLength(n + 1);
+    });
   });
 });

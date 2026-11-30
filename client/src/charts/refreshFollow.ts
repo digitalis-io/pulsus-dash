@@ -24,6 +24,13 @@ export function reducedMotion(): boolean {
 export const REFRESH_LOAD_HOLD_MS = 15_000;
 
 /**
+ * How long a load that ended with no new answer settles before the refresh goes over the data
+ * shown: Refresh now cancels a refetch and starts it again in the same task, and the run reports
+ * the gap as a finished load.
+ */
+export const NO_ANSWER_SETTLE_MS = 100;
+
+/**
  * A refresh decided but not sent yet (ADR-0055): its window goes to the frame with its answer, so
  * the chart glides (or, under reduced motion, cuts) with the data however late it comes. `motion`
  * null: nothing to send (a fixed range's refresh under reduced motion), only the data waits.

@@ -57,7 +57,11 @@ window and its data in one task and glides at once with the data, however late t
 - With nothing loading, it waits `FOLLOW_HOLD_MS` (3 s).
 - When the wait expires, the window goes alone: the chart glides over the data on screen, the
   store's stale spans show, and the answer cuts in when it comes.
-- A load that ends without a new answer (a failure) sends the window with the data shown.
+- A load that ends without a new answer (a failure) sends the window with the data shown, once the
+  load has not started again within `NO_ANSWER_SETTLE_MS` (100 ms): Refresh now cancels a refetch
+  and runs it again in one task, and the run reports that gap as a finished load.
+- A fixed range's refresh (the refresh epoch moved, the window did not) waits for its refetch to
+  start: the data of the commit that moved the epoch is not its answer.
 
 **Why a refresh cut (development builds).** When a refresh does not glide with its answer, the
 chart's host (`[data-chart-frame]`) carries `data-follow-cut` with the reason, and the console logs
@@ -253,7 +257,7 @@ the worker reads (`RANGE_REVEAL`, `EASING_SMOOTH`).
 | `e2e/board-overscan.spec.ts` O5, O6 | A relative refresh hatches no frame and refetches only the tail, as a follow and under reduced motion; under reduced motion Refresh now of a fixed range hatches no frame while the refetch lands (ADR-0055) |
 | `engine/canvas2d/Canvas2DEngine.follow.test.ts` | The hold until the data is in, the hold timeout, no sweep, the hover kept and the glide held while the pointer is on the plot, the value axis eased, bars |
 | `engine/controlled.follow.test.ts` | No camera until the data is in, the data posted once without `reveal`, Camera records at the gliding view, the hold under the pointer |
-| `charts/ChartFrame.follow.test.tsx` | `follow`, `morph` and `cut` chosen; an equal window not sent; the window before the data in one commit; a refresh's window held while its answer loads and sent with it, also after the 3 s hold (`follow slow answer`); the window alone at the 15 s limit (`follow load limit`) and after 3 s with nothing loading (`follow no load`); under reduced motion held, then cut with the answer; `data-follow-cut` and `data-glide-frames` (dev) |
+| `charts/ChartFrame.follow.test.tsx` | `follow`, `morph` and `cut` chosen; an equal window not sent; the window before the data in one commit; a refresh's window held while its answer loads and sent with it, also after the 3 s hold (`follow slow answer`); the window alone at the 15 s limit (`follow load limit`) and after 3 s with nothing loading (`follow no load`); under reduced motion held, then cut with the answer; a load cancelled and run again does not let the refresh go (`follow restarted load`); `data-follow-cut` and `data-glide-frames` (dev) |
 | `pages/board/BoardPanels.test.tsx` (`refresh keeps quiet`) | No shimmer and no Loading on a refresh |
 | `engine/canvas2d/Canvas2DEngine.refresh.test.ts` | A stat counts to its new number (whole steps), cuts without a follow, counts on a fixed range's follow, glides its sparkline, runs it past the window's ends and waits under the pointer; a fixed range's follow eases the value axis and crossfades a changed answer (not the same one); the area runs to the plot's edges |
 | `engine/canvas2d/tabular.test.ts` | Each digit in the widest digit's cell, the rest at their own width; a counting number keeps its width |

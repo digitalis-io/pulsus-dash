@@ -32,7 +32,11 @@ hatch says "this data is stale"; here it flashed over data that was about to be 
    from the first refresh of the wait. With no load in flight it waits `FOLLOW_HOLD_MS` (3 s). When
    it expires, the window goes alone: the chart glides over the data on screen, the store's stale
    spans show, and the late answer cuts in when it comes. A load that ends without a new answer (a
-   failure) sends the window with the data shown, as before.
+   failure) sends the window with the data shown, as before, once the load has not started again
+   within `NO_ANSWER_SETTLE_MS` (100 ms): Refresh now cancels a refetch and runs it again in one
+   task, and the run reports the gap as a finished load. A fixed range's refresh, whose refetch
+   starts after the commit that moves the refresh epoch, does not take that commit's data as its
+   answer.
 3. **Reduced motion holds too.** Under reduced motion a refresh is held the same way and then sent
    as `cut` with its answer, so the window and the data change in one frame. While it is held the
    chart draws the stale spans of the data on screen (none), not the loading window's. A fixed
