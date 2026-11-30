@@ -297,7 +297,7 @@ fn marks(v: &Viewport) -> (u32, Vec<OverlayShape>) {
 #[test]
 fn a_dash_replaces_the_line_with_segments() {
     let v = viewport(r#"{"fill":"auto","stack":null,"dash":[8,4]}"#, 10);
-    assert_eq!(kinds(&v), ["Guides", "Marks"]);
+    assert_eq!(kinds(&v), ["Guides", "Marks", "Text"]);
     let (series, shapes) = marks(&v);
     assert_eq!(series, 1);
     assert!(shapes.len() > 20, "{}", shapes.len());
@@ -313,7 +313,7 @@ fn a_solid_line_strokes_at_its_width_with_its_points_over_it() {
         r#"{"fill":"auto","stack":null,"width":3,"points":"auto"}"#,
         10,
     );
-    assert_eq!(kinds(&v), ["Guides", "Line", "Marks"]);
+    assert_eq!(kinds(&v), ["Guides", "Line", "Marks", "Text"]);
     let built = build_frame(&v);
     let Some(dash_marks::MarkItem::Line { width_css, .. }) = built.list.items.get(1) else {
         panic!("no line")
@@ -324,7 +324,7 @@ fn a_solid_line_strokes_at_its_width_with_its_points_over_it() {
     assert_eq!(shapes.len(), 10);
     // Dense: auto draws no points, and no empty item.
     let dense = viewport(r#"{"fill":"auto","stack":null,"points":"auto"}"#, 400);
-    assert_eq!(kinds(&dense), ["Guides", "Line"]);
+    assert_eq!(kinds(&dense), ["Guides", "Line", "Text"]);
 }
 
 #[test]
@@ -333,7 +333,11 @@ fn bars_points_dots_and_no_stroke() {
         r#"{"fill":{"opacity":50,"gradient":"none"},"stack":null,"draw":"bars"}"#,
         10,
     );
-    assert_eq!(kinds(&bars), ["Guides", "Marks"], "no band fill under bars");
+    assert_eq!(
+        kinds(&bars),
+        ["Guides", "Marks", "Text"],
+        "no band fill under bars"
+    );
     let (_, shapes) = marks(&bars);
     assert_eq!(shapes.len(), 10);
     assert!(shapes.iter().all(|s| matches!(
@@ -352,7 +356,7 @@ fn bars_points_dots_and_no_stroke() {
     let (_, shapes) = marks(&dots);
     assert!(shapes.len() > 50);
     let none = viewport(r#"{"fill":"auto","stack":null,"width":0}"#, 10);
-    assert_eq!(kinds(&none), ["Guides", "Marks"]);
+    assert_eq!(kinds(&none), ["Guides", "Marks", "Text"]);
     assert!(marks(&none).1.is_empty());
 }
 
