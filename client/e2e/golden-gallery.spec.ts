@@ -1,13 +1,15 @@
 /**
- * `golden:interim-gallery` (plan #58 §5, T05 §0): the twenty interim Canvas 2D gallery charts in
+ * `golden:interim-gallery` (plan #58 §5, T05 §0): the twenty-two interim Canvas 2D gallery charts in
  * both themes, compared with committed baselines, and `golden:greyscale` (VIZ-067, plan #173 Part 2):
- * the five bar charts with the canvas in greyscale, told apart without colour. Chromium only; the
+ * the five bar charts and the stat grid (#174) with the canvas in greyscale, told apart without
+ * colour. Chromium only; the
  * baselines are generated in the pinned e2e container (`PW_UPDATE_GOLDENS=1`).
  */
 import { expect, test, type Page } from '@playwright/test';
 import {
   BARCHART_IDS,
   frame,
+  GREYSCALE_STAT_IDS,
   GALLERY_IDS,
   GALLERY_URL,
   galleryReady,
@@ -48,7 +50,7 @@ test('golden:greyscale', async ({ page }) => {
   await page.evaluate(() => {
     for (const c of document.querySelectorAll('canvas')) c.style.filter = 'grayscale(1)';
   });
-  for (const id of BARCHART_IDS) {
+  for (const id of [...BARCHART_IDS, ...GREYSCALE_STAT_IDS]) {
     await expect.soft(frame(page, id)).toHaveScreenshot(`gallery-${id}-greyscale.png`);
   }
 });

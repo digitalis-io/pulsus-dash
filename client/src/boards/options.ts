@@ -408,6 +408,20 @@ export interface BarchartOptions {
   readonly max: number | undefined;
 }
 
+export interface StatOptions {
+  readonly reducer: Reducer;
+  readonly baselineOffset: NonNullable<VisOptions['baselineOffset']> | null;
+  readonly sort: Sort;
+  readonly orientation: 'auto' | 'horizontal' | 'vertical';
+  readonly min: number | undefined;
+  readonly max: number | undefined;
+  readonly layout: 'single' | 'grid';
+  readonly colourMode: 'value' | 'background' | 'none';
+  readonly textMode: 'auto' | 'value' | 'valueAndName' | 'name';
+  readonly graphMode: 'sparkline' | 'none';
+  readonly queryType: 'range' | 'instant';
+}
+
 /** A bar gauge's options (T22 §4.7.8) with their defaults (`bargaugeOptions`). */
 export interface BargaugeOptions {
   readonly reducer: Reducer;
@@ -523,6 +537,29 @@ export function barchartOptions(o: VisOptions | undefined): BarchartOptions {
     valueLabels: o?.valueLabels ?? true,
     min: o?.min,
     max: o?.max,
+  };
+}
+
+/**
+ * A stat's options with the T22 §6.1 defaults: `last`, no baseline, `valueDesc`, `auto`
+ * orientation, min and max absent (auto), `single`, `value` colour, `auto` text, `sparkline` and a
+ * `range` query. A stat's orientation is `auto` unless set (a bar chart's `horizontal` default does
+ * not apply).
+ */
+export function statOptions(o: VisOptions | undefined): StatOptions {
+  const orientation = o?.orientation;
+  return {
+    reducer: o?.reducer ?? 'last',
+    baselineOffset: o?.baselineOffset ?? null,
+    sort: isChartSort(o?.sort) ? o.sort : 'valueDesc',
+    orientation: orientation === 'horizontal' || orientation === 'vertical' ? orientation : 'auto',
+    min: o?.min,
+    max: o?.max,
+    layout: o?.layout ?? 'single',
+    colourMode: o?.colourMode ?? 'value',
+    textMode: o?.textMode ?? 'auto',
+    graphMode: o?.graphMode ?? 'sparkline',
+    queryType: o?.queryType ?? 'range',
   };
 }
 

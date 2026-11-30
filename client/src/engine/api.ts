@@ -1,5 +1,5 @@
 /**
- * The chart frame seam (ADR-0014 §3, amended by ADR-0019, ADR-0020, ADR-0022, ADR-0023, ADR-0025, ADR-0027, ADR-0028 and ADR-0047). Every chart is drawn by a `ChartEngine`
+ * The chart frame seam (ADR-0014 §3, amended by ADR-0019, ADR-0020, ADR-0022, ADR-0023, ADR-0025, ADR-0027, ADR-0028, ADR-0047 and ADR-0051). Every chart is drawn by a `ChartEngine`
  * through this interface only: the interim Canvas 2D engine now, the Rust/WASM engine later (#68), which changes
  * only `engine/index.ts`. Specs and data are validated values, never code. Events report what the
  * engine saw; the application owns the Context and the URL (ADR-0014 §2).
@@ -13,6 +13,7 @@ export type {
   SeriesFrame,
   HeatmapFrame,
   ScalarFrame,
+  StatTile,
 } from '../data/frames';
 export type { Unit } from '../i18n/format';
 
@@ -75,6 +76,32 @@ export interface StackStyle {
 export interface LineStyle {
   readonly fill: FillStyle;
   readonly stack: StackStyle | null;
+}
+
+/**
+ * A stat (ADR-0022, ADR-0051; T22 §5.1). Absent keys draw as before: the value alone in the text
+ * colour, its sparkline in the series colour.
+ */
+export interface StatSpec {
+  readonly kind: 'stat';
+  readonly title: string;
+  readonly unit: Unit;
+  /** The board option (T22 §5.1): `none` draws the value alone; absent = `sparkline`. */
+  readonly graphMode?: 'sparkline' | 'none';
+  /**
+   * The tile colour (T22 §4.2): `value` a non-OK value in its state's text colour,
+   * `background` the tile in its state colour at 20 % alpha, `none` neither; a non-OK tile's
+   * glyph always shows. Absent = `value`.
+   */
+  readonly colourMode?: 'value' | 'background' | 'none';
+  /** What a tile shows (T22-004): absent or `auto` = the value alone for one tile, else value and name. */
+  readonly textMode?: 'auto' | 'value' | 'valueAndName' | 'name';
+  /** The tile grid (T22 §5.1): `auto` ⌈√n⌉ columns, `horizontal` one row, `vertical` one column. */
+  readonly orientation?: 'auto' | 'horizontal' | 'vertical';
+  /** Every sparkline's value axis (`resolveBounds` of `options.min`/`max`); absent = each its own. */
+  readonly valueRange?: ValueRange;
+  /** The baseline run's offset (T22-012), for the tile tooltip's `<b> 1 d ago`; absent = no run. */
+  readonly baselineOffset?: '1h' | '1d' | '7d' | '28d';
 }
 
 /**
@@ -298,14 +325,11 @@ export type VisSpec =
       readonly unit: Unit;
       readonly countUnit: Unit;
     }
-  /** With series data, a sparkline of the first series is drawn under the value (ADR-0022). */
-  | {
-      readonly kind: 'stat';
-      readonly title: string;
-      readonly unit: Unit;
-      /** The board option (T22 §5.1): `none` draws the value alone; absent = `sparkline`. */
-      readonly graphMode?: 'sparkline' | 'none';
-    }
+  /**
+   * With series data, a sparkline of the first series is drawn under the value (ADR-0022); with
+   * `stats` data, one tile per stat tile in a grid (ADR-0051).
+   */
+  | StatSpec
   | BarchartSpec
   | BargaugeSpec
   | GeoMapSpec
