@@ -134,9 +134,10 @@ fn the_lane_spacing_scales_with_the_lane_count() {
         ((p(step) - p(0.0)).length(), (p(d) - p(0.0)).length())
     };
     let (step4, stack4) = spread(4);
+    // Owner decision 2026-11-30: a few lanes squeezed into a compact block, still apart.
     assert!(
-        step4 >= 0.05 * PLOT.height,
-        "4 lanes are not sparse-cramped: {step4}"
+        (0.025 * PLOT.height..=0.06 * PLOT.height).contains(&step4),
+        "4 lanes are a compact block: {step4}"
     );
     let (_, stack30) = spread(30);
     let (step200, stack200) = spread(200);
