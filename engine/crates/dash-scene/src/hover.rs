@@ -119,16 +119,15 @@ pub fn pick_item_3d(
     let at = glam::DVec2::new(x, y);
     let mut best: Option<(f64, u64, f64, f64)> = None;
     for it in &p3.items {
-        if !(it.domain.hi > it.domain.lo) {
+        if it.domain.hi.partial_cmp(&it.domain.lo) != Some(std::cmp::Ordering::Greater) {
             continue;
         }
         for si in 0..it.shown.min(it.lanes.len()) {
             let z = p3.z_of(it.lanes[si]);
             let vs = it.chunk.series_values(si);
-            let n = vs.len();
             let mut prev: Option<(glam::DVec2, f64, f64)> = None;
-            for k in 0..n {
-                let (t, v) = (it.chunk.t_ms(si, k), vs[k]);
+            for (k, &v) in vs.iter().enumerate() {
+                let t = it.chunk.t_ms(si, k);
                 if !(t.is_finite() && v.is_finite()) {
                     prev = None;
                     continue;

@@ -129,6 +129,8 @@ pub struct Built {
     pub view3d: Option<forms::Info3d>,
     /// The lanes of the list's 3D form (`probe-instances`).
     pub plan: Option<DepthPlan>,
+    /// The waterfall's front series (#69 Part 1): None in 2D or without lanes to order.
+    pub front: Option<u32>,
 }
 
 /// The draw list of `v` and its summary. No data, no window, an unsupported kind or an empty plot
@@ -176,6 +178,7 @@ pub fn build_frame(v: &Viewport) -> Built {
         pick: None,
         view3d: None,
         plan: None,
+        front: None,
     };
     let (VisSpec::Line(spec), Some(chunk)) = (&v.spec, &v.data) else {
         return none(list);
@@ -367,6 +370,7 @@ pub fn build_frame(v: &Viewport) -> Built {
     };
     let mut heads = Vec::new();
     let mut pick3d = None;
+    let mut front_of_list = None;
     if three_d {
         // The waterfall's front (owner direction, #69 Part 1; VIZ-085): the selected series, else
         // the first, moves to lane 0, the series before it one lane back each (`front_order`).
@@ -378,6 +382,7 @@ pub fn build_frame(v: &Viewport) -> Built {
             _ => (0, 0, 1.0),
         };
         if reorder {
+            front_of_list = Some(front_series as u32);
             for (i, l) in plan.lanes.iter_mut().take(n_left).enumerate() {
                 *l = front_order(i as u32, front_series as u32) as u16;
             }
@@ -593,5 +598,6 @@ pub fn build_frame(v: &Viewport) -> Built {
         pick: Some(std::sync::Arc::new(pick)),
         view3d: Some(info),
         plan: Some(plan),
+        front: front_of_list,
     }
 }

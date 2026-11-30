@@ -330,6 +330,11 @@ struct Frame {
     plan: Option<DepthPlan>,
     comparison: Arc<[Comparison]>,
     compare_fade: Option<f64>,
+    /// The waterfall's front series last built (#69 Part 1), its move (from series, start ms; NaN
+    /// until its first frame) and whether the next change cuts (reduced motion).
+    front: Option<u32>,
+    front_move: Option<(u32, f64)>,
+    front_cut: bool,
     zone: Arc<dash_axes::ZoneTable>,
     marks: Arc<[EventMark]>,
 }
@@ -368,6 +373,9 @@ impl Frame {
             plan: None,
             comparison: Arc::from([]),
             compare_fade: None,
+            front: None,
+            front_move: None,
+            front_cut: false,
             zone: Arc::default(),
             marks: Arc::from([]),
         }
@@ -910,9 +918,11 @@ impl Frames {
     }
 
     /// The frame's selection (plan #68 C2c2 §3.2): a layer input.
+    /// `cut` (reduced motion, #69 Part 1): the waterfall's front changes at once, else it moves
+    /// over `motion.morph-3d`.
     pub fn set_selection(&mut self, id: u32, s: SelectionIn, cut: bool) {
-        let _ = cut;
         if let Some(f) = self.frames.get_mut(&id) {
+            f.front_cut = cut;
             f.selection = Arc::new(s);
             f.layer_dirty = true;
         }
@@ -1032,6 +1042,21 @@ impl Frames {
                 f.layer_dirty = true;
             }
         }
+        // The waterfall's front move (#69 Part 1): `motion.morph-3d`, smoothstep-eased.
+        let mut front_move = None;
+        if let Some((from, start)) = f.front_move.as_mut() {
+            if start.is_nan() {
+                *start = now;
+            }
+            let x = ((now - *start) / f64::from(dash_tokens::motion::MORPH_3D)).clamp(0.0, 1.0);
+            if x >= 1.0 || !three_d {
+                f.front_move = None;
+                f.layer_dirty = true;
+            } else {
+                front_move = Some((*from, x * x * (3.0 - 2.0 * x)));
+                f.layer_dirty = true;
+            }
+        }
         if f.layer_dirty || f.layer.is_none() || f.layer_3d != three_d {
             let spec = f
                 .spec
@@ -1060,7 +1085,7 @@ impl Frames {
                     compare_fade,
                     zone: f.zone.clone(),
                     marks: f.marks.clone(),
-                    front_move: None,
+                    front_move,
                 },
             };
             if let Some((prev, started, sweep)) = f.fade.as_mut() {
@@ -1079,8 +1104,20 @@ impl Frames {
                     });
                 }
             }
-            let built = build_frame(&v);
+            let mut built = build_frame(&v);
             self.layer_builds += 1;
+            // A new front in 3D moves there from the old one, unless the change cuts.
+            if let (true, Some(old), Some(new)) = (three_d, f.front, built.front)
+                && old != new
+                && !f.front_cut
+            {
+                f.front_move = Some((old, now));
+                v.view.front_move = Some((old, 0.0));
+                built = build_frame(&v);
+                self.layer_builds += 1;
+            }
+            f.front = if three_d { built.front } else { None };
+            f.front_cut = false;
             f.series = series_of(&built.list);
             f.stage = built.stage;
             f.pick = built.pick;
@@ -1105,7 +1142,7 @@ impl Frames {
             };
             f.layer = Some(built.list);
             f.layer_3d = three_d;
-            f.layer_dirty = f.fade.is_some() || f.compare_fade.is_some();
+            f.layer_dirty = f.fade.is_some() || f.compare_fade.is_some() || f.front_move.is_some();
         }
         // The hover of the last Overlay, on this list's pick (none without a plot); a key index
         // from an older stage is clamped to this pick's samples (`key_on`).
