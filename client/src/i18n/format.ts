@@ -179,6 +179,17 @@ function sig(x: number, d = 3): string {
   return precision(x, d);
 }
 
+/**
+ * A value's digits: `d` significant digits (`sig`), or exactly `fixed` fraction digits, trailing
+ * zeros kept (`toFixed`, an axis's `decimals`, T27-006).
+ */
+type Digits = number | { readonly fixed: number };
+
+/** `x` (≥ 0) in `d` digits. */
+function digitsOf(x: number, d: Digits): string {
+  return typeof d === 'number' ? sig(x, d) : x.toFixed(d.fixed);
+}
+
 interface Scale {
   /** Size of the unit in the base unit. */
   readonly size: number;
@@ -186,13 +197,13 @@ interface Scale {
 }
 
 /** The largest scale not above `abs`, carried to the next one while the digits reach its size. */
-function scaled(abs: number, scales: readonly Scale[], space: string, d: number): string {
+function scaled(abs: number, scales: readonly Scale[], space: string, d: Digits): string {
   let i = 0;
   while (i + 1 < scales.length && abs >= (scales[i + 1]?.size ?? Infinity)) i += 1;
   for (;;) {
     const s = scales[i];
-    if (s === undefined) return sig(abs, d);
-    const digits = sig(abs / s.size, d);
+    if (s === undefined) return digitsOf(abs, d);
+    const digits = digitsOf(abs / s.size, d);
     const next = scales[i + 1];
     if (next !== undefined && Math.abs(Number(digits)) >= Math.round(next.size / s.size)) {
       i += 1;
@@ -279,9 +290,13 @@ function baseValue(v: number, unit: Unit): number {
   return v;
 }
 
-/** A tick label (stub, #408). */
-export function formatTick(v: number, unit: Unit, _decimals: number | null): string {
-  return formatValue(v, unit);
+/**
+ * A value-axis tick label (T27-006, #408): `formatValue`, or with an axis's `decimals` (0–10)
+ * exactly that many fraction digits after the unit's scaling (`1.2k`, `1.50`, `0.13 %`; half up on
+ * the exact value, as `toFixed`). The engine's `dash_units::format_tick` is the same.
+ */
+export function formatTick(v: number, unit: Unit, decimals: number | null): string {
+  return decimals === null ? formatValue(v, unit) : formatValue(v, unit, { fixed: decimals });
 }
 
 /**
@@ -293,28 +308,31 @@ export function formatTick(v: number, unit: Unit, _decimals: number | null): str
  * or 0 < c < 1e−12 is `toPrecision(digits)` in exponent form plus the base tail (`1e+21`,
  * `1e-13 s`, `1e+22 B`). `NaN` is `—`.
  */
-export function formatValue(v: number, unit: Unit, digits = 3): string {
+export function formatValue(v: number, unit: Unit, digits: Digits = 3): string {
   if (Number.isNaN(v)) return '—';
   if (v === Infinity) return '+Inf';
   if (v === -Infinity) return '-Inf';
   if (v < 0) return `-${formatValue(-v, unit, digits)}`;
   const c = baseValue(v, unit);
-  if (c !== 0 && (c >= 1e21 || c < 1e-12)) return `${precision(c, digits)}${baseTail(unit)}`;
+  if (c !== 0 && (c >= 1e21 || c < 1e-12)) {
+    return `${precision(c, typeof digits === 'number' ? digits : 3)}${baseTail(unit)}`;
+  }
   const d = digits;
+  const n = (x: number): string => digitsOf(x, d);
   switch (unit.kind) {
     case 'none':
-      return v < 1 ? sig(v, d) : scaled(v, SI, '', d);
+      return v < 1 ? n(v) : scaled(v, SI, '', d);
     case 'plain':
-      return sig(v, d);
+      return n(v);
     case 'suffix':
-      return `${v < 1 ? sig(v, d) : scaled(v, SI, '', d)} ${unit.suffix}`;
+      return `${v < 1 ? n(v) : scaled(v, SI, '', d)} ${unit.suffix}`;
     case 'bytes':
     case 'bits':
-      return v < 1 ? `${sig(v, d)} ${dataBase(unit)}` : scaled(v, dataScales(unit), ' ', d);
+      return v < 1 ? `${n(v)} ${dataBase(unit)}` : scaled(v, dataScales(unit), ' ', d);
     case 'percent':
-      return `${sig(v, d)} %`;
+      return `${n(v)} %`;
     case 'percentunit':
-      return `${sig(v * 100, d)} %`;
+      return `${n(v * 100)} %`;
     case 'time': {
       const seconds = v * TIME_BASE[unit.base];
       if (seconds === 0) return '0 s';

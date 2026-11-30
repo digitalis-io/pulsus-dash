@@ -610,6 +610,9 @@ function fakeCtx(s: Sources, labels: string[]): Record<string, unknown> {
   const nop = (): void => undefined;
   const ctx: Record<string, unknown> = {
     setTransform: nop,
+    // The axis titles (#408): turned along the plot.
+    translate: nop,
+    rotate: nop,
     fillRect: nop,
     clearRect: nop,
     beginPath: nop,

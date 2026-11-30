@@ -48,7 +48,8 @@ export function categoryExtent(spec: BarchartSpec, cssW: number, cssH: number): 
 
 /**
  * Stat fills the frame; the other kinds leave room for the value labels, the time axis and, when
- * the frame has events, the event label band above the plot (`eventBand`, ADR-0023).
+ * the frame has events, the event label band above the plot (`eventBand`, ADR-0023), and a line's
+ * right axis band (`rightW`, T27-006, #408).
  */
 export function layoutPlot(
   kind: VisKind,
@@ -56,9 +57,10 @@ export function layoutPlot(
   cssH: number,
   valueLabelW: number,
   eventBand = 0,
+  rightW = 0,
 ): PlotRect {
   if (kind === 'stat' || kind === 'geomap') return { x: 0, y: 0, width: cssW, height: cssH };
   const x = valueLabelW + space['2'] + size['chart-tick'];
   const y = space['2'] + eventBand;
-  return { x, y, width: cssW - x - space['2'], height: cssH - y - BOTTOM };
+  return { x, y, width: cssW - x - space['2'] - rightW, height: cssH - y - BOTTOM };
 }

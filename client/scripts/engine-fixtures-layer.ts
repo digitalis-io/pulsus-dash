@@ -76,6 +76,9 @@ function recordingCtx(s: Sources, labels: string[], strokes: Stroke[]): Record<s
   const stack: { dash: number[]; clip: boolean }[] = [];
   const ctx: Record<string, unknown> = {
     setTransform: nop,
+    // The axis titles (#408): turned along the plot.
+    translate: nop,
+    rotate: nop,
     fillRect: nop,
     clearRect: nop,
     arc: nop,

@@ -151,7 +151,13 @@ describe('Canvas 2D right axis (T27-006, VIZ-019)', () => {
       .layer()
       .calls('fillText')
       .filter((c) => (c.args[1] as number) > plot.x + plot.width);
-    expect(right.map((c) => c.args[0])).toEqual(expect.arrayContaining(['0', '1k', 'Latency']));
+    expect(right.map((c) => c.args[0])).toEqual(expect.arrayContaining(['0', '1k']));
+    // The title, turned along the plot right of the tick labels.
+    const title = h
+      .layer()
+      .calls('fillText')
+      .find((c) => c.args[0] === 'Latency');
+    expect(title?.transform[4]).toBeGreaterThan(plot.x + plot.width);
     const colour = (k: string): string =>
       seriesPalette.dark[seriesColourIndex(seriesFrame(k, [], []))] ?? '';
     expect(right.some((c) => c.fillStyle === colour(K(2)))).toBe(true);

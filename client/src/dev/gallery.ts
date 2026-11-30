@@ -223,7 +223,7 @@ function missingSeries(w: TimeWindow, seed: number): FrameData {
 }
 
 /**
- * `line-log` (#408, T27-006): three series two decades apart (×1, ×100, ×10 000 of one shape), the
+ * `line-log` (#408, T27-006): three request rates two decades apart (×1, ×100, ×10 000), the
  * first with two samples at 0 (a log axis does not draw them: "2 ≤ 0 not shown").
  */
 function logSeries(w: TimeWindow, seed: number): FrameData {
@@ -232,7 +232,7 @@ function logSeries(w: TimeWindow, seed: number): FrameData {
     series: 3,
     points: 120,
     ...w,
-    name: 'http_request_size_bytes',
+    name: 'route_requests_per_second',
     base: 40,
     amp: 25,
   });
@@ -588,7 +588,7 @@ export function galleryEntries(w: TimeWindow, seed?: number): GalleryEntry[] {
       spec: {
         kind: 'line',
         title: t('gallery.lineLog'),
-        unit: { kind: 'bytes' },
+        unit: { kind: 'none' },
         style: { fill: 'auto', stack: null },
         axes: [
           {
