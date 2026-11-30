@@ -9,7 +9,13 @@
  */
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react';
 import type { CategoryRow, PickEvent, PieSpec } from '../engine/api';
-import { pieLayout, pieWhole, type PieWhole } from '../engine/canvas2d/pieLayout';
+import {
+  pieLayout,
+  pieRowWhole,
+  pieValueText,
+  pieWhole,
+  type PieWhole,
+} from '../engine/canvas2d/pieLayout';
 import { seriesColourIndex } from '../engine/canvas2d/seriesColour';
 import { formatHourMinute, formatValue } from '../i18n/format';
 import { t } from '../i18n/t';
@@ -97,7 +103,7 @@ function Legend({
   onPick?: (e: PickEvent, returnFocus: HTMLElement | null) => void;
 }) {
   const l = pieLayout(rows, 1, 1, false);
-  const whole = pieWhole(rows.map((x) => x.value));
+  const whole = pieRowWhole(rows);
   const click = (key: string, el: HTMLElement, detail: number): void => {
     onPick?.({ keys: [key], gesture: 'click', source: detail === 0 ? 'keyboard' : 'pointer' }, el);
   };
@@ -134,7 +140,7 @@ function Legend({
                 {r.members === null ? r.name : t('pie.legend.other', { names: '' }).trim()}
               </span>
               <span className={cx(styles['figures'])}>
-                {`${formatValue(r.value, spec.unit)} · ${percentText(r, whole)}`}
+                {`${pieValueText(r, spec.unit)} · ${percentText(r, whole)}`}
               </span>
             </button>
             {r.members !== null && (

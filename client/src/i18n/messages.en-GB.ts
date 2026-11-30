@@ -1363,6 +1363,7 @@ export const messages = {
   'pie.guard.negative': 'Negative or missing parts: shown as bars',
   'pie.guard.zero': 'All parts are 0: shown as bars',
   'pie.other': 'other ({n})',
+  'pie.atLeast': '≥ {value}',
   'pie.legend.label': '{title}: legend',
   'pie.legend.other': 'other: {names}',
   'pie.wedges': '{title}: {count} wedges',

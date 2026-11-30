@@ -11,7 +11,7 @@ import { isChartSort } from '../boards/options';
 import type { Completeness } from '../data/decode';
 import type { CategoryMember, CategoryRow, Coverage, Mark } from '../data/frames';
 import type { PieSpec, SummaryFacts, Unit } from '../engine/api';
-import { pieRadius, pieShare, pieWhole } from '../engine/canvas2d/pieLayout';
+import { pieRadius, pieShare, pieSum, pieWhole } from '../engine/canvas2d/pieLayout';
 import { t } from '../i18n/t';
 import type { ExploreResult } from './autovis';
 import { barchartModel, type BarchartModel } from './barchart';
@@ -177,7 +177,9 @@ export function pieWedges(all: readonly CategoryRow[], r: number): CategoryRow[]
     key: OTHER_PIE_KEY,
     labels: {},
     name: t('pie.other', { n: merged.length }),
-    value: merged.reduce((sum, m) => sum + m.value, 0),
+    // Overflow-safe: the true sum, or the largest member when that overflows (`pieValueText` then
+    // reads `≥`); the wedge's share is its members' (`pieRowShare`), never this value's.
+    value: pieSum(merged.map((m) => m.value)).value,
     state: null,
     baseline: null,
     anomaly: null,

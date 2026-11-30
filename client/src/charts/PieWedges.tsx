@@ -19,8 +19,9 @@ import {
 import type { CategoryRow, PickEvent, PieSpec } from '../engine/api';
 import {
   pieLayout,
-  pieShare,
-  pieWhole,
+  pieRowShare,
+  pieRowWhole,
+  pieValueText,
   polar,
   type PieLayout,
   type PieWhole,
@@ -62,12 +63,12 @@ function pathOf(l: PieLayout, w: Wedge): string {
 
 /** A wedge's percent of the whole, `12.5 %`. */
 export function percentText(row: CategoryRow, whole: PieWhole): string {
-  return whole.sum > 0 ? `${formatValue(pieShare(row.value, whole) * 100, NO_UNIT)} %` : '';
+  return whole.sum > 0 ? `${formatValue(pieRowShare(row, whole) * 100, NO_UNIT)} %` : '';
 }
 
 /** A wedge option's text: name, value, percent and the state. */
 function optionText(spec: PieSpec, row: CategoryRow, whole: PieWhole): string {
-  const value = Number.isFinite(row.value) ? formatValue(row.value, spec.unit) : '';
+  const value = Number.isFinite(row.value) ? pieValueText(row, spec.unit) : '';
   const percent = percentText(row, whole);
   return row.state === null
     ? t('pie.wedge', { name: row.name, value, percent })
@@ -108,7 +109,7 @@ export const PieWedges = forwardRef<PieWedgesHandle, PieWedgesProps>(function Pi
   const [focus, setFocus] = useState<number | null>(null);
   const [focused, setFocused] = useState(false);
   const l = pieLayout(rows, size.width, size.height, spec.donut);
-  const whole = pieWhole(rows.map((x) => x.value));
+  const whole = pieRowWhole(rows);
   const n = rows.length;
   const active = focused && focus !== null ? Math.min(focus, n - 1) : null;
   const shown = over ?? active;

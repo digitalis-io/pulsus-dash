@@ -19,8 +19,10 @@ import { BAR_FONT, BAR_LABEL_HEIGHT, layoutPlot } from './layout';
 import { seriesColourIndex, withAlpha } from './palette';
 import {
   pieLayout,
-  pieShare,
-  pieWhole,
+  pieRowShare,
+  pieRowWhole,
+  pieTotalText,
+  pieValueText,
   polar,
   type PieLayout,
   type PieWhole,
@@ -54,9 +56,9 @@ export function wedgeLabel(spec: PieSpec, row: CategoryRow, whole: PieWhole): st
     case 'name':
       return row.name;
     case 'value':
-      return formatValue(row.value, spec.unit);
+      return pieValueText(row, spec.unit);
     case 'percent':
-      return whole.sum > 0 ? `${formatValue(pieShare(row.value, whole) * 100, NO_UNIT)} %` : null;
+      return whole.sum > 0 ? `${formatValue(pieRowShare(row, whole) * 100, NO_UNIT)} %` : null;
   }
 }
 
@@ -79,7 +81,7 @@ export function drawPie(
 ): LayerModel {
   const { ctx, colours } = i;
   const l = pieLayout(rows, i.cssW, i.cssH, spec.donut);
-  const whole = pieWhole(rows.map((x) => x.value));
+  const whole = pieRowWhole(rows);
   const plot = layoutPlot('pie', i.cssW, i.cssH, 0);
   const finite = rows.filter((x) => x.members === null).map((x) => x.value);
   const summary = {
@@ -163,8 +165,8 @@ export function drawPie(
   if (l.inner >= 2 * BAR_LABEL_HEIGHT) {
     ctx.font = TOTAL_FONT;
     ctx.fillStyle = colours.text;
-    // The parts' sum, rebuilt from the overflow-safe whole: the true total, ∞ only if it is.
-    ctx.fillText(formatValue(whole.max * whole.sum, spec.unit), l.cx, l.cy);
+    // The parts' sum, overflow-safe: `≥ ‹the largest part›` when the true sum overflows.
+    ctx.fillText(pieTotalText(rows, spec.unit), l.cx, l.cy);
   }
   return model;
 }

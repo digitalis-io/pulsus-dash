@@ -553,7 +553,11 @@ side less 8 px (`pieRadius`). A part whose arc 2πr × share is under 6 px joins
 thin part alone makes `other (1)`, and a non-OK part never merges (T22-023). Every share comes from
 `pieShare` (`pieLayout.ts`): each part is divided by the largest before they are summed, and the
 share is divided before it is multiplied, so finite parts never overflow (`[1e308, 1e308]` is two
-halves). The layout, the merge, the labels, the legend and the table's `percent` all use it. The coverage counts
+halves). The layout, the merge, the labels, the legend and the table's `percent` all use it. An
+aggregate's share is the sum of its members' (`pieRowShare`), never its value's; its value is the
+members' sum (`pieSum`), and when that sum is past the largest double it is the largest member,
+shown as `≥ ‹value›` (`pieValueText`; the donut's total likewise, `pieTotalText`), so the frame
+stays valid. The coverage counts
 every part as drawn (the merged ones inside the aggregate), so the meter reads `100 %`.
 
 **Drawing** (`engine/canvas2d/pie.ts`, `pieLayout.ts`). Wedges clockwise from 12 o'clock in draw

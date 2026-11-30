@@ -4,6 +4,7 @@
  * modules, so the e2e specs can read it.
  */
 import { formatValue, type Unit } from '../../i18n/format';
+import { t } from '../../i18n/t';
 import { space } from '../../styles/tokens';
 import type { CategoryRow } from '../../data/frames';
 import { CATEGORY_PATTERNS, OTHER_PATTERN } from '../patterns';
@@ -57,12 +58,50 @@ export function pieShares(values: readonly number[]): number[] {
   return values.map((v) => pieShare(v, whole));
 }
 
-/** Stubs (tests first, review r2). */
-export function pieRowShares(rows: readonly CategoryRow[]): number[] {
-  return pieShares(rows.map((x) => x.value));
+/** The parts under `rows`: a row's own value, or each member's of the `other (n)` aggregate. */
+function partsOf(row: CategoryRow): readonly number[] {
+  return row.members === null ? [row.value] : row.members.map((m) => m.value);
 }
+
+/** The whole of `rows` over their parts, so an aggregate never adds its members up first. */
+export function pieRowWhole(rows: readonly CategoryRow[]): PieWhole {
+  return pieWhole(rows.flatMap(partsOf));
+}
+
+/** `row`'s share of `whole`: its value's, or the sum of its members' shares. */
+export function pieRowShare(row: CategoryRow, whole: PieWhole): number {
+  return partsOf(row).reduce((a, v) => a + pieShare(v, whole), 0);
+}
+
+/** Each row's share of their whole (`pieRowShare`). */
+export function pieRowShares(rows: readonly CategoryRow[]): number[] {
+  const whole = pieRowWhole(rows);
+  return rows.map((x) => pieRowShare(x, whole));
+}
+
+/**
+ * The sum of finite `values` ≥ 0 without overflowing on the way: scaled by the largest. When the
+ * true sum is past the largest double, `value` is that largest part and `atLeast` is true.
+ */
+export function pieSum(values: readonly number[]): { value: number; atLeast: boolean } {
+  const w = pieWhole(values);
+  if (w.sum === 0) return { value: 0, atLeast: false };
+  const value = w.max * w.sum;
+  return Number.isFinite(value) ? { value, atLeast: false } : { value: w.max, atLeast: true };
+}
+
+/** A wedge's value as text: an aggregate whose sum overflows reads `≥ ‹its largest member›`. */
 export function pieValueText(row: CategoryRow, unit: Unit): string {
-  return formatValue(row.value, unit);
+  const text = formatValue(row.value, unit);
+  if (row.members === null || !pieSum(row.members.map((m) => m.value)).atLeast) return text;
+  return t('pie.atLeast', { value: text });
+}
+
+/** The parts' total as text: `≥ ‹the largest part›` when it overflows. */
+export function pieTotalText(rows: readonly CategoryRow[], unit: Unit): string {
+  const s = pieSum(rows.flatMap(partsOf));
+  const text = formatValue(s.value, unit);
+  return s.atLeast ? t('pie.atLeast', { value: text }) : text;
 }
 
 /** The donut's hole as a share of the radius. */
@@ -85,11 +124,11 @@ export function pieLayout(
   donut: boolean,
 ): PieLayout {
   const r = pieRadius(w, h);
-  const whole = pieWhole(rows.map((x) => x.value));
+  const whole = pieRowWhole(rows);
   let at = -Math.PI / 2;
   let part = 0;
   const wedges = rows.map((x): Wedge => {
-    const share = pieShare(x.value, whole);
+    const share = pieRowShare(x, whole);
     const a0 = at;
     at += 2 * Math.PI * share;
     const pattern =
