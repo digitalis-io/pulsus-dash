@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.13-rc · 2026-11-29 |
+| **Version** | 1.14-rc · 2026-11-29 |
 | **Milestone** | M-UI2 (host, selection, Esc ladder, pivots on boards and Explore) → M-UI4 (Pin, Create alert, Ask AI) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0017](../adr/0017-react-router.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0027](../adr/0027-geomap-frame-seam.md), [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md), [ADR-0032](../adr/0032-selection-dims-as-one-layer.md) |
 | **Source draft** | plans/164, plans/184 (not tracked) |
@@ -357,7 +357,18 @@ export type InspectorTarget =   // I1; #170 adds {type:'stateRun'; target}, #173
   | { type: 'change'; id: string; kind: EventKind; text: string; atMs: number; endMs: number | null; tags: readonly string[];
       entity: Change['entity'] /* T24 §5.10; null = organisation-wide */ }
   | { type: 'geo'; target: GeoInspectorTarget /* T24 §5.16; #184 */ }
-  | { type: 'mark'; target: InspectTarget /* T22 §5.1; #173 Part 3a */ };
+  | { type: 'mark'; target: InspectTarget /* T22 §5.1; #173 Part 3a */ }
+  | { type: 'tableRow'; target: TableRowTarget /* T22-026; #414 */ };
+// TableRowTarget (client/src/vis/table/rowTarget.ts): { panelId; title; key; members: string[] | null
+// /* a joined row's series keys */; interval: { fromMs; toMs } | null /* a time row: [t, t + step) */;
+// fields: { id; header; text; value: number | null; unit: Unit | null; state: State | null }[]; labels: Labels
+// /* the row's label cells; {} for a time row */ }
+// `tableRow` cases: selectionOf = a time row {[], interval}, else {members ?? [key], null, null};
+// pivotInstant interval.fromMs, else null (the origin window); visOf 'auto'; inspectorModel: subheading the
+// interval's start or ''; primary the first value cell's text (`no value` when empty), else the first cell's;
+// primaryState its crossed state; facts one per value cell (header, text), then State (the row's worst crossed
+// state, if any); labels byKey(labels); members null; announce with the interval's start or none; copy the first
+// value's raw number
 // `mark` cases: selectionOf = {members' keys, or [mark.key] when members is null; null; null};
 // pivotInstant null (the origin window); visOf 'barchart'; inspectorModel: subheading '', primary
 // formatValue(value, unit) (`no data` if not finite), primaryState a crossed state; facts Raw, Baseline
@@ -528,4 +539,5 @@ None blocking. The translucent material is new; switching to opaque `surface-1` 
 | 1.10-rc | 2026-11-27 | #234 Part 4 ([T24](T24-geo-schematic-and-widget-panels.md) part E step 1b, the navigation stack): §5 `inspectorModel` takes the view's `depth` (the §4.9 level prefix needs it) and the sheet renders the top view at `nav.length`; §4.8 records that the host answers `geo:` member ids from the request's top view with `resolveGeoMembers` (pure), replacing a per-frame registration; §5's `resolveMembers` comment likewise; a push or a pop expands a collapsed sheet (code review r1) |
 | 1.11-rc | 2026-11-27 | #282 Part 1: §4.4 Material row: `material-menu` with `material.filter` and an opaque `surface-1` fallback, `elevation.2`, `radius.md`; Tokens (I1): `color.material-menu` replaces `color.surface-float` for the sheet, `radius.md` replaces `radius.float`, adds `elevation.2` and `material.filter` |
 | 1.13-rc | 2026-11-29 | #193 (I3): T25-010's Explore bullet: the href carries `f=` and Explore applies it, so the "Filters not applied in Explore yet" line goes (the map area alone stays disclosed); §4.3: Explore row with `ctx.filters`, the Label filter row (one chip per label pair, the skips, the replace rule, an applied pair kept and both disabled reasons); §10: `unit:pivot-context` C1′, C5, `unit:inspector-pivots` I3 cases and `e2e:pivot-destination` per I3 |
+| 1.14-rc | 2026-11-29 | #414 ([T22](T22-value-categorical-and-table-panels.md) B2), per T25-002: §5 `InspectorTarget` gains `{type:'tableRow'; target: TableRowTarget}` with its `selectionOf` (members, or a time row's interval), `pivotInstant`, `visOf` and `inspectorModel` cases; the table rows select through `select` with source `tableRow` (T25-016's source kind) |
 | 1.12-rc | 2026-11-27 | #303: §10 e2e rows on the 15 s PromQL grid: `e2e:inspector-sections` clicks P at 13:41:30 (Logs ±1 min 13:40:30–13:42:30); `e2e:selection-logs` (c) clicks H's 15 s bucket [12:00:00, 12:00:15), which selects the 12:00:10 row only. Fixture P of the unit rows is unchanged |

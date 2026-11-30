@@ -69,3 +69,18 @@ export function manyHosts(n: number, seed = 1): RefResult[] {
   }));
   return [{ ref: 'A', legendFormat: null, result: instant(specs) }];
 }
+
+/**
+ * `n` instant series of `labels` label keys (`l01`…), so the table has `labels + 1` columns: the
+ * 10 000 × 20 table of `bench:table-dom` with `wide(10_000, 19)`.
+ */
+export function wide(n: number, labels: number, seed = 7): RefResult[] {
+  const rnd = seeded(seed);
+  const specs = Array.from({ length: n }, (_, i) => {
+    const l: Record<string, string> = { host: `host-${String(i).padStart(5, '0')}` };
+    for (let k = 1; k < labels; k++)
+      l[`l${String(k).padStart(2, '0')}`] = `v${String((i * 7 + k) % 97)}`;
+    return { labels: l, value: Math.round(rnd() * 10_000) / 100 };
+  });
+  return [{ ref: 'A', legendFormat: null, result: instant(specs) }];
+}

@@ -107,4 +107,15 @@ describe('unit:table-view-perf', () => {
     await expect(first).rejects.toMatchObject({ name: 'AbortError' });
     expect((await second).shown).toBe(5000);
   });
+
+  it('a worker that cannot start leaves the view on the main thread', async () => {
+    setTableViewEnv({
+      createWorker: () => {
+        throw new TypeError('pulsus-engine: not an engine worker script');
+      },
+    });
+    const m = tableModel(manyHosts(5000), null, DEFAULT_TABLE_OPTIONS, CTX);
+    const v = await runTableView('p4', m, SORT, new AbortController().signal);
+    expect(Array.from(v.order)).toEqual(Array.from(tableView(m, SORT).order));
+  });
 });

@@ -3,7 +3,9 @@
  * in the panel's table worker (`table.worker.ts`), whose reply transfers `order`. A model is
  * copied to the worker once; later queries on it send only the query. A newer run of the panel,
  * an abort or `disposeTableView` rejects the pending run with an `AbortError`; the replies of an
- * older run are dropped. The GPU grid (#419) reads the same views.
+ * older run are dropped. A worker that cannot start (no worker support, or the production CSP's
+ * Trusted Types, which admit only the engine's worker scripts, ADR-0026, ADR-0033) leaves every
+ * view of the page on the main thread. The GPU grid (#419) reads the same views.
  */
 import { abortError } from '../transforms/slice';
 import type { TableModel } from './model';
@@ -28,14 +30,23 @@ const DEFAULT_ENV: TableViewEnv = {
   createWorker: () =>
     new Worker(new URL('./table.worker.ts', import.meta.url), {
       type: 'module',
+      name: 'dash-table',
     }) as unknown as TableWorkerLike,
 };
+
+/**
+ * The worker could not start (no worker support, or the document's Trusted Types refuse its
+ * script URL, ADR-0026): every later view of the page runs on the main thread, without another
+ * attempt or another CSP report.
+ */
+let unavailable = false;
 
 let env: TableViewEnv = DEFAULT_ENV;
 
 /** Tests only: replaces parts of the environment; null restores the defaults. */
 export function setTableViewEnv(e: Partial<TableViewEnv> | null): void {
   env = e === null ? DEFAULT_ENV : { ...DEFAULT_ENV, ...e };
+  unavailable = false;
 }
 
 interface Pending {
@@ -153,9 +164,16 @@ export function runTableView(
   slot.runId += 1;
   const runId = slot.runId;
   if (signal.aborted) return Promise.reject(abortError());
-  if (m.n <= MAIN_THREAD_ROWS) return Promise.resolve(tableView(m, q));
+  if (m.n <= MAIN_THREAD_ROWS || unavailable) return Promise.resolve(tableView(m, q));
   const own = slot;
-  const worker = workerOf(own);
+  let worker: TableWorkerLike;
+  try {
+    worker = workerOf(own);
+  } catch {
+    // No worker: the view runs here, over its main-thread budget (see `unavailable`).
+    unavailable = true;
+    return Promise.resolve(tableView(m, q));
+  }
   const modelId = idOf(m);
   if (own.sent !== modelId) {
     worker.postMessage({ type: 'model', modelId, model: viewModel(m) }, []);

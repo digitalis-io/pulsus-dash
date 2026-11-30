@@ -137,8 +137,20 @@ function installProbe(): void {
   }).observe({ type: 'mark' });
 }
 
-// The Visualisation options in order; Bar chart follows Stat (#173 Part 3b), Map precedes Logs (#234).
-const KINDS = ['Auto', 'Line', 'Bars', 'Heatmap', 'Stat', 'Bar chart', 'Map', 'Logs'] as const;
+// The Visualisation options in order; Bar chart follows Stat (#173 Part 3b), then State timeline
+// (#170); Map and Table precede Logs (#234, #414).
+const KINDS = [
+  'Auto',
+  'Line',
+  'Bars',
+  'Heatmap',
+  'Stat',
+  'Bar chart',
+  'State timeline',
+  'Map',
+  'Table',
+  'Logs',
+] as const;
 type Kind = (typeof KINDS)[number];
 const LOGS = 'A metric query has no log lines. Choose Auto or a chart.';
 

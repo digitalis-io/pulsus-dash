@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.8-rc · 2026-11-29 |
+| **Version** | 1.9-rc · 2026-11-29 |
 | **Milestone** | M-UI3 (state timeline; histogram CDF/ECDF overlay) · M-UI5 (standalone histogram) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) |
 | **Source draft** | plans (not tracked) |
@@ -1186,3 +1186,4 @@ None.
 | 1.6-rc | 2026-11-29 | #159: §4.3's state timeline and instant histogram rows point to #404 (VIZ-031 and VIZ-086 amended by owner decision D16) |
 | 1.7-rc | 2026-11-29 | #166: §4.7 the status history: T21-040 the grid (`commonGrid`, Unknown for missing data, row order), T21-041 worst wins with ranks for series-mapped and unmapped values, T21-042 auto-vis row 9's regular step (amends T21-007), T21-043 cells, glyphs and ticks at every width, T21-044 the `statusCell` Inspector target (selected part vs displayed cell), T21-045 interactions, table rows and the issue chip, T21-046 the entity × time × state grid in 3D (D16); marks, the status-history version, editor, budget and tests; §3 rows; §11 issues G1 to G3 |
 | 1.8-rc | 2026-11-29 | #404: §4.3's state timeline and instant histogram rows point to [T29](T29-3d-forms-of-the-metrics-kinds.md) §4.2; T21-046 names the state skyline and the height unit |
+| 1.9-rc | 2026-11-29 | #170 (I-A) as built ([ADR-0041](../adr/0041-state-timeline-seam.md)): board spec v18 (after #370's v16 and #372's v17); row 9 fires in Explore's set only, as row 11 does: a board's stored `auto` panel keeps the default set (T22 §4.5); the `segment` item also carries its complete member lists (`lists`) and part count (`parts`), and `StateInspectorTarget` its `run` (the selection's interval) and the series `name`; `query` is filled from the origin; the reduction cue glyphs sit centred on the row's bar with a halo (a 0.9 row has no room above the bar); the token `reduced` is added (T01-010); the summary facts are of the drawn page. The engine port (I-E) needs instanced rects with a pattern id, the reduction bar and ticks, the glyph atlas and text; a 3D form follows #404 with the engine's 3D model (#69, #94) |
