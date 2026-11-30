@@ -652,7 +652,7 @@ profile so that the split-point and fuzz tests stay fast.
 Part C1 runs the engine in the page; since #256 it is the default renderer
 ([ADR-0031](../../designs/adr/0031-gpu-engine-default-renderer.md)): a chart frame uses it unless
 the engine flag (the URL's `?engine=`, else the build's `VITE_ENGINE`) is `canvas2d` or the page
-cannot run it. Axis text, bars, heatmap and stat stay with Canvas 2D until #69; Part C2 adds input: the input ring
+cannot run it. Axis text is on the engine since #69 Part 1; bars, heatmap and stat stay with Canvas 2D until later parts of #69; Part C2 adds input: the input ring
 (C2a1, [below](#the-input-ring-part-c2a1)), the camera controller (C2a2,
 [below](#the-camera-controller-part-c2a2)), then hover and selection; Part D
 streams Arrow data to a data worker.
@@ -684,10 +684,11 @@ marks at most once. A module without the engine (the unit tests' `absent.ts`: `c
 throws `EngineAbsent`) is not marked, so building the engine takes effect at the next reload; the
 console still shows `pulsus engine unavailable: …`.
 
-**The accepted gap until #69** (ADR-0031). Engine line frames draw no axis labels or tick text,
-and no threshold or event labels. Their summaries' `thresholdLabels` and `eventLabels` are `[]`:
-there is no `ThresholdHit` or `EventHit`, event labels are not keyboard-reachable, and the summary
-text carries no event count. `?engine=canvas2d` restores them.
+**Labels on the engine** (#69 Part 1, ADR-0031). Engine line frames draw their own axis labels,
+tick text, and threshold and event labels, placed with the Canvas 2D rules
+([engine-text.md](engine-text.md)). Their summaries' `thresholdLabels` and `eventLabels` carry
+the labels' boxes, so ChartFrame's keyboard-reachable label buttons sit over them as on Canvas 2D
+(`e2e:engine-labels`).
 
 Every chart canvas carries `data-engine`: `canvas2d`, `wasm-webgpu` or `wasm-webgl2` (in either
 engine mode). With the engine, `<html>` carries `data-dash-status` (0 booting, 1 WebGPU, 2 WebGL2,
@@ -1260,8 +1261,8 @@ moves at the next completion, by C2a2's rule.
 event rects, after the guides and the line, when there are any; the layer cache keeps it, so a
 hover frame reuses it and the hover's Overlay item follows it. The renderer draws Overlay items in
 list order after every line and guide, unclipped; both marks are inside the plot by construction,
-with or without a manual axis. The summary reports `thresholdLabels: []` and `eventLabels: []`
-until #69.
+with or without a manual axis. The text layer draws the threshold and event labels over them,
+and the summary reports their boxes in `thresholdLabels` and `eventLabels` (#69 Part 1).
 
 Canvas 2D clips event lines only under a manual axis (`clipped`), so under an auto axis an event
 at the window's end is stroked one column right of the plot; the engine draws it in the plot's
