@@ -31,9 +31,10 @@ pub fn anchor_point(plot: &PlotRect) -> [f64; 2] {
     ]
 }
 
-/// The widest a label is drawn, CSS px (`size.crumb-max`): longer names are cut in the middle.
+/// The widest a label is drawn, CSS px (twice `size.crumb-max`): longer names are cut in the
+/// middle.
 pub fn max_label_css() -> f64 {
-    f64::from(dash_tokens::size::CRUMB_MAX)
+    2.0 * f64::from(dash_tokens::size::CRUMB_MAX)
 }
 
 /// One labelled lane.

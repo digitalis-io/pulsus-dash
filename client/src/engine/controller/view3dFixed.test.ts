@@ -73,9 +73,15 @@ describe('unit:waterfall-fixed-camera', () => {
     const { c, sent, vc, home } = in3d('perspective');
     expect(vc.cameraFixed()).toBe(false);
     for (const move of [
-      () => vc.orbit(150, -60),
-      () => vc.pan(40, 25),
-      () => vc.wheel(500, 300, -300),
+      () => {
+        vc.orbit(150, -60);
+      },
+      () => {
+        vc.pan(40, 25);
+      },
+      () => {
+        vc.wheel(500, 300, -300);
+      },
     ]) {
       vc.reset();
       c.advance(20);

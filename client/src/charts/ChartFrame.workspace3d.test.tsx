@@ -202,8 +202,7 @@ describe('unit:workspace-3d', () => {
     const ws = engine.frames[1];
     if (ws === undefined) throw new Error('no workspace frame');
     ready(ws);
-    const canvas = (): string =>
-      dialog.querySelector('canvas')?.getAttribute('aria-label') ?? '';
+    const canvas = (): string => dialog.querySelector('canvas')?.getAttribute('aria-label') ?? '';
     expect(canvas()).not.toContain('Lanes:');
     act(() => {
       ws.emit('view3d', { available: true, view: '3d', p: 1, style: 'waterfall' });

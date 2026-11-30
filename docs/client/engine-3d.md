@@ -181,7 +181,7 @@ fade in with the scene (none at the morph's 2D end or a front pose).
   series crosses a threshold (`thresholdDirection` respected) are always labelled; the others are
   thinned to every k-th lane for the smallest k whose labels overlap nothing; "+N more" sits one
   lane past the deepest. The hovered lane's label is added while it is hovered.
-- **Long names** are cut in the middle with an ellipsis to `size.crumb-max` (160 px).
+- **Long names** are cut in the middle with an ellipsis to twice `size.crumb-max` (320 px).
 - **Pick**: a label is its lane's pick target (`pick_label`, before the lines): hovering it shows
   the lane's tooltip row (its full name), clicking selects the lane.
 - **Screen readers**: in 3D the chart's accessible name ends with "Lanes: …" (the first 50 names,
