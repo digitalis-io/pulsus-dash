@@ -3,7 +3,9 @@
  * goes to the frame as `follow`, another window change as `morph`, either as `cut` under reduced
  * motion; an equal window is not sent again, and a window and its data changed in one commit go
  * window first. A refresh of a fixed range (the refresh epoch moved, the window did not) sends the
- * same window as `follow`, and nothing under reduced motion.
+ * same window as `follow`, and nothing under reduced motion. A refresh's window goes with its answer
+ * (ADR-0055): held while the answer loads, however slow, up to the load limit; under reduced motion
+ * it then cuts. The dev build names why a refresh did not glide (`data-follow-cut`).
  */
 import { act, render, waitFor } from '@testing-library/react';
 import { QueryClient } from '@tanstack/react-query';
@@ -122,6 +124,20 @@ async function renderFrame(engine: FakeEngine): Promise<Rendered> {
 
 const windows = (f: FakeFrame) => f.calls.filter((c) => c.method === 'setTimeWindow');
 
+/** The dev build's reason a refresh did not glide (`data-follow-cut` on the frame's host). */
+const cutOf = (f: FakeFrame): string | undefined =>
+  f.canvas.closest<HTMLElement>('[data-chart-frame]')?.dataset['followCut'];
+
+const reducedMedia = (q: string) =>
+  ({
+    matches: q.includes('prefers-reduced-motion: reduce'),
+    media: q,
+    onchange: null,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    dispatchEvent: () => false,
+  }) as unknown as MediaQueryList;
+
 beforeEach(() => {
   installResizeObserver();
   loading.set(false);
@@ -150,8 +166,16 @@ describe('refresh follow, ChartFrame', () => {
     const { router, f, refreshInPlace } = await renderFrame(fakeEngine());
     await act(() => router.navigate(`/t/demo/x?from=${iso(T)}&to=${iso(T + HOUR)}&refresh=off`));
     const n = windows(f).length;
-    // A refresh of the fixed range: the same window again, as a follow, so its data eases in.
+    // A refresh of the fixed range: the same window again, as a follow, so its data eases in. It
+    // goes with the answer (ADR-0055).
+    act(() => {
+      loading.set(true);
+    });
     refreshInPlace();
+    expect(windows(f)).toHaveLength(n);
+    act(() => {
+      loading.set(false);
+    });
     expect(windows(f)).toHaveLength(n + 1);
     expect(f.last('setTimeWindow')).toEqual([{ fromMs: T, toMs: T + HOUR }, 'follow']);
   });
@@ -180,42 +204,168 @@ describe('refresh follow, ChartFrame', () => {
       loading.set(true);
     });
     refresh(10_000);
-    // The data drawn while the answer loads (a placeholder) is held back.
-    expect(sent()).toEqual(['setTimeWindow']);
+    // The window and the data drawn while the answer loads (a placeholder) are held back.
+    expect(sent()).toEqual([]);
     act(() => {
       loading.set(false);
     });
+    // The window goes with its answer: the frame glides with the data (ADR-0055).
     expect(sent()).toEqual(['setTimeWindow', 'setData']);
+    expect(f.last('setTimeWindow')).toEqual([
+      { fromMs: T - HOUR + 10_000, toMs: T + 10_000 },
+      'follow',
+    ]);
     expect(f.last('setData')).toEqual([dataOf({ fromMs: T - HOUR + 10_000, toMs: T + 10_000 })]);
   });
 
+  it('follow slow answer', async () => {
+    const { f, refresh } = await renderFrame(fakeEngine());
+    vi.useFakeTimers();
+    try {
+      const from = f.calls.length;
+      const sent = () =>
+        f.calls
+          .slice(from)
+          .map((c) => c.method)
+          .filter((m) => m === 'setTimeWindow' || m === 'setData');
+      act(() => {
+        loading.set(true);
+      });
+      refresh(10_000);
+      // An answer slower than the hold: still held while its load runs (ADR-0055).
+      act(() => {
+        vi.advanceTimersByTime(6_000);
+      });
+      expect(sent()).toEqual([]);
+      act(() => {
+        loading.set(false);
+      });
+      // It lands: the window and its data go together, as a follow (the chart glides).
+      expect(sent()).toEqual(['setTimeWindow', 'setData']);
+      expect(f.last('setTimeWindow')?.[1]).toBe('follow');
+      expect(cutOf(f)).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('follow load limit', async () => {
+    const { f, refresh } = await renderFrame(fakeEngine());
+    vi.useFakeTimers();
+    try {
+      const n = windows(f).length;
+      act(() => {
+        loading.set(true);
+      });
+      refresh(10_000);
+      act(() => {
+        vi.advanceTimersByTime(14_000);
+      });
+      expect(windows(f)).toHaveLength(n);
+      // A load that never ends: the window goes alone at the limit, and the reason is shown (dev).
+      act(() => {
+        vi.advanceTimersByTime(1_500);
+      });
+      expect(windows(f)).toHaveLength(n + 1);
+      expect(f.last('setTimeWindow')).toEqual([
+        { fromMs: T - HOUR + 10_000, toMs: T + 10_000 },
+        'follow',
+      ]);
+      expect(cutOf(f)).toBe('hold-expired');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('follow no load', async () => {
+    const { router, f, refreshInPlace } = await renderFrame(fakeEngine());
+    await act(() => router.navigate(`/t/demo/x?from=${iso(T)}&to=${iso(T + HOUR)}&refresh=off`));
+    vi.useFakeTimers();
+    try {
+      const n = windows(f).length;
+      // A fixed range's refresh with no load and no new data: the window goes after the hold.
+      refreshInPlace();
+      expect(windows(f)).toHaveLength(n);
+      act(() => {
+        vi.advanceTimersByTime(3_000);
+      });
+      expect(windows(f)).toHaveLength(n + 1);
+      expect(f.last('setTimeWindow')).toEqual([{ fromMs: T, toMs: T + HOUR }, 'follow']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('follow reduced motion', async () => {
-    vi.stubGlobal(
-      'matchMedia',
-      (q: string) =>
-        ({
-          matches: q.includes('prefers-reduced-motion: reduce'),
-          media: q,
-          onchange: null,
-          addEventListener: () => undefined,
-          removeEventListener: () => undefined,
-          dispatchEvent: () => false,
-        }) as unknown as MediaQueryList,
-    );
+    vi.stubGlobal('matchMedia', reducedMedia);
     try {
       const { router, f, refresh, refreshInPlace } = await renderFrame(fakeEngine());
+      const n0 = windows(f).length;
+      act(() => {
+        loading.set(true);
+      });
       refresh(10_000);
+      // A refresh under reduced motion holds the drawn answer too (no hatch, ADR-0055) ...
+      expect(windows(f)).toHaveLength(n0);
+      act(() => {
+        loading.set(false);
+      });
+      // ... then cuts to the window and its answer in one frame.
       expect(f.last('setTimeWindow')).toEqual([
         { fromMs: T - HOUR + 10_000, toMs: T + 10_000 },
         'cut',
       ]);
-      // A fixed range's refresh sends nothing: its data cuts in.
+      expect(cutOf(f)).toBe('reduced-motion');
+      // A fixed range's refresh sends no window: its data cuts in.
       await act(() => router.navigate(`/t/demo/x?from=${iso(T)}&to=${iso(T + HOUR)}&refresh=off`));
       const n = windows(f).length;
+      act(() => {
+        loading.set(true);
+      });
       refreshInPlace();
+      act(() => {
+        loading.set(false);
+      });
       expect(windows(f)).toHaveLength(n);
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('follow cut reason', async () => {
+    const { f, refresh } = await renderFrame(fakeEngine());
+    act(() => {
+      loading.set(true);
+    });
+    refresh(10_000);
+    act(() => {
+      loading.set(false);
+    });
+    // A refresh that glides with its answer: no reason.
+    expect(cutOf(f)).toBeUndefined();
+  });
+
+  it('glide frames counter', async () => {
+    const { f } = await renderFrame(fakeEngine());
+    const host = f.canvas.closest<HTMLElement>('[data-chart-frame]');
+    const glide = (fromMs: number) => ({
+      cssWidth: 0,
+      cssHeight: 0,
+      dpr: 1,
+      glide: { fromMs, toMs: fromMs + HOUR, valueAxis: null },
+    });
+    // Each motion frame of a glide counts (dev); a frame with no glide ends it.
+    act(() => {
+      f.emit('drawn', glide(T - HOUR + 1));
+      f.emit('drawn', glide(T - HOUR + 2));
+      f.emit('drawn', glide(T - HOUR + 3));
+    });
+    expect(host?.dataset['glideFrames']).toBe('3');
+    act(() => {
+      f.emit('drawn', { cssWidth: 0, cssHeight: 0, dpr: 1 });
+      f.emit('drawn', glide(T - HOUR + 4));
+    });
+    // The next glide counts from 1.
+    expect(host?.dataset['glideFrames']).toBe('1');
   });
 });

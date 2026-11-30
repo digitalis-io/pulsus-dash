@@ -10,6 +10,11 @@
  * glide, in order, at the same width. F2: a chart under the pointer stays where it is while the
  * others glide (the hover is not dropped when its panel's answer comes in) and glides when the
  * pointer leaves. Neither shows a stale hatch in any frame: a refresh over drawn answers holds them.
+ *
+ * ADR-0055 (a line whose answer takes 4.5 s, longer than the 3 s hold): F3 the chart holds its
+ * window until the answer lands, then glides with it, with no hatch; F4 under reduced motion the
+ * refresh holds the drawn answer too, then cuts to the new window and its answer in one frame, with
+ * no hatch in any frame.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
@@ -57,6 +62,7 @@ type Row = Record<string, string | null>;
 
 async function startSampling(page: Page): Promise<void> {
   await page.evaluate(() => {
+    performance.clearResourceTimings();
     const rows: Record<string, string | null>[] = [];
     const w = window as unknown as { __rows?: unknown; __stop?: () => void };
     w.__rows = rows;
@@ -74,6 +80,7 @@ async function startSampling(page: Page): Promise<void> {
         hatched += host.querySelectorAll('[data-stale-span]').length;
       }
       row['__hatched'] = String(hatched);
+      row['__t'] = String(performance.now());
       rows.push(row);
       requestAnimationFrame(tick);
     };
@@ -181,5 +188,75 @@ test.describe('e2e:board-refresh-follow (fake)', () => {
     await expect(held).toHaveAttribute('data-view', NEW, { timeout: 5_000 });
     const rows = await stopSampling(page);
     checkGlide(rows, 'Slow line', 1);
+  });
+});
+
+const LATE: readonly PanelInput[] = [line('l-3', 'Late line', 'refresh_follow_late{p="l3"}', 0)];
+
+/** When the first range request after `startSampling` went out (the refresh's tick), page time. */
+async function tickAt(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const rs = performance
+      .getEntriesByType('resource')
+      .filter((e) => e.name.includes('/query/promql/range'));
+    return rs.length === 0 ? NaN : Math.min(...rs.map((e) => e.startTime));
+  });
+}
+
+test.describe('e2e:board-refresh-follow slow answer (fake)', () => {
+  test.skip(PREVIEW, NEEDS_BFF);
+  test.use({ baseURL: HTTP_BFF, viewport: { width: 1440, height: 1200 } });
+
+  let uid: string | null = null;
+  async function openLate(page: Page, request: Parameters<typeof createBoard>[0]): Promise<void> {
+    uid = await createBoard(request, `Refresh follow late ${crypto.randomUUID()}`, LATE);
+    await open(page, `/t/demo/board/${uid}?from=now-15m&to=now&refresh=10s`);
+    await expect(frameOf(page, 'Late line')).toHaveAttribute('data-frame-ready', 'true', {
+      timeout: 20_000,
+    });
+    await expect(frameOf(page, 'Late line')).toHaveAttribute('data-view', OLD);
+  }
+  test.afterEach(async ({ request }) => {
+    await deleteBoard(request, uid);
+    uid = null;
+  });
+
+  test('F3 an answer slower than the hold glides when it lands', async ({ page, request }) => {
+    test.setTimeout(90_000);
+    await openLate(page, request);
+    await startSampling(page);
+    await page.clock.setFixedTime(T + SHIFT);
+    await expect(frameOf(page, 'Late line')).toHaveAttribute('data-view', NEW, { timeout: 25_000 });
+    await page.waitForTimeout(300);
+    const rows = await stopSampling(page);
+    const tick = await tickAt(page);
+    const { start } = glideOf(rows, 'Late line');
+    expect(start, 'glides').toBeGreaterThan(0);
+    // Held until the answer (4.5 s after the tick), not let go at the 3 s hold without it.
+    const started = Number(rows[start]?.['__t']);
+    expect(started - tick, 'the glide starts with the answer').toBeGreaterThan(4_000);
+    checkGlide(rows, 'Late line', 5);
+    const hatchedFrames = rows.filter((r) => r['__hatched'] !== '0').length;
+    expect(hatchedFrames, 'frames with a stale hatch').toBe(0);
+  });
+
+  test('F4 reduced motion: held, then one cut, never hatched', async ({ page, request }) => {
+    test.setTimeout(90_000);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openLate(page, request);
+    await startSampling(page);
+    await page.clock.setFixedTime(T + SHIFT);
+    await expect(frameOf(page, 'Late line')).toHaveAttribute('data-view', NEW, { timeout: 25_000 });
+    await page.waitForTimeout(300);
+    const rows = await stopSampling(page);
+    const tick = await tickAt(page);
+    const { start, end } = glideOf(rows, 'Late line');
+    // One frame from the old window to the new one, when the answer is in.
+    expect(end, 'cuts').toBe(start);
+    expect(Number(rows[start]?.['__t']) - tick, 'the cut comes with the answer').toBeGreaterThan(
+      4_000,
+    );
+    const hatchedFrames = rows.filter((r) => r['__hatched'] !== '0').length;
+    expect(hatchedFrames, 'frames with a stale hatch').toBe(0);
   });
 });
