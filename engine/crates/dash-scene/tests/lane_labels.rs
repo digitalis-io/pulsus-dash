@@ -218,15 +218,19 @@ fn many_lanes_thin_evenly_without_overlap_with_a_more_hint() {
         .find(|r| r.text.starts_with('+'))
         .unwrap_or_else(|| panic!("no more hint"));
     assert_eq!(more.text, format!("+{} more", 2000 - labels.len()));
-    assert_eq!(
-        more.lane,
-        f32::from(labels.iter().map(|l| l.lane).max().unwrap_or(0)),
-        "at the end of the labelled depth edge"
-    );
+    // Past the deepest label, up the depth edge, on the canvas and clear of every label.
+    assert!(more.lane > f32::from(labels.iter().map(|l| l.lane).max().unwrap_or(0)));
+    let a = anchor_css(&v.camera, CSS, &plot, p3.spacing, f64::from(more.lane))
+        .unwrap_or_else(|| panic!("behind"));
+    let hb = label_box(a, dash_axes::labels::measure(&more.text));
     assert!(
-        more.at[1] < (plot.y + plot.height) as f32 - 10.0,
-        "a line above"
+        hb[0] >= 0.0 && hb[1] >= 0.0 && hb[2] <= CSS.w && hb[3] <= CSS.h,
+        "{hb:?}"
     );
+    for b in &boxes {
+        let hit = hb[0] < b[2] && b[0] < hb[2] && hb[1] < b[3] && b[1] < hb[3];
+        assert!(!hit, "the hint overlaps {b:?}");
+    }
 }
 
 #[test]

@@ -180,8 +180,8 @@ fade in with the scene (none at the morph's 2D end or a front pose).
 - **Fitting**: placed for the camera's end pose (a new look builds the layer again, so each look
   places its own). The front (selected) lane and every lane whose series crosses a threshold
   (`thresholdDirection` respected) are always labelled; the others are thinned to every k-th lane
-  for the smallest k whose labels overlap nothing and stay on the canvas; "+N more" sits a line
-  above the deepest label, at the end of the depth edge. The hovered lane's label is added while
+  for the smallest k whose labels overlap nothing and stay on the canvas; "+N more" sits in the
+  first free slot past the deepest label, at the end of the depth edge (else in a gap below it). The hovered lane's label is added while
   it is hovered. Labels are right-aligned just inside each lane's end, so they never leave the
   canvas.
 - **Long names** are cut in the middle with an ellipsis to twice `size.crumb-max` (320 px).

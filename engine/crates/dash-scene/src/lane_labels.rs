@@ -55,8 +55,7 @@ pub struct LaneLabel {
 pub struct LaneLabels {
     pub labels: Vec<LaneLabel>,
     pub more: u32,
-    /// The deepest labelled lane: "+N more" sits a line above its label, at the end of the
-    /// labelled depth edge (so on the canvas).
+    /// Where "+N more" sits: the first free slot past the deepest label, up the depth edge.
     pub more_lane: f32,
 }
 
@@ -202,15 +201,47 @@ pub fn place(l: &LabelsIn) -> LaneLabels {
         }
     }
     out.sort_by_key(|lb| lb.lane);
-    let more_lane = out
-        .iter()
-        .map(|lb| lb.lane)
-        .max()
-        .map_or(f32::from(deepest), f32::from);
+    let more = (lanes.len() - out.len()) as u32;
+    let more_lane = if more == 0 {
+        f32::from(deepest)
+    } else {
+        more_slot(l, &mut out, more, deepest)
+    };
     LaneLabels {
         more: (lanes.len() - out.len()) as u32,
         labels: out,
         more_lane,
+    }
+}
+
+/// The lane of the "+N more" hint: the first lane past the deepest label (up the depth edge)
+/// whose box is on the canvas and clear of every label, else the first such gap below it, else
+/// the deepest thinned label's place (that label then goes).
+fn more_slot(l: &LabelsIn, out: &mut Vec<LaneLabel>, more: u32, deepest: u16) -> f32 {
+    let width = measure(&format!("+{} more", more + 1));
+    let at = |lane: f64, w: f64| {
+        anchor_css(l.camera, l.css, &l.plot, l.spacing, lane)
+            .map(|a| label_box(a, w))
+            .filter(|b| b[0] >= 0.0 && b[1] >= 0.0 && b[2] <= l.css.w && b[3] <= l.css.h)
+    };
+    let boxes: Vec<[f64; 4]> = out
+        .iter()
+        .filter_map(|lb| at(f64::from(lb.lane), lb.width))
+        .collect();
+    let free = |lane: u32| {
+        at(f64::from(lane), width).is_some_and(|b| !boxes.iter().any(|o| overlaps(o, &b)))
+    };
+    let top = out.iter().map(|lb| u32::from(lb.lane)).max().unwrap_or(0);
+    let reach = u32::from(deepest) + 1 + (u32::from(deepest) - top.min(u32::from(deepest)));
+    if let Some(lane) = (top + 1..=reach).find(|k| free(*k)) {
+        return lane as f32;
+    }
+    if let Some(lane) = (0..top).rev().find(|k| free(*k)) {
+        return lane as f32;
+    }
+    match out.iter().rposition(|lb| !l.always.contains(&lb.lane)) {
+        Some(i) => f32::from(out.remove(i).lane),
+        None => f32::from(deepest),
     }
 }
 
@@ -256,18 +287,12 @@ pub fn runs(labels: &LaneLabels, plot: &PlotRect, theme: Theme) -> Vec<TextRun> 
         .map(|lb| run(lb.text.clone(), plot, f32::from(lb.lane), theme))
         .collect();
     if labels.more > 0 {
-        let mut more = run(
+        let more = run(
             format!("+{} more", labels.more),
             plot,
             labels.more_lane,
             theme,
         );
-        // Clear of the deepest label (the text pass declutters overlapping billboards).
-        let lift = (2.0 * dash_axes::label_height() + 4.0) as f32;
-        more.at[1] -= lift;
-        if let Some(c) = more.chip.as_mut() {
-            c.rect[1] -= lift;
-        }
         out.push(more);
     }
     out
