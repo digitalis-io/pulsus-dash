@@ -62,7 +62,6 @@ type Row = Record<string, string | null>;
 
 async function startSampling(page: Page): Promise<void> {
   await page.evaluate(() => {
-    performance.clearResourceTimings();
     const rows: Record<string, string | null>[] = [];
     const w = window as unknown as { __rows?: unknown; __stop?: () => void };
     w.__rows = rows;
@@ -193,14 +192,24 @@ test.describe('e2e:board-refresh-follow (fake)', () => {
 
 const LATE: readonly PanelInput[] = [line('l-3', 'Late line', 'refresh_follow_late{p="l3"}', 0)];
 
-/** When the first range request after `startSampling` went out (the refresh's tick), page time. */
-async function tickAt(page: Page): Promise<number> {
-  return page.evaluate(() => {
-    const rs = performance
-      .getEntriesByType('resource')
-      .filter((e) => e.name.includes('/query/promql/range'));
-    return rs.length === 0 ? NaN : Math.min(...rs.map((e) => e.startTime));
+/** The wall-clock times (ms) of the range requests the page sends from now on. */
+function rangeRequests(page: Page): number[] {
+  const at: number[] = [];
+  page.on('request', (r) => {
+    if (r.url().includes('/query/promql/range')) at.push(Date.now());
   });
+  return at;
+}
+
+/**
+ * A sampled row's time on this process's clock (ms): its `performance.now()` plus the page's offset
+ * (the page's `Date` and time origin are the fixed clock's, so the offset is measured here).
+ */
+async function wallOf(page: Page, row: Row | undefined): Promise<number> {
+  const before = Date.now();
+  const now = await page.evaluate(() => performance.now());
+  const offset = (before + Date.now()) / 2 - now;
+  return offset + Number(row?.['__t']);
 }
 
 test.describe('e2e:board-refresh-follow slow answer (fake)', () => {
@@ -225,16 +234,16 @@ test.describe('e2e:board-refresh-follow slow answer (fake)', () => {
     test.setTimeout(90_000);
     await openLate(page, request);
     await startSampling(page);
+    const sent = rangeRequests(page);
     await page.clock.setFixedTime(T + SHIFT);
     await expect(frameOf(page, 'Late line')).toHaveAttribute('data-view', NEW, { timeout: 25_000 });
     await page.waitForTimeout(300);
     const rows = await stopSampling(page);
-    const tick = await tickAt(page);
     const { start } = glideOf(rows, 'Late line');
     expect(start, 'glides').toBeGreaterThan(0);
-    // Held until the answer (4.5 s after the tick), not let go at the 3 s hold without it.
-    const started = Number(rows[start]?.['__t']);
-    expect(started - tick, 'the glide starts with the answer').toBeGreaterThan(4_000);
+    // Held until the answer (4.5 s after the tick's request), not let go at the 3 s hold without it.
+    const started = await wallOf(page, rows[start]);
+    expect(started - Math.min(...sent), 'the glide starts with the answer').toBeGreaterThan(4_000);
     checkGlide(rows, 'Late line', 5);
     const hatchedFrames = rows.filter((r) => r['__hatched'] !== '0').length;
     expect(hatchedFrames, 'frames with a stale hatch').toBe(0);
@@ -245,17 +254,16 @@ test.describe('e2e:board-refresh-follow slow answer (fake)', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await openLate(page, request);
     await startSampling(page);
+    const sent = rangeRequests(page);
     await page.clock.setFixedTime(T + SHIFT);
     await expect(frameOf(page, 'Late line')).toHaveAttribute('data-view', NEW, { timeout: 25_000 });
     await page.waitForTimeout(300);
     const rows = await stopSampling(page);
-    const tick = await tickAt(page);
     const { start, end } = glideOf(rows, 'Late line');
     // One frame from the old window to the new one, when the answer is in.
     expect(end, 'cuts').toBe(start);
-    expect(Number(rows[start]?.['__t']) - tick, 'the cut comes with the answer').toBeGreaterThan(
-      4_000,
-    );
+    const cut = await wallOf(page, rows[start]);
+    expect(cut - Math.min(...sent), 'the cut comes with the answer').toBeGreaterThan(4_000);
     const hatchedFrames = rows.filter((r) => r['__hatched'] !== '0').length;
     expect(hatchedFrames, 'frames with a stale hatch').toBe(0);
   });
