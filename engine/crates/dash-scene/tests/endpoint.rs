@@ -62,20 +62,24 @@ fn spec(right: &[u64]) -> VisSpec {
 }
 
 fn viewport(spec: VisSpec, n: u64, keys: &[u64], three_d: bool) -> Viewport {
+    viewport_at(spec, n, keys, three_d.then_some(0.0))
+}
+
+/// `t`: the morph's progress (None: 2D).
+fn viewport_at(spec: VisSpec, n: u64, keys: &[u64], t: Option<f64>) -> Viewport {
     let window = Range64 {
         lo: T0,
         hi: T0 + 3_600_000.0,
     };
     let plot = PlotCamera::idle(window, &spec);
     let sel: Vec<String> = keys.iter().map(|k| format!("{:016x}", key(*k))).collect();
-    let camera = if three_d {
-        Camera::Morph(MorphCamera {
+    let camera = match t {
+        Some(t) => Camera::Morph(MorphCamera {
             from: plot,
             to: OrbitCamera::oblique_pose(plot, 2.2, 1.0),
-            t: 0.0,
-        })
-    } else {
-        Camera::Plot2D(plot)
+            t,
+        }),
+        None => Camera::Plot2D(plot),
     };
     Viewport {
         id: 1,
@@ -126,7 +130,8 @@ fn picture(v: &Viewport) -> (BTreeSet<u64>, Vec<String>) {
     }
     for i in &b.list.items {
         if let MarkItem::Text { runs, .. } = i {
-            for r in runs {
+            // Runs that fade in with the planes are not drawn at the morph's start.
+            for r in runs.iter().filter(|r| !r.fade) {
                 if r.text
                     .chars()
                     .all(|c| c.is_ascii_digit() || c == '.' || c == ' ' || c == 'k')
@@ -246,5 +251,106 @@ fn right_only_charts_draw_against_the_right_axis_in_2d_and_3d() {
             texts(&plain),
             "3D = {three_d}: the same scale as one axis"
         );
+    }
+}
+
+/// Every shown series' key in the frame's Line items (at full progress all are drawn), and the
+/// number of Line items' distinct chunks (one per axis group).
+fn full(v: &Viewport) -> (BTreeSet<u64>, usize, Vec<dash_marks::TextRun>) {
+    let b = build_frame(v);
+    let mut keys = BTreeSet::new();
+    let mut chunks = BTreeSet::new();
+    let mut runs = Vec::new();
+    for i in &b.list.items {
+        match i {
+            MarkItem::Line { chunk, series, .. } => {
+                chunks.insert(chunk.id.0);
+                for s in series.clone() {
+                    keys.insert(chunk.series[s as usize].key_hash);
+                }
+            }
+            MarkItem::Text { runs: r, .. } => runs.extend(r.iter().cloned()),
+            _ => {}
+        }
+    }
+    (keys, chunks.len(), runs)
+}
+
+/// The keys of series `0..n`.
+fn keys(n: u64) -> BTreeSet<u64> {
+    (0..n).map(key).collect()
+}
+
+fn numeric(r: &dash_marks::TextRun) -> bool {
+    !r.text.is_empty()
+        && r.text
+            .chars()
+            .all(|c| c.is_ascii_digit() || c == '.' || c == ' ' || c == 'k')
+}
+
+#[test]
+fn a_late_axis_group_is_drawn_in_3d_and_fades_in() {
+    // 600 left then 100 right (late right), and 600 right then 100 left (late left).
+    let late_right: Vec<u64> = (600..700).collect();
+    let late_left: Vec<u64> = (0..600).collect();
+    for (what, right) in [("late right", &late_right), ("late left", &late_left)] {
+        assert_endpoint(|| spec(right), 700, &[], what);
+        assert_endpoint(
+            || spec(right),
+            700,
+            &[650],
+            &format!("{what}, a late series in front"),
+        );
+        for t in [1.0, 0.5] {
+            let v = viewport_at(spec(right), 700, &[], Some(t));
+            let (k, groups, runs) = full(&v);
+            assert_eq!(k, keys(700), "{what}, t = {t}: every series drawn in 3D");
+            assert_eq!(groups, 2, "{what}, t = {t}: each group on its own axis");
+            // The late group's axis labels: drawn, fading in with the planes.
+            assert!(
+                runs.iter().any(|r| r.fade && numeric(r)),
+                "{what}, t = {t}: the late axis's labels fade in"
+            );
+        }
+        // The late group's series fade in: not visible at the morph's start.
+        let (start, _) = picture(&viewport(spec(right), 700, &[], true));
+        let late: BTreeSet<u64> = (500..700).map(key).collect();
+        assert!(
+            start.is_disjoint(&late),
+            "{what}: none beyond the cap at the start"
+        );
+    }
+}
+
+#[test]
+fn the_2d_endpoint_and_full_3d_over_every_layout() {
+    // Left only, right only and mixed (interleaved), capped and uncapped, with and without a front
+    // series beyond the cap: the morph's start is the 2D picture, and at full progress every
+    // shown series is drawn.
+    for n in [30u64, 2_400] {
+        let layouts: [(&str, Vec<u64>); 3] = [
+            ("left only", Vec::new()),
+            ("right only", (0..n).collect()),
+            ("mixed", (0..n).filter(|s| s % 4 == 3).collect()),
+        ];
+        for (name, right) in &layouts {
+            let fronts: Vec<Vec<u64>> = if n > 500 {
+                vec![Vec::new(), vec![3], vec![1_203], vec![1_202]]
+            } else {
+                vec![Vec::new(), vec![3], vec![22]]
+            };
+            for front in &fronts {
+                let what = format!("{name}, {n} series, front {front:?}");
+                assert_endpoint(|| spec(right), n, front, &what);
+                let (k, groups, _) = full(&viewport_at(spec(right), n, front, Some(1.0)));
+                assert_eq!(
+                    k,
+                    keys(n.min(2_000)),
+                    "{what}: every shown series at full progress"
+                );
+                let want = if *name == "mixed" { 2 } else { 1 };
+                assert_eq!(groups, want, "{what}: one Line chunk per axis group");
+            }
+        }
     }
 }
