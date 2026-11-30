@@ -53,7 +53,11 @@
     "filters": "array",
     "footerScope": "string",
     "frozen": "number",
-    "track": "bool"
+    "track": "bool",
+    "fillOpacity": "number",
+    "gradientMode": "string",
+    "stack": "string",
+    "stackGroup": "string"
   },
   "members": {
     "zones": ["tz", "label"],
@@ -61,7 +65,7 @@
   },
   "kinds": {
     "auto": ["reducer", "parts"],
-    "line": [],
+    "line": ["fillOpacity", "gradientMode", "stack", "stackGroup"],
     "bars": [],
     "heatmap": [],
     "stat": ["reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "colourMode", "textMode", "graphMode", "queryType"],

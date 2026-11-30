@@ -57,6 +57,7 @@ fn viewport(spec: VisSpec, data: Arc<dash_wire::Chunk>, keys: &[&str]) -> Viewpo
         selection: Arc::new(SelectionIn::new(keys.iter().copied(), None, None)),
         fit: None,
         fade: None,
+        stacked: None,
         view: ViewInputs {
             p: 1.0,
             ..ViewInputs::default()

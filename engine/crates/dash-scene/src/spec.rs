@@ -132,9 +132,13 @@ pub struct LineSpec {
     /// The gradient area under 1–4 series (ADR-0036); absent = false (no area).
     #[serde(default)]
     pub area: bool,
+    /// Every series' style (T27 §5, ADR-0043): the fill and the stack; absent = auto, no stack.
+    #[serde(default)]
+    pub style: crate::style::LineStyle,
     /// T27 §5 (#69 Part 1): how thresholds draw, and the side of their areas.
     #[serde(default)]
     pub threshold_display: ThresholdDisplay,
+    /// Which side of each step its area fills, and which way the `scheme` fill's steps are worse.
     #[serde(default)]
     pub threshold_direction: ThresholdDirection,
     /// T27 §5: time regions, absolute (the app resolves them, `vis/regions.ts`).
@@ -163,6 +167,7 @@ impl LineSpec {
             value_range: None,
             thresholds: Vec::new(),
             area: false,
+            style: crate::style::LineStyle::default(),
             threshold_display: ThresholdDisplay::Lines,
             threshold_direction: ThresholdDirection::Above,
             regions: Vec::new(),

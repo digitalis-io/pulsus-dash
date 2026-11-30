@@ -90,6 +90,36 @@ export interface ThresholdLine {
 }
 
 /**
+ * A series' fill (T27-003): `'auto'` is the ADR-0036 picture (`area`); null draws none (forced
+ * colours, reduced transparency); a value fills every shown series at `opacity` (0–100), flat,
+ * fading to the floor (`opacity`), shifting its hue (`hue`) or in each threshold step's state
+ * colour (`scheme`).
+ */
+export type FillStyle =
+  | 'auto'
+  | null
+  | {
+      readonly opacity: number;
+      readonly gradient: 'none' | 'opacity' | 'hue' | 'scheme';
+    };
+
+/** A stack (T27-004): `normal` adds values, `percent` their shares; per `group` (1–40 chars). */
+export interface StackStyle {
+  readonly mode: 'normal' | 'percent';
+  readonly group: string;
+}
+
+/**
+ * The resolved style of a line's series (T27 §5, ADR-0043): the fill and the stack of T27 I-1
+ * (#405). The draw style, interpolation, width, dash, points, nulls, negative-Y, bars and axis
+ * members join with #406–#408.
+ */
+export interface LineStyle {
+  readonly fill: FillStyle;
+  readonly stack: StackStyle | null;
+}
+
+/**
  * A pie or donut of reduced parts (T22 §5.1, ADR-0028 as amended by #175): one wedge per
  * `categories` row, in data order, clockwise from 12 o'clock; at most 6 rows, each ≥ 0, the
  * `other (n)` aggregate last. The panel's guard (T22-009) has already turned anything else into a
@@ -329,8 +359,11 @@ export type VisSpec =
       readonly thresholds?: readonly ThresholdLine[];
       /** A gradient area under 1–4 series (ADR-0036); absent or false = none. */
       readonly area?: boolean;
+      /** Every series' style (T27 §5, ADR-0043); absent = `{ fill: 'auto', stack: null }`. */
+      readonly style?: LineStyle;
       /** T27 §5 (#69 Part 1: drawn by the engine; Canvas 2D draws today's picture): */
       readonly thresholdDisplay?: 'lines' | 'areas' | 'linesAndAreas' | 'off';
+      /** Which side of each step its area fills, and which way the `scheme` fill's steps are worse; absent = `above`. */
       readonly thresholdDirection?: 'above' | 'below';
       /** Time regions, resolved to absolute ms by the app. */
       readonly regions?: readonly RegionBand[];
@@ -395,7 +428,10 @@ export interface HoverRow {
   readonly name: string;
   /** 0..7 → series-1..8; null for heatmap rows. */
   readonly colourIndex: number | null;
+  /** The series' own value (a stacked series' raw value, T27-004). */
   readonly value: number;
+  /** Where the value is drawn when that differs: a stacked series' top (T27-004); absent = value. */
+  readonly drawn?: number;
 }
 
 /** The hover of a time chart: the crosshair's time and the rows under it. */

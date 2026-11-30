@@ -945,6 +945,12 @@ export interface components {
             footerScope?: "filtered" | "all";
             frozen?: number;
             track?: boolean;
+            fillOpacity?: number;
+            /** @enum {string} */
+            gradientMode?: "none" | "opacity" | "hue" | "scheme";
+            /** @enum {string} */
+            stack?: "none" | "normal" | "percent";
+            stackGroup?: string;
         };
         TableSortKey: {
             field: string;

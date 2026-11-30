@@ -31,6 +31,10 @@ describe('unit:synth', () => {
       'stat-uptime',
       'line-area',
       'line-area-manual',
+      'line-fill',
+      'line-stacked',
+      'line-percent',
+      'line-breach',
     ]);
     expect(b).toEqual(a);
     for (const [i, e] of a.entries()) {

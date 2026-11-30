@@ -15,9 +15,9 @@ every version, the actor of every audit event, and the owner of the starred and 
 The tables are described in [the database page](database.md#schema-migration-2), and the board
 tags cache in [migration 4](database.md#schema-migration-4).
 
-## Board spec v19
+## Board spec v20
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 19. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 20. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -41,7 +41,9 @@ version 16, the log-view version (#370), adds a Logs panel's options `minimap` a
 `dedupe` ([log dedupe](#log-dedupe-v17)); version 18, the state-timeline version (#170), adds the
 data kind `stateTimeline` and its options ([state timeline](#state-timeline-statetimeline-v18));
 version 19, the table version (#414), adds the kinds `table` and `bargauge` and their options
-([tables](#tables-table-and-bargauge-v19)).
+([tables](#tables-table-and-bargauge-v19)); version 20, the style version (#405), adds a line's
+options `fillOpacity`, `gradientMode`, `stack` and `stackGroup`
+([line fill and stacking](#line-fill-and-stacking-v20)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -349,6 +351,29 @@ kind refuses the key (`board.json.unknownKey`).
 |---|---|---|
 | not a string | `…/vis/options/queryType` | `board.json.type` |
 | not `range` or `instant` | `…/vis/options/queryType` | `board.options.queryType.invalid` |
+
+#### Line fill and stacking (v20)
+
+A `line` panel's `vis.options` may hold its fill and its stacking
+([T27 §6](../../designs/technical/T27-time-series-style-axes-and-overlays.md#6-data--storage), the
+client's [style and overlays](../client/charts.md#style-and-overlays)): `fillOpacity`, a whole
+number from 0 to 100 (absent: the default shaded area); `gradientMode`, `none` (the default),
+`opacity`, `hue` or `scheme`, only with a `fillOpacity`; `stack`, `none` (the default), `normal`
+or `percent`; and `stackGroup`, 1 to 40 of `A–Z a–z 0–9`, space, `_` and `-` (default `A`). Any
+other kind refuses the keys (`board.json.unknownKey`); a kind change keeps them on a line only, and
+drops a `gradientMode` whose `fillOpacity` it drops.
+
+```json
+{ "kind": "line", "options": { "fillOpacity": 40, "gradientMode": "opacity", "stack": "percent", "stackGroup": "codes" } }
+```
+
+| Condition | Pointer | `message_key` |
+|---|---|---|
+| `fillOpacity` not a number, any other key not a string | `…/vis/options/<key>` | `board.json.type` |
+| `fillOpacity` not a whole number from 0 to 100 | `…/vis/options/fillOpacity` | `board.options.fillOpacity.invalid` |
+| `gradientMode` not one of the four, or without `fillOpacity` | `…/vis/options/gradientMode` | `board.options.gradientMode.invalid` |
+| `stack` not `none`, `normal` or `percent` | `…/vis/options/stack` | `board.options.stack.invalid` |
+| `stackGroup` not 1 to 40 of the allowed characters | `…/vis/options/stackGroup` | `board.options.stackGroup.invalid` |
 
 #### Refresh and zone (v13)
 
@@ -697,7 +722,8 @@ names, a list not in letter order, a LogQL panel in a section) beside a one-quer
 `v16-log-view.json` with Logs panels saving the minimap off and Prettify JSON on, both at their
 defaults beside `wrap`, neither, and `prettify` in a section, and `v17-log-dedupe.json` with
 dedupe `numbers`, `exact` beside `wrap` and `prettify`, `off` written, absent, and `signature` in a
-section), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
+section, and `v20-style.json` with a stacked line with an opacity gradient, a percent stack in a
+named group, a hue fill and a scheme fill with thresholds), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
 the client, which does not check existence.
@@ -720,24 +746,26 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 19 is the current
-version; a version 1 to 18 spec is a subset of it and reads unchanged (the identity upcast:
-versions 1 to 19 decode unchanged; a one-query panel keeps its `query`). Every write stores version 19. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 20 is the current
+version; a version 1 to 19 spec is a subset of it and reads unchanged (the identity upcast:
+versions 1 to 20 decode unchanged; a one-query panel keeps its `query`). Every write stores version 20. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v18 row | Reads a v19 row | Writes |
+| Server | Reads a v1 to v19 row | Reads a v20 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 19 |
-| the previous release (v18), during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | 18 |
+| this release | unchanged | parsed | `schema_version` 20 |
+| the previous release (v19), during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | 19 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v19 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with a table or bar gauge panel sent to the previous release (`POST`, or `PUT` over a board it can
-read) is 400, the first field `board.vis.kind.invalid` at `/panels/<i>/vis/kind`: it knows no such
-kind, so nothing is written. The web client shows that refusal as "This server does not support
-table panels yet". The v18 → v17 upgrade behaved the same way for a state timeline panel, with
+v20 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with a line's `fillOpacity` (or `gradientMode`, `stack`, `stackGroup`) sent to the previous release
+(`POST`, or `PUT` over a board it can read) is 400, the first field `board.json.unknownKey` at
+`/panels/<i>/vis/options/fillOpacity`: it knows no such key, so nothing is written. The web client
+shows that refusal as "This server does not support these style options yet". The v19 → v18
+upgrade behaved the same way for a table or bar gauge panel, with `board.vis.kind.invalid` at
+`/panels/<i>/vis/kind` ("This server does not support table panels yet"). The v18 → v17 upgrade behaved the same way for a state timeline panel, with
 `board.vis.kind.invalid` at `/panels/<i>/vis/kind` ("This server does not support state timeline
 panels yet"). The v17 → v16 upgrade behaved the same way for a Logs panel's `dedupe`,
 with `board.json.unknownKey` at `/panels/<i>/vis/options/dedupe` ("This server does not support

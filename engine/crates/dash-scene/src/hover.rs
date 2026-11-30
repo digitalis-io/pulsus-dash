@@ -31,6 +31,9 @@ pub struct PickSnap {
     pub shown: u32,
     pub view: Range64,
     pub axis: ValueAxis,
+    /// A stacked chunk's own values, parallel to `chunk.values` (T27-004): a row's `value`, its
+    /// top the row's `drawn`; None when nothing is stacked.
+    pub raw: Option<Arc<[f64]>>,
     /// The 3D form's layout (#69 Part 1): None in 2D.
     pub three_d: Option<Pick3d>,
 }
@@ -218,6 +221,16 @@ pub struct HoverRowOut {
     pub name: String,
     pub colour_index: u8,
     pub value: f64,
+    /// Where the value is drawn when that differs: a stacked series' top (T27-004).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drawn: Option<f64>,
+}
+
+impl HoverRowOut {
+    /// The value the row is drawn at.
+    pub fn drawn_value(&self) -> f64 {
+        self.drawn.unwrap_or(self.value)
+    }
 }
 
 /// The TS `HoverItem` of a line.
@@ -297,16 +310,22 @@ impl PickSnap {
             if (t(j) - t_ms).abs() > half {
                 continue;
             }
-            let value = c.series_values(s)[j];
-            if !value.is_finite() {
+            let top = c.series_values(s)[j];
+            if !top.is_finite() {
                 continue;
             }
+            // A stacked series (T27-004): its own value, drawn at its top.
+            let (value, drawn) = match &self.raw {
+                Some(raw) => (raw[c.offsets[s] as usize + j], Some(top)),
+                None => (top, None),
+            };
             let meta = &c.series[s];
             rows.push(HoverRowOut {
                 key: format!("{:016x}", meta.key_hash),
                 name: series_name(&meta.labels),
                 colour_index: dash_colour::series_colour_index(meta.key_hash, &meta.labels),
                 value,
+                drawn,
             });
         }
         (t_ms, rows)
@@ -383,7 +402,7 @@ pub fn pick_item(s: &PickSnap, x: f64, y: f64) -> Option<HoverItem> {
     let (t_ms, rows) = s.rows_at(i);
     let mut best: Option<(&HoverRowOut, f64)> = None;
     for r in &rows {
-        let d = (s.axis.y(r.value) - y).abs();
+        let d = (s.axis.y(r.drawn_value()) - y).abs();
         // Rows are in draw order: a tie keeps the earlier one.
         if best.is_none_or(|(_, b)| d < b) {
             best = Some((r, d));
@@ -445,7 +464,7 @@ pub fn overlay_item(
         });
         let palette = series_palette(theme);
         for r in &h.rows {
-            let y = s.axis.y(r.value);
+            let y = s.axis.y(r.drawn_value());
             // A manual value axis can leave a value outside the plot: no dot there.
             if !(y >= plot.y && y <= plot.y + plot.height) {
                 continue;

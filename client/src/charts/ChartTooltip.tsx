@@ -19,10 +19,25 @@ export interface ChartTooltipProps {
   readonly plot: PlotRect | null;
   readonly unit: Unit;
   readonly timeZone: string;
+  /** The rows are a stack's (T27-004): a "Stacked total" row follows them. */
+  readonly stacked?: boolean;
   readonly ref?: Ref<HTMLDivElement>;
 }
 
-export function ChartTooltip({ hover, selected, plot, unit, timeZone, ref }: ChartTooltipProps) {
+/** The stacked total of a hover's rows (T27-004): the sum of their own values. */
+export function stackedTotal(rows: readonly { readonly value: number }[]): number {
+  return rows.reduce((s, r) => s + r.value, 0);
+}
+
+export function ChartTooltip({
+  hover,
+  selected,
+  plot,
+  unit,
+  timeZone,
+  stacked = false,
+  ref,
+}: ChartTooltipProps) {
   const rows = hover === null ? [] : sortedRows(hover.rows);
   const n = rows.length;
   const keyboard = hover?.source === 'keyboard';
@@ -73,6 +88,13 @@ export function ChartTooltip({ hover, selected, plot, unit, timeZone, ref }: Cha
               </span>
             </div>
           ))}
+          {stacked && n > 0 && (
+            <div className={cx(styles['row'])} data-stacked-total="">
+              <span className={cx(styles['swatch'])} />
+              <span className={cx(styles['name'])}>{t('chart.tooltip.stackedTotal')}</span>
+              <span className={cx(styles['value'])}>{formatValue(stackedTotal(rows), unit)}</span>
+            </div>
+          )}
           {n > TOOLTIP_ROWS && (
             <div className={cx(styles['range'])} data-range="">
               {t('chart.tooltip.range', { from: start + 1, to: end, total: n })}
