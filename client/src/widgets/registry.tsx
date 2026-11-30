@@ -3,12 +3,14 @@
  * menu order. "Add widget" lists the defs, `addWidget` takes a def's `newVis()` and `size`, a
  * widget's Edit panel opens `WidgetEditor` with the def's `Editor` body, and a kind without a def
  * keeps Duplicate and Remove only. The registry comes from `WidgetRegistryContext` (default
- * `WIDGETS`: Text, then Board list, plan #216 Part 2b §3.1), so a test provides another.
+ * `WIDGETS`: Text, Clock (#199), then Board list, plan #216 Part 2b §3.1), so a test provides
+ * another.
  */
 import { createContext, useContext, type ComponentType } from 'react';
 import type { FieldError, PanelVisKind, WidgetKind, WidgetPanelSpec } from '../api/types';
 import type { MessageId } from '../i18n/t';
 import { BoardListEditorBody } from './boardList/BoardListEditorBody';
+import { ClockEditorBody } from './clock/ClockEditorBody';
 import { TextEditorBody } from './text/TextEditorBody';
 
 /** What a def's editor body gets from `WidgetEditor`. */
@@ -69,7 +71,17 @@ export const BOARD_LIST_DEF: WidgetDef = {
   Editor: BoardListEditorBody,
 };
 
-export const WIDGETS: WidgetRegistry = { defs: [TEXT_DEF, BOARD_LIST_DEF] };
+/** The Clock (T24 A2, #199): one Context-zone row by default. */
+export const CLOCK_DEF: WidgetDef = {
+  kind: 'clock',
+  label: 'widget.kind.clock',
+  editTitle: 'widget.clock.editTitle',
+  size: { w: 4, h: 6 },
+  newVis: () => ({ kind: 'clock' }),
+  Editor: ClockEditorBody,
+};
+
+export const WIDGETS: WidgetRegistry = { defs: [TEXT_DEF, CLOCK_DEF, BOARD_LIST_DEF] };
 
 export const WidgetRegistryContext = createContext<WidgetRegistry>(WIDGETS);
 
