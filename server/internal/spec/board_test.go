@@ -177,9 +177,9 @@ func TestUpcasterAcceptsV1Unchanged(t *testing.T) {
 			if got, want := canon(t, b15), canon(t, raw); !bytes.Equal(got, want) {
 				t.Errorf("DecodeBoard(raw, 15) = %s, want %s", got, want)
 			}
-			// Versions 16 to 20 (#370, #372, #170, #414, #405) and 21, the histogram version
-			// (#208): the identity again.
-			for _, v := range []int64{16, 17, 18, 19, 20, 21} {
+			// Versions 16 to 20 (#370, #372, #170, #414, #405), 21, the histogram version (#208),
+			// 22 to 24 (#406, #407, #408) and 25, the table-instant version: the identity again.
+			for _, v := range []int64{16, 17, 18, 19, 20, 21, 22, 23, 24, 25} {
 				bv, err := DecodeBoard(raw, v)
 				if err != nil {
 					t.Fatalf("DecodeBoard(raw, %d): %v", v, err)
@@ -188,8 +188,8 @@ func TestUpcasterAcceptsV1Unchanged(t *testing.T) {
 					t.Errorf("DecodeBoard(raw, %d) = %s, want %s", v, got, want)
 				}
 			}
-			if _, err := DecodeBoard(raw, 22); !errors.Is(err, ErrSchemaTooNew) {
-				t.Errorf("DecodeBoard(raw, 22) = %v, want ErrSchemaTooNew", err)
+			if _, err := DecodeBoard(raw, 26); !errors.Is(err, ErrSchemaTooNew) {
+				t.Errorf("DecodeBoard(raw, 26) = %v, want ErrSchemaTooNew", err)
 			}
 			if _, err := DecodeBoard(raw, 0); !errors.Is(err, ErrSchemaVersion) {
 				t.Errorf("DecodeBoard(raw, 0) = %v, want ErrSchemaVersion", err)
@@ -236,8 +236,8 @@ func TestDecodeBoardUpTo(t *testing.T) {
 	if got, want := canon(t, b), canon(t, raw); !bytes.Equal(got, want) {
 		t.Errorf("DecodeBoardUpTo(raw, 2, 2) = %s, want %s", got, want)
 	}
-	if BoardSchemaVersion != 21 {
-		t.Errorf("BoardSchemaVersion = %d, want 21", BoardSchemaVersion)
+	if BoardSchemaVersion != 25 {
+		t.Errorf("BoardSchemaVersion = %d, want 25", BoardSchemaVersion)
 	}
 }
 
@@ -1404,9 +1404,6 @@ const v21CanonicalSHA256 = "f34b6e525b2052993539344c15312d8923d316fc572a5a333eb2
 // has options.binMode, for itest:board-spec-old-binary. It is valid and readable by this version
 // only, round-trips canonically, and v20 upcasts unchanged.
 func TestV21HistogramFixture(t *testing.T) {
-	if BoardSchemaVersion != 21 {
-		t.Errorf("BoardSchemaVersion = %d, want 21", BoardSchemaVersion)
-	}
 	raw := fixture(t, "v21-histogram.json")
 	b, err := ParseNewBoard(raw)
 	if err != nil {
@@ -1444,5 +1441,58 @@ func TestV21HistogramFixture(t *testing.T) {
 	}
 	if _, err := DecodeBoardUpTo(raw, 21, 20); !errors.Is(err, ErrSchemaTooNew) {
 		t.Errorf("DecodeBoardUpTo(v21, 21, 20) = %v, want ErrSchemaTooNew", err)
+	}
+}
+
+// v25CanonicalSHA256 is the SHA-256 of v25-table-instant.json's canonical form; boards/spec.test.ts
+// holds the same value, so the two canonical forms are byte-equal.
+const v25CanonicalSHA256 = "0000000000000000000000000000000000000000000000000000000000000000"
+
+// unit:board-spec-table-instant (T22-020, T11-016): board spec v25, the table-instant version, after
+// v22 to v24 (#406, #407, #408). The fixture holds an instant table and a range one; its first
+// panel's first option is options.queryType on a table, for itest:board-spec-old-binary. It is
+// valid and readable by this version only, round-trips canonically, and v21 upcasts unchanged.
+func TestV25TableInstantFixture(t *testing.T) {
+	if BoardSchemaVersion != 25 {
+		t.Errorf("BoardSchemaVersion = %d, want 25", BoardSchemaVersion)
+	}
+	raw := fixture(t, "v25-table-instant.json")
+	b, err := ParseNewBoard(raw)
+	if err != nil {
+		t.Fatalf("ParseNewBoard: %v", err)
+	}
+	c := canon(t, b)
+	if want := canon(t, raw); !bytes.Equal(c, want) {
+		t.Errorf("Canonical(board) = %s\nwant Canonical(raw) = %s", c, want)
+	}
+	h := ContentHash(c)
+	if got := hex.EncodeToString(h[:]); got != v25CanonicalSHA256 {
+		t.Errorf("ContentHash = %s, want %s", got, v25CanonicalSHA256)
+	}
+	again, err := ParseBoard(c)
+	if err != nil {
+		t.Fatalf("ParseBoard(canonical): %v", err)
+	}
+	if !reflect.DeepEqual(again, b) {
+		t.Errorf("ParseBoard(Canonical(board)) = %+v, want %+v", again, b)
+	}
+	if len(b.Panels) == 0 || b.Panels[0].Vis.Kind != "table" || b.Panels[0].Vis.Options == nil ||
+		b.Panels[0].Vis.Options.QueryType == nil || *b.Panels[0].Vis.Options.QueryType != "instant" {
+		t.Fatalf("panel 0 is no instant table (itest:board-spec-old-binary)")
+	}
+	v21 := fixture(t, "v21-histogram.json")
+	up, err := DecodeBoardUpTo(v21, 21, 25)
+	if err != nil {
+		t.Fatalf("DecodeBoardUpTo(v21-histogram, 21, 25): %v", err)
+	}
+	parsed21, err := ParseBoard(v21)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := canon(t, up), canon(t, parsed21); !bytes.Equal(got, want) {
+		t.Errorf("DecodeBoardUpTo(v21-histogram, 21, 25) = %s, want %s", got, want)
+	}
+	if _, err := DecodeBoardUpTo(raw, 25, 21); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoardUpTo(v25, 25, 21) = %v, want ErrSchemaTooNew", err)
 	}
 }
