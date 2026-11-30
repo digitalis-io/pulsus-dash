@@ -10,8 +10,8 @@
  *
  * **A grid** (`statGrid`): each tile on a `surface-2` card of `radius-xs`, its name (always shown
  * in a grid, T22-004), its value fitted to the tile, the delta (T22-012) and, with room, its
- * sparkline. Colour (`colourMode`): `value` the sparkline in the state's mark colour and a non-OK
- * value in its text colour (an OK value stays in the text colour, so problems stand out, T22-023),
+ * sparkline (always in its series colour). Colour (`colourMode`): `value` a non-OK value in its
+ * state's text colour (an OK value stays in the text colour, so problems stand out, T22-023),
  * `background` the card in the state colour at 20 % alpha, `none` neither. Every non-OK
  * tile draws its glyph before the value (VIZ-067, T22-023), and colours come only from
  * `StateEncoding` (T02-004). A selection dims the tiles it does not hold (T25-006) and rings the
@@ -109,10 +109,10 @@ function coloursOf(i: LayerInput, spec: StatSpec, x: StatTile, spark: SeriesFram
   if ((spec.colourMode ?? 'value') !== 'value' || x.state === null || i.plain === true) {
     return { text: i.colours.text, line: series };
   }
-  // Problems stand out (T22-023): an OK value keeps the text colour over its OK-coloured line, so
-  // only watch, degraded and failing values are coloured.
+  // Problems stand out (T22-023): only watch, degraded and failing values are coloured; the
+  // sparkline keeps its series colour (ADR-0022), so a state colour marks only the value.
   const text = isNonOk(x.state) ? i.colours.stateText[x.state] : i.colours.text;
-  return { text, line: i.colours.state[x.state] };
+  return { text, line: series };
 }
 
 /** Text in the UI sans at `font.size.sm`, `text-muted`, fitted to `room` (null: nothing fits). */

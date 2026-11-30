@@ -58,7 +58,7 @@ export interface StatSpec {
   /** The board option (T22 §5.1): `none` draws the value alone; absent = `sparkline`. */
   readonly graphMode?: 'sparkline' | 'none';
   /**
-   * The tile colour (T22 §4.2): `value` the value and sparkline in the tile's state colour,
+   * The tile colour (T22 §4.2): `value` a non-OK value in its state's text colour,
    * `background` the tile in its state colour at 20 % alpha, `none` neither; a non-OK tile's
    * glyph always shows. Absent = `value`.
    */

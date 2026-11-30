@@ -557,7 +557,7 @@ tile (at least 12 px), the delta, and the sparkline in the lower 40 % when at le
 
 | `colourMode` | Card | Value | Sparkline |
 |---|---|---|---|
-| `value` (default) | `surface-2` | non-OK: its state's text colour; OK and no state: `text` | the state's mark colour; no state: the series colour |
+| `value` (default) | `surface-2` | non-OK: its state's text colour; OK and no state: `text` | the series colour |
 | `background` | the state colour at 20 % alpha | `text` | the series colour |
 | `none` | `surface-2` | `text` | the series colour |
 
