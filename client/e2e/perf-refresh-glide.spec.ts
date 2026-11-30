@@ -110,7 +110,8 @@ test.describe('bench:refresh-glide', () => {
       });
     });
     await cdp.send('Tracing.start', {
-      categories: 'toplevel,devtools.timeline,disabled-by-default-devtools.timeline,blink.user_timing',
+      categories:
+        'toplevel,devtools.timeline,disabled-by-default-devtools.timeline,blink.user_timing',
       transferMode: 'ReportEvents',
     });
     await startSampling(page);
@@ -118,9 +119,8 @@ test.describe('bench:refresh-glide', () => {
     await expect
       .poll(
         async () =>
-          glideOf(
-            await page.evaluate(() => (window as unknown as { __rows: Sample[] }).__rows),
-          ) !== null,
+          glideOf(await page.evaluate(() => (window as unknown as { __rows: Sample[] }).__rows)) !==
+          null,
         { timeout: 15_000 },
       )
       .toBe(true);
