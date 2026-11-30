@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.9-rc · 2026-11-29 |
+| **Version** | 1.10-rc · 2026-11-30 |
 | **Requirement area** | `IA` |
 | **Source draft** | plans/02-information-architecture.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [03](03-interaction-model.md), [04](04-surfaces.md), [06](06-ai-copilot.md), [07](07-alerting.md), [11](11-enterprise.md), [13](13-core-flow-storyboard.md), [15](15-estate-navigation.md), [T11](../technical/T11-postgres-schema.md) |
@@ -404,6 +404,8 @@ Every view is deep-linkable and reproducible. The URL encodes Context + scene + 
 | `/t/{tenant}/inv/{investigationId}#evidence-{n}` | An Investigation, scrolled to evidence item n |
 | `/t/{tenant}/incident/{incidentId}` | The Alert Lens (RCA card) for the incident |
 | `/t/{tenant}/alerts/{view}?…` | The Alerts room, `view` = `map` \| `topology` \| `city` \| `infra` \| `segments` \| `list` \| `timeline` |
+| `/t/{tenant}/alerts/rules?link=…&board=…&q=…`, `/t/{tenant}/alerts/rules/new`, `/t/{tenant}/alerts/rules/{ruleUid}` | The rule list with its link filter, a new standalone rule, and one rule ([07](07-alerting.md) ALR-099, ALR-102) |
+| `/t/{tenant}/board/{boardUid}?…&alert={ruleUid}` | A board with the linked rule's editor drawer open on its panel ([07](07-alerting.md) ALR-095) |
 
 `persp` is present only when the sender pinned a Perspective ([01a](01a-audiences-and-perspectives.md)
 AUD-048).
@@ -590,3 +592,4 @@ tenant table, with the acceptance unchanged.
 | 1.7-rc | 2026-11-27 | #282 Part 2a: IA-020 adds the inline presets (15 min, 1 h, 6 h, 24 h, 7 d) from 1280 px wide; the dialog is unchanged |
 | 1.8-rc | 2026-11-27 | #289: §4 the board pattern's `var-<name>` repeats for a multi-value defined variable, `$__all` is All, the `$$` escape, the address over the saved default; §5 "Open a Board" gives the order |
 | 1.9-rc | 2026-11-29 | #294: IA-020 the session time zone in the picker's dialog (browser, UTC or the board's; `tz`) and a board's saved refresh and zone, applied on open, never saved by a viewer's change |
+| 1.10-rc | 2026-11-30 | Alerts on charts and standalone rules ([07](07-alerting.md) §4): §4 adds the rule list, new-rule and rule URLs, and the board's `alert` parameter that opens a linked rule's editor drawer |
