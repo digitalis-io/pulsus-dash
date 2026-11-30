@@ -1,0 +1,48 @@
+/* The Clock widget's editor (#199): dense 28 px rows of zone and label, a remove button each. */
+.zones {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.legend {
+  margin-bottom: var(--space-1);
+  padding: 0;
+  color: var(--text);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.zone {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) auto;
+  gap: var(--space-2);
+  align-items: end;
+}
+
+.checks {
+  display: flex;
+  gap: var(--space-4);
+  align-items: end;
+}
+
+.countdown {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--space-2) var(--space-3);
+  align-items: end;
+}
+
+.countdown > :last-child {
+  grid-column: 1 / -1;
+}
+
+.error {
+  margin: 0;
+  color: var(--failing-text);
+  font-size: var(--font-size-sm);
+}

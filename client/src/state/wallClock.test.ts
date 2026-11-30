@@ -31,7 +31,7 @@ describe('unit:countdown-due', () => {
 
   it('r 1 ms: due at `to`, then `since … (0 s)`, announced', () => {
     expect(due(at(1)) - at(1)).toBe(1);
-    const text = countdownText(TO, at(0), TOKYO, 'en-GB', 'auto');
+    const text = countdownText(TO, at(0), TOKYO, 'auto');
     expect(text).toBe('since 21:34 (0 s)');
     expect(countdownAnnounce(1, 0)).toBe('crossing');
   });
@@ -39,11 +39,11 @@ describe('unit:countdown-due', () => {
   it('after `to`: e 59 999 changes 1 ms later to 1 min', () => {
     const now = TO + 59_999;
     expect(due(now) - now).toBe(1);
-    expect(countdownText(TO, now + 1, TOKYO, 'en-GB', 'auto')).toBe('since 21:34 (1 min)');
+    expect(countdownText(TO, now + 1, TOKYO, 'auto')).toBe('since 21:34 (1 min)');
   });
 
   it('property: from 200 s to −130 s in 137 ms steps, the text changes exactly at due', () => {
-    const text = (now: number): string => countdownText(TO, now, TOKYO, 'en-GB', 'auto');
+    const text = (now: number): string => countdownText(TO, now, TOKYO, 'auto');
     for (let now = TO - 200_000; now <= TO + 130_000; now += 137) {
       const d = due(now);
       expect(d).toBeGreaterThan(now);
@@ -62,7 +62,7 @@ describe('unit:countdown-due', () => {
 describe('unit:wall-clock', () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    vi.setSystemTime(TO - 120_000);
+    vi.setSystemTime(TO - 180_000);
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -91,13 +91,13 @@ describe('unit:wall-clock', () => {
     const offZone = clock.subscribe(zone, boundaryDue(60_000));
     const offCount = clock.subscribe(count, countdownDue(TO));
     expect(vi.getTimerCount()).toBe(1);
-    // The countdown's next change (1 ms on, at `1 min`) comes first.
+    // The countdown's next change (1 ms on, at `2 min`) comes first.
     vi.advanceTimersByTime(1);
     expect(count).toHaveBeenCalledTimes(1);
     expect(zone).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(1);
-    // Hidden at r = 90 s: no timer.
-    vi.setSystemTime(TO - 90_000);
+    // Hidden at r = 150 s (`2 min`): no timer.
+    vi.setSystemTime(TO - 150_000);
     set(true);
     expect(vi.getTimerCount()).toBe(0);
     // Visible at r = 30 s: every subscriber at once, then one timer again.
@@ -107,9 +107,9 @@ describe('unit:wall-clock', () => {
     expect(zone.mock.calls.length).toBe(before.zone + 1);
     expect(count.mock.calls.length).toBe(before.count + 1);
     expect(vi.getTimerCount()).toBe(1);
-    // The resume announces the crossing of 1 min once, with the text now.
-    expect(countdownAnnounce(90_000, 30_000)).toBe('crossing');
-    expect(countdownText(TO, TO - 30_000, TOKYO, 'en-GB', 'auto')).toBe('in 30 s');
+    // The text first read `1 min` while hidden: the resume announces once, with the text now.
+    expect(countdownAnnounce(150_000, 30_000)).toBe('crossing');
+    expect(countdownText(TO, TO - 30_000, TOKYO, 'auto')).toBe('in 30 s');
     offZone();
     offCount();
     expect(vi.getTimerCount()).toBe(0);

@@ -1,0 +1,154 @@
+/*
+ * The Clock widget (T24-010, T24-013, T24-015; #199): hairline rows on a 4 px grid in 16 px of
+ * padding, the time in tabular figures at 32, 24 or 18 px (1, 2–4 or more zones), then the label
+ * over the date, the offset and the day difference. Night rows take a neutral tint and the moon;
+ * day rows the sun: never a colour of their own. The only motion is the time's 150 ms crossfade,
+ * cut under reduced motion.
+ */
+.region {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: auto;
+  padding: var(--space-2) var(--space-4);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-md);
+  line-height: var(--space-5);
+  color: var(--text);
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: center;
+  padding: var(--space-2) var(--space-2);
+  border-radius: var(--radius-xs);
+}
+
+.row + .row {
+  box-shadow: inset 0 var(--border-hairline) 0 var(--hairline);
+}
+
+.night {
+  background: var(--surface-2);
+}
+
+.phase {
+  color: var(--text-muted);
+}
+
+.time {
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  animation: clock-fade var(--motion-fast) var(--motion-easing-out);
+}
+
+.one .time {
+  font-size: var(--font-size-display);
+  line-height: calc(var(--font-size-display) + var(--space-2));
+}
+
+.few .time {
+  font-size: calc(var(--font-size-sm) * 2);
+  line-height: var(--space-8);
+}
+
+.many .time {
+  font-size: calc(var(--font-size-sm) * 1.5);
+  line-height: var(--space-6);
+}
+
+@keyframes clock-fade {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .time {
+    animation: none;
+  }
+}
+
+.meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  text-align: end;
+}
+
+.label {
+  overflow: hidden;
+  font-weight: var(--font-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detail {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.unknown {
+  grid-column: 2 / -1;
+  color: var(--text-muted);
+}
+
+.countdown {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+  justify-content: space-between;
+  margin-top: auto;
+  padding: var(--space-2);
+  border-top: var(--border-hairline) solid var(--hairline);
+}
+
+.countdownLabel {
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.countdownText {
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+}
+
+.srOnly {
+  position: absolute;
+  width: var(--border-hairline);
+  height: var(--border-hairline);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (forced-colors: active) {
+  .night {
+    background: Canvas;
+    outline: var(--border-hairline) solid CanvasText;
+  }
+}

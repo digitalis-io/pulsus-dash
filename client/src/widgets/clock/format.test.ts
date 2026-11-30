@@ -65,7 +65,6 @@ describe('unit:clock-countdown', () => {
       NOW,
       { to: new Date(to).toISOString(), label: 'Window', after },
       'Asia/Tokyo',
-      'en-GB',
       'auto',
     );
 
