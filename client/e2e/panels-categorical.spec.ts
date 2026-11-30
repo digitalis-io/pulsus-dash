@@ -649,7 +649,8 @@ test.describe('panels-categorical (fake)', () => {
   test('e2e:pie-table-view', async ({ page, request }, info) => {
     test.setTimeout(120_000);
     uid = await createBoard(request, `pie table ${info.project.name} ${crypto.randomUUID()}`, [
-      pie('p-1', 'Small', 'pie_small', [0, 0, 6, 10]),
+      // A short panel: a pie of about 40 px radius, where the four thin parts are under 6 px.
+      pie('p-1', 'Small', 'pie_small', [0, 0, 6, 4]),
     ]);
     await page.goto(boardUrl(uid));
     const p = panel(page, 'Small');

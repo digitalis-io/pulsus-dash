@@ -138,7 +138,17 @@ function installProbe(): void {
 }
 
 // The Visualisation options in order; Bar chart follows Stat (#173 Part 3b), Map precedes Logs (#234).
-const KINDS = ['Auto', 'Line', 'Bars', 'Heatmap', 'Stat', 'Bar chart', 'Map', 'Logs'] as const;
+const KINDS = [
+  'Auto',
+  'Line',
+  'Bars',
+  'Heatmap',
+  'Stat',
+  'Bar chart',
+  'Pie',
+  'Map',
+  'Logs',
+] as const;
 type Kind = (typeof KINDS)[number];
 const LOGS = 'A metric query has no log lines. Choose Auto or a chart.';
 
