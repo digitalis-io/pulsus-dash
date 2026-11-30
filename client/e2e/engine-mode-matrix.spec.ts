@@ -131,13 +131,13 @@ const failCount = (page: Page): Promise<string | null> =>
 
 /**
  * A page loaded after a failure retries the engine (`bootPolicy`): its line frames end on the
- * engine, the mark cleared and no banner.
+ * engine, the mark cleared and no failure banner (an ST page keeps its own).
  */
 async function retriedOnEngine(page: Page): Promise<void> {
   await framesReady(page);
   await expect.poll(() => engines(page), { timeout: 30_000 }).toEqual(lines('wasm-webgl2'));
   expect(await failCount(page)).toBeNull();
-  await expect(banner(page)).toHaveCount(0);
+  await expect(page.locator('[data-engine-mode-banner="failed"]')).toHaveCount(0);
 }
 
 /** The engine is the default (ADR-0031): the unflagged release BFF, its signed manifest. */
@@ -355,7 +355,7 @@ test.describe('e2e:mode-matrix', () => {
     });
   });
 
-  test('integrity: a flipped wasm byte is refused twice, then Canvas 2D for the session', async ({
+  test('integrity: a flipped wasm byte is refused twice, then Canvas 2D; the reload retries and boots', async ({
     page,
   }, info) => {
     only(info, 'lavapipe');
