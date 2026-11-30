@@ -1,11 +1,15 @@
-// unit:log-json (T26 §10, #369): `structure` (JSON, logfmt, plain with its reason), tokens kept as
-// written, `treeRows` with paging, and the per-pager cache (T26-006, T26-007).
+// unit:log-json (T26 §10, #369, #370): `structure` (JSON, logfmt, plain with its reason), tokens
+// kept as written, `treeRows` with paging, the per-pager cache (T26-006, T26-007), and `prettyJson`
+// with `prettyLineCount` over fixture J and a seeded 500-value property run (T26-009).
 import { describe, expect, it } from 'vitest';
 import {
   JSON_MAX_DEPTH,
   JSON_MAX_UNITS,
   STRUCT_CACHE,
   TREE_PAGE,
+  prettyJson,
+  prettyLineCount,
+  prettyOf,
   structOf,
   structure,
   treeRows,
@@ -225,5 +229,113 @@ describe('unit:log-json', () => {
       `unit:log-json structure(${String(line.length)} units) median ${median.toFixed(3)} ms`,
     );
     expect(structure(line).kind).toBe('json');
+  });
+});
+
+/** A seeded generator (mulberry32): the property run is the same on every machine. */
+function rng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let x = Math.imul(a ^ (a >>> 15), a | 1);
+    x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * A random JSON value as written, with random white space between tokens. `plain` keeps the
+ * spellings `JSON.stringify` writes (integers, ASCII strings without escapes, unique keys), so the
+ * pretty text can be compared with it; otherwise numbers and escapes are spelled freely.
+ */
+function genJson(next: () => number, plain: boolean): string {
+  const pick = <T>(xs: readonly T[]): T => xs[Math.floor(next() * xs.length)] as T;
+  const ws = (): string => (next() < 0.7 ? '' : pick([' ', '  ', '\t', '\n', '\r\n', ' \n ']));
+  const chars = Array.from('abcxyz ,:{}[]0');
+  const word = (): string =>
+    Array.from({ length: 1 + Math.floor(next() * 6) }, () => pick(chars)).join('');
+  const str = (): string =>
+    plain ? `"${word()}"` : `"${word()}${pick(['', '\\"', '\\\\', '\\u00e9', '\\n', 'é'])}"`;
+  const num = (): string =>
+    plain
+      ? String(Math.floor(next() * 2000) - 1000)
+      : pick(['2.50', '-0', '1e10', '12345678901234567890', '0.000', '3E-2']);
+  const value = (depth: number): string => {
+    const r = next();
+    if (depth >= 4 || r < 0.35) {
+      return pick([str, num, () => pick(['true', 'false', 'null'])])();
+    }
+    const n = Math.floor(next() * 4);
+    if (r < 0.65) {
+      const items = Array.from({ length: n }, () => ws() + value(depth + 1) + ws());
+      return n === 0 ? `[${ws()}]` : `[${items.join(',')}]`;
+    }
+    // A letter first: integer-like keys would be reordered by `JSON.stringify`.
+    const keys = [...new Set(Array.from({ length: n }, () => `k${word()}`))];
+    const members = keys.map((k) => `${ws()}"${k}"${ws()}:${ws()}${value(depth + 1)}${ws()}`);
+    return members.length === 0 ? `{${ws()}}` : `{${members.join(',')}}`;
+  };
+  // The line is a container (a JSON candidate).
+  return ws() + (next() < 0.5 ? `[${ws()}${value(1)}${ws()}]` : `{"k":${value(1)}}`) + ws();
+}
+
+describe('unit:log-json prettify (#370)', () => {
+  it('J13 prettify keeps tokens: fixture J row 0 prints 12 lines', () => {
+    const want =
+      '{\n  "a": 1,\n  "b": {\n    "c": [\n      1,\n      2.50,\n      {}\n    ]\n  },\n' +
+      '  "d": "x\\u00e9",\n  "e": 12345678901234567890\n}';
+    expect(prettyJson(J0)).toBe(want);
+    expect(want.split('\n')).toHaveLength(12);
+    expect(prettyLineCount(J0)).toBe(12);
+    // `[]` is one line; logfmt and plain lines are not JSON.
+    expect(prettyJson(J1)).toBe('[]');
+    expect(prettyLineCount(J1)).toBe(1);
+    expect(prettyJson(J2)).toBeNull();
+    expect(prettyLineCount(J2)).toBe(0);
+    expect(prettyJson(J3)).toBeNull();
+    expect(prettyLineCount(J3)).toBe(0);
+  });
+
+  it('J14 white space between tokens only: strings keep theirs, empty containers stay {} and []', () => {
+    expect(prettyJson(' { "a b" : [ ] , "c" :{ }, "d":[1 , {"e":"x, y: {z}"}] } ')).toBe(
+      '{\n  "a b": [],\n  "c": {},\n  "d": [\n    1,\n    {\n      "e": "x, y: {z}"\n    }\n  ]\n}',
+    );
+    expect(prettyJson('["a\\"b", "\\\\", true, null, -0, 1E5]')).toBe(
+      '[\n  "a\\"b",\n  "\\\\",\n  true,\n  null,\n  -0,\n  1E5\n]',
+    );
+    // A candidate that is not valid JSON is not prettified; its count is still the estimate.
+    expect(prettyJson('{"a":1,}')).toBeNull();
+    expect(prettyLineCount('{"a":1,}')).toBe(4);
+    // At most 100 lines are counted.
+    const wide = `[${Array.from({ length: 300 }, (_, i) => String(i)).join(',')}]`;
+    expect(prettyJson(wide)?.split('\n')).toHaveLength(302);
+    expect(prettyLineCount(wide)).toBe(100);
+  });
+
+  it('J15 count property: 500 seeded values, the count is the printed lines', () => {
+    const next = rng(370);
+    let compared = 0;
+    for (let i = 0; i < 500; i += 1) {
+      const plain = i % 2 === 0;
+      const line = genJson(next, plain);
+      const pretty = prettyJson(line);
+      expect(pretty, line).not.toBeNull();
+      const lines = (pretty ?? '').split('\n').length;
+      expect(prettyLineCount(line), line).toBe(Math.min(100, lines));
+      if (plain) {
+        expect(pretty, line).toBe(JSON.stringify(JSON.parse(line), null, 2));
+        compared += 1;
+      }
+    }
+    expect(compared).toBe(250);
+  });
+
+  it('J16 prettyOf is cached per pager and ordinal with the structured result', () => {
+    const pager = {};
+    const a = prettyOf(pager, 3, J0);
+    expect(a?.split('\n')).toHaveLength(12);
+    expect(a).toBe(prettyJson(J0));
+    expect(prettyOf(pager, 3, J0)).toBe(a);
+    expect(prettyOf(pager, 3, J2)).toBeNull();
   });
 });

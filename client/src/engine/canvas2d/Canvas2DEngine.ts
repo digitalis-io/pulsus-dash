@@ -50,6 +50,7 @@ import type {
   FrameInit,
   FrameSelection,
   FrameSummary,
+  GlideView,
   HoverEvent,
   SeriesFrame,
   ThemeName,
@@ -62,7 +63,8 @@ import type { BarHooks, Point, Stage, StageModel } from '../controller/stage';
 import { BarInput } from './barInput';
 import { BarMotion } from './barMotion';
 import { BAR_FONT } from './layout';
-import { drawBarOverlay, type BarPick } from './barchart';
+import { drawBarOverlay, type BarPick, type BarScroll } from './barchart';
+import { GaugeScroll } from './gaugeScroll';
 import type { Ctx2D } from './ctx';
 import {
   AXIS_FONT,
@@ -89,6 +91,8 @@ import { sameSelection, type Listener } from './gesture';
 import { pickItem } from './select';
 import type { GeoScene } from './geo/scene';
 import { pageViewport, type ViewportWatch } from './viewport';
+import { patternTiles, type PatternTiles } from './patternTiles';
+import { StateKeys } from './stateInput';
 import { axisUnitOf } from '../../vis/style';
 
 export { MAX_SERIES };
@@ -234,6 +238,10 @@ export class Canvas2DEngine implements ChartEngine {
   }
 }
 
+/** The kinds whose input is `BarInput` (ADR-0028, ADR-0047). */
+const isCategorical = (spec: VisSpec | null): boolean =>
+  spec?.kind === 'barchart' || spec?.kind === 'bargauge';
+
 class Canvas2DFrame implements ChartFrame {
   private readonly ctx: Ctx2D;
   private readonly layer: HTMLCanvasElement;
@@ -251,6 +259,16 @@ class Canvas2DFrame implements ChartFrame {
   private cssH = 0;
   private dpr = 1;
   private layerDirty = false;
+  /**
+   * The layer cache misses the frame on screen: a refresh follow's motion frame (or a layer frame
+   * after it) drew its layer straight onto the visible canvas (ADR-0054); the next frame that draws
+   * only the overlay draws the cache again first.
+   */
+  private layerStale = false;
+  /** The last layer drawn was a follow's motion frame (ADR-0054). */
+  private moved = false;
+  /** The landed summary's timer (ADR-0054); null: none pending. */
+  private landing: number | null = null;
   private hoverDirty = false;
   private scheduled: number | null = null;
   private disposed = false;
@@ -277,12 +295,26 @@ class Canvas2DFrame implements ChartFrame {
   private readonly bar = new BarInput(this.emit.bind(this), () => {
     this.schedule();
   });
+  /** The state timeline's keyboard focus (T21-005) and pattern tiles (T21-003). */
+  private readonly stateKeys = new StateKeys();
+  private readonly tiles: PatternTiles;
   /** The bar chart's grow-in and hover emphasis. */
   private readonly barMotion = new BarMotion(() => motionReduced(this.r.media, this.r.ownMedia));
   /** The drawn categories' keys and values: a change grows the bars in again. */
   private barData = '';
   /** The last frame drew the bar chart in motion. */
   private barWasAnimating = false;
+  /** A bar gauge's row scroll (ADR-0047). */
+  private readonly gauge = new GaugeScroll(() => {
+    this.invalidate();
+  });
+  /** The bar gauge's scroll as its pick model reads it. */
+  private readonly gaugeApi: BarScroll = {
+    offset: () => this.gauge.offset,
+    reveal: (i) => {
+      this.gauge.reveal(i, this.barPick()?.gauge ?? null);
+    },
+  };
   /** The camera (#93): the shared controller, this frame its stage. */
   private readonly ctl: FrameController;
   /** A geomap's scene (ADR-0027), once its module resolved for the current generation. */
@@ -316,6 +348,7 @@ class Canvas2DFrame implements ChartFrame {
     if (scratchCtx === null) throw new ChartUnsupportedError('no 2D context for the dim layer');
     this.dim = { canvas: scratch, ctx: scratchCtx };
     releaseScratch(this.dim);
+    this.tiles = patternTiles(r.createCanvas, r.contextOf);
     const hooks: BarHooks = {
       down: (e, p) => this.bar.down(e, p, this.barPick()),
       move: (e, p) => {
@@ -339,6 +372,13 @@ class Canvas2DFrame implements ChartFrame {
       key: (e) => {
         this.bar.key(e, this.barPick());
         this.syncBarHover();
+      },
+      wheel: (e) => {
+        if (!this.gauge.wheel(e, this.barPick()?.gauge ?? null)) return false;
+        // The rows moved under the pointer: its mark ends until it moves again.
+        this.bar.clearMark();
+        this.syncBarHover();
+        return true;
       },
       focus: () => {
         this.bar.focusIn(this.barPick());
@@ -369,6 +409,13 @@ class Canvas2DFrame implements ChartFrame {
       },
       boxChanged: () => {
         this.schedule();
+      },
+      key: (e) => this.stateKey(e),
+      blur: () => {
+        if (this.stateKeys.clear()) {
+          this.hoverDirty = true;
+          this.schedule();
+        }
       },
       autoDomain: () =>
         this.spec === null
@@ -418,6 +465,7 @@ class Canvas2DFrame implements ChartFrame {
     for (const f of [AXIS_FONT, BAR_FONT, STAT_FONT]) {
       const loaded = (): void => {
         forgetValueBands(this.layerCtx);
+        forgetValueBands(this.ctx);
         this.invalidate();
       };
       r.fonts?.load(f).then(loaded, loaded);
@@ -481,7 +529,7 @@ class Canvas2DFrame implements ChartFrame {
       return;
     }
     this.bar.newData();
-    if (this.spec?.kind === 'barchart' && data.kind === 'categories') {
+    if (isCategorical(this.spec) && data.kind === 'categories') {
       const sig = JSON.stringify(data.categories.map((r) => [r.key, r.value]));
       if (sig !== this.barData) {
         this.barData = sig;
@@ -499,9 +547,11 @@ class Canvas2DFrame implements ChartFrame {
 
   setTimeWindow(w: TimeWindow, motion: TimeMotion = 'cut'): void {
     if (this.disposed) return;
-    const morph = motion === 'morph' && this.spec?.kind === 'line';
+    // A state timeline's camera tweens too (no reveal: its marks are recomputed each frame).
+    const kind = this.spec?.kind;
+    const morph = motion === 'morph' && (kind === 'line' || kind === 'stateTimeline');
     const follow = motion === 'follow';
-    this.armedAt = morph ? this.r.now() : null;
+    this.armedAt = morph && kind === 'line' ? this.r.now() : null;
     if (!morph && !follow) this.fade = null;
     if (!follow) this.statTween = null;
     // A geomap stores the window and draws nothing for it (ADR-0027 (2)). A follow the controller
@@ -571,6 +621,14 @@ class Canvas2DFrame implements ChartFrame {
   /** ADR-0027: a geomap's focus ring and zoom anchor; kept until the scene exists; a no-op elsewhere. */
   setFocusMark(id: string | null): void {
     if (this.disposed) return;
+    if (this.spec?.kind === 'bargauge') {
+      // ADR-0047: the bar gauge's keyboard focus row, scrolled into view.
+      const pick = this.barPick();
+      if (id === null) return;
+      if (pick === null) this.gauge.pending = id;
+      else this.bar.focusKey(pick, id);
+      return;
+    }
     this.geoFocus = id;
     if (this.spec?.kind === 'geomap') this.geo?.setFocusMark(id);
   }
@@ -600,6 +658,8 @@ class Canvas2DFrame implements ChartFrame {
 
   dispose(): void {
     if (this.disposed) return;
+    if (this.landing !== null) this.r.clearTimer(this.landing);
+    this.landing = null;
     this.fade = null;
     this.statTween = null;
     this.disposed = true;
@@ -744,8 +804,8 @@ class Canvas2DFrame implements ChartFrame {
     if (scene.animating()) this.schedule();
   }
 
-  /** The visible canvas is complete at this size (ADR-0019). */
-  private presented(): void {
+  /** The visible canvas is complete at this size (ADR-0019); `glide`: a follow's motion frame. */
+  private presented(glide: GlideView | null = null): void {
     // The frame benches time presented frames by this mark (plan #68 C2d1 §1).
     try {
       performance.mark('chart-present', { detail: { frame: this.init.id ?? null } });
@@ -753,7 +813,12 @@ class Canvas2DFrame implements ChartFrame {
     } catch {
       // The User Timing API is optional: drawing does not depend on it.
     }
-    this.emit('drawn', { cssWidth: this.cssW, cssHeight: this.cssH, dpr: this.dpr });
+    this.emit('drawn', {
+      cssWidth: this.cssW,
+      cssHeight: this.cssH,
+      dpr: this.dpr,
+      ...(glide === null ? {} : { glide }),
+    });
   }
 
   // Stage (plan #68 C2a2 §3.1).
@@ -819,18 +884,36 @@ class Canvas2DFrame implements ChartFrame {
     // The range morph: the camera's tweens and the reveal redraw the layer every frame.
     const ticking = this.ctl.animating;
     if (ticking) this.ctl.tick(this.r.now());
+    // Off screen, a follow's motion frames are not drawn: the landed frame is (ADR-0054).
+    const st = this.statTween;
+    const countsOn = st !== null && st.started && !st.at(this.r.now()).done;
+    if (this.away && (this.ctl.followMoving || countsOn)) {
+      this.layerDirty = true;
+      this.schedule();
+      return;
+    }
     const counting = this.statTween?.started === true;
     if (ticking || counting || this.fade !== null) this.layerDirty = true;
     // A pointer on a moving plot: the crosshair reads the time under it each frame.
     if (ticking && this.ctl.pointer !== null) this.hoverDirty = true;
     // A bar chart in motion redraws its layer each frame, and once more where the motion lands.
-    const barAnim = this.spec?.kind === 'barchart' && this.barMotion.animating(this.r.now());
+    const barAnim = isCategorical(this.spec) && this.barMotion.animating(this.r.now());
     if (barAnim || this.barWasAnimating) this.layerDirty = true;
     this.barWasAnimating = barAnim;
+    let glide: GlideView | null = null;
+    // A refresh follow's motion frame draws its layer straight onto the visible canvas: no blit of
+    // the layer cache per frame (ADR-0054). So do the frames after it that draw the layer (the
+    // landed one); the cache is drawn again by the first frame that draws only the overlay.
+    const moving = this.ctl.followMoving || this.statTween?.started === true;
+    const direct = this.layerDirty && (moving || this.layerStale);
+    if (this.layerStale && !direct) this.layerDirty = true;
+    let blit = true;
     if (this.layerDirty) {
       this.layerDirty = false;
       const start = this.r.now();
-      this.setModel(this.drawLayer());
+      this.setModel(this.drawLayer(direct ? this.ctx : this.layerCtx));
+      this.layerStale = direct;
+      blit = !direct;
       const end = this.r.now();
       if (this.model !== null) {
         try {
@@ -847,13 +930,31 @@ class Canvas2DFrame implements ChartFrame {
         } catch {
           // The User Timing API is optional: drawing does not depend on it.
         }
-        const key = JSON.stringify(this.model.summary);
-        if (key !== this.summaryKey) {
-          this.summaryKey = key;
-          this.emit('a11y', this.model.summary);
+        // A refresh follow's motion (its glide, its value ease, a stat's count): the frame says what
+        // it shows in `drawn` and holds its summary until the motion ends (ADR-0054), so no glide
+        // frame renders the page.
+        const s = this.model.summary;
+        if (this.ctl.followMoving || this.statTween?.started === true) {
+          glide = { fromMs: s.fromMs, toMs: s.toMs, valueAxis: s.valueAxis };
+        } else {
+          const key = JSON.stringify(s);
+          if (key !== this.summaryKey) {
+            this.summaryKey = key;
+            this.emitSummary(s, this.moved);
+          }
+        }
+        this.moved = glide !== null;
+      }
+      if (isCategorical(this.spec)) {
+        const pick = this.barPick();
+        this.gauge.drawn(pick?.gauge ?? null);
+        this.bar.laidOut(pick);
+        const key = this.gauge.pending;
+        if (key !== null && pick !== null) {
+          this.gauge.pending = null;
+          this.bar.focusKey(pick, key);
         }
       }
-      if (this.spec?.kind === 'barchart') this.bar.laidOut(this.barPick());
     }
     let hover = this.lastHover;
     if (this.hoverDirty) {
@@ -864,11 +965,29 @@ class Canvas2DFrame implements ChartFrame {
         this.emit('hover', hover);
       }
     }
-    this.drawVisible(hover);
+    this.drawVisible(hover, blit);
     // Never at a zero size or disposed.
-    this.presented();
+    this.presented(glide);
     const motion = this.ctl.animating || this.fade !== null || this.barWasAnimating;
     if (motion || this.statTween?.started === true) this.schedule();
+  }
+
+  /**
+   * Emits `s` as `a11y`; `later` (the landed frame of a follow's motion, ADR-0054): in a task of its
+   * own after this frame, so the page's render does not hold the landed frame's paint. A newer
+   * summary replaces one still pending.
+   */
+  private emitSummary(s: FrameSummary, later: boolean): void {
+    if (this.landing !== null) this.r.clearTimer(this.landing);
+    this.landing = null;
+    if (!later) {
+      this.emit('a11y', s);
+      return;
+    }
+    this.landing = this.r.setTimer(() => {
+      this.landing = null;
+      if (!this.disposed) this.emit('a11y', s);
+    }, 0);
   }
 
   /** The bar chart's hovered (marked) bar changed: its emphasis eases in the next frames. */
@@ -891,12 +1010,12 @@ class Canvas2DFrame implements ChartFrame {
           };
   }
 
-  private drawLayer(): LayerModel | null {
-    const ctx = this.layerCtx;
+  /** The layer, onto `ctx`: the layer cache's, or the visible canvas's in a motion frame. */
+  private drawLayer(ctx: Ctx2D): LayerModel | null {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const colours = themeColours(this.theme);
     // A bar chart has no time axis: it draws without a window (ADR-0028).
-    const v = this.ctl.view ?? (this.spec?.kind === 'barchart' ? { lo: 0, hi: 0 } : null);
+    const v = this.ctl.view ?? (isCategorical(this.spec) ? { lo: 0, hi: 0 } : null);
     // The dim layer exists only while a line layer dims (ADR-0032).
     if (this.spec?.kind !== 'line') releaseScratch(this.dim);
     if (this.spec === null || this.data === null || v === null) {
@@ -925,13 +1044,16 @@ class Canvas2DFrame implements ChartFrame {
       reveal: this.revealNow(v),
       stat: this.statNow(),
       plain: this.r.media('(forced-colors: active)'),
-      barMotion:
-        this.spec.kind === 'barchart'
-          ? {
-              grow: this.barMotion.grow(this.r.now()),
-              alpha: (key) => this.barMotion.alphaOf(key, this.r.now()),
-            }
-          : null,
+      gauge:
+        this.spec.kind === 'bargauge' ? { scroll: this.gauge.offset, api: this.gaugeApi } : null,
+      barMotion: isCategorical(this.spec)
+        ? {
+            grow: this.barMotion.grow(this.r.now()),
+            alpha: (key) => this.barMotion.alphaOf(key, this.r.now()),
+          }
+        : null,
+      tiles: this.tiles,
+      panelId: this.init.panelId ?? this.init.id ?? '',
     });
     // The value tween is drawn as an auto axis: it is not a pin.
     const va = m.summary.valueAxis;
@@ -985,10 +1107,11 @@ class Canvas2DFrame implements ChartFrame {
     return { x, head: a.sweep < 1, prev: f.prev, prevAlpha: a.prevAlpha };
   }
 
-  private drawVisible(hover: HoverEvent | null): void {
+  /** The layer cache blitted (`blit`; else the layer was drawn here), then the overlay. */
+  private drawVisible(hover: HoverEvent | null, blit: boolean): void {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.drawImage(this.layer, 0, 0, this.cssW, this.cssH);
+    if (blit) ctx.drawImage(this.layer, 0, 0, this.cssW, this.cssH);
     if (this.model === null) return;
     const bar = this.barPick();
     if (bar !== null) drawBarOverlay(ctx, bar, themeColours(this.theme), this.bar.overlay());
@@ -999,12 +1122,28 @@ class Canvas2DFrame implements ChartFrame {
     const m = this.model;
     const v = this.ctl.view;
     if (m === null || v === null) return null;
+    // A state timeline: the pointer's segment, else the keyboard's focused mark (T21 §4.2).
+    if (m.pick?.kind === 'stateTimeline' && this.ctl.pointer === null && this.stateKeys.active) {
+      return this.stateKeys.hover(m.pick);
+    }
     return hoverAt(m, v, this.ctl.keyIndex, this.ctl.pointer);
+  }
+
+  /** A key on a state timeline (T21-005, T21-009): false for any other kind or key. */
+  private stateKey(e: KeyboardEvent): boolean {
+    const pick = this.model?.pick;
+    if (this.spec?.kind !== 'stateTimeline' || pick?.kind !== 'stateTimeline') return false;
+    const r = this.stateKeys.key(e, pick);
+    if (!r.taken) return false;
+    this.hoverDirty = true;
+    this.schedule();
+    if (r.select !== null) this.emit('select', r.select);
+    return true;
   }
 
   /** The bar chart's pick model, or null when this frame is not a drawn bar chart. */
   private barPick(): BarPick | null {
     const pick = this.model?.pick;
-    return this.spec?.kind === 'barchart' && pick?.kind === 'barchart' ? pick : null;
+    return isCategorical(this.spec) && pick?.kind === 'barchart' ? pick : null;
   }
 }

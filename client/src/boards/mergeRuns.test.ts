@@ -306,6 +306,10 @@ describe('unit:panel-merge', () => {
       setWrap: () => undefined,
       minimap: true,
       setMinimap: () => undefined,
+      prettify: false,
+      setPrettify: () => undefined,
+      dedupe: 'off',
+      setDedupe: () => undefined,
       setDirection: () => undefined,
       rerun: () => undefined,
     });

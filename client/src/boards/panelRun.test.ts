@@ -313,6 +313,10 @@ function streamRun(pager: LogPager | null, state: LogPagerState | null): PanelRu
       setWrap: () => undefined,
       minimap: true,
       setMinimap: () => undefined,
+      prettify: false,
+      setPrettify: () => undefined,
+      dedupe: 'off',
+      setDedupe: () => undefined,
       setDirection: () => undefined,
       rerun: () => undefined,
     },
@@ -526,6 +530,31 @@ describe('unit:panel-view-category', () => {
     });
     expect(panelView(frameRun({ logKind: 'series', result: fromRange(SER) }), geo, 'M')).toEqual({
       kind: 'geomap',
+    });
+  });
+
+  it('a saved bar gauge is a bargauge view on its own model (#415)', () => {
+    const r = rangeByVersion();
+    const v = panelView(
+      { ...BASE, outcome: catOutcome(r) },
+      { kind: 'bargauge', options: { mode: 'lcd', sort: 'label' } },
+      'T',
+    );
+    expect(v).toMatchObject({ kind: 'bargauge', lang: 'promql' });
+    if (v.kind !== 'bargauge') return;
+    expect(v.model.spec).toMatchObject({ kind: 'bargauge', mode: 'lcd', title: 'T' });
+    expect(v.model.all.map((x) => x.name)).toEqual(['2.29', '2.30', '2.31', '2.32', '2.33']);
+    // The same inputs reuse the model (a remount, full screen, the preview).
+    const again = panelView(
+      { ...BASE, outcome: catOutcome(r) },
+      { kind: 'bargauge', options: { mode: 'lcd', sort: 'label' } },
+      'T',
+    );
+    expect(again.kind === 'bargauge' && again.model).toBe(v.model);
+    const series = streamRun(PAGER, st({ phase: 'series', series: SER }));
+    expect(panelView(series, { kind: 'bargauge' }, 'S')).toMatchObject({
+      kind: 'bargauge',
+      lang: 'logql',
     });
   });
 

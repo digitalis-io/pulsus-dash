@@ -1,0 +1,11 @@
+{
+  "name": "refresh-follow-wide",
+  "provenance": {"synthetic": "ten series, a function of time only on the request's grid, answered after 150 ms: the line the refresh glide bench draws (ADR-0054)"},
+  "match": {"method": "POST", "paths": ["/api/v1/query_range"], "query_prefix": "refresh_follow_wide"},
+  "response": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json", "X-Pulsus-Query-Id": "fake-refresh-follow-wide"},
+    "delay_ms": 150,
+    "generate": {"series": 10, "fn": "wave"}
+  }
+}

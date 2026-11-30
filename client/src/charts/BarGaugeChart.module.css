@@ -1,0 +1,53 @@
+/* A bar gauge in a measured cell (#415, ADR-0047): the issue strip, the cell, the meter line. */
+.root {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+}
+
+/* The T22-023 strip: only with an issue; one control high, never wrapping the cell. */
+.issues {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+  padding-bottom: var(--space-1);
+  overflow: hidden;
+}
+
+.cell {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.tooSmall,
+.note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-tight);
+}
+
+.tooSmall {
+  padding: var(--space-2);
+}
+
+.under {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  align-items: center;
+  height: var(--size-control);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

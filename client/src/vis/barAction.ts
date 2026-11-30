@@ -8,6 +8,7 @@
 import { selectionOf } from '../charts/inspectTarget';
 import type { Mark } from '../data/frames';
 import type { PickEvent, TimeWindow } from '../engine/api';
+import type { Unit } from '../i18n/format';
 import { t } from '../i18n/t';
 import type { InspectOrigin, InspectorTarget, Selection } from '../inspector/types';
 import type { BoardFilter } from '../state/boardParams';
@@ -28,8 +29,16 @@ export type BarAction =
       readonly filter: FilterOp | null;
     };
 
+/**
+ * What the pick reads of its model: the rows, the effective label and the unit; a bar chart's
+ * `BarchartModel` or a bar gauge's `BargaugeModel` (ADR-0047: the same interactions).
+ */
+export type BarModel = Pick<BarchartModel, 'all' | 'label'> & {
+  readonly spec: { readonly unit: Unit };
+};
+
 export interface BarContext {
-  readonly model: BarchartModel;
+  readonly model: BarModel;
   readonly surface: 'board' | 'explore';
   /** Board `f=`, in URL order; [] on Explore. */
   readonly filters: readonly BoardFilter[];

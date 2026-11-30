@@ -1,17 +1,20 @@
 /**
  * The panel editor's log display for a Logs panel (#298): Order (Newest first or Oldest first),
- * Wrap lines, Show level and Row labels (label names separated by commas). Each writes
+ * Wrap lines, Show level, Show minimap and Prettify JSON (#370, T26-010), Dedupe (#372, T26-025)
+ * and Row labels (label names separated by commas). Each writes
  * `vis.options` with only what differs from the defaults (`logDisplay`), so a panel without
- * changes keeps no options. The panel starts from these on every load; the panel toolbar's order
- * and wrap stay the viewer's, for the session.
+ * changes keeps no options. The panel starts from these on every load; the panel toolbar's order,
+ * wrap and Display menu stay the viewer's, for the session.
  */
 import { useId, useState, type JSX } from 'react';
 import type { DataPanelSpec, VisOptions } from '../../api/types';
 import { logDisplay } from '../../boards/logDisplay';
-import { t } from '../../i18n/t';
+import { t, type MessageId } from '../../i18n/t';
+import { DEDUPE_MODES, type DedupeMode } from '../../logs/dedupe';
 import { Checkbox } from '../../kit/Checkbox';
 import { cx } from '../../kit/cx';
 import { SegmentedControl } from '../../kit/SegmentedControl';
+import { Select } from '../../kit/Select';
 import { TextField } from '../../kit/TextField';
 import styles from './Board.module.css';
 
@@ -19,7 +22,14 @@ type Vis = DataPanelSpec['vis'];
 
 /** The placeholder: example label names (not text to translate). */
 const EXAMPLE = 'app, pod';
-type LogKey = 'wrap' | 'order' | 'rowLabels' | 'level';
+type LogKey = 'wrap' | 'order' | 'rowLabels' | 'level' | 'minimap' | 'prettify' | 'dedupe';
+
+const DEDUPE_LABEL: Readonly<Record<DedupeMode, MessageId>> = {
+  off: 'logs.dedupe.off',
+  exact: 'logs.dedupe.exact',
+  numbers: 'logs.dedupe.numbers',
+  signature: 'logs.dedupe.signature',
+};
 
 /** `vis` with option `key` set to `v`, or removed when `v` is undefined (then `options` if empty). */
 function withOption<K extends LogKey>(vis: Vis, key: K, v: VisOptions[K] | undefined): Vis {
@@ -59,7 +69,12 @@ export function LogDisplayField({
     setSeen(joined);
     if (namesOf(text).join(', ') !== joined) setText(joined);
   }
-  const error = errorAt('order') ?? errorAt('wrap') ?? errorAt('level');
+  const error =
+    errorAt('order') ??
+    errorAt('wrap') ??
+    errorAt('level') ??
+    errorAt('minimap') ??
+    errorAt('prettify');
   return (
     <fieldset className={cx(styles['options'])} data-log-display="">
       <legend className={cx(styles['optionsLegend'])}>{t('editor.logs.display')}</legend>
@@ -94,7 +109,35 @@ export function LogDisplayField({
         >
           {t('editor.logs.level')}
         </Checkbox>
+        <Checkbox
+          isSelected={d.minimap}
+          isDisabled={readOnly}
+          onChange={(on) => {
+            onVis(withOption(vis, 'minimap', on ? undefined : false));
+          }}
+        >
+          {t('editor.logs.minimap')}
+        </Checkbox>
+        <Checkbox
+          isSelected={d.prettify}
+          isDisabled={readOnly}
+          onChange={(on) => {
+            onVis(withOption(vis, 'prettify', on ? true : undefined));
+          }}
+        >
+          {t('editor.logs.prettify')}
+        </Checkbox>
       </div>
+      <Select
+        label={t('editor.logs.dedupe')}
+        value={d.dedupe}
+        options={DEDUPE_MODES.map((id) => ({ id, label: t(DEDUPE_LABEL[id]) }))}
+        onChange={(m) => {
+          onVis(withOption(vis, 'dedupe', m === 'off' ? undefined : m));
+        }}
+        error={errorAt('dedupe')}
+        isDisabled={readOnly}
+      />
       <div className={cx(styles['editorWide'], styles['unitField'])}>
         <TextField
           label={t('editor.logs.rowLabels')}

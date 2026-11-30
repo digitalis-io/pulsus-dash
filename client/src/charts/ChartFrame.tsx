@@ -32,6 +32,7 @@
  * non-empty size), so a re-created frame draws in its first animation frame.
  */
 import {
+  useCallback,
   useContext,
   useId,
   useEffect,
@@ -70,7 +71,8 @@ import type { InspectorTarget } from '../inspector/types';
 import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
 import { Tooltip } from '../kit/Tooltip';
-import { windowMotion, type ResolvedWindow } from '../state/followWindow';
+import { FollowGateContext, type FollowGateKey } from '../state/followGate';
+import { useFollowing, windowMotion, type ResolvedWindow } from '../state/followWindow';
 import { useTimeZone } from '../state/timeZone';
 import { useTimeContext } from '../state/useTimeContext';
 import { size, space } from '../styles/tokens';
@@ -93,13 +95,14 @@ import {
 import { geoTooltip, hoverItemOf, statTarget, targetOf } from './inspectTarget';
 import { namedHover, seriesNames } from '../vis/legendFormat';
 import { useAreaAllowed } from './useAreaAllowed';
+import { useStateMembers } from './useStateMembers';
 import { useReadout } from './readout';
 
 /** The geomap tooltip's offset from the pointer, CSS px. */
 const GEO_TIP_GAP = 12;
 
 /** `min,max,manual|auto` of the drawn value axis (#173 Part 3b §3.1); none without one. */
-function valueAxisAttr(s: FrameSummary | null): string | undefined {
+function valueAxisAttr(s: Pick<FrameSummary, 'valueAxis'> | null): string | undefined {
   const a = s?.valueAxis ?? null;
   return a === null
     ? undefined
@@ -161,6 +164,11 @@ export interface ChartFrameProps {
    * previous answer, a partial fill) is held back, so the chart glides once, with the answer.
    */
   readonly fetching?: boolean;
+  /**
+   * The board panel (T21 §5): a state timeline's run ids and member lists are unique per panel, and
+   * the panel's resolver answers the Inspector's "+k more" (T25-011); absent off a board.
+   */
+  readonly panelId?: string;
 }
 
 interface HoverState {
@@ -360,10 +368,14 @@ export function ChartFrame({
   surface = 'chart',
   legendFormat = null,
   fetching = false,
+  panelId,
 }: ChartFrameProps) {
   const engine = useContext(ChartEngineContext);
+  const gate = useContext(FollowGateContext);
+  const [gateKey] = useState<FollowGateKey>(() => ({}));
   const { window: win, search, refreshEpoch, dispatch } = useTimeContext();
   const { from, to } = search;
+  const following = useFollowing();
   const tz = useTimeZone();
   const theme = useResolvedTheme();
   const issue = useMemo(() => validateFrameData(spec, data), [spec, data]);
@@ -383,12 +395,30 @@ export function ChartFrame({
   // The shown series names by key (#204); null without a template.
   const names = useMemo(() => seriesNames(frameData, legendFormat), [frameData, legendFormat]);
   const { fromMs, toMs } = win;
+  // The window, refresh epoch and stale spans of the data the frame was last given. A refresh's
+  // follow holds the answer on screen until its own is in (ADR-0048): meanwhile the spans shown are
+  // those of that data, so a refresh never flashes the stale hatch. A load that ends with no fresh
+  // data (a failed refresh) gives the frame its data again, and the hatch then shows.
+  const [held, setHeld] = useState<{
+    fromMs: number;
+    toMs: number;
+    epoch: number;
+    stale: readonly TimeWindow[];
+  }>(() => ({ fromMs, toMs, epoch: refreshEpoch, stale }));
+  const followPending =
+    !reducedMotion() &&
+    ((following && (held.fromMs !== fromMs || held.toMs !== toMs)) || held.epoch !== refreshEpoch);
+  const shownStale = followPending ? held.stale : stale;
   const isStat = spec.kind === 'stat';
-  // A bar chart has no crosshair: its bars report `mark` and `pick` (ADR-0028).
-  const isBar = spec.kind === 'barchart';
+  // A bar chart has no crosshair: its bars report `mark` and `pick` (ADR-0028); so do a bar
+  // gauge's rows (ADR-0047).
+  const isBar = spec.kind === 'barchart' || spec.kind === 'bargauge';
   // A geomap's host div is its plot surface and key target (T24 §5.14): no crosshair or label targets.
   const isGeo = surface === 'geo';
   const noCrosshair = isStat || isBar || isGeo;
+  // A state timeline's keys move mark by mark in the engine (T21-005); its member lists (T25-011).
+  const isState = spec.kind === 'stateTimeline';
+  const members = useStateMembers(panelId);
 
   // The value-axis pin (#93): a kind or unit change drops it. Clearing it during render (React's
   // "adjust state during render") re-runs the render with no pin before any effect or paint, so a
@@ -399,7 +429,7 @@ export function ChartFrame({
   const valueRange = pin !== null && pin.key === pinKey ? pin.range : null;
   // ADR-0036 (§4.3): no area under forced colours or reduced transparency.
   const areaAllowed = useAreaAllowed();
-  const engineSpec = useMemo<VisSpec>(() => {
+  const nextSpec = useMemo<VisSpec>(() => {
     const pinned =
       valueRange !== null && (spec.kind === 'line' || spec.kind === 'bars')
         ? { ...spec, valueRange }
@@ -411,6 +441,12 @@ export function ChartFrame({
       ? { ...unshaded, style: { ...unshaded.style, fill: null } }
       : unshaded;
   }, [spec, valueRange, areaAllowed]);
+  // An equal spec keeps its identity: a panel's run makes a new spec object on every load, and a
+  // new spec is a layout input (it redraws the layer and drops the hover and a held follow).
+  const [engineSpec, setEngineSpec] = useState(nextSpec);
+  const sameSpec =
+    engineSpec === nextSpec || JSON.stringify(engineSpec) === JSON.stringify(nextSpec);
+  if (!sameSpec) setEngineSpec(nextSpec);
 
   const hostRef = useRef<HTMLDivElement>(null);
   const sliderRef = useRef<HTMLDivElement>(null);
@@ -433,6 +469,8 @@ export function ChartFrame({
     engineSpec,
     pinKey,
     frameData,
+    stale,
+    refreshEpoch,
     names,
     from,
     to,
@@ -455,6 +493,8 @@ export function ChartFrame({
       engineSpec,
       pinKey,
       frameData,
+      stale,
+      refreshEpoch,
       names,
       from,
       to,
@@ -522,6 +562,7 @@ export function ChartFrame({
         timeZone: tz,
         keyTarget: isGeo ? host : isBar ? listRef.current : isStat ? null : sliderRef.current,
         id,
+        ...(panelId === undefined ? {} : { panelId }),
       });
     } catch (e) {
       canvas.remove();
@@ -557,10 +598,17 @@ export function ChartFrame({
       setDrawnTo(false, sync);
       frame.resize(size.width, size.height, globalThis.devicePixelRatio);
     };
+    const writeAxis = (a: FrameSummary['valueAxis']): void => {
+      const v = valueAxisAttr({ valueAxis: a });
+      if (v === undefined) host.removeAttribute('data-value-axis');
+      else if (host.getAttribute('data-value-axis') !== v) host.setAttribute('data-value-axis', v);
+    };
     const offs = [
       frame.on('a11y', (s) => {
         // The drawn window (e2e: the range morph's intermediate frames).
         host.dataset['view'] = `${String(s.fromMs)}:${String(s.toMs)}`;
+        // Written here too: a glide's frames wrote it outside React, which keeps its own last value.
+        writeAxis(s.valueAxis);
         setSummary(s);
         latest.current.onSummary?.(s);
       }),
@@ -605,9 +653,17 @@ export function ChartFrame({
         }
         // A geomap mark returns focus to the map's surface (T24-092).
         const back = e.item.kind === 'geo' ? hostRef.current : sliderRef.current;
-        l.onInspect?.(targetOf(l.spec, l.frameData, e.item, l.names), e.source, back);
+        if (e.item.kind === 'segment') members.remember(e.item);
+        l.onInspect?.(targetOf(l.spec, l.frameData, e.item, l.names, panelId), e.source, back);
       }),
       frame.on('drawn', (d) => {
+        // A refresh follow's motion frame (ADR-0054): its window and value axis, written outside
+        // React (the summary is held until the motion ends; e2e reads these per frame).
+        const g = d.glide;
+        if (g !== undefined) {
+          host.dataset['view'] = `${String(g.fromMs)}:${String(g.toMs)}`;
+          writeAxis(g.valueAxis);
+        }
         // A draw at a superseded size leaves the progress up.
         if (d.cssWidth !== size.width || d.cssHeight !== size.height) return;
         // In the engine's frame callback: hides `pending` before this frame's paint.
@@ -677,7 +733,7 @@ export function ChartFrame({
       canvasRef.current = null;
       setDrawnTo(false, false);
     };
-  }, [engine, tz, noCrosshair, isBar, isStat, isGeo, fill, memo, showWheelHint]);
+  }, [engine, tz, noCrosshair, isBar, isStat, isGeo, fill, memo, showWheelHint, panelId, members]);
 
   useEffect(() => {
     // A kind change on a kept frame clears its canvas (the engine), so it is not drawn.
@@ -688,6 +744,16 @@ export function ChartFrame({
     kindRef.current = engineSpec.kind;
     frameRef.current?.setSpec(engineSpec);
   }, [engineSpec]);
+  /** Gives the frame the latest data (a follow's glides now). */
+  const showData = useCallback(() => {
+    const frame = frameRef.current;
+    if (frame === null) return;
+    const l = latest.current;
+    followRef.current = false;
+    shownRef.current = l.frameData;
+    frame.setData(l.frameData);
+    setHeld({ fromMs: l.fromMs, toMs: l.toMs, epoch: l.refreshEpoch, stale: l.stale });
+  }, []);
   useEffect(() => {
     // A window changed in the same commit goes first: a refresh's follow glides with its data.
     const l = latest.current;
@@ -701,13 +767,23 @@ export function ChartFrame({
     const frame = frameRef.current;
     if (frame === null) return;
     // A follow waits for its answer: the data shown while it loads is held back.
-    if (followRef.current && fetching) return;
+    if (followRef.current && fetching) {
+      gate?.hold(gateKey);
+      return;
+    }
     // The load ended with the data already shown (a failure, the same answer): the follow glides.
     if (frameData === shownRef.current && !followRef.current) return;
-    followRef.current = false;
-    shownRef.current = frameData;
-    frame.setData(frameData);
-  }, [frameData, fetching]);
+    // A follow's answer waits for the board's other answers: the charts glide together.
+    if (followRef.current && gate !== null) gate.ready(gateKey, showData);
+    else showData();
+  }, [frameData, fetching, gate, gateKey, showData]);
+  // An unmounted chart takes no part in the board's follow.
+  useEffect(
+    () => () => {
+      gate?.leave(gateKey);
+    },
+    [gate, gateKey],
+  );
   useEffect(() => {
     // The range morph (or a refresh's follow): the camera glides; under reduced motion it cuts.
     const m = sendWindow(frameRef.current, sentRef, { from, to, fromMs, toMs });
@@ -715,6 +791,11 @@ export function ChartFrame({
     epochRef.current = refreshEpoch;
     if (m !== null) {
       followRef.current = m === 'follow';
+      // Another window change ends a follow's wait for the board: its data goes with it.
+      if (m !== 'follow' && gate?.waiting(gateKey) === true) {
+        gate.leave(gateKey);
+        showData();
+      }
       return;
     }
     // A refresh of a fixed range (no window moved): a follow to the same window, so its answer
@@ -723,7 +804,7 @@ export function ChartFrame({
     if (!refreshed || frame === null || reducedMotion()) return;
     frame.setTimeWindow({ fromMs, toMs }, 'follow');
     followRef.current = true;
-  }, [from, to, fromMs, toMs, refreshEpoch]);
+  }, [from, to, fromMs, toMs, refreshEpoch, gate, gateKey, showData]);
   useEffect(() => {
     frameRef.current?.setTheme(theme);
   }, [theme]);
@@ -808,6 +889,8 @@ export function ChartFrame({
       if (hover !== null) e.stopPropagation();
       return;
     }
+    // The engine moves and selects a state timeline's marks (T21-005, T21-009).
+    if (isState) return;
     if ((e.key === 'Enter' || e.key === ' ') && onInspect !== undefined) {
       // T25-005: the keyboard crosshair's selected row is inspected.
       const row = hover?.source === 'keyboard' ? sortedRows(hover.rows)[selected] : undefined;
@@ -828,7 +911,8 @@ export function ChartFrame({
   };
 
   const plot = summary?.plot ?? null;
-  const geoItem = isGeo && hover !== null && 'item' in hover ? hover.item : null;
+  const geoItem =
+    isGeo && hover !== null && 'item' in hover && hover.item.kind === 'geo' ? hover.item : null;
   const geoLines =
     geoItem === null || frameData.kind !== 'geo'
       ? []
@@ -906,7 +990,7 @@ export function ChartFrame({
           mark={mark}
           row={markRow}
           unit={spec.unit}
-          ghost={spec.ghost}
+          ghost={spec.kind === 'barchart' && spec.ghost}
           {...(markLines === undefined || markRow === undefined
             ? {}
             : { lines: markLines(markRow) })}
@@ -944,7 +1028,7 @@ export function ChartFrame({
         </div>
       )}
       {spec.kind === 'line' &&
-        staleBoxes(summary, stale).map((b) => (
+        staleBoxes(summary, shownStale).map((b) => (
           <StaleSpan key={`${String(b.x)}:${String(b.width)}`} box={b} />
         ))}
       {!isStat &&

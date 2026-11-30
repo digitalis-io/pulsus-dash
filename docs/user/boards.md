@@ -274,8 +274,10 @@ named "Log lines: `<panel>`", **newest first**:
   **Load more lines** under the matches loads the next page; **×** or **Escape** clears it.
 - **The minimap** at the right of the list marks where the loaded lines' errors are, with
   **Previous error** and **Next error** above it ([Explore: logs](explore-logs.md#the-log-lines)).
-  **Display** › **Minimap** hides or shows it for you on this page; it is on each time the board
-  opens.
+  **Display** › **Minimap** hides or shows it, and **Display** › **Prettify JSON** lays each JSON
+  line out over several rows, and **Display** › **Dedupe** folds runs of the same line into one row
+  with a count ([Explore: logs](explore-logs.md#the-log-lines)), for you on this page.
+  Both start from the panel's saved display each time the board opens.
 - **Expanding a line.** A JSON or logfmt line has a **›** after its level: press it (or **→** on
   the focused line) to show its fields under it, with values exactly as written; it never opens the
   Inspector ([Explore: logs](explore-logs.md#the-log-lines)). Open lines are not saved.
@@ -285,12 +287,14 @@ named "Log lines: `<panel>`", **newest first**:
   "These lines changed since they were loaded." with **Run again**.
 - **Saved display.** In the panel editor, a **Logs** panel has **Log display**: **Order**, **Wrap
   lines**, **Show level** (the level tag before each line; cleared, the tag is not drawn and the
-  level is still read out to screen readers) and **Row labels**, label names separated by commas
+  level is still read out to screen readers), **Show minimap** (on unless cleared), **Prettify
+  JSON** (off unless set), **Dedupe** (Off, Exact, Numbers or Signature) and **Row labels**, label
+  names separated by commas
   (up to 8, such as `app, pod`), shown as `name=value` after each line's time. They are saved with
   the board, and the panel starts from them each time the board opens. A server that does not know
   them yet refuses the save with "This server does not support saved log display options yet".
-- The order and wrap in the panel's own toolbar belong to you on this page: they start from the
-  saved display, are not saved with the board and not in its address, and go back to the saved
+- The order, wrap and **Display** items in the panel's own toolbar belong to you on this page: they
+  start from the saved display, are not saved with the board and not in its address, and go back to the saved
   display when the board opens again or someone saves a new one. **Filter lines** is never saved:
   the panel starts unfiltered each time the board opens, and full screen has its own filter.
 - **Full screen** shows the same list, larger; the panel says "Shown at full screen" until you
@@ -417,6 +421,126 @@ discarded the drawing while the tile was off screen does not leave it blank. Wit
   Unknown when there is no value);
 - the **threshold text** under it: the threshold the value crossed, in its state's colour, or else
   the next threshold it would reach, muted.
+
+### State timelines
+
+A state timeline shows one row per series, with time across: when each target was up, degraded
+or down, or which value (a version, a mode) it had. Choose **State timeline** in the panel editor.
+Missing data is never shown as healthy: a gap longer than the query step, a missing sample and a
+series with no data are **Unknown**, drawn with diagonal hatching, and read "no data" (or the text
+of a no-data mapping). A series the query stopped returning stays as "no longer returned" until it
+comes back or the query changes; the line under the chart counts them. The ⓘ button explains that
+values are as evaluated at each step, so a stopped source can persist up to the query's lookback.
+
+**Value mappings** (in the panel editor) name values: a **Value**, a **Range** (from, and below a
+second number) or **No data**, each with a text and a colour. A state colour (OK, Watch, Degraded,
+Failing, Unknown) makes it a health state, drawn in that colour with its glyph; a numbered colour
+makes it a category, drawn with its colour and a pattern, so it is told apart even in greyscale.
+The first mapping that matches a value names it; an unmapped value shows as a category with the
+value itself. Past seven categories, the rest are drawn together as "other (n)". No data is
+always Unknown: its mapping can rename it, not recolour it. **Show values** draws each value's
+text in its segment (Auto when the rows are tall enough, Always, or Never), **Row height** is the
+bar's share of a row (0.5 to 1) and **Rows per page** pages long lists (a row is never shorter
+than 16 px).
+
+Failing, degraded and watch stand out: healthy segments are drawn quieter, a row with a problem
+shows its worst state's glyph beside its name, and the pager under the chart shows the glyph of a
+problem on another page. Changes shorter than 6 px merge into one grey "n states" mark; a watch,
+degraded or failing state inside it keeps its glyph or a small tick in its colour, so no problem
+disappears. The line under the chart says how many such marks there are; hover, or zoom in, to
+see them. The legend lists every state, category and the merged mark.
+
+Hover a segment to see its value and what is drawn there. Click it (or focus the chart, move with
+the arrow keys and press Enter) to open the Inspector with the value at that instant, "Shown as"
+for what is drawn (with "(reduced: n parts)" on a merged mark, and its members), and the run's
+time range selected on every chart of the board. **Shift+T** shows every part as a table, with
+**Export CSV**. At most 500 series are drawn ("Showing 500 of N series").
+
+### Table panels
+
+A **Table** panel shows a query's result as rows and columns.
+
+- **Rows.** By default there is one row per series. Each label is a column, followed by the last
+  value; Reducers in the panel editor add Mean, Max and the others. **Rows: Time** gives one row
+  per timestamp instead, with a column per series.
+- **Several queries.** With two to four queries, each query's rows follow one another after a
+  **Query** column. **Join by** a label (for example `instance`) puts every query's value for that
+  label on one row, as `Last #A`, `Last #B` and so on. A query without a value for a row leaves its
+  cell empty.
+
+The caption above the grid reads `<shown> of <n> rows`.
+
+- **Sort.** Choose a column's name to sort by it: ascending, then descending, then not sorted.
+  Shift+click adds a second or third sort column.
+- **Column menu.** Open it with the menu button next to the name, or press Enter on a focused
+  header. It sorts, filters (`Filter…`: contains, regex, comparison, between or an expression such
+  as `Value > 5 and not job = "api"`), hides, freezes the columns up to that one, and moves the
+  column left or right. A filtered column shows a funnel.
+- **Resize.** Drag a column's right edge, or focus it and use the arrow keys (8 px, or 32 px with
+  Shift). Double-click the edge to fit the column to its contents.
+- **Reorder.** Drag a header onto another, or press Alt+Shift+← or → on a focused header.
+- **Columns.** The Columns button lists every column with a checkbox to show or hide it, and
+  Alt+↑ and Alt+↓ move the focused one.
+- **Copy and export.** The table actions menu (⋯) has **Copy as TSV** and **Export CSV**. Both
+  hold the filtered rows and the visible columns, in their shown order.
+- **Keys.** Move between cells with the arrow keys, Home and End, Ctrl+Home and Ctrl+End, and
+  PageUp and PageDown. Ctrl+C (Cmd+C on a Mac) copies the selected rows.
+
+**Saving your changes.** In Edit mode, the sort, filters, widths, order, hidden columns and frozen
+columns are saved with the board. In View mode they last until you leave the board.
+
+**Rows select across the board.** Choose a row, or press Enter on it, to select its series on
+every panel and open the Inspector with the row's values and labels. A joined row selects every
+query's series for it, and a time row selects its time. Shift+click or Shift+↑/↓ selects a range
+of rows, and Ctrl+click (Cmd+click) adds or removes one row. Esc clears the selection.
+
+**Problems stand out.** With thresholds, a chip above the grid counts the rows by their worst
+state, for example `■ 3 failing · ◐ 2 watch`. Choose it to go to the first of the worst rows.
+**Show issues only** hides the rows that are OK.
+
+In the panel editor, the Table card has **Rows**, **Labels** (a column per label, or one Series
+name), **Reducers**, **Join by** (with two or more queries), **Frozen columns** and **Columns**.
+Columns sets each column's visibility, order (Alt+↑/↓ on its handle), **Cell** (Auto, Coloured
+text, State, or Link with a URL template such as `/explore?q=${instance}`) and **Width**. Coloured
+text and State need thresholds, and say so otherwise.
+
+A server that does not know tables yet refuses the save with "This server does not support table
+panels yet". It refuses a bar gauge the same way.
+
+### Bar gauge panels
+
+A **Bar gauge** panel draws one bar per series, all on one scale, with the unfilled part of each
+track showing the headroom to the maximum. It suits many values against one limit: disk usage per
+host, quota per tenant.
+
+- **Scale.** Every row shares one scale. It starts at 0 (or at the lowest value, when a value is
+  negative) and ends at 100 % for percent, 1 for a 0–1 ratio, or otherwise a round number just
+  above the largest value or threshold. Min and Max in the panel editor fix either end.
+- **Modes.** **Basic** fills each bar in its threshold state's colour (or its series colour without
+  thresholds). **Gradient** shades each bar through the thresholds' colours along the scale, so a
+  colour always means the same value. **LCD** draws segments; each lit segment takes the colour of
+  its own place on the scale, so a 95 % bar with a failing threshold at 90 turns failing past 90.
+- **Thresholds.** Each threshold is a thin tick across every track. A row that is not OK shows its
+  state's glyph (■ failing, ◉ degraded, ◐ watch) before its value.
+- **Many rows.** Up to 2 000 rows scroll inside the panel with the mouse wheel. Past 2 000, the
+  panel keeps the highest, the lowest and the worst rows, and the meter under the panel says how
+  many it shows. A vertical gauge shows as many columns as fit.
+- **Problems stand out.** With thresholds, a chip above the bars counts the rows by state, for
+  example `■ 3 failing · ◉ 1 degraded`. Choose it to go to the first of the worst rows: it scrolls
+  into view and takes the keyboard focus. **Show issues only** hides the rows that are OK until you
+  leave the board.
+- **Rows act like bars.** Hover a row for its value and the window it was reduced over. Choose a
+  row to select its series on every panel, open the Inspector and set the board filter of its label
+  (choose it again to remove the filter). Drag across rows, or use Shift with the arrow keys, to
+  select several.
+- **Keys.** Tab to the gauge, then use ↑ and ↓, Home and End to move between rows (the gauge
+  scrolls with you), Enter to choose one and Shift+T for the table view.
+- **Table view.** Shift+T or the panel menu's **Show as table** lists every row with its name,
+  value, the scale's min and max, its state and whether it is drawn; **Export CSV** saves them.
+
+In the panel editor, the Bar gauge card has **Mode**, **Orientation**, **Sort** (including **Worst
+first**: failing rows, then degraded, then watch, each by value), **Min**, **Max** and **Track**
+(show the headroom).
 
 ### Event markers
 
@@ -987,8 +1111,8 @@ but cannot be saved." Leaving the page still asks first.
 - Recent shows five boards.
 - At most 8 thresholds per panel, labels up to 200 characters; a legend shows at most 50 series.
 - Log panels: pages of 1 000 lines and 10⁶ lines held per panel (lines far from the view are let go
-  and loaded again when you scroll back), as Explore › Logs; a viewer's order and wrap are not
-  saved (the editor's Log display is). At most 8 row labels.
+  and loaded again when you scroll back), as Explore › Logs; a viewer's order, wrap, minimap,
+  Prettify JSON and dedupe are not saved (the editor's Log display is). At most 8 row labels.
 - At most the newest 500 event markers in a time range; marker text up to 500 characters.
 - Charts: no glide after a flick, no zoom by scrolling over an axis, no value zoom on heatmaps, no
   touch gestures, and other panels follow a zoom only when it ends.

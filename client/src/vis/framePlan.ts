@@ -11,6 +11,7 @@ import { MAX_SERIES } from '../engine/canvas2d/Canvas2DEngine';
 import type { ExploreResult } from './autovis';
 import { histogramBuckets, isHistogram, isolateBucket } from './histogram';
 import type { PanelUnits } from './units';
+import { STATE_DEFAULTS } from './valueMappings';
 
 export type FramePlan =
   | { readonly spec: VisSpec; readonly data: FrameData; readonly notice: null }
@@ -93,7 +94,8 @@ export function framePlan(
   if (r.kind === 'string') return { spec: null, data: null, notice: 'string' };
   // A bar chart is planned by `vis/barchart.ts` (ADR-0028): Explore draws it from its model, and
   // this line plan only carries the unit of the Inspector's origin.
-  if (vis === 'barchart') return framePlan('line', r, o);
+  // A bar gauge likewise (`vis/bargauge.ts`, ADR-0047).
+  if (vis === 'barchart' || vis === 'bargauge') return framePlan('line', r, o);
   const { title } = o;
   const unit = o.units.value;
   const heat: VisSpec = { kind: 'heatmap', title, unit, countUnit: o.units.count };
@@ -105,13 +107,16 @@ export function framePlan(
         : vis === 'line'
           ? // ADR-0036: a line chart is shaded (the engines draw it under 1–4 series only).
             { kind: 'line', title, unit, area: true }
-          : { kind: vis, title, unit };
+          : vis === 'stateTimeline'
+            ? { kind: 'stateTimeline', title, unit, ...STATE_DEFAULTS }
+            : { kind: vis, title, unit };
   if (r.kind === 'scalar') {
     switch (vis) {
       case 'stat':
         return { spec, data: { kind: 'scalar', scalar: r.scalar }, notice: null };
       case 'line':
       case 'bars':
+      case 'stateTimeline':
         return { spec, data: { kind: 'series', series: [scalarSeries(r.scalar)] }, notice: null };
       case 'heatmap':
         return { spec, data: null, notice: 'noBuckets' };
@@ -123,6 +128,10 @@ export function framePlan(
     const shown = isolated === undefined ? r.series : [isolated];
     const series = vis === 'bars' ? commonGrid(shown) : shown;
     if (series === null) return { spec, data: null, notice: 'tooManyTimestamps' };
+    // The state timeline's gap threshold is the query step (T21-004, T21 §5).
+    if (vis === 'stateTimeline' && r.stepMs !== null) {
+      return { spec, data: { kind: 'series', series, stepMs: r.stepMs }, notice: null };
+    }
     return { spec, data: { kind: 'series', series }, notice: null };
   }
   const heatmap =

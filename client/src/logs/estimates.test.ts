@@ -1,6 +1,7 @@
 // unit:log-stream (plan #66 Part B §3.5): the wrapped-row estimate cache stays bounded.
 import { describe, expect, it } from 'vitest';
 import { RowEstimates } from './estimates';
+import { lineRowsOf, wrapLines } from './logBuffer';
 
 const filled = (from: number, to: number): RowEstimates => {
   const e = new RowEstimates();
@@ -43,5 +44,21 @@ describe('RowEstimates', () => {
     e.set(5, 20);
     e.retain(5, 5);
     expect(e.size).toBe(0);
+  });
+});
+
+// unit:log-stream-json (T26-009, #370): a row's lines before it is measured.
+describe('lineRowsOf', () => {
+  const row = { wrapUnits: 250, breaks: 0 };
+  it('unwrapped: one line, or the printed lines of a prettified row', () => {
+    expect(lineRowsOf(row, 0, false, 80)).toBe(1);
+    expect(lineRowsOf(row, 12, false, 80)).toBe(12);
+    expect(lineRowsOf(row, 100, false, 80)).toBe(100);
+  });
+
+  it('wrapped: the wrap bound, plus the printed line breaks, at most 100', () => {
+    expect(lineRowsOf(row, 0, true, 80)).toBe(wrapLines(row, 80));
+    expect(lineRowsOf(row, 12, true, 80)).toBe(wrapLines(row, 80) + 11);
+    expect(lineRowsOf(row, 100, true, 80)).toBe(100);
   });
 });

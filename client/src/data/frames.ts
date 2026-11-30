@@ -27,6 +27,11 @@ export interface SeriesFrame {
    * name or the label set.
    */
   readonly name?: string;
+  /**
+   * A series a complete refresh no longer returned (T21-008 (b)): appended by the state timeline's
+   * key memory with no samples, and drawn Unknown, "no longer returned". Absent on every other.
+   */
+  readonly vanished?: true;
 }
 
 /**
@@ -135,6 +140,11 @@ export type FrameData =
       readonly fit?: TimeWindow;
       /** Line: fade from the series drawn before over 150 ms (ADR-0039); ignored with nothing drawn. */
       readonly transition?: 'crossfade';
+      /**
+       * State timeline: the query step, the gap threshold (T21-004); absent = the smallest step
+       * between samples, else 1 ms. Other kinds ignore it.
+       */
+      readonly stepMs?: number;
     }
   | { readonly kind: 'heatmap'; readonly heatmap: HeatmapFrame }
   | { readonly kind: 'scalar'; readonly scalar: ScalarFrame }
@@ -156,6 +166,8 @@ export const EMPTY_BASEMAP: Basemap = Object.freeze({
 
 /** The most rows a `categories` frame holds (T22-006, T22 §5.1). */
 export const MAX_CATEGORIES = 200;
+/** The most rows a bar gauge's `categories` frame holds (T22-029, ADR-0047): virtualised. */
+export const MAX_GAUGE_ROWS = 2000;
 
 /** A coverage with nothing in it: no rows, a complete run and no baseline. */
 export const EMPTY_COVERAGE: Coverage = Object.freeze({
@@ -280,17 +292,30 @@ export function validateFrameData(spec: VisSpec, data: FrameData): FrameDataIssu
       if (data.kind === 'scalar') return null;
       return data.kind === 'series' ? seriesIssue(data.series) : { code: 'kind' };
     case 'barchart':
-      return data.kind === 'categories' ? categoriesIssue(data.categories) : { code: 'kind' };
+      return data.kind === 'categories'
+        ? categoriesIssue(data.categories, MAX_CATEGORIES)
+        : { code: 'kind' };
+    case 'bargauge':
+      return data.kind === 'categories'
+        ? categoriesIssue(data.categories, MAX_GAUGE_ROWS)
+        : { code: 'kind' };
     case 'geomap':
       return data.kind === 'geo' ? null : { code: 'kind' };
+    case 'stateTimeline':
+      // T21 §5: series from a range result; the step, when given, is finite and positive.
+      if (data.kind !== 'series') return { code: 'kind' };
+      if (data.stepMs !== undefined && !(Number.isFinite(data.stepMs) && data.stepMs > 0)) {
+        return { code: 'finite' };
+      }
+      return seriesIssue(data.series);
   }
 }
 
-/** ADR-0028: at most `MAX_CATEGORIES` rows, then the first key that is malformed or repeated. */
-function categoriesIssue(rows: readonly CategoryRow[]): FrameDataIssue | null {
-  if (rows.length > MAX_CATEGORIES) {
-    return { code: 'cap', count: rows.length, max: MAX_CATEGORIES };
-  }
+/**
+ * ADR-0028, ADR-0047: at most `max` rows, then the first key that is malformed or repeated.
+ */
+function categoriesIssue(rows: readonly CategoryRow[], max: number): FrameDataIssue | null {
+  if (rows.length > max) return { code: 'cap', count: rows.length, max };
   const seen = new Set<string>();
   for (const r of rows) {
     if (!KEY_PATTERN.test(r.key) || seen.has(r.key)) return { code: 'key', key: r.key };
@@ -307,6 +332,7 @@ export function emptyFrameData(spec: VisSpec): FrameData {
   switch (spec.kind) {
     case 'line':
     case 'bars':
+    case 'stateTimeline':
       return { kind: 'series', series: [] };
     case 'heatmap':
       return {
@@ -320,6 +346,7 @@ export function emptyFrameData(spec: VisSpec): FrameData {
     case 'stat':
       return { kind: 'scalar', scalar: { value: NaN, timestampMs: NaN } };
     case 'barchart':
+    case 'bargauge':
       return { kind: 'categories', categories: [], coverage: EMPTY_COVERAGE };
     case 'geomap':
       return {

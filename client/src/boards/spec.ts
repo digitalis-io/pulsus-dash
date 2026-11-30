@@ -6,9 +6,12 @@
  * version, by #289; v10, the legend-name version, by #204: `vis.legendFormat`; v11, the
  * legend-list version, by #295: the list legend; v12, the log-display version, by #298: a Logs
  * panel's options; v13, the refresh-zone version, by #294: `refresh`, `timeZone`; v14, the stat-instant version,
- * by #292: a stat's `options.queryType`; v15, the multi-query version, by #204: `queries` A–D; v20,
- * the style version, by #405: a line's `fillOpacity`, `gradientMode`, `stack` and `stackGroup`): the
- * server's validator
+ * by #292: a stat's `options.queryType`; v15, the multi-query version, by #204: `queries` A–D; v16,
+ * the log-view version, by #370: a Logs panel's `minimap` and `prettify`, bools without a rule; v17,
+ * the log-dedupe version, by #372: a Logs panel's `dedupe`; v18, the state-timeline version, by
+ * #170: the kind `stateTimeline` and its options; v19, the table version, by #414: the kinds
+ * `table` and `bargauge` and their options; v20, the style version, by #405: a line's
+ * `fillOpacity`, `gradientMode`, `stack` and `stackGroup`): the server's validator
  * (`server/internal/spec/shape.go`, `validate.go`) ported to parsed JSON, canonical JSON and panel
  * ids. The two are held together by the shared fixtures `api/fixtures/board-spec/`.
  *
@@ -29,6 +32,14 @@ import type {
   WidgetPanelSpec,
 } from '../api/types';
 import { isWidgetKind } from '../widgets/spec';
+import {
+  mappingIssue,
+  MAX_MAPPINGS,
+  PER_PAGE_MAX,
+  ROW_HEIGHT_MAX,
+  ROW_HEIGHT_MIN,
+  SHOW_VALUES,
+} from '../vis/valueMappings';
 import { FILTER_LABEL } from '../state/boardParams';
 import { REFRESH_INTERVALS } from '../state/contextSearch';
 import { MAX_THRESHOLD_STEPS } from '../vis/thresholds';
@@ -44,11 +55,14 @@ import {
   MAX_ROW_LABELS,
   OPTION_KEYS,
   OPTION_MEMBERS,
+  OPTION_CELL_MEMBERS,
+  OPTION_KIND_TYPES,
   OPTION_NULLABLE,
   OPTION_OBJECT_MEMBERS,
   OPTION_TYPES,
   OPTION_VALUES,
   STACK_GROUP,
+  TABLE_LIMITS,
   type OptionKey,
 } from './options';
 
@@ -124,6 +138,9 @@ const VIS_KINDS: readonly string[] = [
   'clock',
   'boardList',
   'geomap',
+  'stateTimeline',
+  'table',
+  'bargauge',
 ];
 const TIME_PATTERN =
   /^(now|now\/d|now-[1-9][0-9]{0,4}[smhdw]|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{3})?)?(Z|[+-]\d{2}:\d{2}))$/;
@@ -162,6 +179,25 @@ const obj = (shape: readonly Field[]): ValueType => ({ kind: 'object', shape });
 const req = (name: string, type: ValueType): Field => ({ name, required: true, type });
 const opt = (name: string, type: ValueType): Field => ({ name, required: false, type });
 
+/** A state timeline value mapping (board spec v18; the Go `mappingShape`). */
+const MAPPING_SHAPE: readonly Field[] = [
+  req(
+    'match',
+    obj([req('kind', tString), opt('value', tNumber), opt('from', tNumber), opt('to', tNumber)]),
+  ),
+  req('text', tString),
+  req('colour', obj([req('role', tString), opt('state', tString), opt('index', tNumber)])),
+];
+/** The mappings' members flattened by dots (`option-keys.json` `nestedMembers`; the Go suite's). */
+export function mappingMembers(): Record<string, [string, 'required' | 'optional']> {
+  const out: Record<string, [string, 'required' | 'optional']> = {};
+  const presence = (f: Field): 'required' | 'optional' => (f.required ? 'required' : 'optional');
+  for (const f of MAPPING_SHAPE) {
+    out[f.name] = [f.type.kind, presence(f)];
+    for (const g of f.type.shape ?? []) out[`${f.name}.${g.name}`] = [g.type.kind, presence(g)];
+  }
+  return out;
+}
 const stepShape = [req('value', tNumber), req('state', tString), req('label', tString)];
 const visShape = [
   req('kind', tString),
@@ -183,13 +219,24 @@ function membersShape(names: readonly string[]): ValueType {
   return obj(names.map((n) => req(n, tString)));
 }
 
-/** The shape of a geomap object key (`OPTION_OBJECT_MEMBERS`): typed members, required or not. */
-function typedShape(
-  members: Readonly<Record<string, readonly ['string' | 'number', 'required' | 'optional']>>,
-): ValueType {
+type Member = readonly ['string' | 'number' | 'bool' | 'object', 'required' | 'optional'];
+
+/**
+ * The shape of an object key (`OPTION_OBJECT_MEMBERS`): typed members, required or not; a member
+ * of type `object` is a column's `cell` (`OPTION_CELL_MEMBERS`, the table version).
+ */
+function typedShape(members: Readonly<Record<string, Member>>): ValueType {
+  const typeOf = (type: Member[0]): ValueType =>
+    type === 'number'
+      ? tNumber
+      : type === 'bool'
+        ? tBool
+        : type === 'object'
+          ? typedShape(OPTION_CELL_MEMBERS)
+          : tString;
   return obj(
     Object.entries(members).map(([n, [type, presence]]) =>
-      (presence === 'required' ? req : opt)(n, type === 'number' ? tNumber : tString),
+      (presence === 'required' ? req : opt)(n, typeOf(type)),
     ),
   );
 }
@@ -215,6 +262,13 @@ function optionValueType(k: string): ValueType {
     view: typedShape(OPTION_OBJECT_MEMBERS.view),
     // Board spec v12 (#298): a Logs panel's row labels, an array of label names.
     rowLabels: { kind: 'array', elem: tString },
+    // Board spec v18 (#170, T21 §5): a state timeline's value mappings.
+    mappings: { kind: 'array', elem: obj(MAPPING_SHAPE) },
+    // The table version (#414): lists of strings, column entries and filters.
+    reducers: { kind: 'array', elem: tString },
+    joinBy: { kind: 'array', elem: tString },
+    columns: { kind: 'array', elem: typedShape(OPTION_OBJECT_MEMBERS.columns) },
+    filters: { kind: 'array', elem: typedShape(OPTION_OBJECT_MEMBERS.filters) },
   });
   const t = optionValueTypes[k] ?? tString;
   return (OPTION_NULLABLE as readonly string[]).includes(k) ? { ...t, nullable: true } : t;
@@ -222,7 +276,15 @@ function optionValueType(k: string): ValueType {
 
 /** A kind's options shape (`shape.go` `optionShape`): its keys, optional and typed. */
 function optionShape(kind: PanelVisKind): readonly Field[] {
-  return OPTION_KEYS[kind].map((k) => opt(k, optionValueType(k)));
+  const own: Partial<Record<string, Readonly<Record<string, Member>>>> =
+    kind === 'table' ? OPTION_KIND_TYPES.table : {};
+  return OPTION_KEYS[kind].map((k) => {
+    const members = own[k];
+    return opt(
+      k,
+      members === undefined ? optionValueType(k) : { kind: 'array', elem: typedShape(members) },
+    );
+  });
 }
 
 const gridShape = [req('x', tInt), req('y', tInt), req('w', tInt), req('h', tInt)];
@@ -421,6 +483,117 @@ function runes(s: string): number {
   return Array.from(s).length;
 }
 
+/** `s` has `lo` to `hi` code points and no U+0000 (the Go `runesIn`). */
+function runesIn(s: string, lo: number, hi: number): boolean {
+  const n = runes(s);
+  return n >= lo && n <= hi && !s.includes('\u0000');
+}
+
+/** A table field id: 1 to 256 code points (the Go `fieldID`). */
+function fieldId(s: string): boolean {
+  return runesIn(s, 1, TABLE_LIMITS.fieldRunes);
+}
+
+/** Every element passes `ok`, has no U+0000 and none repeats (the Go `distinct`). */
+function distinct(xs: readonly string[], ok: (x: string) => boolean): boolean {
+  return xs.every((x, i) => ok(x) && !xs.slice(0, i).includes(x) && !x.includes('\u0000'));
+}
+
+const has = (set: readonly string[], v: string | undefined): boolean =>
+  v !== undefined && set.includes(v);
+
+type ColumnOption = NonNullable<VisOptions['columns']>[number];
+type CellOption = NonNullable<ColumnOption['cell']>;
+type FilterOption = NonNullable<VisOptions['filters']>[number];
+
+/** A column entry (the Go `validColumn`): a field id, a whole width 48–800, a valid cell. */
+function validColumn(c: ColumnOption): boolean {
+  if (!fieldId(c.field)) return false;
+  const w = c.width;
+  if (
+    w !== undefined &&
+    (!Number.isInteger(w) || w < TABLE_LIMITS.minWidth || w > TABLE_LIMITS.maxWidth)
+  ) {
+    return false;
+  }
+  if (c.align !== undefined && !has(OPTION_VALUES.align, c.align)) return false;
+  if (c.footer !== undefined && !has(OPTION_VALUES.footer, c.footer)) return false;
+  return c.cell === undefined || validCell(c.cell);
+}
+
+/** A cell (the Go `validCell`): a T22-025 type with exactly the members its type takes. */
+export function validCell(c: CellOption): boolean {
+  const label = c.label === undefined || runesIn(c.label, 1, TABLE_LIMITS.cellLabel);
+  const url = c.url !== undefined && runesIn(c.url, 1, TABLE_LIMITS.urlRunes);
+  const plain = [
+    'auto',
+    'colorText',
+    'sparkline',
+    'json',
+    'tags',
+    'markdown',
+    'image',
+    'entity',
+    'state',
+    'heatmap',
+    'delta',
+    'pivots',
+  ];
+  const none = (...xs: unknown[]): boolean => xs.every((x) => x === undefined);
+  if (plain.includes(c.type)) return none(c.mode, c.row, c.url, c.label, c.pivot);
+  switch (c.type) {
+    case 'colorBackground':
+      return (
+        (c.mode === undefined || has(OPTION_VALUES.backgroundMode, c.mode)) &&
+        none(c.url, c.label, c.pivot)
+      );
+    case 'gauge':
+      return (
+        (c.mode === undefined || has(OPTION_VALUES.bargaugeMode, c.mode)) &&
+        none(c.row, c.url, c.label, c.pivot)
+      );
+    case 'link':
+      return url && label && none(c.mode, c.row, c.pivot);
+    case 'action': {
+      const pivot = has(OPTION_VALUES.pivot, c.pivot);
+      return (
+        c.label !== undefined &&
+        label &&
+        url !== pivot &&
+        (c.url === undefined || url) &&
+        none(c.mode, c.row)
+      );
+    }
+    default:
+      return false;
+  }
+}
+
+/** A filter (the Go `validFilter`): a field id, a listed operator and exactly its operands. */
+export function validFilter(f: FilterOption): boolean {
+  const num = (x: number | undefined): boolean => x !== undefined && Math.abs(x) <= MAX_OPTION_ABS;
+  const set = [f.text, f.pattern, f.cmp, f.value, f.from, f.to, f.expr].filter(
+    (x) => x !== undefined,
+  ).length;
+  if (!fieldId(f.field)) return false;
+  switch (f.op) {
+    case 'contains':
+      return set === 1 && f.text !== undefined && runesIn(f.text, 0, TABLE_LIMITS.filterRunes);
+    case 'regex':
+      return (
+        set === 1 && f.pattern !== undefined && runesIn(f.pattern, 1, TABLE_LIMITS.patternRunes)
+      );
+    case 'cmp':
+      return set === 2 && has(OPTION_VALUES.cmp, f.cmp) && num(f.value);
+    case 'between':
+      return set === 2 && num(f.from) && num(f.to);
+    case 'expr':
+      return set === 1 && f.expr !== undefined && runesIn(f.expr, 1, TABLE_LIMITS.filterRunes);
+    default:
+      return false;
+  }
+}
+
 function utf8Bytes(s: string): number {
   return new TextEncoder().encode(s).length;
 }
@@ -565,10 +738,12 @@ function checkRules(c: Collector, b: BoardSpec): void {
   // A widget has neither: each is an unknown key (the shape pass cannot know a later kind).
   const vis = (pointer: string, v: PanelSpec['vis']): void => {
     const widget = isWidgetKind(v.kind);
-    if (v.thresholds !== undefined && widget)
+    // A state timeline's states come from its mappings: it has no thresholds (T21 §5).
+    const noThresholds = widget || v.kind === 'stateTimeline';
+    if (v.thresholds !== undefined && noThresholds)
       c.add(`${pointer}/thresholds`, 'board.json.unknownKey');
     if (v.legend !== undefined && widget) c.add(`${pointer}/legend`, 'board.json.unknownKey');
-    const th = widget ? undefined : v.thresholds;
+    const th = noThresholds ? undefined : v.thresholds;
     if (th !== undefined) {
       const tp = `${pointer}/thresholds`;
       str(`${tp}/direction`, th.direction, oneOf(DIRECTIONS, 'board.thresholds.direction.invalid'));
@@ -638,7 +813,20 @@ function checkRules(c: Collector, b: BoardSpec): void {
         s !== '' && !FILTER_LABEL.test(s) ? invalid('categoryBy') : null,
       );
     }
-    enumOf('sort', o.sort, kind === 'boardList' ? OPTION_VALUES.boardListSort : OPTION_VALUES.sort);
+    const sort = o.sort;
+    if (kind === 'table') {
+      if (Array.isArray(sort)) tableSort(`${pointer}/sort`, sort);
+    } else if (!Array.isArray(sort)) {
+      enumOf(
+        'sort',
+        sort,
+        kind === 'boardList'
+          ? OPTION_VALUES.boardListSort
+          : kind === 'bargauge'
+            ? OPTION_VALUES.bargaugeSort
+            : OPTION_VALUES.sort,
+      );
+    }
     enumOf(
       'orientation',
       o.orientation,
@@ -652,7 +840,11 @@ function checkRules(c: Collector, b: BoardSpec): void {
     enumOf(
       'labels',
       o.labels,
-      kind === 'geomap' ? OPTION_VALUES.geomapLabels : OPTION_VALUES.labels,
+      kind === 'geomap'
+        ? OPTION_VALUES.geomapLabels
+        : kind === 'table'
+          ? OPTION_VALUES.tableLabels
+          : OPTION_VALUES.labels,
     );
     enumOf('layout', o.layout, OPTION_VALUES.layout);
     enumOf('colourMode', o.colourMode, OPTION_VALUES.colourMode);
@@ -681,6 +873,9 @@ function checkRules(c: Collector, b: BoardSpec): void {
     enumOf('level', o.level, OPTION_VALUES.level);
     // A stat's query type (board spec v14, #292).
     enumOf('queryType', o.queryType, OPTION_VALUES.queryType);
+    // A Logs panel's dedupe (board spec v17, #372).
+    enumOf('dedupe', o.dedupe, OPTION_VALUES.dedupe);
+    stateOptions(pointer, o);
     // A line's fill and stacking (board spec v20, the style version, #405, T27 §6): an integer
     // opacity 0–100; a gradient only with it; the stack mode and its group.
     const fo = o.fillOpacity;
@@ -700,12 +895,114 @@ function checkRules(c: Collector, b: BoardSpec): void {
         STACK_GROUP.test(s) ? null : invalid('stackGroup'),
       );
     }
+    // The table's own keys (the table version, #414), in OPTION_ORDER.
+    if (kind === 'table') tableOptions(pointer, o);
+  };
+  // A table's sort (`validate.go` `tableSort`): 1 to 3 keys of a field id and asc or desc, any
+  // problem reported once at the list.
+  const tableSort = (pointer: string, keys: readonly { field: string; dir: string }[]): void => {
+    const ok =
+      keys.length >= 1 &&
+      keys.length <= TABLE_LIMITS.sorts &&
+      keys.every(
+        (k) => fieldId(k.field) && (OPTION_VALUES.sortDir as readonly string[]).includes(k.dir),
+      );
+    if (!ok) c.add(pointer, 'board.options.sort.invalid');
+  };
+  // A table's own keys (`validate.go` `tableOptions`): see there.
+  const tableOptions = (pointer: string, o: VisOptions): void => {
+    const invalid = (k: string): string => `board.options.${k}.invalid`;
+    const enumOf = (k: string, s: string | undefined, set: readonly string[]): void => {
+      if (s !== undefined) str(`${pointer}/${k}`, s, oneOf(set, invalid(k)));
+    };
+    const g = o.groupBy;
+    if (g !== undefined && g !== null) {
+      str(`${pointer}/groupBy`, g, (s) => (fieldId(s) ? null : invalid('groupBy')));
+    }
+    enumOf('rows', o.rows, OPTION_VALUES.rows);
+    const rd = o.reducers;
+    if (
+      rd !== undefined &&
+      (rd.length < 1 ||
+        rd.length > TABLE_LIMITS.reducers ||
+        !distinct(rd, (x) => (OPTION_VALUES.reducer as readonly string[]).includes(x)))
+    ) {
+      c.add(`${pointer}/reducers`, invalid('reducers'));
+    }
+    const jb = o.joinBy;
+    if (
+      jb !== undefined &&
+      (jb.length < 1 ||
+        jb.length > TABLE_LIMITS.joinBy ||
+        !distinct(jb, (x) => FILTER_LABEL.test(x)))
+    ) {
+      c.add(`${pointer}/joinBy`, invalid('joinBy'));
+    }
+    const cols = o.columns;
+    if (cols !== undefined) {
+      if (cols.length > TABLE_LIMITS.columns) c.add(`${pointer}/columns`, invalid('columns'));
+      else {
+        const seen = new Set<string>();
+        cols.forEach((col, i) => {
+          if (!validColumn(col) || seen.has(col.field)) {
+            c.add(`${pointer}/columns/${String(i)}`, invalid('columns'));
+          }
+          seen.add(col.field);
+        });
+      }
+    }
+    const fs = o.filters;
+    if (fs !== undefined) {
+      if (fs.length > TABLE_LIMITS.filters) c.add(`${pointer}/filters`, invalid('filters'));
+      else {
+        fs.forEach((f, i) => {
+          if (!validFilter(f)) c.add(`${pointer}/filters/${String(i)}`, invalid('filters'));
+        });
+      }
+    }
+    enumOf('footerScope', o.footerScope, OPTION_VALUES.footerScope);
+    const fz = o.frozen;
+    if (fz !== undefined && (!Number.isInteger(fz) || fz < 0 || fz > TABLE_LIMITS.frozen)) {
+      c.add(`${pointer}/frozen`, invalid('frozen'));
+    }
+  };
+  // A state timeline's options (`validate.go` `stateOptions`, board spec v18, #170, T21 §5): at
+  // most 32 mappings, each checked by `mappingIssue` at the member at fault; showValues; rowHeight
+  // 0.5 to 1; perPage a whole number 1 to 100.
+  const stateOptions = (pointer: string, o: VisOptions): void => {
+    const invalid = (k: string): string => `board.options.${k}.invalid`;
+    const m = o.mappings;
+    if (m !== undefined) {
+      if (m.length > MAX_MAPPINGS) c.add(`${pointer}/mappings`, invalid('mappings'));
+      else {
+        m.forEach((x, i) => {
+          const at = mappingIssue(x);
+          if (at !== null) c.add(`${pointer}/mappings/${String(i)}/${at}`, invalid('mappings'));
+        });
+      }
+    }
+    if (o.showValues !== undefined) {
+      str(`${pointer}/showValues`, o.showValues, oneOf(SHOW_VALUES, invalid('showValues')));
+    }
+    const rh = o.rowHeight;
+    if (rh !== undefined && !(rh >= ROW_HEIGHT_MIN && rh <= ROW_HEIGHT_MAX)) {
+      c.add(`${pointer}/rowHeight`, invalid('rowHeight'));
+    }
+    const pp = o.perPage;
+    if (pp !== undefined && !(Number.isInteger(pp) && pp >= 1 && pp <= PER_PAGE_MAX)) {
+      c.add(`${pointer}/perPage`, invalid('perPage'));
+    }
   };
   // The text and clock options (`validate.go` `widgetOptions`, board spec v5): zone existence is
   // the server's only; mode takes the kind's values (text, or the board list's by v6).
   const widgetOptions = (pointer: string, kind: PanelVisKind, o: VisOptions): void => {
     const key = (rule: string): string => `board.options.${rule}`;
-    const modes = kind === 'boardList' ? OPTION_VALUES.boardListMode : OPTION_VALUES.mode;
+    const modes =
+      kind === 'boardList'
+        ? OPTION_VALUES.boardListMode
+        : kind === 'bargauge'
+          ? OPTION_VALUES.bargaugeMode
+          : OPTION_VALUES.mode;
     if (o.mode !== undefined) str(`${pointer}/mode`, o.mode, oneOf(modes, key('mode.invalid')));
     if (o.content !== undefined) {
       str(`${pointer}/content`, o.content, (s) =>

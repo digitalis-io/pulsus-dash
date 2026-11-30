@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.25-rc · 2026-11-29 |
+| **Version** | 1.27-rc · 2026-11-30 |
 | **Milestone** | M-UI0 (L0 runtime, M1/M3/M4/M8, decimation) → M-UI1 (axis system, overlays, band, gallery) → M-UI3 (Time Ribbon in Space scenes, §0) → M-UI5 (panel parity breadth) |
-| **Related ADRs** | [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0001](../adr/0001-rust-wasm-everywhere.md), [ADR-0002](../adr/0002-no-js-ui-framework.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0032](../adr/0032-selection-dims-as-one-layer.md), [ADR-0036](../adr/0036-line-spec-area.md) |
+| **Related ADRs** | [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0001](../adr/0001-rust-wasm-everywhere.md), [ADR-0002](../adr/0002-no-js-ui-framework.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0032](../adr/0032-selection-dims-as-one-layer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0048](../adr/0048-board-refresh-follow-glides-together.md), [ADR-0054](../adr/0054-refresh-glide-frames-hold-the-summary.md) |
 | **Source draft** | plans/tech/T02-vis-engine.md (not tracked) |
 
 ## 0. Applicability under ADR-0014 (2026-11-19)
@@ -286,13 +286,17 @@ the reveal's x), never a data upload. Under reduced motion all three are instant
 
 *v1 (the refresh follow, 2026-11-29):* a refresh (an auto-refresh tick or Refresh now that moves a
 relative window forward at the same width, by at most that width) is not a range change: the chart
-holds the data on screen until the new answer is in (at most 2 s), then the camera transition
+holds the data on screen until the new answer is in (at most 3 s, [ADR-0048](../adr/0048-board-refresh-follow-glides-together.md)), then the camera transition
 glides to the new window over `motion.range-follow` (350 ms) on `motion.easing-out`, an ease-out
 (it replaces the ≤ 250 ms for this case, so a small step reads as a slide); the new data is drawn whole, with no reveal sweep, and the auto value range eases on the same
 curve. Nothing moves while the user interacts with the chart (a gesture, the pointer on the plot,
 the keyboard crosshair): the crosshair stays on its time and the glide waits for the interaction's
 end. No loading shimmer is shown for a refresh over a shown answer. Under reduced motion it is an
-instant cut.
+instant cut. On a board the charts glide together (ADR-0048): a chart whose answer is in waits
+while another chart of the board still loads its own (at most 2.5 s from the refresh), so every
+glide starts in one animation frame and none runs while the main thread renders a later answer.
+A follow shows no stale hatch (#304) while it holds the drawn answer; stale data is hatched outside
+a follow (a new range, reduced motion) and after a refresh that ends with no fresh data.
 
 *v1 (the refresh follow for stats, fixed ranges and areas, 2026-11-29):* a stat tile follows too:
 its sparkline glides with the window as a line does, its number counts (or tweens) from the value
@@ -304,6 +308,16 @@ crossfade (150 ms, ADR-0039) under it, as a camera change and a uniform only; th
 changes nothing. A line's area runs on to the first sample past each edge of the plot with the
 line, so it never ends short during a glide. The interaction rule holds for all of them (a stat
 waits while the pointer rests on its tile); under reduced motion each is an instant cut.
+
+*v1 (a glide frame is a draw, 2026-11-30):* every frame of a refresh follow's motion (the glide,
+the value ease, a stat's count) is the chart's draw and nothing else on the main thread: the frame
+holds its summary while the motion runs and reports each frame's window and value axis with its
+`drawn` event; the landed summary goes out once at the end, so no React render or layout runs per
+frame. Canvas 2D draws such a frame straight onto the visible canvas (no blit of its layer cache);
+a chart out of the viewport draws only the landed frame. A refresh glide of a line of 10 series
+of about 1 000 points paints at least 80 % of the display's frames over its span, and no
+main-thread task in it spends more than 8 ms outside its compositor commit
+([ADR-0054](../adr/0054-refresh-glide-frames-hold-the-summary.md), `bench:refresh-glide`).
 
 Theme and density are token sets (dark default; light from M-UI5; wall high-contrast from M-UI6;
 Comfortable and Compact density, Wall ×1.6 from M-UI6), switched by the `Prefs` message. The
@@ -922,3 +936,5 @@ basemap (bundled GeoJSON outlines via M7) before full vector tiles.
 | 1.23-rc | 2026-11-28 | The range morph (after #304): T02-007 v1 note (the 450 ms range camera transition on `easing-smooth`, the 350 ms reveal sweep, then the crossfade; reduced motion cuts) |
 | 1.24-rc | 2026-11-29 | The refresh follow: T02-007 v1 note (a refresh holds until its data is in, then a 350 ms `easing-out` camera glide with the value range eased, no sweep and no shimmer; held while the user interacts; reduced motion cuts) |
 | 1.25-rc | 2026-11-29 | The refresh follow, after 1.24-rc: T02-007 v1 note (a stat counts in tabular figures and glides its sparkline, its threshold colour crossfades; a fixed range's refresh eases the value range and crossfades the changed points; the line area runs to the plot's edges) |
+| 1.26-rc | 2026-11-29 | The refresh follow on a board (ADR-0048): T02-007 v1 note (the hold is 3 s; a board's charts glide together after its slowest answer, at most 2.5 s; no stale hatch during a follow) |
+| 1.27-rc | 2026-11-30 | A glide frame is a draw (ADR-0054): T02-007 v1 note (a follow's motion holds the summary and reports each frame in `drawn`; Canvas 2D draws it with no layer blit; off screen only the landed frame; `bench:refresh-glide`) |

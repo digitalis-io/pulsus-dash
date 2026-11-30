@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.33-rc · 2026-11-29 |
+| **Version** | 1.35-rc · 2026-11-30 |
 | **Milestone** | M-UI1 (sanitiser, links) → M-UI3 (geomap 2D core) → M-UI5 (widgets) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0024](../adr/0024-markdown-runtime-dependencies.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0027](../adr/0027-geomap-frame-seam.md) |
 | **Source draft** | plans/153, plans/181, plans/184 (not tracked) |
@@ -1371,15 +1371,17 @@ gate whatever its number).
 | legend-name version | `vis.legendFormat` ([T22](T22-value-categorical-and-table-panels.md) T22-018, §6.3) | #204, landed | v10 |
 | legend-list version | `vis.legend` mode `list`, `placement`, `value` ([T22](T22-value-categorical-and-table-panels.md) T22-019, §6.4) | #295, landed | v11 |
 | log-display version | a Logs panel's `vis.options` `wrap`, `order`, `rowLabels`, `level` (§4.9; rules `board.options.<key>.invalid`, `rowLabels` reported at the list) | #298, landed | v12 |
-| log-view version | a Logs panel's `vis.options` `minimap`, `prettify` ([T26](T26-log-panel.md) §5.3) | #370 | the next free (v14 or later) |
-| log-dedupe version | a Logs panel's `vis.options` `dedupe` ([T26](T26-log-panel.md) §5.3; rule `board.options.dedupe.invalid`) | #372 | the next free (v14 or later) |
-| log-patterns version | a Logs panel's `vis.options` `mode`, `patternBaseline` ([T26](T26-log-panel.md) §5.3; rules `board.options.<key>.invalid`) | #376 | the next free (v14 or later) |
+| log-view version | a Logs panel's `vis.options` `minimap`, `prettify` ([T26](T26-log-panel.md) §5.3) | #370, landed | v16 |
+| log-dedupe version | a Logs panel's `vis.options` `dedupe` ([T26](T26-log-panel.md) §5.3; rule `board.options.dedupe.invalid`) | #372, landed | v17 |
+| log-patterns version | a Logs panel's `vis.options` `mode`, `patternBaseline` ([T26](T26-log-panel.md) §5.3; rules `board.options.<key>.invalid`) | #376 | the next free (v21 or later) |
 | refresh-zone version | the board's `refresh` (an interval or `off`) and `timeZone` (`browser` or a zone of the build, checked as clock zones; [02](../product/02-information-architecture.md) IA-020) | #294, landed | v13 |
 | stat-instant version | a stat's `vis.options.queryType` (`range`, `instant`; [T22](T22-value-categorical-and-table-panels.md) T22-020, §6.5) | #292, landed | v14 |
-| table version | the kinds `table` and `bargauge` and their `vis.options` ([T22](T22-value-categorical-and-table-panels.md) §4.7.8) | #155 (B2, B3) | the next free (v16 or later) |
-| gauge version | the kinds `gauge` and `bullet` and their `vis.options` (`target`, `bands`; [T22](T22-value-categorical-and-table-panels.md) §4.8.2) | #165 (D1) | the next free (v17 or later) |
-| grouped-bars version | a bar chart's `vis.options` `groupBy` and `groupMode` ([T22](T22-value-categorical-and-table-panels.md) §4.9.2) | #167 (E1) | the next free (v18 or later) |
-| status-history version | the kind `statusHistory` and its `vis.options` (`worstIs`, `rowSort`; [T21](T21-time-and-distribution-panels.md) §4.7.2), after the state timeline's (#170) | #166 (G1) | the next free (v19 or later) |
+| state-timeline version | the kind `stateTimeline` and its `vis.options` `mappings`, `showValues`, `rowHeight`, `perPage` ([T21](T21-time-and-distribution-panels.md) §5) | #170, landed | v18 |
+| table version | the kinds `table` and `bargauge` and their `vis.options` ([T22](T22-value-categorical-and-table-panels.md) §4.7.8) | #155 (B2 #414, coded; the bar gauge drawn by B3 #415) | v19 |
+| style version | a line's `vis.options` `fillOpacity`, `gradientMode`, `stack`, `stackGroup` ([T27](T27-time-series-style-axes-and-overlays.md) §6) | #405 (I-1) | v20 |
+| gauge version | the kinds `gauge` and `bullet` and their `vis.options` (`target`, `bands`; [T22](T22-value-categorical-and-table-panels.md) §4.8.2) | #165 (D1) | the next free (v21 or later) |
+| grouped-bars version | a bar chart's `vis.options` `groupBy` and `groupMode` ([T22](T22-value-categorical-and-table-panels.md) §4.9.2) | #167 (E1) | the next free (v21 or later) |
+| status-history version | the kind `statusHistory` and its `vis.options` (`worstIs`, `rowSort`; [T21](T21-time-and-distribution-panels.md) §4.7.2), after the state timeline's (#170) | #166 (G1) | the next free (v21 or later) |
 
 An older server refuses a head saved at a newer version (`ErrSchemaTooNew`).
 
@@ -2290,7 +2292,7 @@ coordinates; the EU area; 20 warm-up and 200 timed runs) reports `applyArea`'s p
 ## 8. Security, tenancy & RBAC
 
 - One renderer with no HTML string sink and no Trusted Types policy of its own (T24-004,
-  [T18-005](T18-security.md#t18-005--two-named-trusted-types-policies-no-default), T18-013); every
+  [T18-005](T18-security.md#t18-005--three-named-trusted-types-policies-no-default), T18-013); every
   URL is classified after interpolation (T24-005, T18-011).
 - Removals and import errors carry no content (T24-007, §5.4 step 5).
 - AI output loads no image or other auto-loading element (T24-018, T18 §4.10). Until the image proxy
@@ -3253,3 +3255,5 @@ None.
 | 1.31-rc | 2026-11-29 | #225: §4.9 and §11 point patterns with the NEW badge at [T26](T26-log-panel.md) part L3; §5.0 adds the log-patterns version |
 | 1.32-rc | 2026-11-29 | #228: §4.9 and §11 point the 10⁶-line fling at [T26](T26-log-panel.md) part L4 |
 | 1.33-rc | 2026-11-29 | #292: §5.0 the stat-instant version (`queryType`, [T22](T22-value-categorical-and-table-panels.md) §6.5) landed as v14 |
+| 1.34-rc | 2026-11-29 | #414: §5.0 the table version (the kinds `table` and `bargauge`, [T22](T22-value-categorical-and-table-panels.md) §4.7.8) coded as v19, after v16–v18 of #370, #372 and #170; §5.0 gains the state-timeline row (v18, #170), and the pending versions are the next free from v20 |
+| 1.35-rc | 2026-11-30 | #405: §5.0 gains the style version row (v20, a line's fill and stacking); the pending versions are the next free from v21 |

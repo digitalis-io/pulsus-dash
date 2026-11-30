@@ -111,3 +111,90 @@ for (const theme of ['dark', 'light', 'greyscale'] as const) {
       .toHaveScreenshot(`geomap-groups-panel-${theme}.png`);
   });
 }
+
+/**
+ * `golden:interim-gallery` and `golden:greyscale` for the state timeline (#170, T21 §10): the
+ * `state-timeline-states`, `-categories` and `-narrow` entries of `/dev/states` in both themes,
+ * and in greyscale, where every state and category stays distinct by glyph and pattern.
+ */
+const STATE_IDS = ['state-timeline-states', 'state-timeline-categories', 'state-timeline-narrow'];
+const STATES_URL = `/t/demo/dev/states?from=${encodeURIComponent('2026-11-19T12:00:00.000Z')}&to=${encodeURIComponent('2026-11-19T13:00:00.000Z')}&refresh=off`;
+
+async function statesReady(page: Page): Promise<void> {
+  await expect(
+    page.locator('[data-state-gallery] [data-chart-frame][data-frame-ready="true"]'),
+  ).toHaveCount(4);
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  await page.evaluate(
+    () =>
+      new Promise<void>((r) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            r();
+          });
+        });
+      }),
+  );
+}
+
+for (const theme of ['dark', 'light'] as const) {
+  test(`golden:interim-gallery states ${theme}`, async ({ page }) => {
+    await page.addInitScript((t) => {
+      localStorage.setItem('pulsus-dash.theme', t);
+    }, theme);
+    await open(page, STATES_URL);
+    await statesReady(page);
+    for (const id of STATE_IDS) {
+      await expect.soft(frame(page, id)).toHaveScreenshot(`gallery-${id}-${theme}.png`);
+    }
+  });
+}
+
+test('golden:greyscale states', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('pulsus-dash.theme', 'dark');
+  });
+  await open(page, STATES_URL);
+  await statesReady(page);
+  await page.evaluate(() => {
+    for (const c of document.querySelectorAll('canvas')) c.style.filter = 'grayscale(1)';
+  });
+  for (const id of STATE_IDS) {
+    await expect.soft(frame(page, id)).toHaveScreenshot(`gallery-${id}-greyscale.png`);
+  }
+});
+
+/**
+ * `golden:gallery` and `golden:interim-gallery` (#415; T22 §4.7.11, VIZ-101): the bar gauge pages
+ * `bargauge-lcd` (2 000 hosts in percent, watch 80 and failing 90, worst first) and
+ * `bargauge-gradient` (the threshold ramp, and a vertical gauge in series colours), each in dark,
+ * light and greyscale (dark with the canvas in greyscale: the states differ by glyph). The bar
+ * gauge has no engine marks yet (#69), so both gates draw on Canvas 2D (ADR-0047).
+ */
+const GAUGE_PAGES: Readonly<Record<string, readonly string[]>> = {
+  'bargauge-lcd': ['bargauge-lcd'],
+  'bargauge-gradient': ['bargauge-gradient', 'bargauge-gradient-vertical'],
+};
+
+for (const [page, ids] of Object.entries(GAUGE_PAGES)) {
+  for (const theme of ['dark', 'light', 'greyscale'] as const) {
+    test(`golden:gallery ${page} ${theme}`, async ({ page: p }) => {
+      await p.addInitScript((t) => {
+        localStorage.setItem('pulsus-dash.theme', t === 'light' ? 'light' : 'dark');
+      }, theme);
+      await open(p, `/t/demo/dev/bargauge?page=${page}`);
+      const frames = p.locator('[data-gauge-gallery] [data-chart-frame][data-frame-ready="true"]');
+      await expect(frames).toHaveCount(ids.length);
+      if (theme === 'greyscale') {
+        await p.evaluate(() => {
+          for (const c of document.querySelectorAll('canvas')) c.style.filter = 'grayscale(1)';
+        });
+      }
+      for (const id of ids) {
+        await expect
+          .soft(p.locator(`[data-gauge-gallery="${id}"] [data-chart-frame]`))
+          .toHaveScreenshot(`${id}-${theme}.png`);
+      }
+    });
+  }
+}

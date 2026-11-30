@@ -1,0 +1,102 @@
+{
+  "title": "Service health",
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "Targets up",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "up"
+      },
+      "vis": {
+        "kind": "stateTimeline",
+        "options": {
+          "mappings": [
+            {
+              "match": {
+                "kind": "value",
+                "value": 1
+              },
+              "text": "up",
+              "colour": {
+                "role": "state",
+                "state": "ok"
+              }
+            },
+            {
+              "match": {
+                "kind": "value",
+                "value": 0
+              },
+              "text": "down",
+              "colour": {
+                "role": "state",
+                "state": "failing"
+              }
+            },
+            {
+              "match": {
+                "kind": "range",
+                "from": 2,
+                "to": 10
+              },
+              "text": "degraded",
+              "colour": {
+                "role": "state",
+                "state": "degraded"
+              }
+            },
+            {
+              "match": {
+                "kind": "value",
+                "value": 20
+              },
+              "text": "maintenance",
+              "colour": {
+                "role": "series",
+                "index": 3
+              }
+            },
+            {
+              "match": {
+                "kind": "nan"
+              },
+              "text": "offline",
+              "colour": {
+                "role": "state",
+                "state": "unknown"
+              }
+            }
+          ],
+          "showValues": "always",
+          "rowHeight": 0.75,
+          "perPage": 10
+        }
+      }
+    },
+    {
+      "id": "p-2",
+      "title": "Defaults",
+      "grid": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "up{job=\"api\"}"
+      },
+      "vis": {
+        "kind": "stateTimeline"
+      }
+    }
+  ],
+  "sections": []
+}

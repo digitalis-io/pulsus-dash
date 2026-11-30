@@ -34,11 +34,13 @@ import type {
   FrameSelection,
   FrameSummary,
   HoverEvent,
+  StateHoverEvent,
   PlotRect,
   TimeWindow,
   ValueRange,
   VisSpec,
 } from '../api';
+import { drawBargauge, type GaugeInput } from './bargauge';
 import { drawBarchart, type BarPick } from './barchart';
 import { drawEdgeSegments } from './edgeSegments';
 import { drawAreas } from './area';
@@ -62,6 +64,8 @@ import {
   type Stats,
 } from './summary';
 import { drawEventLabels, drawEventLines, eventBandOf, layoutEventLabels } from './eventMark';
+import type { PatternTiles } from './patternTiles';
+import { drawStateOverlay, drawStateTimeline, type StatePick } from './stateTimeline';
 import { drawFocusRing, drawSelectionBand, matchedKeys } from './selection';
 import { drawSparkline, finiteInWindow } from './sparkline';
 import type { StatShown } from './statMotion';
@@ -125,11 +129,17 @@ export interface LayerInput {
    * bar's hover alpha; absent = landed, no hover.
    */
   readonly barMotion?: { readonly grow: number; readonly alpha: (key: string) => number } | null;
+  /** The state timeline's pattern tiles (T21-003); absent = no patterns. */
+  readonly tiles?: PatternTiles | null;
+  /** The board panel, for the state timeline's run ids (T21 §5); absent = ''. */
+  readonly panelId?: string;
   /**
    * A stat's refresh motion at this frame (`statMotion.ts`): the number and the sparkline's value
    * range to draw instead of the data's own; absent or null = the data's.
    */
   readonly stat?: StatShown | null;
+  /** A bar gauge's rows scroll (ADR-0047): the frame's offset and its scroll calls; absent = 0. */
+  readonly gauge?: GaugeInput | null;
 }
 
 /**
@@ -285,7 +295,8 @@ export type PickModel =
       readonly scale: BucketScale;
       readonly unit: Unit;
     }
-  | BarPick;
+  | BarPick
+  | StatePick;
 
 export interface LayerModel {
   readonly summary: FrameSummary;
@@ -1157,7 +1168,9 @@ export function measureValueBand(i: LayerInput): number {
         .width;
     case 'stat':
     case 'barchart':
+    case 'bargauge':
     case 'geomap':
+    case 'stateTimeline':
       return 0;
   }
 }
@@ -1180,8 +1193,14 @@ export function drawLayer(i: LayerInput): LayerModel {
       return data.kind === 'categories'
         ? drawBarchart(i, spec, data.categories, data.coverage)
         : drawBarchart(i, spec, [], EMPTY_COVERAGE);
+    case 'bargauge':
+      return data.kind === 'categories'
+        ? drawBargauge(i, spec, data.categories, data.coverage)
+        : drawBargauge(i, spec, [], EMPTY_COVERAGE);
     case 'geomap':
       return drawGeomap(i);
+    case 'stateTimeline':
+      return drawStateTimeline(i, spec, i.tiles ?? null, i.panelId ?? '');
   }
 }
 
@@ -1209,6 +1228,10 @@ export function drawOverlay(
   brush: { x0: number; x: number } | null,
 ): void {
   const { plot } = model.summary;
+  if (model.pick?.kind === 'stateTimeline') {
+    drawStateOverlay(ctx, model.pick, colours, stateHover(hover), brush);
+    return;
+  }
   if (hover !== null) {
     ctx.fillStyle = colours.crosshair;
     ctx.fillRect(Math.round(hover.xCss), plot.y, 1, plot.height);
@@ -1229,4 +1252,9 @@ export function drawOverlay(
     ctx.fillStyle = colours.brush;
     ctx.fillRect(Math.min(brush.x0, brush.x), plot.y, Math.abs(brush.x - brush.x0), plot.height);
   }
+}
+
+/** `h` when it is a state timeline's hover (it carries a `segment` item), else null. */
+function stateHover(h: HoverEvent | null): StateHoverEvent | null {
+  return h !== null && 'item' in h && h.item.kind === 'segment' ? (h as StateHoverEvent) : null;
 }
