@@ -77,6 +77,22 @@ fn tok(x: f32) -> f64 {
     x.to_string().parse().unwrap_or(f64::from(x))
 }
 
+/// The chart's one axis moved to the right (every series on the right axis, T27-006): the same
+/// domain and ticks (manual range, thresholds and fit included); the plot gives up the label band
+/// on the right instead of the left (the left axis is built with no band).
+pub fn axis_to_right(axis: &mut ValueAxis) -> ValueAxis {
+    let texts: Vec<String> = axis.labels.iter().map(|l| l.text.clone()).collect();
+    let band = label_width(&texts);
+    let take = band + tok(dash_tokens::size::CHART_TICK) + tok(dash_tokens::space::S_1);
+    axis.plot.width = (axis.plot.width - take).max(0.0);
+    let mut ra = axis.clone();
+    ra.band_w = band;
+    for l in &mut ra.labels {
+        l.fits = true;
+    }
+    ra
+}
+
 /// The right axis (T27-006, §4.6): ticks over its series' [min(0, lo), hi] on the left axis's plot
 /// height; the plot gives up the right axis's label band.
 pub fn right_axis(
@@ -201,6 +217,7 @@ pub fn push_lines_3d(list: &mut DrawList, l: &Lines3d, line_of: &impl LineOf) {
         if ribbon || crossfade {
             let as_ribbon = LineDepth {
                 fade_from: u32::MAX,
+                fade_right: (0, 0),
                 ribbon: true,
                 alpha: if crossfade { 1.0 - k } else { 1.0 },
                 angular: false,
@@ -220,6 +237,7 @@ pub fn push_lines_3d(list: &mut DrawList, l: &Lines3d, line_of: &impl LineOf) {
         if !ribbon {
             let plain = LineDepth {
                 fade_from: u32::MAX,
+                fade_right: (0, 0),
                 ribbon: false,
                 alpha: k,
                 angular: false,
@@ -250,6 +268,7 @@ pub fn push_lines_3d(list: &mut DrawList, l: &Lines3d, line_of: &impl LineOf) {
                 Some(vec![lane]),
                 LineDepth {
                     fade_from: 0,
+                    fade_right: (0, 0),
                     ribbon: false,
                     alpha: k,
                     angular: true,
@@ -262,6 +281,7 @@ pub fn push_lines_3d(list: &mut DrawList, l: &Lines3d, line_of: &impl LineOf) {
     }
     let depth = LineDepth {
         fade_from: l.plan.fade_from,
+        fade_right: l.plan.fade_right,
         ribbon: false,
         alpha: 1.0,
         angular: false,

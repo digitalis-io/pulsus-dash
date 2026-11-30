@@ -38,6 +38,9 @@ struct View {
   // The front's move (dash-scene `lane_position`): x the series in front before, y the one in
   // front now, z the progress (1: none runs).
   front_move: vec4<f32>,
+  // The lanes the 2D view draws on the right axis (dash-scene `lane_visible_2d`): x the first
+  // natural lane, y how many.
+  fade_right: vec4<u32>,
 };
 
 /// Where `lane` is drawn while the front moves (dash-scene `depth::lane_position`).
@@ -89,11 +92,26 @@ fn depth_of(x: f32, y: f32, z: f32) -> vec3<f32> {
   return vec3<f32>(clamp(ndc, 0.0, 1.0), select(0.0, 1.0, clip.w > 1e-6), clamp(cue, 0.0, 1.0));
 }
 
-/// The item's alpha: its own, the second-half fade of the lanes from `fade_from` on, and for an
-/// angular item (the comparison layers) the view's departure from the front pose.
+/// The natural lane (the plan's order) of `lane` with the series of natural lane `front` in front
+/// (dash-scene `depth::natural_lane`).
+fn natural_lane(lane: u32, front: u32) -> u32 {
+  if (lane == 0u) {
+    return front;
+  }
+  if (lane <= front) {
+    return lane - 1u;
+  }
+  return lane;
+}
+
+/// The item's alpha: its own, the second-half fade of the lanes the 2D view does not draw
+/// (dash-scene `lane_visible_2d`), and for an angular item (the comparison layers) the view's
+/// departure from the front pose.
 fn item_alpha(lane: u32) -> f32 {
   var a = view.depth3d.y;
-  if (lane >= view.depth3u.x) {
+  let n = natural_lane(lane, u32(view.front_move.y));
+  let in_2d = n < view.depth3u.x || (n >= view.fade_right.x && n - view.fade_right.x < view.fade_right.y);
+  if (!in_2d) {
     a = a * view.depth3d.x;
   }
   if (view.depth3u.w == 1u) {

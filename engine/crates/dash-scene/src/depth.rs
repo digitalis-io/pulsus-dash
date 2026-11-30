@@ -16,8 +16,11 @@ pub struct DepthPlan {
     pub spacing: f64,
     /// The world box's depth.
     pub depth: f64,
-    /// Lanes at or above this index fade in over p ∈ [0.5, 1] (the 2D cap, §4.5a).
+    /// The lanes the 2D view draws (`LineDepth::fade_from`, `fade_right`): natural lanes below
+    /// `fade_from`, and the right axis's `fade_right.1` from `fade_right.0`; the others fade in
+    /// over p ∈ [0.5, 1] (§4.5a).
     pub fade_from: u32,
+    pub fade_right: (u32, u32),
 }
 
 /// The fade over p ∈ [0.5, 1]: 0 up to ½, a smoothstep to 1 (WGSL `fade_in` is the same).
@@ -71,6 +74,7 @@ pub fn plan_lanes(shown: u32, cap_2d: u32, gap_after: Option<u32>) -> DepthPlan 
         },
         depth,
         fade_from: if shown > cap_2d { cap_2d } else { u32::MAX },
+        fade_right: (0, 0),
     }
 }
 
@@ -91,18 +95,27 @@ pub fn front_order(i: u32, front: u32) -> u32 {
 /// natural lane `from` to `to`, `k` ∈ [0, 1] of the way: its series' lane in the old order at
 /// k = 0, `lane` at k = 1. Lanes past both fronts never move. The line shaders' `lane_pos`.
 pub fn lane_position(lane: u32, from: u32, to: u32, k: f64) -> f64 {
-    let i = if lane == 0 {
-        to
-    } else if lane <= to {
-        lane - 1
-    } else {
-        lane
-    };
+    let i = natural_lane(lane, to);
     let old = f64::from(front_order(i, from));
     old + (f64::from(lane) - old) * k.clamp(0.0, 1.0)
 }
 
-/// Whether `lane` of a Line item is drawn at the morph's start (stub until per-axis fades land).
+/// The natural lane (the plan's order) of `lane` when the series of natural lane `front` is in
+/// front: the inverse of [`front_order`].
+pub fn natural_lane(lane: u32, front: u32) -> u32 {
+    if lane == 0 {
+        front
+    } else if lane <= front {
+        lane - 1
+    } else {
+        lane
+    }
+}
+
+/// Whether `lane` of a Line item is drawn from the morph's start, as in the 2D view (the line
+/// shader's `item_alpha`): its natural lane below `fade_from` or in the right axis's range.
 pub fn lane_visible_2d(lane: u32, depth: &dash_marks::LineDepth) -> bool {
-    lane < depth.fade_from
+    let n = natural_lane(lane, depth.front_move.1);
+    let (r0, rn) = depth.fade_right;
+    n < depth.fade_from || (n >= r0 && n < r0.saturating_add(rn))
 }

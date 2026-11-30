@@ -253,3 +253,58 @@ fn the_moved_front_lane_occludes_the_others_and_moves_over_the_animation() {
         );
     }
 }
+
+/// Whether any pixel of `img` is series `s`'s colour (0 red, 1 green, 2 blue, 3 white).
+fn shows(img: &[u8], s: usize) -> bool {
+    img.as_chunks::<4>().0.iter().any(|p| {
+        let [r, g, b] = [p[0], p[1], p[2]].map(i32::from);
+        match s {
+            0 => r > 60 && g < 8 && b < 8,
+            1 => g > 60 && r < 8 && b < 8,
+            2 => b > 60 && r < 8 && g < 8,
+            _ => r > 60 && (r - g).abs() <= 2 && (r - b).abs() <= 2,
+        }
+    })
+}
+
+#[test]
+fn the_morph_fade_follows_the_2d_series_not_the_lane_order() {
+    // r4 finding 2: in the morph's first half the series the 2D view does not draw are hidden,
+    // whatever lane the front reorder or an axis split gives them.
+    for tier in [Tier::T1, Tier::T2] {
+        // Series 3 (beyond a cap of 3) moved to the front, lane 0: hidden; the others drawn.
+        let mut l = list(Some(orbit(-30.0)), DepthMode::Test, true);
+        l.view.p = 0.25;
+        for i in &mut l.items {
+            if let MarkItem::Line { lanes, depth, .. } = i {
+                *lanes = Some(vec![1, 2, 3, 0]);
+                depth.front_move = (3, 3, 1.0);
+                depth.fade_from = 3;
+            }
+        }
+        let img = draw(tier, &l);
+        assert!(
+            !shows(&img, 3),
+            "{tier:?}: the front series beyond the cap is hidden"
+        );
+        for s in 0..3 {
+            assert!(shows(&img, s), "{tier:?}: series {s} (in 2D) drawn");
+        }
+        // Two axes: natural lanes 0 (left, in 2D), 1 (left, beyond), 3 (right, in 2D) and 4
+        // (right, beyond), the gap at 2.
+        let mut l = list(Some(orbit(-30.0)), DepthMode::Test, true);
+        l.view.p = 0.25;
+        for i in &mut l.items {
+            if let MarkItem::Line { lanes, depth, .. } = i {
+                *lanes = Some(vec![0, 1, 3, 4]);
+                depth.front_move = (0, 0, 1.0);
+                depth.fade_from = 1;
+                depth.fade_right = (3, 1);
+            }
+        }
+        let img = draw(tier, &l);
+        for (s, drawn) in [(0, true), (1, false), (2, true), (3, false)] {
+            assert_eq!(shows(&img, s), drawn, "{tier:?}: series {s}");
+        }
+    }
+}

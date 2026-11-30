@@ -95,8 +95,8 @@ fn viewport(spec: VisSpec, n: u64, keys: &[u64], three_d: bool) -> Viewport {
     }
 }
 
-/// The keys drawn at the morph's start (3D: the lanes the fade keeps), and each Line item's value
-/// encoding (its axis domain over the plot).
+/// The keys drawn at the morph's start (3D: the lanes the fade keeps), and the value axes as drawn:
+/// every numeric label's text and place (both axes; equal labels at equal places are equal scales).
 fn picture(v: &Viewport) -> (BTreeSet<u64>, Vec<String>) {
     let b = build_frame(v);
     let mut keys = BTreeSet::new();
@@ -111,7 +111,7 @@ fn picture(v: &Viewport) -> (BTreeSet<u64>, Vec<String>) {
             ..
         } = i
         {
-            encodings.push(format!("{encoding:?}"));
+            let _ = encoding;
             for s in series.clone() {
                 let lane = lanes
                     .as_ref()
@@ -124,6 +124,19 @@ fn picture(v: &Viewport) -> (BTreeSet<u64>, Vec<String>) {
             }
         }
     }
+    for i in &b.list.items {
+        if let MarkItem::Text { runs, .. } = i {
+            for r in runs {
+                if r.text
+                    .chars()
+                    .all(|c| c.is_ascii_digit() || c == '.' || c == ' ' || c == 'k')
+                {
+                    encodings.push(format!("{} @ {:?}", r.text, r.at));
+                }
+            }
+        }
+    }
+    encodings.sort();
     (keys, encodings)
 }
 
@@ -163,6 +176,23 @@ fn interleaved_axes_keep_the_2d_endpoint() {
         &[600],
         "interleaved, a left series beyond the cap in front",
     );
+    // An axis the 2D view does not draw (its series all beyond the cap) is not added in 3D.
+    let late: Vec<u64> = (600..700).collect();
+    assert_endpoint(
+        || spec(&late),
+        1_000,
+        &[650],
+        "right series only beyond the cap",
+    );
+    let early_left: Vec<u64> = (0..1_000).filter(|s| *s < 500 || *s >= 800).collect();
+    assert_endpoint(
+        || spec(&early_left),
+        1_000,
+        &[600],
+        "left series only beyond the cap",
+    );
+    let all: Vec<u64> = (0..2_000).collect();
+    assert_endpoint(|| spec(&all), 2_000, &[700], "right only, capped");
     let few: Vec<u64> = (0..30).filter(|s| s % 3 == 1).collect();
     assert_endpoint(|| spec(&few), 30, &[7], "interleaved, uncapped");
 }
@@ -204,10 +234,17 @@ fn right_only_charts_draw_against_the_right_axis_in_2d_and_3d() {
         // And the series are drawn on the scale those labels show: the right axis's.
         let (_, enc) = picture(&v);
         let plain = picture(&viewport(spec(&[]), 4, &[], three_d)).1;
-        assert_eq!(enc.len(), 1, "one item");
+        // The same ticks as a one-axis chart, placed on the right instead of the left.
+        let texts = |e: &[String]| -> Vec<String> {
+            e.iter()
+                .map(|x| x.split(" @ ").next().unwrap_or("").to_owned())
+                .collect()
+        };
+        assert!(!enc.is_empty(), "3D = {three_d}: labels");
         assert_eq!(
-            enc, plain,
-            "3D = {three_d}: the same values on the same scale as one axis"
+            texts(&enc),
+            texts(&plain),
+            "3D = {three_d}: the same scale as one axis"
         );
     }
 }

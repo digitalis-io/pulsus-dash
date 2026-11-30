@@ -194,19 +194,45 @@ pub fn build_frame(v: &Viewport) -> Built {
     } else {
         cap_2d
     };
-    let shown = total.min(cap);
+    let mut shown = total.min(cap);
     // T27-006 (§4.6): with a right axis, the series whose style names it are drawn on it.
-    let right_of = |s: usize| {
-        spec.right_axis()
-            && spec
-                .series_style
-                .get(&format!("{:016x}", chunk.series[s].key_hash))
-                .and_then(|st| st.axis)
-                == Some(crate::spec::AxisPlacement::Right)
+    let groups = |c: &Chunk, n: usize| -> (Vec<usize>, Vec<usize>) {
+        (0..n).partition(|s| {
+            !(spec.right_axis()
+                && spec
+                    .series_style
+                    .get(&format!("{:016x}", c.series[*s].key_hash))
+                    .and_then(|st| st.axis)
+                    == Some(crate::spec::AxisPlacement::Right))
+        })
     };
-    let right_idx: Vec<usize> = (0..shown).filter(|s| right_of(*s)).collect();
-    let left_idx: Vec<usize> = (0..shown).filter(|s| !right_of(*s)).collect();
+    let (mut left_idx, mut right_idx) = groups(chunk, shown);
+    // The 2D view's series (the first `cap_2d` in data order), per axis: a prefix of each group.
+    // Axes are scaled to them, and the others fade in with the morph, so the morph's 2D endpoint
+    // is the 2D picture (T27-011) whatever the lanes' order.
+    let left_2d = left_idx.iter().filter(|s| **s < cap_2d).count();
+    let right_2d = right_idx.iter().filter(|s| **s < cap_2d).count();
+    // An axis the 2D view does not draw (all its series beyond the cap) is not added in 3D: its
+    // series are left out, as those beyond `MAX_SERIES_3D` are. The kept group's first `cap_2d`
+    // are the 2D view's series, so membership holds in the kept chunk.
+    let kept_chunk;
+    let mut chunk = chunk;
+    let drop = if left_2d == 0 && !left_idx.is_empty() {
+        Some(std::mem::take(&mut right_idx))
+    } else if right_2d == 0 && !right_idx.is_empty() {
+        Some(std::mem::take(&mut left_idx))
+    } else {
+        None
+    };
+    if let Some(kept) = drop {
+        kept_chunk = Arc::new(forms::subset(chunk, &kept, 3));
+        chunk = &kept_chunk;
+        shown = kept.len();
+        (left_idx, right_idx) = groups(chunk, shown);
+    }
     let split = !right_idx.is_empty() && !left_idx.is_empty();
+    // Every shown series on the right axis: one axis, on the right (its scale and labels).
+    let right_only = !right_idx.is_empty() && left_idx.is_empty();
     let (left_chunk, right_chunk) = if split {
         (
             Arc::new(forms::subset(chunk, &left_idx, 1)),
@@ -216,7 +242,8 @@ pub fn build_frame(v: &Viewport) -> Built {
         (chunk.clone(), None)
     };
     let left_shown = if split { left_idx.len() } else { shown };
-    let (min, max, last) = line_stats(&left_chunk, left_shown, v.fit);
+    let left_scaled = if split { left_2d } else { shown.min(cap_2d) };
+    let (min, max, last) = line_stats(&left_chunk, left_scaled, v.fit);
     let manual = match cam.y {
         YRange::Manual(r) => Some(r),
         YRange::Auto => None,
@@ -232,14 +259,29 @@ pub fn build_frame(v: &Viewport) -> Built {
         hi,
         manual,
         &spec.unit,
-        v.band,
+        // Right only: no left label band.
+        if right_only {
+            dash_axes::Band::Fixed(0.0)
+        } else {
+            v.band
+        },
         event_band(VisKind::Line, v.events.len()),
     );
-    // The right axis (§4.6): its own ticks over its series; the plot gives up its band.
-    let right_axis = right_chunk.as_ref().map(|rc| {
-        let (rmin, rmax, _) = line_stats(rc, rc.series.len(), v.fit);
-        forms::right_axis(&mut axis, rmin, rmax, &spec.unit, v.css.h)
-    });
+    // The right axis (§4.6): its own ticks over its series (those the 2D view draws); the plot
+    // gives up its band. Right only, it is the chart's one axis: the series, guides and picks use it.
+    let right_axis = match right_chunk.as_ref() {
+        Some(rc) => {
+            let (rmin, rmax, _) = line_stats(rc, right_2d, v.fit);
+            Some(forms::right_axis(
+                &mut axis, rmin, rmax, &spec.unit, v.css.h,
+            ))
+        }
+        None if right_only => Some(forms::axis_to_right(&mut axis)),
+        None => None,
+    };
+    if right_only && let Some(ra) = right_axis.as_ref() {
+        axis = ra.clone();
+    }
     let plot = axis.plot;
     if !(plot.width > 0.0 && plot.height > 0.0) {
         return none(list);
@@ -255,6 +297,11 @@ pub fn build_frame(v: &Viewport) -> Built {
     if single {
         plan.lanes = vec![0];
         plan.fade_from = u32::MAX;
+    } else if split {
+        // Natural lanes: the left series, a gap, the right ones.
+        let fades = left_2d < left_idx.len() || right_2d < right_idx.len();
+        plan.fade_from = if fades { left_2d as u32 } else { u32::MAX };
+        plan.fade_right = (left_idx.len() as u32 + 1, right_2d as u32);
     }
     // The waterfall's front (#69 Part 1): the selected series, on either axis, else the first; as
     // its natural lane (the plan's order: the left series, then the right ones behind the gap).
@@ -277,8 +324,9 @@ pub fn build_frame(v: &Viewport) -> Built {
     // series keeps its axis. Done before anything reads the lanes (the right wall's labels).
     let reorder = three_d && !single && plan.lanes.len() > 1;
     let front_move = match v.view.front_move {
-        Some((from, k)) if reorder && k < 1.0 => (from, front_natural, k as f32),
-        _ => (0, 0, 1.0),
+        _ if !reorder => (0, 0, 1.0),
+        Some((from, k)) if k < 1.0 => (from, front_natural, k as f32),
+        _ => (front_natural, front_natural, 1.0),
     };
     if reorder {
         for l in plan.lanes.iter_mut() {
@@ -300,7 +348,9 @@ pub fn build_frame(v: &Viewport) -> Built {
         (min, max, last)
     };
     let mut layer = LayerText::default();
-    text_layer::value_labels(&axis, &spec.unit, v.band, v.theme, &mut layer);
+    if !right_only {
+        text_layer::value_labels(&axis, &spec.unit, v.band, v.theme, &mut layer);
+    }
     text_layer::time_labels(&plot, window, &v.view.zone, v.theme, &mut layer);
     let display = spec.threshold_display;
     use crate::spec::ThresholdDisplay as D;
@@ -317,6 +367,13 @@ pub fn build_frame(v: &Viewport) -> Built {
             .get(left_idx.len())
             .copied()
             .map_or(0.0, lane_now);
+        text_layer::right_labels(ra, c, lane, &mut layer);
+    } else if right_only && let Some(ra) = right_axis.as_ref() {
+        // Right only: the one axis's labels on the right, in the first series' colour.
+        let s0 = &chunk.series[0];
+        let c = series_palette(v.theme)
+            [usize::from(dash_colour::series_colour_index(s0.key_hash, &s0.labels)) % 8];
+        let lane = plan.lanes.first().copied().map_or(0.0, lane_now);
         text_layer::right_labels(ra, c, lane, &mut layer);
     }
     let summary = FrameSummary {

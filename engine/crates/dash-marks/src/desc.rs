@@ -79,8 +79,12 @@ impl Default for View3d {
 /// A Line item's 3D form (#69 Part 1, §3.3, §4.5).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LineDepth {
-    /// Lanes at or above this fade in over p ∈ [0.5, 1] (u32::MAX: none).
+    /// The lanes the 2D view draws (the first `max_series` in data order), by natural lane (the
+    /// plan's order: the left axis's series, a gap, the right axis's): natural lanes below
+    /// `fade_from`, and from `fade_right.0` for `fade_right.1` lanes, are drawn from the morph's
+    /// start; the others fade in over p ∈ [0.5, 1] (`fade_from` u32::MAX: none fade).
     pub fade_from: u32,
+    pub fade_right: (u32, u32),
     /// The value-extruded ribbon one lane deep (a single series while its comparisons load).
     pub ribbon: bool,
     /// The item's alpha (the ribbon → lanes crossfade).
@@ -100,6 +104,7 @@ impl Default for LineDepth {
     fn default() -> Self {
         Self {
             fade_from: u32::MAX,
+            fade_right: (0, 0),
             ribbon: false,
             alpha: 1.0,
             angular: false,

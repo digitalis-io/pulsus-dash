@@ -156,6 +156,8 @@ struct ViewU {
     front_bg: [f32; 4],
     /// #69 Part 1: the front's move (from, to, progress, 0).
     front_move: [f32; 4],
+    /// #69 Part 1: the right axis's lanes drawn in 2D (first natural lane, count, 0, 0).
+    fade_right: [u32; 4],
 }
 
 /// A buffer that grows on demand and is never shrunk (L3).
@@ -696,6 +698,7 @@ impl Renderer {
             front: [-1.0, 1.0, 1.0, 0.0],
             front_bg: f.list.clear.to_f32(),
             front_move: [0.0, 0.0, 1.0, 0.0],
+            fade_right: [0; 4],
         };
         let v = if f.depth.is_some() {
             let d = &f.list.view;
@@ -722,6 +725,7 @@ impl Renderer {
                     let (a, b, k) = f.line3d.front_move;
                     [a as f32, b as f32, k, 0.0]
                 },
+                fade_right: [f.line3d.fade_right.0, f.line3d.fade_right.1, 0, 0],
                 front: if f.line3d.front_lane == u32::MAX {
                     [-1.0, 1.0, 1.0, 0.0]
                 } else {
