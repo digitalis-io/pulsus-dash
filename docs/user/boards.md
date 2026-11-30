@@ -372,8 +372,9 @@ replaced by that series' value of the label.
 | `{instance}` or `{{}}` | written as it is |
 
 - The name is used everywhere the panel names a series: the legend table and compact legend, the
-  tooltip, the crosshair's spoken text, the Inspector, and a bar chart's or map's names, bar list,
-  table view and CSV.
+  tooltip, the crosshair's spoken text, the Inspector, a bar chart's or map's names, bar list,
+  table view and CSV, and a state timeline's row names and its table view. A series with a legend
+  name of its own query (a multi-query panel) keeps that name.
 - Only the name changes. Two series that read the same name are still two rows that sort, isolate
   and select apart; a bar chart adds the label that tells them apart (`n1 select · job="a"`).
 - Under the field, the editor lists the labels of the preview's result ("Labels: instance, job").
