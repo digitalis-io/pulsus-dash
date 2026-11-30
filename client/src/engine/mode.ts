@@ -9,7 +9,7 @@ import type { StReason } from './select';
 export type EngineMode =
   | { readonly mode: 'mt' }
   | { readonly mode: 'st'; readonly reason: StReason }
-  | { readonly mode: 'canvas2d' };
+  | { readonly mode: 'canvas2d'; readonly reason?: 'failed' };
 
 let mode: EngineMode | null = null;
 const modeListeners = new Set<(m: EngineMode | null) => void>();

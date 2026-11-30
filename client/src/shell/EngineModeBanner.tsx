@@ -15,7 +15,12 @@ const KEY = {
   fallback: 'engine.st.fallback',
 } as const;
 
-export function EngineModeBanner({ mode }: { readonly mode: EngineMode | null }) {
+export function EngineModeBanner({
+  mode,
+}: {
+  readonly mode: EngineMode | null;
+  readonly onRetry?: () => void;
+}) {
   if (mode?.mode !== 'st') return null;
   return (
     <p className={cx(styles['banner'])} role="status" data-engine-mode-banner={mode.reason}>

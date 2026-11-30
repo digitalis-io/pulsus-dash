@@ -74,3 +74,29 @@ export function clearSessionFailed(): void {
     // Nothing to clear.
   }
 }
+
+/** Stub (tests first). */
+export type BootPolicy =
+  | { readonly kind: 'boot' }
+  | { readonly kind: 'retry'; readonly failures: number; readonly reason: string }
+  | { readonly kind: 'off'; readonly failures: number; readonly reason: string };
+
+export function bootPolicy(): BootPolicy {
+  return sessionFailed() ? { kind: 'off', failures: 1, reason: 'earlier' } : { kind: 'boot' };
+}
+
+export function retryingReason(_p: BootPolicy): string {
+  return '';
+}
+
+export function beginRetry(): void {
+  // Stub.
+}
+
+export function retrySucceeded(): void {
+  // Stub.
+}
+
+export function asRetry<T>(_p: BootPolicy, load: () => Promise<T>): () => Promise<T> {
+  return load;
+}

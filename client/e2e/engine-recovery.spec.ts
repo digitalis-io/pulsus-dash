@@ -67,7 +67,9 @@ test.describe('e2e:engine-recovery', () => {
     });
   });
 
-  test('trap2: every engine frame falls back, also after a reload', async ({ page }, info) => {
+  test('trap2: every engine frame falls back; a reload retries and traps again, counted', async ({
+    page,
+  }, info) => {
     const tier = tierOf(info);
     await leg(info, async () => {
       const url = `${GALLERY_URL}${tier.query}&fault=trap2`;
@@ -79,10 +81,18 @@ test.describe('e2e:engine-recovery', () => {
       expect(await page.evaluate(() => sessionStorage.getItem('pulsus-dash.engine-failed'))).toBe(
         '1',
       );
+      // The reload retries the engine; it traps again, so the count goes up (three stop it).
       await page.reload();
       await waitReady(page, url);
+      await expect
+        .poll(() => page.evaluate(() => sessionStorage.getItem('pulsus-dash.engine-failed')), {
+          timeout: 30_000,
+        })
+        .toBe('2');
       await framesReady(page);
-      expect(Object.values(await engines(page)).every((e) => e === 'canvas2d')).toBe(true);
+      await expect
+        .poll(async () => Object.values(await engines(page)).every((e) => e === 'canvas2d'))
+        .toBe(true);
     });
   });
 });

@@ -117,6 +117,8 @@ export interface RoutingOptions {
   readonly kinds?: ReadonlySet<VisKind>;
   /** How long an engine-kind frame waits for the boot before drawing on Canvas 2D meanwhile. */
   readonly bootWaitMs?: number;
+  /** Stub. */
+  readonly retrying?: string;
 }
 
 /**

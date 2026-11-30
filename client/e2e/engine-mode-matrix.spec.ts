@@ -225,12 +225,18 @@ test.describe('e2e:mode-matrix default (release BFF)', () => {
     await stLeg(page, GALLERY_URL, 'waitAsync');
   });
 
-  test('M12 failed session: Canvas 2D, no engine request', async ({ page }, info) => {
+  test('M12 three failures this session: Canvas 2D, no engine request, the Retry GPU banner', async ({
+    page,
+  }, info) => {
     only(info, 'lavapipe');
     await page.addInitScript(() => {
-      sessionStorage.setItem('pulsus-dash.engine-failed', '1');
+      sessionStorage.setItem('pulsus-dash.engine-failed', '3');
     });
-    await canvasLeg(page, GALLERY_URL);
+    const req = engineRequests(page);
+    await legOf(page, GALLERY_URL);
+    expect(await engines(page)).toEqual(all('canvas2d'));
+    expect(req).toEqual([]);
+    await expect(banner(page)).toHaveAttribute('data-engine-mode-banner', 'failed');
   });
 });
 
