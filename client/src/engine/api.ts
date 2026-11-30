@@ -65,6 +65,8 @@ export interface View3dState {
   readonly view: '2d' | '3d';
   /** The morph's linear progress: 0 in 2D, 1 in 3D. */
   readonly p: number;
+  /** The 3D look (owner decision 2026-11-30): the oblique waterfall or the perspective floor. */
+  readonly style?: 'waterfall' | 'perspective';
 }
 
 /** A horizontal threshold on the value axis (T02-009: the default axis; ADR-0022). */
@@ -696,6 +698,8 @@ export interface ChartFrame {
    * motion cuts either way). A no-op where `view3d.available` is false.
    */
   setView(view: '2d' | '3d', motion: 'morph' | 'cut'): void;
+  /** The 3D look (owner decision 2026-11-30); absent or a no-op without 3D. */
+  setView3dStyle?(style: 'waterfall' | 'perspective'): void;
   on<E extends keyof FrameEvents>(e: E, cb: (ev: FrameEvents[E]) => void): () => void;
   dispose(): void;
 }

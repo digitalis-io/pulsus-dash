@@ -67,7 +67,8 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f3
   o.colour = view.colours[min(slot, 9u)];
   // #69 Part 1: the lanes past the 2D cap fade in; the item's alpha (the ribbon crossfade).
   if (kind != 3u) {
-    o.colour = vec4<f32>(lane_rgb(lane, o.colour.rgb), o.colour.a * item_alpha(lane));
+    let styled = lane_colour(lane, o.colour);
+    o.colour = vec4<f32>(styled.rgb, styled.a * item_alpha(lane));
   }
   o.depth = 0.0;
   o.cue = 0.0;
@@ -196,8 +197,45 @@ fn fs_depth(i: Out) -> @location(0) vec4<f32> {
   return i.colour;
 }
 
+/// A stroke fragment at least this covered is a core (the prepass's threshold).
+const CORE: f32 = 0.5;
+
+/// The depth-tested draw's cores (owner decision 2026-11-30): the guides, and each stroke
+/// fragment at least half covered, drawn as fully covered once per pixel (`line_core`): a
+/// translucent lane's overlapping segments never add up, and no partly covered core hides a
+/// fully covered one.
+@fragment
+fn fs_core(i: Out) -> @location(0) vec4<f32> {
+  if (!styled() || (i.kind != 3u && i.kind != 4u && coverage(i).x < CORE)) {
+    discard;
+  }
+  return shade(i, true);
+}
+
+/// The lanes are styled (the waterfall or the perspective look, on the way there or there): the
+/// core and fringe split applies; otherwise the fringe pass draws every fragment as before, so a
+/// front pose is the 2D picture.
+fn styled() -> bool {
+  return view.front.x >= 0.0 && (view.style.x > 0.0 || view.style.y > 0.0);
+}
+
+/// The depth-tested draw's anti-aliased fringes: the stroke fragments partly covered, where no
+/// core was drawn.
+@fragment
+fn fs_fringe(i: Out) -> @location(0) vec4<f32> {
+  if (styled() && (i.kind == 3u || i.kind == 4u || coverage(i).x >= CORE)) {
+    discard;
+  }
+  return shade(i, false);
+}
+
 @fragment
 fn fs(i: Out) -> @location(0) vec4<f32> {
+  return shade(i, false);
+}
+
+/// The fragment's colour; `core`: drawn at full coverage.
+fn shade(i: Out, core: bool) -> vec4<f32> {
   if (i.kind == 3u) {
     return i.colour;
   }
@@ -228,5 +266,5 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
     discard;
   }
   let rgb = mix(i.colour.rgb, vec3<f32>(1.0), 0.55 * glow * glow);
-  return vec4<f32>(lit(rgb, i.cue), i.colour.a * cov);
+  return vec4<f32>(lit(rgb, i.cue), i.colour.a * select(cov, 1.0, core));
 }

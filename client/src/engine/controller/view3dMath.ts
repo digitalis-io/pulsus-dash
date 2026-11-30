@@ -65,29 +65,35 @@ export function scale(p: Pose): number {
 }
 
 /**
- * How far the back of the box sits up and to the right of its front in the oblique pose, in plot
- * heights (`dash-scene` `OBLIQUE_RISE`): the cabinet look at 45°.
+ * How far the deepest lane sits up and to the right of the front lane in the oblique pose, as a
+ * share of the front lane's height and width (`dash-scene` `oblique_rise`; owner decision
+ * 2026-11-30): more for a deeper box (more lanes).
  */
-export const OBLIQUE_RISE = 0.35;
+export function obliqueRise(depth: number): number {
+  return Math.min(0.6, Math.max(0.2, 0.15 + 0.12 * depth));
+}
 
-/** The oblique shear: world (x, y) per unit of depth (`dash-scene` `oblique_shear`). */
+/**
+ * The oblique shear per unit of depth, in plot widths (x) and plot heights (y) (`dash-scene`
+ * `oblique_shear`): world x moves `shear[0] · a` per unit of depth.
+ */
 export function obliqueShear(depth: number): readonly [number, number] {
-  const k = OBLIQUE_RISE / Math.max(depth, 1e-6);
+  const k = obliqueRise(depth) / Math.max(depth, 1e-6);
   return [k, k];
 }
 
 /** `world` sheared by the pose's oblique shear (unchanged for the other projections). */
-function sheared(p: Pose, w: V3): V3 {
+function sheared(p: Pose, a: number, w: V3): V3 {
   if (p.projection.kind !== 'oblique') return w;
   const [sx, sy] = obliqueShear(p.depth);
-  return [w[0] + sx * w[2], w[1] + sy * w[2], w[2]];
+  return [w[0] + sx * a * w[2], w[1] + sy * w[2], w[2]];
 }
 
 /** The inverse of `sheared` for a point (`point`) or a direction. */
-function unsheared(p: Pose, w: V3): V3 {
+function unsheared(p: Pose, a: number, w: V3): V3 {
   if (p.projection.kind !== 'oblique') return w;
   const [sx, sy] = obliqueShear(p.depth);
-  return [w[0] - sx * w[2], w[1] - sy * w[2], w[2]];
+  return [w[0] - sx * a * w[2], w[1] - sy * w[2], w[2]];
 }
 
 /** The eye of a perspective pose (null: orthographic). */
@@ -116,7 +122,7 @@ export function project(
     nx = dot(d, r) / (z * t * a);
     ny = dot(d, u) / (z * t);
   } else {
-    const d = sub(sheared(pose, world), pose.target);
+    const d = sub(sheared(pose, a, world), pose.target);
     const h = pose.projection.halfHeight;
     nx = dot(d, r) / (h * a);
     ny = dot(d, u) / h;
@@ -149,9 +155,9 @@ export function ray(
   const h = pose.projection.halfHeight;
   const o = add(add(pose.target, mul(r, nx * h * a)), mul(u, ny * h));
   // In the oblique pose the ray is a straight line in the sheared space: back to world.
-  const d = unsheared(pose, f);
+  const d = unsheared(pose, a, f);
   const n = Math.hypot(...d);
-  return { o: unsheared(pose, sub(o, mul(f, 10))), d: mul(d, 1 / n) };
+  return { o: unsheared(pose, a, sub(o, mul(f, 10))), d: mul(d, 1 / n) };
 }
 
 /** Where the ray through `at` meets the plane z = 0 (the front lane); null when it does not. */
@@ -217,16 +223,16 @@ export function defaultPose(s: Stage3d, depth: number): Pose {
 }
 
 /**
- * The line's default pose (owner direction, #69 Part 1; T27 §4.3, VIZ-085): an oblique waterfall.
- * No rotation; the sheared box (depth up and to the right) centred and fitted inside 92 % of the
- * plot, so every lane keeps the 2D x and value scales (`dash-scene` `OrbitCamera::oblique_pose`).
+ * The line's default pose (owner decision 2026-11-30; T27 §4.3, VIZ-085): an oblique waterfall.
+ * No rotation; the sheared box fills the plot, the front lane's bottom left at the plot's bottom
+ * left and the deepest lane's top right at its top right (`dash-scene` `OrbitCamera::oblique_pose`).
  */
 export function obliquePose(s: Stage3d, depth: number): Pose {
   const a = s.plot.width / s.plot.height;
-  const [sx, sy] = obliqueShear(depth);
-  const w = a + sx * depth;
-  const h = 1 + sy * depth;
-  const half = Math.max(w / 2 / (0.92 * a), h / 2 / 0.92);
+  const r = obliqueRise(depth);
+  const w = a * (1 + r);
+  const h = 1 + r;
+  const half = h / 2;
   return {
     yaw: 0,
     pitch: 0,
@@ -235,4 +241,76 @@ export function obliquePose(s: Stage3d, depth: number): Pose {
     projection: { kind: 'oblique', halfHeight: half },
     depth,
   };
+}
+
+/** The perspective view's camera (`dash-scene` `FLOOR_*`; owner decision 2026-11-30). */
+export const FLOOR_PITCH = 20 * DEG;
+export const FLOOR_YAW = 10 * DEG;
+export const FLOOR_FOV = 24 * DEG;
+
+/** The box's corners' NDC bounds under `p`; null when one is behind the eye. */
+function ndcBounds(
+  p: Pose,
+  s: Stage3d,
+  a: number,
+): { lo: [number, number]; hi: [number, number] } | null {
+  const lo: [number, number] = [Infinity, Infinity];
+  const hi: [number, number] = [-Infinity, -Infinity];
+  for (const x of [0, a])
+    for (const y of [0, 1])
+      for (const z of [0, p.depth]) {
+        const q = project(p, s, [x, y, z]);
+        if (q === null) return null;
+        const nx = ((q.x - s.plot.x) / s.plot.width) * 2 - 1;
+        const ny = 1 - ((q.y - s.plot.y) / s.plot.height) * 2;
+        lo[0] = Math.min(lo[0], nx);
+        lo[1] = Math.min(lo[1], ny);
+        hi[0] = Math.max(hi[0], nx);
+        hi[1] = Math.max(hi[1], ny);
+      }
+  return { lo, hi };
+}
+
+/** The smallest distance at which the box is inside `margin` of the plot (bisection). */
+function fitDistance(base: Pose, s: Stage3d, a: number, margin: number): number {
+  const fits = (d: number): boolean => {
+    const b = ndcBounds({ ...base, distance: d }, s, a);
+    return b !== null && Math.max(-b.lo[0], b.hi[0], -b.lo[1], b.hi[1]) <= margin;
+  };
+  let lo = 0.01;
+  let hi = 1000;
+  for (let i = 0; i < 64; i++) {
+    const mid = 0.5 * (lo + hi);
+    if (fits(mid)) hi = mid;
+    else lo = mid;
+  }
+  return hi;
+}
+
+/**
+ * The line's perspective view (owner decision 2026-11-30; T27 §4.3): a level floor that recedes in
+ * depth, seen from slightly above, the box centred and fitted to fill the plot (`dash-scene`
+ * `OrbitCamera::floor_pose`).
+ */
+export function floorPose(s: Stage3d, depth: number): Pose {
+  const a = s.plot.width / s.plot.height;
+  let p: Pose = {
+    yaw: FLOOR_YAW,
+    pitch: FLOOR_PITCH,
+    distance: 1,
+    target: [a / 2, 0.5, depth / 2],
+    projection: { kind: 'perspective', fovY: FLOOR_FOV },
+    depth,
+  };
+  for (let i = 0; i < 8; i++) {
+    p = { ...p, distance: fitDistance(p, s, a, 1) };
+    const b = ndcBounds(p, s, a);
+    if (b === null) break;
+    const cx = (b.lo[0] + b.hi[0]) / 2;
+    const cy = (b.lo[1] + b.hi[1]) / 2;
+    const sc = scale(p);
+    const { r, u } = basis(p);
+    p = { ...p, target: add(add(p.target, mul(r, cx * sc * a)), mul(u, cy * sc)) };
+  }
+  return { ...p, distance: fitDistance(p, s, a, 1) };
 }

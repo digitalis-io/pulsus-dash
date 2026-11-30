@@ -29,12 +29,18 @@ struct View {
   depth3u: vec4<u32>,
   // VL-023's depth cue (k_w, k_z, k_0, strength): 0 at the box's nearest corner, 1 at its farthest.
   cue: vec4<f32>,
-  // The waterfall's front lane (owner direction, #69 Part 1; VIZ-085): x the lane (< 0: none),
-  // y the other lanes' contrast (their colour mixed toward the background), z their width scale;
-  // both reach their value over the morph.
+  // The lane styling (owner decision 2026-11-30; VIZ-085): x the selected lane (< 0: none), y the
+  // perspective view's depth fade at the deepest lane, z the waterfall's back-lane width scale,
+  // w the waterfall's selected-lane width scale.
   front: vec4<f32>,
-  // The background the other lanes' colours are mixed toward (the clear colour).
-  front_bg: vec4<f32>,
+  // The waterfall's back-lane colour (its alpha: their opacity).
+  wf_lane: vec4<f32>,
+  // The waterfall's comparison lane colour (the warm accent) and selected lane colour (the text).
+  wf_compare: vec4<f32>,
+  wf_front: vec4<f32>,
+  // x how much of the waterfall applies (dash-scene `Camera::waterfall`), y how much of the
+  // perspective view (`Camera::floor`), z the comparison lane (< 0: none), w the deepest lane.
+  style: vec4<f32>,
   // The front's move (dash-scene `lane_position`): x the series in front before, y the one in
   // front now, z the progress (1: none runs).
   front_move: vec4<f32>,
@@ -121,8 +127,10 @@ fn item_alpha(lane: u32) -> f32 {
 }
 
 /// VL-023's light on a line: luminance falls with the depth cue (farther lanes recede); hue kept.
+/// Styled lanes (the waterfall and the perspective view) are never darkened (owner decision
+/// 2026-11-30): their depth reads from opacity instead.
 fn lit(rgb: vec3<f32>, cue: f32) -> vec3<f32> {
-  if (view.depth3d.w < 0.5) {
+  if (view.depth3d.w < 0.5 || view.front.x >= 0.0) {
     return rgb;
   }
   return rgb * mix(1.0, 0.62, clamp(cue, 0.0, 1.0) * view.cue.w);
@@ -132,21 +140,48 @@ fn to_clip(p: vec2<f32>) -> vec4<f32> {
   return vec4<f32>(p.x / view.device_px.x * 2.0 - 1.0, 1.0 - p.y / view.device_px.y * 2.0, 0.0, 1.0);
 }
 
-/// `rgb` of `lane`: a back lane of the waterfall mixed toward the background (opaque, so its
-/// overlapping segments do not add up).
-fn lane_rgb(lane: u32, rgb: vec3<f32>) -> vec3<f32> {
-  if (view.front.x >= 0.0 && f32(lane) != view.front.x) {
-    return mix(view.front_bg.rgb, rgb, view.front.y);
-  }
-  return rgb;
+/// How far back `lane` is drawn: 0 at the front, 1 at the deepest lane.
+fn lane_depth(lane: u32) -> f32 {
+  return clamp(lane_pos(lane) / max(view.style.w, 1.0), 0.0, 1.0);
 }
 
-/// The width scale of `lane`: the waterfall's back lanes are thinner than its front lane.
-fn lane_width(lane: u32) -> f32 {
-  if (view.front.x >= 0.0 && f32(lane) != view.front.x) {
-    return view.front.z;
+/// `c` (a series colour and alpha) of `lane` styled (owner decision 2026-11-30), crossfading
+/// from the series colour over the morph: in the waterfall the selected lane in `wf_front`, the
+/// comparison lane in `wf_compare`, the others in `wf_lane` at its opacity; in the perspective
+/// view the series colours, the back lanes slightly fainter with depth. Never mixed toward the
+/// background: the alpha is real (the core and fringe passes draw each pixel of a lane once).
+fn lane_colour(lane: u32, c: vec4<f32>) -> vec4<f32> {
+  if (view.front.x < 0.0) {
+    return c;
   }
-  return 1.0;
+  let q = view.style.x;
+  let lf = f32(lane);
+  if (lf == view.front.x) {
+    return vec4<f32>(mix(c.rgb, view.wf_front.rgb, q), c.a);
+  }
+  if (lf == view.style.z) {
+    return vec4<f32>(mix(c.rgb, view.wf_compare.rgb, q), c.a);
+  }
+  let fade = 1.0 - view.style.y * view.front.y * lane_depth(lane);
+  return vec4<f32>(mix(c.rgb, view.wf_lane.rgb, q), c.a * mix(1.0, view.wf_lane.a, q) * fade);
+}
+
+/// The width scale of `lane`: the selected lane full (thicker in the waterfall), the comparison
+/// lane full, the others thin in the waterfall and slightly thinner with depth in perspective.
+fn lane_width(lane: u32) -> f32 {
+  if (view.front.x < 0.0) {
+    return 1.0;
+  }
+  let q = view.style.x;
+  let lf = f32(lane);
+  if (lf == view.front.x) {
+    return 1.0 + q * (view.front.w - 1.0);
+  }
+  if (lf == view.style.z) {
+    return 1.0;
+  }
+  let persp = 1.0 - view.style.y * (0.3 + 0.1 * lane_depth(lane));
+  return (1.0 - q * (1.0 - view.front.z)) * persp;
 }
 
 /// `to_clip` at depth `z` (the depth-tested draw).

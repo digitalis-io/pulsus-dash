@@ -225,6 +225,7 @@ function Chart3d({ e, compare }: { e: Entry3d; compare: string }) {
         data-summary={summary === null ? undefined : JSON.stringify(summary)}
       >
         <ChartFrame
+          view3dMode="inline"
           spec={e.spec}
           data={data}
           onView3d={setView}
@@ -286,6 +287,7 @@ function KindSwap({ base }: { base: Entry3d }) {
         </button>
         <SelectionContext.Provider value={sel}>
           <ChartFrame
+            view3dMode="inline"
             spec={spec}
             data={kind === 'line' ? base.data : { kind: 'series', series: [] }}
           />

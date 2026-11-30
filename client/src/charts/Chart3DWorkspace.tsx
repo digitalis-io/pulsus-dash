@@ -1,0 +1,67 @@
+/**
+ * The 3D workspace (owner decision 2026-11-30; T27 §4.3, ADR-0044): a line chart's 3D view opens
+ * in a large modal that zooms from the panel (the kit `ModalDialog`, #282). Its chart is the
+ * panel's own frame data drawn by a second frame, so opening it queries nothing; the chart morphs
+ * 2D → 3D once drawn. Close (Esc or the button) reverses: 3D → 2D, then the modal shrinks back
+ * into the panel. Reduced motion cuts both.
+ */
+import { useState, type ReactNode } from 'react';
+import { t } from '../i18n/t';
+import { Button } from '../kit/Button';
+import { cx } from '../kit/cx';
+import { ModalDialog } from '../kit/Dialog';
+import styles from './Chart3DWorkspace.module.css';
+
+export interface Chart3DWorkspaceProps {
+  readonly title: string;
+  readonly isOpen: boolean;
+  /** The panel's chart it zooms open from and back into. */
+  readonly origin: () => Element | null;
+  /** The chart is back in 2D after a close: the host closes the modal (it shrinks back). */
+  readonly onBack: () => void;
+  /**
+   * The workspace's chart: `closing` once a close was asked (it morphs back to 2D, then calls
+   * `onBack`).
+   */
+  readonly chart: (closing: boolean) => ReactNode;
+}
+
+export function Chart3DWorkspace({ title, isOpen, origin, onBack, chart }: Chart3DWorkspaceProps) {
+  const [closing, setClosing] = useState(false);
+  // A new opening starts in 2D again (state adjusted while rendering, not in an effect).
+  const [wasOpen, setWasOpen] = useState(isOpen);
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen);
+    if (isOpen) setClosing(false);
+  }
+  return (
+    <ModalDialog
+      title={title}
+      isOpen={isOpen}
+      size="wide"
+      origin={origin}
+      onCloseRequest={() => {
+        // A close morphs the chart back to 2D first; `onBack` then closes the modal.
+        setClosing(true);
+        return false;
+      }}
+      onOpenChange={(o) => {
+        if (!o) onBack();
+      }}
+    >
+      <div className={cx(styles['body'])} data-workspace-3d="">
+        {chart(closing)}
+      </div>
+      <div className={cx(styles['actions'])}>
+        <Button
+          variant="primary"
+          onPress={() => {
+            setClosing(true);
+          }}
+        >
+          {t('panel.close')}
+        </Button>
+      </div>
+    </ModalDialog>
+  );
+}

@@ -96,6 +96,8 @@
   --unknown-text: #828998;
   --watch: #D9C84A;
   --watch-text: #D9C84A;
+  --waterfall-compare: #FF9E4A;
+  --waterfall-lane: #7DBBFF;
 }
 
 :root[data-theme="light"] {
@@ -193,6 +195,8 @@
   --unknown-text: #656C77;
   --watch: #8A7A0F;
   --watch-text: #7B6C01;
+  --waterfall-compare: #C8620C;
+  --waterfall-lane: #1F6FD6;
 }
 
 :root {
@@ -245,11 +249,13 @@
   --opacity-area: 0.28;
   --opacity-chart-area: 0.18;
   --opacity-chip: 0.12;
+  --opacity-depth-fade: 0.25;
   --opacity-dimmed: 0.35;
   --opacity-icon: 0.85;
   --opacity-plane: 0.22;
   --opacity-tag: 0.18;
   --opacity-threshold-area: 0.12;
+  --opacity-waterfall-lane: 0.62;
   --radius: 6px;
   --radius-lg: 10px;
   --radius-md: 8px;

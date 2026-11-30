@@ -99,6 +99,8 @@ pub mod colour {
         pub const UNKNOWN_TEXT: Rgba8 = Rgba8([0x82, 0x89, 0x98, 0xFF]);
         pub const WATCH: Rgba8 = Rgba8([0xD9, 0xC8, 0x4A, 0xFF]);
         pub const WATCH_TEXT: Rgba8 = Rgba8([0xD9, 0xC8, 0x4A, 0xFF]);
+        pub const WATERFALL_COMPARE: Rgba8 = Rgba8([0xFF, 0x9E, 0x4A, 0xFF]);
+        pub const WATERFALL_LANE: Rgba8 = Rgba8([0x7D, 0xBB, 0xFF, 0xFF]);
     }
     pub mod light {
         use crate::Rgba8;
@@ -196,6 +198,8 @@ pub mod colour {
         pub const UNKNOWN_TEXT: Rgba8 = Rgba8([0x65, 0x6C, 0x77, 0xFF]);
         pub const WATCH: Rgba8 = Rgba8([0x8A, 0x7A, 0x0F, 0xFF]);
         pub const WATCH_TEXT: Rgba8 = Rgba8([0x7B, 0x6C, 0x01, 0xFF]);
+        pub const WATERFALL_COMPARE: Rgba8 = Rgba8([0xC8, 0x62, 0x0C, 0xFF]);
+        pub const WATERFALL_LANE: Rgba8 = Rgba8([0x1F, 0x6F, 0xD6, 0xFF]);
     }
 }
 
@@ -282,11 +286,13 @@ pub mod opacity {
     pub const AREA: f32 = 0.28;
     pub const CHART_AREA: f32 = 0.18;
     pub const CHIP: f32 = 0.12;
+    pub const DEPTH_FADE: f32 = 0.25;
     pub const DIMMED: f32 = 0.35;
     pub const ICON: f32 = 0.85;
     pub const PLANE: f32 = 0.22;
     pub const TAG: f32 = 0.18;
     pub const THRESHOLD_AREA: f32 = 0.12;
+    pub const WATERFALL_LANE: f32 = 0.62;
 }
 
 pub mod border { pub const HAIRLINE: f32 = 1.0; }

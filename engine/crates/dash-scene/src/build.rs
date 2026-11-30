@@ -504,6 +504,7 @@ pub fn build_frame(v: &Viewport) -> Built {
             &forms::Lines3d {
                 front_lane,
                 front_move,
+                compare_lane: u32::MAX,
                 spec,
                 left: &left_chunk,
                 right: right_chunk.as_ref(),
@@ -622,6 +623,7 @@ pub fn build_frame(v: &Viewport) -> Built {
         shapes.append(&mut text_shapes);
     }
     let info = forms::Info3d {
+        theme: v.theme,
         plot,
         depth: plan.depth,
         spacing: plan.spacing,

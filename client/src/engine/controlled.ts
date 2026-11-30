@@ -233,7 +233,7 @@ export class ControlledFrame implements ChartFrame {
           if (!this.disposed) inner.setView3d(r);
         },
         emit: (s) => {
-          this.emit('view3d', { available: true, view: s.view, p: s.p });
+          this.emit('view3d', { available: true, view: s.view, p: s.p, style: s.style });
           // In 3D (and while morphing) the view controller has the pointer and the wheel.
           this.controller.suspend(s.p > 0 || s.view === '3d');
           this.listen3d(s.p >= 1);
@@ -486,6 +486,12 @@ export class ControlledFrame implements ChartFrame {
   setView(view: '2d' | '3d', motion: 'morph' | 'cut'): void {
     if (this.disposed) return;
     this.view.set(view, motion);
+  }
+
+  /** The 3D look (owner decision 2026-11-30): the waterfall or the perspective floor. */
+  setView3dStyle(style: 'waterfall' | 'perspective'): void {
+    if (this.disposed) return;
+    this.view.setStyle(style);
   }
 
   /**

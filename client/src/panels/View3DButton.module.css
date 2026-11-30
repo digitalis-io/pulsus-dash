@@ -52,3 +52,11 @@
     transition: none;
   }
 }
+
+/* The workspace's look toggle (owner decision 2026-11-30): the same corner as the 3D key. */
+.look {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+  z-index: 2;
+}

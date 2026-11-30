@@ -74,13 +74,53 @@ impl OrbitCamera {
         o
     }
 
-    /// The default pose of a line (owner direction, #69 Part 1; T27 §4.3, VIZ-085): an oblique
-    /// waterfall. No rotation; the sheared box (depth up and to the right, [`oblique_shear`])
-    /// centred and fitted inside 92 % of the plot, so every lane keeps the 2D x and value scales.
+    /// The line's perspective view (owner decision 2026-11-30; T27 §4.3): a level floor that
+    /// recedes in depth, seen from slightly above ([`FLOOR_PITCH_DEG`] down, [`FLOOR_YAW_DEG`]
+    /// round) through a [`FLOOR_FOV_DEG`] lens, the box centred and fitted to fill the plot.
+    pub fn floor_pose(plot: PlotCamera, aspect: f64, depth: f64) -> Self {
+        let mut o = Self {
+            plot,
+            yaw: FLOOR_YAW_DEG.to_radians(),
+            pitch: FLOOR_PITCH_DEG.to_radians(),
+            distance: 1.0,
+            target: glam::DVec3::new(aspect / 2.0, 0.5, depth / 2.0),
+            projection: Projection::Perspective {
+                fov_y: FLOOR_FOV_DEG.to_radians(),
+            },
+            depth,
+        };
+        // Fit, then centre the box's projection on the plot, a few times over (the projection's
+        // centre is not the box's under perspective); a last fit fills the plot.
+        for _ in 0..8 {
+            o.distance = fit_distance(&o, aspect, 1.0);
+            let m = pose_matrix(&Pose::of(&o), aspect, depth);
+            let (mut lo, mut hi) = (
+                glam::DVec2::splat(f64::INFINITY),
+                glam::DVec2::splat(-f64::INFINITY),
+            );
+            for k in box_corners(aspect, depth) {
+                let q = m * k.extend(1.0);
+                let n = glam::DVec2::new(q.x / q.w, q.y / q.w);
+                lo = lo.min(n);
+                hi = hi.max(n);
+            }
+            let c = (lo + hi) / 2.0;
+            let s = o.scale();
+            let q = o.rotation();
+            o.target += q * glam::DVec3::X * (c.x * s * aspect) + q * glam::DVec3::Y * (c.y * s);
+        }
+        o.distance = fit_distance(&o, aspect, 1.0);
+        o
+    }
+
+    /// The default pose of a line (owner decision 2026-11-30, the waterfall restyled; T27 §4.3,
+    /// VIZ-085): an oblique waterfall. No rotation; the box sheared by [`oblique_shear`] fills the
+    /// plot, the front lane's bottom left at the plot's bottom left and the deepest lane's top
+    /// right at its top right, so every lane keeps the same x and value scales.
     pub fn oblique_pose(plot: PlotCamera, aspect: f64, depth: f64) -> Self {
-        let sh = oblique_shear(depth);
-        let (w, h) = (aspect + sh.x * depth, 1.0 + sh.y * depth);
-        let half = (w / 2.0 / (0.92 * aspect)).max(h / 2.0 / 0.92);
+        let r = oblique_rise(depth);
+        let (w, h) = (aspect * (1.0 + r), 1.0 + r);
+        let half = h / 2.0;
         Self {
             plot,
             yaw: 0.0,
@@ -108,14 +148,24 @@ impl OrbitCamera {
     }
 }
 
-/// How far the back of the box sits up and to the right of its front in the oblique pose, as a
-/// share of the plot's height: the cabinet look at 45°.
-pub const OBLIQUE_RISE: f64 = 0.35;
+/// The perspective view's camera (owner decision 2026-11-30): looking down this far, turned this
+/// far (depth recedes to the right), through this vertical field of view.
+pub const FLOOR_PITCH_DEG: f64 = 20.0;
+pub const FLOOR_YAW_DEG: f64 = 10.0;
+pub const FLOOR_FOV_DEG: f64 = 24.0;
 
-/// The oblique pose's shear, world units of (x, y) per unit of depth: the back lane
-/// [`OBLIQUE_RISE`] up and as far right, whatever the box's depth.
+/// How far the deepest lane sits up and to the right of the front lane in the oblique pose, as a
+/// share of the front lane's height (and width): more for a deeper box (more lanes), so a few
+/// lanes keep a wide front lane and a fleet still spreads (owner decision 2026-11-30).
+pub fn oblique_rise(depth: f64) -> f64 {
+    (0.15 + 0.12 * depth).clamp(0.2, 0.6)
+}
+
+/// The oblique pose's shear per unit of depth, in plot widths (x) and plot heights (y): the
+/// deepest lane [`oblique_rise`] up and as far right, whatever the box's depth. World x is
+/// `shear.x · aspect` per unit of depth.
 pub fn oblique_shear(depth: f64) -> glam::DVec2 {
-    let k = OBLIQUE_RISE / depth.max(1e-6);
+    let k = oblique_rise(depth) / depth.max(1e-6);
     glam::DVec2::new(k, k)
 }
 
@@ -225,7 +275,7 @@ fn pose_matrix(p: &Pose, a: f64, depth: f64) -> glam::DMat4 {
     let shear = glam::DMat4::from_cols(
         glam::DVec4::X,
         glam::DVec4::Y,
-        glam::DVec4::new(p.shear.x, p.shear.y, 1.0, 0.0),
+        glam::DVec4::new(p.shear.x * a, p.shear.y, 1.0, 0.0),
         glam::DVec4::W,
     );
     let sheared = p.shear != glam::DVec2::ZERO;
@@ -280,7 +330,17 @@ fn pose_matrix_unsheared(p: &Pose, a: f64, corners: [glam::DVec3; 8]) -> glam::D
                 zf = zf.max((*k - eye).dot(f));
             }
             let zf = zf * 1.05 + 1e-6;
-            let zn = (zf * 1e-4).max(1e-6);
+            // The near plane at half the nearest corner's distance (the depth precision of the
+            // lanes), else a ten-thousandth of the far one (the eye inside the box).
+            let zmin = corners
+                .iter()
+                .map(|k| (*k - eye).dot(f))
+                .fold(f64::INFINITY, f64::min);
+            let zn = if zmin > 1e-6 {
+                (0.5 * zmin).max(zf * 1e-4)
+            } else {
+                (zf * 1e-4).max(1e-6)
+            };
             let proj = glam::DMat4::from_cols(
                 glam::DVec4::new(1.0 / (tan * a), 0.0, 0.0, 0.0),
                 glam::DVec4::new(0.0, 1.0 / tan, 0.0, 0.0),
@@ -422,6 +482,23 @@ impl Camera {
         }
     }
 
+    /// How much of the perspective view's look applies (owner decision 2026-11-30): 1 at a
+    /// perspective pose, the morph's t on the way to one, else 0.
+    pub fn floor(&self) -> f64 {
+        let persp = |o: &OrbitCamera| matches!(o.projection, Projection::Perspective { .. });
+        match self {
+            Camera::Plot2D(_) => 0.0,
+            Camera::Orbit3D(o) => f64::from(u8::from(persp(o))),
+            Camera::Morph(m) => {
+                if persp(&m.to) {
+                    m.t.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                }
+            }
+        }
+    }
+
     /// How much of the oblique waterfall's look applies (#69 Part 1): 1 at an oblique pose, the
     /// morph's t on the way to one, else 0 (2D, any other pose).
     pub fn waterfall(&self) -> f64 {
@@ -462,8 +539,9 @@ impl Camera {
 
     /// The depth cue of VL-023's light (#69 Part 1): (k_w, k_z, k_0, strength) such that
     /// `k_w·clip.w + k_z·clip.z/clip.w + k_0` is 0 at the box's nearest corner and 1 at its farthest,
-    /// and the strength grows as the view leaves the front (none at the front pose, where the
-    /// lanes lie on each other and the picture is the 2D one, T27-011).
+    /// and the strength grows as the view leaves the front, by rotation or by the waterfall's
+    /// shear (none at the front pose, where the lanes lie on each other and the picture is the 2D
+    /// one, T27-011).
     pub fn depth_cue(&self, css: Size64, plot: &dash_axes::PlotRect) -> [f64; 4] {
         let vp = self.view_proj_in(css, plot);
         let depth = match self {
@@ -477,7 +555,11 @@ impl Camera {
             Camera::Plot2D(_) => glam::DQuat::IDENTITY,
         };
         let f = q * glam::DVec3::Z;
-        let strength = (f.cross(glam::DVec3::Z).length() * 1.8).clamp(0.0, 1.0);
+        // The oblique waterfall leaves the front by its shear, not a rotation (owner decision
+        // 2026-11-30): its comparison lanes show as it does.
+        let strength = (f.cross(glam::DVec3::Z).length() * 1.8)
+            .max(self.waterfall())
+            .clamp(0.0, 1.0);
         let a = plot.width / plot.height;
         let perspective = match self {
             Camera::Orbit3D(o) => matches!(o.projection, Projection::Perspective { .. }),

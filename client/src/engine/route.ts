@@ -320,6 +320,10 @@ class RoutingFrame implements ChartFrame {
     this.inner?.setView(view, motion);
   }
 
+  setView3dStyle(style: 'waterfall' | 'perspective'): void {
+    this.inner?.setView3dStyle?.(style);
+  }
+
   setData(data: FrameData): void {
     const d = faults === null ? data : faults.data(data);
     this.state.data = d;

@@ -52,6 +52,9 @@ pub enum ColourRole {
     FailingText,
     /// A time region's band (T27-007).
     Region,
+    /// The 3D waterfall's back lanes and comparison lane (owner decision 2026-11-30).
+    WaterfallLane,
+    WaterfallCompare,
 }
 
 /// The token of `role` in `theme`.
@@ -75,6 +78,8 @@ pub fn colour(theme: Theme, role: ColourRole) -> Rgba8 {
         (Theme::Dark, ColourRole::DegradedText) => dark::DEGRADED_TEXT,
         (Theme::Dark, ColourRole::FailingText) => dark::FAILING_TEXT,
         (Theme::Dark, ColourRole::Region) => dark::REGION,
+        (Theme::Dark, ColourRole::WaterfallLane) => dark::WATERFALL_LANE,
+        (Theme::Dark, ColourRole::WaterfallCompare) => dark::WATERFALL_COMPARE,
         (Theme::Light, ColourRole::Surface1) => light::SURFACE_1,
         (Theme::Light, ColourRole::Hairline) => light::HAIRLINE,
         (Theme::Light, ColourRole::ChartGrid) => light::CHART_GRID,
@@ -92,6 +97,8 @@ pub fn colour(theme: Theme, role: ColourRole) -> Rgba8 {
         (Theme::Light, ColourRole::DegradedText) => light::DEGRADED_TEXT,
         (Theme::Light, ColourRole::FailingText) => light::FAILING_TEXT,
         (Theme::Light, ColourRole::Region) => light::REGION,
+        (Theme::Light, ColourRole::WaterfallLane) => light::WATERFALL_LANE,
+        (Theme::Light, ColourRole::WaterfallCompare) => light::WATERFALL_COMPARE,
     }
 }
 
