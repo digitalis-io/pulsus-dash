@@ -194,45 +194,38 @@ pub fn build_frame(v: &Viewport) -> Built {
     } else {
         cap_2d
     };
-    let mut shown = total.min(cap);
+    let shown = total.min(cap);
     // T27-006 (§4.6): with a right axis, the series whose style names it are drawn on it.
-    let groups = |c: &Chunk, n: usize| -> (Vec<usize>, Vec<usize>) {
-        (0..n).partition(|s| {
-            !(spec.right_axis()
-                && spec
-                    .series_style
-                    .get(&format!("{:016x}", c.series[*s].key_hash))
-                    .and_then(|st| st.axis)
-                    == Some(crate::spec::AxisPlacement::Right))
-        })
-    };
-    let (mut left_idx, mut right_idx) = groups(chunk, shown);
-    // The 2D view's series (the first `cap_2d` in data order), per axis: a prefix of each group.
-    // Axes are scaled to them, and the others fade in with the morph, so the morph's 2D endpoint
-    // is the 2D picture (T27-011) whatever the lanes' order.
+    let (mut left_idx, mut right_idx): (Vec<usize>, Vec<usize>) = (0..shown).partition(|s| {
+        !(spec.right_axis()
+            && spec
+                .series_style
+                .get(&format!("{:016x}", chunk.series[*s].key_hash))
+                .and_then(|st| st.axis)
+                == Some(crate::spec::AxisPlacement::Right))
+    });
+    // The 2D view's series are the first `cap_2d` in data order: a prefix of each group. In 3D an
+    // axis group may lie wholly beyond them (a late group). A late left group swaps places: the
+    // right group is then the chart's primary axis, as in the 2D view (right only), and the late
+    // group is the second, fading in with the morph like every series beyond the 2D cap.
+    // From here `left_idx` is the primary group (drawn on `axis`) and `right_idx` the second
+    // (drawn on `right_axis`, behind the gap).
+    let swapped =
+        !left_idx.is_empty() && !right_idx.is_empty() && left_idx.iter().all(|s| *s >= cap_2d);
+    if swapped {
+        std::mem::swap(&mut left_idx, &mut right_idx);
+    }
+    // Per group, its series the 2D view draws. Axes are scaled to them, and the others fade in
+    // with the morph, so the morph's 2D endpoint is the 2D picture (T27-011) whatever the lanes.
     let left_2d = left_idx.iter().filter(|s| **s < cap_2d).count();
     let right_2d = right_idx.iter().filter(|s| **s < cap_2d).count();
-    // An axis the 2D view does not draw (all its series beyond the cap) is not added in 3D: its
-    // series are left out, as those beyond `MAX_SERIES_3D` are. The kept group's first `cap_2d`
-    // are the 2D view's series, so membership holds in the kept chunk.
-    let kept_chunk;
-    let mut chunk = chunk;
-    let drop = if left_2d == 0 && !left_idx.is_empty() {
-        Some(std::mem::take(&mut right_idx))
-    } else if right_2d == 0 && !right_idx.is_empty() {
-        Some(std::mem::take(&mut left_idx))
-    } else {
-        None
-    };
-    if let Some(kept) = drop {
-        kept_chunk = Arc::new(forms::subset(chunk, &kept, 3));
-        chunk = &kept_chunk;
-        shown = kept.len();
-        (left_idx, right_idx) = groups(chunk, shown);
-    }
     let split = !right_idx.is_empty() && !left_idx.is_empty();
     // Every shown series on the right axis: one axis, on the right (its scale and labels).
-    let right_only = !right_idx.is_empty() && left_idx.is_empty();
+    let right_only = !swapped && !right_idx.is_empty() && left_idx.is_empty();
+    // The primary axis is drawn on the right (right only, or a late left group).
+    let primary_right = right_only || swapped;
+    // The second group is late: none of its series in the 2D view (3D only).
+    let late = split && right_2d == 0;
     let (left_chunk, right_chunk) = if split {
         (
             Arc::new(forms::subset(chunk, &left_idx, 1)),
@@ -259,29 +252,33 @@ pub fn build_frame(v: &Viewport) -> Built {
         hi,
         manual,
         &spec.unit,
-        // Right only: no left label band.
-        if right_only {
+        // The primary axis on the right: no left label band.
+        if primary_right {
             dash_axes::Band::Fixed(0.0)
         } else {
             v.band
         },
         event_band(VisKind::Line, v.events.len()),
     );
-    // The right axis (§4.6): its own ticks over its series (those the 2D view draws); the plot
-    // gives up its band. Right only, it is the chart's one axis: the series, guides and picks use it.
-    let right_axis = match right_chunk.as_ref() {
-        Some(rc) => {
-            let (rmin, rmax, _) = line_stats(rc, right_2d, v.fit);
-            Some(forms::right_axis(
-                &mut axis, rmin, rmax, &spec.unit, v.css.h,
-            ))
-        }
-        None if right_only => Some(forms::axis_to_right(&mut axis)),
-        None => None,
-    };
-    if right_only && let Some(ra) = right_axis.as_ref() {
-        axis = ra.clone();
+    if primary_right {
+        axis = forms::axis_to_right(&mut axis);
     }
+    // The second axis (§4.6): its own ticks over its series the 2D view draws; the plot gives up
+    // its band. A late group's axis spans all its series and takes no band (the 2D view has none);
+    // its labels fade in with the planes.
+    let right_axis = right_chunk.as_ref().map(|rc| {
+        if late {
+            let (rmin, rmax, _) = line_stats(rc, rc.series.len(), v.fit);
+            let keep = axis.plot;
+            let mut ra = forms::right_axis(&mut axis, rmin, rmax, &spec.unit, v.css.h);
+            axis.plot = keep;
+            ra.plot = keep;
+            ra
+        } else {
+            let (rmin, rmax, _) = line_stats(rc, right_2d, v.fit);
+            forms::right_axis(&mut axis, rmin, rmax, &spec.unit, v.css.h)
+        }
+    });
     let plot = axis.plot;
     if !(plot.width > 0.0 && plot.height > 0.0) {
         return none(list);
@@ -348,7 +345,16 @@ pub fn build_frame(v: &Viewport) -> Built {
         (min, max, last)
     };
     let mut layer = LayerText::default();
-    if !right_only {
+    let colour_of = |c: &Chunk| {
+        let s0 = &c.series[0];
+        series_palette(v.theme)
+            [usize::from(dash_colour::series_colour_index(s0.key_hash, &s0.labels)) % 8]
+    };
+    if primary_right {
+        // The primary axis on the right: its labels there, in its first series' colour.
+        let lane = plan.lanes.first().copied().map_or(0.0, lane_now);
+        text_layer::right_labels(&axis, colour_of(&left_chunk), lane, &mut layer);
+    } else {
         text_layer::value_labels(&axis, &spec.unit, v.band, v.theme, &mut layer);
     }
     text_layer::time_labels(&plot, window, &v.view.zone, v.theme, &mut layer);
@@ -359,22 +365,23 @@ pub fn build_frame(v: &Viewport) -> Built {
     }
     text_layer::event_label_runs(&plot, window, &v.view.marks, v.theme, &mut layer);
     if let Some((ra, rc)) = right_axis.as_ref().zip(right_chunk.as_ref()) {
-        let s0 = &rc.series[0];
-        let c = series_palette(v.theme)
-            [usize::from(dash_colour::series_colour_index(s0.key_hash, &s0.labels)) % 8];
-        let lane = plan
-            .lanes
-            .get(left_idx.len())
-            .copied()
-            .map_or(0.0, lane_now);
-        text_layer::right_labels(ra, c, lane, &mut layer);
-    } else if right_only && let Some(ra) = right_axis.as_ref() {
-        // Right only: the one axis's labels on the right, in the first series' colour.
-        let s0 = &chunk.series[0];
-        let c = series_palette(v.theme)
-            [usize::from(dash_colour::series_colour_index(s0.key_hash, &s0.labels)) % 8];
-        let lane = plan.lanes.first().copied().map_or(0.0, lane_now);
-        text_layer::right_labels(ra, c, lane, &mut layer);
+        let from = layer.runs.len();
+        if swapped {
+            // The late left group: its labels on the left.
+            text_layer::value_labels(ra, &spec.unit, v.band, v.theme, &mut layer);
+        } else {
+            let lane = plan
+                .lanes
+                .get(left_idx.len())
+                .copied()
+                .map_or(0.0, lane_now);
+            text_layer::right_labels(ra, colour_of(rc), lane, &mut layer);
+        }
+        if late {
+            for r in &mut layer.runs[from..] {
+                r.fade = true;
+            }
+        }
     }
     let summary = FrameSummary {
         kind: VisKind::Line,

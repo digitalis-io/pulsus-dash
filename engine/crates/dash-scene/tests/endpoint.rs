@@ -181,7 +181,7 @@ fn interleaved_axes_keep_the_2d_endpoint() {
         &[600],
         "interleaved, a left series beyond the cap in front",
     );
-    // An axis the 2D view does not draw (its series all beyond the cap) is not added in 3D.
+    // An axis group the 2D view does not draw (its series all beyond the cap): faded at the start.
     let late: Vec<u64> = (600..700).collect();
     assert_endpoint(
         || spec(&late),
