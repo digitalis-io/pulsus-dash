@@ -724,3 +724,70 @@ describe('unit:panel-units', () => {
     expect(modelOf('percentUnit')).toBe(pct);
   });
 });
+
+// unit:panel-view-gauge (#431; T22-031 to T22-033): a saved gauge or bullet is a frame view on its
+// plan; an auto panel with a threshold is a bullet in the editor's preview only.
+describe('unit:panel-view-gauge', () => {
+  const DISK = {
+    direction: 'above' as const,
+    steps: [
+      { value: 80, state: 'watch' as const, label: '' },
+      { value: 90, state: 'failing' as const, label: '' },
+    ],
+  };
+  const one = () => instant([{ labels: { host: 'a' }, value: 87 }]);
+
+  it('a saved gauge is a frame view of kind gauge, with its scale, bands and tiles', () => {
+    const v = panelView(
+      { ...BASE, outcome: catOutcome(one()) },
+      { kind: 'gauge', thresholds: DISK, unit: { id: 'percent' } },
+      'Disk',
+    );
+    expect(v).toMatchObject({ kind: 'frame', vis: 'gauge' });
+    if (v.kind !== 'frame') throw new Error('not a frame view');
+    expect(v.spec).toMatchObject({ kind: 'gauge', title: 'Disk', bands: true });
+    if (v.spec.kind !== 'gauge') throw new Error('not a gauge spec');
+    expect(v.spec.scale).toEqual({ min: 0, max: 100 });
+    expect(v.spec.ranges.map((r) => r.state)).toEqual(['ok', 'watch', 'failing']);
+    expect(v.data.kind === 'stats' && v.data.tiles.map((x) => x.state)).toEqual(['watch']);
+    expect(v.stat?.rows.columns).toEqual([
+      'name',
+      'value',
+      'target',
+      'min',
+      'max',
+      'state',
+      'baseline',
+      'delta',
+      'drawn',
+    ]);
+  });
+
+  it('a saved bullet carries its target and orientation', () => {
+    const v = panelView(
+      { ...BASE, outcome: catOutcome(one()) },
+      { kind: 'bullet', options: { target: 95, orientation: 'vertical' } },
+      'Disk',
+    );
+    expect(v).toMatchObject({
+      kind: 'frame',
+      vis: 'bullet',
+      spec: { kind: 'bullet', target: 95, orientation: 'vertical' },
+    });
+  });
+
+  it('auto with a threshold: a stat on the board, a bullet in the editor preview', () => {
+    const run = { ...BASE, outcome: catOutcome(one()) };
+    const vis = { kind: 'auto' as const, thresholds: DISK };
+    expect(panelView(run, vis, 'T')).toMatchObject({ kind: 'frame', vis: 'stat' });
+    expect(panelView(run, vis, 'T', 'preview')).toMatchObject({ kind: 'frame', vis: 'bullet' });
+    // Only a target: a bullet in the preview too; neither: a stat.
+    expect(panelView(run, { kind: 'auto', options: { target: 90 } }, 'T', 'preview')).toMatchObject(
+      { kind: 'frame', vis: 'bullet' },
+    );
+    expect(panelView(run, { kind: 'auto' }, 'T', 'preview')).toMatchObject({
+      kind: 'frame',
+      vis: 'stat',
+    });
+  });
+});

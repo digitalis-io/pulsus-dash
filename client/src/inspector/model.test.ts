@@ -423,6 +423,79 @@ describe('unit:inspector-model (mark)', () => {
   });
 });
 
+// T22-034 (#431): a gauge or bullet tile inspects as a mark with its target and scale.
+describe('unit:inspector-model (gauge and bullet)', () => {
+  const K = fkey(4);
+  const W = { fromMs: Date.UTC(2026, 10, 19, 12), toMs: Date.UTC(2026, 10, 19, 13) };
+  const PCT = { kind: 'percent' } as const;
+  const mark = {
+    key: K,
+    labels: { host: 'a' },
+    name: 'a',
+    value: 70,
+    state: 'watch' as const,
+    baseline: null,
+    anomaly: null,
+  };
+  const origin = { ...P_ORIGIN, title: 'Disk', window: W, unit: PCT };
+
+  it('a bullet: value, target, scale and state; Explore opens on Auto', () => {
+    const target: InspectorTarget = {
+      type: 'mark',
+      target: {
+        panelId: 'p1',
+        kind: 'bullet',
+        title: 'Disk',
+        mark,
+        members: null,
+        unit: PCT,
+        window: W,
+        query: { lang: 'promql', text: 'disk' },
+        target: 80,
+        scale: { min: 0, max: 100 },
+      },
+    };
+    const m = inspectorModel(pRequest({ origin, target }), pEnv());
+    expect(m.primary).toBe(formatValue(70, PCT));
+    expect(m.primaryState).toBe('watch');
+    expect(factLines(m)).toEqual([
+      'Raw 70',
+      `Target ${formatValue(80, PCT)}`,
+      `Scale ${formatValue(0, PCT)} – ${formatValue(100, PCT)}`,
+      'State Watch',
+      `Series key ${K}`,
+      'Reduced over 12:00:00.000 – 13:00:00.000',
+    ]);
+    expect(pivot(m.pivots, 'explore')?.href).not.toContain('vis=');
+  });
+
+  it('a gauge: no target fact without a target', () => {
+    const target: InspectorTarget = {
+      type: 'mark',
+      target: {
+        panelId: 'p1',
+        kind: 'gauge',
+        title: 'Disk',
+        mark,
+        members: null,
+        unit: PCT,
+        window: W,
+        query: null,
+        target: null,
+        scale: { min: 0, max: 100 },
+      },
+    };
+    const m = inspectorModel(pRequest({ origin, target }), pEnv());
+    expect(m.facts.map((f) => f.label)).toEqual([
+      'Raw',
+      'Scale',
+      'State',
+      'Series key',
+      'Reduced over',
+    ]);
+  });
+});
+
 describe('unit:geo-inspect (T24 §4.13, T25 §4.9; plan #234 Part 3 §4.5)', () => {
   const ORIGIN = { ...P_ORIGIN, title: 'Latency map', unit: { kind: 'time', base: 'ms' } as const };
   const g = frameOf(G(), { th: TH });

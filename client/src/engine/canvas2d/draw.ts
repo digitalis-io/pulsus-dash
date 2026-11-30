@@ -1098,6 +1098,9 @@ export function drawLayer(i: LayerInput): LayerModel {
       return drawGeomap(i);
     case 'stateTimeline':
       return drawStateTimeline(i, spec, i.tiles ?? null, i.panelId ?? '');
+    default:
+      // The gauge and the bullet (#431): a stub until their layer lands.
+      return drawStat(i);
   }
 }
 
