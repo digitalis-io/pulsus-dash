@@ -849,6 +849,7 @@ impl Frames {
                 compare_fade: None,
                 zone: f.zone.clone(),
                 marks: f.marks.clone(),
+                front_move: None,
             },
         };
         let mut v = flat.clone();
@@ -909,7 +910,8 @@ impl Frames {
     }
 
     /// The frame's selection (plan #68 C2c2 §3.2): a layer input.
-    pub fn set_selection(&mut self, id: u32, s: SelectionIn) {
+    pub fn set_selection(&mut self, id: u32, s: SelectionIn, cut: bool) {
+        let _ = cut;
         if let Some(f) = self.frames.get_mut(&id) {
             f.selection = Arc::new(s);
             f.layer_dirty = true;
@@ -1058,6 +1060,7 @@ impl Frames {
                     compare_fade,
                     zone: f.zone.clone(),
                     marks: f.marks.clone(),
+                    front_move: None,
                 },
             };
             if let Some((prev, started, sweep)) = f.fade.as_mut() {

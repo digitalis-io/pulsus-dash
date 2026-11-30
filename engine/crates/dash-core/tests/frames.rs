@@ -18,7 +18,7 @@ use dash_core::events;
 use dash_core::frames::{CameraIn, Frames, Presented};
 use dash_core::input::{Decoded, Record};
 use dash_marks::MarkItem;
-use dash_scene::{Range64, Theme};
+use dash_scene::{Range64, SelectionIn, Theme};
 use dash_tokens::{ColourRole, colour};
 use dash_wire::Chunk;
 use pulsus_synth::{GALLERY_WINDOW, GalleryLine, gallery_line};
@@ -1122,6 +1122,7 @@ fn frames_selection() {
             Some(t0 + 600_000.0),
             Some(t0 + 1_200_000.0),
         ),
+        false,
     );
     let Some((list, _, _)) = f.build(1) else {
         panic!("no build")
@@ -1247,4 +1248,74 @@ fn probe_synth() {
         None => panic!("frame 1 has no chunk"),
     }
     assert_eq!(Arc::strong_count(&first), 1, "the old chunk was dropped");
+}
+
+/// (lanes, front move) of the first Line item of frame 1's current build.
+fn front_of(f: &mut Frames) -> (Vec<u16>, (u32, u32, f32)) {
+    let Some((list, _, _)) = f.build(1) else {
+        panic!("no build")
+    };
+    list.items
+        .iter()
+        .find_map(|i| match i {
+            MarkItem::Line { lanes, depth, .. } => {
+                Some((lanes.clone().unwrap_or_default(), depth.front_move))
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no line"))
+}
+
+/// Frame 1 with line-50's first four series in the oblique 3D view, at rest.
+fn waterfall() -> Frames {
+    let (chunk, json) = line50();
+    let mut f = Frames::new();
+    line_frame(&mut f, 1, &json);
+    f.set_chunk(1, Some(Arc::new(chunk)));
+    let view = Decoded {
+        seq: 2,
+        t_ms: 0.0,
+        rec: Record::View {
+            frame: 1,
+            mode: 2,
+            projection: 2,
+            v: [1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.5, 0.0, 0.6, 1.0],
+        },
+    };
+    f.apply(&view);
+    f.set_now(0.0);
+    let _ = f.build(1);
+    f
+}
+
+#[test]
+fn a_new_selection_moves_its_series_to_the_front_over_the_motion_token() {
+    let mut f = waterfall();
+    let key = |s: usize| format!("{:016x}", line50().0.series[s].key_hash);
+    f.set_selection(1, SelectionIn::new([key(2).as_str()], None, None), false);
+    f.set_now(0.0);
+    let (lanes, mv) = front_of(&mut f);
+    assert_eq!(&lanes[..4], &[1, 2, 0, 3], "the new order");
+    assert_eq!((mv.0, mv.1), (0, 2), "from series 0 in front to series 2");
+    assert!(
+        mv.2 < 0.05,
+        "the move starts where the old order was: {mv:?}"
+    );
+    f.set_now(150.0);
+    let (_, mid) = front_of(&mut f);
+    assert!(mid.2 > 0.2 && mid.2 < 0.8, "halfway: {mid:?}");
+    f.set_now(310.0);
+    let (_, end) = front_of(&mut f);
+    assert_eq!(end.2, 1.0, "done after motion.morph-3d");
+}
+
+#[test]
+fn under_reduced_motion_the_front_cuts() {
+    let mut f = waterfall();
+    let key = format!("{:016x}", line50().0.series[2].key_hash);
+    f.set_selection(1, SelectionIn::new([key.as_str()], None, None), true);
+    f.set_now(0.0);
+    let (lanes, mv) = front_of(&mut f);
+    assert_eq!(&lanes[..4], &[1, 2, 0, 3]);
+    assert_eq!(mv.2, 1.0, "no move: {mv:?}");
 }
