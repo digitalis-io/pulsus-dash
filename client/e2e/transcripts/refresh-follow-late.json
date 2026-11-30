@@ -1,0 +1,11 @@
+{
+  "name": "refresh-follow-late",
+  "provenance": {"synthetic": "a function of time only on the request's grid, answered after 4500 ms (a data source behind a slow link): longer than the 3 s hold, so the refresh must still glide when it lands (ADR-0055)"},
+  "match": {"method": "POST", "paths": ["/api/v1/query_range"], "query_prefix": "refresh_follow_late"},
+  "response": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json", "X-Pulsus-Query-Id": "fake-refresh-follow-late"},
+    "delay_ms": 4500,
+    "generate": {"series": 2, "fn": "wave"}
+  }
+}

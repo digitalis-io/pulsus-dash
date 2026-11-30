@@ -24,7 +24,8 @@ import {
 export type { Drive } from '../../scripts/lib/benchStats.ts';
 
 export type Step =
-  | { kind: 'wheel'; dy: number; dx?: number; shift?: boolean }
+  /** `ctrl` false: a plain wheel (a bar gauge's scroll, #415); absent = the zoom's Ctrl. */
+  | { kind: 'wheel'; dy: number; dx?: number; shift?: boolean; ctrl?: boolean }
   | { kind: 'drag'; dx: number }
   | { kind: 'hover'; fx: number; fy: number };
 
@@ -142,8 +143,8 @@ const inPage = async (collect: typeof collectUntil, a: DriveArgs): Promise<Drive
             deltaY: s.dy,
             deltaMode: 0,
             shiftKey: s.shift ?? false,
-            // A time chart zooms only with Ctrl/⌘ held.
-            ctrlKey: true,
+            // A time chart zooms only with Ctrl/⌘ held; a bar gauge scrolls on a plain wheel.
+            ctrlKey: s.ctrl ?? true,
             bubbles: true,
             cancelable: true,
           }),

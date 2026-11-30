@@ -1,0 +1,21 @@
+{
+  "name": "pie-nine",
+  "provenance": {
+    "synthetic": "pie guard (T22 §10.5 e2e:pie-guard): {version=2.21…2.29} = 9…1 at every sample of the 2026-01-01 00:00–01:00 window"
+  },
+  "match": {
+    "method": "POST",
+    "paths": [
+      "/api/v1/query_range"
+    ],
+    "query": "pie_nine"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Pulsus-Query-Id": "fake-pie-nine-1"
+    },
+    "body": {"status":"success","data":{"resultType":"matrix","result":[{"metric":{"version":"2.21"},"values":[[1767225600,"9"],[1767227400,"9"],[1767229200,"9"]]},{"metric":{"version":"2.22"},"values":[[1767225600,"8"],[1767227400,"8"],[1767229200,"8"]]},{"metric":{"version":"2.23"},"values":[[1767225600,"7"],[1767227400,"7"],[1767229200,"7"]]},{"metric":{"version":"2.24"},"values":[[1767225600,"6"],[1767227400,"6"],[1767229200,"6"]]},{"metric":{"version":"2.25"},"values":[[1767225600,"5"],[1767227400,"5"],[1767229200,"5"]]},{"metric":{"version":"2.26"},"values":[[1767225600,"4"],[1767227400,"4"],[1767229200,"4"]]},{"metric":{"version":"2.27"},"values":[[1767225600,"3"],[1767227400,"3"],[1767229200,"3"]]},{"metric":{"version":"2.28"},"values":[[1767225600,"2"],[1767227400,"2"],[1767229200,"2"]]},{"metric":{"version":"2.29"},"values":[[1767225600,"1"],[1767227400,"1"],[1767229200,"1"]]}]}}
+  }
+}

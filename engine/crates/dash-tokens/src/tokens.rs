@@ -56,6 +56,8 @@ pub mod colour {
         pub const RAMP_7: Rgba8 = Rgba8([0x8D, 0xBB, 0xEB, 0xFF]);
         pub const RAMP_8: Rgba8 = Rgba8([0xB1, 0xD3, 0xF7, 0xFF]);
         pub const RAMP_9: Rgba8 = Rgba8([0xD8, 0xEA, 0xFE, 0xFF]);
+        pub const REDUCED: Rgba8 = Rgba8([0xB4, 0xBC, 0xC8, 0xFF]);
+        pub const REGION: Rgba8 = Rgba8([0x4D, 0x9B, 0xFF, 0x1A]);
         pub const ROW_HOVER: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0x0D]);
         pub const ROW_SELECTED: Rgba8 = Rgba8([0x4F, 0x6A, 0x94, 0xFF]);
         pub const SEGMENT_THUMB: Rgba8 = Rgba8([0x35, 0x3A, 0x43, 0xFF]);
@@ -97,6 +99,8 @@ pub mod colour {
         pub const UNKNOWN_TEXT: Rgba8 = Rgba8([0x82, 0x89, 0x98, 0xFF]);
         pub const WATCH: Rgba8 = Rgba8([0xD9, 0xC8, 0x4A, 0xFF]);
         pub const WATCH_TEXT: Rgba8 = Rgba8([0xD9, 0xC8, 0x4A, 0xFF]);
+        pub const WATERFALL_COMPARE: Rgba8 = Rgba8([0xFF, 0x9E, 0x4A, 0xFF]);
+        pub const WATERFALL_LANE: Rgba8 = Rgba8([0x7D, 0xBB, 0xFF, 0xFF]);
     }
     pub mod light {
         use crate::Rgba8;
@@ -151,6 +155,8 @@ pub mod colour {
         pub const RAMP_7: Rgba8 = Rgba8([0x3C, 0x69, 0x95, 0xFF]);
         pub const RAMP_8: Rgba8 = Rgba8([0x36, 0x53, 0x71, 0xFF]);
         pub const RAMP_9: Rgba8 = Rgba8([0x31, 0x3F, 0x4D, 0xFF]);
+        pub const REDUCED: Rgba8 = Rgba8([0x4B, 0x53, 0x61, 0xFF]);
+        pub const REGION: Rgba8 = Rgba8([0x18, 0x5F, 0xCC, 0x14]);
         pub const ROW_HOVER: Rgba8 = Rgba8([0x1C, 0x22, 0x33, 0x0D]);
         pub const ROW_SELECTED: Rgba8 = Rgba8([0x52, 0x74, 0xAD, 0xFF]);
         pub const SEGMENT_THUMB: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0xFF]);
@@ -192,6 +198,8 @@ pub mod colour {
         pub const UNKNOWN_TEXT: Rgba8 = Rgba8([0x65, 0x6C, 0x77, 0xFF]);
         pub const WATCH: Rgba8 = Rgba8([0x8A, 0x7A, 0x0F, 0xFF]);
         pub const WATCH_TEXT: Rgba8 = Rgba8([0x7B, 0x6C, 0x01, 0xFF]);
+        pub const WATERFALL_COMPARE: Rgba8 = Rgba8([0xC8, 0x62, 0x0C, 0xFF]);
+        pub const WATERFALL_LANE: Rgba8 = Rgba8([0x1F, 0x6F, 0xD6, 0xFF]);
     }
 }
 
@@ -278,9 +286,13 @@ pub mod opacity {
     pub const AREA: f32 = 0.28;
     pub const CHART_AREA: f32 = 0.18;
     pub const CHIP: f32 = 0.12;
+    pub const DEPTH_FADE: f32 = 0.25;
     pub const DIMMED: f32 = 0.35;
     pub const ICON: f32 = 0.85;
+    pub const PLANE: f32 = 0.22;
     pub const TAG: f32 = 0.18;
+    pub const THRESHOLD_AREA: f32 = 0.12;
+    pub const WATERFALL_LANE: f32 = 0.62;
 }
 
 pub mod border { pub const HAIRLINE: f32 = 1.0; }
@@ -342,6 +354,7 @@ pub mod motion {
     pub const FAST: f32 = 150.0;
     pub const FLOAT_OPEN: f32 = 200.0;
     pub const HOVER: f32 = 120.0;
+    pub const MORPH_3D: f32 = 300.0;
     pub const POP_CLOSE: f32 = 120.0;
     pub const POP_OPEN: f32 = 180.0;
     pub const QUICK: f32 = 100.0;

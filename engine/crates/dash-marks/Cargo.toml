@@ -11,11 +11,12 @@ publish.workspace = true
 workspace = true
 
 [features]
-gpu = ["dep:dash-gpu", "dep:wgpu"]
+gpu = ["dep:dash-gpu", "dep:wgpu", "dep:dash-text"]
 
 [dependencies]
 bytemuck.workspace = true
 dash-gpu = { workspace = true, optional = true }
+dash-text = { workspace = true, optional = true }
 dash-scales.workspace = true
 dash-tokens.workspace = true
 dash-wire.workspace = true
@@ -79,4 +80,8 @@ required-features = ["gpu"]
 
 [[test]]
 name = "marks"
+required-features = ["gpu"]
+
+[[test]]
+name = "depth"
 required-features = ["gpu"]

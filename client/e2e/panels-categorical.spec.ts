@@ -14,6 +14,8 @@ import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { createBoard, deleteBoard, type PanelInput } from './boardApi.ts';
 import { fakeRequests, sec } from './fake.ts';
 import { plotOf, type Plot } from './helpers.ts';
+import { STAT_HEAD } from '../src/engine/canvas2d/layout.ts';
+import { size } from '../src/styles/tokens.ts';
 
 const FROM = Date.UTC(2026, 0, 1);
 const TO = FROM + 3_600_000;
@@ -47,12 +49,40 @@ const bar = (
   vis: options === undefined ? { kind: 'barchart' } : { kind: 'barchart', options },
 });
 
+const pie = (
+  id: string,
+  title: string,
+  text: string,
+  grid: PanelInput['grid'],
+  options?: Record<string, unknown>,
+): PanelInput => ({
+  id,
+  title,
+  text,
+  grid,
+  vis: options === undefined ? { kind: 'pie' } : { kind: 'pie', options },
+});
+
 const panel = (page: Page, title: string): Locator =>
   page
     .locator('[data-panel]')
     .filter({ has: page.getByRole('heading', { level: 3, name: title, exact: true }) });
 
 const frameIn = (p: Locator): Locator => p.locator('[data-chart-frame]').first();
+
+const stat = (
+  id: string,
+  title: string,
+  text: string,
+  grid: PanelInput['grid'],
+  vis: Record<string, unknown> = {},
+): PanelInput => ({ id, title, text, grid, vis: { kind: 'stat', ...vis } });
+
+/** The panel is a drawn stat. */
+async function statDrawn(p: Locator): Promise<void> {
+  await expect(p).toHaveAttribute('data-panel-vis', 'stat');
+  await expect(frameIn(p)).toHaveAttribute('data-frame-ready', 'true');
+}
 const listIn = (p: Locator): Locator => p.getByRole('listbox');
 
 /** The panel is a drawn bar chart. */
@@ -134,8 +164,54 @@ async function probes(p: Locator, values: Readonly<Record<string, number>>): Pro
   return out;
 }
 
+/**
+ * The bar fill's alpha at a bar's base: `BASE_ALPHA` of `src/engine/canvas2d/barFill.ts`, which
+ * the spec cannot import (its palette import reaches the CSS modules).
+ */
+const BASE_ALPHA = 0.7;
+
 const near = (a: RGB, b: RGB, tol = 2): boolean =>
   a.every((v, i) => Math.abs(v - (b[i] ?? 0)) <= tol);
+
+/**
+ * Every bar's probe once the bars have landed. A bar grows in from the baseline on its first paint
+ * and on new data (#318), also when the table view hands the panel back to the chart, so a probe
+ * taken at `data-frame-ready` can read a bar mid-grow: two reads 150 ms apart must agree.
+ */
+async function landed(p: Locator, values: Readonly<Record<string, number>>): Promise<RGB[]> {
+  let last = '';
+  let out: RGB[] = [];
+  await expect
+    .poll(
+      async () => {
+        out = await probes(p, values);
+        const key = JSON.stringify(out);
+        const same = key === last;
+        last = key;
+        return same;
+      },
+      { intervals: [150] },
+    )
+    .toBe(true);
+  return out;
+}
+
+/**
+ * `c` is `colour` as the bar fill shades it (#318): a gradient from the full colour at the value
+ * end to `BASE_ALPHA` at the base, over the plot background `bg`. True when `c` is `colour` at
+ * some alpha in [BASE_ALPHA, 1] over `bg`, within `tol` per channel; the alpha at a probe depends
+ * on where along the bar its device pixel falls.
+ */
+function shadeOf(c: RGB, colour: RGB, bg: RGB, tol = 2): boolean {
+  const d = colour.map((v, i) => v - (bg[i] ?? 0));
+  const e = c.map((v, i) => v - (bg[i] ?? 0));
+  const dd = d.reduce((sum, v) => sum + v * v, 0);
+  if (dd === 0) return near(c, bg, tol);
+  const alpha = d.reduce((sum, v, i) => sum + v * (e[i] ?? 0), 0) / dd;
+  if (alpha < BASE_ALPHA - 0.02 || alpha > 1.02) return false;
+  const mixed = bg.map((v, i) => v + alpha * (d[i] ?? 0));
+  return near(c, [mixed[0] ?? 0, mixed[1] ?? 0, mixed[2] ?? 0], tol);
+}
 
 /** A CSS colour token's RGB (`#rrggbb`). */
 async function token(page: Page, name: string): Promise<RGB> {
@@ -340,7 +416,7 @@ test.describe('panels-categorical (fake)', () => {
       }
       await page.keyboard.press('Shift+T');
       await expect(frameIn(p2)).toHaveAttribute('data-frame-ready', 'true');
-      const load2 = await probes(p2, VALUES);
+      const load2 = await landed(p2, VALUES);
 
       await tabTo(page, listIn(p1));
       await expect.poll(() => activeOption(p1)).toBe('2.31: 120');
@@ -436,13 +512,14 @@ test.describe('panels-categorical (fake)', () => {
     }
     await page.keyboard.press('Shift+T');
     await expect(frameIn(p2)).toHaveAttribute('data-frame-ready', 'true');
-    const load = await probes(p2, VALUES);
+    const load = await landed(p2, VALUES);
+    const bg = await token(page, 'surface-1');
     for (const [i, name] of BY_VALUE.entries()) {
       const want = await token(
         page,
         `series-${String(1 + seriesColourIndex({ key: keys[name] ?? '', labels: { version: name } }))}`,
       );
-      expect(near(load[i] ?? [0, 0, 0], want), name).toBe(true);
+      expect(shadeOf(load[i] ?? [0, 0, 0], want, bg), name).toBe(true);
     }
     // A pointer brush over P1's bars 0–1.
     const g = await geometry(p1);
@@ -492,7 +569,7 @@ test.describe('panels-categorical (fake)', () => {
     const bKey = await keyOf(B);
     await page.keyboard.press('Shift+T');
     await expect(frameIn(p1)).toHaveAttribute('data-frame-ready', 'true');
-    const load = await probes(p1, values);
+    const load = await landed(p1, values);
 
     await clickBar(page, p1, 1, 50);
     await expect(frameIn(p1)).toHaveAttribute('data-selection-keys', aKey);
@@ -554,5 +631,187 @@ test.describe('panels-categorical (fake)', () => {
     expect(csv.slice(1).filter((l) => l.split(',')[4] === 'no')).toHaveLength(250 - 39);
     const one = csv.slice(1).find((l) => l.startsWith('1,'));
     expect(one?.split(',')[1]).toBe('');
+  });
+
+  test('e2e:pie-guard', async ({ page, request }, info) => {
+    test.setTimeout(120_000);
+    uid = await createBoard(request, `pie guard ${info.project.name} ${crypto.randomUUID()}`, [
+      pie('p-1', 'Nine', 'pie_nine', [0, 0, 6, 10]),
+      pie('p-2', 'Negative', 'pie_negative', [6, 0, 6, 10]),
+    ]);
+    await page.goto(boardUrl(uid));
+    const nine = panel(page, 'Nine');
+    const neg = panel(page, 'Negative');
+    // T22-009: both pies are planned as bar charts, each with its notice.
+    await drawn(nine);
+    await drawn(neg);
+    expect(await names(nine)).toEqual([
+      '2.21',
+      '2.22',
+      '2.23',
+      '2.24',
+      '2.25',
+      '2.26',
+      '2.27',
+      '2.28',
+      '2.29',
+    ]);
+    await expect(nine.locator('[data-pie-notice]')).toHaveText('9 parts: shown as bars');
+    await expect(neg.locator('[data-pie-notice]')).toHaveText(
+      'Negative or missing parts: shown as bars',
+    );
+  });
+
+  test('e2e:pie-table-view', async ({ page, request }, info) => {
+    test.setTimeout(120_000);
+    uid = await createBoard(request, `pie table ${info.project.name} ${crypto.randomUUID()}`, [
+      // A short panel: a pie of about 40 px radius, where the four thin parts are under 6 px.
+      pie('p-1', 'Small', 'pie_small', [0, 0, 6, 4]),
+    ]);
+    await page.goto(boardUrl(uid));
+    const p = panel(page, 'Small');
+    await expect(p).toHaveAttribute('data-panel-vis', 'pie');
+    await expect(frameIn(p)).toHaveAttribute('data-frame-ready', 'true');
+    await listIn(p).focus();
+    await page.keyboard.press('Shift+T');
+    const grid = p.getByRole('grid', { name: 'Small' });
+    await expect(grid).toBeFocused();
+    await expect(grid.getByRole('columnheader', { name: 'shown as' })).toBeVisible();
+    // The fit follows the panel's settled size: wait for it rather than read a first layout.
+    await expect(p.locator('[data-row-key]').filter({ hasText: 'other (4)' })).toHaveCount(4);
+    const shownAs: Record<string, string> = {};
+    for (const r of await p.locator('[data-row-key]').all()) {
+      const cells = await r.locator('[role="gridcell"]').allTextContents();
+      shownAs[(cells[0] ?? '').trim()] = (cells.at(-1) ?? '').trim();
+    }
+    expect(shownAs).toEqual({
+      '2.36': '2.36',
+      '2.37': '2.37',
+      '2.38': 'other (4)',
+      '2.39': 'other (4)',
+      '2.40': 'other (4)',
+      '2.41': 'other (4)',
+    });
+    const download = page.waitForEvent('download');
+    await p.getByRole('button', { name: 'Export CSV' }).click();
+    const file = await (await download).path();
+    const csv = (await readFile(file, 'utf8')).trim().split(/\r?\n/);
+    expect(csv[0]).toBe('name,value,percent,state,drawn,shown as');
+    expect(csv).toHaveLength(7);
+    expect(csv.slice(1).filter((l) => l.endsWith(',other (4)'))).toHaveLength(4);
+  });
+
+  test('e2e:stat-bounds', async ({ page, request }, info) => {
+    test.setTimeout(120_000);
+    // Shaped like the import of a stat with min and max (T22 §4.5): `options.min`/`max`.
+    uid = await createBoard(request, `stat bounds ${info.project.name} ${crypto.randomUUID()}`, [
+      stat('p-1', 'Both', 'stat_bounds', [0, 0, 6, 8], { options: { min: 0, max: 200 } }),
+      stat('p-2', 'Min', 'stat_bounds', [6, 0, 6, 8], { options: { min: 300 } }),
+    ]);
+    const check = async (): Promise<void> => {
+      for (const t of ['Both', 'Min']) await statDrawn(panel(page, t));
+      await expect(frameIn(panel(page, 'Both'))).toHaveAttribute('data-value-axis', '0,200,manual');
+      await expect(frameIn(panel(page, 'Min'))).toHaveAttribute(
+        'data-value-axis',
+        '300,350,manual',
+      );
+      await expect(panel(page, 'Min').locator('[data-coverage-meter]')).toContainText(
+        '3 values outside the fixed range',
+      );
+    };
+    await page.goto(boardUrl(uid));
+    await check();
+    await page.reload();
+    await check();
+    // The 100 sample (mid-window) sits half way down the sparkline's value band, ±1 px.
+    const p = panel(page, 'Both');
+    const plot = await plotOf(frameIn(p));
+    const x = Math.round(plot.x + plot.width / 2);
+    const line = size['chart-line'];
+    const top = STAT_HEAD + line;
+    const bottom = STAT_HEAD + 0.75 * (plot.height - STAT_HEAD);
+    const want = (top + bottom) / 2;
+    const bg = await pixel(p, x, STAT_HEAD - 2);
+    let first = -1;
+    for (let y = STAT_HEAD; y < plot.height && first < 0; y++) {
+      if (!near(await pixel(p, x, y), bg, 12)) first = y;
+    }
+    expect(first).toBeGreaterThan(0);
+    expect(Math.abs(first + line / 2 - want)).toBeLessThanOrEqual(1);
+  });
+
+  test('e2e:board-stat-delta', async ({ page, request }, info) => {
+    test.setTimeout(120_000);
+    uid = await createBoard(request, `stat delta ${info.project.name} ${crypto.randomUUID()}`, [
+      stat('p-1', 'Rate', 'stat_rate', [0, 0, 6, 8], {
+        unit: { id: 'perSecond' },
+        options: { baselineOffset: '1d' },
+      }),
+      stat('p-2', 'No base', 'stat_nobase', [6, 0, 6, 8], {
+        unit: { id: 'perSecond' },
+        options: { baselineOffset: '1d' },
+      }),
+    ]);
+    const sent = rangeRequests(page);
+    await page.goto(boardUrl(uid));
+    const rate = panel(page, 'Rate');
+    const none = panel(page, 'No base');
+    await statDrawn(rate);
+    await statDrawn(none);
+    // The shifted window runs once per panel.
+    await expect
+      .poll(() => sent.filter((r) => r.from === FROM - DAY && r.to === TO - DAY).length)
+      .toBe(2);
+    const tile = rate.locator('[data-stat-tile]');
+    await expect(tile).toHaveCount(1);
+    await expect(tile).toHaveAttribute('data-delta', '▲ 20 %');
+    await tile.hover();
+    await expect(rate.locator('[data-stat-tooltip]:not([hidden])')).toContainText('100 /s 1 d ago');
+    // A failed baseline keeps the value and hides the delta, with the note.
+    const other = none.locator('[data-stat-tile]');
+    // One tile keeps the single stat's inspect button (#192); its value is on the tile.
+    await expect(other).toHaveAccessibleName('Inspect No base');
+    await expect(other).toHaveAttribute('data-value', '120 /s');
+    await expect(other).not.toHaveAttribute('data-delta', /./);
+    await expect(none.locator('[data-stat-notice]')).toContainText(
+      'Baseline unavailable: the shifted query failed.',
+    );
+    // A tile click opens the Inspector on its value.
+    await tile.click();
+    await expect(inspector(page).locator('[data-inspector-value]')).toContainText('120');
+  });
+
+  test('e2e:stat-grid', async ({ page, request }, info) => {
+    test.setTimeout(120_000);
+    uid = await createBoard(request, `stat grid ${info.project.name} ${crypto.randomUUID()}`, [
+      stat('p-1', 'Versions', 'bars_by_version', [0, 0, 8, 10], {
+        thresholds: {
+          direction: 'above',
+          steps: [
+            { value: 30, state: 'watch', label: '' },
+            { value: 100, state: 'failing', label: '' },
+          ],
+        },
+      }),
+    ]);
+    await page.goto(boardUrl(uid));
+    const p = panel(page, 'Versions');
+    await statDrawn(p);
+    const tiles = p.locator('[data-stat-tile]');
+    await expect(tiles).toHaveCount(5);
+    // Sorted by value, each tile named; the failing one first, and the notice says why.
+    await expect(tiles.first()).toHaveAccessibleName('2.31: 120, Failing');
+    await expect(p.locator('[data-stat-notice]')).toContainText('5 series: shown as a grid');
+    // The tiles are one tab stop; arrows move through them in reading order.
+    await tiles.first().focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(tiles.nth(1)).toBeFocused();
+    await page.keyboard.press('End');
+    await expect(tiles.nth(4)).toBeFocused();
+    await page.keyboard.press('Home');
+    await expect(tiles.first()).toBeFocused();
+    await page.keyboard.press('Enter');
+    // The failing tile's value, after its state glyph.
+    await expect(inspector(page).locator('[data-inspector-value]')).toContainText('120');
   });
 });

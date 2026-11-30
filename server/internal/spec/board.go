@@ -1,6 +1,7 @@
 // Package spec is the board spec (plan #61 §3.4; v2 by plan #64 Part B §3.1, v3 by #173 Part 1, v4 by
 // #215, v5 by #198 Part 1, v6 by #216 Part 1, v7 by #234 Part 1, v8 by #290, v9 by #289, v10 by #204, v11 by #295, v12 by #298, v13 by #294, v14 by #292,
-// v15 by #204, v20 by #405, v22 by #406, v24 by #407): strict,
+// v15 by #204, v16 by #370, v17 by #372, v18 by #170, v19 by #414, v20 by #405, v21 by #208, v22 by
+// #406, v23 by #407): strict,
 // presence-aware decoding, validation with JSON-pointer field errors, the upcaster entry point
 // (T11 §4.0), canonical JSON and the RFC 6902 patch recorded in the audit trail (T11-006).
 package spec
@@ -23,14 +24,19 @@ import (
 // VIZ-057); 12, the log-display version, adds a Logs panel's options wrap, order, rowLabels and
 // level (#298); 13, the refresh-zone version, adds the board's refresh and timeZone (#294); 14, the
 // stat-instant version, adds a stat's options.queryType (#292, T22-020); 15, the multi-query
-// version, adds a data panel's queries A to D (#204, SRF-030, T22 §6.6); 20, the style version, adds a
-// line's options fillOpacity, gradientMode, stack and stackGroup (#405, T27 §6; 16 to 19 are held by
-// other work in flight, so this version stacks on them); 22, the draw-style version, adds a line's
-// options drawStyle, lineWidth, lineStyle, dash, showPoints, pointSize, transform, barWidth and
-// barAlignment (#406, T27 §6; 21 is held by other work in flight); 24, the interpolation version,
-// adds a line's options lineInterpolation, nulls, connectBelowMs and gapAboveMs (#407, T27 §6; 23
-// is held by other work in flight). Each version is a subset of the next.
-const BoardSchemaVersion int64 = 24 // adds a line's interpolation and missing data (#407)
+// version, adds a data panel's queries A to D (#204, SRF-030, T22 §6.6); 16, the log-view version,
+// adds a Logs panel's options minimap and prettify (#370, T26 §5.3); 17, the log-dedupe version,
+// adds a Logs panel's option dedupe (#372, T26 §5.3); 18, the state-timeline version, adds vis.kind
+// stateTimeline with its options mappings, showValues, rowHeight and perPage (#170, T21 §5); 19, the
+// table version, adds the kinds table and bargauge and their options (#414, T22 §4.7.8); 20, the
+// style version, adds a line's options fillOpacity, gradientMode, stack and stackGroup (#405, T27
+// §6); 21, the histogram version, adds vis.kind histogram with its options binMode, binCount,
+// binWidth, scale, groupMode and cumulative (#208, T21 §5); 22, the draw-style version, adds a
+// line's options drawStyle, lineWidth, lineStyle, dash, showPoints, pointSize, transform, barWidth
+// and barAlignment (#406, T27 §6); 23, the interpolation version, adds a line's options
+// lineInterpolation, nulls, connectBelowMs and gapAboveMs (#407, T27 §6). Each version is a subset
+// of the next.
+const BoardSchemaVersion int64 = 23 // adds a line's interpolation and missing data (#407)
 
 // Board is a board spec. Panels are the ungrouped panels drawn above the sections. Tags are 0 to
 // 16 unique AnnotationTags in their order; an empty list is the same as none (no key).
@@ -168,7 +174,7 @@ type Options struct {
 	Reducer        *string  `json:"reducer,omitempty"`
 	BaselineOffset *string  `json:"baselineOffset,omitempty"`
 	CategoryBy     *string  `json:"categoryBy,omitempty"`
-	Sort           *string  `json:"sort,omitempty"`
+	Sort           *Sort    `json:"sort,omitempty"`
 	Orientation    *string  `json:"orientation,omitempty"`
 	ValueLabels    *bool    `json:"valueLabels,omitempty"`
 	Min            *float64 `json:"min,omitempty"`
@@ -213,12 +219,46 @@ type Options struct {
 	Level     *string  `json:"level,omitempty"`
 	// Stat (v14, the stat-instant version, #292): range (default) or instant.
 	QueryType *string `json:"queryType,omitempty"`
+	// Logs (v16, the log-view version, #370): the minimap column (true when absent) and Prettify
+	// JSON (false when absent).
+	Minimap  *bool `json:"minimap,omitempty"`
+	Prettify *bool `json:"prettify,omitempty"`
+	// Logs (v17, the log-dedupe version, #372): off (default), exact, numbers or signature.
+	Dedupe *string `json:"dedupe,omitempty"`
+	// State timeline (v18, the state-timeline version, #170; T21 §5): value mappings (at most 32,
+	// first match wins), when to draw value texts (auto, always or never), the bar's share of a row
+	// (0.5 to 1) and rows per page (a whole number 1 to 100).
+	Mappings   []ValueMapping `json:"mappings,omitempty"`
+	ShowValues *string        `json:"showValues,omitempty"`
+	RowHeight  *float64       `json:"rowHeight,omitempty"`
+	PerPage    *float64       `json:"perPage,omitempty"`
+	// Table (v19, the table version, #414, T22 §4.7.8): series or time rows, the reducers of a
+	// range, the join labels, the columns, the filters, the footer scope and the frozen columns.
+	// The bar gauge's track (v19).
+	Rows        *string       `json:"rows,omitempty"`
+	Reducers    []string      `json:"reducers,omitempty"`
+	JoinBy      []string      `json:"joinBy,omitempty"`
+	Columns     []TableColumn `json:"columns,omitempty"`
+	Filters     []TableFilter `json:"filters,omitempty"`
+	FooterScope *string       `json:"footerScope,omitempty"`
+	Frozen      *float64      `json:"frozen,omitempty"` // a JSON number; the rules pass requires 0–3
+	Track       *bool         `json:"track,omitempty"`
 	// Line (v20, the style version, #405, T27 §6): the fill opacity (an integer 0 to 100; absent =
 	// auto), its gradient (only with an opacity), the stack mode and the stack group.
 	FillOpacity  *float64 `json:"fillOpacity,omitempty"`
 	GradientMode *string  `json:"gradientMode,omitempty"`
 	Stack        *string  `json:"stack,omitempty"`
 	StackGroup   *string  `json:"stackGroup,omitempty"`
+	// Histogram (v21, the histogram version, #208; T21 §5): the bins (auto, count or width), the
+	// bin count (a whole number 1 to 200, only with count), the bin width (0 < w <= 1e15, required
+	// with width, never with a log scale), the value axis (linear or log), stacked or overlaid
+	// groups (GroupBy above names the label) and the cumulative curve (none, cdf or ecdf).
+	BinMode    *string  `json:"binMode,omitempty"`
+	BinCount   *float64 `json:"binCount,omitempty"`
+	BinWidth   *float64 `json:"binWidth,omitempty"`
+	Scale      *string  `json:"scale,omitempty"`
+	GroupMode  *string  `json:"groupMode,omitempty"`
+	Cumulative *string  `json:"cumulative,omitempty"`
 	// Line (v22, the draw-style version, #406, T27 §6): the draw style, the stroke's width (0 to
 	// 10 in 0.5 steps), style and dash (two integers 1 to 64, only with the dash style), when the
 	// points show and their size (an integer 1 to 40), the negative-Y transform, and the bars draw
@@ -232,13 +272,101 @@ type Options struct {
 	Transform    *string   `json:"transform,omitempty"`
 	BarWidth     *float64  `json:"barWidth,omitempty"`
 	BarAlignment *string   `json:"barAlignment,omitempty"`
-	// Line (v24, the interpolation version, #407, T27 §6): how the line joins its samples, what it
+	// Line (v23, the interpolation version, #407, T27 §6): how the line joins its samples, what it
 	// draws at a missing value and the longest NaN run connect bridges (an integer ms >= 1, only
 	// with connect), and the longest join before it breaks (an integer ms >= 1).
 	LineInterpolation *string  `json:"lineInterpolation,omitempty"`
 	Nulls             *string  `json:"nulls,omitempty"`
 	ConnectBelowMs    *float64 `json:"connectBelowMs,omitempty"`
 	GapAboveMs        *float64 `json:"gapAboveMs,omitempty"`
+}
+
+// Sort is options.sort: a name (every kind but the table) or a table's 1 to 3 keys (v19). The
+// shape pass has typed it per kind, so exactly one is set.
+type Sort struct {
+	Name *string
+	Keys []SortKey
+}
+
+// SortKey is one key of a table's sort (v19).
+type SortKey struct {
+	Field string `json:"field"`
+	Dir   string `json:"dir"`
+}
+
+// UnmarshalJSON decodes a name or an array of keys.
+func (s *Sort) UnmarshalJSON(b []byte) error {
+	if len(b) > 0 && b[0] == '[' {
+		s.Keys = []SortKey{}
+		return json.Unmarshal(b, &s.Keys)
+	}
+	return json.Unmarshal(b, &s.Name)
+}
+
+// MarshalJSON encodes the name or the keys.
+func (s Sort) MarshalJSON() ([]byte, error) {
+	if s.Name != nil {
+		return json.Marshal(*s.Name)
+	}
+	return json.Marshal(s.Keys)
+}
+
+// TableColumn is one entry of a table's columns (v19): the field id, the width in CSS px (48–800),
+// hidden, the cell type, the alignment, wrap and the footer calculation.
+type TableColumn struct {
+	Field  string     `json:"field"`
+	Width  *float64   `json:"width,omitempty"`
+	Hidden *bool      `json:"hidden,omitempty"`
+	Cell   *TableCell `json:"cell,omitempty"`
+	Align  *string    `json:"align,omitempty"`
+	Wrap   *bool      `json:"wrap,omitempty"`
+	Footer *string    `json:"footer,omitempty"`
+}
+
+// TableCell is a column's cell type (T22-025) and the members its type takes.
+type TableCell struct {
+	Type  string  `json:"type"`
+	Mode  *string `json:"mode,omitempty"`
+	Row   *bool   `json:"row,omitempty"`
+	URL   *string `json:"url,omitempty"`
+	Label *string `json:"label,omitempty"`
+	Pivot *string `json:"pivot,omitempty"`
+}
+
+// TableFilter is one of a table's filters (v19, T22 §4.7.2 ColumnFilter): the field, the operator
+// and its operands.
+type TableFilter struct {
+	Field   string   `json:"field"`
+	Op      string   `json:"op"`
+	Text    *string  `json:"text,omitempty"`
+	Pattern *string  `json:"pattern,omitempty"`
+	Cmp     *string  `json:"cmp,omitempty"`
+	Value   *float64 `json:"value,omitempty"`
+	From    *float64 `json:"from,omitempty"`
+	To      *float64 `json:"to,omitempty"`
+	Expr    *string  `json:"expr,omitempty"`
+}
+
+// ValueMapping is one state timeline value mapping (T21-011).
+type ValueMapping struct {
+	Match  MappingMatch  `json:"match"`
+	Text   string        `json:"text"`
+	Colour MappingColour `json:"colour"`
+}
+
+// MappingMatch is what a value mapping matches: a value, a range [From, To) or no data (nan).
+type MappingMatch struct {
+	Kind  string   `json:"kind"`
+	Value *float64 `json:"value,omitempty"`
+	From  *float64 `json:"from,omitempty"`
+	To    *float64 `json:"to,omitempty"`
+}
+
+// MappingColour is a mapping's colour: a health state, or a series colour index 0 to 7.
+type MappingColour struct {
+	Role  string   `json:"role"`
+	State *string  `json:"state,omitempty"`
+	Index *float64 `json:"index,omitempty"` // a JSON number; the rules pass requires an integer 0–7
 }
 
 // GeoLocation is a geomap's location option (T24 §5.11 LocationOption): Mode auto, coords (Lat and
@@ -350,7 +478,7 @@ func DecodeBoard(raw []byte, schemaVersion int64) (Board, error) {
 }
 
 // DecodeBoardUpTo decodes a stored spec of schemaVersion when schemaMax is the newest version the
-// caller reads. Versions 1 to 24 decode unchanged (each is a subset of the next: the identity upcast); a
+// caller reads. Versions 1 to 23 decode unchanged (each is a subset of the next: the identity upcast); a
 // version above schemaMax returns ErrSchemaTooNew and a version below 1 ErrSchemaVersion. With
 // schemaMax 1 it decodes as the previous release did (plan #64 Part B §4.7).
 func DecodeBoardUpTo(raw []byte, schemaVersion, schemaMax int64) (Board, error) {

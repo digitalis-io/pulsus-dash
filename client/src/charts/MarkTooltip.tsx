@@ -21,6 +21,7 @@ export function MarkTooltip({
   unit,
   ghost,
   lines,
+  valueText,
   ref,
 }: {
   mark: MarkEvent | null;
@@ -28,6 +29,8 @@ export function MarkTooltip({
   unit: Unit;
   ghost: boolean;
   lines?: readonly string[];
+  /** The value as the caller shows it elsewhere (a pie's `≥` lower bound, `pieValueText`). */
+  valueText?: string;
   ref?: Ref<HTMLDivElement>;
 }): JSX.Element {
   const shown = mark !== null && row !== undefined;
@@ -46,7 +49,9 @@ export function MarkTooltip({
             {row.name}
           </div>
           <div className={cx(styles['value'])} data-value="">
-            {Number.isFinite(row.value) ? formatValue(row.value, unit) : t('chart.bar.noData')}
+            {!Number.isFinite(row.value)
+              ? t('chart.bar.noData')
+              : (valueText ?? formatValue(row.value, unit))}
           </div>
           {row.state !== null && (
             <div data-state="">

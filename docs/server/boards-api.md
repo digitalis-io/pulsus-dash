@@ -15,9 +15,9 @@ every version, the actor of every audit event, and the owner of the starred and 
 The tables are described in [the database page](database.md#schema-migration-2), and the board
 tags cache in [migration 4](database.md#schema-migration-4).
 
-## Board spec v24
+## Board spec v23
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 24. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 23. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -35,16 +35,21 @@ version 12, the log-display version (#298), adds a Logs panel's options `wrap`, 
 version 14, the stat-instant version (#292), adds a stat's option `queryType`
 ([stat query type](#stat-query-type-v14));
 version 15, the multi-query version (#204), adds a data panel's optional `queries`, A to D, in
-place of its `query` ([multiple queries](#multiple-queries-v15)); version 20, the style version
-(#405), adds a line's options `fillOpacity`, `gradientMode`, `stack` and `stackGroup`
-([line fill and stacking](#line-fill-and-stacking-v20)); version 22, the draw-style version
-(#406), adds a line's options `drawStyle`, `lineWidth`, `lineStyle`, `dash`, `showPoints`,
+place of its `query` ([multiple queries](#multiple-queries-v15));
+version 16, the log-view version (#370), adds a Logs panel's options `minimap` and `prettify`
+([log view](#log-view-v16)); version 17, the log-dedupe version (#372), adds a Logs panel's option
+`dedupe` ([log dedupe](#log-dedupe-v17)); version 18, the state-timeline version (#170), adds the
+data kind `stateTimeline` and its options ([state timeline](#state-timeline-statetimeline-v18));
+version 19, the table version (#414), adds the kinds `table` and `bargauge` and their options
+([tables](#tables-table-and-bargauge-v19)); version 20, the style version (#405), adds a line's
+options `fillOpacity`, `gradientMode`, `stack` and `stackGroup`
+([line fill and stacking](#line-fill-and-stacking-v20)); version 21, the histogram version (#208), adds
+the data kind `histogram` and its options ([histogram](#histogram-v21)); version 22, the draw-style
+version (#406), adds a line's options `drawStyle`, `lineWidth`, `lineStyle`, `dash`, `showPoints`,
 `pointSize`, `transform`, `barWidth` and `barAlignment` ([line draw styles](#line-draw-styles-v22));
-version 24, the interpolation version (#407), adds a line's options `lineInterpolation`, `nulls`,
+version 23, the interpolation version (#407), adds a line's options `lineInterpolation`, `nulls`,
 `connectBelowMs` and `gapAboveMs` ([line interpolation and missing
-data](#line-interpolation-and-missing-data-v24)). Versions 16 to 19, 21 and 23 are taken by other
-work in flight; until it lands they read as the identity like every older version, and the style
-versions stack on them.
+data](#line-interpolation-and-missing-data-v23)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -85,7 +90,7 @@ Each version is otherwise the same as the one before (see
 | `panels[].grid` | object | `x` 0–11, `w` 1–12, `x + w` ≤ 12, `y` 0–9999, `h` 1–100, all integers. The grid has 12 columns; two panels of the same grid (the top level, or one section) must not overlap |
 | `panels[].query` | object; required on a data panel unless it has `queries`, refused on a widget (v5) | `lang` `promql` or `logql`; `text` at most 16 384 bytes |
 | `panels[].queries` | array, optional (v15) | 2 to 4 queries `{ref, lang, text, legendFormat?}` in place of `query` ([below](#multiple-queries-v15)); refused on a widget and on a `logs` panel |
-| `panels[].vis` | object | `kind`: a data kind `auto`, `line`, `bars`, `heatmap`, `stat`, `logs`, `barchart`, `pie` or `geomap` (v7), or a widget `text` or `clock` (v5), or `boardList` (v6). The web client draws `barchart` (#173 Part 3b) but not `pie` or `geomap` yet: such a panel sends no query and says so ([the panel runtime](../client/boards.md#bar-chart-panels-173-part-3b), [map panels](../client/boards.md#map-panels-234-part-1)); nor `text`, `clock` and `boardList` yet ([widgets](../client/widgets.md)) |
+| `panels[].vis` | object | `kind`: a data kind `auto`, `line`, `bars`, `heatmap`, `stat`, `logs`, `barchart`, `pie` or `geomap` (v7), or a widget `text` or `clock` (v5), or `boardList` (v6). The web client draws `barchart` (#173 Part 3b), `pie` (#175; [pies](../client/panels.md#pie-and-donut-175)) and `geomap` ([map panels](../client/boards.md#map-panels-234-part-1)); nor `text`, `clock` and `boardList` yet ([widgets](../client/widgets.md)) |
 | `panels[].vis.thresholds` | object, optional | `direction` `above` or `below`, and `steps`: 1 to 8 objects of `value` (a number: 0, or 1e-9 ≤ \|value\| ≤ 1e15; no two equal), `state` (`watch`, `degraded` or `failing`) and `label` (at most 200 characters; `""` shows the value). Valid on every data kind; drawn on line, bars and stat. Refused on a widget |
 | `panels[].vis.legend` | object, optional | `mode` `table`, `list` (v11) or `hidden`; absent means `table`. A `list` may set `placement` and `value` ([below](#list-legends-v11)). Refused on a widget |
 | `panels[].vis.unit` | object, optional (v8) | the panel's unit, `PanelUnit`: `id` required, `suffix` with `custom` only ([below](#panel-units-v8)). Valid on every data kind; refused on a widget |
@@ -110,7 +115,7 @@ Which keys a kind allows, their types and their values (T22 §6.1). Any other ke
 | `donut` | boolean | | pie |
 | `labels` | string | `percent`, `value`, `name`, `none` (a geomap has its own values, [below](#geomap-geomap-v7)) | geomap, pie |
 | `parts` | boolean | | auto, pie |
-| `layout` | string | `single`, `grid` | stat |
+| `layout` | string | `single`, `grid` (the web client draws a `single` stat of several series as a grid, #174) | stat |
 | `colourMode` | string | `value`, `background`, `none` | stat |
 | `textMode` | string | `auto`, `value`, `valueAndName`, `name`; not `value` with `layout` `grid` | stat |
 | `graphMode` | string | `sparkline`, `none` | stat |
@@ -410,7 +415,7 @@ default) or `after`, for the bars draw style. Any other kind refuses the keys
 | `barWidth` outside 0.1 to 1 | `…/vis/options/barWidth` | `board.options.barWidth.invalid` |
 | `barAlignment` not `before`, `centre` or `after` | `…/vis/options/barAlignment` | `board.options.barAlignment.invalid` |
 
-#### Line interpolation and missing data (v24)
+#### Line interpolation and missing data (v23)
 
 A `line` panel's `vis.options` may also hold how the line joins its samples and what it draws at a
 missing value
@@ -489,6 +494,62 @@ The rules, after the other option keys, in this order:
 | `rowLabels` empty, over 8, a name not matching, or a name twice | `…/vis/options/rowLabels` | `board.options.rowLabels.invalid` |
 | `level` not `tag` or `none` | `…/vis/options/level` | `board.options.level.invalid` |
 
+#### Log view (v16)
+
+A `logs` panel's `vis.options` may also hold the minimap and Prettify JSON (the client's
+[saved minimap and prettify](../client/boards.md#saved-minimap-and-prettify-370); T26 §5.3).
+Both are optional bools without a rule: a value of another type is `board.json.type` at
+`…/vis/options/<key>`, and any other kind refuses them (`board.json.unknownKey`).
+
+| Key | Type | Absent means |
+|---|---|---|
+| `minimap` | bool | true (the minimap column) |
+| `prettify` | bool | false (JSON lines as written) |
+
+```json
+{ "kind": "logs", "options": { "minimap": false, "prettify": true } }
+```
+
+#### Log dedupe (v17)
+
+A `logs` panel's `vis.options` may also hold its dedupe (the client's
+[saved dedupe](../client/boards.md#saved-dedupe-372); T26 §5.3): a string, `off`, `exact`,
+`numbers` or `signature`, absent meaning `off`. Any other kind refuses it (`board.json.unknownKey`).
+
+| Condition | Pointer | `message_key` |
+|---|---|---|
+| not a string | `…/vis/options/dedupe` | `board.json.type` |
+| not `off`, `exact`, `numbers` or `signature` | `…/vis/options/dedupe` | `board.options.dedupe.invalid` |
+
+```json
+{ "kind": "logs", "options": { "dedupe": "numbers" } }
+```
+
+#### State timeline (`stateTimeline`, v18)
+
+A data kind (#170, [T21](../../designs/technical/T21-time-and-distribution-panels.md) §5): one
+row per series, its values drawn as states or categories. Its options, all optional, are:
+
+| Key | Type | Values | Default |
+|---|---|---|---|
+| `mappings` | array | at most 32 value mappings, first match wins | none |
+| `showValues` | string | `auto`, `always`, `never` | `auto` |
+| `rowHeight` | number | 0.5 to 1: the bar's share of a row | 0.9 |
+| `perPage` | number | a whole number 1 to 100 | 20 |
+
+A mapping is `{match, text, colour}`. `match` is `{kind: "value", value}`, `{kind: "range", from,
+to}` (from ≤ v < to, `from` < `to`) or `{kind: "nan"}` (no data: null, NaN and gaps); no other
+member. `text` is 1 to 64 characters and not blank. `colour` is `{role: "state", state}` (`ok`,
+`watch`, `degraded`, `failing`, `unknown`) or `{role: "series", index}` (a whole number 0 to 7); a
+`nan` mapping is always `{role: "state", state: "unknown"}` (T21-011). A problem is
+`board.options.mappings.invalid` at the member at fault (`…/mappings/<i>/match`, `/text` or
+`/colour`), or at `…/mappings` for more than 32; a bad `showValues`, `rowHeight` or `perPage` is
+`board.options.<key>.invalid`. A state timeline has no `thresholds` (`board.json.unknownKey`), and
+its keys are unknown on every other kind. A server older than v18 refuses the kind with
+`board.vis.kind.invalid`, which the client shows as "This server does not support state timeline
+panels yet". Fixtures: `api/fixtures/board-spec/v18-stateTimeline.json` and the `state-*` rows of
+`invalid.json`.
+
 #### Multiple queries (v15)
 
 A data panel has one query (`query`, as before) or 2 to 4 (`queries`, SRF-030). Each entry has a
@@ -536,6 +597,36 @@ Each entry is checked in that order (`ref`, `lang`, `text`, `legendFormat`), ent
 `board.json.unknownKey`, a missing `ref`, `lang` or `text` `board.json.required`, `null`
 `board.json.null`. The web client writes `query` for one query and `queries` for two or more, so a
 panel has one form for each list of queries.
+
+#### Tables: `table` and `bargauge` (v19)
+
+The table version (#414, [T22](../../designs/technical/T22-value-categorical-and-table-panels.md)
+§4.7.8) adds the data kinds `table` and `bargauge`. A bar gauge is stored and validated now, and
+shows "This chart type isn't available in this version yet" until #415 draws it. Their
+`vis.options` keys come after `queryType` in the rules order. An older server refuses the kinds
+with `board.vis.kind.invalid`, which the client shows as "This server does not support table
+panels yet".
+
+| Key | Values | Default | Kinds | Error |
+|---|---|---|---|---|
+| `rows` | `series`, `time` | `series` | table | `rows.invalid` |
+| `reducers` | 1 to 7 distinct reducers | `["last"]` | table | `reducers.invalid` (at the list) |
+| `labels` | `columns`, `name` (other kinds keep their own values) | `columns` | table | `labels.invalid` |
+| `joinBy` | 1 to 8 distinct label names | none | table | `joinBy.invalid` (at the list) |
+| `columns` | at most 256 `{field, width?, hidden?, cell?, align?, wrap?, footer?}`; `field` 1–256 code points and unique; `width` a whole 48–800; `align` `auto`, `left`, `right`, `center`; `footer` `sum`, `mean`, `min`, `max`, `count`, `p95`, `last` | none | table | `columns.invalid` (at the entry; the count at the list) |
+| `cell` (in a column) | `{type, …}`: `colorBackground` takes `mode` (`basic`, `gradient`) and `row`; `gauge` `mode` (`basic`, `gradient`, `lcd`); `link` `url` (1–2048) and `label` (1–256); `action` `label` and one of `url` or `pivot`; every other type nothing more | `auto` | table | `columns.invalid` at the entry |
+| `sort` | table: 1 to 3 `{field, dir}` (`asc`, `desc`); bar gauge: a chart sort or `worst` | none; `valueDesc` | table, bargauge | `sort.invalid` (a table's at the list) |
+| `filters` | at most 32 `{field, op, …}`: `contains` takes `text` (≤ 1024), `regex` `pattern` (1–256), `cmp` `cmp` (`>`, `>=`, `<`, `<=`, `=`, `!=`) and `value`, `between` `from` and `to`, `expr` `expr` (1–1024) | none | table | `filters.invalid` (at the entry) |
+| `footerScope` | `filtered`, `all` | `filtered` | table | `footerScope.invalid` |
+| `frozen` | a whole 0–3 | 0 | table | `frozen.invalid` |
+| `groupBy` | a field id, 1–256 code points (a geomap's stays a label name) | none | table | `groupBy.invalid` |
+| `reducer`, `categoryBy`, `orientation`, `min`, `max` | as the bar chart's | as the bar chart's | bargauge | as the bar chart's |
+| `mode` | `basic`, `gradient`, `lcd` | `gradient` | bargauge | `mode.invalid` |
+| `track` | bool | true | bargauge | |
+
+A regex or an expression is not parsed by the server: the client's view reports an invalid one
+inline and filters nothing. The fixtures are `v19-table.json` and the `table-` rows of
+`invalid.json`.
 
 #### Board variables (v9)
 
@@ -695,12 +786,14 @@ some keys, none, and eight row labels in a section, `v13-refresh-zone.json` with
 zone UTC and a saved time, `v14-stat-instant.json` with instant, range and default stats, and
 `v15-queries.json` with panels of two, three and four queries (an expression, per-query legend
 names, a list not in letter order, a LogQL panel in a section) beside a one-query panel, and
-`v20-style.json` with a stacked line with an opacity gradient, a percent stack in a named group, a
-hue fill and a scheme fill with thresholds, `v22-draw-style.json` with a dashed line with every
-point, a dotted line, stacked bars after their samples and negated points, and
-`v24-interpolation.json` with a stepped line broken over 5 min, a smooth line with short gaps
-bridged, a `stepBefore` line with missing values as zero and a stacked fill with every gap
-bridged), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
+`v16-log-view.json` with Logs panels saving the minimap off and Prettify JSON on, both at their
+defaults beside `wrap`, neither, and `prettify` in a section, and `v17-log-dedupe.json` with
+dedupe `numbers`, `exact` beside `wrap` and `prettify`, `off` written, absent, and `signature` in a
+section, and `v20-style.json` with a stacked line with an opacity gradient, a percent stack in a
+named group, a hue fill and a scheme fill with thresholds, and `v22-draw-style.json` with a dashed line with every point, a
+dotted line, stacked bars after their samples and negated points, and `v23-interpolation.json` with a stepped line broken over 5 min, a smooth
+line with short gaps bridged, a `stepBefore` line with missing values as zero and a stacked fill
+with every gap bridged), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
 the client, which does not check existence.
@@ -723,29 +816,39 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 24 is the current
-version; a version 1 to 23 spec is a subset of it and reads unchanged (the identity upcast:
-versions 1 to 24 decode unchanged; a one-query panel keeps its `query`). Every write stores version 24. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 23 is the current
+version; a version 1 to 22 spec is a subset of it and reads unchanged (the identity upcast:
+versions 1 to 23 decode unchanged; a one-query panel keeps its `query`). Every write stores version 23. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v22 row | Reads a v24 row | Writes |
+| Server | Reads a v1 to v22 row | Reads a v23 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 24 |
-| the previous release (v15, v20 or v22), during a rolling upgrade | yes (its own versions) | 503 `unavailable` (too new); nothing is written | 15, 20 or 22 |
+| this release | unchanged | parsed | `schema_version` 23 |
+| the previous release (v22), during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | 22 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v24 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with a line's `lineInterpolation` (or any other v24 key) sent to the previous release (`POST`, or
+v23 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with a line's `lineInterpolation` (or any other v23 key) sent to the previous release (`POST`, or
 `PUT` over a board it can read) is 400, the first field `board.json.unknownKey` at
 `/panels/<i>/vis/options/lineInterpolation`: it knows no such key, so nothing is written. The web
 client shows that refusal as "This server does not support these style options yet". The v22 →
-v20 upgrade behaved the same way for a line's `drawStyle` (or any other v22 key), at
-`/panels/<i>/vis/options/drawStyle`, with the same text. The v20 → v15
+v21 upgrade behaved the same way for a line's `drawStyle` (or any other v22 key), at
+`/panels/<i>/vis/options/drawStyle`, with the same text. The v21 → v20
+upgrade behaved the same way for a histogram panel, with `board.vis.kind.invalid` at
+`/panels/<i>/vis/kind` (the field error on the panel's kind). The v20 → v19
 upgrade behaved the same way for a line's `fillOpacity` (or `gradientMode`, `stack`,
-`stackGroup`), at `/panels/<i>/vis/options/fillOpacity`, with the same text. The v15 → v14
-upgrade behaved the same way for a panel's `queries`, with `board.json.unknownKey` at
+`stackGroup`), with `board.json.unknownKey` at `/panels/<i>/vis/options/fillOpacity` ("This
+server does not support these style options yet"). The v19 → v18
+upgrade behaved the same way for a table or bar gauge panel, with `board.vis.kind.invalid` at
+`/panels/<i>/vis/kind` ("This server does not support table panels yet"). The v18 → v17 upgrade behaved the same way for a state timeline panel, with
+`board.vis.kind.invalid` at `/panels/<i>/vis/kind` ("This server does not support state timeline
+panels yet"). The v17 → v16 upgrade behaved the same way for a Logs panel's `dedupe`,
+with `board.json.unknownKey` at `/panels/<i>/vis/options/dedupe` ("This server does not support
+saved log display options yet"). The v16 → v15 upgrade behaved the same way for a Logs
+panel's `minimap` or `prettify`, with `board.json.unknownKey` at `/panels/<i>/vis/options/minimap`
+(the same text). The v15 → v14 upgrade behaved the same way for a panel's `queries`, with `board.json.unknownKey` at
 `/panels/<i>/queries` ("This server does not support multiple queries yet"). The v14 → v13 upgrade behaved the same way for a stat's `queryType`, with
 `board.json.unknownKey` at `/panels/<i>/vis/options/queryType` ("This server does not
 support instant stat panels yet"). The v13 → v12 upgrade behaved the same way for a `refresh` or
@@ -771,6 +874,27 @@ first widget.
 reads a real row of the current version with `max` one less, as the previous release did, and `TestSaveWritesCurrentSchema`
 checks what a save stores. `make itest-old-binary` runs the previous release's binary itself beside
 this one ([the database page](database.md#old-binaries-and-make-itest-old-binary)).
+
+### Histogram (v21)
+
+`vis.kind: "histogram"` bins the series' values (T21 §5; [the client](../client/histogram.md)).
+Its options, each optional:
+
+| Key | Type | Values | Rule key |
+|---|---|---|---|
+| `groupBy` | string or null | `""` or null (no groups), or a label name `^[A-Za-z_][A-Za-z0-9_.]{0,99}$` | `board.options.groupBy.invalid` |
+| `binMode` | string | `auto` (default), `count`, `width` | `board.options.binMode.invalid` |
+| `binCount` | number | a whole number 1 to 200; only with `binMode: count` (default 20) | `board.options.binCount.invalid` |
+| `binWidth` | number | 0 < w ≤ 1e15; required with `binMode: width`; refused with another mode or with `scale: log` | `board.options.binWidth.invalid` |
+| `scale` | string | `linear` (default), `log` | `board.options.scale.invalid` |
+| `groupMode` | string | `stack` (default), `overlay` | `board.options.groupMode.invalid` |
+| `cumulative` | string | `none` (default), `cdf`, `ecdf` | `board.options.cumulative.invalid` |
+
+A histogram has no `vis.thresholds` (`board.json.unknownKey`), and no depth, perspective, bevel,
+shadow or other 3D key (T21-001; any key the kind does not allow is `board.json.unknownKey`). The
+upcast to v21 is the identity. The fixtures are `api/fixtures/board-spec/v21-histogram.json` and
+the `hist-*` rows of `invalid.json`; an older binary refuses a histogram panel with
+`board.vis.kind.invalid` (`itest:board-spec-old-binary`).
 
 ## Concurrency: `ETag` and `If-Match`
 

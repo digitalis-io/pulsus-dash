@@ -1,0 +1,60 @@
+/**
+ * The baseline delta (T22-012, ADR-0051): pure, with no import of the planners, so the Canvas 2D
+ * stat tile and the DOM tile buttons read the same text. `deltaText` is the unqualified delta that
+ * the table view and CSV show.
+ */
+import type { Completeness } from '../data/decode';
+import { formatValue, type Unit } from '../i18n/format';
+import { t } from '../i18n/t';
+
+const NO_UNIT: Unit = { kind: 'none' };
+
+/**
+ * The baseline delta (T22-012): `▲`, `▼` or `=`, a space, `formatValue(|d|)` and ` %`, with
+ * d = (v − b)/|b| × 100; null when b is null, 0 or not finite, or v is not finite.
+ */
+export function deltaText(v: number, b: number | null): string | null {
+  if (b === null || b === 0 || !Number.isFinite(b) || !Number.isFinite(v)) return null;
+  const d = ((v - b) / Math.abs(b)) * 100;
+  const glyph = d > 0 ? '▲' : d < 0 ? '▼' : '=';
+  return `${glyph} ${formatValue(Math.abs(d), NO_UNIT)} %`;
+}
+
+export interface StatDelta {
+  /** The delta as drawn, qualified when the baseline run is incomplete; null: none. */
+  readonly text: string | null;
+  /** Why there is no delta (the tile's tooltip); null when there is one. */
+  readonly reason: string | null;
+  /** The tooltip's baseline note when the baseline run is incomplete (T22-006 (3)). */
+  readonly note: string | null;
+}
+
+/**
+ * A tile's delta of `v` against `b` (T22-012): none, with the reason, when b is missing, not finite
+ * or 0, or v is not finite; else `deltaText`, with ` (baseline truncated)` or ` (baseline limited)`
+ * when the baseline run `q` is truncated or warned (T22-006 (3)), and the matching tooltip note.
+ */
+export function statDelta(v: number, b: number | null, q: Completeness | null): StatDelta {
+  if (b === null || !Number.isFinite(b)) {
+    return { text: null, reason: t('stat.delta.noBaseline'), note: null };
+  }
+  if (b === 0) return { text: null, reason: t('stat.delta.zero'), note: null };
+  const text = deltaText(v, b);
+  if (text === null) return { text: null, reason: t('stat.delta.noValue'), note: null };
+  if (q?.truncated === true) {
+    return {
+      text: t('stat.delta.truncated', { delta: text }),
+      reason: null,
+      note: t('coverage.baselineTruncated'),
+    };
+  }
+  const w = q?.warnings.length ?? 0;
+  if (w > 0) {
+    return {
+      text: t('stat.delta.limited', { delta: text }),
+      reason: null,
+      note: t(w === 1 ? 'coverage.baselineLimitedOne' : 'coverage.baselineLimited', { n: w }),
+    };
+  }
+  return { text, reason: null, note: null };
+}

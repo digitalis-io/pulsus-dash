@@ -22,6 +22,7 @@ import {
 } from '../inspector/host';
 import { seriesName } from '../data/frames';
 import { createClock } from '../state/clock';
+import { PREFERS_REDUCED_MOTION } from '../theme/motion';
 import { TimeZoneContext } from '../state/timeZone';
 import { ClockContext } from '../state/useTimeContext';
 import type { BoardFilter } from '../state/boardParams';
@@ -192,7 +193,7 @@ export function stubReducedMotion(reduce: boolean): () => void {
     writable: true,
     value: (q: string): MediaQueryList =>
       ({
-        matches: q.includes('prefers-reduced-motion') ? reduce : false,
+        matches: q === PREFERS_REDUCED_MOTION ? reduce : false,
         media: q,
         onchange: null,
         addEventListener: () => undefined,

@@ -2,7 +2,8 @@
  * Boots the render worker (plan #68 C1 §4.1, T03 §4.2): `boot` with the compiled `Module`, then
  * the first `status`. On status 1 or 2 the render worker starts the rayon pool, asking for each
  * pool thread with `spawn-pool{ptr}`; this module starts a pool worker on the same module and
- * shared memory for each. No status within the timeout counts as Failed. The main thread never
+ * shared memory for each. No status within the timeout of the worker's `loaded` (its script has
+ * loaded and runs) counts as Failed; the script's download is not timed. The main thread never
  * instantiates the module (T03-003).
  *
  * Plan #68 C2d2: in ST (`mode: 'st'`) the boot message has no pool size, no pool worker is ever
@@ -36,6 +37,11 @@ export interface RenderOptions {
   readonly spawnRender: () => WorkerLike;
   readonly spawnPool: () => WorkerLike;
   readonly timeoutMs: number;
+  /**
+   * How long the worker's script may take to load (its `loaded`) before the boot fails; default
+   * `LOAD_TIMEOUT_MS`. A slow network gets this long, not the boot timeout.
+   */
+  readonly loadTimeoutMs?: number;
   /** `events` from the render worker. */
   readonly onEvents: (json: string) => void;
   /** An uncaught error in the render worker (a trap). */
@@ -59,12 +65,18 @@ export interface RenderOptions {
   readonly onProbeSynth?: (m: Extract<RenderToMain, { t: 'probe-synth' }>) => void;
   /** The probe build: the worker's `probe-chunk` answer. */
   readonly onProbeChunk?: (m: Extract<RenderToMain, { t: 'probe-chunk' }>) => void;
+  /** #69 Part 1: the fallback faces the worker's text needs. */
+  readonly onFaceNeed?: (files: readonly string[]) => void;
+  /** #69 Part 1 (the test build): a hook's reply. */
+  readonly onProbeReply?: (req: number, json: string) => void;
 }
 
 export interface RenderHandle {
   readonly worker: WorkerLike;
   /** The first status, or null when none came in time. */
   readonly status: Promise<Status | null>;
+  /** Why `status` is null: `timeout`, `worker load timeout` or `worker error: …`. */
+  failure(): string;
   /** Ends the render and pool workers. */
   terminate(): void;
 }
@@ -117,12 +129,26 @@ export function startRender(o: RenderOptions): RenderHandle {
   const status = new Promise<Status | null>((resolve) => {
     settle = resolve;
   });
-  const timer = setTimeout(() => {
+  let why = 'timeout';
+  // The boot timeout runs from the worker's `loaded`, not its spawn: fetching the worker's script
+  // (on a dev server, its whole module graph) over a slow network is not a slow boot (T03 §9.3).
+  // The load itself has its own, longer, ceiling.
+  let loaded = false;
+  let timer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
+    why = 'worker load timeout';
     settle(null);
-  }, o.timeoutMs);
+  }, o.loadTimeoutMs ?? LOAD_TIMEOUT_MS);
   worker.addEventListener('message', (e) => {
     const m = (e as MessageEvent<RenderToMain>).data;
     switch (m.t) {
+      case 'loaded':
+        if (loaded) return;
+        loaded = true;
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          settle(null);
+        }, o.timeoutMs);
+        return;
       case 'status':
         clearTimeout(timer);
         memory = m.memory ?? null;
@@ -158,10 +184,19 @@ export function startRender(o: RenderOptions): RenderHandle {
       case 'probe-chunk':
         o.onProbeChunk?.(m);
         return;
+      case 'face-need':
+        o.onFaceNeed?.(m.files);
+        return;
+      case 'probe-reply':
+        o.onProbeReply?.(m.req, m.json);
+        return;
     }
   });
   worker.addEventListener('error', (e) => {
     clearTimeout(timer);
+    // Before a status this is the boot's failure (a script that did not load, or a throw).
+    const msg = (e as { message?: unknown } | null)?.message;
+    why = `worker error: ${typeof msg === 'string' && msg !== '' ? msg : 'the script did not load or threw'}`;
     settle(null);
     o.onError(e);
   });
@@ -185,6 +220,7 @@ export function startRender(o: RenderOptions): RenderHandle {
   return {
     worker,
     status,
+    failure: () => why,
     terminate() {
       clearTimeout(timer);
       worker.terminate();
@@ -192,5 +228,8 @@ export function startRender(o: RenderOptions): RenderHandle {
     },
   };
 }
+
+/** How long the render worker's script may take to arrive (its `loaded`) on a slow network. */
+export const LOAD_TIMEOUT_MS = 60_000;
 
 export { BOOT_TIMEOUT_MS };

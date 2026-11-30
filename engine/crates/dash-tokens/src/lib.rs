@@ -44,6 +44,17 @@ pub enum ColourRole {
     Selection,
     /// The selection underlay (T25-006).
     Focus,
+    /// Chips behind labels drawn inside the plot (#69 Part 1): Canvas 2D's `chip`.
+    Surface2,
+    /// Threshold label text per state (#284).
+    WatchText,
+    DegradedText,
+    FailingText,
+    /// A time region's band (T27-007).
+    Region,
+    /// The 3D waterfall's back lanes and comparison lane (owner decision 2026-11-30).
+    WaterfallLane,
+    WaterfallCompare,
 }
 
 /// The token of `role` in `theme`.
@@ -62,6 +73,13 @@ pub fn colour(theme: Theme, role: ColourRole) -> Rgba8 {
         (Theme::Dark, ColourRole::Failing) => dark::FAILING,
         (Theme::Dark, ColourRole::Selection) => dark::SELECTION,
         (Theme::Dark, ColourRole::Focus) => dark::FOCUS,
+        (Theme::Dark, ColourRole::Surface2) => dark::SURFACE_2,
+        (Theme::Dark, ColourRole::WatchText) => dark::WATCH_TEXT,
+        (Theme::Dark, ColourRole::DegradedText) => dark::DEGRADED_TEXT,
+        (Theme::Dark, ColourRole::FailingText) => dark::FAILING_TEXT,
+        (Theme::Dark, ColourRole::Region) => dark::REGION,
+        (Theme::Dark, ColourRole::WaterfallLane) => dark::WATERFALL_LANE,
+        (Theme::Dark, ColourRole::WaterfallCompare) => dark::WATERFALL_COMPARE,
         (Theme::Light, ColourRole::Surface1) => light::SURFACE_1,
         (Theme::Light, ColourRole::Hairline) => light::HAIRLINE,
         (Theme::Light, ColourRole::ChartGrid) => light::CHART_GRID,
@@ -74,6 +92,13 @@ pub fn colour(theme: Theme, role: ColourRole) -> Rgba8 {
         (Theme::Light, ColourRole::Failing) => light::FAILING,
         (Theme::Light, ColourRole::Selection) => light::SELECTION,
         (Theme::Light, ColourRole::Focus) => light::FOCUS,
+        (Theme::Light, ColourRole::Surface2) => light::SURFACE_2,
+        (Theme::Light, ColourRole::WatchText) => light::WATCH_TEXT,
+        (Theme::Light, ColourRole::DegradedText) => light::DEGRADED_TEXT,
+        (Theme::Light, ColourRole::FailingText) => light::FAILING_TEXT,
+        (Theme::Light, ColourRole::Region) => light::REGION,
+        (Theme::Light, ColourRole::WaterfallLane) => light::WATERFALL_LANE,
+        (Theme::Light, ColourRole::WaterfallCompare) => light::WATERFALL_COMPARE,
     }
 }
 

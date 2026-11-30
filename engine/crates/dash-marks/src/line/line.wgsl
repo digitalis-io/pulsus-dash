@@ -17,6 +17,9 @@ struct Out {
   @location(2) @interpolate(flat) r: f32,
   @location(3) @interpolate(flat) kind: u32,
   @location(4) @interpolate(flat) colour: vec4<f32>,
+  // #69 Part 1: the instance's depth after the divide, and its depth cue (the lit draw).
+  @location(5) @interpolate(flat) depth: f32,
+  @location(6) @interpolate(flat) cue: f32,
 };
 
 /// Clips the device-px segment a→b to the rows [−m, H + m] (x needs no clip: columns lie in the
@@ -55,9 +58,20 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f3
   let kind = (flags >> 4u) & 3u;
   let slot = flags & 15u;
   let lane = flags >> 16u;
-  let z = view.lane_z0 + f32(lane) * view.lane_dz;
+  var z = view.lane_z0 + lane_pos(lane) * view.lane_dz;
+  if (kind == 3u) {
+    // The guides lie on the back wall in 3D (z 0 in 2D).
+    z = view.depth3d.z;
+  }
   o.kind = kind;
   o.colour = view.colours[min(slot, 9u)];
+  // #69 Part 1: the lanes past the 2D cap fade in; the item's alpha (the ribbon crossfade).
+  if (kind != 3u) {
+    let styled = lane_colour(lane, o.colour);
+    o.colour = vec4<f32>(styled.rgb, styled.a * item_alpha(lane));
+  }
+  o.depth = 0.0;
+  o.cue = 0.0;
   let skipped = select(view.lane_only != ALL_LANES && lane != view.lane_only, view.guides == 0u, kind == 3u);
   if (skipped) {
     o.pos = vec4<f32>(-2.0, -2.0, 0.0, 1.0);
@@ -70,12 +84,27 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f3
   var corner = array<vec2<f32>, 6>(vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0), vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0));
   let k = corner[vi % 6u];
   if (kind == 3u) {
-    // Guide: x ∈ plot, y ∈ [va, va + 1) CSS px, coverage 1.
+    // Guide: x ∈ plot, y ∈ [va, va + 1) CSS px, coverage 1. In 3D a hairline quad along the
+    // wall's row: its device ends, one device px tall.
     let p0 = device(view.plot.x, va, z);
     let p1 = device(view.plot.x + view.plot.z, va + 1.0, z);
     o.a = p0;
     o.b = p1;
     o.r = 0.0;
+    if (view.depth3u.z == 1u) {
+      let q1 = device(view.plot.x + view.plot.z, va, z);
+      let d0 = depth_of(view.plot.x, va, z);
+      let d1 = depth_of(view.plot.x + view.plot.z, va, z);
+      if (d0.y * d1.y == 0.0) {
+        o.pos = vec4<f32>(-2.0, -2.0, 0.0, 1.0);
+        return o;
+      }
+      let along = mix(p0, q1, k.x) + vec2<f32>(0.0, k.y * max(view.dpr, 1.0));
+      o.depth = mix(d0.x, d1.x, k.x);
+      o.pos = to_clip_z(along, o.depth);
+      o.kind = 4u;
+      return o;
+    }
     o.pos = to_clip(mix(p0, p1, k));
     return o;
   }
@@ -101,9 +130,19 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f3
   if (kind == 2u) {
     yb = ya;
   }
-  var r = view.width_css * 0.5 * view.dpr;
-  if (kind == 2u) { r = view.width_css * view.dpr; }
+  var r = view.width_css * 0.5 * view.dpr * lane_width(lane);
+  if (kind == 2u) { r = view.width_css * view.dpr * lane_width(lane); }
   let ends = clip_rows(device(xa, ya, z), device(xbb, yb, z), r + 2.0);
+  if (view.depth3u.z == 1u) {
+    let da = depth_of(xa, ya, z);
+    let db = depth_of(xbb, yb, z);
+    if (da.y * db.y == 0.0) {
+      o.pos = vec4<f32>(-2.0, -2.0, 0.0, 1.0);
+      return o;
+    }
+    o.depth = 0.5 * (da.x + db.x);
+    o.cue = 0.5 * (da.z + db.z);
+  }
   let a = ends[0];
   let b = ends[1];
   let ab = b - a;
@@ -117,13 +156,91 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f3
   o.a = a;
   o.b = b;
   o.r = r;
-  o.pos = to_clip(p);
+  o.pos = to_clip_z(p, o.depth);
   return o;
+}
+
+/// The capsule's coverage at the fragment, with the reveal's head; < 0: not drawn.
+fn coverage(i: Out) -> vec2<f32> {
+  let p = i.pos.xy;
+  let ab = i.b - i.a;
+  let ap = p - i.a;
+  let len2 = dot(ab, ab);
+  let h = dot(ap, ab);
+  var d: f32;
+  if (len2 <= 0.0 || h <= 0.0) {
+    d = length(ap);
+  } else if (h >= len2) {
+    d = length(p - i.b);
+  } else {
+    d = abs(ap.x * ab.y - ap.y * ab.x) / sqrt(len2);
+  }
+  let glow = reveal_glow(p.x);
+  if (glow < 0.0) {
+    return vec2<f32>(-1.0, 0.0);
+  }
+  return vec2<f32>(clamp(i.r + 0.5 + glow * 1.5 - d, 0.0, 1.0), glow);
+}
+
+/// #69 Part 1 (plan §3.3): the depth prepass of the depth-tested draw writes the depth of every
+/// fragment at least half covered, so a nearer lane hides a farther one whatever the draw order,
+/// and anti-aliased edges never hide what is behind them.
+@fragment
+fn fs_depth(i: Out) -> @location(0) vec4<f32> {
+  if (i.kind == 3u || i.kind == 4u) {
+    discard;
+  }
+  let c = coverage(i);
+  if (c.x < 0.5 || i.colour.a <= 0.0) {
+    discard;
+  }
+  return i.colour;
+}
+
+/// A stroke fragment at least this covered is a core (the prepass's threshold).
+const CORE: f32 = 0.5;
+
+/// The depth-tested draw's cores (owner decision 2026-11-30): the guides, and each stroke
+/// fragment at least half covered, drawn as fully covered once per pixel (`line_core`): a
+/// translucent lane's overlapping segments never add up, and no partly covered core hides a
+/// fully covered one.
+@fragment
+fn fs_core(i: Out) -> @location(0) vec4<f32> {
+  if (!styled() || (i.kind != 3u && i.kind != 4u && coverage(i).x < CORE)) {
+    discard;
+  }
+  return shade(i, true);
+}
+
+/// The lanes are styled (the waterfall or the perspective look, on the way there or there): the
+/// core and fringe split applies; otherwise the fringe pass draws every fragment as before, so a
+/// front pose is the 2D picture.
+fn styled() -> bool {
+  return view.front.x >= 0.0 && (view.style.x > 0.0 || view.style.y > 0.0);
+}
+
+/// The depth-tested draw's anti-aliased fringes: the stroke fragments partly covered, where no
+/// core was drawn.
+@fragment
+fn fs_fringe(i: Out) -> @location(0) vec4<f32> {
+  if (styled() && (i.kind == 3u || i.kind == 4u || coverage(i).x >= CORE)) {
+    discard;
+  }
+  return shade(i, false);
 }
 
 @fragment
 fn fs(i: Out) -> @location(0) vec4<f32> {
+  return shade(i, false);
+}
+
+/// The fragment's colour; `core`: drawn at full coverage.
+fn shade(i: Out, core: bool) -> vec4<f32> {
   if (i.kind == 3u) {
+    return i.colour;
+  }
+  if (i.kind == 4u) {
+    // A 3D guide: one device px tall, its colour as in 2D.
     return i.colour;
   }
   let p = i.pos.xy;
@@ -149,5 +266,5 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
     discard;
   }
   let rgb = mix(i.colour.rgb, vec3<f32>(1.0), 0.55 * glow * glow);
-  return vec4<f32>(rgb, i.colour.a * cov);
+  return vec4<f32>(lit(rgb, i.cue), i.colour.a * select(cov, 1.0, core));
 }

@@ -762,4 +762,63 @@ describe('unit:board-log-panels', () => {
     expect(row?.querySelector('[data-log-labels]')).toBeNull();
     expect(row?.querySelector('[data-log-glyph]')).not.toBeNull();
   });
+
+  // unit:log-display-saved (#370, T26-010): the saved minimap and prettify are the panel's start;
+  // a viewer's change is this session's only and never saved.
+  it('BL32 saved prettify on and minimap off: the panel opens so; a viewer toggle is not saved', async () => {
+    const saved = {
+      ...S,
+      vis: { kind: 'logs' as const, options: { minimap: false, prettify: true } },
+    };
+    const t = await open([saved]);
+    const saveSpy = vi.spyOn(t.api, 'saveBoard');
+    show('S');
+    await waitFor(() => {
+      expect(t.logs).toHaveLength(1);
+    });
+    await t.logs[0]?.resolve(lines(3, { line: () => '{"a":1}' }));
+    await waitFor(() => {
+      expect(list('S').querySelector('[data-log-row]')).not.toBeNull();
+    });
+    const p = panelOf('S');
+    expect(p.querySelector('[data-log-minimap]')).toBeNull();
+    const line = list('S').querySelector('[data-log-row] [data-log-line]');
+    expect(line?.textContent).toBe('{\n  "a": 1\n}');
+    await t.user.click(within(p).getByRole('button', { name: 'Display' }));
+    const item = await screen.findByRole('menuitemcheckbox', { name: 'Minimap' });
+    expect(item).toHaveAttribute('aria-checked', 'false');
+    await t.user.click(item);
+    await waitFor(() => {
+      expect(p.querySelector('[data-log-minimap]')).not.toBeNull();
+    });
+    await flush();
+    expect(saveSpy).not.toHaveBeenCalled();
+  });
+
+  // unit:log-display-saved (#372, T26-025): a board saved with dedupe numbers opens deduplicated;
+  // a viewer's change is this session's only and never saved.
+  it('BL33 saved dedupe numbers: the panel opens deduplicated; a viewer change is not saved', async () => {
+    const saved = { ...S, vis: { kind: 'logs' as const, options: { dedupe: 'numbers' as const } } };
+    const t = await open([saved]);
+    const saveSpy = vi.spyOn(t.api, 'saveBoard');
+    show('S');
+    await waitFor(() => {
+      expect(t.logs).toHaveLength(1);
+    });
+    // 6 lines: `req 1`, `req 2`, `req 3` fold under Numbers, then `done`, `req 9`, `req 10`.
+    const text = ['req 1', 'req 2', 'req 3', 'done', 'req 9', 'req 10'];
+    await t.logs[0]?.resolve(lines(6, { line: (i) => text[i] ?? '' }));
+    const p = panelOf('S');
+    await waitFor(() => {
+      expect(p.querySelectorAll('[data-log-derived] [data-log-row]')).toHaveLength(3);
+    });
+    expect(p.querySelector('[data-log-derived] [data-log-dupes]')?.textContent).toBe('×3');
+    await t.user.click(within(p).getByRole('button', { name: 'Display' }));
+    await t.user.click(await screen.findByRole('menuitemradio', { name: 'Off' }));
+    await waitFor(() => {
+      expect(p.querySelector('[data-log-derived]')).toBeNull();
+    });
+    await flush();
+    expect(saveSpy).not.toHaveBeenCalled();
+  });
 });

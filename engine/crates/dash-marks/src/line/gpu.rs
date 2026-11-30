@@ -117,8 +117,13 @@ pub(super) struct PassU {
     pub(super) pad: [u32; 2],
 }
 
-/// The draw uniform (`line.wgsl` `View`, 304 bytes; plan #68 C2c2 appends the pass fields, the
-/// range morph the reveal).
+/// The waterfall's line widths against the item's (owner decision 2026-11-30): its back lanes thin,
+/// its selected lane thicker.
+const BACK_LANE_WIDTH: f32 = 0.6;
+const FRONT_LANE_WIDTH: f32 = 1.5;
+
+/// The draw uniform (`line.wgsl` `View`; plan #68 C2c2 appends the pass fields, the range morph
+/// the reveal, #69 Part 1 the 3D fields).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 struct ViewU {
@@ -140,6 +145,26 @@ struct ViewU {
     /// The reveal's x and trail, device px (`passes::NO_REVEAL`: none).
     reveal: [f32; 2],
     pad: [f32; 2],
+    /// #69 Part 1: (fade alpha, item alpha, guides' z, lit).
+    depth3d: [f32; 4],
+    /// #69 Part 1: (fade_from, ribbon mode, depth-tested, angular).
+    depth3u: [u32; 4],
+    /// #69 Part 1: the depth cue (k_w, k_z, k_0, 0).
+    cue: [f32; 4],
+    /// The lane styling (selected lane (< 0: none), depth fade, back width, selected width).
+    front: [f32; 4],
+    /// The waterfall's back-lane, comparison and selected colours (owner decision 2026-11-30).
+    wf_lane: [f32; 4],
+    wf_compare: [f32; 4],
+    wf_front: [f32; 4],
+    /// (waterfall amount, perspective amount, comparison lane (< 0: none), deepest lane).
+    style: [f32; 4],
+    /// #69 Part 1: the front's move (from, to, progress, 0).
+    front_move: [f32; 4],
+    /// #69 Part 1: the right axis's lanes drawn in 2D (first natural lane, count, 0, 0).
+    fade_right: [u32; 4],
+    /// The background (the waterfall's hidden-line fill, ribbon mode 3).
+    wf_bg: [f32; 4],
 }
 
 /// A buffer that grows on demand and is never shrunk (L3).
@@ -249,6 +274,16 @@ pub(super) struct Frame<'a> {
     pub(super) area: bool,
     dim: Option<wgpu::TextureView>,
     dim_first: bool,
+    /// #69 Part 1 (plan §3.3): the depth target of a `Test` list, and whether the next pass clears
+    /// it.
+    pub(super) depth: Option<wgpu::TextureView>,
+    depth_first: bool,
+    /// The Line item being drawn's 3D form.
+    pub(super) line3d: crate::desc::LineDepth,
+    /// The item draws its ribbon (1 the value-extruded one, 2 the fill) after its prepass.
+    pub(super) ribbon: u32,
+    /// The fill ribbon's top alpha (the item's area, ADR-0036).
+    pub(super) fill_alpha: f32,
 }
 
 /// The line renderer. One per device; it owns the pipelines, the per-item buffers and the
@@ -289,6 +324,11 @@ pub struct Renderer {
     pub(super) composite: Composite,
     /// The passes of the last render (test hook).
     pub(super) passes: Vec<PassKind>,
+    /// The depth target of `Test` lists (plan §3.3), at the last size.
+    depth_target: Option<(wgpu::TextureView, (u32, u32))>,
+    /// M8 text and M2 planes (#69 Part 1).
+    pub(crate) text: crate::text::TextPass,
+    pub(crate) planes: crate::planes::PlanePass,
 }
 
 /// The fields of a `MarkItem::Line`.
@@ -307,6 +347,7 @@ pub(super) struct LineRef<'a> {
     pub(super) emphasis: Option<&'a crate::desc::Emphasis>,
     pub(super) area: Option<crate::desc::Area>,
     pub(super) reveal: Option<crate::desc::Reveal>,
+    pub(super) depth: crate::desc::LineDepth,
 }
 
 impl<'a> LineRef<'a> {
@@ -327,6 +368,7 @@ impl<'a> LineRef<'a> {
                 emphasis,
                 area,
                 reveal,
+                depth,
             } => Some(Self {
                 chunk,
                 series,
@@ -342,11 +384,14 @@ impl<'a> LineRef<'a> {
                 emphasis: emphasis.as_ref(),
                 area: *area,
                 reveal: *reveal,
+                depth: *depth,
             }),
             MarkItem::Guides { .. }
             | MarkItem::Overlay { .. }
             | MarkItem::Fill { .. }
-            | MarkItem::Marks { .. } => None,
+            | MarkItem::Marks { .. }
+            | MarkItem::Text { .. }
+            | MarkItem::Planes { .. } => None,
         }
     }
 
@@ -420,6 +465,9 @@ impl Renderer {
             dim: None,
             composite: Composite::new(ctx, format),
             passes: Vec::new(),
+            depth_target: None,
+            text: crate::text::TextPass::new(ctx, format),
+            planes: crate::planes::PlanePass::new(ctx, format),
             view_buf,
             compute,
             instances,
@@ -452,7 +500,9 @@ impl Renderer {
                 MarkItem::Guides { .. }
                 | MarkItem::Overlay { .. }
                 | MarkItem::Fill { .. }
-                | MarkItem::Marks { .. } => false,
+                | MarkItem::Marks { .. }
+                | MarkItem::Text { .. }
+                | MarkItem::Planes { .. } => false,
             })
         });
     }
@@ -477,6 +527,7 @@ impl Renderer {
             return None;
         }
         self.prepare_dim(ctx, list, size);
+        let depth = self.prepare_depth(ctx, list, size);
         let mut f = Frame {
             list,
             view: target.view(),
@@ -486,6 +537,11 @@ impl Renderer {
             area: false,
             dim: self.dim.as_ref().map(|d| d.view.clone()),
             dim_first: true,
+            depth,
+            depth_first: true,
+            line3d: crate::desc::LineDepth::default(),
+            ribbon: 0,
+            fill_alpha: 0.0,
         };
         let complete = self.draw(ctx, &mut f, None);
         let drawn = (complete && !list.items.is_empty()).then_some(DrawnEvent {
@@ -517,6 +573,7 @@ impl Renderer {
         self.passes.clear();
         let size = target.size_px();
         if size.0 > 0 && size.1 > 0 {
+            let depth = self.prepare_depth(ctx, list, size);
             let mut f = Frame {
                 list,
                 view: target.view(),
@@ -526,6 +583,11 @@ impl Renderer {
                 area: false,
                 dim: None,
                 dim_first: true,
+                depth,
+                depth_first: true,
+                line3d: crate::desc::LineDepth::default(),
+                ribbon: 0,
+                fill_alpha: 0.0,
             };
             let _ = self.draw(ctx, &mut f, Some(instances));
         }
@@ -599,6 +661,20 @@ impl Renderer {
             let Some(line) = LineRef::of(item) else {
                 continue;
             };
+            f.line3d = line.depth;
+            f.ribbon = if f.depth.is_none() {
+                0
+            } else if line.depth.ribbon {
+                1
+            } else if line.area.is_some() {
+                2
+            } else if line.depth.front_lane != u32::MAX {
+                // The waterfall's hidden-line fill (owner decision 2026-11-30).
+                3
+            } else {
+                0
+            };
+            f.fill_alpha = line.area.map_or(0.0, |a| a.alpha_top);
             let g = std::mem::take(&mut guides);
             complete &= match replace {
                 Some(raw) => {
@@ -614,14 +690,38 @@ impl Renderer {
             self.write_view(ctx, f, guides_plot, (0.0, 0.0), &Pass::all(0.0));
             complete &= self.draw_list(ctx, f, &guides);
         }
-        // The overlay last, over everything, unclipped (plan #68 C2b §3.2).
+        // The overlay, text and planes over the lines, unclipped, in item order (plan #68 C2b
+        // §3.2; #69 Part 1: the layer's planes and labels, then the hover's overlay last).
         for item in &f.list.items {
-            if let MarkItem::Overlay { shapes } = item
-                && !shapes.is_empty()
-            {
-                let load = Self::load_op(f);
-                self.overlay
-                    .draw(ctx, &f.view, f.size, f.list.dpr, load, shapes, None, None);
+            match item {
+                MarkItem::Overlay { shapes } if !shapes.is_empty() => {
+                    let load = Self::load_op(f);
+                    self.overlay
+                        .draw(ctx, &f.view, f.size, f.list.dpr, load, shapes, None, None);
+                }
+                MarkItem::Planes { quads } if !quads.is_empty() => {
+                    let load = Self::load_op(f);
+                    let depth = f.depth.clone();
+                    let clear = f.depth_first;
+                    self.planes
+                        .draw(ctx, &f.view, depth.as_ref(), clear, f.list, load, quads);
+                    f.depth_first = false;
+                }
+                MarkItem::Text { runs, shapes } if self.text.enabled() => {
+                    if !shapes.is_empty() {
+                        let load = Self::load_op(f);
+                        self.overlay
+                            .draw(ctx, &f.view, f.size, f.list.dpr, load, shapes, None, None);
+                    }
+                    if !runs.is_empty() {
+                        let load = Self::load_op(f);
+                        self.text.draw(ctx, &f.view, f.size, f.list, load, runs);
+                        // A label waits for a lazy face (plan §4.1, T02 §9): this presentation
+                        // is not the frame's drawn one; the frame is drawn again when it lands.
+                        complete &= !self.text.waiting;
+                    }
+                }
+                _ => {}
             }
         }
         if f.first {
@@ -659,6 +759,71 @@ impl Renderer {
             colour: p.colour.unwrap_or([0.0; 4]),
             reveal: p.reveal,
             pad: [0.0; 2],
+            depth3d: [1.0, 1.0, 0.0, 0.0],
+            depth3u: [u32::MAX, 0, 0, 0],
+            cue: [0.0; 4],
+            front: [-1.0, 0.0, 1.0, 1.0],
+            wf_lane: [0.0; 4],
+            wf_compare: [0.0; 4],
+            wf_front: [0.0; 4],
+            style: [0.0, 0.0, -1.0, 1.0],
+            wf_bg: f.list.clear.to_f32(),
+            front_move: [0.0, 0.0, 1.0, 0.0],
+            fade_right: [0; 4],
+        };
+        let v = if f.depth.is_some() {
+            let d = &f.list.view;
+            let dz = d.lane_spacing * d.morph_t;
+            ViewU {
+                lane_dz: dz,
+                area_alpha: if f.ribbon == 2 {
+                    f.fill_alpha
+                } else {
+                    v.area_alpha
+                },
+                // The 2D area pass drew the guides; in 3D the fill is this pass's ribbon.
+                guides: if f.ribbon == 2 { 1 } else { v.guides },
+                depth3d: [
+                    crate::text::second_half(d.p),
+                    f.line3d.alpha,
+                    d.back_lane * dz,
+                    1.0,
+                ],
+                depth3u: [f.line3d.fade_from, f.ribbon, 1, u32::from(f.line3d.angular)],
+                cue: d.cue,
+                // The other lanes recede as the morph's second half runs (2D at its start).
+                front_move: {
+                    let (a, b, k) = f.line3d.front_move;
+                    [a as f32, b as f32, k, 0.0]
+                },
+                fade_right: [f.line3d.fade_right.0, f.line3d.fade_right.1, 0, 0],
+                front: [
+                    if f.line3d.front_lane == u32::MAX {
+                        -1.0
+                    } else {
+                        f.line3d.front_lane as f32
+                    },
+                    dash_tokens::opacity::DEPTH_FADE,
+                    BACK_LANE_WIDTH,
+                    FRONT_LANE_WIDTH,
+                ],
+                wf_lane: d.wf_lane.to_f32(),
+                wf_compare: d.wf_compare.to_f32(),
+                wf_front: d.wf_front.to_f32(),
+                style: [
+                    d.waterfall,
+                    d.floor,
+                    if f.line3d.compare_lane == u32::MAX {
+                        -1.0
+                    } else {
+                        f.line3d.compare_lane as f32
+                    },
+                    d.back_lane,
+                ],
+                ..v
+            }
+        } else {
+            v
         };
         ctx.queue
             .write_buffer(&self.view_buf, 0, bytemuck::bytes_of(&v));
@@ -710,11 +875,27 @@ impl Renderer {
                     store: wgpu::StoreOp::Store,
                 },
             })],
-            depth_stencil_attachment: None,
+            depth_stencil_attachment: f.depth.as_ref().filter(|_| !to_dim).map(|d| {
+                wgpu::RenderPassDepthStencilAttachment {
+                    view: d,
+                    depth_ops: Some(wgpu::Operations {
+                        load: if f.depth_first {
+                            wgpu::LoadOp::Clear(1.0)
+                        } else {
+                            wgpu::LoadOp::Load
+                        },
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }
+            }),
             timestamp_writes: None,
             occlusion_query_set: None,
             multiview_mask: None,
         });
+        if !to_dim && f.depth.is_some() {
+            f.depth_first = false;
+        }
         if let Some(clip) = f.list.clip {
             let (x, y, w, h) = scissor(clip, f.list.dpr, f.size);
             pass.set_scissor_rect(x, y, w, h);
@@ -753,8 +934,43 @@ impl Renderer {
             let (_, _, w, h) = scissor(c, f.list.dpr, f.size);
             w == 0 || h == 0
         });
+        if f.depth.is_some() && f.area {
+            // In 3D the fill is the ribbon of the line's own pass (ADR-0036's area is a 2D form).
+            return;
+        }
+        let depth_tested = f.depth.is_some() && f.target == Target::Frame;
         let mut pass = Self::begin_pass(enc, f);
         if empty_clip || matches!(draw, Draw::Direct(0)) {
+            return;
+        }
+        if depth_tested {
+            // #69 Part 1 (plan §3.3): the prepass, the ribbon, then the strokes against the depth.
+            pass.set_bind_group(0, &view_bg, &[]);
+            pass.set_vertex_buffer(0, self.instances.buf.slice(..));
+            // The strokes in two passes (owner decision 2026-11-30): the cores (≥ half covered)
+            // once per pixel (a nearer depth written, tested `<`), then the anti-aliased fringes
+            // where no core is, so a translucent lane's overlapping segments never add up.
+            // The waterfall's veil (ribbon mode 3) last: it dims what lies behind each lane.
+            let pipes = [
+                Some(&self.p.line_prepass),
+                matches!(f.ribbon, 1 | 2).then_some(&self.p.ribbon),
+                Some(&self.p.line_core),
+                Some(&self.p.line_test),
+                (f.ribbon == 3).then_some(&self.p.ribbon),
+            ];
+            for pipe in pipes.into_iter().flatten() {
+                pass.set_pipeline(pipe);
+                match draw {
+                    Draw::Direct(count) => pass.draw(0..6, 0..count),
+                    Draw::Indirect => {
+                        if let Some(status) = status {
+                            pass.draw_indirect(status, 0);
+                        }
+                    }
+                }
+            }
+            drop(pass);
+            self.draws += 1;
             return;
         }
         pass.set_pipeline(if f.area {
@@ -776,6 +992,36 @@ impl Renderer {
         }
         drop(pass);
         self.draws += 1;
+    }
+
+    /// The depth target of a `Test` list (plan §3.3), at `size`; None for `Off`.
+    fn prepare_depth(
+        &mut self,
+        ctx: &GpuContext,
+        list: &DrawList,
+        size: (u32, u32),
+    ) -> Option<wgpu::TextureView> {
+        if list.depth != crate::desc::DepthMode::Test || size.0 == 0 || size.1 == 0 {
+            return None;
+        }
+        if self.depth_target.as_ref().is_none_or(|(_, s)| *s != size) {
+            let tex = ctx.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("depth"),
+                size: wgpu::Extent3d {
+                    width: size.0,
+                    height: size.1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: self.p.depth_format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            });
+            self.depth_target = Some((tex.create_view(&Default::default()), size));
+        }
+        self.depth_target.as_ref().map(|(v, _)| v.clone())
     }
 
     /// Grows the instance buffer to the next power of two ≥ `all` (at least 2^20), capped at
@@ -1044,5 +1290,25 @@ impl Renderer {
     /// The target format the pipeline was built for.
     pub fn format(&self) -> wgpu::TextureFormat {
         self.format
+    }
+
+    /// The fonts and glyph texture this renderer draws text with (#69 Part 1); None: no text.
+    pub fn set_text(&mut self, t: Option<crate::text::TextHandle>) {
+        self.text.set_shared(t);
+    }
+
+    /// A text run waited for a fallback face: draw the frame again next tick (T02 §9).
+    pub fn text_waiting(&self) -> bool {
+        self.text.waiting
+    }
+
+    /// The runs of the last draw (the test build's `probe-text`).
+    pub fn drawn_text(&self) -> &[crate::text::DrawnRun] {
+        &self.text.drawn
+    }
+
+    /// Instance writes of the text and plane marks so far (`bench:morph-3d`: none during a morph).
+    pub fn mark_writes(&self) -> u64 {
+        self.text.writes + self.planes.writes
     }
 }

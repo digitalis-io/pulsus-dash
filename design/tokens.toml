@@ -15,6 +15,12 @@ hairline = "#FFFFFF14"
 # The line chart's value guides and the plot's bottom baseline (#282 Part 2b, VL-004).
 chart-grid = "#FFFFFF0F"
 chart-axis = "#FFFFFF24"
+# A time region's band (T27-007, #69 Part 1): the accent, faint, behind the marks.
+region = "#4D9BFF1A"
+# The 3D line waterfall (owner decision 2026-11-30, T27 §4.3): its back lanes in one cool hue and
+# the comparison lane in the warm accent; the selected lane is `text`.
+waterfall-lane = "#7DBBFF"
+waterfall-compare = "#FF9E4A"
 text = "#E9EBEF"
 text-muted = "#9AA1AC"
 text-on-accent = "#F5F8FF"
@@ -123,6 +129,9 @@ map-border = "#FFFFFF1F"
 # T22-004).
 pattern-ink = "#0B0D10A6"
 category-other = "#8A919C"
+# The state timeline's reduction mark (T21-003): a neutral half-height bar for runs narrower than
+# 6 px; never a state or series colour, so it claims no identity.
+reduced = "#B4BCC8"
 # A failing board panel's glow (#282 Part 2a, VL-004 as amended): failing at 15 %. A state token:
 # only theme/stateEncoding.module.css uses it.
 failing-glow = "#E0457B26"
@@ -136,6 +145,11 @@ hairline = "#1C223314"
 # The line chart's value guides and the plot's bottom baseline (#282 Part 2b).
 chart-grid = "#1C22330F"
 chart-axis = "#1C223329"
+# A time region's band (T27-007, #69 Part 1).
+region = "#185FCC14"
+# The 3D line waterfall (owner decision 2026-11-30, T27 §4.3).
+waterfall-lane = "#1F6FD6"
+waterfall-compare = "#C8620C"
 text = "#1B1E25"
 text-muted = "#565E6B"
 text-on-accent = "#FFFFFF"
@@ -234,6 +248,8 @@ map-border = "#0B0D1029"
 # T22-004).
 pattern-ink = "#FFFFFFB3"
 category-other = "#6B7280"
+# The state timeline's reduction mark (T21-003): neutral, never a state or series colour.
+reduced = "#4B5361"
 # A failing board panel's glow (#282 Part 2a): failing at 10 %.
 failing-glow = "#B8285C1A"
 
@@ -335,6 +351,15 @@ chip = 0.12
 area = 0.28
 # The line chart's total area tint at the plot top (#282 Part 2b, ADR-0036): split over 1–4 series.
 chart-area = 0.18
+# Threshold areas and ranged events (T27-007): a state or `text-muted` fill behind the marks.
+threshold-area = 0.12
+# The 3D overlay planes and slabs (T27 §4.3, #69 Part 1): translucent enough to see the lanes
+# through.
+plane = 0.22
+# The 3D line waterfall's back lanes (owner decision 2026-11-30, T27 §4.3): bright, thin, at this
+# opacity; the perspective view's farthest lane fades by `depth-fade` at most.
+waterfall-lane = 0.62
+depth-fade = 0.25
 
 [border]
 hairline = 1
@@ -425,6 +450,8 @@ range-reveal = 350
 # A chart following an auto-refresh: the camera glides to the window moved forward, once its data is
 # in (an ease-out on `easing-out`, so the newest points slide in from the right and settle).
 range-follow = 350
+# The 2D ↔ 3D morph of a chart (T27-012, #69 Part 1), on `easing-smooth`.
+morph-3d = 300
 easing-smooth = "cubic-bezier(0.45, 0, 0.2, 1)"
 easing-spring = "cubic-bezier(0.22, 1, 0.36, 1)"
 easing-zoom = "cubic-bezier(0.16, 1, 0.3, 1)"

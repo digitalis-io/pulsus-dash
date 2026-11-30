@@ -14,7 +14,7 @@
 
 use std::sync::Arc;
 
-use dash_axes::ValueAxis;
+use dash_axes::{PlotRect, ValueAxis};
 use dash_marks::desc::{MarkItem, OverlayShape};
 use dash_scales::Range64;
 use dash_tokens::{ColourRole, Theme, colour, series_palette};
@@ -34,6 +34,152 @@ pub struct PickSnap {
     /// A stacked chunk's own values, parallel to `chunk.values` (T27-004): a row's `value`, its
     /// top the row's `drawn`; None when nothing is stacked.
     pub raw: Option<Arc<[f64]>>,
+    /// The 3D form's layout (#69 Part 1): None in 2D.
+    pub three_d: Option<Pick3d>,
+}
+
+/// One Line item of the 3D form as drawn (#69 Part 1): its chunk, the series it draws (a prefix),
+/// their lanes and the value domain of its axis.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pick3dItem {
+    pub chunk: Arc<Chunk>,
+    pub shown: usize,
+    pub lanes: Vec<u16>,
+    pub domain: Range64,
+}
+
+/// The 3D form's layout as the renderer draws it (#69 Part 1): its Line items, the lane spacing
+/// (world units at t = 1), the front's move, the plot and the time view.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pick3d {
+    pub items: Vec<Pick3dItem>,
+    pub spacing: f64,
+    pub front_move: (u32, u32, f64),
+    pub plot: PlotRect,
+    pub view: Range64,
+}
+
+/// How near a lane's line a click must be, CSS px.
+pub const PICK_3D_PX: f64 = 8.0;
+
+/// Lines this near the click (CSS px: the line's half width and the anti-aliased pixel) cover it:
+/// among them the one in front wins, as the renderer's depth test draws it.
+pub const COVER_3D_PX: f64 = dash_tokens::size::CHART_LINE as f64 / 2.0 + 1.0;
+
+impl Pick3d {
+    /// The world z of `lane` as drawn (the front's move included).
+    fn z_of(&self, lane: u16) -> f64 {
+        let (from, to, k) = self.front_move;
+        crate::depth::lane_position(u32::from(lane), from, to, k) * self.spacing
+    }
+
+    /// Series `key`'s world z and the world y (plot heights) of its sample nearest `t`; None when
+    /// it is not drawn.
+    pub fn lane_and_y(&self, key: u64, t: f64) -> Option<(f64, f64)> {
+        for it in &self.items {
+            for s in 0..it.shown.min(it.lanes.len()) {
+                if it.chunk.series[s].key_hash != key {
+                    continue;
+                }
+                let n = it.chunk.offsets[s + 1] - it.chunk.offsets[s];
+                let k = (0..n as usize).min_by(|a, b| {
+                    let da = (it.chunk.t_ms(s, *a) - t).abs();
+                    let db = (it.chunk.t_ms(s, *b) - t).abs();
+                    da.total_cmp(&db)
+                })?;
+                let v = it.chunk.series_values(s)[k];
+                let y = (v - it.domain.lo) / (it.domain.hi - it.domain.lo);
+                return Some((self.z_of(it.lanes[s]), y));
+            }
+        }
+        None
+    }
+}
+
+/// The 3D click (#69 Part 1): the drawn series whose line passes nearest CSS point (x, y), within
+/// [`PICK_3D_PX`], under `camera`; its nearest sample. None in 2D or away from every line.
+pub fn pick_item_3d(
+    s: &PickSnap,
+    camera: &crate::Camera,
+    css: crate::Size64,
+    x: f64,
+    y: f64,
+) -> Option<HoverItem> {
+    let p3 = s.three_d.as_ref()?;
+    let plot = &p3.plot;
+    let span = p3.view.hi - p3.view.lo;
+    if !(span > 0.0 && plot.width > 0.0 && plot.height > 0.0) {
+        return None;
+    }
+    let vp = camera.view_proj_in(css, plot);
+    // CSS px and the presented depth (clip z / w: smaller is nearer, as the depth test keeps).
+    let to_css = |t: f64, v: f64, z: f64, d: &Range64| {
+        let cx = plot.x + (t - p3.view.lo) / span * plot.width;
+        let cy = plot.y + (1.0 - (v - d.lo) / (d.hi - d.lo)) * plot.height;
+        let q = vp * glam::DVec4::new(cx, cy, z, 1.0);
+        (q.w > 1e-12).then(|| {
+            (
+                glam::DVec2::new(
+                    (q.x / q.w + 1.0) * 0.5 * css.w,
+                    (1.0 - q.y / q.w) * 0.5 * css.h,
+                ),
+                q.z / q.w,
+            )
+        })
+    };
+    let at = glam::DVec2::new(x, y);
+    // (covers the click, depth or distance, key, t, v): a covering line in front beats the others;
+    // otherwise the nearest line within PICK_3D_PX.
+    let mut best: Option<(bool, f64, u64, f64, f64)> = None;
+    let better = |cand: (bool, f64), cur: Option<(bool, f64)>| match cur {
+        None => true,
+        Some((cc, cv)) => (cand.0 && !cc) || (cand.0 == cc && cand.1 < cv),
+    };
+    for it in &p3.items {
+        if it.domain.hi.partial_cmp(&it.domain.lo) != Some(std::cmp::Ordering::Greater) {
+            continue;
+        }
+        for si in 0..it.shown.min(it.lanes.len()) {
+            let z = p3.z_of(it.lanes[si]);
+            let vs = it.chunk.series_values(si);
+            let mut prev: Option<(glam::DVec2, f64, f64, f64)> = None;
+            for (k, &v) in vs.iter().enumerate() {
+                let t = it.chunk.t_ms(si, k);
+                if !(t.is_finite() && v.is_finite()) {
+                    prev = None;
+                    continue;
+                }
+                let Some((c, cz)) = to_css(t, v, z, &it.domain) else {
+                    prev = None;
+                    continue;
+                };
+                if let Some((a, az, ta, va)) = prev {
+                    let ab = c - a;
+                    let l2 = ab.length_squared();
+                    let u = if l2 > 0.0 {
+                        ((at - a).dot(ab) / l2).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    let d = (at - (a + ab * u)).length();
+                    if d <= PICK_3D_PX {
+                        let covers = d <= COVER_3D_PX;
+                        let rank = if covers { az + (cz - az) * u } else { d };
+                        if better((covers, rank), best.map(|b| (b.0, b.1))) {
+                            let (bt, bv) = if u < 0.5 { (ta, va) } else { (t, v) };
+                            best = Some((covers, rank, it.chunk.series[si].key_hash, bt, bv));
+                        }
+                    }
+                }
+                prev = Some((c, cz, t, v));
+            }
+        }
+    }
+    best.map(|(_, _, key, t_ms, value)| HoverItem::Point {
+        key: format!("{key:016x}"),
+        t_ms,
+        value,
+    })
 }
 
 /// Where the hover is: nowhere, at a pointer (CSS px) or at a key index (the keyboard crosshair).
@@ -61,6 +207,9 @@ pub struct HoverOut {
     pub x_css: f64,
     pub y_css: f64,
     pub rows: Vec<HoverRowOut>,
+    /// The hovered lane's series key in 3D (its row emphasised); absent in 2D.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lane: Option<String>,
 }
 
 /// The TS `HoverRow` of a line.
@@ -224,6 +373,7 @@ pub fn hover_at(s: &PickSnap, at: HoverAt) -> Option<HoverOut> {
                 x_css: s.x_of(t_ms),
                 y_css: plot.y,
                 rows,
+                lane: None,
             })
         }
         HoverAt::Pointer { x, y } => {
@@ -235,6 +385,7 @@ pub fn hover_at(s: &PickSnap, at: HoverAt) -> Option<HoverOut> {
                 x_css: s.x_of(t_ms),
                 y_css: y,
                 rows,
+                lane: None,
             })
         }
     }
@@ -337,4 +488,105 @@ pub fn overlay_item(
         });
     }
     MarkItem::Overlay { shapes }
+}
+
+/// The 3D hover (owner decision 2026-11-30): the pointer resolves to the nearest visible lane and
+/// its time with the depth-aware pick of a click ([`pick_item_3d`]); the rows are every series at
+/// that time, as in 2D, with the hovered lane's key. Away from every line (the empty floor): None.
+/// A key index is the time step of the keyboard crosshair, placed on the front lane.
+pub fn hover_at_3d(
+    s: &PickSnap,
+    camera: &crate::Camera,
+    css: crate::Size64,
+    at: HoverAt,
+) -> Option<HoverOut> {
+    match at {
+        HoverAt::None => None,
+        HoverAt::Key(i) => {
+            let (t_ms, rows) = s.rows_at(i as usize);
+            let p3 = s.three_d.as_ref()?;
+            let plot = &p3.plot;
+            let cx = s.x_of(t_ms);
+            let q = camera.view_proj_in(css, plot)
+                * glam::DVec4::new(cx, plot.y + plot.height / 2.0, 0.0, 1.0);
+            let (x_css, y_css) = if q.w > 1e-12 {
+                (
+                    (q.x / q.w + 1.0) * 0.5 * css.w,
+                    (1.0 - q.y / q.w) * 0.5 * css.h,
+                )
+            } else {
+                (cx, plot.y)
+            };
+            Some(HoverOut {
+                source: Source::Keyboard,
+                t_ms,
+                x_css,
+                y_css,
+                rows,
+                lane: None,
+            })
+        }
+        HoverAt::Pointer { x, y } => {
+            let HoverItem::Point { key, t_ms, .. } = pick_item_3d(s, camera, css, x, y)?;
+            let i = nearest_index(s.ref_len(), |k| s.ref_at(k), t_ms)?;
+            let (t_ms, rows) = s.rows_at(i);
+            Some(HoverOut {
+                source: Source::Pointer,
+                t_ms,
+                x_css: x,
+                y_css: y,
+                rows,
+                lane: Some(key),
+            })
+        }
+    }
+}
+
+/// The 3D crosshair of a hover (owner decision 2026-11-30): a vertical marker on the hovered lane
+/// at its time, and a thin time slice across every lane on the floor, in `colour`. Empty without
+/// a 3D layout or a hovered lane.
+pub fn crosshair_3d(
+    s: &PickSnap,
+    h: &HoverOut,
+    colour: dash_tokens::Rgba8,
+) -> Vec<dash_marks::PlaneQuad> {
+    let Some(p3) = s.three_d.as_ref() else {
+        return Vec::new();
+    };
+    let plot = &p3.plot;
+    let span = p3.view.hi - p3.view.lo;
+    if !(span > 0.0 && p3.spacing > 0.0) {
+        return Vec::new();
+    }
+    let x = (plot.x + (h.t_ms - p3.view.lo) / span * plot.width) as f32;
+    let back = p3
+        .items
+        .iter()
+        .flat_map(|it| it.lanes.iter().take(it.shown))
+        .map(|l| p3.z_of(*l) / p3.spacing)
+        .fold(0.0f64, f64::max) as f32;
+    let w = 1.5f32;
+    let floor = (plot.y + plot.height) as f32;
+    let mut out = vec![dash_marks::PlaneQuad {
+        origin: [x - w / 2.0, floor, 0.0],
+        u: [w, 0.0, 0.0],
+        v: [0.0, 0.0, back],
+        colour,
+        fade: false,
+    }];
+    let lane = h
+        .lane
+        .as_deref()
+        .and_then(|k| u64::from_str_radix(k, 16).ok())
+        .and_then(|k| p3.lane_and_y(k, h.t_ms));
+    if let Some((z, _)) = lane {
+        out.push(dash_marks::PlaneQuad {
+            origin: [x - w / 2.0, plot.y as f32, (z / p3.spacing) as f32],
+            u: [w, 0.0, 0.0],
+            v: [0.0, plot.height as f32, 0.0],
+            colour,
+            fade: false,
+        });
+    }
+    out
 }

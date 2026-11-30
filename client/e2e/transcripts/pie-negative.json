@@ -1,0 +1,21 @@
+{
+  "name": "pie-negative",
+  "provenance": {
+    "synthetic": "pie guard (T22 §10.5 e2e:pie-guard): {version=2.21…2.23} = 5, -1, 3 at every sample of the 2026-01-01 00:00–01:00 window"
+  },
+  "match": {
+    "method": "POST",
+    "paths": [
+      "/api/v1/query_range"
+    ],
+    "query": "pie_negative"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Pulsus-Query-Id": "fake-pie-negative-1"
+    },
+    "body": {"status":"success","data":{"resultType":"matrix","result":[{"metric":{"version":"2.21"},"values":[[1767225600,"5"],[1767227400,"5"],[1767229200,"5"]]},{"metric":{"version":"2.22"},"values":[[1767225600,"-1"],[1767227400,"-1"],[1767229200,"-1"]]},{"metric":{"version":"2.23"},"values":[[1767225600,"3"],[1767227400,"3"],[1767229200,"3"]]}]}}
+  }
+}

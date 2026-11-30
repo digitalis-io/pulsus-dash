@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.19-rc · 2026-11-29 |
+| **Version** | 1.23-rc · 2026-11-30 |
 | **Requirement area** | `VIZ` |
 | **Source draft** | plans/05-visualisation-catalogue.md (not tracked) |
 | **Depends on** | [03 Interaction model](03-interaction-model.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [04 Surfaces](04-surfaces.md) · [07 Alerting](07-alerting.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -282,6 +282,23 @@ with the preview updating in the next frame.
 *Acceptance:* Given a new line panel, when the user builds a 100 % stacked area on a log axis with
 threshold areas using only the keyboard, then the preview and the saved spec match and every control has
 a visible focus ring in both themes.
+
+#### VIZ-150 — Colour by series, value or thresholds
+**MUST** · M-UI1 · SRE, NOC, Platform
+
+A time-series chart MUST offer Colour by: Series (the series colours); Value (a perceptually ordered
+ramp over the value domain that follows log and symlog axes, explained by a colour bar with ticks and
+the unit); or Thresholds (the panel's threshold bands in their state colours, with the colour bar
+showing the bands). By default the 2D chart keeps series colours, and the 3D view colours by
+Thresholds when the panel has thresholds, and by Value otherwise. Colour MUST NOT be the only channel
+(VIZ-067). See [T30](../technical/T30-colour-by.md).
+
+*Acceptance:* Given a latency panel on a log axis from 1 ms to 1 s, coloured by Value, when it
+renders, then a sample at 31.6 ms takes the ramp's middle colour and the colour bar's ticks read 1, 10,
+100 and 1000 ms. Given thresholds of 80 (watch) and 95 (failing) and the default, when the user opens
+the 3D view, then every lane is coloured by band, the colour bar shows three bands with their glyphs,
+and the tooltip for a sample at 90 names Watch. Under forced colours, the bands are told apart by line
+pattern.
 
 ### 1.1 Axes as a design tool
 
@@ -580,7 +597,8 @@ charts, and a 3D pie MUST NOT be a tilted pie (its depth is time or comparison l
 
 > **Note:** Owner decision D16, 2026-11-29: all metrics charts on the GPU, and all morph between 2D
 > and 3D, for easy viewing of infrastructure performance and issues. The time kinds are designed in
-> [T27](../technical/T27-time-series-style-axes-and-overlays.md) §4.3; the other kinds in a follow-up design.
+> [T27](../technical/T27-time-series-style-axes-and-overlays.md) §4.3; the other kinds in
+> [T29](../technical/T29-3d-forms-of-the-metrics-kinds.md) §4.2 (#404) and the T21 and T22 parts it lists.
 
 *Acceptance:* Given any 3D vis in Table 5-4, when the user presses `T`, then the 2D equivalent shows
 the same data and selection; given any metrics chart at its 3D milestone, when the user presses `T`,
@@ -697,6 +715,10 @@ the rule in the table holds. Each has a 2D equivalent on `T` and a table view on
 | **Grouped and stacked 3D columns** | A bar chart split by a second label (errors by version × region) | 200 × 7 | One box per bar on category × group lanes, or piled segments with a Spread preset to lanes (T22 §4.9) | M-UI5 |
 | **Extruded gauges and bullets** | Gauge and bullet tiles of a set of entities | 64 tiles | Upright arc prisms or bullet boxes along X, on a floor grid of entities ([T22](../technical/T22-value-categorical-and-table-panels.md) §4.8) | M-UI5 |
 | **Bar gauge columns** | Many values against one scale | 2 000 columns | One box per row on a square floor grid, height = value, a translucent track to the scale maximum (T22 §4.7) | M-UI5 |
+| **Stat columns** | Stat tiles of a set of values | 64 tiles | A box per tile, height = value, before its sparkline as a history ribbon; a ghost box at the baseline ([T29](../technical/T29-3d-forms-of-the-metrics-kinds.md) §4.2) | M-UI3 |
+| **Comparison layers and rings** | A one-series bar chart, pie or histogram against itself 1 d and 7 d ago | 3 layers | Now in front, −1 d and −7 d behind; a pie stays upright as rings, never tilted (T29 §4.2, T29-007) | M-UI3 (pie M-UI5) |
+| **State skyline** | A state timeline's series × time × state | 500 rows | Run boxes on row lanes, height = severity, as the 3D status grid (T29 §4.2) | M-UI3 |
+| **Point lanes** | A time scatter's series in depth | 64 lanes, 10⁷ points | Spheres at (t, v, lane); density planes per lane when zoomed out (T29 §4.2) | M-UI3 |
 | **3D flame** | Profile hot spots | 10⁵ frames | X share, Z depth, Y self; top = icicle (VIZ-105) | M-UI3 |
 
 Mockup: [25-fleet-line-stack-3d](../mockups/25-fleet-line-stack-3d.svg).
@@ -798,6 +820,11 @@ Z = one lane per member.
   `Shift`+wheel = value, `Alt`+wheel = lane depth ([03](03-interaction-model.md) §4.1); double-click
   on a lane MUST fly to it and open the linked 2D chart of that member; a brush on time MUST apply to
   all lanes.
+- **Look (owner decision 2026-11-30):** the line's 3D view opens in the 3D workspace modal. Its
+  default is an oblique waterfall filling the plot: back lanes as thin lines in one cool hue, the
+  selected lane white and thicker, a comparison lane in the warm accent, nothing darkened; a
+  Perspective toggle shows the lanes on a level floor in their series colours with a slight depth
+  fade. The depth fog above applies to the other 3D signal views, not to these lanes.
 - **Presets:** an orthographic "flat front" preset MUST turn it into an overlay of all lines and a
   "top" preset into a lane × time heatmap, each transition animated in ≤ 250 ms.
 - **Linked 2D:** hovering a lane MUST highlight it and show its 2D series and value; the shared time
@@ -927,10 +954,17 @@ when the user clicks `2.31`, then every viewport in the scene filters to `versio
 **MUST** · M-UI5 · Business, NOC
 
 A pie or donut with more than 6 slices MUST automatically render as a bar chart and MUST show a
-notice saying so. A pie MUST NOT be rendered in 3D.
+notice saying so, in 2D and in 3D. A pie's 3D form MUST keep the disc in the plane of the 2D picture,
+never tilted, with depth carrying time: one ring per comparison layer (now, −1 d, −7 d) behind the
+current one ([T29](../technical/T29-3d-forms-of-the-metrics-kinds.md) T29-007).
+
+> **Note:** Following owner decision D16 (2026-11-29), which puts every metrics chart in 3D, this
+> replaces the earlier "a pie MUST NOT be rendered in 3D"; VIZ-031 still bans a tilted pie.
 
 *Acceptance:* Given a pie query returning 9 categories, when it renders, then a bar chart is shown
-with the notice "9 parts: shown as bars".
+with the notice "9 parts: shown as bars", and `T` gives the bar chart's 3D form; and given a 4-part
+pie, when the user presses `T`, then the current ring stays in the front plane at the front
+orthographic pose, equal to the 2D pie, with the −1 d and −7 d rings behind it.
 
 #### VIZ-039 — Bullet preferred for value vs threshold
 **MUST** · M-UI1 · NOC, SRE, Business
@@ -1739,6 +1773,9 @@ board.
 | 1.17-rc | 2026-11-29 | #165: VIZ-096 (gauge), VIZ-097 (bullet with target and ranges); Table 5-4a row Extruded gauges and bullets (T22 §4.8) |
 | 1.18-rc | 2026-11-29 | #167: Table 5-4a row Grouped and stacked 3D columns (T22 §4.9) |
 | 1.19-rc | 2026-11-29 | #166: VIZ-065 note on "regular step"; Table 5-4a row 3D status grid (T21 §4.7) |
+| 1.20-rc | 2026-11-29 | #404 ([T29](../technical/T29-3d-forms-of-the-metrics-kinds.md)): VIZ-038 drops "a pie MUST NOT be rendered in 3D" for comparison rings that are never tilted, keeping the 6-part guard in 2D and 3D (following D16); the VIZ-031 note links T29; Table 5-4a rows Stat columns, Comparison layers and rings, State skyline and Point lanes |
+| 1.22-rc | 2026-11-30 | Owner request: VIZ-150 Colour by series, value or thresholds ([T30](../technical/T30-colour-by.md)); numbered after #482's 1.21-rc |
+| 1.23-rc | 2026-11-30 | Owner decision: VIZ-085 look: the 3D workspace modal, the waterfall in one cool hue with a white selected lane and a warm comparison lane, a Perspective toggle on a level floor, no darkening |
 
 ## Resolved during formalisation
 

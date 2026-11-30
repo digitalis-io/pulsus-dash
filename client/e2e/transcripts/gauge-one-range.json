@@ -1,0 +1,21 @@
+{
+  "name": "gauge-one-range",
+  "provenance": {
+    "synthetic": "one series of gauge-range (instance a:9100): a single stat tile (#174)"
+  },
+  "match": {
+    "method": "POST",
+    "paths": [
+      "/api/v1/query_range"
+    ],
+    "query": "node_memory_free_bytes{instance=\"a:9100\"}"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Pulsus-Query-Id": "fake-gauge-one-range-1"
+    },
+    "body": {"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"node_memory_free_bytes","instance":"a:9100"},"values":[[1767225600,"1e9"],[1767227400,"3e9"],[1767229200,"1e9"]]}]}}
+  }
+}

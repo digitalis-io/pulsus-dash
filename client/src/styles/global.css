@@ -37,6 +37,13 @@ body {
   min-height: 100vh;
 }
 
+/* The app's own stacking (z-index in the page) stays inside the root, so the overlays React
+   portals after it (modals, popovers) always paint above the page (the 3D workspace over Explore's
+   sticky table). */
+#root {
+  isolation: isolate;
+}
+
 h1,
 h2,
 h3,
@@ -70,10 +77,11 @@ input {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    scroll-behavior: auto;
-  }
+/* Reduced motion (VL-016 as amended): data-motion is the Motion preference over the system setting
+   (theme/motion.ts); no style sheet reads prefers-reduced-motion itself (ci:token-lint). */
+:where(:root[data-motion='reduced']),
+:where(:root[data-motion='reduced']) *,
+:where(:root[data-motion='reduced']) *::before,
+:where(:root[data-motion='reduced']) *::after {
+  scroll-behavior: auto;
 }

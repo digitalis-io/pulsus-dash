@@ -144,8 +144,9 @@ and selected item, the focused menu and listbox row, the checked box) use
 solid `focus` outline at `size.focus-offset` (1 px), following `border-radius`; fields use offset
 0, and inset rings in rows keep `calc(var(--size-focus-ring) * -1)`.
 
-**Motion** (inside `@media (prefers-reduced-motion: no-preference)`, keyframes local to each
-module, on React Aria's `data-entering` and `data-exiting`):
+**Motion** (under `:global(:where(:root[data-motion='full']))`, keyframes local to each module, on
+React Aria's `data-entering` and `data-exiting`; see [Reduced motion](#reduced-motion-and-the-motion-preference)
+below):
 
 | Surface | Enter | Exit |
 |---|---|---|
@@ -190,6 +191,40 @@ Under reduced motion there is no animation, so React Aria mounts and unmounts a 
 on the same frame (VL-016); the indicators jump, the sidebar snaps. Nothing bounces (VL-014). The
 sidebar's width is the one animation outside `transform` and `opacity`: the content column reflows
 with it.
+
+### Reduced motion and the Motion preference
+
+Reduced motion is the user's **Motion** preference over the system setting
+([VL-016](../../designs/product/08-visual-language.md#vl-016--reduced-motion),
+[T08-029](../../designs/technical/T08-dom-component-kit.md#t08-029--reduced-motion-has-one-source-of-truth)).
+The user menu offers **Follow system** (the default), **Full** and **Reduced**
+([Preferences](../user/preferences.md)). Some systems report `prefers-reduced-motion: reduce` when
+the user wants motion (a remote desktop session, some kiosks and video walls): Full gives them
+motion back.
+
+`src/theme/motion.ts` is the one source of truth:
+
+| Reader | How it reads reduced motion |
+|---|---|
+| Script (the chart refresh glide, range morph and value ease, the stat count, the bar and geomap eases in the Canvas 2D engine and the controllers, the Inspector's transitions, the table options' reorder) | `reducedMotion()` (an engine passes its own `media`), read when the motion would start, so a change applies to the next motion |
+| Style sheets | the root's `data-motion="full"` or `"reduced"`: rules that animate select `:global(:where(:root[data-motion='full']))`, rules that stop motion `:global(:where(:root[data-motion='reduced']))` (`:where` keeps the rule's specificity what it was under the media query) |
+| Motion tokens | `tokens.css` sets every `--motion-*` duration to `0ms` under `:root[data-motion='reduced']`, and under the media query for a root whose attribute is not `full` |
+
+Motion is reduced when the preference is Reduced, or when it is Follow system and the system asks
+for reduced motion. `installMotion()` (in `main.tsx`) sets `data-motion` before the first render
+and again on every preference change and every system change, so a change takes effect at once,
+without a reload. The preference is kept in `localStorage` under `pulsus-dash.motion`, beside
+`pulsus-dash.theme`; a blocked storage keeps it for the page only.
+
+**The lint.** `ci:token-lint`'s `motion-source` rule (and the same ESLint rule, `tokens/motion-source`,
+in `npm run lint`) fails on a `prefers-reduced-motion` media query in any hand-written style sheet
+and on any string naming `prefers-reduced-motion` in TypeScript outside `theme/motion.ts`. Tests
+stub `matchMedia` for the query `PREFERS_REDUCED_MOTION`, or set the preference with
+`setMotionPref`.
+
+Tests: `unit:motion-pref` (`src/theme/motion.test.ts`), the user menu's Motion section
+(`src/shell/UserMenu.test.tsx`), and `e2e:board-refresh-follow` F3: with the system emulated as
+`reduce`, Motion Full makes a refresh glide and Motion Reduced makes it cut.
 
 **Known browser difference.** In WebKit a popover leaves without its 120 ms exit: React Aria looks
 for an exit animation as it sets `data-exiting`, before WebKit has started the CSS animation, finds

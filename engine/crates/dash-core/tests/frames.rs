@@ -18,7 +18,7 @@ use dash_core::events;
 use dash_core::frames::{CameraIn, Frames, Presented};
 use dash_core::input::{Decoded, Record};
 use dash_marks::MarkItem;
-use dash_scene::{Range64, Theme};
+use dash_scene::{Range64, SelectionIn, Theme};
 use dash_tokens::{ColourRole, colour};
 use dash_wire::Chunk;
 use pulsus_synth::{GALLERY_WINDOW, GalleryLine, gallery_line};
@@ -259,6 +259,7 @@ fn events_have_the_ts_shapes() {
         series: 50,
         stage: None,
         pick: None,
+        camera: None,
     };
     let d = parse(&events::drawn(3, &p, 10.5, 12.0));
     assert_eq!(
@@ -566,6 +567,8 @@ fn stage_json(plot: dash_axes::PlotRect, domain: (f64, f64), label_w: f64) -> Va
         "domain": {"min": domain.0, "max": domain.1},
         "labelW": label_w,
         "pickCount": 1440,
+        // #69 Part 1: the 3D form's box depth (the gallery's 50 series; dash-scene `box_depth`).
+        "boxDepth": dash_scene::depth::box_depth(50),
     }))
 }
 
@@ -769,22 +772,13 @@ fn plot_of(p: &Presented) -> dash_axes::PlotRect {
     }
 }
 
-/// The overlay item of a list.
+/// The overlay item of a list: the last item (#69 Part 1: the layer's own Overlay, the time axis's
+/// ticks, comes before it).
 fn overlay_of(list: &dash_marks::DrawList) -> Vec<dash_marks::OverlayShape> {
-    let items: Vec<_> = list
-        .items
-        .iter()
-        .filter_map(|i| match i {
-            MarkItem::Overlay { shapes } => Some(shapes.clone()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(items.len(), 1, "one overlay item: {:?}", list.items.len());
-    assert!(
-        matches!(list.items.last(), Some(MarkItem::Overlay { .. })),
-        "the overlay is last"
-    );
-    items.into_iter().next().unwrap_or_default()
+    match list.items.last() {
+        Some(MarkItem::Overlay { shapes }) => shapes.clone(),
+        other => panic!("the overlay is last: {other:?}"),
+    }
 }
 
 /// Builds frame `id`: its list and its `hover` event (parsed).
@@ -1129,6 +1123,7 @@ fn frames_selection() {
             Some(t0 + 600_000.0),
             Some(t0 + 1_200_000.0),
         ),
+        false,
     );
     let Some((list, _, _)) = f.build(1) else {
         panic!("no build")
@@ -1254,4 +1249,114 @@ fn probe_synth() {
         None => panic!("frame 1 has no chunk"),
     }
     assert_eq!(Arc::strong_count(&first), 1, "the old chunk was dropped");
+}
+
+/// (lanes, front move) of the first Line item of frame 1's current build.
+fn front_of(f: &mut Frames) -> (Vec<u16>, (u32, u32, f32)) {
+    let Some((list, _, _)) = f.build(1) else {
+        panic!("no build")
+    };
+    list.items
+        .iter()
+        .find_map(|i| match i {
+            MarkItem::Line { lanes, depth, .. } => {
+                Some((lanes.clone().unwrap_or_default(), depth.front_move))
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no line"))
+}
+
+/// Frame 1 with line-50's first four series in the oblique 3D view, at rest.
+fn waterfall() -> Frames {
+    let (chunk, json) = line50();
+    let mut f = Frames::new();
+    line_frame(&mut f, 1, &json);
+    f.set_chunk(1, Some(Arc::new(chunk)));
+    let view = Decoded {
+        seq: 2,
+        t_ms: 0.0,
+        rec: Record::View {
+            frame: 1,
+            mode: 2,
+            projection: 2,
+            v: [1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.5, 0.0, 0.6, 1.0],
+        },
+    };
+    f.apply(&view);
+    f.set_now(0.0);
+    let _ = f.build(1);
+    f
+}
+
+#[test]
+fn a_new_selection_moves_its_series_to_the_front_over_the_motion_token() {
+    let mut f = waterfall();
+    let key = |s: usize| format!("{:016x}", line50().0.series[s].key_hash);
+    f.set_selection(1, SelectionIn::new([key(2).as_str()], None, None), false);
+    f.set_now(0.0);
+    let (lanes, mv) = front_of(&mut f);
+    assert_eq!(&lanes[..4], &[1, 2, 0, 3], "the new order");
+    assert_eq!((mv.0, mv.1), (0, 2), "from series 0 in front to series 2");
+    assert!(
+        mv.2 < 0.05,
+        "the move starts where the old order was: {mv:?}"
+    );
+    f.set_now(150.0);
+    let (_, mid) = front_of(&mut f);
+    assert!(mid.2 > 0.2 && mid.2 < 0.8, "halfway: {mid:?}");
+    f.set_now(310.0);
+    let (_, end) = front_of(&mut f);
+    assert_eq!(end.2, 1.0, "done after motion.morph-3d");
+}
+
+#[test]
+fn under_reduced_motion_the_front_cuts() {
+    let mut f = waterfall();
+    let key = format!("{:016x}", line50().0.series[2].key_hash);
+    f.set_selection(1, SelectionIn::new([key.as_str()], None, None), true);
+    f.set_now(0.0);
+    let (lanes, mv) = front_of(&mut f);
+    assert_eq!(&lanes[..4], &[1, 2, 0, 3]);
+    assert_eq!(mv.2, 1.0, "no move: {mv:?}");
+}
+
+#[test]
+fn a_click_in_3d_picks_the_lane_as_presented() {
+    let mut f = waterfall();
+    let key2 = line50().0.series[2].key_hash;
+    let Some(p) = f.submit(1) else {
+        panic!("no presentation")
+    };
+    let _ = f.complete(1, &p, 1.0, 2.0);
+    let snap = p.pick.clone().unwrap_or_else(|| panic!("no pick"));
+    let p3 = snap
+        .three_d
+        .as_ref()
+        .unwrap_or_else(|| panic!("no 3D pick"));
+    let plot = p3.plot;
+    let (z, y) = p3
+        .lane_and_y(key2, GALLERY_WINDOW.0 + 1_800_000.0)
+        .unwrap_or_else(|| panic!("series 2 not drawn"));
+    let cam = p.camera.unwrap_or_else(|| panic!("no presented camera"));
+    let css = dash_scene::Size64 {
+        w: f64::from(p.css.0),
+        h: f64::from(p.css.1),
+    };
+    let world = glam::DVec3::new(0.5 * plot.width / plot.height, y, z);
+    let at = dash_scene::camera::world_to_css(&cam, css, &plot, world)
+        .unwrap_or_else(|| panic!("behind"));
+    let click = Decoded {
+        seq: 9,
+        t_ms: 0.0,
+        rec: Record::Select {
+            frame: 1,
+            x: at.x,
+            y: at.y,
+        },
+    };
+    f.apply(&click);
+    let events = f.take_events();
+    let ev = parse(events.last().unwrap_or_else(|| panic!("no select")));
+    assert_eq!(ev["item"]["key"], format!("{key2:016x}"));
 }

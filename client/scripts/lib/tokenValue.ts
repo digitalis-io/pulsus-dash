@@ -114,6 +114,12 @@ export const TOKEN_MESSAGES: Readonly<Record<TokenRule, string>> = {
 /** The only drop shadows the DOM chrome may use (VL-004 as amended, #282; card and state, Part 2a). */
 const ELEVATION = /^var\(\s*--elevation-(?:[123]|card|state)\s*\)$/;
 
+/** Reduced motion has one source of truth, `src/theme/motion.ts` (VL-016 as amended, T08-029). */
+export const MOTION_SOURCE = 'prefers-reduced-motion';
+export const MOTION_FILE = 'src/theme/motion.ts';
+export const MOTION_MESSAGE =
+  'reduced motion is read only through theme/motion (reducedMotion(), or data-motion in CSS; T08-029)';
+
 export const SHADOW_MESSAGE = 'drop shadows come only from the elevation tokens (VL-004)';
 
 /**

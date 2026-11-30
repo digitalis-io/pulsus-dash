@@ -57,6 +57,8 @@ function setup() {
     },
     registerChunk: () => undefined,
     releaseChunk: () => undefined,
+    hook: () => Promise.resolve('null'),
+    frameOf: () => null,
     createFrame(canvas: OffscreenCanvas, init: FrameInit, onFail: (r: string) => void) {
       const f = new WasmFrame({ postMessage: () => undefined }, ++id, canvas, init, onFail);
       frames.push(f);

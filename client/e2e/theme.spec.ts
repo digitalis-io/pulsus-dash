@@ -38,7 +38,7 @@ test.describe('theme', () => {
 
     await page.emulateMedia({ colorScheme: 'light' });
     const again = await openUserMenu(page);
-    await again.getByRole('menuitemradio', { name: 'System' }).click();
+    await again.getByRole('menuitemradio', { name: 'System', exact: true }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     await page.emulateMedia({ colorScheme: 'dark' });
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');

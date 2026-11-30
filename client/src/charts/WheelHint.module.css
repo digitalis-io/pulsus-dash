@@ -19,10 +19,8 @@
   opacity: 0.94;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .hint {
-    transition: opacity var(--motion-standard) var(--motion-easing-out);
-  }
+:global(:where(:root[data-motion='full'])) .hint {
+  transition: opacity var(--motion-standard) var(--motion-easing-out);
 }
 
 .srOnly {

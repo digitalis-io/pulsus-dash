@@ -33,6 +33,7 @@ fn drawn_only_for_complete_frames() {
         fit: None,
         fade: None,
         stacked: None,
+        view: Default::default(),
     };
     let mut r = Renderer::new(
         &ctx,

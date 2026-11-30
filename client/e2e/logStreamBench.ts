@@ -30,8 +30,15 @@ export interface BenchConfig {
   readonly errors?: 'synth' | 'band' | 'bands';
   /** The minimap column at first (default true). */
   readonly minimap?: boolean;
-  /** `log-json` (#369): JSON, logfmt and plain lines in turn. */
-  readonly page?: 'log-json';
+  /** Prettify JSON at first (default false; Display › Prettify JSON toggles it, #370). */
+  readonly prettify?: boolean;
+  /** Each synth line (and its level) `repeat` times in a row (#372, `e2e:log-dedupe`). */
+  readonly repeat?: number;
+  /** Dedupe at first (default `off`; Display › Dedupe changes it, #372). */
+  readonly dedupe?: 'off' | 'exact' | 'numbers' | 'signature';
+  /** `log-json` (#369): JSON, logfmt and plain lines in turn; `log-dedupe` (#372): runs of equal
+   *  and similar lines. */
+  readonly page?: 'log-json' | 'log-dedupe';
 }
 
 export const MAX_ENTRIES = 1_000_000;

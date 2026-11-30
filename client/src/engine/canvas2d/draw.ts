@@ -20,10 +20,9 @@
  * drawn in full when it fits, else in compact form, else whole inside the plot on a chip; the plot
  * rectangle then depends only on the held width.
  */
-import { font, radius, size, space } from '../../styles/tokens';
+import { radius, size, space } from '../../styles/tokens';
 import {
   EMPTY_COVERAGE,
-  statValue,
   type FrameData,
   type HeatmapFrame,
   type SeriesFrame,
@@ -34,12 +33,16 @@ import type {
   FrameSelection,
   FrameSummary,
   HoverEvent,
+  StateHoverEvent,
   PlotRect,
   TimeWindow,
   ValueRange,
   VisSpec,
 } from '../api';
+import { drawBargauge, type GaugeInput } from './bargauge';
 import { drawBarchart, type BarPick } from './barchart';
+import { drawPie } from './pie';
+import { drawStat } from './stat';
 import { drawEdgeSegments } from './edgeSegments';
 import { drawAreas } from './area';
 import { bandPolygons, drawFills } from './fill';
@@ -51,7 +54,7 @@ import { fillBar } from './barFill';
 import { bucketScale, type BucketScale } from './bucketScale';
 import { bucketEnd, columnCount, lineColumns, mergeBuckets, type Column } from './columns';
 import type { Ctx2D } from './ctx';
-import { AXIS_FONT, LABEL_HEIGHT, layoutPlot, STAT_FONT } from './layout';
+import { AXIS_FONT, LABEL_HEIGHT, layoutPlot, SPARK_MIN_H, STAT_FONT, STAT_HEAD } from './layout';
 import { rampIndex, seriesColourIndex, withAlpha, type ThemeColours } from './palette';
 import {
   barStats,
@@ -64,11 +67,12 @@ import {
   stackedTotals,
   type Stats,
 } from './summary';
+import { drawHistogram, type HistPick, type HistogramDraw } from './histogram';
 import { drawEventLabels, drawEventLines, eventBandOf, layoutEventLabels } from './eventMark';
+import type { PatternTiles } from './patternTiles';
+import { drawStateOverlay, drawStateTimeline, type StatePick } from './stateTimeline';
 import { drawFocusRing, drawSelectionBand, matchedKeys } from './selection';
-import { drawSparkline, finiteInWindow } from './sparkline';
 import type { StatShown } from './statMotion';
-import { fillTabular } from './tabular';
 import { drawThresholds, thresholdsOf, withThresholds } from './thresholdMark';
 import { timeTicks } from './timeTicks';
 import { tickY, valueTicks } from './valueTicks';
@@ -81,12 +85,11 @@ export { layoutThresholdLabels, withThresholds } from './thresholdMark';
 /** The most series a frame draws (ADR-0014 §4). */
 export const MAX_SERIES = 500;
 
-/** The smallest stat frame that draws a sparkline under its value (ADR-0022): 104 CSS px. */
-export const SPARK_MIN_H = size['chart-sparkline'] + 2 * font.size.display + space['2'];
+/** The smallest stat frame that draws a sparkline (ADR-0022), defined in `layout.ts`. */
+export { SPARK_MIN_H };
 
-/** The stat head: inset, value line, subline, gap = 8 + 40 + 20 + 4 = 72; 72 + chart-sparkline = SPARK_MIN_H (104, ADR-0022). */
-export const STAT_HEAD =
-  space['2'] + Math.ceil(font.size.display * font.lineHeight.tight) + space['5'] + space['1'];
+/** The stat head (ADR-0022), defined in `layout.ts`. */
+export { STAT_HEAD };
 
 export interface LayerInput {
   readonly ctx: Ctx2D;
@@ -128,11 +131,21 @@ export interface LayerInput {
    * bar's hover alpha; absent = landed, no hover.
    */
   readonly barMotion?: { readonly grow: number; readonly alpha: (key: string) => number } | null;
+  /** The state timeline's pattern tiles (T21-003); absent = no patterns. */
+  readonly tiles?: PatternTiles | null;
+  /** The board panel, for the state timeline's run ids (T21 §5); absent = ''. */
+  readonly panelId?: string;
   /**
    * A stat's refresh motion at this frame (`statMotion.ts`): the number and the sparkline's value
    * range to draw instead of the data's own; absent or null = the data's.
    */
   readonly stat?: StatShown | null;
+  /** A fill pattern by name in `pattern-ink` (a pie's wedges, T22-004); absent or null = none. */
+  readonly pattern?: (name: string) => CanvasPattern | null;
+  /** A bar gauge's rows scroll (ADR-0047): the frame's offset and its scroll calls; absent = 0. */
+  readonly gauge?: GaugeInput | null;
+  /** A histogram's pattern tiles and selection counts (ADR-0045); absent or null = none. */
+  readonly histogram?: HistogramDraw | null;
 }
 
 /**
@@ -288,7 +301,9 @@ export type PickModel =
       readonly scale: BucketScale;
       readonly unit: Unit;
     }
-  | BarPick;
+  | BarPick
+  | StatePick
+  | HistPick;
 
 export interface LayerModel {
   readonly summary: FrameSummary;
@@ -1147,69 +1162,6 @@ function drawHeatmap(
   };
 }
 
-function drawStat(i: LayerInput): LayerModel {
-  const v = statValue(i.data);
-  const plot = layoutPlot('stat', i.cssW, i.cssH, 0);
-  const shown = Number.isFinite(v) ? v : null;
-  const summary = frameSummary(
-    'stat',
-    i.window,
-    plot,
-    1,
-    1,
-    { min: shown, max: shown, last: shown },
-    null,
-  );
-  const { ctx } = i;
-  const first = i.data.kind === 'series' ? i.data.series[0] : undefined;
-  // T22 §5.1: graph mode `none` draws the value alone (absent = `sparkline`).
-  const graph = i.spec.kind === 'stat' ? i.spec.graphMode : undefined;
-  const spark =
-    first !== undefined &&
-    graph !== 'none' &&
-    i.cssH >= SPARK_MIN_H &&
-    finiteInWindow(first, i.window) >= 1
-      ? first
-      : null;
-  // A refresh counts the number on screen to the new one (`statMotion.ts`).
-  const drawn = i.stat?.value ?? v;
-  // #282 Part 2a §4.4: the value top left, its line's middle 28 px down (8 + 40 / 2); the DOM
-  // subline sits under it; the sparkline spans the tile under the head. Tabular figures: a
-  // counting number keeps its width.
-  ctx.font = STAT_FONT;
-  ctx.fillStyle = i.colours.text;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  const valueY = Math.min(
-    space['2'] + Math.ceil(font.size.display * font.lineHeight.tight) / 2,
-    i.cssH / 2,
-  );
-  fillTabular(ctx, formatValue(drawn, i.spec.unit), space['3'], valueY);
-  const range =
-    spark === null
-      ? null
-      : drawSparkline(
-          ctx,
-          i.window,
-          spark,
-          { x: 0, y: STAT_HEAD, width: i.cssW, height: i.cssH - STAT_HEAD },
-          i.colours.series[seriesColourIndex(spark)] ?? '',
-          i.stat?.spark ?? null,
-        );
-  // T25-006: the tile's own key (its first series) selected → a 2 px focus ring inside the tile.
-  if (first !== undefined && matchedKeys(i.selection, [first.key]) !== null) {
-    drawFocusRing(ctx, i.colours, 0, 0, i.cssW, i.cssH);
-  }
-  return {
-    summary,
-    pick: null,
-    labelW: 0,
-    valueDomain: null,
-    bandHeld: false,
-    stat: { value: drawn, spark: range },
-  };
-}
-
 const seriesOf = (d: FrameData): readonly SeriesFrame[] => (d.kind === 'series' ? d.series : []);
 
 /**
@@ -1230,7 +1182,11 @@ export function measureValueBand(i: LayerInput): number {
         .width;
     case 'stat':
     case 'barchart':
+    case 'pie':
+    case 'bargauge':
     case 'geomap':
+    case 'stateTimeline':
+    case 'histogram':
       return 0;
   }
 }
@@ -1253,8 +1209,20 @@ export function drawLayer(i: LayerInput): LayerModel {
       return data.kind === 'categories'
         ? drawBarchart(i, spec, data.categories, data.coverage)
         : drawBarchart(i, spec, [], EMPTY_COVERAGE);
+    case 'pie':
+      return data.kind === 'categories'
+        ? drawPie(i, spec, data.categories, data.coverage)
+        : drawPie(i, spec, [], EMPTY_COVERAGE);
+    case 'bargauge':
+      return data.kind === 'categories'
+        ? drawBargauge(i, spec, data.categories, data.coverage)
+        : drawBargauge(i, spec, [], EMPTY_COVERAGE);
     case 'geomap':
       return drawGeomap(i);
+    case 'stateTimeline':
+      return drawStateTimeline(i, spec, i.tiles ?? null, i.panelId ?? '');
+    case 'histogram':
+      return drawHistogram(i, spec, i.histogram ?? undefined);
   }
 }
 
@@ -1282,6 +1250,10 @@ export function drawOverlay(
   brush: { x0: number; x: number } | null,
 ): void {
   const { plot } = model.summary;
+  if (model.pick?.kind === 'stateTimeline') {
+    drawStateOverlay(ctx, model.pick, colours, stateHover(hover), brush);
+    return;
+  }
   if (hover !== null) {
     ctx.fillStyle = colours.crosshair;
     ctx.fillRect(Math.round(hover.xCss), plot.y, 1, plot.height);
@@ -1302,4 +1274,9 @@ export function drawOverlay(
     ctx.fillStyle = colours.brush;
     ctx.fillRect(Math.min(brush.x0, brush.x), plot.y, Math.abs(brush.x - brush.x0), plot.height);
   }
+}
+
+/** `h` when it is a state timeline's hover (it carries a `segment` item), else null. */
+function stateHover(h: HoverEvent | null): StateHoverEvent | null {
+  return h !== null && 'item' in h && h.item.kind === 'segment' ? (h as StateHoverEvent) : null;
 }

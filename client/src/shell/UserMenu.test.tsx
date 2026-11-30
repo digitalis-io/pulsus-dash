@@ -64,6 +64,47 @@ describe('user menu', () => {
   });
 });
 
+describe('user menu motion (VL-016 as amended)', () => {
+  it('offers Follow system, Full and Reduced beside the theme, by keyboard, applied at once', async () => {
+    mockMatchMedia(true);
+    const { user } = renderApp('/t/demo/boards', { api: new StubApi() });
+    const trigger = await screen.findByRole('button', { name: 'AA, user menu: Ada Admin' });
+    await user.click(trigger);
+    const menu = await screen.findByRole('menu');
+    // A visible section heading, as for the theme, and the three choices with Follow system checked.
+    expect(within(menu).getByText('Motion')).toBeVisible();
+    const group = within(menu).getByRole('group', { name: 'Motion' });
+    const items = within(group).getAllByRole('menuitemradio');
+    expect(items.map((i) => i.textContent)).toEqual(['Follow system', 'Full', 'Reduced']);
+    expect(within(group).getByRole('menuitemradio', { name: 'Follow system' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+
+    // Keyboard: arrow to Reduced and press Enter.
+    within(group).getByRole('menuitemradio', { name: 'Follow system' }).focus();
+    await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+    await waitFor(() => {
+      expect(document.documentElement).toHaveAttribute('data-motion', 'reduced');
+    });
+    expect(localStorage.getItem('pulsus-dash.motion')).toBe('reduced');
+
+    await user.click(screen.getByRole('button', { name: 'AA, user menu: Ada Admin' }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'Full' }));
+    await waitFor(() => {
+      expect(document.documentElement).toHaveAttribute('data-motion', 'full');
+    });
+    expect(localStorage.getItem('pulsus-dash.motion')).toBe('full');
+    await user.click(screen.getByRole('button', { name: 'AA, user menu: Ada Admin' }));
+    expect(await screen.findByRole('menuitemradio', { name: 'Full' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await user.click(screen.getByRole('menuitemradio', { name: 'Follow system' }));
+    expect(localStorage.getItem('pulsus-dash.motion')).toBe('system');
+  });
+});
+
 describe('sign out rejected', () => {
   it('keeps the session and the shell, shows a recoverable alert, and Retry signs out', async () => {
     const api = new StubApi();

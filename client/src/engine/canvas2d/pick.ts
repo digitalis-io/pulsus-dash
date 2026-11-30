@@ -6,6 +6,7 @@ import type { HoverEvent, HoverRow } from '../api';
 import type { Span } from './camera';
 import type { LayerModel, PickModel } from './draw';
 import { seriesColourIndex } from './palette';
+import { stateHoverAt } from './stateTimeline';
 
 /** The index of the timestamp nearest `tMs` (binary search; ties → lower index); −1 if empty. */
 export function nearestIndex(ts: Float64Array, tMs: number): number {
@@ -106,7 +107,8 @@ export function hoverRows(
       break;
     }
     case 'barchart':
-      // No time axis: a bar chart reports `mark`, never `hover` (ADR-0028).
+    case 'histogram':
+      // No time axis: a bar chart reports `mark`, a histogram `HistInput`'s hover (ADR-0045).
       break;
   }
   return { tMs, rows };
@@ -126,6 +128,8 @@ export function hoverAt(
   p: { readonly x: number; readonly y: number } | null,
 ): HoverEvent | null {
   if (m.pick === null) return null;
+  // A state timeline's hover is its segment (T21 §4.2); its keyboard is `stateInput.ts`'s.
+  if (m.pick.kind === 'stateTimeline') return p === null ? null : stateHoverAt(m.pick, p);
   const { plot } = m.summary;
   const xOf = (t: number): number => plot.x + ((t - v.lo) / (v.hi - v.lo)) * plot.width;
   if (keyIndex !== null) {

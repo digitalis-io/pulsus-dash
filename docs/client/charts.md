@@ -345,8 +345,8 @@ styles](#draw-styles)) and its interpolation and missing data (T27 I-3, #407: be
 [Interpolation and missing data](#interpolation-and-missing-data)); axes and the overlays follow in
 #408 and #409. A board's line panel resolves it from `vis.options` (`vis/style.ts` `resolveStyle`;
 the [board spec v20 keys](../server/boards-api.md#line-fill-and-stacking-v20), the [v22
-keys](../server/boards-api.md#line-draw-styles-v22) and the [v24
-keys](../server/boards-api.md#line-interpolation-and-missing-data-v24)):
+keys](../server/boards-api.md#line-draw-styles-v22) and the [v23
+keys](../server/boards-api.md#line-interpolation-and-missing-data-v23)):
 
 | Option         | Style                                                                | Default        |
 | -------------- | -------------------------------------------------------------------- | -------------- |
@@ -461,7 +461,7 @@ with bars on the engine (#69); the 3D forms of T27 §4.3 (#410) draw the same dr
 
 The interpolation members of `LineStyle` (T27-002; #407) are optional on the seam too: absent is
 today's picture (straight joins, a gap at every NaN). A board's line panel resolves them from its
-v24 options, storing only non-defaults:
+v23 options, storing only non-defaults:
 
 | Option              | Style                                                                       | Board default |
 | ------------------- | --------------------------------------------------------------------------- | ------------- |
@@ -845,6 +845,8 @@ shows `Loading`, and a visualisation change redraws the same result.
 
 ## Histogram transforms (#208 Part 1)
 
+The panel that draws them (Part 2) is [Histogram panel](histogram.md).
+
 The transforms of the histogram panel over raw values live in `src/vis/transforms/`
 ([T21](../../designs/technical/T21-time-and-distribution-panels.md) T21-012 to T21-016). Nothing in
 the app calls them yet: the panel, its Canvas 2D drawing, tooltip, meter popover, table and the
@@ -1001,7 +1003,7 @@ and draws, in the layer pass:
   bars grow from the baseline over `motion.zoom-open` (400 ms) on `easing-spring`, the value labels
   riding the bar end and fading in. Hovering (or keyboard-focusing) a bar eases the others to 55 %
   over `motion.hover` (120 ms) on `easing-out`; a selection's `dimmed` takes precedence. The frame
-  redraws its layer only while a motion runs. Under `(prefers-reduced-motion: reduce)`, and where
+  redraws its layer only while a motion runs. Under [reduced motion](visual-design.md#reduced-motion-and-the-motion-preference), and where
   `matchMedia` is missing, both land at once.
 - **Time bars (`bars`):** a bucket at least 4 px wide leaves about 20 % of it as a gap (not at a
   plot edge that cuts it), shades each stacked column as one ramp (full at the stack top, 70 % at 0) and rounds the stack's top by 2 px; a narrower bucket is one flat fill at 85 % alpha. Under
@@ -1064,6 +1066,12 @@ the panel, level with the marked bar (full name, value, `■ Failing` for a stat
 the element to return focus to, labels the canvas `<title>: <n> bars` (then the thresholds), and
 shows no `Showing X of N series` notice: `CategoryChart`'s meter states the coverage. Under
 `engine=wasm` the bar chart stays on Canvas 2D until the engine implements ADR-0028 and ADR-0029.
+
+## State timeline (#170)
+
+The `stateTimeline` kind (T21, ADR-0041): value mappings, Unknown coverage, runs and reduction
+marks, the keyboard, the `segment` item and the `stateRun` Inspector target, drawn by Canvas 2D
+until the engine port. See [State timeline](state-timeline.md).
 
 ## Table view and coverage meter
 

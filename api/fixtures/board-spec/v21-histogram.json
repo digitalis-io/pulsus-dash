@@ -1,0 +1,73 @@
+{
+  "title": "Latency distribution",
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "Request latency",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "rate(http_request_duration_seconds_sum[5m]) / rate(http_request_duration_seconds_count[5m])"
+      },
+      "vis": {
+        "kind": "histogram",
+        "unit": {
+          "id": "seconds"
+        },
+        "options": {
+          "groupBy": "service",
+          "binMode": "count",
+          "binCount": 40,
+          "scale": "log",
+          "groupMode": "overlay",
+          "cumulative": "ecdf"
+        }
+      }
+    },
+    {
+      "id": "p-2",
+      "title": "Queue depth",
+      "grid": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "queue_depth"
+      },
+      "vis": {
+        "kind": "histogram",
+        "options": {
+          "binMode": "width",
+          "binWidth": 5,
+          "cumulative": "cdf"
+        }
+      }
+    },
+    {
+      "id": "p-3",
+      "title": "Payload size",
+      "grid": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 6
+      },
+      "query": {
+        "lang": "promql",
+        "text": "payload_bytes"
+      },
+      "vis": {
+        "kind": "histogram"
+      }
+    }
+  ],
+  "sections": []
+}

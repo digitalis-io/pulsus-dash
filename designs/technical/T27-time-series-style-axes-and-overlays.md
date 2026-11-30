@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.0-rc · 2026-11-29 |
+| **Version** | 1.5-rc · 2026-11-30 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -31,7 +31,7 @@ style and overlay (§4.3); the editor (§4.4); import (§4.5).
 **Non-goals.** Field matching, units per field, value mappings, links (T28). Stacked lanes (VIZ-017,
 M-UI2) and more than two Y axes per side. Baseline ghost, anomaly band, forecast, exemplars (their own
 issues; T27-008 binds them to axes when they land). The 3D forms of stat, bar chart, pie, gauge,
-histogram and the state kinds (#404). Fill between two series.
+histogram and the state kinds ([T29](T29-3d-forms-of-the-metrics-kinds.md), #404). Fill between two series.
 
 ## 3. Satisfies
 
@@ -148,7 +148,8 @@ for the engine, on the same fixtures.
 #### T27-011 — Every style has a 3D form
 **MUST** — The 3D form never changes x or y: it adds z and a camera (§4.3). At the front orthographic
 pose (yaw 0, pitch 0) it is pixel-equal to the 2D picture within the `golden:tier-parity` threshold, so
-the morph is continuous. Every mark is depth-tested world geometry (VIZ-086).
+the morph is continuous. Every mark is depth-tested world geometry (VIZ-086). Kinds whose 2D vertical is
+a category use the top pose instead ([T29](T29-3d-forms-of-the-metrics-kinds.md) T29-002).
 
 #### T27-012 — The morph
 **MUST** — `T` or the 3D button morphs in over `motion.morph-3d` (300 ms, `motion.easing-smooth`): the
@@ -171,7 +172,7 @@ passes); Canvas 2D uses `vis/style.ts`. Region intervals are resolved to absolut
 
 | 2D style | 3D form (z = ) | Marks |
 |---|---|---|
-| line, ≥ 2 series | one lane per series in legend order: the fleet line stack (VIZ-085) | M1 line strips per lane |
+| line, ≥ 2 series | one lane per series in legend order: the fleet line stack (VIZ-085). Owner decision 2026-11-30: the 3D view opens in the 3D workspace, a large modal that zooms from the panel (T08 §4.4); the board panel and Explore's chart stay 2D. The default look is an oblique waterfall that fills the plot: x and the value axis stay parallel to the screen, the front lane's bottom left at the plot's bottom left and the deepest lane's top right at its top right, every lane offset by the same step, the offset growing with the lane count (`oblique_rise`). Its back lanes are thin lines in one cool hue (`waterfall-lane` at `opacity.waterfall-lane`), never a series colour and never darkened or mixed toward the background; the selected series (or the first) is the front lane in `text`, thicker; the comparison lane (the −1d layer of one series) is the warm accent (`waterfall-compare`). The colours crossfade from the series colours over the morph, so its 2D end is the 2D picture. Each waterfall lane hides the lanes behind it under its line (an opaque background fill to the floor) and has a baseline in its hue at 0.35 opacity; the floor carries `chart-grid` depth lines at the time ticks. The Perspective look (the workspace's toggle, beside Close) is a level floor seen from 20° above and 10° round, the pitch taken as a vertical lens shift so the value axis stays exactly vertical: the lanes keep their series colours, the back lanes slightly fainter (`opacity.depth-fade` at the deepest) and thinner, never darkened. The selected series moves to the front lane (the lanes before its own one lane back each, keeping its axis, over `motion.morph-3d`, cut under reduced motion). A click on a lane selects its series; the engine picks on the lanes as presented, the one drawn in front winning where lines overlap. Orbit, pan and dolly start from the look's pose; reset returns to it | M1 line strips per lane |
 | line, 1 series | comparison layers: now, −1d, −7d (the panel query at those offsets, T07 offset), front to back; while they load or if they fail, the one lane as a value-extruded ribbon of one lane's depth, with a notice | M1, M2 |
 | fill / gradient | a ribbon per lane from the floor (or stack base) to the line, the gradient vertical | M2 strip in world space |
 | stack normal / percent | depth layers: each layer keeps its 2D base and top and moves to its own z; the group total is a `text-muted` dashed line on the front lane | M2, M1 |
@@ -269,7 +270,7 @@ export function regionBands(regions: readonly TimeRegion[], window: TimeWindow, 
 ## 6. Data & storage
 
 Board spec, the **style version** (the next free one, [T24](T24-geo-schematic-and-widget-panels.md)
-§5.0; v16 at the time of writing; I-1 took v20, #405; I-2 took v22, #406; I-3 took v24, #407). Each implementation issue that adds keys takes the next free
+§5.0; v16 at the time of writing; I-1 took v20, #405; I-2 took v22, #406; I-3 took v23, #407). Each implementation issue that adds keys takes the next free
 version, with the identity upcast ([T11-016](T11-postgres-schema.md#t11-016--document-upcasters-are-golden-tested))
 and a `vN-….json` fixture; an older server refuses the new keys with `board.json.unknownKey`, shown as
 "This server does not support these style options yet". The editor stores only non-defaults.
@@ -356,7 +357,12 @@ Filed with this design, in build order. Each issue ships its gallery pages, its 
 | I-6 (#410) | 3D forms and the morph for every style and overlay | #94, I-1–I-5 | VIZ-147, VIZ-085, VIZ-086 | S11, S12 |
 | I-7 (#411) | Panel editor Style section and import of the style keys | I-1 (grows with each) | VIZ-149, VIZ-010 | S13 |
 
-#404 designs the 3D forms of the other metrics kinds under amended VIZ-031.
+I-6 (#410) is delivered by #69 (Parts 1, 2, 4 and 5: the GPU engine's 3D forms, the morph and the
+overlay and axis forms of §4.3) and is closed against it. I-4 (#408) and I-5 (#409) keep only the
+application side: resolving the keys, the Canvas 2D drawing and the editor; the engine draws their
+3D forms from #69 Part 1 ([ADR-0044](../adr/0044-chart-3d-view-and-engine-rebind.md)). #69 Part 1 gives the 3D forms of the axes that `main` has (linear scales and the right axis); log, symlog and soft and hard limits arrive with I-4 (#408), which ships their 2D and 3D forms together.
+
+[T29](T29-3d-forms-of-the-metrics-kinds.md) (#404) designs the 3D forms of the other metrics kinds under amended VIZ-031.
 
 ## 12. Alternatives considered
 
@@ -374,6 +380,8 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | Version | Date | Change |
 |---|---|---|
 | 1.0-rc | 2026-11-29 | #159: first version |
-| 1.0-rc | 2026-11-29 | #405 (I-1): fill and stacking on line, ADR-0043, board spec v20; bars take the keys with bars on the engine (#69) |
-| 1.0-rc | 2026-11-29 | #406 (I-2): draw styles on line (width, dash, dot, points, the bars draw style, negative-Y), board spec v22; the draw members are optional on the seam (absent = today's picture; a board panel resolves `showPoints` `auto`); a dense bars series draws one bar per CSS px column over its extremes; the bars kind takes the keys with bars on the engine (#69) |
-| 1.0-rc | 2026-11-30 | #407 (I-3): interpolation and missing data on line, board spec v24, fixture `style-interp.json`; the members are optional on the seam (absent = linear, gaps); `connect` measures a NaN run by its bracketing finite samples; the break-above applies after `zero` and `connect` and is always a gap; a zeroed NaN hovers as NaN ("no value", JSON `null` from the worker); a step or smooth line draws no ADR-0036 `auto` area; the bars kind takes the keys with bars on the engine (#69) |
+| 1.1-rc | 2026-11-29 | #404: T27-011 names the top pose of the row kinds (T29-002); §2 and §11 link T29 |
+| 1.2-rc | 2026-11-29 | #405 (I-1): fill and stacking on line, ADR-0043, board spec v20; bars take the keys with bars on the engine (#69) |
+| 1.3-rc | 2026-11-30 | Owner decision: §4.3 the 3D view opens in the 3D workspace modal; the waterfall fills the plot in one cool hue with a white selected lane and a warm comparison lane, no darkening; the Perspective look on a level floor |
+| 1.4-rc | 2026-11-30 | #406 (numbered after the 3D workspace's 1.3-rc) (I-2): draw styles on line (width, dash, dot, points, the bars draw style, negative-Y), board spec v22; the draw members are optional on the seam (absent = today's picture; a board panel resolves `showPoints` `auto`); a dense bars series draws one bar per CSS px column over its extremes; the bars kind takes the keys with bars on the engine (#69) |
+| 1.5-rc | 2026-11-30 | #407 (I-3): interpolation and missing data on line, board spec v23, fixture `style-interp.json`; the members are optional on the seam (absent = linear, gaps); `connect` measures a NaN run by its bracketing finite samples; the break-above applies after `zero` and `connect` and is always a gap; a zeroed NaN hovers as NaN ("no value", JSON `null` from the worker); a step or smooth line draws no ADR-0036 `auto` area; the bars kind takes the keys with bars on the engine (#69) |

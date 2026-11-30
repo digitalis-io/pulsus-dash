@@ -173,6 +173,35 @@ describe('unit:hist-worker', () => {
     expect(kit.workers.length).toBe(4);
   });
 
+  // The production CSP's Trusted Types admit only the engine's worker scripts (#443, #448): a
+  // worker that cannot start leaves every later run of the page on the main thread, once.
+  it('a refused worker falls back to the main thread once per page', async () => {
+    const kit = fakeHistogramKit();
+    let created = 0;
+    setHistogramEnv({
+      ...kit.env,
+      createWorker: () => {
+        created += 1;
+        throw new TypeError('This document requires a TrustedScriptURL');
+      },
+    });
+    const a = await runHistogram('p', 1, SMALL, 'range', O, Q, signal());
+    expect(a).toEqual(histogram(SMALL, 'range', O, Q));
+    const b = await runHistogram('q', 1, SMALL, 'range', O, Q, signal());
+    expect(b.kind).toBe('frame');
+    expect(created).toBe(1);
+
+    // A worker refused asynchronously (a plain error event, no reply yet): the same fallback.
+    const k2 = fakeHistogramKit();
+    k2.mode = 'refused';
+    setHistogramEnv(k2.env);
+    const c = await runHistogram('p', 2, SMALL, 'range', O, Q, signal());
+    expect(c).toEqual(histogram(SMALL, 'range', O, Q));
+    const before = k2.workers.length;
+    await runHistogram('p', 3, SMALL, 'range', O, Q, signal());
+    expect(k2.workers.length).toBe(before);
+  });
+
   it('H21 sliced scans over 2·10⁶ CSR entries', async () => {
     const f = csrFrame(10_000, 200);
     const keys = new Set(f.series.filter((_, i) => i % 2 === 0).map((s) => s.key));

@@ -17,12 +17,33 @@ pub(super) struct Pipelines {
     /// The line into the dim layer (plan #68 C2c2 §3.3): `Rgba8Unorm`, premultiplied (colour
     /// `SrcAlpha, OneMinusSrcAlpha`; alpha `One, OneMinusSrcAlpha`).
     pub(super) line_dim: wgpu::RenderPipeline,
+    /// #69 Part 1 (plan §3.3): the depth-tested draw. The prepass writes the depth of each stroke
+    /// fragment at least half covered (no colour); the line then tests against it (≤, no write);
+    /// the ribbons (`ribbon.wgsl`) test and blend.
+    pub(super) line_prepass: wgpu::RenderPipeline,
+    /// The strokes' cores (owner decision 2026-11-30): tested `<` with a small negative bias and
+    /// written, so each pixel of a lane is drawn once.
+    pub(super) line_core: wgpu::RenderPipeline,
+    /// The strokes' anti-aliased fringes, where no core was drawn (≤, no write).
+    pub(super) line_test: wgpu::RenderPipeline,
+    pub(super) ribbon: wgpu::RenderPipeline,
+    pub(super) depth_format: wgpu::TextureFormat,
+}
+
+/// The depth format of a tier (plan §3.3): `Depth32Float` on T1, `Depth24Plus` on T2.
+pub fn depth_format(tier: dash_gpu::Tier) -> wgpu::TextureFormat {
+    match tier {
+        dash_gpu::Tier::T1 => wgpu::TextureFormat::Depth32Float,
+        dash_gpu::Tier::T2 => wgpu::TextureFormat::Depth24Plus,
+    }
 }
 
 /// `line.wgsl` after the shared view and mapping (`common.wgsl`).
 pub const LINE_WGSL: &str = concat!(include_str!("common.wgsl"), include_str!("line.wgsl"));
 /// `area.wgsl` after the shared view and mapping (`common.wgsl`).
 pub const AREA_WGSL: &str = concat!(include_str!("common.wgsl"), include_str!("area.wgsl"));
+/// `ribbon.wgsl` after the shared view and mapping (`common.wgsl`).
+pub const RIBBON_WGSL: &str = concat!(include_str!("common.wgsl"), include_str!("ribbon.wgsl"));
 
 /// The dim layer's format (plan #68 C2c2 §3.3).
 pub(super) const DIM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -139,10 +160,14 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
         immediate_size: 0,
     });
     let attributes = wgpu::vertex_attr_array![0 => Uint32, 1 => Float32, 2 => Float32, 3 => Uint32];
-    let make = |label: &str,
-                m: &wgpu::ShaderModule,
-                format: wgpu::TextureFormat,
-                blend: wgpu::BlendState| {
+    let zfmt = depth_format(ctx.tier);
+    let make_full = |label: &str,
+                     m: &wgpu::ShaderModule,
+                     fs: &str,
+                     format: wgpu::TextureFormat,
+                     blend: wgpu::BlendState,
+                     depth: Option<(bool, wgpu::ColorWrites)>,
+                     core: bool| {
         d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(label),
             layout: Some(&render_layout),
@@ -157,23 +182,84 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
                 })],
             },
             primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
+            depth_stencil: depth.map(|(write, _)| wgpu::DepthStencilState {
+                format: zfmt,
+                depth_write_enabled: Some(write),
+                depth_compare: Some(if core {
+                    wgpu::CompareFunction::Less
+                } else {
+                    wgpu::CompareFunction::LessEqual
+                }),
+                stencil: wgpu::StencilState::default(),
+                bias: if core {
+                    wgpu::DepthBiasState {
+                        constant: -2,
+                        slope_scale: 0.0,
+                        clamp: 0.0,
+                    }
+                } else {
+                    wgpu::DepthBiasState::default()
+                },
+            }),
             multisample: wgpu::MultisampleState::default(),
             fragment: Some(wgpu::FragmentState {
                 module: m,
-                entry_point: Some("fs"),
+                entry_point: Some(fs),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
                     blend: Some(blend),
-                    write_mask: wgpu::ColorWrites::ALL,
+                    write_mask: depth.map_or(wgpu::ColorWrites::ALL, |(_, w)| w),
                 })],
             }),
             multiview_mask: None,
             cache: None,
         })
     };
+    let make =
+        |label: &str,
+         m: &wgpu::ShaderModule,
+         format: wgpu::TextureFormat,
+         blend: wgpu::BlendState| make_full(label, m, "fs", format, blend, None, false);
     let line = make("line", &line_m, format, wgpu::BlendState::ALPHA_BLENDING);
+    let alpha = wgpu::BlendState::ALPHA_BLENDING;
+    let line_prepass = make_full(
+        "line prepass",
+        &line_m,
+        "fs_depth",
+        format,
+        alpha,
+        Some((true, wgpu::ColorWrites::empty())),
+        false,
+    );
+    let line_core = make_full(
+        "line core",
+        &line_m,
+        "fs_core",
+        format,
+        alpha,
+        Some((true, wgpu::ColorWrites::ALL)),
+        true,
+    );
+    let line_test = make_full(
+        "line test",
+        &line_m,
+        "fs_fringe",
+        format,
+        alpha,
+        Some((false, wgpu::ColorWrites::ALL)),
+        false,
+    );
+    let ribbon_m = module(ctx, "ribbon.wgsl", RIBBON_WGSL);
+    let ribbon = make_full(
+        "ribbon",
+        &ribbon_m,
+        "fs",
+        format,
+        alpha,
+        Some((false, wgpu::ColorWrites::ALL)),
+        false,
+    );
     let area = make("area", &area_m, format, wgpu::BlendState::ALPHA_BLENDING);
     let premultiplied = wgpu::BlendState {
         color: wgpu::BlendComponent {
@@ -192,6 +278,11 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
         line,
         area,
         line_dim,
+        line_prepass,
+        line_core,
+        line_test,
+        ribbon,
+        depth_format: zfmt,
         view_bgl,
     }
 }

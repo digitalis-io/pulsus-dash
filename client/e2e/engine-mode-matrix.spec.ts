@@ -42,7 +42,8 @@ const lines = (kind: string): Record<string, string> =>
 async function legOf(page: Page, url: string): Promise<void> {
   await open(page, url);
   await framesReady(page);
-  expect(await plotInk(page, 'line-50')).toBeGreaterThan(1000);
+  // After a rebind (a boot slower than the boot wait) the engine's first frame follows.
+  await expect.poll(() => plotInk(page, 'line-50')).toBeGreaterThan(1000);
 }
 
 const only = (info: TestInfo, project: string): void => {
@@ -114,12 +115,29 @@ async function flipWasm(
   return wasm;
 }
 
+/** The page's warnings and its boot log (`pulsus engine: …`, info in every build). */
 function warningsOf(page: Page): string[] {
   const warnings: string[] = [];
   page.on('console', (m) => {
-    if (m.type() === 'warning') warnings.push(m.text());
+    if (m.type() === 'warning' || (m.type() === 'info' && m.text().startsWith('pulsus engine: ')))
+      warnings.push(m.text());
   });
   return warnings;
+}
+
+/** The session's engine failure count (`failFlag.ts`), null when none. */
+const failCount = (page: Page): Promise<string | null> =>
+  page.evaluate(() => sessionStorage.getItem('pulsus-dash.engine-failed'));
+
+/**
+ * A page loaded after a failure retries the engine (`bootPolicy`): its line frames end on the
+ * engine, the mark cleared and no failure banner (an ST page keeps its own).
+ */
+async function retriedOnEngine(page: Page): Promise<void> {
+  await framesReady(page);
+  await expect.poll(() => engines(page), { timeout: 30_000 }).toEqual(lines('wasm-webgl2'));
+  expect(await failCount(page)).toBeNull();
+  await expect(page.locator('[data-engine-mode-banner="failed"]')).toHaveCount(0);
 }
 
 /** The engine is the default (ADR-0031): the unflagged release BFF, its signed manifest. */
@@ -222,12 +240,18 @@ test.describe('e2e:mode-matrix default (release BFF)', () => {
     await stLeg(page, GALLERY_URL, 'waitAsync');
   });
 
-  test('M12 failed session: Canvas 2D, no engine request', async ({ page }, info) => {
+  test('M12 three failures this session: Canvas 2D, no engine request, the Retry GPU banner', async ({
+    page,
+  }, info) => {
     only(info, 'lavapipe');
     await page.addInitScript(() => {
-      sessionStorage.setItem('pulsus-dash.engine-failed', '1');
+      sessionStorage.setItem('pulsus-dash.engine-failed', '3');
     });
-    await canvasLeg(page, GALLERY_URL);
+    const req = engineRequests(page);
+    await legOf(page, GALLERY_URL);
+    expect(await engines(page)).toEqual(all('canvas2d'));
+    expect(req).toEqual([]);
+    await expect(banner(page)).toHaveAttribute('data-engine-mode-banner', 'failed');
   });
 });
 
@@ -331,7 +355,7 @@ test.describe('e2e:mode-matrix', () => {
     });
   });
 
-  test('integrity: a flipped wasm byte is refused twice, then Canvas 2D for the session', async ({
+  test('integrity: a flipped wasm byte is refused twice, then Canvas 2D; the reload retries and boots', async ({
     page,
   }, info) => {
     only(info, 'lavapipe');
@@ -341,18 +365,18 @@ test.describe('e2e:mode-matrix', () => {
     expect(await engines(page)).toEqual(all('canvas2d'));
     expect(wasm).toHaveLength(2);
     expect(warnings.some((w) => w.includes('engine_integrity_failed'))).toBe(true);
-    // The failed boot marked the session (plan #256 §4.2): the reload makes no engine request.
+    await expect(banner(page)).toHaveAttribute('data-engine-mode-banner', 'failed');
+    // The failed boot marked the session (plan #256 §4.2), once; the reload retries the engine,
+    // which boots now that the wasm is intact, and clears the mark.
+    expect(await failCount(page)).toBe('1');
     await page.unroute(/\/assets\/dash-engine-[^/]+\.wasm$/);
-    const req = engineRequests(page);
     await page.reload();
-    await framesReady(page);
-    expect(await engines(page)).toEqual(all('canvas2d'));
-    expect(req).toEqual([]);
+    await retriedOnEngine(page);
   });
 });
 
 test.describe('e2e:mode-matrix ST integrity', () => {
-  test('integrity (ST): a flipped byte of the ST wasm is refused twice, then Canvas 2D for the session', async ({
+  test('integrity (ST): a flipped byte of the ST wasm is refused twice, then Canvas 2D; the reload retries and boots', async ({
     page,
   }, info) => {
     only(info, 'lavapipe');
@@ -363,13 +387,11 @@ test.describe('e2e:mode-matrix ST integrity', () => {
     expect(await engines(page)).toEqual(all('canvas2d'));
     expect(wasm).toHaveLength(2);
     expect(warnings.some((w) => w.includes('engine_integrity_failed'))).toBe(true);
-    await expect(banner(page)).toHaveCount(0);
+    await expect(banner(page)).toHaveAttribute('data-engine-mode-banner', 'failed');
+    expect(await failCount(page)).toBe('1');
     await page.unroute(ST_WASM);
-    const req = engineRequests(page);
     await page.reload();
-    await framesReady(page);
-    expect(await engines(page)).toEqual(all('canvas2d'));
-    expect(req).toEqual([]);
+    await retriedOnEngine(page);
   });
 });
 

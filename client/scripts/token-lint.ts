@@ -1,7 +1,9 @@
 /**
  * `ci:token-lint` (T01-010, T02-004, VL-021): no colour, size or duration literal and no state
  * colour outside the generated tokens and `theme/stateEncoding`; in CSS, drop shadows come only
- * from the elevation tokens (`shadow-token`, VL-004 as amended). Parsers only, no regex over
+ * from the elevation tokens (`shadow-token`, VL-004 as amended); reduced motion is read only
+ * through `theme/motion` (`motion-source`, T08-029: no `prefers-reduced-motion` media query in a
+ * style sheet, no such query string in TypeScript elsewhere). Parsers only, no regex over
  * source text: CSS through `postcss` and `scripts/lib/tokenValue.ts`; TypeScript through ESLint with
  * the rules of `eslint/tokens-plugin.ts`.
  *
@@ -19,6 +21,8 @@ import { InputError, runCli, type Finding } from './lib/report.ts';
 import {
   breaksShadowToken,
   classifyValue,
+  MOTION_MESSAGE,
+  MOTION_SOURCE,
   SHADOW_MESSAGE,
   TOKEN_MESSAGES,
   type TokenRule,
@@ -94,6 +98,15 @@ export function lintCss(file: string, text: string): Finding[] {
   });
   root.walkAtRules((a) => {
     add(classifyValue(a.params), a.source?.start?.line, AT_RULE_RULES);
+    if (a.params.toLowerCase().includes(MOTION_SOURCE)) {
+      const line = a.source?.start?.line;
+      findings.push({
+        rule: 'motion-source',
+        file,
+        ...(line === undefined ? {} : { line }),
+        message: MOTION_MESSAGE,
+      });
+    }
   });
   return findings;
 }

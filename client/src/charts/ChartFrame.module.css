@@ -63,6 +63,70 @@
   outline-offset: calc(var(--size-focus-ring) * -1);
 }
 
+/* A pie's wedge layer (#175): the SVG takes every pointer event over the pie's cell, so the time
+   camera under it never brushes or zooms; each wedge's path is its hit target and outline. */
+.pieHits {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.pieHit {
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: var(--size-focus-ring);
+  cursor: pointer;
+  pointer-events: all;
+}
+
+.pieHit[data-hover] {
+  stroke: var(--text);
+  stroke-width: var(--border-hairline);
+}
+
+.pieHit[data-focus] {
+  stroke: var(--focus);
+  stroke-width: var(--size-focus-ring);
+}
+
+@media (forced-colors: active) {
+  .pieHit[data-hover],
+  .pieHit[data-focus] {
+    stroke: Highlight;
+  }
+}
+
+/* The stat tiles' buttons (ADR-0051): each over its drawn tile, placed through CSSOM; the group
+   passes the pointer through between them. */
+.statTiles {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.statTile {
+  position: absolute;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.statTile:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: calc(var(--size-focus-ring) * -1);
+}
+
+@media (forced-colors: active) {
+  .statTile:focus-visible {
+    outline-color: Highlight;
+  }
+}
+
 /* Over the plot's top-left corner while the value axis is pinned (#93); placed through CSSOM. */
 .resetValue {
   position: absolute;
@@ -178,15 +242,13 @@
   overflow: visible;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .readout[data-follow] {
-    /* About 60 ms: a short lag that smooths the pointer without trailing it. */
-    transition: translate calc(var(--motion-quick) * 0.6) var(--motion-easing-out);
-  }
+:global(:where(:root[data-motion='full'])) .readout[data-follow] {
+  /* About 60 ms: a short lag that smooths the pointer without trailing it. */
+  transition: translate calc(var(--motion-quick) * 0.6) var(--motion-easing-out);
+}
 
-  .readout:popover-open {
-    animation: readoutIn var(--motion-quick) var(--motion-easing-out);
-  }
+:global(:where(:root[data-motion='full'])) .readout:popover-open {
+  animation: readoutIn var(--motion-quick) var(--motion-easing-out);
 }
 
 @keyframes readoutIn {
@@ -283,6 +345,21 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* A state timeline readout's state glyph (T21-003): the state's text colour, a swatch's width. */
+.glyph {
+  flex: none;
+  width: var(--space-2);
+  color: var(--state-text);
+  line-height: 1;
+  text-align: center;
+}
+
+/* A reduction mark's member runs, under "Shown as": indented and quieter. */
+.member {
+  padding-left: var(--space-3);
+  color: var(--text-muted);
+}
+
 .notice {
   position: absolute;
   top: var(--space-2);
@@ -327,4 +404,14 @@
   left: 0;
   pointer-events: none;
   opacity: 0.12;
+}
+
+/* #69 Part 1: with the 3D toggle in the corner, the notices sit under it. */
+[data-has-3d] > .notice {
+  top: calc(var(--space-2) + var(--size-target-min));
+}
+
+/* The comparison layers' notice (plan §4.5): under the truncation notice's place. */
+.compareNotice {
+  max-width: calc(100% - 2 * var(--space-2));
 }

@@ -53,6 +53,8 @@
   --ramp-7: #8DBBEB;
   --ramp-8: #B1D3F7;
   --ramp-9: #D8EAFE;
+  --reduced: #B4BCC8;
+  --region: #4D9BFF1A;
   --row-hover: #FFFFFF0D;
   --row-selected: #4F6A94;
   --segment-thumb: #353A43;
@@ -94,6 +96,8 @@
   --unknown-text: #828998;
   --watch: #D9C84A;
   --watch-text: #D9C84A;
+  --waterfall-compare: #FF9E4A;
+  --waterfall-lane: #7DBBFF;
 }
 
 :root[data-theme="light"] {
@@ -148,6 +152,8 @@
   --ramp-7: #3C6995;
   --ramp-8: #365371;
   --ramp-9: #313F4D;
+  --reduced: #4B5361;
+  --region: #185FCC14;
   --row-hover: #1C22330D;
   --row-selected: #5274AD;
   --segment-thumb: #FFFFFF;
@@ -189,6 +195,8 @@
   --unknown-text: #656C77;
   --watch: #8A7A0F;
   --watch-text: #7B6C01;
+  --waterfall-compare: #C8620C;
+  --waterfall-lane: #1F6FD6;
 }
 
 :root {
@@ -226,6 +234,7 @@
   --motion-fast: 150ms;
   --motion-float-open: 200ms;
   --motion-hover: 120ms;
+  --motion-morph-3d: 300ms;
   --motion-pop-close: 120ms;
   --motion-pop-open: 180ms;
   --motion-quick: 100ms;
@@ -240,9 +249,13 @@
   --opacity-area: 0.28;
   --opacity-chart-area: 0.18;
   --opacity-chip: 0.12;
+  --opacity-depth-fade: 0.25;
   --opacity-dimmed: 0.35;
   --opacity-icon: 0.85;
+  --opacity-plane: 0.22;
   --opacity-tag: 0.18;
+  --opacity-threshold-area: 0.12;
+  --opacity-waterfall-lane: 0.62;
   --radius: 6px;
   --radius-lg: 10px;
   --radius-md: 8px;
@@ -308,11 +321,30 @@
   --tracking-xl: -0.017em;
 }
 
+:root[data-motion='reduced'] {
+  --motion-fast: 0ms;
+  --motion-float-open: 0ms;
+  --motion-hover: 0ms;
+  --motion-morph-3d: 0ms;
+  --motion-pop-close: 0ms;
+  --motion-pop-open: 0ms;
+  --motion-quick: 0ms;
+  --motion-range-follow: 0ms;
+  --motion-range-morph: 0ms;
+  --motion-range-reveal: 0ms;
+  --motion-sidebar: 0ms;
+  --motion-slide: 0ms;
+  --motion-standard: 0ms;
+  --motion-zoom-close: 0ms;
+  --motion-zoom-open: 0ms;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  :root {
+  :root:not([data-motion='full']) {
     --motion-fast: 0ms;
     --motion-float-open: 0ms;
     --motion-hover: 0ms;
+    --motion-morph-3d: 0ms;
     --motion-pop-close: 0ms;
     --motion-pop-open: 0ms;
     --motion-quick: 0ms;

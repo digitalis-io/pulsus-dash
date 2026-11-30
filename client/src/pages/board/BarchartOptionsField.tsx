@@ -29,7 +29,7 @@ type Offset = NonNullable<VisOptions['baselineOffset']>;
 const NO_OFFSET = 'none';
 
 /** `o` with `key` set to `v`, or removed for undefined; undefined when no key is left. */
-function withKey<K extends OptionKey>(
+export function withKey<K extends OptionKey>(
   o: VisOptions | undefined,
   key: K,
   v: VisOptions[K] | undefined,
@@ -43,7 +43,7 @@ function withKey<K extends OptionKey>(
 const boundText = (v: number | undefined): string => (v === undefined ? '' : String(v));
 
 /** A Min or Max field: `''` removes the key, a finite number writes it, anything else says so. */
-function BoundField(p: {
+export function BoundField(p: {
   readonly name: 'min' | 'max';
   readonly value: number | undefined;
   readonly error: string | null;
@@ -78,7 +78,7 @@ function BoundField(p: {
   );
 }
 
-function FieldError({ error }: { readonly error: string | null }): JSX.Element | null {
+export function FieldError({ error }: { readonly error: string | null }): JSX.Element | null {
   return error === null ? null : <p className={cx(styles['optionsError'])}>{error}</p>;
 }
 

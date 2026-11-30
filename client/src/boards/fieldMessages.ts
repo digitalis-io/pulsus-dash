@@ -27,6 +27,8 @@ const KIND_POINTER = /^(?:\/sections\/(\d+))?\/panels\/(\d+)\/vis\/kind$/;
  */
 export function saveFieldMessage(spec: BoardSpec, f: FieldError): string {
   if (geomapUnsupported(spec, f)) return t('board.save.geomapUnsupported');
+  if (stateTimelineUnsupported(spec, f)) return t('board.save.stateTimelineUnsupported');
+  if (tableUnsupported(spec, f)) return t('board.save.tableUnsupported');
   if (tagsUnsupported(f)) return t('board.save.tagsUnsupported');
   if (unitsUnsupported(f)) return t('board.save.unitsUnsupported');
   if (variablesUnsupported(f)) return t('board.save.variablesUnsupported');
@@ -45,17 +47,45 @@ export function saveFieldMessage(spec: BoardSpec, f: FieldError): string {
  * server's `board.vis.kind.invalid` on a geomap reads as the unsupported-kind text, as on the board.
  */
 export function kindFieldMessage(kind: string, messageKey: string): string {
-  return kind === 'geomap' && messageKey === 'board.vis.kind.invalid'
-    ? t('board.save.geomapUnsupported')
-    : fieldMessage(messageKey);
+  if (messageKey !== 'board.vis.kind.invalid') return fieldMessage(messageKey);
+  if (kind === 'geomap') return t('board.save.geomapUnsupported');
+  if (kind === 'stateTimeline') return t('board.save.stateTimelineUnsupported');
+  if (TABLE_KINDS.includes(kind)) return t('board.save.tableUnsupported');
+  return fieldMessage(messageKey);
+}
+
+/** The kind of the panel `f` names as an invalid kind, if any. */
+function refusedKind(spec: BoardSpec, f: FieldError): string | undefined {
+  const m = f.messageKey === 'board.vis.kind.invalid' ? KIND_POINTER.exec(f.pointer) : null;
+  if (m === null) return undefined;
+  const panels = m[1] === undefined ? spec.panels : spec.sections[Number(m[1])]?.panels;
+  return panels?.[Number(m[2])]?.vis.kind;
 }
 
 /** Whether `f` is an older server's refusal of a geomap panel of `spec` (§4.5). */
 export function geomapUnsupported(spec: BoardSpec, f: FieldError): boolean {
-  const m = f.messageKey === 'board.vis.kind.invalid' ? KIND_POINTER.exec(f.pointer) : null;
-  if (m === null) return false;
-  const panels = m[1] === undefined ? spec.panels : spec.sections[Number(m[1])]?.panels;
-  return panels?.[Number(m[2])]?.vis.kind === 'geomap';
+  return refusedKind(spec, f) === 'geomap';
+}
+
+/** The kinds of the table version (#414, T22 §4.7.8). */
+const TABLE_KINDS: readonly string[] = ['table', 'bargauge'];
+
+/**
+ * Whether `f` is an older server's refusal of a table or bar gauge panel of `spec` (#414, T22
+ * §4.7.8): a server before the table version answers `board.vis.kind.invalid` at its
+ * `…/vis/kind`, shown as "This server does not support table panels yet".
+ */
+export function tableUnsupported(spec: BoardSpec, f: FieldError): boolean {
+  const k = refusedKind(spec, f);
+  return k !== undefined && TABLE_KINDS.includes(k);
+}
+
+/**
+ * Whether `f` is an older server's refusal of a state timeline panel of `spec` (#170): a server
+ * before the state-timeline version answers `board.vis.kind.invalid` at its `/vis/kind`.
+ */
+export function stateTimelineUnsupported(spec: BoardSpec, f: FieldError): boolean {
+  return refusedKind(spec, f) === 'stateTimeline';
 }
 
 /**
@@ -133,12 +163,13 @@ export function legendListRefused(vis: PanelSpec['vis'] | undefined, f: FieldErr
 }
 
 const LOG_OPTION_POINTER =
-  /^(?:\/sections\/(\d+))?\/panels\/(\d+)\/vis\/options\/(?:wrap|order|rowLabels|level)$/;
+  /^(?:\/sections\/(\d+))?\/panels\/(\d+)\/vis\/options\/(?:wrap|order|rowLabels|level|minimap|prettify|dedupe)$/;
 
 /**
  * Whether `f` is an older server's refusal of a Logs panel's display options of `spec` (#298): a
  * server before the log-display version answers `board.json.unknownKey` at its `…/vis/options/wrap`,
- * `order`, `rowLabels` or `level`, shown as "This server does not support saved log display options
+ * `order`, `rowLabels` or `level` (and one before the log-view version, #370, at `minimap` or
+ * `prettify`, or before the log-dedupe version, #372, at `dedupe`), shown as "This server does not support saved log display options
  * yet". On another kind the key is refused by the client's own check, which keeps its text.
  */
 export function logDisplayUnsupported(spec: BoardSpec, f: FieldError): boolean {
@@ -199,7 +230,7 @@ const STYLE_POINTER =
  * Whether `f` is an older server's refusal of a line's style options (#405, T27 §6): a server
  * before the style version answers `board.json.unknownKey` at a panel's `…/vis/options/fillOpacity`
  * (or `gradientMode`, `stack`, `stackGroup`; from #406 the draw-style keys of v22, `drawStyle`
- * to `barAlignment`; from #407 the interpolation keys of v24, `lineInterpolation`, `nulls`,
+ * to `barAlignment`; from #407 the interpolation keys of v23, `lineInterpolation`, `nulls`,
  * `connectBelowMs` and `gapAboveMs`), shown as "This server does not support these style
  * options yet". (The client's own check refuses the keys on another kind before the save.)
  */

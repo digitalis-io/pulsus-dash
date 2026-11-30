@@ -1,7 +1,8 @@
 /**
  * The chart gallery (development and stub builds only; plan #58 §4.5): every interim chart kind on
  * seeded synthetic data for the Context window, then the bar charts through `CategoryChart`
- * (plan #173 Part 2 §4.5), each with its own table flag for Shift+T (Part 3a). The corpus of `golden:interim-gallery` and `golden:greyscale`.
+ * (plan #173 Part 2 §4.5), each with its own table flag for Shift+T (Part 3a), the stat tiles
+ * (#174) and the pies (#175). The corpus of `golden:interim-gallery` and `golden:greyscale`.
  * `&bench=categories` shows only `barchart-cap`, 600 px wide with a 2 800 px category extent (200
  * bars), for `bench:frame-interim-categories`.
  */
@@ -20,6 +21,10 @@ import { size, space } from '../styles/tokens';
 import styles from './GalleryPage.module.css';
 import { GALLERY_SEED, galleryEntries } from './gallery';
 import { galleryBarcharts, type BarchartGalleryEntry } from './galleryBars';
+import { galleryPies, type PieGalleryEntry } from './galleryPies';
+import { PieChart } from '../charts/PieChart';
+import { Gallery3d } from './Gallery3d';
+import { galleryStats } from './galleryStats';
 
 const NARROW = (): void => undefined;
 
@@ -52,18 +57,56 @@ function BarchartCard({ e, bench }: { e: BarchartGalleryEntry; bench: boolean })
   );
 }
 
+function PieCard({ e }: { e: PieGalleryEntry }) {
+  const [table, setTable] = useState(false);
+  return (
+    <Card title={e.model.spec.title}>
+      <div
+        data-gallery-id={e.id}
+        className={cx(e.id === 'pie-small' ? styles['pieSmall'] : styles['barchart'])}
+      >
+        {e.kind === 'pie' ? (
+          <PieChart
+            model={e.model}
+            title={e.model.spec.title}
+            onNarrow={NARROW}
+            table={table}
+            onTable={setTable}
+          />
+        ) : (
+          <CategoryChart
+            model={e.model}
+            title={e.model.spec.title}
+            onNarrow={NARROW}
+            table={table}
+            onTable={setTable}
+            notice={e.notice}
+          />
+        )}
+      </div>
+    </Card>
+  );
+}
+
 export function GalleryPage() {
   usePageTitle(t('gallery.title'));
   const { fromMs, toMs } = useTimeContext().window;
-  const bench = new URLSearchParams(useLocation().search).get('bench') === 'categories';
+  const query = new URLSearchParams(useLocation().search);
+  const bench = query.get('bench') === 'categories';
+  // #69 Part 1: the 3D set (the 3D forms, the T27 overlay keys, the engine's text).
+  const set3d = query.get('set') === '3d';
   const entries = useMemo(() => galleryEntries({ fromMs, toMs }), [fromMs, toMs]);
   const bars = useMemo(() => galleryBarcharts(), []);
+  const pies = useMemo(() => galleryPies(), []);
+  const stats = useMemo(() => galleryStats({ fromMs, toMs }), [fromMs, toMs]);
   return (
     <div className={cx(styles['page'])}>
       <p className={cx(styles['intro'])}>{t('gallery.intro', { seed: GALLERY_SEED })}</p>
       <ContextSummary />
-      <div className={cx(styles['charts'])}>
+      {set3d && <Gallery3d />}
+      <div className={cx(styles['charts'])} hidden={set3d}>
         {!bench &&
+          !set3d &&
           entries.map((e) => (
             <Card key={e.id} title={e.spec.title}>
               <div data-gallery-id={e.id}>
@@ -75,11 +118,20 @@ export function GalleryPage() {
               </div>
             </Card>
           ))}
+        {!bench &&
+          stats.map((e) => (
+            <Card key={e.id} title={e.spec.title}>
+              <div data-gallery-id={e.id} className={cx(styles['statGrid'])}>
+                <ChartFrame fill spec={e.spec} data={e.data} />
+              </div>
+            </Card>
+          ))}
         {bars
-          .filter((e) => !bench || e.id === 'barchart-cap')
+          .filter((e) => !set3d && (!bench || e.id === 'barchart-cap'))
           .map((e) => (
             <BarchartCard key={e.id} e={e} bench={bench} />
           ))}
+        {!bench && pies.map((e) => <PieCard key={e.id} e={e} />)}
       </div>
     </div>
   );

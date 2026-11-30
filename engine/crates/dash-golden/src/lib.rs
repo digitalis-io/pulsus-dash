@@ -1,6 +1,7 @@
 //! Headless golden renders on lavapipe (T05-004, T05-005), ꟻLIP comparison and the decimation
 //! references (plan #68 §3.12, A.4, A.15.2).
 
+pub mod depth;
 pub mod flip;
 pub mod reference;
 
@@ -181,6 +182,7 @@ pub fn page_viewport(
         fit: None,
         fade: None,
         stacked: None,
+        view: Default::default(),
     }
 }
 
@@ -281,7 +283,31 @@ pub fn layer_viewport(id: &str, theme: Theme, css: Size64, dpr: f32) -> Result<V
         fit: None,
         fade: None,
         stacked: None,
+        view: dash_scene::ViewInputs {
+            marks: Arc::from(fixture_marks(&row["marks"])),
+            ..Default::default()
+        },
     })
+}
+
+/// The events' labels of a layer row (`marks`, #69 Part 1): as the client posts them.
+fn fixture_marks(v: &serde_json::Value) -> Vec<dash_scene::EventMark> {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .map(|m| dash_scene::EventMark {
+            id: m["id"].as_str().unwrap_or_default().to_owned(),
+            at_ms: fixture_num(&m["atMs"]),
+            end_ms: None,
+            glyph: match m["kind"].as_str() {
+                Some("deploy") => Some('\u{25C6}'),
+                Some("config") => Some('\u{2699}'),
+                Some("flag") => Some('\u{2691}'),
+                _ => None,
+            },
+            title: m["title"].as_str().unwrap_or_default().to_owned(),
+        })
+        .collect()
 }
 
 /// Renders a layer page (plan #68 C2c1).
@@ -292,14 +318,19 @@ pub fn render_layer_page(
     css: Size64,
     dpr: f32,
 ) -> Result<Image, String> {
-    let v = layer_viewport(id, theme, css, dpr)?;
-    let (list, _) = dash_scene::build(&v);
+    let list = layer_page_list(id, theme, css, dpr)?;
     let mut r = Renderer::new(
         ctx,
         wgpu::TextureFormat::Rgba8Unorm,
         RendererOptions::default(),
     );
     Ok(render_list(ctx, &mut r, &list))
+}
+
+/// The draw list of a layer page (plan #68 C2c1).
+pub fn layer_page_list(id: &str, theme: Theme, css: Size64, dpr: f32) -> Result<DrawList, String> {
+    let v = layer_viewport(id, theme, css, dpr)?;
+    Ok(dash_scene::build(&v).0)
 }
 
 /// The middle 40 % of the page's auto domain (the `-manual` golden).
@@ -373,6 +404,25 @@ pub fn render_page_overlay(
     o: OverlayAt,
     selection: &SelectionIn,
 ) -> Image {
+    let list = page_overlay_list(page, theme, css, dpr, value_range, o, selection);
+    let mut r = Renderer::new(
+        ctx,
+        wgpu::TextureFormat::Rgba8Unorm,
+        RendererOptions::default(),
+    );
+    render_list(ctx, &mut r, &list)
+}
+
+/// The draw list of `render_page_overlay`.
+pub fn page_overlay_list(
+    page: GalleryLine,
+    theme: Theme,
+    css: Size64,
+    dpr: f32,
+    value_range: Option<ValueRange>,
+    o: OverlayAt,
+    selection: &SelectionIn,
+) -> DrawList {
     let mut v = page_viewport(page, theme, css, dpr, value_range);
     v.selection = Arc::new(selection.clone());
     let b = dash_scene::build_frame(&v);
@@ -383,12 +433,7 @@ pub fn render_page_overlay(
             .and_then(|(x, y)| hover_at(p, HoverAt::Pointer { x, y }));
         list.items.push(overlay_item(p, h.as_ref(), o.box_x, theme));
     }
-    let mut r = Renderer::new(
-        ctx,
-        wgpu::TextureFormat::Rgba8Unorm,
-        RendererOptions::default(),
-    );
-    render_list(ctx, &mut r, &list)
+    list
 }
 
 pub const WHITE: Rgba8 = Rgba8([255, 255, 255, 255]);
@@ -419,6 +464,7 @@ pub fn line_list(
             far: is_far(&enc, chunk.finite),
             area: None,
             reveal: None,
+            depth: dash_marks::LineDepth::default(),
             series: 0..s,
             window,
             n: plot[2].floor() as u32,
@@ -445,6 +491,8 @@ pub fn line_list(
         palette: [WHITE; 10],
         clip: clip.then(|| plot.map(|x| x as f32)),
         items,
+        depth: dash_marks::DepthMode::Off,
+        view: dash_marks::View3d::default(),
     }
 }
 

@@ -24,6 +24,8 @@ func TestE2ETranscripts(t *testing.T) {
 	}
 	// Load sorts by file name.
 	want := []string{
+		// The board bar gauge's 300 hosts (#415 e2e:bargauge-panel).
+		"bargauge-disk",
 		// The board bar chart set (plan #173 Part 3b §3.2).
 		"bars-by-version-base", "bars-by-version", "bars-keys", "bars-many", "bars-trunc", "bars-warn",
 		// The board LogQL frame panel's kind probe (plan #67 §5.3).
@@ -32,7 +34,9 @@ func TestE2ETranscripts(t *testing.T) {
 		// The engine's DSF cases (plan #68 D2): a matrix cut after its first series (E5), a slow
 		// answer and a stream that stalls after its first series (E4).
 		"dsf-cut", "dsf-slow", "dsf-stall",
-		"empty", "gauge-range",
+		"empty",
+		// The stat tiles (#468 e2e:stat-tiles): one gauge range.
+		"gauge-one-range", "gauge-range",
 		// The instant stat (#292): the gauge's instant answer, a copy of the fake's testdata.
 		"gauge",
 		"histogram",
@@ -54,10 +58,20 @@ func TestE2ETranscripts(t *testing.T) {
 		// The range store's set (#304 §A.4): generated waves.
 		"overscan-slow", "overscan-spike", "overscan-wave",
 		"parse-error-nopos", "parse-error-position",
+		// The pie guard (#470): negative parts, nine parts and small parts.
+		"pie-negative", "pie-nine", "pie-small",
 		// The multi-query panel set (#204 e2e:board-two-queries): A, B and A / B expanded.
 		"queries-insert", "queries-ratio", "queries-select",
+		// The board refresh follow (ADR-0048 e2e:board-refresh-follow, ADR-0055 an answer slower than
+		// the hold) and the refresh glide bench (ADR-0054): waves answered late.
+		"refresh-follow-fast", "refresh-follow-late", "refresh-follow-mid", "refresh-follow-slow",
+		"refresh-follow-wide",
 		"runtimeinfo",
 		"scalar", "slow-final-chromium", "slow-final-firefox", "slow-final-webkit", "slow",
+		// The stat tiles (#468): bounds, a rate and a series without a baseline, with their baselines.
+		"stat-bounds", "stat-nobase-base", "stat-nobase", "stat-rate-base", "stat-rate",
+		// The table panel's join fixture (#414 e2e:table-panel): A and B.
+		"table-cpu", "table-mem",
 		"too-broad", "truncated",
 		// The panel units set (#290 §5 E1–E2).
 		"units-rx-bytes", "units-uptime",

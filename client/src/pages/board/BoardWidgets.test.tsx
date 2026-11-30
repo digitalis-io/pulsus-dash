@@ -95,7 +95,7 @@ async function menuOf(t: Board, title: string): Promise<string[]> {
 }
 
 describe('unit:widget-frame', () => {
-  it('Text panels draw; other widgets show not available; no query, chart, Explore or Full screen', async () => {
+  it('Text and Clock panels draw; no query, chart, Explore or Full screen', async () => {
     const t = open();
     await ready(...ALL);
     show(...ALL);
@@ -123,14 +123,14 @@ describe('unit:widget-frame', () => {
       await within(panelOf('Runbook')).findByRole('heading', { level: 4, name: 'Runbook' }),
     ).toBeInTheDocument();
     expect(within(panelOf('Notes')).getByText(messages['widget.text.empty'])).toBeInTheDocument();
+    // The clocks draw their zones (T24 A2, #199).
     for (const title of ['Clocks', 'Local time']) {
-      expect(
-        within(panelOf(title)).getByText(messages['widget.kindUnavailable']),
-      ).toBeInTheDocument();
+      expect(within(panelOf(title)).getByRole('region', { name: title })).toBeInTheDocument();
+      expect(within(panelOf(title)).queryByText(messages['widget.kindUnavailable'])).toBeNull();
     }
     expect(panelOf('Requests')).not.toHaveAttribute('data-widget');
     expect(await menuOf(t, 'Runbook')).toEqual(['Edit panel', 'Duplicate', 'Remove']);
-    expect(await menuOf(t, 'Clocks')).toEqual(['Duplicate', 'Remove']);
+    expect(await menuOf(t, 'Clocks')).toEqual(['Edit panel', 'Duplicate', 'Remove']);
   });
 
   it('the section header adds a Text into its section; the board saves valid', async () => {
@@ -593,7 +593,7 @@ describe('unit:widget-registry (Board list)', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((m) => m.textContent),
-    ).toEqual(['Text', 'Board list']);
+    ).toEqual(['Text', 'Clock', 'Board list']);
     await t.user.click(within(menu).getByRole('menuitem', { name: 'Board list' }));
     const d = await screen.findByRole('dialog', { name: 'Edit board list' });
     await t.user.click(within(d).getByRole('button', { name: 'Done' }));

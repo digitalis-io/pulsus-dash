@@ -53,6 +53,8 @@ export const colour = {
     "ramp-7": "#8DBBEB",
     "ramp-8": "#B1D3F7",
     "ramp-9": "#D8EAFE",
+    "reduced": "#B4BCC8",
+    "region": "#4D9BFF1A",
     "row-hover": "#FFFFFF0D",
     "row-selected": "#4F6A94",
     "segment-thumb": "#353A43",
@@ -94,6 +96,8 @@ export const colour = {
     "unknown-text": "#828998",
     "watch": "#D9C84A",
     "watch-text": "#D9C84A",
+    "waterfall-compare": "#FF9E4A",
+    "waterfall-lane": "#7DBBFF",
   },
   "light": {
     "accent": "#185FCC",
@@ -147,6 +151,8 @@ export const colour = {
     "ramp-7": "#3C6995",
     "ramp-8": "#365371",
     "ramp-9": "#313F4D",
+    "reduced": "#4B5361",
+    "region": "#185FCC14",
     "row-hover": "#1C22330D",
     "row-selected": "#5274AD",
     "segment-thumb": "#FFFFFF",
@@ -188,6 +194,8 @@ export const colour = {
     "unknown-text": "#656C77",
     "watch": "#8A7A0F",
     "watch-text": "#7B6C01",
+    "waterfall-compare": "#C8620C",
+    "waterfall-lane": "#1F6FD6",
   },
 } as const;
 
@@ -266,9 +274,13 @@ export const opacity = {
   "area": 0.28,
   "chart-area": 0.18,
   "chip": 0.12,
+  "depth-fade": 0.25,
   "dimmed": 0.35,
   "icon": 0.85,
+  "plane": 0.22,
   "tag": 0.18,
+  "threshold-area": 0.12,
+  "waterfall-lane": 0.62,
 } as const;
 
 export const border = {
@@ -333,6 +345,7 @@ export const motion = {
   "fast": 150,
   "float-open": 200,
   "hover": 120,
+  "morph-3d": 300,
   "pop-close": 120,
   "pop-open": 180,
   "quick": 100,

@@ -128,14 +128,9 @@ pub struct LineStyle {
     pub gap_above_ms: Option<f64>,
 }
 
-/// Which way thresholds are worse (the `scheme` fill's steps).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Direction {
-    #[default]
-    Above,
-    Below,
-}
+/// Which way thresholds are worse (the `scheme` fill's steps): the line spec's
+/// `thresholdDirection` (T27-007), one type for the threshold areas and the fill.
+pub use crate::spec::ThresholdDirection as Direction;
 
 /// One series' stack, as `stack_series` returns it: the drawn times and tops, the band's bases
 /// (None: unstacked, the floor) and the series' own values on those times.

@@ -5,6 +5,13 @@
  * resolves the run. A newer run of the panel, an abort or `disposeHistogram` rejects the pending
  * run with an `AbortError` and terminates its worker; replies of an older run are dropped. The
  * early results (`le` series, the sample cap, no series) are decided here without a worker.
+ *
+ * A worker that cannot start (no worker support, or the production CSP's Trusted Types, which
+ * admit only the engine's worker scripts, ADR-0026, ADR-0033; the table worker of #448 likewise)
+ * leaves every later run of the page on the main thread: one attempt and one CSP report per page.
+ * A refusal is a throw from the constructor, or a plain `error` event (not an `ErrorEvent`) before
+ * the worker's first reply; the run then bins on the main thread in one task, over the 8 ms step
+ * for large inputs until the worker policy lands.
  */
 import type { Completeness } from '../../data/decode';
 import type { SeriesFrame } from '../../data/frames';
@@ -47,12 +54,18 @@ const DEFAULT_ENV: HistogramEnv = {
 
 let env: HistogramEnv = DEFAULT_ENV;
 
+/** No worker can start on this page: every run bins on the main thread (see the header). */
+let unavailable = false;
+
 /** Tests only: replaces parts of the environment; null restores the defaults. */
 export function setHistogramEnv(e: Partial<HistogramEnv> | null): void {
   env = e === null ? DEFAULT_ENV : { ...DEFAULT_ENV, ...e };
+  unavailable = false;
 }
 
 interface Pending {
+  /** The run binned on the main thread (a refused worker's fallback). */
+  readonly here: () => HistogramResult;
   readonly resolve: (r: HistogramResult) => void;
   readonly reject: (e: unknown) => void;
   readonly cleanup: () => void;
@@ -95,6 +108,7 @@ function abortPending(slot: Slot): void {
 function workerOf(slot: Slot): HistogramWorkerLike {
   if (slot.worker !== null) return slot.worker;
   const w = env.createWorker();
+  let replied = false;
   const failed = (message: string): void => {
     if (slot.worker !== w || slot.pending === null) return;
     finish(slot, (p) => {
@@ -103,6 +117,7 @@ function workerOf(slot: Slot): HistogramWorkerLike {
     dropWorker(slot);
   };
   w.onmessage = (e) => {
+    replied = true;
     const reply = e.data;
     if (slot.worker !== w || reply.runId !== slot.runId || slot.pending === null) return;
     if ('error' in reply) {
@@ -113,7 +128,16 @@ function workerOf(slot: Slot): HistogramWorkerLike {
       p.resolve(reply.result);
     });
   };
-  w.onerror = () => {
+  w.onerror = (e) => {
+    if (!replied && !(e instanceof ErrorEvent) && slot.worker === w) {
+      // Refused before it ran (CSP, Trusted Types): this page bins on the main thread.
+      unavailable = true;
+      finish(slot, (p) => {
+        p.resolve(p.here());
+      });
+      dropWorker(slot);
+      return;
+    }
     failed('The histogram worker failed');
   };
   slot.worker = w;
@@ -149,11 +173,19 @@ export function runHistogram(
     samples += s.timestamps.length;
     if (s.labels['le'] !== undefined) le = true;
   }
-  if (le || samples > MAX_HIST_SAMPLES || input.length === 0)
-    return Promise.resolve(histogram(input, source, o, q));
+  const here = (): HistogramResult => histogram(input, source, o, q);
+  if (le || samples > MAX_HIST_SAMPLES || input.length === 0 || unavailable)
+    return Promise.resolve(here());
 
   const own = slot;
-  const worker = workerOf(own);
+  let worker: HistogramWorkerLike;
+  try {
+    worker = workerOf(own);
+  } catch {
+    // No worker (see the header): this run and every later one bin here.
+    unavailable = true;
+    return Promise.resolve(here());
+  }
   return new Promise<HistogramResult>((resolve, reject) => {
     const onAbort = (): void => {
       if (own.runId !== runId) return;
@@ -161,6 +193,7 @@ export function runHistogram(
     };
     signal.addEventListener('abort', onAbort, { once: true });
     own.pending = {
+      here,
       resolve,
       reject,
       cleanup: () => {

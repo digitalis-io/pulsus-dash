@@ -22,10 +22,12 @@ import {
   type BoardFilter,
 } from '../state/boardParams';
 import { contextSearchString } from '../state/contextSearch';
-import { writeLogsParams } from '../state/logsParams';
+import { DEFAULT_LOGS, writeLogsParams } from '../state/logsParams';
 import { printTimeExpr } from '../state/timeExpr';
 import { StateEncoding, type State } from '../theme/stateEncoding';
+import { binBody, pivotLabels } from './binModel';
 import { geoModel } from './geoModel';
+import { stateBody, stateMembers } from './stateModel';
 import { logsSelector, pivotWindow } from './pivots';
 import type {
   InspectorAction,
@@ -167,6 +169,50 @@ function body(req: InspectRequest, tz: string): Body {
         copyValue: String(mark.value),
       };
     }
+    case 'tableRow': {
+      // A row (T22-026): its first value cell is the primary; every value cell is a fact, then
+      // the row's worst state; its label cells are the labels.
+      const r = target.target;
+      const values = r.fields.filter((f) => f.unit !== null);
+      const first = values[0];
+      const primary =
+        first === undefined
+          ? (r.fields[0]?.text ?? '')
+          : first.value === null
+            ? t('inspector.noValue')
+            : first.text;
+      const facts: InspectorFact[] = values.map((f) => ({
+        label: f.header,
+        value: f.value === null ? t('inspector.noValue') : f.text,
+      }));
+      let worst: State | null = null;
+      for (const f of values) {
+        if (
+          f.state !== null &&
+          (worst === null || CROSSED.indexOf(f.state) > CROSSED.indexOf(worst))
+        )
+          worst = f.state;
+      }
+      if (worst !== null) {
+        facts.push({ label: t('inspector.fact.state'), value: t(StateEncoding[worst].label) });
+      }
+      const time = r.interval?.fromMs ?? null;
+      return {
+        ...base,
+        subheading: time === null ? '' : formatClockMs(time, tz),
+        primary,
+        primaryState:
+          first?.state !== null && first !== undefined && CROSSED.includes(first.state)
+            ? first.state
+            : null,
+        facts,
+        labels: byKey(r.labels),
+        announce: announce(primary, time),
+        copyValue: first?.value === null || first === undefined ? primary : String(first.value),
+      };
+    }
+    case 'stateRun':
+      return stateBody(target.target, unit, tz, title, byKey(target.target.labels));
     case 'geo': {
       // `inspectorModel` renders geo targets through `geoModel` (T24 §4.13).
       const g = geoModel(target.target, unit, origin.panelId);
@@ -182,6 +228,8 @@ function body(req: InspectRequest, tz: string): Body {
         copyValue: g.copyValue,
       };
     }
+    case 'bin':
+      return binBody(target.target, title);
     case 'logLine': {
       const ms = Number(target.tsNs / 1_000_000n);
       const level = t(LEVEL_NAME[target.level]);
@@ -228,9 +276,13 @@ function visOf(target: InspectorTarget): VisKind | 'auto' {
     case 'logLine':
       return 'auto';
     case 'mark':
-      return 'barchart';
+      return target.target.kind;
     case 'geo':
+    case 'tableRow':
+    case 'bin':
       return 'auto';
+    case 'stateRun':
+      return 'stateTimeline';
   }
 }
 
@@ -330,7 +382,7 @@ function pivots(
       to: absolute(w.toMs),
       refresh: 'off' as const,
     };
-    const rest = writeLogsParams([], { q: sel.q, dir: 'backward', wrap: false, minimap: true });
+    const rest = writeLogsParams([], { ...DEFAULT_LOGS, q: sel.q });
     const context = [carried(sel.notCarried.length > 0)];
     if (sel.notCarried.length > 0) {
       context.push(t('inspector.context.logs', { keys: sel.notCarried.join(', ') }));
@@ -402,11 +454,14 @@ export function inspectorModel(req: InspectRequest, env: InspectorEnv, depth = 0
     };
   }
   const b = body(req, env.timeZone);
+  // A bin lists its series or member groups (T25-011); its chips are its group's raw labels.
+  const bin = target.type === 'bin' ? target.target : null;
   return {
     heading: req.origin.title,
     ...b,
-    members: null,
-    pivots: pivots(req, env, b.labels),
+    members:
+      target.type === 'stateRun' ? stateMembers(target.target) : bin === null ? null : bin.members,
+    pivots: pivots(req, env, bin === null ? b.labels : pivotLabels(bin)),
     query,
     actions: actions(env),
   };
