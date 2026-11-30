@@ -114,12 +114,13 @@ describe('editor: the bar chart kind (#173 Part 3b §4.5)', () => {
     expect(e.save()[0]).toEqual({ kind: 'barchart' });
   });
 
-  it('a stored pie shows as a disabled option', async () => {
+  it('Pie is an enabled kind with its options field (#175)', async () => {
     const e = await editor({ kind: 'pie' });
+    expect(e.d.querySelector('[data-pie-options]')).not.toBeNull();
     await e.t.user.click(visTrigger(e.d));
     const pie = (await screen.findAllByRole('option')).find((o) => o.textContent === 'Pie');
     expect(pie).toBeDefined();
-    expect(pie).toHaveAttribute('aria-disabled', 'true');
+    expect(pie).not.toHaveAttribute('aria-disabled', 'true');
   });
 });
 

@@ -1,0 +1,218 @@
+/**
+ * The pie plan (T22 §4.1, T22-004, T22-009; #175): `piePlan` reduces, names and sorts the parts
+ * once per result and options, as the bar chart does, then runs the guard on every part before any
+ * cap: more than 6 parts, a negative or non-finite part, or a total of 0 is planned as a bar chart
+ * with its notice. `fitPie` merges, for the measured radius, every wedge whose arc would be under
+ * 6 CSS px into one `other (n)` aggregate, drawn last, and gives the frame data, coverage, table
+ * rows and facts. Pure, the main thread.
+ */
+import type { VisOptions } from '../api/types';
+import { isChartSort } from '../boards/options';
+import type { Completeness } from '../data/decode';
+import type { CategoryMember, CategoryRow, Coverage, Mark } from '../data/frames';
+import type { PieSpec, SummaryFacts, Unit } from '../engine/api';
+import { pieRadius, pieShare, pieSum, pieWhole } from '../engine/canvas2d/pieLayout';
+import { t } from '../i18n/t';
+import type { ExploreResult } from './autovis';
+import { barchartModel, type BarchartModel } from './barchart';
+import { categoryCoverage, categoryRows, panelRows, summaryFacts, type PanelRows } from './reduce';
+import type { Thresholds } from './thresholds';
+
+type NonString = Exclude<ExploreResult, { kind: 'string' }>;
+
+/** The most parts a pie draws (T22-009). */
+export const PIE_MAX_PARTS = 6;
+/** A wedge whose arc is under this many CSS px joins `other (n)` (T22-004). */
+export const MIN_ARC_PX = 6;
+/** The aggregate's key (T22-004). */
+export const OTHER_PIE_KEY = 'other:pie';
+
+export type PieGuard =
+  { readonly kind: 'pie' } | { readonly kind: 'bars'; readonly notice: string };
+
+/**
+ * T22-009 over every part: more than 6 → `N parts: shown as bars`; a negative or non-finite part
+ * → `Negative or missing parts: shown as bars`; a total of 0 → `All parts are 0: shown as bars`.
+ */
+export function pieGuard(all: readonly Mark[]): PieGuard {
+  if (all.length > PIE_MAX_PARTS) {
+    return { kind: 'bars', notice: t('pie.guard.parts', { n: all.length }) };
+  }
+  if (all.some((m) => !Number.isFinite(m.value) || m.value < 0)) {
+    return { kind: 'bars', notice: t('pie.guard.negative') };
+  }
+  // Every part is finite and ≥ 0 here, so the total is > 0 exactly when one part is (summing could
+  // overflow to infinity).
+  return all.some((m) => m.value > 0)
+    ? { kind: 'pie' }
+    : { kind: 'bars', notice: t('pie.guard.zero') };
+}
+
+export interface PieModel {
+  /** The title is set per call. */
+  readonly spec: PieSpec;
+  /** Every part, sorted (`categoryRows`). */
+  readonly all: readonly CategoryRow[];
+  readonly label: string | null;
+  readonly duplicates: number;
+  readonly conflicts: number;
+  readonly query: Completeness;
+  readonly result: NonString;
+}
+
+export type PiePlan =
+  | { readonly kind: 'pie'; readonly model: PieModel }
+  | { readonly kind: 'bars'; readonly model: BarchartModel; readonly notice: string };
+
+/** A pie's options with the T22 §6.1 defaults: `last`, the effective label, `valueDesc`, a donut, `percent`. */
+export function pieOptions(o: VisOptions | undefined) {
+  const labels = o?.labels;
+  return {
+    reducer: o?.reducer ?? 'last',
+    categoryBy: o?.categoryBy ?? '',
+    sort: isChartSort(o?.sort) ? o.sort : 'valueDesc',
+    donut: o?.donut ?? true,
+    labels: labels === 'value' || labels === 'name' || labels === 'none' ? labels : 'percent',
+    parts: o?.parts ?? false,
+  } as const;
+}
+
+/**
+ * The pie of `r` (T22 §4.1 step 1): the parts as the bar chart's rows (reducer, category label,
+ * sort, thresholds, legend name), then the guard; a fallback is the bar chart of the same options
+ * (the pie's keys the bar chart shares: `reducer`, `categoryBy`, `sort`), with the notice.
+ */
+export function piePlan(
+  r: NonString,
+  o: {
+    readonly title: string;
+    /** The resolved value unit (`panelUnits(…, 'pie', rateApplied).value`, T22-015). */
+    readonly unit: Unit;
+    readonly options: VisOptions | undefined;
+    readonly thresholds: Thresholds | null;
+    readonly legendFormat: string | null;
+  },
+): PiePlan {
+  const p = pieOptions(o.options);
+  const c = categoryRows(r, null, {
+    reducer: p.reducer,
+    categoryBy: p.categoryBy,
+    sort: p.sort,
+    thresholds: o.thresholds,
+    legendFormat: o.legendFormat,
+  });
+  const guard = pieGuard(c.rows);
+  if (guard.kind === 'bars') {
+    const model = barchartModel(r, {
+      title: o.title,
+      unit: o.unit,
+      options: { reducer: p.reducer, categoryBy: p.categoryBy, sort: p.sort },
+      thresholds: o.thresholds,
+      legendFormat: o.legendFormat,
+      base: null,
+    });
+    return { kind: 'bars', model, notice: guard.notice };
+  }
+  return {
+    kind: 'pie',
+    model: {
+      spec: {
+        kind: 'pie',
+        title: o.title,
+        unit: o.unit,
+        donut: p.donut,
+        labels: p.labels,
+        ghost: false,
+        anomaly: false,
+      },
+      all: c.rows,
+      label: c.label,
+      duplicates: c.duplicates,
+      conflicts: c.conflicts,
+      query: r.completeness,
+      result: r,
+    },
+  };
+}
+
+export interface PieFit {
+  readonly spec: PieSpec;
+  /** The pie's radius in the cell, CSS px (`pieRadius`). */
+  readonly radius: number;
+  /** The drawn wedges in draw order: the parts, then `other (n)` when any merged. */
+  readonly data: {
+    readonly kind: 'categories';
+    readonly categories: readonly CategoryRow[];
+    readonly coverage: Coverage;
+  };
+  readonly coverage: Coverage;
+  readonly rows: PanelRows;
+  readonly facts: SummaryFacts;
+}
+
+const NOTHING_KEPT = Object.freeze({ min: false, max: false, worst: 0 });
+
+const nonOk = (m: Mark): boolean =>
+  m.state === 'watch' || m.state === 'degraded' || m.state === 'failing';
+
+/**
+ * The wedges of `all` at radius `r` (T22-004): every part whose arc 2πr × share is under 6 px joins
+ * one `other (n)` row, keyed `other:pie`, valued by its members' sum and drawn last; a single small
+ * part makes `other (1)`, so no wedge is too thin to see or pick. The share is overflow-safe
+ * (`pieShare`). A non-OK part never merges: its state stays visible (T22-023).
+ */
+export function pieWedges(all: readonly CategoryRow[], r: number): CategoryRow[] {
+  const whole = pieWhole(all.map((m) => m.value));
+  const small = (m: CategoryRow): boolean =>
+    whole.sum > 0 && 2 * Math.PI * r * pieShare(m.value, whole) < MIN_ARC_PX && !nonOk(m);
+  const merged = all.filter(small);
+  if (merged.length === 0) return [...all];
+  const members: CategoryMember[] = merged.map((m) => ({
+    key: m.key,
+    labels: m.labels,
+    name: m.name,
+    value: m.value,
+  }));
+  const other: CategoryRow = {
+    key: OTHER_PIE_KEY,
+    labels: {},
+    name: t('pie.other', { n: merged.length }),
+    // Overflow-safe: the true sum, or the largest member when that overflows (`pieValueText` then
+    // reads `≥`); the wedge's share is its members' (`pieRowShare`), never this value's.
+    value: pieSum(merged.map((m) => m.value)).value,
+    state: null,
+    baseline: null,
+    anomaly: null,
+    members,
+  };
+  return [...all.filter((m) => !small(m)), other];
+}
+
+/**
+ * The fit of `m` in a `size` cell: the radius, the wedges, the coverage (every part is drawn, a
+ * merged one inside `other (n)`, so the meter reads `100 %`), the table rows and the facts.
+ */
+export function fitPie(
+  m: PieModel,
+  size: { readonly width: number; readonly height: number },
+): PieFit {
+  const radius = pieRadius(size.width, size.height);
+  const categories = pieWedges(m.all, radius);
+  const coverage = categoryCoverage({
+    all: m.all,
+    capped: { drawn: [...m.all], kept: NOTHING_KEPT },
+    query: m.query,
+    baseline: null,
+    outside: 0,
+    duplicates: m.duplicates,
+    conflicts: m.conflicts,
+  });
+  return {
+    spec: m.spec,
+    radius,
+    data: { kind: 'categories', categories, coverage },
+    coverage,
+    rows: panelRows('pie', m.all, categories, m.spec.unit),
+    facts: summaryFacts('pie', m.spec.title, m.result, m.all, m.spec.unit, null),
+  };
+}

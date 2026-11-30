@@ -422,6 +422,21 @@ discarded the drawing while the tile was off screen does not leave it blank. Wit
 - the **threshold text** under it: the threshold the value crossed, in its state's colour, or else
   the next threshold it would reach, muted.
 
+### Pies
+
+A **Pie** panel shows how up to six parts make a whole: each slice is its share of the total, with
+its percent on it when it fits, and a legend beside it with each part's value and percent. Every
+slice also has its own pattern, matched in the legend, so the parts can be told apart without
+colour. A slice too thin to see joins one **other (n)** slice; the legend lists its parts, and each
+of them can be clicked on its own. A pie with more than six parts, a negative or missing part, or
+nothing but zeros cannot show a whole, so it is drawn as bars instead and says why under the chart
+(`9 parts: shown as bars`). Point at a slice for its details, or Tab to the pie and use the arrow
+keys; click a slice (or press Enter) to select it, open it in the Inspector and filter the board on
+its label. **other (n)** selects all its parts and never filters: pick one of them in the legend or
+the table. Shift+T shows the table, with a **shown as** column naming the slice each part is drawn
+in. In the panel editor, **Donut** cuts a hole with the total in it (on by default), **Labels** puts
+the percent, the value, the name or nothing on the slices, and **Values are parts of a whole** lets
+Auto choose a pie for such a query.
 **Several series.** A stat whose query returns more than one series shows a **grid of tiles**, one
 per series (at most 64; the largest, the smallest and the worst are always kept, and the line under
 the grid says how many are shown). Every tile shows its series' name and value, sorted largest

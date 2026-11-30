@@ -558,11 +558,11 @@ describe('unit:panel-view-category', () => {
     });
   });
 
-  it('a stored pie stays unavailable', () => {
-    expect(panelView({ ...BASE, blocked: 'kindUnavailable' }, { kind: 'pie' }, 'T')).toMatchObject({
-      kind: 'message',
-      state: 'kindUnavailable',
-    });
+  it('a stored pie is drawn (#175): a pie view of its parts', () => {
+    const v = panelView({ ...BASE, outcome: catOutcome(rangeByVersion()) }, { kind: 'pie' }, 'T');
+    expect(v).toMatchObject({ kind: 'pie', lang: 'promql' });
+    if (v.kind !== 'pie') throw new Error('not a pie view');
+    expect(v.model.all.map((x) => x.name)).toEqual(['2.31', '2.29', '2.33', '2.30', '2.32']);
   });
 });
 

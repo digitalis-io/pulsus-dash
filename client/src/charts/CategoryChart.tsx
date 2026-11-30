@@ -134,6 +134,7 @@ export function CategoryChart({
   table = false,
   onTable,
   baselineFailed = false,
+  notice = null,
 }: {
   model: BarchartModel;
   title: string;
@@ -148,6 +149,8 @@ export function CategoryChart({
   onTable?: (on: boolean) => void;
   /** The shifted query failed: the under-line note `panel.baselineFailed`. */
   baselineFailed?: boolean;
+  /** The caller's under-line note (a pie planned as bars, T22-009); null for none. */
+  notice?: string | null;
 }): JSX.Element {
   const rootRef = useRef<HTMLDivElement>(null);
   const cellRef = useRef<HTMLDivElement>(null);
@@ -303,6 +306,11 @@ export function CategoryChart({
         {baselineFailed && (
           <p className={cx(styles['note'])} data-baseline-failed="">
             {t('panel.baselineFailed')}
+          </p>
+        )}
+        {notice !== null && (
+          <p className={cx(styles['note'])} role="status" data-pie-notice="">
+            {notice}
           </p>
         )}
       </div>

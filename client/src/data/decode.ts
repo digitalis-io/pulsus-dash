@@ -30,6 +30,8 @@ export interface PlannedQuery {
   readonly rateCandidate: boolean;
   readonly rateApplied: boolean;
   readonly histogram: boolean;
+  /** The values are the parts of a whole (T22 §4.5, #175); absent (an older server) = false. */
+  readonly partition?: true;
   readonly stepMs?: number;
   readonly rateWindowMs?: number;
 }
@@ -245,6 +247,7 @@ export function decodePlanned(v: unknown, path: string): PlannedQuery {
   }
   const stepMs = optional(p, 'step_ms', path, nonNegative);
   const rateWindowMs = optional(p, 'rate_window_ms', path, nonNegative);
+  const partition = optional(p, 'partition', path, boolean);
   return {
     query: string(p['query'], `${path}/query`),
     expanded: string(p['expanded'], `${path}/expanded`),
@@ -253,6 +256,7 @@ export function decodePlanned(v: unknown, path: string): PlannedQuery {
     rateCandidate: boolean(p['rate_candidate'], `${path}/rate_candidate`),
     rateApplied: boolean(p['rate_applied'], `${path}/rate_applied`),
     histogram: boolean(p['histogram'], `${path}/histogram`),
+    ...(partition === true ? { partition } : {}),
     ...(stepMs === null ? {} : { stepMs }),
     ...(rateWindowMs === null ? {} : { rateWindowMs }),
   };

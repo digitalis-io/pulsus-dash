@@ -1,0 +1,248 @@
+/* A pie or donut in a measured cell (#175, T22 §4.2): a square pie area, its legend beside it. */
+.body {
+  display: flex;
+  gap: var(--space-4);
+  align-items: stretch;
+  height: 100%;
+  min-height: 0;
+}
+
+/* A narrow cell puts the legend under the pie. */
+@container (max-width: 360px) {
+  .body {
+    flex-direction: column;
+  }
+
+  .area {
+    flex: 1 1 auto;
+    height: auto;
+    aspect-ratio: auto;
+  }
+}
+
+.container {
+  container-type: inline-size;
+  height: 100%;
+}
+
+.area {
+  position: relative;
+  flex: 0 1 auto;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  aspect-ratio: 1;
+}
+
+.host {
+  position: absolute;
+  inset: 0;
+}
+
+.legend {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-0-5);
+  flex: 0 1 auto;
+  max-width: calc(var(--size-sidebar-expanded) * 1.5);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.entry,
+.member {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: var(--size-target-min);
+  padding: 0 var(--space-1);
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  text-align: start;
+  cursor: pointer;
+}
+
+.entry:hover,
+.member:hover {
+  background: var(--surface-2);
+}
+
+.entry:focus-visible,
+.member:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: calc(var(--size-focus-ring) * -1);
+}
+
+.entry[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 var(--border-hairline) var(--accent);
+}
+
+.name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.figures {
+  flex: none;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.glyph {
+  flex: none;
+  color: var(--state-text);
+}
+
+/* The aggregate's members, as their own buttons after `other:`. */
+.members {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-1);
+  padding-inline-start: calc(var(--space-3) + var(--space-2));
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.member {
+  min-height: var(--size-target-min);
+  padding: 0 var(--space-0-5);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+/* A swatch: the wedge's colour with its pattern (T22-004), 12 px, a 3 px corner. */
+.swatch {
+  flex: none;
+  width: var(--space-3);
+  height: var(--space-3);
+  border-radius: var(--radius-tag);
+  background-color: var(--swatch);
+  /* The canvas's 6 px pattern tile. */
+  background-size: calc(var(--space-1) + var(--space-0-5)) calc(var(--space-1) + var(--space-0-5));
+}
+
+.s1 {
+  --swatch: var(--series-1);
+}
+.s2 {
+  --swatch: var(--series-2);
+}
+.s3 {
+  --swatch: var(--series-3);
+}
+.s4 {
+  --swatch: var(--series-4);
+}
+.s5 {
+  --swatch: var(--series-5);
+}
+.s6 {
+  --swatch: var(--series-6);
+}
+.s7 {
+  --swatch: var(--series-7);
+}
+.s8 {
+  --swatch: var(--series-8);
+}
+.state {
+  --swatch: var(--state-colour);
+}
+.other {
+  --swatch: var(--category-other);
+}
+
+.backDiagonal {
+  background-image: linear-gradient(
+    45deg,
+    var(--pattern-ink) 12%,
+    transparent 12% 50%,
+    var(--pattern-ink) 50% 62%,
+    transparent 62%
+  );
+}
+
+.horizontal {
+  background-image: linear-gradient(transparent 50%, var(--pattern-ink) 50% 67%, transparent 67%);
+}
+
+.vertical {
+  background-image: linear-gradient(
+    90deg,
+    transparent 50%,
+    var(--pattern-ink) 50% 67%,
+    transparent 67%
+  );
+}
+
+.dots {
+  background-image: radial-gradient(
+    circle,
+    var(--pattern-ink) var(--border-hairline),
+    transparent calc(var(--border-hairline) * 1.5)
+  );
+}
+
+.crossHatch {
+  background-image:
+    linear-gradient(45deg, transparent 44%, var(--pattern-ink) 44% 56%, transparent 56%),
+    linear-gradient(-45deg, transparent 44%, var(--pattern-ink) 44% 56%, transparent 56%);
+}
+
+.checker {
+  background-image: conic-gradient(
+    var(--pattern-ink) 25%,
+    transparent 0 50%,
+    var(--pattern-ink) 0 75%,
+    transparent 0
+  );
+}
+
+.dashes {
+  background-image: linear-gradient(90deg, var(--pattern-ink) 50%, transparent 50%);
+  background-size: calc(var(--space-1) + var(--space-0-5)) var(--space-0-5);
+  background-position: 0 var(--space-0-5);
+  background-repeat: repeat-x;
+}
+
+.grid {
+  background-image:
+    linear-gradient(var(--pattern-ink) var(--border-hairline), transparent var(--border-hairline)),
+    linear-gradient(
+      90deg,
+      var(--pattern-ink) var(--border-hairline),
+      transparent var(--border-hairline)
+    );
+}
+
+@media (forced-colors: active) {
+  .swatch {
+    forced-color-adjust: none;
+    border: var(--border-hairline) solid CanvasText;
+  }
+}
+
+.notice {
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-tight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

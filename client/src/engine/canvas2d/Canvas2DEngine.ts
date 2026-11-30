@@ -1028,7 +1028,9 @@ class Canvas2DFrame implements ChartFrame {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const colours = themeColours(this.theme);
     // A bar chart has no time axis: it draws without a window (ADR-0028).
-    const v = this.ctl.view ?? (isCategorical(this.spec) ? { lo: 0, hi: 0 } : null);
+    const v =
+      this.ctl.view ??
+      (isCategorical(this.spec) || this.spec?.kind === 'pie' ? { lo: 0, hi: 0 } : null);
     // The dim layer exists only while a line layer dims (ADR-0032).
     if (this.spec?.kind !== 'line') releaseScratch(this.dim);
     if (this.spec === null || this.data === null || v === null) {
@@ -1056,6 +1058,8 @@ class Canvas2DFrame implements ChartFrame {
       scratch: this.dim,
       reveal: this.revealNow(v),
       stat: this.statNow(),
+      // A pie's wedge patterns (T22-004), tiled once per name, ink and DPR.
+      pattern: (name) => this.tiles.get(ctx, name, colours.patternInk, this.dpr),
       plain: this.r.media('(forced-colors: active)'),
       gauge:
         this.spec.kind === 'bargauge' ? { scroll: this.gauge.offset, api: this.gaugeApi } : null,
