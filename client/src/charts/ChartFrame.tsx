@@ -66,6 +66,7 @@ import type {
 import { View3DButton } from '../panels/View3DButton';
 import type { ComparisonLayer } from '../data/frames';
 import { ChartUnsupportedError } from '../engine/canvas2d/Canvas2DEngine';
+import { FOLLOW_HOLD_MS } from '../engine/controller/morph';
 import { ChartEngineContext } from '../engine/index';
 import { formatTime } from '../i18n/format';
 import { t } from '../i18n/t';
@@ -75,7 +76,7 @@ import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
 import { Tooltip } from '../kit/Tooltip';
 import { FollowGateContext, type FollowGateKey } from '../state/followGate';
-import { useFollowing, windowMotion, type ResolvedWindow } from '../state/followWindow';
+import { useFollowing, type ResolvedWindow } from '../state/followWindow';
 import { useTimeZone } from '../state/timeZone';
 import { useTimeContext } from '../state/useTimeContext';
 import { size, space } from '../styles/tokens';
@@ -101,6 +102,13 @@ import { namedHover, seriesNames } from '../vis/legendFormat';
 import { useAreaAllowed } from './useAreaAllowed';
 import { useStateMembers } from './useStateMembers';
 import { useReadout } from './readout';
+import {
+  noteCut,
+  NO_ANSWER_SETTLE_MS,
+  REFRESH_LOAD_HOLD_MS,
+  sendWindow,
+  type PendingRefresh,
+} from './refreshFollow';
 import { reducedMotion } from '../theme/motion';
 
 /** The geomap tooltip's offset from the pointer, CSS px. */
@@ -265,24 +273,6 @@ function staleBoxes(s: FrameSummary | null, spans: readonly TimeWindow[]): PlotR
   return out;
 }
 
-/**
- * Sends `w` to the frame unless it is the window sent last (an equal window would clear the hover):
- * a refresh as `follow`, another change as `morph`, under reduced motion as `cut`.
- */
-function sendWindow(
-  frame: EngineFrame | null,
-  sent: { current: ResolvedWindow | null },
-  w: ResolvedWindow,
-): TimeMotion | null {
-  const prev = sent.current;
-  if (frame === null) return null;
-  sent.current = w;
-  if (prev !== null && prev.fromMs === w.fromMs && prev.toMs === w.toMs) return null;
-  const motion = reducedMotion() ? 'cut' : windowMotion(prev, w);
-  frame.setTimeWindow({ fromMs: w.fromMs, toMs: w.toMs }, motion);
-  return motion;
-}
-
 const NO_STALE: readonly TimeWindow[] = Object.freeze([]);
 
 /**
@@ -438,9 +428,9 @@ export function ChartFrame({
     epoch: number;
     stale: readonly TimeWindow[];
   }>(() => ({ fromMs, toMs, epoch: refreshEpoch, stale }));
+  // Under reduced motion as well (ADR-0055): the cut waits for its answer with the drawn one shown.
   const followPending =
-    !reducedMotion() &&
-    ((following && (held.fromMs !== fromMs || held.toMs !== toMs)) || held.epoch !== refreshEpoch);
+    (following && (held.fromMs !== fromMs || held.toMs !== toMs)) || held.epoch !== refreshEpoch;
   const shownStale = followPending ? held.stale : stale;
   const isStat = spec.kind === 'stat';
   // A bar chart has no crosshair: its bars report `mark` and `pick` (ADR-0028); so do a bar
@@ -497,6 +487,17 @@ export function ChartFrame({
   /** The data the frame has, and whether a follow was sent that its answer has not reached yet. */
   const shownRef = useRef<FrameData | null>(null);
   const followRef = useRef(false);
+  /** A refresh's window not sent yet: it goes with its answer (ADR-0055). */
+  const pendingRef = useRef<PendingRefresh | null>(null);
+  /** The pending refresh's hold timer (ADR-0055); null: none. */
+  const holdRef = useRef<number | null>(null);
+  /** A load that ended with no new answer, settling (ADR-0055); null: none. */
+  const settleRef = useRef<number | null>(null);
+  /** The board's gate, for the hold timer. */
+  const gateRef = useRef(gate);
+  useLayoutEffect(() => {
+    gateRef.current = gate;
+  }, [gate]);
   /** The refresh epoch the frame has seen: a refresh that moved no window moves it. */
   const epochRef = useRef(refreshEpoch);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -508,6 +509,7 @@ export function ChartFrame({
     frameData,
     stale,
     refreshEpoch,
+    fetching,
     names,
     from,
     to,
@@ -533,6 +535,7 @@ export function ChartFrame({
       frameData,
       stale,
       refreshEpoch,
+      fetching,
       names,
       from,
       to,
@@ -647,6 +650,8 @@ export function ChartFrame({
       if (v === undefined) host.removeAttribute('data-value-axis');
       else if (host.getAttribute('data-value-axis') !== v) host.setAttribute('data-value-axis', v);
     };
+    /** Dev builds: the motion frames of the glide on screen (`data-glide-frames`). */
+    let glideFrames = 0;
     const offs = [
       frame.on('view3d', (v) => {
         host.dataset['view3d'] = v.view;
@@ -714,6 +719,12 @@ export function ChartFrame({
           host.dataset['view'] = `${String(g.fromMs)}:${String(g.toMs)}`;
           writeAxis(g.valueAxis);
         }
+        // Dev builds: how many frames the glide drew, counted from its first (a readout for a
+        // machine without the e2e suite).
+        if (import.meta.env.DEV) {
+          if (g === undefined) glideFrames = 0;
+          else host.dataset['glideFrames'] = String(++glideFrames);
+        }
         // A draw at a superseded size leaves the progress up.
         if (d.cssWidth !== size.width || d.cssHeight !== size.height) return;
         // In the engine's frame callback: hides `pending` before this frame's paint.
@@ -725,6 +736,7 @@ export function ChartFrame({
     frame.setData(l.frameData);
     shownRef.current = l.frameData;
     followRef.current = false;
+    pendingRef.current = null;
     sentRef.current = { from: l.from, to: l.to, fromMs: l.fromMs, toMs: l.toMs };
     frame.setTimeWindow({ fromMs: l.fromMs, toMs: l.toMs });
     frame.setTheme(l.theme);
@@ -797,67 +809,161 @@ export function ChartFrame({
     kindRef.current = engineSpec.kind;
     frameRef.current?.setSpec(engineSpec);
   }, [engineSpec]);
-  /** Gives the frame the latest data (a follow's glides now). */
+  /** Stops the pending refresh's hold timer. */
+  const clearHold = useCallback(() => {
+    if (holdRef.current !== null) window.clearTimeout(holdRef.current);
+    holdRef.current = null;
+    if (settleRef.current !== null) window.clearTimeout(settleRef.current);
+    settleRef.current = null;
+  }, []);
+  /**
+   * Gives the frame the latest data, with the pending refresh's window first (ADR-0055): a
+   * follow's glides now, with its answer.
+   */
   const showData = useCallback(() => {
     const frame = frameRef.current;
     if (frame === null) return;
     const l = latest.current;
+    const p = pendingRef.current;
+    pendingRef.current = null;
+    clearHold();
+    if (p !== null) {
+      if (p.motion !== null) frame.setTimeWindow(p.window, p.motion);
+      noteCut(
+        hostRef.current,
+        p.motion !== 'follow'
+          ? 'reduced-motion'
+          : l.frameData === shownRef.current
+            ? 'no-answer'
+            : null,
+      );
+    }
     followRef.current = false;
     shownRef.current = l.frameData;
     frame.setData(l.frameData);
     setHeld({ fromMs: l.fromMs, toMs: l.toMs, epoch: l.refreshEpoch, stale: l.stale });
+  }, [clearHold]);
+  /**
+   * The pending refresh waits for its answer (ADR-0055): while it loads, up to
+   * `REFRESH_LOAD_HOLD_MS`; with nothing loading, `FOLLOW_HOLD_MS`. Then its window goes alone:
+   * the chart glides (or cuts) over the data on screen, and the store's stale spans show.
+   */
+  const armHold = useCallback(() => {
+    if (holdRef.current !== null) return;
+    const check = (): void => {
+      holdRef.current = null;
+      const p = pendingRef.current;
+      const frame = frameRef.current;
+      if (p === null || frame === null) return;
+      const l = latest.current;
+      const left = p.since + REFRESH_LOAD_HOLD_MS - performance.now();
+      if (l.fetching && left > 0) {
+        holdRef.current = window.setTimeout(check, Math.min(FOLLOW_HOLD_MS, left));
+        return;
+      }
+      pendingRef.current = null;
+      followRef.current = false;
+      gateRef.current?.leave(gateKey);
+      if (p.motion !== null) frame.setTimeWindow(p.window, p.motion);
+      // The data on screen again: a follow glides over it now (the controller holds no longer).
+      if (shownRef.current !== null) frame.setData(shownRef.current);
+      noteCut(hostRef.current, 'hold-expired');
+      setHeld({ fromMs: l.fromMs, toMs: l.toMs, epoch: l.refreshEpoch, stale: l.stale });
+    };
+    holdRef.current = window.setTimeout(check, FOLLOW_HOLD_MS);
+  }, [gateKey]);
+  /**
+   * The latest render's window and refresh epoch, decided once (both effects below call it first,
+   * so whichever runs first in a commit takes them): `sendWindow`, or a refresh of a fixed range (the
+   * epoch moved, the window did not), held as a follow to the same window (under reduced motion,
+   * no window) until its answer (ADR-0055).
+   */
+  const takeWindow = useCallback((): TimeMotion | 'refresh' | 'inPlace' | null => {
+    const l = latest.current;
+    const frame = frameRef.current;
+    const w = { from: l.from, to: l.to, fromMs: l.fromMs, toMs: l.toMs };
+    const m = sendWindow(frame, sentRef, w, pendingRef);
+    const refreshed = epochRef.current !== l.refreshEpoch;
+    epochRef.current = l.refreshEpoch;
+    if (m !== null || !refreshed || frame === null) return m;
+    pendingRef.current = {
+      window: { fromMs: l.fromMs, toMs: l.toMs },
+      motion: reducedMotion() ? null : 'follow',
+      since: pendingRef.current?.since ?? performance.now(),
+    };
+    return 'inPlace';
   }, []);
   useEffect(() => {
     // A window changed in the same commit goes first: a refresh's follow glides with its data.
-    const l = latest.current;
-    const m = sendWindow(frameRef.current, sentRef, {
-      from: l.from,
-      to: l.to,
-      fromMs: l.fromMs,
-      toMs: l.toMs,
-    });
-    if (m !== null) followRef.current = m === 'follow';
+    const m = takeWindow();
+    const refresh = m === 'refresh' || m === 'inPlace';
+    if (m !== null) followRef.current = refresh;
+    if (refresh) armHold();
     const frame = frameRef.current;
     if (frame === null) return;
-    // A follow waits for its answer: the data shown while it loads is held back.
+    // A refresh waits for its answer: the window and the data shown while it loads are held back.
     if (followRef.current && fetching) {
       gate?.hold(gateKey);
       return;
     }
-    // The load ended with the data already shown (a failure, the same answer): the follow glides.
-    if (frameData === shownRef.current && !followRef.current) return;
+    // A fixed range's refresh with no load yet (its refetch starts after this commit): the data of
+    // this render is not its answer; it waits for the load, or for the hold.
+    if (m === 'inPlace' && !fetching) return;
+    if (frameData === shownRef.current) {
+      if (!followRef.current) return;
+      // The load ended with the data already shown (a failure, the same answer): the follow glides
+      // over it, once the load has not started again at once (Refresh now cancels a refetch and
+      // runs it again, ADR-0055).
+      if (settleRef.current !== null) window.clearTimeout(settleRef.current);
+      settleRef.current = window.setTimeout(() => {
+        settleRef.current = null;
+        const l = latest.current;
+        if (!followRef.current || l.fetching || l.frameData !== shownRef.current) return;
+        if (gateRef.current !== null) gateRef.current.ready(gateKey, showData);
+        else showData();
+      }, NO_ANSWER_SETTLE_MS);
+      return;
+    }
     // A follow's answer waits for the board's other answers: the charts glide together.
     if (followRef.current && gate !== null) gate.ready(gateKey, showData);
     else showData();
-  }, [frameData, fetching, gate, gateKey, showData]);
-  // An unmounted chart takes no part in the board's follow.
+  }, [frameData, fetching, gate, gateKey, showData, armHold, takeWindow]);
+  // An unmounted chart takes no part in the board's follow, and its hold timer stops.
   useEffect(
     () => () => {
       gate?.leave(gateKey);
+      clearHold();
     },
-    [gate, gateKey],
+    [gate, gateKey, clearHold],
   );
   useEffect(() => {
     // The range morph (or a refresh's follow): the camera glides; under reduced motion it cuts.
-    const m = sendWindow(frameRef.current, sentRef, { from, to, fromMs, toMs });
-    const refreshed = epochRef.current !== refreshEpoch;
-    epochRef.current = refreshEpoch;
-    if (m !== null) {
-      followRef.current = m === 'follow';
-      // Another window change ends a follow's wait for the board: its data goes with it.
-      if (m !== 'follow' && gate?.waiting(gateKey) === true) {
-        gate.leave(gateKey);
-        showData();
-      }
+    const m = takeWindow();
+    if (m === null) return;
+    followRef.current = m === 'refresh' || m === 'inPlace';
+    if (followRef.current) {
+      armHold();
       return;
     }
-    // A refresh of a fixed range (no window moved): a follow to the same window, so its answer
-    // eases in (the hover kept); under reduced motion nothing is sent and the answer cuts in.
-    const frame = frameRef.current;
-    if (!refreshed || frame === null || reducedMotion()) return;
-    frame.setTimeWindow({ fromMs, toMs }, 'follow');
-    followRef.current = true;
-  }, [from, to, fromMs, toMs, refreshEpoch, gate, gateKey, showData]);
+    clearHold();
+    // Another window change ends a follow's wait for the board: its data goes with it.
+    if (gate?.waiting(gateKey) === true) {
+      gate.leave(gateKey);
+      showData();
+    }
+  }, [
+    from,
+    to,
+    fromMs,
+    toMs,
+    refreshEpoch,
+    gate,
+    gateKey,
+    showData,
+    armHold,
+    clearHold,
+    takeWindow,
+  ]);
   useEffect(() => {
     frameRef.current?.setTheme(theme);
   }, [theme]);

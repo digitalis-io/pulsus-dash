@@ -508,15 +508,16 @@ class Canvas2DFrame implements ChartFrame {
       this.model !== null &&
       data.series !== prev.series;
     this.data = data;
-    // A stat of one tile counts its number on a refresh (a grid's tiles cut in).
+    // A stat's data, a grid's included: a refresh's lets its follow glide (the sparklines move with
+    // the window), with the board's other charts.
     const stat =
       this.spec?.kind === 'stat' &&
-      (data.kind === 'series' ||
-        data.kind === 'scalar' ||
-        (data.kind === 'stats' && data.tiles.length === 1));
+      (data.kind === 'series' || data.kind === 'scalar' || data.kind === 'stats');
+    // A stat of one tile counts its number on a refresh (a grid's tiles cut in).
+    const counts = stat && !(data.kind === 'stats' && data.tiles.length !== 1);
     // A refresh's data (the follow): no reveal and no layout change; the value axis eases.
     const follow = (data.kind === 'series' || stat) && this.ctl.followData();
-    this.statTween = stat && follow ? this.statMotion(data) : null;
+    this.statTween = counts && follow ? this.statMotion(data) : null;
     // A fixed range's refresh: the changed points crossfade under the easing axis.
     const changed =
       line && follow && this.ctl.followInPlace && !sameSeries(prev.series, data.series);

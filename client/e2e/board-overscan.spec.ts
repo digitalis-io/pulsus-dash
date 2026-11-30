@@ -3,9 +3,10 @@
  * generated waves (§A.4), on the http-mode BFF. O1 a pan of one window issues no request for the
  * revealed window (PRF-028); O2 a cancel storm leaves only the last window's request (PRF-030); O3
  * the board's requests stay within the cap of 6; O4 the auto axis fits the visible window only;
- * O5 a relative refresh refetches only its volatile buckets; as a follow it hatches nothing, outside
- * one (reduced motion) it hatches only the tail; O6 Refresh now outside a follow hatches every held
- * span until the refetch lands. Chromium only; each test uses its own days.
+ * O5 a relative refresh refetches only its volatile buckets and hatches nothing, as a follow and
+ * under reduced motion (ADR-0055: the cut holds the drawn answer until the new one is in); O6
+ * Refresh now of a fixed range under reduced motion hatches nothing either: the refetch lands
+ * within the hold. Chromium only; each test uses its own days.
  */
 import { expect, test, type APIRequestContext, type Page, type TestInfo } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
@@ -18,6 +19,22 @@ const DAY = 86_400_000;
 // June 2025: no other spec's windows (the fake is shared, and these runs span many buckets).
 const BASE = Date.UTC(2025, 5, 2);
 const iso = (ms: number): string => new Date(ms).toISOString();
+
+/** Counts the stale spans shown in every animation frame from now on (`hatched()` reads it). */
+async function countHatch(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __hatched?: number };
+    w.__hatched = 0;
+    const tick = (): void => {
+      w.__hatched = (w.__hatched ?? 0) + document.querySelectorAll('[data-stale-span]').length;
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+}
+
+const hatched = (page: Page): Promise<number> =>
+  page.evaluate(() => (window as unknown as { __hatched?: number }).__hatched ?? -1);
 
 function boardUrl(uid: string, from: number, to: number, refresh = 'off'): string {
   const e = (ms: number) => encodeURIComponent(iso(ms));
@@ -280,12 +297,12 @@ test.describe('e2e:board-overscan (fake)', () => {
     }
   });
 
-  test('O5 live, not a follow: only the tail is hatched and refetched', async ({
+  test('O5 live, reduced motion: nothing hatched, only the tail refetched', async ({
     page,
     request,
   }) => {
     test.setTimeout(120_000);
-    // Reduced motion: a refresh cuts instead of following, so its held data reads as stale.
+    // Reduced motion: a refresh cuts instead of following; the cut waits for its answer (ADR-0055).
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const t0 = Date.now();
     const uid = await createBoard(request, `O5 ${crypto.randomUUID()}`, [
@@ -303,37 +320,34 @@ test.describe('e2e:board-overscan (fake)', () => {
         )
         .toBeGreaterThanOrEqual(2);
       const before = (await records(request, 'overscan-slow', t0)).length;
-      const stale = panel(page, 'Live').locator('[data-stale-span]');
-      await expect(stale).toHaveCount(1, { timeout: 15_000 });
-      const box = await stale.boundingBox();
-      const plot =
-        (await panel(page, 'Live').locator('[data-chart-frame]').getAttribute('data-plot'))
-          ?.split(',')
-          .map(Number) ?? [];
-      const frame = await panel(page, 'Live').locator('[data-chart-frame]').boundingBox();
-      // The tail: the span ends at the plot's right edge and does not cover the whole plot.
-      expect(
-        Math.abs(
-          (box?.x ?? 0) + (box?.width ?? 0) - ((frame?.x ?? 0) + (plot[0] ?? 0) + (plot[2] ?? 0)),
-        ),
-      ).toBeLessThan(2);
-      expect(box?.width ?? 0).toBeLessThan((plot[2] ?? 0) - 1);
+      await countHatch(page);
+      // The next tick's slow (1.5 s) refetch lands.
+      await expect
+        .poll(
+          async () =>
+            (await records(request, 'overscan-slow', t0))
+              .slice(before)
+              .filter((r) => r.state === 'completed').length,
+          { timeout: 30_000 },
+        )
+        .toBeGreaterThanOrEqual(1);
+      await page.waitForTimeout(500);
+      expect(await hatched(page)).toBe(0);
       const tick = (await records(request, 'overscan-slow', t0)).slice(before);
       const floorS = Date.now() / 1000 - 300 - 256 * 15 - 120;
       for (const r of tick) expect(Number(r.start)).toBeGreaterThanOrEqual(floorS);
-      await expect(stale).toHaveCount(0, { timeout: 10_000 });
     } finally {
       await deleteBoard(request, uid);
     }
   });
 
-  test('O6 refresh now, not a follow: every held span hatched until the refetch lands', async ({
+  test('O6 refresh now, reduced motion: nothing hatched while the refetch lands', async ({
     page,
     request,
   }, info) => {
     test.setTimeout(90_000);
-    // Reduced motion: Refresh now of a fixed range cuts instead of following (a follow holds the
-    // drawn answer with no hatch, as O5 shows).
+    // Reduced motion: Refresh now of a fixed range holds the drawn answer until the refetch lands,
+    // then cuts to it (ADR-0055).
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const t0 = Date.now();
     const from = day(info, 30);
@@ -351,10 +365,20 @@ test.describe('e2e:board-overscan (fake)', () => {
         )
         .toBeGreaterThanOrEqual(1);
       await expect(panel(page, 'Again').locator('[data-frame-ready="true"]')).toHaveCount(1);
+      const before = (await records(request, 'overscan-slow', t0)).length;
+      await countHatch(page);
       await page.getByRole('button', { name: 'Refresh now' }).click();
-      const stale = panel(page, 'Again').locator('[data-stale-span]');
-      await expect(stale.first()).toBeVisible({ timeout: 5_000 });
-      await expect(stale).toHaveCount(0, { timeout: 10_000 });
+      await expect
+        .poll(
+          async () =>
+            (await records(request, 'overscan-slow', t0))
+              .slice(before)
+              .filter((r) => r.state === 'completed').length,
+          { timeout: 30_000 },
+        )
+        .toBeGreaterThanOrEqual(1);
+      await page.waitForTimeout(500);
+      expect(await hatched(page)).toBe(0);
     } finally {
       await deleteBoard(request, uid);
     }
