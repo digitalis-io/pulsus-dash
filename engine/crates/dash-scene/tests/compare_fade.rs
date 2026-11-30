@@ -52,6 +52,7 @@ fn viewport(fade: Option<f64>) -> Viewport {
         selection: Default::default(),
         fit: None,
         fade: None,
+        stacked: None,
         view: ViewInputs {
             p: 1.0,
             comparison: Arc::from([

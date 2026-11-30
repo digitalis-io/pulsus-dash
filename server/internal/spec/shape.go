@@ -122,7 +122,10 @@ var (
 		{"joinBy", false, valueType{kind: kArray, elem: &tString}},
 		{"columns", false, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: columnShape}}},
 		{"filters", false, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: filterShape}}},
-		{"footerScope", false, tString}, {"frozen", false, tNumber}, {"track", false, tBool}}
+		{"footerScope", false, tString}, {"frozen", false, tNumber}, {"track", false, tBool},
+		// Board spec v20 (#405, T27 §6): a line's fill and stacking.
+		{"fillOpacity", false, tNumber}, {"gradientMode", false, tString},
+		{"stack", false, tString}, {"stackGroup", false, tString}}
 	// The table's object keys (the table version, #414; the client's OPTION_OBJECT_MEMBERS): a
 	// column's field, width, visibility, cell, alignment, wrap and footer; a cell's type and the
 	// members its type takes (the rules pass); a filter's field, operator and the operands its
@@ -155,7 +158,7 @@ var (
 	countdownShape = []field{{"to", true, tString}, {"label", true, tString}, {"after", true, tString}}
 	optionKinds    = map[string][]string{
 		"auto":          {"reducer", "parts"},
-		"line":          {},
+		"line":          {"fillOpacity", "gradientMode", "stack", "stackGroup"},
 		"bars":          {},
 		"heatmap":       {},
 		"stat":          {"reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "colourMode", "textMode", "graphMode", "queryType"},

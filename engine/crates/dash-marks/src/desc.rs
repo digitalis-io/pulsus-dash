@@ -240,6 +240,21 @@ pub enum MarkItem {
     /// The overlay (plan #68 C2b §3.2): crosshair, hover dots and box band, drawn last, unclipped,
     /// in CSS px.
     Overlay { shapes: Vec<OverlayShape> },
+    /// A styled fill (T27-003, T27-004; #405): triangles in CSS px, already clipped to the plot,
+    /// drawn after the guides that precede it and before the next Line item's strokes. With
+    /// `reveal_x_css`, only left of that x (the range morph's sweep).
+    Fill {
+        vertices: Vec<FillVertex>,
+        reveal_x_css: Option<f32>,
+    },
+}
+
+/// One vertex of a [`MarkItem::Fill`]: CSS px and a straight-alpha sRGB colour (not linearised,
+/// D-BLEND).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FillVertex {
+    pub pos: [f32; 2],
+    pub colour: [f32; 4],
 }
 
 /// How a Line item highlights the matched series (plan #68 C2c2 §3.2; ADR-0025, ADR-0032).

@@ -299,6 +299,7 @@ fn viewport(id: &str, theme: Theme, css: Size64, pose: Pose) -> Result<Viewport,
         selection: Default::default(),
         fit: None,
         fade: None,
+        stacked: None,
         view: view.clone(),
     };
     // The 2D build gives the plot and the box the 3D camera frames.
@@ -366,6 +367,7 @@ pub fn render_occlusion(ctx: &GpuContext, pose: Pose) -> Result<(Image, (u32, u3
         selection: Default::default(),
         fit: None,
         fade: None,
+        stacked: None,
         view: ViewInputs {
             p: 1.0,
             ..ViewInputs::default()
@@ -439,6 +441,7 @@ pub fn render_text_fallback(ctx: &GpuContext, theme: Theme) -> Result<Image, Str
         selection: Default::default(),
         fit: None,
         fade: None,
+        stacked: None,
         view: ViewInputs::default(),
     })
     .list;

@@ -32,6 +32,7 @@ fn drawn_only_for_complete_frames() {
         selection: Default::default(),
         fit: None,
         fade: None,
+        stacked: None,
         view: Default::default(),
     };
     let mut r = Renderer::new(

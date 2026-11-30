@@ -60,7 +60,7 @@ function pickLine(
   const { tMs, rows } = hoverRows(pick, i, 'pointer', p.y);
   let best: { key: string; value: number; d: number } | null = null;
   for (const r of rows) {
-    const d = Math.abs(pick.y(r.value) - p.y);
+    const d = Math.abs(pick.y(r.drawn ?? r.value) - p.y);
     // Rows are in draw order: a tie keeps the earlier one.
     if (best === null || d < best.d) best = { key: r.key, value: r.value, d };
   }

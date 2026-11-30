@@ -109,17 +109,22 @@ var (
 	showValues   = []string{"auto", "always", "never"}
 	healthStates = []string{"ok", "watch", "degraded", "failing", "unknown"}
 	// queryTypes are a stat's query type (board spec v14, #292).
-	queryTypes      = []string{"range", "instant"}
-	reducers        = []string{"last", "first", "mean", "min", "max", "sum", "count"}
-	baselineOffsets = []string{"1h", "1d", "7d", "28d"}
-	sorts           = []string{"valueDesc", "valueAsc", "label", "none"}
-	orientations    = []string{"horizontal", "vertical"}
-	statOrients     = []string{"auto", "horizontal", "vertical"}
-	pieLabels       = []string{"percent", "value", "name", "none"}
-	layouts         = []string{"single", "grid"}
-	colourModes     = []string{"value", "background", "none"}
-	textModes       = []string{"auto", "value", "valueAndName", "name"}
-	graphModes      = []string{"sparkline", "none"}
+	queryTypes = []string{"range", "instant"}
+	// gradientModes and stackModes are a line's fill gradient and stacking (board spec v20, #405,
+	// T27 §6); stackGroupPattern is the client's STACK_GROUP.
+	gradientModes     = []string{"none", "opacity", "hue", "scheme"}
+	stackModes        = []string{"none", "normal", "percent"}
+	stackGroupPattern = regexp.MustCompile(`^[A-Za-z0-9 _-]{1,40}$`)
+	reducers          = []string{"last", "first", "mean", "min", "max", "sum", "count"}
+	baselineOffsets   = []string{"1h", "1d", "7d", "28d"}
+	sorts             = []string{"valueDesc", "valueAsc", "label", "none"}
+	orientations      = []string{"horizontal", "vertical"}
+	statOrients       = []string{"auto", "horizontal", "vertical"}
+	pieLabels         = []string{"percent", "value", "name", "none"}
+	layouts           = []string{"single", "grid"}
+	colourModes       = []string{"value", "background", "none"}
+	textModes         = []string{"auto", "value", "valueAndName", "name"}
+	graphModes        = []string{"sparkline", "none"}
 
 	// The widget option values of board spec v5 (T24 §5.1; client OPTION_VALUES). tzName is the
 	// client's TZ_NAME; rfc3339Offset is countdown.to's grammar, before validRFC3339Offset's ranges.
@@ -707,6 +712,28 @@ func (v *validator) options(pointer, kind string, o Options) {
 	// A Logs panel's dedupe (board spec v17, #372).
 	enum("dedupe", o.Dedupe, logDedupes)
 	v.stateOptions(pointer, o)
+	// A line's fill and stacking (board spec v20, the style version, #405, T27 §6): an integer
+	// opacity 0 to 100; a gradient only with it; the stack mode and its group.
+	if x := o.FillOpacity; x != nil && (*x != math.Trunc(*x) || *x < 0 || *x > 100) {
+		v.add(pointer+"/fillOpacity", optionKey("fillOpacity"))
+	}
+	if o.GradientMode != nil {
+		v.str(pointer+"/gradientMode", *o.GradientMode, func(s string) string {
+			if o.FillOpacity == nil || !slices.Contains(gradientModes, s) {
+				return optionKey("gradientMode")
+			}
+			return ""
+		})
+	}
+	enum("stack", o.Stack, stackModes)
+	if o.StackGroup != nil {
+		v.str(pointer+"/stackGroup", *o.StackGroup, func(s string) string {
+			if !stackGroupPattern.MatchString(s) {
+				return optionKey("stackGroup")
+			}
+			return ""
+		})
+	}
 	// The table's and the bar gauge's own keys (the table version, #414), in OPTION_ORDER.
 	if kind == "table" {
 		v.tableOptions(pointer, o)

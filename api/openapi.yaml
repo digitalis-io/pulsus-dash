@@ -963,6 +963,14 @@ components:
         footerScope: { type: string, enum: [filtered, all] }
         frozen: { type: integer, minimum: 0, maximum: 3 }
         track: { type: boolean }
+        # Board spec v20, the style version (#405, T27 §6): a line's fill opacity (an integer 0 to
+        # 100; absent = auto, the shaded area of ADR-0036), its gradient (only with fillOpacity),
+        # its stacking and the stack group (1 to 40 of A-Z a-z 0-9 space _ -; default A). Server
+        # rules (board.options.<key>.invalid).
+        fillOpacity: { type: number }
+        gradientMode: { type: string, enum: [none, opacity, hue, scheme] }
+        stack: { type: string, enum: [none, normal, percent] }
+        stackGroup: { type: string }
     # A table's sort key (#414): a field id and a direction.
     TableSortKey:
       type: object

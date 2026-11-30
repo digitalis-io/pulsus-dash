@@ -56,6 +56,11 @@ fn layout_event_band() {
                 fixture::num(&f["axisIn"]["min"]),
                 fixture::num(&f["axisIn"]["max"]),
             );
+            // A percent stack's axis unit (#405, T27-004), when it differs from the spec's.
+            let axis_unit: Unit = f
+                .get("axisUnit")
+                .and_then(|u| serde_json::from_value(u.clone()).ok())
+                .unwrap_or_else(|| unit.clone());
             let ax = value_axis(
                 VisKind::Line,
                 w,
@@ -63,7 +68,7 @@ fn layout_event_band() {
                 lo,
                 hi,
                 manual,
-                &unit,
+                &axis_unit,
                 Band::Measure,
                 eb,
             );

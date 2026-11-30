@@ -38,6 +38,7 @@ export function saveFieldMessage(spec: BoardSpec, f: FieldError): string {
   if (refreshZoneUnsupported(f)) return t('board.save.refreshZoneUnsupported');
   if (statInstantUnsupported(f)) return t('board.save.statInstantUnsupported');
   if (queriesUnsupported(f)) return t('board.save.queriesUnsupported');
+  if (styleUnsupported(f)) return t('board.save.styleUnsupported');
   return fieldMessage(f.messageKey);
 }
 
@@ -220,4 +221,17 @@ const QUERIES_POINTER = /^(?:\/sections\/\d+)?\/panels\/\d+\/queries$/;
  */
 export function queriesUnsupported(f: FieldError): boolean {
   return f.messageKey === 'board.json.unknownKey' && QUERIES_POINTER.test(f.pointer);
+}
+
+const STYLE_POINTER =
+  /^(?:\/sections\/\d+)?\/panels\/\d+\/vis\/options\/(?:fillOpacity|gradientMode|stack|stackGroup)$/;
+
+/**
+ * Whether `f` is an older server's refusal of a line's style options (#405, T27 §6): a server
+ * before the style version answers `board.json.unknownKey` at a panel's `…/vis/options/fillOpacity`
+ * (or `gradientMode`, `stack`, `stackGroup`), shown as "This server does not support these style
+ * options yet". (The client's own check refuses the keys on another kind before the save.)
+ */
+export function styleUnsupported(f: FieldError): boolean {
+  return f.messageKey === 'board.json.unknownKey' && STYLE_POINTER.test(f.pointer);
 }

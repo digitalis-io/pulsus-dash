@@ -94,6 +94,7 @@ import { pageViewport, type ViewportWatch } from './viewport';
 import { patternTiles, type PatternTiles } from './patternTiles';
 import { StateKeys } from './stateInput';
 import { reducedMotion } from '../../theme/motion';
+import { axisUnitOf } from '../../vis/style';
 
 export { MAX_SERIES };
 
@@ -1052,7 +1053,7 @@ class Canvas2DFrame implements ChartFrame {
       valueRange: valueAxis ? this.ctl.valueView : null,
       band: this.spec.kind === 'stat' ? null : this.ctl.bandHold,
       // T02-011: the band is at least the widest compact label of the unit.
-      minBand: this.spec.kind === 'stat' ? 0 : minValueBand(ctx, this.spec.unit),
+      minBand: this.spec.kind === 'stat' ? 0 : minValueBand(ctx, axisUnitOf(this.spec)),
       events: this.events,
       selection: this.selection,
       dpr: this.dpr,

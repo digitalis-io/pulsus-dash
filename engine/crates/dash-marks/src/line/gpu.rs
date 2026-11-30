@@ -34,6 +34,7 @@ use super::passes::{Composite, DimLayer, Pass, PassKind, Target, lanes_of};
 use super::pipeline::{Pipelines, pipelines};
 use super::t1::Compute;
 use crate::desc::{DrawList, DrawnEvent, MarkItem};
+use crate::fill::{Fill, FillTarget};
 use crate::overlay::Overlay;
 
 /// The L2 staging slab: 16 MiB of encoded values.
@@ -310,6 +311,8 @@ pub struct Renderer {
     pub(super) total: Option<u64>,
     /// The overlay pipeline (plan #68 C2b).
     overlay: Overlay,
+    /// The styled fill pipeline (#405).
+    fill: Fill,
     /// The dim layer while a list has an emphasis, and its composite (plan #68 C2c2).
     pub(super) dim: Option<DimLayer>,
     pub(super) composite: Composite,
@@ -379,6 +382,7 @@ impl<'a> LineRef<'a> {
             }),
             MarkItem::Guides { .. }
             | MarkItem::Overlay { .. }
+            | MarkItem::Fill { .. }
             | MarkItem::Text { .. }
             | MarkItem::Planes { .. } => None,
         }
@@ -450,6 +454,7 @@ impl Renderer {
             opts,
             p: pipelines(ctx, format),
             overlay: Overlay::new(ctx, format),
+            fill: Fill::new(ctx, format),
             dim: None,
             composite: Composite::new(ctx, format),
             passes: Vec::new(),
@@ -487,6 +492,7 @@ impl Renderer {
                 } => chunk.id == r.chunk && *encoding == r.enc,
                 MarkItem::Guides { .. }
                 | MarkItem::Overlay { .. }
+                | MarkItem::Fill { .. }
                 | MarkItem::Text { .. }
                 | MarkItem::Planes { .. } => false,
             })
@@ -592,6 +598,28 @@ impl Renderer {
             {
                 guides.extend(guide_instances(lines, *baseline));
                 guides_plot = *plot;
+                continue;
+            }
+            // A styled fill (#405): over the guides before it, under the next Line item.
+            if let MarkItem::Fill {
+                vertices,
+                reveal_x_css,
+            } = item
+            {
+                let g = std::mem::take(&mut guides);
+                if !g.is_empty() {
+                    self.write_view(ctx, f, guides_plot, (0.0, 0.0), &Pass::all(0.0));
+                    complete &= self.draw_list(ctx, f, &g);
+                }
+                let load = Self::load_op(f);
+                let t = FillTarget {
+                    view: &f.view,
+                    size: f.size,
+                    view_proj: f.list.view_proj,
+                    dpr: f.list.dpr,
+                    load,
+                };
+                self.fill.draw(ctx, t, vertices, *reveal_x_css);
                 continue;
             }
             let Some(line) = LineRef::of(item) else {

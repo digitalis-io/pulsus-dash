@@ -53,6 +53,7 @@ use crate::CoreError;
 use crate::events;
 use crate::input::{Decoded, Record};
 use dash_scene::reveal::REVEAL_MS;
+use dash_scene::style::{Stacked, stack_chunk};
 
 /// How a frame's next data replaces the data drawn (`frame_crossfade`'s mode).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -343,6 +344,10 @@ struct Frame {
     front_cut: bool,
     zone: Arc<dash_axes::ZoneTable>,
     marks: Arc<[EventMark]>,
+    /// `data` stacked under the spec's style (T27-004), built once per data and stack.
+    stacked: Option<Arc<Stacked>>,
+    /// The stack of the crossfade's previous chunk (the `stacked` it had).
+    prev_stacked: Option<Arc<Stacked>>,
 }
 
 impl Frame {
@@ -385,8 +390,34 @@ impl Frame {
             front_cut: false,
             zone: Arc::default(),
             marks: Arc::from([]),
+            stacked: None,
+            prev_stacked: None,
         }
     }
+}
+
+/// `data` stacked under `spec`'s style: `cache` when it is of this data and stack, else built
+/// with a fresh local chunk id (and cached); None when the spec does not stack.
+fn stack_cached(
+    cache: &mut Option<Arc<Stacked>>,
+    spec: &VisSpec,
+    data: Option<&Arc<Chunk>>,
+    ids: &mut IdAlloc,
+) -> Option<Arc<Stacked>> {
+    let (VisSpec::Line(spec), Some(data)) = (spec, data) else {
+        return None;
+    };
+    let st = spec.style.stack.as_ref()?;
+    if let Some(c) = cache
+        .as_ref()
+        .filter(|c| c.source == data.id && c.style == *st)
+    {
+        return Some(c.clone());
+    }
+    let shown = data.series.len().min(spec.max_series as usize);
+    let built = stack_chunk(data, shown, &spec.style, ids.next()?).map(Arc::new);
+    cache.clone_from(&built);
+    built
 }
 
 /// Every frame of the page, by the adapter's id.
@@ -452,6 +483,7 @@ pub fn series_of(list: &DrawList) -> u32 {
             MarkItem::Line { series, .. } => series.end.saturating_sub(series.start),
             MarkItem::Guides { .. }
             | MarkItem::Overlay { .. }
+            | MarkItem::Fill { .. }
             | MarkItem::Text { .. }
             | MarkItem::Planes { .. } => 0,
         })
@@ -786,6 +818,7 @@ impl Frames {
                 Transition::Reveal => REVEAL_MS,
             };
             f.fade = f.data.clone().map(|c| (c, f64::NAN, sweep));
+            f.prev_stacked = f.stacked.clone();
         }
     }
 
@@ -879,6 +912,7 @@ impl Frames {
             selection: f.selection.clone(),
             fit: f.fit,
             fade: None,
+            stacked: f.stacked.clone(),
             view: ViewInputs {
                 p,
                 comparison: f.comparison.clone(),
@@ -1107,6 +1141,7 @@ impl Frames {
                 selection: f.selection.clone(),
                 fit: f.fit,
                 fade: None,
+                stacked: None,
                 view: ViewInputs {
                     p,
                     comparison: f.comparison.clone(),
@@ -1116,6 +1151,7 @@ impl Frames {
                     front_move,
                 },
             };
+            v.stacked = stack_cached(&mut f.stacked, &spec, f.data.as_ref(), &mut self.ids);
             if let Some((prev, started, sweep)) = f.fade.as_mut() {
                 if started.is_nan() {
                     *started = self.now_ms;
@@ -1129,6 +1165,7 @@ impl Frames {
                         started_ms: *started,
                         now_ms: self.now_ms,
                         sweep_ms: *sweep,
+                        prev_stacked: f.prev_stacked.clone(),
                     });
                 }
             }

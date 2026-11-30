@@ -1,0 +1,109 @@
+{
+  "title": "Styled lines",
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "Requests by route, stacked",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "sum by (route) (rate(http_requests_total[5m]))"
+      },
+      "vis": {
+        "kind": "line",
+        "options": {
+          "fillOpacity": 40,
+          "gradientMode": "opacity",
+          "stack": "normal"
+        }
+      }
+    },
+    {
+      "id": "p-2",
+      "title": "Share by status, 100 %",
+      "grid": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "sum by (code) (rate(http_requests_total[5m]))"
+      },
+      "vis": {
+        "kind": "line",
+        "options": {
+          "fillOpacity": 70,
+          "gradientMode": "none",
+          "stack": "percent",
+          "stackGroup": "status codes"
+        }
+      }
+    },
+    {
+      "id": "p-3",
+      "title": "Latency, hue fill",
+      "grid": {
+        "x": 0,
+        "y": 8,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket[5m])))"
+      },
+      "vis": {
+        "kind": "line",
+        "options": {
+          "fillOpacity": 25,
+          "gradientMode": "hue"
+        }
+      }
+    },
+    {
+      "id": "p-4",
+      "title": "CPU against its thresholds",
+      "grid": {
+        "x": 6,
+        "y": 8,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "avg by (instance) (rate(node_cpu_seconds_total{mode!=\"idle\"}[5m]))"
+      },
+      "vis": {
+        "kind": "line",
+        "thresholds": {
+          "direction": "above",
+          "steps": [
+            {
+              "value": 0.8,
+              "state": "watch",
+              "label": ""
+            },
+            {
+              "value": 0.95,
+              "state": "failing",
+              "label": ""
+            }
+          ]
+        },
+        "options": {
+          "fillOpacity": 30,
+          "gradientMode": "scheme",
+          "stack": "none"
+        }
+      }
+    }
+  ],
+  "sections": []
+}

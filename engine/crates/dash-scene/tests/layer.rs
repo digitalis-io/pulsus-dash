@@ -84,6 +84,7 @@ fn viewport_of(r: &Value, f: &Value) -> Viewport {
         selection: Default::default(),
         fit: None,
         fade: None,
+        stacked: None,
         view: Default::default(),
     }
 }
@@ -282,6 +283,7 @@ fn build_layer_items() {
             selection: Default::default(),
             fit: None,
             fade: None,
+            stacked: None,
             view: Default::default(),
         }
     };
@@ -293,6 +295,7 @@ fn build_layer_items() {
                 MarkItem::Guides { .. } => "Guides",
                 MarkItem::Line { .. } => "Line",
                 MarkItem::Overlay { .. } => "Overlay",
+                MarkItem::Fill { .. } => "Fill",
                 MarkItem::Text { .. } => "Text",
                 MarkItem::Planes { .. } => "Planes",
             })
