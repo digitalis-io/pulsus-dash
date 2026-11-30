@@ -529,6 +529,85 @@ A stat panel (Canvas 2D only: stat never routes to the WASM engine, `engine/rout
   stat panel also takes the failing ring and glow ([Boards](boards.md#panel-chrome-and-the-health-status-line-282-part-2a)).
 - **Selection.** The T25-006 focus ring is unchanged.
 
+## Pie and donut (#175)
+
+A saved pie (`vis.kind: 'pie'`) is planned by `piePlan` (`vis/pie.ts`, T22 §4.1,
+[ADR-0051](../../designs/adr/0051-chart-seam-stat-tiles.md) decision 8): the parts are the bar
+chart's rows (`categoryRows` with the pie's `reducer`, `categoryBy` and `sort`, the thresholds and the
+legend name), then **the guard** (T22-009) runs on every part, before anything is merged:
+
+| Parts | Plan | Notice under the chart (`data-pie-notice`) |
+|---|---|---|
+| more than 6 | a bar chart of the same reducer, label and sort | `N parts: shown as bars` (N before any cap) |
+| a negative or missing part | a bar chart | `Negative or missing parts: shown as bars` |
+| a total of 0 | a bar chart | `All parts are 0: shown as bars` |
+| 2–6 parts, each ≥ 0, total > 0 | a pie | — |
+
+A fallback is a `category` view (the bar chart's cap, meter, keys and table apply), with the notice.
+`panelRun.ts`'s `pieView` caches the plan per result and by the JSON of the title, unit, options,
+thresholds and legend name. A pie runs no baseline (T22 §4.3: compare parts in the table view).
+
+**The fit** (`fitPie`): the pie area is square (`aspect-ratio: 1`), its radius half the smaller
+side less 8 px (`pieRadius`). A part whose arc 2πr × value / total is under 6 px joins one
+`other (n)` row (key `other:pie`, value the members' sum, its `members` listed), drawn last; one
+thin part alone keeps its wedge, and a non-OK part never merges (T22-023). The coverage counts
+every part as drawn (the merged ones inside the aggregate), so the meter reads `100 %`.
+
+**Drawing** (`engine/canvas2d/pie.ts`, `pieLayout.ts`). Wedges clockwise from 12 o'clock in draw
+order: the state colour with thresholds, else the series colour (`series-{1 + key_hash mod 8}`),
+the aggregate `category-other`; over it the wedge's pattern in `pattern-ink`, `CATEGORY_PATTERNS[i]`
+(`backDiagonal`, `horizontal`, `vertical`, `dots`, `crossHatch`, `checker`) and `grid` for the
+aggregate, tiled at 6 × 6 px; a 1 px `surface-1` seam. A wedge whose arc at the label radius holds
+it carries its label on a `surface-2` chip: `percent` (default), `value`, `name` or `none`. A thin
+aggregate gets a 12 px leader line with its name. A donut (the default) has a hole of 60 % of the
+radius with the total in it. Nothing is tilted, extruded or shaded (T22-001, T29-007).
+
+| Option | Values | Default |
+|---|---|---|
+| `donut` | bool | `true` |
+| `labels` | `percent`, `value`, `name`, `none` | `percent` |
+| `parts` | bool: the values are parts of a whole (auto-vis) | `false` |
+| `reducer`, `categoryBy`, `sort` | as the bar chart's | `last`, the effective label, `valueDesc` |
+
+**The DOM layer** (`charts/PieWedges.tsx`). An SVG over the canvas holds one transparent path per
+wedge, from the same `pieLayout`; it takes every pointer event over the pie, so the time camera
+under it never brushes. Hover outlines a wedge (1 px `text`) and opens the readout card outside
+the panel: name, value, state, percent, each member's name and value for `other (n)`, the filter
+hint and the window the parts are reduced over. The pie's one tab stop is a visually hidden
+listbox (`data-pie-list`): ←/↑ and →/↓ move the focus wedge (outlined 2 px `focus`, `Highlight` in
+forced colours), Home and End to the ends, Enter or Space picks it, Escape goes to the T25 ladder.
+
+**The legend** (`charts/PieChart.tsx`): beside the pie (under it below 360 px), one button per
+wedge with its patterned swatch (CSS gradients of the same patterns), name, value and percent;
+`other:` lists its members as their own buttons. A pick is the bar chart's `PickEvent`, decided by
+`barAction` with the drawn wedges: a wedge or member sets the selection to its key, inspects it and,
+on a board, toggles its `f=` pair; `other (n)` selects every member key, opens the Inspector on the
+members (the first shown `(in other)`) and filters nothing, with the tooltip `Can't filter: other
+(n) — pick a member from the legend or table` (T22-007).
+
+**Table view** (Shift+T, or the panel menu): `PanelTable` over `panelRows('pie', …)`, columns
+`name, value, percent, state, drawn, shown as`; every part is a row, a merged one `drawn` `yes`
+and `shown as` `other (n)`. `Export CSV` writes the same rows.
+
+**Auto-vis row 11** (T22 §4.5): with `pie` in the caller's set and a whole (`parts: true`, or the
+planner's `partition`, [the planner](../server/pulsusdb.md)), 2–6 series whose last finite values
+are ≥ 0 with a total above 0 are a pie; else the row stays a bar chart. Explore passes `EXPLORE_VIS`
+(the default set, the bar chart and the pie) and the planned `partition`; a board `auto` panel keeps
+the default set. Explore's Vis control lists Pie, and draws a guarded pie as bars with the notice.
+
+**The editor** (`PieOptionsField`): Reducer, Category label, Sort, Labels (Percent, Value, Name,
+None), Donut and Values are parts of a whole, with the hint that more than 6 parts, a negative part
+or a total of 0 is drawn as bars.
+
+**Gallery** (`dev/galleryPies.ts`): `pie-six` (six large parts, patterns 0…5), `pie-small` (90, 6,
+1.5, 1, 1 and 0.5 at a 60 px radius: `other (4)` of 15 px) and `pie-guard` (nine parts as bars);
+each in dark and light, and whole (legend included) in greyscale.
+
+**Engine marks and 3D (D16).** The GPU engine draws pies once #69 adds M5 wedges and M8 text, with
+the same `pieLayout`; until then pies draw on Canvas 2D behind the `ChartFrame` seam in every engine
+mode. The 3D form is T29-007's **comparison rings**: one M5 wedge prism per (wedge, layer), `now` at
+Z = 0 and `−1d`, `−7d` behind, never a tilted disc (#456).
+
 ## Legend chips (#282 Part 2a)
 
 A compact legend's item (`LegendCompact`, `[data-legend-item]`) is a chip: 24 px high
@@ -549,6 +628,8 @@ inset `accent` ring. The list wraps with a 4 × 8 px gap and is at most two rows
   CSV and the table view), T22-014 (facts), §4.1, §4.2, §4.3, §4.5 row 11 (by surface), §5.1,
   §5.2, §6.1, §10.3.
 - [ADR-0029](../../designs/adr/0029-bar-chart-keys-and-brush.md) (the keys and the brush).
+- [ADR-0051](../../designs/adr/0051-chart-seam-stat-tiles.md) decision 8 (the pie's seam, layout
+  and validation); T22-009 and §10.5 (I3).
 - [T25](../../designs/technical/T25-inspector-and-pivots.md) T25-002 (the `mark` target).
 - [ADR-0028](../../designs/adr/0028-chart-seam-bar-chart.md) (the bar chart seam, the extent and
   the layout).

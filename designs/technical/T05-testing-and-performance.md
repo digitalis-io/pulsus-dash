@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.95-rc · 2026-11-29 |
+| **Version** | 1.97-rc · 2026-11-30 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1371,6 +1371,14 @@ The existing gates `bench:rooms-long-tasks` (the "histogram 2·10⁶ values" sce
 | `e2e:selection-keys` | T22-008, T25-006: a bar and a line panel's legend Select share one selection by key; the Inspector's series key and the table row key | PR |
 | `e2e:categorical-table-view` | T22-013, VIZ-066: `bars_many` at a 588–602 px plot: the cap of 42, the table's rows, End, Export CSV (250 rows, 208 not drawn, NaN empty) | PR |
 | `bench:frame-interim-categories` | VIZ-004: the 200-bar `barchart-cap` over 50 theme changes; p50 and p95 reported, no threshold | PR (report) |
+| `unit:pie-guard` | T22-009 (#175): 9 parts, a −1 part, a missing part and [0, 0, 0] plan as bars with their notices; a pie of 9 in value order; an explicit pie over `many` falls back with `showing 200 of 250; kept min, max, 1 failing` and a total of 250 | PR |
+| `unit:pie-auto-zero` | T22 §4.5: auto with `parts: true` over an instant [0, 0, 0] is a bar chart | PR |
+| `unit:category-other` | T22-004, T22-007, T22-013 (#175): `pie-six` six wedges; `pie-small` at a 60 px radius merges 4 thin wedges into `other (4)` (key `other:pie`, 4 members with their `version`), drawn last; the 6 table rows with `percent` and `shown as`; the CSV; a click on the aggregate selects 4 keys, filters nothing and says why; a member's click filters `version=2.40` | PR |
+| `unit:pie-layout`, `unit:pie-draw` | ADR-0051, T22-004: wedges clockwise from 12 o'clock with `CATEGORY_PATTERNS[0…5]`, the aggregate `grid`, never `solid` or `hatch`; the radius and the donut's hole; the drawn summary's coverage and the percent labels | PR |
+| `unit:pie-chart` | T22-010, T22-007: the legend's wedges and the aggregate's member buttons; the listbox's End and Enter pick `other (n)` with the drawn wedges; a member button picks the member; the notice | PR |
+| `itest:planned-partition` | T22 §4.5 (#175): `count by (a)`, `sum by (L) (rate|increase(counter[…]))` with counter metadata are partitions; a gauge, no metadata, `avg`, two labels, `without` and a bare sum are not; instant and range | PR |
+| `e2e:pie-guard` | T22-009: a board pie of 9 parts is a bar chart in order 9…1 with `9 parts: shown as bars`; one with a −1 part says `Negative or missing parts: shown as bars` | PR |
+| `e2e:pie-table-view` | T22-013, VIZ-066: `Shift+T` on `pie-small` shows `shown as` (own names, then `other (4)`); `Export CSV` has `name,value,percent,state,drawn,shown as`, 6 rows and `other (4)` on 4 of them | PR |
 | `unit:table-model` | T22-024, VIZ-100 (#155): series, reducer and time rows; joins by label with blank cells and conflicts; `Query` rows; `labels: 'name'`; row keys | PR |
 | `unit:table-view` | T22-024, T22-026: stable multi-sort with nulls last; contains, regex, comparison, between and expression filters; issues only; groups worst first | PR |
 | `unit:table-view-perf` | T22-024: 2 000-row sort on main ≤ 16 ms; larger views go through the worker | PR |
@@ -1629,3 +1637,4 @@ Meta-testing:
 | 1.93-rc | 2026-11-29 | #158 ([T28](T28-field-configuration-and-import.md); numbered after #159's 1.92-rc): §7.1 adds `bench:field-resolve`, `unit:field-config`, `unit:value-mappings`, `unit:field-format-parity`, `unit:board-spec-fields`, `unit:data-links`, `unit:import-fields`, `unit:import-options`, `golden:field-mappings`, `golden:panel-fields-editor`, `e2e:panel-fields-editor` and `e2e:panel-data-links` |
 | 1.94-rc | 2026-11-29 | [ADR-0042](../adr/0042-app-worker-policy.md) (application workers under the Trusted Types CSP): §7.1 adds `ci:worker-allowlist`, `unit:worker-sink-lint` and `unit:app-worker-policy`; `e2e:csp-violations` gains the application-worker leg (W1 the table worker under the production headers, W2 refusals, W3 the histogram worker); `bench:table-dom` measures the worker sort under the production headers |
 | 1.95-rc | 2026-11-29 | #404 ([T29](T29-3d-forms-of-the-metrics-kinds.md)): §7.1 adds `unit:depth-targets` and `unit:comparison-categories`; `golden:3d-forms` checks the equal pose and `e2e:morph-3d` covers the T29 kinds |
+| 1.97-rc | 2026-11-30 | #175 ([T22](T22-value-categorical-and-table-panels.md) I3, pie and donut; numbered after #174's 1.96-rc): §7.1 adds `unit:pie-guard`, `unit:pie-auto-zero`, `unit:category-other`, `unit:pie-layout`, `unit:pie-draw`, `unit:pie-chart`, `itest:planned-partition`, `e2e:pie-guard` and `e2e:pie-table-view`; `golden:interim-gallery` adds `pie-six`, `pie-small` and `pie-guard`, `golden:greyscale` the three pies whole |
