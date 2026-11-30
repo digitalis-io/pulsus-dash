@@ -19,7 +19,7 @@
  * maps the bands to the view and brings a focused row into it.
  */
 import { radius, space } from '../../styles/tokens';
-import { StateEncoding } from '../../theme/stateEncoding';
+import { StateColours } from '../../theme/stateColours';
 import type { State } from '../../data/frames';
 import { stateOf, type Thresholds } from '../../vis/thresholds';
 import type { BargaugeSpec, CategoryRow, Coverage, FrameSummary, PlotRect } from '../api';
@@ -304,7 +304,7 @@ function drawValue(
   const left = align === 'right' ? x - w : x - w / 2;
   ctx.font = BAR_FONT;
   ctx.textAlign = 'right';
-  ctx.fillText(StateEncoding[s].glyph, left - space['1'], y);
+  ctx.fillText(StateColours[s].glyph, left - space['1'], y);
 }
 
 export function drawBargauge(

@@ -27,7 +27,7 @@ import type {
 } from '../api';
 import { NO_DATA_PATTERN } from '../patterns';
 import { font, radius, size, space } from '../../styles/tokens';
-import { StateEncoding } from '../../theme/stateEncoding';
+import { StateColours } from '../../theme/stateColours';
 import {
   categoriesOf,
   hitTest,
@@ -191,7 +191,7 @@ function drawGlyph(
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = ink;
-  ctx.fillText(StateEncoding[s].glyph, x, y);
+  ctx.fillText(StateColours[s].glyph, x, y);
 }
 
 interface RowDraw {
@@ -232,7 +232,7 @@ function drawRun(d: RowDraw, row: StateRowModel, r: Run, last: boolean): void {
     ctx.fillStyle = r.noData
       ? c.stateText.unknown
       : inkOn(fillOf(c, r.colour), c.background, c.text);
-    ctx.fillText(StateEncoding[r.state].glyph, textX, row.barY + row.barH / 2);
+    ctx.fillText(StateColours[r.state].glyph, textX, row.barY + row.barH / 2);
     textX += glyphPx + space['1'];
   }
   const show = d.spec.showValues;
@@ -301,7 +301,7 @@ function drawLabels(i: LayerInput, rows: readonly StateRowModel[], labelW: numbe
     if (r.worst !== null) {
       ctx.font = GLYPH_FONT(font.size.xs);
       ctx.fillStyle = c.stateText[r.worst];
-      ctx.fillText(StateEncoding[r.worst].glyph, x0, y);
+      ctx.fillText(StateColours[r.worst].glyph, x0, y);
       ctx.font = BAR_FONT;
     }
     const room = labelW - glyphW - space['2'];

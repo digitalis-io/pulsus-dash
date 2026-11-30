@@ -11,7 +11,7 @@
 import { size, space } from '../../styles/tokens';
 import { formatValue } from '../../i18n/format';
 import { t } from '../../i18n/t';
-import { StateEncoding } from '../../theme/stateEncoding';
+import { StateColours } from '../../theme/stateColours';
 import type { BarchartSpec, CategoryRow, PlotRect } from '../api';
 import { BAR_LABEL_HEIGHT, BAR_VALUE_BAND, categoryExtent, EVENT_BAND, GLYPH_COL } from './layout';
 import { distinctLabels, type Measure } from './text';
@@ -84,7 +84,7 @@ export function barLayout(
   let glyphW = 0;
   if (states) {
     for (const r of rows)
-      if (r.state !== null) glyphW = Math.max(glyphW, measure(`${StateEncoding[r.state].glyph} `));
+      if (r.state !== null) glyphW = Math.max(glyphW, measure(`${StateColours[r.state].glyph} `));
   }
   let names: string[] | null = null;
   let band = 0;

@@ -3,29 +3,18 @@
  * as a colour (T02 §4), so state is never shown by colour alone. The DOM takes the class (its
  * `--state-colour` for marks and fills, `--state-text` for text); chart marks take `colour` (threshold
  * lines, #64 Part B, ADR-0022) and chart text `textColour` (threshold labels and glyphs, #284).
+ *
+ * The colours, glyphs and labels live in `stateColours.ts`, which has no CSS, so chart code and
+ * workers import that; this module adds the DOM class.
  */
-import type { ThemeName, ThresholdState } from '../engine/api';
-import type { MessageId } from '../i18n/t';
-import { colour } from '../styles/tokens';
 import styles from './stateEncoding.module.css';
+import { StateColours, type State, type StateColour } from './stateColours';
 
-export type State = 'ok' | ThresholdState | 'unknown';
+export type { State } from './stateColours';
 
-export interface StateStyle {
+export interface StateStyle extends StateColour {
   readonly className: string;
-  readonly glyph: '●' | '◐' | '◉' | '■' | '○';
-  readonly label: MessageId;
-  /** The state's token colour per theme, for marks (T02-004: marks read state colours only here). */
-  readonly colour: Readonly<Record<ThemeName, string>>;
-  /** The state's text colour per theme (#284): glyphs, names and values drawn as text. */
-  readonly textColour: Readonly<Record<ThemeName, string>>;
 }
-
-const tokenColour = (s: State): Readonly<Record<ThemeName, string>> =>
-  Object.freeze({ dark: colour.dark[s], light: colour.light[s] });
-
-const textColour = (s: State): Readonly<Record<ThemeName, string>> =>
-  Object.freeze({ dark: colour.dark[`${s}-text`], light: colour.light[`${s}-text`] });
 
 function cls(name: State): string {
   const c = styles[name];
@@ -33,40 +22,12 @@ function cls(name: State): string {
   return c;
 }
 
+const style = (s: State): StateStyle => Object.freeze({ ...StateColours[s], className: cls(s) });
+
 export const StateEncoding: Readonly<Record<State, StateStyle>> = Object.freeze({
-  ok: {
-    className: cls('ok'),
-    glyph: '●',
-    label: 'state.ok',
-    colour: tokenColour('ok'),
-    textColour: textColour('ok'),
-  },
-  watch: {
-    className: cls('watch'),
-    glyph: '◐',
-    label: 'state.watch',
-    colour: tokenColour('watch'),
-    textColour: textColour('watch'),
-  },
-  degraded: {
-    className: cls('degraded'),
-    glyph: '◉',
-    label: 'state.degraded',
-    colour: tokenColour('degraded'),
-    textColour: textColour('degraded'),
-  },
-  failing: {
-    className: cls('failing'),
-    glyph: '■',
-    label: 'state.failing',
-    colour: tokenColour('failing'),
-    textColour: textColour('failing'),
-  },
-  unknown: {
-    className: cls('unknown'),
-    glyph: '○',
-    label: 'state.unknown',
-    colour: tokenColour('unknown'),
-    textColour: textColour('unknown'),
-  },
+  ok: style('ok'),
+  watch: style('watch'),
+  degraded: style('degraded'),
+  failing: style('failing'),
+  unknown: style('unknown'),
 });

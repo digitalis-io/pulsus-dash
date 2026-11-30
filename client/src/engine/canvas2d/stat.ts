@@ -14,13 +14,13 @@
  * state's text colour (an OK value stays in the text colour, so problems stand out, T22-023),
  * `background` the card in the state colour at 20 % alpha, `none` neither. Every non-OK
  * tile draws its glyph before the value (VIZ-067, T22-023), and colours come only from
- * `StateEncoding` (T02-004). A selection dims the tiles it does not hold (T25-006) and rings the
+ * `StateColours` (T02-004). A selection dims the tiles it does not hold (T25-006) and rings the
  * ones it does.
  */
 import { font, radius, size, space } from '../../styles/tokens';
 import { statValue, type FrameData, type SeriesFrame, type StatTile } from '../../data/frames';
 import { formatValue } from '../../i18n/format';
-import { StateEncoding } from '../../theme/stateEncoding';
+import { StateColours } from '../../theme/stateColours';
 import { statDelta } from '../../vis/statDelta';
 import type { PlotRect, StatSpec, ValueRange } from '../api';
 import type { Ctx2D } from './ctx';
@@ -155,7 +155,7 @@ function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): L
   );
   let at = space['3'];
   if (isNonOk(x.state) && x.state !== null) {
-    const glyph = StateEncoding[x.state].glyph;
+    const glyph = StateColours[x.state].glyph;
     ctx.fillStyle = i.colours.stateText[x.state];
     ctx.fillText(glyph, at, valueY);
     at += ctx.measureText(glyph).width + space['1'];
@@ -257,7 +257,7 @@ function drawTile(
       ? Math.max(MIN_SPARK_PX, free * 0.4)
       : 0;
   const main = mode === 'name' ? x.name : formatValue(x.value, spec.unit);
-  const glyph = isNonOk(x.state) && x.state !== null ? StateEncoding[x.state].glyph : null;
+  const glyph = isNonOk(x.state) && x.state !== null ? StateColours[x.state].glyph : null;
   let px = Math.min(font.size.display, Math.floor((free - sparkH) / font.lineHeight.tight));
   ctx.font = valueFont(font.size.display);
   const at32 = ctx.measureText(glyph === null ? main : `${glyph} ${main}`).width;
