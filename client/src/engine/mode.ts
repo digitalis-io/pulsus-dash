@@ -5,17 +5,22 @@
  */
 import type { StReason } from './select';
 
-/** The page's engine mode (plan #68 C2d2 §3.3). */
+/**
+ * The page's engine mode (plan #68 C2d2 §3.3). Canvas 2D with `reason: 'failed'`: the engine
+ * failed (a boot, a retry or a trap); the banner offers Retry GPU.
+ */
 export type EngineMode =
   | { readonly mode: 'mt' }
   | { readonly mode: 'st'; readonly reason: StReason }
   | { readonly mode: 'canvas2d'; readonly reason?: 'failed' };
 
 let mode: EngineMode | null = null;
+
+const reasonOf = (m: EngineMode): string | undefined => ('reason' in m ? m.reason : undefined);
 const modeListeners = new Set<(m: EngineMode | null) => void>();
 
 export function setMode(m: EngineMode): void {
-  if (mode !== null && mode.mode === m.mode) return;
+  if (mode !== null && mode.mode === m.mode && reasonOf(mode) === reasonOf(m)) return;
   mode = m;
   // After the current task's work (a frame may be created inside a render): the listeners re-read.
   queueMicrotask(() => {

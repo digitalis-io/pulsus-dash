@@ -45,6 +45,11 @@ describe('engine failure flag (T03-025)', () => {
 });
 
 describe('markOnFailure (plan #256 §3.2, §4.2)', () => {
+  // Each test is a fresh session: a mark on a later page adds to the count.
+  beforeEach(() => {
+    sessionStorage.clear();
+  });
+
   it('marks the session on a rejection and rethrows; never for EngineAbsent or a value', async () => {
     const f = await load();
     const mark = vi.fn();
