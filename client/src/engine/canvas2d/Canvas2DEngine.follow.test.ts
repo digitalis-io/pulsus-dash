@@ -14,6 +14,7 @@ import {
   pointer,
   seriesData,
   seriesFrame,
+  shownNow,
   type Harness,
 } from '../../test/engineHarness';
 
@@ -55,19 +56,22 @@ function start(spec: VisSpec = LINE_NONE): Harness {
   return h;
 }
 
+/** The window on screen: a glide frame's (ADR-0054), else the last summary's. */
 const win = (h: Harness): TimeWindow => {
-  const s = h.a11y.at(-1);
-  return { fromMs: s?.fromMs ?? NaN, toMs: s?.toMs ?? NaN };
+  const s = shownNow(h);
+  return { fromMs: s.fromMs, toMs: s.toMs };
 };
 
 const between = (w: TimeWindow): boolean =>
   w.fromMs > W0.fromMs && w.fromMs < WF.fromMs && w.toMs - w.fromMs === H;
 
-/** The reveal's sweep clip: a rect from the canvas's top-left corner. */
+/**
+ * The reveal's sweep clip: a rect from the canvas's top-left corner, in the layer cache or (a
+ * follow's motion frame, ADR-0054) on the visible canvas.
+ */
 const sweepClips = (h: Harness): number =>
-  h
-    .layer()
-    .calls('rect')
+  [h.layer(), h.visible()]
+    .flatMap((c) => c.calls('rect'))
     .filter((o) => {
       const a = o.args as number[];
       return a[0] === 0 && a[1] === 0;
@@ -86,8 +90,11 @@ describe('refresh follow, Canvas 2D', () => {
     h.flush();
     h.advance(FOLLOW_MS / 2);
     h.layer().clearOps();
+    h.visible().clearOps();
     h.flush();
     expect(between(win(h))).toBe(true);
+    // The glide frame drew its marks (straight onto the visible canvas).
+    expect(h.visible().calls('lineTo').length).toBeGreaterThan(0);
     // No sweep: the new data is drawn whole under the moving scale.
     expect(sweepClips(h)).toBe(0);
     h.advance(FOLLOW_MS / 2);
@@ -149,7 +156,7 @@ describe('refresh follow, Canvas 2D', () => {
     h.flush();
     h.advance(FOLLOW_MS / 2);
     h.flush();
-    const mid = h.a11y.at(-1)?.valueAxis;
+    const mid = shownNow(h).valueAxis;
     expect(mid?.max).toBeGreaterThan(before);
     expect(mid?.max).toBeLessThan(100);
     expect(mid?.manual).toBe(false);

@@ -29,7 +29,8 @@
  * once the data is in (or `FOLLOW_HOLD_MS` passed) and the user is not interacting (a gesture, the
  * pointer on the plot, the keyboard crosshair), else at the interaction's end. Until the next other
  * window change, every data is a follow's: the auto value domain eases to it, nothing is revealed.
- * A gesture that moves time drops a pending follow.
+ * A gesture that moves time drops a pending follow. While the follow's tweens run, `followMoving` is
+ * true: the frame reports each frame in `drawn.glide` and holds its summary (ADR-0054).
  *
  * A stat follows too (its sparkline glides; its number counts, `canvas2d/statMotion.ts`): it has no
  * camera input, so only the pointer over its tile (`pointerenter` and `pointerleave` on the canvas's
@@ -115,6 +116,8 @@ export class FrameController {
   private following = false;
   /** That follow was to the window already set (a refresh of a fixed range). */
   private inPlace = false;
+  /** The running tweens are a follow's (its glide or its value ease, ADR-0054). */
+  private followMotion = false;
   /** A stat: the pointer is over its tile (the follow waits). */
   private overTile = false;
   /** Where a stat's tile hover is heard: the canvas's parent (the frame's host), else the canvas. */
@@ -182,6 +185,14 @@ export class FrameController {
   }
 
   /**
+   * A refresh follow's motion runs (its glide or its value ease): the frame reports each frame in
+   * `drawn.glide` and holds its summary until it ends (ADR-0054).
+   */
+  get followMoving(): boolean {
+    return this.followMotion && this.animating;
+  }
+
+  /**
    * Moves the tweens to `now`: the drawn view and value view follow them. True while one still
    * runs (the frame draws again next frame).
    */
@@ -205,6 +216,7 @@ export class FrameController {
         if (a.done) this.morphY = null;
       }
     }
+    if (!this.animating) this.followMotion = false;
     return this.animating;
   }
 
@@ -231,6 +243,7 @@ export class FrameController {
   followData(): boolean {
     if (this.disposed || !this.following) return false;
     this.startValueMorph(FOLLOW);
+    if (this.morphY !== null) this.followMotion = true;
     const f = this.follow;
     if (f !== null) {
       f.ready = true;
@@ -280,6 +293,7 @@ export class FrameController {
     const to = spanOf(w);
     this.morphX = SpanTween.of(from, to, FOLLOW);
     if (this.morphX === null) this.viewSpan = to;
+    else this.followMotion = true;
     this.host.followed?.();
     this.host.redraw();
   }
@@ -300,6 +314,7 @@ export class FrameController {
 
   /** A gesture takes the camera: the tweens stop where they are (the value back to auto). */
   private stopMorph(): void {
+    this.followMotion = false;
     this.morphX = null;
     if (this.morphY !== null) {
       this.morphY = null;
@@ -356,7 +371,10 @@ export class FrameController {
     const base = this.window;
     this.following = follow;
     this.inPlace = follow && base !== null && base.fromMs === win.fromMs && base.toMs === win.toMs;
-    if (!follow) this.dropFollow();
+    if (!follow) {
+      this.dropFollow();
+      this.followMotion = false;
+    }
     if (g?.changed.x === true) {
       // The user's move wins at the commit, which compares the preview with this new base.
       this.window = win;

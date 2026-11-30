@@ -47,6 +47,7 @@
 | [0047](0047-chart-seam-bar-gauge.md) | The seam carries the bar gauge: `bargauge` with its shared scale, modes and track, up to 2 000 `categories` rows scrolled on the engine, the bar chart's input, and `setFocusMark` to focus and reveal a row; Canvas 2D until #69's marks; amends 0014 §3 | **Accepted** (on merge of #415) |
 | [0048](0048-board-refresh-follow-glides-together.md) | A board's charts glide together on a refresh: a chart whose answer is in waits for the board's other answers (at most 2.5 s), then all glides start in one frame; the follow's hold is 3 s; an equal spec is not sent again; a follow draws no stale hatch; amends T02-007's v1 note | Proposed |
 | [0049](0049-3d-forms-equal-pose-and-comparison-layers.md) | 3D forms of the metrics kinds: front and top equal-pose classes on the T27-012 morph; the bar chart, pie and ungrouped histogram take depth from comparison layers at −1 d and −7 d; the pie in 3D is comparison rings, never tilted; amends 0014 §3 | Proposed |
+| [0054](0054-refresh-glide-frames-hold-the-summary.md) | A refresh follow's motion frames hold the frame summary: each frame is reported in `drawn.glide` and the landed summary goes out once, so a glide frame renders nothing on the page; Canvas 2D draws it with no layer blit; `bench:refresh-glide`; amends 0014 §3 and T02-007's v1 note | Proposed |
 
 Format: context, decision, consequences. An ADR is immutable once Accepted. It can be changed
 only by a later ADR that supersedes it.
