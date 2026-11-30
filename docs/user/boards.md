@@ -420,6 +420,30 @@ discarded the drawing while the tile was off screen does not leave it blank. Wit
 - the **threshold text** under it: the threshold the value crossed, in its state's colour, or else
   the next threshold it would reach, muted.
 
+**Several series.** A stat whose query returns more than one series shows a **grid of tiles**, one
+per series (at most 64; the largest, the smallest and the worst are always kept, and the line under
+the grid says how many are shown). Every tile shows its series' name and value, sorted largest
+first. A stat set to **Single** that gets several series says so under the grid (`3 series: shown
+as a grid`). A tile whose value crosses a threshold shows its state's glyph and colour, so a
+failing tile stands out from the healthy ones, and the panel header counts them (`■ 1 failing · ◐
+1 watch`). In the panel editor:
+
+- **Layout**: Single or Grid. **Text**: Auto (the value alone for one tile, name and value in a
+  grid), Value (a single tile only), Value and name, or Name. **Orientation**: Auto (a square-ish
+  grid), Horizontal (one row) or Vertical (one column).
+- **Colour**: Value colours a value that crosses a threshold; Background tints the whole tile in
+  its state's colour; None keeps the tiles plain. The state glyph shows in every mode.
+- **Graph**: Sparkline or None. **Min** and **Max** fix the sparklines' scale (values beyond it are
+  counted under the tile).
+- **Baseline**: 1 h, 1 d, 7 d or 28 d runs the same query that long before and shows the change
+  under each value, `▲ 20 %`, `▼ 50 %` or `= 0 %`. Point at a tile (or tab to it) to read its name,
+  value, state, change and the earlier value (`100 /s 1 d ago`), or why there is no change (no
+  earlier value, or an earlier value of 0). If the earlier query fails, the values stay and the
+  panel says `Baseline unavailable: the shifted query failed.`
+
+Click a tile, or press Enter on it, to open it in the Inspector. Tab reaches the grid once; the
+arrow keys, Home and End move between tiles.
+
 ### Event markers
 
 Deploys, configuration changes, feature flag changes and notes show on a board's time charts as
