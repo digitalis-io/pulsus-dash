@@ -10,7 +10,7 @@ import { fkey, row } from '../../test/categoryFixtures';
 import { barFills } from '../../test/barFills';
 import { harness, pointer, seriesData, seriesFrame } from '../../test/engineHarness';
 import { recordingContext } from '../../test/recordingContext';
-import { BASE_ALPHA, fillBar, lighten } from './barFill';
+import { BASE_ALPHA, darken, fillBar, lighten, SHEEN_MIN_ACROSS } from './barFill';
 import { BarMotion, cubicBezier, easingOf, HOVER_DIM } from './barMotion';
 import { Canvas2DEngine } from './Canvas2DEngine';
 
@@ -155,7 +155,12 @@ describe('unit:bar-fill', () => {
     const ctx = recordingContext();
     fillBar(ctx, { x: 10, y: 20, w: 12, h: 50 }, 'top', '#3F6FA8', radius.tag, false);
     expect(ctx.calls('createLinearGradient')[0]?.args).toEqual([0, 20, 0, 70]);
-    expect(ctx.calls('addColorStop').map((o) => o.args)).toEqual([
+    expect(
+      ctx
+        .calls('addColorStop')
+        .map((o) => o.args)
+        .slice(0, 2),
+    ).toEqual([
       [0, '#3F6FA8FF'],
       [
         1,
@@ -164,10 +169,30 @@ describe('unit:bar-fill', () => {
           .toUpperCase()}`,
       ],
     ]);
+    // The sheen across the bar: lit near the leading side, clear, then shaded at the far edge.
+    expect(ctx.calls('createLinearGradient')[1]?.args).toEqual([10, 0, 22, 0]);
+    const sheen = ctx
+      .calls('addColorStop')
+      .map((o) => o.args)
+      .slice(2);
+    expect(sheen.map(([at]) => at)).toEqual([0, 0.22, 0.55, 1]);
+    expect(String(sheen[1]?.[1]).slice(0, 7)).toBe(lighten('#3F6FA8', 0.55));
+    expect(String(sheen[3]?.[1]).slice(0, 7)).toBe(darken('#3F6FA8', 0.45));
     expect(ctx.calls('arc')).toHaveLength(2);
     const edge = ctx.calls('fillRect')[0];
     expect(edge?.args).toEqual([13, 20, 6, 1]);
     expect(edge?.fillStyle.slice(0, 7)).toBe(lighten('#3F6FA8', 0.35));
+  });
+
+  it('a bar narrower than SHEEN_MIN_ACROSS gets no sheen', () => {
+    const ctx = recordingContext();
+    fillBar(ctx, { x: 0, y: 0, w: SHEEN_MIN_ACROSS - 1, h: 40 }, 'top', '#3F6FA8', 0, false);
+    expect(ctx.calls('createLinearGradient')).toHaveLength(1);
+  });
+
+  it('darken mixes toward black', () => {
+    expect(darken('#FFFFFF', 0.5)).toBe('#808080');
+    expect(darken('#000000', 0.5)).toBe('#000000');
   });
 
   it('lighten mixes toward white', () => {
