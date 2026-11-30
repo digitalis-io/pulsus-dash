@@ -16,9 +16,18 @@ export const WIDGET_GALLERY_PAGES = [
   'widget-board-list',
   'widget-board-list-search',
   'widget-board-list-states',
+  // The Clock pages (#199): one zone, four zones, a countdown.
+  'widget-clock-1',
+  'widget-clock-4',
+  'widget-clock-countdown',
 ] as const;
 export type WidgetGalleryPage = (typeof WIDGET_GALLERY_PAGES)[number];
-export type TextGalleryPage = 'widget-text' | 'widget-text-removals';
+export type TextGalleryPage =
+  | 'widget-text'
+  | 'widget-text-removals'
+  | 'widget-clock-1'
+  | 'widget-clock-4'
+  | 'widget-clock-countdown';
 
 export function widgetGalleryPage(raw: string | null): WidgetGalleryPage {
   return (WIDGET_GALLERY_PAGES as readonly string[]).includes(raw ?? '')
@@ -126,8 +135,59 @@ const text = (
   vis: { kind: 'text', options },
 });
 
+const clock = (id: string, title: string, options: Record<string, unknown>): WidgetPanelSpec => ({
+  id,
+  title,
+  grid: { x: 0, y: 0, w: 4, h: 6 },
+  vis: { kind: 'clock', options },
+});
+
 /** The panels of a page, in order. */
 export function widgetGalleryPanels(page: TextGalleryPage): readonly WidgetPanelSpec[] {
+  if (page === 'widget-clock-1') {
+    return [
+      clock('clock-1', 'Local time', {}),
+      clock('clock-1s', 'Tokyo, 12 h, seconds', {
+        zones: [{ tz: 'Asia/Tokyo', label: '' }],
+        hourCycle: 'h12',
+        seconds: true,
+      }),
+    ];
+  }
+  if (page === 'widget-clock-4') {
+    return [
+      clock('clock-4', 'Follow the sun', {
+        zones: [
+          { tz: 'America/New_York', label: '' },
+          { tz: 'Europe/London', label: 'London ops' },
+          { tz: 'Asia/Tokyo', label: '' },
+          { tz: 'Pacific/Auckland', label: '' },
+        ],
+      }),
+      clock('clock-unknown', 'A zone the browser rejects', {
+        zones: [
+          { tz: 'UTC', label: '' },
+          { tz: 'Mars/Base', label: '' },
+        ],
+      }),
+    ];
+  }
+  if (page === 'widget-clock-countdown') {
+    return [
+      clock('clock-countdown', 'Maintenance window', {
+        zones: [
+          { tz: 'Europe/London', label: '' },
+          { tz: 'Asia/Tokyo', label: '' },
+        ],
+        countdown: { to: '2026-11-26T14:49:56Z', label: 'Database upgrade', after: 'countUp' },
+      }),
+      clock('clock-since', 'Since the deploy', {
+        zones: [{ tz: 'Asia/Tokyo', label: '' }],
+        date: false,
+        countdown: { to: '2026-11-26T12:22:56Z', label: 'Deploy 2.41', after: 'countUp' },
+      }),
+    ];
+  }
   if (page === 'widget-text-removals') {
     return [text('text-removals', 'Release notes', { mode: 'markdown', content: REMOVALS })];
   }

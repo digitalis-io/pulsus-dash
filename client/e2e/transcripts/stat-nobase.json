@@ -1,0 +1,21 @@
+{
+  "name": "stat-nobase",
+  "provenance": {
+    "synthetic": "stat delta: one series at 120; its baseline run fails (stat-nobase-base)"
+  },
+  "match": {
+    "method": "POST",
+    "paths": [
+      "/api/v1/query_range"
+    ],
+    "query": "stat_nobase"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Pulsus-Query-Id": "fake-stat-nobase-1"
+    },
+    "body": {"status":"success","data":{"resultType":"matrix","result":[{"metric":{"job":"api"},"values":[[1767225600,"120"],[1767227400,"120"],[1767229200,"120"]]}]}}
+  }
+}
