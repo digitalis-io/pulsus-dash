@@ -95,15 +95,20 @@ press **Enter** to inspect the line. **Escape** steps back one thing at a time: 
 carry under each chip:
 
 - **Explore** opens the panel's query in Explore › Metrics (or Logs for LogQL) with the board's
-  time range. Explore does not apply board filters yet: the line under the chip names them.
+  time range and filters. Explore applies the filters to every selector of the query (see
+  [Label filters](explore-metrics.md#label-filters)), so it can show fewer series than the panel:
+  board panels do not apply the filters yet.
 - **Logs ±1 min** opens Explore › Logs one minute either side of the point, for the series'
   service: its `service_name` label, or its `job` label's part after the last `/`; a log line uses
   its stream labels. Board filters are added to the selector (`instance` is not carried, and is
   named). When a filter contradicts the series (`job=shop/web` on a `checkout` series), both stay and
   the line warns that no logs can match. Without any label to go on, the chip is disabled and says
   why.
-- **Traces**, **Profiles**, **Entity** and **Label filter** are listed but not available yet; their
-  reasons are written under the chips.
+- **Label filter** has one chip per label of what you clicked (`job=shop/checkout`): it opens the
+  panel's query in Explore with that label added to the board's filters (replacing a filter on
+  the same label). Without any label to add, the chip is disabled.
+- **Traces**, **Profiles** and **Entity** are listed but not available yet; their reasons are
+  written under the chips.
 
 A plain click or Shift-click on a chip opens the page in place (Back returns to the board); ⌘-click,
 Ctrl-click or a middle click opens it in a new tab.

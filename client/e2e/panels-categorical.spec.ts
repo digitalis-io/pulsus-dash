@@ -134,8 +134,54 @@ async function probes(p: Locator, values: Readonly<Record<string, number>>): Pro
   return out;
 }
 
+/**
+ * The bar fill's alpha at a bar's base: `BASE_ALPHA` of `src/engine/canvas2d/barFill.ts`, which
+ * the spec cannot import (its palette import reaches the CSS modules).
+ */
+const BASE_ALPHA = 0.7;
+
 const near = (a: RGB, b: RGB, tol = 2): boolean =>
   a.every((v, i) => Math.abs(v - (b[i] ?? 0)) <= tol);
+
+/**
+ * Every bar's probe once the bars have landed. A bar grows in from the baseline on its first paint
+ * and on new data (#318), also when the table view hands the panel back to the chart, so a probe
+ * taken at `data-frame-ready` can read a bar mid-grow: two reads 150 ms apart must agree.
+ */
+async function landed(p: Locator, values: Readonly<Record<string, number>>): Promise<RGB[]> {
+  let last = '';
+  let out: RGB[] = [];
+  await expect
+    .poll(
+      async () => {
+        out = await probes(p, values);
+        const key = JSON.stringify(out);
+        const same = key === last;
+        last = key;
+        return same;
+      },
+      { intervals: [150] },
+    )
+    .toBe(true);
+  return out;
+}
+
+/**
+ * `c` is `colour` as the bar fill shades it (#318): a gradient from the full colour at the value
+ * end to `BASE_ALPHA` at the base, over the plot background `bg`. True when `c` is `colour` at
+ * some alpha in [BASE_ALPHA, 1] over `bg`, within `tol` per channel; the alpha at a probe depends
+ * on where along the bar its device pixel falls.
+ */
+function shadeOf(c: RGB, colour: RGB, bg: RGB, tol = 2): boolean {
+  const d = colour.map((v, i) => v - (bg[i] ?? 0));
+  const e = c.map((v, i) => v - (bg[i] ?? 0));
+  const dd = d.reduce((sum, v) => sum + v * v, 0);
+  if (dd === 0) return near(c, bg, tol);
+  const alpha = d.reduce((sum, v, i) => sum + v * (e[i] ?? 0), 0) / dd;
+  if (alpha < BASE_ALPHA - 0.02 || alpha > 1.02) return false;
+  const mixed = bg.map((v, i) => v + alpha * (d[i] ?? 0));
+  return near(c, [mixed[0] ?? 0, mixed[1] ?? 0, mixed[2] ?? 0], tol);
+}
 
 /** A CSS colour token's RGB (`#rrggbb`). */
 async function token(page: Page, name: string): Promise<RGB> {
@@ -298,13 +344,13 @@ test.describe('panels-categorical (fake)', () => {
     const s = new URL(href, 'http://x').searchParams;
     expect(s.get('q')).toBe('bars_by_version');
     expect(s.get('vis')).toBe('barchart');
-    await expect(aside.locator('[data-pivot="labelFilter"]')).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    );
-    await expect(aside.locator('[data-section="pivots"]')).toContainText(
-      'Filtering Explore by a label arrives with label filters',
-    );
+    // T22 §4.3: the label pair is T25's Label filter chip, Explore with f=version=2.31 (#193).
+    const chip = aside.locator('a[data-pivot="labelFilter"]');
+    await expect(chip).toHaveCount(1);
+    await expect(chip).toContainText('version=2.31');
+    const f = new URL((await chip.getAttribute('href')) ?? '', 'http://x').searchParams;
+    expect(f.getAll('f')).toEqual(['version=2.31']);
+    expect(f.get('q')).toBe('bars_by_version');
   });
 
   // The ghost probe needs a whole device pixel of a 1 CSS px stroke at a fractional x: 2× scale.
@@ -340,7 +386,7 @@ test.describe('panels-categorical (fake)', () => {
       }
       await page.keyboard.press('Shift+T');
       await expect(frameIn(p2)).toHaveAttribute('data-frame-ready', 'true');
-      const load2 = await probes(p2, VALUES);
+      const load2 = await landed(p2, VALUES);
 
       await tabTo(page, listIn(p1));
       await expect.poll(() => activeOption(p1)).toBe('2.31: 120');
@@ -436,13 +482,14 @@ test.describe('panels-categorical (fake)', () => {
     }
     await page.keyboard.press('Shift+T');
     await expect(frameIn(p2)).toHaveAttribute('data-frame-ready', 'true');
-    const load = await probes(p2, VALUES);
+    const load = await landed(p2, VALUES);
+    const bg = await token(page, 'surface-1');
     for (const [i, name] of BY_VALUE.entries()) {
       const want = await token(
         page,
         `series-${String(1 + seriesColourIndex({ key: keys[name] ?? '', labels: { version: name } }))}`,
       );
-      expect(near(load[i] ?? [0, 0, 0], want), name).toBe(true);
+      expect(shadeOf(load[i] ?? [0, 0, 0], want, bg), name).toBe(true);
     }
     // A pointer brush over P1's bars 0–1.
     const g = await geometry(p1);
@@ -492,7 +539,7 @@ test.describe('panels-categorical (fake)', () => {
     const bKey = await keyOf(B);
     await page.keyboard.press('Shift+T');
     await expect(frameIn(p1)).toHaveAttribute('data-frame-ready', 'true');
-    const load = await probes(p1, values);
+    const load = await landed(p1, values);
 
     await clickBar(page, p1, 1, 50);
     await expect(frameIn(p1)).toHaveAttribute('data-selection-keys', aKey);

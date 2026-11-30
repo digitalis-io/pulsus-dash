@@ -345,6 +345,7 @@ pub mod motion {
     pub const POP_CLOSE: f32 = 120.0;
     pub const POP_OPEN: f32 = 180.0;
     pub const QUICK: f32 = 100.0;
+    pub const RANGE_FOLLOW: f32 = 350.0;
     pub const RANGE_MORPH: f32 = 450.0;
     pub const RANGE_REVEAL: f32 = 350.0;
     pub const SIDEBAR: f32 = 240.0;

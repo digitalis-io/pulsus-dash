@@ -15,6 +15,12 @@ import {
 } from '../i18n/format';
 import { t } from '../i18n/t';
 import { LEVEL_NAME } from '../logs/levels';
+import {
+  checkFilterKey,
+  checkParamValue,
+  MAX_FILTERS,
+  type BoardFilter,
+} from '../state/boardParams';
 import { contextSearchString } from '../state/contextSearch';
 import { DEFAULT_LOGS, writeLogsParams } from '../state/logsParams';
 import { printTimeExpr } from '../state/timeExpr';
@@ -240,12 +246,62 @@ function disabled(id: Pivot['id'], label: string, reason: string): Pivot {
   return { id, label, href: null, reason, notCarried: [], context: [] };
 }
 
-function pivots(req: InspectRequest, env: InspectorEnv): Pivot[] {
+/** A pair a Label filter chip can add: a valid `f=` key and value, not the metric name. */
+function filterable([key, value]: readonly [string, string]): boolean {
+  return key !== '__name__' && checkFilterKey(key) === null && checkParamValue(value) === null;
+}
+
+/** `filters` with `pair` set: a filter with its key is replaced in place, else it is appended. */
+function withPair(filters: readonly BoardFilter[], pair: BoardFilter): BoardFilter[] {
+  const i = filters.findIndex((f) => f.key === pair.key);
+  return i === -1 ? [...filters, pair] : filters.map((f, j) => (j === i ? pair : f));
+}
+
+/**
+ * The Label filter chips (T25 §4.3, T22 §4.3, #193): one per label pair of the target, in the
+ * Labels section's order, each Explore on the origin's query with `f=<k>=<v>` added (replacing a
+ * filter with that key; a pair already applied opens Explore as the Context has it, as after a bar
+ * click). The metric name, a pair `f=` cannot hold and a new key past `MAX_FILTERS` get no chip;
+ * with none, or no query, one disabled chip says why.
+ */
+function labelFilterPivots(
+  req: InspectRequest,
+  env: InspectorEnv,
+  labels: readonly (readonly [string, string])[],
+): Pivot[] {
   const { origin, target } = req;
   const { tenant, ctx } = env;
-  const keys = [...new Set(ctx.filters.map((f) => f.key))];
+  const label = t('inspector.pivot.labelFilter');
+  const q = origin.query;
+  if (q === null) return [disabled('labelFilter', label, t('inspector.reason.explore'))];
   const out: Pivot[] = [];
-  // Explore applies to a board only; it carries no `f=` until I3 (T25-010).
+  for (const pair of labels) {
+    const [key, value] = pair;
+    if (!filterable(pair)) continue;
+    const filters = withPair(ctx.filters, { key, value });
+    if (filters.length > MAX_FILTERS) continue;
+    out.push({
+      id: 'labelFilter',
+      label: `${key}=${value}`,
+      href: exploreHrefFor(tenant, q.lang, visOf(target), ctx.search, q.text, filters),
+      reason: null,
+      notCarried: [],
+      context: [carried(false)],
+      filter: { key, value },
+    });
+  }
+  return out.length > 0 ? out : [disabled('labelFilter', label, t('inspector.reason.labelFilter'))];
+}
+
+function pivots(
+  req: InspectRequest,
+  env: InspectorEnv,
+  labels: readonly (readonly [string, string])[],
+): Pivot[] {
+  const { origin, target } = req;
+  const { tenant, ctx } = env;
+  const out: Pivot[] = [];
+  // Explore applies to a board only, and carries the board's filters, which it applies (T25-010).
   if (origin.surface === 'board') {
     const label = t('inspector.pivot.explore');
     const q = origin.query;
@@ -255,13 +311,10 @@ function pivots(req: InspectRequest, env: InspectorEnv): Pivot[] {
         : {
             id: 'explore',
             label,
-            href: exploreHrefFor(tenant, q.lang, visOf(target), ctx.search, q.text),
+            href: exploreHrefFor(tenant, q.lang, visOf(target), ctx.search, q.text, ctx.filters),
             reason: null,
-            notCarried: keys,
-            context:
-              keys.length === 0
-                ? [carried(false)]
-                : [carried(true), t('inspector.context.explore', { keys: keys.join(', ') })],
+            notCarried: [],
+            context: [carried(false)],
           },
     );
   }
@@ -300,9 +353,7 @@ function pivots(req: InspectRequest, env: InspectorEnv): Pivot[] {
   out.push(disabled('traces', t('inspector.pivot.traces'), t('inspector.reason.traces')));
   out.push(disabled('profiles', t('inspector.pivot.profiles'), t('inspector.reason.profiles')));
   out.push(disabled('entity', t('inspector.pivot.entity'), t('inspector.reason.entity')));
-  out.push(
-    disabled('labelFilter', t('inspector.pivot.labelFilter'), t('inspector.reason.labelFilter')),
-  );
+  out.push(...labelFilterPivots(req, env, labels));
   return out;
 }
 
@@ -342,18 +393,20 @@ export function inspectorModel(req: InspectRequest, env: InspectorEnv, depth = 0
   if (target.type === 'geo') {
     // T24 §4.13: a marker gets the T25 `mark` pivots over the origin window; the others none.
     const g = target.target;
+    const gm = geoModel(g, req.origin.unit ?? NONE, req.origin.panelId, depth);
     return {
-      ...geoModel(g, req.origin.unit ?? NONE, req.origin.panelId, depth),
-      pivots: g.kind === 'marker' ? pivots(req, env) : [],
+      ...gm,
+      pivots: g.kind === 'marker' ? pivots(req, env, gm.labels) : [],
       query,
       actions: actions(env),
     };
   }
+  const b = body(req, env.timeZone);
   return {
     heading: req.origin.title,
-    ...body(req, env.timeZone),
+    ...b,
     members: null,
-    pivots: pivots(req, env),
+    pivots: pivots(req, env, b.labels),
     query,
     actions: actions(env),
   };

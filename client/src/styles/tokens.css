@@ -229,6 +229,7 @@
   --motion-pop-close: 120ms;
   --motion-pop-open: 180ms;
   --motion-quick: 100ms;
+  --motion-range-follow: 350ms;
   --motion-range-morph: 450ms;
   --motion-range-reveal: 350ms;
   --motion-sidebar: 240ms;
@@ -315,6 +316,7 @@
     --motion-pop-close: 0ms;
     --motion-pop-open: 0ms;
     --motion-quick: 0ms;
+    --motion-range-follow: 0ms;
     --motion-range-morph: 0ms;
     --motion-range-reveal: 0ms;
     --motion-sidebar: 0ms;

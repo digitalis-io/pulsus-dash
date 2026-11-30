@@ -174,7 +174,9 @@ describe('component lifecycle', () => {
     const f = lastFrame(engine);
     expect(f.last('setSpec')).toEqual([LINE]);
     expect(f.last('setData')).toEqual([DATA]);
-    expect(f.last('setTimeWindow')).toEqual([{ fromMs: FROM, toMs: TO }, 'morph']);
+    // The first window is sent once, as a cut.
+    expect(f.calls.filter((c) => c.method === 'setTimeWindow')).toHaveLength(1);
+    expect(f.last('setTimeWindow')).toEqual([{ fromMs: FROM, toMs: TO }]);
     expect(f.last('setTheme')).toEqual(['dark']);
     act(() => {
       resizeAll(640, 240);

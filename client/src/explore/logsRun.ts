@@ -2,6 +2,7 @@
  * The pure parts of an Explore › Logs run (plan #66 Part C §3.8, §4.2, §4.3): the pager input,
  * the layout and what it keeps, the volume and metric frame plans, and the status line.
  */
+import type { LabelFilter } from '../api/types';
 import type { LogsResult, VolumeResult } from '../data/decode';
 import type { FrameData } from '../data/frames';
 import type { Diagnostic } from '../editor/lang/types';
@@ -35,6 +36,8 @@ export function pagerInput(a: {
   readonly window: { readonly fromMs: number; readonly toMs: number };
   readonly step: StepWidth | null;
   readonly dir: 'backward' | 'forward';
+  /** The label filters (#193); absent = none. */
+  readonly filters?: readonly LabelFilter[];
 }): LogPagerInput | null {
   const { q, step } = a;
   if (q.trim() === '' || overQueryLimit(q) || step === null) return null;
@@ -45,15 +48,21 @@ export function pagerInput(a: {
     toMs: a.window.toMs,
     widthPx: step.widthPx,
     direction: a.dir,
+    ...(a.filters === undefined || a.filters.length === 0 ? {} : { filters: a.filters }),
   };
 }
 
 export type LogsLayout = 'streams' | 'series';
 type SeriesResult = Extract<LogsResult, { kind: 'series' }>;
 
-/** The last first-page answer of this tenant: what the layout and the Result card keep (D-RUN). */
+/**
+ * The last first-page answer of this tenant and filter set: what the layout and the Result card
+ * keep (D-RUN). The series is never kept under another filter set (#193).
+ */
 export interface LastLogsResult {
   readonly tenant: string;
+  /** The filters' JSON the answer ran with; `[]` with none. */
+  readonly filters?: string;
   readonly layout: LogsLayout;
   /** The series of the last `series` answer; null after a `streams` answer. */
   readonly series: SeriesResult | null;
@@ -61,25 +70,29 @@ export interface LastLogsResult {
 
 /**
  * phase `streams` → `{tenant, 'streams', null}`; phase `series` → `{tenant, 'series', state.series}`;
- * null state, `pending`, `failed` → `prev` when `prev.tenant === tenant`, else null. Returns `prev`
- * itself when the result would be equal (same tenant, layout and series object).
+ * null state, `pending`, `failed` → `prev` when `prev.tenant === tenant` and its filters are
+ * `filters`; the same tenant under other filters keeps the layout without the series; else null.
+ * Returns `prev` itself when the result would be equal (same tenant, filters, layout and series).
  */
 export function nextLast(
   prev: LastLogsResult | null,
   tenant: string,
   s: LogPagerState | null,
+  filters = '[]',
 ): LastLogsResult | null {
+  const same = prev?.tenant === tenant && (prev.filters ?? '[]') === filters;
+  const of = (layout: LogsLayout, series: SeriesResult | null): LastLogsResult =>
+    filters === '[]' ? { tenant, layout, series } : { tenant, filters, layout, series };
   if (s?.phase === 'streams') {
-    return prev?.tenant === tenant && prev.layout === 'streams' && prev.series === null
-      ? prev
-      : { tenant, layout: 'streams', series: null };
+    return same && prev.layout === 'streams' && prev.series === null ? prev : of('streams', null);
   }
   if (s?.phase === 'series' && s.series !== null) {
-    return prev?.tenant === tenant && prev.layout === 'series' && prev.series === s.series
+    return same && prev.layout === 'series' && prev.series === s.series
       ? prev
-      : { tenant, layout: 'series', series: s.series };
+      : of('series', s.series);
   }
-  return prev?.tenant === tenant ? prev : null;
+  if (same) return prev;
+  return prev?.tenant === tenant ? of(prev.layout, null) : null;
 }
 
 /** `streams` / `series` phases decide; `pending`, `failed` and no pager keep `last` (default `streams`). */

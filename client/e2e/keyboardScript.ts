@@ -87,7 +87,11 @@ export function script(page: Page, h: KeyboardHarness) {
   }
 
   /** Focuses `target` and presses `key` on it. */
-  async function on(target: Target, key = 'Enter', o: { back?: boolean } = {}): Promise<void> {
+  async function on(
+    target: Target,
+    key = 'Enter',
+    o: { back?: boolean; max?: number } = {},
+  ): Promise<void> {
     await focus(target, o);
     await press(key);
   }
@@ -138,8 +142,8 @@ export function script(page: Page, h: KeyboardHarness) {
   }
 
   /** Opens a menu from its button and chooses the item `steps` below the first. */
-  async function menuItem(button: Target, steps: number): Promise<void> {
-    await on(button);
+  async function menuItem(button: Target, steps: number, o: { max?: number } = {}): Promise<void> {
+    await on(button, 'Enter', o);
     await expect(page.getByRole('menu')).toBeVisible();
     await press('Home');
     for (let k = 0; k < steps; k++) await press('ArrowDown');

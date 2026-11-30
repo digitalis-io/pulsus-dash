@@ -10,6 +10,7 @@ import {
   STUB_BOARDS_KEY,
   STUB_FAIL_QUERY_KEY,
   STUB_QUERY_DELAY_KEY,
+  STUB_VALUE_SCALE_KEY,
   StubApi,
   type StubBoard,
 } from './StubApi';
@@ -881,6 +882,35 @@ describe('stub query hooks and buckets (plan #64 §3.10)', () => {
     expect(localStorage.getItem(STUB_FAIL_QUERY_KEY)).toBe('0');
     localStorage.setItem(STUB_FAIL_QUERY_KEY, '1');
     expect(await kindOf(api.queryInstant('demo', { query: 'up', atMs: W.toMs }))).toBe('network');
+  });
+
+  it('stub query hooks and buckets: value scale', async () => {
+    expect(STUB_VALUE_SCALE_KEY).toBe('pulsus-dash.stub.valueScale');
+    const api = new StubApi();
+    const base = await api.queryRange('demo', req);
+    const scalar = (await api.queryInstant('demo', {
+      query: 'scalar(vector(1))',
+      atMs: W.toMs,
+    })) as {
+      scalar: { value: number };
+    };
+    localStorage.setItem(STUB_VALUE_SCALE_KEY, '2.5');
+    try {
+      // Every value the stub makes up, scaled; read on every call, never consumed.
+      const r = await api.queryRange('demo', req);
+      expect(r.series[0]?.values[3]).toBeCloseTo((base.series[0]?.values[3] ?? NaN) * 2.5, 9);
+      const s = (await api.queryInstant('demo', { query: 'scalar(vector(1))', atMs: W.toMs })) as {
+        scalar: { value: number };
+      };
+      expect(s.scalar.value).toBeCloseTo(scalar.scalar.value * 2.5, 9);
+      expect(localStorage.getItem(STUB_VALUE_SCALE_KEY)).toBe('2.5');
+      // Anything but a positive finite number scales nothing.
+      localStorage.setItem(STUB_VALUE_SCALE_KEY, 'x');
+      const plain = await api.queryRange('demo', req);
+      expect(plain.series[0]?.values[3]).toBe(base.series[0]?.values[3]);
+    } finally {
+      localStorage.removeItem(STUB_VALUE_SCALE_KEY);
+    }
   });
 
   it('stub query hooks and buckets: buckets, scalar and truncation', async () => {

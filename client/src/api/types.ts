@@ -34,6 +34,15 @@ export interface DataSourceStatus {
  */
 export type VarValue = string | { readonly values: readonly string[] } | { readonly all: string };
 
+/**
+ * A label filter (OpenAPI LabelFilter, #193): the board's `f=<key>=<value>`, which the server adds
+ * to every selector as an equality matcher. Sent as `{name, value}`; omitted when there is none.
+ */
+export interface LabelFilter {
+  readonly key: string;
+  readonly value: string;
+}
+
 /** A range query: the raw text and the inputs the server plans it with (ADR-0021). */
 export interface RangeRequest {
   query: string;
@@ -42,6 +51,8 @@ export interface RangeRequest {
   widthPx: number;
   timeoutMs?: number;
   vars?: Readonly<Record<string, VarValue>>;
+  /** The label filters (#193); omitted or [] = none. */
+  filters?: readonly LabelFilter[];
   /** The rate chip; omitted = on. */
   rate?: boolean;
   /** A PromQL ladder step the server validates and plans with (#304 §A.1); omitted = from the width. */
@@ -64,6 +75,8 @@ export interface LogsRequest {
   timeoutMs?: number;
   /** Variable values; the server substitutes them (plan #116). */
   vars?: Readonly<Record<string, VarValue>>;
+  /** The label filters (#193); omitted or [] = none. */
+  filters?: readonly LabelFilter[];
 }
 
 /** A log volume request. */
@@ -74,6 +87,8 @@ export interface VolumeRequest {
   widthPx: number;
   timeoutMs?: number;
   vars?: Readonly<Record<string, VarValue>>;
+  /** The label filters (#193); omitted or [] = none. */
+  filters?: readonly LabelFilter[];
 }
 
 export interface InstantRequest {
@@ -81,6 +96,8 @@ export interface InstantRequest {
   atMs: number;
   timeoutMs?: number;
   vars?: Readonly<Record<string, VarValue>>;
+  /** The label filters (#193); omitted or [] = none. */
+  filters?: readonly LabelFilter[];
   /** The step of `$__interval`, `$__rate_interval` and the rate rewrite; omitted = none. */
   stepMs?: number;
 }

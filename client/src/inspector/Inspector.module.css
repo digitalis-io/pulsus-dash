@@ -137,6 +137,12 @@
     forced-color-adjust: none;
     background-color: ButtonText;
   }
+
+  /* A Label filter chip's text is a span too (#193): it keeps the system colours. */
+  .chip > .pair {
+    forced-color-adjust: auto;
+    background-color: transparent;
+  }
 }
 
 .chrome {
@@ -571,6 +577,24 @@
 }
 
 .out {
+  color: var(--text-muted);
+}
+
+/* The Label filter group (#193): its name over the pair chips, each pair `key=` muted. */
+.groupLabel {
+  margin: 0 0 var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.pair {
+  min-width: 0;
+  max-width: calc(var(--space-12) * 4);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pairKey {
   color: var(--text-muted);
 }
 

@@ -78,6 +78,7 @@ import { Popover } from '../../kit/Popover';
 import { LogStream } from '../../logs/LogStream';
 import { StateGlyph } from '../../kit/StateGlyph';
 import type { BoardFilter } from '../../state/boardParams';
+import { useFollowing } from '../../state/followWindow';
 import { useTimeContext } from '../../state/useTimeContext';
 import { StateEncoding, type State } from '../../theme/stateEncoding';
 import { barAction, type BarAction, type BarContext } from '../../vis/barAction';
@@ -323,6 +324,7 @@ const PanelChart = memo(function PanelChart({
       sizeMemo={memo}
       events={markers}
       {...(view.stale === undefined ? {} : { stale: view.stale })}
+      fetching={view.fetching === true}
       onHover={onHover}
       legendFormat={view.legendFormat}
       {...(onInspect === undefined ? {} : { onInspect })}
@@ -798,7 +800,9 @@ const DataPanelFrame = forwardRef<
   const title = panelTitle(panel);
   const view = useMemo(() => panelView(run, panel.vis, title), [run, panel.vis, title]);
   const geo = useMemo(() => panelGeo(panel, run), [panel, run]);
-  const shimmer = useDelayedFlag(run.fetching, SHIMMER_MS);
+  // A refresh over a shown outcome stays quiet: the chart follows it (no shimmer).
+  const quiet = useFollowing() && run.outcome !== null;
+  const shimmer = useDelayedFlag(run.fetching && !quiet, SHIMMER_MS);
   const notices = noticesOf(run, view);
   // The body's size, across message states and remounts of its chart (#90); full screen holds its own.
   const frameSize = useRef<FrameSize | null>(null);
@@ -807,8 +811,10 @@ const DataPanelFrame = forwardRef<
   const health = panelHealth(view);
   useReportHealth(panel.id, health === 'failing');
   const g = panel.grid;
-  // The first data ref's text (#204): never an expression listed before it.
-  const explore = exploreHref(tenant, panel, search, primary.expanded);
+  // The first data ref's text (#204): never an expression listed before it. The board's label
+  // filters ride along: Explore applies them (#193).
+  const boardFilters = useContext(BoardFiltersContext)?.filters ?? NO_FILTERS;
+  const explore = exploreHref(tenant, panel, search, primary.expanded, boardFilters);
   // The Inspector's origin (T25 §5), memoised on its fields so the chart's props stay stable.
   const lang = primaryQuery(panel).lang;
   const expanded = primary.expanded;
