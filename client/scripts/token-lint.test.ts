@@ -68,6 +68,15 @@ describe('token-lint state tokens (T05-002)', () => {
   });
 });
 
+describe('token-lint motion source (VL-016 as amended, T08-011)', () => {
+  it('reports a reduced-motion media query or query string outside theme/motion', () => {
+    expect(only('src/shell/Motion.module.css')).toEqual(
+      at('motion-source', 'src/shell/Motion.module.css', [1, 6]),
+    );
+    expect(only('src/pages/motion.ts')).toEqual(at('motion-source', 'src/pages/motion.ts', [1, 2]));
+  });
+});
+
 describe('token-lint allowed', () => {
   it('reports nothing for the allowed forms', async () => {
     expect(await findings(`${fixtures}good`)).toEqual([]);

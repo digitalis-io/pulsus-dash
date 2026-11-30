@@ -1,0 +1,3 @@
+:global(:where(:root[data-motion='reduced'])) .x {
+  animation: none;
+}
