@@ -131,6 +131,8 @@ export type PanelView =
       readonly fetching?: true;
       /** #69 Part 1 §4.5: the panel query at another window (the 3D comparison layers). */
       readonly compare?: RunAt;
+      /** `run.runScope`: the comparison layers' query scope. */
+      readonly compareScope?: string;
     }
   | {
       /** A saved bar chart (plan #173 Part 3b §4.1): `data-panel-state` `frame`. */
@@ -506,7 +508,14 @@ export function categoryView(
 export function panelView(run: PanelRun, panelVis: DataPanelSpec['vis'], title: string): PanelView {
   const v = viewOf(run, panelVis, title);
   if (v.kind !== 'frame') return v;
-  const withRun = run.runAt === undefined ? v : { ...v, compare: run.runAt };
+  const withRun =
+    run.runAt === undefined
+      ? v
+      : {
+          ...v,
+          compare: run.runAt,
+          ...(run.runScope === undefined ? {} : { compareScope: run.runScope }),
+        };
   return run.fetching ? { ...withRun, fetching: true } : withRun;
 }
 

@@ -60,6 +60,8 @@ export interface ExploreRun {
   rerun(): void;
   /** #69 Part 1 §4.5: the range query at another window (the 3D comparison layers). */
   readonly runAt?: RunAt;
+  /** The identity and scope `runAt` answers for (the run key, the epoch, the store scope). */
+  readonly runScope?: string;
 }
 
 export interface RunInputs {
@@ -362,6 +364,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
     [stepMs, store, api, tenant, q, rate, filters, a.widthPx],
   );
   const runAt: RunAt | undefined = kind !== 'range' || stepMs === null ? undefined : runShifted;
+  const runScope = useMemo(() => JSON.stringify([...key, epoch, scope]), [key, epoch, scope]);
 
   return useMemo(
     () => ({
@@ -371,8 +374,8 @@ export function useExploreRun(a: RunInput): ExploreRun {
       error,
       fetching: query.isFetching,
       rerun,
-      ...(runAt === undefined ? {} : { runAt }),
+      ...(runAt === undefined ? {} : { runAt, runScope }),
     }),
-    [kind, refusal, shown, error, query.isFetching, rerun, runAt],
+    [kind, refusal, shown, error, query.isFetching, rerun, runAt, runScope],
   );
 }

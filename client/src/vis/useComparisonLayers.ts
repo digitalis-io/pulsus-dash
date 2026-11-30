@@ -3,7 +3,8 @@
  * frame with exactly one shown series is in 3D (or morphing), the panel query also runs at −1d and
  * −7d (`boards/baseline.ts` `shiftWindow`), each run keyed by the panel key and its offset; the
  * samples come back shifted forward by the offset, so they draw over the same window, on lanes 1
- * and 2 behind the series. Leaving 3D, a second series or a new key cancels the runs. A refresh
+ * and 2 behind the series. Leaving 3D, a second series, a new key or a new query scope (tenant,
+ * query, variables, filters, refresh epoch) cancels the runs and clears their layers. A refresh
  * (a new window) runs them again. The runs use the panel's own query function, so they go under
  * the panel's tenant and scopes (T27 §8).
  */
@@ -21,6 +22,12 @@ export interface ComparisonInput {
   readonly window: TimeWindow;
   /** The panel key: a change starts the runs again. */
   readonly key: string;
+  /**
+   * The query's whole identity and scope (tenant, expanded query, variables, filters, step and the
+   * refresh epoch, as the run's own query key has them): a change aborts the runs, clears the
+   * layers shown and runs again.
+   */
+  readonly scope?: string;
 }
 
 const OFFSETS = ['1d', '7d'] as const;
@@ -55,7 +62,7 @@ export class ComparisonRunner {
       this.stop();
       return;
     }
-    const key = `${i.key}|${String(i.window.fromMs)}|${String(i.window.toMs)}`;
+    const key = JSON.stringify([i.key, i.scope ?? null, i.window.fromMs, i.window.toMs]);
     if (key === this.runKey) return;
     this.stop();
     this.runKey = key;
@@ -120,7 +127,7 @@ export function useComparisonLayers(
   useEffect(() => {
     if (run !== null) runner.setRun(run);
   }, [run, runner]);
-  const { active, seriesCount, key } = i;
+  const { active, seriesCount, key, scope } = i;
   const { fromMs, toMs } = i.window;
   useEffect(() => {
     runner.update({
@@ -128,8 +135,9 @@ export function useComparisonLayers(
       seriesCount,
       window: { fromMs, toMs },
       key,
+      ...(scope === undefined ? {} : { scope }),
     });
-  }, [runner, active, seriesCount, fromMs, toMs, key, run]);
+  }, [runner, active, seriesCount, fromMs, toMs, key, scope, run]);
   useEffect(
     () => () => {
       runner.dispose();

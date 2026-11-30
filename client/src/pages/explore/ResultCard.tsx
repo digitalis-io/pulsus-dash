@@ -144,6 +144,7 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
     seriesCount: planData?.kind === 'series' ? planData.series.length : 0,
     window: win,
     key: q,
+    ...(p.run.runScope === undefined ? {} : { scope: p.run.runScope }),
   });
   const compared = useMemo<FrameData | null>(
     () =>

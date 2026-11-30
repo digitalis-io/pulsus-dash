@@ -310,6 +310,7 @@ const PanelChart = memo(function PanelChart({
     seriesCount: frame.data.kind === 'series' ? frame.data.series.length : 0,
     window: win,
     key: selectPanelId ?? title,
+    ...(view.compareScope === undefined ? {} : { scope: view.compareScope }),
   });
   const data = useMemo<FrameData>(
     () =>

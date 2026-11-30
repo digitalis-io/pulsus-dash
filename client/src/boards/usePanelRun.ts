@@ -120,6 +120,12 @@ export interface PanelRun {
    * scopes (the 3D comparison layers); absent for a panel that runs no range query.
    */
   readonly runAt?: RunAt;
+  /**
+   * The identity and scope `runAt` answers for (the run key: tenant, panel, expanded query,
+   * variables, step and window; the refresh epoch and the store scope): the comparison layers'
+   * scope.
+   */
+  readonly runScope?: string;
 }
 
 /** An expression of a multi-query panel that cannot run (#204, `expandExpression`). */
@@ -466,6 +472,10 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   );
   const runAt: RunAt | undefined =
     kind !== 'range' || stepMs === null || runKey === null ? undefined : runShifted;
+  const runScope = useMemo(
+    () => (runKey === null ? undefined : JSON.stringify([...runKey, refreshEpoch, sr.scope])),
+    [runKey, refreshEpoch, sr.scope],
+  );
 
   const storeState: PanelRun['store'] = sr.view === null ? 'off' : sr.backed ? 'held' : 'bypass';
   const rank = outcome?.rank ?? null;
@@ -491,6 +501,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       rank,
       stale,
       ...(runAt === undefined ? {} : { runAt }),
+      ...(runAt === undefined || runScope === undefined ? {} : { runScope }),
     }),
     [
       text,
@@ -509,6 +520,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       rank,
       stale,
       runAt,
+      runScope,
     ],
   );
 }
