@@ -21,6 +21,7 @@ import { TextField } from '../../kit/TextField';
 import { motion } from '../../styles/tokens';
 import { cellNote, type CellOption, type CellType } from '../../vis/table/cells';
 import styles from './Board.module.css';
+import { reducedMotion } from '../../theme/motion';
 
 type ColumnOption = NonNullable<VisOptions['columns']>[number];
 
@@ -205,7 +206,7 @@ function useReorderMotion(order: string): RefObject<HTMLUListElement | null> {
   useLayoutEffect(() => {
     const el = list.current;
     if (el === null) return;
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const reduce = reducedMotion();
     const now = new Map<string, number>();
     for (const row of el.querySelectorAll<HTMLElement>('[data-table-column]')) {
       const id = row.dataset['tableColumn'] ?? '';

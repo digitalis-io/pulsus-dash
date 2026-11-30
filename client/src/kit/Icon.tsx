@@ -21,6 +21,8 @@ export type IconName =
   | 'sun'
   | 'moon'
   | 'monitor'
+  | 'play'
+  | 'pause'
   | 'info'
   | 'log-out'
   | 'link'
@@ -60,6 +62,8 @@ const CLASS: Readonly<Record<IconName, string | undefined>> = {
   sun: styles['sun'],
   moon: styles['moon'],
   monitor: styles['monitor'],
+  play: styles['play'],
+  pause: styles['pause'],
   info: styles['info'],
   'log-out': styles['logOut'],
   link: styles['link'],

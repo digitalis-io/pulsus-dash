@@ -47,8 +47,6 @@
   opacity: 0.45;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .button {
-    transition: none;
-  }
+:global(:where(:root[data-motion='reduced'])) .button {
+  transition: none;
 }

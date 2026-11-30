@@ -10,10 +10,8 @@
   min-height: 0;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .column[data-fade] {
-    animation: minimap-in var(--motion-fast) var(--motion-easing-out);
-  }
+:global(:where(:root[data-motion='full'])) .column[data-fade] {
+  animation: minimap-in var(--motion-fast) var(--motion-easing-out);
 }
 
 @keyframes minimap-in {
@@ -61,10 +59,8 @@
   pointer-events: none;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .box[data-glide] {
-    transition: transform var(--motion-fast) var(--motion-easing-out);
-  }
+:global(:where(:root[data-motion='full'])) .box[data-glide] {
+  transition: transform var(--motion-fast) var(--motion-easing-out);
 }
 
 /* Bars are drawn in this element's colour: `level-error` in the current theme. */
