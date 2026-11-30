@@ -23,6 +23,8 @@ type Cb = (ev: never) => void;
 /** An engine frame that "draws" each camera: its summary, then `drawn`, as the worker reports. */
 class Inner implements EngineFrame {
   readonly cameras: CameraState[] = [];
+  /** The worker reports a summary only when it changed. */
+  private last = '';
   private readonly cbs = new Map<string, Set<Cb>>();
   setSpec(): void {}
   setData(): void {}
@@ -47,7 +49,7 @@ class Inner implements EngineFrame {
       s = new Set();
       this.cbs.set(e, s);
     }
-    s.add(cb as Cb);
+    s.add(cb);
     return () => undefined;
   }
   /** The worker presented the last camera. */
@@ -73,7 +75,11 @@ class Inner implements EngineFrame {
       thresholdLabels: [],
       eventLabels: [],
     };
-    for (const cb of this.cbs.get('a11y') ?? []) (cb as (s: FrameSummary) => void)(summary);
+    const key = JSON.stringify(summary);
+    if (key !== this.last) {
+      this.last = key;
+      for (const cb of this.cbs.get('a11y') ?? []) (cb as (s: FrameSummary) => void)(summary);
+    }
     const d: DrawnEvent = { cssWidth: 1000, cssHeight: 240, dpr: 1 };
     for (const cb of this.cbs.get('drawn') ?? []) (cb as (x: DrawnEvent) => void)(d);
   }

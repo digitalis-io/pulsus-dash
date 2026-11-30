@@ -60,16 +60,29 @@ const win = (h: Harness): TimeWindow => {
 const between = (w: TimeWindow): boolean =>
   w.fromMs > W0.fromMs && w.fromMs < WF.fromMs && w.toMs - w.fromMs === H;
 
+/**
+ * Where the last frame drew its layer: a follow's motion frame straight onto the visible canvas
+ * (ADR-0054), any other into the layer cache.
+ */
+const marks = (h: Harness) => (h.drawn.at(-1)?.glide === undefined ? h.layer() : h.visible());
+
 /** The stat's number as drawn in the last layer pass (its glyphs joined). */
 function shown(h: Harness): string {
   h.layer().clearOps();
+  h.visible().clearOps();
   h.frame.setSelection({ keys: ['redraw'], fromMs: null, toMs: null });
   h.frame.setSelection(null);
   h.flush();
-  // The last layer pass only (one starts with its `setTransform`): a running tween draws on.
-  const ops = h.layer().ops;
+  // The last layer pass only (one starts with its `setTransform`): a running tween draws on. On
+  // the visible canvas the blit's `setTransform` follows it.
+  const direct = h.drawn.at(-1)?.glide !== undefined;
+  const ops = marks(h).ops;
   let from = ops.length - 1;
   while (from > 0 && ops[from]?.op !== 'setTransform') from--;
+  if (direct) {
+    from--;
+    while (from > 0 && ops[from]?.op !== 'setTransform') from--;
+  }
   return ops
     .slice(from)
     .filter((o) => o.op === 'fillText' && o.font === STAT_FONT)
@@ -187,8 +200,7 @@ describe('refresh follow, stat and fixed ranges, Canvas 2D', () => {
     const h = start(LINE_NONE, flat(10), [800, 240]);
     const before = h.a11y.at(-1)?.valueAxis?.max ?? NaN;
     const faded = (): number =>
-      h
-        .layer()
+      marks(h)
         .calls('stroke')
         .filter((o) => o.globalAlpha > 0 && o.globalAlpha < 1).length;
     // The same answer again: nothing fades.
@@ -197,6 +209,7 @@ describe('refresh follow, stat and fixed ranges, Canvas 2D', () => {
     h.flush();
     h.advance(40);
     h.layer().clearOps();
+    h.visible().clearOps();
     h.flush();
     expect(faded()).toBe(0);
     // A changed answer: the points drawn before fade out under the new ones as the axis eases.
@@ -205,6 +218,7 @@ describe('refresh follow, stat and fixed ranges, Canvas 2D', () => {
     h.flush();
     h.advance(60);
     h.layer().clearOps();
+    h.visible().clearOps();
     h.flush();
     expect(faded()).toBeGreaterThan(0);
     h.advance(FOLLOW_MS / 2 - 60);

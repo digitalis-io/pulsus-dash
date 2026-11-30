@@ -40,6 +40,10 @@
  * follow to the same window (a fixed range's refresh) sends changed data as a crossfade
  * (`transition: 'crossfade'`, ADR-0039: the worker fades the previous chunk by a uniform) while the
  * value range eases through Camera records; the same answer again goes as a cut.
+ *
+ * While the follow's motion runs (`followMoving`, ADR-0054) the worker's summaries are held, not
+ * emitted: each `drawn` carries the window and value axis of the last summary in `glide`. When the
+ * motion ends the last summary held goes out; the worker's later ones go out as before.
  */
 import type {
   ChartFrame,
@@ -48,6 +52,8 @@ import type {
   FrameEvents,
   FrameInit,
   FrameSelection,
+  FrameSummary,
+  GlideView,
   HoverEvent,
   ThemeName,
   TimeMotion,
@@ -88,6 +94,9 @@ export class ControlledFrame implements ChartFrame {
   private morphSentAt = -Infinity;
   /** The animation frame of the running morph; null: none. */
   private animation: number | null = null;
+  /** A follow's motion: the last summary held (ADR-0054), and what it shows; null: none. */
+  private heldA11y: FrameSummary | null = null;
+  private glide: GlideView | null = null;
   private readonly now: () => number;
   private readonly requestFrame: (cb: () => void) => number;
   private readonly cancelFrame: (id: number) => void;
@@ -183,10 +192,20 @@ export class ControlledFrame implements ChartFrame {
           va !== null &&
           va.manual &&
           (this.controller.valueMorphing || this.now() - this.morphSentAt < 500);
-        this.emit('a11y', morphed ? { ...ev, valueAxis: { ...va, manual: false } } : ev);
+        const s = morphed ? { ...ev, valueAxis: { ...va, manual: false } } : ev;
+        if (this.controller.followMoving) {
+          // A glide frame: held, so no frame of the motion renders the page (ADR-0054).
+          this.heldA11y = s;
+          this.glide = { fromMs: s.fromMs, toMs: s.toMs, valueAxis: s.valueAxis };
+          return;
+        }
+        this.heldA11y = null;
+        this.glide = null;
+        this.emit('a11y', s);
       }),
       inner.on('drawn', (ev) => {
-        this.emit('drawn', ev);
+        const g = this.glide;
+        this.emit('drawn', g === null ? ev : { ...ev, glide: g });
       }),
       inner.on('hover', (ev) => {
         if (ev === null && this.lastHover === null) return;
@@ -246,6 +265,7 @@ export class ControlledFrame implements ChartFrame {
       // A pointer on a moving plot: the engine reads the hover at it again.
       if (this.controller.pointer !== null) this.overlayDirty = true;
       this.flush();
+      if (!this.controller.followMoving) this.releaseA11y();
       this.animate();
     });
   }
@@ -371,6 +391,14 @@ export class ControlledFrame implements ChartFrame {
     for (const off of this.offs.splice(0)) off();
     this.listeners.clear();
     this.inner.dispose();
+  }
+
+  /** The motion ended: the last summary held goes out (the worker's next ones follow it). */
+  private releaseA11y(): void {
+    const s = this.heldA11y;
+    this.heldA11y = null;
+    this.glide = null;
+    if (s !== null && !this.disposed) this.emit('a11y', s);
   }
 
   private emit<E extends keyof FrameEvents>(e: E, ev: FrameEvents[E]): void {

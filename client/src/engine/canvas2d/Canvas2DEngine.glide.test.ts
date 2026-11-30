@@ -82,6 +82,32 @@ describe('refresh follow, one cheap frame each (ADR-0054)', () => {
     expect(h.queued()).toBe(0);
   });
 
+  it('a glide frame is one draw, with no blit', () => {
+    const h = start();
+    h.frame.setTimeWindow(WF, 'follow');
+    h.flush();
+    h.frame.setData(flat(40));
+    h.advance(16);
+    h.flush();
+    h.advance(FOLLOW_MS / 2);
+    h.layer().clearOps();
+    h.visible().clearOps();
+    h.flush();
+    // Drawn straight onto the visible canvas: the layer cache is neither drawn nor blitted.
+    expect(h.drawn.at(-1)?.glide).toBeDefined();
+    expect(h.visible().calls('drawImage')).toHaveLength(0);
+    expect(h.visible().calls('lineTo').length).toBeGreaterThan(0);
+    expect(h.layer().ops).toHaveLength(0);
+    // Once it lands the cache holds the frame again, and is blitted.
+    h.advance(FOLLOW_MS);
+    h.layer().clearOps();
+    h.visible().clearOps();
+    h.flush();
+    expect(h.drawn.at(-1)?.glide).toBeUndefined();
+    expect(h.layer().calls('lineTo').length).toBeGreaterThan(0);
+    expect(h.visible().calls('drawImage')).toHaveLength(1);
+  });
+
   it('a value ease in place holds its summary', () => {
     const h = start();
     h.frame.setTimeWindow(W0, 'follow');

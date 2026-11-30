@@ -50,6 +50,7 @@ import type {
   FrameInit,
   FrameSelection,
   FrameSummary,
+  GlideView,
   HoverEvent,
   SeriesFrame,
   ThemeName,
@@ -250,6 +251,11 @@ class Canvas2DFrame implements ChartFrame {
   private cssH = 0;
   private dpr = 1;
   private layerDirty = false;
+  /**
+   * The layer cache misses the frame on screen: a refresh follow's motion frame drew its layer
+   * straight onto the visible canvas (ADR-0054); the next other frame draws the layer again.
+   */
+  private layerStale = false;
   private hoverDirty = false;
   private scheduled: number | null = null;
   private disposed = false;
@@ -417,6 +423,7 @@ class Canvas2DFrame implements ChartFrame {
     for (const f of [AXIS_FONT, BAR_FONT, STAT_FONT]) {
       const loaded = (): void => {
         forgetValueBands(this.layerCtx);
+        forgetValueBands(this.ctx);
         this.invalidate();
       };
       r.fonts?.load(f).then(loaded, loaded);
@@ -743,8 +750,8 @@ class Canvas2DFrame implements ChartFrame {
     if (scene.animating()) this.schedule();
   }
 
-  /** The visible canvas is complete at this size (ADR-0019). */
-  private presented(): void {
+  /** The visible canvas is complete at this size (ADR-0019); `glide`: a follow's motion frame. */
+  private presented(glide: GlideView | null = null): void {
     // The frame benches time presented frames by this mark (plan #68 C2d1 §1).
     try {
       performance.mark('chart-present', { detail: { frame: this.init.id ?? null } });
@@ -752,7 +759,12 @@ class Canvas2DFrame implements ChartFrame {
     } catch {
       // The User Timing API is optional: drawing does not depend on it.
     }
-    this.emit('drawn', { cssWidth: this.cssW, cssHeight: this.cssH, dpr: this.dpr });
+    this.emit('drawn', {
+      cssWidth: this.cssW,
+      cssHeight: this.cssH,
+      dpr: this.dpr,
+      ...(glide === null ? {} : { glide }),
+    });
   }
 
   // Stage (plan #68 C2a2 §3.1).
@@ -826,10 +838,18 @@ class Canvas2DFrame implements ChartFrame {
     const barAnim = this.spec?.kind === 'barchart' && this.barMotion.animating(this.r.now());
     if (barAnim || this.barWasAnimating) this.layerDirty = true;
     this.barWasAnimating = barAnim;
+    let glide: GlideView | null = null;
+    // A refresh follow's motion frame draws its layer straight onto the visible canvas: no blit of
+    // the layer cache per frame (ADR-0054). The cache is drawn again by the next other frame.
+    const direct = (this.ctl.followMoving || this.statTween?.started === true) && this.layerDirty;
+    if (this.layerStale && !direct) this.layerDirty = true;
+    let blit = true;
     if (this.layerDirty) {
       this.layerDirty = false;
       const start = this.r.now();
-      this.setModel(this.drawLayer());
+      this.setModel(this.drawLayer(direct ? this.ctx : this.layerCtx));
+      this.layerStale = direct;
+      blit = !direct;
       const end = this.r.now();
       if (this.model !== null) {
         try {
@@ -846,10 +866,18 @@ class Canvas2DFrame implements ChartFrame {
         } catch {
           // The User Timing API is optional: drawing does not depend on it.
         }
-        const key = JSON.stringify(this.model.summary);
-        if (key !== this.summaryKey) {
-          this.summaryKey = key;
-          this.emit('a11y', this.model.summary);
+        // A refresh follow's motion (its glide, its value ease, a stat's count): the frame says what
+        // it shows in `drawn` and holds its summary until the motion ends (ADR-0054), so no glide
+        // frame renders the page.
+        const s = this.model.summary;
+        if (this.ctl.followMoving || this.statTween?.started === true) {
+          glide = { fromMs: s.fromMs, toMs: s.toMs, valueAxis: s.valueAxis };
+        } else {
+          const key = JSON.stringify(s);
+          if (key !== this.summaryKey) {
+            this.summaryKey = key;
+            this.emit('a11y', s);
+          }
         }
       }
       if (this.spec?.kind === 'barchart') this.bar.laidOut(this.barPick());
@@ -863,9 +891,9 @@ class Canvas2DFrame implements ChartFrame {
         this.emit('hover', hover);
       }
     }
-    this.drawVisible(hover);
+    this.drawVisible(hover, blit);
     // Never at a zero size or disposed.
-    this.presented();
+    this.presented(glide);
     const motion = this.ctl.animating || this.fade !== null || this.barWasAnimating;
     if (motion || this.statTween?.started === true) this.schedule();
   }
@@ -890,8 +918,8 @@ class Canvas2DFrame implements ChartFrame {
           };
   }
 
-  private drawLayer(): LayerModel | null {
-    const ctx = this.layerCtx;
+  /** The layer, onto `ctx`: the layer cache's, or the visible canvas's in a motion frame. */
+  private drawLayer(ctx: Ctx2D): LayerModel | null {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const colours = themeColours(this.theme);
     // A bar chart has no time axis: it draws without a window (ADR-0028).
@@ -984,10 +1012,11 @@ class Canvas2DFrame implements ChartFrame {
     return { x, head: a.sweep < 1, prev: f.prev, prevAlpha: a.prevAlpha };
   }
 
-  private drawVisible(hover: HoverEvent | null): void {
+  /** The layer cache blitted (`blit`; else the layer was drawn here), then the overlay. */
+  private drawVisible(hover: HoverEvent | null, blit: boolean): void {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.drawImage(this.layer, 0, 0, this.cssW, this.cssH);
+    if (blit) ctx.drawImage(this.layer, 0, 0, this.cssW, this.cssH);
     if (this.model === null) return;
     const bar = this.barPick();
     if (bar !== null) drawBarOverlay(ctx, bar, themeColours(this.theme), this.bar.overlay());
