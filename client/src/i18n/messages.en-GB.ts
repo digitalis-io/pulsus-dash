@@ -781,6 +781,7 @@ export const messages = {
   'logs.filter.listLabel': '{label}, filtered by “{q}”',
   'logs.display': 'Display',
   'logs.minimap': 'Minimap',
+  'logs.prettify': 'Prettify JSON',
   'logs.minimap.previous': 'Previous error',
   'logs.minimap.next': 'Next error',
   'logs.minimap.announce': 'Error {rank} of {total} loaded lines, {time}',
@@ -802,6 +803,8 @@ export const messages = {
   'editor.stat.queryType.hint.instant':
     'One value at the end of the time range: cheaper, no sparkline',
   'editor.logs.level': 'Show level',
+  'editor.logs.minimap': 'Show minimap',
+  'editor.logs.prettify': 'Prettify JSON',
   'editor.logs.rowLabels': 'Row labels',
   'editor.logs.rowLabels.hint': 'Label names shown on each line, separated by commas (up to 8)',
   'logs.loading': 'Loading log lines…',

@@ -925,6 +925,8 @@ export interface components {
             level?: "tag" | "none";
             /** @enum {string} */
             queryType?: "range" | "instant";
+            minimap?: boolean;
+            prettify?: boolean;
         };
         GeoLocation: {
             /** @enum {string} */

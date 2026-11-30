@@ -59,7 +59,7 @@ export function LogsPage() {
   const { params, set } = useLogsParams();
   // The board's label filters, which the server applies to every selector (#193, T25-010).
   const exploreFilters = useExploreFilters();
-  const { q, dir, wrap, minimap } = params;
+  const { q, dir, wrap, minimap, prettify } = params;
 
   const modules = useLogqlModules();
   const [resultsRef, widthPx] = useElementWidth<HTMLDivElement>();
@@ -189,6 +189,12 @@ export function LogsPage() {
     },
     [set],
   );
+  const onPrettifyChange = useCallback(
+    (on: boolean) => {
+      set({ prettify: on }, { replace: true });
+    },
+    [set],
+  );
 
   const lang = modules.lang;
   const runError = firstPageError(state);
@@ -264,6 +270,8 @@ export function LogsPage() {
                 onWrapChange={onWrapChange}
                 minimap={minimap}
                 onMinimapChange={onMinimapChange}
+                prettify={prettify}
+                onPrettifyChange={onPrettifyChange}
                 onDirectionChange={onDirectionChange}
                 onRerun={onRerun}
                 onNarrow={onNarrow}

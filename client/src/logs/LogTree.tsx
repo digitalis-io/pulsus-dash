@@ -23,6 +23,7 @@ import { LogRowContent } from './logRow';
 import {
   TREE_ROWS,
   hasTree,
+  prettyOf,
   structOf,
   treeRows,
   type Structured,
@@ -359,7 +360,9 @@ export function LogTree(props: {
 
 /**
  * A row's children: the content with its disclosure slot, and under it the tree when the row is
- * open (the content then sits in a 24 px line of its own).
+ * open (the content then sits in a 24 px line of its own, or the printed lines of a prettified
+ * row). With `prettify` a JSON line shows its printed text (T26-009); the tree, Filter lines and
+ * the Inspector keep the raw line.
  */
 export function RowBody(props: {
   readonly x: ExpandState;
@@ -370,8 +373,11 @@ export function RowBody(props: {
   readonly mute: boolean;
   readonly level: 'tag' | 'none';
   readonly rowLabels: readonly string[];
+  /** Prettify JSON (T26-009). */
+  readonly prettify: boolean;
 }): JSX.Element {
-  const { x, pager, row, tz, match, mute, level, rowLabels } = props;
+  const { x, pager, row, tz, match, mute, level, rowLabels, prettify } = props;
+  const printed = prettify ? prettyOf(pager, row.ord, row.line) : null;
   const content = (
     <LogRowContent
       row={row}
@@ -381,6 +387,7 @@ export function RowBody(props: {
       level={level}
       rowLabels={rowLabels}
       slot={<DisclosureSlot x={x} pager={pager} row={row} />}
+      {...(printed === null ? {} : { text: printed })}
     />
   );
   const tree = openTree(x, pager, row);

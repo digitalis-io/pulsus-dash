@@ -1,8 +1,8 @@
 /**
  * The log toolbar's Display menu (T26-010): a 28 px icon button (`sliders-horizontal`) after Wrap
- * lines whose menu holds checkbox items. Each item shows only when its change handler is given;
- * with none the button is not rendered. A pointer or Space toggles an item and keeps the menu
- * open, Enter toggles and closes it (React Aria's multiple-selection menu).
+ * lines whose menu holds checkbox items, Minimap and Prettify JSON. Each item shows only when its
+ * change handler is given; with none the button is not rendered. A pointer or Space toggles an
+ * item and keeps the menu open, Enter toggles and closes it (React Aria's multiple-selection menu).
  */
 import type { JSX } from 'react';
 import { MenuTrigger, type Selection } from 'react-aria-components';
@@ -16,19 +16,30 @@ import styles from './LogMinimap.module.css';
 export interface LogDisplayMenuProps {
   readonly minimap: boolean;
   readonly onMinimapChange?: (on: boolean) => void;
+  readonly prettify: boolean;
+  readonly onPrettifyChange?: (on: boolean) => void;
 }
 
-type ItemId = 'minimap';
+type ItemId = 'minimap' | 'prettify';
 
 export function LogDisplayMenu({
   minimap,
   onMinimapChange,
+  prettify,
+  onPrettifyChange,
 }: LogDisplayMenuProps): JSX.Element | null {
-  if (onMinimapChange === undefined) return null;
-  const selected: ItemId[] = minimap ? ['minimap'] : [];
+  if (onMinimapChange === undefined && onPrettifyChange === undefined) return null;
+  const selected: ItemId[] = [];
+  if (minimap && onMinimapChange !== undefined) selected.push('minimap');
+  if (prettify && onPrettifyChange !== undefined) selected.push('prettify');
+  const has = (keys: Selection, id: ItemId): boolean => keys === 'all' || keys.has(id);
   const onSelectionChange = (keys: Selection): void => {
-    const on = keys === 'all' || keys.has('minimap');
-    if (on !== minimap) onMinimapChange(on);
+    if (onMinimapChange !== undefined && has(keys, 'minimap') !== minimap) {
+      onMinimapChange(!minimap);
+    }
+    if (onPrettifyChange !== undefined && has(keys, 'prettify') !== prettify) {
+      onPrettifyChange(!prettify);
+    }
   };
   return (
     <MenuTrigger>
@@ -43,7 +54,10 @@ export function LogDisplayMenu({
           selectedKeys={selected}
           onSelectionChange={onSelectionChange}
         >
-          <MenuItem id="minimap">{t('logs.minimap')}</MenuItem>
+          {onMinimapChange !== undefined && <MenuItem id="minimap">{t('logs.minimap')}</MenuItem>}
+          {onPrettifyChange !== undefined && (
+            <MenuItem id="prettify">{t('logs.prettify')}</MenuItem>
+          )}
         </Menu>
       </Popover>
     </MenuTrigger>

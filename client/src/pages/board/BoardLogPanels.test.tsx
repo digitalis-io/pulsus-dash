@@ -762,4 +762,36 @@ describe('unit:board-log-panels', () => {
     expect(row?.querySelector('[data-log-labels]')).toBeNull();
     expect(row?.querySelector('[data-log-glyph]')).not.toBeNull();
   });
+
+  // unit:log-display-saved (#370, T26-010): the saved minimap and prettify are the panel's start;
+  // a viewer's change is this session's only and never saved.
+  it('BL32 saved prettify on and minimap off: the panel opens so; a viewer toggle is not saved', async () => {
+    const saved = {
+      ...S,
+      vis: { kind: 'logs' as const, options: { minimap: false, prettify: true } },
+    };
+    const t = await open([saved]);
+    const saveSpy = vi.spyOn(t.api, 'saveBoard');
+    show('S');
+    await waitFor(() => {
+      expect(t.logs).toHaveLength(1);
+    });
+    await t.logs[0]?.resolve(lines(3, { line: () => '{"a":1}' }));
+    await waitFor(() => {
+      expect(list('S').querySelector('[data-log-row]')).not.toBeNull();
+    });
+    const p = panelOf('S');
+    expect(p.querySelector('[data-log-minimap]')).toBeNull();
+    const line = list('S').querySelector('[data-log-row] [data-log-line]');
+    expect(line?.textContent).toBe('{\n  "a": 1\n}');
+    await t.user.click(within(p).getByRole('button', { name: 'Display' }));
+    const item = await screen.findByRole('menuitemcheckbox', { name: 'Minimap' });
+    expect(item).toHaveAttribute('aria-checked', 'false');
+    await t.user.click(item);
+    await waitFor(() => {
+      expect(p.querySelector('[data-log-minimap]')).not.toBeNull();
+    });
+    await flush();
+    expect(saveSpy).not.toHaveBeenCalled();
+  });
 });

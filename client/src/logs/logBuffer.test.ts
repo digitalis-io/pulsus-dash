@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { logFrame, pageRows, type FrameRow } from '../test/logFrames';
 import { LogBuffer, pageFingerprint, wrapLines, type PageResult } from './logBuffer';
+import { JSON_MAX_UNITS, prettyLineCount } from './structured';
 
 const page = (
   rows: readonly FrameRow[],
@@ -226,5 +227,40 @@ describe('unit:log-buffer', () => {
     const long = b.rowAt(1);
     if (long === null) throw new Error('row');
     expect(wrapLines(long, 80)).toBe(100);
+  });
+
+  // unit:log-json (T26-009, T26-011; #370): the pretty-line count is made in the accept pass.
+  it('B19 prettyLinesAt: the accept pass count, 0 for a line that is not a candidate', () => {
+    const lines = [
+      '{"a":1,"b":{"c":[1,2.50,{}]},"d":"x\\u00e9","e":12345678901234567890}',
+      '[]',
+      'level=info msg="a b" n=3',
+      '  [1, "x,y", {"k": "{[,]}"}]',
+      '{"a":1,}',
+      `[${Array.from({ length: 300 }, (_, i) => String(i)).join(',')}]`,
+      'plain { not json',
+      `[${'1,'.repeat(JSON_MAX_UNITS)}1]`,
+    ];
+    const b = new LogBuffer();
+    b.accept(
+      0,
+      page(
+        lines.slice(0, 4).map((line, i) => ({ ts: BigInt(10 - i), level: 'info', line })),
+        'c1',
+      ),
+      null,
+    );
+    b.accept(
+      1,
+      page(
+        lines.slice(4).map((line, i) => ({ ts: BigInt(5 - i), level: 'info', line })),
+        null,
+      ),
+      null,
+    );
+    expect(lines.map((_, o) => b.prettyLinesAt(o))).toEqual([12, 1, 0, 7, 4, 100, 0, 0]);
+    expect(lines.map((l) => prettyLineCount(l))).toEqual([12, 1, 0, 7, 4, 100, 0, 0]);
+    expect(b.prettyLinesAt(-1)).toBe(0);
+    expect(b.prettyLinesAt(lines.length)).toBe(0);
   });
 });

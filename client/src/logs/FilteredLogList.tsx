@@ -2,10 +2,10 @@
  * The filtered log list (#288): the held rows that match the Filter lines text, in page order, as
  * a second list virtualised by `@tanstack/react-virtual` over the matches. It is laid over the
  * unfiltered list, which stays mounted (hidden and inert) so clearing the filter shows the reader's
- * position unchanged. At most `FILTER_ROWS` matches and, with wrap, `FILTER_PX` estimated pixels
- * are listed (the list stays within the element height limit, as the slice does); the last row is
- * the footer: the scan, cap and no-match notes and the tail sentinel (Load more lines loads the
- * next page, which is scanned in turn).
+ * position unchanged. At most `FILTER_ROWS` matches and, with wrap or Prettify JSON, `FILTER_PX`
+ * estimated pixels are listed (the list stays within the element height limit, as the slice does);
+ * the last row is the footer: the scan, cap and no-match notes and the tail sentinel (Load more
+ * lines loads the next page, which is scanned in turn).
  */
 import { useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
 import {
@@ -26,7 +26,7 @@ import { cx } from '../kit/cx';
 import { size } from '../styles/tokens';
 import { expandOf } from './expand';
 import type { LogRow } from './logBuffer';
-import { logRowMatch, logTarget, selectingIn, tailSentinel } from './logRow';
+import { logRowMatch, logTarget, prettyAttr, selectingIn, tailSentinel } from './logRow';
 import type { LogPager, LogPagerState } from './logPager';
 import { RowBody, rowArrowKey, treeExtraPx } from './LogTree';
 import type { LineFilterView } from './useLineFilter';
@@ -34,7 +34,7 @@ import styles from './LogStream.module.css';
 
 /** Matches listed at most. */
 export const FILTER_ROWS = 100_000;
-/** Estimated pixels listed at most with wrap (the slice's `maxPx`). */
+/** Estimated pixels listed at most with wrap or Prettify JSON (the slice's `maxPx`). */
 export const FILTER_PX = 8_000_000;
 
 const ROW_PX = size['log-row'];
@@ -69,6 +69,8 @@ export interface FilteredLogListProps {
   readonly text: string;
   readonly label: string;
   readonly wrap: boolean;
+  /** Prettify JSON (T26-009): JSON rows show their printed text and are measured. */
+  readonly prettify: boolean;
   /** The unfiltered list's columns per line (its wrap estimate). */
   readonly perLine: number;
   readonly tz: string;
@@ -91,6 +93,8 @@ export interface FilteredLogListProps {
 
 interface Cap {
   readonly ords: readonly number[];
+  /** The estimate rule counted under: `wrap|prettify`. */
+  readonly rule: string;
   readonly perLine: number;
   readonly count: number;
   readonly px: number;
@@ -98,34 +102,42 @@ interface Cap {
   readonly full: boolean;
 }
 
-/** The matches listed: at most FILTER_ROWS, and with wrap at most FILTER_PX of estimates. Appends
- *  continue the previous count (`ords` is the same array). */
+/** The matches listed: at most FILTER_ROWS, and with wrap or Prettify JSON at most FILTER_PX of
+ *  estimates. Appends continue the previous count (`ords` is the same array). */
 function capOf(
   ords: readonly number[],
   wrap: boolean,
+  prettify: boolean,
   perLine: number,
   pager: LogPager,
   prev: Cap | null,
 ): Cap {
-  if (!wrap) {
+  const rule = `${String(wrap)}|${String(prettify)}`;
+  if (!wrap && !prettify) {
     const count = Math.min(ords.length, FILTER_ROWS);
-    return { ords, perLine, count, px: count * ROW_PX, full: count < ords.length };
+    return { ords, rule, perLine, count, px: count * ROW_PX, full: count < ords.length };
   }
   let count = 0;
   let px = 0;
-  if (prev !== null && prev.ords === ords && prev.perLine === perLine && prev.px > 0) {
+  if (
+    prev !== null &&
+    prev.ords === ords &&
+    prev.rule === rule &&
+    prev.perLine === perLine &&
+    prev.px > 0
+  ) {
     if (prev.full) return prev;
     count = prev.count;
     px = prev.px;
   }
   const buffer = pager.buffer;
   while (count < ords.length && count < FILTER_ROWS) {
-    const next = px + ROW_PX * buffer.wrapLinesAt(ords[count] ?? 0, perLine);
+    const next = px + ROW_PX * buffer.lineRowsAt(ords[count] ?? 0, wrap, prettify, perLine);
     if (next > FILTER_PX) break;
     px = next;
     count += 1;
   }
-  return { ords, perLine, count, px, full: count < ords.length };
+  return { ords, rule, perLine, count, px, full: count < ords.length };
 }
 
 export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
@@ -136,6 +148,7 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
     text,
     label,
     wrap,
+    prettify,
     perLine,
     tz,
     selection,
@@ -155,7 +168,7 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
   const ords = view?.index.ords ?? NO_ORDS;
   const complete = view?.index.complete ?? false;
   // `view.version` changes with every published step: the cap follows the appended matches.
-  const cap = capOf(ords, wrap, perLine, pager, capRef.current);
+  const cap = capOf(ords, wrap, prettify, perLine, pager, capRef.current);
   capRef.current = cap;
   const shown = cap.count;
   /** The footer is the row after the last match. */
@@ -168,11 +181,12 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
     (i: number): number => {
       if (i >= shown) return SENTINEL_PX;
       const o = ords[i] ?? 0;
-      // An open unwrapped row is exactly its tree's height, never measured (T26-007).
+      // An open unwrapped row is exactly its tree's height, never measured (T26-007); a
+      // prettified row is estimated from its printed lines (T26-009) and measured.
       const tree = expand.isOpen(o) ? treeExtraPx(expand, pager, buffer.rowAt(o)) : 0;
-      return (wrap ? ROW_PX * buffer.wrapLinesAt(o, perLine) : ROW_PX) + tree;
+      return ROW_PX * buffer.lineRowsAt(o, wrap, prettify, perLine) + tree;
     },
-    [shown, wrap, buffer, ords, perLine, expand, pager],
+    [shown, wrap, prettify, buffer, ords, perLine, expand, pager],
   );
   const getItemKey = useCallback(
     (i: number): number | string => (i >= shown ? 'footer' : (ords[i] ?? i)),
@@ -231,7 +245,7 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
         const i = indexOfOrd(ords, shown, ord);
         if (i === null) continue;
         const mounted = listRef.current?.querySelector(`[data-log-row][data-ord="${String(ord)}"]`);
-        if (wrap && mounted != null) continue;
+        if (mounted != null && (wrap || mounted.hasAttribute('data-pretty'))) continue;
         virtualizer.resizeItem(i, estimateSize(i));
       }
     };
@@ -243,6 +257,14 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
       }),
     [expand],
   );
+
+  // A wrap or prettify change drops every measurement: the rows measure again as they mount.
+  const ruleSeen = useRef(cap.rule);
+  useLayoutEffect(() => {
+    if (ruleSeen.current === cap.rule) return;
+    ruleSeen.current = cap.rule;
+    virtualizer.measure();
+  });
 
   // A new text starts at the top.
   const textSeen = useRef(text);
@@ -263,9 +285,11 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
       const it = byIndex.get(Number(el.dataset['index']));
       if (it === undefined) continue;
       el.style.transform = `translateY(${String(it.start)}px)`;
-      // An open unwrapped row's exact height (T26-007).
+      // An open unwrapped row's exact height (T26-007); a prettified row is measured.
       if (el.dataset['logRow'] !== undefined) {
-        const h = !wrap && el.dataset['open'] !== undefined ? `${String(it.size)}px` : '';
+        const exact =
+          !wrap && el.dataset['open'] !== undefined && el.dataset['pretty'] === undefined;
+        const h = exact ? `${String(it.size)}px` : '';
         if (el.style.height !== h) el.style.height = h;
       }
     }
@@ -285,11 +309,14 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
 
   const rowRef = useCallback(
     (el: HTMLDivElement | null) => {
-      if (wrap) virtualizer.measureElement(el);
+      // With wrap every row is measured; with Prettify JSON only the JSON candidates (T26-009).
+      if (wrap || (prettify && (el === null || el.dataset['pretty'] !== undefined))) {
+        virtualizer.measureElement(el);
+      }
     },
     // perLine: a new ref re-measures every mounted row after the estimate changed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [virtualizer, wrap, perLine],
+    [virtualizer, wrap, prettify, perLine],
   );
 
   /** ↑/↓ by one mounted match; → and ← open and close a structured row (T26-008); Enter or Space
@@ -354,6 +381,7 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
     const level = LOG_LEVELS[row.level] ?? 'unknown';
     const { match, mute } = logRowMatch(row, selection, loaded);
     const open = treeExtraPx(expand, pager, row) > 0;
+    const pretty = prettify ? buffer.prettyLinesAt(o) : 0;
     return (
       <div
         key={o}
@@ -366,6 +394,7 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
         data-selected={match ? '' : undefined}
         data-muted={mute ? '' : undefined}
         data-open={open ? '' : undefined}
+        data-pretty={prettyAttr(pretty)}
         className={cx(
           styles['row'],
           open && styles['rowOpen'],
@@ -402,6 +431,7 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
           mute={mute}
           level={levelDisplay}
           rowLabels={rowLabels}
+          prettify={prettify}
         />
       </div>
     );

@@ -234,6 +234,18 @@
   overflow-wrap: anywhere;
 }
 
+/* A prettified JSON row (T26-009): measured, as a wrapped row; the printed lines keep their breaks
+   (white-space: pre). A line at the 100-line bound scrolls inside its row; a shorter one keeps the
+   row's sideways scroll, as an unwrapped line does. */
+.row[data-pretty] {
+  height: auto;
+}
+
+.row[data-pretty='long'] .line {
+  max-height: calc(var(--size-log-row) * 100);
+  overflow-y: auto;
+}
+
 .sentinel {
   display: flex;
   align-items: center;
@@ -333,7 +345,8 @@
   height: var(--size-log-row);
 }
 
-.root[data-wrap='true'] .rowLine {
+.root[data-wrap='true'] .rowLine,
+.row[data-pretty] .rowLine {
   height: auto;
 }
 

@@ -579,6 +579,12 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
     to M-UI2 (roadmap Table 2.1b, D6) and #69 meets it.
   - Report: `test-results/bench-log-scroll.json` (`held`, `vsyncMs`, `control`, `fling`,
     `crossing`, `eventLatency`, `longTasks`, `ciOver`, `worstMs`, `windowMs`, `mode`).
+  - **Minimap and Prettify JSON (#370, T26-011).** A second test opens the harness on its
+    `log-json` lines (JSON, logfmt and plain in turn) with `minimap` and `prettify` on, so every
+    third row is printed and measured; phases 0, 1 and 3 as above (10⁶ held, calibrate at row
+    500 000, the same fling), with the same always checks (inputs, `ciOver` 0, at least 50
+    latencies) and lab criteria (fling median, `EventLatency` median and p99, no task over 16 ms).
+    Report: `test-results/bench-log-scroll-pretty.json`.
 - **`bench:log-page-load`** (`e2e/perf-log-page-load.spec.ts`, Chromium only (it skips itself in
   the other engines), http BFF and the fake, PRF-005, PRF-020, #66 Part C): the main-thread cost of
   Explore › Logs loading and decoding a 1 000-entry page over HTTP. The page opens on

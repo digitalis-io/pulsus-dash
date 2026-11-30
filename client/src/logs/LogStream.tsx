@@ -8,7 +8,9 @@
  * shows the level as a tag (#282 Part 2a §4.7): the three-letter glyph on a tint of the level's
  * colour, and the level name for screen readers. With the minimap on (T26-001), the body ends in
  * the minimap column, which maps the whole shown list (every held row, or the matches of Filter
- * lines) and jumps the list on a press, a drag and Previous or Next error.
+ * lines) and jumps the list on a press, a drag and Previous or Next error. With Prettify JSON
+ * (T26-009) a JSON row shows its printed text and is measured as a wrapped row is, estimated from
+ * the buffer's pretty-line count.
  */
 import { elementScroll, useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
 import {
@@ -41,7 +43,7 @@ import { expandOf } from './expand';
 import { FilteredLogList, type FilteredLogListHandle } from './FilteredLogList';
 import { LogDisplayMenu } from './LogDisplayMenu';
 import { LogFilterField } from './LogFilterField';
-import { wrapLines, type LogRow } from './logBuffer';
+import { lineRowsOf, type LogRow } from './logBuffer';
 import { LogMinimap, type ErrorStep, type LogMinimapHandle } from './LogMinimap';
 import { heldSource, matchSource } from './minimap';
 import {
@@ -49,6 +51,7 @@ import {
   headSentinel,
   logRowMatch,
   logTarget,
+  prettyAttr,
   selectingIn,
   tailSentinel,
 } from './logRow';
@@ -113,6 +116,10 @@ export interface LogStreamProps {
   readonly minimap?: boolean;
   /** The Display menu's Minimap item (T26-010); absent: no Minimap item. */
   readonly onMinimapChange?: (on: boolean) => void;
+  /** Prettify JSON (T26-009); default false. */
+  readonly prettify?: boolean;
+  /** The Display menu's Prettify JSON item (T26-010); absent: no Prettify JSON item. */
+  readonly onPrettifyChange?: (on: boolean) => void;
   /** The order control shows `pager.input.direction`. */
   readonly onDirectionChange: (d: 'backward' | 'forward') => void;
   /** Drift's "Run again": the caller makes a new pager. */
@@ -195,6 +202,8 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     onWrapChange,
     minimap = true,
     onMinimapChange,
+    prettify = false,
+    onPrettifyChange,
     onDirectionChange,
     onRerun,
     prefetchRows = PREFETCH_ROWS,
@@ -275,7 +284,11 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     // A removed scroller ends any touch on it: no touchend will come.
     if (el === null) setTouching(false);
   }, []);
-  const [wrapSeen, setWrapSeen] = useState(wrap);
+  /** Rows are measured with wrap, and prettified rows with Prettify JSON (T26-009). */
+  const measured = wrap || prettify;
+  /** The display the committed positions were laid out for: a change re-anchors (wrap, prettify). */
+  const display = `${String(wrap)}|${String(prettify)}`;
+  const [displaySeen, setDisplaySeen] = useState(display);
   /** The reader's last scroll direction (per pager), as state: a change runs the load decision
    *  of §4.5 even when nothing scrolls (a wheel at an edge). */
   const [dirState, setDirState] = useState<{ pager: LogPager; dir: 'down' | 'up' | null }>({
@@ -313,7 +326,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
   const estimates = useMemo(
     () => new RowEstimates(),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a new cache whenever the estimate rule changes
-    [buffer, wrap, wrapEstimate, perLine],
+    [buffer, wrap, prettify, wrapEstimate, perLine],
   );
   /** The pager's open rows (T26-007), shared with the filtered list; a change re-renders. */
   const expand = expandOf(pager);
@@ -322,19 +335,24 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     (ord: number): number => {
       // An open row without wrap is exactly its tree's height, never measured (T26-007).
       // (Called for every row of the slice: a Map lookup before any row is read.)
+      // A prettified row's printed lines (T26-009), from the accept pass: no row is read.
       if (!wrap) {
-        return expand.isOpen(ord) ? ROW_PX + treeExtraPx(expand, pager, buffer.rowAt(ord)) : ROW_PX;
+        const lines = prettify ? Math.max(1, buffer.prettyLinesAt(ord)) : 1;
+        return expand.isOpen(ord)
+          ? ROW_PX * lines + treeExtraPx(expand, pager, buffer.rowAt(ord))
+          : ROW_PX * lines;
       }
       if (wrapEstimate === 'row') return ROW_PX;
       const known = estimates.get(ord);
       if (known !== undefined) return known;
       const row = buffer.rowAt(ord);
       if (row === null) return ROW_PX;
-      const px = ROW_PX * wrapLines(row, perLine) + treeExtraPx(expand, pager, row);
+      const pretty = prettify ? buffer.prettyLinesAt(ord) : 0;
+      const px = ROW_PX * lineRowsOf(row, pretty, true, perLine) + treeExtraPx(expand, pager, row);
       estimates.set(ord, px);
       return px;
     },
-    [buffer, wrap, wrapEstimate, perLine, estimates, expand, pager],
+    [buffer, wrap, prettify, wrapEstimate, perLine, estimates, expand, pager],
   );
   const getItemKey = useCallback(
     (i: number): number | string => ordAt(i, slice, layout),
@@ -376,11 +394,11 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
   const rangeEnd = range?.endIndex ?? -1;
 
   const heightOf = (ord: number): number =>
-    wrap ? (virtualizer.itemSizeCache.get(ord) ?? estimateOrd(ord)) : estimateOrd(ord);
+    measured ? (virtualizer.itemSizeCache.get(ord) ?? estimateOrd(ord)) : estimateOrd(ord);
 
   // A row opened or closed (here, in the filtered list, or by EXPAND_MAX): its new height. Without
-  // wrap it is set, exact, and never measured; with wrap a mounted row is measured as it changes,
-  // and another gets its estimate.
+  // wrap it is set, exact, and never measured; with wrap (or a prettified row) a mounted row is
+  // measured as it changes, and another gets its estimate.
   const onTreeChange = useRef<(changed: readonly number[]) => void>(() => undefined);
   useLayoutEffect(() => {
     onTreeChange.current = (changed) => {
@@ -389,7 +407,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
         const i = indexOf(ord, slice, layout);
         if (i === null) continue;
         const mounted = listRef.current?.querySelector(`[data-log-row][data-ord="${String(ord)}"]`);
-        if (wrap && mounted != null) continue;
+        if (mounted != null && (wrap || mounted.hasAttribute('data-pretty'))) continue;
         virtualizer.resizeItem(i, estimateOrd(ord));
       }
     };
@@ -458,18 +476,19 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when wrap or the mounted rows change
   }, [wrap, perLine, rangeStart, rangeEnd]);
 
-  // A wrap change: the anchor of the committed positions, every measurement dropped, a re-slice.
+  // A wrap or prettify change: the anchor of the committed positions, every measurement dropped, a
+  // re-slice.
   useLayoutEffect(() => {
-    if (wrap === wrapSeen) return;
-    setWrapSeen(wrap);
+    if (display === displaySeen) return;
+    setDisplaySeen(display);
     const scroller = scrollerRef.current;
     const c = committedRef.current;
     if (scroller === null || c === null) return;
     const a = anchorOf(c.items, c.scrollTop, c.slice, c.layout, state.firstOrd, state.endOrd);
     virtualizer.measure();
     reslice('wrap', a);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on a wrap change only
-  }, [wrap, wrapSeen]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on a wrap or prettify change only
+  }, [display, displaySeen]);
 
   // Rows and the list's height through CSSOM (T08-023); the committed positions are kept.
   useLayoutEffect(() => {
@@ -484,9 +503,12 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
       el.style.transform = `translateY(${String(it.start)}px)`;
       if (el.dataset['placeholder'] !== undefined) el.style.height = `${String(it.size)}px`;
       else {
-        // An open unwrapped row's exact height (T26-007); every other row keeps its CSS height.
-        // Written only when it changes: every commit of a scroll runs this for every row.
-        const h = !wrap && el.dataset['open'] !== undefined ? `${String(it.size)}px` : '';
+        // An open unwrapped row's exact height (T26-007); every other row keeps its CSS height
+        // (a prettified row is measured). Written only when it changes: every commit of a scroll
+        // runs this for every row.
+        const exact =
+          !wrap && el.dataset['open'] !== undefined && el.dataset['pretty'] === undefined;
+        const h = exact ? `${String(it.size)}px` : '';
         if (el.style.height !== h) el.style.height = h;
       }
     }
@@ -546,7 +568,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     write(scroller, last);
     setVs((v) => (v.restore === r ? { ...v, restore: null } : v));
     cancelRestoreRef.current?.();
-    if (!wrap) return;
+    if (!measured) return;
     let frames = 0;
     let raf = 0;
     const stop = () => {
@@ -855,11 +877,14 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
 
   const rowRef = useCallback(
     (el: HTMLDivElement | null) => {
-      if (wrap) virtualizer.measureElement(el);
+      // With wrap every row is measured; with Prettify JSON only the JSON candidates (T26-009).
+      if (wrap || (prettify && (el === null || el.dataset['pretty'] !== undefined))) {
+        virtualizer.measureElement(el);
+      }
     },
     // perLine: a new ref re-measures every mounted row after the estimate changed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [virtualizer, wrap, perLine],
+    [virtualizer, wrap, prettify, perLine],
   );
 
   if (state.phase === 'series') return null;
@@ -891,6 +916,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     const level = LOG_LEVELS[row.level] ?? 'unknown';
     const { match, mute } = logRowMatch(row, selection, loaded);
     const open = treeExtraPx(expand, pager, row) > 0;
+    const pretty = prettify ? buffer.prettyLinesAt(o) : 0;
     return (
       <div
         key={o}
@@ -903,6 +929,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
         data-selected={match ? '' : undefined}
         data-muted={mute ? '' : undefined}
         data-open={open ? '' : undefined}
+        data-pretty={prettyAttr(pretty)}
         className={cx(
           styles['row'],
           open && styles['rowOpen'],
@@ -939,6 +966,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
           mute={mute}
           level={levelDisplay}
           rowLabels={rowLabels}
+          prettify={prettify}
         />
       </div>
     );
@@ -974,7 +1002,9 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
         </Checkbox>
         <LogDisplayMenu
           minimap={minimap}
+          prettify={prettify}
           {...(onMinimapChange === undefined ? {} : { onMinimapChange })}
+          {...(onPrettifyChange === undefined ? {} : { onPrettifyChange })}
         />
       </div>
       <div className={cx(styles['body'])}>
@@ -1011,6 +1041,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
               text={filterText}
               label={label}
               wrap={wrap}
+              prettify={prettify}
               perLine={perLine}
               tz={tz}
               selection={selection}
