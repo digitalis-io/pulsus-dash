@@ -81,6 +81,9 @@ import { useInspectedPanelId } from '../../inspector/host';
 import type { InspectOrigin } from '../../inspector/types';
 import { useChartInspect, type ChartInspect } from '../../inspector/useChartInspect';
 import { IssueChip } from '../../charts/IssueChip';
+import { PanelTable } from '../../charts/PanelTable';
+import { useSelection } from '../../inspector/host';
+import { inTextField } from '../../kit/inTextField';
 import { issueCounts, worstIssue } from '../../vis/issues';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
@@ -298,6 +301,37 @@ function StatStack({
   const stat = view.stat;
   // A gauge's or bullet's grid (T22-023 (b)): the issue chip goes to the first worst tile.
   const stackRef = useRef<HTMLDivElement>(null);
+  // A gauge's or bullet's table view (T22-034): Shift+T flips it, as the bar gauge's.
+  const tileTable = view.vis !== 'stat' && stat !== undefined;
+  const [table, setTable] = useState(false);
+  const selection = useSelection();
+  const selectedKeys = useMemo(() => new Set(selection?.keys ?? []), [selection]);
+  useEffect(() => {
+    const root = stackRef.current;
+    if (root === null || !tileTable) return;
+    const onKey = (e: KeyboardEvent): void => {
+      if (!e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key !== 'T' && e.key !== 't') return;
+      if (inTextField(e.target)) return;
+      e.preventDefault();
+      setTable((on) => !on);
+    };
+    root.addEventListener('keydown', onKey);
+    return () => {
+      root.removeEventListener('keydown', onKey);
+    };
+  }, [tileTable]);
+  // Focus follows the swap: the grid when it opens, the first tile when it closes.
+  const shownTable = useRef(table);
+  useEffect(() => {
+    if (shownTable.current === table) return;
+    shownTable.current = table;
+    const root = stackRef.current;
+    const to = table
+      ? root?.querySelector<HTMLElement>('[role=grid]')
+      : root?.querySelector<HTMLElement>('[data-stat-tile][tabindex="0"]');
+    to?.focus();
+  }, [table]);
   const counts =
     view.vis !== 'stat' && stat !== undefined && stat.all.length > 1 && th !== null
       ? issueCounts(stat.all.map((x) => x.state))
@@ -323,7 +357,18 @@ function StatStack({
         />
       )}
       <div ref={cellRef} className={cx(styles['chartCell'])}>
-        {chart}
+        {tileTable && table ? (
+          <PanelTable
+            rows={stat.rows}
+            title={view.spec.title}
+            selected={selectedKeys}
+            onClose={() => {
+              setTable(false);
+            }}
+          />
+        ) : (
+          chart
+        )}
       </div>
       {footer && (
         <div className={cx(styles['statFooter'])}>

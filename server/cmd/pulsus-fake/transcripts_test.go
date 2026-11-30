@@ -30,11 +30,18 @@ func TestE2ETranscripts(t *testing.T) {
 		"bars-by-version-base", "bars-by-version", "bars-keys", "bars-many", "bars-trunc", "bars-warn",
 		// The board LogQL frame panel's kind probe (plan #67 §5.3).
 		"board-logs-probe-checkout",
+		// The board gauge and bullet (#431 e2e:board-gauge).
+		"bullet-rps",
 		"counter-rate", "counter-raw",
 		// The engine's DSF cases (plan #68 D2): a matrix cut after its first series (E5), a slow
 		// answer and a stream that stalls after its first series (E4).
 		"dsf-cut", "dsf-slow", "dsf-stall",
-		"empty", "gauge-range",
+		"empty",
+		// The board gauge with its baseline run (#431 e2e:board-gauge).
+		"gauge-disk-base", "gauge-disk",
+		// A single stat tile (#174).
+		"gauge-one-range",
+		"gauge-range",
 		// The instant stat (#292): the gauge's instant answer, a copy of the fake's testdata.
 		"gauge",
 		"histogram",
@@ -56,6 +63,8 @@ func TestE2ETranscripts(t *testing.T) {
 		// The range store's set (#304 §A.4): generated waves.
 		"overscan-slow", "overscan-spike", "overscan-wave",
 		"parse-error-nopos", "parse-error-position",
+		// The pie guard set (#175).
+		"pie-negative", "pie-nine", "pie-small",
 		// The multi-query panel set (#204 e2e:board-two-queries): A, B and A / B expanded.
 		"queries-insert", "queries-ratio", "queries-select",
 		// The board refresh follow (ADR-0048 e2e:board-refresh-follow, ADR-0055 an answer slower than
@@ -64,6 +73,8 @@ func TestE2ETranscripts(t *testing.T) {
 		"refresh-follow-wide",
 		"runtimeinfo",
 		"scalar", "slow-final-chromium", "slow-final-firefox", "slow-final-webkit", "slow",
+		// The stat tiles' set (#174): bounds, deltas and a failed baseline.
+		"stat-bounds", "stat-nobase-base", "stat-nobase", "stat-rate-base", "stat-rate",
 		// The table panel's join fixture (#414 e2e:table-panel): A and B.
 		"table-cpu", "table-mem",
 		"too-broad", "truncated",

@@ -1,0 +1,48 @@
+{
+  "name": "bullet-rps",
+  "provenance": {
+    "synthetic": "one service's request rate under its 600/s watch floor for a bullet (#431)"
+  },
+  "match": {
+    "method": "POST",
+    "paths": [
+      "/api/v1/query_range"
+    ],
+    "query": "bullet_rps"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Pulsus-Query-Id": "fake-bullet-rps-1"
+    },
+    "body": {
+      "status": "success",
+      "data": {
+        "resultType": "matrix",
+        "result": [
+          {
+            "metric": {
+              "__name__": "http_requests_per_s",
+              "service": "api"
+            },
+            "values": [
+              [
+                1767225600,
+                "700"
+              ],
+              [
+                1767227400,
+                "600"
+              ],
+              [
+                1767229200,
+                "540"
+              ]
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

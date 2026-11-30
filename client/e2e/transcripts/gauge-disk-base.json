@@ -1,0 +1,52 @@
+{
+  "name": "gauge-disk-base",
+  "provenance": {
+    "synthetic": "gauge-disk a day before: the baseline run at 60 % (#431)"
+  },
+  "match": {
+    "method": "POST",
+    "paths": [
+      "/api/v1/query_range"
+    ],
+    "query": "gauge_disk",
+    "form": {
+      "start": "1767139200",
+      "end": "1767142800"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Pulsus-Query-Id": "fake-gauge-disk-base-1"
+    },
+    "body": {
+      "status": "success",
+      "data": {
+        "resultType": "matrix",
+        "result": [
+          {
+            "metric": {
+              "__name__": "disk_used_percent",
+              "host": "db-1"
+            },
+            "values": [
+              [
+                1767139200,
+                "60"
+              ],
+              [
+                1767141000,
+                "60"
+              ],
+              [
+                1767142800,
+                "60"
+              ]
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

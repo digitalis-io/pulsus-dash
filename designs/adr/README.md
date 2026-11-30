@@ -51,6 +51,7 @@
 | [0051](0051-chart-seam-stat-tiles.md) | The chart engine seam carries stat tiles and the pie: `stats` data, the stat modes, the shared tile grid, the stat's value axis, and the `pie` kind with its layout and validation; amends 0014 §3 and 0037 decision 3 | **Accepted** (on merge of #174 and #175) |
 | [0054](0054-refresh-glide-frames-hold-the-summary.md) | A refresh follow's motion frames hold the frame summary: each frame is reported in `drawn.glide` and the landed summary goes out once, so a glide frame renders nothing on the page; Canvas 2D draws it with no layer blit; `bench:refresh-glide`; amends 0014 §3 and T02-007's v1 note | Proposed |
 | [0055](0055-refresh-window-goes-with-its-answer.md) | A refresh's window goes to the chart with its answer, so a late answer (up to 15 s while it loads) still glides with its data; under reduced motion the refresh holds too and cuts with its answer, unhatched; dev builds show `data-follow-cut` and `data-glide-frames`; amends 0048 and T02-007's v1 note | Proposed |
+| [0057](0057-chart-seam-gauge-and-bullet.md) | The seam carries the gauge and the bullet over the stat's `stats` tiles: their specs with the resolved scale and threshold ranges, the shared tile layout (`gaugeTileRects`, `arcGeometry`), interaction in the DOM with the tiles' brush and the Inspector's target and scale; Canvas 2D until #69's arc mark; amends 0014 §3 | **Accepted** (on merge of #431) |
 
 Format: context, decision, consequences. An ADR is immutable once Accepted. It can be changed
 only by a later ADR that supersedes it.
