@@ -22,6 +22,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { layerRows, selectionRows } from './engine-fixtures-layer.ts';
 import { styleBandRows, styleStackRows } from './engine-fixtures-style.ts';
+import { styleDrawRows } from './engine-fixtures-draw.ts';
 
 export const CLIENT_ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const FIXTURE_DIR = join(CLIENT_ROOT, '..', 'engine', 'fixtures');
@@ -173,6 +174,7 @@ export interface Sources {
   galleryEntries: (w: Window, seed?: number) => Entry[];
   stackedOf: (s: readonly Series[], style: unknown) => { series: readonly Series[] };
   styleOf: (spec: unknown) => unknown;
+  negatedExtent: (w: { min: number; max: number }, style: unknown) => { min: number; max: number };
   axisUnitOf: (spec: unknown) => Unit;
   font: { size: { xs: number }; advance: { mono: number } };
   space: Record<string, number>;
@@ -246,6 +248,7 @@ async function load(): Promise<Sources> {
       'dev/synth.ts',
       'dev/gallery.ts',
       'vis/style.ts',
+      'vis/drawStyle.ts',
       'styles/tokens.ts',
       'engine/wasm/ring.ts',
       'engine/canvas2d/pick.ts',
@@ -1187,6 +1190,7 @@ export async function fixtures(): Promise<Record<string, string>> {
     'area-pieces.json': json(areaPiecesRows()),
     'style-stack.json': json(await styleStackRows(CLIENT_ROOT, GALLERY_WINDOW)),
     'style-bands.json': json(await styleBandRows(CLIENT_ROOT, GALLERY_WINDOW)),
+    'style-draw.json': json(await styleDrawRows(CLIENT_ROOT, GALLERY_WINDOW)),
   };
 }
 

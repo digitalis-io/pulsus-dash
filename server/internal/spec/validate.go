@@ -125,16 +125,23 @@ var (
 	gradientModes     = []string{"none", "opacity", "hue", "scheme"}
 	stackModes        = []string{"none", "normal", "percent"}
 	stackGroupPattern = regexp.MustCompile(`^[A-Za-z0-9 _-]{1,40}$`)
-	reducers          = []string{"last", "first", "mean", "min", "max", "sum", "count"}
-	baselineOffsets   = []string{"1h", "1d", "7d", "28d"}
-	sorts             = []string{"valueDesc", "valueAsc", "label", "none"}
-	orientations      = []string{"horizontal", "vertical"}
-	statOrients       = []string{"auto", "horizontal", "vertical"}
-	pieLabels         = []string{"percent", "value", "name", "none"}
-	layouts           = []string{"single", "grid"}
-	colourModes       = []string{"value", "background", "none"}
-	textModes         = []string{"auto", "value", "valueAndName", "name"}
-	graphModes        = []string{"sparkline", "none"}
+	// drawStyles, lineStyles, showPointsModes, transforms and barAlignments are a line's draw
+	// style values (board spec v22, #406, T27 §6).
+	drawStyles      = []string{"line", "bars", "points"}
+	lineStyles      = []string{"solid", "dash", "dot"}
+	showPointsModes = []string{"auto", "always", "never"}
+	transforms      = []string{"none", "negativeY"}
+	barAlignments   = []string{"before", "centre", "after"}
+	reducers        = []string{"last", "first", "mean", "min", "max", "sum", "count"}
+	baselineOffsets = []string{"1h", "1d", "7d", "28d"}
+	sorts           = []string{"valueDesc", "valueAsc", "label", "none"}
+	orientations    = []string{"horizontal", "vertical"}
+	statOrients     = []string{"auto", "horizontal", "vertical"}
+	pieLabels       = []string{"percent", "value", "name", "none"}
+	layouts         = []string{"single", "grid"}
+	colourModes     = []string{"value", "background", "none"}
+	textModes       = []string{"auto", "value", "valueAndName", "name"}
+	graphModes      = []string{"sparkline", "none"}
 
 	// The widget option values of board spec v5 (T24 §5.1; client OPTION_VALUES). tzName is the
 	// client's TZ_NAME; rfc3339Offset is countdown.to's grammar, before validRFC3339Offset's ranges.
@@ -788,6 +795,7 @@ func (v *validator) options(pointer, kind string, o Options) {
 			return ""
 		})
 	}
+	v.drawStyle(pointer, o)
 	// The table's and the bar gauge's own keys (the table version, #414), in OPTION_ORDER.
 	if kind == "table" {
 		v.tableOptions(pointer, o)
@@ -1027,6 +1035,40 @@ func mappingIssue(m ValueMapping) string {
 		return "colour"
 	}
 	return ""
+}
+
+// drawStyle checks a line's draw style (board spec v22, the draw-style version, #406, T27 §6): a
+// width 0 to 10 in 0.5 steps; the dash, two integers 1 to 64, only with the dash line style; a
+// point size 1 to 40; a bar width 0.1 to 1.
+func (v *validator) drawStyle(pointer string, o Options) {
+	enum := func(key string, s *string, set []string) {
+		if s != nil {
+			v.str(pointer+"/"+key, *s, oneOf(set, optionKey(key)))
+		}
+	}
+	enum("drawStyle", o.DrawStyle, drawStyles)
+	if x := o.LineWidth; x != nil && (*x < 0 || *x > 10 || *x*2 != math.Trunc(*x*2)) {
+		v.add(pointer+"/lineWidth", optionKey("lineWidth"))
+	}
+	enum("lineStyle", o.LineStyle, lineStyles)
+	if o.Dash != nil {
+		ok := o.LineStyle != nil && *o.LineStyle == "dash" && len(o.Dash) == 2
+		for _, x := range o.Dash {
+			ok = ok && x == math.Trunc(x) && x >= 1 && x <= 64
+		}
+		if !ok {
+			v.add(pointer+"/dash", optionKey("dash"))
+		}
+	}
+	enum("showPoints", o.ShowPoints, showPointsModes)
+	if x := o.PointSize; x != nil && (*x != math.Trunc(*x) || *x < 1 || *x > 40) {
+		v.add(pointer+"/pointSize", optionKey("pointSize"))
+	}
+	enum("transform", o.Transform, transforms)
+	if x := o.BarWidth; x != nil && (*x < 0.1 || *x > 1) {
+		v.add(pointer+"/barWidth", optionKey("barWidth"))
+	}
+	enum("barAlignment", o.BarAlignment, barAlignments)
 }
 
 // rowLabels checks a Logs panel's row labels (board spec v12, #298): 1 to 8 unique label names

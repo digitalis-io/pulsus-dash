@@ -128,7 +128,12 @@ var (
 		{"stack", false, tString}, {"stackGroup", false, tString},
 		// Board spec v21 (#208, T21 §5): a histogram's bins, axis, groups and cumulative curve.
 		{"binMode", false, tString}, {"binCount", false, tNumber}, {"binWidth", false, tNumber},
-		{"scale", false, tString}, {"groupMode", false, tString}, {"cumulative", false, tString}}
+		{"scale", false, tString}, {"groupMode", false, tString}, {"cumulative", false, tString},
+		// Board spec v22 (#406, T27 §6): a line's draw style; dash is an array of numbers.
+		{"drawStyle", false, tString}, {"lineWidth", false, tNumber}, {"lineStyle", false, tString},
+		{"dash", false, valueType{kind: kArray, elem: &tNumber}}, {"showPoints", false, tString},
+		{"pointSize", false, tNumber}, {"transform", false, tString}, {"barWidth", false, tNumber},
+		{"barAlignment", false, tString}}
 	// The table's object keys (the table version, #414; the client's OPTION_OBJECT_MEMBERS): a
 	// column's field, width, visibility, cell, alignment, wrap and footer; a cell's type and the
 	// members its type takes (the rules pass); a filter's field, operator and the operands its
@@ -160,8 +165,9 @@ var (
 	zoneShape      = []field{{"tz", true, tString}, {"label", true, tString}}
 	countdownShape = []field{{"to", true, tString}, {"label", true, tString}, {"after", true, tString}}
 	optionKinds    = map[string][]string{
-		"auto":          {"reducer", "parts"},
-		"line":          {"fillOpacity", "gradientMode", "stack", "stackGroup"},
+		"auto": {"reducer", "parts"},
+		"line": {"fillOpacity", "gradientMode", "stack", "stackGroup", "drawStyle", "lineWidth", "lineStyle",
+			"dash", "showPoints", "pointSize", "transform", "barWidth", "barAlignment"},
 		"bars":          {},
 		"heatmap":       {},
 		"stat":          {"reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "colourMode", "textMode", "graphMode", "queryType"},

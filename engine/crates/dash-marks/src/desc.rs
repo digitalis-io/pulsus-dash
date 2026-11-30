@@ -273,6 +273,16 @@ pub enum MarkItem {
         vertices: Vec<FillVertex>,
         reveal_x_css: Option<f32>,
     },
+    /// A line's draw-style shapes (T27-001; #406): its dashes, dots, bars or points, in CSS px,
+    /// drawn in item order (after the fills and strokes before it) by the shape pipeline, clipped
+    /// to `clip` (the plot, x, y, w, h). With `reveal_x_css`, only left of that x. `series` is how
+    /// many series it draws in place of a Line item's strokes (0 for points over a line).
+    Marks {
+        series: u32,
+        shapes: Vec<OverlayShape>,
+        clip: [f32; 4],
+        reveal_x_css: Option<f32>,
+    },
 }
 
 /// One vertex of a [`MarkItem::Fill`]: CSS px and a straight-alpha sRGB colour (not linearised,
@@ -324,6 +334,15 @@ pub enum OverlayShape {
     Disc {
         centre: [f32; 2],
         r_css: f32,
+        colour: Rgba8,
+    },
+    /// A stroke segment from `a` to `b`, `half_w_css` each side; each end round (a join) or butt
+    /// (a dash's own end), as Canvas 2D strokes a dash with butt caps and round joins (#406).
+    Segment {
+        a: [f32; 2],
+        b: [f32; 2],
+        half_w_css: f32,
+        round: [bool; 2],
         colour: Rgba8,
     },
 }

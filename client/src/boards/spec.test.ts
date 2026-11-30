@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { BoardSpec, PanelSpec } from '../api/types';
+import type { BoardSpec, PanelSpec, VisOptions } from '../api/types';
 import { messages } from '../i18n/messages.en-GB';
 import { fieldMessage, saveFieldMessage } from './fieldMessages';
 import { GRID_LIMITS } from './layout';
@@ -594,7 +594,7 @@ describe('unit:board-spec (TS)', () => {
 
   it('every option key has text', () => {
     const catalogue = new Set<string>(Object.values(messages));
-    expect(OPTION_ORDER).toHaveLength(64);
+    expect(OPTION_ORDER).toHaveLength(73);
     // The widget keys (T24 §5.1): content has a byte bound, seconds and date no rule; the geomap's
     // cluster and wheelZoom (T24 §5.15) none either.
     const keyOf: Partial<Record<string, string | null>> = {
@@ -1531,3 +1531,64 @@ describe('unit:board-spec-histogram (TS)', () => {
 
 /** The SHA-256 of `v21-histogram.json`'s canonical form (the Go `v21CanonicalSHA256`). */
 const V21_SHA256 = 'f34b6e525b2052993539344c15312d8923d316fc572a5a333eb25afca9387e0d';
+
+// unit:board-spec-style (#406; T27 §6, T27 §10 S6, T11-016): board spec v22, the draw-style version.
+describe('unit:board-spec-draw-style (TS)', () => {
+  it("the v22 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v22-draw-style.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (board_test.go v22CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      'abb14195d74c1e78e586813cc4818d9c6224276380e99af69d47b5ec1b84bc78',
+    );
+    expect(Object.keys(x.panels[0]?.vis.options ?? {})[0]).toBe('drawStyle');
+  });
+
+  it('draw-style rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('draw-'));
+    expect(rows).toHaveLength(18);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+  });
+
+  it('a kind change keeps the draw keys only on a line, and a dash only with its style', () => {
+    const o: VisOptions = {
+      drawStyle: 'bars',
+      lineWidth: 2.5,
+      lineStyle: 'dash',
+      dash: [6, 3],
+      showPoints: 'always',
+      pointSize: 6,
+      transform: 'negativeY',
+      barWidth: 0.6,
+      barAlignment: 'after',
+    };
+    expect(keepOptions('line', o)).toEqual(o);
+    expect(keepOptions('bars', o)).toBeUndefined();
+    expect(keepOptions('line', { lineStyle: 'dot', dash: [6, 3] })).toEqual({ lineStyle: 'dot' });
+    expect(keepOptions('line', { ...o, lineWidth: 11, pointSize: 0 })).not.toHaveProperty(
+      'lineWidth',
+    );
+  });
+
+  it('the save text: an old server refuses the draw-style options', () => {
+    const spec = fixture('v22-draw-style.json') as BoardSpec;
+    for (const pointer of [
+      '/panels/0/vis/options/drawStyle',
+      '/panels/1/vis/options/lineStyle',
+      '/sections/0/panels/3/vis/options/barAlignment',
+    ]) {
+      expect(saveFieldMessage(spec, { pointer, messageKey: 'board.json.unknownKey' })).toBe(
+        'This server does not support these style options yet',
+      );
+    }
+  });
+});

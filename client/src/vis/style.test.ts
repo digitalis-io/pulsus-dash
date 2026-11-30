@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SeriesFrame } from '../data/frames';
 import type { LineStyle } from '../engine/api';
-import { AUTO_STYLE, resolveStyle, resolveStyles, stackedOf, stackSeries } from './style';
+import { BOARD_STYLE, resolveStyle, resolveStyles, stackedOf, stackSeries } from './style';
 
 const series = (key: string, ts: number[], vs: number[]): SeriesFrame => ({
   key,
@@ -104,22 +104,29 @@ describe('unit:style-geometry stacks (S2)', () => {
 });
 
 describe('resolveStyle (T27-003, T27-004, §6)', () => {
-  it('no style option is the ADR-0036 picture', () => {
-    expect(resolveStyle(undefined)).toBe(AUTO_STYLE);
-    expect(resolveStyle({ stack: 'none' })).toBe(AUTO_STYLE);
+  it('no style option is the ADR-0036 picture, with the board default points (#406)', () => {
+    expect(resolveStyle(undefined)).toBe(BOARD_STYLE);
+    expect(resolveStyle({ stack: 'none' })).toBe(BOARD_STYLE);
+    expect(BOARD_STYLE).toEqual({ fill: 'auto', stack: null, points: 'auto' });
   });
 
   it('fill opacity, gradient, stack and group', () => {
     expect(resolveStyle({ fillOpacity: 30 })).toEqual({
       fill: { opacity: 30, gradient: 'none' },
       stack: null,
+      points: 'auto',
     });
     expect(
       resolveStyle({ fillOpacity: 0, gradientMode: 'scheme', stack: 'percent', stackGroup: 'B' }),
-    ).toEqual({ fill: { opacity: 0, gradient: 'scheme' }, stack: { mode: 'percent', group: 'B' } });
+    ).toEqual({
+      fill: { opacity: 0, gradient: 'scheme' },
+      stack: { mode: 'percent', group: 'B' },
+      points: 'auto',
+    });
     expect(resolveStyle({ stack: 'normal' })).toEqual({
       fill: 'auto',
       stack: { mode: 'normal', group: 'A' },
+      points: 'auto',
     });
   });
 
@@ -128,7 +135,8 @@ describe('resolveStyle (T27-003, T27-004, §6)', () => {
       'a',
       'b',
     ]);
-    expect(m.get('a')).toEqual({ fill: 'auto', stack: { mode: 'normal', group: 'A' } });
-    expect(m.get('b')).toEqual({ fill: null, stack: { mode: 'normal', group: 'A' } });
+    const points = 'auto';
+    expect(m.get('a')).toEqual({ fill: 'auto', stack: { mode: 'normal', group: 'A' }, points });
+    expect(m.get('b')).toEqual({ fill: null, stack: { mode: 'normal', group: 'A' }, points });
   });
 });

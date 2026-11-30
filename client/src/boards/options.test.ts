@@ -150,6 +150,8 @@ describe('unit:board-options (values)', () => {
     'bl-starred-tag',
     // A gradient needs its fill opacity (board spec v20, #405).
     'style-gradient-alone',
+    // A dash needs the dash line style (board spec v22, #406).
+    'draw-dash-without-style',
   ]);
 
   it('optionValueValid is false exactly where the validator reports a value', () => {

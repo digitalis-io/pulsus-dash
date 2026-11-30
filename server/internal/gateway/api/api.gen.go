@@ -1133,6 +1133,27 @@ func (e VisKind) Valid() bool {
 	}
 }
 
+// Defines values for VisOptionsBarAlignment.
+const (
+	After  VisOptionsBarAlignment = "after"
+	Before VisOptionsBarAlignment = "before"
+	Centre VisOptionsBarAlignment = "centre"
+)
+
+// Valid indicates whether the value is a known member of the VisOptionsBarAlignment enum.
+func (e VisOptionsBarAlignment) Valid() bool {
+	switch e {
+	case After:
+		return true
+	case Before:
+		return true
+	case Centre:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for VisOptionsBaselineOffset.
 const (
 	N1d  VisOptionsBaselineOffset = "1d"
@@ -1256,6 +1277,27 @@ func (e VisOptionsDedupe) Valid() bool {
 	case VisOptionsDedupeOff:
 		return true
 	case VisOptionsDedupeSignature:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for VisOptionsDrawStyle.
+const (
+	VisOptionsDrawStyleBars   VisOptionsDrawStyle = "bars"
+	VisOptionsDrawStyleLine   VisOptionsDrawStyle = "line"
+	VisOptionsDrawStylePoints VisOptionsDrawStyle = "points"
+)
+
+// Valid indicates whether the value is a known member of the VisOptionsDrawStyle enum.
+func (e VisOptionsDrawStyle) Valid() bool {
+	switch e {
+	case VisOptionsDrawStyleBars:
+		return true
+	case VisOptionsDrawStyleLine:
+		return true
+	case VisOptionsDrawStylePoints:
 		return true
 	default:
 		return false
@@ -1463,6 +1505,27 @@ func (e VisOptionsLevel) Valid() bool {
 	}
 }
 
+// Defines values for VisOptionsLineStyle.
+const (
+	Dash  VisOptionsLineStyle = "dash"
+	Dot   VisOptionsLineStyle = "dot"
+	Solid VisOptionsLineStyle = "solid"
+)
+
+// Valid indicates whether the value is a known member of the VisOptionsLineStyle enum.
+func (e VisOptionsLineStyle) Valid() bool {
+	switch e {
+	case Dash:
+		return true
+	case Dot:
+		return true
+	case Solid:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for VisOptionsMode.
 const (
 	VisOptionsModeBasic    VisOptionsMode = "basic"
@@ -1661,6 +1724,27 @@ func (e VisOptionsScale) Valid() bool {
 	}
 }
 
+// Defines values for VisOptionsShowPoints.
+const (
+	VisOptionsShowPointsAlways VisOptionsShowPoints = "always"
+	VisOptionsShowPointsAuto   VisOptionsShowPoints = "auto"
+	VisOptionsShowPointsNever  VisOptionsShowPoints = "never"
+)
+
+// Valid indicates whether the value is a known member of the VisOptionsShowPoints enum.
+func (e VisOptionsShowPoints) Valid() bool {
+	switch e {
+	case VisOptionsShowPointsAlways:
+		return true
+	case VisOptionsShowPointsAuto:
+		return true
+	case VisOptionsShowPointsNever:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for VisOptionsShowValues.
 const (
 	VisOptionsShowValuesAlways VisOptionsShowValues = "always"
@@ -1778,6 +1862,24 @@ func (e VisOptionsTextMode) Valid() bool {
 	case VisOptionsTextModeValue:
 		return true
 	case VisOptionsTextModeValueAndName:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for VisOptionsTransform.
+const (
+	VisOptionsTransformNegativeY VisOptionsTransform = "negativeY"
+	VisOptionsTransformNone      VisOptionsTransform = "none"
+)
+
+// Valid indicates whether the value is a known member of the VisOptionsTransform enum.
+func (e VisOptionsTransform) Valid() bool {
+	switch e {
+	case VisOptionsTransformNegativeY:
+		return true
+	case VisOptionsTransformNone:
 		return true
 	default:
 		return false
@@ -2688,6 +2790,8 @@ type VisKind string
 
 // VisOptions defines model for VisOptions.
 type VisOptions struct {
+	BarAlignment   *VisOptionsBarAlignment   `json:"barAlignment,omitempty"`
+	BarWidth       *float32                  `json:"barWidth,omitempty"`
 	BaselineOffset *VisOptionsBaselineOffset `json:"baselineOffset,omitempty"`
 	BinCount       *float64                  `json:"binCount,omitempty"`
 	BinMode        *VisOptionsBinMode        `json:"binMode,omitempty"`
@@ -2700,9 +2804,11 @@ type VisOptions struct {
 	Content        *string                   `json:"content,omitempty"`
 	Countdown      *ClockCountdown           `json:"countdown,omitempty"`
 	Cumulative     *VisOptionsCumulative     `json:"cumulative,omitempty"`
+	Dash           *[]float32                `json:"dash,omitempty"`
 	Date           *bool                     `json:"date,omitempty"`
 	Dedupe         *VisOptionsDedupe         `json:"dedupe,omitempty"`
 	Donut          *bool                     `json:"donut,omitempty"`
+	DrawStyle      *VisOptionsDrawStyle      `json:"drawStyle,omitempty"`
 	FillOpacity    *float32                  `json:"fillOpacity,omitempty"`
 	Filters        *[]TableFilter            `json:"filters,omitempty"`
 	FooterScope    *VisOptionsFooterScope    `json:"footerScope,omitempty"`
@@ -2718,6 +2824,8 @@ type VisOptions struct {
 	Layout         *VisOptionsLayout         `json:"layout,omitempty"`
 	Level          *VisOptionsLevel          `json:"level,omitempty"`
 	Limit          *int                      `json:"limit,omitempty"`
+	LineStyle      *VisOptionsLineStyle      `json:"lineStyle,omitempty"`
+	LineWidth      *float32                  `json:"lineWidth,omitempty"`
 	Location       *GeoLocation              `json:"location,omitempty"`
 	Mappings       *[]ValueMapping           `json:"mappings,omitempty"`
 	Max            *float64                  `json:"max,omitempty"`
@@ -2728,6 +2836,7 @@ type VisOptions struct {
 	Orientation    *VisOptionsOrientation    `json:"orientation,omitempty"`
 	Parts          *bool                     `json:"parts,omitempty"`
 	PerPage        *int                      `json:"perPage,omitempty"`
+	PointSize      *float32                  `json:"pointSize,omitempty"`
 	Prettify       *bool                     `json:"prettify,omitempty"`
 	Query          *string                   `json:"query,omitempty"`
 	QueryType      *VisOptionsQueryType      `json:"queryType,omitempty"`
@@ -2738,6 +2847,7 @@ type VisOptions struct {
 	Rows           *VisOptionsRows           `json:"rows,omitempty"`
 	Scale          *VisOptionsScale          `json:"scale,omitempty"`
 	Seconds        *bool                     `json:"seconds,omitempty"`
+	ShowPoints     *VisOptionsShowPoints     `json:"showPoints,omitempty"`
 	ShowValues     *VisOptionsShowValues     `json:"showValues,omitempty"`
 	Size           *GeoSize                  `json:"size,omitempty"`
 	Sort           *VisOptions_Sort          `json:"sort,omitempty"`
@@ -2747,12 +2857,16 @@ type VisOptions struct {
 	Tag            *AnnotationTag            `json:"tag,omitempty"`
 	TextMode       *VisOptionsTextMode       `json:"textMode,omitempty"`
 	Track          *bool                     `json:"track,omitempty"`
+	Transform      *VisOptionsTransform      `json:"transform,omitempty"`
 	ValueLabels    *bool                     `json:"valueLabels,omitempty"`
 	View           *GeoView                  `json:"view,omitempty"`
 	WheelZoom      *bool                     `json:"wheelZoom,omitempty"`
 	Wrap           *bool                     `json:"wrap,omitempty"`
 	Zones          *[]ClockZone              `json:"zones,omitempty"`
 }
+
+// VisOptionsBarAlignment defines model for VisOptions.BarAlignment.
+type VisOptionsBarAlignment string
 
 // VisOptionsBaselineOffset defines model for VisOptions.BaselineOffset.
 type VisOptionsBaselineOffset string
@@ -2771,6 +2885,9 @@ type VisOptionsCumulative string
 
 // VisOptionsDedupe defines model for VisOptions.Dedupe.
 type VisOptionsDedupe string
+
+// VisOptionsDrawStyle defines model for VisOptions.DrawStyle.
+type VisOptionsDrawStyle string
 
 // VisOptionsFooterScope defines model for VisOptions.FooterScope.
 type VisOptionsFooterScope string
@@ -2799,6 +2916,9 @@ type VisOptionsLayout string
 // VisOptionsLevel defines model for VisOptions.Level.
 type VisOptionsLevel string
 
+// VisOptionsLineStyle defines model for VisOptions.LineStyle.
+type VisOptionsLineStyle string
+
 // VisOptionsMode defines model for VisOptions.Mode.
 type VisOptionsMode string
 
@@ -2823,6 +2943,9 @@ type VisOptionsRows string
 // VisOptionsScale defines model for VisOptions.Scale.
 type VisOptionsScale string
 
+// VisOptionsShowPoints defines model for VisOptions.ShowPoints.
+type VisOptionsShowPoints string
+
 // VisOptionsShowValues defines model for VisOptions.ShowValues.
 type VisOptionsShowValues string
 
@@ -2845,6 +2968,9 @@ type VisOptionsSymbol string
 
 // VisOptionsTextMode defines model for VisOptions.TextMode.
 type VisOptionsTextMode string
+
+// VisOptionsTransform defines model for VisOptions.Transform.
+type VisOptionsTransform string
 
 // From defines model for From.
 type From = int64

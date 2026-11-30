@@ -134,6 +134,28 @@ and, stacked, `drawn` (the top), where the overlay's dots and the click's neares
 `Stacked` keeps every layer in data space (times, tops, bases) for the depth layers of T27 §4.3,
 which land with the 3D work (#69, #410).
 
+#### Draw styles
+
+**Draw styles** (#406, T27-001, T27-005). `LineStyle` also parses the draw members (`draw`,
+`width`, `dash`: solid, `[on, off]` or dot, `points`, `pointSize`, `negateY`, `bar`), each absent
+one at today's picture (`dash_scene::draw_style`). The Line item strokes at the style's width.
+For a dash, dots, bars, points only or a width of 0 (`replaces_stroke`), `build` pushes a
+`MarkItem::Marks` in place of the Line item's strokes: the shapes of `draw_style::style_shapes`
+(the Rust mirror of `vis/drawStyle.ts`, equal bit for bit on `engine/fixtures/style-draw.json`)
+for every shown series, with `series` the count it stands for (`series_of`); for a solid line with
+points on, a second `Marks` item (series 0) follows the Line item. A dash is one
+`OverlayShape::Segment` per pair of a dash's vertices, butt at the dash's own ends and round at
+its joins; dots, lone samples and points are discs; bars are rectangles. Colours are the series
+colour at the item's alpha (the bars' fill opacity; `opacity.dimmed` for a selection's unmatched
+series; the crossfade's share), quantised as Canvas 2D's `withAlpha`. The renderer draws the
+guides gathered before the item, then the item through the overlay's shape pipeline
+(`overlay.wgsl`: an instanced quad per shape in device px, the segment's coverage clamp(r + 0.5 −
+d⊥) with a disc past a round end and the box overlap past a butt end), scissored to the item's
+plot and discarded right of the reveal's x, the same on T1 and T2. Negative-Y builds the drawn
+chunk negated before the stack (`stack_chunk`, cached as a stack is, under `source ^ 2⁶⁰` without
+the cache); `raw` keeps v for the hover, and the auto domain keeps 0 at its top. The shapes are built per frame from the drawn chunk in
+data space, so the 3D forms (#410) can draw the same chunk per lane.
+
 `Renderer::render` returns `Some(DrawnEvent)` only for a complete frame at a non-zero size with at
 least one item (the `drawn` event of ADR-0019, #90; Part C emits it).
 
