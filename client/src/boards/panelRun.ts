@@ -833,6 +833,11 @@ function viewOf(run: PanelRun, panelVis: DataPanelSpec['vis'], title: string): P
       lang: o.logKind !== undefined ? 'logql' : 'promql',
     });
   }
+  // The gauge and the bullet are stored from the gauge version (#430) and drawn by #431: pending,
+  // so no query reaches here; a stale answer shows the pending text.
+  if (vis === 'gauge' || vis === 'bullet') {
+    return message('kindUnavailable', t('panel.kindUnavailable'));
+  }
   // A board `auto` panel chooses from the default set (T22 §4.5, owner): never a bar chart.
   const auto = autoVis({
     histogram: o.planned.histogram,

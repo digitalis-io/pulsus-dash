@@ -122,7 +122,9 @@ var (
 		{"joinBy", false, valueType{kind: kArray, elem: &tString}},
 		{"columns", false, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: columnShape}}},
 		{"filters", false, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: filterShape}}},
-		{"footerScope", false, tString}, {"frozen", false, tNumber}, {"track", false, tBool}}
+		{"footerScope", false, tString}, {"frozen", false, tNumber}, {"track", false, tBool},
+		// The gauge version (#430, T22 §4.8.2): a bullet's target and a gauge's band ring.
+		{"target", false, tNumber}, {"bands", false, tBool}}
 	// The table's object keys (the table version, #414; the client's OPTION_OBJECT_MEMBERS): a
 	// column's field, width, visibility, cell, alignment, wrap and footer; a cell's type and the
 	// members its type takes (the rules pass); a filter's field, operator and the operands its
@@ -154,7 +156,7 @@ var (
 	zoneShape      = []field{{"tz", true, tString}, {"label", true, tString}}
 	countdownShape = []field{{"to", true, tString}, {"label", true, tString}, {"after", true, tString}}
 	optionKinds    = map[string][]string{
-		"auto":          {"reducer", "parts"},
+		"auto":          {"reducer", "parts", "target"},
 		"line":          {},
 		"bars":          {},
 		"heatmap":       {},
@@ -169,6 +171,8 @@ var (
 		"stateTimeline": {"mappings", "showValues", "rowHeight", "perPage"},
 		"table":         {"sort", "labels", "groupBy", "rows", "reducers", "joinBy", "columns", "filters", "footerScope", "frozen"},
 		"bargauge":      {"reducer", "categoryBy", "sort", "orientation", "min", "max", "mode", "track"},
+		"gauge":         {"reducer", "baselineOffset", "sort", "min", "max", "layout", "queryType", "bands"},
+		"bullet":        {"reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "queryType", "target"},
 	}
 	panelShape = []field{{"id", true, tString}, {"title", true, tString},
 		{"grid", true, valueType{kind: kObject, shape: gridShape}},

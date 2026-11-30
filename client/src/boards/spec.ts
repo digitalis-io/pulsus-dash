@@ -10,7 +10,8 @@
  * the log-view version, by #370: a Logs panel's `minimap` and `prettify`, bools without a rule; v17,
  * the log-dedupe version, by #372: a Logs panel's `dedupe`; v18, the state-timeline version, by
  * #170: the kind `stateTimeline` and its options; v19, the table version, by #414: the kinds
- * `table` and `bargauge` and their options): the server's validator
+ * `table` and `bargauge` and their options; v26, the gauge version, by #430: the kinds `gauge` and
+ * `bullet`, a bullet's `target` and a gauge's `bands`): the server's validator
  * (`server/internal/spec/shape.go`, `validate.go`) ported to parsed JSON, canonical JSON and panel
  * ids. The two are held together by the shared fixtures `api/fixtures/board-spec/`.
  *
@@ -139,6 +140,8 @@ const VIS_KINDS: readonly string[] = [
   'stateTimeline',
   'table',
   'bargauge',
+  'gauge',
+  'bullet',
 ];
 const TIME_PATTERN =
   /^(now|now\/d|now-[1-9][0-9]{0,4}[smhdw]|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{3})?)?(Z|[+-]\d{2}:\d{2}))$/;
@@ -479,6 +482,17 @@ export function isBoardQuery(s: string): boolean {
 /** Code points, as Go's `utf8.RuneCountInString`. */
 function runes(s: string): number {
   return Array.from(s).length;
+}
+
+/**
+ * A valid target (the gauge version, #430, T22 §4.8.2; the Go `validTarget`): |t| ≤ 1e15 and, when
+ * min and max are both set and valid (each within 1e15, min < max), min ≤ t ≤ max.
+ */
+export function validTarget(t: number, min: number | undefined, max: number | undefined): boolean {
+  if (Math.abs(t) > MAX_OPTION_ABS) return false;
+  if (min === undefined || max === undefined) return true;
+  if (Math.abs(min) > MAX_OPTION_ABS || Math.abs(max) > MAX_OPTION_ABS || min >= max) return true;
+  return t >= min && t <= max;
 }
 
 /** `s` has `lo` to `hi` code points and no U+0000 (the Go `runesIn`). */
@@ -876,6 +890,10 @@ function checkRules(c: Collector, b: BoardSpec): void {
     stateOptions(pointer, o);
     // The table's own keys (the table version, #414), in OPTION_ORDER.
     if (kind === 'table') tableOptions(pointer, o);
+    // A bullet's target (the gauge version, #430), last in OPTION_ORDER; bands has no rule.
+    if (o.target !== undefined && !validTarget(o.target, o.min, o.max)) {
+      c.add(`${pointer}/target`, invalid('target'));
+    }
   };
   // A table's sort (`validate.go` `tableSort`): 1 to 3 keys of a field id and asc or desc, any
   // problem reported once at the list.
@@ -1223,7 +1241,7 @@ export function nextId(spec: BoardSpec, prefix: string): string {
  * `mode: search` and its `tag` as for `mode: tag`. A key the kind does not allow is not valid.
  */
 export function optionValueValid(kind: PanelVisKind, key: OptionKey, v: unknown): boolean {
-  if (!(OPTION_KEYS[kind] as readonly OptionKey[] | undefined)?.includes(key)) return false;
+  if (!OPTION_KEYS[kind].includes(key)) return false;
   // A key whose rule depends on `mode` is checked with the mode it belongs to.
   const mode =
     key === 'language'

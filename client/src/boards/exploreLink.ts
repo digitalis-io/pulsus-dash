@@ -20,9 +20,17 @@ export function exploreHref(
 ): string | null {
   if (expanded === null) return null;
   const k = panel.vis.kind;
-  // Logs and the kinds Explore does not draw (pie, #173 Part 1; table and bar gauge, #414) open
-  // on Auto; a bar chart opens Explore's bar chart (#173 Part 3b).
-  const vis = k === 'logs' || k === 'pie' || k === 'table' || k === 'bargauge' ? 'auto' : k;
+  // Logs and the kinds Explore does not draw (pie, #173 Part 1; table and bar gauge, #414; gauge
+  // and bullet, #430) open on Auto; a bar chart opens Explore's bar chart (#173 Part 3b).
+  const vis =
+    k === 'logs' ||
+    k === 'pie' ||
+    k === 'table' ||
+    k === 'bargauge' ||
+    k === 'gauge' ||
+    k === 'bullet'
+      ? 'auto'
+      : k;
   return exploreHrefFor(tenant, primaryQuery(panel).lang, vis, search, expanded, filters);
 }
 

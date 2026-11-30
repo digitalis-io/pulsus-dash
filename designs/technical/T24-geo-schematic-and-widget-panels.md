@@ -1378,7 +1378,7 @@ gate whatever its number).
 | stat-instant version | a stat's `vis.options.queryType` (`range`, `instant`; [T22](T22-value-categorical-and-table-panels.md) T22-020, §6.5) | #292, landed | v14 |
 | state-timeline version | the kind `stateTimeline` and its `vis.options` `mappings`, `showValues`, `rowHeight`, `perPage` ([T21](T21-time-and-distribution-panels.md) §5) | #170, landed | v18 |
 | table version | the kinds `table` and `bargauge` and their `vis.options` ([T22](T22-value-categorical-and-table-panels.md) §4.7.8) | #155 (B2 #414, coded; the bar gauge drawn by B3 #415) | v19 |
-| gauge version | the kinds `gauge` and `bullet` and their `vis.options` (`target`, `bands`; [T22](T22-value-categorical-and-table-panels.md) §4.8.2) | #165 (D1) | the next free (v20 or later) |
+| gauge version | the kinds `gauge` and `bullet` and their `vis.options` (`target`, `bands`; [T22](T22-value-categorical-and-table-panels.md) §4.8.2) | #165 (D1 #430, coded; drawn by D2 #431) | v26 (after v20 to v25 of #405, #208, #406, #407 and #408) |
 | grouped-bars version | a bar chart's `vis.options` `groupBy` and `groupMode` ([T22](T22-value-categorical-and-table-panels.md) §4.9.2) | #167 (E1) | the next free (v20 or later) |
 | status-history version | the kind `statusHistory` and its `vis.options` (`worstIs`, `rowSort`; [T21](T21-time-and-distribution-panels.md) §4.7.2), after the state timeline's (#170) | #166 (G1) | the next free (v20 or later) |
 

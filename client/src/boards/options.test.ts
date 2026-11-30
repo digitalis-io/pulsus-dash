@@ -148,6 +148,9 @@ describe('unit:board-options (values)', () => {
     'w-text-language-md',
     'bl-recent-query',
     'bl-starred-tag',
+    // A target outside [min, max] (the gauge version, #430).
+    'gauge-target-outside',
+    'gauge-target-below-min',
   ]);
 
   it('optionValueValid is false exactly where the validator reports a value', () => {

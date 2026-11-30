@@ -15,9 +15,9 @@ every version, the actor of every audit event, and the owner of the starred and 
 The tables are described in [the database page](database.md#schema-migration-2), and the board
 tags cache in [migration 4](database.md#schema-migration-4).
 
-## Board spec v19
+## Board spec v26
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 19. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 26. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -41,7 +41,9 @@ version 16, the log-view version (#370), adds a Logs panel's options `minimap` a
 `dedupe` ([log dedupe](#log-dedupe-v17)); version 18, the state-timeline version (#170), adds the
 data kind `stateTimeline` and its options ([state timeline](#state-timeline-statetimeline-v18));
 version 19, the table version (#414), adds the kinds `table` and `bargauge` and their options
-([tables](#tables-table-and-bargauge-v19)).
+([tables](#tables-table-and-bargauge-v19)); versions 20 to 25 are those of #405, #208, #406, #407
+and #408, open beside this one; version 26, the gauge version (#430), adds the kinds `gauge` and
+`bullet` with the options `target` and `bands` ([gauges](#gauges-gauge-and-bullet-v26)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -536,6 +538,29 @@ A regex or an expression is not parsed by the server: the client's view reports 
 inline and filters nothing. The fixtures are `v19-table.json` and the `table-` rows of
 `invalid.json`.
 
+#### Gauges: `gauge` and `bullet` (v26)
+
+The gauge version (#430, [T22](../../designs/technical/T22-value-categorical-and-table-panels.md)
+§4.8.2) adds the data kinds `gauge` and `bullet`. Both are stored and validated now, and show "This
+chart type isn't available in this version yet" until #431 draws them. Their keys come last in the
+rules order. An older server refuses the kinds with `board.vis.kind.invalid`, and a `target` on an
+`auto` panel with `board.json.unknownKey`; the client shows either as "This server does not support
+gauge panels yet".
+
+| Key | Values | Default | Kinds | Error |
+|---|---|---|---|---|
+| `reducer`, `baselineOffset`, `sort`, `layout`, `queryType` | as the stat's | as the stat's | gauge, bullet | as the stat's |
+| `min`, `max` | as the stat's | auto: [0 or the least negative value, the nice maximum] | gauge, bullet | as the stat's |
+| `orientation` | `horizontal`, `vertical` | `horizontal` | bullet | `orientation.invalid` |
+| `target` | a number, \|v\| ≤ 1e15; inside [`min`, `max`] when both are set | none | bullet, auto | `target.invalid` |
+| `bands` | bool | true | gauge | |
+
+A target on any other kind, `bands` on a bullet, and `orientation`, `colourMode`, `textMode` or
+`graphMode` on a gauge are `board.json.unknownKey`. A kind change in the editor keeps the valid
+keys: stat, gauge and bullet keep `reducer`, `layout`, `min` and `max`; `target` stays only on a
+bullet or an auto panel, and is dropped when it falls outside the kept bounds. The fixtures are
+`v26-gauge.json` and the `gauge-` rows of `invalid.json`.
+
 #### Board variables (v9)
 
 `variables` is an array of at most 32 `BoardVariable` objects (#289, IA-006): saved definitions
@@ -720,24 +745,25 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 19 is the current
-version; a version 1 to 18 spec is a subset of it and reads unchanged (the identity upcast:
-versions 1 to 19 decode unchanged; a one-query panel keeps its `query`). Every write stores version 19. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 26 is the current
+version; a version 1 to 25 spec is a subset of it and reads unchanged (the identity upcast:
+versions 1 to 26 decode unchanged; a one-query panel keeps its `query`). Every write stores version 26. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v18 row | Reads a v19 row | Writes |
+| Server | Reads a v1 to v25 row | Reads a v26 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 19 |
-| the previous release (v18), during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | 18 |
+| this release | unchanged | parsed | `schema_version` 26 |
+| the previous release (v25 or older), during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | its own |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v19 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with a table or bar gauge panel sent to the previous release (`POST`, or `PUT` over a board it can
+v26 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with a gauge or bullet panel sent to the previous release (`POST`, or `PUT` over a board it can
 read) is 400, the first field `board.vis.kind.invalid` at `/panels/<i>/vis/kind`: it knows no such
 kind, so nothing is written. The web client shows that refusal as "This server does not support
-table panels yet". The v18 → v17 upgrade behaved the same way for a state timeline panel, with
+gauge panels yet". The v19 → v18 upgrade behaved the same way for a table or bar gauge panel
+("This server does not support table panels yet"). The v18 → v17 upgrade behaved the same way for a state timeline panel, with
 `board.vis.kind.invalid` at `/panels/<i>/vis/kind` ("This server does not support state timeline
 panels yet"). The v17 → v16 upgrade behaved the same way for a Logs panel's `dedupe`,
 with `board.json.unknownKey` at `/panels/<i>/vis/options/dedupe` ("This server does not support

@@ -77,7 +77,7 @@ var (
 	// the client's QUERY_REFS and REF_LANGS): an expression runs in the panel's data language.
 	queryRefs = []string{"A", "B", "C", "D"}
 	refLangs  = []string{"promql", "logql", langExpression}
-	visKinds  = []string{"auto", "line", "bars", "heatmap", "stat", "logs", "barchart", "pie", "text", "clock", "boardList", "geomap", "stateTimeline", "table", "bargauge"}
+	visKinds  = []string{"auto", "line", "bars", "heatmap", "stat", "logs", "barchart", "pie", "text", "clock", "boardList", "geomap", "stateTimeline", "table", "bargauge", "gauge", "bullet"}
 	// widgetKinds are the kinds without a query (board spec v5, T24-003; boardList by v6); the
 	// others in visKinds are data panels.
 	widgetKinds = []string{"text", "clock", "boardList"}
@@ -711,6 +711,23 @@ func (v *validator) options(pointer, kind string, o Options) {
 	if kind == "table" {
 		v.tableOptions(pointer, o)
 	}
+	// A bullet's target (the gauge version, #430, T22 §4.8.2), last in OPTION_ORDER; bands is a
+	// bool without a rule.
+	if t := o.Target; t != nil && !validTarget(*t, o.Min, o.Max) {
+		v.add(pointer+"/target", optionKey("target"))
+	}
+}
+
+// validTarget reports whether t is a valid target (#430, T22 §4.8.2; the client's validTarget):
+// |t| <= 1e15 and, when min and max are both set and valid, min <= t <= max.
+func validTarget(t float64, lo, hi *float64) bool {
+	if math.Abs(t) > maxOptionAbs {
+		return false
+	}
+	if lo == nil || hi == nil || math.Abs(*lo) > maxOptionAbs || math.Abs(*hi) > maxOptionAbs || *lo >= *hi {
+		return true
+	}
+	return t >= *lo && t <= *hi
 }
 
 // fieldID reports whether s is a table field id: 1 to 256 code points.

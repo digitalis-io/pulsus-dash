@@ -27,9 +27,11 @@ import (
 // adds a Logs panel's options minimap and prettify (#370, T26 §5.3); 17, the log-dedupe version,
 // adds a Logs panel's option dedupe (#372, T26 §5.3); 18, the state-timeline version, adds vis.kind
 // stateTimeline with its options mappings, showValues, rowHeight and perPage (#170, T21 §5); 19, the
-// table version, adds the kinds table and bargauge and their options (#414, T22 §4.7.8). Each
-// version is a subset of the next.
-const BoardSchemaVersion int64 = 19 // adds table and bargauge, the table version (#414)
+// table version, adds the kinds table and bargauge and their options (#414, T22 §4.7.8); 20 to 25
+// are the versions of #405, #208, #406, #407 and #408; 26, the gauge version, adds the kinds gauge
+// and bullet with their options target and bands (#430, T22 §4.8.2). Each version is a subset of
+// the next.
+const BoardSchemaVersion int64 = 26 // adds gauge and bullet, the gauge version (#430)
 
 // Board is a board spec. Panels are the ungrouped panels drawn above the sections. Tags are 0 to
 // 16 unique AnnotationTags in their order; an empty list is the same as none (no key).
@@ -236,7 +238,8 @@ type Options struct {
 	FooterScope *string       `json:"footerScope,omitempty"`
 	Frozen      *float64      `json:"frozen,omitempty"` // a JSON number; the rules pass requires 0–3
 	Track       *bool         `json:"track,omitempty"`
-	// Gauge and bullet (v26, the gauge version, #430, T22 §4.8.2).
+	// Gauge and bullet (v26, the gauge version, #430, T22 §4.8.2): a bullet's (or an auto panel's)
+	// target, |v| <= 1e15 and inside [min, max] when both are set, and a gauge's band ring.
 	Target *float64 `json:"target,omitempty"`
 	Bands  *bool    `json:"bands,omitempty"`
 }

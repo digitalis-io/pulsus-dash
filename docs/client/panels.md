@@ -791,13 +791,58 @@ view), `e2e:bargauge-panel`, `golden:gallery` and `golden:interim-gallery` `barg
 `bargauge-gradient` (dark, light, greyscale; Canvas 2D for both until #69's marks), and
 `bench:frame-gallery` `bargauge-2000` (report only: a 2 000-row scroll on Canvas 2D).
 
+## Gauge and bullet (#430)
+
+A **gauge** and a **bullet** ([T22](../../designs/technical/T22-value-categorical-and-table-panels.md)
+§4.8) read the stat's tiles: one per reduced series, named, sorted, capped at 64 and with the
+baseline run's values (`tilesOf` in `vis/stat.ts`). The kinds are stored from board spec v26 and
+are pending (`PENDING_KINDS`: no query, "This chart type isn't available in this version yet") until
+#431 draws them.
+
+### The plans (`vis/gauge.ts`)
+
+- **`gaugePlan(r, o)` and `bulletPlan(r, o)`** take the stat plan's inputs (title, resolved unit,
+  options, thresholds, legend template, baseline result). They give the spec (the scale, the
+  layout, the threshold steps and `direction`, the baseline offset with a baseline run; a gauge's
+  `bands`, a bullet's `orientation` and `target`), the bands, the `stats` frame data, each drawn
+  tile with its band index and `vs target`, every pre-cap tile, the layout (`grid` with more than
+  one tile, and the stat's `N series: shown as a grid` notice when the panel asked for `single`),
+  the coverage (with the tiles outside a fixed range) and the baseline's completeness.
+- **Options (`gaugeOptions`, `bulletOptions` in `boards/options.ts`).** As the stat's: `last`, no
+  baseline, `valueDesc`, auto bounds, `single`, a `range` query. A gauge adds `bands` (on); a bullet
+  `orientation` (`horizontal`) and `target` (none).
+- **The scale (`gaugeScale`).** `resolveBounds(min, max, auto)`: the auto minimum is 0, or the least
+  finite value or target when it is negative; the auto maximum is `niceMax` over the values, the
+  target and the threshold steps. For `percent` it stays 100 (1 for `percentunit`) unless a value or
+  the target is above it. 87 % gives 0–100, 3.2 gives 0–5, 87 with a target of 120 gives 0–200.
+- **The bands (`gaugeBands`, `bandAt`, `bandAlpha`).** The finite steps inside the scale cut it
+  into bands in the state a value there has (above: from the band's lower edge; below: from its
+  upper edge), neighbours of one state merged; no thresholds, no bands. Watch 80 and failing 90
+  over 0–100 give `[0, 80)` ok, `[80, 90)` watch and `[90, 100]` failing. `bandAt` is the band
+  holding a value (the end bands for a value off the scale, −1 for NaN). A gauge draws a state band
+  at 35 % and the value's band at 100 %; a bullet's ranges are 18 % with the value's at 30 %; OK
+  bands are opaque surface tokens.
+- **`vsTarget(v, target, thresholds)`** is `▲ 12.5 % vs target`, `▼ …` or `= 0 % vs target`
+  from (v − target)/|target| (`deltaText`). Its tone is the tile's state when the miss is on the
+  thresholds' bad side (above: over the target; below: under it) and the state is not OK, else
+  `secondary` (`text-secondary`). No target, a zero target or no value gives none.
+
+### Auto-vis row 7 (T22-031)
+
+`autoVis` takes `thresholds` (the panel has steps) and `target` (it has `options.target`). A
+scalar, or an instant result of one series with one sample, is a `bullet` when either is set and
+the caller's `available` set has `bullet`, else a `stat`. Gauge is never automatic. A board's
+stored `auto` panel passes the default set (`SHIPPED_VIS`, no bullet), so it stays a stat until
+`legacyAuto` (#237); the editor's draft preview and Explore pass a set with `bullet` once #431
+draws it.
+
 ## Designs
 
 - [T22](../../designs/technical/T22-value-categorical-and-table-panels.md): T22-003, T22-004
   (names, visible labels), T22-005, T22-006 (cap, drawn cap, `tooSmall`, meter), T22-007 (the
   filter decision), T22-011 (tooltip lines), T22-012 (the baseline window and run), T22-013 (rows,
   CSV and the table view), T22-014 (facts), §4.1, §4.2, §4.3, §4.5 row 11 (by surface), §5.1,
-  §5.2, §6.1, §10.3.
+  §5.2, §6.1, §10.3; T22-031 (row 7), T22-032 and T22-033 (the gauge and bullet plans), §4.8.
 - [ADR-0029](../../designs/adr/0029-bar-chart-keys-and-brush.md) (the keys and the brush).
 - [ADR-0051](../../designs/adr/0051-chart-seam-stat-tiles.md) (the stat tiles' seam, grid and
   modes); T22 §10.4 (I2).

@@ -371,7 +371,9 @@ describe('unit:autovis-table row 7 (#430, T22-031)', () => {
     atMs: 0,
     completeness: EMPTY_COMPLETENESS,
   };
-  const singles = [fromInstant(scalar), fromInstant(instant(one([0], [87])))];
+  const single = fromInstant(scalar);
+  const vector = fromInstant(instant(one([0], [87])));
+  const singles = [single, vector];
   const withBullet = new Set<AutoKind>([...SHIPPED_VIS, 'bullet']);
 
   it('with bullet available: a threshold → bullet, only a target → bullet, neither → stat', () => {
@@ -405,7 +407,7 @@ describe('unit:autovis-table row 7 (#430, T22-031)', () => {
 
   it('a board auto panel stored before the gauge version stays a stat (the default set)', () => {
     expect(SHIPPED_VIS.has('bullet' as never)).toBe(false);
-    expect(autoVis({ ...NO, result: singles[1]!, thresholds: true, target: true })).toEqual({
+    expect(autoVis({ ...NO, result: vector, thresholds: true, target: true })).toEqual({
       vis: 'stat',
       rule: 7,
     });
@@ -418,8 +420,6 @@ describe('unit:autovis-table row 7 (#430, T22-031)', () => {
       vis: 'line',
       rule: 14,
     });
-    expect(autoVis({ ...NO, result: singles[0]!, available: all, target: true }).vis).toBe(
-      'bullet',
-    );
+    expect(autoVis({ ...NO, result: single, available: all, target: true }).vis).toBe('bullet');
   });
 });

@@ -171,6 +171,8 @@ const KINDS: readonly { id: DataVisKind; label: MessageId }[] = [
 const PENDING_LABELS: Readonly<Partial<Record<DataVisKind, MessageId>>> = {
   pie: 'editor.vis.pie',
   bargauge: 'editor.vis.bargauge',
+  gauge: 'editor.vis.gauge',
+  bullet: 'editor.vis.bullet',
 };
 
 /**

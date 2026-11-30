@@ -843,7 +843,7 @@ components:
       additionalProperties: false
       required: [kind]
       properties:
-        kind: { type: string, enum: [auto, line, bars, heatmap, stat, logs, barchart, pie, text, clock, boardList, geomap, stateTimeline, table, bargauge] }
+        kind: { type: string, enum: [auto, line, bars, heatmap, stat, logs, barchart, pie, text, clock, boardList, geomap, stateTimeline, table, bargauge, gauge, bullet] }
         thresholds: { $ref: '#/components/schemas/Thresholds' }
         legend: { $ref: '#/components/schemas/Legend' }
         unit: { $ref: '#/components/schemas/PanelUnit' }
@@ -963,6 +963,11 @@ components:
         footerScope: { type: string, enum: [filtered, all] }
         frozen: { type: integer, minimum: 0, maximum: 3 }
         track: { type: boolean }
+        # The gauge version (#430, T22 §4.8.2): a bullet's (or an auto panel's) target, |v| <= 1e15
+        # and inside [min, max] when both are set, and a gauge's band ring (true when absent). A
+        # bullet's orientation is horizontal or vertical. Server rules (board.options.<key>.invalid).
+        target: { type: number, format: double }
+        bands: { type: boolean }
     # A table's sort key (#414): a field id and a direction.
     TableSortKey:
       type: object

@@ -594,7 +594,7 @@ describe('unit:board-spec (TS)', () => {
 
   it('every option key has text', () => {
     const catalogue = new Set<string>(Object.values(messages));
-    expect(OPTION_ORDER).toHaveLength(54);
+    expect(OPTION_ORDER).toHaveLength(56);
     // The widget keys (T24 §5.1): content has a byte bound, seconds and date no rule; the geomap's
     // cluster and wheelZoom (T24 §5.15) none either.
     const keyOf: Partial<Record<string, string | null>> = {
@@ -608,8 +608,10 @@ describe('unit:board-spec (TS)', () => {
       wrap: null,
       minimap: null,
       prettify: null,
-      // The bar gauge's track (the table version, #414): a bool, no rule.
+      // The bar gauge's track (the table version, #414): a bool, no rule; the gauge's bands
+      // (the gauge version, #430) the same.
       track: null,
+      bands: null,
     };
     for (const k of OPTION_ORDER) {
       const rule = keyOf[k] === undefined ? `${k}.invalid` : keyOf[k];
@@ -1489,7 +1491,7 @@ describe('unit:board-spec-gauge (TS)', () => {
           },
         ],
         sections: [],
-      } as BoardSpec);
+      });
     expect(one({ min: 0, target: 150 })).toEqual([]);
     expect(one({ max: 100, target: -5 })).toEqual([]);
     expect(one({ min: 0, max: 100, target: 100 })).toEqual([]);

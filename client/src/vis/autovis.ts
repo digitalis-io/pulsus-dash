@@ -1,5 +1,6 @@
 /**
- * Auto-vis (plan #63 §4.2; VIZ-065 Table 5-13 rows 5, 6, 7, 9, 11, 13, 14; SRF-030): the vis the Explore
+ * Auto-vis (plan #63 §4.2; VIZ-065 Table 5-13 rows 5, 6, 7, 9, 11, 13, 14; SRF-030; row 7's bullet
+ * by #430, T22-031): the vis the Explore
  * page and a board panel draw a result with, unless the URL's or the panel's `vis` overrides it.
  * The first matching row wins; a row picks only a kind in `available` (#173 Part 2).
  */
@@ -14,10 +15,11 @@ import { matchMapping } from './valueMappings';
  */
 export type VisKind = Exclude<SeamVisKind, 'geomap'>;
 /**
- * The kinds auto-vis can choose: the seam kinds and the DOM table (row 13, #413). A caller gets
- * `table` only when its `available` set holds it, so the other callers keep `VisKind`.
+ * The kinds auto-vis can choose: the seam kinds, the DOM table (row 13, #413) and the bullet (row
+ * 7, #430, T22-031). A caller gets `table` or `bullet` only when its `available` set holds it, so
+ * the other callers keep `VisKind`.
  */
-export type AutoKind = VisKind | 'table';
+export type AutoKind = VisKind | 'table' | 'bullet';
 import { isHistogram } from './histogram';
 
 /** A query result as the Explore page shows it. */
@@ -91,8 +93,10 @@ export const EXPLORE_VIS: ReadonlySet<VisKind> = new Set<VisKind>([
 ]);
 
 /**
- * The auto vis of a result. A range result is never a stat (row 7 is "1 series, 1 value"): the
- * BFF grids it, so a series with one sample is a series with gaps. Row 11 (bar chart) needs the
+ * The auto vis of a result. A range result is never a stat or a bullet (row 7 is "1 series, 1
+ * value"): the BFF grids it, so a series with one sample is a series with gaps. Row 7 gives a bullet
+ * with thresholds or a target when `available` has one (T22-031); a board's stored `auto` panel
+ * passes the default set, without it, so it stays a stat until `legacyAuto` (#237). Row 11 (bar chart) needs the
  * kind in `available` (default `SHIPPED_VIS`, without it; Explore passes `EXPLORE_VIS`).
  */
 export function autoVis<K extends AutoKind = VisKind>(i: {
@@ -111,19 +115,26 @@ export function autoVis<K extends AutoKind = VisKind>(i: {
   readonly parts?: boolean;
   /** The planner's `partition` (row 11's pie). */
   readonly partition?: boolean;
+  /** The panel has threshold steps (row 7's bullet, T22-031). */
+  readonly thresholds?: boolean;
+  /** The panel has an `options.target` (row 7's bullet, T22-031). */
+  readonly target?: boolean;
 }): AutoVis<K> {
   const pick = (vis: AutoKind, rule: AutoVis['rule']): AutoVis<K> => ({ vis: vis as K, rule });
   const r = i.result;
   if (r.kind === 'string') return { vis: null, rule: null };
   if (i.histogram && r.kind === 'series' && isHistogram(r.series)) return pick('heatmap', 5);
   if (i.rateApplied) return pick('line', 6);
+  const available: ReadonlySet<AutoKind> = i.available ?? SHIPPED_VIS;
   if (
     r.kind === 'scalar' ||
     (r.source === 'instant' && r.series.length === 1 && r.series[0]?.timestamps.length === 1)
   ) {
-    return pick('stat', 7);
+    // T22-031 (VIZ-039): a value against a threshold or a target is a bullet where the caller's
+    // set has one; else a stat. Gauge is never automatic.
+    const against = i.thresholds === true || i.target === true;
+    return pick(against && available.has('bullet') ? 'bullet' : 'stat', 7);
   }
-  const available: ReadonlySet<AutoKind> = i.available ?? SHIPPED_VIS;
   if (available.has('stateTimeline') && stateLike(r, i.mappings ?? [])) {
     return pick('stateTimeline', 9);
   }
