@@ -186,8 +186,17 @@ func TestUpcasterAcceptsV1Unchanged(t *testing.T) {
 			if got, want := canon(t, b16), canon(t, raw); !bytes.Equal(got, want) {
 				t.Errorf("DecodeBoard(raw, 16) = %s, want %s", got, want)
 			}
-			if _, err := DecodeBoard(raw, 17); !errors.Is(err, ErrSchemaTooNew) {
-				t.Errorf("DecodeBoard(raw, 17) = %v, want ErrSchemaTooNew", err)
+			// Version 17 adds a Logs panel's dedupe, the log-dedupe version (#372): the identity
+			// again.
+			b17, err := DecodeBoard(raw, 17)
+			if err != nil {
+				t.Fatalf("DecodeBoard(raw, 17): %v", err)
+			}
+			if got, want := canon(t, b17), canon(t, raw); !bytes.Equal(got, want) {
+				t.Errorf("DecodeBoard(raw, 17) = %s, want %s", got, want)
+			}
+			if _, err := DecodeBoard(raw, 18); !errors.Is(err, ErrSchemaTooNew) {
+				t.Errorf("DecodeBoard(raw, 18) = %v, want ErrSchemaTooNew", err)
 			}
 			if _, err := DecodeBoard(raw, 0); !errors.Is(err, ErrSchemaVersion) {
 				t.Errorf("DecodeBoard(raw, 0) = %v, want ErrSchemaVersion", err)
@@ -234,8 +243,8 @@ func TestDecodeBoardUpTo(t *testing.T) {
 	if got, want := canon(t, b), canon(t, raw); !bytes.Equal(got, want) {
 		t.Errorf("DecodeBoardUpTo(raw, 2, 2) = %s, want %s", got, want)
 	}
-	if BoardSchemaVersion != 16 {
-		t.Errorf("BoardSchemaVersion = %d, want 16", BoardSchemaVersion)
+	if BoardSchemaVersion != 17 {
+		t.Errorf("BoardSchemaVersion = %d, want 17", BoardSchemaVersion)
 	}
 }
 
@@ -1099,9 +1108,6 @@ const v16CanonicalSHA256 = "ffd18e07ad99992d3c63618a53b5fbaa8e43b038a0438712cab7
 // itest:board-spec-old-binary. It is valid and readable by this version only, round-trips
 // canonically, and v15 upcasts unchanged.
 func TestV16LogViewFixture(t *testing.T) {
-	if BoardSchemaVersion != 16 {
-		t.Errorf("BoardSchemaVersion = %d, want 16", BoardSchemaVersion)
-	}
 	raw := fixture(t, "v16-log-view.json")
 	b, err := ParseNewBoard(raw)
 	if err != nil {
@@ -1139,5 +1145,58 @@ func TestV16LogViewFixture(t *testing.T) {
 	}
 	if _, err := DecodeBoardUpTo(raw, 16, 15); !errors.Is(err, ErrSchemaTooNew) {
 		t.Errorf("DecodeBoardUpTo(v16, 16, 15) = %v, want ErrSchemaTooNew", err)
+	}
+}
+
+// v17CanonicalSHA256 is the SHA-256 of v17-log-dedupe.json's canonical form; boards/spec.test.ts
+// holds the same value, so the two canonical forms are byte-equal.
+const v17CanonicalSHA256 = "cc4970688de62f44a9df61e37cb0df978628b25a8ef43a413ca7a37bab791a14"
+
+// unit:board-spec-log-dedupe (#372; T26 §5.3, T11-016): board spec v17, the log-dedupe version.
+// The fixture holds Logs panels with dedupe numbers, exact beside wrap and prettify, off written,
+// absent, and signature in a section; its first panel has the newest key, for
+// itest:board-spec-old-binary. It is valid and readable by this version only, round-trips
+// canonically, and v16 upcasts unchanged.
+func TestV17LogDedupeFixture(t *testing.T) {
+	if BoardSchemaVersion != 17 {
+		t.Errorf("BoardSchemaVersion = %d, want 17", BoardSchemaVersion)
+	}
+	raw := fixture(t, "v17-log-dedupe.json")
+	b, err := ParseNewBoard(raw)
+	if err != nil {
+		t.Fatalf("ParseNewBoard: %v", err)
+	}
+	c := canon(t, b)
+	if want := canon(t, raw); !bytes.Equal(c, want) {
+		t.Errorf("Canonical(board) = %s\nwant Canonical(raw) = %s", c, want)
+	}
+	h := ContentHash(c)
+	if got := hex.EncodeToString(h[:]); got != v17CanonicalSHA256 {
+		t.Errorf("ContentHash = %s, want %s", got, v17CanonicalSHA256)
+	}
+	again, err := ParseBoard(c)
+	if err != nil {
+		t.Fatalf("ParseBoard(canonical): %v", err)
+	}
+	if !reflect.DeepEqual(again, b) {
+		t.Errorf("ParseBoard(Canonical(board)) = %+v, want %+v", again, b)
+	}
+	if o := b.Panels[0].Vis.Options; o == nil || o.Dedupe == nil || *o.Dedupe != "numbers" {
+		t.Fatalf("panel 0 does not save dedupe numbers (itest:board-spec-old-binary)")
+	}
+	v16 := fixture(t, "v16-log-view.json")
+	up, err := DecodeBoardUpTo(v16, 16, 17)
+	if err != nil {
+		t.Fatalf("DecodeBoardUpTo(v16-log-view, 16, 17): %v", err)
+	}
+	parsed16, err := ParseBoard(v16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := canon(t, up), canon(t, parsed16); !bytes.Equal(got, want) {
+		t.Errorf("DecodeBoardUpTo(v16-log-view, 16, 17) = %s, want %s", got, want)
+	}
+	if _, err := DecodeBoardUpTo(raw, 17, 16); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoardUpTo(v17, 17, 16) = %v, want ErrSchemaTooNew", err)
 	}
 }

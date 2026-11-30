@@ -931,6 +931,9 @@ components:
         # when absent) and Prettify JSON (false when absent). Bools, no server rule.
         minimap: { type: boolean }
         prettify: { type: boolean }
+        # Board spec v17, the log-dedupe version (#372, T26 §5.3): a Logs panel's dedupe (off when
+        # absent). Server rules (board.options.dedupe.invalid).
+        dedupe: { type: string, enum: ['off', exact, numbers, signature] }
     # A geomap's location (T24 §5.11): auto; coords with the lat and lon label keys; geohash with its
     # label (field); or lookup with the label (field), the gazetteer and, for regions only, an ISO
     # 3166-1 alpha-2 country that prefixes a value without '-'.

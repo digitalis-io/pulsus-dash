@@ -927,6 +927,8 @@ export interface components {
             queryType?: "range" | "instant";
             minimap?: boolean;
             prettify?: boolean;
+            /** @enum {string} */
+            dedupe?: "off" | "exact" | "numbers" | "signature";
         };
         GeoLocation: {
             /** @enum {string} */
