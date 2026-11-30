@@ -29,6 +29,7 @@ test.describe('e2e:colour-by', () => {
     await open(page, GALLERY_URL);
     await galleryReady(page);
     const f = frame(page, 'line-colour-thresholds');
+    await f.scrollIntoViewIfNeeded();
     const plot = await plotOf(f);
     const box = await f.boundingBox();
     if (box === null) throw new Error('no frame box');
