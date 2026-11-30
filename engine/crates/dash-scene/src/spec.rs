@@ -72,6 +72,13 @@ pub struct LineSpec {
     /// Which way the thresholds are worse (the `scheme` fill's steps); absent = above.
     #[serde(default)]
     pub threshold_direction: crate::style::Direction,
+    /// The value axes (T27-006, #408), at most one per side; empty = a linear left axis.
+    #[serde(default)]
+    pub axes: Vec<dash_axes::scale::AxisSpec>,
+    /// Per-series styles by series key (16 lower-case hex digits); until field overrides (T28,
+    /// #158) only their `axis` is read.
+    #[serde(default)]
+    pub series_style: std::collections::BTreeMap<String, crate::style::LineStyle>,
     /// 500 while the interim cap holds (ADR-0014 §4).
     #[serde(skip, default = "max_series_default")]
     pub max_series: u32,
@@ -86,6 +93,8 @@ impl LineSpec {
             area: false,
             style: crate::style::LineStyle::default(),
             threshold_direction: crate::style::Direction::Above,
+            axes: Vec::new(),
+            series_style: std::collections::BTreeMap::new(),
             max_series: max_series_default(),
         }
     }

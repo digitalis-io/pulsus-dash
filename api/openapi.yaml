@@ -851,6 +851,44 @@ components:
         # (board.legendFormat.invalid); a widget has none (board.json.unknownKey). Server rules.
         legendFormat: { type: string }
         options: { $ref: '#/components/schemas/VisOptions' }
+        # Board spec v25, the axes version (#408, T27 §6, T27-006): the value axes of line and bars
+        # (left and right) and the heatmap's value axis (left, its scale only). Server rules
+        # (board.axes.<key>.invalid, board.json.unknownKey on any other kind).
+        axes: { $ref: '#/components/schemas/Axes' }
+    # Board spec v25 (#408, T27 §6): a panel's value axes.
+    Axes:
+      type: object
+      additionalProperties: false
+      properties:
+        left: { $ref: '#/components/schemas/Axis' }
+        right: { $ref: '#/components/schemas/Axis' }
+    # One value axis (T27-006): its scale; soft limits that widen the auto domain only; hard limits
+    # that fix it (finite, |v| <= 1e15, min < max and softMin < softMax, every limit > 0 on log);
+    # a label of at most 64 code points; the tick labels' decimals (an integer 0 to 10); and its
+    # placement (auto, or hidden: the axis scales its series with no tick band).
+    Axis:
+      type: object
+      additionalProperties: false
+      properties:
+        scale: { $ref: '#/components/schemas/AxisScale' }
+        softMin: { type: number }
+        softMax: { type: number }
+        min: { type: number }
+        max: { type: number }
+        label: { type: string }
+        decimals: { type: number }
+        placement: { type: string, enum: [auto, hidden] }
+    # An axis scale (T27-006): linear; log with base 2 or 10; symlog (base 10, an optional
+    # linearThreshold c > 0, default 1: sign(v)·log10(1 + |v|/c)). Server rules
+    # (board.axes.scale.invalid).
+    AxisScale:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [linear, log, symlog] }
+        base: { type: number }
+        linearThreshold: { type: number }
     # Board spec v8, the units version (#290, T22 §6.2): the panel's unit. The ids equal
     # api/fixtures/board-spec/unit-ids.json (board.unit.id.invalid); a suffix only with custom, of 1
     # to 16 code points with no White_Space or Cc code point (board.unit.suffix.invalid); a widget

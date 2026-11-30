@@ -279,6 +279,11 @@ function baseValue(v: number, unit: Unit): number {
   return v;
 }
 
+/** A tick label (stub, #408). */
+export function formatTick(v: number, unit: Unit, _decimals: number | null): string {
+  return formatValue(v, unit);
+}
+
 /**
  * A chart value in its unit (VL-012, T08-027, T21-013, T22-016): `2.84 s`, `1.2k rps`, `38 %`,
  * `1.5 GiB`, `1.25 Gb/s`. SI prefixes for `none`, none for `plain`, IEC or SI scales for bytes and

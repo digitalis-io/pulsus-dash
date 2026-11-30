@@ -126,6 +126,36 @@ type Vis struct {
 	// label value (board spec v10, the legend-name version, #204).
 	LegendFormat *string  `json:"legendFormat,omitempty"`
 	Options      *Options `json:"options,omitempty"`
+	// Axes are the value axes (board spec v25, the axes version, #408, T27 §6): line and bars
+	// take both, a heatmap its left axis's scale only.
+	Axes *Axes `json:"axes,omitempty"`
+}
+
+// Axes are a panel's value axes (board spec v25, T27 §6): the left and the right.
+type Axes struct {
+	Left  *Axis `json:"left,omitempty"`
+	Right *Axis `json:"right,omitempty"`
+}
+
+// Axis is one value axis (T27-006): its scale, soft and hard limits, label, tick decimals and
+// placement (auto or hidden).
+type Axis struct {
+	Scale     *AxisScale `json:"scale,omitempty"`
+	SoftMin   *float64   `json:"softMin,omitempty"`
+	SoftMax   *float64   `json:"softMax,omitempty"`
+	Min       *float64   `json:"min,omitempty"`
+	Max       *float64   `json:"max,omitempty"`
+	Label     *string    `json:"label,omitempty"`
+	Decimals  *float64   `json:"decimals,omitempty"`
+	Placement *string    `json:"placement,omitempty"`
+}
+
+// AxisScale is an axis's scale (T27-006): linear, log with Base 2 or 10, or symlog with an
+// optional LinearThreshold (default 1).
+type AxisScale struct {
+	Kind            string   `json:"kind"`
+	Base            *float64 `json:"base,omitempty"`
+	LinearThreshold *float64 `json:"linearThreshold,omitempty"`
 }
 
 // PanelUnit is a panel's unit (board spec v8, the units version; T22-015, T22-016): an ID of
@@ -143,6 +173,7 @@ type visJSON struct {
 	Unit         *PanelUnit      `json:"unit"`
 	LegendFormat *string         `json:"legendFormat"`
 	Options      json.RawMessage `json:"options"`
+	Axes         *Axes           `json:"axes"`
 }
 
 // UnmarshalJSON decodes a vis whose shape is clean. The shape pass checks options only for a kind
@@ -153,7 +184,8 @@ func (v *Vis) UnmarshalJSON(b []byte) error {
 	if err := json.Unmarshal(b, &r); err != nil {
 		return err
 	}
-	*v = Vis{Kind: r.Kind, Thresholds: r.Thresholds, Legend: r.Legend, Unit: r.Unit, LegendFormat: r.LegendFormat}
+	*v = Vis{Kind: r.Kind, Thresholds: r.Thresholds, Legend: r.Legend, Unit: r.Unit, LegendFormat: r.LegendFormat,
+		Axes: r.Axes}
 	if len(r.Options) == 0 || !slices.Contains(visKinds, r.Kind) {
 		return nil
 	}

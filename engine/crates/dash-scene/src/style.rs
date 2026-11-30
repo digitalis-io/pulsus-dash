@@ -126,6 +126,19 @@ pub struct LineStyle {
     /// Break a join between finite samples further apart than this, ms; None = never.
     #[serde(default)]
     pub gap_above_ms: Option<f64>,
+    /// The value axis the series is drawn on (T27-006, #408); absent = left.
+    #[serde(default)]
+    pub axis: SeriesAxis,
+}
+
+/// TS `LineStyle['axis']`: `hidden` draws the series on the left scale.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SeriesAxis {
+    #[default]
+    Left,
+    Right,
+    Hidden,
 }
 
 /// Which way thresholds are worse (the `scheme` fill's steps).

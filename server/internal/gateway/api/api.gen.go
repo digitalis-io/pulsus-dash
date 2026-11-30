@@ -56,6 +56,45 @@ func (e AuthorKind) Valid() bool {
 	}
 }
 
+// Defines values for AxisPlacement.
+const (
+	AxisPlacementAuto   AxisPlacement = "auto"
+	AxisPlacementHidden AxisPlacement = "hidden"
+)
+
+// Valid indicates whether the value is a known member of the AxisPlacement enum.
+func (e AxisPlacement) Valid() bool {
+	switch e {
+	case AxisPlacementAuto:
+		return true
+	case AxisPlacementHidden:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AxisScaleKind.
+const (
+	AxisScaleKindLinear AxisScaleKind = "linear"
+	AxisScaleKindLog    AxisScaleKind = "log"
+	AxisScaleKindSymlog AxisScaleKind = "symlog"
+)
+
+// Valid indicates whether the value is a known member of the AxisScaleKind enum.
+func (e AxisScaleKind) Valid() bool {
+	switch e {
+	case AxisScaleKindLinear:
+		return true
+	case AxisScaleKindLog:
+		return true
+	case AxisScaleKindSymlog:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BoardSpecRefresh.
 const (
 	N10s BoardSpecRefresh = "10s"
@@ -346,19 +385,19 @@ func (e HealthStatus) Valid() bool {
 
 // Defines values for LegendMode.
 const (
-	Hidden LegendMode = "hidden"
-	List   LegendMode = "list"
-	Table  LegendMode = "table"
+	LegendModeHidden LegendMode = "hidden"
+	LegendModeList   LegendMode = "list"
+	LegendModeTable  LegendMode = "table"
 )
 
 // Valid indicates whether the value is a known member of the LegendMode enum.
 func (e LegendMode) Valid() bool {
 	switch e {
-	case Hidden:
+	case LegendModeHidden:
 		return true
-	case List:
+	case LegendModeList:
 		return true
-	case Table:
+	case LegendModeTable:
 		return true
 	default:
 		return false
@@ -1081,22 +1120,22 @@ func (e VisOptionsLevel) Valid() bool {
 
 // Defines values for VisOptionsLineInterpolation.
 const (
-	Linear     VisOptionsLineInterpolation = "linear"
-	Smooth     VisOptionsLineInterpolation = "smooth"
-	StepAfter  VisOptionsLineInterpolation = "stepAfter"
-	StepBefore VisOptionsLineInterpolation = "stepBefore"
+	VisOptionsLineInterpolationLinear     VisOptionsLineInterpolation = "linear"
+	VisOptionsLineInterpolationSmooth     VisOptionsLineInterpolation = "smooth"
+	VisOptionsLineInterpolationStepAfter  VisOptionsLineInterpolation = "stepAfter"
+	VisOptionsLineInterpolationStepBefore VisOptionsLineInterpolation = "stepBefore"
 )
 
 // Valid indicates whether the value is a known member of the VisOptionsLineInterpolation enum.
 func (e VisOptionsLineInterpolation) Valid() bool {
 	switch e {
-	case Linear:
+	case VisOptionsLineInterpolationLinear:
 		return true
-	case Smooth:
+	case VisOptionsLineInterpolationSmooth:
 		return true
-	case StepAfter:
+	case VisOptionsLineInterpolationStepAfter:
 		return true
-	case StepBefore:
+	case VisOptionsLineInterpolationStepBefore:
 		return true
 	default:
 		return false
@@ -1502,6 +1541,37 @@ type Author struct {
 
 // AuthorKind defines model for Author.Kind.
 type AuthorKind string
+
+// Axes defines model for Axes.
+type Axes struct {
+	Left  *Axis `json:"left,omitempty"`
+	Right *Axis `json:"right,omitempty"`
+}
+
+// Axis defines model for Axis.
+type Axis struct {
+	Decimals  *float32       `json:"decimals,omitempty"`
+	Label     *string        `json:"label,omitempty"`
+	Max       *float32       `json:"max,omitempty"`
+	Min       *float32       `json:"min,omitempty"`
+	Placement *AxisPlacement `json:"placement,omitempty"`
+	Scale     *AxisScale     `json:"scale,omitempty"`
+	SoftMax   *float32       `json:"softMax,omitempty"`
+	SoftMin   *float32       `json:"softMin,omitempty"`
+}
+
+// AxisPlacement defines model for Axis.Placement.
+type AxisPlacement string
+
+// AxisScale defines model for AxisScale.
+type AxisScale struct {
+	Base            *float32      `json:"base,omitempty"`
+	Kind            AxisScaleKind `json:"kind"`
+	LinearThreshold *float32      `json:"linearThreshold,omitempty"`
+}
+
+// AxisScaleKind defines model for AxisScale.Kind.
+type AxisScaleKind string
 
 // Board defines model for Board.
 type Board struct {
@@ -2198,6 +2268,7 @@ type Version struct {
 
 // Vis defines model for Vis.
 type Vis struct {
+	Axes         *Axes       `json:"axes,omitempty"`
 	Kind         VisKind     `json:"kind"`
 	Legend       *Legend     `json:"legend,omitempty"`
 	LegendFormat *string     `json:"legendFormat,omitempty"`

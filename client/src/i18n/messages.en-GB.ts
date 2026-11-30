@@ -878,6 +878,8 @@ export const messages = {
   'gallery.lineStep': 'Queue depth stepped, filled',
   'gallery.lineSmooth': 'Latency smoothed, with every point',
   'gallery.lineMissing': 'Consumer lag: short gaps bridged, long ones kept, breaks over 5 min',
+  'gallery.lineLog': 'Request size by route on a log axis',
+  'gallery.lineTwoAxes': 'Request rate and p99 latency on two axes',
   'gallery.statUptime': 'Uptime',
   'gallery.barchart': 'Requests by version',
   'gallery.barchartThresholds': 'Errors by version with thresholds',

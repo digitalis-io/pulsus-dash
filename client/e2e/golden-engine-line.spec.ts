@@ -54,6 +54,9 @@ const PAGES = [
   'line-step',
   'line-smooth',
   'line-missing',
+  // #408 (T27-006): value axes.
+  'line-log',
+  'line-two-axes',
 ] as const;
 const FROM = Date.UTC(2026, 10, 19, 12);
 const TO = Date.UTC(2026, 10, 19, 13);

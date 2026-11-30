@@ -465,6 +465,11 @@ pub fn format_value(v: f64, unit: &Unit) -> String {
     }
 }
 
+/// TS `formatTick` (stub, #408).
+pub fn format_tick(v: f64, unit: &Unit, _decimals: Option<f64>) -> String {
+    format_value(v, unit)
+}
+
 /// The SI prefixes of the TS `formatCompact`, by power of 1000 from 10⁻¹² to 10¹⁸.
 const COMPACT_PREFIXES: [&str; 11] = ["p", "n", "µ", "m", "", "k", "M", "G", "T", "P", "E"];
 

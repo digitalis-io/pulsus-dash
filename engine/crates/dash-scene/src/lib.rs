@@ -21,7 +21,9 @@ pub use selection::{SelectionIn, emphasis, matched, selection_band};
 pub use spec::{
     LineSpec, MAX_THRESHOLDS, SpecError, ThresholdLine, ThresholdState, ValueRange, VisSpec,
 };
-pub use summary::{CommitEvent, FrameSummary, Gesture, TimeWindow, ValueAxisSummary, ValueCommit};
+pub use summary::{
+    CommitEvent, Excluded, FrameSummary, Gesture, TimeWindow, ValueAxisSummary, ValueCommit,
+};
 
 pub use dash_axes::{Band, PlotRect, ValueAxis, VisKind};
 pub use dash_scales::Range64;

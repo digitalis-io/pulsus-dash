@@ -85,6 +85,14 @@ export function rowValueText(v: number, unit: Unit): string {
   return Number.isNaN(v) ? t('chart.tooltip.noValue') : formatValue(v, unit);
 }
 
+/** The axes' note (stub, #408). */
+export function axisNoteText(_e: {
+  readonly nonPositive: number;
+  readonly outside: number;
+}): string {
+  return '';
+}
+
 /** Value descending (a missing value last), then name ascending. */
 export function sortedRows(rows: readonly HoverRow[]): HoverRow[] {
   return [...rows].sort((a, b) => {

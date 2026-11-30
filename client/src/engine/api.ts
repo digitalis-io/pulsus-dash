@@ -99,9 +99,9 @@ export type NullsStyle =
 /**
  * The resolved style of a line's series (T27 §5, ADR-0043): the fill and the stack of T27 I-1
  * (#405); the draw style, width, dash, points, negative-Y and bar of T27 I-2 (#406); the
- * interpolation, nulls and break-above of T27 I-3 (#407). The draw members are optional on the
- * seam: absent is today's picture (a solid `chart-line` stroke, linear joins, gaps at NaN, no
- * points, no transform). The axis joins with #408.
+ * interpolation, nulls and break-above of T27 I-3 (#407); the axis of T27 I-4 (#408). The draw
+ * members are optional on the seam: absent is today's picture (a solid `chart-line` stroke, linear
+ * joins, gaps at NaN, no points, no transform, the left axis).
  */
 export interface LineStyle {
   readonly fill: FillStyle;
@@ -126,6 +126,35 @@ export interface LineStyle {
   readonly nulls?: NullsStyle;
   /** Break a join between finite samples further apart than this, ms; absent or null = never. */
   readonly gapAboveMs?: number | null;
+  /**
+   * The value axis the series is drawn on (T27-006): `hidden` draws it on the left scale. Absent
+   * = `left`. Set per series in `seriesStyle`.
+   */
+  readonly axis?: 'left' | 'right' | 'hidden';
+}
+
+/** A value axis's scale (T27-006): linear, log base 2 or 10, or symlog with threshold c > 0. */
+export type AxisScale =
+  | { readonly kind: 'linear' }
+  | { readonly kind: 'log'; readonly base: 2 | 10 }
+  | { readonly kind: 'symlog'; readonly linearThreshold: number };
+
+/**
+ * A value axis (T27 §5, T27-006): its scale, the soft limits that widen the auto domain only, the
+ * hard limits that fix it (values outside are clipped, with the note "K values outside the fixed
+ * range"), the label beside its ticks, the tick labels' decimals (null: the unit's three
+ * significant digits) and its placement (`hidden`: no tick band; absent = `auto`). Data units.
+ */
+export interface AxisSpec {
+  readonly side: 'left' | 'right';
+  readonly scale: AxisScale;
+  readonly softMin: number | null;
+  readonly softMax: number | null;
+  readonly min: number | null;
+  readonly max: number | null;
+  readonly label: string;
+  readonly decimals: number | null;
+  readonly placement?: 'auto' | 'hidden';
 }
 
 /**
@@ -200,6 +229,16 @@ export type VisSpec =
       readonly style?: LineStyle;
       /** Which way the thresholds are worse (the `scheme` fill's steps); absent = `above`. */
       readonly thresholdDirection?: 'above' | 'below';
+      /**
+       * The value axes (T27-006, #408), at most one per side; absent = a linear left axis. A right
+       * axis is drawn when a shown series is bound to it.
+       */
+      readonly axes?: readonly AxisSpec[];
+      /**
+       * Per-series styles by key (T27 §5): until field overrides (T28, #158) only `axis` may differ
+       * from `style`; absent = every series in `style`.
+       */
+      readonly seriesStyle?: Readonly<Record<string, LineStyle>>;
     }
   | {
       readonly kind: 'bars';
@@ -394,6 +433,12 @@ export interface FrameSummary {
     readonly max: number;
     readonly manual: boolean;
   } | null;
+  /**
+   * The values a line's axes do not show (T27-006, #408), in the window: `nonPositive` on a log axis
+   * ("N ≤ 0 not shown"), `outside` a fixed range ("K values outside the fixed range"). Absent =
+   * none of either.
+   */
+  readonly excluded?: { readonly nonPositive: number; readonly outside: number };
   /** The threshold labels in stack order (line, bars; [] otherwise; ADR-0022). */
   readonly thresholdLabels: readonly ThresholdLabelBox[];
   /** The event labels in x order (line, bars, heatmap; [] for stat; ADR-0023). */

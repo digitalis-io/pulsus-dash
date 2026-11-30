@@ -53,16 +53,15 @@ func firstField(t *testing.T, b []byte) string {
 	return p + " " + k
 }
 
-// newFixture is this release's fixture of its newest spec version (v24, the interpolation
-// version, #407), whose first panel's first option is the newest key, lineInterpolation;
-// oldRefusal is the previous release's first field error for it (a v15, v20 or v22 binary knows no
-// interpolation, T05 §7.1).
+// newFixture is this release's fixture of its newest spec version (v25, the axes version, #408),
+// whose first panel's vis holds the newest key, axes; oldRefusal is the previous release's first
+// field error for it (a v15, v20, v22 or v24 binary knows no axes, T05 §7.1).
 const (
-	newFixture = "v24-interpolation.json"
-	oldRefusal = "/panels/0/vis/options/lineInterpolation board.json.unknownKey"
+	newFixture = "v25-axes.json"
+	oldRefusal = "/panels/0/vis/axes board.json.unknownKey"
 )
 
-// withNewestKind is spec with a panel of the newest version's shape (a stepped line) added
+// withNewestKind is spec with a panel of the newest version's shape (a line on a log axis) added
 // below its top-level panels.
 func withNewestKind(t *testing.T, raw []byte) []byte {
 	t.Helper()
@@ -78,11 +77,11 @@ func withNewestKind(t *testing.T, raw []byte) []byte {
 		h, _ := g["h"].(float64)
 		bottom = max(bottom, y+h)
 	}
-	s["panels"] = append(panels, map[string]any{"id": "interp-newest", "title": "Stepped",
+	s["panels"] = append(panels, map[string]any{"id": "axes-newest", "title": "Log",
 		"grid":  map[string]any{"x": 0, "y": bottom, "w": 4, "h": 4},
 		"query": map[string]any{"lang": "promql", "text": "up"},
 		"vis": map[string]any{"kind": "line",
-			"options": map[string]any{"lineInterpolation": "stepAfter", "nulls": "connect", "connectBelowMs": 60000}}})
+			"axes": map[string]any{"left": map[string]any{"scale": map[string]any{"kind": "log", "base": 10}}}}})
 	b, err := json.Marshal(s)
 	if err != nil {
 		t.Fatal(err)

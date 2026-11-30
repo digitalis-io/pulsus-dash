@@ -1,6 +1,8 @@
 //! Plot layout and the value axis (plan #68 §3.5): ports of `canvas2d/layout.ts` `layoutPlot` and
 //! `canvas2d/draw.ts` `valueAxis`, plus the manual axis and the held label band (#93's seam).
 
+pub mod scale;
+
 use dash_scales::Range64;
 use dash_units::Unit;
 

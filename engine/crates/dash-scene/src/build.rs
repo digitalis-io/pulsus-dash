@@ -231,6 +231,7 @@ pub fn build_frame(v: &Viewport) -> Built {
             max: axis.domain.hi,
             manual: axis.manual,
         }),
+        excluded: None,
     };
     let lines = axis
         .labels

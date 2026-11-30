@@ -7,7 +7,7 @@
  * (`server/internal/spec/shape.go`, `validate.go`) are the same; both
  * suites compare them with `api/fixtures/board-spec/option-keys.json`.
  */
-import type { DataPanelSpec, DataVisKind, PanelVisKind, VisOptions } from '../api/types';
+import type { DataPanelSpec, DataVisKind, PanelAxes, PanelVisKind, VisOptions } from '../api/types';
 import type { Reducer } from '../data/frames';
 import type { GeomapOptions } from '../vis/geo/frame';
 import type { LocationOption } from '../vis/geo/locate';
@@ -389,6 +389,11 @@ export function keepOptions(kind: PanelVisKind, o: VisOptions | undefined): VisO
   // A connect span without connect is invalid (v24).
   if (kept['nulls'] !== 'connect') delete kept['connectBelowMs'];
   return Object.keys(kept).length === 0 ? undefined : kept;
+}
+
+/** The stored axes a kind keeps (stub, #408). */
+export function keepAxes(_kind: PanelVisKind, axes: PanelAxes | undefined): PanelAxes | undefined {
+  return axes;
 }
 
 /**

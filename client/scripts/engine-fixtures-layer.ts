@@ -333,6 +333,9 @@ export function layerRows(
     fromGallery('line-step'),
     fromGallery('line-smooth'),
     fromGallery('line-missing'),
+    // #408 (T27-006): value axes.
+    fromGallery('line-log'),
+    fromGallery('line-two-axes'),
     {
       id: 'thresholds-mixed',
       // Above, below and inside the data, a NaN (null on the wire), and 10 lines (8 kept: the 9th
