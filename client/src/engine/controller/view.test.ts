@@ -124,6 +124,8 @@ describe('unit:view-controller', () => {
 
   it('a dolly keeps the z = 0 point under the pointer within 1 px over 100 steps', () => {
     const { vc, clock, sent } = controller(true);
+    // The perspective look: the waterfall's camera is fixed (owner decision 2026-11-30).
+    vc.setStyle('perspective');
     vc.toggle();
     clock.advance(20);
     const at = { x: 610, y: 260 };
@@ -146,6 +148,8 @@ describe('unit:view-controller', () => {
 
   it('orbit clamps the pitch and a double-click restores the default pose', () => {
     const { vc, clock, sent } = controller(true);
+    // The perspective look: the waterfall's camera is fixed (owner decision 2026-11-30).
+    vc.setStyle('perspective');
     vc.toggle();
     clock.advance(20);
     const def = sent.at(-1)?.pose;

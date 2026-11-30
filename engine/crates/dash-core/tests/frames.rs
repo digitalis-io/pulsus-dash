@@ -1360,3 +1360,29 @@ fn a_click_in_3d_picks_the_lane_as_presented() {
     let ev = parse(events.last().unwrap_or_else(|| panic!("no select")));
     assert_eq!(ev["item"]["key"], format!("{key2:016x}"));
 }
+
+#[test]
+fn a_new_look_builds_again_for_its_label_placement_and_a_new_pose_does_not() {
+    // Owner decision 2026-11-30: the lane labels are placed for the look's pose.
+    let mut f = waterfall();
+    let builds = f.layer_builds();
+    let view = |seq: u32, projection: u8, yaw: f64| Decoded {
+        seq,
+        t_ms: 0.0,
+        rec: Record::View {
+            frame: 1,
+            mode: 2,
+            projection,
+            v: [1.0, 1.0, yaw, 0.3, 1.0, 1.0, 0.5, 0.0, 0.4, 1.0],
+        },
+    };
+    f.apply(&view(3, 2, 0.0));
+    let _ = f.build(1);
+    assert_eq!(f.layer_builds(), builds, "the same look: no build");
+    f.apply(&view(4, 3, 0.2));
+    let _ = f.build(1);
+    assert_eq!(f.layer_builds(), builds + 1, "the perspective look builds");
+    f.apply(&view(5, 3, 0.5));
+    let _ = f.build(1);
+    assert_eq!(f.layer_builds(), builds + 1, "an orbit moves the view only");
+}

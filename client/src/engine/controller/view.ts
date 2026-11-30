@@ -13,6 +13,9 @@
  * | 3D | drag / right or middle drag | orbit (pitch −10°…89°) / pan the target |
  * | 3D | wheel | dolly along the pointer's ray, its z = 0 point kept under it (T02-021) |
  * | 3D | double-click | the default pose (VIZ-078) |
+ *
+ * The Waterfall look's camera is fixed to the oblique pose (owner decision 2026-11-30, T27 §4.3):
+ * there drag, wheel (and pinch) and the double-click do nothing; the Perspective look moves.
  */
 import { motion } from '../../styles/tokens';
 import { bezier } from './morph';
@@ -188,10 +191,15 @@ export class ViewController {
     return true;
   }
 
+  /** The camera does not move: the Waterfall look (owner decision 2026-11-30). */
+  cameraFixed(): boolean {
+    return this.look === 'waterfall';
+  }
+
   /** A left drag: yaw and pitch (pitch kept in −10°…89°). */
   orbit(dx: number, dy: number): void {
     const p = this.pose;
-    if (p === null || this.p < 1) return;
+    if (p === null || this.p < 1 || this.cameraFixed()) return;
     const pitch = Math.min(PITCH_MAX, Math.max(PITCH_MIN, p.pitch - dy * ORBIT_PER_PX));
     this.pose = { ...p, yaw: p.yaw + dx * ORBIT_PER_PX, pitch };
     this.changed();
@@ -201,7 +209,7 @@ export class ViewController {
   pan(dx: number, dy: number): void {
     const p = this.pose;
     const s = this.stage();
-    if (p === null || this.p < 1) return;
+    if (p === null || this.p < 1 || this.cameraFixed()) return;
     const { r, u } = basis(p);
     const k =
       (2 *
@@ -224,7 +232,7 @@ export class ViewController {
   /** A wheel: dolly along the pointer's ray, its z = 0 point staying under the pointer. */
   wheel(x: number, y: number, deltaY: number): void {
     const p = this.pose;
-    if (p === null || this.p < 1) return;
+    if (p === null || this.p < 1 || this.cameraFixed()) return;
     const s = this.stage();
     const h = rayToPlane(p, s, { x, y });
     const factor = DOLLY_PER_100 ** (-deltaY / 100);
@@ -243,7 +251,7 @@ export class ViewController {
 
   /** A double-click: the default pose. */
   reset(): void {
-    if (this.home === null || this.p < 1) return;
+    if (this.home === null || this.p < 1 || this.cameraFixed()) return;
     this.pose = this.home;
     this.changed();
   }

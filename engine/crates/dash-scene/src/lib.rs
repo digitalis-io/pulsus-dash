@@ -9,6 +9,7 @@ pub mod draw_style;
 pub mod forms;
 pub mod hover;
 pub mod interpolation;
+pub mod lane_labels;
 pub mod layer;
 pub mod reveal;
 pub mod selection;

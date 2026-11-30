@@ -140,10 +140,8 @@ describe('unit:oblique-pose (client)', () => {
     c.advance(300);
     const home = sent.at(-1)?.pose;
     expect(home?.projection.kind).toBe('oblique');
+    // The waterfall's camera is fixed (owner decision 2026-11-30): a drag leaves it.
     vc.orbit(150, -60);
-    c.advance(20);
-    expect(sent.at(-1)?.pose).not.toEqual(home);
-    vc.reset();
     c.advance(20);
     expect(sent.at(-1)?.pose).toEqual(home);
     // Perspective: the floor pose at once, the reset pose too; back to the waterfall.

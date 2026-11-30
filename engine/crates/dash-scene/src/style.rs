@@ -687,15 +687,15 @@ pub fn step_state(lines: &[ThresholdLine], dir: Direction, v: f64) -> Option<Thr
     best
 }
 
-/// TS `schemePieces`: `polys` cut at the rows of the finite thresholds inside the plot, top to
-/// bottom, each with the state of the step its middle row lies in.
-pub fn scheme_pieces(
-    polys: &[Vec<Pt>],
+/// TS `schemeBands`: the plot cut at the rows of the finite thresholds inside it, top to bottom,
+/// each band `(y0, y1, state)` with the state of the step its middle row lies in (None: no step
+/// crossed). The fill's pieces and the line's strokes share them.
+pub fn scheme_bands(
     lines: &[ThresholdLine],
     dir: Direction,
     plot: &PlotRect,
     domain: Range64,
-) -> Vec<(Vec<Pt>, Option<ThresholdState>)> {
+) -> Vec<(f64, f64, Option<ThresholdState>)> {
     let bottom = plot.y + plot.height;
     let mut rows: Vec<f64> = lines
         .iter()
@@ -709,10 +709,28 @@ pub fn scheme_pieces(
     cuts.extend(rows);
     cuts.push(bottom);
     let value_at = |yr: f64| domain.lo + (bottom - yr) / plot.height * (domain.hi - domain.lo);
+    cuts.windows(2)
+        .map(|w| {
+            (
+                w[0],
+                w[1],
+                step_state(lines, dir, value_at((w[0] + w[1]) / 2.0)),
+            )
+        })
+        .collect()
+}
+
+/// TS `schemePieces`: `polys` cut at the rows of the finite thresholds inside the plot
+/// (`scheme_bands`), top to bottom, each with its band's state.
+pub fn scheme_pieces(
+    polys: &[Vec<Pt>],
+    lines: &[ThresholdLine],
+    dir: Direction,
+    plot: &PlotRect,
+    domain: Range64,
+) -> Vec<(Vec<Pt>, Option<ThresholdState>)> {
     let mut out = Vec::new();
-    for k in 0..cuts.len() - 1 {
-        let (y0, y1) = (cuts[k], cuts[k + 1]);
-        let state = step_state(lines, dir, value_at((y0 + y1) / 2.0));
+    for (y0, y1, state) in scheme_bands(lines, dir, plot, domain) {
         for p in polys {
             let c = clip_plane(&clip_plane(p, 1, y0, true), 1, y1, false);
             if c.len() >= 3 && area2(&c) > MIN_AREA2 {

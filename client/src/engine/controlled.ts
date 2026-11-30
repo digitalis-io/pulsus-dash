@@ -551,6 +551,8 @@ export class ControlledFrame implements ChartFrame {
       this.inner.select(e.clientX - r.left, e.clientY - r.top);
     };
     const wheel = (e: WheelEvent): void => {
+      // The waterfall's camera is fixed (owner decision 2026-11-30): the wheel and a pinch pass.
+      if (this.view.cameraFixed()) return;
       const r = c.getBoundingClientRect();
       this.view.wheel(e.clientX - r.left, e.clientY - r.top, e.deltaY);
       e.preventDefault();

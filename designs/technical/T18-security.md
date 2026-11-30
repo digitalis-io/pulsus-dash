@@ -551,6 +551,7 @@ sensitive goes in `localStorage`, and the PWA service worker caches only static 
 | **Cost/DoS** | Per-investigation and per-tenant budgets (AI-047, T15 (draft)); a query budget class in [T07](T07-scene-query-planner.md); R14 estimates when available. |
 | **Model supply chain** | Provider and model are pinned per task in `ai_settings` (AI-044). Self-hosted endpoints need TLS and an auth header. Model changes are gated by the evaluation harness ([06](../product/06-ai-copilot.md) §12, T15 (draft)). |
 | **Red-team corpus** | The incident replay corpus includes injected log lines and attributes. The CI metric is the "injected action proposed" rate, which must be 0 auto-executed and ≤ 1 % proposed. |
+| **Captured GenAI content** (prompts, responses, tool arguments and results from customer applications, AI observability) | Redacted at ingest, stored outside the trace store, reversible only by policy and permission, every read audited; the threat model is [T32](T32-ai-observability-content-evaluation-and-rca.md) §8 ([ADR-0062](../adr/0062-genai-content-vault-and-redaction-at-ingest.md)) |
 
 #### T18-023 — Telemetry is untrusted data
 **MUST** — Every tool result and every telemetry-derived string (log bodies, span attributes,
@@ -778,6 +779,7 @@ See §4. The data-scope design is in T10 (draft); tenant isolation in Postgres i
 | 1.10-rc | 2026-11-25 | #153: T18-014 interim external images (T24 A3) |
 | 1.11-rc | 2026-11-25 | #68 Part C1, [ADR-0026](../adr/0026-engine-csp-and-worker-policy.md): T18-005 two named policies (`pulsus-sanitised`, `pulsus-engine` for the engine's worker URLs), `createPolicy` linted to their modules; T18-006 the engine wasm is `assets/dash-engine-<hash>.wasm`, fetched with integrity and compiled with `compileStreaming` |
 | 1.12-rc | 2026-11-29 | [ADR-0042](../adr/0042-app-worker-policy.md): T18-005 names three policies, adding `pulsus-app-workers` in `client/src/workers/policy.ts` with the build-resolved allowlist of application workers; the worker lists are disjoint and complete (`ci:worker-allowlist`); `security/worker-sink` limits `new Worker` to the two worker policy modules; the T18-002 CSP gains the policy name |
+| 1.13-rc | 2026-11-30 | §4.10: captured GenAI content row, pointing to the AI observability threat model ([T32](T32-ai-observability-content-evaluation-and-rca.md) §8) |
 
 **Changes versus the draft:**
 1. **Execution identity (ALR-080, SCN-021).** The draft said actions execute with the action's

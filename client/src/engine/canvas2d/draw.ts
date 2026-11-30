@@ -45,7 +45,7 @@ import { drawPie } from './pie';
 import { drawStat } from './stat';
 import { drawEdgeSegments } from './edgeSegments';
 import { drawAreas } from './area';
-import { bandPolygons, drawFills } from './fill';
+import { bandPolygons, drawFills, schemeBands, strokeBanded } from './fill';
 import { axisUnitOf, stackedOf, styleOf, type StackedFrame } from '../../vis/style';
 import { drawOf, negatedExtent, replacesStroke, strokeOf } from '../../vis/drawStyle';
 import { interpolationOf } from '../../vis/interpolation';
@@ -73,17 +73,23 @@ import type { PatternTiles } from './patternTiles';
 import { drawStateOverlay, drawStateTimeline, type StatePick } from './stateTimeline';
 import { drawFocusRing, drawSelectionBand, matchedKeys } from './selection';
 import type { StatShown } from './statMotion';
-import { drawThresholds, thresholdsOf, withThresholds } from './thresholdMark';
+import {
+  drawThresholds,
+  thresholdDirectionOf,
+  thresholdsOf,
+  withThresholds,
+} from './thresholdMark';
 import { timeTicks } from './timeTicks';
 import { tickY, valueTicks } from './valueTicks';
+import { MAX_SERIES } from './limits';
 
 /** Canvas fonts (plan #58 Appendix A §A.3), defined in `layout.ts`. */
 export { AXIS_FONT, STAT_FONT };
 /** The threshold domain and label layout (ADR-0022), defined in `thresholdMark.ts`. */
 export { layoutThresholdLabels, withThresholds } from './thresholdMark';
 
-/** The most series a frame draws (ADR-0014 §4). */
-export const MAX_SERIES = 500;
+/** The most series a frame draws (ADR-0014 §4), defined in `limits.ts`. */
+export { MAX_SERIES };
 
 /** The smallest stat frame that draws a sparkline (ADR-0022), defined in `layout.ts`. */
 export { SPARK_MIN_H };
@@ -823,16 +829,43 @@ function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
     }));
     drawFills(i.ctx, style.fill, fills, plot, axis.domain, {
       lines: thresholdsOf(i.spec),
-      direction: i.spec.kind === 'line' ? (i.spec.thresholdDirection ?? 'above') : 'above',
+      direction: thresholdDirectionOf(i.spec),
       state: i.colours.state,
     });
   }
+  // T27-003: a `scheme` fill with thresholds strokes each band of the line in its step's state
+  // colour too, cut at the same threshold rows as the fill.
+  const bands =
+    style.fill !== 'auto' && style.fill?.gradient === 'scheme'
+      ? schemeBands(thresholdsOf(i.spec), thresholdDirectionOf(i.spec), plot, axis.domain)
+      : null;
   const sc = i.scratch;
   const dimOf = (s: SeriesFrame): number =>
     matched === null || matched.has(s.key) ? 1 : i.colours.dimmed;
   if (styled) {
-    // T27-001: the dashes, dots, bars or points in place of the line (unmatched series dimmed).
-    styledMarks(i, plot, axis.domain, st, colourOf, dimOf, ALL_PARTS);
+    // T27-001: the dashes, dots, bars or points in place of the line (unmatched series dimmed),
+    // each scheme band in its state colour (T27-003).
+    if (bands === null || bands.length < 2) {
+      styledMarks(i, plot, axis.domain, st, colourOf, dimOf, ALL_PARTS);
+    } else {
+      for (const b of bands) {
+        i.ctx.save();
+        i.ctx.beginPath();
+        i.ctx.rect(plot.x - plot.width, b.y0, 3 * plot.width, b.y1 - b.y0);
+        i.ctx.clip();
+        const bandColour = b.state === null ? null : i.colours.state[b.state];
+        styledMarks(
+          i,
+          plot,
+          axis.domain,
+          st,
+          bandColour === null ? colourOf : () => bandColour,
+          dimOf,
+          ALL_PARTS,
+        );
+        i.ctx.restore();
+      }
+    }
   }
   if (!styled && matched !== null && sc !== null && sc !== undefined) {
     // ADR-0032: the others dimmed together, one layer composited once at `dimmed`.
@@ -840,18 +873,22 @@ function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
       for (const s of shown) {
         if (matched.has(s.key)) continue;
         const cols = lineColumns(s.timestamps, s.values, i.window, plot);
-        drawLineSeries(ctx, cols, plot, y, colourOf(s), lw);
-        drawEdgeSegments(ctx, s, i.window, plot, y, colourOf(s), lw);
+        strokeBanded(ctx, bands, plot, colourOf(s), i.colours.state, (c) => {
+          drawLineSeries(ctx, cols, plot, y, c, lw);
+          drawEdgeSegments(ctx, s, i.window, plot, y, c, lw);
+        });
       }
     });
   }
   clipped(i, plot, () => {
     if (styled) return;
-    const draw = (s: SeriesFrame, colour: string, width: number): void => {
+    const draw = (s: SeriesFrame, colour: string, width: number, banded = true): void => {
       const cols = lineColumns(s.timestamps, s.values, i.window, plot);
-      drawLineSeries(i.ctx, cols, plot, y, colour, width);
-      // On to the samples past the edges (clipped): a point gliding in enters along its segment.
-      drawEdgeSegments(i.ctx, s, i.window, plot, y, colour, width);
+      strokeBanded(i.ctx, banded ? bands : null, plot, colour, i.colours.state, (c) => {
+        drawLineSeries(i.ctx, cols, plot, y, c, width);
+        // On to the samples past the edges (clipped): a point gliding in enters along its segment.
+        drawEdgeSegments(i.ctx, s, i.window, plot, y, c, width);
+      });
     };
     if (matched === null) {
       for (const s of shown) draw(s, colourOf(s), lw);
@@ -866,7 +903,7 @@ function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
     // T25-006, ADR-0025 decision 4: then each selected series over a focus underlay 4 px wider.
     for (const s of shown) {
       if (!matched.has(s.key)) continue;
-      draw(s, i.colours.focus, lw + 4);
+      draw(s, i.colours.focus, lw + 4, false);
       draw(s, colourOf(s), lw);
     }
   });

@@ -6,7 +6,9 @@
 //! C2c2: the selection tags the Line item with its emphasis and puts its band first in that item.
 
 use dash_axes::{PlotRect, ValueAxis, VisKind, event_band, value_axis};
-use dash_marks::desc::{Area, DrawList, Emphasis, LineDepth, MarkItem, Reveal};
+use dash_marks::desc::{
+    Area, DrawList, Emphasis, LineBand, LineDepth, MAX_LINE_BANDS, MarkItem, Reveal,
+};
 use dash_scales::Range64;
 use dash_scales::encode::{axis_map, choose_encoding, is_far};
 use dash_tokens::{ColourRole, colour, series_palette};
@@ -27,7 +29,7 @@ use crate::selection::{emphasis, matched, selection_band};
 use crate::spec::VisSpec;
 use crate::style::{
     Fill, FillPaint, Gradient, Stacked, band_polygons_in, fill_paint, paint_triangles,
-    scheme_pieces, stack_chunk,
+    scheme_bands, scheme_pieces, stack_chunk,
 };
 use crate::summary::{FrameSummary, ValueAxisSummary};
 use crate::text_layer::{self, LayerText};
@@ -460,6 +462,13 @@ pub fn build_frame(v: &Viewport) -> Built {
         baseline: (js_round(plot.y + plot.height) - 1.0) as f32,
     });
     let dpr = f64::from(v.dpr);
+    // T27-003: a `scheme` fill with thresholds strokes each band of the left axis's lines in its
+    // step's state colour, cut at the fill's rows (2D only).
+    let bands = if three_d {
+        Vec::new()
+    } else {
+        line_bands(spec, &plot, axis.domain, v.theme)
+    };
     let line_of = |c: &Arc<Chunk>,
                    ax: &ValueAxis,
                    emphasis: Option<Emphasis>,
@@ -489,6 +498,12 @@ pub fn build_frame(v: &Viewport) -> Built {
                 area,
                 reveal,
                 depth,
+                // The thresholds are on the left axis: a right axis's lines keep their colours.
+                bands: if std::ptr::eq(ax, &axis) {
+                    bands.clone()
+                } else {
+                    Vec::new()
+                },
             }
         })
     };
@@ -518,12 +533,31 @@ pub fn build_frame(v: &Viewport) -> Built {
                 domain: ra.domain,
             });
         }
+        // The lane labels (owner decision 2026-11-30), placed for the camera's end pose.
+        let end = match v.camera {
+            Camera::Morph(m) => Camera::Orbit3D(m.to),
+            c => c,
+        };
+        let mut always: Vec<u16> = plan.lanes.first().map(|_| 0u16).into_iter().collect();
+        always.extend(crate::lane_labels::breaching(&items, spec));
+        let labels = crate::lane_labels::place(&crate::lane_labels::LabelsIn {
+            items: &items,
+            camera: &end,
+            css,
+            plot,
+            spacing: plan.spacing,
+            always: &always,
+        });
+        layer
+            .runs
+            .extend(crate::lane_labels::runs(&labels, &plot, v.theme));
         pick3d = Some(crate::hover::Pick3d {
             items,
             spacing: plan.spacing,
             front_move: (front_move.0, front_move.1, f64::from(front_move.2)),
             plot,
             view: window,
+            labels: labels.labels,
         });
         forms::push_lines_3d(
             &mut list,
@@ -747,12 +781,18 @@ pub fn build_frame(v: &Viewport) -> Built {
     shapes.extend(event_shapes(&plot, window, &v.events, axis.manual, v.theme));
     shapes.extend(heads);
     // The label layer's rules: on the front plane in 3D, else with the text (drawn with fonts only).
+    // The time ticks first, as the label layer drew them (2D); in 3D on the front plane, where
+    // they take the scene's label colour.
+    let ticks = std::mem::take(&mut layer.ticks);
     let mut text_shapes = std::mem::take(&mut layer.over);
     if three_d {
         shapes.append(&mut text_shapes);
+    } else {
+        text_shapes.splice(0..0, ticks.iter().copied());
     }
     let info = forms::Info3d {
         theme: v.theme,
+        glow: spec.glow,
         plot,
         depth: plan.depth,
         spacing: plan.spacing,
@@ -767,6 +807,7 @@ pub fn build_frame(v: &Viewport) -> Built {
             events: &v.events,
             under: &under,
             over: &shapes,
+            ticks: &ticks,
             back_lane: info.back_lane,
             theme: v.theme,
         });
@@ -907,6 +948,37 @@ struct FillCtx<'a> {
     window: Range64,
     domain: Range64,
     theme: dash_tokens::Theme,
+}
+
+/// The `scheme` bands of a line's strokes (T27-003; TS `schemeBands`), top to bottom: empty unless
+/// the spec fills with a `scheme` gradient and a threshold cuts the plot. The last band runs past
+/// the plot.
+fn line_bands(
+    spec: &crate::spec::LineSpec,
+    plot: &PlotRect,
+    domain: Range64,
+    theme: dash_tokens::Theme,
+) -> Vec<LineBand> {
+    let Fill::Value(fv) = spec.style.fill else {
+        return Vec::new();
+    };
+    if fv.gradient != Gradient::Scheme {
+        return Vec::new();
+    }
+    let b = scheme_bands(&spec.thresholds, spec.threshold_direction, plot, domain);
+    if b.len() < 2 {
+        return Vec::new();
+    }
+    let last = b.len() - 1;
+    b.iter()
+        .take(MAX_LINE_BANDS)
+        .enumerate()
+        .map(|(k, (_, y1, state))| LineBand {
+            y1_css: if k == last { f32::MAX } else { *y1 as f32 },
+            colour: state
+                .map(|st| dash_tokens::colour(theme, crate::layer::state_role(st)).to_f32()),
+        })
+        .collect()
 }
 
 /// The styled fill of the first `shown` series of `chunk` (T27-003): None unless the spec fills

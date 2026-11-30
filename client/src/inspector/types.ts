@@ -9,7 +9,7 @@ import type { FrameSelection, PartFacts, RunFacts, TimeWindow, Unit } from '../e
 import type { ZoomOrigin } from '../kit/zoomOrigin';
 import type { BoardFilter } from '../state/boardParams';
 import type { ContextSearch } from '../state/contextSearch';
-import type { State } from '../theme/stateEncoding';
+import type { State } from '../theme/stateColours';
 import type { GeoInspectorTarget } from '../vis/geo/targets';
 import type { TableRowTarget } from '../vis/table/rowTargetTypes';
 import type { BinInspectorTarget } from '../vis/transforms/binTarget';

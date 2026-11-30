@@ -1,8 +1,9 @@
 /** The text of a chart frame (plan #58 §3.5, §3.8): summary label, crosshair, rows, issues. */
-import type { FrameDataIssue } from '../data/frames';
+import { seriesName, type FrameDataIssue } from '../data/frames';
 import type {
   EventKind,
   EventMarker,
+  FrameData,
   FrameSummary,
   HoverEvent,
   HoverRow,
@@ -244,4 +245,20 @@ export function issueText(i: FrameDataIssue): string {
     case 'bins':
       return t('chart.issue.bins');
   }
+}
+
+/** The most lane names the 3D summary lists; the rest are counted. */
+export const MAX_LANE_NAMES = 50;
+
+/**
+ * The 3D view's lanes for assistive technology (owner decision 2026-11-30, T27 §4.3): "Lanes: a,
+ * b, c." in data order, the first `MAX_LANE_NAMES`, then how many more; '' without series.
+ */
+export function lanesText(data: FrameData): string {
+  if (data.kind !== 'series' || data.series.length === 0) return '';
+  const names = data.series.slice(0, MAX_LANE_NAMES).map((s) => seriesName(s.labels));
+  const more = data.series.length - names.length;
+  return more > 0
+    ? t('chart.lanesMore', { names: names.join(', '), count: more })
+    : t('chart.lanes', { names: names.join(', ') });
 }

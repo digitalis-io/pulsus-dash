@@ -15,6 +15,8 @@ export function StateGlyph(p: {
   readonly className?: string;
   /** `text` (the default): glyph and name in the state colour; `tag`: a tinted tag. */
   readonly variant?: 'text' | 'tag';
+  /** A `tag` shown as its glyph alone: the name is kept for assistive technology only. */
+  readonly compact?: boolean;
 }): JSX.Element {
   const e = StateEncoding[p.state];
   const tag = p.variant === 'tag';
@@ -26,7 +28,13 @@ export function StateGlyph(p: {
       <span aria-hidden="true" className={tag ? cx(styles['tagGlyph']) : undefined}>
         {e.glyph}
       </span>{' '}
-      {tag ? <span className={cx(styles['tagLabel'])}>{t(e.label)}</span> : t(e.label)}
+      {tag ? (
+        <span className={cx(p.compact === true ? styles['srOnly'] : styles['tagLabel'])}>
+          {t(e.label)}
+        </span>
+      ) : (
+        t(e.label)
+      )}
     </span>
   );
 }

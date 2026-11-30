@@ -16,6 +16,8 @@
 struct ROut {
   @builtin(position) pos: vec4<f32>,
   @location(0) colour: vec4<f32>,
+  // 1: the waterfall's veil, in what lies under the lanes there (`scene_bg`).
+  @location(1) @interpolate(flat) veil: u32,
 };
 
 fn hidden() -> ROut {
@@ -65,6 +67,7 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f3
   var a: f32;
   var shade: f32;
   var base = view.colours[min(slot, 9u)];
+  var veil = 0u;
   if (view.depth3u.y == 1u) {
     // The sweep: (xa, ya, z) – (xb, yb, z) – back one lane.
     let x = mix(xa, xb, k.x);
@@ -88,6 +91,7 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f3
     base = vec4<f32>(view.wf_bg.rgb, 1.0);
     a = 0.55 * q * (1.0 - k.y);
     shade = 1.0;
+    veil = 1u;
   } else {
     // The fill: the segment down to the floor, in the lane's plane.
     let x = mix(xa, xb, k.x);
@@ -106,6 +110,7 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f3
   // Lit as the view leaves the front pose (none there: the 2D picture, T27-011).
   let rgb = base.rgb * mix(1.0, shade, select(0.0, view.cue.w, view.depth3d.w > 0.5));
   o.colour = vec4<f32>(rgb, base.a * a * fade);
+  o.veil = veil;
   return o;
 }
 
@@ -113,6 +118,10 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f3
 fn fs(i: ROut) -> @location(0) vec4<f32> {
   if (reveal_glow(i.pos.x) < 0.0) {
     discard;
+  }
+  if (i.veil == 1u) {
+    // The veil is the scene under the lanes at this pixel (owner decision 2026-11-30).
+    return vec4<f32>(scene_bg(i.pos.xy), i.colour.a);
   }
   return i.colour;
 }

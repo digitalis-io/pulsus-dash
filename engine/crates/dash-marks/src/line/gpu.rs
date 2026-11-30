@@ -33,7 +33,7 @@ use super::defer::{Readback, TotalKey};
 use super::passes::{Composite, DimLayer, Pass, PassKind, Target, lanes_of};
 use super::pipeline::{Pipelines, pipelines};
 use super::t1::Compute;
-use crate::desc::{DrawList, DrawnEvent, MarkItem};
+use crate::desc::{DrawList, DrawnEvent, LineBand, MAX_LINE_BANDS, MarkItem};
 use crate::fill::{Fill, FillTarget};
 use crate::overlay::Overlay;
 
@@ -165,6 +165,57 @@ struct ViewU {
     fade_right: [u32; 4],
     /// The background (the waterfall's hidden-line fill, ribbon mode 3).
     wf_bg: [f32; 4],
+    /// The waterfall's back lanes' middle and back hues (`wf_lane` the front one).
+    wf_mid: [f32; 4],
+    wf_far: [f32; 4],
+    /// The scene (owner decision 2026-11-30): (strength, back lanes' halo alpha, selected lane's
+    /// halo alpha, the halo's reach in device px).
+    scene: [f32; 4],
+    /// The backdrop's top, floor and vignette, the guides' scene colour and the perspective lift.
+    bg_top: [f32; 4],
+    bg_floor: [f32; 4],
+    bg_vignette: [f32; 4],
+    scene_grid: [f32; 4],
+    lift: [f32; 4],
+    /// T27-003: the `scheme` bands' bottom rows in device px, top to bottom (all but the last).
+    band_y: [[f32; 4]; 2],
+    /// T27-003: (the band count, 0: none; 0, 0, 0).
+    band_n: [u32; 4],
+    /// T27-003: each band's stroke colour; alpha 0: the series colour.
+    band_colours: [[f32; 4]; MAX_LINE_BANDS],
+}
+
+/// The device row of CSS `(x, y)` through `view_proj` (`common.wgsl` `device`).
+fn device_y(view_proj: &[[f32; 4]; 4], device_h: f32, x: f32, y: f32) -> f32 {
+    let m = view_proj;
+    let clip_y = m[0][1] * x + m[1][1] * y + m[3][1];
+    let clip_w = m[0][3] * x + m[1][3] * y + m[3][3];
+    if clip_w.abs() < 1e-12 {
+        return f32::MAX;
+    }
+    (1.0 - clip_y / clip_w) * 0.5 * device_h
+}
+
+/// The band fields of the view uniform for `bands` (T27-003): none in 3D or without bands.
+fn band_fields(
+    bands: &[LineBand],
+    view_proj: &[[f32; 4]; 4],
+    device_h: f32,
+    plot: [f32; 4],
+) -> ([[f32; 4]; 2], [u32; 4], [[f32; 4]; MAX_LINE_BANDS]) {
+    let mut ys = [[f32::MAX; 4]; 2];
+    let mut colours = [[0.0; 4]; MAX_LINE_BANDS];
+    let n = bands.len().min(MAX_LINE_BANDS);
+    if n < 2 {
+        return (ys, [0; 4], colours);
+    }
+    for (k, b) in bands.iter().take(n).enumerate() {
+        if k + 1 < n {
+            ys[k / 4][k % 4] = device_y(view_proj, device_h, plot[0], b.y1_css);
+        }
+        colours[k] = b.colour.map_or([0.0; 4], |c| [c[0], c[1], c[2], 1.0]);
+    }
+    (ys, [n as u32, 0, 0, 0], colours)
 }
 
 /// A buffer that grows on demand and is never shrunk (L3).
@@ -292,8 +343,8 @@ pub(super) struct Frame<'a> {
 pub struct Renderer {
     format: wgpu::TextureFormat,
     pub(super) opts: RendererOptions,
-    p: Pipelines,
-    view_buf: wgpu::Buffer,
+    pub(super) p: Pipelines,
+    pub(super) view_buf: wgpu::Buffer,
     /// The T1 compute passes and their buffers; `None` on T2.
     pub(super) compute: Option<Compute>,
     pub(super) instances: Grow,
@@ -348,6 +399,8 @@ pub(super) struct LineRef<'a> {
     pub(super) area: Option<crate::desc::Area>,
     pub(super) reveal: Option<crate::desc::Reveal>,
     pub(super) depth: crate::desc::LineDepth,
+    /// A `scheme` fill's bands (T27-003); empty: none.
+    pub(super) bands: &'a [crate::desc::LineBand],
 }
 
 impl<'a> LineRef<'a> {
@@ -369,6 +422,7 @@ impl<'a> LineRef<'a> {
                 area,
                 reveal,
                 depth,
+                bands,
             } => Some(Self {
                 chunk,
                 series,
@@ -385,6 +439,7 @@ impl<'a> LineRef<'a> {
                 area: *area,
                 reveal: *reveal,
                 depth: *depth,
+                bands,
             }),
             MarkItem::Guides { .. }
             | MarkItem::Overlay { .. }
@@ -595,6 +650,8 @@ impl Renderer {
 
     fn draw(&mut self, ctx: &GpuContext, f: &mut Frame, replace: Option<&[LineInstance]>) -> bool {
         let mut complete = true;
+        // The 3D scene's backdrop (owner decision 2026-11-30): the frame's first pass.
+        self.draw_backdrop(ctx, f);
         let mut guides: Vec<LineInstance> = Vec::new();
         let mut guides_plot = [0.0f32; 4];
         for item in &f.list.items {
@@ -616,7 +673,7 @@ impl Renderer {
             {
                 let g = std::mem::take(&mut guides);
                 if !g.is_empty() {
-                    self.write_view(ctx, f, guides_plot, (0.0, 0.0), &Pass::all(0.0));
+                    self.write_view(ctx, f, guides_plot, (0.0, 0.0), &Pass::all(0.0), &[]);
                     complete &= self.draw_list(ctx, f, &g);
                 }
                 let load = Self::load_op(f);
@@ -641,7 +698,7 @@ impl Renderer {
             {
                 let g = std::mem::take(&mut guides);
                 if !g.is_empty() {
-                    self.write_view(ctx, f, guides_plot, (0.0, 0.0), &Pass::all(0.0));
+                    self.write_view(ctx, f, guides_plot, (0.0, 0.0), &Pass::all(0.0), &[]);
                     complete &= self.draw_list(ctx, f, &g);
                 }
                 let load = Self::load_op(f);
@@ -680,14 +737,21 @@ impl Renderer {
                 Some(raw) => {
                     let mut all = g;
                     all.extend_from_slice(raw);
-                    self.write_view(ctx, f, line.plot, line.axis, &Pass::all(line.width_css));
+                    self.write_view(
+                        ctx,
+                        f,
+                        line.plot,
+                        line.axis,
+                        &Pass::all(line.width_css),
+                        line.bands,
+                    );
                     self.draw_list(ctx, f, &all)
                 }
                 None => self.draw_line(ctx, f, &line, &g),
             };
         }
         if !guides.is_empty() {
-            self.write_view(ctx, f, guides_plot, (0.0, 0.0), &Pass::all(0.0));
+            self.write_view(ctx, f, guides_plot, (0.0, 0.0), &Pass::all(0.0), &[]);
             complete &= self.draw_list(ctx, f, &guides);
         }
         // The overlay, text and planes over the lines, unclipped, in item order (plan #68 C2b
@@ -740,7 +804,13 @@ impl Renderer {
         plot: [f32; 4],
         axis: (f32, f32),
         p: &Pass,
+        bands: &[LineBand],
     ) {
+        let (band_y, band_n, band_colours) = if f.depth.is_some() {
+            band_fields(&[], &f.list.view_proj, 0.0, plot)
+        } else {
+            band_fields(bands, &f.list.view_proj, f.size.1 as f32, plot)
+        };
         let v = ViewU {
             view_proj: f.list.view_proj,
             device_px: [f.size.0 as f32, f.size.1 as f32],
@@ -770,6 +840,17 @@ impl Renderer {
             wf_bg: f.list.clear.to_f32(),
             front_move: [0.0, 0.0, 1.0, 0.0],
             fade_right: [0; 4],
+            wf_mid: [0.0; 4],
+            wf_far: [0.0; 4],
+            scene: [0.0; 4],
+            bg_top: [0.0; 4],
+            bg_floor: [0.0; 4],
+            bg_vignette: [0.0; 4],
+            scene_grid: [0.0; 4],
+            lift: [0.0; 4],
+            band_y,
+            band_n,
+            band_colours,
         };
         let v = if f.depth.is_some() {
             let d = &f.list.view;
@@ -807,9 +888,17 @@ impl Renderer {
                     BACK_LANE_WIDTH,
                     FRONT_LANE_WIDTH,
                 ],
-                wf_lane: d.wf_lane.to_f32(),
+                wf_lane: d.wf_lane[0].to_f32(),
+                wf_mid: d.wf_lane[1].to_f32(),
+                wf_far: d.wf_lane[2].to_f32(),
                 wf_compare: d.wf_compare.to_f32(),
                 wf_front: d.wf_front.to_f32(),
+                scene: super::scene::uniform(&d.scene, f.list.dpr),
+                bg_top: d.scene.top.to_f32(),
+                bg_floor: d.scene.floor.to_f32(),
+                bg_vignette: d.scene.vignette.to_f32(),
+                scene_grid: d.scene.grid.to_f32(),
+                lift: d.scene.lift.to_f32(),
                 style: [
                     d.waterfall,
                     d.floor,
@@ -951,9 +1040,11 @@ impl Renderer {
             // once per pixel (a nearer depth written, tested `<`), then the anti-aliased fringes
             // where no core is, so a translucent lane's overlapping segments never add up.
             // The waterfall's veil (ribbon mode 3) last: it dims what lies behind each lane.
+            // The halo (owner decision 2026-11-30) before the strokes, so they draw over it.
             let pipes = [
                 Some(&self.p.line_prepass),
                 matches!(f.ribbon, 1 | 2).then_some(&self.p.ribbon),
+                super::scene::glow_pipeline(&self.p, &f.list.view.scene),
                 Some(&self.p.line_core),
                 Some(&self.p.line_test),
                 (f.ribbon == 3).then_some(&self.p.ribbon),
