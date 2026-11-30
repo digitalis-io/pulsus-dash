@@ -677,6 +677,8 @@ test.describe('panels-categorical (fake)', () => {
     const grid = p.getByRole('grid', { name: 'Small' });
     await expect(grid).toBeFocused();
     await expect(grid.getByRole('columnheader', { name: 'shown as' })).toBeVisible();
+    // The fit follows the panel's settled size: wait for it rather than read a first layout.
+    await expect(p.locator('[data-row-key]').filter({ hasText: 'other (4)' })).toHaveCount(4);
     const shownAs: Record<string, string> = {};
     for (const r of await p.locator('[data-row-key]').all()) {
       const cells = await r.locator('[role="gridcell"]').allTextContents();
