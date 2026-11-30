@@ -42,7 +42,8 @@ const lines = (kind: string): Record<string, string> =>
 async function legOf(page: Page, url: string): Promise<void> {
   await open(page, url);
   await framesReady(page);
-  expect(await plotInk(page, 'line-50')).toBeGreaterThan(1000);
+  // After a rebind (a boot slower than the boot wait) the engine's first frame follows.
+  await expect.poll(() => plotInk(page, 'line-50')).toBeGreaterThan(1000);
 }
 
 const only = (info: TestInfo, project: string): void => {
@@ -114,10 +115,12 @@ async function flipWasm(
   return wasm;
 }
 
+/** The page's warnings and its boot log (`pulsus engine: …`, info in every build). */
 function warningsOf(page: Page): string[] {
   const warnings: string[] = [];
   page.on('console', (m) => {
-    if (m.type() === 'warning') warnings.push(m.text());
+    if (m.type() === 'warning' || (m.type() === 'info' && m.text().startsWith('pulsus engine: ')))
+      warnings.push(m.text());
   });
   return warnings;
 }

@@ -1161,6 +1161,9 @@ export const messages = {
   'chart.view3d': '3D view',
   'chart.view3dKey': '3D view (T)',
   'chart.view3dUnavailable': '3D needs the GPU engine',
+  'chart.view3dLook': '3D look',
+  'chart.view3dWaterfall': 'Waterfall',
+  'chart.view3dPerspective': 'Perspective',
   'chart.compareLoading': 'Loading comparison layers (−1d, −7d)…',
   'chart.compareFailed': 'Comparison {offset} failed: {reason}',
   'chart.compareAllFailed': 'Comparison layers failed: {reason}',
@@ -1537,6 +1540,8 @@ export const messages = {
     'Reduced performance: this browser lacks a feature the fast chart engine needs.',
   'engine.st.forced':
     'Reduced performance: the single-thread chart engine was requested for this page.',
+  'engine.st.fallback':
+    'Reduced performance: the fast chart engine did not start, so the single-thread one runs.',
 } as const;
 
 export type MessageId = keyof typeof messages;

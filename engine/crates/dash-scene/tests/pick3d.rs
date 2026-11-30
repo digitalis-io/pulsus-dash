@@ -99,6 +99,65 @@ fn key_of(h: Option<HoverItem>) -> Option<String> {
     }
 }
 
+use dash_scene::hover::{HoverAt, crosshair_3d, hover_at_3d};
+
+fn hover(v: &Viewport, at: HoverAt) -> Option<dash_scene::hover::HoverOut> {
+    let b = build_frame(v);
+    let snap = b.pick.unwrap_or_else(|| panic!("no pick"));
+    hover_at_3d(&snap, &v.camera, CSS, at)
+}
+
+#[test]
+fn hover_in_3d_finds_the_front_lane_a_visible_back_lane_and_not_the_empty_floor() {
+    // Four flat series well apart; series 0 in front (owner decision 2026-11-30: 3D hover).
+    let v = viewport(
+        VisSpec::Line(LineSpec::new(Unit::None)),
+        chunk(4, |s| 10.0 + 20.0 * s as f64),
+        &[],
+    );
+    for s in [0u64, 2, 3] {
+        let key = 0x6900_0000_0000_0000 + s;
+        let (x, y) = point_of(&v, key);
+        let h = hover(&v, HoverAt::Pointer { x, y }).unwrap_or_else(|| panic!("lane {s}: none"));
+        assert_eq!(h.lane, Some(format!("{key:016x}")), "lane {s}");
+        assert_eq!(h.rows.len(), 4, "every series at that time");
+        assert!(
+            (h.t_ms - (T0 + 1_800_000.0)).abs() <= 120_000.0,
+            "the time under the pointer"
+        );
+        // The crosshair: the slice on the floor and the lane's marker.
+        let b = build_frame(&v);
+        let snap = b.pick.unwrap_or_else(|| panic!("no pick"));
+        let quads = crosshair_3d(&snap, &h, dash_tokens::Rgba8([255, 255, 255, 255]));
+        assert_eq!(quads.len(), 2, "lane {s}: slice and marker");
+        assert!(quads[0].v[2] > 0.0, "the slice runs across the lanes");
+    }
+    // The empty floor below every line: no hover.
+    let b = build_frame(&v);
+    let plot = b.stage.unwrap_or_else(|| panic!("no stage")).plot;
+    let floor = world_to_css(
+        &v.camera,
+        CSS,
+        &plot,
+        glam::DVec3::new(0.5 * plot.width / plot.height, 0.0, 0.0),
+    )
+    .unwrap_or_else(|| panic!("behind"));
+    assert!(
+        hover(
+            &v,
+            HoverAt::Pointer {
+                x: floor.x,
+                y: floor.y + 2.0
+            }
+        )
+        .is_none()
+    );
+    // The keyboard: a time step, every row, no lane (the tooltip's selected row is the lane).
+    let k = hover(&v, HoverAt::Key(15)).unwrap_or_else(|| panic!("no key hover"));
+    assert_eq!(k.rows.len(), 4);
+    assert_eq!(k.lane, None);
+}
+
 #[test]
 fn picks_each_lane_of_a_plain_chart() {
     let v = viewport(

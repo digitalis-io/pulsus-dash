@@ -6,8 +6,11 @@
  * ignored. Limitation: without storage a reload tries the engine again.
  */
 const KEY = 'pulsus-dash.engine-failed';
+/** Why (the failure's message), beside the flag: `data-engine-reason` and the boot log read it. */
+const REASON_KEY = 'pulsus-dash.engine-failed-reason';
 
 let failed = false;
+let failedReason: string | null = null;
 
 export function sessionFailed(): boolean {
   if (failed) return true;
@@ -18,12 +21,25 @@ export function sessionFailed(): boolean {
   }
 }
 
-export function markSessionFailed(): void {
+export function markSessionFailed(reason?: string): void {
   failed = true;
+  if (reason !== undefined) failedReason = reason;
   try {
     sessionStorage.setItem(KEY, '1');
+    if (reason !== undefined) sessionStorage.setItem(REASON_KEY, reason);
   } catch {
     // The memory flag still holds for this page.
+  }
+}
+
+/** Why the session is marked, when it is and the reason was kept; null otherwise. */
+export function sessionFailedReason(): string | null {
+  if (!sessionFailed()) return null;
+  if (failedReason !== null) return failedReason;
+  try {
+    return sessionStorage.getItem(REASON_KEY);
+  } catch {
+    return null;
   }
 }
 
@@ -34,13 +50,15 @@ export function markSessionFailed(): void {
  */
 export function markOnFailure<A extends unknown[], T>(
   load: (...a: A) => Promise<T>,
-  mark: () => void = markSessionFailed,
+  mark: (reason: string) => void = markSessionFailed,
 ): (...a: A) => Promise<T> {
   return (...a: A) =>
     load(...a).catch((e: unknown) => {
       // A build without the engine, or an atlas made from another font (a build defect, #69
       // Part 1): the next build takes effect at the next reload.
-      if (!(e instanceof Error && (e.name === 'EngineAbsent' || e.name === 'AtlasStale'))) mark();
+      if (!(e instanceof Error && (e.name === 'EngineAbsent' || e.name === 'AtlasStale'))) {
+        mark(e instanceof Error ? e.message : String(e));
+      }
       throw e;
     });
 }
@@ -48,8 +66,10 @@ export function markOnFailure<A extends unknown[], T>(
 /** Tests only: clears the page and session flag. */
 export function clearSessionFailed(): void {
   failed = false;
+  failedReason = null;
   try {
     sessionStorage.removeItem(KEY);
+    sessionStorage.removeItem(REASON_KEY);
   } catch {
     // Nothing to clear.
   }

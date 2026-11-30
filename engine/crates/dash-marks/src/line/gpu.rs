@@ -117,10 +117,10 @@ pub(super) struct PassU {
     pub(super) pad: [u32; 2],
 }
 
-/// The waterfall's back lanes (owner direction, #69 Part 1): their contrast against the background
-/// (`opacity.dimmed`) and their width against the front lane's.
-const BACK_LANE_ALPHA: f32 = dash_tokens::opacity::DIMMED;
+/// The waterfall's line widths against the item's (owner decision 2026-11-30): its back lanes thin,
+/// its selected lane thicker.
 const BACK_LANE_WIDTH: f32 = 0.6;
+const FRONT_LANE_WIDTH: f32 = 1.5;
 
 /// The draw uniform (`line.wgsl` `View`; plan #68 C2c2 appends the pass fields, the range morph
 /// the reveal, #69 Part 1 the 3D fields).
@@ -151,14 +151,20 @@ struct ViewU {
     depth3u: [u32; 4],
     /// #69 Part 1: the depth cue (k_w, k_z, k_0, 0).
     cue: [f32; 4],
-    /// #69 Part 1: the waterfall's front lane (lane, the others' contrast and width; < 0: none).
+    /// The lane styling (selected lane (< 0: none), depth fade, back width, selected width).
     front: [f32; 4],
-    /// #69 Part 1: the background the other lanes are mixed toward.
-    front_bg: [f32; 4],
+    /// The waterfall's back-lane, comparison and selected colours (owner decision 2026-11-30).
+    wf_lane: [f32; 4],
+    wf_compare: [f32; 4],
+    wf_front: [f32; 4],
+    /// (waterfall amount, perspective amount, comparison lane (< 0: none), deepest lane).
+    style: [f32; 4],
     /// #69 Part 1: the front's move (from, to, progress, 0).
     front_move: [f32; 4],
     /// #69 Part 1: the right axis's lanes drawn in 2D (first natural lane, count, 0, 0).
     fade_right: [u32; 4],
+    /// The background (the waterfall's hidden-line fill, ribbon mode 3).
+    wf_bg: [f32; 4],
 }
 
 /// A buffer that grows on demand and is never shrunk (L3).
@@ -662,6 +668,9 @@ impl Renderer {
                 1
             } else if line.area.is_some() {
                 2
+            } else if line.depth.front_lane != u32::MAX {
+                // The waterfall's hidden-line fill (owner decision 2026-11-30).
+                3
             } else {
                 0
             };
@@ -753,8 +762,12 @@ impl Renderer {
             depth3d: [1.0, 1.0, 0.0, 0.0],
             depth3u: [u32::MAX, 0, 0, 0],
             cue: [0.0; 4],
-            front: [-1.0, 1.0, 1.0, 0.0],
-            front_bg: f.list.clear.to_f32(),
+            front: [-1.0, 0.0, 1.0, 1.0],
+            wf_lane: [0.0; 4],
+            wf_compare: [0.0; 4],
+            wf_front: [0.0; 4],
+            style: [0.0, 0.0, -1.0, 1.0],
+            wf_bg: f.list.clear.to_f32(),
             front_move: [0.0, 0.0, 1.0, 0.0],
             fade_right: [0; 4],
         };
@@ -784,17 +797,29 @@ impl Renderer {
                     [a as f32, b as f32, k, 0.0]
                 },
                 fade_right: [f.line3d.fade_right.0, f.line3d.fade_right.1, 0, 0],
-                front: if f.line3d.front_lane == u32::MAX {
-                    [-1.0, 1.0, 1.0, 0.0]
-                } else {
-                    let q = d.waterfall;
-                    [
-                        f.line3d.front_lane as f32,
-                        1.0 - (1.0 - BACK_LANE_ALPHA) * q,
-                        1.0 - (1.0 - BACK_LANE_WIDTH) * q,
-                        0.0,
-                    ]
-                },
+                front: [
+                    if f.line3d.front_lane == u32::MAX {
+                        -1.0
+                    } else {
+                        f.line3d.front_lane as f32
+                    },
+                    dash_tokens::opacity::DEPTH_FADE,
+                    BACK_LANE_WIDTH,
+                    FRONT_LANE_WIDTH,
+                ],
+                wf_lane: d.wf_lane.to_f32(),
+                wf_compare: d.wf_compare.to_f32(),
+                wf_front: d.wf_front.to_f32(),
+                style: [
+                    d.waterfall,
+                    d.floor,
+                    if f.line3d.compare_lane == u32::MAX {
+                        -1.0
+                    } else {
+                        f.line3d.compare_lane as f32
+                    },
+                    d.back_lane,
+                ],
                 ..v
             }
         } else {
@@ -922,10 +947,16 @@ impl Renderer {
             // #69 Part 1 (plan §3.3): the prepass, the ribbon, then the strokes against the depth.
             pass.set_bind_group(0, &view_bg, &[]);
             pass.set_vertex_buffer(0, self.instances.buf.slice(..));
+            // The strokes in two passes (owner decision 2026-11-30): the cores (≥ half covered)
+            // once per pixel (a nearer depth written, tested `<`), then the anti-aliased fringes
+            // where no core is, so a translucent lane's overlapping segments never add up.
+            // The waterfall's veil (ribbon mode 3) last: it dims what lies behind each lane.
             let pipes = [
                 Some(&self.p.line_prepass),
-                (f.ribbon != 0).then_some(&self.p.ribbon),
+                matches!(f.ribbon, 1 | 2).then_some(&self.p.ribbon),
+                Some(&self.p.line_core),
                 Some(&self.p.line_test),
+                (f.ribbon == 3).then_some(&self.p.ribbon),
             ];
             for pipe in pipes.into_iter().flatten() {
                 pass.set_pipeline(pipe);

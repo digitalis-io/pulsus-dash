@@ -4,6 +4,7 @@
  * the same); on Canvas 2D it is disabled and says why ("3D needs the GPU engine").
  */
 import { useId } from 'react';
+import { SegmentedControl } from '../kit/SegmentedControl';
 import type { View3dState } from '../engine/api';
 import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
@@ -38,5 +39,30 @@ export function View3DButton({ state, onToggle }: View3DButtonProps) {
         </span>
       )}
     </>
+  );
+}
+
+export interface View3dLookProps {
+  readonly look: 'waterfall' | 'perspective';
+  readonly onChange: (s: 'waterfall' | 'perspective') => void;
+}
+
+/**
+ * The 3D workspace's look (owner decision 2026-11-30; T27 §4.3): the oblique waterfall or the
+ * perspective view on a level floor.
+ */
+export function View3dLook({ look, onChange }: View3dLookProps) {
+  return (
+    <div className={cx(styles['look'])} data-view3d-look={look}>
+      <SegmentedControl
+        label={t('chart.view3dLook')}
+        options={[
+          { id: 'waterfall', label: t('chart.view3dWaterfall') },
+          { id: 'perspective', label: t('chart.view3dPerspective') },
+        ]}
+        value={look}
+        onChange={onChange}
+      />
+    </div>
   );
 }

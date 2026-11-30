@@ -530,6 +530,7 @@ pub fn build_frame(v: &Viewport) -> Built {
             &forms::Lines3d {
                 front_lane,
                 front_move,
+                compare_lane: u32::MAX,
                 spec,
                 left: &left_chunk,
                 right: right_chunk.as_ref(),
@@ -751,6 +752,7 @@ pub fn build_frame(v: &Viewport) -> Built {
         shapes.append(&mut text_shapes);
     }
     let info = forms::Info3d {
+        theme: v.theme,
         plot,
         depth: plan.depth,
         spacing: plan.spacing,
@@ -768,6 +770,17 @@ pub fn build_frame(v: &Viewport) -> Built {
             back_lane: info.back_lane,
             theme: v.theme,
         });
+        let mut quads = quads;
+        if !single {
+            quads.extend(forms::lane_floor(
+                &plot,
+                &plan.lanes,
+                plan.lanes.first().map(|_| 0),
+                &layer.tick_x,
+                info.back_lane,
+                v.theme,
+            ));
+        }
         if !quads.is_empty() {
             list.items.push(MarkItem::Planes { quads });
         }

@@ -190,7 +190,7 @@ describe('RoutingEngine (D-ROUTE)', () => {
   it('a failed load sends this and later frames to Canvas 2D without loading again', async () => {
     const load = vi.fn(() => Promise.reject(new Error('no engine')));
     const c2d = fakeEngine();
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
     const e = new RoutingEngine(load, c2d);
     const f1 = e.createFrame(document.createElement('canvas'), INIT);
     f1.setSpec(LINE_A);
@@ -204,8 +204,8 @@ describe('RoutingEngine (D-ROUTE)', () => {
     expect(c2d.frames).toHaveLength(2);
     expect(load).toHaveBeenCalledTimes(1);
     expect(transfers).toBe(0);
-    expect(warn).toHaveBeenCalled();
-    warn.mockRestore();
+    expect(info.mock.calls).toEqual([['pulsus engine: failed: no engine']]);
+    info.mockRestore();
   });
 
   it('a frame that leaves line while the engine boots binds Canvas 2D (review r1 #1)', async () => {
@@ -715,5 +715,88 @@ describe('unit:route-boot-race (#69 Part 1 §3.5)', () => {
     expect(c2d.frames[0]?.last('setSpec')).toEqual([LINE_A]);
     expect(sessionFailed()).toBe(true);
     clearSessionFailed();
+  });
+});
+
+describe('unit:route-engine-reason (slow boot over a slow network)', () => {
+  afterEach(() => {
+    document.body.replaceChildren();
+    vi.restoreAllMocks();
+  });
+
+  const reason = (root: HTMLElement): string | null => root.getAttribute('data-engine-reason');
+
+  it('boot-pending on Canvas 2D past the wait; every line frame on the engine at boot, reason cleared, logged once', async () => {
+    vi.useFakeTimers();
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    try {
+      const p = pending();
+      const b = backend();
+      const c2d = fakeEngine();
+      const e = new RoutingEngine(p.load, c2d, { bootWaitMs: 1_000 });
+      const frames = [host(), host(), host()].map(({ root, canvas }) => {
+        const f = e.createFrame(canvas, INIT);
+        f.setSpec(LINE_A);
+        f.setData(D);
+        return { root, f };
+      });
+      await vi.advanceTimersByTimeAsync(1_000);
+      for (const { root } of frames) {
+        expect(root.querySelector('canvas:not([data-retired])')?.getAttribute('data-engine')).toBe(
+          'canvas2d',
+        );
+        expect(reason(root)).toBe('boot-pending');
+      }
+      // The boot completes long after the wait (a slow network).
+      await vi.advanceTimersByTimeAsync(20_000);
+      p.resolve(b);
+      await vi.advanceTimersByTimeAsync(0);
+      await flush();
+      expect(b.inner.frames).toHaveLength(3);
+      for (const { root } of frames) {
+        expect(root.querySelector('canvas:not([data-retired])')?.getAttribute('data-engine')).toBe(
+          'wasm-webgpu',
+        );
+        expect(reason(root)).toBeNull();
+      }
+      expect(info.mock.calls).toEqual([['pulsus engine: ready on wasm-webgpu']]);
+      for (const { f } of frames) f.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a failed boot names its reason on every frame and logs it once', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const p = pending();
+    const c2d = fakeEngine();
+    const e = new RoutingEngine(p.load, c2d);
+    const a = host();
+    const z = host();
+    e.createFrame(a.canvas, INIT).setSpec(LINE_A);
+    e.createFrame(z.canvas, INIT).setSpec(LINE_B);
+    p.reject(new Error('engine status timeout'));
+    await flush();
+    expect(reason(a.root)).toBe('boot-failed:engine status timeout');
+    expect(reason(z.root)).toBe('boot-failed:engine status timeout');
+    expect(info.mock.calls).toEqual([['pulsus engine: failed: engine status timeout']]);
+  });
+
+  it('a kind the engine does not draw is unsupported-kind; back to line clears it at boot', async () => {
+    const p = pending();
+    const b = backend();
+    const c2d = fakeEngine();
+    const e = new RoutingEngine(p.load, c2d);
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const { root, canvas } = host();
+    const f = e.createFrame(canvas, INIT);
+    f.setSpec(HEAT);
+    expect(reason(root)).toBe('unsupported-kind');
+    f.setSpec(LINE_A);
+    expect(reason(root)).toBe('boot-pending');
+    p.resolve(b);
+    await flush();
+    expect(reason(root)).toBeNull();
   });
 });

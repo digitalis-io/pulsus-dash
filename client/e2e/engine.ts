@@ -119,6 +119,10 @@ export async function engines(page: Page): Promise<Record<string, string | null>
 export async function framesReady(page: Page): Promise<void> {
   await galleryReady(page);
   await expect(page.locator('[data-chart-pending]')).toHaveCount(0);
+  // A boot slower than the boot wait (a loaded host) draws on Canvas 2D first, then rebinds.
+  await expect(page.locator('[data-engine-reason="boot-pending"]')).toHaveCount(0, {
+    timeout: 30_000,
+  });
   // #69 Part 1: every frame drawn, its labels' lazy faces included.
   await expect(page.locator('[data-chart-frame][data-frame-drawn="false"]')).toHaveCount(0, {
     timeout: 15_000,

@@ -19,11 +19,12 @@ import { createContext } from 'react';
 import { setRangeDecoder, streamDecoder, type DecodeSession } from '../api/rangeDecoder';
 import type { ChartEngine } from './api';
 import { Canvas2DEngine } from './canvas2d/Canvas2DEngine';
-import { markOnFailure, markSessionFailed, sessionFailed } from './failFlag';
+import { attemptsFor, bootChain } from './bootChain';
+import { markOnFailure, markSessionFailed, sessionFailed, sessionFailedReason } from './failFlag';
 import { RoutingEngine } from './route';
 import type { Backend, EngineProbe } from './wasm/engine';
 import { setMode, type EngineMode } from './mode';
-import { chooseEngine, probe, stReason } from './select';
+import { canvas2dReason, chooseEngine, probe, stReason } from './select';
 
 let engine: ChartEngine | null = null;
 
@@ -53,24 +54,29 @@ export function defaultChartEngine(): ChartEngine {
   const page = probe(sessionFailed());
   const choice = chooseEngine(page);
   if (choice.kind === 'wasm') {
-    const booted: EngineMode =
-      choice.mode === 'st' ? { mode: 'st', reason: stReason(page) } : { mode: 'mt' };
     const load = (probe?: EngineProbe) =>
       import('./wasm/engine')
         .then((m) =>
-          m.loadBackend({
-            forceT2: choice.forceT2,
-            mode: choice.mode,
-            markFailed: () => {
-              setRangeDecoder(null);
-              markSessionFailed();
-              setMode({ mode: 'canvas2d' });
-            },
-            ...(probe === undefined ? {} : { probe }),
-          }),
+          // Each tier before Canvas 2D: MT (WebGPU, else WebGL2), MT on WebGL2, ST (`bootChain.ts`).
+          bootChain(attemptsFor(choice), (a) =>
+            m.loadBackend({
+              forceT2: a.forceT2,
+              mode: a.mode,
+              markFailed: () => {
+                setRangeDecoder(null);
+                markSessionFailed('engine-trap');
+                setMode({ mode: 'canvas2d' });
+              },
+              ...(probe === undefined ? {} : { probe }),
+            }),
+          ),
         )
         .then(
-          (b) => {
+          ({ backend: b, attempt }) => {
+            const booted: EngineMode =
+              attempt.mode === 'mt'
+                ? { mode: 'mt' }
+                : { mode: 'st', reason: choice.mode === 'st' ? stReason(page) : 'fallback' };
             setMode(booted);
             fillDecoder(b);
             // The test build's hooks (#69 Part 1 §5); absent from every other build.
@@ -116,11 +122,15 @@ export function defaultChartEngine(): ChartEngine {
       return Promise.reject(new Error('canvas2d page'));
     }, canvas2d);
   } else {
-    // `data-engine` names the engine of every chart canvas (plan #68 C1 §3.4).
+    // `data-engine` names the engine of every chart canvas (plan #68 C1 §3.4); the frame host's
+    // `data-engine-reason` says why it is not the GPU engine, and the page logs that once.
+    const reason = canvas2dReason(page, sessionFailedReason());
+    console.info(`pulsus engine: off: ${reason}`);
     engine = {
       createFrame(canvas, init) {
         setMode({ mode: 'canvas2d' });
         canvas.dataset['engine'] = 'canvas2d';
+        canvas.parentElement?.setAttribute('data-engine-reason', reason);
         return canvas2d.createFrame(canvas, init);
       },
     };

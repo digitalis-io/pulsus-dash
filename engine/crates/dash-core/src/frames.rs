@@ -39,7 +39,8 @@ use std::sync::Arc;
 use dash_marks::{DrawList, MarkItem};
 use dash_scene::forms::{Info3d, apply_view};
 use dash_scene::hover::{
-    HoverAt, HoverOut, PickSnap, hover_at, key_on, overlay_item, pick_item, pick_item_3d,
+    HoverAt, HoverOut, PickSnap, crosshair_3d, hover_at, hover_at_3d, key_on, overlay_item,
+    pick_item, pick_item_3d,
 };
 use dash_scene::{
     Band, Camera, Comparison, DepthPlan, EventMark, FADE_MS, Fade, MorphCamera, OrbitCamera,
@@ -195,6 +196,8 @@ impl ViewIn {
             1 => Projection::Orthographic { half_height: lens },
             // #69 Part 1: the line's oblique waterfall (its shear follows from the box depth).
             2 => Projection::Oblique { half_height: lens },
+            // The line's perspective view: the pitch as a lens shift (owner decision 2026-11-30).
+            3 => Projection::Upright { fov_y: lens },
             _ => return None,
         };
         let pose = PoseIn {
@@ -1215,10 +1218,15 @@ impl Frames {
         // The hover of the last Overlay, on this list's pick (none without a plot); a key index
         // from an older stage is clamped to this pick's samples (`key_on`).
         let hover = if std::mem::take(&mut f.overlay_dirty) {
-            f.last_hover = f
-                .pick
-                .as_deref()
-                .and_then(|p| hover_at(p, key_on(p, f.overlay.hover)));
+            // In 3D (owner decision 2026-11-30) the hover resolves on the lanes as presented.
+            let onscreen = f.onscreen_view;
+            f.last_hover = f.pick.as_deref().and_then(|p| {
+                let at = key_on(p, f.overlay.hover);
+                match (three_d, onscreen) {
+                    (true, Some((cam, css))) => hover_at_3d(p, &cam, css, at),
+                    _ => hover_at(p, at),
+                }
+            });
             Some(events::hover(id, f.oseq, f.last_hover.as_ref()))
         } else {
             None
@@ -1237,6 +1245,14 @@ impl Frames {
                 f.overlay.box_x,
                 f.theme,
             ));
+        }
+        // The 3D crosshair: the hovered lane's marker and the time slice on the floor.
+        if let (Some(p), Some(h), true) = (f.pick.as_deref(), f.last_hover.as_ref(), three_d) {
+            let c = dash_tokens::colour(f.theme, dash_tokens::ColourRole::TextMuted);
+            let quads = crosshair_3d(p, h, c);
+            if !quads.is_empty() {
+                list.items.push(dash_marks::MarkItem::Planes { quads });
+            }
         }
         Some((list, changed, hover))
     }
