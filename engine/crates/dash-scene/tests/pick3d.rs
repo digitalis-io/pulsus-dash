@@ -200,3 +200,90 @@ fn series_past_the_3d_cap_are_not_pickable() {
         .is_some()
     );
 }
+
+/// A two-axis fixture: series 3 on the right axis; every series flat at the same height on its axis.
+fn two_axes(keys: &[&str]) -> Viewport {
+    let json = r#"{"kind":"line","title":"T","unit":{"kind":"none"},"axes":[{"side":"left"},{"side":"right"}],"seriesStyle":{"6900000000000003":{"axis":"right"}}}"#;
+    let spec = VisSpec::from_json(json).unwrap_or_else(|e| panic!("{e}"));
+    viewport(
+        spec,
+        chunk(4, |s| if s == 3 { 5_000.0 } else { 50.0 }),
+        keys,
+    )
+}
+
+/// The z of every drawn series, by key.
+fn zs(v: &Viewport) -> Vec<(u64, f64)> {
+    let b = build_frame(v);
+    let snap = b.pick.unwrap_or_else(|| panic!("no pick"));
+    let p3 = snap
+        .three_d
+        .as_ref()
+        .unwrap_or_else(|| panic!("no 3D pick"));
+    (0..4u64)
+        .map(|s| {
+            let key = 0x6900_0000_0000_0000 + s;
+            (key, p3.lane_and_y(key, T0).map(|l| l.0).unwrap_or(f64::NAN))
+        })
+        .collect()
+}
+
+#[test]
+fn selecting_a_right_axis_series_moves_it_to_the_front_on_its_own_axis() {
+    let v = two_axes(&["6900000000000003"]);
+    let z = zs(&v);
+    assert_eq!(z[3].1, 0.0, "the right series at the front: {z:?}");
+    assert!(
+        z[..3].iter().all(|(_, z)| *z > 0.0),
+        "the left series behind it: {z:?}"
+    );
+    // The left series keep their order.
+    assert!(z[0].1 < z[1].1 && z[1].1 < z[2].1, "{z:?}");
+    // It keeps its axis: picked at its own (right-axis) height.
+    let (x, y) = point_of(&v, 0x6900_0000_0000_0003);
+    assert_eq!(key_of(pick(&v, x, y)), Some("6900000000000003".to_owned()));
+}
+
+/// The front-facing orthographic pose: every lane projects onto the same picture.
+fn front_facing(mut v: Viewport) -> Viewport {
+    let stage = build_frame(&v).stage.unwrap_or_else(|| panic!("no stage"));
+    if let Camera::Orbit3D(o) = &mut v.camera {
+        o.projection = dash_scene::Projection::Orthographic { half_height: 0.5 };
+        o.yaw = 0.0;
+        o.pitch = 0.0;
+        o.target = glam::DVec3::new(0.5 * stage.plot.width / stage.plot.height, 0.5, 0.0);
+    }
+    v
+}
+
+#[test]
+fn overlapping_lanes_pick_the_one_in_front() {
+    // Series 0–2 flat at the same height on the left axis: at the front-facing pose their lines
+    // coincide; the selected (front) series is the one drawn on top, so it is the one picked.
+    for sel in ["6900000000000002", "6900000000000001"] {
+        let v = front_facing(two_axes(&[sel]));
+        let (x, y) = point_of(&v, u64::from_str_radix(sel, 16).unwrap_or_default());
+        assert_eq!(
+            key_of(pick(&v, x, y)),
+            Some(sel.to_owned()),
+            "selected {sel}"
+        );
+    }
+    // The right series selected: it is in front where it overlaps the left ones.
+    let v = front_facing(two_axes(&["6900000000000003"]));
+    let (x, y) = point_of(&v, 0x6900_0000_0000_0003);
+    assert_eq!(key_of(pick(&v, x, y)), Some("6900000000000003".to_owned()));
+    // No selection: the first series is in front.
+    let v = front_facing(two_axes(&[]));
+    let (x, y) = point_of(&v, 0x6900_0000_0000_0000);
+    assert_eq!(key_of(pick(&v, x, y)), Some("6900000000000000".to_owned()));
+}
+
+#[test]
+fn overlapping_lanes_in_the_oblique_pose_pick_the_front_after_a_later_selection() {
+    // The oblique pose with the lanes 0.0 apart in depth on screen is the same as front-facing for
+    // coincident lines; here the selected later series sits in front and wins where lines cross.
+    let v = two_axes(&["6900000000000002"]);
+    let (x, y) = point_of(&v, 0x6900_0000_0000_0002);
+    assert_eq!(key_of(pick(&v, x, y)), Some("6900000000000002".to_owned()));
+}
