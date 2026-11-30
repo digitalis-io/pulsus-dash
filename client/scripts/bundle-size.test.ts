@@ -476,6 +476,43 @@ describe('bundle-size geo assets (plan #231 §3.3, T24-087)', () => {
   });
 });
 
+describe('the engine text rows (#69 Part 1, T03 §7.3)', () => {
+  const ATLAS = {
+    'assets/inter-a1.json': Buffer.from('{"face":"inter"}'),
+    'assets/inter-0-b2.png': Buffer.from('png-0'),
+    'assets/jetbrains-mono-c3.json': Buffer.from('{"face":"mono"}'),
+    'assets/jetbrains-mono-0-d4.png': Buffer.from('png-1'),
+  };
+  const FACE = 'assets/noto-sans-cjk-e5.woff2';
+  it('atlases are one row and each fallback face its own, outside fonts and the total', () => {
+    const base = checkBundle(makeDist(), budgets);
+    const r = checkBundle(
+      makeDist({ files: { ...ATLAS, [FACE]: randomBytes(50_000, 3) } }),
+      budgets,
+    );
+    expect(r.findings).toEqual([]);
+    const row = (cls: string, file?: string) =>
+      r.rows.find((x) => x.cls === cls && (file === undefined || x.file === file));
+    expect(row('engineAtlases', 'engine-atlases')?.budget).toBe(250_000);
+    expect(row('engineAtlases')?.bytes).toBeGreaterThan(0);
+    expect(row('fallbackFace', FACE)?.bytes).toBeGreaterThan(50_000);
+    const fonts = (x: typeof r) => x.rows.find((y) => y.cls === 'fonts')?.bytes;
+    const total = (x: typeof r) => x.rows.find((y) => y.cls === 'totalExceptEngine')?.bytes;
+    expect(fonts(r)).toBe(fonts(base));
+    expect(total(r)).toBe(total(base));
+  });
+  it('a fallback face over 1 100 000 B brotli', () => {
+    expect(rules(makeDist({ files: { [FACE]: randomBytes(1_100_001, 4) } }))).toEqual([
+      'over-budget:fallbackFace',
+    ]);
+  });
+  it('atlases over 250 000 B brotli', () => {
+    expect(
+      rules(makeDist({ files: { 'assets/inter-0-b2.png': randomBytes(250_001, 5) } })),
+    ).toEqual(['over-budget:engineAtlases']);
+  });
+});
+
 describe('ci:bundle-size workflow (#135)', () => {
   it('measures dist-http after the http build', () => {
     const lines = readFileSync(

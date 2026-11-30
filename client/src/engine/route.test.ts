@@ -119,7 +119,7 @@ describe('RoutingEngine (D-ROUTE)', () => {
       none,
       { method: 'setTheme', args: ['light'] },
       { method: 'setEvents', args: [[]] },
-      { method: 'setSelection', args: [null] },
+      { method: 'setSelection', args: [null, { cut: false }] },
       camera,
       none,
       { method: 'resize', args: [300, 150, 1] },
@@ -134,7 +134,7 @@ describe('RoutingEngine (D-ROUTE)', () => {
     expect(seen).toEqual([300]);
   });
 
-  it('a kind swap moves an engine frame to Canvas 2D on a fresh canvas, for good', async () => {
+  it('a kind swap moves an engine frame to Canvas 2D on a fresh canvas; back to a line rebinds (#69 §3.5)', async () => {
     const b = backend();
     const c2d = fakeEngine();
     const e = new RoutingEngine(() => Promise.resolve(b), c2d);
@@ -164,12 +164,14 @@ describe('RoutingEngine (D-ROUTE)', () => {
     ]);
     expect(c2d.frames[0]?.last('setSpec')).toEqual([BARS]);
     expect(host.querySelector('[data-engine-notice]')).toBeNull();
-    // Back to a line: it stays on Canvas 2D, with no second transfer.
+    // Back to a line (#69 Part 1 §3.5): the rebind, on a fresh canvas, with a second transfer.
     f.setSpec(LINE_B);
     await flush();
-    expect(c2d.frames[0]?.last('setSpec')).toEqual([LINE_B]);
-    expect(b.inner.frames).toHaveLength(1);
-    expect(transfers).toBe(1);
+    expect(c2d.frames[0]?.disposed).toBe(1);
+    expect(b.inner.frames).toHaveLength(2);
+    expect(b.inner.frames[1]?.last('setSpec')).toEqual([LINE_B]);
+    expect(transfers).toBe(2);
+    expect(host.querySelectorAll('canvas[data-retired]')).toHaveLength(1);
   });
 
   it('a non-line frame goes to Canvas 2D at once, on the same canvas', () => {
@@ -300,12 +302,13 @@ describe('RoutingEngine (D-ROUTE)', () => {
     // The kind swap: the engine frame goes, its hover with it.
     f.setSpec(BARS);
     expect(hovers).toEqual([h, null]);
+    // #69 Part 1 §3.5: the rebind to the engine clears the hover once too.
     f.setSpec(LINE_B);
     await flush();
-    expect(hovers).toEqual([h, null]);
-    // No hover shown: nothing on unbind.
+    expect(hovers).toEqual([h, null, null]);
+    // No hover shown: nothing on dispose.
     f.dispose();
-    expect(hovers).toEqual([h, null]);
+    expect(hovers).toEqual([h, null, null]);
   });
 
   it('geomap: setFocusMark and cameraKey forwarded, the focus mark replayed on a rebind, the geo events forwarded (ADR-0027 §7)', async () => {
@@ -370,5 +373,347 @@ describe('RoutingEngine (D-ROUTE)', () => {
       'setEvents',
       'setSelection',
     ]);
+  });
+});
+
+const HEAT: VisSpec = {
+  kind: 'heatmap',
+  title: 'H',
+  unit: { kind: 'none' },
+  countUnit: { kind: 'none' },
+};
+const SEL = { keys: ['00000000000000a1'], fromMs: null, toMs: null };
+/** The replay calls of §3.5, in the order an engine frame must see them. */
+const REPLAY = ['setSpec', 'setData', 'setTheme', 'setEvents', 'setSelection', 'resize'];
+const replayOrder = (f: FakeFrame): string[] => {
+  const seen: string[] = [];
+  for (const m of methods(f)) if (REPLAY.includes(m) && !seen.includes(m)) seen.push(m);
+  return seen;
+};
+const retired = (root: Element): number => root.querySelectorAll('canvas[data-retired]').length;
+
+/** A frame in a fresh host element with ChartFrame's class, role and label. */
+function host(): { root: HTMLElement; canvas: HTMLCanvasElement } {
+  const root = document.createElement('div');
+  document.body.append(root);
+  const canvas = document.createElement('canvas');
+  canvas.className = 'chart';
+  canvas.setAttribute('role', 'img');
+  canvas.setAttribute('aria-label', 'A chart');
+  root.append(canvas);
+  return { root, canvas };
+}
+
+/** A load promise the test settles. */
+function pending(): {
+  load: () => Promise<WasmBackend>;
+  resolve: (b: WasmBackend) => void;
+  reject: (e: Error) => void;
+} {
+  let resolve: (b: WasmBackend) => void = () => undefined;
+  let reject: (e: Error) => void = () => undefined;
+  const p = new Promise<WasmBackend>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { load: () => p, resolve, reject };
+}
+
+describe('unit:route-rebind (#69 Part 1 §3.5)', () => {
+  afterEach(() => {
+    document.body.replaceChildren();
+    window.history.replaceState({}, '', '/');
+  });
+
+  it('(a) booted: heatmap → line rebinds to the engine on a fresh canvas, replayed, no notice', async () => {
+    const b = backend();
+    const c2d = fakeEngine();
+    const e = new RoutingEngine(() => Promise.resolve(b), c2d);
+    const { root, canvas } = host();
+    const f = e.createFrame(canvas, INIT);
+    const hovers: unknown[] = [];
+    f.on('hover', (h) => hovers.push(h));
+    f.setSpec(HEAT);
+    f.setData(D);
+    f.setTimeWindow(W);
+    f.setTheme('dark');
+    f.setSelection(SEL);
+    f.resize(300, 150, 1);
+    await flush();
+    expect(c2d.frames).toHaveLength(1);
+    f.setSpec(LINE_A);
+    expect(c2d.frames[0]?.disposed).toBe(1);
+    expect(b.inner.frames).toHaveLength(1);
+    const inner = b.inner.frames[0];
+    if (inner === undefined) throw new Error('not rebound');
+    expect(replayOrder(inner)).toEqual(REPLAY);
+    expect(inner.last('setSpec')).toEqual([LINE_A]);
+    expect(transfers).toBe(1);
+    expect(hovers).toEqual([null]);
+    expect(retired(root)).toBeLessThanOrEqual(1);
+    const live = root.querySelector('canvas:not([data-retired])');
+    expect(live).not.toBe(canvas);
+    expect(live?.className).toBe('chart');
+    expect(live?.getAttribute('role')).toBe('img');
+    expect(live?.getAttribute('aria-label')).toBe('A chart');
+    expect(root.querySelector('[data-engine-notice]')).toBeNull();
+    const drawn: number[] = [];
+    f.on('drawn', (d) => drawn.push(d.cssWidth));
+    inner.draw();
+    expect(drawn).toEqual([300]);
+  });
+
+  it('(b) line → geomap → line comes back to the engine, at most one retired canvas', async () => {
+    const b = backend();
+    const c2d = fakeEngine();
+    const e = new RoutingEngine(() => Promise.resolve(b), c2d);
+    const { root, canvas } = host();
+    const f = e.createFrame(canvas, INIT);
+    const hovers: unknown[] = [];
+    f.on('hover', (h) => hovers.push(h));
+    f.setSpec(LINE_A);
+    f.setData(D);
+    f.resize(300, 150, 1);
+    await flush();
+    expect(b.inner.frames).toHaveLength(1);
+    f.setSpec(GEO);
+    expect(c2d.frames).toHaveLength(1);
+    f.setSpec(LINE_B);
+    expect(b.inner.frames).toHaveLength(2);
+    expect(c2d.frames[0]?.disposed).toBe(1);
+    const again = b.inner.frames[1];
+    if (again === undefined) throw new Error('not rebound');
+    expect(replayOrder(again)).toEqual([
+      'setSpec',
+      'setData',
+      'setEvents',
+      'setSelection',
+      'resize',
+    ]);
+    expect(retired(root)).toBeLessThanOrEqual(1);
+    expect(root.querySelectorAll('canvas:not([data-retired])')).toHaveLength(1);
+    // One hover: null per swap (two swaps).
+    expect(hovers).toEqual([null, null]);
+    expect(root.querySelector('[data-engine-notice]')).toBeNull();
+  });
+
+  it('(b2) line → bars with bars on the engine keeps the canvas and posts the spec', async () => {
+    const b = backend();
+    const c2d = fakeEngine();
+    const e = new RoutingEngine(() => Promise.resolve(b), c2d, {
+      kinds: new Set(['line', 'bars']),
+    });
+    const { canvas } = host();
+    const f = e.createFrame(canvas, INIT);
+    f.setSpec(LINE_A);
+    await flush();
+    f.setSpec(BARS);
+    expect(b.inner.frames).toHaveLength(1);
+    expect(c2d.frames).toHaveLength(0);
+    expect(b.inner.frames[0]?.last('setSpec')).toEqual([BARS]);
+    expect(transfers).toBe(1);
+  });
+
+  it('(c) with ?engine=canvas2d a heatmap → line frame stays on Canvas 2D', async () => {
+    window.history.replaceState({}, '', '/?engine=canvas2d');
+    const b = backend();
+    const c2d = fakeEngine();
+    const e = new RoutingEngine(() => Promise.resolve(b), c2d);
+    const { canvas } = host();
+    const f = e.createFrame(canvas, INIT);
+    f.setSpec(HEAT);
+    await flush();
+    f.setSpec(LINE_A);
+    await flush();
+    expect(b.inner.frames).toHaveLength(0);
+    expect(c2d.frames).toHaveLength(1);
+    expect(c2d.frames[0]?.last('setSpec')).toEqual([LINE_A]);
+  });
+
+  it('(d) a frame that failed never rebinds', async () => {
+    const b = backend();
+    const c2d = fakeEngine();
+    const e = new RoutingEngine(() => Promise.resolve(b), c2d);
+    const { canvas } = host();
+    const f = e.createFrame(canvas, INIT);
+    f.setSpec(LINE_A);
+    await flush();
+    b.fails[0]?.('surface');
+    expect(c2d.frames).toHaveLength(1);
+    f.setSpec(HEAT);
+    f.setSpec(LINE_B);
+    await flush();
+    expect(b.inner.frames).toHaveLength(1);
+    expect(c2d.frames).toHaveLength(1);
+    expect(c2d.frames[0]?.last('setSpec')).toEqual([LINE_B]);
+  });
+});
+
+describe('unit:route-boot-race (#69 Part 1 §3.5)', () => {
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  it('(e) heatmap with state, then line while booting: rebinds at boot, replayed in order', async () => {
+    const p = pending();
+    const b = backend();
+    const c2d = fakeEngine();
+    const e = new RoutingEngine(p.load, c2d);
+    const { canvas } = host();
+    const f = e.createFrame(canvas, INIT);
+    const hovers: unknown[] = [];
+    f.on('hover', (h) => hovers.push(h));
+    f.setSpec(HEAT);
+    f.setData(D);
+    f.setTimeWindow(W);
+    f.setSelection(SEL);
+    f.resize(320, 160, 2);
+    f.setSpec(LINE_A);
+    await flush();
+    expect(c2d.frames).toHaveLength(1);
+    expect(b.inner.frames).toHaveLength(0);
+    p.resolve(b);
+    await flush();
+    expect(transfers).toBe(1);
+    expect(c2d.frames[0]?.disposed).toBe(1);
+    const inner = b.inner.frames[0];
+    if (inner === undefined) throw new Error('not rebound at boot');
+    expect(replayOrder(inner)).toEqual([
+      'setSpec',
+      'setData',
+      'setEvents',
+      'setSelection',
+      'resize',
+    ]);
+    expect(inner.last('setSpec')).toEqual([LINE_A]);
+    expect(hovers).toEqual([null]);
+    const drawn: number[] = [];
+    f.on('drawn', (d) => drawn.push(d.cssWidth));
+    inner.draw();
+    expect(drawn).toEqual([320]);
+  });
+
+  it('(i) a boot slower than the wait: Canvas 2D meanwhile, then the engine at boot, replayed', async () => {
+    vi.useFakeTimers();
+    try {
+      const p = pending();
+      const b = backend();
+      const c2d = fakeEngine();
+      const e = new RoutingEngine(p.load, c2d, { bootWaitMs: 1_000 });
+      const { canvas } = host();
+      const f = e.createFrame(canvas, INIT);
+      f.setSpec(LINE_A);
+      f.setData(D);
+      f.setTimeWindow(W);
+      f.resize(320, 160, 2);
+      await vi.advanceTimersByTimeAsync(999);
+      // Still Loading: nothing bound before the wait ends.
+      expect(c2d.frames).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(1);
+      // Past the wait: drawn on Canvas 2D on the same canvas, with the state so far.
+      expect(c2d.frames).toHaveLength(1);
+      expect(canvas.dataset['engine']).toBe('canvas2d');
+      expect(c2d.frames[0]?.last('setSpec')).toEqual([LINE_A]);
+      expect(b.inner.frames).toHaveLength(0);
+      p.resolve(b);
+      await vi.advanceTimersByTimeAsync(0);
+      await flush();
+      // The boot completes: the engine on a fresh canvas, the state replayed; Canvas 2D disposed.
+      expect(transfers).toBe(1);
+      expect(c2d.frames[0]?.disposed).toBe(1);
+      const inner = b.inner.frames[0];
+      if (inner === undefined) throw new Error('not rebound at boot');
+      expect(replayOrder(inner)).toEqual([
+        'setSpec',
+        'setData',
+        'setEvents',
+        'setSelection',
+        'resize',
+      ]);
+      expect(inner.last('setSpec')).toEqual([LINE_A]);
+      f.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('(j) a boot within the wait binds the engine directly, Canvas 2D never made', async () => {
+    vi.useFakeTimers();
+    try {
+      const p = pending();
+      const b = backend();
+      const c2d = fakeEngine();
+      const e = new RoutingEngine(p.load, c2d, { bootWaitMs: 1_000 });
+      const { canvas } = host();
+      const f = e.createFrame(canvas, INIT);
+      f.setSpec(LINE_A);
+      await vi.advanceTimersByTimeAsync(500);
+      p.resolve(b);
+      await vi.advanceTimersByTimeAsync(0);
+      await flush();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(c2d.frames).toHaveLength(0);
+      expect(b.inner.frames).toHaveLength(1);
+      f.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('(f) line → heatmap → line → heatmap while booting stays on Canvas 2D', async () => {
+    const p = pending();
+    const b = backend();
+    const c2d = fakeEngine();
+    const e = new RoutingEngine(p.load, c2d);
+    const { canvas } = host();
+    const f = e.createFrame(canvas, INIT);
+    f.setSpec(LINE_A);
+    f.setSpec(HEAT);
+    expect(c2d.frames).toHaveLength(1);
+    f.setSpec(LINE_B);
+    f.setSpec(HEAT);
+    p.resolve(b);
+    await flush();
+    expect(b.inner.frames).toHaveLength(0);
+    expect(transfers).toBe(0);
+    expect(c2d.frames).toHaveLength(1);
+    expect(c2d.frames[0]?.last('setSpec')).toEqual([HEAT]);
+  });
+
+  it('(g) disposed before boot: nothing is created or posted', async () => {
+    const p = pending();
+    const b = backend();
+    const c2d = fakeEngine();
+    const e = new RoutingEngine(p.load, c2d);
+    const { root, canvas } = host();
+    const f = e.createFrame(canvas, INIT);
+    f.setSpec(HEAT);
+    f.setSpec(LINE_A);
+    f.dispose();
+    const calls = c2d.frames[0]?.calls.length ?? 0;
+    p.resolve(b);
+    await flush();
+    expect(b.inner.frames).toHaveLength(0);
+    expect(transfers).toBe(0);
+    expect(c2d.frames[0]?.calls.length ?? 0).toBe(calls);
+    expect(root.querySelectorAll('canvas')).toHaveLength(1);
+  });
+
+  it('(h) a failed boot keeps Canvas 2D and marks the session', async () => {
+    const { markOnFailure, sessionFailed, clearSessionFailed } = await import('./failFlag');
+    clearSessionFailed();
+    const p = pending();
+    const c2d = fakeEngine();
+    const e = new RoutingEngine(markOnFailure(p.load), c2d);
+    const { canvas } = host();
+    const f = e.createFrame(canvas, INIT);
+    f.setSpec(HEAT);
+    f.setSpec(LINE_A);
+    p.reject(new Error('status 4'));
+    await flush();
+    expect(c2d.frames).toHaveLength(1);
+    expect(c2d.frames[0]?.last('setSpec')).toEqual([LINE_A]);
+    expect(sessionFailed()).toBe(true);
+    clearSessionFailed();
   });
 });

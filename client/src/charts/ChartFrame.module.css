@@ -407,3 +407,13 @@
   pointer-events: none;
   opacity: 0.12;
 }
+
+/* #69 Part 1: with the 3D toggle in the corner, the notices sit under it. */
+[data-has-3d] > .notice {
+  top: calc(var(--space-2) + var(--size-target-min));
+}
+
+/* The comparison layers' notice (plan §4.5): under the truncation notice's place. */
+.compareNotice {
+  max-width: calc(100% - 2 * var(--space-2));
+}

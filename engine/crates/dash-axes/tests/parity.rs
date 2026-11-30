@@ -22,6 +22,14 @@ fn value_axis_matches_ts() {
                 lo: fixture::num(&m["min"]),
                 hi: fixture::num(&m["max"]),
             });
+        // #69 Part 1 (plan §5 unit:layout-parity): the fixture is written with the TS minimum
+        // value band (`minValueBand`, T02-011), as the engine lays out its labels.
+        let min_band = fixture::num(&r["minBand"]);
+        let want_band = dash_axes::min_value_band(kind, &unit);
+        assert!(
+            fixture::same(min_band, want_band),
+            "row {i}: minBand {min_band} vs {want_band}"
+        );
         let ax = value_axis(kind, w, h, min, max, manual, &unit, Band::Measure, 0.0);
         let plot: Option<PlotRect> = serde_json::from_value(r["plot"].clone()).ok();
         assert_eq!(Some(ax.plot), plot, "row {i}: plot");

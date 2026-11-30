@@ -483,3 +483,47 @@ pub fn compact_samples(unit: &Unit) -> Vec<String> {
         .map(|p| format!("-88.8{p}{tail}"))
         .collect()
 }
+
+/// Port of format.ts `formatCompact` (T02-011, a held value band's labels, #93): at most four
+/// significant characters, an SI prefix and the unit's tail; outside 1e−12 ≤ n < 1e21 the plain
+/// three-digit form.
+pub fn format_compact(v: f64, unit: &Unit) -> String {
+    if v.is_nan() || v.is_infinite() {
+        return format_value(v, unit);
+    }
+    if v < 0.0 {
+        return format!("-{}", format_compact(-v, unit));
+    }
+    let (n, tail) = match unit {
+        Unit::None | Unit::Plain => (v, String::new()),
+        Unit::Suffix { suffix } => (v, format!(" {suffix}")),
+        Unit::Percent => (v, " %".to_owned()),
+        Unit::Percentunit => (v * 100.0, " %".to_owned()),
+        Unit::Bytes { .. } | Unit::Bits { .. } => (v, format!(" {}", unit.data_base())),
+        Unit::Time { base } => (v * base.seconds(), " s".to_owned()),
+    };
+    if n == 0.0 {
+        return format!("0{tail}");
+    }
+    const MIN: i32 = -4;
+    const MAX: i32 = 6;
+    let mut e = ((n.log10() / 3.0).floor() as i32).clamp(MIN, MAX);
+    let mut m = n / 1000f64.powi(e);
+    if m >= 1000.0 && e < MAX {
+        e += 1;
+        m /= 1000.0;
+    } else if m < 1.0 && e > MIN {
+        e -= 1;
+        m *= 1000.0;
+    }
+    if !(1.0..1000.0).contains(&m) {
+        return format!("{}{tail}", sig(n));
+    }
+    let mut d = sig(m);
+    if d == "1000" && e < MAX {
+        e += 1;
+        d = "1".to_owned();
+    }
+    let prefix = COMPACT_PREFIXES[(e + 4) as usize];
+    format!("{d}{prefix}{tail}")
+}

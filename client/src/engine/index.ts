@@ -73,6 +73,12 @@ export function defaultChartEngine(): ChartEngine {
           (b) => {
             setMode(booted);
             fillDecoder(b);
+            // The test build's hooks (#69 Part 1 §5); absent from every other build.
+            if (import.meta.env.VITE_ENGINE_PROBE === '1') {
+              void import('./testHooks').then((h) => {
+                h.installTestHooks(b);
+              });
+            }
             return b;
           },
           (e: unknown) => {

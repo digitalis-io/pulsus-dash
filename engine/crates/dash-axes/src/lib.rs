@@ -4,6 +4,11 @@
 use dash_scales::Range64;
 use dash_units::Unit;
 
+pub mod labels;
+pub mod time;
+
+pub use time::{TimeTick, ZoneTable, time_ticks};
+
 /// The chart kinds of the TS `VisKind`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -66,7 +71,7 @@ impl ValueAxis {
 
 /// A token as the f64 it was authored as: `tokens.rs` holds f32, and `0.6f32 as f64` is
 /// 0.6000000238…, which would change `ceil` results; the shortest decimal round-trips exactly.
-fn tok(x: f32) -> f64 {
+pub(crate) fn tok(x: f32) -> f64 {
     x.to_string().parse().unwrap_or(f64::from(x))
 }
 
