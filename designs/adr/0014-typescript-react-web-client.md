@@ -157,7 +157,7 @@ build (`vite preview` with the production headers until the BFF serves it, then 
 | Each lazy route chunk | ≤ 120 KB | required |
 | Editor chunk (CodeMirror + language support) | ≤ 175 KB | required |
 | Fonts (Latin subsets) | ≤ 150 KB | required |
-| All client assets except the engine | ≤ 1 MB | required |
+| All client assets except the engine | ≤ 1.2 MB (1 MB until 2026-11-30, raised by the owner) | required |
 | Engine (`dash-engine.wasm` + adapter), lazy on the first chart frame | ≤ 1.9 MB ([T03](../technical/T03-browser-runtime.md) §7.3 core row) | required once it exists |
 
 The client core (initial JS + CSS + engine) stays under the 3 MB of
