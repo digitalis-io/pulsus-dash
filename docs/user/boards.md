@@ -473,15 +473,21 @@ The panel editor lists what is not shown ([below](#editing-a-text-panel)).
 A Text panel whose settings the server would refuse (for example content over 65 536 bytes) shows
 **This text can't be shown:** and the reason, and draws nothing.
 
-**Clock panels** are not drawn in this version: they show **This widget isn't available in this
-version yet.** under their title. They come from boards written through the
-[Boards API](../server/boards-api.md#widgets-text-and-clock-v5). You can arrange any widget like a
-panel:
+**Clock panels** show the time in up to 12 time zones, one row each: the time, the city (or the
+row's label), the date, the offset from UTC and, when the zone is already on another day than the
+board, `+1 day` or `−1 day`. A sun or a moon tells day (06:00 to 18:00 in that zone) from night,
+and night rows are slightly shaded. A clock can also count down to a time, such as a maintenance
+window: `in 2 h 15 min`, then `since 21:35 (12 min)` once it has passed (or the countdown hides
+itself, if you choose). A screen reader hears each row as one line (`Tokyo, 21:34, Thu 26 Nov,
+night, UTC+09:00`) and is told when the countdown reaches 15, 5 and 1 minute and its time. Add one
+from **Add widget** → **Clock** in Edit mode; **Edit panel** sets its zones (a blank zone is the
+board's time zone), 12 or 24 hours, seconds, the date and the countdown. You can arrange any widget
+like a panel:
 
 - **Move and resize** it in Edit mode, with the pointer or with **Move or resize** and the arrow
   keys ([moving and resizing panels](#moving-and-resizing-panels)).
 - **Duplicate** or **Remove** it from the **Panel menu**. A copy keeps the widget's content and
-  options. A Text panel's and a Board list's menus also have **Edit panel**.
+  options. A Text panel's, a Clock's and a Board list's menus also have **Edit panel**.
 - **Save** the board as usual: the widgets are kept exactly as they were.
 
 A `$name` or `${name}` in a Markdown Text panel is a board variable: it gets a chip in the
