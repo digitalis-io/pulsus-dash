@@ -1,0 +1,142 @@
+{
+  "title": "Colour by",
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "CPU by value",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "avg by (instance) (rate(node_cpu_seconds_total{mode!=\"idle\"}[5m])) * 100"
+      },
+      "vis": {
+        "kind": "line",
+        "options": {
+          "colourBy": "value",
+          "fillOpacity": 30,
+          "gradientMode": "opacity"
+        }
+      }
+    },
+    {
+      "id": "p-2",
+      "title": "CPU in its threshold bands",
+      "grid": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "avg by (instance) (rate(node_cpu_seconds_total{mode!=\"idle\"}[5m])) * 100"
+      },
+      "vis": {
+        "kind": "line",
+        "thresholds": {
+          "direction": "above",
+          "steps": [
+            {
+              "value": 80,
+              "state": "watch",
+              "label": ""
+            },
+            {
+              "value": 95,
+              "state": "failing",
+              "label": ""
+            }
+          ]
+        },
+        "options": {
+          "colourBy": "thresholds",
+          "lineWidth": 2
+        }
+      }
+    },
+    {
+      "id": "p-3",
+      "title": "CPU in series colours",
+      "grid": {
+        "x": 0,
+        "y": 8,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "avg(rate(node_cpu_seconds_total{mode!=\"idle\"}[5m])) * 100"
+      },
+      "vis": {
+        "kind": "line",
+        "thresholds": {
+          "direction": "above",
+          "steps": [
+            {
+              "value": 80,
+              "state": "watch",
+              "label": ""
+            },
+            {
+              "value": 95,
+              "state": "failing",
+              "label": ""
+            }
+          ]
+        },
+        "options": {
+          "colourBy": "series"
+        }
+      }
+    }
+  ],
+  "sections": [
+    {
+      "id": "s-1",
+      "title": "Auto",
+      "collapsed": true,
+      "panels": [
+        {
+          "id": "p-4",
+          "title": "CPU, auto",
+          "grid": {
+            "x": 0,
+            "y": 0,
+            "w": 6,
+            "h": 8
+          },
+          "query": {
+            "lang": "promql",
+            "text": "avg(rate(node_cpu_seconds_total{mode!=\"idle\"}[5m])) * 100"
+          },
+          "vis": {
+            "kind": "line",
+            "thresholds": {
+              "direction": "above",
+              "steps": [
+                {
+                  "value": 80,
+                  "state": "watch",
+                  "label": ""
+                },
+                {
+                  "value": 95,
+                  "state": "failing",
+                  "label": ""
+                }
+              ]
+            },
+            "options": {
+              "colourBy": "auto"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

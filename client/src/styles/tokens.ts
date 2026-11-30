@@ -102,6 +102,11 @@ export const colour = {
     "tooltip-text-muted": "#9AA1AC",
     "unknown": "#6B7280",
     "unknown-text": "#828998",
+    "value-ramp-1": "#2B40A8",
+    "value-ramp-2": "#1E7DC2",
+    "value-ramp-3": "#169E8E",
+    "value-ramp-4": "#D98436",
+    "value-ramp-5": "#FF86C8",
     "watch": "#D9C84A",
     "watch-text": "#D9C84A",
     "waterfall-compare": "#FF9E4A",
@@ -211,6 +216,11 @@ export const colour = {
     "tooltip-text-muted": "#CDD1D6",
     "unknown": "#7A818C",
     "unknown-text": "#656C77",
+    "value-ramp-1": "#B8CCF7",
+    "value-ramp-2": "#5AB2DC",
+    "value-ramp-3": "#2A9C8C",
+    "value-ramp-4": "#B0561A",
+    "value-ramp-5": "#9A1255",
     "watch": "#8A7A0F",
     "watch-text": "#7B6C01",
     "waterfall-compare": "#C8620C",
@@ -392,4 +402,9 @@ export const seriesPalette = {
 export const sequentialRamp = {
   "dark": ["#253444","#2C4967","#345E89","#4075A9","#538CC5","#6DA3DB","#8DBBEB","#B1D3F7","#D8EAFE"],
   "light": ["#E3F0FE","#B9DAFD","#94C3F5","#73ACE6","#5995D1","#477EB6","#3C6995","#365371","#313F4D"],
+} as const;
+
+export const valueRamp = {
+  "dark": ["#2B40A8","#1E7DC2","#169E8E","#D98436","#FF86C8"],
+  "light": ["#B8CCF7","#5AB2DC","#2A9C8C","#B0561A","#9A1255"],
 } as const;

@@ -1217,6 +1217,30 @@ func (e VisOptionsColour) Valid() bool {
 	}
 }
 
+// Defines values for VisOptionsColourBy.
+const (
+	VisOptionsColourByAuto       VisOptionsColourBy = "auto"
+	VisOptionsColourBySeries     VisOptionsColourBy = "series"
+	VisOptionsColourByThresholds VisOptionsColourBy = "thresholds"
+	VisOptionsColourByValue      VisOptionsColourBy = "value"
+)
+
+// Valid indicates whether the value is a known member of the VisOptionsColourBy enum.
+func (e VisOptionsColourBy) Valid() bool {
+	switch e {
+	case VisOptionsColourByAuto:
+		return true
+	case VisOptionsColourBySeries:
+		return true
+	case VisOptionsColourByThresholds:
+		return true
+	case VisOptionsColourByValue:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for VisOptionsColourMode.
 const (
 	VisOptionsColourModeBackground VisOptionsColourMode = "background"
@@ -2799,6 +2823,7 @@ type VisOptions struct {
 	CategoryBy     *string                   `json:"categoryBy,omitempty"`
 	Cluster        *bool                     `json:"cluster,omitempty"`
 	Colour         *VisOptionsColour         `json:"colour,omitempty"`
+	ColourBy       *VisOptionsColourBy       `json:"colourBy,omitempty"`
 	ColourMode     *VisOptionsColourMode     `json:"colourMode,omitempty"`
 	Columns        *[]TableColumn            `json:"columns,omitempty"`
 	Content        *string                   `json:"content,omitempty"`
@@ -2876,6 +2901,9 @@ type VisOptionsBinMode string
 
 // VisOptionsColour defines model for VisOptions.Colour.
 type VisOptionsColour string
+
+// VisOptionsColourBy defines model for VisOptions.ColourBy.
+type VisOptionsColourBy string
 
 // VisOptionsColourMode defines model for VisOptions.ColourMode.
 type VisOptionsColourMode string

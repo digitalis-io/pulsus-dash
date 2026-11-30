@@ -72,7 +72,8 @@
     "pointSize": "number",
     "transform": "string",
     "barWidth": "number",
-    "barAlignment": "string"
+    "barAlignment": "string",
+    "colourBy": "string"
   },
   "members": {
     "zones": ["tz", "label"],
@@ -80,7 +81,7 @@
   },
   "kinds": {
     "auto": ["reducer", "parts"],
-    "line": ["fillOpacity", "gradientMode", "stack", "stackGroup", "drawStyle", "lineWidth", "lineStyle", "dash", "showPoints", "pointSize", "transform", "barWidth", "barAlignment"],
+    "line": ["fillOpacity", "gradientMode", "stack", "stackGroup", "drawStyle", "lineWidth", "lineStyle", "dash", "showPoints", "pointSize", "transform", "barWidth", "barAlignment", "colourBy"],
     "bars": [],
     "heatmap": [],
     "stat": ["reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "colourMode", "textMode", "graphMode", "queryType"],

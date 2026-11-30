@@ -146,3 +146,8 @@ pub fn series_palette(theme: Theme) -> [Rgba8; 8] {
         Theme::Light => 1,
     }]
 }
+
+/// T30-005: the value ramp's 256-texel LUT (stub, implemented with #484).
+pub fn value_ramp_lut(_theme: Theme) -> [u8; 1024] {
+    [0; 1024]
+}

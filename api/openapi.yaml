@@ -998,6 +998,10 @@ components:
         transform: { type: string, enum: [none, negativeY] }
         barWidth: { type: number }
         barAlignment: { type: string, enum: [before, centre, after] }
+        # Board spec v27, the colour-by version (#484, T30-001, T30 §6): what colours a line's
+        # strokes and fills: auto (absent; series in 2D, thresholds or value in 3D), series, the
+        # value ramp or the threshold bands. Server rules (board.options.colourBy.invalid).
+        colourBy: { type: string, enum: [auto, series, value, thresholds] }
     # A table's sort key (#414): a field id and a direction.
     TableSortKey:
       type: object

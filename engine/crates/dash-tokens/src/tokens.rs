@@ -105,6 +105,11 @@ pub mod colour {
         pub const TOOLTIP_TEXT_MUTED: Rgba8 = Rgba8([0x9A, 0xA1, 0xAC, 0xFF]);
         pub const UNKNOWN: Rgba8 = Rgba8([0x6B, 0x72, 0x80, 0xFF]);
         pub const UNKNOWN_TEXT: Rgba8 = Rgba8([0x82, 0x89, 0x98, 0xFF]);
+        pub const VALUE_RAMP_1: Rgba8 = Rgba8([0x2B, 0x40, 0xA8, 0xFF]);
+        pub const VALUE_RAMP_2: Rgba8 = Rgba8([0x1E, 0x7D, 0xC2, 0xFF]);
+        pub const VALUE_RAMP_3: Rgba8 = Rgba8([0x16, 0x9E, 0x8E, 0xFF]);
+        pub const VALUE_RAMP_4: Rgba8 = Rgba8([0xD9, 0x84, 0x36, 0xFF]);
+        pub const VALUE_RAMP_5: Rgba8 = Rgba8([0xFF, 0x86, 0xC8, 0xFF]);
         pub const WATCH: Rgba8 = Rgba8([0xD9, 0xC8, 0x4A, 0xFF]);
         pub const WATCH_TEXT: Rgba8 = Rgba8([0xD9, 0xC8, 0x4A, 0xFF]);
         pub const WATERFALL_COMPARE: Rgba8 = Rgba8([0xFF, 0x9E, 0x4A, 0xFF]);
@@ -215,6 +220,11 @@ pub mod colour {
         pub const TOOLTIP_TEXT_MUTED: Rgba8 = Rgba8([0xCD, 0xD1, 0xD6, 0xFF]);
         pub const UNKNOWN: Rgba8 = Rgba8([0x7A, 0x81, 0x8C, 0xFF]);
         pub const UNKNOWN_TEXT: Rgba8 = Rgba8([0x65, 0x6C, 0x77, 0xFF]);
+        pub const VALUE_RAMP_1: Rgba8 = Rgba8([0xB8, 0xCC, 0xF7, 0xFF]);
+        pub const VALUE_RAMP_2: Rgba8 = Rgba8([0x5A, 0xB2, 0xDC, 0xFF]);
+        pub const VALUE_RAMP_3: Rgba8 = Rgba8([0x2A, 0x9C, 0x8C, 0xFF]);
+        pub const VALUE_RAMP_4: Rgba8 = Rgba8([0xB0, 0x56, 0x1A, 0xFF]);
+        pub const VALUE_RAMP_5: Rgba8 = Rgba8([0x9A, 0x12, 0x55, 0xFF]);
         pub const WATCH: Rgba8 = Rgba8([0x8A, 0x7A, 0x0F, 0xFF]);
         pub const WATCH_TEXT: Rgba8 = Rgba8([0x7B, 0x6C, 0x01, 0xFF]);
         pub const WATERFALL_COMPARE: Rgba8 = Rgba8([0xC8, 0x62, 0x0C, 0xFF]);
@@ -233,6 +243,11 @@ pub const SERIES_PALETTE: [[Rgba8; 8]; 2] = [
 pub const SEQUENTIAL_RAMP: [[Rgba8; 9]; 2] = [
     [colour::dark::RAMP_1, colour::dark::RAMP_2, colour::dark::RAMP_3, colour::dark::RAMP_4, colour::dark::RAMP_5, colour::dark::RAMP_6, colour::dark::RAMP_7, colour::dark::RAMP_8, colour::dark::RAMP_9],
     [colour::light::RAMP_1, colour::light::RAMP_2, colour::light::RAMP_3, colour::light::RAMP_4, colour::light::RAMP_5, colour::light::RAMP_6, colour::light::RAMP_7, colour::light::RAMP_8, colour::light::RAMP_9],
+];
+
+pub const VALUE_RAMP: [[Rgba8; 5]; 2] = [
+    [colour::dark::VALUE_RAMP_1, colour::dark::VALUE_RAMP_2, colour::dark::VALUE_RAMP_3, colour::dark::VALUE_RAMP_4, colour::dark::VALUE_RAMP_5],
+    [colour::light::VALUE_RAMP_1, colour::light::VALUE_RAMP_2, colour::light::VALUE_RAMP_3, colour::light::VALUE_RAMP_4, colour::light::VALUE_RAMP_5],
 ];
 
 pub mod space {

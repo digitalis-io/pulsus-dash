@@ -270,6 +270,7 @@ type Options struct {
 	Transform    *string   `json:"transform,omitempty"`
 	BarWidth     *float64  `json:"barWidth,omitempty"`
 	BarAlignment *string   `json:"barAlignment,omitempty"`
+	ColourBy     *string   `json:"colourBy,omitempty"`
 }
 
 // Sort is options.sort: a name (every kind but the table) or a table's 1 to 3 keys (v19). The

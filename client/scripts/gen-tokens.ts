@@ -1,8 +1,8 @@
 /**
  * Generates `src/styles/tokens.css`, `src/styles/tokens.ts` and the engine's
  * `engine/crates/dash-tokens/src/tokens.rs` from `../design/tokens.toml` (VL-001, VL-021, T08-022,
- * T01-010). `tokens.ts` also carries `seriesPalette` and `sequentialRamp`, the `series-N` and
- * `ramp-N` colours of each theme as ordered arrays for the chart engine (T02-004); `tokens.rs`
+ * T01-010). `tokens.ts` also carries `seriesPalette`, `sequentialRamp` and `valueRamp` (T30-002), the `series-N`,
+ * `ramp-N` and `value-ramp-N` colours of each theme as ordered arrays for the chart engine (T02-004); `tokens.rs`
  * carries every token, colours as sRGB-encoded `Rgba8` bytes equal to the CSS hex (T08 §4.7).
  * `font.tracking` is signed letter spacing in em (within ±0.05, `--tracking-*`); `elevation` and
  * `material` are string tables (`--elevation-*`, `--material-*`; #282).
@@ -80,6 +80,8 @@ export interface Tokens {
 const PALETTES: readonly { prefix: string; name: string }[] = [
   { prefix: 'series', name: 'seriesPalette' },
   { prefix: 'ramp', name: 'sequentialRamp' },
+  // T30-002: the value ramp of a line coloured by its value.
+  { prefix: 'value-ramp', name: 'valueRamp' },
 ];
 
 function isTable(v: unknown): v is Table {
@@ -364,7 +366,12 @@ export function generateRs(tk: Tokens): string {
   }
   out.push('}', '');
   for (const { prefix, name } of PALETTES) {
-    const constName = name === 'seriesPalette' ? 'SERIES_PALETTE' : 'SEQUENTIAL_RAMP';
+    const constName =
+      name === 'seriesPalette'
+        ? 'SERIES_PALETTE'
+        : name === 'valueRamp'
+          ? 'VALUE_RAMP'
+          : 'SEQUENTIAL_RAMP';
     const n = ordered(tk.colour.dark, prefix).length;
     out.push(`pub const ${constName}: [[Rgba8; ${String(n)}]; 2] = [`);
     for (const theme of ['dark', 'light'] as const) {

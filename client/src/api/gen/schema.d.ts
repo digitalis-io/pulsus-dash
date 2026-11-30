@@ -977,6 +977,8 @@ export interface components {
             barWidth?: number;
             /** @enum {string} */
             barAlignment?: "before" | "centre" | "after";
+            /** @enum {string} */
+            colourBy?: "auto" | "series" | "value" | "thresholds";
         };
         TableSortKey: {
             field: string;
