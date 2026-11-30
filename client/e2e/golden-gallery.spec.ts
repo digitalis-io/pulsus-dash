@@ -211,3 +211,63 @@ for (const [page, ids] of Object.entries(GAUGE_PAGES)) {
     });
   }
 }
+
+/**
+ * `golden:interim-gallery` and `golden:greyscale` for the histogram (#208, T21 §10 H9, H22, H25):
+ * the entries of `/dev/histograms` in both themes, and in greyscale, where every group stays
+ * distinct by its pattern (H9) or its dash (H22).
+ */
+const HIST_IDS = [
+  'histogram-groups-other',
+  'histogram-log-tiny',
+  'histogram-latency-ecdf',
+  'histogram-cdf',
+];
+const HIST_URL = `/t/demo/dev/histograms?from=${encodeURIComponent('2026-11-19T12:00:00.000Z')}&to=${encodeURIComponent('2026-11-19T13:00:00.000Z')}&refresh=off`;
+
+async function histogramsReady(page: Page): Promise<void> {
+  await expect(
+    page.locator('[data-histogram-gallery] [data-chart-frame][data-frame-ready="true"]'),
+  ).toHaveCount(HIST_IDS.length);
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  await page.evaluate(
+    () =>
+      new Promise<void>((r) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            r();
+          });
+        });
+      }),
+  );
+}
+
+/** The whole gallery card of `id`: the chart, its meter and its legend. */
+const histCard = (page: Page, id: string) => page.locator(`[data-gallery-id="${id}"]`);
+
+for (const theme of ['dark', 'light'] as const) {
+  test(`golden:interim-gallery histograms ${theme}`, async ({ page }) => {
+    await page.addInitScript((t) => {
+      localStorage.setItem('pulsus-dash.theme', t);
+    }, theme);
+    await open(page, HIST_URL);
+    await histogramsReady(page);
+    for (const id of HIST_IDS) {
+      await expect.soft(histCard(page, id)).toHaveScreenshot(`gallery-${id}-${theme}.png`);
+    }
+  });
+}
+
+test('golden:greyscale histograms', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('pulsus-dash.theme', 'dark');
+  });
+  await open(page, HIST_URL);
+  await histogramsReady(page);
+  await page.evaluate(() => {
+    for (const c of document.querySelectorAll('canvas')) c.style.filter = 'grayscale(1)';
+  });
+  for (const id of ['histogram-groups-other', 'histogram-latency-ecdf']) {
+    await expect.soft(frame(page, id)).toHaveScreenshot(`gallery-${id}-greyscale.png`);
+  }
+});

@@ -1083,6 +1083,7 @@ const (
 	VisKindClock         VisKind = "clock"
 	VisKindGeomap        VisKind = "geomap"
 	VisKindHeatmap       VisKind = "heatmap"
+	VisKindHistogram     VisKind = "histogram"
 	VisKindLine          VisKind = "line"
 	VisKindLogs          VisKind = "logs"
 	VisKindPie           VisKind = "pie"
@@ -1110,6 +1111,8 @@ func (e VisKind) Valid() bool {
 	case VisKindGeomap:
 		return true
 	case VisKindHeatmap:
+		return true
+	case VisKindHistogram:
 		return true
 	case VisKindLine:
 		return true
@@ -1154,6 +1157,27 @@ func (e VisOptionsBaselineOffset) Valid() bool {
 	}
 }
 
+// Defines values for VisOptionsBinMode.
+const (
+	VisOptionsBinModeAuto  VisOptionsBinMode = "auto"
+	VisOptionsBinModeCount VisOptionsBinMode = "count"
+	VisOptionsBinModeWidth VisOptionsBinMode = "width"
+)
+
+// Valid indicates whether the value is a known member of the VisOptionsBinMode enum.
+func (e VisOptionsBinMode) Valid() bool {
+	switch e {
+	case VisOptionsBinModeAuto:
+		return true
+	case VisOptionsBinModeCount:
+		return true
+	case VisOptionsBinModeWidth:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for VisOptionsColour.
 const (
 	VisOptionsColourGroup VisOptionsColour = "group"
@@ -1187,6 +1211,27 @@ func (e VisOptionsColourMode) Valid() bool {
 	case VisOptionsColourModeNone:
 		return true
 	case VisOptionsColourModeValue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for VisOptionsCumulative.
+const (
+	VisOptionsCumulativeCdf  VisOptionsCumulative = "cdf"
+	VisOptionsCumulativeEcdf VisOptionsCumulative = "ecdf"
+	VisOptionsCumulativeNone VisOptionsCumulative = "none"
+)
+
+// Valid indicates whether the value is a known member of the VisOptionsCumulative enum.
+func (e VisOptionsCumulative) Valid() bool {
+	switch e {
+	case VisOptionsCumulativeCdf:
+		return true
+	case VisOptionsCumulativeEcdf:
+		return true
+	case VisOptionsCumulativeNone:
 		return true
 	default:
 		return false
@@ -1271,6 +1316,24 @@ func (e VisOptionsGraphMode) Valid() bool {
 	case VisOptionsGraphModeNone:
 		return true
 	case VisOptionsGraphModeSparkline:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for VisOptionsGroupMode.
+const (
+	Overlay VisOptionsGroupMode = "overlay"
+	Stack   VisOptionsGroupMode = "stack"
+)
+
+// Valid indicates whether the value is a known member of the VisOptionsGroupMode enum.
+func (e VisOptionsGroupMode) Valid() bool {
+	switch e {
+	case Overlay:
+		return true
+	case Stack:
 		return true
 	default:
 		return false
@@ -1574,6 +1637,24 @@ func (e VisOptionsRows) Valid() bool {
 	case VisOptionsRowsSeries:
 		return true
 	case VisOptionsRowsTime:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for VisOptionsScale.
+const (
+	Linear VisOptionsScale = "linear"
+	Log    VisOptionsScale = "log"
+)
+
+// Valid indicates whether the value is a known member of the VisOptionsScale enum.
+func (e VisOptionsScale) Valid() bool {
+	switch e {
+	case Linear:
+		return true
+	case Log:
 		return true
 	default:
 		return false
@@ -2608,6 +2689,9 @@ type VisKind string
 // VisOptions defines model for VisOptions.
 type VisOptions struct {
 	BaselineOffset *VisOptionsBaselineOffset `json:"baselineOffset,omitempty"`
+	BinCount       *float64                  `json:"binCount,omitempty"`
+	BinMode        *VisOptionsBinMode        `json:"binMode,omitempty"`
+	BinWidth       *float64                  `json:"binWidth,omitempty"`
 	CategoryBy     *string                   `json:"categoryBy,omitempty"`
 	Cluster        *bool                     `json:"cluster,omitempty"`
 	Colour         *VisOptionsColour         `json:"colour,omitempty"`
@@ -2615,6 +2699,7 @@ type VisOptions struct {
 	Columns        *[]TableColumn            `json:"columns,omitempty"`
 	Content        *string                   `json:"content,omitempty"`
 	Countdown      *ClockCountdown           `json:"countdown,omitempty"`
+	Cumulative     *VisOptionsCumulative     `json:"cumulative,omitempty"`
 	Date           *bool                     `json:"date,omitempty"`
 	Dedupe         *VisOptionsDedupe         `json:"dedupe,omitempty"`
 	Donut          *bool                     `json:"donut,omitempty"`
@@ -2625,6 +2710,7 @@ type VisOptions struct {
 	GradientMode   *VisOptionsGradientMode   `json:"gradientMode,omitempty"`
 	GraphMode      *VisOptionsGraphMode      `json:"graphMode,omitempty"`
 	GroupBy        *string                   `json:"groupBy,omitempty"`
+	GroupMode      *VisOptionsGroupMode      `json:"groupMode,omitempty"`
 	HourCycle      *VisOptionsHourCycle      `json:"hourCycle,omitempty"`
 	JoinBy         *[]string                 `json:"joinBy,omitempty"`
 	Labels         *VisOptionsLabels         `json:"labels,omitempty"`
@@ -2650,6 +2736,7 @@ type VisOptions struct {
 	RowHeight      *float64                  `json:"rowHeight,omitempty"`
 	RowLabels      *[]string                 `json:"rowLabels,omitempty"`
 	Rows           *VisOptionsRows           `json:"rows,omitempty"`
+	Scale          *VisOptionsScale          `json:"scale,omitempty"`
 	Seconds        *bool                     `json:"seconds,omitempty"`
 	ShowValues     *VisOptionsShowValues     `json:"showValues,omitempty"`
 	Size           *GeoSize                  `json:"size,omitempty"`
@@ -2670,11 +2757,17 @@ type VisOptions struct {
 // VisOptionsBaselineOffset defines model for VisOptions.BaselineOffset.
 type VisOptionsBaselineOffset string
 
+// VisOptionsBinMode defines model for VisOptions.BinMode.
+type VisOptionsBinMode string
+
 // VisOptionsColour defines model for VisOptions.Colour.
 type VisOptionsColour string
 
 // VisOptionsColourMode defines model for VisOptions.ColourMode.
 type VisOptionsColourMode string
+
+// VisOptionsCumulative defines model for VisOptions.Cumulative.
+type VisOptionsCumulative string
 
 // VisOptionsDedupe defines model for VisOptions.Dedupe.
 type VisOptionsDedupe string
@@ -2687,6 +2780,9 @@ type VisOptionsGradientMode string
 
 // VisOptionsGraphMode defines model for VisOptions.GraphMode.
 type VisOptionsGraphMode string
+
+// VisOptionsGroupMode defines model for VisOptions.GroupMode.
+type VisOptionsGroupMode string
 
 // VisOptionsHourCycle defines model for VisOptions.HourCycle.
 type VisOptionsHourCycle string
@@ -2723,6 +2819,9 @@ type VisOptionsReducers string
 
 // VisOptionsRows defines model for VisOptions.Rows.
 type VisOptionsRows string
+
+// VisOptionsScale defines model for VisOptions.Scale.
+type VisOptionsScale string
 
 // VisOptionsShowValues defines model for VisOptions.ShowValues.
 type VisOptionsShowValues string

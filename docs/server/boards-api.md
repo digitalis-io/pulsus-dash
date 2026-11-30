@@ -15,9 +15,9 @@ every version, the actor of every audit event, and the owner of the starred and 
 The tables are described in [the database page](database.md#schema-migration-2), and the board
 tags cache in [migration 4](database.md#schema-migration-4).
 
-## Board spec v20
+## Board spec v21
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 20. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 21. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -43,7 +43,8 @@ data kind `stateTimeline` and its options ([state timeline](#state-timeline-stat
 version 19, the table version (#414), adds the kinds `table` and `bargauge` and their options
 ([tables](#tables-table-and-bargauge-v19)); version 20, the style version (#405), adds a line's
 options `fillOpacity`, `gradientMode`, `stack` and `stackGroup`
-([line fill and stacking](#line-fill-and-stacking-v20)).
+([line fill and stacking](#line-fill-and-stacking-v20)); version 21, the histogram version (#208), adds
+the data kind `histogram` and its options ([histogram](#histogram-v21)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -746,24 +747,26 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 20 is the current
-version; a version 1 to 19 spec is a subset of it and reads unchanged (the identity upcast:
-versions 1 to 20 decode unchanged; a one-query panel keeps its `query`). Every write stores version 20. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 21 is the current
+version; a version 1 to 20 spec is a subset of it and reads unchanged (the identity upcast:
+versions 1 to 21 decode unchanged; a one-query panel keeps its `query`). Every write stores version 21. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v19 row | Reads a v20 row | Writes |
+| Server | Reads a v1 to v20 row | Reads a v21 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 20 |
-| the previous release (v19), during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | 19 |
+| this release | unchanged | parsed | `schema_version` 21 |
+| the previous release (v20), during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | 20 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v20 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with a line's `fillOpacity` (or `gradientMode`, `stack`, `stackGroup`) sent to the previous release
-(`POST`, or `PUT` over a board it can read) is 400, the first field `board.json.unknownKey` at
-`/panels/<i>/vis/options/fillOpacity`: it knows no such key, so nothing is written. The web client
-shows that refusal as "This server does not support these style options yet". The v19 → v18
+v21 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with a histogram panel sent to the previous release (`POST`, or `PUT` over a board it can read) is
+400, the first field `board.vis.kind.invalid` at `/panels/<i>/vis/kind`: it knows no such kind, so
+nothing is written, and the web client shows the field error on the panel's kind. The v20 → v19
+upgrade behaved the same way for a line's `fillOpacity` (or `gradientMode`, `stack`,
+`stackGroup`), with `board.json.unknownKey` at `/panels/<i>/vis/options/fillOpacity` ("This
+server does not support these style options yet"). The v19 → v18
 upgrade behaved the same way for a table or bar gauge panel, with `board.vis.kind.invalid` at
 `/panels/<i>/vis/kind` ("This server does not support table panels yet"). The v18 → v17 upgrade behaved the same way for a state timeline panel, with
 `board.vis.kind.invalid` at `/panels/<i>/vis/kind` ("This server does not support state timeline
@@ -797,6 +800,27 @@ first widget.
 reads a real row of the current version with `max` one less, as the previous release did, and `TestSaveWritesCurrentSchema`
 checks what a save stores. `make itest-old-binary` runs the previous release's binary itself beside
 this one ([the database page](database.md#old-binaries-and-make-itest-old-binary)).
+
+### Histogram (v21)
+
+`vis.kind: "histogram"` bins the series' values (T21 §5; [the client](../client/histogram.md)).
+Its options, each optional:
+
+| Key | Type | Values | Rule key |
+|---|---|---|---|
+| `groupBy` | string or null | `""` or null (no groups), or a label name `^[A-Za-z_][A-Za-z0-9_.]{0,99}$` | `board.options.groupBy.invalid` |
+| `binMode` | string | `auto` (default), `count`, `width` | `board.options.binMode.invalid` |
+| `binCount` | number | a whole number 1 to 200; only with `binMode: count` (default 20) | `board.options.binCount.invalid` |
+| `binWidth` | number | 0 < w ≤ 1e15; required with `binMode: width`; refused with another mode or with `scale: log` | `board.options.binWidth.invalid` |
+| `scale` | string | `linear` (default), `log` | `board.options.scale.invalid` |
+| `groupMode` | string | `stack` (default), `overlay` | `board.options.groupMode.invalid` |
+| `cumulative` | string | `none` (default), `cdf`, `ecdf` | `board.options.cumulative.invalid` |
+
+A histogram has no `vis.thresholds` (`board.json.unknownKey`), and no depth, perspective, bevel,
+shadow or other 3D key (T21-001; any key the kind does not allow is `board.json.unknownKey`). The
+upcast to v21 is the identity. The fixtures are `api/fixtures/board-spec/v21-histogram.json` and
+the `hist-*` rows of `invalid.json`; an older binary refuses a histogram panel with
+`board.vis.kind.invalid` (`itest:board-spec-old-binary`).
 
 ## Concurrency: `ETag` and `If-Match`
 

@@ -35,3 +35,8 @@
 .states {
   height: calc(var(--size-chart) + 2 * var(--size-control));
 }
+
+/* A histogram gallery chart (#208): the chart `size.chart` high, the meter line below it. */
+.histogram {
+  height: calc(var(--size-chart) + var(--size-control));
+}

@@ -4,7 +4,7 @@
  * geomap keys by v7, plan #234 Part 1 §3.3, T24 §5.15; the log display keys by v12, #298; the stat's queryType by v14, #292;
  * a Logs panel's minimap and prettify by v16, the log-view version, #370; its dedupe by v17, the
  * log-dedupe version, #372; the state timeline's keys by v18, #170, T21 §5; the table version's keys by v19, #414; a line's fill and stacking by v20, #405,
- * T27 §6): the
+ * T27 §6; the histogram's keys by v21, #208, T21 §5): the
  * keys each kind allows, their types, members and values, the kinds not drawn yet, a kind change
  * (valid values only, #173 Part 3a), and the bar chart's defaults. The Go tables
  * (`server/internal/spec/shape.go`, `validate.go`) are the same; both
@@ -81,6 +81,12 @@ export const OPTION_ORDER: readonly OptionKey[] = Object.freeze([
   'gradientMode',
   'stack',
   'stackGroup',
+  'binMode',
+  'binCount',
+  'binWidth',
+  'scale',
+  'groupMode',
+  'cumulative',
 ] as const);
 
 /** The JSON type of each key (the shape pass). */
@@ -145,6 +151,12 @@ export const OPTION_TYPES: Readonly<
   gradientMode: 'string',
   stack: 'string',
   stackGroup: 'string',
+  binMode: 'string',
+  binCount: 'number',
+  binWidth: 'number',
+  scale: 'string',
+  groupMode: 'string',
+  cumulative: 'string',
 });
 
 /**
@@ -280,6 +292,7 @@ export const OPTION_KEYS: Readonly<Record<PanelVisKind, readonly OptionKey[]>> =
     'frozen',
   ],
   bargauge: ['reducer', 'categoryBy', 'sort', 'orientation', 'min', 'max', 'mode', 'track'],
+  histogram: ['groupBy', 'binMode', 'binCount', 'binWidth', 'scale', 'groupMode', 'cumulative'],
 });
 
 /**
@@ -347,6 +360,10 @@ export const OPTION_VALUES = Object.freeze({
   ],
   gradientMode: ['none', 'opacity', 'hue', 'scheme'],
   stack: ['none', 'normal', 'percent'],
+  binMode: ['auto', 'count', 'width'],
+  scale: ['linear', 'log'],
+  groupMode: ['stack', 'overlay'],
+  cumulative: ['none', 'cdf', 'ecdf'],
 } as const satisfies Record<string, readonly string[]>);
 
 /** A line's stack group (board spec v20, T27 §6; the Go `stackGroupPattern`): 1 to 40 characters. */
@@ -367,6 +384,13 @@ export const TABLE_LIMITS = Object.freeze({
   patternRunes: 256,
   urlRunes: 2048,
   cellLabel: 256,
+} as const);
+
+/** A histogram's bins (T21 §5): binCount 1…200 (default 20); 0 < binWidth ≤ 1e15. */
+export const HIST_BINS = Object.freeze({
+  maxCount: 200,
+  defaultCount: 20,
+  maxWidth: 1e15,
 } as const);
 
 /** `|min|` and `|max|` are at most this. */
@@ -507,10 +531,14 @@ export function keepOptions(kind: PanelVisKind, o: VisOptions | undefined): VisO
  * keys the new kind allows (`keepOptions`), and the `options` member omitted when none is left.
  */
 export function withKind(vis: DataPanelSpec['vis'], kind: DataVisKind): DataPanelSpec['vis'] {
-  // A state timeline has no thresholds: its states are its mappings' (T21 §5).
+  // A state timeline has no thresholds (its states are its mappings'), nor a histogram (its
+  // value axis holds bins); they are dropped on the change to either (T21 §5).
   const { options, ...all } = vis;
   const { thresholds, ...unthresholded } = all;
-  const rest = kind === 'stateTimeline' || thresholds === undefined ? unthresholded : all;
+  const rest =
+    kind === 'stateTimeline' || kind === 'histogram' || thresholds === undefined
+      ? unthresholded
+      : all;
   const kept = keepOptions(kind, options);
   return kept === undefined ? { ...rest, kind } : { ...rest, kind, options: kept };
 }
@@ -578,5 +606,35 @@ export function bargaugeOptions(o: VisOptions | undefined): BargaugeOptions {
     max: o?.max,
     mode: o?.mode === 'basic' || o?.mode === 'lcd' ? o.mode : 'gradient',
     track: o?.track ?? true,
+  };
+}
+
+/** A histogram's options as the worker reads them (T21 §5), without the panel unit. */
+export interface HistogramPanelOptions {
+  readonly binMode: 'auto' | 'count' | 'width';
+  readonly binCount: number;
+  readonly binWidth: number | null;
+  readonly scale: 'linear' | 'log';
+  readonly groupBy: string | null;
+  readonly groupMode: 'stack' | 'overlay';
+  readonly cumulative: 'none' | 'cdf' | 'ecdf';
+}
+
+/**
+ * A histogram's options with the T21 §5 defaults: auto bins (20 when counted), no width, a linear
+ * axis, no groups ('' and null are none), stacked, no cumulative curve. `o` is valid.
+ */
+export function histogramOptions(o: VisOptions | undefined): HistogramPanelOptions {
+  const binMode = o?.binMode ?? 'auto';
+  const groupBy = o?.groupBy ?? null;
+  return {
+    binMode,
+    binCount:
+      binMode === 'count' ? (o?.binCount ?? HIST_BINS.defaultCount) : HIST_BINS.defaultCount,
+    binWidth: binMode === 'width' ? (o?.binWidth ?? null) : null,
+    scale: o?.scale ?? 'linear',
+    groupBy: groupBy === '' ? null : groupBy,
+    groupMode: o?.groupMode ?? 'stack',
+    cumulative: o?.cumulative ?? 'none',
   };
 }

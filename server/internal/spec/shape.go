@@ -125,7 +125,10 @@ var (
 		{"footerScope", false, tString}, {"frozen", false, tNumber}, {"track", false, tBool},
 		// Board spec v20 (#405, T27 §6): a line's fill and stacking.
 		{"fillOpacity", false, tNumber}, {"gradientMode", false, tString},
-		{"stack", false, tString}, {"stackGroup", false, tString}}
+		{"stack", false, tString}, {"stackGroup", false, tString},
+		// Board spec v21 (#208, T21 §5): a histogram's bins, axis, groups and cumulative curve.
+		{"binMode", false, tString}, {"binCount", false, tNumber}, {"binWidth", false, tNumber},
+		{"scale", false, tString}, {"groupMode", false, tString}, {"cumulative", false, tString}}
 	// The table's object keys (the table version, #414; the client's OPTION_OBJECT_MEMBERS): a
 	// column's field, width, visibility, cell, alignment, wrap and footer; a cell's type and the
 	// members its type takes (the rules pass); a filter's field, operator and the operands its
@@ -172,6 +175,7 @@ var (
 		"stateTimeline": {"mappings", "showValues", "rowHeight", "perPage"},
 		"table":         {"sort", "labels", "groupBy", "rows", "reducers", "joinBy", "columns", "filters", "footerScope", "frozen"},
 		"bargauge":      {"reducer", "categoryBy", "sort", "orientation", "min", "max", "mode", "track"},
+		"histogram":     {"groupBy", "binMode", "binCount", "binWidth", "scale", "groupMode", "cumulative"},
 	}
 	panelShape = []field{{"id", true, tString}, {"title", true, tString},
 		{"grid", true, valueType{kind: kObject, shape: gridShape}},
