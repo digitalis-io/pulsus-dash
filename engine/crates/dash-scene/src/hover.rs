@@ -61,6 +61,8 @@ pub struct Pick3d {
     pub labels: Vec<crate::lane_labels::LaneLabel>,
     /// The host's lane names (the spec's `laneNames`): a hovered lane's label.
     pub names: std::sync::Arc<crate::lane_labels::LaneNames>,
+    /// How the lane labels lie (the workspace's "Labels" option).
+    pub orientation: crate::lane_labels::Orientation,
 }
 
 /// How near a lane's line a click must be, CSS px.

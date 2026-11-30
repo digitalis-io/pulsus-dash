@@ -233,7 +233,26 @@ pub enum TextAnchor {
     Billboard,
     /// On the right wall (x = plot right): plane-anchored there in 3D (the right Y axis, §4.6).
     Wall,
+    /// In its lane's plane along the lane (owner decision 2026-11-30, the lane labels "along
+    /// lanes"): upright in the lane's plane in the waterfall, flat on the floor in the perspective
+    /// view (by the view's perspective amount), never a billboard. Turned half round when it would
+    /// read right to left; hidden when it would be mirrored or smaller than
+    /// [`LANE_TEXT_MIN_PX`] on screen.
+    Lane,
 }
+
+/// The smallest on-screen height, CSS px, of a lane-plane run's em before it is hidden (owner
+/// decision 2026-11-30): below it, the lane's name is left to the hover.
+pub const LANE_TEXT_MIN_PX: f32 = 7.0;
+
+/// The most a lane-plane run is scaled in its plane so its em reads at its size on screen (the
+/// waterfall's lane amplitude and the floor's slant shrink it).
+pub const LANE_TEXT_MAX_SCALE: f32 = 3.0;
+
+/// How deep a run lying flat on the perspective floor is laid out against its size, so the floor's
+/// slant does not crush it (owner decision 2026-11-30): its depth extent is this many times its
+/// height.
+pub const FLOOR_TEXT_STRETCH: f32 = 2.5;
 
 /// One M8 text run (#69 Part 1, §4.1): a glyph run only, never markup (T02-019).
 #[derive(Clone, Debug, PartialEq)]

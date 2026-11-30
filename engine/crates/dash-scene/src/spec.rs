@@ -158,6 +158,10 @@ pub struct LineSpec {
     /// names (owner decision 2026-11-30); a series absent here is named by its label set.
     #[serde(default)]
     pub lane_names: std::collections::BTreeMap<String, String>,
+    /// How the 3D lane labels lie (owner decision 2026-11-30, the workspace's "Labels" option):
+    /// `along` the lanes (absent) or `facing` the camera.
+    #[serde(default)]
+    pub lane_labels: crate::lane_labels::Orientation,
     /// The 3D lines' halo (owner decision 2026-11-30); absent = on. The host sends false under
     /// forced colours.
     #[serde(default = "glow_default")]
@@ -186,6 +190,7 @@ impl LineSpec {
             axes: Vec::new(),
             series_style: std::collections::BTreeMap::new(),
             lane_names: std::collections::BTreeMap::new(),
+            lane_labels: crate::lane_labels::Orientation::Along,
             glow: true,
             max_series: max_series_default(),
         }

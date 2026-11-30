@@ -548,10 +548,14 @@ pub fn build_frame(v: &Viewport) -> Built {
             spacing: plan.spacing,
             always: &always,
             names: &spec.lane_names,
+            orientation: spec.lane_labels,
         });
-        layer
-            .runs
-            .extend(crate::lane_labels::runs(&labels, &plot, v.theme));
+        layer.runs.extend(crate::lane_labels::runs(
+            &labels,
+            &plot,
+            v.theme,
+            spec.lane_labels,
+        ));
         pick3d = Some(crate::hover::Pick3d {
             items,
             spacing: plan.spacing,
@@ -560,6 +564,7 @@ pub fn build_frame(v: &Viewport) -> Built {
             view: window,
             labels: labels.labels,
             names: std::sync::Arc::new(spec.lane_names.clone()),
+            orientation: spec.lane_labels,
         });
         forms::push_lines_3d(
             &mut list,

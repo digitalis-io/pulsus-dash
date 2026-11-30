@@ -32,6 +32,9 @@ pub fn anchor_point(plot: &PlotRect) -> [f64; 2] {
     ]
 }
 
+/// The gap kept between labels lying along the lanes, CSS px (close lanes thin more).
+pub const LANE_GAP_CSS: f64 = 4.0;
+
 /// The widest a label is drawn, CSS px (twice `size.crumb-max`): longer names are cut in the
 /// middle.
 pub fn max_label_css() -> f64 {
@@ -97,6 +100,8 @@ pub struct LabelsIn<'a> {
     pub always: &'a [u16],
     /// The host's names by series key (the spec's `laneNames`: the 2D legend's display names).
     pub names: &'a LaneNames,
+    /// How the labels lie (the workspace's "Labels" option).
+    pub orientation: Orientation,
 }
 
 /// The host's lane names by series key, 16 lower-case hex digits (the spec's `laneNames`).
@@ -134,6 +139,91 @@ pub fn anchor_css(
 pub fn label_box(at: glam::DVec2, width: f64) -> [f64; 4] {
     let h = dash_axes::label_height();
     [at.x - width, at.y - h, at.x, at.y + 2.0]
+}
+
+/// How the lane labels lie (owner decision 2026-11-30, a viewer option of the 3D workspace):
+/// along the lanes, in each lane's plane (the default), or facing the camera.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Orientation {
+    #[default]
+    Along,
+    Facing,
+}
+
+/// CSS px of world point `p` (CSS x, CSS y, world z) and whether it is in front of the eye.
+fn project(vp: &glam::DMat4, css: Size64, p: glam::DVec3) -> Option<glam::DVec2> {
+    let q = *vp * p.extend(1.0);
+    (q.w > 1e-12).then(|| {
+        glam::DVec2::new(
+            (q.x / q.w + 1.0) * 0.5 * css.w,
+            (1.0 - q.y / q.w) * 0.5 * css.h,
+        )
+    })
+}
+
+/// A lane-plane label's frame (the text pass's `TextAnchor::Lane`): its anchor in the world,
+/// the world step of one CSS px along the text and down it, both turned half round when the text
+/// would read right to left; None when it would be mirrored, behind the eye, or its em smaller
+/// than `LANE_TEXT_MIN_PX` on screen (it is hidden; the hover names the lane).
+pub fn lane_frame(
+    camera: &Camera,
+    css: Size64,
+    plot: &PlotRect,
+    spacing: f64,
+    lane: f64,
+) -> Option<(glam::DVec3, glam::DVec3, glam::DVec3)> {
+    let vp = camera.view_proj_in(css, plot);
+    let [ax, ay] = anchor_point(plot);
+    let base = glam::DVec3::new(ax, ay, lane * spacing);
+    let f = camera.floor().clamp(0.0, 1.0);
+    let stretch = f64::from(dash_marks::desc::FLOOR_TEXT_STRETCH);
+    let ex = glam::DVec3::X;
+    let ey = glam::DVec3::new(0.0, 1.0 - f, -f * stretch / plot.height.max(1e-6));
+    let b = project(&vp, css, base)?;
+    let along = project(&vp, css, base + ex)? - b;
+    let turn = if along.x < 0.0 { -1.0 } else { 1.0 };
+    let size = f64::from(dash_tokens::font::size::XS);
+    let up = project(&vp, css, base - ey * turn * size)? - b;
+    // Scaled in its plane so its em reads at its size on screen, by at most
+    // `LANE_TEXT_MAX_SCALE`; hidden when that is still below the minimum, or when mirrored.
+    let em = up.length();
+    let k = (size / em.max(1e-9)).clamp(1.0, f64::from(dash_marks::desc::LANE_TEXT_MAX_SCALE));
+    let min = f64::from(dash_marks::desc::LANE_TEXT_MIN_PX);
+    (up.y < 0.0 && em * k >= min).then_some((base, ex * turn * k, ey * turn * k))
+}
+
+/// A label's box on screen (x0, y0, x1, y1), CSS px, for `orientation`; None when it is hidden.
+pub fn screen_box(
+    camera: &Camera,
+    css: Size64,
+    plot: &PlotRect,
+    spacing: f64,
+    orientation: Orientation,
+    lane: f64,
+    width: f64,
+) -> Option<[f64; 4]> {
+    match orientation {
+        Orientation::Facing => {
+            anchor_css(camera, css, plot, spacing, lane).map(|at| label_box(at, width))
+        }
+        Orientation::Along => {
+            let (base, ex, ey) = lane_frame(camera, css, plot, spacing, lane)?;
+            let vp = camera.view_proj_in(css, plot);
+            let h = dash_axes::label_height();
+            let mut b = [
+                f64::INFINITY,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                f64::NEG_INFINITY,
+            ];
+            for (ox, oy) in [(-width, -h), (0.0, -h), (-width, 2.0), (0.0, 2.0)] {
+                let p = project(&vp, css, base + ex * ox + ey * oy)?;
+                b = [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)];
+            }
+            Some(b)
+        }
+    }
 }
 
 fn overlaps(a: &[f64; 4], b: &[f64; 4]) -> bool {
@@ -175,9 +265,21 @@ pub fn place(l: &LabelsIn) -> LaneLabels {
     };
     // A label's box, None when it would leave the canvas (it is not drawn).
     let boxed = |lb: &LaneLabel| {
-        anchor_css(l.camera, l.css, &l.plot, l.spacing, f64::from(lb.lane))
-            .map(|at| label_box(at, lb.width))
-            .filter(|b| b[0] >= 0.0 && b[1] >= 0.0 && b[2] <= l.css.w && b[3] <= l.css.h)
+        let b = screen_box(
+            l.camera,
+            l.css,
+            &l.plot,
+            l.spacing,
+            l.orientation,
+            f64::from(lb.lane),
+            lb.width,
+        );
+        // Along the lanes the labels keep a gap between them, so close lanes thin more.
+        b.map(|b| match l.orientation {
+            Orientation::Along => [b[0] - LANE_GAP_CSS, b[1] - LANE_GAP_CSS, b[2], b[3]],
+            Orientation::Facing => b,
+        })
+        .filter(|b| b[0] >= 0.0 && b[1] >= 0.0 && b[2] <= l.css.w && b[3] <= l.css.h)
     };
     let mut out: Vec<LaneLabel> = Vec::new();
     let mut taken: Vec<[f64; 4]> = Vec::new();
@@ -235,8 +337,7 @@ pub fn place(l: &LabelsIn) -> LaneLabels {
 fn more_slot(l: &LabelsIn, out: &mut Vec<LaneLabel>, more: u32, deepest: u16) -> f32 {
     let width = measure(&format!("+{} more", more + 1));
     let at = |lane: f64, w: f64| {
-        anchor_css(l.camera, l.css, &l.plot, l.spacing, lane)
-            .map(|a| label_box(a, w))
+        screen_box(l.camera, l.css, &l.plot, l.spacing, l.orientation, lane, w)
             .filter(|b| b[0] >= 0.0 && b[1] >= 0.0 && b[2] <= l.css.w && b[3] <= l.css.h)
     };
     let boxes: Vec<[f64; 4]> = out
@@ -262,7 +363,13 @@ fn more_slot(l: &LabelsIn, out: &mut Vec<LaneLabel>, more: u32, deepest: u16) ->
 
 /// The run of a lane label (or the "+N more" hint) at `lane`: a billboard at the lane's
 /// right-hand end on the floor, fading in with the scene.
-pub fn run(text: String, plot: &PlotRect, lane: f32, theme: Theme) -> TextRun {
+pub fn run(
+    text: String,
+    plot: &PlotRect,
+    lane: f32,
+    theme: Theme,
+    orientation: Orientation,
+) -> TextRun {
     // A chip in the scene's colour behind it, so it reads over dense lanes.
     let [ax, ay] = anchor_point(plot);
     let (w, h) = (measure(&text), dash_axes::label_height());
@@ -287,7 +394,10 @@ pub fn run(text: String, plot: &PlotRect, lane: f32, theme: Theme) -> TextRun {
         size_px: dash_tokens::font::size::XS,
         colour: colour(theme, ColourRole::TextMuted),
         chip: Some(chip),
-        anchor: TextAnchor::Billboard,
+        anchor: match orientation {
+            Orientation::Along => TextAnchor::Lane,
+            Orientation::Facing => TextAnchor::Billboard,
+        },
         fade: true,
         scene: true,
     }
@@ -295,11 +405,24 @@ pub fn run(text: String, plot: &PlotRect, lane: f32, theme: Theme) -> TextRun {
 
 /// The runs of `labels`: each label, then "+N more" past the deepest lane when lanes went
 /// unlabelled.
-pub fn runs(labels: &LaneLabels, plot: &PlotRect, theme: Theme) -> Vec<TextRun> {
+pub fn runs(
+    labels: &LaneLabels,
+    plot: &PlotRect,
+    theme: Theme,
+    orientation: Orientation,
+) -> Vec<TextRun> {
     let mut out: Vec<TextRun> = labels
         .labels
         .iter()
-        .map(|lb| run(lb.text.clone(), plot, f32::from(lb.lane), theme))
+        .map(|lb| {
+            run(
+                lb.text.clone(),
+                plot,
+                f32::from(lb.lane),
+                theme,
+                orientation,
+            )
+        })
         .collect();
     if labels.more > 0 {
         let more = run(
@@ -307,18 +430,16 @@ pub fn runs(labels: &LaneLabels, plot: &PlotRect, theme: Theme) -> Vec<TextRun> 
             plot,
             labels.more_lane,
             theme,
+            orientation,
         );
         out.push(more);
     }
     out
 }
 
-/// The hovered lane's label when it has none (owner decision 2026-11-30): its run, or None when
-/// it is labelled or not drawn.
+/// The hovered lane's label at full contrast (owner decision 2026-11-30): in `text`, over its own
+/// label when it has one, added when it has none; None when the lane is not drawn.
 pub fn hover_label(p3: &Pick3d, key: u64, theme: Theme) -> Option<TextRun> {
-    if p3.labels.iter().any(|lb| lb.key == key) {
-        return None;
-    }
     let (lane, name) = p3.items.iter().find_map(|it| {
         (0..it.shown.min(it.lanes.len()))
             .find(|s| it.chunk.series[*s].key_hash == key)
@@ -329,12 +450,17 @@ pub fn hover_label(p3: &Pick3d, key: u64, theme: Theme) -> Option<TextRun> {
                 )
             })
     })?;
-    Some(run(
+    let mut r = run(
         middle_ellipsis(&name, max_label_css()),
         &p3.plot,
         f32::from(lane),
         theme,
-    ))
+        p3.orientation,
+    );
+    // Full contrast: the text colour, untinted by the scene.
+    r.colour = colour(theme, ColourRole::Text);
+    r.scene = false;
+    Some(r)
 }
 
 /// The label under CSS point (x, y), when the scene shows them: its series key and lane.
@@ -344,8 +470,15 @@ pub fn pick_label(p3: &Pick3d, camera: &Camera, css: Size64, x: f64, y: f64) -> 
     }
     let at = glam::DVec2::new(x, y);
     p3.labels.iter().find_map(|lb| {
-        let a = anchor_css(camera, css, &p3.plot, p3.spacing, f64::from(lb.lane))?;
-        let b = label_box(a, lb.width);
+        let b = screen_box(
+            camera,
+            css,
+            &p3.plot,
+            p3.spacing,
+            p3.orientation,
+            f64::from(lb.lane),
+            lb.width,
+        )?;
         (at.x >= b[0] && at.x <= b[2] && at.y >= b[1] && at.y <= b[3]).then_some((lb.key, lb.lane))
     })
 }

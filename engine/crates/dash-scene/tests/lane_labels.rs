@@ -94,7 +94,9 @@ fn label_runs(v: &Viewport) -> Vec<TextRun> {
             _ => None,
         })
         .flatten()
-        .filter(|r| r.anchor == TextAnchor::Billboard && r.fade && r.scene)
+        .filter(|r| {
+            matches!(r.anchor, TextAnchor::Billboard | TextAnchor::Lane) && r.fade && r.scene
+        })
         .collect()
 }
 
@@ -279,7 +281,13 @@ fn a_hovered_unlabelled_lane_gets_its_label() {
     let snap = build_frame(&v).pick.unwrap_or_else(|| panic!("pick"));
     let p3 = snap.three_d.clone().unwrap_or_else(|| panic!("3d"));
     let labelled = p3.labels[0].key;
-    assert!(hover_label(&p3, labelled, Theme::Dark).is_none());
+    // A labelled lane's hover label is its label again at full contrast (in `text`, untinted).
+    let again = hover_label(&p3, labelled, Theme::Dark).unwrap_or_else(|| panic!("none"));
+    assert_eq!(
+        again.colour,
+        dash_tokens::colour(Theme::Dark, dash_tokens::ColourRole::Text)
+    );
+    assert!(!again.scene);
     let it = &p3.items[0];
     let s = (0..it.shown)
         .find(|s| {
@@ -291,7 +299,10 @@ fn a_hovered_unlabelled_lane_gets_its_label() {
     let run = hover_label(&p3, it.chunk.series[s].key_hash, Theme::Dark)
         .unwrap_or_else(|| panic!("no hover label"));
     assert_eq!(run.lane, f32::from(it.lanes[s]));
-    assert!(run.fade && run.scene && run.anchor == TextAnchor::Billboard);
+    assert!(
+        run.fade && run.anchor == TextAnchor::Lane,
+        "along the lane by default"
+    );
 }
 
 #[test]

@@ -16,10 +16,30 @@ struct U {
   wall: f32,
   // How much of the 3D scene applies: the axis labels take `tint` by it (owner decision 2026-11-30).
   scene: f32,
-  pad1: f32,
-  pad2: f32,
+  // How much of the perspective floor view applies: a lane-plane run lies flat on the floor by it.
+  floor: f32,
+  // The smallest on-screen em of a lane-plane run, CSS px; below it the run is hidden.
+  min_px: f32,
   tint: vec4<f32>,
 };
+
+/// `FLOOR_TEXT_STRETCH` (dash-marks desc.rs): a floor run's depth extent against its height.
+const FLOOR_STRETCH: f32 = 2.5;
+/// `LANE_TEXT_MAX_SCALE`: the most a lane-plane run is scaled so its em reads at its size.
+const LANE_MAX_SCALE: f32 = 3.0;
+
+/// The run's size, px (extra.w).
+fn extra_size(extra: vec4<f32>) -> f32 {
+  return extra.w;
+}
+
+/// CSS px of a world point (CSS x, CSS y, world z); w ≤ 0: behind the eye (x = NaN-free, w kept).
+fn css_of(p: vec3<f32>) -> vec3<f32> {
+  let c = u.view_proj * vec4<f32>(p, 1.0);
+  let css = u.device_px / max(u.dpr, 1e-6);
+  let w = max(c.w, 1e-6);
+  return vec3<f32>((c.x / w + 1.0) * 0.5 * css.x, (1.0 - c.y / w) * 0.5 * css.y, c.w);
+}
 
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var pages: texture_2d_array<f32>;
@@ -49,18 +69,38 @@ fn vs(
   let k = corner[vi % 6u];
   let off = mix(quad.xy, quad.zw, k);
   let z = anchor.z * u.lane_dz;
-  // anchor.w: 0 plane, 1 billboard, 2 wall.
+  // anchor.w: 0 plane, 1 billboard, 2 wall, 3 the lane's plane (along the lane).
   var mode = anchor.w;
   if (mode < 0.5 && u.billboards > 0.5) {
     mode = 1.0;
   }
   // The right wall's labels are anchored on the wall (their lane's z) and read as the plot plane's
   // do: on the plane while the morph runs, billboards at p = 1.
-  if (mode > 1.5) {
+  if (mode > 1.5 && mode < 2.5) {
     mode = select(0.0, 1.0, u.billboards > 0.5);
   }
   var o: Out;
-  if (mode > 0.5) {
+  var hide = false;
+  if (mode > 2.5) {
+    // In the lane's plane, along the lane (owner decision 2026-11-30): x along the lane; the text's
+    // down is the plane's down in the waterfall and toward the viewer on the perspective floor.
+    let base = vec3<f32>(anchor.x, anchor.y, z);
+    let f = clamp(u.floor, 0.0, 1.0);
+    let ex = vec3<f32>(1.0, 0.0, 0.0);
+    let ey = vec3<f32>(0.0, 1.0 - f, -f * FLOOR_STRETCH / max(u.plot_h, 1e-6));
+    let b = css_of(base);
+    let along = css_of(base + ex) - b;
+    // Turned half round when it would read right to left; hidden when its up still points down
+    // the screen (it would be mirrored) or its em is below the minimum.
+    let turn = select(1.0, -1.0, along.x < 0.0);
+    let size = extra_size(extra);
+    let up = css_of(base - ey * turn * size) - b;
+    // Scaled in its plane so its em reads at its size (at most LANE_TEXT_MAX_SCALE).
+    let em = length(up.xy);
+    let s = clamp(size / max(em, 1e-6), 1.0, LANE_MAX_SCALE);
+    hide = b.z <= 1e-6 || up.y >= 0.0 || em * s < u.min_px;
+    o.pos = u.view_proj * vec4<f32>(base + (ex * off.x + ey * off.y) * turn * s, 1.0);
+  } else if (mode > 0.5) {
     let c = u.view_proj * vec4<f32>(anchor.x, anchor.y, z, 1.0);
     if (c.w <= 1e-6) {
       o.pos = vec4<f32>(-2.0, -2.0, 0.0, 1.0);
@@ -83,8 +123,9 @@ fn vs(
   // The tint is the text's (a glyph or its box), never a chip's (extra.y 2).
   let tinted = (flags & 2u) == 2u && extra.y < 1.5;
   let rgb = select(colour.rgb, mix(colour.rgb, u.tint.rgb, u.scene), tinted);
-  o.colour = vec4<f32>(rgb, colour.a * a);
-  o.extra = vec4<f32>(extra.x, extra.y, extra.w, 0.0);
+  o.colour = vec4<f32>(rgb, select(colour.a * a, 0.0, hide));
+  // z: a chip's radius (in its uv).
+  o.extra = vec4<f32>(extra.x, extra.y, uvr.x, 0.0);
   o.local = (quad.zw - quad.xy) * k;
   o.size = quad.zw - quad.xy;
   return o;
