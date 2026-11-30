@@ -189,22 +189,44 @@ pub fn push_lines_3d(list: &mut DrawList, l: &Lines3d, line_of: &impl LineOf) {
     });
     if l.single {
         let (ribbon, ready) = comparison_mode(l.view);
-        let main = LineDepth {
-            fade_from: u32::MAX,
-            ribbon,
-            alpha: 1.0,
-            angular: false,
-        };
-        list.items.extend(line_of(
-            l.left,
-            l.axis,
-            None,
-            if ribbon { None } else { area },
-            None,
-            Some(vec![0]),
-            main,
-        ));
-        let k = l.view.compare_fade.unwrap_or(1.0) as f32;
+        // The 150 ms after both comparisons settle (§4.5): the ribbon fades out while the main
+        // line's plain form and the lanes fade in, so the picture never drops the ribbon at once.
+        let k = l.view.compare_fade.unwrap_or(1.0).clamp(0.0, 1.0) as f32;
+        let crossfade = !ribbon && k < 1.0;
+        if ribbon || crossfade {
+            let as_ribbon = LineDepth {
+                fade_from: u32::MAX,
+                ribbon: true,
+                alpha: if crossfade { 1.0 - k } else { 1.0 },
+                angular: false,
+            };
+            list.items.extend(line_of(
+                l.left,
+                l.axis,
+                None,
+                None,
+                None,
+                Some(vec![0]),
+                as_ribbon,
+            ));
+        }
+        if !ribbon {
+            let plain = LineDepth {
+                fade_from: u32::MAX,
+                ribbon: false,
+                alpha: k,
+                angular: false,
+            };
+            list.items.extend(line_of(
+                l.left,
+                l.axis,
+                None,
+                area,
+                None,
+                Some(vec![0]),
+                plain,
+            ));
+        }
         for (lane, chunk) in ready {
             let n = chunk.series.len().min(1);
             if n == 0 {
