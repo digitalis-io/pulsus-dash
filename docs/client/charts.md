@@ -340,11 +340,13 @@ height: h − 72 }`, the window across it; the finite values' max is at `y + 1.5
 
 A line spec's `style` ([T27 §5](../../designs/technical/T27-time-series-style-axes-and-overlays.md#5-interfaces),
 [ADR-0043](../../designs/adr/0043-line-spec-style.md)) is one `LineStyle` for every series: its
-`fill` and its `stack` (T27 I-1, #405) and its draw members (T27 I-2, #406: below, [Draw
-styles](#draw-styles)); interpolation, axes and the overlays follow in #407–#409. A board's line
-panel resolves it from `vis.options` (`vis/style.ts` `resolveStyle`; the [board spec v20
-keys](../server/boards-api.md#line-fill-and-stacking-v20) and the [v22
-keys](../server/boards-api.md#line-draw-styles-v22)):
+`fill` and its `stack` (T27 I-1, #405), its draw members (T27 I-2, #406: below, [Draw
+styles](#draw-styles)) and its interpolation and missing data (T27 I-3, #407: below,
+[Interpolation and missing data](#interpolation-and-missing-data)); axes and the overlays follow in
+#408 and #409. A board's line panel resolves it from `vis.options` (`vis/style.ts` `resolveStyle`;
+the [board spec v20 keys](../server/boards-api.md#line-fill-and-stacking-v20), the [v22
+keys](../server/boards-api.md#line-draw-styles-v22) and the [v24
+keys](../server/boards-api.md#line-interpolation-and-missing-data-v24)):
 
 | Option         | Style                                                                | Default        |
 | -------------- | -------------------------------------------------------------------- | -------------- |
@@ -454,6 +456,63 @@ geometry bit for bit on `engine/fixtures/style-draw.json` (paths, dashes, dots, 
 goldens and Canvas 2D baselines. **Limits:** one style per panel until field overrides (T28,
 #158), so the mirrored in/out picture (one series negated) needs them; the bars kind takes the keys
 with bars on the engine (#69); the 3D forms of T27 §4.3 (#410) draw the same drawn chunk per lane.
+
+#### Interpolation and missing data
+
+The interpolation members of `LineStyle` (T27-002; #407) are optional on the seam too: absent is
+today's picture (straight joins, a gap at every NaN). A board's line panel resolves them from its
+v24 options, storing only non-defaults:
+
+| Option              | Style                                                                       | Board default |
+| ------------------- | --------------------------------------------------------------------------- | ------------- |
+| `lineInterpolation` | `interpolation`: `linear`, `smooth`, `stepBefore` or `stepAfter`             | `linear`      |
+| `nulls`             | `nulls`: `{ mode: 'gap' }`, `{ mode: 'zero' }` or `{ mode: 'connect', belowMs }` | `gap`      |
+| `connectBelowMs`    | the connect span's `belowMs`, an integer ms ≥ 1 (only with `connect`); absent = any run | —   |
+| `gapAboveMs`        | `gapAboveMs`, an integer ms ≥ 1; absent = never                              | —             |
+
+The geometry is `vis/interpolation.ts`:
+
+- **Steps** (`interpolatePieces`): on a series' path (see [Draw styles](#draw-styles)), every join
+  between two columns gets a corner: `stepAfter` holds the first vertex's row to the next column
+  and then rises or falls there; `stepBefore` rises or falls at the first column and holds the next
+  vertex's row. A decimated column keeps its min/max capsule (T02-015), so the coverage is lossless.
+- **Smooth**: the monotone cubic of Fritsch and Carlson over each piece's chain of joins, in plot px
+  (`smoothTangents`, `hermite`). A vertex shared by two joins takes the mean of their secants, or 0
+  where they differ in sign (a local extreme, so the curve never overshoots it: the S1 fixture's
+  max is 10 exactly); each join's pair of tangents is then scaled into the circle of radius 3; a
+  piece's end takes its join's secant. A join under 4 px stays straight (the curve is within 0.5
+  px there); a longer one is cut into `ceil(dx / 2)` steps, at most 64. A column's capsule stays
+  vertical and breaks the chain.
+- **The fill** bends with the line: `bandPolygons` takes the mode and bends its joins
+  (`interpolateJoins`): a step holds each join's top and base at its start (`stepAfter`) or end
+  (`stepBefore`); smooth cuts each join into the steps of its top's and its base's curves. The
+  ADR-0036 `auto` area is the plain line's, so a step or smooth line with `fillOpacity` absent draws
+  no area, as a dashed one does.
+- **Missing data** is a data-space transform of the series as drawn (`stackedOf`, `missingData`),
+  so the fill, the stack, the hover and the 3D forms read the same samples. `zero` draws every NaN
+  as 0 before the values are negated and stacked; then, on each drawn series, `connect` drops a NaN
+  run whose bracketing finite samples are less than `connectBelowMs` apart (any run without it; a
+  run at either end joins nothing and stays), and `gapAboveMs` inserts a NaN half way between two
+  finite samples further apart than it, so the join breaks as at a NaN. The break is always a gap,
+  after `zero` and `connect`. A stacked series' base is cut and bridged with its top.
+- **Hover**: a zeroed NaN is drawn at 0 and its row's value is NaN; the tooltip and the crosshair's
+  text read **no value** (`rowValueText`), the row sorts last and adds nothing to the stacked
+  total. A bridged run has no samples, so the hover takes the nearest drawn one.
+
+A step or smooth line replaces the plain stroke with the shapes of `canvas2d/drawStyle.ts`
+(`replacesStroke`): solid, dashed or dotted along the bent path, butt ends and round joins; under a
+selection the unmatched series are dimmed shape by shape with no focus underlay, as the other draw
+styles. `connect`, `zero` and `gapAboveMs` alone keep the plain line, drawn from the transformed
+series. The engine draws the same ([Engine › Interpolation and missing
+data](engine.md#interpolation-and-missing-data)) from `dash-scene::interpolation`, equal to the TS
+bit for bit on `engine/fixtures/style-interp.json` (paths under each mode, band polygons under
+each mode, tangents, missing data and `zero`, written by `scripts/engine-fixtures-interp.ts`;
+`unit:style-geometry`, `unit:engine-fixtures`). The gallery pages `line-step` (`stepAfter`, filled
+20), `line-smooth` (smooth with every point) and `line-missing` (connected below 5 min, broken
+above 5 min) have native engine goldens and Canvas 2D baselines. **Limits:** one style per panel
+until field overrides (T28, #158); smooth is computed in screen space after decimation, so a zoom
+that changes the columns changes the curve; the bars kind takes the keys with bars on the engine
+(#69).
 
 ### Threshold lines (ADR-0022, #64 Part B)
 
@@ -1035,7 +1094,7 @@ disabled, and a caller's `caption` and `closeLabel` (#216 Part 2a: the Board lis
 `/t/:tenant/dev/gallery` (development and stub builds only: the route is in the router only when
 `import.meta.env.DEV` or `VITE_API_MODE` is not `http`, so `http` builds contain neither the route
 nor its chunk; CI checks the `http` build's manifest). There is no navigation entry. The page draws
-twenty-four charts: nineteen frames from seeded synthetic data for the current window (`src/dev/synth.ts`,
+thirty-two charts: twenty-seven frames from seeded synthetic data for the current window (`src/dev/synth.ts`,
 `src/dev/gallery.ts`, seed `GALLERY_SEED` = 20261120 plus the entry index; keys from a development
 FNV-1a stand-in for `key_hash`, `src/dev/keyHash.ts`):
 
@@ -1060,6 +1119,14 @@ FNV-1a stand-in for `key_hash`, `src/dev/keyHash.ts`):
 | `line-stacked`    | Requests stacked, 4 series × 240 points (`rps`), the second only over 25–75 % of the window, the third with a NaN run at 40–50 %; opacity gradient 60 (#405)                                                       |
 | `line-percent`    | Share of requests by code, 3 series 100 % stacked, flat fill 70 (#405)                                                                                                                                              |
 | `line-breach`     | CPU (`percentunit`) filled in its threshold states: watch at 80 %, failing at 95 %, `scheme` 40 (#405)                                                                                                             |
+| `line-styles`     | Latency dashed, 2 px, with every point, 2 series × 24 points (#406)                                                                                                                                                |
+| `line-dots`       | Request baseline dotted, 2 px, 2 series × 240 points (#406)                                                                                                                                                         |
+| `line-points`     | GC pauses as points, 3 series × 60 points (#406)                                                                                                                                                                    |
+| `line-bars`       | Requests as stacked bars over time, 2 series × 30 points, opacity 85 (#406)                                                                                                                                         |
+| `line-negative`   | Transmit drawn below zero, stacked, opacity gradient 30 (#406)                                                                                                                                                      |
+| `line-step`       | Queue depth stepped (`stepAfter`) and filled 20, 2 series × 24 points (#407)                                                                                                                                       |
+| `line-smooth`     | Latency smoothed with every point, 2 series × 30 points (ms) (#407)                                                                                                                                                 |
+| `line-missing`    | Consumer lag at 1 min: a 3 min NaN run bridged (`connect` below 5 min), a 12 min one kept, and 12 min without samples broken by `gapAboveMs` 5 min (#407)                                                         |
 
 and five bar charts (#173 Part 2, `src/dev/galleryBars.ts`), each a `barchartModel` in
 `CategoryChart`, horizontal, its canvas `--size-chart` high with the meter line below:

@@ -15,9 +15,9 @@ every version, the actor of every audit event, and the owner of the starred and 
 The tables are described in [the database page](database.md#schema-migration-2), and the board
 tags cache in [migration 4](database.md#schema-migration-4).
 
-## Board spec v22
+## Board spec v24
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 22. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 24. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -39,9 +39,12 @@ place of its `query` ([multiple queries](#multiple-queries-v15)); version 20, th
 (#405), adds a line's options `fillOpacity`, `gradientMode`, `stack` and `stackGroup`
 ([line fill and stacking](#line-fill-and-stacking-v20)); version 22, the draw-style version
 (#406), adds a line's options `drawStyle`, `lineWidth`, `lineStyle`, `dash`, `showPoints`,
-`pointSize`, `transform`, `barWidth` and `barAlignment` ([line draw styles](#line-draw-styles-v22)).
-Versions 16 to 19 and 21 are taken by other work in flight; until it lands they read as the
-identity like every older version, and the style versions stack on them.
+`pointSize`, `transform`, `barWidth` and `barAlignment` ([line draw styles](#line-draw-styles-v22));
+version 24, the interpolation version (#407), adds a line's options `lineInterpolation`, `nulls`,
+`connectBelowMs` and `gapAboveMs` ([line interpolation and missing
+data](#line-interpolation-and-missing-data-v24)). Versions 16 to 19, 21 and 23 are taken by other
+work in flight; until it lands they read as the identity like every older version, and the style
+versions stack on them.
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -407,6 +410,33 @@ default) or `after`, for the bars draw style. Any other kind refuses the keys
 | `barWidth` outside 0.1 to 1 | `…/vis/options/barWidth` | `board.options.barWidth.invalid` |
 | `barAlignment` not `before`, `centre` or `after` | `…/vis/options/barAlignment` | `board.options.barAlignment.invalid` |
 
+#### Line interpolation and missing data (v24)
+
+A `line` panel's `vis.options` may also hold how the line joins its samples and what it draws at a
+missing value
+([T27 §6](../../designs/technical/T27-time-series-style-axes-and-overlays.md#6-data--storage), the
+client's [interpolation and missing data](../client/charts.md#interpolation-and-missing-data)):
+`lineInterpolation`, `linear` (the default), `smooth` (monotone, never past a local extreme),
+`stepBefore` or `stepAfter`; `nulls`, `gap` (the default: a NaN breaks the line), `connect` (a
+NaN run is bridged) or `zero` (a NaN is drawn as 0, the tooltip reads "no value");
+`connectBelowMs`, only with `connect`, a whole number of ms from 1: only a run whose finite
+neighbours are less than this apart is bridged (absent: every run); and `gapAboveMs`, a whole
+number of ms from 1: a join between two samples further apart than this breaks as at a NaN (absent:
+never). Any other kind refuses the keys (`board.json.unknownKey`); a kind change keeps them on a
+line only, and drops a `connectBelowMs` whose `nulls` is not `connect`.
+
+```json
+{ "kind": "line", "options": { "lineInterpolation": "smooth", "nulls": "connect", "connectBelowMs": 120000, "gapAboveMs": 300000 } }
+```
+
+| Condition | Pointer | `message_key` |
+|---|---|---|
+| `connectBelowMs` or `gapAboveMs` not a number, any other key not a string | `…/vis/options/<key>` | `board.json.type` |
+| `lineInterpolation` not `linear`, `smooth`, `stepBefore` or `stepAfter` | `…/vis/options/lineInterpolation` | `board.options.lineInterpolation.invalid` |
+| `nulls` not `gap`, `connect` or `zero` | `…/vis/options/nulls` | `board.options.nulls.invalid` |
+| `connectBelowMs` not a whole number from 1, or without `nulls` `connect` | `…/vis/options/connectBelowMs` | `board.options.connectBelowMs.invalid` |
+| `gapAboveMs` not a whole number from 1 | `…/vis/options/gapAboveMs` | `board.options.gapAboveMs.invalid` |
+
 #### Refresh and zone (v13)
 
 Two optional board keys say what the board opens with (the client's
@@ -666,8 +696,11 @@ zone UTC and a saved time, `v14-stat-instant.json` with instant, range and defau
 `v15-queries.json` with panels of two, three and four queries (an expression, per-query legend
 names, a list not in letter order, a LogQL panel in a section) beside a one-query panel, and
 `v20-style.json` with a stacked line with an opacity gradient, a percent stack in a named group, a
-hue fill and a scheme fill with thresholds, and `v22-draw-style.json` with a dashed line with every
-point, a dotted line, stacked bars after their samples and negated points), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
+hue fill and a scheme fill with thresholds, `v22-draw-style.json` with a dashed line with every
+point, a dotted line, stacked bars after their samples and negated points, and
+`v24-interpolation.json` with a stepped line broken over 5 min, a smooth line with short gaps
+bridged, a `stepBefore` line with missing values as zero and a stacked fill with every gap
+bridged), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
 the client, which does not check existence.
@@ -690,24 +723,26 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 22 is the current
-version; a version 1 to 21 spec is a subset of it and reads unchanged (the identity upcast:
-versions 1 to 22 decode unchanged; a one-query panel keeps its `query`). Every write stores version 22. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 24 is the current
+version; a version 1 to 23 spec is a subset of it and reads unchanged (the identity upcast:
+versions 1 to 24 decode unchanged; a one-query panel keeps its `query`). Every write stores version 24. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v20 row | Reads a v22 row | Writes |
+| Server | Reads a v1 to v22 row | Reads a v24 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 22 |
-| the previous release (v15 or v20), during a rolling upgrade | yes (its own versions) | 503 `unavailable` (too new); nothing is written | 15 or 20 |
+| this release | unchanged | parsed | `schema_version` 24 |
+| the previous release (v15, v20 or v22), during a rolling upgrade | yes (its own versions) | 503 `unavailable` (too new); nothing is written | 15, 20 or 22 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v22 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with a line's `drawStyle` (or any other v22 key) sent to the previous release (`POST`, or `PUT`
-over a board it can read) is 400, the first field `board.json.unknownKey` at
-`/panels/<i>/vis/options/drawStyle`: it knows no such key, so nothing is written. The web client
-shows that refusal as "This server does not support these style options yet". The v20 → v15
+v24 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with a line's `lineInterpolation` (or any other v24 key) sent to the previous release (`POST`, or
+`PUT` over a board it can read) is 400, the first field `board.json.unknownKey` at
+`/panels/<i>/vis/options/lineInterpolation`: it knows no such key, so nothing is written. The web
+client shows that refusal as "This server does not support these style options yet". The v22 →
+v20 upgrade behaved the same way for a line's `drawStyle` (or any other v22 key), at
+`/panels/<i>/vis/options/drawStyle`, with the same text. The v20 → v15
 upgrade behaved the same way for a line's `fillOpacity` (or `gradientMode`, `stack`,
 `stackGroup`), at `/panels/<i>/vis/options/fillOpacity`, with the same text. The v15 → v14
 upgrade behaved the same way for a panel's `queries`, with `board.json.unknownKey` at
