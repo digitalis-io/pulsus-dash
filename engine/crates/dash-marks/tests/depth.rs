@@ -161,3 +161,64 @@ fn depth_decides_what_is_in_front() {
         );
     }
 }
+
+/// The ink runs down the centre column (top to bottom): each run's rows and brightest channel.
+fn column_runs(img: &[u8]) -> Vec<(usize, u8)> {
+    let (w, h) = (CSS.0 as usize, CSS.1 as usize);
+    let x = w / 2;
+    let mut out = Vec::new();
+    let mut run: Option<(usize, u8)> = None;
+    for y in 0..h {
+        let i = (y * w + x) * 4;
+        let m = img[i].max(img[i + 1]).max(img[i + 2]);
+        if m > 24 {
+            let r = run.get_or_insert((0, 0));
+            r.0 += 1;
+            r.1 = r.1.max(m);
+        } else if let Some(r) = run.take() {
+            out.push(r);
+        }
+    }
+    out.extend(run);
+    out
+}
+
+#[test]
+fn the_front_lane_is_bright_and_the_others_thin_and_dim() {
+    // The oblique waterfall (owner direction, #69 Part 1): lanes well apart, lane 1 in front.
+    let spacing = 0.3f32;
+    let cam = Camera::Orbit3D(OrbitCamera::oblique_pose(
+        plot_cam(),
+        1.5,
+        f64::from(spacing) * 3.0,
+    ));
+    for tier in [Tier::T1, Tier::T2] {
+        let mut l = list(Some(cam), DepthMode::Test, true);
+        l.view.lane_spacing = spacing;
+        for i in &mut l.items {
+            if let MarkItem::Line {
+                width_css, depth, ..
+            } = i
+            {
+                *width_css = 6.0;
+                depth.front_lane = 1;
+            }
+        }
+        let runs = column_runs(&draw(tier, &l));
+        assert_eq!(
+            runs.len(),
+            4,
+            "{tier:?}: four lanes down the column: {runs:?}"
+        );
+        // Lane 3 is highest on screen (up and to the right), lane 0 lowest: lane 1 is runs[2].
+        let front = runs[2];
+        assert!(
+            front.1 >= 240,
+            "{tier:?}: the front lane at full brightness: {runs:?}"
+        );
+        for (k, r) in runs.iter().enumerate().filter(|(k, _)| *k != 2) {
+            assert!(r.1 < 200, "{tier:?}: lane run {k} lower-contrast: {runs:?}");
+            assert!(r.0 < front.0, "{tier:?}: lane run {k} thinner: {runs:?}");
+        }
+    }
+}

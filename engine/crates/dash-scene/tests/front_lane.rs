@@ -1,6 +1,6 @@
 //! The front lane of the line's 3D waterfall (owner direction, #69 Part 1; T27 §4.3, VIZ-085): the
-//! selected series, or the first, is drawn bright and emphasised (the selection's matched style);
-//! the other lanes are the lower-contrast unmatched ones. 2D without a selection keeps no emphasis.
+//! selected series', or the first's, lane is drawn bright at full width; the other lanes are thin
+//! and lower-contrast (the Line item's `LineDepth::front_lane`). 2D has no front lane.
 mod common;
 
 use std::sync::Arc;
@@ -65,30 +65,39 @@ fn viewport(three_d: bool, keys: &[&str]) -> Viewport {
     }
 }
 
-fn emphasis(v: &Viewport) -> Option<Vec<bool>> {
-    build_frame(v).list.items.iter().find_map(|i| match i {
-        MarkItem::Line { emphasis, .. } => Some(emphasis.as_ref().map(|e| e.matched.clone())),
-        _ => None,
-    })?
+/// (front lane, the item's lanes) of the first Line item.
+fn front(v: &Viewport) -> (u32, Vec<u16>) {
+    build_frame(v)
+        .list
+        .items
+        .iter()
+        .find_map(|i| match i {
+            MarkItem::Line { lanes, depth, .. } => {
+                Some((depth.front_lane, lanes.clone().unwrap_or_default()))
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no line"))
 }
 
 #[test]
 fn the_first_series_is_the_front_lane_by_default() {
-    assert_eq!(
-        emphasis(&viewport(true, &[])),
-        Some(vec![true, false, false, false])
-    );
+    let (f, lanes) = front(&viewport(true, &[]));
+    assert_eq!(Some(f), lanes.first().map(|l| u32::from(*l)));
 }
 
 #[test]
 fn the_selected_series_is_the_front_lane() {
-    assert_eq!(
-        emphasis(&viewport(true, &["69000000000000d2"])),
-        Some(vec![false, false, true, false])
-    );
+    let (f, lanes) = front(&viewport(true, &["69000000000000d2"]));
+    assert_eq!(Some(f), lanes.get(2).map(|l| u32::from(*l)));
+    // The 3D form keeps every series' own lane (no selection passes in 3D).
+    let mut d = lanes.clone();
+    d.sort_unstable();
+    d.dedup();
+    assert_eq!(d.len(), 4);
 }
 
 #[test]
-fn two_d_without_a_selection_has_no_emphasis() {
-    assert_eq!(emphasis(&viewport(false, &[])), None);
+fn two_d_has_no_front_lane() {
+    assert_eq!(front(&viewport(false, &[])).0, u32::MAX);
 }

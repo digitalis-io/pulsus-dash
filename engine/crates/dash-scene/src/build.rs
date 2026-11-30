@@ -363,9 +363,23 @@ pub fn build_frame(v: &Viewport) -> Built {
     };
     let mut heads = Vec::new();
     if three_d {
+        // The waterfall's front lane (owner direction, #69 Part 1; VIZ-085): the selected
+        // series' lane, else the first's.
+        let n_left = left_chunk.series.len().min(cap.min(MAX_LANES as usize));
+        let front_series = matched(&left_chunk, n_left, &v.selection)
+            .and_then(|m| m.iter().position(|x| *x))
+            .unwrap_or(0);
+        let front_lane = if single || n_left < 2 {
+            u32::MAX
+        } else {
+            plan.lanes
+                .get(front_series)
+                .map_or(u32::MAX, |l| u32::from(*l))
+        };
         forms::push_lines_3d(
             &mut list,
             &forms::Lines3d {
+                front_lane,
                 spec,
                 left: &left_chunk,
                 right: right_chunk.as_ref(),

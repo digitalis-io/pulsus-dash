@@ -83,6 +83,9 @@ pub struct LineDepth {
     /// The item shows as the view leaves the front pose (the comparison layers: none at the front
     /// pose, where the 3D form is the 2D picture, T27-011).
     pub angular: bool,
+    /// The waterfall's front lane (owner direction, #69 Part 1; VIZ-085): drawn bright at full
+    /// width; the other lanes thin and lower-contrast. u32::MAX: none (2D, a single series).
+    pub front_lane: u32,
 }
 
 impl Default for LineDepth {
@@ -92,6 +95,7 @@ impl Default for LineDepth {
             ribbon: false,
             alpha: 1.0,
             angular: false,
+            front_lane: u32::MAX,
         }
     }
 }
