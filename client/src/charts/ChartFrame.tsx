@@ -763,7 +763,16 @@ function ChartFrameBody({
         latest.current.onSummary?.(s);
       }),
       frame.on('hover', (h) => {
-        setHoverState({ hover: h, selected: 0 });
+        // In 3D the hovered lane's row is the selected one (owner decision 2026-11-30).
+        const lane = h !== null && 'lane' in h ? h.lane : undefined;
+        const at =
+          lane === undefined || h === null || !('rows' in h)
+            ? 0
+            : Math.max(
+                0,
+                sortedRows(h.rows).findIndex((r) => r.key === lane),
+              );
+        setHoverState({ hover: h, selected: at });
         // The legend gets the rows by their display names (#204), as the card shows them.
         latest.current.onHover?.(namedHover(h, latest.current.names));
       }),
@@ -1204,11 +1213,20 @@ function ChartFrameBody({
             : { lines: markLines(markRow) })}
         />
       )}
-      {!noCrosshair && hover !== null && hover.tMs !== null && summary !== null && (
-        <div ref={pillRef} className={cx(styles['timePill'])} data-hover-time="" aria-hidden="true">
-          {formatTime(hover.tMs, tz)}
-        </div>
-      )}
+      {!noCrosshair &&
+        view3d.p <= 0 &&
+        hover !== null &&
+        hover.tMs !== null &&
+        summary !== null && (
+          <div
+            ref={pillRef}
+            className={cx(styles['timePill'])}
+            data-hover-time=""
+            aria-hidden="true"
+          >
+            {formatTime(hover.tMs, tz)}
+          </div>
+        )}
       {!noCrosshair && (
         <ChartTooltip
           ref={tooltipRef}
