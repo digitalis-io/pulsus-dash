@@ -3,8 +3,9 @@
  * from another font than the one the manifest verified keeps the engine off (Canvas 2D) and warns
  * once, naming the font; equal hashes pass; a hashed asset name matches its stem.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { verifyAtlas, type ManifestFile } from './atlas';
+import { startRender } from './boot';
 
 const MONO = 'jetbrains-mono-latin-wght-normal.woff2';
 const UI = 'inter-latin-wght-normal.woff2';
@@ -54,5 +55,76 @@ describe('unit:atlas-font-hash (boot)', () => {
 
   it('without a manifest (a dev server) there is nothing to compare', () => {
     expect(verifyAtlas(null, [{ file: UI, sha384: 'x' }], () => undefined)).toEqual({ ok: true });
+  });
+});
+
+/** A render worker the test drives: what it was sent, and its messages to main. */
+class TimedWorker {
+  readonly sent: unknown[] = [];
+  private readonly listeners: ((e: unknown) => void)[] = [];
+  postMessage(msg: unknown): void {
+    this.sent.push(msg);
+  }
+  terminate(): void {
+    // Nothing to end.
+  }
+  addEventListener(type: 'message' | 'error', cb: (e: unknown) => void): void {
+    if (type === 'message') this.listeners.push(cb);
+  }
+  message(data: unknown): void {
+    for (const cb of this.listeners) cb({ data });
+  }
+}
+
+function render(w: TimedWorker): { status: () => 'pending' | 'null' | number } {
+  let settled: 'pending' | 'null' | number = 'pending';
+  const h = startRender({
+    module: {},
+    forceT2: false,
+    mode: 'st',
+    fault: undefined,
+    spawnRender: () => w,
+    spawnPool: () => new TimedWorker(),
+    timeoutMs: 10_000,
+    onEvents: () => undefined,
+    onError: () => undefined,
+  });
+  void h.status.then((s) => {
+    settled = s === null ? 'null' : s.status;
+  });
+  return { status: () => settled };
+}
+
+describe('unit:boot-timeout-after-load (slow networks)', () => {
+  it('the worker script’s download does not count: the timeout starts at its `loaded`', async () => {
+    vi.useFakeTimers();
+    try {
+      const w = new TimedWorker();
+      const r = render(w);
+      // The worker's script (and, on a dev server, its module graph) arrives 30 s later.
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(r.status()).toBe('pending');
+      w.message({ t: 'loaded' });
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(r.status()).toBe('pending');
+      w.message({ t: 'status', status: 2, adapter: 'x', cb: 0 });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(r.status()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('no status within the timeout of `loaded` is still a timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      const w = new TimedWorker();
+      const r = render(w);
+      w.message({ t: 'loaded' });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(r.status()).toBe('null');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

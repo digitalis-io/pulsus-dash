@@ -1522,6 +1522,8 @@ export const messages = {
     'Reduced performance: this browser lacks a feature the fast chart engine needs.',
   'engine.st.forced':
     'Reduced performance: the single-thread chart engine was requested for this page.',
+  'engine.st.fallback':
+    'Reduced performance: the fast chart engine did not start, so the single-thread one runs.',
 } as const;
 
 export type MessageId = keyof typeof messages;

@@ -103,12 +103,8 @@ async fn webgpu() -> Result<Gpu, InitError> {
         .request_adapter(&wgpu::RequestAdapterOptions::default())
         .await
         .map_err(|_| InitError::NoAdapter)?;
-    let al = adapter.limits();
-    let limits = wgpu::Limits {
-        max_buffer_size: al.max_buffer_size,
-        max_storage_buffer_binding_size: al.max_storage_buffer_binding_size,
-        ..wgpu::Limits::default()
-    };
+    // Clamped to the adapter: a limit above it fails `requestDevice` (an adapter below a default).
+    let limits = dash_gpu::requested_limits(Tier::T1, &adapter.limits());
     let (device, queue) = device(&adapter, limits).await?;
     let lost = watch(&device);
     let ctx = GpuContext::from_device(device, queue, Tier::T1, adapter.get_info());
@@ -136,7 +132,7 @@ async fn webgl2() -> Result<Gpu, InitError> {
         })
         .await
         .map_err(|_| InitError::NoAdapter)?;
-    let limits = wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits());
+    let limits = dash_gpu::requested_limits(Tier::T2, &adapter.limits());
     let (device, queue) = device(&adapter, limits).await?;
     let caps = surface.get_capabilities(&adapter);
     let format = format(&caps).ok_or_else(|| InitError::Surface("no unorm format".into()))?;
