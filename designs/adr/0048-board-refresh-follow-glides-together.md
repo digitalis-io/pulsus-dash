@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Proposed |
-| **Amends** | [T02](../technical/T02-vis-engine.md) T02-007 v1 note (the refresh follow): the hold becomes 3 s, and on a board the glide waits for the board's answers. The follow's motion, its interaction rule and reduced motion are unchanged |
+| **Amends** | [T02](../technical/T02-vis-engine.md) T02-007 v1 note (the refresh follow): the hold becomes 3 s, on a board the glide waits for the board's answers, and a follow shows no stale hatch. The follow's motion, its interaction rule and reduced motion are unchanged; #304's hatch is unchanged outside a follow |
 | **Source** | The refresh follow did not animate on a board of real panels: each refresh showed single-frame jumps scattered over 1–2 s |
 | **See** | [docs/client/range-morph.md](../../docs/client/range-morph.md) (the refresh follow); [ADR-0038](0038-page-range-store-and-scope-lease.md) (the range store) |
 
@@ -46,7 +46,14 @@ there.
    without them, and the gate's deadline ends before it.
 4. **An equal spec keeps its identity.** `ChartFrame` sends the spec to the frame only when it
    changed by value, so a refresh is not a layout input and the hover and a held follow stay.
-5. Explore and other surfaces without a gate are unchanged: a chart glides on its own answer.
+5. **No stale hatch during a follow** (coordinator decision, 2026-11-30). While a follow holds the
+   drawn answer, `ChartFrame` draws the stale spans of the data on screen, not the range store's
+   spans for the loading window (on a short window its head bucket covers the whole plot, so the
+   whole plot flashed hatched on every refresh). When the answer is given to the frame the store's
+   spans show again: none after a fresh answer, the stale spans after a refresh that failed.
+   Outside a follow (a new range, a zoom, a refresh under reduced motion) stale data is hatched at
+   once, as #304 (PRF-026's hatching) has it.
+6. Explore and other surfaces without a gate glide on their own answer; rule 5 applies everywhere.
 
 ## Consequences
 

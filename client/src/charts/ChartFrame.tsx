@@ -72,7 +72,7 @@ import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
 import { Tooltip } from '../kit/Tooltip';
 import { FollowGateContext, type FollowGateKey } from '../state/followGate';
-import { windowMotion, type ResolvedWindow } from '../state/followWindow';
+import { useFollowing, windowMotion, type ResolvedWindow } from '../state/followWindow';
 import { useTimeZone } from '../state/timeZone';
 import { useTimeContext } from '../state/useTimeContext';
 import { size, space } from '../styles/tokens';
@@ -368,6 +368,7 @@ export function ChartFrame({
   const [gateKey] = useState<FollowGateKey>(() => ({}));
   const { window: win, search, refreshEpoch, dispatch } = useTimeContext();
   const { from, to } = search;
+  const following = useFollowing();
   const tz = useTimeZone();
   const theme = useResolvedTheme();
   const issue = useMemo(() => validateFrameData(spec, data), [spec, data]);
@@ -387,6 +388,20 @@ export function ChartFrame({
   // The shown series names by key (#204); null without a template.
   const names = useMemo(() => seriesNames(frameData, legendFormat), [frameData, legendFormat]);
   const { fromMs, toMs } = win;
+  // The window, refresh epoch and stale spans of the data the frame was last given. A refresh's
+  // follow holds the answer on screen until its own is in (ADR-0048): meanwhile the spans shown are
+  // those of that data, so a refresh never flashes the stale hatch. A load that ends with no fresh
+  // data (a failed refresh) gives the frame its data again, and the hatch then shows.
+  const [held, setHeld] = useState<{
+    fromMs: number;
+    toMs: number;
+    epoch: number;
+    stale: readonly TimeWindow[];
+  }>(() => ({ fromMs, toMs, epoch: refreshEpoch, stale }));
+  const followPending =
+    !reducedMotion() &&
+    ((following && (held.fromMs !== fromMs || held.toMs !== toMs)) || held.epoch !== refreshEpoch);
+  const shownStale = followPending ? held.stale : stale;
   const isStat = spec.kind === 'stat';
   // A bar chart has no crosshair: its bars report `mark` and `pick` (ADR-0028).
   const isBar = spec.kind === 'barchart';
@@ -440,6 +455,8 @@ export function ChartFrame({
     engineSpec,
     pinKey,
     frameData,
+    stale,
+    refreshEpoch,
     names,
     from,
     to,
@@ -462,6 +479,8 @@ export function ChartFrame({
       engineSpec,
       pinKey,
       frameData,
+      stale,
+      refreshEpoch,
       names,
       from,
       to,
@@ -703,6 +722,7 @@ export function ChartFrame({
     followRef.current = false;
     shownRef.current = l.frameData;
     frame.setData(l.frameData);
+    setHeld({ fromMs: l.fromMs, toMs: l.toMs, epoch: l.refreshEpoch, stale: l.stale });
   }, []);
   useEffect(() => {
     // A window changed in the same commit goes first: a refresh's follow glides with its data.
@@ -974,7 +994,7 @@ export function ChartFrame({
         </div>
       )}
       {spec.kind === 'line' &&
-        staleBoxes(summary, stale).map((b) => (
+        staleBoxes(summary, shownStale).map((b) => (
           <StaleSpan key={`${String(b.x)}:${String(b.width)}`} box={b} />
         ))}
       {!isStat &&

@@ -295,6 +295,8 @@ end. No loading shimmer is shown for a refresh over a shown answer. Under reduce
 instant cut. On a board the charts glide together (ADR-0048): a chart whose answer is in waits
 while another chart of the board still loads its own (at most 2.5 s from the refresh), so every
 glide starts in one animation frame and none runs while the main thread renders a later answer.
+A follow shows no stale hatch (#304) while it holds the drawn answer; stale data is hatched outside
+a follow (a new range, reduced motion) and after a refresh that ends with no fresh data.
 
 *v1 (the refresh follow for stats, fixed ranges and areas, 2026-11-29):* a stat tile follows too:
 its sparkline glides with the window as a line does, its number counts (or tweens) from the value
@@ -924,4 +926,4 @@ basemap (bundled GeoJSON outlines via M7) before full vector tiles.
 | 1.23-rc | 2026-11-28 | The range morph (after #304): T02-007 v1 note (the 450 ms range camera transition on `easing-smooth`, the 350 ms reveal sweep, then the crossfade; reduced motion cuts) |
 | 1.24-rc | 2026-11-29 | The refresh follow: T02-007 v1 note (a refresh holds until its data is in, then a 350 ms `easing-out` camera glide with the value range eased, no sweep and no shimmer; held while the user interacts; reduced motion cuts) |
 | 1.25-rc | 2026-11-29 | The refresh follow, after 1.24-rc: T02-007 v1 note (a stat counts in tabular figures and glides its sparkline, its threshold colour crossfades; a fixed range's refresh eases the value range and crossfades the changed points; the line area runs to the plot's edges) |
-| 1.26-rc | 2026-11-29 | The refresh follow on a board (ADR-0048): T02-007 v1 note (the hold is 3 s; a board's charts glide together after its slowest answer, at most 2.5 s) |
+| 1.26-rc | 2026-11-29 | The refresh follow on a board (ADR-0048): T02-007 v1 note (the hold is 3 s; a board's charts glide together after its slowest answer, at most 2.5 s; no stale hatch during a follow) |
