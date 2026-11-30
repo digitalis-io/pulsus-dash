@@ -3,8 +3,8 @@
  * legend names its series (the panel's legend format, or a query's own legend name, #204). Without
  * one, by the shortest set of label values that tells the lanes apart: labels equal on every lane
  * are dropped, the fewest labels that keep the names unique are kept (the most varied first), and
- * each kept label's values lose their port and the prefix and suffix every lane shares, joined
- * with " · ". A lone lane, or lanes no labels tell apart, keep their full label sets.
+ * each kept label's values lose their port, a host name's domain and the prefix and suffix every
+ * lane shares, joined with " · " (each step only while the lanes stay apart). A lone lane, or lanes no labels tell apart, keep their full label sets.
  */
 import { seriesName, type FrameData, type Labels } from '../data/frames';
 import type { SeriesNames } from './legendFormat';
@@ -13,6 +13,13 @@ import type { SeriesNames } from './legendFormat';
 const SPLIT = /([-._/:])/;
 const NUMERIC = /^\d+$/;
 const PORT = /:\d+$/;
+/** A host name: a letter first, a dot, then a letter (an address has only digits). */
+const HOST = /^[A-Za-z][^.]*\.[A-Za-z]/;
+/** An IPv4 address: kept whole. */
+const ADDRESS = /^\d+(\.\d+){3}$/;
+
+/** A host name's first part (`web-a.cell-7.zone` → `web-a`); other values unchanged. */
+const shortHost = (v: string): string => (HOST.test(v) ? (v.split('.')[0] ?? v) : v);
 
 const unique = (xs: readonly string[]): boolean => new Set(xs).size === xs.length;
 
@@ -21,6 +28,7 @@ const unique = (xs: readonly string[]): boolean => new Set(xs).size === xs.lengt
  * a shared token stays as context when only numbers would follow it (`pulsusdb-01`, not `01`).
  */
 export function stripCommon(values: readonly string[]): string[] {
+  if (values.some((v) => ADDRESS.test(v))) return [...values];
   const parts = values.map((v) => v.split(SPLIT));
   const minLen = Math.min(...parts.map((p) => p.length));
   const same = (at: (p: readonly string[]) => string | undefined): boolean => {
@@ -77,8 +85,10 @@ export function shortNames(sets: readonly Labels[]): string[] {
   }
   const raw = joined(chosen);
   if (!unique(raw) || raw.some((n) => n === '')) return full;
-  // The shortest unique form: ports and shared ends stripped, then shared ends only, then raw.
+  // The shortest unique form: host names shortened, ports and shared ends stripped; then the
+  // same with whole host names; then shared ends only; then raw.
   const forms = [
+    (v: readonly string[]) => stripCommon(v.map((x) => shortHost(x.replace(PORT, '')))),
     (v: readonly string[]) => stripCommon(v.map((x) => x.replace(PORT, ''))),
     (v: readonly string[]) => stripCommon(v),
   ];

@@ -187,8 +187,8 @@ fade in with the scene (none at the morph's 2D end or a front pose).
 - **Names** (`vis/laneNames.ts`): the 2D legend's display name — the panel's legend format, or a
   query's own legend name (#204). Without one, the shortest set of label values that tells the
   lanes apart: labels equal on every lane are dropped, the fewest labels that keep the names unique
-  are kept (the most varied first), and their values lose the port and the prefix and suffix every
-  lane shares (a shared token stays when only a number would follow it), joined with " · ":
+  are kept (the most varied first), and their values lose the port, a host name's domain and the
+  prefix and suffix every lane shares (each step only while the lanes stay apart) (a shared token stays when only a number would follow it), joined with " · ":
   `{instance="dev-pulsusdb-01", series="select"}` reads `pulsusdb-01 · select`. A lone lane, or
   lanes no labels tell apart, keep their label sets. The workspace's frame sends them in the line
   spec's `laneNames` (series key → name); a series without one is named by its label set. The

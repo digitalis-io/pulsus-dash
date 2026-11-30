@@ -56,6 +56,20 @@ describe('unit:lane-names-3d', () => {
     expect(shortNames(sets)).toEqual(['web-a', 'web-b', 'cache-a', 'queue-a']);
   });
 
+  it('shortens host names to their first part when the lanes stay apart', () => {
+    // Not every lane shares the domain, so the common suffix alone would keep it.
+    const sets = ['dev-web-a.cell-7.zone:9100', 'dev-web-b.cell-7.zone:9100', 'ops-db-c:9100'].map(
+      (instance) => ({ instance }),
+    );
+    expect(shortNames(sets)).toEqual(['dev-web-a', 'dev-web-b', 'ops-db-c']);
+    // An address keeps its dots; names that would merge keep their domains.
+    expect(shortNames([{ i: '10.0.0.1:9100' }, { i: '10.0.0.2:9100' }])).toEqual([
+      '10.0.0.1',
+      '10.0.0.2',
+    ]);
+    expect(shortNames([{ i: 'a.one' }, { i: 'a.two' }])).toEqual(['one', 'two']);
+  });
+
   it('keeps only the labels needed to tell the lanes apart', () => {
     // `pod` alone is unique; `node` repeats it.
     const sets = ['a', 'b', 'c'].map((p) => ({ pod: `api-${p}`, node: `n-${p}`, ns: 'prod' }));
