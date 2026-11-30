@@ -165,7 +165,7 @@ over the data held.
 camera. Its commit (the window the gesture ends on) becomes the new range, so it arms a reveal of
 the data that loads for it but has no tween of its own (the view is already there).
 
-**Reduced motion.** Under `prefers-reduced-motion: reduce`, `ChartFrame` passes `cut`: the camera
+**Reduced motion.** Under [reduced motion](visual-design.md#reduced-motion-and-the-motion-preference) (the Motion preference over `prefers-reduced-motion`), `ChartFrame` passes `cut`: the camera
 jumps to the new range and the data is replaced at once, as before the morph.
 
 **Now.** A zoom or pan commit never ends past now: the context reducer clamps the end to now and
