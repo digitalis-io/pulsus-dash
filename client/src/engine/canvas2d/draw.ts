@@ -45,7 +45,7 @@ import { drawPie } from './pie';
 import { drawStat } from './stat';
 import { drawEdgeSegments } from './edgeSegments';
 import { drawAreas } from './area';
-import { bandPolygons, drawFills } from './fill';
+import { bandPolygons, drawFills, schemeBands, strokeBanded } from './fill';
 import { axisUnitOf, stackedOf, styleOf, type StackedFrame } from '../../vis/style';
 import { fillBar } from './barFill';
 import { bucketScale, type BucketScale } from './bucketScale';
@@ -70,7 +70,12 @@ import type { PatternTiles } from './patternTiles';
 import { drawStateOverlay, drawStateTimeline, type StatePick } from './stateTimeline';
 import { drawFocusRing, drawSelectionBand, matchedKeys } from './selection';
 import type { StatShown } from './statMotion';
-import { drawThresholds, thresholdsOf, withThresholds } from './thresholdMark';
+import {
+  drawThresholds,
+  thresholdDirectionOf,
+  thresholdsOf,
+  withThresholds,
+} from './thresholdMark';
 import { timeTicks } from './timeTicks';
 import { tickY, valueTicks } from './valueTicks';
 
@@ -761,10 +766,16 @@ function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
     }));
     drawFills(i.ctx, style.fill, fills, plot, axis.domain, {
       lines: thresholdsOf(i.spec),
-      direction: i.spec.kind === 'line' ? (i.spec.thresholdDirection ?? 'above') : 'above',
+      direction: thresholdDirectionOf(i.spec),
       state: i.colours.state,
     });
   }
+  // T27-003: a `scheme` fill with thresholds strokes each band of the line in its step's state
+  // colour too, cut at the same threshold rows as the fill.
+  const bands =
+    style.fill !== 'auto' && style.fill?.gradient === 'scheme'
+      ? schemeBands(thresholdsOf(i.spec), thresholdDirectionOf(i.spec), plot, axis.domain)
+      : null;
   const sc = i.scratch;
   if (matched !== null && sc !== null && sc !== undefined) {
     // ADR-0032: the others dimmed together, one layer composited once at `dimmed`.
@@ -772,17 +783,21 @@ function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
       for (const s of shown) {
         if (matched.has(s.key)) continue;
         const cols = lineColumns(s.timestamps, s.values, i.window, plot);
-        drawLineSeries(ctx, cols, plot, y, colourOf(s), size['chart-line']);
-        drawEdgeSegments(ctx, s, i.window, plot, y, colourOf(s), size['chart-line']);
+        strokeBanded(ctx, bands, plot, colourOf(s), i.colours.state, (c) => {
+          drawLineSeries(ctx, cols, plot, y, c, size['chart-line']);
+          drawEdgeSegments(ctx, s, i.window, plot, y, c, size['chart-line']);
+        });
       }
     });
   }
   clipped(i, plot, () => {
-    const draw = (s: SeriesFrame, colour: string, width: number): void => {
+    const draw = (s: SeriesFrame, colour: string, width: number, banded = true): void => {
       const cols = lineColumns(s.timestamps, s.values, i.window, plot);
-      drawLineSeries(i.ctx, cols, plot, y, colour, width);
-      // On to the samples past the edges (clipped): a point gliding in enters along its segment.
-      drawEdgeSegments(i.ctx, s, i.window, plot, y, colour, width);
+      strokeBanded(i.ctx, banded ? bands : null, plot, colour, i.colours.state, (c) => {
+        drawLineSeries(i.ctx, cols, plot, y, c, width);
+        // On to the samples past the edges (clipped): a point gliding in enters along its segment.
+        drawEdgeSegments(i.ctx, s, i.window, plot, y, c, width);
+      });
     };
     if (matched === null) {
       for (const s of shown) draw(s, colourOf(s), size['chart-line']);
@@ -797,7 +812,7 @@ function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
     // T25-006, ADR-0025 decision 4: then each selected series over a focus underlay 4 px wider.
     for (const s of shown) {
       if (!matched.has(s.key)) continue;
-      draw(s, i.colours.focus, size['chart-line'] + 4);
+      draw(s, i.colours.focus, size['chart-line'] + 4, false);
       draw(s, colourOf(s), size['chart-line']);
     }
   });

@@ -139,7 +139,7 @@ describe('Canvas 2D scheme strokes (T27-003)', () => {
     const h = show(spec('scheme'), ramp());
     const s = last(h);
     const axis = s.valueAxis;
-    if (axis === null || axis === undefined) throw new Error('no value axis');
+    if (axis === null) throw new Error('no value axis');
     const row = (v: number): number => tickY(v, axis.min, axis.max, s.plot.y, s.plot.height);
     const ops = h.layer().ops;
     const state = themeColours('dark').state;

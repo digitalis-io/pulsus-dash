@@ -289,18 +289,25 @@ export function stepState(
   return best;
 }
 
+/** A `scheme` band: the plot rows [y0, y1] (CSS px, top to bottom) and its step's state. */
+export interface SchemeBand {
+  readonly y0: number;
+  readonly y1: number;
+  /** Null: no step crossed, the series colour. */
+  readonly state: ThresholdState | null;
+}
+
 /**
- * The `scheme` pieces of `polys` (T27-003): each cut at the rows of the finite thresholds inside
- * the plot, top to bottom, and tagged with the state of the step its middle row lies in (null: no
- * step crossed, the series colour).
+ * The `scheme` bands of the plot (T27-003): cut at the rows of the finite thresholds inside the
+ * plot, top to bottom, each tagged with the state of the step its middle row lies in. The fill's
+ * pieces and the line's strokes share them, so both change colour at the same row.
  */
-export function schemePieces(
-  polys: readonly Poly[],
+export function schemeBands(
   lines: readonly ThresholdLine[],
   direction: 'above' | 'below',
   plot: PlotRect,
   domain: { readonly min: number; readonly max: number },
-): { readonly poly: Pt[]; readonly state: ThresholdState | null }[] {
+): SchemeBand[] {
   const bottom = plot.y + plot.height;
   const rows = lines
     .map((l) => l.value)
@@ -310,18 +317,63 @@ export function schemePieces(
   const cuts = [plot.y, ...[...new Set(rows)].sort((a, b) => a - b), bottom];
   const valueAt = (yr: number): number =>
     domain.min + ((bottom - yr) / plot.height) * (domain.max - domain.min);
-  const out: { poly: Pt[]; state: ThresholdState | null }[] = [];
+  const out: SchemeBand[] = [];
   for (let k = 0; k + 1 < cuts.length; k++) {
     const y0 = cuts[k] ?? plot.y;
     const y1 = cuts[k + 1] ?? bottom;
-    const state = stepState(lines, direction, valueAt((y0 + y1) / 2));
+    out.push({ y0, y1, state: stepState(lines, direction, valueAt((y0 + y1) / 2)) });
+  }
+  return out;
+}
+
+/**
+ * The `scheme` pieces of `polys` (T27-003): each cut at the rows of the finite thresholds inside
+ * the plot (`schemeBands`), top to bottom, and tagged with its band's state (null: no step
+ * crossed, the series colour).
+ */
+export function schemePieces(
+  polys: readonly Poly[],
+  lines: readonly ThresholdLine[],
+  direction: 'above' | 'below',
+  plot: PlotRect,
+  domain: { readonly min: number; readonly max: number },
+): { readonly poly: Pt[]; readonly state: ThresholdState | null }[] {
+  const out: { poly: Pt[]; state: ThresholdState | null }[] = [];
+  for (const b of schemeBands(lines, direction, plot, domain)) {
     for (const p of polys) {
-      let c: Pt[] = clipPlane(p, 1, y0, true);
-      c = clipPlane(c, 1, y1, false);
-      if (c.length >= 3 && area2(c) > MIN_AREA2) out.push({ poly: c, state });
+      let c: Pt[] = clipPlane(p, 1, b.y0, true);
+      c = clipPlane(c, 1, b.y1, false);
+      if (c.length >= 3 && area2(c) > MIN_AREA2) out.push({ poly: c, state: b.state });
     }
   }
   return out;
+}
+
+/**
+ * Strokes a series once per `scheme` band (T27-003), clipped to the band's rows and in its state
+ * colour (the series colour where no step is crossed), so a breach changes colour exactly at its
+ * threshold row. Without bands, one stroke in the series colour.
+ */
+export function strokeBanded(
+  ctx: Ctx2D,
+  bands: readonly SchemeBand[] | null,
+  plot: PlotRect,
+  colour: string,
+  state: Readonly<Record<ThresholdState, string>>,
+  stroke: (colour: string) => void,
+): void {
+  if (bands === null || bands.length < 2) {
+    stroke(colour);
+    return;
+  }
+  for (const b of bands) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(plot.x - plot.width, b.y0, 3 * plot.width, b.y1 - b.y0);
+    ctx.clip();
+    stroke(b.state === null ? colour : state[b.state]);
+    ctx.restore();
+  }
 }
 
 /** One series' styled fill for `drawFills`: its polygons and how to paint them. */
