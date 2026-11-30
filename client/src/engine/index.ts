@@ -3,8 +3,10 @@
  * when the page can run it and no `canvas2d` flag forces Canvas 2D (`select.ts`), a routing engine
  * loads the engine on the first chart frame and keeps Canvas 2D for the kinds it does not draw and
  * for every fallback (`route.ts`, D-ROUTE); otherwise Canvas 2D. A failed boot marks the session
- * (`markOnFailure`, plan #256 §4.2), so later pages start on Canvas 2D. #68 changes only this file
- * of the seam. A fault build opened with `?probe=1` also installs the engine probe
+ * (`markOnFailure`, plan #256 §4.2) with a count: a later page retries the engine in the
+ * background, on Canvas 2D until it boots, and only three failures in a row keep the session on
+ * Canvas 2D (`failFlag.ts` `bootPolicy`; the banner's Retry GPU clears them). #68 changes only
+ * this file of the seam. A fault build opened with `?probe=1` also installs the engine probe
  * (`dev/engineProbe.ts`).
  *
  * Plan #68 C2d2 (§3.3, §4.4): the engine runs in MT or, where the page cannot run the shared-memory
@@ -20,7 +22,14 @@ import { setRangeDecoder, streamDecoder, type DecodeSession } from '../api/range
 import type { ChartEngine } from './api';
 import { Canvas2DEngine } from './canvas2d/Canvas2DEngine';
 import { attemptsFor, bootChain } from './bootChain';
-import { markOnFailure, markSessionFailed, sessionFailed, sessionFailedReason } from './failFlag';
+import {
+  asRetry,
+  bootPolicy,
+  countsAsFailure,
+  markOnFailure,
+  markSessionFailed,
+  retryingReason,
+} from './failFlag';
 import { RoutingEngine } from './route';
 import type { Backend, EngineProbe } from './wasm/engine';
 import { setMode, type EngineMode } from './mode';
@@ -51,8 +60,13 @@ export { engineMode, onEngineMode, type EngineMode } from './mode';
 export function defaultChartEngine(): ChartEngine {
   if (engine !== null) return engine;
   const canvas2d = new Canvas2DEngine();
-  const page = probe(sessionFailed());
+  const policy = bootPolicy();
+  const page = probe(policy.kind === 'off');
   const choice = chooseEngine(page);
+  const retrying =
+    choice.kind === 'wasm' && policy.kind === 'retry' ? retryingReason(policy) : null;
+  if (retrying !== null) console.info(`pulsus engine: ${retrying}`);
+  const routing = retrying === null ? {} : { retrying };
   if (choice.kind === 'wasm') {
     const load = (probe?: EngineProbe) =>
       import('./wasm/engine')
@@ -65,7 +79,7 @@ export function defaultChartEngine(): ChartEngine {
               markFailed: () => {
                 setRangeDecoder(null);
                 markSessionFailed('engine-trap');
-                setMode({ mode: 'canvas2d' });
+                setMode({ mode: 'canvas2d', reason: 'failed' });
               },
               ...(probe === undefined ? {} : { probe }),
             }),
@@ -88,7 +102,9 @@ export function defaultChartEngine(): ChartEngine {
             return b;
           },
           (e: unknown) => {
-            setMode({ mode: 'canvas2d' });
+            setMode(
+              countsAsFailure(e) ? { mode: 'canvas2d', reason: 'failed' } : { mode: 'canvas2d' },
+            );
             throw e;
           },
         );
@@ -101,14 +117,12 @@ export function defaultChartEngine(): ChartEngine {
       const search = location.search;
       const probed = import('../dev/engineProbe').then((p) => p.installProbe(load, search));
       engine = new RoutingEngine(
-        markOnFailure(() => probed.then((get) => get())),
+        markOnFailure(asRetry(policy, () => probed.then((get) => get()))),
         canvas2d,
+        routing,
       );
     } else {
-      engine = new RoutingEngine(
-        markOnFailure(() => load()),
-        canvas2d,
-      );
+      engine = new RoutingEngine(markOnFailure(asRetry(policy, () => load())), canvas2d, routing);
     }
   } else if (
     import.meta.env.VITE_ENGINE_FAULTS === '1' &&
@@ -124,11 +138,16 @@ export function defaultChartEngine(): ChartEngine {
   } else {
     // `data-engine` names the engine of every chart canvas (plan #68 C1 §3.4); the frame host's
     // `data-engine-reason` says why it is not the GPU engine, and the page logs that once.
-    const reason = canvas2dReason(page, sessionFailedReason());
+    const reason = canvas2dReason(page, policy.kind === 'off' ? policy.reason : null);
     console.info(`pulsus engine: off: ${reason}`);
+    // Off after failures: the banner offers Retry GPU (forced and unsupported pages have none).
+    const off: EngineMode =
+      policy.kind === 'off' && reason.startsWith('boot-failed:')
+        ? { mode: 'canvas2d', reason: 'failed' }
+        : { mode: 'canvas2d' };
     engine = {
       createFrame(canvas, init) {
-        setMode({ mode: 'canvas2d' });
+        setMode(off);
         canvas.dataset['engine'] = 'canvas2d';
         canvas.parentElement?.setAttribute('data-engine-reason', reason);
         return canvas2d.createFrame(canvas, init);
