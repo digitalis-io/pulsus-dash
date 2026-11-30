@@ -869,22 +869,26 @@ export function ChartFrame({
   };
 
   /** `T` and Esc (T27-012, plan §3.6): the 3D view; never while typing in a field. */
-  const onFrameKey = (e: KeyboardEvent<HTMLDivElement>): void => {
-    if (!has3d || e.altKey || e.ctrlKey || e.metaKey) return;
+  /** `T` and Esc of the 3D view (#69 Part 1); true when the key was the view's. */
+  const onFrameKey = (e: KeyboardEvent<HTMLDivElement>): boolean => {
+    if (!has3d || e.altKey || e.ctrlKey || e.metaKey) return false;
     const target = e.target as HTMLElement;
-    if (target.closest('input, textarea, select, [contenteditable="true"]') !== null) return;
+    if (target.closest('input, textarea, select, [contenteditable="true"]') !== null) return false;
     const frame = frameRef.current;
-    if (frame === null) return;
+    if (frame === null) return false;
     if ((e.key === 't' || e.key === 'T') && !e.shiftKey) {
-      if (!view3d.available) return;
+      if (!view3d.available) return false;
       e.preventDefault();
       frame.setView(view3d.view === '3d' ? '2d' : '3d', 'morph');
-      return;
+      return true;
     }
     if (e.key === 'Escape' && view3d.view === '3d') {
       e.preventDefault();
+      e.stopPropagation();
       frame.setView('2d', 'morph');
+      return true;
     }
+    return false;
   };
   const compare = comparisonNotice(view3d, frameData);
 
@@ -939,8 +943,9 @@ export function ChartFrame({
           aria-valuenow={hover?.tMs ?? summary?.toMs ?? toMs}
           aria-valuetext={crosshairText(spec, hover, tz, selected)}
           onKeyDown={(e) => {
-            onFrameKey(e);
-            if (!e.defaultPrevented) onSliderKey(e);
+            // The engine's controller may already have prevented the key (End, Escape): the
+            // slider's own handling still runs unless the key was the 3D view's.
+            if (!onFrameKey(e)) onSliderKey(e);
           }}
         />
       )}
