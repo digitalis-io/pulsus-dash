@@ -212,10 +212,13 @@ toggle; remembered for the session, a view preference only) lays them:
 - **Along lanes** (the default; `TextAnchor::Lane`): in each lane's plane along the lane, upright at
   its right-hand end in the waterfall, flat on the floor at its back end in the perspective view
   (laid out `FLOOR_TEXT_STRETCH` 2.5× deep so the slant does not crush it). Each label is scaled in
-  its plane so its em reads at its size (at most `LANE_TEXT_MAX_SCALE` 3×), turned half round when
-  it would read right to left, and hidden when it would be mirrored or its em is below
-  `LANE_TEXT_MIN_PX` (7 px): the hover names that lane. Labels keep 4 px apart, so close lanes thin
-  more.
+  its plane so its em reads at its size (at most `LANE_TEXT_MAX_SCALE` 3×). Each of its axes turns
+  so it reads left to right and upright from any camera (seen from behind or below its plane);
+  where its plane cannot be read (smaller than `LANE_TEXT_MIN_PX` 7 px at 3×, edge-on, its baseline
+  steeper than 60°, or larger than the canvas) it faces the camera instead. A lane label is never
+  hidden for its angle, and the text pass moves it inwards to stay whole on the canvas
+  (`LANE_LABEL_EDGE`). Labels keep 4 px apart, so close lanes thin more. The front lane, the
+  selected lane and the hovered lane are always labelled (the front lane without any emphasis).
 - **Facing you** (`TextAnchor::Billboard`): billboards facing the camera, as before.
 
 The line spec carries the option (`laneLabels: 'facing'`; absent is along).
