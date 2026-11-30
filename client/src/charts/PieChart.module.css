@@ -132,7 +132,8 @@
   height: var(--space-3);
   border-radius: var(--radius-tag);
   background-color: var(--swatch);
-  background-size: 6px 6px;
+  /* The canvas's 6 px pattern tile. */
+  background-size: calc(var(--space-1) + var(--space-0-5)) calc(var(--space-1) + var(--space-0-5));
 }
 
 .s1 {
@@ -190,7 +191,11 @@
 }
 
 .dots {
-  background-image: radial-gradient(circle, var(--pattern-ink) 1px, transparent 1.5px);
+  background-image: radial-gradient(
+    circle,
+    var(--pattern-ink) var(--border-hairline),
+    transparent calc(var(--border-hairline) * 1.5)
+  );
 }
 
 .crossHatch {
@@ -210,15 +215,19 @@
 
 .dashes {
   background-image: linear-gradient(90deg, var(--pattern-ink) 50%, transparent 50%);
-  background-size: 6px 2px;
-  background-position: 0 2px;
+  background-size: calc(var(--space-1) + var(--space-0-5)) var(--space-0-5);
+  background-position: 0 var(--space-0-5);
   background-repeat: repeat-x;
 }
 
 .grid {
   background-image:
-    linear-gradient(var(--pattern-ink) 1px, transparent 1px),
-    linear-gradient(90deg, var(--pattern-ink) 1px, transparent 1px);
+    linear-gradient(var(--pattern-ink) var(--border-hairline), transparent var(--border-hairline)),
+    linear-gradient(
+      90deg,
+      var(--pattern-ink) var(--border-hairline),
+      transparent var(--border-hairline)
+    );
 }
 
 @media (forced-colors: active) {
