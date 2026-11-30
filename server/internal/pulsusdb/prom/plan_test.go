@@ -316,3 +316,81 @@ func TestStepAndWindow303(t *testing.T) {
 		}
 	}
 }
+
+// itest:planned-partition (T22 §4.5, §10.5; #175): the planner marks the parts of a whole: a
+// top-level count by one label, or a sum by one label of a rate or increase of a counter by its
+// metadata. Not a gauge, not without metadata (a `_total` suffix alone is not enough), not another
+// aggregation, not two labels.
+func TestPlannedPartition(t *testing.T) {
+	counter := MetricTypes{"http_requests_total": MetricCounter, "c": MetricCounter}
+	gauge := MetricTypes{"temperature": MetricGauge}
+	for _, c := range []struct {
+		q     string
+		types MetricTypes
+		want  bool
+	}{
+		{"sum by (route) (rate(http_requests_total[5m]))", counter, true},
+		{"sum by (route) (increase(http_requests_total[1h]))", counter, true},
+		{"(sum by (route) (rate(http_requests_total[5m])))", counter, true},
+		{"count by (a) (up)", nil, true},
+		{"sum by (region) (rate(temperature[5m]))", gauge, false},
+		{"sum by (route) (rate(http_requests_total[5m]))", nil, false},
+		{"avg by (a) (x)", counter, false},
+		{"sum by (a, b) (rate(c[5m]))", counter, false},
+		{"sum without (a) (rate(c[5m]))", counter, false},
+		{"sum by (a) (c)", counter, false},
+		{"rate(http_requests_total[5m])", counter, false},
+	} {
+		for _, kind := range []Kind{KindInstant, KindRange} {
+			in := Inputs{Query: c.q, Kind: kind, StepMs: 15_000}
+			if kind == KindRange {
+				in.RangeMs = 3_600_000
+			}
+			pl, err := Plan(in, c.types)
+			if err != nil {
+				t.Fatalf("%s: %v", c.q, err)
+			}
+			if pl.Partition != c.want || pl.Wire().Partition != c.want {
+				t.Errorf("%s (%v): partition %v, want %v", c.q, kind, pl.Partition, c.want)
+			}
+		}
+	}
+}
+
+// itest:planned-partition, review r1 (#175): the shapes around an eligible aggregation. Only a
+// top-level `count by (L)` or `sum by (L) (rate|increase(counter[…]))` is a partition, after
+// variable expansion; a wrapping expression, a nested sum or a subquery is not. An offset keeps a
+// counter's rate a counter's.
+func TestPlannedPartitionShapes(t *testing.T) {
+	counter := MetricTypes{"c": MetricCounter}
+	for _, c := range []struct {
+		name string
+		q    string
+		vs   map[string]vars.Value
+		want bool
+	}{
+		{"nested count", "count by (a) (count by (a, b) (up))", nil, true},
+		{"nested sum", "sum by (a) (sum by (a, b) (rate(c[5m])))", nil, false},
+		{"plus zero", "sum by (a) (rate(c[5m])) + 0", nil, false},
+		{"divided", "sum by (a) (rate(c[5m])) / 2", nil, false},
+		{"scaled count", "2 * count by (a) (up)", nil, false},
+		{"ratio of partitions", "count by (a) (up) / count by (a) (up)", nil, false},
+		{"subquery", "sum by (a) (rate(c[5m:1m]))", nil, false},
+		{"offset rate", "sum by (a) (rate(c[5m] offset 1h))", nil, true},
+		{"max of a partition", "max(count by (a) (up))", nil, false},
+		{"topk of a partition", "topk(3, count by (a) (up))", nil, false},
+		{"variable label", "sum by ($l) (rate(c[5m]))", map[string]vars.Value{"l": vars.Literal("route")}, true},
+		{"variable metric", "sum by (a) (rate($m[5m]))", map[string]vars.Value{"m": vars.Literal("c")}, true},
+		{"variable to a gauge", "sum by (a) (rate($m[5m]))", map[string]vars.Value{"m": vars.Literal("g")}, false},
+		{"variable to two labels", "sum by ($l) (rate(c[5m]))", map[string]vars.Value{"l": vars.Literal("a, b")}, false},
+	} {
+		in := Inputs{Query: c.q, Vars: c.vs, Kind: KindInstant, StepMs: 15_000}
+		pl, err := Plan(in, counter)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if pl.Partition != c.want {
+			t.Errorf("%s (%s): partition %v, want %v", c.name, c.q, pl.Partition, c.want)
+		}
+	}
+}

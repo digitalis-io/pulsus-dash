@@ -2254,6 +2254,7 @@ type PlannedQuery struct {
 	Bytes         int                   `json:"bytes"`
 	Expanded      string                `json:"expanded"`
 	Histogram     bool                  `json:"histogram"`
+	Partition     *bool                 `json:"partition,omitempty"`
 	Query         string                `json:"query"`
 	RateApplied   bool                  `json:"rate_applied"`
 	RateCandidate bool                  `json:"rate_candidate"`

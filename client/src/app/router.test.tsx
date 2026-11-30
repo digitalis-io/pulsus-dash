@@ -39,7 +39,7 @@ describe('redirects and normalises', () => {
 describe('router explore canonical', () => {
   it('the metrics route canonicalises q, vis and rate (REPLACE)', async () => {
     const { router } = renderApp(
-      '/t/demo/explore/metrics?vis=pie&q=up&from=now-1h&to=now&refresh=off&q=x',
+      '/t/demo/explore/metrics?vis=radar&q=up&from=now-1h&to=now&refresh=off&q=x',
     );
     await settled(router, '/t/demo/explore/metrics');
     await waitFor(() => {
@@ -116,7 +116,7 @@ describe('current nav item', () => {
 });
 
 describe('gallery route', () => {
-  it('renders the twenty-six gallery charts on stub data', async () => {
+  it('renders the twenty-nine gallery charts on stub data', async () => {
     installResizeObserver();
     const engine = fakeEngine();
     const wrapper = ({ children }: { children: ReactNode }) => (
@@ -129,16 +129,16 @@ describe('gallery route', () => {
       await screen.findByRole('heading', { level: 1, name: 'Chart gallery' }),
     ).toBeInTheDocument();
     await waitFor(() => {
-      // The two stat tile entries (#174) are frames of their own.
-      expect(document.querySelectorAll('[data-gallery-id]')).toHaveLength(26);
+      // The two stat tile entries (#174) and the three pies (#175) are entries of their own.
+      expect(document.querySelectorAll('[data-gallery-id]')).toHaveLength(29);
     });
     // The five bar charts (#173 Part 2) mount their frames once their cells are measured.
     act(() => {
       resizeAll(600, 240);
     });
     expect(screen.getAllByRole('slider')).toHaveLength(16);
-    expect(document.querySelectorAll('canvas')).toHaveLength(26);
-    expect(engine.frames).toHaveLength(26);
+    expect(document.querySelectorAll('canvas')).toHaveLength(29);
+    expect(engine.frames).toHaveLength(29);
   });
 });
 

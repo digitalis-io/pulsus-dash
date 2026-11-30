@@ -20,6 +20,7 @@ import {
   type StatTile,
 } from '../data/frames';
 import type { SummaryFacts, ThresholdState, ValueRange } from '../engine/api';
+import { pieShare, pieWhole } from '../engine/canvas2d/pieLayout';
 import { browserTimeZone, formatValue, type Unit } from '../i18n/format';
 import { t } from '../i18n/t';
 import type { ExploreResult } from './autovis';
@@ -663,7 +664,7 @@ export { deltaText };
  * The kinds with a categorical table; I2 adds `stat`, I3 `pie`; #234 the geomap (T24 §4.14);
  * #415 the bar gauge (its rows are `vis/bargauge.ts`'s `bargaugeRows`).
  */
-export type TableKind = 'barchart' | 'stat' | 'geomap' | 'bargauge';
+export type TableKind = 'barchart' | 'stat' | 'pie' | 'geomap' | 'bargauge';
 
 /**
  * The kit table's rows (T22-013; plan #216 Part 2a §3.3): the columns, then one row per item with
@@ -694,6 +695,7 @@ export interface PanelRows extends TableView {
 export const TABLE_COLUMNS: Readonly<Record<TableKind, readonly string[]>> = Object.freeze({
   barchart: Object.freeze(['name', 'value', 'baseline', 'state', 'drawn', 'shown as']),
   stat: Object.freeze(['name', 'value', 'baseline', 'delta', 'state', 'drawn', 'shown as']),
+  pie: Object.freeze(['name', 'value', 'percent', 'state', 'drawn', 'shown as']),
   bargauge: Object.freeze(['name', 'value', 'min', 'max', 'state', 'drawn']),
   geomap: Object.freeze([
     'name',
@@ -727,7 +729,7 @@ export const numberCell = (v: number | null): string =>
  */
 export function panelRows(
   // The geomap's rows are `vis/geo/rows.ts`'s (`geoTable`), the bar gauge's `bargaugeRows`.
-  kind: 'barchart' | 'stat',
+  kind: 'barchart' | 'stat' | 'pie',
   all: readonly Mark[],
   drawn: readonly (CategoryRow | StatTile)[],
   // The view's unit; the cells are raw numbers (T22-013), so this kind needs none.
@@ -740,6 +742,12 @@ export function panelRows(
     if (members === null) shownAs.set(d.key, d.name);
     else for (const m of members) shownAs.set(m.key, d.name);
   }
+  // A pie lists each part's percent of the whole in the baseline's place (T22 §4.3).
+  // Each share is overflow-safe (`pieShare`): divided before it is multiplied. The scaling costs an
+  // ulp or so, so the percent keeps 12 significant digits (90, not 90.00000000000001).
+  const whole = kind === 'pie' ? pieWhole(all.map((m) => m.value)) : { max: 0, sum: 0 };
+  const percent = (v: number): number =>
+    whole.sum > 0 ? Number((pieShare(v, whole) * 100).toPrecision(12)) : NaN;
   const rows = all.map((mark) => {
     const as = shownAs.get(mark.key);
     return {
@@ -750,7 +758,7 @@ export function panelRows(
       cells: [
         mark.name,
         numberCell(mark.value),
-        numberCell(mark.baseline),
+        kind === 'pie' ? numberCell(percent(mark.value)) : numberCell(mark.baseline),
         // A stat lists its delta (T22 §4.3), unqualified: the meter says when the run is incomplete.
         ...(kind === 'stat' ? [deltaText(mark.value, mark.baseline) ?? ''] : []),
         mark.state ?? '',

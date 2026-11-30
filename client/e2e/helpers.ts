@@ -119,7 +119,13 @@ export const GALLERY_IDS = [
   'barchart-dupes',
   'barchart-subset',
   'barchart-cap',
+  'pie-six',
+  'pie-small',
+  'pie-guard',
 ] as const;
+
+/** The pies (#175): also shot whole (the pie and its legend) in greyscale (VIZ-067). */
+export const PIE_IDS = ['pie-six', 'pie-small', 'pie-guard'] as const;
 
 /** The bar chart entries (#173 Part 2), also shot in greyscale (VIZ-067). */
 export const BARCHART_IDS = [

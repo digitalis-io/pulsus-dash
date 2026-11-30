@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.23-rc · 2026-11-30 |
+| **Version** | 1.24-rc · 2026-11-30 |
 | **Milestone** | M-UI1 (stat delta), M-UI2 (bar chart), M-UI5 (pie, stat grid, table, bar gauge, gauge); M-UI1 (bullet) |
-| **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0028](../adr/0028-chart-seam-bar-chart.md) (the I1 seam, #173 Part 2), [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md) (the bar chart's keys and brush, #173 Part 3a), [ADR-0051](../adr/0051-chart-seam-stat-tiles.md) (the I2 stat seam, #174) |
+| **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0028](../adr/0028-chart-seam-bar-chart.md) (the I1 seam, #173 Part 2), [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md) (the bar chart's keys and brush, #173 Part 3a), [ADR-0051](../adr/0051-chart-seam-stat-tiles.md) (the I2 and I3 seam: stat tiles, #174; the pie, #175) |
 | **Source draft** | plans/151/plan.md (not tracked) |
 
 ## 1. Context & problem
@@ -190,9 +190,9 @@ Amended by #216 Part 2a: `PanelTable` shows any `TableView` (§5; `PanelRows` is
 ### 4.5 Auto-vis (Table 5-13) and import (VIZ-060)
 | Row | Condition | Result |
 |---|---|---|
-| 11 | *reduced categories*: 2 ≤ N ≤ 50 distinct series keys (any number of varying label keys; names follow T22-005), and either an instant vector (`source === 'instant'`, every series at most one sample) or a range result on a panel with an explicit `options.reducer` | `pie` if (`options.parts` or `planned.partition`), N ≤ 6, every value ≥ 0 and total > 0; else `barchart` (always `barchart` until I3 ships) |
+| 11 | *reduced categories*: 2 ≤ N ≤ 50 distinct series keys (any number of varying label keys; names follow T22-005), and either an instant vector (`source === 'instant'`, every series at most one sample) or a range result on a panel with an explicit `options.reducer` | `pie` if (`options.parts` or `planned.partition`), N ≤ 6, every value ≥ 0 and total > 0 (I3, #175); else `barchart` |
 
-Rows 5, 6, 7 and 8 (the geomap, #184) still come first: a histogram gives a heatmap, a rate rewrite a line, a single value a stat, and placed series a geomap. Row 11 picks only a kind in the caller's `available` set (#173 Part 2). **By surface (owner, #173 Part 3b):** a board `auto` panel passes the default set (without `barchart`), on the stored spec and on the editor's draft alike (the draft preview included), so no stored `auto` panel switches and the bar chart is chosen in the editor; map-sync's `legacyAuto` ([T24-099](T24-geo-schematic-and-widget-panels.md#t24-099--auto-vis-row-8-import), #237) brings rows 8 and 11 to boards together. Explore passes `EXPLORE_VIS` (the default set and `barchart`): it stores nothing, so no stored choice can switch; it sends vectors on the range route without a reducer, so a vector query stays a line until Explore runs instant vectors. A range result without a `reducer` falls through to row 14 (line). Row 7 picks `stat` only while the Bullet kind is not implemented (VIZ-065: auto-vis is limited to the kinds available). Once #165's Bullet ships, a single value with a threshold or a `target` MUST select `bullet` (VIZ-039, T02 §4.7), and a single value with neither still selects `stat` (T22-031, §4.8).
+Rows 5, 6, 7 and 8 (the geomap, #184) still come first: a histogram gives a heatmap, a rate rewrite a line, a single value a stat, and placed series a geomap. Row 11 picks only a kind in the caller's `available` set (#173 Part 2). **By surface (owner, #173 Part 3b):** a board `auto` panel passes the default set (without `barchart` or `pie`), on the stored spec and on the editor's draft alike (the draft preview included), so no stored `auto` panel switches and the bar chart and the pie are chosen in the editor; map-sync's `legacyAuto` ([T24-099](T24-geo-schematic-and-widget-panels.md#t24-099--auto-vis-row-8-import), #237) brings rows 8 and 11 to boards together. Explore passes `EXPLORE_VIS` (the default set, `barchart`, `pie` and `stateTimeline`): it stores nothing, so no stored choice can switch; it sends vectors on the range route without a reducer, so a vector query stays a line until Explore runs instant vectors. A range result without a `reducer` falls through to row 14 (line). Row 7 picks `stat` only while the Bullet kind is not implemented (VIZ-065: auto-vis is limited to the kinds available). Once #165's Bullet ships, a single value with a threshold or a `target` MUST select `bullet` (VIZ-039, T02 §4.7), and a single value with neither still selects `stat` (T22-031, §4.8).
 
 **Parts of a whole.** When it is uncertain whether the values are parts of a whole, the panel shows bars. A whole is recognised in two ways:
 - the panel option `parts: true`;
@@ -864,8 +864,8 @@ export interface PickEvent { keys: string[]; gesture: 'click' | 'brush';
 
 // Payload for the T25 Inspector host: the InspectorTarget member {type:'mark'; target: InspectTarget}; members per T25-011
 // In client/src/inspector/types.ts (amended by #173 Part 3a): panelId null on Explore, query null before a run;
-// `kind` is 'barchart' in I1; I2 adds 'stat' (a tile, ADR-0051); I3 adds its own
-export interface InspectTarget { panelId: string | null; kind: 'barchart' | 'stat'; title: string; mark: Mark;   // stat in I2 (#174); #167 adds group: string | null (T22-039)
+// `kind` is 'barchart' in I1; I2 adds 'stat' (a tile, ADR-0051); I3 adds 'pie'
+export interface InspectTarget { panelId: string | null; kind: 'barchart' | 'stat' | 'pie'; title: string; mark: Mark;   // stat in I2 (#174), pie in I3 (#175); #167 adds group: string | null (T22-039)
   members: CategoryRow['members'];   // aggregate: the Inspector shows members[0] as `<name> (in other)` plus the list
   unit: Unit; window: TimeWindow; query: { lang: 'promql' | 'logql'; text: string } | null }
 ```
@@ -873,7 +873,7 @@ export interface InspectTarget { panelId: string | null; kind: 'barchart' | 'sta
 | Kind | Accepts |
 |---|---|
 | barchart | `categories`, at most 200 |
-| pie | `categories`, at most 6, each ≥ 0 |
+| pie | `categories`, at most 6, each ≥ 0 (amended by #175, [ADR-0051](../adr/0051-chart-seam-stat-tiles.md): the `other (n)` aggregate keeps the key `other:pie`; a pie part that is negative or not finite is the issue `parts`; every engine lays out with `pieLayout`, wedges clockwise from 12 o'clock, a donut's hole 60 % of the radius; a non-OK part never merges into `other (n)`, T22-023) |
 | stat | `scalar` or `series` (as today), or `stats` with 1–64 tiles |
 
 Tiles are laid out in ⌈√n⌉ columns. `horizontal` puts them all in one row and `vertical` all in one column (amended by #174, [ADR-0051](../adr/0051-chart-seam-stat-tiles.md): `statGrid`, whole-pixel edges and a `space-1` gap, shared by every engine and the tiles' DOM buttons; with `colourMode: 'value'` an OK value keeps the text colour and only non-OK values take their state's text colour, T22-023).
@@ -1165,3 +1165,4 @@ None.
 | 1.21-rc | 2026-11-29 | #167: §4.9 grouped and stacked bar charts: T22-035 groups and slots (duplicate slots told apart, the category cap on totals), T22-036 the group cap keeping max, min and the worst groups with exact disclosure, T22-037 stacks with `other + (n)` and `other − (n)` (non-OK segments never merged; percent falls back on negatives), T22-038 group identity (patterns, colours, legend), T22-039 the pair-set filter, keys, tooltip, Inspector `group` and table rows; marks and the grouped and stacked 3D columns with Spread; the grouped-bars version; §3 row; §11 issues E1 to E3 |
 | 1.22-rc | 2026-11-29 | #404: §4.2's 3D column, T22-022 and §4.8.1 point to [T29](T29-3d-forms-of-the-metrics-kinds.md) for the bar chart, pie and stat; the table grid's mirror in 3D is T29-008 |
 | 1.23-rc | 2026-11-30 | #174 (I2, stat tiles): new [ADR-0051](../adr/0051-chart-seam-stat-tiles.md) (header); §5.1 the stat spec's `baselineOffset` (the tile readout), `InspectTarget.kind` `stat` for a tile, the tile grid `statGrid` and the OK value in the text colour under `colourMode: 'value'` |
+| 1.24-rc | 2026-11-30 | #175 (I3, pie and donut; numbered after #174's 1.23-rc): [ADR-0051](../adr/0051-chart-seam-stat-tiles.md) decision 8 (header); §5.1 `InspectTarget.kind` `pie`, the `pie` row's aggregate key, `parts` issue and shared layout, and a non-OK part never merged; §4.5 row 11 and its surface text: the pie ships, chosen in the editor on boards and in Explore's `EXPLORE_VIS` |

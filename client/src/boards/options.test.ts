@@ -118,8 +118,8 @@ describe('unit:board-options', () => {
     // Every kind's keys are in OPTION_ORDER order.
     for (const [kind, keys] of Object.entries(OPTION_KEYS))
       expect(keys, kind).toEqual(OPTION_ORDER.filter((k) => keys.includes(k)));
-    // The bar gauge is stored from the table version (#414) and drawn by #415.
-    expect([...PENDING_KINDS].sort()).toEqual(['pie'] satisfies PanelVisKind[]);
+    // The bar gauge draws from #415 and the pie from #175: no kind is pending.
+    expect([...PENDING_KINDS].sort()).toEqual([] satisfies PanelVisKind[]);
   });
 });
 
