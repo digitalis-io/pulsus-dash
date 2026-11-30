@@ -44,7 +44,7 @@
 | [0040](0040-service-map-api-snapshot-and-stream.md) | The service map API is a binary topology snapshot per scope plus a server-pushed change stream, with REST detail reads; no GraphQL | **Accepted** (owner, 2026-11-28) |
 | [0042](0042-app-worker-policy.md) | Application workers start through one `pulsus-app-workers` Trusted Types policy in `client/src/workers/`, admitting a build-checked allowlist of bundled worker URLs; T03-001 has no exception; amends 0026 and 0033 | Proposed |
 | [0049](0049-3d-forms-equal-pose-and-comparison-layers.md) | 3D forms of the metrics kinds: front and top equal-pose classes on the T27-012 morph; the bar chart, pie and ungrouped histogram take depth from comparison layers at −1 d and −7 d; the pie in 3D is comparison rings, never tilted; amends 0014 §3 | Proposed |
-| [0051](0051-chart-seam-stat-tiles.md) | The chart engine seam carries stat tiles: `stats` data, the stat modes on the spec, the shared tile grid and the stat's value axis; amends 0014 §3 and 0037 decision 3 | **Accepted** (on merge of #174) |
+| [0051](0051-chart-seam-stat-tiles.md) | The chart engine seam carries stat tiles and the pie: `stats` data, the stat modes, the shared tile grid, the stat's value axis, and the `pie` kind with its layout and validation; amends 0014 §3 and 0037 decision 3 | **Accepted** (on merge of #174 and #175) |
 
 Format: context, decision, consequences. An ADR is immutable once Accepted. It can be changed
 only by a later ADR that supersedes it.
