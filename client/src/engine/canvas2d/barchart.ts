@@ -49,7 +49,30 @@ export interface BarHit {
   readonly row: HoverRow;
 }
 
-/** What `mark` and `pick` need from the last barchart layer. */
+/**
+ * A bar gauge's rows scroll (ADR-0047): the frame's offset now (CSS px along the category axis) and
+ * a call that scrolls band `index` into view; null for a bar chart (no scroll).
+ */
+export interface BarScroll {
+  offset(): number;
+  reveal(index: number): void;
+}
+
+/** The geometry a frame needs to scroll a horizontal bar gauge's rows and reveal one. */
+export interface GaugePick {
+  readonly pitch: number;
+  /** The viewport's top and height (CSS px). */
+  readonly top: number;
+  readonly height: number;
+  readonly maxScroll: number;
+  /** The scroll this layer was drawn at (clamped to `maxScroll`). */
+  readonly scroll: number;
+}
+
+/**
+ * What `mark` and `pick` need from the last barchart layer, and from the last bar gauge layer
+ * (ADR-0047: the same input, its bands in content coordinates under `scroll`).
+ */
 export interface BarPick {
   readonly kind: 'barchart';
   /** Always empty: a bar chart has no time axis, so the crosshair keys find nothing. */
@@ -60,6 +83,19 @@ export interface BarPick {
   /** The plot: the brush band spans it across the category axis (ADR-0029). */
   readonly plot: PlotRect;
   readonly bands: readonly BarHit[];
+  /** A bar gauge's scroll; null: the bands are in view coordinates. */
+  readonly scroll: BarScroll | null;
+  /** A horizontal bar gauge's rows; null otherwise. */
+  readonly gauge: GaugePick | null;
+}
+
+/** The scroll of `pick` now: 0 without one. */
+export const offsetOf = (pick: BarPick): number => pick.scroll?.offset() ?? 0;
+
+/** A band's value end and centre in view coordinates (the scroll applied). */
+export function viewPoint(pick: BarPick, b: BarHit): { xCss: number; yCss: number } {
+  const o = offsetOf(pick);
+  return pick.horizontal ? { xCss: b.xCss, yCss: b.yCss - o } : { xCss: b.xCss - o, yCss: b.yCss };
 }
 
 /** The bar's share of its category step (about a 35 % gap between bars). */
@@ -319,7 +355,16 @@ export function drawBarchart(
   const bands: BarHit[] = [];
   const model = (summary: FrameSummary): LayerModel => ({
     summary: { ...summary, coverage, ...flags },
-    pick: { kind: 'barchart', ref: NO_REF, horizontal, area, plot, bands },
+    pick: {
+      kind: 'barchart',
+      ref: NO_REF,
+      horizontal,
+      area,
+      plot,
+      bands,
+      scroll: null,
+      gauge: null,
+    },
     labelW: 0,
     valueDomain: null,
     bandHeld: false,
@@ -414,7 +459,13 @@ export function drawBarchart(
 export function barAt(pick: BarPick, p: { x: number; y: number }): BarHit | null {
   const a = pick.area;
   if (!(p.x >= a.x && p.x < a.x + a.width && p.y >= a.y && p.y < a.y + a.height)) return null;
-  const c = pick.horizontal ? p.y : p.x;
+  const c = (pick.horizontal ? p.y : p.x) + offsetOf(pick);
+  const g = pick.gauge;
+  if (g !== null) {
+    // Equal bands from `top` (a gauge holds up to 2 000): found by index, not by search.
+    const b = pick.bands[Math.floor((c - g.top) / g.pitch)];
+    return b !== undefined && c >= b.lo && c < b.hi ? b : null;
+  }
   for (const b of pick.bands) if (c >= b.lo && c < b.hi) return b;
   return null;
 }
@@ -433,9 +484,11 @@ export function bandIndexAt(pick: BarPick, p: { x: number; y: number }): number 
   const first = pick.bands[0];
   const last = pick.bands[n - 1];
   if (first === undefined || last === undefined) return null;
-  const c = pick.horizontal ? p.y : p.x;
+  const c = (pick.horizontal ? p.y : p.x) + offsetOf(pick);
   if (c < first.lo) return 0;
   if (c >= last.hi) return n - 1;
+  const g = pick.gauge;
+  if (g !== null) return Math.min(n - 1, Math.max(0, Math.floor((c - g.top) / g.pitch)));
   const i = pick.bands.findIndex((b) => c >= b.lo && c < b.hi);
   return i < 0 ? n - 1 : i;
 }
@@ -453,21 +506,32 @@ export function drawBarOverlay(
   o: BarOverlay,
 ): void {
   const { plot, area } = pick;
+  // A bar gauge's bands scroll: drawn shifted and kept inside the rows' viewport (ADR-0047).
+  const off = offsetOf(pick);
+  const clipped = pick.scroll !== null;
+  if (clipped) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(area.x, area.y, area.width, area.height);
+    ctx.clip();
+  }
   if (o.brush !== null) {
     const a = barByIndex(pick, o.brush.lo);
     const b = barByIndex(pick, o.brush.hi);
     if (a !== null && b !== null) {
       ctx.fillStyle = colours.selection;
-      if (pick.horizontal) ctx.fillRect(plot.x, a.lo, plot.width, b.hi - a.lo);
-      else ctx.fillRect(a.lo, plot.y, b.hi - a.lo, plot.height);
+      if (pick.horizontal) ctx.fillRect(plot.x, a.lo - off, plot.width, b.hi - a.lo);
+      else ctx.fillRect(a.lo - off, plot.y, b.hi - a.lo, plot.height);
     }
   }
   const f = o.focus === null ? null : barByIndex(pick, o.focus);
-  if (f === null) return;
-  ctx.save();
-  ctx.strokeStyle = colours.focus;
-  ctx.lineWidth = 2;
-  if (pick.horizontal) ctx.strokeRect(area.x, f.lo, area.width, f.hi - f.lo);
-  else ctx.strokeRect(f.lo, area.y, f.hi - f.lo, area.height);
-  ctx.restore();
+  if (f !== null) {
+    ctx.save();
+    ctx.strokeStyle = colours.focus;
+    ctx.lineWidth = 2;
+    if (pick.horizontal) ctx.strokeRect(area.x, f.lo - off, area.width, f.hi - f.lo);
+    else ctx.strokeRect(f.lo - off, area.y, f.hi - f.lo, area.height);
+    ctx.restore();
+  }
+  if (clipped) ctx.restore();
 }

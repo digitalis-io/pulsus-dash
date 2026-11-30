@@ -676,7 +676,8 @@ export function boardSteps(s: Script) {
         await press('Escape');
         await expect(editor.getByRole('button', { name: 'Run query' })).toBeFocused();
         await expect(editor).toBeVisible();
-        // Bar chart follows Stat (#173 Part 3b), State timeline follows it (#170), then Map (#234 Part 3).
+        // Bar chart follows Stat (#173 Part 3b), State timeline follows it (#170), then Map (#234
+        // Part 3); Table (#414) and Bar gauge (#415) precede Logs.
         const kinds = [
           'Auto',
           'Line',
@@ -686,11 +687,13 @@ export function boardSteps(s: Script) {
           'Bar chart',
           'State timeline',
           'Map',
+          'Table',
+          'Bar gauge',
           'Logs',
         ];
         // Auto reads "Auto (<vis>)" once the panel has a result (plan #64 §3.8).
         for (const [i, kind] of kinds.entries()) {
-          await s.on(/^button "\w+( chart| timeline)?( \(\w+\))? Visualisation"$/);
+          await s.on(/^button "\w+( chart| gauge| timeline)?( \(\w+\))? Visualisation"$/);
           // By name: a bar chart's preview and panel add their mirror listboxes.
           await expect(page.getByRole('listbox', { name: 'Visualisation' })).toBeVisible();
           await press('Home');

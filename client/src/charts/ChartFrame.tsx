@@ -410,8 +410,9 @@ export function ChartFrame({
     ((following && (held.fromMs !== fromMs || held.toMs !== toMs)) || held.epoch !== refreshEpoch);
   const shownStale = followPending ? held.stale : stale;
   const isStat = spec.kind === 'stat';
-  // A bar chart has no crosshair: its bars report `mark` and `pick` (ADR-0028).
-  const isBar = spec.kind === 'barchart';
+  // A bar chart has no crosshair: its bars report `mark` and `pick` (ADR-0028); so do a bar
+  // gauge's rows (ADR-0047).
+  const isBar = spec.kind === 'barchart' || spec.kind === 'bargauge';
   // A geomap's host div is its plot surface and key target (T24 §5.14): no crosshair or label targets.
   const isGeo = surface === 'geo';
   const noCrosshair = isStat || isBar || isGeo;
@@ -972,7 +973,7 @@ export function ChartFrame({
           mark={mark}
           row={markRow}
           unit={spec.unit}
-          ghost={spec.ghost}
+          ghost={spec.kind === 'barchart' && spec.ghost}
           {...(markLines === undefined || markRow === undefined
             ? {}
             : { lines: markLines(markRow) })}

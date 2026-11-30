@@ -63,6 +63,8 @@ export interface BarHooks {
   leave(): void;
   /** A keydown, `focus` and `focusout` on the key target (the mirror listbox, ADR-0029). */
   key(e: KeyboardEvent): void;
+  /** A wheel over a bar gauge (ADR-0047): true when it scrolled the rows (the page's otherwise). */
+  wheel?(e: WheelEvent): boolean;
   focus(): void;
   blur(): void;
   dispose(): void;

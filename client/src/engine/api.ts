@@ -1,5 +1,5 @@
 /**
- * The chart frame seam (ADR-0014 §3, amended by ADR-0019, ADR-0020, ADR-0022, ADR-0023, ADR-0025, ADR-0027 and ADR-0028). Every chart is drawn by a `ChartEngine`
+ * The chart frame seam (ADR-0014 §3, amended by ADR-0019, ADR-0020, ADR-0022, ADR-0023, ADR-0025, ADR-0027, ADR-0028 and ADR-0047). Every chart is drawn by a `ChartEngine`
  * through this interface only: the interim Canvas 2D engine now, the Rust/WASM engine later (#68), which changes
  * only `engine/index.ts`. Specs and data are validated values, never code. Events report what the
  * engine saw; the application owns the Context and the URL (ADR-0014 §2).
@@ -17,9 +17,9 @@ export type {
 export type { Unit } from '../i18n/format';
 
 export type ThemeName = 'dark' | 'light';
-/** I3 adds `pie` (T22); ADR-0027 the geomap; ADR-0041 the state timeline (T21 §5). */
+/** I3 adds `pie` (T22); ADR-0027 the geomap; ADR-0041 the state timeline (T21 §5); ADR-0047 the bar gauge. */
 export type VisKind =
-  'line' | 'bars' | 'heatmap' | 'stat' | 'barchart' | 'geomap' | 'stateTimeline';
+  'line' | 'bars' | 'heatmap' | 'stat' | 'barchart' | 'geomap' | 'stateTimeline' | 'bargauge';
 /**
  * How a frame moves to a new time window: the range morph, an instant cut, or a refresh's follow
  * (the window moved forward at the same width: the camera glides there once its data is in).
@@ -67,6 +67,34 @@ export interface BarchartSpec {
   readonly ghost: boolean;
   /** Nothing is drawn until Epic #9. */
   readonly anomaly: boolean;
+}
+
+/**
+ * A bar gauge (ADR-0047, T22-028 to T22-030): one row (horizontal) or column (vertical) per
+ * `categories` row, in data order, every one on the shared `scale`. The panel's fit
+ * (`vis/bargauge.ts`) resolves the scale, caps the rows and may hide the names.
+ */
+export interface BargaugeSpec {
+  readonly kind: 'bargauge';
+  readonly title: string;
+  readonly unit: Unit;
+  readonly orientation: 'horizontal' | 'vertical';
+  readonly mode: 'basic' | 'gradient' | 'lcd';
+  /** The unfilled remainder up to `scale.max` (the headroom), in `surface-2`. */
+  readonly track: boolean;
+  /** The one scale of every row (T22-028): finite, min < max. */
+  readonly scale: ValueRange;
+  /**
+   * The panel's threshold steps (≤ 8): a 1 px tick each on the track, the gradient's colour stops
+   * and the LCD segments' states. Absent = none (series colours).
+   */
+  readonly thresholds?: readonly ThresholdLine[];
+  /** Which side of a step is worse (the panel's thresholds); absent = `above`. */
+  readonly direction?: 'above' | 'below';
+  /** No names are drawn (the fit, or the layout when no room holds them). */
+  readonly names?: 'hidden';
+  /** 20 px rows instead of 24 (the board's compact density). */
+  readonly density?: 'compact';
 }
 
 /** A geomap's view (ADR-0027): |lat| ≤ 85.0511, lon ∈ [−180, 180), zoom ∈ [0, 14]. */
@@ -245,6 +273,7 @@ export type VisSpec =
       readonly graphMode?: 'sparkline' | 'none';
     }
   | BarchartSpec
+  | BargaugeSpec
   | GeoMapSpec
   | StateTimelineSpec;
 
@@ -580,7 +609,10 @@ export interface ChartFrame {
   /** The page selection drawn in the next frame; null = none; an equal value is ignored (ADR-0025). */
   setSelection(sel: FrameSelection | null): void;
   resize(cssWidth: number, cssHeight: number, dpr: number): void;
-  /** A geomap's focus ring and zoom anchor; null = none; a no-op on other kinds (ADR-0027). */
+  /**
+   * A geomap's focus ring and zoom anchor (ADR-0027); a bar gauge's keyboard focus row, scrolled
+   * into view (ADR-0047); null = none; a no-op on other kinds.
+   */
   setFocusMark(id: string | null): void;
   /** One camera key of a geomap, about the focus mark if it is in view; a no-op elsewhere. */
   cameraKey(k: CameraKey): void;

@@ -62,7 +62,8 @@ import type { BarHooks, Point, Stage, StageModel } from '../controller/stage';
 import { BarInput } from './barInput';
 import { BarMotion } from './barMotion';
 import { BAR_FONT } from './layout';
-import { drawBarOverlay, type BarPick } from './barchart';
+import { drawBarOverlay, type BarPick, type BarScroll } from './barchart';
+import { GaugeScroll } from './gaugeScroll';
 import type { Ctx2D } from './ctx';
 import {
   AXIS_FONT,
@@ -235,6 +236,10 @@ export class Canvas2DEngine implements ChartEngine {
   }
 }
 
+/** The kinds whose input is `BarInput` (ADR-0028, ADR-0047). */
+const isCategorical = (spec: VisSpec | null): boolean =>
+  spec?.kind === 'barchart' || spec?.kind === 'bargauge';
+
 class Canvas2DFrame implements ChartFrame {
   private readonly ctx: Ctx2D;
   private readonly layer: HTMLCanvasElement;
@@ -287,6 +292,17 @@ class Canvas2DFrame implements ChartFrame {
   private barData = '';
   /** The last frame drew the bar chart in motion. */
   private barWasAnimating = false;
+  /** A bar gauge's row scroll (ADR-0047). */
+  private readonly gauge = new GaugeScroll(() => {
+    this.invalidate();
+  });
+  /** The bar gauge's scroll as its pick model reads it. */
+  private readonly gaugeApi: BarScroll = {
+    offset: () => this.gauge.offset,
+    reveal: (i) => {
+      this.gauge.reveal(i, this.barPick()?.gauge ?? null);
+    },
+  };
   /** The camera (#93): the shared controller, this frame its stage. */
   private readonly ctl: FrameController;
   /** A geomap's scene (ADR-0027), once its module resolved for the current generation. */
@@ -344,6 +360,13 @@ class Canvas2DFrame implements ChartFrame {
       key: (e) => {
         this.bar.key(e, this.barPick());
         this.syncBarHover();
+      },
+      wheel: (e) => {
+        if (!this.gauge.wheel(e, this.barPick()?.gauge ?? null)) return false;
+        // The rows moved under the pointer: its mark ends until it moves again.
+        this.bar.clearMark();
+        this.syncBarHover();
+        return true;
       },
       focus: () => {
         this.bar.focusIn(this.barPick());
@@ -493,7 +516,7 @@ class Canvas2DFrame implements ChartFrame {
       return;
     }
     this.bar.newData();
-    if (this.spec?.kind === 'barchart' && data.kind === 'categories') {
+    if (isCategorical(this.spec) && data.kind === 'categories') {
       const sig = JSON.stringify(data.categories.map((r) => [r.key, r.value]));
       if (sig !== this.barData) {
         this.barData = sig;
@@ -585,6 +608,14 @@ class Canvas2DFrame implements ChartFrame {
   /** ADR-0027: a geomap's focus ring and zoom anchor; kept until the scene exists; a no-op elsewhere. */
   setFocusMark(id: string | null): void {
     if (this.disposed) return;
+    if (this.spec?.kind === 'bargauge') {
+      // ADR-0047: the bar gauge's keyboard focus row, scrolled into view.
+      const pick = this.barPick();
+      if (id === null) return;
+      if (pick === null) this.gauge.pending = id;
+      else this.bar.focusKey(pick, id);
+      return;
+    }
     this.geoFocus = id;
     if (this.spec?.kind === 'geomap') this.geo?.setFocusMark(id);
   }
@@ -838,7 +869,7 @@ class Canvas2DFrame implements ChartFrame {
     // A pointer on a moving plot: the crosshair reads the time under it each frame.
     if (ticking && this.ctl.pointer !== null) this.hoverDirty = true;
     // A bar chart in motion redraws its layer each frame, and once more where the motion lands.
-    const barAnim = this.spec?.kind === 'barchart' && this.barMotion.animating(this.r.now());
+    const barAnim = isCategorical(this.spec) && this.barMotion.animating(this.r.now());
     if (barAnim || this.barWasAnimating) this.layerDirty = true;
     this.barWasAnimating = barAnim;
     if (this.layerDirty) {
@@ -867,7 +898,16 @@ class Canvas2DFrame implements ChartFrame {
           this.emit('a11y', this.model.summary);
         }
       }
-      if (this.spec?.kind === 'barchart') this.bar.laidOut(this.barPick());
+      if (isCategorical(this.spec)) {
+        const pick = this.barPick();
+        this.gauge.drawn(pick?.gauge ?? null);
+        this.bar.laidOut(pick);
+        const key = this.gauge.pending;
+        if (key !== null && pick !== null) {
+          this.gauge.pending = null;
+          this.bar.focusKey(pick, key);
+        }
+      }
     }
     let hover = this.lastHover;
     if (this.hoverDirty) {
@@ -910,7 +950,7 @@ class Canvas2DFrame implements ChartFrame {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const colours = themeColours(this.theme);
     // A bar chart has no time axis: it draws without a window (ADR-0028).
-    const v = this.ctl.view ?? (this.spec?.kind === 'barchart' ? { lo: 0, hi: 0 } : null);
+    const v = this.ctl.view ?? (isCategorical(this.spec) ? { lo: 0, hi: 0 } : null);
     // The dim layer exists only while a line layer dims (ADR-0032).
     if (this.spec?.kind !== 'line') releaseScratch(this.dim);
     if (this.spec === null || this.data === null || v === null) {
@@ -939,13 +979,14 @@ class Canvas2DFrame implements ChartFrame {
       reveal: this.revealNow(v),
       stat: this.statNow(),
       plain: this.r.media('(forced-colors: active)'),
-      barMotion:
-        this.spec.kind === 'barchart'
-          ? {
-              grow: this.barMotion.grow(this.r.now()),
-              alpha: (key) => this.barMotion.alphaOf(key, this.r.now()),
-            }
-          : null,
+      gauge:
+        this.spec.kind === 'bargauge' ? { scroll: this.gauge.offset, api: this.gaugeApi } : null,
+      barMotion: isCategorical(this.spec)
+        ? {
+            grow: this.barMotion.grow(this.r.now()),
+            alpha: (key) => this.barMotion.alphaOf(key, this.r.now()),
+          }
+        : null,
       tiles: this.tiles,
       panelId: this.init.panelId ?? this.init.id ?? '',
     });
@@ -1037,6 +1078,6 @@ class Canvas2DFrame implements ChartFrame {
   /** The bar chart's pick model, or null when this frame is not a drawn bar chart. */
   private barPick(): BarPick | null {
     const pick = this.model?.pick;
-    return this.spec?.kind === 'barchart' && pick?.kind === 'barchart' ? pick : null;
+    return isCategorical(this.spec) && pick?.kind === 'barchart' ? pick : null;
   }
 }

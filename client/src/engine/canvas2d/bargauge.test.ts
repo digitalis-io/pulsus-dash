@@ -1,0 +1,266 @@
+/**
+ * The Canvas 2D bar gauge (#415; ADR-0047, T22-028 to T22-030, T22-023): the modes, the track and
+ * the threshold ticks, the glyphs of non-OK rows, 2 000 virtualised rows on the frame's scroll,
+ * the keys and the pointer through the bar chart's input, `setFocusMark` and the summary, through a
+ * recording context (7 px per character).
+ */
+import { describe, expect, it } from 'vitest';
+import type { BargaugeSpec, CategoryRow, FrameData, FrameSummary } from '../api';
+import { EMPTY_COVERAGE, validateFrameData } from '../../data/frames';
+import { seriesPalette } from '../../styles/tokens';
+import { fkey } from '../../test/categoryFixtures';
+import { harness, key, pointer, wheel, type Harness } from '../../test/engineHarness';
+import { categoryCoverage, capMarks } from '../../vis/reduce';
+import { Canvas2DEngine } from './Canvas2DEngine';
+import { GAUGE_ROW, LCD_GAP, LCD_SEGMENT } from './gaugeLayout';
+import { themeColours } from './palette';
+
+const W = { fromMs: 0, toMs: 60_000 };
+const colours = themeColours('dark');
+
+const STEPS = [
+  { value: 80, state: 'watch', label: '' },
+  { value: 90, state: 'failing', label: '' },
+] as const;
+
+function spec(o: Partial<BargaugeSpec> = {}): BargaugeSpec {
+  return {
+    kind: 'bargauge',
+    title: 'Disk',
+    unit: { kind: 'percent' },
+    orientation: 'horizontal',
+    mode: 'basic',
+    track: true,
+    scale: { min: 0, max: 100 },
+    thresholds: STEPS,
+    ...o,
+  };
+}
+
+function state(v: number): CategoryRow['state'] {
+  return v >= 90 ? 'failing' : v >= 80 ? 'watch' : 'ok';
+}
+
+function host(n: number, value: number, withState = true): CategoryRow {
+  const name = `host-${String(n).padStart(4, '0')}`;
+  return {
+    key: fkey(n),
+    labels: { host: name },
+    name,
+    value,
+    state: withState ? state(value) : null,
+    baseline: null,
+    anomaly: null,
+    members: null,
+  };
+}
+
+function cats(rows: readonly CategoryRow[]): FrameData {
+  const coverage = categoryCoverage({
+    all: rows,
+    capped: capMarks(rows, rows.length),
+    query: EMPTY_COVERAGE.query,
+    baseline: null,
+    outside: 0,
+    duplicates: 0,
+    conflicts: 0,
+  });
+  return { kind: 'categories', categories: rows, coverage };
+}
+
+function show(h: Harness, s: BargaugeSpec, d: FrameData, w = 600, hgt = 240): FrameSummary {
+  h.frame.setSpec(s);
+  h.frame.setData(d);
+  h.frame.setTimeWindow(W);
+  h.frame.resize(w, hgt, 1);
+  h.flush();
+  const a = h.a11y.at(-1);
+  if (a === undefined) throw new Error('no a11y summary');
+  return a;
+}
+
+const THREE = [host(1, 95), host(2, 85), host(3, 40)];
+const many = (n: number): CategoryRow[] =>
+  Array.from({ length: n }, (_, i) => host(i + 1, (i * 7) % 100));
+
+const texts = (h: Harness): string[] =>
+  h
+    .layer()
+    .calls('fillText')
+    .map((o) => String(o.args[0]));
+
+describe('unit:bargauge-canvas modes (T22-030)', () => {
+  it('basic: each fill in its row’s state colour; the track; a 1 px tick per step', () => {
+    const h = harness(Canvas2DEngine);
+    const s = show(h, spec(), cats(THREE));
+    expect(s.kind).toBe('bargauge');
+    expect(s.seriesShown).toBe(3);
+    expect(s.valueAxis).toEqual({ min: 0, max: 100, manual: false });
+    const fills = h
+      .layer()
+      .ops.filter((o) => (o.op === 'fill' || o.op === 'fillRect') && o.fillStyle !== '');
+    const of = (c: string) => fills.filter((o) => o.fillStyle === c);
+    expect(of(colours.state.failing).length).toBeGreaterThan(0);
+    expect(of(colours.state.watch).length).toBeGreaterThan(0);
+    expect(of(colours.state.ok).length).toBeGreaterThan(0);
+    // The headroom: one track per row in `surface-2`.
+    expect(of(colours.chip).length).toBeGreaterThanOrEqual(3);
+    // Each step's tick: 1 px wide, per row.
+    const ticks = h
+      .layer()
+      .calls('fillRect')
+      .filter((o) => o.args[2] === 1);
+    expect(ticks.length).toBeGreaterThanOrEqual(2 * 3);
+  });
+
+  it('no track: no `surface-2` fill', () => {
+    const h = harness(Canvas2DEngine);
+    show(h, spec({ track: false }), cats(THREE));
+    expect(h.layer().ops.some((o) => o.fillStyle === colours.state.failing)).toBe(true);
+    expect(h.layer().ops.some((o) => o.fillStyle === colours.chip)).toBe(false);
+  });
+
+  it('non-OK rows draw their glyph before the value; OK rows none (T22-023)', () => {
+    const h = harness(Canvas2DEngine);
+    show(h, spec(), cats(THREE));
+    const t = texts(h);
+    expect(t).toContain('■');
+    expect(t).toContain('◐');
+    expect(t).toContain('host-0001');
+    expect(t).toContain('95 %');
+    // One glyph per non-OK row, no OK glyph.
+    expect(t.filter((x) => x === '■' || x === '◐')).toHaveLength(2);
+  });
+
+  it('lcd: 4 px segments with 2 px gaps, lit in their own position’s state, unlit as track', () => {
+    const h = harness(Canvas2DEngine);
+    show(h, spec({ mode: 'lcd' }), cats([host(1, 95)]));
+    const segs = h
+      .layer()
+      .calls('fillRect')
+      .filter((o) => o.args[2] === LCD_SEGMENT);
+    expect(segs.length).toBeGreaterThan(20);
+    const xs = segs.map((o) => Number(o.args[0]));
+    expect((xs[1] ?? 0) - (xs[0] ?? 0)).toBe(LCD_SEGMENT + LCD_GAP);
+    const colourOf = segs.map((o) => o.fillStyle);
+    const firstFailing = colourOf.indexOf(colours.state.failing);
+    const firstWatch = colourOf.indexOf(colours.state.watch);
+    expect(colourOf[0]).toBe(colours.state.ok);
+    expect(firstWatch).toBeGreaterThan(0);
+    expect(firstFailing).toBeGreaterThan(firstWatch);
+    // Past 95 %: unlit segments in the track colour.
+    expect(colourOf.at(-1)).toBe(colours.chip);
+  });
+
+  it('gradient: a value-axis ramp through the steps’ colours; without thresholds 70 → 100 %', () => {
+    const h = harness(Canvas2DEngine);
+    show(h, spec({ mode: 'gradient' }), cats([host(1, 95)]));
+    const ramps = h.layer().ops.filter((o) => o.op === 'fill' && o.stops !== null);
+    expect(ramps.length).toBeGreaterThan(0);
+    const stops = ramps[0]?.stops?.map(([, c]) => c.slice(0, 7)) ?? [];
+    expect(stops).toContain(colours.state.ok);
+    expect(stops).toContain(colours.state.watch);
+    expect(stops).toContain(colours.state.failing);
+    const plain = harness(Canvas2DEngine);
+    const bare = spec({ mode: 'gradient', thresholds: [] });
+    show(plain, bare, cats([host(1, 60, false)]));
+    const ramp = plain.layer().ops.find((o) => o.op === 'fill' && o.stops !== null);
+    const series = seriesPalette.dark;
+    expect(series.map((c) => c.slice(0, 7))).toContain(ramp?.stops?.[0]?.[1].slice(0, 7));
+    expect(ramp?.stops?.map(([, c]) => c.slice(7, 9).toUpperCase())).toEqual(['B3', 'FF']);
+  });
+});
+
+describe('unit:bargauge-canvas virtualisation (T22-029)', () => {
+  it('2 000 rows draw only the rows in view; the wheel scrolls them', () => {
+    const h = harness(Canvas2DEngine);
+    const rows = many(2000);
+    show(h, spec(), cats(rows), 600, 240);
+    const drawn = (): string[] => texts(h).filter((t) => t.startsWith('host-'));
+    const first = drawn();
+    expect(first.length).toBeLessThanOrEqual(Math.ceil(240 / GAUGE_ROW.comfortable) + 1);
+    expect(first[0]).toBe('host-0001');
+    h.layer().clearOps();
+    const e = wheel(h.canvas, 300, 100, { deltaY: 10 * GAUGE_ROW.comfortable, ctrlKey: false });
+    h.flush();
+    expect(e.defaultPrevented).toBe(true);
+    expect(drawn()[0]).not.toBe('host-0001');
+    expect(drawn()).toContain('host-0012');
+  });
+
+  it('at the top a wheel up is the page’s; rows that fit never scroll', () => {
+    const h = harness(Canvas2DEngine);
+    expect(show(h, spec(), cats(many(2000))).seriesShown).toBe(2000);
+    expect(wheel(h.canvas, 300, 100, { deltaY: -50, ctrlKey: false }).defaultPrevented).toBe(false);
+    const few = harness(Canvas2DEngine);
+    show(few, spec(), cats(THREE));
+    expect(wheel(few.canvas, 300, 50, { deltaY: 50, ctrlKey: false }).defaultPrevented).toBe(false);
+  });
+
+  it('End reaches the last row: marked, scrolled into view, its name drawn', () => {
+    const div = document.createElement('div');
+    const h = harness(Canvas2DEngine, { keyTarget: div });
+    const rows = many(2000);
+    show(h, spec(), cats(rows), 600, 240);
+    div.dispatchEvent(new FocusEvent('focus'));
+    h.flush();
+    expect(h.mark.at(-1)).toMatchObject({ source: 'keyboard', index: 0 });
+    h.layer().clearOps();
+    key(div, 'End');
+    h.flush();
+    const m = h.mark.at(-1);
+    expect(m).toMatchObject({ source: 'keyboard', index: 1999, key: fkey(2000) });
+    expect(m?.yCss).toBeGreaterThan(0);
+    expect(m?.yCss).toBeLessThan(240);
+    expect(texts(h)).toContain('host-2000');
+  });
+
+  it('setFocusMark(key) focuses that row and scrolls it into view (ADR-0047)', () => {
+    const div = document.createElement('div');
+    const h = harness(Canvas2DEngine, { keyTarget: div });
+    show(h, spec(), cats(many(2000)), 600, 240);
+    h.frame.setFocusMark(fkey(1500));
+    div.dispatchEvent(new FocusEvent('focus'));
+    h.flush();
+    expect(h.mark.at(-1)).toMatchObject({ source: 'keyboard', index: 1499, key: fkey(1500) });
+    expect(texts(h)).toContain('host-1500');
+    key(div, 'Enter');
+    expect(h.pick.at(-1)).toEqual({ keys: [fkey(1500)], gesture: 'click', source: 'keyboard' });
+  });
+
+  it('a click after a scroll picks the row under the pointer', () => {
+    const h = harness(Canvas2DEngine);
+    show(h, spec(), cats(many(2000)), 600, 240);
+    wheel(h.canvas, 300, 100, { deltaY: 100 * GAUGE_ROW.comfortable, ctrlKey: false });
+    h.flush();
+    const y = 5 * GAUGE_ROW.comfortable + 2;
+    pointer(h.canvas, 'pointermove', 300, y);
+    pointer(h.canvas, 'pointerdown', 300, y, { buttons: 1 });
+    pointer(h.canvas, 'pointerup', 300, y);
+    h.flush();
+    const k = h.pick.at(-1)?.keys[0];
+    expect(k).toBeDefined();
+    // Row 100 + 5 (± one for the top padding).
+    const n = parseInt(k ?? '0', 16);
+    expect(n).toBeGreaterThanOrEqual(105);
+    expect(n).toBeLessThanOrEqual(106);
+    expect(h.mark.at(-1)).toMatchObject({ source: 'pointer', key: k });
+  });
+});
+
+describe('unit:bargauge-canvas seam (ADR-0047)', () => {
+  it('validateFrameData: categories only, at most 2 000 rows', () => {
+    const s = spec();
+    expect(validateFrameData(s, cats(many(2000)))).toBeNull();
+    expect(validateFrameData(s, cats(many(2001)))).toEqual({ code: 'cap', count: 2001, max: 2000 });
+    expect(validateFrameData(s, { kind: 'series', series: [] })).toEqual({ code: 'kind' });
+  });
+
+  it('vertical: one column per row, the value on top', () => {
+    const h = harness(Canvas2DEngine);
+    const s = show(h, spec({ orientation: 'vertical' }), cats(THREE), 300, 240);
+    expect(s.seriesShown).toBe(3);
+    expect(texts(h)).toContain('95 %');
+    expect(h.layer().ops.some((o) => o.fillStyle === colours.state.failing)).toBe(true);
+  });
+});

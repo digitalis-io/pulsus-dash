@@ -13,7 +13,8 @@
  *
  * A bar chart (ADR-0028, ADR-0029) has no camera: its pointer events and its key target's keydown,
  * `focus` and `focusout` go to the `BarHooks`, and its wheel, gestures, double click and context
- * menu are ignored.
+ * menu are ignored. A bar gauge (ADR-0047) is the same, except that its wheel goes to the hooks,
+ * which scroll its rows.
  *
  * The range morph (`morph.ts`): `setTimeWindow(w, 'morph')` with no gesture tweens the drawn view
  * from the one on screen to `w`, and the auto value domain from the drawn one to the stage's
@@ -626,12 +627,17 @@ export class FrameController {
     }
   }
 
+  /** A bar chart or a bar gauge (ADR-0028, ADR-0047): no camera, the bar hooks instead. */
   private isBar(): boolean {
-    return this.spec?.kind === 'barchart';
+    return this.spec?.kind === 'barchart' || this.spec?.kind === 'bargauge';
   }
 
   private onWheel(e: WheelEvent): void {
-    if (this.isBar()) return;
+    if (this.isBar()) {
+      // A bar gauge scrolls its rows; a bar chart leaves the wheel to the page.
+      if (this.bar?.wheel?.(e) === true) e.preventDefault();
+      return;
+    }
     const g = this.gesture;
     if (g?.kind === 'press') {
       // A wheel during a press is consumed and ignored.
