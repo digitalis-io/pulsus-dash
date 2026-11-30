@@ -360,7 +360,7 @@ Filed with this design, in build order. Each issue ships its gallery pages, its 
 I-6 (#410) is delivered by #69 (Parts 1, 2, 4 and 5: the GPU engine's 3D forms, the morph and the
 overlay and axis forms of §4.3) and is closed against it. I-4 (#408) and I-5 (#409) keep only the
 application side: resolving the keys, the Canvas 2D drawing and the editor; the engine draws their
-3D forms from #69 Part 1 ([ADR-0044](../adr/0044-chart-3d-view-and-engine-rebind.md)).
+3D forms from #69 Part 1 ([ADR-0044](../adr/0044-chart-3d-view-and-engine-rebind.md)). #69 Part 1 gives the 3D forms of the axes that `main` has (linear scales and the right axis); log, symlog and soft and hard limits arrive with I-4 (#408), which ships their 2D and 3D forms together.
 
 [T29](T29-3d-forms-of-the-metrics-kinds.md) (#404) designs the 3D forms of the other metrics kinds under amended VIZ-031.
 

@@ -666,7 +666,7 @@ wins:
 | 2 | The session is marked failed (`failFlag.ts`: a trap, a second device loss, or a failed boot, below) | Canvas 2D |
 | 3 | `?mode=mtr` or `?mode=static` (MT-R is #269, Static's PNGs #270) | Canvas 2D |
 | 4 | No `OffscreenCanvas`, or neither WebGPU nor WebGL2 | Canvas 2D |
-| 5 | `?mode=st`, not cross-origin isolated, or no `Atomics.waitAsync` | the routing engine on the **single-thread engine** (`mode: 'st'`, [below](#the-single-thread-engine-part-c2d2)) |
+| 5 | `?mode=st` (or `?mode=st-t2`, the same on WebGL2, #69 Part 1), not cross-origin isolated, or no `Atomics.waitAsync` | the routing engine on the **single-thread engine** (`mode: 'st'`, [below](#the-single-thread-engine-part-c2d2)) |
 | 6 | Otherwise: no flag, `wasm`, empty or any other value | the routing engine (line frames on the engine, the other kinds on Canvas 2D); `?mode=t2` forces WebGL2 |
 
 There are two overrides, and only `canvas2d` does anything: `?engine=canvas2d` on a page, and a
@@ -747,7 +747,7 @@ the text for its reason (`engineMode()` in `engine/index.ts`, first match):
 
 | Reason | When | Text |
 |---|---|---|
-| `forced` | `?mode=st` | "Reduced performance: the single-thread chart engine was requested for this page." |
+| `forced` | `?mode=st` or `?mode=st-t2` | "Reduced performance: the single-thread chart engine was requested for this page." |
 | `isolation` | not cross-origin isolated | "Reduced performance: cross-origin isolation is off (ask your admin)." |
 | `waitAsync` | isolated, no `Atomics.waitAsync` | "Reduced performance: this browser lacks a feature the fast chart engine needs." |
 
