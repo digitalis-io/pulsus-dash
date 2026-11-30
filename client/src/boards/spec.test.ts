@@ -1546,11 +1546,11 @@ describe('unit:board-spec-table-instant (TS)', () => {
   });
 
   it('table query type rows match the server, and their keys have en-GB text', () => {
-    const rows = cases.filter((c) => c.name.startsWith('table-query-type'));
+    const rows = cases.filter((c) => c.name.startsWith('query-type-'));
     expect(rows.map((c) => c.name)).toEqual([
-      'table-query-type',
-      'table-query-type-type',
-      'table-query-type-bargauge',
+      'query-type-table',
+      'query-type-table-type',
+      'query-type-bargauge',
     ]);
     for (const c of rows) {
       expect(checkBoardSpec(c.spec), c.name).toEqual(
@@ -1574,4 +1574,4 @@ describe('unit:board-spec-table-instant (TS)', () => {
 });
 
 /** The SHA-256 of `v25-table-instant.json`'s canonical form (the Go `v25CanonicalSHA256`). */
-const V25_SHA256 = '0000000000000000000000000000000000000000000000000000000000000000';
+const V25_SHA256 = '1beb1529a82e0e4bd50c6d75f4b1818a6e045c5dc159702a31128f1ba051175c';

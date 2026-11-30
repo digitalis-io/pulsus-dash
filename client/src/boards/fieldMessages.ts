@@ -36,6 +36,7 @@ export function saveFieldMessage(spec: BoardSpec, f: FieldError): string {
   if (legendListUnsupported(spec, f)) return t('board.save.legendListUnsupported');
   if (logDisplayUnsupported(spec, f)) return t('board.save.logDisplayUnsupported');
   if (refreshZoneUnsupported(f)) return t('board.save.refreshZoneUnsupported');
+  if (tableInstantUnsupported(spec, f)) return t('board.save.tableInstantUnsupported');
   if (statInstantUnsupported(f)) return t('board.save.statInstantUnsupported');
   if (queriesUnsupported(f)) return t('board.save.queriesUnsupported');
   if (styleUnsupported(f)) return t('board.save.styleUnsupported');
@@ -210,6 +211,21 @@ const QUERY_TYPE_POINTER = /^(?:\/sections\/\d+)?\/panels\/\d+\/vis\/options\/qu
  */
 export function statInstantUnsupported(f: FieldError): boolean {
   return f.messageKey === 'board.json.unknownKey' && QUERY_TYPE_POINTER.test(f.pointer);
+}
+
+const PANEL_POINTER = /^(?:\/sections\/(\d+))?\/panels\/(\d+)\//;
+
+/**
+ * Whether `f` is an older server's refusal of a table's query type (T22-020): a server before the
+ * table-instant version (board spec v25) answers `board.json.unknownKey` at a table panel's
+ * `…/vis/options/queryType`, shown as "This server does not support instant table panels yet".
+ */
+export function tableInstantUnsupported(spec: BoardSpec, f: FieldError): boolean {
+  if (!statInstantUnsupported(f)) return false;
+  const m = PANEL_POINTER.exec(f.pointer);
+  if (m === null) return false;
+  const panels = m[1] === undefined ? spec.panels : spec.sections[Number(m[1])]?.panels;
+  return panels?.[Number(m[2])]?.vis.kind === 'table';
 }
 
 const QUERIES_POINTER = /^(?:\/sections\/\d+)?\/panels\/\d+\/queries$/;

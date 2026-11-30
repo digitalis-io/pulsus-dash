@@ -502,6 +502,10 @@ A **Table** panel shows a query's result as rows and columns.
 - **Rows.** By default there is one row per series. Each label is a column, followed by the last
   value; Reducers in the panel editor add Mean, Max and the others. **Rows: Time** gives one row
   per timestamp instead, with a column per series.
+- **Query type.** **Range** (the default) reads the series over the whole time range and reduces
+  each to its values. **Instant** sends one instant query at the end of the time range instead:
+  each series' value now, one row per series. A server that does not know instant tables yet
+  refuses the save with "This server does not support instant table panels yet".
 - **Several queries.** With two to four queries, each query's rows follow one another after a
   **Query** column. **Join by** a label (for example `instance`) puts every query's value for that
   label on one row, as `Last #A`, `Last #B` and so on. A query without a value for a row leaves its

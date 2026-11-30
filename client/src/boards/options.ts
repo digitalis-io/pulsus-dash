@@ -283,6 +283,7 @@ export const OPTION_KEYS: Readonly<Record<PanelVisKind, readonly OptionKey[]>> =
     'sort',
     'labels',
     'groupBy',
+    'queryType',
     'rows',
     'reducers',
     'joinBy',

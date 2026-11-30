@@ -202,8 +202,11 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
     timeReady && widthPx !== null && widthPx > 0
       ? (promGrid(fromMs, toMs, sampleWidthPx(widthPx))?.stepMs ?? null)
       : null;
-  // A stat with `queryType: 'instant'` (#292) sends one instant query at the window's end.
-  const instantStat = panel.vis.kind === 'stat' && panel.vis.options?.queryType === 'instant';
+  // A stat (#292) or a table (T22-020, board spec v25) with `queryType: 'instant'` sends one
+  // instant query at the window's end.
+  const instantStat =
+    (panel.vis.kind === 'stat' || panel.vis.kind === 'table') &&
+    panel.vis.options?.queryType === 'instant';
   const kind = useMemo(
     // A loading variable holds the idle key: the panel shows Loading (plan #289 §4.4).
     () => {

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.37-rc · 2026-11-30 |
+| **Version** | 1.38-rc · 2026-11-30 |
 | **Milestone** | M-UI1 (sanitiser, links) → M-UI3 (geomap 2D core) → M-UI5 (widgets) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0024](../adr/0024-markdown-runtime-dependencies.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0027](../adr/0027-geomap-frame-seam.md) |
 | **Source draft** | plans/153, plans/181, plans/184 (not tracked) |
@@ -1380,6 +1380,7 @@ gate whatever its number).
 | table version | the kinds `table` and `bargauge` and their `vis.options` ([T22](T22-value-categorical-and-table-panels.md) §4.7.8) | #155 (B2 #414, coded; the bar gauge drawn by B3 #415) | v19 |
 | style version | a line's `vis.options` `fillOpacity`, `gradientMode`, `stack`, `stackGroup` ([T27](T27-time-series-style-axes-and-overlays.md) §6) | #405 (I-1) | v20 |
 | histogram version | the kind `histogram` and its `vis.options` `binMode`, `binCount`, `binWidth`, `scale`, `groupMode`, `cumulative` ([T21](T21-time-and-distribution-panels.md) §5) | #208 (Part 2) | v21 |
+| table-instant version | a table's `vis.options.queryType` (`range`, `instant`; [T22](T22-value-categorical-and-table-panels.md) T22-020, §6.5.1) | the instant table | v25 (after v22 to v24 of #406, #407, #408) |
 | gauge version | the kinds `gauge` and `bullet` and their `vis.options` (`target`, `bands`; [T22](T22-value-categorical-and-table-panels.md) §4.8.2) | #165 (D1) | the next free (v22 or later) |
 | grouped-bars version | a bar chart's `vis.options` `groupBy` and `groupMode` ([T22](T22-value-categorical-and-table-panels.md) §4.9.2) | #167 (E1) | the next free (v22 or later) |
 | status-history version | the kind `statusHistory` and its `vis.options` (`worstIs`, `rowSort`; [T21](T21-time-and-distribution-panels.md) §4.7.2), after the state timeline's (#170) | #166 (G1) | the next free (v22 or later) |
@@ -3260,3 +3261,4 @@ None.
 | 1.35-rc | 2026-11-30 | #199 (A2, the Clock; numbered after #414's 1.34-rc): §10 `unit:countdown-due` marks the 125 000 row announced (its next text first reads `1 min`, T24-012) and `unit:wall-clock` hides at r = 150 s, so the resume crosses `1 min` while hidden; the 90 s case crossed nothing T24-012 announces |
 | 1.36-rc | 2026-11-30 | #405: §5.0 gains the style version row (v20, a line's fill and stacking); the pending versions are the next free from v21 |
 | 1.37-rc | 2026-11-30 | #208: §5.0 gains the histogram version row (v21); the pending versions are the next free from v22 |
+| 1.38-rc | 2026-11-30 | The instant table: §5.0 gains the table-instant version row (v25, after v22 to v24 of #406, #407 and #408) |

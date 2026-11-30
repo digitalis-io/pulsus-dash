@@ -1446,7 +1446,7 @@ func TestV21HistogramFixture(t *testing.T) {
 
 // v25CanonicalSHA256 is the SHA-256 of v25-table-instant.json's canonical form; boards/spec.test.ts
 // holds the same value, so the two canonical forms are byte-equal.
-const v25CanonicalSHA256 = "0000000000000000000000000000000000000000000000000000000000000000"
+const v25CanonicalSHA256 = "1beb1529a82e0e4bd50c6d75f4b1818a6e045c5dc159702a31128f1ba051175c"
 
 // unit:board-spec-table-instant (T22-020, T11-016): board spec v25, the table-instant version, after
 // v22 to v24 (#406, #407, #408). The fixture holds an instant table and a range one; its first

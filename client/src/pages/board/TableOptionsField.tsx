@@ -251,6 +251,28 @@ export function TableOptionsField(p: TableOptionsFieldProps): JSX.Element {
   return (
     <fieldset className={cx(styles['options'])} data-table-options="">
       <div>
+        <SegmentedControl<'range' | 'instant'>
+          label={t('editor.stat.queryType')}
+          options={OPTION_VALUES.queryType.map((id) => ({
+            id,
+            label: t(`editor.stat.queryType.${id}`),
+          }))}
+          value={o?.queryType ?? 'range'}
+          isDisabled={p.readOnly}
+          onChange={(v) => {
+            set('queryType', v === 'range' ? undefined : v);
+          }}
+        />
+        <p className={cx(styles['optionsHint'])}>
+          {t(
+            o?.queryType === 'instant'
+              ? 'editor.table.queryType.hint.instant'
+              : 'editor.table.queryType.hint.range',
+          )}
+        </p>
+        <FieldError error={p.errorAt('queryType')} />
+      </div>
+      <div>
         <SegmentedControl
           label={t('editor.table.rows')}
           options={OPTION_VALUES.rows.map((id) => ({ id, label: t(`editor.table.rows.${id}`) }))}
