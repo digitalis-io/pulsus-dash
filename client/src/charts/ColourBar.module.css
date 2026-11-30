@@ -1,0 +1,132 @@
+/* The colour bar (T30-007): right of the plot, the plot's height, 8 px wide with 2 px corners;
+   its ticks and the unit beside it; placed through CSSOM (no inline styles, T01-010). */
+.bar {
+  position: absolute;
+  top: 0;
+  /* At the start of the frame's room, after a gap. */
+  right: calc(var(--size-colour-bar-room) - var(--space-2) - var(--size-colour-bar));
+  width: var(--size-colour-bar);
+  border-radius: calc(var(--radius-xs) / 2);
+  pointer-events: none;
+}
+
+.ramp {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--bar-ramp);
+}
+
+.band {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  background: var(--state-colour);
+}
+
+.band:first-child {
+  border-radius: 0 0 calc(var(--radius-xs) / 2) calc(var(--radius-xs) / 2);
+}
+
+.band:last-child {
+  border-radius: calc(var(--radius-xs) / 2) calc(var(--radius-xs) / 2) 0 0;
+}
+
+.glyph {
+  position: absolute;
+  right: calc(100% + var(--space-0-5));
+  translate: 0 50%;
+  color: var(--state-text);
+  font-size: var(--font-size-xs);
+  line-height: 1;
+}
+
+.tick {
+  position: absolute;
+  left: calc(100% + var(--space-1));
+  translate: 0 50%;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  line-height: 1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.unit {
+  position: absolute;
+  bottom: calc(100% + var(--space-1));
+  left: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* The hovered value (T30-007): a caret pointing at the bar from its left. */
+.caret {
+  position: absolute;
+  right: 100%;
+  width: 0;
+  height: 0;
+  border-block: var(--space-1) solid transparent;
+  border-left: var(--space-1) solid var(--text);
+  translate: 0 50%;
+}
+
+/* A narrow plot's legend chip (T30-007), over the plot's top right corner. */
+.chip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-xs);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* Forced colours (T30-006): the bands as a list with their patterns and glyphs. */
+.list {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: calc(2 * var(--size-colour-bar-room) - var(--space-2));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-xs);
+  pointer-events: none;
+}
+
+.list li {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  white-space: nowrap;
+}
+
+.pattern {
+  width: var(--space-4);
+  border-top: var(--border-hairline) solid currentcolor;
+}
+
+.pattern[data-state='watch'] {
+  border-top-style: dashed;
+}
+
+.pattern[data-state='degraded'] {
+  border-top-style: dashed;
+  border-top-width: var(--border-hairline);
+}
+
+.pattern[data-state='failing'] {
+  border-top-style: dotted;
+}
+
+/* A swatch in its band's state colour (T30-007), over the series swatch class it keeps for its
+   size and shape. */
+.paintState[data-band] {
+  background: var(--state-colour);
+}

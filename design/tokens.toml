@@ -331,6 +331,9 @@ page-padding = 20
 page-padding-top = 12
 board-gap = 12
 chart = 240
+# The colour bar (T30-007): its width, and the room right of the plot it takes with its ticks.
+colour-bar = 8
+colour-bar-room = 56
 chart-stat = 120
 chart-tick = 4
 chart-line = 1.5

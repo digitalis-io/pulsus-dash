@@ -12,6 +12,8 @@ import { cx } from '../kit/cx';
 import styles from './ChartFrame.module.css';
 import { pointerWindowStart, rowWindow, sortedRows, TOOLTIP_ROWS } from './chartText';
 import { StateLines } from './StateTooltip';
+import { StateEncoding } from '../theme/stateEncoding';
+import { swatchPaint, type ColourScale } from './colourScale';
 
 export interface ChartTooltipProps {
   readonly hover: HoverEvent | null;
@@ -21,6 +23,11 @@ export interface ChartTooltipProps {
   readonly timeZone: string;
   /** The rows are a stack's (T27-004): a "Stacked total" row follows them. */
   readonly stacked?: boolean;
+  /**
+   * The frame's colour scale (T30-007): each swatch takes the colour at its row's value, and with
+   * thresholds the row names its band; null or absent = the series colours.
+   */
+  readonly scale?: ColourScale | null;
   readonly ref?: Ref<HTMLDivElement>;
 }
 
@@ -36,6 +43,7 @@ export function ChartTooltip({
   unit,
   timeZone,
   stacked = false,
+  scale = null,
   ref,
 }: ChartTooltipProps) {
   const rows = hover === null ? [] : sortedRows(hover.rows);
@@ -67,27 +75,50 @@ export function ChartTooltip({
               ? ''
               : `${formatDate(hover.tMs, timeZone)}, ${formatTime(hover.tMs, timeZone)} ${formatZoneShort(timeZone, hover.tMs)}`}
           </div>
-          {rows.slice(start, end).map((r, k) => (
-            <div
-              key={r.key}
-              className={cx(styles['row'])}
-              data-row=""
-              data-selected={keyboard && start + k === selected ? '' : undefined}
-            >
-              <span
-                className={cx(
-                  styles['swatch'],
-                  r.colourIndex === null ? undefined : styles[`s${String(r.colourIndex + 1)}`],
-                )}
-              />
-              <span className={cx(styles['name'])} data-name="">
-                {r.name}
-              </span>
-              <span className={cx(styles['value'])} data-value="">
-                {formatValue(r.value, unit)}
-              </span>
-            </div>
-          ))}
+          {rows.slice(start, end).map((r, k) => {
+            const paint = swatchPaint(scale, r.value);
+            return (
+              <div
+                key={r.key}
+                className={cx(styles['row'])}
+                data-row=""
+                data-selected={keyboard && start + k === selected ? '' : undefined}
+              >
+                <span
+                  className={cx(
+                    styles['swatch'],
+                    paint === null && r.colourIndex !== null
+                      ? styles[`s${String(r.colourIndex + 1)}`]
+                      : undefined,
+                    paint?.kind === 'state' ? styles['swatchState'] : undefined,
+                    paint?.kind === 'state' ? StateEncoding[paint.state].className : undefined,
+                  )}
+                  data-band={paint?.kind === 'state' ? paint.state : undefined}
+                  ref={(el) => {
+                    // The ramp's colour at the value, through CSSOM (T01-010).
+                    if (el !== null) {
+                      el.style.backgroundColor = paint?.kind === 'colour' ? paint.colour : '';
+                    }
+                  }}
+                />
+                <span className={cx(styles['name'])} data-name="">
+                  {r.name}
+                  {paint?.kind === 'state' && (
+                    <span
+                      className={cx(styles['band'], StateEncoding[paint.state].className)}
+                      data-band-name=""
+                    >
+                      {' '}
+                      {paint.text}
+                    </span>
+                  )}
+                </span>
+                <span className={cx(styles['value'])} data-value="">
+                  {formatValue(r.value, unit)}
+                </span>
+              </div>
+            );
+          })}
           {stacked && n > 0 && (
             <div className={cx(styles['row'])} data-stacked-total="">
               <span className={cx(styles['swatch'])} />

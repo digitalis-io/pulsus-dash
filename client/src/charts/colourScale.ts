@@ -1,0 +1,188 @@
+/**
+ * The colour scale a line frame shows (T30-007): its source, the ramp's domain or the threshold
+ * bands, and what the DOM draws from it: the colour bar's gradient, bands and ticks, the hovered
+ * value's caret, and the paint of a tooltip or legend swatch at a value. Shared by every renderer:
+ * the bar is DOM (ADR-0056 decision 4).
+ */
+import type {
+  FrameSummary,
+  HealthState,
+  ThemeName,
+  ThresholdLine,
+  Unit,
+  VisSpec,
+} from '../engine/api';
+import { formatCompact, tickBase } from '../i18n/format';
+import { LABEL_HEIGHT } from '../engine/canvas2d/layout';
+import { valueTicks } from '../engine/canvas2d/valueTicks';
+import { StateColours } from '../theme/stateColours';
+import { t } from '../i18n/t';
+import { LINEAR, bandOf, rampColour, rampCoord } from '../vis/colourBy';
+
+/** The colour bar's ticks at most (T30-007). */
+export const MAX_BAR_TICKS = 6;
+/** Under this plot width the bar becomes a legend chip (T30-007). */
+export const BAR_MIN_PLOT = 240;
+/** The CSS gradient's stops of the value ramp. */
+const CSS_STOPS = 16;
+
+export interface ColourScale {
+  readonly source: 'value' | 'thresholds';
+  /** The ramp's [lo, hi] (`value`); the drawn axis's (`thresholds`). */
+  readonly domain: { readonly lo: number; readonly hi: number };
+  readonly lines: readonly ThresholdLine[];
+  readonly direction: 'above' | 'below';
+  readonly theme: ThemeName;
+  readonly unit: Unit;
+}
+
+/**
+ * The scale of `spec` in view `view` (its resolved source, T30-001), or null: series colours,
+ * forced colours (T30-006), no drawn axis. `auto` is the axis's last auto domain (the ramp's
+ * default, never the pin).
+ */
+export function colourScaleOf(
+  spec: VisSpec,
+  view: '2d' | '3d',
+  summary: FrameSummary | null,
+  auto: { readonly min: number; readonly max: number } | null,
+  theme: ThemeName,
+): ColourScale | null {
+  if (spec.kind !== 'line' || spec.colourBy === undefined || spec.bandPatterns === true) {
+    return null;
+  }
+  const axis = summary?.valueAxis ?? null;
+  if (axis === null) return null;
+  const lines = (spec.thresholds ?? []).filter((l) => Number.isFinite(l.value));
+  const src = view === '2d' ? spec.colourBy.d2 : spec.colourBy.d3;
+  const direction = spec.thresholdDirection ?? 'above';
+  const base = { lines, direction, theme, unit: spec.unit } as const;
+  if (src === 'thresholds' && lines.length > 0) {
+    return { ...base, source: 'thresholds', domain: { lo: axis.min, hi: axis.max } };
+  }
+  if (src === 'series') return null;
+  const a = auto ?? { min: axis.min, max: axis.max };
+  return { ...base, source: 'value', domain: spec.colourDomain ?? { lo: a.min, hi: a.max } };
+}
+
+/** A swatch's paint at a value (T30-007): the ramp's colour, or the band's state and name. */
+export type SwatchPaint =
+  | { readonly kind: 'colour'; readonly colour: string }
+  | { readonly kind: 'state'; readonly state: HealthState; readonly text: string };
+
+/** The band name of `v` ("◐ Watch ≥ 80 ms"; "● OK" below every step). */
+export function bandText(s: ColourScale, v: number): { state: HealthState; text: string } {
+  const state = bandOf(v, s.lines, s.direction);
+  const e = StateColours[state];
+  // The crossed step of that state furthest along the direction names the band.
+  const steps = s.lines.filter(
+    (l) => l.state === state && (s.direction === 'above' ? v >= l.value : v <= l.value),
+  );
+  const step = steps.sort((a, b) =>
+    s.direction === 'above' ? b.value - a.value : a.value - b.value,
+  )[0];
+  const text =
+    step === undefined ? `${e.glyph} ${t(e.label)}` : `${e.glyph} ${t(e.label)} ${step.label}`;
+  return { state, text };
+}
+
+/** The paint of a swatch for value `v`; null for no finite value. */
+export function swatchPaint(s: ColourScale | null, v: number | null): SwatchPaint | null {
+  if (s === null || v === null || !Number.isFinite(v)) return null;
+  if (s.source === 'thresholds') return { kind: 'state', ...bandText(s, v) };
+  return { kind: 'colour', colour: rampColour(s.theme, rampCoord(v, LINEAR, s.domain)) };
+}
+
+/** A tick of the bar: its value's place from the bottom (0) to the top (1), and its label. */
+export interface BarTick {
+  readonly value: number;
+  readonly at: number;
+  readonly label: string;
+}
+
+/** A band of the bar: from `from` to `to` (0 bottom, 1 top), its state and glyph. */
+export interface BarBand {
+  readonly state: HealthState;
+  readonly from: number;
+  readonly to: number;
+  readonly glyph: string;
+}
+
+export interface BarModel {
+  readonly source: 'value' | 'thresholds';
+  /** The value ramp's CSS gradient (to top in OKLab); null for bands. */
+  readonly gradient: string | null;
+  readonly bands: readonly BarBand[];
+  readonly ticks: readonly BarTick[];
+  /** The unit, drawn on top; null for none. */
+  readonly unit: string | null;
+  /** The legend chip's text (a narrow plot). */
+  readonly chip: string;
+}
+
+/** A value's place on the bar (0 bottom, 1 top). */
+export function barAt(s: ColourScale, v: number): number {
+  if (s.source === 'value') return rampCoord(v, LINEAR, s.domain);
+  const span = s.domain.hi - s.domain.lo;
+  return span > 0 ? Math.min(1, Math.max(0, (v - s.domain.lo) / span)) : 0.5;
+}
+
+/** At most `n` of `xs`, evenly thinned, the first kept. */
+function thin<T>(xs: readonly T[], n: number): T[] {
+  if (xs.length <= n) return [...xs];
+  const step = Math.ceil(xs.length / n);
+  return xs.filter((_, k) => k % step === 0);
+}
+
+/** The colour bar of `s` at a plot height of `height` CSS px (T30-007). */
+export function barModel(s: ColourScale, height: number, unitLabel: string | null): BarModel {
+  const { lo, hi } = s.domain;
+  if (s.source === 'value') {
+    const vt = valueTicks(lo, hi, Math.max(1, height), LABEL_HEIGHT, tickBase(s.unit));
+    const tol = 1e-9 * Math.max(1, Math.abs(hi - lo));
+    const inside = vt.ticks.filter((v) => v >= lo - tol && v <= hi + tol);
+    const stops = Array.from({ length: CSS_STOPS }, (_, j) => {
+      const f = j / (CSS_STOPS - 1);
+      return `${rampColour(s.theme, f)} ${String(Math.round(f * 1000) / 10)}%`;
+    });
+    return {
+      source: 'value',
+      gradient: `linear-gradient(to top in oklab, ${stops.join(', ')})`,
+      bands: [],
+      ticks: thin(inside, MAX_BAR_TICKS).map((v) => ({
+        value: v,
+        at: barAt(s, v),
+        label: formatCompact(v, s.unit),
+      })),
+      unit: unitLabel,
+      chip: t('chart.colourBar.valueChip', {
+        lo: formatCompact(lo, s.unit),
+        hi: formatCompact(hi, s.unit),
+      }),
+    };
+  }
+  // The bands at the plot's rows: cut at each step inside the drawn domain.
+  const cuts = [...new Set(s.lines.map((l) => l.value).filter((v) => v > lo && v < hi))].sort(
+    (a, b) => a - b,
+  );
+  const edges = [lo, ...cuts, hi];
+  const bands: BarBand[] = [];
+  for (let k = 0; k + 1 < edges.length; k++) {
+    const a = edges[k] ?? lo;
+    const b = edges[k + 1] ?? hi;
+    const state = bandOf((a + b) / 2, s.lines, s.direction);
+    bands.push({ state, from: barAt(s, a), to: barAt(s, b), glyph: StateColours[state].glyph });
+  }
+  return {
+    source: 'thresholds',
+    gradient: null,
+    bands,
+    ticks: thin(cuts, MAX_BAR_TICKS).map((v) => ({
+      value: v,
+      at: barAt(s, v),
+      label: formatCompact(v, s.unit),
+    })),
+    unit: unitLabel,
+    chip: t('chart.colourBar.bandsChip', { n: s.lines.length + 1 }),
+  };
+}

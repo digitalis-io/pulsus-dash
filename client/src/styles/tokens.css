@@ -310,6 +310,8 @@
   --size-chart-sparkline: 32px;
   --size-chart-stat: 120px;
   --size-chart-tick: 4px;
+  --size-colour-bar: 8px;
+  --size-colour-bar-room: 56px;
   --size-control: 28px;
   --size-crumb-max: 160px;
   --size-dialog-editor-height: 720px;

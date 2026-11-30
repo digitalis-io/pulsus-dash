@@ -1526,6 +1526,10 @@ export const messages = {
   'markdown.removal.unresolved': 'Line {line}: a variable has no value.',
   'markdown.removal.depth': 'Line {line}: deeply nested content is shown as plain text.',
 
+  'chart.colourBar.label': 'Colour scale',
+  'chart.colourBar.valueChip': 'Value · {lo}–{hi}',
+  'chart.colourBar.bandsChip': 'Thresholds · {n} bands',
+  'chart.colourBar.bands': 'Threshold bands',
   'state.ok': 'OK',
   'state.watch': 'Watch',
   'state.degraded': 'Degraded',

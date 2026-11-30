@@ -280,6 +280,8 @@ pub mod size {
     pub const CHART_SPARKLINE: f32 = 32.0;
     pub const CHART_STAT: f32 = 120.0;
     pub const CHART_TICK: f32 = 4.0;
+    pub const COLOUR_BAR: f32 = 8.0;
+    pub const COLOUR_BAR_ROOM: f32 = 56.0;
     pub const CONTROL: f32 = 28.0;
     pub const CRUMB_MAX: f32 = 160.0;
     pub const DIALOG_EDITOR_HEIGHT: f32 = 720.0;

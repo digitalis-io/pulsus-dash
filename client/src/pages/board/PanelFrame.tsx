@@ -14,6 +14,8 @@
  * widget panel (board spec v5, plan #198 Part 1 §4.2) is a `WidgetFrame` instead: no run, chart or
  * data tools.
  */
+import { swatchPaint, type ColourScale } from '../../charts/colourScale';
+import type { SeriesRow } from '../../explore/seriesRows';
 import {
   forwardRef,
   memo,
@@ -381,6 +383,8 @@ const PanelChart = memo(function PanelChart({
   const spec = useMemo(() => ({ ...frame.spec, title }), [frame.spec, title]);
   // #69 Part 1 §4.5: a single series in 3D runs the panel query at −1d and −7d.
   const [v3, setV3] = useState<View3dState | null>(null);
+  // T30-007: the frame's colour scale: the legend's swatches at each series' Last value.
+  const [colourScale, setColourScale] = useState<ColourScale | null>(null);
   const { window: win } = useTimeContext();
   const layers = useComparisonLayers(view.compare ?? null, {
     active: spec.kind === 'line' && v3 !== null && v3.p > 0,
@@ -418,6 +422,7 @@ const PanelChart = memo(function PanelChart({
       spec={spec}
       data={data}
       onView3d={setV3}
+      onColourScale={setColourScale}
       pending={<p className={cx(styles['message'])}>{t('panel.loading')}</p>}
       sizeMemo={memo}
       events={markers}
@@ -474,6 +479,9 @@ const PanelChart = memo(function PanelChart({
     total: rows.length,
     isolatedKey: isolation,
     hovered,
+    ...(colourScale === null
+      ? {}
+      : { swatchPaint: (r: SeriesRow) => swatchPaint(colourScale, r.last) }),
   };
   return (
     <div

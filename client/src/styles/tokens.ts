@@ -263,6 +263,8 @@ export const size = {
   "chart-sparkline": 32,
   "chart-stat": 120,
   "chart-tick": 4,
+  "colour-bar": 8,
+  "colour-bar-room": 56,
   "control": 28,
   "crumb-max": 160,
   "dialog-editor-height": 720,
