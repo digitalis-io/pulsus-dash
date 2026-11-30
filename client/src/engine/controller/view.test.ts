@@ -158,4 +158,80 @@ describe('unit:view-controller', () => {
     clock.advance(20);
     expect(sent.at(-1)?.pose).toEqual(def);
   });
+
+  for (const [name, move] of [
+    [
+      'orbit',
+      (vc: ViewController) => {
+        vc.orbit(120, -40);
+      },
+    ],
+    [
+      'pan',
+      (vc: ViewController) => {
+        vc.pan(80, 30);
+      },
+    ],
+    [
+      'dolly',
+      (vc: ViewController) => {
+        vc.wheel(400, 300, -300);
+      },
+    ],
+  ] as const) {
+    it(`a reversed morph out after ${name} keeps its target pose (no jump)`, () => {
+      const { vc, clock, sent } = controller();
+      vc.toggle();
+      clock.advance(320);
+      move(vc);
+      clock.advance(20);
+      const moved = sent.at(-1)?.pose;
+      vc.toggle();
+      clock.advance(100);
+      const out = sent.at(-1);
+      expect(out?.mode).toBe('morph');
+      expect(out?.pose).toEqual(moved);
+      // T again: back towards 3D, still on the pose the morph out left from.
+      vc.toggle();
+      clock.advance(1000 / 60);
+      const back = sent.at(-1);
+      expect(back?.mode).toBe('morph');
+      expect(back?.pose).toEqual(moved);
+      clock.advance(400);
+      expect(sent.at(-1)?.mode).toBe('orbit');
+      expect(sent.at(-1)?.pose).toEqual(moved);
+    });
+  }
+
+  it('a cut during a morph releases the data held for it', () => {
+    const { vc, clock } = controller();
+    const applied: number[] = [];
+    vc.toggle();
+    clock.advance(100);
+    expect(vc.hold(() => applied.push(1))).toBe(true);
+    vc.set('2d', 'cut');
+    clock.advance(1000 / 60);
+    expect(applied).toEqual([1]);
+    expect(vc.state()).toEqual({ view: '2d', p: 0 });
+    // Nothing is held at rest.
+    expect(vc.hold(() => applied.push(2))).toBe(false);
+  });
+
+  it('reduced motion turning on mid-morph: the next T cuts and releases the held data', () => {
+    let reduced = false;
+    const clock = fakeClock();
+    const vc = new ViewController(
+      { send: () => undefined, emit: () => undefined, stage: () => STAGE, lanes: () => 4 },
+      { clock, reducedMotion: () => reduced },
+    );
+    const applied: number[] = [];
+    vc.toggle();
+    clock.advance(100);
+    vc.hold(() => applied.push(1));
+    reduced = true;
+    vc.toggle();
+    clock.advance(1000 / 60);
+    expect(applied).toEqual([1]);
+    expect(vc.state().p).toBe(0);
+  });
 });
