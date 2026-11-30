@@ -171,9 +171,9 @@ Each issue ships gallery pages and docs (`docs/client/charts.md` § "Colour by",
 
 | # | Issue | Depends | IDs | Tests |
 |---|---|---|---|---|
-| C-1 | 2D: tokens, resolver, spec version, LUT and uniforms, Canvas 2D, bar, tooltip, legend, forced colours | #405, #408 | VIZ-150, VIZ-146, VIZ-067 | C1–C4 (2D), C6 |
-| C-2 | 3D: both looks, the morph rule, the workspace control | C-1, #482 | VIZ-150, VIZ-147 | C3 (3D), C5 |
-| C-3 | Editor Colour group, import | C-1, #411 | VIZ-150, VIZ-149 | C5 (editor) |
+| C-1 (#484) | 2D: tokens, resolver, spec version, LUT and uniforms, Canvas 2D, bar, tooltip, legend, forced colours | #405, #408 | VIZ-150, VIZ-146, VIZ-067 | C1–C4 (2D), C6 |
+| C-2 (#485) | 3D: both looks, the morph rule, the workspace control | #484, #482 | VIZ-150, VIZ-147 | C3 (3D), C5 |
+| C-3 (#486) | Editor Colour group, import | #484, #411 | VIZ-150, VIZ-149 | C5 (editor) |
 
 ## 12. Alternatives considered
 
