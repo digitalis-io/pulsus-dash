@@ -247,6 +247,50 @@ describe('unit:workspace-3d', () => {
     });
   });
 
+  it('the Labels option lays the lane labels along the lanes or facing you, kept for the session', async () => {
+    const engine = fakeEngine();
+    mount(engine, new StubApi());
+    const panel = engine.frames[0];
+    if (panel === undefined) throw new Error('no frame');
+    ready(panel);
+    const button = screen.getByRole('button', { name: '3D view' });
+    await userEvent.click(button);
+    await screen.findByRole('dialog');
+    const ws = (): FakeFrame => {
+      const f = engine.frames.at(-1);
+      if (f === undefined) throw new Error('no workspace frame');
+      return f;
+    };
+    const labels = (): unknown => (ws().last('setSpec')?.[0] as { laneLabels?: string }).laneLabels;
+    // Along the lanes by default (absent from the spec).
+    expect(screen.getByRole('radio', { name: 'Along lanes' }).getAttribute('aria-checked')).toBe(
+      'true',
+    );
+    expect(labels()).toBeUndefined();
+    await userEvent.click(screen.getByRole('radio', { name: 'Facing you' }));
+    await waitFor(() => {
+      expect(labels()).toBe('facing');
+    });
+    // Close, then open again: the choice is kept.
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    act(() => {
+      ws().emit('view3d', { available: true, view: '2d', p: 0 });
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    await userEvent.click(button);
+    await screen.findByRole('dialog');
+    expect(screen.getByRole('radio', { name: 'Facing you' }).getAttribute('aria-checked')).toBe(
+      'true',
+    );
+    await waitFor(() => {
+      expect(labels()).toBe('facing');
+    });
+    // Back to along for the other tests (the choice is module state).
+    await userEvent.click(screen.getByRole('radio', { name: 'Along lanes' }));
+  });
+
   it('lists at most 50 lane names, then counts the rest', () => {
     const series = Array.from({ length: 53 }, (_, i) => ({
       key: i.toString(16).padStart(16, '0'),

@@ -403,6 +403,9 @@ export interface HistogramSpec {
   readonly xRange?: XRange | null;
 }
 
+/** How the 3D lane labels lie (owner decision 2026-11-30): along the lanes or facing the viewer. */
+export type LaneLabels = 'along' | 'facing';
+
 /** Validated data, never code. One axis per side; the time axis is the Context window. */
 export type VisSpec =
   | {
@@ -429,6 +432,12 @@ export type VisSpec =
       readonly seriesStyle?: Readonly<Record<string, SeriesStyle>>;
       /** The 3D lines' halo (owner decision 2026-11-30); absent = on. False under forced colours. */
       readonly glow?: boolean;
+      /**
+       * The 3D lane labels' names by series key (the legend's display names); absent = label sets.
+       */
+      readonly laneNames?: Readonly<Record<string, string>>;
+      /** How the 3D lane labels lie (the workspace's "Labels" option); absent = `along`. */
+      readonly laneLabels?: LaneLabels;
     }
   | {
       readonly kind: 'bars';

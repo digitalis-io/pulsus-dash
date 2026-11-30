@@ -242,6 +242,8 @@ interface Workspace3d {
   readonly closing: boolean;
   /** The look the workspace's toggle chose. */
   readonly look: 'waterfall' | 'perspective';
+  /** How the lane labels lie (the workspace's "Labels" option). */
+  readonly labels: 'along' | 'facing';
   readonly back: () => void;
 }
 
@@ -412,6 +414,12 @@ function withoutSizeMemo(p: ChartFrameProps): ChartFrameProps {
   return rest;
 }
 
+/**
+ * How the 3D lane labels lie, the user's last choice this session (owner decision 2026-11-30): a
+ * view preference, never saved with a board.
+ */
+let laneLabelsChoice: 'along' | 'facing' = 'along';
+
 /** Each panel's 3D look chosen this session (owner decision 2026-11-30), by panel id or title. */
 const looks = new Map<string, 'waterfall' | 'perspective'>();
 
@@ -453,11 +461,15 @@ export function ChartFrame(props: ChartFrameProps) {
           onLook={(l) => {
             looks.set(props.panelId ?? props.spec.title, l);
           }}
+          initialLabels={laneLabelsChoice}
+          onLabels={(l) => {
+            laneLabelsChoice = l;
+          }}
           origin={() => origin.current}
           onBack={() => {
             setOpen3d(false);
           }}
-          chart={(closing, look) => (
+          chart={(closing, look, labels) => (
             <ChartFrameBody
               {...withoutSizeMemo(props)}
               fill
@@ -465,6 +477,7 @@ export function ChartFrame(props: ChartFrameProps) {
               workspace={{
                 closing,
                 look,
+                labels,
                 back: () => {
                   setOpen3d(false);
                 },
@@ -571,6 +584,7 @@ function ChartFrameBody({
   const glowAllowed = useGlowAllowed();
   // The 3D lanes' names (owner decision 2026-11-30): the legend's display names, else the short
   // names; only a frame that shows 3D itself (the workspace's, the gallery's) needs them.
+  const labels3d = workspace?.labels ?? 'along';
   const lanes = useMemo(
     () => (view3dMode !== 'modal' && spec.kind === 'line' ? laneNames(frameData, names) : null),
     [view3dMode, spec.kind, frameData, names],
@@ -581,17 +595,20 @@ function ChartFrameBody({
         ? { ...spec, valueRange }
         : spec;
     const glowed = valued.kind === 'line' && !glowAllowed ? { ...valued, glow: false } : valued;
-    const pinned =
+    const named =
       glowed.kind === 'line' && lanes !== null
         ? { ...glowed, laneNames: Object.fromEntries(lanes) }
         : glowed;
+    // The workspace's "Labels" option (the default `along` is absent).
+    const pinned =
+      named.kind === 'line' && labels3d === 'facing' ? { ...named, laneLabels: labels3d } : named;
     if (pinned.kind !== 'line' || areaAllowed) return pinned;
     // T27-003: and no styled fill either (ADR-0036 decision 5).
     const unshaded = pinned.area === true ? { ...pinned, area: false } : pinned;
     return unshaded.style !== undefined && unshaded.style.fill !== null
       ? { ...unshaded, style: { ...unshaded.style, fill: null } }
       : unshaded;
-  }, [spec, valueRange, areaAllowed, glowAllowed, lanes]);
+  }, [spec, valueRange, areaAllowed, glowAllowed, lanes, labels3d]);
   // An equal spec keeps its identity: a panel's run makes a new spec object on every load, and a
   // new spec is a layout input (it redraws the layer and drops the hover and a held follow).
   const [engineSpec, setEngineSpec] = useState(nextSpec);

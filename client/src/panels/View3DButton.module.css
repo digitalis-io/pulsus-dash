@@ -57,3 +57,10 @@
   display: flex;
   align-items: center;
 }
+
+/* The workspace's "Labels" option's caption (owner decision 2026-11-30). */
+.caption {
+  margin-right: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
