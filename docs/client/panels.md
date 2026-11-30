@@ -548,9 +548,12 @@ A fallback is a `category` view (the bar chart's cap, meter, keys and table appl
 thresholds and legend name. A pie runs no baseline (T22 §4.3: compare parts in the table view).
 
 **The fit** (`fitPie`): the pie area is square (`aspect-ratio: 1`), its radius half the smaller
-side less 8 px (`pieRadius`). A part whose arc 2πr × value / total is under 6 px joins one
+side less 8 px (`pieRadius`). A part whose arc 2πr × share is under 6 px joins one
 `other (n)` row (key `other:pie`, value the members' sum, its `members` listed), drawn last; one
-thin part alone keeps its wedge, and a non-OK part never merges (T22-023). The coverage counts
+thin part alone makes `other (1)`, and a non-OK part never merges (T22-023). Every share comes from
+`pieShare` (`pieLayout.ts`): each part is divided by the largest before they are summed, and the
+share is divided before it is multiplied, so finite parts never overflow (`[1e308, 1e308]` is two
+halves). The layout, the merge, the labels, the legend and the table's `percent` all use it. The coverage counts
 every part as drawn (the merged ones inside the aggregate), so the meter reads `100 %`.
 
 **Drawing** (`engine/canvas2d/pie.ts`, `pieLayout.ts`). Wedges clockwise from 12 o'clock in draw

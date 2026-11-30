@@ -20,6 +20,7 @@ import {
   type StatTile,
 } from '../data/frames';
 import type { SummaryFacts, ThresholdState, ValueRange } from '../engine/api';
+import { pieShare, pieWhole } from '../engine/canvas2d/pieLayout';
 import { browserTimeZone, formatValue, type Unit } from '../i18n/format';
 import { t } from '../i18n/t';
 import type { ExploreResult } from './autovis';
@@ -742,8 +743,11 @@ export function panelRows(
     else for (const m of members) shownAs.set(m.key, d.name);
   }
   // A pie lists each part's percent of the whole in the baseline's place (T22 §4.3).
-  const total = kind === 'pie' ? all.reduce((sum, m) => sum + m.value, 0) : 0;
-  const percent = (v: number): number => (total > 0 ? (v * 100) / total : NaN);
+  // Each share is overflow-safe (`pieShare`): divided before it is multiplied. The scaling costs an
+  // ulp or so, so the percent keeps 12 significant digits (90, not 90.00000000000001).
+  const whole = kind === 'pie' ? pieWhole(all.map((m) => m.value)) : { max: 0, sum: 0 };
+  const percent = (v: number): number =>
+    whole.sum > 0 ? Number((pieShare(v, whole) * 100).toPrecision(12)) : NaN;
   const rows = all.map((mark) => {
     const as = shownAs.get(mark.key);
     return {

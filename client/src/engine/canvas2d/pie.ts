@@ -17,7 +17,15 @@ import type { Ctx2D } from './ctx';
 import type { LayerInput, LayerModel } from './draw';
 import { BAR_FONT, BAR_LABEL_HEIGHT, layoutPlot } from './layout';
 import { seriesColourIndex, withAlpha } from './palette';
-import { pieLayout, polar, type PieLayout, type Wedge } from './pieLayout';
+import {
+  pieLayout,
+  pieShare,
+  pieWhole,
+  polar,
+  type PieLayout,
+  type PieWhole,
+  type Wedge,
+} from './pieLayout';
 import { matchedKeys } from './selection';
 import { frameSummary } from './summary';
 
@@ -39,7 +47,7 @@ function wedgePath(ctx: Ctx2D, l: PieLayout, w: Wedge): void {
 }
 
 /** The label text of `row` under `spec.labels`; null for `none`. */
-export function wedgeLabel(spec: PieSpec, row: CategoryRow, total: number): string | null {
+export function wedgeLabel(spec: PieSpec, row: CategoryRow, whole: PieWhole): string | null {
   switch (spec.labels) {
     case 'none':
       return null;
@@ -48,7 +56,7 @@ export function wedgeLabel(spec: PieSpec, row: CategoryRow, total: number): stri
     case 'value':
       return formatValue(row.value, spec.unit);
     case 'percent':
-      return total > 0 ? `${formatValue((row.value * 100) / total, NO_UNIT)} %` : null;
+      return whole.sum > 0 ? `${formatValue(pieShare(row.value, whole) * 100, NO_UNIT)} %` : null;
   }
 }
 
@@ -71,7 +79,7 @@ export function drawPie(
 ): LayerModel {
   const { ctx, colours } = i;
   const l = pieLayout(rows, i.cssW, i.cssH, spec.donut);
-  const total = rows.reduce((sum, x) => sum + (x.value > 0 ? x.value : 0), 0);
+  const whole = pieWhole(rows.map((x) => x.value));
   const plot = layoutPlot('pie', i.cssW, i.cssH, 0);
   const finite = rows.filter((x) => x.members === null).map((x) => x.value);
   const summary = {
@@ -91,7 +99,7 @@ export function drawPie(
     coverage,
   };
   const model: LayerModel = { summary, pick: null, labelW: 0, valueDomain: null, bandHeld: false };
-  if (l.r <= 0 || total <= 0) return model;
+  if (l.r <= 0 || whole.sum <= 0) return model;
   const keysOf = (x: CategoryRow): string[] =>
     x.members === null ? [x.key] : x.members.map((m) => m.key);
   const matched = matchedKeys(i.selection, rows.flatMap(keysOf));
@@ -129,7 +137,7 @@ export function drawPie(
     const w = l.wedges[k];
     if (w === undefined) return;
     const mid = (w.a0 + w.a1) / 2;
-    const text = wedgeLabel(spec, x, total);
+    const text = wedgeLabel(spec, x, whole);
     const arc = (w.a1 - w.a0) * at;
     if (text !== null && arc >= ctx.measureText(text).width + 2 * space['2']) {
       const p = polar(l, mid, at);
@@ -155,7 +163,8 @@ export function drawPie(
   if (l.inner >= 2 * BAR_LABEL_HEIGHT) {
     ctx.font = TOTAL_FONT;
     ctx.fillStyle = colours.text;
-    ctx.fillText(formatValue(total, spec.unit), l.cx, l.cy);
+    // The parts' sum, rebuilt from the overflow-safe whole: the true total, ∞ only if it is.
+    ctx.fillText(formatValue(whole.max * whole.sum, spec.unit), l.cx, l.cy);
   }
   return model;
 }

@@ -17,7 +17,15 @@ import {
   type RefObject,
 } from 'react';
 import type { CategoryRow, PickEvent, PieSpec } from '../engine/api';
-import { pieLayout, polar, type PieLayout, type Wedge } from '../engine/canvas2d/pieLayout';
+import {
+  pieLayout,
+  pieShare,
+  pieWhole,
+  polar,
+  type PieLayout,
+  type PieWhole,
+  type Wedge,
+} from '../engine/canvas2d/pieLayout';
 import { formatValue } from '../i18n/format';
 import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
@@ -53,14 +61,14 @@ function pathOf(l: PieLayout, w: Wedge): string {
 }
 
 /** A wedge's percent of the whole, `12.5 %`. */
-export function percentText(row: CategoryRow, total: number): string {
-  return total > 0 ? `${formatValue((row.value * 100) / total, NO_UNIT)} %` : '';
+export function percentText(row: CategoryRow, whole: PieWhole): string {
+  return whole.sum > 0 ? `${formatValue(pieShare(row.value, whole) * 100, NO_UNIT)} %` : '';
 }
 
 /** A wedge option's text: name, value, percent and the state. */
-function optionText(spec: PieSpec, row: CategoryRow, total: number): string {
+function optionText(spec: PieSpec, row: CategoryRow, whole: PieWhole): string {
   const value = Number.isFinite(row.value) ? formatValue(row.value, spec.unit) : '';
-  const percent = percentText(row, total);
+  const percent = percentText(row, whole);
   return row.state === null
     ? t('pie.wedge', { name: row.name, value, percent })
     : t('pie.wedge.state', {
@@ -100,7 +108,7 @@ export const PieWedges = forwardRef<PieWedgesHandle, PieWedgesProps>(function Pi
   const [focus, setFocus] = useState<number | null>(null);
   const [focused, setFocused] = useState(false);
   const l = pieLayout(rows, size.width, size.height, spec.donut);
-  const total = rows.reduce((sum, x) => sum + (x.value > 0 ? x.value : 0), 0);
+  const whole = pieWhole(rows.map((x) => x.value));
   const n = rows.length;
   const active = focused && focus !== null ? Math.min(focus, n - 1) : null;
   const shown = over ?? active;
@@ -211,7 +219,7 @@ export const PieWedges = forwardRef<PieWedgesHandle, PieWedgesProps>(function Pi
               r.members === null ? selected.has(r.key) : r.members.some((m) => selected.has(m.key))
             }
           >
-            {optionText(spec, r, total)}
+            {optionText(spec, r, whole)}
           </div>
         ))}
       </div>

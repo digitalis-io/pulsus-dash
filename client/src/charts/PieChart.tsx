@@ -9,7 +9,7 @@
  */
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react';
 import type { CategoryRow, PickEvent, PieSpec } from '../engine/api';
-import { pieLayout } from '../engine/canvas2d/pieLayout';
+import { pieLayout, pieWhole, type PieWhole } from '../engine/canvas2d/pieLayout';
 import { seriesColourIndex } from '../engine/canvas2d/seriesColour';
 import { formatHourMinute, formatValue } from '../i18n/format';
 import { t } from '../i18n/t';
@@ -48,13 +48,13 @@ export function wedgeLines(
   row: CategoryRow,
   o: {
     readonly model: PieModel;
-    readonly total: number;
+    readonly whole: PieWhole;
     readonly context?: Omit<BarContext, 'model'>;
     readonly window: { readonly fromMs: number; readonly toMs: number };
     readonly timeZone: string;
   },
 ): string[] {
-  const out = [percentText(row, o.total)];
+  const out = [percentText(row, o.whole)];
   for (const m of row.members ?? [])
     out.push(`${m.name} ${formatValue(m.value, o.model.spec.unit)}`);
   if (o.context !== undefined) {
@@ -97,7 +97,7 @@ function Legend({
   onPick?: (e: PickEvent, returnFocus: HTMLElement | null) => void;
 }) {
   const l = pieLayout(rows, 1, 1, false);
-  const total = rows.reduce((sum, x) => sum + (x.value > 0 ? x.value : 0), 0);
+  const whole = pieWhole(rows.map((x) => x.value));
   const click = (key: string, el: HTMLElement, detail: number): void => {
     onPick?.({ keys: [key], gesture: 'click', source: detail === 0 ? 'keyboard' : 'pointer' }, el);
   };
@@ -134,7 +134,7 @@ function Legend({
                 {r.members === null ? r.name : t('pie.legend.other', { names: '' }).trim()}
               </span>
               <span className={cx(styles['figures'])}>
-                {`${formatValue(r.value, spec.unit)} · ${percentText(r, total)}`}
+                {`${formatValue(r.value, spec.unit)} · ${percentText(r, whole)}`}
               </span>
             </button>
             {r.members !== null && (
@@ -244,18 +244,18 @@ export function PieChart({
     () => (fit === null ? null : { ...fit.spec, title }),
     [fit, title],
   );
-  const total = model.all.reduce((sum, x) => sum + (x.value > 0 ? x.value : 0), 0);
+  const whole = useMemo(() => pieWhole(model.all.map((x) => x.value)), [model]);
   const lines = useMemo(
     () =>
       (row: CategoryRow): readonly string[] =>
         wedgeLines(row, {
           model,
-          total,
+          whole,
           ...(context === undefined ? {} : { context }),
           window: ctxWindow,
           timeZone,
         }),
-    [model, total, context, ctxWindow, timeZone],
+    [model, whole, context, ctxWindow, timeZone],
   );
   // Shift+T flips the table (native listener: the root is no control of its own).
   const tableRef = useRef({ table, onTable });

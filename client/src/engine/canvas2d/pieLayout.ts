@@ -25,10 +25,35 @@ export interface PieLayout {
   readonly wedges: readonly Wedge[];
 }
 
-/** Stub (tests first, review r1). */
+/**
+ * The whole of a pie's parts, kept so no finite parts overflow it: `max` is the largest positive
+ * part and `sum` the parts' sum each divided by `max` first (so `sum` ≤ the part count). A part's
+ * share is `(v / max) / sum`; [1e308, 1e308] is two halves, not two zero wedges of an infinite total.
+ */
+export interface PieWhole {
+  readonly max: number;
+  readonly sum: number;
+}
+
+const positive = (v: number): boolean => Number.isFinite(v) && v > 0;
+
+/** The whole of `values`; non-positive and non-finite values take no share. */
+export function pieWhole(values: Iterable<number>): PieWhole {
+  const list = [...values].filter(positive);
+  const max = list.reduce((a, b) => (b > a ? b : a), 0);
+  const sum = max > 0 ? list.reduce((a, b) => a + b / max, 0) : 0;
+  return { max, sum };
+}
+
+/** `v`'s share of `whole`, in [0, 1]: divided before anything is multiplied. */
+export function pieShare(v: number, whole: PieWhole): number {
+  return positive(v) && whole.sum > 0 ? v / whole.max / whole.sum : 0;
+}
+
+/** Each value's share of their whole; all 0 when nothing is positive. */
 export function pieShares(values: readonly number[]): number[] {
-  const total = values.reduce((a, b) => a + (b > 0 ? b : 0), 0);
-  return values.map((v) => (total > 0 && v > 0 ? v / total : 0));
+  const whole = pieWhole(values);
+  return values.map((v) => pieShare(v, whole));
 }
 
 /** The donut's hole as a share of the radius. */
@@ -51,11 +76,11 @@ export function pieLayout(
   donut: boolean,
 ): PieLayout {
   const r = pieRadius(w, h);
-  const total = rows.reduce((sum, x) => sum + (x.value > 0 ? x.value : 0), 0);
+  const whole = pieWhole(rows.map((x) => x.value));
   let at = -Math.PI / 2;
   let part = 0;
   const wedges = rows.map((x): Wedge => {
-    const share = total > 0 && x.value > 0 ? x.value / total : 0;
+    const share = pieShare(x.value, whole);
     const a0 = at;
     at += 2 * Math.PI * share;
     const pattern =
