@@ -97,11 +97,12 @@ Owner decision 2026-11-30 (T21-003 as amended), in `src/engine/canvas2d/stateGly
 |---|---|
 | A health run at least `GLYPH_FIT` wide (the 11 px glyph and 4 px each side: 19 CSS px) on a bar at least `GLYPH_FIT_H` (15 px) tall | its glyph at its start, the value text after it |
 | A narrower run | no glyph of its own: never squashed, clipped, overlapped or partial |
-| Adjacent narrow runs (run marks, or a reduction's members) of one state whose visible span fits | one glyph, centred on the span, on a background disc |
+| Adjacent narrow run marks of one state whose visible span fits | one glyph, centred on the span, knocked out of the shared fill |
+| A reduction mark | no glyph (it claims no state); it ends a span |
 | Patterns preference on, or forced colours, and a narrow watch, degraded or failing run left without a glyph | a top-edge tick in its state, 1 device px wide, one per device px (the worst state there) |
 
 No two glyphs touch: a wide run's glyph keeps 4 px inside its run and a centred glyph its span's
-padding. On a wide range the rows are clean colour bars; glyphs appear as the view zooms in. The
+padding. The reduction's cluster ticks stay. On a wide range the rows are clean colour bars; glyphs appear as the view zooms in. The
 glyph stays in the legend, the tooltip and the Inspector. The gallery entries `state-timeline-wide`
 and `state-timeline-zoomed` (`/dev/states`) show both ends, in the goldens.
 

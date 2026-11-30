@@ -175,27 +175,6 @@ function inkOn(fill: string, a: string, b: string): string {
   return ratio(a) >= ratio(b) ? a : b;
 }
 
-/** The state glyph centred on (`x`, `y`), on a disc of the background colour so it reads anywhere. */
-function drawGlyph(
-  ctx: Ctx2D,
-  c: ThemeColours,
-  s: HealthState,
-  x: number,
-  y: number,
-  px: number,
-  ink: string,
-): void {
-  ctx.fillStyle = c.background;
-  ctx.beginPath();
-  ctx.arc(x, y, px * 0.62, 0, 2 * Math.PI);
-  ctx.fill();
-  ctx.font = GLYPH_FONT(px);
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = ink;
-  ctx.fillText(StateColours[s].glyph, x, y);
-}
-
 interface RowDraw {
   readonly i: LayerInput;
   readonly spec: StateTimelineSpec;
@@ -306,8 +285,14 @@ function drawRowCues(d: RowDraw, row: StateRowModel): void {
     ctx.fillStyle = c.stateText[t.state];
     ctx.fillRect(Math.floor(t.x * dpr) / dpr, row.barY, 1 / dpr, Math.min(TICK_H, row.barH / 2));
   }
+  // Knocked out of the shared state fill, as a wide run's glyph is (no disc).
+  ctx.font = GLYPH_FONT(GLYPH_PX);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
   for (const g of plan.centred) {
-    drawGlyph(ctx, c, g.state, g.x, row.barY + row.barH / 2, GLYPH_PX, c.stateText[g.state]);
+    ctx.fillStyle =
+      g.state === 'unknown' ? c.stateText.unknown : inkOn(c.state[g.state], c.background, c.text);
+    ctx.fillText(StateColours[g.state].glyph, g.x, row.barY + row.barH / 2);
   }
 }
 

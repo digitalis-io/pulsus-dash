@@ -117,9 +117,10 @@ the state glyph at the start of the segment (T02-003) where it fits. No data and
 **Glyphs only where they fit** (owner decision, 2026-11-30). A run draws its state glyph only when its
 drawn width is at least the glyph size plus 4 px each side (19 CSS px at the 11 px glyph) and the bar
 is at least the glyph plus 2 px each side tall. A run too narrow gets no glyph: a glyph is never
-squashed, clipped, overlapped or drawn in part, and no two glyphs touch. Adjacent narrow runs (run
-marks or the members of a reduction) that share a state form one span; when that visible span fits,
-the glyph is drawn once, centred on it. On a wide range the row is clean colour bars, and glyphs
+squashed, clipped, overlapped or drawn in part, and no two glyphs touch. Adjacent narrow run marks
+that share a state form one span; when that visible span fits, the glyph is drawn once, centred on
+it and knocked out of the shared fill. A reduction mark claims no state, so it never carries a glyph
+and ends a span. On a wide range the row is clean colour bars, and glyphs
 appear as the view zooms in. The glyph stays in the legend, the tooltip and the Inspector, so health
 states keep a non-colour channel. Under the "Patterns on charts" preference or forced colours the
 same fit rule applies, and a narrow alert run left without a glyph gets a thin top-edge tick in its
@@ -158,12 +159,11 @@ identity.
 **Alert cues.** Every member run with healthRank ≥ 2 (watch, degraded or failing), called an *alert
 run*, keeps a location cue at the x of its own centre. No cue is ever dropped.
 - **Isolated alert run.** An alert run whose centre is ≥ 8 px from every other alert run's centre in
-  the same reduction is a glyph candidate; it draws a glyph only by the fit rule above (amended
-  2026-11-30), else (preference or forced colours) its top-edge tick.
+  the same reduction draws no glyph (amended 2026-11-30: the glyphs touched and squashed on wide
+  ranges); under the preference or forced colours it draws its top-edge tick.
 - **Cluster.** Alert runs whose centres chain within 8 px form a cluster. Each one draws a **location
   tick**: 1 device px wide and 4 px tall, above the row, in its state colour. A tick is a reserved
-  shape that no other mark uses. No glyph is drawn over a cluster unless a same-state span fits
-  (amended 2026-11-30: glyphs over clusters touched and squashed on wide ranges).
+  shape that no other mark uses. No glyph is drawn over a cluster (amended 2026-11-30).
 - **Same pixel.** Alert runs whose centres fall in the same device px share that px's single tick and
   are counted in the coverage meter's reduction line (T21-005).
 
@@ -1211,4 +1211,4 @@ None.
 | 1.8-rc | 2026-11-29 | #404: §4.3's state timeline and instant histogram rows point to [T29](T29-3d-forms-of-the-metrics-kinds.md) §4.2; T21-046 names the state skyline and the height unit |
 | 1.9-rc | 2026-11-29 | #170 (I-A) as built ([ADR-0041](../adr/0041-state-timeline-seam.md)): board spec v18 (after #370's v16 and #372's v17); row 9 fires in Explore's set only, as row 11 does: a board's stored `auto` panel keeps the default set (T22 §4.5); the `segment` item also carries its complete member lists (`lists`) and part count (`parts`), and `StateInspectorTarget` its `run` (the selection's interval) and the series `name`; `query` is filled from the origin; the reduction cue glyphs sit centred on the row's bar with a halo (a 0.9 row has no room above the bar); the token `reduced` is added (T01-010); the summary facts are of the drawn page. The engine port (I-E) needs instanced rects with a pattern id, the reduction bar and ticks, the glyph atlas and text; a 3D form follows #404 with the engine's 3D model (#69, #94) |
 | 1.10-rc | 2026-11-30 | #208 Part 2 (numbered after #404's 1.8-rc and #170's 1.9-rc) (I-F-b): the seam ADR is [ADR-0045](../adr/0045-histogram-seam.md): the value brush's band is `HistogramSpec.xRange` (no `setXRange`) and the brush a `select` with an `xRange` item (no new event key); `BinInspectorTarget` gains `range`, `groupBy` and `keys`; `FrameSummary` gains `histogram` and `facts`. Board spec v21 (after v16 to v20) adds the §5 histogram keys; `vis.thresholds` on a histogram is `board.json.unknownKey`. A refused worker (CSP, Trusted Types) leaves the page's runs on the main thread. Outliers: bars with values are ≥ 2 px and isolated tails carry a caret |
-| 1.11-rc | 2026-11-30 | Owner decision 2026-11-30: T21-003 identity is the visible name; category patterns are the opt-in "Patterns on charts" preference (off by default, on under forced colours or high contrast); the no-data and stale hatch stays, subtler (half ink, finer strokes); state glyphs only where they fit (19 px wide, 15 px tall), once centred on a merged narrow span of one state, never touching, with a top-edge tick under the preference; the reduction alert cues lose their glyphs unless a same-state span fits |
+| 1.11-rc | 2026-11-30 | Owner decision 2026-11-30: T21-003 identity is the visible name; category patterns are the opt-in "Patterns on charts" preference (off by default, on under forced colours or high contrast); the no-data and stale hatch stays, subtler (half ink, finer strokes); state glyphs only where they fit (19 px wide, 15 px tall), once centred on a merged narrow span of one state, never touching, with a top-edge tick under the preference; the reduction alert cues lose their glyphs |

@@ -38,18 +38,22 @@ describe('unit:state-glyph-fit', () => {
     expect(p.centred).toEqual([{ x: 12, state: 'failing' }]);
   });
 
-  it('a merged span that does not fit gets no glyph; reductions merge their members too', () => {
-    const narrow = [run(0, 5, 'watch'), run(5, 10, 'watch')];
-    expect(glyphPlan([reduction(narrow)], id, 0, 100, H, false).centred).toEqual([]);
-    const fits = [
+  it('a merged span that does not fit gets no glyph; a reduction never carries one and ends a span', () => {
+    const narrow = [run(0, 8, 'watch'), run(8, 16, 'watch')].map(asRun);
+    expect(glyphPlan(narrow, id, 0, 100, H, false).centred).toEqual([]);
+    const same = [
       run(0, 5, 'watch'),
       run(5, 10, 'watch'),
       run(10, 15, 'watch'),
       run(15, 20, 'watch'),
     ];
-    expect(glyphPlan([reduction(fits)], id, 0, 100, H, false).centred).toEqual([
-      { x: 10, state: 'watch' },
-    ]);
+    expect(glyphPlan([reduction(same)], id, 0, 100, H, false).centred).toEqual([]);
+    const split = [
+      asRun(run(0, 10, 'watch')),
+      reduction([run(10, 12, 'watch')]),
+      asRun(run(12, 22, 'watch')),
+    ];
+    expect(glyphPlan(split, id, 0, 100, H, false).centred).toEqual([]);
   });
 
   it('wide runs draw their own glyph (not in the plan); categories never get one', () => {

@@ -5,9 +5,10 @@
  *
  * - A run whose drawn width is at least `GLYPH_FIT` (the glyph and `GLYPH_PAD` each side) keeps its
  *   glyph at its start (`drawRun`); the bar must also be `GLYPH_FIT_H` tall.
- * - Narrower runs get no glyph of their own. Adjacent narrow runs (run marks or the members of a
- *   reduction) that share a state make one span; when that visible span fits, the glyph appears
- *   once, centred on it (`centred` below).
+ * - Narrower runs get no glyph of their own. Adjacent narrow run marks that share a state make one
+ *   span; when that visible span fits, the glyph appears once, centred on it (`centred` below),
+ *   knocked out of the shared fill. A reduction is a neutral mark and never carries a glyph: it
+ *   ends a span.
  * - Under the "Patterns on charts" preference or forced colours (`ticks`), a narrow alert run
  *   (watch, degraded, failing) left without a glyph gets a thin top-edge tick in its state, one per
  *   device px (the worst state there).
@@ -101,14 +102,19 @@ export function glyphPlan(
     }
     group = [];
   };
+  const visitTick = (r: Run): void => {
+    const x0 = Math.max(left, x(r.fromMs));
+    const x1 = Math.min(right, x(r.toMs));
+    if (x1 > x0) tick({ x0, x1, state: glyphState(r) });
+  };
   // `seam`: the 1 px a run mark leaves before the next one (`drawRun`); none after the last.
-  const visit = (r: Run, wideAllowed: boolean, seam: number): void => {
+  const visit = (r: Run, seam: number): void => {
     const x0 = Math.max(left, x(r.fromMs));
     const x1 = Math.min(right, x(r.toMs));
     if (!(x1 > x0)) return;
     const state = glyphState(r);
     // A wide run of a run mark draws its own glyph (or none, when the bar is too low).
-    if (wideAllowed && x1 - x0 - seam >= GLYPH_FIT) {
+    if (x1 - x0 - seam >= GLYPH_FIT) {
       flush();
       if (!fitsH && ticks && state !== null) tick({ x0, x1, state });
       return;
@@ -123,8 +129,13 @@ export function glyphPlan(
     group.push(seg);
   };
   marks.forEach((m, n) => {
-    if (m.kind === 'run') visit(m.run, true, n === marks.length - 1 ? 0 : 1);
-    else for (const r of m.runs) visit(r, false, 0);
+    if (m.kind === 'run') {
+      visit(m.run, n === marks.length - 1 ? 0 : 1);
+      return;
+    }
+    // A reduction claims no state: no glyph on it, and it ends a span; its alert members tick.
+    flush();
+    if (ticks) for (const r of m.runs) visitTick(r);
   });
   flush();
   return { centred, ticks: tickOut };
