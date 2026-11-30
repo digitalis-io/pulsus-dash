@@ -10,7 +10,7 @@
 
 use dash_axes::PlotRect;
 use dash_axes::labels::measure;
-use dash_marks::{Align, Baseline, FontKind, TextAnchor, TextRun};
+use dash_marks::{Align, Baseline, Chip, FontKind, TextAnchor, TextRun};
 use dash_tokens::{ColourRole, Theme, colour};
 
 use crate::Size64;
@@ -55,7 +55,8 @@ pub struct LaneLabel {
 pub struct LaneLabels {
     pub labels: Vec<LaneLabel>,
     pub more: u32,
-    /// The lane past the deepest one, where "+N more" sits.
+    /// The deepest labelled lane: "+N more" sits a line above its label, at the end of the
+    /// labelled depth edge (so on the canvas).
     pub more_lane: f32,
 }
 
@@ -158,9 +159,11 @@ pub fn place(l: &LabelsIn) -> LaneLabels {
             width,
         }
     };
+    // A label's box, None when it would leave the canvas (it is not drawn).
     let boxed = |lb: &LaneLabel| {
         anchor_css(l.camera, l.css, &l.plot, l.spacing, f64::from(lb.lane))
             .map(|at| label_box(at, lb.width))
+            .filter(|b| b[0] >= 0.0 && b[1] >= 0.0 && b[2] <= l.css.w && b[3] <= l.css.h)
     };
     let mut out: Vec<LaneLabel> = Vec::new();
     let mut taken: Vec<[f64; 4]> = Vec::new();
@@ -199,26 +202,45 @@ pub fn place(l: &LabelsIn) -> LaneLabels {
         }
     }
     out.sort_by_key(|lb| lb.lane);
+    let more_lane = out
+        .iter()
+        .map(|lb| lb.lane)
+        .max()
+        .map_or(f32::from(deepest), f32::from);
     LaneLabels {
         more: (lanes.len() - out.len()) as u32,
         labels: out,
-        more_lane: f32::from(deepest) + 1.0,
+        more_lane,
     }
 }
 
 /// The run of a lane label (or the "+N more" hint) at `lane`: a billboard at the lane's
 /// right-hand end on the floor, fading in with the scene.
 pub fn run(text: String, plot: &PlotRect, lane: f32, theme: Theme) -> TextRun {
+    // A chip in the scene's colour behind it, so it reads over dense lanes.
+    let [ax, ay] = anchor_point(plot);
+    let (w, h) = (measure(&text), dash_axes::label_height());
+    let pad = f64::from(dash_tokens::space::S_1);
+    let chip = Chip {
+        colour: colour(theme, ColourRole::SceneChip),
+        rect: [
+            (ax - w - pad) as f32,
+            (ay - h + 2.0) as f32,
+            (w + 2.0 * pad) as f32,
+            h as f32,
+        ],
+        radius: dash_tokens::radius::TAG,
+    };
     TextRun {
         text,
-        at: anchor_point(plot).map(|v| v as f32),
+        at: [ax as f32, ay as f32],
         lane,
         align: Align::Right,
         baseline: Baseline::Alphabetic,
         font: FontKind::Mono,
         size_px: dash_tokens::font::size::XS,
         colour: colour(theme, ColourRole::TextMuted),
-        chip: None,
+        chip: Some(chip),
         anchor: TextAnchor::Billboard,
         fade: true,
         scene: true,
@@ -234,12 +256,19 @@ pub fn runs(labels: &LaneLabels, plot: &PlotRect, theme: Theme) -> Vec<TextRun> 
         .map(|lb| run(lb.text.clone(), plot, f32::from(lb.lane), theme))
         .collect();
     if labels.more > 0 {
-        out.push(run(
+        let mut more = run(
             format!("+{} more", labels.more),
             plot,
             labels.more_lane,
             theme,
-        ));
+        );
+        // Clear of the deepest label (the text pass declutters overlapping billboards).
+        let lift = (2.0 * dash_axes::label_height() + 4.0) as f32;
+        more.at[1] -= lift;
+        if let Some(c) = more.chip.as_mut() {
+            c.rect[1] -= lift;
+        }
+        out.push(more);
     }
     out
 }

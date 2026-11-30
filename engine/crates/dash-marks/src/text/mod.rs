@@ -377,7 +377,13 @@ impl TextPass {
                     ],
                     uv: [0.0; 4],
                     colour: c.colour.to_f32(),
-                    extra: [0.0, 2.0, fade, c.radius],
+                    // A lane label's chip shows with the scene as its text does.
+                    extra: [
+                        0.0,
+                        2.0,
+                        if r.fade && r.scene { 3.0 } else { fade },
+                        c.radius,
+                    ],
                 });
             }
             let colour = r.colour.to_f32();

@@ -68,6 +68,8 @@ pub enum ColourRole {
     SceneGrid,
     SceneLabel,
     SceneLift,
+    /// The 3D lane labels' chip.
+    SceneChip,
 }
 
 /// The token of `role` in `theme`.
@@ -103,6 +105,7 @@ pub fn colour(theme: Theme, role: ColourRole) -> Rgba8 {
         (Theme::Dark, ColourRole::SceneGrid) => dark::SCENE_GRID,
         (Theme::Dark, ColourRole::SceneLabel) => dark::SCENE_LABEL,
         (Theme::Dark, ColourRole::SceneLift) => dark::SCENE_LIFT,
+        (Theme::Dark, ColourRole::SceneChip) => dark::SCENE_CHIP,
         (Theme::Light, ColourRole::Surface1) => light::SURFACE_1,
         (Theme::Light, ColourRole::Hairline) => light::HAIRLINE,
         (Theme::Light, ColourRole::ChartGrid) => light::CHART_GRID,
@@ -132,6 +135,7 @@ pub fn colour(theme: Theme, role: ColourRole) -> Rgba8 {
         (Theme::Light, ColourRole::SceneGrid) => light::SCENE_GRID,
         (Theme::Light, ColourRole::SceneLabel) => light::SCENE_LABEL,
         (Theme::Light, ColourRole::SceneLift) => light::SCENE_LIFT,
+        (Theme::Light, ColourRole::SceneChip) => light::SCENE_CHIP,
     }
 }
 

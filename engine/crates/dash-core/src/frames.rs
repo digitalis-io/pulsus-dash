@@ -175,6 +175,16 @@ pub struct PoseIn {
 }
 
 impl ViewIn {
+    /// The look of a 3D view: its projection's kind (None in 2D).
+    pub fn look(&self) -> Option<std::mem::Discriminant<Projection>> {
+        match self {
+            ViewIn::Flat => None,
+            ViewIn::Morph { pose, .. } | ViewIn::Orbit { pose } => {
+                Some(std::mem::discriminant(&pose.projection))
+            }
+        }
+    }
+
     /// None: an unknown mode or projection, a t or p outside [0, 1], a non-finite field, or a
     /// distance, lens or depth not above 0.
     pub fn from_record(mode: u8, projection: u8, v: [f64; 10]) -> Option<Self> {
@@ -623,6 +633,11 @@ impl Frames {
                         // Entering or leaving 3D builds the other form; a new pose or progress
                         // only moves the view (plan §3.1).
                         if view.is_3d() != f.view.is_3d() {
+                            f.layer_dirty = true;
+                        }
+                        // A new look places the lane labels for its pose (owner decision
+                        // 2026-11-30): its first record builds again.
+                        if view.look() != f.view.look() {
                             f.layer_dirty = true;
                         }
                         f.view = view;

@@ -80,7 +80,9 @@ fn vs(
   if (flags == 3u) {
     a = a * u.scene;
   }
-  let rgb = select(colour.rgb, mix(colour.rgb, u.tint.rgb, u.scene), (flags & 2u) == 2u);
+  // The tint is the text's (a glyph or its box), never a chip's (extra.y 2).
+  let tinted = (flags & 2u) == 2u && extra.y < 1.5;
+  let rgb = select(colour.rgb, mix(colour.rgb, u.tint.rgb, u.scene), tinted);
   o.colour = vec4<f32>(rgb, colour.a * a);
   o.extra = vec4<f32>(extra.x, extra.y, extra.w, 0.0);
   o.local = (quad.zw - quad.xy) * k;

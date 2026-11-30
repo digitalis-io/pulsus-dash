@@ -57,6 +57,7 @@
   --region: #4D9BFF1A;
   --row-hover: #FFFFFF0D;
   --row-selected: #4F6A94;
+  --scene-chip: #0A1426C7;
   --scene-floor: #16294A;
   --scene-floor-plane: #4D9BFF0D;
   --scene-grid: #7DBBFF1F;
@@ -166,6 +167,7 @@
   --region: #185FCC14;
   --row-hover: #1C22330D;
   --row-selected: #5274AD;
+  --scene-chip: #E2ECFAD1;
   --scene-floor: #F4F8FE;
   --scene-floor-plane: #185FCC12;
   --scene-grid: #185FCC1F;
