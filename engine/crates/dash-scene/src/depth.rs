@@ -101,3 +101,8 @@ pub fn lane_position(lane: u32, from: u32, to: u32, k: f64) -> f64 {
     let old = f64::from(front_order(i, from));
     old + (f64::from(lane) - old) * k.clamp(0.0, 1.0)
 }
+
+/// Whether `lane` of a Line item is drawn at the morph's start (stub until per-axis fades land).
+pub fn lane_visible_2d(lane: u32, depth: &dash_marks::LineDepth) -> bool {
+    lane < depth.fade_from
+}
