@@ -102,7 +102,7 @@ import {
 import { geoTooltip, hoverItemOf, statTarget, targetOf } from './inspectTarget';
 import { StatTiles } from './StatTiles';
 import { namedHover, seriesNames } from '../vis/legendFormat';
-import { useAreaAllowed } from './useAreaAllowed';
+import { useAreaAllowed, useGlowAllowed } from './useAreaAllowed';
 import { useStateMembers } from './useStateMembers';
 import { useReadout } from './readout';
 import {
@@ -565,18 +565,21 @@ function ChartFrameBody({
   const valueRange = pin !== null && pin.key === pinKey ? pin.range : null;
   // ADR-0036 (§4.3): no area under forced colours or reduced transparency.
   const areaAllowed = useAreaAllowed();
+  // The 3D lines' halo (owner decision 2026-11-30): none under forced colours.
+  const glowAllowed = useGlowAllowed();
   const nextSpec = useMemo<VisSpec>(() => {
-    const pinned =
+    const valued =
       valueRange !== null && (spec.kind === 'line' || spec.kind === 'bars')
         ? { ...spec, valueRange }
         : spec;
+    const pinned = valued.kind === 'line' && !glowAllowed ? { ...valued, glow: false } : valued;
     if (pinned.kind !== 'line' || areaAllowed) return pinned;
     // T27-003: and no styled fill either (ADR-0036 decision 5).
     const unshaded = pinned.area === true ? { ...pinned, area: false } : pinned;
     return unshaded.style !== undefined && unshaded.style.fill !== null
       ? { ...unshaded, style: { ...unshaded.style, fill: null } }
       : unshaded;
-  }, [spec, valueRange, areaAllowed]);
+  }, [spec, valueRange, areaAllowed, glowAllowed]);
   // An equal spec keeps its identity: a panel's run makes a new spec object on every load, and a
   // new spec is a layout input (it redraws the layer and drops the hover and a held follow).
   const [engineSpec, setEngineSpec] = useState(nextSpec);

@@ -576,7 +576,7 @@ impl Camera {
     /// and the palette come in with the look, the waterfall's or the perspective view's; 0 in 2D
     /// and at a front pose, where the picture is the 2D one (T27-011).
     pub fn scene(&self) -> f64 {
-        0.0
+        self.waterfall().max(self.floor())
     }
 
     /// `view_proj` with the plot rect the 3D world box maps to (x ∈ [0, a] over the plot's width,

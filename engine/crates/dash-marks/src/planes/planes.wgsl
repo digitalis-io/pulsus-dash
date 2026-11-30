@@ -8,7 +8,9 @@ struct U {
   lane_dz: f32,
   plane_fade: f32,
   lit: f32,
-  pad: f32,
+  // How much of the 3D scene applies; the axis ticks take `tint` by it (owner decision 2026-11-30).
+  scene: f32,
+  tint: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> u: U;
@@ -40,12 +42,17 @@ fn vs(
     shade = 0.76;
   }
   // origin.w: 1 for the 3D faces (lit, fading in over p ∈ [0.5, 1]); 0 for the 2D shapes on the
-  // front plane, drawn as in 2D (T27-011).
-  if (u.lit < 0.5 || origin.w < 0.5) {
+  // front plane, drawn as in 2D (T27-011); 2 for the axis ticks, as 0 but tinted by the scene.
+  let face = origin.w > 0.5 && origin.w < 1.5;
+  if (u.lit < 0.5 || !face) {
     shade = 1.0;
   }
-  let fade = select(1.0, u.plane_fade, origin.w > 0.5);
-  o.colour = vec4<f32>(colour.rgb * shade, colour.a * fade);
+  let fade = select(1.0, u.plane_fade, face);
+  var rgb = colour.rgb;
+  if (origin.w > 1.5) {
+    rgb = mix(rgb, u.tint.rgb, u.scene);
+  }
+  o.colour = vec4<f32>(rgb * shade, colour.a * fade);
   return o;
 }
 

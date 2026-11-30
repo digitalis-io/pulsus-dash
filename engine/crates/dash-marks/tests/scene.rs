@@ -257,6 +257,11 @@ fn the_perspective_lanes_are_lifted_toward_the_scene_lift() {
         let chunk = flat(&[0.3, 0.6]);
         let mut lifted = list(chunk, cam, spacing, Theme::Dark, 1.0);
         lifted.view.scene.glow = None;
+        for i in &mut lifted.items {
+            if let MarkItem::Line { width_css, .. } = i {
+                *width_css = 6.0;
+            }
+        }
         let mut plain = lifted.clone();
         plain.view.scene.lift = Rgba8([255, 255, 255, 0]);
         let mut bare = lifted.clone();
@@ -264,13 +269,13 @@ fn the_perspective_lanes_are_lifted_toward_the_scene_lift() {
         let (a, b, bg) = (draw(tier, &lifted), draw(tier, &plain), draw(tier, &bare));
         let x = 300;
         let rows = cores(&b, &bg, x);
-        assert!(!rows.is_empty(), "{tier:?}: cores: {rows:?}");
-        let y = rows[0];
-        let (pa, pb) = (px(&a, x, y), px(&b, x, y));
-        assert!(
-            sum(pa) >= sum(pb) + 20,
-            "{tier:?}: lifted lighter: {pa:?} {pb:?}"
-        );
+        assert_eq!(rows.len(), 2, "{tier:?}: cores: {rows:?}");
+        // Each lane's brightest pixel near its core.
+        for y in rows {
+            let best = |img: &[u8]| (y - 3..=y + 3).map(|y| sum(px(img, x, y))).max();
+            let (pa, pb) = (best(&a).unwrap_or(0), best(&b).unwrap_or(0));
+            assert!(pa >= pb + 20, "{tier:?}: lifted lighter: {pa} {pb}");
+        }
     }
 }
 

@@ -660,9 +660,14 @@ pub fn build_frame(v: &Viewport) -> Built {
     shapes.extend(event_shapes(&plot, window, &v.events, axis.manual, v.theme));
     shapes.extend(heads);
     // The label layer's rules: on the front plane in 3D, else with the text (drawn with fonts only).
+    // The time ticks first, as the label layer drew them (2D); in 3D on the front plane, where
+    // they take the scene's label colour.
+    let ticks = std::mem::take(&mut layer.ticks);
     let mut text_shapes = std::mem::take(&mut layer.over);
     if three_d {
         shapes.append(&mut text_shapes);
+    } else {
+        text_shapes.splice(0..0, ticks.iter().copied());
     }
     let info = forms::Info3d {
         theme: v.theme,
@@ -681,6 +686,7 @@ pub fn build_frame(v: &Viewport) -> Built {
             events: &v.events,
             under: &under,
             over: &shapes,
+            ticks: &ticks,
             back_lane: info.back_lane,
             theme: v.theme,
         });

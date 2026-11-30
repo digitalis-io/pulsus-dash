@@ -58,7 +58,7 @@ export const colour = {
     "row-hover": "#FFFFFF0D",
     "row-selected": "#4F6A94",
     "scene-floor": "#16294A",
-    "scene-floor-plane": "#4D9BFF14",
+    "scene-floor-plane": "#4D9BFF0D",
     "scene-grid": "#7DBBFF1F",
     "scene-label": "#8FA6C6",
     "scene-lift": "#FFFFFF2E",

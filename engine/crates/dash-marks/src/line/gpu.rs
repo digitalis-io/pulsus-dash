@@ -165,6 +165,18 @@ struct ViewU {
     fade_right: [u32; 4],
     /// The background (the waterfall's hidden-line fill, ribbon mode 3).
     wf_bg: [f32; 4],
+    /// The waterfall's back lanes' middle and back hues (`wf_lane` the front one).
+    wf_mid: [f32; 4],
+    wf_far: [f32; 4],
+    /// The scene (owner decision 2026-11-30): (strength, back lanes' halo alpha, selected lane's
+    /// halo alpha, the halo's reach in device px).
+    scene: [f32; 4],
+    /// The backdrop's top, floor and vignette, the guides' scene colour and the perspective lift.
+    bg_top: [f32; 4],
+    bg_floor: [f32; 4],
+    bg_vignette: [f32; 4],
+    scene_grid: [f32; 4],
+    lift: [f32; 4],
 }
 
 /// A buffer that grows on demand and is never shrunk (L3).
@@ -292,8 +304,8 @@ pub(super) struct Frame<'a> {
 pub struct Renderer {
     format: wgpu::TextureFormat,
     pub(super) opts: RendererOptions,
-    p: Pipelines,
-    view_buf: wgpu::Buffer,
+    pub(super) p: Pipelines,
+    pub(super) view_buf: wgpu::Buffer,
     /// The T1 compute passes and their buffers; `None` on T2.
     pub(super) compute: Option<Compute>,
     pub(super) instances: Grow,
@@ -593,6 +605,8 @@ impl Renderer {
 
     fn draw(&mut self, ctx: &GpuContext, f: &mut Frame, replace: Option<&[LineInstance]>) -> bool {
         let mut complete = true;
+        // The 3D scene's backdrop (owner decision 2026-11-30): the frame's first pass.
+        self.draw_backdrop(ctx, f);
         let mut guides: Vec<LineInstance> = Vec::new();
         let mut guides_plot = [0.0f32; 4];
         for item in &f.list.items {
@@ -740,6 +754,14 @@ impl Renderer {
             wf_bg: f.list.clear.to_f32(),
             front_move: [0.0, 0.0, 1.0, 0.0],
             fade_right: [0; 4],
+            wf_mid: [0.0; 4],
+            wf_far: [0.0; 4],
+            scene: [0.0; 4],
+            bg_top: [0.0; 4],
+            bg_floor: [0.0; 4],
+            bg_vignette: [0.0; 4],
+            scene_grid: [0.0; 4],
+            lift: [0.0; 4],
         };
         let v = if f.depth.is_some() {
             let d = &f.list.view;
@@ -778,8 +800,16 @@ impl Renderer {
                     FRONT_LANE_WIDTH,
                 ],
                 wf_lane: d.wf_lane[0].to_f32(),
+                wf_mid: d.wf_lane[1].to_f32(),
+                wf_far: d.wf_lane[2].to_f32(),
                 wf_compare: d.wf_compare.to_f32(),
                 wf_front: d.wf_front.to_f32(),
+                scene: super::scene::uniform(&d.scene, f.list.dpr),
+                bg_top: d.scene.top.to_f32(),
+                bg_floor: d.scene.floor.to_f32(),
+                bg_vignette: d.scene.vignette.to_f32(),
+                scene_grid: d.scene.grid.to_f32(),
+                lift: d.scene.lift.to_f32(),
                 style: [
                     d.waterfall,
                     d.floor,
@@ -921,9 +951,11 @@ impl Renderer {
             // once per pixel (a nearer depth written, tested `<`), then the anti-aliased fringes
             // where no core is, so a translucent lane's overlapping segments never add up.
             // The waterfall's veil (ribbon mode 3) last: it dims what lies behind each lane.
+            // The halo (owner decision 2026-11-30) before the strokes, so they draw over it.
             let pipes = [
                 Some(&self.p.line_prepass),
                 matches!(f.ribbon, 1 | 2).then_some(&self.p.ribbon),
+                super::scene::glow_pipeline(&self.p, &f.list.view.scene),
                 Some(&self.p.line_core),
                 Some(&self.p.line_test),
                 (f.ribbon == 3).then_some(&self.p.ribbon),

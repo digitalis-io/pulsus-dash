@@ -54,6 +54,8 @@ export function Chart3DWorkspace({
   return (
     <ModalDialog
       title={title}
+      tag={t('chart.view3dTag')}
+      material="glass"
       isOpen={isOpen}
       size="wide"
       origin={origin}

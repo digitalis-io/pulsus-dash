@@ -1147,6 +1147,7 @@ export const messages = {
   'chart.view3dKey': '3D view (T)',
   'chart.view3dUnavailable': '3D needs the GPU engine',
   'chart.view3dLook': '3D look',
+  'chart.view3dTag': '3D',
   'chart.view3dWaterfall': 'Waterfall',
   'chart.view3dPerspective': 'Perspective',
   'chart.compareLoading': 'Loading comparison layers (−1d, −7d)…',

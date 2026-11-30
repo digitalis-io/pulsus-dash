@@ -27,6 +27,12 @@ pub(super) struct Pipelines {
     /// The strokes' anti-aliased fringes, where no core was drawn (≤, no write).
     pub(super) line_test: wgpu::RenderPipeline,
     pub(super) ribbon: wgpu::RenderPipeline,
+    /// The 3D scene (owner decision 2026-11-30): its backdrop (one triangle, no instances), and
+    /// the lanes' halo blended `max` on the dark scene and `min` on the light one (tested `≤`, no
+    /// write).
+    pub(super) backdrop: wgpu::RenderPipeline,
+    pub(super) glow_add: wgpu::RenderPipeline,
+    pub(super) glow_over: wgpu::RenderPipeline,
     pub(super) depth_format: wgpu::TextureFormat,
 }
 
@@ -161,9 +167,10 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
     });
     let attributes = wgpu::vertex_attr_array![0 => Uint32, 1 => Float32, 2 => Float32, 3 => Uint32];
     let zfmt = depth_format(ctx.tier);
-    let make_full = |label: &str,
-                     m: &wgpu::ShaderModule,
-                     fs: &str,
+    let make_vs = |label: &str,
+                   m: &wgpu::ShaderModule,
+                   vs: &str,
+                   fs: &str,
                      format: wgpu::TextureFormat,
                      blend: wgpu::BlendState,
                      depth: Option<(bool, wgpu::ColorWrites)>,
@@ -173,7 +180,7 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
             layout: Some(&render_layout),
             vertex: wgpu::VertexState {
                 module: m,
-                entry_point: Some("vs"),
+                entry_point: Some(vs),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
                 buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: INSTANCE_BYTES,
@@ -215,6 +222,15 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
             multiview_mask: None,
             cache: None,
         })
+    };
+    let make_full = |label: &str,
+                     m: &wgpu::ShaderModule,
+                     fs: &str,
+                     format: wgpu::TextureFormat,
+                     blend: wgpu::BlendState,
+                     depth: Option<(bool, wgpu::ColorWrites)>,
+                     core: bool| {
+        make_vs(label, m, "vs", fs, format, blend, depth, core)
     };
     let make =
         |label: &str,
@@ -274,7 +290,74 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
         },
     };
     let line_dim = make("line dim", &line_m, DIM_FORMAT, premultiplied);
+    let extreme = |operation| wgpu::BlendState {
+        color: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation,
+        },
+        alpha: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation,
+        },
+    };
+    let tested = Some((false, wgpu::ColorWrites::ALL));
+    let glow_add = make_vs(
+        "line glow add",
+        &line_m,
+        "vs_glow",
+        "fs_glow_add",
+        format,
+        extreme(wgpu::BlendOperation::Max),
+        tested,
+        false,
+    );
+    let glow_over = make_vs(
+        "line glow over",
+        &line_m,
+        "vs_glow",
+        "fs_glow_over",
+        format,
+        extreme(wgpu::BlendOperation::Min),
+        tested,
+        false,
+    );
+    let backdrop = d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("backdrop"),
+        layout: Some(&render_layout),
+        vertex: wgpu::VertexState {
+            module: &line_m,
+            entry_point: Some("vs_backdrop"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: zfmt,
+            depth_write_enabled: Some(false),
+            depth_compare: Some(wgpu::CompareFunction::Always),
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &line_m,
+            entry_point: Some("fs_backdrop"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    });
     Pipelines {
+        backdrop,
+        glow_add,
+        glow_over,
         line,
         area,
         line_dim,
