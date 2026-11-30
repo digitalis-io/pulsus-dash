@@ -21,6 +21,11 @@
   height: calc(var(--size-chart) + var(--size-control));
 }
 
+/* A stat tile entry (#174): the tiles fill a `size.chart` high cell. */
+.statGrid {
+  height: var(--size-chart);
+}
+
 /* A state timeline entry (#170): 720 px wide (set through CSSOM), the chart and its two lines. */
 .states {
   height: calc(var(--size-chart) + 2 * var(--size-control));
