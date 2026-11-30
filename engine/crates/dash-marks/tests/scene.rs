@@ -235,11 +235,12 @@ fn each_lane_glows_in_its_hue_the_selected_lane_more_and_none_when_off() {
             let d = sum(px(&off_img, x, y - 4)) - sum(px(&bg, x, y - 4));
             assert!(d.abs() <= 3, "{tier:?}: no halo when off: {d}");
         }
-        // The halo keeps the lane's hue: the back lane's (cyan) adds more green than red.
+        // The halo keeps the lane's hue: the back lane's (the deepest, blue) adds more blue than
+        // red.
         let y = cores(&off_img, &bg, x)[0] - 4;
         let (a, b) = (px(&on_img, x, y), px(&off_img, x, y));
         assert!(
-            a[1] - b[1] > a[0] - b[0],
+            a[2] - b[2] > a[0] - b[0],
             "{tier:?}: a cool halo: {a:?} {b:?}"
         );
     }
@@ -267,7 +268,8 @@ fn the_waterfall_back_lanes_shade_from_cyan_to_blue_with_depth() {
         };
         // Top to bottom: lane 5 (deepest) … lane 0 (selected).
         let (deep, near) = (ratio(rows[0]), ratio(rows[4]));
-        assert!(near > 0.8, "{tier:?}: lane 1 cyan: g/b {near}");
+        // Over the navy scene at the lanes' opacity (the squeeze packs them close).
+        assert!(near > 0.72, "{tier:?}: lane 1 cyan: g/b {near}");
         assert!(deep < 0.65, "{tier:?}: lane 5 blue: g/b {deep}");
     }
 }
