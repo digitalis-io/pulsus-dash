@@ -597,6 +597,9 @@ export function ChartFrame({
       setDrawnTo(false, sync);
       frame.resize(size.width, size.height, globalThis.devicePixelRatio);
     };
+    // 2D until the frame says otherwise (a Canvas 2D frame never reports a 3D view).
+    host.dataset['view3d'] = '2d';
+    host.dataset['viewP'] = '0';
     const offs = [
       frame.on('view3d', (v) => {
         host.dataset['view3d'] = v.view;

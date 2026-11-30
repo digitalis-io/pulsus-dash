@@ -112,7 +112,10 @@ test.describe('e2e:text-dom-match', () => {
     expect(ticks.length).toBeGreaterThan(50);
     for (const r of ticks.slice(0, 120)) {
       const d = await domSpan(page, r.text);
-      expect(Math.abs(r.advance - d.width), r.text).toBeLessThanOrEqual(1);
+      // The engine's advances are unhinted (pinned Chromium with hinting off); a browser's DOM
+      // may round each glyph's advance to whole pixels (hinting): up to 0.45 px a glyph.
+      const slack = Math.max(1, 0.45 * r.text.length);
+      expect(Math.abs(r.advance - d.width), r.text).toBeLessThanOrEqual(slack);
     }
   });
 });
