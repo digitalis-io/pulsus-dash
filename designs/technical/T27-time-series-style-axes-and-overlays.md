@@ -172,7 +172,7 @@ passes); Canvas 2D uses `vis/style.ts`. Region intervals are resolved to absolut
 
 | 2D style | 3D form (z = ) | Marks |
 |---|---|---|
-| line, ≥ 2 series | one lane per series in legend order: the fleet line stack (VIZ-085) | M1 line strips per lane |
+| line, ≥ 2 series | one lane per series in legend order: the fleet line stack (VIZ-085). The default pose is an oblique waterfall (owner direction, #69 Part 1): x and the value axis stay parallel to the screen, depth runs up and to the right at 45° (the back lane 0.35 plot heights above the front), so every lane keeps the same x scale and peaks line up. The selected series, or the first, is the front lane, at full width and contrast; the other lanes are thinner and mixed toward the background. A click on a lane selects its series. Orbit, pan and dolly start from this pose; reset returns to it | M1 line strips per lane |
 | line, 1 series | comparison layers: now, −1d, −7d (the panel query at those offsets, T07 offset), front to back; while they load or if they fail, the one lane as a value-extruded ribbon of one lane's depth, with a notice | M1, M2 |
 | fill / gradient | a ribbon per lane from the floor (or stack base) to the line, the gradient vertical | M2 strip in world space |
 | stack normal / percent | depth layers: each layer keeps its 2D base and top and moves to its own z; the group total is a `text-muted` dashed line on the front lane | M2, M1 |

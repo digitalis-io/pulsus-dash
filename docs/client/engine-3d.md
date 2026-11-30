@@ -35,8 +35,11 @@ The 3D view is not yet kept in the URL (#94).
 - **The engine** (`dash-scene` `camera.rs`) maps a View record to a camera: `Plot2D`, `Morph` or
   `Orbit3D`. The plot lives in a world box x ∈ [0, aspect], y ∈ [0, 1], z ∈ [0, depth]; the morph
   interpolates the pose (rotation slerp, target lerp, distance on a geometric path) and grows the
-  field of view from 0, so t = 0 is the 2D picture bit for bit and t = 1 the 3D pose. The default
-  pose is yaw −30°, pitch 20°, a 45° perspective, the box fitted to 92 % of the frame.
+  field of view from 0, so t = 0 is the 2D picture bit for bit and t = 1 the 3D pose. The line's default
+  pose is an **oblique waterfall** (VIZ-085): no rotation, x and the value axis parallel to the
+  screen, depth sheared up and to the right at 45° so the back lane sits 0.35 plot heights above the
+  front (`OBLIQUE_RISE`), the sheared box fitted to 92 % of the plot. Every lane keeps the same x
+  scale, so peaks line up across lanes, and the morph from 2D starts exactly on the 2D view.
 - **No upload.** The worker draws the same instance buffers under the new view; only the per-frame
   uniforms change (`bench:morph-3d`: 0 buffer uploads during the morph).
 - **Depth.** In 3D the line pass gains a depth prepass and depth test (Depth32Float on WebGPU,
