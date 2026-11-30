@@ -172,7 +172,7 @@ export function frame_set_marks(id: number, ids: string[], at_ms: Float64Array |
  * The page selection (plan #68 C2c2 §3.1): its keys (only 16 lower-case hex digits can match a
  * series key), and its interval; a layer input, so the frame is rebuilt.
  */
-export function frame_set_selection(id: number, keys: string[], from_ms?: number | null, to_ms?: number | null): void;
+export function frame_set_selection(id: number, keys: string[], from_ms: number | null | undefined, to_ms: number | null | undefined, cut: boolean): void;
 
 export function frame_set_spec(id: number, json: string): void;
 
@@ -236,7 +236,7 @@ export interface InitOutput {
     readonly frame_set_events: (a: number, b: number, c: number) => void;
     readonly frame_set_fit: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly frame_set_marks: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => void;
-    readonly frame_set_selection: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
+    readonly frame_set_selection: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly frame_set_spec: (a: number, b: number, c: number) => [number, number];
     readonly frame_set_theme: (a: number, b: number) => void;
     readonly frame_set_zone: (a: number, b: number, c: number) => void;
