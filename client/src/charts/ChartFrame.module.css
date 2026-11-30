@@ -420,3 +420,8 @@
 .compareNotice {
   max-width: calc(100% - 2 * var(--space-2));
 }
+
+/* The 3D tooltip's hovered lane (owner decision 2026-11-30): its name and value emphasised. */
+.laneRow {
+  font-weight: var(--font-weight-semibold);
+}

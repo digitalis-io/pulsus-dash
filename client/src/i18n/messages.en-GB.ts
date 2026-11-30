@@ -1173,6 +1173,7 @@ export const messages = {
   'chart.view3dWaterfall': 'Waterfall',
   'chart.view3dPerspective': 'Perspective',
   'chart.view3dLabels': 'Labels',
+  'chart.tooltip.more': '+{count} more',
   'chart.view3dLabelsAlong': 'Along lanes',
   'chart.view3dLabelsFacing': 'Facing you',
   'chart.compareLoading': 'Loading comparison layers (−1d, −7d)…',

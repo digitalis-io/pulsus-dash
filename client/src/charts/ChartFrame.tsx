@@ -1200,12 +1200,15 @@ function ChartFrameBody({
   }, [spec, summary, tz, engine, isStat, isBar, isHist, isGeo, barListId, in3d, frameData, lanes]);
 
   // The readout card outside the panel, never over the plot (CSSOM, T18-004).
-  useReadout(tooltipRef, hostRef, isGeo ? null : hover, summary?.plot ?? null, [
-    hover,
-    summary,
-    selected,
-    isGeo,
-  ]);
+  // In 3D (owner decision 2026-11-30) beside the pointer inside the modal instead.
+  useReadout(
+    tooltipRef,
+    hostRef,
+    isGeo ? null : hover,
+    summary?.plot ?? null,
+    [hover, summary, selected, isGeo, in3d],
+    in3d,
+  );
 
   // The hovered time's pill on the time axis under the crosshair, kept inside the plot's width.
   useLayoutEffect(() => {
@@ -1457,6 +1460,7 @@ function ChartFrameBody({
           unit={valueUnit(spec)}
           timeZone={tz}
           stacked={spec.kind === 'line' && spec.style?.stack != null}
+          lanes3d={in3d && spec.kind === 'line'}
         />
       )}
       {isGeo && (

@@ -257,3 +257,25 @@ export function lanesText(
     ? t('chart.lanesMore', { names: names.join(', '), count: more })
     : t('chart.lanes', { names: names.join(', ') });
 }
+
+/** The most other lanes the 3D tooltip lists beside the hovered one. */
+export const NEAR_LANES = 5;
+
+/**
+ * The 3D tooltip's lanes (owner decision 2026-11-30): the hovered row, and the `NEAR_LANES` rows
+ * nearest it in value at that time, ordered by value (highest first), and how many more there are.
+ * Null when the key has no row.
+ */
+export function nearestLanes(
+  rows: readonly HoverRow[],
+  key: string,
+): { readonly lane: HoverRow; readonly near: readonly HoverRow[]; readonly more: number } | null {
+  const lane = rows.find((r) => r.key === key);
+  if (lane === undefined) return null;
+  const others = rows.filter((r) => r.key !== key);
+  const near = [...others]
+    .sort((a, b) => Math.abs(a.value - lane.value) - Math.abs(b.value - lane.value))
+    .slice(0, NEAR_LANES)
+    .sort((a, b) => b.value - a.value);
+  return { lane, near, more: others.length - near.length };
+}
