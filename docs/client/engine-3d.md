@@ -43,8 +43,10 @@ The 3D view is not yet kept in the URL (#94).
   scale, so peaks line up across lanes, and the morph from 2D starts exactly on the 2D view (the
   shear grows from 0 with the morph). A perspective orbit (yaw −30°, pitch 20°) remains available
   as `OrbitCamera::default_pose`.
-- **The front lane.** The selected series, or the first, is the front lane: it moves to lane 0,
-  the series before it one lane back each, the rest where they were (`depth::front_order`). The
+- **The front lane.** The selected series, on either axis, or the first, is the front lane: it
+  moves to lane 0, the lanes before its own one lane back each, the rest where they were
+  (`depth::front_order`); each series keeps its axis, and the right wall's labels follow the
+  right series. The
   move takes `motion.morph-3d`, smoothstep-eased; under reduced motion it cuts. The front lane is
   drawn at full width and contrast; the other lanes are 0.6 of its width and mixed toward the
   background to `opacity.dimmed`, as far as the view has gone towards the oblique pose (none at a
@@ -52,7 +54,9 @@ The 3D view is not yet kept in the URL (#94).
 - **The 3D click.** A click (no drag) is a Select record, as in 2D. The engine picks on the
   presentation on screen: the series it draws (the 3D cap), their lanes (the front order and its
   move, the right axis's gap), each against its own axis domain, through the camera it was
-  presented with (`hover::pick_item_3d`), within 8 px. The series becomes the selection and so the
+  presented with (`hover::pick_item_3d`), within 8 px; where lines overlap, the one drawn in
+  front (the smallest presented depth among the lines covering the click) wins, as the renderer's
+  depth test shows it. The series becomes the selection and so the
   front lane.
 - **No upload.** The worker draws the same instance buffers under the new view; only the per-frame
   uniforms change (`bench:morph-3d`: 0 buffer uploads during the morph).

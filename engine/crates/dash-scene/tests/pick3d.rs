@@ -287,3 +287,34 @@ fn overlapping_lanes_in_the_oblique_pose_pick_the_front_after_a_later_selection(
     let (x, y) = point_of(&v, 0x6900_0000_0000_0002);
     assert_eq!(key_of(pick(&v, x, y)), Some("6900000000000002".to_owned()));
 }
+
+#[test]
+fn the_right_walls_labels_follow_the_right_series_to_the_front() {
+    let lanes = |v: &Viewport| -> Vec<f32> {
+        build_frame(v)
+            .list
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                dash_marks::MarkItem::Text { runs, .. } => Some(
+                    runs.iter()
+                        .filter(|r| r.anchor == dash_marks::TextAnchor::Wall)
+                        .map(|r| r.lane)
+                        .collect::<Vec<_>>(),
+                ),
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    };
+    let behind = lanes(&two_axes(&[]));
+    assert!(
+        !behind.is_empty() && behind.iter().all(|l| *l > 0.0),
+        "behind the gap: {behind:?}"
+    );
+    let front = lanes(&two_axes(&["6900000000000003"]));
+    assert!(
+        !front.is_empty() && front.iter().all(|l| *l == 0.0),
+        "at the front: {front:?}"
+    );
+}

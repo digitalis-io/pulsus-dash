@@ -59,6 +59,10 @@ pub struct Pick3d {
 /// How near a lane's line a click must be, CSS px.
 pub const PICK_3D_PX: f64 = 8.0;
 
+/// Lines this near the click (CSS px: the line's half width and the anti-aliased pixel) cover it:
+/// among them the one in front wins, as the renderer's depth test draws it.
+pub const COVER_3D_PX: f64 = dash_tokens::size::CHART_LINE as f64 / 2.0 + 1.0;
+
 impl Pick3d {
     /// The world z of `lane` as drawn (the front's move included).
     fn z_of(&self, lane: u16) -> f64 {
@@ -105,19 +109,29 @@ pub fn pick_item_3d(
         return None;
     }
     let vp = camera.view_proj_in(css, plot);
+    // CSS px and the presented depth (clip z / w: smaller is nearer, as the depth test keeps).
     let to_css = |t: f64, v: f64, z: f64, d: &Range64| {
         let cx = plot.x + (t - p3.view.lo) / span * plot.width;
         let cy = plot.y + (1.0 - (v - d.lo) / (d.hi - d.lo)) * plot.height;
         let q = vp * glam::DVec4::new(cx, cy, z, 1.0);
         (q.w > 1e-12).then(|| {
-            glam::DVec2::new(
-                (q.x / q.w + 1.0) * 0.5 * css.w,
-                (1.0 - q.y / q.w) * 0.5 * css.h,
+            (
+                glam::DVec2::new(
+                    (q.x / q.w + 1.0) * 0.5 * css.w,
+                    (1.0 - q.y / q.w) * 0.5 * css.h,
+                ),
+                q.z / q.w,
             )
         })
     };
     let at = glam::DVec2::new(x, y);
-    let mut best: Option<(f64, u64, f64, f64)> = None;
+    // (covers the click, depth or distance, key, t, v): a covering line in front beats the others;
+    // otherwise the nearest line within PICK_3D_PX.
+    let mut best: Option<(bool, f64, u64, f64, f64)> = None;
+    let better = |cand: (bool, f64), cur: Option<(bool, f64)>| match cur {
+        None => true,
+        Some((cc, cv)) => (cand.0 && !cc) || (cand.0 == cc && cand.1 < cv),
+    };
     for it in &p3.items {
         if it.domain.hi.partial_cmp(&it.domain.lo) != Some(std::cmp::Ordering::Greater) {
             continue;
@@ -125,18 +139,18 @@ pub fn pick_item_3d(
         for si in 0..it.shown.min(it.lanes.len()) {
             let z = p3.z_of(it.lanes[si]);
             let vs = it.chunk.series_values(si);
-            let mut prev: Option<(glam::DVec2, f64, f64)> = None;
+            let mut prev: Option<(glam::DVec2, f64, f64, f64)> = None;
             for (k, &v) in vs.iter().enumerate() {
                 let t = it.chunk.t_ms(si, k);
                 if !(t.is_finite() && v.is_finite()) {
                     prev = None;
                     continue;
                 }
-                let Some(c) = to_css(t, v, z, &it.domain) else {
+                let Some((c, cz)) = to_css(t, v, z, &it.domain) else {
                     prev = None;
                     continue;
                 };
-                if let Some((a, ta, va)) = prev {
+                if let Some((a, az, ta, va)) = prev {
                     let ab = c - a;
                     let l2 = ab.length_squared();
                     let u = if l2 > 0.0 {
@@ -145,16 +159,20 @@ pub fn pick_item_3d(
                         0.0
                     };
                     let d = (at - (a + ab * u)).length();
-                    if d <= PICK_3D_PX && best.is_none_or(|b| d < b.0) {
-                        let (bt, bv) = if u < 0.5 { (ta, va) } else { (t, v) };
-                        best = Some((d, it.chunk.series[si].key_hash, bt, bv));
+                    if d <= PICK_3D_PX {
+                        let covers = d <= COVER_3D_PX;
+                        let rank = if covers { az + (cz - az) * u } else { d };
+                        if better((covers, rank), best.map(|b| (b.0, b.1))) {
+                            let (bt, bv) = if u < 0.5 { (ta, va) } else { (t, v) };
+                            best = Some((covers, rank, it.chunk.series[si].key_hash, bt, bv));
+                        }
                     }
                 }
-                prev = Some((c, t, v));
+                prev = Some((c, cz, t, v));
             }
         }
     }
-    best.map(|(_, key, t_ms, value)| HoverItem::Point {
+    best.map(|(_, _, key, t_ms, value)| HoverItem::Point {
         key: format!("{key:016x}"),
         t_ms,
         value,

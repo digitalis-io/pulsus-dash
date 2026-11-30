@@ -256,10 +256,44 @@ pub fn build_frame(v: &Viewport) -> Built {
         plan.lanes = vec![0];
         plan.fade_from = u32::MAX;
     }
-    // The waterfall's front series (#69 Part 1): the selected left series, else the first.
-    let front_series = matched(&left_chunk, left_shown, &v.selection)
+    // The waterfall's front (#69 Part 1): the selected series, on either axis, else the first; as
+    // its natural lane (the plan's order: the left series, then the right ones behind the gap).
+    let front_natural = matched(chunk, shown, &v.selection)
         .and_then(|m| m.iter().position(|x| *x))
+        .and_then(|s| {
+            let j = if split {
+                match right_idx.iter().position(|r| *r == s) {
+                    Some(k) => left_idx.len() + k,
+                    None => left_idx.iter().position(|l| *l == s)?,
+                }
+            } else {
+                s
+            };
+            plan.lanes.get(j).map(|l| u32::from(*l))
+        })
         .unwrap_or(0);
+    // The waterfall's front (owner direction, #69 Part 1; VIZ-085): that series moves to lane 0;
+    // the lanes before its own one lane back each, the rest where they were (`front_order`); each
+    // series keeps its axis. Done before anything reads the lanes (the right wall's labels).
+    let reorder = three_d && !single && plan.lanes.len() > 1;
+    let front_move = match v.view.front_move {
+        Some((from, k)) if reorder && k < 1.0 => (from, front_natural, k as f32),
+        _ => (0, 0, 1.0),
+    };
+    if reorder {
+        for l in plan.lanes.iter_mut() {
+            *l = front_order(u32::from(*l), front_natural) as u16;
+        }
+    }
+    // A lane as drawn while the front moves.
+    let lane_now = |l: u16| {
+        crate::depth::lane_position(
+            u32::from(l),
+            front_move.0,
+            front_move.1,
+            f64::from(front_move.2),
+        ) as f32
+    };
     let (min_all, max_all, last_all) = if split {
         line_stats(chunk, shown, v.fit)
     } else {
@@ -282,7 +316,7 @@ pub fn build_frame(v: &Viewport) -> Built {
             .lanes
             .get(left_idx.len())
             .copied()
-            .map_or(0.0, f32::from);
+            .map_or(0.0, lane_now);
         text_layer::right_labels(ra, c, lane, &mut layer);
     }
     let summary = FrameSummary {
@@ -372,20 +406,10 @@ pub fn build_frame(v: &Viewport) -> Built {
     let mut pick3d = None;
     let mut front_of_list = None;
     if three_d {
-        // The waterfall's front (owner direction, #69 Part 1; VIZ-085): the selected series, else
-        // the first, moves to lane 0, the series before it one lane back each (`front_order`).
         let n_left = left_chunk.series.len().min(cap.min(MAX_LANES as usize));
-        let reorder = !single && n_left > 1;
         let front_lane = if reorder { 0 } else { u32::MAX };
-        let front_move = match v.view.front_move {
-            Some((from, k)) if reorder && k < 1.0 => (from, front_series as u32, k as f32),
-            _ => (0, 0, 1.0),
-        };
         if reorder {
-            front_of_list = Some(front_series as u32);
-            for (i, l) in plan.lanes.iter_mut().take(n_left).enumerate() {
-                *l = front_order(i as u32, front_series as u32) as u16;
-            }
+            front_of_list = Some(front_natural);
         }
         // What a click picks on (#69 Part 1): the drawn items, their lanes and axis domains.
         let left_n = left_chunk.series.len().min(plan.lanes.len());

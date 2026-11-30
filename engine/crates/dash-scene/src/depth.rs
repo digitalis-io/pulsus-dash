@@ -74,8 +74,9 @@ pub fn plan_lanes(shown: u32, cap_2d: u32, gap_after: Option<u32>) -> DepthPlan 
     }
 }
 
-/// The lane of the waterfall's left series `i` when series `front` is in front (#69 Part 1): the
-/// front series at lane 0, the series before it one lane back each, the rest where they were.
+/// The lane of natural lane `i` (the plan's: left series, a gap, right series) when the series of
+/// natural lane `front` is in front (#69 Part 1): that series at lane 0, the lanes before it one
+/// lane back each, the rest where they were.
 pub fn front_order(i: u32, front: u32) -> u32 {
     if i == front {
         0
@@ -86,9 +87,9 @@ pub fn front_order(i: u32, front: u32) -> u32 {
     }
 }
 
-/// Where `lane` (of the order with series `to` in front) is drawn while the front moves from series
-/// `from` to `to`, `k` ∈ [0, 1] of the way: its series' lane in the old order at k = 0, `lane` at
-/// k = 1. Lanes past both fronts (the right axis's) never move. The line shaders' `lane_pos`.
+/// Where `lane` (of the order with natural lane `to` in front) is drawn while the front moves from
+/// natural lane `from` to `to`, `k` ∈ [0, 1] of the way: its series' lane in the old order at
+/// k = 0, `lane` at k = 1. Lanes past both fronts never move. The line shaders' `lane_pos`.
 pub fn lane_position(lane: u32, from: u32, to: u32, k: f64) -> f64 {
     let i = if lane == 0 {
         to
