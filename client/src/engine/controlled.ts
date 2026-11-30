@@ -95,6 +95,10 @@ export class ControlledFrame implements ChartFrame {
   private morphSentAt = -Infinity;
   /** The animation frame of the running morph; null: none. */
   private animation: number | null = null;
+  /** The landed summary's timer (ADR-0054); null: none pending. */
+  private landing: number | null = null;
+  private readonly setTimer: (cb: () => void, ms: number) => number;
+  private readonly clearTimer: (id: number) => void;
   /** The canvas is out of the viewport: a follow's glide writes no camera until it lands. */
   private away = false;
   /** A follow's motion: the last summary held (ADR-0054), and what it shows; null: none. */
@@ -117,6 +121,12 @@ export class ControlledFrame implements ChartFrame {
     } = {},
   ) {
     this.now = deps.now ?? (() => performance.now());
+    this.setTimer = deps.setTimer ?? ((cb, ms) => Number(setTimeout(cb, ms)));
+    this.clearTimer =
+      deps.clearTimer ??
+      ((id) => {
+        clearTimeout(id);
+      });
     this.requestFrame = deps.requestFrame ?? ((cb) => requestAnimationFrame(cb));
     this.cancelFrame =
       deps.cancelFrame ??
@@ -173,12 +183,8 @@ export class ControlledFrame implements ChartFrame {
       stage,
       {
         now: this.now,
-        setTimer: deps.setTimer ?? ((cb, ms) => Number(setTimeout(cb, ms))),
-        clearTimer:
-          deps.clearTimer ??
-          ((id) => {
-            clearTimeout(id);
-          }),
+        setTimer: this.setTimer,
+        clearTimer: this.clearTimer,
         wheelLatch: deps.wheelLatch ?? defaultLatch(),
         emit: (e, ev) => {
           this.emit(e, ev);
@@ -211,6 +217,7 @@ export class ControlledFrame implements ChartFrame {
         }
         this.heldA11y = null;
         this.glide = null;
+        this.clearLanding();
         this.emit('a11y', s);
       }),
       inner.on('drawn', (ev) => {
@@ -400,6 +407,7 @@ export class ControlledFrame implements ChartFrame {
 
   dispose(): void {
     if (this.disposed) return;
+    this.clearLanding();
     this.disposed = true;
     if (this.animation !== null) this.cancelFrame(this.animation);
     this.animation = null;
@@ -414,7 +422,19 @@ export class ControlledFrame implements ChartFrame {
     const s = this.heldA11y;
     this.heldA11y = null;
     this.glide = null;
-    if (s !== null && !this.disposed) this.emit('a11y', s);
+    if (s === null || this.disposed) return;
+    // In a task of its own: the page's render does not hold this animation frame.
+    this.clearLanding();
+    this.landing = this.setTimer(() => {
+      this.landing = null;
+      if (!this.disposed) this.emit('a11y', s);
+    }, 0);
+  }
+
+  /** A newer summary replaces the landed one still pending. */
+  private clearLanding(): void {
+    if (this.landing !== null) this.clearTimer(this.landing);
+    this.landing = null;
   }
 
   private emit<E extends keyof FrameEvents>(e: E, ev: FrameEvents[E]): void {

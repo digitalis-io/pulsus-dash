@@ -256,6 +256,10 @@ class Canvas2DFrame implements ChartFrame {
    * straight onto the visible canvas (ADR-0054); the next other frame draws the layer again.
    */
   private layerStale = false;
+  /** The last layer drawn was a follow's motion frame (ADR-0054). */
+  private moved = false;
+  /** The landed summary's timer (ADR-0054); null: none pending. */
+  private landing: number | null = null;
   private hoverDirty = false;
   private scheduled: number | null = null;
   private disposed = false;
@@ -606,6 +610,8 @@ class Canvas2DFrame implements ChartFrame {
 
   dispose(): void {
     if (this.disposed) return;
+    if (this.landing !== null) this.r.clearTimer(this.landing);
+    this.landing = null;
     this.fade = null;
     this.statTween = null;
     this.disposed = true;
@@ -884,9 +890,10 @@ class Canvas2DFrame implements ChartFrame {
           const key = JSON.stringify(s);
           if (key !== this.summaryKey) {
             this.summaryKey = key;
-            this.emit('a11y', s);
+            this.emitSummary(s, this.moved);
           }
         }
+        this.moved = glide !== null;
       }
       if (this.spec?.kind === 'barchart') this.bar.laidOut(this.barPick());
     }
@@ -904,6 +911,24 @@ class Canvas2DFrame implements ChartFrame {
     this.presented(glide);
     const motion = this.ctl.animating || this.fade !== null || this.barWasAnimating;
     if (motion || this.statTween?.started === true) this.schedule();
+  }
+
+  /**
+   * Emits `s` as `a11y`; `later` (the landed frame of a follow's motion, ADR-0054): in a task of its
+   * own after this frame, so the page's render does not hold the landed frame's paint. A newer
+   * summary replaces one still pending.
+   */
+  private emitSummary(s: FrameSummary, later: boolean): void {
+    if (this.landing !== null) this.r.clearTimer(this.landing);
+    this.landing = null;
+    if (!later) {
+      this.emit('a11y', s);
+      return;
+    }
+    this.landing = this.r.setTimer(() => {
+      this.landing = null;
+      if (!this.disposed) this.emit('a11y', s);
+    }, 0);
   }
 
   /** The bar chart's hovered (marked) bar changed: its emphasis eases in the next frames. */

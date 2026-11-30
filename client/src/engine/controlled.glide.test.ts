@@ -89,6 +89,7 @@ class Inner implements EngineFrame {
 function setup(inView = true) {
   let clock = 0;
   const frames: (() => void)[] = [];
+  const timers: { due: number; cb: (() => void) | null }[] = [];
   const inner = new Inner();
   const canvas = document.createElement('canvas');
   const f = new ControlledFrame(canvas, { timeZone: 'UTC', keyTarget: null }, inner, {
@@ -97,8 +98,11 @@ function setup(inView = true) {
       cb();
     },
     now: () => clock,
-    setTimer: () => 0,
-    clearTimer: () => undefined,
+    setTimer: (cb, ms) => timers.push({ due: clock + ms, cb }),
+    clearTimer: (id) => {
+      const t = timers[id - 1];
+      if (t !== undefined) t.cb = null;
+    },
     requestFrame: (cb) => frames.push(cb),
     cancelFrame: () => undefined,
     viewport: (_el, cb) => {
@@ -119,6 +123,13 @@ function setup(inView = true) {
   const step = (ms: number): void => {
     clock += ms;
     for (const cb of frames.splice(0)) cb();
+    // The tasks the frame queued (the landed summary), then the worker's presentation.
+    for (const t of timers) {
+      if (t.cb === null || t.due > clock) continue;
+      const cb = t.cb;
+      t.cb = null;
+      cb();
+    }
     inner.present();
   };
   return { f, inner, step, a11y, drawn };

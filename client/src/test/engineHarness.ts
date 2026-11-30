@@ -23,7 +23,7 @@ import { recordingContext, type RecordingContext } from './recordingContext';
 export interface Harness {
   readonly canvas: HTMLCanvasElement;
   readonly frame: ReturnType<EngineClass['createFrame']>;
-  /** Runs every queued frame callback. */
+  /** Runs every queued frame callback, then every timer due now. */
   flush(): void;
   queued(): number;
   /** The layer canvas's context (marks), and the visible canvas's (blit and overlay). */
@@ -150,6 +150,13 @@ export function harness(
         const cbs = [...queue.values()];
         queue.clear();
         for (const cb of cbs) cb();
+      }
+      // The tasks the frames queued for now (a 0 ms timer: the landed summary, ADR-0054) run
+      // after them, as the browser runs them after the frame.
+      for (const [k, t] of [...timerQueue]) {
+        if (t.due > clock || !timerQueue.has(k)) continue;
+        timerQueue.delete(k);
+        t.cb();
       }
     },
     queued: () => queue.size,
