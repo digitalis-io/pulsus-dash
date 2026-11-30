@@ -55,10 +55,12 @@ func firstField(t *testing.T, b []byte) string {
 
 // newFixture is this release's fixture of its newest spec version (v26, the gauge version, #430),
 // whose first panel is of the newest kind, gauge; oldRefusal is the previous release's first field
-// error for it (an older binary knows no gauge kind, T05 §7.1).
+// error for it (T05 §7.1). An older binary knows neither the gauge kind nor the key target: its
+// shape pass reports the auto panel's target (panel 3) before its rules pass reaches panel 0's
+// kind.
 const (
 	newFixture = "v26-gauge.json"
-	oldRefusal = "/panels/0/vis/kind board.vis.kind.invalid"
+	oldRefusal = "/panels/3/vis/options/target board.json.unknownKey"
 )
 
 // withNewestKind is spec with a panel of the newest version's kind (a gauge) added below its
