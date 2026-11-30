@@ -677,7 +677,7 @@ export function boardSteps(s: Script) {
         await expect(editor.getByRole('button', { name: 'Run query' })).toBeFocused();
         await expect(editor).toBeVisible();
         // Bar chart follows Stat (#173 Part 3b), Pie (#175) and State timeline (#170) follow it, then
-        // Map (#234 Part 3); Table (#414) and Bar gauge (#415) precede Logs.
+        // Map (#234 Part 3); Table (#414), Bar gauge (#415), Gauge and Bullet (#431) precede Logs.
         const kinds = [
           'Auto',
           'Line',
@@ -690,6 +690,8 @@ export function boardSteps(s: Script) {
           'Map',
           'Table',
           'Bar gauge',
+          'Gauge',
+          'Bullet',
           'Logs',
         ];
         // Auto reads "Auto (<vis>)" once the panel has a result (plan #64 §3.8).

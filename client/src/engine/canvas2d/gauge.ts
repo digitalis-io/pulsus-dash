@@ -257,7 +257,8 @@ function gaugeTile(i: LayerInput, spec: GaugeSpec, x: StatTile, r: PlotRect, gri
     Math.min(font.size.display, inner * 0.3),
   );
   let y = g.cy + (px * font.lineHeight.tight) / 2 + SMALL_LINE / 2;
-  const room = inner * 0.8;
+  // The name and delta fit the arc's opening: its chord between the ends (√3 × the radius).
+  const room = Math.min(r.width - 2 * TILE_PAD, Math.sqrt(3) * g.radius);
   if (grid && x.name !== '') {
     small(ctx, x.name, g.cx, y, room, i.colours.axisText, 'center');
     y += SMALL_LINE;
@@ -297,6 +298,26 @@ function along(spec: BulletSpec, v: number, lo: number, hi: number): number {
 }
 
 /** One bullet tile in `r`; `single` draws the 5-tick value axis. */
+/** A horizontal bullet's name and value columns: the widest of the frame's tiles, so bars align. */
+interface BulletColumns {
+  readonly name: number;
+  readonly right: number;
+}
+
+/** The widths of `x`'s name and of its value (with its glyph) or `vs target`, whichever is wider. */
+function bulletWidths(i: LayerInput, spec: BulletSpec, x: StatTile, named: boolean): BulletColumns {
+  const { ctx } = i;
+  const main = Number.isFinite(x.value) ? formatValue(x.value, spec.unit) : '–';
+  const glyph = nonOk(x.state) ? StateEncoding[x.state].glyph : null;
+  const vs = vsText(spec, x);
+  ctx.font = valueFont(font.size.md);
+  const valueW = ctx.measureText(glyph === null ? main : `${glyph} ${main}`).width;
+  ctx.font = BAR_FONT;
+  const vsW = vs === null ? 0 : ctx.measureText(vs.text).width;
+  const name = named && x.name !== '' ? ctx.measureText(x.name).width + TILE_PAD : 0;
+  return { name, right: Math.max(valueW, vsW) + TILE_PAD };
+}
+
 function bulletTile(
   i: LayerInput,
   spec: BulletSpec,
@@ -304,6 +325,7 @@ function bulletTile(
   r: PlotRect,
   single: boolean,
   named: boolean,
+  cols: BulletColumns,
 ): void {
   const { ctx } = i;
   const horizontal = spec.orientation === 'horizontal';
@@ -311,17 +333,13 @@ function bulletTile(
   const main = Number.isFinite(x.value) ? formatValue(x.value, spec.unit) : '–';
   const glyph = nonOk(x.state) ? StateEncoding[x.state].glyph : null;
   const vs = vsText(spec, x);
-  ctx.font = valueFont(font.size.md);
-  const valueW = ctx.measureText(glyph === null ? main : `${glyph} ${main}`).width + 0;
   ctx.font = BAR_FONT;
-  const vsW = vs === null ? 0 : ctx.measureText(vs.text).width;
   const axisH = single ? SMALL_LINE + 4 : 0;
   let bar: PlotRect;
   if (horizontal) {
-    const nameW =
-      named && x.name !== '' ? Math.min(r.width * 0.3, ctx.measureText(x.name).width + pad) : 0;
-    const rightW = Math.min(r.width * 0.4, Math.max(valueW, vsW) + pad);
-    const lo = r.x + pad + nameW;
+    const nameW = named && x.name !== '' ? Math.min(r.width * 0.3, cols.name) : 0;
+    const rightW = Math.min(r.width * 0.4, cols.right);
+    const lo = r.x + pad + (named ? Math.min(r.width * 0.3, cols.name) : 0);
     const hi = r.x + r.width - pad - rightW;
     const thick = Math.max(4, Math.min(MAX_BAR, r.height - 2 * pad - axisH));
     const top = r.y + (r.height - axisH - thick) / 2;
@@ -538,6 +556,15 @@ export function drawGaugeTiles(i: LayerInput, spec: GaugeSpec | BulletSpec): Lay
   const tiles = i.data.kind === 'stats' ? i.data.tiles : [];
   const n = tiles.length;
   const rects = gaugeTileRects(spec, n, i.cssW, i.cssH);
+  // A bullet grid's columns: one name and one value width for every tile, so the bars align on
+  // the shared scale (T22-033).
+  let cols: BulletColumns = { name: 0, right: 0 };
+  if (spec.kind === 'bullet') {
+    for (const x of tiles) {
+      const w = bulletWidths(i, spec, x, n > 1 || x.name !== '');
+      cols = { name: Math.max(cols.name, w.name), right: Math.max(cols.right, w.right) };
+    }
+  }
   const matched = matchedKeys(
     i.selection,
     tiles.map((x) => x.key),
@@ -549,7 +576,7 @@ export function drawGaugeTiles(i: LayerInput, spec: GaugeSpec | BulletSpec): Lay
     ctx.save();
     if (matched !== null && !hit) ctx.globalAlpha = i.colours.dimmed;
     if (spec.kind === 'gauge') gaugeTile(i, spec, x, r, n > 1);
-    else bulletTile(i, spec, x, r, n === 1, n > 1 || x.name !== '');
+    else bulletTile(i, spec, x, r, n === 1, n > 1 || x.name !== '', cols);
     if (hit) drawFocusRing(ctx, i.colours, r.x, r.y, r.width, r.height);
     ctx.restore();
   });
