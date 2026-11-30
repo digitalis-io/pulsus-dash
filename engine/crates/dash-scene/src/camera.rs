@@ -34,8 +34,17 @@ pub struct OrbitCamera {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Projection {
-    Perspective { fov_y: f64 },
-    Orthographic { half_height: f64 },
+    Perspective {
+        fov_y: f64,
+    },
+    Orthographic {
+        half_height: f64,
+    },
+    /// The line's default (owner direction, #69 Part 1; VIZ-085): orthographic, with depth
+    /// sheared up and to the right ([`oblique_shear`]) so x and y stay parallel to the screen.
+    Oblique {
+        half_height: f64,
+    },
 }
 
 /// The morph between the 2D plot (`from`) and an orbit (`to`); `t` is the eased progress.
@@ -65,11 +74,18 @@ impl OrbitCamera {
         o
     }
 
+    /// The default pose of a line (stub until the oblique pose lands).
+    pub fn oblique_pose(plot: PlotCamera, aspect: f64, depth: f64) -> Self {
+        Self::default_pose(plot, aspect, depth)
+    }
+
     /// The pose's half-height s at the target: `distance · tan(fov/2)` or `half_height`.
     pub fn scale(&self) -> f64 {
         match self.projection {
             Projection::Perspective { fov_y } => self.distance * (fov_y / 2.0).tan(),
-            Projection::Orthographic { half_height } => half_height,
+            Projection::Orthographic { half_height } | Projection::Oblique { half_height } => {
+                half_height
+            }
         }
     }
 
@@ -141,7 +157,7 @@ impl Pose {
             s: o.scale(),
             fov: match o.projection {
                 Projection::Perspective { fov_y } => Some(fov_y),
-                Projection::Orthographic { .. } => None,
+                Projection::Orthographic { .. } | Projection::Oblique { .. } => None,
             },
         }
     }
