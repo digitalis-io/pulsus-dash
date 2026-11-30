@@ -124,6 +124,11 @@ chart's draw and nothing else on the main thread
   take the landed summary. For the 350 ms of the glide they show the state before the refresh.
 - **No blit (Canvas 2D).** A motion frame draws its layer straight onto the visible canvas, then the
   overlay. The layer cache is drawn again by the next other frame.
+- **Off screen, only the landed frame.** A frame whose canvas is out of the viewport
+  (`canvas2d/viewport.ts`, one IntersectionObserver per page) draws no motion frame: Canvas 2D skips
+  the draw, `ControlledFrame` writes no Camera record until the glide lands, so the render worker
+  draws only the charts in view. Scrolled into view mid-glide, the next frame draws the current
+  view.
 - **The budget.** `bench:refresh-glide` (`e2e/perf-refresh-glide.spec.ts`, Chromium) refreshes a
   line of 10 series of about 1 000 points on the http BFF and the PulsusDB fake (transcript
   `refresh-follow-wide`) with a real clock: the frames that moved must be at least 80 % of the
@@ -219,8 +224,8 @@ the worker reads (`RANGE_REVEAL`, `EASING_SMOOTH`).
 | `charts/ChartFrame.follow.test.tsx` (`follow in place`) | A refresh that moved no window sends the same window as `follow`; nothing under reduced motion |
 | `e2e/chart-refresh.spec.ts` (`e2e:chart-refresh`) | On board b-1 with a 10 s refresh over the last 5 minutes, the line chart glides through windows between the old and the new one, never backwards and at the same width, and every animation frame shows the lines with no pending text, shimmer or state change. The stat tile glides its sparkline the same way and draws numbers between the old and the new (its head's pixels change over several frames); its threshold text and tag carry a 350 ms colour transition. Over a fixed range, the line's value axis passes through maxima between the old and the new answer (the stub's `pulsus-dash.stub.valueScale` hook doubles it) while the window stays, and the stat counts. Under reduced motion it cuts: two windows, two numbers, 0 s transitions |
 | `e2e/board-refresh-follow.spec.ts` (`e2e:board-refresh-follow`, http-mode BFF on the PulsusDB fake) | A board of four stats and two line charts over the last 15 minutes with a 10 s refresh, through the range store; the fake answers on each request's step grid (`--clip-grid`) from a function of time, after 150, 600 or 1 100 ms (`refresh-follow-*` transcripts). F1: every chart glides through windows between the old and the new one, in order, at the same width, and all start in the same animation frame. F2: a line chart under the pointer stays on the old window while the others glide, and glides when the pointer leaves. No frame of either shows a stale hatch |
-| `engine/canvas2d/Canvas2DEngine.glide.test.ts` | ADR-0054 on Canvas 2D: a glide, a fixed range's value ease and a stat's count emit no summary per frame, report each frame in `drawn.glide` and the landed summary once; a glide frame draws onto the visible canvas with no blit, and the layer cache is drawn and blitted once it lands; a range morph reports per frame |
-| `engine/controlled.glide.test.ts` | ADR-0054 on the engine path: the worker's glide summaries are held and `drawn.glide` carries them; the landed summary goes out; a range morph forwards every summary |
+| `engine/canvas2d/Canvas2DEngine.glide.test.ts` | ADR-0054 on Canvas 2D: a glide, a fixed range's value ease and a stat's count emit no summary per frame, report each frame in `drawn.glide` and the landed summary once; a glide frame draws onto the visible canvas with no blit, and the layer cache is drawn and blitted once it lands; off screen only the landed frame is drawn; a range morph reports per frame |
+| `engine/controlled.glide.test.ts` | ADR-0054 on the engine path: the worker's glide summaries are held and `drawn.glide` carries them; the landed summary goes out; off screen only the landed camera is written; a range morph forwards every summary |
 | `e2e/perf-refresh-glide.spec.ts` (`bench:refresh-glide`, Chromium) | A refresh of a 10-series line of about 1 000 points per series: at least 80 % of the display's frames over the glide moved, and no main-thread task in it over 8 ms |
 
 The frame host carries `data-view` (`fromMs:toMs` of the last drawn frame: its summary's, or a

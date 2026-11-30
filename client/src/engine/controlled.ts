@@ -61,6 +61,7 @@ import type {
   VisSpec,
 } from './api';
 import { defaultLatch } from './canvas2d/Canvas2DEngine';
+import { pageViewport, type ViewportWatch } from './canvas2d/viewport';
 import { lineAutoDomain } from './canvas2d/draw';
 import { REVEAL_ARM_MS, sameSeries } from './controller/morph';
 import { FrameController } from './controller/controller';
@@ -94,6 +95,8 @@ export class ControlledFrame implements ChartFrame {
   private morphSentAt = -Infinity;
   /** The animation frame of the running morph; null: none. */
   private animation: number | null = null;
+  /** The canvas is out of the viewport: a follow's glide writes no camera until it lands. */
+  private away = false;
   /** A follow's motion: the last summary held (ADR-0054), and what it shows; null: none. */
   private heldA11y: FrameSummary | null = null;
   private glide: GlideView | null = null;
@@ -109,6 +112,8 @@ export class ControlledFrame implements ChartFrame {
       defer?: (cb: () => void) => void;
       requestFrame?: (cb: () => void) => number;
       cancelFrame?: (id: number) => void;
+      /** Whether the canvas is in the viewport; default `pageViewport()`. */
+      viewport?: ViewportWatch;
     } = {},
   ) {
     this.now = deps.now ?? (() => performance.now());
@@ -182,6 +187,11 @@ export class ControlledFrame implements ChartFrame {
       null,
     );
     this.offs.push(
+      (deps.viewport ?? pageViewport())(canvas, (inView) => {
+        this.away = !inView;
+        // Back in view mid-glide: the next animation frame writes the camera on screen.
+        if (inView) this.animate();
+      }),
       inner.onStage((s) => {
         if (s === null) this.controller.abortGesture();
       }),
@@ -261,6 +271,12 @@ export class ControlledFrame implements ChartFrame {
       this.animation = null;
       if (this.disposed) return;
       this.controller.tick(this.now());
+      // Off screen, a follow's glide frames are not drawn: the worker draws the landed camera only
+      // (ADR-0054), so it spends its frames on the charts in view.
+      if (this.away && this.controller.followMoving) {
+        this.animate();
+        return;
+      }
       this.cameraDirty = true;
       // A pointer on a moving plot: the engine reads the hover at it again.
       if (this.controller.pointer !== null) this.overlayDirty = true;

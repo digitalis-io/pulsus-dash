@@ -36,9 +36,13 @@ copy took about a third of each frame's script time.
 3. **No blit in a motion frame (Canvas 2D).** A follow's motion frame draws its layer straight onto
    the visible canvas, then the overlay; the layer cache is drawn again by the next other frame
    (a hover after the glide, the landed frame).
-4. **Other motion is unchanged.** The range morph, a gesture's preview and a crossfade report their
+4. **Off screen, only the landed frame.** A frame whose canvas is out of the viewport draws no frame
+   of a follow's motion: Canvas 2D skips the draw, the engine path writes no Camera record until the
+   glide lands. On the engine path every frame of a tick is drawn by the one render worker; on a
+   board, glide frames of charts nobody sees took its frames from the charts in view.
+5. **Other motion is unchanged.** The range morph, a gesture's preview and a crossfade report their
    summaries per frame as before.
-5. **The budget.** A refresh glide on a line of 10 series of about 1 000 points paints at least 80 %
+6. **The budget.** A refresh glide on a line of 10 series of about 1 000 points paints at least 80 %
    of the animation frames of its span, and no main-thread task in the span takes more than 8 ms
    (`bench:refresh-glide`, Chromium).
 

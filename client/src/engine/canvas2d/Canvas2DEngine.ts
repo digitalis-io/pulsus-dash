@@ -830,6 +830,14 @@ class Canvas2DFrame implements ChartFrame {
     // The range morph: the camera's tweens and the reveal redraw the layer every frame.
     const ticking = this.ctl.animating;
     if (ticking) this.ctl.tick(this.r.now());
+    // Off screen, a follow's motion frames are not drawn: the landed frame is (ADR-0054).
+    const st = this.statTween;
+    const countsOn = st !== null && st.started && !st.at(this.r.now()).done;
+    if (this.away && (this.ctl.followMoving || countsOn)) {
+      this.layerDirty = true;
+      this.schedule();
+      return;
+    }
     const counting = this.statTween?.started === true;
     if (ticking || counting || this.fade !== null) this.layerDirty = true;
     // A pointer on a moving plot: the crosshair reads the time under it each frame.

@@ -134,6 +134,22 @@ describe('refresh follow, one cheap frame each (ADR-0054)', () => {
     expect(h.a11y.at(-1)?.last).toBe(200);
   });
 
+  it('off screen a glide draws only where it lands', () => {
+    const h = start();
+    h.inView(false);
+    h.frame.setTimeWindow(WF, 'follow');
+    h.flush();
+    const before = h.a11y.length;
+    h.frame.setData(flat(40));
+    const drawn = run(h);
+    // No motion frame is drawn off screen; the landed one is, with its summary.
+    expect(drawn).toHaveLength(1);
+    expect(drawn[0]?.glide).toBeUndefined();
+    expect(h.a11y.length - before).toBe(1);
+    expect(h.a11y.at(-1)?.fromMs).toBe(WF.fromMs);
+    expect(h.queued()).toBe(0);
+  });
+
   it('a gesture or a new range reports as before', () => {
     const h = start();
     const before = h.a11y.length;

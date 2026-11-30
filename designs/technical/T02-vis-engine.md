@@ -313,7 +313,8 @@ waits while the pointer rests on its tile); under reduced motion each is an inst
 the value ease, a stat's count) is the chart's draw and nothing else on the main thread: the frame
 holds its summary while the motion runs and reports each frame's window and value axis with its
 `drawn` event; the landed summary goes out once at the end, so no React render or layout runs per
-frame. Canvas 2D draws such a frame straight onto the visible canvas (no blit of its layer cache).
+frame. Canvas 2D draws such a frame straight onto the visible canvas (no blit of its layer cache);
+a chart out of the viewport draws only the landed frame.
 A refresh glide of a line of 10 series of about 1 000 points paints at least 80 % of the display's
 frames over its span, and no main-thread task in it takes more than 8 ms
 ([ADR-0054](../adr/0054-refresh-glide-frames-hold-the-summary.md), `bench:refresh-glide`).
@@ -936,4 +937,4 @@ basemap (bundled GeoJSON outlines via M7) before full vector tiles.
 | 1.24-rc | 2026-11-29 | The refresh follow: T02-007 v1 note (a refresh holds until its data is in, then a 350 ms `easing-out` camera glide with the value range eased, no sweep and no shimmer; held while the user interacts; reduced motion cuts) |
 | 1.25-rc | 2026-11-29 | The refresh follow, after 1.24-rc: T02-007 v1 note (a stat counts in tabular figures and glides its sparkline, its threshold colour crossfades; a fixed range's refresh eases the value range and crossfades the changed points; the line area runs to the plot's edges) |
 | 1.26-rc | 2026-11-29 | The refresh follow on a board (ADR-0048): T02-007 v1 note (the hold is 3 s; a board's charts glide together after its slowest answer, at most 2.5 s; no stale hatch during a follow) |
-| 1.27-rc | 2026-11-30 | A glide frame is a draw (ADR-0054): T02-007 v1 note (a follow's motion holds the summary and reports each frame in `drawn`; Canvas 2D draws it with no layer blit; `bench:refresh-glide`) |
+| 1.27-rc | 2026-11-30 | A glide frame is a draw (ADR-0054): T02-007 v1 note (a follow's motion holds the summary and reports each frame in `drawn`; Canvas 2D draws it with no layer blit; off screen only the landed frame; `bench:refresh-glide`) |

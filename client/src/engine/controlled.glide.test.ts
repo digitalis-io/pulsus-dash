@@ -86,7 +86,7 @@ class Inner implements EngineFrame {
   dispose(): void {}
 }
 
-function setup() {
+function setup(inView = true) {
   let clock = 0;
   const frames: (() => void)[] = [];
   const inner = new Inner();
@@ -101,6 +101,10 @@ function setup() {
     clearTimer: () => undefined,
     requestFrame: (cb) => frames.push(cb),
     cancelFrame: () => undefined,
+    viewport: (_el, cb) => {
+      cb(inView);
+      return () => undefined;
+    },
   });
   const a11y: FrameSummary[] = [];
   const drawn: DrawnEvent[] = [];
@@ -146,6 +150,23 @@ describe('refresh follow, engine frame, one cheap frame each (ADR-0054)', () => 
     expect(after.length).toBeLessThanOrEqual(2);
     expect(after.at(-1)?.fromMs).toBe(WF.fromMs);
     expect(drawn.at(-1)?.glide).toBeUndefined();
+  });
+
+  it('off screen a glide writes only the landed camera', () => {
+    const { f, inner, step, a11y } = setup(false);
+    f.setTimeWindow(WF, 'follow');
+    step(16);
+    const n = inner.cameras.length;
+    const before = a11y.length;
+    f.setData(lineData(0, 60, 61, WF.fromMs, WF.toMs));
+    for (let t = 0; t <= FOLLOW_MS + 64; t += 16) step(16);
+    // The data's own camera write, then nothing until the glide lands.
+    const after = inner.cameras.slice(n);
+    expect(after.filter((c) => c.view.lo > W0.fromMs && c.view.lo < WF.fromMs)).toHaveLength(0);
+    expect(after.at(-1)?.view).toEqual({ lo: WF.fromMs, hi: WF.toMs });
+    // The summary held from the data's frame, then the landed one.
+    expect(a11y.at(-1)?.fromMs).toBe(WF.fromMs);
+    expect(a11y.length - before).toBeLessThanOrEqual(2);
   });
 
   it('a range morph forwards its summaries', () => {
