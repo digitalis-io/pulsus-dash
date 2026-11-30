@@ -10,7 +10,9 @@
  * the edges while the window glides. Each join is a trapezoid with vertical sides, split where its
  * top crosses its base (a series changing sign between piles), and clipped to the plot rectangle
  * (ADR-0036 decision 4: above the plot the band fills from the top row, below it not at all). With
- * `scheme`, each piece is cut at the threshold rows and painted in its step's state colour.
+ * `scheme`, each piece is cut at the threshold rows and painted in its step's state colour. Under a
+ * step or smooth interpolation (T27-002, #407) the joins bend as the line's do
+ * (`vis/interpolation.ts` `interpolateJoins`) before they are cut into polygons.
  */
 import type {
   FillStyle,
@@ -20,6 +22,7 @@ import type {
   ThresholdState,
   TimeWindow,
 } from '../api';
+import { interpolateJoins, type BandJoin } from '../../vis/interpolation';
 import { columnCount, columnOf } from './columns';
 import type { Ctx2D } from './ctx';
 import { withAlpha } from './palette';
@@ -27,16 +30,6 @@ import { tickY } from './valueTicks';
 
 export type Pt = readonly [number, number];
 export type Poly = readonly Pt[];
-
-/** One join of a band: from x0 to x1 (CSS px), its top and bottom rows at each end. */
-interface BandJoin {
-  readonly x0: number;
-  readonly x1: number;
-  readonly t0: number;
-  readonly t1: number;
-  readonly b0: number;
-  readonly b1: number;
-}
 
 type Axis = 0 | 1;
 
@@ -128,8 +121,8 @@ interface BandColumn {
 
 /**
  * The band polygons of one series (CSS px, clipped to the plot): `top` its drawn values, `base`
- * its band's bottom per sample (null: the plot's floor), on the axis [min, max]. A sample whose
- * top or base is not finite is a gap.
+ * its band's bottom per sample (null: the plot's floor), on the axis [min, max], its joins under
+ * `mode` (T27-002). A sample whose top or base is not finite is a gap.
  */
 export function bandPolygons(
   ts: Float64Array,
@@ -138,7 +131,7 @@ export function bandPolygons(
   w: TimeWindow,
   plot: PlotRect,
   domain: { readonly min: number; readonly max: number },
-  _mode: Interpolation = 'linear',
+  mode: Interpolation = 'linear',
 ): Pt[][] {
   const n = columnCount(plot);
   if (n === 0 || !(w.toMs > w.fromMs)) return [];
@@ -194,7 +187,7 @@ export function bandPolygons(
   }
   if (right !== left) edge(right);
   const out: Pt[][] = [];
-  for (const j of joins) {
+  for (const j of interpolateJoins(joins, mode)) {
     if (![j.t0, j.t1, j.b0, j.b1].every(Number.isFinite) || !(j.x1 > j.x0)) continue;
     for (const p of joinPolys(j)) {
       const c = clipRect(p, plot);

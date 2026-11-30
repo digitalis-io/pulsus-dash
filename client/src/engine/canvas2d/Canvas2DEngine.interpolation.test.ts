@@ -79,7 +79,8 @@ describe('Canvas 2D interpolation (T27-002, S1)', () => {
       const prev = to[k - 1];
       return prev !== undefined && p[1] === prev[1] && p[0] > prev[0];
     });
-    expect(corners.length).toBeGreaterThanOrEqual(9);
+    // Nine holds; the first starts at the path's moveTo.
+    expect(corners.length).toBeGreaterThanOrEqual(8);
     // No diagonal: each vertex shares x or y with the one before.
     expect(
       to.every((p, k) => {

@@ -3,7 +3,8 @@
  * the points, from the geometry of `vis/drawStyle.ts` (which the engine's `dash-scene::draw_style`
  * reproduces on `engine/fixtures/style-draw.json`, T27-010). Dashes are stroked with butt ends and
  * round joins; dots, lone samples and points are discs; bars are rectangles in the series colour
- * at the fill opacity (opaque without one).
+ * at the fill opacity (opaque without one). A step or smooth line (T27-002, #407) strokes its path
+ * as `vis/interpolation.ts` bends it (`style-interp.json`): solid, dashed or dotted along it.
  */
 import type { LineStyle, PlotRect, TimeWindow, ValueRange } from '../api';
 import {
@@ -18,6 +19,7 @@ import {
   strokeOf,
   type Pt,
 } from '../../vis/drawStyle';
+import { interpolatePieces, interpolationOf } from '../../vis/interpolation';
 import type { Ctx2D } from './ctx';
 import { withAlpha } from './palette';
 
@@ -80,14 +82,20 @@ export function drawStyledSeries(
   const path = seriesPath(s.ts, s.vs, w, plot, domain);
   const colour = withAlpha(s.colour, s.alpha);
   const stroke = strokeOf(style);
-  if (parts.strokes && (stroke.kind === 'dash' || stroke.kind === 'dot')) {
-    if (stroke.kind === 'dash') {
+  if (parts.strokes && stroke.kind !== 'none') {
+    // The joins as the interpolation bends them (T27-002); linear: the path itself.
+    const pieces = interpolatePieces(path.pieces, interpolationOf(style));
+    if (stroke.kind === 'dash' || stroke.kind === 'solid') {
       ctx.strokeStyle = colour;
       ctx.lineWidth = stroke.width;
       ctx.lineCap = 'butt';
       ctx.lineJoin = 'round';
       ctx.beginPath();
-      for (const run of dashRuns(path.pieces, stroke.on, stroke.off)) {
+      const runs =
+        stroke.kind === 'dash'
+          ? dashRuns(pieces, stroke.on, stroke.off)
+          : pieces.filter((p) => p.length >= 2);
+      for (const run of runs) {
         run.forEach(([x, y], k) => {
           if (k === 0) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
@@ -95,9 +103,9 @@ export function drawStyledSeries(
       }
       ctx.stroke();
     } else {
-      discs(ctx, dotCentres(path.pieces, stroke.width), stroke.width / 2, colour);
+      discs(ctx, dotCentres(pieces, stroke.width), stroke.width / 2, colour);
     }
-    discs(ctx, loneCentres(path.pieces), stroke.width, colour);
+    discs(ctx, loneCentres(pieces), stroke.width, colour);
   }
   if (parts.points && (d.draw === 'points' || showsPoints(d.points, path, d.pointSize))) {
     discs(ctx, path.points, d.pointSize / 2, colour);
