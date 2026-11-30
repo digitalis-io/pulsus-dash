@@ -541,9 +541,10 @@ pub fn build_frame(v: &Viewport) -> Built {
             Camera::Morph(m) => Camera::Orbit3D(m.to),
             c => c,
         };
-        // The selected lane (in front) is always labelled; the hovered one is added as it is
-        // hovered (owner decision 2026-11-30); the first lane is no longer.
-        let mut always: Vec<u16> = selected_series.map(|_| 0u16).into_iter().collect();
+        // The front lane (the selected one when there is a selection) is always labelled, and
+        // the hovered one as it is hovered (owner decision 2026-11-30); the front lane is labelled
+        // without any emphasis of its own.
+        let mut always: Vec<u16> = plan.lanes.first().map(|_| 0u16).into_iter().collect();
         always.extend(crate::lane_labels::breaching(&items, spec));
         let labels = crate::lane_labels::place(&crate::lane_labels::LabelsIn {
             items: &items,

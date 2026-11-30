@@ -97,10 +97,21 @@ fn along_the_perspective_floor_a_label_lies_flat_and_follows_its_lane() {
 }
 
 #[test]
-fn a_label_too_small_on_screen_is_hidden() {
+fn a_label_too_small_in_its_plane_faces_the_camera_instead_of_hiding() {
     let mut o = OrbitCamera::floor_pose(plot_cam(), A, 0.72);
     o.distance *= 40.0;
-    assert!(lane_frame(&Camera::Orbit3D(o), CSS, &PLOT, 0.24, 1.0).is_none());
+    let cam = Camera::Orbit3D(o);
+    assert!(
+        lane_frame(&cam, CSS, &PLOT, 0.24, 1.0).is_none(),
+        "not in its plane"
+    );
+    let b =
+        dash_scene::lane_labels::screen_box(&cam, CSS, &PLOT, 0.24, Orientation::Along, 1.0, 80.0)
+            .unwrap_or_else(|| panic!("hidden"));
+    assert!(
+        b[0] >= 0.0 && b[1] >= 0.0 && b[2] <= CSS.w && b[3] <= CSS.h,
+        "{b:?}"
+    );
 }
 
 fn chunk() -> Arc<dash_wire::Chunk> {

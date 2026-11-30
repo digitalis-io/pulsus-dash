@@ -11,8 +11,8 @@ use common::T0;
 use dash_marks::{MarkItem, TextAnchor, TextRun};
 use dash_scene::hover::{HoverItem, pick_item_3d};
 use dash_scene::lane_labels::{
-    LABEL_GAP_CSS, LABEL_LIFT_CSS, anchor_css, hover_label, label_box, max_label_css,
-    middle_ellipsis,
+    LABEL_GAP_CSS, LABEL_LIFT_CSS, Orientation, anchor_css, hover_label, max_label_css,
+    middle_ellipsis, screen_box,
 };
 use dash_scene::{
     Band, Camera, LineSpec, OrbitCamera, PlotCamera, Range64, Size64, Theme, ThresholdLine,
@@ -204,9 +204,16 @@ fn many_lanes_thin_evenly_without_overlap_with_a_more_hint() {
     let boxes: Vec<[f64; 4]> = labels
         .iter()
         .map(|l| {
-            let a = anchor_css(&v.camera, CSS, &plot, p3.spacing, f64::from(l.lane))
-                .unwrap_or_else(|| panic!("behind"));
-            label_box(a, l.width)
+            screen_box(
+                &v.camera,
+                CSS,
+                &plot,
+                p3.spacing,
+                Orientation::Along,
+                f64::from(l.lane),
+                l.width,
+            )
+            .unwrap_or_else(|| panic!("behind"))
         })
         .collect();
     for (i, a) in boxes.iter().enumerate() {
@@ -222,9 +229,16 @@ fn many_lanes_thin_evenly_without_overlap_with_a_more_hint() {
     assert_eq!(more.text, format!("+{} more", 2000 - labels.len()));
     // Past the deepest label, up the depth edge, on the canvas and clear of every label.
     assert!(more.lane > f32::from(labels.iter().map(|l| l.lane).max().unwrap_or(0)));
-    let a = anchor_css(&v.camera, CSS, &plot, p3.spacing, f64::from(more.lane))
-        .unwrap_or_else(|| panic!("behind"));
-    let hb = label_box(a, dash_axes::labels::measure(&more.text));
+    let hb = screen_box(
+        &v.camera,
+        CSS,
+        &plot,
+        p3.spacing,
+        Orientation::Along,
+        f64::from(more.lane),
+        dash_axes::labels::measure(&more.text),
+    )
+    .unwrap_or_else(|| panic!("behind"));
     assert!(
         hb[0] >= 0.0 && hb[1] >= 0.0 && hb[2] <= CSS.w && hb[3] <= CSS.h,
         "{hb:?}"

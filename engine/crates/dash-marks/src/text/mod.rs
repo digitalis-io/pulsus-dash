@@ -360,7 +360,15 @@ impl TextPass {
             };
             let anchor = [r.at[0], r.at[1], r.lane, mode];
             let fade = if r.fade { 1.0 } else { 0.0 };
-            let glyph_flags = fade + if r.scene { 2.0 } else { 0.0 };
+            // A lane label (fades with the planes and the scene) also carries its run's width,
+            // from bit 2, so the text pass keeps it whole on the canvas.
+            let lane_label = r.fade && r.scene;
+            let packed_width = if lane_label {
+                4.0 * shaped.advance.max(0.0).round()
+            } else {
+                0.0
+            };
+            let glyph_flags = fade + if r.scene { 2.0 } else { 0.0 } + packed_width;
             let x0 = match r.align {
                 Align::Left => 0.0,
                 Align::Centre => -shaped.advance / 2.0,
@@ -389,7 +397,7 @@ impl TextPass {
                     extra: [
                         0.0,
                         2.0,
-                        if r.fade && r.scene { 3.0 } else { fade },
+                        if lane_label { 3.0 + packed_width } else { fade },
                         r.size_px,
                     ],
                 });

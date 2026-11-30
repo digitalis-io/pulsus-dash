@@ -162,10 +162,12 @@ fn project(vp: &glam::DMat4, css: Size64, p: glam::DVec3) -> Option<glam::DVec2>
     })
 }
 
-/// A lane-plane label's frame (the text pass's `TextAnchor::Lane`): its anchor in the world,
-/// the world step of one CSS px along the text and down it, both turned half round when the text
-/// would read right to left; None when it would be mirrored, behind the eye, or its em smaller
-/// than `LANE_TEXT_MIN_PX` on screen (it is hidden; the hover names the lane).
+/// A lane-plane label's frame (the text pass's `TextAnchor::Lane`, mirrored here): its anchor in
+/// the world and the world step of one CSS px along the text and down it, each axis turned so the
+/// text reads left to right and upright from any camera (seen from behind or below its plane, one
+/// axis flips: never mirrored) and scaled so its em reads at its size (at most
+/// `LANE_TEXT_MAX_SCALE`). None when the anchor is behind the eye, or the plane is too small or too
+/// skewed on screen to read: the label then faces the camera instead (it is never hidden).
 pub fn lane_frame(
     camera: &Camera,
     css: Size64,
@@ -181,19 +183,56 @@ pub fn lane_frame(
     let ex = glam::DVec3::X;
     let ey = glam::DVec3::new(0.0, 1.0 - f, -f * stretch / plot.height.max(1e-6));
     let b = project(&vp, css, base)?;
-    let along = project(&vp, css, base + ex)? - b;
-    let turn = if along.x < 0.0 { -1.0 } else { 1.0 };
+    let sx0 = project(&vp, css, base + ex)? - b;
+    let sy0 = project(&vp, css, base + ey)? - b;
+    let gx = if sx0.x < 0.0 { -1.0 } else { 1.0 };
+    let gy = if sy0.y < 0.0 { -1.0 } else { 1.0 };
+    let (sx, sy) = (sx0 * gx, sy0 * gy);
     let size = f64::from(dash_tokens::font::size::XS);
-    let up = project(&vp, css, base - ey * turn * size)? - b;
-    // Scaled in its plane so its em reads at its size on screen, by at most
-    // `LANE_TEXT_MAX_SCALE`; hidden when that is still below the minimum, or when mirrored.
-    let em = up.length();
+    let em = sy.length() * size;
     let k = (size / em.max(1e-9)).clamp(1.0, f64::from(dash_marks::desc::LANE_TEXT_MAX_SCALE));
     let min = f64::from(dash_marks::desc::LANE_TEXT_MIN_PX);
-    (up.y < 0.0 && em * k >= min).then_some((base, ex * turn * k, ey * turn * k))
+    // Readable in its plane: not mirrored, its baseline within 60° of level and its down within
+    // 60° of the screen's down.
+    let upright = sx.perp_dot(sy) > 0.0 && sx.x >= 0.5 * sx.length() && sy.y >= 0.5 * sy.length();
+    (em * k >= min && upright).then_some((base, ex * gx * k, ey * gy * k))
 }
 
-/// A label's box on screen (x0, y0, x1, y1), CSS px, for `orientation`; None when it is hidden.
+/// A lane label's padding around its text on its chip, CSS px (the text pass's `LANE_PAD`).
+pub const LANE_LABEL_PAD: f64 = 4.0;
+/// The space a lane label keeps from the canvas's edges, CSS px (the text pass's `LANE_EDGE`).
+pub const LANE_LABEL_EDGE: f64 = 2.0;
+
+/// `b` moved inside the canvas, `LANE_LABEL_EDGE` from its edges (as the text pass moves the
+/// label): a lane label is moved inwards, never hidden.
+fn kept_in(b: [f64; 4], css: Size64) -> [f64; 4] {
+    let m = LANE_LABEL_EDGE;
+    let shift = |lo: f64, hi: f64, max: f64| {
+        if lo < m {
+            m - lo
+        } else if hi > max - m {
+            max - m - hi
+        } else {
+            0.0
+        }
+    };
+    let (dx, dy) = (shift(b[0], b[2], css.w), shift(b[1], b[3], css.h));
+    [b[0] + dx, b[1] + dy, b[2] + dx, b[3] + dy]
+}
+
+/// A facing label's box: right-aligned at `at`, its baseline on it, its chip's padding.
+fn facing_box(at: glam::DVec2, width: f64) -> [f64; 4] {
+    let h = dash_axes::label_height();
+    [
+        at.x - width - LANE_LABEL_PAD,
+        at.y - h,
+        at.x + LANE_LABEL_PAD,
+        at.y + 2.0,
+    ]
+}
+
+/// A label's box on screen (x0, y0, x1, y1), CSS px, for `orientation`, kept inside the canvas
+/// as the text pass keeps it; None only when its anchor is behind the eye.
 pub fn screen_box(
     camera: &Camera,
     css: Size64,
@@ -203,27 +242,42 @@ pub fn screen_box(
     lane: f64,
     width: f64,
 ) -> Option<[f64; 4]> {
-    match orientation {
-        Orientation::Facing => {
-            anchor_css(camera, css, plot, spacing, lane).map(|at| label_box(at, width))
-        }
-        Orientation::Along => {
-            let (base, ex, ey) = lane_frame(camera, css, plot, spacing, lane)?;
+    let at = anchor_css(camera, css, plot, spacing, lane)?;
+    let frame = match orientation {
+        Orientation::Along => lane_frame(camera, css, plot, spacing, lane),
+        Orientation::Facing => None,
+    };
+    let b = match frame {
+        None => facing_box(at, width),
+        Some((base, ex, ey)) => {
             let vp = camera.view_proj_in(css, plot);
             let h = dash_axes::label_height();
+            let pad = LANE_LABEL_PAD;
             let mut b = [
                 f64::INFINITY,
                 f64::INFINITY,
                 f64::NEG_INFINITY,
                 f64::NEG_INFINITY,
             ];
-            for (ox, oy) in [(-width, -h), (0.0, -h), (-width, 2.0), (0.0, 2.0)] {
+            for (ox, oy) in [
+                (-width - pad, -h),
+                (pad, -h),
+                (-width - pad, 2.0),
+                (pad, 2.0),
+            ] {
                 let p = project(&vp, css, base + ex * ox + ey * oy)?;
                 b = [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)];
             }
-            Some(b)
+            // Larger than the canvas in its plane: facing the camera instead.
+            let m = 2.0 * LANE_LABEL_EDGE;
+            if b[2] - b[0] > css.w - m || b[3] - b[1] > css.h - m {
+                facing_box(at, width)
+            } else {
+                b
+            }
         }
-    }
+    };
+    Some(kept_in(b, css))
 }
 
 fn overlaps(a: &[f64; 4], b: &[f64; 4]) -> bool {
