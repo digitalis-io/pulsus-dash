@@ -8,6 +8,7 @@
 import { selectionOf } from '../charts/inspectTarget';
 import type { CategoryRow, Mark } from '../data/frames';
 import type { PickEvent, TimeWindow } from '../engine/api';
+import type { Unit } from '../i18n/format';
 import { t } from '../i18n/t';
 import type { InspectOrigin, InspectorTarget, Selection } from '../inspector/types';
 import type { BoardFilter } from '../state/boardParams';
@@ -29,8 +30,16 @@ export type BarAction =
       readonly filter: FilterOp | null;
     };
 
+/**
+ * What the pick reads of its model: the rows, the effective label and the unit; a bar chart's
+ * `BarchartModel` or a bar gauge's `BargaugeModel` (ADR-0047: the same interactions).
+ */
+export type BarModel = Pick<BarchartModel, 'all' | 'label'> & {
+  readonly spec: { readonly unit: Unit; readonly kind?: string };
+};
+
 export interface BarContext {
-  readonly model: BarchartModel | PieModel;
+  readonly model: BarModel | PieModel;
   /** The drawn rows when they hold aggregates (a pie's `other (n)`); absent: none. */
   readonly drawn?: readonly CategoryRow[];
   readonly surface: 'board' | 'explore';
@@ -61,7 +70,7 @@ export function barAction(e: PickEvent, c: BarContext): BarAction {
     type: 'mark',
     target: {
       panelId: c.origin.panelId,
-      kind: c.model.spec.kind,
+      kind: c.model.spec.kind === 'pie' ? 'pie' : 'barchart',
       title: c.origin.title,
       mark: {
         key: row.key,

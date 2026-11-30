@@ -62,6 +62,7 @@ import { autoVis } from '../../vis/autovis';
 import { resultLabelNames } from '../../vis/legendFormat';
 import { BarchartOptionsField } from './BarchartOptionsField';
 import { PieOptionsField } from './PieOptionsField';
+import { BargaugeOptionsField } from './BargaugeOptionsField';
 import styles from './Board.module.css';
 import { PanelPreview } from './PanelFrame';
 import { TableOptionsField } from './TableOptionsField';
@@ -88,6 +89,7 @@ const VIS_LABELS: Readonly<Record<VisKind, MessageId>> = {
   pie: 'editor.vis.pie',
   geomap: 'editor.vis.geomap',
   stateTimeline: 'editor.vis.stateTimeline',
+  bargauge: 'editor.vis.bargauge',
 };
 
 const NO_UNIT: Unit = { kind: 'none' };
@@ -161,11 +163,13 @@ const KINDS: readonly { id: DataVisKind; label: MessageId }[] = [
   // The map with its option defaults (plan #234 Part 3 §2): no options fieldset yet.
   { id: 'geomap', label: 'editor.vis.geomap' },
   { id: 'table', label: 'editor.vis.table' },
+  { id: 'bargauge', label: 'editor.vis.bargauge' },
   { id: 'logs', label: 'editor.vis.logs' },
 ];
 
 /** The labels of the kinds not drawn yet (`PENDING_KINDS`): shown, disabled, only when stored. */
 const PENDING_LABELS: Readonly<Partial<Record<DataVisKind, MessageId>>> = {
+  pie: 'editor.vis.pie',
   bargauge: 'editor.vis.bargauge',
 };
 
@@ -271,6 +275,17 @@ const VisExtras = memo(function VisExtras({
             labels={labels}
             refs={refs}
             thresholds={(vis.thresholds?.steps.length ?? 0) > 0}
+            errorAt={(key) => errorAt(`/vis/options/${key}`)}
+            readOnly={readOnly}
+            onChange={(options) => {
+              onVis(options === undefined ? without(vis, 'options') : { ...vis, options });
+            }}
+          />
+        </div>
+      ) : vis.kind === 'bargauge' ? (
+        <div className={cx(styles['editorWide'])}>
+          <BargaugeOptionsField
+            options={vis.options}
             errorAt={(key) => errorAt(`/vis/options/${key}`)}
             readOnly={readOnly}
             onChange={(options) => {

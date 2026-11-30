@@ -166,6 +166,8 @@ export const EMPTY_BASEMAP: Basemap = Object.freeze({
 
 /** The most rows a `categories` frame holds (T22-006, T22 §5.1). */
 export const MAX_CATEGORIES = 200;
+/** The most rows a bar gauge's `categories` frame holds (T22-029, ADR-0047): virtualised. */
+export const MAX_GAUGE_ROWS = 2000;
 
 /** A coverage with nothing in it: no rows, a complete run and no baseline. */
 export const EMPTY_COVERAGE: Coverage = Object.freeze({
@@ -292,7 +294,13 @@ export function validateFrameData(spec: VisSpec, data: FrameData): FrameDataIssu
       if (data.kind === 'scalar') return null;
       return data.kind === 'series' ? seriesIssue(data.series) : { code: 'kind' };
     case 'barchart':
-      return data.kind === 'categories' ? categoriesIssue(data.categories) : { code: 'kind' };
+      return data.kind === 'categories'
+        ? categoriesIssue(data.categories, MAX_CATEGORIES)
+        : { code: 'kind' };
+    case 'bargauge':
+      return data.kind === 'categories'
+        ? categoriesIssue(data.categories, MAX_GAUGE_ROWS)
+        : { code: 'kind' };
     case 'pie':
       return data.kind === 'categories' ? wedgesIssue(data.categories) : { code: 'kind' };
     case 'geomap':
@@ -327,11 +335,11 @@ function wedgesIssue(rows: readonly CategoryRow[]): FrameDataIssue | null {
   return null;
 }
 
-/** ADR-0028: at most `MAX_CATEGORIES` rows, then the first key that is malformed or repeated. */
-function categoriesIssue(rows: readonly CategoryRow[]): FrameDataIssue | null {
-  if (rows.length > MAX_CATEGORIES) {
-    return { code: 'cap', count: rows.length, max: MAX_CATEGORIES };
-  }
+/**
+ * ADR-0028, ADR-0047: at most `max` rows, then the first key that is malformed or repeated.
+ */
+function categoriesIssue(rows: readonly CategoryRow[], max: number): FrameDataIssue | null {
+  if (rows.length > max) return { code: 'cap', count: rows.length, max };
   const seen = new Set<string>();
   for (const r of rows) {
     if (!KEY_PATTERN.test(r.key) || seen.has(r.key)) return { code: 'key', key: r.key };
@@ -363,6 +371,7 @@ export function emptyFrameData(spec: VisSpec): FrameData {
       return { kind: 'scalar', scalar: { value: NaN, timestampMs: NaN } };
     case 'barchart':
     case 'pie':
+    case 'bargauge':
       return { kind: 'categories', categories: [], coverage: EMPTY_COVERAGE };
     case 'geomap':
       return {

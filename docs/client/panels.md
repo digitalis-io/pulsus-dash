@@ -620,6 +620,94 @@ name, never state-coloured text on the tint. An isolated item (`aria-pressed="tr
 inset `accent` ring. The list wraps with a 4 × 8 px gap and is at most two rows high
 (`min(2 × 24 + 4 px, 40cqh)`), scrolling past that.
 
+## Bar gauge (#415)
+
+A **bar gauge** ([T22](../../designs/technical/T22-value-categorical-and-table-panels.md) §4.7.6,
+[ADR-0047](../../designs/adr/0047-chart-seam-bar-gauge.md)) draws one row per reduced series on
+one shared scale. It reads the same rows as the bar chart (`categoryRows`: reducer, category label,
+names, thresholds) and adds the scale, the modes, the track and 2 000 virtualised rows.
+
+### The model and fit (`vis/bargauge.ts`)
+
+- **`bargaugeModel(r, {title, unit, options, thresholds, legendFormat})`**, once per result and
+  options, without a size: `bargaugeOptions` (defaults `last`, `''`, `valueDesc`, `horizontal`,
+  auto bounds, `gradient`, the track on), `categoryRows`, and `sort: 'worst'` (`sortWorst`: failing,
+  degraded, watch, ok, then unknown; within a state the value descending, NaN last, then name and
+  key). The spec carries the scale, the threshold steps (`thresholdLines`) and their `direction`.
+- **The scale (T22-028, `bargaugeScale`).** `resolveBounds(min, max, auto)` over every pre-cap row:
+  the auto minimum is 0, or the least finite value when it is negative; the auto maximum is
+  `niceMax` (`vis/scale.ts`): 100 for `percent`, 1 for `percentunit`, otherwise the smallest 1, 2
+  or 5 × 10^k at least 1.1 × the largest finite |value| or step, and 1 for 0. A bound pair with no
+  span keeps min and takes max = min + 1.
+- **`fitBargauge(model, size, measure)`**: the cap is `gaugeCap` (2 000 rows horizontally; the 24 px
+  columns that fit in the width less 2 × 8 px vertically) through `capMarks`, which keeps the max,
+  the min and the worst rows (T22-006). While the track is shorter than 24 px the names are hidden,
+  then the fit is `tooSmall`; a cell shorter than one row is `tooSmall` too. Every `tooSmall` draws
+  nothing and counts no row as drawn.
+- **Table view and CSV (T22-030, `bargaugeRows`).** `name, value, min, max, state, drawn`, one row
+  per pre-cap row, numbers raw (`String(v)`, NaN empty), `min` and `max` the scale.
+- **`lcdStates(spec, trackPx, value)`**: the LCD rule as data, 4 px segments with 2 px gaps; a
+  segment is lit when its centre on the scale is at or below the value and then takes the state of
+  that centre (`ok` without thresholds); an unlit one is null.
+
+### The layout (`engine/canvas2d/gaugeLayout.ts`)
+
+One layout for the panel's fit and every engine (ADR-0047 §3). Horizontal: the names from 8 px in
+a column of at most 40 % of the width (middle-fitted with `distinctLabels`, else hidden); the track;
+a glyph slot when any row is not OK; the value right-aligned in the mono face, its column as wide as
+the longest value by the mono advance. Rows are 24 px apart at least (20 in compact density) and 32
+at most, the track half a row thick. Rows that overflow scroll inside the frame, with a 4 px
+scrollbar gutter. Vertical: columns 24 to 64 px apart from 8 px, the value above, the names below
+reading bottom to top in a band of at most 40 % of the height. The LCD helpers (`lcdCount`,
+`lcdValue`) and `specThresholds` live here too, so the Canvas 2D draw does not import the panel
+code.
+
+### `BarGaugeChart` (`charts/BarGaugeChart.tsx`)
+
+The board body (`pages/board/GaugePanel.tsx`) and the gallery mount it. It measures its cell and
+refits as `CategoryChart` does, and mounts one `ChartFrame` with the fit's spec and every drawn
+row. Its props: `model`, `title`, `onNarrow`, `sizeMemo`, `onPick` (the board decides with
+`barAction`: select, inspect, toggle the filter of the effective label), `context` (the tooltip's
+filter hint and window), `table` and `onTable` (Shift+T and the panel menu's table view), and
+`density`.
+
+- **Issue strip (T22-023).** With thresholds and any non-OK row before the cap, a strip above the
+  cell holds `IssueChip`: `■ 3 failing · ◉ 1 degraded · ◐ 2 watch`, worst first, zeros left out.
+  The chip finds the first drawn row of the worst state, calls `setFocusMark(key)` on the frame and
+  focuses the mirror listbox, so the row is the keyboard focus, scrolled into view, with its
+  tooltip. **Show issues only** keeps the non-OK rows (a session filter on the same scale; the
+  counts stay the pre-filter counts).
+- **Under the cell.** The coverage meter, and `Names hidden — panel too narrow` when the fit or
+  the layout hid the names.
+- **Tooltip lines.** The filter hint (`barHint`) and the window the values are reduced over.
+
+`BarContext.model` reads only `all`, `label` and `spec.unit` (`BarModel`), so `barAction` and
+`barHint` serve the bar chart and the bar gauge alike. The Inspector's target is the bar chart's
+`mark` target; Explore opens the query on Auto (it has no bar gauge).
+
+### The panel view
+
+A saved bar gauge is a **`bargauge` view**: `{kind: 'bargauge', model, lang}`, built by
+`bargaugeView` and cached per result and inputs as `categoryView` is. PromQL and a LogQL series
+answer both reach it. `data-panel-state` is `frame` and `data-panel-vis` `bargauge`. The panel menu
+has the table view; the baseline ghost and the anomaly toggle are the bar chart's only.
+
+### The editor (`BargaugeOptionsField`)
+
+**Mode** (Basic, Gradient, LCD), **Orientation**, **Sort** (with **Worst first**), **Min** and
+**Max** (a finite number or empty; the validator's message under the field) and **Track**, each
+writing its own option key and removing it when set back to empty.
+
+### Gallery and gates
+
+`/t/demo/dev/bargauge?page=bargauge-lcd` (2 000 hosts in percent, watch 80 and failing 90, worst
+first, LCD) and `?page=bargauge-gradient` (twelve hosts on the threshold ramp, and the same hosts
+as columns in their series colours). Gates: `unit:bargauge-plan`, `unit:bargauge-canvas`,
+`unit:bargauge-chart`, `unit:bargauge-options-field`, `unit:panel-view-category` (the bargauge
+view), `e2e:bargauge-panel`, `golden:gallery` and `golden:interim-gallery` `bargauge-lcd` and
+`bargauge-gradient` (dark, light, greyscale; Canvas 2D for both until #69's marks), and
+`bench:frame-gallery` `bargauge-2000` (report only: a 2 000-row scroll on Canvas 2D).
+
 ## Designs
 
 - [T22](../../designs/technical/T22-value-categorical-and-table-panels.md): T22-003, T22-004
@@ -633,6 +721,8 @@ inset `accent` ring. The list wraps with a 4 × 8 px gap and is at most two rows
 - [T25](../../designs/technical/T25-inspector-and-pivots.md) T25-002 (the `mark` target).
 - [ADR-0028](../../designs/adr/0028-chart-seam-bar-chart.md) (the bar chart seam, the extent and
   the layout).
+- [ADR-0047](../../designs/adr/0047-chart-seam-bar-gauge.md) (the bar gauge seam, the layout and
+  the row scroll); T22-021 to T22-023 and T22-028 to T22-030 (the bar gauge); VIZ-101, VIZ-102.
 - [T24](../../designs/technical/T24-geo-schematic-and-widget-panels.md) T24-026 (`csvCell`).
 - [05 Visualisation catalogue](../../designs/product/05-visualisation-catalogue.md): VIZ-004,
   VIZ-005, VIZ-027, VIZ-065 (row 11), VIZ-066 (rows and CSV text), VIZ-067, VIZ-068 (facts),

@@ -38,7 +38,7 @@ import { PanelTable } from './PanelTable';
 let measureCtx: CanvasRenderingContext2D | null | undefined;
 
 /** Text widths in `BAR_FONT`; without a 2D context, an estimate from the mono advance of the token size. */
-function axisMeasure(): Measure {
+export function axisMeasure(): Measure {
   measureCtx ??= document.createElement('canvas').getContext('2d');
   const ctx = measureCtx;
   if (ctx === null) return (s) => Array.from(s).length * font.size.sm * font.advance.mono;

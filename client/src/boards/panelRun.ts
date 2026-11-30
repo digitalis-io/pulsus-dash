@@ -20,6 +20,7 @@ import { t } from '../i18n/t';
 import { autoVis, chooseVis, fromRange, type ExploreResult, type VisKind } from '../vis/autovis';
 import { barchartModel, type BarchartModel } from '../vis/barchart';
 import { piePlan, type PieModel, type PiePlan } from '../vis/pie';
+import { bargaugeModel, type BargaugeModel } from '../vis/bargauge';
 import { framePlan, type FramePlan } from '../vis/framePlan';
 import { thresholdLines, type Thresholds } from '../vis/thresholds';
 import { panelUnits, type PanelUnits } from '../vis/units';
@@ -143,6 +144,12 @@ export type PanelView =
     }
   /** A saved pie (T22 §4.1, #175): `data-panel-state` `frame`, `data-panel-vis` `pie`. */
   | { readonly kind: 'pie'; readonly model: PieModel; readonly lang: 'promql' | 'logql' }
+  | {
+      /** A saved bar gauge (#415, ADR-0047): `data-panel-state` `frame`. */
+      readonly kind: 'bargauge';
+      readonly model: BargaugeModel;
+      readonly lang: 'promql' | 'logql';
+    }
   /** A geomap panel (plan #234 Part 3 §4.7): its host plans the run, loading and error included. */
   | { readonly kind: 'geomap' }
   /**
@@ -449,6 +456,9 @@ function streamView(s: PanelStream, panelVis: DataPanelSpec['vis'], title: strin
         baseline: undefined,
       });
     }
+    if (panelVis.kind === 'bargauge' && r.kind !== 'string') {
+      return bargaugeView(r, { title, rateApplied: false, panelVis, lang: 'logql' });
+    }
     return frameView('line', r, false, panelVis, title);
   }
   return { kind: 'loading' };
@@ -565,6 +575,44 @@ export function pieView(
       };
 }
 
+const gaugeModels = new WeakMap<ExploreResult, Map<string, BargaugeModel>>();
+
+/**
+ * A saved bar gauge's view (#415, ADR-0047): `bargaugeModel` of `r` with the panel's options,
+ * thresholds and resolved unit, cached as `categoryView` caches (by `r`, then the inputs' JSON).
+ */
+export function bargaugeView(
+  r: NonString,
+  o: {
+    readonly title: string;
+    readonly rateApplied: boolean;
+    readonly panelVis: DataPanelSpec['vis'];
+    readonly lang: 'promql' | 'logql';
+  },
+): PanelView {
+  let byInput = gaugeModels.get(r);
+  if (byInput === undefined) {
+    byInput = new Map();
+    gaugeModels.set(r, byInput);
+  }
+  const thresholds = o.panelVis.thresholds ?? null;
+  const unit = panelUnits(o.panelVis, 'bargauge', o.rateApplied).value;
+  const legendFormat = o.panelVis.legendFormat ?? null;
+  const k = JSON.stringify([o.title, unit, o.panelVis.options ?? null, thresholds, legendFormat]);
+  let model = byInput.get(k);
+  if (model === undefined) {
+    model = bargaugeModel(r, {
+      title: o.title,
+      unit,
+      options: o.panelVis.options,
+      thresholds,
+      legendFormat,
+    });
+    byInput.set(k, model);
+  }
+  return { kind: 'bargauge', model, lang: o.lang };
+}
+
 /**
  * Pure: §4.2's table, first match. `panelVis` is the panel's `vis` (its kind, thresholds and
  * legend); `title` is the panel title (`panelTitle`). A LogQL panel's rows (plan #67 §3.4) follow
@@ -667,21 +715,26 @@ function viewOf(run: PanelRun, panelVis: DataPanelSpec['vis'], title: string): P
       baseline: logql ? undefined : o.baseline,
     });
   }
+  // A saved bar gauge (#415): its own model, PromQL and LogQL's series answer alike.
+  if (vis === 'bargauge') {
+    return bargaugeView(r, {
+      title,
+      rateApplied: o.planned.rateApplied,
+      panelVis,
+      lang: o.logKind !== undefined ? 'logql' : 'promql',
+    });
+  }
   // A board `auto` panel chooses from the default set (T22 §4.5, owner): never a bar chart.
   const auto = autoVis({
     histogram: o.planned.histogram,
     rateApplied: o.planned.rateApplied,
     result: r,
   });
-  // PromQL `logs` is blocked above, a geomap routed to its host, a pie planned above; any other
+  // PromQL `logs` is blocked above, a geomap routed to its host, a pie and a bar gauge planned
+  // above; any other
   // saved kind overrides the auto vis.
   // A LogQL metric answer on Auto is a line, as on the stream path (`streamView`; #204's merge).
-  const saved =
-    vis === 'auto' && o.logKind === 'series'
-      ? 'line'
-      : vis === 'logs' || vis === 'bargauge'
-        ? 'auto'
-        : vis;
+  const saved = vis === 'auto' && o.logKind === 'series' ? 'line' : vis === 'logs' ? 'auto' : vis;
   const chosen = chooseVis(saved, auto) ?? 'line';
   const v = frameView(
     chosen,

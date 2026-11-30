@@ -53,6 +53,7 @@ import type { PanelRun } from '../../boards/usePanelRun';
 import { usePanelRuns } from '../../boards/usePanelRuns';
 import { primaryQuery, type RunTexts } from '../../boards/panelQueries';
 import { useInViewport } from '../../boards/visibility';
+import { GaugePanel } from './GaugePanel';
 import { CategoryChart } from '../../charts/CategoryChart';
 import { PieChart } from '../../charts/PieChart';
 import { StateTimelineChart } from '../../charts/StateTimelineChart';
@@ -135,14 +136,20 @@ export function keyOp(e: {
 /** `data-panel-state`: the view kind, or the message's state; a bar chart, a map and a table are a `frame`. */
 function stateOf(v: PanelView): string {
   if (v.kind === 'message') return v.state;
-  return v.kind === 'category' || v.kind === 'geomap' || v.kind === 'table' || v.kind === 'pie'
+  return v.kind === 'category' ||
+    v.kind === 'bargauge' ||
+    v.kind === 'geomap' ||
+    v.kind === 'table' ||
+    v.kind === 'pie'
     ? 'frame'
     : v.kind;
 }
 
 /** `data-panel-vis`: the drawn kind of a frame or a bar chart; none for the other views. */
 function visOf(v: PanelView): string | undefined {
-  if (v.kind === 'geomap' || v.kind === 'table' || v.kind === 'pie') return v.kind;
+  if (v.kind === 'geomap' || v.kind === 'table' || v.kind === 'bargauge' || v.kind === 'pie') {
+    return v.kind;
+  }
   return v.kind === 'frame' ? v.vis : v.kind === 'category' ? 'barchart' : undefined;
 }
 
@@ -639,6 +646,16 @@ export function PanelBody({
           category={category}
         />
       );
+    case 'bargauge':
+      return (
+        <GaugePanel
+          title={title}
+          view={view}
+          sizeMemo={sizeMemo}
+          onNarrow={onNarrow}
+          category={category}
+        />
+      );
     case 'geomap':
       return geo === undefined ? null : (
         <GeoMapBody
@@ -683,6 +700,7 @@ function noticesOf(run: PanelRun, view: PanelView) {
     view.kind === 'frame' ||
     view.kind === 'category' ||
     view.kind === 'pie' ||
+    view.kind === 'bargauge' ||
     view.kind === 'message';
   if (run.stream !== null) {
     return drawn || view.kind === 'stream' ? streamMeta(run.stream.state).completeness : null;
@@ -941,7 +959,13 @@ const DataPanelFrame = forwardRef<
   const lang = primaryQuery(panel).lang;
   const expanded = primary.expanded;
   const originUnit =
-    view.kind === 'frame' ? view.spec.unit : view.kind === 'geomap' ? geo.unit : null;
+    view.kind === 'frame'
+      ? view.spec.unit
+      : view.kind === 'geomap'
+        ? geo.unit
+        : view.kind === 'bargauge'
+          ? view.model.spec.unit
+          : null;
   const origin = useMemo<Omit<InspectOrigin, 'window'>>(
     () => ({
       surface: 'board',
@@ -1017,6 +1041,8 @@ const DataPanelFrame = forwardRef<
   const categoryLang = view.kind === 'category' || view.kind === 'pie' ? view.lang : null;
   // A pie has no baseline ghost (T22 §4.3: compare parts in the table view).
   const ghostLang = view.kind === 'category' ? view.lang : null;
+  // A bar gauge has the table view, without the baseline ghost or the anomaly toggle (#415).
+  const tableLang = categoryLang ?? (view.kind === 'bargauge' ? view.lang : null);
   const tableBody = useMemo<PanelTableBody>(
     () => ({
       panel,
@@ -1166,7 +1192,7 @@ const DataPanelFrame = forwardRef<
                   >
                     {t('panel.copyQuery')}
                   </MenuItem>
-                  {categoryLang !== null && (
+                  {tableLang !== null && (
                     <MenuItem
                       id="table"
                       onAction={() => {
@@ -1209,7 +1235,11 @@ const DataPanelFrame = forwardRef<
           title={title}
           view={view}
           sizeMemo={frameSize}
-          onNarrow={view.kind === 'category' || view.kind === 'pie' ? onCategoryNarrow : onNarrow}
+          onNarrow={
+            view.kind === 'category' || view.kind === 'bargauge' || view.kind === 'pie'
+              ? onCategoryNarrow
+              : onNarrow
+          }
           streamHidden={full}
           inspect={inspect}
           selectPanelId={panel.id}
@@ -1223,7 +1253,11 @@ const DataPanelFrame = forwardRef<
         isOpen={full}
         title={title}
         view={view}
-        onNarrow={view.kind === 'category' || view.kind === 'pie' ? onCategoryNarrow : onNarrow}
+        onNarrow={
+          view.kind === 'category' || view.kind === 'bargauge' || view.kind === 'pie'
+            ? onCategoryNarrow
+            : onNarrow
+        }
         category={fullCategory}
         geo={geo}
         table={{ ...tableBody, inspectorSource: false }}

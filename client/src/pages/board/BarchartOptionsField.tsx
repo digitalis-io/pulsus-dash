@@ -43,7 +43,7 @@ export function withKey<K extends OptionKey>(
 const boundText = (v: number | undefined): string => (v === undefined ? '' : String(v));
 
 /** A Min or Max field: `''` removes the key, a finite number writes it, anything else says so. */
-function BoundField(p: {
+export function BoundField(p: {
   readonly name: 'min' | 'max';
   readonly value: number | undefined;
   readonly error: string | null;
