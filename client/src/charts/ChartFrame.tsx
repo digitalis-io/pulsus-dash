@@ -96,6 +96,7 @@ import {
   valueUnit,
 } from './chartText';
 import { geoTooltip, hoverItemOf, statTarget, targetOf } from './inspectTarget';
+import { StatTiles } from './StatTiles';
 import { namedHover, seriesNames } from '../vis/legendFormat';
 import { useAreaAllowed } from './useAreaAllowed';
 import { useStateMembers } from './useStateMembers';
@@ -1046,7 +1047,23 @@ export function ChartFrame({
           }}
         />
       )}
-      {isStat && onInspect !== undefined && (
+      {spec.kind === 'stat' && frameData.kind === 'stats' && (
+        <StatTiles
+          spec={spec}
+          tiles={frameData.tiles}
+          coverage={frameData.coverage}
+          size={plot}
+          hostRef={hostRef}
+          selected={selectedKeys}
+          window={{ fromMs, toMs }}
+          single={{
+            label: t('inspector.inspect', { title: spec.title }),
+            target: () => statTarget(spec, frameData, names),
+          }}
+          {...(onInspect === undefined ? {} : { onInspect })}
+        />
+      )}
+      {isStat && frameData.kind !== 'stats' && onInspect !== undefined && (
         <button
           type="button"
           className={cx(styles['inspect'])}
@@ -1162,11 +1179,15 @@ export function ChartFrame({
           {compare.text}
         </p>
       )}
-      {!isBar && !isGeo && summary !== null && summary.seriesShown < summary.seriesTotal && (
-        <p className={cx(styles['notice'])} role="status">
-          {t('chart.truncated', { shown: summary.seriesShown, total: summary.seriesTotal })}
-        </p>
-      )}
+      {!isBar &&
+        !isGeo &&
+        frameData.kind !== 'stats' &&
+        summary !== null &&
+        summary.seriesShown < summary.seriesTotal && (
+          <p className={cx(styles['notice'])} role="status">
+            {t('chart.truncated', { shown: summary.seriesShown, total: summary.seriesTotal })}
+          </p>
+        )}
       {issue !== null && (
         <p className={cx(styles['notice'])}>{t('chart.invalid', { reason: issueText(issue) })}</p>
       )}

@@ -5,8 +5,9 @@
  * query under `['data', 'panel', …]` (the shell's refresh reaches it; a new key aborts the old
  * request, PRF-030), fresh within the window epoch only (`staleTime: Infinity`, `BoardRunProvider`).
  * A window or step change keeps the previous outcome as the placeholder; any other change does not.
- * A bar chart with a baseline offset (or its ghost on) sends the same query on the window moved
- * back by the offset beside the main one, in the same query function (plan #173 Part 3b §4.2).
+ * A bar chart with a baseline offset (or its ghost on), or a stat with one (#174), sends the same
+ * query on the window moved back by the offset beside the main one, in the same query function
+ * (plan #173 Part 3b §4.2).
  * A LogQL panel runs through `useLogPanelRun` (plan #67 §3.3); both hooks are called on every render
  * and the inactive one sends nothing and loads no language.
  */
@@ -214,9 +215,15 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   );
   const sentPairs = useMemo(() => panelVars(text, vars), [text, vars]);
   const varsJson = useMemo(() => JSON.stringify(sentPairs), [sentPairs]);
-  // The bar chart's baseline run (plan #173 Part 3b §4.2): its offset, or null for none.
+  // The bar chart's baseline run (plan #173 Part 3b §4.2), and a stat's (T22-012, #174): its
+  // offset, or null for none. A stat has no ghost toggle: only its saved offset runs it.
   const ghost = a.ghost ?? false;
-  const off = panel.vis.kind === 'barchart' ? baselineOffset(panel.vis.options, ghost) : null;
+  const off =
+    panel.vis.kind === 'barchart'
+      ? baselineOffset(panel.vis.options, ghost)
+      : panel.vis.kind === 'stat'
+        ? baselineOffset(panel.vis.options, false)
+        : null;
   const baselineMs = off === null ? null : OFFSET_MS[off];
   const runKey = useMemo(
     () =>

@@ -108,6 +108,8 @@ export const GALLERY_IDS = [
   'stat-uptime',
   'line-area',
   'line-area-manual',
+  'stat-grid',
+  'stat-delta',
   'barchart',
   'barchart-thresholds',
   'barchart-dupes',
@@ -123,6 +125,9 @@ export const BARCHART_IDS = [
   'barchart-subset',
   'barchart-cap',
 ] as const;
+
+/** The stat tile entries also shot in greyscale (VIZ-067, #174): every tile named, glyphs kept. */
+export const GREYSCALE_STAT_IDS = ['stat-grid'] as const;
 
 /** The chart frame of a gallery entry. */
 export function frame(page: Page, id: string): Locator {

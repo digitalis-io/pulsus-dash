@@ -41,6 +41,7 @@ import { locationOf, renderApp, type RenderAppOptions } from '../../test/renderA
 import { seedWith } from '../../test/seeds';
 import { fromRange } from '../../vis/autovis';
 import { framePlan } from '../../vis/framePlan';
+import { statPlan } from '../../vis/stat';
 import { GAP } from '../../boards/layout';
 import { panelUnits } from '../../vis/units';
 
@@ -1051,8 +1052,25 @@ interface Held {
 /** The text of b-1's Request rate panel. */
 const P1_TEXT = 'sum(rate(http_requests_total[5m]))';
 
-/** The frame data the panel draws for `r` with `vis` (one result, any vis: plan #64 §4.1). */
+/**
+ * The frame data the panel draws for `r` with `vis` (one result, any vis: plan #64 §4.1); a stat
+ * draws its tiles (ADR-0051, #174).
+ */
 function frameDataOf(r: RangeResult, vis: VisKind): FrameData {
+  const units = panelUnits(undefined, vis, r.planned.rateApplied);
+  const result = fromRange(r);
+  if (vis === 'stat' && result.kind !== 'string') {
+    // Request rate's thresholds (the stub board's b-1).
+    const thresholds = {
+      direction: 'above' as const,
+      steps: [
+        { value: 1500, state: 'watch' as const, label: '' },
+        { value: 2500, state: 'degraded' as const, label: 'Capacity' },
+      ],
+    };
+    const opts = { title: '', unit: units.value, options: undefined, thresholds };
+    return statPlan(result, { ...opts, legendFormat: null, base: null }).data;
+  }
   const plan = framePlan(vis, fromRange(r), {
     isolatedKey: null,
     title: 'Request rate',
