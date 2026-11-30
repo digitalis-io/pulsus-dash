@@ -717,10 +717,10 @@ async function shellLoops(s: Script): Promise<void> {
       await expect(tip).toBeHidden();
       await expect(slider).toHaveAttribute('aria-valuetext', 'Use the arrow keys to read values');
     }
-    // #173 Part 3a (ADR-0029): each bar chart's one tab stop is its mirror listbox; the arrows,
+    // #173 Part 3a (ADR-0029), #175: each bar chart's and pie's one tab stop is its mirror listbox; the arrows,
     // Home and End move the focus bar, and the active option follows.
     const lists = page.getByRole('listbox');
-    await expect(lists).toHaveCount(5);
+    await expect(lists).toHaveCount(8);
     for (const name of await lists.evaluateAll((els) =>
       els.map((e) => e.getAttribute('aria-label') ?? ''),
     )) {
