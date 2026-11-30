@@ -97,4 +97,60 @@ describe('unit:comparison-layers', () => {
       ['7d', 'failed', 'upstream timeout'],
     ]);
   });
+
+  it('a new query scope while the runs are pending aborts them and drops their answers', async () => {
+    const { run, calls } = fakeRun();
+    const r = new ComparisonRunner(run, () => undefined);
+    const base = { active: true, seriesCount: 1, window: W, key: 'p1' };
+    r.update({ ...base, scope: '["demo","rate(a[5m])",{"env":"prod"},0]' });
+    expect(calls).toHaveLength(2);
+    // The variables change (same panel, same window): the old runs go, new ones start.
+    r.update({ ...base, scope: '["demo","rate(a[5m])",{"env":"dev"},0]' });
+    expect(calls.slice(0, 2).every((c) => c.signal.aborted)).toBe(true);
+    expect(calls).toHaveLength(4);
+    // The old answers land late: ignored.
+    for (const c of calls.slice(0, 2)) c.resolve([series(c.w)]);
+    await flush();
+    expect(r.layers().map((l) => l.state)).toEqual(['loading', 'loading']);
+    for (const c of calls.slice(2)) c.resolve([series(c.w)]);
+    await flush();
+    expect(r.layers().map((l) => l.state)).toEqual(['ready', 'ready']);
+  });
+
+  it('a new scope after the runs completed clears the shown layers and runs again', async () => {
+    const { run, calls } = fakeRun();
+    const seen: (readonly ComparisonLayer[])[] = [];
+    const r = new ComparisonRunner(run, (l) => seen.push(l));
+    const base = { active: true, seriesCount: 1, window: W, key: 'p1' };
+    r.update({ ...base, scope: 'tenant-a|q|epoch-0' });
+    for (const c of calls) c.resolve([series(c.w)]);
+    await flush();
+    expect(r.layers().map((l) => l.state)).toEqual(['ready', 'ready']);
+    const before = seen.length;
+    // Each of tenant, filters and the refresh epoch is part of the scope.
+    for (const scope of [
+      'tenant-b|q|epoch-0',
+      'tenant-b|q f=x|epoch-0',
+      'tenant-b|q f=x|epoch-1',
+    ]) {
+      const n = calls.length;
+      r.update({ ...base, scope });
+      expect(calls.slice(n - 2, n).every((c) => c.signal.aborted || c.w.fromMs < W.fromMs)).toBe(
+        true,
+      );
+      expect(calls).toHaveLength(n + 2);
+      expect(r.layers().every((l) => l.state === 'loading' && l.series === null)).toBe(true);
+    }
+    // The cleared layers were shown (no stale series between the scopes).
+    expect(seen.slice(before).some((l) => l.length === 0)).toBe(true);
+  });
+
+  it('the same scope and window keeps the runs', () => {
+    const { run, calls } = fakeRun();
+    const r = new ComparisonRunner(run, () => undefined);
+    const i = { active: true, seriesCount: 1, window: W, key: 'p1', scope: 's' };
+    r.update(i);
+    r.update({ ...i });
+    expect(calls).toHaveLength(2);
+  });
 });
