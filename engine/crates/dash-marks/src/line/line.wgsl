@@ -58,7 +58,7 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f3
   let kind = (flags >> 4u) & 3u;
   let slot = flags & 15u;
   let lane = flags >> 16u;
-  var z = view.lane_z0 + f32(lane) * view.lane_dz;
+  var z = view.lane_z0 + lane_pos(lane) * view.lane_dz;
   if (kind == 3u) {
     // The guides lie on the back wall in 3D (z 0 in 2D).
     z = view.depth3d.z;

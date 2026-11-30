@@ -35,7 +35,33 @@ struct View {
   front: vec4<f32>,
   // The background the other lanes' colours are mixed toward (the clear colour).
   front_bg: vec4<f32>,
+  // The front's move (dash-scene `lane_position`): x the series in front before, y the one in
+  // front now, z the progress (1: none runs).
+  front_move: vec4<f32>,
 };
+
+/// Where `lane` is drawn while the front moves (dash-scene `depth::lane_position`).
+fn lane_pos(lane: u32) -> f32 {
+  let k = clamp(view.front_move.z, 0.0, 1.0);
+  if (k >= 1.0) {
+    return f32(lane);
+  }
+  let was = u32(view.front_move.x);
+  let now = u32(view.front_move.y);
+  var i = lane;
+  if (lane == 0u) {
+    i = now;
+  } else if (lane <= now) {
+    i = lane - 1u;
+  }
+  var o = i;
+  if (i == was) {
+    o = 0u;
+  } else if (i < was) {
+    o = i + 1u;
+  }
+  return mix(f32(o), f32(lane), k);
+}
 
 const ALL_LANES: u32 = 0xFFFFFFFFu;
 

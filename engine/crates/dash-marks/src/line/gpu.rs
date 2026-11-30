@@ -154,6 +154,8 @@ struct ViewU {
     front: [f32; 4],
     /// #69 Part 1: the background the other lanes are mixed toward.
     front_bg: [f32; 4],
+    /// #69 Part 1: the front's move (from, to, progress, 0).
+    front_move: [f32; 4],
 }
 
 /// A buffer that grows on demand and is never shrunk (L3).
@@ -693,6 +695,7 @@ impl Renderer {
             cue: [0.0; 4],
             front: [-1.0, 1.0, 1.0, 0.0],
             front_bg: f.list.clear.to_f32(),
+            front_move: [0.0, 0.0, 1.0, 0.0],
         };
         let v = if f.depth.is_some() {
             let d = &f.list.view;
@@ -715,6 +718,10 @@ impl Renderer {
                 depth3u: [f.line3d.fade_from, f.ribbon, 1, u32::from(f.line3d.angular)],
                 cue: d.cue,
                 // The other lanes recede as the morph's second half runs (2D at its start).
+                front_move: {
+                    let (a, b, k) = f.line3d.front_move;
+                    [a as f32, b as f32, k, 0.0]
+                },
                 front: if f.line3d.front_lane == u32::MAX {
                     [-1.0, 1.0, 1.0, 0.0]
                 } else {

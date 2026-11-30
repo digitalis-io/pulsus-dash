@@ -38,7 +38,9 @@ use std::sync::Arc;
 
 use dash_marks::{DrawList, MarkItem};
 use dash_scene::forms::{Info3d, apply_view};
-use dash_scene::hover::{HoverAt, HoverOut, PickSnap, hover_at, key_on, overlay_item, pick_item};
+use dash_scene::hover::{
+    HoverAt, HoverOut, PickSnap, hover_at, key_on, overlay_item, pick_item, pick_item_3d,
+};
 use dash_scene::{
     Band, Camera, Comparison, DepthPlan, EventMark, FADE_MS, Fade, MorphCamera, OrbitCamera,
     PlotCamera, Projection, Range64, SelectionIn, Size64, StageInfo, Theme, ViewInputs, Viewport,
@@ -316,6 +318,8 @@ struct Frame {
     last_hover: Option<HoverOut>,
     /// What the presentation on screen picks on: set when one completes.
     onscreen: Option<Arc<PickSnap>>,
+    /// The camera and CSS size of the presentation on screen (#69 Part 1: the 3D click).
+    onscreen_view: Option<(Camera, Size64)>,
     /// The line's auto-fit window (#304 §A.3): a layer input.
     fit: Option<Range64>,
     /// A data crossfade (ADR-0039) or the range morph's reveal: the previous chunk, when it
@@ -367,6 +371,7 @@ impl Frame {
             layer: None,
             last_hover: None,
             onscreen: None,
+            onscreen_view: None,
             fit: None,
             fade: None,
             view: ViewIn::Flat,
@@ -598,8 +603,12 @@ impl Frames {
                 if !(x.is_finite() && y.is_finite()) {
                     self.bad = self.bad.saturating_add(1);
                 } else if let Some(s) = f.onscreen.as_deref() {
-                    self.events
-                        .push(events::select(frame, pick_item(s, x, y).as_ref()));
+                    // In 3D the click picks on the lanes as presented (#69 Part 1).
+                    let item = match (s.three_d.as_ref(), f.onscreen_view) {
+                        (Some(_), Some((cam, css))) => pick_item_3d(s, &cam, css, x, y),
+                        _ => pick_item(s, x, y),
+                    };
+                    self.events.push(events::select(frame, item.as_ref()));
                 }
                 // Dirtied either way, so the next `drawn` carries the record's seq.
                 Some(frame)
@@ -634,7 +643,14 @@ impl Frames {
             series: f.series,
             stage: f.stage.clone(),
             pick: f.pick.clone(),
-            camera: None,
+            camera: f.camera.map(|c| {
+                f.view
+                    .camera(PlotCamera {
+                        x: c.view,
+                        y: c.value.map_or(YRange::Auto, YRange::Manual),
+                    })
+                    .0
+            }),
         })
     }
 
@@ -651,6 +667,15 @@ impl Frames {
             return Vec::new();
         }
         f.onscreen = p.pick.clone();
+        f.onscreen_view = p.camera.map(|c| {
+            (
+                c,
+                Size64 {
+                    w: f64::from(p.css.0),
+                    h: f64::from(p.css.1),
+                },
+            )
+        });
         let mut out = Vec::with_capacity(2);
         let now = (p.rseq, p.stage.clone());
         if p.rseq == f.rseq && self.reported.get(&id) != Some(&now) {
