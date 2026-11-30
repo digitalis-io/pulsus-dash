@@ -754,6 +754,31 @@
   grid-template-rows: minmax(0, 1fr);
 }
 
+/* A stat's notes under its tiles (ADR-0051): the grid notice, the failed baseline and the coverage
+   meter when it is not 100 %. */
+.statStack[data-footer] {
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: var(--space-1);
+}
+
+.statFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+}
+
+.statNotice {
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  line-height: var(--space-5);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .chartCell {
   display: grid;
   min-height: 0;
@@ -941,8 +966,15 @@
   align-self: center;
 }
 
-/* A threshold state change on a refresh crossfades the tag's colours over the refresh follow's
-   token (0 ms under reduced motion). */
+/* A grid's problem counts after its tag (T22-023 (b)): muted, tabular, one line. */
+.statIssuesText {
+  margin-inline-start: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .statChip *,
 .statChip *::before {
   transition:
@@ -1027,7 +1059,7 @@
   align-items: end;
 }
 
-/* An options row that takes the whole width. */
+/* An options row that takes the whole width (a stat's Query type, Colour and Orientation). */
 .optionsWide {
   grid-column: 1 / -1;
 }

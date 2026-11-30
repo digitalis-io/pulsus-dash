@@ -1,8 +1,8 @@
 /**
  * The chart gallery (development and stub builds only; plan #58 §4.5): every interim chart kind on
  * seeded synthetic data for the Context window, then the bar charts through `CategoryChart`
- * (plan #173 Part 2 §4.5), each with its own table flag for Shift+T (Part 3a), and the pies
- * (#175). The corpus of `golden:interim-gallery` and `golden:greyscale`.
+ * (plan #173 Part 2 §4.5), each with its own table flag for Shift+T (Part 3a), the stat tiles
+ * (#174) and the pies (#175). The corpus of `golden:interim-gallery` and `golden:greyscale`.
  * `&bench=categories` shows only `barchart-cap`, 600 px wide with a 2 800 px category extent (200
  * bars), for `bench:frame-interim-categories`.
  */
@@ -23,6 +23,7 @@ import { GALLERY_SEED, galleryEntries } from './gallery';
 import { galleryBarcharts, type BarchartGalleryEntry } from './galleryBars';
 import { galleryPies, type PieGalleryEntry } from './galleryPies';
 import { PieChart } from '../charts/PieChart';
+import { galleryStats } from './galleryStats';
 
 const NARROW = (): void => undefined;
 
@@ -93,6 +94,7 @@ export function GalleryPage() {
   const entries = useMemo(() => galleryEntries({ fromMs, toMs }), [fromMs, toMs]);
   const bars = useMemo(() => galleryBarcharts(), []);
   const pies = useMemo(() => galleryPies(), []);
+  const stats = useMemo(() => galleryStats({ fromMs, toMs }), [fromMs, toMs]);
   return (
     <div className={cx(styles['page'])}>
       <p className={cx(styles['intro'])}>{t('gallery.intro', { seed: GALLERY_SEED })}</p>
@@ -107,6 +109,14 @@ export function GalleryPage() {
                   data={e.data}
                   {...(e.events === undefined ? {} : { events: e.events })}
                 />
+              </div>
+            </Card>
+          ))}
+        {!bench &&
+          stats.map((e) => (
+            <Card key={e.id} title={e.spec.title}>
+              <div data-gallery-id={e.id} className={cx(styles['statGrid'])}>
+                <ChartFrame fill spec={e.spec} data={e.data} />
               </div>
             </Card>
           ))}

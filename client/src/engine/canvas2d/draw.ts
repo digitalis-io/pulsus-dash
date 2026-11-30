@@ -20,10 +20,9 @@
  * drawn in full when it fits, else in compact form, else whole inside the plot on a chip; the plot
  * rectangle then depends only on the held width.
  */
-import { font, radius, size, space } from '../../styles/tokens';
+import { radius, size, space } from '../../styles/tokens';
 import {
   EMPTY_COVERAGE,
-  statValue,
   type FrameData,
   type HeatmapFrame,
   type SeriesFrame,
@@ -43,13 +42,14 @@ import type {
 import { drawBargauge, type GaugeInput } from './bargauge';
 import { drawBarchart, type BarPick } from './barchart';
 import { drawPie } from './pie';
+import { drawStat } from './stat';
 import { drawEdgeSegments } from './edgeSegments';
 import { drawAreas } from './area';
 import { fillBar } from './barFill';
 import { bucketScale, type BucketScale } from './bucketScale';
 import { bucketEnd, columnCount, lineColumns, mergeBuckets, type Column } from './columns';
 import type { Ctx2D } from './ctx';
-import { AXIS_FONT, LABEL_HEIGHT, layoutPlot, STAT_FONT } from './layout';
+import { AXIS_FONT, LABEL_HEIGHT, layoutPlot, SPARK_MIN_H, STAT_FONT, STAT_HEAD } from './layout';
 import { rampIndex, seriesColourIndex, withAlpha, type ThemeColours } from './palette';
 import {
   barStats,
@@ -66,9 +66,7 @@ import { drawEventLabels, drawEventLines, eventBandOf, layoutEventLabels } from 
 import type { PatternTiles } from './patternTiles';
 import { drawStateOverlay, drawStateTimeline, type StatePick } from './stateTimeline';
 import { drawFocusRing, drawSelectionBand, matchedKeys } from './selection';
-import { drawSparkline, finiteInWindow } from './sparkline';
 import type { StatShown } from './statMotion';
-import { fillTabular } from './tabular';
 import { drawThresholds, thresholdsOf, withThresholds } from './thresholdMark';
 import { timeTicks } from './timeTicks';
 import { tickY, valueTicks } from './valueTicks';
@@ -81,12 +79,11 @@ export { layoutThresholdLabels, withThresholds } from './thresholdMark';
 /** The most series a frame draws (ADR-0014 §4). */
 export const MAX_SERIES = 500;
 
-/** The smallest stat frame that draws a sparkline under its value (ADR-0022): 104 CSS px. */
-export const SPARK_MIN_H = size['chart-sparkline'] + 2 * font.size.display + space['2'];
+/** The smallest stat frame that draws a sparkline (ADR-0022), defined in `layout.ts`. */
+export { SPARK_MIN_H };
 
-/** The stat head: inset, value line, subline, gap = 8 + 40 + 20 + 4 = 72; 72 + chart-sparkline = SPARK_MIN_H (104, ADR-0022). */
-export const STAT_HEAD =
-  space['2'] + Math.ceil(font.size.display * font.lineHeight.tight) + space['5'] + space['1'];
+/** The stat head (ADR-0022), defined in `layout.ts`. */
+export { STAT_HEAD };
 
 export interface LayerInput {
   readonly ctx: Ctx2D;
@@ -1040,69 +1037,6 @@ function drawHeatmap(
     ...base,
     summary: { ...summary, eventLabels },
     pick: { kind: 'heatmap', ref: h.timestamps, heatmap: h, scale, unit: spec.unit },
-  };
-}
-
-function drawStat(i: LayerInput): LayerModel {
-  const v = statValue(i.data);
-  const plot = layoutPlot('stat', i.cssW, i.cssH, 0);
-  const shown = Number.isFinite(v) ? v : null;
-  const summary = frameSummary(
-    'stat',
-    i.window,
-    plot,
-    1,
-    1,
-    { min: shown, max: shown, last: shown },
-    null,
-  );
-  const { ctx } = i;
-  const first = i.data.kind === 'series' ? i.data.series[0] : undefined;
-  // T22 §5.1: graph mode `none` draws the value alone (absent = `sparkline`).
-  const graph = i.spec.kind === 'stat' ? i.spec.graphMode : undefined;
-  const spark =
-    first !== undefined &&
-    graph !== 'none' &&
-    i.cssH >= SPARK_MIN_H &&
-    finiteInWindow(first, i.window) >= 1
-      ? first
-      : null;
-  // A refresh counts the number on screen to the new one (`statMotion.ts`).
-  const drawn = i.stat?.value ?? v;
-  // #282 Part 2a §4.4: the value top left, its line's middle 28 px down (8 + 40 / 2); the DOM
-  // subline sits under it; the sparkline spans the tile under the head. Tabular figures: a
-  // counting number keeps its width.
-  ctx.font = STAT_FONT;
-  ctx.fillStyle = i.colours.text;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  const valueY = Math.min(
-    space['2'] + Math.ceil(font.size.display * font.lineHeight.tight) / 2,
-    i.cssH / 2,
-  );
-  fillTabular(ctx, formatValue(drawn, i.spec.unit), space['3'], valueY);
-  const range =
-    spark === null
-      ? null
-      : drawSparkline(
-          ctx,
-          i.window,
-          spark,
-          { x: 0, y: STAT_HEAD, width: i.cssW, height: i.cssH - STAT_HEAD },
-          i.colours.series[seriesColourIndex(spark)] ?? '',
-          i.stat?.spark ?? null,
-        );
-  // T25-006: the tile's own key (its first series) selected → a 2 px focus ring inside the tile.
-  if (first !== undefined && matchedKeys(i.selection, [first.key]) !== null) {
-    drawFocusRing(ctx, i.colours, 0, 0, i.cssW, i.cssH);
-  }
-  return {
-    summary,
-    pick: null,
-    labelW: 0,
-    valueDomain: null,
-    bandHeld: false,
-    stat: { value: drawn, spark: range },
   };
 }
 

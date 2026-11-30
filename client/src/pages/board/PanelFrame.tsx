@@ -56,6 +56,7 @@ import { useInViewport } from '../../boards/visibility';
 import { GaugePanel } from './GaugePanel';
 import { CategoryChart } from '../../charts/CategoryChart';
 import { PieChart } from '../../charts/PieChart';
+import { CoverageMeter } from '../../charts/CoverageMeter';
 import { StateTimelineChart } from '../../charts/StateTimelineChart';
 import { ChartFrame, type ChartFrameProps, type FrameSize } from '../../charts/ChartFrame';
 import type { SeriesTableProps } from '../../charts/SeriesTable';
@@ -89,9 +90,11 @@ import {
   crossed,
   displayText,
   nextStep,
+  SEVERITY,
   stateOf as thresholdState,
   type Thresholds,
 } from '../../vis/thresholds';
+import { coverageText } from '../../vis/reduce';
 import styles from './Board.module.css';
 import { BoardModeContext } from './boardMode';
 import { LegendCompact } from './LegendCompact';
@@ -203,18 +206,57 @@ function statState(t: Thresholds, view: FrameView) {
   } as const;
 }
 
-/** A stat frame with thresholds: its chip state (statState(...).chip); otherwise null (§4.4). */
+/** The worst state of a stat grid's tiles (every tile before the cap): ok when none is non-OK. */
+function worstTile(all: NonNullable<FrameView['stat']>['all']): State {
+  let worst: State = all.some((x) => x.state !== null) ? 'ok' : 'unknown';
+  for (const x of all) {
+    const s = x.state;
+    if (s === 'watch' || s === 'degraded' || s === 'failing') {
+      if (worst !== 'watch' && worst !== 'degraded' && worst !== 'failing') worst = s;
+      else if (SEVERITY[s] > SEVERITY[worst]) worst = s;
+    }
+  }
+  return worst;
+}
+
+/**
+ * A stat frame with thresholds: its chip state (statState(...).chip), or a grid's worst tile;
+ * otherwise null (§4.4).
+ */
 export function panelHealth(view: PanelView): State | null {
   if (view.kind !== 'frame' || view.vis !== 'stat' || view.thresholds === null) return null;
+  if (view.stat !== undefined && view.stat.all.length > 1) return worstTile(view.stat.all);
   return statState(view.thresholds, view).chip;
 }
 
-/** The stat's state tag in the panel header (#282 Part 2a §4.4). */
-function StatTag({ state }: { state: State | null }) {
+/**
+ * A grid's problems (T22-023 (b)): `■ 3 failing · ◐ 2 watch`, worst first, zero counts left out;
+ * null when no tile is non-OK or the stat is one tile.
+ */
+export function statIssues(view: PanelView): string | null {
+  if (view.kind !== 'frame' || view.stat === undefined || view.stat.all.length < 2) return null;
+  const parts: string[] = [];
+  for (const s of ['failing', 'degraded', 'watch'] as const) {
+    const n = view.stat.all.filter((x) => x.state === s).length;
+    if (n > 0) parts.push(`${StateEncoding[s].glyph} ${String(n)} ${s}`);
+  }
+  return parts.length === 0 ? null : parts.join(' · ');
+}
+
+/**
+ * The stat's state tag in the panel header (#282 Part 2a §4.4): the worst state's tag; a grid adds
+ * its problem counts after it (T22-023 (b)), muted.
+ */
+function StatTag({ state, issues = null }: { state: State | null; issues?: string | null }) {
   if (state === null) return null;
   return (
     <span className={cx(styles['statChip'])} data-stat-chip="" data-state={state}>
       <StateGlyph state={state} variant="tag" />
+      {issues !== null && (
+        <span className={cx(styles['statIssuesText'])} data-stat-issues="">
+          {issues}
+        </span>
+      )}
     </span>
   );
 }
@@ -224,7 +266,7 @@ function StatTag({ state }: { state: State | null }) {
  * the subline over it, under the value; the chip is the header's tag.
  */
 function StatStack({
-  t,
+  t: th,
   view,
   chart,
   cellRef,
@@ -234,13 +276,37 @@ function StatStack({
   chart: ReactNode;
   cellRef: RefObject<HTMLDivElement | null>;
 }) {
-  const s = t === null ? null : statState(t, view);
+  // The threshold text names one tile's value: a grid's tiles carry their own states.
+  const one = view.stat === undefined || view.stat.all.length <= 1;
+  const s = th === null || !one ? null : statState(th, view);
+  const stat = view.stat;
+  const meter = stat !== undefined && coverageText(stat.coverage) !== t('coverage.complete');
+  const footer = stat !== undefined && (stat.notice !== null || stat.baselineFailed || meter);
   return (
-    <div className={cx(styles['statStack'])} data-stat-stack="">
+    <div
+      className={cx(styles['statStack'])}
+      data-stat-stack=""
+      data-footer={footer ? '' : undefined}
+    >
       <div ref={cellRef} className={cx(styles['chartCell'])}>
         {chart}
       </div>
-      {t !== null && s?.step != null && (
+      {footer && (
+        <div className={cx(styles['statFooter'])}>
+          {stat.notice !== null && (
+            <p className={cx(styles['statNotice'])} role="status" data-stat-notice="">
+              {stat.notice}
+            </p>
+          )}
+          {stat.baselineFailed && (
+            <p className={cx(styles['statNotice'])} role="status" data-stat-notice="">
+              {t('panel.baselineFailed')}
+            </p>
+          )}
+          {meter && <CoverageMeter coverage={stat.coverage} />}
+        </div>
+      )}
+      {th !== null && s?.step != null && (
         <p
           className={cx(
             styles['statThreshold'],
@@ -250,7 +316,7 @@ function StatStack({
           data-crossed={s.hit === null ? undefined : ''}
         >
           <span aria-hidden="true">{StateEncoding[s.step.state].glyph}</span>{' '}
-          {displayText(t, s.step, view.spec.unit)}
+          {displayText(th, s.step, view.spec.unit)}
         </p>
       )}
     </div>
@@ -320,7 +386,9 @@ const PanelChart = memo(function PanelChart({
   const baseInspect = inspect?.onInspect;
   const onInspect = useMemo<ChartFrameProps['onInspect']>(() => {
     const th = view.thresholds;
-    if (baseInspect === undefined || view.vis !== 'stat' || th === null) return baseInspect;
+    // A grid's tile targets carry their own states (`StatTiles`).
+    const grid = view.data.kind === 'stats' && view.data.tiles.length > 1;
+    if (baseInspect === undefined || view.vis !== 'stat' || th === null || grid) return baseInspect;
     return (target, source, returnFocus) => {
       baseInspect(
         target.type === 'value' ? { ...target, state: statState(th, view).chip } : target,
@@ -779,7 +847,7 @@ export function PanelPreview({
             {title}
           </p>
           {unit !== null && <p className={cx(styles['unit'])}>{t('panel.unit', { unit })}</p>}
-          <StatTag state={health} />
+          <StatTag state={health} issues={statIssues(view)} />
         </div>
       </div>
       <div ref={bodyRef} className={cx(styles['body'])} data-preview-body="">
@@ -1107,7 +1175,7 @@ const DataPanelFrame = forwardRef<
             {title}
           </h3>
           {unit !== null && <p className={cx(styles['unit'])}>{t('panel.unit', { unit })}</p>}
-          <StatTag state={health} />
+          <StatTag state={health} issues={statIssues(view)} />
           {notices !== null && (
             <PanelNotices title={title} completeness={notices} onNarrow={onNarrow} />
           )}

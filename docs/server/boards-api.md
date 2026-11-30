@@ -107,7 +107,7 @@ Which keys a kind allows, their types and their values (T22 §6.1). Any other ke
 | `donut` | boolean | | pie |
 | `labels` | string | `percent`, `value`, `name`, `none` (a geomap has its own values, [below](#geomap-geomap-v7)) | geomap, pie |
 | `parts` | boolean | | auto, pie |
-| `layout` | string | `single`, `grid` | stat |
+| `layout` | string | `single`, `grid` (the web client draws a `single` stat of several series as a grid, #174) | stat |
 | `colourMode` | string | `value`, `background`, `none` | stat |
 | `textMode` | string | `auto`, `value`, `valueAndName`, `name`; not `value` with `layout` `grid` | stat |
 | `graphMode` | string | `sparkline`, `none` | stat |

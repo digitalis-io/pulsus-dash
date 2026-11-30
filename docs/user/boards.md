@@ -437,6 +437,29 @@ the table. Shift+T shows the table, with a **shown as** column naming the slice 
 in. In the panel editor, **Donut** cuts a hole with the total in it (on by default), **Labels** puts
 the percent, the value, the name or nothing on the slices, and **Values are parts of a whole** lets
 Auto choose a pie for such a query.
+**Several series.** A stat whose query returns more than one series shows a **grid of tiles**, one
+per series (at most 64; the largest, the smallest and the worst are always kept, and the line under
+the grid says how many are shown). Every tile shows its series' name and value, sorted largest
+first. A stat set to **Single** that gets several series says so under the grid (`3 series: shown
+as a grid`). A tile whose value crosses a threshold shows its state's glyph and colour, so a
+failing tile stands out from the healthy ones, and the panel header counts them (`■ 1 failing · ◐
+1 watch`). In the panel editor:
+
+- **Layout**: Single or Grid. **Text**: Auto (the value alone for one tile, name and value in a
+  grid), Value (a single tile only), Value and name, or Name. **Orientation**: Auto (a square-ish
+  grid), Horizontal (one row) or Vertical (one column).
+- **Colour**: Value colours a value that crosses a threshold; Background tints the whole tile in
+  its state's colour; None keeps the tiles plain. The state glyph shows in every mode.
+- **Graph**: Sparkline or None. **Min** and **Max** fix the sparklines' scale (values beyond it are
+  counted under the tile).
+- **Baseline**: 1 h, 1 d, 7 d or 28 d runs the same query that long before and shows the change
+  under each value, `▲ 20 %`, `▼ 50 %` or `= 0 %`. Point at a tile (or tab to it) to read its name,
+  value, state, change and the earlier value (`100 /s 1 d ago`), or why there is no change (no
+  earlier value, or an earlier value of 0). If the earlier query fails, the values stay and the
+  panel says `Baseline unavailable: the shifted query failed.`
+
+Click a tile, or press Enter on it, to open it in the Inspector. Tab reaches the grid once; the
+arrow keys, Home and End move between tiles.
 
 ### State timelines
 
@@ -611,15 +634,21 @@ The panel editor lists what is not shown ([below](#editing-a-text-panel)).
 A Text panel whose settings the server would refuse (for example content over 65 536 bytes) shows
 **This text can't be shown:** and the reason, and draws nothing.
 
-**Clock panels** are not drawn in this version: they show **This widget isn't available in this
-version yet.** under their title. They come from boards written through the
-[Boards API](../server/boards-api.md#widgets-text-and-clock-v5). You can arrange any widget like a
-panel:
+**Clock panels** show the time in up to 12 time zones, one row each: the time, the city (or the
+row's label), the date, the offset from UTC and, when the zone is already on another day than the
+board, `+1 day` or `−1 day`. A sun or a moon tells day (06:00 to 18:00 in that zone) from night,
+and night rows are slightly shaded. A clock can also count down to a time, such as a maintenance
+window: `in 2 h 15 min`, then `since 21:35 (12 min)` once it has passed (or the countdown hides
+itself, if you choose). A screen reader hears each row as one line (`Tokyo, 21:34, Thu 26 Nov,
+night, UTC+09:00`) and is told when the countdown reaches 15, 5 and 1 minute and its time. Add one
+from **Add widget** → **Clock** in Edit mode; **Edit panel** sets its zones (a blank zone is the
+board's time zone), 12 or 24 hours, seconds, the date and the countdown. You can arrange any widget
+like a panel:
 
 - **Move and resize** it in Edit mode, with the pointer or with **Move or resize** and the arrow
   keys ([moving and resizing panels](#moving-and-resizing-panels)).
 - **Duplicate** or **Remove** it from the **Panel menu**. A copy keeps the widget's content and
-  options. A Text panel's and a Board list's menus also have **Edit panel**.
+  options. A Text panel's, a Clock's and a Board list's menus also have **Edit panel**.
 - **Save** the board as usual: the widgets are kept exactly as they were.
 
 A `$name` or `${name}` in a Markdown Text panel is a board variable: it gets a chip in the

@@ -43,3 +43,19 @@ export function fillTabular(ctx: Ctx2D, text: string, x: number, y: number): voi
   }
   flush();
 }
+
+/** The width `fillTabular` draws `text` over in the context's current font, CSS px. */
+export function tabularWidth(ctx: Ctx2D, text: string): number {
+  if (!/[0-9]/.test(text)) return ctx.measureText(text).width;
+  const cell = digitCell(ctx);
+  let w = 0;
+  let run = '';
+  for (const c of text) {
+    if (isDigit(c)) {
+      if (run !== '') w += ctx.measureText(run).width;
+      run = '';
+      w += cell;
+    } else run += c;
+  }
+  return run === '' ? w : w + ctx.measureText(run).width;
+}

@@ -41,8 +41,8 @@ the same places as the Canvas 2D fallback.
    whole-pixel edges and a `space-1` gap. `statTextMode(textMode, n)` gives the text: `auto` is the
    value alone for one tile and value and name in a grid; a grid always names its tiles (T22-004).
 4. **The marks.** A tile with no state, name or baseline draws exactly the single stat of ADR-0022.
-   With `colourMode: 'value'` a non-OK value is in its state's text colour and the sparkline in the
-   state's mark colour (an OK value keeps the text colour: problems stand out, T22-023); with
+   With `colourMode: 'value'` a non-OK value is in its state's text colour (an OK value keeps the
+   text colour: problems stand out, T22-023) and every sparkline keeps its series colour; with
    `background` the tile is the state colour at 20 % alpha; with `none` neither. Every non-OK tile
    draws its glyph before the value (VIZ-067). The delta (T22-012) is computed from the tile's value
    and baseline and the coverage's baseline completeness by one pure function
