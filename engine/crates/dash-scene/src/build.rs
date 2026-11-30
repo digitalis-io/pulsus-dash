@@ -535,6 +535,7 @@ pub fn build_frame(v: &Viewport) -> Built {
                     Vec::new()
                 },
                 ramp: if std::ptr::eq(ax, &axis) { ramp } else { None },
+                colour_morph: None,
             }
         })
     };

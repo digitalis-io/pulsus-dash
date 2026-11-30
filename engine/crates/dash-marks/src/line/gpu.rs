@@ -486,6 +486,7 @@ impl<'a> LineRef<'a> {
                 depth,
                 bands,
                 ramp,
+                colour_morph: _,
             } => Some(Self {
                 chunk,
                 series,
