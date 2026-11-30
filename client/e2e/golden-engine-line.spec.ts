@@ -44,6 +44,12 @@ const PAGES = [
   'line-stacked',
   'line-percent',
   'line-breach',
+  // #406 (T27-001, T27-005): the draw styles.
+  'line-styles',
+  'line-dots',
+  'line-points',
+  'line-bars',
+  'line-negative',
 ] as const;
 const FROM = Date.UTC(2026, 10, 19, 12);
 const TO = Date.UTC(2026, 10, 19, 13);

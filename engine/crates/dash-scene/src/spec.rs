@@ -187,6 +187,10 @@ impl LineSpec {
     }
 }
 
+/// A frame's spec. The line spec is much larger than the marker of an unsupported kind (its style
+/// grew with T27, #405, #406); one spec per frame, set rarely and never copied per sample, so it is
+/// not boxed.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum VisSpec {
     Line(LineSpec),

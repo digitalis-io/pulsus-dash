@@ -409,8 +409,9 @@ impl Frame {
     }
 }
 
-/// `data` stacked under `spec`'s style: `cache` when it is of this data and stack, else built
-/// with a fresh local chunk id (and cached); None when the spec does not stack.
+/// `data` as drawn under `spec`'s style (stacked, negated): `cache` when it is of this data, stack
+/// and transform, else built with a fresh local chunk id (and cached); None when the spec draws
+/// the data's own values.
 fn stack_cached(
     cache: &mut Option<Arc<Stacked>>,
     spec: &VisSpec,
@@ -420,11 +421,12 @@ fn stack_cached(
     let (VisSpec::Line(spec), Some(data)) = (spec, data) else {
         return None;
     };
-    let st = spec.style.stack.as_ref()?;
-    if let Some(c) = cache
-        .as_ref()
-        .filter(|c| c.source == data.id && c.style == *st)
-    {
+    if !dash_scene::style::transforms_values(&spec.style) {
+        return None;
+    }
+    if let Some(c) = cache.as_ref().filter(|c| {
+        c.source == data.id && c.style == spec.style.stack && c.negate == spec.style.negate_y
+    }) {
         return Some(c.clone());
     }
     let shown = data.series.len().min(spec.max_series as usize);
@@ -494,6 +496,7 @@ pub fn series_of(list: &DrawList) -> u32 {
         .iter()
         .map(|i| match i {
             MarkItem::Line { series, .. } => series.end.saturating_sub(series.start),
+            MarkItem::Marks { series, .. } => *series,
             MarkItem::Guides { .. }
             | MarkItem::Overlay { .. }
             | MarkItem::Fill { .. }

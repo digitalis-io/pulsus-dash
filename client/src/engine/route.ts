@@ -117,6 +117,12 @@ export interface RoutingOptions {
   readonly kinds?: ReadonlySet<VisKind>;
   /** How long an engine-kind frame waits for the boot before drawing on Canvas 2D meanwhile. */
   readonly bootWaitMs?: number;
+  /**
+   * The boot retries a failure earlier in the session (`failFlag.ts` `bootPolicy`): this is the
+   * frames' `data-engine-reason` until it settles (`retrying:<count>:<reason>`), and an engine-kind
+   * frame draws on Canvas 2D at once (the boot wait defaults to 0) and rebinds if the retry boots.
+   */
+  readonly retrying?: string;
 }
 
 /**
@@ -139,6 +145,8 @@ export class RoutingEngine implements ChartEngine {
   private bootFailure: string | null = null;
   readonly kinds: ReadonlySet<VisKind>;
   readonly bootWaitMs: number;
+  /** `RoutingOptions.retrying`: the reason while a retried boot runs; null for a first boot. */
+  readonly retrying: string | null;
 
   constructor(
     private readonly load: () => Promise<WasmBackend>,
@@ -146,7 +154,8 @@ export class RoutingEngine implements ChartEngine {
     o: RoutingOptions = {},
   ) {
     this.kinds = o.kinds ?? ENGINE_KINDS;
-    this.bootWaitMs = o.bootWaitMs ?? BOOT_WAIT_MS;
+    this.retrying = o.retrying ?? null;
+    this.bootWaitMs = o.bootWaitMs ?? (this.retrying === null ? BOOT_WAIT_MS : 0);
   }
 
   createFrame(canvas: HTMLCanvasElement, init: FrameInit): ChartFrame {
@@ -164,6 +173,11 @@ export class RoutingEngine implements ChartEngine {
       },
     );
     return new RoutingFrame(this, canvas, init);
+  }
+
+  /** The boot has settled (booted or failed). */
+  bootSettled(): boolean {
+    return this.booted !== null || this.bootFailure !== null;
   }
 
   /** Why the boot failed; null while it runs and after it booted. */
@@ -459,7 +473,7 @@ class RoutingFrame implements ChartFrame {
   /**
    * The frame host's `data-engine-reason` (the canvas's parent, ChartFrame's host): why this frame
    * is not on the engine, absent when it is (or has no spec yet). `boot-pending`,
-   * `boot-failed:<reason>`, `unsupported-kind`, `forced` or `failed:<reason>` (this frame or the
+   * `retrying:<count>:<reason>`, `boot-failed:<reason>`, `unsupported-kind`, `forced` or `failed:<reason>` (this frame or the
    * engine failed after boot).
    */
   private refreshReason(): void {
@@ -477,7 +491,10 @@ class RoutingFrame implements ChartFrame {
     if (this.frameFailed) return `failed:${this.failReason}`;
     const why = this.engine.bootFailed();
     if (why !== null) return `boot-failed:${why}`;
-    if (this.engine.isDead() || sessionFailed()) return 'failed:engine';
+    if (this.engine.isDead()) return 'failed:engine';
+    // A retried boot runs with the session still marked: its own reason until it settles.
+    if (this.engine.retrying !== null && !this.engine.bootSettled()) return this.engine.retrying;
+    if (sessionFailed()) return 'failed:engine';
     return 'boot-pending';
   }
 

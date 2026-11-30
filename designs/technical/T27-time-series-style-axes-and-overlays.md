@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.3-rc · 2026-11-30 |
+| **Version** | 1.5-rc · 2026-11-30 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -270,7 +270,7 @@ export function regionBands(regions: readonly TimeRegion[], window: TimeWindow, 
 ## 6. Data & storage
 
 Board spec, the **style version** (the next free one, [T24](T24-geo-schematic-and-widget-panels.md)
-§5.0; v16 at the time of writing; I-1 took v20, #405). Each implementation issue that adds keys takes the next free
+§5.0; v16 at the time of writing; I-1 took v20, #405; I-2 took v22, #406). Each implementation issue that adds keys takes the next free
 version, with the identity upcast ([T11-016](T11-postgres-schema.md#t11-016--document-upcasters-are-golden-tested))
 and a `vN-….json` fixture; an older server refuses the new keys with `board.json.unknownKey`, shown as
 "This server does not support these style options yet". The editor stores only non-defaults.
@@ -383,4 +383,5 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.1-rc | 2026-11-29 | #404: T27-011 names the top pose of the row kinds (T29-002); §2 and §11 link T29 |
 | 1.2-rc | 2026-11-29 | #405 (I-1): fill and stacking on line, ADR-0043, board spec v20; bars take the keys with bars on the engine (#69) |
 | 1.3-rc | 2026-11-30 | Owner decision: §4.3 the 3D view opens in the 3D workspace modal; the waterfall fills the plot in one cool hue with a white selected lane and a warm comparison lane, no darkening; the Perspective look on a level floor |
-| 1.3-rc | 2026-11-30 | Owner decision: §4.3 the 3D scene (backdrop, halo, depth palette, floor, label tint), the lane labels, and the Waterfall look's fixed camera |
+| 1.4-rc | 2026-11-30 | #406 (numbered after the 3D workspace's 1.3-rc) (I-2): draw styles on line (width, dash, dot, points, the bars draw style, negative-Y), board spec v22; the draw members are optional on the seam (absent = today's picture; a board panel resolves `showPoints` `auto`); a dense bars series draws one bar per CSS px column over its extremes; the bars kind takes the keys with bars on the engine (#69) |
+| 1.5-rc | 2026-11-30 | Owner decision: §4.3 the 3D scene (backdrop, halo, depth palette, floor, label tint), the lane labels, and the Waterfall look's fixed camera |

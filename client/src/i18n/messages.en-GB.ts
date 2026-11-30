@@ -641,6 +641,16 @@ export const messages = {
   'field.board.options.scale.invalid': 'Choose Linear or Log.',
   'field.board.options.groupMode.invalid': 'Choose Stack or Overlay.',
   'field.board.options.cumulative.invalid': 'Choose None, CDF or ECDF.',
+  'field.board.options.drawStyle.invalid': 'Choose Line, Bars or Points.',
+  'field.board.options.lineWidth.invalid': 'Use a width from 0 to 10 in steps of 0.5.',
+  'field.board.options.lineStyle.invalid': 'Choose Solid, Dash or Dot.',
+  'field.board.options.dash.invalid':
+    'Use two whole numbers from 1 to 64 for the dash and the gap, with the Dash style.',
+  'field.board.options.showPoints.invalid': 'Choose Auto, Always or Never.',
+  'field.board.options.pointSize.invalid': 'Use a whole number from 1 to 40.',
+  'field.board.options.transform.invalid': 'Choose None or Negative Y.',
+  'field.board.options.barWidth.invalid': 'Use a bar width from 0.1 to 1.',
+  'field.board.options.barAlignment.invalid': 'Choose Before, Centre or After.',
   'field.board.options.order.invalid': 'Choose Newest first or Oldest first.',
   'field.board.options.level.invalid': 'Choose Tag or None.',
   'field.board.options.dedupe.invalid': 'Choose Off, Exact, Numbers or Signature.',
@@ -1115,6 +1125,11 @@ export const messages = {
   'gallery.lineStacked': 'Requests stacked, with a partial span and a gap',
   'gallery.linePercent': 'Share of requests by code, 100 % stacked',
   'gallery.lineBreach': 'CPU filled in its threshold states',
+  'gallery.lineStyles': 'Latency dashed, 2 px, with every point',
+  'gallery.lineDots': 'Request baseline dotted',
+  'gallery.linePoints': 'GC pauses as points',
+  'gallery.lineBars': 'Requests as stacked bars over time',
+  'gallery.lineNegative': 'Transmit drawn below zero',
   'gallery.statUptime': 'Uptime',
   'gallery.statGrid': 'p99 latency by service',
   'gallery.statDelta': 'Requests against a day before',
@@ -1530,6 +1545,8 @@ export const messages = {
     'Reduced performance: the single-thread chart engine was requested for this page.',
   'engine.st.fallback':
     'Reduced performance: the fast chart engine did not start, so the single-thread one runs.',
+  'engine.failed': 'Charts are drawn without the GPU: the chart engine failed in this session.',
+  'engine.retryGpu': 'Retry GPU',
 } as const;
 
 export type MessageId = keyof typeof messages;

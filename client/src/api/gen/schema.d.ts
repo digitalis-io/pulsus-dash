@@ -963,6 +963,20 @@ export interface components {
             groupMode?: "stack" | "overlay";
             /** @enum {string} */
             cumulative?: "none" | "cdf" | "ecdf";
+            /** @enum {string} */
+            drawStyle?: "line" | "bars" | "points";
+            lineWidth?: number;
+            /** @enum {string} */
+            lineStyle?: "solid" | "dash" | "dot";
+            dash?: number[];
+            /** @enum {string} */
+            showPoints?: "auto" | "always" | "never";
+            pointSize?: number;
+            /** @enum {string} */
+            transform?: "none" | "negativeY";
+            barWidth?: number;
+            /** @enum {string} */
+            barAlignment?: "before" | "centre" | "after";
         };
         TableSortKey: {
             field: string;
