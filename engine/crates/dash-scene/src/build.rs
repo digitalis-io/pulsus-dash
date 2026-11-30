@@ -532,6 +532,7 @@ pub fn build_frame(v: &Viewport) -> Built {
             plot,
             spacing: plan.spacing,
             always: &always,
+            names: &spec.lane_names,
         });
         layer
             .runs
@@ -543,6 +544,7 @@ pub fn build_frame(v: &Viewport) -> Built {
             plot,
             view: window,
             labels: labels.labels,
+            names: std::sync::Arc::new(spec.lane_names.clone()),
         });
         forms::push_lines_3d(
             &mut list,

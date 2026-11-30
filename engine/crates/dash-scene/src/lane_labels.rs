@@ -4,7 +4,8 @@
 //! as many as fit without overlap are labelled: the front (selected) lane, the comparison lane and
 //! every lane breaching a threshold always, the rest thinned evenly, and "+N more" at the end of
 //! the depth edge; the hovered lane's label is added while it is hovered ([`hover_label`]). Long
-//! names are cut in the middle with an ellipsis. A label is a pick target: hovering it shows the
+//! names are cut in the middle with an ellipsis. A lane is named by the host's display name (the
+//! 2D legend's, the spec's `laneNames`), else by its label set. A label is a pick target: hovering it shows the
 //! lane's row, clicking it selects the lane ([`pick_label`]). Labels fade in with the scene, so
 //! the morph's 2D end and a front pose are the 2D picture (T27-011).
 
@@ -94,6 +95,19 @@ pub struct LabelsIn<'a> {
     pub spacing: f64,
     /// Lanes always labelled: the front (selected) lane, the comparison lane, breaching lanes.
     pub always: &'a [u16],
+    /// The host's names by series key (the spec's `laneNames`: the 2D legend's display names).
+    pub names: &'a LaneNames,
+}
+
+/// The host's lane names by series key, 16 lower-case hex digits (the spec's `laneNames`).
+pub type LaneNames = std::collections::BTreeMap<String, String>;
+
+/// A series' lane name: the host's display name, else its label set (`name{k="v"}`).
+pub fn lane_name(names: &LaneNames, key: u64, labels: &[(String, String)]) -> String {
+    names
+        .get(&format!("{key:016x}"))
+        .cloned()
+        .unwrap_or_else(|| series_name(labels))
 }
 
 /// The CSS position of a lane's label anchor under `camera`; None behind the eye.
@@ -136,10 +150,11 @@ pub fn place(l: &LabelsIn) -> LaneLabels {
         .iter()
         .flat_map(|it| {
             (0..it.shown.min(it.lanes.len())).map(move |s| {
+                let key = it.chunk.series[s].key_hash;
                 (
                     it.lanes[s],
-                    it.chunk.series[s].key_hash,
-                    series_name(&it.chunk.series[s].labels),
+                    key,
+                    lane_name(l.names, key, &it.chunk.series[s].labels),
                 )
             })
         })
@@ -307,7 +322,12 @@ pub fn hover_label(p3: &Pick3d, key: u64, theme: Theme) -> Option<TextRun> {
     let (lane, name) = p3.items.iter().find_map(|it| {
         (0..it.shown.min(it.lanes.len()))
             .find(|s| it.chunk.series[*s].key_hash == key)
-            .map(|s| (it.lanes[s], series_name(&it.chunk.series[s].labels)))
+            .map(|s| {
+                (
+                    it.lanes[s],
+                    lane_name(&p3.names, key, &it.chunk.series[s].labels),
+                )
+            })
     })?;
     Some(run(
         middle_ellipsis(&name, max_label_css()),

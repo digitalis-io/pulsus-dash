@@ -171,8 +171,8 @@ morph.
 
 ## Lane labels
 
-Owner decision 2026-11-30 (`dash-scene` `lane_labels.rs`): each lane's series name
-(`name{k="v"}`) sits at its right-hand end on the floor, a gap of 6 px past the plot: along the
+Owner decision 2026-11-30 (`dash-scene` `lane_labels.rs`): each lane's name sits at its
+right-hand end on the floor, a gap of 6 px past the plot: along the
 waterfall's diagonal depth edge, at the back end of each lane on the perspective floor. They are
 mono `font.size.xs` billboards in `text-muted` tinted to `scene-label`, facing the camera, and
 fade in with the scene (none at the morph's 2D end or a front pose).
@@ -184,11 +184,20 @@ fade in with the scene (none at the morph's 2D end or a front pose).
   first free slot past the deepest label, at the end of the depth edge (else in a gap below it). The hovered lane's label is added while
   it is hovered. Labels are right-aligned just inside each lane's end, so they never leave the
   canvas.
+- **Names** (`vis/laneNames.ts`): the 2D legend's display name — the panel's legend format, or a
+  query's own legend name (#204). Without one, the shortest set of label values that tells the
+  lanes apart: labels equal on every lane are dropped, the fewest labels that keep the names unique
+  are kept (the most varied first), and their values lose the port and the prefix and suffix every
+  lane shares (a shared token stays when only a number would follow it), joined with " · ":
+  `{instance="dev-pulsusdb-01", series="select"}` reads `pulsusdb-01 · select`. A lone lane, or
+  lanes no labels tell apart, keep their label sets. The workspace's frame sends them in the line
+  spec's `laneNames` (series key → name); a series without one is named by its label set. The
+  hover tooltip still shows the full name.
 - **Long names** are cut in the middle with an ellipsis to twice `size.crumb-max` (320 px).
 - **Pick**: a label is its lane's pick target (`pick_label`, before the lines): hovering it shows
   the lane's tooltip row (its full name), clicking selects the lane.
-- **Screen readers**: in 3D the chart's accessible name ends with "Lanes: …" (the first 50 names,
-  then how many more; `lanesText`).
+- **Screen readers**: in 3D the chart's accessible name ends with "Lanes: …" by the same names
+  (the first 50, then how many more; `lanesText`).
 
 ## Comparison layers
 

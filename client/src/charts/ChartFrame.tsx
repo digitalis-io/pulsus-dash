@@ -102,6 +102,7 @@ import {
 } from './chartText';
 import { geoTooltip, hoverItemOf, statTarget, targetOf } from './inspectTarget';
 import { StatTiles } from './StatTiles';
+import { laneNames } from '../vis/laneNames';
 import { namedHover, seriesNames } from '../vis/legendFormat';
 import { useAreaAllowed, useGlowAllowed } from './useAreaAllowed';
 import { useStateMembers } from './useStateMembers';
@@ -568,19 +569,29 @@ function ChartFrameBody({
   const areaAllowed = useAreaAllowed();
   // The 3D lines' halo (owner decision 2026-11-30): none under forced colours.
   const glowAllowed = useGlowAllowed();
+  // The 3D lanes' names (owner decision 2026-11-30): the legend's display names, else the short
+  // names; only a frame that shows 3D itself (the workspace's, the gallery's) needs them.
+  const lanes = useMemo(
+    () => (view3dMode !== 'modal' && spec.kind === 'line' ? laneNames(frameData, names) : null),
+    [view3dMode, spec.kind, frameData, names],
+  );
   const nextSpec = useMemo<VisSpec>(() => {
     const valued =
       valueRange !== null && (spec.kind === 'line' || spec.kind === 'bars')
         ? { ...spec, valueRange }
         : spec;
-    const pinned = valued.kind === 'line' && !glowAllowed ? { ...valued, glow: false } : valued;
+    const glowed = valued.kind === 'line' && !glowAllowed ? { ...valued, glow: false } : valued;
+    const pinned =
+      glowed.kind === 'line' && lanes !== null
+        ? { ...glowed, laneNames: Object.fromEntries(lanes) }
+        : glowed;
     if (pinned.kind !== 'line' || areaAllowed) return pinned;
     // T27-003: and no styled fill either (ADR-0036 decision 5).
     const unshaded = pinned.area === true ? { ...pinned, area: false } : pinned;
     return unshaded.style !== undefined && unshaded.style.fill !== null
       ? { ...unshaded, style: { ...unshaded.style, fill: null } }
       : unshaded;
-  }, [spec, valueRange, areaAllowed, glowAllowed]);
+  }, [spec, valueRange, areaAllowed, glowAllowed, lanes]);
   // An equal spec keeps its identity: a panel's run makes a new spec object on every load, and a
   // new spec is a layout input (it redraws the layer and drops the hover and a held follow).
   const [engineSpec, setEngineSpec] = useState(nextSpec);
@@ -1161,12 +1172,15 @@ function ChartFrameBody({
     if (isGeo) return;
     const label = summary === null ? spec.title : summaryLabel(spec, summary, tz);
     // In 3D the lanes' names too (owner decision 2026-11-30).
-    const lanes = in3d && spec.kind === 'line' ? lanesText(frameData) : '';
-    canvasRef.current?.setAttribute('aria-label', lanes === '' ? label : `${label} ${lanes}`);
+    const lanesLabel = in3d && spec.kind === 'line' ? lanesText(frameData, lanes) : '';
+    canvasRef.current?.setAttribute(
+      'aria-label',
+      lanesLabel === '' ? label : `${label} ${lanesLabel}`,
+    );
     // A bar chart's bars, by name and value, for assistive technology (T22-013 subset, VIZ-068).
     if (isBar || isHist) canvasRef.current?.setAttribute('aria-describedby', barListId);
     else canvasRef.current?.removeAttribute('aria-describedby');
-  }, [spec, summary, tz, engine, isStat, isBar, isHist, isGeo, barListId, in3d, frameData]);
+  }, [spec, summary, tz, engine, isStat, isBar, isHist, isGeo, barListId, in3d, frameData, lanes]);
 
   // The readout card outside the panel, never over the plot (CSSOM, T18-004).
   useReadout(tooltipRef, hostRef, isGeo ? null : hover, summary?.plot ?? null, [

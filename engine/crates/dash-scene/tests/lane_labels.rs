@@ -300,7 +300,10 @@ fn labels_use_the_hosts_display_names_and_keep_them_in_full() {
     let mut spec = LineSpec::new(Unit::None);
     let long = "checkout-service · a-very-long-display-name-for-the-second-lane-of-the-board";
     spec.lane_names = [
-        (format!("{:016x}", 0x1a00_0000u64), "api-a · select".to_owned()),
+        (
+            format!("{:016x}", 0x1a00_0000u64),
+            "api-a · select".to_owned(),
+        ),
         (format!("{:016x}", 0x1a00_0001u64), long.to_owned()),
     ]
     .into_iter()
@@ -318,7 +321,11 @@ fn labels_use_the_hosts_display_names_and_keep_them_in_full() {
     };
     assert_eq!(by_key(0x1a00_0000).text, "api-a · select");
     let second = by_key(0x1a00_0001);
-    assert!(second.text.contains('…'), "cut in the middle: {}", second.text);
+    assert!(
+        second.text.contains('…'),
+        "cut in the middle: {}",
+        second.text
+    );
     assert_eq!(second.full, long, "the full name kept");
     // A series the host did not name keeps its label set.
     assert_eq!(by_key(0x1a00_0002).text, "{pod=\"p2\"}");

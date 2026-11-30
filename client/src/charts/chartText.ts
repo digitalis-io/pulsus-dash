@@ -241,11 +241,17 @@ export const MAX_LANE_NAMES = 50;
 
 /**
  * The 3D view's lanes for assistive technology (owner decision 2026-11-30, T27 §4.3): "Lanes: a,
- * b, c." in data order, the first `MAX_LANE_NAMES`, then how many more; '' without series.
+ * b, c." in data order by the lanes' shown names (`laneNames`, else each label set), the first
+ * `MAX_LANE_NAMES`, then how many more; '' without series.
  */
-export function lanesText(data: FrameData): string {
+export function lanesText(
+  data: FrameData,
+  shown: ReadonlyMap<string, string> | null = null,
+): string {
   if (data.kind !== 'series' || data.series.length === 0) return '';
-  const names = data.series.slice(0, MAX_LANE_NAMES).map((s) => seriesName(s.labels));
+  const names = data.series
+    .slice(0, MAX_LANE_NAMES)
+    .map((s) => shown?.get(s.key) ?? seriesName(s.labels));
   const more = data.series.length - names.length;
   return more > 0
     ? t('chart.lanesMore', { names: names.join(', '), count: more })
