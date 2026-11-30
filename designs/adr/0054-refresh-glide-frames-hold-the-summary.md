@@ -26,16 +26,19 @@ copy took about a third of each frame's script time.
 1. **A follow's motion holds the summary.** While a refresh follow's glide or its value ease runs
    (the controller's `followMoving`), or a stat counts, a frame emits no `a11y`. Each frame it draws
    is reported in `drawn` with `glide`: the window and the value axis it shows. When the motion ends
-   the frame emits the landed summary once. The engine path holds the worker's summaries the same
-   way (`ControlledFrame`) and emits the last one held when its glide ends; the worker's summaries
-   that come after it go out as before.
+   the frame emits the landed summary once, in a task of its own after the landed frame (a 0 ms
+   timer), so the page's render does not hold that frame's paint; a newer summary replaces one
+   still pending. The engine path holds the worker's summaries the same way (`ControlledFrame`)
+   and emits the last one held when its glide ends; the worker's summaries that come after it go
+   out as before.
 2. **What reads `glide`.** `ChartFrame` writes `glide` to its host's `data-view` and
    `data-value-axis` attributes, outside React; nothing else on the page changes per frame. The
    accessible name, the tooltip readouts, the threshold and event label boxes and the legend take
    the landed summary.
-3. **No blit in a motion frame (Canvas 2D).** A follow's motion frame draws its layer straight onto
-   the visible canvas, then the overlay; the layer cache is drawn again by the next other frame
-   (a hover after the glide, the landed frame).
+3. **No blit in a motion frame (Canvas 2D).** A follow's motion frame, and each frame after it that
+   draws the layer (the landed one), draws the layer straight onto the visible canvas, then the
+   overlay. The layer cache is drawn again, once, by the first frame that draws only the overlay (a
+   hover).
 4. **Off screen, only the landed frame.** A frame whose canvas is out of the viewport draws no frame
    of a follow's motion: Canvas 2D skips the draw, the engine path writes no Camera record until the
    glide lands. On the engine path every frame of a tick is drawn by the one render worker; on a
@@ -43,8 +46,10 @@ copy took about a third of each frame's script time.
 5. **Other motion is unchanged.** The range morph, a gesture's preview and a crossfade report their
    summaries per frame as before.
 6. **The budget.** A refresh glide on a line of 10 series of about 1 000 points paints at least 80 %
-   of the animation frames of its span, and no main-thread task in the span takes more than 8 ms
-   (`bench:refresh-glide`, Chromium).
+   of the display's frames over its span, and no main-thread task in the span spends more than 8 ms
+   outside its compositor commit (`bench:refresh-glide`, Chromium). The commit is reported, not
+   bounded: without GPU compositing (headless Chromium) it copies the canvas on the main thread,
+   about 6–8 ms for that chart on an idle host, which is the host compositor's cost.
 
 ## Consequences
 
@@ -54,6 +59,12 @@ copy took about a third of each frame's script time.
   before the refresh, then the landed one. A screen reader hears one change per refresh, not twenty.
 - `data-view` and `data-value-axis` still change in every drawn frame, so the e2e checks of the
   follow read the same attributes.
+- On the engine path with WebGL2 on a software rasteriser and no GPU compositing (headless
+  Chromium on a host without a GPU), each presented frame waits for the GPU process to render it
+  and read it back (`transferToImageBitmap`, about 10–13 ms a chart): the render worker presents a
+  board's glide at 10–15 frames a second there whatever the main thread does. This decision takes
+  the main thread out of that path and stops off-screen charts from taking worker frames; it does
+  not change the T2 presentation.
 
 ## Alternatives considered
 

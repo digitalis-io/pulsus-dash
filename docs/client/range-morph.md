@@ -117,13 +117,15 @@ chart's draw and nothing else on the main thread
 - **The summary is held.** While the motion runs (`FrameController.followMoving`, or a stat's
   count), a frame emits no `a11y` summary. Each frame it draws is reported in `drawn` with `glide`:
   the window (`fromMs`, `toMs`) and the value axis it shows. When the motion ends the landed
-  summary goes out once. On the engine path `ControlledFrame` holds the worker's summaries the same
-  way and emits the last one held when the glide ends.
+  summary goes out once, in a 0 ms timer after the landed frame, so the page's render runs in a task
+  of its own. On the engine path `ControlledFrame` holds the worker's summaries the same way and
+  emits the last one held when the glide ends.
 - **Nothing renders.** `ChartFrame` writes `glide` to its host's `data-view` and
   `data-value-axis` attributes directly; its React state, the panel, the legend and the label boxes
   take the landed summary. For the 350 ms of the glide they show the state before the refresh.
-- **No blit (Canvas 2D).** A motion frame draws its layer straight onto the visible canvas, then the
-  overlay. The layer cache is drawn again by the next other frame.
+- **No blit (Canvas 2D).** A motion frame, and each layer frame after it (the landed one), draws its
+  layer straight onto the visible canvas, then the overlay. The layer cache is drawn again, once, by
+  the first frame that draws only the overlay (a hover).
 - **Off screen, only the landed frame.** A frame whose canvas is out of the viewport
   (`canvas2d/viewport.ts`, one IntersectionObserver per page) draws no motion frame: Canvas 2D skips
   the draw, `ControlledFrame` writes no Camera record until the glide lands, so the render worker
@@ -132,8 +134,11 @@ chart's draw and nothing else on the main thread
 - **The budget.** `bench:refresh-glide` (`e2e/perf-refresh-glide.spec.ts`, Chromium) refreshes a
   line of 10 series of about 1 000 points on the http BFF and the PulsusDB fake (transcript
   `refresh-follow-wide`) with a real clock: the frames that moved must be at least 80 % of the
-  display's frames over the glide's span, and no main-thread task in the span may take more than
-  8 ms. It writes `test-results/bench-refresh-glide.json`.
+  display's frames over the glide's span, and no main-thread task in the span may spend more than
+  8 ms outside its compositor `Commit` (reported: in headless Chromium, with no GPU compositing, the
+  commit copies the canvas on the main thread, 6–8 ms for this chart on an idle host). It writes
+  `test-results/bench-refresh-glide.json` and the glide's span of the trace
+  (`bench-refresh-glide-trace.json`). It is load-sensitive: run it alone on an idle host.
 
 The range morph, a gesture's preview and a crossfade outside a follow report their summaries per
 frame as before.
@@ -233,6 +238,11 @@ follow's motion frame's `drawn.glide`) and `data-value-axis`, which the e2e spec
 
 ## Limits
 
+- On the engine path with WebGL2 on a software rasteriser and no GPU compositing (headless Chromium
+  without a GPU), each presented frame waits about 10–13 ms for the GPU process to render and read
+  it back (`transferToImageBitmap`), so the render worker presents a board's glide at 10–15 frames a
+  second there ([ADR-0054](../../designs/adr/0054-refresh-glide-frames-hold-the-summary.md)
+  consequences). With a GPU this wait is not there.
 - The reveal runs for the first line data that arrives within 4 s of a morphed window change.
   Later data, and a refresh's data, does not sweep.
 - A fixed range's changed points crossfade (150 ms); they do not move along a path from the old

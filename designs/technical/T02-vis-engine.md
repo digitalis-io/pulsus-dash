@@ -314,9 +314,9 @@ the value ease, a stat's count) is the chart's draw and nothing else on the main
 holds its summary while the motion runs and reports each frame's window and value axis with its
 `drawn` event; the landed summary goes out once at the end, so no React render or layout runs per
 frame. Canvas 2D draws such a frame straight onto the visible canvas (no blit of its layer cache);
-a chart out of the viewport draws only the landed frame.
-A refresh glide of a line of 10 series of about 1 000 points paints at least 80 % of the display's
-frames over its span, and no main-thread task in it takes more than 8 ms
+a chart out of the viewport draws only the landed frame. A refresh glide of a line of 10 series
+of about 1 000 points paints at least 80 % of the display's frames over its span, and no
+main-thread task in it spends more than 8 ms outside its compositor commit
 ([ADR-0054](../adr/0054-refresh-glide-frames-hold-the-summary.md), `bench:refresh-glide`).
 
 Theme and density are token sets (dark default; light from M-UI5; wall high-contrast from M-UI6;
