@@ -28,7 +28,11 @@ export type GalleryId =
   | 'line-dots'
   | 'line-points'
   | 'line-bars'
-  | 'line-negative';
+  | 'line-negative'
+  | 'line-colour-value'
+  | 'line-colour-thresholds'
+  | 'line-colour-thresholds-fill'
+  | 'line-colour-forced';
 export interface GalleryEntry {
   readonly id: GalleryId;
   readonly spec: VisSpec;
@@ -36,6 +40,12 @@ export interface GalleryEntry {
   /** Event markers (ADR-0023); absent = none. */
   readonly events?: readonly EventMarker[];
 }
+
+/** The colour-by pages' steps (#484): watch at 80 %, failing at 95 %. */
+const COLOUR_STEPS = [
+  { value: 0.8, state: 'watch', label: '≥ 80 %' },
+  { value: 0.95, state: 'failing', label: '≥ 95 %' },
+] as const;
 
 const MIB = 1_048_576;
 const HEATMAP_BOUNDS = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, Infinity];
@@ -422,6 +432,55 @@ export function galleryEntries(w: TimeWindow, seed?: number): GalleryEntry[] {
         },
       },
       data: lines(27, 1, 240, 'node_network_transmit_bytes', 4e6, 2e6),
+    },
+    // #484 (T30-004 to T30-006): colour by value and by the threshold bands, and forced colours.
+    {
+      id: 'line-colour-value',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineColourValue'),
+        unit: { kind: 'percentunit' },
+        style: { fill: { opacity: 25, gradient: 'opacity' }, stack: null },
+        colourBy: { d2: 'value', d3: 'value', axis: 'left' },
+        colourDomain: { lo: 0, hi: 1 },
+      },
+      data: lines(28, 3, 240, 'node_cpu_utilisation', 0.55, 0.35),
+    },
+    {
+      id: 'line-colour-thresholds',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineColourThresholds'),
+        unit: { kind: 'percentunit' },
+        thresholds: COLOUR_STEPS,
+        colourBy: { d2: 'thresholds', d3: 'thresholds', axis: 'left' },
+      },
+      data: lines(29, 2, 240, 'node_cpu_utilisation', 0.78, 0.2),
+    },
+    {
+      id: 'line-colour-thresholds-fill',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineColourThresholdsFill'),
+        unit: { kind: 'percentunit' },
+        thresholds: COLOUR_STEPS,
+        style: { fill: { opacity: 40, gradient: 'opacity' }, stack: null },
+        colourBy: { d2: 'thresholds', d3: 'thresholds', axis: 'left' },
+      },
+      data: lines(22, 1, 240, 'node_cpu_utilisation', 0.78, 0.2),
+    },
+    {
+      id: 'line-colour-forced',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineColourForced'),
+        unit: { kind: 'percentunit' },
+        thresholds: COLOUR_STEPS,
+        colourBy: { d2: 'series', d3: 'series', axis: 'left' },
+        bandPatterns: true,
+        glow: false,
+      },
+      data: lines(22, 1, 240, 'node_cpu_utilisation', 0.78, 0.2),
     },
   ];
 }

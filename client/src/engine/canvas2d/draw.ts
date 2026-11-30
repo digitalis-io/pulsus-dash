@@ -44,7 +44,15 @@ import { drawBarchart, type BarPick } from './barchart';
 import { drawPie } from './pie';
 import { drawStat } from './stat';
 import { drawEdgeSegments } from './edgeSegments';
-import { drawAreas } from './area';
+import { drawAreas, type AreaPaint } from './area';
+import {
+  colourStrips,
+  colouringOf,
+  drawColouredFills,
+  inBand,
+  rampFillGradient,
+  strokeColoured,
+} from './colourBy';
 import { bandPolygons, drawFills, schemeBands, strokeBanded } from './fill';
 import { axisUnitOf, stackedOf, styleOf, type StackedFrame } from '../../vis/style';
 import { drawOf, negatedExtent, replacesStroke, strokeOf } from '../../vis/drawStyle';
@@ -538,7 +546,7 @@ export function drawLineSeries(
   cols: readonly (Column | null)[],
   plot: PlotRect,
   y: (v: number) => number,
-  colour: string,
+  colour: string | CanvasGradient,
   lineWidth: number,
 ): void {
   ctx.fillStyle = colour;
@@ -678,8 +686,18 @@ function lineModel(i: LayerInput, series: readonly SeriesFrame[]) {
     withThresholds(stats.min, stats.max, thresholdsOf(i.spec)),
     styleOf(i.spec),
   );
-  const axis = valueAxis(i, w.min, w.max, axisUnitOf(i.spec));
-  return { shown, stats, axis, st };
+  const unit = axisUnitOf(i.spec);
+  const axis = valueAxis(i, w.min, w.max, unit);
+  // T30-002: the value ramp's default domain is the axis's auto domain, never the pin.
+  const auto = i.valueRange === null ? axis.domain : autoDomain(i, w.min, w.max, unit);
+  return { shown, stats, axis, st, auto };
+}
+
+/** The auto value domain of a line layer whose axis is pinned (`valueAxis` without the pin). */
+function autoDomain(i: LayerInput, dataMin: number, dataMax: number, unit: Unit): ValueRange {
+  const height = layoutPlot(i.spec.kind, i.cssW, i.cssH, 0, bandOf(i)).height;
+  const vt = valueTicks(Math.min(0, dataMin), dataMax, height, LABEL_HEIGHT, tickBase(unit));
+  return { min: vt.min, max: vt.max };
 }
 
 /** What `lineAutoDomain` reads: the line layer's inputs that decide its auto value domain. */
@@ -710,7 +728,7 @@ export function lineAutoDomain(a: AutoDomainInput): ValueRange | null {
 }
 
 function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
-  const { shown, stats, axis, st } = lineModel(i, series);
+  const { shown, stats, axis, st, auto } = lineModel(i, series);
   const { plot, y, labels } = axis;
   const base = frameSummary(
     'line',
@@ -776,6 +794,10 @@ function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
   );
   if (matched === null) releaseScratch(i.scratch);
   const colourOf = (s: SeriesFrame): string => i.colours.series[seriesColourIndex(s)] ?? '';
+  // T30-004: the 2D view's colour source (series, the value ramp or the threshold bands).
+  const colouring = colouringOf(i.spec, plot, axis.domain, auto, i.colours);
+  const coloured = colouring.kind !== 'series';
+  const strips = colourStrips(colouring, plot, i.colours.state);
   // The range morph: the series drawn before under the new ones, which are drawn left of the
   // sweep (with their area).
   const rv = matched === null && i.reveal !== undefined && i.reveal !== null ? i.reveal : null;
@@ -807,9 +829,25 @@ function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
     i.ctx.clip();
   }
   if (style.fill === 'auto') {
-    // ADR-0036's area is the plain line's: no area under bars, points only or no stroke.
-    if (!styled)
-      drawAreas(i.ctx, i.spec, i.selection, shown, i.window, plot, axis.domain, colourOf);
+    // ADR-0036's area is the plain line's: no area under bars, points only or no stroke. Under a
+    // colour source its paint is the ramp's or each band's (T30-004).
+    if (!styled) {
+      const areas = (of: (s: SeriesFrame) => string, paint?: AreaPaint): void => {
+        drawAreas(i.ctx, i.spec, i.selection, shown, i.window, plot, axis.domain, of, paint);
+      };
+      if (colouring.kind === 'value') {
+        areas(colourOf, (top) => rampFillGradient(i.ctx, colouring, plot, top, 0));
+      } else if (colouring.kind === 'thresholds') {
+        for (const b of colouring.bands) {
+          const c = i.colours.state[b.state];
+          inBand(i.ctx, plot, b, () => {
+            areas(() => c);
+          });
+        }
+      } else {
+        areas(colourOf);
+      }
+    }
   } else if (style.fill !== null && drawOf(style).draw !== 'bars') {
     // T27-003: every shown series filled from its base (T27-004) or the floor; under a selection
     // the unmatched fills dim with their lines. The bars draw style takes the opacity as its own.
@@ -818,16 +856,21 @@ function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
       colour: colourOf(s),
       alphaMul: matched === null || matched.has(s.key) ? 1 : i.colours.dimmed,
     }));
-    drawFills(i.ctx, style.fill, fills, plot, axis.domain, {
+    const scheme = {
       lines: thresholdsOf(i.spec),
       direction: thresholdDirectionOf(i.spec),
       state: i.colours.state,
-    });
+    };
+    if (colouring.kind === 'value' || colouring.kind === 'thresholds') {
+      drawColouredFills(i.ctx, style.fill, fills, plot, axis.domain, colouring, scheme);
+    } else {
+      drawFills(i.ctx, style.fill, fills, plot, axis.domain, scheme);
+    }
   }
   // T27-003: a `scheme` fill with thresholds strokes each band of the line in its step's state
   // colour too, cut at the same threshold rows as the fill.
   const bands =
-    style.fill !== 'auto' && style.fill?.gradient === 'scheme'
+    !coloured && style.fill !== 'auto' && style.fill?.gradient === 'scheme'
       ? schemeBands(thresholdsOf(i.spec), thresholdDirectionOf(i.spec), plot, axis.domain)
       : null;
   const sc = i.scratch;
@@ -836,7 +879,14 @@ function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
   if (styled) {
     // T27-001: the dashes, dots, bars or points in place of the line (unmatched series dimmed),
     // each scheme band in its state colour (T27-003).
-    if (bands === null || bands.length < 2) {
+    if (strips !== null) {
+      // T30-004: each strip of the plot in its band's or the ramp's colour.
+      for (const k of strips) {
+        inBand(i.ctx, plot, k.band, () => {
+          styledMarks(i, plot, axis.domain, st, () => k.colour, dimOf, ALL_PARTS);
+        });
+      }
+    } else if (bands === null || bands.length < 2) {
       styledMarks(i, plot, axis.domain, st, colourOf, dimOf, ALL_PARTS);
     } else {
       for (const b of bands) {
@@ -864,10 +914,12 @@ function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
       for (const s of shown) {
         if (matched.has(s.key)) continue;
         const cols = lineColumns(s.timestamps, s.values, i.window, plot);
-        strokeBanded(ctx, bands, plot, colourOf(s), i.colours.state, (c) => {
+        const strokeIn = (c: string | CanvasGradient): void => {
           drawLineSeries(ctx, cols, plot, y, c, lw);
           drawEdgeSegments(ctx, s, i.window, plot, y, c, lw);
-        });
+        };
+        if (coloured) strokeColoured(ctx, colouring, plot, colourOf(s), i.colours.state, strokeIn);
+        else strokeBanded(ctx, bands, plot, colourOf(s), i.colours.state, strokeIn);
       }
     });
   }
@@ -875,11 +927,15 @@ function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
     if (styled) return;
     const draw = (s: SeriesFrame, colour: string, width: number, banded = true): void => {
       const cols = lineColumns(s.timestamps, s.values, i.window, plot);
-      strokeBanded(i.ctx, banded ? bands : null, plot, colour, i.colours.state, (c) => {
+      const strokeIn = (c: string | CanvasGradient): void => {
         drawLineSeries(i.ctx, cols, plot, y, c, width);
         // On to the samples past the edges (clipped): a point gliding in enters along its segment.
         drawEdgeSegments(i.ctx, s, i.window, plot, y, c, width);
-      });
+      };
+      // T30-004: the series' colour source (never the focus underlay's).
+      if (coloured && banded)
+        strokeColoured(i.ctx, colouring, plot, colour, i.colours.state, strokeIn);
+      else strokeBanded(i.ctx, banded ? bands : null, plot, colour, i.colours.state, strokeIn);
     };
     if (matched === null) {
       for (const s of shown) draw(s, colourOf(s), lw);
@@ -900,7 +956,15 @@ function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
   });
   // T27-001: a solid line's points, over its strokes.
   if (!styled && drawOf(style).points !== 'never') {
-    styledMarks(i, plot, axis.domain, st, colourOf, dimOf, POINTS_ONLY);
+    if (strips === null) {
+      styledMarks(i, plot, axis.domain, st, colourOf, dimOf, POINTS_ONLY);
+    } else {
+      for (const k of strips) {
+        inBand(i.ctx, plot, k.band, () => {
+          styledMarks(i, plot, axis.domain, st, () => k.colour, dimOf, POINTS_ONLY);
+        });
+      }
+    }
   }
   if (sweeping) {
     i.ctx.restore();

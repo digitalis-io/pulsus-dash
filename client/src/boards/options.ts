@@ -4,7 +4,8 @@
  * geomap keys by v7, plan #234 Part 1 §3.3, T24 §5.15; the log display keys by v12, #298; the stat's queryType by v14, #292;
  * a Logs panel's minimap and prettify by v16, the log-view version, #370; its dedupe by v17, the
  * log-dedupe version, #372; the state timeline's keys by v18, #170, T21 §5; the table version's keys by v19, #414; a line's fill and stacking by v20, #405,
- * T27 §6; the histogram's keys by v21, #208, T21 §5; a line's draw style by v22, #406, T27 §6): the
+ * T27 §6; the histogram's keys by v21, #208, T21 §5; a line's draw style by v22, #406, T27 §6; a
+ * line's colourBy by v27, #484, T30 §6): the
  * keys each kind allows, their types, members and values, the kinds not drawn yet, a kind change
  * (valid values only, #173 Part 3a), and the bar chart's defaults. The Go tables
  * (`server/internal/spec/shape.go`, `validate.go`) are the same; both
@@ -96,6 +97,7 @@ export const OPTION_ORDER: readonly OptionKey[] = Object.freeze([
   'transform',
   'barWidth',
   'barAlignment',
+  'colourBy',
 ] as const);
 
 /** The JSON type of each key (the shape pass). */
@@ -175,6 +177,7 @@ export const OPTION_TYPES: Readonly<
   transform: 'string',
   barWidth: 'number',
   barAlignment: 'string',
+  colourBy: 'string',
 });
 
 /**
@@ -267,6 +270,7 @@ export const OPTION_KEYS: Readonly<Record<PanelVisKind, readonly OptionKey[]>> =
     'transform',
     'barWidth',
     'barAlignment',
+    'colourBy',
   ],
   bars: [],
   heatmap: [],
@@ -401,6 +405,7 @@ export const OPTION_VALUES = Object.freeze({
   showPoints: ['auto', 'always', 'never'],
   transform: ['none', 'negativeY'],
   barAlignment: ['before', 'centre', 'after'],
+  colourBy: ['auto', 'series', 'value', 'thresholds'],
 } as const satisfies Record<string, readonly string[]>);
 
 /** A line's stack group (board spec v20, T27 §6; the Go `stackGroupPattern`): 1 to 40 characters. */

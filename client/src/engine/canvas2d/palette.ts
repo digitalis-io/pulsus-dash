@@ -7,6 +7,7 @@
 import { colour, opacity, sequentialRamp, seriesPalette } from '../../styles/tokens';
 import { StateColours, type State } from '../../theme/stateColours';
 import type { ThemeName } from '../api';
+import { valueRampLut } from '../../vis/colourBy';
 
 // The series colour index lives in a module without the token CSS, so the e2e specs import it too
 // (#173 Part 3b).
@@ -53,6 +54,8 @@ export interface ThemeColours {
   categoryOther: string;
   /** The state timeline's neutral reduction mark (T21-003). */
   reduced: string;
+  /** The value ramp's 256 texels (T30-002, `valueRampLut`). */
+  valueRamp: Uint8Array;
 }
 
 export function themeColours(t: ThemeName): ThemeColours {
@@ -96,6 +99,7 @@ export function themeColours(t: ThemeName): ThemeColours {
     patternInk: c['pattern-ink'],
     categoryOther: c['category-other'],
     reduced: c.reduced,
+    valueRamp: valueRampLut(t),
   };
 }
 

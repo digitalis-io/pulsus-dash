@@ -1,5 +1,5 @@
 /**
- * Board spec v22 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
+ * Board spec v27 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
  * Part 1 §3.2–3.4, v4 by plan #215 §3.7: tags, accepted and kept; v5 by plan #198 Part 1 §4.1:
  * widgets, query optional, text and clock; v6 by plan #216 Part 1 §4.1: the board list; v7 by plan
  * #234 Part 1 §3.3: the geomap; v8, the units version, by #290 §3.1: `vis.unit`; v9, the variables
@@ -14,7 +14,8 @@
  * `fillOpacity`, `gradientMode`, `stack` and `stackGroup`; v21, the histogram version, by #208:
  * the kind `histogram` and its options; v22, the draw-style version, by #406: a line's
  * `drawStyle`, `lineWidth`, `lineStyle`, `dash`, `showPoints`, `pointSize`, `transform`, `barWidth`
- * and `barAlignment`): the server's validator
+ * and `barAlignment`; v23 to v26 by #407, #408, the table-instant fix and #430; v27, the colour-by
+ * version, by #484: a line's `colourBy`): the server's validator
  * (`server/internal/spec/shape.go`, `validate.go`) ported to parsed JSON, canonical JSON and panel
  * ids. The two are held together by the shared fixtures `api/fixtures/board-spec/`.
  *
@@ -933,6 +934,8 @@ function checkRules(c: Collector, b: BoardSpec): void {
       c.add(`${pointer}/barWidth`, invalid('barWidth'));
     }
     enumOf('barAlignment', o.barAlignment, OPTION_VALUES.barAlignment);
+    // What colours a line (board spec v27, the colour-by version, #484, T30-001).
+    enumOf('colourBy', o.colourBy, OPTION_VALUES.colourBy);
     // The table's own keys (the table version, #414), in OPTION_ORDER.
     if (kind === 'table') tableOptions(pointer, o);
   };

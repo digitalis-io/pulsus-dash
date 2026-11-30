@@ -97,12 +97,14 @@ describe('Canvas 2D colour by (T30-004, T30-005)', () => {
     expect(strokes.every((o) => o.strokeStyle === 'gradient-or-pattern')).toBe(true);
   });
 
-  it('value without a domain spans the drawn data (never the camera pin)', () => {
+  it('value without a domain spans the axis auto domain, never the camera pin', () => {
+    const auto = last(show(line(by('value')))).valueAxis;
+    if (auto === null) throw new Error('no value axis');
     const h = show(line({ ...by('value'), valueRange: { min: -50, max: 300 } }));
     const row = rowOf(h);
     const g = h.layer().calls('createLinearGradient')[0]?.args ?? [];
-    expect(Number(g[1])).toBeCloseTo(row(0), 6);
-    expect(Number(g[3])).toBeCloseTo(row(108), 6);
+    expect(Number(g[1])).toBeCloseTo(row(auto.min), 6);
+    expect(Number(g[3])).toBeCloseTo(row(auto.max), 6);
   });
 
   it('thresholds: each band clipped to its rows in its state colour, the base in ok', () => {
@@ -132,13 +134,16 @@ describe('Canvas 2D colour by (T30-004, T30-005)', () => {
 
   it('thresholds: a fill is painted in the band colours too', () => {
     const h = show(
-      line({ ...by('thresholds'), style: { fill: { opacity: 40, gradient: 'none' }, stack: null } }),
+      line({
+        ...by('thresholds'),
+        style: { fill: { opacity: 40, gradient: 'none' }, stack: null },
+      }),
     );
     const state = themeColours('dark').state;
     const fills = h
       .layer()
       .calls('fill')
-      .map((o) => o.fillStyle.slice(0, 7).toUpperCase());
+      .map((o) => (o.stops?.[0]?.[1] ?? o.fillStyle).slice(0, 7).toUpperCase());
     expect(fills).toContain(state.watch.toUpperCase());
     expect(fills).toContain(state.ok.toUpperCase());
   });

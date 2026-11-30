@@ -188,13 +188,13 @@ pub struct LineSpec {
     #[serde(default = "glow_default")]
     pub glow: bool,
     /// T30-001 (ADR-0056): what colours the line in 2D and 3D; absent = series in both.
-    #[serde(skip)]
+    #[serde(default)]
     pub colour_by: Option<ColourBy>,
     /// T30-002: the value ramp's [lo, hi], raw; absent = the axis's domain.
-    #[serde(skip)]
+    #[serde(default)]
     pub colour_domain: Option<ColourDomain>,
     /// T30-006: forced colours: each threshold band of the strokes takes its pattern.
-    #[serde(skip)]
+    #[serde(default)]
     pub band_patterns: bool,
     /// 500 while the interim cap holds (ADR-0014 §4).
     #[serde(skip, default = "max_series_default")]

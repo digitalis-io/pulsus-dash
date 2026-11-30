@@ -573,7 +573,21 @@ function ChartFrameBody({
       valueRange !== null && (spec.kind === 'line' || spec.kind === 'bars')
         ? { ...spec, valueRange }
         : spec;
-    const pinned = valued.kind === 'line' && !glowAllowed ? { ...valued, glow: false } : valued;
+    // Forced colours (`glowAllowed` false): no halo, and series colours in both views, the 2D
+    // view's threshold bands in their patterns (T30-006).
+    const pinned =
+      valued.kind === 'line' && !glowAllowed
+        ? {
+            ...valued,
+            glow: false,
+            ...(valued.colourBy === undefined
+              ? {}
+              : {
+                  colourBy: { ...valued.colourBy, d2: 'series' as const, d3: 'series' as const },
+                  bandPatterns: valued.colourBy.d2 === 'thresholds',
+                }),
+          }
+        : valued;
     if (pinned.kind !== 'line' || areaAllowed) return pinned;
     // T27-003: and no styled fill either (ADR-0036 decision 5).
     const unshaded = pinned.area === true ? { ...pinned, area: false } : pinned;

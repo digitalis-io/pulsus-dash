@@ -33,7 +33,7 @@ use super::defer::{Readback, TotalKey};
 use super::passes::{Composite, DimLayer, Pass, PassKind, Target, lanes_of};
 use super::pipeline::{Pipelines, pipelines};
 use super::t1::Compute;
-use crate::desc::{DrawList, DrawnEvent, LineBand, MAX_LINE_BANDS, MarkItem};
+use crate::desc::{DrawList, DrawnEvent, LineBand, MAX_LINE_BANDS, MarkItem, RampRows};
 use crate::fill::{Fill, FillTarget};
 use crate::overlay::Overlay;
 
@@ -183,6 +183,46 @@ struct ViewU {
     band_n: [u32; 4],
     /// T27-003: each band's stroke colour; alpha 0: the series colour.
     band_colours: [[f32; 4]; MAX_LINE_BANDS],
+    /// T30-006: each band's stroke pattern (`BandPattern::code`), 4 per vec4.
+    band_pat: [[u32; 4]; 3],
+    /// T30-005: the value ramp: (1 when on, the LUT row's v coordinate, the domain's low and high
+    /// values' device rows).
+    ramp: [f32; 4],
+}
+
+/// How a Line item's strokes and area are painted (T27-003, T30): its bands and its value ramp.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Paint<'a> {
+    pub(super) bands: &'a [LineBand],
+    pub(super) ramp: Option<RampRows>,
+}
+
+impl Paint<'_> {
+    /// The series colours.
+    pub(super) const NONE: Paint<'static> = Paint {
+        bands: &[],
+        ramp: None,
+    };
+}
+
+/// The LUT rows of the ramp texture (`Renderer::ramp`): one per theme.
+pub(crate) const RAMP_ROWS: u32 = 2;
+
+/// The ramp fields of the view uniform (T30-005): off in 3D or without a ramp.
+fn ramp_fields(
+    ramp: Option<RampRows>,
+    view_proj: &[[f32; 4]; 4],
+    device_h: f32,
+    x: f32,
+) -> [f32; 4] {
+    ramp.map_or([0.0; 4], |r| {
+        [
+            1.0,
+            (r.row as f32 + 0.5) / RAMP_ROWS as f32,
+            device_y(view_proj, device_h, x, r.lo_css),
+            device_y(view_proj, device_h, x, r.hi_css),
+        ]
+    })
 }
 
 /// The device row of CSS `(x, y)` through `view_proj` (`common.wgsl` `device`).
@@ -197,25 +237,33 @@ fn device_y(view_proj: &[[f32; 4]; 4], device_h: f32, x: f32, y: f32) -> f32 {
 }
 
 /// The band fields of the view uniform for `bands` (T27-003): none in 3D or without bands.
+#[allow(clippy::type_complexity)]
 fn band_fields(
     bands: &[LineBand],
     view_proj: &[[f32; 4]; 4],
     device_h: f32,
     plot: [f32; 4],
-) -> ([[f32; 4]; 2], [u32; 4], [[f32; 4]; MAX_LINE_BANDS]) {
+) -> (
+    [[f32; 4]; 2],
+    [u32; 4],
+    [[f32; 4]; MAX_LINE_BANDS],
+    [[u32; 4]; 3],
+) {
     let mut ys = [[f32::MAX; 4]; 2];
     let mut colours = [[0.0; 4]; MAX_LINE_BANDS];
+    let mut pats = [[0u32; 4]; 3];
     let n = bands.len().min(MAX_LINE_BANDS);
     if n < 2 {
-        return (ys, [0; 4], colours);
+        return (ys, [0; 4], colours, pats);
     }
     for (k, b) in bands.iter().take(n).enumerate() {
         if k + 1 < n {
             ys[k / 4][k % 4] = device_y(view_proj, device_h, plot[0], b.y1_css);
         }
         colours[k] = b.colour.map_or([0.0; 4], |c| [c[0], c[1], c[2], 1.0]);
+        pats[k / 4][k % 4] = b.pattern.code();
     }
-    (ys, [n as u32, 0, 0, 0], colours)
+    (ys, [n as u32, 0, 0, 0], colours, pats)
 }
 
 /// A buffer that grows on demand and is never shrunk (L3).
@@ -370,6 +418,8 @@ pub struct Renderer {
     overlay: Overlay,
     /// The styled fill pipeline (#405).
     fill: Fill,
+    /// The value ramp's texture (T30-005), bound with the view uniform and the fill's.
+    ramp: crate::ramp::Ramp,
     /// The dim layer while a list has an emphasis, and its composite (plan #68 C2c2).
     pub(super) dim: Option<DimLayer>,
     pub(super) composite: Composite,
@@ -399,8 +449,20 @@ pub(super) struct LineRef<'a> {
     pub(super) area: Option<crate::desc::Area>,
     pub(super) reveal: Option<crate::desc::Reveal>,
     pub(super) depth: crate::desc::LineDepth,
-    /// A `scheme` fill's bands (T27-003); empty: none.
+    /// A `scheme` fill's bands (T27-003) or colour by's (T30-003); empty: none.
     pub(super) bands: &'a [crate::desc::LineBand],
+    /// Colour by value (T30-005).
+    pub(super) ramp: Option<RampRows>,
+}
+
+impl LineRef<'_> {
+    /// How the item's strokes and area are painted.
+    pub(super) fn paint(&self) -> Paint<'_> {
+        Paint {
+            bands: self.bands,
+            ramp: self.ramp,
+        }
+    }
 }
 
 impl<'a> LineRef<'a> {
@@ -423,6 +485,7 @@ impl<'a> LineRef<'a> {
                 reveal,
                 depth,
                 bands,
+                ramp,
             } => Some(Self {
                 chunk,
                 series,
@@ -440,6 +503,7 @@ impl<'a> LineRef<'a> {
                 reveal: *reveal,
                 depth: *depth,
                 bands,
+                ramp: *ramp,
             }),
             MarkItem::Guides { .. }
             | MarkItem::Overlay { .. }
@@ -504,6 +568,7 @@ impl Renderer {
         };
         let view_bytes = std::mem::size_of::<ViewU>() as u64;
         let view_buf = create(ctx, "view", uniform, view_bytes, &mut counters);
+        let ramp = crate::ramp::Ramp::new(ctx);
         let instances = Grow::new(
             ctx,
             "instances",
@@ -516,7 +581,8 @@ impl Renderer {
             opts,
             p: pipelines(ctx, format),
             overlay: Overlay::new(ctx, format),
-            fill: Fill::new(ctx, format),
+            fill: Fill::new(ctx, format, &ramp),
+            ramp,
             dim: None,
             composite: Composite::new(ctx, format),
             passes: Vec::new(),
@@ -669,11 +735,19 @@ impl Renderer {
             if let MarkItem::Fill {
                 vertices,
                 reveal_x_css,
+                ramp,
             } = item
             {
                 let g = std::mem::take(&mut guides);
                 if !g.is_empty() {
-                    self.write_view(ctx, f, guides_plot, (0.0, 0.0), &Pass::all(0.0), &[]);
+                    self.write_view(
+                        ctx,
+                        f,
+                        guides_plot,
+                        (0.0, 0.0),
+                        &Pass::all(0.0),
+                        Paint::NONE,
+                    );
                     complete &= self.draw_list(ctx, f, &g);
                 }
                 let load = Self::load_op(f);
@@ -684,7 +758,7 @@ impl Renderer {
                     dpr: f.list.dpr,
                     load,
                 };
-                self.fill.draw(ctx, t, vertices, *reveal_x_css);
+                self.fill.draw(ctx, t, vertices, *reveal_x_css, *ramp);
                 continue;
             }
             // A line's draw-style shapes (#406): in item order, through the shape pipeline,
@@ -698,7 +772,14 @@ impl Renderer {
             {
                 let g = std::mem::take(&mut guides);
                 if !g.is_empty() {
-                    self.write_view(ctx, f, guides_plot, (0.0, 0.0), &Pass::all(0.0), &[]);
+                    self.write_view(
+                        ctx,
+                        f,
+                        guides_plot,
+                        (0.0, 0.0),
+                        &Pass::all(0.0),
+                        Paint::NONE,
+                    );
                     complete &= self.draw_list(ctx, f, &g);
                 }
                 let load = Self::load_op(f);
@@ -743,7 +824,7 @@ impl Renderer {
                         line.plot,
                         line.axis,
                         &Pass::all(line.width_css),
-                        line.bands,
+                        line.paint(),
                     );
                     self.draw_list(ctx, f, &all)
                 }
@@ -751,7 +832,14 @@ impl Renderer {
             };
         }
         if !guides.is_empty() {
-            self.write_view(ctx, f, guides_plot, (0.0, 0.0), &Pass::all(0.0), &[]);
+            self.write_view(
+                ctx,
+                f,
+                guides_plot,
+                (0.0, 0.0),
+                &Pass::all(0.0),
+                Paint::NONE,
+            );
             complete &= self.draw_list(ctx, f, &guides);
         }
         // The overlay, text and planes over the lines, unclipped, in item order (plan #68 C2b
@@ -797,6 +885,19 @@ impl Renderer {
     }
 
     /// The view uniform of pass `p` (its lane, guides, colour and width) over `plot` and `axis`.
+    /// The view bind group's entries: the uniform and the value ramp (T30-005).
+    pub(super) fn view_entries(&self) -> [wgpu::BindGroupEntry<'_>; 3] {
+        let [t, s] = self.ramp.entries(1);
+        [
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: self.view_buf.as_entire_binding(),
+            },
+            t,
+            s,
+        ]
+    }
+
     pub(super) fn write_view(
         &self,
         ctx: &GpuContext,
@@ -804,12 +905,17 @@ impl Renderer {
         plot: [f32; 4],
         axis: (f32, f32),
         p: &Pass,
-        bands: &[LineBand],
+        paint: Paint<'_>,
     ) {
-        let (band_y, band_n, band_colours) = if f.depth.is_some() {
+        let (band_y, band_n, band_colours, band_pat) = if f.depth.is_some() {
             band_fields(&[], &f.list.view_proj, 0.0, plot)
         } else {
-            band_fields(bands, &f.list.view_proj, f.size.1 as f32, plot)
+            band_fields(paint.bands, &f.list.view_proj, f.size.1 as f32, plot)
+        };
+        let ramp = if f.depth.is_some() {
+            [0.0; 4]
+        } else {
+            ramp_fields(paint.ramp, &f.list.view_proj, f.size.1 as f32, plot[0])
         };
         let v = ViewU {
             view_proj: f.list.view_proj,
@@ -851,6 +957,8 @@ impl Renderer {
             band_y,
             band_n,
             band_colours,
+            band_pat,
+            ramp,
         };
         let v = if f.depth.is_some() {
             let d = &f.list.view;
@@ -1014,10 +1122,7 @@ impl Renderer {
         let view_bg = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("view"),
             layout: &self.p.view_bgl,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: self.view_buf.as_entire_binding(),
-            }],
+            entries: &self.view_entries(),
         });
         let empty_clip = f.list.clip.is_some_and(|c| {
             let (_, _, w, h) = scissor(c, f.list.dpr, f.size);

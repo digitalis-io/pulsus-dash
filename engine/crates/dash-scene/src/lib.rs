@@ -24,9 +24,9 @@ pub use camera::{Camera, MorphCamera, OrbitCamera, PlotCamera, Projection, YRang
 pub use depth::{DepthPlan, MAX_SERIES_3D, lane_alpha, plane_alpha};
 pub use selection::{SelectionIn, emphasis, matched, selection_band};
 pub use spec::{
-    AxisPlacement, AxisSide, AxisSpec, ColourBy, ColourDomain, ColourSource, LineSpec, MAX_THRESHOLDS, RegionBand, SeriesStyle,
-    SpecError, ThresholdDirection, ThresholdDisplay, ThresholdLine, ThresholdState, ValueRange,
-    VisSpec,
+    AxisPlacement, AxisSide, AxisSpec, ColourBy, ColourDomain, ColourSource, LineSpec,
+    MAX_THRESHOLDS, RegionBand, SeriesStyle, SpecError, ThresholdDirection, ThresholdDisplay,
+    ThresholdLine, ThresholdState, ValueRange, VisSpec,
 };
 pub use summary::{
     CommitEvent, EventLabelBox, FrameSummary, Gesture, LabelBox, TimeWindow, ValueAxisSummary,

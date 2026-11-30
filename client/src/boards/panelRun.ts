@@ -26,6 +26,7 @@ import { bargaugeModel, type BargaugeModel } from '../vis/bargauge';
 import { framePlan, type FramePlan } from '../vis/framePlan';
 import { statPlan, type StatPlan } from '../vis/stat';
 import { resolveStyle } from '../vis/style';
+import { resolveColourBy } from '../vis/colourBy';
 import { thresholdLines, type Thresholds } from '../vis/thresholds';
 import { panelUnits, type PanelUnits } from '../vis/units';
 import { stateOptions } from '../vis/valueMappings';
@@ -316,14 +317,32 @@ export function withStyle(spec: VisSpec, panelVis: DataPanelSpec['vis']): VisSpe
   if (spec.kind !== 'line') return spec;
   const style = resolveStyle(panelVis.options);
   const below = panelVis.thresholds?.direction === 'below';
-  return { ...spec, style, ...(below ? { thresholdDirection: 'below' as const } : {}) };
+  // T30-001: the colour source of each view (forced colours are the frame's, `ChartFrame`).
+  const colourBy = resolveColourBy(
+    panelVis.options,
+    panelVis.thresholds ?? null,
+    spec.axes ?? [],
+    false,
+  );
+  return {
+    ...spec,
+    style,
+    ...(below ? { thresholdDirection: 'below' as const } : {}),
+    colourBy,
+  };
 }
 
-/** The style members of `from` (a line's `style`, `thresholdDirection`) on `spec`. */
+/** The style members of `from` (a line's `style`, `thresholdDirection`, `colourBy`) on `spec`. */
 function sameStyle(spec: VisSpec, from: VisSpec): VisSpec {
   if (spec.kind !== 'line' || from.kind !== 'line' || from.style === undefined) return spec;
   const dir = from.thresholdDirection;
-  return { ...spec, style: from.style, ...(dir === undefined ? {} : { thresholdDirection: dir }) };
+  const by = from.colourBy;
+  return {
+    ...spec,
+    style: from.style,
+    ...(dir === undefined ? {} : { thresholdDirection: dir }),
+    ...(by === undefined ? {} : { colourBy: by }),
+  };
 }
 
 /** A stat's graph mode `none` on its spec (T22 §5.1); `sparkline` or absent leaves it absent. */

@@ -184,8 +184,10 @@ function frameOf(s: Sources, c: LayerCase, win: Window, w: number, h: number, dp
   const axisUnit = s.axisUnitOf(c.spec);
   const stateOf = (colour: string): string | null =>
     Object.entries(colours.state).find(([k, v]) => v === colour && k !== 'ok')?.[0] ?? null;
+  // The threshold lines: dashed and straight across (a forced-colours band pattern, #484, dashes
+  // a series' path of many points).
   const thresholds = strokes
-    .filter((k) => k.dash.length > 0)
+    .filter((k) => k.dash.length > 0 && k.pts.length === 2 && k.pts[0]?.y === k.pts[1]?.y)
     .map((k) => {
       const [a, b] = k.pts;
       if (a === undefined || b === undefined || a.y !== b.y) throw new Error(`${c.id}: dash path`);
@@ -329,6 +331,11 @@ export function layerRows(
     fromGallery('line-points'),
     fromGallery('line-bars'),
     fromGallery('line-negative'),
+    // #484 (T30-004 to T30-006): colour by.
+    fromGallery('line-colour-value'),
+    fromGallery('line-colour-thresholds'),
+    fromGallery('line-colour-thresholds-fill'),
+    fromGallery('line-colour-forced'),
     {
       id: 'thresholds-mixed',
       // Above, below and inside the data, a NaN (null on the wire), and 10 lines (8 kept: the 9th

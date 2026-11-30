@@ -76,6 +76,7 @@ pub fn line_list(
             reveal: None,
             depth: dash_marks::LineDepth::default(),
             bands: Vec::new(),
+            ramp: None,
             series: 0..s,
             window,
             n: plot[2].floor() as u32,

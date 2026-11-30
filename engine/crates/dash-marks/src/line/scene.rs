@@ -39,14 +39,18 @@ impl Renderer {
         if f.depth.is_none() || f.list.view.scene.strength <= 0.0 {
             return;
         }
-        self.write_view(ctx, f, [0.0; 4], (0.0, 0.0), &Pass::all(0.0), &[]);
+        self.write_view(
+            ctx,
+            f,
+            [0.0; 4],
+            (0.0, 0.0),
+            &Pass::all(0.0),
+            super::gpu::Paint::NONE,
+        );
         let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("backdrop"),
             layout: &self.p.view_bgl,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: self.view_buf.as_entire_binding(),
-            }],
+            entries: &self.view_entries(),
         });
         let mut enc = ctx.device.create_command_encoder(&Default::default());
         {

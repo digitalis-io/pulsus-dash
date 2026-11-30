@@ -147,6 +147,12 @@ export function areaPolygons(
   return out;
 }
 
+/**
+ * An area's paint in place of its series colour (T30-004, the value ramp): the vertical gradient
+ * from `alphaTop` at the plot's top row to 0 at its floor.
+ */
+export type AreaPaint = (alphaTop: number) => CanvasGradient;
+
 /** Fills one series' area polygons with the vertical gradient (nothing when it has no join). */
 export function fillArea(
   ctx: Ctx2D,
@@ -156,13 +162,19 @@ export function fillArea(
   colour: string,
   alphaTop: number,
   edges: AreaEdges = NO_EDGES,
+  paint?: AreaPaint,
 ): void {
   const polys = areaPolygons(cols, plot, domain, edges);
   if (polys.length === 0) return;
   const bottom = plot.y + plot.height;
-  const g = ctx.createLinearGradient(0, plot.y, 0, bottom);
-  g.addColorStop(0, withAlpha(colour, alphaTop));
-  g.addColorStop(1, withAlpha(colour, 0));
+  let g: CanvasGradient;
+  if (paint === undefined) {
+    g = ctx.createLinearGradient(0, plot.y, 0, bottom);
+    g.addColorStop(0, withAlpha(colour, alphaTop));
+    g.addColorStop(1, withAlpha(colour, 0));
+  } else {
+    g = paint(alphaTop);
+  }
   ctx.beginPath();
   for (const poly of polys) {
     poly.forEach(([x, y], k) => {
@@ -200,6 +212,7 @@ export function drawAreas(
   plot: PlotRect,
   domain: ValueRange,
   colourOf: (s: SeriesFrame) => string,
+  paint?: AreaPaint,
 ): void {
   if (spec.kind !== 'line' || spec.area !== true) return;
   if (shown.length < 1 || shown.length > MAX_AREA_SERIES || hasSelection(selection)) return;
@@ -211,7 +224,7 @@ export function drawAreas(
   for (const s of shown) {
     const cols = lineColumns(s.timestamps, s.values, window, plot);
     // On to the samples past the plot's edges (clipped), with the line (`edgeSegments.ts`).
-    fillArea(ctx, cols, plot, domain, colourOf(s), alpha, edgeJoins(s, window, plot));
+    fillArea(ctx, cols, plot, domain, colourOf(s), alpha, edgeJoins(s, window, plot), paint);
   }
   ctx.restore();
 }

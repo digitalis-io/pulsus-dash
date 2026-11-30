@@ -1629,7 +1629,10 @@ describe('unit:board-spec-colour-by (TS)', () => {
 
   it('the save text: an old server refuses colourBy', () => {
     const spec = fixture('v27-colour-by.json') as BoardSpec;
-    for (const pointer of ['/panels/0/vis/options/colourBy', '/sections/0/panels/0/vis/options/colourBy']) {
+    for (const pointer of [
+      '/panels/0/vis/options/colourBy',
+      '/sections/0/panels/0/vis/options/colourBy',
+    ]) {
       expect(saveFieldMessage(spec, { pointer, messageKey: 'board.json.unknownKey' })).toBe(
         'This server does not support these style options yet',
       );

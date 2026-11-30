@@ -132,6 +132,8 @@ var (
 	showPointsModes = []string{"auto", "always", "never"}
 	transforms      = []string{"none", "negativeY"}
 	barAlignments   = []string{"before", "centre", "after"}
+	// colourSources are a line's colourBy values (board spec v27, #484, T30-001).
+	colourSources   = []string{"auto", "series", "value", "thresholds"}
 	reducers        = []string{"last", "first", "mean", "min", "max", "sum", "count"}
 	baselineOffsets = []string{"1h", "1d", "7d", "28d"}
 	sorts           = []string{"valueDesc", "valueAsc", "label", "none"}
@@ -1069,6 +1071,8 @@ func (v *validator) drawStyle(pointer string, o Options) {
 		v.add(pointer+"/barWidth", optionKey("barWidth"))
 	}
 	enum("barAlignment", o.BarAlignment, barAlignments)
+	// The colour-by version (board spec v27, #484, T30-001).
+	enum("colourBy", o.ColourBy, colourSources)
 }
 
 // rowLabels checks a Logs panel's row labels (board spec v12, #298): 1 to 8 unique label names

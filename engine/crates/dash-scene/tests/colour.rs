@@ -50,7 +50,11 @@ fn state(s: &str) -> Option<ThresholdState> {
 fn ramp_coord_matches_ts() {
     let fx = load();
     let rows = fx["rampCoord"].as_array().cloned().unwrap_or_default();
-    assert!(rows.len() >= 8, "colour-by.json has {} rampCoord rows", rows.len());
+    assert!(
+        rows.len() >= 8,
+        "colour-by.json has {} rampCoord rows",
+        rows.len()
+    );
     for r in &rows {
         let got = ramp_coord(
             fixture::num(&r["v"]),
@@ -68,7 +72,11 @@ fn ramp_coord_matches_ts() {
 fn band_of_matches_ts() {
     let fx = load();
     let rows = fx["bands"].as_array().cloned().unwrap_or_default();
-    assert!(rows.len() >= 6, "colour-by.json has {} band rows", rows.len());
+    assert!(
+        rows.len() >= 6,
+        "colour-by.json has {} band rows",
+        rows.len()
+    );
     for r in &rows {
         let lines: Vec<ThresholdLine> = r["steps"]
             .as_array()
@@ -95,7 +103,11 @@ fn band_of_matches_ts() {
 fn resolve_matches_ts() {
     let fx = load();
     let rows = fx["resolve"].as_array().cloned().unwrap_or_default();
-    assert!(rows.len() >= 80, "colour-by.json has {} resolve rows", rows.len());
+    assert!(
+        rows.len() >= 80,
+        "colour-by.json has {} resolve rows",
+        rows.len()
+    );
     for r in &rows {
         let stored = match r["colourBy"].as_str() {
             Some("series") => ColourOption::Series,
@@ -131,7 +143,11 @@ fn resolve_matches_ts() {
             },
         };
         assert_eq!(got, want, "{r}");
-        assert_eq!(patterns, r["bandPatterns"].as_bool().unwrap_or(false), "{r}");
+        assert_eq!(
+            patterns,
+            r["bandPatterns"].as_bool().unwrap_or(false),
+            "{r}"
+        );
     }
 }
 

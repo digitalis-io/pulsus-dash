@@ -67,17 +67,71 @@ struct View {
   band_y: array<vec4<f32>, 2>,
   band_n: vec4<u32>,
   band_colours: array<vec4<f32>, 9>,
+  // T30-006: each band's stroke pattern under forced colours (0 solid, 1 watch [8, 4], 2 degraded
+  // [4, 4], 3 failing dots), 4 per vec4.
+  band_pat: array<vec4<u32>, 3>,
+  // T30-005: the value ramp: x 1 when on, y the LUT row's v, z and w the device rows of the
+  // domain's low (t = 0) and high (t = 1) values (2D only).
+  ramp: vec4<f32>,
 };
 
-/// The stroke colour of the `scheme` band holding device row `y` (T27-003); alpha 0: the series'.
-fn band_colour(y: f32) -> vec4<f32> {
+/// The band holding device row `y` (T27-003, T30-003): rows are exact cuts, top to bottom.
+fn band_index(y: f32) -> u32 {
   var k = 0u;
   for (var j = 0u; j + 1u < view.band_n.x; j = j + 1u) {
     if (y > view.band_y[j / 4u][j % 4u]) {
       k = j + 1u;
     }
   }
-  return view.band_colours[k];
+  return k;
+}
+
+/// The stroke colour of the band holding device row `y` (T27-003); alpha 0: the series'.
+fn band_colour(y: f32) -> vec4<f32> {
+  return view.band_colours[band_index(y)];
+}
+
+/// Whether the pattern of the band holding device px `p` draws there (T30-006): dashes along x in
+/// CSS px, the failing band's dots 1.5 px long every 4 px.
+fn band_on(p: vec2<f32>) -> bool {
+  let k = band_index(p.y);
+  let code = view.band_pat[k / 4u][k % 4u];
+  let x = p.x / max(view.dpr, 1e-3);
+  if (code == 1u) {
+    return fract(x / 12.0) < 8.0 / 12.0;
+  }
+  if (code == 2u) {
+    return fract(x / 8.0) < 0.5;
+  }
+  if (code == 3u) {
+    return fract(x / 4.0) < 0.375;
+  }
+  return true;
+}
+
+@group(0) @binding(1) var ramp_tex: texture_2d<f32>;
+@group(0) @binding(2) var ramp_smp: sampler;
+
+/// The value ramp's colour at device row `y` (T30-005): t clamped to [0, 1] between the domain's
+/// rows, sampled at the texel centres of the theme's LUT row.
+fn ramp_at(y: f32) -> vec3<f32> {
+  let t = clamp((view.ramp.z - y) / (view.ramp.z - view.ramp.w), 0.0, 1.0);
+  return textureSampleLevel(ramp_tex, ramp_smp, vec2<f32>((t * 255.0 + 0.5) / 256.0, view.ramp.y), 0.0).rgb;
+}
+
+/// `rgb` (a series colour) under the item's colour source at device row `y` (2D): the value
+/// ramp, else the band's colour where it has one (T27-003, T30-003), else `rgb`.
+fn coloured(rgb: vec3<f32>, y: f32) -> vec3<f32> {
+  if (view.ramp.x > 0.5) {
+    return ramp_at(y);
+  }
+  if (view.band_n.x > 1u) {
+    let b = band_colour(y);
+    if (b.a > 0.0) {
+      return b.rgb;
+    }
+  }
+  return rgb;
 }
 
 /// The scene's backdrop at device px `p` (owner decision 2026-11-30): a vertical gradient from

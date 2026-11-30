@@ -72,7 +72,10 @@ describe('unit:colour-by', () => {
   });
 
   it('a threshold list of only non-finite steps has no steps beyond the base', () => {
-    const th: Thresholds = { direction: 'above', steps: [{ value: NaN, state: 'watch', label: '' }] };
+    const th: Thresholds = {
+      direction: 'above',
+      steps: [{ value: NaN, state: 'watch', label: '' }],
+    };
     expect(resolveColourBy(undefined, th, [], false)).toEqual({
       d2: 'series',
       d3: 'value',
