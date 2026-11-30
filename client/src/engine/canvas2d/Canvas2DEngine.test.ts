@@ -266,12 +266,14 @@ describe('engine', () => {
       { kind: 'scalar', scalar: { value: 2843, timestampMs: 0 } },
       { fromMs: 0, toMs: 1 },
     );
+    // Tabular figures: each digit in its own cell, the rest in runs.
     expect(
       h
         .layer()
         .calls('fillText')
-        .map((o) => o.args[0]),
-    ).toEqual(['2.84 s']);
+        .map((o) => o.args[0])
+        .join(''),
+    ).toBe('2.84 s');
     expect(h.a11y.at(-1)).toMatchObject({
       min: 2843,
       max: 2843,
@@ -351,8 +353,23 @@ describe('engine', () => {
     const spec: VisSpec = { kind: 'stat', title: 'T', unit: { kind: 'none' } };
     show(h, spec, seriesData(s), { fromMs: W0, toMs: W0 + 60 * MIN }, [300, 160, 1]);
     const ops = h.layer().ops.filter((o) => ['moveTo', 'lineTo', 'stroke'].includes(o.op));
-    // #282 Part 2a: full width under the 72 px head; the area's path, then the line's.
-    expect(ops.map((o) => [o.op, ...o.args])).toEqual(SPARK_OPS);
+    // #282 Part 2a: full width under the 72 px head, scaled to the points inside the window; the
+    // line runs on to the samples past its ends (clipped to the tile: the refresh follow's glide).
+    const line: (readonly [number, number])[] = [
+      [-150, -3054.75],
+      [0, 138],
+      [150, 73.5],
+      [300, 105.75],
+      [450, 1782.75],
+    ];
+    const path = line.map(([x, y], k) => [k === 0 ? 'moveTo' : 'lineTo', x, y]);
+    expect(ops.map((o) => [o.op, ...o.args])).toEqual([
+      ...path,
+      ['lineTo', 450, 160],
+      ['lineTo', -150, 160],
+      ...path,
+      ['stroke'],
+    ]);
   });
 
   it('stat sparkline: one visible point is a dot at mid-height', () => {

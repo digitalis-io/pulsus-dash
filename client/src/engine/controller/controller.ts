@@ -29,6 +29,12 @@
  * pointer on the plot, the keyboard crosshair), else at the interaction's end. Until the next other
  * window change, every data is a follow's: the auto value domain eases to it, nothing is revealed.
  * A gesture that moves time drops a pending follow.
+ *
+ * A stat follows too (its sparkline glides; its number counts, `canvas2d/statMotion.ts`): it has no
+ * camera input, so only the pointer over its tile (`pointerenter` and `pointerleave` on the canvas's
+ * parent, which holds the tile's inspect button over the canvas) holds it. A follow to the window
+ * already set (a refresh of a fixed range) is `followInPlace`: no glide, the data eases in. When a
+ * held follow is let go, the stage's `followed()` is told.
  */
 import type { CommitEvent, FrameInit, PlotRect, TimeWindow, ValueRange, VisSpec } from '../api';
 import {
@@ -106,6 +112,14 @@ export class FrameController {
   private follow: { ready: boolean; timer: number } | null = null;
   /** The last window change was a follow: data is set as a refresh's (`followData`). */
   private following = false;
+  /** That follow was to the window already set (a refresh of a fixed range). */
+  private inPlace = false;
+  /** A stat: the pointer is over its tile (the follow waits). */
+  private overTile = false;
+  /** Where a stat's tile hover is heard: the canvas's parent (the frame's host), else the canvas. */
+  private readonly tileTarget: EventTarget;
+  private readonly tileHandlers: readonly Handler[];
+  private tileListening = false;
   private readonly canvasHandlers: readonly Handler[];
   private readonly keyHandlers: readonly Handler[];
 
@@ -135,6 +149,16 @@ export class FrameController {
       listen('keydown', this.onKeyDown.bind(this)),
       listen('focus', this.onFocus.bind(this)),
       listen('focusout', this.onFocusOut.bind(this)),
+    ];
+    this.tileTarget = canvas.parentElement ?? canvas;
+    this.tileHandlers = [
+      listen('pointerenter', () => {
+        this.overTile = true;
+      }),
+      listen('pointerleave', () => {
+        this.overTile = false;
+        this.releaseFollow();
+      }),
     ];
   }
 
@@ -214,15 +238,33 @@ export class FrameController {
     return true;
   }
 
-  /** A time chart: the kinds a follow glides (the others cut). */
-  private followable(): boolean {
-    const k = this.spec?.kind;
-    return k === 'line' || k === 'bars' || k === 'heatmap';
+  /** The last follow was to the window already set (a fixed range's refresh): nothing glides. */
+  get followInPlace(): boolean {
+    return this.following && this.inPlace;
   }
 
-  /** The user is working the chart: a gesture, the pointer on the plot, the keyboard crosshair. */
+  /** A follow waits to be let go (its data, its hold timer or the user's interaction). */
+  get followHeld(): boolean {
+    return this.follow !== null;
+  }
+
+  /** The base window: the last `setTimeWindow` or committed view (a follow's target). */
+  get baseWindow(): TimeWindow | null {
+    return this.window;
+  }
+
+  /** A time chart or a stat: the kinds a follow glides (the others cut). */
+  private followable(): boolean {
+    const k = this.spec?.kind;
+    return k === 'line' || k === 'bars' || k === 'heatmap' || k === 'stat' || k === 'stateTimeline';
+  }
+
+  /**
+   * The user is working the chart: a gesture, the pointer on the plot, the keyboard crosshair, or
+   * the pointer over a stat's tile.
+   */
   private interacting(): boolean {
-    return this.gesture !== null || this.pointerAt !== null || this.keyAt !== null;
+    return this.gesture !== null || this.pointerAt !== null || this.keyAt !== null || this.overTile;
   }
 
   /** A ready follow glides from the view on screen to the base window, unless the user interacts. */
@@ -237,6 +279,7 @@ export class FrameController {
     const to = spanOf(w);
     this.morphX = SpanTween.of(from, to, FOLLOW);
     if (this.morphX === null) this.viewSpan = to;
+    this.host.followed?.();
     this.host.redraw();
   }
 
@@ -309,7 +352,9 @@ export class FrameController {
     const win = { fromMs: w.fromMs, toMs: w.toMs };
     const g = this.gesture;
     const follow = motion === 'follow' && this.viewSpan !== null && this.followable();
+    const base = this.window;
     this.following = follow;
+    this.inPlace = follow && base !== null && base.fromMs === win.fromMs && base.toMs === win.toMs;
     if (!follow) this.dropFollow();
     if (g?.changed.x === true) {
       // The user's move wins at the commit, which compares the preview with this new base.
@@ -336,17 +381,18 @@ export class FrameController {
       };
       return false;
     }
-    const base = this.window;
     if (g === null && (base === null || base.fromMs !== win.fromMs || base.toMs !== win.toMs)) {
       this.held = null;
     }
     this.window = win;
     const target = spanOf(win);
     const from = this.viewSpan;
-    if (motion === 'morph' && g === null && from !== null && this.spec?.kind === 'line') {
+    const morphs = this.spec?.kind === 'line' || this.spec?.kind === 'stateTimeline';
+    if (motion === 'morph' && g === null && from !== null && morphs) {
       this.morphX = SpanTween.of(from, target);
       if (this.morphX === null) this.viewSpan = target;
-      this.startValueMorph();
+      // A state timeline has no value axis: the time tween only.
+      if (this.spec?.kind === 'line') this.startValueMorph();
     } else {
       this.morphX = null;
       this.viewSpan = target;
@@ -409,6 +455,7 @@ export class FrameController {
     this.clearRightPress();
     this.bar?.dispose();
     this.setListening(false);
+    this.setTileListening(false);
     this.disposed = true;
   }
 
@@ -421,6 +468,18 @@ export class FrameController {
     this.setListening(
       this.spec !== null && this.spec.kind !== 'stat' && this.spec.kind !== 'geomap',
     );
+    this.setTileListening(this.spec?.kind === 'stat');
+  }
+
+  /** A stat hears only the pointer entering and leaving its tile (the refresh follow waits). */
+  private setTileListening(on: boolean): void {
+    if (on === this.tileListening) return;
+    this.tileListening = on;
+    if (!on) this.overTile = false;
+    for (const [type, fn] of this.tileHandlers) {
+      if (on) this.tileTarget.addEventListener(type, fn);
+      else this.tileTarget.removeEventListener(type, fn);
+    }
   }
 
   private setListening(on: boolean): void {
@@ -882,6 +941,8 @@ export class FrameController {
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    // A frame's own marks (the state timeline, T21-005) take their keys first.
+    if (this.host.key?.(e) === true) return;
     const n = this.host.model()?.pickCount ?? 0;
     const i = this.keyAt;
     let next: number | null | undefined;
@@ -934,6 +995,7 @@ export class FrameController {
       this.bar?.blur();
       return;
     }
+    this.host.blur?.();
     if (this.keyAt === null) return;
     this.keyAt = null;
     this.host.hover();

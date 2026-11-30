@@ -58,28 +58,28 @@ func (e AuthorKind) Valid() bool {
 
 // Defines values for BoardSpecRefresh.
 const (
-	N10s BoardSpecRefresh = "10s"
-	N15m BoardSpecRefresh = "15m"
-	N1m  BoardSpecRefresh = "1m"
-	N30s BoardSpecRefresh = "30s"
-	N5m  BoardSpecRefresh = "5m"
-	Off  BoardSpecRefresh = "off"
+	BoardSpecRefreshN10s BoardSpecRefresh = "10s"
+	BoardSpecRefreshN15m BoardSpecRefresh = "15m"
+	BoardSpecRefreshN1m  BoardSpecRefresh = "1m"
+	BoardSpecRefreshN30s BoardSpecRefresh = "30s"
+	BoardSpecRefreshN5m  BoardSpecRefresh = "5m"
+	BoardSpecRefreshOff  BoardSpecRefresh = "off"
 )
 
 // Valid indicates whether the value is a known member of the BoardSpecRefresh enum.
 func (e BoardSpecRefresh) Valid() bool {
 	switch e {
-	case N10s:
+	case BoardSpecRefreshN10s:
 		return true
-	case N15m:
+	case BoardSpecRefreshN15m:
 		return true
-	case N1m:
+	case BoardSpecRefreshN1m:
 		return true
-	case N30s:
+	case BoardSpecRefreshN30s:
 		return true
-	case N5m:
+	case BoardSpecRefreshN5m:
 		return true
-	case Off:
+	case BoardSpecRefreshOff:
 		return true
 	default:
 		return false
@@ -476,6 +476,51 @@ const (
 func (e LogqlStreamsResponseKind) Valid() bool {
 	switch e {
 	case Streams:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MappedColourRole.
+const (
+	MappedColourRoleSeries MappedColourRole = "series"
+	MappedColourRoleState  MappedColourRole = "state"
+)
+
+// Valid indicates whether the value is a known member of the MappedColourRole enum.
+func (e MappedColourRole) Valid() bool {
+	switch e {
+	case MappedColourRoleSeries:
+		return true
+	case MappedColourRoleState:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MappedColourState.
+const (
+	MappedColourStateDegraded MappedColourState = "degraded"
+	MappedColourStateFailing  MappedColourState = "failing"
+	MappedColourStateOk       MappedColourState = "ok"
+	MappedColourStateUnknown  MappedColourState = "unknown"
+	MappedColourStateWatch    MappedColourState = "watch"
+)
+
+// Valid indicates whether the value is a known member of the MappedColourState enum.
+func (e MappedColourState) Valid() bool {
+	switch e {
+	case MappedColourStateDegraded:
+		return true
+	case MappedColourStateFailing:
+		return true
+	case MappedColourStateOk:
+		return true
+	case MappedColourStateUnknown:
+		return true
+	case MappedColourStateWatch:
 		return true
 	default:
 		return false
@@ -952,19 +997,19 @@ func (e TableSortKeyDir) Valid() bool {
 
 // Defines values for ThresholdStepState.
 const (
-	Degraded ThresholdStepState = "degraded"
-	Failing  ThresholdStepState = "failing"
-	Watch    ThresholdStepState = "watch"
+	ThresholdStepStateDegraded ThresholdStepState = "degraded"
+	ThresholdStepStateFailing  ThresholdStepState = "failing"
+	ThresholdStepStateWatch    ThresholdStepState = "watch"
 )
 
 // Valid indicates whether the value is a known member of the ThresholdStepState enum.
 func (e ThresholdStepState) Valid() bool {
 	switch e {
-	case Degraded:
+	case ThresholdStepStateDegraded:
 		return true
-	case Failing:
+	case ThresholdStepStateFailing:
 		return true
-	case Watch:
+	case ThresholdStepStateWatch:
 		return true
 	default:
 		return false
@@ -983,6 +1028,27 @@ func (e ThresholdsDirection) Valid() bool {
 	case Above:
 		return true
 	case Below:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ValueMatchKind.
+const (
+	ValueMatchKindNan   ValueMatchKind = "nan"
+	ValueMatchKindRange ValueMatchKind = "range"
+	ValueMatchKindValue ValueMatchKind = "value"
+)
+
+// Valid indicates whether the value is a known member of the ValueMatchKind enum.
+func (e ValueMatchKind) Valid() bool {
+	switch e {
+	case ValueMatchKindNan:
+		return true
+	case ValueMatchKindRange:
+		return true
+	case ValueMatchKindValue:
 		return true
 	default:
 		return false
@@ -1009,20 +1075,21 @@ func (e VariableValuesRequestLang) Valid() bool {
 
 // Defines values for VisKind.
 const (
-	VisKindAuto      VisKind = "auto"
-	VisKindBarchart  VisKind = "barchart"
-	VisKindBargauge  VisKind = "bargauge"
-	VisKindBars      VisKind = "bars"
-	VisKindBoardList VisKind = "boardList"
-	VisKindClock     VisKind = "clock"
-	VisKindGeomap    VisKind = "geomap"
-	VisKindHeatmap   VisKind = "heatmap"
-	VisKindLine      VisKind = "line"
-	VisKindLogs      VisKind = "logs"
-	VisKindPie       VisKind = "pie"
-	VisKindStat      VisKind = "stat"
-	VisKindTable     VisKind = "table"
-	VisKindText      VisKind = "text"
+	VisKindAuto          VisKind = "auto"
+	VisKindBarchart      VisKind = "barchart"
+	VisKindBargauge      VisKind = "bargauge"
+	VisKindBars          VisKind = "bars"
+	VisKindBoardList     VisKind = "boardList"
+	VisKindClock         VisKind = "clock"
+	VisKindGeomap        VisKind = "geomap"
+	VisKindHeatmap       VisKind = "heatmap"
+	VisKindLine          VisKind = "line"
+	VisKindLogs          VisKind = "logs"
+	VisKindPie           VisKind = "pie"
+	VisKindStat          VisKind = "stat"
+	VisKindStateTimeline VisKind = "stateTimeline"
+	VisKindTable         VisKind = "table"
+	VisKindText          VisKind = "text"
 )
 
 // Valid indicates whether the value is a known member of the VisKind enum.
@@ -1051,6 +1118,8 @@ func (e VisKind) Valid() bool {
 	case VisKindPie:
 		return true
 	case VisKindStat:
+		return true
+	case VisKindStateTimeline:
 		return true
 	case VisKindTable:
 		return true
@@ -1118,6 +1187,30 @@ func (e VisOptionsColourMode) Valid() bool {
 	case VisOptionsColourModeNone:
 		return true
 	case VisOptionsColourModeValue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for VisOptionsDedupe.
+const (
+	VisOptionsDedupeExact     VisOptionsDedupe = "exact"
+	VisOptionsDedupeNumbers   VisOptionsDedupe = "numbers"
+	VisOptionsDedupeOff       VisOptionsDedupe = "off"
+	VisOptionsDedupeSignature VisOptionsDedupe = "signature"
+)
+
+// Valid indicates whether the value is a known member of the VisOptionsDedupe enum.
+func (e VisOptionsDedupe) Valid() bool {
+	switch e {
+	case VisOptionsDedupeExact:
+		return true
+	case VisOptionsDedupeNumbers:
+		return true
+	case VisOptionsDedupeOff:
+		return true
+	case VisOptionsDedupeSignature:
 		return true
 	default:
 		return false
@@ -1363,16 +1456,16 @@ func (e VisOptionsOrientation) Valid() bool {
 
 // Defines values for VisOptionsQueryType.
 const (
-	Instant VisOptionsQueryType = "instant"
-	Range   VisOptionsQueryType = "range"
+	VisOptionsQueryTypeInstant VisOptionsQueryType = "instant"
+	VisOptionsQueryTypeRange   VisOptionsQueryType = "range"
 )
 
 // Valid indicates whether the value is a known member of the VisOptionsQueryType enum.
 func (e VisOptionsQueryType) Valid() bool {
 	switch e {
-	case Instant:
+	case VisOptionsQueryTypeInstant:
 		return true
-	case Range:
+	case VisOptionsQueryTypeRange:
 		return true
 	default:
 		return false
@@ -1457,6 +1550,27 @@ func (e VisOptionsRows) Valid() bool {
 	case VisOptionsRowsSeries:
 		return true
 	case VisOptionsRowsTime:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for VisOptionsShowValues.
+const (
+	VisOptionsShowValuesAlways VisOptionsShowValues = "always"
+	VisOptionsShowValuesAuto   VisOptionsShowValues = "auto"
+	VisOptionsShowValuesNever  VisOptionsShowValues = "never"
+)
+
+// Valid indicates whether the value is a known member of the VisOptionsShowValues enum.
+func (e VisOptionsShowValues) Valid() bool {
+	switch e {
+	case VisOptionsShowValuesAlways:
+		return true
+	case VisOptionsShowValuesAuto:
+		return true
+	case VisOptionsShowValuesNever:
 		return true
 	default:
 		return false
@@ -2034,6 +2148,19 @@ type LogqlVolumeResponse struct {
 	Step    int64             `json:"step"`
 }
 
+// MappedColour defines model for MappedColour.
+type MappedColour struct {
+	Index *int               `json:"index,omitempty"`
+	Role  MappedColourRole   `json:"role"`
+	State *MappedColourState `json:"state,omitempty"`
+}
+
+// MappedColourRole defines model for MappedColour.Role.
+type MappedColourRole string
+
+// MappedColourState defines model for MappedColour.State.
+type MappedColourState string
+
 // MetricMetadata defines model for MetricMetadata.
 type MetricMetadata struct {
 	Help string `json:"help"`
@@ -2360,6 +2487,24 @@ type TimedValue struct {
 	Value FrameValue `json:"value"`
 }
 
+// ValueMapping defines model for ValueMapping.
+type ValueMapping struct {
+	Colour MappedColour `json:"colour"`
+	Match  ValueMatch   `json:"match"`
+	Text   string       `json:"text"`
+}
+
+// ValueMatch defines model for ValueMatch.
+type ValueMatch struct {
+	From  *float64       `json:"from,omitempty"`
+	Kind  ValueMatchKind `json:"kind"`
+	To    *float64       `json:"to,omitempty"`
+	Value *float64       `json:"value,omitempty"`
+}
+
+// ValueMatchKind defines model for ValueMatch.Kind.
+type ValueMatchKind string
+
 // VarAll All of a defined variable's values, as its regex (allValue, or ".*"); written verbatim in a regex context only.
 type VarAll struct {
 	All string `json:"all"`
@@ -2425,6 +2570,7 @@ type VisOptions struct {
 	Content        *string                   `json:"content,omitempty"`
 	Countdown      *ClockCountdown           `json:"countdown,omitempty"`
 	Date           *bool                     `json:"date,omitempty"`
+	Dedupe         *VisOptionsDedupe         `json:"dedupe,omitempty"`
 	Donut          *bool                     `json:"donut,omitempty"`
 	Filters        *[]TableFilter            `json:"filters,omitempty"`
 	FooterScope    *VisOptionsFooterScope    `json:"footerScope,omitempty"`
@@ -2439,19 +2585,25 @@ type VisOptions struct {
 	Level          *VisOptionsLevel          `json:"level,omitempty"`
 	Limit          *int                      `json:"limit,omitempty"`
 	Location       *GeoLocation              `json:"location,omitempty"`
+	Mappings       *[]ValueMapping           `json:"mappings,omitempty"`
 	Max            *float64                  `json:"max,omitempty"`
 	Min            *float64                  `json:"min,omitempty"`
+	Minimap        *bool                     `json:"minimap,omitempty"`
 	Mode           *VisOptionsMode           `json:"mode,omitempty"`
 	Order          *VisOptionsOrder          `json:"order,omitempty"`
 	Orientation    *VisOptionsOrientation    `json:"orientation,omitempty"`
 	Parts          *bool                     `json:"parts,omitempty"`
+	PerPage        *int                      `json:"perPage,omitempty"`
+	Prettify       *bool                     `json:"prettify,omitempty"`
 	Query          *string                   `json:"query,omitempty"`
 	QueryType      *VisOptionsQueryType      `json:"queryType,omitempty"`
 	Reducer        *VisOptionsReducer        `json:"reducer,omitempty"`
 	Reducers       *[]VisOptionsReducers     `json:"reducers,omitempty"`
+	RowHeight      *float64                  `json:"rowHeight,omitempty"`
 	RowLabels      *[]string                 `json:"rowLabels,omitempty"`
 	Rows           *VisOptionsRows           `json:"rows,omitempty"`
 	Seconds        *bool                     `json:"seconds,omitempty"`
+	ShowValues     *VisOptionsShowValues     `json:"showValues,omitempty"`
 	Size           *GeoSize                  `json:"size,omitempty"`
 	Sort           *VisOptions_Sort          `json:"sort,omitempty"`
 	Symbol         *VisOptionsSymbol         `json:"symbol,omitempty"`
@@ -2473,6 +2625,9 @@ type VisOptionsColour string
 
 // VisOptionsColourMode defines model for VisOptions.ColourMode.
 type VisOptionsColourMode string
+
+// VisOptionsDedupe defines model for VisOptions.Dedupe.
+type VisOptionsDedupe string
 
 // VisOptionsFooterScope defines model for VisOptions.FooterScope.
 type VisOptionsFooterScope string
@@ -2515,6 +2670,9 @@ type VisOptionsReducers string
 
 // VisOptionsRows defines model for VisOptions.Rows.
 type VisOptionsRows string
+
+// VisOptionsShowValues defines model for VisOptions.ShowValues.
+type VisOptionsShowValues string
 
 // VisOptionsSort0 defines model for VisOptions.Sort.0.
 type VisOptionsSort0 string

@@ -158,9 +158,10 @@ describe('keyboard coverage over the parts (#130, IA-015, T05-002)', () => {
     }
   });
 
-  it('the kbd-c split: K7 runs right after K4 (#130 plan §3.5)', () => {
-    expect(KEYBOARD_PARTS).toEqual(['K1', 'K2', 'K3', 'K4', 'K5', 'K7']);
-    expect(SINGLE_TEST_ORDER).toEqual(['K1', 'K3', 'K4', 'K7', 'K2', 'K5']);
+  it('the kbd-b and kbd-c splits: K6 runs right after K3, K7 right after K4 (#130 plan §3.5)', () => {
+    expect(KEYBOARD_PARTS).toEqual(['K1', 'K2', 'K3', 'K4', 'K5', 'K6', 'K7']);
+    expect(SINGLE_TEST_ORDER).toEqual(['K1', 'K3', 'K6', 'K4', 'K7', 'K2', 'K5']);
+    expect(partOfTitle('K6 b-1 view tools 2 (L24 b-1)')).toBe('K6');
     expect(partOfTitle('K7 toolbar, edit layout (L25, L26)')).toBe('K7');
     expect(partOfTitle('K4 b-3 and b-2 view tools (L24 b-3 b-2)')).toBe('K4');
     expect(partOfTitle('K8 x')).toBeUndefined();

@@ -1,7 +1,9 @@
 /**
  * Panel options (board spec v3; T22 §6.1, plan #173 Part 1 §3.3 and §3.6; the widget keys by board
  * spec v5, plan #198 Part 1, T24 §5.1; the board list keys by v6, plan #216 Part 1, T24 §5.5; the
- * geomap keys by v7, plan #234 Part 1 §3.3, T24 §5.15; the log display keys by v12, #298; the stat's queryType by v14, #292): the
+ * geomap keys by v7, plan #234 Part 1 §3.3, T24 §5.15; the log display keys by v12, #298; the stat's queryType by v14, #292;
+ * a Logs panel's minimap and prettify by v16, the log-view version, #370; its dedupe by v17, the
+ * log-dedupe version, #372; the state timeline's keys by v18, #170, T21 §5): the
  * keys each kind allows, their types, members and values, the kinds not drawn yet, a kind change
  * (valid values only, #173 Part 3a), and the bar chart's defaults. The Go tables
  * (`server/internal/spec/shape.go`, `validate.go`) are the same; both
@@ -58,6 +60,13 @@ export const OPTION_ORDER: readonly OptionKey[] = Object.freeze([
   'rowLabels',
   'level',
   'queryType',
+  'minimap',
+  'prettify',
+  'dedupe',
+  'mappings',
+  'showValues',
+  'rowHeight',
+  'perPage',
   // The table version (#414, T22 §4.7.8).
   'rows',
   'reducers',
@@ -112,6 +121,13 @@ export const OPTION_TYPES: Readonly<
   rowLabels: 'array',
   level: 'string',
   queryType: 'string',
+  minimap: 'bool',
+  prettify: 'bool',
+  dedupe: 'string',
+  mappings: 'array',
+  showValues: 'string',
+  rowHeight: 'number',
+  perPage: 'number',
   rows: 'string',
   reducers: 'array',
   joinBy: 'array',
@@ -214,7 +230,7 @@ export const OPTION_KEYS: Readonly<Record<PanelVisKind, readonly OptionKey[]>> =
     'graphMode',
     'queryType',
   ],
-  logs: ['wrap', 'order', 'rowLabels', 'level'],
+  logs: ['wrap', 'order', 'rowLabels', 'level', 'minimap', 'prettify', 'dedupe'],
   barchart: [
     'reducer',
     'baselineOffset',
@@ -241,6 +257,7 @@ export const OPTION_KEYS: Readonly<Record<PanelVisKind, readonly OptionKey[]>> =
     'wheelZoom',
     'view',
   ],
+  stateTimeline: ['mappings', 'showValues', 'rowHeight', 'perPage'],
   table: [
     'sort',
     'labels',
@@ -286,6 +303,8 @@ export const OPTION_VALUES = Object.freeze({
   order: ['newest', 'oldest'],
   level: ['tag', 'none'],
   queryType: ['range', 'instant'],
+  dedupe: ['off', 'exact', 'numbers', 'signature'],
+  showValues: ['auto', 'always', 'never'],
   // The table version (#414, T22 §4.7.8): the table's and the bar gauge's own values.
   rows: ['series', 'time'],
   tableLabels: ['columns', 'name'],
@@ -442,11 +461,14 @@ export function keepOptions(kind: PanelVisKind, o: VisOptions | undefined): VisO
 }
 
 /**
- * `vis` with `kind`: thresholds and legend kept, options reduced to the keys the new kind allows
- * (`keepOptions`), and the `options` member omitted when none is left.
+ * `vis` with `kind`: thresholds (not on a state timeline) and legend kept, options reduced to the
+ * keys the new kind allows (`keepOptions`), and the `options` member omitted when none is left.
  */
 export function withKind(vis: DataPanelSpec['vis'], kind: DataVisKind): DataPanelSpec['vis'] {
-  const { options, ...rest } = vis;
+  // A state timeline has no thresholds: its states are its mappings' (T21 §5).
+  const { options, ...all } = vis;
+  const { thresholds, ...unthresholded } = all;
+  const rest = kind === 'stateTimeline' || thresholds === undefined ? unthresholded : all;
   const kept = keepOptions(kind, options);
   return kept === undefined ? { ...rest, kind } : { ...rest, kind, options: kept };
 }

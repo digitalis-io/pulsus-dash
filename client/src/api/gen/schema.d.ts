@@ -855,7 +855,7 @@ export interface components {
         };
         Vis: {
             /** @enum {string} */
-            kind: "auto" | "line" | "bars" | "heatmap" | "stat" | "logs" | "barchart" | "pie" | "text" | "clock" | "boardList" | "geomap" | "table" | "bargauge";
+            kind: "auto" | "line" | "bars" | "heatmap" | "stat" | "logs" | "barchart" | "pie" | "text" | "clock" | "boardList" | "geomap" | "stateTimeline" | "table" | "bargauge";
             thresholds?: components["schemas"]["Thresholds"];
             legend?: components["schemas"]["Legend"];
             unit?: components["schemas"]["PanelUnit"];
@@ -924,6 +924,16 @@ export interface components {
             level?: "tag" | "none";
             /** @enum {string} */
             queryType?: "range" | "instant";
+            minimap?: boolean;
+            prettify?: boolean;
+            /** @enum {string} */
+            dedupe?: "off" | "exact" | "numbers" | "signature";
+            mappings?: components["schemas"]["ValueMapping"][];
+            /** @enum {string} */
+            showValues?: "auto" | "always" | "never";
+            /** Format: double */
+            rowHeight?: number;
+            perPage?: number;
             /** @enum {string} */
             rows?: "series" | "time";
             reducers?: ("last" | "first" | "mean" | "min" | "max" | "sum" | "count")[];
@@ -977,6 +987,28 @@ export interface components {
             /** Format: double */
             to?: number;
             expr?: string;
+        };
+        ValueMapping: {
+            match: components["schemas"]["ValueMatch"];
+            text: string;
+            colour: components["schemas"]["MappedColour"];
+        };
+        ValueMatch: {
+            /** @enum {string} */
+            kind: "value" | "range" | "nan";
+            /** Format: double */
+            value?: number;
+            /** Format: double */
+            from?: number;
+            /** Format: double */
+            to?: number;
+        };
+        MappedColour: {
+            /** @enum {string} */
+            role: "state" | "series";
+            /** @enum {string} */
+            state?: "ok" | "watch" | "degraded" | "failing" | "unknown";
+            index?: number;
         };
         GeoLocation: {
             /** @enum {string} */

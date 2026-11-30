@@ -1,0 +1,245 @@
+/**
+ * The refresh follow's other kinds on Canvas 2D (after #398): a stat tile counts to its new number
+ * over `FOLLOW_MS` and its sparkline glides with the window (and runs on to the samples past the
+ * tile's edges); a refresh of a fixed range (a `follow` to the same window) eases the value axis and
+ * crossfades the changed points; the line's area runs to the plot's edges with the line. Nothing
+ * moves while the pointer rests on the tile; without a follow the stat cuts.
+ */
+import { describe, expect, it } from 'vitest';
+import type { FrameData, TimeWindow, VisSpec } from '../api';
+import { FOLLOW_MS } from '../controller/morph';
+import { Canvas2DEngine } from './Canvas2DEngine';
+import { STAT_FONT } from './layout';
+import {
+  harness,
+  LINE_NONE,
+  pointer,
+  seriesData,
+  seriesFrame,
+  type Harness,
+} from '../../test/engineHarness';
+
+const K = '00000000000000a1';
+const H = 3_600_000;
+const M = 60_000;
+const W0: TimeWindow = { fromMs: 0, toMs: H };
+/** W0 moved forward by a 10 min refresh. */
+const WF: TimeWindow = { fromMs: 10 * M, toMs: H + 10 * M };
+const STAT: VisSpec = { kind: 'stat', title: 'T', unit: { kind: 'none' } };
+const AREA: VisSpec = { kind: 'line', title: 'T', unit: { kind: 'none' }, area: true };
+
+/** Samples every minute over [−2 h, 6 h]: `v` at each, `v + ramp · i` when `ramp` is set. */
+const flat = (v: number, ramp = 0): FrameData => {
+  const ts = Array.from({ length: 481 }, (_, i) => -2 * H + i * M);
+  return seriesData(
+    seriesFrame(
+      K,
+      ts,
+      ts.map((_, i) => v + ramp * (i % 7)),
+    ),
+  );
+};
+
+function start(spec: VisSpec, data: FrameData, size: readonly [number, number]): Harness {
+  const h = harness(Canvas2DEngine, { clockNow: true });
+  h.frame.setSpec(spec);
+  h.frame.setData(data);
+  h.frame.setTimeWindow(W0);
+  h.frame.resize(size[0], size[1], 1);
+  h.flush();
+  return h;
+}
+
+const win = (h: Harness): TimeWindow => {
+  const s = h.a11y.at(-1);
+  return { fromMs: s?.fromMs ?? NaN, toMs: s?.toMs ?? NaN };
+};
+
+const between = (w: TimeWindow): boolean =>
+  w.fromMs > W0.fromMs && w.fromMs < WF.fromMs && w.toMs - w.fromMs === H;
+
+/** The stat's number as drawn in the last layer pass (its glyphs joined). */
+function shown(h: Harness): string {
+  h.layer().clearOps();
+  h.frame.setSelection({ keys: ['redraw'], fromMs: null, toMs: null });
+  h.frame.setSelection(null);
+  h.flush();
+  // The last layer pass only (one starts with its `setTransform`): a running tween draws on.
+  const ops = h.layer().ops;
+  let from = ops.length - 1;
+  while (from > 0 && ops[from]?.op !== 'setTransform') from--;
+  return ops
+    .slice(from)
+    .filter((o) => o.op === 'fillText' && o.font === STAT_FONT)
+    .map((o) => String(o.args[0]))
+    .join('');
+}
+
+/** The x of every path point drawn in the last layer pass. */
+const pathXs = (h: Harness): number[] =>
+  ['moveTo', 'lineTo'].flatMap((op) =>
+    h
+      .layer()
+      .calls(op)
+      .map((o) => (o.args as number[])[0] ?? NaN),
+  );
+
+describe('refresh follow, stat and fixed ranges, Canvas 2D', () => {
+  it('stat counts', () => {
+    const h = start(STAT, flat(100), [300, 160]);
+    expect(shown(h)).toBe('100');
+    h.frame.setTimeWindow(WF, 'follow');
+    h.frame.setData(flat(200));
+    h.flush();
+    h.advance(FOLLOW_MS / 2);
+    const mid = Number(shown(h));
+    // On the way: a whole number between the two (both ends are whole).
+    expect(mid).toBeGreaterThan(100);
+    expect(mid).toBeLessThan(200);
+    expect(Number.isInteger(mid)).toBe(true);
+    h.advance(FOLLOW_MS);
+    h.flush();
+    expect(shown(h)).toBe('200');
+    expect(h.queued()).toBe(0);
+  });
+
+  it('stat cuts without a follow', () => {
+    const h = start(STAT, flat(100), [300, 160]);
+    h.frame.setTimeWindow(WF);
+    h.frame.setData(flat(200));
+    h.flush();
+    expect(shown(h)).toBe('200');
+  });
+
+  it('stat counts in place', () => {
+    // A fixed range's refresh: the same window, as a follow.
+    const h = start(STAT, flat(100), [300, 160]);
+    h.frame.setTimeWindow(W0, 'follow');
+    h.frame.setData(flat(200));
+    h.flush();
+    h.advance(FOLLOW_MS / 2);
+    const mid = Number(shown(h));
+    expect(mid).toBeGreaterThan(100);
+    expect(mid).toBeLessThan(200);
+    expect(win(h)).toEqual(W0);
+    h.advance(FOLLOW_MS);
+    h.flush();
+    expect(shown(h)).toBe('200');
+  });
+
+  it('stat sparkline glides', () => {
+    const h = start(STAT, flat(100, 5), [300, 160]);
+    h.frame.setTimeWindow(WF, 'follow');
+    h.frame.setData(flat(100, 5));
+    h.flush();
+    h.advance(FOLLOW_MS / 2);
+    h.flush();
+    expect(between(win(h))).toBe(true);
+    h.advance(FOLLOW_MS);
+    h.flush();
+    expect(win(h)).toEqual(WF);
+  });
+
+  it('stat sparkline edges', () => {
+    // Samples every 15 min: none at the window's ends, one past each.
+    const ts = [-30, -15, 0, 15, 30, 45, 60, 75].map((m) => m * M);
+    const h = harness(Canvas2DEngine, { clockNow: true });
+    h.frame.setSpec(STAT);
+    h.frame.setData(seriesData(seriesFrame(K, ts, [1, 2, 3, 4, 5, 6, 7, 8])));
+    h.frame.setTimeWindow({ fromMs: 5 * M, toMs: 55 * M });
+    h.frame.resize(300, 160, 1);
+    h.layer().clearOps();
+    h.flush();
+    const xs = pathXs(h);
+    // The sparkline runs on to the samples past the tile's edges (clipped), as the line does.
+    expect(xs.some((x) => x > 300)).toBe(true);
+    expect(xs.some((x) => x < 0)).toBe(true);
+  });
+
+  it('stat waits under the pointer', () => {
+    const h = start(STAT, flat(100), [300, 160]);
+    pointer(h.canvas, 'pointerenter', 150, 80);
+    pointer(h.canvas, 'pointermove', 150, 80);
+    h.frame.setTimeWindow(WF, 'follow');
+    h.frame.setData(flat(200));
+    h.flush();
+    h.advance(FOLLOW_MS * 2);
+    h.flush();
+    // The pointer rests on the tile: the number and the sparkline stay as they are.
+    expect(shown(h)).toBe('100');
+    expect(win(h)).toEqual(W0);
+    pointer(h.canvas, 'pointerleave', -10, -10);
+    h.flush();
+    h.advance(FOLLOW_MS / 2);
+    const mid = Number(shown(h));
+    expect(mid).toBeGreaterThan(100);
+    expect(mid).toBeLessThan(200);
+    expect(between(win(h))).toBe(true);
+    h.advance(FOLLOW_MS);
+    h.flush();
+    expect(shown(h)).toBe('200');
+    expect(win(h)).toEqual(WF);
+  });
+
+  it('in place eases and crossfades', () => {
+    const h = start(LINE_NONE, flat(10), [800, 240]);
+    const before = h.a11y.at(-1)?.valueAxis?.max ?? NaN;
+    const faded = (): number =>
+      h
+        .layer()
+        .calls('stroke')
+        .filter((o) => o.globalAlpha > 0 && o.globalAlpha < 1).length;
+    // The same answer again: nothing fades.
+    h.frame.setTimeWindow(W0, 'follow');
+    h.frame.setData(flat(10));
+    h.flush();
+    h.advance(40);
+    h.layer().clearOps();
+    h.flush();
+    expect(faded()).toBe(0);
+    // A changed answer: the points drawn before fade out under the new ones as the axis eases.
+    h.frame.setTimeWindow(W0, 'follow');
+    h.frame.setData(flat(100));
+    h.flush();
+    h.advance(60);
+    h.layer().clearOps();
+    h.flush();
+    expect(faded()).toBeGreaterThan(0);
+    h.advance(FOLLOW_MS / 2 - 60);
+    h.flush();
+    const mid = h.a11y.at(-1)?.valueAxis;
+    expect(mid?.max).toBeGreaterThan(before);
+    expect(mid?.max).toBeLessThan(100);
+    expect(mid?.manual).toBe(false);
+    expect(win(h)).toEqual(W0);
+    h.advance(FOLLOW_MS);
+    h.flush();
+    expect(h.a11y.at(-1)?.valueAxis?.max).toBeGreaterThanOrEqual(100);
+    expect(h.queued()).toBe(0);
+  });
+
+  it('area edges', () => {
+    // Samples every 15 min: none at the window's ends, one past each.
+    const ts = [-30, -15, 0, 15, 30, 45, 60, 75].map((m) => m * M);
+    const h = harness(Canvas2DEngine, { clockNow: true });
+    h.frame.setSpec(AREA);
+    h.frame.setData(seriesData(seriesFrame(K, ts, [1, 2, 3, 4, 5, 6, 7, 8])));
+    h.frame.setTimeWindow({ fromMs: 5 * M, toMs: 55 * M });
+    h.frame.resize(800, 240, 1);
+    h.layer().clearOps();
+    h.flush();
+    const plot = h.a11y.at(-1)?.plot ?? { x: NaN, y: NaN, width: NaN, height: NaN };
+    const ops = h.layer().ops;
+    const fill = ops.findIndex((o) => o.op === 'fill' && o.fillStyle === 'gradient-or-pattern');
+    expect(fill, 'an area fill').toBeGreaterThanOrEqual(0);
+    let begin = fill;
+    while (begin > 0 && ops[begin]?.op !== 'beginPath') begin--;
+    const xs = ops
+      .slice(begin, fill)
+      .filter((o) => o.op === 'moveTo' || o.op === 'lineTo')
+      .map((o) => (o.args as number[])[0] ?? NaN);
+    // The area runs on to the samples past the plot's edges (clipped there), with the line.
+    expect(xs.some((x) => x > plot.x + plot.width)).toBe(true);
+    expect(xs.some((x) => x < plot.x)).toBe(true);
+  });
+});

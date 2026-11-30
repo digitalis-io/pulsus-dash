@@ -9,6 +9,7 @@ import { useCallback, useMemo, useState, type JSX, type RefCallback } from 'reac
 import { ToggleButton } from 'react-aria-components';
 import { CategoryChart } from '../../charts/CategoryChart';
 import { ChartFrame } from '../../charts/ChartFrame';
+import { StateTimelineChart } from '../../charts/StateTimelineChart';
 import { SeriesTable } from '../../charts/SeriesTable';
 import { useHoveredValues } from '../../charts/readout';
 import type { PickEvent } from '../../engine/api';
@@ -71,7 +72,7 @@ export interface ResultCardProps {
 /** The shimmer shows once a request has been running this long (issue #63). */
 export const SHIMMER_DELAY_MS = 300;
 
-const VIS: readonly VisKind[] = ['line', 'bars', 'heatmap', 'stat', 'barchart'];
+const VIS: readonly VisKind[] = ['line', 'bars', 'heatmap', 'stat', 'barchart', 'stateTimeline'];
 
 function visOptions(auto: AutoVis | null): SegmentedOption<VisParam>[] {
   const autoLabel =
@@ -201,6 +202,16 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
               onTable={setTable}
             />
           </div>
+        ) : p.plan?.spec?.kind === 'stateTimeline' && p.plan.data !== null && shown !== null ? (
+          <StateTimelineChart
+            spec={p.plan.spec}
+            data={p.plan.data}
+            completeness={shown.result.completeness}
+            query={q}
+            fetching={p.run.fetching}
+            {...(onInspect === undefined ? {} : { onInspect })}
+            {...(onEmptyClick === undefined ? {} : { onEmptyClick })}
+          />
         ) : p.plan === null ? null : p.plan.data !== null ? (
           <ChartFrame
             spec={p.plan.spec}

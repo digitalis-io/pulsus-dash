@@ -293,7 +293,9 @@ Heatmap cells use `ramp[min(8, floor(9 · count / max))]`; zero counts are not f
   or not). Each series' area is a vertical gradient of its colour from `opacity.chart-area` ÷ shown
   (0.18, 0.09, 0.06, 0.045) at the plot's top to clear at its bottom, so stacked tints never exceed
   0.18. It lies under the line's joins only: it starts at the first drawn point, ends at the last,
-  closes straight down at each and breaks where the line breaks. **Edges.** A join's span is split
+  closes straight down at each and breaks where the line breaks. Like the line, it runs on to the
+  first sample past each edge of the plot (`edgeSegments.ts` `edgeJoins`, clipped to the plot), so
+  it never ends short of the line while a refresh glides the window. **Edges.** A join's span is split
   where the line crosses the plot's top and bottom (`canvas2d/area.ts` `areaPieces`): above the plot
   the area fills from the top, inside it from the line, below it not at all. The ends are classed in
   value space against the axis, the crossings are cut parameters on the original line, and only
@@ -321,8 +323,9 @@ Heatmap cells use `ramp[min(8, floor(9 · count / max))]`; zero counts are not f
 height: h − 72 }`, the window across it; the finite values' max is at `y + 1.5` and their min at
   `y + 0.75 × height` (the middle of that band when they are equal), in the series colour, 1.5 px
   with round joins. It is a trend glyph: it joins the finite points inside the window across
-  absent and non-finite ones (a sparse series on the step grid is mostly absent points), and a
-  single finite point is a dot of radius 1.5 px. Under the line an area from the first to the last
+  absent and non-finite ones (a sparse series on the step grid is mostly absent points), runs on to
+  the nearest finite point past each end (clipped to the rect), and a single finite point in the
+  window is a dot of radius 1.5 px. The value is drawn with tabular figures (`fillTabular`). Under the line an area from the first to the last
   finite point, closed straight down to the rect's bottom, fades from `opacity.area` to clear. A
   scalar, a series with no finite value in the window, a shorter frame or a spec with
   `graphMode: 'none'` draws the value alone, in the same place. The board sets `graphMode: 'none'`
@@ -881,6 +884,12 @@ the panel, level with the marked bar (full name, value, `■ Failing` for a stat
 the element to return focus to, labels the canvas `<title>: <n> bars` (then the thresholds), and
 shows no `Showing X of N series` notice: `CategoryChart`'s meter states the coverage. Under
 `engine=wasm` the bar chart stays on Canvas 2D until the engine implements ADR-0028 and ADR-0029.
+
+## State timeline (#170)
+
+The `stateTimeline` kind (T21, ADR-0041): value mappings, Unknown coverage, runs and reduction
+marks, the keyboard, the `segment` item and the `stateRun` Inspector target, drawn by Canvas 2D
+until the engine port. See [State timeline](state-timeline.md).
 
 ## Table view and coverage meter
 

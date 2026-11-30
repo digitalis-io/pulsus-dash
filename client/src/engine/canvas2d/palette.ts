@@ -51,6 +51,8 @@ export interface ThemeColours {
   patternInk: string;
   /** The aggregate "other (n)" fill (T21-003, T22-004). */
   categoryOther: string;
+  /** The state timeline's neutral reduction mark (T21-003). */
+  reduced: string;
 }
 
 export function themeColours(t: ThemeName): ThemeColours {
@@ -93,6 +95,7 @@ export function themeColours(t: ThemeName): ThemeColours {
     },
     patternInk: c['pattern-ink'],
     categoryOther: c['category-other'],
+    reduced: c.reduced,
   };
 }
 
