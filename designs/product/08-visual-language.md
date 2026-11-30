@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.9-rc · 2026-11-28 |
+| **Version** | 1.10-rc · 2026-11-30 |
 | **Requirement area** | `VL` |
 | **Source draft** | plans/08-visual-language.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [03](03-interaction-model.md), [05](05-visualisation-catalogue.md), [09](09-performance-contract.md), [T02](../technical/T02-vis-engine.md), [T08](../technical/T08-dom-component-kit.md) |
@@ -313,13 +313,18 @@ shimmer appearing 300 ms after the request and disappearing when refined.
 #### VL-016 — Reduced motion
 **MUST** · M-UI1 · NOC, SRE, Platform, Engineer, Business, Support, IC
 
-With `prefers-reduced-motion` set, transitions MUST be instant cuts and traffic particles MUST be
-replaced by static dashes whose thickness encodes traffic.
+With reduced motion, transitions MUST be instant cuts and traffic particles MUST be replaced by
+static dashes whose thickness encodes traffic. Reduced motion is the user's Motion preference
+(user menu, next to the theme): **Follow system** (the default) takes `prefers-reduced-motion`,
+**Full** gives motion even when the system reports `reduce` (some remote desktops, kiosks and video
+walls do), and **Reduced** reduces it whatever the system says. The preference is kept per user in
+the browser and applies at once, without a reload.
 
 *Acceptance:* With `prefers-reduced-motion: reduce`, a dive shows the final pose on the next frame;
 Atlas edges show static dashes whose thickness increases with request rate; popovers and dialogs
 appear and disappear on the next frame without animating; no element animates except the alert
-ring, which is shown as a static double ring.
+ring, which is shown as a static double ring. With the system emulated as `reduce`, Motion Full
+makes a board's refresh glide and Motion Reduced makes it cut.
 
 ## 7. Layout and chrome
 
@@ -609,3 +614,4 @@ alike; the light theme renders the 3D world with its own `ground`, `fog` and `en
 | 1.7-rc | 2026-11-27 | #282 Part 2a, resolution 12: §3.1 adds `failing-glow`; VL-004 four hue-free elevation tokens (1, card, 2, 3) and `elevation.state` for a failing board panel only; VL-017 212 px sidebar, 12/20/20 px content padding, 12 px panel gaps, 22 px bold title, "boards stay dense", acceptance to match; VL-019 radii 3/4/6/8/10 px, no capsules, 12 px panel gaps; §5 sizes add 22; §7 table |
 | 1.8-rc | 2026-11-27 | #282 Part 2b ([ADR-0036](../adr/0036-line-spec-area.md)): §3.1 `chart-grid` and `chart-axis`; VL-004 note: a line chart's area fill is shading in the series hue, not glow; §7 threshold dash 4/5 |
 | 1.9-rc | 2026-11-28 | #284, resolution 13: §3.1 adds the state text tokens; VL-009 state text at 4.5:1 on `surface-1` and `surface-2` through `<state>-text` |
+| 1.10-rc | 2026-11-30 | VL-016: the Motion preference (Follow system, Full, Reduced) decides reduced motion over `prefers-reduced-motion`; acceptance adds the refresh glide under Full and Reduced |

@@ -68,10 +68,8 @@
   inset: 0;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .filtered {
-    animation: filtered-in var(--motion-fast) var(--motion-easing-out);
-  }
+:global(:where(:root[data-motion='full'])) .filtered {
+  animation: filtered-in var(--motion-fast) var(--motion-easing-out);
 }
 
 @keyframes filtered-in {
@@ -349,11 +347,9 @@
   transform: rotate(90deg);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .disclosure > span,
-  .twisty > span {
-    transition: transform var(--motion-fast) var(--motion-easing-out);
-  }
+:global(:where(:root[data-motion='full'])) .disclosure > span,
+:global(:where(:root[data-motion='full'])) .twisty > span {
+  transition: transform var(--motion-fast) var(--motion-easing-out);
 }
 
 /* An open row: its line on a 24 px line of its own, the tree under it, 4 px below the tree. Without
@@ -470,10 +466,8 @@
 }
 
 /* New node rows fade in (opacity only; none under reduced motion, VL-016). */
-@media (prefers-reduced-motion: no-preference) {
-  .node[data-fresh] {
-    animation: tree-in var(--motion-fast) var(--motion-easing-out);
-  }
+:global(:where(:root[data-motion='full'])) .node[data-fresh] {
+  animation: tree-in var(--motion-fast) var(--motion-easing-out);
 }
 
 @keyframes tree-in {
