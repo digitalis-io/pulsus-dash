@@ -706,3 +706,113 @@ test.describe('Text widget', () => {
     }
   });
 });
+
+/** POSTs a board of one Clock panel (expects 201) and returns its uid. */
+async function createClockBoard(
+  request: APIRequestContext,
+  title: string,
+  options: Record<string, unknown>,
+): Promise<string> {
+  const r = await request.post('/api/dash/v1/boards', {
+    data: {
+      spec: {
+        title,
+        timeZone: 'Europe/London',
+        panels: [
+          {
+            id: 'p-1',
+            title: 'Clocks',
+            grid: { x: 0, y: 0, w: 6, h: 8 },
+            vis: { kind: 'clock', options },
+          },
+        ],
+        sections: [],
+      },
+    },
+  });
+  expect(r.status()).toBe(201);
+  return ((await r.json()) as { uid: string }).uid;
+}
+
+const CLOCK_NOW = new Date('2026-11-26T12:34:56Z');
+const CLOCK_OPTIONS = {
+  zones: [
+    { tz: 'Asia/Tokyo', label: '' },
+    { tz: 'America/New_York', label: '' },
+  ],
+  countdown: { to: '2026-11-26T12:35:56Z', label: 'Deploy', after: 'countUp' },
+};
+
+test.describe('Clock widget', () => {
+  test.skip(PREVIEW, NEEDS_BFF);
+  test.use({ baseURL: HTTP_BFF });
+
+  for (const reduced of [false, true]) {
+    test(`e2e:widget-clock${reduced ? ' (reduced motion)' : ''}`, async ({
+      page,
+      request,
+    }, info) => {
+      test.setTimeout(120_000);
+      if (reduced) await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.clock.install({ time: CLOCK_NOW });
+      const uid = await createClockBoard(
+        request,
+        unique('clock', info.project.name),
+        CLOCK_OPTIONS,
+      );
+      try {
+        await page.goto(`/t/demo/board/${uid}?${BOARD_TIME}`);
+        const body = page.locator('[data-panel="p-1"] [data-clock-body]');
+        await expect(body).toHaveRole('region');
+        await expect(body).toHaveAccessibleName('Clocks');
+        const countdown = body.locator('[data-clock-countdown]');
+        const live = body.locator('[data-clock-announce]');
+        await expect(countdown).toContainText('in 1 min');
+        // The first render is silent (T24-012).
+        await expect(live).toHaveText('');
+        await page.clock.runFor(1_000);
+        await expect(countdown).toContainText('in 59 s');
+        await expect(live).toHaveText('');
+        await page.clock.runFor(59_000);
+        await expect(countdown).toContainText('since 21:35 (0 s)');
+        await expect(live).toHaveText('Deploy: since 21:35 (0 s)');
+        // T24-015: the only motion is a 150 ms crossfade, cut under reduced motion.
+        const animation = await body
+          .locator('[data-clock-time]')
+          .first()
+          .evaluate((e) => getComputedStyle(e).animationName);
+        expect(animation === 'none').toBe(reduced);
+      } finally {
+        await deleteBoard(request, uid);
+      }
+    });
+  }
+
+  test('e2e:widget-a11y (Clock)', async ({ page, request }, info) => {
+    test.setTimeout(120_000);
+    await page.clock.install({ time: CLOCK_NOW });
+    const uid = await createClockBoard(
+      request,
+      unique('clock-a11y', info.project.name),
+      CLOCK_OPTIONS,
+    );
+    try {
+      await page.goto(`/t/demo/board/${uid}?${BOARD_TIME}`);
+      const body = page.locator('[data-panel="p-1"] [data-clock-body]');
+      await expect(
+        body.getByRole('group', { name: 'Tokyo, 21:34, Thu 26 Nov, night, UTC+09:00' }),
+      ).toBeVisible();
+      await expect(
+        body.getByRole('group', { name: 'New York, 07:34, Thu 26 Nov, day, UTC−05:00' }),
+      ).toBeVisible();
+      // The clock text is not live (T24-017): only the announcement region is.
+      await expect(body.locator('[aria-live]')).toHaveCount(1);
+      await page.evaluate(() =>
+        Promise.all(document.getAnimations().map((x) => x.finished.catch(() => undefined))),
+      );
+      if (info.project.name !== 'firefox') expect(await axeSerious(page)).toEqual([]);
+    } finally {
+      await deleteBoard(request, uid);
+    }
+  });
+});
