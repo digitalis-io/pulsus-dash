@@ -67,6 +67,14 @@ export interface CategoryRow extends Mark {
 }
 
 /**
+ * A stat tile (T22 §5.1, ADR-0051): a reduced series with its sparkline (the merged series over the
+ * window; null for an instant or scalar answer, or with `graphMode: 'none'`).
+ */
+export interface StatTile extends Mark {
+  readonly spark: { readonly timestamps: Float64Array; readonly values: Float64Array } | null;
+}
+
+/**
  * What a categorical frame drew of its rows (T22-006, VIZ-027): the pre-cap total and the drawn
  * count, what the cap kept, values outside a fixed range, the T22-003 merge counts, and the run's
  * and the baseline run's completeness as received. `unknown` and `staleAtMs` are the list widgets'
@@ -145,7 +153,13 @@ export type FrameData =
       readonly coverage: Coverage;
     }
   /** A geomap's validated rows over its basemap (ADR-0027, T24 §5.15). */
-  | { readonly kind: 'geo'; readonly geo: GeoFrame };
+  | { readonly kind: 'geo'; readonly geo: GeoFrame }
+  /** A stat's drawn tiles, in draw order, and the panel's coverage (ADR-0051, T22 §5.1). */
+  | {
+      readonly kind: 'stats';
+      readonly tiles: readonly StatTile[];
+      readonly coverage: Coverage;
+    };
 
 /** A basemap with nothing on it: an empty geomap frame's (ADR-0027). */
 export const EMPTY_BASEMAP: Basemap = Object.freeze({
@@ -156,6 +170,9 @@ export const EMPTY_BASEMAP: Basemap = Object.freeze({
 
 /** The most rows a `categories` frame holds (T22-006, T22 §5.1). */
 export const MAX_CATEGORIES = 200;
+
+/** The most tiles a `stats` frame holds (T22-006, T22 §5.1). */
+export const MAX_STAT_TILES = 64;
 
 /** A coverage with nothing in it: no rows, a complete run and no baseline. */
 export const EMPTY_COVERAGE: Coverage = Object.freeze({

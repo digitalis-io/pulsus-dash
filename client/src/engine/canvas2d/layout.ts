@@ -11,6 +11,13 @@ export const AXIS_FONT = `${String(font.size.xs)}px ${font.family.mono}`;
 export const BAR_FONT = `${String(font.size.sm)}px ${font.family.ui}`;
 export const STAT_FONT = `${String(font.weight.semibold)} ${String(font.size.display)}px ${font.family.ui}`;
 
+/**
+ * The stat head: inset, value line, subline, gap = 8 + 40 + 20 + 4 = 72; 72 + chart-sparkline =
+ * SPARK_MIN_H (104, ADR-0022). Here so the e2e specs read it without the CSS modules.
+ */
+export const STAT_HEAD =
+  space['2'] + Math.ceil(font.size.display * font.lineHeight.tight) + space['5'] + space['1'];
+
 /** The height of one axis label line. */
 export const LABEL_HEIGHT = Math.ceil(font.size.xs * font.lineHeight.tight);
 

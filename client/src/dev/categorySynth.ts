@@ -6,6 +6,7 @@
 import type { Completeness } from '../data/decode';
 import type { CategoryRow, Labels, SeriesFrame } from '../data/frames';
 import type { ExploreResult } from '../vis/autovis';
+import type { Thresholds } from '../vis/thresholds';
 
 /** The key of row `n`: 16 hex digits. */
 export function fkey(n: number): string {
@@ -116,3 +117,23 @@ export function many(): CategoryRow[] {
 export function row(key: string, name: string, value: number, labels: Labels = {}): CategoryRow {
   return { key, labels, name, value, state: null, baseline: null, anomaly: null, members: null };
 }
+
+/** `stat3`'s thresholds (T22 §10.2): above, watch 5 and failing 8. */
+export const STAT3_THRESHOLDS: Thresholds = {
+  direction: 'above',
+  steps: [
+    { value: 5, state: 'watch', label: '' },
+    { value: 8, state: 'failing', label: '' },
+  ],
+};
+
+/** `stat3` (T22 §10.2): instant `{series=s1…s3}` = 9, 5, 1, keyed 1…3. */
+export const stat3 = (q: Completeness = COMPLETE): ExploreResult =>
+  instant(
+    [
+      { labels: { series: 's1' }, value: 9 },
+      { labels: { series: 's2' }, value: 5 },
+      { labels: { series: 's3' }, value: 1 },
+    ],
+    q,
+  );

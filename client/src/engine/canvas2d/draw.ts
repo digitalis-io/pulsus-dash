@@ -46,7 +46,7 @@ import { fillBar } from './barFill';
 import { bucketScale, type BucketScale } from './bucketScale';
 import { bucketEnd, columnCount, lineColumns, mergeBuckets, type Column } from './columns';
 import type { Ctx2D } from './ctx';
-import { AXIS_FONT, LABEL_HEIGHT, layoutPlot, STAT_FONT } from './layout';
+import { AXIS_FONT, LABEL_HEIGHT, layoutPlot, STAT_FONT, STAT_HEAD } from './layout';
 import { rampIndex, seriesColourIndex, withAlpha, type ThemeColours } from './palette';
 import {
   barStats,
@@ -79,9 +79,8 @@ export const MAX_SERIES = 500;
 /** The smallest stat frame that draws a sparkline under its value (ADR-0022): 104 CSS px. */
 export const SPARK_MIN_H = size['chart-sparkline'] + 2 * font.size.display + space['2'];
 
-/** The stat head: inset, value line, subline, gap = 8 + 40 + 20 + 4 = 72; 72 + chart-sparkline = SPARK_MIN_H (104, ADR-0022). */
-export const STAT_HEAD =
-  space['2'] + Math.ceil(font.size.display * font.lineHeight.tight) + space['5'] + space['1'];
+/** The stat head (ADR-0022), defined in `layout.ts`. */
+export { STAT_HEAD };
 
 export interface LayerInput {
   readonly ctx: Ctx2D;
