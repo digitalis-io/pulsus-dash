@@ -127,10 +127,26 @@ export interface BarStyle {
 }
 
 /**
+ * How a line joins its drawn columns (T27-002): straight, monotone cubic (Fritsch–Carlson, never
+ * past a local extreme), or held as steps (`stepAfter` holds each value to the next sample,
+ * `stepBefore` holds the next value from the previous sample).
+ */
+export type Interpolation = 'linear' | 'smooth' | 'stepBefore' | 'stepAfter';
+
+/**
+ * What a line draws at a missing value, a NaN (T27-002): a gap (ADR-0036 decision 3), a bridge over
+ * a NaN run whose bracketing samples are less than `belowMs` apart (null: always), or 0 (the
+ * tooltip reads "no value").
+ */
+export type NullsStyle =
+  { readonly mode: 'gap' | 'zero' } | { readonly mode: 'connect'; readonly belowMs: number | null };
+
+/**
  * The resolved style of a line's series (T27 §5, ADR-0043): the fill and the stack of T27 I-1
- * (#405); the draw style, width, dash, points, negative-Y and bar of T27 I-2 (#406). The draw
- * members are optional on the seam: absent is today's picture (a solid `chart-line` stroke, no
- * points, no transform). Interpolation, nulls and the axis join with #407 and #408.
+ * (#405); the draw style, width, dash, points, negative-Y and bar of T27 I-2 (#406); the
+ * interpolation, nulls and break-above of T27 I-3 (#407). The draw members are optional on the
+ * seam: absent is today's picture (a solid `chart-line` stroke, linear joins, gaps at NaN, no
+ * points, no transform). The axis joins with #408.
  */
 export interface LineStyle {
   readonly fill: FillStyle;
@@ -149,6 +165,12 @@ export interface LineStyle {
   readonly negateY?: boolean;
   /** Absent = 0.8 of the step, centred. */
   readonly bar?: BarStyle;
+  /** Absent = `linear`. */
+  readonly interpolation?: Interpolation;
+  /** Absent = `gap`. */
+  readonly nulls?: NullsStyle;
+  /** Break a join between finite samples further apart than this, ms; absent or null = never. */
+  readonly gapAboveMs?: number | null;
 }
 
 /**
@@ -487,7 +509,10 @@ export interface HoverRow {
   readonly name: string;
   /** 0..7 → series-1..8; null for heatmap rows. */
   readonly colourIndex: number | null;
-  /** The series' own value (a stacked series' raw value, T27-004). */
+  /**
+   * The series' own value (a stacked series' raw value, T27-004); NaN where the line draws a
+   * missing value as 0 (`nulls` `zero`, T27-002): the tooltip reads "no value".
+   */
   readonly value: number;
   /** Where the value is drawn when that differs: a stacked series' top (T27-004); absent = value. */
   readonly drawn?: number;

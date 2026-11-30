@@ -32,6 +32,7 @@ import type {
   FrameEvents,
   FrameInit,
   FrameSelection,
+  HoverEvent,
   PlotRect,
   ThemeName,
   ValueRange,
@@ -547,7 +548,7 @@ export class WasmFrame implements EngineFrame {
         // Only the latest Overlay's hover counts (plan #68 C2b §4.2).
         if (this.held.has('overlay') || this.overlayUnpublished) return;
         if (extendSeq(this.lastSeq, ev.oseq) !== this.lastOseq) return;
-        this.emit('hover', ev.ev);
+        this.emit('hover', withNoValue(ev.ev));
         return;
       case 'select':
         this.emit('select', { source: 'pointer', item: ev.item });
@@ -602,4 +603,17 @@ export class WasmFrame implements EngineFrame {
     this.listeners.clear();
     this.stageCbs.clear();
   }
+}
+
+/**
+ * `h` with each row value the worker sent as null read as NaN (#407, T27-002): JSON has no NaN, so
+ * a missing value a line draws as 0 (`nulls` `zero`) arrives as null; the tooltip reads "no value".
+ */
+function withNoValue(h: HoverEvent | null): HoverEvent | null {
+  if (h === null || h.tMs === null) return h;
+  if (!h.rows.some((r) => (r.value as number | null) === null)) return h;
+  return {
+    ...h,
+    rows: h.rows.map((r) => ((r.value as number | null) === null ? { ...r, value: NaN } : r)),
+  };
 }

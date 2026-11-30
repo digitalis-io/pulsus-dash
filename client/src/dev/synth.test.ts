@@ -40,6 +40,9 @@ describe('unit:synth', () => {
       'line-points',
       'line-bars',
       'line-negative',
+      'line-step',
+      'line-smooth',
+      'line-missing',
     ]);
     expect(b).toEqual(a);
     for (const [i, e] of a.entries()) {

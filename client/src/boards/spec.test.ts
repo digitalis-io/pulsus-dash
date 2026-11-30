@@ -594,7 +594,7 @@ describe('unit:board-spec (TS)', () => {
 
   it('every option key has text', () => {
     const catalogue = new Set<string>(Object.values(messages));
-    expect(OPTION_ORDER).toHaveLength(73);
+    expect(OPTION_ORDER).toHaveLength(77);
     // The widget keys (T24 §5.1): content has a byte bound, seconds and date no rule; the geomap's
     // cluster and wheelZoom (T24 §5.15) none either.
     const keyOf: Partial<Record<string, string | null>> = {
@@ -1585,6 +1585,64 @@ describe('unit:board-spec-draw-style (TS)', () => {
       '/panels/0/vis/options/drawStyle',
       '/panels/1/vis/options/lineStyle',
       '/sections/0/panels/3/vis/options/barAlignment',
+    ]) {
+      expect(saveFieldMessage(spec, { pointer, messageKey: 'board.json.unknownKey' })).toBe(
+        'This server does not support these style options yet',
+      );
+    }
+  });
+});
+
+// unit:board-spec-style (#407; T27 §6, T27 §10 S6, T11-016): board spec v23, the interpolation
+// version.
+describe('unit:board-spec-interpolation (TS)', () => {
+  it("the v23 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v23-interpolation.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (board_test.go v24CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      '4c2b2fa535d30f6e70f3a59698abe590b77c87135ff7d0f039bbf5c27c70611a',
+    );
+    expect(Object.keys(x.panels[0]?.vis.options ?? {})[0]).toBe('lineInterpolation');
+  });
+
+  it('interpolation rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('interp-'));
+    expect(rows).toHaveLength(10);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+  });
+
+  it('a kind change keeps the keys only on a line, and a connect span only with connect', () => {
+    const o: VisOptions = {
+      lineInterpolation: 'smooth',
+      nulls: 'connect',
+      connectBelowMs: 60_000,
+      gapAboveMs: 300_000,
+    };
+    expect(keepOptions('line', o)).toEqual(o);
+    expect(keepOptions('bars', o)).toBeUndefined();
+    expect(keepOptions('line', { nulls: 'zero', connectBelowMs: 60_000 })).toEqual({
+      nulls: 'zero',
+    });
+    expect(keepOptions('line', { ...o, gapAboveMs: 0.5 })).not.toHaveProperty('gapAboveMs');
+  });
+
+  it('the save text: an old server refuses the interpolation options', () => {
+    const spec = fixture('v23-interpolation.json') as BoardSpec;
+    for (const pointer of [
+      '/panels/0/vis/options/lineInterpolation',
+      '/panels/1/vis/options/connectBelowMs',
+      '/panels/3/vis/options/nulls',
+      '/panels/0/vis/options/gapAboveMs',
     ]) {
       expect(saveFieldMessage(spec, { pointer, messageKey: 'board.json.unknownKey' })).toBe(
         'This server does not support these style options yet',
