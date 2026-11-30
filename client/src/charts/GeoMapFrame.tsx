@@ -60,6 +60,7 @@ import { GeoMarkList } from './geo/GeoMarkList';
 import { drawStatusText, invalidText } from './geo/geoText';
 import styles from './GeoMapFrame.module.css';
 import { PanelTable } from './PanelTable';
+import { reducedMotion } from '../theme/motion';
 
 export type { GeoMapFrameProps } from '../vis/geo/plan';
 
@@ -81,13 +82,9 @@ function sameView(a: GeoView | null, b: GeoView | null): boolean {
   return a.lat === b.lat && a.lon === b.lon && a.zoom === b.zoom;
 }
 
-/** Reduced motion, read once per mount (VL-016): `cut` every ease and fade. */
+/** Reduced motion, read once per mount (VL-016 as amended): `cut` every ease and fade. */
 function motionOf(): 'ease' | 'cut' {
-  try {
-    return globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'cut' : 'ease';
-  } catch {
-    return 'ease';
-  }
+  return reducedMotion() ? 'cut' : 'ease';
 }
 
 /** True for a key typed into a text field, where Shift+T is a capital T. */

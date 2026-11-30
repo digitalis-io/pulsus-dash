@@ -50,10 +50,8 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .loading {
-    animation: none;
-  }
+:global(:where(:root[data-motion='reduced'])) .loading {
+  animation: none;
 }
 
 .picker {

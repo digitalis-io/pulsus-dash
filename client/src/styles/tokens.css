@@ -310,8 +310,25 @@
   --tracking-xl: -0.017em;
 }
 
+:root[data-motion='reduced'] {
+  --motion-fast: 0ms;
+  --motion-float-open: 0ms;
+  --motion-hover: 0ms;
+  --motion-pop-close: 0ms;
+  --motion-pop-open: 0ms;
+  --motion-quick: 0ms;
+  --motion-range-follow: 0ms;
+  --motion-range-morph: 0ms;
+  --motion-range-reveal: 0ms;
+  --motion-sidebar: 0ms;
+  --motion-slide: 0ms;
+  --motion-standard: 0ms;
+  --motion-zoom-close: 0ms;
+  --motion-zoom-open: 0ms;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  :root {
+  :root:not([data-motion='full']) {
     --motion-fast: 0ms;
     --motion-float-open: 0ms;
     --motion-hover: 0ms;

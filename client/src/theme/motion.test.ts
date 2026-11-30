@@ -1,4 +1,4 @@
-// `unit:motion-pref` (VL-016 as amended, T08-011): the Motion preference and its resolver.
+// `unit:motion-pref` (VL-016 as amended, T08-029): the Motion preference and its resolver.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   MOTION_KEY,

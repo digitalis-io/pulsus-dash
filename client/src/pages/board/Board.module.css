@@ -394,11 +394,9 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .shimmer {
-    animation: none;
-    background: var(--accent);
-  }
+:global(:where(:root[data-motion='reduced'])) .shimmer {
+  animation: none;
+  background: var(--accent);
 }
 
 /* The header's completeness badge (plan #64 A.2): Explore's badge as a button. */

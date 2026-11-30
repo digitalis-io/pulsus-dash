@@ -49,14 +49,12 @@
   }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .tooltip[data-entering] {
-    animation: fade var(--motion-quick) var(--motion-easing-out);
-  }
+:global(:where(:root[data-motion='full'])) .tooltip[data-entering] {
+  animation: fade var(--motion-quick) var(--motion-easing-out);
+}
 
-  .tooltip[data-exiting] {
-    animation: fade var(--motion-quick) var(--motion-easing-in) reverse forwards;
-  }
+:global(:where(:root[data-motion='full'])) .tooltip[data-exiting] {
+  animation: fade var(--motion-quick) var(--motion-easing-in) reverse forwards;
 }
 
 @keyframes fade {

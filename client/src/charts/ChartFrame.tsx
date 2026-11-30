@@ -97,6 +97,7 @@ import { namedHover, seriesNames } from '../vis/legendFormat';
 import { useAreaAllowed } from './useAreaAllowed';
 import { useStateMembers } from './useStateMembers';
 import { useReadout } from './readout';
+import { reducedMotion } from '../theme/motion';
 
 /** The geomap tooltip's offset from the pointer, CSS px. */
 const GEO_TIP_GAP = 12;
@@ -223,14 +224,6 @@ function staleBoxes(s: FrameSummary | null, spans: readonly TimeWindow[]): PlotR
     if (x1 > x0) out.push({ x: x0, y: s.plot.y, width: x1 - x0, height: s.plot.height });
   }
   return out;
-}
-
-/** `prefers-reduced-motion: reduce` (VL-016): a data transition becomes an instant cut. */
-function reducedMotion(): boolean {
-  return (
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  );
 }
 
 /**
