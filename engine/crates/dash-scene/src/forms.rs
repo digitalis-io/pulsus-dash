@@ -29,6 +29,8 @@ pub struct Info3d {
     pub spacing: f64,
     /// The back wall's lane.
     pub back_lane: f32,
+    /// The theme (the waterfall's colours).
+    pub theme: Theme,
 }
 
 /// Sets the list's view for `camera` at morph progress `p` (plan §3.1–§3.3): its `view_proj`, the
@@ -53,6 +55,10 @@ pub fn apply_view(list: &mut DrawList, camera: &Camera, p: f64, css: Size64, inf
         back_lane: info.back_lane,
         cue: cue.map(|c| c as f32),
         waterfall: camera.waterfall() as f32,
+        floor: camera.floor() as f32,
+        wf_lane: dash_marks::desc::waterfall_lane(info.theme),
+        wf_compare: colour(info.theme, ColourRole::WaterfallCompare),
+        wf_front: colour(info.theme, ColourRole::Text),
     };
 }
 
@@ -153,6 +159,8 @@ pub struct Lines3d<'a> {
     pub front_lane: u32,
     /// The front's move (`LineDepth::front_move`).
     pub front_move: (u32, u32, f32),
+    /// The comparison lane (`LineDepth::compare_lane`).
+    pub compare_lane: u32,
 }
 
 /// A Line item maker (`build`'s `line_of`).
@@ -223,6 +231,7 @@ pub fn push_lines_3d(list: &mut DrawList, l: &Lines3d, line_of: &impl LineOf) {
                 angular: false,
                 front_lane: u32::MAX,
                 front_move: (0, 0, 1.0),
+                compare_lane: u32::MAX,
             };
             list.items.extend(line_of(
                 l.left,
@@ -241,8 +250,10 @@ pub fn push_lines_3d(list: &mut DrawList, l: &Lines3d, line_of: &impl LineOf) {
                 ribbon: false,
                 alpha: k,
                 angular: false,
-                front_lane: u32::MAX,
+                // The waterfall (owner decision 2026-11-30): the series is the selected lane.
+                front_lane: 0,
                 front_move: (0, 0, 1.0),
+                compare_lane: 1,
             };
             list.items.extend(line_of(
                 l.left,
@@ -272,8 +283,10 @@ pub fn push_lines_3d(list: &mut DrawList, l: &Lines3d, line_of: &impl LineOf) {
                     ribbon: false,
                     alpha: k,
                     angular: true,
-                    front_lane: u32::MAX,
+                    // −1d is the waterfall's comparison lane (warm), −7d a back lane (cool).
+                    front_lane: 0,
                     front_move: (0, 0, 1.0),
+                    compare_lane: 1,
                 },
             ));
         }
@@ -287,6 +300,7 @@ pub fn push_lines_3d(list: &mut DrawList, l: &Lines3d, line_of: &impl LineOf) {
         angular: false,
         front_lane: l.front_lane,
         front_move: l.front_move,
+        compare_lane: l.compare_lane,
     };
     list.items.extend(line_of(
         l.left,
@@ -406,6 +420,53 @@ pub fn planes_3d(o: &Overlays3d) -> Vec<PlaneQuad> {
             u: [0.0, p.height as f32, 0.0],
             v: [0.0, 0.0, back],
             colour: muted,
+            fade: true,
+        });
+    }
+    out
+}
+
+/// The 3D lanes' floor (owner decision 2026-11-30): each lane's baseline, a thin strip along x on
+/// the plot's floor (the value axis's minimum) in the waterfall's lane hue (the front lane's in
+/// the text colour) at 0.35 opacity, and the floor grid's depth lines at the time ticks in
+/// `chart-grid`; all fading in with the planes.
+pub fn lane_floor(
+    plot: &PlotRect,
+    lanes: &[u16],
+    front: Option<u16>,
+    tick_x: &[f64],
+    back_lane: f32,
+    theme: Theme,
+) -> Vec<PlaneQuad> {
+    let floor = (plot.y + plot.height) as f32;
+    let lane_c = with_alpha(dash_marks::desc::waterfall_lane(theme), 0.35);
+    let front_c = with_alpha(colour(theme, ColourRole::Text), 0.35);
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    // At most about 40 baselines: every lane up to 40, then every k-th (and the front one), so a
+    // fleet's floor never fills in.
+    let stride = lanes.len().div_ceil(40).max(1) as u16;
+    for &l in lanes {
+        if (l % stride != 0 && Some(l) != front) || !seen.insert(l) {
+            continue;
+        }
+        // A thin strip in the floor's plane: edge-on (unseen) at a front pose, so the front pose
+        // stays the 2D picture (T27-011).
+        out.push(PlaneQuad {
+            origin: [plot.x as f32, floor, f32::from(l) - 0.03],
+            u: [plot.width as f32, 0.0, 0.0],
+            v: [0.0, 0.0, 0.06],
+            colour: if Some(l) == front { front_c } else { lane_c },
+            fade: true,
+        });
+    }
+    let grid = colour(theme, ColourRole::ChartGrid);
+    for &x in tick_x {
+        out.push(PlaneQuad {
+            origin: [x as f32 - 0.5, floor, 0.0],
+            u: [1.0, 0.0, 0.0],
+            v: [0.0, 0.0, back_lane],
+            colour: grid,
             fade: true,
         });
     }

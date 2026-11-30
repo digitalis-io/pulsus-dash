@@ -567,8 +567,8 @@ fn stage_json(plot: dash_axes::PlotRect, domain: (f64, f64), label_w: f64) -> Va
         "domain": {"min": domain.0, "max": domain.1},
         "labelW": label_w,
         "pickCount": 1440,
-        // #69 Part 1: the 3D form's box depth (the gallery's 50 series: 1.6 plot heights).
-        "boxDepth": 1.6,
+        // #69 Part 1: the 3D form's box depth (the gallery's 50 series; dash-scene `box_depth`).
+        "boxDepth": dash_scene::depth::box_depth(50),
     }))
 }
 

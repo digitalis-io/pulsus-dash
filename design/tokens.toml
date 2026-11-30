@@ -17,6 +17,10 @@ chart-grid = "#FFFFFF0F"
 chart-axis = "#FFFFFF24"
 # A time region's band (T27-007, #69 Part 1): the accent, faint, behind the marks.
 region = "#4D9BFF1A"
+# The 3D line waterfall (owner decision 2026-11-30, T27 §4.3): its back lanes in one cool hue and
+# the comparison lane in the warm accent; the selected lane is `text`.
+waterfall-lane = "#7DBBFF"
+waterfall-compare = "#FF9E4A"
 text = "#E9EBEF"
 text-muted = "#9AA1AC"
 text-on-accent = "#F5F8FF"
@@ -143,6 +147,9 @@ chart-grid = "#1C22330F"
 chart-axis = "#1C223329"
 # A time region's band (T27-007, #69 Part 1).
 region = "#185FCC14"
+# The 3D line waterfall (owner decision 2026-11-30, T27 §4.3).
+waterfall-lane = "#1F6FD6"
+waterfall-compare = "#C8620C"
 text = "#1B1E25"
 text-muted = "#565E6B"
 text-on-accent = "#FFFFFF"
@@ -349,6 +356,10 @@ threshold-area = 0.12
 # The 3D overlay planes and slabs (T27 §4.3, #69 Part 1): translucent enough to see the lanes
 # through.
 plane = 0.22
+# The 3D line waterfall's back lanes (owner decision 2026-11-30, T27 §4.3): bright, thin, at this
+# opacity; the perspective view's farthest lane fades by `depth-fade` at most.
+waterfall-lane = 0.62
+depth-fade = 0.25
 
 [border]
 hairline = 1

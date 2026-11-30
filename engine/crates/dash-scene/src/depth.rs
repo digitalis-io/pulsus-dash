@@ -44,11 +44,15 @@ pub fn plane_alpha(p: f64) -> f32 {
 }
 
 /// The box depth of `lanes` lanes, world units (plot heights): a square-ish stack for a few lanes,
-/// at most 1.6 plot heights for a fleet.
+/// growing slowly past nine lanes (owner decision 2026-11-30: the spacing scales with the lane
+/// count, so a few lanes are not sparse and a fleet does not collapse).
 pub fn box_depth(lanes: u32) -> f64 {
     match lanes {
         0 | 1 => 0.25,
-        n => (0.18 * f64::from(n)).clamp(0.5, 1.6),
+        n => {
+            let n = f64::from(n);
+            (0.18 * n).clamp(0.5, 1.6) + 0.4 * (n / 9.0).max(1.0).ln()
+        }
     }
 }
 

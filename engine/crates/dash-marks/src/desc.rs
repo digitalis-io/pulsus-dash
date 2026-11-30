@@ -59,6 +59,14 @@ pub struct View3d {
     /// and at any pose without the oblique shear, the morph's t on the way to it, 1 there. The
     /// back lanes' contrast and width follow it, so a front pose is the 2D picture (T27-011).
     pub waterfall: f32,
+    /// How much of the perspective floor view's look applies (dash-scene `Camera::floor`): its
+    /// slight depth fade of the back lanes, which keep their series colours.
+    pub floor: f32,
+    /// The waterfall's colours (owner decision 2026-11-30): the back lanes' cool hue (its alpha:
+    /// their opacity), the comparison lane's warm accent and the selected lane's (the text).
+    pub wf_lane: Rgba8,
+    pub wf_compare: Rgba8,
+    pub wf_front: Rgba8,
 }
 
 impl Default for View3d {
@@ -72,6 +80,13 @@ impl Default for View3d {
             back_lane: 0.0,
             cue: [0.0; 4],
             waterfall: 0.0,
+            floor: 0.0,
+            wf_lane: waterfall_lane(dash_tokens::Theme::Dark),
+            wf_compare: dash_tokens::colour(
+                dash_tokens::Theme::Dark,
+                dash_tokens::ColourRole::WaterfallCompare,
+            ),
+            wf_front: dash_tokens::colour(dash_tokens::Theme::Dark, dash_tokens::ColourRole::Text),
         }
     }
 }
@@ -98,6 +113,16 @@ pub struct LineDepth {
     /// The front's move (dash-scene `lane_position`): from the order with series `.0` in front to
     /// the one with series `.1`, `.2` of the way; `.2` = 1 when none runs.
     pub front_move: (u32, u32, f32),
+    /// The comparison lane (owner decision 2026-11-30): drawn in the warm accent in the
+    /// waterfall. u32::MAX: none.
+    pub compare_lane: u32,
+}
+
+/// The waterfall's back-lane colour of `theme`: its cool hue at `opacity.waterfall-lane`.
+pub fn waterfall_lane(theme: dash_tokens::Theme) -> Rgba8 {
+    let c = dash_tokens::colour(theme, dash_tokens::ColourRole::WaterfallLane);
+    let a = (dash_tokens::opacity::WATERFALL_LANE * 255.0).round() as u8;
+    Rgba8([c.0[0], c.0[1], c.0[2], a])
 }
 
 impl Default for LineDepth {
@@ -110,6 +135,7 @@ impl Default for LineDepth {
             angular: false,
             front_lane: u32::MAX,
             front_move: (0, 0, 1.0),
+            compare_lane: u32::MAX,
         }
     }
 }

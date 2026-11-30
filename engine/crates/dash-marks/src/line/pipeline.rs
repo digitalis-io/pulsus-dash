@@ -21,6 +21,10 @@ pub(super) struct Pipelines {
     /// fragment at least half covered (no colour); the line then tests against it (≤, no write);
     /// the ribbons (`ribbon.wgsl`) test and blend.
     pub(super) line_prepass: wgpu::RenderPipeline,
+    /// The strokes' cores (owner decision 2026-11-30): tested `<` with a small negative bias and
+    /// written, so each pixel of a lane is drawn once.
+    pub(super) line_core: wgpu::RenderPipeline,
+    /// The strokes' anti-aliased fringes, where no core was drawn (≤, no write).
     pub(super) line_test: wgpu::RenderPipeline,
     pub(super) ribbon: wgpu::RenderPipeline,
     pub(super) depth_format: wgpu::TextureFormat,
@@ -162,7 +166,8 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
                      fs: &str,
                      format: wgpu::TextureFormat,
                      blend: wgpu::BlendState,
-                     depth: Option<(bool, wgpu::ColorWrites)>| {
+                     depth: Option<(bool, wgpu::ColorWrites)>,
+                     core: bool| {
         d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(label),
             layout: Some(&render_layout),
@@ -180,9 +185,21 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
             depth_stencil: depth.map(|(write, _)| wgpu::DepthStencilState {
                 format: zfmt,
                 depth_write_enabled: Some(write),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                depth_compare: Some(if core {
+                    wgpu::CompareFunction::Less
+                } else {
+                    wgpu::CompareFunction::LessEqual
+                }),
                 stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
+                bias: if core {
+                    wgpu::DepthBiasState {
+                        constant: -2,
+                        slope_scale: 0.0,
+                        clamp: 0.0,
+                    }
+                } else {
+                    wgpu::DepthBiasState::default()
+                },
             }),
             multisample: wgpu::MultisampleState::default(),
             fragment: Some(wgpu::FragmentState {
@@ -203,7 +220,7 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
         |label: &str,
          m: &wgpu::ShaderModule,
          format: wgpu::TextureFormat,
-         blend: wgpu::BlendState| make_full(label, m, "fs", format, blend, None);
+         blend: wgpu::BlendState| make_full(label, m, "fs", format, blend, None, false);
     let line = make("line", &line_m, format, wgpu::BlendState::ALPHA_BLENDING);
     let alpha = wgpu::BlendState::ALPHA_BLENDING;
     let line_prepass = make_full(
@@ -213,14 +230,25 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
         format,
         alpha,
         Some((true, wgpu::ColorWrites::empty())),
+        false,
+    );
+    let line_core = make_full(
+        "line core",
+        &line_m,
+        "fs_core",
+        format,
+        alpha,
+        Some((true, wgpu::ColorWrites::ALL)),
+        true,
     );
     let line_test = make_full(
         "line test",
         &line_m,
-        "fs",
+        "fs_fringe",
         format,
         alpha,
         Some((false, wgpu::ColorWrites::ALL)),
+        false,
     );
     let ribbon_m = module(ctx, "ribbon.wgsl", RIBBON_WGSL);
     let ribbon = make_full(
@@ -230,6 +258,7 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
         format,
         alpha,
         Some((false, wgpu::ColorWrites::ALL)),
+        false,
     );
     let area = make("area", &area_m, format, wgpu::BlendState::ALPHA_BLENDING);
     let premultiplied = wgpu::BlendState {
@@ -250,6 +279,7 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
         area,
         line_dim,
         line_prepass,
+        line_core,
         line_test,
         ribbon,
         depth_format: zfmt,

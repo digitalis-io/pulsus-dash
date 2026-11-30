@@ -78,7 +78,7 @@ describe('unit:view-controller', () => {
     vc.toggle();
     clock.advance(310);
     expect(sent.at(-1)?.mode).toBe('flat');
-    expect(vc.state()).toEqual({ view: '2d', p: 0 });
+    expect(vc.state()).toEqual({ view: '2d', p: 0, style: 'waterfall' });
   });
 
   it('T at p = 0.4 reverses from 0.4', () => {
@@ -213,7 +213,7 @@ describe('unit:view-controller', () => {
     vc.set('2d', 'cut');
     clock.advance(1000 / 60);
     expect(applied).toEqual([1]);
-    expect(vc.state()).toEqual({ view: '2d', p: 0 });
+    expect(vc.state()).toEqual({ view: '2d', p: 0, style: 'waterfall' });
     // Nothing is held at rest.
     expect(vc.hold(() => applied.push(2))).toBe(false);
   });

@@ -65,6 +65,7 @@ import type {
   VisSpec,
 } from '../engine/api';
 import { View3DButton } from '../panels/View3DButton';
+import { Chart3DWorkspace } from './Chart3DWorkspace';
 import type { ComparisonLayer } from '../data/frames';
 import { ChartUnsupportedError } from '../engine/canvas2d/Canvas2DEngine';
 import { FOLLOW_HOLD_MS } from '../engine/controller/morph';
@@ -224,6 +225,29 @@ export interface ChartFrameProps {
    * the panel's resolver answers the Inspector's "+k more" (T25-011); absent off a board.
    */
   readonly panelId?: string;
+  /**
+   * The 3D view (owner decision 2026-11-30; T27 §4.3): `modal` (the default) opens the 3D
+   * workspace, a modal over the page with this frame's data, from the 3D button or `T`; the frame
+   * itself stays 2D. `inline` morphs in place (the dev gallery's 3D set). `workspace`: this frame
+   * is the workspace's chart.
+   */
+  readonly view3dMode?: 'modal' | 'inline' | 'workspace';
+}
+
+/** The workspace chart's link to its modal (`view3dMode: 'workspace'`). */
+interface Workspace3d {
+  /** A close was asked: morph back to 2D, then call `back`. */
+  readonly closing: boolean;
+  /** The look the workspace's toggle chose. */
+  readonly look: 'waterfall' | 'perspective';
+  readonly back: () => void;
+}
+
+/** What the body adds to the public props: the workspace link, the panel's opener. */
+interface BodyProps extends ChartFrameProps {
+  readonly workspace?: Workspace3d;
+  /** `modal`: the 3D button and `T` open the workspace from this frame's host. */
+  readonly onOpen3d?: (host: HTMLElement | null) => void;
 }
 
 interface HoverState {
@@ -379,7 +403,79 @@ function hitRect(b: PlotRect): PlotRect {
 /** Diagnostic frame ids (`f1`, `f2`, …): `data-frame-id` and the `chart-draw` measures' `frame`. */
 let frameSeq = 0;
 
-export function ChartFrame({
+/** The props without the panel's size memo (the workspace's chart has its own size). */
+function withoutSizeMemo(p: ChartFrameProps): ChartFrameProps {
+  const rest = { ...p };
+  delete rest.sizeMemo;
+  return rest;
+}
+
+/** Each panel's 3D look chosen this session (owner decision 2026-11-30), by panel id or title. */
+const looks = new Map<string, 'waterfall' | 'perspective'>();
+
+/**
+ * The 3D look a chart opens in: the panel's last choice this session, else Perspective for 16
+ * lanes or fewer and the Waterfall above (owner decision 2026-11-30).
+ */
+export function initialLook(p: ChartFrameProps): 'waterfall' | 'perspective' {
+  const kept = looks.get(p.panelId ?? p.spec.title);
+  if (kept !== undefined) return kept;
+  const lanes = p.data.kind === 'series' ? p.data.series.length : 0;
+  return lanes <= 16 ? 'perspective' : 'waterfall';
+}
+
+/**
+ * A chart (ADR-0014 §3): its frame, and with the 3D view in a modal (the default, owner decision
+ * 2026-11-30) the 3D workspace that opens from it.
+ */
+export function ChartFrame(props: ChartFrameProps) {
+  const [open3d, setOpen3d] = useState(false);
+  const [mounted3d, setMounted3d] = useState(false);
+  const origin = useRef<HTMLElement | null>(null);
+  if ((props.view3dMode ?? 'modal') !== 'modal') return <ChartFrameBody {...props} />;
+  return (
+    <>
+      <ChartFrameBody
+        {...props}
+        onOpen3d={(host) => {
+          origin.current = host;
+          setMounted3d(true);
+          setOpen3d(true);
+        }}
+      />
+      {mounted3d && (
+        <Chart3DWorkspace
+          title={props.spec.title === '' ? t('chart.view3d') : props.spec.title}
+          isOpen={open3d}
+          initialLook={initialLook(props)}
+          onLook={(l) => {
+            looks.set(props.panelId ?? props.spec.title, l);
+          }}
+          origin={() => origin.current}
+          onBack={() => {
+            setOpen3d(false);
+          }}
+          chart={(closing, look) => (
+            <ChartFrameBody
+              {...withoutSizeMemo(props)}
+              fill
+              view3dMode="workspace"
+              workspace={{
+                closing,
+                look,
+                back: () => {
+                  setOpen3d(false);
+                },
+              }}
+            />
+          )}
+        />
+      )}
+    </>
+  );
+}
+
+function ChartFrameBody({
   spec,
   data,
   fill = false,
@@ -400,7 +496,10 @@ export function ChartFrame({
   fetching = false,
   onView3d,
   panelId,
-}: ChartFrameProps) {
+  view3dMode = 'modal',
+  workspace,
+  onOpen3d,
+}: BodyProps) {
   const engine = useContext(ChartEngineContext);
   const gate = useContext(FollowGateContext);
   const [gateKey] = useState<FollowGateKey>(() => ({}));
@@ -574,6 +673,32 @@ export function ChartFrame({
   const [summary, setSummary] = useState<FrameSummary | null>(null);
   // ADR-0044 (#69 Part 1): the frame's 3D view, as its engine reports it.
   const [view3d, setView3d] = useState<View3dState>(NO_3D);
+  // The workspace (owner decision 2026-11-30): into 3D once its chart is drawn; back to 2D when
+  // a close is asked, then the modal closes (it shrinks back into the panel).
+  const opened3d = useRef(false);
+  const ready3d = view3d.available && summary !== null;
+  const closing3d = workspace?.closing === true;
+  const back3d = workspace?.back;
+  useEffect(() => {
+    if (view3dMode !== 'workspace' || closing3d || opened3d.current || !ready3d) return;
+    opened3d.current = true;
+    frameRef.current?.setView3dStyle?.(workspace?.look ?? 'waterfall');
+    frameRef.current?.setView('3d', 'morph');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the look at the morph's start.
+  }, [view3dMode, closing3d, ready3d]);
+  const look3d = workspace?.look ?? 'waterfall';
+  useEffect(() => {
+    if (view3dMode === 'workspace') frameRef.current?.setView3dStyle?.(look3d);
+  }, [view3dMode, look3d]);
+  const at2d = !view3d.available || (view3d.view === '2d' && view3d.p <= 0);
+  useEffect(() => {
+    if (!closing3d) return;
+    if (at2d) {
+      back3d?.();
+      return;
+    }
+    frameRef.current?.setView('2d', 'morph');
+  }, [closing3d, at2d, back3d]);
   const [{ hover: engineHover, selected }, setHoverState] = useState<HoverState>({
     hover: null,
     selected: 0,
@@ -686,7 +811,16 @@ export function ChartFrame({
         latest.current.onSummary?.(s);
       }),
       frame.on('hover', (h) => {
-        setHoverState({ hover: h, selected: 0 });
+        // In 3D the hovered lane's row is the selected one (owner decision 2026-11-30).
+        const lane = h !== null && 'lane' in h ? h.lane : undefined;
+        const at =
+          lane === undefined || h === null || !('rows' in h)
+            ? 0
+            : Math.max(
+                0,
+                sortedRows(h.rows).findIndex((r) => r.key === lane),
+              );
+        setHoverState({ hover: h, selected: at });
         // The legend gets the rows by their display names (#204), as the card shows them.
         latest.current.onHover?.(namedHover(h, latest.current.names));
       }),
@@ -1115,10 +1249,17 @@ export function ChartFrame({
     if (frame === null) return false;
     if ((e.key === 't' || e.key === 'T') && !e.shiftKey) {
       if (!view3d.available) return false;
+      // The workspace opens from the panel; in the workspace Esc and Close end the 3D view.
+      if (view3dMode === 'workspace') return false;
       e.preventDefault();
+      if (view3dMode === 'modal') {
+        onOpen3d?.(hostRef.current);
+        return true;
+      }
       frame.setView(view3d.view === '3d' ? '2d' : '3d', 'morph');
       return true;
     }
+    if (view3dMode === 'workspace') return false;
     if (e.key === 'Escape' && view3d.view === '3d') {
       e.preventDefault();
       e.stopPropagation();
@@ -1252,11 +1393,20 @@ export function ChartFrame({
             : { lines: markLines(markRow) })}
         />
       )}
-      {!noCrosshair && hover !== null && hover.tMs !== null && summary !== null && (
-        <div ref={pillRef} className={cx(styles['timePill'])} data-hover-time="" aria-hidden="true">
-          {formatTime(hover.tMs, tz)}
-        </div>
-      )}
+      {!noCrosshair &&
+        view3d.p <= 0 &&
+        hover !== null &&
+        hover.tMs !== null &&
+        summary !== null && (
+          <div
+            ref={pillRef}
+            className={cx(styles['timePill'])}
+            data-hover-time=""
+            aria-hidden="true"
+          >
+            {formatTime(hover.tMs, tz)}
+          </div>
+        )}
       {!noCrosshair && (
         <ChartTooltip
           ref={tooltipRef}
@@ -1320,10 +1470,14 @@ export function ChartFrame({
           </Button>
         </div>
       )}
-      {has3d && (
+      {has3d && view3dMode !== 'workspace' && (
         <View3DButton
           state={view3d}
           onToggle={() => {
+            if (view3dMode === 'modal') {
+              onOpen3d?.(hostRef.current);
+              return;
+            }
             frameRef.current?.setView(view3d.view === '3d' ? '2d' : '3d', 'morph');
           }}
         />

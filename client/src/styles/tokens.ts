@@ -96,6 +96,8 @@ export const colour = {
     "unknown-text": "#828998",
     "watch": "#D9C84A",
     "watch-text": "#D9C84A",
+    "waterfall-compare": "#FF9E4A",
+    "waterfall-lane": "#7DBBFF",
   },
   "light": {
     "accent": "#185FCC",
@@ -192,6 +194,8 @@ export const colour = {
     "unknown-text": "#656C77",
     "watch": "#8A7A0F",
     "watch-text": "#7B6C01",
+    "waterfall-compare": "#C8620C",
+    "waterfall-lane": "#1F6FD6",
   },
 } as const;
 
@@ -270,11 +274,13 @@ export const opacity = {
   "area": 0.28,
   "chart-area": 0.18,
   "chip": 0.12,
+  "depth-fade": 0.25,
   "dimmed": 0.35,
   "icon": 0.85,
   "plane": 0.22,
   "tag": 0.18,
   "threshold-area": 0.12,
+  "waterfall-lane": 0.62,
 } as const;
 
 export const border = {

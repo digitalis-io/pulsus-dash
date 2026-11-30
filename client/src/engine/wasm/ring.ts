@@ -204,8 +204,15 @@ abstract class RecordQueue {
   view(frame: number, r: ViewWire): void {
     const mode = r.mode === 'flat' ? 0 : r.mode === 'morph' ? 1 : 2;
     const pr = r.pose.projection;
-    const projection = pr.kind === 'perspective' ? 0 : pr.kind === 'orthographic' ? 1 : 2;
-    const lens = pr.kind === 'perspective' ? pr.fovY : pr.halfHeight;
+    const projection =
+      pr.kind === 'perspective'
+        ? 0
+        : pr.kind === 'orthographic'
+          ? 1
+          : pr.kind === 'oblique'
+            ? 2
+            : 3;
+    const lens = pr.kind === 'perspective' || pr.kind === 'upright' ? pr.fovY : pr.halfHeight;
     const v = [
       r.t,
       r.p,
