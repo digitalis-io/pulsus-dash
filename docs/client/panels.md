@@ -639,6 +639,10 @@ stateless, unnamed tile without a baseline is exactly the series stat. Several t
 column), whole-pixel edges and a 4 px gap. A grid tile is a `surface-2` card with 4 px corners and 8
 px padding: the name (12 px, `text-muted`, middle-fitted), the value at up to 32 px fitted to the
 tile (at least 12 px), the delta, and the sparkline in the lower 40 % when at least 16 px is left.
+With `textMode` `name` the name takes the value's place at the same fitted size; the size steps down
+until the glyph and the name fit, and a name is cut (`fitText`, a prefix and `…`) only when it does
+not fit at 12 px. `fitText` (`engine/canvas2d/text.ts`) returns a text that fits whole, so no caller
+cuts a short name.
 
 | `colourMode` | Card | Value | Sparkline |
 |---|---|---|---|

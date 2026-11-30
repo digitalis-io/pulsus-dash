@@ -263,6 +263,16 @@ function drawTile(
   const at32 = ctx.measureText(glyph === null ? main : `${glyph} ${main}`).width;
   if (at32 > 0) px = Math.min(px, Math.floor((font.size.display * room) / at32));
   px = Math.max(MIN_VALUE_PX, px);
+  // A name is never cut while a smaller size fits it: the scale above is measured at the display
+  // size, and a size rounds, so step down until the glyph and the name fit the room.
+  if (mode === 'name') {
+    const whole = glyph === null ? main : `${glyph} ${main}`;
+    ctx.font = valueFont(px);
+    while (px > MIN_VALUE_PX && ctx.measureText(whole).width > room) {
+      px -= 1;
+      ctx.font = valueFont(px);
+    }
+  }
   const c = coloursOf(i, spec, x, spark);
   if (free >= MIN_VALUE_PX) {
     ctx.font = valueFont(px);
