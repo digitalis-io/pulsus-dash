@@ -79,7 +79,8 @@ export interface EngineFrame {
   setData(d: FrameData, reveal?: boolean): void;
   setTheme(t: ThemeName): void;
   setEvents(e: readonly EventMarker[]): void;
-  setSelection(s: FrameSelection | null): void;
+  /** `cut` (#69 Part 1): the waterfall's front changes at once (reduced motion). */
+  setSelection(s: FrameSelection | null, o?: { readonly cut?: boolean }): void;
   resize(cssW: number, cssH: number, dpr: number): void;
   setCamera(c: CameraState): void;
   /** The hover and the box band (plan #68 C2b §4.2). */
@@ -411,7 +412,7 @@ export class WasmFrame implements EngineFrame {
    * (`null`: no keys, no interval), unless equal to the last one posted; the first call always
    * posts.
    */
-  setSelection(sel: FrameSelection | null): void {
+  setSelection(sel: FrameSelection | null, o?: { readonly cut?: boolean }): void {
     if (this.disposed) return;
     if (this.selection !== undefined && sameSelection(this.selection, sel)) return;
     this.selection =
@@ -422,6 +423,7 @@ export class WasmFrame implements EngineFrame {
       keys: sel === null ? [] : [...sel.keys],
       fromMs: sel?.fromMs ?? null,
       toMs: sel?.toMs ?? null,
+      cut: o?.cut === true,
     });
   }
 

@@ -12,7 +12,8 @@ export interface FakeCall {
   readonly args: readonly unknown[];
 }
 
-export interface FakeFrame extends ChartFrame, Omit<EngineFrame, 'on' | 'setData'> {
+export interface FakeFrame
+  extends Omit<ChartFrame, 'setSelection'>, Omit<EngineFrame, 'on' | 'setData'> {
   setData(d: FrameData, reveal?: boolean): void;
   readonly canvas: HTMLCanvasElement;
   readonly init: FrameInit;

@@ -15,7 +15,7 @@ the forms are [T27](../../designs/technical/T27-time-series-style-axes-and-overl
 | right or middle drag | — | — | pan the target |
 | wheel | the 2D zoom | — | dolly along the pointer's ray, the point under it kept (T02-021) |
 | double-click | — | — | back to the default (oblique) pose |
-| click on a lane | — | — | selects its series: it becomes the front lane |
+| click on a lane | — | — | selects its series: it moves to the front lane |
 
 The morph takes `motion.morph-3d` (300 ms) on `motion.easing-smooth`. Under
 `prefers-reduced-motion: reduce` there is no motion: the view changes in the next frame both ways
@@ -43,11 +43,17 @@ The 3D view is not yet kept in the URL (#94).
   scale, so peaks line up across lanes, and the morph from 2D starts exactly on the 2D view (the
   shear grows from 0 with the morph). A perspective orbit (yaw −30°, pitch 20°) remains available
   as `OrbitCamera::default_pose`.
-- **The front lane.** The selected series, or the first, is the front lane: full width and
-  contrast. The other lanes are 0.6 of its width and mixed toward the background to
-  `opacity.dimmed` as the morph's second half runs. A click (no drag) on a lane picks the nearest
-  series within 8 px (`controller/lanePick.ts`) and reports `select`, as a 2D click does, so the
-  series becomes the selection and the front lane.
+- **The front lane.** The selected series, or the first, is the front lane: it moves to lane 0,
+  the series before it one lane back each, the rest where they were (`depth::front_order`). The
+  move takes `motion.morph-3d`, smoothstep-eased; under reduced motion it cuts. The front lane is
+  drawn at full width and contrast; the other lanes are 0.6 of its width and mixed toward the
+  background to `opacity.dimmed`, as far as the view has gone towards the oblique pose (none at a
+  front pose).
+- **The 3D click.** A click (no drag) is a Select record, as in 2D. The engine picks on the
+  presentation on screen: the series it draws (the 3D cap), their lanes (the front order and its
+  move, the right axis's gap), each against its own axis domain, through the camera it was
+  presented with (`hover::pick_item_3d`), within 8 px. The series becomes the selection and so the
+  front lane.
 - **No upload.** The worker draws the same instance buffers under the new view; only the per-frame
   uniforms change (`bench:morph-3d`: 0 buffer uploads during the morph).
 - **Depth.** In 3D the line pass gains a depth prepass and depth test (Depth32Float on WebGPU,

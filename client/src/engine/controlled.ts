@@ -60,7 +60,6 @@ import { REVEAL_ARM_MS, sameSeries } from './controller/morph';
 import { FrameController } from './controller/controller';
 import { ViewController, type ViewClock } from './controller/view';
 import { windowZone } from './zones';
-import { pickLane } from './controller/lanePick';
 
 /** A pointer that moves less than this between down and up is a click, CSS px. */
 const CLICK_SLOP_PX = 4;
@@ -107,6 +106,8 @@ export class ControlledFrame implements ChartFrame {
   private readonly canvas: HTMLCanvasElement;
   private view3dInput: (() => void) | null = null;
   private readonly timeZone: string;
+  /** The page's reduced-motion preference (VL-016): the 3D morph and the front's move cut. */
+  private readonly reduced: () => boolean;
   /** The window the last zone table covers (#69 Part 1 §4.1), and whether it was UTC. */
   private zoneCover: { lo: number; hi: number; span: number } | null = null;
   private zoneUtc = true;
@@ -126,6 +127,7 @@ export class ControlledFrame implements ChartFrame {
   ) {
     this.canvas = canvas;
     this.timeZone = init.timeZone;
+    this.reduced = deps.reducedMotion ?? reducedMotion;
     this.now = deps.now ?? (() => performance.now());
     this.requestFrame = deps.requestFrame ?? ((cb) => requestAnimationFrame(cb));
     this.cancelFrame =
@@ -229,7 +231,7 @@ export class ControlledFrame implements ChartFrame {
       },
       {
         clock,
-        reducedMotion: deps.reducedMotion ?? reducedMotion,
+        reducedMotion: this.reduced,
       },
     );
     this.offs.push(
@@ -413,7 +415,8 @@ export class ControlledFrame implements ChartFrame {
   setSelection(sel: FrameSelection | null): void {
     if (this.disposed) return;
     this.flush();
-    this.inner.setSelection(sel);
+    // Under reduced motion the waterfall's front changes at once (#69 Part 1, VL-016).
+    this.inner.setSelection(sel, { cut: this.reduced() });
   }
 
   resize(cssWidth: number, cssHeight: number, dpr: number): void {
@@ -473,10 +476,11 @@ export class ControlledFrame implements ChartFrame {
     const up = (e: PointerEvent): void => {
       const d = drag;
       drag = null;
-      // A click (no drag) on a lane selects its series (owner direction; VIZ-085).
+      // A click (no drag) is a Select record, as in 2D: the engine picks on the lanes as it
+      // presents them (owner direction; VIZ-085).
       if (d === null || d.pan || d.moved > CLICK_SLOP_PX || e.type !== 'pointerup') return;
       const r = c.getBoundingClientRect();
-      this.pickLane({ x: e.clientX - r.left, y: e.clientY - r.top });
+      this.inner.select(e.clientX - r.left, e.clientY - r.top);
     };
     const wheel = (e: WheelEvent): void => {
       const r = c.getBoundingClientRect();
@@ -505,30 +509,6 @@ export class ControlledFrame implements ChartFrame {
       c.removeEventListener('dblclick', dbl);
       c.removeEventListener('contextmenu', menu);
     };
-  }
-
-  /** The lane under `at` (CSS px of the canvas), reported as a click's `select`. */
-  private pickLane(at: { x: number; y: number }): void {
-    const pose = this.view.restingPose();
-    const st = this.inner.stage();
-    const view = this.controller.view;
-    const data = this.data;
-    if (pose === null || st === null || st.valueDomain === null || view === null) return;
-    if (data?.kind !== 'series') return;
-    const stage = { css: { w: this.cssW, h: this.cssH }, plot: st.plot };
-    const hit = pickLane(
-      pose,
-      stage,
-      st.valueDomain,
-      { fromMs: view.lo, toMs: view.hi },
-      data.series,
-      pose.depth,
-      at,
-    );
-    this.emit('select', {
-      source: 'pointer',
-      item: hit === null ? null : { kind: 'point', ...hit },
-    });
   }
 
   on<E extends keyof FrameEvents>(e: E, cb: (ev: FrameEvents[E]) => void): () => void {

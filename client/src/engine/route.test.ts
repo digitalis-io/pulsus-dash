@@ -119,7 +119,7 @@ describe('RoutingEngine (D-ROUTE)', () => {
       none,
       { method: 'setTheme', args: ['light'] },
       { method: 'setEvents', args: [[]] },
-      { method: 'setSelection', args: [null] },
+      { method: 'setSelection', args: [null, { cut: false }] },
       camera,
       none,
       { method: 'resize', args: [300, 150, 1] },

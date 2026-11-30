@@ -116,6 +116,8 @@ export type MainToRender =
       readonly keys: readonly string[];
       readonly fromMs: number | null;
       readonly toMs: number | null;
+      /** #69 Part 1: the waterfall's front changes at once (reduced motion). */
+      readonly cut?: boolean;
     }
   | { readonly t: 'dispose'; readonly id: number }
   /** A record was published while the worker was idle (T03-004 revised). */

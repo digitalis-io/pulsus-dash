@@ -86,8 +86,9 @@ export interface RenderBindings {
   frame_set_selection(
     id: number,
     keys: string[],
-    fromMs?: number | null,
-    toMs?: number | null,
+    fromMs: number | null | undefined,
+    toMs: number | null | undefined,
+    cut: boolean,
   ): void;
   frame_set_theme(id: number, theme: number): void;
   /** #69 Part 1: the events' detail, the zone, the comparison layers, the text resources. */
@@ -438,7 +439,7 @@ export function runRender(b: RenderBindings): void {
         if (import.meta.env.VITE_ENGINE_PROBE === '1') void probeHook(m);
         return;
       case 'selection':
-        b.frame_set_selection(m.id, [...m.keys], m.fromMs, m.toMs);
+        b.frame_set_selection(m.id, [...m.keys], m.fromMs, m.toMs, m.cut === true);
         break;
       case 'dispose':
         b.frame_dispose(m.id);
