@@ -101,3 +101,41 @@ fn the_selected_series_is_the_front_lane() {
 fn two_d_has_no_front_lane() {
     assert_eq!(front(&viewport(false, &[])).0, u32::MAX);
 }
+
+#[test]
+fn the_selected_series_moves_to_the_front_depth_and_the_others_keep_their_order() {
+    let (f, lanes) = front(&viewport(true, &["69000000000000d2"]));
+    // Series 2 at the front (lane 0); 0 and 1 one lane back each; 3 where it was.
+    assert_eq!(lanes, vec![1, 2, 0, 3]);
+    assert_eq!(f, 0);
+    // No selection: the natural order.
+    assert_eq!(front(&viewport(true, &[])).1, vec![0, 1, 2, 3]);
+}
+
+#[test]
+fn lane_positions_move_from_the_old_order_to_the_new() {
+    use dash_scene::depth::lane_position;
+    // From front series 0 (natural order) to front series 2: lanes [1, 2, 0, 3] at k = 1.
+    for (n, old) in [(0u32, 2.0), (1, 0.0), (2, 1.0), (3, 3.0)] {
+        assert_eq!(lane_position(n, 0, 2, 0.0), old, "lane {n} at k = 0");
+        assert_eq!(
+            lane_position(n, 0, 2, 1.0),
+            f64::from(n),
+            "lane {n} at k = 1"
+        );
+        let mid = lane_position(n, 0, 2, 0.5);
+        assert!(
+            (mid - 0.5 * (old + f64::from(n))).abs() < 1e-12,
+            "lane {n} halfway"
+        );
+    }
+    // From front series 3 back to front series 1.
+    // Old order (front 3): series 3 → 0, 0 → 1, 1 → 2, 2 → 3. New (front 1): 1 → 0, 0 → 1, 2 → 2, 3 → 3.
+    let old_of = |series: u32| match series {
+        3 => 0.0,
+        s => f64::from(s + 1),
+    };
+    for (n, series) in [(0u32, 1u32), (1, 0), (2, 2), (3, 3)] {
+        assert_eq!(lane_position(n, 3, 1, 0.0), old_of(series), "lane {n}");
+    }
+}

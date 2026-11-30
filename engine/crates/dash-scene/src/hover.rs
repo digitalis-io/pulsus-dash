@@ -31,6 +31,30 @@ pub struct PickSnap {
     pub shown: u32,
     pub view: Range64,
     pub axis: ValueAxis,
+    /// The 3D form's layout (#69 Part 1): None in 2D.
+    pub three_d: Option<Pick3d>,
+}
+
+/// Stub until the 3D pick lands.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pick3d;
+
+impl Pick3d {
+    /// Stub.
+    pub fn lane_and_y(&self, _key: u64, _t: f64) -> Option<(f64, f64)> {
+        None
+    }
+}
+
+/// Stub until the 3D pick lands.
+pub fn pick_item_3d(
+    _s: &PickSnap,
+    _camera: &crate::Camera,
+    _css: crate::Size64,
+    _x: f64,
+    _y: f64,
+) -> Option<HoverItem> {
+    None
 }
 
 /// Where the hover is: nowhere, at a pointer (CSS px) or at a key index (the keyboard crosshair).

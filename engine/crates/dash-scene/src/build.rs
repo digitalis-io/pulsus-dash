@@ -553,6 +553,7 @@ pub fn build_frame(v: &Viewport) -> Built {
         shown: left_shown.min(shown) as u32,
         view: window,
         axis,
+        three_d: None,
     };
     Built {
         list,

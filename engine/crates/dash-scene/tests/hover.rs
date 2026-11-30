@@ -73,6 +73,7 @@ fn snap_of(r: &Value) -> PickSnap {
             manual: false,
             band_w: 0.0,
         },
+        three_d: None,
     }
 }
 

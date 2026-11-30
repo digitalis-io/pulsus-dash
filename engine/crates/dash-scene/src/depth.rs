@@ -73,3 +73,8 @@ pub fn plan_lanes(shown: u32, cap_2d: u32, gap_after: Option<u32>) -> DepthPlan 
         fade_from: if shown > cap_2d { cap_2d } else { u32::MAX },
     }
 }
+
+/// Stub until the front reorder lands.
+pub fn lane_position(lane: u32, _from: u32, _to: u32, _k: f64) -> f64 {
+    f64::from(lane)
+}
