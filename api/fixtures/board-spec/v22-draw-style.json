@@ -1,0 +1,103 @@
+{
+  "title": "Draw styles",
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "Latency, dashed with points",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket[5m])))"
+      },
+      "vis": {
+        "kind": "line",
+        "options": {
+          "drawStyle": "line",
+          "lineWidth": 2.5,
+          "lineStyle": "dash",
+          "dash": [
+            6,
+            3
+          ],
+          "showPoints": "always",
+          "pointSize": 6
+        }
+      }
+    },
+    {
+      "id": "p-2",
+      "title": "Baseline, dotted",
+      "grid": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "avg(rate(http_requests_total[1h]))"
+      },
+      "vis": {
+        "kind": "line",
+        "options": {
+          "lineWidth": 2,
+          "lineStyle": "dot",
+          "showPoints": "never"
+        }
+      }
+    },
+    {
+      "id": "p-3",
+      "title": "Requests per minute, stacked bars",
+      "grid": {
+        "x": 0,
+        "y": 8,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "sum by (route) (increase(http_requests_total[1m]))"
+      },
+      "vis": {
+        "kind": "line",
+        "options": {
+          "fillOpacity": 80,
+          "stack": "normal",
+          "drawStyle": "bars",
+          "barWidth": 0.6,
+          "barAlignment": "after"
+        }
+      }
+    },
+    {
+      "id": "p-4",
+      "title": "Transmit, mirrored points",
+      "grid": {
+        "x": 6,
+        "y": 8,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "sum(rate(node_network_transmit_bytes_total[5m]))"
+      },
+      "vis": {
+        "kind": "line",
+        "options": {
+          "drawStyle": "points",
+          "lineWidth": 0,
+          "pointSize": 4,
+          "transform": "negativeY"
+        }
+      }
+    }
+  ],
+  "sections": []
+}

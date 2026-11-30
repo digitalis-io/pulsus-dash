@@ -119,7 +119,7 @@ fn layer_shapes(items: &[MarkItem]) -> Vec<OverlayShape> {
                 let leader = css[2] == 1.0 && css[0] == px + 3.5;
                 !tick && !leader
             }
-            OverlayShape::Disc { .. } => true,
+            OverlayShape::Disc { .. } | OverlayShape::Segment { .. } => true,
         })
         .collect()
 }
@@ -296,6 +296,7 @@ fn build_layer_items() {
                 MarkItem::Line { .. } => "Line",
                 MarkItem::Overlay { .. } => "Overlay",
                 MarkItem::Fill { .. } => "Fill",
+                MarkItem::Marks { .. } => "Marks",
                 MarkItem::Text { .. } => "Text",
                 MarkItem::Planes { .. } => "Planes",
             })

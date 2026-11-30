@@ -37,6 +37,10 @@ pub struct LayerText {
     pub under: Vec<OverlayShape>,
     pub threshold_boxes: Vec<LabelBox>,
     pub event_boxes: Vec<EventLabelBox>,
+    /// The time ticks' x, CSS px (the 3D floor grid's depth lines).
+    pub tick_x: Vec<f64>,
+    /// The time axis's ticks (drawn with the text in 2D, on the front plane in 3D).
+    pub ticks: Vec<OverlayShape>,
 }
 
 fn run(text: String, at: [f64; 2], align: Align, baseline: Baseline, colour: Rgba8) -> TextRun {
@@ -52,6 +56,7 @@ fn run(text: String, at: [f64; 2], align: Align, baseline: Baseline, colour: Rgb
         chip: None,
         anchor: TextAnchor::Plane,
         fade: false,
+        scene: false,
     }
 }
 
@@ -79,13 +84,13 @@ pub fn value_labels(axis: &ValueAxis, unit: &Unit, band: Band, theme: Theme, out
             continue;
         }
         if !chip {
-            out.runs.push(run(
+            out.runs.push(axis_run(run(
                 text,
                 [x, l.y_css],
                 Align::Right,
                 Baseline::Middle,
                 muted,
-            ));
+            )));
             continue;
         }
         let h = label_height();
@@ -110,8 +115,13 @@ pub fn value_labels(axis: &ValueAxis, unit: &Unit, band: Band, theme: Theme, out
             ],
             radius: radius as f32,
         });
-        out.runs.push(r);
+        out.runs.push(axis_run(r));
     }
+}
+
+/// `r` as an axis label: it takes the 3D scene's label colour as the scene comes in.
+fn axis_run(r: TextRun) -> TextRun {
+    TextRun { scene: true, ..r }
 }
 
 /// The time axis (draw.ts `drawAxes`): a tick under the plot and its label centred below it.
@@ -136,17 +146,18 @@ pub fn time_labels(
     );
     for t in ticks {
         let x = dash_units::js_round(plot.x + t.x);
-        out.over.push(OverlayShape::Rect {
+        out.tick_x.push(x);
+        out.ticks.push(OverlayShape::Rect {
             css: [x as f32, bottom as f32, 1.0, tick as f32],
             colour: muted,
         });
-        out.runs.push(run(
+        out.runs.push(axis_run(run(
             t.label,
             [plot.x + t.x, bottom + tick + s1],
             Align::Centre,
             Baseline::Top,
             muted,
-        ));
+        )));
     }
 }
 

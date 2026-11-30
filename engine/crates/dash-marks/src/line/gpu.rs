@@ -117,10 +117,10 @@ pub(super) struct PassU {
     pub(super) pad: [u32; 2],
 }
 
-/// The waterfall's back lanes (owner direction, #69 Part 1): their contrast against the background
-/// (`opacity.dimmed`) and their width against the front lane's.
-const BACK_LANE_ALPHA: f32 = dash_tokens::opacity::DIMMED;
+/// The waterfall's line widths against the item's (owner decision 2026-11-30): its back lanes thin,
+/// its selected lane thicker.
 const BACK_LANE_WIDTH: f32 = 0.6;
+const FRONT_LANE_WIDTH: f32 = 1.5;
 
 /// The draw uniform (`line.wgsl` `View`; plan #68 C2c2 appends the pass fields, the range morph
 /// the reveal, #69 Part 1 the 3D fields).
@@ -151,14 +151,32 @@ struct ViewU {
     depth3u: [u32; 4],
     /// #69 Part 1: the depth cue (k_w, k_z, k_0, 0).
     cue: [f32; 4],
-    /// #69 Part 1: the waterfall's front lane (lane, the others' contrast and width; < 0: none).
+    /// The lane styling (selected lane (< 0: none), depth fade, back width, selected width).
     front: [f32; 4],
-    /// #69 Part 1: the background the other lanes are mixed toward.
-    front_bg: [f32; 4],
+    /// The waterfall's back-lane, comparison and selected colours (owner decision 2026-11-30).
+    wf_lane: [f32; 4],
+    wf_compare: [f32; 4],
+    wf_front: [f32; 4],
+    /// (waterfall amount, perspective amount, comparison lane (< 0: none), deepest lane).
+    style: [f32; 4],
     /// #69 Part 1: the front's move (from, to, progress, 0).
     front_move: [f32; 4],
     /// #69 Part 1: the right axis's lanes drawn in 2D (first natural lane, count, 0, 0).
     fade_right: [u32; 4],
+    /// The background (the waterfall's hidden-line fill, ribbon mode 3).
+    wf_bg: [f32; 4],
+    /// The waterfall's back lanes' middle and back hues (`wf_lane` the front one).
+    wf_mid: [f32; 4],
+    wf_far: [f32; 4],
+    /// The scene (owner decision 2026-11-30): (strength, back lanes' halo alpha, selected lane's
+    /// halo alpha, the halo's reach in device px).
+    scene: [f32; 4],
+    /// The backdrop's top, floor and vignette, the guides' scene colour and the perspective lift.
+    bg_top: [f32; 4],
+    bg_floor: [f32; 4],
+    bg_vignette: [f32; 4],
+    scene_grid: [f32; 4],
+    lift: [f32; 4],
     /// T27-003: the `scheme` bands' bottom rows in device px, top to bottom (all but the last).
     band_y: [[f32; 4]; 2],
     /// T27-003: (the band count, 0: none; 0, 0, 0).
@@ -325,8 +343,8 @@ pub(super) struct Frame<'a> {
 pub struct Renderer {
     format: wgpu::TextureFormat,
     pub(super) opts: RendererOptions,
-    p: Pipelines,
-    view_buf: wgpu::Buffer,
+    pub(super) p: Pipelines,
+    pub(super) view_buf: wgpu::Buffer,
     /// The T1 compute passes and their buffers; `None` on T2.
     pub(super) compute: Option<Compute>,
     pub(super) instances: Grow,
@@ -426,6 +444,7 @@ impl<'a> LineRef<'a> {
             MarkItem::Guides { .. }
             | MarkItem::Overlay { .. }
             | MarkItem::Fill { .. }
+            | MarkItem::Marks { .. }
             | MarkItem::Text { .. }
             | MarkItem::Planes { .. } => None,
         }
@@ -536,6 +555,7 @@ impl Renderer {
                 MarkItem::Guides { .. }
                 | MarkItem::Overlay { .. }
                 | MarkItem::Fill { .. }
+                | MarkItem::Marks { .. }
                 | MarkItem::Text { .. }
                 | MarkItem::Planes { .. } => false,
             })
@@ -630,6 +650,8 @@ impl Renderer {
 
     fn draw(&mut self, ctx: &GpuContext, f: &mut Frame, replace: Option<&[LineInstance]>) -> bool {
         let mut complete = true;
+        // The 3D scene's backdrop (owner decision 2026-11-30): the frame's first pass.
+        self.draw_backdrop(ctx, f);
         let mut guides: Vec<LineInstance> = Vec::new();
         let mut guides_plot = [0.0f32; 4];
         for item in &f.list.items {
@@ -665,6 +687,34 @@ impl Renderer {
                 self.fill.draw(ctx, t, vertices, *reveal_x_css);
                 continue;
             }
+            // A line's draw-style shapes (#406): in item order, through the shape pipeline,
+            // scissored to the plot.
+            if let MarkItem::Marks {
+                shapes,
+                clip,
+                reveal_x_css,
+                ..
+            } = item
+            {
+                let g = std::mem::take(&mut guides);
+                if !g.is_empty() {
+                    self.write_view(ctx, f, guides_plot, (0.0, 0.0), &Pass::all(0.0), &[]);
+                    complete &= self.draw_list(ctx, f, &g);
+                }
+                let load = Self::load_op(f);
+                let rect = scissor(*clip, f.list.dpr, f.size);
+                self.overlay.draw(
+                    ctx,
+                    &f.view,
+                    f.size,
+                    f.list.dpr,
+                    load,
+                    shapes,
+                    Some(rect),
+                    *reveal_x_css,
+                );
+                continue;
+            }
             let Some(line) = LineRef::of(item) else {
                 continue;
             };
@@ -675,6 +725,9 @@ impl Renderer {
                 1
             } else if line.area.is_some() {
                 2
+            } else if line.depth.front_lane != u32::MAX {
+                // The waterfall's hidden-line fill (owner decision 2026-11-30).
+                3
             } else {
                 0
             };
@@ -708,7 +761,7 @@ impl Renderer {
                 MarkItem::Overlay { shapes } if !shapes.is_empty() => {
                     let load = Self::load_op(f);
                     self.overlay
-                        .draw(ctx, &f.view, f.size, f.list.dpr, load, shapes);
+                        .draw(ctx, &f.view, f.size, f.list.dpr, load, shapes, None, None);
                 }
                 MarkItem::Planes { quads } if !quads.is_empty() => {
                     let load = Self::load_op(f);
@@ -722,7 +775,7 @@ impl Renderer {
                     if !shapes.is_empty() {
                         let load = Self::load_op(f);
                         self.overlay
-                            .draw(ctx, &f.view, f.size, f.list.dpr, load, shapes);
+                            .draw(ctx, &f.view, f.size, f.list.dpr, load, shapes, None, None);
                     }
                     if !runs.is_empty() {
                         let load = Self::load_op(f);
@@ -779,10 +832,22 @@ impl Renderer {
             depth3d: [1.0, 1.0, 0.0, 0.0],
             depth3u: [u32::MAX, 0, 0, 0],
             cue: [0.0; 4],
-            front: [-1.0, 1.0, 1.0, 0.0],
-            front_bg: f.list.clear.to_f32(),
+            front: [-1.0, 0.0, 1.0, 1.0],
+            wf_lane: [0.0; 4],
+            wf_compare: [0.0; 4],
+            wf_front: [0.0; 4],
+            style: [0.0, 0.0, -1.0, 1.0],
+            wf_bg: f.list.clear.to_f32(),
             front_move: [0.0, 0.0, 1.0, 0.0],
             fade_right: [0; 4],
+            wf_mid: [0.0; 4],
+            wf_far: [0.0; 4],
+            scene: [0.0; 4],
+            bg_top: [0.0; 4],
+            bg_floor: [0.0; 4],
+            bg_vignette: [0.0; 4],
+            scene_grid: [0.0; 4],
+            lift: [0.0; 4],
             band_y,
             band_n,
             band_colours,
@@ -813,17 +878,37 @@ impl Renderer {
                     [a as f32, b as f32, k, 0.0]
                 },
                 fade_right: [f.line3d.fade_right.0, f.line3d.fade_right.1, 0, 0],
-                front: if f.line3d.front_lane == u32::MAX {
-                    [-1.0, 1.0, 1.0, 0.0]
-                } else {
-                    let q = d.waterfall;
-                    [
-                        f.line3d.front_lane as f32,
-                        1.0 - (1.0 - BACK_LANE_ALPHA) * q,
-                        1.0 - (1.0 - BACK_LANE_WIDTH) * q,
-                        0.0,
-                    ]
-                },
+                front: [
+                    if f.line3d.front_lane == u32::MAX {
+                        -1.0
+                    } else {
+                        f.line3d.front_lane as f32
+                    },
+                    dash_tokens::opacity::DEPTH_FADE,
+                    BACK_LANE_WIDTH,
+                    FRONT_LANE_WIDTH,
+                ],
+                wf_lane: d.wf_lane[0].to_f32(),
+                wf_mid: d.wf_lane[1].to_f32(),
+                wf_far: d.wf_lane[2].to_f32(),
+                wf_compare: d.wf_compare.to_f32(),
+                wf_front: d.wf_front.to_f32(),
+                scene: super::scene::uniform(&d.scene, f.list.dpr),
+                bg_top: d.scene.top.to_f32(),
+                bg_floor: d.scene.floor.to_f32(),
+                bg_vignette: d.scene.vignette.to_f32(),
+                scene_grid: d.scene.grid.to_f32(),
+                lift: d.scene.lift.to_f32(),
+                style: [
+                    d.waterfall,
+                    d.floor,
+                    if f.line3d.compare_lane == u32::MAX {
+                        -1.0
+                    } else {
+                        f.line3d.compare_lane as f32
+                    },
+                    d.back_lane,
+                ],
                 ..v
             }
         } else {
@@ -951,10 +1036,18 @@ impl Renderer {
             // #69 Part 1 (plan §3.3): the prepass, the ribbon, then the strokes against the depth.
             pass.set_bind_group(0, &view_bg, &[]);
             pass.set_vertex_buffer(0, self.instances.buf.slice(..));
+            // The strokes in two passes (owner decision 2026-11-30): the cores (≥ half covered)
+            // once per pixel (a nearer depth written, tested `<`), then the anti-aliased fringes
+            // where no core is, so a translucent lane's overlapping segments never add up.
+            // The waterfall's veil (ribbon mode 3) last: it dims what lies behind each lane.
+            // The halo (owner decision 2026-11-30) before the strokes, so they draw over it.
             let pipes = [
                 Some(&self.p.line_prepass),
-                (f.ribbon != 0).then_some(&self.p.ribbon),
+                matches!(f.ribbon, 1 | 2).then_some(&self.p.ribbon),
+                super::scene::glow_pipeline(&self.p, &f.list.view.scene),
+                Some(&self.p.line_core),
                 Some(&self.p.line_test),
+                (f.ribbon == 3).then_some(&self.p.ribbon),
             ];
             for pipe in pipes.into_iter().flatten() {
                 pass.set_pipeline(pipe);

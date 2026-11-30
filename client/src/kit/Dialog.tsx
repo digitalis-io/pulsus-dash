@@ -39,6 +39,13 @@ export interface ModalDialogProps {
    * the element last pressed (the trigger), else the focused one, else the viewport centre.
    */
   origin?: () => Element | null;
+  /** A small tag after the title (decorative: the dialog's name stays the title). */
+  tag?: string;
+  /**
+   * `glass`: the surface is the menu material where the browser can blur, so what lies behind
+   * shows faintly (opaque `surface-1` otherwise, under reduced transparency and forced colours).
+   */
+  material?: 'solid' | 'glass';
 }
 
 /** The surface's origin as it opens: the given element, else the last press, else the focused one. */
@@ -77,6 +84,8 @@ export function ModalDialog({
   size = 'default',
   origin,
   onCloseRequest,
+  tag,
+  material = 'solid',
 }: ModalDialogProps) {
   const [closing, setClosing] = useState(false);
   const closingRef = useRef(false);
@@ -122,6 +131,7 @@ export function ModalDialog({
     >
       <Modal
         ref={modalRef}
+        data-material={material}
         className={cx(
           styles['modal'],
           size === 'wide'
@@ -129,6 +139,7 @@ export function ModalDialog({
             : size === 'editor'
               ? styles['editorModal']
               : undefined,
+          material === 'glass' ? styles['glass'] : undefined,
         )}
       >
         <AriaDialog
@@ -139,6 +150,11 @@ export function ModalDialog({
         >
           <Heading slot="title" className={cx(styles['title'])}>
             {title}
+            {tag !== undefined && (
+              <span className={cx(styles['tag'])} data-tag="" aria-hidden="true">
+                {tag}
+              </span>
+            )}
           </Heading>
           {children}
           <ExitSentinel onExited={onExited} />

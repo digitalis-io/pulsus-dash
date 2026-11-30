@@ -52,6 +52,24 @@ pub enum ColourRole {
     FailingText,
     /// A time region's band (T27-007).
     Region,
+    /// The 3D waterfall's back lanes across depth (front, middle, back), its selected lane and its
+    /// comparison lane (owner decision 2026-11-30).
+    WaterfallNear,
+    WaterfallMid,
+    WaterfallFar,
+    WaterfallSelected,
+    WaterfallCompare,
+    /// The 3D scene (owner decision 2026-11-30): the backdrop's top, floor and vignette, the floor
+    /// plane, its grid, the axis labels and ticks, and the perspective lanes' lift.
+    SceneTop,
+    SceneFloor,
+    SceneVignette,
+    SceneFloorPlane,
+    SceneGrid,
+    SceneLabel,
+    SceneLift,
+    /// The 3D lane labels' chip.
+    SceneChip,
 }
 
 /// The token of `role` in `theme`.
@@ -75,6 +93,19 @@ pub fn colour(theme: Theme, role: ColourRole) -> Rgba8 {
         (Theme::Dark, ColourRole::DegradedText) => dark::DEGRADED_TEXT,
         (Theme::Dark, ColourRole::FailingText) => dark::FAILING_TEXT,
         (Theme::Dark, ColourRole::Region) => dark::REGION,
+        (Theme::Dark, ColourRole::WaterfallNear) => dark::WATERFALL_NEAR,
+        (Theme::Dark, ColourRole::WaterfallMid) => dark::WATERFALL_MID,
+        (Theme::Dark, ColourRole::WaterfallFar) => dark::WATERFALL_FAR,
+        (Theme::Dark, ColourRole::WaterfallSelected) => dark::WATERFALL_SELECTED,
+        (Theme::Dark, ColourRole::WaterfallCompare) => dark::WATERFALL_COMPARE,
+        (Theme::Dark, ColourRole::SceneTop) => dark::SCENE_TOP,
+        (Theme::Dark, ColourRole::SceneFloor) => dark::SCENE_FLOOR,
+        (Theme::Dark, ColourRole::SceneVignette) => dark::SCENE_VIGNETTE,
+        (Theme::Dark, ColourRole::SceneFloorPlane) => dark::SCENE_FLOOR_PLANE,
+        (Theme::Dark, ColourRole::SceneGrid) => dark::SCENE_GRID,
+        (Theme::Dark, ColourRole::SceneLabel) => dark::SCENE_LABEL,
+        (Theme::Dark, ColourRole::SceneLift) => dark::SCENE_LIFT,
+        (Theme::Dark, ColourRole::SceneChip) => dark::SCENE_CHIP,
         (Theme::Light, ColourRole::Surface1) => light::SURFACE_1,
         (Theme::Light, ColourRole::Hairline) => light::HAIRLINE,
         (Theme::Light, ColourRole::ChartGrid) => light::CHART_GRID,
@@ -92,6 +123,19 @@ pub fn colour(theme: Theme, role: ColourRole) -> Rgba8 {
         (Theme::Light, ColourRole::DegradedText) => light::DEGRADED_TEXT,
         (Theme::Light, ColourRole::FailingText) => light::FAILING_TEXT,
         (Theme::Light, ColourRole::Region) => light::REGION,
+        (Theme::Light, ColourRole::WaterfallNear) => light::WATERFALL_NEAR,
+        (Theme::Light, ColourRole::WaterfallMid) => light::WATERFALL_MID,
+        (Theme::Light, ColourRole::WaterfallFar) => light::WATERFALL_FAR,
+        (Theme::Light, ColourRole::WaterfallSelected) => light::WATERFALL_SELECTED,
+        (Theme::Light, ColourRole::WaterfallCompare) => light::WATERFALL_COMPARE,
+        (Theme::Light, ColourRole::SceneTop) => light::SCENE_TOP,
+        (Theme::Light, ColourRole::SceneFloor) => light::SCENE_FLOOR,
+        (Theme::Light, ColourRole::SceneVignette) => light::SCENE_VIGNETTE,
+        (Theme::Light, ColourRole::SceneFloorPlane) => light::SCENE_FLOOR_PLANE,
+        (Theme::Light, ColourRole::SceneGrid) => light::SCENE_GRID,
+        (Theme::Light, ColourRole::SceneLabel) => light::SCENE_LABEL,
+        (Theme::Light, ColourRole::SceneLift) => light::SCENE_LIFT,
+        (Theme::Light, ColourRole::SceneChip) => light::SCENE_CHIP,
     }
 }
 

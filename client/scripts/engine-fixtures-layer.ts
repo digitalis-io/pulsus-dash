@@ -176,7 +176,11 @@ function frameOf(s: Sources, c: LayerCase, win: Window, w: number, h: number, dp
   // The data as drawn (#405, T27-004): a stacked series' tops.
   const drawn = s.stackedOf(c.series.slice(0, s.MAX_SERIES), s.styleOf(c.spec)).series;
   const stats = s.lineStats(drawn);
-  const axisIn = s.withThresholds(stats.min, stats.max, s.thresholdsOf(c.spec));
+  // A negated line keeps 0 at the top of its auto domain (#406, T27-005).
+  const axisIn = s.negatedExtent(
+    s.withThresholds(stats.min, stats.max, s.thresholdsOf(c.spec)),
+    s.styleOf(c.spec),
+  );
   const axisUnit = s.axisUnitOf(c.spec);
   const stateOf = (colour: string): string | null =>
     Object.entries(colours.state).find(([k, v]) => v === colour && k !== 'ok')?.[0] ?? null;
@@ -319,6 +323,12 @@ export function layerRows(
     fromGallery('line-stacked'),
     fromGallery('line-percent'),
     fromGallery('line-breach'),
+    // #406 (T27-001, T27-005): the draw styles.
+    fromGallery('line-styles'),
+    fromGallery('line-dots'),
+    fromGallery('line-points'),
+    fromGallery('line-bars'),
+    fromGallery('line-negative'),
     {
       id: 'thresholds-mixed',
       // Above, below and inside the data, a NaN (null on the wire), and 10 lines (8 kept: the 9th

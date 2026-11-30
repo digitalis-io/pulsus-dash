@@ -83,13 +83,36 @@ pub struct StackStyle {
     pub group: String,
 }
 
-/// TS `LineStyle` (T27 §5): the I-1 members, fill and stack.
+/// TS `LineStyle` (T27 §5): the I-1 members, fill and stack (#405), and the I-2 draw members
+/// (#406, [`crate::draw_style`]), each absent one at its seam default (today's picture).
 #[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LineStyle {
     #[serde(default)]
     pub fill: Fill,
     #[serde(default)]
     pub stack: Option<StackStyle>,
+    /// Absent = line.
+    #[serde(default)]
+    pub draw: crate::draw_style::DrawStyle,
+    /// CSS px, 0–10; None = the `chart-line` token.
+    #[serde(default)]
+    pub width: Option<f64>,
+    /// Absent or null = solid.
+    #[serde(default)]
+    pub dash: crate::draw_style::Dash,
+    /// Absent = never (a board panel resolves its default, auto).
+    #[serde(default)]
+    pub points: crate::draw_style::PointsMode,
+    /// The points' diameter, CSS px; None = 5.
+    #[serde(default)]
+    pub point_size: Option<f64>,
+    /// T27-005: draw −v (hover keeps v).
+    #[serde(default)]
+    pub negate_y: bool,
+    /// Absent = 0.8 of the step, centred.
+    #[serde(default)]
+    pub bar: crate::draw_style::BarStyle,
 }
 
 /// Which way thresholds are worse (the `scheme` fill's steps): the line spec's
@@ -232,7 +255,9 @@ pub fn stack_series(series: &[(Vec<f64>, Vec<f64>, Option<StackStyle>)]) -> Vec<
 pub struct Stacked {
     /// The data it was built from (a cache key).
     pub source: ChunkId,
-    pub style: StackStyle,
+    /// The stack (None: none) and the negative-Y transform it was built under (a cache key).
+    pub style: Option<StackStyle>,
+    pub negate: bool,
     pub chunk: Arc<Chunk>,
     pub bases: Vec<Option<Vec<f64>>>,
     pub raw: Arc<[f64]>,
@@ -245,18 +270,31 @@ fn times_of(c: &Chunk, s: usize) -> Vec<f64> {
     (0..n).map(|k| c.t_ms(s, k)).collect()
 }
 
-/// The first `shown` series of `c` stacked under `style` (one group: the panel's style), as a
-/// chunk `id`; None when `style` does not stack or a series cannot be rebuilt.
+/// Whether `style` draws other values than the data's: a stack or the negative-Y transform.
+pub fn transforms_values(style: &LineStyle) -> bool {
+    style.stack.is_some() || style.negate_y
+}
+
+/// The first `shown` series of `c` as drawn under `style` (one group: the panel's style), as a
+/// chunk `id`: negated first (T27-005, every series), then stacked (T27-004); `raw` keeps each
+/// sample's own value. None when `style` neither stacks nor negates, or a series cannot be
+/// rebuilt.
 pub fn stack_chunk(c: &Chunk, shown: usize, style: &LineStyle, id: ChunkId) -> Option<Stacked> {
-    let st = style.stack.clone()?;
+    if !transforms_values(style) {
+        return None;
+    }
+    let st = style.stack.clone();
+    let negate = style.negate_y;
     let shown = shown.min(c.series.len());
     let input: Vec<(Vec<f64>, Vec<f64>, Option<StackStyle>)> = (0..c.series.len())
         .map(|s| {
-            (
-                times_of(c, s),
-                c.series_values(s).to_vec(),
-                (s < shown).then(|| st.clone()),
-            )
+            let v = c.series_values(s);
+            let v = if negate {
+                v.iter().map(|x| -x).collect()
+            } else {
+                v.to_vec()
+            };
+            (times_of(c, s), v, st.clone().filter(|_| s < shown))
         })
         .collect();
     let stacked = stack_series(&input);
@@ -266,16 +304,21 @@ pub fn stack_chunk(c: &Chunk, shown: usize, style: &LineStyle, id: ChunkId) -> O
     for (s, out) in stacked.into_iter().enumerate() {
         let meta: SeriesMeta = c.series[s].clone();
         b.push_series(meta, Some(&out.times), &out.top).ok()?;
-        raw.extend_from_slice(&out.raw);
+        if negate {
+            raw.extend(out.raw.iter().map(|x| -x));
+        } else {
+            raw.extend_from_slice(&out.raw);
+        }
         bases.push(out.base);
     }
     Some(Stacked {
         source: c.id,
-        style: st.clone(),
+        percent: st.as_ref().is_some_and(|s| s.mode == StackMode::Percent),
+        style: st,
+        negate,
         chunk: Arc::new(b.finish()),
         bases,
         raw: Arc::from(raw),
-        percent: st.mode == StackMode::Percent,
     })
 }
 
@@ -368,18 +411,18 @@ fn join_polys(j: &Join) -> Vec<Vec<Pt>> {
 }
 
 /// TS `columnCount`.
-fn column_count(plot: &PlotRect) -> usize {
+pub(crate) fn column_count(plot: &PlotRect) -> usize {
     plot.width.floor().max(0.0) as usize
 }
 
 /// TS `columnOf`: the column of `t` in [lo, hi] over `n` columns, clamped.
-fn column_of(t: f64, w: Range64, n: usize) -> usize {
+pub(crate) fn column_of(t: f64, w: Range64, n: usize) -> usize {
     let x = ((t - w.lo) / (w.hi - w.lo) * n as f64).floor();
     x.max(0.0).min(n as f64 - 1.0) as usize
 }
 
 /// The index of the first time ≥ `t` (> `t` when `after`).
-fn first_at(ts: &[f64], t: f64, after: bool) -> usize {
+pub(crate) fn first_at(ts: &[f64], t: f64, after: bool) -> usize {
     let (mut lo, mut hi) = (0, ts.len());
     while lo < hi {
         let mid = (lo + hi) / 2;

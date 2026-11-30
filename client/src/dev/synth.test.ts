@@ -35,6 +35,11 @@ describe('unit:synth', () => {
       'line-stacked',
       'line-percent',
       'line-breach',
+      'line-styles',
+      'line-dots',
+      'line-points',
+      'line-bars',
+      'line-negative',
     ]);
     expect(b).toEqual(a);
     for (const [i, e] of a.entries()) {

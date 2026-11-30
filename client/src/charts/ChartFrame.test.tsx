@@ -1082,6 +1082,28 @@ describe('unit:area-allowed (#282 Part 2b §4.3, T08-019)', () => {
     return { mm, set };
   }
 
+  it('sends glow false under forced colours only (the 3D halo, owner decision 2026-11-30)', () => {
+    const FORCED = '(forced-colors: active)';
+    const REDUCED = '(prefers-reduced-transparency: reduce)';
+    const media = fakeMedia({ [FORCED]: true });
+    const saved = globalThis.matchMedia;
+    globalThis.matchMedia = media.mm as unknown as typeof globalThis.matchMedia;
+    try {
+      const engine = fakeEngine();
+      renderFrame(engine, LINE7, DATA);
+      const glow = (): unknown =>
+        (lastFrame(engine).last('setSpec')?.[0] as { glow?: boolean }).glow;
+      expect(glow()).toBe(false);
+      act(() => {
+        media.set(FORCED, false);
+        media.set(REDUCED, true);
+      });
+      expect(glow()).toBeUndefined();
+    } finally {
+      globalThis.matchMedia = saved;
+    }
+  });
+
   it('sends area false under forced colours or reduced transparency, true otherwise', () => {
     const FORCED = '(forced-colors: active)';
     const REDUCED = '(prefers-reduced-transparency: reduce)';

@@ -7,3 +7,25 @@
   color: var(--text-muted);
   font-size: var(--font-size-sm);
 }
+
+/* Retry GPU (engine off after a failure): a quiet text action in the line, not a pill. */
+.retry {
+  margin-left: var(--space-1);
+  padding: 0 var(--space-1);
+  line-height: inherit;
+  border: var(--border-hairline) solid var(--hairline);
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.retry:hover {
+  background: var(--surface-hover);
+}
+
+.retry:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: var(--size-focus-offset);
+}

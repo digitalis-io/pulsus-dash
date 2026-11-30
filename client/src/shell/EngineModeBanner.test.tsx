@@ -3,8 +3,8 @@
  * reason, "ask your admin" only for a page that is not cross-origin isolated, and nothing in any
  * other mode or before the engine mode is known.
  */
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import type { EngineMode } from '../engine';
 import { EngineModeBanner } from './EngineModeBanner';
 
@@ -34,5 +34,18 @@ describe('EngineModeBanner (T03 §9.2)', () => {
     const { container } = render(<EngineModeBanner mode={mode} />);
     expect(container.innerHTML).toBe('');
     expect(screen.queryByRole('status')).toBeNull();
+  });
+});
+
+describe('EngineModeBanner: the engine off after a failure', () => {
+  it('says so, with a Retry GPU action that calls onRetry', () => {
+    const onRetry = vi.fn();
+    render(<EngineModeBanner mode={{ mode: 'canvas2d', reason: 'failed' }} onRetry={onRetry} />);
+    const s = screen.getByRole('status');
+    expect(s.getAttribute('data-engine-mode-banner')).toBe('failed');
+    expect(s.textContent).toContain('Charts are drawn without the GPU');
+    const b = screen.getByRole('button', { name: 'Retry GPU' });
+    fireEvent.click(b);
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });

@@ -4,6 +4,7 @@ mod defer;
 mod gpu;
 mod passes;
 mod pipeline;
+mod scene;
 mod t1;
 
 pub use gpu::{DebugCounters, Pending, Renderer, RendererOptions, Sync};

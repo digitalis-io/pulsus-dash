@@ -387,6 +387,9 @@ pub fn render_occlusion(ctx: &GpuContext, pose: Pose) -> Result<(Image, (u32, u3
     list.palette[1] = dash_tokens::Rgba8([0, 255, 0, 255]);
     list.palette[2] = dash_tokens::Rgba8([0, 0, 255, 255]);
     list.palette[3] = dash_tokens::Rgba8([255, 255, 255, 255]);
+    // The check reads pure hues: no scene (its backdrop shows through a translucent back lane,
+    // and its lift mixes the series colours).
+    list.view.scene.strength = 0.0;
     list.items.retain(|i| matches!(i, MarkItem::Line { .. }));
     for i in &mut list.items {
         if let MarkItem::Line {
@@ -458,6 +461,7 @@ pub fn render_text_fallback(ctx: &GpuContext, theme: Theme) -> Result<Image, Str
             chip: None,
             anchor: TextAnchor::Plane,
             fade: false,
+            scene: false,
         }],
         shapes: Vec::new(),
     });
