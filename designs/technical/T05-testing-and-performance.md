@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.100-rc · 2026-11-30 |
+| **Version** | 1.101-rc · 2026-11-30 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1489,6 +1489,18 @@ GenAI scenarios of the incident replay corpus (§4.5).
 | `itest:aio-content-path`, `itest:aio-capture-ceiling`, `itest:aio-reveal-rbac`, `itest:aio-content-audit`, `itest:aio-content-retention`, `itest:aio-prompt-registry`, `itest:aio-sandbox-replay`, `itest:aio-evaluators`, `itest:aio-eval-events`, `itest:aio-eval-backpressure`, `itest:aio-golden-on-deploy`, `itest:aio-miss-precedes`, `itest:aio-security-events`, `itest:aio-detector-plugin`, `itest:aio-mcp-tools`, `e2e:aio-prompt-diff`, `e2e:aio-sessions` | T32 §10 | PR |
 | `eval:aio-grounding`, `eval:aio-safety-corpus`, `eval:aio-rca-corpus`, `eval:aio-nlq`; `bench:aio-content-put`, `bench:aio-reveal`, `bench:aio-eval-lag` | T32 §7, §10 | nightly |
 
+**Alert authoring: chart-bound and standalone rules ([T16](T16-alert-evaluator.md) §4.17; design only, 2026-11-30)**
+
+Each gate's setup and assertions are in the T16 §10 authoring table. Fixtures: `wire/fixtures/alert-rule-spec/`,
+`wire/fixtures/alert-links/hash.json` and the replay corpus (§4.5).
+
+| Gates | Design | Stage |
+|---|---|---|
+| `unit:rule-spec-links`, `unit:rule-query-hash` | T16 §10 | PR |
+| `itest:rule-links-not-evaluated`, `itest:rule-link-lifecycle`, `itest:rule-variables-bind-fanout`, `itest:rule-conditions`, `itest:board-overlays-read`, `itest:rule-list-filters`, `itest:rule-yaml-roundtrip`, `itest:rule-link-rbac` | T16 §10 | PR |
+| `e2e:panel-add-alert`, `e2e:promote-thresholds`, `e2e:panel-alert-overlays`, `e2e:alert-drawer-backtest`, `e2e:rule-drift-resync`, `e2e:standalone-rule-editor` | T16 §10 | PR |
+| `golden:panel-alert-overlays` (dark, light, greyscale, forced colours) | T16 §10, [T27](T27-time-series-style-axes-and-overlays.md) T27-013 | PR |
+
 ## 8. Security, tenancy & RBAC
 
 - Lean bug-report replays contain no telemetry values. Full replays are scope-checked on playback,
@@ -1691,3 +1703,4 @@ Meta-testing:
 | 1.98-rc | 2026-11-30 | #199 ([T24](T24-geo-schematic-and-widget-panels.md) A2, the Clock; numbered after #175's 1.97-rc): §7.1 `unit:wall-clock` hides at `2 min`, and adds `unit:clock-editor` |
 | 1.99-rc | 2026-11-30 | #69 Part 1 ([ADR-0044](../adr/0044-chart-3d-view-and-engine-rebind.md); numbered after #199's 1.98-rc): §7.1 adds `unit:camera-morph-ends`, `unit:camera-morph-path`, `unit:view-controller`, `unit:oblique-pose`, `unit:instance-depth`, `unit:lanes-2000`, `unit:route-rebind`, `unit:route-boot-race`, `unit:comparison-layers`, `unit:time-ticks-parity`, `unit:text-shape`, `unit:text-flow-sanitise`, `unit:atlas-font-hash`, `ci:msdf-gen`, `e2e:morph-3d-single`, `e2e:morph-3d-overlays`, `e2e:morph-3d-2000`, `e2e:engine-kind-swap`, `e2e:engine-labels`, `e2e:text-fallback`, `e2e:text-dom-match`; `e2e:no-dom-vis` checks the render worker; `golden:3d-forms` and `golden:3d-occlusion` cover the line |
 | 1.100-rc | 2026-11-30 | [T30](T30-colour-by.md) (Colour by): §7.1 adds `unit:colour-by`, `golden:engine-colour-by` and `e2e:colour-by` |
+| 1.101-rc | 2026-11-30 | Alerts on charts and standalone rules ([T16](T16-alert-evaluator.md) §4.17, [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md); design only): §7.1 adds `unit:rule-spec-links`, `unit:rule-query-hash`, `itest:rule-links-not-evaluated`, `itest:rule-link-lifecycle`, `itest:rule-variables-bind-fanout`, `itest:rule-conditions`, `itest:board-overlays-read`, `itest:rule-list-filters`, `itest:rule-yaml-roundtrip`, `itest:rule-link-rbac`, `e2e:panel-add-alert`, `e2e:promote-thresholds`, `e2e:panel-alert-overlays`, `e2e:alert-drawer-backtest`, `e2e:rule-drift-resync`, `e2e:standalone-rule-editor` and `golden:panel-alert-overlays` |
