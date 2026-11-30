@@ -522,6 +522,10 @@ export function PanelBody({
             onWrapChange={s.setWrap}
             minimap={s.minimap}
             onMinimapChange={s.setMinimap}
+            prettify={s.prettify}
+            onPrettifyChange={s.setPrettify}
+            dedupe={s.dedupe}
+            onDedupeChange={s.setDedupe}
             onDirectionChange={s.setDirection}
             onRerun={s.rerun}
             prefetchRows={PANEL_PREFETCH_ROWS}

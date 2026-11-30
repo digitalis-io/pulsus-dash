@@ -1371,8 +1371,8 @@ gate whatever its number).
 | legend-name version | `vis.legendFormat` ([T22](T22-value-categorical-and-table-panels.md) T22-018, §6.3) | #204, landed | v10 |
 | legend-list version | `vis.legend` mode `list`, `placement`, `value` ([T22](T22-value-categorical-and-table-panels.md) T22-019, §6.4) | #295, landed | v11 |
 | log-display version | a Logs panel's `vis.options` `wrap`, `order`, `rowLabels`, `level` (§4.9; rules `board.options.<key>.invalid`, `rowLabels` reported at the list) | #298, landed | v12 |
-| log-view version | a Logs panel's `vis.options` `minimap`, `prettify` ([T26](T26-log-panel.md) §5.3) | #370 | the next free (v14 or later) |
-| log-dedupe version | a Logs panel's `vis.options` `dedupe` ([T26](T26-log-panel.md) §5.3; rule `board.options.dedupe.invalid`) | #372 | the next free (v14 or later) |
+| log-view version | a Logs panel's `vis.options` `minimap`, `prettify` ([T26](T26-log-panel.md) §5.3) | #370, landed | v16 |
+| log-dedupe version | a Logs panel's `vis.options` `dedupe` ([T26](T26-log-panel.md) §5.3; rule `board.options.dedupe.invalid`) | #372, landed | v17 |
 | log-patterns version | a Logs panel's `vis.options` `mode`, `patternBaseline` ([T26](T26-log-panel.md) §5.3; rules `board.options.<key>.invalid`) | #376 | the next free (v14 or later) |
 | refresh-zone version | the board's `refresh` (an interval or `off`) and `timeZone` (`browser` or a zone of the build, checked as clock zones; [02](../product/02-information-architecture.md) IA-020) | #294, landed | v13 |
 | stat-instant version | a stat's `vis.options.queryType` (`range`, `instant`; [T22](T22-value-categorical-and-table-panels.md) T22-020, §6.5) | #292, landed | v14 |
@@ -2290,7 +2290,7 @@ coordinates; the EU area; 20 warm-up and 200 timed runs) reports `applyArea`'s p
 ## 8. Security, tenancy & RBAC
 
 - One renderer with no HTML string sink and no Trusted Types policy of its own (T24-004,
-  [T18-005](T18-security.md#t18-005--two-named-trusted-types-policies-no-default), T18-013); every
+  [T18-005](T18-security.md#t18-005--three-named-trusted-types-policies-no-default), T18-013); every
   URL is classified after interpolation (T24-005, T18-011).
 - Removals and import errors carry no content (T24-007, §5.4 step 5).
 - AI output loads no image or other auto-loading element (T24-018, T18 §4.10). Until the image proxy

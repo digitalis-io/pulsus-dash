@@ -2,7 +2,8 @@
  * The refresh follow through `ChartFrame`: a refresh (the clock anchor moved under a relative range)
  * goes to the frame as `follow`, another window change as `morph`, either as `cut` under reduced
  * motion; an equal window is not sent again, and a window and its data changed in one commit go
- * window first.
+ * window first. A refresh of a fixed range (the refresh epoch moved, the window did not) sends the
+ * same window as `follow`, and nothing under reduced motion.
  */
 import { act, render, waitFor } from '@testing-library/react';
 import { QueryClient } from '@tanstack/react-query';
@@ -66,6 +67,8 @@ interface Rendered {
   f: FakeFrame;
   /** Moves the clock by `ms` and ticks it (a refresh). */
   refresh: (ms: number) => void;
+  /** A refresh that moved no window: the clock's refresh epoch moves (`refreshNow`). */
+  refreshInPlace: () => void;
 }
 
 async function renderFrame(engine: FakeEngine): Promise<Rendered> {
@@ -109,6 +112,11 @@ async function renderFrame(engine: FakeEngine): Promise<Rendered> {
         clock.tick();
       });
     },
+    refreshInPlace: () => {
+      act(() => {
+        clock.refreshed();
+      });
+    },
   };
 }
 
@@ -133,9 +141,19 @@ describe('refresh follow, ChartFrame', () => {
     await act(() => router.navigate(`/t/demo/x?from=${iso(T)}&to=${iso(T + HOUR)}&refresh=off`));
     expect(f.last('setTimeWindow')).toEqual([{ fromMs: T, toMs: T + HOUR }, 'morph']);
     const n = windows(f).length;
-    // A refresh of an absolute range moves nothing: no window is sent (the hover is kept).
+    // The clock moved under an absolute range: no window is sent (the hover is kept).
     refresh(10_000);
     expect(windows(f)).toHaveLength(n);
+  });
+
+  it('follow in place', async () => {
+    const { router, f, refreshInPlace } = await renderFrame(fakeEngine());
+    await act(() => router.navigate(`/t/demo/x?from=${iso(T)}&to=${iso(T + HOUR)}&refresh=off`));
+    const n = windows(f).length;
+    // A refresh of the fixed range: the same window again, as a follow, so its data eases in.
+    refreshInPlace();
+    expect(windows(f)).toHaveLength(n + 1);
+    expect(f.last('setTimeWindow')).toEqual([{ fromMs: T, toMs: T + HOUR }, 'follow']);
   });
 
   it('follow window first', async () => {
@@ -185,12 +203,17 @@ describe('refresh follow, ChartFrame', () => {
         }) as unknown as MediaQueryList,
     );
     try {
-      const { f, refresh } = await renderFrame(fakeEngine());
+      const { router, f, refresh, refreshInPlace } = await renderFrame(fakeEngine());
       refresh(10_000);
       expect(f.last('setTimeWindow')).toEqual([
         { fromMs: T - HOUR + 10_000, toMs: T + 10_000 },
         'cut',
       ]);
+      // A fixed range's refresh sends nothing: its data cuts in.
+      await act(() => router.navigate(`/t/demo/x?from=${iso(T)}&to=${iso(T + HOUR)}&refresh=off`));
+      const n = windows(f).length;
+      refreshInPlace();
+      expect(windows(f)).toHaveLength(n);
     } finally {
       vi.unstubAllGlobals();
     }

@@ -2,7 +2,9 @@
  * The refresh follow on the engine path (`ControlledFrame`): a `follow` window change writes no new
  * camera until the window's data is in; the data goes to the engine frame once, without `reveal`,
  * and then one Camera record per animation frame glides the view over `FOLLOW_MS`. While the
- * pointer rests on the plot the camera holds and the hover is kept.
+ * pointer rests on the plot the camera holds and the hover is kept. A refresh of a fixed range (a
+ * `follow` to the same window) sends its changed data as a crossfade and eases the value range
+ * through Camera records; the same answer again is sent as a cut.
  */
 import { describe, expect, it } from 'vitest';
 import type { TimeWindow } from './api';
@@ -126,5 +128,33 @@ describe('refresh follow, engine frame', () => {
     expect(view(inner)?.lo).toBeGreaterThan(W0.fromMs);
     step(FOLLOW_MS);
     expect(view(inner)).toEqual({ lo: WF.fromMs, hi: WF.toMs });
+  });
+
+  it('follow in place', () => {
+    const { f, inner, step } = setup();
+    const transition = (): unknown => {
+      const d = inner.data.at(-1)?.[0] as { transition?: string } | undefined;
+      return d?.transition;
+    };
+    // The same answer again: a cut, with no camera change.
+    f.setTimeWindow(W0, 'follow');
+    f.setData(lineData());
+    expect(transition()).toBeUndefined();
+    // A changed answer: a crossfade of the changed points, the value range eased by the camera.
+    f.setTimeWindow(W0, 'follow');
+    f.setData(lineData(0, 60));
+    expect(inner.data.at(-1)?.[1]).toBe(false);
+    expect(transition()).toBe('crossfade');
+    const n = inner.data.length;
+    step(16);
+    step(FOLLOW_MS / 2);
+    const mid = inner.cameras.at(-1);
+    expect(mid?.view).toEqual({ lo: W0.fromMs, hi: W0.toMs });
+    expect(mid?.value?.max).toBeGreaterThan(30);
+    expect(mid?.value?.max).toBeLessThan(60);
+    step(FOLLOW_MS);
+    expect(inner.cameras.at(-1)?.value).toBeNull();
+    // Nothing posted again while it eases.
+    expect(inner.data).toHaveLength(n);
   });
 });

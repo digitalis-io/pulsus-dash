@@ -15,9 +15,9 @@ every version, the actor of every audit event, and the owner of the starred and 
 The tables are described in [the database page](database.md#schema-migration-2), and the board
 tags cache in [migration 4](database.md#schema-migration-4).
 
-## Board spec v15
+## Board spec v17
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 15. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 17. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -35,7 +35,10 @@ version 12, the log-display version (#298), adds a Logs panel's options `wrap`, 
 version 14, the stat-instant version (#292), adds a stat's option `queryType`
 ([stat query type](#stat-query-type-v14));
 version 15, the multi-query version (#204), adds a data panel's optional `queries`, A to D, in
-place of its `query` ([multiple queries](#multiple-queries-v15)).
+place of its `query` ([multiple queries](#multiple-queries-v15));
+version 16, the log-view version (#370), adds a Logs panel's options `minimap` and `prettify`
+([log view](#log-view-v16)); version 17, the log-dedupe version (#372), adds a Logs panel's option
+`dedupe` ([log dedupe](#log-dedupe-v17)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -396,6 +399,37 @@ The rules, after the other option keys, in this order:
 | `rowLabels` empty, over 8, a name not matching, or a name twice | `…/vis/options/rowLabels` | `board.options.rowLabels.invalid` |
 | `level` not `tag` or `none` | `…/vis/options/level` | `board.options.level.invalid` |
 
+#### Log view (v16)
+
+A `logs` panel's `vis.options` may also hold the minimap and Prettify JSON (the client's
+[saved minimap and prettify](../client/boards.md#saved-minimap-and-prettify-370); T26 §5.3).
+Both are optional bools without a rule: a value of another type is `board.json.type` at
+`…/vis/options/<key>`, and any other kind refuses them (`board.json.unknownKey`).
+
+| Key | Type | Absent means |
+|---|---|---|
+| `minimap` | bool | true (the minimap column) |
+| `prettify` | bool | false (JSON lines as written) |
+
+```json
+{ "kind": "logs", "options": { "minimap": false, "prettify": true } }
+```
+
+#### Log dedupe (v17)
+
+A `logs` panel's `vis.options` may also hold its dedupe (the client's
+[saved dedupe](../client/boards.md#saved-dedupe-372); T26 §5.3): a string, `off`, `exact`,
+`numbers` or `signature`, absent meaning `off`. Any other kind refuses it (`board.json.unknownKey`).
+
+| Condition | Pointer | `message_key` |
+|---|---|---|
+| not a string | `…/vis/options/dedupe` | `board.json.type` |
+| not `off`, `exact`, `numbers` or `signature` | `…/vis/options/dedupe` | `board.options.dedupe.invalid` |
+
+```json
+{ "kind": "logs", "options": { "dedupe": "numbers" } }
+```
+
 #### Multiple queries (v15)
 
 A data panel has one query (`query`, as before) or 2 to 4 (`queries`, SRF-030). Each entry has a
@@ -601,7 +635,11 @@ table and a hidden legend, `v12-log-display.json` with Logs panels with every di
 some keys, none, and eight row labels in a section, `v13-refresh-zone.json` with refresh 1m,
 zone UTC and a saved time, `v14-stat-instant.json` with instant, range and default stats, and
 `v15-queries.json` with panels of two, three and four queries (an expression, per-query legend
-names, a list not in letter order, a LogQL panel in a section) beside a one-query panel), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
+names, a list not in letter order, a LogQL panel in a section) beside a one-query panel, and
+`v16-log-view.json` with Logs panels saving the minimap off and Prettify JSON on, both at their
+defaults beside `wrap`, neither, and `prettify` in a section, and `v17-log-dedupe.json` with
+dedupe `numbers`, `exact` beside `wrap` and `prettify`, `off` written, absent, and `signature` in a
+section), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
 the client, which does not check existence.
@@ -624,24 +662,27 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 15 is the current
-version; a version 1 to 14 spec is a subset of it and reads unchanged (the identity upcast:
-versions 1 to 15 decode unchanged; a one-query panel keeps its `query`). Every write stores version 15. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 17 is the current
+version; a version 1 to 16 spec is a subset of it and reads unchanged (the identity upcast:
+versions 1 to 17 decode unchanged; a one-query panel keeps its `query`). Every write stores version 17. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v14 row | Reads a v15 row | Writes |
+| Server | Reads a v1 to v16 row | Reads a v17 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 15 |
-| the previous release (v14), during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | 14 |
+| this release | unchanged | parsed | `schema_version` 17 |
+| the previous release (v16), during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | 16 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v15 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with a panel's `queries` sent to the previous release (`POST`, or `PUT` over a board it can read)
-is 400, the first field `board.json.unknownKey` at `/panels/<i>/queries`: it knows no such key, so
-nothing is written. The web client shows that refusal as "This server does not support multiple
-queries yet". The v14 → v13 upgrade behaved the same way for a stat's `queryType`, with
+v17 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with a Logs panel's `dedupe` sent to the previous release (`POST`, or `PUT` over a board it can
+read) is 400, the first field `board.json.unknownKey` at `/panels/<i>/vis/options/dedupe`: it knows
+no such key, so nothing is written. The web client shows that refusal as "This server does not
+support saved log display options yet". The v16 → v15 upgrade behaved the same way for a Logs
+panel's `minimap` or `prettify`, with `board.json.unknownKey` at `/panels/<i>/vis/options/minimap`
+(the same text). The v15 → v14 upgrade behaved the same way for a panel's `queries`, with `board.json.unknownKey` at
+`/panels/<i>/queries` ("This server does not support multiple queries yet"). The v14 → v13 upgrade behaved the same way for a stat's `queryType`, with
 `board.json.unknownKey` at `/panels/<i>/vis/options/queryType` ("This server does not
 support instant stat panels yet"). The v13 → v12 upgrade behaved the same way for a `refresh` or
 `timeZone`, with `board.json.unknownKey` at `/refresh` ("This server does not support a saved

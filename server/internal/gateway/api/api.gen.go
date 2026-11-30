@@ -58,28 +58,28 @@ func (e AuthorKind) Valid() bool {
 
 // Defines values for BoardSpecRefresh.
 const (
-	N10s BoardSpecRefresh = "10s"
-	N15m BoardSpecRefresh = "15m"
-	N1m  BoardSpecRefresh = "1m"
-	N30s BoardSpecRefresh = "30s"
-	N5m  BoardSpecRefresh = "5m"
-	Off  BoardSpecRefresh = "off"
+	BoardSpecRefreshN10s BoardSpecRefresh = "10s"
+	BoardSpecRefreshN15m BoardSpecRefresh = "15m"
+	BoardSpecRefreshN1m  BoardSpecRefresh = "1m"
+	BoardSpecRefreshN30s BoardSpecRefresh = "30s"
+	BoardSpecRefreshN5m  BoardSpecRefresh = "5m"
+	BoardSpecRefreshOff  BoardSpecRefresh = "off"
 )
 
 // Valid indicates whether the value is a known member of the BoardSpecRefresh enum.
 func (e BoardSpecRefresh) Valid() bool {
 	switch e {
-	case N10s:
+	case BoardSpecRefreshN10s:
 		return true
-	case N15m:
+	case BoardSpecRefreshN15m:
 		return true
-	case N1m:
+	case BoardSpecRefreshN1m:
 		return true
-	case N30s:
+	case BoardSpecRefreshN30s:
 		return true
-	case N5m:
+	case BoardSpecRefreshN5m:
 		return true
-	case Off:
+	case BoardSpecRefreshOff:
 		return true
 	default:
 		return false
@@ -869,6 +869,30 @@ func (e VisOptionsColourMode) Valid() bool {
 	case VisOptionsColourModeNone:
 		return true
 	case VisOptionsColourModeValue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for VisOptionsDedupe.
+const (
+	VisOptionsDedupeExact     VisOptionsDedupe = "exact"
+	VisOptionsDedupeNumbers   VisOptionsDedupe = "numbers"
+	VisOptionsDedupeOff       VisOptionsDedupe = "off"
+	VisOptionsDedupeSignature VisOptionsDedupe = "signature"
+)
+
+// Valid indicates whether the value is a known member of the VisOptionsDedupe enum.
+func (e VisOptionsDedupe) Valid() bool {
+	switch e {
+	case VisOptionsDedupeExact:
+		return true
+	case VisOptionsDedupeNumbers:
+		return true
+	case VisOptionsDedupeOff:
+		return true
+	case VisOptionsDedupeSignature:
 		return true
 	default:
 		return false
@@ -2027,6 +2051,7 @@ type VisOptions struct {
 	Content        *string                   `json:"content,omitempty"`
 	Countdown      *ClockCountdown           `json:"countdown,omitempty"`
 	Date           *bool                     `json:"date,omitempty"`
+	Dedupe         *VisOptionsDedupe         `json:"dedupe,omitempty"`
 	Donut          *bool                     `json:"donut,omitempty"`
 	GraphMode      *VisOptionsGraphMode      `json:"graphMode,omitempty"`
 	GroupBy        *string                   `json:"groupBy,omitempty"`
@@ -2039,10 +2064,12 @@ type VisOptions struct {
 	Location       *GeoLocation              `json:"location,omitempty"`
 	Max            *float64                  `json:"max,omitempty"`
 	Min            *float64                  `json:"min,omitempty"`
+	Minimap        *bool                     `json:"minimap,omitempty"`
 	Mode           *VisOptionsMode           `json:"mode,omitempty"`
 	Order          *VisOptionsOrder          `json:"order,omitempty"`
 	Orientation    *VisOptionsOrientation    `json:"orientation,omitempty"`
 	Parts          *bool                     `json:"parts,omitempty"`
+	Prettify       *bool                     `json:"prettify,omitempty"`
 	Query          *string                   `json:"query,omitempty"`
 	QueryType      *VisOptionsQueryType      `json:"queryType,omitempty"`
 	Reducer        *VisOptionsReducer        `json:"reducer,omitempty"`
@@ -2068,6 +2095,9 @@ type VisOptionsColour string
 
 // VisOptionsColourMode defines model for VisOptions.ColourMode.
 type VisOptionsColourMode string
+
+// VisOptionsDedupe defines model for VisOptions.Dedupe.
+type VisOptionsDedupe string
 
 // VisOptionsGraphMode defines model for VisOptions.GraphMode.
 type VisOptionsGraphMode string

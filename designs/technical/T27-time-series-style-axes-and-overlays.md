@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.0-rc · 2026-11-29 |
+| **Version** | 1.1-rc · 2026-11-29 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md) |
 | **Source draft** | plans (not tracked) |
@@ -31,7 +31,7 @@ style and overlay (§4.3); the editor (§4.4); import (§4.5).
 **Non-goals.** Field matching, units per field, value mappings, links (T28). Stacked lanes (VIZ-017,
 M-UI2) and more than two Y axes per side. Baseline ghost, anomaly band, forecast, exemplars (their own
 issues; T27-008 binds them to axes when they land). The 3D forms of stat, bar chart, pie, gauge,
-histogram and the state kinds (#404). Fill between two series.
+histogram and the state kinds ([T29](T29-3d-forms-of-the-metrics-kinds.md), #404). Fill between two series.
 
 ## 3. Satisfies
 
@@ -148,7 +148,8 @@ for the engine, on the same fixtures.
 #### T27-011 — Every style has a 3D form
 **MUST** — The 3D form never changes x or y: it adds z and a camera (§4.3). At the front orthographic
 pose (yaw 0, pitch 0) it is pixel-equal to the 2D picture within the `golden:tier-parity` threshold, so
-the morph is continuous. Every mark is depth-tested world geometry (VIZ-086).
+the morph is continuous. Every mark is depth-tested world geometry (VIZ-086). Kinds whose 2D vertical is
+a category use the top pose instead ([T29](T29-3d-forms-of-the-metrics-kinds.md) T29-002).
 
 #### T27-012 — The morph
 **MUST** — `T` or the 3D button morphs in over `motion.morph-3d` (300 ms, `motion.easing-smooth`): the
@@ -361,7 +362,7 @@ overlay and axis forms of §4.3) and is closed against it. I-4 (#408) and I-5 (#
 application side: resolving the keys, the Canvas 2D drawing and the editor; the engine draws their
 3D forms from #69 Part 1 ([ADR-0044](../adr/0044-chart-3d-view-and-engine-rebind.md)).
 
-#404 designs the 3D forms of the other metrics kinds under amended VIZ-031.
+[T29](T29-3d-forms-of-the-metrics-kinds.md) (#404) designs the 3D forms of the other metrics kinds under amended VIZ-031.
 
 ## 12. Alternatives considered
 
@@ -379,3 +380,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | Version | Date | Change |
 |---|---|---|
 | 1.0-rc | 2026-11-29 | #159: first version |
+| 1.1-rc | 2026-11-29 | #404: T27-011 names the top pose of the row kinds (T29-002); §2 and §11 link T29 |

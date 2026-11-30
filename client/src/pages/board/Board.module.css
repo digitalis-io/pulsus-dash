@@ -935,6 +935,15 @@
   align-self: center;
 }
 
+/* A threshold state change on a refresh crossfades the tag's colours over the refresh follow's
+   token (0 ms under reduced motion). */
+.statChip *,
+.statChip *::before {
+  transition:
+    color var(--motion-range-follow) var(--motion-easing-out),
+    background-color var(--motion-range-follow) var(--motion-easing-out);
+}
+
 /* The stat's subline (#282 Part 2a §4.4): under the 40 px value line drawn by the engine, 8 px
    from the top of the body; the threshold text today, the reserved row of a later delta. */
 .statThreshold {
@@ -950,6 +959,8 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   pointer-events: none;
+  /* A crossed step's colour crossfades with the refresh (the follow's token). */
+  transition: color var(--motion-range-follow) var(--motion-easing-out);
 }
 
 .statThreshold[data-crossed] {

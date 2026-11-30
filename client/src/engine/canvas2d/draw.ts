@@ -20,7 +20,7 @@
  * drawn in full when it fits, else in compact form, else whole inside the plot on a chip; the plot
  * rectangle then depends only on the held width.
  */
-import { font, opacity, radius, size, space } from '../../styles/tokens';
+import { font, radius, size, space } from '../../styles/tokens';
 import {
   EMPTY_COVERAGE,
   statValue,
@@ -61,6 +61,9 @@ import {
 } from './summary';
 import { drawEventLabels, drawEventLines, eventBandOf, layoutEventLabels } from './eventMark';
 import { drawFocusRing, drawSelectionBand, matchedKeys } from './selection';
+import { drawSparkline, finiteInWindow } from './sparkline';
+import type { StatShown } from './statMotion';
+import { fillTabular } from './tabular';
 import { drawThresholds, thresholdsOf, withThresholds } from './thresholdMark';
 import { timeTicks } from './timeTicks';
 import { tickY, valueTicks } from './valueTicks';
@@ -120,6 +123,11 @@ export interface LayerInput {
    * bar's hover alpha; absent = landed, no hover.
    */
   readonly barMotion?: { readonly grow: number; readonly alpha: (key: string) => number } | null;
+  /**
+   * A stat's refresh motion at this frame (`statMotion.ts`): the number and the sparkline's value
+   * range to draw instead of the data's own; absent or null = the data's.
+   */
+  readonly stat?: StatShown | null;
 }
 
 /**
@@ -283,6 +291,8 @@ export interface LayerModel {
   readonly valueDomain: ValueRange | null;
   /** True when the layout used `i.band`. */
   readonly bandHeld: boolean;
+  /** A stat: the number and the sparkline range it drew (a refresh motion starts from them). */
+  readonly stat?: StatShown;
 }
 
 interface AxisLabel {
@@ -1043,8 +1053,11 @@ function drawStat(i: LayerInput): LayerModel {
     finiteInWindow(first, i.window) >= 1
       ? first
       : null;
+  // A refresh counts the number on screen to the new one (`statMotion.ts`).
+  const drawn = i.stat?.value ?? v;
   // #282 Part 2a §4.4: the value top left, its line's middle 28 px down (8 + 40 / 2); the DOM
-  // subline sits under it; the sparkline spans the tile under the head.
+  // subline sits under it; the sparkline spans the tile under the head. Tabular figures: a
+  // counting number keeps its width.
   ctx.font = STAT_FONT;
   ctx.fillStyle = i.colours.text;
   ctx.textAlign = 'left';
@@ -1053,84 +1066,30 @@ function drawStat(i: LayerInput): LayerModel {
     space['2'] + Math.ceil(font.size.display * font.lineHeight.tight) / 2,
     i.cssH / 2,
   );
-  ctx.fillText(formatValue(v, i.spec.unit), space['3'], valueY);
-  if (spark !== null) {
-    drawSparkline(i, spark, { x: 0, y: STAT_HEAD, width: i.cssW, height: i.cssH - STAT_HEAD });
-  }
+  fillTabular(ctx, formatValue(drawn, i.spec.unit), space['3'], valueY);
+  const range =
+    spark === null
+      ? null
+      : drawSparkline(
+          ctx,
+          i.window,
+          spark,
+          { x: 0, y: STAT_HEAD, width: i.cssW, height: i.cssH - STAT_HEAD },
+          i.colours.series[seriesColourIndex(spark)] ?? '',
+          i.stat?.spark ?? null,
+        );
   // T25-006: the tile's own key (its first series) selected → a 2 px focus ring inside the tile.
   if (first !== undefined && matchedKeys(i.selection, [first.key]) !== null) {
     drawFocusRing(ctx, i.colours, 0, 0, i.cssW, i.cssH);
   }
-  return { summary, pick: null, labelW: 0, valueDomain: null, bandHeld: false };
-}
-
-/** The finite values of `s` at times inside the window. */
-function finiteInWindow(s: SeriesFrame, w: TimeWindow): number {
-  let n = 0;
-  s.timestamps.forEach((t, k) => {
-    if (t >= w.fromMs && t <= w.toMs && Number.isFinite(s.values[k] ?? NaN)) n += 1;
-  });
-  return n;
-}
-
-/**
- * The stat sparkline (§4.3; #282 Part 2a §4.4): the series' finite points inside the window in
- * `r`, joined across absent and non-finite ones (a trend glyph), x across the whole width; their
- * max is a line width under the rect's top and their min three quarters down (the band's middle
- * when they are equal), in the series colour. Under the line, an area from the first to the last
- * point, closed straight down to the rect's bottom at each end, fades from `opacity.area` to clear.
- * One point is a dot without an area.
- */
-function drawSparkline(i: LayerInput, s: SeriesFrame, r: PlotRect): void {
-  const { ctx, window: w } = i;
-  const pts: [number, number][] = [];
-  let min = Infinity;
-  let max = -Infinity;
-  s.timestamps.forEach((t, k) => {
-    const v = s.values[k] ?? NaN;
-    if (!Number.isFinite(v) || t < w.fromMs || t > w.toMs) return;
-    pts.push([t, v]);
-    if (v < min) min = v;
-    if (v > max) max = v;
-  });
-  const [p0] = pts;
-  if (p0 === undefined) return;
-  const x = (t: number): number => r.x + ((t - w.fromMs) / (w.toMs - w.fromMs)) * r.width;
-  const top = r.y + size['chart-line'];
-  const bottom = r.y + 0.75 * r.height;
-  const y = (v: number): number =>
-    max === min ? (top + bottom) / 2 : bottom - ((v - min) / (max - min)) * (bottom - top);
-  const colour = i.colours.series[seriesColourIndex(s)] ?? '';
-  if (pts.length === 1) {
-    ctx.fillStyle = colour;
-    ctx.beginPath();
-    ctx.arc(x(p0[0]), y(p0[1]), size['chart-line'], 0, 2 * Math.PI);
-    ctx.fill();
-    return;
-  }
-  const path = (): void => {
-    ctx.beginPath();
-    pts.forEach(([t, v], k) => {
-      if (k === 0) ctx.moveTo(x(t), y(v));
-      else ctx.lineTo(x(t), y(v));
-    });
+  return {
+    summary,
+    pick: null,
+    labelW: 0,
+    valueDomain: null,
+    bandHeld: false,
+    stat: { value: drawn, spark: range },
   };
-  const last = pts[pts.length - 1] ?? p0;
-  const floor = r.y + r.height;
-  const fade = ctx.createLinearGradient(0, r.y, 0, floor);
-  fade.addColorStop(0, withAlpha(colour, opacity.area));
-  fade.addColorStop(1, withAlpha(colour, 0));
-  path();
-  ctx.lineTo(x(last[0]), floor);
-  ctx.lineTo(x(p0[0]), floor);
-  ctx.closePath();
-  ctx.fillStyle = fade;
-  ctx.fill();
-  ctx.strokeStyle = colour;
-  ctx.lineWidth = size['chart-line'];
-  ctx.lineJoin = 'round';
-  path();
-  ctx.stroke();
 }
 
 const seriesOf = (d: FrameData): readonly SeriesFrame[] => (d.kind === 'series' ? d.series : []);
