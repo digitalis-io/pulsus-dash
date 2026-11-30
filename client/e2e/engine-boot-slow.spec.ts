@@ -20,11 +20,11 @@ async function delay(page: Page, re: RegExp, ms: number): Promise<void> {
   });
 }
 
-/** The boot log lines (`pulsus engine: …`) the page writes. */
+/** The boot log lines (`pulsus engine: …`, info) the page writes. */
 function bootLog(page: Page): string[] {
   const seen: string[] = [];
   page.on('console', (m) => {
-    if (m.text().startsWith('pulsus engine: ')) seen.push(m.text());
+    if (m.type() === 'info' && m.text().startsWith('pulsus engine: ')) seen.push(m.text());
   });
   return seen;
 }
@@ -127,14 +127,13 @@ test.describe('e2e:engine-boot-slow WebGPU failures (swiftshader)', () => {
   test('e2e:engine-boot-slow: requestDevice rejecting lands on WebGL2, logged, no notice', async ({
     page,
   }, info) => {
-    await leg(info, async () => {
-      const log = bootLog(page);
-      await stubWorkerGpu(page, DEVICE_REJECTS);
-      await open(page, `${SET_3D}&engine=wasm`);
-      const t2 = { ...tierOf(info), engine: 'wasm-webgl2' as const };
-      await endsOnEngine(page, 'line-multi', t2, 30_000);
-      expect(log).toEqual(['pulsus engine: ready on wasm-webgl2']);
-    });
+    // Gated even with the WebGPU leg report-only: it ends on WebGL2, whatever WebGPU draws.
+    const log = bootLog(page);
+    await stubWorkerGpu(page, DEVICE_REJECTS);
+    await open(page, `${SET_3D}&engine=wasm`);
+    const t2 = { ...tierOf(info), engine: 'wasm-webgl2' as const };
+    await endsOnEngine(page, 'line-multi', t2, 30_000);
+    expect(log).toEqual(['pulsus engine: ready on wasm-webgl2']);
   });
 
   test('e2e:engine-boot-slow: an adapter below the WebGPU defaults still gets a WebGPU device', async ({
