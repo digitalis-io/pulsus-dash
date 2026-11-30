@@ -19,7 +19,9 @@ import {
 import { autoVis, type ExploreResult, type VisKind } from './autovis';
 import { barAction, barHint, type BarContext } from './barAction';
 import { fitBarchart } from './barchart';
-import { pieShares } from '../engine/canvas2d/pieLayout';
+import { pieLayout, pieRowShares, pieShares, pieValueText } from '../engine/canvas2d/pieLayout';
+import { validateFrameData } from '../data/frames';
+import { formatValue } from '../i18n/format';
 import { fitPie, OTHER_PIE_KEY, pieGuard, piePlan, type PieModel } from './pie';
 import { coverageText, panelCsv, panelRows } from './reduce';
 
@@ -304,5 +306,55 @@ describe('unit:pie-shares (large values, review r1)', () => {
     }
     expect(pieShares([3, 1])).toEqual([0.75, 0.25]);
     expect(pieShares([0, 0])).toEqual([0, 0]);
+  });
+});
+
+describe('unit:pie-shares (merged large values, review r2)', () => {
+  const NAMES = (rows: readonly CategoryRow[]): string[] => rows.map((x) => x.name);
+
+  it('[1e308, 1e308] at a 1 px radius: other (2) is finite, valid, the whole pie, shown as ≥ max', () => {
+    const m = pieModel(
+      instant([
+        { labels: { v: 'a' }, value: 1e308 },
+        { labels: { v: 'b' }, value: 1e308 },
+      ]),
+    );
+    const fit = fitPie(m, { width: 18, height: 18 });
+    expect(fit.radius).toBe(1);
+    expect(NAMES(fit.data.categories)).toEqual(['other (2)']);
+    const other = fit.data.categories[0];
+    if (other === undefined) throw new Error('no aggregate');
+    expect(Number.isFinite(other.value)).toBe(true);
+    expect(validateFrameData(fit.spec, fit.data)).toBeNull();
+    expect(pieRowShares(fit.data.categories)).toEqual([1]);
+    expect(pieValueText(other, NONE)).toBe(`≥ ${formatValue(1e308, NONE)}`);
+  });
+
+  it('[1.5e308, 1e308, 1e308] at a 3 px radius: other (2) keeps the sum of its members’ shares', () => {
+    const m = pieModel(
+      instant([
+        { labels: { v: 'a' }, value: 1.5e308 },
+        { labels: { v: 'b' }, value: 1e308 },
+        { labels: { v: 'c' }, value: 1e308 },
+      ]),
+    );
+    const fit = fitPie(m, { width: 22, height: 22 });
+    expect(fit.radius).toBe(3);
+    expect(NAMES(fit.data.categories)).toEqual(['a', 'other (2)']);
+    expect(validateFrameData(fit.spec, fit.data)).toBeNull();
+    const [a, o] = pieRowShares(fit.data.categories);
+    expect(a).toBeCloseTo(3 / 7, 12);
+    expect(o).toBeCloseTo(4 / 7, 12);
+    const l = pieLayout(fit.data.categories, 22, 22, false);
+    expect((l.wedges[1]?.a1 ?? 0) - (l.wedges[1]?.a0 ?? 0)).toBeCloseTo((2 * Math.PI * 4) / 7, 12);
+  });
+
+  it('a finite merged sum is the plain sum, not a lower bound', () => {
+    const m = pieModel(instant(PIE_SMALL));
+    const fit = fitPie(m, { width: 136, height: 136 });
+    const other = fit.data.categories.at(-1);
+    if (other === undefined) throw new Error('no aggregate');
+    expect(other.value).toBe(4);
+    expect(pieValueText(other, NONE)).toBe(formatValue(4, NONE));
   });
 });

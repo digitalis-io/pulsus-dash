@@ -3,6 +3,7 @@
  * (`charts/PieWedges.tsx`) lay a pie out with it, so a hit path covers its wedge exactly. No CSS
  * modules, so the e2e specs can read it.
  */
+import { formatValue, type Unit } from '../../i18n/format';
 import { space } from '../../styles/tokens';
 import type { CategoryRow } from '../../data/frames';
 import { CATEGORY_PATTERNS, OTHER_PATTERN } from '../patterns';
@@ -54,6 +55,14 @@ export function pieShare(v: number, whole: PieWhole): number {
 export function pieShares(values: readonly number[]): number[] {
   const whole = pieWhole(values);
   return values.map((v) => pieShare(v, whole));
+}
+
+/** Stubs (tests first, review r2). */
+export function pieRowShares(rows: readonly CategoryRow[]): number[] {
+  return pieShares(rows.map((x) => x.value));
+}
+export function pieValueText(row: CategoryRow, unit: Unit): string {
+  return formatValue(row.value, unit);
 }
 
 /** The donut's hole as a share of the radius. */
