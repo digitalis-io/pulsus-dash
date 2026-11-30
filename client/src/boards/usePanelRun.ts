@@ -202,8 +202,11 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
     timeReady && widthPx !== null && widthPx > 0
       ? (promGrid(fromMs, toMs, sampleWidthPx(widthPx))?.stepMs ?? null)
       : null;
-  // A stat with `queryType: 'instant'` (#292) sends one instant query at the window's end.
-  const instantStat = panel.vis.kind === 'stat' && panel.vis.options?.queryType === 'instant';
+  // A stat with `queryType: 'instant'` (#292) sends one instant query at the window's end; so do a
+  // gauge and a bullet (their keys are the stat's, T22 §4.8.2).
+  const tileKind =
+    panel.vis.kind === 'stat' || panel.vis.kind === 'gauge' || panel.vis.kind === 'bullet';
+  const instantStat = tileKind && panel.vis.options?.queryType === 'instant';
   const kind = useMemo(
     // A loading variable holds the idle key: the panel shows Loading (plan #289 §4.4).
     () => {
@@ -221,7 +224,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   const off =
     panel.vis.kind === 'barchart'
       ? baselineOffset(panel.vis.options, ghost)
-      : panel.vis.kind === 'stat'
+      : tileKind
         ? baselineOffset(panel.vis.options, false)
         : null;
   const baselineMs = off === null ? null : OFFSET_MS[off];

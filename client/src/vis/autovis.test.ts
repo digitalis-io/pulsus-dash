@@ -406,7 +406,7 @@ describe('unit:autovis-table row 7 (#430, T22-031)', () => {
   });
 
   it('a board auto panel stored before the gauge version stays a stat (the default set)', () => {
-    expect(SHIPPED_VIS.has('bullet' as never)).toBe(false);
+    expect(SHIPPED_VIS.has('bullet')).toBe(false);
     expect(autoVis({ ...NO, result: vector, thresholds: true, target: true })).toEqual({
       vis: 'stat',
       rule: 7,
@@ -414,7 +414,7 @@ describe('unit:autovis-table row 7 (#430, T22-031)', () => {
   });
 
   it('gauge is never automatic, and a range result is never a bullet', () => {
-    const all = new Set<AutoKind>([...withBullet, 'gauge' as AutoKind]);
+    const all = new Set<AutoKind>([...withBullet, 'gauge']);
     const r = fromRange(range(one([0, 5000, 10000], [1, 2, 3])));
     expect(autoVis({ ...NO, result: r, available: all, thresholds: true })).toEqual({
       vis: 'line',

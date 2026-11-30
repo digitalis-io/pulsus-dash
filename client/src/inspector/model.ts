@@ -146,6 +146,18 @@ function body(req: InspectRequest, tz: string): Body {
       const facts: InspectorFact[] = [
         { label: t('inspector.fact.raw'), value: String(mark.value) },
       ];
+      // A gauge's or bullet's target and scale (T22-034, #431).
+      const goal = target.target.target;
+      if (goal !== undefined && goal !== null) {
+        facts.push({ label: t('inspector.fact.target'), value: formatValue(goal, u) });
+      }
+      const sc = target.target.scale;
+      if (sc !== undefined) {
+        facts.push({
+          label: t('inspector.fact.scale'),
+          value: `${formatValue(sc.min, u)} – ${formatValue(sc.max, u)}`,
+        });
+      }
       if (mark.baseline !== null && Number.isFinite(mark.baseline)) {
         facts.push({ label: t('inspector.fact.baseline'), value: formatValue(mark.baseline, u) });
       }
@@ -272,8 +284,11 @@ function visOf(target: InspectorTarget): VisKind | 'auto' {
       return 'stat';
     case 'logLine':
       return 'auto';
-    case 'mark':
-      return target.target.kind;
+    case 'mark': {
+      // Explore draws no gauge or bullet: it opens their query on Auto (T22-034).
+      const k = target.target.kind;
+      return k === 'gauge' || k === 'bullet' ? 'auto' : k;
+    }
     case 'geo':
     case 'tableRow':
       return 'auto';

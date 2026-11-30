@@ -759,6 +759,16 @@
   gap: var(--space-1);
 }
 
+/* A gauge's or bullet's grid with problems (T22-023 (b), #431): the issue chip above the tiles. */
+.statStack[data-issues] {
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: var(--space-1);
+}
+
+.statStack[data-issues][data-footer] {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
 .statFooter {
   display: flex;
   flex-wrap: wrap;

@@ -43,6 +43,7 @@ import { drawBargauge, type GaugeInput } from './bargauge';
 import { drawBarchart, type BarPick } from './barchart';
 import { drawPie } from './pie';
 import { drawStat } from './stat';
+import { drawGaugeTiles } from './gauge';
 import { drawEdgeSegments } from './edgeSegments';
 import { drawAreas } from './area';
 import { fillBar } from './barFill';
@@ -1064,6 +1065,8 @@ export function measureValueBand(i: LayerInput): number {
     case 'bargauge':
     case 'geomap':
     case 'stateTimeline':
+    case 'gauge':
+    case 'bullet':
       return 0;
   }
 }
@@ -1098,9 +1101,9 @@ export function drawLayer(i: LayerInput): LayerModel {
       return drawGeomap(i);
     case 'stateTimeline':
       return drawStateTimeline(i, spec, i.tiles ?? null, i.panelId ?? '');
-    default:
-      // The gauge and the bullet (#431): a stub until their layer lands.
-      return drawStat(i);
+    case 'gauge':
+    case 'bullet':
+      return drawGaugeTiles(i, spec);
   }
 }
 

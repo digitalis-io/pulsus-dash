@@ -664,7 +664,7 @@ export { deltaText };
  * The kinds with a categorical table; I2 adds `stat`, I3 `pie`; #234 the geomap (T24 §4.14);
  * #415 the bar gauge (its rows are `vis/bargauge.ts`'s `bargaugeRows`).
  */
-export type TableKind = 'barchart' | 'stat' | 'pie' | 'geomap' | 'bargauge';
+export type TableKind = 'barchart' | 'stat' | 'pie' | 'geomap' | 'bargauge' | 'gauge';
 
 /**
  * The kit table's rows (T22-013; plan #216 Part 2a §3.3): the columns, then one row per item with
@@ -697,6 +697,18 @@ export const TABLE_COLUMNS: Readonly<Record<TableKind, readonly string[]>> = Obj
   stat: Object.freeze(['name', 'value', 'baseline', 'delta', 'state', 'drawn', 'shown as']),
   pie: Object.freeze(['name', 'value', 'percent', 'state', 'drawn', 'shown as']),
   bargauge: Object.freeze(['name', 'value', 'min', 'max', 'state', 'drawn']),
+  // The gauge and the bullet (T22-034, #431).
+  gauge: Object.freeze([
+    'name',
+    'value',
+    'target',
+    'min',
+    'max',
+    'state',
+    'baseline',
+    'delta',
+    'drawn',
+  ]),
   geomap: Object.freeze([
     'name',
     'key',

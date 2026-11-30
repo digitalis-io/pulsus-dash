@@ -197,10 +197,26 @@ describe('unit:gauge-canvas bullet (T22-033)', () => {
     // The target: a 2 px line in the text colour.
     expect(fills.some((o) => o.args[2] === 2 && o.fillStyle === colours.text)).toBe(true);
     const t = texts(h);
-    expect(t).toContain('▼ 12.5 % vs target');
+    // The miss is on the bad side (below): the arrow in the watch colour, the rest muted.
+    const arrow = h
+      .layer()
+      .calls('fillText')
+      .find((o) => o.args[0] === '▼');
+    expect(arrow?.fillStyle).toBe(colours.stateText.watch);
+    expect(t).toContain('12.5 % vs target');
     expect(t).toContain('◐');
     // A single tile has a 5-tick value axis.
     for (const v of ['0', '25', '50', '75', '100']) expect(t).toContain(v);
+  });
+
+  it('a miss on the good side: the whole vs-target text in text-muted', () => {
+    const h = harness(Canvas2DEngine);
+    show(h, bullet({ direction: 'above' }), stats([tile(1, 70, 'ok')]), 400, 120);
+    const vs = h
+      .layer()
+      .calls('fillText')
+      .find((o) => o.args[0] === '▼ 12.5 % vs target');
+    expect(vs?.fillStyle).toBe(colours.axisText);
   });
 
   it('a grid shares one scale and draws no axis; the other ranges at 18 %', () => {

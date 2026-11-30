@@ -5,7 +5,14 @@
  */
 import type { LogLevel } from '../data/logFrame';
 import type { CategoryRow, Mark } from '../data/frames';
-import type { FrameSelection, PartFacts, RunFacts, TimeWindow, Unit } from '../engine/api';
+import type {
+  FrameSelection,
+  PartFacts,
+  RunFacts,
+  TimeWindow,
+  Unit,
+  ValueRange,
+} from '../engine/api';
 import type { ZoomOrigin } from '../kit/zoomOrigin';
 import type { BoardFilter } from '../state/boardParams';
 import type { ContextSearch } from '../state/contextSearch';
@@ -33,13 +40,17 @@ export interface InspectOrigin {
  */
 export interface InspectTarget {
   readonly panelId: string | null;
-  readonly kind: 'barchart' | 'stat' | 'pie';
+  readonly kind: 'barchart' | 'stat' | 'pie' | 'gauge' | 'bullet';
   readonly title: string;
   readonly mark: Mark;
   readonly members: CategoryRow['members'];
   readonly unit: Unit;
   readonly window: TimeWindow;
   readonly query: { readonly lang: 'promql' | 'logql'; readonly text: string } | null;
+  /** A gauge's or bullet's (T22-034, #431): the bullet's target (null: none); absent elsewhere. */
+  readonly target?: number | null;
+  /** A gauge's or bullet's scale (T22-034); absent elsewhere. */
+  readonly scale?: ValueRange;
 }
 
 /**

@@ -20,7 +20,7 @@ export type { Unit } from '../i18n/format';
 export type ThemeName = 'dark' | 'light';
 /**
  * I3 adds `pie` (T22, #175); ADR-0027 the geomap; ADR-0041 the state timeline (T21 §5); ADR-0047
- * the bar gauge.
+ * the bar gauge; ADR-0057 the gauge and the bullet.
  */
 export type VisKind =
   | 'line'
@@ -31,7 +31,9 @@ export type VisKind =
   | 'pie'
   | 'geomap'
   | 'stateTimeline'
-  | 'bargauge';
+  | 'bargauge'
+  | 'gauge'
+  | 'bullet';
 /**
  * How a frame moves to a new time window: the range morph, an instant cut, or a refresh's follow
  * (the window moved forward at the same width: the camera glides there once its data is in).
@@ -180,6 +182,48 @@ export interface BargaugeSpec {
   readonly names?: 'hidden';
   /** 20 px rows instead of 24 (the board's compact density). */
   readonly density?: 'compact';
+}
+
+/** A threshold band on a gauge's or bullet's scale (ADR-0057, T22-032): `ok` below the steps. */
+export interface GaugeRange {
+  readonly from: number;
+  readonly to: number;
+  readonly state: 'ok' | ThresholdState;
+}
+
+/** What a gauge and a bullet share (ADR-0057, T22 §4.8): the scale, ranges, steps and baseline. */
+interface TileGaugeSpec {
+  readonly title: string;
+  readonly unit: Unit;
+  /** The one scale of every tile (T22 §4.8): finite, min < max. */
+  readonly scale: ValueRange;
+  /** The threshold bands over the scale, in order (`gaugeBands`); empty without thresholds. */
+  readonly ranges: readonly GaugeRange[];
+  /** The panel's threshold steps (≤ 8); absent = none. */
+  readonly thresholds?: readonly ThresholdLine[];
+  /** Which side of a step is worse; absent = `above`. */
+  readonly direction?: 'above' | 'below';
+  /** The baseline run's offset (T22-012): the ghost tick and the delta; absent = no run. */
+  readonly baselineOffset?: '1h' | '1d' | '7d' | '28d';
+}
+
+/**
+ * A gauge (ADR-0057, T22-032): one 240° arc per `stats` tile, on the stat's grid; `bands` draws the
+ * band ring outside the track.
+ */
+export interface GaugeSpec extends TileGaugeSpec {
+  readonly kind: 'gauge';
+  readonly bands: boolean;
+}
+
+/**
+ * A bullet (ADR-0057, T22-033): one bar per `stats` tile, horizontal (one per row) or vertical (one
+ * per column); `target` the 2 px target line (null: none).
+ */
+export interface BulletSpec extends TileGaugeSpec {
+  readonly kind: 'bullet';
+  readonly orientation: 'horizontal' | 'vertical';
+  readonly target: number | null;
 }
 
 /** A geomap's view (ADR-0027): |lat| ≤ 85.0511, lon ∈ [−180, 180), zoom ∈ [0, 14]. */
@@ -366,6 +410,8 @@ export type VisSpec =
   | BarchartSpec
   | PieSpec
   | BargaugeSpec
+  | GaugeSpec
+  | BulletSpec
   | GeoMapSpec
   | StateTimelineSpec;
 

@@ -335,6 +335,11 @@ export function validateFrameData(spec: VisSpec, data: FrameData): FrameDataIssu
         : { code: 'kind' };
     case 'pie':
       return data.kind === 'categories' ? wedgesIssue(data.categories) : { code: 'kind' };
+    case 'gauge':
+    case 'bullet':
+      // ADR-0057: the stat's tiles; none draws an empty frame.
+      if (data.kind !== 'stats') return { code: 'kind' };
+      return data.tiles.length === 0 ? null : tilesIssue(data.tiles);
     case 'geomap':
       return data.kind === 'geo' ? null : { code: 'kind' };
     case 'stateTimeline':
@@ -423,6 +428,9 @@ export function emptyFrameData(spec: VisSpec): FrameData {
     case 'pie':
     case 'bargauge':
       return { kind: 'categories', categories: [], coverage: EMPTY_COVERAGE };
+    case 'gauge':
+    case 'bullet':
+      return { kind: 'stats', tiles: [], coverage: EMPTY_COVERAGE };
     case 'geomap':
       return {
         kind: 'geo',

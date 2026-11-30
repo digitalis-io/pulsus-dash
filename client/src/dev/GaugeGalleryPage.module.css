@@ -1,0 +1,43 @@
+/* The gauge and bullet gallery (#431): panel-like cells of fixed sizes; each frame fills its cell. */
+.grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin: 0 var(--space-4) var(--space-4);
+}
+
+.cell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: var(--border-hairline) solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+
+.cell h2 {
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+}
+
+.body {
+  position: relative;
+  display: grid;
+}
+
+.one {
+  width: calc(var(--size-chart) + var(--space-16));
+  height: var(--size-chart);
+}
+
+.tiles {
+  width: calc(var(--size-chart) * 2);
+  height: calc(var(--size-chart) + var(--space-16));
+}
+
+.wide {
+  width: calc(var(--size-chart) * 3);
+  height: calc(var(--size-chart) + var(--size-chart));
+}

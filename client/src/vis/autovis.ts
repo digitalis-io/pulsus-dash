@@ -90,7 +90,17 @@ export const EXPLORE_VIS: ReadonlySet<VisKind> = new Set<VisKind>([
   'barchart',
   'pie',
   'stateTimeline',
+  // T22-031: Explore stores no threshold or target, so row 7 gives it a stat; the set has the
+  // bullet as the editor's does.
+  'bullet',
 ]);
+
+/**
+ * The panel editor's draft preview (T22-031): the default set and the bullet, so a single value
+ * against a threshold or a target previews as a bullet while a stored `auto` panel, on the default
+ * set, stays a stat until `legacyAuto` (#237).
+ */
+export const EDITOR_VIS: ReadonlySet<VisKind> = new Set<VisKind>([...SHIPPED_VIS, 'bullet']);
 
 /**
  * The auto vis of a result. A range result is never a stat or a bullet (row 7 is "1 series, 1
