@@ -556,7 +556,7 @@ share is divided before it is multiplied, so finite parts never overflow (`[1e30
 halves). The layout, the merge, the labels, the legend and the table's `percent` all use it. An
 aggregate's share is the sum of its members' (`pieRowShare`), never its value's; its value is the
 members' sum (`pieSum`), and when that sum is past the largest double it is the largest member,
-shown as `≥ ‹value›` (`pieValueText`; the donut's total likewise, `pieTotalText`), so the frame
+shown as `≥ ‹value›` in the legend, the listbox, the labels and the tooltip (`pieValueText`; the donut's total likewise, `pieTotalText`), so the frame
 stays valid. The coverage counts
 every part as drawn (the merged ones inside the aggregate), so the meter reads `100 %`.
 

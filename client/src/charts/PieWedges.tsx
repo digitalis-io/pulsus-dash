@@ -230,6 +230,7 @@ export const PieWedges = forwardRef<PieWedgesHandle, PieWedgesProps>(function Pi
         row={row}
         unit={spec.unit}
         ghost={false}
+        {...(row === undefined ? {} : { valueText: pieValueText(row, spec.unit) })}
         {...(tipLines === undefined ? {} : { lines: tipLines })}
       />
     </>
