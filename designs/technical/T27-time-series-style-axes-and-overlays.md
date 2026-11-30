@@ -172,7 +172,7 @@ passes); Canvas 2D uses `vis/style.ts`. Region intervals are resolved to absolut
 
 | 2D style | 3D form (z = ) | Marks |
 |---|---|---|
-| line, ≥ 2 series | one lane per series in legend order: the fleet line stack (VIZ-085) | M1 line strips per lane |
+| line, ≥ 2 series | one lane per series in legend order: the fleet line stack (VIZ-085). The default pose is an oblique waterfall (owner direction, #69 Part 1): x and the value axis stay parallel to the screen, depth runs up and to the right at 45° (the back lane 0.35 plot heights above the front), so every lane keeps the same x scale and peaks line up. The selected series, on either axis, or the first, moves to the front lane (the lanes before its own one lane back each, keeping its axis, over `motion.morph-3d`, cut under reduced motion), at full width and contrast; the other lanes are thinner and mixed toward the background. A click on a lane selects its series; the engine picks on the lanes as presented, the one drawn in front winning where lines overlap. Orbit, pan and dolly start from this pose; reset returns to it | M1 line strips per lane |
 | line, 1 series | comparison layers: now, −1d, −7d (the panel query at those offsets, T07 offset), front to back; while they load or if they fail, the one lane as a value-extruded ribbon of one lane's depth, with a notice | M1, M2 |
 | fill / gradient | a ribbon per lane from the floor (or stack base) to the line, the gradient vertical | M2 strip in world space |
 | stack normal / percent | depth layers: each layer keeps its 2D base and top and moves to its own z; the group total is a `text-muted` dashed line on the front lane | M2, M1 |
@@ -356,6 +356,11 @@ Filed with this design, in build order. Each issue ships its gallery pages, its 
 | I-5 (#409) | Threshold areas, breach emphasis, time regions, ranged events, cursor sync | I-1 | VIZ-011, VIZ-022, VIZ-145, VIZ-148 | S5, S9, S10 |
 | I-6 (#410) | 3D forms and the morph for every style and overlay | #94, I-1–I-5 | VIZ-147, VIZ-085, VIZ-086 | S11, S12 |
 | I-7 (#411) | Panel editor Style section and import of the style keys | I-1 (grows with each) | VIZ-149, VIZ-010 | S13 |
+
+I-6 (#410) is delivered by #69 (Parts 1, 2, 4 and 5: the GPU engine's 3D forms, the morph and the
+overlay and axis forms of §4.3) and is closed against it. I-4 (#408) and I-5 (#409) keep only the
+application side: resolving the keys, the Canvas 2D drawing and the editor; the engine draws their
+3D forms from #69 Part 1 ([ADR-0044](../adr/0044-chart-3d-view-and-engine-rebind.md)). #69 Part 1 gives the 3D forms of the axes that `main` has (linear scales and the right axis); log, symlog and soft and hard limits arrive with I-4 (#408), which ships their 2D and 3D forms together.
 
 [T29](T29-3d-forms-of-the-metrics-kinds.md) (#404) designs the 3D forms of the other metrics kinds under amended VIZ-031.
 

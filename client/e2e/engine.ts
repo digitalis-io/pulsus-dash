@@ -119,6 +119,10 @@ export async function engines(page: Page): Promise<Record<string, string | null>
 export async function framesReady(page: Page): Promise<void> {
   await galleryReady(page);
   await expect(page.locator('[data-chart-pending]')).toHaveCount(0);
+  // #69 Part 1: every frame drawn, its labels' lazy faces included.
+  await expect(page.locator('[data-chart-frame][data-frame-drawn="false"]')).toHaveCount(0, {
+    timeout: 15_000,
+  });
 }
 
 /** Requests for engine artefacts (`assets/dash-engine-*`). */

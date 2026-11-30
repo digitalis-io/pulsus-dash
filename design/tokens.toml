@@ -15,6 +15,8 @@ hairline = "#FFFFFF14"
 # The line chart's value guides and the plot's bottom baseline (#282 Part 2b, VL-004).
 chart-grid = "#FFFFFF0F"
 chart-axis = "#FFFFFF24"
+# A time region's band (T27-007, #69 Part 1): the accent, faint, behind the marks.
+region = "#4D9BFF1A"
 text = "#E9EBEF"
 text-muted = "#9AA1AC"
 text-on-accent = "#F5F8FF"
@@ -139,6 +141,8 @@ hairline = "#1C223314"
 # The line chart's value guides and the plot's bottom baseline (#282 Part 2b).
 chart-grid = "#1C22330F"
 chart-axis = "#1C223329"
+# A time region's band (T27-007, #69 Part 1).
+region = "#185FCC14"
 text = "#1B1E25"
 text-muted = "#565E6B"
 text-on-accent = "#FFFFFF"
@@ -340,6 +344,11 @@ chip = 0.12
 area = 0.28
 # The line chart's total area tint at the plot top (#282 Part 2b, ADR-0036): split over 1–4 series.
 chart-area = 0.18
+# Threshold areas and ranged events (T27-007): a state or `text-muted` fill behind the marks.
+threshold-area = 0.12
+# The 3D overlay planes and slabs (T27 §4.3, #69 Part 1): translucent enough to see the lanes
+# through.
+plane = 0.22
 
 [border]
 hairline = 1
@@ -430,6 +439,8 @@ range-reveal = 350
 # A chart following an auto-refresh: the camera glides to the window moved forward, once its data is
 # in (an ease-out on `easing-out`, so the newest points slide in from the right and settle).
 range-follow = 350
+# The 2D ↔ 3D morph of a chart (T27-012, #69 Part 1), on `easing-smooth`.
+morph-3d = 300
 easing-smooth = "cubic-bezier(0.45, 0, 0.2, 1)"
 easing-spring = "cubic-bezier(0.22, 1, 0.36, 1)"
 easing-zoom = "cubic-bezier(0.16, 1, 0.3, 1)"

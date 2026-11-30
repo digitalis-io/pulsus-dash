@@ -18,8 +18,8 @@
 use std::sync::atomic::Ordering;
 
 use dash_protocol::input::{
-    CAMERA_BYTES, HEADER_BYTES, OVERLAY_BYTES, RESIZE_BYTES, SELECT_BYTES, camera, header, overlay,
-    rec, resize, select,
+    CAMERA_BYTES, HEADER_BYTES, OVERLAY_BYTES, RESIZE_BYTES, SELECT_BYTES, VIEW_BYTES, camera,
+    header, overlay, rec, resize, select, view,
 };
 use dash_protocol::{RING_BYTES, off};
 use serde_json::json;
@@ -63,6 +63,14 @@ pub enum Record {
     },
     /// A click at (x, y) CSS px (plan #68 C2b §3.1).
     Select { frame: u32, x: f64, y: f64 },
+    /// The 3D view (#69 Part 1, ADR-0044): validated by `Frames::apply`.
+    View {
+        frame: u32,
+        mode: u8,
+        projection: u8,
+        /// t, p, yaw, pitch, distance, target x, y, z, lens, depth.
+        v: [f64; 10],
+    },
 }
 
 /// One record: its per-frame seq, the adapter's `performance.now()` at enqueue, the payload.
@@ -130,6 +138,26 @@ fn decode(word: impl Fn(u32) -> u32, at: u32, kind: u8, size: u32) -> Option<Dec
                 key: word(at + overlay::KEY),
                 box_x0: f64_at(at + overlay::BOX_X0),
                 box_x: f64_at(at + overlay::BOX_X),
+            }
+        }
+        (rec::VIEW, VIEW_BYTES) => {
+            let modes = word(at + view::MODE);
+            Record::View {
+                frame: word(at + view::FRAME),
+                mode: (modes & 0xFF) as u8,
+                projection: ((modes >> 8) & 0xFF) as u8,
+                v: [
+                    f64_at(at + view::T),
+                    f64_at(at + view::P),
+                    f64_at(at + view::YAW),
+                    f64_at(at + view::PITCH),
+                    f64_at(at + view::DISTANCE),
+                    f64_at(at + view::TARGET_X),
+                    f64_at(at + view::TARGET_Y),
+                    f64_at(at + view::TARGET_Z),
+                    f64_at(at + view::LENS),
+                    f64_at(at + view::DEPTH),
+                ],
             }
         }
         (rec::SELECT, SELECT_BYTES) => Record::Select {
@@ -275,6 +303,16 @@ pub fn log_json(d: &Decoded) -> serde_json::Value {
             json!([frame, hover, boxed, x, y, key, box_x0, box_x]),
         ),
         Record::Select { frame, x, y } => (rec::SELECT, frame, json!([frame, x, y])),
+        Record::View {
+            frame,
+            mode,
+            projection,
+            v,
+        } => {
+            let mut f = vec![json!(frame), json!(mode), json!(projection)];
+            f.extend(v.iter().map(|x| json!(x)));
+            (rec::VIEW, frame, serde_json::Value::Array(f))
+        }
     };
     json!({"seq": d.seq, "kind": kind, "frame": frame, "tMs": d.t_ms, "f": f})
 }

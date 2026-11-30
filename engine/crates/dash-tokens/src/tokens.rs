@@ -57,6 +57,7 @@ pub mod colour {
         pub const RAMP_8: Rgba8 = Rgba8([0xB1, 0xD3, 0xF7, 0xFF]);
         pub const RAMP_9: Rgba8 = Rgba8([0xD8, 0xEA, 0xFE, 0xFF]);
         pub const REDUCED: Rgba8 = Rgba8([0xB4, 0xBC, 0xC8, 0xFF]);
+        pub const REGION: Rgba8 = Rgba8([0x4D, 0x9B, 0xFF, 0x1A]);
         pub const ROW_HOVER: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0x0D]);
         pub const ROW_SELECTED: Rgba8 = Rgba8([0x4F, 0x6A, 0x94, 0xFF]);
         pub const SEGMENT_THUMB: Rgba8 = Rgba8([0x35, 0x3A, 0x43, 0xFF]);
@@ -153,6 +154,7 @@ pub mod colour {
         pub const RAMP_8: Rgba8 = Rgba8([0x36, 0x53, 0x71, 0xFF]);
         pub const RAMP_9: Rgba8 = Rgba8([0x31, 0x3F, 0x4D, 0xFF]);
         pub const REDUCED: Rgba8 = Rgba8([0x4B, 0x53, 0x61, 0xFF]);
+        pub const REGION: Rgba8 = Rgba8([0x18, 0x5F, 0xCC, 0x14]);
         pub const ROW_HOVER: Rgba8 = Rgba8([0x1C, 0x22, 0x33, 0x0D]);
         pub const ROW_SELECTED: Rgba8 = Rgba8([0x52, 0x74, 0xAD, 0xFF]);
         pub const SEGMENT_THUMB: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0xFF]);
@@ -282,7 +284,9 @@ pub mod opacity {
     pub const CHIP: f32 = 0.12;
     pub const DIMMED: f32 = 0.35;
     pub const ICON: f32 = 0.85;
+    pub const PLANE: f32 = 0.22;
     pub const TAG: f32 = 0.18;
+    pub const THRESHOLD_AREA: f32 = 0.12;
 }
 
 pub mod border { pub const HAIRLINE: f32 = 1.0; }
@@ -344,6 +348,7 @@ pub mod motion {
     pub const FAST: f32 = 150.0;
     pub const FLOAT_OPEN: f32 = 200.0;
     pub const HOVER: f32 = 120.0;
+    pub const MORPH_3D: f32 = 300.0;
     pub const POP_CLOSE: f32 = 120.0;
     pub const POP_OPEN: f32 = 180.0;
     pub const QUICK: f32 = 100.0;

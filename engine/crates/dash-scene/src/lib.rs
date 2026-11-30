@@ -4,6 +4,8 @@
 pub mod area;
 mod build;
 pub mod camera;
+pub mod depth;
+pub mod forms;
 pub mod hover;
 pub mod layer;
 pub mod reveal;
@@ -11,15 +13,22 @@ pub mod selection;
 mod spec;
 pub mod style;
 mod summary;
+pub mod text_layer;
 
 pub use area::{AreaPiece, PieceClass, area_pieces, join_ends};
 pub use build::{Built, StageInfo, build, build_frame};
-pub use camera::{Camera, PlotCamera, YRange};
+pub use camera::{Camera, MorphCamera, OrbitCamera, PlotCamera, Projection, YRange};
+pub use depth::{DepthPlan, MAX_SERIES_3D, lane_alpha, plane_alpha};
 pub use selection::{SelectionIn, emphasis, matched, selection_band};
 pub use spec::{
-    LineSpec, MAX_THRESHOLDS, SpecError, ThresholdLine, ThresholdState, ValueRange, VisSpec,
+    AxisPlacement, AxisSide, AxisSpec, LineSpec, MAX_THRESHOLDS, RegionBand, SeriesStyle,
+    SpecError, ThresholdDirection, ThresholdDisplay, ThresholdLine, ThresholdState, ValueRange,
+    VisSpec,
 };
-pub use summary::{CommitEvent, FrameSummary, Gesture, TimeWindow, ValueAxisSummary, ValueCommit};
+pub use summary::{
+    CommitEvent, EventLabelBox, FrameSummary, Gesture, LabelBox, TimeWindow, ValueAxisSummary,
+    ValueCommit,
+};
 
 pub use dash_axes::{Band, PlotRect, ValueAxis, VisKind};
 pub use dash_scales::Range64;
@@ -64,6 +73,56 @@ pub struct Viewport {
     /// `data` stacked under the spec's style (T27-004), cached by the caller; None, or one of
     /// other data or another stack, is rebuilt by `build` (`style::stack_chunk`).
     pub stacked: Option<Arc<style::Stacked>>,
+    /// The 3D view's inputs (#69 Part 1): the morph's progress and the comparison layers.
+    pub view: ViewInputs,
+}
+
+/// One comparison layer's state (VIZ-147, plan §4.5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ComparisonState {
+    Loading,
+    Ready,
+    Failed,
+}
+
+/// A single series' comparison layer: the panel query at `offset_days` back, its samples shifted
+/// forward by the same.
+#[derive(Clone, Debug)]
+pub struct Comparison {
+    pub offset_days: u32,
+    pub state: ComparisonState,
+    pub data: Option<Arc<Chunk>>,
+}
+
+/// An event marker's detail (ADR-0023, T27 I-5): its label and, for a ranged event, its end.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EventMark {
+    pub id: String,
+    pub at_ms: f64,
+    /// A ranged event's end, ms (T27 I-5): its band; None for a point.
+    pub end_ms: Option<f64>,
+    /// The kind's glyph (TS `EventGlyph`): `◆` deploy, `⚙` config, `⚑` flag, none for a note.
+    pub glyph: Option<char>,
+    pub title: String,
+}
+
+/// The 3D view's inputs of a viewport (#69 Part 1), and the layer inputs it added: the time
+/// zone of the time axis and the events' detail.
+#[derive(Clone, Debug, Default)]
+pub struct ViewInputs {
+    /// The zone's offsets over the window ± a span (`zones.ts`); empty = UTC.
+    pub zone: Arc<dash_axes::ZoneTable>,
+    /// The events' labels and ranges, in call order; empty = no labels.
+    pub marks: Arc<[EventMark]>,
+    /// The morph's linear progress p (0 in 2D, 1 in orbit): the lane and plane fades.
+    pub p: f64,
+    /// The −1d and −7d layers of a single series (ignored in 2D).
+    pub comparison: Arc<[Comparison]>,
+    /// The ribbon → lanes crossfade: its progress, 1 when none runs.
+    pub compare_fade: Option<f64>,
+    /// The waterfall's front moving (#69 Part 1): the series in front before, and the eased
+    /// progress of the move to the current front (`motion.morph-3d`); None when none runs.
+    pub front_move: Option<(u32, f64)>,
 }
 
 /// A line crossfade (ADR-0039): the series drawn before, faded out over [`FADE_MS`] while the new

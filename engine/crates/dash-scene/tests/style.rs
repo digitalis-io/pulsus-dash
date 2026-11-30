@@ -231,6 +231,7 @@ fn bands_equal_the_fixture() {
                 .map(|l| ThresholdLine {
                     value: Some(fixture::num(&l["value"])),
                     state: state_of(&l["state"]).unwrap_or(ThresholdState::Watch),
+                    label: String::new(),
                 })
                 .collect();
             let dir = if r["direction"].as_str() == Some("below") {
@@ -348,6 +349,7 @@ fn viewport(json: &str) -> Viewport {
         fit: None,
         fade: None,
         stacked: None,
+        view: Default::default(),
     }
 }
 
@@ -366,9 +368,12 @@ fn a_stacked_fill_builds_before_its_strokes_with_raw_hover_values() {
             dash_marks::MarkItem::Fill { .. } => "Fill",
             dash_marks::MarkItem::Line { .. } => "Line",
             dash_marks::MarkItem::Overlay { .. } => "Overlay",
+            dash_marks::MarkItem::Text { .. } => "Text",
+            dash_marks::MarkItem::Planes { .. } => "Planes",
         })
         .collect();
-    assert_eq!(kinds, ["Guides", "Fill", "Line"]);
+    // The fill under the strokes; the axis labels (#69 Part 1) after them.
+    assert_eq!(kinds, ["Guides", "Fill", "Line", "Text"]);
     let Some(dash_marks::MarkItem::Fill { vertices, .. }) = built.list.items.get(1) else {
         panic!("no fill")
     };

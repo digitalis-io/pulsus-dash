@@ -35,6 +35,7 @@ fn batched_draws_equal_one_draw() {
             fit: None,
             fade: None,
             stacked: None,
+            view: Default::default(),
         };
         let (list, _) = dash_scene::build(&v);
         let mut one = Renderer::new(

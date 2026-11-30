@@ -53,7 +53,7 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f3
   let kind = (flags >> 4u) & 3u;
   let slot = flags & 15u;
   let lane = flags >> 16u;
-  let z = view.lane_z0 + f32(lane) * view.lane_dz;
+  let z = view.lane_z0 + lane_pos(lane) * view.lane_dz;
   var corner = array<vec2<f32>, 6>(vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0), vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0));
   let k = corner[vi % 6u];
   var o: AOut;

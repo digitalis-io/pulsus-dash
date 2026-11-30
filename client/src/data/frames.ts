@@ -8,6 +8,15 @@ import type { GeoFrame } from '../vis/geo/frame';
 import type { Basemap } from '../vis/geo/types';
 import type { Completeness } from './decode';
 
+/** One comparison layer of a single-series line (#69 Part 1 §4.5). */
+export interface ComparisonLayer {
+  readonly offset: '1d' | '7d';
+  readonly state: 'loading' | 'ready' | 'failed';
+  readonly series: SeriesFrame | null;
+  /** Why it failed (the notice's text); absent otherwise. */
+  readonly reason?: string;
+}
+
 /** A series' labels. */
 export type Labels = Readonly<Record<string, string>>;
 
@@ -148,6 +157,11 @@ export type FrameData =
       readonly fit?: TimeWindow;
       /** Line: fade from the series drawn before over 150 ms (ADR-0039); ignored with nothing drawn. */
       readonly transition?: 'crossfade';
+      /**
+       * A single-series line's comparison layers in 3D (#69 Part 1 §4.5, VIZ-147): the panel query
+       * at −1d and −7d, its samples shifted forward by the offset. Ignored in 2D.
+       */
+      readonly comparison?: readonly ComparisonLayer[];
       /**
        * State timeline: the query step, the gap threshold (T21-004); absent = the smallest step
        * between samples, else 1 ms. Other kinds ignore it.
