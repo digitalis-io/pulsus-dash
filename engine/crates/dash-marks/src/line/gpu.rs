@@ -342,6 +342,8 @@ pub(super) struct LineRef<'a> {
     pub(super) area: Option<crate::desc::Area>,
     pub(super) reveal: Option<crate::desc::Reveal>,
     pub(super) depth: crate::desc::LineDepth,
+    /// A `scheme` fill's bands (T27-003); empty: none.
+    pub(super) bands: &'a [crate::desc::LineBand],
 }
 
 impl<'a> LineRef<'a> {
@@ -363,6 +365,7 @@ impl<'a> LineRef<'a> {
                 area,
                 reveal,
                 depth,
+                bands,
             } => Some(Self {
                 chunk,
                 series,
@@ -379,6 +382,7 @@ impl<'a> LineRef<'a> {
                 area: *area,
                 reveal: *reveal,
                 depth: *depth,
+                bands,
             }),
             MarkItem::Guides { .. }
             | MarkItem::Overlay { .. }

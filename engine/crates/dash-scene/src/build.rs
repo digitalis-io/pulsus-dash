@@ -478,6 +478,7 @@ pub fn build_frame(v: &Viewport) -> Built {
                 area,
                 reveal,
                 depth,
+                bands: Vec::new(),
             }
         })
     };
