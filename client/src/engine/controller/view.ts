@@ -86,6 +86,11 @@ export class ViewController {
   /** The orbit's pose once in 3D, and the default it was fitted to. */
   private pose: Pose | null = null;
   private home: Pose | null = null;
+  /**
+   * The 3D end of the running morph, fixed when it starts: the default pose for a morph in, the
+   * pose on screen for a morph out; a reversal keeps it, so the picture never jumps.
+   */
+  private target: Pose | null = null;
   private dirty = false;
   private readonly held: (() => void)[] = [];
   private disposed = false;
@@ -122,10 +127,14 @@ export class ViewController {
     const to: 0 | 1 = view === '3d' ? 1 : 0;
     if (to === 1 && this.pose === null) this.fit();
     if (this.dir === null && this.p === to) return;
+    // A morph starting from rest fixes its 3D end; a reversal keeps the running one's.
+    if (this.dir === null) this.target = to === 1 && this.p === 0 ? this.home : this.pose;
     const cut = how === 'cut' || this.o.reducedMotion();
     if (cut) {
       this.dir = null;
       this.p = to;
+      this.settle();
+      this.dirty = true;
       this.request();
       return;
     }
@@ -237,16 +246,27 @@ export class ViewController {
       this.p = this.dir === 1 ? Math.min(1, this.p + step) : Math.max(0, this.p - step);
       if (this.p === this.dir) this.dir = null;
       this.send();
-      // Back in 2D: the next 3D starts at the default pose again.
-      if (this.p === 0 && this.dir === null) this.pose = this.home;
-      if (this.dir !== null) this.request();
-      else this.release();
+      if (this.dir !== null) {
+        this.request();
+        return;
+      }
+      this.settle();
+      this.release();
       return;
     }
     if (this.dirty || this.p === 0 || this.p === 1) {
       this.dirty = false;
       this.send();
     }
+    // A cut (or a morph ended by one) leaves nothing held.
+    this.release();
+  }
+
+  /** At rest: in 3D the orbit continues from the morph's end; back in 2D the next 3D is the default. */
+  private settle(): void {
+    if (this.p >= 1) this.pose = this.target ?? this.pose;
+    else if (this.p <= 0) this.pose = this.home;
+    this.target = null;
   }
 
   private send(): void {
@@ -254,8 +274,8 @@ export class ViewController {
     const p = this.p;
     const mode = p <= 0 ? 'flat' : p >= 1 ? 'orbit' : 'morph';
     const t = mode === 'morph' ? ease(p) : p;
-    // A morph in heads to the default pose; a morph out leaves from the pose on screen.
-    const target = mode === 'morph' && this.dir === 1 ? (this.home ?? pose) : pose;
+    // A morph runs between 2D and its fixed 3D end (the default pose in, the pose on screen out).
+    const target = mode === 'morph' ? (this.target ?? pose) : pose;
     this.host.send({ mode, t, p, pose: target });
     this.host.emit({ view: this.view(), p });
   }
