@@ -79,10 +79,8 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .time {
-    animation: none;
-  }
+:global(:where(:root[data-motion='reduced'])) .time {
+  animation: none;
 }
 
 .meta {
