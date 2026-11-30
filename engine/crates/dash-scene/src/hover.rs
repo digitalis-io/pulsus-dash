@@ -573,6 +573,7 @@ pub fn crosshair_3d(
         v: [0.0, 0.0, back],
         colour,
         fade: false,
+        scene: false,
     }];
     let lane = h
         .lane
@@ -586,6 +587,7 @@ pub fn crosshair_3d(
             v: [0.0, plot.height as f32, 0.0],
             colour,
             fade: false,
+            scene: false,
         });
     }
     out

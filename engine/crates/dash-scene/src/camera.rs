@@ -572,6 +572,13 @@ impl Camera {
         }
     }
 
+    /// How much of the 3D scene applies (owner decision 2026-11-30): its backdrop, the lines' glow
+    /// and the palette come in with the look, the waterfall's or the perspective view's; 0 in 2D
+    /// and at a front pose, where the picture is the 2D one (T27-011).
+    pub fn scene(&self) -> f64 {
+        0.0
+    }
+
     /// `view_proj` with the plot rect the 3D world box maps to (x ∈ [0, a] over the plot's width,
     /// y ∈ [0, 1] over its height, z in lanes). `Plot2D` and `Morph` at t = 0 are bit-equal to
     /// [`Camera::view_proj`]; `Morph` at t = 1 is bit-equal to its `Orbit3D` (plan §3.2).

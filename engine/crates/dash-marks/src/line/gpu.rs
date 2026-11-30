@@ -777,7 +777,7 @@ impl Renderer {
                     BACK_LANE_WIDTH,
                     FRONT_LANE_WIDTH,
                 ],
-                wf_lane: d.wf_lane.to_f32(),
+                wf_lane: d.wf_lane[0].to_f32(),
                 wf_compare: d.wf_compare.to_f32(),
                 wf_front: d.wf_front.to_f32(),
                 style: [

@@ -458,6 +458,7 @@ pub fn render_text_fallback(ctx: &GpuContext, theme: Theme) -> Result<Image, Str
             chip: None,
             anchor: TextAnchor::Plane,
             fade: false,
+            scene: false,
         }],
         shapes: Vec::new(),
     });

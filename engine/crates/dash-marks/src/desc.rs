@@ -62,11 +62,64 @@ pub struct View3d {
     /// How much of the perspective floor view's look applies (dash-scene `Camera::floor`): its
     /// slight depth fade of the back lanes, which keep their series colours.
     pub floor: f32,
-    /// The waterfall's colours (owner decision 2026-11-30): the back lanes' cool hue (its alpha:
-    /// their opacity), the comparison lane's warm accent and the selected lane's (the text).
-    pub wf_lane: Rgba8,
+    /// The waterfall's colours (owner decision 2026-11-30): the back lanes' hues across depth,
+    /// front, middle and back (their alpha: the lanes' opacity), the comparison lane's warm accent
+    /// and the selected lane's.
+    pub wf_lane: [Rgba8; 3],
     pub wf_compare: Rgba8,
     pub wf_front: Rgba8,
+    /// The scene the 3D view stands in (owner decision 2026-11-30): its backdrop, the lines' glow,
+    /// the floor and the labels.
+    pub scene: Scene3d,
+}
+
+/// How the lines' halo blends (owner decision 2026-11-30): added on the dark scene, so it glows;
+/// laid over the light one, where adding light would not show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GlowBlend {
+    Add,
+    Over,
+}
+
+/// The 3D scene's look (owner decision 2026-11-30; T27 §4.3). `strength` 0 is the 2D picture.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Scene3d {
+    /// How much of the scene applies: 0 in 2D and at a front pose, the look's progress on the way
+    /// to the waterfall or the perspective view, 1 there (dash-scene `Camera::scene`).
+    pub strength: f32,
+    /// The backdrop: the vertical gradient's top and floor, and the vignette (its alpha: the
+    /// corners' amount).
+    pub top: Rgba8,
+    pub floor: Rgba8,
+    pub vignette: Rgba8,
+    /// The value guides' colour in the scene.
+    pub grid: Rgba8,
+    /// The axis labels' and ticks' colour in the scene.
+    pub label: Rgba8,
+    /// The perspective lanes' lift (its alpha: how far each series colour mixes toward it).
+    pub lift: Rgba8,
+    /// The lines' halo; None: no halo (forced colours).
+    pub glow: Option<GlowBlend>,
+}
+
+impl Scene3d {
+    /// The scene of `theme` at strength 0, with a halo unless `glow` is false.
+    pub fn of(theme: dash_tokens::Theme, glow: bool) -> Self {
+        use dash_tokens::{ColourRole as R, colour};
+        Self {
+            strength: 0.0,
+            top: colour(theme, R::SceneTop),
+            floor: colour(theme, R::SceneFloor),
+            vignette: colour(theme, R::SceneVignette),
+            grid: colour(theme, R::SceneGrid),
+            label: colour(theme, R::SceneLabel),
+            lift: colour(theme, R::SceneLift),
+            glow: glow.then_some(match theme {
+                dash_tokens::Theme::Dark => GlowBlend::Add,
+                dash_tokens::Theme::Light => GlowBlend::Over,
+            }),
+        }
+    }
 }
 
 impl Default for View3d {
@@ -81,12 +134,16 @@ impl Default for View3d {
             cue: [0.0; 4],
             waterfall: 0.0,
             floor: 0.0,
-            wf_lane: waterfall_lane(dash_tokens::Theme::Dark),
+            wf_lane: waterfall_lanes(dash_tokens::Theme::Dark),
             wf_compare: dash_tokens::colour(
                 dash_tokens::Theme::Dark,
                 dash_tokens::ColourRole::WaterfallCompare,
             ),
-            wf_front: dash_tokens::colour(dash_tokens::Theme::Dark, dash_tokens::ColourRole::Text),
+            wf_front: dash_tokens::colour(
+                dash_tokens::Theme::Dark,
+                dash_tokens::ColourRole::WaterfallSelected,
+            ),
+            scene: Scene3d::of(dash_tokens::Theme::Dark, true),
         }
     }
 }
@@ -118,11 +175,15 @@ pub struct LineDepth {
     pub compare_lane: u32,
 }
 
-/// The waterfall's back-lane colour of `theme`: its cool hue at `opacity.waterfall-lane`.
-pub fn waterfall_lane(theme: dash_tokens::Theme) -> Rgba8 {
-    let c = dash_tokens::colour(theme, dash_tokens::ColourRole::WaterfallLane);
+/// The waterfall's back-lane colours of `theme` across depth (front, middle, back): cyan through
+/// teal to blue, at `opacity.waterfall-lane`.
+pub fn waterfall_lanes(theme: dash_tokens::Theme) -> [Rgba8; 3] {
+    use dash_tokens::ColourRole as R;
     let a = (dash_tokens::opacity::WATERFALL_LANE * 255.0).round() as u8;
-    Rgba8([c.0[0], c.0[1], c.0[2], a])
+    [R::WaterfallNear, R::WaterfallMid, R::WaterfallFar].map(|r| {
+        let c = dash_tokens::colour(theme, r);
+        Rgba8([c.0[0], c.0[1], c.0[2], a])
+    })
 }
 
 impl Default for LineDepth {
@@ -191,6 +252,9 @@ pub struct TextRun {
     pub anchor: TextAnchor,
     /// The run fades in with the overlay planes (p ∈ [0.5, 1]).
     pub fade: bool,
+    /// An axis label: it takes the scene's label colour as the scene comes in (owner decision
+    /// 2026-11-30).
+    pub scene: bool,
 }
 
 /// A rounded rect behind a run.
@@ -212,6 +276,9 @@ pub struct PlaneQuad {
     pub colour: Rgba8,
     /// Alpha × the plane fade (p ∈ [0.5, 1]); false: always at its alpha (the front faces).
     pub fade: bool,
+    /// An axis tick: it takes the scene's label colour as the scene comes in (owner decision
+    /// 2026-11-30).
+    pub scene: bool,
 }
 
 /// A mark item.

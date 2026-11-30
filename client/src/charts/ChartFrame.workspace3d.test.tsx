@@ -173,6 +173,23 @@ describe('unit:workspace-3d', () => {
     });
   });
 
+  it('the header shows the title with a 3D tag, on the glass material', async () => {
+    // Owner decision 2026-11-30: the chart's title and a small "3D" tag (decorative: the dialog's
+    // name stays the title); the modal surface is the glass material, so the board shows faintly.
+    const engine = fakeEngine();
+    mount(engine, new StubApi());
+    const panel = engine.frames[0];
+    if (panel === undefined) throw new Error('no frame');
+    ready(panel);
+    await userEvent.click(screen.getByRole('button', { name: '3D view' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Queries per second' });
+    const heading = screen.getByRole('heading', { name: 'Queries per second' });
+    const tag = heading.querySelector('[data-tag]');
+    expect(tag?.textContent).toBe('3D');
+    expect(tag?.getAttribute('aria-hidden')).toBe('true');
+    expect(dialog.closest('[data-material="glass"]')).not.toBeNull();
+  });
+
   it('on Canvas 2D the 3D button is disabled and opens nothing', () => {
     const engine = fakeEngine();
     mount(engine, new StubApi());

@@ -666,6 +666,7 @@ pub fn build_frame(v: &Viewport) -> Built {
     }
     let info = forms::Info3d {
         theme: v.theme,
+        glow: spec.glow,
         plot,
         depth: plan.depth,
         spacing: plan.spacing,

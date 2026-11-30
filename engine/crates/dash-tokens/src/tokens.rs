@@ -60,6 +60,13 @@ pub mod colour {
         pub const REGION: Rgba8 = Rgba8([0x4D, 0x9B, 0xFF, 0x1A]);
         pub const ROW_HOVER: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0x0D]);
         pub const ROW_SELECTED: Rgba8 = Rgba8([0x4F, 0x6A, 0x94, 0xFF]);
+        pub const SCENE_FLOOR: Rgba8 = Rgba8([0x16, 0x29, 0x4A, 0xFF]);
+        pub const SCENE_FLOOR_PLANE: Rgba8 = Rgba8([0x4D, 0x9B, 0xFF, 0x14]);
+        pub const SCENE_GRID: Rgba8 = Rgba8([0x7D, 0xBB, 0xFF, 0x1F]);
+        pub const SCENE_LABEL: Rgba8 = Rgba8([0x8F, 0xA6, 0xC6, 0xFF]);
+        pub const SCENE_LIFT: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0x2E]);
+        pub const SCENE_TOP: Rgba8 = Rgba8([0x0A, 0x14, 0x26, 0xFF]);
+        pub const SCENE_VIGNETTE: Rgba8 = Rgba8([0x02, 0x05, 0x0C, 0xB3]);
         pub const SEGMENT_THUMB: Rgba8 = Rgba8([0x35, 0x3A, 0x43, 0xFF]);
         pub const SEGMENT_TRACK: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0x0A]);
         pub const SELECTION: Rgba8 = Rgba8([0x5B, 0x9B, 0xFF, 0x29]);
@@ -100,7 +107,10 @@ pub mod colour {
         pub const WATCH: Rgba8 = Rgba8([0xD9, 0xC8, 0x4A, 0xFF]);
         pub const WATCH_TEXT: Rgba8 = Rgba8([0xD9, 0xC8, 0x4A, 0xFF]);
         pub const WATERFALL_COMPARE: Rgba8 = Rgba8([0xFF, 0x9E, 0x4A, 0xFF]);
-        pub const WATERFALL_LANE: Rgba8 = Rgba8([0x7D, 0xBB, 0xFF, 0xFF]);
+        pub const WATERFALL_FAR: Rgba8 = Rgba8([0x4A, 0x7D, 0xFF, 0xFF]);
+        pub const WATERFALL_MID: Rgba8 = Rgba8([0x2E, 0xC9, 0xB8, 0xFF]);
+        pub const WATERFALL_NEAR: Rgba8 = Rgba8([0x5C, 0xE1, 0xFF, 0xFF]);
+        pub const WATERFALL_SELECTED: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0xFF]);
     }
     pub mod light {
         use crate::Rgba8;
@@ -159,6 +169,13 @@ pub mod colour {
         pub const REGION: Rgba8 = Rgba8([0x18, 0x5F, 0xCC, 0x14]);
         pub const ROW_HOVER: Rgba8 = Rgba8([0x1C, 0x22, 0x33, 0x0D]);
         pub const ROW_SELECTED: Rgba8 = Rgba8([0x52, 0x74, 0xAD, 0xFF]);
+        pub const SCENE_FLOOR: Rgba8 = Rgba8([0xF4, 0xF8, 0xFE, 0xFF]);
+        pub const SCENE_FLOOR_PLANE: Rgba8 = Rgba8([0x18, 0x5F, 0xCC, 0x12]);
+        pub const SCENE_GRID: Rgba8 = Rgba8([0x18, 0x5F, 0xCC, 0x1F]);
+        pub const SCENE_LABEL: Rgba8 = Rgba8([0x46, 0x5E, 0x83, 0xFF]);
+        pub const SCENE_LIFT: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0x00]);
+        pub const SCENE_TOP: Rgba8 = Rgba8([0xE2, 0xEC, 0xFA, 0xFF]);
+        pub const SCENE_VIGNETTE: Rgba8 = Rgba8([0x8F, 0xA8, 0xCC, 0x40]);
         pub const SEGMENT_THUMB: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0xFF]);
         pub const SEGMENT_TRACK: Rgba8 = Rgba8([0x1C, 0x22, 0x33, 0x0D]);
         pub const SELECTION: Rgba8 = Rgba8([0x25, 0x63, 0xC9, 0x29]);
@@ -199,7 +216,10 @@ pub mod colour {
         pub const WATCH: Rgba8 = Rgba8([0x8A, 0x7A, 0x0F, 0xFF]);
         pub const WATCH_TEXT: Rgba8 = Rgba8([0x7B, 0x6C, 0x01, 0xFF]);
         pub const WATERFALL_COMPARE: Rgba8 = Rgba8([0xC8, 0x62, 0x0C, 0xFF]);
-        pub const WATERFALL_LANE: Rgba8 = Rgba8([0x1F, 0x6F, 0xD6, 0xFF]);
+        pub const WATERFALL_FAR: Rgba8 = Rgba8([0x2A, 0x5F, 0xD0, 0xFF]);
+        pub const WATERFALL_MID: Rgba8 = Rgba8([0x0E, 0x8C, 0x80, 0xFF]);
+        pub const WATERFALL_NEAR: Rgba8 = Rgba8([0x0A, 0x93, 0xBD, 0xFF]);
+        pub const WATERFALL_SELECTED: Rgba8 = Rgba8([0x0B, 0x1F, 0x3F, 0xFF]);
     }
 }
 
@@ -238,6 +258,7 @@ pub mod size {
     pub const CHART_BRUSH_MIN: f32 = 4.0;
     pub const CHART_DASH: f32 = 4.0;
     pub const CHART_DASH_GAP: f32 = 5.0;
+    pub const CHART_GLOW: f32 = 6.0;
     pub const CHART_LINE: f32 = 1.5;
     pub const CHART_SPARKLINE: f32 = 32.0;
     pub const CHART_STAT: f32 = 120.0;
@@ -288,6 +309,8 @@ pub mod opacity {
     pub const CHIP: f32 = 0.12;
     pub const DEPTH_FADE: f32 = 0.25;
     pub const DIMMED: f32 = 0.35;
+    pub const GLOW: f32 = 0.2;
+    pub const GLOW_SELECTED: f32 = 0.45;
     pub const ICON: f32 = 0.85;
     pub const PLANE: f32 = 0.22;
     pub const TAG: f32 = 0.18;

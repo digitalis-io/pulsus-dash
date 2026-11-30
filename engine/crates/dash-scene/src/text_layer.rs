@@ -54,6 +54,7 @@ fn run(text: String, at: [f64; 2], align: Align, baseline: Baseline, colour: Rgb
         chip: None,
         anchor: TextAnchor::Plane,
         fade: false,
+        scene: false,
     }
 }
 

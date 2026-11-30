@@ -31,6 +31,8 @@ pub struct Info3d {
     pub back_lane: f32,
     /// The theme (the waterfall's colours).
     pub theme: Theme,
+    /// The lines' halo in the scene (the spec's `glow`: off under forced colours).
+    pub glow: bool,
 }
 
 /// Sets the list's view for `camera` at morph progress `p` (plan §3.1–§3.3): its `view_proj`, the
@@ -56,9 +58,10 @@ pub fn apply_view(list: &mut DrawList, camera: &Camera, p: f64, css: Size64, inf
         cue: cue.map(|c| c as f32),
         waterfall: camera.waterfall() as f32,
         floor: camera.floor() as f32,
-        wf_lane: dash_marks::desc::waterfall_lane(info.theme),
+        wf_lane: dash_marks::desc::waterfall_lanes(info.theme),
         wf_compare: colour(info.theme, ColourRole::WaterfallCompare),
         wf_front: colour(info.theme, ColourRole::Text),
+        scene: dash_marks::desc::Scene3d::of(info.theme, info.glow),
     };
 }
 
@@ -343,6 +346,7 @@ fn front(css: [f32; 4], colour: Rgba8) -> PlaneQuad {
         v: [0.0, css[3], 0.0],
         colour,
         fade: false,
+        scene: false,
     }
 }
 
@@ -370,6 +374,7 @@ pub fn planes_3d(o: &Overlays3d) -> Vec<PlaneQuad> {
                 v: [0.0, 0.0, back],
                 colour: c,
                 fade: true,
+                scene: false,
             });
             // Right face.
             out.push(PlaneQuad {
@@ -378,6 +383,7 @@ pub fn planes_3d(o: &Overlays3d) -> Vec<PlaneQuad> {
                 v: [0.0, 0.0, back],
                 colour: c,
                 fade: true,
+                scene: false,
             });
         }
     }
@@ -404,6 +410,7 @@ pub fn planes_3d(o: &Overlays3d) -> Vec<PlaneQuad> {
                 v: [0.0, 0.0, back],
                 colour: with_alpha(colour(o.theme, role), plane_a),
                 fade: true,
+                scene: false,
             });
         }
     }
@@ -421,6 +428,7 @@ pub fn planes_3d(o: &Overlays3d) -> Vec<PlaneQuad> {
             v: [0.0, 0.0, back],
             colour: muted,
             fade: true,
+            scene: false,
         });
     }
     out
@@ -439,7 +447,7 @@ pub fn lane_floor(
     theme: Theme,
 ) -> Vec<PlaneQuad> {
     let floor = (plot.y + plot.height) as f32;
-    let lane_c = with_alpha(dash_marks::desc::waterfall_lane(theme), 0.35);
+    let lane_c = with_alpha(dash_marks::desc::waterfall_lanes(theme)[0], 0.35);
     let front_c = with_alpha(colour(theme, ColourRole::Text), 0.35);
     let mut seen = std::collections::BTreeSet::new();
     let mut out = Vec::new();
@@ -458,6 +466,7 @@ pub fn lane_floor(
             v: [0.0, 0.0, 0.06],
             colour: if Some(l) == front { front_c } else { lane_c },
             fade: true,
+            scene: false,
         });
     }
     let grid = colour(theme, ColourRole::ChartGrid);
@@ -468,6 +477,7 @@ pub fn lane_floor(
             v: [0.0, 0.0, back_lane],
             colour: grid,
             fade: true,
+            scene: false,
         });
     }
     out
@@ -494,6 +504,7 @@ pub fn comparison_labels(plot: &PlotRect, view: &ViewInputs, theme: Theme) -> Ve
             chip: None,
             anchor: TextAnchor::Billboard,
             fade: true,
+            scene: false,
         })
         .collect()
 }
