@@ -11,7 +11,7 @@ import { isChartSort } from '../boards/options';
 import type { Completeness } from '../data/decode';
 import type { CategoryMember, CategoryRow, Coverage, Mark } from '../data/frames';
 import type { PieSpec, SummaryFacts, Unit } from '../engine/api';
-import { pieRadius } from '../engine/canvas2d/pieLayout';
+import { pieRadius, pieShare, pieWhole } from '../engine/canvas2d/pieLayout';
 import { t } from '../i18n/t';
 import type { ExploreResult } from './autovis';
 import { barchartModel, type BarchartModel } from './barchart';
@@ -41,8 +41,11 @@ export function pieGuard(all: readonly Mark[]): PieGuard {
   if (all.some((m) => !Number.isFinite(m.value) || m.value < 0)) {
     return { kind: 'bars', notice: t('pie.guard.negative') };
   }
-  const total = all.reduce((sum, m) => sum + m.value, 0);
-  return total > 0 ? { kind: 'pie' } : { kind: 'bars', notice: t('pie.guard.zero') };
+  // Every part is finite and ≥ 0 here, so the total is > 0 exactly when one part is (summing could
+  // overflow to infinity).
+  return all.some((m) => m.value > 0)
+    ? { kind: 'pie' }
+    : { kind: 'bars', notice: t('pie.guard.zero') };
 }
 
 export interface PieModel {
@@ -153,17 +156,17 @@ const nonOk = (m: Mark): boolean =>
   m.state === 'watch' || m.state === 'degraded' || m.state === 'failing';
 
 /**
- * The wedges of `all` at radius `r` (T22-004): every part whose arc 2πr × value / total is under
- * 6 px joins one `other (n)` row, keyed `other:pie`, valued by its members' sum and drawn last; a
- * single small part keeps its own wedge (an aggregate of one names nothing new). A non-OK part
- * never merges: its state stays visible (T22-023).
+ * The wedges of `all` at radius `r` (T22-004): every part whose arc 2πr × share is under 6 px joins
+ * one `other (n)` row, keyed `other:pie`, valued by its members' sum and drawn last; a single small
+ * part makes `other (1)`, so no wedge is too thin to see or pick. The share is overflow-safe
+ * (`pieShare`). A non-OK part never merges: its state stays visible (T22-023).
  */
 export function pieWedges(all: readonly CategoryRow[], r: number): CategoryRow[] {
-  const total = all.reduce((sum, m) => sum + m.value, 0);
+  const whole = pieWhole(all.map((m) => m.value));
   const small = (m: CategoryRow): boolean =>
-    total > 0 && (2 * Math.PI * r * m.value) / total < MIN_ARC_PX && !nonOk(m);
+    whole.sum > 0 && 2 * Math.PI * r * pieShare(m.value, whole) < MIN_ARC_PX && !nonOk(m);
   const merged = all.filter(small);
-  if (merged.length < 2) return [...all];
+  if (merged.length === 0) return [...all];
   const members: CategoryMember[] = merged.map((m) => ({
     key: m.key,
     labels: m.labels,
