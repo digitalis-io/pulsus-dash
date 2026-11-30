@@ -60,6 +60,7 @@
 | [0064](0064-evaluation-results-and-version-regression.md) | Evaluation results use the semconv `gen_ai.evaluation.result` shape; version regression is a sequential rank test with alpha spending; amends 0012 decision 5 (optional OTLP sink for results) | Proposed |
 | [0065](0065-genai-detectors-are-out-of-process-plugins.md) | Safety and quality detectors run asynchronously behind one contract; customer detectors are out-of-process endpoints | Proposed |
 | [0066](0066-ai-observability-views-on-the-engine.md) | AI observability views are engine kinds with an exact 2D twin: surface, bubble fleet, token river (`sankey`) and run spiral (`spiral`); amends 0014 §3 | Proposed |
+| [0069](0069-alert-rules-own-their-queries-and-links.md) | Alert rules own their queries; chart and standalone rules are one entity with optional board links stored on the rule; panels never embed rules; drift is detected by query hash and re-synced only by a new version; unlinking never deletes | Proposed |
 
 Format: context, decision, consequences. An ADR is immutable once Accepted. It can be changed
 only by a later ADR that supersedes it.
