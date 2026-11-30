@@ -156,6 +156,15 @@ export interface Sources {
   seriesName: (labels: Record<string, string>) => string;
   mulberry32: (seed: number) => () => number;
   minValueBand: (ctx: Record<string, unknown>, unit: Unit) => number;
+  timeTicks: (a: {
+    fromMs: number;
+    toMs: number;
+    widthPx: number;
+    timeZone: string;
+    measure: (s: string) => number;
+    minGapPx: number;
+  }) => { ms: number; x: number; label: string; major: boolean }[];
+  windowZone: (tz: string, fromMs: number, toMs: number) => [number, number][];
   MAX_SERIES: number;
   lineStats: (s: readonly Series[]) => { min: number | null; max: number | null };
   lineColumns: (ts: Float64Array, vs: Float64Array, w: Window, plot: Plot) => (Column | null)[];
@@ -168,6 +177,7 @@ export interface Sources {
   negatedExtent: (w: { min: number; max: number }, style: unknown) => { min: number; max: number };
   axisUnitOf: (spec: unknown) => Unit;
   font: { size: { xs: number }; advance: { mono: number } };
+  space: Record<string, number>;
   InputRing: new (
     memory: { buffer: SharedArrayBuffer },
     cb: number,
@@ -246,6 +256,8 @@ async function load(): Promise<Sources> {
       'engine/canvas2d/selection.ts',
       'data/frames.ts',
       'test/random.ts',
+      'engine/canvas2d/timeTicks.ts',
+      'engine/zones.ts',
     ].map(mod),
   );
   return Object.assign({}, ...parts) as Sources;
@@ -706,6 +718,8 @@ function layoutRows(s: Sources, entries: readonly Entry[]): unknown[] {
     plot: l.plot,
     ticks: l.ticks,
     labels: l.labels,
+    // #69 Part 1 (unit:layout-parity): the minimum value band the layout used (T02-011).
+    minBand: s.minValueBand(fakeCtx(s, []), unit),
   });
   for (const e of parityEntries(entries)) {
     rows.push(
@@ -1050,16 +1064,121 @@ function hoverRows(s: Sources, entries: readonly Entry[]): unknown[] {
   return rows;
 }
 
+const TICK_ZONES = [
+  'UTC',
+  'Europe/London',
+  'America/New_York',
+  'Australia/Lord_Howe',
+  'Asia/Kolkata',
+] as const;
+const DAY = 86_400_000;
+
+/**
+ * `time-ticks.json` (#69 Part 1, unit:time-ticks-parity): widths {40, 200, 1 118, 8 000} × spans
+ * {1 s, 5 min, 6 h, 7 d, 5 y} × the five zones, from the gallery window's start, then each zone's
+ * 2026 DST days (6 h and 1 d windows around each transition, at 1 118 and 8 000 px); each with the
+ * zone table the main thread sends (window ± one span) and `timeTicks` measured in the axis face.
+ */
+function timeTickRows(s: Sources): unknown[] {
+  const measure = (t: string): number =>
+    Array.from(t).length * s.font.advance.mono * s.font.size.xs;
+  const minGap = s.space['2'] ?? 8;
+  const rows: unknown[] = [];
+  const row = (zone: string, fromMs: number, toMs: number, widthPx: number): void => {
+    rows.push({
+      zone,
+      fromMs,
+      toMs,
+      widthPx,
+      minGap,
+      table: s.windowZone(zone, fromMs, toMs),
+      ticks: s
+        .timeTicks({ fromMs, toMs, widthPx, timeZone: zone, measure, minGapPx: minGap })
+        .map((t) => ({ ms: t.ms, x: t.x, label: t.label, major: t.major })),
+    });
+  };
+  const spans = [1000, 300_000, 6 * 3_600_000, 7 * DAY, 5 * 365 * DAY];
+  for (const zone of TICK_ZONES) {
+    for (const w of [40, 200, 1118, 8000]) {
+      for (const span of spans) row(zone, GALLERY_WINDOW.fromMs, GALLERY_WINDOW.fromMs + span, w);
+    }
+  }
+  for (const zone of TICK_ZONES.slice(1)) {
+    const table = s.windowZone(zone, Date.UTC(2026, 0, 1), Date.UTC(2026, 11, 31));
+    for (const [at] of table.slice(1)) {
+      for (const w of [1118, 8000]) {
+        row(zone, at - 3 * 3_600_000, at + 3 * 3_600_000, w);
+        row(zone, at - DAY / 2, at + DAY / 2, w);
+      }
+    }
+  }
+  return rows;
+}
+
+/** The 24 fixed strings of `unit:text-shape` (plan §5). */
+const FIXED_STRINGS = [
+  '12:22',
+  '-88.8µ',
+  '1.2k rps',
+  'fi->',
+  '‹masked›',
+  '+12',
+  '€38k/h',
+  'since 12:22 (40 min)',
+  'p99 2.4 s',
+  '1h 3m',
+  '797 in band',
+  '⚠',
+  '◆',
+  '00:00',
+  'Mon 27',
+  '2026',
+  '-0',
+  'NaN',
+  '∞',
+  '1.84 GiB',
+  '0.001',
+  '100 %',
+  'WWWW',
+  'iiii',
+];
+
+/** Every distinct value label of `layout.json`, sorted (`labels.json`). */
+function labelRows(layout: readonly unknown[]): string[] {
+  const out = new Set<string>();
+  for (const r of layout) for (const l of (r as { labels: string[] }).labels) out.add(l);
+  return [...out].sort();
+}
+
+/** `text-strings.json`: printable ASCII singly, the labels, the time-tick labels, the fixed set. */
+function textStrings(labels: readonly string[], ticks: readonly unknown[]): string[] {
+  const out = new Set<string>();
+  for (let c = 0x20; c <= 0x7e; c++) out.add(String.fromCharCode(c));
+  for (const l of labels) out.add(l);
+  const tickLabels = new Set<string>();
+  for (const r of ticks)
+    for (const t of (r as { ticks: { label: string }[] }).ticks) tickLabels.add(t.label);
+  for (const l of [...tickLabels].sort()) out.add(l);
+  for (const f of FIXED_STRINGS) out.add(f);
+  return [...out];
+}
+
 /** Every fixture file name → its JSON text. */
 export async function fixtures(): Promise<Record<string, string>> {
   const s = await load();
   const entries = s.galleryEntries(GALLERY_WINDOW);
+  const layout = layoutRows(s, entries);
+  const ticks = timeTickRows(s);
+  const labels = labelRows(layout);
   return {
     'format.json': json(formatRows(s)),
     'ticks.json': json(ticksRows(s)),
     'ticks-extreme.json': json(ticksExtremeRows(s)),
     'pow.json': json(powRows()),
-    'layout.json': json(layoutRows(s, entries)),
+    'layout.json': json(layout),
+    'time-ticks.json': json(ticks),
+    'labels.json': json(labels),
+    'text-strings.json': json(textStrings(labels, ticks)),
     'columns.json': json(columnRows(s)),
     'palette.json': json(paletteRows(s)),
     'synth.json': json(synthRows(s, entries)),

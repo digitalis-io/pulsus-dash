@@ -39,6 +39,7 @@ import {
   type MemberSection,
 } from './members';
 import type { InspectorModel, NavView, Pivot } from './types';
+import { reducedMotion } from '../theme/motion';
 
 /** The crossfade and the close (T25 §4.4): `motion.fast`. */
 const FADE_MS = 150;
@@ -83,15 +84,6 @@ export interface InspectorNav {
   readonly titles: readonly string[];
   /** Back to depth `to` (`pop {to}`). */
   readonly onPop: (to: number) => void;
-}
-
-/** Reduced motion, read per event (VL-016). */
-function reducedMotion(): boolean {
-  try {
-    return globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  } catch {
-    return false;
-  }
 }
 
 interface Layer {

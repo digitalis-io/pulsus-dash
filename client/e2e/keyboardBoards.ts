@@ -313,12 +313,25 @@ export function boardSteps(s: Script) {
         });
       });
     },
-    async viewTools(uid: 'b-1' | 'b-3'): Promise<void> {
-      await test.step(`L24 View tools: ${uid}`, async () => {
-        const titles = uid === 'b-1' ? B1_PANELS : B3_PANELS;
+    /**
+     * L24 on `uid`: the shell links, each panel's tools, the board's View drain and each panel's
+     * full screen and menu drains. `o` runs a share of it (b-1 is split between K3 and K6): only the
+     * panels `titles` and their drains, with or without the shell links and the View drain.
+     */
+    async viewTools(
+      uid: 'b-1' | 'b-3',
+      o: { titles?: readonly string[]; shell?: boolean; view?: boolean } = {},
+    ): Promise<void> {
+      const titles = o.titles ?? (uid === 'b-1' ? B1_PANELS : B3_PANELS);
+      const name = o.titles === undefined ? uid : `${uid} ${titles.join(', ')}`;
+      await test.step(`L24 View tools: ${name}`, async () => {
         const url = `/t/demo/board/${uid}`;
+        // Request latency's tools are 47 tab stops from the top of b-1 since the log panel's Filter
+        // lines field (#366), past `focus`'s 45; Firefox did not reach them by the way back either.
+        // Reach every panel's tools as L34 reaches the log panels.
+        const far = { max: 160 };
         await s.goto(url);
-        await s.shellAfter(await s.linkKeys(), () => s.goto(url));
+        if (o.shell ?? true) await s.shellAfter(await s.linkKeys(), () => s.goto(url));
         for (const title of titles) {
           await s.goto(url);
           // Open in Explore waits for the panel's answer (plan #64 §3.5): a disabled button until then.
@@ -328,7 +341,7 @@ export function boardSteps(s: Script) {
             await expect(
               page.getByRole('link', { name: `Open in Explore: ${title}` }),
             ).toBeVisible();
-            await s.on(`link "Open in Explore: ${title}"`);
+            await s.on(`link "Open in Explore: ${title}"`, 'Enter', far);
             await expect.poll(() => s.path()).toMatch(/^\/t\/demo\/explore\/(metrics|logs)$/);
             expect(s.search()['q']).toBeTruthy();
             // The histogram panel's query in Explore: the stub's buckets are its rows, drawn as a
@@ -353,7 +366,7 @@ export function boardSteps(s: Script) {
           }
           await s.goto(url);
           const full = page.getByRole('button', { name: `Full screen: ${title}` });
-          await s.on(`button "Full screen: ${title}"`);
+          await s.on(`button "Full screen: ${title}"`, 'Enter', far);
           const d = page.getByRole('dialog', { name: title });
           await expect(d).toBeVisible();
           if ((await d.getByRole('slider').count()) > 0) {
@@ -373,10 +386,10 @@ export function boardSteps(s: Script) {
             ).toBeVisible();
           }
           const copyAt = linked ? 4 : 3;
-          await s.menuItem(`button "Panel menu: ${title}"`, copyAt);
+          await s.menuItem(`button "Panel menu: ${title}"`, copyAt, far);
           await expect.poll(() => page.evaluate(() => window.__copied.at(-1) ?? '')).not.toBe('');
           if (linked) {
-            await s.menuItem(`button "Panel menu: ${title}"`, 3);
+            await s.menuItem(`button "Panel menu: ${title}"`, 3, far);
             await expect.poll(() => s.path()).toMatch(/^\/t\/demo\/explore\/(metrics|logs)$/);
             await s.goto(url);
             await showPanel(title);
@@ -384,7 +397,7 @@ export function boardSteps(s: Script) {
               page.getByRole('link', { name: `Open in Explore: ${title}` }),
             ).toBeVisible();
           }
-          await s.menuItem(`button "Panel menu: ${title}"`, 1);
+          await s.menuItem(`button "Panel menu: ${title}"`, 1, far);
           await expect(
             page.getByRole('heading', { level: 3, name: `${title} (copy)` }),
           ).toBeVisible();
@@ -395,7 +408,7 @@ export function boardSteps(s: Script) {
             `${uid} copy of ${title}`,
             async () => {
               await s.goto(url);
-              await s.menuItem(`button "Panel menu: ${title}"`, 1);
+              await s.menuItem(`button "Panel menu: ${title}"`, 1, far);
               await expect(
                 page.getByRole('heading', { level: 3, name: `${title} (copy)` }),
               ).toBeVisible();
@@ -413,13 +426,13 @@ export function boardSteps(s: Script) {
             panelNamed(`${title} (copy)`),
           );
           await s.goto(url);
-          await s.menuItem(`button "Panel menu: ${title}"`, 2);
+          await s.menuItem(`button "Panel menu: ${title}"`, 2, far);
           await expect(page.getByRole('button', { name: 'Add panel', exact: true })).toBeFocused();
           await expect(
             page.getByRole('heading', { level: 3, name: title, exact: true }),
           ).toHaveCount(0);
           await s.goto(url);
-          await s.menuItem(`button "Panel menu: ${title}"`, 0);
+          await s.menuItem(`button "Panel menu: ${title}"`, 0, far);
           await expect(editor).toBeVisible();
           // The preview's crosshair (#90), named after the panel: End sets it, Escape clears it.
           await editor.locator('[data-preview-host] > *').first().waitFor();
@@ -435,19 +448,21 @@ export function boardSteps(s: Script) {
         // #90: Add panel opens the modal editor, which a drain replays from its entry state. The View
         // drain starts in View, so Edit board and Add panel are operated here, from Edit: the View
         // drain then stays in View, and the Edit drains of L26 (entered in Edit) take the rest.
-        await s.goto(url);
-        await s.on('button "Edit board"');
-        await s.on('button "Add panel"');
-        await closeEditor();
-        await s.drain(`${uid} view`, () => s.goto(url));
+        if (o.view ?? true) {
+          await s.goto(url);
+          await s.on('button "Edit board"');
+          await s.on('button "Add panel"');
+          await closeEditor();
+          await s.drain(`${uid} view`, () => s.goto(url));
+        }
         for (const title of titles) {
           await s.drain(`${uid} full screen ${title}`, async () => {
             await s.goto(url);
-            await s.on(`button "Full screen: ${title}"`);
+            await s.on(`button "Full screen: ${title}"`, 'Enter', far);
           });
           await s.drain(`${uid} panel menu ${title}`, async () => {
             await s.goto(url);
-            await s.on(`button "Panel menu: ${title}"`);
+            await s.on(`button "Panel menu: ${title}"`, 'Enter', far);
           });
         }
       });
@@ -661,11 +676,25 @@ export function boardSteps(s: Script) {
         await press('Escape');
         await expect(editor.getByRole('button', { name: 'Run query' })).toBeFocused();
         await expect(editor).toBeVisible();
-        // Bar chart follows Stat (#173 Part 3b); Map follows Bar chart (#234 Part 3).
-        const kinds = ['Auto', 'Line', 'Bars', 'Heatmap', 'Stat', 'Bar chart', 'Map', 'Logs'];
+        // Bar chart follows Stat (#173 Part 3b), Pie (#175) and State timeline (#170) follow it, then
+        // Map (#234 Part 3); Table (#414) and Bar gauge (#415) precede Logs.
+        const kinds = [
+          'Auto',
+          'Line',
+          'Bars',
+          'Heatmap',
+          'Stat',
+          'Bar chart',
+          'Pie',
+          'State timeline',
+          'Map',
+          'Table',
+          'Bar gauge',
+          'Logs',
+        ];
         // Auto reads "Auto (<vis>)" once the panel has a result (plan #64 §3.8).
         for (const [i, kind] of kinds.entries()) {
-          await s.on(/^button "\w+( chart)?( \(\w+\))? Visualisation"$/);
+          await s.on(/^button "\w+( chart| gauge| timeline)?( \(\w+\))? Visualisation"$/);
           // By name: a bar chart's preview and panel add their mirror listboxes.
           await expect(page.getByRole('listbox', { name: 'Visualisation' })).toBeVisible();
           await press('Home');

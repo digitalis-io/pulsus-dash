@@ -61,14 +61,18 @@ import { TextField } from '../../kit/TextField';
 import { autoVis } from '../../vis/autovis';
 import { resultLabelNames } from '../../vis/legendFormat';
 import { BarchartOptionsField } from './BarchartOptionsField';
+import { PieOptionsField } from './PieOptionsField';
+import { BargaugeOptionsField } from './BargaugeOptionsField';
 import styles from './Board.module.css';
 import { PanelPreview } from './PanelFrame';
+import { TableOptionsField } from './TableOptionsField';
 import { PanelQueriesField } from './PanelQueriesField';
 import { ThresholdsField } from './ThresholdsField';
 import { LegendField } from './LegendField';
 import { LegendFormatField } from './LegendFormatField';
 import { LogDisplayField } from './LogDisplayField';
 import { StatOptionsField } from './StatOptionsField';
+import { StateOptionsField } from './StateOptionsField';
 import { UnitField } from './UnitField';
 
 const LANGS: readonly { id: QueryLang; label: MessageId }[] = [
@@ -82,7 +86,10 @@ const VIS_LABELS: Readonly<Record<VisKind, MessageId>> = {
   heatmap: 'editor.vis.heatmap',
   stat: 'editor.vis.stat',
   barchart: 'editor.vis.barchart',
+  pie: 'editor.vis.pie',
   geomap: 'editor.vis.geomap',
+  stateTimeline: 'editor.vis.stateTimeline',
+  bargauge: 'editor.vis.bargauge',
 };
 
 const NO_UNIT: Unit = { kind: 'none' };
@@ -151,14 +158,19 @@ const KINDS: readonly { id: DataVisKind; label: MessageId }[] = [
   { id: 'heatmap', label: 'editor.vis.heatmap' },
   { id: 'stat', label: 'editor.vis.stat' },
   { id: 'barchart', label: 'editor.vis.barchart' },
+  { id: 'pie', label: 'editor.vis.pie' },
+  { id: 'stateTimeline', label: 'editor.vis.stateTimeline' },
   // The map with its option defaults (plan #234 Part 3 §2): no options fieldset yet.
   { id: 'geomap', label: 'editor.vis.geomap' },
+  { id: 'table', label: 'editor.vis.table' },
+  { id: 'bargauge', label: 'editor.vis.bargauge' },
   { id: 'logs', label: 'editor.vis.logs' },
 ];
 
 /** The labels of the kinds not drawn yet (`PENDING_KINDS`): shown, disabled, only when stored. */
 const PENDING_LABELS: Readonly<Partial<Record<DataVisKind, MessageId>>> = {
   pie: 'editor.vis.pie',
+  bargauge: 'editor.vis.bargauge',
 };
 
 /**
@@ -173,12 +185,15 @@ const VisExtras = memo(function VisExtras({
   rateApplied,
   drawnKind,
   labels,
+  refs,
   fields,
   pointer,
   readOnly,
   onVis,
 }: {
   vis: DataPanelSpec['vis'];
+  /** The panel's refs (a table's Join by, #414). */
+  refs: readonly string[];
   unit: Unit;
   /** The preview's query was rated: the Unit field's hint (#290 §4.4). */
   rateApplied: boolean;
@@ -220,18 +235,65 @@ const VisExtras = memo(function VisExtras({
           </div>
         </AfterFirstFrame>
       )}
-      <div className={cx(styles['editorWide'])}>
-        <ThresholdsField
-          value={vis.thresholds}
-          onChange={(thresholds) => {
-            onVis(thresholds === undefined ? without(vis, 'thresholds') : { ...vis, thresholds });
-          }}
-          errorAt={(suffix) => errorAt(`/vis/thresholds${suffix}`)}
-          unit={unit}
-          readOnly={readOnly}
-        />
-      </div>
-      {vis.kind === 'geomap' ? null : vis.kind === 'barchart' ? (
+      {vis.kind === 'stateTimeline' ? (
+        <div className={cx(styles['editorWide'])}>
+          <StateOptionsField
+            vis={vis}
+            errorAt={(suffix) => errorAt(`/vis/options/${suffix}`)}
+            readOnly={readOnly}
+            onVis={onVis}
+          />
+        </div>
+      ) : (
+        <div className={cx(styles['editorWide'])}>
+          <ThresholdsField
+            value={vis.thresholds}
+            onChange={(thresholds) => {
+              onVis(thresholds === undefined ? without(vis, 'thresholds') : { ...vis, thresholds });
+            }}
+            errorAt={(suffix) => errorAt(`/vis/thresholds${suffix}`)}
+            unit={unit}
+            readOnly={readOnly}
+          />
+        </div>
+      )}
+      {vis.kind === 'geomap' || vis.kind === 'stateTimeline' ? null : vis.kind === 'pie' ? (
+        <div className={cx(styles['editorWide'])}>
+          <PieOptionsField
+            options={vis.options}
+            errorAt={(key) => errorAt(`/vis/options/${key}`)}
+            readOnly={readOnly}
+            onChange={(options) => {
+              onVis(options === undefined ? without(vis, 'options') : { ...vis, options });
+            }}
+          />
+        </div>
+      ) : vis.kind === 'table' ? (
+        <div className={cx(styles['editorWide'])}>
+          <TableOptionsField
+            options={vis.options}
+            labels={labels}
+            refs={refs}
+            thresholds={(vis.thresholds?.steps.length ?? 0) > 0}
+            errorAt={(key) => errorAt(`/vis/options/${key}`)}
+            readOnly={readOnly}
+            onChange={(options) => {
+              onVis(options === undefined ? without(vis, 'options') : { ...vis, options });
+            }}
+          />
+        </div>
+      ) : vis.kind === 'bargauge' ? (
+        <div className={cx(styles['editorWide'])}>
+          <BargaugeOptionsField
+            options={vis.options}
+            errorAt={(key) => errorAt(`/vis/options/${key}`)}
+            readOnly={readOnly}
+            onChange={(options) => {
+              onVis(options === undefined ? without(vis, 'options') : { ...vis, options });
+            }}
+          />
+        </div>
+      ) : vis.kind === 'barchart' ? (
         <div className={cx(styles['editorWide'])}>
           <BarchartOptionsField
             options={vis.options}
@@ -380,6 +442,7 @@ export function PanelEditor({
     useMemo(() => (outcome === null ? [] : resultLabelNames(outcome.result)), [outcome]),
   );
   const visErrors = useStable(fields.filter((f) => f.pointer.startsWith(`${pointer}/vis/`)));
+  const refList = useStable(panelQueries(panel).map((q) => q.ref));
   // A LogQL answer (plan #67 §3.5): a stream answer draws log lines, a metric answer a line.
   const streamPhase = run.stream?.state?.phase ?? null;
   const autoLabel = useMemo(() => {
@@ -409,7 +472,7 @@ export function PanelEditor({
       {...(onCloseRequest === undefined ? {} : { onCloseRequest })}
     >
       <div className={cx(styles['editorBody'])}>
-        <PanelPreview panel={panel} run={run} bodyRef={previewBody} />
+        <PanelPreview panel={panel} run={run} refs={refs} bodyRef={previewBody} />
         <div className={cx(styles['editorFields'])}>
           <TextField
             label={t('editor.panelTitle')}
@@ -473,6 +536,7 @@ export function PanelEditor({
               rateApplied={outcome?.planned.rateApplied === true}
               drawnKind={drawnKind}
               labels={labels}
+              refs={refList}
               fields={visErrors}
               pointer={pointer}
               readOnly={readOnly}

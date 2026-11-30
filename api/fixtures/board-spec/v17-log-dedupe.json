@@ -1,0 +1,114 @@
+{
+  "title": "Log dedupe",
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "Numbers",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "logql",
+        "text": "{app=\"checkout\"}"
+      },
+      "vis": {
+        "kind": "logs",
+        "options": {
+          "dedupe": "numbers"
+        }
+      }
+    },
+    {
+      "id": "p-2",
+      "title": "Exact",
+      "grid": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "logql",
+        "text": "{app=\"checkout\"}"
+      },
+      "vis": {
+        "kind": "logs",
+        "options": {
+          "wrap": true,
+          "prettify": true,
+          "dedupe": "exact"
+        }
+      }
+    },
+    {
+      "id": "p-3",
+      "title": "Off written",
+      "grid": {
+        "x": 0,
+        "y": 8,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "logql",
+        "text": "{app=\"checkout\"}"
+      },
+      "vis": {
+        "kind": "logs",
+        "options": {
+          "dedupe": "off"
+        }
+      }
+    },
+    {
+      "id": "p-4",
+      "title": "Plain",
+      "grid": {
+        "x": 6,
+        "y": 8,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "logql",
+        "text": "{app=\"checkout\"}"
+      },
+      "vis": {
+        "kind": "logs"
+      }
+    }
+  ],
+  "sections": [
+    {
+      "id": "s-1",
+      "title": "More",
+      "collapsed": false,
+      "panels": [
+        {
+          "id": "p-5",
+          "title": "Payments",
+          "grid": {
+            "x": 0,
+            "y": 0,
+            "w": 6,
+            "h": 8
+          },
+          "query": {
+            "lang": "logql",
+            "text": "{app=\"payments\"}"
+          },
+          "vis": {
+            "kind": "logs",
+            "options": {
+              "minimap": false,
+              "dedupe": "signature"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

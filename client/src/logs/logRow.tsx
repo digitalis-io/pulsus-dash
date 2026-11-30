@@ -13,6 +13,7 @@ import { cx } from '../kit/cx';
 import type { LogRow } from './logBuffer';
 import { LEVEL_GLYPH, LEVEL_NAME } from './levels';
 import type { LogPager, LogPagerState } from './logPager';
+import { PRETTY_MAX_LINES } from './structured';
 import styles from './LogStream.module.css';
 
 /**
@@ -60,6 +61,15 @@ export function selectingIn(el: HTMLElement): boolean {
 export const NO_LABELS: readonly string[] = Object.freeze([]);
 
 /**
+ * A row's `data-pretty` for its printed lines with Prettify JSON (T26-009; `prettyLinesAt`): absent
+ * for a line that is not a JSON candidate, `long` at the 100-line bound (the line then scrolls
+ * inside its row), else empty. A row with the attribute is measured, as a wrapped row is.
+ */
+export function prettyAttr(lines: number): '' | 'long' | undefined {
+  return lines <= 0 ? undefined : lines >= PRETTY_MAX_LINES ? 'long' : '';
+}
+
+/**
  * A row's saved stream labels (#298): `name=value` for each name the row's stream has, in the
  * saved order, muted and monospaced between the timestamp and the line; nothing when none is
  * present.
@@ -85,10 +95,37 @@ function RowLabels({
   );
 }
 
+const COUNT = new Intl.NumberFormat('en-GB');
+
+/**
+ * A dedupe group's count (T26-024): `×12` in tabular figures, 16 px high, on the segment track,
+ * hidden from screen readers, which read "12 identical lines" (Exact) or "12 similar lines".
+ */
+function DupesBadge({
+  n,
+  similar,
+}: {
+  readonly n: number;
+  readonly similar: boolean;
+}): JSX.Element {
+  const count = COUNT.format(n);
+  return (
+    <>
+      <span className={cx(styles['dupes'])} aria-hidden="true" data-log-dupes="">
+        {t('logs.dedupe.badge', { n: count })}
+      </span>
+      <span className={cx(styles['srOnly'])}>
+        {t(similar ? 'logs.dedupe.similar' : 'logs.dedupe.identical', { n: count })}
+      </span>
+    </>
+  );
+}
+
 /**
  * A row's content: the hidden "selected", the level tag (or, with `level` `none`, the level name
  * for screen readers only, #298), the disclosure slot (T26-007), the timestamp, the saved row
- * labels and the line.
+ * labels and the line (or its printed JSON, T26-009: a text node, never HTML); a dedupe group's
+ * badge follows the timestamp (T26-024).
  */
 export function LogRowContent(props: {
   readonly row: LogRow;
@@ -99,6 +136,12 @@ export function LogRowContent(props: {
   readonly rowLabels: readonly string[];
   /** The disclosure slot after the level tag (T26-007). */
   readonly slot?: ReactNode;
+  /** The text shown for the line: the printed JSON with Prettify JSON (T26-009); default the line. */
+  readonly text?: string;
+  /** The lines a dedupe group stands for (T26-024): from 2, the `×n` badge after the time. */
+  readonly dupes?: number;
+  /** The group's hidden text: "similar lines" (Numbers, Signature) or "identical lines" (Exact). */
+  readonly dupesSimilar?: boolean;
 }): JSX.Element {
   const { row, tz, match, mute, rowLabels } = props;
   const level = LOG_LEVELS[row.level] ?? 'unknown';
@@ -117,9 +160,12 @@ export function LogRowContent(props: {
       )}
       {props.slot}
       <span className={cx(styles['ts'])}>{formatLogTime(Number(row.tsNs / 1_000_000n), tz)}</span>
+      {props.dupes !== undefined && props.dupes > 1 && (
+        <DupesBadge n={props.dupes} similar={props.dupesSimilar ?? false} />
+      )}
       <RowLabels names={rowLabels} labels={row.stream.labels} />
       <span className={cx(styles['line'], mute && styles['muted'])} data-log-line="">
-        {row.line}
+        {props.text ?? row.line}
       </span>
     </>
   );

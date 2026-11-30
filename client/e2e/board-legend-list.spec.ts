@@ -95,7 +95,9 @@ test.describe('e2e:board-legend-list (fake)', () => {
     await page.goto(boardUrl(uid));
     const bottom = panel(page, 'Queries');
     const right = panel(page, 'Queries right');
-    await expect(bottom.locator('[data-frame-ready="true"]')).toHaveCount(1);
+    // The first board a fresh WebKit loads draws 4 to 6 s after the navigation (its lazy chunks
+    // compile cold), past the 5 s default; as the first test of a WebKit worker this one did.
+    await expect(bottom.locator('[data-frame-ready="true"]')).toHaveCount(1, { timeout: 15_000 });
     await expect(right.locator('[data-frame-ready="true"]')).toHaveCount(1);
 
     // Bottom: 12 items with their last values in two lines, no scrolling; the plot takes the rest.

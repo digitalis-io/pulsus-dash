@@ -1,11 +1,12 @@
 /**
- * The filtered log list (#288): the held rows that match the Filter lines text, in page order, as
- * a second list virtualised by `@tanstack/react-virtual` over the matches. It is laid over the
- * unfiltered list, which stays mounted (hidden and inert) so clearing the filter shows the reader's
- * position unchanged. At most `FILTER_ROWS` matches and, with wrap, `FILTER_PX` estimated pixels
- * are listed (the list stays within the element height limit, as the slice does); the last row is
- * the footer: the scan, cap and no-match notes and the tail sentinel (Load more lines loads the
- * next page, which is scanned in turn).
+ * The derived log list (#288; T26-020, #372): the shown list when a stage is active — Filter
+ * lines' matches, dedupe's groups, or both in that order — as a second list virtualised by
+ * `@tanstack/react-virtual` over a `ShownSequence`. It is laid over the unfiltered list, which stays
+ * mounted (hidden and inert) so clearing every stage shows the reader's position unchanged. At most
+ * `DERIVED_ROWS` rows and, with wrap or Prettify JSON, `DERIVED_PX` estimated pixels are listed (the
+ * list stays within the element height limit, as the slice does); the last row is the footer: the
+ * notes of `derivedNotes` and the tail sentinel (Load more lines loads the next page, which every
+ * stage scans in turn). A row standing for a group of two or more shows the `×n` badge (T26-024).
  */
 import { useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
 import {
@@ -20,55 +21,79 @@ import {
   type Ref,
 } from 'react';
 import { LOG_LEVELS } from '../data/logFrame';
-import { t } from '../i18n/t';
 import type { InspectorTarget, Selection } from '../inspector/types';
 import { cx } from '../kit/cx';
 import { size } from '../styles/tokens';
+import type { DedupeMode, ShownSequence } from './dedupe';
+import { DERIVED_ROWS, derivedNotes, type DerivedState } from './derived';
 import { expandOf } from './expand';
 import type { LogRow } from './logBuffer';
-import { logRowMatch, logTarget, selectingIn, tailSentinel } from './logRow';
+import { logRowMatch, logTarget, prettyAttr, selectingIn, tailSentinel } from './logRow';
 import type { LogPager, LogPagerState } from './logPager';
 import { RowBody, rowArrowKey, treeExtraPx } from './LogTree';
-import type { LineFilterView } from './useLineFilter';
 import styles from './LogStream.module.css';
 
-/** Matches listed at most. */
-export const FILTER_ROWS = 100_000;
-/** Estimated pixels listed at most with wrap (the slice's `maxPx`). */
-export const FILTER_PX = 8_000_000;
+export { DERIVED_ROWS } from './derived';
+/** Estimated pixels listed at most with wrap or Prettify JSON (the slice's `maxPx`). */
+export const DERIVED_PX = 8_000_000;
 
 const ROW_PX = size['log-row'];
 const SENTINEL_PX = size['log-sentinel'];
 const OVERSCAN = 10;
 
-const COUNT = new Intl.NumberFormat('en-GB');
-const NO_ORDS: readonly number[] = [];
+const EMPTY: ShownSequence = {
+  length: 0,
+  ordAt: () => -1,
+  hitAt: () => true,
+  gapBefore: () => 0,
+  countAt: () => 1,
+  source: [],
+};
 
-export interface FilteredLogListHandle {
-  /** Aligns match `i` (clamped to the listed matches) to the top (T26-003). */
+export interface DerivedLogListHandle {
+  /** Aligns row `i` (clamped to the listed rows) to the top (T26-003). */
   scrollToIndex(i: number): void;
 }
 
-/** The index of `ord` among the first `n` of the ascending `ords`, else null. */
-function indexOfOrd(ords: readonly number[], n: number, ord: number): number | null {
+/** The last row among the first `n` of `s` whose ordinal is at most `ord`, else −1. */
+function rowAtOrBefore(s: ShownSequence, n: number, ord: number): number {
   let lo = 0;
   let hi = n;
   while (lo < hi) {
     const mid = (lo + hi) >>> 1;
-    if ((ords[mid] ?? 0) < ord) lo = mid + 1;
+    if (s.ordAt(mid) <= ord) lo = mid + 1;
     else hi = mid;
   }
-  return lo < n && ords[lo] === ord ? lo : null;
+  return lo - 1;
 }
 
-export interface FilteredLogListProps {
+/** The row among the first `n` of `s` whose ordinal is `ord`, else null. */
+function indexOfOrd(s: ShownSequence, n: number, ord: number): number | null {
+  const i = rowAtOrBefore(s, n, ord);
+  return i >= 0 && s.ordAt(i) === ord ? i : null;
+}
+
+export interface DerivedLogListProps {
   readonly pager: LogPager;
   readonly state: LogPagerState;
-  /** Null until the first slice of the scan is published. */
-  readonly view: LineFilterView | null;
-  readonly text: string;
+  /** The shown rows; null until the first slice of every active stage is published. */
+  readonly seq: ShownSequence | null;
+  /** Changes whenever the rows change (the stages' published versions): a new render. */
+  readonly version: string;
+  /** The stages and their scan, for the footer's notes (`capped` is the list's own). */
+  readonly stages: Omit<DerivedState, 'capped'>;
+  /** The dedupe mode: a group's hidden text says "identical" (Exact) or "similar". */
+  readonly dedupe: DedupeMode;
+  /** A new key (a filter text or a stage change) shows `anchorOrd`'s row when it is still shown,
+   *  else the top (T26-020). */
+  readonly resetKey: string;
+  /** The held ordinal at the top of the list shown before. */
+  readonly anchorOrd: number | null;
+  /** The list's accessible name. */
   readonly label: string;
   readonly wrap: boolean;
+  /** Prettify JSON (T26-009): JSON rows show their printed text and are measured. */
+  readonly prettify: boolean;
   /** The unfiltered list's columns per line (its wrap estimate). */
   readonly perLine: number;
   readonly tz: string;
@@ -82,15 +107,18 @@ export interface FilteredLogListProps {
     source: 'pointer' | 'keyboard',
     returnFocus: HTMLElement | null,
   ) => void;
-  /** After each commit: the first visible match and the matches visible (the minimap's box). */
-  readonly onView?: (top: number, visible: number) => void;
-  /** The matches listed (`FILTER_ROWS` and `FILTER_PX` applied), when it changes. */
+  /** After each commit: the first visible row, the rows visible (the minimap's box) and the top
+   *  row's ordinal. */
+  readonly onView?: (top: number, visible: number, topOrd: number | null) => void;
+  /** The rows listed (`DERIVED_ROWS` and `DERIVED_PX` applied), when it changes. */
   readonly onShown?: (n: number) => void;
-  readonly ref?: Ref<FilteredLogListHandle>;
+  readonly ref?: Ref<DerivedLogListHandle>;
 }
 
 interface Cap {
-  readonly ords: readonly number[];
+  readonly source: object;
+  /** The estimate rule counted under: `wrap|prettify`. */
+  readonly rule: string;
   readonly perLine: number;
   readonly count: number;
   readonly px: number;
@@ -98,44 +126,59 @@ interface Cap {
   readonly full: boolean;
 }
 
-/** The matches listed: at most FILTER_ROWS, and with wrap at most FILTER_PX of estimates. Appends
- *  continue the previous count (`ords` is the same array). */
+/** The rows listed: at most DERIVED_ROWS, and with wrap or Prettify JSON at most DERIVED_PX of
+ *  estimates. Appends continue the previous count (the same source). */
 function capOf(
-  ords: readonly number[],
+  seq: ShownSequence,
   wrap: boolean,
+  prettify: boolean,
   perLine: number,
   pager: LogPager,
   prev: Cap | null,
 ): Cap {
-  if (!wrap) {
-    const count = Math.min(ords.length, FILTER_ROWS);
-    return { ords, perLine, count, px: count * ROW_PX, full: count < ords.length };
+  const rule = `${String(wrap)}|${String(prettify)}`;
+  const source = seq.source;
+  const n = seq.length;
+  if (!wrap && !prettify) {
+    const count = Math.min(n, DERIVED_ROWS);
+    return { source, rule, perLine, count, px: count * ROW_PX, full: count < n };
   }
   let count = 0;
   let px = 0;
-  if (prev !== null && prev.ords === ords && prev.perLine === perLine && prev.px > 0) {
+  if (
+    prev !== null &&
+    prev.source === source &&
+    prev.count <= n &&
+    prev.rule === rule &&
+    prev.perLine === perLine &&
+    prev.px > 0
+  ) {
     if (prev.full) return prev;
     count = prev.count;
     px = prev.px;
   }
   const buffer = pager.buffer;
-  while (count < ords.length && count < FILTER_ROWS) {
-    const next = px + ROW_PX * buffer.wrapLinesAt(ords[count] ?? 0, perLine);
-    if (next > FILTER_PX) break;
+  while (count < n && count < DERIVED_ROWS) {
+    const next = px + ROW_PX * buffer.lineRowsAt(seq.ordAt(count), wrap, prettify, perLine);
+    if (next > DERIVED_PX) break;
     px = next;
     count += 1;
   }
-  return { ords, perLine, count, px, full: count < ords.length };
+  return { source, rule, perLine, count, px, full: count < n };
 }
 
-export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
+export function DerivedLogList(props: DerivedLogListProps): JSX.Element {
   const {
     pager,
     state,
-    view,
-    text,
+    seq: seqOrNull,
+    stages,
+    dedupe,
+    resetKey,
+    anchorOrd,
     label,
     wrap,
+    prettify,
     perLine,
     tz,
     selection,
@@ -152,10 +195,10 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
   const focusedIndex = useRef<number | null>(null);
   const capRef = useRef<Cap | null>(null);
   const buffer = pager.buffer;
-  const ords = view?.index.ords ?? NO_ORDS;
-  const complete = view?.index.complete ?? false;
-  // `view.version` changes with every published step: the cap follows the appended matches.
-  const cap = capOf(ords, wrap, perLine, pager, capRef.current);
+  const seq = seqOrNull ?? EMPTY;
+  const complete = seqOrNull !== null && stages.complete;
+  // `version` changes with every published step: the cap follows the appended rows.
+  const cap = capOf(seq, wrap, prettify, perLine, pager, capRef.current);
   capRef.current = cap;
   const shown = cap.count;
   /** The footer is the row after the last match. */
@@ -167,16 +210,19 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
   const estimateSize = useCallback(
     (i: number): number => {
       if (i >= shown) return SENTINEL_PX;
-      const o = ords[i] ?? 0;
-      // An open unwrapped row is exactly its tree's height, never measured (T26-007).
+      const o = seq.ordAt(i);
+      // An open unwrapped row is exactly its tree's height, never measured (T26-007); a
+      // prettified row is estimated from its printed lines (T26-009) and measured.
       const tree = expand.isOpen(o) ? treeExtraPx(expand, pager, buffer.rowAt(o)) : 0;
-      return (wrap ? ROW_PX * buffer.wrapLinesAt(o, perLine) : ROW_PX) + tree;
+      return ROW_PX * buffer.lineRowsAt(o, wrap, prettify, perLine) + tree;
     },
-    [shown, wrap, buffer, ords, perLine, expand, pager],
+    // `seq` keeps its identity while rows are only appended (`DedupeIndex.view`): the rows laid
+    // out stay, and only the added ones are measured.
+    [shown, wrap, prettify, buffer, seq, perLine, expand, pager],
   );
   const getItemKey = useCallback(
-    (i: number): number | string => (i >= shown ? 'footer' : (ords[i] ?? i)),
-    [shown, ords],
+    (i: number): number | string => (i >= shown ? 'footer' : seq.ordAt(i)),
+    [shown, seq],
   );
 
   // eslint-disable-next-line react-hooks/incompatible-library -- the build has no React Compiler; nothing memoises the virtualiser's functions
@@ -208,15 +254,15 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
     [virtualizer, shown],
   );
 
-  // The visible matches, for the minimap's box (the footer is not a match).
+  // The visible rows, for the minimap's box (the footer is not a row).
   useLayoutEffect(() => {
     if (onView === undefined) return;
     if (range === null || shown <= 0) {
-      onView(0, 0);
+      onView(0, 0, null);
       return;
     }
     const top = Math.min(range.startIndex, shown - 1);
-    onView(top, Math.min(range.endIndex, shown - 1) - top + 1);
+    onView(top, Math.min(range.endIndex, shown - 1) - top + 1, seq.ordAt(top));
   });
 
   useLayoutEffect(() => {
@@ -228,10 +274,10 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
   useLayoutEffect(() => {
     onTreeChange.current = (changed) => {
       for (const ord of changed) {
-        const i = indexOfOrd(ords, shown, ord);
+        const i = indexOfOrd(seq, shown, ord);
         if (i === null) continue;
         const mounted = listRef.current?.querySelector(`[data-log-row][data-ord="${String(ord)}"]`);
-        if (wrap && mounted != null) continue;
+        if (mounted != null && (wrap || mounted.hasAttribute('data-pretty'))) continue;
         virtualizer.resizeItem(i, estimateSize(i));
       }
     };
@@ -244,13 +290,61 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
     [expand],
   );
 
-  // A new text starts at the top.
-  const textSeen = useRef(text);
+  // A wrap or prettify change drops every measurement: the rows measure again as they mount.
+  const ruleSeen = useRef(cap.rule);
   useLayoutEffect(() => {
-    if (textSeen.current === text) return;
-    textSeen.current = text;
-    if (scrollerRef.current !== null) scrollerRef.current.scrollTop = 0;
-  }, [text]);
+    if (ruleSeen.current === cap.rule) return;
+    ruleSeen.current = cap.rule;
+    virtualizer.measure();
+  });
+
+  // A new key shows the anchor's row while it is still shown, else the top (T26-020): the anchor
+  // waits for the scan to reach it, and a reader's own scroll ends the wait.
+  const anchor = useRef<{ key: string; ord: number | null } | null>(null);
+  if (anchor.current === null || anchor.current.key !== resetKey) {
+    anchor.current = { key: resetKey, ord: anchorOrd };
+  }
+  const placed = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const scroller = scrollerRef.current;
+    const a = anchor.current;
+    if (scroller === null || a === null || placed.current === a.key) return;
+    const toTop = (): void => {
+      placed.current = a.key;
+      scroller.scrollTop = 0;
+    };
+    if (a.ord === null) {
+      toTop();
+      return;
+    }
+    const i = rowAtOrBefore(seq, shown, a.ord);
+    const o = i >= 0 ? seq.ordAt(i) : -1;
+    // A group shown at `o` covers the held ordinals up to `o + count − 1` when its rows are held
+    // rows in order (dedupe without a filter).
+    const covers = o === a.ord || (!stages.filter && i >= 0 && a.ord < o + seq.countAt(i));
+    if (covers) {
+      placed.current = a.key;
+      const offset = virtualizer.measurementsCache[i]?.start;
+      scroller.scrollTop = offset ?? 0;
+      return;
+    }
+    if (complete || (shown > 0 && seq.ordAt(shown - 1) > a.ord) || cap.full) toTop();
+  });
+  useLayoutEffect(() => {
+    const scroller = scrollerRef.current;
+    if (scroller === null) return undefined;
+    const stop = (): void => {
+      placed.current = anchor.current?.key ?? null;
+    };
+    for (const type of ['wheel', 'touchstart', 'keydown', 'pointerdown']) {
+      scroller.addEventListener(type, stop, { passive: true });
+    }
+    return () => {
+      for (const type of ['wheel', 'touchstart', 'keydown', 'pointerdown']) {
+        scroller.removeEventListener(type, stop);
+      }
+    };
+  }, []);
 
   // Rows and the list's height through CSSOM (T08-023).
   useLayoutEffect(() => {
@@ -263,9 +357,11 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
       const it = byIndex.get(Number(el.dataset['index']));
       if (it === undefined) continue;
       el.style.transform = `translateY(${String(it.start)}px)`;
-      // An open unwrapped row's exact height (T26-007).
+      // An open unwrapped row's exact height (T26-007); a prettified row is measured.
       if (el.dataset['logRow'] !== undefined) {
-        const h = !wrap && el.dataset['open'] !== undefined ? `${String(it.size)}px` : '';
+        const exact =
+          !wrap && el.dataset['open'] !== undefined && el.dataset['pretty'] === undefined;
+        const h = exact ? `${String(it.size)}px` : '';
         if (el.style.height !== h) el.style.height = h;
       }
     }
@@ -285,11 +381,14 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
 
   const rowRef = useCallback(
     (el: HTMLDivElement | null) => {
-      if (wrap) virtualizer.measureElement(el);
+      // With wrap every row is measured; with Prettify JSON only the JSON candidates (T26-009).
+      if (wrap || (prettify && (el === null || el.dataset['pretty'] !== undefined))) {
+        virtualizer.measureElement(el);
+      }
     },
     // perLine: a new ref re-measures every mounted row after the estimate changed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [virtualizer, wrap, perLine],
+    [virtualizer, wrap, prettify, perLine],
   );
 
   /** ↑/↓ by one mounted match; → and ← open and close a structured row (T26-008); Enter or Space
@@ -333,12 +432,18 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
           className={cx(styles['sentinel'])}
           role="listitem"
           data-log-filter-footer=""
+          data-log-derived-footer=""
         >
-          {footer(pager, state, view, text, cap, complete, onRerun)}
+          {derivedNotes({ ...stages, complete, capped: cap.full }).map((note) => (
+            <span key={note} className={cx(styles['filterNote'])} data-log-derived-note="">
+              {note}
+            </span>
+          ))}
+          {tailSentinel(pager, state, onRerun)}
         </div>
       );
     }
-    const o = ords[it.index] ?? -1;
+    const o = seq.ordAt(it.index);
     const row = buffer.rowAt(o);
     if (row === null) {
       return (
@@ -354,6 +459,7 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
     const level = LOG_LEVELS[row.level] ?? 'unknown';
     const { match, mute } = logRowMatch(row, selection, loaded);
     const open = treeExtraPx(expand, pager, row) > 0;
+    const pretty = prettify ? buffer.prettyLinesAt(o) : 0;
     return (
       <div
         key={o}
@@ -366,6 +472,7 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
         data-selected={match ? '' : undefined}
         data-muted={mute ? '' : undefined}
         data-open={open ? '' : undefined}
+        data-pretty={prettyAttr(pretty)}
         className={cx(
           styles['row'],
           open && styles['rowOpen'],
@@ -402,51 +509,40 @@ export function FilteredLogList(props: FilteredLogListProps): JSX.Element {
           mute={mute}
           level={levelDisplay}
           rowLabels={rowLabels}
+          prettify={prettify}
+          dupes={seq.countAt(it.index)}
+          dupesSimilar={dedupe !== 'exact'}
         />
       </div>
     );
   });
 
-  const listLabel = t('logs.filter.listLabel', { label, q: text });
   return (
     // Enter on the region focuses its first visible match (T25 §4.2).
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <div
       ref={scrollerRef}
       className={cx(styles['scroller'], styles['filtered'])}
-      data-log-scroller="filtered"
-      data-log-filtered=""
+      data-log-scroller="derived"
+      data-log-derived=""
+      data-log-filtered={stages.filter ? '' : undefined}
       role="region"
-      aria-label={listLabel}
+      aria-label={label}
       // A scrollable region is a tab stop (as the unfiltered list).
       // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
       tabIndex={0}
       onKeyDown={onScrollerKey}
     >
-      <div ref={listRef} className={cx(styles['list'])} role="list" aria-label={listLabel}>
+      <div
+        ref={listRef}
+        className={cx(styles['list'])}
+        role="list"
+        aria-label={label}
+        // A stage still scanning: the rows are not final yet (the footer says so).
+        aria-busy={!complete}
+      >
         {rows}
       </div>
     </div>
-  );
-}
-
-function footer(
-  pager: LogPager,
-  state: LogPagerState,
-  view: LineFilterView | null,
-  text: string,
-  cap: Cap,
-  complete: boolean,
-  onRerun: () => void,
-): JSX.Element {
-  let note: string | null = null;
-  if (!complete) note = t('logs.filter.scanning');
-  else if (cap.full) note = t('logs.filter.capped', { n: COUNT.format(cap.count) });
-  else if ((view?.index.ords.length ?? 0) === 0) note = t('logs.filter.none', { q: text });
-  return (
-    <>
-      {note !== null && <span className={cx(styles['filterNote'])}>{note}</span>}
-      {tailSentinel(pager, state, onRerun)}
-    </>
   );
 }

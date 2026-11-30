@@ -273,7 +273,7 @@ the content width less 24 px). It never reflows the board, so nothing re-queries
 - **Motion:** it opens with a fade and a 16 px slide over `motion.float-open` (200 ms); a new view
   (a new target, a push or a pop: a new `viewKey`) crossfades the body over 150 ms (the outgoing
   layer is `inert` and `aria-hidden`; a third view drops it at once); a close fades over 150 ms.
-  Under `prefers-reduced-motion` every change is instant.
+  Under [reduced motion](visual-design.md#reduced-motion-and-the-motion-preference) every change is instant.
 - **Collapse:** a 40 px tab (`size.inspector-tab`) at the right edge holds Expand. A new target
   expands it.
 - **Focus:** a pointer open keeps focus; a keyboard open, a push and a pop focus the heading. Tab

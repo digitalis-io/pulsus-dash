@@ -70,6 +70,7 @@ pub fn stage(id: u32, rseq: u32, stage: Option<&StageInfo>) -> String {
             "domain": s.domain.map_or(Value::Null, |d| json!({"min": d.lo, "max": d.hi})),
             "labelW": s.band_w,
             "pickCount": s.pick_count,
+            "boxDepth": s.box_depth,
         })
     });
     json!({"t": "stage", "id": id, "rseq": rseq, "stage": st}).to_string()

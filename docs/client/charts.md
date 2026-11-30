@@ -942,7 +942,7 @@ and draws, in the layer pass:
   bars grow from the baseline over `motion.zoom-open` (400 ms) on `easing-spring`, the value labels
   riding the bar end and fading in. Hovering (or keyboard-focusing) a bar eases the others to 55 %
   over `motion.hover` (120 ms) on `easing-out`; a selection's `dimmed` takes precedence. The frame
-  redraws its layer only while a motion runs. Under `(prefers-reduced-motion: reduce)`, and where
+  redraws its layer only while a motion runs. Under [reduced motion](visual-design.md#reduced-motion-and-the-motion-preference), and where
   `matchMedia` is missing, both land at once.
 - **Time bars (`bars`):** a bucket at least 4 px wide leaves about 20 % of it as a gap (not at a
   plot edge that cuts it), shades each stacked column as one ramp (full at the stack top, 70 % at 0) and rounds the stack's top by 2 px; a narrower bucket is one flat fill at 85 % alpha. Under
@@ -1005,6 +1005,12 @@ the panel, level with the marked bar (full name, value, `■ Failing` for a stat
 the element to return focus to, labels the canvas `<title>: <n> bars` (then the thresholds), and
 shows no `Showing X of N series` notice: `CategoryChart`'s meter states the coverage. Under
 `engine=wasm` the bar chart stays on Canvas 2D until the engine implements ADR-0028 and ADR-0029.
+
+## State timeline (#170)
+
+The `stateTimeline` kind (T21, ADR-0041): value mappings, Unknown coverage, runs and reduction
+marks, the keyboard, the `segment` item and the `stateRun` Inspector target, drawn by Canvas 2D
+until the engine port. See [State timeline](state-timeline.md).
 
 ## Table view and coverage meter
 

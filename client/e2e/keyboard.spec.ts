@@ -1,10 +1,10 @@
 /**
  * `e2e:a11y-rooms` keyboard script (plan #57 §5.3, IA-015, T01-007, T08-008, INT-032; plan #58 L22;
  * plan #61 Part B L23–L28, Appendix B-A §A.5; Part C L29–L31, Appendix C-A §A.3; plan #63 L32;
- * plan #66 Part C L33; plan #67 L34): loops L1–L34, keyboard only, as six independent parts,
- * K1–K5 and K7 (#130). Input goes through `press` and `type` of `keyboardCoverage.ts` (ESLint bans other input
+ * plan #66 Part C L33; plan #67 L34): loops L1–L34, keyboard only, as seven independent parts,
+ * K1–K7 (#130). Input goes through `press` and `type` of `keyboardCoverage.ts` (ESLint bans other input
  * here). Each part that passes writes what it collected, operated and visited (`keyboardParts.ts`);
- * the coverage check over all six (`scripts/keyboard-coverage.ts`, run by the reporter at the end of
+ * the coverage check over all seven (`scripts/keyboard-coverage.ts`, run by the reporter at the end of
  * a full run and by CI over the merged shards) fails on any control never operated and any state
  * never visited.
  */
@@ -56,6 +56,9 @@ const INTERVAL_LABEL: Record<(typeof INTERVALS)[number], string> = {
   '5m': '5m',
   '15m': '15m',
 };
+/** b-1's panels in L24, split between K3 and K6. */
+const B1_FIRST = ['Request rate', 'Error ratio'] as const;
+const B1_SECOND = ['Errors', 'Request latency'] as const;
 const NOV_18 = `from=${enc('2026-11-18T09:00:00.000Z')}&to=${enc('2026-11-18T10:00:00.000Z')}`;
 const AT_10_11 = `from=${enc('2026-11-19T10:00:00.000Z')}&to=${enc('2026-11-19T11:00:00.000Z')}&refresh=off`;
 
@@ -65,7 +68,7 @@ declare global {
   }
 }
 test.describe('e2e:a11y-rooms keyboard', () => {
-  // Six independent parts (#130), run in parallel and in any CI shard; the coverage rule holds over
+  // Seven independent parts (#130), run in parallel and in any CI shard; the coverage rule holds over
   // the union of their files (scripts/keyboard-coverage.ts). No retry: the traversal is
   // deterministic, so a retry only hides a real failure.
   test.describe.configure({ mode: 'parallel', retries: 0 });
@@ -76,18 +79,23 @@ test.describe('e2e:a11y-rooms keyboard', () => {
   test.use({ reducedMotion: 'reduce' });
   part('K1', 'shell and chart frames (L1–L22)', ['@kbd', '@kbd-a'], (s) => shellLoops(s));
   part('K2', 'panel editor (L27)', ['@kbd', '@kbd-a'], (s) => boardSteps(s).editor());
+  // K3 and K6 are the two halves of the `kbd-b` shard, split inside L24 b-1 when K3 alone neared
+  // its 30-minute timeout: K3 takes b-1's first two panels, K6 the other two and the View drain.
   part(
     'K3',
-    'board list, log panels, Inspector and b-1 view tools (L23, L34, L35, L24 b-1)',
+    'board list, log panels, Inspector and b-1 view tools 1 (L23, L34, L35, L24 b-1)',
     ['@kbd', '@kbd-b'],
     async (s) => {
       const b = boardSteps(s);
       await b.boardList();
       await b.logPanels();
       await b.inspector();
-      await b.viewTools('b-1');
+      await b.viewTools('b-1', { titles: B1_FIRST, view: false });
     },
   );
+  part('K6', 'b-1 view tools 2 (L24 b-1)', ['@kbd', '@kbd-b'], async (s) => {
+    await boardSteps(s).viewTools('b-1', { titles: B1_SECOND, shell: false });
+  });
   // K4 and K7 are the two halves of the `kbd-c` shard, split at the L24/L25 boundary (plan §3.5).
   part('K4', 'b-3 and b-2 view tools (L24 b-3 b-2)', ['@kbd', '@kbd-c'], async (s) => {
     const b = boardSteps(s);
@@ -445,17 +453,41 @@ async function shellLoops(s: Script): Promise<void> {
     await s.menuItem('button "AA, user menu: Ada Admin"', 0);
   });
 
+  await test.step('L12 Motion', async () => {
+    await s.goto('/t/demo/boards');
+    const html = page.locator('html');
+    const stored = () => page.evaluate(() => localStorage.getItem('pulsus-dash.motion'));
+    const user = page.getByRole('button', { name: 'AA, user menu: Ada Admin' });
+    // The part runs under an emulated reduce: Follow system is reduced, Full and Reduced override.
+    await expect(html).toHaveAttribute('data-motion', 'reduced');
+    await s.menuItem('button "AA, user menu: Ada Admin"', 5);
+    await expect(html).toHaveAttribute('data-motion', 'reduced');
+    expect(await stored()).toBe('reduced');
+    await expect(user).toBeFocused();
+    await s.menuItem('button "AA, user menu: Ada Admin"', 3);
+    expect(await stored()).toBe('system');
+    // Full last: no overlay opens under motion (the script reads overlays without it, above).
+    await s.menuItem('button "AA, user menu: Ada Admin"', 4);
+    await expect(html).toHaveAttribute('data-motion', 'full');
+    expect(await stored()).toBe('full');
+    await expect(user).toBeFocused();
+    // Back to Follow system for the steps after: the next step's goto reloads the page.
+    await page.evaluate(() => {
+      localStorage.removeItem('pulsus-dash.motion');
+    });
+  });
+
   await test.step('L13 About', async () => {
     await s.goto('/t/demo/boards');
     const about = page.getByRole('dialog', { name: 'About Pulsus Dash' });
     const user = page.getByRole('button', { name: 'AA, user menu: Ada Admin' });
-    await s.menuItem('button "AA, user menu: Ada Admin"', 3);
+    await s.menuItem('button "AA, user menu: Ada Admin"', 6);
     await expect(about).toBeVisible();
     await expect(about).toContainText('Version 0.1.0');
     await s.on('button "Close"');
     await expect(about).toBeHidden();
     await expect(user).toBeFocused();
-    await s.menuItem('button "AA, user menu: Ada Admin"', 3);
+    await s.menuItem('button "AA, user menu: Ada Admin"', 6);
     await expect(about).toBeVisible();
     await press('Escape');
     await expect(about).toBeHidden();
@@ -471,7 +503,7 @@ async function shellLoops(s: Script): Promise<void> {
     await s.on('link "Back to boards"');
     await expect.poll(() => s.path()).toBe('/t/demo/boards');
     await s.ready();
-    await s.menuItem('button "AA, user menu: Ada Admin"', 4);
+    await s.menuItem('button "AA, user menu: Ada Admin"', 7);
     await expect.poll(() => s.path()).toBe('/signed-out');
     await s.ready();
     // The menu item that had focus is gone; the page puts focus on its main content.
@@ -602,7 +634,7 @@ async function shellLoops(s: Script): Promise<void> {
     const alert = page.getByRole('alert');
     const retry = alert.getByRole('button', { name: 'Retry' });
     const user = page.getByRole('button', { name: 'AA, user menu: Ada Admin' });
-    await s.menuItem('button "AA, user menu: Ada Admin"', 4);
+    await s.menuItem('button "AA, user menu: Ada Admin"', 7);
     await expect(alert).toHaveText(/Could not sign out\. You are still signed in\./);
     await expect(retry).toBeFocused();
     // The session is kept: still in the shell, on the same page.
@@ -612,7 +644,7 @@ async function shellLoops(s: Script): Promise<void> {
     await s.on('button "Dismiss"', 'Enter', { back: true });
     await expect(alert).toBeHidden();
     await expect(user).toBeFocused();
-    await s.menuItem('button "AA, user menu: Ada Admin"', 4);
+    await s.menuItem('button "AA, user menu: Ada Admin"', 7);
     await expect(retry).toBeFocused();
     expect(s.path()).toBe('/t/demo/boards');
     await expect(nav).toBeVisible();
@@ -709,10 +741,10 @@ async function shellLoops(s: Script): Promise<void> {
       await expect(tip).toBeHidden();
       await expect(slider).toHaveAttribute('aria-valuetext', 'Use the arrow keys to read values');
     }
-    // #173 Part 3a (ADR-0029): each bar chart's one tab stop is its mirror listbox; the arrows,
+    // #173 Part 3a (ADR-0029), #175: each bar chart's and pie's one tab stop is its mirror listbox; the arrows,
     // Home and End move the focus bar, and the active option follows.
     const lists = page.getByRole('listbox');
-    await expect(lists).toHaveCount(5);
+    await expect(lists).toHaveCount(8);
     for (const name of await lists.evaluateAll((els) =>
       els.map((e) => e.getAttribute('aria-label') ?? ''),
     )) {
@@ -789,10 +821,10 @@ async function chrome(s: Script, url: string): Promise<void> {
   // Auto-refresh interval: every value, ending at Off.
   for (const i of [1, 2, 3, 4, 5, 0]) await s.menuItem(/^button "Auto-refresh interval: /, i);
 
-  // User menu: themes, About (Close), Sign out and back.
+  // User menu: themes, About (Close), Sign out and back (L12 Motion operates the motion items).
   for (const i of [1, 2, 0]) await s.menuItem('button "AA, user menu: Ada Admin"', i);
-  await s.menuItem('button "AA, user menu: Ada Admin"', 3);
+  await s.menuItem('button "AA, user menu: Ada Admin"', 6);
   await s.on('button "Close"');
-  await s.menuItem('button "AA, user menu: Ada Admin"', 4);
+  await s.menuItem('button "AA, user menu: Ada Admin"', 7);
   await expect.poll(() => s.path()).toBe('/signed-out');
 }

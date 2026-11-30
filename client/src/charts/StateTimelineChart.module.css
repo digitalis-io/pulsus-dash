@@ -1,0 +1,165 @@
+/* The state timeline in its cell (T21 §4.2, #170): the chart, then one legend line and, when there
+   is something to disclose, the meter line; neither changes with hover. */
+.root {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+}
+
+.cell {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.fixed {
+  height: var(--size-chart);
+}
+
+.under {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  align-items: center;
+  height: var(--size-control);
+  min-width: 0;
+  padding: 0 var(--space-1);
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.legend {
+  display: flex;
+  flex: 1 1 auto;
+  gap: var(--space-3);
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+  white-space: nowrap;
+}
+
+.entry {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.glyph {
+  color: var(--state-text);
+}
+
+.swatch {
+  flex: none;
+  width: var(--space-3);
+  height: var(--space-3);
+}
+
+.fill {
+  fill: var(--swatch);
+}
+
+.ink {
+  fill: var(--pattern-ink);
+}
+
+.inkStroke {
+  fill: none;
+  stroke: var(--pattern-ink);
+  stroke-width: 1;
+}
+
+.stateTone {
+  --swatch: var(--state-colour);
+}
+
+.other {
+  --swatch: var(--category-other);
+}
+
+.s1 {
+  --swatch: var(--series-1);
+}
+
+.s2 {
+  --swatch: var(--series-2);
+}
+
+.s3 {
+  --swatch: var(--series-3);
+}
+
+.s4 {
+  --swatch: var(--series-4);
+}
+
+.s5 {
+  --swatch: var(--series-5);
+}
+
+.s6 {
+  --swatch: var(--series-6);
+}
+
+.s7 {
+  --swatch: var(--series-7);
+}
+
+.s8 {
+  --swatch: var(--series-8);
+}
+
+.reducedSwatch {
+  flex: none;
+  width: var(--space-3);
+  height: calc(var(--space-3) / 2);
+  border-radius: var(--radius-tag);
+  background: var(--reduced);
+}
+
+.meter {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pager {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-1);
+  align-items: center;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.prev {
+  transform: scaleX(-1);
+}
+
+.pageAlert {
+  color: var(--state-text);
+}
+
+@media (forced-colors: active) {
+  .fill,
+  .reducedSwatch {
+    forced-color-adjust: none;
+  }
+
+  .inkStroke {
+    stroke: CanvasText;
+  }
+
+  .ink {
+    fill: CanvasText;
+  }
+}

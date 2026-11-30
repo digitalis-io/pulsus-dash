@@ -73,6 +73,14 @@
   mask-image: url('../icons/monitor.svg');
 }
 
+.play {
+  mask-image: url('../icons/play.svg');
+}
+
+.pause {
+  mask-image: url('../icons/pause.svg');
+}
+
 .info {
   mask-image: url('../icons/info.svg');
 }

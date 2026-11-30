@@ -59,6 +59,10 @@ export interface RenderOptions {
   readonly onProbeSynth?: (m: Extract<RenderToMain, { t: 'probe-synth' }>) => void;
   /** The probe build: the worker's `probe-chunk` answer. */
   readonly onProbeChunk?: (m: Extract<RenderToMain, { t: 'probe-chunk' }>) => void;
+  /** #69 Part 1: the fallback faces the worker's text needs. */
+  readonly onFaceNeed?: (files: readonly string[]) => void;
+  /** #69 Part 1 (the test build): a hook's reply. */
+  readonly onProbeReply?: (req: number, json: string) => void;
 }
 
 export interface RenderHandle {
@@ -157,6 +161,12 @@ export function startRender(o: RenderOptions): RenderHandle {
         return;
       case 'probe-chunk':
         o.onProbeChunk?.(m);
+        return;
+      case 'face-need':
+        o.onFaceNeed?.(m.files);
+        return;
+      case 'probe-reply':
+        o.onProbeReply?.(m.req, m.json);
         return;
     }
   });

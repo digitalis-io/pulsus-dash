@@ -1,6 +1,6 @@
 /**
- * The wheel-zoom hint (INT §4.1): a time chart zooms only with `Ctrl`/`⌘` held, so a plain wheel
- * over its plot scrolls the page and shows "Hold Ctrl to zoom" ("Hold ⌘ to zoom" on Apple
+ * The wheel-zoom hint (INT §4.1): a time chart zooms only with `Alt`/`⌘` held, so a plain wheel
+ * over its plot scrolls the page and shows "Hold Alt to zoom" ("Hold ⌘ to zoom" on Apple
  * platforms) over the chart for 1.2 s. One hint per page per `WHEEL_HINT_GAP_MS`; it fades (no
  * fade with reduced motion); the polite live region speaks it once per session.
  */

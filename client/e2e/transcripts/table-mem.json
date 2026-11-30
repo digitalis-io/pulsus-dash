@@ -1,0 +1,9 @@
+{
+  "name": "table-mem",
+  "provenance": {"synthetic": "the table panel's join fixture (#414 e2e:table-panel): query B, two of the instances"},
+  "match": {"method": "POST", "paths": ["/api/v1/query_range"], "query": "table_mem"},
+  "response": {"status": 200, "headers": {"Content-Type": "application/json", "X-Pulsus-Query-Id": "fake-table-mem-1"}, "body": {"status": "success", "data": {"resultType": "matrix", "result": [
+    {"metric": {"__name__": "table_mem", "instance": "a:9100"}, "values": [[1767225600, "0.5"], [1767227400, "0.5"], [1767229200, "0.5"]]},
+    {"metric": {"__name__": "table_mem", "instance": "b:9100"}, "values": [[1767225600, "0.25"], [1767227400, "0.25"], [1767229200, "0.25"]]}
+  ]}}}
+}

@@ -53,6 +53,8 @@ export const colour = {
     "ramp-7": "#8DBBEB",
     "ramp-8": "#B1D3F7",
     "ramp-9": "#D8EAFE",
+    "reduced": "#B4BCC8",
+    "region": "#4D9BFF1A",
     "row-hover": "#FFFFFF0D",
     "row-selected": "#4F6A94",
     "segment-thumb": "#353A43",
@@ -147,6 +149,8 @@ export const colour = {
     "ramp-7": "#3C6995",
     "ramp-8": "#365371",
     "ramp-9": "#313F4D",
+    "reduced": "#4B5361",
+    "region": "#185FCC14",
     "row-hover": "#1C22330D",
     "row-selected": "#5274AD",
     "segment-thumb": "#FFFFFF",
@@ -268,7 +272,9 @@ export const opacity = {
   "chip": 0.12,
   "dimmed": 0.35,
   "icon": 0.85,
+  "plane": 0.22,
   "tag": 0.18,
+  "threshold-area": 0.12,
 } as const;
 
 export const border = {
@@ -333,6 +339,7 @@ export const motion = {
   "fast": 150,
   "float-open": 200,
   "hover": 120,
+  "morph-3d": 300,
   "pop-close": 120,
   "pop-open": 180,
   "quick": 100,

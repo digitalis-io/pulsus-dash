@@ -8,6 +8,7 @@
  * fingerprint): a mismatch is drift and changes nothing.
  */
 import { LOG_LEVELS, type LogFrame, type LogStreamInfo } from '../data/logFrame';
+import { JSON_MAX_UNITS, PRETTY_MAX_LINES } from './structured';
 
 export const MAX_ENTRIES = 1_000_000;
 /** Line text held, in UTF-16 code units (Q3: about 256 MiB). */
@@ -77,15 +78,19 @@ interface HeldPage {
   readonly wrapUnits: Uint32Array;
   readonly breaks: Uint32Array;
   readonly errPrefix: ErrPrefix;
+  /** Per row: the printed lines of Prettify JSON (`prettyLineCount`), 0 when not a candidate. */
+  readonly pretty: Uint8Array;
 }
 
-/** One pass over a page: fingerprint, text units, wrap measures and the error prefix. */
+/** One pass over a page: fingerprint, text units, wrap measures, the error prefix and the
+ *  pretty-line counts (T26-011: no second pass). */
 interface Scanned {
   readonly fingerprint: string;
   readonly textUnits: number;
   readonly wrapUnits: Uint32Array;
   readonly breaks: Uint32Array;
   readonly errPrefix: ErrPrefix;
+  readonly pretty: Uint8Array;
 }
 
 const hex8 = (n: number): string => (n >>> 0).toString(16).padStart(8, '0');
@@ -120,6 +125,7 @@ function scan(frame: LogFrame, measure: boolean): Scanned {
   const breaks = new Uint32Array(measure ? n : 0);
   const m = measure ? n + 1 : 0;
   const errPrefix = n < 0xffff ? new Uint16Array(m) : new Uint32Array(m);
+  const pretty = new Uint8Array(measure ? n : 0);
   let errors = 0;
   let textUnits = 0;
   for (let r = 0; r < n; r += 1) {
@@ -136,9 +142,35 @@ function scan(frame: LogFrame, measure: boolean): Scanned {
     h.unit(0);
     let units = 0;
     let lf = 0;
+    // `prettyLineCount` in the same pass (T26-009): 0 undecided, 1 a JSON candidate, −1 not.
+    let cand = measure && line.length <= JSON_MAX_UNITS ? 0 : -1;
+    let commas = 0;
+    let containers = 0;
+    let inString = false;
+    let escaped = false;
+    let pending = false;
     for (let i = 0; i < line.length; i += 1) {
       const c = line.charCodeAt(i);
       h.unit(c);
+      if (cand >= 0) {
+        const ws = c === 32 || c === 9 || c === 10 || c === 13;
+        if (cand === 0 && !ws) cand = c === 0x7b || c === 0x5b ? 1 : -1;
+        if (cand === 1) {
+          if (inString) {
+            if (escaped) escaped = false;
+            else if (c === 0x5c) escaped = true;
+            else if (c === 0x22) inString = false;
+          } else if (!ws) {
+            if (pending) {
+              pending = false;
+              if (c !== 0x7d && c !== 0x5d) containers += 1;
+            }
+            if (c === 0x22) inString = true;
+            else if (c === 0x2c) commas += 1;
+            else if (c === 0x7b || c === 0x5b) pending = true;
+          }
+        }
+      }
       if (c === 10) lf += 1;
       else if (c === 9) units += 8;
       else if (c >= 0x1100) {
@@ -158,10 +190,11 @@ function scan(frame: LogFrame, measure: boolean): Scanned {
     if (measure) {
       wrapUnits[r] = units;
       breaks[r] = lf;
+      if (cand === 1) pretty[r] = Math.min(PRETTY_MAX_LINES, 1 + commas + 2 * containers);
     }
   }
   if (measure) errPrefix[n] = errors;
-  return { fingerprint: h.digest(), textUnits, wrapUnits, breaks, errPrefix };
+  return { fingerprint: h.digest(), textUnits, wrapUnits, breaks, errPrefix, pretty };
 }
 
 /** An upper bound of a wrapped row's lines at `perLine` monospace columns: min(100, ceil(2 ×
@@ -171,6 +204,22 @@ function scan(frame: LogFrame, measure: boolean): Scanned {
  *  columns (hardPx catches those, §4.5). */
 export function wrapLines(row: Pick<LogRow, 'wrapUnits' | 'breaks'>, perLine: number): number {
   return Math.min(100, Math.ceil((2 * row.wrapUnits) / Math.max(1, perLine)) + 1 + row.breaks);
+}
+
+/**
+ * A row's lines before it is measured (T26-009): unwrapped one, or the printed lines `pretty`
+ * (`LogBuffer.prettyLinesAt`) of a prettified row; wrapped the wrap bound (`wrapLines`), plus the
+ * printed line breaks of a prettified row, at most 100.
+ */
+export function lineRowsOf(
+  row: { readonly wrapUnits: number; readonly breaks: number },
+  pretty: number,
+  wrap: boolean,
+  perLine: number,
+): number {
+  if (!wrap) return pretty > 0 ? pretty : 1;
+  const lines = wrapLines(row, perLine);
+  return pretty > 0 ? Math.min(PRETTY_MAX_LINES, lines + pretty - 1) : lines;
 }
 
 /** 16 hex digits over the page's rows in page order: for each row the UTF-16 code units of
@@ -387,6 +436,29 @@ export class LogBuffer {
     return lo;
   }
 
+  /** The printed lines of Prettify JSON for a held row (T26-009), from the accept pass: 0 when the
+   *  line is not a JSON candidate (or outside the held range), else 1 to 100. */
+  prettyLinesAt(ord: number): number {
+    const p = this.pageOf(ord);
+    return p === null ? 0 : (p.pretty[ord - p.firstOrd] ?? 0);
+  }
+
+  /** `lineRowsOf` of a held row (its lines before it is measured, T26-009); 1 outside the held
+   *  range. */
+  lineRowsAt(ord: number, wrap: boolean, prettify: boolean, perLine: number): number {
+    const p = this.pageOf(ord);
+    if (p === null) return 1;
+    const r = ord - p.firstOrd;
+    const pretty = prettify ? (p.pretty[r] ?? 0) : 0;
+    if (!wrap) return pretty > 0 ? pretty : 1;
+    return lineRowsOf(
+      { wrapUnits: p.wrapUnits[r] ?? 0, breaks: p.breaks[r] ?? 0 },
+      pretty,
+      true,
+      perLine,
+    );
+  }
+
   /** `wrapLines` of a held row without making a row object; 1 outside the held range. */
   wrapLinesAt(ord: number, perLine: number): number {
     const p = this.pageOf(ord);
@@ -492,5 +564,6 @@ function heldOf(k: number, firstOrd: number, page: PageResult, s: Scanned): Held
     wrapUnits: s.wrapUnits,
     breaks: s.breaks,
     errPrefix: s.errPrefix,
+    pretty: s.pretty,
   };
 }

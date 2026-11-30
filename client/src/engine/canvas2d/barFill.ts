@@ -1,7 +1,9 @@
 /**
  * The bar fill shared by the bar chart and the time bars: the series (or state) colour as a
  * gradient along the value axis, full at the value end and `BASE_ALPHA` at the base, a 1 px
- * lighter highlight along the value edge, and the two corners at the value end rounded. Under
+ * lighter highlight along the value edge, a sheen across the bar (lit on its leading side, shaded
+ * toward its far edge) so it reads as a lit solid rather than a flat strip, and the two corners at
+ * the value end rounded. Under
  * forced colours (`plain`) a bar is one flat fill of its colour, with no gradient or highlight. A
  * stacked segment passes its column's `ramp`, so the stack shades as one bar.
  */
@@ -14,6 +16,13 @@ export const BASE_ALPHA = 0.7;
 const HIGHLIGHT_MIX = 0.35;
 /** The highlight's alpha over the fill. */
 const HIGHLIGHT_ALPHA = 0.6;
+/** The sheen across the bar: its lit side mixes toward white, its far edge toward black. */
+const SHEEN_LIGHT_MIX = 0.55;
+const SHEEN_LIGHT_ALPHA = 0.16;
+const SHEEN_SHADE_MIX = 0.45;
+const SHEEN_SHADE_ALPHA = 0.2;
+/** Bars narrower than this (CSS px across) get no sheen: it would only muddy the colour. */
+export const SHEEN_MIN_ACROSS = 6;
 
 /** Which side of the bar is its value end. */
 export type ValueEnd = 'top' | 'bottom' | 'left' | 'right';
@@ -34,6 +43,16 @@ export function lighten(hex: string, k: number): string {
       .toString(16)
       .padStart(2, '0');
   };
+  return `${hex.slice(0, 1)}${ch(1)}${ch(3)}${ch(5)}`.toUpperCase();
+}
+
+/** `#RRGGBB` mixed toward black by `k` ∈ [0, 1]; the input unchanged when it is not `#RRGGBB…`. */
+export function darken(hex: string, k: number): string {
+  if (!/^#[0-9a-fA-F]{6}/.test(hex)) return hex;
+  const ch = (i: number): string =>
+    Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - k))
+      .toString(16)
+      .padStart(2, '0');
   return `${hex.slice(0, 1)}${ch(1)}${ch(3)}${ch(5)}`.toUpperCase();
 }
 
@@ -122,6 +141,20 @@ export function fillBar(
   g.addColorStop(1, withAlpha(colour, BASE_ALPHA));
   ctx.fillStyle = g;
   ctx.fill();
+  // The sheen across the bar, over the same outline: lit near the leading side, clear through the
+  // middle, shaded at the far edge.
+  const acrossLen = vertical ? b.w : b.h;
+  if (acrossLen >= SHEEN_MIN_ACROSS) {
+    const s = vertical
+      ? ctx.createLinearGradient(b.x, 0, b.x + b.w, 0)
+      : ctx.createLinearGradient(0, b.y, 0, b.y + b.h);
+    s.addColorStop(0, withAlpha(lighten(colour, SHEEN_LIGHT_MIX), SHEEN_LIGHT_ALPHA * 0.5));
+    s.addColorStop(0.22, withAlpha(lighten(colour, SHEEN_LIGHT_MIX), SHEEN_LIGHT_ALPHA));
+    s.addColorStop(0.55, withAlpha(colour, 0));
+    s.addColorStop(1, withAlpha(darken(colour, SHEEN_SHADE_MIX), SHEEN_SHADE_ALPHA));
+    ctx.fillStyle = s;
+    ctx.fill();
+  }
   if (!highlight) return;
   // The 1 px highlight just inside the value edge, between the rounded corners.
   const across = end === 'top' || end === 'bottom' ? b.w : b.h;

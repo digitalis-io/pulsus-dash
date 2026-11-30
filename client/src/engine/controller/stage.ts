@@ -38,6 +38,13 @@ export interface Stage {
    * value tween; absent or null: no value tween.
    */
   autoDomain?(): ValueRange | null;
+  /**
+   * A keydown on the key target the frame handles itself (a state timeline moves mark by mark,
+   * T21-005): true when it took the key, so the crosshair keys do not run; absent: none.
+   */
+  key?(e: KeyboardEvent): boolean;
+  /** The key target lost focus: the frame's own keyboard focus ends. */
+  blur?(): void;
   /** A held refresh follow was let go (its glide starts now): a stat's motion runs with it. */
   followed?(): void;
 }
@@ -56,6 +63,8 @@ export interface BarHooks {
   leave(): void;
   /** A keydown, `focus` and `focusout` on the key target (the mirror listbox, ADR-0029). */
   key(e: KeyboardEvent): void;
+  /** A wheel over a bar gauge (ADR-0047): true when it scrolled the rows (the page's otherwise). */
+  wheel?(e: WheelEvent): boolean;
   focus(): void;
   blur(): void;
   dispose(): void;

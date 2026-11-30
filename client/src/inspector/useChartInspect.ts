@@ -29,9 +29,15 @@ export function useChartInspect(o: Omit<InspectOrigin, 'window'>): ChartInspect 
     return {
       onInspect: (target, source, returnFocus) => {
         const { o: origin, win: w } = latest.current;
+        // A state run names its query (T21 §5 `StateInspectorTarget`): the origin's.
+        const q = origin.query;
+        const filled =
+          target.type === 'stateRun' && target.target.query === null && q !== null
+            ? { ...target, target: { ...target.target, query: { lang: q.lang, expanded: q.text } } }
+            : target;
         api.inspect({
           origin: { ...origin, window: { fromMs: w.fromMs, toMs: w.toMs } },
-          target,
+          target: filled,
           selection: selectionOf(target),
           source,
           returnFocus,

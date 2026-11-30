@@ -10,6 +10,7 @@ import type { InspectorTarget, Selection } from '../inspector/types';
 import type { GeoFrame, GeoRow, GeoRowSet } from '../vis/geo/frame';
 import { geoPlace, geoTarget, seedOrdered, worstState } from '../vis/geo/targets';
 import type { SeriesNames } from '../vis/legendFormat';
+import { stateTarget } from './stateTarget';
 
 /** No rows: the target of a geo item on data that is not a geomap's (never drawn). */
 const EMPTY_SET: GeoRowSet = Object.freeze({
@@ -63,6 +64,7 @@ export function targetOf(
   data: FrameData,
   item: HoverItem,
   names: SeriesNames | null = null,
+  panelId = '',
 ): InspectorTarget {
   if (item.kind === 'geo') {
     const geo = data.kind === 'geo' ? data.geo : null;
@@ -72,6 +74,7 @@ export function targetOf(
       target: geoTarget(geo ?? EMPTY_SET, geo?.seq ?? 0, { kind, id: item.id, keys: item.keys }),
     };
   }
+  if (item.kind === 'segment') return stateTarget(seriesOf(data), item, panelId, names);
   if (item.kind === 'bucket') {
     const bounds = data.kind === 'heatmap' ? data.heatmap.bounds : new Float64Array(0);
     const lower = item.index === 0 ? null : (bounds[item.index - 1] ?? null);
@@ -122,7 +125,17 @@ export function statTarget(
       state: null,
     };
   }
-  const s = seriesOf(data)[0];
+  // A `stats` frame's one tile is its series (ADR-0051): its key, labels, name and sparkline.
+  const tile = data.kind === 'stats' ? data.tiles[0] : undefined;
+  const s =
+    tile === undefined
+      ? seriesOf(data)[0]
+      : {
+          key: tile.key,
+          labels: tile.labels,
+          timestamps: tile.spark?.timestamps ?? new Float64Array(0),
+          values: tile.spark?.values ?? new Float64Array(0),
+        };
   let tMs: number | null = null;
   if (s !== undefined) {
     for (let i = s.values.length - 1; i >= 0; i--) {
@@ -136,7 +149,11 @@ export function statTarget(
     type: 'value',
     key: s?.key ?? null,
     labels: s?.labels ?? {},
-    name: s === undefined ? spec.title : (names?.get(s.key) ?? seriesName(s.labels)),
+    name:
+      s === undefined
+        ? spec.title
+        : (names?.get(s.key) ??
+          (tile !== undefined && tile.name !== '' ? tile.name : seriesName(s.labels))),
     value: statValue(data),
     tMs,
     state: null,
@@ -168,6 +185,16 @@ export function selectionOf(t: InspectorTarget): Selection {
     case 'geo':
       // A mark, cluster, group or the aggregate selects its rows (T24-092).
       return { keys: t.target.rows.map((r) => r.key), fromMs: null, toMs: null };
+    case 'tableRow': {
+      // A joined row selects its members, a time row its interval (T22-026).
+      const r = t.target;
+      if (r.interval !== null)
+        return { keys: [], fromMs: r.interval.fromMs, toMs: r.interval.toMs };
+      return { keys: r.members === null ? [r.key] : [...r.members], fromMs: null, toMs: null };
+    }
+    case 'stateRun':
+      // T21-009: the series and the interval of the run under the pointer (selectedRun).
+      return { keys: [t.target.seriesKey], fromMs: t.target.run.fromMs, toMs: t.target.run.toMs };
   }
 }
 

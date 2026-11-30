@@ -37,10 +37,14 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use dash_marks::{DrawList, MarkItem};
-use dash_scene::hover::{HoverAt, HoverOut, PickSnap, hover_at, key_on, overlay_item, pick_item};
+use dash_scene::forms::{Info3d, apply_view};
+use dash_scene::hover::{
+    HoverAt, HoverOut, PickSnap, hover_at, key_on, overlay_item, pick_item, pick_item_3d,
+};
 use dash_scene::{
-    Band, Camera, FADE_MS, Fade, PlotCamera, Range64, SelectionIn, Size64, StageInfo, Theme,
-    Viewport, VisKind, VisSpec, YRange, build_frame,
+    Band, Camera, Comparison, DepthPlan, EventMark, FADE_MS, Fade, MorphCamera, OrbitCamera,
+    PlotCamera, Projection, Range64, SelectionIn, Size64, StageInfo, Theme, ViewInputs, Viewport,
+    VisKind, VisSpec, YRange, build_frame,
 };
 use dash_wire::{Chunk, ChunkBuilder, ChunkError, IdAlloc, IdSpace, SeriesMeta};
 use serde_json::{Value, json};
@@ -143,6 +147,101 @@ impl OverlayIn {
     }
 }
 
+/// The 3D view of a View record (#69 Part 1, plan §3.2, §3.6; ADR-0044).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ViewIn {
+    Flat,
+    /// The morph at eased progress `t` (linear `p`) toward `pose`.
+    Morph {
+        t: f64,
+        p: f64,
+        pose: PoseIn,
+    },
+    Orbit {
+        pose: PoseIn,
+    },
+}
+
+/// An orbit pose from main: yaw, pitch (radians), distance, target, projection and box depth.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PoseIn {
+    pub yaw: f64,
+    pub pitch: f64,
+    pub distance: f64,
+    pub target: [f64; 3],
+    pub projection: Projection,
+    pub depth: f64,
+}
+
+impl ViewIn {
+    /// None: an unknown mode or projection, a t or p outside [0, 1], a non-finite field, or a
+    /// distance, lens or depth not above 0.
+    pub fn from_record(mode: u8, projection: u8, v: [f64; 10]) -> Option<Self> {
+        if mode == 0 {
+            return Some(ViewIn::Flat);
+        }
+        if v.iter().any(|x| !x.is_finite()) {
+            return None;
+        }
+        let [t, p, yaw, pitch, distance, tx, ty, tz, lens, depth] = v;
+        if !(0.0..=1.0).contains(&t) || !(0.0..=1.0).contains(&p) {
+            return None;
+        }
+        if distance <= 0.0 || lens <= 0.0 || depth <= 0.0 {
+            return None;
+        }
+        let projection = match projection {
+            0 => Projection::Perspective { fov_y: lens },
+            1 => Projection::Orthographic { half_height: lens },
+            // #69 Part 1: the line's oblique waterfall (its shear follows from the box depth).
+            2 => Projection::Oblique { half_height: lens },
+            _ => return None,
+        };
+        let pose = PoseIn {
+            yaw,
+            pitch,
+            distance,
+            target: [tx, ty, tz],
+            projection,
+            depth,
+        };
+        match mode {
+            1 => Some(ViewIn::Morph { t, p, pose }),
+            2 => Some(ViewIn::Orbit { pose }),
+            _ => None,
+        }
+    }
+
+    fn is_3d(&self) -> bool {
+        !matches!(self, ViewIn::Flat)
+    }
+
+    /// The camera over the 2D camera `plot`, and the linear progress p.
+    fn camera(&self, plot: PlotCamera) -> (Camera, f64) {
+        let orbit = |pose: &PoseIn| OrbitCamera {
+            plot,
+            yaw: pose.yaw,
+            pitch: pose.pitch,
+            distance: pose.distance,
+            target: glam::DVec3::from_array(pose.target),
+            projection: pose.projection,
+            depth: pose.depth,
+        };
+        match self {
+            ViewIn::Flat => (Camera::Plot2D(plot), 0.0),
+            ViewIn::Morph { t, p, pose } => (
+                Camera::Morph(MorphCamera {
+                    from: plot,
+                    to: orbit(pose),
+                    t: *t,
+                }),
+                *p,
+            ),
+            ViewIn::Orbit { pose } => (Camera::Orbit3D(orbit(pose)), 1.0),
+        }
+    }
+}
+
 const NO_OVERLAY: OverlayIn = OverlayIn {
     hover: HoverAt::None,
     box_x: None,
@@ -162,6 +261,8 @@ pub struct Presented {
     pub stage: Option<StageInfo>,
     /// What picking reads of the list (plan #68 C2b §3.2): Some exactly when `stage` is.
     pub pick: Option<Arc<PickSnap>>,
+    /// The camera the list is presented under (#69 Part 1: a click in 3D picks through it).
+    pub camera: Option<Camera>,
 }
 
 /// A Resize as applied: CSS px, DPR and device px.
@@ -218,6 +319,8 @@ struct Frame {
     last_hover: Option<HoverOut>,
     /// What the presentation on screen picks on: set when one completes.
     onscreen: Option<Arc<PickSnap>>,
+    /// The camera and CSS size of the presentation on screen (#69 Part 1: the 3D click).
+    onscreen_view: Option<(Camera, Size64)>,
     /// The line's auto-fit window (#304 §A.3): a layer input.
     fit: Option<Range64>,
     /// A data crossfade (ADR-0039) or the range morph's reveal: the previous chunk, when it
@@ -225,6 +328,22 @@ struct Frame {
     /// over or by data without a transition. It is drawn under the live camera, so a camera change
     /// (the morph's tween, a gesture) keeps it.
     fade: Option<(Arc<Chunk>, f64, f64)>,
+    /// #69 Part 1: the 3D view, whether the cached layer is the 3D form, and what a new view needs
+    /// of it; the comparison layers, the ribbon → lanes crossfade's start; the time zone and the
+    /// events' detail.
+    view: ViewIn,
+    layer_3d: bool,
+    info: Option<Info3d>,
+    plan: Option<DepthPlan>,
+    comparison: Arc<[Comparison]>,
+    compare_fade: Option<f64>,
+    /// The waterfall's front series last built (#69 Part 1), its move (from series, start ms; NaN
+    /// until its first frame) and whether the next change cuts (reduced motion).
+    front: Option<u32>,
+    front_move: Option<(u32, f64)>,
+    front_cut: bool,
+    zone: Arc<dash_axes::ZoneTable>,
+    marks: Arc<[EventMark]>,
     /// `data` stacked under the spec's style (T27-004), built once per data and stack.
     stacked: Option<Arc<Stacked>>,
     /// The stack of the crossfade's previous chunk (the `stacked` it had).
@@ -257,8 +376,20 @@ impl Frame {
             layer: None,
             last_hover: None,
             onscreen: None,
+            onscreen_view: None,
             fit: None,
             fade: None,
+            view: ViewIn::Flat,
+            layer_3d: false,
+            info: None,
+            plan: None,
+            comparison: Arc::from([]),
+            compare_fade: None,
+            front: None,
+            front_move: None,
+            front_cut: false,
+            zone: Arc::default(),
+            marks: Arc::from([]),
             stacked: None,
             prev_stacked: None,
         }
@@ -325,6 +456,27 @@ impl Default for Frames {
     }
 }
 
+/// One TS series as a chunk of its own in the local id space (a comparison layer, #69 Part 1);
+/// None when it does not make a chunk.
+pub fn series_chunk(
+    key: &str,
+    names: Vec<String>,
+    values: Vec<String>,
+    t_ms: &[f64],
+    v: &[f64],
+) -> Option<Arc<Chunk>> {
+    // Comparison chunks take ids from the top of the local space, apart from the frames' own.
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(u64::MAX);
+    let id = NEXT.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+    let mut b = ChunkBuilder::explicit(dash_wire::ChunkId(id));
+    let meta = SeriesMeta {
+        key_hash: key_hash(key).ok()?,
+        labels: names.into_iter().zip(values).collect::<Vec<_>>().into(),
+    };
+    b.push_series(meta, Some(t_ms), v).ok()?;
+    Some(Arc::new(b.finish()))
+}
+
 /// Series a draw list draws.
 pub fn series_of(list: &DrawList) -> u32 {
     list.items
@@ -332,7 +484,11 @@ pub fn series_of(list: &DrawList) -> u32 {
         .map(|i| match i {
             MarkItem::Line { series, .. } => series.end.saturating_sub(series.start),
             MarkItem::Marks { series, .. } => *series,
-            MarkItem::Guides { .. } | MarkItem::Overlay { .. } | MarkItem::Fill { .. } => 0,
+            MarkItem::Guides { .. }
+            | MarkItem::Overlay { .. }
+            | MarkItem::Fill { .. }
+            | MarkItem::Text { .. }
+            | MarkItem::Planes { .. } => 0,
         })
         .sum()
 }
@@ -453,6 +609,28 @@ impl Frames {
                 }
                 Some(frame)
             }
+            Record::View {
+                frame,
+                mode,
+                projection,
+                v,
+            } => {
+                let f = self.frames.get_mut(&frame)?;
+                f.seq = d.seq;
+                f.applied = true;
+                match ViewIn::from_record(mode, projection, v) {
+                    Some(view) => {
+                        // Entering or leaving 3D builds the other form; a new pose or progress
+                        // only moves the view (plan §3.1).
+                        if view.is_3d() != f.view.is_3d() {
+                            f.layer_dirty = true;
+                        }
+                        f.view = view;
+                    }
+                    None => self.bad = self.bad.saturating_add(1),
+                }
+                Some(frame)
+            }
             Record::Select { frame, x, y } => {
                 let f = self.frames.get_mut(&frame)?;
                 f.seq = d.seq;
@@ -460,8 +638,12 @@ impl Frames {
                 if !(x.is_finite() && y.is_finite()) {
                     self.bad = self.bad.saturating_add(1);
                 } else if let Some(s) = f.onscreen.as_deref() {
-                    self.events
-                        .push(events::select(frame, pick_item(s, x, y).as_ref()));
+                    // In 3D the click picks on the lanes as presented (#69 Part 1).
+                    let item = match (s.three_d.as_ref(), f.onscreen_view) {
+                        (Some(_), Some((cam, css))) => pick_item_3d(s, &cam, css, x, y),
+                        _ => pick_item(s, x, y),
+                    };
+                    self.events.push(events::select(frame, item.as_ref()));
                 }
                 // Dirtied either way, so the next `drawn` carries the record's seq.
                 Some(frame)
@@ -496,6 +678,14 @@ impl Frames {
             series: f.series,
             stage: f.stage.clone(),
             pick: f.pick.clone(),
+            camera: f.camera.map(|c| {
+                f.view
+                    .camera(PlotCamera {
+                        x: c.view,
+                        y: c.value.map_or(YRange::Auto, YRange::Manual),
+                    })
+                    .0
+            }),
         })
     }
 
@@ -512,6 +702,15 @@ impl Frames {
             return Vec::new();
         }
         f.onscreen = p.pick.clone();
+        f.onscreen_view = p.camera.map(|c| {
+            (
+                c,
+                Size64 {
+                    w: f64::from(p.css.0),
+                    h: f64::from(p.css.1),
+                },
+            )
+        });
         let mut out = Vec::with_capacity(2);
         let now = (p.rseq, p.stage.clone());
         if p.rseq == f.rseq && self.reported.get(&id) != Some(&now) {
@@ -644,9 +843,151 @@ impl Frames {
         }
     }
 
-    /// The frame's selection (plan #68 C2c2 §3.2): a layer input.
-    pub fn set_selection(&mut self, id: u32, s: SelectionIn) {
+    /// The frame's comparison layers (#69 Part 1 §4.5): a layer input in 3D. Leaving the ribbon for
+    /// lanes starts the 150 ms crossfade.
+    pub fn set_comparison(&mut self, id: u32, layers: Vec<Comparison>) {
+        let now = self.now_ms;
         if let Some(f) = self.frames.get_mut(&id) {
+            let was = dash_scene::forms::comparison_mode(&ViewInputs {
+                comparison: f.comparison.clone(),
+                ..ViewInputs::default()
+            })
+            .0;
+            f.comparison = Arc::from(layers);
+            let now_ribbon = dash_scene::forms::comparison_mode(&ViewInputs {
+                comparison: f.comparison.clone(),
+                ..ViewInputs::default()
+            })
+            .0;
+            if was && !now_ribbon {
+                f.compare_fade = Some(if now > 0.0 { now } else { f64::NAN });
+            }
+            f.layer_dirty = true;
+        }
+    }
+
+    /// The time zone of the frame's time axis (#69 Part 1 §4.1): a layer input.
+    pub fn set_zone(&mut self, id: u32, transitions: Vec<(f64, f64)>) {
+        if let Some(f) = self.frames.get_mut(&id) {
+            f.zone = Arc::new(dash_axes::ZoneTable { transitions });
+            f.layer_dirty = true;
+        }
+    }
+
+    /// The events' detail (#69 Part 1: labels, ranged events): a layer input.
+    pub fn set_marks(&mut self, id: u32, marks: Vec<EventMark>) {
+        if let Some(f) = self.frames.get_mut(&id) {
+            f.marks = Arc::from(marks);
+            f.layer_dirty = true;
+        }
+    }
+
+    /// The frame is in 3D or morphing.
+    pub fn in_3d(&self, id: u32) -> bool {
+        self.frames.get(&id).is_some_and(|f| f.view.is_3d())
+    }
+
+    /// The test build's `probe-instances` (#69 Part 1 §5): the frame built at progress `p` of its
+    /// morph to the default pose: its series drawn, every lane, the fade start, the alpha of the
+    /// faded lanes and of the planes, the plane count, and whether a ribbon is drawn.
+    pub fn probe_instances(&self, id: u32, p: f64) -> Option<serde_json::Value> {
+        let f = self.frames.get(&id)?;
+        let ((w, h), dpr, _) = f.size?;
+        let c = f.camera?;
+        let plot_cam = PlotCamera {
+            x: c.view,
+            y: c.value.map_or(YRange::Auto, YRange::Manual),
+        };
+        let flat = Viewport {
+            id,
+            frame_id: None,
+            css: Size64 {
+                w: f64::from(w),
+                h: f64::from(h),
+            },
+            dpr,
+            theme: f.theme,
+            camera: Camera::Plot2D(plot_cam),
+            spec: f.spec.clone()?,
+            data: f.data.clone(),
+            band: c.band.map_or(Band::Measure, Band::Fixed),
+            events: f.events.clone(),
+            selection: f.selection.clone(),
+            fit: f.fit,
+            fade: None,
+            stacked: f.stacked.clone(),
+            view: ViewInputs {
+                p,
+                comparison: f.comparison.clone(),
+                compare_fade: None,
+                zone: f.zone.clone(),
+                marks: f.marks.clone(),
+                front_move: None,
+            },
+        };
+        let mut v = flat.clone();
+        if p > 0.0 {
+            let plot = build_frame(&flat).stage?.plot;
+            let to = OrbitCamera::oblique_pose(plot_cam, plot.width / plot.height, 1.0);
+            v.camera = if p >= 1.0 {
+                Camera::Orbit3D(to)
+            } else {
+                Camera::Morph(MorphCamera {
+                    from: plot_cam,
+                    to,
+                    t: p,
+                })
+            };
+        }
+        let b = build_frame(&v);
+        let mut series = 0u32;
+        let mut lanes: Vec<u16> = Vec::new();
+        let mut fade_from = u32::MAX;
+        let mut ribbon = false;
+        let mut planes = 0usize;
+        for i in &b.list.items {
+            match i {
+                MarkItem::Line {
+                    series: s,
+                    lanes: l,
+                    depth,
+                    ..
+                } => {
+                    series += s.end - s.start;
+                    lanes.extend(l.iter().flatten());
+                    fade_from = fade_from.min(depth.fade_from);
+                    ribbon |= depth.ribbon;
+                }
+                MarkItem::Planes { quads } => {
+                    planes += quads.iter().filter(|q| q.fade).count();
+                }
+                _ => {}
+            }
+        }
+        // Only lanes of the series' own chunk count (a comparison lane is not a series).
+        let plan = b.plan?;
+        lanes.sort_unstable();
+        lanes.dedup();
+        if p <= 0.0 {
+            lanes = vec![0];
+        }
+        Some(json!({
+            "series": if p > 0.0 { plan.lanes.len() as u32 } else { series },
+            "lanes": if p > 0.0 { plan.lanes.clone() } else { lanes },
+            "fadeFrom": if fade_from == u32::MAX { serde_json::Value::Null } else { json!(fade_from) },
+            "fadeAlpha": dash_scene::lane_alpha(fade_from, fade_from, p),
+            "planeAlpha": dash_scene::plane_alpha(p),
+            "planes": planes,
+            "ribbon": ribbon,
+        }))
+    }
+
+    /// The frame's selection (plan #68 C2c2 §3.2): a layer input.
+    /// `cut` (reduced motion, #69 Part 1): the waterfall's front changes at once, else it moves
+    /// over `motion.morph-3d`.
+    pub fn set_selection(&mut self, id: u32, s: SelectionIn, cut: bool) {
+        if let Some(f) = self.frames.get_mut(&id) {
+            f.front_cut = cut;
             f.selection = Arc::new(s);
             f.layer_dirty = true;
         }
@@ -733,33 +1074,66 @@ impl Frames {
     /// overlay item, last, draws the hover this build emits.
     #[allow(clippy::type_complexity)]
     pub fn build(&mut self, id: u32) -> Option<(DrawList, Option<String>, Option<String>)> {
+        let now = self.now_ms;
         let f = self.frames.get_mut(&id)?;
         let mut changed = None;
-        if f.layer_dirty || f.layer.is_none() {
-            let ((w, h), dpr, _) = f.size.unwrap_or(((0.0, 0.0), 1.0, (0, 0)));
-            let css = Size64 {
-                w: f64::from(w),
-                h: f64::from(h),
-            };
-            let window = f
-                .camera
-                .map_or((f64::NAN, f64::NAN), |c| (c.view.lo, c.view.hi));
+        let ((w, h), dpr, _) = f.size.unwrap_or(((0.0, 0.0), 1.0, (0, 0)));
+        let css = Size64 {
+            w: f64::from(w),
+            h: f64::from(h),
+        };
+        let window = f
+            .camera
+            .map_or((f64::NAN, f64::NAN), |c| (c.view.lo, c.view.hi));
+        let plot_cam = PlotCamera {
+            x: Range64::from(window),
+            y: f.camera
+                .and_then(|c| c.value)
+                .map_or(YRange::Auto, YRange::Manual),
+        };
+        let (camera, p) = f.view.camera(plot_cam);
+        let three_d = f.view.is_3d();
+        // The ribbon → lanes crossfade (#69 Part 1 §4.5): 150 ms from its first frame.
+        let mut compare_fade = None;
+        if let Some(start) = f.compare_fade.as_mut() {
+            if start.is_nan() {
+                *start = now;
+            }
+            let k = ((now - *start) / FADE_MS).clamp(0.0, 1.0);
+            if k >= 1.0 {
+                f.compare_fade = None;
+            } else {
+                compare_fade = Some(k);
+                f.layer_dirty = true;
+            }
+        }
+        // The waterfall's front move (#69 Part 1): `motion.morph-3d`, smoothstep-eased.
+        let mut front_move = None;
+        if let Some((from, start)) = f.front_move.as_mut() {
+            if start.is_nan() {
+                *start = now;
+            }
+            let x = ((now - *start) / f64::from(dash_tokens::motion::MORPH_3D)).clamp(0.0, 1.0);
+            if x >= 1.0 || !three_d {
+                f.front_move = None;
+                f.layer_dirty = true;
+            } else {
+                front_move = Some((*from, x * x * (3.0 - 2.0 * x)));
+                f.layer_dirty = true;
+            }
+        }
+        if f.layer_dirty || f.layer.is_none() || f.layer_3d != three_d {
             let spec = f
                 .spec
                 .clone()
                 .unwrap_or(VisSpec::Unsupported(VisKind::Line));
-            let v = Viewport {
+            let mut v = Viewport {
                 id,
                 frame_id: f.frame_id.clone(),
                 css,
                 dpr,
                 theme: f.theme,
-                camera: Camera::Plot2D(PlotCamera {
-                    x: Range64::from(window),
-                    y: f.camera
-                        .and_then(|c| c.value)
-                        .map_or(YRange::Auto, YRange::Manual),
-                }),
+                camera,
                 spec: spec.clone(),
                 data: f.data.clone(),
                 band: f
@@ -771,8 +1145,15 @@ impl Frames {
                 fit: f.fit,
                 fade: None,
                 stacked: None,
+                view: ViewInputs {
+                    p,
+                    comparison: f.comparison.clone(),
+                    compare_fade,
+                    zone: f.zone.clone(),
+                    marks: f.marks.clone(),
+                    front_move,
+                },
             };
-            let mut v = v;
             v.stacked = stack_cached(&mut f.stacked, &spec, f.data.as_ref(), &mut self.ids);
             if let Some((prev, started, sweep)) = f.fade.as_mut() {
                 if started.is_nan() {
@@ -791,23 +1172,32 @@ impl Frames {
                     });
                 }
             }
-            let built = build_frame(&v);
+            let mut built = build_frame(&v);
             self.layer_builds += 1;
+            // A new front in 3D moves there from the old one, unless the change cuts.
+            if let (true, Some(old), Some(new)) = (three_d, f.front, built.front)
+                && old != new
+                && !f.front_cut
+            {
+                f.front_move = Some((old, now));
+                v.view.front_move = Some((old, 0.0));
+                built = build_frame(&v);
+                self.layer_builds += 1;
+            }
+            f.front = if three_d { built.front } else { None };
+            f.front_cut = false;
             f.series = series_of(&built.list);
             f.stage = built.stage;
             f.pick = built.pick;
+            f.info = built.view3d;
+            f.plan = built.plan;
             let summary = match (&f.spec, built.summary) {
                 (None, _) => None,
                 (Some(VisSpec::Unsupported(kind)), _) => f
                     .camera
                     .map(|c| unsupported_summary(*kind, (c.view.lo, c.view.hi), css)),
-                (Some(VisSpec::Line(_)), Some(s)) => serde_json::to_value(s).ok().map(|mut s| {
-                    if let Some(o) = s.as_object_mut() {
-                        o.insert("thresholdLabels".into(), json!([]));
-                        o.insert("eventLabels".into(), json!([]));
-                    }
-                    s
-                }),
+                // #69 Part 1: the engine lays its threshold and event labels out itself.
+                (Some(VisSpec::Line(_)), Some(s)) => serde_json::to_value(s).ok(),
                 (Some(VisSpec::Line(_)), None) => None,
             };
             let text = summary.map(|s| s.to_string());
@@ -819,7 +1209,8 @@ impl Frames {
                 _ => None,
             };
             f.layer = Some(built.list);
-            f.layer_dirty = f.fade.is_some();
+            f.layer_3d = three_d;
+            f.layer_dirty = f.fade.is_some() || f.compare_fade.is_some() || f.front_move.is_some();
         }
         // The hover of the last Overlay, on this list's pick (none without a plot); a key index
         // from an older stage is clamped to this pick's samples (`key_on`).
@@ -833,7 +1224,13 @@ impl Frames {
             None
         };
         let mut list = f.layer.clone()?;
-        if let Some(p) = f.pick.as_deref() {
+        // A new view moves only the uniforms (plan §3.1): the same items, another view.
+        if let Some(info) = f.info.as_ref() {
+            apply_view(&mut list, &camera, p, css, info);
+        }
+        if let Some(p) = f.pick.as_deref()
+            && !three_d
+        {
             list.items.push(overlay_item(
                 p,
                 f.last_hover.as_ref(),

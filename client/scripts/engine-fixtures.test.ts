@@ -12,6 +12,7 @@ describe('unit:engine-fixtures', () => {
       'format.json',
       'hover.json',
       'input-ring.json',
+      'labels.json',
       'layer.json',
       'layout.json',
       'palette.json',
@@ -22,8 +23,10 @@ describe('unit:engine-fixtures', () => {
       'style-stack.json',
       'summary.json',
       'synth.json',
+      'text-strings.json',
       'ticks-extreme.json',
       'ticks.json',
+      'time-ticks.json',
     ]);
     for (const [name, text] of Object.entries(files)) {
       let committed = '';

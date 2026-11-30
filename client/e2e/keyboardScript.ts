@@ -87,7 +87,11 @@ export function script(page: Page, h: KeyboardHarness) {
   }
 
   /** Focuses `target` and presses `key` on it. */
-  async function on(target: Target, key = 'Enter', o: { back?: boolean } = {}): Promise<void> {
+  async function on(
+    target: Target,
+    key = 'Enter',
+    o: { back?: boolean; max?: number } = {},
+  ): Promise<void> {
     await focus(target, o);
     await press(key);
   }
@@ -138,8 +142,8 @@ export function script(page: Page, h: KeyboardHarness) {
   }
 
   /** Opens a menu from its button and chooses the item `steps` below the first. */
-  async function menuItem(button: Target, steps: number): Promise<void> {
-    await on(button);
+  async function menuItem(button: Target, steps: number, o: { max?: number } = {}): Promise<void> {
+    await on(button, 'Enter', o);
     await expect(page.getByRole('menu')).toBeVisible();
     await press('Home');
     for (let k = 0; k < steps; k++) await press('ArrowDown');
@@ -243,16 +247,24 @@ export function script(page: Page, h: KeyboardHarness) {
   /** The operating key of each role that can occur in a drained region (Appendix B-A §A.5). */
   async function operate(name: string, key: string): Promise<void> {
     const role = key.split(' ')[0] ?? '';
-    if (role === 'menuitem' || role === 'menuitemcheckbox' || role === 'option') {
-      // Menus and list boxes move focus with the arrow keys; Tab leaves them.
+    if (
+      role === 'menuitem' ||
+      role === 'menuitemcheckbox' ||
+      role === 'menuitemradio' ||
+      role === 'option'
+    ) {
+      // Menus and list boxes move focus with the arrow keys; Tab leaves them. The Logs panel's
+      // Display menu holds checkbox items (Minimap) and radio items (Dedupe, #372).
       await press('Home');
       for (let i = 0; i < 40 && (await h.focusName()) !== key; i++) await press('ArrowDown');
       if ((await h.focusName()) !== key) throw new Error(`drain ${name}: cannot reach ${key}`);
     } else {
       await reach(name, key);
     }
-    // Enter on a checkbox item toggles it and closes its menu (the Display menu, #368).
-    if (['link', 'button', 'menuitem', 'menuitemcheckbox', 'option'].includes(role)) {
+    // Enter on a checkbox or radio item sets it and closes its menu (the Display menu, #368, #372).
+    if (
+      ['link', 'button', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option'].includes(role)
+    ) {
       await press('Enter');
     } else if (['checkbox', 'switch', 'radio'].includes(role)) await press('Space');
     else if (role === 'slider') {

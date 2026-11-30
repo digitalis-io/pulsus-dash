@@ -4,18 +4,21 @@
  * `bench:log-scroll`. A test sets `window.__logStreamBenchConfig` before the page loads; the page
  * exposes `window.__logStreamBench` (this module only). The harness pages of `golden:log-stream`:
  * `?page=log-minimap` (T26 §10): 10 000 lines with banded errors, scrolled half-way; the config's
- * `page: 'log-json'` (#369): JSON, logfmt and plain lines in turn.
+ * `page: 'log-json'` (#369): JSON, logfmt and plain lines in turn, and with `prettify` (#370) the
+ * JSON lines printed; `page: 'log-dedupe'` (#372): runs of equal lines, with `dedupe` folded.
  */
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useLocation } from 'react-router';
 import { LOG_LEVELS } from '../data/logFrame';
 import { t } from '../i18n/t';
+import type { DedupeMode } from '../logs/dedupe';
 import { MAX_ENTRIES } from '../logs/logBuffer';
 import { LogPager, PAGE_LIMIT, type EndStatus } from '../logs/logPager';
 import { LogStream, type LogStreamHandle, type ResliceCause } from '../logs/LogStream';
 import { DEFAULT_VIEW, type ViewLimits } from '../logs/slice';
 import { usePageTitle } from '../shell/PageTitle';
 import { useShellRoute } from '../shell/useShellRoute';
+import { dedupeLevel, dedupeLine } from './logDedupeLines';
 import { jsonLine } from './logJsonLines';
 import { createSynthLogApi, type SynthLogApi } from './logSynth';
 import styles from './LogStreamBenchPage.module.css';
@@ -36,9 +39,15 @@ interface LogStreamBenchConfig {
   readonly errors?: 'synth' | 'band' | 'bands';
   /** The minimap column at first (default true; Display › Minimap toggles it). */
   readonly minimap?: boolean;
+  /** Prettify JSON at first (default false; Display › Prettify JSON toggles it, #370). */
+  readonly prettify?: boolean;
+  /** Each synth line (and its level) `repeat` times in a row (#372, `e2e:log-dedupe`). */
+  readonly repeat?: number;
+  /** Dedupe at first (default `off`; Display › Dedupe changes it, #372). */
+  readonly dedupe?: DedupeMode;
   /** `log-json` (#369): JSON, logfmt and plain lines in turn (`jsonLine`) in place of the padded
-   *  synth lines; else the bench's lines. */
-  readonly page?: 'log-json';
+   *  synth lines; `log-dedupe` (#372): runs of equal lines (`dedupeLine`); else the bench's lines. */
+  readonly page?: 'log-json' | 'log-dedupe';
 }
 
 type Counts = Record<ResliceCause, number>;
@@ -169,6 +178,8 @@ export function LogStreamBenchPage(): JSX.Element {
     ...window.__logStreamBenchConfig,
   }));
   const [minimap, setMinimap] = useState(config.minimap ?? true);
+  const [prettify, setPrettify] = useState(config.prettify ?? false);
+  const [dedupe, setDedupe] = useState<DedupeMode>(config.dedupe ?? 'off');
   const [direction, setDirection] = useState<'backward' | 'forward'>('backward');
   const [runId, setRunId] = useState(0);
   const [wrap, setWrap] = useState(config.wrap ?? false);
@@ -185,11 +196,24 @@ export function LogStreamBenchPage(): JSX.Element {
   });
 
   useEffect(() => {
+    const lineLength = config.lineLength ?? 100;
+    const r = Math.max(1, Math.floor(config.repeat ?? 1));
+    // `repeat`: entry i is the synth entry ⌊i / r⌋, line and level (`e2e:log-dedupe`).
+    const repeated =
+      r === 1
+        ? {}
+        : {
+            lineOf: (i: number) =>
+              `synth line ${String(Math.floor(i / r))} `.padEnd(lineLength, 'x'),
+            levelOf: (i: number) => Math.floor(i / r) % 7,
+          };
     const levelOf = levelsOf(config.errors);
     const synth = createSynthLogApi({
       total: config.total,
-      lineLength: config.lineLength ?? 100,
+      lineLength,
       ...(config.page === 'log-json' ? { lineOf: jsonLine } : {}),
+      ...(config.page === 'log-dedupe' ? { lineOf: dedupeLine, levelOf: dedupeLevel } : {}),
+      ...repeated,
       latencyMs: 0,
       ...(levelOf === undefined ? {} : { levelOf }),
     });
@@ -286,6 +310,10 @@ export function LogStreamBenchPage(): JSX.Element {
           onWrapChange={setWrap}
           minimap={minimap}
           onMinimapChange={setMinimap}
+          prettify={prettify}
+          onPrettifyChange={setPrettify}
+          dedupe={dedupe}
+          onDedupeChange={setDedupe}
           onDirectionChange={setDirection}
           onRerun={() => {
             setRunId((n) => n + 1);

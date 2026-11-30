@@ -15,8 +15,10 @@ of the interim Canvas 2D renderer ([Charts](charts.md)). It is built in four par
 The engine is the default renderer
 ([ADR-0031](../../designs/adr/0031-gpu-engine-default-renderer.md), #256) and draws line frames
 only; Canvas 2D draws everything else and every frame of a page that cannot run the engine
-([below](#choosing-an-engine)). `?engine=canvas2d` forces Canvas 2D. Axis labels, ticks as text,
-threshold and event labels, bars, heatmap and stat on the engine are #69.
+([below](#choosing-an-engine)). `?engine=canvas2d` forces Canvas 2D. #69 Part 1 ships the line
+chart's text on the engine (axis labels, ticks as text, threshold and event labels;
+[engine-text.md](engine-text.md)) and its 3D view ([engine-3d.md](engine-3d.md)). Bars, heatmap
+and stat on the engine are later parts of #69.
 
 ## Workspace and crate layering
 
@@ -30,13 +32,14 @@ in `engine/xtask/`), edition 2024, toolchain pinned in `engine/rust-toolchain.to
 | `dash-colour` | `series_colour_index` (the client's `palette.ts` rule), `SeriesColour`, `GuideColour` | L2 |
 | `dash-wire` | `Chunk`, `ChunkBuilder`, `ChunkId`; `SharedBytes`, the DSF `FrameSplitter`, its own Arrow IPC reader and `BodyDecoder` | data |
 | `dash-scales` | `value_ticks` (the client's `valueTicks`), value encoding and segment clipping, column ranges, the CPU decimation passes | L2 |
-| `dash-axes` | `layout_plot` (the client's `layoutPlot`), `value_axis` (auto, manual, held band) | L3 |
+| `dash-axes` | `layout_plot` (the client's `layoutPlot`), `value_axis` (auto, manual, held band), `time_ticks` and the zone table (#69), label measuring and fitting (`labels.rs`) | L3 |
+| `dash-text` | Fonts, shaping (`rustybuzz`), the fallback chain, MSDF glyph fields and the runtime atlas pages (#69, [text](engine-text.md)) | L1 support |
 | `dash-scene` | `Scene`, `Viewport`, `Camera`, camera primitives, `LineSpec`, `VisSpec::from_json`, `FrameSummary`, `CommitEvent`, `build` | L4/L5 |
 | `dash-marks` | Mark descriptions (`DrawList`, `MarkItem`, `DrawnEvent`); with feature `gpu`, the line renderer and the WGSL passes | L1 |
 | `dash-gpu` | `GpuContext` (headless lavapipe), `Tier`, `FrameTarget`, `HeadlessTarget` | L0 |
 | `pulsus-synth` | Seeded data: the gallery's line entries and the decimation reference fixtures | test |
 | `dash-golden` | Golden renders, ꟻLIP comparison, the decimation references, the `dash-golden` CLI | test |
-| `xtask` | `cargo xtask spec-lint` | tooling |
+| `xtask` | `cargo xtask spec-lint`, `gen-layout`, `gen-msdf [--check]` and `gen-fallback` (#69) | tooling |
 
 Two layering rules are checked by `cargo xtask spec-lint` (`ci:spec-lint`,
 [T02-001](../../designs/technical/T02-vis-engine.md#t02-001--every-vis-is-an-l5-spec-over-l1-marks)):
@@ -283,11 +286,12 @@ different columns at the deepest zoom (`unit:epoch-adjacency`).
 
 ## Cameras and gesture policy
 
-`Camera` is an enum with one variant now, `Plot2D { x, y }`: x is the time range in unrounded f64
-ms, y is `Auto` or `Manual(range)`. `PlotCamera::idle(window, spec)` uses the spec's `valueRange`
-when it is valid (finite, min < max), else auto. `Camera::view_proj` composes the clip transform in
-f64; `Orbit3D` (#94) adds a variant, a depth-tested pipeline and a lane depth without changing the
-line mark.
+`Camera` is an enum of `Plot2D { x, y }`, `Orbit3D` and `Morph` (#69 Part 1): x is the time range
+in unrounded f64 ms, y is `Auto` or `Manual(range)`. `PlotCamera::idle(window, spec)` uses the
+spec's `valueRange` when it is valid (finite, min < max), else auto. `Camera::view_proj` composes
+the clip transform in f64. `Orbit3D` wraps the plot's 2D camera with a pose; `Morph` interpolates
+from a `Plot2D` to an `Orbit3D`, bit-equal to each at t = 0 and t = 1. The 3D camera, the depth
+pass and the view controller are described in [the 3D view](engine-3d.md).
 
 The engine has **camera primitives only**, bit-equal to the client's camera arithmetic (#93):
 `zoom_about(span, f, factor, limits)` (exact no-op when the span does not change),
@@ -389,6 +393,11 @@ agree within mean ꟻLIP 0.001 (the overlay's coverage is analytic, not byte-equ
 dash-golden render  --page line-50 --theme dark --size 1118x240 --dpr 1 --tier t1 [--value-range MIN,MAX] [--hover X,Y] [--box X0,X] --out a.png
 dash-golden compare a.png b.png [--region x,y,w,h]… [--max 0.005] [--tile-max V]   # mean ꟻLIP (and the largest 8×8 tile mean); exit 1 above a limit
 ```
+
+Since #69 Part 1 `render` draws as the browser does, with the engine's text: the axis labels, the
+time ticks and the threshold and event labels, from the repository's fonts. The committed
+`golden:gallery` pages are rendered without fonts, and a renderer without fonts draws no label
+layer, so those images did not change.
 
 Baselines are written only by CI with the `golden-update` label (or `make engine-goldens-update`
 in the image) and reviewed as images in the PR. The decimation references need no baseline:
@@ -690,7 +699,7 @@ profile so that the split-point and fuzz tests stay fast.
 Part C1 runs the engine in the page; since #256 it is the default renderer
 ([ADR-0031](../../designs/adr/0031-gpu-engine-default-renderer.md)): a chart frame uses it unless
 the engine flag (the URL's `?engine=`, else the build's `VITE_ENGINE`) is `canvas2d` or the page
-cannot run it. Axis text, bars, heatmap and stat stay with Canvas 2D until #69; Part C2 adds input: the input ring
+cannot run it. Axis text is on the engine since #69 Part 1; bars, heatmap and stat stay with Canvas 2D until later parts of #69; Part C2 adds input: the input ring
 (C2a1, [below](#the-input-ring-part-c2a1)), the camera controller (C2a2,
 [below](#the-camera-controller-part-c2a2)), then hover and selection; Part D
 streams Arrow data to a data worker.
@@ -706,7 +715,7 @@ wins:
 | 2 | The session is marked failed (`failFlag.ts`: a trap, a second device loss, or a failed boot, below) | Canvas 2D |
 | 3 | `?mode=mtr` or `?mode=static` (MT-R is #269, Static's PNGs #270) | Canvas 2D |
 | 4 | No `OffscreenCanvas`, or neither WebGPU nor WebGL2 | Canvas 2D |
-| 5 | `?mode=st`, not cross-origin isolated, or no `Atomics.waitAsync` | the routing engine on the **single-thread engine** (`mode: 'st'`, [below](#the-single-thread-engine-part-c2d2)) |
+| 5 | `?mode=st` (or `?mode=st-t2`, the same on WebGL2, #69 Part 1), not cross-origin isolated, or no `Atomics.waitAsync` | the routing engine on the **single-thread engine** (`mode: 'st'`, [below](#the-single-thread-engine-part-c2d2)) |
 | 6 | Otherwise: no flag, `wasm`, empty or any other value | the routing engine (line frames on the engine, the other kinds on Canvas 2D); `?mode=t2` forces WebGL2 |
 
 There are two overrides, and only `canvas2d` does anything: `?engine=canvas2d` on a page, and a
@@ -722,10 +731,11 @@ marks at most once. A module without the engine (the unit tests' `absent.ts`: `c
 throws `EngineAbsent`) is not marked, so building the engine takes effect at the next reload; the
 console still shows `pulsus engine unavailable: …`.
 
-**The accepted gap until #69** (ADR-0031). Engine line frames draw no axis labels or tick text,
-and no threshold or event labels. Their summaries' `thresholdLabels` and `eventLabels` are `[]`:
-there is no `ThresholdHit` or `EventHit`, event labels are not keyboard-reachable, and the summary
-text carries no event count. `?engine=canvas2d` restores them.
+**Labels on the engine** (#69 Part 1, ADR-0031). Engine line frames draw their own axis labels,
+tick text, and threshold and event labels, placed with the Canvas 2D rules
+([engine-text.md](engine-text.md)). Their summaries' `thresholdLabels` and `eventLabels` carry
+the labels' boxes, so ChartFrame's keyboard-reachable label buttons sit over them as on Canvas 2D
+(`e2e:engine-labels`).
 
 Every chart canvas carries `data-engine`: `canvas2d`, `wasm-webgpu` or `wasm-webgl2` (in either
 engine mode). With the engine, `<html>` carries `data-dash-status` (0 booting, 1 WebGPU, 2 WebGL2,
@@ -787,7 +797,7 @@ the text for its reason (`engineMode()` in `engine/index.ts`, first match):
 
 | Reason | When | Text |
 |---|---|---|
-| `forced` | `?mode=st` | "Reduced performance: the single-thread chart engine was requested for this page." |
+| `forced` | `?mode=st` or `?mode=st-t2` | "Reduced performance: the single-thread chart engine was requested for this page." |
 | `isolation` | not cross-origin isolated | "Reduced performance: cross-origin isolation is off (ask your admin)." |
 | `waitAsync` | isolated, no `Atomics.waitAsync` | "Reduced performance: this browser lacks a feature the fast chart engine needs." |
 
@@ -811,8 +821,20 @@ One routing frame per `ChartFrame`, bound on its first spec:
   lazy chunk.
 - **State.** The routing frame keeps the latest spec, data, time window, theme, events, selection
   and size, and its listeners, and replays them, in that order, at every bind.
-- **Kind swap.** An engine frame whose spec changes to another kind moves to Canvas 2D on a fresh
-  canvas, without a notice, and stays there.
+- **Kinds.** `ENGINE_KINDS` lists the kinds the engine draws (Part 1: `line`). An engine frame
+  whose spec changes to another kind moves to Canvas 2D on a fresh canvas, without a notice.
+- **Rebind** ([ADR-0044](../../designs/adr/0044-chart-3d-view-and-engine-rebind.md) §5). A Canvas
+  2D frame whose spec becomes a kind of `ENGINE_KINDS` moves back to the engine on a fresh canvas
+  when the GPU is usable: no `?engine=canvas2d` flag, the session not failed, the engine booted and
+  this frame never failed. Its state is replayed in the bind order, the hover is reported `null`
+  once, no notice is shown and at most one canvas stays retired (the routing frame removes the one
+  it created before). A frame that binds while the engine boots reads its latest spec when the
+  boot settles; a frame disposed meanwhile creates nothing.
+  A boot slower than `BOOT_WAIT_MS` (1 s; `BOOT_TIMEOUT_MS` covers only the worker's first status
+  reply) does not keep the frame on Loading: it draws on Canvas 2D meanwhile and rebinds to the
+  engine when the boot completes.
+- **3D.** Each bind reports `view3d` (`available: true` on the engine, `false` on Canvas 2D) and
+  replays the frame's view as a cut; see [the 3D view](engine-3d.md).
 - **Fallback.** A frame the engine cannot draw (`failed`: its surface, or three failed read-backs in
   a row) moves to Canvas 2D: a fresh `<canvas>` (same class, role and label) goes after the current
   one, which stays for ChartFrame's reference, retired (`data-retired`, `hidden`,
@@ -865,6 +887,35 @@ delegates the kind to a scene in its own chunk
 The seam additions it implements are Part 1's: `setFocusMark`, `cameraKey`, `FrameSummary.geo` and
 the `geoCommit`, `geoBrush` and `geoMarks` events. The marks use `pattern-ink` and
 `category-other` from `design/tokens.toml`.
+
+### The bar gauge on Canvas 2D (#415)
+
+The bar gauge ([ADR-0047](../../designs/adr/0047-chart-seam-bar-gauge.md)) is not in the engine's
+kinds yet: the routing engine sends a `bargauge` spec to Canvas 2D, also under `engine=wasm`,
+until the engine has its marks (T22-021). `Canvas2DFrame` draws it with `drawBargauge`
+(`engine/canvas2d/bargauge.ts`) from the shared `gaugeLayout`, and gives it the bar chart's input
+(`BarInput`): `mark`, `pick`, the mirror listbox's keys and the Shift brush. What it adds:
+
+- **Row scroll.** A plain wheel over overflowing rows scrolls them (`gaugeScroll`, clamped by each
+  draw) and is kept by the frame; a wheel that cannot move them is the page's. Only the rows in
+  view are drawn; the bands (`BarPick.bands`, cached per row set and layout) are in content
+  coordinates and `BarPick.scroll` maps them to the view. A keyboard move scrolls its row into view
+  before its `mark` goes out.
+- **`setFocusMark(key)`** makes the row of `key` the keyboard focus and reveals it (the issue chip),
+  held until the first draw when the frame has not drawn yet.
+
+What the GPU engine needs to take the kind over (T22 §4.7.7, from #69):
+
+| Mark | For |
+|---|---|
+| M3 rects | The fills (basic and gradient, with a gradient along the value axis), the tracks, the LCD segments, the 1 px step ticks and the scrollbar |
+| M8 text | The names (horizontal; rotated under the columns), the values in the mono face |
+| M9 glyphs | The state glyph before each non-OK row's value |
+
+Its 3D form (#420, T22-022) is **bar gauge columns**: an M11 box per row on a ⌈√n⌉ floor grid in
+sort order, height the value on the shared scale, with a translucent track box up to the maximum;
+2 000 boxes at most. Each bar slides to its grid cell as it rises; non-OK boxes stay lit with their
+glyph billboards and OK ones fog (T22-023). Until then a bar gauge has no 3D view.
 
 ### Workers and memory
 
@@ -1019,6 +1070,7 @@ main thread's `performance.now()` at the call), little-endian, every size a mult
 | `0x23` | Camera | 64 | `u32` frame, pad, `f64` view lo and hi (ms), value min and max (NaN = auto), band (NaN = measured) |
 | `0x24` | Overlay (Part C2b) | 64 | `u32` frame, `u8` hover (0 none, 1 pointer, 2 key), `u8` box (0, 1), `u16` 0, `f64` pointer x and y (CSS px), `u32` key index, `u32` 0, `f64` box x0 and x (CSS px); fields a mode does not use are 0 |
 | `0x25` | Select (Part C2b) | 40 | `u32` frame, `u32` 0, `f64` x and y (CSS px) |
+| `0x27` | View (#69 Part 1) | 104 | `u32` frame, `u8` mode (0 flat, 1 morph, 2 orbit), `u8` projection (0 perspective, 1 orthographic), pad, `f64` t, p, yaw, pitch, distance, target x, y, z, fov or half-height, box depth; see [the 3D view](engine-3d.md#the-view-record) |
 
 `0x26` is reserved. The offsets are `dash-protocol::input`, generated into `layout.gen.ts`
 (`REC_*`, `RESIZE_*`, `CAMERA_*`, `OVERLAY_*`, `SELECT_*`).
@@ -1217,8 +1269,9 @@ presentation.
 Line frames draw their threshold lines
 ([ADR-0022](../../designs/adr/0022-chart-thresholds-and-stat-sparkline.md)) and event lines
 ([ADR-0023](../../designs/adr/0023-chart-event-markers.md)) as Canvas 2D does (T02-009);
-their labels (chips, glyphs, truncation, `+N`, leaders) come with the engine's text mark in #69,
-with the axis labels.
+since #69 Part 1 the engine draws their labels too (chips, glyphs, truncation, `+N`) with its
+text mark, beside the axis labels ([text and axes](engine-text.md)); the frame summary's
+`thresholdLabels` and `eventLabels` are the engine's, equal to Canvas 2D's.
 
 **Thresholds** come in the spec JSON (`LineSpec.thresholds`): the first 8 lines in spec order; a
 `null` value (what `JSON.stringify` writes for NaN and ±∞) is not drawn, the label is ignored until
@@ -1255,8 +1308,8 @@ moves at the next completion, by C2a2's rule.
 event rects, after the guides and the line, when there are any; the layer cache keeps it, so a
 hover frame reuses it and the hover's Overlay item follows it. The renderer draws Overlay items in
 list order after every line and guide, unclipped; both marks are inside the plot by construction,
-with or without a manual axis. The summary reports `thresholdLabels: []` and `eventLabels: []`
-until #69.
+with or without a manual axis. The text layer draws the threshold and event labels over them,
+and the summary reports their boxes in `thresholdLabels` and `eventLabels` (#69 Part 1).
 
 Canvas 2D clips event lines only under a manual axis (`clipped`), so under an auto axis an event
 at the window's end is stroked one column right of the plot; the engine draws it in the plot's
@@ -1598,7 +1651,7 @@ changed; the worker calls `frame_set_fit`, a layer input (`Viewport.fit`).
 
 **Crossfade** ([ADR-0039](../../designs/adr/0039-data-crossfade-on-the-seam.md), T02-007). A series
 `FrameData` with `transition: 'crossfade'` fades the line from the data drawn before over 150 ms;
-`ChartFrame` strips it under `prefers-reduced-motion: reduce`.
+`ChartFrame` strips it under [reduced motion](visual-design.md#reduced-motion-and-the-motion-preference).
 
 | Engine | Fade |
 |---|---|

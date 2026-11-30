@@ -108,12 +108,14 @@ describe('unit:category-colour', () => {
     expect(fills.map((o) => o.fillStyle)).toEqual(
       rows.map((r) => seriesPalette.dark[seriesColourIndex(r)]),
     );
-    // The only gradients are the bars' own (`barFill.ts`), from their colour at full alpha.
-    const shaded = h.layer().ops.filter((o) => o.fillStyle === 'gradient-or-pattern');
-    expect(shaded.length).toBe(fills.length);
-    expect(
-      shaded.every((o) => o.op === 'fill' && barColours.has(o.stops?.[0]?.[1].slice(0, 7) ?? '')),
-    ).toBe(true);
+    // The only gradients are the bars' own (`barFill.ts`): each bar's ramp from its colour at full
+    // alpha, and its sheen across the bar.
+    const shaded = h
+      .layer()
+      .ops.filter((o) => o.op === 'fill' && o.fillStyle === 'gradient-or-pattern');
+    const ramps = shaded.filter((o) => barColours.has(o.stops?.[0]?.[1].slice(0, 7) ?? ''));
+    expect(ramps.length).toBe(fills.length);
+    expect(shaded.length).toBe(fills.length * 2);
     expect(h.layer().calls('createPattern')).toEqual([]);
     expect(h.layer().ops.every((o) => o.strokeStyle !== 'gradient-or-pattern')).toBe(true);
     expect((h.layer() as unknown as Record<string, unknown>)['shadowBlur']).toBeUndefined();
