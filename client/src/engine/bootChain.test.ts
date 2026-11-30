@@ -218,6 +218,18 @@ describe('unit:boot-tiers', () => {
     );
   });
 
+  it('a wasm the manifest refuses stops the chain at once (no other tier fetched)', async () => {
+    const boot1 = vi.fn(() =>
+      Promise.reject(
+        Object.assign(new Error('engine_integrity_failed'), { name: 'EngineIntegrity' }),
+      ),
+    );
+    await expect(
+      bootChain(attemptsFor({ mode: 'mt', forceT2: false }), boot1, vi.fn()),
+    ).rejects.toThrow('engine_integrity_failed');
+    expect(boot1).toHaveBeenCalledTimes(1);
+  });
+
   it('a build defect stops the chain at once', async () => {
     const boot1 = vi.fn(() =>
       Promise.reject(

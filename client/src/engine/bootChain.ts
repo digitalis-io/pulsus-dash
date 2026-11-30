@@ -3,8 +3,9 @@
  * engine on WebGPU (the worker itself falls to WebGL2 when WebGPU has no adapter or device), then
  * the shared-memory engine forced to WebGL2 (a WebGPU start that threw or hung), then the
  * single-thread engine on WebGL2. A page that cannot run the shared-memory engine (not cross-origin
- * isolated, no `Atomics.waitAsync`, `?mode=st`) starts at the single-thread engine. A build defect
- * (`EngineAbsent`, `AtlasStale`) stops the chain: no tier can fix it. Each failed tier logs one line;
+ * isolated, no `Atomics.waitAsync`, `?mode=st`) starts at the single-thread engine. A build or
+ * serving defect (`EngineAbsent`, `AtlasStale`, `EngineIntegrity`: a wasm the manifest refuses)
+ * stops the chain: no tier can fix it. Each failed tier logs one line;
  * the chain's rejection names every tier's reason.
  */
 
@@ -31,7 +32,8 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : String
 
 /** A build defect: the next tier would fail the same way. */
 const defect = (e: unknown): boolean =>
-  e instanceof Error && (e.name === 'EngineAbsent' || e.name === 'AtlasStale');
+  e instanceof Error &&
+  (e.name === 'EngineAbsent' || e.name === 'AtlasStale' || e.name === 'EngineIntegrity');
 
 /**
  * Boots the first tier that boots. Rejects with the defect's own error, or an `Error` whose message

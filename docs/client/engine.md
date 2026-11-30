@@ -681,7 +681,7 @@ shared-memory engine (MT) on WebGPU, which falls to WebGL2 in the worker when We
 adapter or refuses the device; then MT forced to WebGL2 (a WebGPU start that threw or hung); then
 the single-thread engine (ST) on WebGL2, with the ST banner's `fallback` text. A page that cannot
 run MT (not cross-origin isolated, no `Atomics.waitAsync`, `?mode=st`) starts at ST. A build defect
-(`EngineAbsent`, `AtlasStale`) stops at once. The device asks for no features and for limits
+(`EngineAbsent`, `AtlasStale`) or a wasm the manifest refuses (`EngineIntegrity`) stops at once. The device asks for no features and for limits
 clamped to the adapter's (`dash_gpu::requested_limits`), so an adapter below a WebGPU default still
 gets a device. A WebGPU engine whose worker throws before its first `drawn` restarts once on
 WebGL2 instead of failing the session.
@@ -787,7 +787,7 @@ One routing frame per `ChartFrame`, bound on its first spec:
 
 - **Bind.** A line spec waits for the engine to boot, then transfers the canvas
   (`transferControlToOffscreen`) to the render worker; any other kind, or an engine that did not
-  boot (status 4, a compile or integrity failure, or no status in 10 s; `console.warn`), goes to
+  boot on any tier (status 4, a compile or integrity failure, or no status in 10 s), goes to
   Canvas 2D on the same canvas. The engine loads on the first chart frame: `wasm/engine.ts` is a
   lazy chunk.
 - **State.** The routing frame keeps the latest spec, data, time window, theme, events, selection

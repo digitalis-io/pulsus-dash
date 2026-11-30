@@ -213,7 +213,8 @@ async function compileEngine(mode: 'mt' | 'st'): Promise<WebAssembly.Module> {
     fetch: globalThis.fetch.bind(globalThis),
     dev: import.meta.env.DEV,
   });
-  if (!r.ok) throw new Error(r.reason);
+  // A wasm the manifest refuses (twice) is not this browser's failure: no other tier is tried.
+  if (!r.ok) throw Object.assign(new Error(r.reason), { name: 'EngineIntegrity' });
   return WebAssembly.compileStreaming(r.response);
 }
 
