@@ -1,13 +1,15 @@
 /**
- * `golden:interim-gallery` (plan #58 §5, T05 §0): the twenty interim Canvas 2D gallery charts in
+ * `golden:interim-gallery` (plan #58 §5, T05 §0): the twenty-three interim Canvas 2D gallery charts in
  * both themes, compared with committed baselines, and `golden:greyscale` (VIZ-067, plan #173 Part 2):
- * the five bar charts with the canvas in greyscale, told apart without colour. Chromium only; the
+ * the five bar charts with the canvas in greyscale, told apart without colour, and the three pies
+ * whole, legend included (#175). Chromium only; the
  * baselines are generated in the pinned e2e container (`PW_UPDATE_GOLDENS=1`).
  */
 import { expect, test, type Page } from '@playwright/test';
 import {
   BARCHART_IDS,
   frame,
+  PIE_IDS,
   GALLERY_IDS,
   GALLERY_URL,
   galleryReady,
@@ -50,6 +52,16 @@ test('golden:greyscale', async ({ page }) => {
   });
   for (const id of BARCHART_IDS) {
     await expect.soft(frame(page, id)).toHaveScreenshot(`gallery-${id}-greyscale.png`);
+  }
+  // The pies whole (#175): every wedge's pattern matches a named legend swatch, without colour.
+  for (const id of PIE_IDS) {
+    const entry = page.locator(`[data-gallery-id="${id}"]`);
+    await page.evaluate((i) => {
+      for (const el of document.querySelectorAll(`[data-gallery-id="${i}"]`)) {
+        (el as HTMLElement).style.filter = 'grayscale(1)';
+      }
+    }, id);
+    await expect.soft(entry).toHaveScreenshot(`gallery-${id}-whole-greyscale.png`);
   }
 });
 

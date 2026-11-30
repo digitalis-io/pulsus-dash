@@ -735,6 +735,9 @@ export function panelRows(
     if (d.members === null) shownAs.set(d.key, d.name);
     else for (const m of d.members) shownAs.set(m.key, d.name);
   }
+  // A pie lists each part's percent of the whole in the baseline's place (T22 §4.3).
+  const total = kind === 'pie' ? all.reduce((sum, m) => sum + m.value, 0) : 0;
+  const percent = (v: number): number => (total > 0 ? (v * 100) / total : NaN);
   const rows = all.map((mark) => {
     const as = shownAs.get(mark.key);
     return {
@@ -745,7 +748,7 @@ export function panelRows(
       cells: [
         mark.name,
         numberCell(mark.value),
-        numberCell(mark.baseline),
+        kind === 'pie' ? numberCell(percent(mark.value)) : numberCell(mark.baseline),
         mark.state ?? '',
         as === undefined ? 'no' : 'yes',
         as ?? '',

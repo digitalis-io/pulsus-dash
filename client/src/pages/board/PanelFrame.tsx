@@ -54,12 +54,13 @@ import { usePanelRuns } from '../../boards/usePanelRuns';
 import { primaryQuery, type RunTexts } from '../../boards/panelQueries';
 import { useInViewport } from '../../boards/visibility';
 import { CategoryChart } from '../../charts/CategoryChart';
+import { PieChart } from '../../charts/PieChart';
 import { ChartFrame, type ChartFrameProps, type FrameSize } from '../../charts/ChartFrame';
 import type { SeriesTableProps } from '../../charts/SeriesTable';
 import { SeriesTable } from '../../charts/SeriesTable';
 import { useHeightLock, useHoveredValues } from '../../charts/readout';
 import { statValue } from '../../data/frames';
-import type { PickEvent, ThresholdState, Unit } from '../../engine/api';
+import type { CategoryRow, PickEvent, ThresholdState, Unit } from '../../engine/api';
 import { nextSort, sortRows, toggleIsolation, type SortState } from '../../explore/seriesRows';
 import { useDelayedFlag } from '../../explore/useDelayedFlag';
 import { useElementWidth } from '../../explore/useElementWidth';
@@ -132,12 +133,13 @@ export function keyOp(e: {
 /** `data-panel-state`: the view kind, or the message's state; a bar chart and a map are a `frame`. */
 function stateOf(v: PanelView): string {
   if (v.kind === 'message') return v.state;
-  return v.kind === 'category' || v.kind === 'geomap' ? 'frame' : v.kind;
+  return v.kind === 'category' || v.kind === 'geomap' || v.kind === 'pie' ? 'frame' : v.kind;
 }
 
 /** `data-panel-vis`: the drawn kind of a frame or a bar chart; none for the other views. */
 function visOf(v: PanelView): string | undefined {
   if (v.kind === 'geomap') return 'geomap';
+  if (v.kind === 'pie') return 'pie';
   return v.kind === 'frame' ? v.vis : v.kind === 'category' ? 'barchart' : undefined;
 }
 
@@ -457,6 +459,65 @@ const CategoryPanel = memo(function CategoryPanel({
       table={category?.table ?? false}
       {...(category?.onTable === undefined ? {} : { onTable: category.onTable })}
       baselineFailed={view.baselineFailed}
+      notice={view.notice ?? null}
+    />
+  );
+});
+
+type PieView = Extract<PanelView, { kind: 'pie' }>;
+
+/**
+ * A saved pie's body (#175): `PieChart` with the panel's table state and pick context, the pick
+ * decided by `barAction` with the drawn wedges (an aggregate inspects its members and filters
+ * nothing). Memoised on stable props.
+ */
+const PiePanel = memo(function PiePanel({
+  title,
+  view,
+  sizeMemo,
+  onNarrow,
+  category,
+}: {
+  title: string;
+  view: PieView;
+  sizeMemo: SizeMemo | undefined;
+  onNarrow: () => void;
+  category: PanelCategory | undefined;
+}) {
+  const board = useContext(BoardFiltersContext);
+  const filters = board?.filters ?? NO_FILTERS;
+  const { window: win } = useTimeContext();
+  const { fromMs, toMs } = win;
+  const origin = category?.origin;
+  const context = useMemo<Omit<BarContext, 'model'> | undefined>(
+    () =>
+      origin === undefined
+        ? undefined
+        : { surface: 'board', filters, origin, window: { fromMs, toMs } },
+    [origin, filters, fromMs, toMs],
+  );
+  const decide = category?.onPick;
+  const model = view.model;
+  // The drawn wedges are the fit's (`other (n)` among them): `barAction` finds an aggregate there.
+  const onPick = useMemo(
+    () =>
+      decide === undefined || context === undefined
+        ? undefined
+        : (e: PickEvent, returnFocus: HTMLElement | null, drawn: readonly CategoryRow[]): void => {
+            decide(barAction(e, { ...context, model, drawn }), e, returnFocus);
+          },
+    [decide, context, model],
+  );
+  return (
+    <PieChart
+      model={model}
+      title={title}
+      onNarrow={onNarrow}
+      {...(sizeMemo === undefined ? {} : { sizeMemo })}
+      {...(onPick === undefined ? {} : { onPick })}
+      {...(context === undefined ? {} : { context })}
+      table={category?.table ?? false}
+      {...(category?.onTable === undefined ? {} : { onTable: category.onTable })}
     />
   );
 });
@@ -534,6 +595,16 @@ export function PanelBody({
           category={category}
         />
       );
+    case 'pie':
+      return (
+        <PiePanel
+          title={title}
+          view={view}
+          sizeMemo={sizeMemo}
+          onNarrow={onNarrow}
+          category={category}
+        />
+      );
     case 'geomap':
       return geo === undefined ? null : (
         <GeoMapBody
@@ -572,7 +643,11 @@ export function PanelBody({
  */
 function noticesOf(run: PanelRun, view: PanelView) {
   // A bar chart's header badge too (PRF-031): its meter shows the detail under the bars.
-  const drawn = view.kind === 'frame' || view.kind === 'category' || view.kind === 'message';
+  const drawn =
+    view.kind === 'frame' ||
+    view.kind === 'category' ||
+    view.kind === 'pie' ||
+    view.kind === 'message';
   if (run.stream !== null) {
     return drawn || view.kind === 'stream' ? streamMeta(run.stream.state).completeness : null;
   }
@@ -890,7 +965,9 @@ const DataPanelFrame = forwardRef<
     }),
     [bodyCategory, act],
   );
-  const categoryLang = view.kind === 'category' ? view.lang : null;
+  const categoryLang = view.kind === 'category' || view.kind === 'pie' ? view.lang : null;
+  // A pie has no baseline ghost (T22 §4.3: compare parts in the table view).
+  const ghostLang = view.kind === 'category' ? view.lang : null;
 
   const rootRef = (node: HTMLElement | null): void => {
     assignRef(ref, node);
@@ -1038,7 +1115,7 @@ const DataPanelFrame = forwardRef<
                       {t(table ? 'panel.menu.chart' : 'panel.menu.table')}
                     </MenuItem>
                   )}
-                  {categoryLang === 'promql' && (
+                  {ghostLang === 'promql' && (
                     <MenuItem
                       id="ghost"
                       onAction={() => {
@@ -1071,7 +1148,7 @@ const DataPanelFrame = forwardRef<
           title={title}
           view={view}
           sizeMemo={frameSize}
-          onNarrow={view.kind === 'category' ? onCategoryNarrow : onNarrow}
+          onNarrow={view.kind === 'category' || view.kind === 'pie' ? onCategoryNarrow : onNarrow}
           streamHidden={full}
           inspect={inspect}
           selectPanelId={panel.id}
@@ -1083,7 +1160,7 @@ const DataPanelFrame = forwardRef<
         isOpen={full}
         title={title}
         view={view}
-        onNarrow={view.kind === 'category' ? onCategoryNarrow : onNarrow}
+        onNarrow={view.kind === 'category' || view.kind === 'pie' ? onCategoryNarrow : onNarrow}
         category={fullCategory}
         geo={geo}
         origin={() => panelCard(document, panel.id)}

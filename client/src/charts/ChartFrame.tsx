@@ -388,7 +388,9 @@ export function ChartFrame({
   const isBar = spec.kind === 'barchart';
   // A geomap's host div is its plot surface and key target (T24 §5.14): no crosshair or label targets.
   const isGeo = surface === 'geo';
-  const noCrosshair = isStat || isBar || isGeo;
+  // A pie has no time axis: its wedges' DOM layer is the pie's own (`PieWedges`, #175).
+  const isPie = spec.kind === 'pie';
+  const noCrosshair = isStat || isBar || isGeo || isPie;
 
   // The value-axis pin (#93): a kind or unit change drops it. Clearing it during render (React's
   // "adjust state during render") re-runs the render with no pin before any effect or paint, so a
@@ -985,7 +987,7 @@ export function ChartFrame({
         <p className={cx(styles['notice'])}>{t('chart.invalid', { reason: issueText(issue) })}</p>
       )}
       {unsupported && <p className={cx(styles['notice'])}>{t('chart.unsupported')}</p>}
-      {!isStat && !isGeo && !isBar && wheelHint.hint}
+      {!isStat && !isGeo && !isBar && !isPie && wheelHint.hint}
       {pending !== undefined && !drawn && !unsupported && (
         <div className={cx(styles['pending'])} data-chart-pending="">
           {pending}

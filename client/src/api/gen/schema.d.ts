@@ -578,6 +578,7 @@ export interface components {
             rate_candidate: boolean;
             rate_applied: boolean;
             histogram: boolean;
+            partition?: boolean;
             /** Format: int64 */
             step_ms?: number;
             /** Format: int64 */

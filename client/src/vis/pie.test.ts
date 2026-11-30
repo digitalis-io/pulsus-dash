@@ -177,7 +177,8 @@ describe('unit:category-other', () => {
       '2.41',
     ]);
     expect(new Set(other?.members?.map((m) => m.key)).size).toBe(4);
-    expect(fit.coverage).toMatchObject({ total: 6, drawn: 3 });
+    // Every part is drawn, the merged ones inside the aggregate: the meter reads 100 %.
+    expect(fit.coverage).toMatchObject({ total: 6, drawn: 6 });
   });
 
   it('the table rows: 6, members shown as other (4); the CSV has the same rows', () => {
@@ -208,7 +209,7 @@ describe('unit:category-other', () => {
       drawn: fit.data.categories,
       surface: 'board',
       filters: [],
-      origin: { panelId: 'p-1', title: 'Versions', query: null, unit: NONE },
+      origin: { surface: 'board', panelId: 'p-1', title: 'Versions', query: null, unit: NONE },
       window: { fromMs: 0, toMs: 1 },
     };
     const a = barAction({ keys: [OTHER_PIE_KEY], gesture: 'click', source: 'pointer' }, c);

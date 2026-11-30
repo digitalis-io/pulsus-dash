@@ -82,6 +82,7 @@ import { REVEAL_ARM_MS, REVEAL_MS, revealAt, sameSeries } from '../controller/mo
 import { statValue } from '../../data/frames';
 import { sparkRange } from './sparkline';
 import { StatTween, type StatShown } from './statMotion';
+import { patternTiles, type PatternTiles } from './geo/patterns';
 import { windowWheelLatch, type WheelLatch } from './input';
 import { hoverAt } from './pick';
 import { themeColours } from './palette';
@@ -271,6 +272,8 @@ class Canvas2DFrame implements ChartFrame {
   private armedAt: number | null = null;
   /** A stat's refresh motion (its number and sparkline range); null: none. */
   private statTween: StatTween | null = null;
+  /** The fill pattern tiles (a pie's wedges), made on the first pie draw. */
+  private tiles: PatternTiles | null = null;
   private readonly listeners = new Map<keyof FrameEvents, Set<Listener>>();
   /** The bar chart's `mark` and `pick` (ADR-0028). */
   private readonly bar = new BarInput(this.emit.bind(this), () => {
@@ -895,7 +898,8 @@ class Canvas2DFrame implements ChartFrame {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const colours = themeColours(this.theme);
     // A bar chart has no time axis: it draws without a window (ADR-0028).
-    const v = this.ctl.view ?? (this.spec?.kind === 'barchart' ? { lo: 0, hi: 0 } : null);
+    const k = this.spec?.kind;
+    const v = this.ctl.view ?? (k === 'barchart' || k === 'pie' ? { lo: 0, hi: 0 } : null);
     // The dim layer exists only while a line layer dims (ADR-0032).
     if (this.spec?.kind !== 'line') releaseScratch(this.dim);
     if (this.spec === null || this.data === null || v === null) {
@@ -923,6 +927,8 @@ class Canvas2DFrame implements ChartFrame {
       scratch: this.dim,
       reveal: this.revealNow(v),
       stat: this.statNow(),
+      // A pie's wedge patterns (T22-004), tiled once per name, ink and DPR.
+      pattern: (name) => this.patterns().get(ctx, name, colours.patternInk, this.dpr),
       plain: this.r.media('(forced-colors: active)'),
       barMotion:
         this.spec.kind === 'barchart'
@@ -936,6 +942,12 @@ class Canvas2DFrame implements ChartFrame {
     const va = m.summary.valueAxis;
     if (va === null || !this.ctl.valueMorphing) return m;
     return { ...m, summary: { ...m.summary, valueAxis: { ...va, manual: false } } };
+  }
+
+  /** The pattern tiles, made once from the renderer's canvases. */
+  private patterns(): PatternTiles {
+    this.tiles ??= patternTiles(this.r.createCanvas, this.r.contextOf);
+    return this.tiles;
   }
 
   /**

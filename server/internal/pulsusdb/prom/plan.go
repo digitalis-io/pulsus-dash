@@ -77,7 +77,7 @@ type PlannedWire struct {
 	RateCandidate bool   `json:"rate_candidate"`
 	RateApplied   bool   `json:"rate_applied"`
 	Histogram     bool   `json:"histogram"`
-	Partition     bool   `json:"partition"`
+	Partition     bool   `json:"partition,omitempty"`
 	StepMs        int64  `json:"step_ms,omitempty"`
 	RateWindowMs  int64  `json:"rate_window_ms,omitempty"`
 }
@@ -367,6 +367,12 @@ func isCounter(n string, t MetricTypes) bool {
 	return strings.HasSuffix(n, "_total") || KindOf(n, t) == MetricCounter
 }
 
+// isPartition: a count by one label, or a sum by one label of a rate or increase of a counter by
+// its metadata (a `_total` suffix alone is not enough; T22 §4.5).
+func isPartition(p *PartitionShape, t MetricTypes) bool {
+	return p != nil && (p.Count || KindOf(p.Metric, t) == MetricCounter)
+}
+
 func isHistogram(n string, t MetricTypes) bool {
 	if !strings.HasSuffix(n, "_bucket") {
 		return false
@@ -413,7 +419,8 @@ func (p *Prepared) Plan(stepMs int64, types MetricTypes) (Planned, *PlanError) {
 	}
 	shape := ShapeOf(filtered)
 	out := Planned{Query: filtered, Expanded: expanded, ValueType: shape.ValueType, StepMs: stepMs, sub: sub.segs, flt: flt,
-		rw: []segment{{sentFrom: 0, sentLen: len(filtered), rawFrom: 0, rawLen: len(filtered), kind: segCopy}}}
+		Partition: isPartition(shape.Partition, types),
+		rw:        []segment{{sentFrom: 0, sentLen: len(filtered), rawFrom: 0, rawLen: len(filtered), kind: segCopy}}}
 	rated := stepMs > 0 && p.in.Rate
 	wrap := func(prefix, suffix string, histogram bool) {
 		b := shape.Bare

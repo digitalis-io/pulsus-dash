@@ -531,6 +531,7 @@ components:
         rate_candidate: { type: boolean }
         rate_applied: { type: boolean }
         histogram: { type: boolean }
+        partition: { type: boolean }  # T22 §4.5 (#175): count by (L), or sum by (L) of a rate or increase of a counter; absent = false
         step_ms: { type: integer, format: int64 }
         rate_window_ms: { type: integer, format: int64 }
     FrameValue:

@@ -1021,6 +1021,11 @@
   align-items: end;
 }
 
+/* An options row that takes the whole width. */
+.optionsWide {
+  grid-column: 1 / -1;
+}
+
 .optionsError {
   margin: 0;
   color: var(--text);

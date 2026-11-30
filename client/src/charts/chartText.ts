@@ -25,6 +25,7 @@ const KIND: Readonly<Record<Exclude<VisSpec['kind'], 'geomap'>, MessageId>> = {
   heatmap: 'chart.kind.heatmap',
   stat: 'chart.kind.stat',
   barchart: 'chart.kind.barchart',
+  pie: 'chart.kind.pie',
 };
 
 /**
@@ -197,6 +198,8 @@ export function issueText(i: FrameDataIssue): string {
       return t('chart.issue.grid', { key: i.key });
     case 'cap':
       return t('chart.issue.cap', { count: i.count, max: i.max });
+    case 'parts':
+      return t('chart.issue.parts', { n: i.parts });
     case 'geo':
       return t('chart.geo.invalid', { detail: i.detail });
   }

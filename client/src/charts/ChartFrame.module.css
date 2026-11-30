@@ -63,6 +63,41 @@
   outline-offset: calc(var(--size-focus-ring) * -1);
 }
 
+/* A pie's wedge layer (#175): the SVG takes every pointer event over the pie's cell, so the time
+   camera under it never brushes or zooms; each wedge's path is its hit target and outline. */
+.pieHits {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.pieHit {
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: var(--size-focus-ring);
+  cursor: pointer;
+  pointer-events: all;
+}
+
+.pieHit[data-hover] {
+  stroke: var(--text);
+  stroke-width: var(--border-hairline);
+}
+
+.pieHit[data-focus] {
+  stroke: var(--focus);
+  stroke-width: var(--size-focus-ring);
+}
+
+@media (forced-colors: active) {
+  .pieHit[data-hover],
+  .pieHit[data-focus] {
+    stroke: Highlight;
+  }
+}
+
 /* Over the plot's top-left corner while the value axis is pinned (#93); placed through CSSOM. */
 .resetValue {
   position: absolute;

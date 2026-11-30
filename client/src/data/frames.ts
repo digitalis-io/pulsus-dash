@@ -191,6 +191,8 @@ export type FrameDataIssue =
   | { code: 'finite' }
   | { code: 'grid'; key: string }
   | { code: 'cap'; count: number; max: number }
+  /** A pie's parts that are negative or not finite (T22-009). */
+  | { code: 'parts'; parts: number }
   /** A geomap row set breaks T24-089 (`validateGeoRows`): the first failing check. */
   | { code: 'geo'; detail: 'order' | 'value' | 'state' | 'draw' | 'group' | 'coverage' };
 
@@ -281,9 +283,31 @@ export function validateFrameData(spec: VisSpec, data: FrameData): FrameDataIssu
       return data.kind === 'series' ? seriesIssue(data.series) : { code: 'kind' };
     case 'barchart':
       return data.kind === 'categories' ? categoriesIssue(data.categories) : { code: 'kind' };
+    case 'pie':
+      return data.kind === 'categories' ? wedgesIssue(data.categories) : { code: 'kind' };
     case 'geomap':
       return data.kind === 'geo' ? null : { code: 'kind' };
   }
+}
+
+/** The most wedges a pie draws (T22-009): its parts, or fewer with `other (n)`. */
+export const MAX_WEDGES = 6;
+
+/**
+ * A pie's wedges (T22 §5.1, #175): at most 6, each value finite and ≥ 0 (`parts`), then the first
+ * key that is malformed or repeated; the one aggregate keeps the key `other:pie`.
+ */
+function wedgesIssue(rows: readonly CategoryRow[]): FrameDataIssue | null {
+  if (rows.length > MAX_WEDGES) return { code: 'cap', count: rows.length, max: MAX_WEDGES };
+  const bad = rows.filter((r) => !(Number.isFinite(r.value) && r.value >= 0)).length;
+  if (bad > 0) return { code: 'parts', parts: bad };
+  const seen = new Set<string>();
+  for (const r of rows) {
+    const ok = r.members === null ? KEY_PATTERN.test(r.key) : r.key === 'other:pie';
+    if (!ok || seen.has(r.key)) return { code: 'key', key: r.key };
+    seen.add(r.key);
+  }
+  return null;
 }
 
 /** ADR-0028: at most `MAX_CATEGORIES` rows, then the first key that is malformed or repeated. */
@@ -320,6 +344,7 @@ export function emptyFrameData(spec: VisSpec): FrameData {
     case 'stat':
       return { kind: 'scalar', scalar: { value: NaN, timestampMs: NaN } };
     case 'barchart':
+    case 'pie':
       return { kind: 'categories', categories: [], coverage: EMPTY_COVERAGE };
     case 'geomap':
       return {

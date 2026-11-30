@@ -40,6 +40,7 @@ import type {
   VisSpec,
 } from '../api';
 import { drawBarchart, type BarPick } from './barchart';
+import { drawPie } from './pie';
 import { drawEdgeSegments } from './edgeSegments';
 import { drawAreas } from './area';
 import { fillBar } from './barFill';
@@ -128,6 +129,8 @@ export interface LayerInput {
    * range to draw instead of the data's own; absent or null = the data's.
    */
   readonly stat?: StatShown | null;
+  /** A fill pattern by name in `pattern-ink` (a pie's wedges, T22-004); absent or null = none. */
+  readonly pattern?: (name: string) => CanvasPattern | null;
 }
 
 /**
@@ -1112,6 +1115,7 @@ export function measureValueBand(i: LayerInput): number {
         .width;
     case 'stat':
     case 'barchart':
+    case 'pie':
     case 'geomap':
       return 0;
   }
@@ -1135,8 +1139,11 @@ export function drawLayer(i: LayerInput): LayerModel {
       return data.kind === 'categories'
         ? drawBarchart(i, spec, data.categories, data.coverage)
         : drawBarchart(i, spec, [], EMPTY_COVERAGE);
-    case 'geomap':
     case 'pie':
+      return data.kind === 'categories'
+        ? drawPie(i, spec, data.categories, data.coverage)
+        : drawPie(i, spec, [], EMPTY_COVERAGE);
+    case 'geomap':
       return drawGeomap(i);
   }
 }

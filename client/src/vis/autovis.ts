@@ -77,8 +77,12 @@ export const SHIPPED_VIS: ReadonlySet<VisKind> = new Set<VisKind>([
   'stat',
 ]);
 
-/** Explore's set (#173 Part 3b): the default set and the bar chart, so row 11 can fire there. */
-export const EXPLORE_VIS: ReadonlySet<VisKind> = new Set<VisKind>([...SHIPPED_VIS, 'barchart']);
+/** Explore's set (#173 Part 3b, #175): the default set, the bar chart and the pie, so row 11 fires there. */
+export const EXPLORE_VIS: ReadonlySet<VisKind> = new Set<VisKind>([
+  ...SHIPPED_VIS,
+  'barchart',
+  'pie',
+]);
 
 /**
  * The auto vis of a result. A range result is never a stat (row 7 is "1 series, 1 value"): the
@@ -112,7 +116,12 @@ export function autoVis<K extends AutoKind = VisKind>(i: {
     return pick('stat', 7);
   }
   const available: ReadonlySet<AutoKind> = i.available ?? SHIPPED_VIS;
-  if (barchartRow(r, i.reducer === true) && available.has('barchart')) return pick('barchart', 11);
+  if (barchartRow(r, i.reducer === true)) {
+    // Row 11's pie (T22 §4.5): a whole (the option or the planner's partition) of 2–6 parts.
+    const whole = i.parts === true || i.partition === true;
+    if (whole && available.has('pie') && pieRow(r)) return pick('pie', 11);
+    if (available.has('barchart')) return pick('barchart', 11);
+  }
   if (available.has('table') && tableRow(r, i.refs ?? [])) return pick('table', 13);
   return pick('line', 14);
 }
@@ -141,6 +150,25 @@ function barchartRow(r: Exclude<ExploreResult, { kind: 'string' }>, reducer: boo
   if (keys < 2 || keys > ROW_11_MAX) return false;
   if (r.source === 'instant') return r.series.every((s) => s.timestamps.length <= 1);
   return reducer;
+}
+
+/** The most parts a pie draws (T22-009). */
+const PIE_MAX = 6;
+
+/**
+ * Row 11's pie (T22 §4.5): at most 6 series, each one's last finite value ≥ 0 (a range is reduced
+ * by `last` here; the panel's guard re-checks its own reducer), and a total above 0.
+ */
+function pieRow(r: Exclude<ExploreResult, { kind: 'string' }>): boolean {
+  if (r.kind !== 'series' || new Set(r.series.map((s) => s.key)).size > PIE_MAX) return false;
+  let total = 0;
+  for (const s of r.series) {
+    let v = NaN;
+    for (let k = s.values.length - 1; k >= 0 && !Number.isFinite(v); k--) v = s.values[k] ?? NaN;
+    if (!(v >= 0)) return false;
+    total += v;
+  }
+  return total > 0;
 }
 
 /** The URL's `vis` key: a vis kind, or `auto`. */

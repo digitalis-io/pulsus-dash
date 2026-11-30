@@ -19,6 +19,7 @@ import { errorView, refusalText } from '../explore/statusText';
 import { t } from '../i18n/t';
 import { autoVis, chooseVis, fromRange, type ExploreResult, type VisKind } from '../vis/autovis';
 import { barchartModel, type BarchartModel } from '../vis/barchart';
+import { piePlan, type PieModel, type PiePlan } from '../vis/pie';
 import { framePlan, type FramePlan } from '../vis/framePlan';
 import { thresholdLines, type Thresholds } from '../vis/thresholds';
 import { panelUnits, type PanelUnits } from '../vis/units';
@@ -132,7 +133,11 @@ export type PanelView =
       /** The baseline run failed: the bars draw without a ghost, with the note. */
       readonly baselineFailed: boolean;
       readonly lang: 'promql' | 'logql';
+      /** A pie planned as bars by its guard (T22-009, #175): `N parts: shown as bars`. */
+      readonly notice?: string;
     }
+  /** A saved pie (T22 §4.1, #175): `data-panel-state` `frame`, `data-panel-vis` `pie`. */
+  | { readonly kind: 'pie'; readonly model: PieModel; readonly lang: 'promql' | 'logql' }
   /** A geomap panel (plan #234 Part 3 §4.7): its host plans the run, loading and error included. */
   | { readonly kind: 'geomap' };
 
@@ -413,6 +418,9 @@ function streamView(s: PanelStream, panelVis: DataPanelSpec['vis'], title: strin
   if (state.phase === 'series' && state.series !== null) {
     if (panelVis.kind === 'logs') return message('logs', t('panel.noVis'));
     const r = streamResult(state.series);
+    if (panelVis.kind === 'pie' && r.kind !== 'string') {
+      return pieView(r, { title, rateApplied: false, panelVis, lang: 'logql' });
+    }
     if (panelVis.kind === 'barchart' && r.kind !== 'string') {
       return categoryView(r, {
         title,
@@ -489,6 +497,53 @@ export function categoryView(
     byInput.set(k, model);
   }
   return { kind: 'category', model, baselineFailed: b === 'failed', lang: o.lang };
+}
+
+const piePlans = new WeakMap<ExploreResult, Map<string, PiePlan>>();
+
+/**
+ * A saved pie's view (T22 §4.1, #175): `piePlan` of `r` with the panel's options, thresholds and
+ * legend name, cached per result and by the JSON of the rest; the guard's fallback is a bar chart's
+ * `category` view with the notice. A pie runs no baseline (T22 §4.3: n/a).
+ */
+export function pieView(
+  r: NonString,
+  o: {
+    readonly title: string;
+    readonly rateApplied: boolean;
+    readonly panelVis: DataPanelSpec['vis'];
+    readonly lang: 'promql' | 'logql';
+  },
+): PanelView {
+  let byInput = piePlans.get(r);
+  if (byInput === undefined) {
+    byInput = new Map();
+    piePlans.set(r, byInput);
+  }
+  const thresholds = o.panelVis.thresholds ?? null;
+  const unit = panelUnits(o.panelVis, 'pie', o.rateApplied).value;
+  const legendFormat = o.panelVis.legendFormat ?? null;
+  const k = JSON.stringify([o.title, unit, o.panelVis.options ?? null, thresholds, legendFormat]);
+  let plan = byInput.get(k);
+  if (plan === undefined) {
+    plan = piePlan(r, {
+      title: o.title,
+      unit,
+      options: o.panelVis.options,
+      thresholds,
+      legendFormat,
+    });
+    byInput.set(k, plan);
+  }
+  return plan.kind === 'pie'
+    ? { kind: 'pie', model: plan.model, lang: o.lang }
+    : {
+        kind: 'category',
+        model: plan.model,
+        baselineFailed: false,
+        lang: o.lang,
+        notice: plan.notice,
+      };
 }
 
 /**
@@ -573,6 +628,15 @@ function viewOf(run: PanelRun, panelVis: DataPanelSpec['vis'], title: string): P
     };
   }
   if (r.kind === 'string') return message('string', t('explore.result.string', { value: r.value }));
+  // A saved pie (#175): its guard may plan it as bars.
+  if (vis === 'pie') {
+    return pieView(r, {
+      title,
+      rateApplied: o.planned.rateApplied,
+      panelVis,
+      lang: o.logKind !== undefined ? 'logql' : 'promql',
+    });
+  }
   // A saved bar chart (#173 Part 3b §4.1): PromQL with its baseline, LogQL's series answer without.
   if (vis === 'barchart') {
     const logql = o.logKind !== undefined;
@@ -590,15 +654,10 @@ function viewOf(run: PanelRun, panelVis: DataPanelSpec['vis'], title: string): P
     rateApplied: o.planned.rateApplied,
     result: r,
   });
-  // PromQL `logs` and the pending kind pie are blocked above, a geomap routed to its host; any
-  // other saved kind overrides the auto vis.
+  // PromQL `logs` is blocked above, a geomap routed to its host, a pie planned above; any other
+  // saved kind overrides the auto vis.
   // A LogQL metric answer on Auto is a line, as on the stream path (`streamView`; #204's merge).
-  const saved =
-    vis === 'auto' && o.logKind === 'series'
-      ? 'line'
-      : vis === 'logs' || vis === 'pie'
-        ? 'auto'
-        : vis;
+  const saved = vis === 'auto' && o.logKind === 'series' ? 'line' : vis === 'logs' ? 'auto' : vis;
   const chosen = chooseVis(saved, auto) ?? 'line';
   const v = frameView(
     chosen,

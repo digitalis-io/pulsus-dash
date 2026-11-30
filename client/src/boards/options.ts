@@ -244,10 +244,10 @@ export const BOARD_LIMIT = Object.freeze({ min: 1, max: 50 } as const);
 
 /**
  * The kinds a stored spec may name that this version does not draw yet: such a panel sends no
- * query and shows `panel.kindUnavailable`. The bar chart left it in #173 Part 3b; pie leaves in I3,
+ * query and shows `panel.kindUnavailable`. The bar chart left it in #173 Part 3b, the pie in I3 (#175),
  * the geomap in #234 Part 3.
  */
-export const PENDING_KINDS: ReadonlySet<PanelVisKind> = new Set<PanelVisKind>(['pie']);
+export const PENDING_KINDS: ReadonlySet<PanelVisKind> = new Set<PanelVisKind>([]);
 
 export interface BarchartOptions {
   readonly reducer: Reducer;

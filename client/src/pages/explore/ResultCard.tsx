@@ -8,10 +8,12 @@
 import { useCallback, useMemo, useState, type JSX, type RefCallback } from 'react';
 import { ToggleButton } from 'react-aria-components';
 import { CategoryChart } from '../../charts/CategoryChart';
+import { PieChart } from '../../charts/PieChart';
+import type { PieModel } from '../../vis/pie';
 import { ChartFrame } from '../../charts/ChartFrame';
 import { SeriesTable } from '../../charts/SeriesTable';
 import { useHoveredValues } from '../../charts/readout';
-import type { PickEvent } from '../../engine/api';
+import type { CategoryRow, PickEvent } from '../../engine/api';
 import {
   TABLE_ROWS,
   type SeriesRow,
@@ -55,8 +57,12 @@ export interface ResultCardProps {
   /** The vis drawn; null only for a string result. */
   readonly vis: VisKind | null;
   readonly plan: FramePlan | null;
-  /** The bar chart's model with `vis` barchart and a series or scalar result; else null. */
+  /** The bar chart's model with `vis` barchart (or a pie drawn as bars) and a series or scalar result; else null. */
   readonly model: BarchartModel | null;
+  /** The pie's model with `vis` pie that its guard drew as a pie (#175); else null. */
+  readonly pie?: PieModel | null;
+  /** The guard's notice when a pie is drawn as bars (T22-009); else null. */
+  readonly notice?: string | null;
   readonly rows: readonly SeriesRow[];
   readonly sort: SortState | null;
   readonly onSort: (column: SortColumn) => void;
@@ -71,7 +77,7 @@ export interface ResultCardProps {
 /** The shimmer shows once a request has been running this long (issue #63). */
 export const SHIMMER_DELAY_MS = 300;
 
-const VIS: readonly VisKind[] = ['line', 'bars', 'heatmap', 'stat', 'barchart'];
+const VIS: readonly VisKind[] = ['line', 'bars', 'heatmap', 'stat', 'barchart', 'pie'];
 
 function visOptions(auto: AutoVis | null): SegmentedOption<VisParam>[] {
   const autoLabel =
@@ -140,6 +146,16 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
     [origin, fromMs, toMs],
   );
   const model = p.model;
+  const pie = p.pie ?? null;
+  const onPiePick = useCallback(
+    (e: PickEvent, returnFocus: HTMLElement | null, drawn: readonly CategoryRow[]): void => {
+      if (pie === null) return;
+      const a = barAction(e, { ...context, model: pie, drawn });
+      if (a.kind === 'click') onInspect?.(a.target, e.source, returnFocus);
+      else if (a.kind === 'clear') onEmptyClick?.();
+    },
+    [pie, context, onInspect, onEmptyClick],
+  );
   const onPick = useCallback(
     (e: PickEvent, returnFocus: HTMLElement | null): void => {
       if (model === null) return;
@@ -189,7 +205,19 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
           <EmptyState title={t('explore.metrics.empty')}>
             <p className={cx(pageStyles['muted'])}>{t('explore.metrics.emptyDetail')}</p>
           </EmptyState>
-        ) : p.vis === 'barchart' && model !== null ? (
+        ) : p.vis === 'pie' && pie !== null ? (
+          <div className={cx(styles['bars'])}>
+            <PieChart
+              model={pie}
+              title={t('explore.result.title')}
+              onNarrow={p.onNarrow}
+              onPick={onPiePick}
+              context={context}
+              table={table}
+              onTable={setTable}
+            />
+          </div>
+        ) : (p.vis === 'barchart' || p.vis === 'pie') && model !== null ? (
           <div className={cx(styles['bars'])}>
             <CategoryChart
               model={model}
@@ -199,6 +227,7 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
               context={context}
               table={table}
               onTable={setTable}
+              notice={p.notice ?? null}
             />
           </div>
         ) : p.plan === null ? null : p.plan.data !== null ? (

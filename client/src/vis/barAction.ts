@@ -42,9 +42,10 @@ export interface BarContext {
 }
 
 /**
- * `[]` → `clear`; a brush → its keys as the selection; a click on a key not in `model.all` →
- * `none`. Any other click inspects the row: its `mark` target, `selectionOf` it, and on a board
- * with a filter pair {k, v} the toggle: remove k when the filters hold {k, v}, else set it to v.
+ * `[]` → `clear`; a brush → its keys as the selection; a click on a key not in `model.all` (nor
+ * a drawn aggregate) → `none`. Any other click inspects the row: its `mark` target, `selectionOf`
+ * it (an aggregate's members), and on a board with a filter pair {k, v} the toggle: remove k when
+ * the filters hold {k, v}, else set it to v. A pie's `other (n)` never filters (T22-007).
  */
 export function barAction(e: PickEvent, c: BarContext): BarAction {
   if (e.keys.length === 0) return { kind: 'clear' };
@@ -52,13 +53,15 @@ export function barAction(e: PickEvent, c: BarContext): BarAction {
     return { kind: 'brush', selection: { keys: [...e.keys], fromMs: null, toMs: null } };
   }
   const key = e.keys[0];
-  const row = c.model.all.find((r) => r.key === key);
+  // A pie's `other (n)` is a drawn row only (T22-004): it inspects with its members, filters nothing.
+  const row =
+    c.model.all.find((r) => r.key === key) ?? c.drawn?.find((r) => r.key === key && r.members);
   if (row === undefined) return { kind: 'none' };
   const target: Extract<InspectorTarget, { type: 'mark' }> = {
     type: 'mark',
     target: {
       panelId: c.origin.panelId,
-      kind: 'barchart',
+      kind: c.model.spec.kind,
       title: c.origin.title,
       mark: {
         key: row.key,
@@ -76,7 +79,7 @@ export function barAction(e: PickEvent, c: BarContext): BarAction {
     },
   };
   let filter: FilterOp | null = null;
-  if (c.surface === 'board') {
+  if (c.surface === 'board' && row.members === null) {
     const pair = filterPair(row, c.model.label);
     if ('key' in pair) {
       const on = c.filters.some((f) => f.key === pair.key && f.value === pair.value);
@@ -88,6 +91,10 @@ export function barAction(e: PickEvent, c: BarContext): BarAction {
 
 /** Why a click on `row` does not filter: on Explore always; on a board without a pair. */
 export function barHint(row: Mark, c: Pick<BarContext, 'model' | 'surface'>): string | null {
+  // T22-007: an aggregate never filters, on any surface.
+  if ('members' in row && (row as CategoryRow).members !== null) {
+    return t('category.filter.aggregate', { name: row.name });
+  }
   if (c.surface === 'explore') return t('bar.filtersOnBoards');
   const pair = filterPair(row, c.model.label);
   return 'key' in pair ? null : filterBlockText(pair);
