@@ -58,6 +58,8 @@ func TestE2ETranscripts(t *testing.T) {
 		// The range store's set (#304 §A.4): generated waves.
 		"overscan-slow", "overscan-spike", "overscan-wave",
 		"parse-error-nopos", "parse-error-position",
+		// The pie guard (#470): negative parts, nine parts and small parts.
+		"pie-negative", "pie-nine", "pie-small",
 		// The multi-query panel set (#204 e2e:board-two-queries): A, B and A / B expanded.
 		"queries-insert", "queries-ratio", "queries-select",
 		// The board refresh follow (ADR-0048 e2e:board-refresh-follow): waves answered late.
