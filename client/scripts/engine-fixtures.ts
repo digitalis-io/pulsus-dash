@@ -23,6 +23,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { layerRows, selectionRows } from './engine-fixtures-layer.ts';
 import { styleBandRows, styleStackRows } from './engine-fixtures-style.ts';
 import { styleDrawRows } from './engine-fixtures-draw.ts';
+import { styleInterpRows } from './engine-fixtures-interp.ts';
 
 export const CLIENT_ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const FIXTURE_DIR = join(CLIENT_ROOT, '..', 'engine', 'fixtures');
@@ -1191,6 +1192,7 @@ export async function fixtures(): Promise<Record<string, string>> {
     'style-stack.json': json(await styleStackRows(CLIENT_ROOT, GALLERY_WINDOW)),
     'style-bands.json': json(await styleBandRows(CLIENT_ROOT, GALLERY_WINDOW)),
     'style-draw.json': json(await styleDrawRows(CLIENT_ROOT, GALLERY_WINDOW)),
+    'style-interp.json': json(await styleInterpRows(CLIENT_ROOT, GALLERY_WINDOW)),
   };
 }
 

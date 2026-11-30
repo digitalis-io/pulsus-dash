@@ -140,9 +140,11 @@ pub fn stroke_of(style: &LineStyle) -> Stroke {
     }
 }
 
-/// TS `replacesStroke`: the style draws its own shapes instead of the plain line.
+/// TS `replacesStroke`: the style draws its own shapes instead of the plain line (a dash, dots,
+/// bars, points only, no stroke, or a solid stroke along step or smooth joins, T27-002).
 pub fn replaces_stroke(style: &LineStyle) -> bool {
     !matches!(stroke_of(style), Stroke::Solid { .. })
+        || style.interpolation != crate::interpolation::Interpolation::Linear
 }
 
 /// TS `SeriesPath`.
@@ -649,28 +651,37 @@ pub fn style_shapes(
     let path = series_path(s.ts, s.vs, w, plot, domain);
     let colour = with_alpha(s.colour, s.alpha);
     let stroke = stroke_of(style);
-    if parts.strokes {
+    if parts.strokes && stroke != Stroke::None {
+        // The joins as the interpolation bends them (T27-002); linear: the path itself.
+        let pieces = crate::interpolation::interpolate_pieces(&path.pieces, style.interpolation);
+        let segments = |out: &mut Vec<OverlayShape>, runs: &[Vec<Pt>], width: f64| {
+            for run in runs {
+                let last = run.len().saturating_sub(2);
+                for (i, pair) in run.windows(2).enumerate() {
+                    out.push(OverlayShape::Segment {
+                        a: f32p(pair[0]),
+                        b: f32p(pair[1]),
+                        half_w_css: (width / 2.0) as f32,
+                        round: [i > 0, i < last],
+                        colour,
+                    });
+                }
+            }
+        };
         match stroke {
             Stroke::Dash { width, on, off } => {
-                for run in dash_runs(&path.pieces, on, off) {
-                    let last = run.len().saturating_sub(2);
-                    for (i, pair) in run.windows(2).enumerate() {
-                        out.push(OverlayShape::Segment {
-                            a: f32p(pair[0]),
-                            b: f32p(pair[1]),
-                            half_w_css: (width / 2.0) as f32,
-                            round: [i > 0, i < last],
-                            colour,
-                        });
-                    }
-                }
-                discs(out, &lone_centres(&path.pieces), width, colour);
+                segments(out, &dash_runs(&pieces, on, off), width);
+                discs(out, &lone_centres(&pieces), width, colour);
+            }
+            Stroke::Solid { width } => {
+                segments(out, &pieces, width);
+                discs(out, &lone_centres(&pieces), width, colour);
             }
             Stroke::Dot { width } => {
-                discs(out, &dot_centres(&path.pieces, width), width / 2.0, colour);
-                discs(out, &lone_centres(&path.pieces), width, colour);
+                discs(out, &dot_centres(&pieces, width), width / 2.0, colour);
+                discs(out, &lone_centres(&pieces), width, colour);
             }
-            Stroke::None | Stroke::Solid { .. } => {}
+            Stroke::None => {}
         }
     }
     let ps = point_size_of(style);

@@ -82,10 +82,21 @@ export function tooltipLeft(xCss: number, width: number, hostWidth: number): num
   return left + width > hostWidth ? xCss - space['3'] - width : left;
 }
 
-/** Value descending, then name ascending. */
+/**
+ * A hover row's value in `unit`; a missing one (NaN: a line that draws it as 0, `nulls` `zero`,
+ * T27-002) reads "no value".
+ */
+export function rowValueText(v: number, unit: Unit): string {
+  return Number.isNaN(v) ? t('chart.tooltip.noValue') : formatValue(v, unit);
+}
+
+/** Value descending (a missing value last), then name ascending. */
 export function sortedRows(rows: readonly HoverRow[]): HoverRow[] {
   return [...rows].sort((a, b) => {
-    if (a.value !== b.value) return b.value - a.value;
+    const na = Number.isNaN(a.value);
+    const nb = Number.isNaN(b.value);
+    if (na !== nb) return na ? 1 : -1;
+    if (!na && a.value !== b.value) return b.value - a.value;
     return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
   });
 }
@@ -200,7 +211,7 @@ export function crosshairText(
   return t('chart.crosshair.value', {
     time,
     name: row.name,
-    value: formatValue(row.value, valueUnit(spec)),
+    value: rowValueText(row.value, valueUnit(spec)),
     index: i + 1,
     total: rows.length,
   });
@@ -272,7 +283,8 @@ export function nearestLanes(
 ): { readonly lane: HoverRow; readonly near: readonly HoverRow[]; readonly more: number } | null {
   const lane = rows.find((r) => r.key === key);
   if (lane === undefined) return null;
-  const others = rows.filter((r) => r.key !== key);
+  // Lanes without a value at that time are not near anything.
+  const others = rows.filter((r) => r.key !== key && !Number.isNaN(r.value));
   const near = [...others]
     .sort((a, b) => Math.abs(a.value - lane.value) - Math.abs(b.value - lane.value))
     .slice(0, NEAR_LANES)

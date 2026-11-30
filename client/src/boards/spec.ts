@@ -1,5 +1,5 @@
 /**
- * Board spec v22 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
+ * Board spec v23 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
  * Part 1 §3.2–3.4, v4 by plan #215 §3.7: tags, accepted and kept; v5 by plan #198 Part 1 §4.1:
  * widgets, query optional, text and clock; v6 by plan #216 Part 1 §4.1: the board list; v7 by plan
  * #234 Part 1 §3.3: the geomap; v8, the units version, by #290 §3.1: `vis.unit`; v9, the variables
@@ -14,7 +14,8 @@
  * `fillOpacity`, `gradientMode`, `stack` and `stackGroup`; v21, the histogram version, by #208:
  * the kind `histogram` and its options; v22, the draw-style version, by #406: a line's
  * `drawStyle`, `lineWidth`, `lineStyle`, `dash`, `showPoints`, `pointSize`, `transform`, `barWidth`
- * and `barAlignment`): the server's validator
+ * and `barAlignment`; v23, the interpolation version, by #407: a line's `lineInterpolation`,
+ * `nulls`, `connectBelowMs` and `gapAboveMs`): the server's validator
  * (`server/internal/spec/shape.go`, `validate.go`) ported to parsed JSON, canonical JSON and panel
  * ids. The two are held together by the shared fixtures `api/fixtures/board-spec/`.
  *
@@ -933,6 +934,19 @@ function checkRules(c: Collector, b: BoardSpec): void {
       c.add(`${pointer}/barWidth`, invalid('barWidth'));
     }
     enumOf('barAlignment', o.barAlignment, OPTION_VALUES.barAlignment);
+    // A line's interpolation and missing data (board spec v23, the interpolation version, #407,
+    // T27 §6): the connect span, an integer ms ≥ 1, only with connect; the break-above, an integer
+    // ms ≥ 1.
+    enumOf('lineInterpolation', o.lineInterpolation, OPTION_VALUES.lineInterpolation);
+    enumOf('nulls', o.nulls, OPTION_VALUES.nulls);
+    const cb = o.connectBelowMs;
+    if (cb !== undefined && (o.nulls !== 'connect' || !(Number.isInteger(cb) && cb >= 1))) {
+      c.add(`${pointer}/connectBelowMs`, invalid('connectBelowMs'));
+    }
+    const ga = o.gapAboveMs;
+    if (ga !== undefined && !(Number.isInteger(ga) && ga >= 1)) {
+      c.add(`${pointer}/gapAboveMs`, invalid('gapAboveMs'));
+    }
     // The table's own keys (the table version, #414), in OPTION_ORDER.
     if (kind === 'table') tableOptions(pointer, o);
   };
@@ -1333,6 +1347,8 @@ export function optionValueValid(kind: PanelVisKind, key: OptionKey, v: unknown)
   if (key === 'gradientMode') options['fillOpacity'] = 0;
   // A dash is checked with the dash line style, the key it belongs to (board spec v22).
   if (key === 'dash') options['lineStyle'] = 'dash';
+  // A connect span is checked with connect, the mode it belongs to (board spec v23).
+  if (key === 'connectBelowMs') options['nulls'] = 'connect';
   options[key] = v;
   const panel = {
     id: 'p-1',

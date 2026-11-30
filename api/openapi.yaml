@@ -998,6 +998,16 @@ components:
         transform: { type: string, enum: [none, negativeY] }
         barWidth: { type: number }
         barAlignment: { type: string, enum: [before, centre, after] }
+        # Board spec v23, the interpolation version (#407, T27 §6): how a line joins its samples
+        # (linear, smooth, stepBefore or stepAfter; default linear), what it draws at a missing
+        # value (gap, connect or zero; default gap) and the longest NaN run connect bridges (an
+        # integer ms >= 1, only with connect; absent: any run), and the longest join between two
+        # samples before it breaks (an integer ms >= 1; absent: never). Server rules
+        # (board.options.<key>.invalid).
+        lineInterpolation: { type: string, enum: [linear, smooth, stepBefore, stepAfter] }
+        nulls: { type: string, enum: [gap, connect, zero] }
+        connectBelowMs: { type: number }
+        gapAboveMs: { type: number }
     # A table's sort key (#414): a field id and a direction.
     TableSortKey:
       type: object

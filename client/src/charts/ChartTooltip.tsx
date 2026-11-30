@@ -10,7 +10,14 @@ import { formatDate, formatTime, formatValue, formatZoneShort } from '../i18n/fo
 import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
 import styles from './ChartFrame.module.css';
-import { nearestLanes, pointerWindowStart, rowWindow, sortedRows, TOOLTIP_ROWS } from './chartText';
+import {
+  nearestLanes,
+  pointerWindowStart,
+  rowValueText,
+  rowWindow,
+  sortedRows,
+  TOOLTIP_ROWS,
+} from './chartText';
 import { StateLines } from './StateTooltip';
 
 export interface ChartTooltipProps {
@@ -29,9 +36,9 @@ export interface ChartTooltipProps {
   readonly ref?: Ref<HTMLDivElement>;
 }
 
-/** The stacked total of a hover's rows (T27-004): the sum of their own values. */
+/** The stacked total of a hover's rows (T27-004): the sum of their own values (a missing one adds 0). */
 export function stackedTotal(rows: readonly { readonly value: number }[]): number {
-  return rows.reduce((s, r) => s + r.value, 0);
+  return rows.reduce((s, r) => (Number.isNaN(r.value) ? s : s + r.value), 0);
 }
 
 export function ChartTooltip({
@@ -91,7 +98,7 @@ export function ChartTooltip({
               {nearby.lane.name}
             </span>
             <span className={cx(styles['value'])} data-value="">
-              {formatValue(nearby.lane.value, unit)}
+              {rowValueText(nearby.lane.value, unit)}
             </span>
           </div>
           <div className={cx(styles['time'])} data-time="">
@@ -111,7 +118,7 @@ export function ChartTooltip({
                 {r.name}
               </span>
               <span className={cx(styles['value'])} data-value="">
-                {formatValue(r.value, unit)}
+                {rowValueText(r.value, unit)}
               </span>
             </div>
           ))}
@@ -146,7 +153,7 @@ export function ChartTooltip({
                 {r.name}
               </span>
               <span className={cx(styles['value'])} data-value="">
-                {formatValue(r.value, unit)}
+                {rowValueText(r.value, unit)}
               </span>
             </div>
           ))}

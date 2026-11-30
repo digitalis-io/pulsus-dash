@@ -133,7 +133,10 @@ var (
 		{"drawStyle", false, tString}, {"lineWidth", false, tNumber}, {"lineStyle", false, tString},
 		{"dash", false, valueType{kind: kArray, elem: &tNumber}}, {"showPoints", false, tString},
 		{"pointSize", false, tNumber}, {"transform", false, tString}, {"barWidth", false, tNumber},
-		{"barAlignment", false, tString}}
+		{"barAlignment", false, tString},
+		// Board spec v23 (#407, T27 §6): a line's interpolation and missing data.
+		{"lineInterpolation", false, tString}, {"nulls", false, tString},
+		{"connectBelowMs", false, tNumber}, {"gapAboveMs", false, tNumber}}
 	// The table's object keys (the table version, #414; the client's OPTION_OBJECT_MEMBERS): a
 	// column's field, width, visibility, cell, alignment, wrap and footer; a cell's type and the
 	// members its type takes (the rules pass); a filter's field, operator and the operands its
@@ -167,7 +170,8 @@ var (
 	optionKinds    = map[string][]string{
 		"auto": {"reducer", "parts"},
 		"line": {"fillOpacity", "gradientMode", "stack", "stackGroup", "drawStyle", "lineWidth", "lineStyle",
-			"dash", "showPoints", "pointSize", "transform", "barWidth", "barAlignment"},
+			"dash", "showPoints", "pointSize", "transform", "barWidth", "barAlignment",
+			"lineInterpolation", "nulls", "connectBelowMs", "gapAboveMs"},
 		"bars":          {},
 		"heatmap":       {},
 		"stat":          {"reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "colourMode", "textMode", "graphMode", "queryType"},

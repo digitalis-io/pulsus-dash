@@ -28,7 +28,10 @@ export type GalleryId =
   | 'line-dots'
   | 'line-points'
   | 'line-bars'
-  | 'line-negative';
+  | 'line-negative'
+  | 'line-step'
+  | 'line-smooth'
+  | 'line-missing';
 export interface GalleryEntry {
   readonly id: GalleryId;
   readonly spec: VisSpec;
@@ -171,6 +174,41 @@ function stackedSeries(w: TimeWindow, seed: number): FrameData {
       };
     }
     return s;
+  });
+  return { kind: 'series', series };
+}
+
+/**
+ * `line-missing` (#407, T27-002): three series at 1 min over the window, connected below 5 min and
+ * broken above 5 min: series 1 has a 3 min NaN run at 30 % (bridged), series 2 a 12 min NaN run at
+ * 55 % (a gap), series 3 no samples over 12 min at 75 % (broken by `gapAboveMs`).
+ */
+function missingSeries(w: TimeWindow, seed: number): FrameData {
+  const all = synthLines({
+    seed,
+    series: 3,
+    points: 60,
+    ...w,
+    name: 'queue_consumer_lag',
+    base: 400,
+    amp: 150,
+  });
+  const span = w.toMs - w.fromMs;
+  const at = (t: number): number => (t - w.fromMs) / span;
+  const series = all.map((s, j) => {
+    const f = (k: number): number => at(s.timestamps[k] ?? w.fromMs);
+    if (j === 0) {
+      return { ...s, values: s.values.map((v, k) => (f(k) > 0.29 && f(k) < 0.33 ? NaN : v)) };
+    }
+    if (j === 1) {
+      return { ...s, values: s.values.map((v, k) => (f(k) > 0.54 && f(k) < 0.74 ? NaN : v)) };
+    }
+    const keep = s.timestamps.map((_, k) => (f(k) > 0.74 && f(k) < 0.94 ? 0 : 1));
+    return {
+      ...s,
+      timestamps: s.timestamps.filter((_, k) => keep[k] === 1),
+      values: s.values.filter((_, k) => keep[k] === 1),
+    };
   });
   return { kind: 'series', series };
 }
@@ -422,6 +460,46 @@ export function galleryEntries(w: TimeWindow, seed?: number): GalleryEntry[] {
         },
       },
       data: lines(27, 1, 240, 'node_network_transmit_bytes', 4e6, 2e6),
+    },
+    // #407 (T27-002): interpolation and missing data.
+    {
+      id: 'line-step',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineStep'),
+        unit: { kind: 'none' },
+        style: {
+          fill: { opacity: 20, gradient: 'none' },
+          stack: null,
+          interpolation: 'stepAfter',
+        },
+      },
+      data: lines(28, 2, 24, 'worker_queue_depth', 40, 20),
+    },
+    {
+      id: 'line-smooth',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineSmooth'),
+        unit: { kind: 'time', base: 'ms' },
+        style: { fill: 'auto', stack: null, interpolation: 'smooth', points: 'always' },
+      },
+      data: lines(29, 2, 30, 'checkout_latency_p99_ms', 220, 80),
+    },
+    {
+      id: 'line-missing',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineMissing'),
+        unit: { kind: 'none' },
+        style: {
+          fill: 'auto',
+          stack: null,
+          nulls: { mode: 'connect', belowMs: 300_000 },
+          gapAboveMs: 300_000,
+        },
+      },
+      data: missingSeries(win, s0 + 30),
     },
   ];
 }
