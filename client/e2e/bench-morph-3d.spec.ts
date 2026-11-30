@@ -57,6 +57,9 @@ test('bench:morph-3d, bench:input-photon, bench:long-tasks (Part 1, report only)
   await page.waitForFunction(() => '__dashTest' in window);
   await expect(chart(page, 'line-2000')).toHaveAttribute('data-view3d', '2d');
   const f = await frameIdOf(page, 'line-2000');
+  // The frame renders (and has counters) once in view.
+  await chart(page, 'line-2000').scrollIntoViewIfNeeded();
+  await expect.poll(async () => counters(page, f)).not.toBeNull();
   const morphs: { ms: number; fpsP50: number; uploads: number }[] = [];
   for (let k = 0; k < 4; k++) {
     const before = await counters(page, f);
