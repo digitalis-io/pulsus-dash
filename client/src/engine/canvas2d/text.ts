@@ -6,10 +6,11 @@
 import type { Ctx2D } from './ctx';
 
 /**
- * The longest prefix of `text`, at least 2 code points and shorter than the text, that fits `room`
- * with `…` appended; null when none does.
+ * `text` itself when it fits `room`; else the longest prefix, at least 2 code points and shorter
+ * than the text, that fits with `…` appended; null when none does. A text is never cut when it fits.
  */
 export function fitText(ctx: Ctx2D, text: string, room: number): string | null {
+  if (ctx.measureText(text).width <= room) return text;
   const cps = Array.from(text);
   // Widths grow with the prefix: binary search for the longest that fits.
   let lo = 2;
