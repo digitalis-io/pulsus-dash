@@ -21,6 +21,17 @@ const ADDRESS = /^\d+(\.\d+){3}$/;
 /** A host name's first part (`web-a.cell-7.zone` → `web-a`); other values unchanged. */
 const shortHost = (v: string): string => (HOST.test(v) ? (v.split('.')[0] ?? v) : v);
 
+/** Each host name shortened unless its short form is another value's too (then kept whole). */
+function shortHosts(values: readonly string[]): string[] {
+  const short = values.map(shortHost);
+  const seen = new Map<string, number>();
+  for (const v of short) seen.set(v, (seen.get(v) ?? 0) + 1);
+  return values.map((v, i) => {
+    const s = short[i] ?? v;
+    return seen.get(s) === 1 ? s : v;
+  });
+}
+
 const unique = (xs: readonly string[]): boolean => new Set(xs).size === xs.length;
 
 /**
@@ -88,7 +99,7 @@ export function shortNames(sets: readonly Labels[]): string[] {
   // The shortest unique form: host names shortened, ports and shared ends stripped; then the
   // same with whole host names; then shared ends only; then raw.
   const forms = [
-    (v: readonly string[]) => stripCommon(v.map((x) => shortHost(x.replace(PORT, '')))),
+    (v: readonly string[]) => stripCommon(shortHosts(v.map((x) => x.replace(PORT, '')))),
     (v: readonly string[]) => stripCommon(v.map((x) => x.replace(PORT, ''))),
     (v: readonly string[]) => stripCommon(v),
   ];

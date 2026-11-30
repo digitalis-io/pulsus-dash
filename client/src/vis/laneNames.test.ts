@@ -68,6 +68,10 @@ describe('unit:lane-names-3d', () => {
       '10.0.0.2',
     ]);
     expect(shortNames([{ i: 'a.one' }, { i: 'a.two' }])).toEqual(['one', 'two']);
+    // A host listed with and without its domain keeps both whole; the others still shorten.
+    expect(
+      shortNames(['db-1', 'db-1.cell-7.zone', 'web-2.cell-7.zone'].map((i) => ({ i }))),
+    ).toEqual(['db-1', 'db-1.cell-7.zone', 'web-2']);
   });
 
   it('keeps only the labels needed to tell the lanes apart', () => {
