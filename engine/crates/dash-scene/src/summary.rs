@@ -65,4 +65,30 @@ pub struct FrameSummary {
     pub plot: PlotRect,
     /// The drawn domain; None for heatmap and stat.
     pub value_axis: Option<ValueAxisSummary>,
+    /// The threshold labels in stack order (ADR-0022), as laid out (#69 Part 1).
+    pub threshold_labels: Vec<LabelBox>,
+    /// The event labels in x order (ADR-0023), as laid out (#69 Part 1).
+    pub event_labels: Vec<EventLabelBox>,
+}
+
+/// A threshold label's box in the summary (TS `ThresholdLabelBox`).
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabelBox {
+    #[serde(rename = "box")]
+    pub box_: PlotRect,
+    pub text: String,
+    pub clipped: bool,
+}
+
+/// An event label's box in the summary (TS `EventLabelBox`).
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EventLabelBox {
+    #[serde(rename = "box")]
+    pub box_: PlotRect,
+    pub x: f64,
+    pub ids: Vec<String>,
+    pub text: String,
+    pub clipped: bool,
 }

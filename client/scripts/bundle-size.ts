@@ -12,6 +12,11 @@
  * `assets/{basemap,gazetteer}-<hash>.json` and one row (`geo-basemap`, `geo-gazetteer`) inside the
  * total; the `geo-assets` entry chunk that names them is a lazy chunk.
  *
+ * The engine's text (#69 Part 1, T03 §7.3) is the engine's, read only by its render worker and
+ * outside `fonts` and `totalExceptEngine`: the Latin MSDF atlases (`assets/{inter,jetbrains-mono}-
+ * <hash>.json` and `-<page>-<hash>.png`) are one row, `engine-atlases` (≤ 250 KB), and each lazy
+ * fallback face (`assets/noto-sans*-<hash>.woff2`) its own row, `fallback-face`.
+ *
  * Build-output boundaries (plan #263): no `required.lazyModules` entry is in the initial JS
  * (`lazy-in-initial`), and the `geo-assets` entry stays its own lazy entry (`geo-entry-merged`).
  * Initial JS less than `NEAR_BUDGET_BYTES` below its budget is a `near-budget:initialJs` warning.
@@ -58,7 +63,9 @@ export type BudgetClass =
   | 'engineSt'
   | 'core'
   | 'geoBasemap'
-  | 'geoGazetteer';
+  | 'geoGazetteer'
+  | 'engineAtlases'
+  | 'fallbackFace';
 
 interface ManifestChunk {
   file: string;
@@ -141,6 +148,8 @@ export function parseBudgets(v: unknown): Budgets {
       core: num('core'),
       geoBasemap: num('geoBasemap'),
       geoGazetteer: num('geoGazetteer'),
+      engineAtlases: num('engineAtlases'),
+      fallbackFace: num('fallbackFace'),
     },
     editorModules: strs(b['editorModules']),
   };
@@ -175,6 +184,11 @@ const GEO_ENTRY_KEY = 'src/vis/geo/urls.ts';
 const GEO_ENTRY_FILE = /^assets\/geo-assets-[^/]+\.js$/;
 
 /** The geo assets (`src/vis/geo/urls.ts`, plan #231 §3.3): class, file pattern, row and name. */
+/** The engine's Latin MSDF atlases (#69 Part 1): each face's JSON and its pages. */
+const ENGINE_ATLAS = /^assets\/(?:inter|jetbrains-mono)(?:-\d+)?-[A-Za-z0-9_-]+\.(?:json|png)$/;
+/** The engine's lazy fallback faces (#69 Part 1). */
+const FALLBACK_FACE = /^assets\/noto-sans[a-z0-9-]*-[A-Za-z0-9_-]+\.woff2$/;
+
 const GEO_ASSETS = [
   ['geoBasemap', /^assets\/basemap-[A-Za-z0-9_-]+\.json$/, 'geo-basemap', 'geo basemap'],
   ['geoGazetteer', /^assets\/gazetteer-[A-Za-z0-9_-]+\.json$/, 'geo-gazetteer', 'geo gazetteer'],
@@ -464,7 +478,18 @@ export function checkBundle(dist: string, budgetsJson: unknown): BundleResult {
     seen.add(f);
     over('lazyChunk', f, size(f));
   }
-  const fonts = allFiles.filter((f) => f.startsWith('assets/') && f.endsWith('.woff2'));
+  const atlases = allFiles.filter((f) => ENGINE_ATLAS.test(f));
+  const faces = allFiles.filter((f) => FALLBACK_FACE.test(f));
+  const engineText = new Set([...atlases, ...faces]);
+  over(
+    'engineAtlases',
+    'engine-atlases',
+    atlases.reduce((a, f) => a + size(f), 0),
+  );
+  for (const f of faces) over('fallbackFace', f, size(f));
+  const fonts = allFiles.filter(
+    (f) => f.startsWith('assets/') && f.endsWith('.woff2') && !engineText.has(f),
+  );
   over(
     'fonts',
     'fonts',
@@ -473,7 +498,9 @@ export function checkBundle(dist: string, budgetsJson: unknown): BundleResult {
   over(
     'totalExceptEngine',
     'total',
-    allFiles.filter((f) => !engineSet.has(f)).reduce((a, f) => a + size(f), 0),
+    allFiles
+      .filter((f) => !engineSet.has(f) && !engineText.has(f))
+      .reduce((a, f) => a + size(f), 0),
   );
 
   return { findings, rows, exitCode: findings.some(isError) ? 1 : 0 };

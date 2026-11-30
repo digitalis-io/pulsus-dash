@@ -12,7 +12,8 @@ export interface FakeCall {
   readonly args: readonly unknown[];
 }
 
-export interface FakeFrame extends ChartFrame, Omit<EngineFrame, 'on' | 'setData'> {
+export interface FakeFrame
+  extends Omit<ChartFrame, 'setSelection'>, Omit<EngineFrame, 'on' | 'setData'> {
   setData(d: FrameData, reveal?: boolean): void;
   readonly canvas: HTMLCanvasElement;
   readonly init: FrameInit;
@@ -69,6 +70,9 @@ export function fakeEngine(o: { unsupported?: boolean } = {}): FakeEngine {
         resize: record('resize'),
         setFocusMark: record('setFocusMark'),
         cameraKey: record('cameraKey'),
+        setView: record('setView'),
+        setView3d: record('setView3d'),
+        setZone: record('setZone'),
         setCamera: record('setCamera'),
         setOverlay: record('setOverlay'),
         select: record('select'),

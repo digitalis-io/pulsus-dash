@@ -1,7 +1,7 @@
 //! unit:spec-from-json (plan #68 C1 §3.4, D-PROTO): the TS `VisSpec` JSON the render worker
 //! receives. `line` parses to a `LineSpec` (unknown fields ignored); the kinds the engine does not
 //! draw yet are `Unsupported`; anything else is an error. Plan #68 C2c1: a line spec's thresholds
-//! are parsed (their labels ignored until #69).
+//! are parsed, with their labels (drawn by the engine since #69 Part 1).
 use dash_scene::{LineSpec, ThresholdLine, ThresholdState, ValueRange, VisKind, VisSpec};
 use dash_units::{TimeBase, Unit};
 
@@ -17,10 +17,12 @@ fn specs_parse_from_the_ts_json() {
         ThresholdLine {
             value: Some(0.25),
             state: ThresholdState::Watch,
+            label: "≥ 250 ms".to_owned(),
         },
         ThresholdLine {
             value: Some(0.3),
             state: ThresholdState::Failing,
+            label: "SLO p99 ≤ 300 ms".to_owned(),
         },
     ];
     assert_eq!(

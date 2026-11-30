@@ -125,6 +125,8 @@ export class FrameController {
   private readonly tileHandlers: readonly Handler[];
   private tileListening = false;
   private readonly canvasHandlers: readonly Handler[];
+  /** In 3D (#69 Part 1): the view controller has the input. */
+  private suspended = false;
   private readonly keyHandlers: readonly Handler[];
 
   constructor(
@@ -501,7 +503,25 @@ export class FrameController {
     }
   }
 
+  /**
+   * #69 Part 1 (plan §3.6): while the frame is in 3D the view controller takes the pointer and the
+   * wheel; this time camera stops listening (a gesture in progress is dropped without a commit).
+   */
+  suspend(on: boolean): void {
+    if (on === this.suspended) return;
+    this.suspended = on;
+    if (on) {
+      this.abortGesture();
+      this.setListening(false);
+    } else {
+      this.setListening(
+        this.spec !== null && this.spec.kind !== 'stat' && this.spec.kind !== 'geomap',
+      );
+    }
+  }
+
   private setListening(on: boolean): void {
+    if (this.suspended) on = false;
     if (on === this.listening) return;
     this.listening = on;
     for (const [type, fn, opts] of this.canvasHandlers) {

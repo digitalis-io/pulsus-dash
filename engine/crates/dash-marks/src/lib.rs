@@ -7,5 +7,12 @@ pub mod desc;
 pub mod line;
 #[cfg(feature = "gpu")]
 mod overlay;
+#[cfg(feature = "gpu")]
+mod planes;
+#[cfg(feature = "gpu")]
+pub mod text;
 
-pub use desc::{Area, DrawList, DrawnEvent, Emphasis, MarkItem, OverlayShape, Reveal};
+pub use desc::{
+    Align, Area, Baseline, Chip, DepthMode, DrawList, DrawnEvent, Emphasis, FontKind, LineDepth,
+    MarkItem, OverlayShape, PlaneQuad, Reveal, TextAnchor, TextRun, View3d,
+};

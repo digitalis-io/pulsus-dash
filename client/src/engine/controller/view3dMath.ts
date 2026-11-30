@@ -1,0 +1,238 @@
+/**
+ * The 3D camera's arithmetic on the main thread (#69 Part 1, plan §3.2), the same as
+ * `dash-scene::camera`'s: the world box x ∈ [0, a], y ∈ [0, 1], z ∈ [0, depth] (a = plot width /
+ * height; one world unit is the plot's height), an orbit pose about a target, and the map of a
+ * world point to the canvas (CSS px). The worker composes the same transform in f64 from the View
+ * record; the main thread needs it for the dolly about the pointer and the default pose's fit.
+ */
+
+export interface Pose {
+  /** Radians about +y; 0 looks along +z (into the lanes). */
+  readonly yaw: number;
+  /** Radians; positive looks down. */
+  readonly pitch: number;
+  readonly distance: number;
+  readonly target: readonly [number, number, number];
+  readonly projection:
+    | { readonly kind: 'perspective'; readonly fovY: number }
+    | { readonly kind: 'orthographic'; readonly halfHeight: number }
+    /** The line's default (#69 Part 1): orthographic with depth sheared up and to the right. */
+    | { readonly kind: 'oblique'; readonly halfHeight: number };
+  /** The box's depth, world units. */
+  readonly depth: number;
+}
+
+export interface Stage3d {
+  readonly css: { readonly w: number; readonly h: number };
+  readonly plot: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  };
+}
+
+type V3 = readonly [number, number, number];
+
+const DEG = Math.PI / 180;
+export const DEFAULT_FOV = 45 * DEG;
+export const DEFAULT_YAW = -30 * DEG;
+export const DEFAULT_PITCH = 20 * DEG;
+/** The orbit's pitch range (plan §3.6). */
+export const PITCH_MIN = -10 * DEG;
+export const PITCH_MAX = 89 * DEG;
+
+const dot = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const add = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const mul = (a: V3, k: number): V3 => [a[0] * k, a[1] * k, a[2] * k];
+
+/** The camera's right, up and forward axes (yaw about +y, then pitch about the camera's x). */
+export function basis(p: Pose): { r: V3; u: V3; f: V3 } {
+  const [cy, sy, cp, sp] = [Math.cos(p.yaw), Math.sin(p.yaw), Math.cos(p.pitch), Math.sin(p.pitch)];
+  // R_y(yaw) · R_x(pitch) applied to the unit axes.
+  const r: V3 = [cy, 0, -sy];
+  const u: V3 = [sy * sp, cp, cy * sp];
+  const f: V3 = [sy * cp, -sp, cy * cp];
+  return { r, u, f };
+}
+
+/** The pose's half-height at the target. */
+export function scale(p: Pose): number {
+  return p.projection.kind === 'perspective'
+    ? p.distance * Math.tan(p.projection.fovY / 2)
+    : p.projection.halfHeight;
+}
+
+/**
+ * How far the back of the box sits up and to the right of its front in the oblique pose, in plot
+ * heights (`dash-scene` `OBLIQUE_RISE`): the cabinet look at 45°.
+ */
+export const OBLIQUE_RISE = 0.35;
+
+/** The oblique shear: world (x, y) per unit of depth (`dash-scene` `oblique_shear`). */
+export function obliqueShear(depth: number): readonly [number, number] {
+  const k = OBLIQUE_RISE / Math.max(depth, 1e-6);
+  return [k, k];
+}
+
+/** `world` sheared by the pose's oblique shear (unchanged for the other projections). */
+function sheared(p: Pose, w: V3): V3 {
+  if (p.projection.kind !== 'oblique') return w;
+  const [sx, sy] = obliqueShear(p.depth);
+  return [w[0] + sx * w[2], w[1] + sy * w[2], w[2]];
+}
+
+/** The inverse of `sheared` for a point (`point`) or a direction. */
+function unsheared(p: Pose, w: V3): V3 {
+  if (p.projection.kind !== 'oblique') return w;
+  const [sx, sy] = obliqueShear(p.depth);
+  return [w[0] - sx * w[2], w[1] - sy * w[2], w[2]];
+}
+
+/** The eye of a perspective pose (null: orthographic). */
+export function eye(p: Pose): V3 | null {
+  if (p.projection.kind !== 'perspective') return null;
+  return sub(p.target, mul(basis(p).f, p.distance));
+}
+
+/** World → CSS px of the canvas; null behind the eye. */
+export function project(
+  pose: Pose,
+  s: Stage3d,
+  world: readonly [number, number, number],
+): { x: number; y: number } | null {
+  const a = s.plot.width / s.plot.height;
+  const { r, u, f } = basis(pose);
+  let nx: number;
+  let ny: number;
+  if (pose.projection.kind === 'perspective') {
+    const e = eye(pose);
+    if (e === null) return null;
+    const d = sub(world, e);
+    const z = dot(d, f);
+    if (z <= 1e-9) return null;
+    const t = Math.tan(pose.projection.fovY / 2);
+    nx = dot(d, r) / (z * t * a);
+    ny = dot(d, u) / (z * t);
+  } else {
+    const d = sub(sheared(pose, world), pose.target);
+    const h = pose.projection.halfHeight;
+    nx = dot(d, r) / (h * a);
+    ny = dot(d, u) / h;
+  }
+  return {
+    x: s.plot.x + ((nx + 1) / 2) * s.plot.width,
+    y: s.plot.y + ((1 - ny) / 2) * s.plot.height,
+  };
+}
+
+/** The ray through CSS point `at`: its origin and unit direction, in world. */
+export function ray(
+  pose: Pose,
+  s: Stage3d,
+  at: { readonly x: number; readonly y: number },
+): {
+  o: V3;
+  d: V3;
+} {
+  const a = s.plot.width / s.plot.height;
+  const nx = ((at.x - s.plot.x) / s.plot.width) * 2 - 1;
+  const ny = 1 - ((at.y - s.plot.y) / s.plot.height) * 2;
+  const { r, u, f } = basis(pose);
+  if (pose.projection.kind === 'perspective') {
+    const t = Math.tan(pose.projection.fovY / 2);
+    const dir = add(add(f, mul(r, nx * t * a)), mul(u, ny * t));
+    const n = Math.hypot(...dir);
+    return { o: eye(pose) ?? pose.target, d: mul(dir, 1 / n) };
+  }
+  const h = pose.projection.halfHeight;
+  const o = add(add(pose.target, mul(r, nx * h * a)), mul(u, ny * h));
+  // In the oblique pose the ray is a straight line in the sheared space: back to world.
+  const d = unsheared(pose, f);
+  const n = Math.hypot(...d);
+  return { o: unsheared(pose, sub(o, mul(f, 10))), d: mul(d, 1 / n) };
+}
+
+/** Where the ray through `at` meets the plane z = 0 (the front lane); null when it does not. */
+export function rayToPlane(
+  pose: Pose,
+  s: Stage3d,
+  at: { readonly x: number; readonly y: number },
+): [number, number, number] | null {
+  const { o, d } = ray(pose, s, at);
+  if (Math.abs(d[2]) < 1e-9) return null;
+  const k = -o[2] / d[2];
+  if (k <= 0) return null;
+  const p = add(o, mul(d, k));
+  return [p[0], p[1], 0];
+}
+
+/** The pose dollied by `factor` about world point `h`: `h` stays where it is on the canvas. */
+export function dollyAbout(p: Pose, h: V3, factor: number): Pose {
+  const target = add(h, mul(sub(p.target, h), factor));
+  if (p.projection.kind === 'perspective') {
+    return { ...p, target: [target[0], target[1], target[2]], distance: p.distance * factor };
+  }
+  return {
+    ...p,
+    target: [target[0], target[1], target[2]],
+    projection: { kind: p.projection.kind, halfHeight: p.projection.halfHeight * factor },
+  };
+}
+
+/** The default pose (T27-012): perspective 45°, yaw −30°, pitch 20°, the box's centre, the
+ * distance at which every corner is inside 92 % of the plot. */
+export function defaultPose(s: Stage3d, depth: number): Pose {
+  const a = s.plot.width / s.plot.height;
+  const base: Pose = {
+    yaw: DEFAULT_YAW,
+    pitch: DEFAULT_PITCH,
+    distance: 1,
+    target: [a / 2, 0.5, depth / 2],
+    projection: { kind: 'perspective', fovY: DEFAULT_FOV },
+    depth,
+  };
+  const corners: V3[] = [];
+  for (const x of [0, a])
+    for (const y of [0, 1]) for (const z of [0, depth]) corners.push([x, y, z]);
+  const fits = (d: number): boolean => {
+    const p = { ...base, distance: d };
+    return corners.every((c) => {
+      const q = project(p, s, c);
+      if (q === null) return false;
+      const nx = ((q.x - s.plot.x) / s.plot.width) * 2 - 1;
+      const ny = 1 - ((q.y - s.plot.y) / s.plot.height) * 2;
+      return Math.abs(nx) <= 0.92 && Math.abs(ny) <= 0.92;
+    });
+  };
+  let lo = 0.01;
+  let hi = 1000;
+  for (let i = 0; i < 64; i++) {
+    const mid = 0.5 * (lo + hi);
+    if (fits(mid)) hi = mid;
+    else lo = mid;
+  }
+  return { ...base, distance: hi };
+}
+
+/**
+ * The line's default pose (owner direction, #69 Part 1; T27 §4.3, VIZ-085): an oblique waterfall.
+ * No rotation; the sheared box (depth up and to the right) centred and fitted inside 92 % of the
+ * plot, so every lane keeps the 2D x and value scales (`dash-scene` `OrbitCamera::oblique_pose`).
+ */
+export function obliquePose(s: Stage3d, depth: number): Pose {
+  const a = s.plot.width / s.plot.height;
+  const [sx, sy] = obliqueShear(depth);
+  const w = a + sx * depth;
+  const h = 1 + sy * depth;
+  const half = Math.max(w / 2 / (0.92 * a), h / 2 / 0.92);
+  return {
+    yaw: 0,
+    pitch: 0,
+    distance: 1,
+    target: [w / 2, h / 2, 0],
+    projection: { kind: 'oblique', halfHeight: half },
+    depth,
+  };
+}
