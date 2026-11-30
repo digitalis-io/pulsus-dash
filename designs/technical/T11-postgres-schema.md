@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.9-rc · 2026-11-25 |
+| **Version** | 1.10-rc · 2026-11-30 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -563,6 +563,7 @@ reused; a rolled-back transaction leaves no gap because the counter row update r
 ```sql
 CREATE TABLE alert_rules (org_id uuid, id uuid, uid text, folder_id uuid, owner_team_id uuid,
   owner_sa_id uuid NOT NULL,                  -- evaluation identity (T10 (draft))
+  title text NOT NULL,                        -- cache of the head spec's title (list and search, ALR-102)
   kind text, head_version int, etag bigint, paused bool, managed_by text, shard smallint NOT NULL,
   last_eval_at timestamptz, last_eval_status text,   -- missed-evaluation watchdog (T16 §4.2)
   PRIMARY KEY (org_id, id), UNIQUE (org_id, uid));
@@ -572,10 +573,25 @@ CREATE TABLE alert_rule_versions (org_id uuid, rule_id uuid, version int, spec j
   PRIMARY KEY (org_id, rule_id, version));
 -- spec: {kind, tenant_binding, queries:[{ref,signal,expr,vars,rate,plan_step_ms?}], condition, for,
 --        keep_firing_for, nodata_policy, error_policy, severity, notify, damping, labels, annotations,
---        entity_template?, slo_ref?, composite?}
+--        entity_template?, slo_ref?, composite?, filters?, fan_out?, links?}
+-- The API and YAML form of spec is T16 §5.3 AlertRuleSpec (camelCase there); links are optional
+-- (ADR-0069): absent or [] is a standalone rule. Panels never hold rules.
 -- queries[].expr is the raw query and vars, rate, plan_step_ms its planning inputs (ADR-0021,
 -- T16 §4.2): a rule created from a panel stores the panel's planning step in plan_step_ms; a rule
 -- written by hand omits it and plans with its evaluation interval.
+-- Derived from the head spec's links (T16 §4.17): rewritten by every rule save, and link_state
+-- recomputed by every board save, delete and restore in the same transaction (T16-032).
+CREATE TABLE alert_rule_links (org_id uuid, rule_id uuid, board_uid text, panel_id text,
+  refs text[] NOT NULL, origin bool NOT NULL,
+  source_board_version bigint NOT NULL, source_query_hash bytea NOT NULL,
+  rule_query_hash bytea NOT NULL, panel_query_hash bytea,          -- null when unlinked
+  link_state text NOT NULL CHECK (link_state IN ('inSync','drifted','unlinked')),
+  drift text CHECK (drift IN ('panel','rule','both')),
+  unlinked_reason text CHECK (unlinked_reason IN ('boardDeleted','panelRemoved','refRemoved','boardMissing')),
+  checked_at timestamptz NOT NULL,
+  PRIMARY KEY (org_id, rule_id, board_uid, panel_id));
+CREATE INDEX ON alert_rule_links (org_id, board_uid);              -- board save and overlays read
+CREATE INDEX ON alert_rule_links (org_id, link_state) WHERE link_state <> 'inSync';   -- list facets
 CREATE TABLE rule_routes (org_id uuid, rule_id uuid, route_id text, contact_point_id uuid,
   PRIMARY KEY (org_id, rule_id, route_id, contact_point_id));      -- derived; drives "Used by"
 CREATE INDEX ON rule_routes (org_id, contact_point_id);
@@ -1426,3 +1442,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.7-rc | 2026-11-23 | #64 Part C (migration 3, [ADR-0023](../adr/0023-chart-event-markers.md)): §4.4 `annotations` DDL as built: `kind` (deploy, config, flag, annotation), the text, tag-count and 31-day range CHECKs, `created_at`, the named index, RLS and grants; §11 M-UI1 adds `annotations`; §3 ENT-020 row adds it |
 | 1.8-rc | 2026-11-25 | #181 ([T24](T24-geo-schematic-and-widget-panels.md) part B1, migration 4): §4.3 adds `boards.tags` (a cache of the head spec's tags, `NOT NULL DEFAULT '{}'`) and `tags_version`, fresh iff equal to `head_version`; `boards_tags_max` `NOT VALID`, validated by I4 in the next release; the bounded repair on read (T24-029); `search` still not added |
 | 1.9-rc | 2026-11-25 | #181 ([T24](T24-geo-schematic-and-widget-panels.md) part B2, migration 5): §4.4 `annotations` gains `entity jsonb` and `annotations_entity_pair` (`NOT VALID`, validated by I7 in the next release); `entity_key` is the canonical `EntityId` (T12-010) when the change has an entity; the list, create and delete statements each hold the data scope (T12-018) |
+| 1.10-rc | 2026-11-30 | [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md) (alerts on charts and standalone): §4.6 `alert_rules.title`, the spec gains `filters`, `fan_out` and optional `links`, and the derived `alert_rule_links` table, written by rule saves and recomputed by board saves in the same transaction ([T16](T16-alert-evaluator.md) §4.17) |
