@@ -11,6 +11,7 @@ import { Canvas2DEngine } from './Canvas2DEngine';
 import {
   harness,
   LINE_NONE,
+  pointer,
   seriesData,
   seriesFrame,
   type Harness,
@@ -98,13 +99,28 @@ describe('refresh follow, one cheap frame each (ADR-0054)', () => {
     expect(h.visible().calls('drawImage')).toHaveLength(0);
     expect(h.visible().calls('lineTo').length).toBeGreaterThan(0);
     expect(h.layer().ops).toHaveLength(0);
-    // Once it lands the cache holds the frame again, and is blitted.
+    // The landed frame too: no blit.
     h.advance(FOLLOW_MS);
     h.layer().clearOps();
     h.visible().clearOps();
     h.flush();
     expect(h.drawn.at(-1)?.glide).toBeUndefined();
+    expect(h.visible().calls('drawImage')).toHaveLength(0);
+    expect(h.visible().calls('lineTo').length).toBeGreaterThan(0);
+    // The first frame that draws only the overlay (a hover) draws the cache, then blits it.
+    const plot = h.a11y.at(-1)?.plot ?? { x: NaN, y: NaN, width: NaN, height: NaN };
+    h.layer().clearOps();
+    h.visible().clearOps();
+    pointer(h.canvas, 'pointermove', plot.x + plot.width / 2, plot.y + plot.height / 2);
+    h.flush();
     expect(h.layer().calls('lineTo').length).toBeGreaterThan(0);
+    expect(h.visible().calls('drawImage')).toHaveLength(1);
+    // The next hover frame only blits the cache.
+    h.layer().clearOps();
+    h.visible().clearOps();
+    pointer(h.canvas, 'pointermove', plot.x + plot.width / 3, plot.y + plot.height / 2);
+    h.flush();
+    expect(h.layer().ops).toHaveLength(0);
     expect(h.visible().calls('drawImage')).toHaveLength(1);
   });
 

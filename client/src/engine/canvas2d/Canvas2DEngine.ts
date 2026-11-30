@@ -252,8 +252,9 @@ class Canvas2DFrame implements ChartFrame {
   private dpr = 1;
   private layerDirty = false;
   /**
-   * The layer cache misses the frame on screen: a refresh follow's motion frame drew its layer
-   * straight onto the visible canvas (ADR-0054); the next other frame draws the layer again.
+   * The layer cache misses the frame on screen: a refresh follow's motion frame (or a layer frame
+   * after it) drew its layer straight onto the visible canvas (ADR-0054); the next frame that draws
+   * only the overlay draws the cache again first.
    */
   private layerStale = false;
   /** The last layer drawn was a follow's motion frame (ADR-0054). */
@@ -854,8 +855,10 @@ class Canvas2DFrame implements ChartFrame {
     this.barWasAnimating = barAnim;
     let glide: GlideView | null = null;
     // A refresh follow's motion frame draws its layer straight onto the visible canvas: no blit of
-    // the layer cache per frame (ADR-0054). The cache is drawn again by the next other frame.
-    const direct = (this.ctl.followMoving || this.statTween?.started === true) && this.layerDirty;
+    // the layer cache per frame (ADR-0054). So do the frames after it that draw the layer (the
+    // landed one); the cache is drawn again by the first frame that draws only the overlay.
+    const moving = this.ctl.followMoving || this.statTween?.started === true;
+    const direct = this.layerDirty && (moving || this.layerStale);
     if (this.layerStale && !direct) this.layerDirty = true;
     let blit = true;
     if (this.layerDirty) {

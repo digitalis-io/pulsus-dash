@@ -61,10 +61,10 @@ const between = (w: TimeWindow): boolean =>
   w.fromMs > W0.fromMs && w.fromMs < WF.fromMs && w.toMs - w.fromMs === H;
 
 /**
- * Where the last frame drew its layer: a follow's motion frame straight onto the visible canvas
- * (ADR-0054), any other into the layer cache.
+ * Where the frames since the last clear drew their layer: the layer cache, or (a follow's motion
+ * frame and the layer frames after it, ADR-0054) straight onto the visible canvas.
  */
-const marks = (h: Harness) => (h.drawn.at(-1)?.glide === undefined ? h.layer() : h.visible());
+const marks = (h: Harness) => (h.layer().ops.length > 0 ? h.layer() : h.visible());
 
 /** The stat's number as drawn in the last layer pass (its glyphs joined). */
 function shown(h: Harness): string {
@@ -75,7 +75,7 @@ function shown(h: Harness): string {
   h.flush();
   // The last layer pass only (one starts with its `setTransform`): a running tween draws on. On
   // the visible canvas the blit's `setTransform` follows it.
-  const direct = h.drawn.at(-1)?.glide !== undefined;
+  const direct = h.layer().ops.length === 0;
   const ops = marks(h).ops;
   let from = ops.length - 1;
   while (from > 0 && ops[from]?.op !== 'setTransform') from--;
