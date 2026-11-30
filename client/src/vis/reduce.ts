@@ -660,8 +660,11 @@ export function deltaText(v: number, b: number | null): string | null {
   return `${glyph} ${formatValue(Math.abs(d), NO_UNIT)} %`;
 }
 
-/** The kinds with a categorical table; I2 adds `stat`, I3 `pie`; #234 the geomap (T24 §4.14). */
-export type TableKind = 'barchart' | 'geomap';
+/**
+ * The kinds with a categorical table; I2 adds `stat`, I3 `pie`; #234 the geomap (T24 §4.14);
+ * #415 the bar gauge (its rows are `vis/bargauge.ts`'s `bargaugeRows`).
+ */
+export type TableKind = 'barchart' | 'geomap' | 'bargauge';
 
 /**
  * The kit table's rows (T22-013; plan #216 Part 2a §3.3): the columns, then one row per item with
@@ -691,6 +694,7 @@ export interface PanelRows extends TableView {
 /** The table and CSV columns of each kind (T22-013; the geomap's, T24 §4.14). */
 export const TABLE_COLUMNS: Readonly<Record<TableKind, readonly string[]>> = Object.freeze({
   barchart: Object.freeze(['name', 'value', 'baseline', 'state', 'drawn', 'shown as']),
+  bargauge: Object.freeze(['name', 'value', 'min', 'max', 'state', 'drawn']),
   geomap: Object.freeze([
     'name',
     'key',
@@ -711,7 +715,8 @@ export const TABLE_COLUMNS: Readonly<Record<TableKind, readonly string[]>> = Obj
   ]),
 });
 
-const numberCell = (v: number | null): string => (v === null || Number.isNaN(v) ? '' : String(v));
+export const numberCell = (v: number | null): string =>
+  v === null || Number.isNaN(v) ? '' : String(v);
 
 /**
  * The table view's rows (T22-013): one per mark of `all` (real marks only), in order. `drawn` may
@@ -721,8 +726,8 @@ const numberCell = (v: number | null): string => (v === null || Number.isNaN(v) 
  * `unit`, which the view formats with (Part 3).
  */
 export function panelRows(
-  // The geomap's rows are `vis/geo/rows.ts`'s (`geoTable`).
-  kind: Exclude<TableKind, 'geomap'>,
+  // The geomap's rows are `vis/geo/rows.ts`'s (`geoTable`), the bar gauge's `bargaugeRows`.
+  kind: 'barchart',
   all: readonly Mark[],
   drawn: readonly CategoryRow[],
   // The view's unit; the cells are raw numbers (T22-013), so this kind needs none.

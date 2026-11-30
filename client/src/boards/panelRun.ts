@@ -20,6 +20,7 @@ import { errorView, refusalText } from '../explore/statusText';
 import { t } from '../i18n/t';
 import { autoVis, chooseVis, fromRange, type ExploreResult, type VisKind } from '../vis/autovis';
 import { barchartModel, type BarchartModel } from '../vis/barchart';
+import { bargaugeModel, type BargaugeModel } from '../vis/bargauge';
 import { framePlan, type FramePlan } from '../vis/framePlan';
 import { thresholdLines, type Thresholds } from '../vis/thresholds';
 import { panelUnits, type PanelUnits } from '../vis/units';
@@ -143,8 +144,19 @@ export type PanelView =
       readonly baselineFailed: boolean;
       readonly lang: 'promql' | 'logql';
     }
+  | {
+      /** A saved bar gauge (#415, ADR-0047): `data-panel-state` `frame`. */
+      readonly kind: 'bargauge';
+      readonly model: BargaugeModel;
+      readonly lang: 'promql' | 'logql';
+    }
   /** A geomap panel (plan #234 Part 3 §4.7): its host plans the run, loading and error included. */
-  | { readonly kind: 'geomap' };
+  | { readonly kind: 'geomap' }
+  /**
+   * A table panel (#414, T22 §4.7): its body builds the model from each ref's own run (the join
+   * needs them apart), loading and error included.
+   */
+  | { readonly kind: 'table' };
 
 /** The most rows a panel legend shows (plan #64 Part B §4.5). */
 export const LEGEND_ROWS = 50;
@@ -441,6 +453,9 @@ function streamView(s: PanelStream, panelVis: DataPanelSpec['vis'], title: strin
         baseline: undefined,
       });
     }
+    if (panelVis.kind === 'bargauge' && r.kind !== 'string') {
+      return bargaugeView(r, { title, rateApplied: false, panelVis, lang: 'logql' });
+    }
     return frameView('line', r, false, panelVis, title);
   }
   return { kind: 'loading' };
@@ -510,6 +525,44 @@ export function categoryView(
   return { kind: 'category', model, baselineFailed: b === 'failed', lang: o.lang };
 }
 
+const gaugeModels = new WeakMap<ExploreResult, Map<string, BargaugeModel>>();
+
+/**
+ * A saved bar gauge's view (#415, ADR-0047): `bargaugeModel` of `r` with the panel's options,
+ * thresholds and resolved unit, cached as `categoryView` caches (by `r`, then the inputs' JSON).
+ */
+export function bargaugeView(
+  r: NonString,
+  o: {
+    readonly title: string;
+    readonly rateApplied: boolean;
+    readonly panelVis: DataPanelSpec['vis'];
+    readonly lang: 'promql' | 'logql';
+  },
+): PanelView {
+  let byInput = gaugeModels.get(r);
+  if (byInput === undefined) {
+    byInput = new Map();
+    gaugeModels.set(r, byInput);
+  }
+  const thresholds = o.panelVis.thresholds ?? null;
+  const unit = panelUnits(o.panelVis, 'bargauge', o.rateApplied).value;
+  const legendFormat = o.panelVis.legendFormat ?? null;
+  const k = JSON.stringify([o.title, unit, o.panelVis.options ?? null, thresholds, legendFormat]);
+  let model = byInput.get(k);
+  if (model === undefined) {
+    model = bargaugeModel(r, {
+      title: o.title,
+      unit,
+      options: o.panelVis.options,
+      thresholds,
+      legendFormat,
+    });
+    byInput.set(k, model);
+  }
+  return { kind: 'bargauge', model, lang: o.lang };
+}
+
 /**
  * Pure: §4.2's table, first match. `panelVis` is the panel's `vis` (its kind, thresholds and
  * legend); `title` is the panel title (`panelTitle`). A LogQL panel's rows (plan #67 §3.4) follow
@@ -558,9 +611,9 @@ function viewOf(run: PanelRun, panelVis: DataPanelSpec['vis'], title: string): P
   }
   // A geomap's host renders loading and the error itself (T24-088); a LogQL log answer has no
   // values to place.
-  if (vis === 'geomap') {
+  if (vis === 'geomap' || vis === 'table') {
     const streams = run.outcome?.logKind === 'streams' || run.stream?.state?.phase === 'streams';
-    return streams ? message('notMetric', t('panel.logs.notMetric')) : { kind: 'geomap' };
+    return streams ? message('notMetric', t('panel.logs.notMetric')) : { kind: vis };
   }
   if (run.error !== null) {
     const ev = errorView(run.error, run.diagnostics) ?? { text: t('error.generic'), narrow: false };
@@ -610,6 +663,15 @@ function viewOf(run: PanelRun, panelVis: DataPanelSpec['vis'], title: string): P
       panelVis,
       lang: logql ? 'logql' : 'promql',
       baseline: logql ? undefined : o.baseline,
+    });
+  }
+  // A saved bar gauge (#415): its own model, PromQL and LogQL's series answer alike.
+  if (vis === 'bargauge') {
+    return bargaugeView(r, {
+      title,
+      rateApplied: o.planned.rateApplied,
+      panelVis,
+      lang: o.logKind !== undefined ? 'logql' : 'promql',
     });
   }
   // A board `auto` panel chooses from the default set (T22 §4.5, owner): never a bar chart.

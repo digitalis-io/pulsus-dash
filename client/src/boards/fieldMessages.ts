@@ -28,6 +28,7 @@ const KIND_POINTER = /^(?:\/sections\/(\d+))?\/panels\/(\d+)\/vis\/kind$/;
 export function saveFieldMessage(spec: BoardSpec, f: FieldError): string {
   if (geomapUnsupported(spec, f)) return t('board.save.geomapUnsupported');
   if (stateTimelineUnsupported(spec, f)) return t('board.save.stateTimelineUnsupported');
+  if (tableUnsupported(spec, f)) return t('board.save.tableUnsupported');
   if (tagsUnsupported(f)) return t('board.save.tagsUnsupported');
   if (unitsUnsupported(f)) return t('board.save.unitsUnsupported');
   if (variablesUnsupported(f)) return t('board.save.variablesUnsupported');
@@ -48,20 +49,34 @@ export function kindFieldMessage(kind: string, messageKey: string): string {
   if (messageKey !== 'board.vis.kind.invalid') return fieldMessage(messageKey);
   if (kind === 'geomap') return t('board.save.geomapUnsupported');
   if (kind === 'stateTimeline') return t('board.save.stateTimelineUnsupported');
+  if (TABLE_KINDS.includes(kind)) return t('board.save.tableUnsupported');
   return fieldMessage(messageKey);
 }
 
-/** Whether `f` is an older server's refusal of a `kind` panel of `spec`. */
-function kindUnsupported(spec: BoardSpec, f: FieldError, kind: string): boolean {
+/** The kind of the panel `f` names as an invalid kind, if any. */
+function refusedKind(spec: BoardSpec, f: FieldError): string | undefined {
   const m = f.messageKey === 'board.vis.kind.invalid' ? KIND_POINTER.exec(f.pointer) : null;
-  if (m === null) return false;
+  if (m === null) return undefined;
   const panels = m[1] === undefined ? spec.panels : spec.sections[Number(m[1])]?.panels;
-  return panels?.[Number(m[2])]?.vis.kind === kind;
+  return panels?.[Number(m[2])]?.vis.kind;
 }
 
 /** Whether `f` is an older server's refusal of a geomap panel of `spec` (§4.5). */
 export function geomapUnsupported(spec: BoardSpec, f: FieldError): boolean {
-  return kindUnsupported(spec, f, 'geomap');
+  return refusedKind(spec, f) === 'geomap';
+}
+
+/** The kinds of the table version (#414, T22 §4.7.8). */
+const TABLE_KINDS: readonly string[] = ['table', 'bargauge'];
+
+/**
+ * Whether `f` is an older server's refusal of a table or bar gauge panel of `spec` (#414, T22
+ * §4.7.8): a server before the table version answers `board.vis.kind.invalid` at its
+ * `…/vis/kind`, shown as "This server does not support table panels yet".
+ */
+export function tableUnsupported(spec: BoardSpec, f: FieldError): boolean {
+  const k = refusedKind(spec, f);
+  return k !== undefined && TABLE_KINDS.includes(k);
 }
 
 /**
@@ -69,7 +84,7 @@ export function geomapUnsupported(spec: BoardSpec, f: FieldError): boolean {
  * before the state-timeline version answers `board.vis.kind.invalid` at its `/vis/kind`.
  */
 export function stateTimelineUnsupported(spec: BoardSpec, f: FieldError): boolean {
-  return kindUnsupported(spec, f, 'stateTimeline');
+  return refusedKind(spec, f) === 'stateTimeline';
 }
 
 /**

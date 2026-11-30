@@ -12,6 +12,8 @@ import {
   OPTION_KEYS,
   OPTION_MEMBERS,
   OPTION_NULLABLE,
+  OPTION_CELL_MEMBERS,
+  OPTION_KIND_TYPES,
   OPTION_OBJECT_MEMBERS,
   OPTION_ORDER,
   OPTION_TYPES,
@@ -79,9 +81,14 @@ describe('unit:board-options', () => {
       nullable: string[];
       objectMembers: Record<string, Record<string, [string, 'required' | 'optional']>>;
       nestedMembers: Record<string, Record<string, [string, 'required' | 'optional']>>;
+      cell: Record<string, [string, 'required' | 'optional']>;
+      kindTypes: Record<string, Record<string, Record<string, [string, 'required' | 'optional']>>>;
     };
     // Board spec v18 (#170): the state timeline's mappings, flattened by dots.
     expect(mappingMembers()).toEqual(f.nestedMembers['mappings']);
+    // The table version (#414): a cell's members, and a table's sort as an array of keys.
+    expect(OPTION_CELL_MEMBERS).toEqual(f.cell);
+    expect(OPTION_KIND_TYPES).toEqual(f.kindTypes);
     expect(OPTION_ORDER).toEqual(Object.keys(f.types));
     expect(OPTION_TYPES).toEqual(f.types);
     expect(OPTION_MEMBERS).toEqual(f.members);
@@ -89,7 +96,13 @@ describe('unit:board-options', () => {
     // Board spec v7 (#234 Part 1): the geomap's nullable keys and its object members.
     expect([...OPTION_NULLABLE]).toEqual(f.nullable);
     expect(OPTION_OBJECT_MEMBERS).toEqual(f.objectMembers);
-    expect(Object.keys(f.objectMembers)).toEqual(['location', 'size', 'view']);
+    expect(Object.keys(f.objectMembers)).toEqual([
+      'location',
+      'size',
+      'view',
+      'columns',
+      'filters',
+    ]);
     expect(f.kinds['geomap']).toEqual([
       'reducer',
       'labels',
@@ -105,6 +118,7 @@ describe('unit:board-options', () => {
     // Every kind's keys are in OPTION_ORDER order.
     for (const [kind, keys] of Object.entries(OPTION_KEYS))
       expect(keys, kind).toEqual(OPTION_ORDER.filter((k) => keys.includes(k)));
+    // The bar gauge is stored from the table version (#414) and drawn by #415.
     expect([...PENDING_KINDS].sort()).toEqual(['pie'] satisfies PanelVisKind[]);
   });
 });

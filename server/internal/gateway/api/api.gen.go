@@ -346,19 +346,19 @@ func (e HealthStatus) Valid() bool {
 
 // Defines values for LegendMode.
 const (
-	Hidden LegendMode = "hidden"
-	List   LegendMode = "list"
-	Table  LegendMode = "table"
+	LegendModeHidden LegendMode = "hidden"
+	LegendModeList   LegendMode = "list"
+	LegendModeTable  LegendMode = "table"
 )
 
 // Valid indicates whether the value is a known member of the LegendMode enum.
 func (e LegendMode) Valid() bool {
 	switch e {
-	case Hidden:
+	case LegendModeHidden:
 		return true
-	case List:
+	case LegendModeList:
 		return true
-	case Table:
+	case LegendModeTable:
 		return true
 	default:
 		return false
@@ -367,16 +367,16 @@ func (e LegendMode) Valid() bool {
 
 // Defines values for LegendPlacement.
 const (
-	Bottom LegendPlacement = "bottom"
-	Right  LegendPlacement = "right"
+	LegendPlacementBottom LegendPlacement = "bottom"
+	LegendPlacementRight  LegendPlacement = "right"
 )
 
 // Valid indicates whether the value is a known member of the LegendPlacement enum.
 func (e LegendPlacement) Valid() bool {
 	switch e {
-	case Bottom:
+	case LegendPlacementBottom:
 		return true
-	case Right:
+	case LegendPlacementRight:
 		return true
 	default:
 		return false
@@ -752,6 +752,249 @@ func (e ReadyChecksSchema) Valid() bool {
 	}
 }
 
+// Defines values for TableCellMode.
+const (
+	TableCellModeBasic    TableCellMode = "basic"
+	TableCellModeGradient TableCellMode = "gradient"
+	TableCellModeLcd      TableCellMode = "lcd"
+)
+
+// Valid indicates whether the value is a known member of the TableCellMode enum.
+func (e TableCellMode) Valid() bool {
+	switch e {
+	case TableCellModeBasic:
+		return true
+	case TableCellModeGradient:
+		return true
+	case TableCellModeLcd:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TableCellPivot.
+const (
+	TableCellPivotEntity      TableCellPivot = "entity"
+	TableCellPivotExplore     TableCellPivot = "explore"
+	TableCellPivotLabelFilter TableCellPivot = "labelFilter"
+	TableCellPivotLogs        TableCellPivot = "logs"
+	TableCellPivotProfiles    TableCellPivot = "profiles"
+	TableCellPivotTraces      TableCellPivot = "traces"
+)
+
+// Valid indicates whether the value is a known member of the TableCellPivot enum.
+func (e TableCellPivot) Valid() bool {
+	switch e {
+	case TableCellPivotEntity:
+		return true
+	case TableCellPivotExplore:
+		return true
+	case TableCellPivotLabelFilter:
+		return true
+	case TableCellPivotLogs:
+		return true
+	case TableCellPivotProfiles:
+		return true
+	case TableCellPivotTraces:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TableCellType.
+const (
+	TableCellTypeAction          TableCellType = "action"
+	TableCellTypeAuto            TableCellType = "auto"
+	TableCellTypeColorBackground TableCellType = "colorBackground"
+	TableCellTypeColorText       TableCellType = "colorText"
+	TableCellTypeDelta           TableCellType = "delta"
+	TableCellTypeEntity          TableCellType = "entity"
+	TableCellTypeGauge           TableCellType = "gauge"
+	TableCellTypeHeatmap         TableCellType = "heatmap"
+	TableCellTypeImage           TableCellType = "image"
+	TableCellTypeJson            TableCellType = "json"
+	TableCellTypeLink            TableCellType = "link"
+	TableCellTypeMarkdown        TableCellType = "markdown"
+	TableCellTypePivots          TableCellType = "pivots"
+	TableCellTypeSparkline       TableCellType = "sparkline"
+	TableCellTypeState           TableCellType = "state"
+	TableCellTypeTags            TableCellType = "tags"
+)
+
+// Valid indicates whether the value is a known member of the TableCellType enum.
+func (e TableCellType) Valid() bool {
+	switch e {
+	case TableCellTypeAction:
+		return true
+	case TableCellTypeAuto:
+		return true
+	case TableCellTypeColorBackground:
+		return true
+	case TableCellTypeColorText:
+		return true
+	case TableCellTypeDelta:
+		return true
+	case TableCellTypeEntity:
+		return true
+	case TableCellTypeGauge:
+		return true
+	case TableCellTypeHeatmap:
+		return true
+	case TableCellTypeImage:
+		return true
+	case TableCellTypeJson:
+		return true
+	case TableCellTypeLink:
+		return true
+	case TableCellTypeMarkdown:
+		return true
+	case TableCellTypePivots:
+		return true
+	case TableCellTypeSparkline:
+		return true
+	case TableCellTypeState:
+		return true
+	case TableCellTypeTags:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TableColumnAlign.
+const (
+	TableColumnAlignAuto   TableColumnAlign = "auto"
+	TableColumnAlignCenter TableColumnAlign = "center"
+	TableColumnAlignLeft   TableColumnAlign = "left"
+	TableColumnAlignRight  TableColumnAlign = "right"
+)
+
+// Valid indicates whether the value is a known member of the TableColumnAlign enum.
+func (e TableColumnAlign) Valid() bool {
+	switch e {
+	case TableColumnAlignAuto:
+		return true
+	case TableColumnAlignCenter:
+		return true
+	case TableColumnAlignLeft:
+		return true
+	case TableColumnAlignRight:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TableColumnFooter.
+const (
+	TableColumnFooterCount TableColumnFooter = "count"
+	TableColumnFooterLast  TableColumnFooter = "last"
+	TableColumnFooterMax   TableColumnFooter = "max"
+	TableColumnFooterMean  TableColumnFooter = "mean"
+	TableColumnFooterMin   TableColumnFooter = "min"
+	TableColumnFooterP95   TableColumnFooter = "p95"
+	TableColumnFooterSum   TableColumnFooter = "sum"
+)
+
+// Valid indicates whether the value is a known member of the TableColumnFooter enum.
+func (e TableColumnFooter) Valid() bool {
+	switch e {
+	case TableColumnFooterCount:
+		return true
+	case TableColumnFooterLast:
+		return true
+	case TableColumnFooterMax:
+		return true
+	case TableColumnFooterMean:
+		return true
+	case TableColumnFooterMin:
+		return true
+	case TableColumnFooterP95:
+		return true
+	case TableColumnFooterSum:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TableFilterCmp.
+const (
+	Empty            TableFilterCmp = "!="
+	Equal            TableFilterCmp = "="
+	GreaterThan      TableFilterCmp = ">"
+	GreaterThanEqual TableFilterCmp = ">="
+	LessThan         TableFilterCmp = "<"
+	LessThanEqual    TableFilterCmp = "<="
+)
+
+// Valid indicates whether the value is a known member of the TableFilterCmp enum.
+func (e TableFilterCmp) Valid() bool {
+	switch e {
+	case Empty:
+		return true
+	case Equal:
+		return true
+	case GreaterThan:
+		return true
+	case GreaterThanEqual:
+		return true
+	case LessThan:
+		return true
+	case LessThanEqual:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TableFilterOp.
+const (
+	Between  TableFilterOp = "between"
+	Cmp      TableFilterOp = "cmp"
+	Contains TableFilterOp = "contains"
+	Expr     TableFilterOp = "expr"
+	Regex    TableFilterOp = "regex"
+)
+
+// Valid indicates whether the value is a known member of the TableFilterOp enum.
+func (e TableFilterOp) Valid() bool {
+	switch e {
+	case Between:
+		return true
+	case Cmp:
+		return true
+	case Contains:
+		return true
+	case Expr:
+		return true
+	case Regex:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TableSortKeyDir.
+const (
+	Asc  TableSortKeyDir = "asc"
+	Desc TableSortKeyDir = "desc"
+)
+
+// Valid indicates whether the value is a known member of the TableSortKeyDir enum.
+func (e TableSortKeyDir) Valid() bool {
+	switch e {
+	case Asc:
+		return true
+	case Desc:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ThresholdStepState.
 const (
 	ThresholdStepStateDegraded ThresholdStepState = "degraded"
@@ -834,6 +1077,7 @@ func (e VariableValuesRequestLang) Valid() bool {
 const (
 	VisKindAuto          VisKind = "auto"
 	VisKindBarchart      VisKind = "barchart"
+	VisKindBargauge      VisKind = "bargauge"
 	VisKindBars          VisKind = "bars"
 	VisKindBoardList     VisKind = "boardList"
 	VisKindClock         VisKind = "clock"
@@ -844,6 +1088,7 @@ const (
 	VisKindPie           VisKind = "pie"
 	VisKindStat          VisKind = "stat"
 	VisKindStateTimeline VisKind = "stateTimeline"
+	VisKindTable         VisKind = "table"
 	VisKindText          VisKind = "text"
 )
 
@@ -853,6 +1098,8 @@ func (e VisKind) Valid() bool {
 	case VisKindAuto:
 		return true
 	case VisKindBarchart:
+		return true
+	case VisKindBargauge:
 		return true
 	case VisKindBars:
 		return true
@@ -873,6 +1120,8 @@ func (e VisKind) Valid() bool {
 	case VisKindStat:
 		return true
 	case VisKindStateTimeline:
+		return true
+	case VisKindTable:
 		return true
 	case VisKindText:
 		return true
@@ -968,6 +1217,24 @@ func (e VisOptionsDedupe) Valid() bool {
 	}
 }
 
+// Defines values for VisOptionsFooterScope.
+const (
+	All      VisOptionsFooterScope = "all"
+	Filtered VisOptionsFooterScope = "filtered"
+)
+
+// Valid indicates whether the value is a known member of the VisOptionsFooterScope enum.
+func (e VisOptionsFooterScope) Valid() bool {
+	switch e {
+	case All:
+		return true
+	case Filtered:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for VisOptionsGraphMode.
 const (
 	VisOptionsGraphModeNone      VisOptionsGraphMode = "none"
@@ -1010,6 +1277,7 @@ func (e VisOptionsHourCycle) Valid() bool {
 // Defines values for VisOptionsLabels.
 const (
 	VisOptionsLabelsAuto    VisOptionsLabels = "auto"
+	VisOptionsLabelsColumns VisOptionsLabels = "columns"
 	VisOptionsLabelsName    VisOptionsLabels = "name"
 	VisOptionsLabelsNone    VisOptionsLabels = "none"
 	VisOptionsLabelsPercent VisOptionsLabels = "percent"
@@ -1020,6 +1288,8 @@ const (
 func (e VisOptionsLabels) Valid() bool {
 	switch e {
 	case VisOptionsLabelsAuto:
+		return true
+	case VisOptionsLabelsColumns:
 		return true
 	case VisOptionsLabelsName:
 		return true
@@ -1108,7 +1378,10 @@ func (e VisOptionsLevel) Valid() bool {
 
 // Defines values for VisOptionsMode.
 const (
+	VisOptionsModeBasic    VisOptionsMode = "basic"
 	VisOptionsModeCode     VisOptionsMode = "code"
+	VisOptionsModeGradient VisOptionsMode = "gradient"
+	VisOptionsModeLcd      VisOptionsMode = "lcd"
 	VisOptionsModeMarkdown VisOptionsMode = "markdown"
 	VisOptionsModeRecent   VisOptionsMode = "recent"
 	VisOptionsModeSearch   VisOptionsMode = "search"
@@ -1119,7 +1392,13 @@ const (
 // Valid indicates whether the value is a known member of the VisOptionsMode enum.
 func (e VisOptionsMode) Valid() bool {
 	switch e {
+	case VisOptionsModeBasic:
+		return true
 	case VisOptionsModeCode:
+		return true
+	case VisOptionsModeGradient:
+		return true
+	case VisOptionsModeLcd:
 		return true
 	case VisOptionsModeMarkdown:
 		return true
@@ -1226,6 +1505,57 @@ func (e VisOptionsReducer) Valid() bool {
 	}
 }
 
+// Defines values for VisOptionsReducers.
+const (
+	VisOptionsReducersCount VisOptionsReducers = "count"
+	VisOptionsReducersFirst VisOptionsReducers = "first"
+	VisOptionsReducersLast  VisOptionsReducers = "last"
+	VisOptionsReducersMax   VisOptionsReducers = "max"
+	VisOptionsReducersMean  VisOptionsReducers = "mean"
+	VisOptionsReducersMin   VisOptionsReducers = "min"
+	VisOptionsReducersSum   VisOptionsReducers = "sum"
+)
+
+// Valid indicates whether the value is a known member of the VisOptionsReducers enum.
+func (e VisOptionsReducers) Valid() bool {
+	switch e {
+	case VisOptionsReducersCount:
+		return true
+	case VisOptionsReducersFirst:
+		return true
+	case VisOptionsReducersLast:
+		return true
+	case VisOptionsReducersMax:
+		return true
+	case VisOptionsReducersMean:
+		return true
+	case VisOptionsReducersMin:
+		return true
+	case VisOptionsReducersSum:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for VisOptionsRows.
+const (
+	VisOptionsRowsSeries VisOptionsRows = "series"
+	VisOptionsRowsTime   VisOptionsRows = "time"
+)
+
+// Valid indicates whether the value is a known member of the VisOptionsRows enum.
+func (e VisOptionsRows) Valid() bool {
+	switch e {
+	case VisOptionsRowsSeries:
+		return true
+	case VisOptionsRowsTime:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for VisOptionsShowValues.
 const (
 	VisOptionsShowValuesAlways VisOptionsShowValues = "always"
@@ -1247,30 +1577,33 @@ func (e VisOptionsShowValues) Valid() bool {
 	}
 }
 
-// Defines values for VisOptionsSort.
+// Defines values for VisOptionsSort0.
 const (
-	VisOptionsSortDefault   VisOptionsSort = "default"
-	VisOptionsSortIncidents VisOptionsSort = "incidents"
-	VisOptionsSortLabel     VisOptionsSort = "label"
-	VisOptionsSortNone      VisOptionsSort = "none"
-	VisOptionsSortValueAsc  VisOptionsSort = "valueAsc"
-	VisOptionsSortValueDesc VisOptionsSort = "valueDesc"
+	VisOptionsSort0Default   VisOptionsSort0 = "default"
+	VisOptionsSort0Incidents VisOptionsSort0 = "incidents"
+	VisOptionsSort0Label     VisOptionsSort0 = "label"
+	VisOptionsSort0None      VisOptionsSort0 = "none"
+	VisOptionsSort0ValueAsc  VisOptionsSort0 = "valueAsc"
+	VisOptionsSort0ValueDesc VisOptionsSort0 = "valueDesc"
+	VisOptionsSort0Worst     VisOptionsSort0 = "worst"
 )
 
-// Valid indicates whether the value is a known member of the VisOptionsSort enum.
-func (e VisOptionsSort) Valid() bool {
+// Valid indicates whether the value is a known member of the VisOptionsSort0 enum.
+func (e VisOptionsSort0) Valid() bool {
 	switch e {
-	case VisOptionsSortDefault:
+	case VisOptionsSort0Default:
 		return true
-	case VisOptionsSortIncidents:
+	case VisOptionsSort0Incidents:
 		return true
-	case VisOptionsSortLabel:
+	case VisOptionsSort0Label:
 		return true
-	case VisOptionsSortNone:
+	case VisOptionsSort0None:
 		return true
-	case VisOptionsSortValueAsc:
+	case VisOptionsSort0ValueAsc:
 		return true
-	case VisOptionsSortValueDesc:
+	case VisOptionsSort0ValueDesc:
+		return true
+	case VisOptionsSort0Worst:
 		return true
 	default:
 		return false
@@ -2042,6 +2375,70 @@ type SeriesLabels struct {
 	Labels map[string]string `json:"labels"`
 }
 
+// TableCell defines model for TableCell.
+type TableCell struct {
+	Label *string         `json:"label,omitempty"`
+	Mode  *TableCellMode  `json:"mode,omitempty"`
+	Pivot *TableCellPivot `json:"pivot,omitempty"`
+	Row   *bool           `json:"row,omitempty"`
+	Type  TableCellType   `json:"type"`
+	Url   *string         `json:"url,omitempty"`
+}
+
+// TableCellMode defines model for TableCell.Mode.
+type TableCellMode string
+
+// TableCellPivot defines model for TableCell.Pivot.
+type TableCellPivot string
+
+// TableCellType defines model for TableCell.Type.
+type TableCellType string
+
+// TableColumn defines model for TableColumn.
+type TableColumn struct {
+	Align  *TableColumnAlign  `json:"align,omitempty"`
+	Cell   *TableCell         `json:"cell,omitempty"`
+	Field  string             `json:"field"`
+	Footer *TableColumnFooter `json:"footer,omitempty"`
+	Hidden *bool              `json:"hidden,omitempty"`
+	Width  *int               `json:"width,omitempty"`
+	Wrap   *bool              `json:"wrap,omitempty"`
+}
+
+// TableColumnAlign defines model for TableColumn.Align.
+type TableColumnAlign string
+
+// TableColumnFooter defines model for TableColumn.Footer.
+type TableColumnFooter string
+
+// TableFilter defines model for TableFilter.
+type TableFilter struct {
+	Cmp     *TableFilterCmp `json:"cmp,omitempty"`
+	Expr    *string         `json:"expr,omitempty"`
+	Field   string          `json:"field"`
+	From    *float64        `json:"from,omitempty"`
+	Op      TableFilterOp   `json:"op"`
+	Pattern *string         `json:"pattern,omitempty"`
+	Text    *string         `json:"text,omitempty"`
+	To      *float64        `json:"to,omitempty"`
+	Value   *float64        `json:"value,omitempty"`
+}
+
+// TableFilterCmp defines model for TableFilter.Cmp.
+type TableFilterCmp string
+
+// TableFilterOp defines model for TableFilter.Op.
+type TableFilterOp string
+
+// TableSortKey defines model for TableSortKey.
+type TableSortKey struct {
+	Dir   TableSortKeyDir `json:"dir"`
+	Field string          `json:"field"`
+}
+
+// TableSortKeyDir defines model for TableSortKey.Dir.
+type TableSortKeyDir string
+
 // TenantInfo defines model for TenantInfo.
 type TenantInfo struct {
 	Datasource DatasourceStatus `json:"datasource"`
@@ -2169,14 +2566,19 @@ type VisOptions struct {
 	Cluster        *bool                     `json:"cluster,omitempty"`
 	Colour         *VisOptionsColour         `json:"colour,omitempty"`
 	ColourMode     *VisOptionsColourMode     `json:"colourMode,omitempty"`
+	Columns        *[]TableColumn            `json:"columns,omitempty"`
 	Content        *string                   `json:"content,omitempty"`
 	Countdown      *ClockCountdown           `json:"countdown,omitempty"`
 	Date           *bool                     `json:"date,omitempty"`
 	Dedupe         *VisOptionsDedupe         `json:"dedupe,omitempty"`
 	Donut          *bool                     `json:"donut,omitempty"`
+	Filters        *[]TableFilter            `json:"filters,omitempty"`
+	FooterScope    *VisOptionsFooterScope    `json:"footerScope,omitempty"`
+	Frozen         *int                      `json:"frozen,omitempty"`
 	GraphMode      *VisOptionsGraphMode      `json:"graphMode,omitempty"`
 	GroupBy        *string                   `json:"groupBy,omitempty"`
 	HourCycle      *VisOptionsHourCycle      `json:"hourCycle,omitempty"`
+	JoinBy         *[]string                 `json:"joinBy,omitempty"`
 	Labels         *VisOptionsLabels         `json:"labels,omitempty"`
 	Language       *VisOptionsLanguage       `json:"language,omitempty"`
 	Layout         *VisOptionsLayout         `json:"layout,omitempty"`
@@ -2196,15 +2598,18 @@ type VisOptions struct {
 	Query          *string                   `json:"query,omitempty"`
 	QueryType      *VisOptionsQueryType      `json:"queryType,omitempty"`
 	Reducer        *VisOptionsReducer        `json:"reducer,omitempty"`
+	Reducers       *[]VisOptionsReducers     `json:"reducers,omitempty"`
 	RowHeight      *float64                  `json:"rowHeight,omitempty"`
 	RowLabels      *[]string                 `json:"rowLabels,omitempty"`
+	Rows           *VisOptionsRows           `json:"rows,omitempty"`
 	Seconds        *bool                     `json:"seconds,omitempty"`
 	ShowValues     *VisOptionsShowValues     `json:"showValues,omitempty"`
 	Size           *GeoSize                  `json:"size,omitempty"`
-	Sort           *VisOptionsSort           `json:"sort,omitempty"`
+	Sort           *VisOptions_Sort          `json:"sort,omitempty"`
 	Symbol         *VisOptionsSymbol         `json:"symbol,omitempty"`
 	Tag            *AnnotationTag            `json:"tag,omitempty"`
 	TextMode       *VisOptionsTextMode       `json:"textMode,omitempty"`
+	Track          *bool                     `json:"track,omitempty"`
 	ValueLabels    *bool                     `json:"valueLabels,omitempty"`
 	View           *GeoView                  `json:"view,omitempty"`
 	WheelZoom      *bool                     `json:"wheelZoom,omitempty"`
@@ -2223,6 +2628,9 @@ type VisOptionsColourMode string
 
 // VisOptionsDedupe defines model for VisOptions.Dedupe.
 type VisOptionsDedupe string
+
+// VisOptionsFooterScope defines model for VisOptions.FooterScope.
+type VisOptionsFooterScope string
 
 // VisOptionsGraphMode defines model for VisOptions.GraphMode.
 type VisOptionsGraphMode string
@@ -2257,11 +2665,25 @@ type VisOptionsQueryType string
 // VisOptionsReducer defines model for VisOptions.Reducer.
 type VisOptionsReducer string
 
+// VisOptionsReducers defines model for VisOptions.Reducers.
+type VisOptionsReducers string
+
+// VisOptionsRows defines model for VisOptions.Rows.
+type VisOptionsRows string
+
 // VisOptionsShowValues defines model for VisOptions.ShowValues.
 type VisOptionsShowValues string
 
-// VisOptionsSort defines model for VisOptions.Sort.
-type VisOptionsSort string
+// VisOptionsSort0 defines model for VisOptions.Sort.0.
+type VisOptionsSort0 string
+
+// VisOptionsSort1 defines model for VisOptions.Sort.1.
+type VisOptionsSort1 = []TableSortKey
+
+// VisOptions_Sort defines model for VisOptions.Sort.
+type VisOptions_Sort struct {
+	union json.RawMessage
+}
 
 // VisOptionsSymbol defines model for VisOptions.Symbol.
 type VisOptionsSymbol string
@@ -2664,6 +3086,68 @@ func (t QueryVars_AdditionalProperties) MarshalJSON() ([]byte, error) {
 }
 
 func (t *QueryVars_AdditionalProperties) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsVisOptionsSort0 returns the union data inside the VisOptions_Sort as a VisOptionsSort0
+func (t VisOptions_Sort) AsVisOptionsSort0() (VisOptionsSort0, error) {
+	var body VisOptionsSort0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromVisOptionsSort0 overwrites any union data inside the VisOptions_Sort as the provided VisOptionsSort0
+func (t *VisOptions_Sort) FromVisOptionsSort0(v VisOptionsSort0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeVisOptionsSort0 performs a merge with any union data inside the VisOptions_Sort, using the provided VisOptionsSort0
+func (t *VisOptions_Sort) MergeVisOptionsSort0(v VisOptionsSort0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsVisOptionsSort1 returns the union data inside the VisOptions_Sort as a VisOptionsSort1
+func (t VisOptions_Sort) AsVisOptionsSort1() (VisOptionsSort1, error) {
+	var body VisOptionsSort1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromVisOptionsSort1 overwrites any union data inside the VisOptions_Sort as the provided VisOptionsSort1
+func (t *VisOptions_Sort) FromVisOptionsSort1(v VisOptionsSort1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeVisOptionsSort1 performs a merge with any union data inside the VisOptions_Sort, using the provided VisOptionsSort1
+func (t *VisOptions_Sort) MergeVisOptionsSort1(v VisOptionsSort1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t VisOptions_Sort) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *VisOptions_Sort) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }

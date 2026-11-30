@@ -13,7 +13,8 @@
  *
  * A bar chart (ADR-0028, ADR-0029) has no camera: its pointer events and its key target's keydown,
  * `focus` and `focusout` go to the `BarHooks`, and its wheel, gestures, double click and context
- * menu are ignored.
+ * menu are ignored. A bar gauge (ADR-0047) is the same, except that its wheel goes to the hooks,
+ * which scroll its rows.
  *
  * The range morph (`morph.ts`): `setTimeWindow(w, 'morph')` with no gesture tweens the drawn view
  * from the one on screen to `w`, and the auto value domain from the drawn one to the stage's
@@ -28,7 +29,8 @@
  * once the data is in (or `FOLLOW_HOLD_MS` passed) and the user is not interacting (a gesture, the
  * pointer on the plot, the keyboard crosshair), else at the interaction's end. Until the next other
  * window change, every data is a follow's: the auto value domain eases to it, nothing is revealed.
- * A gesture that moves time drops a pending follow.
+ * A gesture that moves time drops a pending follow. While the follow's tweens run, `followMoving` is
+ * true: the frame reports each frame in `drawn.glide` and holds its summary (ADR-0054).
  *
  * A stat follows too (its sparkline glides; its number counts, `canvas2d/statMotion.ts`): it has no
  * camera input, so only the pointer over its tile (`pointerenter` and `pointerleave` on the canvas's
@@ -114,6 +116,8 @@ export class FrameController {
   private following = false;
   /** That follow was to the window already set (a refresh of a fixed range). */
   private inPlace = false;
+  /** The running tweens are a follow's (its glide or its value ease, ADR-0054). */
+  private followMotion = false;
   /** A stat: the pointer is over its tile (the follow waits). */
   private overTile = false;
   /** Where a stat's tile hover is heard: the canvas's parent (the frame's host), else the canvas. */
@@ -183,6 +187,14 @@ export class FrameController {
   }
 
   /**
+   * A refresh follow's motion runs (its glide or its value ease): the frame reports each frame in
+   * `drawn.glide` and holds its summary until it ends (ADR-0054).
+   */
+  get followMoving(): boolean {
+    return this.followMotion && this.animating;
+  }
+
+  /**
    * Moves the tweens to `now`: the drawn view and value view follow them. True while one still
    * runs (the frame draws again next frame).
    */
@@ -206,6 +218,7 @@ export class FrameController {
         if (a.done) this.morphY = null;
       }
     }
+    if (!this.animating) this.followMotion = false;
     return this.animating;
   }
 
@@ -232,6 +245,7 @@ export class FrameController {
   followData(): boolean {
     if (this.disposed || !this.following) return false;
     this.startValueMorph(FOLLOW);
+    if (this.morphY !== null) this.followMotion = true;
     const f = this.follow;
     if (f !== null) {
       f.ready = true;
@@ -281,6 +295,7 @@ export class FrameController {
     const to = spanOf(w);
     this.morphX = SpanTween.of(from, to, FOLLOW);
     if (this.morphX === null) this.viewSpan = to;
+    else this.followMotion = true;
     this.host.followed?.();
     this.host.redraw();
   }
@@ -301,6 +316,7 @@ export class FrameController {
 
   /** A gesture takes the camera: the tweens stop where they are (the value back to auto). */
   private stopMorph(): void {
+    this.followMotion = false;
     this.morphX = null;
     if (this.morphY !== null) {
       this.morphY = null;
@@ -357,7 +373,10 @@ export class FrameController {
     const base = this.window;
     this.following = follow;
     this.inPlace = follow && base !== null && base.fromMs === win.fromMs && base.toMs === win.toMs;
-    if (!follow) this.dropFollow();
+    if (!follow) {
+      this.dropFollow();
+      this.followMotion = false;
+    }
     if (g?.changed.x === true) {
       // The user's move wins at the commit, which compares the preview with this new base.
       this.window = win;
@@ -646,12 +665,17 @@ export class FrameController {
     }
   }
 
+  /** A bar chart or a bar gauge (ADR-0028, ADR-0047): no camera, the bar hooks instead. */
   private isBar(): boolean {
-    return this.spec?.kind === 'barchart';
+    return this.spec?.kind === 'barchart' || this.spec?.kind === 'bargauge';
   }
 
   private onWheel(e: WheelEvent): void {
-    if (this.isBar()) return;
+    if (this.isBar()) {
+      // A bar gauge scrolls its rows; a bar chart leaves the wheel to the page.
+      if (this.bar?.wheel?.(e) === true) e.preventDefault();
+      return;
+    }
     const g = this.gesture;
     if (g?.kind === 'press') {
       // A wheel during a press is consumed and ignored.

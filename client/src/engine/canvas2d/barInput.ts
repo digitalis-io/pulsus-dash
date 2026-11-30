@@ -11,7 +11,7 @@
  * click and context menu.
  */
 import type { FrameEvents } from '../api';
-import { barAt, barByIndex, bandIndexAt, type BarPick } from './barchart';
+import { barAt, barByIndex, bandIndexAt, viewPoint, type BarPick } from './barchart';
 import { DRAG_MIN_PX } from './input';
 
 interface Press {
@@ -87,7 +87,7 @@ export class BarInput {
       }
     }
     const hit = pick === null ? null : barAt(pick, p);
-    if (hit === null) {
+    if (hit === null || pick === null) {
       this.hoverEnd(pick);
       return;
     }
@@ -98,8 +98,7 @@ export class BarInput {
       source: 'pointer',
       key: hit.key,
       index: hit.index,
-      xCss: hit.xCss,
-      yCss: hit.yCss,
+      ...viewPoint(pick, hit),
       rows: [hit.row],
     });
   }
@@ -255,17 +254,36 @@ export class BarInput {
     this.focused = false;
   }
 
+  /**
+   * A bar gauge's `setFocusMark` (ADR-0047): f becomes the band of `key` (none: unchanged), scrolled
+   * into view, with its keyboard `mark` while the key target is focused (its focus marks it later).
+   */
+  focusKey(pick: BarPick | null, key: string): void {
+    const i = pick?.bands.findIndex((b) => b.key === key) ?? -1;
+    if (pick === null || i < 0) return;
+    this.focus = i;
+    this.anchor = null;
+    if (this.focused) this.markFocus(pick);
+    else pick.scroll?.reveal(i);
+  }
+
+  /** The keyboard focus index f; null while the key target is not focused. */
+  focusIndex(): number | null {
+    return this.focus;
+  }
+
   private markFocus(pick: BarPick): void {
     const band = this.focus === null ? null : barByIndex(pick, this.focus);
     if (band === null) return;
+    // A bar gauge scrolls the band into view before its tooltip is placed (ADR-0047).
+    pick.scroll?.reveal(band.index);
     this.markKey = band.key;
     this.markSource = 'keyboard';
     this.emit('mark', {
       source: 'keyboard',
       key: band.key,
       index: band.index,
-      xCss: band.xCss,
-      yCss: band.yCss,
+      ...viewPoint(pick, band),
       rows: [band.row],
     });
     this.redraw();

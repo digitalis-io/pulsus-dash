@@ -40,6 +40,10 @@
  * follow to the same window (a fixed range's refresh) sends changed data as a crossfade
  * (`transition: 'crossfade'`, ADR-0039: the worker fades the previous chunk by a uniform) while the
  * value range eases through Camera records; the same answer again goes as a cut.
+ *
+ * While the follow's motion runs (`followMoving`, ADR-0054) the worker's summaries are held, not
+ * emitted: each `drawn` carries the window and value axis of the last summary in `glide`. When the
+ * motion ends the last summary held goes out; the worker's later ones go out as before.
  */
 import type {
   ChartFrame,
@@ -48,6 +52,8 @@ import type {
   FrameEvents,
   FrameInit,
   FrameSelection,
+  FrameSummary,
+  GlideView,
   HoverEvent,
   ThemeName,
   TimeMotion,
@@ -55,6 +61,7 @@ import type {
   VisSpec,
 } from './api';
 import { defaultLatch } from './canvas2d/Canvas2DEngine';
+import { pageViewport, type ViewportWatch } from './canvas2d/viewport';
 import { lineAutoDomain } from './canvas2d/draw';
 import { REVEAL_ARM_MS, sameSeries } from './controller/morph';
 import { FrameController } from './controller/controller';
@@ -98,6 +105,15 @@ export class ControlledFrame implements ChartFrame {
   private morphSentAt = -Infinity;
   /** The animation frame of the running morph; null: none. */
   private animation: number | null = null;
+  /** The landed summary's timer (ADR-0054); null: none pending. */
+  private landing: number | null = null;
+  private readonly setTimer: (cb: () => void, ms: number) => number;
+  private readonly clearTimer: (id: number) => void;
+  /** The canvas is out of the viewport: a follow's glide writes no camera until it lands. */
+  private away = false;
+  /** A follow's motion: the last summary held (ADR-0054), and what it shows; null: none. */
+  private heldA11y: FrameSummary | null = null;
+  private glide: GlideView | null = null;
   private readonly now: () => number;
   private readonly requestFrame: (cb: () => void) => number;
   private readonly cancelFrame: (id: number) => void;
@@ -123,12 +139,20 @@ export class ControlledFrame implements ChartFrame {
       /** #69 Part 1: the view controller's clock and the reduced-motion query (tests). */
       viewClock?: ViewClock;
       reducedMotion?: () => boolean;
+      /** Whether the canvas is in the viewport; default `pageViewport()`. */
+      viewport?: ViewportWatch;
     } = {},
   ) {
     this.canvas = canvas;
     this.timeZone = init.timeZone;
     this.reduced = deps.reducedMotion ?? reducedMotion;
     this.now = deps.now ?? (() => performance.now());
+    this.setTimer = deps.setTimer ?? ((cb, ms) => Number(setTimeout(cb, ms)));
+    this.clearTimer =
+      deps.clearTimer ??
+      ((id) => {
+        clearTimeout(id);
+      });
     this.requestFrame = deps.requestFrame ?? ((cb) => requestAnimationFrame(cb));
     this.cancelFrame =
       deps.cancelFrame ??
@@ -185,12 +209,8 @@ export class ControlledFrame implements ChartFrame {
       stage,
       {
         now: this.now,
-        setTimer: deps.setTimer ?? ((cb, ms) => Number(setTimeout(cb, ms))),
-        clearTimer:
-          deps.clearTimer ??
-          ((id) => {
-            clearTimeout(id);
-          }),
+        setTimer: this.setTimer,
+        clearTimer: this.clearTimer,
         wheelLatch: deps.wheelLatch ?? defaultLatch(),
         emit: (e, ev) => {
           this.emit(e, ev);
@@ -235,6 +255,11 @@ export class ControlledFrame implements ChartFrame {
       },
     );
     this.offs.push(
+      (deps.viewport ?? pageViewport())(canvas, (inView) => {
+        this.away = !inView;
+        // Back in view mid-glide: the next animation frame writes the camera on screen.
+        if (inView) this.animate();
+      }),
       inner.onStage((s) => {
         if (s === null) this.controller.abortGesture();
       }),
@@ -245,10 +270,21 @@ export class ControlledFrame implements ChartFrame {
           va !== null &&
           va.manual &&
           (this.controller.valueMorphing || this.now() - this.morphSentAt < 500);
-        this.emit('a11y', morphed ? { ...ev, valueAxis: { ...va, manual: false } } : ev);
+        const s = morphed ? { ...ev, valueAxis: { ...va, manual: false } } : ev;
+        if (this.controller.followMoving) {
+          // A glide frame: held, so no frame of the motion renders the page (ADR-0054).
+          this.heldA11y = s;
+          this.glide = { fromMs: s.fromMs, toMs: s.toMs, valueAxis: s.valueAxis };
+          return;
+        }
+        this.heldA11y = null;
+        this.glide = null;
+        this.clearLanding();
+        this.emit('a11y', s);
       }),
       inner.on('drawn', (ev) => {
-        this.emit('drawn', ev);
+        const g = this.glide;
+        this.emit('drawn', g === null ? ev : { ...ev, glide: g });
       }),
       inner.on('hover', (ev) => {
         if (ev === null && this.lastHover === null) return;
@@ -325,10 +361,17 @@ export class ControlledFrame implements ChartFrame {
       this.animation = null;
       if (this.disposed) return;
       this.controller.tick(this.now());
+      // Off screen, a follow's glide frames are not drawn: the worker draws the landed camera only
+      // (ADR-0054), so it spends its frames on the charts in view.
+      if (this.away && this.controller.followMoving) {
+        this.animate();
+        return;
+      }
       this.cameraDirty = true;
       // A pointer on a moving plot: the engine reads the hover at it again.
       if (this.controller.pointer !== null) this.overlayDirty = true;
       this.flush();
+      if (!this.controller.followMoving) this.releaseA11y();
       this.animate();
     });
   }
@@ -527,6 +570,7 @@ export class ControlledFrame implements ChartFrame {
 
   dispose(): void {
     if (this.disposed) return;
+    this.clearLanding();
     this.disposed = true;
     this.view.dispose();
     this.view3dInput?.();
@@ -537,6 +581,26 @@ export class ControlledFrame implements ChartFrame {
     for (const off of this.offs.splice(0)) off();
     this.listeners.clear();
     this.inner.dispose();
+  }
+
+  /** The motion ended: the last summary held goes out (the worker's next ones follow it). */
+  private releaseA11y(): void {
+    const s = this.heldA11y;
+    this.heldA11y = null;
+    this.glide = null;
+    if (s === null || this.disposed) return;
+    // In a task of its own: the page's render does not hold this animation frame.
+    this.clearLanding();
+    this.landing = this.setTimer(() => {
+      this.landing = null;
+      if (!this.disposed) this.emit('a11y', s);
+    }, 0);
+  }
+
+  /** A newer summary replaces the landed one still pending. */
+  private clearLanding(): void {
+    if (this.landing !== null) this.clearTimer(this.landing);
+    this.landing = null;
   }
 
   private emit<E extends keyof FrameEvents>(e: E, ev: FrameEvents[E]): void {

@@ -67,6 +67,15 @@ export const OPTION_ORDER: readonly OptionKey[] = Object.freeze([
   'showValues',
   'rowHeight',
   'perPage',
+  // The table version (#414, T22 §4.7.8).
+  'rows',
+  'reducers',
+  'joinBy',
+  'columns',
+  'filters',
+  'footerScope',
+  'frozen',
+  'track',
 ] as const);
 
 /** The JSON type of each key (the shape pass). */
@@ -119,6 +128,14 @@ export const OPTION_TYPES: Readonly<
   showValues: 'string',
   rowHeight: 'number',
   perPage: 'number',
+  rows: 'string',
+  reducers: 'array',
+  joinBy: 'array',
+  columns: 'array',
+  filters: 'array',
+  footerScope: 'string',
+  frozen: 'number',
+  track: 'bool',
 });
 
 /**
@@ -148,8 +165,50 @@ export const OPTION_OBJECT_MEMBERS = Object.freeze({
   },
   size: { by: ['string', 'optional'], min: ['number', 'optional'], max: ['number', 'optional'] },
   view: { lat: ['number', 'required'], lon: ['number', 'required'], zoom: ['number', 'required'] },
+  // The table version (#414): a column entry and a filter, the items of `columns` and `filters`.
+  columns: {
+    field: ['string', 'required'],
+    width: ['number', 'optional'],
+    hidden: ['bool', 'optional'],
+    cell: ['object', 'optional'],
+    align: ['string', 'optional'],
+    wrap: ['bool', 'optional'],
+    footer: ['string', 'optional'],
+  },
+  filters: {
+    field: ['string', 'required'],
+    op: ['string', 'required'],
+    text: ['string', 'optional'],
+    pattern: ['string', 'optional'],
+    cmp: ['string', 'optional'],
+    value: ['number', 'optional'],
+    from: ['number', 'optional'],
+    to: ['number', 'optional'],
+    expr: ['string', 'optional'],
+  },
+} as const satisfies Partial<Record<OptionKey, Record<string, readonly [MemberType, Presence]>>>);
+
+type MemberType = 'string' | 'number' | 'bool' | 'object';
+type Presence = 'required' | 'optional';
+
+/** A column's `cell` (the table version, #414; the Go `cellShape`). */
+export const OPTION_CELL_MEMBERS = Object.freeze({
+  type: ['string', 'required'],
+  mode: ['string', 'optional'],
+  row: ['bool', 'optional'],
+  url: ['string', 'optional'],
+  label: ['string', 'optional'],
+  pivot: ['string', 'optional'],
+} as const satisfies Record<string, readonly [MemberType, Presence]>);
+
+/**
+ * A key whose JSON type is a kind's own (the Go `optionShape`): a table's `sort` is an array of
+ * `{field, dir}` (the table version, #414); every other kind's is a string.
+ */
+export const OPTION_KIND_TYPES = Object.freeze({
+  table: { sort: { field: ['string', 'required'], dir: ['string', 'required'] } },
 } as const satisfies Partial<
-  Record<OptionKey, Record<string, readonly ['string' | 'number', 'required' | 'optional']>>
+  Record<PanelVisKind, Partial<Record<OptionKey, Record<string, readonly [MemberType, Presence]>>>>
 >);
 
 /** The keys each kind allows, in `OPTION_ORDER`; any other key is `board.json.unknownKey`. */
@@ -199,6 +258,19 @@ export const OPTION_KEYS: Readonly<Record<PanelVisKind, readonly OptionKey[]>> =
     'view',
   ],
   stateTimeline: ['mappings', 'showValues', 'rowHeight', 'perPage'],
+  table: [
+    'sort',
+    'labels',
+    'groupBy',
+    'rows',
+    'reducers',
+    'joinBy',
+    'columns',
+    'filters',
+    'footerScope',
+    'frozen',
+  ],
+  bargauge: ['reducer', 'categoryBy', 'sort', 'orientation', 'min', 'max', 'mode', 'track'],
 });
 
 /**
@@ -233,7 +305,55 @@ export const OPTION_VALUES = Object.freeze({
   queryType: ['range', 'instant'],
   dedupe: ['off', 'exact', 'numbers', 'signature'],
   showValues: ['auto', 'always', 'never'],
+  // The table version (#414, T22 §4.7.8): the table's and the bar gauge's own values.
+  rows: ['series', 'time'],
+  tableLabels: ['columns', 'name'],
+  footerScope: ['filtered', 'all'],
+  sortDir: ['asc', 'desc'],
+  align: ['auto', 'left', 'right', 'center'],
+  footer: ['sum', 'mean', 'min', 'max', 'count', 'p95', 'last'],
+  filterOp: ['contains', 'regex', 'cmp', 'between', 'expr'],
+  cmp: ['>', '>=', '<', '<=', '=', '!='],
+  bargaugeSort: ['valueDesc', 'valueAsc', 'label', 'none', 'worst'],
+  bargaugeMode: ['basic', 'gradient', 'lcd'],
+  backgroundMode: ['basic', 'gradient'],
+  pivot: ['explore', 'logs', 'traces', 'profiles', 'entity', 'labelFilter'],
+  cellType: [
+    'auto',
+    'colorText',
+    'colorBackground',
+    'gauge',
+    'sparkline',
+    'json',
+    'tags',
+    'markdown',
+    'image',
+    'link',
+    'action',
+    'entity',
+    'state',
+    'heatmap',
+    'delta',
+    'pivots',
+  ],
 } as const satisfies Record<string, readonly string[]>);
+
+/** The table's limits (the table version, #414; the Go `maxTable…` constants). */
+export const TABLE_LIMITS = Object.freeze({
+  reducers: 7,
+  joinBy: 8,
+  columns: 256,
+  fieldRunes: 256,
+  minWidth: 48,
+  maxWidth: 800,
+  sorts: 3,
+  filters: 32,
+  frozen: 3,
+  filterRunes: 1024,
+  patternRunes: 256,
+  urlRunes: 2048,
+  cellLabel: 256,
+} as const);
 
 /** `|min|` and `|max|` are at most this. */
 export const MAX_OPTION_ABS = 1e15;
@@ -259,7 +379,7 @@ export const BOARD_LIMIT = Object.freeze({ min: 1, max: 50 } as const);
 /**
  * The kinds a stored spec may name that this version does not draw yet: such a panel sends no
  * query and shows `panel.kindUnavailable`. The bar chart left it in #173 Part 3b; pie leaves in I3,
- * the geomap in #234 Part 3.
+ * the geomap in #234 Part 3, the bar gauge (stored from the table version, #414) in #415.
  */
 export const PENDING_KINDS: ReadonlySet<PanelVisKind> = new Set<PanelVisKind>(['pie']);
 
@@ -272,6 +392,18 @@ export interface BarchartOptions {
   readonly valueLabels: boolean;
   readonly min: number | undefined;
   readonly max: number | undefined;
+}
+
+/** A bar gauge's options (T22 §4.7.8) with their defaults (`bargaugeOptions`). */
+export interface BargaugeOptions {
+  readonly reducer: Reducer;
+  readonly categoryBy: string;
+  readonly sort: Sort | 'worst';
+  readonly orientation: 'horizontal' | 'vertical';
+  readonly min: number | undefined;
+  readonly max: number | undefined;
+  readonly mode: 'basic' | 'gradient' | 'lcd';
+  readonly track: boolean;
 }
 
 export { optionValueValid };
@@ -375,5 +507,23 @@ export function barchartOptions(o: VisOptions | undefined): BarchartOptions {
     valueLabels: o?.valueLabels ?? true,
     min: o?.min,
     max: o?.max,
+  };
+}
+
+/**
+ * A bar gauge's options with the T22 §4.7.8 defaults: `last`, `''` (the effective label),
+ * `valueDesc`, `horizontal`, min and max absent (auto), `gradient` and the track on.
+ */
+export function bargaugeOptions(o: VisOptions | undefined): BargaugeOptions {
+  const sort = o?.sort;
+  return {
+    reducer: o?.reducer ?? 'last',
+    categoryBy: o?.categoryBy ?? '',
+    sort: sort === 'worst' || isChartSort(sort) ? sort : 'valueDesc',
+    orientation: o?.orientation === 'vertical' ? 'vertical' : 'horizontal',
+    min: o?.min,
+    max: o?.max,
+    mode: o?.mode === 'basic' || o?.mode === 'lcd' ? o.mode : 'gradient',
+    track: o?.track ?? true,
   };
 }

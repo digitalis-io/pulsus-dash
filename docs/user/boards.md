@@ -456,6 +456,92 @@ for what is drawn (with "(reduced: n parts)" on a merged mark, and its members),
 time range selected on every chart of the board. **Shift+T** shows every part as a table, with
 **Export CSV**. At most 500 series are drawn ("Showing 500 of N series").
 
+### Table panels
+
+A **Table** panel shows a query's result as rows and columns.
+
+- **Rows.** By default there is one row per series. Each label is a column, followed by the last
+  value; Reducers in the panel editor add Mean, Max and the others. **Rows: Time** gives one row
+  per timestamp instead, with a column per series.
+- **Several queries.** With two to four queries, each query's rows follow one another after a
+  **Query** column. **Join by** a label (for example `instance`) puts every query's value for that
+  label on one row, as `Last #A`, `Last #B` and so on. A query without a value for a row leaves its
+  cell empty.
+
+The caption above the grid reads `<shown> of <n> rows`.
+
+- **Sort.** Choose a column's name to sort by it: ascending, then descending, then not sorted.
+  Shift+click adds a second or third sort column.
+- **Column menu.** Open it with the menu button next to the name, or press Enter on a focused
+  header. It sorts, filters (`Filter…`: contains, regex, comparison, between or an expression such
+  as `Value > 5 and not job = "api"`), hides, freezes the columns up to that one, and moves the
+  column left or right. A filtered column shows a funnel.
+- **Resize.** Drag a column's right edge, or focus it and use the arrow keys (8 px, or 32 px with
+  Shift). Double-click the edge to fit the column to its contents.
+- **Reorder.** Drag a header onto another, or press Alt+Shift+← or → on a focused header.
+- **Columns.** The Columns button lists every column with a checkbox to show or hide it, and
+  Alt+↑ and Alt+↓ move the focused one.
+- **Copy and export.** The table actions menu (⋯) has **Copy as TSV** and **Export CSV**. Both
+  hold the filtered rows and the visible columns, in their shown order.
+- **Keys.** Move between cells with the arrow keys, Home and End, Ctrl+Home and Ctrl+End, and
+  PageUp and PageDown. Ctrl+C (Cmd+C on a Mac) copies the selected rows.
+
+**Saving your changes.** In Edit mode, the sort, filters, widths, order, hidden columns and frozen
+columns are saved with the board. In View mode they last until you leave the board.
+
+**Rows select across the board.** Choose a row, or press Enter on it, to select its series on
+every panel and open the Inspector with the row's values and labels. A joined row selects every
+query's series for it, and a time row selects its time. Shift+click or Shift+↑/↓ selects a range
+of rows, and Ctrl+click (Cmd+click) adds or removes one row. Esc clears the selection.
+
+**Problems stand out.** With thresholds, a chip above the grid counts the rows by their worst
+state, for example `■ 3 failing · ◐ 2 watch`. Choose it to go to the first of the worst rows.
+**Show issues only** hides the rows that are OK.
+
+In the panel editor, the Table card has **Rows**, **Labels** (a column per label, or one Series
+name), **Reducers**, **Join by** (with two or more queries), **Frozen columns** and **Columns**.
+Columns sets each column's visibility, order (Alt+↑/↓ on its handle), **Cell** (Auto, Coloured
+text, State, or Link with a URL template such as `/explore?q=${instance}`) and **Width**. Coloured
+text and State need thresholds, and say so otherwise.
+
+A server that does not know tables yet refuses the save with "This server does not support table
+panels yet". It refuses a bar gauge the same way.
+
+### Bar gauge panels
+
+A **Bar gauge** panel draws one bar per series, all on one scale, with the unfilled part of each
+track showing the headroom to the maximum. It suits many values against one limit: disk usage per
+host, quota per tenant.
+
+- **Scale.** Every row shares one scale. It starts at 0 (or at the lowest value, when a value is
+  negative) and ends at 100 % for percent, 1 for a 0–1 ratio, or otherwise a round number just
+  above the largest value or threshold. Min and Max in the panel editor fix either end.
+- **Modes.** **Basic** fills each bar in its threshold state's colour (or its series colour without
+  thresholds). **Gradient** shades each bar through the thresholds' colours along the scale, so a
+  colour always means the same value. **LCD** draws segments; each lit segment takes the colour of
+  its own place on the scale, so a 95 % bar with a failing threshold at 90 turns failing past 90.
+- **Thresholds.** Each threshold is a thin tick across every track. A row that is not OK shows its
+  state's glyph (■ failing, ◉ degraded, ◐ watch) before its value.
+- **Many rows.** Up to 2 000 rows scroll inside the panel with the mouse wheel. Past 2 000, the
+  panel keeps the highest, the lowest and the worst rows, and the meter under the panel says how
+  many it shows. A vertical gauge shows as many columns as fit.
+- **Problems stand out.** With thresholds, a chip above the bars counts the rows by state, for
+  example `■ 3 failing · ◉ 1 degraded`. Choose it to go to the first of the worst rows: it scrolls
+  into view and takes the keyboard focus. **Show issues only** hides the rows that are OK until you
+  leave the board.
+- **Rows act like bars.** Hover a row for its value and the window it was reduced over. Choose a
+  row to select its series on every panel, open the Inspector and set the board filter of its label
+  (choose it again to remove the filter). Drag across rows, or use Shift with the arrow keys, to
+  select several.
+- **Keys.** Tab to the gauge, then use ↑ and ↓, Home and End to move between rows (the gauge
+  scrolls with you), Enter to choose one and Shift+T for the table view.
+- **Table view.** Shift+T or the panel menu's **Show as table** lists every row with its name,
+  value, the scale's min and max, its state and whether it is drawn; **Export CSV** saves them.
+
+In the panel editor, the Bar gauge card has **Mode**, **Orientation**, **Sort** (including **Worst
+first**: failing rows, then degraded, then watch, each by value), **Min**, **Max** and **Track**
+(show the headroom).
+
 ### Event markers
 
 Deploys, configuration changes, feature flag changes and notes show on a board's time charts as
