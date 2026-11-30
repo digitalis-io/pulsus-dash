@@ -593,6 +593,73 @@ describe('unit:route-boot-race (#69 Part 1 §3.5)', () => {
     expect(drawn).toEqual([320]);
   });
 
+  it('(i) a boot slower than the wait: Canvas 2D meanwhile, then the engine at boot, replayed', async () => {
+    vi.useFakeTimers();
+    try {
+      const p = pending();
+      const b = backend();
+      const c2d = fakeEngine();
+      const e = new RoutingEngine(p.load, c2d, { bootWaitMs: 1_000 });
+      const { canvas } = host();
+      const f = e.createFrame(canvas, INIT);
+      f.setSpec(LINE_A);
+      f.setData(D);
+      f.setTimeWindow(W);
+      f.resize(320, 160, 2);
+      await vi.advanceTimersByTimeAsync(999);
+      // Still Loading: nothing bound before the wait ends.
+      expect(c2d.frames).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(1);
+      // Past the wait: drawn on Canvas 2D on the same canvas, with the state so far.
+      expect(c2d.frames).toHaveLength(1);
+      expect(canvas.dataset['engine']).toBe('canvas2d');
+      expect(c2d.frames[0]?.last('setSpec')).toEqual([LINE_A]);
+      expect(b.inner.frames).toHaveLength(0);
+      p.resolve(b);
+      await vi.advanceTimersByTimeAsync(0);
+      await flush();
+      // The boot completes: the engine on a fresh canvas, the state replayed; Canvas 2D disposed.
+      expect(transfers).toBe(1);
+      expect(c2d.frames[0]?.disposed).toBe(1);
+      const inner = b.inner.frames[0];
+      if (inner === undefined) throw new Error('not rebound at boot');
+      expect(replayOrder(inner)).toEqual([
+        'setSpec',
+        'setData',
+        'setEvents',
+        'setSelection',
+        'resize',
+      ]);
+      expect(inner.last('setSpec')).toEqual([LINE_A]);
+      f.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('(j) a boot within the wait binds the engine directly, Canvas 2D never made', async () => {
+    vi.useFakeTimers();
+    try {
+      const p = pending();
+      const b = backend();
+      const c2d = fakeEngine();
+      const e = new RoutingEngine(p.load, c2d, { bootWaitMs: 1_000 });
+      const { canvas } = host();
+      const f = e.createFrame(canvas, INIT);
+      f.setSpec(LINE_A);
+      await vi.advanceTimersByTimeAsync(500);
+      p.resolve(b);
+      await vi.advanceTimersByTimeAsync(0);
+      await flush();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(c2d.frames).toHaveLength(0);
+      expect(b.inner.frames).toHaveLength(1);
+      f.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('(f) line → heatmap → line → heatmap while booting stays on Canvas 2D', async () => {
     const p = pending();
     const b = backend();

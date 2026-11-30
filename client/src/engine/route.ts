@@ -115,7 +115,17 @@ interface State {
 export interface RoutingOptions {
   /** The engine's kinds (tests); default `ENGINE_KINDS`. */
   readonly kinds?: ReadonlySet<VisKind>;
+  /** How long an engine-kind frame waits for the boot before drawing on Canvas 2D meanwhile. */
+  readonly bootWaitMs?: number;
 }
+
+/**
+ * How long a frame of an engine kind shows Loading while the engine boots (#69 Part 1): past it,
+ * it draws on Canvas 2D and rebinds to the engine when the boot completes (the boot race's
+ * rebind, plan §3.5). `BOOT_TIMEOUT_MS` covers only the worker's first status reply, so a slow
+ * boot on a loaded host would otherwise keep the frame on Loading throughout.
+ */
+export const BOOT_WAIT_MS = 1_000;
 
 export class RoutingEngine implements ChartEngine {
   private backend: Promise<WasmBackend | null> | null = null;
@@ -123,6 +133,7 @@ export class RoutingEngine implements ChartEngine {
   /** The booted backend, once its boot resolved; null before and after a failed boot. */
   private booted: WasmBackend | null = null;
   readonly kinds: ReadonlySet<VisKind>;
+  readonly bootWaitMs: number;
 
   constructor(
     private readonly load: () => Promise<WasmBackend>,
@@ -130,6 +141,7 @@ export class RoutingEngine implements ChartEngine {
     o: RoutingOptions = {},
   ) {
     this.kinds = o.kinds ?? ENGINE_KINDS;
+    this.bootWaitMs = o.bootWaitMs ?? BOOT_WAIT_MS;
   }
 
   createFrame(canvas: HTMLCanvasElement, init: FrameInit): ChartFrame {
@@ -196,6 +208,8 @@ class RoutingFrame implements ChartFrame {
   private observer: MutationObserver | null = null;
   /** The engine failed this frame (`failed`): it never goes back to the engine (plan §3.5). */
   private frameFailed = false;
+  /** While binding: the wait after which the frame draws on Canvas 2D until the boot completes. */
+  private bootWait: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private readonly engine: RoutingEngine,
@@ -254,10 +268,21 @@ class RoutingFrame implements ChartFrame {
       return;
     }
     this.mode = 'binding';
+    this.bootWait = setTimeout(() => {
+      this.bootWait = null;
+      if (this.mode === 'binding') this.bindCanvas2d(this.live);
+    }, this.engine.bootWaitMs);
+  }
+
+  private stopBootWait(): void {
+    if (this.bootWait === null) return;
+    clearTimeout(this.bootWait);
+    this.bootWait = null;
   }
 
   /** The boot settled (plan §3.5): bind a waiting frame, or rebind a Canvas 2D one. */
   private onBoot(b: WasmBackend | null): void {
+    this.stopBootWait();
     if (this.mode === 'disposed') return;
     if (b === null || this.engine.isDead()) {
       if (this.mode === 'binding') this.bindCanvas2d(this.live);
@@ -349,6 +374,7 @@ class RoutingFrame implements ChartFrame {
   }
 
   dispose(): void {
+    this.stopBootWait();
     this.mode = 'disposed';
     this.unbind();
     this.observer?.disconnect();
@@ -399,6 +425,7 @@ class RoutingFrame implements ChartFrame {
   }
 
   private bindCanvas2d(canvas: HTMLCanvasElement): void {
+    this.stopBootWait();
     this.gen += 1;
     this.on2d = true;
     canvas.dataset['engine'] = 'canvas2d';

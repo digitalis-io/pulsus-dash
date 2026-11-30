@@ -780,6 +780,9 @@ One routing frame per `ChartFrame`, bound on its first spec:
   once, no notice is shown and at most one canvas stays retired (the routing frame removes the one
   it created before). A frame that binds while the engine boots reads its latest spec when the
   boot settles; a frame disposed meanwhile creates nothing.
+  A boot slower than `BOOT_WAIT_MS` (1 s; `BOOT_TIMEOUT_MS` covers only the worker's first status
+  reply) does not keep the frame on Loading: it draws on Canvas 2D meanwhile and rebinds to the
+  engine when the boot completes.
 - **3D.** Each bind reports `view3d` (`available: true` on the engine, `false` on Canvas 2D) and
   replays the frame's view as a cut; see [the 3D view](engine-3d.md).
 - **Fallback.** A frame the engine cannot draw (`failed`: its surface, or three failed read-backs in

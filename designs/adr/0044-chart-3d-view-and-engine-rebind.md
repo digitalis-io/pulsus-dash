@@ -35,7 +35,8 @@ the engine's, so a panel that came back to a line stayed on the interim renderer
    spec becomes a kind of `ENGINE_KINDS` goes to the engine when the GPU is usable (no `canvas2d`
    flag, the session not failed, the engine booted, the frame never failed) on a fresh canvas, its
    state replayed, with no notice; at most one canvas is retired. A frame binding while the engine
-   boots reads the latest spec when the boot settles.
+   boots reads the latest spec when the boot settles; if the boot takes longer than 1 s it draws on
+   Canvas 2D meanwhile and rebinds to the engine when the boot completes, by the same path.
 6. **The table on the engine with a DOM mirror.** When the table panel moves to the engine (#69
    Part 6), the engine draws it and a DOM table mirrors it for assistive technology (T08-016), as the
    bar chart's list mirrors its bars.
