@@ -26,7 +26,7 @@ not morph. The chart *follows*:
 
 | Step | What happens | Length and curve |
 |---|---|---|
-| Hold | The chart stays as it is. The old data stays drawn and the axes do not move. There is no shimmer, no Loading text, no stale hatch and no blank frame. On a board, a chart whose answer is in also waits for the board's other answers ([below](#a-board-glides-together)). | Until the answer is in, at most `FOLLOW_HOLD_MS` (3 s) |
+| Hold | The chart stays as it is. The old data stays drawn and the axes do not move. There is no shimmer, no Loading text, no stale hatch and no blank frame. On a board, a chart whose answer is in also waits for the board's other answers ([below](#a-board-glides-together)). | Until the answer is in: while it loads at most `REFRESH_LOAD_HOLD_MS` (15 s), with nothing loading `FOLLOW_HOLD_MS` (3 s) ([below](#a-late-answer)) |
 | Glide | When the answer is in, the new data is drawn whole and the camera moves from the window on screen to the new one. The plot, the gridlines, the x ticks, thresholds and event markers slide together. The newest points enter from the right. There is no reveal sweep, no glowing head and no fade. The auto y-range eases to the new extent on the same curve. | `motion.range-follow` (350 ms), `motion.easing-out` |
 
 The rule (`state/followWindow.ts` `windowMotion`): the `from` and `to` expressions are unchanged,
@@ -40,7 +40,38 @@ rows are read again from the new data. The glide starts when the pointer leaves 
 keyboard crosshair is dismissed or the gesture ends, from the view on screen to the latest window.
 A gesture that moves time (a pan or zoom) drops the follow: its commit sets the window.
 
-**Reduced motion.** `ChartFrame` passes `cut`: the window and the data change in one frame.
+**Reduced motion.** The refresh holds as above, then `ChartFrame` sends the window as `cut` with its
+answer: the window and the data change in one frame, with no stale hatch while it waits
+([ADR-0055](../../designs/adr/0055-refresh-window-goes-with-its-answer.md)).
+
+### A late answer
+
+`ChartFrame` does not send a refresh's window when the window changes. It keeps it as a pending
+refresh (`charts/refreshFollow.ts`) and sends it right before the answer, so the frame gets the new
+window and its data in one task and glides at once with the data, however late the answer is
+([ADR-0055](../../designs/adr/0055-refresh-window-goes-with-its-answer.md)):
+
+- While the answer loads (`fetching`), the refresh waits, up to `REFRESH_LOAD_HOLD_MS` (15 s) from
+  the first refresh of the wait. A later tick in that time replaces the pending window; the wait
+  keeps its start.
+- With nothing loading, it waits `FOLLOW_HOLD_MS` (3 s).
+- When the wait expires, the window goes alone: the chart glides over the data on screen, the
+  store's stale spans show, and the answer cuts in when it comes.
+- A load that ends without a new answer (a failure) sends the window with the data shown.
+
+**Why a refresh cut (development builds).** When a refresh does not glide with its answer, the
+chart's host (`[data-chart-frame]`) carries `data-follow-cut` with the reason, and the console logs
+`pulsus follow: <frame> refresh cut (<reason>, <engine>)`:
+
+| `data-follow-cut` | Cause |
+|---|---|
+| `reduced-motion` | The browser reports `prefers-reduced-motion: reduce` (on Linux desktops, GNOME's "Animations" off; on Windows, "Animation effects" off; often off in remote sessions). The refresh cuts with its answer, by design |
+| `hold-expired` | The wait above expired before the answer came |
+| `no-answer` | The load ended without a new answer (a failed refresh) |
+
+The attribute is removed when a refresh glides with its answer. The host also carries
+`data-glide-frames`: how many motion frames the glide on screen has drawn, counted from its first
+(a glide at 60 Hz draws about 20). Release builds have neither attribute and log nothing.
 
 ### A board glides together
 
@@ -67,8 +98,9 @@ and on a short window its head bucket spans the whole plot. While a follow holds
 `ChartFrame` draws the stale spans of the data on screen, not the ones of the loading window
 (`followPending`: a follow whose window or refresh epoch the frame's data has not reached yet). When
 the answer is given to the frame, the hatch is the store's again: none after a fresh answer, the
-stale spans after a failed refresh. Outside a follow (a new range, a zoom, a refresh under reduced
-motion) stale data is hatched at once, as #304 describes.
+stale spans after a failed refresh or a wait that expired. A refresh under reduced motion holds the
+same way (ADR-0055). Outside a refresh (a new range, a zoom) stale data is hatched at once, as #304
+describes.
 
 A board panel's run makes a new spec object on every load. `ChartFrame` sends the spec to the frame
 only when it changed by value: a new spec is a layout input, which redraws the layer and drops the
@@ -147,7 +179,7 @@ frame as before.
 
 | Part | Where | Role |
 |---|---|---|
-| The choice | `ChartFrame` (`sendWindow`) | Sends a window only when it differs from the one sent last, so an equal window does not clear the hover. `follow` for a refresh, `morph` otherwise, `cut` under reduced motion. When the window and the data change in one commit, the window goes first, so the follow glides with its data. After a follow, while the caller's `fetching` is true (the board panel's and the Explore cards' run), the data drawn meanwhile (the previous answer, a partial fill from the range store) is held back: the chart glides once, with the answer. A load that ends without a new answer (a failure) lets it glide over the data shown. |
+| The choice | `ChartFrame`, `charts/refreshFollow.ts` (`sendWindow`) | Decides a window only when it differs from the one decided last, so an equal window does not clear the hover. A refresh is held as a pending refresh and sent with its answer (`follow`, or `cut` under reduced motion, ADR-0055); another change goes at once as `morph` (`cut` under reduced motion). While the caller's `fetching` is true (the board panel's and the Explore cards' run), the data drawn meanwhile (the previous answer, a partial fill from the range store) is held back with the window: the chart glides once, with the answer. A load that ends without a new answer (a failure) lets it glide over the data shown; so does a wait that expired ([above](#a-late-answer)). |
 | The board | `state/followGate.ts`, `ChartFrame`, `BoardPage` | `FollowGate`: a chart holding a follow's answer back calls `hold`; when the answer is in, `ready` lets it go at once or with the board's last answer (or at the round's deadline). A window change of another kind or an unmount calls `leave`. `ChartFrame` keeps an equal spec's identity (compared by value). |
 | Timing | `engine/controller/morph.ts` | `FOLLOW` (`range-follow`, `easing-out`); `SpanTween.of(from, to, timing)` and `RangeTween(from, timing)` take a timing, `MORPH` by default. |
 | The hold and the glide | `FrameController` | `setTimeWindow(w, 'follow')` stores the base window, arms the hold timer and keeps the view, with no layout change. `followData()` (called by the frame on new data) eases the value domain and lets the follow glide when no interaction holds it. Every data until the next window change of another kind is a follow's. |
@@ -218,17 +250,17 @@ the worker reads (`RANGE_REVEAL`, `EASING_SMOOTH`).
 | `state/followWindow.test.ts` | The follow rule |
 | `state/followGate.test.ts` | The gate: every chart goes with the last answer, a chart with nothing else loading goes at once, the round's deadline, a chart leaving, a chart loading again; the hold (3 s) is longer than the gate's deadline |
 | `charts/ChartFrame.gate.test.tsx` | Two charts under a gate: the first answer waits for the second, both get their data in one task; a new range ends the wait; an equal spec is not sent again; no hatch while a follow loads or waits, the hatch after a failed refresh and outside a follow |
-| `e2e/board-overscan.spec.ts` O5, O6 | A relative refresh as a follow hatches no frame and refetches only the tail; outside a follow (reduced motion) it hatches the tail, and Refresh now of a fixed range hatches every held span until the refetch lands |
+| `e2e/board-overscan.spec.ts` O5, O6 | A relative refresh hatches no frame and refetches only the tail, as a follow and under reduced motion; under reduced motion Refresh now of a fixed range hatches no frame while the refetch lands (ADR-0055) |
 | `engine/canvas2d/Canvas2DEngine.follow.test.ts` | The hold until the data is in, the hold timeout, no sweep, the hover kept and the glide held while the pointer is on the plot, the value axis eased, bars |
 | `engine/controlled.follow.test.ts` | No camera until the data is in, the data posted once without `reveal`, Camera records at the gliding view, the hold under the pointer |
-| `charts/ChartFrame.follow.test.tsx` | `follow`, `morph` and `cut` chosen; an equal window not sent; the window before the data in one commit |
+| `charts/ChartFrame.follow.test.tsx` | `follow`, `morph` and `cut` chosen; an equal window not sent; the window before the data in one commit; a refresh's window held while its answer loads and sent with it, also after the 3 s hold (`follow slow answer`); the window alone at the 15 s limit (`follow load limit`) and after 3 s with nothing loading (`follow no load`); under reduced motion held, then cut with the answer; `data-follow-cut` and `data-glide-frames` (dev) |
 | `pages/board/BoardPanels.test.tsx` (`refresh keeps quiet`) | No shimmer and no Loading on a refresh |
 | `engine/canvas2d/Canvas2DEngine.refresh.test.ts` | A stat counts to its new number (whole steps), cuts without a follow, counts on a fixed range's follow, glides its sparkline, runs it past the window's ends and waits under the pointer; a fixed range's follow eases the value axis and crossfades a changed answer (not the same one); the area runs to the plot's edges |
 | `engine/canvas2d/tabular.test.ts` | Each digit in the widest digit's cell, the rest at their own width; a counting number keeps its width |
 | `engine/controlled.follow.test.ts` (`follow in place`) | On the engine path, a fixed range's changed answer goes as a crossfade, the same one as a cut, and the value range eases through Camera records with nothing posted again |
-| `charts/ChartFrame.follow.test.tsx` (`follow in place`) | A refresh that moved no window sends the same window as `follow`; nothing under reduced motion |
+| `charts/ChartFrame.follow.test.tsx` (`follow in place`) | A refresh that moved no window sends the same window as `follow` with its answer; nothing under reduced motion |
 | `e2e/chart-refresh.spec.ts` (`e2e:chart-refresh`) | On board b-1 with a 10 s refresh over the last 5 minutes, the line chart glides through windows between the old and the new one, never backwards and at the same width, and every animation frame shows the lines with no pending text, shimmer or state change. The stat tile glides its sparkline the same way and draws numbers between the old and the new (its head's pixels change over several frames); its threshold text and tag carry a 350 ms colour transition. Over a fixed range, the line's value axis passes through maxima between the old and the new answer (the stub's `pulsus-dash.stub.valueScale` hook doubles it) while the window stays, and the stat counts. Under reduced motion it cuts: two windows, two numbers, 0 s transitions |
-| `e2e/board-refresh-follow.spec.ts` (`e2e:board-refresh-follow`, http-mode BFF on the PulsusDB fake) | A board of four stats and two line charts over the last 15 minutes with a 10 s refresh, through the range store; the fake answers on each request's step grid (`--clip-grid`) from a function of time, after 150, 600 or 1 100 ms (`refresh-follow-*` transcripts). F1: every chart glides through windows between the old and the new one, in order, at the same width, and all start in the same animation frame. F2: a line chart under the pointer stays on the old window while the others glide, and glides when the pointer leaves. No frame of either shows a stale hatch |
+| `e2e/board-refresh-follow.spec.ts` (`e2e:board-refresh-follow`, http-mode BFF on the PulsusDB fake) | A board of four stats and two line charts over the last 15 minutes with a 10 s refresh, through the range store; the fake answers on each request's step grid (`--clip-grid`) from a function of time, after 150, 600 or 1 100 ms (`refresh-follow-*` transcripts). F1: every chart glides through windows between the old and the new one, in order, at the same width, and all start in the same animation frame. F2: a line chart under the pointer stays on the old window while the others glide, and glides when the pointer leaves. No frame of either shows a stale hatch. On a board of one line answered after 4.5 s (`refresh-follow-late`, ADR-0055): F3 the chart stays on the old window until the answer lands, then glides with it; F4 under reduced motion it cuts to the new window in one frame when the answer lands. Neither hatches a frame |
 | `engine/canvas2d/Canvas2DEngine.glide.test.ts` | ADR-0054 on Canvas 2D: a glide, a fixed range's value ease and a stat's count emit no summary per frame, report each frame in `drawn.glide` and the landed summary once; a glide frame draws onto the visible canvas with no blit, and the layer cache is drawn and blitted once it lands; off screen only the landed frame is drawn; a range morph reports per frame |
 | `engine/controlled.glide.test.ts` | ADR-0054 on the engine path: the worker's glide summaries are held and `drawn.glide` carries them; the landed summary goes out; off screen only the landed camera is written; a range morph forwards every summary |
 | `e2e/perf-refresh-glide.spec.ts` (`bench:refresh-glide`, Chromium) | A refresh of a 10-series line of about 1 000 points per series: at least 80 % of the display's frames over the glide moved, and no main-thread task in it over 8 ms |
@@ -252,8 +284,8 @@ follow's motion frame's `drawn.glide`) and `data-value-axis`, which the e2e spec
 - A stat counts only on a follow (a refresh). A new query, a new range or the first answer cuts.
 - A stat waits for the pointer to leave its tile, but not for keyboard focus on its inspect
   button (a stat has no keyboard crosshair).
-- A follow whose answer takes longer than 3 s glides without it; the new points then appear at
-  the right edge when the answer arrives.
+- A follow whose answer takes longer than 15 s (while it loads) glides without it; the new points
+  then appear at the right edge when the answer arrives, and the span is hatched meanwhile.
 - On a board, a chart's glide waits for the slowest answer of the refresh, at most 2.5 s from the
   first load. A panel whose answer is slower glides on its own when it comes.
 - A follow shows no stale hatch while its answers load: the hatch is the one of the data on screen.
