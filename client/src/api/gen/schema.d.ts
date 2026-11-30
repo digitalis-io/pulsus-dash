@@ -855,7 +855,7 @@ export interface components {
         };
         Vis: {
             /** @enum {string} */
-            kind: "auto" | "line" | "bars" | "heatmap" | "stat" | "logs" | "barchart" | "pie" | "text" | "clock" | "boardList" | "geomap";
+            kind: "auto" | "line" | "bars" | "heatmap" | "stat" | "logs" | "barchart" | "pie" | "text" | "clock" | "boardList" | "geomap" | "stateTimeline";
             thresholds?: components["schemas"]["Thresholds"];
             legend?: components["schemas"]["Legend"];
             unit?: components["schemas"]["PanelUnit"];
@@ -929,6 +929,34 @@ export interface components {
             prettify?: boolean;
             /** @enum {string} */
             dedupe?: "off" | "exact" | "numbers" | "signature";
+            mappings?: components["schemas"]["ValueMapping"][];
+            /** @enum {string} */
+            showValues?: "auto" | "always" | "never";
+            /** Format: double */
+            rowHeight?: number;
+            perPage?: number;
+        };
+        ValueMapping: {
+            match: components["schemas"]["ValueMatch"];
+            text: string;
+            colour: components["schemas"]["MappedColour"];
+        };
+        ValueMatch: {
+            /** @enum {string} */
+            kind: "value" | "range" | "nan";
+            /** Format: double */
+            value?: number;
+            /** Format: double */
+            from?: number;
+            /** Format: double */
+            to?: number;
+        };
+        MappedColour: {
+            /** @enum {string} */
+            role: "state" | "series";
+            /** @enum {string} */
+            state?: "ok" | "watch" | "degraded" | "failing" | "unknown";
+            index?: number;
         };
         GeoLocation: {
             /** @enum {string} */

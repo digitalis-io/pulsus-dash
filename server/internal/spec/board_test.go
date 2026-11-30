@@ -177,26 +177,19 @@ func TestUpcasterAcceptsV1Unchanged(t *testing.T) {
 			if got, want := canon(t, b15), canon(t, raw); !bytes.Equal(got, want) {
 				t.Errorf("DecodeBoard(raw, 15) = %s, want %s", got, want)
 			}
-			// Version 16 adds a Logs panel's minimap and prettify, the log-view version (#370): the
+			// Versions 16 and 17 (#370, #372) and 18, the state-timeline version (#170): the
 			// identity again.
-			b16, err := DecodeBoard(raw, 16)
-			if err != nil {
-				t.Fatalf("DecodeBoard(raw, 16): %v", err)
+			for _, v := range []int64{16, 17, 18} {
+				bv, err := DecodeBoard(raw, v)
+				if err != nil {
+					t.Fatalf("DecodeBoard(raw, %d): %v", v, err)
+				}
+				if got, want := canon(t, bv), canon(t, raw); !bytes.Equal(got, want) {
+					t.Errorf("DecodeBoard(raw, %d) = %s, want %s", v, got, want)
+				}
 			}
-			if got, want := canon(t, b16), canon(t, raw); !bytes.Equal(got, want) {
-				t.Errorf("DecodeBoard(raw, 16) = %s, want %s", got, want)
-			}
-			// Version 17 adds a Logs panel's dedupe, the log-dedupe version (#372): the identity
-			// again.
-			b17, err := DecodeBoard(raw, 17)
-			if err != nil {
-				t.Fatalf("DecodeBoard(raw, 17): %v", err)
-			}
-			if got, want := canon(t, b17), canon(t, raw); !bytes.Equal(got, want) {
-				t.Errorf("DecodeBoard(raw, 17) = %s, want %s", got, want)
-			}
-			if _, err := DecodeBoard(raw, 18); !errors.Is(err, ErrSchemaTooNew) {
-				t.Errorf("DecodeBoard(raw, 18) = %v, want ErrSchemaTooNew", err)
+			if _, err := DecodeBoard(raw, 19); !errors.Is(err, ErrSchemaTooNew) {
+				t.Errorf("DecodeBoard(raw, 19) = %v, want ErrSchemaTooNew", err)
 			}
 			if _, err := DecodeBoard(raw, 0); !errors.Is(err, ErrSchemaVersion) {
 				t.Errorf("DecodeBoard(raw, 0) = %v, want ErrSchemaVersion", err)
@@ -243,8 +236,8 @@ func TestDecodeBoardUpTo(t *testing.T) {
 	if got, want := canon(t, b), canon(t, raw); !bytes.Equal(got, want) {
 		t.Errorf("DecodeBoardUpTo(raw, 2, 2) = %s, want %s", got, want)
 	}
-	if BoardSchemaVersion != 17 {
-		t.Errorf("BoardSchemaVersion = %d, want 17", BoardSchemaVersion)
+	if BoardSchemaVersion != 18 {
+		t.Errorf("BoardSchemaVersion = %d, want 18", BoardSchemaVersion)
 	}
 }
 
@@ -351,6 +344,7 @@ func TestOptionKeys(t *testing.T) {
 		Kinds         map[string][]string            `json:"kinds"`
 		Nullable      []string                       `json:"nullable"`
 		ObjectMembers map[string]map[string][]string `json:"objectMembers"`
+		NestedMembers map[string]map[string][]string `json:"nestedMembers"`
 	}
 	if err := json.Unmarshal(fixture(t, "option-keys.json"), &want); err != nil {
 		t.Fatal(err)
@@ -371,6 +365,20 @@ func TestOptionKeys(t *testing.T) {
 			shape = f.t.elem.shape
 		}
 		if len(shape) == 0 {
+			continue
+		}
+		if _, nested := want.NestedMembers[f.name]; nested {
+			// Board spec v18 (#170): the mappings' members and their members, flattened by dots.
+			got := map[string][]string{}
+			for _, m := range shape {
+				got[m.name] = []string{names[m.t.kind], presence[m.required]}
+				for _, n := range m.t.shape {
+					got[m.name+"."+n.name] = []string{names[n.t.kind], presence[n.required]}
+				}
+			}
+			if !reflect.DeepEqual(got, want.NestedMembers[f.name]) {
+				t.Errorf("%s members = %v, want %v", f.name, got, want.NestedMembers[f.name])
+			}
 			continue
 		}
 		if _, typed := want.ObjectMembers[f.name]; typed {
@@ -1158,9 +1166,6 @@ const v17CanonicalSHA256 = "cc4970688de62f44a9df61e37cb0df978628b25a8ef43a413ca7
 // itest:board-spec-old-binary. It is valid and readable by this version only, round-trips
 // canonically, and v16 upcasts unchanged.
 func TestV17LogDedupeFixture(t *testing.T) {
-	if BoardSchemaVersion != 17 {
-		t.Errorf("BoardSchemaVersion = %d, want 17", BoardSchemaVersion)
-	}
 	raw := fixture(t, "v17-log-dedupe.json")
 	b, err := ParseNewBoard(raw)
 	if err != nil {
@@ -1198,5 +1203,58 @@ func TestV17LogDedupeFixture(t *testing.T) {
 	}
 	if _, err := DecodeBoardUpTo(raw, 17, 16); !errors.Is(err, ErrSchemaTooNew) {
 		t.Errorf("DecodeBoardUpTo(v17, 17, 16) = %v, want ErrSchemaTooNew", err)
+	}
+}
+
+// v18CanonicalSHA256 is the SHA-256 of v18-stateTimeline.json's canonical form;
+// boards/spec.test.ts holds the same value, so the two canonical forms are byte-equal.
+const v18CanonicalSHA256 = "275173aa4af48b4e487b6e6372e503da5f82faf366d4c6da64204a6a5650a051"
+
+// unit:board-spec "state panel spec validation" (#170; T21 §5, T21-011, T11-016): board spec v18,
+// the state-timeline version, after v16 and v17 (#370, #372). The fixture holds a state timeline
+// with value, range, series-coloured and nan mappings and every option, beside one with the
+// defaults; its first panel has options.mappings, for itest:board-spec-old-binary. It is valid and
+// readable by this version only, round-trips canonically, and v17 upcasts unchanged.
+func TestV18StateTimelineFixture(t *testing.T) {
+	if BoardSchemaVersion != 18 {
+		t.Errorf("BoardSchemaVersion = %d, want 18", BoardSchemaVersion)
+	}
+	raw := fixture(t, "v18-stateTimeline.json")
+	b, err := ParseNewBoard(raw)
+	if err != nil {
+		t.Fatalf("ParseNewBoard: %v", err)
+	}
+	c := canon(t, b)
+	if want := canon(t, raw); !bytes.Equal(c, want) {
+		t.Errorf("Canonical(board) = %s\nwant Canonical(raw) = %s", c, want)
+	}
+	h := ContentHash(c)
+	if got := hex.EncodeToString(h[:]); got != v18CanonicalSHA256 {
+		t.Errorf("ContentHash = %s, want %s", got, v18CanonicalSHA256)
+	}
+	again, err := ParseBoard(c)
+	if err != nil {
+		t.Fatalf("ParseBoard(canonical): %v", err)
+	}
+	if !reflect.DeepEqual(again, b) {
+		t.Errorf("ParseBoard(Canonical(board)) = %+v, want %+v", again, b)
+	}
+	if len(b.Panels) == 0 || b.Panels[0].Vis.Options == nil || len(b.Panels[0].Vis.Options.Mappings) == 0 {
+		t.Fatalf("panel 0 has no options.mappings (itest:board-spec-old-binary)")
+	}
+	v17 := fixture(t, "v17-log-dedupe.json")
+	up, err := DecodeBoardUpTo(v17, 17, 18)
+	if err != nil {
+		t.Fatalf("DecodeBoardUpTo(v17-log-dedupe, 17, 18): %v", err)
+	}
+	parsed17, err := ParseBoard(v17)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := canon(t, up), canon(t, parsed17); !bytes.Equal(got, want) {
+		t.Errorf("DecodeBoardUpTo(v17-log-dedupe, 17, 18) = %s, want %s", got, want)
+	}
+	if _, err := DecodeBoardUpTo(raw, 18, 17); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoardUpTo(v18, 18, 17) = %v, want ErrSchemaTooNew", err)
 	}
 }

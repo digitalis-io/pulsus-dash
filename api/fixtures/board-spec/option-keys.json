@@ -41,7 +41,11 @@
     "queryType": "string",
     "minimap": "bool",
     "prettify": "bool",
-    "dedupe": "string"
+    "dedupe": "string",
+    "mappings": "array",
+    "showValues": "string",
+    "rowHeight": "number",
+    "perPage": "number"
   },
   "members": {
     "zones": ["tz", "label"],
@@ -59,7 +63,19 @@
     "text": ["mode", "content", "language"],
     "clock": ["zones", "hourCycle", "seconds", "date", "countdown"],
     "boardList": ["sort", "mode", "query", "tag", "limit"],
-    "geomap": ["reducer", "labels", "location", "size", "colour", "groupBy", "symbol", "cluster", "wheelZoom", "view"]
+    "geomap": [
+      "reducer",
+      "labels",
+      "location",
+      "size",
+      "colour",
+      "groupBy",
+      "symbol",
+      "cluster",
+      "wheelZoom",
+      "view"
+    ],
+    "stateTimeline": ["mappings", "showValues", "rowHeight", "perPage"]
   },
   "nullable": ["groupBy", "view"],
   "objectMembers": {
@@ -80,6 +96,20 @@
       "lat": ["number", "required"],
       "lon": ["number", "required"],
       "zoom": ["number", "required"]
+    }
+  },
+  "nestedMembers": {
+    "mappings": {
+      "match": ["object", "required"],
+      "match.kind": ["string", "required"],
+      "match.value": ["number", "optional"],
+      "match.from": ["number", "optional"],
+      "match.to": ["number", "optional"],
+      "text": ["string", "required"],
+      "colour": ["object", "required"],
+      "colour.role": ["string", "required"],
+      "colour.state": ["string", "optional"],
+      "colour.index": ["number", "optional"]
     }
   }
 }

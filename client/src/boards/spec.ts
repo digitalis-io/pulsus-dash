@@ -29,6 +29,14 @@ import type {
   WidgetPanelSpec,
 } from '../api/types';
 import { isWidgetKind } from '../widgets/spec';
+import {
+  mappingIssue,
+  MAX_MAPPINGS,
+  PER_PAGE_MAX,
+  ROW_HEIGHT_MAX,
+  ROW_HEIGHT_MIN,
+  SHOW_VALUES,
+} from '../vis/valueMappings';
 import { FILTER_LABEL } from '../state/boardParams';
 import { REFRESH_INTERVALS } from '../state/contextSearch';
 import { MAX_THRESHOLD_STEPS } from '../vis/thresholds';
@@ -123,6 +131,7 @@ const VIS_KINDS: readonly string[] = [
   'clock',
   'boardList',
   'geomap',
+  'stateTimeline',
 ];
 const TIME_PATTERN =
   /^(now|now\/d|now-[1-9][0-9]{0,4}[smhdw]|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{3})?)?(Z|[+-]\d{2}:\d{2}))$/;
@@ -161,6 +170,25 @@ const obj = (shape: readonly Field[]): ValueType => ({ kind: 'object', shape });
 const req = (name: string, type: ValueType): Field => ({ name, required: true, type });
 const opt = (name: string, type: ValueType): Field => ({ name, required: false, type });
 
+/** A state timeline value mapping (board spec v18; the Go `mappingShape`). */
+const MAPPING_SHAPE: readonly Field[] = [
+  req(
+    'match',
+    obj([req('kind', tString), opt('value', tNumber), opt('from', tNumber), opt('to', tNumber)]),
+  ),
+  req('text', tString),
+  req('colour', obj([req('role', tString), opt('state', tString), opt('index', tNumber)])),
+];
+/** The mappings' members flattened by dots (`option-keys.json` `nestedMembers`; the Go suite's). */
+export function mappingMembers(): Record<string, [string, 'required' | 'optional']> {
+  const out: Record<string, [string, 'required' | 'optional']> = {};
+  const presence = (f: Field): 'required' | 'optional' => (f.required ? 'required' : 'optional');
+  for (const f of MAPPING_SHAPE) {
+    out[f.name] = [f.type.kind, presence(f)];
+    for (const g of f.type.shape ?? []) out[`${f.name}.${g.name}`] = [g.type.kind, presence(g)];
+  }
+  return out;
+}
 const stepShape = [req('value', tNumber), req('state', tString), req('label', tString)];
 const visShape = [
   req('kind', tString),
@@ -214,6 +242,8 @@ function optionValueType(k: string): ValueType {
     view: typedShape(OPTION_OBJECT_MEMBERS.view),
     // Board spec v12 (#298): a Logs panel's row labels, an array of label names.
     rowLabels: { kind: 'array', elem: tString },
+    // Board spec v18 (#170, T21 §5): a state timeline's value mappings.
+    mappings: { kind: 'array', elem: obj(MAPPING_SHAPE) },
   });
   const t = optionValueTypes[k] ?? tString;
   return (OPTION_NULLABLE as readonly string[]).includes(k) ? { ...t, nullable: true } : t;
@@ -564,10 +594,12 @@ function checkRules(c: Collector, b: BoardSpec): void {
   // A widget has neither: each is an unknown key (the shape pass cannot know a later kind).
   const vis = (pointer: string, v: PanelSpec['vis']): void => {
     const widget = isWidgetKind(v.kind);
-    if (v.thresholds !== undefined && widget)
+    // A state timeline's states come from its mappings: it has no thresholds (T21 §5).
+    const noThresholds = widget || v.kind === 'stateTimeline';
+    if (v.thresholds !== undefined && noThresholds)
       c.add(`${pointer}/thresholds`, 'board.json.unknownKey');
     if (v.legend !== undefined && widget) c.add(`${pointer}/legend`, 'board.json.unknownKey');
-    const th = widget ? undefined : v.thresholds;
+    const th = noThresholds ? undefined : v.thresholds;
     if (th !== undefined) {
       const tp = `${pointer}/thresholds`;
       str(`${tp}/direction`, th.direction, oneOf(DIRECTIONS, 'board.thresholds.direction.invalid'));
@@ -682,6 +714,34 @@ function checkRules(c: Collector, b: BoardSpec): void {
     enumOf('queryType', o.queryType, OPTION_VALUES.queryType);
     // A Logs panel's dedupe (board spec v17, #372).
     enumOf('dedupe', o.dedupe, OPTION_VALUES.dedupe);
+    stateOptions(pointer, o);
+  };
+  // A state timeline's options (`validate.go` `stateOptions`, board spec v18, #170, T21 §5): at
+  // most 32 mappings, each checked by `mappingIssue` at the member at fault; showValues; rowHeight
+  // 0.5 to 1; perPage a whole number 1 to 100.
+  const stateOptions = (pointer: string, o: VisOptions): void => {
+    const invalid = (k: string): string => `board.options.${k}.invalid`;
+    const m = o.mappings;
+    if (m !== undefined) {
+      if (m.length > MAX_MAPPINGS) c.add(`${pointer}/mappings`, invalid('mappings'));
+      else {
+        m.forEach((x, i) => {
+          const at = mappingIssue(x);
+          if (at !== null) c.add(`${pointer}/mappings/${String(i)}/${at}`, invalid('mappings'));
+        });
+      }
+    }
+    if (o.showValues !== undefined) {
+      str(`${pointer}/showValues`, o.showValues, oneOf(SHOW_VALUES, invalid('showValues')));
+    }
+    const rh = o.rowHeight;
+    if (rh !== undefined && !(rh >= ROW_HEIGHT_MIN && rh <= ROW_HEIGHT_MAX)) {
+      c.add(`${pointer}/rowHeight`, invalid('rowHeight'));
+    }
+    const pp = o.perPage;
+    if (pp !== undefined && !(Number.isInteger(pp) && pp >= 1 && pp <= PER_PAGE_MAX)) {
+      c.add(`${pointer}/perPage`, invalid('perPage'));
+    }
   };
   // The text and clock options (`validate.go` `widgetOptions`, board spec v5): zone existence is
   // the server's only; mode takes the kind's values (text, or the board list's by v6).

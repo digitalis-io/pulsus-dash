@@ -14,6 +14,7 @@ import type {
 import { formatRangeShort, formatTime, formatValue } from '../i18n/format';
 import { space } from '../styles/tokens';
 import { t, type MessageId } from '../i18n/t';
+import { segmentText } from './stateText';
 
 /** Rows the tooltip shows at once. */
 export const TOOLTIP_ROWS = 20;
@@ -25,6 +26,7 @@ const KIND: Readonly<Record<Exclude<VisSpec['kind'], 'geomap'>, MessageId>> = {
   heatmap: 'chart.kind.heatmap',
   stat: 'chart.kind.stat',
   barchart: 'chart.kind.barchart',
+  stateTimeline: 'chart.kind.stateTimeline',
 };
 
 /**
@@ -162,6 +164,8 @@ export function crosshairText(
   selected = 0,
 ): string {
   if (h === null || h.tMs === null) return t('chart.crosshair.idle');
+  // A state timeline's segment (T21 §4.2).
+  if ('item' in h) return segmentText(h.item, valueUnit(spec), tz);
   const time = formatTime(h.tMs, tz);
   const rows = sortedRows(h.rows);
   const i = Math.min(Math.max(0, selected), rows.length - 1);

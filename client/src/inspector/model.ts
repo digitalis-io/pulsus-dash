@@ -26,6 +26,7 @@ import { DEFAULT_LOGS, writeLogsParams } from '../state/logsParams';
 import { printTimeExpr } from '../state/timeExpr';
 import { StateEncoding, type State } from '../theme/stateEncoding';
 import { geoModel } from './geoModel';
+import { stateBody, stateMembers } from './stateModel';
 import { logsSelector, pivotWindow } from './pivots';
 import type {
   InspectorAction,
@@ -167,6 +168,8 @@ function body(req: InspectRequest, tz: string): Body {
         copyValue: String(mark.value),
       };
     }
+    case 'stateRun':
+      return stateBody(target.target, unit, tz, title, byKey(target.target.labels));
     case 'geo': {
       // `inspectorModel` renders geo targets through `geoModel` (T24 §4.13).
       const g = geoModel(target.target, unit, origin.panelId);
@@ -231,6 +234,8 @@ function visOf(target: InspectorTarget): VisKind | 'auto' {
       return 'barchart';
     case 'geo':
       return 'auto';
+    case 'stateRun':
+      return 'stateTimeline';
   }
 }
 
@@ -405,7 +410,7 @@ export function inspectorModel(req: InspectRequest, env: InspectorEnv, depth = 0
   return {
     heading: req.origin.title,
     ...b,
-    members: null,
+    members: target.type === 'stateRun' ? stateMembers(target.target) : null,
     pivots: pivots(req, env, b.labels),
     query,
     actions: actions(env),

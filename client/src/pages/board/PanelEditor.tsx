@@ -69,6 +69,7 @@ import { LegendField } from './LegendField';
 import { LegendFormatField } from './LegendFormatField';
 import { LogDisplayField } from './LogDisplayField';
 import { StatOptionsField } from './StatOptionsField';
+import { StateOptionsField } from './StateOptionsField';
 import { UnitField } from './UnitField';
 
 const LANGS: readonly { id: QueryLang; label: MessageId }[] = [
@@ -83,6 +84,7 @@ const VIS_LABELS: Readonly<Record<VisKind, MessageId>> = {
   stat: 'editor.vis.stat',
   barchart: 'editor.vis.barchart',
   geomap: 'editor.vis.geomap',
+  stateTimeline: 'editor.vis.stateTimeline',
 };
 
 const NO_UNIT: Unit = { kind: 'none' };
@@ -151,6 +153,7 @@ const KINDS: readonly { id: DataVisKind; label: MessageId }[] = [
   { id: 'heatmap', label: 'editor.vis.heatmap' },
   { id: 'stat', label: 'editor.vis.stat' },
   { id: 'barchart', label: 'editor.vis.barchart' },
+  { id: 'stateTimeline', label: 'editor.vis.stateTimeline' },
   // The map with its option defaults (plan #234 Part 3 §2): no options fieldset yet.
   { id: 'geomap', label: 'editor.vis.geomap' },
   { id: 'logs', label: 'editor.vis.logs' },
@@ -220,18 +223,29 @@ const VisExtras = memo(function VisExtras({
           </div>
         </AfterFirstFrame>
       )}
-      <div className={cx(styles['editorWide'])}>
-        <ThresholdsField
-          value={vis.thresholds}
-          onChange={(thresholds) => {
-            onVis(thresholds === undefined ? without(vis, 'thresholds') : { ...vis, thresholds });
-          }}
-          errorAt={(suffix) => errorAt(`/vis/thresholds${suffix}`)}
-          unit={unit}
-          readOnly={readOnly}
-        />
-      </div>
-      {vis.kind === 'geomap' ? null : vis.kind === 'barchart' ? (
+      {vis.kind === 'stateTimeline' ? (
+        <div className={cx(styles['editorWide'])}>
+          <StateOptionsField
+            vis={vis}
+            errorAt={(suffix) => errorAt(`/vis/options/${suffix}`)}
+            readOnly={readOnly}
+            onVis={onVis}
+          />
+        </div>
+      ) : (
+        <div className={cx(styles['editorWide'])}>
+          <ThresholdsField
+            value={vis.thresholds}
+            onChange={(thresholds) => {
+              onVis(thresholds === undefined ? without(vis, 'thresholds') : { ...vis, thresholds });
+            }}
+            errorAt={(suffix) => errorAt(`/vis/thresholds${suffix}`)}
+            unit={unit}
+            readOnly={readOnly}
+          />
+        </div>
+      )}
+      {vis.kind === 'geomap' || vis.kind === 'stateTimeline' ? null : vis.kind === 'barchart' ? (
         <div className={cx(styles['editorWide'])}>
           <BarchartOptionsField
             options={vis.options}

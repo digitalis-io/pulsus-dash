@@ -19,6 +19,8 @@ import {
   withKind,
 } from './options';
 
+import { mappingMembers } from './spec';
+
 const FIXTURE = join(process.cwd(), '..', 'api', 'fixtures', 'board-spec', 'option-keys.json');
 const INVALID = join(process.cwd(), '..', 'api', 'fixtures', 'board-spec', 'invalid.json');
 
@@ -76,7 +78,10 @@ describe('unit:board-options', () => {
       kinds: Record<string, string[]>;
       nullable: string[];
       objectMembers: Record<string, Record<string, [string, 'required' | 'optional']>>;
+      nestedMembers: Record<string, Record<string, [string, 'required' | 'optional']>>;
     };
+    // Board spec v18 (#170): the state timeline's mappings, flattened by dots.
+    expect(mappingMembers()).toEqual(f.nestedMembers['mappings']);
     expect(OPTION_ORDER).toEqual(Object.keys(f.types));
     expect(OPTION_TYPES).toEqual(f.types);
     expect(OPTION_MEMBERS).toEqual(f.members);

@@ -11,6 +11,7 @@ import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
 import styles from './ChartFrame.module.css';
 import { pointerWindowStart, rowWindow, sortedRows, TOOLTIP_ROWS } from './chartText';
+import { StateLines } from './StateTooltip';
 
 export interface ChartTooltipProps {
   readonly hover: HoverEvent | null;
@@ -41,7 +42,10 @@ export function ChartTooltip({ hover, selected, plot, unit, timeZone, ref }: Cha
       aria-hidden="true"
       hidden={hover === null}
     >
-      {hover !== null && (
+      {hover !== null && 'item' in hover && hover.item.kind === 'segment' && (
+        <StateLines item={hover.item} unit={unit} timeZone={timeZone} />
+      )}
+      {hover !== null && !('item' in hover && hover.item.kind === 'segment') && (
         <>
           <div className={cx(styles['time'])} data-time="">
             {hover.tMs === null
