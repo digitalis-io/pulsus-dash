@@ -379,6 +379,14 @@ all, decision 4); slivers under 10⁻⁹ px² are dropped. The paint is vertical
 | `hue`          | at `fillOpacity` %, the series hue turned +12° at the top and −12° at the floor in OKLCH (clipped to sRGB, `hueShift`) |
 | `scheme`       | each piece above a threshold row in its step's state colour (`direction` above or below, the most severe step crossed), else the series colour: breaches stand out |
 
+With `scheme` the line takes the same bands (T27-003: "each band of the line and fill in its step's
+state colour"). `schemeBands` (`engine/canvas2d/fill.ts`) cuts the plot at the threshold rows once;
+the fill's pieces (`schemePieces`) and the strokes share it, so both change colour at exactly the
+same row. Canvas 2D strokes each series once per band, clipped to the band's rows, in the band's
+state colour (`strokeBanded`; the series colour where no step is crossed), dimmed series included;
+a selected series' focus underlay keeps the focus colour. Without thresholds, or with another
+gradient, the line keeps its series colour.
+
 `ChartFrame` sends `fill: null` (no fill) with `area: false` under forced colours or reduced
 transparency (ADR-0036 decision 5). The engine draws the same polygons and paints
 ([Engine › Styled fills and stacks](engine.md)): `engine/fixtures/style-stack.json` and
@@ -1003,7 +1011,7 @@ FNV-1a stand-in for `key_hash`, `src/dev/keyHash.ts`):
 | `line-fill`       | Latency with a hue fill, 2 series × 240 points (ms), `fillOpacity` 35 (#405)                                                                                                                                        |
 | `line-stacked`    | Requests stacked, 4 series × 240 points (`rps`), the second only over 25–75 % of the window, the third with a NaN run at 40–50 %; opacity gradient 60 (#405)                                                       |
 | `line-percent`    | Share of requests by code, 3 series 100 % stacked, flat fill 70 (#405)                                                                                                                                              |
-| `line-breach`     | CPU (`percentunit`) filled in its threshold states: watch at 80 %, failing at 95 %, `scheme` 40 (#405)                                                                                                             |
+| `line-breach`     | CPU (`percentunit`) filled and stroked in its threshold states: watch at 80 %, failing at 95 %, `scheme` 40 (#405)                                                                                                             |
 
 and five bar charts (#173 Part 2, `src/dev/galleryBars.ts`), each a `barchartModel` in
 `CategoryChart`, horizontal, its canvas `--size-chart` high with the meter line below:

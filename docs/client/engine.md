@@ -128,7 +128,12 @@ reveal's x during the range morph's sweep. The renderer draws the guides gathere
 in a pass of their own, then the item (`dash-marks::fill`, `fill.wgsl`: positions through
 `view_proj` at z 0, straight-alpha sRGB vertex colours, no scissor, discard right of the reveal),
 then the Line item without guides, so the fill lies over the guides and under every stroke as on
-Canvas 2D. It is one vertex buffer (grown to a power of two, never shrunk) and one draw per frame,
+Canvas 2D. With a `scheme` fill the Line item of the left axis carries `bands` (`LineBand`s, top to
+bottom, from `style::scheme_bands`, the cuts the fill's pieces use; at most `MAX_LINE_BANDS`, 2D
+only): `write_view` maps each band's bottom row through `view_proj` to a device row, and the line
+fragment shader (`band_colour` in `common.wgsl`) takes the state colour of the band holding the
+fragment, so a stroke changes colour exactly at the threshold row on T1 and T2; a focus underlay
+and a band without a step keep their colours. It is one vertex buffer (grown to a power of two, never shrunk) and one draw per frame,
 the same on T1 and T2; the `auto` fill keeps the area pass above. Hover rows carry the raw value
 and, stacked, `drawn` (the top), where the overlay's dots and the click's nearest row are placed.
 `Stacked` keeps every layer in data space (times, tops, bases) for the depth layers of T27 §4.3,
