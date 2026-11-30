@@ -59,7 +59,7 @@ func TestE2ETranscripts(t *testing.T) {
 		// The multi-query panel set (#204 e2e:board-two-queries): A, B and A / B expanded.
 		"queries-insert", "queries-ratio", "queries-select",
 		// The board refresh follow (ADR-0048 e2e:board-refresh-follow): waves answered late.
-		"refresh-follow-fast", "refresh-follow-mid", "refresh-follow-slow",
+		"refresh-follow-fast", "refresh-follow-mid", "refresh-follow-slow", "refresh-follow-wide",
 		"runtimeinfo",
 		"scalar", "slow-final-chromium", "slow-final-firefox", "slow-final-webkit", "slow",
 		// The table panel's join fixture (#414 e2e:table-panel): A and B.
