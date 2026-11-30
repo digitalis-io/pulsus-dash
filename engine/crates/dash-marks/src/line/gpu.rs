@@ -718,7 +718,7 @@ impl Renderer {
                 front: if f.line3d.front_lane == u32::MAX {
                     [-1.0, 1.0, 1.0, 0.0]
                 } else {
-                    let q = crate::text::second_half(d.p);
+                    let q = d.waterfall;
                     [
                         f.line3d.front_lane as f32,
                         1.0 - (1.0 - BACK_LANE_ALPHA) * q,

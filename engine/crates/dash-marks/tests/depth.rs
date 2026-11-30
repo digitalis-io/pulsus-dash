@@ -89,6 +89,7 @@ fn list(camera: Option<Camera>, depth: DepthMode, lanes: bool) -> DrawList {
             billboards: true,
             back_lane: 3.0,
             cue: cue.map(|c| c as f32),
+            waterfall: c.waterfall() as f32,
         };
     }
     l.depth = depth;

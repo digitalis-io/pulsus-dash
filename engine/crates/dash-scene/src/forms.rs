@@ -52,6 +52,7 @@ pub fn apply_view(list: &mut DrawList, camera: &Camera, p: f64, css: Size64, inf
         billboards: p >= 1.0,
         back_lane: info.back_lane,
         cue: cue.map(|c| c as f32),
+        waterfall: camera.waterfall() as f32,
     };
 }
 

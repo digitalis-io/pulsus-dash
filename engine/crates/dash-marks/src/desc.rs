@@ -55,6 +55,10 @@ pub struct View3d {
     /// VL-023's depth cue: `cue[0]·clip.w + cue[1]·clip.z/clip.w + cue[2]` runs 0 (nearest) to 1
     /// (farthest) over the box; `cue[3]` is its strength (dash-scene `Camera::depth_cue`).
     pub cue: [f32; 4],
+    /// How much of the oblique waterfall's look applies (dash-scene `Camera::waterfall`): 0 in 2D
+    /// and at any pose without the oblique shear, the morph's t on the way to it, 1 there. The
+    /// back lanes' contrast and width follow it, so a front pose is the 2D picture (T27-011).
+    pub waterfall: f32,
 }
 
 impl Default for View3d {
@@ -67,6 +71,7 @@ impl Default for View3d {
             billboards: false,
             back_lane: 0.0,
             cue: [0.0; 4],
+            waterfall: 0.0,
         }
     }
 }

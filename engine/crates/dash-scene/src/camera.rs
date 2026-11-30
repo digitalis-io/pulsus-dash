@@ -422,6 +422,23 @@ impl Camera {
         }
     }
 
+    /// How much of the oblique waterfall's look applies (#69 Part 1): 1 at an oblique pose, the
+    /// morph's t on the way to one, else 0 (2D, any other pose).
+    pub fn waterfall(&self) -> f64 {
+        let oblique = |o: &OrbitCamera| matches!(o.projection, Projection::Oblique { .. });
+        match self {
+            Camera::Plot2D(_) => 0.0,
+            Camera::Orbit3D(o) => f64::from(u8::from(oblique(o))),
+            Camera::Morph(m) => {
+                if oblique(&m.to) {
+                    m.t.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                }
+            }
+        }
+    }
+
     /// `view_proj` with the plot rect the 3D world box maps to (x ∈ [0, a] over the plot's width,
     /// y ∈ [0, 1] over its height, z in lanes). `Plot2D` and `Morph` at t = 0 are bit-equal to
     /// [`Camera::view_proj`]; `Morph` at t = 1 is bit-equal to its `Orbit3D` (plan §3.2).
