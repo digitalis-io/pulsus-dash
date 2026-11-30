@@ -6,7 +6,8 @@
  * moves while the pointer rests on the tile; without a follow the stat cuts.
  */
 import { describe, expect, it } from 'vitest';
-import type { FrameData, TimeWindow, VisSpec } from '../api';
+import type { FrameData, StatTile, TimeWindow, VisSpec } from '../api';
+import { EMPTY_COVERAGE } from '../../data/frames';
 import { FOLLOW_MS } from '../controller/morph';
 import { Canvas2DEngine } from './Canvas2DEngine';
 import { STAT_FONT } from './layout';
@@ -99,6 +100,22 @@ const pathXs = (h: Harness): number[] =>
       .map((o) => (o.args as number[])[0] ?? NaN),
   );
 
+/** Two stat tiles (a grid) over `flat`'s samples. */
+const grid = (v: number): FrameData => {
+  const ts = Array.from({ length: 481 }, (_, i) => -2 * H + i * M);
+  const tiles: StatTile[] = ['00000000000000b1', '00000000000000b2'].map((key) => ({
+    key,
+    labels: {},
+    name: key,
+    value: v,
+    state: null,
+    baseline: null,
+    anomaly: null,
+    spark: { timestamps: new Float64Array(ts), values: new Float64Array(ts.map(() => v)) },
+  }));
+  return { kind: 'stats', tiles, coverage: { ...EMPTY_COVERAGE, total: 2, drawn: 2 } };
+};
+
 describe('refresh follow, stat and fixed ranges, Canvas 2D', () => {
   it('stat counts', () => {
     const h = start(STAT, flat(100), [300, 160]);
@@ -146,6 +163,21 @@ describe('refresh follow, stat and fixed ranges, Canvas 2D', () => {
     const h = start(STAT, flat(100, 5), [300, 160]);
     h.frame.setTimeWindow(WF, 'follow');
     h.frame.setData(flat(100, 5));
+    h.flush();
+    h.advance(FOLLOW_MS / 2);
+    h.flush();
+    expect(between(win(h))).toBe(true);
+    h.advance(FOLLOW_MS);
+    h.flush();
+    expect(win(h)).toEqual(WF);
+  });
+
+  it('stat grid glides with its data', () => {
+    // A grid of tiles: its refresh's data lets the follow go at once (with the board's other
+    // charts), not at the controller's hold.
+    const h = start(STAT, grid(100), [600, 160]);
+    h.frame.setTimeWindow(WF, 'follow');
+    h.frame.setData(grid(200));
     h.flush();
     h.advance(FOLLOW_MS / 2);
     h.flush();
