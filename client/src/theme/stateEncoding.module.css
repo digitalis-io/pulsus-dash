@@ -35,3 +35,25 @@
     transparent var(--size-focus-offset) var(--size-chart-dash)
   );
 }
+
+/* The threshold ramp up to a state (T22-025 `colorBackground` gradient): the state colours in
+   severity order, from ok to this state, left to right, as `--state-ramp`. */
+.rampok {
+  --state-ramp: linear-gradient(to right, var(--ok), var(--ok));
+}
+
+.rampwatch {
+  --state-ramp: linear-gradient(to right, var(--ok), var(--watch));
+}
+
+.rampdegraded {
+  --state-ramp: linear-gradient(to right, var(--ok), var(--watch), var(--degraded));
+}
+
+.rampfailing {
+  --state-ramp: linear-gradient(to right, var(--ok), var(--watch), var(--degraded), var(--failing));
+}
+
+.rampunknown {
+  --state-ramp: linear-gradient(to right, var(--unknown), var(--unknown));
+}

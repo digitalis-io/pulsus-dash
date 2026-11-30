@@ -118,7 +118,9 @@ describe('unit:table-color-background', () => {
     render(
       <Grid
         m={model()}
-        options={{ columns: [{ field: 'Value', cell: { type: 'colorBackground' } }] }}
+        options={{
+          columns: [{ field: 'host' }, { field: 'Value', cell: { type: 'colorBackground' } }],
+        }}
       />,
     );
     const [host, value] = rowCells('h-2');
@@ -136,7 +138,10 @@ describe('unit:table-color-background', () => {
       <Grid
         m={model()}
         options={{
-          columns: [{ field: 'Value', cell: { type: 'colorBackground', mode: 'gradient' } }],
+          columns: [
+            { field: 'host' },
+            { field: 'Value', cell: { type: 'colorBackground', mode: 'gradient' } },
+          ],
         }}
       />,
     );
@@ -148,7 +153,12 @@ describe('unit:table-color-background', () => {
     render(
       <Grid
         m={model()}
-        options={{ columns: [{ field: 'Value', cell: { type: 'colorBackground', row: true } }] }}
+        options={{
+          columns: [
+            { field: 'host' },
+            { field: 'Value', cell: { type: 'colorBackground', row: true } },
+          ],
+        }}
       />,
     );
     for (const c of rowCells('h-2')) expect(c).toHaveAttribute('data-tint', 'failing');
@@ -159,7 +169,12 @@ describe('unit:table-color-background', () => {
     render(
       <Grid
         m={model(null)}
-        options={{ columns: [{ field: 'Value', cell: { type: 'colorBackground', row: true } }] }}
+        options={{
+          columns: [
+            { field: 'host' },
+            { field: 'Value', cell: { type: 'colorBackground', row: true } },
+          ],
+        }}
       />,
     );
     for (const c of rowCells('h-2')) expect(c).not.toHaveAttribute('data-tint');

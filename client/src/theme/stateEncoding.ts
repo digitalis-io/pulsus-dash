@@ -70,3 +70,13 @@ export const StateEncoding: Readonly<Record<State, StateStyle>> = Object.freeze(
     textColour: textColour('unknown'),
   },
 });
+
+/**
+ * The class that sets `--state-ramp` (`stateEncoding.module.css`): the state colours from ok up to
+ * `s` in severity order, left to right (T22-025 `colorBackground` gradient).
+ */
+export function stateRampClass(s: State): string {
+  const c = styles[`ramp${s}`];
+  if (c === undefined) throw new Error(`missing state ramp class ${s}`);
+  return c;
+}

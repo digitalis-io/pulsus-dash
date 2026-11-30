@@ -271,3 +271,20 @@ test('golden:greyscale histograms', async ({ page }) => {
     await expect.soft(frame(page, id)).toHaveScreenshot(`gallery-${id}-greyscale.png`);
   }
 });
+
+/**
+ * `golden:gallery table-cells` (T22-025, VIZ-040): the table's `colorBackground` cells, A in its
+ * state colour colouring its row and B the threshold ramp up to its state, in dark and light: the
+ * text keeps the text colour on every fill, the glyph its state.
+ */
+for (const theme of ['dark', 'light'] as const) {
+  test(`golden:gallery table-cells ${theme}`, async ({ page }) => {
+    await page.addInitScript((t) => {
+      localStorage.setItem('pulsus-dash.theme', t);
+    }, theme);
+    await open(page, '/t/demo/dev/tables?page=table-cells');
+    const section = page.locator('[data-gallery-id="table-cells"]');
+    await expect(section.locator('[role="gridcell"][data-tint]').first()).toBeVisible();
+    await expect(section).toHaveScreenshot(`table-cells-${theme}.png`);
+  });
+}

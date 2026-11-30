@@ -2,7 +2,7 @@
  * What a table cell shows (T22-025, VIZ-040; #414): a pure description, `CellContent`, that every
  * renderer draws the same way. The DOM grid (`charts/table/cells.tsx`) renders it as React; the
  * GPU text grid (#419) as M8 text and M9 glyphs; the chart cells of #416 add their own kinds. This
- * part has `auto`, `colorText`, `state` and `link`; a stored type of a later part shows as `auto`
+ * part has `auto`, `colorText`, `colorBackground`, `state` and `link`; a stored type of a later part shows as `auto`
  * until it lands. No cell executes markup (T02-019): text is text, and a link's URL is built by
  * substitution with each value URL-encoded, kept only when it is http(s) or relative.
  */
@@ -21,6 +21,7 @@ export type Align = 'left' | 'right' | 'center';
 export const DRAWN_CELLS: ReadonlySet<CellType> = new Set<CellType>([
   'auto',
   'colorText',
+  'colorBackground',
   'state',
   'link',
 ]);
@@ -109,6 +110,29 @@ function labelText(template: string, vars: (name: string) => string | undefined)
   return template.replace(/\$\{([^}]*)\}/g, (_w, name: string) => vars(name) ?? '');
 }
 
+/** The fill of a `colorBackground` cell in `state` (T22-025); null without a state. */
+export function tintOf(cell: CellOption | null, state: State | null): CellTint | null {
+  if (state === null) return null;
+  return { state, mode: cell?.mode === 'gradient' ? 'gradient' : 'basic' };
+}
+
+/**
+ * The row fill of row `row` (T22-025 `colorBackground` with `row`): the first shown column whose
+ * cell colours its row, by that cell's state; null when none does or it has no state.
+ */
+export function rowTint(
+  m: TableModel,
+  columns: readonly { readonly field: TableField; readonly cell: CellOption | null }[],
+  row: number,
+): CellTint | null {
+  for (const c of columns) {
+    if (c.cell?.type !== 'colorBackground' || c.cell.row !== true) continue;
+    const t = tintOf(c.cell, cellState(m, c.field.id, row));
+    if (t !== null) return t;
+  }
+  return null;
+}
+
 /** What cell (`field`, `row`) shows with `cell` (absent: `auto`). */
 export function cellContent(
   m: TableModel,
@@ -131,6 +155,10 @@ export function cellContent(
       };
     case 'colorText':
       return { kind: 'text', text, align: a, numeric, state: cellState(m, f.id, row), tint: null };
+    case 'colorBackground': {
+      const state = cellState(m, f.id, row);
+      return { kind: 'text', text, align: a, numeric, state, tint: tintOf(cell, state) };
+    }
     case 'link': {
       const vars = (name: string): string | undefined => {
         if (name === '__value') return text;
