@@ -43,9 +43,10 @@ data kind `stateTimeline` and its options ([state timeline](#state-timeline-stat
 version 19, the table version (#414), adds the kinds `table` and `bargauge` and their options
 ([tables](#tables-table-and-bargauge-v19)); version 20, the style version (#405), adds a line's
 options `fillOpacity`, `gradientMode`, `stack` and `stackGroup`
-([line fill and stacking](#line-fill-and-stacking-v20)); version 22, the draw-style version (#406),
-adds a line's options `drawStyle`, `lineWidth`, `lineStyle`, `dash`, `showPoints`, `pointSize`,
-`transform`, `barWidth` and `barAlignment` ([line draw styles](#line-draw-styles-v22)).
+([line fill and stacking](#line-fill-and-stacking-v20)); version 21, the histogram version (#208), adds
+the data kind `histogram` and its options ([histogram](#histogram-v21)); version 22, the draw-style
+version (#406), adds a line's options `drawStyle`, `lineWidth`, `lineStyle`, `dash`, `showPoints`,
+`pointSize`, `transform`, `barWidth` and `barAlignment` ([line draw styles](#line-draw-styles-v22)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -800,9 +801,12 @@ v22 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write 
 with a line's `drawStyle` (or any other v22 key) sent to the previous release (`POST`, or `PUT`
 over a board it can read) is 400, the first field `board.json.unknownKey` at
 `/panels/<i>/vis/options/drawStyle`: it knows no such key, so nothing is written. The web client
-shows that refusal as "This server does not support these style options yet". The v20 → v19
+shows that refusal as "This server does not support these style options yet". The v21 → v20
+upgrade behaved the same way for a histogram panel, with `board.vis.kind.invalid` at
+`/panels/<i>/vis/kind` (the field error on the panel's kind). The v20 → v19
 upgrade behaved the same way for a line's `fillOpacity` (or `gradientMode`, `stack`,
-`stackGroup`), at `/panels/<i>/vis/options/fillOpacity`, with the same text. The v19 → v18
+`stackGroup`), with `board.json.unknownKey` at `/panels/<i>/vis/options/fillOpacity` ("This
+server does not support these style options yet"). The v19 → v18
 upgrade behaved the same way for a table or bar gauge panel, with `board.vis.kind.invalid` at
 `/panels/<i>/vis/kind` ("This server does not support table panels yet"). The v18 → v17 upgrade behaved the same way for a state timeline panel, with
 `board.vis.kind.invalid` at `/panels/<i>/vis/kind` ("This server does not support state timeline
@@ -836,6 +840,27 @@ first widget.
 reads a real row of the current version with `max` one less, as the previous release did, and `TestSaveWritesCurrentSchema`
 checks what a save stores. `make itest-old-binary` runs the previous release's binary itself beside
 this one ([the database page](database.md#old-binaries-and-make-itest-old-binary)).
+
+### Histogram (v21)
+
+`vis.kind: "histogram"` bins the series' values (T21 §5; [the client](../client/histogram.md)).
+Its options, each optional:
+
+| Key | Type | Values | Rule key |
+|---|---|---|---|
+| `groupBy` | string or null | `""` or null (no groups), or a label name `^[A-Za-z_][A-Za-z0-9_.]{0,99}$` | `board.options.groupBy.invalid` |
+| `binMode` | string | `auto` (default), `count`, `width` | `board.options.binMode.invalid` |
+| `binCount` | number | a whole number 1 to 200; only with `binMode: count` (default 20) | `board.options.binCount.invalid` |
+| `binWidth` | number | 0 < w ≤ 1e15; required with `binMode: width`; refused with another mode or with `scale: log` | `board.options.binWidth.invalid` |
+| `scale` | string | `linear` (default), `log` | `board.options.scale.invalid` |
+| `groupMode` | string | `stack` (default), `overlay` | `board.options.groupMode.invalid` |
+| `cumulative` | string | `none` (default), `cdf`, `ecdf` | `board.options.cumulative.invalid` |
+
+A histogram has no `vis.thresholds` (`board.json.unknownKey`), and no depth, perspective, bevel,
+shadow or other 3D key (T21-001; any key the kind does not allow is `board.json.unknownKey`). The
+upcast to v21 is the identity. The fixtures are `api/fixtures/board-spec/v21-histogram.json` and
+the `hist-*` rows of `invalid.json`; an older binary refuses a histogram panel with
+`board.vis.kind.invalid` (`itest:board-spec-old-binary`).
 
 ## Concurrency: `ETag` and `If-Match`
 

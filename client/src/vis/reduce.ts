@@ -677,6 +677,8 @@ export interface TableView {
     readonly key: string;
     readonly drawn: boolean;
     readonly cells: readonly string[];
+    /** The CSV's cells when they differ from the shown ones (raw numbers, T21-013); absent = `cells`. */
+    readonly csv?: readonly string[];
   }[];
 }
 
@@ -773,7 +775,7 @@ export function panelRows(
 /** The CSV of `t` (T22-013): the header, then every row; each cell through `csvCell`; CRLF. */
 export function panelCsv(t: TableView): string {
   const line = (cells: readonly string[]): string => `${cells.map(csvCell).join(',')}\r\n`;
-  return line(t.columns) + t.rows.map((r) => line(r.cells)).join('');
+  return line(t.columns) + t.rows.map((r) => line(r.csv ?? r.cells)).join('');
 }
 
 /** The CSV file name: the title with `[^A-Za-z0-9-_]` as `_`, plus `.csv` (untitled: `panel.csv`). */

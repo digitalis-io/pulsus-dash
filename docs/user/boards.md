@@ -581,6 +581,26 @@ In the panel editor, the Bar gauge card has **Mode**, **Orientation**, **Sort** 
 first**: failing rows, then degraded, then watch, each by value), **Min**, **Max** and **Track**
 (show the headroom).
 
+### Histograms
+
+A **histogram** panel shows how a query's values are spread: bars over value bins, with no time
+axis (the time range only chooses which values). Choose **Histogram** as the kind in the panel
+editor. Its options:
+
+- **Bins**: Auto, a **Bin count** (1 to 200), or a **Bin width** (on a linear axis).
+- **Value axis**: Linear or Log. A log axis leaves out values at or below 0, and says how many.
+- **Group by label**: one bar colour and pattern per value of that label. The 7 largest groups are
+  drawn; the rest are merged into **other (n)**. **Groups**: Stack or Overlay.
+- **Cumulative**: None, a **CDF** or an exact **ECDF**, on a 0–100 % axis on the right.
+
+Hover a bar for its range, count and shares. Click it, or press Enter on it, to select its series
+and open the Inspector on that bin. Drag across bins to select the series of a value range; Esc
+clears the range, then the selection. Values that cannot be drawn (infinite, out of range, or
+at or below 0 on a log axis) are counted under the chart; click a count to see which groups they
+came from. Bins cut off from the main distribution carry a small marker, so outliers stand out.
+**Show table** (or Shift+T) lists every bin per group, with Export CSV. More in
+[the histogram panel](../client/histogram.md).
+
 ### Event markers
 
 Deploys, configuration changes, feature flag changes and notes show on a board's time charts as

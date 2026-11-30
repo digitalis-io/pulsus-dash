@@ -126,6 +126,9 @@ var (
 		// Board spec v20 (#405, T27 §6): a line's fill and stacking.
 		{"fillOpacity", false, tNumber}, {"gradientMode", false, tString},
 		{"stack", false, tString}, {"stackGroup", false, tString},
+		// Board spec v21 (#208, T21 §5): a histogram's bins, axis, groups and cumulative curve.
+		{"binMode", false, tString}, {"binCount", false, tNumber}, {"binWidth", false, tNumber},
+		{"scale", false, tString}, {"groupMode", false, tString}, {"cumulative", false, tString},
 		// Board spec v22 (#406, T27 §6): a line's draw style; dash is an array of numbers.
 		{"drawStyle", false, tString}, {"lineWidth", false, tNumber}, {"lineStyle", false, tString},
 		{"dash", false, valueType{kind: kArray, elem: &tNumber}}, {"showPoints", false, tString},
@@ -178,6 +181,7 @@ var (
 		"stateTimeline": {"mappings", "showValues", "rowHeight", "perPage"},
 		"table":         {"sort", "labels", "groupBy", "rows", "reducers", "joinBy", "columns", "filters", "footerScope", "frozen"},
 		"bargauge":      {"reducer", "categoryBy", "sort", "orientation", "min", "max", "mode", "track"},
+		"histogram":     {"groupBy", "binMode", "binCount", "binWidth", "scale", "groupMode", "cumulative"},
 	}
 	panelShape = []field{{"id", true, tString}, {"title", true, tString},
 		{"grid", true, valueType{kind: kObject, shape: gridShape}},

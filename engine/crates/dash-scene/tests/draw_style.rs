@@ -261,6 +261,7 @@ fn viewport(style: &str, n: u32) -> Viewport {
         fit: None,
         fade: None,
         stacked: None,
+        view: Default::default(),
     }
 }
 
@@ -275,6 +276,8 @@ fn kinds(v: &Viewport) -> Vec<&'static str> {
             dash_marks::MarkItem::Marks { .. } => "Marks",
             dash_marks::MarkItem::Line { .. } => "Line",
             dash_marks::MarkItem::Overlay { .. } => "Overlay",
+            dash_marks::MarkItem::Text { .. } => "Text",
+            dash_marks::MarkItem::Planes { .. } => "Planes",
         })
         .collect()
 }

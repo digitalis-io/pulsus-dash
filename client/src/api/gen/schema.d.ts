@@ -856,7 +856,7 @@ export interface components {
         };
         Vis: {
             /** @enum {string} */
-            kind: "auto" | "line" | "bars" | "heatmap" | "stat" | "logs" | "barchart" | "pie" | "text" | "clock" | "boardList" | "geomap" | "stateTimeline" | "table" | "bargauge";
+            kind: "auto" | "line" | "bars" | "heatmap" | "stat" | "logs" | "barchart" | "pie" | "text" | "clock" | "boardList" | "geomap" | "stateTimeline" | "table" | "bargauge" | "histogram";
             thresholds?: components["schemas"]["Thresholds"];
             legend?: components["schemas"]["Legend"];
             unit?: components["schemas"]["PanelUnit"];
@@ -951,6 +951,18 @@ export interface components {
             /** @enum {string} */
             stack?: "none" | "normal" | "percent";
             stackGroup?: string;
+            /** @enum {string} */
+            binMode?: "auto" | "count" | "width";
+            /** Format: double */
+            binCount?: number;
+            /** Format: double */
+            binWidth?: number;
+            /** @enum {string} */
+            scale?: "linear" | "log";
+            /** @enum {string} */
+            groupMode?: "stack" | "overlay";
+            /** @enum {string} */
+            cumulative?: "none" | "cdf" | "ecdf";
             /** @enum {string} */
             drawStyle?: "line" | "bars" | "points";
             lineWidth?: number;

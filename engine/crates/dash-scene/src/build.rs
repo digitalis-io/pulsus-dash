@@ -15,11 +15,11 @@ use std::sync::Arc;
 use dash_wire::Chunk;
 
 use crate::camera::{Camera, YRange, js_round};
+use crate::depth::{DepthPlan, MAX_SERIES_3D, front_order, plan_lanes};
 use crate::draw_style::{
     DrawStyle, Parts, PointsMode, StyledSeries, auto_points_shown, point_size_of, replaces_stroke,
     style_shapes, width_of,
 };
-use crate::depth::{DepthPlan, MAX_SERIES_3D, front_order, plan_lanes};
 use crate::forms;
 use crate::layer::{event_shapes, threshold_shapes, with_thresholds};
 use crate::reveal::{Phase, head_shapes, phase};

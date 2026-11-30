@@ -66,6 +66,7 @@ import {
   stackedTotals,
   type Stats,
 } from './summary';
+import { drawHistogram, type HistPick, type HistogramDraw } from './histogram';
 import { drawEventLabels, drawEventLines, eventBandOf, layoutEventLabels } from './eventMark';
 import type { PatternTiles } from './patternTiles';
 import { drawStateOverlay, drawStateTimeline, type StatePick } from './stateTimeline';
@@ -142,6 +143,8 @@ export interface LayerInput {
   readonly pattern?: (name: string) => CanvasPattern | null;
   /** A bar gauge's rows scroll (ADR-0047): the frame's offset and its scroll calls; absent = 0. */
   readonly gauge?: GaugeInput | null;
+  /** A histogram's pattern tiles and selection counts (ADR-0045); absent or null = none. */
+  readonly histogram?: HistogramDraw | null;
 }
 
 /**
@@ -298,7 +301,8 @@ export type PickModel =
       readonly unit: Unit;
     }
   | BarPick
-  | StatePick;
+  | StatePick
+  | HistPick;
 
 export interface LayerModel {
   readonly summary: FrameSummary;
@@ -1173,6 +1177,7 @@ export function measureValueBand(i: LayerInput): number {
     case 'bargauge':
     case 'geomap':
     case 'stateTimeline':
+    case 'histogram':
       return 0;
   }
 }
@@ -1207,6 +1212,8 @@ export function drawLayer(i: LayerInput): LayerModel {
       return drawGeomap(i);
     case 'stateTimeline':
       return drawStateTimeline(i, spec, i.tiles ?? null, i.panelId ?? '');
+    case 'histogram':
+      return drawHistogram(i, spec, i.histogram ?? undefined);
   }
 }
 

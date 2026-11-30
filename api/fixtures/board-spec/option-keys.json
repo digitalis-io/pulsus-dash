@@ -58,6 +58,12 @@
     "gradientMode": "string",
     "stack": "string",
     "stackGroup": "string",
+    "binMode": "string",
+    "binCount": "number",
+    "binWidth": "number",
+    "scale": "string",
+    "groupMode": "string",
+    "cumulative": "string",
     "drawStyle": "string",
     "lineWidth": "number",
     "lineStyle": "string",
@@ -98,7 +104,8 @@
     ],
     "stateTimeline": ["mappings", "showValues", "rowHeight", "perPage"],
     "table": ["sort", "labels", "groupBy", "rows", "reducers", "joinBy", "columns", "filters", "footerScope", "frozen"],
-    "bargauge": ["reducer", "categoryBy", "sort", "orientation", "min", "max", "mode", "track"]
+    "bargauge": ["reducer", "categoryBy", "sort", "orientation", "min", "max", "mode", "track"],
+    "histogram": ["groupBy", "binMode", "binCount", "binWidth", "scale", "groupMode", "cumulative"]
   },
   "nullable": ["groupBy", "view"],
   "objectMembers": {

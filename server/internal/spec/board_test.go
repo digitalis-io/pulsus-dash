@@ -177,9 +177,9 @@ func TestUpcasterAcceptsV1Unchanged(t *testing.T) {
 			if got, want := canon(t, b15), canon(t, raw); !bytes.Equal(got, want) {
 				t.Errorf("DecodeBoard(raw, 15) = %s, want %s", got, want)
 			}
-			// Versions 16 to 19 (#370, #372, #170, #414) and 20, the style version (#405): the identity
-			// again.
-			for _, v := range []int64{16, 17, 18, 19, 20} {
+			// Versions 16 to 20 (#370, #372, #170, #414, #405) and 21, the histogram version
+			// (#208): the identity again.
+			for _, v := range []int64{16, 17, 18, 19, 20, 21} {
 				bv, err := DecodeBoard(raw, v)
 				if err != nil {
 					t.Fatalf("DecodeBoard(raw, %d): %v", v, err)
@@ -1402,15 +1402,65 @@ func TestV20StyleFixture(t *testing.T) {
 	}
 }
 
+// v21CanonicalSHA256 is the SHA-256 of v21-histogram.json's canonical form; boards/spec.test.ts
+// holds the same value, so the two canonical forms are byte-equal.
+const v21CanonicalSHA256 = "f34b6e525b2052993539344c15312d8923d316fc572a5a333eb25afca9387e0d"
+
+// unit:board-spec H19 (#208 Part 2; T21 §5, T21 §10 H19, T11-016): board spec v21, the histogram
+// version, after v16 to v20 (#370, #372, #170, #414, #405). The fixture holds a grouped
+// log overlay ECDF with a count, a width CDF and a histogram with the defaults; its first panel
+// has options.binMode, for itest:board-spec-old-binary. It is valid and readable by this version
+// only, round-trips canonically, and v20 upcasts unchanged.
+func TestV21HistogramFixture(t *testing.T) {
+	raw := fixture(t, "v21-histogram.json")
+	b, err := ParseNewBoard(raw)
+	if err != nil {
+		t.Fatalf("ParseNewBoard: %v", err)
+	}
+	c := canon(t, b)
+	if want := canon(t, raw); !bytes.Equal(c, want) {
+		t.Errorf("Canonical(board) = %s\nwant Canonical(raw) = %s", c, want)
+	}
+	h := ContentHash(c)
+	if got := hex.EncodeToString(h[:]); got != v21CanonicalSHA256 {
+		t.Errorf("ContentHash = %s, want %s", got, v21CanonicalSHA256)
+	}
+	again, err := ParseBoard(c)
+	if err != nil {
+		t.Fatalf("ParseBoard(canonical): %v", err)
+	}
+	if !reflect.DeepEqual(again, b) {
+		t.Errorf("ParseBoard(Canonical(board)) = %+v, want %+v", again, b)
+	}
+	if len(b.Panels) == 0 || b.Panels[0].Vis.Options == nil || b.Panels[0].Vis.Options.BinMode == nil {
+		t.Fatalf("panel 0 has no options.binMode (itest:board-spec-old-binary)")
+	}
+	v20 := fixture(t, "v20-style.json")
+	up, err := DecodeBoardUpTo(v20, 20, 21)
+	if err != nil {
+		t.Fatalf("DecodeBoardUpTo(v20-style, 20, 21): %v", err)
+	}
+	parsed20, err := ParseBoard(v20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := canon(t, up), canon(t, parsed20); !bytes.Equal(got, want) {
+		t.Errorf("DecodeBoardUpTo(v20-style, 20, 21) = %s, want %s", got, want)
+	}
+	if _, err := DecodeBoardUpTo(raw, 21, 20); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoardUpTo(v21, 21, 20) = %v, want ErrSchemaTooNew", err)
+	}
+}
+
 // v22CanonicalSHA256 is the SHA-256 of v22-draw-style.json's canonical form; boards/spec.test.ts
 // holds the same value, so the two canonical forms are byte-equal.
 const v22CanonicalSHA256 = "abb14195d74c1e78e586813cc4818d9c6224276380e99af69d47b5ec1b84bc78"
 
-// unit:board-spec-style (#406; T27 §6, T11-016): board spec v22, the draw-style version (21 is held
-// by work in flight). The fixture holds a dashed line with its points, a dotted line, stacked bars
+// unit:board-spec-style (#406; T27 §6, T11-016): board spec v22, the draw-style version, after v21
+// (#208). The fixture holds a dashed line with its points, a dotted line, stacked bars
 // after their samples and negated points; its first panel's first option is drawStyle, for
 // itest:board-spec-old-binary. It is valid and readable by this version only, round-trips
-// canonically, and v20 upcasts unchanged.
+// canonically, and v21 upcasts unchanged.
 func TestV22DrawStyleFixture(t *testing.T) {
 	if BoardSchemaVersion != 22 {
 		t.Errorf("BoardSchemaVersion = %d, want 22", BoardSchemaVersion)
@@ -1442,19 +1492,19 @@ func TestV22DrawStyleFixture(t *testing.T) {
 	if o4 := b.Panels[3].Vis.Options; o4 == nil || o4.Transform == nil || *o4.Transform != "negativeY" {
 		t.Fatalf("panel 3 options = %+v, want transform negativeY", o4)
 	}
-	v20 := fixture(t, "v20-style.json")
-	up, err := DecodeBoardUpTo(v20, 20, 22)
+	v21 := fixture(t, "v21-histogram.json")
+	up, err := DecodeBoardUpTo(v21, 21, 22)
 	if err != nil {
-		t.Fatalf("DecodeBoardUpTo(v20-style, 20, 22): %v", err)
+		t.Fatalf("DecodeBoardUpTo(v21-histogram, 21, 22): %v", err)
 	}
-	parsed20, err := ParseBoard(v20)
+	parsed21, err := ParseBoard(v21)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := canon(t, up), canon(t, parsed20); !bytes.Equal(got, want) {
-		t.Errorf("DecodeBoardUpTo(v20-style, 20, 22) = %s, want %s", got, want)
+	if got, want := canon(t, up), canon(t, parsed21); !bytes.Equal(got, want) {
+		t.Errorf("DecodeBoardUpTo(v21-histogram, 21, 22) = %s, want %s", got, want)
 	}
-	if _, err := DecodeBoardUpTo(raw, 22, 20); !errors.Is(err, ErrSchemaTooNew) {
-		t.Errorf("DecodeBoardUpTo(v22, 22, 20) = %v, want ErrSchemaTooNew", err)
+	if _, err := DecodeBoardUpTo(raw, 22, 21); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoardUpTo(v22, 22, 21) = %v, want ErrSchemaTooNew", err)
 	}
 }

@@ -843,7 +843,7 @@ components:
       additionalProperties: false
       required: [kind]
       properties:
-        kind: { type: string, enum: [auto, line, bars, heatmap, stat, logs, barchart, pie, text, clock, boardList, geomap, stateTimeline, table, bargauge] }
+        kind: { type: string, enum: [auto, line, bars, heatmap, stat, logs, barchart, pie, text, clock, boardList, geomap, stateTimeline, table, bargauge, histogram] }
         thresholds: { $ref: '#/components/schemas/Thresholds' }
         legend: { $ref: '#/components/schemas/Legend' }
         unit: { $ref: '#/components/schemas/PanelUnit' }
@@ -971,6 +971,17 @@ components:
         gradientMode: { type: string, enum: [none, opacity, hue, scheme] }
         stack: { type: string, enum: [none, normal, percent] }
         stackGroup: { type: string }
+        # Board spec v21, the histogram version (#208, T21 §5): the bins (auto, count or width;
+        # binCount a whole number 1 to 200, only with count, default 20; binWidth finite with
+        # 0 < w <= 1e15, required with width, never with another mode or a log scale), the value
+        # axis (linear or log), the groups (groupBy above: '' or a label key; stack or overlay) and
+        # the cumulative curve (none, cdf or ecdf). Server rules (board.options.<key>.invalid).
+        binMode: { type: string, enum: [auto, count, width] }
+        binCount: { type: number, format: double }
+        binWidth: { type: number, format: double }
+        scale: { type: string, enum: [linear, log] }
+        groupMode: { type: string, enum: [stack, overlay] }
+        cumulative: { type: string, enum: [none, cdf, ecdf] }
         # Board spec v22, the draw-style version (#406, T27 §6): a line's draw style (line, bars or
         # points; default line), its stroke width (0 to 10 CSS px in 0.5 steps; 0 draws no
         # stroke), its stroke style (solid, dash or dot) and the dash (two integers 1 to 64 CSS px,

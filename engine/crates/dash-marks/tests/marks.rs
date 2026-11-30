@@ -26,6 +26,8 @@ fn list(shapes: Vec<OverlayShape>, clip: [f32; 4], reveal_x_css: Option<f32>) ->
             clip,
             reveal_x_css,
         }],
+        depth: dash_marks::DepthMode::Off,
+        view: dash_marks::View3d::default(),
     }
 }
 

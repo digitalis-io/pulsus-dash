@@ -10,10 +10,11 @@
  */
 import type { RunAt } from '../vis/useComparisonLayers';
 import type { DataPanelSpec, PlannedQuery } from '../api/types';
-import type { VolumeResult } from '../data/decode';
-import type { FrameData } from '../data/frames';
+import type { Completeness, VolumeResult } from '../data/decode';
+import type { FrameData, SeriesFrame } from '../data/frames';
 import type { Diagnostic } from '../editor/lang/types';
-import type { TimeWindow, VisSpec } from '../engine/api';
+import type { HistogramSpec, TimeWindow, VisSpec } from '../engine/api';
+import type { HistogramOptions } from '../vis/transforms/histogram';
 import { volumePlan } from '../explore/logsRun';
 import { seriesRows, type SeriesRow } from '../explore/seriesRows';
 import { errorView, refusalText } from '../explore/statusText';
@@ -32,6 +33,7 @@ import type { DedupeMode } from '../logs/dedupe';
 import type { LogPager, LogPagerState } from '../logs/logPager';
 import type { PanelRun } from './usePanelRun';
 import { panelLegend, type PanelLegend } from './legend';
+import { histogramOptions } from './options';
 
 type StreamSeries = NonNullable<LogPagerState['series']>;
 
@@ -165,7 +167,20 @@ export type PanelView =
    * A table panel (#414, T22 §4.7): its body builds the model from each ref's own run (the join
    * needs them apart), loading and error included.
    */
-  | { readonly kind: 'table' };
+  | { readonly kind: 'table' }
+  /**
+   * A saved histogram (#208, T21 §5): its series go to the panel's worker with the options
+   * (T21-016); `data-panel-state` `frame`.
+   */
+  | {
+      readonly kind: 'histogram';
+      readonly spec: HistogramSpec;
+      readonly options: HistogramOptions;
+      readonly series: readonly SeriesFrame[];
+      readonly source: 'instant' | 'range';
+      readonly query: Completeness;
+      readonly lang: 'promql' | 'logql';
+    };
 
 /** What a stat panel shows besides its frame (T22 §4.1, ADR-0051). */
 export interface PanelStat {
@@ -201,7 +216,9 @@ export type PanelState =
   /** A multi-query panel's expression that does not expand (#204, T07 §4.14 v1). */
   | 'expression'
   /** A multi-query LogQL Auto panel with a log-lines answer: lines are not overlaid (#204). */
-  | 'logLines';
+  | 'logLines'
+  /** A histogram over a scalar answer: it bins series values only (T21-012). */
+  | 'notSeries';
 
 /** The head: indices 0–6 (through `kind`). */
 export const PANEL_KEY_HEAD = 7;
@@ -735,6 +752,40 @@ export function bargaugeView(
 }
 
 /**
+ * A saved histogram's view (#208, T21 §5, T21-012): the result's series with the panel's options
+ * and resolved unit (T22-015, rated after the rewrite); a scalar is the `notSeries` notice.
+ */
+export function histogramView(
+  r: NonString,
+  o: {
+    readonly title: string;
+    readonly rateApplied: boolean;
+    readonly panelVis: DataPanelSpec['vis'];
+    readonly lang: 'promql' | 'logql';
+  },
+): PanelView {
+  if (r.kind !== 'series') return message('notSeries', t('panel.hist.notSeries'));
+  const unit = panelUnits(o.panelVis, 'histogram', o.rateApplied).value;
+  const h = histogramOptions(o.panelVis.options);
+  return {
+    kind: 'histogram',
+    spec: {
+      kind: 'histogram',
+      title: o.title,
+      unit,
+      scale: h.scale,
+      groupMode: h.groupMode,
+      cumulative: h.cumulative,
+    },
+    options: { ...h, unit },
+    series: r.series,
+    source: r.source,
+    query: r.completeness,
+    lang: o.lang,
+  };
+}
+
+/**
  * Pure: §4.2's table, first match. `panelVis` is the panel's `vis` (its kind, thresholds and
  * legend); `title` is the panel title (`panelTitle`). A LogQL panel's rows (plan #67 §3.4) follow
  * the blocked and error rows: its stream path, then its frame path by the probe's answer kind.
@@ -825,6 +876,15 @@ function viewOf(run: PanelRun, panelVis: DataPanelSpec['vis'], title: string): P
     };
   }
   if (r.kind === 'string') return message('string', t('explore.result.string', { value: r.value }));
+  // A saved histogram (#208, T21 §5): its series go to the panel's worker (T21-016).
+  if (vis === 'histogram') {
+    return histogramView(r, {
+      title,
+      rateApplied: o.planned.rateApplied,
+      panelVis,
+      lang: o.logKind !== undefined ? 'logql' : 'promql',
+    });
+  }
   // A saved pie (#175): its guard may plan it as bars.
   if (vis === 'pie') {
     return pieView(r, {
