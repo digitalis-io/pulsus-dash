@@ -14,7 +14,8 @@ the forms are [T27](../../designs/technical/T27-time-series-style-axes-and-overl
 | drag | the 2D camera (pan, brush) | — | orbit: yaw, and pitch between −10° and 89° |
 | right or middle drag | — | — | pan the target |
 | wheel | the 2D zoom | — | dolly along the pointer's ray, the point under it kept (T02-021) |
-| double-click | — | — | back to the default pose |
+| double-click | — | — | back to the default (oblique) pose |
+| click on a lane | — | — | selects its series: it becomes the front lane |
 
 The morph takes `motion.morph-3d` (300 ms) on `motion.easing-smooth`. Under
 `prefers-reduced-motion: reduce` there is no motion: the view changes in the next frame both ways
@@ -39,7 +40,14 @@ The 3D view is not yet kept in the URL (#94).
   pose is an **oblique waterfall** (VIZ-085): no rotation, x and the value axis parallel to the
   screen, depth sheared up and to the right at 45° so the back lane sits 0.35 plot heights above the
   front (`OBLIQUE_RISE`), the sheared box fitted to 92 % of the plot. Every lane keeps the same x
-  scale, so peaks line up across lanes, and the morph from 2D starts exactly on the 2D view.
+  scale, so peaks line up across lanes, and the morph from 2D starts exactly on the 2D view (the
+  shear grows from 0 with the morph). A perspective orbit (yaw −30°, pitch 20°) remains available
+  as `OrbitCamera::default_pose`.
+- **The front lane.** The selected series, or the first, is the front lane: full width and
+  contrast. The other lanes are 0.6 of its width and mixed toward the background to
+  `opacity.dimmed` as the morph's second half runs. A click (no drag) on a lane picks the nearest
+  series within 8 px (`controller/lanePick.ts`) and reports `select`, as a 2D click does, so the
+  series becomes the selection and the front lane.
 - **No upload.** The worker draws the same instance buffers under the new view; only the per-frame
   uniforms change (`bench:morph-3d`: 0 buffer uploads during the morph).
 - **Depth.** In 3D the line pass gains a depth prepass and depth test (Depth32Float on WebGPU,
@@ -59,7 +67,7 @@ box depth.
 
 | 2D | 3D |
 |---|---|
-| several series | each series on its own lane, front to back in legend order; the box gets deeper with the lanes (0.18 per lane, between 0.5 and 1.6) |
+| several series | each series on its own lane, front to back in legend order, in the oblique waterfall; the box gets deeper with the lanes (0.18 per lane, between 0.5 and 1.6) |
 | one series | a ribbon with its fill, plus the comparison layers (below) |
 | area fill | a ribbon from the line down to the floor |
 | threshold lines | planes across the box at their value; threshold areas as translucent slabs |
