@@ -115,3 +115,38 @@ describe('unit:pie-chart (one thin wedge, review r1)', () => {
     expect(p.model.all.find((r) => r.key === picked.keys[0])?.name).toBe('2.52');
   });
 });
+
+describe('unit:pie-chart (overflowing aggregate, review r3)', () => {
+  it('the tooltip shows other (2) of [1e308, 1e308] as a lower bound, as the legend does', () => {
+    const p = piePlan(
+      instant([
+        { labels: { v: 'a' }, value: 1e308 },
+        { labels: { v: 'b' }, value: 1e308 },
+      ]) as Exclude<ExploreResult, { kind: 'string' }>,
+      {
+        title: 'Big',
+        unit: { kind: 'none' },
+        options: undefined,
+        thresholds: null,
+        legendFormat: null,
+      },
+    );
+    if (p.kind !== 'pie') throw new Error('not a pie');
+    renderChart(
+      fakeEngine(),
+      <PieChart model={p.model} title="Big" onNarrow={vi.fn()} onPick={vi.fn()} />,
+    );
+    const area = document.querySelector('[data-pie-area]');
+    if (area === null) throw new Error('no area');
+    act(() => {
+      resizeOf(area, 18, 18);
+    });
+    const wedge = document.querySelector(`[data-wedge-key="${OTHER_PIE_KEY}"]`);
+    if (wedge === null) throw new Error('no aggregate wedge');
+    fireEvent.pointerEnter(wedge);
+    const value = document.querySelector('[data-mark-tooltip] [data-value]')?.textContent ?? '';
+    expect(value.startsWith('≥ ')).toBe(true);
+    const legend = screen.getByRole('list', { name: 'Big: legend' });
+    expect(legend.textContent).toContain(value);
+  });
+});
