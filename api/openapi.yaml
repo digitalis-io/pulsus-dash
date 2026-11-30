@@ -842,7 +842,7 @@ components:
       additionalProperties: false
       required: [kind]
       properties:
-        kind: { type: string, enum: [auto, line, bars, heatmap, stat, logs, barchart, pie, text, clock, boardList, geomap] }
+        kind: { type: string, enum: [auto, line, bars, heatmap, stat, logs, barchart, pie, text, clock, boardList, geomap, stateTimeline] }
         thresholds: { $ref: '#/components/schemas/Thresholds' }
         legend: { $ref: '#/components/schemas/Legend' }
         unit: { $ref: '#/components/schemas/PanelUnit' }
@@ -934,6 +934,45 @@ components:
         # Board spec v17, the log-dedupe version (#372, T26 §5.3): a Logs panel's dedupe (off when
         # absent). Server rules (board.options.dedupe.invalid).
         dedupe: { type: string, enum: ['off', exact, numbers, signature] }
+        # Board spec v18, the state-timeline version (#170, T21 §5): a state timeline's value
+        # mappings (at most 32, first match wins), when to draw value texts in segments (auto when
+        # absent), the bar's share of a row (0.5 to 1, 0.9 when absent) and rows per page (1 to 100,
+        # 20 when absent). A range is from <= v < to; a nan mapping is coloured unknown; a series
+        # index is 0 to 7; a text is 1 to 64 code points. Server rules
+        # (board.options.<key>.invalid, board.options.mappings.invalid).
+        mappings: { type: array, maxItems: 32, items: { $ref: '#/components/schemas/ValueMapping' } }
+        showValues: { type: string, enum: [auto, always, never] }
+        rowHeight: { type: number, format: double, minimum: 0.5, maximum: 1 }
+        perPage: { type: integer, minimum: 1, maximum: 100 }
+    # A state timeline value mapping (board spec v18, T21-011).
+    ValueMapping:
+      type: object
+      additionalProperties: false
+      required: [match, text, colour]
+      properties:
+        match: { $ref: '#/components/schemas/ValueMatch' }
+        text: { type: string, minLength: 1, maxLength: 64 }
+        colour: { $ref: '#/components/schemas/MappedColour' }
+    # What a mapping matches: kind value (with value), range (from and to, from < to) or nan
+    # (no members). Server rules.
+    ValueMatch:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [value, range, nan] }
+        value: { type: number, format: double }
+        from: { type: number, format: double }
+        to: { type: number, format: double }
+    # A mapping's colour: role state with a health state, or role series with an index 0 to 7.
+    MappedColour:
+      type: object
+      additionalProperties: false
+      required: [role]
+      properties:
+        role: { type: string, enum: [state, series] }
+        state: { type: string, enum: [ok, watch, degraded, failing, unknown] }
+        index: { type: integer, minimum: 0, maximum: 7 }
     # A geomap's location (T24 §5.11): auto; coords with the lat and lon label keys; geohash with its
     # label (field); or lookup with the label (field), the gazetteer and, for regions only, an ISO
     # 3166-1 alpha-2 country that prefixes a value without '-'.

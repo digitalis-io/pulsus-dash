@@ -1,6 +1,6 @@
 // Package spec is the board spec (plan #61 §3.4; v2 by plan #64 Part B §3.1, v3 by #173 Part 1, v4 by
 // #215, v5 by #198 Part 1, v6 by #216 Part 1, v7 by #234 Part 1, v8 by #290, v9 by #289, v10 by #204, v11 by #295, v12 by #298, v13 by #294, v14 by #292,
-// v15 by #204, v16 by #370, v17 by #372): strict,
+// v15 by #204, v16 by #370, v17 by #372, v18 by #170): strict,
 // presence-aware decoding, validation with JSON-pointer field errors, the upcaster entry point
 // (T11 §4.0), canonical JSON and the RFC 6902 patch recorded in the audit trail (T11-006).
 package spec
@@ -25,8 +25,10 @@ import (
 // stat-instant version, adds a stat's options.queryType (#292, T22-020); 15, the multi-query
 // version, adds a data panel's queries A to D (#204, SRF-030, T22 §6.6); 16, the log-view version,
 // adds a Logs panel's options minimap and prettify (#370, T26 §5.3); 17, the log-dedupe version,
-// adds a Logs panel's option dedupe (#372, T26 §5.3). Each version is a subset of the next.
-const BoardSchemaVersion int64 = 17 // adds a Logs panel's dedupe, the log-dedupe version (#372)
+// adds a Logs panel's option dedupe (#372, T26 §5.3); 18, the state-timeline version, adds vis.kind
+// stateTimeline with its options mappings, showValues, rowHeight and perPage (#170, T21 §5). Each
+// version is a subset of the next.
+const BoardSchemaVersion int64 = 18 // adds the state timeline, the state-timeline version (#170)
 
 // Board is a board spec. Panels are the ungrouped panels drawn above the sections. Tags are 0 to
 // 16 unique AnnotationTags in their order; an empty list is the same as none (no key).
@@ -215,6 +217,35 @@ type Options struct {
 	Prettify *bool `json:"prettify,omitempty"`
 	// Logs (v17, the log-dedupe version, #372): off (default), exact, numbers or signature.
 	Dedupe *string `json:"dedupe,omitempty"`
+	// State timeline (v18, the state-timeline version, #170; T21 §5): value mappings (at most 32,
+	// first match wins), when to draw value texts (auto, always or never), the bar's share of a row
+	// (0.5 to 1) and rows per page (a whole number 1 to 100).
+	Mappings   []ValueMapping `json:"mappings,omitempty"`
+	ShowValues *string        `json:"showValues,omitempty"`
+	RowHeight  *float64       `json:"rowHeight,omitempty"`
+	PerPage    *float64       `json:"perPage,omitempty"`
+}
+
+// ValueMapping is one state timeline value mapping (T21-011).
+type ValueMapping struct {
+	Match  MappingMatch  `json:"match"`
+	Text   string        `json:"text"`
+	Colour MappingColour `json:"colour"`
+}
+
+// MappingMatch is what a value mapping matches: a value, a range [From, To) or no data (nan).
+type MappingMatch struct {
+	Kind  string   `json:"kind"`
+	Value *float64 `json:"value,omitempty"`
+	From  *float64 `json:"from,omitempty"`
+	To    *float64 `json:"to,omitempty"`
+}
+
+// MappingColour is a mapping's colour: a health state, or a series colour index 0 to 7.
+type MappingColour struct {
+	Role  string   `json:"role"`
+	State *string  `json:"state,omitempty"`
+	Index *float64 `json:"index,omitempty"` // a JSON number; the rules pass requires an integer 0–7
 }
 
 // GeoLocation is a geomap's location option (T24 §5.11 LocationOption): Mode auto, coords (Lat and
@@ -326,7 +357,7 @@ func DecodeBoard(raw []byte, schemaVersion int64) (Board, error) {
 }
 
 // DecodeBoardUpTo decodes a stored spec of schemaVersion when schemaMax is the newest version the
-// caller reads. Versions 1 to 17 decode unchanged (each is a subset of the next: the identity upcast); a
+// caller reads. Versions 1 to 18 decode unchanged (each is a subset of the next: the identity upcast); a
 // version above schemaMax returns ErrSchemaTooNew and a version below 1 ErrSchemaVersion. With
 // schemaMax 1 it decodes as the previous release did (plan #64 Part B §4.7).
 func DecodeBoardUpTo(raw []byte, schemaVersion, schemaMax int64) (Board, error) {
