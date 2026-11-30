@@ -920,15 +920,13 @@ impl Renderer {
             // The strokes in two passes (owner decision 2026-11-30): the cores (≥ half covered)
             // once per pixel (a nearer depth written, tested `<`), then the anti-aliased fringes
             // where no core is, so a translucent lane's overlapping segments never add up.
+            // The waterfall's veil (ribbon mode 3) last: it dims what lies behind each lane.
             let pipes = [
                 Some(&self.p.line_prepass),
-                match f.ribbon {
-                    0 => None,
-                    3 => Some(&self.p.ribbon_fill),
-                    _ => Some(&self.p.ribbon),
-                },
+                matches!(f.ribbon, 1 | 2).then_some(&self.p.ribbon),
                 Some(&self.p.line_core),
                 Some(&self.p.line_test),
+                (f.ribbon == 3).then_some(&self.p.ribbon),
             ];
             for pipe in pipes.into_iter().flatten() {
                 pass.set_pipeline(pipe);

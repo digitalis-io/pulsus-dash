@@ -403,6 +403,20 @@ function withoutSizeMemo(p: ChartFrameProps): ChartFrameProps {
   return rest;
 }
 
+/** Each panel's 3D look chosen this session (owner decision 2026-11-30), by panel id or title. */
+const looks = new Map<string, 'waterfall' | 'perspective'>();
+
+/**
+ * The 3D look a chart opens in: the panel's last choice this session, else Perspective for 16
+ * lanes or fewer and the Waterfall above (owner decision 2026-11-30).
+ */
+export function initialLook(p: ChartFrameProps): 'waterfall' | 'perspective' {
+  const kept = looks.get(p.panelId ?? p.spec.title);
+  if (kept !== undefined) return kept;
+  const lanes = p.data.kind === 'series' ? p.data.series.length : 0;
+  return lanes <= 16 ? 'perspective' : 'waterfall';
+}
+
 /**
  * A chart (ADR-0014 §3): its frame, and with the 3D view in a modal (the default, owner decision
  * 2026-11-30) the 3D workspace that opens from it.
@@ -426,6 +440,10 @@ export function ChartFrame(props: ChartFrameProps) {
         <Chart3DWorkspace
           title={props.spec.title === '' ? t('chart.view3d') : props.spec.title}
           isOpen={open3d}
+          initialLook={initialLook(props)}
+          onLook={(l) => {
+            looks.set(props.panelId ?? props.spec.title, l);
+          }}
           origin={() => origin.current}
           onBack={() => {
             setOpen3d(false);
@@ -652,7 +670,9 @@ function ChartFrameBody({
   useEffect(() => {
     if (view3dMode !== 'workspace' || closing3d || opened3d.current || !ready3d) return;
     opened3d.current = true;
+    frameRef.current?.setView3dStyle?.(workspace?.look ?? 'waterfall');
     frameRef.current?.setView('3d', 'morph');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the look at the morph's start.
   }, [view3dMode, closing3d, ready3d]);
   const look3d = workspace?.look ?? 'waterfall';
   useEffect(() => {

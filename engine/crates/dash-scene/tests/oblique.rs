@@ -86,6 +86,18 @@ fn the_stack_fills_the_plot_with_equal_lane_offsets() {
     let (r30, _) = rise(30);
     let (r200, f200) = rise(200);
     assert!(r4 < r30 && r30 < r200, "{r4} {r30} {r200}");
+    // The lanes get shorter with more of them (owner decision 2026-11-30: lane height plus the
+    // rise fits the plot).
+    let height = |lanes: u32| {
+        let cam = Camera::Orbit3D(OrbitCamera::oblique_pose(plot_cam(), A, box_depth(lanes)));
+        at(&cam, DVec3::new(0.0, 0.0, 0.0)).y - at(&cam, DVec3::new(0.0, 1.0, 0.0)).y
+    };
+    let (h4, h40, h1808) = (height(4), height(40), height(1_808));
+    assert!(h4 > h40 && h40 > h1808, "{h4} {h40} {h1808}");
+    assert!(
+        h1808 >= 0.25 * PLOT.height,
+        "a lane stays readable: {h1808}"
+    );
     assert!(
         f4 >= 0.78 * PLOT.width,
         "4 lanes: the front lane wide: {f4}"

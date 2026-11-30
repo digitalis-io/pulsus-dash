@@ -25,18 +25,30 @@ export interface Chart3DWorkspaceProps {
    * `onBack`); `look` the toggle's choice.
    */
   readonly chart: (closing: boolean, look: 'waterfall' | 'perspective') => ReactNode;
+  /** The look it opens in (the panel's last choice this session, else by its lane count). */
+  readonly initialLook: 'waterfall' | 'perspective';
+  /** The toggle chose a look (remembered for the panel). */
+  readonly onLook: (look: 'waterfall' | 'perspective') => void;
 }
 
-export function Chart3DWorkspace({ title, isOpen, origin, onBack, chart }: Chart3DWorkspaceProps) {
+export function Chart3DWorkspace({
+  title,
+  isOpen,
+  origin,
+  onBack,
+  chart,
+  initialLook,
+  onLook,
+}: Chart3DWorkspaceProps) {
   const [closing, setClosing] = useState(false);
-  const [look, setLook] = useState<'waterfall' | 'perspective'>('waterfall');
+  const [look, setLook] = useState<'waterfall' | 'perspective'>(initialLook);
   // A new opening starts in 2D again (state adjusted while rendering, not in an effect).
   const [wasOpen, setWasOpen] = useState(isOpen);
   if (isOpen !== wasOpen) {
     setWasOpen(isOpen);
     if (isOpen) {
       setClosing(false);
-      setLook('waterfall');
+      setLook(initialLook);
     }
   }
   return (
@@ -58,7 +70,13 @@ export function Chart3DWorkspace({ title, isOpen, origin, onBack, chart }: Chart
         {chart(closing, look)}
       </div>
       <div className={cx(styles['actions'])}>
-        <View3dLook look={look} onChange={setLook} />
+        <View3dLook
+          look={look}
+          onChange={(l) => {
+            setLook(l);
+            onLook(l);
+          }}
+        />
         <Button
           variant="primary"
           onPress={() => {

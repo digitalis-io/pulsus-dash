@@ -124,9 +124,9 @@ impl OrbitCamera {
     /// plot, the front lane's bottom left at the plot's bottom left and the deepest lane's top
     /// right at its top right, so every lane keeps the same x and value scales.
     pub fn oblique_pose(plot: PlotCamera, aspect: f64, depth: f64) -> Self {
-        let r = oblique_rise(depth);
-        let (w, h) = (aspect * (1.0 + r), 1.0 + r);
-        let half = h / 2.0;
+        let (rx, ry) = (oblique_rise(depth), oblique_rise_y(depth));
+        let (w, h) = (aspect * (1.0 + rx), 1.0 + ry);
+        let half = (1.0 + rx) / 2.0;
         Self {
             plot,
             yaw: 0.0,
@@ -173,8 +173,20 @@ pub fn oblique_rise(depth: f64) -> f64 {
 /// deepest lane [`oblique_rise`] up and as far right, whatever the box's depth. World x is
 /// `shear.x · aspect` per unit of depth.
 pub fn oblique_shear(depth: f64) -> glam::DVec2 {
-    let k = oblique_rise(depth) / depth.max(1e-6);
-    glam::DVec2::new(k, k)
+    let d = depth.max(1e-6);
+    glam::DVec2::new(oblique_rise(depth) / d, oblique_rise_y(depth) / d)
+}
+
+/// How far the deepest lane sits above the front lane in the oblique pose, as a share of a lane's
+/// height (owner decision 2026-11-30): more for more lanes, so the lanes get shorter and the stack
+/// stays readable (a spectral waterfall); the front lane's height is `1 / (1 + rise_y)` of the plot.
+pub fn oblique_rise_y(depth: f64) -> f64 {
+    (0.25 + 0.5 * depth).clamp(0.3, 3.0)
+}
+
+/// The oblique pose's vertical scale against its horizontal one: the lanes' amplitude.
+fn oblique_stretch(depth: f64) -> f64 {
+    (1.0 + oblique_rise(depth)) / (1.0 + oblique_rise_y(depth))
 }
 
 /// The smallest distance at which every box corner is inside `margin` of NDC (bisection).
@@ -229,6 +241,8 @@ struct Pose {
     shear: glam::DVec2,
     /// The upright view's vertical lens shift, NDC (0 for the other projections).
     shift: f64,
+    /// The vertical scale against the horizontal (the oblique waterfall's lane amplitude; 1 else).
+    stretch: f64,
 }
 
 /// Below this field of view the perspective morph uses its orthographic limit (≤ 0.25 px apart at
@@ -252,6 +266,7 @@ impl Pose {
                 fov: Some(fov_y),
                 shear: glam::DVec2::ZERO,
                 shift: o.pitch.tan() / tan,
+                stretch: 1.0,
             };
         }
         Self {
@@ -267,6 +282,10 @@ impl Pose {
                 _ => glam::DVec2::ZERO,
             },
             shift: 0.0,
+            stretch: match o.projection {
+                Projection::Oblique { .. } => oblique_stretch(o.depth),
+                _ => 1.0,
+            },
         }
     }
 
@@ -279,6 +298,7 @@ impl Pose {
             fov: None,
             shear: glam::DVec2::ZERO,
             shift: 0.0,
+            stretch: 1.0,
         }
     }
 
@@ -294,6 +314,7 @@ impl Pose {
             fov,
             shear: end.shear * t,
             shift: end.shift * t,
+            stretch: 1.0 + (end.stretch - 1.0) * t,
         }
     }
 }
@@ -340,7 +361,7 @@ fn pose_matrix_unsheared(p: &Pose, a: f64, corners: [glam::DVec3; 8]) -> glam::D
             let (zn, zf) = (zn - pad, zf + pad);
             let proj = glam::DMat4::from_cols(
                 glam::DVec4::new(1.0 / (p.s * a), 0.0, 0.0, 0.0),
-                glam::DVec4::new(0.0, 1.0 / p.s, 0.0, 0.0),
+                glam::DVec4::new(0.0, p.stretch / p.s, 0.0, 0.0),
                 glam::DVec4::new(0.0, 0.0, 1.0 / (zf - zn), 0.0),
                 glam::DVec4::new(0.0, 0.0, -zn / (zf - zn), 1.0),
             );

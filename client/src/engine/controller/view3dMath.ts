@@ -92,8 +92,23 @@ export function obliqueRise(depth: number): number {
  * `oblique_shear`): world x moves `shear[0] · a` per unit of depth.
  */
 export function obliqueShear(depth: number): readonly [number, number] {
-  const k = obliqueRise(depth) / Math.max(depth, 1e-6);
-  return [k, k];
+  const d = Math.max(depth, 1e-6);
+  return [obliqueRise(depth) / d, obliqueRiseY(depth) / d];
+}
+
+/**
+ * How far the deepest lane sits above the front lane, as a share of a lane's height (`dash-scene`
+ * `oblique_rise_y`): the lanes get shorter with more of them.
+ */
+export function obliqueRiseY(depth: number): number {
+  return Math.min(3, Math.max(0.3, 0.25 + 0.5 * depth));
+}
+
+/** The oblique pose's vertical scale against its horizontal one (the lanes' amplitude). */
+function stretchOf(p: Pose): number {
+  return p.projection.kind === 'oblique'
+    ? (1 + obliqueRise(p.depth)) / (1 + obliqueRiseY(p.depth))
+    : 1;
 }
 
 /** `world` sheared by the pose's oblique shear (unchanged for the other projections). */
@@ -146,7 +161,7 @@ export function project(
     const d = sub(sheared(pose, a, world), pose.target);
     const h = pose.projection.halfHeight;
     nx = dot(d, r) / (h * a);
-    ny = dot(d, u) / h;
+    ny = (dot(d, u) * stretchOf(pose)) / h;
   }
   return {
     x: s.plot.x + ((nx + 1) / 2) * s.plot.width,
@@ -180,7 +195,7 @@ export function ray(
     return { o: eye(pose) ?? pose.target, d: mul(dir, 1 / n) };
   }
   const h = pose.projection.halfHeight;
-  const o = add(add(pose.target, mul(r, nx * h * a)), mul(u, ny * h));
+  const o = add(add(pose.target, mul(r, nx * h * a)), mul(u, (ny * h) / stretchOf(pose)));
   // In the oblique pose the ray is a straight line in the sheared space: back to world.
   const d = unsheared(pose, a, f);
   const n = Math.hypot(...d);
@@ -256,10 +271,10 @@ export function defaultPose(s: Stage3d, depth: number): Pose {
  */
 export function obliquePose(s: Stage3d, depth: number): Pose {
   const a = s.plot.width / s.plot.height;
-  const r = obliqueRise(depth);
-  const w = a * (1 + r);
-  const h = 1 + r;
-  const half = h / 2;
+  const rx = obliqueRise(depth);
+  const w = a * (1 + rx);
+  const h = 1 + obliqueRiseY(depth);
+  const half = (1 + rx) / 2;
   return {
     yaw: 0,
     pitch: 0,
