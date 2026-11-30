@@ -444,7 +444,7 @@ export function galleryEntries(w: TimeWindow, seed?: number): GalleryEntry[] {
         colourBy: { d2: 'value', d3: 'value', axis: 'left' },
         colourDomain: { lo: 0, hi: 1 },
       },
-      data: lines(28, 3, 240, 'node_cpu_utilisation', 0.55, 0.35),
+      data: lines(28, 3, 240, 'node_cpu_by_value', 0.55, 0.35),
     },
     {
       id: 'line-colour-thresholds',
@@ -455,7 +455,7 @@ export function galleryEntries(w: TimeWindow, seed?: number): GalleryEntry[] {
         thresholds: COLOUR_STEPS,
         colourBy: { d2: 'thresholds', d3: 'thresholds', axis: 'left' },
       },
-      data: lines(29, 2, 240, 'node_cpu_utilisation', 0.78, 0.2),
+      data: lines(29, 2, 240, 'node_cpu_banded', 0.78, 0.2),
     },
     {
       id: 'line-colour-thresholds-fill',
@@ -467,7 +467,7 @@ export function galleryEntries(w: TimeWindow, seed?: number): GalleryEntry[] {
         style: { fill: { opacity: 40, gradient: 'opacity' }, stack: null },
         colourBy: { d2: 'thresholds', d3: 'thresholds', axis: 'left' },
       },
-      data: lines(22, 1, 240, 'node_cpu_utilisation', 0.78, 0.2),
+      data: lines(30, 1, 240, 'node_cpu_filled', 0.78, 0.2),
     },
     {
       id: 'line-colour-forced',
@@ -480,7 +480,7 @@ export function galleryEntries(w: TimeWindow, seed?: number): GalleryEntry[] {
         bandPatterns: true,
         glow: false,
       },
-      data: lines(22, 1, 240, 'node_cpu_utilisation', 0.78, 0.2),
+      data: lines(31, 1, 240, 'node_cpu_patterned', 0.78, 0.2),
     },
   ];
 }
