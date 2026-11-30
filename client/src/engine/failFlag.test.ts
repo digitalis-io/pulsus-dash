@@ -74,4 +74,16 @@ describe('markOnFailure (plan #256 §3.2, §4.2)', () => {
     expect(f.sessionFailed()).toBe(true);
     expect(sessionStorage.getItem(KEY)).toBe('1');
   });
+
+  it('keeps the failure’s reason for the session (`data-engine-reason`, the boot log)', async () => {
+    const f = await load();
+    expect(f.sessionFailedReason()).toBeNull();
+    await expect(
+      f.markOnFailure(() => Promise.reject(new Error('engine status timeout')))(),
+    ).rejects.toThrow('engine status timeout');
+    expect(f.sessionFailedReason()).toBe('engine status timeout');
+    expect(sessionStorage.getItem(KEY)).toBe('1');
+    const g = await load();
+    expect(g.sessionFailedReason()).toBe('engine status timeout');
+  });
 });

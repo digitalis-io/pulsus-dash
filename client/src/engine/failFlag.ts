@@ -54,3 +54,8 @@ export function clearSessionFailed(): void {
     // Nothing to clear.
   }
 }
+
+/** Stub (the failing tests' commit). */
+export function sessionFailedReason(): string | null {
+  return null;
+}

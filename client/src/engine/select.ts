@@ -80,3 +80,8 @@ export function engineFlagCanvas2d(): boolean {
   const flag = new URLSearchParams(search).get('engine') ?? import.meta.env.VITE_ENGINE;
   return flag === 'canvas2d';
 }
+
+/** Stub (the failing tests' commit). */
+export function canvas2dReason(_p: Probe, _failed: string | null): string {
+  return '';
+}
