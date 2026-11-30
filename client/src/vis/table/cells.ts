@@ -25,6 +25,12 @@ export const DRAWN_CELLS: ReadonlySet<CellType> = new Set<CellType>([
   'link',
 ]);
 
+/** A `colorBackground` fill (T22-025): the state, and `basic` (its colour) or `gradient` (the ramp). */
+export interface CellTint {
+  readonly state: State;
+  readonly mode: 'basic' | 'gradient';
+}
+
 export type CellContent =
   | {
       readonly kind: 'text';
@@ -34,6 +40,8 @@ export type CellContent =
       readonly numeric: boolean;
       /** `colorText`: the text in the state colour with the glyph; null for plain text. */
       readonly state: State | null;
+      /** `colorBackground` (T22-025): the cell's fill; null for none. */
+      readonly tint: CellTint | null;
     }
   | { readonly kind: 'state'; readonly state: State | null; readonly align: Align }
   | {
@@ -122,7 +130,7 @@ export function cellContent(
         align: align === 'auto' ? 'left' : a,
       };
     case 'colorText':
-      return { kind: 'text', text, align: a, numeric, state: cellState(m, f.id, row) };
+      return { kind: 'text', text, align: a, numeric, state: cellState(m, f.id, row), tint: null };
     case 'link': {
       const vars = (name: string): string | undefined => {
         if (name === '__value') return text;
@@ -136,7 +144,7 @@ export function cellContent(
       return { kind: 'link', text: label, href, align: a };
     }
     default:
-      return { kind: 'text', text, align: a, numeric, state: null };
+      return { kind: 'text', text, align: a, numeric, state: null, tint: null };
   }
 }
 
