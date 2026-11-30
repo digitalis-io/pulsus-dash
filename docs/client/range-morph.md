@@ -114,7 +114,8 @@ hover, so a chart under the pointer would glide when its answer came in.
 lines only). A bar chart changes in place.
 
 **Stats.** A stat tile follows as a line does: it holds until the answer is in, then its sparkline
-glides with the window (it runs on to the nearest point past each end of the window, clipped to the
+glides with the window (a grid's tiles too, in the same frame as the board's other charts; their
+numbers cut in, only a single tile counts) (it runs on to the nearest point past each end of the window, clipped to the
 tile, so a point enters along its segment). With the glide, the number counts from the one on screen
 to the new value and the sparkline's value range eases to the new one, on the same token and curve
 (`canvas2d/statMotion.ts`); the eased range always holds the new points, so none leaves the tile. Both ends whole: the number counts in whole steps; otherwise it tweens.
