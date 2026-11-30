@@ -116,8 +116,13 @@ pub(super) struct PassU {
     pub(super) pad: [u32; 2],
 }
 
-/// The draw uniform (`line.wgsl` `View`, 304 bytes; plan #68 C2c2 appends the pass fields, the
-/// range morph the reveal).
+/// The waterfall's back lanes (owner direction, #69 Part 1): their contrast against the background
+/// (`opacity.dimmed`) and their width against the front lane's.
+const BACK_LANE_ALPHA: f32 = dash_tokens::opacity::DIMMED;
+const BACK_LANE_WIDTH: f32 = 0.6;
+
+/// The draw uniform (`line.wgsl` `View`; plan #68 C2c2 appends the pass fields, the range morph
+/// the reveal, #69 Part 1 the 3D fields).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 struct ViewU {
@@ -145,6 +150,10 @@ struct ViewU {
     depth3u: [u32; 4],
     /// #69 Part 1: the depth cue (k_w, k_z, k_0, 0).
     cue: [f32; 4],
+    /// #69 Part 1: the waterfall's front lane (lane, the others' contrast and width; < 0: none).
+    front: [f32; 4],
+    /// #69 Part 1: the background the other lanes are mixed toward.
+    front_bg: [f32; 4],
 }
 
 /// A buffer that grows on demand and is never shrunk (L3).
@@ -682,6 +691,8 @@ impl Renderer {
             depth3d: [1.0, 1.0, 0.0, 0.0],
             depth3u: [u32::MAX, 0, 0, 0],
             cue: [0.0; 4],
+            front: [-1.0, 1.0, 1.0, 0.0],
+            front_bg: f.list.clear.to_f32(),
         };
         let v = if f.depth.is_some() {
             let d = &f.list.view;
@@ -703,6 +714,18 @@ impl Renderer {
                 ],
                 depth3u: [f.line3d.fade_from, f.ribbon, 1, u32::from(f.line3d.angular)],
                 cue: d.cue,
+                // The other lanes recede as the morph's second half runs (2D at its start).
+                front: if f.line3d.front_lane == u32::MAX {
+                    [-1.0, 1.0, 1.0, 0.0]
+                } else {
+                    let q = crate::text::second_half(d.p);
+                    [
+                        f.line3d.front_lane as f32,
+                        1.0 - (1.0 - BACK_LANE_ALPHA) * q,
+                        1.0 - (1.0 - BACK_LANE_WIDTH) * q,
+                        0.0,
+                    ]
+                },
                 ..v
             }
         } else {

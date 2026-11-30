@@ -29,6 +29,12 @@ struct View {
   depth3u: vec4<u32>,
   // VL-023's depth cue (k_w, k_z, k_0, strength): 0 at the box's nearest corner, 1 at its farthest.
   cue: vec4<f32>,
+  // The waterfall's front lane (owner direction, #69 Part 1; VIZ-085): x the lane (< 0: none),
+  // y the other lanes' contrast (their colour mixed toward the background), z their width scale;
+  // both reach their value over the morph.
+  front: vec4<f32>,
+  // The background the other lanes' colours are mixed toward (the clear colour).
+  front_bg: vec4<f32>,
 };
 
 const ALL_LANES: u32 = 0xFFFFFFFFu;
@@ -80,6 +86,23 @@ fn lit(rgb: vec3<f32>, cue: f32) -> vec3<f32> {
 
 fn to_clip(p: vec2<f32>) -> vec4<f32> {
   return vec4<f32>(p.x / view.device_px.x * 2.0 - 1.0, 1.0 - p.y / view.device_px.y * 2.0, 0.0, 1.0);
+}
+
+/// `rgb` of `lane`: a back lane of the waterfall mixed toward the background (opaque, so its
+/// overlapping segments do not add up).
+fn lane_rgb(lane: u32, rgb: vec3<f32>) -> vec3<f32> {
+  if (view.front.x >= 0.0 && f32(lane) != view.front.x) {
+    return mix(view.front_bg.rgb, rgb, view.front.y);
+  }
+  return rgb;
+}
+
+/// The width scale of `lane`: the waterfall's back lanes are thinner than its front lane.
+fn lane_width(lane: u32) -> f32 {
+  if (view.front.x >= 0.0 && f32(lane) != view.front.x) {
+    return view.front.z;
+  }
+  return 1.0;
 }
 
 /// `to_clip` at depth `z` (the depth-tested draw).

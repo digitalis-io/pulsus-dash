@@ -67,7 +67,7 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f3
   o.colour = view.colours[min(slot, 9u)];
   // #69 Part 1: the lanes past the 2D cap fade in; the item's alpha (the ribbon crossfade).
   if (kind != 3u) {
-    o.colour = vec4<f32>(o.colour.rgb, o.colour.a * item_alpha(lane));
+    o.colour = vec4<f32>(lane_rgb(lane, o.colour.rgb), o.colour.a * item_alpha(lane));
   }
   o.depth = 0.0;
   o.cue = 0.0;
@@ -129,8 +129,8 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f3
   if (kind == 2u) {
     yb = ya;
   }
-  var r = view.width_css * 0.5 * view.dpr;
-  if (kind == 2u) { r = view.width_css * view.dpr; }
+  var r = view.width_css * 0.5 * view.dpr * lane_width(lane);
+  if (kind == 2u) { r = view.width_css * view.dpr * lane_width(lane); }
   let ends = clip_rows(device(xa, ya, z), device(xbb, yb, z), r + 2.0);
   if (view.depth3u.z == 1u) {
     let da = depth_of(xa, ya, z);
