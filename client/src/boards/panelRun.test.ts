@@ -433,6 +433,29 @@ describe('unit:panel-view LogQL', () => {
   });
 });
 
+describe('unit:panel-view LogQL counts (T27-002, owner decision 2026-12-01)', () => {
+  const nullsOf = (v: ReturnType<typeof panelView>): unknown =>
+    v.kind === 'frame' && v.spec.kind === 'line' ? v.spec.style?.nulls : 'not a line';
+
+  it('a count of log lines draws a step with no sample as 0 unless the panel sets nulls', () => {
+    const count = frameRun({ logKind: 'series', result: fromRange({ ...SER, countLike: true }) });
+    expect(nullsOf(panelView(count, { kind: 'line' }, 'C'))).toEqual({ mode: 'zero' });
+    expect(
+      nullsOf(panelView(count, { kind: 'line', options: { drawStyle: 'bars' } }, 'C')),
+    ).toEqual({ mode: 'zero' });
+    expect(nullsOf(panelView(count, { kind: 'line', options: { nulls: 'gap' } }, 'C'))).toBe(
+      undefined,
+    );
+    expect(nullsOf(panelView(count, { kind: 'line', options: { nulls: 'connect' } }, 'C'))).toEqual(
+      { mode: 'connect', belowMs: null },
+    );
+    const series = streamRun(PAGER, st({ phase: 'series', series: { ...SER, countLike: true } }));
+    expect(nullsOf(panelView(series, { kind: 'auto' }, 'S'))).toEqual({ mode: 'zero' });
+    const other = frameRun({ logKind: 'series', result: fromRange(SER) });
+    expect(nullsOf(panelView(other, { kind: 'line' }, 'C'))).toBe(undefined);
+  });
+});
+
 describe('barchart boundary (#173 Part 2)', () => {
   it('a board `auto` panel with a reducer over 5 range series stays a line', () => {
     const five: RangeResult = {

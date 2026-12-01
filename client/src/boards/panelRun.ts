@@ -33,7 +33,7 @@ import { piePlan, type PieModel, type PiePlan } from '../vis/pie';
 import { bargaugeModel, type BargaugeModel } from '../vis/bargauge';
 import { framePlan, type FramePlan } from '../vis/framePlan';
 import { statPlan, type StatPlan } from '../vis/stat';
-import { resolveStyle } from '../vis/style';
+import { resolveStyle, ZERO_NULLS } from '../vis/style';
 import { resolveColourBy } from '../vis/colourBy';
 import { bulletPlan, gaugePlan, type BulletPlan, type GaugePlan } from '../vis/gauge';
 import { thresholdLines, type Thresholds } from '../vis/thresholds';
@@ -385,9 +385,15 @@ function spansDecades(data: Extract<FrameData, { kind: 'series' }>): boolean {
   return min !== Infinity && max > min * 10 ** AUTO_LOG_DECADES;
 }
 
-export function withStyle(spec: VisSpec, panelVis: DataPanelSpec['vis']): VisSpec {
+export function withStyle(
+  spec: VisSpec,
+  panelVis: DataPanelSpec['vis'],
+  r?: ExploreResult,
+): VisSpec {
   if (spec.kind !== 'line') return spec;
-  const style = resolveStyle(panelVis.options);
+  // A LogQL count of log lines: a step with no sample is 0 unless the panel sets `nulls` (T27-002).
+  const count = r?.kind === 'series' && r.countLike === true;
+  const style = resolveStyle(panelVis.options, count ? ZERO_NULLS : null);
   const below = panelVis.thresholds?.direction === 'below';
   // T30-001: the colour source of each view (forced colours are the frame's, `ChartFrame`).
   const colourBy = resolveColourBy(
@@ -568,6 +574,7 @@ function frameView(
       withStyle(
         withStateOptions(withGraphMode(withThresholds(plan.spec, thresholds), panelVis), panelVis),
         panelVis,
+        r,
       ),
       panelVis,
       plan.data,

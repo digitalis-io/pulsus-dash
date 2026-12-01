@@ -166,6 +166,13 @@ describe('unit:logs-run', () => {
     expect(p.data).toEqual({ kind: 'series', series: s.series });
   });
 
+  it('metricPlan: a count of log lines draws a step with no sample as 0 (T27-002)', () => {
+    const s = { ...series(1), countLike: true as const };
+    const p = metricPlan(s);
+    expect(p.spec?.kind === 'line' ? p.spec.style?.nulls : null).toEqual({ mode: 'zero' });
+    expect(p.data).toEqual({ kind: 'series', series: s.series });
+  });
+
   it('firstPageError: the tail error of a failed first page only', () => {
     const e = new Error('x');
     expect(firstPageError(null)).toBeNull();
