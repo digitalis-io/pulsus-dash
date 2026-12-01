@@ -96,11 +96,14 @@ test.describe('e2e:inspector (fake)', () => {
         await clickAt(page, await plotPoint(page, 'p3', P_T, 0.5, K_FROM, K_TO));
         await expect(heading(page)).toHaveText('latency buckets');
         await expect(aside(page)).toContainText('Range');
-        // p4 stat: its inspect button.
-        await page
-          .getByRole('button', { name: 'Inspect p99 now' })
+        // p4 stat: P99's series draw a tile grid (#468), each tile its own button; a click on the
+        // first tile (its left part, clear of the open sheet) inspects that tile (T22-007).
+        await panel(page, 'p4')
+          .locator('[data-stat-tile]')
+          .first()
           .click({ position: { x: 24, y: 24 } });
         await expect(heading(page)).toHaveText('p99 now');
+        await expect(panel(page, 'p4')).toHaveAttribute('data-inspector-origin', '');
         // p5 logs: a row click.
         // A panel runs once it is on screen (T07-012).
         await panel(page, 'p5').scrollIntoViewIfNeeded();
