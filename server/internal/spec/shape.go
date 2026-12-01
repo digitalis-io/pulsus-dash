@@ -59,9 +59,13 @@ var (
 
 	gridShape  = []field{{"x", true, tInt}, {"y", true, tInt}, {"w", true, tInt}, {"h", true, tInt}}
 	queryShape = []field{{"lang", true, tString}, {"text", true, tString}}
-	// Board spec v15 (#204): one query of a multi-query panel, with its own legend name template.
+	// Board spec v28 (#543, SRF-079): a panel's query takes its stable top-k statistic; a
+	// variable's query does not.
+	panelQueryShape = []field{{"lang", true, tString}, {"text", true, tString}, {"rankBy", false, tString}}
+	// Board spec v15 (#204): one query of a multi-query panel, with its own legend name template;
+	// v28 (#543) its rankBy.
 	queryRefShape = []field{{"ref", true, tString}, {"lang", true, tString}, {"text", true, tString},
-		{"legendFormat", false, tString}}
+		{"legendFormat", false, tString}, {"rankBy", false, tString}}
 	// Board spec v2 (#64 Part B §3.1): thresholds and legend are optional members of vis.
 	stepShape       = []field{{"value", true, tNumber}, {"state", true, tString}, {"label", true, tString}}
 	thresholdsShape = []field{{"direction", true, tString},
@@ -208,7 +212,7 @@ var (
 		{"grid", true, valueType{kind: kObject, shape: gridShape}},
 		// Optional from board spec v5 (#198 Part 1): the rules pass requires it on a data panel and
 		// refuses it on a widget (validate.go).
-		{"query", false, valueType{kind: kObject, shape: queryShape}},
+		{"query", false, valueType{kind: kObject, shape: panelQueryShape}},
 		// Board spec v15 (#204): the refs A to D of a multi-query panel; the rules pass requires
 		// exactly one of query and queries on a data panel.
 		{"queries", false, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: queryRefShape}}},

@@ -82,6 +82,8 @@ type rangeRequest struct {
 	RangeMs   *int64   `json:"range_ms"`
 	// Filters are the label filters (#193), checked by the planner.
 	Filters []labelfilter.Filter `json:"filters"`
+	// Rank is a stable top-k's statistic (#543, T07-032); absent = per step.
+	Rank *string `json:"rank"`
 }
 
 type instantRequest struct {
@@ -232,6 +234,14 @@ func (q *dataRoutes) serveRange(w http.ResponseWriter, r *http.Request) {
 		writeReqError(w, e)
 		return
 	}
+	rank := promplan.RankNone
+	if req.Rank != nil {
+		rank = promplan.RankBy(*req.Rank)
+		if rank == promplan.RankNone || !promplan.ValidRank(rank) {
+			writeReqError(w, fieldError("/rank", "field.range", "rank must be mean, max, p95 or last"))
+			return
+		}
+	}
 	grid, err := rangeGrid(from, to, int(width), req.StepMs)
 	if errors.Is(err, pulsusdb.ErrStepNotOnLadder) {
 		writeReqError(w, fieldError("/step_ms", "field.range", err.Error()))
@@ -244,32 +254,68 @@ func (q *dataRoutes) serveRange(w http.ResponseWriter, r *http.Request) {
 	rate := req.Rate == nil || *req.Rate
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
-	pr, e := q.planFor(ctx, w, tenant, promplan.Inputs{Query: *req.Query, Vars: req.Vars, Kind: promplan.KindRange, Rate: rate, StepMs: grid.Step,
-		RangeMs: rangeMs, Filters: req.Filters})
+	in := promplan.Inputs{Query: *req.Query, Vars: req.Vars, Kind: promplan.KindRange, Rate: rate, StepMs: grid.Step,
+		RangeMs: rangeMs, Filters: req.Filters, Rank: rank}
+	pr, e := q.planFor(ctx, w, tenant, in)
 	if e != nil || pr == nil {
 		if e != nil {
 			writeReqError(w, e)
 		}
 		return
 	}
-	rs, err := q.d.PulsusDB.QueryRange(ctx, pr.rc, pulsusdb.RangeQuery{Query: pr.planned.Query,
-		Start: time.UnixMilli(grid.Start), End: time.UnixMilli(grid.End), Step: time.Duration(grid.Step) * time.Millisecond, Timeout: timeout})
+	read := func(p promplan.Planned) (*pulsusdb.ResultStream, error) {
+		return q.d.PulsusDB.QueryRange(ctx, pr.rc, pulsusdb.RangeQuery{Query: p.Query,
+			Start: time.UnixMilli(grid.Start), End: time.UnixMilli(grid.End), Step: time.Duration(grid.Step) * time.Millisecond, Timeout: timeout})
+	}
+	rs, err := read(pr.planned)
 	if err != nil {
 		q.failPlanned(w, r, err, pr.planned)
 		return
 	}
 	defer func() { _ = rs.Close() }()
-	first, err := nextSeries(rs)
+	var src frameSource = rs
+	if ranked := pr.planned.Rank; ranked != nil {
+		// Stable top-k (§4.1, T07-032): all of X is read, the set kept, then streamed. One
+		// timeout_ms bounds the read and any fallback.
+		out, tooMany, n, err := promplan.SelectRanked(rs, *ranked)
+		switch {
+		case err != nil:
+			q.failPlanned(w, r, err, pr.planned)
+			return
+		case tooMany:
+			// A cut read of X is never ranked: the text as written, per step.
+			_ = rs.Close()
+			in.Rank = promplan.RankNone
+			fb, e := q.planFor(ctx, w, tenant, in)
+			if e != nil || fb == nil {
+				if e != nil {
+					writeReqError(w, e)
+				}
+				return
+			}
+			fb.planned = fb.planned.Declined(rank, promplan.DeclineTooMany, n)
+			q.d.Logger.InfoContext(ctx, "promql_rank_fallback", "tenant", pr.rc.Tenant.Binding.Slug, "series", n, "request_id", pr.rc.RequestID)
+			pr = fb
+			if rs, err = read(pr.planned); err != nil {
+				q.failPlanned(w, r, err, pr.planned)
+				return
+			}
+			src = rs
+		default:
+			src = out
+		}
+	}
+	first, err := nextSeries(src)
 	if err != nil && !errors.Is(err, io.EOF) {
 		q.failPlanned(w, r, err, pr.planned)
 		return
 	}
 	h := streamHead{planned: appendPlanned(nil, pr.planned.Wire()), typesWarning: pr.typesWarning}
 	if wantsArrow(r) {
-		q.streamArrow(w, r, pr.rc, h, pr.planned, rs, grid, from, first)
+		q.streamArrow(w, r, pr.rc, h, pr.planned, src, grid, from, first)
 		return
 	}
-	q.stream(w, r, pr.rc, h, rs, grid, first, "promql_stream_aborted")
+	q.stream(w, r, pr.rc, h, src, grid, first, "promql_stream_aborted")
 }
 
 // rangeGrid is the range route's grid: at the client's ladder step when it sent one (the range
@@ -309,7 +355,7 @@ type streamHead struct {
 // header was written resets the connection, so the browser never sees a truncated body as valid.
 // The body starts with h's kind and planned members, in that order (T06-029: PromQL
 // {"planned":…, LogQL {"kind":"series","planned":…). abortMsg is the log message of a reset.
-func (q *dataRoutes) stream(w http.ResponseWriter, r *http.Request, rc *core.RequestCtx, h streamHead, rs *pulsusdb.ResultStream,
+func (q *dataRoutes) stream(w http.ResponseWriter, r *http.Request, rc *core.RequestCtx, h streamHead, rs frameSource,
 	g pulsusdb.Grid, first *pulsusdb.Series, abortMsg string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)

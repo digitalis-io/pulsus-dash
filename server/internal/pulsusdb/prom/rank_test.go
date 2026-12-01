@@ -194,6 +194,9 @@ func near(a, b float64) bool {
 	if math.IsNaN(a) || math.IsNaN(b) {
 		return math.IsNaN(a) && math.IsNaN(b)
 	}
+	if a == b {
+		return true
+	}
 	return math.Abs(a-b) <= 1e-9*math.Max(1, math.Abs(b))
 }
 
@@ -397,5 +400,55 @@ func TestApplyWrapsSortCollide(t *testing.T) {
 	if len(got) != 1 || label(got[0], "j") != "x" || len(got[0].Labels) != 1 || !got[0].Present[0] || !got[0].Present[1] ||
 		got[0].Values[0] != 2 || got[0].Values[1] != 6 {
 		t.Errorf("disjoint merge: %+v", got)
+	}
+}
+
+// bench:stable-topk-select (plan #543 §5, T05 §7.1): 577 series of 1 008 points (7 d at 600 s), top
+// 10 by p95; report only, ≤ 30 ms an operation on the reference host.
+func BenchmarkStableTopKSelect(b *testing.B) {
+	const series, points = 577, 1008
+	base := make([]*pulsusdb.Series, series)
+	ts := make([]int64, points)
+	for i := range ts {
+		ts[i] = int64(i) * 600_000
+	}
+	for i := range base {
+		ls := []pulsusdb.Label{{Name: "pod", Value: "p" + strings.Repeat("x", i%7) + string(rune('a'+i%26))}, {Name: "i", Value: strings.Repeat("1", i%50)}}
+		s := &pulsusdb.Series{Labels: ls, Key: keyhash.Labels(ls), Timestamps: ts, Values: make([]float64, points), Present: make([]bool, points)}
+		for j := range points {
+			s.Values[j], s.Present[j] = math.Sin(float64(i*j))*float64(i), j%13 != 0
+		}
+		base[i] = s
+	}
+	r := Rank{Op: "topk", K: 10, By: RankP95}
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, _, _, err := SelectRanked(&sliceStream{ss: base}, r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// The selection gives the sorted quantile for every rank and length.
+func TestQuantileSelection(t *testing.T) {
+	for n := 1; n <= 40; n++ {
+		for seed := range 5 {
+			vs := make([]float64, n)
+			for i := range vs {
+				vs[i] = float64((i*7919 + seed*104729) % 13)
+			}
+			sorted := slices.Clone(vs)
+			slices.Sort(sorted)
+			for _, q := range []float64{0, 0.25, 0.5, 0.95, 1} {
+				rank := q * float64(n-1)
+				lo := math.Floor(rank)
+				hi := math.Min(float64(n-1), lo+1)
+				w := rank - lo
+				want := sorted[int(lo)]*(1-w) + sorted[int(hi)]*w
+				if got := quantile(q, slices.Clone(vs)); !near(got, want) {
+					t.Fatalf("n %d seed %d q %v = %v, want %v", n, seed, q, got, want)
+				}
+			}
+		}
 	}
 }
