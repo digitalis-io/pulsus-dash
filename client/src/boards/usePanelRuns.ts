@@ -68,7 +68,7 @@ function refRanks(
   return refs.map((r) => {
     const q = saved.find((x) => x.ref === r.ref);
     if (q === undefined || q.lang === 'expression') return { rank: null, usedBy: null };
-    const own = rankToSend(panel.vis.kind, q.rankBy, r.text);
+    const own = rankToSend(panel.vis.kind, q.rankBy, r.text, panel.vis.options);
     const user = users.find((e) => referencedRefs(texts[e.ref] ?? e.text).includes(r.ref));
     if (user === undefined) return { rank: own, usedBy: null };
     return { rank: null, usedBy: own === null ? null : user.ref };

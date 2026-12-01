@@ -233,7 +233,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       ? null
       : a.rank !== undefined
         ? a.rank
-        : rankToSend(panel.vis.kind, rankBy, text);
+        : rankToSend(panel.vis.kind, rankBy, text, panel.vis.options);
   const sentPairs = useMemo(() => panelVars(text, vars), [text, vars]);
   const varsJson = useMemo(() => JSON.stringify(sentPairs), [sentPairs]);
   // The bar chart's baseline run (plan #173 Part 3b §4.2), and a stat's (T22-012, #174): its
