@@ -109,6 +109,7 @@ fn list(chunk: Arc<Chunk>, camera: Camera, spacing: f32, theme: Theme, strength:
         morph_t: 1.0,
         p: 1.0,
         plot_h: 400.0,
+        plot_x: PLOT[0] as f32,
         billboards: true,
         back_lane: (n - 1) as f32,
         cue: cue.map(|c| c as f32),

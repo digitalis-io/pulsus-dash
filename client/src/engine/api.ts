@@ -1037,6 +1037,11 @@ export interface ChartFrame {
   /** The 3D look (owner decision 2026-11-30); absent or a no-op without 3D. */
   setView3dStyle?(style: 'waterfall' | 'perspective'): void;
   /**
+   * Stops drawing at once: no more frames, input or view records until `dispose` (the 3D
+   * workspace's Close, owner decision 2026-12-01). Absent: a frame that draws only when told.
+   */
+  freeze?(): void;
+  /**
    * The host's emphasised series (#535): a legend row under the pointer or the keyboard
    * crosshair's row, by key; null = none. A line chart draws it as it draws its own pointer
    * hover's (which wins over it): in 2D the series wider over the others dimmed, unless a
