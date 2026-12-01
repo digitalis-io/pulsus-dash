@@ -14,12 +14,17 @@ export interface Clock {
   epoch: () => number;
   /** epoch + 1, then every listener is called. Never changes the anchor. */
   refreshed: () => void;
+  /** The count of `refreshedManually()` calls (Refresh now); starts at 0. */
+  manual: () => number;
+  /** Refresh now: epoch + 1 and manual + 1, then every listener is called. */
+  refreshedManually: () => void;
   subscribe: (cb: () => void) => () => void;
 }
 
 export function createClock(nowFn: () => number = Date.now): Clock {
   let anchor = nowFn();
   let epoch = 0;
+  let manual = 0;
   const listeners = new Set<() => void>();
   return {
     now: () => nowFn(),
@@ -31,6 +36,12 @@ export function createClock(nowFn: () => number = Date.now): Clock {
     epoch: () => epoch,
     refreshed() {
       epoch += 1;
+      for (const cb of [...listeners]) cb();
+    },
+    manual: () => manual,
+    refreshedManually() {
+      epoch += 1;
+      manual += 1;
       for (const cb of [...listeners]) cb();
     },
     subscribe(cb) {

@@ -9,7 +9,9 @@ import { ApiError, type PanelSpec } from '../../api/types';
 import { VOLUME_STACK } from '../../explore/logsRun';
 import { resetQueryLanguages } from '../../boards/useQueryLanguage';
 import { LogBuffer } from '../../logs/logBuffer';
+import { requestTimeout } from '../../data/requestTimeout';
 import {
+  ABS,
   ABS_SEARCH,
   editorInEdit,
   editorOn,
@@ -286,6 +288,59 @@ describe('unit:board-log-panels', () => {
     expect([t.pages()[1]?.req.fromMs, t.pages()[1]?.req.toMs]).toEqual([T12, T13]);
     await flush();
     expect([t.pages().length, t.probes().length, t.volume.length]).toEqual([2, 2, 2]);
+  });
+
+  it('BL9b a slow stream page spans three ticks and shows; the idle panel refreshes each tick', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const t = openLogBoard([S, P], { search: ABS.replace('refresh=off', 'refresh=10s') });
+      await ready('S', 'P');
+      show('S', 'P');
+      await waitFor(() => {
+        expect(t.pages()).toHaveLength(1);
+        expect(t.range).toHaveBeenCalledTimes(1);
+      });
+      for (let k = 1; k <= 3; k++) {
+        act(() => {
+          vi.advanceTimersByTime(10_000);
+        });
+        await waitFor(() => {
+          expect(t.range).toHaveBeenCalledTimes(1 + k);
+        });
+      }
+      // The page in flight is neither aborted nor sent again; its pager is kept.
+      expect(t.pages()).toHaveLength(1);
+      expect(t.pages()[0]?.signal?.aborted).toBe(false);
+      await t.pages()[0]?.resolve(lines(3));
+      await streamShows('S', 'p0r0');
+      // The next tick runs the stream again.
+      act(() => {
+        vi.advanceTimersByTime(10_000);
+      });
+      await waitFor(() => {
+        expect(t.pages()).toHaveLength(2);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('BL9c a stream page that never settles times out with the panel error', async () => {
+    requestTimeout.ms = 200;
+    try {
+      const t = await open([S]);
+      show('S');
+      await waitFor(() => {
+        expect(t.pages()).toHaveLength(1);
+      });
+      await waitFor(() => {
+        expect(panelState('S')).toBe('error');
+      });
+      expect(within(panelOf('S')).getByRole('alert').textContent).toMatch(/timed out/);
+      expect(t.pages()[0]?.signal?.aborted).toBe(true);
+    } finally {
+      requestTimeout.ms = 60_000;
+    }
   });
 
   it('BL10 an unset variable: the message, then the raw text with vars', async () => {

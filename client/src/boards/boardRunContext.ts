@@ -22,7 +22,24 @@ export interface BoardRun {
   readonly visibility: VisibilityTracker;
   /** §4.6: false until the board's time is initialised. */
   readonly timeReady: boolean;
+  /** Which panels have a request in flight (`heldTime.ts`, refresh churn). */
+  readonly busy: BusyPanels;
 }
+
+/** Which panels have a request in flight, as an external store per panel id. */
+export interface BusyPanels {
+  busy(id: string): boolean;
+  subscribe(id: string, cb: () => void): () => void;
+  /** A request outside TanStack (a log stream page) of `owner` in panel `id` is in flight or not. */
+  report(id: string, owner: string, inFlight: boolean): void;
+}
+
+/** Outside a board: no panel is busy, so a panel's time is always the board's. */
+export const NEVER_BUSY: BusyPanels = Object.freeze({
+  busy: () => false,
+  subscribe: () => () => undefined,
+  report: () => undefined,
+});
 
 /** Every target visible at once: no IntersectionObserver. */
 export const ALWAYS_VISIBLE_TRACKER: VisibilityTracker = Object.freeze({
@@ -49,4 +66,5 @@ export const BoardRunContext = createContext<BoardRun>({
   widths: NO_WIDTHS,
   visibility: ALWAYS_VISIBLE_TRACKER,
   timeReady: true,
+  busy: NEVER_BUSY,
 });

@@ -87,6 +87,7 @@ async function fresh(mode: 'ok' | 'pending' | 'reject' = 'ok') {
         },
         visibility: { observe: () => () => undefined, disconnect: () => undefined },
         timeReady: true,
+        busy: run.NEVER_BUSY,
       }}
     >
       {children}

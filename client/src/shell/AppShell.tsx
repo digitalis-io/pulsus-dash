@@ -38,7 +38,7 @@ function ShellBody() {
   // Plan #68 C2d2 §4.4: the ST engine's banner, once per page.
   const mode = useSyncExternalStore(onEngineMode, engineMode);
   useWindowKeys(time.dispatch);
-  useAutoRefresh(time.search.refresh, time.refreshNow);
+  useAutoRefresh(time.search.refresh, time.refreshTick);
 
   useEffect(() => {
     performance.mark('shell-ready');

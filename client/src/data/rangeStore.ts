@@ -27,6 +27,7 @@ import {
 import type { RangeResult, ScopeStamp } from './decode';
 import { fillRange, type StepSource } from './rangeFill';
 import { createScheduler, type RangeClass, type Scheduler } from './rangeScheduler';
+import { withTimeout } from './requestTimeout';
 import { mergeCompleteness, slice, spanBytes, stitch, type Part } from './rangeStitch';
 import type { Grid } from './step';
 
@@ -140,6 +141,13 @@ export const SETTLED_MS = 300_000;
 export const FADE_MS = 150;
 /** The fine pass follows the coarse one after the view is unchanged this long (T07-011). */
 export const COARSE_DEBOUNCE_MS = 120;
+/**
+ * A flank or ladder bucket fetched under the view's refresh epoch at an earlier anchor (a relative
+ * refresh: each auto-refresh tick moves the anchor) is good enough for the background passes this
+ * long; past it they fetch it again. A visible bucket is always fresh by `fresh` alone, so a pan
+ * or zoom onto a flank or a ladder level refetches its volatile head first.
+ */
+export const PREFETCH_MAX_AGE_MS = 120_000;
 /** A visible run is fetched at most this many times per load (responses discarded by scope). */
 const LOAD_ATTEMPTS = 4;
 
@@ -271,6 +279,16 @@ const settled = (k: number, s: Segment): boolean =>
 
 const fresh = (k: number, s: Segment, v: { epoch: number; anchorMs: number }): boolean =>
   s.epoch === v.epoch && (settled(k, s) || s.anchorMs === v.anchorMs);
+
+/**
+ * Fresh enough for a flank or the ladder: fresh, or fetched under the same refresh epoch at an
+ * anchor at most `PREFETCH_MAX_AGE_MS` older (a relative refresh moved it).
+ */
+const prefetchFresh = (k: number, s: Segment, v: { epoch: number; anchorMs: number }): boolean =>
+  fresh(k, s, v) ||
+  (s.epoch === v.epoch &&
+    s.anchorMs <= v.anchorMs &&
+    v.anchorMs - s.anchorMs <= PREFETCH_MAX_AGE_MS);
 
 const viewKey = (v: RangeView): string =>
   `${v.idKey}|${String(v.grid.startMs)}|${String(v.grid.endMs)}|${String(v.epoch)}|${String(v.anchorMs)}|${String(v.line)}`;
@@ -648,21 +666,25 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         const g = ++gen;
         let res: RangeResult;
         try {
-          res = await d.api.queryRange(
-            id.tenant,
-            {
-              query: id.text,
-              fromMs: bucketStartMs(r.k0, id.stepMs),
-              toMs: bucketLastMs(r.k1 - 1, id.stepMs),
-              widthPx: Math.min(10_000, Math.max(1, Math.round(v.widthPx))),
-              vars: Object.fromEntries(JSON.parse(id.vars) as [string, string][]),
-              ...filtersMember(id),
-              rate: id.rate,
-              stepMs: id.stepMs,
-              ...(id.rangeMs === null ? {} : { rangeMs: id.rangeMs }),
-              priority,
-            },
-            signal,
+          // Bounded: a stalled job settles as a `timeout` error, so it never covers its
+          // buckets for good.
+          res = await withTimeout(signal, (s) =>
+            d.api.queryRange(
+              id.tenant,
+              {
+                query: id.text,
+                fromMs: bucketStartMs(r.k0, id.stepMs),
+                toMs: bucketLastMs(r.k1 - 1, id.stepMs),
+                widthPx: Math.min(10_000, Math.max(1, Math.round(v.widthPx))),
+                vars: Object.fromEntries(JSON.parse(id.vars) as [string, string][]),
+                ...filtersMember(id),
+                rate: id.rate,
+                stepMs: id.stepMs,
+                ...(id.rangeMs === null ? {} : { rangeMs: id.rangeMs }),
+                priority,
+              },
+              s,
+            ),
           );
         } catch (e) {
           // Cancelled: settled already. Preempted: the scheduler runs it again.
@@ -699,7 +721,10 @@ export function createRangeStore(d: StoreDeps): RangeStore {
     return j;
   };
 
-  /** The flanks of a line view whose visible run is fresh, then its ladder (Part B). */
+  /**
+   * The flanks of a line view whose visible run is fresh, then its ladder (Part B). A relative
+   * refresh does not refetch them: their buckets are kept while `prefetchFresh`.
+   */
   advance = (v: RangeView): void => {
     if (!v.line || !leaseValid(v.id.tenant) || v.id.scope !== scopeOf(v.id.tenant)) return;
     const i = idents.get(v.idKey);
@@ -714,7 +739,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
       const need: number[] = [];
       for (let k = f.k0; k < f.k1; k++) {
         const s = i.buckets.get(k);
-        if (s !== undefined && fresh(k, s, v)) continue;
+        if (s !== undefined && prefetchFresh(k, s, v)) continue;
         flanksDone = false;
         if (coveringJob(i, k, v) === null) need.push(k);
       }
@@ -730,7 +755,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
       if (li.bypassed || li.flanksStopped) continue;
       const need = bucketsOf(l.run).filter((k) => {
         const s = li.buckets.get(k);
-        return !(s !== undefined && fresh(k, s, v)) && coveringJob(li, k, v) === null;
+        return !(s !== undefined && prefetchFresh(k, s, v)) && coveringJob(li, k, v) === null;
       });
       for (const r of runsOf(need)) submit(li, r, v, 'background', 'ladder');
     }
