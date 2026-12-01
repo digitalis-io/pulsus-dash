@@ -107,6 +107,9 @@ type PanelQueryRef struct {
 	Lang         string  `json:"lang"`
 	Text         string  `json:"text"`
 	LegendFormat *string `json:"legendFormat,omitempty"`
+	// RankBy is a PromQL ref's stable top-k statistic (board spec v28, the rank version, #543,
+	// SRF-079): mean (absent), max, p95, last or step.
+	RankBy *string `json:"rankBy,omitempty"`
 }
 
 // Grid is a panel's position in its grid of 12 columns: column X, row Y, W columns, H rows.
@@ -121,6 +124,9 @@ type Grid struct {
 type Query struct {
 	Lang string `json:"lang"`
 	Text string `json:"text"`
+	// RankBy is a PromQL query's stable top-k statistic (board spec v28, the rank version, #543,
+	// SRF-079): mean (absent), max, p95, last or step.
+	RankBy *string `json:"rankBy,omitempty"`
 }
 
 // Vis is a panel's visualisation: auto, line, bars, heatmap, stat, logs, barchart, pie or geomap

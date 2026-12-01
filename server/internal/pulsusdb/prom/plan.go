@@ -51,6 +51,9 @@ type Inputs struct {
 	RangeMs int64
 	// Filters are the label filters (#193): every selector gains each as an equality matcher.
 	Filters []labelfilter.Filter
+	// Rank is the statistic of a stable top-k (SRF-079, T07-032), range only; RankNone ranks per
+	// step (today's behaviour).
+	Rank RankBy
 }
 
 // Planned is a plan: the text sent to PulsusDB and the facts the client reads.
@@ -63,6 +66,15 @@ type Planned struct {
 	// (L)`, or `sum by (L) (rate|increase(m[…]))` of a counter m by its metric types.
 	Partition            bool
 	StepMs, RateWindowMs int64 // RateWindowMs is 0 unless RateApplied
+	// Rank is the applied stable top-k (T07-032), nil unless applied; Decline is why a ranked
+	// request runs per step, and DeclineSeries the series read before the cap (too_many).
+	Rank          *Rank
+	Decline       RankDecline
+	DeclineSeries int
+	// rankBy is the request's statistic, and ranked whether the text has a topk or bottomk: the
+	// wire rank is present iff both.
+	rankBy RankBy
+	ranked bool
 	// sub maps Expanded to the raw text, flt the filtered text to Expanded (nil: no filters, the
 	// identity) and rw the sent text to the filtered text.
 	sub, flt, rw []segment
@@ -80,6 +92,8 @@ type PlannedWire struct {
 	Partition     bool   `json:"partition,omitempty"`
 	StepMs        int64  `json:"step_ms,omitempty"`
 	RateWindowMs  int64  `json:"rate_window_ms,omitempty"`
+	// Rank is present iff the request ranked and the text has a topk or bottomk (T07-032).
+	Rank *RankWire `json:"rank,omitempty"`
 }
 
 // Wire is the plan's wire form.

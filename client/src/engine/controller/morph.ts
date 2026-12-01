@@ -198,3 +198,8 @@ export function sameSeries(a: readonly SeriesFrame[], b: readonly SeriesFrame[])
     );
   });
 }
+
+/** Stub. */
+export function sameKeys(_a: readonly SeriesFrame[], _b: readonly SeriesFrame[]): boolean {
+  return true;
+}

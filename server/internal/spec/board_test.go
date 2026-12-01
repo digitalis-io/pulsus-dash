@@ -199,9 +199,9 @@ func TestUpcasterAcceptsV1Unchanged(t *testing.T) {
 					t.Errorf("DecodeBoard(raw, %d) = %s, want %s", v, got, want)
 				}
 			}
-			// Versions 24 to 26 (#408, the table-instant fix, #430) and 27, the colour-by version
-			// (#484): the identity again.
-			for _, v := range []int64{24, 25, 26, 27} {
+			// Versions 24 to 26 (#408, the table-instant fix, #430), 27, the colour-by version
+			// (#484), and 28, the rank version (#543): the identity again.
+			for _, v := range []int64{24, 25, 26, 27, 28} {
 				bv, err := DecodeBoard(raw, v)
 				if err != nil {
 					t.Fatalf("DecodeBoard(raw, %d): %v", v, err)
@@ -210,8 +210,8 @@ func TestUpcasterAcceptsV1Unchanged(t *testing.T) {
 					t.Errorf("DecodeBoard(raw, %d) = %s, want %s", v, got, want)
 				}
 			}
-			if _, err := DecodeBoard(raw, 28); !errors.Is(err, ErrSchemaTooNew) {
-				t.Errorf("DecodeBoard(raw, 28) = %v, want ErrSchemaTooNew", err)
+			if _, err := DecodeBoard(raw, 29); !errors.Is(err, ErrSchemaTooNew) {
+				t.Errorf("DecodeBoard(raw, 29) = %v, want ErrSchemaTooNew", err)
 			}
 			if _, err := DecodeBoard(raw, 0); !errors.Is(err, ErrSchemaVersion) {
 				t.Errorf("DecodeBoard(raw, 0) = %v, want ErrSchemaVersion", err)
@@ -258,8 +258,8 @@ func TestDecodeBoardUpTo(t *testing.T) {
 	if got, want := canon(t, b), canon(t, raw); !bytes.Equal(got, want) {
 		t.Errorf("DecodeBoardUpTo(raw, 2, 2) = %s, want %s", got, want)
 	}
-	if BoardSchemaVersion != 27 {
-		t.Errorf("BoardSchemaVersion = %d, want 27", BoardSchemaVersion)
+	if BoardSchemaVersion != 28 {
+		t.Errorf("BoardSchemaVersion = %d, want 28", BoardSchemaVersion)
 	}
 }
 

@@ -17,6 +17,8 @@ export interface PanelInput {
   lang?: 'promql' | 'logql';
   /** A multi-query panel's refs (board spec v15, #204): sent instead of `text`'s query. */
   queries?: readonly { ref: string; lang: string; text: string; legendFormat?: string }[];
+  /** The query's stable top-k statistic (board spec v28, #543); absent = mean. */
+  rankBy?: 'mean' | 'max' | 'p95' | 'last' | 'step';
 }
 
 export const panelSpec = (p: PanelInput) => ({
@@ -24,7 +26,13 @@ export const panelSpec = (p: PanelInput) => ({
   title: p.title,
   grid: { x: p.grid[0], y: p.grid[1], w: p.grid[2], h: p.grid[3] },
   ...(p.queries === undefined
-    ? { query: { lang: p.lang ?? 'promql', text: p.text } }
+    ? {
+        query: {
+          lang: p.lang ?? 'promql',
+          text: p.text,
+          ...(p.rankBy === undefined ? {} : { rankBy: p.rankBy }),
+        },
+      }
     : { queries: p.queries }),
   vis: p.vis ?? { kind: 'auto' },
 });

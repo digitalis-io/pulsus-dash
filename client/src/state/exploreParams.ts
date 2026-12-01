@@ -4,6 +4,7 @@
  * the only reader and writer of these keys (ADR-0017). Reading defaults and canonicalises; writing
  * omits default values and keeps every pair sorted by key, as `readContextSearch` sorts the rest.
  */
+import type { RankBy } from '../boards/rank';
 import type { VisParam } from '../vis/autovis';
 import {
   contextSearchString,
@@ -16,9 +17,15 @@ export interface ExploreParams {
   readonly q: string;
   readonly vis: VisParam;
   readonly rate: 'auto' | 'off';
+  readonly rank: RankBy;
 }
 
-export const DEFAULT_EXPLORE: ExploreParams = Object.freeze({ q: '', vis: 'auto', rate: 'auto' });
+export const DEFAULT_EXPLORE: ExploreParams = Object.freeze({
+  q: '',
+  vis: 'auto',
+  rate: 'auto',
+  rank: 'mean',
+});
 
 const EXPLORE_KEYS: readonly string[] = ['q', 'vis', 'rate'];
 const VIS_VALUES: readonly string[] = [
@@ -43,6 +50,7 @@ export function readExploreParams(rest: readonly SearchParamPair[]): ExplorePara
     q: values('q')[0] ?? DEFAULT_EXPLORE.q,
     vis,
     rate: values('rate')[0] === 'off' ? 'off' : 'auto',
+    rank: 'mean',
   };
 }
 

@@ -22,10 +22,11 @@ import type { RunAt } from '../vis/useComparisonLayers';
 import { useRangeStore } from '../data/useRangeStore';
 import { chunkable, planRangeView } from '../boards/rangeView';
 import { StoreBypass, type Assembled } from '../data/rangeStore';
-import type { PlannedQuery } from '../data/decode';
+import type { PlannedQuery, RankStat } from '../data/decode';
+import type { RankBy } from '../boards/rank';
 import type { LabelFilter } from '../api/types';
 import type { QueryLanguage } from '../editor/lang/types';
-import { fromInstant, fromRange, type ExploreResult } from '../vis/autovis';
+import { fromInstant, fromRange, type ExploreResult, type VisParam } from '../vis/autovis';
 import type { FramePlan } from '../vis/framePlan';
 import { overQueryLimit } from './querySize';
 
@@ -85,6 +86,9 @@ export interface RunInput {
   readonly epoch?: number;
   /** The label filters the server adds to every selector (#193); absent = none. */
   readonly filters?: readonly LabelFilter[];
+  /** The vis Explore draws (`params.vis`) and the rank chosen (#543); absent = auto and mean. */
+  readonly vis?: VisParam;
+  readonly rankBy?: RankBy;
 }
 
 /** True when the language (or `degraded`) and the step are known: the inputs of a run. */
@@ -124,6 +128,7 @@ export function exploreRunKey(
   rate: boolean,
   w: { readonly fromMs: number; readonly toMs: number },
   stepMs: number,
+  _rank: RankStat | null = null,
   filters = '[]',
 ): readonly unknown[] {
   const k = ['data', 'explore', tenant, q, kind, rate, w.fromMs, w.toMs, stepMs];
@@ -169,7 +174,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
     () =>
       kind === null || stepMs === null
         ? ['data', 'explore', tenant, q, null]
-        : exploreRunKey(tenant, q, kind, rate, { fromMs, toMs }, stepMs, fJson),
+        : exploreRunKey(tenant, q, kind, rate, { fromMs, toMs }, stepMs, null, fJson),
     [tenant, q, kind, rate, fromMs, toMs, stepMs, fJson],
   );
 

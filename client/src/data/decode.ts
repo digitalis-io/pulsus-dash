@@ -19,6 +19,28 @@ export interface Completeness {
   readonly readCacheThroughMs: number | null;
 }
 
+/** The statistic a stable top-k ranks by (SRF-079, T07-032). */
+export type RankStat = 'mean' | 'max' | 'p95' | 'last';
+
+/**
+ * A plan's stable top-k (plan #543 §3.3, OpenAPI `PlannedQuery.rank`): applied, one set over the
+ * range; or declined, the text ran per step for `reason` (`series`: read before the cap).
+ */
+export type PlannedRank =
+  | {
+      readonly applied: true;
+      readonly op: 'topk' | 'bottomk';
+      readonly k: number;
+      readonly grouped: boolean;
+      readonly by: RankStat;
+    }
+  | {
+      readonly applied: false;
+      readonly by: RankStat;
+      readonly reason: 'k' | 'shape' | 'too_many';
+      readonly series?: number;
+    };
+
 /** What the server planned and sent (plan #112 §3.8, OpenAPI `PlannedQuery`). */
 export interface PlannedQuery {
   /** The text sent to PulsusDB. */
@@ -34,6 +56,8 @@ export interface PlannedQuery {
   readonly partition?: true;
   readonly stepMs?: number;
   readonly rateWindowMs?: number;
+  /** The stable top-k (#543); absent: the request did not rank, or the text has no top-k. */
+  readonly rank?: PlannedRank;
 }
 
 /** What the server planned and sent for a LogQL query (plan #116 §3.8, OpenAPI `LogqlPlannedQuery`). */

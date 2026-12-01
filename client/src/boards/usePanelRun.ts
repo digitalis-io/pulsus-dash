@@ -237,6 +237,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
             tenant,
             panel.id,
             { text, vars: varsJson },
+            null,
             kind,
             stepMs,
             { fromMs, toMs },

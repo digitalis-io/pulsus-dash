@@ -1890,3 +1890,31 @@ describe('unit:board-spec-colour-by (TS)', () => {
     }
   });
 });
+
+// unit:board-spec-rank (#543; SRF-079 AC 4, T24 §5.0): board spec v28, the rank version.
+describe('unit:board-spec-rank (TS)', () => {
+  it("the v28 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v28-rank.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (validate_test.go v28CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      '57eea3c195fd98730471c33d764834a644cbc5006526f1757f37086393a2b791',
+    );
+    expect(checkBoardSpec(fixture('v27-colour-by.json') as BoardSpec)).toEqual([]);
+  });
+
+  it("rank rows match the server ('avg' is .invalid; LogQL and an expression are .lang)", () => {
+    const rows = cases.filter((c) => c.name.startsWith('rank-by-'));
+    expect(rows).toHaveLength(4);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+  });
+});

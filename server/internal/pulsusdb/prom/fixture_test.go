@@ -222,3 +222,25 @@ func loadFixture(t *testing.T) fixture {
 	}
 	return f
 }
+
+// The shared fixture plans without a rank (plan #543 §5, ADR-0021 §6): D5-4, a topk, is sent as
+// written and its plan has no wire rank.
+func TestPlanParityUnchanged(t *testing.T) {
+	f := loadFixture(t)
+	for _, c := range f.Plan {
+		if c.Name != "D5-4 type check" {
+			continue
+		}
+		in := c.inputs()
+		if in.Rank != RankNone {
+			t.Fatalf("D5-4 ranks %q", in.Rank)
+		}
+		got, err := Plan(in, MetricTypes(c.Types))
+		checkResult(t, c, got, err)
+		if got.Query != "topk(5, x)" || got.Wire().Rank != nil {
+			t.Errorf("D5-4: %q %+v", got.Query, got.Wire().Rank)
+		}
+		return
+	}
+	t.Fatal("no case D5-4")
+}
