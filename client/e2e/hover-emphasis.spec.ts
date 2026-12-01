@@ -14,6 +14,8 @@ import { SET_3D, button3d, chart } from './view3d.ts';
 
 const FROM = '2026-01-01T00:00:00.000Z';
 const TO = '2026-01-01T01:00:00.000Z';
+/** The transcript's middle sample of each series. */
+const MIDDLE = '2026-01-01T00:30:00.000Z';
 
 const boardUrl = (uid: string): string =>
   `/t/demo/board/${uid}?from=${encodeURIComponent(FROM)}&to=${encodeURIComponent(TO)}&refresh=off`;
@@ -33,20 +35,25 @@ const panelOf = (page: Page): Locator =>
     .locator('[data-panel]')
     .filter({ has: page.getByRole('heading', { level: 3, name: 'Queries', exact: true }) });
 
-/** Moves down the plot's middle column until the frame emphasises a line; the point. */
+/**
+ * Moves down the plot's column at 00:30 (the transcript's middle sample of every series) until the
+ * frame emphasises a line; the point.
+ */
 async function onALine(page: Page, frame: Locator): Promise<{ x: number; y: number }> {
   const box = await frame.locator('canvas').first().boundingBox();
   const plot = ((await frame.getAttribute('data-plot')) ?? '').split(',').map(Number);
   const [px = 0, py = 0, pw = 0, ph = 0] = plot;
-  if (box === null || !(pw > 0 && ph > 0)) throw new Error('no plot');
+  const [from = 0, to = 0] = ((await frame.getAttribute('data-view')) ?? '').split(':').map(Number);
+  if (box === null || !(pw > 0 && ph > 0 && to > from)) throw new Error('no plot');
+  const x = box.x + px + ((Date.parse(MIDDLE) - from) / (to - from)) * pw;
   for (let k = 0; k <= 60; k++) {
-    const p = { x: box.x + px + pw * 0.55, y: box.y + py + (ph * k) / 60 };
+    const p = { x, y: box.y + py + (ph * k) / 60 };
     await page.mouse.move(p.x, p.y);
     // The hover lands in the frame's next animation frame.
     await page.waitForTimeout(50);
     if ((await frame.getAttribute('data-emphasis')) !== null) return p;
   }
-  throw new Error('no line under the middle column');
+  throw new Error('no line under the column');
 }
 
 test.describe('e2e:hover-emphasis (Canvas 2D board)', () => {
