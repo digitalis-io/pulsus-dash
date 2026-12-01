@@ -1,12 +1,13 @@
 /**
  * The value lists of a board's variables and their states (plan #289 §4.3, SRF-017): a custom
  * variable's values, sorted, without a request; a query variable's from `POST /variables/values`
- * (one TanStack query each, `['varValues', tenant, uid, name, lang, text, varsJson, fromMs, toMs]`),
+ * (one TanStack query each, `['varValues', tenant, uid, name, lang, text, varsJson, range, fromMs,
+ * toMs]`, `range` being `load` or the time range's generation, expressions and zone),
  * fetched in spec order: a key exists only once the variables its query references are ready, so a
  * dependent fetches after them and again whenever their values change. `refresh: load` keeps the
  * window of the first ready render; `timeChange` takes the window again on every change of the
- * time range (`from`, `to` or the zone), not on an auto-refresh tick or Refresh now, which move a
- * relative window without changing the range. A new key or an unmount aborts the request in flight
+ * time range (`from`, `to` or the zone; a return to an earlier range too), not on an auto-refresh
+ * tick or Refresh now, which move a relative window without changing the range. A new key or an unmount aborts the request in flight
  * (TanStack cancels an unused query whose signal was read).
  *
  * While a list loads again for a new window only, the variable keeps the list it had (the newest
@@ -57,8 +58,11 @@ interface Window {
 /** What renders the board when a list's query changes. */
 const NOTIFY: ('status' | 'data' | 'errorUpdatedAt')[] = ['status', 'data', 'errorUpdatedAt'];
 
-/** The key's window members (the last two): a list of another window is the same list's. */
-const WINDOW_MEMBERS = 2;
+/**
+ * The key's time members (the last three: the time range's generation, from and to): a list of
+ * another time range is the same list's.
+ */
+const WINDOW_MEMBERS = 3;
 
 /**
  * The newest settled list of `key`'s query and inputs at another window, or null: what the variable
@@ -80,7 +84,7 @@ function previousList(qc: QueryClient, key: QueryKey): VariableValues | null {
 export function useVariableLists(i: VariableListsInput): VariableLists {
   const api = useApi();
   const queryClient = useQueryClient();
-  const { window, search, timeZone } = useTimeContext();
+  const { window, search, timeZone, zoneParam } = useTimeContext();
   const { tenant, uid, defs, address, timeReady } = i;
   const legacy = i.legacy ?? NO_NAMES;
 
@@ -92,12 +96,20 @@ export function useVariableLists(i: VariableListsInput): VariableLists {
   const loadWindow = load?.uid === uid ? load.w : null;
   // The window of `timeChange`: the one of the first ready render of each time range. A refresh
   // tick moves a relative window under the same range: the lists keep theirs.
-  const range = `${uid}|${search.from}|${search.to}|${timeZone}`;
-  const [ranged, setRanged] = useState<{ range: string; w: Window } | null>(null);
+  // Each change of the range (its expressions, relative or absolute, and the zone) takes a new
+  // generation, in the key: a return to an earlier range or a zone change that resolves to the same
+  // milliseconds fetches again rather than reusing a list cached for good.
+  const range = `${uid}|${search.from}|${search.to}|${timeZone}|${zoneParam ?? ''}`;
+  const [ranged, setRanged] = useState<{ range: string; w: Window; gen: number } | null>(null);
   if (timeReady && ranged?.range !== range) {
-    setRanged({ range, w: { fromMs: window.fromMs, toMs: window.toMs } });
+    setRanged({
+      range,
+      w: { fromMs: window.fromMs, toMs: window.toMs },
+      gen: (ranged?.gen ?? 0) + 1,
+    });
   }
   const rangeWindow = ranged?.range === range ? ranged.w : window;
+  const rangeGen = `${String(ranged?.range === range ? ranged.gen : 0)}|${range}`;
 
   // The keys in spec order: each from the states of the variables before it, read from the cache.
   const plan = (() => {
@@ -122,7 +134,8 @@ export function useVariableLists(i: VariableListsInput): VariableLists {
       const ready = new Map<string, VarValue>();
       for (const [n, st] of before) if (st.kind === 'ready') ready.set(n, st.value);
       const sent = panelVars(def.query.text, ready);
-      const w = def.refresh === 'load' && loadWindow !== null ? loadWindow : rangeWindow;
+      const onLoad = def.refresh === 'load' && loadWindow !== null;
+      const w = onLoad ? loadWindow : rangeWindow;
       const lang = def.query.lang;
       const text = def.query.text;
       const queryKey: QueryKey = [
@@ -133,6 +146,7 @@ export function useVariableLists(i: VariableListsInput): VariableLists {
         lang,
         text,
         JSON.stringify(sent),
+        onLoad ? 'load' : rangeGen,
         w.fromMs,
         w.toMs,
       ];

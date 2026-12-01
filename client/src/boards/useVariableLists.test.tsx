@@ -311,6 +311,51 @@ describe('unit:variable-lists', () => {
     expect(out.lists?.states).toBe(before);
   });
 
+  it('a zone change on an absolute range and a return to an earlier range fetch again', async () => {
+    const change = q('t', 'label_values(t)', 'timeChange');
+    const { calls, router, out } = mount([change]);
+    await waitFor(() => {
+      expect(calls).toHaveLength(1);
+    });
+    await act(async () => {
+      calls[0]?.resolve(['x']);
+      await Promise.resolve();
+    });
+    // The zone: the same milliseconds, a new range.
+    await act(async () => {
+      await router.navigate(`${URL1}&tz=UTC`);
+    });
+    await waitFor(() => {
+      expect(calls).toHaveLength(2);
+    });
+    expect(calls[1]?.req.fromMs).toBe(calls[0]?.req.fromMs);
+    // The previous list stays while the new one loads.
+    expect(out.lists?.states.get('t')?.kind).toBe('ready');
+    await act(async () => {
+      calls[1]?.resolve(['x']);
+      await Promise.resolve();
+    });
+    // Another range, then back to the first: each change fetches.
+    await act(async () => {
+      await router.navigate(URL2);
+    });
+    await waitFor(() => {
+      expect(calls).toHaveLength(3);
+    });
+    await act(async () => {
+      calls[2]?.resolve(['y']);
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await router.navigate(URL1);
+    });
+    await waitFor(() => {
+      expect(calls).toHaveLength(4);
+    });
+    expect(calls[3]?.req.fromMs).toBe(calls[0]?.req.fromMs);
+    expect(out.lists?.states.get('t')?.kind).toBe('ready');
+  });
+
   it('a tenant switch aborts the request in flight and asks the new tenant', async () => {
     const { calls, out } = mount([A]);
     await waitFor(() => {
