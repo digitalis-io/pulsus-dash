@@ -90,11 +90,14 @@ test.describe('e2e:workspace-3d pan (hooks)', () => {
     await dialog.getByRole('radio', { name: 'Perspective' }).click();
     await expect(ws).toHaveAttribute('data-view3d-style', 'perspective');
     const home = await settledPose(page, frame, 'upright');
-    const counters = () =>
-      page.evaluate(
+    // The value-upload counters (as colour-by-3d and bench:morph-3d count them).
+    const counters = async (): Promise<number[]> => {
+      const c = await page.evaluate(
         (f) => (window as unknown as { __dashTest: TestHooks }).__dashTest.counters(f),
         frame,
       );
+      return [c.valueEncodes, c.rangesBuilds, c.valueSlices];
+    };
     const uploads = await counters();
 
     // Shift + drag: the scene moves, the angles and distance stay.
