@@ -419,7 +419,7 @@ func (f *failingWriter) count() int {
 func countSeries(t *testing.T) *int {
 	t.Helper()
 	prev, n := nextSeries, 0
-	nextSeries = func(rs *pulsusdb.ResultStream) (*pulsusdb.Series, error) {
+	nextSeries = func(rs frameSource) (*pulsusdb.Series, error) {
 		n++
 		return prev(rs)
 	}
@@ -474,7 +474,7 @@ func TestRangeArrowOutcomes(t *testing.T) {
 		ss := append(twoSeries(), hourSeries(map[string]string{"job": "c"}, plain))
 		h, _, logs := routeGateway(t, rangeTranscript(ss, nil))
 		prev, n := nextSeries, 0
-		nextSeries = func(rs *pulsusdb.ResultStream) (*pulsusdb.Series, error) {
+		nextSeries = func(rs frameSource) (*pulsusdb.Series, error) {
 			n++
 			s, err := prev(rs)
 			if n == 2 && s != nil {

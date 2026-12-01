@@ -76,7 +76,10 @@ func TestE2ETranscripts(t *testing.T) {
 		"stat-bounds", "stat-nobase-base", "stat-nobase", "stat-rate-base", "stat-rate",
 		// The table panel's join fixture (#414 e2e:table-panel): A and B.
 		"table-cpu", "table-mem",
-		"too-broad", "truncated",
+		"too-broad",
+		// Stable top-k (#543 e2e:board-stable-topk): the per-step answer and the inner expression.
+		"topk-pods-step", "topk-pods-x",
+		"truncated",
 		// The panel units set (#290 §5 E1–E2).
 		"units-rx-bytes", "units-uptime",
 		// The board variables set (#289 §5 e2e:board-variables).

@@ -127,7 +127,7 @@ func routeGateway(t testing.TB, ts ...pulsusfake.Transcript) (http.Handler, *pul
 func injectFailure(t testing.TB, call int, err error) *int {
 	t.Helper()
 	prev, n := nextSeries, 0
-	nextSeries = func(rs *pulsusdb.ResultStream) (*pulsusdb.Series, error) {
+	nextSeries = func(rs frameSource) (*pulsusdb.Series, error) {
 		n++
 		if n == call {
 			return nil, err

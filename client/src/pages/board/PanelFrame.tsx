@@ -53,6 +53,8 @@ import { PANEL_PREFETCH_ROWS, streamMeta } from '../../boards/logPanel';
 import { geomapOptions } from '../../boards/options';
 import type { PanelRun } from '../../boards/usePanelRun';
 import { usePanelRuns } from '../../boards/usePanelRuns';
+import type { RankEntry } from '../../boards/rank';
+import { PanelRankNote } from './PanelRankNote';
 import { primaryQuery, type RunTexts } from '../../boards/panelQueries';
 import { useInViewport } from '../../boards/visibility';
 import { GaugePanel } from './GaugePanel';
@@ -624,6 +626,7 @@ export interface PanelCategory {
 type CategoryView = Extract<PanelView, { kind: 'category' }>;
 
 const NO_FILTERS: readonly BoardFilter[] = Object.freeze([]);
+const NO_RANKS: readonly RankEntry[] = Object.freeze([]);
 
 /**
  * A saved bar chart's body (plan #173 Part 3b §4.3): `CategoryChart` with the panel's session state,
@@ -924,12 +927,15 @@ export function PanelPreview({
   panel,
   run,
   refs,
+  ranks = NO_RANKS,
   bodyRef,
 }: {
   panel: DataPanelSpec;
   run: PanelRun;
   /** Each ref's own run (a table's join, #414); absent: the run as ref A. */
   refs?: PanelTableBody['refs'];
+  /** The stable top-k note's entries (#543); absent: none. */
+  ranks?: readonly RankEntry[];
   bodyRef?: RefCallback<HTMLDivElement>;
 }) {
   const { dispatch } = useTimeContext();
@@ -987,7 +993,9 @@ export function PanelPreview({
           state={health}
           issues={statIssues(view)}
           titleData={{ 'data-preview-title': '' }}
-        />
+        >
+          <PanelRankNote entries={ranks} />
+        </PanelTitles>
       </div>
       <div ref={bodyRef} className={cx(styles['body'])} data-preview-body="">
         <div ref={hostRef} className={cx(styles['previewHost'])} data-preview-host="">
@@ -1134,7 +1142,7 @@ const DataPanelFrame = forwardRef<
   useEffect(() => {
     if (widthPx !== null) widths.set(panel.id, widthPx);
   }, [widths, panel.id, widthPx]);
-  const { run, primary, refs } = usePanelRuns({
+  const { run, primary, refs, ranks } = usePanelRuns({
     tenant,
     panel,
     ...(runTexts === undefined ? {} : { texts: runTexts }),
@@ -1323,6 +1331,7 @@ const DataPanelFrame = forwardRef<
           {notices !== null && (
             <PanelNotices title={title} completeness={notices} onNarrow={onNarrow} />
           )}
+          <PanelRankNote entries={ranks} />
         </PanelTitles>
         <div className={cx(styles['tools'])}>
           <View3dTool entry={view3d} aria-label={t('panel.view3d', { title })} origin={() => el} />

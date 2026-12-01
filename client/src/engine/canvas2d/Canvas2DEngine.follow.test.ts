@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import type { FrameData, TimeWindow, VisSpec } from '../api';
 import { FOLLOW_HOLD_MS, FOLLOW_MS } from '../controller/morph';
 import { Canvas2DEngine } from './Canvas2DEngine';
+import { seriesColourIndex, themeColours } from './palette';
 import {
   harness,
   LINE_NONE,
@@ -200,5 +201,75 @@ describe('refresh follow, Canvas 2D', () => {
     // from the right enters along its segment instead of popping in.
     expect(xs.some((x) => x > plot.x + plot.width)).toBe(true);
     expect(xs.some((x) => x < plot.x)).toBe(true);
+  });
+});
+
+// sameKeys crossfade (#543, T27-015, ADR-0039): a refresh whose ranked set changed fades the set
+// drawn before out under the new one; a kept series keeps its colour; the same keys glide alone.
+describe('sameKeys crossfade, Canvas 2D', () => {
+  const KA = '00000000000000aa';
+  const KB = '00000000000000bb';
+  const KC = '00000000000000cc';
+  const C = themeColours('dark');
+  const colourOf = (key: string): string => C.series[seriesColourIndex({ key, labels: {} })] ?? '';
+  const ts = Array.from({ length: 481 }, (_, i) => -2 * H + i * M);
+  const set = (...keys: string[]): FrameData =>
+    seriesData(
+      ...keys.map((k, i) =>
+        seriesFrame(
+          k,
+          ts,
+          ts.map(() => 10 + 10 * i),
+        ),
+      ),
+    );
+  const marks = (h: Harness) => (h.layer().ops.length > 0 ? h.layer() : h.visible());
+  const faded = (h: Harness): number =>
+    marks(h)
+      .calls('stroke')
+      .filter((o) => o.globalAlpha > 0 && o.globalAlpha < 1).length;
+  const strokedIn = (h: Harness, key: string): boolean =>
+    marks(h)
+      .calls('stroke')
+      .some((o) => o.strokeStyle === colourOf(key) && o.globalAlpha === 1);
+
+  function begin(data: FrameData): Harness {
+    const h = harness(Canvas2DEngine, { clockNow: true });
+    h.frame.setSpec(LINE_NONE);
+    h.frame.setData(data);
+    h.frame.setTimeWindow(W0);
+    h.frame.resize(800, 240, 1);
+    h.flush();
+    return h;
+  }
+
+  it('a changed set crossfades; a kept series keeps its colour', () => {
+    const h = begin(set(KA, KB));
+    h.layer().clearOps();
+    h.visible().clearOps();
+    h.frame.setTimeWindow(W0);
+    h.flush();
+    expect(strokedIn(h, KA)).toBe(true);
+    h.frame.setTimeWindow(WF, 'follow');
+    h.frame.setData(set(KA, KC));
+    h.flush();
+    h.advance(60);
+    h.layer().clearOps();
+    h.visible().clearOps();
+    h.flush();
+    expect(faded(h)).toBeGreaterThan(0);
+    expect(strokedIn(h, KA)).toBe(true);
+  });
+
+  it('the same keys do not fade', () => {
+    const h = begin(set(KA, KB));
+    h.frame.setTimeWindow(WF, 'follow');
+    h.frame.setData(set(KB, KA));
+    h.flush();
+    h.advance(60);
+    h.layer().clearOps();
+    h.visible().clearOps();
+    h.flush();
+    expect(faded(h)).toBe(0);
   });
 });

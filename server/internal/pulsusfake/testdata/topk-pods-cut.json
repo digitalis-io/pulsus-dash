@@ -1,0 +1,21 @@
+{
+  "name": "topk-pods-cut",
+  "provenance": {
+    "synthetic": "plan #543: a matrix cut part-way"
+  },
+  "match": {
+    "method": "POST",
+    "paths": [
+      "/api/v1/query_range"
+    ],
+    "query": "pods_cut"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Pulsus-Query-Id": "fake-topk-pods-cut"
+    },
+    "body_text": "{\"status\":\"success\",\"data\":{\"resultType\":\"matrix\",\"result\":[{\"metric\":{\"pod\":\"p01\"},\"values\":[[1767225600,\"1\"]]},{\"metric\":{\"pod\":\"p02\"},\"values\":[[17672"
+  }
+}

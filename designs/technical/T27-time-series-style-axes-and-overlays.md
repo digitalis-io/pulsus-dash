@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.12-rc · 2026-12-01 |
+| **Version** | 1.13-rc · 2026-12-01 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -49,6 +49,7 @@ histogram and the state kinds ([T29](T29-3d-forms-of-the-metrics-kinds.md), #404
 | ALR-092, ALR-093 | T27-013 (with [T16](T16-alert-evaluator.md) §4.17) | `golden:panel-alert-overlays`, `e2e:panel-alert-overlays` |
 | VIZ-149 | §4.4 | `e2e:panel-style-editor`, `golden:panel-style-editor` |
 | PRF-001 | §7 | `bench:frame-line-1e8`, `bench:frame-style-stack` |
+| SRF-079 | T27-015 (the ranked set's change on refresh, and the note; the selection is [T07](T07-scene-query-planner.md) T07-032) | `unit:rank-note`, `sameKeys` crossfade (`morph.test.ts`, `Canvas2DEngine.follow.test.ts`), `e2e:board-stable-topk` |
 
 ## 4. Design
 
@@ -197,6 +198,19 @@ line's points are not emphasised. On the engine no data is uploaded or decimated
 emphasis is the Line item's passes and their uniforms, from the cached layer. Brush, zoom and the
 refresh glide are unchanged. In 3D the keyboard crosshair's selected row, stepped with ↑ and ↓,
 emphasises its lane exactly as the pointer hover does (§4.3 (b)), with its marker and label.
+
+#### T27-015 — A ranked set changes by crossfade
+**MUST** — #543 ([ADR-0070](../adr/0070-stable-top-k-in-the-bff.md), [T07](T07-scene-query-planner.md)
+T07-032). A line chart of a stable top-k (SRF-079) shows one set over the window. On a refresh
+follow (ADR-0048) whose series keys differ from the keys drawn (another top k), the set drawn before
+MUST fade out under the new one (`transition: 'crossfade'`, ADR-0039) while the camera glides, on
+the engine and Canvas 2D alike; a follow with the same keys glides alone; under reduced motion the
+change cuts. Series colours and 3D lanes are keyed by the series key, so a series kept in the set
+keeps both; the legend lists the set in the server's order. The panel header (and the editor's
+preview and Explore, after the Rate chip) shows the server's note: `Top {k} by {statistic}`
+(`per group` after `{k}` for a grouped top-k), or why the query ran per step; a multi-query panel
+names each ref (`A: …`), joined by ` · `. The note has the header badge's look, ends in an ellipsis
+when it does not fit, and keeps its full text in its title and accessible name.
 
 ### 4.2 Pipeline
 
@@ -440,3 +454,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.10-rc | 2026-12-01 | Owner request (#535): T27-014 the 2D hover emphasis linked with the legend, and the 3D keyboard crosshair's lane emphasis; Satisfies row for VIZ-003 and VIZ-146 |
 | 1.11-rc | 2026-12-01 | Owner decisions: §4.3 a lane label along the lanes slides along its lane to stay on the canvas and is hidden where it cannot show, never turned to face the camera; the 3D workspace's Close closes at once without the morph back to 2D (T08 §4.4) |
 | 1.12-rc | 2026-12-01 | Owner decisions: §4.3 the threshold planes become nets (an outline and a faint dashed grid, no fill) and threshold areas have no 3D form; every 3D lane in its legend series colour (no depth palette), Series + thresholds the 3D default with a threshold step (T30-001) |
+| 1.13-rc | 2026-12-01 | #543: new T27-015 (a stable top-k's set that changes on a refresh follow crossfades; kept series keep their colour and lane; the panel's rank note); Satisfies row SRF-079 |

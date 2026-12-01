@@ -1,0 +1,21 @@
+{
+  "name": "topk-cap-step",
+  "provenance": {
+    "synthetic": "plan #543: the per-step answer of topk-cap-x"
+  },
+  "match": {
+    "method": "POST",
+    "paths": [
+      "/api/v1/query_range"
+    ],
+    "query": "topk(1, w)"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Pulsus-Query-Id": "fake-topk-cap-step"
+    },
+    "body": {"status":"success","data":{"resultType":"matrix","result":[{"metric":{"w":"w01"},"values":[[1767225600,"100"]]},{"metric":{"w":"w02"},"values":[[1767225615,"100"]]},{"metric":{"w":"w03"},"values":[[1767225630,"100"]]},{"metric":{"w":"w04"},"values":[[1767225645,"100"]]},{"metric":{"w":"w05"},"values":[[1767225660,"100"]]},{"metric":{"w":"w06"},"values":[[1767225675,"100"]]},{"metric":{"w":"w07"},"values":[[1767225690,"100"]]},{"metric":{"w":"w08"},"values":[[1767225705,"100"]]},{"metric":{"w":"w09"},"values":[[1767225720,"100"]]},{"metric":{"w":"w10"},"values":[[1767225735,"100"]]}]}}
+  }
+}

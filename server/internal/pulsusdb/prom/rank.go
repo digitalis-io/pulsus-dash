@@ -1,0 +1,703 @@
+package prom
+
+import (
+	"container/heap"
+	"errors"
+	"io"
+	"math"
+	"slices"
+	"sort"
+	"strings"
+
+	"github.com/prometheus/prometheus/promql/parser"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/keyhash"
+	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb"
+)
+
+// RankBy is the statistic a stable top-k ranks by (SRF-079, T07-032, ADR-0070); RankNone ranks
+// per step (PromQL's own, today's behaviour).
+type RankBy string
+
+// The statistics.
+const (
+	RankNone RankBy = ""
+	RankMean RankBy = "mean"
+	RankMax  RankBy = "max"
+	RankP95  RankBy = "p95"
+	RankLast RankBy = "last"
+)
+
+// ValidRank reports whether r is RankNone or one of the statistics.
+func ValidRank(r RankBy) bool {
+	switch r {
+	case RankNone, RankMean, RankMax, RankP95, RankLast:
+		return true
+	}
+	return false
+}
+
+// MaxStableK is the largest k a stable top-k selects; a larger k runs per step (DeclineK).
+const MaxStableK = 1000
+
+// WrapOp is one outer operation of a ranked query, applied locally to the kept set (§3.2a).
+type WrapOp uint8
+
+// The outer operations.
+const (
+	WrapAdd WrapOp = iota
+	WrapSub
+	WrapMul
+	WrapDiv
+	WrapNeg
+	WrapSort
+	WrapSortDesc
+)
+
+// Wrap is one outer operation: C is the number literal of Add to Div; ScalarLeft means c op v.
+type Wrap struct {
+	Op         WrapOp
+	C          float64
+	ScalarLeft bool
+}
+
+// Rank is an applied stable top-k: topk or bottomk, its k and statistic, its by or without
+// labels, and the outer operations, innermost first.
+type Rank struct {
+	Op       string // "topk" | "bottomk"
+	K        int
+	By       RankBy
+	Grouping []string
+	Without  bool
+	Wraps    []Wrap
+}
+
+// RankDecline is why a ranked request runs per step.
+type RankDecline string
+
+// The declines: k is not an integer literal from 1 to MaxStableK; the top-k is not on the spine;
+// the read of the inner expression was cut (the caller falls back).
+const (
+	DeclineK       RankDecline = "k"
+	DeclineShape   RankDecline = "shape"
+	DeclineTooMany RankDecline = "too_many"
+)
+
+// RankWire is the wire form of a plan's rank (OpenAPI PlannedRank).
+type RankWire struct {
+	Applied bool   `json:"applied"`
+	Op      string `json:"op,omitempty"`
+	K       int    `json:"k,omitempty"`
+	Grouped bool   `json:"grouped,omitempty"`
+	By      string `json:"by"`
+	Reason  string `json:"reason,omitempty"`
+	Series  int    `json:"series,omitempty"` // too_many: the series read before the cap
+}
+
+// rankWire is the plan's wire rank: nil unless the request ranked and the text has a top-k.
+func (p Planned) rankWire() *RankWire {
+	if p.rankBy == RankNone || !p.ranked {
+		return nil
+	}
+	if r := p.Rank; r != nil {
+		return &RankWire{Applied: true, Op: r.Op, K: r.K, Grouped: r.Without || len(r.Grouping) > 0, By: string(r.By)}
+	}
+	return &RankWire{By: string(p.rankBy), Reason: string(p.Decline), Series: p.DeclineSeries}
+}
+
+// Declined is p as a ranked request (statistic by) that ran per step for d; n is the series read
+// before the cap (DeclineTooMany), else 0. The route marks its fallback plan with it (§4.1).
+func (p Planned) Declined(by RankBy, d RankDecline, n int) Planned {
+	p.rankBy, p.ranked, p.Rank, p.Decline, p.DeclineSeries = by, true, nil, d, n
+	return p
+}
+
+// spine is the result of reading a text's stable top-k (§3.1).
+type spine struct {
+	rank     *Rank       // accepted: the top-k, without its statistic
+	decline  RankDecline // declined
+	has      bool        // the text has a topk or bottomk anywhere
+	from, to int         // accepted: the byte span of the top-k's inner expression
+}
+
+// hasTopK reports whether expr holds a topk or bottomk anywhere.
+func hasTopK(expr parser.Node) bool {
+	found := false
+	parser.Inspect(expr, func(n parser.Node, _ []parser.Node) error {
+		if a, ok := n.(*parser.AggregateExpr); ok && (a.Op == parser.TOPK || a.Op == parser.BOTTOMK) {
+			found = true
+		}
+		return nil
+	})
+	return found
+}
+
+// numberOf is e's value when e is a number literal, parentheses allowed.
+func numberOf(e parser.Expr) (float64, bool) {
+	n, ok := unparen(e).(*parser.NumberLiteral)
+	if !ok {
+		return 0, false
+	}
+	return n.Val, true
+}
+
+// arithmetic is the wrap of a + - * / operator.
+var arithmetic = map[parser.ItemType]WrapOp{parser.ADD: WrapAdd, parser.SUB: WrapSub, parser.MUL: WrapMul, parser.DIV: WrapDiv}
+
+// readSpine descends text's parsed tree from its root while the nodes are the spine of §3.1:
+// parentheses, sort and sort_desc, unary minus (plus is a no-op), and + - * / with a number
+// literal on one side; it stops at a topk or bottomk. It never fails: a parse error or a panic of
+// the parser is a text without a top-k.
+func readSpine(text string) (sp spine) {
+	defer func() {
+		if recover() != nil {
+			sp = spine{}
+		}
+	}()
+	expr, err := promParser.ParseExpr(text)
+	if err != nil || expr == nil || !hasTopK(expr) {
+		return spine{}
+	}
+	sp.has = true
+	var wraps []Wrap // outermost first
+	e := expr
+	for {
+		switch n := e.(type) {
+		case *parser.ParenExpr:
+			e = n.Expr
+			continue
+		case *parser.Call:
+			if n.Func != nil && len(n.Args) == 1 && (n.Func.Name == "sort" || n.Func.Name == "sort_desc") {
+				op := WrapSort
+				if n.Func.Name == "sort_desc" {
+					op = WrapSortDesc
+				}
+				wraps, e = append(wraps, Wrap{Op: op}), n.Args[0]
+				continue
+			}
+		case *parser.UnaryExpr:
+			switch n.Op {
+			case parser.SUB:
+				wraps, e = append(wraps, Wrap{Op: WrapNeg}), n.Expr
+				continue
+			case parser.ADD:
+				e = n.Expr
+				continue
+			}
+		case *parser.BinaryExpr:
+			op, ok := arithmetic[n.Op]
+			if !ok {
+				break
+			}
+			if c, ok := numberOf(n.LHS); ok {
+				wraps, e = append(wraps, Wrap{Op: op, C: c, ScalarLeft: true}), n.RHS
+				continue
+			}
+			if c, ok := numberOf(n.RHS); ok {
+				wraps, e = append(wraps, Wrap{Op: op, C: c}), n.LHS
+				continue
+			}
+		case *parser.AggregateExpr:
+			if n.Op != parser.TOPK && n.Op != parser.BOTTOMK {
+				break
+			}
+			k, ok := numberOf(n.Param)
+			if !ok || k != math.Trunc(k) || k < 1 || k > MaxStableK {
+				sp.decline = DeclineK
+				return sp
+			}
+			slices.Reverse(wraps)
+			r := &Rank{Op: "topk", K: int(k), Without: n.Without, Wraps: wraps}
+			if n.Op == parser.BOTTOMK {
+				r.Op = "bottomk"
+			}
+			if len(n.Grouping) > 0 {
+				r.Grouping = slices.Clone(n.Grouping)
+			}
+			pr := n.Expr.PositionRange()
+			sp.rank, sp.from, sp.to = r, int(pr.Start), int(pr.End)
+			return sp
+		}
+		sp.decline = DeclineShape
+		return sp
+	}
+}
+
+// applyRank is the stable top-k rewrite of a range plan (§3.1, after the rate switch): with a
+// statistic and a top-k on the spine the sent text is the top-k's inner expression, one segment of
+// the filtered text; otherwise the plan says why it runs per step.
+func applyRank(out *Planned, filtered string, by RankBy) {
+	out.rankBy = by
+	if out.RateApplied {
+		// A rate rewrite is of a bare selector: no top-k.
+		return
+	}
+	sp := readSpine(filtered)
+	out.ranked = sp.has
+	if sp.rank == nil {
+		out.Decline = sp.decline
+		return
+	}
+	sp.rank.By = by
+	sent := filtered[sp.from:sp.to]
+	out.Query, out.Rank = sent, sp.rank
+	out.rw = []segment{{sentFrom: 0, sentLen: len(sent), rawFrom: sp.from, rawLen: len(sent), kind: segCopy}}
+}
+
+// Stream is a source of range series: a pulsusdb.ResultStream, or SelectRanked's result.
+type Stream interface {
+	Next() (*pulsusdb.Series, error)
+	Completeness() pulsusdb.Completeness
+}
+
+// seriesStream is a Stream over series held in memory, with a fixed completeness.
+type seriesStream struct {
+	ss   []*pulsusdb.Series
+	i    int
+	comp pulsusdb.Completeness
+}
+
+func (s *seriesStream) Next() (*pulsusdb.Series, error) {
+	if s.i >= len(s.ss) {
+		return nil, io.EOF
+	}
+	s.i++
+	return s.ss[s.i-1], nil
+}
+
+func (s *seriesStream) Completeness() pulsusdb.Completeness { return s.comp }
+
+// candidate is one series read, with its statistic and its place upstream.
+type candidate struct {
+	s    *pulsusdb.Series
+	stat float64
+	pos  int
+}
+
+// compareLabels orders two sorted label sets: by name, then value, pair by pair; a prefix first.
+func compareLabels(a, b []pulsusdb.Label) int {
+	for i := range min(len(a), len(b)) {
+		if c := strings.Compare(a[i].Name, b[i].Name); c != 0 {
+			return c
+		}
+		if c := strings.Compare(a[i].Value, b[i].Value); c != 0 {
+			return c
+		}
+	}
+	return len(a) - len(b)
+}
+
+// before reports whether a is kept before b: the larger statistic for topk, the smaller for
+// bottomk, a NaN never before a number, and on a tie the label set sorting first.
+func before(a, b candidate, top bool) bool {
+	an, bn := math.IsNaN(a.stat), math.IsNaN(b.stat)
+	switch {
+	case an != bn:
+		return bn
+	case !an && a.stat != b.stat:
+		if top {
+			return a.stat > b.stat
+		}
+		return a.stat < b.stat
+	}
+	return compareLabels(a.s.Labels, b.s.Labels) < 0
+}
+
+// group is the k best of one group: a heap whose root is the one kept last (the first to go).
+type group struct {
+	c   []candidate
+	top bool
+}
+
+func (g *group) Len() int           { return len(g.c) }
+func (g *group) Less(i, j int) bool { return before(g.c[j], g.c[i], g.top) }
+func (g *group) Swap(i, j int)      { g.c[i], g.c[j] = g.c[j], g.c[i] }
+func (g *group) Push(x any)         { g.c = append(g.c, x.(candidate)) } //nolint:forcetypeassert // heap.Interface: only candidates are pushed
+func (g *group) Pop() any {
+	x := g.c[len(g.c)-1]
+	g.c = g.c[:len(g.c)-1]
+	return x
+}
+
+// offer keeps c when the group holds fewer than k or c is kept before the root.
+func (g *group) offer(c candidate, k int) {
+	if len(g.c) < k {
+		heap.Push(g, c)
+		return
+	}
+	if before(c, g.c[0], g.top) {
+		g.c[0] = c
+		heap.Fix(g, 0)
+	}
+}
+
+// groupKey is the group of ls: the by labels' values, or every label but the without labels and
+// __name__ (PromQL).
+func groupKey(ls []pulsusdb.Label, r Rank) string {
+	var b strings.Builder
+	if r.Without {
+		for _, l := range ls {
+			if l.Name == "__name__" || slices.Contains(r.Grouping, l.Name) {
+				continue
+			}
+			b.WriteString(l.Name)
+			b.WriteByte(0xff)
+			b.WriteString(l.Value)
+			b.WriteByte(0xff)
+		}
+		return b.String()
+	}
+	for _, name := range r.Grouping {
+		for _, l := range ls {
+			if l.Name == name {
+				b.WriteString(l.Value)
+				break
+			}
+		}
+		b.WriteByte(0xff)
+	}
+	return b.String()
+}
+
+// SelectRanked reads s to io.EOF (an error is returned unchanged), keeps the k best series of each
+// group by r's statistic (§3.2), in upstream order, and applies r's outer operations (§3.2a), whose
+// collision is PromQL's KindTooBroad error. tooMany, with n the series read, when s's completeness
+// is truncated: a cut read is never ranked, the caller falls back (§4.1). It holds at most k series
+// per group.
+func SelectRanked(s Stream, r Rank) (out Stream, tooMany bool, n int, err error) {
+	top := r.Op != "bottomk"
+	groups := map[string]*group{}
+	var order []string
+	var scratch []float64
+	for {
+		ser, err := s.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, false, n, err
+		}
+		var stat float64
+		stat, scratch = statisticInto(ser, r.By, scratch)
+		key := groupKey(ser.Labels, r)
+		g := groups[key]
+		if g == nil {
+			g = &group{top: top}
+			groups[key] = g
+			order = append(order, key)
+		}
+		g.offer(candidate{s: ser, stat: stat, pos: n}, r.K)
+		n++
+	}
+	comp := s.Completeness()
+	if comp.Truncated {
+		return nil, true, n, nil
+	}
+	var kept []candidate
+	for _, key := range order {
+		kept = append(kept, groups[key].c...)
+	}
+	sort.Slice(kept, func(i, j int) bool { return kept[i].pos < kept[j].pos })
+	ss := make([]*pulsusdb.Series, len(kept))
+	for i, c := range kept {
+		ss[i] = c.s
+	}
+	ss, err = applyWraps(ss, r.Wraps, r.By)
+	if err != nil {
+		return nil, false, n, err
+	}
+	return &seriesStream{ss: ss, comp: comp}, false, n, nil
+}
+
+// statistic is s's statistic by (§3.2): NaN for no value.
+func statistic(s *pulsusdb.Series, by RankBy) float64 {
+	v, _ := statisticInto(s, by, nil)
+	return v
+}
+
+// statisticInto is statistic with a scratch buffer for p95, returned for reuse.
+func statisticInto(s *pulsusdb.Series, by RankBy, scratch []float64) (float64, []float64) {
+	switch by {
+	case RankMax:
+		m, seen := math.Inf(-1), false
+		for i, v := range s.Values {
+			if s.Present[i] && !math.IsNaN(v) && (!seen || v > m) {
+				m, seen = v, true
+			}
+		}
+		if !seen {
+			return math.NaN(), scratch
+		}
+		return m, scratch
+	case RankLast:
+		for i := len(s.Values) - 1; i >= 0; i-- {
+			if s.Present[i] && !math.IsNaN(s.Values[i]) {
+				return s.Values[i], scratch
+			}
+		}
+		return math.NaN(), scratch
+	case RankP95:
+		scratch = scratch[:0]
+		for i, v := range s.Values {
+			if s.Present[i] && !math.IsNaN(v) {
+				scratch = append(scratch, v)
+			}
+		}
+		return quantile(0.95, scratch), scratch
+	default:
+		return mean(s), scratch
+	}
+}
+
+// quantile is PromQL's quantile_over_time of vs (reordered here): linear between the ⌊h⌋-th and the
+// next smallest, h = q·(n−1); NaN for none. A selection, not a sort: O(n) on average.
+func quantile(q float64, vs []float64) float64 {
+	n := len(vs)
+	if n == 0 {
+		return math.NaN()
+	}
+	rank := q * float64(n-1)
+	lower := int(math.Max(0, math.Floor(rank)))
+	w := rank - math.Floor(rank)
+	lo := nthSmallest(vs, lower)
+	if lower+1 >= n || w == 0 {
+		return lo
+	}
+	// After the selection every value past lower is at least lo: the next smallest is their least.
+	hi := vs[lower+1]
+	for _, v := range vs[lower+2:] {
+		hi = min(hi, v)
+	}
+	return lo*(1-w) + hi*w
+}
+
+// nthSmallest reorders vs (no NaN) so vs[k] is its k-th smallest, everything before it no larger
+// and everything after no smaller (Hoare's selection, median-of-three pivots), and returns it.
+func nthSmallest(vs []float64, k int) float64 {
+	lo, hi := 0, len(vs)-1
+	for lo < hi {
+		mid := lo + (hi-lo)/2
+		if vs[mid] < vs[lo] {
+			vs[mid], vs[lo] = vs[lo], vs[mid]
+		}
+		if vs[hi] < vs[lo] {
+			vs[hi], vs[lo] = vs[lo], vs[hi]
+		}
+		if vs[hi] < vs[mid] {
+			vs[hi], vs[mid] = vs[mid], vs[hi]
+		}
+		pivot := vs[mid]
+		i, j := lo, hi
+		for i <= j {
+			for vs[i] < pivot {
+				i++
+			}
+			for vs[j] > pivot {
+				j--
+			}
+			if i <= j {
+				vs[i], vs[j] = vs[j], vs[i]
+				i++
+				j--
+			}
+		}
+		switch {
+		case k <= j:
+			hi = j
+		case k >= i:
+			lo = i
+		default:
+			return vs[k]
+		}
+	}
+	return vs[k]
+}
+
+// kahanSumInc adds inc to sum with c's compensation (PromQL's).
+func kahanSumInc(inc, sum, c float64) (float64, float64) {
+	t := sum + inc
+	switch {
+	case math.IsInf(t, 0):
+		c = 0
+	case math.Abs(sum) >= math.Abs(inc):
+		c += (sum - t) + inc
+	default:
+		c += (inc - t) + sum
+	}
+	return t, c
+}
+
+// mean is avg_over_time of s's present values: a NaN, or +Inf with −Inf, is NaN; else an infinity
+// wins; else a Kahan-compensated sum ÷ n that turns to the incremental mean before it would
+// overflow. NaN for no value.
+func mean(s *pulsusdb.Series) float64 {
+	var posInf, negInf bool
+	count := 0
+	for i, v := range s.Values {
+		if !s.Present[i] {
+			continue
+		}
+		count++
+		switch {
+		case math.IsNaN(v):
+			return math.NaN()
+		case math.IsInf(v, 1):
+			posInf = true
+		case math.IsInf(v, -1):
+			negInf = true
+		}
+	}
+	switch {
+	case count == 0, posInf && negInf:
+		return math.NaN()
+	case posInf:
+		return math.Inf(1)
+	case negInf:
+		return math.Inf(-1)
+	}
+	var sum, c, avg, avgC float64
+	incremental := false
+	n := 0.0
+	for i, v := range s.Values {
+		if !s.Present[i] {
+			continue
+		}
+		n++
+		if !incremental {
+			ns, nc := kahanSumInc(v, sum, c)
+			if !math.IsInf(ns, 0) {
+				sum, c = ns, nc
+				continue
+			}
+			incremental = true
+			avg, avgC = sum/(n-1), c/(n-1)
+		}
+		q := (n - 1) / n
+		avg, avgC = kahanSumInc(v/n, q*avg, q*avgC)
+	}
+	if incremental {
+		return avg + avgC
+	}
+	return sum/n + c/n
+}
+
+// withoutName is ls without __name__ (a new slice when it had one).
+func withoutName(ls []pulsusdb.Label) []pulsusdb.Label {
+	i := slices.IndexFunc(ls, func(l pulsusdb.Label) bool { return l.Name == "__name__" })
+	if i < 0 {
+		return ls
+	}
+	return slices.Delete(slices.Clone(ls), i, i+1)
+}
+
+// errSameLabelset is PromQL's error for two series of one label set at one step.
+func errSameLabelset() error {
+	return &pulsusdb.Error{Kind: pulsusdb.KindTooBroad, Status: 422, Message: "vector cannot contain metrics with the same labelset"}
+}
+
+// arith is v op c, or c op v, in float64 (x/0 = ±Inf, 0/0 = NaN, as PromQL).
+func arith(op WrapOp, v, c float64, left bool) float64 {
+	a, b := v, c
+	if left {
+		a, b = c, v
+	}
+	switch op {
+	case WrapAdd:
+		return a + b
+	case WrapSub:
+		return a - b
+	case WrapMul:
+		return a * b
+	case WrapDiv:
+		return a / b
+	}
+	return v
+}
+
+// applyWraps applies the outer operations, innermost first, at each present point (§3.2a): an
+// arithmetic or a negation drops __name__ and recomputes the key, two series then sharing a label
+// set merge unless both are present at one point (errSameLabelset); sort and sort_desc reorder by
+// the statistic of the current values, NaN last.
+func applyWraps(ss []*pulsusdb.Series, wraps []Wrap, by RankBy) ([]*pulsusdb.Series, error) {
+	for _, w := range wraps {
+		switch w.Op {
+		case WrapSort, WrapSortDesc:
+			sortSeries(ss, w.Op == WrapSortDesc, by)
+			continue
+		}
+		for _, s := range ss {
+			for i, v := range s.Values {
+				if !s.Present[i] {
+					continue
+				}
+				if w.Op == WrapNeg {
+					s.Values[i] = -v
+				} else {
+					s.Values[i] = arith(w.Op, v, w.C, w.ScalarLeft)
+				}
+			}
+			if ls := withoutName(s.Labels); len(ls) != len(s.Labels) {
+				s.Labels, s.Key = ls, keyhash.Labels(ls)
+			}
+		}
+		var err error
+		if ss, err = merge(ss); err != nil {
+			return nil, err
+		}
+	}
+	return ss, nil
+}
+
+// merge folds the series of one label set into the first of them; two present at one point is
+// errSameLabelset.
+func merge(ss []*pulsusdb.Series) ([]*pulsusdb.Series, error) {
+	out := ss[:0]
+	at := map[uint64][]int{}
+	for _, s := range ss {
+		j := -1
+		for _, k := range at[s.Key] {
+			if compareLabels(out[k].Labels, s.Labels) == 0 {
+				j = k
+				break
+			}
+		}
+		if j < 0 {
+			at[s.Key] = append(at[s.Key], len(out))
+			out = append(out, s)
+			continue
+		}
+		into := out[j]
+		for i := range s.Values {
+			if !s.Present[i] {
+				continue
+			}
+			if into.Present[i] {
+				return nil, errSameLabelset()
+			}
+			into.Values[i], into.Present[i] = s.Values[i], true
+		}
+	}
+	return out, nil
+}
+
+// sortSeries orders ss by their statistic, ascending or descending, NaN last, ties by label set.
+func sortSeries(ss []*pulsusdb.Series, desc bool, by RankBy) {
+	stats := make(map[*pulsusdb.Series]float64, len(ss))
+	for _, s := range ss {
+		stats[s] = statistic(s, by)
+	}
+	sort.SliceStable(ss, func(i, j int) bool {
+		a, b := stats[ss[i]], stats[ss[j]]
+		an, bn := math.IsNaN(a), math.IsNaN(b)
+		switch {
+		case an != bn:
+			return bn
+		case !an && a != b:
+			if desc {
+				return a > b
+			}
+			return a < b
+		}
+		return compareLabels(ss[i].Labels, ss[j].Labels) < 0
+	})
+}

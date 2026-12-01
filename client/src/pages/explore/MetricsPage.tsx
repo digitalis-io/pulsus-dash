@@ -9,6 +9,7 @@
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { RankBy } from '../../boards/rank';
 import { useApi } from '../../app/providers';
 import type { PromMetadata } from '../../data/decode';
 import { promGrid, sampleWidthPx } from '../../data/step';
@@ -96,6 +97,8 @@ export function MetricsPage() {
     anchorMs,
     epoch: refreshEpoch,
     filters: exploreFilters.filters,
+    vis: params.vis,
+    rankBy: params.rank,
   });
 
   // The draft lives in a ref: typing re-renders nothing unless one of the flags below flips.
@@ -180,6 +183,12 @@ export function MetricsPage() {
   const onRate = useCallback(() => {
     set({ rate: params.rate === 'off' ? 'auto' : 'off' }, { replace: true });
   }, [set, params.rate]);
+  const onRank = useCallback(
+    (rank: RankBy) => {
+      set({ rank }, { replace: true });
+    },
+    [set],
+  );
   const onSort = useCallback((column: SortColumn) => {
     setSort((s) => nextSort(s, column));
   }, []);
@@ -314,6 +323,7 @@ export function MetricsPage() {
           onIsolate={onIsolate}
           onVis={onVis}
           onRate={onRate}
+          onRank={onRank}
           onNarrow={onNarrow}
           chartRef={chartRef}
         />

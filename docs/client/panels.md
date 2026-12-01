@@ -935,3 +935,69 @@ matches, so the preview shows a bullet for an instant or scalar answer.
 - Range data as DSF: [ADR-0034](../../designs/adr/0034-grid-part-joined-into-one-chunk.md),
   [T04](../../designs/technical/T04-wire-format-and-data-plane.md) §5.2, T04-010, T04-012,
   [T03](../../designs/technical/T03-browser-runtime.md) T03-003.
+
+## Stable top-k (#543)
+
+Implements [SRF-079](../../designs/product/04-surfaces.md#srf-079--stable-top-k-over-the-visible-range),
+[T27-015](../../designs/technical/T27-time-series-style-axes-and-overlays.md) and the client side of
+[T07-032](../../designs/technical/T07-scene-query-planner.md)
+([ADR-0070](../../designs/adr/0070-stable-top-k-in-the-bff.md)). A board panel whose PromQL text
+holds a `topk` or `bottomk` draws one set of k series over the visible range: the server selects it
+([PulsusDB: stable top-k](../server/pulsusdb.md#stable-top-k)) and says so in `planned.rank`.
+
+**What a run sends** (`client/src/boards/rank.ts`). `rankToSend(kind, rankBy, text)` is the
+statistic a range run sends, or null to run per step (no `rank`, the request as before):
+
+| Case | `rank` |
+|---|---|
+| kind `auto`, `line`, `bars`, `heatmap` or `stateTimeline` (`RANKED_KINDS`), `mayRank(text)`, `rankBy` not `step` | `rankBy`, mean when absent |
+| `rankBy: 'step'`, or no top-k in the text | none |
+| stat, gauge, bullet, table, bar gauge, bar chart, pie, histogram, geomap; any instant run | none |
+| an expression ref | none |
+| a data ref an expression ref names in the text it runs (its run text, not an unrun draft) | none: it runs per step, as the expansion does, so the expression is computed over the series the panel shows |
+
+`mayRank` is permissive: a `topk` or `bottomk` token, in any case, outside strings and `#`
+comments, whatever the grouping syntax or nesting; the server decides and declines what it cannot
+rank. Alerts and backtests send no `rank`.
+
+**Keys and the store.** `panelRunKey` is `['data', 'panel', tenant, id, text, vars, rank, kind,
+step, from, to, baseline]` (`PANEL_KEY_HEAD` 8: the rank is in the head, so a ranked answer is never
+the placeholder of a per-step one). A ranked run is not store-eligible
+([range store](range-store.md)): one direct request through the page's scheduler, its baseline and
+comparison-layer requests with the same `rank`.
+
+**The saved option** (board spec v28, `query.rankBy` and `queries[i].rankBy`). `mean` (the default,
+written as no key), `max`, `p95`, `last` or `step`. The server and `checkBoardSpec` refuse another
+value (`board.query.rankBy.invalid`) and a `rankBy` on a LogQL query or an expression ref
+(`board.query.rankBy.lang`). The panel editor's **Rank series by** (`pages/board/RankByField.tsx`, a
+`Select` under each PromQL query, `Rank series by (B)` on a multi-query panel) shows when the text
+may hold a top-k and the kind ranks; hidden, the saved value is kept. Choosing Mean removes the key;
+switching the panel to LogQL drops it. Open in Explore carries a non-mean `rankBy` as `&rank=`.
+
+**The note** (`pages/board/PanelRankNote.tsx`). Beside the completeness badge in the panel header
+and in the editor's preview: one span per ref with an entry, in ref order, joined by ` · `, each
+`A: …` when there is more than one (an expression's source always names its ref). The text is
+`rankNote(planned.rank)`:
+
+| `planned.rank` | Note |
+|---|---|
+| applied | `Top 10 by mean over the range`, `Bottom 3 per group by last value` |
+| `reason: k` | `Per step: k must be a number from 1 to 1000` |
+| `reason: shape` | `Per step: this query shape is ranked at each step` |
+| `reason: too_many` | `Too many series to rank over this range (577+); showing per step` |
+| an expression's source | `A: Per step: used by expression B` |
+
+It has the header badge's look (`role="note"`, `data-rank-note`), ends in an ellipsis when the
+header is narrow, and keeps its full text in its `title` and accessible name.
+
+**Refresh** ([T27-015](../../designs/technical/T27-time-series-style-axes-and-overlays.md)). A
+refresh chooses the set again for the new window. When a follow's series keys differ from the keys
+drawn (`sameKeys` in `engine/controller/morph.ts`, any order), the line data goes with
+`transition: 'crossfade'` (ADR-0039) on the engine path (`engine/controlled.ts`) and on Canvas 2D:
+the set drawn before fades out while the camera glides; the same keys glide alone, and reduced
+motion cuts. Colours and 3D lanes are keyed by series key, so a series that stays keeps both.
+
+**Tests.** `unit:rank-note` (`boards/rank.test.ts`), `usePanelRun.test.tsx` (rank mean, no store,
+step through the store, keys), `usePanelRuns.test.tsx` (expression sources), `PanelFrame.rank.test.tsx`
+(every grouping syntax), `PanelRankNote.test.tsx`, `RankByField.test.tsx`, `morph.test.ts` and
+`Canvas2DEngine.follow.test.ts` (the crossfade), `e2e:board-stable-topk`.

@@ -353,7 +353,8 @@ test.describe('e2e:board-promql (fake)', () => {
     let uid: string | null = null;
     try {
       uid = await createBoard(request, `E6 ${info.project.name} ${crypto.randomUUID()}`, [
-        { id: 'p-1', title: 'Top', text: 'topk(1000, up)', grid: [0, 0, 6, 8] },
+        // Per step (#543): the truncated transcript answers the text as written.
+        { id: 'p-1', title: 'Top', text: 'topk(1000, up)', grid: [0, 0, 6, 8], rankBy: 'step' },
         { id: 'p-2', title: 'Broad', text: '{__name__=~".+"}', grid: [6, 0, 6, 8] },
         {
           id: 'p-3',

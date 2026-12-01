@@ -422,6 +422,21 @@
   cursor: pointer;
 }
 
+/* The stable top-k note (#543): the badge's look, one line, cut with an ellipsis. */
+.rankNote {
+  display: inline-block;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--size-target-min);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: default;
+}
+
 .panelBadge:focus-visible {
   outline: var(--size-focus-ring) solid var(--focus);
   outline-offset: var(--size-focus-offset);

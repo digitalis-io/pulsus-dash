@@ -358,3 +358,24 @@ func TestVarsDecode(t *testing.T) {
 		t.Errorf("%d upstream requests for refused vars", n)
 	}
 }
+
+// itest:plan-authority (T06-029, plan #543): a ranked request and a capped one's fallback each send
+// their planned.query last.
+func TestPlanAuthorityRanked(t *testing.T) {
+	for _, c := range []struct {
+		name, body string
+		max        int
+	}{
+		{"ranked", rankBody("topk(10, pods_cpu)", podsWindow, `"rank":"mean"`), 0},
+		{"fallback", rankBody("topk(1, w)", cappedSpan, `"rank":"mean"`), 100},
+	} {
+		fake, url := fakeharness.Start(t)
+		h, _ := queryGateway(t, url, pulsusdb.Options{Limits: pulsusdb.Limits{MaxPoints: c.max}})
+		rec := postJSON(h, rangePath, c.body)
+		b := rankedOf(t, c.name, rec)
+		q := lastQueries(fake, 0)
+		if rec.Code != 200 || b.Planned == nil || len(q) == 0 || q[len(q)-1] != b.Planned.Query {
+			t.Errorf("%s: %d, upstream %q, planned %+v", c.name, rec.Code, q, b.Planned)
+		}
+	}
+}

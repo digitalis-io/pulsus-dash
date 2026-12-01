@@ -4,12 +4,14 @@
  * variables and its `$__interval` / `$__rate_interval` at the panel's step, with the board's window.
  * Without that response there is no link. A LogQL panel links the server's substituted text of its
  * current answer to Explore › Logs (plan #67 §2), and has no link without one. Both carry the
- * board's label filters, which Explore applies (#193).
+ * board's label filters, which Explore applies (#193), and a PromQL query's non-mean `rankBy`
+ * (#543).
  */
 import type { DataPanelSpec, LabelFilter } from '../api/types';
 import type { VisKind } from '../engine/api';
 import { contextSearchString, type ContextSearch } from '../state/contextSearch';
 import { primaryQuery } from './panelQueries';
+import type { RankBy } from './rank';
 
 export function exploreHref(
   tenant: string,
@@ -31,7 +33,11 @@ export function exploreHref(
     k === 'bullet'
       ? 'auto'
       : k;
-  return exploreHrefFor(tenant, primaryQuery(panel).lang, vis, search, expanded, filters);
+  const q = primaryQuery(panel);
+  // A non-mean rankBy rides along (#543): Explore ranks the query as the panel does.
+  const rank =
+    q.lang === 'promql' && q.rankBy !== undefined && q.rankBy !== 'mean' ? q.rankBy : null;
+  return exploreHrefFor(tenant, q.lang, vis, search, expanded, filters, rank);
 }
 
 /**
@@ -45,6 +51,7 @@ export function exploreHrefFor(
   search: ContextSearch,
   text: string,
   filters: readonly LabelFilter[] = [],
+  rank: RankBy | null = null,
 ): string {
   // The board's filters in URL order (`f` sorts before `q`, as `writeExploreParams` keeps it):
   // Explore applies them (#193, T25-010).
@@ -53,5 +60,7 @@ export function exploreHrefFor(
     filters.map((f) => `&f=${encodeURIComponent(`${f.key}=${f.value}`)}`).join('');
   if (lang === 'logql') return `/t/${tenant}/explore/logs${time}&q=${encodeURIComponent(text)}`;
   const v = vis === 'auto' ? '' : `&vis=${vis}`;
-  return `/t/${tenant}/explore/metrics${time}&q=${encodeURIComponent(text)}${v}`;
+  // In `writeExploreParams`' key order: q, rank, vis.
+  const r = rank === null ? '' : `&rank=${rank}`;
+  return `/t/${tenant}/explore/metrics${time}&q=${encodeURIComponent(text)}${r}${v}`;
 }

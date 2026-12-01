@@ -167,6 +167,7 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
             tenant,
             panel.id,
             { text, vars: varsJson },
+            null,
             path,
             stepMs,
             { fromMs, toMs },

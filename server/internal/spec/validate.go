@@ -78,6 +78,9 @@ var (
 	// tagPattern is the OpenAPI AnnotationTag (the gateway's tagPattern, the client's TAG_PATTERN).
 	tagPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_.:/-]{0,63}$`)
 	queryLangs = []string{"promql", "logql"}
+	// rankStats are a query's rankBy values (board spec v28, #543, SRF-079): the statistics of a
+	// stable top-k, and step (PromQL's own, per step).
+	rankStats = []string{"mean", "max", "p95", "last", "step"}
 	// queryRefs and refLangs are a multi-query panel's refs and languages (board spec v15, #204;
 	// the client's QUERY_REFS and REF_LANGS): an expression runs in the panel's data language.
 	queryRefs = []string{"A", "B", "C", "D"}
@@ -388,6 +391,7 @@ func (v *validator) panels(pointer string, panels []Panel) {
 		case p.Query != nil:
 			v.str(pp+"/query/lang", p.Query.Lang, oneOf(queryLangs, "board.query.lang.invalid"))
 			v.queryText(pp+"/query/text", p.Query.Text)
+			v.rankBy(pp+"/query/rankBy", p.Query.Lang, p.Query.RankBy)
 		}
 		if p.Queries != nil {
 			v.queries(pp, p, widget)
@@ -460,10 +464,28 @@ func (v *validator) queries(pp string, p Panel, widget bool) {
 		if f := q.LegendFormat; f != nil {
 			v.legendFormat(ip+"/legendFormat", *f, false)
 		}
+		v.rankBy(ip+"/rankBy", q.Lang, q.RankBy)
 	}
 	if len(p.Queries) > 0 && !slices.ContainsFunc(p.Queries, func(q PanelQueryRef) bool { return q.Lang != langExpression }) {
 		v.add(qp, "board.queries.expression.only")
 	}
+}
+
+// rankBy checks a query's stable top-k statistic (board spec v28, #543, SRF-079), after its text:
+// one of rankStats, on a PromQL query only.
+func (v *validator) rankBy(pointer, lang string, r *string) {
+	if r == nil {
+		return
+	}
+	v.str(pointer, *r, func(s string) string {
+		switch {
+		case !slices.Contains(rankStats, s):
+			return "board.query.rankBy.invalid"
+		case lang != "promql":
+			return "board.query.rankBy.lang"
+		}
+		return ""
+	})
 }
 
 // inThresholdRange reports whether a threshold value is 0 (-0 included) or has a magnitude in

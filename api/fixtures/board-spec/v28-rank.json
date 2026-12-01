@@ -1,0 +1,94 @@
+{
+  "title": "Stable top-k",
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "Top 10 pods by mean CPU throttling",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "rankBy": "max",
+        "text": "topk(10, sum by (namespace, pod) (rate(container_cpu_cfs_throttled_periods_total[5m])))"
+      },
+      "vis": {
+        "kind": "line"
+      }
+    },
+    {
+      "id": "p-2",
+      "title": "Top 5 per step",
+      "grid": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "rankBy": "step",
+        "text": "topk(5, sum by (pod) (rate(container_cpu_usage_seconds_total[5m])))"
+      },
+      "vis": {
+        "kind": "line"
+      }
+    },
+    {
+      "id": "p-3",
+      "title": "Busiest and their double",
+      "grid": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "queries": [
+        {
+          "lang": "promql",
+          "rankBy": "p95",
+          "ref": "A",
+          "text": "topk(3, sum by (pod) (rate(container_cpu_usage_seconds_total[5m])))"
+        },
+        {
+          "lang": "expression",
+          "ref": "B",
+          "text": "A * 2"
+        }
+      ],
+      "vis": {
+        "kind": "line"
+      }
+    }
+  ],
+  "sections": [
+    {
+      "id": "s-1",
+      "title": "Last value",
+      "collapsed": false,
+      "panels": [
+        {
+          "id": "p-4",
+          "title": "Bottom 3 by last value",
+          "grid": {
+            "x": 0,
+            "y": 0,
+            "w": 6,
+            "h": 8
+          },
+          "query": {
+            "lang": "promql",
+            "rankBy": "last",
+            "text": "bottomk(3, up)"
+          },
+          "vis": {
+            "kind": "bars"
+          }
+        }
+      ]
+    }
+  ]
+}
