@@ -18,6 +18,7 @@ import { useQueries, useQueryClient, type QueryClient, type QueryKey } from '@ta
 import { useCallback, useMemo, useState } from 'react';
 import type { BoardVariable, VariableValues, VarValue } from '../api/types';
 import { useApi } from '../app/providers';
+import { withTimeout } from '../data/requestTimeout';
 import { useTimeContext } from '../state/useTimeContext';
 import {
   customList,
@@ -153,18 +154,21 @@ export function useVariableLists(i: VariableListsInput): VariableLists {
       keys.set(def.name, queryKey);
       configs.push({
         queryKey,
+        // Bounded (`withTimeout`): a stalled request settles as a `timeout` error.
         queryFn: ({ signal }) =>
-          api.variableValues(
-            tenant,
-            {
-              lang,
-              query: text,
-              fromMs: w.fromMs,
-              toMs: w.toMs,
-              vars: Object.fromEntries(sent),
-              limit: LIST_LIMIT,
-            },
-            signal,
+          withTimeout(signal, (s) =>
+            api.variableValues(
+              tenant,
+              {
+                lang,
+                query: text,
+                fromMs: w.fromMs,
+                toMs: w.toMs,
+                vars: Object.fromEntries(sent),
+                limit: LIST_LIMIT,
+              },
+              s,
+            ),
           ),
       });
       const st = queryClient.getQueryState<VariableValues>(queryKey);

@@ -20,6 +20,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../app/providers';
 import { useRangeStore } from '../data/useRangeStore';
+import { withTimeout } from '../data/requestTimeout';
 import { isApiError } from '../api/types';
 import { logGrid } from '../data/step';
 import type { Diagnostic } from '../editor/lang/types';
@@ -27,8 +28,8 @@ import { firstPageError } from '../explore/logsRun';
 import { useStepWidth } from '../explore/stepWidth';
 import { refusalOf, type Refusal } from '../explore/useExploreRun';
 import { useLogPager, useLogPagerState } from '../logs/useLogPager';
-import { useTimeContext } from '../state/useTimeContext';
 import { BoardRunContext } from './boardRunContext';
+import { usePanelTime } from './heldTime';
 import { logDisplay } from './logDisplay';
 import { fetchLogFrame, logPanelPath, streamInput, streamMeta, type StreamRun } from './logPanel';
 import { PENDING_KINDS } from './options';
@@ -64,7 +65,8 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
     [api, scheduler],
   );
   const { vars, states, labels, timeReady } = useContext(BoardRunContext);
-  const { window, refreshEpoch } = useTimeContext();
+  // The panel's time: the board's, held across a tick while its request is in flight.
+  const { window, refreshEpoch } = usePanelTime(a.tenant, a.panel.id);
   const { tenant, panel, text, enabled, widthPx } = a;
   const runSeq = a.runSeq ?? 0;
   const editing = a.editing ?? false;
@@ -197,17 +199,19 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       sameExceptWindow(prevQuery.queryKey, key)
         ? prev
         : undefined,
-    queryFn: async ({ signal, queryKey }): Promise<PanelOutcome> => {
-      if (path === 'stream') throw new Error('panel: a frame run on the stream path');
-      const o = await fetchLogFrame(
-        scheduled,
-        tenant,
-        { query: text, fromMs, toMs, widthPx: widthRef.current ?? 0, vars: sent },
-        path === 'logs-bars',
-        signal,
-      );
-      return { key: queryKey, ...o };
-    },
+    // Bounded (`withTimeout`): a stalled request settles as a `timeout` error.
+    queryFn: ({ signal: outer, queryKey }): Promise<PanelOutcome> =>
+      withTimeout(outer, async (signal) => {
+        if (path === 'stream') throw new Error('panel: a frame run on the stream path');
+        const o = await fetchLogFrame(
+          scheduled,
+          tenant,
+          { query: text, fromMs, toMs, widthPx: widthRef.current ?? 0, vars: sent },
+          path === 'logs-bars',
+          signal,
+        );
+        return { key: queryKey, ...o };
+      }),
   });
 
   const frameRejection =

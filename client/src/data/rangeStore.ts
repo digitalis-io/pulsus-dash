@@ -27,6 +27,7 @@ import {
 import type { RangeResult, ScopeStamp } from './decode';
 import { fillRange, type StepSource } from './rangeFill';
 import { createScheduler, type RangeClass, type Scheduler } from './rangeScheduler';
+import { withTimeout } from './requestTimeout';
 import { mergeCompleteness, slice, spanBytes, stitch, type Part } from './rangeStitch';
 import type { Grid } from './step';
 
@@ -665,21 +666,25 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         const g = ++gen;
         let res: RangeResult;
         try {
-          res = await d.api.queryRange(
-            id.tenant,
-            {
-              query: id.text,
-              fromMs: bucketStartMs(r.k0, id.stepMs),
-              toMs: bucketLastMs(r.k1 - 1, id.stepMs),
-              widthPx: Math.min(10_000, Math.max(1, Math.round(v.widthPx))),
-              vars: Object.fromEntries(JSON.parse(id.vars) as [string, string][]),
-              ...filtersMember(id),
-              rate: id.rate,
-              stepMs: id.stepMs,
-              ...(id.rangeMs === null ? {} : { rangeMs: id.rangeMs }),
-              priority,
-            },
-            signal,
+          // Bounded: a stalled job settles as a `timeout` error, so it never covers its
+          // buckets for good.
+          res = await withTimeout(signal, (s) =>
+            d.api.queryRange(
+              id.tenant,
+              {
+                query: id.text,
+                fromMs: bucketStartMs(r.k0, id.stepMs),
+                toMs: bucketLastMs(r.k1 - 1, id.stepMs),
+                widthPx: Math.min(10_000, Math.max(1, Math.round(v.widthPx))),
+                vars: Object.fromEntries(JSON.parse(id.vars) as [string, string][]),
+                ...filtersMember(id),
+                rate: id.rate,
+                stepMs: id.stepMs,
+                ...(id.rangeMs === null ? {} : { rangeMs: id.rangeMs }),
+                priority,
+              },
+              s,
+            ),
           );
         } catch (e) {
           // Cancelled: settled already. Preempted: the scheduler runs it again.

@@ -6,9 +6,10 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StubApi } from '../../api/StubApi';
-import type { InstantRequest } from '../../api/types';
+import type { InstantRequest, RangeRequest } from '../../api/types';
 import type { InstantResult, RangeResult } from '../../data/decode';
 import type { FrameData } from '../../data/frames';
+import { requestTimeout } from '../../data/requestTimeout';
 import { resetQueryLanguages } from '../../boards/useQueryLanguage';
 import {
   ABS,
@@ -524,6 +525,123 @@ describe('time changes and refresh', () => {
     expect(signals(t).map((s) => s?.aborted ?? false)).toEqual([false, false, false, false]);
   });
 
+  /** `slow` answers only when the test says; every other query from the stub. */
+  function slowOne(t: ReturnType<typeof openBoard>) {
+    const slow: {
+      req: RangeRequest;
+      signal: AbortSignal | undefined;
+      resolve: (v: RangeResult) => Promise<void>;
+    }[] = [];
+    t.range.mockImplementation((tenant, req, signal) => {
+      if (req.query !== 'slow')
+        return StubApi.prototype.queryRange.call(t.api, tenant, req, signal);
+      return new Promise<RangeResult>((res, rej) => {
+        signal?.addEventListener('abort', () => {
+          rej(new DOMException('aborted', 'AbortError'));
+        });
+        slow.push({
+          req,
+          signal,
+          resolve: (v) =>
+            act(async () => {
+              res(v);
+              await Promise.resolve();
+            }),
+        });
+      });
+    });
+    const fast = () => reqs(t).filter((r) => r.query === 'fast');
+    return { slow, fast };
+  }
+
+  it('a slow panel spans three ticks and shows; its neighbour refreshes on every tick', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    let now = T;
+    const t = openBoard([panel('p-1', 'Slow', 'slow'), panel('p-2', 'Fast', 'fast')], {
+      search: REL.replace('refresh=off', 'refresh=10s'),
+      now: () => now,
+    });
+    const { slow, fast } = slowOne(t);
+    await ready('Slow', 'Fast');
+    show('Slow', 'Fast');
+    await settled(t, 'Fast');
+    expect(slow).toHaveLength(1);
+    for (let k = 1; k <= 3; k++) {
+      now += 10_000;
+      act(() => {
+        vi.advanceTimersByTime(10_000);
+      });
+      await waitFor(() => {
+        expect(fast()).toHaveLength(1 + k);
+      });
+      await settled(t, 'Fast');
+    }
+    // Never cancelled, never sent again while in flight.
+    expect(slow).toHaveLength(1);
+    expect(slow[0]?.signal?.aborted).toBe(false);
+    await slow[0]?.resolve(R_A);
+    await waitFor(() => {
+      expect(seriesValues(t, 'Slow')).toEqual([[1, 2, 3]]);
+    });
+    // The next tick refreshes it at the board's window.
+    now += 10_000;
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    await waitFor(() => {
+      expect(slow).toHaveLength(2);
+    });
+    expect(slow[1]?.req.toMs).toBe(fast().at(-1)?.toMs);
+  });
+
+  it('a request that never settles times out, shows the error, and runs again on the next tick', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    requestTimeout.ms = 300;
+    try {
+      let now = T;
+      const t = openBoard([panel('p-1', 'Slow', 'slow'), panel('p-2', 'Fast', 'fast')], {
+        search: REL.replace('refresh=off', 'refresh=10s'),
+        now: () => now,
+      });
+      const { slow } = slowOne(t);
+      await ready('Slow', 'Fast');
+      show('Slow', 'Fast');
+      await waitFor(() => {
+        expect(panelState('Slow')).toBe('error');
+      });
+      expect(within(panelOf('Slow')).getByText(/timed out|took too long/i)).toBeInTheDocument();
+      expect(slow[0]?.signal?.aborted).toBe(true);
+      now += 10_000;
+      act(() => {
+        vi.advanceTimersByTime(10_000);
+      });
+      await waitFor(() => {
+        expect(slow).toHaveLength(2);
+      });
+    } finally {
+      requestTimeout.ms = 60_000;
+    }
+  });
+
+  it('Refresh now cancels a slow request and refetches every panel', async () => {
+    let now = T;
+    const t = openBoard([panel('p-1', 'Slow', 'slow'), panel('p-2', 'Fast', 'fast')], {
+      search: REL,
+      now: () => now,
+    });
+    const { slow, fast } = slowOne(t);
+    await ready('Slow', 'Fast');
+    show('Slow', 'Fast');
+    await settled(t, 'Fast');
+    now += 1_000;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh now' }));
+    await waitFor(() => {
+      expect(slow).toHaveLength(2);
+      expect(fast()).toHaveLength(2);
+    });
+    expect(slow[0]?.signal?.aborted).toBe(true);
+  });
+
   it('refresh relative: interval', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     let now = T;
@@ -578,12 +696,20 @@ describe('time changes and refresh', () => {
       act(() => {
         vi.advanceTimersByTime(10_000);
       });
-      // An auto-refresh tick waits for the load in flight: nothing cancelled, nothing sent.
+      // An auto-refresh tick skips the panel with its load in flight: nothing cancelled or sent.
       await flush();
       expect(t.range).toHaveBeenCalledTimes(1);
       expect(h.held[0]?.signal?.aborted).toBe(false);
-      // It runs once the load settles.
+      // The load lands and shows; the next tick refreshes the panel.
       await h.held[0]?.resolve(R_A);
+      await waitFor(() => {
+        expect(seriesValues(t, 'Requests')).toEqual([[1, 2, 3]]);
+      });
+      await flush();
+      expect(t.range).toHaveBeenCalledTimes(1);
+      act(() => {
+        vi.advanceTimersByTime(10_000);
+      });
     }
     await calls(t, 2);
     await flush();

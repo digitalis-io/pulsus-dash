@@ -43,75 +43,36 @@ describe('auto-refresh', () => {
     expect(tick).toHaveBeenCalledTimes(4);
   });
 
-  it('defers a tick while the previous cycle loads, never cancels it, then ticks once', async () => {
+  it('ticks every interval while a load is in flight and never cancels it', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const clock = createClock(() => T);
     const tick = vi.spyOn(clock, 'tick');
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const cancel = vi.spyOn(queryClient, 'cancelQueries');
-    renderApp('/t/demo/boards?from=now-1h&to=now&refresh=10s', { clock, queryClient });
+    // An absolute window: a tick moves no window, so it refreshes under the same keys.
+    renderApp(
+      '/t/demo/boards?from=2026-11-19T12:00:00.000Z&to=2026-11-19T13:00:00.000Z&refresh=10s',
+      { clock, queryClient },
+    );
     await screen.findByRole('heading', { level: 1, name: 'Boards' });
     tick.mockClear();
     cancel.mockClear();
-    delete document.documentElement.dataset['refreshDeferred'];
-
-    // A panel load of the last cycle still in flight.
-    let settle: (v: number) => void = () => undefined;
     let signal: AbortSignal | undefined;
     void queryClient
       .query({
         queryKey: ['data', 'panel', 'demo', 'slow'],
         queryFn: (c) => {
           signal = c.signal;
-          return new Promise<number>((r) => {
-            settle = r;
-          });
+          return new Promise<number>(() => undefined);
         },
       })
       .catch(() => undefined);
     act(() => {
-      vi.advanceTimersByTime(15_000);
+      vi.advanceTimersByTime(30_000);
     });
-    expect(tick).not.toHaveBeenCalled();
+    expect(tick).toHaveBeenCalledTimes(3);
     expect(cancel).not.toHaveBeenCalled();
     expect(signal?.aborted).toBe(false);
-    // Dev diagnostics: the deferred tick.
-    expect(document.documentElement.dataset['refreshDeferred']).toBe('1');
-
-    await act(async () => {
-      settle(1);
-      await new Promise((r) => setTimeout(r, 0));
-    });
-    expect(tick).toHaveBeenCalledTimes(1);
-    act(() => {
-      vi.advanceTimersByTime(10_000);
-    });
-    expect(tick).toHaveBeenCalledTimes(2);
-  });
-
-  it('a request that never settles: the tick is forced after one interval', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-    const clock = createClock(() => T);
-    const tick = vi.spyOn(clock, 'tick');
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    renderApp('/t/demo/boards?from=now-1h&to=now&refresh=10s', { clock, queryClient });
-    await screen.findByRole('heading', { level: 1, name: 'Boards' });
-    tick.mockClear();
-    delete document.documentElement.dataset['refreshForced'];
-    void queryClient
-      .query({
-        queryKey: ['data', 'panel', 'demo', 'stalled'],
-        queryFn: () => new Promise<number>(() => undefined),
-      })
-      .catch(() => undefined);
-    act(() => {
-      vi.advanceTimersByTime(10_000);
-    });
-    expect(tick).not.toHaveBeenCalled();
-    act(() => {
-      vi.advanceTimersByTime(10_000);
-    });
-    expect(tick).toHaveBeenCalledTimes(1);
-    expect(document.documentElement.dataset['refreshForced']).toBe('1');
+    expect(queryClient.isFetching({ queryKey: ['data'] })).toBe(1);
   });
 });
