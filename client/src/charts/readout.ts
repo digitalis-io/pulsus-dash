@@ -6,7 +6,7 @@
  * the card does not jump as the cursor crosses the middle. Every position is clamped to the
  * viewport. The card is a manual popover in the top layer, so no panel or grid clips it.
  */
-import { type RefObject, useCallback, useLayoutEffect, useState } from 'react';
+import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { HoverEvent, PlotRect } from '../engine/api';
 import { formatHourMinute } from '../i18n/format';
 import { t } from '../i18n/t';
@@ -227,17 +227,49 @@ export function useHoveredValues(): [HoveredValues | null, (h: HoverEvent | null
 }
 
 /**
- * Holds `ref`'s element at its current height while `active` (a legend beside a hovered chart):
+ * Holds `ref`'s element at its resting height while `active` (a legend beside a hovered chart):
  * the hovered values may rewrap it, and the chart it shares a stack with would resize and so end
- * its own hover.
+ * its own hover. The resting height is the one it had before the hover: a `ResizeObserver` keeps
+ * it while inactive, since by the time `active` turns true the hovered render has already laid the
+ * element out at its new height.
  */
 export function useHeightLock(ref: RefObject<HTMLElement | null>, active: boolean): void {
+  const rest = useRef<number | null>(null);
+  const activeNow = useRef(active);
+  const observed = useRef<{ el: HTMLElement; ro: ResizeObserver } | null>(null);
+  useLayoutEffect(() => {
+    activeNow.current = active;
+    // The element may change (a table legend becomes a compact one): observe the current one.
+    const el = ref.current;
+    if (observed.current?.el === el) return;
+    observed.current?.ro.disconnect();
+    observed.current = null;
+    rest.current = null;
+    if (el === null) return;
+    const ro = new ResizeObserver((entries) => {
+      const e = entries[0];
+      if (activeNow.current || e === undefined) return;
+      // The layout size, not the drawn one: a dialog's zoom-open transform scales the latter.
+      // `borderBoxSize` may be absent (older engines, jsdom): the content box then.
+      rest.current = e.borderBoxSize?.[0]?.blockSize ?? e.contentRect.height;
+    });
+    ro.observe(el);
+    observed.current = { el, ro };
+  });
+  useLayoutEffect(
+    () => () => {
+      observed.current?.ro.disconnect();
+      observed.current = null;
+    },
+    [],
+  );
   useLayoutEffect(() => {
     const el = ref.current;
     if (el === null || !active) return;
     // The exact (fractional) height: a rounded one would nudge the chart beside it by a
     // sub-pixel, and that resize clears the chart and ends the hover that set this lock.
-    el.style.height = `${String(el.getBoundingClientRect().height)}px`;
+    const h = rest.current ?? el.getBoundingClientRect().height;
+    el.style.height = `${String(h)}px`;
     el.style.overflow = 'hidden';
     return () => {
       el.style.height = '';
