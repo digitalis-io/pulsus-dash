@@ -82,7 +82,7 @@ var (
 	// the client's QUERY_REFS and REF_LANGS): an expression runs in the panel's data language.
 	queryRefs = []string{"A", "B", "C", "D"}
 	refLangs  = []string{"promql", "logql", langExpression}
-	visKinds  = []string{"auto", "line", "bars", "heatmap", "stat", "logs", "barchart", "pie", "text", "clock", "boardList", "geomap", "stateTimeline", "table", "bargauge", "histogram"}
+	visKinds  = []string{"auto", "line", "bars", "heatmap", "stat", "logs", "barchart", "pie", "text", "clock", "boardList", "geomap", "stateTimeline", "table", "bargauge", "histogram", "gauge", "bullet"}
 	// widgetKinds are the kinds without a query (board spec v5, T24-003; boardList by v6); the
 	// others in visKinds are data panels.
 	widgetKinds = []string{"text", "clock", "boardList"}
@@ -113,7 +113,8 @@ var (
 	// showValues and healthStates are a state timeline's (board spec v18, #170, T21 §5).
 	showValues   = []string{"auto", "always", "never"}
 	healthStates = []string{"ok", "watch", "degraded", "failing", "unknown"}
-	// queryTypes are a stat's query type (board spec v14, #292).
+	// queryTypes are a stat's query type (board spec v14, #292) and a table's (v25, the
+	// table-instant version).
 	queryTypes = []string{"range", "instant"}
 	// A histogram's enums (board spec v21, #208, T21 §5).
 	binModes    = []string{"auto", "count", "width"}
@@ -133,7 +134,7 @@ var (
 	transforms      = []string{"none", "negativeY"}
 	barAlignments   = []string{"before", "centre", "after"}
 	// interpolations and nullsModes are a line's interpolation and missing-data values (board
-	// spec v24, #407, T27 §6).
+	// spec v23, #407, T27 §6).
 	interpolations = []string{"linear", "smooth", "stepBefore", "stepAfter"}
 	nullsModes     = []string{"gap", "connect", "zero"}
 	// colourSources are a line's colourBy values (board spec v27, #484, T30-001).
@@ -523,6 +524,110 @@ func (v *validator) vis(pointer string, vis Vis) {
 			v.histogramOptions(pointer+"/options", *vis.Options)
 		}
 	}
+	if vis.Axes != nil {
+		v.axes(pointer+"/axes", vis.Kind, *vis.Axes)
+	}
+}
+
+// The axis rules (board spec v24, the axes version, #408, T27 §6; the client's boards/axes.ts):
+// limits finite with |v| <= axisLimit, a label of at most axisLabelRunes code points.
+const (
+	axisLimit      = 1e15
+	axisLabelRunes = 64
+)
+
+var axisPlacements = []string{"auto", "hidden"}
+
+// axes checks a panel's value axes (board spec v24): line and bars take both, a heatmap its left
+// axis's scale only (any other member is an unknown key), any other kind none.
+func (v *validator) axes(pointer, kind string, a Axes) {
+	if kind != "line" && kind != "bars" && kind != "heatmap" {
+		v.add(pointer, keyUnknownKey)
+		return
+	}
+	for _, s := range []struct {
+		name string
+		axis *Axis
+	}{{"left", a.Left}, {"right", a.Right}} {
+		if s.axis == nil {
+			continue
+		}
+		sp := pointer + "/" + s.name
+		if kind == "heatmap" {
+			if s.name == "right" {
+				v.add(sp, keyUnknownKey)
+				continue
+			}
+			x := s.axis
+			for _, m := range []struct {
+				name string
+				set  bool
+			}{{"softMin", x.SoftMin != nil}, {"softMax", x.SoftMax != nil}, {"min", x.Min != nil},
+				{"max", x.Max != nil}, {"label", x.Label != nil}, {"decimals", x.Decimals != nil},
+				{"placement", x.Placement != nil}} {
+				if m.set {
+					v.add(sp+"/"+m.name, keyUnknownKey)
+				}
+			}
+		}
+		v.axis(sp, *s.axis)
+	}
+}
+
+// axisScaleValid reports whether a scale is linear alone, log with base 2 or 10, or symlog with
+// base 10 or none and a threshold finite, > 0 and <= axisLimit, or none.
+func axisScaleValid(s AxisScale) bool {
+	switch s.Kind {
+	case "linear":
+		return s.Base == nil && s.LinearThreshold == nil
+	case "log":
+		return s.Base != nil && (*s.Base == 2 || *s.Base == 10) && s.LinearThreshold == nil
+	case "symlog":
+		c := s.LinearThreshold
+		return (s.Base == nil || *s.Base == 10) && (c == nil || (*c > 0 && *c <= axisLimit))
+	default:
+		return false
+	}
+}
+
+// axis checks one value axis (T27 §6): its scale; each limit finite, |v| <= 1e15 and, on log, > 0;
+// softMin < softMax and min < max (else the second is invalid); the label; decimals an integer 0
+// to 10; the placement.
+func (v *validator) axis(pointer string, x Axis) {
+	log := x.Scale != nil && x.Scale.Kind == "log"
+	if x.Scale != nil && !axisScaleValid(*x.Scale) {
+		v.add(pointer+"/scale", "board.axes.scale.invalid")
+	}
+	ok := func(p *float64) bool {
+		return p == nil || (math.Abs(*p) <= axisLimit && (!log || *p > 0))
+	}
+	pair := func(lo, hi *float64, loKey, hiKey string) {
+		if !ok(lo) {
+			v.add(pointer+"/"+loKey, "board.axes."+loKey+".invalid")
+		}
+		switch {
+		case !ok(hi):
+			v.add(pointer+"/"+hiKey, "board.axes."+hiKey+".invalid")
+		case lo != nil && hi != nil && ok(lo) && !(*lo < *hi):
+			v.add(pointer+"/"+hiKey, "board.axes."+hiKey+".invalid")
+		}
+	}
+	pair(x.SoftMin, x.SoftMax, "softMin", "softMax")
+	pair(x.Min, x.Max, "min", "max")
+	if x.Label != nil {
+		v.str(pointer+"/label", *x.Label, func(s string) string {
+			if utf8.RuneCountInString(s) > axisLabelRunes {
+				return "board.axes.label.invalid"
+			}
+			return ""
+		})
+	}
+	if d := x.Decimals; d != nil && (*d != math.Trunc(*d) || *d < 0 || *d > 10) {
+		v.add(pointer+"/decimals", "board.axes.decimals.invalid")
+	}
+	if p := x.Placement; p != nil {
+		v.str(pointer+"/placement", *p, oneOf(axisPlacements, "board.axes.placement.invalid"))
+	}
 }
 
 // legend checks a data panel's legend: the mode, then a list legend's placement and value (board
@@ -774,7 +879,7 @@ func (v *validator) options(pointer, kind string, o Options) {
 		v.rowLabels(pointer+"/rowLabels", o.RowLabels)
 	}
 	enum("level", o.Level, logLevels)
-	// A stat's query type (board spec v14, #292).
+	// A stat's query type (board spec v14, #292), and a table's (v25).
 	enum("queryType", o.QueryType, queryTypes)
 	// A Logs panel's dedupe (board spec v17, #372).
 	enum("dedupe", o.Dedupe, logDedupes)
@@ -806,6 +911,23 @@ func (v *validator) options(pointer, kind string, o Options) {
 	if kind == "table" {
 		v.tableOptions(pointer, o)
 	}
+	// A bullet's target (the gauge version, #430, T22 §4.8.2), after the table's keys in
+	// OPTION_ORDER; bands is a bool without a rule.
+	if t := o.Target; t != nil && !validTarget(*t, o.Min, o.Max) {
+		v.add(pointer+"/target", optionKey("target"))
+	}
+}
+
+// validTarget reports whether t is a valid target (#430, T22 §4.8.2; the client's validTarget):
+// |t| <= 1e15 and, when min and max are both set and valid, min <= t <= max.
+func validTarget(t float64, lo, hi *float64) bool {
+	if math.Abs(t) > maxOptionAbs {
+		return false
+	}
+	if lo == nil || hi == nil || math.Abs(*lo) > maxOptionAbs || math.Abs(*hi) > maxOptionAbs || *lo >= *hi {
+		return true
+	}
+	return t >= *lo && t <= *hi
 }
 
 // fieldID reports whether s is a table field id: 1 to 256 code points.
@@ -1078,7 +1200,7 @@ func (v *validator) drawStyle(pointer string, o Options) {
 	v.interpolation(pointer, o)
 }
 
-// interpolation checks a line's interpolation and missing data (board spec v24, the
+// interpolation checks a line's interpolation and missing data (board spec v23, the
 // interpolation version, #407, T27 §6): the connect span, an integer ms >= 1, only with connect;
 // the break-above, an integer ms >= 1.
 func (v *validator) interpolation(pointer string, o Options) {
@@ -1095,7 +1217,7 @@ func (v *validator) interpolation(pointer string, o Options) {
 	if x := o.GapAboveMs; x != nil && !wholeMs(*x) {
 		v.add(pointer+"/gapAboveMs", optionKey("gapAboveMs"))
 	}
-	// The colour-by version (board spec v27, #484, T30-001), last in OPTION_ORDER.
+	// The colour-by version (board spec v27, #484, T30-001): a line's key only, checked with its other keys.
 	if s := o.ColourBy; s != nil {
 		v.str(pointer+"/colourBy", *s, oneOf(colourSources, optionKey("colourBy")))
 	}

@@ -21,6 +21,10 @@ test.describe('e2e:colour-by', () => {
     await expect(bands).toBeVisible();
     await expect(bands.locator('[data-band]')).toHaveCount(3);
     await expect(bands.locator('[data-tick]')).toHaveCount(2);
+    // On a log axis (T27-006) the ramp's ticks are decades.
+    const log = frame(page, 'line-colour-value-log').locator('[data-colour-bar="value"]');
+    await expect(log).toBeVisible();
+    expect(await log.locator('[data-tick]').count()).toBeGreaterThanOrEqual(2);
     // A series-coloured line has no bar.
     await expect(frame(page, 'line-1').locator('[data-colour-bar]')).toHaveCount(0);
   });

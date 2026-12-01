@@ -202,6 +202,35 @@ settings' FNV-1a hash without the cache. The hover sends a NaN value as JSON `nu
 `WasmFrame` reads it back as NaN, and the tooltip reads "no value". The shapes are built per frame
 from the drawn chunk, so the 3D forms (#410) can draw the same chunk per lane with the same bends.
 
+#### Value axes
+
+**Value axes** (#408 on #69 Part 1's per-group axes, T27-006). `LineSpec.axes` is the one
+`AxisSpec` (`spec.rs`): the side and label of #69 Part 1 with the `scale`, soft and hard limits,
+`decimals` and `placement` of #408, each absent member at its default. `AxisSpec::scale_spec`
+builds the internal `dash_axes::scale::ScaleSpec` that `resolve_axis` reads. `LineSpec.series_style`
+maps a series key to a `SeriesStyle`, which is `style::LineStyle` (its `axis` is an
+`AxisPlacement`). `build` keeps #69 Part 1's grouping: the left and right groups, the right one the
+primary when it is alone or the left group is late. For each group's axis (`dash_scene::axes`):
+
+- a plain spec (or none) keeps #69 Part 1's axis (`value_axis`, `forms::right_axis`);
+- any other is a model over the group's drawn data (`axes::group_model`), scaled to the series the
+  2D view draws (a late group's all of them), so the morph's 2D endpoint is the 2D picture. It is
+  laid out as a `ValueAxis` in its scale units (`axes::primary_axis`, `axes::second_axis`), with
+  its labels from `format_tick` and none under `hidden`;
+- an axis's label goes in a title band above the plot (`text_layer::axis_title`).
+
+When a model needs it (log or symlog; in 3D also a hard limit), the drawn chunk is rebuilt with
+each group's series in its axis's scale units (`axes::scale_groups`, bases included, `raw` in data
+units), under an id that derives from its source, the models and the groups (bit 57). The left and
+right subsets are cut from it, so each Line item, its 3D lanes included, maps its own axis
+linearly. In 3D a value outside a hard limit is NaN: the plot's clip does not reach the lanes. The
+thresholds are mapped into the primary axis's scale (`axes::lines_in_scale`). A hard limit clips
+the 2D list to the plot. The summary's `excluded` counts what each group's axis does not show (in
+the a11y JSON as `{"nonPositive", "outside"}`).
+
+The summary's value axis and the stage's domain stay in data units, so the camera's pins are
+unchanged. A 3D pick reports the data value (`hover::Pick3dItem::scale`, `scale::from_scale`).
+
 `Renderer::render` returns `Some(DrawnEvent)` only for a complete frame at a non-zero size with at
 least one item (the `drawn` event of ADR-0019, #90; Part C emits it).
 

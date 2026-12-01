@@ -126,6 +126,10 @@ pub struct LineStyle {
     /// Break a join between finite samples further apart than this, ms; None = never.
     #[serde(default)]
     pub gap_above_ms: Option<f64>,
+    /// The value axis the series is drawn on (T27-006): read per series from `seriesStyle`
+    /// (`hidden` draws it on the left scale with no tick band); None = left.
+    #[serde(default)]
+    pub axis: Option<crate::spec::AxisPlacement>,
 }
 
 /// Which way thresholds are worse (the `scheme` fill's steps): the line spec's

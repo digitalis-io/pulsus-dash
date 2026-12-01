@@ -71,8 +71,19 @@ function bandsOf(
 }
 
 /**
- * The 2D colouring of `spec` on `plot`: `drawn` is the axis as drawn (a pin included), `auto` its
- * auto domain, the ramp's default (T30-002: never the camera's pin or zoom).
+ * A line on modelled axes (T27-006): its threshold lines in the primary axis's scale units, and the
+ * CSS row of a primary-axis data value.
+ */
+export interface ScaledAxis {
+  readonly lines: readonly ThresholdLine[];
+  readonly row: (v: number) => number;
+}
+
+/**
+ * The 2D colouring of `spec` on `plot`: `drawn` is the axis as drawn (a pin included; in scale
+ * units on modelled axes), `auto` its auto domain in data units, the ramp's default (T30-002:
+ * never the camera's pin or zoom), and `scaled` the modelled axes' lines and rows (a log or symlog
+ * axis: the ramp follows its scale, T30-002).
  */
 export function colouringOf(
   spec: VisSpec,
@@ -80,25 +91,32 @@ export function colouringOf(
   drawn: { readonly min: number; readonly max: number },
   auto: { readonly min: number; readonly max: number },
   colours: ThemeColours,
+  scaled?: ScaledAxis,
 ): Colouring {
   if (spec.kind !== 'line') return SERIES;
   const lines = thresholdsOf(spec);
+  const drawnLines = scaled?.lines ?? lines;
   if (spec.bandPatterns === true) {
-    const bands = bandsOf(lines, spec, plot, drawn);
+    const bands = bandsOf(drawnLines, spec, plot, drawn);
     return bands.length > 0 ? { kind: 'patterns', bands } : SERIES;
   }
   const source = spec.colourBy?.d2 ?? 'series';
   if (source === 'thresholds' && lines.some((l) => Number.isFinite(l.value))) {
-    return { kind: 'thresholds', bands: bandsOf(lines, spec, plot, drawn) };
+    return { kind: 'thresholds', bands: bandsOf(drawnLines, spec, plot, drawn) };
   }
   if (source === 'series') return SERIES;
   const d = spec.colourDomain ?? { lo: auto.min, hi: auto.max };
   const bottom = plot.y + plot.height;
   const span = drawn.max - drawn.min;
-  const row = (v: number): number =>
+  const linear = (v: number): number =>
     span > 0 ? bottom - ((v - drawn.min) / span) * plot.height : bottom - plot.height / 2;
-  let lo = row(d.lo);
-  let hi = row(d.hi);
+  // A domain end the scale has no value for (log of v <= 0) takes the auto domain's.
+  const row = (v: number, fallback: number): number => {
+    const y = scaled === undefined ? linear(v) : scaled.row(v);
+    return Number.isFinite(y) || scaled === undefined ? y : scaled.row(fallback);
+  };
+  let lo = row(d.lo, auto.min);
+  let hi = row(d.hi, auto.max);
   // A point domain (lo = hi) is the ramp's middle everywhere (T30-002).
   if (!(Math.abs(lo - hi) > 1e-9)) {
     lo += 1e6;

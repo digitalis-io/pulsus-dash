@@ -5,6 +5,7 @@ use dash_scales::Range64;
 use dash_units::Unit;
 
 pub mod labels;
+pub mod scale;
 pub mod time;
 
 pub use time::{TimeTick, ZoneTable, time_ticks};

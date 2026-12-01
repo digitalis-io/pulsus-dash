@@ -69,6 +69,9 @@ pub struct FrameSummary {
     pub threshold_labels: Vec<LabelBox>,
     /// The event labels in x order (ADR-0023), as laid out (#69 Part 1).
     pub event_labels: Vec<EventLabelBox>,
+    /// The values a line's axes do not show (T27-006, #408); None = none of either.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub excluded: Option<Excluded>,
 }
 
 /// A threshold label's box in the summary (TS `ThresholdLabelBox`).
@@ -91,4 +94,12 @@ pub struct EventLabelBox {
     pub ids: Vec<String>,
     pub text: String,
     pub clipped: bool,
+}
+
+/// TS `FrameSummary['excluded']`: values ≤ 0 on a log axis, values outside a fixed range.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Excluded {
+    pub non_positive: u32,
+    pub outside: u32,
 }

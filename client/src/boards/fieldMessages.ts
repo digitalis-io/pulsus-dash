@@ -29,6 +29,7 @@ export function saveFieldMessage(spec: BoardSpec, f: FieldError): string {
   if (geomapUnsupported(spec, f)) return t('board.save.geomapUnsupported');
   if (stateTimelineUnsupported(spec, f)) return t('board.save.stateTimelineUnsupported');
   if (tableUnsupported(spec, f)) return t('board.save.tableUnsupported');
+  if (gaugeUnsupported(spec, f)) return t('board.save.gaugeUnsupported');
   if (tagsUnsupported(f)) return t('board.save.tagsUnsupported');
   if (unitsUnsupported(f)) return t('board.save.unitsUnsupported');
   if (variablesUnsupported(f)) return t('board.save.variablesUnsupported');
@@ -36,6 +37,7 @@ export function saveFieldMessage(spec: BoardSpec, f: FieldError): string {
   if (legendListUnsupported(spec, f)) return t('board.save.legendListUnsupported');
   if (logDisplayUnsupported(spec, f)) return t('board.save.logDisplayUnsupported');
   if (refreshZoneUnsupported(f)) return t('board.save.refreshZoneUnsupported');
+  if (tableInstantUnsupported(spec, f)) return t('board.save.tableInstantUnsupported');
   if (statInstantUnsupported(f)) return t('board.save.statInstantUnsupported');
   if (queriesUnsupported(f)) return t('board.save.queriesUnsupported');
   if (styleUnsupported(f)) return t('board.save.styleUnsupported');
@@ -51,6 +53,7 @@ export function kindFieldMessage(kind: string, messageKey: string): string {
   if (kind === 'geomap') return t('board.save.geomapUnsupported');
   if (kind === 'stateTimeline') return t('board.save.stateTimelineUnsupported');
   if (TABLE_KINDS.includes(kind)) return t('board.save.tableUnsupported');
+  if (GAUGE_KINDS.includes(kind)) return t('board.save.gaugeUnsupported');
   return fieldMessage(messageKey);
 }
 
@@ -69,6 +72,27 @@ export function geomapUnsupported(spec: BoardSpec, f: FieldError): boolean {
 
 /** The kinds of the table version (#414, T22 §4.7.8). */
 const TABLE_KINDS: readonly string[] = ['table', 'bargauge'];
+
+/** The kinds of the gauge version (#430, T22 §4.8.2). */
+const GAUGE_KINDS: readonly string[] = ['gauge', 'bullet'];
+
+const TARGET_POINTER = /^(?:\/sections\/(\d+))?\/panels\/(\d+)\/vis\/options\/target$/;
+
+/**
+ * Whether `f` is an older server's refusal of a gauge or bullet panel of `spec` (#430, T22 §4.8.2):
+ * a server before the gauge version answers `board.vis.kind.invalid` at its `…/vis/kind`, or
+ * `board.json.unknownKey` at an auto panel's `…/vis/options/target`, shown as "This server does
+ * not support gauge panels yet". A target on another kind is this server's own refusal.
+ */
+export function gaugeUnsupported(spec: BoardSpec, f: FieldError): boolean {
+  const k = refusedKind(spec, f);
+  if (k !== undefined) return GAUGE_KINDS.includes(k);
+  const m = f.messageKey === 'board.json.unknownKey' ? TARGET_POINTER.exec(f.pointer) : null;
+  if (m === null) return false;
+  const panels = m[1] === undefined ? spec.panels : spec.sections[Number(m[1])]?.panels;
+  const kind = panels?.[Number(m[2])]?.vis.kind;
+  return kind === 'auto' || kind === 'bullet';
+}
 
 /**
  * Whether `f` is an older server's refusal of a table or bar gauge panel of `spec` (#414, T22
@@ -212,6 +236,21 @@ export function statInstantUnsupported(f: FieldError): boolean {
   return f.messageKey === 'board.json.unknownKey' && QUERY_TYPE_POINTER.test(f.pointer);
 }
 
+const PANEL_POINTER = /^(?:\/sections\/(\d+))?\/panels\/(\d+)\//;
+
+/**
+ * Whether `f` is an older server's refusal of a table's query type (T22-020): a server before the
+ * table-instant version (board spec v25) answers `board.json.unknownKey` at a table panel's
+ * `…/vis/options/queryType`, shown as "This server does not support instant table panels yet".
+ */
+export function tableInstantUnsupported(spec: BoardSpec, f: FieldError): boolean {
+  if (!statInstantUnsupported(f)) return false;
+  const m = PANEL_POINTER.exec(f.pointer);
+  if (m === null) return false;
+  const panels = m[1] === undefined ? spec.panels : spec.sections[Number(m[1])]?.panels;
+  return panels?.[Number(m[2])]?.vis.kind === 'table';
+}
+
 const QUERIES_POINTER = /^(?:\/sections\/\d+)?\/panels\/\d+\/queries$/;
 
 /**
@@ -224,14 +263,15 @@ export function queriesUnsupported(f: FieldError): boolean {
 }
 
 const STYLE_POINTER =
-  /^(?:\/sections\/\d+)?\/panels\/\d+\/vis\/options\/(?:fillOpacity|gradientMode|stack|stackGroup|drawStyle|lineWidth|lineStyle|dash|showPoints|pointSize|transform|barWidth|barAlignment|lineInterpolation|nulls|connectBelowMs|gapAboveMs|colourBy)$/;
+  /^(?:\/sections\/\d+)?\/panels\/\d+\/vis\/options\/(?:fillOpacity|gradientMode|stack|stackGroup|drawStyle|lineWidth|lineStyle|dash|showPoints|pointSize|transform|barWidth|barAlignment|lineInterpolation|nulls|connectBelowMs|gapAboveMs|colourBy)$|^(?:\/sections\/\d+)?\/panels\/\d+\/vis\/axes$/;
 
 /**
  * Whether `f` is an older server's refusal of a line's style options (#405, T27 §6): a server
  * before the style version answers `board.json.unknownKey` at a panel's `…/vis/options/fillOpacity`
  * (or `gradientMode`, `stack`, `stackGroup`; from #406 the draw-style keys of v22, `drawStyle`
  * to `barAlignment`; from #407 the interpolation keys of v23, `lineInterpolation`, `nulls`,
- * `connectBelowMs` and `gapAboveMs`; from #484 v27's `colourBy`), shown as "This server does not support these style
+ * `connectBelowMs` and `gapAboveMs`; from #408 the axes of v24, at `…/vis/axes`; from #484 v27's
+ * `colourBy`), shown as "This server does not support these style
  * options yet". (The client's own check refuses the keys on another kind before the save.)
  */
 export function styleUnsupported(f: FieldError): boolean {

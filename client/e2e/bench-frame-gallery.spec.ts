@@ -301,3 +301,47 @@ test.describe(`${GATE} bargauge`, () => {
     }
   });
 });
+
+/**
+ * `bench:frame-gallery` `gauge-64` (#431; T22 §4.8.4, report only): the 64-tile gauge page redrawn
+ * 24 times by resizing its cell (each resize is one full draw of every tile), on Canvas 2D (the
+ * gauge has no engine marks yet, ADR-0057). Budget: p95 ≤ 8 ms per frame on Canvas 2D.
+ */
+test.describe(`${GATE} gauge`, () => {
+  test('bench:frame-gallery: gauge-64 redraw on canvas2d (report only)', async ({
+    browser,
+  }, info: TestInfo) => {
+    test.setTimeout(3 * 60_000);
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    try {
+      const page = await ctx.newPage();
+      await open(page, '/t/demo/dev/gauges?page=gauge-64&engine=canvas2d');
+      const host = page.locator('[data-gauge-tiles="gauge-64"] [data-chart-frame]');
+      await expect(host).toHaveAttribute('data-frame-ready', 'true');
+      const ms = await page.evaluate(async () => {
+        const out: number[] = [];
+        const obs = new PerformanceObserver((list) => {
+          for (const e of list.getEntries()) if (e.name === 'chart-draw') out.push(e.duration);
+        });
+        obs.observe({ type: 'measure', buffered: false });
+        const cell = document.querySelector<HTMLElement>('[data-gauge-tiles="gauge-64"] > div');
+        if (cell === null) return out;
+        for (let k = 0; k < 24; k++) {
+          // CSSOM, not a style tag (CSP style-src 'self').
+          cell.style.width = `${String(700 - (k % 2) * 40)}px`;
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        }
+        obs.disconnect();
+        return out;
+      });
+      const sorted = [...ms].sort((a, b) => a - b);
+      const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] ?? NaN;
+      const line = `gauge-64 canvas2d: ${String(sorted.length)} draws, p95 ${p95.toFixed(2)} ms (budget 8 ms)`;
+      console.log(`${GATE} (report only): ${line}`);
+      info.annotations.push({ type: GATE, description: line });
+      expect.soft(sorted.length, 'draws').toBeGreaterThanOrEqual(12);
+    } finally {
+      await ctx.close();
+    }
+  });
+});

@@ -1,0 +1,48 @@
+{
+  "name": "gauge-disk",
+  "provenance": {
+    "synthetic": "one host's disk use for a gauge with a baseline (#431)"
+  },
+  "match": {
+    "method": "POST",
+    "paths": [
+      "/api/v1/query_range"
+    ],
+    "query": "gauge_disk"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Pulsus-Query-Id": "fake-gauge-disk-1"
+    },
+    "body": {
+      "status": "success",
+      "data": {
+        "resultType": "matrix",
+        "result": [
+          {
+            "metric": {
+              "__name__": "disk_used_percent",
+              "host": "db-1"
+            },
+            "values": [
+              [
+                1767225600,
+                "70"
+              ],
+              [
+                1767227400,
+                "80"
+              ],
+              [
+                1767229200,
+                "87"
+              ]
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

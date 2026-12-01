@@ -1,10 +1,14 @@
 /**
- * The 3D toggle of a chart (#69 Part 1, plan §3.6; ADR-0044, T27-012, VIZ-031): a small pressed
- * button in the chart's corner. On the GPU engine it morphs the chart between 2D and 3D (`T` does
- * the same); on Canvas 2D it is disabled and says why ("3D needs the GPU engine").
+ * The 3D toggle of a chart (#69 Part 1, plan §3.6; ADR-0044, T27-012, VIZ-031). A board panel's
+ * header and Explore's toolbar show `View3dTool`, an icon button among their actions (owner
+ * request 2026-11-30) that opens the 3D workspace; a chart without such a host (the dev gallery's
+ * in-place morph, full screen) keeps `View3DButton`, a small pressed key in its corner that
+ * morphs or opens. On Canvas 2D both are disabled and say why ("3D needs the GPU engine").
  */
 import type { ColourSource } from '../engine/api';
 import { useId } from 'react';
+import type { View3dEntry } from '../charts/view3dSlot';
+import { IconButton } from '../kit/IconButton';
 import { SegmentedControl } from '../kit/SegmentedControl';
 import type { View3dState } from '../engine/api';
 import { t } from '../i18n/t';
@@ -40,6 +44,48 @@ export function View3DButton({ state, onToggle }: View3DButtonProps) {
         </span>
       )}
     </>
+  );
+}
+
+export interface View3dToolProps {
+  /** The chart's entry; null hides the tool (no chart with a 3D form). */
+  readonly entry: View3dEntry | null;
+  readonly 'aria-label': string;
+  /** The element the workspace zooms from (the panel); null: the chart's host. */
+  readonly origin?: () => Element | null;
+  readonly className?: string;
+}
+
+/**
+ * The 3D button among a host's actions: a kit icon button with a cube, "View in 3D (T)" on hover.
+ * Hidden for kinds without a 3D form; disabled with the reason where the engine has no 3D.
+ */
+export function View3dTool({ entry, origin, className, ...props }: View3dToolProps) {
+  const id = useId();
+  if (entry === null) return null;
+  const { available } = entry.state;
+  return (
+    <span
+      className={cx(styles['tool'])}
+      title={available ? t('chart.view3dOpenKey') : t('chart.view3dUnavailable')}
+    >
+      <IconButton
+        icon="cuboid"
+        aria-label={props['aria-label']}
+        data-view3d-button=""
+        isDisabled={!available}
+        {...(className === undefined ? {} : { className })}
+        {...(available ? {} : { 'aria-describedby': id })}
+        onPress={() => {
+          entry.open(origin?.() ?? null);
+        }}
+      />
+      {!available && (
+        <span id={id} hidden>
+          {t('chart.view3dUnavailable')}
+        </span>
+      )}
+    </span>
   );
 }
 

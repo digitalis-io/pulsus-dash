@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.0-rc · 2026-11-30 |
+| **Version** | 1.1-rc · 2026-12-01 |
 | **Milestone** | M-UI1 (2D, colour bar, editor) · M-UI3 (3D looks, with VIZ-147) |
 | **Related ADRs** | [ADR-0056](../adr/0056-line-colour-source-and-ramp-texture.md), [ADR-0044](../adr/0044-chart-3d-view-and-engine-rebind.md) |
 | **Source draft** | plans (not tracked) |
@@ -135,8 +135,7 @@ export function valueRampLut(theme: 'dark' | 'light'): Uint8Array;  // 256 × RG
 
 ## 6. Data & storage
 
-Board spec, the **colour-by version**: the next free (T24 §5.0; v26 or later at the time of writing,
-v20–v25 held by open work). `vis.options.colourBy`: `auto` | `series` | `value` | `thresholds`, default
+Board spec, the **colour-by version**: v27 (T24 §5.0), after the gauge version v26 (#430). `vis.options.colourBy`: `auto` | `series` | `value` | `thresholds`, default
 `auto`, kind `line`; `board.options.colourBy.invalid`; identity upcast (T11-016), `vN-colour-by.json`;
 an older server answers `board.json.unknownKey`; `keepOptions` drops it off line. Tokens in
 `design/tokens.toml`, both themes, emitted as `valueRamp`.
@@ -189,3 +188,4 @@ None. Conventional choice: `auto` keeps series in 2D (a one-row resolver change 
 | Version | Date | Change |
 |---|---|---|
 | 1.0-rc | 2026-11-30 | Owner request: first version |
+| 1.1-rc | 2026-12-01 | #484: §6 the colour-by version is coded as v27, after v26 (T24 §5.0) |

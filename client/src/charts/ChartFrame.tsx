@@ -67,6 +67,7 @@ import type {
 } from '../engine/api';
 import { View3DButton } from '../panels/View3DButton';
 import { Chart3DWorkspace } from './Chart3DWorkspace';
+import { View3dSlotContext, type View3dEntry } from './view3dSlot';
 import type { ComparisonLayer } from '../data/frames';
 import { ChartUnsupportedError } from '../engine/canvas2d/Canvas2DEngine';
 import { FOLLOW_HOLD_MS } from '../engine/controller/morph';
@@ -94,6 +95,7 @@ import { BinList } from './BinList';
 import { MarkTooltip } from './MarkTooltip';
 import { useWheelHint } from './WheelHint';
 import {
+  axisNoteText,
   crosshairText,
   eventText,
   issueText,
@@ -105,6 +107,7 @@ import {
 } from './chartText';
 import { geoTooltip, hoverItemOf, statTarget, targetOf } from './inspectTarget';
 import { StatTiles } from './StatTiles';
+import { arcHidden, gaugeTileRects } from '../engine/canvas2d/gaugeTiles';
 import { namedHover, seriesNames } from '../vis/legendFormat';
 import { useAreaAllowed, useGlowAllowed } from './useAreaAllowed';
 import { useStateMembers } from './useStateMembers';
@@ -200,6 +203,8 @@ export interface ChartFrameProps {
    * (an `xRange` item), with the bin listbox as the focus to return to. Absent: ignored.
    */
   readonly onBinSelect?: (e: SelectEvent, returnFocus: HTMLElement | null) => void;
+  /** A gauge's or bullet's Shift+arrow brush over tiles (T22-034): the keys selected. */
+  readonly onBrushKeys?: (keys: readonly string[]) => void;
   /** Barchart: the tooltip's lines for a row (plan #173 Part 3a §3.5); absent = none. */
   readonly markLines?: (row: CategoryRow) => readonly string[];
   /**
@@ -254,8 +259,8 @@ interface Workspace3d {
 /** What the body adds to the public props: the workspace link, the panel's opener. */
 interface BodyProps extends ChartFrameProps {
   readonly workspace?: Workspace3d;
-  /** `modal`: the 3D button and `T` open the workspace from this frame's host. */
-  readonly onOpen3d?: (host: HTMLElement | null) => void;
+  /** `modal`: the 3D button and `T` open the workspace from this frame's host (or the slot's origin). */
+  readonly onOpen3d?: (origin: Element | null) => void;
 }
 
 interface HoverState {
@@ -451,7 +456,7 @@ export function initialLook(p: ChartFrameProps): 'waterfall' | 'perspective' {
 export function ChartFrame(props: ChartFrameProps) {
   const [open3d, setOpen3d] = useState(false);
   const [mounted3d, setMounted3d] = useState(false);
-  const origin = useRef<HTMLElement | null>(null);
+  const origin = useRef<Element | null>(null);
   if ((props.view3dMode ?? 'modal') !== 'modal') return <ChartFrameBody {...props} />;
   return (
     <>
@@ -511,6 +516,7 @@ function ChartFrameBody({
   onEmptyClick,
   onPick,
   onBinSelect,
+  onBrushKeys,
   markLines,
   onFrame,
   onSummary,
@@ -565,7 +571,9 @@ function ChartFrameBody({
   const followPending =
     (following && (held.fromMs !== fromMs || held.toMs !== toMs)) || held.epoch !== refreshEpoch;
   const shownStale = followPending ? held.stale : stale;
-  const isStat = spec.kind === 'stat';
+  // The tile kinds (ADR-0051, ADR-0057): the stat, the gauge and the bullet draw tiles with a DOM
+  // button over each, and no crosshair.
+  const isStat = spec.kind === 'stat' || spec.kind === 'gauge' || spec.kind === 'bullet';
   // A bar chart has no crosshair: its bars report `mark` and `pick` (ADR-0028); so do a bar
   // gauge's rows (ADR-0047).
   const isBar = spec.kind === 'barchart' || spec.kind === 'bargauge';
@@ -777,6 +785,26 @@ function ChartFrameBody({
   const at2d = !view3d.available || (view3d.view === '2d' && view3d.p <= 0);
   /** The frame shows its 3D view (or is on its way): the summary names the lanes. */
   const in3d = !at2d;
+  // The host's action row shows the 3D button (`view3dSlot`): this frame reports to it instead.
+  const slot = useContext(View3dSlotContext);
+  const slotted = slot !== null && view3dMode === 'modal';
+  const openRef = useRef(onOpen3d);
+  useEffect(() => {
+    openRef.current = onOpen3d;
+  });
+  useEffect(() => {
+    if (!slotted || !has3d) return;
+    const entry: View3dEntry = {
+      state: view3d,
+      open: (origin) => {
+        openRef.current?.(origin ?? hostRef.current);
+      },
+    };
+    slot.set(entry);
+    return () => {
+      slot.set(null);
+    };
+  }, [slot, slotted, has3d, view3d]);
   useEffect(() => {
     if (!closing3d) return;
     if (at2d) {
@@ -1413,6 +1441,8 @@ function ChartFrameBody({
       data-plot={plot === null ? undefined : [plot.x, plot.y, plot.width, plot.height].join(',')}
       data-value-axis={valueAxisAttr(summary)}
       data-has-3d={has3d ? '' : undefined}
+      // The host's action row has the 3D button (`view3dSlot`): no key in the corner.
+      data-view3d-slotted={has3d && slotted ? '' : undefined}
       data-compare={compare?.lanes}
       {...(isGeo
         ? {
@@ -1459,7 +1489,30 @@ function ChartFrameBody({
           {...(onInspect === undefined ? {} : { onInspect })}
         />
       )}
-      {isStat && frameData.kind !== 'stats' && onInspect !== undefined && (
+      {(spec.kind === 'gauge' || spec.kind === 'bullet') && frameData.kind === 'stats' && (
+        <StatTiles
+          spec={spec}
+          tiles={frameData.tiles}
+          coverage={frameData.coverage}
+          size={plot}
+          hostRef={hostRef}
+          selected={selectedKeys}
+          window={{ fromMs, toMs }}
+          {...(onInspect === undefined ? {} : { onInspect })}
+          {...(onBrushKeys === undefined ? {} : { onBrush: onBrushKeys })}
+          {...(onEmptyClick === undefined ? {} : { onClear: onEmptyClick })}
+        />
+      )}
+      {spec.kind === 'gauge' &&
+        plot !== null &&
+        frameData.kind === 'stats' &&
+        frameData.tiles.length > 0 &&
+        arcHidden(gaugeTileRects(spec, frameData.tiles.length, plot.width, plot.height)) && (
+          <p className={cx(styles['notice'])} role="status" data-arc-hidden="">
+            {t('gauge.arcHidden')}
+          </p>
+        )}
+      {spec.kind === 'stat' && frameData.kind !== 'stats' && onInspect !== undefined && (
         <button
           type="button"
           className={cx(styles['inspect'])}
@@ -1604,7 +1657,7 @@ function ChartFrameBody({
           </Button>
         </div>
       )}
-      {has3d && view3dMode !== 'workspace' && (
+      {has3d && view3dMode !== 'workspace' && !slotted && (
         <View3DButton
           state={view3d}
           onToggle={() => {
@@ -1630,6 +1683,12 @@ function ChartFrameBody({
             {t('chart.truncated', { shown: summary.seriesShown, total: summary.seriesTotal })}
           </p>
         )}
+      {spec.kind === 'line' && summary?.excluded !== undefined && (
+        // T27-006 (#408): what the axes do not show, "N ≤ 0 not shown", "K values outside …".
+        <p className={cx(styles['notice'])} role="status" data-axis-note="">
+          {axisNoteText(summary.excluded)}
+        </p>
+      )}
       {issue !== null && (
         <p className={cx(styles['notice'])}>{t('chart.invalid', { reason: issueText(issue) })}</p>
       )}

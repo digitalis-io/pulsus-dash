@@ -1576,6 +1576,172 @@ func TestV23InterpolationFixture(t *testing.T) {
 	}
 }
 
+// v24CanonicalSHA256 is the SHA-256 of v24-axes.json's canonical form; boards/spec.test.ts holds
+// the same value, so the two canonical forms are byte-equal.
+const v24CanonicalSHA256 = "bb6d4e5415c14481fc0698442ad4f6cee5fc41eee2303f4200d615ff3dc92964"
+
+// unit:board-spec-style (#408; T27 §6, T11-016): board spec v24, the axes version. The fixture
+// holds a log 10 line with a soft maximum, label and decimals, a line with fixed left limits and a
+// symlog right axis, log 2 bars with fixed limits, a log heatmap and a line whose axis has no tick
+// band; its first panel's vis holds axes, for itest:board-spec-old-binary. It is valid and
+// readable by this version only, round-trips canonically, and v23 upcasts unchanged.
+func TestV24AxesFixture(t *testing.T) {
+	raw := fixture(t, "v24-axes.json")
+	b, err := ParseNewBoard(raw)
+	if err != nil {
+		t.Fatalf("ParseNewBoard: %v", err)
+	}
+	c := canon(t, b)
+	if want := canon(t, raw); !bytes.Equal(c, want) {
+		t.Errorf("Canonical(board) = %s\nwant Canonical(raw) = %s", c, want)
+	}
+	h := ContentHash(c)
+	if got := hex.EncodeToString(h[:]); got != v24CanonicalSHA256 {
+		t.Errorf("ContentHash = %s, want %s", got, v24CanonicalSHA256)
+	}
+	again, err := ParseBoard(c)
+	if err != nil {
+		t.Fatalf("ParseBoard(canonical): %v", err)
+	}
+	if !reflect.DeepEqual(again, b) {
+		t.Errorf("ParseBoard(Canonical(board)) = %+v, want %+v", again, b)
+	}
+	a := b.Panels[1].Vis.Axes
+	if a == nil || a.Right == nil || a.Right.Scale == nil || a.Right.Scale.Kind != "symlog" ||
+		a.Right.Scale.LinearThreshold == nil || *a.Right.Scale.LinearThreshold != 10 {
+		t.Fatalf("panel 1 axes = %+v, want a symlog right axis with threshold 10", a)
+	}
+	if l := b.Panels[0].Vis.Axes; l == nil || l.Left == nil || l.Left.Scale == nil || l.Left.Scale.Base == nil ||
+		*l.Left.Scale.Base != 10 || l.Left.Decimals == nil || *l.Left.Decimals != 0 {
+		t.Fatalf("panel 0 axes = %+v, want log 10 with decimals 0", l)
+	}
+	v23 := fixture(t, "v23-interpolation.json")
+	up, err := DecodeBoardUpTo(v23, 23, 24)
+	if err != nil {
+		t.Fatalf("DecodeBoardUpTo(v23-interpolation, 23, 24): %v", err)
+	}
+	parsed23, err := ParseBoard(v23)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := canon(t, up), canon(t, parsed23); !bytes.Equal(got, want) {
+		t.Errorf("DecodeBoardUpTo(v23-interpolation, 23, 24) = %s, want %s", got, want)
+	}
+	if _, err := DecodeBoardUpTo(raw, 24, 23); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoardUpTo(v24, 24, 23) = %v, want ErrSchemaTooNew", err)
+	}
+}
+
+// v25CanonicalSHA256 is the SHA-256 of v25-table-instant.json's canonical form; boards/spec.test.ts
+// holds the same value, so the two canonical forms are byte-equal.
+const v25CanonicalSHA256 = "1beb1529a82e0e4bd50c6d75f4b1818a6e045c5dc159702a31128f1ba051175c"
+
+// unit:board-spec-table-instant (T22-020, T11-016): board spec v25, the table-instant version, after
+// v22 (#406) and v23 to v24 (#407, #408). The fixture holds an instant table and a range one; its first
+// panel's first option is options.queryType on a table, for itest:board-spec-old-binary. It is
+// valid and readable by this version only, round-trips canonically, and v24 upcasts unchanged.
+func TestV25TableInstantFixture(t *testing.T) {
+	raw := fixture(t, "v25-table-instant.json")
+	b, err := ParseNewBoard(raw)
+	if err != nil {
+		t.Fatalf("ParseNewBoard: %v", err)
+	}
+	c := canon(t, b)
+	if want := canon(t, raw); !bytes.Equal(c, want) {
+		t.Errorf("Canonical(board) = %s\nwant Canonical(raw) = %s", c, want)
+	}
+	h := ContentHash(c)
+	if got := hex.EncodeToString(h[:]); got != v25CanonicalSHA256 {
+		t.Errorf("ContentHash = %s, want %s", got, v25CanonicalSHA256)
+	}
+	again, err := ParseBoard(c)
+	if err != nil {
+		t.Fatalf("ParseBoard(canonical): %v", err)
+	}
+	if !reflect.DeepEqual(again, b) {
+		t.Errorf("ParseBoard(Canonical(board)) = %+v, want %+v", again, b)
+	}
+	if len(b.Panels) == 0 || b.Panels[0].Vis.Kind != "table" || b.Panels[0].Vis.Options == nil ||
+		b.Panels[0].Vis.Options.QueryType == nil || *b.Panels[0].Vis.Options.QueryType != "instant" {
+		t.Fatalf("panel 0 is no instant table (itest:board-spec-old-binary)")
+	}
+	v24 := fixture(t, "v24-axes.json")
+	up, err := DecodeBoardUpTo(v24, 24, 25)
+	if err != nil {
+		t.Fatalf("DecodeBoardUpTo(v24-axes, 24, 25): %v", err)
+	}
+	parsed24, err := ParseBoard(v24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := canon(t, up), canon(t, parsed24); !bytes.Equal(got, want) {
+		t.Errorf("DecodeBoardUpTo(v24-axes, 24, 25) = %s, want %s", got, want)
+	}
+	if _, err := DecodeBoardUpTo(raw, 25, 24); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoardUpTo(v25, 25, 24) = %v, want ErrSchemaTooNew", err)
+	}
+}
+
+// v26CanonicalSHA256 is the SHA-256 of v26-gauge.json's canonical form; boards/spec.test.ts holds
+// the same value, so the two canonical forms are byte-equal.
+const v26CanonicalSHA256 = "3cb7e4dc1ba3f5f5729697ea5f91fe347868a04e3853ab8c690223bd38e6e53e"
+
+// unit:board-spec-gauge (#430; T22 §4.8.2, T11-016): board spec v26, the gauge version, after v20
+// to v25 (#405, #208, #406, #407, #408 and the table-instant version). The fixture holds a gauge with every key of its kind, a
+// vertical bullet with a target inside its bounds, a bullet with only a target, an auto panel with
+// a target and a gauge in a section; its first panel is a gauge, for itest:board-spec-old-binary.
+// It is valid and readable by this version only, round-trips canonically, and v25 upcasts
+// unchanged.
+func TestV26GaugeFixture(t *testing.T) {
+	raw := fixture(t, "v26-gauge.json")
+	b, err := ParseNewBoard(raw)
+	if err != nil {
+		t.Fatalf("ParseNewBoard: %v", err)
+	}
+	c := canon(t, b)
+	if want := canon(t, raw); !bytes.Equal(c, want) {
+		t.Errorf("Canonical(board) = %s\nwant Canonical(raw) = %s", c, want)
+	}
+	h := ContentHash(c)
+	if got := hex.EncodeToString(h[:]); got != v26CanonicalSHA256 {
+		t.Errorf("ContentHash = %s, want %s", got, v26CanonicalSHA256)
+	}
+	again, err := ParseBoard(c)
+	if err != nil {
+		t.Fatalf("ParseBoard(canonical): %v", err)
+	}
+	if !reflect.DeepEqual(again, b) {
+		t.Errorf("ParseBoard(Canonical(board)) = %+v, want %+v", again, b)
+	}
+	if len(b.Panels) < 4 || b.Panels[0].Vis.Kind != "gauge" {
+		t.Fatalf("panel 0 is not a gauge (itest:board-spec-old-binary)")
+	}
+	if o := b.Panels[0].Vis.Options; o == nil || o.Bands == nil || *o.Bands {
+		t.Errorf("the gauge's bands = %+v, want false", o)
+	}
+	if o := b.Panels[1].Vis.Options; o == nil || o.Target == nil || *o.Target != 150 {
+		t.Errorf("the bullet's target = %+v, want 150", o)
+	}
+	if o := b.Panels[3].Vis.Options; b.Panels[3].Vis.Kind != "auto" || o == nil || o.Target == nil || *o.Target != 0.25 {
+		t.Errorf("the auto panel's target = %+v, want 0.25", o)
+	}
+	v25 := fixture(t, "v25-table-instant.json")
+	up, err := DecodeBoardUpTo(v25, 25, 26)
+	if err != nil {
+		t.Fatalf("DecodeBoardUpTo(v25-table-instant, 25, 26): %v", err)
+	}
+	parsed25, err := ParseBoard(v25)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := canon(t, up), canon(t, parsed25); !bytes.Equal(got, want) {
+		t.Errorf("DecodeBoardUpTo(v25-table-instant, 25, 26) = %s, want %s", got, want)
+	}
+	if _, err := DecodeBoardUpTo(raw, 26, 25); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoardUpTo(v26, 26, 25) = %v, want ErrSchemaTooNew", err)
+	}
+}
+
 // v27CanonicalSHA256 is the SHA-256 of v27-colour-by.json's canonical form; boards/spec.test.ts
 // holds the same value, so the two canonical forms are byte-equal.
 const v27CanonicalSHA256 = "18a10e781075e1c61d6f519a8d4284d3c966a51efa85fd5b13b4f931cff121b4"
@@ -1584,7 +1750,7 @@ const v27CanonicalSHA256 = "18a10e781075e1c61d6f519a8d4284d3c966a51efa85fd5b13b4
 // after v26 (#430). The fixture holds a line coloured by value, one by its threshold bands, one in
 // series colours and an auto one in a section; its first panel's first option is colourBy, for
 // itest:board-spec-old-binary. It is valid and readable by this version only, round-trips
-// canonically, and v22 upcasts unchanged.
+// canonically, and v26 upcasts unchanged.
 func TestV27ColourByFixture(t *testing.T) {
 	raw := fixture(t, "v27-colour-by.json")
 	b, err := ParseNewBoard(raw)
@@ -1612,17 +1778,17 @@ func TestV27ColourByFixture(t *testing.T) {
 			t.Fatalf("panel %d options = %+v, want colourBy %s", i, o, want)
 		}
 	}
-	v22 := fixture(t, "v22-draw-style.json")
-	up, err := DecodeBoardUpTo(v22, 22, 27)
+	v26 := fixture(t, "v26-gauge.json")
+	up, err := DecodeBoardUpTo(v26, 26, 27)
 	if err != nil {
-		t.Fatalf("DecodeBoardUpTo(v22-draw-style, 22, 27): %v", err)
+		t.Fatalf("DecodeBoardUpTo(v26-gauge, 26, 27): %v", err)
 	}
-	parsed22, err := ParseBoard(v22)
+	parsed26, err := ParseBoard(v26)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := canon(t, up), canon(t, parsed22); !bytes.Equal(got, want) {
-		t.Errorf("DecodeBoardUpTo(v22-draw-style, 22, 27) = %s, want %s", got, want)
+	if got, want := canon(t, up), canon(t, parsed26); !bytes.Equal(got, want) {
+		t.Errorf("DecodeBoardUpTo(v26-gauge, 26, 27) = %s, want %s", got, want)
 	}
 	if _, err := DecodeBoardUpTo(raw, 27, 26); !errors.Is(err, ErrSchemaTooNew) {
 		t.Errorf("DecodeBoardUpTo(v27, 27, 26) = %v, want ErrSchemaTooNew", err)

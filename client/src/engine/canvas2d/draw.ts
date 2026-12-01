@@ -27,7 +27,14 @@ import {
   type HeatmapFrame,
   type SeriesFrame,
 } from '../../data/frames';
-import { compactSamples, formatCompact, formatValue, tickBase, type Unit } from '../../i18n/format';
+import {
+  compactSamples,
+  formatCompact,
+  formatTick,
+  formatValue,
+  tickBase,
+  type Unit,
+} from '../../i18n/format';
 import type {
   EventMarker,
   FrameSelection,
@@ -43,6 +50,7 @@ import { drawBargauge, type GaugeInput } from './bargauge';
 import { drawBarchart, type BarPick } from './barchart';
 import { drawPie } from './pie';
 import { drawStat } from './stat';
+import { drawGaugeTiles } from './gauge';
 import { drawEdgeSegments } from './edgeSegments';
 import { drawAreas, type AreaPaint } from './area';
 import {
@@ -58,6 +66,15 @@ import { axisUnitOf, stackedOf, styleOf, type StackedFrame } from '../../vis/sty
 import { drawOf, negatedExtent, replacesStroke, strokeOf } from '../../vis/drawStyle';
 import { interpolationOf } from '../../vis/interpolation';
 import { drawStyledSeries, type StyledParts } from './drawStyle';
+import {
+  drawAxisExtras,
+  lineAxes,
+  linesInScale,
+  scaledFrame,
+  usesAxes,
+  type LineAxes,
+  type LineAxesInput,
+} from './axesLayout';
 import { fillBar } from './barFill';
 import { bucketScale, type BucketScale } from './bucketScale';
 import { bucketEnd, columnCount, lineColumns, mergeBuckets, type Column } from './columns';
@@ -140,6 +157,12 @@ export interface LayerInput {
   readonly reveal?: LineReveal | null;
   /** Bars and bar chart: plain flat fills, no gradient or highlight (forced colours); absent = false. */
   readonly plain?: boolean;
+  /**
+   * Category patterns are on (the "Patterns on charts" preference, or forced colours / high
+   * contrast; T21-003 as amended 2026-11-30): the state timeline ticks narrow alert runs that hold
+   * no glyph; absent = false.
+   */
+  readonly patterns?: boolean;
   /**
    * The bar chart's motion at this frame (`barMotion.ts`): the grow progress ∈ [0, 1] and each
    * bar's hover alpha; absent = landed, no hover.
@@ -629,6 +652,8 @@ interface ValueAxis {
   readonly domain: ValueRange;
   readonly labelW: number;
   readonly held: boolean;
+  /** A line's axes (T27-006, `axesLayout.ts`): `domain` and `y` in the primary axis's scale units. */
+  readonly ax?: LineAxes;
 }
 
 /** The value axis of line and bars: auto from the data, or the manual range (#93). */
@@ -662,8 +687,8 @@ function valueAxis(i: LayerInput, dataMin: number, dataMax: number, unit: Unit):
 }
 
 const axisSummary = (i: LayerInput, a: ValueAxis): FrameSummary['valueAxis'] => ({
-  min: a.domain.min,
-  max: a.domain.max,
+  min: (a.ax?.data ?? a.domain).min,
+  max: (a.ax?.data ?? a.domain).max,
   manual: i.valueRange !== null,
 });
 
@@ -674,6 +699,11 @@ const axisSummary = (i: LayerInput, a: ValueAxis): FrameSummary['valueAxis'] => 
 function drawnSeries(series: readonly SeriesFrame[], spec: VisSpec): StackedFrame {
   const shown = series.length > MAX_SERIES ? series.slice(0, MAX_SERIES) : series;
   return stackedOf(shown, styleOf(spec));
+}
+
+/** `st` as drawn on the axes `ax` (T27-006, `scaledFrame`); `st` itself without axes. */
+function drawnAs(st: StackedFrame, ax: LineAxes | undefined): StackedFrame {
+  return ax === undefined ? st : scaledFrame(st, ax);
 }
 
 function lineModel(i: LayerInput, series: readonly SeriesFrame[]) {
@@ -687,7 +717,51 @@ function lineModel(i: LayerInput, series: readonly SeriesFrame[]) {
     withThresholds(stats.min, stats.max, thresholdsOf(i.spec)),
     styleOf(i.spec),
   );
+  // T27-006 (#408 on #69 Part 1's per-group axes): a modelled axis, a label or a right group.
   const unit = axisUnitOf(i.spec);
+  const input: LineAxesInput = {
+    spec: i.spec,
+    cssW: i.cssW,
+    cssH: i.cssH,
+    eventBand: bandOf(i),
+    pin: i.valueRange,
+    fit: i.data.kind === 'series' ? i.data.fit : undefined,
+    window: i.window,
+    unit,
+    negate: styleOf(i.spec).negateY === true,
+    extentOf: (list) => {
+      const ls = lineStats(list, i.data.kind === 'series' ? i.data.fit : undefined);
+      return negatedExtent(withThresholds(ls.min, ls.max, thresholdsOf(i.spec)), styleOf(i.spec));
+    },
+    thresholds: thresholdsOf(i.spec),
+    colourOf: (s) => i.colours.series[seriesColourIndex(s)] ?? '',
+    measure: (l) => labelWidth(i.ctx, l),
+    leftTexts: (ticks, decimals) => {
+      // A held band's texts are today's compact ones (the engine's `held_labels`).
+      if (decimals === null || i.band !== null) return axisTexts(i, ticks, unit);
+      const plain = ticks.map((t) => formatTick(t, unit, decimals));
+      const width = Math.max(labelWidth(i.ctx, plain), i.minBand);
+      return { texts: plain.map((text) => ({ text, chip: false })), width, held: false };
+    },
+  };
+  const ax = lineAxes(input, st);
+  if (ax !== null) {
+    const scaled = scaledFrame(st, ax);
+    const axis: ValueAxis = {
+      plot: ax.plot,
+      y: ax.y,
+      labels: ax.labels,
+      domain: ax.domain,
+      labelW: ax.labelW,
+      held: ax.held,
+      ax,
+    };
+    // T30-002: the value ramp's default domain is the axis's auto domain in data units, never the
+    // pin.
+    const auto =
+      i.valueRange === null ? ax.data : (lineAxes({ ...input, pin: null }, st)?.data ?? ax.data);
+    return { shown: scaled.series, stats, axis, st: scaled, auto };
+  }
   const axis = valueAxis(i, w.min, w.max, unit);
   // T30-002: the value ramp's default domain is the axis's auto domain, never the pin.
   const auto = i.valueRange === null ? axis.domain : autoDomain(i, w.min, w.max, unit);
@@ -717,6 +791,8 @@ export interface AutoDomainInput {
 export function lineAutoDomain(a: AutoDomainInput): ValueRange | null {
   const { spec, data } = a;
   if (spec.kind !== 'line' || spec.valueRange !== undefined || data?.kind !== 'series') return null;
+  // A line with stored axes or a right axis does not tween its value domain (#408).
+  if (usesAxes(spec)) return null;
   const st = drawnSeries(data.series, spec);
   const stats = lineStats(st.series, data.fit);
   if (stats.min === null || stats.max === null) return null;
@@ -728,18 +804,29 @@ export function lineAutoDomain(a: AutoDomainInput): ValueRange | null {
   return { min: vt.min, max: vt.max };
 }
 
-function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
-  const { shown, stats, axis, st, auto } = lineModel(i, series);
+function drawLine(i0: LayerInput, series: readonly SeriesFrame[]): LayerModel {
+  const { shown, stats, axis, st, auto } = lineModel(i0, series);
   const { plot, y, labels } = axis;
-  const base = frameSummary(
-    'line',
-    i.window,
-    plot,
-    series.length,
-    shown.length,
-    stats,
-    axisSummary(i, axis),
-  );
+  const ax = axis.ax;
+  // A hard limit (T27-006) clips the marks to the plot as the pin does.
+  const i: LayerInput =
+    ax?.fixed === true && i0.valueRange === null ? { ...i0, valueRange: ax.data } : i0;
+  const excluded =
+    ax !== undefined && (ax.excluded.nonPositive > 0 || ax.excluded.outside > 0)
+      ? { excluded: ax.excluded }
+      : {};
+  const base = {
+    ...frameSummary(
+      'line',
+      i.window,
+      plot,
+      series.length,
+      shown.length,
+      stats,
+      axisSummary(i0, axis),
+    ),
+    ...excluded,
+  };
   // A held span (#304 §A.3): the crosshair and the hover read only the samples inside `fit`, so
   // the keys never walk into the flanks off screen.
   const fit = i.data.kind === 'series' ? i.data.fit : undefined;
@@ -777,7 +864,7 @@ function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
     summary,
     pick,
     labelW: axis.labelW,
-    valueDomain: axis.domain,
+    valueDomain: ax?.data ?? axis.domain,
     bandHeld: axis.held,
   });
   if (isPlotEmpty(plot)) {
@@ -786,6 +873,7 @@ function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
     return model(base);
   }
   drawAxes(i, plot, labels, true);
+  if (ax !== undefined) drawAxisExtras(i.ctx, plot, ax, i.colours.axisText);
   // The plot's bottom baseline over the guides (#282 Part 2b §4.2).
   i.ctx.fillStyle = i.colours.axis;
   i.ctx.fillRect(plot.x, Math.round(plot.y + plot.height) - 1, plot.width, 1);
@@ -796,7 +884,16 @@ function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
   if (matched === null) releaseScratch(i.scratch);
   const colourOf = (s: SeriesFrame): string => i.colours.series[seriesColourIndex(s)] ?? '';
   // T30-004: the 2D view's colour source (series, the value ramp or the threshold bands).
-  const colouring = colouringOf(i.spec, plot, axis.domain, auto, i.colours);
+  // On modelled axes (T27-006) the bands' rows are the thresholds in scale units, the ramp's rows
+  // its domain's data values on the axis (T30-002: the ramp follows the axis's scale).
+  const colouring = colouringOf(
+    i.spec,
+    plot,
+    axis.domain,
+    auto,
+    i.colours,
+    ax === undefined ? undefined : { lines: linesInScale(thresholdsOf(i.spec), ax), row: ax.yData },
+  );
   const coloured = colouring.kind !== 'series';
   const strips = colourStrips(colouring, plot, i.colours.state);
   // The range morph: the series drawn before under the new ones, which are drawn left of the
@@ -809,12 +906,12 @@ function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
   const styled = replacesStroke(style);
   if (rv !== null && rv.prevAlpha > 0) {
     if (styled) {
-      const prev = drawnSeries(rv.prev, i.spec);
+      const prev = drawnAs(drawnSeries(rv.prev, i.spec), ax);
       styledMarks(i, plot, axis.domain, prev, colourOf, () => rv.prevAlpha, ALL_PARTS);
     } else {
       clipped(i, plot, () => {
         i.ctx.globalAlpha = rv.prevAlpha;
-        for (const s of drawnSeries(rv.prev, i.spec).series) {
+        for (const s of drawnAs(drawnSeries(rv.prev, i.spec), ax).series) {
           const cols = lineColumns(s.timestamps, s.values, i.window, plot);
           drawLineSeries(i.ctx, cols, plot, y, colourOf(s), lw);
         }
@@ -866,7 +963,7 @@ function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
       alphaMul: matched === null || matched.has(s.key) ? 1 : i.colours.dimmed,
     }));
     const scheme = {
-      lines: thresholdsOf(i.spec),
+      lines: ax === undefined ? thresholdsOf(i.spec) : linesInScale(thresholdsOf(i.spec), ax),
       direction: thresholdDirectionOf(i.spec),
       state: i.colours.state,
     };
@@ -980,7 +1077,7 @@ function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
     if (rv.head) drawRevealHeads(i, shown, plot, y, colourOf, rv);
   }
   drawSelectionBand(i.ctx, i.colours, plot, i.window, i.selection, i.dpr ?? 1);
-  const thresholdLabels = drawThresholds(i, plot, y, thresholdsOf(i.spec));
+  const thresholdLabels = drawThresholds(i, plot, ax?.yData ?? y, thresholdsOf(i.spec));
   const events = layoutEventLabels(i.ctx, plot, i.window, i.events ?? []);
   clipped(i, plot, () => {
     drawEventLines(i, plot, events.lines);
@@ -1288,6 +1385,8 @@ export function measureValueBand(i: LayerInput): number {
     case 'geomap':
     case 'stateTimeline':
     case 'histogram':
+    case 'gauge':
+    case 'bullet':
       return 0;
   }
 }
@@ -1324,6 +1423,9 @@ export function drawLayer(i: LayerInput): LayerModel {
       return drawStateTimeline(i, spec, i.tiles ?? null, i.panelId ?? '');
     case 'histogram':
       return drawHistogram(i, spec, i.histogram ?? undefined);
+    case 'gauge':
+    case 'bullet':
+      return drawGaugeTiles(i, spec);
   }
 }
 

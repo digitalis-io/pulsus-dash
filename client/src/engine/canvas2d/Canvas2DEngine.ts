@@ -100,6 +100,7 @@ import { drawHistOverlay, type HistPick } from './histogram';
 import { HistInput } from './histInput';
 import { StateKeys } from './stateInput';
 import { reducedMotion } from '../../theme/motion';
+import { chartPatterns, subscribePatterns } from '../../theme/chartPatterns';
 import { axisUnitOf } from '../../vis/style';
 
 export { MAX_SERIES };
@@ -135,6 +136,11 @@ export interface Canvas2DOptions {
    * false without it, so the bars land at once and fill as usual there.
    */
   media?: (query: string) => boolean;
+  /**
+   * Whether category patterns are drawn (T21-003 as amended 2026-11-30); default the "Patterns on
+   * charts" preference over `media` (forced colours or more contrast turn them on).
+   */
+  patterns?: () => boolean;
   /** Whether a frame's canvas is in the viewport (#296); default `pageViewport()`. */
   viewport?: ViewportWatch;
 }
@@ -191,6 +197,7 @@ interface Resolved {
   media: (query: string) => boolean;
   /** `media` was given (tests): motion follows it alone. */
   ownMedia: boolean;
+  patterns: () => boolean;
   viewport: ViewportWatch;
 }
 
@@ -242,6 +249,7 @@ export class Canvas2DEngine implements ChartEngine {
       loadGeo: o.loadGeo ?? loadGeoModule,
       media: o.media ?? pageMedia,
       ownMedia: o.media !== undefined,
+      patterns: o.patterns ?? (() => chartPatterns(o.media)),
       viewport: o.viewport ?? pageViewport(),
     };
     return new Canvas2DFrame(canvas, init, r);
@@ -319,6 +327,7 @@ class Canvas2DFrame implements ChartFrame {
   /** The state timeline's keyboard focus (T21-005) and pattern tiles (T21-003). */
   private readonly stateKeys = new StateKeys();
   private readonly tiles: PatternTiles;
+  private readonly unpatterns: () => void;
   /** The bar chart's grow-in and hover emphasis. */
   private readonly barMotion = new BarMotion(() => motionReduced(this.r.media, this.r.ownMedia));
   /** The drawn categories' keys and values: a change grows the bars in again. */
@@ -369,7 +378,12 @@ class Canvas2DFrame implements ChartFrame {
     if (scratchCtx === null) throw new ChartUnsupportedError('no 2D context for the dim layer');
     this.dim = { canvas: scratch, ctx: scratchCtx };
     releaseScratch(this.dim);
-    this.tiles = patternTiles(r.createCanvas, r.contextOf);
+    this.tiles = patternTiles(r.createCanvas, r.contextOf, r.patterns);
+    // The "Patterns on charts" preference or the system changed: draw again with or without them.
+    this.unpatterns = subscribePatterns(() => {
+      if (this.spec?.kind === 'geomap') this.schedule();
+      else this.changed();
+    });
     // A histogram's input goes to `HistInput` through the same hooks (ADR-0045).
     const h = this.hist;
     const hooks: BarHooks = {
@@ -741,6 +755,7 @@ class Canvas2DFrame implements ChartFrame {
     this.scheduled = null;
     // No commit after dispose: the controller drops the gesture and its timers.
     this.ctl.dispose();
+    this.unpatterns();
     this.listeners.clear();
     releaseScratch(this.dim);
     this.unwatch();
@@ -837,6 +852,7 @@ class Canvas2DFrame implements ChartFrame {
       },
       createCanvas: r.createCanvas,
       contextOf: r.contextOf,
+      patterns: r.patterns,
     });
     this.geo = scene;
     scene.setSpec(spec);
@@ -1137,6 +1153,7 @@ class Canvas2DFrame implements ChartFrame {
       // A pie's wedge patterns (T22-004), tiled once per name, ink and DPR.
       pattern: (name) => this.tiles.get(ctx, name, colours.patternInk, this.dpr),
       plain: this.r.media('(forced-colors: active)'),
+      patterns: this.r.patterns(),
       gauge:
         this.spec.kind === 'bargauge' ? { scroll: this.gauge.offset, api: this.gaugeApi } : null,
       barMotion: isCategorical(this.spec)

@@ -3,7 +3,8 @@
  * context: `value` strokes with one vertical gradient of 64 LUT stops from the domain's low row to
  * its high row; `thresholds` strokes each band clipped to its rows in its state colour (the base in
  * `ok`); a fill takes the same colouring; forced colours draw each band's pattern in the series
- * colour; `series` and absent draw as before. (Canvas 2D has one value axis until #408.)
+ * colour; `series` and absent draw as before. On a log axis (#408) the ramp's rows and the bands'
+ * follow the scale.
  */
 import { describe, expect, it } from 'vitest';
 import type { FrameData, FrameSummary, VisSpec } from '../api';
@@ -146,6 +147,45 @@ describe('Canvas 2D colour by (T30-004, T30-005)', () => {
       .map((o) => (o.stops?.[0]?.[1] ?? o.fillStyle).slice(0, 7).toUpperCase());
     expect(fills).toContain(state.watch.toUpperCase());
     expect(fills).toContain(state.ok.toUpperCase());
+  });
+
+  it('value and thresholds on a log 10 axis: the rows follow the scale (T30-002, T27-006)', () => {
+    const LOG = {
+      axes: [{ side: 'left' as const, scale: { kind: 'log' as const, base: 10 as const } }],
+    };
+    // One series 1 → 10 000 over the window: the axis is the decades 1 to 10 000.
+    const decades = (): FrameData =>
+      seriesData(
+        seriesFrame(
+          K(1),
+          TS,
+          TS.map((_, k) => 10 ** ((4 * k) / 9)),
+        ),
+      );
+    const h = show(line({ ...LOG, ...by('value'), colourDomain: { lo: 10, hi: 1000 } }), decades());
+    const s = last(h);
+    const top = s.plot.y;
+    const bottom = s.plot.y + s.plot.height;
+    // log10 position over [0, 4]: 10 is a quarter up, 1000 three quarters.
+    const logRow = (v: number): number => bottom - (Math.log10(v) / 4) * (bottom - top);
+    const g = h.layer().calls('createLinearGradient')[0]?.args ?? [];
+    expect(Number(g[1])).toBeCloseTo(logRow(10), 6);
+    expect(Number(g[3])).toBeCloseTo(logRow(1000), 6);
+    const t = show(
+      line({
+        ...LOG,
+        ...by('thresholds'),
+        thresholds: [{ value: 100, state: 'watch', label: '' }],
+      }),
+      decades(),
+    );
+    const ops = t.layer().ops;
+    const watch = themeColours('dark').state.watch;
+    const at = ops.findIndex(
+      (o) => o.op === 'stroke' && o.lineWidth === size['chart-line'] && o.strokeStyle === watch,
+    );
+    const clip = ops.slice(0, at).findLast((o) => o.op === 'rect');
+    expect(Number(clip?.args[1]) + Number(clip?.args[3])).toBeCloseTo(logRow(100), 6);
   });
 
   it('series, and no colourBy, stroke in the series colour only', () => {

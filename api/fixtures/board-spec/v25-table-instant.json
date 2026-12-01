@@ -1,0 +1,49 @@
+{
+  "title": "Instant tables",
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "Up now",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "up"
+      },
+      "vis": {
+        "kind": "table",
+        "options": {
+          "queryType": "instant",
+          "reducers": [
+            "last"
+          ]
+        }
+      }
+    },
+    {
+      "id": "p-2",
+      "title": "Up over range",
+      "grid": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "up"
+      },
+      "vis": {
+        "kind": "table",
+        "options": {
+          "queryType": "range"
+        }
+      }
+    }
+  ],
+  "sections": []
+}

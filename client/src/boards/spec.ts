@@ -15,8 +15,10 @@
  * the kind `histogram` and its options; v22, the draw-style version, by #406: a line's
  * `drawStyle`, `lineWidth`, `lineStyle`, `dash`, `showPoints`, `pointSize`, `transform`, `barWidth`
  * and `barAlignment`; v23, the interpolation version, by #407: a line's `lineInterpolation`,
- * `nulls`, `connectBelowMs` and `gapAboveMs`; v24 to v26 by #408, the table-instant fix and #430;
- * v27, the colour-by version, by #484: a line's `colourBy`): the server's validator
+ * `nulls`, `connectBelowMs` and `gapAboveMs`; v24, the axes version, by #408: `vis.axes`; v25, the
+ * table-instant version: a table's `options.queryType`; v26, the gauge version, by #430: the kinds
+ * `gauge` and `bullet`, a bullet's `target` and a gauge's `bands`; v27, the colour-by version, by
+ * #484: a line's `colourBy`): the server's validator
  * (`server/internal/spec/shape.go`, `validate.go`) ported to parsed JSON, canonical JSON and panel
  * ids. The two are held together by the shared fixtures `api/fixtures/board-spec/`.
  *
@@ -31,6 +33,8 @@ import type {
   ClockZone,
   FieldError,
   GridPos,
+  PanelAxes,
+  PanelAxis,
   PanelSpec,
   PanelVisKind,
   VisOptions,
@@ -48,6 +52,7 @@ import {
 import { FILTER_LABEL } from '../state/boardParams';
 import { REFRESH_INTERVALS } from '../state/contextSearch';
 import { MAX_THRESHOLD_STEPS } from '../vis/thresholds';
+import { AXIS_LABEL_MAX, AXIS_LIMIT, AXIS_MEMBERS, AXIS_PLACEMENTS, axisScaleValid } from './axes';
 import { isLegendFormat } from '../vis/legendFormat';
 import { isUnitSuffix, UNIT_IDS } from '../vis/units';
 import { fits, overlaps } from './layout';
@@ -148,6 +153,8 @@ const VIS_KINDS: readonly string[] = [
   'table',
   'bargauge',
   'histogram',
+  'gauge',
+  'bullet',
 ];
 const TIME_PATTERN =
   /^(now|now\/d|now-[1-9][0-9]{0,4}[smhdw]|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{3})?)?(Z|[+-]\d{2}:\d{2}))$/;
@@ -219,7 +226,26 @@ const visShape = [
   // Board spec v10 (#204): the legend name template.
   opt('legendFormat', tString),
   opt('options', { kind: 'rawObject' }),
+  // Board spec v24 (#408, T27 §6): the value axes, left and right.
+  opt('axes', obj([opt('left', obj(axisShape())), opt('right', obj(axisShape()))])),
 ];
+
+/** One value axis's members (board spec v24, `shape.go` `axisShape`). */
+function axisShape(): Field[] {
+  return [
+    opt(
+      'scale',
+      obj([req('kind', tString), opt('base', tNumber), opt('linearThreshold', tNumber)]),
+    ),
+    opt('softMin', tNumber),
+    opt('softMax', tNumber),
+    opt('min', tNumber),
+    opt('max', tNumber),
+    opt('label', tString),
+    opt('decimals', tNumber),
+    opt('placement', tString),
+  ];
+}
 
 /** The shape of an object key's members (`OPTION_MEMBERS`): each a required string. */
 function membersShape(names: readonly string[]): ValueType {
@@ -490,6 +516,17 @@ export function isBoardQuery(s: string): boolean {
 /** Code points, as Go's `utf8.RuneCountInString`. */
 function runes(s: string): number {
   return Array.from(s).length;
+}
+
+/**
+ * A valid target (the gauge version, #430, T22 §4.8.2; the Go `validTarget`): |t| ≤ 1e15 and, when
+ * min and max are both set and valid (each within 1e15, min < max), min ≤ t ≤ max.
+ */
+export function validTarget(t: number, min: number | undefined, max: number | undefined): boolean {
+  if (Math.abs(t) > MAX_OPTION_ABS) return false;
+  if (min === undefined || max === undefined) return true;
+  if (Math.abs(min) > MAX_OPTION_ABS || Math.abs(max) > MAX_OPTION_ABS || min >= max) return true;
+  return t >= min && t <= max;
 }
 
 /** `s` has `lo` to `hi` code points and no U+0000 (the Go `runesIn`). */
@@ -789,6 +826,71 @@ function checkRules(c: Collector, b: BoardSpec): void {
       }
       if (v.kind === 'histogram') histogramRules(`${pointer}/options`, v.options);
     }
+    if (v.axes !== undefined) axes(`${pointer}/axes`, v.kind, v.axes);
+  };
+  // The value axes (board spec v24, the axes version, #408, T27 §6; `validate.go` `axes`): line and
+  // bars take both, a heatmap its left axis's scale only, any other kind none.
+  const axes = (pointer: string, kind: PanelVisKind, a: PanelAxes): void => {
+    if (kind !== 'line' && kind !== 'bars' && kind !== 'heatmap') {
+      c.add(pointer, 'board.json.unknownKey');
+      return;
+    }
+    for (const side of ['left', 'right'] as const) {
+      const x = a[side];
+      if (x === undefined) continue;
+      const sp = `${pointer}/${side}`;
+      if (kind === 'heatmap') {
+        if (side === 'right') {
+          c.add(sp, 'board.json.unknownKey');
+          continue;
+        }
+        for (const k of AXIS_MEMBERS) {
+          if (k !== 'scale' && x[k] !== undefined) c.add(`${sp}/${k}`, 'board.json.unknownKey');
+        }
+      }
+      axis(sp, x);
+    }
+  };
+  const axis = (pointer: string, x: PanelAxis): void => {
+    const s = x.scale;
+    const log = s?.kind === 'log';
+    if (s !== undefined && !axisScaleValid(s))
+      c.add(`${pointer}/scale`, 'board.axes.scale.invalid');
+    const limit = (k: 'softMin' | 'softMax' | 'min' | 'max'): boolean => {
+      const v = x[k];
+      if (v === undefined) return true;
+      const ok = Number.isFinite(v) && Math.abs(v) <= AXIS_LIMIT && (!log || v > 0);
+      return ok;
+    };
+    const bad = (k: 'softMin' | 'softMax' | 'min' | 'max'): void => {
+      c.add(`${pointer}/${k}`, `board.axes.${k}.invalid`);
+    };
+    if (!limit('softMin')) bad('softMin');
+    if (!limit('softMax')) bad('softMax');
+    else if (x.softMin !== undefined && x.softMax !== undefined && limit('softMin')) {
+      if (!(x.softMin < x.softMax)) bad('softMax');
+    }
+    if (!limit('min')) bad('min');
+    if (!limit('max')) bad('max');
+    else if (x.min !== undefined && x.max !== undefined && limit('min')) {
+      if (!(x.min < x.max)) bad('max');
+    }
+    if (x.label !== undefined) {
+      str(`${pointer}/label`, x.label, (l) =>
+        runes(l) > AXIS_LABEL_MAX ? 'board.axes.label.invalid' : null,
+      );
+    }
+    const d = x.decimals;
+    if (d !== undefined && !(Number.isInteger(d) && d >= 0 && d <= 10)) {
+      c.add(`${pointer}/decimals`, 'board.axes.decimals.invalid');
+    }
+    if (x.placement !== undefined) {
+      str(
+        `${pointer}/placement`,
+        x.placement,
+        oneOf(AXIS_PLACEMENTS, 'board.axes.placement.invalid'),
+      );
+    }
   };
   // The unit (`validate.go` `unit`, #290 §3.1), after the legend: a widget has none; the id is
   // one of UNIT_IDS; a suffix with custom only, of 1 to 16 code points, no White_Space or Cc.
@@ -952,6 +1054,11 @@ function checkRules(c: Collector, b: BoardSpec): void {
     enumOf('colourBy', o.colourBy, OPTION_VALUES.colourBy);
     // The table's own keys (the table version, #414), in OPTION_ORDER.
     if (kind === 'table') tableOptions(pointer, o);
+    // A bullet's target (the gauge version, #430), after the table's keys in OPTION_ORDER; bands
+    // has no rule.
+    if (o.target !== undefined && !validTarget(o.target, o.min, o.max)) {
+      c.add(`${pointer}/target`, invalid('target'));
+    }
   };
   // A table's sort (`validate.go` `tableSort`): 1 to 3 keys of a field id and asc or desc, any
   // problem reported once at the list.

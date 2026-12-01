@@ -1,5 +1,12 @@
 /** The chart gallery's entries (plan #58 Appendix A §A.1): one per chart kind and stress case. */
-import type { EventMarker, FrameData, TimeWindow, VisSpec } from '../engine/api';
+import type {
+  AxisSpec,
+  EventMarker,
+  FrameData,
+  LineStyle,
+  TimeWindow,
+  VisSpec,
+} from '../engine/api';
 import { t } from '../i18n/t';
 import { LEVELS, synthHeatmap, synthLevels, synthLines } from './synth';
 
@@ -32,7 +39,10 @@ export type GalleryId =
   | 'line-step'
   | 'line-smooth'
   | 'line-missing'
+  | 'line-log'
+  | 'line-two-axes'
   | 'line-colour-value'
+  | 'line-colour-value-log'
   | 'line-colour-thresholds'
   | 'line-colour-thresholds-fill'
   | 'line-colour-forced';
@@ -221,6 +231,78 @@ function missingSeries(w: TimeWindow, seed: number): FrameData {
     };
   });
   return { kind: 'series', series };
+}
+
+/**
+ * `line-log` (#408, T27-006): three request rates two decades apart (×1, ×100, ×10 000), the
+ * first with two samples at 0 (a log axis does not draw them: "2 ≤ 0 not shown").
+ */
+function logSeries(w: TimeWindow, seed: number, name = 'route_requests_per_second'): FrameData {
+  const all = synthLines({
+    seed,
+    series: 3,
+    points: 120,
+    ...w,
+    name,
+    base: 40,
+    amp: 25,
+  });
+  const series = all.map((s, j) => ({
+    ...s,
+    values: s.values.map((v, k) => (j === 0 && (k === 30 || k === 31) ? 0 : v * 100 ** j)),
+  }));
+  return { kind: 'series', series };
+}
+
+/**
+ * `line-two-axes` (#408, T27-006, VIZ-019): a request rate on the left and a latency on the right
+ * (the second series bound right by `seriesStyle`), each axis in its first series' colour.
+ */
+function twoAxesEntry(w: TimeWindow, seed: number, title: string): GalleryEntry {
+  const [rate] = synthLines({
+    seed,
+    series: 1,
+    points: 240,
+    ...w,
+    name: 'edge_requests_per_second',
+    base: 1200,
+    amp: 300,
+  });
+  const [latency] = synthLines({
+    seed: seed + 1,
+    series: 1,
+    points: 240,
+    ...w,
+    name: 'http_latency_p99_ms',
+    base: 240,
+    amp: 90,
+  });
+  const series = [rate, latency].filter((s) => s !== undefined);
+  const style: LineStyle = { fill: 'auto', stack: null };
+  const axis: AxisSpec = {
+    side: 'left',
+    scale: { kind: 'linear' },
+    softMin: null,
+    softMax: null,
+    min: null,
+    max: null,
+    label: 'Requests per second',
+    decimals: null,
+  };
+  return {
+    id: 'line-two-axes',
+    spec: {
+      kind: 'line',
+      title,
+      unit: { kind: 'none' },
+      style,
+      axes: [axis, { ...axis, side: 'right', label: 'p99 latency, ms', decimals: 0 }],
+      seriesStyle: Object.fromEntries(
+        series.slice(1).map((s) => [s.key, { ...style, axis: 'right' as const }]),
+      ),
+    },
+    data: { kind: 'series', series },
+  };
 }
 
 /**
@@ -511,6 +593,30 @@ export function galleryEntries(w: TimeWindow, seed?: number): GalleryEntry[] {
       },
       data: missingSeries(win, s0 + 30),
     },
+    // #408 (T27-006): value axes.
+    {
+      id: 'line-log',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineLog'),
+        unit: { kind: 'none' },
+        style: { fill: 'auto', stack: null },
+        axes: [
+          {
+            side: 'left',
+            scale: { kind: 'log', base: 10 },
+            softMin: null,
+            softMax: null,
+            min: null,
+            max: null,
+            label: '',
+            decimals: null,
+          },
+        ],
+      },
+      data: logSeries(win, s0 + 31),
+    },
+    twoAxesEntry(win, s0 + 32, t('gallery.lineTwoAxes')),
     // #484 (T30-004 to T30-006): colour by value and by the threshold bands, and forced colours.
     {
       id: 'line-colour-value',
@@ -523,6 +629,30 @@ export function galleryEntries(w: TimeWindow, seed?: number): GalleryEntry[] {
         colourDomain: { lo: 0, hi: 1 },
       },
       data: lines(28, 3, 240, 'node_cpu_by_value', 0.55, 0.35),
+    },
+    // T30-002 on T27-006: the ramp follows a log 10 axis, decades apart.
+    {
+      id: 'line-colour-value-log',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineColourValueLog'),
+        unit: { kind: 'none' },
+        style: { fill: 'auto', stack: null },
+        axes: [
+          {
+            side: 'left',
+            scale: { kind: 'log', base: 10 },
+            softMin: null,
+            softMax: null,
+            min: null,
+            max: null,
+            label: '',
+            decimals: null,
+          },
+        ],
+        colourBy: { d2: 'value', d3: 'value', axis: 'left' },
+      },
+      data: logSeries(win, s0 + 33, 'route_requests_by_value'),
     },
     {
       id: 'line-colour-thresholds',
