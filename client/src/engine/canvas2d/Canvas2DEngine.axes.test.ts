@@ -155,12 +155,12 @@ describe('Canvas 2D right axis (T27-006, VIZ-019)', () => {
       .calls('fillText')
       .filter((c) => (c.args[1] as number) > plot.x + plot.width);
     expect(right.map((c) => c.args[0])).toEqual(expect.arrayContaining(['0', '1k']));
-    // The title, level above the plot at the frame's right edge, in the right axis's colour.
+    // The title, level above the plot, right-aligned at its right edge, in the right axis's colour.
     const title = h
       .layer()
       .calls('fillText')
       .find((c) => c.args[0] === 'Latency');
-    expect(title?.args[1] as number).toBeGreaterThan(plot.x + plot.width);
+    expect(title?.args[1]).toBe(plot.x + plot.width);
     expect(title?.args[2] as number).toBeLessThan(plot.y);
     const colour = (k: string): string =>
       seriesPalette.dark[seriesColourIndex(seriesFrame(k, [], []))] ?? '';

@@ -533,11 +533,11 @@ pub fn build_frame(v: &Viewport) -> Built {
         } else {
             muted
         };
-        text_layer::axis_title(t, v.css.w, primary_right, title_y, c, &mut layer);
+        text_layer::axis_title(t, &plot, primary_right, title_y, c, &mut layer);
     }
     if let (Some(t), Some(rc)) = (second_title, right_chunk.as_ref()) {
         let c = if swapped { muted } else { colour_of(rc) };
-        text_layer::axis_title(t, v.css.w, !swapped, title_y, c, &mut layer);
+        text_layer::axis_title(t, &plot, !swapped, title_y, c, &mut layer);
     }
     text_layer::time_labels(&plot, window, &v.view.zone, v.theme, &mut layer);
     let display = spec.threshold_display;

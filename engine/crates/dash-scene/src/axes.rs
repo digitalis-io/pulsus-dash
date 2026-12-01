@@ -12,8 +12,8 @@
 //! outside a hard limit) are counted for the summary ([`exclusions`]).
 //!
 //! An axis's label is drawn level above its tick labels (left-aligned at the frame's left edge for
-//! the left axis, right-aligned at its right edge for the right one), in a band of one label line
-//! and `space.1` above the plot ([`title_band`]); both renderers draw it so.
+//! the left axis, right-aligned at the plot's right edge for the right one), in a band of one label
+//! line and `space.1` above the plot ([`title_band`]); both renderers draw it so.
 
 use std::sync::Arc;
 

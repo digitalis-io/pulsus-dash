@@ -15,7 +15,8 @@
  * is its labels' width plus `chart-tick` and `space.1`, at the plot's right, its labels in its
  * first series' colour. An axis's label (title) is drawn level above its tick labels in a band of
  * one label line and `space.1` above the plot: the left one at the frame's left edge, the right one
- * at its right edge (in the right axis's colour).
+ * right-aligned at the plot's right edge, clear of the frame's corner controls (in the right axis's
+ * colour).
  *
  * Canvas 2D draws every mark through the primary axis's y mapping: the second group's values are
  * projected from its own axis's [lo, hi] onto the primary's (`scaledFrame`), which puts each sample
@@ -103,7 +104,7 @@ export interface TickLabel {
   readonly chip: boolean;
 }
 
-/** An axis's label as drawn: at the frame's left or right edge. */
+/** An axis's label as drawn: at the frame's left edge or the plot's right edge. */
 export interface AxisTitle {
   readonly text: string;
   readonly right: boolean;
@@ -144,7 +145,6 @@ export interface LineAxes {
   readonly rightLabels: readonly TickLabel[] | null;
   readonly rightColour: string | null;
   readonly titles: readonly AxisTitle[];
-  readonly cssW: number;
   /** A hard limit fixes an axis: the marks are clipped to the plot. */
   readonly fixed: boolean;
   readonly excluded: Exclusions;
@@ -406,7 +406,6 @@ export function lineAxes(a: LineAxesInput, st: StackedFrame): LineAxes | null {
     rightLabels,
     rightColour,
     titles,
-    cssW: a.cssW,
     fixed: (model?.fixed ?? false) || (secondModel?.fixed ?? false),
     excluded: {
       nonPositive: ep.nonPositive + es.nonPositive,
@@ -479,6 +478,6 @@ export function drawAxisExtras(ctx: Ctx2D, plot: PlotRect, ax: LineAxes, textCol
   for (const t of ax.titles) {
     ctx.fillStyle = t.colour ?? textColour;
     ctx.textAlign = t.right ? 'right' : 'left';
-    ctx.fillText(t.text, t.right ? ax.cssW - space['2'] : space['2'], y);
+    ctx.fillText(t.text, t.right ? plot.x + plot.width : space['2'], y);
   }
 }

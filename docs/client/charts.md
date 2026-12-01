@@ -603,7 +603,8 @@ The layout:
   in its first series' colour, and the plot is that band narrower. With `hidden` it takes no band.
 - **Label.** An axis's label is drawn level above its tick labels, in a band of one label line and
   `space.1` above the plot. The left axis's label is left-aligned at the frame's left edge, the
-  right axis's right-aligned at its right edge, in that axis's colour.
+  right axis's right-aligned at the plot's right edge (clear of the frame's corner controls), in
+  that axis's colour.
 - **Decimals.** These give the tick labels exactly that many fraction digits after the unit's
   scaling (`formatTick`, half up as `toFixed`).
 - **Thresholds** stay on the primary axis, in its scale.

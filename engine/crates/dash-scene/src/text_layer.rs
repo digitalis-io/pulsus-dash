@@ -394,15 +394,21 @@ pub fn bands(
     out
 }
 
-/// An axis's label (T27-006, #408): level above its tick labels in the title band, at the frame's
-/// left edge (left-aligned) for the left axis or its right edge (right-aligned) for the right one;
-/// `y` is the band's middle (`axes::title_y`).
-pub fn axis_title(text: &str, css_w: f64, right: bool, y: f64, colour: Rgba8, out: &mut LayerText) {
-    let s2 = tok(dash_tokens::space::S_2);
+/// An axis's label (T27-006, #408): level above its tick labels in the title band, left-aligned at
+/// the frame's left edge for the left axis, right-aligned at the plot's right edge for the right
+/// one (clear of the frame's corner controls); `y` is the band's middle (`axes::title_y`).
+pub fn axis_title(
+    text: &str,
+    plot: &PlotRect,
+    right: bool,
+    y: f64,
+    colour: Rgba8,
+    out: &mut LayerText,
+) {
     let (x, align) = if right {
-        (css_w - s2, Align::Right)
+        (plot.x + plot.width, Align::Right)
     } else {
-        (s2, Align::Left)
+        (tok(dash_tokens::space::S_2), Align::Left)
     };
     out.runs.push(axis_run(run(
         text.to_owned(),
