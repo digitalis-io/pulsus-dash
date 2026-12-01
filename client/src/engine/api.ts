@@ -60,17 +60,6 @@ export interface RegionBand {
   readonly toMs: number;
 }
 
-/** A Y axis of a line (T27 §5 `AxisSpec`; the engine reads its side and label, #69 Part 1). */
-export interface AxisSpec {
-  readonly side: 'left' | 'right';
-  readonly label?: string;
-}
-
-/** The part of a series' `LineStyle` (T27 §5) the engine reads now: its axis. */
-export interface SeriesStyle {
-  readonly axis?: 'left' | 'right' | 'hidden';
-}
-
 /** A frame's 3D view (ADR-0044, #69 Part 1): whether it can go 3D, its view and the morph's p. */
 export interface View3dState {
   /** False on Canvas 2D: the button is disabled with "3D needs the GPU engine" (T27-012). */
@@ -144,9 +133,9 @@ export type NullsStyle =
 /**
  * The resolved style of a line's series (T27 §5, ADR-0043): the fill and the stack of T27 I-1
  * (#405); the draw style, width, dash, points, negative-Y and bar of T27 I-2 (#406); the
- * interpolation, nulls and break-above of T27 I-3 (#407). The draw members are optional on the
- * seam: absent is today's picture (a solid `chart-line` stroke, linear joins, gaps at NaN, no
- * points, no transform). The axis joins with #408.
+ * interpolation, nulls and break-above of T27 I-3 (#407); the axis of T27 I-4 (#408). The draw
+ * members are optional on the seam: absent is today's picture (a solid `chart-line` stroke, linear
+ * joins, gaps at NaN, no points, no transform, the left axis).
  */
 export interface LineStyle {
   readonly fill: FillStyle;
@@ -171,7 +160,45 @@ export interface LineStyle {
   readonly nulls?: NullsStyle;
   /** Break a join between finite samples further apart than this, ms; absent or null = never. */
   readonly gapAboveMs?: number | null;
+  /**
+   * The value axis the series is drawn on (T27-006): `hidden` draws it on the left scale. Absent
+   * = `left`. Set per series in `seriesStyle`.
+   */
+  readonly axis?: 'left' | 'right' | 'hidden';
 }
+
+/** A value axis's scale (T27-006): linear, log base 2 or 10, or symlog with threshold c > 0. */
+export type AxisScale =
+  | { readonly kind: 'linear' }
+  | { readonly kind: 'log'; readonly base: 2 | 10 }
+  | { readonly kind: 'symlog'; readonly linearThreshold: number };
+
+/**
+ * A line's Y axis (T27 §5 `AxisSpec`, T27-006): one type for both renderers, the side and label of
+ * #69 Part 1's per-group axes with the scale, limits, decimals and placement of #408. Its scale (absent
+ * = linear), the soft limits that widen the auto domain only, the hard limits that fix it (values
+ * outside are clipped, with the note "K values outside the fixed range"), the label drawn level
+ * above its tick labels, the tick labels' decimals (absent or null: the unit's three significant
+ * digits) and its placement (`hidden`: no tick band; absent = `auto`). Data units; an absent member
+ * is its default.
+ */
+export interface AxisSpec {
+  readonly side: 'left' | 'right';
+  readonly label?: string;
+  readonly scale?: AxisScale;
+  readonly softMin?: number | null;
+  readonly softMax?: number | null;
+  readonly min?: number | null;
+  readonly max?: number | null;
+  readonly decimals?: number | null;
+  readonly placement?: 'auto' | 'hidden';
+}
+
+/**
+ * A series' style in `seriesStyle` (T27 §5): its members over the spec's `style`; until field
+ * overrides (T28, #158) the renderers read its `axis`.
+ */
+export type SeriesStyle = Partial<LineStyle>;
 
 /**
  * A pie or donut of reduced parts (T22 §5.1, ADR-0028 as amended by #175): one wedge per
@@ -445,9 +472,12 @@ export type VisSpec =
       readonly thresholdDirection?: 'above' | 'below';
       /** Time regions, resolved to absolute ms by the app. */
       readonly regions?: readonly RegionBand[];
-      /** The Y axes; a `right` one takes the series whose style names it. */
+      /**
+       * The Y axes, at most one per side; absent = a linear left axis. A `right` one takes the
+       * series whose `seriesStyle` names it, each group drawn on its own axis's scale.
+       */
       readonly axes?: readonly AxisSpec[];
-      /** Per series key, its style; the engine reads its axis. */
+      /** Per series key (16 lower-case hex digits), its style; the renderers read its axis. */
       readonly seriesStyle?: Readonly<Record<string, SeriesStyle>>;
       /** The 3D lines' halo (owner decision 2026-11-30); absent = on. False under forced colours. */
       readonly glow?: boolean;
@@ -730,6 +760,12 @@ export interface FrameSummary {
     readonly max: number;
     readonly manual: boolean;
   } | null;
+  /**
+   * The values a line's axes do not show (T27-006, #408), in the window: `nonPositive` on a log axis
+   * ("N ≤ 0 not shown"), `outside` a fixed range ("K values outside the fixed range"). Absent =
+   * none of either.
+   */
+  readonly excluded?: { readonly nonPositive: number; readonly outside: number };
   /** The threshold labels in stack order (line, bars; [] otherwise; ADR-0022). */
   readonly thresholdLabels: readonly ThresholdLabelBox[];
   /** The event labels in x order (line, bars, heatmap; [] for stat; ADR-0023). */

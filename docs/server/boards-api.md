@@ -15,9 +15,9 @@ every version, the actor of every audit event, and the owner of the starred and 
 The tables are described in [the database page](database.md#schema-migration-2), and the board
 tags cache in [migration 4](database.md#schema-migration-4).
 
-## Board spec v23
+## Board spec v24
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 23. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 24. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -49,7 +49,8 @@ version (#406), adds a line's options `drawStyle`, `lineWidth`, `lineStyle`, `da
 `pointSize`, `transform`, `barWidth` and `barAlignment` ([line draw styles](#line-draw-styles-v22));
 version 23, the interpolation version (#407), adds a line's options `lineInterpolation`, `nulls`,
 `connectBelowMs` and `gapAboveMs` ([line interpolation and missing
-data](#line-interpolation-and-missing-data-v23)).
+data](#line-interpolation-and-missing-data-v23)); version 24, the axes version (#408), adds a
+panel's optional `vis.axes` ([value axes](#value-axes-v24)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -442,6 +443,39 @@ line only, and drops a `connectBelowMs` whose `nulls` is not `connect`.
 | `connectBelowMs` not a whole number from 1, or without `nulls` `connect` | `…/vis/options/connectBelowMs` | `board.options.connectBelowMs.invalid` |
 | `gapAboveMs` not a whole number from 1 | `…/vis/options/gapAboveMs` | `board.options.gapAboveMs.invalid` |
 
+#### Value axes (v24)
+
+A `line` or `bars` panel's `vis` may hold `axes`, the left and right value axes; a `heatmap` may
+hold its left axis's `scale` only
+([T27 §6](../../designs/technical/T27-time-series-style-axes-and-overlays.md#6-data--storage), the
+client's [value axes](../client/charts.md#value-axes-t27-006)). Each axis may hold:
+
+- `scale`: `{"kind": "linear"}`, `{"kind": "log", "base": 2 or 10}` or `{"kind": "symlog",
+  "linearThreshold": c}`. The threshold c is above 0 and at most 10^15; it defaults to 1.
+- `softMin` and `softMax`: they widen the auto domain only.
+- `min` and `max`: they fix the domain.
+- `label`: at most 64 code points.
+- `decimals`: a whole number from 0 to 10.
+- `placement`: `auto` or `hidden`.
+
+Every limit is finite with |v| ≤ 10^15; `softMin` < `softMax` and `min` < `max`; on a log axis
+every limit is above 0. Any other kind refuses `axes` (`board.json.unknownKey`). A kind change keeps
+the axes on line and bars, keeps the left scale on a heatmap, and drops them elsewhere.
+
+```json
+{ "kind": "line", "axes": { "left": { "scale": { "kind": "log", "base": 10 }, "softMax": 1000000, "decimals": 0 }, "right": { "min": 0, "max": 500, "label": "p99 ms" } } }
+```
+
+| Condition | Pointer | `message_key` |
+|---|---|---|
+| an unknown side or member, `axes` on another kind, a heatmap member other than `left.scale` | `…/vis/axes…` | `board.json.unknownKey` |
+| a limit or `decimals` not a number, `label` or `placement` not a string | `…/vis/axes/<side>/<key>` | `board.json.type` |
+| `scale` not linear alone, log with base 2 or 10, or symlog with a valid threshold | `…/vis/axes/<side>/scale` | `board.axes.scale.invalid` |
+| a limit out of range, ≤ 0 on log, or not above its pair's minimum | `…/vis/axes/<side>/<key>` | `board.axes.<key>.invalid` |
+| `label` over 64 code points | `…/vis/axes/<side>/label` | `board.axes.label.invalid` |
+| `decimals` not a whole number from 0 to 10 | `…/vis/axes/<side>/decimals` | `board.axes.decimals.invalid` |
+| `placement` not `auto` or `hidden` | `…/vis/axes/<side>/placement` | `board.axes.placement.invalid` |
+
 #### Refresh and zone (v13)
 
 Two optional board keys say what the board opens with (the client's
@@ -793,7 +827,9 @@ section, and `v20-style.json` with a stacked line with an opacity gradient, a pe
 named group, a hue fill and a scheme fill with thresholds, and `v22-draw-style.json` with a dashed line with every point, a
 dotted line, stacked bars after their samples and negated points, and `v23-interpolation.json` with a stepped line broken over 5 min, a smooth
 line with short gaps bridged, a `stepBefore` line with missing values as zero and a stacked fill
-with every gap bridged), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
+with every gap bridged, and `v24-axes.json` with a log 10 line with a soft maximum, label and
+decimals, fixed left limits beside a symlog right axis, log 2 bars, a log heatmap and a hidden
+tick band), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
 the client, which does not check existence.
@@ -816,24 +852,25 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 23 is the current
-version; a version 1 to 22 spec is a subset of it and reads unchanged (the identity upcast:
-versions 1 to 23 decode unchanged; a one-query panel keeps its `query`). Every write stores version 23. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 24 is the current
+version; a version 1 to 23 spec is a subset of it and reads unchanged (the identity upcast:
+versions 1 to 24 decode unchanged; a one-query panel keeps its `query`). Every write stores version 24. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v22 row | Reads a v23 row | Writes |
+| Server | Reads a v1 to v23 row | Reads a v24 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 23 |
-| the previous release (v22), during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | 22 |
+| this release | unchanged | parsed | `schema_version` 24 |
+| the previous release (v23), during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | 23 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v23 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with a line's `lineInterpolation` (or any other v23 key) sent to the previous release (`POST`, or
-`PUT` over a board it can read) is 400, the first field `board.json.unknownKey` at
-`/panels/<i>/vis/options/lineInterpolation`: it knows no such key, so nothing is written. The web
-client shows that refusal as "This server does not support these style options yet". The v22 →
+v24 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with a panel's `vis.axes` sent to the previous release (`POST`, or `PUT` over a board it can read)
+is 400, the first field `board.json.unknownKey` at `/panels/<i>/vis/axes`: it knows no such key,
+so nothing is written. The web client shows that refusal as "This server does not support these
+style options yet". The v23 → v22 upgrade behaved the same way for a line's `lineInterpolation`
+(or any other v23 key), at `/panels/<i>/vis/options/lineInterpolation`, with the same text. The v22 →
 v21 upgrade behaved the same way for a line's `drawStyle` (or any other v22 key), at
 `/panels/<i>/vis/options/drawStyle`, with the same text. The v21 → v20
 upgrade behaved the same way for a histogram panel, with `board.vis.kind.invalid` at

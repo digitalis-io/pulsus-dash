@@ -862,6 +862,28 @@ export interface components {
             unit?: components["schemas"]["PanelUnit"];
             legendFormat?: string;
             options?: components["schemas"]["VisOptions"];
+            axes?: components["schemas"]["Axes"];
+        };
+        Axes: {
+            left?: components["schemas"]["Axis"];
+            right?: components["schemas"]["Axis"];
+        };
+        Axis: {
+            scale?: components["schemas"]["AxisScale"];
+            softMin?: number;
+            softMax?: number;
+            min?: number;
+            max?: number;
+            label?: string;
+            decimals?: number;
+            /** @enum {string} */
+            placement?: "auto" | "hidden";
+        };
+        AxisScale: {
+            /** @enum {string} */
+            kind: "linear" | "log" | "symlog";
+            base?: number;
+            linearThreshold?: number;
         };
         PanelUnit: {
             id: string;

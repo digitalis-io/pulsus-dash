@@ -91,6 +91,7 @@ import { BinList } from './BinList';
 import { MarkTooltip } from './MarkTooltip';
 import { useWheelHint } from './WheelHint';
 import {
+  axisNoteText,
   crosshairText,
   eventText,
   issueText,
@@ -1506,6 +1507,12 @@ function ChartFrameBody({
             {t('chart.truncated', { shown: summary.seriesShown, total: summary.seriesTotal })}
           </p>
         )}
+      {spec.kind === 'line' && summary?.excluded !== undefined && (
+        // T27-006 (#408): what the axes do not show, "N ≤ 0 not shown", "K values outside …".
+        <p className={cx(styles['notice'])} role="status" data-axis-note="">
+          {axisNoteText(summary.excluded)}
+        </p>
+      )}
       {issue !== null && (
         <p className={cx(styles['notice'])}>{t('chart.invalid', { reason: issueText(issue) })}</p>
       )}

@@ -39,13 +39,15 @@ pub struct PickSnap {
 }
 
 /// One Line item of the 3D form as drawn (#69 Part 1): its chunk, the series it draws (a prefix),
-/// their lanes and the value domain of its axis.
+/// their lanes and the value domain of its axis, and the scale its values are drawn in (T27-006,
+/// #408: a pick reports the data value).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pick3dItem {
     pub chunk: Arc<Chunk>,
     pub shown: usize,
     pub lanes: Vec<u16>,
     pub domain: Range64,
+    pub scale: dash_axes::scale::AxisScale,
 }
 
 /// The 3D form's layout as the renderer draws it (#69 Part 1): its Line items, the lane spacing
@@ -122,7 +124,12 @@ pub fn pick_item_3d(
             (0..vs.len())
                 .rev()
                 .find(|k| vs[*k].is_finite() && it.chunk.t_ms(si, *k).is_finite())
-                .map(|k| (it.chunk.t_ms(si, k), vs[k]))
+                .map(|k| {
+                    (
+                        it.chunk.t_ms(si, k),
+                        dash_axes::scale::from_scale(vs[k], it.scale),
+                    )
+                })
         });
         if let Some((t_ms, value)) = last {
             return Some(HoverItem::Point {
@@ -188,6 +195,7 @@ pub fn pick_item_3d(
                         let rank = if covers { az + (cz - az) * u } else { d };
                         if better((covers, rank), best.map(|b| (b.0, b.1))) {
                             let (bt, bv) = if u < 0.5 { (ta, va) } else { (t, v) };
+                            let bv = dash_axes::scale::from_scale(bv, it.scale);
                             best = Some((covers, rank, it.chunk.series[si].key_hash, bt, bv));
                         }
                     }

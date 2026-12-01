@@ -352,8 +352,8 @@ A line spec's `style` ([T27 §5](../../designs/technical/T27-time-series-style-a
 [ADR-0043](../../designs/adr/0043-line-spec-style.md)) is one `LineStyle` for every series: its
 `fill` and its `stack` (T27 I-1, #405), its draw members (T27 I-2, #406: below, [Draw
 styles](#draw-styles)) and its interpolation and missing data (T27 I-3, #407: below,
-[Interpolation and missing data](#interpolation-and-missing-data)); axes and the overlays follow in
-#408 and #409. A board's line panel resolves it from `vis.options` (`vis/style.ts` `resolveStyle`;
+[Interpolation and missing data](#interpolation-and-missing-data)); the value axes are #408 (below,
+[Value axes](#value-axes-t27-006)); the overlays follow in #409. A board's line panel resolves it from `vis.options` (`vis/style.ts` `resolveStyle`;
 the [board spec v20 keys](../server/boards-api.md#line-fill-and-stacking-v20), the [v22
 keys](../server/boards-api.md#line-draw-styles-v22) and the [v23
 keys](../server/boards-api.md#line-interpolation-and-missing-data-v23)):
@@ -531,6 +531,102 @@ above 5 min) have native engine goldens and Canvas 2D baselines. **Limits:** one
 until field overrides (T28, #158); smooth is computed in screen space after decimation, so a zoom
 that changes the columns changes the curve; the bars kind takes the keys with bars on the engine
 (#69).
+
+#### Value axes (T27-006)
+
+A line spec's `axes` (T27 §5) are at most one `AxisSpec` per side. It is one type for both
+renderers: the `side` and `label` of #69 Part 1's per-group axes, with the scale, limits, decimals
+and placement of #408. Every member but `side` is optional, and an absent member is its default:
+
+- `scale`: `linear` (the default); `log` with `base` 2 or 10; `symlog` with `linearThreshold` c > 0.
+- `softMin`, `softMax`: they widen the auto domain only.
+- `min`, `max`: hard limits; they fix the domain.
+- `label`: drawn level above the axis's tick labels.
+- `decimals`: the tick labels' fraction digits (absent or null: the unit's three significant
+  digits).
+- `placement`: `auto` (the default) or `hidden` (the axis scales its series with no tick band).
+
+An axis with the defaults only is **plain**, and draws today's axis.
+
+A series binds to an axis through its style's `axis`, set per series in the spec's `seriesStyle`.
+A `seriesStyle` entry is a `SeriesStyle`, the members of `LineStyle` that override the spec's
+`style` for that series; until field overrides (T28, #158) the renderers read only its `axis`. A
+series is on the **right** when a right axis is specified and its style says `right`; any other
+series (`left`, `hidden` or none) is on the left.
+
+A board panel reads its stored [`vis.axes`](../server/boards-api.md#value-axes-v24) (`boards/axes.ts`
+`axisSpecs`). With no left axis stored, and every finite value above 0 and spanning more than 3
+decades, it takes a log 10 left axis (`panelRun.ts` `withAxes`, VIZ-014). The right axis for two
+series with incompatible units waits for field units (T28).
+
+The geometry is `vis/axes.ts`, mirrored in `dash_axes::scale` on `engine/fixtures/axes.json`. Every
+domain end, tick and label is equal; scale positions agree within 1e-12, because each runtime
+computes its own logarithms. Each axis model has its domain in **data units** (`min`, `max`): the
+summary, the pin, the camera and the tick labels use these. It also has its domain in **scale
+units** (`lo`, `hi`), where the marks are drawn:
+
+- **Linear**: today's ticks over [min(0, data min), data max]. Soft limits widen that extent. A hard
+  limit fixes its end, and the other end stays nice; the ticks are those inside, as with the pin.
+- **Log**: a value ≤ 0 has no position, so it is not drawn. The auto domain is the whole powers
+  around the positive data (and the left axis's positive thresholds). Ticks sit at whole exponents:
+  every m-th exponent (k mod m) for the smallest m whose labels are at least one label line and
+  2 px apart. Powers are exact (`pow10`, or exact doubling for base 2).
+- **Symlog**: sign(v)·log₁₀(1 + |v|/c). The candidate ticks are 0 and ±c·10^k. The auto domain
+  [min(0, data min), data max] is widened out to the nearest candidate. Ticks are 0, then, outward
+  on each side, each candidate that clears the last tick kept.
+- **The pin** (#93, data units) wins over every limit for the session. A pin that a log axis
+  cannot show (min ≤ 0) is ignored.
+
+**Drawing** (`canvas2d/axesLayout.ts`, the engine's `dash_scene::axes`). The series split into the
+left and the right **group**, and each group is drawn on its own axis:
+
+- **Two groups.** The left group is on the primary axis, drawn left of the plot. The right group is
+  on the second axis, right of the plot.
+- **One group, on the right.** When every shown series is on the right, the one axis is drawn on the
+  right, its tick labels in its first series' colour.
+- **Scale.** A plain axis keeps today's ticks: the primary's over its group's data and the
+  thresholds, the second's over its group's [min(0, lo), hi]. Any other axis is a `vis/axes.ts`
+  model over its group's data. Each group's values (and stacked bases) are drawn in its own axis's
+  scale units; the raw values stay in data units, for the hover.
+- **Canvas 2D projection.** Canvas 2D draws every mark through the primary axis's y mapping, so
+  the second group's values are projected from its axis's [lo, hi] onto the primary's
+  (`scaledFrame`). Each sample lands on the same pixel as on the engine's second Line item.
+
+Without a modelled axis, a label or a right group, today's value axis is drawn unchanged
+(`lineAxes` is null).
+
+The layout:
+
+- **Primary band.** Today's: measured (at least the minimum band) or held. A held band's tick
+  labels are today's compact forms of the data values.
+- **Second axis.** Its tick labels are left-aligned past `chart-tick + space.1` right of the plot,
+  in its first series' colour, and the plot is that band narrower. With `hidden` it takes no band.
+- **Label.** An axis's label is drawn level above its tick labels, in a band of one label line and
+  `space.1` above the plot. The left axis's label is left-aligned at the frame's left edge, the
+  right axis's right-aligned at the plot's right edge (clear of the frame's corner controls), in
+  that axis's colour.
+- **Decimals.** These give the tick labels exactly that many fraction digits after the unit's
+  scaling (`formatTick`, half up as `toFixed`).
+- **Thresholds** stay on the primary axis, in its scale.
+- **Hard limits** clip the marks to the plot.
+
+The summary's `excluded` counts, in the window, the values ≤ 0 on a log axis and the values outside
+a fixed range. `ChartFrame` shows them under the plot as "N ≤ 0 not shown" and "K values outside the
+fixed range" (`axisNoteText`).
+
+A line with axes does not tween its value domain on a range morph (`lineAutoDomain` is null).
+Value-axis gestures still move the pin in data units, linearly, so a drag on a log axis is not even
+along the screen.
+
+The gallery pages are `line-log` (rates five decades apart, two zeros not shown) and
+`line-two-axes` (a rate on the left and a latency on the right).
+
+**Limits:**
+
+- No legend ownership glyph yet. No board series can bind right before field overrides (T28,
+  #158); the chart colours its right axis.
+- An axis label is drawn level, not turned along the axis: the engine's text has no rotation.
+- The heatmap and bars kinds store their axes, but draw them once bars are on the engine (#69).
 
 ### Threshold lines (ADR-0022, #64 Part B)
 
@@ -1120,7 +1216,7 @@ disabled, and a caller's `caption` and `closeLabel` (#216 Part 2a: the Board lis
 `/t/:tenant/dev/gallery` (development and stub builds only: the route is in the router only when
 `import.meta.env.DEV` or `VITE_API_MODE` is not `http`, so `http` builds contain neither the route
 nor its chunk; CI checks the `http` build's manifest). There is no navigation entry. The page draws
-thirty-two charts: twenty-seven frames from seeded synthetic data for the current window (`src/dev/synth.ts`,
+thirty-four charts: twenty-nine frames from seeded synthetic data for the current window (`src/dev/synth.ts`,
 `src/dev/gallery.ts`, seed `GALLERY_SEED` = 20261120 plus the entry index; keys from a development
 FNV-1a stand-in for `key_hash`, `src/dev/keyHash.ts`):
 
@@ -1152,6 +1248,8 @@ FNV-1a stand-in for `key_hash`, `src/dev/keyHash.ts`):
 | `line-negative`   | Transmit drawn below zero, stacked, opacity gradient 30 (#406)                                                                                                                                                      |
 | `line-step`       | Queue depth stepped (`stepAfter`) and filled 20, 2 series × 24 points (#407)                                                                                                                                       |
 | `line-smooth`     | Latency smoothed with every point, 2 series × 30 points (ms) (#407)                                                                                                                                                 |
+| `line-log`        | Request rates five decades apart (×1, ×100, ×10 000) on a log 10 axis; two zeros of the first counted as not shown (#408) |
+| `line-two-axes`   | A request rate on the left axis and a p99 latency bound right, each axis in its first series' colour, both labelled (#408) |
 | `line-missing`    | Consumer lag at 1 min: a 3 min NaN run bridged (`connect` below 5 min), a 12 min one kept, and 12 min without samples broken by `gapAboveMs` 5 min (#407)                                                         |
 
 and five bar charts (#173 Part 2, `src/dev/galleryBars.ts`), each a `barchartModel` in

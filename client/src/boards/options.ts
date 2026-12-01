@@ -17,6 +17,10 @@ import type { GeomapOptions } from '../vis/geo/frame';
 import type { LocationOption } from '../vis/geo/locate';
 // A cycle with `spec.ts`, safe: neither module reads the other's bindings while it loads.
 import { optionValueValid } from './spec';
+import { keepAxes } from './axes';
+
+/** The axes a kind keeps (board spec v24, `boards/axes.ts`). */
+export { keepAxes };
 
 export type OptionKey = keyof VisOptions;
 export type Sort = 'valueDesc' | 'valueAsc' | 'label' | 'none';
@@ -584,19 +588,26 @@ export function keepOptions(kind: PanelVisKind, o: VisOptions | undefined): VisO
 
 /**
  * `vis` with `kind`: thresholds (not on a state timeline) and legend kept, options reduced to the
- * keys the new kind allows (`keepOptions`), and the `options` member omitted when none is left.
+ * keys the new kind allows (`keepOptions`), the axes to the ones it keeps (`keepAxes`, board spec
+ * v24), and the `options` and `axes` members omitted when none is left.
  */
 export function withKind(vis: DataPanelSpec['vis'], kind: DataVisKind): DataPanelSpec['vis'] {
   // A state timeline has no thresholds (its states are its mappings'), nor a histogram (its
   // value axis holds bins); they are dropped on the change to either (T21 §5).
-  const { options, ...all } = vis;
+  const { options, axes, ...all } = vis;
   const { thresholds, ...unthresholded } = all;
   const rest =
     kind === 'stateTimeline' || kind === 'histogram' || thresholds === undefined
       ? unthresholded
       : all;
   const kept = keepOptions(kind, options);
-  return kept === undefined ? { ...rest, kind } : { ...rest, kind, options: kept };
+  const keptAxes = keepAxes(kind, axes);
+  return {
+    ...rest,
+    kind,
+    ...(kept === undefined ? {} : { options: kept }),
+    ...(keptAxes === undefined ? {} : { axes: keptAxes }),
+  };
 }
 
 /**

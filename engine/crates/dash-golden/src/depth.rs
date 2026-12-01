@@ -236,20 +236,15 @@ fn page(id: &str) -> Result<(LineSpec, Chunk, Vec<f64>, ViewInputs), String> {
         }
         "line-two-axes" | "axes-3l1r" => {
             spec.axes = vec![
-                AxisSpec {
-                    side: AxisSide::Left,
-                    label: String::new(),
-                },
-                AxisSpec {
-                    side: AxisSide::Right,
-                    label: String::new(),
-                },
+                AxisSpec::new(AxisSide::Left),
+                AxisSpec::new(AxisSide::Right),
             ];
             let mut style = BTreeMap::new();
             style.insert(
                 format!("{:016x}", KEYS[3]),
                 SeriesStyle {
                     axis: Some(AxisPlacement::Right),
+                    ..SeriesStyle::default()
                 },
             );
             spec.series_style = style;

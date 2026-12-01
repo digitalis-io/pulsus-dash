@@ -120,6 +120,8 @@ export const GALLERY_IDS = [
   'line-step',
   'line-smooth',
   'line-missing',
+  'line-log',
+  'line-two-axes',
   'stat-grid',
   'stat-delta',
   'barchart',

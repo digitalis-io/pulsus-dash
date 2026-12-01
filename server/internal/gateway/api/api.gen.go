@@ -56,6 +56,45 @@ func (e AuthorKind) Valid() bool {
 	}
 }
 
+// Defines values for AxisPlacement.
+const (
+	AxisPlacementAuto   AxisPlacement = "auto"
+	AxisPlacementHidden AxisPlacement = "hidden"
+)
+
+// Valid indicates whether the value is a known member of the AxisPlacement enum.
+func (e AxisPlacement) Valid() bool {
+	switch e {
+	case AxisPlacementAuto:
+		return true
+	case AxisPlacementHidden:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AxisScaleKind.
+const (
+	AxisScaleKindLinear AxisScaleKind = "linear"
+	AxisScaleKindLog    AxisScaleKind = "log"
+	AxisScaleKindSymlog AxisScaleKind = "symlog"
+)
+
+// Valid indicates whether the value is a known member of the AxisScaleKind enum.
+func (e AxisScaleKind) Valid() bool {
+	switch e {
+	case AxisScaleKindLinear:
+		return true
+	case AxisScaleKindLog:
+		return true
+	case AxisScaleKindSymlog:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BoardSpecRefresh.
 const (
 	BoardSpecRefreshN10s BoardSpecRefresh = "10s"
@@ -2031,6 +2070,37 @@ type Author struct {
 // AuthorKind defines model for Author.Kind.
 type AuthorKind string
 
+// Axes defines model for Axes.
+type Axes struct {
+	Left  *Axis `json:"left,omitempty"`
+	Right *Axis `json:"right,omitempty"`
+}
+
+// Axis defines model for Axis.
+type Axis struct {
+	Decimals  *float32       `json:"decimals,omitempty"`
+	Label     *string        `json:"label,omitempty"`
+	Max       *float32       `json:"max,omitempty"`
+	Min       *float32       `json:"min,omitempty"`
+	Placement *AxisPlacement `json:"placement,omitempty"`
+	Scale     *AxisScale     `json:"scale,omitempty"`
+	SoftMax   *float32       `json:"softMax,omitempty"`
+	SoftMin   *float32       `json:"softMin,omitempty"`
+}
+
+// AxisPlacement defines model for Axis.Placement.
+type AxisPlacement string
+
+// AxisScale defines model for AxisScale.
+type AxisScale struct {
+	Base            *float32      `json:"base,omitempty"`
+	Kind            AxisScaleKind `json:"kind"`
+	LinearThreshold *float32      `json:"linearThreshold,omitempty"`
+}
+
+// AxisScaleKind defines model for AxisScale.Kind.
+type AxisScaleKind string
+
 // Board defines model for Board.
 type Board struct {
 	Etag          string          `json:"etag"`
@@ -2822,6 +2892,7 @@ type Version struct {
 
 // Vis defines model for Vis.
 type Vis struct {
+	Axes         *Axes       `json:"axes,omitempty"`
 	Kind         VisKind     `json:"kind"`
 	Legend       *Legend     `json:"legend,omitempty"`
 	LegendFormat *string     `json:"legendFormat,omitempty"`

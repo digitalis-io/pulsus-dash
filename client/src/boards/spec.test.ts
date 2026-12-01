@@ -7,7 +7,14 @@ import type { BoardSpec, PanelSpec, VisOptions } from '../api/types';
 import { messages } from '../i18n/messages.en-GB';
 import { fieldMessage, saveFieldMessage } from './fieldMessages';
 import { GRID_LIMITS } from './layout';
-import { geomapOptions, histogramOptions, keepOptions, OPTION_ORDER } from './options';
+import {
+  geomapOptions,
+  histogramOptions,
+  keepAxes,
+  keepOptions,
+  OPTION_ORDER,
+  withKind,
+} from './options';
 import { boardListOptions } from '../widgets/boardList/options';
 import {
   canonicalJson,
@@ -1601,7 +1608,7 @@ describe('unit:board-spec-interpolation (TS)', () => {
     expect(checkBoardSpec(x)).toEqual([]);
     const c = canonicalJson(x);
     expect(JSON.parse(c)).toEqual(x);
-    // The Go suite (board_test.go v24CanonicalSHA256) holds the same hash: byte-equal forms.
+    // The Go suite (board_test.go v23CanonicalSHA256) holds the same hash: byte-equal forms.
     expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
       '4c2b2fa535d30f6e70f3a59698abe590b77c87135ff7d0f039bbf5c27c70611a',
     );
@@ -1644,6 +1651,57 @@ describe('unit:board-spec-interpolation (TS)', () => {
       '/panels/3/vis/options/nulls',
       '/panels/0/vis/options/gapAboveMs',
     ]) {
+      expect(saveFieldMessage(spec, { pointer, messageKey: 'board.json.unknownKey' })).toBe(
+        'This server does not support these style options yet',
+      );
+    }
+  });
+});
+
+// unit:board-spec-style (#408; T27 §6, T27 §10 S6, T11-016): board spec v24, the axes version.
+describe('unit:board-spec-axes (TS)', () => {
+  it("the v24 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v24-axes.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (board_test.go v24CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      'bb6d4e5415c14481fc0698442ad4f6cee5fc41eee2303f4200d615ff3dc92964',
+    );
+    expect(Object.keys(x.panels[0]?.vis ?? {})).toContain('axes');
+  });
+
+  it('axes rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('axes-'));
+    expect(rows).toHaveLength(20);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+  });
+
+  it('a kind change keeps the axes on line and bars, the scale on a heatmap, none elsewhere', () => {
+    const axes = {
+      left: { scale: { kind: 'log' as const, base: 10 }, min: 1, label: 'B' },
+      right: { decimals: 2 },
+    };
+    expect(keepAxes('bars', axes)).toEqual(axes);
+    expect(keepAxes('heatmap', axes)).toEqual({ left: { scale: { kind: 'log', base: 10 } } });
+    expect(keepAxes('heatmap', { right: { decimals: 2 } })).toBeUndefined();
+    expect(keepAxes('stat', axes)).toBeUndefined();
+    const vis = withKind({ kind: 'line', axes }, 'stat');
+    expect(vis).not.toHaveProperty('axes');
+    expect(withKind({ kind: 'line', axes }, 'bars').axes).toEqual(axes);
+  });
+
+  it('the save text: an old server refuses the axes', () => {
+    const spec = fixture('v24-axes.json') as BoardSpec;
+    for (const pointer of ['/panels/0/vis/axes', '/panels/1/vis/axes']) {
       expect(saveFieldMessage(spec, { pointer, messageKey: 'board.json.unknownKey' })).toBe(
         'This server does not support these style options yet',
       );
