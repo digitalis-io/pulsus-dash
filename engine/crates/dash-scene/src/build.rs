@@ -7,11 +7,12 @@
 
 use dash_axes::{PlotRect, ValueAxis, VisKind, event_band, value_axis};
 use dash_marks::desc::{
-    Area, DrawList, Emphasis, LineBand, LineDepth, MAX_LINE_BANDS, MarkItem, Reveal,
+    Area, BandPattern, DrawList, Emphasis, LineBand, LineDepth, MAX_LINE_BANDS, MarkItem, RampRows,
+    Reveal,
 };
 use dash_scales::Range64;
 use dash_scales::encode::{axis_map, choose_encoding, is_far};
-use dash_tokens::{ColourRole, colour, series_palette};
+use dash_tokens::{ColourRole, Rgba8, colour, series_palette};
 use std::sync::Arc;
 
 use dash_wire::Chunk;
@@ -294,19 +295,20 @@ pub fn build_frame(v: &Viewport) -> Built {
     let second_title = axes::title_of(second_spec);
     let top_band = event_band(VisKind::Line, v.events.len())
         + axes::title_band(primary_title.is_some() || second_title.is_some());
-    let primary_model = primary_spec.filter(|a| !a.is_plain()).map(|a| {
-        axes::group_model(&GroupIn {
-            axis: a,
-            chunk: &left_chunk,
-            scaled: left_scaled,
-            fit: v.fit,
-            pin: manual,
-            thresholds: &spec.thresholds,
-            negate: spec.style.negate_y,
-            height: dash_axes::layout_plot(VisKind::Line, v.css.w, v.css.h, 0.0, top_band).height,
-            unit,
-        })
-    });
+    let group_in = |a, pin| GroupIn {
+        axis: a,
+        chunk: &left_chunk,
+        scaled: left_scaled,
+        fit: v.fit,
+        pin,
+        thresholds: &spec.thresholds,
+        negate: spec.style.negate_y,
+        height: dash_axes::layout_plot(VisKind::Line, v.css.w, v.css.h, 0.0, top_band).height,
+        unit,
+    };
+    let primary_model = primary_spec
+        .filter(|a| !a.is_plain())
+        .map(|a| axes::group_model(&group_in(a, manual)));
     // The primary axis on the right: no left label band.
     let primary_band = if primary_right {
         dash_axes::Band::Fixed(0.0)
@@ -335,6 +337,36 @@ pub fn build_frame(v: &Viewport) -> Built {
             primary_band,
             top_band,
         ),
+    };
+    // T30-002: the value ramp's default domain is the axis's auto domain in data units, never the
+    // pin.
+    let auto_domain = match (&primary_model, primary_spec) {
+        (Some(m), Some(a)) => {
+            let auto = if manual.is_some() {
+                axes::group_model(&group_in(a, None))
+            } else {
+                m.clone()
+            };
+            Range64 {
+                lo: auto.min,
+                hi: auto.max,
+            }
+        }
+        _ if manual.is_some() => {
+            value_axis(
+                VisKind::Line,
+                v.css.w,
+                v.css.h,
+                lo,
+                hi,
+                None,
+                unit,
+                primary_band,
+                top_band,
+            )
+            .domain
+        }
+        _ => axis.domain,
     };
     if primary_right && axes::visible(primary_spec) {
         axis = forms::axis_to_right(&mut axis);
@@ -631,10 +663,24 @@ pub fn build_frame(v: &Viewport) -> Built {
     let dpr = f64::from(v.dpr);
     // T27-003: a `scheme` fill with thresholds strokes each band of the left axis's lines in its
     // step's state colour, cut at the fill's rows (2D only).
-    let bands = if three_d {
-        Vec::new()
+    // T30-004: the 2D view's colour source on the primary axis (the value ramp or the threshold
+    // bands, their patterns under forced colours); a `scheme` fill's bands otherwise.
+    let colouring = if three_d {
+        Colouring::Series
     } else {
-        line_bands(spec, &plot, axis.domain, v.theme)
+        let scale = primary_model
+            .as_ref()
+            .map_or(dash_axes::scale::AxisScale::Linear, |m| m.scale);
+        colouring_of(spec, &plot, axis.domain, auto_domain, scale, v.theme)
+    };
+    let bands = match &colouring {
+        Colouring::Series if !three_d => line_bands(spec, &plot, axis.domain, v.theme),
+        Colouring::Series | Colouring::Ramp(..) => Vec::new(),
+        Colouring::Bands(b) => b.clone(),
+    };
+    let ramp = match colouring {
+        Colouring::Ramp(r, _) => Some(r),
+        _ => None,
     };
     let line_of = |c: &Arc<Chunk>,
                    ax: &ValueAxis,
@@ -665,12 +711,13 @@ pub fn build_frame(v: &Viewport) -> Built {
                 area,
                 reveal,
                 depth,
-                // The thresholds are on the left axis: a right axis's lines keep their colours.
+                // The thresholds are on the primary axis: a second axis's lines keep their colours.
                 bands: if std::ptr::eq(ax, &axis) {
                     bands.clone()
                 } else {
                     Vec::new()
                 },
+                ramp: if std::ptr::eq(ax, &axis) { ramp } else { None },
             }
         })
     };
@@ -788,6 +835,7 @@ pub fn build_frame(v: &Viewport) -> Built {
             window,
             domain: axis.domain,
             theme: v.theme,
+            colouring: &colouring,
         };
         let own_matched = matched(&left_chunk, left_shown, &v.selection);
         let own_stacked = if split { None } else { stacked.as_deref() };
@@ -840,6 +888,7 @@ pub fn build_frame(v: &Viewport) -> Built {
                 window,
                 domain: axis.domain,
                 theme: v.theme,
+                colouring: &colouring,
             };
             let m = matched(&left_chunk, left_shown, &v.selection);
             fill_item(
@@ -1157,6 +1206,160 @@ struct FillCtx<'a> {
     window: Range64,
     domain: Range64,
     theme: dash_tokens::Theme,
+    colouring: &'a Colouring,
+}
+
+/// The 2D view's colour source of a line's primary axis (T30-004).
+#[derive(Clone, Debug, Default)]
+enum Colouring {
+    /// The series colours (and a `scheme` fill's bands).
+    #[default]
+    Series,
+    /// The threshold bands (T30-003): each band's state colour (None under forced colours: the
+    /// series colour in its pattern, T30-006), top to bottom.
+    Bands(Vec<LineBand>),
+    /// The value ramp (T30-002): its rows and the theme's LUT.
+    Ramp(RampRows, &'static [u8; 4 * dash_tokens::VALUE_RAMP_TEXELS]),
+}
+
+impl Colouring {
+    /// The colour of a styled mark or fill piece at CSS row `y`, None for the series colour.
+    fn at(&self, y: f64) -> Option<Rgba8> {
+        match self {
+            Colouring::Series => None,
+            Colouring::Bands(b) => b
+                .iter()
+                .find(|band| y <= f64::from(band.y1_css))
+                .or(b.last())
+                .and_then(|band| band.colour)
+                .map(|c| {
+                    let byte = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
+                    Rgba8([byte(c[0]), byte(c[1]), byte(c[2]), 255])
+                }),
+            Colouring::Ramp(r, lut) => {
+                let span = f64::from(r.lo_css - r.hi_css);
+                let t = if span.abs() > 0.0 {
+                    ((f64::from(r.lo_css) - y) / span).clamp(0.0, 1.0)
+                } else {
+                    0.5
+                };
+                let k = (t * 255.0).round() as usize;
+                Some(Rgba8([lut[4 * k], lut[4 * k + 1], lut[4 * k + 2], 255]))
+            }
+        }
+    }
+}
+
+/// The value ramp's LUT of each theme (`dash_tokens::value_ramp_lut`), built once.
+fn ramp_lut(theme: dash_tokens::Theme) -> &'static [u8; 4 * dash_tokens::VALUE_RAMP_TEXELS] {
+    static LUTS: std::sync::OnceLock<[[u8; 4 * dash_tokens::VALUE_RAMP_TEXELS]; 2]> =
+        std::sync::OnceLock::new();
+    let luts = LUTS.get_or_init(|| {
+        [
+            dash_tokens::value_ramp_lut(dash_tokens::Theme::Dark),
+            dash_tokens::value_ramp_lut(dash_tokens::Theme::Light),
+        ]
+    });
+    match theme {
+        dash_tokens::Theme::Dark => &luts[0],
+        dash_tokens::Theme::Light => &luts[1],
+    }
+}
+
+/// The 2D colour source of `spec` on `plot` (T30-001 `d2`, T30-006; TS `colouringOf`): `drawn` is
+/// the axis as drawn (in `scale`'s units, as are `spec`'s thresholds), `auto` its auto domain in
+/// data units (the ramp's default), and `scale` the primary axis's scale: the ramp follows it
+/// (T30-002).
+fn colouring_of(
+    spec: &crate::spec::LineSpec,
+    plot: &PlotRect,
+    drawn: Range64,
+    auto: Range64,
+    scale: dash_axes::scale::AxisScale,
+    theme: dash_tokens::Theme,
+) -> Colouring {
+    use crate::spec::ColourSource;
+    let steps = crate::colour::has_steps(&spec.thresholds);
+    let bands = |patterns: bool| {
+        let b = scheme_bands(&spec.thresholds, spec.threshold_direction, plot, drawn);
+        let last = b.len().saturating_sub(1);
+        let mut out: Vec<LineBand> = b
+            .iter()
+            .take(MAX_LINE_BANDS)
+            .enumerate()
+            .map(|(k, (_, y1, state))| LineBand {
+                y1_css: if k == last { f32::MAX } else { *y1 as f32 },
+                colour: (!patterns).then(|| {
+                    let role = state.map_or(ColourRole::Ok, crate::layer::state_role);
+                    dash_tokens::colour(theme, role).to_f32()
+                }),
+                pattern: if patterns {
+                    match state {
+                        None => BandPattern::Solid,
+                        Some(crate::spec::ThresholdState::Watch) => BandPattern::Watch,
+                        Some(crate::spec::ThresholdState::Degraded) => BandPattern::Degraded,
+                        Some(crate::spec::ThresholdState::Failing) => BandPattern::Failing,
+                    }
+                } else {
+                    BandPattern::Solid
+                },
+            })
+            .collect();
+        // One band (no threshold row inside the plot) still colours every stroke.
+        if out.len() == 1 {
+            out.push(out[0]);
+        }
+        out
+    };
+    if spec.band_patterns {
+        return if steps {
+            Colouring::Bands(bands(true))
+        } else {
+            Colouring::Series
+        };
+    }
+    match spec.colour_by.map(|c| c.d2) {
+        Some(ColourSource::Thresholds) if steps => Colouring::Bands(bands(false)),
+        Some(ColourSource::Value | ColourSource::Thresholds) => {
+            let d = spec
+                .colour_domain
+                .map_or(auto, |d| Range64 { lo: d.lo, hi: d.hi });
+            let bottom = plot.y + plot.height;
+            let span = drawn.hi - drawn.lo;
+            let row = |x: f64| {
+                if span > 0.0 {
+                    bottom - (x - drawn.lo) / span * plot.height
+                } else {
+                    bottom - plot.height / 2.0
+                }
+            };
+            // A domain end the scale has no value for (log of v <= 0) takes the auto domain's.
+            let at = |x: f64, fallback: f64| {
+                let u = dash_axes::scale::to_scale(x, scale);
+                row(if u.is_finite() {
+                    u
+                } else {
+                    dash_axes::scale::to_scale(fallback, scale)
+                })
+            };
+            let (mut lo, mut hi) = (at(d.lo, auto.lo), at(d.hi, auto.hi));
+            // A point domain (lo = hi) is the ramp's middle everywhere (T30-002).
+            if (lo - hi).abs() <= 1e-9 {
+                lo += 1e6;
+                hi -= 1e6;
+            }
+            let rows = RampRows {
+                lo_css: lo as f32,
+                hi_css: hi as f32,
+                row: match theme {
+                    dash_tokens::Theme::Dark => 0,
+                    dash_tokens::Theme::Light => 1,
+                },
+            };
+            Colouring::Ramp(rows, ramp_lut(theme))
+        }
+        _ => Colouring::Series,
+    }
 }
 
 /// The `scheme` bands of a line's strokes (T27-003; TS `schemeBands`), top to bottom: empty unless
@@ -1186,6 +1389,7 @@ fn line_bands(
             y1_css: if k == last { f32::MAX } else { *y1 as f32 },
             colour: state
                 .map(|st| dash_tokens::colour(theme, crate::layer::state_role(st)).to_f32()),
+            pattern: BandPattern::Solid,
         })
         .collect()
 }
@@ -1236,6 +1440,40 @@ fn fill_item(
         } else {
             1.0
         };
+        // T30-004: under a colour source the fill keeps its alpha profile (`hue` and `scheme` as
+        // `none`) in each band's colour, or the ramp's (the shader's, per fragment).
+        if !matches!(c.colouring, Colouring::Series) {
+            let flat = crate::style::FillValue {
+                gradient: if fv.gradient == Gradient::Opacity {
+                    Gradient::Opacity
+                } else {
+                    Gradient::None
+                },
+                ..fv
+            };
+            if matches!(c.colouring, Colouring::Ramp(..)) {
+                paint_triangles(
+                    &polys,
+                    &fill_paint(flat, colour, mul),
+                    c.plot,
+                    &mut vertices,
+                );
+                continue;
+            }
+            let pieces = scheme_pieces(
+                &polys,
+                &c.spec.thresholds,
+                c.spec.threshold_direction,
+                c.plot,
+                c.domain,
+            );
+            for (poly, state) in pieces {
+                let role = state.map_or(ColourRole::Ok, crate::layer::state_role);
+                let col = dash_tokens::colour(c.theme, role);
+                paint_triangles(&[poly], &fill_paint(flat, col, mul), c.plot, &mut vertices);
+            }
+            continue;
+        }
         if fv.gradient == Gradient::Scheme {
             let a = fv.opacity / 100.0 * mul;
             let pieces = scheme_pieces(
@@ -1262,6 +1500,10 @@ fn fill_item(
     Some(MarkItem::Fill {
         vertices,
         reveal_x_css,
+        ramp: match c.colouring {
+            Colouring::Ramp(r, _) => Some(*r),
+            _ => None,
+        },
     })
 }
 
@@ -1272,6 +1514,24 @@ struct MarksCtx<'a> {
     window: Range64,
     domain: Range64,
     theme: dash_tokens::Theme,
+    colouring: &'a Colouring,
+}
+
+/// A styled mark's row (its centre's): where its colour source is read (T30-004).
+fn shape_y(s: &dash_marks::OverlayShape) -> f64 {
+    use dash_marks::OverlayShape as S;
+    match s {
+        S::Segment { a, b, .. } => f64::from(a[1] + b[1]) / 2.0,
+        S::Disc { centre, .. } => f64::from(centre[1]),
+        S::Rect { css, .. } => f64::from(css[1] + css[3] / 2.0),
+    }
+}
+
+/// `s` in `c` (its alpha kept).
+fn recolour(s: &mut dash_marks::OverlayShape, c: Rgba8) {
+    use dash_marks::OverlayShape as S;
+    let (S::Segment { colour, .. } | S::Disc { colour, .. } | S::Rect { colour, .. }) = s;
+    *colour = Rgba8([c.0[0], c.0[1], c.0[2], colour.0[3]]);
 }
 
 /// The draw-style shapes of the shown series of `chunk` (T27-001, `draw_style::style_shapes`), each
@@ -1336,6 +1596,7 @@ fn marks_item(
             colour,
             alpha: a,
         };
+        let from = shapes.len();
         style_shapes(
             &mut shapes,
             &series,
@@ -1345,6 +1606,14 @@ fn marks_item(
             m.domain,
             parts,
         );
+        // T30-004: each mark in its band's colour or the ramp's at its row.
+        if !matches!(m.colouring, Colouring::Series) {
+            for sh in &mut shapes[from..] {
+                if let Some(c) = m.colouring.at(shape_y(sh)) {
+                    recolour(sh, c);
+                }
+            }
+        }
     }
     if shapes.is_empty() && !counted {
         return None;

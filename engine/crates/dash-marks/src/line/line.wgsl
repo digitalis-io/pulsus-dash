@@ -277,12 +277,13 @@ fn shade(i: Out, core: bool) -> vec4<f32> {
   if (cov <= 0.0) {
     discard;
   }
-  // T27-003: a `scheme` band's state colour, cut at its row (2D only; never the underlay).
+  // T27-003, T30: a band's state colour cut at its row, or the value ramp at the row (2D only;
+  // never the underlay); under forced colours the band's pattern (T30-006).
   var base = i.colour.rgb;
-  if (view.band_n.x > 1u && view.use_colour == 0u) {
-    let b = band_colour(p.y);
-    if (b.a > 0.0) {
-      base = b.rgb;
+  if (view.use_colour == 0u) {
+    base = coloured(base, p.y);
+    if (view.band_n.x > 1u && !band_on(p)) {
+      discard;
     }
   }
   let rgb = mix(base, vec3<f32>(1.0), 0.55 * glow * glow);

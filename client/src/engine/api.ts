@@ -1,5 +1,5 @@
 /**
- * The chart frame seam (ADR-0014 §3, amended by ADR-0019, ADR-0020, ADR-0022, ADR-0023, ADR-0025, ADR-0027, ADR-0028, ADR-0044, ADR-0045, ADR-0047 and ADR-0051). Every chart is drawn by a `ChartEngine`
+ * The chart frame seam (ADR-0014 §3, amended by ADR-0019, ADR-0020, ADR-0022, ADR-0023, ADR-0025, ADR-0027, ADR-0028, ADR-0044, ADR-0045, ADR-0047, ADR-0051 and ADR-0056). Every chart is drawn by a `ChartEngine`
  * through this interface only: the interim Canvas 2D engine now, the Rust/WASM engine later (#68), which changes
  * only `engine/index.ts`. Specs and data are validated values, never code. Events report what the
  * engine saw; the application owns the Context and the URL (ADR-0014 §2).
@@ -60,6 +60,19 @@ export interface RegionBand {
   readonly label: string;
   readonly fromMs: number;
   readonly toMs: number;
+}
+
+/** What colours a line in one view (T30-001, ADR-0056). */
+export type ColourSource = 'series' | 'value' | 'thresholds';
+
+/**
+ * The colour source of each view, resolved by the main thread (`vis/colourBy.ts`), and the value
+ * axis it applies to (the other keeps series colours). In 3D `series` is the look's own colouring.
+ */
+export interface ColourBy {
+  readonly d2: ColourSource;
+  readonly d3: ColourSource;
+  readonly axis: 'left' | 'right';
 }
 
 /** A frame's 3D view (ADR-0044, #69 Part 1): whether it can go 3D, its view and the morph's p. */
@@ -534,6 +547,12 @@ export type VisSpec =
       readonly laneNames?: Readonly<Record<string, string>>;
       /** How the 3D lane labels lie (the workspace's "Labels" option); absent = `along`. */
       readonly laneLabels?: LaneLabels;
+      /** T30-001 (ADR-0056): what colours the strokes and fills per view; absent = series in both. */
+      readonly colourBy?: ColourBy;
+      /** T30-002: the value ramp's [lo, hi], raw values (the axis scales them); absent = the data's. */
+      readonly colourDomain?: { readonly lo: number; readonly hi: number };
+      /** T30-006: forced colours: each threshold band of the strokes in its pattern. */
+      readonly bandPatterns?: boolean;
     }
   | {
       readonly kind: 'bars';

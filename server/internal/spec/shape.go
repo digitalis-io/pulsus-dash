@@ -149,7 +149,9 @@ var (
 		{"lineInterpolation", false, tString}, {"nulls", false, tString},
 		{"connectBelowMs", false, tNumber}, {"gapAboveMs", false, tNumber},
 		// Board spec v26 (#430, T22 §4.8.2): a bullet's target and a gauge's band ring.
-		{"target", false, tNumber}, {"bands", false, tBool}}
+		{"target", false, tNumber}, {"bands", false, tBool},
+		// Board spec v27 (#484, T30 §6): what colours a line.
+		{"colourBy", false, tString}}
 	// The table's object keys (the table version, #414; the client's OPTION_OBJECT_MEMBERS): a
 	// column's field, width, visibility, cell, alignment, wrap and footer; a cell's type and the
 	// members its type takes (the rules pass); a filter's field, operator and the operands its
@@ -184,7 +186,7 @@ var (
 		"auto": {"reducer", "parts", "target"},
 		"line": {"fillOpacity", "gradientMode", "stack", "stackGroup", "drawStyle", "lineWidth", "lineStyle",
 			"dash", "showPoints", "pointSize", "transform", "barWidth", "barAlignment",
-			"lineInterpolation", "nulls", "connectBelowMs", "gapAboveMs"},
+			"lineInterpolation", "nulls", "connectBelowMs", "gapAboveMs", "colourBy"},
 		"bars":          {},
 		"heatmap":       {},
 		"stat":          {"reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "colourMode", "textMode", "graphMode", "queryType"},

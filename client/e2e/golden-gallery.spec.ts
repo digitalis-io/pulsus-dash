@@ -15,6 +15,7 @@ import {
   frame,
   PIE_IDS,
   GREYSCALE_STAT_IDS,
+  GREYSCALE_COLOUR_IDS,
   GALLERY_IDS,
   GALLERY_URL,
   galleryReady,
@@ -63,7 +64,7 @@ test('golden:greyscale (patterns on)', async ({ page }) => {
   await page.evaluate(() => {
     for (const c of document.querySelectorAll('canvas')) c.style.filter = 'grayscale(1)';
   });
-  for (const id of [...BARCHART_IDS, ...GREYSCALE_STAT_IDS]) {
+  for (const id of [...BARCHART_IDS, ...GREYSCALE_STAT_IDS, ...GREYSCALE_COLOUR_IDS]) {
     await expect.soft(frame(page, id)).toHaveScreenshot(`gallery-${id}-greyscale.png`);
   }
   // The pies whole (#175): every wedge's pattern matches a named legend swatch, without colour.

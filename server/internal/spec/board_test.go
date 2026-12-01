@@ -199,32 +199,19 @@ func TestUpcasterAcceptsV1Unchanged(t *testing.T) {
 					t.Errorf("DecodeBoard(raw, %d) = %s, want %s", v, got, want)
 				}
 			}
-			// Version 24 adds a panel's value axes, the axes version (#408): the identity again.
-			b24, err := DecodeBoard(raw, 24)
-			if err != nil {
-				t.Fatalf("DecodeBoard(raw, 24): %v", err)
+			// Versions 24 to 26 (#408, the table-instant fix, #430) and 27, the colour-by version
+			// (#484): the identity again.
+			for _, v := range []int64{24, 25, 26, 27} {
+				bv, err := DecodeBoard(raw, v)
+				if err != nil {
+					t.Fatalf("DecodeBoard(raw, %d): %v", v, err)
+				}
+				if got, want := canon(t, bv), canon(t, raw); !bytes.Equal(got, want) {
+					t.Errorf("DecodeBoard(raw, %d) = %s, want %s", v, got, want)
+				}
 			}
-			if got, want := canon(t, b24), canon(t, raw); !bytes.Equal(got, want) {
-				t.Errorf("DecodeBoard(raw, 24) = %s, want %s", got, want)
-			}
-			// Version 25 adds a table's queryType, the table-instant version: the identity again.
-			b25, err := DecodeBoard(raw, 25)
-			if err != nil {
-				t.Fatalf("DecodeBoard(raw, 25): %v", err)
-			}
-			if got, want := canon(t, b25), canon(t, raw); !bytes.Equal(got, want) {
-				t.Errorf("DecodeBoard(raw, 25) = %s, want %s", got, want)
-			}
-			// Version 26 adds the kinds gauge and bullet, the gauge version (#430): the identity again.
-			b26, err := DecodeBoard(raw, 26)
-			if err != nil {
-				t.Fatalf("DecodeBoard(raw, 26): %v", err)
-			}
-			if got, want := canon(t, b26), canon(t, raw); !bytes.Equal(got, want) {
-				t.Errorf("DecodeBoard(raw, 26) = %s, want %s", got, want)
-			}
-			if _, err := DecodeBoard(raw, 27); !errors.Is(err, ErrSchemaTooNew) {
-				t.Errorf("DecodeBoard(raw, 27) = %v, want ErrSchemaTooNew", err)
+			if _, err := DecodeBoard(raw, 28); !errors.Is(err, ErrSchemaTooNew) {
+				t.Errorf("DecodeBoard(raw, 28) = %v, want ErrSchemaTooNew", err)
 			}
 			if _, err := DecodeBoard(raw, 0); !errors.Is(err, ErrSchemaVersion) {
 				t.Errorf("DecodeBoard(raw, 0) = %v, want ErrSchemaVersion", err)
@@ -271,8 +258,8 @@ func TestDecodeBoardUpTo(t *testing.T) {
 	if got, want := canon(t, b), canon(t, raw); !bytes.Equal(got, want) {
 		t.Errorf("DecodeBoardUpTo(raw, 2, 2) = %s, want %s", got, want)
 	}
-	if BoardSchemaVersion != 26 {
-		t.Errorf("BoardSchemaVersion = %d, want 26", BoardSchemaVersion)
+	if BoardSchemaVersion != 27 {
+		t.Errorf("BoardSchemaVersion = %d, want 27", BoardSchemaVersion)
 	}
 }
 
@@ -1706,9 +1693,6 @@ const v26CanonicalSHA256 = "3cb7e4dc1ba3f5f5729697ea5f91fe347868a04e3853ab8c6902
 // It is valid and readable by this version only, round-trips canonically, and v25 upcasts
 // unchanged.
 func TestV26GaugeFixture(t *testing.T) {
-	if BoardSchemaVersion != 26 {
-		t.Errorf("BoardSchemaVersion = %d, want 26", BoardSchemaVersion)
-	}
 	raw := fixture(t, "v26-gauge.json")
 	b, err := ParseNewBoard(raw)
 	if err != nil {
@@ -1755,5 +1739,58 @@ func TestV26GaugeFixture(t *testing.T) {
 	}
 	if _, err := DecodeBoardUpTo(raw, 26, 25); !errors.Is(err, ErrSchemaTooNew) {
 		t.Errorf("DecodeBoardUpTo(v26, 26, 25) = %v, want ErrSchemaTooNew", err)
+	}
+}
+
+// v27CanonicalSHA256 is the SHA-256 of v27-colour-by.json's canonical form; boards/spec.test.ts
+// holds the same value, so the two canonical forms are byte-equal.
+const v27CanonicalSHA256 = "18a10e781075e1c61d6f519a8d4284d3c966a51efa85fd5b13b4f931cff121b4"
+
+// unit:board-spec-style (#484; T30 §6, T30 §10 C2, T11-016): board spec v27, the colour-by version,
+// after v26 (#430). The fixture holds a line coloured by value, one by its threshold bands, one in
+// series colours and an auto one in a section; its first panel's first option is colourBy, for
+// itest:board-spec-old-binary. It is valid and readable by this version only, round-trips
+// canonically, and v26 upcasts unchanged.
+func TestV27ColourByFixture(t *testing.T) {
+	raw := fixture(t, "v27-colour-by.json")
+	b, err := ParseNewBoard(raw)
+	if err != nil {
+		t.Fatalf("ParseNewBoard: %v", err)
+	}
+	c := canon(t, b)
+	if want := canon(t, raw); !bytes.Equal(c, want) {
+		t.Errorf("Canonical(board) = %s\nwant Canonical(raw) = %s", c, want)
+	}
+	h := ContentHash(c)
+	if got := hex.EncodeToString(h[:]); got != v27CanonicalSHA256 {
+		t.Errorf("ContentHash = %s, want %s", got, v27CanonicalSHA256)
+	}
+	again, err := ParseBoard(c)
+	if err != nil {
+		t.Fatalf("ParseBoard(canonical): %v", err)
+	}
+	if !reflect.DeepEqual(again, b) {
+		t.Errorf("ParseBoard(Canonical(board)) = %+v, want %+v", again, b)
+	}
+	for i, want := range []string{"value", "thresholds", "series"} {
+		o := b.Panels[i].Vis.Options
+		if o == nil || o.ColourBy == nil || *o.ColourBy != want {
+			t.Fatalf("panel %d options = %+v, want colourBy %s", i, o, want)
+		}
+	}
+	v26 := fixture(t, "v26-gauge.json")
+	up, err := DecodeBoardUpTo(v26, 26, 27)
+	if err != nil {
+		t.Fatalf("DecodeBoardUpTo(v26-gauge, 26, 27): %v", err)
+	}
+	parsed26, err := ParseBoard(v26)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := canon(t, up), canon(t, parsed26); !bytes.Equal(got, want) {
+		t.Errorf("DecodeBoardUpTo(v26-gauge, 26, 27) = %s, want %s", got, want)
+	}
+	if _, err := DecodeBoardUpTo(raw, 27, 26); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoardUpTo(v27, 27, 26) = %v, want ErrSchemaTooNew", err)
 	}
 }

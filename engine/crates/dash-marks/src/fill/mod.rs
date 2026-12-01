@@ -6,7 +6,8 @@
 
 use dash_gpu::GpuContext;
 
-use crate::desc::FillVertex;
+use crate::desc::{FillVertex, RampRows};
+use crate::ramp::Ramp;
 
 /// One vertex as the shader reads it.
 #[repr(C)]
@@ -24,6 +25,8 @@ struct FillU {
     device_px: [f32; 2],
     reveal_x: f32,
     pad: f32,
+    /// T30-004: the value ramp (1 when on, the LUT row's v, the low and high values' CSS rows).
+    ramp: [f32; 4],
 }
 
 const VERT_BYTES: u64 = std::mem::size_of::<Vert>() as u64;
@@ -59,24 +62,29 @@ fn vertex_buffer(ctx: &GpuContext, n: u64) -> wgpu::Buffer {
 }
 
 impl Fill {
-    pub(crate) fn new(ctx: &GpuContext, format: wgpu::TextureFormat) -> Self {
+    pub(crate) fn new(ctx: &GpuContext, format: wgpu::TextureFormat, ramp: &Ramp) -> Self {
         let d = &ctx.device;
         let module = d.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fill.wgsl"),
             source: wgpu::ShaderSource::Wgsl(include_str!("fill.wgsl").into()),
         });
+        let [ramp_tex, ramp_smp] = crate::ramp::layout_entries(1);
         let bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("fill"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                ramp_tex,
+                ramp_smp,
+            ],
         });
         let layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("fill"),
@@ -122,10 +130,17 @@ impl Fill {
         let bind = d.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fill"),
             layout: &bgl,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: uniform.as_entire_binding(),
-            }],
+            entries: &{
+                let [t, s] = ramp.entries(1);
+                [
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: uniform.as_entire_binding(),
+                    },
+                    t,
+                    s,
+                ]
+            },
         });
         Self {
             pipeline,
@@ -143,6 +158,7 @@ impl Fill {
         t: FillTarget<'_>,
         vertices: &[FillVertex],
         reveal_x_css: Option<f32>,
+        ramp: Option<RampRows>,
     ) {
         let n = vertices.len() as u64;
         if n > self.cap {
@@ -164,6 +180,14 @@ impl Fill {
                 device_px: [t.size.0 as f32, t.size.1 as f32],
                 reveal_x: reveal_x_css.map_or(f32::MAX, |x| x * t.dpr),
                 pad: 0.0,
+                ramp: ramp.map_or([0.0; 4], |r| {
+                    [
+                        1.0,
+                        (r.row as f32 + 0.5) / crate::line::RAMP_ROWS as f32,
+                        r.lo_css,
+                        r.hi_css,
+                    ]
+                }),
             };
             ctx.queue
                 .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));

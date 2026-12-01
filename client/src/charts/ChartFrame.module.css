@@ -9,6 +9,20 @@
   height: var(--size-chart);
 }
 
+/* The colour bar's room right of the canvas (T30-007), and the forced colours' band list's
+   (T30-006): the canvas ends where it starts. */
+.colourRoom {
+  --colour-room: var(--size-colour-bar-room);
+
+  padding-right: var(--colour-room);
+}
+
+.colourRoomWide {
+  --colour-room: calc(2 * var(--size-colour-bar-room));
+
+  padding-right: var(--colour-room);
+}
+
 .stat {
   height: var(--size-chart-stat);
 }
@@ -22,7 +36,7 @@
   position: absolute;
   inset: 0;
   display: block;
-  width: 100%;
+  width: calc(100% - var(--colour-room, 0px));
   height: 100%;
 }
 
@@ -306,6 +320,16 @@
   border-radius: var(--radius);
 }
 
+/* A swatch in its band's state colour (T30-007). */
+.swatchState {
+  background: var(--state-colour);
+}
+
+/* A row's band name (T30-007), in the state's text colour. */
+.band {
+  color: var(--state-text);
+}
+
 .s1 {
   background: var(--series-1);
 }
@@ -368,7 +392,8 @@
 .notice {
   position: absolute;
   top: var(--space-2);
-  right: var(--space-2);
+  /* Clear of the colour bar's room (T30-007): the notice keeps to the canvas's corner. */
+  right: calc(var(--space-2) + var(--colour-room, 0px));
   margin: 0;
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius);

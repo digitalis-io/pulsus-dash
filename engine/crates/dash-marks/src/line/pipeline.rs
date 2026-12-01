@@ -154,11 +154,15 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
     let d = &ctx.device;
     let line_m = module(ctx, "line.wgsl", LINE_WGSL);
     let area_m = module(ctx, "area.wgsl", AREA_WGSL);
+    // The view uniform, and the value ramp's texture and sampler (T30-005).
+    let [ramp_tex, ramp_smp] = crate::ramp::layout_entries(1);
     let view_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("view"),
-        entries: &[uniform_entry(
-            wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-        )],
+        entries: &[
+            uniform_entry(wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT),
+            ramp_tex,
+            ramp_smp,
+        ],
     });
     let render_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("line"),

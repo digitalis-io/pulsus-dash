@@ -45,6 +45,11 @@ describe('unit:synth', () => {
       'line-missing',
       'line-log',
       'line-two-axes',
+      'line-colour-value',
+      'line-colour-value-log',
+      'line-colour-thresholds',
+      'line-colour-thresholds-fill',
+      'line-colour-forced',
     ]);
     expect(b).toEqual(a);
     for (const [i, e] of a.entries()) {

@@ -71,7 +71,7 @@ import type { ComparisonLayer } from '../data/frames';
 import { ChartUnsupportedError } from '../engine/canvas2d/Canvas2DEngine';
 import { FOLLOW_HOLD_MS } from '../engine/controller/morph';
 import { ChartEngineContext } from '../engine/index';
-import { formatTime } from '../i18n/format';
+import { formatTime, unitLabel } from '../i18n/format';
 import { t } from '../i18n/t';
 import { useSelection } from '../inspector/host';
 import type { InspectorTarget } from '../inspector/types';
@@ -84,6 +84,8 @@ import { useTimeZone } from '../state/timeZone';
 import { useTimeContext } from '../state/useTimeContext';
 import { size, space } from '../styles/tokens';
 import { useResolvedTheme } from '../theme/useResolvedTheme';
+import { BandList, ColourBar } from './ColourBar';
+import { BAR_MIN_PLOT, barModel, colourScaleOf, type ColourScale } from './colourScale';
 import stateStyles from '../theme/stateEncoding.module.css';
 import styles from './ChartFrame.module.css';
 import { ChartTooltip } from './ChartTooltip';
@@ -173,6 +175,8 @@ export interface ChartFrameProps {
   readonly data: FrameData;
   /** The frame's 3D view changed (ADR-0044): the host runs the comparison layers in 3D. */
   readonly onView3d?: (s: View3dState) => void;
+  /** The colour scale it shows changed (T30-007): the legend's swatches follow it. */
+  readonly onColourScale?: (s: ColourScale | null) => void;
   /** Fill the parent's height (board panels, full screen) instead of the fixed chart height. */
   readonly fill?: boolean;
   /** Shown over the frame until the engine has drawn it at its current size (#90). */
@@ -516,6 +520,7 @@ function ChartFrameBody({
   legendFormat = null,
   fetching = false,
   onView3d,
+  onColourScale,
   panelId,
   view3dMode = 'modal',
   workspace,
@@ -602,7 +607,21 @@ function ChartFrameBody({
       valueRange !== null && (spec.kind === 'line' || spec.kind === 'bars')
         ? { ...spec, valueRange }
         : spec;
-    const glowed = valued.kind === 'line' && !glowAllowed ? { ...valued, glow: false } : valued;
+    // Forced colours (`glowAllowed` false): no halo, and series colours in both views, the 2D
+    // view's threshold bands in their patterns (T30-006).
+    const glowed =
+      valued.kind === 'line' && !glowAllowed
+        ? {
+            ...valued,
+            glow: false,
+            ...(valued.colourBy === undefined
+              ? {}
+              : {
+                  colourBy: { ...valued.colourBy, d2: 'series' as const, d3: 'series' as const },
+                  bandPatterns: valued.colourBy.d2 === 'thresholds',
+                }),
+          }
+        : valued;
     const named =
       glowed.kind === 'line' && lanes !== null
         ? { ...glowed, laneNames: Object.fromEntries(lanes) }
@@ -713,6 +732,24 @@ function ChartFrameBody({
   const [summary, setSummary] = useState<FrameSummary | null>(null);
   // ADR-0044 (#69 Part 1): the frame's 3D view, as its engine reports it.
   const [view3d, setView3d] = useState<View3dState>(NO_3D);
+  // T30-002: the value axis's last auto domain, the value ramp's default (never the pin).
+  const [autoAxis, setAutoAxis] = useState<{ min: number; max: number } | null>(null);
+  const axisNow = summary?.valueAxis ?? null;
+  if (
+    axisNow !== null &&
+    !axisNow.manual &&
+    (autoAxis?.min !== axisNow.min || autoAxis.max !== axisNow.max)
+  ) {
+    setAutoAxis({ min: axisNow.min, max: axisNow.max });
+  }
+  // T30-007: the colour scale of the 2D view (the 3D view's is the workspace's, #485).
+  const colourScale = useMemo(
+    () => (view3d.p > 0 ? null : colourScaleOf(engineSpec, '2d', summary, autoAxis, theme)),
+    [engineSpec, summary, autoAxis, theme, view3d.p],
+  );
+  useEffect(() => {
+    onColourScale?.(colourScale);
+  }, [onColourScale, colourScale]);
   // The workspace (owner decision 2026-11-30): into 3D once its chart is drawn; back to 2D when
   // a close is asked, then the modal closes (it shrinks back into the panel).
   const opened3d = useRef(false);
@@ -1343,6 +1380,27 @@ function ChartFrameBody({
   const compare = comparisonNotice(view3d, frameData);
 
   const plot = summary?.plot ?? null;
+  // T30-007: the colour bar in the room right of the plot (a narrow plot's chip takes none); under
+  // forced colours (T30-006) the band list instead.
+  const bandSpec =
+    engineSpec.kind === 'line' && engineSpec.bandPatterns === true && view3d.p <= 0 && plot !== null
+      ? engineSpec
+      : null;
+  const bandList = bandSpec !== null;
+  const barModelNow =
+    colourScale === null || plot === null
+      ? null
+      : barModel(colourScale, plot.height, unitLabel(colourScale.unit));
+  const room =
+    bandList || (barModelNow !== null && plot !== null && plot.width >= BAR_MIN_PLOT)
+      ? bandList
+        ? styles['colourRoomWide']
+        : styles['colourRoom']
+      : undefined;
+  const hoverValue =
+    hover !== null && hover.tMs !== null && hover.rows.length > 0
+      ? (sortedRows(hover.rows)[selected]?.value ?? sortedRows(hover.rows)[0]?.value ?? null)
+      : null;
   const geoItem =
     isGeo && hover !== null && 'item' in hover && hover.item.kind === 'geo' ? hover.item : null;
   const geoLines =
@@ -1361,6 +1419,7 @@ function ChartFrameBody({
         styles['frame'],
         fill ? styles['fill'] : isStat ? styles['stat'] : styles['chart'],
         isBar ? styles['barFrame'] : undefined,
+        room,
       )}
       data-chart-frame=""
       data-frame-ready={summary === null ? 'false' : 'true'}
@@ -1513,7 +1572,18 @@ function ChartFrameBody({
           unit={valueUnit(spec)}
           timeZone={tz}
           stacked={spec.kind === 'line' && spec.style?.stack != null}
+          scale={colourScale}
           lanes3d={in3d && spec.kind === 'line'}
+        />
+      )}
+      {colourScale !== null && barModelNow !== null && plot !== null && (
+        <ColourBar scale={colourScale} model={barModelNow} plot={plot} value={hoverValue} />
+      )}
+      {bandSpec !== null && plot !== null && (
+        <BandList
+          lines={bandSpec.thresholds ?? []}
+          direction={bandSpec.thresholdDirection ?? 'above'}
+          plot={plot}
         />
       )}
       {isGeo && (

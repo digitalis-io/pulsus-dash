@@ -1,0 +1,1462 @@
+{
+ "rampCoord": [
+  {
+   "scale": {
+    "kind": "linear"
+   },
+   "lo": 0,
+   "hi": 100,
+   "v": 25,
+   "t": 0.25
+  },
+  {
+   "scale": {
+    "kind": "linear"
+   },
+   "lo": 0,
+   "hi": 100,
+   "v": 150,
+   "t": 1
+  },
+  {
+   "scale": {
+    "kind": "linear"
+   },
+   "lo": 0,
+   "hi": 100,
+   "v": -3,
+   "t": 0
+  },
+  {
+   "scale": {
+    "kind": "log",
+    "base": 10
+   },
+   "lo": 1,
+   "hi": 1000,
+   "v": 10,
+   "t": 0.3333333333333333
+  },
+  {
+   "scale": {
+    "kind": "log",
+    "base": 2
+   },
+   "lo": 1,
+   "hi": 16,
+   "v": 4,
+   "t": 0.5
+  },
+  {
+   "scale": {
+    "kind": "symlog",
+    "constant": 1
+   },
+   "lo": -9,
+   "hi": 9,
+   "v": 0,
+   "t": 0.5
+  },
+  {
+   "scale": {
+    "kind": "symlog",
+    "constant": 1
+   },
+   "lo": 0,
+   "hi": 99,
+   "v": 9,
+   "t": 0.5
+  },
+  {
+   "scale": {
+    "kind": "linear"
+   },
+   "lo": 5,
+   "hi": 5,
+   "v": 5,
+   "t": 0.5
+  },
+  {
+   "scale": {
+    "kind": "linear"
+   },
+   "lo": 5,
+   "hi": 5,
+   "v": 900,
+   "t": 0.5
+  }
+ ],
+ "bands": [
+  {
+   "direction": "above",
+   "steps": [
+    {
+     "value": 80,
+     "state": "watch"
+    },
+    {
+     "value": 95,
+     "state": "failing"
+    }
+   ],
+   "v": 79.9,
+   "state": "ok"
+  },
+  {
+   "direction": "above",
+   "steps": [
+    {
+     "value": 80,
+     "state": "watch"
+    },
+    {
+     "value": 95,
+     "state": "failing"
+    }
+   ],
+   "v": 80,
+   "state": "watch"
+  },
+  {
+   "direction": "above",
+   "steps": [
+    {
+     "value": 80,
+     "state": "watch"
+    },
+    {
+     "value": 95,
+     "state": "failing"
+    }
+   ],
+   "v": 94.99,
+   "state": "watch"
+  },
+  {
+   "direction": "above",
+   "steps": [
+    {
+     "value": 80,
+     "state": "watch"
+    },
+    {
+     "value": 95,
+     "state": "failing"
+    }
+   ],
+   "v": 95,
+   "state": "failing"
+  },
+  {
+   "direction": "below",
+   "steps": [
+    {
+     "value": 20,
+     "state": "watch"
+    },
+    {
+     "value": 5,
+     "state": "failing"
+    }
+   ],
+   "v": 20.1,
+   "state": "ok"
+  },
+  {
+   "direction": "below",
+   "steps": [
+    {
+     "value": 20,
+     "state": "watch"
+    },
+    {
+     "value": 5,
+     "state": "failing"
+    }
+   ],
+   "v": 20,
+   "state": "watch"
+  },
+  {
+   "direction": "below",
+   "steps": [
+    {
+     "value": 20,
+     "state": "watch"
+    },
+    {
+     "value": 5,
+     "state": "failing"
+    }
+   ],
+   "v": 5,
+   "state": "failing"
+  }
+ ],
+ "resolve": [
+  {
+   "colourBy": null,
+   "steps": true,
+   "axes": [
+    {
+     "side": "left"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "series",
+    "d3": "thresholds",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": null,
+   "steps": true,
+   "axes": [
+    {
+     "side": "left"
+    },
+    {
+     "side": "right"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "series",
+    "d3": "thresholds",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": null,
+   "steps": true,
+   "axes": [
+    {
+     "side": "right"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "series",
+    "d3": "thresholds",
+    "axis": "right"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": null,
+   "steps": true,
+   "axes": [],
+   "forced": false,
+   "want": {
+    "d2": "series",
+    "d3": "thresholds",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": null,
+   "steps": true,
+   "axes": [
+    {
+     "side": "left"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": null,
+   "steps": true,
+   "axes": [
+    {
+     "side": "left"
+    },
+    {
+     "side": "right"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": null,
+   "steps": true,
+   "axes": [
+    {
+     "side": "right"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "right"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": null,
+   "steps": true,
+   "axes": [],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": null,
+   "steps": false,
+   "axes": [
+    {
+     "side": "left"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "series",
+    "d3": "value",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": null,
+   "steps": false,
+   "axes": [
+    {
+     "side": "left"
+    },
+    {
+     "side": "right"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "series",
+    "d3": "value",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": null,
+   "steps": false,
+   "axes": [
+    {
+     "side": "right"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "series",
+    "d3": "value",
+    "axis": "right"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": null,
+   "steps": false,
+   "axes": [],
+   "forced": false,
+   "want": {
+    "d2": "series",
+    "d3": "value",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": null,
+   "steps": false,
+   "axes": [
+    {
+     "side": "left"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": null,
+   "steps": false,
+   "axes": [
+    {
+     "side": "left"
+    },
+    {
+     "side": "right"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": null,
+   "steps": false,
+   "axes": [
+    {
+     "side": "right"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "right"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": null,
+   "steps": false,
+   "axes": [],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "auto",
+   "steps": true,
+   "axes": [
+    {
+     "side": "left"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "series",
+    "d3": "thresholds",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "auto",
+   "steps": true,
+   "axes": [
+    {
+     "side": "left"
+    },
+    {
+     "side": "right"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "series",
+    "d3": "thresholds",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "auto",
+   "steps": true,
+   "axes": [
+    {
+     "side": "right"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "series",
+    "d3": "thresholds",
+    "axis": "right"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "auto",
+   "steps": true,
+   "axes": [],
+   "forced": false,
+   "want": {
+    "d2": "series",
+    "d3": "thresholds",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "auto",
+   "steps": true,
+   "axes": [
+    {
+     "side": "left"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "auto",
+   "steps": true,
+   "axes": [
+    {
+     "side": "left"
+    },
+    {
+     "side": "right"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "auto",
+   "steps": true,
+   "axes": [
+    {
+     "side": "right"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "right"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "auto",
+   "steps": true,
+   "axes": [],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "auto",
+   "steps": false,
+   "axes": [
+    {
+     "side": "left"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "series",
+    "d3": "value",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "auto",
+   "steps": false,
+   "axes": [
+    {
+     "side": "left"
+    },
+    {
+     "side": "right"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "series",
+    "d3": "value",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "auto",
+   "steps": false,
+   "axes": [
+    {
+     "side": "right"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "series",
+    "d3": "value",
+    "axis": "right"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "auto",
+   "steps": false,
+   "axes": [],
+   "forced": false,
+   "want": {
+    "d2": "series",
+    "d3": "value",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "auto",
+   "steps": false,
+   "axes": [
+    {
+     "side": "left"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "auto",
+   "steps": false,
+   "axes": [
+    {
+     "side": "left"
+    },
+    {
+     "side": "right"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "auto",
+   "steps": false,
+   "axes": [
+    {
+     "side": "right"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "right"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "auto",
+   "steps": false,
+   "axes": [],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "series",
+   "steps": true,
+   "axes": [
+    {
+     "side": "left"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "series",
+   "steps": true,
+   "axes": [
+    {
+     "side": "left"
+    },
+    {
+     "side": "right"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "series",
+   "steps": true,
+   "axes": [
+    {
+     "side": "right"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "right"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "series",
+   "steps": true,
+   "axes": [],
+   "forced": false,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "series",
+   "steps": true,
+   "axes": [
+    {
+     "side": "left"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "series",
+   "steps": true,
+   "axes": [
+    {
+     "side": "left"
+    },
+    {
+     "side": "right"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "series",
+   "steps": true,
+   "axes": [
+    {
+     "side": "right"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "right"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "series",
+   "steps": true,
+   "axes": [],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "series",
+   "steps": false,
+   "axes": [
+    {
+     "side": "left"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "series",
+   "steps": false,
+   "axes": [
+    {
+     "side": "left"
+    },
+    {
+     "side": "right"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "series",
+   "steps": false,
+   "axes": [
+    {
+     "side": "right"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "right"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "series",
+   "steps": false,
+   "axes": [],
+   "forced": false,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "series",
+   "steps": false,
+   "axes": [
+    {
+     "side": "left"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "series",
+   "steps": false,
+   "axes": [
+    {
+     "side": "left"
+    },
+    {
+     "side": "right"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "series",
+   "steps": false,
+   "axes": [
+    {
+     "side": "right"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "right"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "series",
+   "steps": false,
+   "axes": [],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "value",
+   "steps": true,
+   "axes": [
+    {
+     "side": "left"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "value",
+    "d3": "value",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "value",
+   "steps": true,
+   "axes": [
+    {
+     "side": "left"
+    },
+    {
+     "side": "right"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "value",
+    "d3": "value",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "value",
+   "steps": true,
+   "axes": [
+    {
+     "side": "right"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "value",
+    "d3": "value",
+    "axis": "right"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "value",
+   "steps": true,
+   "axes": [],
+   "forced": false,
+   "want": {
+    "d2": "value",
+    "d3": "value",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "value",
+   "steps": true,
+   "axes": [
+    {
+     "side": "left"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "value",
+   "steps": true,
+   "axes": [
+    {
+     "side": "left"
+    },
+    {
+     "side": "right"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "value",
+   "steps": true,
+   "axes": [
+    {
+     "side": "right"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "right"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "value",
+   "steps": true,
+   "axes": [],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "value",
+   "steps": false,
+   "axes": [
+    {
+     "side": "left"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "value",
+    "d3": "value",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "value",
+   "steps": false,
+   "axes": [
+    {
+     "side": "left"
+    },
+    {
+     "side": "right"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "value",
+    "d3": "value",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "value",
+   "steps": false,
+   "axes": [
+    {
+     "side": "right"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "value",
+    "d3": "value",
+    "axis": "right"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "value",
+   "steps": false,
+   "axes": [],
+   "forced": false,
+   "want": {
+    "d2": "value",
+    "d3": "value",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "value",
+   "steps": false,
+   "axes": [
+    {
+     "side": "left"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "value",
+   "steps": false,
+   "axes": [
+    {
+     "side": "left"
+    },
+    {
+     "side": "right"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "value",
+   "steps": false,
+   "axes": [
+    {
+     "side": "right"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "right"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "value",
+   "steps": false,
+   "axes": [],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "thresholds",
+   "steps": true,
+   "axes": [
+    {
+     "side": "left"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "thresholds",
+    "d3": "thresholds",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "thresholds",
+   "steps": true,
+   "axes": [
+    {
+     "side": "left"
+    },
+    {
+     "side": "right"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "thresholds",
+    "d3": "thresholds",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "thresholds",
+   "steps": true,
+   "axes": [
+    {
+     "side": "right"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "thresholds",
+    "d3": "thresholds",
+    "axis": "right"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "thresholds",
+   "steps": true,
+   "axes": [],
+   "forced": false,
+   "want": {
+    "d2": "thresholds",
+    "d3": "thresholds",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "thresholds",
+   "steps": true,
+   "axes": [
+    {
+     "side": "left"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": true
+  },
+  {
+   "colourBy": "thresholds",
+   "steps": true,
+   "axes": [
+    {
+     "side": "left"
+    },
+    {
+     "side": "right"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": true
+  },
+  {
+   "colourBy": "thresholds",
+   "steps": true,
+   "axes": [
+    {
+     "side": "right"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "right"
+   },
+   "bandPatterns": true
+  },
+  {
+   "colourBy": "thresholds",
+   "steps": true,
+   "axes": [],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": true
+  },
+  {
+   "colourBy": "thresholds",
+   "steps": false,
+   "axes": [
+    {
+     "side": "left"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "value",
+    "d3": "value",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "thresholds",
+   "steps": false,
+   "axes": [
+    {
+     "side": "left"
+    },
+    {
+     "side": "right"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "value",
+    "d3": "value",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "thresholds",
+   "steps": false,
+   "axes": [
+    {
+     "side": "right"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "value",
+    "d3": "value",
+    "axis": "right"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "thresholds",
+   "steps": false,
+   "axes": [],
+   "forced": false,
+   "want": {
+    "d2": "value",
+    "d3": "value",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "thresholds",
+   "steps": false,
+   "axes": [
+    {
+     "side": "left"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "thresholds",
+   "steps": false,
+   "axes": [
+    {
+     "side": "left"
+    },
+    {
+     "side": "right"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "thresholds",
+   "steps": false,
+   "axes": [
+    {
+     "side": "right"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "right"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "thresholds",
+   "steps": false,
+   "axes": [],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  }
+ ],
+ "lut": {
+  "dark": "2b40a8ff2b41a8ff2b42a9ff2b43a9ff2b45aaff2a46aaff2a47abff2a48abff2a49acff2a4aacff2a4badff2a4cadff2a4eaeff2a4faeff2950afff2951afff2952b0ff2953b0ff2954b0ff2955b1ff2856b1ff2857b2ff2858b2ff2859b3ff285bb3ff285cb4ff275db4ff275eb5ff275fb5ff2760b5ff2661b6ff2662b6ff2663b7ff2664b7ff2665b8ff2566b8ff2567b9ff2568b9ff2569baff246abaff246bbaff246cbbff236dbbff236ebcff2370bcff2271bdff2272bdff2273beff2274beff2175beff2176bfff2077bfff2078c0ff2079c0ff1f7ac1ff1f7bc1ff1e7cc2ff1e7dc2ff1e7ec1ff1d7ec0ff1d7fbfff1c80beff1c81bdff1b81bcff1b82bbff1b83baff1a84b9ff1a84b8ff1985b7ff1986b7ff1986b6ff1887b5ff1888b4ff1889b3ff1789b2ff178ab1ff178bb0ff178bafff168caeff168dadff168dacff168eabff158faaff158fa8ff1590a7ff1590a6ff1591a5ff1592a4ff1592a3ff1493a2ff1494a1ff1494a0ff14959fff14969eff14969dff14979cff14979bff14989aff149999ff159997ff159a96ff159a95ff159b94ff159b93ff159c92ff159d91ff169d90ff169e8eff1d9e8dff259e8dff2c9e8cff329e8bff379d8aff3b9d89ff409d88ff449d88ff489d87ff4b9d86ff4f9c85ff529c84ff559c83ff589c82ff5b9c81ff5e9b81ff619b80ff649b7fff679b7eff699b7dff6c9a7cff6e9a7bff719a7aff739a79ff769a78ff789978ff7a9977ff7c9976ff7f9975ff819874ff839873ff859872ff879771ff899770ff8b976fff8d976eff8f966dff91966cff93966bff95956aff979569ff999568ff9b9467ff9d9466ff9f9465ffa19364ffa39363ffa49361ffa69260ffa8925fffaa925effac915dffad915cffaf905bffb19059ffb39058ffb48f57ffb68f56ffb88e55ffba8e53ffbb8d52ffbd8d51ffbf8d4fffc08c4effc28c4dffc48b4bffc58b4affc78a49ffc98a47ffca8946ffcc8944ffcd8843ffcf8841ffd1873fffd2863effd4863cffd5853affd78538ffd98437ffd98438ffda843cffda843fffdb8542ffdb8545ffdc8548ffdc854affdd854dffde8550ffde8552ffdf8555ffdf8657ffe0865affe0865cffe1865effe18661ffe28663ffe28665ffe38668ffe3866affe4866cffe4866effe58770ffe58772ffe68774ffe78777ffe78779ffe8877bffe8877dffe9877fffe98781ffea8783ffea8785ffeb8787ffeb8789ffec878bffed878dffed878fffee8790ffee8792ffef8794ffef8796fff08798fff1879afff1879cfff2879efff287a0fff387a2fff387a3fff487a5fff587a7fff587a9fff687abfff687adfff787affff787b0fff887b2fff987b4fff987b6fffa87b8fffa87bafffb87bbfffb87bdfffc86bffffd86c1fffd86c3fffe86c4fffe86c6ffff86c8ff",
+  "light": "b8ccf7ffb6ccf6ffb5cbf6ffb3cbf5ffb1caf5ffb0caf4ffaec9f4ffadc9f3ffabc8f3ffa9c8f2ffa8c7f2ffa6c7f1ffa4c6f1ffa3c6f0ffa1c5f0ff9fc5efff9dc4efff9cc4eeff9ac3eeff98c3edff97c2ecff95c2ecff93c1ebff91c1ebff90c0eaff8ec0eaff8cbfe9ff8abfe9ff88bee8ff87bee8ff85bde7ff83bde7ff81bce6ff7fbce6ff7ebbe5ff7cbbe5ff7abae4ff78bae4ff76b9e3ff74b8e3ff72b8e2ff70b7e1ff6eb7e1ff6cb6e0ff6ab6e0ff68b5dfff66b5dfff64b4deff62b4deff5fb3ddff5db3ddff5bb2dcff5ab2dbff59b1daff58b1d8ff57b1d6ff56b0d5ff55b0d3ff54afd2ff53afd0ff53aeceff52aecdff51aecbff50adcaff4fadc8ff4eacc6ff4dacc5ff4cacc3ff4babc2ff4aabc0ff4aaabeff49aabdff48a9bbff47a9baff46a9b8ff45a8b7ff44a8b5ff43a7b3ff42a7b2ff41a6b0ff40a6afff3fa5adff3ea5abff3da5aaff3ca4a8ff3ca4a7ff3ba3a5ff3aa3a4ff39a2a2ff38a2a0ff37a19fff36a19dff35a19cff34a09aff33a099ff319f97ff309f95ff2f9e94ff2e9e92ff2d9d91ff2c9d8fff2b9c8dff2b9c8cff2f9b8bff349b8aff379a89ff3b9988ff3e9987ff429885ff459884ff489783ff4a9682ff4d9681ff4f9580ff52947fff54947eff56937dff58927cff5b927bff5d9179ff5f9078ff619077ff628f76ff648e75ff668e74ff688d73ff6a8c72ff6b8c71ff6d8b70ff6e8a6eff708a6dff72896cff73886bff75876aff768769ff778668ff798567ff7a8565ff7c8464ff7d8363ff7e8262ff808261ff818160ff82805fff837f5dff857f5cff867e5bff877d5aff887c59ff897c57ff8b7b56ff8c7a55ff8d7954ff8e7853ff8f7851ff907750ff91764fff92754eff93744cff94734bff95734aff977249ff987147ff997046ff996f45ff9a6e43ff9b6d42ff9c6d41ff9d6c3fff9e6b3eff9f6a3dffa0693bffa1683affa26738ffa36637ffa46535ffa56434ffa66332ffa66231ffa7612fffa8602dffa95f2cffaa5e2affab5d28ffab5c26ffac5b24ffad5a22ffae5920ffaf581effaf571cffb0561bffb0551dffaf541fffaf5321ffaf5322ffae5224ffae5126ffae5027ffad5028ffad4f2affad4e2bffac4d2cffac4c2effac4c2fffab4b30ffab4a31ffab4932ffaa4833ffaa4834ffaa4735ffa94636ffa94537ffa94438ffa84339ffa8433affa8423bffa7413cffa7403dffa73f3effa63e3effa63d3fffa63c40ffa53b41ffa53b42ffa53a42ffa43943ffa43844ffa43744ffa33645ffa33546ffa33447ffa23347ffa23248ffa23149ffa13049ffa12f4affa12e4affa02c4bffa02b4cffa02a4cff9f294dff9f284dff9e274eff9e254fff9e244fff9d2350ff9d2150ff9d2051ff9c1e51ff9c1d52ff9c1b52ff9b1a53ff9b1853ff9b1654ff9a1454ff9a1255ff"
+ }
+}

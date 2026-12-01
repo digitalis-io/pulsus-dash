@@ -254,6 +254,86 @@ Every kind that draws category patterns is drawn by Canvas 2D (the engine draws 
 `ENGINE_KINDS`), so the preference behaves the same on every renderer; an engine port of these
 kinds takes the same `isIdentityPattern` gate and glyph-fit rule. The greyscale goldens are the
 "patterns on" variants; the dark and light goldens show clean fills.
+## Colour by
+
+A line can be coloured by its series, its value or its threshold bands
+([VIZ-150](../../designs/product/05-visualisation-catalogue.md#viz-150--colour-by-series-value-or-thresholds),
+[T30](../../designs/technical/T30-colour-by.md), [ADR-0056](../../designs/adr/0056-line-colour-source-and-ramp-texture.md)).
+
+**The option.** A board stores `vis.options.colourBy` on a line panel (board spec v27,
+[boards API](../server/boards-api.md#line-colour-by-v27)): `auto` (absent), `series`, `value` or
+`thresholds`. `boards/panelRun.ts` `withStyle` resolves it per view with `resolveColourBy`
+(`src/vis/colourBy.ts`, T30-001) and puts the result on the seam:
+
+| Stored | 2D | 3D |
+|---|---|---|
+| `auto` | series | `thresholds` when a step has a finite value, else `value` |
+| `series` | series | the look's own colouring |
+| `value` | value | value |
+| `thresholds` | thresholds (`value` without steps) | the same |
+
+`auto` keeps the 2D picture and series identity. It applies to the primary value axis (the left
+one, or the right one when every axis is on the right); a second axis keeps its series colours.
+
+**The seam** (`engine/api.ts`, ADR-0056): a line `VisSpec` gains `colourBy: {d2, d3, axis}`,
+`colourDomain: {lo, hi}` (raw values; absent: the value axis's auto domain, never the camera's pin
+or zoom) and `bandPatterns` (forced colours). The spec carries no colour. Under forced colours
+`ChartFrame` turns both sources into `series` and sets `bandPatterns` when the 2D view would be
+coloured by its thresholds (T30-006).
+
+**The value ramp** (T30-002). Five tokens per theme, `value-ramp-1` to `value-ramp-5`
+(`design/tokens.toml`, emitted as `valueRamp`), dark blue, cyan, teal, orange and hot pink; OKLab
+lightness rises on dark and falls on light by at least 0.05 a step. `valueRampLut(theme)` builds
+256 RGBA8 texels from them, interpolated in OKLab and spaced evenly in cumulative OKLab distance.
+The engine's `dash_tokens::value_ramp_lut` builds the same bytes (both are held to
+`engine/fixtures/colour-by.json`, `unit:colour-by`). A value's place on the ramp is
+`rampCoord(v, scale, {lo, hi})`: t = clamp((s(v) − s(lo)) / (s(hi) − s(lo)), 0, 1) on the axis scale
+(linear, log or symlog), 0.5 when lo = hi.
+
+**Thresholds** (T30-003). A value's band is `bandOf(v, lines, direction)`: the most severe step it
+crosses (`above`: v ≥ value; `below` mirrored), `ok` below every step. The band's colour is its
+state token through `StateEncoding`; cuts are exact at the step values.
+
+**Drawing** (T30-004, T30-005). Canvas 2D (`src/engine/canvas2d/colourBy.ts`) strokes `value` with
+one vertical `createLinearGradient` of 64 LUT stops from the domain's low row to its high row; 2D y
+is linear in s(v), so this is exact. It strokes `thresholds` once per band, clipped to the band's
+strip, in its state colour. A fill keeps its alpha profile: `none` and `opacity` as they are, `hue`
+and `scheme` as `none`. Its paint is the ramp at each row, or each band's colour. ADR-0036's area
+takes the same paint. Styled marks (dashes, dots, bars and points) are drawn in 32 ramp strips or
+in the bands. The engine draws the same picture: the ramp is a 256 × 2 texture (a row per theme)
+sampled per fragment at the fragment's row, and the bands are the Line item's `bands`, cut at their
+device rows. A spec that differs only in these fields changes uniforms: no instance upload.
+
+**Forced colours** (T30-006). Each band of a stroke keeps the series colour in its pattern: the base
+solid, watch dashed [8, 4], degraded [4, 4], failing dotted. No colour bar is drawn. The band list
+(`BandList`) names each band with its pattern and glyph.
+
+**The colour bar, tooltip and legend** (T30-007). `charts/ColourBar.tsx` draws the bar in the room
+`ChartFrame` keeps right of the canvas (`size.colour-bar-room`, 56 px). It is 8 px wide, the plot's
+height, with 2 px corners. For `value` it shows the ramp as `linear-gradient(to top in oklab, …)`
+with up to six ticks from the axis tick generator and the unit on top. For `thresholds` it shows
+the bands at the plot's rows with their state glyphs, and the steps as ticks. Under a 240 px plot
+it becomes a legend chip: "Value · lo–hi" or "Thresholds · n bands". `charts/colourScale.ts` holds
+the model. The tooltip's swatch takes the colour at the row's value; with thresholds the row names
+its band ("◐ Watch ≥ 80 ms"). The hovered value is a caret on the bar. The legend's swatches take
+the paint at each series' Last value (`SeriesTable`, `LegendList`, `LegendCompact`). The bar shows
+the 2D view's source. In 3D it moves to the workspace modal (#485).
+
+**Log and symlog axes** (T30-002 on T27-006). The ramp follows the primary axis's scale. Canvas 2D
+places the ramp's low and high rows with the axes' `yData` and cuts the bands at the thresholds in
+scale units (`linesInScale`); the engine's `colouring_of` does the same with
+`dash_axes::scale::to_scale`. A domain end the scale has no value for (0 or below on log) takes the
+auto domain's. The colour bar reads the axis's scale from `vis.axes` (`colourScale.ts` `scaleOf`):
+its ticks are the axis's own over the domain (`resolveAxis`: decades on log, 0 and ±c·10^k on
+symlog), and a value without a place on the scale has no swatch and no caret.
+
+**Limits.** At most eight thresholds (nine bands) are used. The editor's Colour group and import
+are #486.
+
+**Gallery pages and goldens.** `line-colour-value`, `line-colour-value-log`, `line-colour-thresholds`,
+`line-colour-thresholds-fill` and `line-colour-forced` are in the gallery (`golden:interim-gallery`
+on Canvas 2D, `golden:gallery` layer pages on the engine, `golden:engine-colour-by`). The bands are
+also shot in greyscale (`golden:greyscale`).
 
 ## Axes
 

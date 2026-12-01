@@ -6,7 +6,7 @@
  * log-dedupe version, #372; the state timeline's keys by v18, #170, T21 §5; the table version's keys by v19, #414; a line's fill and stacking by v20, #405,
  * T27 §6; the histogram's keys by v21, #208, T21 §5; a line's draw style by v22, #406, T27 §6;
  * a line's interpolation and missing data by v23, #407, T27 §6; the gauge and bullet keys by v26,
- * the gauge version, #430): the
+ * the gauge version, #430; a line's colourBy by v27, #484, T30 §6): the
  * keys each kind allows, their types, members and values, the kinds not drawn yet, a kind change
  * (valid values only, #173 Part 3a), and the bar chart's defaults. The Go tables
  * (`server/internal/spec/shape.go`, `validate.go`) are the same; both
@@ -109,6 +109,8 @@ export const OPTION_ORDER: readonly OptionKey[] = Object.freeze([
   // The gauge version (#430, T22 §4.8.2).
   'target',
   'bands',
+  // The colour-by version (#484, T30 §6).
+  'colourBy',
 ] as const);
 
 /** The JSON type of each key (the shape pass). */
@@ -194,6 +196,7 @@ export const OPTION_TYPES: Readonly<
   gapAboveMs: 'number',
   target: 'number',
   bands: 'bool',
+  colourBy: 'string',
 });
 
 /**
@@ -290,6 +293,7 @@ export const OPTION_KEYS: Readonly<Record<PanelVisKind, readonly OptionKey[]>> =
     'nulls',
     'connectBelowMs',
     'gapAboveMs',
+    'colourBy',
   ],
   bars: [],
   heatmap: [],
@@ -440,6 +444,7 @@ export const OPTION_VALUES = Object.freeze({
   barAlignment: ['before', 'centre', 'after'],
   lineInterpolation: ['linear', 'smooth', 'stepBefore', 'stepAfter'],
   nulls: ['gap', 'connect', 'zero'],
+  colourBy: ['auto', 'series', 'value', 'thresholds'],
 } as const satisfies Record<string, readonly string[]>);
 
 /** A line's stack group (board spec v20, T27 §6; the Go `stackGroupPattern`): 1 to 40 characters. */

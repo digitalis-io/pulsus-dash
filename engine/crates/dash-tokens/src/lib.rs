@@ -36,7 +36,9 @@ pub enum ColourRole {
     TextMuted,
     Brush,
     Text,
-    /// Threshold states (ADR-0022, `StateEncoding`'s colours).
+    /// Threshold states (ADR-0022, `StateEncoding`'s colours); `Ok` the base band of colour by
+    /// thresholds (T30-003).
+    Ok,
     Watch,
     Degraded,
     Failing,
@@ -83,6 +85,7 @@ pub fn colour(theme: Theme, role: ColourRole) -> Rgba8 {
         (Theme::Dark, ColourRole::TextMuted) => dark::TEXT_MUTED,
         (Theme::Dark, ColourRole::Brush) => dark::BRUSH,
         (Theme::Dark, ColourRole::Text) => dark::TEXT,
+        (Theme::Dark, ColourRole::Ok) => dark::OK,
         (Theme::Dark, ColourRole::Watch) => dark::WATCH,
         (Theme::Dark, ColourRole::Degraded) => dark::DEGRADED,
         (Theme::Dark, ColourRole::Failing) => dark::FAILING,
@@ -113,6 +116,7 @@ pub fn colour(theme: Theme, role: ColourRole) -> Rgba8 {
         (Theme::Light, ColourRole::TextMuted) => light::TEXT_MUTED,
         (Theme::Light, ColourRole::Brush) => light::BRUSH,
         (Theme::Light, ColourRole::Text) => light::TEXT,
+        (Theme::Light, ColourRole::Ok) => light::OK,
         (Theme::Light, ColourRole::Watch) => light::WATCH,
         (Theme::Light, ColourRole::Degraded) => light::DEGRADED,
         (Theme::Light, ColourRole::Failing) => light::FAILING,
@@ -145,4 +149,99 @@ pub fn series_palette(theme: Theme) -> [Rgba8; 8] {
         Theme::Dark => 0,
         Theme::Light => 1,
     }]
+}
+
+// OKLab (Ottosson), as the client's `vis/colourBy.ts`: the same expressions in the same order, in
+// f64, so the LUT bytes are equal (`unit:colour-by`, `engine/fixtures/colour-by.json`).
+fn srgb_decode(c: u8) -> f64 {
+    let x = f64::from(c) / 255.0;
+    if x <= 0.04045 {
+        x / 12.92
+    } else {
+        ((x + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn srgb_encode(c: f64) -> f64 {
+    if c <= 0.0031308 {
+        12.92 * c
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+/// The OKLab `[L, a, b]` of an sRGB colour (its alpha ignored).
+pub fn oklab(c: Rgba8) -> [f64; 3] {
+    let [r, g, b, _] = c.0;
+    let (r, g, b) = (srgb_decode(r), srgb_decode(g), srgb_decode(b));
+    let l = 0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b;
+    let m = 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b;
+    let s = 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b;
+    let (l_, m_, s_) = (l.powf(1.0 / 3.0), m.powf(1.0 / 3.0), s.powf(1.0 / 3.0));
+    [
+        0.2104542553 * l_ + 0.793617785 * m_ - 0.0040720468 * s_,
+        1.9779984951 * l_ - 2.428592205 * m_ + 0.4505937099 * s_,
+        0.0259040371 * l_ + 0.7827717662 * m_ - 0.808675766 * s_,
+    ]
+}
+
+fn linear_rgb(lab: [f64; 3]) -> [f64; 3] {
+    let [ll, a, b] = lab;
+    let l_ = ll + 0.3963377774 * a + 0.2158037573 * b;
+    let m_ = ll - 0.1055613458 * a - 0.0638541728 * b;
+    let s_ = ll - 0.0894841775 * a - 1.291485548 * b;
+    let (l, m, s) = (l_ * l_ * l_, m_ * m_ * m_, s_ * s_ * s_);
+    [
+        4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+        -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+        -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+    ]
+}
+
+fn ramp_byte(c: f64) -> u8 {
+    let v = srgb_encode(c.clamp(0.0, 1.0)).clamp(0.0, 1.0);
+    // In [0, 255.5): the cast keeps the rounded byte.
+    (v * 255.0 + 0.5).floor() as u8
+}
+
+/// The value-ramp LUT's texels (T30-002, T30-005).
+pub const VALUE_RAMP_TEXELS: usize = 256;
+
+/// T30-002, T30-005: the value ramp's 256 RGBA8 texels (sRGB bytes) for `theme`: the five
+/// `value-ramp` tokens interpolated in OKLab, the texels equally spaced in cumulative OKLab
+/// distance. Byte-equal to the client's `valueRampLut`.
+pub fn value_ramp_lut(theme: Theme) -> [u8; 4 * VALUE_RAMP_TEXELS] {
+    let stops = VALUE_RAMP[match theme {
+        Theme::Dark => 0,
+        Theme::Light => 1,
+    }];
+    let labs: Vec<[f64; 3]> = stops.iter().map(|&c| oklab(c)).collect();
+    let mut cum = vec![0.0f64];
+    for w in labs.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let d = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2) + (b[2] - a[2]).powi(2)).sqrt();
+        cum.push(cum[cum.len() - 1] + d);
+    }
+    let total = cum[cum.len() - 1];
+    let mut out = [0u8; 4 * VALUE_RAMP_TEXELS];
+    for k in 0..VALUE_RAMP_TEXELS {
+        let d = total * k as f64 / 255.0;
+        let mut i = 0;
+        while i < labs.len() - 2 && d > cum[i + 1] {
+            i += 1;
+        }
+        let seg = cum[i + 1] - cum[i];
+        let f = if seg <= 0.0 { 0.0 } else { (d - cum[i]) / seg }.clamp(0.0, 1.0);
+        let (a, b) = (labs[i], labs[i + 1]);
+        let rgb = linear_rgb([
+            a[0] + f * (b[0] - a[0]),
+            a[1] + f * (b[1] - a[1]),
+            a[2] + f * (b[2] - a[2]),
+        ]);
+        out[4 * k] = ramp_byte(rgb[0]);
+        out[4 * k + 1] = ramp_byte(rgb[1]);
+        out[4 * k + 2] = ramp_byte(rgb[2]);
+        out[4 * k + 3] = 255;
+    }
+    out
 }

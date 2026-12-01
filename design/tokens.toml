@@ -1,9 +1,9 @@
 # Pulsus Dash design tokens: the single source of colour, spacing, size, type and motion values.
 # `client/scripts/gen-tokens.ts` generates `client/src/styles/tokens.css`, `tokens.ts` and the
 # engine's `engine/crates/dash-tokens/src/tokens.rs` from this file (VL-001, VL-021, T08-022,
-# T01-010). `series-1`…`series-8` (categorical, VL-002) and `ramp-1`…`ramp-9`
-# (sequential, single hue, VL-006) must be numbered contiguously from 1; they are also emitted as
-# ordered arrays (`seriesPalette`, `sequentialRamp`). Colours are uppercase #RRGGBB or #RRGGBBAA;
+# T01-010). `series-1`…`series-8` (categorical, VL-002), `ramp-1`…`ramp-9` (sequential, single
+# hue, VL-006) and `value-ramp-1`…`value-ramp-5` (T30-002) must be numbered contiguously from 1;
+# they are also emitted as ordered arrays (`seriesPalette`, `sequentialRamp`, `valueRamp`). Colours are uppercase #RRGGBB or #RRGGBBAA;
 # lengths are px; durations are ms. Light colours are designed, not inverted from dark (VL-001).
 
 [color.dark]
@@ -117,6 +117,13 @@ ramp-6 = "#6DA3DB"
 ramp-7 = "#8DBBEB"
 ramp-8 = "#B1D3F7"
 ramp-9 = "#D8EAFE"
+# The value ramp (T30-002, VIZ-150): a line coloured by its value, low to high; OKLab L strictly
+# monotone (rising on dark, falling on light), ΔL ≥ 0.05; emitted as `valueRamp`.
+value-ramp-1 = "#2B40A8"
+value-ramp-2 = "#1E7DC2"
+value-ramp-3 = "#169E8E"
+value-ramp-4 = "#D98436"
+value-ramp-5 = "#FF86C8"
 brush = "#5B9BFF29"
 # The geomap's floating overlay (T24-091): surface-1 at 94 %.
 surface-float = "#15171CF0"
@@ -249,6 +256,13 @@ ramp-6 = "#477EB6"
 ramp-7 = "#3C6995"
 ramp-8 = "#365371"
 ramp-9 = "#313F4D"
+# The value ramp (T30-002, VIZ-150): a line coloured by its value, low to high; OKLab L strictly
+# monotone (rising on dark, falling on light), ΔL ≥ 0.05; emitted as `valueRamp`.
+value-ramp-1 = "#B8CCF7"
+value-ramp-2 = "#5AB2DC"
+value-ramp-3 = "#2A9C8C"
+value-ramp-4 = "#B0561A"
+value-ramp-5 = "#9A1255"
 brush = "#2563C929"
 # The geomap's floating overlay (T24-091): surface-1 at 94 %.
 surface-float = "#FFFFFFF0"
@@ -317,6 +331,9 @@ page-padding = 20
 page-padding-top = 12
 board-gap = 12
 chart = 240
+# The colour bar (T30-007): its width, and the room right of the plot it takes with its ticks.
+colour-bar = 8
+colour-bar-room = 56
 chart-stat = 120
 chart-tick = 4
 chart-line = 1.5
