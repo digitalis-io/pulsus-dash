@@ -1386,9 +1386,10 @@ fn colouring_of(
         Some(ColourMode::Bands) => {
             Colouring::Bands(threshold_bands(spec, plot, drawn, theme, false))
         }
-        Some(ColourMode::Ramp) => {
-            Colouring::Ramp(ramp_rows(spec, plot, drawn, auto, scale, theme), ramp_lut(theme))
-        }
+        Some(ColourMode::Ramp) => Colouring::Ramp(
+            ramp_rows(spec, plot, drawn, auto, scale, theme),
+            ramp_lut(theme),
+        ),
         _ => Colouring::Series,
     }
 }
