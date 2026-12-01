@@ -856,7 +856,7 @@ export interface components {
         };
         Vis: {
             /** @enum {string} */
-            kind: "auto" | "line" | "bars" | "heatmap" | "stat" | "logs" | "barchart" | "pie" | "text" | "clock" | "boardList" | "geomap" | "stateTimeline" | "table" | "bargauge" | "histogram";
+            kind: "auto" | "line" | "bars" | "heatmap" | "stat" | "logs" | "barchart" | "pie" | "text" | "clock" | "boardList" | "geomap" | "stateTimeline" | "table" | "bargauge" | "histogram" | "gauge" | "bullet";
             thresholds?: components["schemas"]["Thresholds"];
             legend?: components["schemas"]["Legend"];
             unit?: components["schemas"]["PanelUnit"];
@@ -1005,6 +1005,9 @@ export interface components {
             nulls?: "gap" | "connect" | "zero";
             connectBelowMs?: number;
             gapAboveMs?: number;
+            /** Format: double */
+            target?: number;
+            bands?: boolean;
         };
         TableSortKey: {
             field: string;

@@ -29,6 +29,7 @@ export function saveFieldMessage(spec: BoardSpec, f: FieldError): string {
   if (geomapUnsupported(spec, f)) return t('board.save.geomapUnsupported');
   if (stateTimelineUnsupported(spec, f)) return t('board.save.stateTimelineUnsupported');
   if (tableUnsupported(spec, f)) return t('board.save.tableUnsupported');
+  if (gaugeUnsupported(spec, f)) return t('board.save.gaugeUnsupported');
   if (tagsUnsupported(f)) return t('board.save.tagsUnsupported');
   if (unitsUnsupported(f)) return t('board.save.unitsUnsupported');
   if (variablesUnsupported(f)) return t('board.save.variablesUnsupported');
@@ -52,6 +53,7 @@ export function kindFieldMessage(kind: string, messageKey: string): string {
   if (kind === 'geomap') return t('board.save.geomapUnsupported');
   if (kind === 'stateTimeline') return t('board.save.stateTimelineUnsupported');
   if (TABLE_KINDS.includes(kind)) return t('board.save.tableUnsupported');
+  if (GAUGE_KINDS.includes(kind)) return t('board.save.gaugeUnsupported');
   return fieldMessage(messageKey);
 }
 
@@ -70,6 +72,27 @@ export function geomapUnsupported(spec: BoardSpec, f: FieldError): boolean {
 
 /** The kinds of the table version (#414, T22 §4.7.8). */
 const TABLE_KINDS: readonly string[] = ['table', 'bargauge'];
+
+/** The kinds of the gauge version (#430, T22 §4.8.2). */
+const GAUGE_KINDS: readonly string[] = ['gauge', 'bullet'];
+
+const TARGET_POINTER = /^(?:\/sections\/(\d+))?\/panels\/(\d+)\/vis\/options\/target$/;
+
+/**
+ * Whether `f` is an older server's refusal of a gauge or bullet panel of `spec` (#430, T22 §4.8.2):
+ * a server before the gauge version answers `board.vis.kind.invalid` at its `…/vis/kind`, or
+ * `board.json.unknownKey` at an auto panel's `…/vis/options/target`, shown as "This server does
+ * not support gauge panels yet". A target on another kind is this server's own refusal.
+ */
+export function gaugeUnsupported(spec: BoardSpec, f: FieldError): boolean {
+  const k = refusedKind(spec, f);
+  if (k !== undefined) return GAUGE_KINDS.includes(k);
+  const m = f.messageKey === 'board.json.unknownKey' ? TARGET_POINTER.exec(f.pointer) : null;
+  if (m === null) return false;
+  const panels = m[1] === undefined ? spec.panels : spec.sections[Number(m[1])]?.panels;
+  const kind = panels?.[Number(m[2])]?.vis.kind;
+  return kind === 'auto' || kind === 'bullet';
+}
 
 /**
  * Whether `f` is an older server's refusal of a table or bar gauge panel of `spec` (#414, T22

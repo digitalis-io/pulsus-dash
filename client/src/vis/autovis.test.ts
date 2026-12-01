@@ -10,6 +10,7 @@ import {
   fromInstant,
   fromRange,
   SHIPPED_VIS,
+  type AutoKind,
   type ExploreResult,
 } from './autovis';
 
@@ -357,5 +358,68 @@ describe('unit:autovis-table row 13 (#413)', () => {
       vis: 'stat',
       rule: 7,
     });
+  });
+});
+
+// unit:autovis-table row 7 (#430; T22-031, VIZ-039): a single value against a threshold or a
+// target is a bullet where the caller's set has one; else a stat. Gauge is never automatic.
+describe('unit:autovis-table row 7 (#430, T22-031)', () => {
+  const scalar: InstantResult = {
+    planned: PLANNED,
+    kind: 'scalar',
+    scalar: { value: 87, timestampMs: 0 },
+    atMs: 0,
+    completeness: EMPTY_COMPLETENESS,
+  };
+  const single = fromInstant(scalar);
+  const vector = fromInstant(instant(one([0], [87])));
+  const singles = [single, vector];
+  const withBullet = new Set<AutoKind>([...SHIPPED_VIS, 'bullet']);
+
+  it('with bullet available: a threshold → bullet, only a target → bullet, neither → stat', () => {
+    for (const result of singles) {
+      const at = { ...NO, result, available: withBullet };
+      expect(autoVis({ ...at, thresholds: true })).toEqual({ vis: 'bullet', rule: 7 });
+      expect(autoVis({ ...at, target: true })).toEqual({ vis: 'bullet', rule: 7 });
+      expect(autoVis({ ...at, thresholds: true, target: true })).toEqual({
+        vis: 'bullet',
+        rule: 7,
+      });
+      expect(autoVis({ ...at })).toEqual({ vis: 'stat', rule: 7 });
+      expect(autoVis({ ...at, thresholds: false, target: false })).toEqual({
+        vis: 'stat',
+        rule: 7,
+      });
+    }
+  });
+
+  it('without bullet: all three are a stat', () => {
+    for (const result of singles) {
+      for (const flags of [{ thresholds: true }, { target: true }, {}]) {
+        expect(autoVis({ ...NO, result, ...flags })).toEqual({ vis: 'stat', rule: 7 });
+        expect(autoVis({ ...NO, result, ...flags, available: SHIPPED_VIS })).toEqual({
+          vis: 'stat',
+          rule: 7,
+        });
+      }
+    }
+  });
+
+  it('a board auto panel stored before the gauge version stays a stat (the default set)', () => {
+    expect(SHIPPED_VIS.has('bullet' as never)).toBe(false);
+    expect(autoVis({ ...NO, result: vector, thresholds: true, target: true })).toEqual({
+      vis: 'stat',
+      rule: 7,
+    });
+  });
+
+  it('gauge is never automatic, and a range result is never a bullet', () => {
+    const all = new Set<AutoKind>([...withBullet, 'gauge' as AutoKind]);
+    const r = fromRange(range(one([0, 5000, 10000], [1, 2, 3])));
+    expect(autoVis({ ...NO, result: r, available: all, thresholds: true })).toEqual({
+      vis: 'line',
+      rule: 14,
+    });
+    expect(autoVis({ ...NO, result: single, available: all, target: true }).vis).toBe('bullet');
   });
 });

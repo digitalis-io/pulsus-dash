@@ -118,8 +118,8 @@ describe('unit:board-options', () => {
     // Every kind's keys are in OPTION_ORDER order.
     for (const [kind, keys] of Object.entries(OPTION_KEYS))
       expect(keys, kind).toEqual(OPTION_ORDER.filter((k) => keys.includes(k)));
-    // The bar gauge draws from #415 and the pie from #175: no kind is pending.
-    expect([...PENDING_KINDS].sort()).toEqual([] satisfies PanelVisKind[]);
+    // The gauge and the bullet are stored from the gauge version (#430) and drawn by #431.
+    expect([...PENDING_KINDS].sort()).toEqual(['bullet', 'gauge'] satisfies PanelVisKind[]);
   });
 });
 
@@ -154,6 +154,9 @@ describe('unit:board-options (values)', () => {
     'draw-dash-without-style',
     // A connect span needs connect (board spec v23, #407).
     'interp-connect-without-mode',
+    // A target outside [min, max] (the gauge version, #430).
+    'gauge-target-outside',
+    'gauge-target-below-min',
   ]);
 
   it('optionValueValid is false exactly where the validator reports a value', () => {

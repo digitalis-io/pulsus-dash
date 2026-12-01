@@ -1,0 +1,155 @@
+{
+  "title": "Gauges",
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "Disk used",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "disk_used_percent"
+      },
+      "vis": {
+        "kind": "gauge",
+        "thresholds": {
+          "direction": "above",
+          "steps": [
+            {
+              "value": 80,
+              "state": "watch",
+              "label": ""
+            },
+            {
+              "value": 90,
+              "state": "failing",
+              "label": "Disk full"
+            }
+          ]
+        },
+        "unit": {
+          "id": "percent"
+        },
+        "options": {
+          "reducer": "mean",
+          "baselineOffset": "1d",
+          "sort": "valueAsc",
+          "min": 0,
+          "max": 100,
+          "layout": "grid",
+          "queryType": "range",
+          "bands": false
+        }
+      }
+    },
+    {
+      "id": "p-2",
+      "title": "Throughput",
+      "grid": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "sum(rate(requests_total[5m]))"
+      },
+      "vis": {
+        "kind": "bullet",
+        "thresholds": {
+          "direction": "below",
+          "steps": [
+            {
+              "value": 75,
+              "state": "watch",
+              "label": ""
+            }
+          ]
+        },
+        "options": {
+          "reducer": "last",
+          "baselineOffset": "7d",
+          "sort": "label",
+          "orientation": "vertical",
+          "min": 0,
+          "max": 200,
+          "layout": "single",
+          "queryType": "instant",
+          "target": 150
+        }
+      }
+    },
+    {
+      "id": "p-3",
+      "title": "Error budget",
+      "grid": {
+        "x": 0,
+        "y": 8,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "error_budget_remaining"
+      },
+      "vis": {
+        "kind": "bullet",
+        "options": {
+          "target": -2.5
+        }
+      }
+    },
+    {
+      "id": "p-4",
+      "title": "Latency",
+      "grid": {
+        "x": 6,
+        "y": 8,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "histogram_quantile(0.99, rate(latency_bucket[5m]))"
+      },
+      "vis": {
+        "kind": "auto",
+        "options": {
+          "reducer": "max",
+          "target": 0.25
+        }
+      }
+    }
+  ],
+  "sections": [
+    {
+      "id": "s-1",
+      "title": "More",
+      "collapsed": false,
+      "panels": [
+        {
+          "id": "p-5",
+          "title": "Memory",
+          "grid": {
+            "x": 0,
+            "y": 0,
+            "w": 6,
+            "h": 8
+          },
+          "query": {
+            "lang": "promql",
+            "text": "mem_used_percent"
+          },
+          "vis": {
+            "kind": "gauge"
+          }
+        }
+      ]
+    }
+  ]
+}

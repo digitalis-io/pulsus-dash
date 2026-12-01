@@ -1119,7 +1119,9 @@ const (
 	VisKindBargauge      VisKind = "bargauge"
 	VisKindBars          VisKind = "bars"
 	VisKindBoardList     VisKind = "boardList"
+	VisKindBullet        VisKind = "bullet"
 	VisKindClock         VisKind = "clock"
+	VisKindGauge         VisKind = "gauge"
 	VisKindGeomap        VisKind = "geomap"
 	VisKindHeatmap       VisKind = "heatmap"
 	VisKindHistogram     VisKind = "histogram"
@@ -1145,7 +1147,11 @@ func (e VisKind) Valid() bool {
 		return true
 	case VisKindBoardList:
 		return true
+	case VisKindBullet:
+		return true
 	case VisKindClock:
+		return true
+	case VisKindGauge:
 		return true
 	case VisKindGeomap:
 		return true
@@ -2906,6 +2912,7 @@ type VisKind string
 
 // VisOptions defines model for VisOptions.
 type VisOptions struct {
+	Bands             *bool                        `json:"bands,omitempty"`
 	BarAlignment      *VisOptionsBarAlignment      `json:"barAlignment,omitempty"`
 	BarWidth          *float32                     `json:"barWidth,omitempty"`
 	BaselineOffset    *VisOptionsBaselineOffset    `json:"baselineOffset,omitempty"`
@@ -2975,6 +2982,7 @@ type VisOptions struct {
 	StackGroup        *string                      `json:"stackGroup,omitempty"`
 	Symbol            *VisOptionsSymbol            `json:"symbol,omitempty"`
 	Tag               *AnnotationTag               `json:"tag,omitempty"`
+	Target            *float64                     `json:"target,omitempty"`
 	TextMode          *VisOptionsTextMode          `json:"textMode,omitempty"`
 	Track             *bool                        `json:"track,omitempty"`
 	Transform         *VisOptionsTransform         `json:"transform,omitempty"`

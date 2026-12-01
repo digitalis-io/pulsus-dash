@@ -5,7 +5,8 @@
  * a Logs panel's minimap and prettify by v16, the log-view version, #370; its dedupe by v17, the
  * log-dedupe version, #372; the state timeline's keys by v18, #170, T21 §5; the table version's keys by v19, #414; a line's fill and stacking by v20, #405,
  * T27 §6; the histogram's keys by v21, #208, T21 §5; a line's draw style by v22, #406, T27 §6;
- * a line's interpolation and missing data by v23, #407, T27 §6): the
+ * a line's interpolation and missing data by v23, #407, T27 §6; the gauge and bullet keys by v26,
+ * the gauge version, #430): the
  * keys each kind allows, their types, members and values, the kinds not drawn yet, a kind change
  * (valid values only, #173 Part 3a), and the bar chart's defaults. The Go tables
  * (`server/internal/spec/shape.go`, `validate.go`) are the same; both
@@ -16,7 +17,7 @@ import type { Reducer } from '../data/frames';
 import type { GeomapOptions } from '../vis/geo/frame';
 import type { LocationOption } from '../vis/geo/locate';
 // A cycle with `spec.ts`, safe: neither module reads the other's bindings while it loads.
-import { optionValueValid } from './spec';
+import { optionValueValid, validTarget } from './spec';
 import { keepAxes } from './axes';
 
 /** The axes a kind keeps (board spec v24, `boards/axes.ts`). */
@@ -105,6 +106,9 @@ export const OPTION_ORDER: readonly OptionKey[] = Object.freeze([
   'nulls',
   'connectBelowMs',
   'gapAboveMs',
+  // The gauge version (#430, T22 §4.8.2).
+  'target',
+  'bands',
 ] as const);
 
 /** The JSON type of each key (the shape pass). */
@@ -188,6 +192,8 @@ export const OPTION_TYPES: Readonly<
   nulls: 'string',
   connectBelowMs: 'number',
   gapAboveMs: 'number',
+  target: 'number',
+  bands: 'bool',
 });
 
 /**
@@ -265,7 +271,7 @@ export const OPTION_KIND_TYPES = Object.freeze({
 
 /** The keys each kind allows, in `OPTION_ORDER`; any other key is `board.json.unknownKey`. */
 export const OPTION_KEYS: Readonly<Record<PanelVisKind, readonly OptionKey[]>> = Object.freeze({
-  auto: ['reducer', 'parts'],
+  auto: ['reducer', 'parts', 'target'],
   line: [
     'fillOpacity',
     'gradientMode',
@@ -343,6 +349,19 @@ export const OPTION_KEYS: Readonly<Record<PanelVisKind, readonly OptionKey[]>> =
   ],
   bargauge: ['reducer', 'categoryBy', 'sort', 'orientation', 'min', 'max', 'mode', 'track'],
   histogram: ['groupBy', 'binMode', 'binCount', 'binWidth', 'scale', 'groupMode', 'cumulative'],
+  // The gauge version (#430, T22 §4.8.2).
+  gauge: ['reducer', 'baselineOffset', 'sort', 'min', 'max', 'layout', 'queryType', 'bands'],
+  bullet: [
+    'reducer',
+    'baselineOffset',
+    'sort',
+    'orientation',
+    'min',
+    'max',
+    'layout',
+    'queryType',
+    'target',
+  ],
 });
 
 /**
@@ -474,9 +493,10 @@ export const BOARD_LIMIT = Object.freeze({ min: 1, max: 50 } as const);
 /**
  * The kinds a stored spec may name that this version does not draw yet: such a panel sends no
  * query and shows `panel.kindUnavailable`. The bar chart left it in #173 Part 3b, the pie in I3 (#175),
- * the geomap in #234 Part 3; the bar gauge (stored from the table version, #414) leaves in #415.
+ * the geomap in #234 Part 3, the bar gauge in #415; the gauge and the bullet (stored from the gauge
+ * version, #430) leave in #431.
  */
-export const PENDING_KINDS: ReadonlySet<PanelVisKind> = new Set<PanelVisKind>([]);
+export const PENDING_KINDS: ReadonlySet<PanelVisKind> = new Set<PanelVisKind>(['gauge', 'bullet']);
 
 export interface BarchartOptions {
   readonly reducer: Reducer;
@@ -501,6 +521,31 @@ export interface StatOptions {
   readonly textMode: 'auto' | 'value' | 'valueAndName' | 'name';
   readonly graphMode: 'sparkline' | 'none';
   readonly queryType: 'range' | 'instant';
+}
+
+/** A gauge's options (T22 §4.8.2) with their defaults (`gaugeOptions`). */
+export interface GaugeOptions {
+  readonly reducer: Reducer;
+  readonly baselineOffset: NonNullable<VisOptions['baselineOffset']> | null;
+  readonly sort: Sort;
+  readonly min: number | undefined;
+  readonly max: number | undefined;
+  readonly layout: 'single' | 'grid';
+  readonly queryType: 'range' | 'instant';
+  readonly bands: boolean;
+}
+
+/** A bullet's options (T22 §4.8.2) with their defaults (`bulletOptions`). */
+export interface BulletOptions {
+  readonly reducer: Reducer;
+  readonly baselineOffset: NonNullable<VisOptions['baselineOffset']> | null;
+  readonly sort: Sort;
+  readonly orientation: 'horizontal' | 'vertical';
+  readonly min: number | undefined;
+  readonly max: number | undefined;
+  readonly layout: 'single' | 'grid';
+  readonly queryType: 'range' | 'instant';
+  readonly target: number | null;
 }
 
 /** A bar gauge's options (T22 §4.7.8) with their defaults (`bargaugeOptions`). */
@@ -577,6 +622,11 @@ export function keepOptions(kind: PanelVisKind, o: VisOptions | undefined): VisO
   );
   const { min, max } = kept as VisOptions;
   if (min !== undefined && max !== undefined && min >= max) delete kept['max'];
+  // A target outside the kept [min, max] (the gauge version, #430).
+  const target = (kept as VisOptions).target;
+  if (target !== undefined && !validTarget(target, min, kept['max'] as number | undefined)) {
+    delete kept['target'];
+  }
   if (kept['textMode'] === 'value' && kept['layout'] === 'grid') delete kept['textMode'];
   // A gradient without its fill opacity is invalid (board spec v20), and a dash without the
   // dash line style (v22).
@@ -674,6 +724,41 @@ export function bargaugeOptions(o: VisOptions | undefined): BargaugeOptions {
     max: o?.max,
     mode: o?.mode === 'basic' || o?.mode === 'lcd' ? o.mode : 'gradient',
     track: o?.track ?? true,
+  };
+}
+
+/**
+ * A gauge's options with the T22 §4.8.2 defaults: the stat's `last`, no baseline, `valueDesc`,
+ * min and max absent (auto), `single`, a `range` query, and the band ring on.
+ */
+export function gaugeOptions(o: VisOptions | undefined): GaugeOptions {
+  return {
+    reducer: o?.reducer ?? 'last',
+    baselineOffset: o?.baselineOffset ?? null,
+    sort: isChartSort(o?.sort) ? o.sort : 'valueDesc',
+    min: o?.min,
+    max: o?.max,
+    layout: o?.layout ?? 'single',
+    queryType: o?.queryType ?? 'range',
+    bands: o?.bands ?? true,
+  };
+}
+
+/**
+ * A bullet's options with the T22 §4.8.2 defaults: the stat's `last`, no baseline, `valueDesc`,
+ * `horizontal`, min and max absent (auto), `single`, a `range` query and no target.
+ */
+export function bulletOptions(o: VisOptions | undefined): BulletOptions {
+  return {
+    reducer: o?.reducer ?? 'last',
+    baselineOffset: o?.baselineOffset ?? null,
+    sort: isChartSort(o?.sort) ? o.sort : 'valueDesc',
+    orientation: o?.orientation === 'vertical' ? 'vertical' : 'horizontal',
+    min: o?.min,
+    max: o?.max,
+    layout: o?.layout ?? 'single',
+    queryType: o?.queryType ?? 'range',
+    target: o?.target ?? null,
   };
 }
 

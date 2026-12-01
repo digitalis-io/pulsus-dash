@@ -58,13 +58,14 @@ export interface StatPlan {
   readonly baseline: Completeness | null;
 }
 
-interface Tiles {
+/** The tiles with the T22-003 merge counts (`tilesOf`; the gauge and bullet plans read them). */
+export interface Tiles {
   readonly tiles: StatTile[];
   readonly duplicates: number;
   readonly conflicts: number;
 }
 
-function tilesOf(
+export function tilesOf(
   r: ExploreResult,
   base: ExploreResult | null,
   o: {

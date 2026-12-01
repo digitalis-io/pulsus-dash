@@ -18,8 +18,8 @@ export type LogPanelPath = 'stream' | 'logs-bars' | 'logs-frame';
 
 /**
  * auto, logs → stream; bars → logs-bars; line, heatmap, stat, barchart, pie, geomap, stateTimeline,
- * table, bargauge, histogram → logs-frame (the pending kinds send nothing, plan #173 Part 1, #234
- * Part 1, #414).
+ * table, bargauge, histogram, gauge, bullet → logs-frame (the pending kinds send nothing, plan #173
+ * Part 1, #234 Part 1, #414, #430).
  */
 export function logPanelPath(kind: DataVisKind): LogPanelPath {
   switch (kind) {
@@ -38,6 +38,8 @@ export function logPanelPath(kind: DataVisKind): LogPanelPath {
     case 'table':
     case 'bargauge':
     case 'histogram':
+    case 'gauge':
+    case 'bullet':
       return 'logs-frame';
   }
 }
