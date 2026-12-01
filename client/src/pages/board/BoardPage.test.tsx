@@ -1259,10 +1259,14 @@ describe('panel editor dialog', () => {
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Save', hidden: true })).toBeInTheDocument();
     expect(t.preview()).toBeInTheDocument();
+    // The workspace's order (2026-12-01): the preview's column (language, queries), then the
+    // options' column (Title, Visualisation), with a split handle before each part.
     const fields = [
-      within(d).getByRole('textbox', { name: 'Title' }),
+      within(d).getByRole('separator', { name: 'Preview height' }),
       within(d).getByRole('button', { name: /Query language$/ }),
       within(d).getByRole('textbox', { name: 'Query' }),
+      within(d).getByRole('separator', { name: 'Column width' }),
+      within(d).getByRole('textbox', { name: 'Title' }),
       within(d).getByRole('button', { name: /Visualisation$/ }),
     ];
     for (let i = 1; i < fields.length; i++) {

@@ -37,6 +37,8 @@ export interface PromQLViewOptions {
   readonly onEscape: () => void;
   /** No edits by the user (default false); `setReadOnly` changes it. */
   readonly readOnly?: boolean;
+  /** Long lines soft-wrap (default false). */
+  readonly wrap?: boolean;
 }
 
 /** The read-only state of a view (plan #64 review r1: the board is saving or discarding). */
@@ -109,6 +111,8 @@ export interface QueryViewOptions {
   readonly onEscape: () => void;
   /** No edits by the user (default false); `setReadOnly` changes it (#64). */
   readonly readOnly?: boolean;
+  /** Long lines soft-wrap instead of scrolling sideways (the panel editor, 2026-12-01). */
+  readonly wrap?: boolean;
 }
 
 export function createQueryView(o: QueryViewOptions): EditorView {
@@ -169,6 +173,7 @@ export function createQueryView(o: QueryViewOptions): EditorView {
       }),
       g.extension,
       readOnlyCompartment.of(readOnlyExtension(o.readOnly === true)),
+      o.wrap === true ? EditorView.lineWrapping : [],
     ],
   });
   return new EditorView({ parent: o.parent, root: o.root, state, ...probedDispatch() });

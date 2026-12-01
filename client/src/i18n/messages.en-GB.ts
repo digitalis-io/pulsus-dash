@@ -369,6 +369,8 @@ export const messages = {
   'editor.remove': 'Remove panel',
   'editor.close': 'Done',
   'editor.preview': 'Preview',
+  'editor.splitPreview': 'Preview height',
+  'editor.splitColumns': 'Column width',
   'editor.lang.promql': 'PromQL',
   'editor.lang.logql': 'LogQL',
   'editor.vis.auto': 'Auto',

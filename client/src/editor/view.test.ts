@@ -168,6 +168,15 @@ describe('unit:editor-no-linter', () => {
   });
 });
 
+describe('unit:editor-wrap (2026-12-01)', () => {
+  it('soft-wraps long lines only when asked', () => {
+    const off = viewIn({ doc: 'up' });
+    expect(off.view.contentDOM.classList.contains('cm-lineWrapping')).toBe(false);
+    const on = viewIn({ doc: 'up', wrap: true });
+    expect(on.view.contentDOM.classList.contains('cm-lineWrapping')).toBe(true);
+  });
+});
+
 describe('unit:editor-styles', () => {
   it('adopts stylesheets in the shadow root and adds no <style>', () => {
     const before = document.querySelectorAll('style').length;

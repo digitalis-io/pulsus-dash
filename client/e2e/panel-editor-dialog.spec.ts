@@ -1,6 +1,7 @@
 /**
- * The panel editor dialog (#90, plan §5.2 and Appendix C): a centred, fixed-size modal window with
- * a live preview, in Chromium, Firefox and WebKit on the stub server. No fake clock: it replaces the
+ * The panel editor dialog (#90, plan §5.2 and Appendix C): a centred modal workspace with a live
+ * preview that fills the viewport less 24 px a side (16 px under 720 px wide; owner decision
+ * 2026-12-01), in Chromium, Firefox and WebKit on the stub server. No fake clock: it replaces the
  * page's User Timing methods, which the probe reads (b-1's window is relative).
  *
  * Frame timing (plan §5.2): `arm(type)` registers a one-shot capture listener for the next input
@@ -350,14 +351,15 @@ async function expectCachedPick(
 }
 
 test.describe('panel editor dialog', () => {
-  test('E1 centred, fixed size, dimmed', async ({ page }) => {
+  test('E1 centred, fills the viewport less 24 px a side, dimmed', async ({ page }) => {
     await openEditor(page);
     const { d } = editor(page);
+    // The modal's 1 px border is outside the dialog: 1440 × 900 less 2 × 24, less 2 × 1.
     const box = await d.boundingBox();
-    expect(Math.abs((box?.width ?? 0) - 798)).toBeLessThanOrEqual(0.5);
-    expect(Math.abs((box?.height ?? 0) - 718)).toBeLessThanOrEqual(0.5);
-    expect(Math.abs((box?.x ?? 0) - 321)).toBeLessThanOrEqual(1);
-    expect(Math.abs((box?.y ?? 0) - 91)).toBeLessThanOrEqual(1);
+    expect(Math.abs((box?.width ?? 0) - 1390)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs((box?.height ?? 0) - 850)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs((box?.x ?? 0) - 25)).toBeLessThanOrEqual(1);
+    expect(Math.abs((box?.y ?? 0) - 25)).toBeLessThanOrEqual(1);
     const [bg, backdrop] = await page.evaluate(() => {
       const el = document.elementFromPoint(8, 450);
       const probe = document.createElement('div');
@@ -395,8 +397,10 @@ test.describe('panel editor dialog', () => {
     await openEditor(page);
     const { d } = editor(page);
     for (const [vw, vh, w, h] of [
-      [1024, 768, 798, 718],
+      [1920, 1080, 1598, 1030],
+      [1024, 768, 974, 718],
       [800, 600, 750, 550],
+      [700, 560, 666, 526],
     ] as const) {
       await page.setViewportSize({ width: vw, height: vh });
       await expect
@@ -420,6 +424,103 @@ test.describe('panel editor dialog', () => {
       });
       expect(overflow, `${String(vw)} overflow`).toEqual([]);
     }
+  });
+
+  test('E17 a workspace: 90 % of the height, two columns, the preview at least 280 px', async ({
+    page,
+  }) => {
+    await openEditor(page);
+    const { d, pv } = editor(page);
+    const box = await d.boundingBox();
+    if (box === null) throw new Error('no box');
+    expect(box.height).toBeGreaterThanOrEqual(0.9 * 900);
+    // Wide: the preview's column on the left, the options on the right, side by side.
+    const left = await d.locator('[data-editor-queries]').boundingBox();
+    const right = await d.locator('[data-editor-options]').boundingBox();
+    if (left === null || right === null) throw new Error('no columns');
+    expect(right.x).toBeGreaterThan(left.x + left.width);
+    expect(left.width / (left.width + right.width)).toBeGreaterThan(0.55);
+    const pvBox = await pv.boundingBox();
+    expect(pvBox?.height ?? 0).toBeGreaterThanOrEqual(280);
+    // Every section's header shows: the options' last field is reachable and not cut off.
+    const vis = d.getByRole('button', { name: /Visualisation$/ });
+    await vis.scrollIntoViewIfNeeded();
+    const vb = await vis.boundingBox();
+    expect((vb?.y ?? 0) + (vb?.height ?? 0)).toBeLessThanOrEqual(right.y + right.height + 0.5);
+  });
+
+  test('E18 the preview split drags and holds for the session', async ({ page }) => {
+    await openEditor(page);
+    const { d, pv } = editor(page);
+    const before = (await pv.boundingBox())?.height ?? 0;
+    const sep = d.getByRole('separator', { name: 'Preview height' });
+    const sb = await sep.boundingBox();
+    if (sb === null) throw new Error('no separator');
+    await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2 + 120, { steps: 6 });
+    await page.mouse.up();
+    await expect
+      .poll(async () => (await pv.boundingBox())?.height ?? 0)
+      .toBeGreaterThan(before + 80);
+    const dragged = (await pv.boundingBox())?.height ?? 0;
+    // The keys step it (2 %), and the column split too.
+    await sep.focus();
+    await page.keyboard.press('ArrowUp');
+    await expect.poll(async () => (await pv.boundingBox())?.height ?? 0).toBeLessThan(dragged);
+    const kept = (await pv.boundingBox())?.height ?? 0;
+    const col = d.getByRole('separator', { name: 'Column width' });
+    const w0 = (await d.locator('[data-editor-options]').boundingBox())?.width ?? 0;
+    await col.focus();
+    await page.keyboard.press('Shift+ArrowRight');
+    await expect
+      .poll(async () => (await d.locator('[data-editor-options]').boundingBox())?.width ?? 0)
+      .toBeLessThan(w0 - 50);
+    // Closed and opened again: the same split.
+    await d.getByRole('button', { name: 'Done' }).click();
+    await expect(d).toBeHidden();
+    await reopen(page);
+    await expect
+      .poll(async () => Math.round((await pv.boundingBox())?.height ?? 0))
+      .toBe(Math.round(kept));
+  });
+
+  test('E19 the query editor grows to 6 lines and wraps', async ({ page }) => {
+    await openEditor(page);
+    const { d } = editor(page);
+    const host = d.locator('[data-editor-host]').first();
+    const lines = async (): Promise<number> =>
+      host.evaluate((h) => {
+        const lh = parseFloat(getComputedStyle(h).fontSize) * 1.2;
+        return h.getBoundingClientRect().height / lh;
+      });
+    const h0 = (await host.boundingBox())?.height ?? 0;
+    await d.getByRole('textbox', { name: 'Query' }).click();
+    await page.keyboard.press('ControlOrMeta+A');
+    const long = 'sum by (instance, job, mode) (rate(node_cpu_seconds_total{mode!="idle"}[5m]))';
+    for (let i = 0; i < 6; i++) {
+      await page.keyboard.insertText(i === 0 ? `${long} + ${long}` : `\n${long}`);
+    }
+    await expect.poll(async () => (await host.boundingBox())?.height ?? 0).toBeGreaterThan(h0);
+    const s = await host.evaluate((h) => {
+      const sc = h.querySelector('div')?.shadowRoot?.querySelector('.cm-scroller');
+      const content = h.querySelector('div')?.shadowRoot?.querySelector('.cm-content');
+      return {
+        hostOverflowX: h.scrollWidth - h.clientWidth,
+        scrollerOverflowX: sc === null || sc === undefined ? -1 : sc.scrollWidth - sc.clientWidth,
+        wraps: content?.classList.contains('cm-lineWrapping') ?? false,
+        lineCount: content?.querySelectorAll('.cm-line').length ?? 0,
+        height: h.getBoundingClientRect().height,
+        contentHeight: content?.getBoundingClientRect().height ?? 0,
+      };
+    });
+    expect(s.wraps).toBe(true);
+    expect(s.lineCount).toBe(6);
+    expect(s.hostOverflowX).toBeLessThanOrEqual(0);
+    expect(s.scrollerOverflowX).toBeLessThanOrEqual(0);
+    // Six lines (the first wrapped) show whole: the editor grew to its content, under its cap.
+    expect(s.height).toBeGreaterThanOrEqual(s.contentHeight);
+    expect(await lines()).toBeGreaterThan(6);
   });
 
   test('E4 title within one frame', async ({ page }) => {

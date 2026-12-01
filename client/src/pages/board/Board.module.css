@@ -620,7 +620,13 @@
   font-size: var(--font-size-sm);
 }
 
-/* The panel editor dialog (#90): preview on top, fields below, actions at the foot. */
+/*
+ * The panel editor dialog (#90; workspace, owner decision 2026-12-01): the workspace over the
+ * actions. Narrow (under 1200 px): one scrolling column under a sticky preview, 35 % of the
+ * workspace's height. Wide: two columns, split by `--editor-main-share` (62 %): on the left the
+ * preview (`--editor-preview-share` of the column, 40 %, at least 280 px) over the queries, each
+ * pane scrolling on its own; on the right Title, Visualisation and its options.
+ */
 .editorBody {
   display: flex;
   flex: 1 1 auto;
@@ -629,34 +635,179 @@
   min-height: 0;
 }
 
-.preview {
-  flex: none;
-  height: calc(var(--size-board-panel-header) + var(--size-chart));
+.editorWorkspace {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-height: 0;
+  /* Room for the focus rings and the section shadows, inside the scroller. */
+  margin: calc(-1 * var(--space-1));
+  padding: var(--space-1);
+  overflow-x: hidden;
+  overflow-y: auto;
+  container-type: size;
+  scroll-padding-top: calc(35cqh + var(--space-4));
 }
 
-/*
- * The measured box of the preview (#90): a fill ChartFrame fills it exactly. A grid, so a message
- * centres as it does in a panel body.
- */
-.previewHost {
-  position: relative;
-  display: grid;
+.editorMain {
+  display: contents;
+}
+
+.editorPreview {
+  position: sticky;
+  top: calc(-1 * var(--space-1));
+  z-index: 1;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  height: 35cqh;
+  margin: calc(-1 * var(--space-1));
+  padding: var(--space-1);
+  background: var(--surface-1);
+}
+
+.editorPreview > .preview {
   flex: 1 1 auto;
-  min-width: 0;
+  height: auto;
   min-height: 0;
-  width: 100%;
-  height: 100%;
+}
+
+.editorQueries {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.editorLang {
+  width: min(100%, var(--size-sidebar-expanded));
 }
 
 .editorFields {
   display: grid;
-  flex: 1 1 auto;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  gap: var(--space-3) var(--space-4);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
   align-content: start;
-  min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
+}
+
+.editorSplit {
+  display: none;
+}
+
+@media (min-width: 1200px) {
+  .editorWorkspace {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns:
+      minmax(0, calc((100% - var(--size-editor-split-handle)) * var(--editor-main-share, 0.62)))
+      var(--size-editor-split-handle) minmax(0, 1fr);
+    gap: 0;
+    overflow: hidden;
+    container-type: normal;
+    scroll-padding-top: 0;
+  }
+
+  .editorMain {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    container-type: size;
+  }
+
+  .editorPreview {
+    position: static;
+    height: clamp(
+      var(--size-editor-preview-min),
+      calc(var(--editor-preview-share, 0.4) * 100cqh),
+      calc(100cqh - 2 * var(--size-editor-preview-min) / 3)
+    );
+    background: none;
+  }
+
+  .editorQueries,
+  .editorFields {
+    min-height: 0;
+    margin: calc(-1 * var(--space-1));
+    padding: var(--space-1);
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .editorQueries {
+    flex: 1 1 auto;
+  }
+
+  .editorFields {
+    padding-left: var(--space-2);
+  }
+
+  .editorSplit {
+    position: relative;
+    display: block;
+    flex: none;
+    outline: none;
+    touch-action: none;
+  }
+
+  /* The grip: a short hairline bar, the accent while hovered, dragged or focused. */
+  .editorSplit::after {
+    position: absolute;
+    inset: 50% auto auto 50%;
+    border-radius: var(--radius-xs);
+    background: var(--border-control);
+    content: '';
+    transform: translate(-50%, -50%);
+  }
+
+  .editorSplit:hover::after,
+  .editorSplit:active::after {
+    background: var(--accent);
+  }
+
+  .editorSplit:focus-visible {
+    border-radius: var(--radius-xs);
+    outline: var(--size-focus-ring) solid var(--focus);
+    outline-offset: calc(-1 * var(--size-focus-ring));
+  }
+
+  .editorSplit[aria-orientation='horizontal'] {
+    height: var(--size-editor-split-handle);
+    margin: var(--space-1) 0;
+    cursor: row-resize;
+  }
+
+  .editorSplit[aria-orientation='horizontal']::after {
+    width: var(--space-10);
+    height: calc(3 * var(--border-hairline));
+  }
+
+  .editorSplit[aria-orientation='vertical'] {
+    width: var(--size-editor-split-handle);
+    margin: 0 var(--space-1);
+    cursor: col-resize;
+  }
+
+  /* The column split: a full-height hairline, the grip's bar over it. */
+  .editorSplit[aria-orientation='vertical']::before {
+    position: absolute;
+    inset: 0 auto 0 50%;
+    width: var(--border-hairline);
+    background: var(--hairline);
+    content: '';
+  }
+
+  .editorSplit[aria-orientation='vertical']::after {
+    width: calc(3 * var(--border-hairline));
+    height: var(--space-10);
+  }
+}
+
+@media (forced-colors: active) {
+  .editorSplit::after {
+    background: CanvasText;
+  }
 }
 
 .editorWide {
@@ -711,21 +862,34 @@
   font-size: var(--font-size-xs);
 }
 
-/* 5 lines tall at least; the editor scrolls past 8 lines (its theme's own cap is 12). */
+/*
+ * The query editor (owner decision 2026-12-01): 3 lines tall at least, it grows with its text up
+ * to 40 % of the left column (of the workspace when narrow), then scrolls; long lines wrap. Its
+ * foot drags to resize it: once dragged, its own height holds and the cap no longer applies.
+ */
 .queryEditor {
-  min-height: calc(var(--font-size-md) * var(--line-height-normal) * 5 + 2 * var(--space-2));
+  --query-editor-max-height: none;
+
+  display: grid;
+  min-height: calc(var(--font-size-md) * var(--line-height-normal) * 3 + 2 * var(--space-2));
+  max-height: max(
+    calc(var(--font-size-md) * var(--line-height-normal) * 3 + 2 * var(--space-2)),
+    40cqh
+  );
+  overflow: hidden auto;
   border: var(--border-hairline) solid var(--hairline);
   border-radius: var(--radius);
   background: var(--surface-2);
+  resize: vertical;
+}
+
+.queryEditor[style*='height'] {
+  max-height: none;
 }
 
 .queryEditor:focus-within {
   outline: var(--size-focus-ring) solid var(--focus);
   outline-offset: var(--size-focus-offset);
-}
-
-.queryEditor :global(.cm-editor) {
-  max-height: calc(var(--font-size-md) * var(--line-height-normal) * 8 + 2 * var(--space-2));
 }
 
 .queryLoading {
