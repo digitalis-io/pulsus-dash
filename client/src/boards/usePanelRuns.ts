@@ -21,7 +21,7 @@ import {
   type RefRun,
   type RunTexts,
 } from './panelQueries';
-import { rankToSend, type RankEntry, type RankStat } from './rank';
+import { rankFinite, rankToSend, type RankEntry, type RankStat } from './rank';
 import { usePanelRun, type PanelRun, type PanelRunInput } from './usePanelRun';
 
 export interface PanelRunsInput extends Omit<PanelRunInput, 'text' | 'active'> {
@@ -57,22 +57,28 @@ function slotPanel(panel: DataPanelSpec, r: RefRun | undefined, multi: boolean):
  * What each ref's range run sends (#543, §4.2): an expression none, and a data ref an expression
  * names in the text it runs (its run text, else its saved text) none either (it runs per step, as
  * its expansion does), with that expression's ref; every other ref `rankToSend` of the panel's
- * kind, its `rankBy` and its run text.
+ * kind, its `rankBy` and its run text, on finite samples when `rankFinite` (#549).
  */
 function refRanks(
   panel: DataPanelSpec,
   refs: readonly RefRun[],
   texts: RunTexts,
-): readonly { readonly rank: RankStat | null; readonly usedBy: QueryRef | null }[] {
+): readonly {
+  readonly rank: RankStat | null;
+  readonly finite: boolean;
+  readonly usedBy: QueryRef | null;
+}[] {
   const saved = panelQueries(panel);
   const users = saved.filter((q) => q.lang === 'expression');
   return refs.map((r) => {
     const q = saved.find((x) => x.ref === r.ref);
-    if (q === undefined || q.lang === 'expression') return { rank: null, usedBy: null };
-    const own = rankToSend(panel.vis.kind, q.rankBy, r.text);
+    if (q === undefined || q.lang === 'expression')
+      return { rank: null, finite: false, usedBy: null };
+    const own = rankToSend(panel.vis.kind, q.rankBy, r.text, panel.vis.options);
     const user = users.find((e) => referencedRefs(texts[e.ref] ?? e.text).includes(r.ref));
-    if (user === undefined) return { rank: own, usedBy: null };
-    return { rank: null, usedBy: own === null ? null : user.ref };
+    const finite = own !== null && rankFinite(panel.vis.kind, q.rankBy);
+    if (user === undefined) return { rank: own, finite, usedBy: null };
+    return { rank: null, finite: false, usedBy: own === null ? null : user.ref };
   });
 }
 
@@ -120,6 +126,7 @@ export function usePanelRuns(a: PanelRunsInput): PanelRuns {
     panel: p,
     text: r?.text ?? '',
     rank: ranks[i]?.rank ?? null,
+    rankFinite: ranks[i]?.finite ?? false,
     // Slot 0 always runs (a one-query panel); B–D only for a ref that can run.
     active:
       i === 0 ? r?.refused === null || r === undefined : r !== undefined && r.refused === null,

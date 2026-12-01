@@ -373,6 +373,13 @@ board-legend-table-min = 240
 # The fixed-size editing window (kit ModalDialog size "editor", #90).
 dialog-editor-width = 800
 dialog-editor-height = 720
+# The panel editor's workspace (owner decision 2026-12-01): the window's widest, its margin to the
+# viewport (16 px under 720 px wide), the preview's least height and the split handles' hit size.
+dialog-workspace-width = 1600
+dialog-workspace-inset = 24
+dialog-workspace-inset-sm = 16
+editor-preview-min = 280
+editor-split-handle = 8
 # The log stream (#66 Part B): a row (one line without wrap), a sentinel row and the level bar;
 # the level tag, 4 px inside a 24 px row (#282 Part 2a).
 log-row = 24

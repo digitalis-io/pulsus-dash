@@ -41,8 +41,10 @@ export const promqlTheme = EditorView.theme({
   '.cm-scroller': {
     fontFamily: 'var(--font-mono)',
     lineHeight: 'var(--line-height-normal)',
-    // Twelve lines, then it scrolls (T09-004).
-    maxHeight: 'calc(var(--font-size-md) * var(--line-height-normal) * 12 + 2 * var(--space-2))',
+    // Twelve lines, then it scrolls (T09-004); a host may set `--query-editor-max-height` (custom
+    // properties inherit into the shadow root): the panel editor's host scrolls itself (`none`).
+    maxHeight:
+      'var(--query-editor-max-height, calc(var(--font-size-md) * var(--line-height-normal) * 12 + 2 * var(--space-2)))',
     overflow: 'auto',
   },
   '.cm-content': { padding: 'var(--space-2) 0', caretColor: 'var(--text)' },

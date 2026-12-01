@@ -8,6 +8,7 @@ import { seriesColourIndex } from '../engine/canvas2d/palette';
 import type { ExploreResult } from '../vis/autovis';
 import { seriesDisplayName } from '../vis/legendFormat';
 import { SCALAR_KEY, scalarSeries } from '../vis/framePlan';
+import { compensatedMean } from '../vis/mean';
 
 export interface SeriesRow {
   readonly key: string;
@@ -56,16 +57,14 @@ export function seriesRows(r: ExploreResult, format: string | null = null): Seri
       return r.series.map((s) => {
         let last: number | null = null;
         let max: number | null = null;
-        let sum = 0;
-        let n = 0;
         for (const v of s.values) {
           if (Number.isNaN(v)) continue;
           last = v;
           if (max === null || v > max) max = v;
-          sum += v;
-          n += 1;
         }
-        const mean = n === 0 || Number.isNaN(sum / n) ? null : sum / n;
+        // Compensated, as the server's and the reducers' mean (#549); NaN skipped, ±Inf counted.
+        const m = compensatedMean(s.values, false);
+        const mean = Number.isNaN(m) ? null : m;
         return {
           key: s.key,
           name: seriesDisplayName(s, format),

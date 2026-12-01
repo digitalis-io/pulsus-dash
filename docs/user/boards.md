@@ -275,9 +275,16 @@ Choose how to rank in the panel editor, under the query: **Rank series by**
 | Last value | its latest value |
 | Per step (raw PromQL) | nothing: the query runs exactly as written, a new top k at every step |
 
-It applies to line, bar, heatmap, state timeline and Auto panels. Stats, tables, gauges, bar
-charts, pies and histograms always run the query as written. The query you wrote is saved
+It applies to line, bar, heatmap, state timeline and Auto panels. The query you wrote is saved
 unchanged; the choice is saved with the panel (Mean is the default and is not stored).
+
+Panels that show one value per series (bar charts, pies, bullets, gauges, bar gauges, and stats
+and tables over a time range) rank by the value they show: their **Reducer**. Last ranks by the
+last value, Mean by the mean over the range and Max by the highest value; any other reducer ranks
+by the last value. So a bar chart of `topk(10, …)` shows exactly ten bars, and the header says
+**Top 10 by last value**. A `rankBy` saved in the board's JSON (including `step`, per step) still
+wins. Stats, tables, gauges and bullets set to **Instant** query and histograms always run the
+query as written.
 
 The top-k may sit under `sort(…)`, `sort_desc(…)`, a minus sign or arithmetic with a number (for
 example `100 - topk(5, …)` or `topk(5, …) / 1e3`). When Dash cannot rank, the query runs per step
@@ -973,12 +980,25 @@ refused and announced ("… blocked at column …"), and the panel stays where i
 
 ### The panel editor
 
-**Edit panel** in a panel's menu, or **Add panel**, opens the **Edit panel** window: a centred
-window of fixed size (800 × 720 px, smaller on a smaller screen) over the dimmed board. It cannot
-be moved or resized, and Tab stays inside it while it is open.
+**Edit panel** in a panel's menu, or **Add panel**, opens the **Edit panel** window over the
+dimmed board. It fills the screen less a 24 px margin (16 px on a small screen), up to 1600 px
+wide. It cannot be moved or resized, and Tab stays inside it while it is open.
 
-At the top, a live **Preview** draws the panel as the board will: the same chart, from the same
-query and the current time range. Under it are the fields:
+A live **Preview** draws the panel as the board will: the same chart, from the same query and the
+current time range. On a screen at least 1200 px wide the window has two columns:
+
+- **Left:** the preview over **Query language** and the queries. Drag the bar under the preview,
+  or focus it and press the arrow keys, to make the preview taller or shorter.
+- **Right:** **Title**, **Visualisation** and its options. Drag the line between the columns, or
+  focus it and press the arrow keys, to widen one column.
+
+The queries and the options scroll on their own, and the window keeps your splits until you close
+the browser tab. On a narrower screen everything is one column that scrolls under the preview.
+
+Each query editor starts 3 lines tall and grows as you type, up to about 40 % of the column, and
+then scrolls. Long lines wrap. Drag the editor's bottom-right corner to make it taller.
+
+The fields:
 
 | Field | Values |
 |---|---|
@@ -1102,7 +1122,7 @@ support multiple queries yet".
 ### Editing a text panel
 
 **Edit panel** on a Text panel, or adding one, opens the **Edit text panel** window: the same
-fixed-size window as the panel editor. It has:
+size as the panel editor. It has:
 
 | Field | What it does |
 |---|---|

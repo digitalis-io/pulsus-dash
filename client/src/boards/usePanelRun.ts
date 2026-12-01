@@ -53,7 +53,7 @@ import type { RunAt } from '../vis/useComparisonLayers';
 import { variableBlock } from './variableBlock';
 import { panelVars } from './variableRefs';
 import { primaryQuery, type QueryRef } from './panelQueries';
-import { rankToSend, type RankStat } from './rank';
+import { rankFinite, rankKey, rankToSend, type RankStat } from './rank';
 
 export interface PanelRunInput {
   readonly tenant: string;
@@ -86,6 +86,8 @@ export interface PanelRunInput {
    * its query's `rankBy` and the text.
    */
   readonly rank?: RankStat | null;
+  /** With `rank` (#549): it ranks on finite samples only; absent: `rankFinite` of the kind. */
+  readonly rankFinite?: boolean;
   /**
    * The panel's time (`usePanelTime`: the board's, held across a tick while its request is in
    * flight); absent: the board's time.
@@ -243,7 +245,10 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       ? null
       : a.rank !== undefined
         ? a.rank
-        : rankToSend(panel.vis.kind, rankBy, text);
+        : rankToSend(panel.vis.kind, rankBy, text, panel.vis.options);
+  const finite =
+    topk !== null &&
+    (a.rank !== undefined ? (a.rankFinite ?? false) : rankFinite(panel.vis.kind, rankBy));
   const sentPairs = useMemo(() => panelVars(text, vars), [text, vars]);
   const varsJson = useMemo(() => JSON.stringify(sentPairs), [sentPairs]);
   // The bar chart's baseline run (plan #173 Part 3b §4.2), and a stat's (T22-012, #174): its
@@ -263,14 +268,14 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
             tenant,
             panel.id,
             { text, vars: varsJson },
-            topk,
+            rankKey(topk, finite),
             kind,
             stepMs,
             { fromMs, toMs },
             baselineMs,
           )
         : null,
-    [kind, stepMs, tenant, panel.id, text, varsJson, topk, fromMs, toMs, baselineMs],
+    [kind, stepMs, tenant, panel.id, text, varsJson, topk, finite, fromMs, toMs, baselineMs],
   );
   const key = useMemo(
     () => runKey ?? panelIdleKey(tenant, panel.id, text),
@@ -394,7 +399,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
               rate: true,
               // The step chosen above (two points per CSS px), not the server's from the width.
               stepMs,
-              ...(topk === null ? {} : { rank: topk }),
+              ...(topk === null ? {} : { rank: topk, rankFinite: finite }),
             };
             const r = await share.run(
               JSON.stringify(['range', tenant, scope, refreshEpoch, req]),
@@ -509,7 +514,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
             vars: Object.fromEntries(sentPairs),
             rate: true,
             stepMs: stepMs ?? 0,
-            ...(topk === null ? {} : { rank: topk }),
+            ...(topk === null ? {} : { rank: topk, rankFinite: finite }),
             priority,
           },
           sig,
@@ -518,7 +523,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       const result = fromRange(r);
       return result.kind === 'series' ? result.series : [];
     },
-    [stepMs, sentPairs, store, api, tenant, text, widthPx, topk],
+    [stepMs, sentPairs, store, api, tenant, text, widthPx, topk, finite],
   );
   const runAt: RunAt | undefined =
     kind !== 'range' || stepMs === null || runKey === null ? undefined : runShifted;

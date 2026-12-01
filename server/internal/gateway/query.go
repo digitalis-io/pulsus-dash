@@ -84,6 +84,9 @@ type rangeRequest struct {
 	Filters []labelfilter.Filter `json:"filters"`
 	// Rank is a stable top-k's statistic (#543, T07-032); absent = per step.
 	Rank *string `json:"rank"`
+	// RankFinite ranks on finite samples only (#549): a reducing panel's reducer skips NaN and ±Inf.
+	// Without rank it changes nothing.
+	RankFinite *bool `json:"rank_finite"`
 }
 
 type instantRequest struct {
@@ -277,7 +280,9 @@ func (q *dataRoutes) serveRange(w http.ResponseWriter, r *http.Request) {
 	if ranked := pr.planned.Rank; ranked != nil {
 		// Stable top-k (§4.1, T07-032): all of X is read, the set kept, then streamed. One
 		// timeout_ms bounds the read and any fallback.
-		out, tooMany, n, err := promplan.SelectRanked(rs, *ranked)
+		sel := *ranked
+		sel.Finite = req.RankFinite != nil && *req.RankFinite
+		out, tooMany, n, err := promplan.SelectRanked(rs, sel)
 		switch {
 		case err != nil:
 			q.failPlanned(w, r, err, pr.planned)

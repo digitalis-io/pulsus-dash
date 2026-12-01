@@ -298,6 +298,11 @@ pub mod size {
     pub const CRUMB_MAX: f32 = 160.0;
     pub const DIALOG_EDITOR_HEIGHT: f32 = 720.0;
     pub const DIALOG_EDITOR_WIDTH: f32 = 800.0;
+    pub const DIALOG_WORKSPACE_INSET: f32 = 24.0;
+    pub const DIALOG_WORKSPACE_INSET_SM: f32 = 16.0;
+    pub const DIALOG_WORKSPACE_WIDTH: f32 = 1600.0;
+    pub const EDITOR_PREVIEW_MIN: f32 = 280.0;
+    pub const EDITOR_SPLIT_HANDLE: f32 = 8.0;
     pub const FOCUS_OFFSET: f32 = 1.0;
     pub const FOCUS_RING: f32 = 3.0;
     pub const HEADER: f32 = 56.0;

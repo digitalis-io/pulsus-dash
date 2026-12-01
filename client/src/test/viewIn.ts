@@ -19,6 +19,7 @@ export interface ViewInOptions {
   readonly onChange?: (text: string) => void;
   readonly onRun?: () => void;
   readonly onEscape?: () => void;
+  readonly wrap?: boolean;
 }
 
 export interface ViewIn {
@@ -45,6 +46,7 @@ export function viewIn(o: ViewInOptions): ViewIn {
     onChange: o.onChange ?? vi.fn(),
     onRun: o.onRun ?? vi.fn(),
     onEscape: o.onEscape ?? vi.fn(),
+    ...(o.wrap === undefined ? {} : { wrap: o.wrap }),
   });
   view.dispatch({ selection: { anchor: o.caret ?? o.doc.length } });
   const v = { view, host, root };

@@ -75,7 +75,7 @@ export function WidgetEditor({
       title={t(def.editTitle)}
       icon="pencil"
       isOpen
-      size="editor"
+      size="workspace"
       origin={() => panelCard(document, panel.id)}
       onOpenChange={(open) => {
         if (!open) onClose();

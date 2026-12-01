@@ -536,6 +536,14 @@ every label but the `without` labels and `__name__`), at most k series per group
 | `p95` | as `quantile_over_time(0.95)`, NaN skipped (a selection, not a sort) |
 | `last` | the last value, NaN skipped |
 
+**Finite samples** (#549). `rank_finite: true` beside `rank` ranks on finite samples only, as a
+reducing panel's reducer reads them: `last`, `mean` and `max` (and `p95`) skip NaN and ±Inf, so
+`last` is the last finite value and `mean` the mean of the finite values; a series with no finite
+sample ranks as NaN. Board bar charts, pies, bullets, gauges, bar gauges and range stats and
+tables send it when they rank by their reducer; range charts, Explore and an explicit `rankBy` do
+not. Without `rank` it has no effect. With A `[1, +Inf]` and B `[100, 100]`, `topk(1, …)` by `last`
+keeps A, and with `rank_finite` keeps B.
+
 `topk` keeps the largest and `bottomk` the smallest; a NaN statistic (a series with no value
 included) is never kept before a number, and a tie goes to the label set that sorts first. The kept
 series stream in upstream order. Then the outer operations apply, innermost first, at each present
