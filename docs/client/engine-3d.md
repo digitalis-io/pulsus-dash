@@ -126,13 +126,13 @@ The 3D view is not yet kept in the URL (#94).
   (`depth::front_order`); each series keeps its axis, and the right wall's labels follow the
   right series. The
   move takes `motion.morph-3d`, smoothstep-eased; under reduced motion it cuts. The lanes' look
-  (owner decision 2026-11-30): in the **waterfall** a click-selected front lane is `waterfall-selected` at 1.5 × the
-  line width, a comparison lane (the −1d layer of one series) the warm `waterfall-compare`, and
-  every other lane a thin line (0.6 ×) in its depth hue (see [the scene](#the-scene)) at
-  `opacity.waterfall-lane`; the
-  colours crossfade from the series colours over the morph (`Camera::waterfall`), so a front pose
-  and the morph's start are the 2D picture. In the **perspective** look the lanes keep their series
-  colours; the back lanes are thinner (0.7 to 0.6 ×) and fade by up to `opacity.depth-fade` toward
+  (owner decisions 2026-11-30 and 2026-12-01): every lane is drawn in its **series colour**, the
+  legend's and the 2D chart's (`lane_colour` in `common.wgsl` keeps the colour slot's hue; no depth
+  palette, no lift). In the **waterfall** a click-selected front lane is drawn at 1.5 × the line
+  width, a comparison lane (the −1d layer of one series, not a legend series) crossfades to the
+  warm `waterfall-compare`, and every other lane is a thin line (0.6 ×) at
+  `opacity.waterfall-lane`, so a front pose and the morph's start are the 2D picture. In the
+  **perspective** look the back lanes are thinner (0.7 to 0.6 ×) and fade by up to `opacity.depth-fade` toward
   the deepest lane (`Camera::floor`). In the waterfall each lane is also drawn over a **hidden-line fill**: the area under its line down
   to the floor in the background colour, opaque from the morph's second half and written to the
   depth (ribbon mode 3, `ribbon_fill`), so a lane in front hides the lanes behind it and the stack
@@ -171,7 +171,7 @@ box depth.
 | several series | each series on its own lane, front to back in legend order, in the oblique waterfall; the box gets deeper with the lanes (`box_depth`) |
 | one series | a ribbon with its fill, plus the comparison layers (below) |
 | area fill | a ribbon from the line down to the floor |
-| threshold lines | planes across the box at their value; threshold areas as translucent slabs |
+| threshold lines | a threshold net at each value (see [Threshold nets](#threshold-nets)); threshold areas have no 3D form: their 2D fill fades out as the look comes in |
 | time regions, ranged events | vertical slabs across the lanes |
 | events | vertical lines with their labels |
 | right axis | its series behind a one-lane gap, its labels on the right wall; with every series on the right axis, the chart's one axis on the right (2D and 3D) |
@@ -211,13 +211,36 @@ morph.
   lane's light on the dark scene and `min` toward the hue on the light one, so a lane's
   overlapping capsules and crowded lanes never add up. No post-processing blur. The host sends
   `glow: false` in the line spec under forced colours (`useGlowAllowed`): no halo.
-- **Palette**: the waterfall's back lanes shade by depth from `waterfall-near` (cyan) through
-  `waterfall-mid` (teal) to `waterfall-far` (blue) at `opacity.waterfall-lane`; the selected lane
-  is `waterfall-selected` (white; deep navy in light, where white would not read); the comparison
-  lane `waterfall-compare`. In Perspective the series colours mix toward `scene-lift` by its alpha
-  (none in light).
+- **Palette** (owner decision 2026-12-01, superseding the depth palette): the lanes keep their
+  series colours in both looks; depth changes only their alpha and glow. The comparison lane is
+  `waterfall-compare`. The `waterfall-near`/`-mid`/`-far` tokens still tint the lane baselines.
 - **Floor and labels**: a `scene-floor-plane` plane under the lanes, its depth lines and the back
   wall's value guides in `scene-grid`; the axis labels and time ticks mix toward `scene-label`.
+
+## Threshold nets
+
+Owner decision 2026-12-01 (T27 §4.3): a threshold line is drawn in 3D as a **net**, not a filled
+plane, so the lanes stay visible through it. `forms::threshold_net` builds, per threshold inside
+the plot, in its state colour (`watch`, `degraded` or `failing`):
+
+- **The outline**: the front edge at full alpha, `NET_FRONT_W` (1.25) CSS px, with a soft glow
+  (two wider rules at `NET_GLOW_ALPHA`) when the spec glows (none under forced colours); the side
+  and back edges at `NET_EDGE_ALPHA` (0.7), 1 px.
+- **The grid**: dashed rules at `NET_GRID_ALPHA` (0.22), 1 px, dash period `RULE_DASH_CSS` (6 px,
+  40 % drawn): one along time at every lane, or every k-th lane when the lanes crowd so the lines
+  stay about `NET_PITCH_PX` (28 px) apart on screen, and one across the lanes at each major time
+  tick.
+
+There is **no fill**, and the bands between thresholds (threshold areas) have no 3D slab: their 2D
+fill on the front plane is a `fade_out` quad that fades out as the look comes in. The threshold
+labels and the colour bar are unchanged; colour by thresholds on the lines is unchanged.
+
+**How it is drawn.** A net is `PlaneQuad`s with a `PlaneRule` (`Solid` or `Dashed`, a width in
+CSS px) in the planes pass: the vertex stage projects the segment's two ends and widens it on
+screen by its width plus 1 px for the anti-aliased edge (`planes.wgsl`), so a rule keeps its width
+at any depth and pose, unlit. The rules fade in with the planes over p ∈ [0.5, 1] and with the
+scene's strength (`Camera::scene`), so at a front pose and at the morph's 2D end only the 2D dashed
+threshold line shows (T27-011): the net collapses onto it.
 
 ## No default emphasis, and the hover
 
@@ -331,15 +354,22 @@ The comparison lanes are hidden at the front pose, where they would hide the ser
 ## Colour by in 3D
 
 A line's colour source ([T30](../../designs/technical/T30-colour-by.md), the client's
-[colour by](charts.md#colour-by)) has a 3D side, `colourBy.d3`. `auto` is the threshold bands when
-the panel has thresholds, else the value ramp, so a panel with thresholds shows its breaches in
-their state colours as soon as it opens in 3D. Its 2D picture keeps the series colours.
+[colour by](charts.md#colour-by)) has a 3D side, `colourBy.d3`. Owner decision 2026-12-01: `auto`
+is **Series + thresholds** (`seriesThresholds`) when the panel has a threshold step, else `series`:
+below the first threshold each line keeps its series colour, the legend's, and above a threshold it
+takes that threshold's state colour, cut exactly at the threshold value. Its 2D picture keeps the
+series colours.
 
-| Look | `value` | `thresholds` | `series` |
-|---|---|---|---|
-| waterfall | the ramp on every lane, with the look's widths and alphas; the −1d comparison lane dashed [6, 3] | the bands on every lane, the same | the look's lane colours |
-| perspective | the ramp with the look's depth fade | the bands with the depth fade | the series colours, lifted |
-| ribbons | the ramp per fragment | the bands per fragment | the series colour |
+| Look | `seriesThresholds` | `value` | `thresholds` | `series` |
+|---|---|---|---|---|
+| waterfall | the series colour in the base band, the bands above it, on every lane | the ramp on every lane, with the look's widths and alphas; the −1d comparison lane dashed [6, 3] | the bands on every lane (the base in `ok`), the same | the series colours |
+| perspective | the same, with the depth fade | the ramp with the look's depth fade | the bands with the depth fade | the series colours |
+| ribbons | per fragment | the ramp per fragment | the bands per fragment | the series colour |
+
+`seriesThresholds` is the engine's `ColourMode::SeriesBands`: the bands of `thresholds` plus the
+base band's index (`ColourMorph::base_band`, the uniform's `band_n.y`), where `source_rgb` keeps the
+series colour. Its colour bar shows the base band neutral, without a glyph, and a tooltip row in the
+base band keeps its series swatch (`colourScale.ts` `seriesBase`).
 
 **How it is drawn.** In 3D and over the morph the build puts a `ColourMorph` on the primary
 axis's Line item (`dash-scene` `colour_morph_of`). It holds both views' sources and the
@@ -356,7 +386,8 @@ shown at one end only fades with the same weight (its opacity), and equal bars s
 at both ends the item carries no `ColourMorph`, and the look's own colouring is unchanged.
 
 **The workspace's Colour control.** The workspace toolbar has a Colour control beside the Look
-toggle: Series, Value or Thresholds, with no Auto. It starts at the panel's resolved 3D source, or
+toggle: Series + thresholds (offered with a threshold step, and then the default), Series, Value or
+Thresholds, with no Auto. It starts at the panel's resolved 3D source, or
 at the panel's last choice this session. It is session view state, never saved. A choice sets the
 workspace frame's `colourBy.d3` by a new spec. That is a uniform change only: no data, no new frame
 and no instance upload (`e2e:colour-by`, the probe's `counters`). The workspace shows the 3D
@@ -366,7 +397,7 @@ source's colour bar.
 
 `/dev/gallery?set=3d` shows the 3D set: `line-multi`, `line-single` (with `&compare=ok`,
 `7d-slow-fail` or `fail` to simulate the comparison runs), `line-2000`, `line-regions`,
-`line-threshold-areas`, `line-colour-auto` (series colours in 2D, the bands in 3D), `line-ranged-events`,
+`line-threshold-areas`, `line-colour-auto` (series colours in 2D, Series + thresholds in 3D), `line-ranged-events`,
 `line-two-axes`, `axes-3l1r`, `line-labels`, `text-fallback` and a kind swap (line ↔ geomap).
 
 ## Tests
@@ -374,8 +405,10 @@ source's colour bar.
 `unit:scene-3d`, `unit:lane-labels-3d`, `unit:lane-label-orientation`, `unit:lane-names-3d`, `unit:tooltip-near-3d`, `unit:waterfall-fixed-camera`, `golden:3d-lane-labels`, `unit:oblique-pose`, `unit:floor-pose`, `unit:workspace-3d`, `unit:camera-morph-ends`, `unit:camera-morph-path`, `unit:view-controller`, `unit:instance-depth`,
 `unit:lanes-2000`, `unit:comparison-layers`, `golden:3d-forms`, `golden:3d-occlusion`,
 `e2e:morph-3d` (with `-single`, `-overlays`, `-2000`), `unit:colour-by-3d`, `golden:engine-colour-by`
-(the 3D pages `3d-colour-value-waterfall` and `3d-colour-thresholds-perspective`, each front pose
-equal to its 2D page), `e2e:colour-by` (the workspace switch) and `bench:morph-3d`
+(the 3D pages `3d-colour-value-waterfall`, `3d-colour-thresholds-perspective` and
+`3d-colour-series-thresholds-perspective`, each front pose equal to its 2D page where both views take
+the same source), `golden:series-thresholds-3d` (`series_thresholds.rs`: a base-band line in its
+series colour, a line above the threshold in the state colour, T1 and T2), `e2e:colour-by` (the workspace switch) and `bench:morph-3d`
 ([T05 §7.1](../../designs/technical/T05-testing-and-performance.md#71-gate-catalogue)).
 
 ## Designs

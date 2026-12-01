@@ -26,6 +26,8 @@ struct U {
     /// How much of the 3D scene applies: the ticks take `tint` by it (owner decision 2026-11-30).
     scene: f32,
     tint: [f32; 4],
+    /// The target's size, device px, the device pixel ratio and the rules' dash period, CSS px.
+    px: [f32; 4],
 }
 
 const INST_BYTES: u64 = std::mem::size_of::<Inst>() as u64;
@@ -155,6 +157,7 @@ impl PlanePass {
         depth: Option<&wgpu::TextureView>,
         clear_depth: bool,
         list: &DrawList,
+        size: (u32, u32),
         load: wgpu::LoadOp<wgpu::Color>,
         quads: &[PlaneQuad],
     ) {
@@ -171,17 +174,22 @@ impl PlanePass {
                         q.origin[0],
                         q.origin[1],
                         q.origin[2],
-                        // 1: a 3D face (fades in, lit); 2: an axis tick (the scene's tint).
+                        // 1: a 3D face (fades in, lit); 2: an axis tick (the scene's tint);
+                        // 3: a front shape of the 2D picture only (fades out).
                         if q.fade {
                             1.0
                         } else if q.scene {
                             2.0
+                        } else if q.fade_out {
+                            3.0
                         } else {
                             0.0
                         },
                     ],
-                    u: [q.u[0], q.u[1], q.u[2], 0.0],
-                    v: [q.v[0], q.v[1], q.v[2], 0.0],
+                    // w: the rule (< 0 a lit face, 0 a solid rule, 1 a dashed one) and its
+                    // width, CSS px.
+                    u: [q.u[0], q.u[1], q.u[2], q.rule.code().0],
+                    v: [q.v[0], q.v[1], q.v[2], q.rule.code().1],
                     colour: q.colour.to_f32(),
                 })
                 .collect();
@@ -198,6 +206,12 @@ impl PlanePass {
             lit: if depth.is_some() { 1.0 } else { 0.0 },
             scene: d.scene.strength,
             tint: d.scene.label.to_f32(),
+            px: [
+                size.0 as f32,
+                size.1 as f32,
+                list.dpr.max(1e-3),
+                crate::desc::RULE_DASH_CSS,
+            ],
         };
         ctx.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));

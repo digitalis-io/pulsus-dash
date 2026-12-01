@@ -311,6 +311,39 @@ pub struct PlaneQuad {
     /// An axis tick: it takes the scene's label colour as the scene comes in (owner decision
     /// 2026-11-30).
     pub scene: bool,
+    /// A lit face, or a rule of the threshold net (owner decision 2026-12-01): the segment
+    /// `origin`..`origin + u` drawn unlit at a width in screen px, solid or dashed (`v` unused).
+    pub rule: PlaneRule,
+    /// A front shape of the 2D picture only: alpha × (1 − the plane fade), gone in 3D (the
+    /// threshold areas, owner decision 2026-12-01).
+    pub fade_out: bool,
+}
+
+/// How a [`PlaneQuad`] is drawn (owner decision 2026-12-01).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum PlaneRule {
+    /// A face, lit by its facing (VL-023).
+    #[default]
+    Face,
+    /// A rule `width_css` px wide on screen (anti-aliased), solid.
+    Solid { width_css: f32 },
+    /// A rule `width_css` px wide on screen, dashed: [`RULE_DASH_CSS`] px periods, 40 % drawn.
+    Dashed { width_css: f32 },
+}
+
+/// The dash period of a dashed [`PlaneRule`], CSS px on screen.
+pub const RULE_DASH_CSS: f32 = 6.0;
+
+impl PlaneRule {
+    /// The shader's code (`planes.wgsl` `eu.w`, `ev.w`): (−1, 0) a face, (0, w) a solid rule,
+    /// (1, w) a dashed one.
+    pub fn code(self) -> (f32, f32) {
+        match self {
+            PlaneRule::Face => (-1.0, 0.0),
+            PlaneRule::Solid { width_css } => (0.0, width_css),
+            PlaneRule::Dashed { width_css } => (1.0, width_css),
+        }
+    }
 }
 
 /// A mark item. A Line item is much larger than the others (its encoding, depth and colour source
@@ -448,6 +481,9 @@ pub enum ColourMode {
     Ramp,
     /// The threshold bands.
     Bands,
+    /// The series colours in the base band, each band's state colour above it (owner decision
+    /// 2026-12-01).
+    SeriesBands,
 }
 
 /// Colour by in 3D and over the morph (T30-004): the 2D view's source, the 3D view's, and the
@@ -459,6 +495,9 @@ pub struct ColourMorph {
     pub d2: ColourMode,
     pub d3: ColourMode,
     pub bands: Vec<LineBand>,
+    /// The base band's index in `bands` (below every step): `SeriesBands` keeps the series colour
+    /// there.
+    pub base_band: Option<usize>,
     pub ramp: Option<RampRows>,
 }
 

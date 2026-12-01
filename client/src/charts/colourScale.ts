@@ -38,6 +38,11 @@ export interface ColourScale {
   readonly unit: Unit;
   /** The primary value axis's scale (T27-006): the ramp, the bands and the ticks follow it. */
   readonly scale: AxisScale;
+  /**
+   * The base band keeps the series colours (`seriesThresholds`, owner decision 2026-12-01): its
+   * swatches are the legend's and the bar's base band is neutral.
+   */
+  readonly seriesBase?: boolean;
 }
 
 const LINEAR: AxisScale = Object.freeze({ kind: 'linear' });
@@ -75,10 +80,15 @@ export function colourScaleOf(
   const src = view === '2d' ? spec.colourBy.d2 : spec.colourBy.d3;
   const direction = spec.thresholdDirection ?? 'above';
   const base = { lines, direction, theme, unit: spec.unit, scale: scaleOf(spec) } as const;
-  if (src === 'thresholds' && lines.length > 0) {
-    return { ...base, source: 'thresholds', domain: { lo: axis.min, hi: axis.max } };
+  if ((src === 'thresholds' || src === 'seriesThresholds') && lines.length > 0) {
+    return {
+      ...base,
+      source: 'thresholds',
+      domain: { lo: axis.min, hi: axis.max },
+      ...(src === 'seriesThresholds' ? { seriesBase: true } : {}),
+    };
   }
-  if (src === 'series') return null;
+  if (src === 'series' || src === 'seriesThresholds') return null;
   const a = auto ?? { min: axis.min, max: axis.max };
   return { ...base, source: 'value', domain: spec.colourDomain ?? { lo: a.min, hi: a.max } };
 }
@@ -107,7 +117,12 @@ export function bandText(s: ColourScale, v: number): { state: HealthState; text:
 /** The paint of a swatch for value `v`; null for no finite value. */
 export function swatchPaint(s: ColourScale | null, v: number | null): SwatchPaint | null {
   if (s === null || v === null || !Number.isFinite(v)) return null;
-  if (s.source === 'thresholds') return { kind: 'state', ...bandText(s, v) };
+  if (s.source === 'thresholds') {
+    const band = bandText(s, v);
+    // The base band in the series colours: the legend's swatch.
+    if (s.seriesBase === true && band.state === 'ok') return null;
+    return { kind: 'state', ...band };
+  }
   const t = rampCoord(v, rampScale(s.scale), s.domain);
   return Number.isNaN(t) ? null : { kind: 'colour', colour: rampColour(s.theme, t) };
 }
@@ -125,6 +140,8 @@ export interface BarBand {
   readonly from: number;
   readonly to: number;
   readonly glyph: string;
+  /** The base band in the series colours (`seriesThresholds`): drawn neutral, without a glyph. */
+  readonly series?: boolean;
 }
 
 export interface BarModel {
@@ -217,7 +234,14 @@ export function barModel(s: ColourScale, height: number, unitLabel: string | nul
     const a = edges[k] ?? lo;
     const b = edges[k + 1] ?? hi;
     const state = bandOf((a + b) / 2, s.lines, s.direction);
-    bands.push({ state, from: barAt(s, a), to: barAt(s, b), glyph: StateColours[state].glyph });
+    const series = s.seriesBase === true && state === 'ok';
+    bands.push({
+      state,
+      from: barAt(s, a),
+      to: barAt(s, b),
+      glyph: series ? '' : StateColours[state].glyph,
+      ...(series ? { series } : {}),
+    });
   }
   return {
     source: 'thresholds',
@@ -236,6 +260,7 @@ export function sameScale(a: ColourScale | null, b: ColourScale | null): boolean
   if (a === null || b === null) return a === b;
   return (
     a.source === b.source &&
+    (a.seriesBase ?? false) === (b.seriesBase ?? false) &&
     a.domain.lo === b.domain.lo &&
     a.domain.hi === b.domain.hi &&
     a.theme === b.theme

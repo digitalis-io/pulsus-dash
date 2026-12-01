@@ -522,6 +522,10 @@ export function ChartFrame(props: ChartFrameProps) {
               looks.set(props.panelId ?? props.spec.title, l);
             }}
             initialColour={initialColour(props)}
+            thresholds={
+              props.spec.kind === 'line' &&
+              (props.spec.thresholds ?? []).some((l) => Number.isFinite(l.value))
+            }
             onColour={(c) => {
               colours.set(props.panelId ?? props.spec.title, c);
             }}

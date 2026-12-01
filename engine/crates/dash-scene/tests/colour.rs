@@ -33,6 +33,7 @@ fn source(s: &str) -> ColourSource {
     match s {
         "value" => ColourSource::Value,
         "thresholds" => ColourSource::Thresholds,
+        "seriesThresholds" => ColourSource::SeriesThresholds,
         _ => ColourSource::Series,
     }
 }

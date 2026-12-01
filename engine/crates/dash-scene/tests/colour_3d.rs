@@ -117,6 +117,27 @@ fn a_3d_line_carries_both_sources_and_the_value_rows() {
 }
 
 #[test]
+fn series_and_thresholds_keep_the_series_colour_in_the_base_band() {
+    // Owner decision 2026-12-01: the base band (below 3, the last band from the top) keeps the
+    // series colours; the bands above take their state colours.
+    for t in [Some(0.5), Some(1.0)] {
+        for i in lines(&viewport(spec("series", "seriesThresholds"), t)) {
+            let MarkItem::Line { colour_morph, .. } = i else {
+                continue;
+            };
+            let Some(m) = colour_morph else {
+                panic!("no colour morph on a 3D line")
+            };
+            assert_eq!((m.d2, m.d3), (ColourMode::Series, ColourMode::SeriesBands));
+            assert_eq!(m.bands.len(), 3, "{:?}", m.bands);
+            assert_eq!(m.base_band, Some(2), "the base band, below every step");
+            let watch = dash_tokens::colour(Theme::Dark, dash_tokens::ColourRole::Watch).to_f32();
+            assert_eq!(m.bands[1].colour, Some(watch));
+        }
+    }
+}
+
+#[test]
 fn value_in_3d_carries_the_ramp_rows() {
     let items = lines(&viewport(spec("value", "value"), Some(1.0)));
     let Some(MarkItem::Line { colour_morph, .. }) = items.first() else {
