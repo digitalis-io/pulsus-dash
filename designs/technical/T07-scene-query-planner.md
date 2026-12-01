@@ -1037,7 +1037,9 @@ hold a top-k, its query's `rankBy` is not `step`, and its kind either draws a ra
 `bars`, `heatmap`, `stateTimeline`: `rankBy`, mean when absent) or reduces each series to one value
 (`barchart`, `pie`, `bullet`, `gauge`, `bargauge`, `stat`, `table`: `rankBy` when set, else from the
 panel's reducer, a table's first reducer: `last` → `last`, `mean` → `mean`, `max` → `max`, any other
-→ `last`). So a reducing panel shows exactly the k items it ranks. Explore sends it for the
+→ `last`), with `rank_finite`: the statistic then skips NaN and ±Inf as the reducer does (the
+last finite value, the mean and max of the finite values; a series with none ranks as NaN). So a
+reducing panel shows exactly the k items it ranks, by the values it shows. Explore sends it for the
 range-drawing kinds only; an instant run and an expression ref never send it (§4.14).
 
 **Spine.** `prom.Plan` parses the filtered text (after the rate switch) and descends from its root
@@ -1089,8 +1091,9 @@ reason}` with `reason` `k`, `shape` or `too_many` (with `series`, the count read
 exactly the k series of each group that rank best by the statistic over the whole window, with the
 outer operations applied as PromQL applies them. Any other shape, a capped read, or a request
 without `rank` MUST run the text as written, and `planned.rank` MUST say which happened and why. A
-board panel that reduces each series to one value MUST send the statistic its reducer names (§4.15,
-"Who sends it"; #549).
+board panel that reduces each series to one value MUST send the statistic its reducer names with
+`rank_finite` (§4.15, "Who sends it"; #549), and a request with `rank_finite` MUST rank on finite
+samples only.
 
 ## 5. Interfaces
 
@@ -1337,4 +1340,4 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.16-rc | 2026-11-27 | #304 ([ADR-0038](../adr/0038-page-range-store-and-scope-lease.md)): T07-012 v1 (line panels prefetch one window either side, then the 3×/9× zoom-out ladder; store-backed freshness per bucket); §4.6 v1 note (P2 coarse at width / 4, P3 fine after 120 ms, P4 flanks, the ladder as P5, no linger, cap 6) |
 | 1.17-rc | 2026-11-29 | #204: §4.14 board panels use the v1 expression form over refs A–D (board spec v15, T22 §6.6): the reference token rule, no expression over an expression, one planned query per ref; the expansion cases and the `itest:planner-expressions` case shared in `wire/fixtures/expressions/expand.json` |
 | 1.18-rc | 2026-12-01 | #543 ([ADR-0070](../adr/0070-stable-top-k-in-the-bff.md)): §0 the stable top-k unwrap joins the planning rewrites and `LogicalKey` gains the request's rank; new §4.15 and T07-032 (a ranked range top-k is selected once over the window in the BFF: the spine, the statistics, groups, outer operations, declines and the capped-read fallback); §4.14 expression sources are not ranked; §10 tests; SRF-079 row |
-| 1.19-rc | 2026-12-01 | #549 (owner scope follow-up 2026-12-01): §4.15 "Who sends it" and T07-032: the reducing kinds (bar chart, pie, bullet, gauge, bar gauge, a range stat or table) send `rank` from their reducer |
+| 1.19-rc | 2026-12-01 | #549 (owner scope follow-up 2026-12-01): §4.15 "Who sends it" and T07-032: the reducing kinds (bar chart, pie, bullet, gauge, bar gauge, a range stat or table) send `rank` from their reducer, with `rank_finite` (finite samples only, as the reducer) |

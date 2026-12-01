@@ -70,6 +70,9 @@ type Rank struct {
 	Grouping []string
 	Without  bool
 	Wraps    []Wrap
+	// Finite ranks on finite samples only (#549): last, mean and max skip NaN and ±Inf, as a
+	// reducing panel's reducer does; a series with none ranks as NaN. False: §3.2's statistics.
+	Finite bool
 }
 
 // RankDecline is why a ranked request runs per step.
@@ -378,7 +381,7 @@ func SelectRanked(s Stream, r Rank) (out Stream, tooMany bool, n int, err error)
 			return nil, false, n, err
 		}
 		var stat float64
-		stat, scratch = statisticInto(ser, r.By, scratch)
+		stat, scratch = statisticInto(ser, r.By, r.Finite, scratch)
 		key := groupKey(ser.Labels, r)
 		g := groups[key]
 		if g == nil {
@@ -402,26 +405,31 @@ func SelectRanked(s Stream, r Rank) (out Stream, tooMany bool, n int, err error)
 	for i, c := range kept {
 		ss[i] = c.s
 	}
-	ss, err = applyWraps(ss, r.Wraps, r.By)
+	ss, err = applyWraps(ss, r.Wraps, r.By, r.Finite)
 	if err != nil {
 		return nil, false, n, err
 	}
 	return &seriesStream{ss: ss, comp: comp}, false, n, nil
 }
 
-// statistic is s's statistic by (§3.2): NaN for no value.
-func statistic(s *pulsusdb.Series, by RankBy) float64 {
-	v, _ := statisticInto(s, by, nil)
+// statistic is s's statistic by (§3.2): NaN for no value; finite skips NaN and ±Inf (#549).
+func statistic(s *pulsusdb.Series, by RankBy, finite bool) float64 {
+	v, _ := statisticInto(s, by, finite, nil)
 	return v
 }
 
+// counted reports whether v is a sample a statistic reads: never NaN, and never ±Inf when finite.
+func counted(v float64, finite bool) bool {
+	return !math.IsNaN(v) && (!finite || !math.IsInf(v, 0))
+}
+
 // statisticInto is statistic with a scratch buffer for p95, returned for reuse.
-func statisticInto(s *pulsusdb.Series, by RankBy, scratch []float64) (float64, []float64) {
+func statisticInto(s *pulsusdb.Series, by RankBy, finite bool, scratch []float64) (float64, []float64) {
 	switch by {
 	case RankMax:
 		m, seen := math.Inf(-1), false
 		for i, v := range s.Values {
-			if s.Present[i] && !math.IsNaN(v) && (!seen || v > m) {
+			if s.Present[i] && counted(v, finite) && (!seen || v > m) {
 				m, seen = v, true
 			}
 		}
@@ -431,7 +439,7 @@ func statisticInto(s *pulsusdb.Series, by RankBy, scratch []float64) (float64, [
 		return m, scratch
 	case RankLast:
 		for i := len(s.Values) - 1; i >= 0; i-- {
-			if s.Present[i] && !math.IsNaN(s.Values[i]) {
+			if s.Present[i] && counted(s.Values[i], finite) {
 				return s.Values[i], scratch
 			}
 		}
@@ -439,13 +447,13 @@ func statisticInto(s *pulsusdb.Series, by RankBy, scratch []float64) (float64, [
 	case RankP95:
 		scratch = scratch[:0]
 		for i, v := range s.Values {
-			if s.Present[i] && !math.IsNaN(v) {
+			if s.Present[i] && counted(v, finite) {
 				scratch = append(scratch, v)
 			}
 		}
 		return quantile(0.95, scratch), scratch
 	default:
-		return mean(s), scratch
+		return mean(s, finite), scratch
 	}
 }
 
@@ -529,12 +537,12 @@ func kahanSumInc(inc, sum, c float64) (float64, float64) {
 
 // mean is avg_over_time of s's present values: a NaN, or +Inf with −Inf, is NaN; else an infinity
 // wins; else a Kahan-compensated sum ÷ n that turns to the incremental mean before it would
-// overflow. NaN for no value.
-func mean(s *pulsusdb.Series) float64 {
+// overflow. NaN for no value. finite (#549): the mean of the finite values only.
+func mean(s *pulsusdb.Series, finite bool) float64 {
 	var posInf, negInf bool
 	count := 0
 	for i, v := range s.Values {
-		if !s.Present[i] {
+		if !s.Present[i] || finite && !counted(v, true) {
 			continue
 		}
 		count++
@@ -559,7 +567,7 @@ func mean(s *pulsusdb.Series) float64 {
 	incremental := false
 	n := 0.0
 	for i, v := range s.Values {
-		if !s.Present[i] {
+		if !s.Present[i] || finite && !counted(v, true) {
 			continue
 		}
 		n++
@@ -618,11 +626,11 @@ func arith(op WrapOp, v, c float64, left bool) float64 {
 // arithmetic or a negation drops __name__ and recomputes the key, two series then sharing a label
 // set merge unless both are present at one point (errSameLabelset); sort and sort_desc reorder by
 // the statistic of the current values, NaN last.
-func applyWraps(ss []*pulsusdb.Series, wraps []Wrap, by RankBy) ([]*pulsusdb.Series, error) {
+func applyWraps(ss []*pulsusdb.Series, wraps []Wrap, by RankBy, finite bool) ([]*pulsusdb.Series, error) {
 	for _, w := range wraps {
 		switch w.Op {
 		case WrapSort, WrapSortDesc:
-			sortSeries(ss, w.Op == WrapSortDesc, by)
+			sortSeries(ss, w.Op == WrapSortDesc, by, finite)
 			continue
 		}
 		for _, s := range ss {
@@ -681,10 +689,10 @@ func merge(ss []*pulsusdb.Series) ([]*pulsusdb.Series, error) {
 }
 
 // sortSeries orders ss by their statistic, ascending or descending, NaN last, ties by label set.
-func sortSeries(ss []*pulsusdb.Series, desc bool, by RankBy) {
+func sortSeries(ss []*pulsusdb.Series, desc bool, by RankBy, finite bool) {
 	stats := make(map[*pulsusdb.Series]float64, len(ss))
 	for _, s := range ss {
-		stats[s] = statistic(s, by)
+		stats[s] = statistic(s, by, finite)
 	}
 	sort.SliceStable(ss, func(i, j int) bool {
 		a, b := stats[ss[i]], stats[ss[j]]

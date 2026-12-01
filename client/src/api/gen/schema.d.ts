@@ -520,6 +520,8 @@ export interface components {
             filters?: components["schemas"]["LabelFilters"];
             /** @enum {string} */
             rank?: "mean" | "max" | "p95" | "last";
+            /** @default false */
+            rank_finite: boolean;
         };
         PromInstantRequest: {
             query: string;

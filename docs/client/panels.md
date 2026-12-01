@@ -959,7 +959,11 @@ the statistic a range run sends, or null to run per step (no `rank`, the request
 | an expression ref | none |
 | a data ref an expression ref names in the text it runs (its run text, not an unrun draft) | none: it runs per step, as the expansion does, so the expression is computed over the series the panel shows |
 
-`reducerRank` maps the panel's reducer to the statistic, so the k items the server keeps are the
+A reducing kind that ranks by its reducer (no `rankBy`) also sends `rankFinite: true`
+(`rank_finite`, `rankFinite(kind, rankBy)`): the server then skips NaN and ±Inf as the reducer
+does, so a series whose last sample is +Inf ranks by its last finite value, the one the panel
+shows. The run key's rank is `rankKey(rank, finite)` (`last:finite`). An explicit `rankBy` keeps
+the server's own statistics. `reducerRank` maps the panel's reducer to the statistic, so the k items the server keeps are the
 k items the panel shows (before #549 every series in the top k at any step survived the reduction,
 14 bars for a top 10 over 7 d):
 

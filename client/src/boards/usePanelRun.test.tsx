@@ -618,6 +618,37 @@ describe('usePanelRun rank', () => {
     expect(m.recs.get('r')?.run?.store).toBe('off');
   });
 
+  it('#549: a reducing panel sends its reducer on finite samples; a line panel does not', async () => {
+    const bars: DataPanelSpec = {
+      ...panel('b', 'topk(3, x)'),
+      vis: { kind: 'barchart', options: { reducer: 'max' } },
+    };
+    const m = mount([bars, panel('l', 'topk(3, y)')], W);
+    m.api.auto = answer(ONE);
+    await waitFor(() => {
+      expect(m.recs.get('b')?.run?.outcome).not.toBeNull();
+      expect(m.recs.get('l')?.run?.outcome).not.toBeNull();
+    });
+    const sent = (q: string) => m.api.calls.filter((c) => c.req.query === q).map((c) => c.req);
+    expect(sent('topk(3, x)').length).toBeGreaterThan(0);
+    for (const r of sent('topk(3, x)')) expect([r.rank, r.rankFinite]).toEqual(['max', true]);
+    for (const r of sent('topk(3, y)')) expect([r.rank, r.rankFinite]).toEqual(['mean', false]);
+  });
+
+  it('#549: an explicit rankBy on a reducing panel keeps the server statistics', async () => {
+    const pie: DataPanelSpec = {
+      ...panel('p', 'topk(3, x)'),
+      query: { lang: 'promql', text: 'topk(3, x)', rankBy: 'last' },
+      vis: { kind: 'pie' },
+    };
+    const m = mount([pie], W);
+    m.api.auto = answer(ONE);
+    await waitFor(() => {
+      expect(m.recs.get('p')?.run?.outcome).not.toBeNull();
+    });
+    for (const c of m.api.calls) expect([c.req.rank, c.req.rankFinite]).toEqual(['last', false]);
+  });
+
   it('rankBy step: no rank, through the store', async () => {
     const step: DataPanelSpec = {
       ...panel('s', 'topk(10, x)'),

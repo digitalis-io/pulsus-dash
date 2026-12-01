@@ -29,6 +29,9 @@ Measured on the development PulsusDB (2026-12-01), with `X` = `sum by (namespace
    Follow-up (#549, 2026-12-01): a board panel that reduces each series to one value (bar chart,
    pie, bullet, gauge, bar gauge, a range stat or table) sends it too, from its own reducer (`last`,
    `mean` or `max`; any other reducer `last`) unless `rankBy` is set, so it shows exactly k items.
+   It also sends `rank_finite`: the statistic then reads finite samples only (NaN and ±Inf
+   skipped, a series with none ranks last), as its reducer does, so the k kept are the k with the
+   highest values shown. Range charts and an explicit `rankBy` keep decision 3's statistics.
 2. **The planner sends the inner expression.** `prom.Plan` reads a spine from the root of the text
    (parentheses, `sort`, `sort_desc`, unary minus, `+ - * /` with a number literal) down to a
    `topk` or `bottomk` with an integer `k` from 1 to 1000, and sends the exact bytes of its inner

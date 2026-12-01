@@ -456,6 +456,9 @@ components:
         # over the whole range, by this statistic of each series of its inner expression; absent =
         # per step (PromQL's own). A bad value is 400 /rank field.range, before any I/O.
         rank: { type: string, enum: [mean, max, p95, last] }
+        # With rank (#549): rank on finite samples only, as a reducing panel's reducer does (last,
+        # mean and max skip NaN and ±Inf; a series with none ranks last). Without rank: no effect.
+        rank_finite: { type: boolean, default: false }
     PromInstantRequest:
       type: object
       additionalProperties: false

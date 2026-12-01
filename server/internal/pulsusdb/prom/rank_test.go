@@ -209,7 +209,7 @@ func TestSelectRanked(t *testing.T) {
 	for _, s := range fixtureAE() {
 		w := want[label(s, "s")]
 		for i, by := range []RankBy{RankMean, RankMax, RankP95, RankLast} {
-			if got := statistic(s, by); !near(got, w[i]) {
+			if got := statistic(s, by, false); !near(got, w[i]) {
 				t.Errorf("%s %s = %v, want %v", label(s, "s"), by, got, w[i])
 			}
 		}
@@ -248,10 +248,10 @@ func TestSelectRanked(t *testing.T) {
 // The mean never overflows, and an infinite or NaN mean orders as PromQL's avg_over_time.
 func TestSelectRankedExtremes(t *testing.T) {
 	big := []*pulsusdb.Series{ser("s=o1", 1e308, 1e308), ser("s=o2", 1.1e308, 1.1e308)}
-	if m := statistic(big[0], RankMean); m != 1e308 {
+	if m := statistic(big[0], RankMean, false); m != 1e308 {
 		t.Errorf("mean o1 = %v", m)
 	}
-	if m := statistic(big[1], RankMean); !near(m, 1.1e308) || math.IsInf(m, 0) {
+	if m := statistic(big[1], RankMean, false); !near(m, 1.1e308) || math.IsInf(m, 0) {
 		t.Errorf("mean o2 = %v", m)
 	}
 	if got := selected(t, big, Rank{Op: "topk", K: 1, By: RankMean}); !slices.Equal(got, []string{"o2"}) {
@@ -262,7 +262,7 @@ func TestSelectRankedExtremes(t *testing.T) {
 		return []*pulsusdb.Series{ser("s=p", 1, inf), ser("s=n", -inf, 1), ser("s=pn", inf, -inf), ser("s=f", 2, 2)}
 	}
 	for i, want := range []float64{inf, -inf, math.NaN(), 2} {
-		if got := statistic(ss()[i], RankMean); !near(got, want) {
+		if got := statistic(ss()[i], RankMean, false); !near(got, want) {
 			t.Errorf("mean %s = %v, want %v", label(ss()[i], "s"), got, want)
 		}
 	}
@@ -450,5 +450,40 @@ func TestQuantileSelection(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// unit:stable-topk-finite (#549): a reducing panel's rank reads finite samples only, as its
+// reducer does; without the flag ±Inf ranks as §3.2 says.
+func TestSelectRankedFinite(t *testing.T) {
+	inf := math.Inf(1)
+	ab := func() []*pulsusdb.Series {
+		return []*pulsusdb.Series{ser("s=a", 1, inf), ser("s=b", 100, 100)}
+	}
+	for _, by := range []RankBy{RankLast, RankMean, RankMax} {
+		if got := selected(t, ab(), Rank{Op: "topk", K: 1, By: by, Finite: true}); !slices.Equal(got, []string{"b"}) {
+			t.Errorf("finite %s: kept %v, want [b]", by, got)
+		}
+		if got := selected(t, ab(), Rank{Op: "topk", K: 1, By: by}); !slices.Equal(got, []string{"a"}) {
+			t.Errorf("%s: kept %v, want [a]", by, got)
+		}
+	}
+	// No finite sample ranks as NaN: never kept before a number, top or bottom.
+	cb := func() []*pulsusdb.Series {
+		return []*pulsusdb.Series{ser("s=c", inf, math.Inf(-1)), ser("s=b", 100, 100)}
+	}
+	for _, by := range []RankBy{RankLast, RankMean, RankMax} {
+		for _, op := range []string{"topk", "bottomk"} {
+			if got := selected(t, cb(), Rank{Op: op, K: 1, By: by, Finite: true}); !slices.Equal(got, []string{"b"}) {
+				t.Errorf("finite %s %s: kept %v, want [b]", op, by, got)
+			}
+		}
+		if got := statistic(ser("s=c", inf, math.Inf(-1)), by, true); !math.IsNaN(got) {
+			t.Errorf("finite %s of no finite sample = %v, want NaN", by, got)
+		}
+	}
+	// The finite mean skips the infinities: (1 + 3) / 2.
+	if got := statistic(ser("s=d", 1, inf, 3, math.NaN()), RankMean, true); got != 2 {
+		t.Errorf("finite mean = %v, want 2", got)
 	}
 }

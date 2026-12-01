@@ -148,6 +148,14 @@ func TestStableTopKRoute(t *testing.T) {
 		t.Errorf("max: %d frames %v, want p11-p20", rec.Code, got)
 	}
 
+	// rank_finite (#549): accepted; the pods are finite, so max keeps the same set.
+	rec = postJSON(h, rangePath, rankBody("topk(10, pods_cpu)", podsWindow, `"rank":"max"`, `"rank_finite":true`))
+	b = rankedOf(t, "max finite", rec)
+	s.add(t, rec)
+	if got := pods(b); rec.Code != 200 || !slices.Equal(got, podRange(11, 20)) {
+		t.Errorf("max finite: %d frames %v, want p11-p20", rec.Code, got)
+	}
+
 	// No rank: the text as written, the per-step frames.
 	n := len(fake.Requests())
 	rec = postJSON(h, rangePath, rankBody("topk(10, pods_cpu)", podsWindow))

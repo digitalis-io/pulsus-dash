@@ -1,6 +1,6 @@
 // unit:rank-note (#543; SRF-079 AC 2): the note's text, what a run sends, and which texts may rank.
 import { describe, expect, it } from 'vitest';
-import { mayRank, rankNote, rankNotes, rankToSend } from './rank';
+import { mayRank, rankFinite, rankKey, rankNote, rankNotes, rankToSend } from './rank';
 
 describe('unit:rank-note', () => {
   it('names the set, or why it ran per step', () => {
@@ -78,6 +78,19 @@ describe('unit:rank-reducing', () => {
     expect(rankToSend('pie', 'mean', 'topk(3,x)', { reducer: 'max' })).toBe('mean');
     expect(rankToSend('gauge', 'step', 'topk(3,x)', { reducer: 'mean' })).toBeNull();
     expect(rankToSend('stat', undefined, 'rate(x[5m])', { reducer: 'mean' })).toBeNull();
+  });
+
+  it('the reducing kinds rank on finite samples unless rankBy is set', () => {
+    for (const kind of [...REDUCING, 'table']) {
+      expect(rankFinite(kind, undefined), kind).toBe(true);
+      expect(rankFinite(kind, 'last'), kind).toBe(false);
+    }
+    for (const kind of ['auto', 'line', 'bars', 'heatmap', 'stateTimeline', 'histogram']) {
+      expect(rankFinite(kind, undefined), kind).toBe(false);
+    }
+    expect(rankKey('last', true)).toBe('last:finite');
+    expect(rankKey('last', false)).toBe('last');
+    expect(rankKey(null, true)).toBeNull();
   });
 
   it('the time kinds keep mean by default, whatever a reducer says', () => {

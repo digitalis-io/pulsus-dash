@@ -88,6 +88,20 @@ export function rankedKind(kind: string): boolean {
   return (RANKED_KINDS as readonly string[]).includes(kind);
 }
 
+/**
+ * Whether a run of `kind` with `rankBy` ranks on finite samples only (#549): a reducing kind
+ * ranking by its reducer, whose reducer skips NaN and ±Inf. An explicit `rankBy` and the
+ * range-drawing kinds keep the server's own statistics (±Inf counted).
+ */
+export function rankFinite(kind: string, rankBy: RankBy | undefined): boolean {
+  return rankBy === undefined && (REDUCING_KINDS as readonly string[]).includes(kind);
+}
+
+/** The run key's rank: the statistic, `:finite` after it when finite; null per step. */
+export function rankKey(rank: RankStat | null, finite: boolean): string | null {
+  return rank === null ? null : finite ? `${rank}:finite` : rank;
+}
+
 /** The statistic a reducer ranks by (#549): `last`, `mean` and `max` as named, any other `last`. */
 export function reducerRank(reducer: Reducer | undefined): RankStat {
   return reducer === 'mean' || reducer === 'max' ? reducer : 'last';
