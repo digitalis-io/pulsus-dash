@@ -11,6 +11,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { useOptionalRangeStore } from '../app/providers';
 import { useTimeContext } from '../state/useTimeContext';
 import { BoardRunContext, type BoardRun } from './boardRunContext';
+import { createBusyPanels } from './heldTime';
 import { createWidthStore } from './panelWidths';
 import { createVisibilityTracker } from './visibility';
 
@@ -49,6 +50,14 @@ export function BoardRunProvider({
   const { window } = useTimeContext();
   const [widths] = useState(createWidthStore);
   const [visibility] = useState(createVisibilityTracker);
+  // One query cache subscription for the board: which panels have a request in flight.
+  const busy = useMemo(() => createBusyPanels(queryClient, tenant), [queryClient, tenant]);
+  useEffect(
+    () => () => {
+      busy.dispose();
+    },
+    [busy],
+  );
   useEffect(
     () => () => {
       visibility.disconnect();
@@ -87,8 +96,8 @@ export function BoardRunProvider({
     [displayVars, vars],
   );
   const value = useMemo<BoardRun>(
-    () => ({ vars, states, displayVars: shown, labels, widths, visibility, timeReady }),
-    [vars, states, shown, labels, widths, visibility, timeReady],
+    () => ({ vars, states, displayVars: shown, labels, widths, visibility, timeReady, busy }),
+    [vars, states, shown, labels, widths, visibility, timeReady, busy],
   );
   return <BoardRunContext.Provider value={value}>{children}</BoardRunContext.Provider>;
 }

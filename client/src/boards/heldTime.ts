@@ -6,9 +6,10 @@
  * A change of the time range or the zone, and Refresh now (`manualEpoch`), always apply at once.
  * Dev builds count the skipped panels on `<html>` (`data-refresh-skipped`).
  */
-import { useIsFetching } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import type { QueryClient } from '@tanstack/react-query';
+import { useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import { useTimeContext } from '../state/useTimeContext';
+import { BoardRunContext, type BusyPanels } from './boardRunContext';
 
 export interface PanelTime {
   readonly window: { readonly fromMs: number; readonly toMs: number };
@@ -32,10 +33,73 @@ interface Held extends PanelTime {
 
 let skipped = 0;
 
-/** The time of the panel `panelId` of `tenant` (its queries are `['data', 'panel', tenant, id, …]`). */
-export function usePanelTime(tenant: string, panelId: string): PanelTime {
+/**
+ * Which panels of `tenant` have a request in flight (`['data', 'panel', tenant, id, …]` fetching):
+ * one query cache subscription for the whole board, started by the first panel that subscribes;
+ * each cache event recomputes only its panel and notifies only that panel's listeners.
+ */
+export function createBusyPanels(
+  qc: QueryClient,
+  tenant: string,
+): BusyPanels & { dispose(): void } {
+  const cache = qc.getQueryCache();
+  const state = new Map<string, boolean>();
+  const listeners = new Map<string, Set<() => void>>();
+  let unsubscribe: (() => void) | null = null;
+  const compute = (id: string): boolean =>
+    cache
+      .findAll({ queryKey: ['data', 'panel', tenant, id] })
+      .some((q) => q.state.fetchStatus === 'fetching');
+  const start = (): void => {
+    if (unsubscribe !== null) return;
+    unsubscribe = cache.subscribe((e) => {
+      const k: readonly unknown[] = (e.query as { queryKey: readonly unknown[] }).queryKey;
+      if (k[0] !== 'data' || k[1] !== 'panel' || k[2] !== tenant || typeof k[3] !== 'string')
+        return;
+      const id = k[3];
+      const ls = listeners.get(id);
+      if (ls === undefined) return;
+      const b = compute(id);
+      if (state.get(id) === b) return;
+      state.set(id, b);
+      for (const cb of [...ls]) cb();
+    });
+  };
+  return {
+    busy: (id) => state.get(id) ?? compute(id),
+    subscribe(id, cb) {
+      start();
+      let ls = listeners.get(id);
+      if (ls === undefined) {
+        ls = new Set();
+        listeners.set(id, ls);
+        state.set(id, compute(id));
+      }
+      ls.add(cb);
+      return () => {
+        ls.delete(cb);
+        if (ls.size > 0) return;
+        listeners.delete(id);
+        state.delete(id);
+      };
+    },
+    dispose() {
+      unsubscribe?.();
+      unsubscribe = null;
+      listeners.clear();
+      state.clear();
+    },
+  };
+}
+
+/** The time of the board panel `panelId` (its queries are `['data', 'panel', tenant, id, …]`). */
+export function usePanelTime(panelId: string): PanelTime {
   const t = useTimeContext();
-  const busy = useIsFetching({ queryKey: ['data', 'panel', tenant, panelId] }) > 0;
+  const { busy: panels } = useContext(BoardRunContext);
+  const busy = useSyncExternalStore(
+    (cb) => panels.subscribe(panelId, cb),
+    () => panels.busy(panelId),
+  );
   const range = `${t.search.from}|${t.search.to}|${t.timeZone}|${t.zoneParam ?? ''}|${String(t.manualEpoch)}`;
   const seen = `${String(t.window.fromMs)}:${String(t.window.toMs)}:${String(t.anchorMs)}:${String(t.refreshEpoch)}`;
   const now = (skips: number): Held => ({

@@ -137,9 +137,11 @@ cancels or supersedes a request in flight:
 - `refreshTick` cancels nothing. Under a window the tick does not move it moves the refresh epoch
   and invalidates only the `['data']` queries that are not fetching (and not a panel run of another
   window, below); under a relative window it only moves the anchor, so every panel's key moves.
-- Each panel runs on its own time (`usePanelTime`, `boards/heldTime.ts`): the board's window, anchor
-  and refresh epoch, except across a tick that finds the panel with a request in flight
-  (`useIsFetching` on `['data', 'panel', tenant, id]` at its last render). That panel keeps its
+- Each panel runs on its own time (`usePanelTime` in `usePanelRuns`, one for all its slots;
+  `boards/heldTime.ts`): the board's window, anchor and refresh epoch, except across a tick that
+  finds the panel with a request in flight at its last render (a `['data', 'panel', tenant, id, …]`
+  query fetching; the board's `createBusyPanels` keeps this per panel from one query cache
+  subscription and notifies only the panel whose state changed). That panel keeps its
   time, so its key and its store view do not change and its request lands and shows; it takes the
   board's time at the next tick that finds it idle. Healthy panels refresh on every tick whatever a
   slow neighbour does. A change of the range, the zone or the URL's `tz`, and Refresh now

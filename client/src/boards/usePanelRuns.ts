@@ -8,6 +8,7 @@
  */
 import { useMemo } from 'react';
 import type { DataPanelSpec } from '../api/types';
+import { usePanelTime } from './heldTime';
 import { mergeRuns, type RunPart } from './mergeRuns';
 import {
   isMultiQuery,
@@ -110,8 +111,12 @@ export function usePanelRuns(a: PanelRunsInput): PanelRuns {
     () => refRanks(panel, refs, JSON.parse(textsKey) as RunTexts),
     [panel, refs, textsKey],
   );
+  // One time for every slot: the board's, held across a tick while the panel has a request in
+  // flight (refresh churn).
+  const time = usePanelTime(panel.id);
   const slot = (p: DataPanelSpec, r: RefRun | undefined, i: number): PanelRunInput => ({
     ...a,
+    time,
     panel: p,
     text: r?.text ?? '',
     rank: ranks[i]?.rank ?? null,

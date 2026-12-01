@@ -32,7 +32,8 @@ import { refusalOf, runKind, type Refusal } from '../explore/useExploreRun';
 import { fromInstant, fromRange, type ExploreResult } from '../vis/autovis';
 import { baselineOffset, OFFSET_MS } from './baseline';
 import { BoardRunContext } from './boardRunContext';
-import { usePanelTime } from './heldTime';
+import type { PanelTime } from './heldTime';
+import { useTimeContext } from '../state/useTimeContext';
 import { PENDING_KINDS } from './options';
 import {
   panelIdleKey,
@@ -85,6 +86,11 @@ export interface PanelRunInput {
    * its query's `rankBy` and the text.
    */
   readonly rank?: RankStat | null;
+  /**
+   * The panel's time (`usePanelTime`: the board's, held across a tick while its request is in
+   * flight); absent: the board's time.
+   */
+  readonly time?: PanelTime;
 }
 
 export type { PanelOutcome };
@@ -177,7 +183,8 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   const api = useApi();
   const { vars, states, labels, timeReady } = useContext(BoardRunContext);
   // The panel's time: the board's, held across a tick while its request is in flight.
-  const { window, anchorMs, refreshEpoch } = usePanelTime(a.tenant, a.panel.id);
+  const board = useTimeContext();
+  const { window, anchorMs, refreshEpoch } = a.time ?? board;
   const { tenant, panel, text, enabled, widthPx } = a;
   const { fromMs, toMs } = window;
   const { lang, failed } = useQueryLanguage(active ? 'promql' : null);

@@ -29,7 +29,7 @@ import { useStepWidth } from '../explore/stepWidth';
 import { refusalOf, type Refusal } from '../explore/useExploreRun';
 import { useLogPager, useLogPagerState } from '../logs/useLogPager';
 import { BoardRunContext } from './boardRunContext';
-import { usePanelTime } from './heldTime';
+import { useTimeContext } from '../state/useTimeContext';
 import { logDisplay } from './logDisplay';
 import { fetchLogFrame, logPanelPath, streamInput, streamMeta, type StreamRun } from './logPanel';
 import { PENDING_KINDS } from './options';
@@ -66,7 +66,8 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   );
   const { vars, states, labels, timeReady } = useContext(BoardRunContext);
   // The panel's time: the board's, held across a tick while its request is in flight.
-  const { window, refreshEpoch } = usePanelTime(a.tenant, a.panel.id);
+  const board = useTimeContext();
+  const { window, refreshEpoch } = a.time ?? board;
   const { tenant, panel, text, enabled, widthPx } = a;
   const runSeq = a.runSeq ?? 0;
   const editing = a.editing ?? false;
