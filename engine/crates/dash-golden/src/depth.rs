@@ -16,15 +16,22 @@ use dash_scales::Range64;
 use dash_scene::camera::{OrbitCamera, Projection};
 use dash_scene::lane_labels::Orientation;
 use dash_scene::{
-    AxisPlacement, AxisSide, AxisSpec, Band, Camera, Comparison, ComparisonState, EventMark,
-    LineSpec, PlotCamera, RegionBand, SeriesStyle, Size64, Theme, ThresholdDirection,
-    ThresholdDisplay, ThresholdLine, ThresholdState, ViewInputs, Viewport, VisSpec, build_frame,
+    AxisPlacement, AxisSide, AxisSpec, Band, Camera, ColourBy, ColourSource, Comparison,
+    ComparisonState, EventMark, LineSpec, PlotCamera, RegionBand, SeriesStyle, Size64, Theme,
+    ThresholdDirection, ThresholdDisplay, ThresholdLine, ThresholdState, ViewInputs, Viewport,
+    VisSpec, build_frame,
 };
 use dash_units::Unit;
 use dash_wire::{Chunk, ChunkBuilder, ChunkId, SeriesMeta};
 use pulsus_synth::{GALLERY_WINDOW, synth_line_value};
 
 use crate::{Image, render_list};
+
+/// The pages of `golden:engine-colour-by` in 3D (#485, T30-004) and the look each is shot in.
+pub const COLOUR_PAGES_3D: [(&str, Pose); 2] = [
+    ("colour-value-waterfall", Pose::Default),
+    ("colour-thresholds-perspective", Pose::Floor),
+];
 
 /// The pages of `golden:3d-forms` (line rows, then the overlay rows).
 pub const PAGES_3D: [&str; 10] = [
@@ -185,6 +192,28 @@ fn page(id: &str) -> Result<(LineSpec, Chunk, Vec<f64>, ViewInputs), String> {
         "line-area" => {
             spec.area = true;
             series(73, 2, 80.0, 30.0, 0.0)
+        }
+        // #485 (T30-004, `golden:engine-colour-by`): the value ramp in the waterfall, the
+        // threshold bands in the perspective view.
+        "colour-value-waterfall" => {
+            spec.colour_by = Some(ColourBy {
+                d2: ColourSource::Value,
+                d3: ColourSource::Value,
+                axis: AxisSide::Left,
+            });
+            series(80, 6, 120.0, 40.0, 0.0)
+        }
+        "colour-thresholds-perspective" => {
+            spec.thresholds = vec![
+                threshold(140.0, ThresholdState::Watch, "≥ 140 rps"),
+                threshold(160.0, ThresholdState::Failing, "SLO 160 rps"),
+            ];
+            spec.colour_by = Some(ColourBy {
+                d2: ColourSource::Thresholds,
+                d3: ColourSource::Thresholds,
+                axis: AxisSide::Left,
+            });
+            series(81, 4, 130.0, 40.0, 0.0)
         }
         "line-thresholds" => {
             spec.thresholds = vec![

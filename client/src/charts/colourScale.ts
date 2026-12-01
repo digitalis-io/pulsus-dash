@@ -230,3 +230,14 @@ export function barModel(s: ColourScale, height: number, unitLabel: string | nul
     chip: t('chart.colourBar.bandsChip', { n: s.lines.length + 1 }),
   };
 }
+
+/** Whether two scales draw the same bar (T30-004: equal ends do not crossfade). */
+export function sameScale(a: ColourScale | null, b: ColourScale | null): boolean {
+  if (a === null || b === null) return a === b;
+  return (
+    a.source === b.source &&
+    a.domain.lo === b.domain.lo &&
+    a.domain.hi === b.domain.hi &&
+    a.theme === b.theme
+  );
+}

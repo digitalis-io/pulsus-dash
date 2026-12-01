@@ -358,6 +358,9 @@ pub enum MarkItem {
         /// Colour by value (T30-002, T30-005): the strokes and the area take the value ramp at
         /// their row. None: the series colours (or `bands`). 2D only.
         ramp: Option<RampRows>,
+        /// Colour by in 3D and over the morph (T30-004): both views' sources and the value-space
+        /// rows the fragments read. None: the look's colouring (and the 2D build).
+        colour_morph: Option<ColourMorph>,
     },
     /// M8 text (#69 Part 1, §4.1): runs in order, over the marks before them, and the label
     /// layer's rules (time ticks, threshold label leaders, CSS px) under them. Both are drawn only
@@ -429,6 +432,30 @@ impl BandPattern {
             Self::Failing => 3,
         }
     }
+}
+
+/// A view's colour source as a Line item draws it (T30-004).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ColourMode {
+    /// The series colours (2D) or the look's colouring (3D).
+    #[default]
+    Series,
+    /// The value ramp.
+    Ramp,
+    /// The threshold bands.
+    Bands,
+}
+
+/// Colour by in 3D and over the morph (T30-004): the 2D view's source, the 3D view's, and the
+/// value-space rows (CSS px before `view_proj`) the fragments compare their value with: the bands
+/// (each band's state colour, the base in `ok`) and the ramp's rows. The renderer mixes the two
+/// views' colours by the morph's progress in linear RGB.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ColourMorph {
+    pub d2: ColourMode,
+    pub d3: ColourMode,
+    pub bands: Vec<LineBand>,
+    pub ramp: Option<RampRows>,
 }
 
 /// The value ramp of a Line or Fill item (T30-002, T30-005): the CSS rows of its domain's low

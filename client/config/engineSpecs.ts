@@ -37,6 +37,8 @@ export const ENGINE_SHARED_SPECS = [
   // text fallback (probe build) and the DOM match (engine and main suites).
   'morph-3d.spec.ts',
   'workspace-3d.spec.ts',
+  // #485: colour by in the 3D workspace (engine legs; skipped elsewhere).
+  'colour-by-3d.spec.ts',
   'engine-text.spec.ts',
 ] as const;
 

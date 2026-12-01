@@ -22,7 +22,25 @@ struct Out {
   @location(6) @interpolate(flat) cue: f32,
   // The halo's reach past the stroke, device px (0: a stroke, not a halo).
   @location(7) @interpolate(flat) halo: f32,
+  // T30-004: the series colour before the look, the value rows (CSS px) at the capsule's two
+  // ends, and its lane.
+  @location(8) @interpolate(flat) raw: vec3<f32>,
+  @location(9) @interpolate(flat) yv: vec2<f32>,
+  @location(10) @interpolate(flat) lane: u32,
 };
+
+/// The capsule parameters [t0, t1] along a→b that `clip_rows` keeps (its cut ends).
+fn clip_t(a: vec2<f32>, b: vec2<f32>, m: f32) -> vec2<f32> {
+  let d = b - a;
+  if (d.y == 0.0) {
+    return vec2<f32>(0.0, 1.0);
+  }
+  let lo = -m;
+  let hi = view.device_px.y + m;
+  let t_lo = (lo - a.y) / d.y;
+  let t_hi = (hi - a.y) / d.y;
+  return vec2<f32>(clamp(min(t_lo, t_hi), 0.0, 1.0), clamp(max(t_lo, t_hi), 0.0, 1.0));
+}
 
 /// Clips the device-px segment a→b to the rows [−m, H + m] (x needs no clip: columns lie in the
 /// plot). A cut end takes the bound as its y exactly and its x from the cut parameter, so far
@@ -73,6 +91,9 @@ fn stroke(vi: u32, col: u32, va: f32, vb: f32, flags: u32, halo: f32) -> Out {
   }
   o.kind = kind;
   o.colour = view.colours[min(slot, 9u)];
+  o.raw = o.colour.rgb;
+  o.lane = lane;
+  o.yv = vec2<f32>(0.0);
   // The value guides take the scene's cool grid colour as the scene comes in.
   if (kind == 3u && slot == 8u) {
     o.colour = mix(o.colour, view.scene_grid, clamp(view.scene.x, 0.0, 1.0));
@@ -144,7 +165,12 @@ fn stroke(vi: u32, col: u32, va: f32, vb: f32, flags: u32, halo: f32) -> Out {
   }
   var r = view.width_css * 0.5 * view.dpr * lane_width(lane);
   if (kind == 2u) { r = view.width_css * view.dpr * lane_width(lane); }
-  let ends = clip_rows(device(xa, ya, z), device(xbb, yb, z), r + 2.0);
+  let da0 = device(xa, ya, z);
+  let db0 = device(xbb, yb, z);
+  let ends = clip_rows(da0, db0, r + 2.0);
+  // T30-004: the value rows at the kept ends (the cut ends' from their capsule parameter).
+  let kept = clip_t(da0, db0, r + 2.0);
+  o.yv = vec2<f32>(mix(ya, yb, kept.x), mix(ya, yb, kept.y));
   if (view.depth3u.z == 1u) {
     let da = depth_of(xa, ya, z);
     let db = depth_of(xbb, yb, z);
@@ -203,7 +229,7 @@ fn fs_depth(i: Out) -> @location(0) vec4<f32> {
     discard;
   }
   let c = coverage(i);
-  if (c.x < 0.5 || i.colour.a <= 0.0) {
+  if (c.x < 0.5 || i.colour.a <= 0.0 || compare_gap(i.pos.xy, i.lane)) {
     discard;
   }
   return i.colour;
@@ -277,13 +303,21 @@ fn shade(i: Out, core: bool) -> vec4<f32> {
   if (cov <= 0.0) {
     discard;
   }
-  // T27-003, T30: a band's state colour cut at its row, or the value ramp at the row (2D only;
-  // never the underlay); under forced colours the band's pattern (T30-006).
+  // T27-003, T30: a band's state colour cut at its row, or the value ramp at the row (never the
+  // underlay); under forced colours the band's pattern (T30-006). In 3D and over the morph the
+  // two views' sources at the fragment's value row, mixed by the morph's progress (T30-004).
   var base = i.colour.rgb;
   if (view.use_colour == 0u) {
-    base = coloured(base, p.y);
-    if (view.band_n.x > 1u && !band_on(p)) {
-      discard;
+    if (view.cbm.z == 1u) {
+      base = morph_rgb(i.raw, base, mix(i.yv.x, i.yv.y, clamp(h / max(len2, 1e-12), 0.0, 1.0)));
+      if (compare_gap(p, i.lane)) {
+        discard;
+      }
+    } else {
+      base = coloured(base, p.y);
+      if (view.band_n.x > 1u && !band_on(p)) {
+        discard;
+      }
     }
   }
   let rgb = mix(base, vec3<f32>(1.0), 0.55 * glow * glow);
@@ -350,7 +384,15 @@ fn fs_glow_add(i: Out) -> @location(0) vec4<f32> {
   if (g < 0.0) {
     discard;
   }
-  return vec4<f32>(scene_bg(i.pos.xy) + i.colour.rgb * g, 1.0);
+  return vec4<f32>(scene_bg(i.pos.xy) + halo_rgb(i) * g, 1.0);
+}
+
+/// The halo's hue: the lane's, or its colour source's at the capsule's middle (T30-004).
+fn halo_rgb(i: Out) -> vec3<f32> {
+  if (view.cbm.z == 1u) {
+    return morph_rgb(i.raw, i.colour.rgb, 0.5 * (i.yv.x + i.yv.y));
+  }
+  return i.colour.rgb;
 }
 
 /// The halo on the light scene, blended `min`: the backdrop mixed toward the lane's hue.
@@ -360,7 +402,7 @@ fn fs_glow_over(i: Out) -> @location(0) vec4<f32> {
   if (g < 0.0) {
     discard;
   }
-  return vec4<f32>(mix(scene_bg(i.pos.xy), i.colour.rgb, g), 1.0);
+  return vec4<f32>(mix(scene_bg(i.pos.xy), halo_rgb(i), g), 1.0);
 }
 
 /// The scene's backdrop (owner decision 2026-11-30): one triangle over the frame, at the scene's

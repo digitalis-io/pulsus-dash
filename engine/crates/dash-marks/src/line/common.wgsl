@@ -71,8 +71,14 @@ struct View {
   // [4, 4], 3 failing dots), 4 per vec4.
   band_pat: array<vec4<u32>, 3>,
   // T30-005: the value ramp: x 1 when on, y the LUT row's v, z and w the device rows of the
-  // domain's low (t = 0) and high (t = 1) values (2D only).
+  // domain's low (t = 0) and high (t = 1) values (in 3D their CSS rows).
   ramp: vec4<f32>,
+  // T30-004, in 3D and over the morph: x the 2D view's source, y the 3D view's (0 the series or
+  // the look's colouring, 1 the ramp, 2 the bands), z 1 when on, w 1 when the comparison lane is
+  // dashed; the bands' and the ramp's rows are then CSS px, read at the fragment's value row.
+  cbm: vec4<u32>,
+  // x: the morph's progress p.
+  cbp: vec4<f32>,
   // The hovered lane (x < 0: none) and its emphasis y 0..1 (owner decision 2026-11-30).
   hover: vec4<f32>,
 };
@@ -136,6 +142,55 @@ fn band_on(p: vec2<f32>) -> bool {
 fn ramp_at(y: f32) -> vec3<f32> {
   let t = clamp((view.ramp.z - y) / (view.ramp.z - view.ramp.w), 0.0, 1.0);
   return textureSampleLevel(ramp_tex, ramp_smp, vec2<f32>((t * 255.0 + 0.5) / 256.0, view.ramp.y), 0.0).rgb;
+}
+
+/// sRGB to linear and back (T30-004: the morph mixes the two views' colours in linear RGB).
+fn to_linear(c: vec3<f32>) -> vec3<f32> {
+  return select(pow((c + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
+}
+
+fn to_srgb(c: vec3<f32>) -> vec3<f32> {
+  let x = max(c, vec3<f32>(0.0));
+  return select(1.055 * pow(x, vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055), x * 12.92, x <= vec3<f32>(0.0031308));
+}
+
+/// A view's colour of a fragment at value row `y` (CSS px): `series` (the series colour in 2D,
+/// the look's in 3D), the ramp, or its band's colour.
+fn source_rgb(mode: u32, series: vec3<f32>, y: f32) -> vec3<f32> {
+  if (mode == 1u) {
+    return ramp_at(y);
+  }
+  if (mode == 2u) {
+    let b = band_colour(y);
+    return select(series, b.rgb, b.a > 0.0);
+  }
+  return series;
+}
+
+/// The morph endpoint rule (T30-004): at p = 0 the 2D view's colour, at p = 1 the 3D view's,
+/// between them mixed in linear RGB; equal ends do not crossfade.
+fn morph_rgb(raw: vec3<f32>, styled: vec3<f32>, y: f32) -> vec3<f32> {
+  let c3 = source_rgb(view.cbm.y, styled, y);
+  if (view.cbm.x == view.cbm.y && view.cbm.x != 0u) {
+    return c3;
+  }
+  let c2 = source_rgb(view.cbm.x, raw, y);
+  let p = clamp(view.cbp.x, 0.0, 1.0);
+  if (p <= 0.0) {
+    return c2;
+  }
+  if (p >= 1.0) {
+    return c3;
+  }
+  return to_srgb(mix(to_linear(c2), to_linear(c3), p));
+}
+
+/// The waterfall's comparison lane is dashed [6, 3] when every lane takes a colour source (T30-004).
+fn compare_gap(p: vec2<f32>, lane: u32) -> bool {
+  if (view.cbm.z == 0u || view.cbm.w == 0u || view.style.x <= 0.0 || f32(lane) != view.style.z) {
+    return false;
+  }
+  return fract(p.x / max(view.dpr, 1e-3) / 9.0) >= 6.0 / 9.0;
 }
 
 /// `rgb` (a series colour) under the item's colour source at device row `y` (2D): the value

@@ -5,6 +5,7 @@
  * in-place morph, full screen) keeps `View3DButton`, a small pressed key in its corner that
  * morphs or opens. On Canvas 2D both are disabled and say why ("3D needs the GPU engine").
  */
+import type { ColourSource } from '../engine/api';
 import { useId } from 'react';
 import type { View3dEntry } from '../charts/view3dSlot';
 import { IconButton } from '../kit/IconButton';
@@ -135,6 +136,32 @@ export function View3dLabels({ labels, onChange }: View3dLabelsProps) {
           { id: 'facing', label: t('chart.view3dLabelsFacing') },
         ]}
         value={labels}
+        onChange={onChange}
+      />
+    </div>
+  );
+}
+
+export interface View3dColourProps {
+  readonly colour: ColourSource;
+  readonly onChange: (c: ColourSource) => void;
+}
+
+/**
+ * The 3D workspace's colour source (T30 §4.3, #485): Series (the look's own colouring), Value or
+ * Thresholds, without Auto; session view state, never saved.
+ */
+export function View3dColour({ colour, onChange }: View3dColourProps) {
+  return (
+    <div className={cx(styles['look'])} data-view3d-colour={colour}>
+      <SegmentedControl
+        label={t('chart.view3dColour')}
+        options={[
+          { id: 'series', label: t('chart.view3dColourSeries') },
+          { id: 'value', label: t('chart.view3dColourValue') },
+          { id: 'thresholds', label: t('chart.view3dColourThresholds') },
+        ]}
+        value={colour}
         onChange={onChange}
       />
     </div>

@@ -317,7 +317,9 @@ it becomes a legend chip: "Value · lo–hi" or "Thresholds · n bands". `charts
 the model. The tooltip's swatch takes the colour at the row's value; with thresholds the row names
 its band ("◐ Watch ≥ 80 ms"). The hovered value is a caret on the bar. The legend's swatches take
 the paint at each series' Last value (`SeriesTable`, `LegendList`, `LegendCompact`). The bar shows
-the 2D view's source. In 3D it moves to the workspace modal (#485).
+the source of the view the frame is nearer. In 3D it is in the workspace modal, and across the
+morph a bar shown at one end only fades with the morph's weight
+([3D colour by](engine-3d.md#colour-by-in-3d)).
 
 **Log and symlog axes** (T30-002 on T27-006). The ramp follows the primary axis's scale. Canvas 2D
 places the ramp's low and high rows with the axes' `yData` and cuts the bands at the thresholds in

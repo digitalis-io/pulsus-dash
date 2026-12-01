@@ -156,8 +156,8 @@ fragment's row. Strokes and the ADR-0036 area take the colour per fragment (`col
 item's triangles keep their alpha profile and take the band colours (`scheme_pieces` with an `ok`
 base), or carry `ramp` so that `fill.wgsl` samples the ramp at each fragment's CSS row. Styled marks
 (the Marks item) take their colour at their centre's row on the CPU. A spec change that touches
-only these fields rebuilds the draw list but uploads no instances. The 3D views keep the series
-colours until #485.
+only these fields rebuilds the draw list but uploads no instances. In 3D and over the morph the
+Line item carries a `ColourMorph` instead ([3D colour by](engine-3d.md#colour-by-in-3d)).
 
 #### Draw styles
 

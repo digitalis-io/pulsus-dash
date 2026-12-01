@@ -18,6 +18,10 @@ struct ROut {
   @location(0) colour: vec4<f32>,
   // 1: the waterfall's veil, in what lies under the lanes there (`scene_bg`).
   @location(1) @interpolate(flat) veil: u32,
+  // T30-004: the fragment's value row (CSS px, before `view_proj`), and the series colour and its
+  // light (w).
+  @location(2) cy: f32,
+  @location(3) @interpolate(flat) tint: vec4<f32>,
 };
 
 fn hidden() -> ROut {
@@ -111,6 +115,8 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f3
   let rgb = base.rgb * mix(1.0, shade, select(0.0, view.cue.w, view.depth3d.w > 0.5));
   o.colour = vec4<f32>(rgb, base.a * a * fade);
   o.veil = veil;
+  o.cy = p.y;
+  o.tint = vec4<f32>(base.rgb, mix(1.0, shade, select(0.0, view.cue.w, view.depth3d.w > 0.5)));
   return o;
 }
 
@@ -122,6 +128,10 @@ fn fs(i: ROut) -> @location(0) vec4<f32> {
   if (i.veil == 1u) {
     // The veil is the scene under the lanes at this pixel (owner decision 2026-11-30).
     return vec4<f32>(scene_bg(i.pos.xy), i.colour.a);
+  }
+  if (view.cbm.z == 1u) {
+    // T30-004: the ribbon in its colour source at each fragment's value row.
+    return vec4<f32>(morph_rgb(i.tint.rgb, i.tint.rgb, i.cy) * i.tint.w, i.colour.a);
   }
   return i.colour;
 }

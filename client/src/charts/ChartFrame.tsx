@@ -50,6 +50,7 @@ import { emptyFrameData, validateFrameData } from '../data/frames';
 import type {
   CategoryRow,
   ChartFrame as EngineFrame,
+  ColourSource,
   EventMarker,
   FrameData,
   FrameSummary,
@@ -85,7 +86,7 @@ import { useTimeContext } from '../state/useTimeContext';
 import { size, space } from '../styles/tokens';
 import { useResolvedTheme } from '../theme/useResolvedTheme';
 import { BandList, ColourBar } from './ColourBar';
-import { BAR_MIN_PLOT, barModel, colourScaleOf, type ColourScale } from './colourScale';
+import { BAR_MIN_PLOT, barModel, colourScaleOf, sameScale, type ColourScale } from './colourScale';
 import stateStyles from '../theme/stateEncoding.module.css';
 import styles from './ChartFrame.module.css';
 import { ChartTooltip } from './ChartTooltip';
@@ -251,6 +252,8 @@ interface Workspace3d {
   readonly closing: boolean;
   /** The look the workspace's toggle chose. */
   readonly look: 'waterfall' | 'perspective';
+  /** The source its Colour control chose (T30 §4.3): the spec's `colourBy.d3`; null: the spec's. */
+  readonly colour?: ColourSource | null;
   /** How the lane labels lie (the workspace's "Labels" option). */
   readonly labels: 'along' | 'facing';
   readonly back: () => void;
@@ -432,6 +435,18 @@ let laneLabelsChoice: 'along' | 'facing' = 'along';
 /** Each panel's 3D look chosen this session (owner decision 2026-11-30), by panel id or title. */
 const looks = new Map<string, 'waterfall' | 'perspective'>();
 
+/** Each panel's 3D colour source chosen this session (T30 §4.3), by panel id or title. */
+const colours = new Map<string, ColourSource>();
+
+/**
+ * The 3D colour source a chart's workspace opens in (T30 §4.3): the panel's last choice this
+ * session, else its resolved 3D source; null for a chart without one (no Colour control).
+ */
+export function initialColour(p: ChartFrameProps): ColourSource | null {
+  if (p.spec.kind !== 'line' || p.spec.colourBy === undefined) return null;
+  return colours.get(p.panelId ?? p.spec.title) ?? p.spec.colourBy.d3;
+}
+
 /**
  * The 3D look a chart opens in: the panel's last choice this session, else Perspective for 16
  * lanes or fewer and the Waterfall above (owner decision 2026-11-30).
@@ -470,6 +485,10 @@ export function ChartFrame(props: ChartFrameProps) {
           onLook={(l) => {
             looks.set(props.panelId ?? props.spec.title, l);
           }}
+          initialColour={initialColour(props)}
+          onColour={(c) => {
+            colours.set(props.panelId ?? props.spec.title, c);
+          }}
           initialLabels={laneLabelsChoice}
           onLabels={(l) => {
             laneLabelsChoice = l;
@@ -478,7 +497,7 @@ export function ChartFrame(props: ChartFrameProps) {
           onBack={() => {
             setOpen3d(false);
           }}
-          chart={(closing, look, labels) => (
+          chart={(closing, look, labels, colour) => (
             <ChartFrameBody
               {...withoutSizeMemo(props)}
               fill
@@ -486,6 +505,7 @@ export function ChartFrame(props: ChartFrameProps) {
               workspace={{
                 closing,
                 look,
+                colour,
                 labels,
                 back: () => {
                   setOpen3d(false);
@@ -629,13 +649,22 @@ function ChartFrameBody({
     // The workspace's "Labels" option (the default `along` is absent).
     const pinned =
       named.kind === 'line' && labels3d === 'facing' ? { ...named, laneLabels: labels3d } : named;
-    if (pinned.kind !== 'line' || areaAllowed) return pinned;
+    // The workspace's Colour control (T30 §4.3): its source in 3D, a uniform-only change.
+    const ws = workspace?.colour;
+    const coloured =
+      pinned.kind === 'line' && ws !== undefined && ws !== null && glowAllowed
+        ? {
+            ...pinned,
+            colourBy: { ...(pinned.colourBy ?? { d2: 'series', axis: 'left' }), d3: ws },
+          }
+        : pinned;
+    if (coloured.kind !== 'line' || areaAllowed) return coloured;
     // T27-003: and no styled fill either (ADR-0036 decision 5).
-    const unshaded = pinned.area === true ? { ...pinned, area: false } : pinned;
+    const unshaded = coloured.area === true ? { ...coloured, area: false } : coloured;
     return unshaded.style !== undefined && unshaded.style.fill !== null
       ? { ...unshaded, style: { ...unshaded.style, fill: null } }
       : unshaded;
-  }, [spec, valueRange, areaAllowed, glowAllowed, lanes, labels3d]);
+  }, [spec, valueRange, areaAllowed, glowAllowed, lanes, labels3d, workspace?.colour]);
   // An equal spec keeps its identity: a panel's run makes a new spec object on every load, and a
   // new spec is a layout input (it redraws the layer and drops the hover and a held follow).
   const [engineSpec, setEngineSpec] = useState(nextSpec);
@@ -742,11 +771,25 @@ function ChartFrameBody({
   ) {
     setAutoAxis({ min: axisNow.min, max: axisNow.max });
   }
-  // T30-007: the colour scale of the 2D view (the 3D view's is the workspace's, #485).
-  const colourScale = useMemo(
-    () => (view3d.p > 0 ? null : colourScaleOf(engineSpec, '2d', summary, autoAxis, theme)),
-    [engineSpec, summary, autoAxis, theme, view3d.p],
-  );
+  // T30-007: the colour scale of each view's source; the tooltip and the legend take the one the
+  // view is nearer (T30-004: across the morph, a bar shown at one end fades with its weight).
+  const p3 = view3d.p;
+  const scales = useMemo(() => {
+    const s2 = colourScaleOf(engineSpec, '2d', summary, autoAxis, theme);
+    const s3 = p3 > 0 ? colourScaleOf(engineSpec, '3d', summary, autoAxis, theme) : null;
+    return { s2, s3 };
+  }, [engineSpec, summary, autoAxis, theme, p3]);
+  const colourScale = p3 < 0.5 ? scales.s2 : scales.s3;
+  const colourBars = useMemo(() => {
+    const { s2, s3 } = scales;
+    if (p3 <= 0) return s2 === null ? [] : [{ scale: s2, weight: 1 }];
+    if (p3 >= 1) return s3 === null ? [] : [{ scale: s3, weight: 1 }];
+    if (sameScale(s2, s3) && s2 !== null) return [{ scale: s2, weight: 1 }];
+    return [
+      ...(s2 === null ? [] : [{ scale: s2, weight: 1 - p3 }]),
+      ...(s3 === null ? [] : [{ scale: s3, weight: p3 }]),
+    ];
+  }, [scales, p3]);
   useEffect(() => {
     onColourScale?.(colourScale);
   }, [onColourScale, colourScale]);
@@ -1387,12 +1430,15 @@ function ChartFrameBody({
       ? engineSpec
       : null;
   const bandList = bandSpec !== null;
-  const barModelNow =
-    colourScale === null || plot === null
-      ? null
-      : barModel(colourScale, plot.height, unitLabel(colourScale.unit));
+  const bars =
+    plot === null
+      ? []
+      : colourBars.map((b) => ({
+          ...b,
+          model: barModel(b.scale, plot.height, unitLabel(b.scale.unit)),
+        }));
   const room =
-    bandList || (barModelNow !== null && plot !== null && plot.width >= BAR_MIN_PLOT)
+    bandList || (bars.length > 0 && plot !== null && plot.width >= BAR_MIN_PLOT)
       ? bandList
         ? styles['colourRoomWide']
         : styles['colourRoom']
@@ -1576,9 +1622,17 @@ function ChartFrameBody({
           lanes3d={in3d && spec.kind === 'line'}
         />
       )}
-      {colourScale !== null && barModelNow !== null && plot !== null && (
-        <ColourBar scale={colourScale} model={barModelNow} plot={plot} value={hoverValue} />
-      )}
+      {plot !== null &&
+        bars.map((b) => (
+          <ColourBar
+            key={b.scale.source}
+            scale={b.scale}
+            model={b.model}
+            plot={plot}
+            value={b.scale === colourScale ? hoverValue : null}
+            weight={b.weight}
+          />
+        ))}
       {bandSpec !== null && plot !== null && (
         <BandList
           lines={bandSpec.thresholds ?? []}

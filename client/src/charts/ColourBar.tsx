@@ -26,6 +26,8 @@ export interface ColourBarProps {
   readonly plot: PlotRect;
   /** The hovered value; null = no caret. */
   readonly value: number | null;
+  /** Its weight across the morph (T30-004): its opacity; absent = 1. */
+  readonly weight?: number;
 }
 
 const px = (n: number): string => `${String(n)}px`;
@@ -37,7 +39,7 @@ function place(el: HTMLElement | null, x: number, y: number, h?: number): void {
   if (h !== undefined) el.style.height = px(h);
 }
 
-export function ColourBar({ scale, model, plot, value }: ColourBarProps) {
+export function ColourBar({ scale, model, plot, value, weight = 1 }: ColourBarProps) {
   const barRef = useRef<HTMLDivElement>(null);
   const chipRef = useRef<HTMLDivElement>(null);
   const narrow = plot.width < BAR_MIN_PLOT;
@@ -50,6 +52,7 @@ export function ColourBar({ scale, model, plot, value }: ColourBarProps) {
     const bar = barRef.current;
     place(bar, 0, plot.y, plot.height);
     if (bar === null) return;
+    bar.style.opacity = String(weight);
     bar.style.setProperty('--bar-ramp', model.gradient ?? 'none');
     for (const el of bar.querySelectorAll<HTMLElement>('[data-at]')) {
       const from = Number(el.dataset['at']);
@@ -61,7 +64,7 @@ export function ColourBar({ scale, model, plot, value }: ColourBarProps) {
         el.style.height = px(Math.max(0, (to - from) * plot.height));
       }
     }
-  }, [narrow, plot, model, value]);
+  }, [narrow, plot, model, value, weight]);
   if (narrow) {
     return (
       <div ref={chipRef} className={cx(styles['chip'])} data-colour-chip="" aria-hidden="true">
