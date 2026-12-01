@@ -272,6 +272,10 @@ class Canvas2DFrame implements ChartFrame {
   private events: readonly EventMarker[] = [];
   /** The last `setSelection` (ADR-0025); null = none. */
   private selection: FrameSelection | null = null;
+  /** The last `setEmphasis` (#535): the host's emphasised series; null = none. */
+  private hostEmphasis: string | null = null;
+  /** The emphasised series the layer cache was drawn with (#535); null = none. */
+  private drawnEmphasis: string | null = null;
   private theme: ThemeName = 'dark';
   private cssW = 0;
   private cssH = 0;
@@ -663,6 +667,16 @@ class Canvas2DFrame implements ChartFrame {
       return;
     }
     this.invalidate();
+  }
+
+  /**
+   * The host's emphasised series (#535): a line draws it in the next frame as its own pointer
+   * hover's line (which wins over it); an equal key redraws nothing.
+   */
+  setEmphasis(key: string | null): void {
+    if (this.disposed || key === this.hostEmphasis) return;
+    this.hostEmphasis = key;
+    this.schedule();
   }
 
   setTheme(t: ThemeName): void {
@@ -1070,6 +1084,16 @@ class Canvas2DFrame implements ChartFrame {
         this.emit('hover', hover);
       }
     }
+    // #535: the emphasised series (the hovered line, else the host's) changed: the layer again.
+    const emphasis = this.emphasisOf(hover);
+    if (emphasis !== this.drawnEmphasis) {
+      this.drawnEmphasis = emphasis;
+      if (this.spec?.kind === 'line') {
+        this.setModel(this.drawLayer(this.layerCtx));
+        this.layerStale = false;
+        blit = true;
+      }
+    }
     this.drawVisible(hover, blit);
     // Never at a zero size or disposed.
     this.presented(glide);
@@ -1146,6 +1170,7 @@ class Canvas2DFrame implements ChartFrame {
       minBand: this.spec.kind === 'stat' ? 0 : minValueBand(ctx, axisUnitOf(this.spec)),
       events: this.events,
       selection: this.selection,
+      emphasis: this.drawnEmphasis,
       dpr: this.dpr,
       scratch: this.dim,
       reveal: this.revealNow(v),
@@ -1236,6 +1261,12 @@ class Canvas2DFrame implements ChartFrame {
     else if (hist !== null)
       drawHistOverlay(ctx, hist, themeColours(this.theme), this.hist.overlay());
     else drawOverlay(ctx, this.model, themeColours(this.theme), hover, this.ctl.box());
+  }
+
+  /** The emphasised series (#535): the pointer's hovered line, else the host's. */
+  private emphasisOf(hover: HoverEvent | null): string | null {
+    const lane = hover !== null && 'lane' in hover ? hover.lane : undefined;
+    return lane ?? this.hostEmphasis;
   }
 
   private currentHover(): HoverEvent | null {

@@ -9,6 +9,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { QueryClient } from '@tanstack/react-query';
 import { createMemoryRouter, RouterProvider } from 'react-router';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StubApi } from '../api/StubApi';
 import { Providers } from '../app/providers';
@@ -70,14 +71,41 @@ function Host({ spec }: { spec: VisSpec }) {
   );
 }
 
-function mount(engine: FakeEngine, api: StubApi, host?: VisSpec, data: FrameData = DATA) {
+/** A host that re-renders on every 3D state the chart reports (a board panel's header does). */
+function Rerendering() {
+  const [p, setP] = useState(0);
+  return (
+    <div data-host-p={p}>
+      <ChartFrame
+        spec={LINE}
+        data={DATA}
+        onView3d={(v) => {
+          setP(v.p);
+        }}
+      />
+    </div>
+  );
+}
+
+function mount(
+  engine: FakeEngine,
+  api: StubApi,
+  host?: VisSpec | 'rerendering',
+  data: FrameData = DATA,
+) {
   const router = createMemoryRouter(
     [
       {
         path: '/t/:tenant/x',
         element: (
           <ChartEngineContext.Provider value={engine}>
-            {host === undefined ? <ChartFrame spec={LINE} data={data} /> : <Host spec={host} />}
+            {host === undefined ? (
+              <ChartFrame spec={LINE} data={data} />
+            ) : host === 'rerendering' ? (
+              <Rerendering />
+            ) : (
+              <Host spec={host} />
+            )}
           </ChartEngineContext.Provider>
         ),
       },
@@ -117,7 +145,7 @@ afterEach(() => {
 });
 
 describe('unit:workspace-3d', () => {
-  it('the 3D button opens the workspace on the same data, morphs in, and reverses on Esc', async () => {
+  it('the 3D button opens the workspace on the same data, morphs in; Esc closes it at once', async () => {
     const engine = fakeEngine();
     const api = new StubApi();
     const queries = vi.spyOn(api, 'queryRange');
@@ -145,17 +173,16 @@ describe('unit:workspace-3d', () => {
     // The look toggle.
     await userEvent.click(screen.getByRole('radio', { name: 'Perspective' }));
     expect(ws.last('setView3dStyle')).toEqual(['perspective']);
-    // Esc: back to 2D first; the modal stays until the chart is in 2D.
+    // Esc (owner decision 2026-12-01): the modal goes at once, never waiting on the chart, which
+    // stops drawing at once and is torn down once the modal is gone.
     fireEvent.keyDown(dialog, { key: 'Escape' });
-    await waitFor(() => {
-      expect(views(ws).at(-1)).toEqual(['2d', 'morph']);
-    });
-    expect(screen.getByRole('dialog')).toBeTruthy();
-    act(() => {
-      ws.emit('view3d', { available: true, view: '2d', p: 0 });
-    });
+    expect(ws.calls.some((c) => c.method === 'freeze')).toBe(true);
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(views(ws).at(-1)).toEqual(['3d', 'morph']);
+    await waitFor(() => {
+      expect(ws.disposed).toBe(1);
     });
     // Focus returns to the panel's 3D button.
     await waitFor(() => {
@@ -189,6 +216,69 @@ describe('unit:workspace-3d', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
+  });
+
+  it('Close never waits on the chart, however often the host re-renders', async () => {
+    // The 3D Close that was slow or stuck (owner bug 2026-12-01): every 3D state re-rendered the
+    // board panel, each re-render asked for the morph out again (restarting it), and the modal
+    // waited for it. Now the modal goes at once and the chart only stops drawing.
+    const engine = fakeEngine();
+    mount(engine, new StubApi(), 'rerendering');
+    const panel = engine.frames[0];
+    if (panel === undefined) throw new Error('no frame');
+    ready(panel);
+    await userEvent.click(screen.getByRole('button', { name: '3D view' }));
+    await screen.findByRole('dialog');
+    const ws = engine.frames[1];
+    if (ws === undefined) throw new Error('no workspace frame');
+    ready(ws);
+    act(() => {
+      ws.emit('view3d', { available: true, view: '3d', p: 1, style: 'waterfall' });
+    });
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    act(() => {
+      ws.emit('view3d', { available: true, view: '3d', p: 1, style: 'waterfall' });
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(views(ws).filter(([v]) => v === '2d')).toEqual([]);
+    // The host hears the chart is back in 2D (a board panel's comparison layers end).
+    expect(document.querySelector('[data-host-p]')?.getAttribute('data-host-p')).toBe('0');
+    expect(ws.calls.filter((c) => c.method === 'freeze').length).toBeGreaterThan(0);
+    // The console lines of the close: the reason, then hidden and teardown with their times.
+    await waitFor(() => {
+      expect(ws.disposed).toBe(1);
+    });
+    const lines = info.mock.calls.map((c) => String(c[0]));
+    expect(lines[0]).toBe('pulsus 3d: close button');
+    expect(lines.some((l) => /^pulsus 3d: close hidden in \d+ ms$/.test(l))).toBe(true);
+    expect(lines.some((l) => /^pulsus 3d: close teardown in \d+ ms$/.test(l))).toBe(true);
+  });
+
+  it('Close closes even when the chart never comes back to 2D (a busy engine)', async () => {
+    const engine = fakeEngine();
+    mount(engine, new StubApi());
+    const panel = engine.frames[0];
+    if (panel === undefined) throw new Error('no frame');
+    ready(panel);
+    await userEvent.click(screen.getByRole('button', { name: '3D view' }));
+    await screen.findByRole('dialog');
+    const ws = engine.frames[1];
+    if (ws === undefined) throw new Error('no workspace frame');
+    ready(ws);
+    act(() => {
+      ws.emit('view3d', { available: true, view: '3d', p: 1, style: 'waterfall' });
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    // The engine never acknowledges: the modal still closes, within the morph and a margin.
+    await waitFor(
+      () => {
+        expect(screen.queryByRole('dialog')).toBeNull();
+      },
+      { timeout: 2000 },
+    );
   });
 
   it('the header shows the title with a 3D tag, on the glass material', async () => {

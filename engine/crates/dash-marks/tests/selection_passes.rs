@@ -617,3 +617,121 @@ fn dim_layer_lifecycle() {
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// Each Line item's emphasis.
+fn line_emphases(list: &DrawList) -> Vec<Option<dash_marks::Emphasis>> {
+    list.items
+        .iter()
+        .filter_map(|i| match i {
+            MarkItem::Line { emphasis, .. } => Some(emphasis.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The coverage of colour `c` over background `bg` summed down column `x` within ±`r` rows of `y`
+/// (a stroke's width in device px there).
+fn coverage(img: &Image, x: u32, y: f64, r: i64, bg: [u8; 3], c: [u8; 3]) -> f64 {
+    let d: Vec<f64> = (0..3).map(|k| f64::from(c[k]) - f64::from(bg[k])).collect();
+    let l2: f64 = d.iter().map(|v| v * v).sum();
+    (-r..=r)
+        .map(|dy| {
+            let row = (y.floor() as i64 + dy).max(0) as u32;
+            let p = img.at(x, row);
+            let dot: f64 = (0..3)
+                .map(|k| (f64::from(p[k]) - f64::from(bg[k])) * d[k])
+                .sum();
+            (dot / l2).clamp(0.0, 1.0)
+        })
+        .sum()
+}
+
+/// #535, a 2D hover's emphasis (dash-scene `emphasise_2d`) on `S3` with a2 hovered, T1 and T2:
+/// (a) a1 composited at 60 % mid-segment; (b) a2 at its colour, about 1.5× as wide;
+/// (c) the passes A1, A2, A3, C(1), no underlay; (d) a selection wins: its list is unchanged;
+/// (e) with an area (ADR-0036) the area pass stays first, in place of A1.
+#[test]
+fn hover_passes() {
+    let chunk = s3();
+    let mut failures = Vec::new();
+    for tier in [Tier::T1, Tier::T2] {
+        let ctx = ctx(tier);
+        let plain_b = build_frame(&viewport(
+            &chunk,
+            (800.0, 240.0),
+            Theme::Dark,
+            LINE,
+            SelectionIn::default(),
+        ));
+        let mut hovered = plain_b.list.clone();
+        dash_scene::emphasise_2d(&mut hovered, 0xa2, Theme::Dark);
+        let plain = fresh(&ctx, &plain_b.list);
+        let (hov, r) = draw(&ctx, RendererOptions::default(), &hovered);
+        let bg = rgb(plain_b.list.clear);
+        let (a1, a2) = (
+            rgb(series_colour(&plain_b.list, 0)),
+            rgb(series_colour(&plain_b.list, 1)),
+        );
+        let guides = guide_rows(&plain_b.list);
+        // (a) a1 dimmed to 60 %.
+        let f = 15.5 / 60.0;
+        let Some((x1, y1)) = full_pixel(&plain, &plain_b, f, y_of(&plain_b, 30.0 * f), a1, &guides)
+        else {
+            panic!("{tier:?}: no full a1 pixel")
+        };
+        if !near(hov.at(x1, y1), blend(bg, a1, 0.6), 2) {
+            failures.push(format!("{tier:?} (a): a1 {:?}", hov.at(x1, y1)));
+        }
+        // (b) a2 at its colour, wider (its summed coverage down a column, a1 and a3 far away).
+        let ya = y_of(&plain_b, 30.0 - 30.0 * f);
+        let Some((x2, _)) = full_pixel(&plain, &plain_b, f, ya, a2, &guides) else {
+            panic!("{tier:?}: no full a2 pixel")
+        };
+        let (was, now) = (
+            coverage(&plain, x2, ya, 6, bg, a2),
+            coverage(&hov, x2, ya, 6, bg, a2),
+        );
+        if now < was * 1.3 {
+            failures.push(format!(
+                "{tier:?} (b): a2 {now:.2} px wide, {was:.2} without"
+            ));
+        }
+        // (c) The passes.
+        let want = [PassKind::A1, PassKind::A2, PassKind::A3, PassKind::C(1)];
+        if r.last_passes() != want {
+            failures.push(format!("{tier:?} (c): passes {:?}", r.last_passes()));
+        }
+        // (d) A selection wins.
+        let sel_b = build_frame(&viewport(
+            &chunk,
+            (800.0, 240.0),
+            Theme::Dark,
+            LINE,
+            keys(&[A1]),
+        ));
+        let mut sel = sel_b.list.clone();
+        dash_scene::emphasise_2d(&mut sel, 0xa2, Theme::Dark);
+        if line_emphases(&sel) != line_emphases(&sel_b.list) {
+            failures.push(format!(
+                "{tier:?} (d): the hover changed a selection's list"
+            ));
+        }
+        // (e) The area stays.
+        let area_json = r#"{"kind":"line","title":"T","unit":{"kind":"none"},"area":true}"#;
+        let area_b = build_frame(&viewport(
+            &chunk,
+            (800.0, 240.0),
+            Theme::Dark,
+            area_json,
+            SelectionIn::default(),
+        ));
+        let mut area = area_b.list.clone();
+        dash_scene::emphasise_2d(&mut area, 0xa2, Theme::Dark);
+        let (_, ra) = draw(&ctx, RendererOptions::default(), &area);
+        let want = [PassKind::Area, PassKind::A2, PassKind::A3, PassKind::C(1)];
+        if ra.last_passes() != want {
+            failures.push(format!("{tier:?} (e): passes {:?}", ra.last_passes()));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

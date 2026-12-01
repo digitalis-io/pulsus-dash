@@ -15,6 +15,7 @@
  * | `resize` | `resize`, `layoutChanged` | `resize` |
  * | `setEvents` (C2c1) | the same array: nothing; a band flip (none ↔ some, Canvas 2D's rule): `layoutChanged` | same call |
  * | `setSelection` | — | same call (kept, not drawn) |
+ * | `setEmphasis` (#535) | — | same call |
  * | `dispose` | `dispose` | `dispose` |
  *
  * Hover, click select and the box band (plan #68 C2b §4.1): the controller's camera and overlay
@@ -82,6 +83,8 @@ export class ControlledFrame implements ChartFrame {
   private readonly listeners = new Map<keyof FrameEvents, Set<Listener>>();
   private readonly offs: (() => void)[] = [];
   private disposed = false;
+  /** Torn down (`dispose`); `disposed` alone: frozen too (`freeze`), it draws nothing more. */
+  private torn = false;
   /** The batch (plan #68 C2b §4.1): what the next flush writes, and whether one is scheduled. */
   private cameraDirty = false;
   private overlayDirty = false;
@@ -462,6 +465,13 @@ export class ControlledFrame implements ChartFrame {
     this.inner.setSelection(sel, { cut: this.reduced() });
   }
 
+  /** The host's emphasised series (#535): the same call, drawn by the worker from its layer. */
+  setEmphasis(key: string | null): void {
+    if (this.disposed) return;
+    this.flush();
+    this.inner.setEmphasis?.(key);
+  }
+
   resize(cssWidth: number, cssHeight: number, dpr: number): void {
     if (this.disposed) return;
     this.cssW = cssWidth;
@@ -622,8 +632,25 @@ export class ControlledFrame implements ChartFrame {
     };
   }
 
-  dispose(): void {
+  /**
+   * Stops drawing at once (the 3D workspace's Close, owner decision 2026-12-01): the view's
+   * animation frames, the 3D input and any tween stop, and nothing more reaches the engine frame;
+   * the picture on the canvas stays until `dispose`, which tears it down.
+   */
+  freeze(): void {
     if (this.disposed) return;
+    this.disposed = true;
+    this.view.dispose();
+    this.view3dInput?.();
+    this.view3dInput = null;
+    if (this.animation !== null) this.cancelFrame(this.animation);
+    this.animation = null;
+    this.controller.suspend(true);
+  }
+
+  dispose(): void {
+    if (this.torn) return;
+    this.torn = true;
     this.clearLanding();
     this.disposed = true;
     this.view.dispose();

@@ -32,6 +32,8 @@
  * non-empty size), so a re-created frame draws in its first animation frame.
  */
 import {
+  lazy,
+  Suspense,
   useCallback,
   useContext,
   useId,
@@ -66,7 +68,7 @@ import type {
   VisSpec,
 } from '../engine/api';
 import { View3DButton } from '../panels/View3DButton';
-import { Chart3DWorkspace } from './Chart3DWorkspace';
+import { noteClose3d, whenIdle } from './close3d';
 import { View3dSlotContext, type View3dEntry } from './view3dSlot';
 import type { ComparisonLayer } from '../data/frames';
 import { ChartUnsupportedError } from '../engine/canvas2d/Canvas2DEngine';
@@ -83,7 +85,7 @@ import { FollowGateContext, type FollowGateKey } from '../state/followGate';
 import { useFollowing, type ResolvedWindow } from '../state/followWindow';
 import { useTimeZone } from '../state/timeZone';
 import { useTimeContext } from '../state/useTimeContext';
-import { size, space } from '../styles/tokens';
+import { motion, size, space } from '../styles/tokens';
 import { useResolvedTheme } from '../theme/useResolvedTheme';
 import { BandList, ColourBar } from './ColourBar';
 import { BAR_MIN_PLOT, barModel, colourScaleOf, sameScale, type ColourScale } from './colourScale';
@@ -97,6 +99,7 @@ import { useWheelHint } from './WheelHint';
 import {
   axisNoteText,
   crosshairText,
+  emphasisKey,
   eventText,
   issueText,
   lanesText,
@@ -222,6 +225,16 @@ export interface ChartFrameProps {
   /** Each crosshair hover and its end (null): the legend shows the hovered values. */
   readonly onHover?: (h: HoverEvent | null) => void;
   /**
+   * A line chart's series emphasised from outside (#535): the legend row under the pointer; its
+   * line is drawn as a hovered one. Absent or null = none.
+   */
+  readonly emphasis?: string | null;
+  /**
+   * The series a line chart's own hover emphasises changed (#535): the line under the pointer, or
+   * the keyboard crosshair's row; null when none. The legend highlights its row.
+   */
+  readonly onEmphasis?: (key: string | null) => void;
+  /**
    * The panel's legend name template (#204): the tooltip, the crosshair text and the Inspector
    * name each series by it; absent or null = the full label set.
    */
@@ -248,7 +261,10 @@ export interface ChartFrameProps {
 
 /** The workspace chart's link to its modal (`view3dMode: 'workspace'`). */
 interface Workspace3d {
-  /** A close was asked: morph back to 2D, then call `back`. */
+  /**
+   * A close was asked (owner decision 2026-12-01): the modal is already going; the frame stops
+   * drawing at once (`freeze`) and is torn down in idle time once the modal is gone.
+   */
   readonly closing: boolean;
   /** The look the workspace's toggle chose. */
   readonly look: 'waterfall' | 'perspective';
@@ -256,7 +272,6 @@ interface Workspace3d {
   readonly colour?: ColourSource | null;
   /** How the lane labels lie (the workspace's "Labels" option). */
   readonly labels: 'along' | 'facing';
-  readonly back: () => void;
 }
 
 /** What the body adds to the public props: the workspace link, the panel's opener. */
@@ -458,6 +473,14 @@ export function initialLook(p: ChartFrameProps): 'waterfall' | 'perspective' {
   return lanes <= 16 ? 'perspective' : 'waterfall';
 }
 
+/** The 3D workspace, loaded as it first opens (its own chunk). */
+const Chart3DWorkspace = lazy(() =>
+  import('./Chart3DWorkspace').then((m) => ({ default: m.Chart3DWorkspace })),
+);
+
+/** The longest a closed 3D workspace stays mounted: its shrink (`motion.zoom-close`) and a frame. */
+const CLOSE_UNMOUNT_MS = motion['zoom-close'] + 40;
+
 /**
  * A chart (ADR-0014 §3): its frame, and with the 3D view in a modal (the default, owner decision
  * 2026-11-30) the 3D workspace that opens from it.
@@ -466,6 +489,17 @@ export function ChartFrame(props: ChartFrameProps) {
   const [open3d, setOpen3d] = useState(false);
   const [mounted3d, setMounted3d] = useState(false);
   const origin = useRef<Element | null>(null);
+  // A closed workspace goes once its shrink has played (owner decision 2026-12-01): unmounted by
+  // then even if the exit animation's end never arrives (a busy page), never waiting on the engine.
+  useEffect(() => {
+    if (open3d || !mounted3d) return;
+    const id = window.setTimeout(() => {
+      setMounted3d(false);
+    }, CLOSE_UNMOUNT_MS);
+    return () => {
+      window.clearTimeout(id);
+    };
+  }, [open3d, mounted3d]);
   if ((props.view3dMode ?? 'modal') !== 'modal') return <ChartFrameBody {...props} />;
   return (
     <>
@@ -478,42 +512,41 @@ export function ChartFrame(props: ChartFrameProps) {
         }}
       />
       {mounted3d && (
-        <Chart3DWorkspace
-          title={props.spec.title === '' ? t('chart.view3d') : props.spec.title}
-          isOpen={open3d}
-          initialLook={initialLook(props)}
-          onLook={(l) => {
-            looks.set(props.panelId ?? props.spec.title, l);
-          }}
-          initialColour={initialColour(props)}
-          onColour={(c) => {
-            colours.set(props.panelId ?? props.spec.title, c);
-          }}
-          initialLabels={laneLabelsChoice}
-          onLabels={(l) => {
-            laneLabelsChoice = l;
-          }}
-          origin={() => origin.current}
-          onBack={() => {
-            setOpen3d(false);
-          }}
-          chart={(closing, look, labels, colour) => (
-            <ChartFrameBody
-              {...withoutSizeMemo(props)}
-              fill
-              view3dMode="workspace"
-              workspace={{
-                closing,
-                look,
-                colour,
-                labels,
-                back: () => {
-                  setOpen3d(false);
-                },
-              }}
-            />
-          )}
-        />
+        <Suspense fallback={null}>
+          <Chart3DWorkspace
+            title={props.spec.title === '' ? t('chart.view3d') : props.spec.title}
+            isOpen={open3d}
+            initialLook={initialLook(props)}
+            onLook={(l) => {
+              looks.set(props.panelId ?? props.spec.title, l);
+            }}
+            initialColour={initialColour(props)}
+            onColour={(c) => {
+              colours.set(props.panelId ?? props.spec.title, c);
+            }}
+            initialLabels={laneLabelsChoice}
+            onLabels={(l) => {
+              laneLabelsChoice = l;
+            }}
+            origin={() => origin.current}
+            onBack={() => {
+              setOpen3d(false);
+            }}
+            chart={(closing, look, labels, colour) => (
+              <ChartFrameBody
+                {...withoutSizeMemo(props)}
+                fill
+                view3dMode="workspace"
+                workspace={{
+                  closing,
+                  look,
+                  colour,
+                  labels,
+                }}
+              />
+            )}
+          />
+        </Suspense>
       )}
     </>
   );
@@ -536,6 +569,8 @@ function ChartFrameBody({
   onSummary,
   stale = NO_STALE,
   onHover,
+  emphasis = null,
+  onEmphasis,
   surface = 'chart',
   legendFormat = null,
   fetching = false,
@@ -793,12 +828,11 @@ function ChartFrameBody({
   useEffect(() => {
     onColourScale?.(colourScale);
   }, [onColourScale, colourScale]);
-  // The workspace (owner decision 2026-11-30): into 3D once its chart is drawn; back to 2D when
-  // a close is asked, then the modal closes (it shrinks back into the panel).
+  // The workspace (owner decision 2026-11-30): into 3D once its chart is drawn. A close (owner
+  // decision 2026-12-01) never waits on it: the modal goes at once and the frame stops drawing.
   const opened3d = useRef(false);
   const ready3d = view3d.available && summary !== null;
   const closing3d = workspace?.closing === true;
-  const back3d = workspace?.back;
   useEffect(() => {
     if (view3dMode !== 'workspace' || closing3d || opened3d.current || !ready3d) return;
     opened3d.current = true;
@@ -835,18 +869,28 @@ function ChartFrameBody({
   }, [slot, slotted, has3d, view3d]);
   useEffect(() => {
     if (!closing3d) return;
-    if (at2d) {
-      back3d?.();
-      return;
-    }
-    frameRef.current?.setView('2d', 'morph');
-  }, [closing3d, at2d, back3d]);
+    frameRef.current?.freeze?.();
+    // The frame reports no more 3D states: its host hears it is back in 2D (a board panel's
+    // comparison layers, held while its chart is in 3D, end).
+    latest.current.onView3d?.({ available: true, view: '2d', p: 0 });
+  }, [closing3d]);
   const [{ hover: engineHover, selected }, setHoverState] = useState<HoverState>({
     hover: null,
     selected: 0,
   });
   // The engines name rows by their full label sets; the legend name template renames them (#204).
   const hover = useMemo(() => namedHover(engineHover, names), [engineHover, names]);
+  // #535: the series this line chart's own hover emphasises (the line under the pointer, or the
+  // keyboard crosshair's row), and the one the frame is asked to draw so besides its own pointer's
+  // (the keyboard's row, else the legend's).
+  const ownEmphasis = spec.kind === 'line' ? emphasisKey(hover, selected) : null;
+  const askedEmphasis =
+    spec.kind !== 'line' ? null : hover?.source === 'keyboard' ? ownEmphasis : emphasis;
+  const emphasisRef = useRef(askedEmphasis);
+  const onEmphasisRef = useRef(onEmphasis);
+  useEffect(() => {
+    onEmphasisRef.current = onEmphasis;
+  });
   const [mark, setMark] = useState<MarkEvent | null>(null);
   const markRef = useRef<HTMLDivElement>(null);
   const geoTipRef = useRef<HTMLDivElement>(null);
@@ -1044,6 +1088,7 @@ function ChartFrameBody({
     frame.setTheme(l.theme);
     frame.setEvents(l.events);
     frame.setSelection(selectionRef.current);
+    frame.setEmphasis?.(emphasisRef.current);
     l.onFrame?.(frame);
     // A new canvas is blank.
     setDrawnTo(false, false);
@@ -1089,7 +1134,16 @@ function ChartFrameBody({
       for (const off of offs) off();
       ro.disconnect();
       mql?.removeEventListener('change', onDpr);
-      frame.dispose();
+      // The workspace's frame is torn down in idle time once its modal is gone (owner decision
+      // 2026-12-01), so the close's motion never waits on the engine.
+      if (view3dMode === 'workspace') {
+        frame.freeze?.();
+        noteClose3d('hidden');
+        whenIdle(() => {
+          frame.dispose();
+          noteClose3d('teardown');
+        });
+      } else frame.dispose();
       canvas.remove();
       delete host.dataset['frameId'];
       delete host.dataset['view'];
@@ -1114,6 +1168,7 @@ function ChartFrameBody({
     showWheelHint,
     panelId,
     members,
+    view3dMode,
   ]);
 
   useEffect(() => {
@@ -1290,6 +1345,19 @@ function ChartFrameBody({
     selectionRef.current = selection;
     frameRef.current?.setSelection(selection);
   }, [selection]);
+  useEffect(() => {
+    emphasisRef.current = askedEmphasis;
+    frameRef.current?.setEmphasis?.(askedEmphasis);
+  }, [askedEmphasis]);
+  useEffect(() => {
+    onEmphasisRef.current?.(ownEmphasis);
+  }, [ownEmphasis]);
+  useEffect(
+    () => () => {
+      onEmphasisRef.current?.(null);
+    },
+    [],
+  );
 
   // The summary label follows the spec (title, unit, kind) and the zone as well as the summary: the
   // engine emits `a11y` only when the numbers change.
@@ -1472,6 +1540,8 @@ function ChartFrameBody({
       // Drawn at the current size with every label (#69 Part 1: a label may wait for a lazy face).
       data-frame-drawn={drawn ? 'true' : 'false'}
       data-selection-keys={selection === null ? '' : selection.keys.join(',')}
+      // #535: the series the line is asked to emphasise (its own hover's, else the legend's).
+      data-emphasis={(ownEmphasis ?? askedEmphasis) || undefined}
       data-plot={plot === null ? undefined : [plot.x, plot.y, plot.width, plot.height].join(',')}
       data-value-axis={valueAxisAttr(summary)}
       data-has-3d={has3d ? '' : undefined}
@@ -1620,6 +1690,7 @@ function ChartFrameBody({
           stacked={spec.kind === 'line' && spec.style?.stack != null}
           scale={colourScale}
           lanes3d={in3d && spec.kind === 'line'}
+          emphasis={ownEmphasis}
         />
       )}
       {plot !== null &&

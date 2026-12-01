@@ -63,6 +63,9 @@ pub enum Pose {
     Yaw(f64),
     /// The perspective look on its level floor (owner decision 2026-11-30).
     Floor,
+    /// The floor dollied in and orbited, so the lanes' ends run off the canvas and the labels
+    /// along them slide back along their lanes (owner decision 2026-12-01).
+    FloorNear,
 }
 
 thread_local! {
@@ -360,19 +363,31 @@ fn viewport_with(
             Camera::Orbit3D(o)
         }
         Pose::Floor => Camera::Orbit3D(OrbitCamera::floor_pose(plot_cam, a, stage.box_depth)),
+        Pose::FloorNear => {
+            let mut f = OrbitCamera::floor_pose(plot_cam, a, stage.box_depth);
+            f.distance *= FLOOR_NEAR_DISTANCE;
+            f.yaw += FLOOR_NEAR_YAW_DEG.to_radians();
+            Camera::Orbit3D(f)
+        }
     };
     view.p = if pose == Pose::Flat { 0.0 } else { 1.0 };
     v.view = view;
     Ok(v)
 }
 
-/// The lane-label pages of `golden:3d-lane-labels` (owner decision 2026-11-30): `line-multi`
-/// with its labels along the lanes or facing the camera, in the waterfall and on the floor.
-pub const LABEL_PAGES: [(&str, Pose, Orientation); 4] = [
+/// [`Pose::FloorNear`]: the share of the floor pose's distance, and the orbit, degrees.
+const FLOOR_NEAR_DISTANCE: f64 = 0.7;
+const FLOOR_NEAR_YAW_DEG: f64 = -12.0;
+
+/// The lane-label pages of `golden:3d-lane-labels` (owner decisions 2026-11-30, 2026-12-01):
+/// `line-multi` with its labels along the lanes or facing the camera, in the waterfall and on the
+/// floor, and along the lanes on the floor seen close, where they slide back along their lanes.
+pub const LABEL_PAGES: [(&str, Pose, Orientation); 5] = [
     ("waterfall-along", Pose::Default, Orientation::Along),
     ("waterfall-facing", Pose::Default, Orientation::Facing),
     ("floor-along", Pose::Floor, Orientation::Along),
     ("floor-facing", Pose::Floor, Orientation::Facing),
+    ("floor-along-near", Pose::FloorNear, Orientation::Along),
 ];
 
 /// Renders `line-multi` at `pose` with its lane labels `labels`, with text.

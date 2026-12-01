@@ -1,7 +1,8 @@
 //! unit:lane-label-orientation (owner decision 2026-11-30; T27 §4.3): along the lanes, a lane's
 //! label lies in its lane's plane and runs parallel to the lane on screen under the camera, reading
 //! left to right and upright (turned half round when the camera looks from behind); in the
-//! perspective view it lies flat on the floor; it is hidden when it would be too small. Facing,
+//! perspective view it lies flat on the floor; it is hidden when it would be too small (never turned
+//! to face the camera, owner decision 2026-12-01). Facing,
 //! the labels are billboards.
 mod common;
 
@@ -97,7 +98,9 @@ fn along_the_perspective_floor_a_label_lies_flat_and_follows_its_lane() {
 }
 
 #[test]
-fn a_label_too_small_in_its_plane_faces_the_camera_instead_of_hiding() {
+fn a_label_too_small_in_its_plane_is_hidden_never_turned_to_the_camera() {
+    // Owner decision 2026-12-01: along the lanes a label never faces the camera; too small in its
+    // plane it is hidden (the hover tooltip still names its lane).
     let mut o = OrbitCamera::floor_pose(plot_cam(), A, 0.72);
     o.distance *= 40.0;
     let cam = Camera::Orbit3D(o);
@@ -106,12 +109,8 @@ fn a_label_too_small_in_its_plane_faces_the_camera_instead_of_hiding() {
         "not in its plane"
     );
     let b =
-        dash_scene::lane_labels::screen_box(&cam, CSS, &PLOT, 0.24, Orientation::Along, 1.0, 80.0)
-            .unwrap_or_else(|| panic!("hidden"));
-    assert!(
-        b[0] >= 0.0 && b[1] >= 0.0 && b[2] <= CSS.w && b[3] <= CSS.h,
-        "{b:?}"
-    );
+        dash_scene::lane_labels::screen_box(&cam, CSS, &PLOT, 0.24, Orientation::Along, 1.0, 80.0);
+    assert_eq!(b, None, "hidden, not facing the camera");
 }
 
 fn chunk() -> Arc<dash_wire::Chunk> {

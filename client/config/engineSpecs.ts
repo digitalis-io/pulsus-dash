@@ -27,6 +27,8 @@ export const ENGINE_ONLY_SPECS = [
   'no-dom-vis.spec.ts',
   // The boot race over a slow network: Canvas 2D meanwhile, then every line frame on the engine.
   'engine-boot-slow.spec.ts',
+  // The 3D workspace's Close always closes (owner bug 2026-12-01; lavapipe).
+  'workspace-3d-close.spec.ts',
 ] as const;
 
 /** Specs in both suites; their engine legs skip outside the engine projects. */
@@ -39,6 +41,8 @@ export const ENGINE_SHARED_SPECS = [
   'workspace-3d.spec.ts',
   // #485: colour by in the 3D workspace (engine legs; skipped elsewhere).
   'colour-by-3d.spec.ts',
+  // #535: the hover emphasis on a board (Canvas 2D) and the 3D keyboard lane (engine).
+  'hover-emphasis.spec.ts',
   'engine-text.spec.ts',
 ] as const;
 

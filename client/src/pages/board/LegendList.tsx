@@ -7,7 +7,7 @@
  */
 import { PaintedSwatch } from '../../charts/ColourBar';
 import type { JSX, Ref } from 'react';
-import type { SeriesTableProps } from '../../charts/SeriesTable';
+import { rowHover, type SeriesTableProps } from '../../charts/SeriesTable';
 import tableStyles from '../../charts/SeriesTable.module.css';
 import type { LegendPlacement, LegendValue } from '../../boards/legend';
 import { cx } from '../../kit/cx';
@@ -71,7 +71,7 @@ export function LegendList({
             </>
           );
           return (
-            <li key={r.key} className={cx(styles['entry'])}>
+            <li key={r.key} className={cx(styles['entry'])} {...rowHover(table, r.key)}>
               {table.onIsolate === null ? (
                 <span className={cx(styles['item'])} title={r.name}>
                   {content}

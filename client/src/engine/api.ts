@@ -631,7 +631,11 @@ export interface TimeHoverEvent {
   readonly yCss: number;
   /** Every shown series, in draw order; NaN samples omitted. */
   readonly rows: readonly HoverRow[];
-  /** In 3D, the hovered lane's series key: its row is emphasised (owner decision 2026-11-30). */
+  /**
+   * The hovered series' key (its row and line emphasised): in 3D the lane under the pointer (owner
+   * decision 2026-11-30), in 2D the line nearest the pointer within 8 CSS px (#535); absent for
+   * the keyboard and away from every line.
+   */
   readonly lane?: string;
 }
 
@@ -1032,6 +1036,18 @@ export interface ChartFrame {
   setView(view: '2d' | '3d', motion: 'morph' | 'cut'): void;
   /** The 3D look (owner decision 2026-11-30); absent or a no-op without 3D. */
   setView3dStyle?(style: 'waterfall' | 'perspective'): void;
+  /**
+   * Stops drawing at once: no more frames, input or view records until `dispose` (the 3D
+   * workspace's Close, owner decision 2026-12-01). Absent: a frame that draws only when told.
+   */
+  freeze?(): void;
+  /**
+   * The host's emphasised series (#535): a legend row under the pointer or the keyboard
+   * crosshair's row, by key; null = none. A line chart draws it as it draws its own pointer
+   * hover's (which wins over it): in 2D the series wider over the others dimmed, unless a
+   * selection dims (the selection wins); in 3D its lane's emphasis. Absent or a no-op elsewhere.
+   */
+  setEmphasis?(key: string | null): void;
   on<E extends keyof FrameEvents>(e: E, cb: (ev: FrameEvents[E]) => void): () => void;
   dispose(): void;
 }

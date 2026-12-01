@@ -174,6 +174,9 @@ struct U {
     /// [`crate::desc::LANE_TEXT_MIN_PX`].
     min_px: f32,
     tint: [f32; 4],
+    /// The plot's left edge, CSS px: where a lane label stops sliding along its lane.
+    plot_x: f32,
+    _pad: [f32; 3],
 }
 
 const INST_BYTES: u64 = std::mem::size_of::<Inst>() as u64;
@@ -362,8 +365,10 @@ impl TextPass {
             let fade = if r.fade { 1.0 } else { 0.0 };
             // A lane label (fades with the planes and the scene) also carries its run's width,
             // from bit 2, so the text pass keeps it whole on the canvas.
+            // A run in its lane's plane (a lane label, or the hovered lane's over it) carries it
+            // too: it slides along its lane by it.
             let lane_label = r.fade && r.scene;
-            let packed_width = if lane_label {
+            let packed_width = if lane_label || r.anchor == TextAnchor::Lane {
                 4.0 * shaped.advance.max(0.0).round()
             } else {
                 0.0
@@ -397,7 +402,11 @@ impl TextPass {
                     extra: [
                         0.0,
                         2.0,
-                        if lane_label { 3.0 + packed_width } else { fade },
+                        if lane_label {
+                            3.0 + packed_width
+                        } else {
+                            fade + packed_width
+                        },
                         r.size_px,
                     ],
                 });
@@ -604,6 +613,8 @@ impl TextPass {
             floor: if depth { d.floor } else { 0.0 },
             min_px: crate::desc::LANE_TEXT_MIN_PX,
             tint: d.scene.label.to_f32(),
+            plot_x: d.plot_x,
+            _pad: [0.0; 3],
         };
         ctx.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));

@@ -9,7 +9,7 @@
 import { PaintedSwatch } from '../../charts/ColourBar';
 import type { JSX, Ref } from 'react';
 import { DialogTrigger } from 'react-aria-components';
-import { SeriesTable, type SeriesTableProps } from '../../charts/SeriesTable';
+import { rowHover, SeriesTable, type SeriesTableProps } from '../../charts/SeriesTable';
 import tableStyles from '../../charts/SeriesTable.module.css';
 import { formatValue } from '../../i18n/format';
 import { t } from '../../i18n/t';
@@ -91,7 +91,7 @@ export function LegendCompact({
             </>
           );
           return (
-            <li key={r.key}>
+            <li key={r.key} {...rowHover(table, r.key)}>
               {table.onIsolate === null ? (
                 <span
                   className={cx(styles['legendItem'])}

@@ -10,11 +10,16 @@ the forms are [T27](../../designs/technical/T27-time-series-style-axes-and-overl
 **The 3D workspace** (owner decision 2026-11-30). On a board panel the **View in 3D** button (a
 cube icon in the header's tools, first, before Open in Explore; tooltip "View in 3D (T)") or `T`
 on the focused chart opens the 3D workspace: a wide modal (`charts/Chart3DWorkspace.tsx`, the kit
-`ModalDialog`) that zooms from the panel. In Explore the same button ends the chart toolbar's
+`ModalDialog`, its own chunk loaded as it first opens) that zooms from the panel. In Explore the same button ends the chart toolbar's
 action row and the modal zooms from the chart. Its chart is a second frame on the panel's own
-data, so opening it queries nothing; it morphs 2D → 3D once drawn. `Esc` or **Close** morphs it
-back to 2D, then the modal shrinks back into the panel and focus returns to the 3D button. Under
-reduced motion both cut. The panel itself always stays 2D. `ChartFrame`'s `view3dMode` picks this
+data, so opening it queries nothing; it morphs 2D → 3D once drawn. **Close**, `Esc` or the
+overlay closes it at once (owner decision 2026-12-01): the modal shrinks back into the panel on the
+next frame (a CSS transform and opacity over `motion.zoom-close`, 200 ms, run by the compositor; a
+cut under reduced motion) and focus returns to the 3D button. Nothing in the close waits on the
+engine: the chart's frame stops drawing at once (`ChartFrame.freeze`: no more view records,
+frames or input) and is disposed in idle time once the modal is gone (`charts/close3d.ts`
+`whenIdle`). A closed workspace is unmounted by the end of its shrink plus a frame even if the
+animation's end never arrives. The panel itself always stays 2D. `ChartFrame`'s `view3dMode` picks this
 (`modal`, the default), the dev gallery's in-place 3D (`inline`, the 3D set of the e2e specs), or
 the workspace's own chart (`workspace`).
 
@@ -35,6 +40,17 @@ in T27 §4.3): drag, wheel, pinch and double-click do nothing there and the curs
 (`data-view3d-style="waterfall"` on the frame); hover, click-select, label clicks and the keyboard
 crosshair work as in Perspective. Perspective keeps orbit, pan, dolly and reset to its pose.
 
+**Close timing in the console.** Each close writes `pulsus 3d: close <reason>` (`button`, or
+`dismiss` for `Esc` and the overlay) as it is asked, then `pulsus 3d: close hidden in <ms> ms` once
+the modal is gone and `pulsus 3d: close teardown in <ms> ms` once the frame is disposed, both from
+the press. A slow close on a user's machine can be reported by pasting these lines. The
+`e2e:workspace-3d close` spec gates the modal gone within 300 ms of the press (under 50 ms under
+reduced motion) on the 2,000-lane fleet with its glow at device scale 1.5, and covers closes
+mid-morph, after and during an orbit drag, over a hovered lane, ten in a row, and with mouse, touch
+and pen at device scales 1.25 and 1.5. The view controller never restarts a running morph's clock
+when it is asked for the same view again (the earlier close waited on the morph back, which a
+host's re-renders kept restarting).
+
 The workspace's header shows the chart's title with a small **3D** tag (decorative: the dialog's
 name is the title), on the glass material (`ModalDialog` `material="glass"`: `material-menu` with
 `material-filter` where the browser blurs, so the board shows faintly behind; opaque `surface-1`
@@ -42,7 +58,7 @@ under reduced transparency and forced colours).
 
 | Input | In 2D | While morphing | In 3D |
 |---|---|---|---|
-| `Esc` or **Close** in the workspace | — | reverse | morph back to 2D, then close |
+| `Esc`, **Close** or the overlay in the workspace | — | close at once | close at once (no morph back) |
 | the **3D** button or `T` with `view3dMode="inline"` | morph to 3D | reverse from where it is | morph back to 2D |
 | drag | the 2D camera (pan, brush) | — | Perspective: orbit, yaw and pitch between −10° and 89°; Waterfall: nothing |
 | right or middle drag | — | — | Perspective: pan the target; Waterfall: nothing |
@@ -195,6 +211,11 @@ Owner decisions 2026-11-30 (T27 §4.3):
   motion, the last motion preference sent with a selection) and clears when the pointer leaves the
   lanes. Only a uniform changes (`View3d::hover`, the view's `hover`): no upload. Its label is drawn
   again at full contrast (`text`, untinted).
+- **The keyboard steps the lanes too** (#535, T27-014). While the keyboard crosshair reads, ↑ and
+  ↓ step its selected row; `ChartFrame` sends that row's series to the frame (`setEmphasis`), and
+  the worker emphasises its lane exactly as the pointer hover does (`Frames::set_emphasis`: the
+  pointer's own lane wins, else the host's key), with the lane's crosshair marker and its label. It
+  clears when the crosshair ends.
 - **The lanes are squeezed together.** The waterfall's lane step is 28 % of the earlier one
   (`WATERFALL_SQUEEZE` in `oblique_rise` and `oblique_rise_y`), so a lane's peaks overlap the lanes
   behind it and the lanes stand taller; the perspective floor is a third as deep (`FLOOR_SQUEEZE`:
@@ -225,12 +246,24 @@ toggle; remembered for the session, a view preference only) lays them:
   its right-hand end in the waterfall, flat on the floor at its back end in the perspective view
   (laid out `FLOOR_TEXT_STRETCH` 2.5× deep so the slant does not crush it). Each label is scaled in
   its plane so its em reads at its size (at most `LANE_TEXT_MAX_SCALE` 3×). Each of its axes turns
-  so it reads left to right and upright from any camera (seen from behind or below its plane);
-  where its plane cannot be read (smaller than `LANE_TEXT_MIN_PX` 7 px at 3×, edge-on, its baseline
-  steeper than 60°, or larger than the canvas) it faces the camera instead. A lane label is never
-  hidden for its angle, and the text pass moves it inwards to stay whole on the canvas
-  (`LANE_LABEL_EDGE`). Labels keep 4 px apart, so close lanes thin more. The front lane, the
-  selected lane and the hovered lane are always labelled (the front lane without any emphasis).
+  so it reads left to right and upright from any camera (seen from behind or below its plane). A
+  label never turns to face the camera and never leaves its lane (owner decision 2026-12-01). Where
+  it would leave the canvas it **slides along its own lane** toward the lane's start, to the place
+  nearest the lane's end where it shows whole (`lane_labels::lane_slot`; the text pass runs the same
+  search per vertex: `LANE_SLIDE_STEPS` 32 places from the end to the start of the lane, then
+  `LANE_SLIDE_BISECT` 10 bisection steps, keeping `LANE_LABEL_EDGE` 2 px from the canvas's edges).
+  Where no place shows it whole it sits where most of it shows and the canvas clips it. It is
+  hidden where no place on its lane shows any of it, or where its plane cannot be read there:
+  smaller than `LANE_TEXT_MIN_PX` 7 px at 3×, its run shorter than `LANE_RUN_MIN` (0.35 px per CSS
+  px), or edge-on (`LANE_EDGE_ON_SIN`: the sine of the angle between its axes on screen below 0.25).
+  A hidden lane is still named by the hover tooltip. Labels keep 4 px apart, so close lanes thin
+  more. The front lane, the selected lane and the hovered lane are always labelled (the front lane
+  without any emphasis); the front lane's label shows wherever a place on its lane shows it, by
+  sliding. The hovered lane's full-contrast label carries its width too, so it slides with the
+  label under it. `golden:3d-lane-labels` `floor-along-near` sees the floor close, its labels slid
+  back along their lanes; `lane_label_sweep.rs` checks every drawn label stays in its lane's plane,
+  on its lane, unmirrored and never facing the camera over 48 perspective cameras and the
+  waterfall.
 - **Facing you** (`TextAnchor::Billboard`): billboards facing the camera, as before.
 
 The line spec carries the option (`laneLabels: 'facing'`; absent is along).

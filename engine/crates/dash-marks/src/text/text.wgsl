@@ -21,6 +21,8 @@ struct U {
   // The smallest on-screen em of a lane-plane run, CSS px; below it the run is hidden.
   min_px: f32,
   tint: vec4<f32>,
+  // The plot's left edge, CSS px: where each lane starts (a lane label slides no further).
+  plot_x: f32,
 };
 
 /// `FLOOR_TEXT_STRETCH` (dash-marks desc.rs): a floor run's depth extent against its height.
@@ -41,6 +43,128 @@ const LANE_EDGE: f32 = 2.0;
 /// A line's height for `size` (dash-axes `label_height`: the tight line height, ceiled).
 fn lane_height(size: f32) -> f32 {
   return ceil(size * 1.25);
+}
+
+/// dash-scene `LANE_EDGE_ON_SIN`: below it a lane label's plane is edge-on (or mirrored).
+const EDGE_ON_SIN: f32 = 0.25;
+/// dash-scene `LANE_RUN_MIN`: the least on-screen length of one CSS px along a lane label's text.
+const RUN_MIN: f32 = 0.35;
+/// dash-scene `LANE_SLIDE_STEPS` and `LANE_SLIDE_BISECT`: the places a lane label tries along its
+/// lane, end to start, and the bisection to the one nearest the end where it shows whole.
+const SLIDE_STEPS: u32 = 32u;
+const SLIDE_BISECT: u32 = 10u;
+
+/// A lane label at one place on its lane (dash-scene `lane_labels::slot_at`): its anchor, its
+/// steps of one CSS px along the text and down it (turned and scaled), its box on screen.
+struct Slot {
+  ok: bool,
+  base: vec3<f32>,
+  ex: vec3<f32>,
+  ey: vec3<f32>,
+  box: vec4<f32>,
+};
+
+/// The label of `width` anchored at x on the lane (y, z): not ok where it cannot be read, a corner
+/// is behind the eye, or (`first` aside) it would leave its lane past the lane's start.
+fn slot_at(x: f32, y: f32, z: f32, width: f32, size: f32, first: bool) -> Slot {
+  var r: Slot;
+  r.ok = false;
+  let f = clamp(u.floor, 0.0, 1.0);
+  let base = vec3<f32>(x, y, z);
+  let ex = vec3<f32>(1.0, 0.0, 0.0);
+  let ey = vec3<f32>(0.0, 1.0 - f, -f * FLOOR_STRETCH / max(u.plot_h, 1e-6));
+  let b = css_of(base);
+  let bx = css_of(base + ex);
+  let by = css_of(base + ey);
+  if (b.z <= 1e-6 || bx.z <= 1e-6 || by.z <= 1e-6) {
+    return r;
+  }
+  let sx0 = (bx - b).xy;
+  let sy0 = (by - b).xy;
+  // Each axis turned so it reads left to right and upright from any camera.
+  let gx = select(1.0, -1.0, sx0.x < 0.0);
+  let gy = select(1.0, -1.0, sy0.y < 0.0);
+  let sx = sx0 * gx;
+  let sy = sy0 * gy;
+  let em = length(sy) * size;
+  let k = clamp(size / max(em, 1e-6), 1.0, LANE_MAX_SCALE);
+  // Readable in its plane: not mirrored and not edge-on, its em and its run large enough.
+  let readable = sx.x * sy.y - sx.y * sy.x > EDGE_ON_SIN * length(sx) * length(sy) && em * k >= u.min_px && length(sx) * k >= RUN_MIN;
+  if (!readable) {
+    return r;
+  }
+  let pad = LANE_PAD;
+  let left = min(x - gx * k * (width + pad), x + gx * k * pad);
+  if (!first && left < u.plot_x) {
+    return r;
+  }
+  r.base = base;
+  r.ex = ex * gx * k;
+  r.ey = ey * gy * k;
+  let h = lane_height(size);
+  var bx4 = vec4<f32>(1e9, 1e9, -1e9, -1e9);
+  for (var i = 0u; i < 4u; i++) {
+    let ox = select(-width - pad, pad, (i & 1u) == 1u);
+    let oy = select(-h, 2.0, (i & 2u) == 2u);
+    let q = css_of(base + r.ex * ox + r.ey * oy);
+    if (q.z <= 1e-6) {
+      return r;
+    }
+    bx4 = vec4<f32>(min(bx4.xy, q.xy), max(bx4.zw, q.xy));
+  }
+  r.box = bx4;
+  r.ok = true;
+  return r;
+}
+
+/// The box whole on the canvas, `LANE_EDGE` from its edges.
+fn whole_on(b: vec4<f32>, css: vec2<f32>) -> bool {
+  let m = LANE_EDGE;
+  return b.x >= m && b.y >= m && b.z <= css.x - m && b.w <= css.y - m;
+}
+
+/// Where a lane label lies along its lane (dash-scene `lane_slot`, owner decision 2026-12-01): at
+/// the lane's end when whole there, else slid along its lane to the place nearest the end where it
+/// shows whole, else where most of it shows (clipped); never turned to face the camera. Not ok:
+/// hidden.
+fn lane_slot(ax: f32, y: f32, z: f32, width: f32, size: f32, css: vec2<f32>) -> Slot {
+  var best: Slot;
+  best.ok = false;
+  var best_area = 0.0;
+  let span = ax - u.plot_x;
+  for (var i = 0u; i <= SLIDE_STEPS; i++) {
+    let t = f32(i) / f32(SLIDE_STEPS);
+    let s = slot_at(ax - span * t, y, z, width, size, i == 0u);
+    if (!s.ok) {
+      continue;
+    }
+    if (whole_on(s.box, css)) {
+      if (i == 0u) {
+        return s;
+      }
+      var lo = t;
+      var hi = f32(i - 1u) / f32(SLIDE_STEPS);
+      var found = s;
+      for (var j = 0u; j < SLIDE_BISECT; j++) {
+        let mid = 0.5 * (lo + hi);
+        let m = slot_at(ax - span * mid, y, z, width, size, false);
+        if (m.ok && whole_on(m.box, css)) {
+          lo = mid;
+          found = m;
+        } else {
+          hi = mid;
+        }
+      }
+      return found;
+    }
+    let w = max(min(s.box.z, css.x) - max(s.box.x, 0.0), 0.0);
+    let hh = max(min(s.box.w, css.y) - max(s.box.y, 0.0), 0.0);
+    if (w * hh > best_area) {
+      best_area = w * hh;
+      best = s;
+    }
+  }
+  return best;
 }
 
 /// A facing lane label's box: right-aligned at `b`, its baseline on it, its chip's padding.
@@ -105,58 +229,17 @@ fn vs(
   // A lane label's box around its anchor on screen (x0, y0, x1, y1): right-aligned, its baseline
   // on the anchor, its chip's padding included; moved inside the canvas below.
   var box = vec4<f32>(0.0);
-  var bb = vec2<f32>(0.0);
   if (mode > 2.5) {
-    // In the lane's plane, along the lane (owner decision 2026-11-30): x along the lane; the text's
-    // down is the plane's down in the waterfall and toward the viewer on the perspective floor.
-    let base = vec3<f32>(anchor.x, anchor.y, z);
-    let f = clamp(u.floor, 0.0, 1.0);
-    let ex = vec3<f32>(1.0, 0.0, 0.0);
-    let ey = vec3<f32>(0.0, 1.0 - f, -f * FLOOR_STRETCH / max(u.plot_h, 1e-6));
-    let b = css_of(base);
-    bb = b.xy;
-    let sx0 = (css_of(base + ex) - b).xy;
-    let sy0 = (css_of(base + ey) - b).xy;
-    // Each axis turned so it reads left to right and upright from any camera: seen from behind
-    // or below its plane, one axis flips (never mirrored, never hidden for it).
-    let gx = select(1.0, -1.0, sx0.x < 0.0);
-    let gy = select(1.0, -1.0, sy0.y < 0.0);
-    let sx = sx0 * gx;
-    let sy = sy0 * gy;
-    // Scaled in its plane so its em reads at its size (at most LANE_TEXT_MAX_SCALE).
-    let em = length(sy) * size;
-    let s = clamp(size / max(em, 1e-6), 1.0, LANE_MAX_SCALE);
-    // Readable in its plane: not mirrored, its baseline within 60° of level and its down within
-    // 60° of the screen's down.
-    let upright = sx.x * sy.y - sx.y * sy.x > 0.0 && sx.x >= 0.5 * length(sx) && sy.y >= 0.5 * length(sy);
-    if (b.z <= 1e-6) {
+    // In the lane's plane, along the lane (owner decisions 2026-11-30, 2026-12-01): x along the
+    // lane; the text's down is the plane's down in the waterfall and toward the viewer on the
+    // perspective floor. Slid along its lane to stay on the canvas; hidden where no place on its
+    // lane shows it; never turned to face the camera.
+    let slot = lane_slot(anchor.x, anchor.y, z, width, size, css);
+    if (!slot.ok) {
       hide = true;
       o.pos = vec4<f32>(-2.0, -2.0, 0.0, 1.0);
-    } else if (em * s < u.min_px || !upright) {
-      // Too small or too skewed in its plane (edge-on): facing the camera instead, never hidden.
-      let c = u.view_proj * vec4<f32>(base, 1.0);
-      let ndc = c.xy / c.w + vec2<f32>(2.0 * off.x / css.x, -2.0 * off.y / css.y);
-      o.pos = vec4<f32>(ndc, 0.0, 1.0);
-      box = facing_box(b.xy, width, size);
     } else {
-      let h = lane_height(size);
-      let pad = LANE_PAD;
-      box = vec4<f32>(1e9, 1e9, -1e9, -1e9);
-      for (var i = 0u; i < 4u; i++) {
-        let ox = select(-width - pad, pad, (i & 1u) == 1u);
-        let oy = select(-h, 2.0, (i & 2u) == 2u);
-        let q = b.xy + (sx * ox + sy * oy) * s;
-        box = vec4<f32>(min(box.xy, q), max(box.zw, q));
-      }
-      if (box.z - box.x > css.x - 2.0 * LANE_EDGE || box.w - box.y > css.y - 2.0 * LANE_EDGE) {
-        // Larger than the canvas in its plane: facing the camera instead.
-        let c = u.view_proj * vec4<f32>(base, 1.0);
-        let ndc = c.xy / c.w + vec2<f32>(2.0 * off.x / css.x, -2.0 * off.y / css.y);
-        o.pos = vec4<f32>(ndc, 0.0, 1.0);
-        box = facing_box(b.xy, width, size);
-      } else {
-        o.pos = u.view_proj * vec4<f32>(base + (ex * gx * off.x + ey * gy * off.y) * s, 1.0);
-      }
+      o.pos = u.view_proj * vec4<f32>(slot.base + slot.ex * off.x + slot.ey * off.y, 1.0);
     }
   } else if (mode > 0.5) {
     let c = u.view_proj * vec4<f32>(anchor.x, anchor.y, z, 1.0);
@@ -167,14 +250,15 @@ fn vs(
       let ndc = c.xy / c.w + vec2<f32>(2.0 * off.x / css.x, -2.0 * off.y / css.y);
       o.pos = vec4<f32>(ndc, 0.0, 1.0);
       let a = c.xy / c.w;
-      bb = vec2<f32>((a.x + 1.0) * 0.5 * css.x, (1.0 - a.y) * 0.5 * css.y);
+      let bb = vec2<f32>((a.x + 1.0) * 0.5 * css.x, (1.0 - a.y) * 0.5 * css.y);
       box = facing_box(bb, width, size);
     }
   } else {
     o.pos = u.view_proj * vec4<f32>(anchor.x + off.x, anchor.y + off.y, z, 1.0);
   }
-  // A lane label stays whole on the canvas (owner decision 2026-11-30): moved inwards, never hidden.
-  if (lane_label && !hide && mode > 0.5) {
+  // A lane label facing the camera stays whole on the canvas (owner decision 2026-11-30): moved
+  // inwards, never hidden. Along its lane it slides instead (above).
+  if (lane_label && !hide && mode > 0.5 && mode < 2.5) {
     let m = LANE_EDGE;
     var d = vec2<f32>(0.0);
     d.x = select(select(0.0, css.x - m - box.z, box.z > css.x - m), m - box.x, box.x < m);
