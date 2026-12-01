@@ -20,10 +20,9 @@
  * drawn in full when it fits, else in compact form, else whole inside the plot on a chip; the plot
  * rectangle then depends only on the held width.
  */
-import { font, radius, size, space } from '../../styles/tokens';
+import { radius, size, space } from '../../styles/tokens';
 import {
   EMPTY_COVERAGE,
-  statValue,
   type FrameData,
   type HeatmapFrame,
   type SeriesFrame,
@@ -41,15 +40,19 @@ import type {
   FrameSelection,
   FrameSummary,
   HoverEvent,
+  StateHoverEvent,
   PlotRect,
   TimeWindow,
   ValueRange,
   VisSpec,
 } from '../api';
+import { drawBargauge, type GaugeInput } from './bargauge';
 import { drawBarchart, type BarPick } from './barchart';
+import { drawPie } from './pie';
+import { drawStat } from './stat';
 import { drawEdgeSegments } from './edgeSegments';
 import { drawAreas } from './area';
-import { bandPolygons, drawFills } from './fill';
+import { bandPolygons, drawFills, schemeBands, strokeBanded } from './fill';
 import { axisUnitOf, stackedOf, styleOf, type StackedFrame } from '../../vis/style';
 import { drawOf, negatedExtent, replacesStroke, strokeOf } from '../../vis/drawStyle';
 import { interpolationOf } from '../../vis/interpolation';
@@ -57,7 +60,7 @@ import { drawStyledSeries, type StyledParts } from './drawStyle';
 import {
   drawAxisExtras,
   lineAxes,
-  linesInPlotUnits,
+  linesInScale,
   scaledFrame,
   usesAxes,
   type LineAxes,
@@ -66,7 +69,7 @@ import { fillBar } from './barFill';
 import { bucketScale, type BucketScale } from './bucketScale';
 import { bucketEnd, columnCount, lineColumns, mergeBuckets, type Column } from './columns';
 import type { Ctx2D } from './ctx';
-import { AXIS_FONT, LABEL_HEIGHT, layoutPlot, STAT_FONT } from './layout';
+import { AXIS_FONT, LABEL_HEIGHT, layoutPlot, SPARK_MIN_H, STAT_FONT, STAT_HEAD } from './layout';
 import { rampIndex, seriesColourIndex, withAlpha, type ThemeColours } from './palette';
 import {
   barStats,
@@ -79,29 +82,35 @@ import {
   stackedTotals,
   type Stats,
 } from './summary';
+import { drawHistogram, type HistPick, type HistogramDraw } from './histogram';
 import { drawEventLabels, drawEventLines, eventBandOf, layoutEventLabels } from './eventMark';
+import type { PatternTiles } from './patternTiles';
+import { drawStateOverlay, drawStateTimeline, type StatePick } from './stateTimeline';
 import { drawFocusRing, drawSelectionBand, matchedKeys } from './selection';
-import { drawSparkline, finiteInWindow } from './sparkline';
 import type { StatShown } from './statMotion';
-import { fillTabular } from './tabular';
-import { drawThresholds, thresholdsOf, withThresholds } from './thresholdMark';
+import {
+  drawThresholds,
+  thresholdDirectionOf,
+  thresholdsOf,
+  withThresholds,
+} from './thresholdMark';
 import { timeTicks } from './timeTicks';
 import { tickY, valueTicks } from './valueTicks';
+import { MAX_SERIES } from './limits';
 
 /** Canvas fonts (plan #58 Appendix A §A.3), defined in `layout.ts`. */
 export { AXIS_FONT, STAT_FONT };
 /** The threshold domain and label layout (ADR-0022), defined in `thresholdMark.ts`. */
 export { layoutThresholdLabels, withThresholds } from './thresholdMark';
 
-/** The most series a frame draws (ADR-0014 §4). */
-export const MAX_SERIES = 500;
+/** The most series a frame draws (ADR-0014 §4), defined in `limits.ts`. */
+export { MAX_SERIES };
 
-/** The smallest stat frame that draws a sparkline under its value (ADR-0022): 104 CSS px. */
-export const SPARK_MIN_H = size['chart-sparkline'] + 2 * font.size.display + space['2'];
+/** The smallest stat frame that draws a sparkline (ADR-0022), defined in `layout.ts`. */
+export { SPARK_MIN_H };
 
-/** The stat head: inset, value line, subline, gap = 8 + 40 + 20 + 4 = 72; 72 + chart-sparkline = SPARK_MIN_H (104, ADR-0022). */
-export const STAT_HEAD =
-  space['2'] + Math.ceil(font.size.display * font.lineHeight.tight) + space['5'] + space['1'];
+/** The stat head (ADR-0022), defined in `layout.ts`. */
+export { STAT_HEAD };
 
 export interface LayerInput {
   readonly ctx: Ctx2D;
@@ -143,11 +152,21 @@ export interface LayerInput {
    * bar's hover alpha; absent = landed, no hover.
    */
   readonly barMotion?: { readonly grow: number; readonly alpha: (key: string) => number } | null;
+  /** The state timeline's pattern tiles (T21-003); absent = no patterns. */
+  readonly tiles?: PatternTiles | null;
+  /** The board panel, for the state timeline's run ids (T21 §5); absent = ''. */
+  readonly panelId?: string;
   /**
    * A stat's refresh motion at this frame (`statMotion.ts`): the number and the sparkline's value
    * range to draw instead of the data's own; absent or null = the data's.
    */
   readonly stat?: StatShown | null;
+  /** A fill pattern by name in `pattern-ink` (a pie's wedges, T22-004); absent or null = none. */
+  readonly pattern?: (name: string) => CanvasPattern | null;
+  /** A bar gauge's rows scroll (ADR-0047): the frame's offset and its scroll calls; absent = 0. */
+  readonly gauge?: GaugeInput | null;
+  /** A histogram's pattern tiles and selection counts (ADR-0045); absent or null = none. */
+  readonly histogram?: HistogramDraw | null;
 }
 
 /**
@@ -303,7 +322,9 @@ export type PickModel =
       readonly scale: BucketScale;
       readonly unit: Unit;
     }
-  | BarPick;
+  | BarPick
+  | StatePick
+  | HistPick;
 
 export interface LayerModel {
   readonly summary: FrameSummary;
@@ -439,7 +460,6 @@ export function drawAxes(
   plot: PlotRect,
   values: readonly AxisLabel[],
   grid: boolean,
-  labelColour?: string,
 ): void {
   const { ctx, colours } = i;
   ctx.font = AXIS_FONT;
@@ -447,12 +467,11 @@ export function drawAxes(
     ctx.fillStyle = colours.grid;
     for (const v of values) ctx.fillRect(plot.x, Math.round(v.y), plot.width, 1);
   }
-  ctx.fillStyle = labelColour ?? colours.axisText;
+  ctx.fillStyle = colours.axisText;
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
   const labelX = plot.x - size['chart-tick'] - space['1'];
   for (const v of values) if (!v.chip && v.label !== '') ctx.fillText(v.label, labelX, v.y);
-  ctx.fillStyle = colours.axisText;
   const ticks = timeTicks({
     fromMs: i.window.fromMs,
     toMs: i.window.toMs,
@@ -617,7 +636,7 @@ interface ValueAxis {
   readonly domain: ValueRange;
   readonly labelW: number;
   readonly held: boolean;
-  /** A line's axes (T27-006, #408; `axesLayout.ts`): `domain` and `y` are in plot units. */
+  /** A line's axes (T27-006, `axesLayout.ts`): `domain` and `y` in the primary axis's scale units. */
   readonly ax?: LineAxes;
 }
 
@@ -666,9 +685,9 @@ function drawnSeries(series: readonly SeriesFrame[], spec: VisSpec): StackedFram
   return stackedOf(shown, styleOf(spec));
 }
 
-/** `st` in the plot units of `ax` (#408); `st` itself without axes. */
-function drawnAs(st: StackedFrame, ax: LineAxes | undefined, spec: VisSpec): StackedFrame {
-  return ax === undefined ? st : scaledFrame(st, ax, spec);
+/** `st` as drawn on the axes `ax` (T27-006, `scaledFrame`); `st` itself without axes. */
+function drawnAs(st: StackedFrame, ax: LineAxes | undefined): StackedFrame {
+  return ax === undefined ? st : scaledFrame(st, ax);
 }
 
 function lineModel(i: LayerInput, series: readonly SeriesFrame[]) {
@@ -682,34 +701,38 @@ function lineModel(i: LayerInput, series: readonly SeriesFrame[]) {
     withThresholds(stats.min, stats.max, thresholdsOf(i.spec)),
     styleOf(i.spec),
   );
-  if (usesAxes(i.spec)) {
-    // T27-006 (#408): the stored axes and a right axis; the series drawn in plot units.
-    const unit = axisUnitOf(i.spec);
-    const ax = lineAxes(
-      {
-        spec: i.spec,
-        cssW: i.cssW,
-        cssH: i.cssH,
-        eventBand: bandOf(i),
-        pin: i.valueRange,
-        fit: i.data.kind === 'series' ? i.data.fit : undefined,
-        window: i.window,
-        unit,
-        style: styleOf(i.spec),
-        thresholds: thresholdsOf(i.spec),
-        minBand: i.minBand,
-        colourOf: (s) => i.colours.series[seriesColourIndex(s)] ?? '',
-        measure: (l) => labelWidth(i.ctx, l),
-        leftTexts: (ticks, decimals) => {
-          if (decimals === null) return axisTexts(i, ticks, unit);
-          const plain = ticks.map((t) => formatTick(t, unit, decimals));
-          const width = Math.max(labelWidth(i.ctx, plain), i.minBand);
-          return { texts: plain.map((text) => ({ text, chip: false })), width, held: false };
-        },
+  // T27-006 (#408 on #69 Part 1's per-group axes): a modelled axis, a label or a right group.
+  const unit = axisUnitOf(i.spec);
+  const ax = lineAxes(
+    {
+      spec: i.spec,
+      cssW: i.cssW,
+      cssH: i.cssH,
+      eventBand: bandOf(i),
+      pin: i.valueRange,
+      fit: i.data.kind === 'series' ? i.data.fit : undefined,
+      window: i.window,
+      unit,
+      negate: styleOf(i.spec).negateY === true,
+      extentOf: (list) => {
+        const ls = lineStats(list, i.data.kind === 'series' ? i.data.fit : undefined);
+        return negatedExtent(withThresholds(ls.min, ls.max, thresholdsOf(i.spec)), styleOf(i.spec));
       },
-      st,
-    );
-    const scaled = scaledFrame(st, ax, i.spec);
+      thresholds: thresholdsOf(i.spec),
+      colourOf: (s) => i.colours.series[seriesColourIndex(s)] ?? '',
+      measure: (l) => labelWidth(i.ctx, l),
+      leftTexts: (ticks, decimals) => {
+        // A held band's texts are today's compact ones (the engine's `held_labels`).
+        if (decimals === null || i.band !== null) return axisTexts(i, ticks, unit);
+        const plain = ticks.map((t) => formatTick(t, unit, decimals));
+        const width = Math.max(labelWidth(i.ctx, plain), i.minBand);
+        return { texts: plain.map((text) => ({ text, chip: false })), width, held: false };
+      },
+    },
+    st,
+  );
+  if (ax !== null) {
+    const scaled = scaledFrame(st, ax);
     const axis: ValueAxis = {
       plot: ax.plot,
       y: ax.y,
@@ -822,7 +845,7 @@ function drawLine(i0: LayerInput, series: readonly SeriesFrame[]): LayerModel {
     releaseScratch(i.scratch);
     return model(base);
   }
-  drawAxes(i, plot, labels, true, ax?.leftColour ?? undefined);
+  drawAxes(i, plot, labels, true);
   if (ax !== undefined) drawAxisExtras(i.ctx, plot, ax, i.colours.axisText);
   // The plot's bottom baseline over the guides (#282 Part 2b §4.2).
   i.ctx.fillStyle = i.colours.axis;
@@ -843,12 +866,12 @@ function drawLine(i0: LayerInput, series: readonly SeriesFrame[]): LayerModel {
   const styled = replacesStroke(style);
   if (rv !== null && rv.prevAlpha > 0) {
     if (styled) {
-      const prev = drawnAs(drawnSeries(rv.prev, i.spec), ax, i.spec);
+      const prev = drawnAs(drawnSeries(rv.prev, i.spec), ax);
       styledMarks(i, plot, axis.domain, prev, colourOf, () => rv.prevAlpha, ALL_PARTS);
     } else {
       clipped(i, plot, () => {
         i.ctx.globalAlpha = rv.prevAlpha;
-        for (const s of drawnAs(drawnSeries(rv.prev, i.spec), ax, i.spec).series) {
+        for (const s of drawnAs(drawnSeries(rv.prev, i.spec), ax).series) {
           const cols = lineColumns(s.timestamps, s.values, i.window, plot);
           drawLineSeries(i.ctx, cols, plot, y, colourOf(s), lw);
         }
@@ -884,17 +907,44 @@ function drawLine(i0: LayerInput, series: readonly SeriesFrame[]): LayerModel {
       alphaMul: matched === null || matched.has(s.key) ? 1 : i.colours.dimmed,
     }));
     drawFills(i.ctx, style.fill, fills, plot, axis.domain, {
-      lines: ax === undefined ? thresholdsOf(i.spec) : linesInPlotUnits(thresholdsOf(i.spec), ax),
-      direction: i.spec.kind === 'line' ? (i.spec.thresholdDirection ?? 'above') : 'above',
+      lines: ax === undefined ? thresholdsOf(i.spec) : linesInScale(thresholdsOf(i.spec), ax),
+      direction: thresholdDirectionOf(i.spec),
       state: i.colours.state,
     });
   }
+  // T27-003: a `scheme` fill with thresholds strokes each band of the line in its step's state
+  // colour too, cut at the same threshold rows as the fill.
+  const bands =
+    style.fill !== 'auto' && style.fill?.gradient === 'scheme'
+      ? schemeBands(thresholdsOf(i.spec), thresholdDirectionOf(i.spec), plot, axis.domain)
+      : null;
   const sc = i.scratch;
   const dimOf = (s: SeriesFrame): number =>
     matched === null || matched.has(s.key) ? 1 : i.colours.dimmed;
   if (styled) {
-    // T27-001: the dashes, dots, bars or points in place of the line (unmatched series dimmed).
-    styledMarks(i, plot, axis.domain, st, colourOf, dimOf, ALL_PARTS);
+    // T27-001: the dashes, dots, bars or points in place of the line (unmatched series dimmed),
+    // each scheme band in its state colour (T27-003).
+    if (bands === null || bands.length < 2) {
+      styledMarks(i, plot, axis.domain, st, colourOf, dimOf, ALL_PARTS);
+    } else {
+      for (const b of bands) {
+        i.ctx.save();
+        i.ctx.beginPath();
+        i.ctx.rect(plot.x - plot.width, b.y0, 3 * plot.width, b.y1 - b.y0);
+        i.ctx.clip();
+        const bandColour = b.state === null ? null : i.colours.state[b.state];
+        styledMarks(
+          i,
+          plot,
+          axis.domain,
+          st,
+          bandColour === null ? colourOf : () => bandColour,
+          dimOf,
+          ALL_PARTS,
+        );
+        i.ctx.restore();
+      }
+    }
   }
   if (!styled && matched !== null && sc !== null && sc !== undefined) {
     // ADR-0032: the others dimmed together, one layer composited once at `dimmed`.
@@ -902,18 +952,22 @@ function drawLine(i0: LayerInput, series: readonly SeriesFrame[]): LayerModel {
       for (const s of shown) {
         if (matched.has(s.key)) continue;
         const cols = lineColumns(s.timestamps, s.values, i.window, plot);
-        drawLineSeries(ctx, cols, plot, y, colourOf(s), lw);
-        drawEdgeSegments(ctx, s, i.window, plot, y, colourOf(s), lw);
+        strokeBanded(ctx, bands, plot, colourOf(s), i.colours.state, (c) => {
+          drawLineSeries(ctx, cols, plot, y, c, lw);
+          drawEdgeSegments(ctx, s, i.window, plot, y, c, lw);
+        });
       }
     });
   }
   clipped(i, plot, () => {
     if (styled) return;
-    const draw = (s: SeriesFrame, colour: string, width: number): void => {
+    const draw = (s: SeriesFrame, colour: string, width: number, banded = true): void => {
       const cols = lineColumns(s.timestamps, s.values, i.window, plot);
-      drawLineSeries(i.ctx, cols, plot, y, colour, width);
-      // On to the samples past the edges (clipped): a point gliding in enters along its segment.
-      drawEdgeSegments(i.ctx, s, i.window, plot, y, colour, width);
+      strokeBanded(i.ctx, banded ? bands : null, plot, colour, i.colours.state, (c) => {
+        drawLineSeries(i.ctx, cols, plot, y, c, width);
+        // On to the samples past the edges (clipped): a point gliding in enters along its segment.
+        drawEdgeSegments(i.ctx, s, i.window, plot, y, c, width);
+      });
     };
     if (matched === null) {
       for (const s of shown) draw(s, colourOf(s), lw);
@@ -928,7 +982,7 @@ function drawLine(i0: LayerInput, series: readonly SeriesFrame[]): LayerModel {
     // T25-006, ADR-0025 decision 4: then each selected series over a focus underlay 4 px wider.
     for (const s of shown) {
       if (!matched.has(s.key)) continue;
-      draw(s, i.colours.focus, lw + 4);
+      draw(s, i.colours.focus, lw + 4, false);
       draw(s, colourOf(s), lw);
     }
   });
@@ -1224,69 +1278,6 @@ function drawHeatmap(
   };
 }
 
-function drawStat(i: LayerInput): LayerModel {
-  const v = statValue(i.data);
-  const plot = layoutPlot('stat', i.cssW, i.cssH, 0);
-  const shown = Number.isFinite(v) ? v : null;
-  const summary = frameSummary(
-    'stat',
-    i.window,
-    plot,
-    1,
-    1,
-    { min: shown, max: shown, last: shown },
-    null,
-  );
-  const { ctx } = i;
-  const first = i.data.kind === 'series' ? i.data.series[0] : undefined;
-  // T22 §5.1: graph mode `none` draws the value alone (absent = `sparkline`).
-  const graph = i.spec.kind === 'stat' ? i.spec.graphMode : undefined;
-  const spark =
-    first !== undefined &&
-    graph !== 'none' &&
-    i.cssH >= SPARK_MIN_H &&
-    finiteInWindow(first, i.window) >= 1
-      ? first
-      : null;
-  // A refresh counts the number on screen to the new one (`statMotion.ts`).
-  const drawn = i.stat?.value ?? v;
-  // #282 Part 2a §4.4: the value top left, its line's middle 28 px down (8 + 40 / 2); the DOM
-  // subline sits under it; the sparkline spans the tile under the head. Tabular figures: a
-  // counting number keeps its width.
-  ctx.font = STAT_FONT;
-  ctx.fillStyle = i.colours.text;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  const valueY = Math.min(
-    space['2'] + Math.ceil(font.size.display * font.lineHeight.tight) / 2,
-    i.cssH / 2,
-  );
-  fillTabular(ctx, formatValue(drawn, i.spec.unit), space['3'], valueY);
-  const range =
-    spark === null
-      ? null
-      : drawSparkline(
-          ctx,
-          i.window,
-          spark,
-          { x: 0, y: STAT_HEAD, width: i.cssW, height: i.cssH - STAT_HEAD },
-          i.colours.series[seriesColourIndex(spark)] ?? '',
-          i.stat?.spark ?? null,
-        );
-  // T25-006: the tile's own key (its first series) selected → a 2 px focus ring inside the tile.
-  if (first !== undefined && matchedKeys(i.selection, [first.key]) !== null) {
-    drawFocusRing(ctx, i.colours, 0, 0, i.cssW, i.cssH);
-  }
-  return {
-    summary,
-    pick: null,
-    labelW: 0,
-    valueDomain: null,
-    bandHeld: false,
-    stat: { value: drawn, spark: range },
-  };
-}
-
 const seriesOf = (d: FrameData): readonly SeriesFrame[] => (d.kind === 'series' ? d.series : []);
 
 /**
@@ -1307,7 +1298,11 @@ export function measureValueBand(i: LayerInput): number {
         .width;
     case 'stat':
     case 'barchart':
+    case 'pie':
+    case 'bargauge':
     case 'geomap':
+    case 'stateTimeline':
+    case 'histogram':
       return 0;
   }
 }
@@ -1330,8 +1325,20 @@ export function drawLayer(i: LayerInput): LayerModel {
       return data.kind === 'categories'
         ? drawBarchart(i, spec, data.categories, data.coverage)
         : drawBarchart(i, spec, [], EMPTY_COVERAGE);
+    case 'pie':
+      return data.kind === 'categories'
+        ? drawPie(i, spec, data.categories, data.coverage)
+        : drawPie(i, spec, [], EMPTY_COVERAGE);
+    case 'bargauge':
+      return data.kind === 'categories'
+        ? drawBargauge(i, spec, data.categories, data.coverage)
+        : drawBargauge(i, spec, [], EMPTY_COVERAGE);
     case 'geomap':
       return drawGeomap(i);
+    case 'stateTimeline':
+      return drawStateTimeline(i, spec, i.tiles ?? null, i.panelId ?? '');
+    case 'histogram':
+      return drawHistogram(i, spec, i.histogram ?? undefined);
   }
 }
 
@@ -1359,6 +1366,10 @@ export function drawOverlay(
   brush: { x0: number; x: number } | null,
 ): void {
   const { plot } = model.summary;
+  if (model.pick?.kind === 'stateTimeline') {
+    drawStateOverlay(ctx, model.pick, colours, stateHover(hover), brush);
+    return;
+  }
   if (hover !== null) {
     ctx.fillStyle = colours.crosshair;
     ctx.fillRect(Math.round(hover.xCss), plot.y, 1, plot.height);
@@ -1379,4 +1390,9 @@ export function drawOverlay(
     ctx.fillStyle = colours.brush;
     ctx.fillRect(Math.min(brush.x0, brush.x), plot.y, Math.abs(brush.x - brush.x0), plot.height);
   }
+}
+
+/** `h` when it is a state timeline's hover (it carries a `segment` item), else null. */
+function stateHover(h: HoverEvent | null): StateHoverEvent | null {
+  return h !== null && 'item' in h && h.item.kind === 'segment' ? (h as StateHoverEvent) : null;
 }

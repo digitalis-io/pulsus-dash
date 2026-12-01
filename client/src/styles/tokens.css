@@ -53,8 +53,18 @@
   --ramp-7: #8DBBEB;
   --ramp-8: #B1D3F7;
   --ramp-9: #D8EAFE;
+  --reduced: #B4BCC8;
+  --region: #4D9BFF1A;
   --row-hover: #FFFFFF0D;
   --row-selected: #4F6A94;
+  --scene-chip: #0A1426C7;
+  --scene-floor: #16294A;
+  --scene-floor-plane: #4D9BFF0D;
+  --scene-grid: #7DBBFF1F;
+  --scene-label: #8FA6C6;
+  --scene-lift: #FFFFFF2E;
+  --scene-top: #0A1426;
+  --scene-vignette: #02050CB3;
   --segment-thumb: #353A43;
   --segment-track: #FFFFFF0A;
   --selection: #5B9BFF29;
@@ -94,6 +104,11 @@
   --unknown-text: #828998;
   --watch: #D9C84A;
   --watch-text: #D9C84A;
+  --waterfall-compare: #FF9E4A;
+  --waterfall-far: #4A7DFF;
+  --waterfall-mid: #2EC9B8;
+  --waterfall-near: #5CE1FF;
+  --waterfall-selected: #FFFFFF;
 }
 
 :root[data-theme="light"] {
@@ -148,8 +163,18 @@
   --ramp-7: #3C6995;
   --ramp-8: #365371;
   --ramp-9: #313F4D;
+  --reduced: #4B5361;
+  --region: #185FCC14;
   --row-hover: #1C22330D;
   --row-selected: #5274AD;
+  --scene-chip: #E2ECFAD1;
+  --scene-floor: #F4F8FE;
+  --scene-floor-plane: #185FCC12;
+  --scene-grid: #185FCC1F;
+  --scene-label: #465E83;
+  --scene-lift: #FFFFFF00;
+  --scene-top: #E2ECFA;
+  --scene-vignette: #8FA8CC40;
   --segment-thumb: #FFFFFF;
   --segment-track: #1C22330D;
   --selection: #2563C929;
@@ -189,6 +214,11 @@
   --unknown-text: #656C77;
   --watch: #8A7A0F;
   --watch-text: #7B6C01;
+  --waterfall-compare: #C8620C;
+  --waterfall-far: #2A5FD0;
+  --waterfall-mid: #0E8C80;
+  --waterfall-near: #0A93BD;
+  --waterfall-selected: #0B1F3F;
 }
 
 :root {
@@ -226,6 +256,7 @@
   --motion-fast: 150ms;
   --motion-float-open: 200ms;
   --motion-hover: 120ms;
+  --motion-morph-3d: 300ms;
   --motion-pop-close: 120ms;
   --motion-pop-open: 180ms;
   --motion-quick: 100ms;
@@ -240,9 +271,15 @@
   --opacity-area: 0.28;
   --opacity-chart-area: 0.18;
   --opacity-chip: 0.12;
+  --opacity-depth-fade: 0.25;
   --opacity-dimmed: 0.35;
+  --opacity-glow: 0.2;
+  --opacity-glow-selected: 0.45;
   --opacity-icon: 0.85;
+  --opacity-plane: 0.22;
   --opacity-tag: 0.18;
+  --opacity-threshold-area: 0.12;
+  --opacity-waterfall-lane: 0.62;
   --radius: 6px;
   --radius-lg: 10px;
   --radius-md: 8px;
@@ -258,6 +295,7 @@
   --size-chart-brush-min: 4px;
   --size-chart-dash: 4px;
   --size-chart-dash-gap: 5px;
+  --size-chart-glow: 6px;
   --size-chart-line: 1.5px;
   --size-chart-sparkline: 32px;
   --size-chart-stat: 120px;
@@ -308,11 +346,30 @@
   --tracking-xl: -0.017em;
 }
 
+:root[data-motion='reduced'] {
+  --motion-fast: 0ms;
+  --motion-float-open: 0ms;
+  --motion-hover: 0ms;
+  --motion-morph-3d: 0ms;
+  --motion-pop-close: 0ms;
+  --motion-pop-open: 0ms;
+  --motion-quick: 0ms;
+  --motion-range-follow: 0ms;
+  --motion-range-morph: 0ms;
+  --motion-range-reveal: 0ms;
+  --motion-sidebar: 0ms;
+  --motion-slide: 0ms;
+  --motion-standard: 0ms;
+  --motion-zoom-close: 0ms;
+  --motion-zoom-open: 0ms;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  :root {
+  :root:not([data-motion='full']) {
     --motion-fast: 0ms;
     --motion-float-open: 0ms;
     --motion-hover: 0ms;
+    --motion-morph-3d: 0ms;
     --motion-pop-close: 0ms;
     --motion-pop-open: 0ms;
     --motion-quick: 0ms;

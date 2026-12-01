@@ -1,15 +1,16 @@
 /**
  * Value axes (T27-006, T27-010; #408, T27 I-4): the left and right axes of a line, each with its
- * scale (linear, log 2 or 10, symlog), soft and hard limits, label, decimals and placement. The
+ * scale (linear, log 2 or 10, symlog), soft and hard limits, label, decimals and placement (one
+ * `AxisSpec`; an absent member is its default). The
  * engine's `dash_axes::scale` is the same algorithm, operation for operation in f64, on the same
  * fixture (`engine/fixtures/axes.json`; the logarithms are each runtime's own, so scale positions
  * agree within 1e-12, and every domain end, tick and label exactly).
  *
  * An axis model holds its domain twice: in data units (`min`, `max`: what the summary, the pin and
- * the tick labels speak) and in scale units (`lo`, `hi`: where marks are drawn). The series are
- * drawn in the left axis's scale units, the plot units (`plotUnits`): a left-bound series at
- * `toScale(v)`, a right-bound one mapped from the right axis's scale units onto the left's, so one
- * linear y mapping draws every mark (the line, the fill, the shapes, the hover) on both renderers.
+ * the tick labels speak) and in scale units (`lo`, `hi`: where marks are drawn). Each axis group of
+ * a line (its left and right series, #69 Part 1) is drawn in its own axis's scale units
+ * (`toScale`) on that axis's linear y mapping over [`lo`, `hi`], on both renderers
+ * (`canvas2d/axesLayout.ts`, the engine's `dash_scene::axes`).
  *
  * - **Linear**: today's ticks (`valueTicks`) over [min(0, data min), data max]; soft limits widen
  *   that extent only; a hard limit fixes its end (the other stays nice) and the ticks are those
@@ -127,8 +128,8 @@ function linearAxis(input: AxisInput): AxisModel {
   if (input.pin !== null) return fixedLinear(input.pin.min, input.pin.max, input);
   let lo = Math.min(0, input.extent?.min ?? 0);
   let hi = input.extent?.max ?? 0;
-  if (s !== null && s.softMin !== null) lo = Math.min(lo, s.softMin);
-  if (s !== null && s.softMax !== null) hi = Math.max(hi, s.softMax);
+  lo = Math.min(lo, s?.softMin ?? lo);
+  hi = Math.max(hi, s?.softMax ?? hi);
   const hardMin = s?.min ?? null;
   const hardMax = s?.max ?? null;
   if (hardMin !== null) lo = hardMin;
@@ -239,8 +240,8 @@ function symlogAxis(
   } else {
     let lo = Math.min(0, input.extent?.min ?? 0);
     let hi = input.extent?.max ?? 0;
-    if (s !== null && s.softMin !== null) lo = Math.min(lo, s.softMin);
-    if (s !== null && s.softMax !== null) hi = Math.max(hi, s.softMax);
+    lo = Math.min(lo, s?.softMin ?? lo);
+    hi = Math.max(hi, s?.softMax ?? hi);
     min = symlogOut(lo, c);
     max = symlogOut(hi, c);
     if (!(max > min)) max = min + c;
@@ -284,13 +285,6 @@ export function resolveAxis(input: AxisInput): AxisModel {
     case 'symlog':
       return symlogAxis(input, scale);
   }
-}
-
-/** The plot units of `v` on a series of `axis`, drawn on `left` (see the module comment). */
-export function plotUnits(v: number, axis: AxisModel, left: AxisModel): number {
-  const u = toScale(v, axis.scale);
-  if (axis === left) return u;
-  return left.lo + ((u - axis.lo) * (left.hi - left.lo)) / (axis.hi - axis.lo);
 }
 
 /** What an axis does not show (T27-006): values ≤ 0 on log, values outside a fixed range. */

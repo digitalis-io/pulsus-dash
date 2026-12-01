@@ -1,98 +1,80 @@
-//! A line's value axes on the engine (T27-006; #408): the Rust mirror of the client's
-//! `canvas2d/axesLayout.ts` (`usesAxes`, `seriesSide`, `lineAxes`, `scaledFrame`,
-//! `linesInPlotUnits`): which side each series is drawn on, the left and right axis models of
-//! `dash_axes::scale` over the drawn data, their layout beside the plot (`dash_axes::lay_out_sides`),
-//! what they do not show, and the drawn chunk in the left axis's plot units.
+//! A line's value axes on the engine (T27-006; #408 on #69 Part 1's per-group axes): the scale,
+//! soft and hard limits, decimals, placement and label of each axis group's `AxisSpec`.
 //!
-//! The plot-units chunk ([`scale_chunk`]) keeps the drawn chunk's shape: each series' values (and
-//! its stacked bases) through `plot_units` on its side's axis, its raw values in data units (the
-//! hover reads them), so the Line, Fill and Marks items, the hover and the 3D forms (#69, #410)
-//! draw it with the one linear y mapping of the left axis. It is rebuilt by each build that needs
-//! it (a log or symlog left axis, or a series on the right), under an id derived from its source and
-//! domains, so the renderer's caches keep it while the domains hold.
+//! `build` splits the series into the left and the right group (#69 Part 1: a series is on the
+//! right when a right axis is specified and its `seriesStyle` says `right`), each drawn on its own
+//! axis. An axis whose spec is plain (linear, no limits, the unit's digits, `auto`;
+//! [`AxisSpec::is_plain`]) keeps #69 Part 1's axis; any other is a `dash_axes::scale` model over
+//! its group's drawn data ([`group_model`]), laid out as a [`ValueAxis`] in its scale units
+//! ([`primary_axis`], [`second_axis`]). Each group's series are drawn in their axis's scale units
+//! ([`scale_groups`]): the same linear y mapping over the axis's [lo, hi] then serves the line,
+//! fill, shapes, hover and the 3D lanes of the group. The values an axis does not show (≤ 0 on log,
+//! outside a hard limit) are counted for the summary ([`exclusions`]).
+//!
+//! An axis's label is drawn level above its tick labels (left-aligned at the frame's left edge for
+//! the left axis, right-aligned at its right edge for the right one), in a band of one label line
+//! and `space.1` above the plot ([`title_band`]); both renderers draw it so.
 
 use std::sync::Arc;
 
-use dash_axes::scale::{
-    AxisInput, AxisModel, AxisSpec, Exclusions, Side, axis_exclusions, plot_units, resolve_axis,
-    to_scale,
-};
-use dash_axes::{Band, Sides, SidesIn, VisKind, label_height, lay_out_sides, layout_plot};
+use dash_axes::scale::{AxisInput, AxisModel, AxisScale, Exclusions, axis_exclusions, to_scale};
+use dash_axes::{AxisLabel, Band, PlotRect, ValueAxis, VisKind, label_height, label_width};
 use dash_scales::Range64;
-use dash_tokens::Rgba8;
 use dash_wire::{Chunk, ChunkBuilder, ChunkId};
 
-use crate::spec::{LineSpec, ThresholdLine};
-use crate::style::{SeriesAxis, Stacked};
+use crate::spec::{AxisSide, AxisSpec, LineSpec, Placement, ThresholdLine};
+use crate::style::Stacked;
 
-/// TS `seriesSide`: a series' side, from its `seriesStyle` axis, else the spec style's; `hidden`
-/// is left.
-pub fn series_side(spec: &LineSpec, key_hash: u64) -> Side {
-    let key = format!("{key_hash:016x}");
-    let axis = spec
-        .series_style
-        .get(&key)
-        .map_or(spec.style.axis, |s| s.axis);
-    if axis == SeriesAxis::Right {
-        Side::Right
-    } else {
-        Side::Left
-    }
+fn tok(x: f32) -> f64 {
+    x.to_string().parse().unwrap_or(f64::from(x))
 }
 
-/// TS `usesAxes`: the spec has axes or a series bound right.
-pub fn uses_axes(spec: &LineSpec) -> bool {
-    !spec.axes.is_empty()
-        || spec.style.axis == SeriesAxis::Right
-        || spec
-            .series_style
-            .values()
-            .any(|s| s.axis == SeriesAxis::Right)
-}
-
-/// The stored axis of `side` (the first one).
-fn axis_of(spec: &LineSpec, side: Side) -> Option<&AxisSpec> {
+/// The spec's axis of `side` (the first one).
+pub fn axis_of(spec: &LineSpec, side: AxisSide) -> Option<&AxisSpec> {
     spec.axes.iter().find(|a| a.side == side)
 }
 
-/// A line's laid-out axes.
-#[derive(Clone, Debug, PartialEq)]
-pub struct LineAxes {
-    /// The left axis's layout: `sides.axis` maps plot units.
-    pub sides: Sides,
-    pub left: AxisModel,
-    pub right: Option<AxisModel>,
-    /// Each axis's colour when both are drawn (VIZ-019): its first series' palette colour.
-    pub left_colour: Option<Rgba8>,
-    pub right_colour: Option<Rgba8>,
-    /// A hard limit fixes an axis: the marks are clipped to the plot.
-    pub fixed: bool,
-    pub excluded: Exclusions,
-    /// Per series of the chunk: its side.
-    pub side_of: Vec<Side>,
+/// Whether `a` needs a scale model (it is specified and not plain).
+pub fn modelled(a: Option<&AxisSpec>) -> bool {
+    a.is_some_and(|a| !a.is_plain())
 }
 
-impl LineAxes {
-    /// The left axis's domain in data units (the summary, the stage, the pin).
-    pub fn data(&self) -> Range64 {
-        Range64 {
-            lo: self.left.min,
-            hi: self.left.max,
-        }
+/// Whether `a` draws its tick band (absent or `auto`).
+pub fn visible(a: Option<&AxisSpec>) -> bool {
+    a.is_none_or(|a| a.placement != Placement::Hidden)
+}
+
+/// The label (title) of `a` when it is drawn: visible and not empty.
+pub fn title_of(a: Option<&AxisSpec>) -> Option<&str> {
+    a.filter(|a| a.placement != Placement::Hidden && !a.label.is_empty())
+        .map(|a| a.label.as_str())
+}
+
+/// The title band above the plot: one label line and `space.1` when an axis drawn has a label.
+pub fn title_band(titled: bool) -> f64 {
+    if titled {
+        label_height() + tok(dash_tokens::space::S_1)
+    } else {
+        0.0
     }
 }
 
-/// The finite and the positive extent of the series `which` of `c` (inside `fit` when given).
-fn extents(c: &Chunk, which: &[usize], fit: Option<Range64>) -> (Option<Range64>, Option<Range64>) {
+/// The y of the titles' middle: in the title band, just above the plot.
+pub fn title_y(plot: &PlotRect) -> f64 {
+    plot.y - tok(dash_tokens::space::S_1) - label_height() / 2.0
+}
+
+/// The finite and the positive extent of the first `n` series of `c` (inside `fit` when given).
+pub fn extents(c: &Chunk, n: usize, fit: Option<Range64>) -> (Option<Range64>, Option<Range64>) {
     let (mut min, mut max) = (f64::INFINITY, f64::NEG_INFINITY);
     let (mut pmin, mut pmax) = (f64::INFINITY, f64::NEG_INFINITY);
-    for &s in which {
+    for s in 0..n.min(c.series.len()) {
         for (k, &v) in c.series_values(s).iter().enumerate() {
-            let t = c.t_ms(s, k);
-            if fit.is_some_and(|f| !(t >= f.lo && t <= f.hi)) {
+            if !v.is_finite() {
                 continue;
             }
-            if !v.is_finite() {
+            let t = c.t_ms(s, k);
+            if fit.is_some_and(|f| !(t >= f.lo && t <= f.hi)) {
                 continue;
             }
             min = min.min(v);
@@ -120,138 +102,188 @@ fn with_lines(e: Option<Range64>, lines: &[ThresholdLine], log: bool) -> Option<
     (lo != f64::INFINITY).then_some(Range64 { lo, hi })
 }
 
-/// What [`line_axes`] reads.
+/// What [`group_model`] reads of a group.
 #[derive(Clone, Debug)]
-pub struct LineAxesIn<'a> {
-    pub spec: &'a LineSpec,
-    /// The drawn chunk, data units (stacked, negated, its missing data handled).
+pub struct GroupIn<'a> {
+    pub axis: &'a AxisSpec,
+    /// The group's chunk (data units) and how many of its series the axis is scaled to (the ones
+    /// the 2D view draws, so the morph's 2D endpoint is the 2D picture; a late group's all).
     pub chunk: &'a Chunk,
-    pub shown: usize,
-    pub css_w: f64,
-    pub css_h: f64,
-    pub event_band: f64,
-    pub band: Band,
-    pub pin: Option<Range64>,
+    pub scaled: usize,
     pub fit: Option<Range64>,
-    pub window: Range64,
+    /// The pin (#93; the primary axis only), data units.
+    pub pin: Option<Range64>,
+    /// The thresholds (the primary axis only).
+    pub thresholds: &'a [ThresholdLine],
+    /// A negated linear line keeps 0 at the top of its auto domain (T27-005).
+    pub negate: bool,
+    pub height: f64,
     pub unit: &'a dash_units::Unit,
-    pub theme: dash_tokens::Theme,
 }
 
-/// TS `lineAxes`: the axes of the drawn chunk, laid out (see the module comment).
-pub fn line_axes(a: &LineAxesIn<'_>) -> LineAxes {
-    let spec = a.spec;
-    let side_of: Vec<Side> = a
-        .chunk
-        .series
-        .iter()
-        .map(|m| series_side(spec, m.key_hash))
-        .collect();
-    let shown = a.shown.min(a.chunk.series.len());
-    let left_idx: Vec<usize> = (0..shown).filter(|s| side_of[*s] == Side::Left).collect();
-    let right_idx: Vec<usize> = (0..shown).filter(|s| side_of[*s] == Side::Right).collect();
-    let left_spec = axis_of(spec, Side::Left);
-    let right_spec = axis_of(spec, Side::Right);
-    let height = layout_plot(VisKind::Line, a.css_w, a.css_h, 0.0, a.event_band).height;
-    let base = dash_units::tick_base(a.unit);
-    let (all, positive) = extents(a.chunk, &left_idx, a.fit);
-    let l_all = with_lines(all, &spec.thresholds, false);
-    // A negated linear line keeps 0 at the top of its auto domain (T27-005).
-    let linear = left_spec.is_none_or(|s| s.scale == dash_axes::scale::AxisScale::Linear);
-    let l_extent = l_all.map(|e| {
-        if linear && spec.style.negate_y && e.hi < 0.0 {
+/// The `dash_axes::scale` model of a group's axis over its drawn data (TS `resolveAxis`).
+pub fn group_model(g: &GroupIn<'_>) -> AxisModel {
+    let (all, positive) = extents(g.chunk, g.scaled, g.fit);
+    let linear = g.axis.scale == AxisScale::Linear;
+    let extent = with_lines(all, g.thresholds, false).map(|e| {
+        if linear && g.negate && e.hi < 0.0 {
             Range64 { lo: e.lo, hi: 0.0 }
         } else {
             e
         }
     });
-    let left = resolve_axis(&AxisInput {
-        spec: left_spec,
-        pin: a.pin,
-        extent: l_extent,
-        positive: with_lines(positive, &spec.thresholds, true),
-        height,
+    let spec = g.axis.scale_spec();
+    dash_axes::scale::resolve_axis(&AxisInput {
+        spec: Some(&spec),
+        pin: g.pin,
+        extent,
+        positive: with_lines(positive, g.thresholds, true),
+        height: g.height,
         label_height: label_height(),
-        base,
-    });
-    let right = (!right_idx.is_empty()).then(|| {
-        let (all, positive) = extents(a.chunk, &right_idx, a.fit);
-        resolve_axis(&AxisInput {
-            spec: right_spec,
-            pin: None,
-            extent: all,
-            positive,
-            height,
-            label_height: label_height(),
-            base,
-        })
-    });
-    let sides = lay_out_sides(&SidesIn {
-        kind: VisKind::Line,
-        css_w: a.css_w,
-        css_h: a.css_h,
-        event_band: a.event_band,
-        band: a.band,
-        unit: a.unit,
-        left: &left,
-        left_spec,
-        right: right.as_ref(),
-        right_spec,
-        manual: a.pin.is_some(),
-    });
-    let both = sides.left_visible && sides.right_labels.is_some();
-    let pal = dash_tokens::series_palette(a.theme);
-    let colour = |idx: &[usize]| {
-        idx.first().map(|s| {
-            let m = &a.chunk.series[*s];
-            pal[usize::from(dash_colour::series_colour_index(m.key_hash, &m.labels)) % 8]
-        })
-    };
-    let mut excluded = Exclusions::default();
-    let samples = |s: usize| {
-        let n = (a.chunk.offsets[s + 1] - a.chunk.offsets[s]) as usize;
-        let vs = a.chunk.series_values(s);
-        (0..n).map(move |k| (a.chunk.t_ms(s, k), vs[k]))
-    };
-    for &s in &left_idx {
-        axis_exclusions(samples(s), a.window, &left, a.pin.is_some(), &mut excluded);
-    }
-    if let Some(r) = &right {
-        for &s in &right_idx {
-            axis_exclusions(samples(s), a.window, r, false, &mut excluded);
-        }
-    }
-    LineAxes {
-        fixed: left.fixed || right.as_ref().is_some_and(|r| r.fixed),
-        left_colour: if both { colour(&left_idx) } else { None },
-        right_colour: if both { colour(&right_idx) } else { None },
-        sides,
-        left,
-        right,
-        excluded,
-        side_of,
-    }
+        base: dash_units::tick_base(g.unit),
+    })
 }
 
-/// TS `linesInPlotUnits`: the thresholds on the left axis in plot units.
-pub fn lines_in_plot_units(lines: &[ThresholdLine], la: &LineAxes) -> Vec<ThresholdLine> {
-    lines
+/// The tick texts of `m` under `a`'s decimals.
+fn texts(m: &AxisModel, a: &AxisSpec, unit: &dash_units::Unit) -> Vec<String> {
+    m.ticks
         .iter()
-        .map(|l| ThresholdLine {
-            value: l.value.map(|v| to_scale(v, la.left.scale)),
-            ..l.clone()
-        })
+        .map(|t| dash_units::format_tick(*t, unit, a.decimals))
         .collect()
 }
 
-/// Whether the drawn chunk needs [`scale_chunk`]: a non-linear left axis or a series on the right.
-pub fn needs_scaling(la: &LineAxes) -> bool {
-    la.left.scale != dash_axes::scale::AxisScale::Linear || la.right.is_some()
+/// What [`primary_axis`] reads.
+#[derive(Clone, Debug)]
+pub struct PrimaryIn<'a> {
+    pub model: &'a AxisModel,
+    pub axis: &'a AxisSpec,
+    pub css_w: f64,
+    pub css_h: f64,
+    /// The event band plus the title band.
+    pub top_band: f64,
+    pub band: Band,
+    pub unit: &'a dash_units::Unit,
+    pub manual: bool,
 }
 
-/// The id bits of a plot-units chunk: bit 57 and 30 bits of an FNV-1a hash of its scales, domains
-/// and sides, over its source's id.
-pub fn scaled_id(source: ChunkId, la: &LineAxes) -> ChunkId {
+/// The primary axis of a modelled group laid out as `value_axis` lays out today's: its band
+/// measured (at least `min_value_band`) or held, none when hidden; the domain, ticks and label
+/// positions in scale units, the labels in data units (with the axis's decimals).
+pub fn primary_axis(p: &PrimaryIn<'_>) -> ValueAxis {
+    let shown = visible(Some(p.axis));
+    let texts = if shown {
+        texts(p.model, p.axis, p.unit)
+    } else {
+        Vec::new()
+    };
+    let band_w = if !shown {
+        0.0
+    } else {
+        match p.band {
+            Band::Measure => {
+                label_width(&texts).max(dash_axes::min_value_band(VisKind::Line, p.unit))
+            }
+            Band::Fixed(w) => w,
+        }
+    };
+    let plot = dash_axes::layout_plot(VisKind::Line, p.css_w, p.css_h, band_w, p.top_band);
+    let mut axis = ValueAxis {
+        plot,
+        domain: Range64 {
+            lo: p.model.lo,
+            hi: p.model.hi,
+        },
+        ticks: if shown {
+            p.model.at.clone()
+        } else {
+            Vec::new()
+        },
+        labels: Vec::new(),
+        manual: p.manual,
+        band_w,
+    };
+    axis.labels = p
+        .model
+        .at
+        .iter()
+        .zip(texts)
+        .map(|(u, text)| {
+            let fits = label_width(std::slice::from_ref(&text)) <= band_w;
+            AxisLabel {
+                y_css: axis.y(*u),
+                text,
+                fits,
+            }
+        })
+        .collect();
+    axis
+}
+
+/// The second axis of a modelled group (#69 Part 1's `forms::right_axis` with the model): its
+/// ticks over the left axis's plot height; the plot gives up its label band (none when hidden).
+pub fn second_axis(
+    left: &mut ValueAxis,
+    model: &AxisModel,
+    a: &AxisSpec,
+    unit: &dash_units::Unit,
+) -> ValueAxis {
+    let shown = visible(Some(a));
+    let texts = if shown {
+        texts(model, a, unit)
+    } else {
+        Vec::new()
+    };
+    let band = if shown { label_width(&texts) } else { 0.0 };
+    if shown {
+        let take = band + tok(dash_tokens::size::CHART_TICK) + tok(dash_tokens::space::S_1);
+        left.plot.width = (left.plot.width - take).max(0.0);
+    }
+    let mut ra = ValueAxis {
+        plot: left.plot,
+        domain: Range64 {
+            lo: model.lo,
+            hi: model.hi,
+        },
+        ticks: if shown { model.at.clone() } else { Vec::new() },
+        labels: Vec::new(),
+        manual: false,
+        band_w: band,
+    };
+    ra.labels = model
+        .at
+        .iter()
+        .zip(texts)
+        .map(|(u, text)| AxisLabel {
+            y_css: ra.y(*u),
+            text,
+            fits: true,
+        })
+        .collect();
+    ra
+}
+
+/// Whether a model draws its group off the data units: a log or symlog scale, or (in 3D, where the
+/// plot's clip does not reach the lanes) a hard limit.
+pub fn transforms(m: &AxisModel, three_d: bool) -> bool {
+    m.scale != AxisScale::Linear || (three_d && m.fixed)
+}
+
+/// `v` as its group draws it: in `m`'s scale units; NaN outside a hard limit when `clip`.
+fn drawn(v: f64, m: &AxisModel, clip: bool) -> f64 {
+    if clip && m.fixed && v.is_finite() && (v < m.min || v > m.max) {
+        return f64::NAN;
+    }
+    to_scale(v, m.scale)
+}
+
+/// The id bits of a chunk drawn in scale units: bit 57 and 30 bits of an FNV-1a hash of each
+/// group's scale, domain and clip and of each series' group, over its source's id.
+pub fn scaled_id(
+    source: ChunkId,
+    models: &[Option<&AxisModel>],
+    group: &[u8],
+    clip: bool,
+) -> ChunkId {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     let mut eat = |w: u64| {
         for byte in w.to_le_bytes() {
@@ -259,42 +291,45 @@ pub fn scaled_id(source: ChunkId, la: &LineAxes) -> ChunkId {
             h = h.wrapping_mul(0x0100_0000_01b3);
         }
     };
-    let scale_bits = |s: dash_axes::scale::AxisScale| match s {
-        dash_axes::scale::AxisScale::Linear => (0, 0),
-        dash_axes::scale::AxisScale::Log { base } => (1, base.to_bits()),
-        dash_axes::scale::AxisScale::Symlog { linear_threshold } => (2, linear_threshold.to_bits()),
-    };
-    for m in std::iter::once(&la.left).chain(la.right.as_ref()) {
-        let (k, p) = scale_bits(m.scale);
+    for m in models.iter().flatten() {
+        let (k, p) = match m.scale {
+            AxisScale::Linear => (0, 0),
+            AxisScale::Log { base } => (1, base.to_bits()),
+            AxisScale::Symlog { linear_threshold } => (2, linear_threshold.to_bits()),
+        };
         eat(k);
         eat(p);
         eat(m.lo.to_bits());
         eat(m.hi.to_bits());
     }
-    for s in &la.side_of {
-        eat(u64::from(*s == Side::Right));
+    eat(u64::from(clip));
+    for g in group {
+        eat(u64::from(*g));
     }
     ChunkId(source.0 ^ (1 << 57) ^ ((h & 0x3fff_ffff) << 20))
 }
 
-/// TS `scaledFrame`: the drawn chunk `c` (with `stacked`'s bases, or none) in plot units, as a
+/// The drawn chunk `c` (with `stacked`'s bases, or none) with each series `s` in the scale units of
+/// `models[group[s]]` (a series of no model unchanged; NaN outside a hard limit when `clip`), as a
 /// [`Stacked`] whose raw values are the data's (`stacked`'s raw, else `c`'s values); None when a
 /// series cannot be rebuilt.
-pub fn scale_chunk(
+pub fn scale_groups(
     c: &Chunk,
     stacked: Option<&Stacked>,
-    la: &LineAxes,
-    spec: &LineSpec,
+    models: &[Option<&AxisModel>],
+    group: &[u8],
+    clip: bool,
     id: ChunkId,
 ) -> Option<Stacked> {
     let mut b = ChunkBuilder::explicit(id);
     let mut bases = Vec::with_capacity(c.series.len());
     for s in 0..c.series.len() {
-        let axis = match (series_side(spec, c.series[s].key_hash), &la.right) {
-            (Side::Right, Some(r)) => r,
-            _ => &la.left,
-        };
-        let map = |v: f64| plot_units(v, axis, &la.left);
+        let m = group
+            .get(s)
+            .and_then(|g| models.get(usize::from(*g)))
+            .copied()
+            .flatten();
+        let map = |v: f64| m.map_or(v, |m| drawn(v, m, clip));
         let n = (c.offsets[s + 1] - c.offsets[s]) as usize;
         let times: Vec<f64> = (0..n).map(|k| c.t_ms(s, k)).collect();
         let values: Vec<f64> = c.series_values(s).iter().map(|v| map(*v)).collect();
@@ -319,4 +354,32 @@ pub fn scale_chunk(
         raw,
         percent: stacked.is_some_and(|st| st.percent),
     })
+}
+
+/// The values the group's axis `m` does not show (TS `axisExclusions`), over the first `n` series
+/// of its chunk `c` (data units) in `window`, added to `out`.
+pub fn exclusions(
+    c: &Chunk,
+    n: usize,
+    window: Range64,
+    m: &AxisModel,
+    pinned: bool,
+    out: &mut Exclusions,
+) {
+    for s in 0..n.min(c.series.len()) {
+        let vs = c.series_values(s);
+        let samples = (0..vs.len()).map(|k| (c.t_ms(s, k), vs[k]));
+        axis_exclusions(samples, window, m, pinned, out);
+    }
+}
+
+/// The thresholds in the primary axis's scale units (where they are drawn).
+pub fn lines_in_scale(lines: &[ThresholdLine], scale: AxisScale) -> Vec<ThresholdLine> {
+    lines
+        .iter()
+        .map(|l| ThresholdLine {
+            value: l.value.map(|v| to_scale(v, scale)),
+            ..l.clone()
+        })
+        .collect()
 }

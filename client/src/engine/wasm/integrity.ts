@@ -23,7 +23,7 @@ interface ManifestFile {
 }
 
 /** The manifest's files, or null when there is none (or it does not parse). */
-async function manifestFiles(f: typeof fetch): Promise<ManifestFile[] | null> {
+export async function manifestFiles(f: typeof fetch): Promise<ManifestFile[] | null> {
   try {
     const r = await f('/asset-manifest.json');
     if (!r.ok) return null;
@@ -42,7 +42,7 @@ async function manifestFiles(f: typeof fetch): Promise<ManifestFile[] | null> {
 }
 
 /** The manifest path of a URL on this origin: `/assets/x.wasm` → `assets/x.wasm`. */
-function pathOf(url: string): string {
+export function pathOf(url: string): string {
   return new URL(url, location.href).pathname.replace(/^\//, '');
 }
 

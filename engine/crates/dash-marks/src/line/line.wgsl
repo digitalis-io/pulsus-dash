@@ -17,6 +17,11 @@ struct Out {
   @location(2) @interpolate(flat) r: f32,
   @location(3) @interpolate(flat) kind: u32,
   @location(4) @interpolate(flat) colour: vec4<f32>,
+  // #69 Part 1: the instance's depth after the divide, and its depth cue (the lit draw).
+  @location(5) @interpolate(flat) depth: f32,
+  @location(6) @interpolate(flat) cue: f32,
+  // The halo's reach past the stroke, device px (0: a stroke, not a halo).
+  @location(7) @interpolate(flat) halo: f32,
 };
 
 /// Clips the device-px segment a→b to the rows [−m, H + m] (x needs no clip: columns lie in the
@@ -51,13 +56,34 @@ fn clip_rows(a: vec2<f32>, b: vec2<f32>, m: f32) -> array<vec2<f32>, 2> {
 
 @vertex
 fn vs(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f32, @location(2) vb: f32, @location(3) flags: u32) -> Out {
+  return stroke(vi, col, va, vb, flags, 0.0);
+}
+
+/// An instance's quad, its extrusion reaching `halo` device px past the stroke (the halo pass).
+fn stroke(vi: u32, col: u32, va: f32, vb: f32, flags: u32, halo: f32) -> Out {
   var o: Out;
+  o.halo = halo;
   let kind = (flags >> 4u) & 3u;
   let slot = flags & 15u;
   let lane = flags >> 16u;
-  let z = view.lane_z0 + f32(lane) * view.lane_dz;
+  var z = view.lane_z0 + lane_pos(lane) * view.lane_dz;
+  if (kind == 3u) {
+    // The guides lie on the back wall in 3D (z 0 in 2D).
+    z = view.depth3d.z;
+  }
   o.kind = kind;
   o.colour = view.colours[min(slot, 9u)];
+  // The value guides take the scene's cool grid colour as the scene comes in.
+  if (kind == 3u && slot == 8u) {
+    o.colour = mix(o.colour, view.scene_grid, clamp(view.scene.x, 0.0, 1.0));
+  }
+  // #69 Part 1: the lanes past the 2D cap fade in; the item's alpha (the ribbon crossfade).
+  if (kind != 3u) {
+    let styled = lane_colour(lane, o.colour);
+    o.colour = vec4<f32>(styled.rgb, styled.a * item_alpha(lane));
+  }
+  o.depth = 0.0;
+  o.cue = 0.0;
   let skipped = select(view.lane_only != ALL_LANES && lane != view.lane_only, view.guides == 0u, kind == 3u);
   if (skipped) {
     o.pos = vec4<f32>(-2.0, -2.0, 0.0, 1.0);
@@ -70,12 +96,27 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f3
   var corner = array<vec2<f32>, 6>(vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0), vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0));
   let k = corner[vi % 6u];
   if (kind == 3u) {
-    // Guide: x ∈ plot, y ∈ [va, va + 1) CSS px, coverage 1.
+    // Guide: x ∈ plot, y ∈ [va, va + 1) CSS px, coverage 1. In 3D a hairline quad along the
+    // wall's row: its device ends, one device px tall.
     let p0 = device(view.plot.x, va, z);
     let p1 = device(view.plot.x + view.plot.z, va + 1.0, z);
     o.a = p0;
     o.b = p1;
     o.r = 0.0;
+    if (view.depth3u.z == 1u) {
+      let q1 = device(view.plot.x + view.plot.z, va, z);
+      let d0 = depth_of(view.plot.x, va, z);
+      let d1 = depth_of(view.plot.x + view.plot.z, va, z);
+      if (d0.y * d1.y == 0.0) {
+        o.pos = vec4<f32>(-2.0, -2.0, 0.0, 1.0);
+        return o;
+      }
+      let along = mix(p0, q1, k.x) + vec2<f32>(0.0, k.y * max(view.dpr, 1.0));
+      o.depth = mix(d0.x, d1.x, k.x);
+      o.pos = to_clip_z(along, o.depth);
+      o.kind = 4u;
+      return o;
+    }
     o.pos = to_clip(mix(p0, p1, k));
     return o;
   }
@@ -101,9 +142,19 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f3
   if (kind == 2u) {
     yb = ya;
   }
-  var r = view.width_css * 0.5 * view.dpr;
-  if (kind == 2u) { r = view.width_css * view.dpr; }
+  var r = view.width_css * 0.5 * view.dpr * lane_width(lane);
+  if (kind == 2u) { r = view.width_css * view.dpr * lane_width(lane); }
   let ends = clip_rows(device(xa, ya, z), device(xbb, yb, z), r + 2.0);
+  if (view.depth3u.z == 1u) {
+    let da = depth_of(xa, ya, z);
+    let db = depth_of(xbb, yb, z);
+    if (da.y * db.y == 0.0) {
+      o.pos = vec4<f32>(-2.0, -2.0, 0.0, 1.0);
+      return o;
+    }
+    o.depth = 0.5 * (da.x + db.x);
+    o.cue = 0.5 * (da.z + db.z);
+  }
   let a = ends[0];
   let b = ends[1];
   let ab = b - a;
@@ -111,19 +162,97 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f3
   var d = vec2<f32>(1.0, 0.0);
   if (len > 0.0) { d = ab / len; }
   let n = vec2<f32>(-d.y, d.x);
-  let e = r + 1.0;
+  let e = r + halo + 1.0;
   let along = select(a - d * e, b + d * e, k.x > 0.5);
   let p = along + n * select(-e, e, k.y > 0.5);
   o.a = a;
   o.b = b;
   o.r = r;
-  o.pos = to_clip(p);
+  o.pos = to_clip_z(p, o.depth);
   return o;
+}
+
+/// The capsule's coverage at the fragment, with the reveal's head; < 0: not drawn.
+fn coverage(i: Out) -> vec2<f32> {
+  let p = i.pos.xy;
+  let ab = i.b - i.a;
+  let ap = p - i.a;
+  let len2 = dot(ab, ab);
+  let h = dot(ap, ab);
+  var d: f32;
+  if (len2 <= 0.0 || h <= 0.0) {
+    d = length(ap);
+  } else if (h >= len2) {
+    d = length(p - i.b);
+  } else {
+    d = abs(ap.x * ab.y - ap.y * ab.x) / sqrt(len2);
+  }
+  let glow = reveal_glow(p.x);
+  if (glow < 0.0) {
+    return vec2<f32>(-1.0, 0.0);
+  }
+  return vec2<f32>(clamp(i.r + 0.5 + glow * 1.5 - d, 0.0, 1.0), glow);
+}
+
+/// #69 Part 1 (plan §3.3): the depth prepass of the depth-tested draw writes the depth of every
+/// fragment at least half covered, so a nearer lane hides a farther one whatever the draw order,
+/// and anti-aliased edges never hide what is behind them.
+@fragment
+fn fs_depth(i: Out) -> @location(0) vec4<f32> {
+  if (i.kind == 3u || i.kind == 4u) {
+    discard;
+  }
+  let c = coverage(i);
+  if (c.x < 0.5 || i.colour.a <= 0.0) {
+    discard;
+  }
+  return i.colour;
+}
+
+/// A stroke fragment at least this covered is a core (the prepass's threshold).
+const CORE: f32 = 0.5;
+
+/// The depth-tested draw's cores (owner decision 2026-11-30): the guides, and each stroke
+/// fragment at least half covered, drawn as fully covered once per pixel (`line_core`): a
+/// translucent lane's overlapping segments never add up, and no partly covered core hides a
+/// fully covered one.
+@fragment
+fn fs_core(i: Out) -> @location(0) vec4<f32> {
+  if (!styled() || (i.kind != 3u && i.kind != 4u && coverage(i).x < CORE)) {
+    discard;
+  }
+  return shade(i, true);
+}
+
+/// The lanes are styled (the waterfall or the perspective look, on the way there or there): the
+/// core and fringe split applies; otherwise the fringe pass draws every fragment as before, so a
+/// front pose is the 2D picture.
+fn styled() -> bool {
+  return view.front.x >= 0.0 && (view.style.x > 0.0 || view.style.y > 0.0);
+}
+
+/// The depth-tested draw's anti-aliased fringes: the stroke fragments partly covered, where no
+/// core was drawn.
+@fragment
+fn fs_fringe(i: Out) -> @location(0) vec4<f32> {
+  if (styled() && (i.kind == 3u || i.kind == 4u || coverage(i).x >= CORE)) {
+    discard;
+  }
+  return shade(i, false);
 }
 
 @fragment
 fn fs(i: Out) -> @location(0) vec4<f32> {
+  return shade(i, false);
+}
+
+/// The fragment's colour; `core`: drawn at full coverage.
+fn shade(i: Out, core: bool) -> vec4<f32> {
   if (i.kind == 3u) {
+    return i.colour;
+  }
+  if (i.kind == 4u) {
+    // A 3D guide: one device px tall, its colour as in 2D.
     return i.colour;
   }
   let p = i.pos.xy;
@@ -148,6 +277,98 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
   if (cov <= 0.0) {
     discard;
   }
-  let rgb = mix(i.colour.rgb, vec3<f32>(1.0), 0.55 * glow * glow);
-  return vec4<f32>(rgb, i.colour.a * cov);
+  // T27-003: a `scheme` band's state colour, cut at its row (2D only; never the underlay).
+  var base = i.colour.rgb;
+  if (view.band_n.x > 1u && view.use_colour == 0u) {
+    let b = band_colour(p.y);
+    if (b.a > 0.0) {
+      base = b.rgb;
+    }
+  }
+  let rgb = mix(base, vec3<f32>(1.0), 0.55 * glow * glow);
+  return vec4<f32>(lit(rgb, i.cue), i.colour.a * select(cov, 1.0, core));
+}
+
+/// The halo pass (owner decision 2026-11-30): each lane's stroke again, reaching `scene.w` device
+/// px past it, in its styled hue at the back lanes' halo alpha (fewer as the lanes crowd: none
+/// past 320 lanes) or the selected lane's stronger one, by the scene's strength.
+@vertex
+fn vs_glow(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f32, @location(2) vb: f32, @location(3) flags: u32) -> Out {
+  var none: Out;
+  none.pos = vec4<f32>(-2.0, -2.0, 0.0, 1.0);
+  none.kind = 3u;
+  let kind = (flags >> 4u) & 3u;
+  let lane = flags >> 16u;
+  if (kind == 3u || view.scene.x <= 0.0) {
+    return none;
+  }
+  var a = view.scene.y * min(1.0, 16.0 / max(view.style.w + 1.0, 1.0));
+  if (f32(lane) == view.front.x) {
+    a = view.scene.z;
+  }
+  if (a < 0.01) {
+    return none;
+  }
+  var o = stroke(vi, col, va, vb, flags, view.scene.w);
+  o.colour = vec4<f32>(o.colour.rgb, o.colour.a * a * view.scene.x);
+  return o;
+}
+
+/// The halo's weight at the fragment: the lane's halo alpha, falling to 0 over its reach past
+/// the stroke; < 0: not drawn.
+fn halo_weight(i: Out) -> f32 {
+  if (i.kind == 3u || i.kind == 4u || reveal_glow(i.pos.x) < 0.0) {
+    return -1.0;
+  }
+  let p = i.pos.xy;
+  let ab = i.b - i.a;
+  let ap = p - i.a;
+  let len2 = dot(ab, ab);
+  let h = dot(ap, ab);
+  var d: f32;
+  if (len2 <= 0.0 || h <= 0.0) {
+    d = length(ap);
+  } else if (h >= len2) {
+    d = length(p - i.b);
+  } else {
+    d = abs(ap.x * ab.y - ap.y * ab.x) / sqrt(len2);
+  }
+  let t = clamp((d - i.r) / max(i.halo, 1e-3), 0.0, 1.0);
+  let g = (1.0 - t) * (1.0 - t) * i.colour.a;
+  return select(-1.0, g, g > 0.0);
+}
+
+/// The halo on the dark scene, blended `max`: the backdrop with the lane's light added, so a
+/// lane's overlapping capsules and crowded lanes never add up, and nothing brighter is dimmed.
+@fragment
+fn fs_glow_add(i: Out) -> @location(0) vec4<f32> {
+  let g = halo_weight(i);
+  if (g < 0.0) {
+    discard;
+  }
+  return vec4<f32>(scene_bg(i.pos.xy) + i.colour.rgb * g, 1.0);
+}
+
+/// The halo on the light scene, blended `min`: the backdrop mixed toward the lane's hue.
+@fragment
+fn fs_glow_over(i: Out) -> @location(0) vec4<f32> {
+  let g = halo_weight(i);
+  if (g < 0.0) {
+    discard;
+  }
+  return vec4<f32>(mix(scene_bg(i.pos.xy), i.colour.rgb, g), 1.0);
+}
+
+/// The scene's backdrop (owner decision 2026-11-30): one triangle over the frame, at the scene's
+/// strength over the clear.
+@vertex
+fn vs_backdrop(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
+  let x = f32((vi << 1u) & 2u) * 2.0 - 1.0;
+  let y = f32(vi & 2u) * 2.0 - 1.0;
+  return vec4<f32>(x, y, 1.0, 1.0);
+}
+
+@fragment
+fn fs_backdrop(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+  return vec4<f32>(backdrop(pos.xy), clamp(view.scene.x, 0.0, 1.0));
 }

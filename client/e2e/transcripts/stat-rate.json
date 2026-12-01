@@ -1,0 +1,21 @@
+{
+  "name": "stat-rate",
+  "provenance": {
+    "synthetic": "stat delta (T22 §10.4 e2e:board-stat-delta): one series at 120 at every sample of the 2026-01-01 00:00–01:00 window"
+  },
+  "match": {
+    "method": "POST",
+    "paths": [
+      "/api/v1/query_range"
+    ],
+    "query": "stat_rate"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Pulsus-Query-Id": "fake-stat-rate-1"
+    },
+    "body": {"status":"success","data":{"resultType":"matrix","result":[{"metric":{"job":"api"},"values":[[1767225600,"120"],[1767227400,"120"],[1767229200,"120"]]}]}}
+  }
+}

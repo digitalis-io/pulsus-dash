@@ -157,6 +157,10 @@ only when the caller's `available` set has it; the default, `SHIPPED_VIS` (line,
 stat), does not, so boards keep their choice (T22 §4.5, owner). Explore passes `EXPLORE_VIS`
 (Part 3b), which has it.
 
+## Tables
+
+The table model, its view and auto-vis row 13 are on their own page: [Table panels](tables.md).
+
 ## Options and defaults
 
 The panel's `vis.options` (board spec v3, [the boards API](../server/boards-api.md#visoptions-v3))
@@ -475,7 +479,7 @@ The builders `byVersion`, `many`, `threeKeys` and the `barchart-dupes` series ar
 ## Stat tiles (#282 Part 2a)
 
 A stat panel (Canvas 2D only: stat never routes to the WASM engine, `engine/route.ts`) is drawn by
-`drawStat` (`engine/canvas2d/draw.ts`, its sparkline in `sparkline.ts`) under a DOM header and subline
+`drawStat` (`engine/canvas2d/stat.ts`, its sparkline in `sparkline.ts`) under a DOM header and subline
 ([ADR-0022](../../designs/adr/0022-chart-thresholds-and-stat-sparkline.md), T02 as amended):
 
 ```
@@ -486,6 +490,15 @@ A stat panel (Canvas 2D only: stat never routes to the WASM engine, `engine/rout
 └───────────────────────────────────────────┘
 ```
 
+- **Header fit.** `PanelTitles` (`pages/board/PanelTitles.tsx`, the board and the editor's
+  preview) gives the title the space first. When the title would be cut, the tag shrinks to its
+  glyph (`[data-stat-chip][data-compact]`, `StateGlyph` `compact`: the state's name stays for
+  screen readers, a grid's problem counts are dropped); the title is cut only when it does not fit
+  even then, and only then carries its full text as a `title` tooltip. The row is measured after
+  every render and on every resize, and the word comes back once it fits again
+  (`unit:panel-title-fit`). The header's tools (Open in Explore, Full screen, the menu) lie over
+  the header's end (`.tools` absolutely placed on `surface-1`), shown on hover and focus, so they
+  take no width from the title while hidden.
 - **Body.** A stat's body has no padding (`.panel[data-panel-vis='stat'] > .body`, board and
   preview), so the chart fills it. `StatStack` is one grid row, the chart cell; the threshold text
   (`[data-stat-threshold]`) is absolutely placed over it at `top: 8 + 40` px, 12 px from each side,
@@ -525,6 +538,172 @@ A stat panel (Canvas 2D only: stat never routes to the WASM engine, `engine/rout
   stat panel also takes the failing ring and glow ([Boards](boards.md#panel-chrome-and-the-health-status-line-282-part-2a)).
 - **Selection.** The T25-006 focus ring is unchanged.
 
+## Pie and donut (#175)
+
+A saved pie (`vis.kind: 'pie'`) is planned by `piePlan` (`vis/pie.ts`, T22 §4.1,
+[ADR-0051](../../designs/adr/0051-chart-seam-stat-tiles.md) decision 8): the parts are the bar
+chart's rows (`categoryRows` with the pie's `reducer`, `categoryBy` and `sort`, the thresholds and the
+legend name), then **the guard** (T22-009) runs on every part, before anything is merged:
+
+| Parts | Plan | Notice under the chart (`data-pie-notice`) |
+|---|---|---|
+| more than 6 | a bar chart of the same reducer, label and sort | `N parts: shown as bars` (N before any cap) |
+| a negative or missing part | a bar chart | `Negative or missing parts: shown as bars` |
+| a total of 0 | a bar chart | `All parts are 0: shown as bars` |
+| 2–6 parts, each ≥ 0, total > 0 | a pie | — |
+
+A fallback is a `category` view (the bar chart's cap, meter, keys and table apply), with the notice.
+`panelRun.ts`'s `pieView` caches the plan per result and by the JSON of the title, unit, options,
+thresholds and legend name. A pie runs no baseline (T22 §4.3: compare parts in the table view).
+
+**The fit** (`fitPie`): the pie area is square (`aspect-ratio: 1`), its radius half the smaller
+side less 8 px (`pieRadius`). A part whose arc 2πr × share is under 6 px joins one
+`other (n)` row (key `other:pie`, value the members' sum, its `members` listed), drawn last; one
+thin part alone makes `other (1)`, and a non-OK part never merges (T22-023). Every share comes from
+`pieShare` (`pieLayout.ts`): each part is divided by the largest before they are summed, and the
+share is divided before it is multiplied, so finite parts never overflow (`[1e308, 1e308]` is two
+halves). The layout, the merge, the labels, the legend and the table's `percent` all use it. An
+aggregate's share is the sum of its members' (`pieRowShare`), never its value's; its value is the
+members' sum (`pieSum`), and when that sum is past the largest double it is the largest member,
+shown as `≥ ‹value›` in the legend, the listbox, the labels and the tooltip (`pieValueText`; the donut's total likewise, `pieTotalText`), so the frame
+stays valid. The coverage counts
+every part as drawn (the merged ones inside the aggregate), so the meter reads `100 %`.
+
+**Drawing** (`engine/canvas2d/pie.ts`, `pieLayout.ts`). Wedges clockwise from 12 o'clock in draw
+order: the state colour with thresholds, else the series colour (`series-{1 + key_hash mod 8}`),
+the aggregate `category-other`; over it the wedge's pattern in `pattern-ink`, `CATEGORY_PATTERNS[i]`
+(`backDiagonal`, `horizontal`, `vertical`, `dots`, `crossHatch`, `checker`) and `grid` for the
+aggregate, tiled at 6 × 6 px; a 1 px `surface-1` seam. A wedge whose arc at the label radius holds
+it carries its label on a `surface-2` chip: `percent` (default), `value`, `name` or `none`. A thin
+aggregate gets a 12 px leader line with its name. A donut (the default) has a hole of 60 % of the
+radius with the total in it. Nothing is tilted, extruded or shaded (T22-001, T29-007).
+
+| Option | Values | Default |
+|---|---|---|
+| `donut` | bool | `true` |
+| `labels` | `percent`, `value`, `name`, `none` | `percent` |
+| `parts` | bool: the values are parts of a whole (auto-vis) | `false` |
+| `reducer`, `categoryBy`, `sort` | as the bar chart's | `last`, the effective label, `valueDesc` |
+
+**The DOM layer** (`charts/PieWedges.tsx`). An SVG over the canvas holds one transparent path per
+wedge, from the same `pieLayout`; it takes every pointer event over the pie, so the time camera
+under it never brushes. Hover outlines a wedge (1 px `text`) and opens the readout card outside
+the panel: name, value, state, percent, each member's name and value for `other (n)`, the filter
+hint and the window the parts are reduced over. The pie's one tab stop is a visually hidden
+listbox (`data-pie-list`): ←/↑ and →/↓ move the focus wedge (outlined 2 px `focus`, `Highlight` in
+forced colours), Home and End to the ends, Enter or Space picks it, Escape goes to the T25 ladder.
+
+**The legend** (`charts/PieChart.tsx`): beside the pie (under it below 360 px), one button per
+wedge with its patterned swatch (CSS gradients of the same patterns), name, value and percent;
+`other:` lists its members as their own buttons. A pick is the bar chart's `PickEvent`, decided by
+`barAction` with the drawn wedges: a wedge or member sets the selection to its key, inspects it and,
+on a board, toggles its `f=` pair; `other (n)` selects every member key, opens the Inspector on the
+members (the first shown `(in other)`) and filters nothing, with the tooltip `Can't filter: other
+(n) — pick a member from the legend or table` (T22-007).
+
+**Table view** (Shift+T, or the panel menu): `PanelTable` over `panelRows('pie', …)`, columns
+`name, value, percent, state, drawn, shown as`; every part is a row, a merged one `drawn` `yes`
+and `shown as` `other (n)`. `Export CSV` writes the same rows.
+
+**Auto-vis row 11** (T22 §4.5): with `pie` in the caller's set and a whole (`parts: true`, or the
+planner's `partition`, [the planner](../server/pulsusdb.md)), 2–6 series whose last finite values
+are ≥ 0 with a total above 0 are a pie; else the row stays a bar chart. Explore passes `EXPLORE_VIS`
+(the default set, the bar chart and the pie) and the planned `partition`; a board `auto` panel keeps
+the default set. Explore's Vis control lists Pie, and draws a guarded pie as bars with the notice.
+
+**The editor** (`PieOptionsField`): Reducer, Category label, Sort, Labels (Percent, Value, Name,
+None), Donut and Values are parts of a whole, with the hint that more than 6 parts, a negative part
+or a total of 0 is drawn as bars.
+
+**Gallery** (`dev/galleryPies.ts`): `pie-six` (six large parts, patterns 0…5), `pie-small` (90, 6,
+1.5, 1, 1 and 0.5 at a 60 px radius: `other (4)` of 15 px) and `pie-guard` (nine parts as bars);
+each in dark and light, and whole (legend included) in greyscale.
+
+**Engine marks and 3D (D16).** The GPU engine draws pies once #69 adds M5 wedges and M8 text, with
+the same `pieLayout`; until then pies draw on Canvas 2D behind the `ChartFrame` seam in every engine
+mode. The 3D form is T29-007's **comparison rings**: one M5 wedge prism per (wedge, layer), `now` at
+Z = 0 and `−1d`, `−7d` behind, never a tilted disc (#456).
+## Stat tiles in a grid, modes and the delta (#174)
+
+A board stat is planned by `statPlan` (`vis/stat.ts`, T22 §4.1,
+[ADR-0051](../../designs/adr/0051-chart-seam-stat-tiles.md)) whenever its answer has a series or is a
+scalar; an answer with no series keeps the empty frame. `panelRun.ts`'s `statView` caches the plan
+per result and baseline result (identity) and per unit, options, thresholds and legend name (JSON),
+and puts `stat` on the frame view: every tile, the layout, the notice, the coverage, the table rows
+and the summary facts.
+
+| Step | What it does |
+|---|---|
+| Options | `statOptions` (`boards/options.ts`): `last`, no baseline, `valueDesc`, `auto` orientation, `single`, `value` colour, `auto` text, `sparkline`, `range` |
+| Tiles | `statTiles`: duplicates merged (T22-003), one tile per key with its reduced value, its name as the bar chart's (T22-004, the legend name template first), `stateOf`, the baseline run's value by key (null when unmatched) and, for a range answer, its merged series as `spark` |
+| Cap | `capTiles`: `capMarks` at 64, keeping the max, the min and the worst state (T22-006) |
+| Layout | more than one tile is a grid; a `single` stat of N series says `N series: shown as a grid`, or `… with names` when its text is `value` (the spec's text becomes `valueAndName`; the saved options are unchanged) |
+| Bounds | `min`/`max` resolve over the drawn tiles' sparkline samples (`resolveBounds`, ADR-0022); samples outside count in the meter (`K values outside the fixed range`) |
+| Spec | `colourMode`, `textMode` (effective), `graphMode` (`none` for an instant stat), `orientation`, `valueRange` when bounded, `baselineOffset` when the baseline run answered |
+
+**Drawing** (`engine/canvas2d/stat.ts`). One tile draws as the section above, with a non-OK glyph
+before the value and, right of it in `text-muted`, the name (`valueAndName`) over the delta; a
+stateless, unnamed tile without a baseline is exactly the series stat. Several tiles sit in
+`statGrid` (`engine/canvas2d/statLayout.ts`): ⌈√n⌉ columns (`horizontal` one row, `vertical` one
+column), whole-pixel edges and a 4 px gap. A grid tile is a `surface-2` card with 4 px corners and 8
+px padding: the name (12 px, `text-muted`, middle-fitted), the value at up to 32 px fitted to the
+tile (at least 12 px), the delta, and the sparkline in the lower 40 % when at least 16 px is left.
+With `textMode` `name` the name takes the value's place at the same fitted size; the size steps down
+until the glyph and the name fit, and a name is cut (`fitText`, a prefix and `…`) only when it does
+not fit at 12 px. `fitText` (`engine/canvas2d/text.ts`) returns a text that fits whole, so no caller
+cuts a short name.
+
+| `colourMode` | Card | Value | Sparkline |
+|---|---|---|---|
+| `value` (default) | `surface-2` | non-OK: its state's text colour; OK and no state: `text` | the series colour |
+| `background` | the state colour at 20 % alpha | `text` | the series colour |
+| `none` | `surface-2` | `text` | the series colour |
+
+Every non-OK tile draws its glyph before the value in every mode; forced colours draw no state
+fills. A selection (T25-006) dims the tiles it does not hold to `dimmed` and rings the ones it does.
+
+**The delta** (`vis/statDelta.ts`, T22-012): `statDelta(v, b, baselineRun)` gives `▲ 20 %`, `▼`
+or `= 0 %` (3 significant digits), qualified `(baseline limited)` or `(baseline truncated)` when the
+baseline run warned or was cut, with the readout note `baseline limited (1 warning)` or `baseline
+truncated`; with no delta it gives the reason: `No delta: no baseline value for this series`, `No
+delta: the baseline is 0` or `No delta: no current value`. The table rows carry the unqualified
+delta.
+
+**The tiles' DOM layer** (`charts/StatTiles.tsx`). `ChartFrame` places a button over each tile of a
+`stats` frame (`data-stat-tile`, `data-key`, `data-state`, `data-delta`) inside a group named `<title>:
+<n> tiles`. The buttons are one tab stop; ←/↑ and →/↓ move in reading order, Home and End to the
+ends. A button's name is `<name>: <value>[, <state>][, <delta>]` (one tile is named by the title).
+Click, Enter or Space sends the Inspector a `mark` target of kind `stat`, so the selection becomes
+the tile's key and the Inspector shows the value, the baseline, the state and the window it was
+reduced over. Hover or focus opens the readout card outside the panel (`data-stat-tooltip`): the
+name, the value, the state, then the delta and `<baseline> 1 d ago`, or the reason there is none.
+
+**The panel** (`pages/board/PanelFrame.tsx`). The threshold subline stays for one tile; a grid has
+none. Under the tiles, one line holds the notice, `Baseline unavailable: the shifted query failed.`
+and the coverage meter when it is not `100 %` (`data-stat-notice`, `[data-coverage-meter]`). The
+header tag of a grid with thresholds is the worst tile's state (the one-tile tag), followed by the
+counts in `text-muted` when any tile is non-OK (`■ 1 failing · ◐ 1 watch`, worst first, zeros left
+out; `data-stat-issues`). The baseline
+run (`usePanelRun`) runs for a stat with a saved `baselineOffset`, beside the main request under
+one controller, as the bar chart's; a stat has no ghost toggle.
+
+**The editor** (`StatOptionsField`): Query type, Reducer, Layout (Single, Grid), Colour (Value,
+Background, None), Text (Auto, Value, Value and name, Name; Value only for a single layout, and Grid
+drops it), Graph (Sparkline, None; fixed to None for an instant stat), Orientation (Auto,
+Horizontal, Vertical), Baseline (None, 1 h, 1 d, 7 d, 28 d), Min and Max. Choosing a default removes
+its key.
+
+**Gallery** (`dev/galleryStats.ts`): `stat-grid`, six services' p99 latency in a 3 × 2 grid with
+watch and failing thresholds (also in greyscale), and `stat-delta`, one rate against its value a
+day before (`▲ 20 %`).
+
+**Engine marks and 3D (D16).** The GPU engine draws `stats` frames once #69 adds M8 text, M1
+sparklines, M3 tile fills and M9 glyphs, with the same `statGrid`; until then stats draw on Canvas 2D
+behind the `ChartFrame` seam in every engine mode. The 3D form is T29's **stat columns**: an M11 box
+per tile on the ⌈√n⌉ floor grid, height = value on the tiles' shared scale, the sparkline as a
+history ribbon behind it, and a translucent ghost box at the baseline with the `▲ 20 %` billboard
+(#454).
+
 ## Legend chips (#282 Part 2a)
 
 A compact legend's item (`LegendCompact`, `[data-legend-item]`) is a chip: 24 px high
@@ -537,6 +716,94 @@ name, never state-coloured text on the tint. An isolated item (`aria-pressed="tr
 inset `accent` ring. The list wraps with a 4 × 8 px gap and is at most two rows high
 (`min(2 × 24 + 4 px, 40cqh)`), scrolling past that.
 
+## Bar gauge (#415)
+
+A **bar gauge** ([T22](../../designs/technical/T22-value-categorical-and-table-panels.md) §4.7.6,
+[ADR-0047](../../designs/adr/0047-chart-seam-bar-gauge.md)) draws one row per reduced series on
+one shared scale. It reads the same rows as the bar chart (`categoryRows`: reducer, category label,
+names, thresholds) and adds the scale, the modes, the track and 2 000 virtualised rows.
+
+### The model and fit (`vis/bargauge.ts`)
+
+- **`bargaugeModel(r, {title, unit, options, thresholds, legendFormat})`**, once per result and
+  options, without a size: `bargaugeOptions` (defaults `last`, `''`, `valueDesc`, `horizontal`,
+  auto bounds, `gradient`, the track on), `categoryRows`, and `sort: 'worst'` (`sortWorst`: failing,
+  degraded, watch, ok, then unknown; within a state the value descending, NaN last, then name and
+  key). The spec carries the scale, the threshold steps (`thresholdLines`) and their `direction`.
+- **The scale (T22-028, `bargaugeScale`).** `resolveBounds(min, max, auto)` over every pre-cap row:
+  the auto minimum is 0, or the least finite value when it is negative; the auto maximum is
+  `niceMax` (`vis/scale.ts`): 100 for `percent`, 1 for `percentunit`, otherwise the smallest 1, 2
+  or 5 × 10^k at least 1.1 × the largest finite |value| or step, and 1 for 0. A bound pair with no
+  span keeps min and takes max = min + 1.
+- **`fitBargauge(model, size, measure)`**: the cap is `gaugeCap` (2 000 rows horizontally; the 24 px
+  columns that fit in the width less 2 × 8 px vertically) through `capMarks`, which keeps the max,
+  the min and the worst rows (T22-006). While the track is shorter than 24 px the names are hidden,
+  then the fit is `tooSmall`; a cell shorter than one row is `tooSmall` too. Every `tooSmall` draws
+  nothing and counts no row as drawn.
+- **Table view and CSV (T22-030, `bargaugeRows`).** `name, value, min, max, state, drawn`, one row
+  per pre-cap row, numbers raw (`String(v)`, NaN empty), `min` and `max` the scale.
+- **`lcdStates(spec, trackPx, value)`**: the LCD rule as data, 4 px segments with 2 px gaps; a
+  segment is lit when its centre on the scale is at or below the value and then takes the state of
+  that centre (`ok` without thresholds); an unlit one is null.
+
+### The layout (`engine/canvas2d/gaugeLayout.ts`)
+
+One layout for the panel's fit and every engine (ADR-0047 §3). Horizontal: the names from 8 px in
+a column of at most 40 % of the width (middle-fitted with `distinctLabels`, else hidden); the track;
+a glyph slot when any row is not OK; the value right-aligned in the mono face, its column as wide as
+the longest value by the mono advance. Rows are 24 px apart at least (20 in compact density) and 32
+at most, the track half a row thick. Rows that overflow scroll inside the frame, with a 4 px
+scrollbar gutter. Vertical: columns 24 to 64 px apart from 8 px, the value above, the names below
+reading bottom to top in a band of at most 40 % of the height. The LCD helpers (`lcdCount`,
+`lcdValue`) and `specThresholds` live here too, so the Canvas 2D draw does not import the panel
+code.
+
+### `BarGaugeChart` (`charts/BarGaugeChart.tsx`)
+
+The board body (`pages/board/GaugePanel.tsx`) and the gallery mount it. It measures its cell and
+refits as `CategoryChart` does, and mounts one `ChartFrame` with the fit's spec and every drawn
+row. Its props: `model`, `title`, `onNarrow`, `sizeMemo`, `onPick` (the board decides with
+`barAction`: select, inspect, toggle the filter of the effective label), `context` (the tooltip's
+filter hint and window), `table` and `onTable` (Shift+T and the panel menu's table view), and
+`density`.
+
+- **Issue strip (T22-023).** With thresholds and any non-OK row before the cap, a strip above the
+  cell holds `IssueChip`: `■ 3 failing · ◉ 1 degraded · ◐ 2 watch`, worst first, zeros left out.
+  The chip finds the first drawn row of the worst state, calls `setFocusMark(key)` on the frame and
+  focuses the mirror listbox, so the row is the keyboard focus, scrolled into view, with its
+  tooltip. **Show issues only** keeps the non-OK rows (a session filter on the same scale; the
+  counts stay the pre-filter counts).
+- **Under the cell.** The coverage meter, and `Names hidden — panel too narrow` when the fit or
+  the layout hid the names.
+- **Tooltip lines.** The filter hint (`barHint`) and the window the values are reduced over.
+
+`BarContext.model` reads only `all`, `label` and `spec.unit` (`BarModel`), so `barAction` and
+`barHint` serve the bar chart and the bar gauge alike. The Inspector's target is the bar chart's
+`mark` target; Explore opens the query on Auto (it has no bar gauge).
+
+### The panel view
+
+A saved bar gauge is a **`bargauge` view**: `{kind: 'bargauge', model, lang}`, built by
+`bargaugeView` and cached per result and inputs as `categoryView` is. PromQL and a LogQL series
+answer both reach it. `data-panel-state` is `frame` and `data-panel-vis` `bargauge`. The panel menu
+has the table view; the baseline ghost and the anomaly toggle are the bar chart's only.
+
+### The editor (`BargaugeOptionsField`)
+
+**Mode** (Basic, Gradient, LCD), **Orientation**, **Sort** (with **Worst first**), **Min** and
+**Max** (a finite number or empty; the validator's message under the field) and **Track**, each
+writing its own option key and removing it when set back to empty.
+
+### Gallery and gates
+
+`/t/demo/dev/bargauge?page=bargauge-lcd` (2 000 hosts in percent, watch 80 and failing 90, worst
+first, LCD) and `?page=bargauge-gradient` (twelve hosts on the threshold ramp, and the same hosts
+as columns in their series colours). Gates: `unit:bargauge-plan`, `unit:bargauge-canvas`,
+`unit:bargauge-chart`, `unit:bargauge-options-field`, `unit:panel-view-category` (the bargauge
+view), `e2e:bargauge-panel`, `golden:gallery` and `golden:interim-gallery` `bargauge-lcd` and
+`bargauge-gradient` (dark, light, greyscale; Canvas 2D for both until #69's marks), and
+`bench:frame-gallery` `bargauge-2000` (report only: a 2 000-row scroll on Canvas 2D).
+
 ## Designs
 
 - [T22](../../designs/technical/T22-value-categorical-and-table-panels.md): T22-003, T22-004
@@ -545,9 +812,15 @@ inset `accent` ring. The list wraps with a 4 × 8 px gap and is at most two rows
   CSV and the table view), T22-014 (facts), §4.1, §4.2, §4.3, §4.5 row 11 (by surface), §5.1,
   §5.2, §6.1, §10.3.
 - [ADR-0029](../../designs/adr/0029-bar-chart-keys-and-brush.md) (the keys and the brush).
+- [ADR-0051](../../designs/adr/0051-chart-seam-stat-tiles.md) (the stat tiles' seam, grid and
+  modes); T22 §10.4 (I2).
+- [ADR-0051](../../designs/adr/0051-chart-seam-stat-tiles.md) decision 8 (the pie's seam, layout
+  and validation); T22-009 and §10.5 (I3).
 - [T25](../../designs/technical/T25-inspector-and-pivots.md) T25-002 (the `mark` target).
 - [ADR-0028](../../designs/adr/0028-chart-seam-bar-chart.md) (the bar chart seam, the extent and
   the layout).
+- [ADR-0047](../../designs/adr/0047-chart-seam-bar-gauge.md) (the bar gauge seam, the layout and
+  the row scroll); T22-021 to T22-023 and T22-028 to T22-030 (the bar gauge); VIZ-101, VIZ-102.
 - [T24](../../designs/technical/T24-geo-schematic-and-widget-panels.md) T24-026 (`csvCell`).
 - [05 Visualisation catalogue](../../designs/product/05-visualisation-catalogue.md): VIZ-004,
   VIZ-005, VIZ-027, VIZ-065 (row 11), VIZ-066 (rows and CSV text), VIZ-067, VIZ-068 (facts),

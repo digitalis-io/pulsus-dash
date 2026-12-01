@@ -70,10 +70,8 @@
   animation: fade-in var(--motion-fast) var(--motion-easing-out);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .row[data-new] {
-    animation: none;
-  }
+:global(:where(:root[data-motion='reduced'])) .row[data-new] {
+  animation: none;
 }
 
 @keyframes fade-in {

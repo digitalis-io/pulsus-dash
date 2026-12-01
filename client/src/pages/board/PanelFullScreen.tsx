@@ -15,6 +15,7 @@ import { cx } from '../../kit/cx';
 import { ModalDialog } from '../../kit/Dialog';
 import styles from './Board.module.css';
 import { PanelBody, type PanelCategory, type PanelGeo } from './PanelFrame';
+import type { PanelTableBody } from './TablePanelBody';
 
 export function PanelFullScreen({
   isOpen,
@@ -23,6 +24,7 @@ export function PanelFullScreen({
   onNarrow,
   category,
   geo,
+  table,
   onClose,
   origin,
 }: {
@@ -34,6 +36,8 @@ export function PanelFullScreen({
   category?: PanelCategory;
   /** A geomap panel's options, run and unit (plan #234 Part 3 §4.7). */
   geo?: PanelGeo;
+  /** A table panel's refs and options (#414); it does not inspect from the modal. */
+  table?: PanelTableBody;
   onClose: () => void;
   /** The panel card it zooms open from and back into (#282). */
   origin?: () => Element | null;
@@ -59,6 +63,7 @@ export function PanelFullScreen({
             onNarrow={onNarrow}
             {...(category === undefined ? {} : { category })}
             {...(geo === undefined ? {} : { geo })}
+            {...(table === undefined ? {} : { table })}
           />
         )}
       </div>

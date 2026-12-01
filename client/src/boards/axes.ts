@@ -1,5 +1,5 @@
 /**
- * A panel's stored value axes (board spec v25, the axes version, #408, T27 §6, T27-006): the rules
+ * A panel's stored value axes (board spec v24, the axes version, #408, T27 §6, T27-006): the rules
  * the client's validator shares with the server's (`server/internal/spec/validate.go` `axes`), the
  * axes a kind keeps on a kind change, and the seam's `AxisSpec` of a stored axis.
  */

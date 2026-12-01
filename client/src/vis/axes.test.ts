@@ -4,10 +4,10 @@
  * log and symlog ticks, decimals, and a right axis's series in the left axis's plot units.
  */
 import { describe, expect, it } from 'vitest';
-import type { AxisSpec } from '../engine/api';
+import type { AxisScale, AxisSpec } from '../engine/api';
 import { formatTick } from '../i18n/format';
 import { axisNoteText } from '../charts/chartText';
-import { axisExclusions, plotUnits, powScale, resolveAxis, toScale, type AxisInput } from './axes';
+import { axisExclusions, powScale, resolveAxis, toScale, type AxisInput } from './axes';
 
 const AXIS: AxisSpec = {
   side: 'left',
@@ -19,7 +19,8 @@ const AXIS: AxisSpec = {
   label: '',
   decimals: null,
 };
-const LOG10: AxisSpec = { ...AXIS, scale: { kind: 'log', base: 10 } };
+const LOG10_SCALE: AxisScale = { kind: 'log', base: 10 };
+const LOG10: AxisSpec = { ...AXIS, scale: LOG10_SCALE };
 const input = (spec: AxisSpec | null, o: Partial<AxisInput> = {}): AxisInput => ({
   spec,
   pin: null,
@@ -34,9 +35,9 @@ const f64 = (a: readonly number[]): Float64Array => Float64Array.from(a);
 
 describe('scales (T27-006, S4)', () => {
   it('log10 omits 0 and −1, with "2 ≤ 0 not shown"', () => {
-    expect(toScale(0, LOG10.scale)).toBeNaN();
-    expect(toScale(-1, LOG10.scale)).toBeNaN();
-    expect(toScale(1000, LOG10.scale)).toBe(3);
+    expect(toScale(0, LOG10_SCALE)).toBeNaN();
+    expect(toScale(-1, LOG10_SCALE)).toBeNaN();
+    expect(toScale(1000, LOG10_SCALE)).toBe(3);
     expect(toScale(8, { kind: 'log', base: 2 })).toBe(3);
     const model = resolveAxis(input(LOG10, { positive: { min: 10, max: 100 } }));
     const ex = axisExclusions(
@@ -163,11 +164,9 @@ describe('decimals and plot units', () => {
     expect(formatTick(1234, { kind: 'none' }, null)).toBe('1.23k');
   });
 
-  it('a right-axis series is drawn in the left axis’s plot units', () => {
-    const left = resolveAxis(input(AXIS, { extent: { min: 0, max: 100 } }));
-    const right = resolveAxis(input(LOG10, { positive: { min: 1, max: 1000 } }));
-    // 100 is two thirds up the right axis: two thirds of the left's [0, 100].
-    expect(plotUnits(100, right, left)).toBeCloseTo((2 / 3) * 100, 12);
-    expect(plotUnits(40, left, left)).toBe(40);
+  it('an AxisSpec of side and label only is a linear auto axis (#69 Part 1)', () => {
+    const plain = resolveAxis(input({ side: 'left' }, { extent: { min: 0, max: 100 } }));
+    const full = resolveAxis(input(AXIS, { extent: { min: 0, max: 100 } }));
+    expect(plain).toEqual(full);
   });
 });

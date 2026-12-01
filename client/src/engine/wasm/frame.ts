@@ -39,7 +39,8 @@ import type {
   VisSpec,
 } from '../api';
 import { REC_OVERLAY, REC_RESIZE } from './layout.gen';
-import type { FrameEvent, MainToRender, SeriesMessage, StageWire } from './protocol';
+
+import type { FrameEvent, MainToRender, SeriesMessage, StageWire, ViewWire } from './protocol';
 import { refOf, refStats } from './chunkRefs';
 import { extendSeq } from './ring';
 
@@ -59,6 +60,8 @@ export interface StageModel {
   readonly valueDomain: ValueRange | null;
   readonly labelW: number;
   readonly pickCount: number;
+  /** The 3D form's box depth (#69 Part 1), world units; absent from an older worker. */
+  readonly boxDepth?: number;
 }
 
 /** What an Overlay record carries (plan #68 C2b §3.4): the hover and the box band, CSS px. */
@@ -77,13 +80,18 @@ export interface EngineFrame {
   setData(d: FrameData, reveal?: boolean): void;
   setTheme(t: ThemeName): void;
   setEvents(e: readonly EventMarker[]): void;
-  setSelection(s: FrameSelection | null): void;
+  /** `cut` (#69 Part 1): the waterfall's front changes at once (reduced motion). */
+  setSelection(s: FrameSelection | null, o?: { readonly cut?: boolean }): void;
   resize(cssW: number, cssH: number, dpr: number): void;
   setCamera(c: CameraState): void;
   /** The hover and the box band (plan #68 C2b §4.2). */
   setOverlay(o: OverlayState): void;
   /** A click at CSS px (x, y): answered with `select` against the presentation on screen. */
   select(x: number, y: number): void;
+  /** The 3D view (#69 Part 1, ADR-0044): a View record, held before `created`. */
+  setView3d(r: ViewWire): void;
+  /** The time zone's offsets over the window (#69 Part 1 §4.1): `[start, offset, …]` ms. */
+  setZone(pairs: Float64Array): void;
   /** The last completed presentation's stage; null before the first, when withdrawn, at size 0. */
   stage(): StageModel | null;
   /** Called on every change of `stage()`; returns the unsubscribe. */
@@ -98,6 +106,7 @@ export interface EngineFrame {
 /** What a frame needs of the input ring (`ring.ts`). */
 export interface FrameRing {
   camera(frame: number, c: CameraState): void;
+  view(frame: number, r: ViewWire): void;
   resize(frame: number, cssW: number, cssH: number, dpr: number): void;
   overlay(frame: number, o: OverlayState): void;
   select(frame: number, x: number, y: number): void;
@@ -143,7 +152,24 @@ const sameStage = (a: StageModel | null, b: StageModel | null): boolean =>
 const stageOf = (w: StageWire | null): StageModel | null =>
   w === null
     ? null
-    : { plot: w.plot, valueDomain: w.domain, labelW: w.labelW, pickCount: w.pickCount };
+    : {
+        plot: w.plot,
+        valueDomain: w.domain,
+        labelW: w.labelW,
+        pickCount: w.pickCount,
+        ...(w.boxDepth === undefined ? {} : { boxDepth: w.boxDepth }),
+      };
+
+/**
+ * The code point of each event kind's glyph (`theme/glyphs.ts` `EventGlyph`, ADR-0023; 0: none):
+ * the labels the engine draws (#69 Part 1).
+ */
+const EVENT_GLYPH: Readonly<Record<EventMarker['kind'], number>> = {
+  deploy: 0x25c6,
+  config: 0x2699,
+  flag: 0x2691,
+  annotation: 0,
+};
 
 /** Resize seqs kept for `drawn`. */
 const KEEP_RESIZES = 8;
@@ -179,8 +205,14 @@ export class WasmFrame implements EngineFrame {
   /** Set by every `resize()` call; cleared by a `stage` or `drawn` of that call's seq. */
   private stageBlocked = false;
   private ring: FrameRing | null = null;
-  /** Before `created`: the latest Camera, Resize and Overlay, in the order of their last call. */
-  private readonly held = new Map<'camera' | 'resize' | 'overlay', (r: FrameRing) => void>();
+  /** Before `created`: the latest Camera, Resize, Overlay and View, in the order of their last call. */
+  private readonly held = new Map<
+    'camera' | 'resize' | 'overlay' | 'view',
+    (r: FrameRing) => void
+  >();
+  /** The comparison layers last posted (#69 Part 1 §4.5), by identity; null: none. */
+  private comparison: unknown = null;
+
   /** The last published Overlay's seq (53-bit), and whether a later one is still unpublished. */
   private lastOseq = 0;
   private overlayUnpublished = false;
@@ -199,6 +231,11 @@ export class WasmFrame implements EngineFrame {
   /** The fit window last posted (#304 §A.3); `null` / `null` = none. */
   private fitFrom: number | null = null;
   private fitTo: number | null = null;
+
+  /** The ChartFrame's `FrameInit.id` (the test build's hooks find frames by it). */
+  get frameId(): string | null {
+    return this.init.id ?? null;
+  }
 
   constructor(
     private readonly port: Port,
@@ -228,7 +265,7 @@ export class WasmFrame implements EngineFrame {
   }
 
   /** A record now if the frame is created, else held (replacing the kind's earlier one). */
-  private record(kind: 'camera' | 'resize' | 'overlay', go: (r: FrameRing) => void): void {
+  private record(kind: 'camera' | 'resize' | 'overlay' | 'view', go: (r: FrameRing) => void): void {
     if (this.disposed) return;
     if (this.ring !== null) {
       go(this.ring);
@@ -249,6 +286,7 @@ export class WasmFrame implements EngineFrame {
    */
   setData(data: FrameData, reveal = false): void {
     if (this.disposed) return;
+    this.postComparison(data);
     // The fit first (#304 §A.3), when it changed: the build that takes the data reads it.
     const fit = data.kind === 'series' ? data.fit : undefined;
     const from = fit?.fromMs ?? null;
@@ -284,10 +322,47 @@ export class WasmFrame implements EngineFrame {
     });
   }
 
+  /** The comparison layers of a single-series line (#69 Part 1 §4.5), when they changed. */
+  private postComparison(data: FrameData): void {
+    const layers = data.kind === 'series' ? (data.comparison ?? null) : null;
+    if (layers === this.comparison) return;
+    this.comparison = layers;
+    this.post({
+      t: 'comparison',
+      id: this.id,
+      layers: (layers ?? []).map((l) => ({
+        offsetDays: l.offset === '1d' ? 1 : 7,
+        state: l.state === 'loading' ? 0 : l.state === 'ready' ? 1 : 2,
+        series:
+          l.series === null
+            ? null
+            : {
+                key: l.series.key,
+                names: Object.keys(l.series.labels),
+                values: Object.values(l.series.labels),
+                t: l.series.timestamps,
+                v: l.series.values,
+              },
+      })),
+    });
+  }
+
   setCamera(c: CameraState): void {
     this.record('camera', (r) => {
       r.camera(this.id, c);
     });
+  }
+
+  /** The 3D view (#69 Part 1 §3.6): one View record per change, coalesced in the ring. */
+  setView3d(v: ViewWire): void {
+    this.record('view', (r) => {
+      r.view(this.id, v);
+    });
+  }
+
+  /** The time zone's offsets (#69 Part 1 §4.1): the controller sends them as the window moves. */
+  setZone(pairs: Float64Array): void {
+    this.post({ t: 'zone', id: this.id, pairs });
   }
 
   setTheme(theme: ThemeName): void {
@@ -315,7 +390,21 @@ export class WasmFrame implements EngineFrame {
   setEvents(events: readonly EventMarker[]): void {
     if (this.disposed || events === this.events) return;
     this.events = events;
-    this.post({ t: 'events', id: this.id, atMs: Float64Array.from(events, (e) => e.atMs) });
+    const atMs = Float64Array.from(events, (e) => e.atMs);
+    // #69 Part 1: with events, their labels and ranges too (none: the worker clears them).
+    this.post(
+      events.length === 0
+        ? { t: 'events', id: this.id, atMs }
+        : {
+            t: 'events',
+            id: this.id,
+            atMs,
+            endMs: Float64Array.from(events, (e) => e.endMs ?? NaN),
+            ids: events.map((e) => e.id),
+            glyphs: Uint32Array.from(events, (e) => EVENT_GLYPH[e.kind]),
+            titles: events.map((e) => e.title),
+          },
+    );
   }
 
   /** Kept by the routing frame; drawn from C2 on. */
@@ -324,7 +413,7 @@ export class WasmFrame implements EngineFrame {
    * (`null`: no keys, no interval), unless equal to the last one posted; the first call always
    * posts.
    */
-  setSelection(sel: FrameSelection | null): void {
+  setSelection(sel: FrameSelection | null, o?: { readonly cut?: boolean }): void {
     if (this.disposed) return;
     if (this.selection !== undefined && sameSelection(this.selection, sel)) return;
     this.selection =
@@ -335,6 +424,7 @@ export class WasmFrame implements EngineFrame {
       keys: sel === null ? [] : [...sel.keys],
       fromMs: sel?.fromMs ?? null,
       toMs: sel?.toMs ?? null,
+      cut: o?.cut === true,
     });
   }
 

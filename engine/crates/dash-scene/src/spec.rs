@@ -1,6 +1,7 @@
 //! Visualisation specs (the TS `VisSpec` subset the engine draws now).
 
 use dash_axes::VisKind;
+pub use dash_axes::scale::{AxisScale, Placement, ScaleSpec};
 use dash_scales::Range64;
 use dash_units::Unit;
 
@@ -25,6 +26,10 @@ fn max_series_default() -> u32 {
     500
 }
 
+fn glow_default() -> bool {
+    true
+}
+
 /// A threshold's state (ADR-0022): its line's colour (T02-004).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -35,13 +40,134 @@ pub enum ThresholdState {
 }
 
 /// One threshold line of a spec (TS `ThresholdLine`); its `label` is drawn with the engine's text
-/// mark (#69) and ignored until then.
+/// mark (#69 Part 1).
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
 pub struct ThresholdLine {
     /// None: JSON `null`, which is what `JSON.stringify` writes for NaN and ±∞ (not drawn).
     pub value: Option<f64>,
     pub state: ThresholdState,
+    #[serde(default)]
+    pub label: String,
 }
+
+/// How thresholds are drawn (T27-007; T27 §5 `thresholdDisplay`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ThresholdDisplay {
+    #[default]
+    Lines,
+    Areas,
+    LinesAndAreas,
+    Off,
+}
+
+/// Which side of each step its area fills (T27-007; `thresholdDirection`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThresholdDirection {
+    #[default]
+    Above,
+    Below,
+}
+
+/// A time region resolved to absolute ms by the app (T27 §5 `RegionBand`).
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RegionBand {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub label: String,
+    pub from_ms: f64,
+    pub to_ms: f64,
+}
+
+/// A Y axis's side (T27 §5 `AxisSpec.side`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AxisSide {
+    Left,
+    Right,
+}
+
+/// A Y axis of the spec (T27 §5 `AxisSpec`, T27-006): its side and label (#69 Part 1) and its
+/// scale, soft and hard limits, tick decimals and placement (#408). An absent member is its default:
+/// linear, no limits, the unit's three significant digits, `auto`. Data units.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AxisSpec {
+    pub side: AxisSide,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub scale: AxisScale,
+    #[serde(default)]
+    pub soft_min: Option<f64>,
+    #[serde(default)]
+    pub soft_max: Option<f64>,
+    #[serde(default)]
+    pub min: Option<f64>,
+    #[serde(default)]
+    pub max: Option<f64>,
+    /// The tick labels' fraction digits; None = the unit's three significant digits.
+    #[serde(default)]
+    pub decimals: Option<f64>,
+    #[serde(default)]
+    pub placement: Placement,
+}
+
+impl AxisSpec {
+    /// A linear axis on `side` with no limits and no label.
+    pub fn new(side: AxisSide) -> Self {
+        Self {
+            side,
+            label: String::new(),
+            scale: AxisScale::Linear,
+            soft_min: None,
+            soft_max: None,
+            min: None,
+            max: None,
+            decimals: None,
+            placement: Placement::Auto,
+        }
+    }
+
+    /// The scale and limits `dash_axes::scale::resolve_axis` reads.
+    pub fn scale_spec(&self) -> ScaleSpec {
+        ScaleSpec {
+            scale: self.scale,
+            soft_min: self.soft_min,
+            soft_max: self.soft_max,
+            min: self.min,
+            max: self.max,
+        }
+    }
+
+    /// Whether the axis is today's linear auto axis with the unit's digits (#69 Part 1's picture):
+    /// no scale, limit, decimals or hidden placement of #408.
+    pub fn is_plain(&self) -> bool {
+        self.scale == AxisScale::Linear
+            && self.soft_min.is_none()
+            && self.soft_max.is_none()
+            && self.min.is_none()
+            && self.max.is_none()
+            && self.decimals.is_none()
+            && self.placement == Placement::Auto
+    }
+}
+
+/// A series' axis (T27 §5 `LineStyle.axis`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AxisPlacement {
+    Left,
+    Right,
+    Hidden,
+}
+
+/// A series' style in `seriesStyle` (T27 §5): the line's [`crate::style::LineStyle`], each member
+/// over the spec's `style`; the engine reads its `axis` (T27-006) until field overrides (T28, #158).
+pub type SeriesStyle = crate::style::LineStyle;
 
 /// The most threshold lines a frame draws, in spec order (TS `MAX_THRESHOLDS`, ADR-0022).
 pub const MAX_THRESHOLDS: usize = 8;
@@ -69,22 +195,36 @@ pub struct LineSpec {
     /// Every series' style (T27 §5, ADR-0043): the fill and the stack; absent = auto, no stack.
     #[serde(default)]
     pub style: crate::style::LineStyle,
-    /// Which way the thresholds are worse (the `scheme` fill's steps); absent = above.
+    /// T27 §5 (#69 Part 1): how thresholds draw, and the side of their areas.
     #[serde(default)]
-    pub threshold_direction: crate::style::Direction,
-    /// The value axes (T27-006, #408), at most one per side; empty = a linear left axis.
+    pub threshold_display: ThresholdDisplay,
+    /// Which side of each step its area fills, and which way the `scheme` fill's steps are worse.
     #[serde(default)]
-    pub axes: Vec<dash_axes::scale::AxisSpec>,
-    /// Per-series styles by series key (16 lower-case hex digits); until field overrides (T28,
-    /// #158) only their `axis` is read.
+    pub threshold_direction: ThresholdDirection,
+    /// T27 §5: time regions, absolute (the app resolves them, `vis/regions.ts`).
     #[serde(default)]
-    pub series_style: std::collections::BTreeMap<String, crate::style::LineStyle>,
+    pub regions: Vec<RegionBand>,
+    /// T27 §5: the Y axes; a `right` one takes the series whose style says so.
+    #[serde(default)]
+    pub axes: Vec<AxisSpec>,
+    /// T27 §5: per series key, its style (a [`SeriesStyle`]; the engine reads its axis).
+    #[serde(default)]
+    pub series_style: std::collections::BTreeMap<String, SeriesStyle>,
+    /// The 3D lines' halo (owner decision 2026-11-30); absent = on. The host sends false under
+    /// forced colours.
+    #[serde(default = "glow_default")]
+    pub glow: bool,
     /// 500 while the interim cap holds (ADR-0014 §4).
     #[serde(skip, default = "max_series_default")]
     pub max_series: u32,
 }
 
 impl LineSpec {
+    /// Whether the spec has a right axis (T27-006).
+    pub fn right_axis(&self) -> bool {
+        self.axes.iter().any(|a| a.side == AxisSide::Right)
+    }
+
     pub fn new(unit: Unit) -> Self {
         Self {
             unit,
@@ -92,9 +232,12 @@ impl LineSpec {
             thresholds: Vec::new(),
             area: false,
             style: crate::style::LineStyle::default(),
-            threshold_direction: crate::style::Direction::Above,
+            threshold_display: ThresholdDisplay::Lines,
+            threshold_direction: ThresholdDirection::Above,
+            regions: Vec::new(),
             axes: Vec::new(),
             series_style: std::collections::BTreeMap::new(),
+            glow: true,
             max_series: max_series_default(),
         }
     }

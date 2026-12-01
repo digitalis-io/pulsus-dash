@@ -189,9 +189,9 @@ export type WidgetKind = Extract<PanelVisKind, 'text' | 'clock' | 'boardList'>;
 export type DataVisKind = Exclude<PanelVisKind, WidgetKind>;
 /** A panel's `vis.options` (board spec v3, T22 §6.1; the widget keys by v5, T24 §5.1). */
 export type VisOptions = NonNullable<PanelVis['options']>;
-/** A panel's stored value axes (board spec v25, T27 §6, #408). */
+/** A panel's stored value axes (board spec v24, T27 §6, #408). */
 export type PanelAxes = S['Axes'];
-/** One stored value axis (board spec v25). */
+/** One stored value axis (board spec v24). */
 export type PanelAxis = S['Axis'];
 /** A text widget's code language (T24 §5.1). */
 export type CodeLanguage = NonNullable<VisOptions['language']>;

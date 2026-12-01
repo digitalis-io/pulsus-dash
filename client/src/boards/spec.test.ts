@@ -7,7 +7,14 @@ import type { BoardSpec, PanelSpec, VisOptions } from '../api/types';
 import { messages } from '../i18n/messages.en-GB';
 import { fieldMessage, saveFieldMessage } from './fieldMessages';
 import { GRID_LIMITS } from './layout';
-import { geomapOptions, keepAxes, keepOptions, OPTION_ORDER, withKind } from './options';
+import {
+  geomapOptions,
+  histogramOptions,
+  keepAxes,
+  keepOptions,
+  OPTION_ORDER,
+  withKind,
+} from './options';
 import { boardListOptions } from '../widgets/boardList/options';
 import {
   canonicalJson,
@@ -594,7 +601,7 @@ describe('unit:board-spec (TS)', () => {
 
   it('every option key has text', () => {
     const catalogue = new Set<string>(Object.values(messages));
-    expect(OPTION_ORDER).toHaveLength(56);
+    expect(OPTION_ORDER).toHaveLength(77);
     // The widget keys (T24 §5.1): content has a byte bound, seconds and date no rule; the geomap's
     // cluster and wheelZoom (T24 §5.15) none either.
     const keyOf: Partial<Record<string, string | null>> = {
@@ -603,8 +610,13 @@ describe('unit:board-spec (TS)', () => {
       date: null,
       cluster: null,
       wheelZoom: null,
-      // A Logs panel's wrap (board spec v12, #298): a bool, no rule.
+      // A Logs panel's wrap (board spec v12, #298): a bool, no rule; minimap and prettify (v16,
+      // the log-view version, #370) the same.
       wrap: null,
+      minimap: null,
+      prettify: null,
+      // The bar gauge's track (the table version, #414): a bool, no rule.
+      track: null,
     };
     for (const k of OPTION_ORDER) {
       const rule = keyOf[k] === undefined ? `${k}.invalid` : keyOf[k];
@@ -1242,6 +1254,192 @@ describe('unit:board-spec-queries (TS)', () => {
   });
 });
 
+// unit:board-spec-log-view (#370; T26 §5.3, T11-016): board spec v16, the log-view version.
+describe('unit:board-spec-log-view (TS)', () => {
+  it("the v16 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v16-log-view.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (board_test.go v16CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      'ffd18e07ad99992d3c63618a53b5fbaa8e43b038a0438712cab757755f71680f',
+    );
+    expect(x.panels[0]?.vis.options).toEqual({ minimap: false, prettify: true });
+  });
+
+  it('log view rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('logview-'));
+    expect(rows.map((c) => c.name)).toEqual([
+      'logview-minimap-type',
+      'logview-prettify-type',
+      'logview-minimap-line',
+      'logview-prettify-stat',
+    ]);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+  });
+
+  it('the save text: an old server refuses the minimap and prettify options', () => {
+    const spec = fixture('v16-log-view.json') as BoardSpec;
+    for (const pointer of [
+      '/panels/0/vis/options/minimap',
+      '/panels/0/vis/options/prettify',
+      '/sections/0/panels/0/vis/options/prettify',
+    ]) {
+      expect(saveFieldMessage(spec, { pointer, messageKey: 'board.json.unknownKey' })).toBe(
+        'This server does not support saved log display options yet',
+      );
+    }
+  });
+});
+
+// unit:board-spec-log-dedupe (#372; T26 §5.3, T11-016): board spec v17, the log-dedupe version.
+describe('unit:board-spec-log-dedupe (TS)', () => {
+  it("the v17 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v17-log-dedupe.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (board_test.go v17CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      'cc4970688de62f44a9df61e37cb0df978628b25a8ef43a413ca7a37bab791a14',
+    );
+    expect(x.panels[0]?.vis.options).toEqual({ dedupe: 'numbers' });
+  });
+
+  it('log dedupe rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('logdedupe-'));
+    expect(rows.map((c) => c.name)).toEqual([
+      'logdedupe-invalid',
+      'logdedupe-type',
+      'logdedupe-line',
+    ]);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+    expect(fieldMessage('board.options.dedupe.invalid')).toBe(
+      'Choose Off, Exact, Numbers or Signature.',
+    );
+  });
+
+  it('the save text: an old server refuses dedupe', () => {
+    const spec = fixture('v17-log-dedupe.json') as BoardSpec;
+    for (const pointer of [
+      '/panels/0/vis/options/dedupe',
+      '/sections/0/panels/0/vis/options/dedupe',
+    ]) {
+      expect(saveFieldMessage(spec, { pointer, messageKey: 'board.json.unknownKey' })).toBe(
+        'This server does not support saved log display options yet',
+      );
+    }
+  });
+});
+
+// unit:board-spec "state panel spec validation" (#170; T21 §5, T21-011, T11-016): board spec v18,
+// the state-timeline version (after v16 and v17 of #370 and #372).
+describe('unit:board-spec-state-timeline (TS)', () => {
+  it("the v18 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v18-stateTimeline.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (board_test.go v18CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(V18_SHA256);
+  });
+
+  it('state panel spec validation: rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('state-'));
+    expect(rows).toHaveLength(15);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+  });
+});
+
+/** The SHA-256 of `v18-stateTimeline.json`'s canonical form (the Go `v18CanonicalSHA256`). */
+const V18_SHA256 = '275173aa4af48b4e487b6e6372e503da5f82faf366d4c6da64204a6a5650a051';
+
+// unit:board-spec-table (#414; T22 §4.7.8, T11-016): board spec v19, the table version.
+describe('unit:board-spec-table (TS)', () => {
+  it("the v19 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v19-table.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (board_test.go v19CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      'f68fa9cfb5e287449ebe67af87f9ae2079e49fb2e4e08e3ce4c23b640be38411',
+    );
+    expect(x.panels[0]?.vis.kind).toBe('table');
+    // The previous version's fixture is still valid at this version (the identity upcast).
+    expect(checkBoardSpec(fixture('v18-stateTimeline.json') as BoardSpec)).toEqual([]);
+  });
+
+  it('table rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('table-'));
+    expect(rows.map((c) => c.name)).toEqual([
+      'table-duplicate-field',
+      'table-width',
+      'table-width-fraction',
+      'table-sorts',
+      'table-sort-dir',
+      'table-sort-string',
+      'table-frozen',
+      'table-frozen-fraction',
+      'table-cell',
+      'table-cell-member',
+      'table-mode-lcd-barchart',
+      'table-mode-bargauge',
+      'table-bargauge-sort',
+      'table-worst-barchart',
+      'table-rows',
+      'table-reducers',
+      'table-reducers-empty',
+      'table-join-by',
+      'table-filters',
+      'table-group-by',
+      'table-track-type',
+      'table-option-on-line',
+    ]);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+  });
+
+  it('the save text: an old server refuses a table or bar gauge panel', () => {
+    const spec = fixture('v19-table.json') as BoardSpec;
+    const refused = (pointer: string): string =>
+      saveFieldMessage(spec, { pointer, messageKey: 'board.vis.kind.invalid' });
+    expect(refused('/panels/0/vis/kind')).toBe('This server does not support table panels yet');
+    expect(refused('/panels/3/vis/kind')).toBe('This server does not support table panels yet');
+    expect(refused('/sections/0/panels/0/vis/kind')).toBe(
+      'This server does not support table panels yet',
+    );
+  });
+});
+
 // unit:board-spec-style (#405; T27 §6, T11-016): board spec v20, the style version.
 describe('unit:board-spec-style (TS)', () => {
   it("the v20 fixture is valid, and its canonical form is the server's", () => {
@@ -1292,6 +1490,54 @@ describe('unit:board-spec-style (TS)', () => {
     }
   });
 });
+
+// unit:board-spec H19 (#208 Part 2; T21 §5, T21 §10 H19, T11-016): board spec v21, the histogram
+// version (after v16 to v20 of #370, #372, #170, #414 and #405).
+describe('unit:board-spec-histogram (TS)', () => {
+  it("the v21 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v21-histogram.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (board_test.go v21CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(V21_SHA256);
+  });
+
+  it('H19: histogram option rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('hist-'));
+    expect(rows).toHaveLength(19);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+  });
+
+  it('histogramOptions: the T21 §5 defaults, and the stored values', () => {
+    expect(histogramOptions(undefined)).toEqual({
+      binMode: 'auto',
+      binCount: 20,
+      binWidth: null,
+      scale: 'linear',
+      groupBy: null,
+      groupMode: 'stack',
+      cumulative: 'none',
+    });
+    expect(
+      histogramOptions({ binMode: 'width', binWidth: 5, groupBy: '', scale: 'linear' }),
+    ).toMatchObject({ binMode: 'width', binWidth: 5, groupBy: null });
+    expect(histogramOptions({ groupBy: 'service', cumulative: 'ecdf' })).toMatchObject({
+      groupBy: 'service',
+      cumulative: 'ecdf',
+    });
+  });
+});
+
+/** The SHA-256 of `v21-histogram.json`'s canonical form (the Go `v21CanonicalSHA256`). */
+const V21_SHA256 = 'f34b6e525b2052993539344c15312d8923d316fc572a5a333eb25afca9387e0d';
 
 // unit:board-spec-style (#406; T27 §6, T27 §10 S6, T11-016): board spec v22, the draw-style version.
 describe('unit:board-spec-draw-style (TS)', () => {
@@ -1354,15 +1600,15 @@ describe('unit:board-spec-draw-style (TS)', () => {
   });
 });
 
-// unit:board-spec-style (#407; T27 §6, T27 §10 S6, T11-016): board spec v24, the interpolation
+// unit:board-spec-style (#407; T27 §6, T27 §10 S6, T11-016): board spec v23, the interpolation
 // version.
 describe('unit:board-spec-interpolation (TS)', () => {
-  it("the v24 fixture is valid, and its canonical form is the server's", () => {
-    const x = fixture('v24-interpolation.json') as BoardSpec;
+  it("the v23 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v23-interpolation.json') as BoardSpec;
     expect(checkBoardSpec(x)).toEqual([]);
     const c = canonicalJson(x);
     expect(JSON.parse(c)).toEqual(x);
-    // The Go suite (board_test.go v24CanonicalSHA256) holds the same hash: byte-equal forms.
+    // The Go suite (board_test.go v23CanonicalSHA256) holds the same hash: byte-equal forms.
     expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
       '4c2b2fa535d30f6e70f3a59698abe590b77c87135ff7d0f039bbf5c27c70611a',
     );
@@ -1398,7 +1644,7 @@ describe('unit:board-spec-interpolation (TS)', () => {
   });
 
   it('the save text: an old server refuses the interpolation options', () => {
-    const spec = fixture('v24-interpolation.json') as BoardSpec;
+    const spec = fixture('v23-interpolation.json') as BoardSpec;
     for (const pointer of [
       '/panels/0/vis/options/lineInterpolation',
       '/panels/1/vis/options/connectBelowMs',
@@ -1412,14 +1658,14 @@ describe('unit:board-spec-interpolation (TS)', () => {
   });
 });
 
-// unit:board-spec-style (#408; T27 §6, T27 §10 S6, T11-016): board spec v25, the axes version.
+// unit:board-spec-style (#408; T27 §6, T27 §10 S6, T11-016): board spec v24, the axes version.
 describe('unit:board-spec-axes (TS)', () => {
-  it("the v25 fixture is valid, and its canonical form is the server's", () => {
-    const x = fixture('v25-axes.json') as BoardSpec;
+  it("the v24 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v24-axes.json') as BoardSpec;
     expect(checkBoardSpec(x)).toEqual([]);
     const c = canonicalJson(x);
     expect(JSON.parse(c)).toEqual(x);
-    // The Go suite (board_test.go v25CanonicalSHA256) holds the same hash: byte-equal forms.
+    // The Go suite (board_test.go v24CanonicalSHA256) holds the same hash: byte-equal forms.
     expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
       'bb6d4e5415c14481fc0698442ad4f6cee5fc41eee2303f4200d615ff3dc92964',
     );
@@ -1454,7 +1700,7 @@ describe('unit:board-spec-axes (TS)', () => {
   });
 
   it('the save text: an old server refuses the axes', () => {
-    const spec = fixture('v25-axes.json') as BoardSpec;
+    const spec = fixture('v24-axes.json') as BoardSpec;
     for (const pointer of ['/panels/0/vis/axes', '/panels/1/vis/axes']) {
       expect(saveFieldMessage(spec, { pointer, messageKey: 'board.json.unknownKey' })).toBe(
         'This server does not support these style options yet',

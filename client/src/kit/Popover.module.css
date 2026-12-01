@@ -50,14 +50,12 @@
 }
 
 /* VL-014, VL-016: none under reduced motion, so React Aria mounts and unmounts on one frame. */
-@media (prefers-reduced-motion: no-preference) {
-  .popover[data-entering] {
-    animation: enter var(--motion-pop-open) var(--motion-easing-zoom);
-  }
+:global(:where(:root[data-motion='full'])) .popover[data-entering] {
+  animation: enter var(--motion-pop-open) var(--motion-easing-zoom);
+}
 
-  .popover[data-exiting] {
-    animation: exit var(--motion-pop-close) var(--motion-easing-in) forwards;
-  }
+:global(:where(:root[data-motion='full'])) .popover[data-exiting] {
+  animation: exit var(--motion-pop-close) var(--motion-easing-in) forwards;
 }
 
 @keyframes enter {

@@ -68,10 +68,8 @@
   inset: 0;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .filtered {
-    animation: filtered-in var(--motion-fast) var(--motion-easing-out);
-  }
+:global(:where(:root[data-motion='full'])) .filtered {
+  animation: filtered-in var(--motion-fast) var(--motion-easing-out);
 }
 
 @keyframes filtered-in {
@@ -234,6 +232,18 @@
   overflow-wrap: anywhere;
 }
 
+/* A prettified JSON row (T26-009): measured, as a wrapped row; the printed lines keep their breaks
+   (white-space: pre). A line at the 100-line bound scrolls inside its row; a shorter one keeps the
+   row's sideways scroll, as an unwrapped line does. */
+.row[data-pretty] {
+  height: auto;
+}
+
+.row[data-pretty='long'] .line {
+  max-height: calc(var(--size-log-row) * 100);
+  overflow-y: auto;
+}
+
 .sentinel {
   display: flex;
   align-items: center;
@@ -243,6 +253,32 @@
   padding: 0 var(--space-2);
   color: var(--text-muted);
   font-family: var(--font-ui);
+}
+
+/* A dedupe group's count (T26-024): `×12` after the time, in tabular figures, 16 px high with 3 px
+   corners on the segment track; aria-hidden (the row reads "12 identical lines"). */
+.dupes {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  box-sizing: border-box;
+  height: var(--size-log-tag);
+  margin-top: calc((var(--size-log-row) - var(--size-log-tag)) / 2);
+  margin-right: var(--space-2);
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-tag);
+  background: var(--segment-track);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+@media (forced-colors: active) {
+  .dupes {
+    border: var(--border-hairline) solid CanvasText;
+    color: CanvasText;
+  }
 }
 
 .srOnly {
@@ -311,11 +347,9 @@
   transform: rotate(90deg);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .disclosure > span,
-  .twisty > span {
-    transition: transform var(--motion-fast) var(--motion-easing-out);
-  }
+:global(:where(:root[data-motion='full'])) .disclosure > span,
+:global(:where(:root[data-motion='full'])) .twisty > span {
+  transition: transform var(--motion-fast) var(--motion-easing-out);
 }
 
 /* An open row: its line on a 24 px line of its own, the tree under it, 4 px below the tree. Without
@@ -333,7 +367,8 @@
   height: var(--size-log-row);
 }
 
-.root[data-wrap='true'] .rowLine {
+.root[data-wrap='true'] .rowLine,
+.row[data-pretty] .rowLine {
   height: auto;
 }
 
@@ -431,10 +466,8 @@
 }
 
 /* New node rows fade in (opacity only; none under reduced motion, VL-016). */
-@media (prefers-reduced-motion: no-preference) {
-  .node[data-fresh] {
-    animation: tree-in var(--motion-fast) var(--motion-easing-out);
-  }
+:global(:where(:root[data-motion='full'])) .node[data-fresh] {
+  animation: tree-in var(--motion-fast) var(--motion-easing-out);
 }
 
 @keyframes tree-in {

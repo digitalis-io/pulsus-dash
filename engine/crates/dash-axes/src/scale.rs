@@ -1,13 +1,13 @@
 //! Value axes (T27-006, T27-010; #408): the Rust mirror of the client's `vis/axes.ts`
-//! (`resolveAxis`, `toScale`, `powScale`, `plotUnits`, `axisExclusions`), operation for operation
+//! (`resolveAxis`, `toScale`, `powScale`, `axisExclusions`), operation for operation
 //! in f64, checked against the same `engine/fixtures/axes.json` (every domain end, tick and label
 //! exactly; scale positions within 1e-12, the logarithms being each runtime's own).
 //!
 //! An axis model holds its domain in data units (`min`, `max`: the summary, the pin, the tick
-//! labels) and in scale units (`lo`, `hi`: where the marks are drawn). The series are drawn in the
-//! left axis's scale units, the plot units ([`plot_units`]): a left-bound series at `to_scale(v)`,
-//! a right-bound one mapped from the right axis's scale units onto the left's, so the line, fill,
-//! shapes and hover all keep one linear y mapping; the 3D forms (#69, #410) read the same.
+//! labels) and in scale units (`lo`, `hi`: where the marks are drawn). Each axis group of a line
+//! (the left and the right series, `dash_scene::build`, #69 Part 1) is drawn in its own axis's scale
+//! units ([`to_scale`]) on its own linear y mapping over [`lo`, `hi`], so the line, fill, shapes,
+//! hover and the 3D lanes of a group all read one mapping.
 //!
 //! - **Linear**: the value ticks over [min(0, data min), data max]; soft limits widen that extent
 //!   only; a hard limit fixes its end (the other stays nice), the ticks those inside (the pin's
@@ -41,15 +41,6 @@ pub enum AxisScale {
     },
 }
 
-/// TS `AxisSpec['side']`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Side {
-    #[default]
-    Left,
-    Right,
-}
-
 /// TS `AxisSpec['placement']`: `hidden` scales its series with no tick band.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -59,11 +50,13 @@ pub enum Placement {
     Hidden,
 }
 
-/// A value axis (TS `AxisSpec`, T27 §5), data units.
-#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
+/// The scale and limits of a value axis that [`resolve_axis`] reads, data units: the internal type
+/// built from the spec's one `AxisSpec` (`dash_scene::AxisSpec::scale_spec`; its side, label,
+/// decimals and placement are the layout's). It reads the `AxisSpec` JSON of `axes.json` (other
+/// members ignored).
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct AxisSpec {
-    pub side: Side,
+pub struct ScaleSpec {
     #[serde(default)]
     pub scale: AxisScale,
     #[serde(default)]
@@ -74,20 +67,13 @@ pub struct AxisSpec {
     pub min: Option<f64>,
     #[serde(default)]
     pub max: Option<f64>,
-    #[serde(default)]
-    pub label: String,
-    /// The tick labels' fraction digits; None = the unit's three significant digits.
-    #[serde(default)]
-    pub decimals: Option<f64>,
-    #[serde(default)]
-    pub placement: Placement,
 }
 
 /// What [`resolve_axis`] reads (TS `AxisInput`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct AxisInput<'a> {
-    /// The stored axis; None = a linear auto axis.
-    pub spec: Option<&'a AxisSpec>,
+    /// The stored axis's scale and limits; None = a linear auto axis.
+    pub spec: Option<&'a ScaleSpec>,
     /// The #93 pin, data units (the left axis only).
     pub pin: Option<Range64>,
     /// The finite extent of the axis's drawn values (and the left axis's thresholds).
@@ -137,6 +123,24 @@ pub fn to_scale(v: f64, s: AxisScale) -> f64 {
             }
             let u = (1.0 + v.abs() / linear_threshold).log10();
             if v < 0.0 { -u } else { u }
+        }
+    }
+}
+
+/// The inverse of [`to_scale`]: the data value at scale position `u` (a 3D pick's value).
+pub fn from_scale(u: f64, s: AxisScale) -> f64 {
+    match s {
+        AxisScale::Linear => u,
+        AxisScale::Log { base } => {
+            if is_ten(base) {
+                10f64.powf(u)
+            } else {
+                2f64.powf(u)
+            }
+        }
+        AxisScale::Symlog { linear_threshold } => {
+            let a = linear_threshold * (10f64.powf(u.abs()) - 1.0);
+            if u < 0.0 { -a } else { a }
         }
     }
 }
@@ -438,16 +442,6 @@ pub fn resolve_axis(input: &AxisInput<'_>) -> AxisModel {
         AxisScale::Log { base } => log_axis(input, base),
         AxisScale::Symlog { linear_threshold } => symlog_axis(input, linear_threshold),
     }
-}
-
-/// TS `plotUnits`: `v` on a series of `axis`, in the plot units of `left` (`axis` is `left` when
-/// they are the same model).
-pub fn plot_units(v: f64, axis: &AxisModel, left: &AxisModel) -> f64 {
-    let u = to_scale(v, axis.scale);
-    if std::ptr::eq(axis, left) {
-        return u;
-    }
-    left.lo + (u - axis.lo) * (left.hi - left.lo) / (axis.hi - axis.lo)
 }
 
 /// TS `Exclusions`: what an axis does not show.

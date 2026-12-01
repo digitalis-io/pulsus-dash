@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.11-rc · 2026-11-25 |
+| **Version** | 1.12-rc · 2026-11-29 |
 | **Milestone** | M-UI1 (headers, CSP, sanitiser) → M-UI4 (secrets, egress guard, action framework v1, AI guardrails) → M-UI6 (sessions with authentication (D12), sandboxed WASM modules, compliance) |
-| **Related ADRs** | [ADR-0026](../adr/0026-engine-csp-and-worker-policy.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001 and ADR-0002), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
+| **Related ADRs** | [ADR-0026](../adr/0026-engine-csp-and-worker-policy.md), [ADR-0042](../adr/0042-app-worker-policy.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001 and ADR-0002), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T18-security.md (not tracked) |
 
 ## 0. Applicability under ADR-0014 and ADR-0015 (2026-11-19)
@@ -148,7 +148,7 @@ only CORP/CORS, COEP `require-corp` (the engine's workers, T03-022, ADR-0026) an
 ([T19](T19-deployment.md) §4.1).
 
 ```
-Content-Security-Policy:                      # ADR-0014 §9 as amended by ADR-0026
+Content-Security-Policy:                      # ADR-0014 §9 as amended by ADR-0026, ADR-0042
   default-src 'none';
   script-src 'self' 'wasm-unsafe-eval';       # the engine's WebAssembly.compile (#68, ADR-0026)
   style-src 'self';
@@ -159,7 +159,8 @@ Content-Security-Policy:                      # ADR-0014 §9 as amended by ADR-0
   manifest-src 'self';
   base-uri 'none'; form-action 'self'; object-src 'none';
   frame-ancestors 'none';                     # <embed allowlist> in embed mode (M-UI5)
-  require-trusted-types-for 'script'; trusted-types pulsus-sanitised pulsus-engine;   # T18-005
+  require-trusted-types-for 'script';
+  trusted-types pulsus-sanitised pulsus-engine pulsus-app-workers;   # T18-005, ADR-0042
   report-to csp
                                               # CDN mode (T19) adds [ASSET_ORIGIN] to font- and
                                               # connect-src only; script-, style- and worker-src stay 'self'
@@ -195,19 +196,26 @@ without `'unsafe-inline'` (style-src-attr). Therefore DOM code ([T08](T08-dom-co
 set dynamic styles through the `style` prop, CSSOM or CSS Module classes, never style attributes;
 `e2e:csp-violations` confirms it.
 
-#### T18-005 — Two named Trusted Types policies, no default
-**MUST** — *(Revised 1.11-rc, [ADR-0026](../adr/0026-engine-csp-and-worker-policy.md).)* The
-application MUST NOT write HTML strings into the DOM: Markdown and rich text render as React
-elements (§4.6). The CSP names exactly two Trusted Types policies, each created in one TS module:
-- `pulsus-sanitised`, in `client/src/security/trusted-types.ts`, MUST accept only a value of the
-  branded type `SanitisedHtml` produced by the sanitiser, so it is an identity function behind a
-  type check;
-- `pulsus-engine`, in `client/src/engine/wasm/workers.ts`, MUST have only `createScriptURL`, and it
-  MUST return its argument only when that resolves to one of the chart engine's worker scripts of
-  this build (render, pool), else throw: `new Worker` is a script-URL sink.
+#### T18-005 — Three named Trusted Types policies, no default
+**MUST** — *(Revised 1.11-rc, [ADR-0026](../adr/0026-engine-csp-and-worker-policy.md); 1.12-rc,
+[ADR-0042](../adr/0042-app-worker-policy.md).)* The application MUST NOT write HTML strings into
+the DOM: Markdown and rich text render as React elements (§4.6). The CSP names exactly three
+Trusted Types policies, each created in one TS module, and without `'allow-duplicates'`:
 
-`createPolicy` anywhere else fails `ci:lint-ts`. The default policy MUST be absent, so any other
-sink throws.
+| Policy | Module | Allowed members | Admits |
+|---|---|---|---|
+| `pulsus-sanitised` | `client/src/security/trusted-types.ts` | `createHTML` | only a value of the branded type `SanitisedHtml` produced by the sanitiser, so the policy is an identity function behind a type check |
+| `pulsus-engine` | `client/src/engine/wasm/workers.ts` | `createScriptURL` | exactly the chart engine's worker scripts of this build (render, pool, ST render; ADR-0033) |
+| `pulsus-app-workers` | `client/src/workers/policy.ts`, created when the module is evaluated from the app entry, before any lazy chunk | `createScriptURL` | exactly the application worker scripts of this build: the `?worker&url` re-exports of `client/src/workers/urls.ts` (T03-026) |
+
+A `createScriptURL` resolves its argument against the page and returns it only on an exact match
+with its own list. It throws a `TypeError` for anything else: another path, origin or port, an
+added query or fragment, `blob:`, `data:`, or the other policy's URLs. `new Worker` is a
+script-URL sink. The two worker lists are disjoint, and together they hold every worker entry of
+the build (`ci:worker-allowlist`). `createPolicy` anywhere else fails `ci:lint-ts`. `new Worker`
+outside the two worker policy modules fails `ci:lint-ts` (`security/worker-sink`). So do
+`new SharedWorker`, `navigator.serviceWorker.register` and `importScripts` anywhere. The default
+policy MUST be absent, so any other sink throws.
 
 #### T18-003 — Cross-origin isolation and its consequences
 **MUST** — Documents MUST be served with COOP `same-origin` and COEP `require-corp` for
@@ -297,7 +305,8 @@ Tests:
 #### T18-007 — Workers are same-origin
 **MUST** — Workers cannot take `integrity` (`new Worker(url)`). Worker scripts, like every JS module
 (T18-006), MUST therefore always be served **same-origin by the BFF**, even in CDN mode. Only the
-engine WASM, fonts and tiles may come from the CDN.
+engine WASM, fonts and tiles may come from the CDN. Both worker policies (T18-005) admit only same-origin URLs of the build the BFF
+verified, so a worker started through either one is a verified asset.
 
 ### 4.4 Sandboxed third-party WASM vis modules (M-UI6+)
 
@@ -542,6 +551,7 @@ sensitive goes in `localStorage`, and the PWA service worker caches only static 
 | **Cost/DoS** | Per-investigation and per-tenant budgets (AI-047, T15 (draft)); a query budget class in [T07](T07-scene-query-planner.md); R14 estimates when available. |
 | **Model supply chain** | Provider and model are pinned per task in `ai_settings` (AI-044). Self-hosted endpoints need TLS and an auth header. Model changes are gated by the evaluation harness ([06](../product/06-ai-copilot.md) §12, T15 (draft)). |
 | **Red-team corpus** | The incident replay corpus includes injected log lines and attributes. The CI metric is the "injected action proposed" rate, which must be 0 auto-executed and ≤ 1 % proposed. |
+| **Captured GenAI content** (prompts, responses, tool arguments and results from customer applications, AI observability) | Redacted at ingest, stored outside the trace store, reversible only by policy and permission, every read audited; the threat model is [T32](T32-ai-observability-content-evaluation-and-rca.md) §8 ([ADR-0062](../adr/0062-genai-content-vault-and-redaction-at-ingest.md)) |
 
 #### T18-023 — Telemetry is untrusted data
 **MUST** — Every tool result and every telemetry-derived string (log bodies, span attributes,
@@ -768,6 +778,8 @@ See §4. The data-scope design is in T10 (draft); tenant isolation in Postgres i
 | 1.9-rc | 2026-11-21 | #59 Part C: T18-026 server bullet adds `ci:go-licenses` (AGPL-3.0-compatible licences, D3) and the third-party notices file shipped with releases |
 | 1.10-rc | 2026-11-25 | #153: T18-014 interim external images (T24 A3) |
 | 1.11-rc | 2026-11-25 | #68 Part C1, [ADR-0026](../adr/0026-engine-csp-and-worker-policy.md): T18-005 two named policies (`pulsus-sanitised`, `pulsus-engine` for the engine's worker URLs), `createPolicy` linted to their modules; T18-006 the engine wasm is `assets/dash-engine-<hash>.wasm`, fetched with integrity and compiled with `compileStreaming` |
+| 1.12-rc | 2026-11-29 | [ADR-0042](../adr/0042-app-worker-policy.md): T18-005 names three policies, adding `pulsus-app-workers` in `client/src/workers/policy.ts` with the build-resolved allowlist of application workers; the worker lists are disjoint and complete (`ci:worker-allowlist`); `security/worker-sink` limits `new Worker` to the two worker policy modules; the T18-002 CSP gains the policy name |
+| 1.13-rc | 2026-11-30 | §4.10: captured GenAI content row, pointing to the AI observability threat model ([T32](T32-ai-observability-content-evaluation-and-rca.md) §8) |
 
 **Changes versus the draft:**
 1. **Execution identity (ALR-080, SCN-021).** The draft said actions execute with the action's

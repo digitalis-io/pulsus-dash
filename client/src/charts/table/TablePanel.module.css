@@ -1,0 +1,415 @@
+/*
+ * The table panel (T22 §4.7.4, #414): a dense toolbar, then the grid filling the panel body. The
+ * panel is the card: no border of its own. Widths, frozen offsets and row positions come through
+ * CSSOM custom properties (`--table-template`, `--table-left-N`, `--table-row`).
+ */
+.root {
+  display: flex;
+  position: absolute;
+  inset: 0;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.toolbar {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+  align-items: center;
+  min-width: 0;
+  min-height: var(--size-target-min);
+}
+
+.caption {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toolButton {
+  min-height: var(--size-target-min);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-xs);
+  font-size: var(--font-size-sm);
+}
+
+/* The scroller: a sticky header row, then the virtual rows placed by `translateY`. */
+.grid {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  font-size: var(--font-size-sm);
+  overscroll-behavior: contain;
+}
+
+.head {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  width: max-content;
+  min-width: 100%;
+  background: var(--surface-1);
+}
+
+.body {
+  position: relative;
+  width: max-content;
+  min-width: 100%;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: var(--table-template);
+  width: var(--table-width);
+  height: var(--table-row);
+  align-items: stretch;
+}
+
+.headRow {
+  border-bottom: var(--border-hairline) solid var(--hairline);
+}
+
+.bodyRow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-bottom: var(--border-hairline) solid var(--hairline);
+  cursor: default;
+}
+
+.bodyRow:hover {
+  background: var(--surface-hover);
+}
+
+/* A row matching the page selection: the selection background and a 2 px leading focus bar. */
+.bodyRow[aria-selected='true'] {
+  background: var(--selection);
+  box-shadow: inset calc(var(--space-0-5)) 0 0 var(--focus);
+}
+
+.picked {
+  background: var(--selection);
+}
+
+.cell {
+  display: flex;
+  position: relative;
+  align-items: center;
+  min-width: 0;
+  padding: 0 var(--space-2);
+  overflow: hidden;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.cell:focus-visible {
+  z-index: 1;
+  outline: var(--border-hairline) solid var(--focus);
+  outline-offset: calc(var(--border-hairline) * -1);
+  box-shadow: inset 0 0 0 calc(var(--size-focus-ring) - var(--border-hairline)) var(--focus);
+}
+
+.cellText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.left {
+  justify-content: flex-start;
+  text-align: start;
+}
+
+.right {
+  justify-content: flex-end;
+  text-align: end;
+}
+
+.center {
+  justify-content: center;
+  text-align: center;
+}
+
+.numeric {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Frozen columns: sticky at their offsets, over the scrolled cells. */
+.frozen0,
+.frozen1,
+.frozen2 {
+  position: sticky;
+  z-index: 1;
+  background: var(--surface-1);
+}
+
+.frozen0 {
+  left: var(--table-left-0);
+}
+
+.frozen1 {
+  left: var(--table-left-1);
+}
+
+.frozen2 {
+  left: var(--table-left-2);
+}
+
+.bodyRow:hover .frozen0,
+.bodyRow:hover .frozen1,
+.bodyRow:hover .frozen2 {
+  background: var(--surface-hover);
+}
+
+.headCell {
+  gap: var(--space-0-5);
+  padding-right: var(--space-1);
+  color: var(--text-muted);
+  font-weight: var(--font-weight-medium);
+}
+
+.sortButton {
+  display: inline-flex;
+  flex: 1;
+  gap: var(--space-0-5);
+  align-items: center;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.headText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sortButton:hover .headText {
+  color: var(--text);
+}
+
+.sortMark,
+.funnel {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--accent);
+  font-size: var(--font-size-xs);
+}
+
+.menuButton {
+  flex: none;
+  opacity: 0;
+  transition: opacity var(--motion-hover) var(--motion-easing-out);
+}
+
+.headCell:hover .menuButton,
+.headCell:focus-within .menuButton,
+.menuButton[aria-expanded='true'] {
+  opacity: 1;
+}
+
+/* The resize handle: 4 px at the header's trailing edge, a hairline that lights on hover. */
+.separator {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--space-1);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.separator::after {
+  position: absolute;
+  top: var(--space-1);
+  right: 0;
+  bottom: var(--space-1);
+  width: var(--border-hairline);
+  background: var(--hairline);
+  content: '';
+}
+
+.separator:hover::after,
+.separator:focus-visible::after {
+  width: calc(var(--border-hairline) * 2);
+  background: var(--focus);
+}
+
+.separator:focus-visible {
+  outline: none;
+}
+
+/* The drop line of a dragged header, in `focus`. */
+.dropBefore {
+  box-shadow: inset calc(var(--space-0-5)) 0 0 var(--focus);
+}
+
+.dropAfter {
+  box-shadow: inset calc(var(--space-0-5) * -1) 0 0 var(--focus);
+}
+
+.stateText {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  color: var(--state-text);
+}
+
+.glyph {
+  color: var(--state-text);
+}
+
+/* `colorBackground` (T22-025): the state colour at 20 % alpha behind the cell (or, `gradient`, the
+   threshold ramp up to its state), under the text, which keeps the text colour; the glyph keeps
+   its state text colour. 0.2 is T22-025's alpha, as the stat's background (`BACKGROUND_ALPHA`). */
+.tint::before {
+  position: absolute;
+  inset: 0;
+  background: var(--state-colour);
+  content: '';
+  opacity: 0.2;
+  pointer-events: none;
+}
+
+.tintGradient::before {
+  background: var(--state-ramp);
+}
+
+.tint .cellText {
+  position: relative;
+}
+
+.tintText {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  color: var(--text);
+}
+
+.link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: var(--space-0-5);
+}
+
+.srOnly {
+  position: absolute;
+  width: var(--border-hairline);
+  height: var(--border-hairline);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The Filter popover and the Columns list: dense, 28 px controls, a small radius. */
+.filter,
+.columns {
+  min-width: calc(var(--size-control) * 9);
+  padding: var(--space-2);
+}
+
+.filterForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.filterRow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+
+.filterError {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--font-size-sm);
+}
+
+.filterActions {
+  display: flex;
+  gap: var(--space-1);
+  justify-content: flex-end;
+}
+
+.columnsHint {
+  margin: 0 0 var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.columnsList {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(var(--size-control) * 12);
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.columnsItem {
+  display: flex;
+  align-items: center;
+  min-height: var(--size-control);
+  transition: transform var(--motion-hover) var(--motion-easing-out);
+}
+
+.compact .cell {
+  padding: 0 var(--space-1);
+}
+
+@media (forced-colors: active) {
+  .bodyRow[aria-selected='true'],
+  .picked {
+    outline: var(--border-hairline) solid Highlight;
+    outline-offset: calc(var(--border-hairline) * -1);
+  }
+
+  .cell:focus-visible {
+    outline: var(--size-focus-ring) solid Highlight;
+  }
+
+  .separator::after {
+    background: CanvasText;
+  }
+
+  .separator:focus-visible::after,
+  .separator:hover::after {
+    background: Highlight;
+  }
+
+  .dropBefore,
+  .dropAfter {
+    outline: var(--border-hairline) solid Highlight;
+  }
+
+  .stateText,
+  .tintText,
+  .glyph {
+    color: CanvasText;
+  }
+
+  .tint::before {
+    display: none;
+  }
+
+  .link {
+    color: LinkText;
+  }
+}

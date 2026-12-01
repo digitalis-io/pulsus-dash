@@ -31,6 +31,11 @@
 > L3): patterns that honour a query's line filters, a level per pattern, and a published template
 > rule. R9's fallback is now specified (T26-042).
 >
+> **Revision 8 (2026-11-30, draft):** R19–R23 added for AI observability
+> ([T31](T31-ai-observability-ingest-model-and-cost.md), [T32](T32-ai-observability-content-evaluation-and-rca.md)):
+> GenAI aggregates over numeric span attributes, conversation-wide trace fetch, events by span,
+> an ingest-side attribute guard, and exemplars on GenAI metrics. All are P1 or P2 with fallbacks.
+>
 > **None of these block Pulsus Dash.** Every requirement has an interim fallback that the Dash
 > backend-for-frontend (BFF) implements first; PulsusDB support replaces the fallback when it lands,
 > usually with a large performance or fidelity gain. Priorities follow the Dash UI milestones
@@ -313,6 +318,59 @@ a client can template lines identically.
 documented token classes and the BFF checks those templates against the selector's baseline
 patterns ([T26](T26-log-panel.md) T26-043, T26-044); no level is shown.
 
+### R19 (P1) — Aggregates over numeric span attributes (GenAI usage)
+
+**Why:** cost, tokens and tokens/s per model, operation and cost dimension come from numeric span
+attributes (`gen_ai.usage.*_tokens`, `gen_ai.response.time_to_first_chunk`) on every GenAI call
+([T31](T31-ai-observability-ingest-model-and-cost.md) §4.5).
+
+**Ask:** TraceQL metrics functions `sum_over_time(span.<attr>)` and `quantile_over_time(span.<attr>, q)`
+over numeric attributes, grouped `by()` up to 10 000 series, for a filter such as
+`{ span.gen_ai.operation.name =~ "chat|text_completion|generate_content|embeddings" }`.
+
+**Dash fallback:** paged TraceQL search with `select()` of the needed attributes, at most 50 000
+calls per org-minute; above that the minute is sampled and scaled, with the coverage meter saying so.
+SDK usage counters are used where services emit them (T31-004).
+
+### R20 (P1) — Traces by attribute, whole
+
+**Why:** an agent run or conversation spans several traces joined by `gen_ai.conversation.id` or by
+span links (T31-015).
+
+**Ask:** search by an attribute value returning **all** spans of each matching trace (up to 10 000
+spans per trace, 100 traces), with span links.
+
+**Dash fallback:** search for trace ids, then one trace-by-id call per id, concurrency 8.
+
+### R21 (P1) — Events by trace and span, and by event name
+
+**Why:** `gen_ai.evaluation.result` and the content-detail events are OTLP log records tied to a
+span ([T32](T32-ai-observability-content-evaluation-and-rca.md) §4.3).
+
+**Ask:** `trace_id`, `span_id` and `event.name` as indexed structured metadata on log records,
+filterable in LogQL selectors.
+
+**Dash fallback:** LogQL JSON filters over the record body for the window; slower, flagged in coverage.
+
+### R22 (P2) — Ingest-side attribute guard per tenant
+
+**Why:** a service may send prompt content inline (`gen_ai.input.messages` and similar) despite
+policy (AIO-006); the trace store should not keep it.
+
+**Ask:** a per-tenant list of span and event attribute keys to drop or truncate at ingest, with a
+counter of dropped values per key.
+
+**Dash fallback:** the `genaicontent` collector processor (T32-001) and a conformance finding.
+
+### R23 (P2) — Exemplars on GenAI metrics
+
+**Why:** a jump on `gen_ai.client.inference.duration` should open the slow call directly.
+
+**Ask:** exemplars (trace and span ids) kept on the `gen_ai.client.*` histograms and served by
+`/api/v1/query_exemplars`.
+
+**Dash fallback:** a TraceQL search for the slowest calls of the bucket and window.
+
 ## 2. Summary table
 
 | # | Pri | Requirement | Dash fallback |
@@ -332,6 +390,11 @@ patterns ([T26](T26-log-panel.md) T26-043, T26-044); no level is shown.
 | R16 | P1 | Resource attributes on metric series | Fail closed; collector-side copy |
 | R17 | P3 | Permissive syntax crates | One client interface; validation through the BFF |
 | R18 | P1 | Patterns for a query's lines, level, template fixture | Browser templates of held lines; selector baseline |
+| R19 | P1 | Aggregates over numeric span attributes | Paged search with `select()`, capped and sampled |
+| R20 | P1 | Traces by attribute, whole | Search then trace-by-id per id |
+| R21 | P1 | Events by trace, span and event name | LogQL JSON filters |
 | R13 | P2 | Batch query | HTTP/2 multiplexing |
+| R22 | P2 | Ingest-side attribute guard | Collector processor; conformance finding |
+| R23 | P2 | Exemplars on GenAI metrics | TraceQL search for slowest calls |
 | R14 | P2 | Cost estimate dry-run | Heuristics |
 | R15 | P2 | Alerting-rule evaluation | Dash evaluator |

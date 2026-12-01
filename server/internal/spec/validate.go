@@ -44,8 +44,21 @@ const (
 	// maxUnitSuffixRunes bounds a custom unit's suffix (board spec v8; the client's MAX_UNIT_SUFFIX).
 	maxUnitSuffixRunes = 16
 
+	// The state timeline's bounds (board spec v18, T21 §5; the client's MAX_MAPPINGS,
+	// MAX_MAPPING_TEXT, ROW_HEIGHT_MIN, ROW_HEIGHT_MAX, PER_PAGE_MAX).
+	maxMappings         = 32
+	maxMappingTextRunes = 64
+	minRowHeight        = 0.5
+	maxRowHeight        = 1
+	maxPerPage          = 100
+
 	// maxRowLabels bounds a Logs panel's row labels (board spec v12; the client's MAX_ROW_LABELS).
 	maxRowLabels = 8
+
+	// A histogram's bins (board spec v21, T21 §5; the client's HIST_BINS): 1 to 200 counted bins, a
+	// width above 0 and at most 1e15.
+	maxBinCount = 200
+	maxBinWidth = 1e15
 
 	// maxLegendFormatRunes bounds a legend name template (board spec v10; the client's
 	// MAX_LEGEND_FORMAT).
@@ -69,7 +82,7 @@ var (
 	// the client's QUERY_REFS and REF_LANGS): an expression runs in the panel's data language.
 	queryRefs = []string{"A", "B", "C", "D"}
 	refLangs  = []string{"promql", "logql", langExpression}
-	visKinds  = []string{"auto", "line", "bars", "heatmap", "stat", "logs", "barchart", "pie", "text", "clock", "boardList", "geomap"}
+	visKinds  = []string{"auto", "line", "bars", "heatmap", "stat", "logs", "barchart", "pie", "text", "clock", "boardList", "geomap", "stateTimeline", "table", "bargauge", "histogram"}
 	// widgetKinds are the kinds without a query (board spec v5, T24-003; boardList by v6); the
 	// others in visKinds are data panels.
 	widgetKinds = []string{"text", "clock", "boardList"}
@@ -95,8 +108,18 @@ var (
 	// logOrders and logLevels are a Logs panel's order and level display (board spec v12, #298).
 	logOrders = []string{"newest", "oldest"}
 	logLevels = []string{"tag", "none"}
+	// logDedupes are a Logs panel's dedupe modes (board spec v17, #372).
+	logDedupes = []string{"off", "exact", "numbers", "signature"}
+	// showValues and healthStates are a state timeline's (board spec v18, #170, T21 §5).
+	showValues   = []string{"auto", "always", "never"}
+	healthStates = []string{"ok", "watch", "degraded", "failing", "unknown"}
 	// queryTypes are a stat's query type (board spec v14, #292).
 	queryTypes = []string{"range", "instant"}
+	// A histogram's enums (board spec v21, #208, T21 §5).
+	binModes    = []string{"auto", "count", "width"}
+	scales      = []string{"linear", "log"}
+	groupModes  = []string{"stack", "overlay"}
+	cumulatives = []string{"none", "cdf", "ecdf"}
 	// gradientModes and stackModes are a line's fill gradient and stacking (board spec v20, #405,
 	// T27 §6); stackGroupPattern is the client's STACK_GROUP.
 	gradientModes     = []string{"none", "opacity", "hue", "scheme"}
@@ -110,7 +133,7 @@ var (
 	transforms      = []string{"none", "negativeY"}
 	barAlignments   = []string{"before", "centre", "after"}
 	// interpolations and nullsModes are a line's interpolation and missing-data values (board
-	// spec v24, #407, T27 §6).
+	// spec v23, #407, T27 §6).
 	interpolations  = []string{"linear", "smooth", "stepBefore", "stepAfter"}
 	nullsModes      = []string{"gap", "connect", "zero"}
 	reducers        = []string{"last", "first", "mean", "min", "max", "sum", "count"}
@@ -146,6 +169,40 @@ var (
 	colours        = []string{"group", "state"}
 	symbols        = []string{"circle", "square", "triangle", "diamond"}
 	countryPattern = regexp.MustCompile(`^[A-Z]{2}$`)
+
+	// The table and bar gauge option values of the table version (#414, T22 §4.7.8; the client's
+	// OPTION_VALUES). labels, sort, mode and groupBy are shared keys with values of each kind's own.
+	tableRows      = []string{"series", "time"}
+	tableLabels    = []string{"columns", "name"}
+	footerScopes   = []string{"filtered", "all"}
+	sortDirs       = []string{"asc", "desc"}
+	columnAligns   = []string{"auto", "left", "right", "center"}
+	footerCalcs    = []string{"sum", "mean", "min", "max", "count", "p95", "last"}
+	filterCmps     = []string{">", ">=", "<", "<=", "=", "!="}
+	bargaugeSorts  = []string{"valueDesc", "valueAsc", "label", "none", "worst"}
+	bargaugeModes  = []string{"basic", "gradient", "lcd"}
+	backgroundMode = []string{"basic", "gradient"}
+	pivotIDs       = []string{"explore", "logs", "traces", "profiles", "entity", "labelFilter"}
+	// plainCells are T22-025's cell types that take no member but type; validCell knows the others
+	// (colorBackground, gauge, link, action).
+	plainCells = []string{"auto", "colorText", "sparkline", "json", "tags", "markdown", "image", "entity", "state", "heatmap", "delta", "pivots"}
+)
+
+// The table's limits (the table version, #414, T22 §4.7.8; the client's TABLE_LIMITS).
+const (
+	maxTableReducers = 7
+	maxJoinBy        = 8
+	maxTableColumns  = 256
+	maxFieldRunes    = 256
+	minColumnWidth   = 48
+	maxColumnWidth   = 800
+	maxTableSorts    = 3
+	maxTableFilters  = 32
+	maxFrozen        = 3
+	maxFilterRunes   = 1024
+	maxPatternRunes  = 256
+	maxURLRunes      = 2048
+	maxCellLabel     = 256
 )
 
 // The geomap's size and view bounds (board spec v7, ADR-0027; the client's GEO_SIZE, GEO_VIEW).
@@ -419,13 +476,16 @@ func inThresholdRange(x float64) bool {
 // unknown key, reported here because the shape pass cannot know a kind that comes later.
 func (v *validator) vis(pointer string, vis Vis) {
 	widget := slices.Contains(widgetKinds, vis.Kind)
-	if vis.Thresholds != nil && widget {
+	// A state timeline's states come from its mappings, and a histogram's value axis holds bins:
+	// neither has thresholds (T21 §5).
+	noThresholds := widget || vis.Kind == "stateTimeline" || vis.Kind == "histogram"
+	if vis.Thresholds != nil && noThresholds {
 		v.add(pointer+"/thresholds", keyUnknownKey)
 	}
 	if vis.Legend != nil && widget {
 		v.add(pointer+"/legend", keyUnknownKey)
 	}
-	if t := vis.Thresholds; t != nil && !widget {
+	if t := vis.Thresholds; t != nil && !noThresholds {
 		tp := pointer + "/thresholds"
 		v.str(tp+"/direction", t.Direction, oneOf(directions, "board.thresholds.direction.invalid"))
 		if len(t.Steps) == 0 || len(t.Steps) > maxThresholdSteps {
@@ -457,13 +517,16 @@ func (v *validator) vis(pointer string, vis Vis) {
 		if vis.Kind == "geomap" {
 			v.geomapOptions(pointer+"/options", *vis.Options, vis.Thresholds != nil && len(vis.Thresholds.Steps) > 0)
 		}
+		if vis.Kind == "histogram" {
+			v.histogramOptions(pointer+"/options", *vis.Options)
+		}
 	}
 	if vis.Axes != nil {
 		v.axes(pointer+"/axes", vis.Kind, *vis.Axes)
 	}
 }
 
-// The axis rules (board spec v25, the axes version, #408, T27 §6; the client's boards/axes.ts):
+// The axis rules (board spec v24, the axes version, #408, T27 §6; the client's boards/axes.ts):
 // limits finite with |v| <= axisLimit, a label of at most axisLabelRunes code points.
 const (
 	axisLimit      = 1e15
@@ -472,7 +535,7 @@ const (
 
 var axisPlacements = []string{"auto", "hidden"}
 
-// axes checks a panel's value axes (board spec v25): line and bars take both, a heatmap its left
+// axes checks a panel's value axes (board spec v24): line and bars take both, a heatmap its left
 // axis's scale only (any other member is an unknown key), any other kind none.
 func (v *validator) axes(pointer, kind string, a Axes) {
 	if kind != "line" && kind != "bars" && kind != "heatmap" {
@@ -676,6 +739,46 @@ func (v *validator) geomapOptions(pointer string, o Options, steps bool) {
 	}
 }
 
+// histogramOptions checks a histogram's keys (board spec v21, #208, T21 §5; the client's
+// histogramRules), each with one error at its key: binMode; binCount a whole number 1 to 200, only
+// with count; binWidth 0 < w <= 1e15, required with width and never with another mode or a log
+// scale; scale; groupBy ” or a label key; groupMode and cumulative.
+func (v *validator) histogramOptions(pointer string, o Options) {
+	enum := func(key string, s *string, set []string) {
+		if s != nil {
+			v.str(pointer+"/"+key, *s, oneOf(set, optionKey(key)))
+		}
+	}
+	enum("binMode", o.BinMode, binModes)
+	mode := "auto"
+	if o.BinMode != nil {
+		mode = *o.BinMode
+	}
+	if n := o.BinCount; n != nil && (mode != "count" || *n != math.Trunc(*n) || *n < 1 || *n > maxBinCount) {
+		v.add(pointer+"/binCount", optionKey("binCount"))
+	}
+	log := o.Scale != nil && *o.Scale == "log"
+	switch w := o.BinWidth; {
+	case w == nil:
+		if mode == "width" {
+			v.add(pointer+"/binWidth", optionKey("binWidth"))
+		}
+	case mode != "width" || log || !(*w > 0 && *w <= maxBinWidth):
+		v.add(pointer+"/binWidth", optionKey("binWidth"))
+	}
+	enum("scale", o.Scale, scales)
+	if o.GroupBy != nil && *o.GroupBy != "" {
+		v.str(pointer+"/groupBy", *o.GroupBy, func(s string) string {
+			if !labelPattern.MatchString(s) {
+				return optionKey("groupBy")
+			}
+			return ""
+		})
+	}
+	enum("groupMode", o.GroupMode, groupModes)
+	enum("cumulative", o.Cumulative, cumulatives)
+}
+
 // validLocation reports whether a geomap's location is valid (the client's validLocation, T24
 // §5.11): a listed mode with exactly its members (coords lat and lon, geohash field, lookup field
 // and gazetteer, and country only for the region gazetteer), each label key a labelPattern key,
@@ -719,10 +822,17 @@ func (v *validator) options(pointer, kind string, o Options) {
 			return ""
 		})
 	}
-	if kind == "boardList" {
-		enum("sort", o.Sort, boardListSorts)
-	} else {
-		enum("sort", o.Sort, sorts)
+	if o.Sort != nil {
+		switch kind {
+		case "boardList":
+			enum("sort", o.Sort.Name, boardListSorts)
+		case "bargauge":
+			enum("sort", o.Sort.Name, bargaugeSorts)
+		case "table":
+			v.tableSort(pointer+"/sort", o.Sort.Keys)
+		default:
+			enum("sort", o.Sort.Name, sorts)
+		}
 	}
 	if kind == "stat" {
 		enum("orientation", o.Orientation, statOrients)
@@ -736,9 +846,12 @@ func (v *validator) options(pointer, kind string, o Options) {
 	if o.Max != nil && (!bound(*o.Max) || (minValid && *o.Min >= *o.Max)) {
 		v.add(pointer+"/max", optionKey("max"))
 	}
-	if kind == "geomap" {
+	switch kind {
+	case "geomap":
 		enum("labels", o.Labels, geomapLabels)
-	} else {
+	case "table":
+		enum("labels", o.Labels, tableLabels)
+	default:
 		enum("labels", o.Labels, pieLabels)
 	}
 	enum("layout", o.Layout, layouts)
@@ -765,6 +878,9 @@ func (v *validator) options(pointer, kind string, o Options) {
 	enum("level", o.Level, logLevels)
 	// A stat's query type (board spec v14, #292).
 	enum("queryType", o.QueryType, queryTypes)
+	// A Logs panel's dedupe (board spec v17, #372).
+	enum("dedupe", o.Dedupe, logDedupes)
+	v.stateOptions(pointer, o)
 	// A line's fill and stacking (board spec v20, the style version, #405, T27 §6): an integer
 	// opacity 0 to 100; a gradient only with it; the stack mode and its group.
 	if x := o.FillOpacity; x != nil && (*x != math.Trunc(*x) || *x < 0 || *x > 100) {
@@ -788,6 +904,245 @@ func (v *validator) options(pointer, kind string, o Options) {
 		})
 	}
 	v.drawStyle(pointer, o)
+	// The table's and the bar gauge's own keys (the table version, #414), in OPTION_ORDER.
+	if kind == "table" {
+		v.tableOptions(pointer, o)
+	}
+}
+
+// fieldID reports whether s is a table field id: 1 to 256 code points.
+func fieldID(s string) bool {
+	n := utf8.RuneCountInString(s)
+	return n >= 1 && n <= maxFieldRunes
+}
+
+// distinct reports whether every element of xs is in set (or passes ok) and none repeats.
+func distinct(xs []string, ok func(string) bool) bool {
+	for i, x := range xs {
+		if !ok(x) || slices.Contains(xs[:i], x) || strings.ContainsRune(x, 0) {
+			return false
+		}
+	}
+	return true
+}
+
+// tableSort checks a table's sort (#414): 1 to 3 keys, each a field id and asc or desc; any
+// problem is reported once at the list.
+func (v *validator) tableSort(pointer string, keys []SortKey) {
+	ok := len(keys) >= 1 && len(keys) <= maxTableSorts
+	for _, k := range keys {
+		if !fieldID(k.Field) || strings.ContainsRune(k.Field, 0) || !slices.Contains(sortDirs, k.Dir) {
+			ok = false
+		}
+	}
+	if !ok {
+		v.add(pointer, optionKey("sort"))
+	}
+}
+
+// tableOptions checks a table's own keys (the table version, #414, T22 §4.7.8), after the shared
+// ones, in OPTION_ORDER: groupBy (a field id), rows, reducers (1 to 7 distinct), joinBy (1 to 8
+// distinct label keys), columns (at most 256, each field unique, its width, cell, alignment and
+// footer), filters (at most 32, each with exactly its operator's operands), footerScope and
+// frozen (0 to 3). A list's count is reported at the list; an entry's problem at the entry.
+func (v *validator) tableOptions(pointer string, o Options) {
+	enum := func(name string, s *string, set []string) {
+		if s != nil {
+			v.str(pointer+"/"+name, *s, oneOf(set, optionKey(name)))
+		}
+	}
+	if o.GroupBy != nil {
+		v.str(pointer+"/groupBy", *o.GroupBy, func(s string) string {
+			if !fieldID(s) {
+				return optionKey("groupBy")
+			}
+			return ""
+		})
+	}
+	enum("rows", o.Rows, tableRows)
+	if o.Reducers != nil && (len(o.Reducers) < 1 || len(o.Reducers) > maxTableReducers ||
+		!distinct(o.Reducers, func(s string) bool { return slices.Contains(reducers, s) })) {
+		v.add(pointer+"/reducers", optionKey("reducers"))
+	}
+	if o.JoinBy != nil && (len(o.JoinBy) < 1 || len(o.JoinBy) > maxJoinBy ||
+		!distinct(o.JoinBy, labelPattern.MatchString)) {
+		v.add(pointer+"/joinBy", optionKey("joinBy"))
+	}
+	if o.Columns != nil {
+		if len(o.Columns) > maxTableColumns {
+			v.add(pointer+"/columns", optionKey("columns"))
+		} else {
+			seen := map[string]bool{}
+			for i, c := range o.Columns {
+				if !validColumn(c) || seen[c.Field] {
+					v.add(pointer+"/columns/"+strconv.Itoa(i), optionKey("columns"))
+				}
+				seen[c.Field] = true
+			}
+		}
+	}
+	if o.Filters != nil {
+		if len(o.Filters) > maxTableFilters {
+			v.add(pointer+"/filters", optionKey("filters"))
+		} else {
+			for i, f := range o.Filters {
+				if !validFilter(f) {
+					v.add(pointer+"/filters/"+strconv.Itoa(i), optionKey("filters"))
+				}
+			}
+		}
+	}
+	enum("footerScope", o.FooterScope, footerScopes)
+	if f := o.Frozen; f != nil && (*f != math.Trunc(*f) || *f < 0 || *f > maxFrozen) {
+		v.add(pointer+"/frozen", optionKey("frozen"))
+	}
+}
+
+// runesIn reports whether s has lo to hi code points and no U+0000.
+func runesIn(s string, lo, hi int) bool {
+	n := utf8.RuneCountInString(s)
+	return n >= lo && n <= hi && !strings.ContainsRune(s, 0)
+}
+
+// validColumn reports whether a column entry is valid: a field id, a whole width of 48 to 800,
+// a valid cell, and a listed alignment and footer.
+func validColumn(c TableColumn) bool {
+	if !fieldID(c.Field) || strings.ContainsRune(c.Field, 0) {
+		return false
+	}
+	if w := c.Width; w != nil && (*w != math.Trunc(*w) || *w < minColumnWidth || *w > maxColumnWidth) {
+		return false
+	}
+	if c.Align != nil && !slices.Contains(columnAligns, *c.Align) {
+		return false
+	}
+	if c.Footer != nil && !slices.Contains(footerCalcs, *c.Footer) {
+		return false
+	}
+	return c.Cell == nil || validCell(*c.Cell)
+}
+
+// validCell reports whether a cell is one of T22-025's types with exactly the members its type
+// takes: colorBackground an optional mode (basic or gradient) and row; gauge an optional mode
+// (basic, gradient or lcd); link a url (1 to 2048 code points) and an optional label (1 to 256);
+// action a label and either a url or a pivot; the others none.
+func validCell(c TableCell) bool {
+	label := c.Label == nil || runesIn(*c.Label, 1, maxCellLabel)
+	url := c.URL != nil && runesIn(*c.URL, 1, maxURLRunes)
+	switch {
+	case slices.Contains(plainCells, c.Type):
+		return c.Mode == nil && c.Row == nil && c.URL == nil && c.Label == nil && c.Pivot == nil
+	case c.Type == "colorBackground":
+		return (c.Mode == nil || slices.Contains(backgroundMode, *c.Mode)) && c.URL == nil && c.Label == nil && c.Pivot == nil
+	case c.Type == "gauge":
+		return (c.Mode == nil || slices.Contains(bargaugeModes, *c.Mode)) && c.Row == nil && c.URL == nil && c.Label == nil && c.Pivot == nil
+	case c.Type == "link":
+		return url && label && c.Mode == nil && c.Row == nil && c.Pivot == nil
+	case c.Type == "action":
+		pivot := c.Pivot != nil && slices.Contains(pivotIDs, *c.Pivot)
+		return c.Label != nil && label && (url != pivot) && (c.URL == nil || url) && c.Mode == nil && c.Row == nil
+	}
+	return false
+}
+
+// validFilter reports whether a filter is a field id, a listed operator and exactly its operands:
+// contains a text (at most 1024 code points), regex a pattern (1 to 256), cmp a comparison and a
+// value, between from and to, expr an expression (1 to 1024). Numbers are finite (the shape pass)
+// and at most 1e15 in size.
+func validFilter(f TableFilter) bool {
+	num := func(x *float64) bool { return x != nil && math.Abs(*x) <= maxOptionAbs }
+	set := 0
+	for _, x := range []bool{f.Text != nil, f.Pattern != nil, f.Cmp != nil, f.Value != nil, f.From != nil, f.To != nil, f.Expr != nil} {
+		if x {
+			set++
+		}
+	}
+	if !fieldID(f.Field) || strings.ContainsRune(f.Field, 0) {
+		return false
+	}
+	switch f.Op {
+	case "contains":
+		return set == 1 && f.Text != nil && runesIn(*f.Text, 0, maxFilterRunes)
+	case "regex":
+		return set == 1 && f.Pattern != nil && runesIn(*f.Pattern, 1, maxPatternRunes)
+	case "cmp":
+		return set == 2 && f.Cmp != nil && slices.Contains(filterCmps, *f.Cmp) && num(f.Value)
+	case "between":
+		return set == 2 && num(f.From) && num(f.To)
+	case "expr":
+		return set == 1 && f.Expr != nil && runesIn(*f.Expr, 1, maxFilterRunes)
+	}
+	return false
+}
+
+// stateOptions checks a state timeline's options (board spec v18, #170, T21 §5; the client's
+// stateOptions): at most 32 mappings, each checked by mappingIssue at the member at fault;
+// showValues; rowHeight 0.5 to 1; perPage a whole number 1 to 100.
+func (v *validator) stateOptions(pointer string, o Options) {
+	if o.Mappings != nil {
+		if len(o.Mappings) > maxMappings {
+			v.add(pointer+"/mappings", optionKey("mappings"))
+		} else {
+			for i, m := range o.Mappings {
+				if at := mappingIssue(m); at != "" {
+					v.add(pointer+"/mappings/"+strconv.Itoa(i)+"/"+at, optionKey("mappings"))
+				}
+			}
+		}
+	}
+	if o.ShowValues != nil {
+		v.str(pointer+"/showValues", *o.ShowValues, oneOf(showValues, optionKey("showValues")))
+	}
+	if x := o.RowHeight; x != nil && !(*x >= minRowHeight && *x <= maxRowHeight) {
+		v.add(pointer+"/rowHeight", optionKey("rowHeight"))
+	}
+	if x := o.PerPage; x != nil && (*x != math.Trunc(*x) || *x < 1 || *x > maxPerPage) {
+		v.add(pointer+"/perPage", optionKey("perPage"))
+	}
+}
+
+// mappingIssue is the member of a state timeline mapping at fault (T21-011; the client's
+// mappingIssue), or "" when it is valid: a value mapping has a value only, a range a from below its
+// to only, a nan mapping no member; a text is 1 to 64 runes and not blank; a state colour names a
+// health state (unknown on a nan mapping) and a series colour an index 0 to 7 (not on nan).
+func mappingIssue(m ValueMapping) string {
+	x := m.Match
+	switch x.Kind {
+	case "value":
+		if x.Value == nil || x.From != nil || x.To != nil {
+			return "match"
+		}
+	case "range":
+		if x.From == nil || x.To == nil || x.Value != nil || !(*x.From < *x.To) {
+			return "match"
+		}
+	case "nan":
+		if x.Value != nil || x.From != nil || x.To != nil {
+			return "match"
+		}
+	default:
+		return "match"
+	}
+	if n := utf8.RuneCountInString(m.Text); n < 1 || n > maxMappingTextRunes || strings.TrimSpace(m.Text) == "" {
+		return "text"
+	}
+	c := m.Colour
+	switch c.Role {
+	case "state":
+		if c.State == nil || !slices.Contains(healthStates, *c.State) || c.Index != nil {
+			return "colour"
+		}
+		if x.Kind == "nan" && *c.State != "unknown" {
+			return "colour"
+		}
+	case "series":
+		if c.Index == nil || *c.Index != math.Trunc(*c.Index) || *c.Index < 0 || *c.Index > 7 || c.State != nil || x.Kind == "nan" {
+			return "colour"
+		}
+	default:
+		return "colour"
+	}
+	return ""
 }
 
 // drawStyle checks a line's draw style (board spec v22, the draw-style version, #406, T27 §6): a
@@ -825,7 +1180,7 @@ func (v *validator) drawStyle(pointer string, o Options) {
 	v.interpolation(pointer, o)
 }
 
-// interpolation checks a line's interpolation and missing data (board spec v24, the
+// interpolation checks a line's interpolation and missing data (board spec v23, the
 // interpolation version, #407, T27 §6): the connect span, an integer ms >= 1, only with connect;
 // the break-above, an integer ms >= 1.
 func (v *validator) interpolation(pointer string, o Options) {
@@ -865,8 +1220,11 @@ func (v *validator) widgetOptions(pointer, kind string, o Options) {
 	key := func(rule string) string { return "board.options." + rule }
 	if o.Mode != nil {
 		modes := markupModes
-		if kind == "boardList" {
+		switch kind {
+		case "boardList":
 			modes = boardListModes
+		case "bargauge":
+			modes = bargaugeModes
 		}
 		v.str(pointer+"/mode", *o.Mode, oneOf(modes, key("mode.invalid")))
 	}

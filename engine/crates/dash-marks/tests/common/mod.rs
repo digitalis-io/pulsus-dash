@@ -74,6 +74,8 @@ pub fn line_list(
             far: is_far(&enc, chunk.finite),
             area: None,
             reveal: None,
+            depth: dash_marks::LineDepth::default(),
+            bands: Vec::new(),
             series: 0..s,
             window,
             n: plot[2].floor() as u32,
@@ -99,6 +101,8 @@ pub fn line_list(
         palette: [WHITE; 10],
         clip: clip.then(|| plot.map(|x| x as f32)),
         items,
+        depth: dash_marks::DepthMode::Off,
+        view: dash_marks::View3d::default(),
     }
 }
 

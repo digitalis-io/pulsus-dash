@@ -4,8 +4,9 @@ mod defer;
 mod gpu;
 mod passes;
 mod pipeline;
+mod scene;
 mod t1;
 
 pub use gpu::{DebugCounters, Pending, Renderer, RendererOptions, Sync};
 pub use passes::PassKind;
-pub use pipeline::{AREA_WGSL, LINE_WGSL};
+pub use pipeline::{AREA_WGSL, LINE_WGSL, RIBBON_WGSL, depth_format};

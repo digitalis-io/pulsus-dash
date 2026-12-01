@@ -102,7 +102,7 @@ function outcome(r: RangeResult, facts: { rateApplied?: boolean } = {}) {
 }
 
 describe('panelView', () => {
-  it('a stat carries its graph mode none to the spec (#297); absent stays absent', () => {
+  it('a stat carries its graph mode none to the spec (#297); absent is a sparkline (#174)', () => {
     const run = { ...BASE, outcome: outcome(R_A) };
     const none = panelView(run, { kind: 'stat', options: { graphMode: 'none' } }, 'T');
     expect(none).toMatchObject({ kind: 'frame', vis: 'stat', spec: { graphMode: 'none' } });
@@ -112,7 +112,7 @@ describe('panelView', () => {
     ] as const) {
       const v = panelView(run, vis, 'T');
       if (v.kind !== 'frame') throw new Error('not a frame');
-      expect(v.spec).not.toHaveProperty('graphMode');
+      expect(v.spec).toMatchObject({ graphMode: 'sparkline' });
     }
   });
 
@@ -314,6 +314,10 @@ function streamRun(pager: LogPager | null, state: LogPagerState | null): PanelRu
       setWrap: () => undefined,
       minimap: true,
       setMinimap: () => undefined,
+      prettify: false,
+      setPrettify: () => undefined,
+      dedupe: 'off',
+      setDedupe: () => undefined,
       setDirection: () => undefined,
       rerun: () => undefined,
     },
@@ -530,11 +534,36 @@ describe('unit:panel-view-category', () => {
     });
   });
 
-  it('a stored pie stays unavailable', () => {
-    expect(panelView({ ...BASE, blocked: 'kindUnavailable' }, { kind: 'pie' }, 'T')).toMatchObject({
-      kind: 'message',
-      state: 'kindUnavailable',
+  it('a saved bar gauge is a bargauge view on its own model (#415)', () => {
+    const r = rangeByVersion();
+    const v = panelView(
+      { ...BASE, outcome: catOutcome(r) },
+      { kind: 'bargauge', options: { mode: 'lcd', sort: 'label' } },
+      'T',
+    );
+    expect(v).toMatchObject({ kind: 'bargauge', lang: 'promql' });
+    if (v.kind !== 'bargauge') return;
+    expect(v.model.spec).toMatchObject({ kind: 'bargauge', mode: 'lcd', title: 'T' });
+    expect(v.model.all.map((x) => x.name)).toEqual(['2.29', '2.30', '2.31', '2.32', '2.33']);
+    // The same inputs reuse the model (a remount, full screen, the preview).
+    const again = panelView(
+      { ...BASE, outcome: catOutcome(r) },
+      { kind: 'bargauge', options: { mode: 'lcd', sort: 'label' } },
+      'T',
+    );
+    expect(again.kind === 'bargauge' && again.model).toBe(v.model);
+    const series = streamRun(PAGER, st({ phase: 'series', series: SER }));
+    expect(panelView(series, { kind: 'bargauge' }, 'S')).toMatchObject({
+      kind: 'bargauge',
+      lang: 'logql',
     });
+  });
+
+  it('a stored pie is drawn (#175): a pie view of its parts', () => {
+    const v = panelView({ ...BASE, outcome: catOutcome(rangeByVersion()) }, { kind: 'pie' }, 'T');
+    expect(v).toMatchObject({ kind: 'pie', lang: 'promql' });
+    if (v.kind !== 'pie') throw new Error('not a pie view');
+    expect(v.model.all.map((x) => x.name)).toEqual(['2.31', '2.29', '2.33', '2.30', '2.32']);
   });
 });
 
@@ -694,6 +723,54 @@ describe('unit:panel-units', () => {
     if (row === undefined) throw new Error('no row');
     expect(valueText(row, pct.spec)).toBe('38 %');
     expect(modelOf('percentUnit')).toBe(pct);
+  });
+});
+
+// unit:panel-view-histogram (#208 Part 2, T21 §5): a saved histogram is a histogram view of the
+// result's series with the panel's options, unit and query language; a scalar is the kind notice.
+describe('unit:panel-view-histogram', () => {
+  it('a saved histogram carries its series, options, unit and completeness', () => {
+    const r = rangeByVersion();
+    const panelVis = {
+      kind: 'histogram',
+      unit: { id: 'seconds' },
+      options: { binMode: 'count', binCount: 40, scale: 'log', groupBy: 'version' },
+    } as const;
+    const v = panelView({ ...BASE, outcome: catOutcome(r) }, panelVis, 'Latency');
+    expect(v).toMatchObject({
+      kind: 'histogram',
+      lang: 'promql',
+      source: 'range',
+      spec: {
+        kind: 'histogram',
+        title: 'Latency',
+        unit: { kind: 'time', base: 's' },
+        scale: 'log',
+        groupMode: 'stack',
+        cumulative: 'none',
+      },
+      options: {
+        binMode: 'count',
+        binCount: 40,
+        binWidth: null,
+        scale: 'log',
+        groupBy: 'version',
+        unit: { kind: 'time', base: 's' },
+      },
+    });
+    if (v.kind !== 'histogram') throw new Error('not a histogram view');
+    expect(v.series).toBe(r.kind === 'series' ? r.series : null);
+    expect(v.query).toBe(r.completeness);
+  });
+
+  it('a scalar answer is not a histogram: the notice', () => {
+    const r = fromInstant({
+      kind: 'scalar',
+      scalar: { value: 1, timestampMs: 0 },
+      completeness: EC,
+    } as Parameters<typeof fromInstant>[0]);
+    const v = panelView({ ...BASE, outcome: catOutcome(r) }, { kind: 'histogram' }, 'T');
+    expect(v).toMatchObject({ kind: 'message', state: 'notSeries' });
   });
 });
 

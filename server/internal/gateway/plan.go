@@ -109,6 +109,10 @@ func planError(e *promplan.PlanError) *reqError {
 func toAPIPlanned(w promplan.PlannedWire) *api.PlannedQuery {
 	p := &api.PlannedQuery{Query: w.Query, Expanded: w.Expanded, Bytes: w.Bytes, ValueType: api.PlannedQueryValueType(w.ValueType),
 		RateCandidate: w.RateCandidate, RateApplied: w.RateApplied, Histogram: w.Histogram}
+	if w.Partition {
+		v := true
+		p.Partition = &v
+	}
 	if w.StepMs != 0 {
 		v := w.StepMs
 		p.StepMs = &v
@@ -136,6 +140,10 @@ func appendPlanned(b []byte, w promplan.PlannedWire) []byte {
 	b = strconv.AppendBool(b, w.RateApplied)
 	b = append(b, `,"histogram":`...)
 	b = strconv.AppendBool(b, w.Histogram)
+	// Only true is written (#175): an older client reads no `partition`, a false one is absent.
+	if w.Partition {
+		b = append(b, `,"partition":true`...)
+	}
 	if w.StepMs != 0 {
 		b = append(b, `,"step_ms":`...)
 		b = strconv.AppendInt(b, w.StepMs, 10)

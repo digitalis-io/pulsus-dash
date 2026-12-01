@@ -107,6 +107,7 @@ fn viewport(
         fit: None,
         fade: None,
         stacked: None,
+        view: Default::default(),
     }
 }
 

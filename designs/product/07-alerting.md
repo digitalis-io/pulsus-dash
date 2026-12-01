@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.0-rc2 · 2026-11-19 |
+| **Version** | 1.0-rc3 · 2026-11-30 |
 | **Requirement area** | `ALR` |
 | **Source draft** | plans/07-alerting.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [02](02-information-architecture.md), [03](03-interaction-model.md), [04](04-surfaces.md), [05](05-visualisation-catalogue.md), [06](06-ai-copilot.md), [09](09-performance-contract.md), [11](11-enterprise.md), [15](15-estate-navigation.md) |
-| **Decisions applied** | [ADR-0008](../adr/0008-dash-alert-evaluator.md) (Dash evaluator, Proposed), [ADR-0012](../adr/0012-derived-state-in-postgres.md) (alert history in Postgres, Accepted) |
+| **Decisions applied** | [ADR-0008](../adr/0008-dash-alert-evaluator.md) (Dash evaluator, Proposed), [ADR-0012](../adr/0012-derived-state-in-postgres.md) (alert history in Postgres, Accepted), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md) (rules own their queries; links live on the rule, Proposed) |
 | **Technical designs** | [T16](../technical/T16-alert-evaluator.md), [T11](../technical/T11-postgres-schema.md), [T07](../technical/T07-scene-query-planner.md), [T18](../technical/T18-security.md) |
-| **Mockups** | [09 Alert Lens](../mockups/09-alert-lens.svg) · [10 Alerts list & timeline](../mockups/10-alerts-list-timeline.svg) · [11 Rule editor & backtest](../mockups/11-rule-editor-backtest.svg) · [12 Routing simulator](../mockups/12-routing-simulator.svg) · [01 Landscape map](../mockups/01-landscape-map.svg) · [02 Atlas topology](../mockups/22-topology-3d.svg) · [03 Infra cluster](../mockups/03-infra-cluster.svg) · [04 Segments matrix](../mockups/04-segments-matrix.svg) · [17 Mobile alert card](../mockups/17-mobile-alert-card.svg) · [18 NOC wall](../mockups/24-noc-wall-3d.svg) |
+| **Mockups** | [09 Alert Lens](../mockups/09-alert-lens.svg) · [10 Alerts list & timeline](../mockups/10-alerts-list-timeline.svg) · [11 Rule editor & backtest](../mockups/11-rule-editor-backtest.svg) · [12 Routing simulator](../mockups/12-routing-simulator.svg) · [49 Chart-bound alerts](../mockups/49-chart-bound-alerts.svg) · [50 Standalone rule editor](../mockups/50-standalone-rule-editor.svg) · [01 Landscape map](../mockups/01-landscape-map.svg) · [02 Atlas topology](../mockups/22-topology-3d.svg) · [03 Infra cluster](../mockups/03-infra-cluster.svg) · [04 Segments matrix](../mockups/04-segments-matrix.svg) · [17 Mobile alert card](../mockups/17-mobile-alert-card.svg) · [18 NOC wall](../mockups/24-noc-wall-3d.svg) |
 
 ## 1. Purpose & scope
 
@@ -18,7 +18,7 @@ alerts where they live in the estate.**
 
 This document specifies what users see and do in alerting:
 - the alert model and lifecycle (§3);
-- authoring on a chart, with backtest (§4);
+- authoring on a chart and from a query, one rule model with optional board links, with backtest (§4);
 - the active-alert views, one alert set projected on seven views (§5);
 - alert history: rule, estate and incident (§6);
 - notification endpoints, templates, delivery observability and heartbeat (§7);
@@ -37,6 +37,10 @@ appear in alerting.
 | Term | Meaning |
 |---|---|
 | **Rule** | A versioned alert definition of one of the kinds in Table 3.1 |
+| **Link** | An optional reference stored on a rule to one board, one panel on it and the panel refs the rule copied, with the board version and query hash it was copied from (ALR-088) |
+| **Chart-bound rule** | A rule with at least one link; it shows on its panels (ALR-091 to ALR-093) |
+| **Standalone rule** | A rule with no link (ALR-099) |
+| **Drift** | A linked panel's queries, or the rule's own, no longer equal what the link was copied from (ALR-096) |
 | **Alert instance** (alert) | One rule × label set (or rule × entity, for entity-relative templates), with a lifecycle state |
 | **Incident** (`INC-n`) | A group of alerts sharing topology, time and probable origin. Its investigation is `INV-n` ([06](06-ai-copilot.md)) |
 | **Health scale** | Healthy, Watch, Degraded, Failing, Unknown, as defined in [01a](01a-audiences-and-perspectives.md) and drawn per [08](08-visual-language.md) |
@@ -212,33 +216,69 @@ the Atlas and every other view.
 Map and Segments views are shown, then the entities render Failing, Degraded, Degraded and Watch
 respectively, and an entity with both a SEV1 and a SEV4 alert renders Failing (worst wins).
 
-## 4. Authoring on a chart
+## 4. Authoring: on a chart and from a query
+
+Owner requirement (2026-11-30): rules are defined **within the charts** and also **from queries
+directly**, with no chart involved. Both paths make the same rule (ALR-088). A rule made on a panel
+keeps a link to that panel and shows on it. A rule made from a query has no link, and can be pinned
+to boards later.
 
 ```
-┌ New alert · from viewport "checkout p99" ──────────────────────────────────────────────────────┐
-│ Condition  [ p99 latency ▾ ] [ > ▾ ] [ 1.5 s ]  for [ 5m ]      or  ◉ SLO burn  ○ anomaly     │
+ Panel ("Add alert…", Inspector "Create alert",           Alerts › Rules › "New rule"
+ "Promote thresholds to alerts…")                         (or Explore "Create alert")
+        │ copies the panel's refs, bound variables              │ full query editor, refs A–D,
+        │ and planning step; link = board + panel + refs        │ expressions; no link
+        ▼                                                       ▼
+ ┌──────────────────────── one rule: versioned spec, its own copy of the queries ───────────────┐
+ │ queries[A–D] · condition · for · severity · labels · annotations · routing · links[0..8]     │
+ └──────────────────────────────────────────────────────────────────────────────────────────────┘
+        │ pin to a board ◄──────────────────────────────────► detach (links only; owner unchanged)
+        ▼
+ the evaluator reads the rule without its links (T16-030): chart-bound and standalone evaluate alike
+```
+
+**Table 4.1 — Display thresholds and alert rules are different things**
+
+| | Display thresholds (`vis.thresholds`, [T27](../technical/T27-time-series-style-axes-and-overlays.md) T27-007) | Alert rule (this section) |
+|---|---|---|
+| Stored in | The board spec, on the panel | `alert_rules` in Postgres; the panel stores nothing |
+| Does | Colours the chart: dashed lines or areas, breach spans | Evaluates every interval, changes state, notifies |
+| Drawn as | Dashed 1 px lines or tinted areas, the breach ribbon | A solid alert line (or band) with its chip, the alert lane (ALR-092, ALR-093) |
+| Bridge | "Promote thresholds to alerts…" copies them once into rules (ALR-090) | Later threshold edits do not change the rules |
+
+### 4.1 The rule editor
+
+```
+┌ New alert · from panel "checkout p99" on checkout overview ─── ⛓ linked: refs A · v42 ────────┐
+│ Condition  [ A ▾ ] [ is above ▾ ] [ 1.5 s ]  for [ 5m ]   ◉ threshold ○ range ○ change ○ …  │
 │ ┌ Backtest: last 30 days ─────────────────────────────────────────────────────────────────────┐│
-│ │ ▁▁▂▁▁▁▃▁▁▁▁▁█▁▁▁▁▂▁▁▁▁▁▁▁▁▁▁▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁█▇▁▁▁▁  ── threshold (drag me) ──────────────  ││
+│ │ ▁▁▂▁▁▁▃▁▁▁▁▁█▁▁▁▁▂▁▁▁▁▁▁▁▁▁▁▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁█▇▁▁▁▁  ━━ alert line (drag me) ━━━━━━━━━━━━  ││
 │ │       ▲     ▲                ▲                ▲▲  would have fired 5× (2 matched incidents)  ││
 │ └─────────────────────────────────────────────────────────────────────────────────────────────┘│
 │ Would have fired: 5 · Matched real incidents: 2/2 · Est. pages/month: 4.3 · Median lead time: 6m│
+│ Variables  service = checkout  ◉ bind these values  ○ one alert per value (service)            │
 │ Severity [SEV2 ▾]  Route → team payments (from entity owner) · Runbook [link]  [✦ Suggest]     │
 │ Labels/annotations …                                                   [Cancel] [Save rule]    │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-See [mockup](../mockups/11-rule-editor-backtest.svg).
+See the [rule editor mockup](../mockups/11-rule-editor-backtest.svg), the
+[chart-bound mockup](../mockups/49-chart-bound-alerts.svg) ([light](../mockups/49-chart-bound-alerts-light.svg))
+and the [standalone editor mockup](../mockups/50-standalone-rule-editor.svg)
+([light](../mockups/50-standalone-rule-editor-light.svg)).
 
 #### ALR-010 — Create alert from every Inspector
 **MUST** · M-UI4 · SRE, Engineer, Platform
 
 Every Inspector ([03](03-interaction-model.md)) and every time-series viewport MUST offer "Create
 alert", which opens the rule editor prefilled with the viewport's query, entity, Context and a
-threshold suggested from the visible data.
+threshold suggested from the visible data. On a board panel the saved rule MUST keep a link to the
+panel (ALR-089); from Explore the rule is standalone (ALR-099).
 
 *Acceptance:* Given a viewport "checkout p99", when the user chooses "Create alert" from its
 Inspector, then the editor opens with the same query and entity, the condition metric set to the
-viewport's series, and the backtest already rendered, with no field typed by the user.
+viewport's series, and the backtest already rendered, with no field typed by the user; when the
+viewport is a board panel, the saved rule is listed under the panel's "Alerts (1)".
 
 #### ALR-011 — Live backtest with draggable threshold
 **MUST** · M-UI4 · SRE, Engineer
@@ -295,6 +335,320 @@ owner)") and allow a runbook link, labels and annotations to be set.
 
 *Acceptance:* Given an entity owned by team payments, when a rule is created from it, then the route
 field shows "team payments (from entity owner)" before the user edits anything.
+
+### 4.2 One rule model
+
+#### ALR-088 — One rule model, with optional links
+**MUST** · M-UI4 · SRE, Engineer, Platform
+
+A rule made on a chart and a rule made from a query MUST be the same entity with the same spec,
+versions, API, YAML, list, search, import, export, history and evaluation. The only difference
+MUST be the optional `links` field: zero to eight links, each to one board, one panel on it and
+the panel refs the rule copied. Panels MUST NOT embed rules: the board spec holds no rule and no
+rule id, and links are stored only on the rule. The evaluator MUST treat a rule with links exactly
+as the same rule without them.
+
+*Acceptance:* Given rule R1 created from panel `p99-latency` and rule R2 created in "New rule" with
+the same queries and condition, when both are evaluated over the replay corpus, then their
+transitions are identical; both appear in the rule list and in `GET …/alerting/rules`, exported
+with the same YAML except `links`; and the board spec of `p99-latency`'s board contains no rule
+reference before or after R1 was saved.
+
+### 4.3 Chart-bound alerts
+
+**Table 4.2 — Where a chart-bound rule starts**
+
+| Entry | Available on | Prefill |
+|---|---|---|
+| Panel menu "Add alert…" | Every saved data panel | The panel's refs, condition on the first ref that is not an expression (the expression if there is one), threshold suggested from the visible data (ALR-010) |
+| Inspector "Create alert" | Every Inspector opened on a board panel ([T25](../technical/T25-inspector-and-pivots.md) T25-015) | As above, with the inspected series' labels as a suggested matcher |
+| Panel menu "Promote thresholds to alerts…" | Data panels with `vis.thresholds` | One rule per chosen threshold step (ALR-090) |
+| Threshold drag, then "Create alert" ([05](05-visualisation-catalogue.md) VIZ-059) | Line and bar panels with thresholds | The dragged value |
+
+#### ALR-089 — A rule made on a panel keeps its link
+**MUST** · M-UI4 · SRE, Engineer, Platform
+
+A rule created from any entry of Table 4.2 MUST store a link to the board, the panel and the refs
+it copied, with the board version and a hash of the panel's queries at that moment. It MUST copy
+the queries (all refs the condition needs, expressions included), the panel's planning step, the
+board filters in effect and the variable values (ALR-098) into its own spec. "Add alert…" MUST be
+disabled, with the reason "Save the board first: an alert links to a saved panel", while the panel
+has unsaved changes.
+
+*Acceptance:* Given panel `p99-latency` with refs A, B and expression C = `A / B` on board version
+42, when the user chooses "Add alert…", sets C above 0.02 and saves, then the rule's spec holds
+A, B and C with their texts, `plan_step_ms` of the panel, and the link `{board: checkout-overview,
+panel: p99-latency, refs: [A, B, C], source.boardVersion: 42}`; the panel's badge appears within
+one feed delta; and while the same panel has an unsaved edit, the menu item is disabled with the
+reason above.
+
+#### ALR-090 — Promote display thresholds to alerts
+**MUST** · M-UI4 · SRE, Engineer
+
+"Promote thresholds to alerts…" MUST open one dialog that lists the panel's threshold steps, each
+with a checkbox (degraded and failing checked, watch unchecked by default), the ref to watch (when
+the panel has several), `for` (default 5m) and one backtest chart with a lane per checked step.
+Confirming MUST create one linked rule per checked step: condition `above` or `below` the step
+value from `vis.thresholds.direction`, severity failing → SEV1, degraded → SEV2, watch → SEV4, and
+title "‹panel title› · ‹step label or state› ‹op› ‹value›". The display thresholds MUST stay
+unchanged, and later edits to them MUST NOT change the rules.
+
+*Acceptance:* Given a panel with thresholds `above` 80 watch and 95 failing (unit %), when the user
+opens the dialog, then only "95 failing" is checked; confirming creates one rule "CPU · failing
+above 95 %" with severity SEV1 linked to the panel; and when the board's thresholds are then edited
+to 90, the rule's condition is still 95 and the panel shows no drift.
+
+#### ALR-091 — Alert badge in the panel header
+**MUST** · M-UI4 · SRE, Engineer, NOC
+
+A panel with linked rules the viewer can read MUST show an alert badge in its header: the glyph and
+name of the worst state over those rules (precedence Firing, Error, NoData, Pending, Firing·Silenced,
+In maintenance, Paused, Normal; names and glyphs of Table 3.2), the rule count when more than one,
+and a ≠ mark when any link has drifted (ALR-096). A Firing badge MUST take the health colour of the
+worst firing severity (Table 3.3). The badge MUST update from the live alert feed, and activating it
+MUST open the list of ALR-094.
+
+*Acceptance:* Given a panel with two linked rules, one Firing at SEV2 and one Normal, then the badge
+reads "● Firing 2" in the Degraded colour; when the firing rule is silenced, within one feed delta it
+reads "● 🔇 Firing·Silenced 2"; with only a Normal rule it reads "○ Normal"; and in a greyscale
+render each of these badges stays distinguishable by glyph and text.
+
+#### ALR-092 — The alert line is not a display threshold
+**MUST** · M-UI4 · SRE, Engineer
+
+On line and bar panels, each linked threshold rule MUST draw its condition as an **alert line**: a
+solid line in its severity's health colour, with a chip at the plot's right edge naming the
+severity, operator, value and `for` (e.g. "⚠ SEV2 > 1.5 s · 5m"). A range rule MUST draw two such
+lines with a band between (inside) or outside them. Alert lines MUST be distinguishable from display
+thresholds (dashed lines or areas, T27-007) by line style and chip, also in greyscale and in forced
+colours. Change, absence, anomaly and SLO burn rules draw no line; their chip sits in the badge's
+list (ALR-094). Other data kinds (stat, gauge, table and the rest) show the badge only.
+
+*Acceptance:* Given a line panel with display thresholds 1.2 s (watch) and 2 s (failing) and a linked
+rule "> 1.5 s for 5m" at SEV2, then the panel draws two dashed display lines and one solid line at
+1.5 s with the chip "⚠ SEV2 > 1.5 s · 5m"; in the greyscale golden the alert line is the only solid
+horizontal line; and a stat panel with the same rule shows only the badge.
+
+#### ALR-093 — Firing and resolved spans on the time axis
+**MUST** · M-UI4 · SRE, Engineer, NOC
+
+On time-axis panels, each linked rule MUST draw an **alert lane**, 4 px, directly under the plot:
+Pending hatched, Firing solid in the severity colour, Firing·Silenced at reduced opacity with 🔇,
+NoData and Error hatched Unknown, with ⚠ at each firing onset and ✓ at each resolution; and each
+Firing interval MUST be tinted across the plot behind the series. A multi-instance rule's lane is the
+union of its instances; hovering a lane MUST show the rule, state, start, end and "n of m instances".
+A series whose labels equal a firing instance's labels MUST be drawn as a problem series
+([T27](../technical/T27-time-series-style-axes-and-overlays.md) T27-009). With more than three linked
+rules, the fourth and later MUST fold into one lane of their worst state, labelled "+n".
+
+*Acceptance:* Given a rule that fired 12:22–12:31 and is firing again since 12:40 in a 12:00–13:00
+window, then the lane shows two solid spans with ⚠ at 12:22 and 12:40 and ✓ at 12:31, the plot is
+tinted over both spans, and hovering the second span shows "Firing · since 12:40 · 3 of 5
+instances"; with five linked rules, three lanes and a "+2" lane are drawn.
+
+#### ALR-094 — Linked rules listed in the panel menu and the Inspector
+**MUST** · M-UI4 · SRE, Engineer
+
+The panel menu MUST have an "Alerts (n)" entry and the Inspector an "Alerts" section, both listing
+the panel's linked rules the viewer can read: state glyph and name, title, severity, condition chip,
+and link state (in sync, ≠ drifted, unlinked). Each row MUST offer Edit (ALR-095), Open rule,
+History (ALR-045), Silence (ALR-077), Re-sync when drifted (ALR-096) and Detach (ALR-101).
+
+*Acceptance:* Given a panel with one firing and one drifted rule, when the panel menu's "Alerts (2)"
+and the Inspector are opened, then both list the two rules with the same states, the drifted row
+shows ≠ and offers Re-sync, and Open rule navigates to `/t/{tenant}/alerts/rules/{ruleUid}`.
+
+#### ALR-095 — Edit the alert on its chart
+**MUST** · M-UI4 · SRE, Engineer
+
+Editing a linked rule from its panel MUST open the rule editor as a drawer beside the board, with
+the panel enlarged in the board area and the backtest drawn **on that chart**: the same kind and
+style, the alert line as a draggable handle (VIZ-059, keyboard: arrow keys step 1 % of the axis,
+Shift × 10), would-have-fired spans hatched in the alert lane, and the ALR-011 figures. `for`,
+`keep-firing-for`, severity, routing with its preview (ALR-072), labels and annotations MUST be
+editable in the drawer. Saving MUST create a new rule version; Esc or Cancel MUST discard.
+
+*Acceptance:* Given the rule of ALR-092 opened from the panel badge, when the user drags the handle
+from 1.5 s to 1.8 s, then the hatched would-have-fired spans and the four figures update within the
+ALR-011 budget, the chip reads "⚠ SEV2 > 1.8 s · 5m", and Save creates version n + 1 with the ✎
+marker in rule history; pressing ↑ with the handle focused moves it by 1 % of the axis range.
+
+#### ALR-096 — The rule keeps its own query; drift is shown and re-sync is versioned
+**MUST** · M-UI4 · SRE, Engineer
+
+A linked rule MUST evaluate its own copy of the queries and MUST NOT follow later changes to the
+panel. When the panel's queries change after the link was made (or the rule's own queries are edited
+away from the panel's), the link MUST be marked drifted and the panel MUST show "Panel query changed
+since this alert was created" with Compare and Re-sync…. Compare MUST show the two query sets as a
+diff; Re-sync… MUST show the before/after backtest (ALR-046) and, on confirm, copy the panel's
+current queries into a new rule version with the link's source updated. Legend names, display
+thresholds and other `vis` changes MUST NOT count as drift.
+
+*Acceptance:* Given a rule linked to a panel at board version 42, when the panel's query A changes
+from `[5m]` to `[1m]` and the board is saved as version 43, then the rule still evaluates `[5m]`,
+the badge shows ≠, and the list row reads "Panel query changed since this alert was created"; Re-sync
+shows both backtests and, on confirm, creates rule version n + 1 with `[1m]` and source version 43,
+after which ≠ is gone; changing only the panel's legend format sets no drift.
+
+#### ALR-097 — Deleting or duplicating panels and boards never loses or copies rules
+**MUST** · M-UI4 · SRE, Engineer, Platform
+
+Removing a panel, deleting a board or removing a linked ref MUST leave the rule unchanged and
+evaluating, with the link marked **unlinked** and its reason (panel removed, board deleted, ref
+removed, board missing). Restoring the board or panel MUST mark the link linked again. Duplicating
+a panel or a board MUST NOT copy, link or duplicate any rule. The rule list MUST show unlinked rules
+under the "Unlinked" filter (ALR-102).
+
+*Acceptance:* Given a board with a panel linked to a firing rule, when the panel is removed and the
+board saved, then the rule keeps firing and notifying, and its list row reads "Unlinked · panel
+removed"; restoring the board's previous version shows the badge again; and duplicating the board
+creates a copy whose panels show no badge, with the total rule count unchanged.
+
+#### ALR-098 — Board variables are bound, or fanned out on request
+**MUST** · M-UI4 · SRE, Engineer, Platform
+
+A rule created from a panel whose queries use board variables MUST, by default, **bind** the values
+in effect at creation (URL overrides included): the rule stores them and later variable changes on
+the board MUST NOT affect it. For a variable used as a label matcher value (`label="$v"` or
+`label=~"$v"`), the editor MUST offer "One alert per value", which **fans out**: the rule matches
+the chosen values (or All, which then covers new values automatically) and makes one instance per
+value of that label. At most one variable MAY fan out per rule. If the query does not keep the
+label in its result, saving MUST be refused with "The query aggregates away ‹label›; add by
+(‹label›) or bind the variable". `$__interval` and `$__rate_interval` follow the panel's planning
+step ([T16](../technical/T16-alert-evaluator.md) §4.2). Board filters in effect are bound like
+variables.
+
+*Acceptance:* Given `{service="$service"}` with `service` = checkout, when the rule is saved with
+"bind", then changing the board's `service` to payments leaves the rule evaluating checkout; given
+"One alert per value" with All, when a new service starts reporting, then the next evaluation has an
+instance for it; and given `sum(rate(x{service=~"$service"}[5m]))`, choosing "One alert per value"
+refuses to save with the message above.
+
+### 4.4 Standalone query alerts
+
+```
+┌ Alerts › Rules › New rule ──────────────────────────── ○ Standalone · not linked  [Pin to board…]┐
+│ A  PromQL ▾  sum by (service) (rate(http_requests_total{code=~"5.."}[5m]))                   ✎ │
+│ B  PromQL ▾  sum by (service) (rate(http_requests_total[5m]))                                  │
+│ C  Expr      A / B                                                          [+ Query] [+ Expr] │
+│ Condition [Threshold|Range|Change|No data|Anomaly|SLO burn]  When [C ▾] [is above ▾] [2 %]    │
+│ for [5m]  keep firing [2m]  every [1m]  no data [Alert ▾]  error [Alert ▾]                     │
+│ ┌ Backtest 30 d ━━ alert line ━━ ▲ would have fired 3× · 2/2 incidents · 2.1 pages/month ──────┐│
+│ └───────────────────────────────────────────────────────────────────────────────────────────────┘│
+│ Title · Folder · Owner team · Severity · Labels · Summary · Runbook · Route preview · YAML ⇄   │
+└──────────────────────────────────────────────────────────── [Cancel] [Save paused] [Save rule] ┘
+```
+
+#### ALR-099 — New rule from queries, with no board
+**MUST** · M-UI4 · SRE, Engineer, Platform
+
+The Alerts area MUST offer "New rule" (also from ⌘K and from an Explore workbench's "Create alert")
+with the full query editor ([T09](../technical/T09-query-editors.md)): refs A–D, each a query or an
+expression over the others ([T07](../technical/T07-scene-query-planner.md) §4.14), in one data
+language per rule: PromQL and LogQL at M-UI4, TraceQL metrics when the traces workbench ships, and
+SQL with the SQL data source. It MUST have the condition builder (ALR-100), title, folder, owner
+team, evaluation interval, labels, annotations (summary, description, runbook), routing with the
+route preview, the notification preview (ALR-013) and the same backtest chart as ALR-011. It MUST
+need no board, panel or variable, and save a rule with no links.
+
+*Acceptance:* Given an empty tenant with no boards, when the user creates "checkout 5xx ratio" with A,
+B and C = `A / B` above 2 % for 5m, then the backtest renders, Save creates version 1 with no
+`links`, the rule list shows it under "Standalone", and it fires on the replay corpus at the same
+time as the equivalent rule made from a panel.
+
+#### ALR-100 — Condition builder
+**MUST** · M-UI4 · SRE, Engineer, Platform
+
+The condition builder MUST offer the conditions of Table 4.3 on a chosen ref, each with live
+backtest. A condition whose prerequisite is missing MUST be shown disabled with the reason.
+
+**Table 4.3 — Conditions**
+
+| Condition | Fields | Fires when | Rule kind (Table 3.1) |
+|---|---|---|---|
+| Threshold | ref, above \| below, value | The ref's value is beyond the value | Threshold / expression |
+| Range | ref, inside \| outside, low, high | The value is inside or outside [low, high] | Threshold / expression |
+| Change | ref, increase \| decrease, by (absolute or %), over (duration) | v(t) − v(t − over) exceeds `by` | Threshold / expression |
+| No data | ref, for (duration) | The ref returns no series for the duration | Absence / freshness |
+| Anomaly | ref, minimum score | The anomaly score of the ref's entity signal reaches the minimum; disabled with "Anomaly needs an entity signal with a baseline" when the ref's series map to no baselined entity signal | Anomaly |
+| SLO burn | SLO | The SLO's multi-window burn policy | SLO burn-rate |
+
+*Acceptance:* Given a rule on C = `A / B`, when each of the six conditions is chosen in turn, then
+each backtest renders its would-have-fired spans; "Change, increase by 50 % over 1h" fires on the
+corpus' step change at 12:22; and for a ref over a metric with no entity mapping, Anomaly is disabled
+with the reason above.
+
+#### ALR-101 — Pin a rule to boards, and detach it
+**MUST** · M-UI4 · SRE, Engineer, Platform
+
+A rule MUST be able to be pinned to a board: to an existing data panel of the same language, or as a
+new line panel built from the rule's queries, appended to the board's first section. Pinning MUST
+add a link (a new rule version) without changing the rule's owner team, folder or queries. When the
+pinned panel's queries differ from the rule's, the link MUST be shown as drifted from the start,
+with "This chart shows a different query". A linked rule MUST be able to be detached from one board
+or all; a rule with no links left is standalone. Neither action MUST change evaluation state.
+
+*Acceptance:* Given standalone rule R, when it is pinned to panel `p99-latency` whose query equals
+R's, then the panel shows R's badge, alert line and lane, R's owner team is unchanged, and R's
+current instances keep their state and `active_at`; when R is detached, the overlays disappear from
+the panel within one feed delta and R is listed as "Standalone".
+
+### 4.5 One list, one format
+
+#### ALR-102 — Rule list, search and link filters
+**MUST** · M-UI4 · SRE, Engineer, Platform
+
+The rule list MUST show every rule with state, title, kind, severity, owner team, link column ("2
+boards", "Standalone", "Unlinked · ‹reason›" or "≠ Drifted"), last evaluation and version. It MUST
+search title, labels and query text, and filter by link (Linked, Standalone, Unlinked, Drifted, each
+with its count), board, team, folder, kind, severity and state. List, search, versions, import and
+export MUST work the same for linked and standalone rules.
+
+*Acceptance:* Given 85 rules of which 34 linked, 51 standalone, 2 unlinked and 3 drifted, then the
+facets read 34, 51, 2 and 3; filtering by board "checkout overview" lists exactly the rules linked
+to it; and searching `http_requests_total` finds the rules whose query text contains it.
+
+#### ALR-103 — Rules as code: one format for both
+**MUST** · M-UI4 · Platform, SRE
+
+A rule MUST have one YAML document (`kind: AlertRule`,
+[T11](../technical/T11-postgres-schema.md) §4.9) and one API body, whether or not it is linked;
+`links` is an optional list in the spec. Export, then import, then export MUST be byte-identical for
+linked and standalone rules. Importing a rule whose link names a board that does not exist MUST
+succeed, with the link marked unlinked (board missing). A rule managed by Git or Terraform MUST
+refuse pin, detach and re-sync from the UI as any other edit (T11-019).
+
+*Acceptance:* Given one linked and one standalone rule, when both are exported, deleted and
+re-imported, then the re-export is byte-identical and the linked rule's panel shows its badge again;
+importing the linked rule into an organisation without that board succeeds with "Unlinked · board
+missing"; and pinning a Git-managed rule shows "Managed by Git · Propose change".
+
+### 4.6 Who may author and link
+
+#### ALR-104 — Permissions to create, edit and link rules
+**MUST** · M-UI4 · Admin, SRE, Engineer
+
+Rule permissions MUST follow Table 4.4. An overlay, badge, list or count MUST NOT reveal a rule the
+viewer cannot read. A rule MUST evaluate as its owner's service account, never as the board's viewer
+([T16](../technical/T16-alert-evaluator.md) T16-023). Until authentication ships (D12), the local
+principal holds every permission; the checks come from the authorisation designs (#391–#393).
+
+**Table 4.4 — Who may author and link** (roles of [11](11-enterprise.md) Table 3.1)
+
+| Action | Needs | Built-in role |
+|---|---|---|
+| See a rule, its badge and its overlays on a panel | Read on the rule and read on the board | Viewer |
+| Ack or silence from the badge's list | `alert:ack` / `alert:silence` ([11](11-enterprise.md) ENT-004) | Responder |
+| Create a standalone rule | Write on rules of the owner team; the author's data scope covers the queries | Editor |
+| Create a chart-bound rule, re-sync, pin to an existing panel | Write on the rule's team and read on the board (the board is not changed) | Editor |
+| Pin as a new panel | The above and write on the board (it adds a panel) | Editor |
+| Detach | Write on the rule, or write on that board (removes only that board's link) | Editor |
+
+*Acceptance:* Given an Editor of team payments with read-only access to board "checkout overview",
+when they add an alert to its panel, then the rule is created and linked and the board's version is
+unchanged; given a Viewer of the board who cannot read that rule, the panel shows no badge, no line,
+no lane and "Alerts (0)"; and given a board editor outside team payments, Detach removes only the
+link to their board and is recorded under their name in rule history.
 
 ## 5. Active alerts: one alert set, seven views
 
@@ -734,7 +1088,7 @@ the time window to yesterday shows yesterday's incidents in the same view.
 
 | Place | How alerts show |
 |---|---|
-| Every time-series viewport | Firing intervals as a tinted band along the x-axis; threshold line; ⚠ glyph at onset |
+| Every time-series viewport | Linked rules: alert badge, alert line, alert lane with ⚠ at onset and ✓ at resolution (ALR-091 to ALR-093) |
 | Lens header | Active alerts for the entity and its dependencies (with victim/origin role) |
 | Breadcrumb / entity chip | Health dot already reflects alert severity |
 | Global chrome | `⚠ n` = incidents needing you (your teams, un-acked); click opens List filtered to you |
@@ -745,8 +1099,11 @@ the time window to yesterday shows yesterday's incidents in the same view.
 #### ALR-040 — Alerts in viewports
 **MUST** · M-UI4 · SRE, Engineer
 
-Every time-series viewport whose series is covered by a rule MUST show that rule's firing intervals
-as a tinted band along the x-axis, its threshold line, and a ⚠ glyph at each onset.
+Every time-series viewport covered by a rule MUST show that rule's firing intervals as a tinted band
+along the x-axis, its threshold line, and a ⚠ glyph at each onset. A board panel is covered by the
+rules linked to it (ALR-089, ALR-101) and draws them as ALR-092 and ALR-093 specify; an Explore
+viewport is covered by the rules whose query hash equals its query's
+([T16](../technical/T16-alert-evaluator.md) T16-032).
 
 *Acceptance:* Given a rule on checkout error rate that fired twice in the window, when a viewport of
 that series is open, then two tinted bands, the threshold line and two ⚠ glyphs are drawn at the
@@ -1455,6 +1812,23 @@ alerting test suite runs, then every test passes.
 | [ALR-085](#alr-085--history-queryable-as-telemetry) | History queryable as telemetry | MUST | M-UI4 |
 | [ALR-086](#alr-086--prometheus-compatible-read-api-for-history) | Prometheus-compatible read API for history | SHOULD | M-UI4 |
 | [ALR-087](#alr-087--alerting-survives-without-pulsusdb-ingest) | Alerting survives without PulsusDB ingest | MUST | M-UI4 |
+| [ALR-088](#alr-088--one-rule-model-with-optional-links) | One rule model, with optional links | MUST | M-UI4 |
+| [ALR-089](#alr-089--a-rule-made-on-a-panel-keeps-its-link) | A rule made on a panel keeps its link | MUST | M-UI4 |
+| [ALR-090](#alr-090--promote-display-thresholds-to-alerts) | Promote display thresholds to alerts | MUST | M-UI4 |
+| [ALR-091](#alr-091--alert-badge-in-the-panel-header) | Alert badge in the panel header | MUST | M-UI4 |
+| [ALR-092](#alr-092--the-alert-line-is-not-a-display-threshold) | The alert line is not a display threshold | MUST | M-UI4 |
+| [ALR-093](#alr-093--firing-and-resolved-spans-on-the-time-axis) | Firing and resolved spans on the time axis | MUST | M-UI4 |
+| [ALR-094](#alr-094--linked-rules-listed-in-the-panel-menu-and-the-inspector) | Linked rules listed in the panel menu and the Inspector | MUST | M-UI4 |
+| [ALR-095](#alr-095--edit-the-alert-on-its-chart) | Edit the alert on its chart | MUST | M-UI4 |
+| [ALR-096](#alr-096--the-rule-keeps-its-own-query-drift-is-shown-and-re-sync-is-versioned) | The rule keeps its own query; drift is shown and re-sync is versioned | MUST | M-UI4 |
+| [ALR-097](#alr-097--deleting-or-duplicating-panels-and-boards-never-loses-or-copies-rules) | Deleting or duplicating panels and boards never loses or copies rules | MUST | M-UI4 |
+| [ALR-098](#alr-098--board-variables-are-bound-or-fanned-out-on-request) | Board variables are bound, or fanned out on request | MUST | M-UI4 |
+| [ALR-099](#alr-099--new-rule-from-queries-with-no-board) | New rule from queries, with no board | MUST | M-UI4 |
+| [ALR-100](#alr-100--condition-builder) | Condition builder | MUST | M-UI4 |
+| [ALR-101](#alr-101--pin-a-rule-to-boards-and-detach-it) | Pin a rule to boards, and detach it | MUST | M-UI4 |
+| [ALR-102](#alr-102--rule-list-search-and-link-filters) | Rule list, search and link filters | MUST | M-UI4 |
+| [ALR-103](#alr-103--rules-as-code-one-format-for-both) | Rules as code: one format for both | MUST | M-UI4 |
+| [ALR-104](#alr-104--permissions-to-create-edit-and-link-rules) | Permissions to create, edit and link rules | MUST | M-UI4 |
 
 ## 12. Change log
 
@@ -1462,6 +1836,7 @@ alerting test suite runs, then every test passes.
 |---|---|---|
 | 1.0-rc | 2026-11-18 | Promoted from plans/ draft. Alert history moved to Postgres per D2 / ADR-0012 |
 | 1.0-rc2 | 2026-11-19 | Decisions D7–D9: history is driven by the Context time window (header picker; Time Ribbon only in Space views) in ALR-021, the Timeline and §6; the web-push note names the TS service worker and the Go BFF instead of the JS shim and a Rust server |
+| 1.0-rc3 | 2026-11-30 | Owner requirement (2026-11-30): alerts are defined within the charts and from queries directly. §4 retitled and restructured: one rule model with optional links (ALR-088, [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md)); chart-bound alerts with badge, alert line, alert lane, linked-rule list, edit on the chart, drift and versioned re-sync, unlink on delete, no copy on duplicate, bound or fanned-out variables and threshold promotion (ALR-089 to ALR-098); standalone rules with the condition builder, pin and detach (ALR-099 to ALR-101); one list and one YAML (ALR-102, ALR-103); permissions (ALR-104). ALR-010 keeps the link on a board panel; ALR-040 defines "covered" by links (panels) and query hash (Explore); Table 5.8's viewport row and §2 definitions updated; mockups 49 and 50 |
 
 ## Resolved during formalisation
 

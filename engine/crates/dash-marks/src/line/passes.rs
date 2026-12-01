@@ -390,7 +390,7 @@ impl Renderer {
             self.composite(ctx, enc, f, p.dimmed);
             return;
         }
-        self.write_view(ctx, f, line.plot, line.axis, p);
+        self.write_view(ctx, f, line.plot, line.axis, p, line.bands);
         f.target = p.target;
         f.area = p.kind == PassKind::Area;
         self.draw_pass_on(ctx, enc, f, draw, status);

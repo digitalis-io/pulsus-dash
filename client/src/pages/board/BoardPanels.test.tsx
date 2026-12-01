@@ -245,22 +245,14 @@ describe('panel runs', () => {
     expect(panelState('Broken')).toBe('langFailed');
   });
 
-  it('pending kinds show their message and send no query (#173 Part 1; pie only since Part 3b)', async () => {
+  it('a pie panel runs its query: no kind is pending since #175', async () => {
     const t = openBoard([panel('p-2', 'Share', 'sum by (version) (up)', 'pie')]);
     await ready('Share');
     show('Share');
-    for (const title of ['Share']) {
-      expect(
-        await within(panelOf(title)).findByText(
-          "This chart type isn't available in this version yet.",
-        ),
-        title,
-      ).toBeInTheDocument();
-      expect(panelState(title)).toBe('kindUnavailable');
-    }
-    await settledLanguage();
-    expect(t.range).not.toHaveBeenCalled();
-    expect(t.instant).not.toHaveBeenCalled();
+    await calls(t, 1);
+    await waitFor(() => {
+      expect(panelState('Share')).toBe('frame');
+    });
   });
 
   it('waits for language and width', async () => {

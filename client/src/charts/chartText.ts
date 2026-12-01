@@ -1,8 +1,9 @@
 /** The text of a chart frame (plan #58 §3.5, §3.8): summary label, crosshair, rows, issues. */
-import type { FrameDataIssue } from '../data/frames';
+import { seriesName, type FrameDataIssue } from '../data/frames';
 import type {
   EventKind,
   EventMarker,
+  FrameData,
   FrameSummary,
   HoverEvent,
   HoverRow,
@@ -14,17 +15,21 @@ import type {
 import { formatRangeShort, formatTime, formatValue } from '../i18n/format';
 import { space } from '../styles/tokens';
 import { t, type MessageId } from '../i18n/t';
+import { segmentText } from './stateText';
 
 /** Rows the tooltip shows at once. */
 export const TOOLTIP_ROWS = 20;
 
-/** The kinds `summaryBase` names (a geomap has its own label). */
-const KIND: Readonly<Record<Exclude<VisSpec['kind'], 'geomap'>, MessageId>> = {
+/** The kinds `summaryBase` names (a geomap and a histogram have their own labels). */
+const KIND: Readonly<Record<Exclude<VisSpec['kind'], 'geomap' | 'histogram'>, MessageId>> = {
   line: 'chart.kind.line',
   bars: 'chart.kind.bars',
   heatmap: 'chart.kind.heatmap',
   stat: 'chart.kind.stat',
   barchart: 'chart.kind.barchart',
+  pie: 'chart.kind.pie',
+  stateTimeline: 'chart.kind.stateTimeline',
+  bargauge: 'chart.kind.bargauge',
 };
 
 /**
@@ -131,7 +136,10 @@ export function pointerWindowStart(n: number, yCss: number, plot: PlotRect): num
  */
 export function thresholdsText(spec: VisSpec): string {
   const lines =
-    spec.kind === 'line' || spec.kind === 'bars' || spec.kind === 'barchart'
+    spec.kind === 'line' ||
+    spec.kind === 'bars' ||
+    spec.kind === 'barchart' ||
+    spec.kind === 'bargauge'
       ? (spec.thresholds ?? [])
       : [];
   if (lines.length === 0) return '';
@@ -141,17 +149,26 @@ export function thresholdsText(spec: VisSpec): string {
 
 /**
  * `{title}: {kind}, {count} {noun}, {range}. Min {min}, max {max}, last {last}.` (a bar chart:
- * `{title}: {count} bars.`, ADR-0028), then
+ * `{title}: {count} bars.`, ADR-0028; a bar gauge: `{title}: bar gauge, {count} rows from {min} to
+ * {max}.`, ADR-0047), then
  * `Y axis fixed at {min} to {max}.` while the value axis is pinned (#93), then the thresholds,
  * then `Events in view: {count}.` when the frame has event labels (ADR-0023).
  */
 export function summaryLabel(spec: VisSpec, s: FrameSummary, tz: string): string {
   // The geomap's label is its title until its frame draws marks (#234 Part 2).
   if (spec.kind === 'geomap') return spec.title;
+  if (spec.kind === 'histogram') return histogramLabel(spec.title, s);
   const base =
     spec.kind === 'barchart'
       ? t('chart.bar.label', { title: spec.title, count: s.seriesShown })
-      : summaryBase(spec, s, tz);
+      : spec.kind === 'bargauge'
+        ? t('chart.gauge.label', {
+            title: spec.title,
+            count: s.seriesShown,
+            min: formatValue(spec.scale.min, spec.unit),
+            max: formatValue(spec.scale.max, spec.unit),
+          })
+        : summaryBase(spec, s, tz);
   const th = thresholdsText(spec);
   const withThresholds = th === '' ? base : `${base} ${th}`;
   let count = 0;
@@ -159,8 +176,19 @@ export function summaryLabel(spec: VisSpec, s: FrameSummary, tz: string): string
   return count === 0 ? withThresholds : `${withThresholds} ${t('chart.events', { count })}`;
 }
 
+/**
+ * A histogram's label (T21-015, VIZ-068): `{title}: histogram, {bins} bins, {groups} groups.`, then
+ * its summary facts ("median …; mode …").
+ */
+function histogramLabel(title: string, s: FrameSummary): string {
+  const h = s.histogram;
+  const base = t('chart.hist.label', { title, bins: h?.bins ?? 0, groups: h?.groups ?? 0 });
+  const facts = s.facts?.current?.text;
+  return facts === undefined ? base : `${base} ${facts}.`;
+}
+
 function summaryBase(
-  spec: Exclude<VisSpec, { kind: 'geomap' }>,
+  spec: Exclude<VisSpec, { kind: 'geomap' | 'histogram' }>,
   s: FrameSummary,
   tz: string,
 ): string {
@@ -189,6 +217,8 @@ export function crosshairText(
   selected = 0,
 ): string {
   if (h === null || h.tMs === null) return t('chart.crosshair.idle');
+  // A state timeline's segment (T21 §4.2).
+  if ('item' in h) return segmentText(h.item, valueUnit(spec), tz);
   const time = formatTime(h.tMs, tz);
   const rows = sortedRows(h.rows);
   const i = Math.min(Math.max(0, selected), rows.length - 1);
@@ -224,7 +254,27 @@ export function issueText(i: FrameDataIssue): string {
       return t('chart.issue.grid', { key: i.key });
     case 'cap':
       return t('chart.issue.cap', { count: i.count, max: i.max });
+    case 'parts':
+      return t('chart.issue.parts', { n: i.parts });
     case 'geo':
       return t('chart.geo.invalid', { detail: i.detail });
+    case 'bins':
+      return t('chart.issue.bins');
   }
+}
+
+/** The most lane names the 3D summary lists; the rest are counted. */
+export const MAX_LANE_NAMES = 50;
+
+/**
+ * The 3D view's lanes for assistive technology (owner decision 2026-11-30, T27 §4.3): "Lanes: a,
+ * b, c." in data order, the first `MAX_LANE_NAMES`, then how many more; '' without series.
+ */
+export function lanesText(data: FrameData): string {
+  if (data.kind !== 'series' || data.series.length === 0) return '';
+  const names = data.series.slice(0, MAX_LANE_NAMES).map((s) => seriesName(s.labels));
+  const more = data.series.length - names.length;
+  return more > 0
+    ? t('chart.lanesMore', { names: names.join(', '), count: more })
+    : t('chart.lanes', { names: names.join(', ') });
 }

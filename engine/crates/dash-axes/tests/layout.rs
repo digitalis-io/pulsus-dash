@@ -28,8 +28,8 @@ fn layout_event_band() {
         let case = r["case"].as_str().unwrap_or_default();
         let spec: Value =
             serde_json::from_str(r["spec"].as_str().unwrap_or_default()).unwrap_or(Value::Null);
-        // A line with stored axes or a right axis (#408) lays out through `lay_out_sides`: the
-        // dash-scene layer parity holds those pages.
+        // A line with stored axes or a right axis (#408, #69 Part 1) lays out per axis group in
+        // `dash_scene::build`: the dash-scene layer parity holds those pages.
         if spec.get("axes").is_some() || spec.get("seriesStyle").is_some() {
             continue;
         }

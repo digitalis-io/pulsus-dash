@@ -1,0 +1,62 @@
+/* The T22-023 issue chip and Show issues only (#414): dense, a small radius, tokens only. */
+.root {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-1);
+  align-items: center;
+  min-width: 0;
+}
+
+.chip,
+.toggle {
+  min-height: var(--size-target-min);
+  padding: 0 var(--space-2);
+  border: var(--border-hairline) solid var(--hairline);
+  border-radius: var(--radius-xs);
+  color: var(--text);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.chip:hover,
+.toggle:hover {
+  background: var(--surface-hover);
+}
+
+.toggle[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--selection);
+}
+
+.part {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.sep {
+  color: var(--text-muted);
+  white-space: pre;
+}
+
+.glyph {
+  color: var(--state-text);
+}
+
+@media (forced-colors: active) {
+  .chip,
+  .toggle {
+    border-color: CanvasText;
+    color: CanvasText;
+  }
+
+  .glyph {
+    color: CanvasText;
+  }
+
+  .toggle[aria-pressed='true'] {
+    border-color: Highlight;
+    outline: var(--border-hairline) solid Highlight;
+  }
+}

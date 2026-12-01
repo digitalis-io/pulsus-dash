@@ -1,0 +1,229 @@
+# The 3D view and the 2D ↔ 3D morph
+
+Every chart the GPU engine draws can be seen in 3D (#69 Part 1, owner decision D16). Part 1 brings
+the line chart with its overlays; the other metrics kinds follow, each with its 3D form, as they
+move to the engine. The seam is [ADR-0044](../../designs/adr/0044-chart-3d-view-and-engine-rebind.md);
+the forms are [T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md) §4.3.
+
+## Using it
+
+**The 3D workspace** (owner decision 2026-11-30). On a board panel or in Explore the **3D** button
+(top right of the chart) or `T` on the focused chart opens the 3D workspace: a wide modal
+(`charts/Chart3DWorkspace.tsx`, the kit `ModalDialog`) that zooms from the chart. Its chart is a
+second frame on the panel's own data, so opening it queries nothing; it morphs 2D → 3D once drawn.
+`Esc` or **Close** morphs it back to 2D, then the modal shrinks back into the panel and focus
+returns to the 3D button. Under reduced motion both cut. The panel itself always stays 2D.
+`ChartFrame`'s `view3dMode` picks this (`modal`, the default), the dev gallery's in-place 3D
+(`inline`, the 3D set of the e2e specs), or the workspace's own chart (`workspace`).
+
+The workspace's **Waterfall / Perspective** toggle (beside Close, never over the plot) switches the look: the oblique
+waterfall (the default) or the perspective view on a level floor. The toggle moves the view to the
+look's pose at once. **The waterfall's camera is fixed** (owner decision 2026-11-30, a design rule
+in T27 §4.3): drag, wheel, pinch and double-click do nothing there and the cursor is a plain arrow
+(`data-view3d-style="waterfall"` on the frame); hover, click-select, label clicks and the keyboard
+crosshair work as in Perspective. Perspective keeps orbit, pan, dolly and reset to its pose.
+
+The workspace's header shows the chart's title with a small **3D** tag (decorative: the dialog's
+name is the title), on the glass material (`ModalDialog` `material="glass"`: `material-menu` with
+`material-filter` where the browser blurs, so the board shows faintly behind; opaque `surface-1`
+under reduced transparency and forced colours).
+
+| Input | In 2D | While morphing | In 3D |
+|---|---|---|---|
+| `Esc` or **Close** in the workspace | — | reverse | morph back to 2D, then close |
+| the **3D** button or `T` with `view3dMode="inline"` | morph to 3D | reverse from where it is | morph back to 2D |
+| drag | the 2D camera (pan, brush) | — | Perspective: orbit, yaw and pitch between −10° and 89°; Waterfall: nothing |
+| right or middle drag | — | — | Perspective: pan the target; Waterfall: nothing |
+| wheel, pinch | the 2D zoom | — | Perspective: dolly along the pointer's ray, the point under it kept (T02-021); Waterfall: nothing (the page scrolls) |
+| double-click | — | — | Perspective: back to the look's pose; Waterfall: nothing |
+| click on a lane or its label | — | — | selects its series: it moves to the front lane |
+
+The morph takes `motion.morph-3d` (300 ms) on `motion.easing-smooth`. Under
+[reduced motion](visual-design.md#reduced-motion-and-the-motion-preference) there is no motion: the view changes in the next frame both ways
+(VL-016). New data that arrives during a morph is held and applied when it ends (T27-012).
+
+On Canvas 2D (no GPU, `?engine=canvas2d`, or after a failure) the button is shown disabled with
+"3D needs the GPU engine"; `T` does nothing.
+
+The 3D view is not yet kept in the URL (#94).
+
+## How it works
+
+- **The view controller** (`client/src/engine/controller/view.ts`) runs on the main thread beside
+  the camera controller ([ADR-0030](../../designs/adr/0030-engine-camera-controller-on-main.md)). It
+  owns the state (2D, morphing, 3D), the pose and the clock, and while the view moves it writes one
+  View record per animation frame into the input ring. While in 3D the 2D camera controller is
+  suspended.
+- **The engine** (`dash-scene` `camera.rs`) maps a View record to a camera: `Plot2D`, `Morph` or
+  `Orbit3D`. The plot lives in a world box x ∈ [0, aspect], y ∈ [0, 1], z ∈ [0, depth]; the morph
+  interpolates the pose (rotation slerp, target lerp, distance on a geometric path) and grows the
+  field of view from 0, so t = 0 is the 2D picture bit for bit and t = 1 the 3D pose. The line's default
+  pose is an **oblique waterfall** (VIZ-085; owner decision 2026-11-30): no rotation, x and the
+  value axis parallel to the screen, depth sheared up and to the right so the stack fills the
+  plot: the front lane's bottom left at the plot's bottom left, the deepest lane's top right at its
+  top right. The offset is `oblique_rise(depth)` of the front lane's size (0.2 to 0.6, growing with
+  the box depth, so a few lanes keep a wide front lane and a fleet spreads); every lane is offset by
+  the same step and keeps the same x scale, so peaks line up across lanes, and the morph from 2D
+  starts exactly on the 2D view (the shear grows from 0 with the morph). The **Perspective** look
+  is `OrbitCamera::floor_pose`: a level floor seen from 20° above and 10° round through a 24° lens,
+  the box centred and fitted to fill the plot (`FLOOR_*`). Its projection is
+  `Projection::Upright` (record projection 3, the client's `upright`): the pitch is a vertical
+  lens shift, not a tilted image plane, so the value axis and every vertical stay exactly vertical. The box depth is
+  `depth::box_depth(lanes)`: 0.18 per lane between 0.5 and 1.6, then growing with the logarithm of
+  the lane count past nine lanes, so 4 lanes are not sparse and 200 do not collapse.
+- **The front lane.** The selected series, on either axis, or the first, is the front lane: it
+  moves to lane 0, the lanes before its own one lane back each, the rest where they were
+  (`depth::front_order`); each series keeps its axis, and the right wall's labels follow the
+  right series. The
+  move takes `motion.morph-3d`, smoothstep-eased; under reduced motion it cuts. The lanes' look
+  (owner decision 2026-11-30): in the **waterfall** the front lane is `waterfall-selected` at 1.5 × the
+  line width, a comparison lane (the −1d layer of one series) the warm `waterfall-compare`, and
+  every other lane a thin line (0.6 ×) in its depth hue (see [the scene](#the-scene)) at
+  `opacity.waterfall-lane`; the
+  colours crossfade from the series colours over the morph (`Camera::waterfall`), so a front pose
+  and the morph's start are the 2D picture. In the **perspective** look the lanes keep their series
+  colours; the back lanes are thinner (0.7 to 0.6 ×) and fade by up to `opacity.depth-fade` toward
+  the deepest lane (`Camera::floor`). In the waterfall each lane is also drawn over a **hidden-line fill**: the area under its line down
+  to the floor in the background colour, opaque from the morph's second half and written to the
+  depth (ribbon mode 3, `ribbon_fill`), so a lane in front hides the lanes behind it and the stack
+  reads as stacked planes. Every lane has a **baseline**, a 1 px line along x at the floor in its
+  hue at 0.35 opacity, and the floor carries the **grid**'s depth lines at the time ticks
+  (`scene-grid`); both fade in with the planes (`forms::lane_floor`). No lane is ever mixed toward the background or darkened: the
+  VL-023 light is off for styled lanes, and the depth-tested draw paints each stroke's core once
+  per pixel (`line_core`: tested `<` against a 2-unit nearer depth, then written) before its
+  anti-aliased fringes (`line_test`), so a translucent lane's overlapping segments never add up.
+- **The 3D click.** A click (no drag) is a Select record, as in 2D. The engine picks on the
+  presentation on screen: the series it draws (the 3D cap), their lanes (the front order and its
+  move, the right axis's gap), each against its own axis domain, through the camera it was
+  presented with (`hover::pick_item_3d`), within 8 px; where lines overlap, the one drawn in
+  front (the smallest presented depth among the lines covering the click) wins, as the renderer's
+  depth test shows it. The series becomes the selection and so the
+  front lane.
+- **No upload.** The worker draws the same instance buffers under the new view; only the per-frame
+  uniforms change (`bench:morph-3d`: 0 buffer uploads during the morph).
+- **Depth.** In 3D the line pass gains a depth prepass and depth test (Depth32Float on WebGPU,
+  Depth24Plus on WebGL2); a linear depth cue dims far lanes, scaled so the front pose draws the 2D
+  picture. Planes and text are drawn after the lines and tested against them.
+- **Events.** The frame reports `view3d` (`available`, `view`, `p`) on every bind and every morph
+  frame. `ChartFrame` mirrors it as `data-view3d`, `data-view-p` and `data-has-3d`.
+
+### The View record
+
+`0x27`, 104 bytes ([the input ring](engine.md#the-input-ring-part-c2a1)): the frame, the mode
+(`flat`, `morph`, `orbit`), the projection (perspective or orthographic), the eased progress t, the
+linear progress p, yaw, pitch, distance, target x, y, z, the field of view or half-height and the
+box depth.
+
+## The 3D forms of the line
+
+| 2D | 3D |
+|---|---|
+| several series | each series on its own lane, front to back in legend order, in the oblique waterfall; the box gets deeper with the lanes (`box_depth`) |
+| one series | a ribbon with its fill, plus the comparison layers (below) |
+| area fill | a ribbon from the line down to the floor |
+| threshold lines | planes across the box at their value; threshold areas as translucent slabs |
+| time regions, ranged events | vertical slabs across the lanes |
+| events | vertical lines with their labels |
+| right axis | its series behind a one-lane gap, its labels on the right wall; with every series on the right axis, the chart's one axis on the right (2D and 3D) |
+| axis and label text | wall text on the box; labels as billboards that face the camera, decluttered while orbiting |
+
+Planes and the series past the 2D cap fade in over the second half of the morph (p ∈ [0.5, 1]), so
+the first half looks like the 2D chart tilting away. The fade follows membership of the 2D view's
+series (the first 500 in data order), not lane numbers: a series beyond the cap moved to the front
+still fades in, and on a two-axis chart each axis keeps the 2D view's series of that axis. The axes
+are scaled to the 2D view's series, so the morph's start is the 2D picture. An axis group whose
+series are all beyond the 2D cap (a late group, 3D only) is still drawn: its axis spans all its
+series, takes no label band, and its labels and series fade in with the morph. A late left group
+swaps places with the right group, which is then the chart's primary axis on the right, as in
+the 2D view.
+
+**Series caps.** 2D draws 500 series (ADR-0014 §4); 3D and the morph draw up to 2 000, one lane
+each. The coverage notice in 2D reads "500 of 2,000 series".
+
+## The scene
+
+Owner decision 2026-11-30 (T27 §4.3): the 3D view stands in a scene that comes in with the look
+and leaves on close. Its strength is `Camera::scene` (the waterfall's or the perspective view's
+amount: 0 in 2D, at the morph's start and at a front pose, so those stay the 2D picture bit for
+bit; 1 in the look), carried in `View3d::scene` (`Scene3d`); under reduced motion it cuts with the
+morph.
+
+- **Backdrop** (`line/scene.rs`, `fs_backdrop`): the frame's first pass, one triangle at the
+  scene's strength over the clear: a vertical gradient from `scene-top` to the lighter
+  `scene-floor` with a radial vignette toward `scene-vignette` (its alpha is the corners' amount).
+  Dark: a deep accent-tinted navy; light: a pale cool-blue wash. The waterfall's hidden-line veil
+  paints this backdrop (`scene_bg`), not the flat clear.
+- **Halo** (`vs_glow`, `fs_glow_add` / `fs_glow_over`): one extra instanced pass of each Line
+  item's instances, drawn after the depth prepass and before the strokes, reaching
+  `size.chart-glow` CSS px past each stroke and falling off quadratically. Its alpha is
+  `opacity.glow` for a lane (scaled by 16 / lanes past 16 lanes; none past 320) and
+  `opacity.glow-selected` for the selected lane. It is blended `max` over the backdrop plus the
+  lane's light on the dark scene and `min` toward the hue on the light one, so a lane's
+  overlapping capsules and crowded lanes never add up. No post-processing blur. The host sends
+  `glow: false` in the line spec under forced colours (`useGlowAllowed`): no halo.
+- **Palette**: the waterfall's back lanes shade by depth from `waterfall-near` (cyan) through
+  `waterfall-mid` (teal) to `waterfall-far` (blue) at `opacity.waterfall-lane`; the selected lane
+  is `waterfall-selected` (white; deep navy in light, where white would not read); the comparison
+  lane `waterfall-compare`. In Perspective the series colours mix toward `scene-lift` by its alpha
+  (none in light).
+- **Floor and labels**: a `scene-floor-plane` plane under the lanes, its depth lines and the back
+  wall's value guides in `scene-grid`; the axis labels and time ticks mix toward `scene-label`.
+
+## Lane labels
+
+Owner decision 2026-11-30 (`dash-scene` `lane_labels.rs`): each lane's series name
+(`name{k="v"}`) sits at its right-hand end on the floor, a gap of 6 px past the plot: along the
+waterfall's diagonal depth edge, at the back end of each lane on the perspective floor. They are
+mono `font.size.xs` billboards in `text-muted` tinted to `scene-label`, facing the camera, and
+fade in with the scene (none at the morph's 2D end or a front pose).
+
+- **Fitting**: placed for the camera's end pose (a new look builds the layer again, so each look
+  places its own). The front (selected) lane and every lane whose series crosses a threshold
+  (`thresholdDirection` respected) are always labelled; the others are thinned to every k-th lane
+  for the smallest k whose labels overlap nothing and stay on the canvas; "+N more" sits in the
+  first free slot past the deepest label, at the end of the depth edge (else in a gap below it). The hovered lane's label is added while
+  it is hovered. Labels are right-aligned just inside each lane's end, so they never leave the
+  canvas.
+- **Long names** are cut in the middle with an ellipsis to twice `size.crumb-max` (320 px).
+- **Pick**: a label is its lane's pick target (`pick_label`, before the lines): hovering it shows
+  the lane's tooltip row (its full name), clicking selects the lane.
+- **Screen readers**: in 3D the chart's accessible name ends with "Lanes: …" (the first 50 names,
+  then how many more; `lanesText`).
+
+## Comparison layers
+
+A line with exactly one series, in 3D, also shows the same query at −1 day and −7 days on lanes
+behind it, its samples shifted forward so they line up in time (VIZ-147). The host runs them
+(`vis/useComparisonLayers.ts`) through the panel's or Explore's own range request, under the same
+tenant and scopes, only while the frame is in 3D; leaving 3D or adding a series cancels them. They
+come in `FrameData.comparison`, each layer `loading`, `ready` or `failed`.
+
+| State | Shown |
+|---|---|
+| loading | the ribbon, and "Loading comparison layers (−1d, −7d)…" |
+| one failed | the other lanes, and "Comparison −7d failed: <reason>" |
+| both failed | the ribbon, and "Comparison layers failed: <reason>" |
+
+The comparison lanes are hidden at the front pose, where they would hide the series.
+
+## The dev gallery
+
+`/dev/gallery?set=3d` shows the 3D set: `line-multi`, `line-single` (with `&compare=ok`,
+`7d-slow-fail` or `fail` to simulate the comparison runs), `line-2000`, `line-regions`,
+`line-threshold-areas`, `line-ranged-events`, `line-two-axes`, `axes-3l1r`, `line-labels`,
+`text-fallback` and a kind swap (line ↔ geomap).
+
+## Tests
+
+`unit:scene-3d`, `unit:lane-labels-3d`, `unit:waterfall-fixed-camera`, `unit:oblique-pose`, `unit:floor-pose`, `unit:workspace-3d`, `unit:camera-morph-ends`, `unit:camera-morph-path`, `unit:view-controller`, `unit:instance-depth`,
+`unit:lanes-2000`, `unit:comparison-layers`, `golden:3d-forms`, `golden:3d-occlusion`,
+`e2e:morph-3d` (with `-single`, `-overlays`, `-2000`) and `bench:morph-3d`
+([T05 §7.1](../../designs/technical/T05-testing-and-performance.md#71-gate-catalogue)).
+
+## Designs
+
+[ADR-0044](../../designs/adr/0044-chart-3d-view-and-engine-rebind.md);
+[T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md) T27-011, T27-012, §4.3;
+[T02](../../designs/technical/T02-vis-engine.md) §4.2 (depth), §4.6 (cameras);
+[05](../../designs/product/05-visualisation-catalogue.md) VIZ-031, VIZ-085, VIZ-086, VIZ-147;
+[08](../../designs/product/08-visual-language.md) VL-016.

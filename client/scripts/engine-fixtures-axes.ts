@@ -1,6 +1,6 @@
 /**
  * `axes.json` (#408; T27-006, T27-010, `unit:axis-scales`, T27 §10 S4 and S7): the value axes of
- * `vis/axes.ts` (`resolveAxis`, `toScale`, `plotUnits`) and their tick labels (`formatTick`), which
+ * `vis/axes.ts` (`resolveAxis`, `toScale`) and their tick labels (`formatTick`), which
  * `dash_axes::scale` must equal on the same inputs (`dash-axes/tests/scale.rs`): the domains in
  * data units, the ticks and their labels exactly; the scale positions within 1e-12 (each runtime's
  * own logarithm).
@@ -8,8 +8,9 @@
  * Axis rows (`kind: "axis"`): linear auto, soft and hard limits, one hard end, a pin; log 10 and 2
  * over decades, short plots, nothing positive, hard limits and pins; symlog over both signs, a
  * threshold of 10, soft and hard limits; each with decimals or the unit's own digits. Scale rows
- * (`kind: "scale"`): `toScale` of each scale over zeros, negatives, powers and fractions. Map rows
- * (`kind: "map"`): `plotUnits` of a right axis's values onto a left axis.
+ * (`kind: "scale"`): `toScale` of each scale over zeros, negatives, powers and fractions. Each axis
+ * group of a line is drawn in its own axis's scale units (#69 Part 1's per-group axes), so there is
+ * no mapping between axes to fix.
  */
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -54,7 +55,6 @@ type Unit = { kind: string } & Record<string, unknown>;
 interface AxesSources {
   resolveAxis: (i: AxisInput) => AxisModel;
   toScale: (v: number, s: Scale) => number;
-  plotUnits: (v: number, axis: AxisModel, left: AxisModel) => number;
   formatTick: (v: number, unit: Unit, decimals: number | null) => string;
 }
 
@@ -202,32 +202,5 @@ export async function axesRows(root: string): Promise<unknown[]> {
       u: samples.map((v) => s.toScale(v, sc)),
     });
   }
-  const left = s.resolveAxis({
-    spec: AXIS,
-    pin: null,
-    extent: { min: 0, max: 100 },
-    positive: null,
-    height: 200,
-    labelHeight: 14,
-    base: 1000,
-  });
-  const right = s.resolveAxis({
-    spec: { ...AXIS, side: 'right', scale: LOG10 },
-    pin: null,
-    extent: null,
-    positive: { min: 1, max: 1000 },
-    height: 200,
-    labelHeight: 14,
-    base: 1000,
-  });
-  const vs = [1, 10, 100, 1000, 3.7, 0, -1, 250];
-  rows.push({
-    kind: 'map',
-    case: 'right-log-on-left-linear',
-    left: { spec: AXIS, extent: { min: 0, max: 100 } },
-    right: { spec: { ...AXIS, side: 'right', scale: LOG10 }, positive: { min: 1, max: 1000 } },
-    v: vs,
-    u: vs.map((v) => s.plotUnits(v, right, left)),
-  });
   return rows;
 }

@@ -282,14 +282,12 @@
 
 /* Collapsing and expanding: the column's width animates (AppShell); the labels fade in as it
    widens and fade out (`data-leaving`) as it narrows. */
-@media (prefers-reduced-motion: no-preference) {
-  .label,
-  .heading,
-  .empty,
-  .dataSourceText,
-  .top > :not(.mark) {
-    animation: label-in var(--motion-sidebar) var(--motion-easing-out);
-  }
+:global(:where(:root[data-motion='full'])) .label,
+:global(:where(:root[data-motion='full'])) .heading,
+:global(:where(:root[data-motion='full'])) .empty,
+:global(:where(:root[data-motion='full'])) .dataSourceText,
+:global(:where(:root[data-motion='full'])) .top > :not(.mark) {
+  animation: label-in var(--motion-sidebar) var(--motion-easing-out);
 }
 
 .sidebar[data-leaving] .label,

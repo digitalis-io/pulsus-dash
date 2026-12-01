@@ -4,7 +4,9 @@
  * finite point in the window and follows the line across absent points.
  */
 import { describe, expect, it } from 'vitest';
-import type { FrameData, VisSpec } from '../api';
+import type { FrameData, StatTile, VisSpec } from '../api';
+import { EMPTY_COVERAGE, type SeriesFrame } from '../../data/frames';
+import { STAT_FONT } from './layout';
 import { colour } from '../../styles/tokens';
 import { harness, seriesData, seriesFrame, type Harness } from '../../test/engineHarness';
 import type { RecordedOp } from '../../test/recordingContext';
@@ -21,9 +23,10 @@ function show(
   w: { fromMs: number; toMs: number },
   cssW: number,
   cssH: number,
+  spec: VisSpec = SPEC,
 ): Harness {
   const h = harness(Canvas2DEngine);
-  h.frame.setSpec(SPEC);
+  h.frame.setSpec(spec);
   h.frame.setData(data);
   h.frame.setTimeWindow(w);
   h.frame.resize(cssW, cssH, 1);
@@ -139,5 +142,147 @@ describe('unit:stat-area-span', () => {
     for (const [x, y] of area.pts) {
       if (x > 120 && x < 180) expect(y).not.toBe(160);
     }
+  });
+});
+
+/** A tile of `s` (no state, name or baseline unless given). */
+function tile(s: SeriesFrame | null, o: Partial<StatTile> = {}): StatTile {
+  return {
+    key: s?.key ?? KEY,
+    labels: s?.labels ?? {},
+    name: '',
+    value: s === null ? 0 : (s.values[s.values.length - 1] ?? NaN),
+    state: null,
+    baseline: null,
+    anomaly: null,
+    spark: s === null ? null : { timestamps: s.timestamps, values: s.values },
+    ...o,
+  };
+}
+
+const stats = (tiles: readonly StatTile[]): FrameData => ({
+  kind: 'stats',
+  tiles,
+  coverage: { ...EMPTY_COVERAGE, total: tiles.length, drawn: tiles.length },
+});
+
+const texts = (h: Harness): string[] =>
+  h
+    .layer()
+    .calls('fillText')
+    .map((o) => String(o.args[0]));
+
+describe('unit:stat-defaults (frame)', () => {
+  const ts = Array.from({ length: 30 }, (_, i) => i * MIN);
+  const s = seriesFrame(
+    KEY,
+    ts,
+    ts.map((_, i) => (i % 5) + 1),
+  );
+  const w = { fromMs: 0, toMs: 29 * MIN };
+
+  it('one stateless tile draws exactly what its series draws (today’s stat-sparkline)', () => {
+    const a = show(seriesData(s), w, 300, 160).layer().ops;
+    const b = show(stats([tile(s)]), w, 300, 160).layer().ops;
+    expect(b).toEqual(a);
+  });
+
+  it('reports its sparkline axis, manual when the spec fixes it', () => {
+    const auto = show(stats([tile(s)]), w, 300, 160);
+    expect(auto.a11y.at(-1)?.valueAxis).toEqual({ min: 1, max: 5, manual: false });
+    const fixed = show(stats([tile(s)]), w, 300, 160, {
+      ...SPEC,
+      valueRange: { min: 0, max: 200 },
+    });
+    expect(fixed.a11y.at(-1)?.valueAxis).toEqual({ min: 0, max: 200, manual: true });
+  });
+});
+
+describe('unit:stat-grid-draw', () => {
+  const k = (n: number): string => n.toString(16).padStart(16, '0');
+  const three = [
+    tile(null, { key: k(1), name: 's1', value: 9, state: 'failing' }),
+    tile(null, { key: k(2), name: 's2', value: 5, state: 'watch' }),
+    tile(null, { key: k(3), name: 's3', value: 1, state: 'ok' }),
+  ];
+  const w = { fromMs: 0, toMs: 60 * MIN };
+
+  it('every tile of a grid shows its name and value, even with value-only text', () => {
+    for (const textMode of [undefined, 'value', 'valueAndName'] as const) {
+      const h = show(stats(three), w, 300, 200, { ...SPEC, ...(textMode ? { textMode } : {}) });
+      const all = texts(h);
+      for (const t of ['s1', 's2', 's3', '9', '5', '1']) expect(all).toContain(t);
+    }
+  });
+
+  it('name mode shows the names alone', () => {
+    const all = texts(show(stats(three), w, 300, 200, { ...SPEC, textMode: 'name' }));
+    expect(all).toEqual(expect.arrayContaining(['s1', 's2', 's3']));
+    expect(all).not.toContain('9');
+  });
+
+  it('name mode draws short names whole in wide tiles, and truncates only what cannot fit', () => {
+    const phases = [
+      tile(null, { key: k(1), name: 'Failed', value: 3, state: 'failing' }),
+      tile(null, { key: k(2), name: 'Pending', value: 1, state: 'watch' }),
+      tile(null, { key: k(3), name: 'Unknown', value: 0, state: 'ok' }),
+    ];
+    const wide = texts(show(stats(phases), w, 900, 200, { ...SPEC, textMode: 'name' }));
+    expect(wide).toEqual(expect.arrayContaining(['Failed', 'Pending', 'Unknown']));
+    expect(wide.filter((x) => x.endsWith('…'))).toEqual([]);
+    // 7 px a character: a 40-character name cannot fit a 2-column tile of a 300 px frame.
+    const long = 'x'.repeat(40);
+    const narrow = texts(
+      show(stats([...phases.slice(0, 2), tile(null, { key: k(4), name: long })]), w, 300, 200, {
+        ...SPEC,
+        textMode: 'name',
+      }),
+    );
+    expect(narrow).not.toContain(long);
+    expect(narrow.some((x) => x.startsWith('xx') && x.endsWith('…'))).toBe(true);
+    expect(narrow).toEqual(expect.arrayContaining(['Failed', 'Pending']));
+  });
+
+  it('a single name-mode tile draws a short name whole', () => {
+    const one = [tile(null, { key: k(1), name: 'Running', value: 4 })];
+    const all = texts(show(stats(one), w, 400, 160, { ...SPEC, textMode: 'name' }));
+    expect(all).toContain('Running');
+    expect(all.filter((x) => x.endsWith('…'))).toEqual([]);
+  });
+
+  it('value mode colours each value in its state, with the glyph of a non-OK tile', () => {
+    const h = show(stats(three), w, 300, 200);
+    const values = h
+      .layer()
+      .calls('fillText')
+      .filter((o) => o.font === STAT_FONT || ['9', '5', '1'].includes(String(o.args[0])));
+    const failing = values.find((o) => o.args[0] === '9');
+    expect(failing?.fillStyle).toBe(colour.dark['failing-text']);
+    expect(texts(h)).toEqual(expect.arrayContaining(['■', '◐']));
+  });
+
+  it('background mode fills a non-OK tile with its state colour at 20 % alpha', () => {
+    const h = show(stats(three), w, 300, 200, { ...SPEC, colourMode: 'background' });
+    const fills = h
+      .layer()
+      .ops.filter((o) => o.op === 'fill' || o.op === 'fillRect')
+      .map((o) => o.fillStyle);
+    expect(fills).toContain(withAlpha(colour.dark.failing, 0.2));
+    expect(fills).toContain(withAlpha(colour.dark.watch, 0.2));
+  });
+
+  it('the summary counts every tile; tiles sit in ⌈√n⌉ columns', () => {
+    const h = show(stats(three), w, 300, 200);
+    expect(h.a11y.at(-1)).toMatchObject({ kind: 'stat', seriesTotal: 3, seriesShown: 3 });
+    const names = h
+      .layer()
+      .calls('fillText')
+      .filter((o) => ['s1', 's2', 's3'].includes(String(o.args[0])));
+    const xs = names.map((o) => Number(o.args[1]));
+    const ys = names.map((o) => Number(o.args[2]));
+    // 2 columns: s1 and s3 share x, s1 and s2 share y.
+    expect(xs[0]).toBe(xs[2]);
+    expect(ys[0]).toBe(ys[1]);
+    expect(ys[2]).toBeGreaterThan(ys[0] ?? 0);
   });
 });

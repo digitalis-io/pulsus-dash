@@ -5,9 +5,7 @@
 #[path = "../../../tests-common/fixture.rs"]
 mod fixture;
 
-use dash_axes::scale::{
-    AxisInput, AxisScale, AxisSpec, plot_units, pow_scale, resolve_axis, to_scale,
-};
+use dash_axes::scale::{AxisInput, AxisScale, ScaleSpec, pow_scale, resolve_axis, to_scale};
 use dash_scales::Range64;
 use dash_units::{Unit, format_tick};
 use serde_json::Value;
@@ -38,7 +36,7 @@ fn axes_equal_the_fixture() {
     for r in rows {
         let name = r["case"].as_str().unwrap_or_default();
         let i = &r["input"];
-        let spec: Option<AxisSpec> = (!i["spec"].is_null()).then(|| {
+        let spec: Option<ScaleSpec> = (!i["spec"].is_null()).then(|| {
             serde_json::from_value(i["spec"].clone()).unwrap_or_else(|e| panic!("{name}: {e}"))
         });
         let input = AxisInput {
@@ -76,7 +74,7 @@ fn axes_equal_the_fixture() {
             "{name} fixed"
         );
         let unit: Unit = serde_json::from_value(r["unit"].clone()).unwrap_or(Unit::None);
-        let decimals = spec.as_ref().and_then(|s| s.decimals);
+        let decimals = i["spec"]["decimals"].as_f64();
         let labels: Vec<String> = m
             .ticks
             .iter()
@@ -93,7 +91,7 @@ fn axes_equal_the_fixture() {
 }
 
 #[test]
-fn scales_and_maps_equal_the_fixture() {
+fn scales_equal_the_fixture() {
     let scales = rows("scale");
     assert_eq!(scales.len(), 5);
     for r in scales {
@@ -102,25 +100,6 @@ fn scales_and_maps_equal_the_fixture() {
         for (v, u) in fixture::nums(&r["v"]).iter().zip(fixture::nums(&r["u"])) {
             close(to_scale(*v, s), u, &format!("{name} {v}"));
         }
-    }
-    let maps = rows("map");
-    assert_eq!(maps.len(), 1);
-    let r = &maps[0];
-    let model = |side: &Value| {
-        let spec: AxisSpec = serde_json::from_value(side["spec"].clone()).unwrap_or_default();
-        resolve_axis(&AxisInput {
-            spec: Some(&spec),
-            pin: None,
-            extent: range(&side["extent"]),
-            positive: range(&side["positive"]),
-            height: 200.0,
-            label_height: 14.0,
-            base: 1000,
-        })
-    };
-    let (left, right) = (model(&r["left"]), model(&r["right"]));
-    for (v, u) in fixture::nums(&r["v"]).iter().zip(fixture::nums(&r["u"])) {
-        close(plot_units(*v, &right, &left), u, &format!("map {v}"));
     }
 }
 

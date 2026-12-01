@@ -122,12 +122,20 @@ export const GALLERY_IDS = [
   'line-missing',
   'line-log',
   'line-two-axes',
+  'stat-grid',
+  'stat-delta',
   'barchart',
   'barchart-thresholds',
   'barchart-dupes',
   'barchart-subset',
   'barchart-cap',
+  'pie-six',
+  'pie-small',
+  'pie-guard',
 ] as const;
+
+/** The pies (#175): also shot whole (the pie and its legend) in greyscale (VIZ-067). */
+export const PIE_IDS = ['pie-six', 'pie-small', 'pie-guard'] as const;
 
 /** The bar chart entries (#173 Part 2), also shot in greyscale (VIZ-067). */
 export const BARCHART_IDS = [
@@ -137,6 +145,9 @@ export const BARCHART_IDS = [
   'barchart-subset',
   'barchart-cap',
 ] as const;
+
+/** The stat tile entries also shot in greyscale (VIZ-067, #174): every tile named, glyphs kept. */
+export const GREYSCALE_STAT_IDS = ['stat-grid'] as const;
 
 /** The chart frame of a gallery entry. */
 export function frame(page: Page, id: string): Locator {
@@ -169,10 +180,14 @@ export function timeAt(boxX: number, plot: Plot, x: number, fromMs: number, toMs
   return fromMs + ((x - boxX - plot.x) / plot.width) * (toMs - fromMs);
 }
 
-/** Waits until every gallery chart has drawn with its fonts loaded. */
+/**
+ * Waits until every gallery chart has drawn with its fonts loaded. The wait is longer than the
+ * default: on a software GPU (lavapipe) the page's frames take more than 5 s to draw on a busy host.
+ */
 export async function galleryReady(page: Page): Promise<void> {
   await expect(page.locator('[data-chart-frame][data-frame-ready="true"]')).toHaveCount(
     GALLERY_IDS.length,
+    { timeout: 30_000 },
   );
   await page.waitForFunction(
     (fonts) => fonts.every((f) => document.fonts.check(f)),

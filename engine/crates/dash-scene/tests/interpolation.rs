@@ -367,6 +367,7 @@ fn viewport(style: &str, t: &[f64], values: &[f64]) -> Viewport {
         fit: None,
         fade: None,
         stacked: None,
+        view: Default::default(),
     }
 }
 
@@ -381,6 +382,8 @@ fn kinds(v: &Viewport) -> Vec<&'static str> {
             dash_marks::MarkItem::Marks { .. } => "Marks",
             dash_marks::MarkItem::Line { .. } => "Line",
             dash_marks::MarkItem::Overlay { .. } => "Overlay",
+            dash_marks::MarkItem::Text { .. } => "Text",
+            dash_marks::MarkItem::Planes { .. } => "Planes",
         })
         .collect()
 }
@@ -397,7 +400,7 @@ fn a_step_or_smooth_line_draws_its_strokes_as_segments() {
         r#"{"fill":"auto","stack":null,"interpolation":"smooth"}"#,
     ] {
         let v = viewport(style, &T10, &zig);
-        assert_eq!(kinds(&v), ["Guides", "Marks"], "{style}");
+        assert_eq!(kinds(&v), ["Guides", "Marks", "Text"], "{style}");
         let built = build_frame(&v);
         let Some(dash_marks::MarkItem::Marks { series, shapes, .. }) = built.list.items.get(1)
         else {
@@ -417,7 +420,7 @@ fn a_step_or_smooth_line_draws_its_strokes_as_segments() {
         &T10,
         &zig,
     );
-    assert_eq!(kinds(&v), ["Guides", "Fill", "Marks"]);
+    assert_eq!(kinds(&v), ["Guides", "Fill", "Marks", "Text"]);
 }
 
 #[test]
@@ -429,7 +432,7 @@ fn connect_and_break_above_change_the_drawn_chunk() {
         &T10,
         &hole,
     );
-    assert_eq!(kinds(&v), ["Guides", "Line"]);
+    assert_eq!(kinds(&v), ["Guides", "Line", "Text"]);
     let Some(pick) = build_frame(&v).pick else {
         panic!("no pick")
     };

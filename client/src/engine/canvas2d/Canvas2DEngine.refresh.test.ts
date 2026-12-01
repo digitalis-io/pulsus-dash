@@ -6,7 +6,8 @@
  * moves while the pointer rests on the tile; without a follow the stat cuts.
  */
 import { describe, expect, it } from 'vitest';
-import type { FrameData, TimeWindow, VisSpec } from '../api';
+import type { FrameData, StatTile, TimeWindow, VisSpec } from '../api';
+import { EMPTY_COVERAGE } from '../../data/frames';
 import { FOLLOW_MS } from '../controller/morph';
 import { Canvas2DEngine } from './Canvas2DEngine';
 import { STAT_FONT } from './layout';
@@ -16,6 +17,7 @@ import {
   pointer,
   seriesData,
   seriesFrame,
+  shownNow,
   type Harness,
 } from '../../test/engineHarness';
 
@@ -50,24 +52,38 @@ function start(spec: VisSpec, data: FrameData, size: readonly [number, number]):
   return h;
 }
 
+/** The window on screen: a glide frame's (ADR-0054), else the last summary's. */
 const win = (h: Harness): TimeWindow => {
-  const s = h.a11y.at(-1);
-  return { fromMs: s?.fromMs ?? NaN, toMs: s?.toMs ?? NaN };
+  const s = shownNow(h);
+  return { fromMs: s.fromMs, toMs: s.toMs };
 };
 
 const between = (w: TimeWindow): boolean =>
   w.fromMs > W0.fromMs && w.fromMs < WF.fromMs && w.toMs - w.fromMs === H;
 
+/**
+ * Where the frames since the last clear drew their layer: the layer cache, or (a follow's motion
+ * frame and the layer frames after it, ADR-0054) straight onto the visible canvas.
+ */
+const marks = (h: Harness) => (h.layer().ops.length > 0 ? h.layer() : h.visible());
+
 /** The stat's number as drawn in the last layer pass (its glyphs joined). */
 function shown(h: Harness): string {
   h.layer().clearOps();
+  h.visible().clearOps();
   h.frame.setSelection({ keys: ['redraw'], fromMs: null, toMs: null });
   h.frame.setSelection(null);
   h.flush();
-  // The last layer pass only (one starts with its `setTransform`): a running tween draws on.
-  const ops = h.layer().ops;
+  // The last layer pass only (one starts with its `setTransform`): a running tween draws on. On
+  // the visible canvas the blit's `setTransform` follows it.
+  const direct = h.layer().ops.length === 0;
+  const ops = marks(h).ops;
   let from = ops.length - 1;
   while (from > 0 && ops[from]?.op !== 'setTransform') from--;
+  if (direct) {
+    from--;
+    while (from > 0 && ops[from]?.op !== 'setTransform') from--;
+  }
   return ops
     .slice(from)
     .filter((o) => o.op === 'fillText' && o.font === STAT_FONT)
@@ -83,6 +99,22 @@ const pathXs = (h: Harness): number[] =>
       .calls(op)
       .map((o) => (o.args as number[])[0] ?? NaN),
   );
+
+/** Two stat tiles (a grid) over `flat`'s samples. */
+const grid = (v: number): FrameData => {
+  const ts = Array.from({ length: 481 }, (_, i) => -2 * H + i * M);
+  const tiles: StatTile[] = ['00000000000000b1', '00000000000000b2'].map((key) => ({
+    key,
+    labels: {},
+    name: key,
+    value: v,
+    state: null,
+    baseline: null,
+    anomaly: null,
+    spark: { timestamps: new Float64Array(ts), values: new Float64Array(ts.map(() => v)) },
+  }));
+  return { kind: 'stats', tiles, coverage: { ...EMPTY_COVERAGE, total: 2, drawn: 2 } };
+};
 
 describe('refresh follow, stat and fixed ranges, Canvas 2D', () => {
   it('stat counts', () => {
@@ -140,6 +172,21 @@ describe('refresh follow, stat and fixed ranges, Canvas 2D', () => {
     expect(win(h)).toEqual(WF);
   });
 
+  it('stat grid glides with its data', () => {
+    // A grid of tiles: its refresh's data lets the follow go at once (with the board's other
+    // charts), not at the controller's hold.
+    const h = start(STAT, grid(100), [600, 160]);
+    h.frame.setTimeWindow(WF, 'follow');
+    h.frame.setData(grid(200));
+    h.flush();
+    h.advance(FOLLOW_MS / 2);
+    h.flush();
+    expect(between(win(h))).toBe(true);
+    h.advance(FOLLOW_MS);
+    h.flush();
+    expect(win(h)).toEqual(WF);
+  });
+
   it('stat sparkline edges', () => {
     // Samples every 15 min: none at the window's ends, one past each.
     const ts = [-30, -15, 0, 15, 30, 45, 60, 75].map((m) => m * M);
@@ -185,8 +232,7 @@ describe('refresh follow, stat and fixed ranges, Canvas 2D', () => {
     const h = start(LINE_NONE, flat(10), [800, 240]);
     const before = h.a11y.at(-1)?.valueAxis?.max ?? NaN;
     const faded = (): number =>
-      h
-        .layer()
+      marks(h)
         .calls('stroke')
         .filter((o) => o.globalAlpha > 0 && o.globalAlpha < 1).length;
     // The same answer again: nothing fades.
@@ -195,6 +241,7 @@ describe('refresh follow, stat and fixed ranges, Canvas 2D', () => {
     h.flush();
     h.advance(40);
     h.layer().clearOps();
+    h.visible().clearOps();
     h.flush();
     expect(faded()).toBe(0);
     // A changed answer: the points drawn before fade out under the new ones as the axis eases.
@@ -203,11 +250,12 @@ describe('refresh follow, stat and fixed ranges, Canvas 2D', () => {
     h.flush();
     h.advance(60);
     h.layer().clearOps();
+    h.visible().clearOps();
     h.flush();
     expect(faded()).toBeGreaterThan(0);
     h.advance(FOLLOW_MS / 2 - 60);
     h.flush();
-    const mid = h.a11y.at(-1)?.valueAxis;
+    const mid = shownNow(h).valueAxis;
     expect(mid?.max).toBeGreaterThan(before);
     expect(mid?.max).toBeLessThan(100);
     expect(mid?.manual).toBe(false);

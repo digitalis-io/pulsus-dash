@@ -11,7 +11,9 @@
 //!
 //! `gen-layout` and `build-wasm` are in [`layout`] and [`wasm`].
 
+pub mod fallback;
 pub mod layout;
+pub mod msdf;
 pub mod wasm;
 
 use std::collections::{BTreeMap, BTreeSet};

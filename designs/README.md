@@ -38,6 +38,7 @@ never reused or renumbered. A removed requirement keeps its ID and is marked *Wi
 | `SRF` | 04 Surfaces | | `ENT` | 11 Enterprise |
 | `VIZ` | 05 Visualisation catalogue | | `SCN` | 13 Core flow storyboard (acceptance scenarios) |
 | `EST` | 15 Estate navigation | | `INF` | 16 Infrastructure model |
+| `AIO` | 17 and 17a AI observability | | | |
 | — | 12 Roadmap (milestones; no requirements) | | | |
 
 Technical designs use `Tnn-NNN` for their own design rules (e.g. `T06-014`).
@@ -58,7 +59,8 @@ collaborator, and the action is in the audit log.
 - **Priority:** MUST, SHOULD or MAY.
 - **Milestone:** the earliest milestone in which it MUST be met (see [12](product/12-roadmap.md)).
 - **Audiences:** who it serves, using the short names NOC, SRE, Platform, Engineer, Business, Support,
-  IC (incident commander) and Admin (see [01a](product/01a-audiences-and-perspectives.md)).
+  IC (incident commander) and Admin (see [01a](product/01a-audiences-and-perspectives.md)); the AI
+  observability docs add ML (ML platform engineer), FinOps and Security ([17](product/17-ai-observability.md) §2.1).
   The storyboard characters are Sam (SRE), Priya (Engineer) and Lee (Platform).
 - **Acceptance:** observable and testable. Prefer Given/When/Then, and use numbers wherever
   [09](product/09-performance-contract.md) gives them.
@@ -108,7 +110,7 @@ Changes to an Accepted doc go through review and are recorded in that doc's chan
 | D13 | Gate sensitivity proofs (T05-002): unit, component and end-to-end gates may prove that they fail with a local regression run whose output is recorded in the PR; a CI proof PR (a `gate-proof/*` branch with a red run) is needed only for CI-specific gates (workflow and build-artefact checks) (owner, 2026-11-20) | [T05](technical/T05-testing-and-performance.md#t05-002--every-gate-is-proven-to-fail) T05-002; [12](product/12-roadmap.md#3-decisions-taken) D13 |
 | D14 | Visual refresh direction (owner, 2026-11-27): "a calm instrument in a finished case": graphite neutrals, one accent, depth from light (hue-free elevation in DOM chrome), translucent materials only where content passes beneath with opaque fallbacks, compact radii (3–10 px), dense layout, depth from elevation (owner, 2026-11-27), the platform UI face on Apple systems; shaded charts: an area fill under line series (owner approved the concept, 2026-11-27) | [08](product/08-visual-language.md) resolutions 11 and 12; [ADR-0035](adr/0035-platform-ui-face.md); [ADR-0036](adr/0036-line-spec-area.md); #282 |
 | D15 | The service map API (owner, 2026-11-28): a binary topology snapshot per scope and level of detail, a server-pushed delta stream for live traffic, health and topology changes, and REST detail reads; no GraphQL | [ADR-0040](adr/0040-service-map-api-snapshot-and-stream.md); #334, #336 |
-| D16 | All metrics charts on the GPU engine, and all morph between 2D and 3D on `T` (owner, 2026-11-29), for easy viewing of infrastructure performance and issues; where data has no third dimension the kind's design defines one that carries data (series or entity on depth, comparison layers, a value extrusion, a baseline surface) | [05](product/05-visualisation-catalogue.md) VIZ-031, VIZ-086 amended; [T27](technical/T27-time-series-style-axes-and-overlays.md) §4.3; #404 |
+| D16 | All metrics charts on the GPU engine, and all morph between 2D and 3D on `T` (owner, 2026-11-29), for easy viewing of infrastructure performance and issues; where data has no third dimension the kind's design defines one that carries data (series or entity on depth, comparison layers, a value extrusion, a baseline surface). Following it, VIZ-038's ban on a 3D pie is replaced by comparison rings that are never tilted | [05](product/05-visualisation-catalogue.md) VIZ-031, VIZ-086 amended, VIZ-038 amended; [T27](technical/T27-time-series-style-axes-and-overlays.md) §4.3; [T29](technical/T29-3d-forms-of-the-metrics-kinds.md); [ADR-0049](adr/0049-3d-forms-equal-pose-and-comparison-layers.md); #404 |
 
 ## 3. Assumptions
 
@@ -147,6 +149,8 @@ See the sections below. They are completed as documents are promoted.
 | 13 | [Core flow storyboard](product/13-core-flow-storyboard.md) | Review |
 | 15 | [Estate navigation](product/15-estate-navigation.md) | Review |
 | 16 | [Infrastructure model: clouds, Kubernetes and generic components](product/16-infrastructure-model.md) | Review |
+| 17 | [AI observability](product/17-ai-observability.md): personas, journeys, surfaces, phase 1 | Review |
+| 17a | [AI observability: quality, safety and intelligence](product/17a-ai-observability-quality-and-intelligence.md): phases 2 and 3 | Review |
 
 ### Technical
 
@@ -174,7 +178,11 @@ See the sections below. They are completed as documents are promoted.
 | T26 | [Log panel](technical/T26-log-panel.md) (part L1: minimap, JSON tree, prettify, #226; part L2: dedupe, context lines, #227; part L3: patterns with the NEW badge, #225; part L4: the fling across slices, #228) | Review |
 | T27 | [Time-series style, axes and overlays](technical/T27-time-series-style-axes-and-overlays.md) (#159) | Review |
 | T28 | [Field configuration and import](technical/T28-field-configuration-and-import.md) (#158) | Review |
-| — | [PulsusDB requirements](technical/pulsusdb-requirements.md) | Sent; rev. 7 (2026-11-29) adds R18 (patterns for a query's lines) |
+| T29 | [3D forms of the metrics kinds](technical/T29-3d-forms-of-the-metrics-kinds.md) (#404) | Review |
+| T30 | [Colour by series, value or thresholds](technical/T30-colour-by.md) (owner request, 2026-11-30) | Review |
+| T31 | [AI observability: ingest, data model, cost and views](technical/T31-ai-observability-ingest-model-and-cost.md) | Review |
+| T32 | [AI observability: content, evaluation, detection and RCA](technical/T32-ai-observability-content-evaluation-and-rca.md) | Review |
+| — | [PulsusDB requirements](technical/pulsusdb-requirements.md) | Sent; rev. 7 (2026-11-29) adds R18 (patterns for a query's lines); rev. 8 (2026-11-30, draft) adds R19–R23 for AI observability |
 
 **Not yet promoted:** these remain drafts in `plans/tech/`.
 - T10 auth & data scopes (blocked on O1);

@@ -86,10 +86,37 @@ export interface RenderBindings {
   frame_set_selection(
     id: number,
     keys: string[],
-    fromMs?: number | null,
-    toMs?: number | null,
+    fromMs: number | null | undefined,
+    toMs: number | null | undefined,
+    cut: boolean,
   ): void;
   frame_set_theme(id: number, theme: number): void;
+  /** #69 Part 1: the events' detail, the zone, the comparison layers, the text resources. */
+  readonly frame_set_marks?: (
+    id: number,
+    ids: string[],
+    atMs: Float64Array,
+    endMs: Float64Array,
+    glyphs: Uint32Array,
+    titles: string[],
+  ) => void;
+  readonly frame_set_zone?: (id: number, pairs: Float64Array) => void;
+  readonly frame_comparison_begin?: (id: number) => void;
+  readonly frame_comparison_layer?: (
+    id: number,
+    offsetDays: number,
+    state: number,
+    key: string,
+    names: string[],
+    values: string[],
+    t: Float64Array,
+    v: Float64Array,
+  ) => void;
+  readonly frame_comparison_end?: (id: number) => void;
+  readonly engine_text_atlas?: (json: Uint8Array, pages: Uint8Array[]) => void;
+  readonly engine_text_face?: (file: string, bytes: Uint8Array) => void;
+  readonly engine_text_face_failed?: (file: string) => void;
+  readonly engine_text_wants?: () => string[];
   /** MT: the rayon pool. */
   readonly pool_start?: (threads: number, spawn: (ptr: number) => void) => void;
   /** ST: one input batch's records queued; returns how many. */
@@ -119,6 +146,11 @@ export interface ProbeExports {
   engine_probe_synth?(id: number, series: number, points: number): number;
   /** `{series, points, bytes}` JSON of the frame's chunk, or `null`. */
   engine_probe_chunk?(id: number): string;
+  /** #69 Part 1 §5 (the test build): the device, the text drawn, the instances, the counters. */
+  engine_probe_device?(): string;
+  engine_probe_text?(id: number): string;
+  engine_probe_instances?(id: number, p: number): string;
+  engine_probe_counters?(id: number): string;
 }
 
 interface Faults {
@@ -130,7 +162,11 @@ interface Faults {
 /** Runs the render worker on `b` in this worker scope. */
 export function runRender(b: RenderBindings): void {
   const scope = self as unknown as Scope;
+  // The script and its imports are here: main starts the boot timeout now (T03 §9.3).
+  scope.postMessage({ t: 'loaded' });
   let booted = false;
+  /** The boot's status went to main: a later throw is not the boot's failure. */
+  let statusPosted = false;
   const early: MainToRender[] = [];
   let shift = 0;
   let faults: Faults | null = null;
@@ -223,6 +259,9 @@ export function runRender(b: RenderBindings): void {
       scope.postMessage({ t: 'events', json });
       faults?.afterEvents(json);
     }
+    // #69 Part 1 §4.1: the fallback faces the text asked for, fetched by the main thread.
+    const wants = b.engine_text_wants?.() ?? [];
+    if (wants.length > 0) scope.postMessage({ t: 'face-need', files: wants });
     if (applied.length > 0) {
       const n = bad();
       for (const buf of applied) {
@@ -348,9 +387,63 @@ export function runRender(b: RenderBindings): void {
         break;
       case 'events':
         b.frame_set_events(m.id, m.atMs);
+        b.frame_set_marks?.(
+          m.id,
+          [...(m.ids ?? [])],
+          m.atMs,
+          m.endMs ?? new Float64Array(m.atMs.length).fill(Number.NaN),
+          m.glyphs ?? new Uint32Array(m.atMs.length),
+          [...(m.titles ?? [])],
+        );
         break;
+      case 'zone':
+        b.frame_set_zone?.(m.id, m.pairs);
+        break;
+      case 'comparison':
+        b.frame_comparison_begin?.(m.id);
+        for (const l of m.layers) {
+          const s = l.series;
+          b.frame_comparison_layer?.(
+            m.id,
+            l.offsetDays,
+            l.state,
+            s?.key ?? '',
+            s === null ? [] : [...s.names],
+            s === null ? [] : [...s.values],
+            s?.t ?? new Float64Array(0),
+            s?.v ?? new Float64Array(0),
+          );
+        }
+        b.frame_comparison_end?.(m.id);
+        break;
+      case 'atlas':
+        try {
+          b.engine_text_atlas?.(m.json, [...m.pages]);
+        } catch (e) {
+          console.warn(`pulsus engine: atlas: ${e instanceof Error ? e.message : String(e)}`);
+        }
+        break;
+      case 'face':
+        try {
+          b.engine_text_face?.(m.file, m.bytes);
+        } catch (e) {
+          console.warn(
+            `pulsus engine: face ${m.file}: ${e instanceof Error ? e.message : String(e)}`,
+          );
+        }
+        break;
+      case 'face-failed':
+        b.engine_text_face_failed?.(m.file);
+        break;
+      case 'probe-device':
+      case 'probe-contexts':
+      case 'probe-text':
+      case 'probe-instances':
+      case 'probe-counters':
+        if (import.meta.env.VITE_ENGINE_PROBE === '1') void probeHook(m);
+        return;
       case 'selection':
-        b.frame_set_selection(m.id, [...m.keys], m.fromMs, m.toMs);
+        b.frame_set_selection(m.id, [...m.keys], m.fromMs, m.toMs, m.cut === true);
         break;
       case 'dispose':
         b.frame_dispose(m.id);
@@ -393,6 +486,37 @@ export function runRender(b: RenderBindings): void {
     scope.postMessage({ t: 'probe-chunk', id, json: p.engine_probe_chunk?.(id) ?? 'null' });
   }
 
+  /** The test build's hooks (#69 Part 1 §5): answered with `probe-reply`. */
+  async function probeHook(
+    m: Extract<
+      MainToRender,
+      { t: 'probe-device' | 'probe-contexts' | 'probe-text' | 'probe-instances' | 'probe-counters' }
+    >,
+  ): Promise<void> {
+    const p = await b.probe();
+    let json = 'null';
+    switch (m.t) {
+      case 'probe-device':
+        json = p.engine_probe_device?.() ?? 'null';
+        break;
+      case 'probe-contexts': {
+        const hooks = (globalThis as { __dashWorkerContexts?: () => unknown }).__dashWorkerContexts;
+        json = JSON.stringify(hooks?.() ?? []);
+        break;
+      }
+      case 'probe-text':
+        json = p.engine_probe_text?.(m.id) ?? '[]';
+        break;
+      case 'probe-instances':
+        json = p.engine_probe_instances?.(m.id, m.p) ?? 'null';
+        break;
+      case 'probe-counters':
+        json = p.engine_probe_counters?.(m.id) ?? 'null';
+        break;
+    }
+    scope.postMessage({ t: 'probe-reply', req: m.req, json });
+  }
+
   /** The probe build: the decoded records, posted back. */
   async function probeInput(): Promise<void> {
     const p = await b.probe();
@@ -412,6 +536,7 @@ export function runRender(b: RenderBindings): void {
     if (import.meta.env.VITE_ENGINE_PROBE === '1' && m.ringStart !== undefined) {
       (await b.probe()).engine_probe_ring_start(m.ringStart);
     }
+    statusPosted = true;
     if (b.mode === 'st') {
       memory = out.memory;
       cb = st.cb;
@@ -437,7 +562,13 @@ export function runRender(b: RenderBindings): void {
   scope.addEventListener('message', (e) => {
     const m = e.data;
     if (m.t === 'boot') {
-      void boot(m);
+      boot(m).catch((e: unknown) => {
+        // A throw before the status (the engine's start, its instantiation): Failed, with why, at
+        // once rather than at the boot timeout. A later throw is the engine's (a trap).
+        if (statusPosted) throw e;
+        const reason = e instanceof Error ? e.message : String(e);
+        scope.postMessage({ t: 'status', status: 4, adapter: '', cb: 0, reason });
+      });
       return;
     }
     if (!booted) {

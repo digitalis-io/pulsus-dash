@@ -1,0 +1,193 @@
+/**
+ * What a table cell shows (T22-025, VIZ-040; #414): a pure description, `CellContent`, that every
+ * renderer draws the same way. The DOM grid (`charts/table/cells.tsx`) renders it as React; the
+ * GPU text grid (#419) as M8 text and M9 glyphs; the chart cells of #416 add their own kinds. This
+ * part has `auto`, `colorText`, `colorBackground`, `state` and `link`; a stored type of a later part shows as `auto`
+ * until it lands. No cell executes markup (T02-019): text is text, and a link's URL is built by
+ * substitution with each value URL-encoded, kept only when it is http(s) or relative.
+ */
+import type { State } from '../../data/frames';
+import type { VisOptions } from '../../api/types';
+import { formatLogTime, formatValue } from '../../i18n/format';
+import { t } from '../../i18n/t';
+import type { TimeWindow } from '../../engine/api';
+import { cellNumber, cellState, cellText, type TableField, type TableModel } from './model';
+
+export type CellOption = NonNullable<NonNullable<VisOptions['columns']>[number]['cell']>;
+export type CellType = CellOption['type'];
+export type Align = 'left' | 'right' | 'center';
+
+/** The cell types this part draws; any other stored type draws as `auto` (#416, #417). */
+export const DRAWN_CELLS: ReadonlySet<CellType> = new Set<CellType>([
+  'auto',
+  'colorText',
+  'colorBackground',
+  'state',
+  'link',
+]);
+
+/** A `colorBackground` fill (T22-025): the state, and `basic` (its colour) or `gradient` (the ramp). */
+export interface CellTint {
+  readonly state: State;
+  readonly mode: 'basic' | 'gradient';
+}
+
+export type CellContent =
+  | {
+      readonly kind: 'text';
+      readonly text: string;
+      readonly align: Align;
+      /** Tabular digits (numbers and times). */
+      readonly numeric: boolean;
+      /** `colorText`: the text in the state colour with the glyph; null for plain text. */
+      readonly state: State | null;
+      /** `colorBackground` (T22-025): the cell's fill; null for none. */
+      readonly tint: CellTint | null;
+    }
+  | { readonly kind: 'state'; readonly state: State | null; readonly align: Align }
+  | {
+      readonly kind: 'link';
+      readonly text: string;
+      /** Null when the built URL is refused (not http(s) or relative): plain text. */
+      readonly href: string | null;
+      readonly align: Align;
+    };
+
+export interface CellContext {
+  readonly timeZone: string;
+  readonly window: TimeWindow | null;
+}
+
+/** `YYYY-MM-DD HH:mm:ss` in `tz` (T22-025 `auto` time). */
+export function tableTime(ms: number, tz: string): string {
+  return formatLogTime(ms, tz).slice(0, 19);
+}
+
+/** A cell's text as shown: a number in its unit, a time in the zone, a string as it is. */
+export function displayText(m: TableModel, f: TableField, row: number, tz: string): string {
+  if (f.type === 'number') {
+    const v = cellNumber(m, f.id, row);
+    return Number.isNaN(v) ? '' : formatValue(v, f.unit ?? { kind: 'none' });
+  }
+  if (f.type === 'time') {
+    const v = cellNumber(m, f.id, row);
+    return Number.isNaN(v) ? '' : tableTime(v, tz);
+  }
+  return cellText(m, f.id, row);
+}
+
+/** The inferred alignment: numbers and times right, strings left (an explicit `align` wins). */
+export function alignOf(f: TableField, align: 'auto' | Align = 'auto'): Align {
+  if (align !== 'auto') return align;
+  return f.type === 'number' || f.type === 'time' ? 'right' : 'left';
+}
+
+// eslint-disable-next-line no-control-regex -- a URL with a control character is refused
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+const SCHEME = /^([A-Za-z][A-Za-z0-9+.-]*):/;
+
+/**
+ * The URL of a link template (T22-025): `${__value}` (the shown text), `${__value.raw}` (the raw
+ * value), `${<field>}` (another cell of the row), `${__from}`, `${__to}` (ms), each URL-encoded;
+ * an unknown name is empty. Null unless the result is http(s) or relative: another scheme
+ * (`javascript:`), a network path (`//host`) or a control character is refused.
+ */
+export function linkHref(
+  template: string,
+  vars: (name: string) => string | undefined,
+): string | null {
+  const url = template
+    .replace(/\$\{([^}]*)\}/g, (_w, name: string) => encodeURIComponent(vars(name) ?? ''))
+    .trim();
+  if (url === '' || CONTROL.test(url) || url.startsWith('//') || url.startsWith('\\')) return null;
+  const scheme = SCHEME.exec(url)?.[1];
+  if (scheme !== undefined && !/^https?$/i.test(scheme)) return null;
+  return url;
+}
+
+/** A label template: as `linkHref`'s substitution, not encoded. */
+function labelText(template: string, vars: (name: string) => string | undefined): string {
+  return template.replace(/\$\{([^}]*)\}/g, (_w, name: string) => vars(name) ?? '');
+}
+
+/** The fill of a `colorBackground` cell in `state` (T22-025); null without a state. */
+export function tintOf(cell: CellOption | null, state: State | null): CellTint | null {
+  if (state === null) return null;
+  return { state, mode: cell?.mode === 'gradient' ? 'gradient' : 'basic' };
+}
+
+/**
+ * The row fill of row `row` (T22-025 `colorBackground` with `row`): the first shown column whose
+ * cell colours its row, by that cell's state; null when none does or it has no state.
+ */
+export function rowTint(
+  m: TableModel,
+  columns: readonly { readonly field: TableField; readonly cell: CellOption | null }[],
+  row: number,
+): CellTint | null {
+  for (const c of columns) {
+    if (c.cell?.type !== 'colorBackground' || c.cell.row !== true) continue;
+    const t = tintOf(c.cell, cellState(m, c.field.id, row));
+    if (t !== null) return t;
+  }
+  return null;
+}
+
+/** What cell (`field`, `row`) shows with `cell` (absent: `auto`). */
+export function cellContent(
+  m: TableModel,
+  f: TableField,
+  row: number,
+  cell: CellOption | null,
+  align: 'auto' | Align,
+  ctx: CellContext,
+): CellContent {
+  const type: CellType = cell !== null && DRAWN_CELLS.has(cell.type) ? cell.type : 'auto';
+  const text = displayText(m, f, row, ctx.timeZone);
+  const a = alignOf(f, align);
+  const numeric = f.type === 'number' || f.type === 'time';
+  switch (type) {
+    case 'state':
+      return {
+        kind: 'state',
+        state: cellState(m, f.id, row),
+        align: align === 'auto' ? 'left' : a,
+      };
+    case 'colorText':
+      return { kind: 'text', text, align: a, numeric, state: cellState(m, f.id, row), tint: null };
+    case 'colorBackground': {
+      const state = cellState(m, f.id, row);
+      return { kind: 'text', text, align: a, numeric, state, tint: tintOf(cell, state) };
+    }
+    case 'link': {
+      const vars = (name: string): string | undefined => {
+        if (name === '__value') return text;
+        if (name === '__value.raw') return cellText(m, f.id, row);
+        if (name === '__from') return ctx.window === null ? undefined : String(ctx.window.fromMs);
+        if (name === '__to') return ctx.window === null ? undefined : String(ctx.window.toMs);
+        return m.fields.some((x) => x.id === name) ? cellText(m, name, row) : undefined;
+      };
+      const href = linkHref(cell?.url ?? '', vars);
+      const label = cell?.label === undefined ? text : labelText(cell.label, vars);
+      return { kind: 'link', text: label, href, align: a };
+    }
+    default:
+      return { kind: 'text', text, align: a, numeric, state: null, tint: null };
+  }
+}
+
+/** The text a cell copies and exports (`Copy as TSV`, `Export CSV`): the raw value. */
+export function rawText(m: TableModel, f: TableField, row: number, tz: string): string {
+  if (f.type === 'time') {
+    const v = cellNumber(m, f.id, row);
+    return Number.isNaN(v) ? '' : tableTime(v, tz);
+  }
+  return cellText(m, f.id, row);
+}
+
+/** `Needs thresholds` when `type` needs them and the panel has none (the editor's note). */
+export function cellNote(type: CellType, thresholds: boolean): string | null {
+  return (type === 'colorText' || type === 'state' || type === 'colorBackground') && !thresholds
+    ? t('table.cell.needsThresholds')
+    : null;
+}

@@ -10,20 +10,22 @@ user's view is [Boards](../user/boards.md#widgets).
 
 **Coming later.** This version draws the **Text** widget, adds it from "Add widget" and edits it
 in the widget editor (#198 Part 3a, [below](#text-widget-part-3a)), and draws, adds and edits the
-**Board list** (#216 Parts 2a and 2b, [below](#board-list)); the Clock still shows
-"This widget isn't available in this version yet." #198 Part 2a added the sanitiser's URL
+**Board list** (#216 Parts 2a and 2b, [below](#board-list)), and draws, adds and edits the
+**Clock** (T24 A2, #199, [below](#clock-widget-a2)). #198 Part 2a added the sanitiser's URL
 classifier, iframe finder and import conversion ([below](#sanitiser-modules-part-2a)) and Part 2b
 the Markdown renderer ([below](#markdown-renderer-part-2b)), which the Text widget now uses. Part
 3b added the widget gallery, the browser tests (the whole XSS corpus in three engines) and the
-render bench ([below](#text-browser-tests-part-3b)). The Clock view follows with A2.
+render bench ([below](#text-browser-tests-part-3b)).
 
 | Module | Role |
 |---|---|
 | `src/api/types.ts` | `PanelSpec = DataPanelSpec \| WidgetPanelSpec`, `WidgetKind`, `DataVisKind`, `CodeLanguage`, `ClockZone`, `ClockCountdown` |
 | `src/widgets/spec.ts` | `WIDGET_KINDS`, `PENDING_WIDGETS`, `isWidgetKind`, `isWidgetPanel`, `isDataPanel`, `textOptions`, `clockOptions` |
-| `src/widgets/WidgetBody.tsx` | the widget's body: a Text's `TextBody`, else "not available" for a pending kind |
+| `src/widgets/WidgetBody.tsx` | the widget's body: a Text's `TextBody`, a Clock's `ClockBody`, a Board list's `BoardListBody`; "not available" for a pending kind (none since #199) |
+| `src/state/wallClock.ts` | `createWallClock`, `boundaryDue`, `countdownDue`, `pageWallClock`, `useWallClock`: the page's one clock scheduler (#199) |
+| `src/widgets/clock/` | `format.ts` (zone rows, the countdown and its announcements), `ClockBody.tsx`, `ClockEditorBody.tsx` (with `clockVis`) and their styles (#199) |
 | `src/pages/board/WidgetFrame.tsx` | the widget's panel chrome on a board |
-| `src/widgets/registry.tsx` | `WidgetDef`, `WidgetRegistry`, `WIDGETS`, `TEXT_DEF`, `BOARD_LIST_DEF` (#216 Part 2b), `WidgetRegistryContext`, `useWidgetDef` (Part 3a) |
+| `src/widgets/registry.tsx` | `WidgetDef`, `WidgetRegistry`, `WIDGETS`, `TEXT_DEF`, `CLOCK_DEF` (#199), `BOARD_LIST_DEF` (#216 Part 2b), `WidgetRegistryContext`, `useWidgetDef` (Part 3a) |
 | `src/widgets/text/TextBody.tsx` | `TextBody`, `textVars`, `loadTextMarkdown`: the Text view in the board route's chunk (Part 3a) |
 | `src/widgets/text/TextMarkdown.tsx` | `TextContent`, `TextRemovals`: the one dynamic entry that imports the renderer (Part 3a) |
 | `src/widgets/text/ChunkBoundary.tsx`, `TextEditorBody.tsx`, `textVis.ts`, `Text.module.css` | the entry's error boundary, the editor body, the vis writer and the styles (Part 3a) |
@@ -748,6 +750,91 @@ If the bench misses, a follow-up issue takes the rung:
 | M1 | `le64k` or `le16k` render p95 > 16 ms | content over 8 KiB is parsed and walked in a module worker inside the Markdown chunk; `renderMarkdown` splits into `planMarkdown` (serialisable records and removals) and `planToReact`; the key is unchanged and the previous output stays until the result arrives |
 | M2 | a commit task over 16 ms while the render p95 is within 16 ms | the top-level blocks commit in slices of at most 200 elements per frame, in a transition |
 
+## Clock widget (A2)
+
+T24 part A2 (#199) draws the Clock, adds it from "Add widget" (Text, Clock, Board list; a new clock
+is 4 × 6 with no options: one row in the board's time zone) and edits it in the widget editor.
+
+### The wall clock (`state/wallClock.ts`, T24-011)
+
+One `WallClock` per page (`pageWallClock`) schedules every clock: a subscriber gives `due(now)`, the
+first wall time its text changes; the clock keeps one timeout at the earliest due, notifies the due
+subscribers, asks each for its next due and re-arms. While `document.hidden` there is no timer; on
+`visibilitychange` back to visible every subscriber is notified at once and the timer re-armed. It
+reads `Date.now()`, never the board's refresh clock. `useWallClock(due)` is the React side
+(`useSyncExternalStore`); `due` must be stable.
+
+| Due | When |
+|---|---|
+| `boundaryDue(60 000)` | the next minute (`boundaryDue(1 000)` with seconds) |
+| `countdownDue(to)` | r = to − now: `now + (r mod u) + 1` with u = 1 h from a day, 1 min from a minute, else 1 s; `now + r` below a second; after `to`, e = −r: `now + u − (e mod u)` with u = 1 s below a minute, else 1 min |
+
+A Clock panel subscribes once with the smaller of its minute (or second) and its countdown's due,
+so a board of many clocks keeps one timeout.
+
+### The rows and the countdown (`widgets/clock/format.ts`, T24-010, T24-012, T24-013)
+
+A row of zone `tz` (`''` is the board's time zone) at `now`, in en-GB through cached
+`Intl.DateTimeFormat`s:
+
+| Part | Rule |
+|---|---|
+| time | `21:34`; `21:34:56` with seconds; `9:34 pm` with 12 h; Auto is the locale's 24 h |
+| label | the row's label, else the zone's city (`America/New_York` → `New York`) |
+| date | `Thu 26 Nov` (weekday, day, month); none with the Date option off |
+| offset | `longOffset` with GMT as UTC and a true minus: `UTC+09:00`, `UTC−05:00`, `UTC` |
+| day difference | the zone's date − the board zone's date: `+1 day`, `−1 day`, or none |
+| day or night | night when the zone's hour is outside [06, 18): the moon and a neutral `surface-2` tint; else the sun |
+| unknown | a zone the browser rejects: the row reads `Unknown time zone ‹tz›` |
+
+The countdown (`countdownRow`) reads `in ‹span›` (`in 2 d 3 h`, `in 2 h 15 min`, `in 17 min`,
+`in 42 s`), `now` below a second, then with `after: 'countUp'` `since ‹HH:MM of to in the first
+zone› (‹elapsed›)` (`since 21:22 (12 min)`), or no row with `after: 'hide'`. Spans are floored.
+`countdownAnnounce(prevR, r)` is a crossing when the text first reads `15 min`, `5 min` or `1 min`
+(r falls below 16, 6 or 2 min) or reaches `since … (0 s)` (r reaches 0).
+
+### The view (`widgets/clock/ClockBody.tsx`, T24-015, T24-017)
+
+One region named by the panel's heading (`Preview: ‹title›` in the editor), 16 px from its sides,
+with a row per zone on hairlines and the countdown on the last line:
+
+```
+┌ Follow the sun ──────────────────────────────────────┐
+│ ☀ 07:34                               New York       │  time: tabular, semibold, 32 / 24 / 18 px
+│                             Thu 26 Nov · UTC−05:00   │  for 1, 2–4 or more zones
+│ ☾ 21:34   (surface-2 tint)               Tokyo       │
+│                             Thu 26 Nov · UTC+09:00   │
+│ Database upgrade                       in 2 h 15 min │  the countdown
+└──────────────────────────────────────────────────────┘
+```
+
+A row is a `group` named `‹label›, ‹time›, ‹date›, ‹day|night›, ‹offset›` (`Tokyo, 21:34, Thu 26
+Nov, night, UTC+09:00`); its text is hidden from assistive technology, so the name is the one
+reading. The clock text is not live: one visually hidden `aria-live="polite"` paragraph
+(`data-clock-announce`) receives `‹label›: ‹countdown›` at a crossing, never on the first render,
+and once after a resume that crossed while the page was hidden. A new time fades in over
+`motion-fast` (150 ms, `clock-fade`); under reduced motion the animation is `none`. Forced colours
+outline night rows instead of tinting them.
+
+### The editor (`widgets/clock/ClockEditorBody.tsx`)
+
+Zones (a row of Time zone and Label per zone, Remove, and Add zone up to 12; a blank zone is the
+board's), Hours (Auto, 24 h, 12 h), Seconds, Date, and Countdown (Count down to a time; To, an RFC
+3339 time with its offset; Countdown label; After: Count up or Hide). `clockVis` writes only
+non-default keys, so a default clock is `{ kind: 'clock' }`. A field shows the draft's error from
+`widgetVisErrors` first, else the last save's.
+
+### Gallery and tests
+
+`?page=widget-clock-1` (the board zone; Tokyo in 12 h with seconds), `widget-clock-4` (four zones
+across the date line; a rejected zone) and `widget-clock-countdown` (a countdown; a count up without
+the date) are the Clock pages of `golden:widget-gallery`, shot at 12:34:56Z in UTC. Unit:
+`unit:clock-format`, `unit:clock-countdown` (`format.test.ts`), `unit:countdown-due`,
+`unit:wall-clock` (`state/wallClock.test.ts`), `unit:clock-editor`. Browser: `e2e:widget-clock`
+(also under reduced motion) and the Clock part of `e2e:widget-a11y` (`e2e/widgets.spec.ts`).
+`bench:clock-tick` (20 clocks × 12 zones) is report only: `format.bench.test.ts` prints the time of
+one tick.
+
 ## Sanitiser modules (Part 2a)
 
 Three pure modules under `src/security/sanitise/` that the Markdown renderer (Part 2b), the Text
@@ -1097,6 +1184,9 @@ violations of a rendered tree:
   preview), T24-015 (the Compact metrics), T24-017 (the tab stop), §5.2a (the view, the registry
   and the actions); Part 3b: T24-009, T24-014, T24-017 and T24-018 in the browser, §7 (the render
   bench and M0 to M2), §10 (the e2e, golden and unit rows), §11.
+- [T24](../../designs/technical/T24-geo-schematic-and-widget-panels.md) A2 (#199): T24-010 to
+  T24-015 and T24-017 (zones, the one scheduler, the countdown, day and night, the look, keys and
+  the screen reader), §4.3 (formats), §5.3 (the wall clock), §10 (the clock rows).
 - [T05](../../designs/technical/T05-testing-and-performance.md) §7.1: the gate catalogue rows.
 - [T18](../../designs/technical/T18-security.md): T18-011 (URL scheme allowlist); Part 2b: T18-005
   (no HTML sink), T18-013, T18-014 (interim: no external image); Part 3b: T18-013 under the

@@ -78,9 +78,9 @@ var (
 		// Board spec v10 (#204): the legend name template.
 		{"legendFormat", false, tString},
 		{"options", false, valueType{kind: kRawObject}},
-		// Board spec v25 (#408, T27 §6): the value axes, left and right.
+		// Board spec v24 (#408, T27 §6): the value axes, left and right.
 		{"axes", false, valueType{kind: kObject, shape: axesShape}}}
-	// Board spec v25 (#408, T27 §6): one value axis and its scale (the client's axisShape).
+	// Board spec v24 (#408, T27 §6): one value axis and its scale (the client's axisShape).
 	axisScaleShape = []field{{"kind", true, tString}, {"base", false, tNumber},
 		{"linearThreshold", false, tNumber}}
 	axisShape = []field{{"scale", false, valueType{kind: kObject, shape: axisScaleShape}},
@@ -118,17 +118,58 @@ var (
 		{"rowLabels", false, valueType{kind: kArray, elem: &tString}}, {"level", false, tString},
 		// Board spec v14 (#292): a stat's query type.
 		{"queryType", false, tString},
+		// Board spec v16 (#370): a Logs panel's minimap and Prettify JSON.
+		{"minimap", false, tBool}, {"prettify", false, tBool},
+		// Board spec v17 (#372): a Logs panel's dedupe.
+		{"dedupe", false, tString},
+		// Board spec v18 (#170, T21 §5): a state timeline's mappings and display.
+		{"mappings", false, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: mappingShape}}},
+		{"showValues", false, tString}, {"rowHeight", false, tNumber}, {"perPage", false, tNumber},
+		// The table version (#414, T22 §4.7.8): the table's rows, reducers, join labels, columns,
+		// filters, footer scope and frozen columns, and the bar gauge's track. A table's sort is the
+		// array tableSortShape (optionShape), every other kind's a string.
+		{"rows", false, tString},
+		{"reducers", false, valueType{kind: kArray, elem: &tString}},
+		{"joinBy", false, valueType{kind: kArray, elem: &tString}},
+		{"columns", false, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: columnShape}}},
+		{"filters", false, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: filterShape}}},
+		{"footerScope", false, tString}, {"frozen", false, tNumber}, {"track", false, tBool},
 		// Board spec v20 (#405, T27 §6): a line's fill and stacking.
 		{"fillOpacity", false, tNumber}, {"gradientMode", false, tString},
 		{"stack", false, tString}, {"stackGroup", false, tString},
+		// Board spec v21 (#208, T21 §5): a histogram's bins, axis, groups and cumulative curve.
+		{"binMode", false, tString}, {"binCount", false, tNumber}, {"binWidth", false, tNumber},
+		{"scale", false, tString}, {"groupMode", false, tString}, {"cumulative", false, tString},
 		// Board spec v22 (#406, T27 §6): a line's draw style; dash is an array of numbers.
 		{"drawStyle", false, tString}, {"lineWidth", false, tNumber}, {"lineStyle", false, tString},
 		{"dash", false, valueType{kind: kArray, elem: &tNumber}}, {"showPoints", false, tString},
 		{"pointSize", false, tNumber}, {"transform", false, tString}, {"barWidth", false, tNumber},
 		{"barAlignment", false, tString},
-		// Board spec v24 (#407, T27 §6): a line's interpolation and missing data.
+		// Board spec v23 (#407, T27 §6): a line's interpolation and missing data.
 		{"lineInterpolation", false, tString}, {"nulls", false, tString},
 		{"connectBelowMs", false, tNumber}, {"gapAboveMs", false, tNumber}}
+	// The table's object keys (the table version, #414; the client's OPTION_OBJECT_MEMBERS): a
+	// column's field, width, visibility, cell, alignment, wrap and footer; a cell's type and the
+	// members its type takes (the rules pass); a filter's field, operator and the operands its
+	// operator takes; a sort key's field and direction.
+	cellShape = []field{{"type", true, tString}, {"mode", false, tString}, {"row", false, tBool},
+		{"url", false, tString}, {"label", false, tString}, {"pivot", false, tString}}
+	columnShape = []field{{"field", true, tString}, {"width", false, tNumber}, {"hidden", false, tBool},
+		{"cell", false, valueType{kind: kObject, shape: cellShape}}, {"align", false, tString},
+		{"wrap", false, tBool}, {"footer", false, tString}}
+	filterShape = []field{{"field", true, tString}, {"op", true, tString}, {"text", false, tString},
+		{"pattern", false, tString}, {"cmp", false, tString}, {"value", false, tNumber},
+		{"from", false, tNumber}, {"to", false, tNumber}, {"expr", false, tString}}
+	tableSortShape = []field{{"field", true, tString}, {"dir", true, tString}}
+	tableSort      = field{"sort", false, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: tableSortShape}}}
+	// A state timeline value mapping (board spec v18; the client's MAPPING_SHAPE): which match
+	// members a kind takes and the colour's members per role are the rules pass's.
+	mappingShape = []field{
+		{"match", true, valueType{kind: kObject, shape: []field{{"kind", true, tString},
+			{"value", false, tNumber}, {"from", false, tNumber}, {"to", false, tNumber}}}},
+		{"text", true, tString},
+		{"colour", true, valueType{kind: kObject, shape: []field{{"role", true, tString},
+			{"state", false, tString}, {"index", false, tNumber}}}}}
 	// The geomap's object keys (board spec v7, T24 §5.15; the client's OPTION_OBJECT_MEMBERS):
 	// typed members, required or optional; which members a location mode allows is the rules pass's.
 	locationShape = []field{{"mode", true, tString}, {"lat", false, tString}, {"lon", false, tString},
@@ -142,16 +183,20 @@ var (
 		"line": {"fillOpacity", "gradientMode", "stack", "stackGroup", "drawStyle", "lineWidth", "lineStyle",
 			"dash", "showPoints", "pointSize", "transform", "barWidth", "barAlignment",
 			"lineInterpolation", "nulls", "connectBelowMs", "gapAboveMs"},
-		"bars":      {},
-		"heatmap":   {},
-		"stat":      {"reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "colourMode", "textMode", "graphMode", "queryType"},
-		"logs":      {"wrap", "order", "rowLabels", "level"},
-		"barchart":  {"reducer", "baselineOffset", "categoryBy", "sort", "orientation", "valueLabels", "min", "max"},
-		"pie":       {"reducer", "categoryBy", "sort", "donut", "labels", "parts"},
-		"text":      {"mode", "content", "language"},
-		"clock":     {"zones", "hourCycle", "seconds", "date", "countdown"},
-		"boardList": {"sort", "mode", "query", "tag", "limit"},
-		"geomap":    {"reducer", "labels", "location", "size", "colour", "groupBy", "symbol", "cluster", "wheelZoom", "view"},
+		"bars":          {},
+		"heatmap":       {},
+		"stat":          {"reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "colourMode", "textMode", "graphMode", "queryType"},
+		"logs":          {"wrap", "order", "rowLabels", "level", "minimap", "prettify", "dedupe"},
+		"barchart":      {"reducer", "baselineOffset", "categoryBy", "sort", "orientation", "valueLabels", "min", "max"},
+		"pie":           {"reducer", "categoryBy", "sort", "donut", "labels", "parts"},
+		"text":          {"mode", "content", "language"},
+		"clock":         {"zones", "hourCycle", "seconds", "date", "countdown"},
+		"boardList":     {"sort", "mode", "query", "tag", "limit"},
+		"geomap":        {"reducer", "labels", "location", "size", "colour", "groupBy", "symbol", "cluster", "wheelZoom", "view"},
+		"stateTimeline": {"mappings", "showValues", "rowHeight", "perPage"},
+		"table":         {"sort", "labels", "groupBy", "rows", "reducers", "joinBy", "columns", "filters", "footerScope", "frozen"},
+		"bargauge":      {"reducer", "categoryBy", "sort", "orientation", "min", "max", "mode", "track"},
+		"histogram":     {"groupBy", "binMode", "binCount", "binWidth", "scale", "groupMode", "cumulative"},
 	}
 	panelShape = []field{{"id", true, tString}, {"title", true, tString},
 		{"grid", true, valueType{kind: kObject, shape: gridShape}},
@@ -256,9 +301,13 @@ func optionShape(kind string) []field {
 	allowed := optionKinds[kind]
 	shape := make([]field, 0, len(allowed))
 	for _, f := range optionFields {
-		if slices.Contains(allowed, f.name) {
-			shape = append(shape, f)
+		if !slices.Contains(allowed, f.name) {
+			continue
 		}
+		if kind == "table" && f.name == "sort" {
+			f = tableSort
+		}
+		shape = append(shape, f)
 	}
 	return shape
 }

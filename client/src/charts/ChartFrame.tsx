@@ -32,6 +32,7 @@
  * non-empty size), so a re-created frame draws in its first animation frame.
  */
 import {
+  useCallback,
   useContext,
   useId,
   useEffect,
@@ -56,12 +57,18 @@ import type {
   MarkEvent,
   PickEvent,
   PlotRect,
+  SelectEvent,
   TimeMotion,
   TimeWindow,
   ValueRange,
+  View3dState,
   VisSpec,
 } from '../engine/api';
+import { View3DButton } from '../panels/View3DButton';
+import { Chart3DWorkspace } from './Chart3DWorkspace';
+import type { ComparisonLayer } from '../data/frames';
 import { ChartUnsupportedError } from '../engine/canvas2d/Canvas2DEngine';
+import { FOLLOW_HOLD_MS } from '../engine/controller/morph';
 import { ChartEngineContext } from '../engine/index';
 import { formatTime } from '../i18n/format';
 import { t } from '../i18n/t';
@@ -70,7 +77,8 @@ import type { InspectorTarget } from '../inspector/types';
 import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
 import { Tooltip } from '../kit/Tooltip';
-import { windowMotion, type ResolvedWindow } from '../state/followWindow';
+import { FollowGateContext, type FollowGateKey } from '../state/followGate';
+import { useFollowing, type ResolvedWindow } from '../state/followWindow';
 import { useTimeZone } from '../state/timeZone';
 import { useTimeContext } from '../state/useTimeContext';
 import { size, space } from '../styles/tokens';
@@ -79,6 +87,7 @@ import stateStyles from '../theme/stateEncoding.module.css';
 import styles from './ChartFrame.module.css';
 import { ChartTooltip } from './ChartTooltip';
 import { BarList } from './BarList';
+import { BinList } from './BinList';
 import { MarkTooltip } from './MarkTooltip';
 import { useWheelHint } from './WheelHint';
 import {
@@ -86,25 +95,69 @@ import {
   crosshairText,
   eventText,
   issueText,
+  lanesText,
   sortedRows,
   summaryLabel,
   tooltipLeft,
   valueUnit,
 } from './chartText';
 import { geoTooltip, hoverItemOf, statTarget, targetOf } from './inspectTarget';
+import { StatTiles } from './StatTiles';
 import { namedHover, seriesNames } from '../vis/legendFormat';
-import { useAreaAllowed } from './useAreaAllowed';
+import { useAreaAllowed, useGlowAllowed } from './useAreaAllowed';
+import { useStateMembers } from './useStateMembers';
 import { useReadout } from './readout';
+import {
+  noteCut,
+  NO_ANSWER_SETTLE_MS,
+  REFRESH_LOAD_HOLD_MS,
+  sendWindow,
+  type PendingRefresh,
+} from './refreshFollow';
+import { reducedMotion } from '../theme/motion';
 
 /** The geomap tooltip's offset from the pointer, CSS px. */
 const GEO_TIP_GAP = 12;
 
 /** `min,max,manual|auto` of the drawn value axis (#173 Part 3b §3.1); none without one. */
-function valueAxisAttr(s: FrameSummary | null): string | undefined {
+function valueAxisAttr(s: Pick<FrameSummary, 'valueAxis'> | null): string | undefined {
   const a = s?.valueAxis ?? null;
   return a === null
     ? undefined
     : `${String(a.min)},${String(a.max)},${a.manual ? 'manual' : 'auto'}`;
+}
+
+/** Before the engine reports: 2D, not available. */
+const NO_3D: View3dState = Object.freeze({ available: false, view: '2d', p: 0 });
+
+/**
+ * The comparison layers' state in 3D (plan §4.5): the notice, and which lanes draw (`ribbon` until
+ * both settle and while none is ready, else lane 0 and the ready ones), as the engine decides.
+ */
+export function comparisonNotice(
+  v: View3dState,
+  data: FrameData,
+): { text?: string; lanes: string } | null {
+  if (v.view !== '3d' || data.kind !== 'series' || data.comparison === undefined) return null;
+  const layers: readonly ComparisonLayer[] = data.comparison;
+  if (layers.length === 0) return null;
+  const loading = layers.some((l) => l.state === 'loading');
+  const ready = layers.filter((l) => l.state === 'ready');
+  const failed = layers.filter((l) => l.state === 'failed');
+  const lanes =
+    loading || ready.length === 0
+      ? 'ribbon'
+      : `lanes:${['0', ...ready.map((l) => (l.offset === '1d' ? '1' : '2'))].join(',')}`;
+  if (loading) return { text: t('chart.compareLoading'), lanes };
+  if (failed.length === layers.length) {
+    return { text: t('chart.compareAllFailed', { reason: failed[0]?.reason ?? '' }), lanes };
+  }
+  const f = failed[0];
+  if (f !== undefined) {
+    const offset = f.offset === '1d' ? '−1d' : '−7d';
+    return { text: t('chart.compareFailed', { offset, reason: f.reason ?? '' }), lanes };
+  }
+  return { lanes };
 }
 
 export interface FrameSize {
@@ -115,6 +168,8 @@ export interface FrameSize {
 export interface ChartFrameProps {
   readonly spec: VisSpec;
   readonly data: FrameData;
+  /** The frame's 3D view changed (ADR-0044): the host runs the comparison layers in 3D. */
+  readonly onView3d?: (s: View3dState) => void;
   /** Fill the parent's height (board panels, full screen) instead of the fixed chart height. */
   readonly fill?: boolean;
   /** Shown over the frame until the engine has drawn it at its current size (#90). */
@@ -136,6 +191,11 @@ export interface ChartFrameProps {
   readonly onEmptyClick?: () => void;
   /** Barchart: a click on a bar or on no bar, or a brush (ADR-0028, ADR-0029). */
   readonly onPick?: (e: PickEvent, returnFocus: HTMLElement | null) => void;
+  /**
+   * Histogram (ADR-0045): a click on a bin or on no bin, Enter or Space on a bin, or a value brush
+   * (an `xRange` item), with the bin listbox as the focus to return to. Absent: ignored.
+   */
+  readonly onBinSelect?: (e: SelectEvent, returnFocus: HTMLElement | null) => void;
   /** Barchart: the tooltip's lines for a row (plan #173 Part 3a §3.5); absent = none. */
   readonly markLines?: (row: CategoryRow) => readonly string[];
   /**
@@ -162,6 +222,34 @@ export interface ChartFrameProps {
    * previous answer, a partial fill) is held back, so the chart glides once, with the answer.
    */
   readonly fetching?: boolean;
+  /**
+   * The board panel (T21 §5): a state timeline's run ids and member lists are unique per panel, and
+   * the panel's resolver answers the Inspector's "+k more" (T25-011); absent off a board.
+   */
+  readonly panelId?: string;
+  /**
+   * The 3D view (owner decision 2026-11-30; T27 §4.3): `modal` (the default) opens the 3D
+   * workspace, a modal over the page with this frame's data, from the 3D button or `T`; the frame
+   * itself stays 2D. `inline` morphs in place (the dev gallery's 3D set). `workspace`: this frame
+   * is the workspace's chart.
+   */
+  readonly view3dMode?: 'modal' | 'inline' | 'workspace';
+}
+
+/** The workspace chart's link to its modal (`view3dMode: 'workspace'`). */
+interface Workspace3d {
+  /** A close was asked: morph back to 2D, then call `back`. */
+  readonly closing: boolean;
+  /** The look the workspace's toggle chose. */
+  readonly look: 'waterfall' | 'perspective';
+  readonly back: () => void;
+}
+
+/** What the body adds to the public props: the workspace link, the panel's opener. */
+interface BodyProps extends ChartFrameProps {
+  readonly workspace?: Workspace3d;
+  /** `modal`: the 3D button and `T` open the workspace from this frame's host. */
+  readonly onOpen3d?: (host: HTMLElement | null) => void;
 }
 
 interface HoverState {
@@ -216,32 +304,6 @@ function staleBoxes(s: FrameSummary | null, spans: readonly TimeWindow[]): PlotR
     if (x1 > x0) out.push({ x: x0, y: s.plot.y, width: x1 - x0, height: s.plot.height });
   }
   return out;
-}
-
-/** `prefers-reduced-motion: reduce` (VL-016): a data transition becomes an instant cut. */
-function reducedMotion(): boolean {
-  return (
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  );
-}
-
-/**
- * Sends `w` to the frame unless it is the window sent last (an equal window would clear the hover):
- * a refresh as `follow`, another change as `morph`, under reduced motion as `cut`.
- */
-function sendWindow(
-  frame: EngineFrame | null,
-  sent: { current: ResolvedWindow | null },
-  w: ResolvedWindow,
-): TimeMotion | null {
-  const prev = sent.current;
-  if (frame === null) return null;
-  sent.current = w;
-  if (prev !== null && prev.fromMs === w.fromMs && prev.toMs === w.toMs) return null;
-  const motion = reducedMotion() ? 'cut' : windowMotion(prev, w);
-  frame.setTimeWindow({ fromMs: w.fromMs, toMs: w.toMs }, motion);
-  return motion;
 }
 
 const NO_STALE: readonly TimeWindow[] = Object.freeze([]);
@@ -343,7 +405,79 @@ function hitRect(b: PlotRect): PlotRect {
 /** Diagnostic frame ids (`f1`, `f2`, …): `data-frame-id` and the `chart-draw` measures' `frame`. */
 let frameSeq = 0;
 
-export function ChartFrame({
+/** The props without the panel's size memo (the workspace's chart has its own size). */
+function withoutSizeMemo(p: ChartFrameProps): ChartFrameProps {
+  const rest = { ...p };
+  delete rest.sizeMemo;
+  return rest;
+}
+
+/** Each panel's 3D look chosen this session (owner decision 2026-11-30), by panel id or title. */
+const looks = new Map<string, 'waterfall' | 'perspective'>();
+
+/**
+ * The 3D look a chart opens in: the panel's last choice this session, else Perspective for 16
+ * lanes or fewer and the Waterfall above (owner decision 2026-11-30).
+ */
+export function initialLook(p: ChartFrameProps): 'waterfall' | 'perspective' {
+  const kept = looks.get(p.panelId ?? p.spec.title);
+  if (kept !== undefined) return kept;
+  const lanes = p.data.kind === 'series' ? p.data.series.length : 0;
+  return lanes <= 16 ? 'perspective' : 'waterfall';
+}
+
+/**
+ * A chart (ADR-0014 §3): its frame, and with the 3D view in a modal (the default, owner decision
+ * 2026-11-30) the 3D workspace that opens from it.
+ */
+export function ChartFrame(props: ChartFrameProps) {
+  const [open3d, setOpen3d] = useState(false);
+  const [mounted3d, setMounted3d] = useState(false);
+  const origin = useRef<HTMLElement | null>(null);
+  if ((props.view3dMode ?? 'modal') !== 'modal') return <ChartFrameBody {...props} />;
+  return (
+    <>
+      <ChartFrameBody
+        {...props}
+        onOpen3d={(host) => {
+          origin.current = host;
+          setMounted3d(true);
+          setOpen3d(true);
+        }}
+      />
+      {mounted3d && (
+        <Chart3DWorkspace
+          title={props.spec.title === '' ? t('chart.view3d') : props.spec.title}
+          isOpen={open3d}
+          initialLook={initialLook(props)}
+          onLook={(l) => {
+            looks.set(props.panelId ?? props.spec.title, l);
+          }}
+          origin={() => origin.current}
+          onBack={() => {
+            setOpen3d(false);
+          }}
+          chart={(closing, look) => (
+            <ChartFrameBody
+              {...withoutSizeMemo(props)}
+              fill
+              view3dMode="workspace"
+              workspace={{
+                closing,
+                look,
+                back: () => {
+                  setOpen3d(false);
+                },
+              }}
+            />
+          )}
+        />
+      )}
+    </>
+  );
+}
+
+function ChartFrameBody({
   spec,
   data,
   fill = false,
@@ -353,6 +487,7 @@ export function ChartFrame({
   onInspect,
   onEmptyClick,
   onPick,
+  onBinSelect,
   markLines,
   onFrame,
   onSummary,
@@ -361,10 +496,18 @@ export function ChartFrame({
   surface = 'chart',
   legendFormat = null,
   fetching = false,
-}: ChartFrameProps) {
+  onView3d,
+  panelId,
+  view3dMode = 'modal',
+  workspace,
+  onOpen3d,
+}: BodyProps) {
   const engine = useContext(ChartEngineContext);
+  const gate = useContext(FollowGateContext);
+  const [gateKey] = useState<FollowGateKey>(() => ({}));
   const { window: win, search, refreshEpoch, dispatch } = useTimeContext();
   const { from, to } = search;
+  const following = useFollowing();
   const tz = useTimeZone();
   const theme = useResolvedTheme();
   const issue = useMemo(() => validateFrameData(spec, data), [spec, data]);
@@ -384,12 +527,36 @@ export function ChartFrame({
   // The shown series names by key (#204); null without a template.
   const names = useMemo(() => seriesNames(frameData, legendFormat), [frameData, legendFormat]);
   const { fromMs, toMs } = win;
+  // The window, refresh epoch and stale spans of the data the frame was last given. A refresh's
+  // follow holds the answer on screen until its own is in (ADR-0048): meanwhile the spans shown are
+  // those of that data, so a refresh never flashes the stale hatch. A load that ends with no fresh
+  // data (a failed refresh) gives the frame its data again, and the hatch then shows.
+  const [held, setHeld] = useState<{
+    fromMs: number;
+    toMs: number;
+    epoch: number;
+    stale: readonly TimeWindow[];
+  }>(() => ({ fromMs, toMs, epoch: refreshEpoch, stale }));
+  // Under reduced motion as well (ADR-0055): the cut waits for its answer with the drawn one shown.
+  const followPending =
+    (following && (held.fromMs !== fromMs || held.toMs !== toMs)) || held.epoch !== refreshEpoch;
+  const shownStale = followPending ? held.stale : stale;
   const isStat = spec.kind === 'stat';
-  // A bar chart has no crosshair: its bars report `mark` and `pick` (ADR-0028).
-  const isBar = spec.kind === 'barchart';
+  // A bar chart has no crosshair: its bars report `mark` and `pick` (ADR-0028); so do a bar
+  // gauge's rows (ADR-0047).
+  const isBar = spec.kind === 'barchart' || spec.kind === 'bargauge';
   // A geomap's host div is its plot surface and key target (T24 §5.14): no crosshair or label targets.
   const isGeo = surface === 'geo';
-  const noCrosshair = isStat || isBar || isGeo;
+  // A pie has no time axis: its wedges' DOM layer is the pie's own (`PieWedges`, #175).
+  const isPie = spec.kind === 'pie';
+  // A histogram has no time axis: its bins are its key target's options (ADR-0045).
+  const isHist = spec.kind === 'histogram';
+  const noCrosshair = isStat || isBar || isGeo || isPie || isHist;
+  // The time charts have a 3D form (T27 §4.3; the other kinds with #404).
+  const has3d = spec.kind === 'line' || spec.kind === 'bars' || spec.kind === 'heatmap';
+  // A state timeline's keys move mark by mark in the engine (T21-005); its member lists (T25-011).
+  const isState = spec.kind === 'stateTimeline';
+  const members = useStateMembers(panelId);
 
   // The value-axis pin (#93): a kind or unit change drops it. Clearing it during render (React's
   // "adjust state during render") re-runs the render with no pin before any effect or paint, so a
@@ -400,18 +567,27 @@ export function ChartFrame({
   const valueRange = pin !== null && pin.key === pinKey ? pin.range : null;
   // ADR-0036 (§4.3): no area under forced colours or reduced transparency.
   const areaAllowed = useAreaAllowed();
-  const engineSpec = useMemo<VisSpec>(() => {
-    const pinned =
+  // The 3D lines' halo (owner decision 2026-11-30): none under forced colours.
+  const glowAllowed = useGlowAllowed();
+  const nextSpec = useMemo<VisSpec>(() => {
+    const valued =
       valueRange !== null && (spec.kind === 'line' || spec.kind === 'bars')
         ? { ...spec, valueRange }
         : spec;
+    const pinned = valued.kind === 'line' && !glowAllowed ? { ...valued, glow: false } : valued;
     if (pinned.kind !== 'line' || areaAllowed) return pinned;
     // T27-003: and no styled fill either (ADR-0036 decision 5).
     const unshaded = pinned.area === true ? { ...pinned, area: false } : pinned;
     return unshaded.style !== undefined && unshaded.style.fill !== null
       ? { ...unshaded, style: { ...unshaded.style, fill: null } }
       : unshaded;
-  }, [spec, valueRange, areaAllowed]);
+  }, [spec, valueRange, areaAllowed, glowAllowed]);
+  // An equal spec keeps its identity: a panel's run makes a new spec object on every load, and a
+  // new spec is a layout input (it redraws the layer and drops the hover and a held follow).
+  const [engineSpec, setEngineSpec] = useState(nextSpec);
+  const sameSpec =
+    engineSpec === nextSpec || JSON.stringify(engineSpec) === JSON.stringify(nextSpec);
+  if (!sameSpec) setEngineSpec(nextSpec);
 
   const hostRef = useRef<HTMLDivElement>(null);
   const sliderRef = useRef<HTMLDivElement>(null);
@@ -425,6 +601,17 @@ export function ChartFrame({
   /** The data the frame has, and whether a follow was sent that its answer has not reached yet. */
   const shownRef = useRef<FrameData | null>(null);
   const followRef = useRef(false);
+  /** A refresh's window not sent yet: it goes with its answer (ADR-0055). */
+  const pendingRef = useRef<PendingRefresh | null>(null);
+  /** The pending refresh's hold timer (ADR-0055); null: none. */
+  const holdRef = useRef<number | null>(null);
+  /** A load that ended with no new answer, settling (ADR-0055); null: none. */
+  const settleRef = useRef<number | null>(null);
+  /** The board's gate, for the hold timer. */
+  const gateRef = useRef(gate);
+  useLayoutEffect(() => {
+    gateRef.current = gate;
+  }, [gate]);
   /** The refresh epoch the frame has seen: a refresh that moved no window moves it. */
   const epochRef = useRef(refreshEpoch);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -434,6 +621,9 @@ export function ChartFrame({
     engineSpec,
     pinKey,
     frameData,
+    stale,
+    refreshEpoch,
+    fetching,
     names,
     from,
     to,
@@ -446,9 +636,11 @@ export function ChartFrame({
     onInspect,
     onEmptyClick,
     onPick,
+    onBinSelect,
     onFrame,
     onSummary,
     onHover,
+    onView3d,
   });
   useLayoutEffect(() => {
     latest.current = {
@@ -456,6 +648,9 @@ export function ChartFrame({
       engineSpec,
       pinKey,
       frameData,
+      stale,
+      refreshEpoch,
+      fetching,
       names,
       from,
       to,
@@ -468,9 +663,11 @@ export function ChartFrame({
       onInspect,
       onEmptyClick,
       onPick,
+      onBinSelect,
       onFrame,
       onSummary,
       onHover,
+      onView3d,
     };
   });
   // The page selection (T25-006): every frame draws it, the source included.
@@ -479,6 +676,36 @@ export function ChartFrame({
   const selectedKeys = useMemo(() => new Set(selection?.keys ?? []), [selection]);
 
   const [summary, setSummary] = useState<FrameSummary | null>(null);
+  // ADR-0044 (#69 Part 1): the frame's 3D view, as its engine reports it.
+  const [view3d, setView3d] = useState<View3dState>(NO_3D);
+  // The workspace (owner decision 2026-11-30): into 3D once its chart is drawn; back to 2D when
+  // a close is asked, then the modal closes (it shrinks back into the panel).
+  const opened3d = useRef(false);
+  const ready3d = view3d.available && summary !== null;
+  const closing3d = workspace?.closing === true;
+  const back3d = workspace?.back;
+  useEffect(() => {
+    if (view3dMode !== 'workspace' || closing3d || opened3d.current || !ready3d) return;
+    opened3d.current = true;
+    frameRef.current?.setView3dStyle?.(workspace?.look ?? 'waterfall');
+    frameRef.current?.setView('3d', 'morph');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the look at the morph's start.
+  }, [view3dMode, closing3d, ready3d]);
+  const look3d = workspace?.look ?? 'waterfall';
+  useEffect(() => {
+    if (view3dMode === 'workspace') frameRef.current?.setView3dStyle?.(look3d);
+  }, [view3dMode, look3d]);
+  const at2d = !view3d.available || (view3d.view === '2d' && view3d.p <= 0);
+  /** The frame shows its 3D view (or is on its way): the summary names the lanes. */
+  const in3d = !at2d;
+  useEffect(() => {
+    if (!closing3d) return;
+    if (at2d) {
+      back3d?.();
+      return;
+    }
+    frameRef.current?.setView('2d', 'morph');
+  }, [closing3d, at2d, back3d]);
   const [{ hover: engineHover, selected }, setHoverState] = useState<HoverState>({
     hover: null,
     selected: 0,
@@ -521,8 +748,15 @@ export function ChartFrame({
     try {
       frame = engine.createFrame(canvas, {
         timeZone: tz,
-        keyTarget: isGeo ? host : isBar ? listRef.current : isStat ? null : sliderRef.current,
+        keyTarget: isGeo
+          ? host
+          : isBar || isHist
+            ? listRef.current
+            : isStat
+              ? null
+              : sliderRef.current,
         id,
+        ...(panelId === undefined ? {} : { panelId }),
       });
     } catch (e) {
       canvas.remove();
@@ -558,15 +792,45 @@ export function ChartFrame({
       setDrawnTo(false, sync);
       frame.resize(size.width, size.height, globalThis.devicePixelRatio);
     };
+    // 2D until the frame says otherwise (a Canvas 2D frame never reports a 3D view).
+    host.dataset['view3d'] = '2d';
+    host.dataset['viewP'] = '0';
+    const writeAxis = (a: FrameSummary['valueAxis']): void => {
+      const v = valueAxisAttr({ valueAxis: a });
+      if (v === undefined) host.removeAttribute('data-value-axis');
+      else if (host.getAttribute('data-value-axis') !== v) host.setAttribute('data-value-axis', v);
+    };
+    /** Dev builds: the motion frames of the glide on screen (`data-glide-frames`). */
+    let glideFrames = 0;
     const offs = [
+      frame.on('view3d', (v) => {
+        host.dataset['view3d'] = v.view;
+        // The look: the waterfall's camera is fixed, so no grab cursor (owner decision 2026-11-30).
+        if (v.style === undefined) delete host.dataset['view3dStyle'];
+        else host.dataset['view3dStyle'] = v.style;
+        host.dataset['viewP'] = String(Math.round(v.p * 1000) / 1000);
+        setView3d(v);
+        latest.current.onView3d?.(v);
+      }),
       frame.on('a11y', (s) => {
         // The drawn window (e2e: the range morph's intermediate frames).
         host.dataset['view'] = `${String(s.fromMs)}:${String(s.toMs)}`;
+        // Written here too: a glide's frames wrote it outside React, which keeps its own last value.
+        writeAxis(s.valueAxis);
         setSummary(s);
         latest.current.onSummary?.(s);
       }),
       frame.on('hover', (h) => {
-        setHoverState({ hover: h, selected: 0 });
+        // In 3D the hovered lane's row is the selected one (owner decision 2026-11-30).
+        const lane = h !== null && 'lane' in h ? h.lane : undefined;
+        const at =
+          lane === undefined || h === null || !('rows' in h)
+            ? 0
+            : Math.max(
+                0,
+                sortedRows(h.rows).findIndex((r) => r.key === lane),
+              );
+        setHoverState({ hover: h, selected: at });
         // The legend gets the rows by their display names (#204), as the card shows them.
         latest.current.onHover?.(namedHover(h, latest.current.names));
       }),
@@ -600,15 +864,34 @@ export function ChartFrame({
       frame.on('select', (e) => {
         // T25-005: a click on a mark inspects it; an empty click clears the selection.
         const l = latest.current;
+        // A histogram's bins and brush go to its panel, which reads the bin's series (T21-015).
+        if (l.spec.kind === 'histogram' || e.item?.kind === 'bin' || e.item?.kind === 'xRange') {
+          l.onBinSelect?.(e, listRef.current);
+          return;
+        }
         if (e.item === null) {
           l.onEmptyClick?.();
           return;
         }
         // A geomap mark returns focus to the map's surface (T24-092).
         const back = e.item.kind === 'geo' ? hostRef.current : sliderRef.current;
-        l.onInspect?.(targetOf(l.spec, l.frameData, e.item, l.names), e.source, back);
+        if (e.item.kind === 'segment') members.remember(e.item);
+        l.onInspect?.(targetOf(l.spec, l.frameData, e.item, l.names, panelId), e.source, back);
       }),
       frame.on('drawn', (d) => {
+        // A refresh follow's motion frame (ADR-0054): its window and value axis, written outside
+        // React (the summary is held until the motion ends; e2e reads these per frame).
+        const g = d.glide;
+        if (g !== undefined) {
+          host.dataset['view'] = `${String(g.fromMs)}:${String(g.toMs)}`;
+          writeAxis(g.valueAxis);
+        }
+        // Dev builds: how many frames the glide drew, counted from its first (a readout for a
+        // machine without the e2e suite).
+        if (import.meta.env.DEV) {
+          if (g === undefined) glideFrames = 0;
+          else host.dataset['glideFrames'] = String(++glideFrames);
+        }
         // A draw at a superseded size leaves the progress up.
         if (d.cssWidth !== size.width || d.cssHeight !== size.height) return;
         // In the engine's frame callback: hides `pending` before this frame's paint.
@@ -620,6 +903,7 @@ export function ChartFrame({
     frame.setData(l.frameData);
     shownRef.current = l.frameData;
     followRef.current = false;
+    pendingRef.current = null;
     sentRef.current = { from: l.from, to: l.to, fromMs: l.fromMs, toMs: l.toMs };
     frame.setTimeWindow({ fromMs: l.fromMs, toMs: l.toMs });
     frame.setTheme(l.theme);
@@ -674,11 +958,28 @@ export function ChartFrame({
       canvas.remove();
       delete host.dataset['frameId'];
       delete host.dataset['view'];
+      delete host.dataset['view3d'];
+      delete host.dataset['view3dStyle'];
+      delete host.dataset['viewP'];
+      setView3d(NO_3D);
       frameRef.current = null;
       canvasRef.current = null;
       setDrawnTo(false, false);
     };
-  }, [engine, tz, noCrosshair, isBar, isStat, isGeo, fill, memo, showWheelHint]);
+  }, [
+    engine,
+    tz,
+    noCrosshair,
+    isBar,
+    isHist,
+    isStat,
+    isGeo,
+    fill,
+    memo,
+    showWheelHint,
+    panelId,
+    members,
+  ]);
 
   useEffect(() => {
     // A kind change on a kept frame clears its canvas (the engine), so it is not drawn.
@@ -689,42 +990,161 @@ export function ChartFrame({
     kindRef.current = engineSpec.kind;
     frameRef.current?.setSpec(engineSpec);
   }, [engineSpec]);
-  useEffect(() => {
-    // A window changed in the same commit goes first: a refresh's follow glides with its data.
-    const l = latest.current;
-    const m = sendWindow(frameRef.current, sentRef, {
-      from: l.from,
-      to: l.to,
-      fromMs: l.fromMs,
-      toMs: l.toMs,
-    });
-    if (m !== null) followRef.current = m === 'follow';
+  /** Stops the pending refresh's hold timer. */
+  const clearHold = useCallback(() => {
+    if (holdRef.current !== null) window.clearTimeout(holdRef.current);
+    holdRef.current = null;
+    if (settleRef.current !== null) window.clearTimeout(settleRef.current);
+    settleRef.current = null;
+  }, []);
+  /**
+   * Gives the frame the latest data, with the pending refresh's window first (ADR-0055): a
+   * follow's glides now, with its answer.
+   */
+  const showData = useCallback(() => {
     const frame = frameRef.current;
     if (frame === null) return;
-    // A follow waits for its answer: the data shown while it loads is held back.
-    if (followRef.current && fetching) return;
-    // The load ended with the data already shown (a failure, the same answer): the follow glides.
-    if (frameData === shownRef.current && !followRef.current) return;
+    const l = latest.current;
+    const p = pendingRef.current;
+    pendingRef.current = null;
+    clearHold();
+    if (p !== null) {
+      if (p.motion !== null) frame.setTimeWindow(p.window, p.motion);
+      noteCut(
+        hostRef.current,
+        p.motion !== 'follow'
+          ? 'reduced-motion'
+          : l.frameData === shownRef.current
+            ? 'no-answer'
+            : null,
+      );
+    }
     followRef.current = false;
-    shownRef.current = frameData;
-    frame.setData(frameData);
-  }, [frameData, fetching]);
+    shownRef.current = l.frameData;
+    frame.setData(l.frameData);
+    setHeld({ fromMs: l.fromMs, toMs: l.toMs, epoch: l.refreshEpoch, stale: l.stale });
+  }, [clearHold]);
+  /**
+   * The pending refresh waits for its answer (ADR-0055): while it loads, up to
+   * `REFRESH_LOAD_HOLD_MS`; with nothing loading, `FOLLOW_HOLD_MS`. Then its window goes alone:
+   * the chart glides (or cuts) over the data on screen, and the store's stale spans show.
+   */
+  const armHold = useCallback(() => {
+    if (holdRef.current !== null) return;
+    const check = (): void => {
+      holdRef.current = null;
+      const p = pendingRef.current;
+      const frame = frameRef.current;
+      if (p === null || frame === null) return;
+      const l = latest.current;
+      const left = p.since + REFRESH_LOAD_HOLD_MS - performance.now();
+      if (l.fetching && left > 0) {
+        holdRef.current = window.setTimeout(check, Math.min(FOLLOW_HOLD_MS, left));
+        return;
+      }
+      pendingRef.current = null;
+      followRef.current = false;
+      gateRef.current?.leave(gateKey);
+      if (p.motion !== null) frame.setTimeWindow(p.window, p.motion);
+      // The data on screen again: a follow glides over it now (the controller holds no longer).
+      if (shownRef.current !== null) frame.setData(shownRef.current);
+      noteCut(hostRef.current, 'hold-expired');
+      setHeld({ fromMs: l.fromMs, toMs: l.toMs, epoch: l.refreshEpoch, stale: l.stale });
+    };
+    holdRef.current = window.setTimeout(check, FOLLOW_HOLD_MS);
+  }, [gateKey]);
+  /**
+   * The latest render's window and refresh epoch, decided once (both effects below call it first,
+   * so whichever runs first in a commit takes them): `sendWindow`, or a refresh of a fixed range (the
+   * epoch moved, the window did not), held as a follow to the same window (under reduced motion,
+   * no window) until its answer (ADR-0055).
+   */
+  const takeWindow = useCallback((): TimeMotion | 'refresh' | 'inPlace' | null => {
+    const l = latest.current;
+    const frame = frameRef.current;
+    const w = { from: l.from, to: l.to, fromMs: l.fromMs, toMs: l.toMs };
+    const m = sendWindow(frame, sentRef, w, pendingRef);
+    const refreshed = epochRef.current !== l.refreshEpoch;
+    epochRef.current = l.refreshEpoch;
+    if (m !== null || !refreshed || frame === null) return m;
+    pendingRef.current = {
+      window: { fromMs: l.fromMs, toMs: l.toMs },
+      motion: reducedMotion() ? null : 'follow',
+      since: pendingRef.current?.since ?? performance.now(),
+    };
+    return 'inPlace';
+  }, []);
   useEffect(() => {
-    // The range morph (or a refresh's follow): the camera glides; under reduced motion it cuts.
-    const m = sendWindow(frameRef.current, sentRef, { from, to, fromMs, toMs });
-    const refreshed = epochRef.current !== refreshEpoch;
-    epochRef.current = refreshEpoch;
-    if (m !== null) {
-      followRef.current = m === 'follow';
+    // A window changed in the same commit goes first: a refresh's follow glides with its data.
+    const m = takeWindow();
+    const refresh = m === 'refresh' || m === 'inPlace';
+    if (m !== null) followRef.current = refresh;
+    if (refresh) armHold();
+    const frame = frameRef.current;
+    if (frame === null) return;
+    // A refresh waits for its answer: the window and the data shown while it loads are held back.
+    if (followRef.current && fetching) {
+      gate?.hold(gateKey);
       return;
     }
-    // A refresh of a fixed range (no window moved): a follow to the same window, so its answer
-    // eases in (the hover kept); under reduced motion nothing is sent and the answer cuts in.
-    const frame = frameRef.current;
-    if (!refreshed || frame === null || reducedMotion()) return;
-    frame.setTimeWindow({ fromMs, toMs }, 'follow');
-    followRef.current = true;
-  }, [from, to, fromMs, toMs, refreshEpoch]);
+    // A fixed range's refresh with no load yet (its refetch starts after this commit): the data of
+    // this render is not its answer; it waits for the load, or for the hold.
+    if (m === 'inPlace' && !fetching) return;
+    if (frameData === shownRef.current) {
+      if (!followRef.current) return;
+      // The load ended with the data already shown (a failure, the same answer): the follow glides
+      // over it, once the load has not started again at once (Refresh now cancels a refetch and
+      // runs it again, ADR-0055).
+      if (settleRef.current !== null) window.clearTimeout(settleRef.current);
+      settleRef.current = window.setTimeout(() => {
+        settleRef.current = null;
+        const l = latest.current;
+        if (!followRef.current || l.fetching || l.frameData !== shownRef.current) return;
+        if (gateRef.current !== null) gateRef.current.ready(gateKey, showData);
+        else showData();
+      }, NO_ANSWER_SETTLE_MS);
+      return;
+    }
+    // A follow's answer waits for the board's other answers: the charts glide together.
+    if (followRef.current && gate !== null) gate.ready(gateKey, showData);
+    else showData();
+  }, [frameData, fetching, gate, gateKey, showData, armHold, takeWindow]);
+  // An unmounted chart takes no part in the board's follow, and its hold timer stops.
+  useEffect(
+    () => () => {
+      gate?.leave(gateKey);
+      clearHold();
+    },
+    [gate, gateKey, clearHold],
+  );
+  useEffect(() => {
+    // The range morph (or a refresh's follow): the camera glides; under reduced motion it cuts.
+    const m = takeWindow();
+    if (m === null) return;
+    followRef.current = m === 'refresh' || m === 'inPlace';
+    if (followRef.current) {
+      armHold();
+      return;
+    }
+    clearHold();
+    // Another window change ends a follow's wait for the board: its data goes with it.
+    if (gate?.waiting(gateKey) === true) {
+      gate.leave(gateKey);
+      showData();
+    }
+  }, [
+    from,
+    to,
+    fromMs,
+    toMs,
+    refreshEpoch,
+    gate,
+    gateKey,
+    showData,
+    armHold,
+    clearHold,
+    takeWindow,
+  ]);
   useEffect(() => {
     frameRef.current?.setTheme(theme);
   }, [theme]);
@@ -740,14 +1160,14 @@ export function ChartFrame({
   // engine emits `a11y` only when the numbers change.
   useEffect(() => {
     if (isGeo) return;
-    canvasRef.current?.setAttribute(
-      'aria-label',
-      summary === null ? spec.title : summaryLabel(spec, summary, tz),
-    );
+    const label = summary === null ? spec.title : summaryLabel(spec, summary, tz);
+    // In 3D the lanes' names too (owner decision 2026-11-30).
+    const lanes = in3d && spec.kind === 'line' ? lanesText(frameData) : '';
+    canvasRef.current?.setAttribute('aria-label', lanes === '' ? label : `${label} ${lanes}`);
     // A bar chart's bars, by name and value, for assistive technology (T22-013 subset, VIZ-068).
-    if (isBar) canvasRef.current?.setAttribute('aria-describedby', barListId);
+    if (isBar || isHist) canvasRef.current?.setAttribute('aria-describedby', barListId);
     else canvasRef.current?.removeAttribute('aria-describedby');
-  }, [spec, summary, tz, engine, isStat, isBar, isGeo, barListId]);
+  }, [spec, summary, tz, engine, isStat, isBar, isHist, isGeo, barListId, in3d, frameData]);
 
   // The readout card outside the panel, never over the plot (CSSOM, T18-004).
   useReadout(tooltipRef, hostRef, isGeo ? null : hover, summary?.plot ?? null, [
@@ -809,6 +1229,8 @@ export function ChartFrame({
       if (hover !== null) e.stopPropagation();
       return;
     }
+    // The engine moves and selects a state timeline's marks (T21-005, T21-009).
+    if (isState) return;
     if ((e.key === 'Enter' || e.key === ' ') && onInspect !== undefined) {
       // T25-005: the keyboard crosshair's selected row is inspected.
       const row = hover?.source === 'keyboard' ? sortedRows(hover.rows)[selected] : undefined;
@@ -828,8 +1250,40 @@ export function ChartFrame({
     }));
   };
 
+  /** `T` and Esc (T27-012, plan §3.6): the 3D view; never while typing in a field. */
+  /** `T` and Esc of the 3D view (#69 Part 1); true when the key was the view's. */
+  const onFrameKey = (e: KeyboardEvent<HTMLDivElement>): boolean => {
+    if (!has3d || e.altKey || e.ctrlKey || e.metaKey) return false;
+    const target = e.target as HTMLElement;
+    if (target.closest('input, textarea, select, [contenteditable="true"]') !== null) return false;
+    const frame = frameRef.current;
+    if (frame === null) return false;
+    if ((e.key === 't' || e.key === 'T') && !e.shiftKey) {
+      if (!view3d.available) return false;
+      // The workspace opens from the panel; in the workspace Esc and Close end the 3D view.
+      if (view3dMode === 'workspace') return false;
+      e.preventDefault();
+      if (view3dMode === 'modal') {
+        onOpen3d?.(hostRef.current);
+        return true;
+      }
+      frame.setView(view3d.view === '3d' ? '2d' : '3d', 'morph');
+      return true;
+    }
+    if (view3dMode === 'workspace') return false;
+    if (e.key === 'Escape' && view3d.view === '3d') {
+      e.preventDefault();
+      e.stopPropagation();
+      frame.setView('2d', 'morph');
+      return true;
+    }
+    return false;
+  };
+  const compare = comparisonNotice(view3d, frameData);
+
   const plot = summary?.plot ?? null;
-  const geoItem = isGeo && hover !== null && 'item' in hover ? hover.item : null;
+  const geoItem =
+    isGeo && hover !== null && 'item' in hover && hover.item.kind === 'geo' ? hover.item : null;
   const geoLines =
     geoItem === null || frameData.kind !== 'geo'
       ? []
@@ -849,9 +1303,13 @@ export function ChartFrame({
       )}
       data-chart-frame=""
       data-frame-ready={summary === null ? 'false' : 'true'}
+      // Drawn at the current size with every label (#69 Part 1: a label may wait for a lazy face).
+      data-frame-drawn={drawn ? 'true' : 'false'}
       data-selection-keys={selection === null ? '' : selection.keys.join(',')}
       data-plot={plot === null ? undefined : [plot.x, plot.y, plot.width, plot.height].join(',')}
       data-value-axis={valueAxisAttr(summary)}
+      data-has-3d={has3d ? '' : undefined}
+      data-compare={compare?.lanes}
       {...(isGeo
         ? {
             // The map's plot surface: the engine's camera keys land here (T24-091).
@@ -874,10 +1332,30 @@ export function ChartFrame({
           aria-valuemax={summary?.toMs ?? toMs}
           aria-valuenow={hover?.tMs ?? summary?.toMs ?? toMs}
           aria-valuetext={crosshairText(spec, hover, tz, selected)}
-          onKeyDown={onSliderKey}
+          onKeyDown={(e) => {
+            // The engine's controller may already have prevented the key (End, Escape): the
+            // slider's own handling still runs unless the key was the 3D view's.
+            if (!onFrameKey(e)) onSliderKey(e);
+          }}
         />
       )}
-      {isStat && onInspect !== undefined && (
+      {spec.kind === 'stat' && frameData.kind === 'stats' && (
+        <StatTiles
+          spec={spec}
+          tiles={frameData.tiles}
+          coverage={frameData.coverage}
+          size={plot}
+          hostRef={hostRef}
+          selected={selectedKeys}
+          window={{ fromMs, toMs }}
+          single={{
+            label: t('inspector.inspect', { title: spec.title }),
+            target: () => statTarget(spec, frameData, names),
+          }}
+          {...(onInspect === undefined ? {} : { onInspect })}
+        />
+      )}
+      {isStat && frameData.kind !== 'stats' && onInspect !== undefined && (
         <button
           type="button"
           className={cx(styles['inspect'])}
@@ -901,23 +1379,45 @@ export function ChartFrame({
           selected={selectedKeys}
         />
       )}
+      {spec.kind === 'histogram' && frameData.kind === 'histogram' && (
+        <BinList
+          ref={listRef}
+          id={barListId}
+          spec={spec}
+          frame={frameData.histogram}
+          active={
+            hover?.source === 'keyboard' && 'item' in hover && hover.item.kind === 'bin'
+              ? hover.item.index
+              : null
+          }
+        />
+      )}
       {isBar && (
         <MarkTooltip
           ref={markRef}
           mark={mark}
           row={markRow}
           unit={spec.unit}
-          ghost={spec.ghost}
+          ghost={spec.kind === 'barchart' && spec.ghost}
           {...(markLines === undefined || markRow === undefined
             ? {}
             : { lines: markLines(markRow) })}
         />
       )}
-      {!noCrosshair && hover !== null && hover.tMs !== null && summary !== null && (
-        <div ref={pillRef} className={cx(styles['timePill'])} data-hover-time="" aria-hidden="true">
-          {formatTime(hover.tMs, tz)}
-        </div>
-      )}
+      {!noCrosshair &&
+        view3d.p <= 0 &&
+        hover !== null &&
+        hover.tMs !== null &&
+        summary !== null && (
+          <div
+            ref={pillRef}
+            className={cx(styles['timePill'])}
+            data-hover-time=""
+            aria-hidden="true"
+          >
+            {formatTime(hover.tMs, tz)}
+          </div>
+        )}
       {!noCrosshair && (
         <ChartTooltip
           ref={tooltipRef}
@@ -945,7 +1445,7 @@ export function ChartFrame({
         </div>
       )}
       {spec.kind === 'line' &&
-        staleBoxes(summary, stale).map((b) => (
+        staleBoxes(summary, shownStale).map((b) => (
           <StaleSpan key={`${String(b.x)}:${String(b.width)}`} box={b} />
         ))}
       {!isStat &&
@@ -981,11 +1481,32 @@ export function ChartFrame({
           </Button>
         </div>
       )}
-      {!isBar && !isGeo && summary !== null && summary.seriesShown < summary.seriesTotal && (
-        <p className={cx(styles['notice'])} role="status">
-          {t('chart.truncated', { shown: summary.seriesShown, total: summary.seriesTotal })}
+      {has3d && view3dMode !== 'workspace' && (
+        <View3DButton
+          state={view3d}
+          onToggle={() => {
+            if (view3dMode === 'modal') {
+              onOpen3d?.(hostRef.current);
+              return;
+            }
+            frameRef.current?.setView(view3d.view === '3d' ? '2d' : '3d', 'morph');
+          }}
+        />
+      )}
+      {compare?.text !== undefined && (
+        <p className={cx(styles['notice'], styles['compareNotice'])} role="status">
+          {compare.text}
         </p>
       )}
+      {!isBar &&
+        !isGeo &&
+        frameData.kind !== 'stats' &&
+        summary !== null &&
+        summary.seriesShown < summary.seriesTotal && (
+          <p className={cx(styles['notice'])} role="status">
+            {t('chart.truncated', { shown: summary.seriesShown, total: summary.seriesTotal })}
+          </p>
+        )}
       {spec.kind === 'line' && summary?.excluded !== undefined && (
         // T27-006 (#408): what the axes do not show, "N ≤ 0 not shown", "K values outside …".
         <p className={cx(styles['notice'])} role="status" data-axis-note="">
@@ -996,7 +1517,7 @@ export function ChartFrame({
         <p className={cx(styles['notice'])}>{t('chart.invalid', { reason: issueText(issue) })}</p>
       )}
       {unsupported && <p className={cx(styles['notice'])}>{t('chart.unsupported')}</p>}
-      {!isStat && !isGeo && !isBar && wheelHint.hint}
+      {!isStat && !isGeo && !isBar && !isPie && !isHist && wheelHint.hint}
       {pending !== undefined && !drawn && !unsupported && (
         <div className={cx(styles['pending'])} data-chart-pending="">
           {pending}

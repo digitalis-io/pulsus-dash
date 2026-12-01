@@ -20,10 +20,25 @@ export const ENGINE_ONLY_SPECS = [
   // The frame benches (plan #68 C2d1): the engine config's `bench` project only.
   'bench-frame-gallery.spec.ts',
   'bench-frame-line-1e8.spec.ts',
+  'bench-morph-3d.spec.ts',
+  // #69 Part 1: the rebind, the engine's labels and the no-DOM-vis check (probe build).
+  'engine-route.spec.ts',
+  'engine-line.spec.ts',
+  'no-dom-vis.spec.ts',
+  // The boot race over a slow network: Canvas 2D meanwhile, then every line frame on the engine.
+  'engine-boot-slow.spec.ts',
 ] as const;
 
 /** Specs in both suites; their engine legs skip outside the engine projects. */
-export const ENGINE_SHARED_SPECS = ['csp-violations.spec.ts', 'inspector.spec.ts'] as const;
+export const ENGINE_SHARED_SPECS = [
+  'csp-violations.spec.ts',
+  'inspector.spec.ts',
+  // #69 Part 1: the morph's engine and hook legs, and its Canvas 2D leg (disabled button); the
+  // text fallback (probe build) and the DOM match (engine and main suites).
+  'morph-3d.spec.ts',
+  'workspace-3d.spec.ts',
+  'engine-text.spec.ts',
+] as const;
 
 const escaped = ENGINE_ONLY_SPECS.map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
 

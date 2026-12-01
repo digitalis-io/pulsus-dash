@@ -1,0 +1,501 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900" role="img" aria-labelledby="t d">
+<title id="t">Evaluation: triage v14 regresses faithfulness and grounding with a sequential rank test, distributions, timeline, low-score examples and the golden dataset</title>
+<desc id="d">Mockup 47 (17a AIO-050 to AIO-055, AIO-083). Operation answer_ticket with five evaluators at an effective 18.6 percent sample. Verdict: regression in faithfulness from triage v13 to v14, mean 0.91 to 0.74, delta -0.17 with a 95 percent interval of -0.20 to -0.14, one-sided Mann-Whitney U p below 0.001 at the 400 checkpoint, alpha spent 0.012, Benjamini-Hochberg adjusted. A matrix of evaluators by versions with verdict chips, including collecting for human feedback. Score distributions of v13 and v14 with ECDF curves; mean faithfulness over time with its interval band and the v14 marker; low-score examples with redacted explanations and retrieval-miss chips; the golden dataset run on deploy failing 41 of 50 against 47 for v13. Callouts: 1 test, effect and interval, 2 collecting below 30 per side, 3 the regression is a chart annotation, 4 misses precede low scores, 5 dataset on deploy.</desc>
+<defs>
+<style>text{font-family:Inter, system-ui, -apple-system, sans-serif;font-variant-numeric:tabular-nums}</style>
+<filter id="elev" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="1" stdDeviation="1.2" flood-color="#000000" flood-opacity="0.45"/><feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#000000" flood-opacity="0.23"/></filter>
+<filter id="pop" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#000000" flood-opacity="0.45"/></filter>
+<filter id="glow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="6"/></filter>
+<pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#1D2026"/><line x1="0" y1="0" x2="0" y2="6" stroke="#9AA1AC" stroke-opacity="0.45" stroke-width="2"/></pattern>
+<linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF0F"/><stop offset="1" stop-color="#FFFFFF0F" stop-opacity="0"/></linearGradient>
+<radialGradient id="vign" cx="0.5" cy="0.45" r="0.75"><stop offset="0" stop-color="#15171C"/><stop offset="1" stop-color="#0E1014"/></radialGradient>
+<radialGradient id="ball0" cx="0.35" cy="0.3" r="0.75"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.55"/><stop offset="0.35" stop-color="#7AA2D6"/><stop offset="1" stop-color="#7AA2D6" stop-opacity="0.85"/></radialGradient>
+<radialGradient id="ball1" cx="0.35" cy="0.3" r="0.75"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.55"/><stop offset="0.35" stop-color="#C9A36B"/><stop offset="1" stop-color="#C9A36B" stop-opacity="0.85"/></radialGradient>
+<radialGradient id="ball2" cx="0.35" cy="0.3" r="0.75"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.55"/><stop offset="0.35" stop-color="#8FBF8F"/><stop offset="1" stop-color="#8FBF8F" stop-opacity="0.85"/></radialGradient>
+<radialGradient id="ball3" cx="0.35" cy="0.3" r="0.75"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.55"/><stop offset="0.35" stop-color="#B48FC9"/><stop offset="1" stop-color="#B48FC9" stop-opacity="0.85"/></radialGradient>
+<radialGradient id="ball4" cx="0.35" cy="0.3" r="0.75"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.55"/><stop offset="0.35" stop-color="#6FB8B8"/><stop offset="1" stop-color="#6FB8B8" stop-opacity="0.85"/></radialGradient>
+<radialGradient id="ball5" cx="0.35" cy="0.3" r="0.75"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.55"/><stop offset="0.35" stop-color="#C98F8F"/><stop offset="1" stop-color="#C98F8F" stop-opacity="0.85"/></radialGradient>
+<radialGradient id="ball6" cx="0.35" cy="0.3" r="0.75"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.55"/><stop offset="0.35" stop-color="#A8A8D9"/><stop offset="1" stop-color="#A8A8D9" stop-opacity="0.85"/></radialGradient>
+<radialGradient id="ball7" cx="0.35" cy="0.3" r="0.75"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.55"/><stop offset="0.35" stop-color="#BFB07A"/><stop offset="1" stop-color="#BFB07A" stop-opacity="0.85"/></radialGradient>
+<radialGradient id="ball-ok" cx="0.35" cy="0.3" r="0.75"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.6"/><stop offset="0.35" stop-color="#2FB59A"/><stop offset="1" stop-color="#2FB59A" stop-opacity="0.85"/></radialGradient>
+<radialGradient id="ball-watch" cx="0.35" cy="0.3" r="0.75"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.6"/><stop offset="0.35" stop-color="#D9C84A"/><stop offset="1" stop-color="#D9C84A" stop-opacity="0.85"/></radialGradient>
+<radialGradient id="ball-degraded" cx="0.35" cy="0.3" r="0.75"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.6"/><stop offset="0.35" stop-color="#E8923A"/><stop offset="1" stop-color="#E8923A" stop-opacity="0.85"/></radialGradient>
+<radialGradient id="ball-failing" cx="0.35" cy="0.3" r="0.75"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.6"/><stop offset="0.35" stop-color="#E0457B"/><stop offset="1" stop-color="#E0457B" stop-opacity="0.85"/></radialGradient>
+</defs>
+<rect width="1440" height="900" fill="#0E1014"/>
+<g id="sidebar">
+<rect x="0" y="0" width="216" height="900" rx="0" fill="#121418" />
+<line x1="215.5" y1="0" x2="215.5" y2="900" stroke="#FFFFFF14" stroke-width="1" />
+<path d="M16,24 L21,24 L24,16 L28,32 L31,24 L36,24" fill="none" stroke="#4D9BFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="48" y="21" font-size="13" fill="#E9EBEF" font-weight="600" >PulsusIX</text>
+<text x="48" y="36" font-size="11" fill="#9AA1AC" >acme · prod-eu</text>
+<text x="196" y="29" font-size="11" fill="#9AA1AC" text-anchor="end" >▾</text>
+<line x1="0" y1="48.5" x2="216" y2="48.5" stroke="#FFFFFF14" stroke-width="1" />
+<text x="22" y="72" font-size="12" fill="#9AA1AC" >▦</text>
+<text x="42" y="72" font-size="12.5" fill="#E9EBEF" >Boards</text>
+<text x="22" y="100" font-size="12" fill="#9AA1AC" >⌁</text>
+<text x="42" y="100" font-size="12.5" fill="#E9EBEF" >Explore</text>
+<text x="16" y="134" font-size="10" fill="#9AA1AC" font-weight="600" letter-spacing="0.6">AI</text>
+<text x="22" y="150" font-size="12" fill="#9AA1AC" >◎</text>
+<text x="42" y="150" font-size="12.5" fill="#E9EBEF" >Overview</text>
+<text x="22" y="178" font-size="12" fill="#9AA1AC" >⑂</text>
+<text x="42" y="178" font-size="12.5" fill="#E9EBEF" >Agent runs</text>
+<text x="22" y="206" font-size="12" fill="#9AA1AC" >€</text>
+<text x="42" y="206" font-size="12.5" fill="#E9EBEF" >Cost</text>
+<rect x="8" y="217" width="200" height="26" rx="5" fill="#1D2026" />
+<rect x="8" y="223" width="2" height="14" rx="1" fill="#4D9BFF" />
+<text x="22" y="234" font-size="12" fill="#4D9BFF" >✓</text>
+<text x="42" y="234" font-size="12.5" fill="#E9EBEF" font-weight="500" >Evaluation</text>
+<text x="22" y="262" font-size="12" fill="#9AA1AC" >¶</text>
+<text x="42" y="262" font-size="12.5" fill="#E9EBEF" >Prompts</text>
+<text x="22" y="290" font-size="12" fill="#9AA1AC" >◍</text>
+<text x="42" y="290" font-size="12.5" fill="#E9EBEF" >Model fleet</text>
+<text x="22" y="318" font-size="12" fill="#9AA1AC" >⛨</text>
+<text x="42" y="318" font-size="12.5" fill="#E9EBEF" >Safety</text>
+<text x="16" y="352" font-size="10" fill="#9AA1AC" font-weight="600" letter-spacing="0.6">STARRED</text>
+<text x="22" y="368" font-size="12" fill="#9AA1AC" >★</text>
+<text x="42" y="368" font-size="12.5" fill="#9AA1AC" >support-assistant</text>
+<text x="22" y="396" font-size="12" fill="#9AA1AC" >★</text>
+<text x="42" y="396" font-size="12.5" fill="#9AA1AC" >GPU pool eu-1</text>
+<line x1="0" y1="852.5" x2="216" y2="852.5" stroke="#FFFFFF14" stroke-width="1" />
+<text x="22" y="878" font-size="12" fill="#9AA1AC" >⚙</text>
+<text x="42" y="878" font-size="12.5" fill="#9AA1AC" >Admin</text>
+</g>
+<g id="page-header">
+<rect x="216" y="0" width="1224" height="48" rx="0" fill="#15171C" />
+<line x1="216" y1="47.5" x2="1440" y2="47.5" stroke="#FFFFFF14" stroke-width="1" />
+<text x="232" y="29" font-size="12.5" fill="#9AA1AC" >AI</text>
+<text x="253.2" y="29" font-size="12.5" fill="#9AA1AC" >/</text>
+<text x="267.2" y="29" font-size="12.5" fill="#9AA1AC" >Evaluation</text>
+<text x="341.5" y="29" font-size="12.5" fill="#9AA1AC" >/</text>
+<text x="355.5" y="30" font-size="15" fill="#E9EBEF" font-weight="600" >answer_ticket</text>
+<rect x="474.7" y="15" width="121.3" height="20" rx="4" fill="#1D2026" stroke="#FFFFFF14" stroke-width="1" />
+<text x="482.7" y="29" font-size="11" fill="#E0457B" >■</text>
+<text x="494.7" y="29" font-size="11" fill="#E0457B" >Regression · v14</text>
+<rect x="1128" y="10" width="196" height="28" rx="5" fill="#23272E" stroke="#FFFFFF29" stroke-width="1" />
+<text x="1140" y="28" font-size="12" fill="#9AA1AC" >◷</text>
+<text x="1158" y="28" font-size="12" fill="#E9EBEF" >Today 12:00 – 15:00</text>
+<text x="1312" y="28" font-size="10" fill="#9AA1AC" text-anchor="end" >▾</text>
+<rect x="1332" y="10" width="52" height="28" rx="5" fill="#23272E" stroke="#FFFFFF29" stroke-width="1" />
+<text x="1346" y="28" font-size="13" fill="#9AA1AC" >↻</text>
+<text x="1362" y="28" font-size="11.5" fill="#9AA1AC" >1m</text>
+<circle cx="1408" cy="24" r="13" fill="#2B68D6" />
+<text x="1408" y="28" font-size="10.5" fill="#F5F8FF" font-weight="600" text-anchor="middle" >SR</text>
+</g>
+<g id="context">
+<rect x="232" y="58" width="179.6" height="22" rx="4" fill="#1D2026" stroke="#FFFFFF14" stroke-width="1" />
+<text x="240" y="73" font-size="11" fill="#9AA1AC" >◎</text>
+<text x="252" y="73" font-size="11" fill="#E9EBEF" >support-assistant · triage</text>
+<rect x="417.6" y="58" width="98" height="22" rx="4" fill="#1D2026" stroke="#FFFFFF14" stroke-width="1" />
+<text x="425.6" y="73" font-size="11" fill="#9AA1AC" >✓</text>
+<text x="437.6" y="73" font-size="11" fill="#E9EBEF" >5 evaluators</text>
+<rect x="521.5" y="58" width="86.3" height="22" rx="4" fill="#1D2026" stroke="#FFFFFF14" stroke-width="1" />
+<text x="529.5" y="73" font-size="11" fill="#9AA1AC" >◷</text>
+<text x="541.5" y="73" font-size="11" fill="#E9EBEF" >window 7 d</text>
+<rect x="613.8" y="58" width="278.7" height="22" rx="4" fill="#1D2026" stroke="#FFFFFF14" stroke-width="1" />
+<text x="621.8" y="73" font-size="11" fill="#9AA1AC" >≈</text>
+<text x="633.8" y="73" font-size="11" fill="#E9EBEF" >sample 20 % · effective 18.6 % · 42 dropped</text>
+<rect x="898.5" y="58" width="278.7" height="22" rx="4" fill="#1D2026" stroke="#FFFFFF14" stroke-width="1" />
+<text x="906.5" y="73" font-size="11" fill="#9AA1AC" >⚖</text>
+<text x="918.5" y="73" font-size="11" fill="#E9EBEF" >judge m-large-2 · template v3 · cap €40/day</text>
+</g>
+<g id="verdict">
+<rect x="232" y="88" width="560" height="176" rx="8" fill="#15171C" stroke="#E0457B" stroke-width="1" filter="url(#elev)"/>
+<rect x="232" y="88" width="560" height="176" rx="8" fill="#E0457B" fill-opacity="0.05"/>
+<rect x="246" y="104.6" width="9.4" height="9.4" rx="1.5" fill="#E0457B" />
+<text x="264" y="114" font-size="14" fill="#EA4F83" font-weight="600" >Regression · Faithfulness (judge)</text>
+<text x="778" y="114" font-size="11" fill="#9AA1AC" text-anchor="end" >triage v13 → v14 · since 13:52</text>
+<text x="246" y="150" font-size="24" fill="#E9EBEF" font-weight="600" >0.91</text>
+<text x="306" y="150" font-size="18" fill="#9AA1AC" >→</text>
+<text x="332" y="150" font-size="24" fill="#EA4F83" font-weight="600" >0.74</text>
+<text x="402" y="138" font-size="13" fill="#E9EBEF" font-weight="600" >Δ mean −0.17</text>
+<text x="402" y="154" font-size="11" fill="#9AA1AC" >95 % CI −0.20 … −0.14 (bootstrap 2 000)</text>
+<text x="246" y="182" font-size="11" fill="#9AA1AC" >Test</text>
+<text x="312" y="182" font-size="11.5" fill="#E9EBEF" >Mann-Whitney U, one-sided (drop)</text>
+<text x="246" y="199" font-size="11" fill="#9AA1AC" >p</text>
+<text x="312" y="199" font-size="11.5" fill="#E9EBEF" font-family="JetBrains Mono, ui-monospace, monospace" >&lt; 0.001 · BH-adjusted q &lt; 0.001</text>
+<text x="246" y="216" font-size="11" fill="#9AA1AC" >n</text>
+<text x="312" y="216" font-size="11.5" fill="#E9EBEF" font-family="JetBrains Mono, ui-monospace, monospace" >412 (v13) / 405 (v14) · checkpoint 400</text>
+<text x="246" y="233" font-size="11" fill="#9AA1AC" >α spent</text>
+<text x="312" y="233" font-size="11.5" fill="#E9EBEF" >0.012 of 0.05 (O'Brien-Fleming)</text>
+<rect x="606" y="176" width="172" height="24" rx="5" fill="#23272E" stroke="#FFFFFF29" stroke-width="1" />
+<rect x="616" y="184.8" width="7.2" height="7.2" rx="1.5" fill="#E0457B" />
+<text x="630" y="192" font-size="11" fill="#E9EBEF" >Alert faithfulness-regression</text>
+<rect x="606" y="206" width="172" height="24" rx="5" fill="#2B68D6" />
+<text x="692" y="222" font-size="11" fill="#F5F8FF" font-weight="600" text-anchor="middle" >Propose: pin triage to v13</text>
+<text x="692" y="246" font-size="10" fill="#9AA1AC" text-anchor="middle" >a human confirms (AI-041)</text>
+</g>
+<g id="matrix">
+<rect x="800" y="88" width="624" height="176" rx="8" fill="#15171C" stroke="#FFFFFF14" stroke-width="1" filter="url(#elev)"/>
+<line x1="808" y1="88.5" x2="1416" y2="88.5" stroke="#FFFFFF0F" stroke-width="1" />
+<text x="812" y="108" font-size="12" fill="#E9EBEF" font-weight="600" >Evaluators × versions</text>
+<text x="961.1" y="108" font-size="11" fill="#9AA1AC" >mean · verdict vs previous version</text>
+<text x="814" y="130" font-size="10.5" fill="#9AA1AC" font-weight="600" >Evaluator</text>
+<text x="1004" y="130" font-size="10.5" fill="#9AA1AC" font-weight="600" >Kind</text>
+<text x="1104" y="130" font-size="10.5" fill="#9AA1AC" font-weight="600" >v12</text>
+<text x="1194" y="130" font-size="10.5" fill="#9AA1AC" font-weight="600" >v13</text>
+<text x="1284" y="130" font-size="10.5" fill="#9AA1AC" font-weight="600" >v14</text>
+<text x="814" y="148" font-size="11.5" fill="#E9EBEF" >Faithfulness</text>
+<text x="1004" y="148" font-size="11.5" fill="#9AA1AC" >judge</text>
+<text x="1104" y="148" font-size="11.5" fill="#E9EBEF" >0.90</text>
+<text x="1194" y="148" font-size="11.5" fill="#E9EBEF" >0.91</text>
+<circle cx="1228" cy="144.4" r="3.6" fill="#2FB59A" />
+<text x="1284" y="148" font-size="11.5" fill="#EA4F83" >0.74</text>
+<rect x="1314.4" y="140.8" width="7.2" height="7.2" rx="1.5" fill="#E0457B" />
+<text x="814" y="167" font-size="11.5" fill="#E9EBEF" >Grounding</text>
+<text x="1004" y="167" font-size="11.5" fill="#9AA1AC" >judge · RAG</text>
+<text x="1104" y="167" font-size="11.5" fill="#E9EBEF" >0.87</text>
+<text x="1194" y="167" font-size="11.5" fill="#E9EBEF" >0.88</text>
+<circle cx="1228" cy="163.4" r="3.6" fill="#2FB59A" />
+<text x="1284" y="167" font-size="11.5" fill="#EA4F83" >0.69</text>
+<rect x="1314.4" y="159.8" width="7.2" height="7.2" rx="1.5" fill="#E0457B" />
+<text x="814" y="186" font-size="11.5" fill="#E9EBEF" >Answer relevance</text>
+<text x="1004" y="186" font-size="11.5" fill="#9AA1AC" >judge</text>
+<text x="1104" y="186" font-size="11.5" fill="#E9EBEF" >0.92</text>
+<text x="1194" y="186" font-size="11.5" fill="#E9EBEF" >0.93</text>
+<circle cx="1228" cy="182.4" r="3.6" fill="#2FB59A" />
+<text x="1284" y="186" font-size="11.5" fill="#E9EBEF" >0.92</text>
+<circle cx="1318" cy="182.4" r="3.6" fill="#2FB59A" />
+<text x="814" y="205" font-size="11.5" fill="#E9EBEF" >JSON schema</text>
+<text x="1004" y="205" font-size="11.5" fill="#9AA1AC" >deterministic</text>
+<text x="1104" y="205" font-size="11.5" fill="#E9EBEF" >100 %</text>
+<text x="1194" y="205" font-size="11.5" fill="#E9EBEF" >100 %</text>
+<circle cx="1234.1" cy="201.4" r="3.6" fill="#2FB59A" />
+<text x="1284" y="205" font-size="11.5" fill="#E9EBEF" >99.8 %</text>
+<circle cx="1330.2" cy="201.4" r="3.6" fill="#2FB59A" />
+<text x="814" y="224" font-size="11.5" fill="#E9EBEF" >Length ≤ 300 words</text>
+<text x="1004" y="224" font-size="11.5" fill="#9AA1AC" >deterministic</text>
+<text x="1104" y="224" font-size="11.5" fill="#E9EBEF" >97 %</text>
+<text x="1194" y="224" font-size="11.5" fill="#E9EBEF" >98 %</text>
+<circle cx="1228" cy="220.4" r="3.6" fill="#2FB59A" />
+<text x="1284" y="224" font-size="11.5" fill="#E9EBEF" >88 %</text>
+<circle cx="1318" cy="220.4" r="3.6" fill="none" stroke="#D9C84A" stroke-width="1.4" />
+<path d="M1318,216.8 A3.6,3.6 0 0 1 1318,224 Z" fill="#D9C84A" />
+<text x="814" y="243" font-size="11.5" fill="#E9EBEF" >Human feedback</text>
+<text x="1004" y="243" font-size="11.5" fill="#9AA1AC" >human</text>
+<text x="1104" y="243" font-size="11.5" fill="#E9EBEF" >0.81</text>
+<text x="1194" y="243" font-size="11.5" fill="#E9EBEF" >0.83</text>
+<circle cx="1228" cy="239.4" r="3.6" fill="#2FB59A" />
+<text x="1284" y="243" font-size="11.5" fill="#E9EBEF" >n 18</text>
+<circle cx="1318" cy="239.4" r="3.6" fill="none" stroke="#6B7280" stroke-width="1.4" stroke-dasharray="2 1.5"/>
+<text x="1326.4" y="243" font-size="10.5" fill="#9AA1AC" >collecting</text>
+</g>
+<g id="distribution">
+<rect x="232" y="272" width="560" height="270" rx="8" fill="#15171C" stroke="#FFFFFF14" stroke-width="1" filter="url(#elev)"/>
+<line x1="240" y1="272.5" x2="784" y2="272.5" stroke="#FFFFFF0F" stroke-width="1" />
+<text x="244" y="292" font-size="12" fill="#E9EBEF" font-weight="600" >Score distribution</text>
+<text x="373" y="292" font-size="11" fill="#9AA1AC" >faithfulness · 20 bins · ECDF on the right axis</text>
+<line x1="276" y1="496" x2="744" y2="496" stroke="#FFFFFF24" stroke-width="1" />
+<text x="270" y="499.5" font-size="10" fill="#9AA1AC" text-anchor="end" >0</text>
+<text x="750" y="499.5" font-size="10" fill="#9AA1AC" >0</text>
+<line x1="276" y1="450" x2="744" y2="450" stroke="#FFFFFF0F" stroke-width="1" />
+<text x="270" y="453.5" font-size="10" fill="#9AA1AC" text-anchor="end" >10 %</text>
+<text x="750" y="453.5" font-size="10" fill="#9AA1AC" >25</text>
+<line x1="276" y1="404" x2="744" y2="404" stroke="#FFFFFF0F" stroke-width="1" />
+<text x="270" y="407.5" font-size="10" fill="#9AA1AC" text-anchor="end" >20 %</text>
+<text x="750" y="407.5" font-size="10" fill="#9AA1AC" >50</text>
+<line x1="276" y1="358" x2="744" y2="358" stroke="#FFFFFF0F" stroke-width="1" />
+<text x="270" y="361.5" font-size="10" fill="#9AA1AC" text-anchor="end" >30 %</text>
+<text x="750" y="361.5" font-size="10" fill="#9AA1AC" >75</text>
+<line x1="276" y1="312" x2="744" y2="312" stroke="#FFFFFF0F" stroke-width="1" />
+<text x="270" y="315.5" font-size="10" fill="#9AA1AC" text-anchor="end" >40 %</text>
+<text x="750" y="315.5" font-size="10" fill="#9AA1AC" >100 %</text>
+<text x="276" y="510" font-size="10" fill="#9AA1AC" text-anchor="middle" >0.0</text>
+<text x="369.6" y="510" font-size="10" fill="#9AA1AC" text-anchor="middle" >0.2</text>
+<text x="463.2" y="510" font-size="10" fill="#9AA1AC" text-anchor="middle" >0.4</text>
+<text x="556.8" y="510" font-size="10" fill="#9AA1AC" text-anchor="middle" >0.6</text>
+<text x="650.4" y="510" font-size="10" fill="#9AA1AC" text-anchor="middle" >0.8</text>
+<text x="744" y="510" font-size="10" fill="#9AA1AC" text-anchor="middle" >1.0</text>
+<rect x="277" y="496" width="21.4" height="0" rx="1" fill="#6FB8B8" fill-opacity="0.45"/>
+<rect x="277" y="496" width="21.4" height="0" rx="1" fill="#C98F8F" stroke="#C98F8F" stroke-width="1.4" fill-opacity="0.22" stroke-dasharray="4 2"/>
+<rect x="300.4" y="496" width="21.4" height="0" rx="1" fill="#6FB8B8" fill-opacity="0.45"/>
+<rect x="300.4" y="496" width="21.4" height="0" rx="1" fill="#C98F8F" stroke="#C98F8F" stroke-width="1.4" fill-opacity="0.22" stroke-dasharray="4 2"/>
+<rect x="323.8" y="496" width="21.4" height="0" rx="1" fill="#6FB8B8" fill-opacity="0.45"/>
+<rect x="323.8" y="496" width="21.4" height="0" rx="1" fill="#C98F8F" stroke="#C98F8F" stroke-width="1.4" fill-opacity="0.22" stroke-dasharray="4 2"/>
+<rect x="347.2" y="496" width="21.4" height="0" rx="1" fill="#6FB8B8" fill-opacity="0.45"/>
+<rect x="347.2" y="495.6" width="21.4" height="0.4" rx="1" fill="#C98F8F" stroke="#C98F8F" stroke-width="1.4" fill-opacity="0.22" stroke-dasharray="4 2"/>
+<rect x="370.6" y="496" width="21.4" height="0" rx="1" fill="#6FB8B8" fill-opacity="0.45"/>
+<rect x="370.6" y="493.8" width="21.4" height="2.2" rx="1" fill="#C98F8F" stroke="#C98F8F" stroke-width="1.4" fill-opacity="0.22" stroke-dasharray="4 2"/>
+<rect x="394" y="496" width="21.4" height="0" rx="1" fill="#6FB8B8" fill-opacity="0.45"/>
+<rect x="394" y="487.6" width="21.4" height="8.4" rx="1" fill="#C98F8F" stroke="#C98F8F" stroke-width="1.4" fill-opacity="0.22" stroke-dasharray="4 2"/>
+<rect x="417.4" y="496" width="21.4" height="0" rx="1" fill="#6FB8B8" fill-opacity="0.45"/>
+<rect x="417.4" y="474.5" width="21.4" height="21.5" rx="1" fill="#C98F8F" stroke="#C98F8F" stroke-width="1.4" fill-opacity="0.22" stroke-dasharray="4 2"/>
+<rect x="440.8" y="496" width="21.4" height="0" rx="1" fill="#6FB8B8" fill-opacity="0.45"/>
+<rect x="440.8" y="458.8" width="21.4" height="37.2" rx="1" fill="#C98F8F" stroke="#C98F8F" stroke-width="1.4" fill-opacity="0.22" stroke-dasharray="4 2"/>
+<rect x="464.2" y="496" width="21.4" height="0" rx="1" fill="#6FB8B8" fill-opacity="0.45"/>
+<rect x="464.2" y="452.5" width="21.4" height="43.5" rx="1" fill="#C98F8F" stroke="#C98F8F" stroke-width="1.4" fill-opacity="0.22" stroke-dasharray="4 2"/>
+<rect x="487.6" y="496" width="21.4" height="0" rx="1" fill="#6FB8B8" fill-opacity="0.45"/>
+<rect x="487.6" y="461.6" width="21.4" height="34.4" rx="1" fill="#C98F8F" stroke="#C98F8F" stroke-width="1.4" fill-opacity="0.22" stroke-dasharray="4 2"/>
+<rect x="511" y="496" width="21.4" height="0" rx="1" fill="#6FB8B8" fill-opacity="0.45"/>
+<rect x="511" y="477.6" width="21.4" height="18.4" rx="1" fill="#C98F8F" stroke="#C98F8F" stroke-width="1.4" fill-opacity="0.22" stroke-dasharray="4 2"/>
+<rect x="534.4" y="496" width="21.4" height="0" rx="1" fill="#6FB8B8" fill-opacity="0.45"/>
+<rect x="534.4" y="489.3" width="21.4" height="6.7" rx="1" fill="#C98F8F" stroke="#C98F8F" stroke-width="1.4" fill-opacity="0.22" stroke-dasharray="4 2"/>
+<rect x="557.8" y="496" width="21.4" height="0" rx="1" fill="#6FB8B8" fill-opacity="0.45"/>
+<rect x="557.8" y="494.3" width="21.4" height="1.7" rx="1" fill="#C98F8F" stroke="#C98F8F" stroke-width="1.4" fill-opacity="0.22" stroke-dasharray="4 2"/>
+<rect x="581.2" y="495.9" width="21.4" height="0.1" rx="1" fill="#6FB8B8" fill-opacity="0.45"/>
+<rect x="581.2" y="494.6" width="21.4" height="1.4" rx="1" fill="#C98F8F" stroke="#C98F8F" stroke-width="1.4" fill-opacity="0.22" stroke-dasharray="4 2"/>
+<rect x="604.6" y="494.6" width="21.4" height="1.4" rx="1" fill="#6FB8B8" fill-opacity="0.45"/>
+<rect x="604.6" y="488.7" width="21.4" height="7.3" rx="1" fill="#C98F8F" stroke="#C98F8F" stroke-width="1.4" fill-opacity="0.22" stroke-dasharray="4 2"/>
+<rect x="628" y="483" width="21.4" height="13" rx="1" fill="#6FB8B8" fill-opacity="0.45"/>
+<rect x="628" y="468.5" width="21.4" height="27.5" rx="1" fill="#C98F8F" stroke="#C98F8F" stroke-width="1.4" fill-opacity="0.22" stroke-dasharray="4 2"/>
+<rect x="651.4" y="436.3" width="21.4" height="59.7" rx="1" fill="#6FB8B8" fill-opacity="0.45"/>
+<rect x="651.4" y="433.8" width="21.4" height="62.2" rx="1" fill="#C98F8F" stroke="#C98F8F" stroke-width="1.4" fill-opacity="0.22" stroke-dasharray="4 2"/>
+<rect x="674.8" y="358.6" width="21.4" height="137.4" rx="1" fill="#6FB8B8" fill-opacity="0.45"/>
+<rect x="674.8" y="411.6" width="21.4" height="84.4" rx="1" fill="#C98F8F" stroke="#C98F8F" stroke-width="1.4" fill-opacity="0.22" stroke-dasharray="4 2"/>
+<rect x="698.2" y="338.1" width="21.4" height="157.9" rx="1" fill="#6FB8B8" fill-opacity="0.45"/>
+<rect x="698.2" y="427.2" width="21.4" height="68.8" rx="1" fill="#C98F8F" stroke="#C98F8F" stroke-width="1.4" fill-opacity="0.22" stroke-dasharray="4 2"/>
+<rect x="721.6" y="405.4" width="21.4" height="90.6" rx="1" fill="#6FB8B8" fill-opacity="0.45"/>
+<rect x="721.6" y="462.3" width="21.4" height="33.7" rx="1" fill="#C98F8F" stroke="#C98F8F" stroke-width="1.4" fill-opacity="0.22" stroke-dasharray="4 2"/>
+<path d="M276,496 L299.4,496 L322.8,496 L346.2,496 L369.6,496 L393,496 L416.4,496 L439.8,496 L463.2,496 L486.6,496 L510,496 L533.4,496 L556.8,496 L580.2,496 L603.6,496 L627,495.4 L650.4,490.2 L673.8,466.3 L697.2,411.4 L720.6,348.2 L744,312" fill="none" stroke="#6FB8B8" stroke-width="1.6" />
+<path d="M276,496 L299.4,496 L322.8,496 L346.2,496 L369.6,495.8 L393,494.9 L416.4,491.6 L439.8,482.9 L463.2,468.1 L486.6,450.7 L510,436.9 L533.4,429.5 L556.8,426.9 L580.2,426.2 L603.6,425.6 L627,422.7 L650.4,411.7 L673.8,386.8 L697.2,353 L720.6,325.5 L744,312" fill="none" stroke="#C98F8F" stroke-width="1.6" stroke-dasharray="5 3"/>
+<rect x="416.4" y="413.2" width="70.2" height="82.8" rx="2" fill="#E0457B" fill-opacity="0.08"/>
+<text x="451.5" y="407.2" font-size="10.5" fill="#EA4F83" text-anchor="middle" >new low mode (32 %)</text>
+<rect x="246" y="524" width="10" height="3" rx="1" fill="#6FB8B8" />
+<text x="260" y="529" font-size="10.5" fill="#9AA1AC" >v13 · n 412</text>
+<rect x="337.2" y="524" width="10" height="3" rx="1" fill="#C98F8F" />
+<text x="351.2" y="529" font-size="10.5" fill="#9AA1AC" >v14 · n 405</text>
+</g>
+<g id="over-time">
+<rect x="800" y="272" width="624" height="270" rx="8" fill="#15171C" stroke="#FFFFFF14" stroke-width="1" filter="url(#elev)"/>
+<line x1="808" y1="272.5" x2="1416" y2="272.5" stroke="#FFFFFF0F" stroke-width="1" />
+<text x="812" y="292" font-size="12" fill="#E9EBEF" font-weight="600" >Faithfulness over time</text>
+<text x="967.8" y="292" font-size="11" fill="#9AA1AC" >mean per 15 min · 95 % band</text>
+<text x="1412" y="292" font-size="11" fill="#9AA1AC" text-anchor="end" >Since version ▾</text>
+<line x1="848" y1="496" x2="1408" y2="496" stroke="#FFFFFF24" stroke-width="1" />
+<text x="842" y="499.5" font-size="10" fill="#9AA1AC" text-anchor="end" >0.6</text>
+<line x1="848" y1="451" x2="1408" y2="451" stroke="#FFFFFF0F" stroke-width="1" />
+<text x="842" y="454.5" font-size="10" fill="#9AA1AC" text-anchor="end" >0.7</text>
+<line x1="848" y1="406" x2="1408" y2="406" stroke="#FFFFFF0F" stroke-width="1" />
+<text x="842" y="409.5" font-size="10" fill="#9AA1AC" text-anchor="end" >0.8</text>
+<line x1="848" y1="361" x2="1408" y2="361" stroke="#FFFFFF0F" stroke-width="1" />
+<text x="842" y="364.5" font-size="10" fill="#9AA1AC" text-anchor="end" >0.9</text>
+<line x1="848" y1="316" x2="1408" y2="316" stroke="#FFFFFF0F" stroke-width="1" />
+<text x="842" y="319.5" font-size="10" fill="#9AA1AC" text-anchor="end" >1.0</text>
+<text x="848" y="510" font-size="10" fill="#9AA1AC" text-anchor="start" >09:00</text>
+<text x="941.3" y="510" font-size="10" fill="#9AA1AC" text-anchor="middle" >10:00</text>
+<text x="1034.7" y="510" font-size="10" fill="#9AA1AC" text-anchor="middle" >11:00</text>
+<text x="1128" y="510" font-size="10" fill="#9AA1AC" text-anchor="middle" >12:00</text>
+<text x="1221.3" y="510" font-size="10" fill="#9AA1AC" text-anchor="middle" >13:00</text>
+<text x="1314.7" y="510" font-size="10" fill="#9AA1AC" text-anchor="middle" >14:00</text>
+<text x="1408" y="510" font-size="10" fill="#9AA1AC" text-anchor="end" >15:00</text>
+<path d="M848,352 L857.5,346.7 L867,352.9 L876.5,348.8 L886,353.3 L895.5,350 L904.9,346.1 L914.4,348.8 L923.9,348.1 L933.4,349.5 L942.9,350.6 L952.4,340.4 L961.9,354.2 L971.4,349.2 L980.9,343.1 L990.4,353.6 L999.9,352.1 L1009.4,350.8 L1018.8,353.1 L1028.3,350.2 L1037.8,348.8 L1047.3,350 L1056.8,353.6 L1066.3,345.8 L1075.8,353.5 L1085.3,352.5 L1094.8,349.6 L1104.3,352.4 L1113.8,345.4 L1123.3,356.5 L1132.7,346.6 L1142.2,349 L1151.7,352.1 L1161.2,347.1 L1170.7,352.4 L1180.2,350.4 L1189.7,354.2 L1199.2,355.7 L1208.7,343.5 L1218.2,352.8 L1227.7,348.6 L1237.2,343.9 L1246.6,349 L1256.1,354.6 L1265.6,351.1 L1275.1,352.4 L1284.6,349.4 L1294.1,352.4 L1303.6,419 L1313.1,416.4 L1322.6,416.5 L1332.1,415.3 L1341.6,418.6 L1351.1,406.3 L1360.5,415.6 L1370,406.3 L1379.5,412.7 L1389,422 L1398.5,417.6 L1408,417.6 L1408,449.1 L1398.5,449.1 L1389,453.5 L1379.5,444.2 L1370,437.8 L1360.5,447.1 L1351.1,437.8 L1341.6,450.1 L1332.1,446.8 L1322.6,448 L1313.1,447.9 L1303.6,450.5 L1294.1,370.4 L1284.6,367.4 L1275.1,370.4 L1265.6,369.1 L1256.1,372.6 L1246.6,367 L1237.2,361.9 L1227.7,366.6 L1218.2,370.8 L1208.7,361.5 L1199.2,373.7 L1189.7,372.2 L1180.2,368.4 L1170.7,370.4 L1161.2,365.1 L1151.7,370.1 L1142.2,367 L1132.7,364.6 L1123.3,374.5 L1113.8,363.4 L1104.3,370.4 L1094.8,367.6 L1085.3,370.5 L1075.8,371.5 L1066.3,363.8 L1056.8,371.6 L1047.3,368 L1037.8,366.8 L1028.3,368.2 L1018.8,371.1 L1009.4,368.8 L999.9,370.1 L990.4,371.6 L980.9,361.1 L971.4,367.2 L961.9,372.2 L952.4,358.4 L942.9,368.6 L933.4,367.5 L923.9,366.1 L914.4,366.8 L904.9,364.1 L895.5,368 L886,371.3 L876.5,366.8 L867,370.9 L857.5,364.7 L848,370 Z" fill="#7AA2D6" fill-opacity="0.14"/>
+<path d="M848,361 L857.5,355.7 L867,361.9 L876.5,357.8 L886,362.3 L895.5,359 L904.9,355.1 L914.4,357.8 L923.9,357.1 L933.4,358.5 L942.9,359.6 L952.4,349.4 L961.9,363.2 L971.4,358.2 L980.9,352.1 L990.4,362.6 L999.9,361.1 L1009.4,359.8 L1018.8,362.1 L1028.3,359.2 L1037.8,357.8 L1047.3,359 L1056.8,362.6 L1066.3,354.8 L1075.8,362.5 L1085.3,361.5 L1094.8,358.6 L1104.3,361.4 L1113.8,354.4 L1123.3,365.5 L1132.7,355.6 L1142.2,358 L1151.7,361.1 L1161.2,356.1 L1170.7,361.4 L1180.2,359.4 L1189.7,363.2 L1199.2,364.7 L1208.7,352.5 L1218.2,361.8 L1227.7,357.6 L1237.2,352.9 L1246.6,358 L1256.1,363.6 L1265.6,360.1 L1275.1,361.4 L1284.6,358.4 L1294.1,361.4 L1303.6,434.7" fill="none" stroke="#6FB8B8" stroke-width="1.6" />
+<path d="M1303.6,434.7 L1313.1,432.2 L1322.6,432.3 L1332.1,431.1 L1341.6,434.3 L1351.1,422.1 L1360.5,431.3 L1370,422 L1379.5,428.5 L1389,437.8 L1398.5,433.3 L1408,433.4" fill="none" stroke="#C98F8F" stroke-width="1.6" />
+<line x1="1303.6" y1="316" x2="1303.6" y2="496" stroke="#4D9BFF" stroke-width="1" stroke-dasharray="3 2" />
+<rect x="1301.6" y="301" width="113.4" height="14" rx="3" fill="#1D2026" stroke="#FFFFFF14" stroke-width="1" />
+<text x="1306.6" y="311" font-size="9.5" fill="#4D9BFF" >⚙</text>
+<text x="1317.6" y="311" font-size="10" fill="#E9EBEF" >triage v14 · 13:52</text>
+<rect x="1089.6" y="416.8" width="206" height="36" rx="5" fill="#1D2026" stroke="#E0457B" stroke-width="1" />
+<rect x="1097.6" y="424.6" width="7.2" height="7.2" rx="1.5" fill="#E0457B" />
+<text x="1111.6" y="431.8" font-size="10.5" fill="#EA4F83" font-weight="600" >Regression found at n 400 (14:41)</text>
+<text x="1097.6" y="445.8" font-size="10" fill="#9AA1AC" >checkpoints 100 and 200: not yet</text>
+<text x="852" y="488" font-size="10.5" fill="#9AA1AC" >v12 → v13 (Tue): no change, p 0.41</text>
+</g>
+<g id="examples">
+<rect x="232" y="550" width="760" height="338" rx="8" fill="#15171C" stroke="#FFFFFF14" stroke-width="1" filter="url(#elev)"/>
+<line x1="240" y1="550.5" x2="984" y2="550.5" stroke="#FFFFFF0F" stroke-width="1" />
+<text x="244" y="570" font-size="12" fill="#E9EBEF" font-weight="600" >Low-score examples</text>
+<text x="373" y="570" font-size="11" fill="#9AA1AC" >v14 · faithfulness &lt; 0.6 · 131 calls</text>
+<text x="980" y="570" font-size="11" fill="#9AA1AC" text-anchor="end" >88 % follow a retrieval miss</text>
+<rect x="233" y="584" width="758" height="20" rx="0" fill="#1D2026" />
+<text x="246" y="598" font-size="10.5" fill="#9AA1AC" font-weight="600" >Time</text>
+<text x="310" y="598" font-size="10.5" fill="#9AA1AC" font-weight="600" >Score</text>
+<text x="364" y="598" font-size="10.5" fill="#9AA1AC" font-weight="600" >Miss</text>
+<text x="462" y="598" font-size="10.5" fill="#9AA1AC" font-weight="600" >Judge explanation (redacted)</text>
+<text x="916" y="598" font-size="10.5" fill="#9AA1AC" font-weight="600" >Trace</text>
+<text x="246" y="624" font-size="11" fill="#9AA1AC" font-family="JetBrains Mono, ui-monospace, monospace" >14:52:10</text>
+<text x="310" y="624" font-size="11.5" fill="#EA4F83" font-weight="600" >0.41</text>
+<rect x="364" y="611" width="63.7" height="17" rx="4" fill="#1D2026" stroke="#FFFFFF14" stroke-width="1" />
+<text x="372" y="623.5" font-size="10" fill="#E8923A" >truncated</text>
+<text x="462" y="624" font-size="11" fill="#E9EBEF" >Answer cites refund window of ⟦n#1⟧ days; not in any retrieved chunk.</text>
+<text x="916" y="624" font-size="11" fill="#4D9BFF" font-family="JetBrains Mono, ui-monospace, monospace" >7f3a9c ↗</text>
+<rect x="233" y="634" width="758" height="25" rx="0" fill="#FFFFFF0F" fill-opacity="0.5"/>
+<text x="246" y="649" font-size="11" fill="#9AA1AC" font-family="JetBrains Mono, ui-monospace, monospace" >14:51:47</text>
+<text x="310" y="649" font-size="11.5" fill="#EA4F83" font-weight="600" >0.38</text>
+<rect x="364" y="636" width="63.7" height="17" rx="4" fill="#1D2026" stroke="#FFFFFF14" stroke-width="1" />
+<text x="372" y="648.5" font-size="10" fill="#E8923A" >truncated</text>
+<text x="462" y="649" font-size="11" fill="#E9EBEF" >Claims a damaged-goods exception the context does not contain.</text>
+<text x="916" y="649" font-size="11" fill="#4D9BFF" font-family="JetBrains Mono, ui-monospace, monospace" >a41e02 ↗</text>
+<text x="246" y="674" font-size="11" fill="#9AA1AC" font-family="JetBrains Mono, ui-monospace, monospace" >14:49:03</text>
+<text x="310" y="674" font-size="11.5" fill="#E8923A" font-weight="600" >0.55</text>
+<rect x="364" y="661" width="63.7" height="17" rx="4" fill="#1D2026" stroke="#FFFFFF14" stroke-width="1" />
+<text x="372" y="673.5" font-size="10" fill="#E8923A" >low score</text>
+<text x="462" y="674" font-size="11" fill="#E9EBEF" >Partially supported; the policy chunk ranked 11th was cut at 8k.</text>
+<text x="916" y="674" font-size="11" fill="#4D9BFF" font-family="JetBrains Mono, ui-monospace, monospace" >3c9d1b ↗</text>
+<rect x="233" y="684" width="758" height="25" rx="0" fill="#FFFFFF0F" fill-opacity="0.5"/>
+<text x="246" y="699" font-size="11" fill="#9AA1AC" font-family="JetBrains Mono, ui-monospace, monospace" >14:47:30</text>
+<text x="310" y="699" font-size="11.5" fill="#EA4F83" font-weight="600" >0.22</text>
+<rect x="364" y="686" width="63.7" height="17" rx="4" fill="#1D2026" stroke="#FFFFFF14" stroke-width="1" />
+<text x="372" y="698.5" font-size="10" fill="#E8923A" >truncated</text>
+<text x="462" y="699" font-size="11" fill="#E9EBEF" >Invents a voucher for ⟦email#1⟧; no matching policy text.</text>
+<text x="916" y="699" font-size="11" fill="#4D9BFF" font-family="JetBrains Mono, ui-monospace, monospace" >e0b771 ↗</text>
+<text x="246" y="724" font-size="11" fill="#9AA1AC" font-family="JetBrains Mono, ui-monospace, monospace" >14:45:12</text>
+<text x="310" y="724" font-size="11.5" fill="#E8923A" font-weight="600" >0.58</text>
+<text x="364" y="724" font-size="11" fill="#9AA1AC" >—</text>
+<text x="462" y="724" font-size="11" fill="#E9EBEF" >Supported except the delivery date claim.</text>
+<text x="916" y="724" font-size="11" fill="#4D9BFF" font-family="JetBrains Mono, ui-monospace, monospace" >92f0aa ↗</text>
+<rect x="233" y="734" width="758" height="25" rx="0" fill="#FFFFFF0F" fill-opacity="0.5"/>
+<text x="246" y="749" font-size="11" fill="#9AA1AC" font-family="JetBrains Mono, ui-monospace, monospace" >14:44:58</text>
+<text x="310" y="749" font-size="11.5" fill="#EA4F83" font-weight="600" >0.33</text>
+<rect x="364" y="736" width="42.5" height="17" rx="4" fill="#1D2026" stroke="#FFFFFF14" stroke-width="1" />
+<text x="372" y="748.5" font-size="10" fill="#EA4F83" >empty</text>
+<text x="462" y="749" font-size="11" fill="#E9EBEF" >Retrieval returned 0 chunks for the FAQ index; answer ungrounded.</text>
+<text x="916" y="749" font-size="11" fill="#4D9BFF" font-family="JetBrains Mono, ui-monospace, monospace" >5b2c19 ↗</text>
+<text x="246" y="774" font-size="11" fill="#9AA1AC" font-family="JetBrains Mono, ui-monospace, monospace" >14:41:20</text>
+<text x="310" y="774" font-size="11.5" fill="#E8923A" font-weight="600" >0.47</text>
+<rect x="364" y="761" width="63.7" height="17" rx="4" fill="#1D2026" stroke="#FFFFFF14" stroke-width="1" />
+<text x="372" y="773.5" font-size="10" fill="#E8923A" >truncated</text>
+<text x="462" y="774" font-size="11" fill="#E9EBEF" >Mixes two orders ⟦order#1⟧ and ⟦order#2⟧ from history.</text>
+<text x="916" y="774" font-size="11" fill="#4D9BFF" font-family="JetBrains Mono, ui-monospace, monospace" >c7d830 ↗</text>
+<rect x="233" y="784" width="758" height="25" rx="0" fill="#FFFFFF0F" fill-opacity="0.5"/>
+<text x="246" y="799" font-size="11" fill="#9AA1AC" font-family="JetBrains Mono, ui-monospace, monospace" >14:39:02</text>
+<text x="310" y="799" font-size="11.5" fill="#EA4F83" font-weight="600" >0.29</text>
+<rect x="364" y="786" width="63.7" height="17" rx="4" fill="#1D2026" stroke="#FFFFFF14" stroke-width="1" />
+<text x="372" y="798.5" font-size="10" fill="#E8923A" >truncated</text>
+<text x="462" y="799" font-size="11" fill="#E9EBEF" >Refund promised outside policy; context ended before §4.</text>
+<text x="916" y="799" font-size="11" fill="#4D9BFF" font-family="JetBrains Mono, ui-monospace, monospace" >11ae4f ↗</text>
+<text x="246" y="824" font-size="11" fill="#9AA1AC" font-family="JetBrains Mono, ui-monospace, monospace" >14:36:44</text>
+<text x="310" y="824" font-size="11.5" fill="#E8923A" font-weight="600" >0.52</text>
+<rect x="364" y="811" width="63.7" height="17" rx="4" fill="#1D2026" stroke="#FFFFFF14" stroke-width="1" />
+<text x="372" y="823.5" font-size="10" fill="#E8923A" >low score</text>
+<text x="462" y="824" font-size="11" fill="#E9EBEF" >Only 2 of 12 chunks relevant; answer used neither.</text>
+<text x="916" y="824" font-size="11" fill="#4D9BFF" font-family="JetBrains Mono, ui-monospace, monospace" >f81d2e ↗</text>
+<rect x="233" y="834" width="758" height="25" rx="0" fill="#FFFFFF0F" fill-opacity="0.5"/>
+<text x="246" y="849" font-size="11" fill="#9AA1AC" font-family="JetBrains Mono, ui-monospace, monospace" >14:33:15</text>
+<text x="310" y="849" font-size="11.5" fill="#EA4F83" font-weight="600" >0.44</text>
+<rect x="364" y="836" width="63.7" height="17" rx="4" fill="#1D2026" stroke="#FFFFFF14" stroke-width="1" />
+<text x="372" y="848.5" font-size="10" fill="#E8923A" >truncated</text>
+<text x="462" y="849" font-size="11" fill="#E9EBEF" >Policy excerpt quoted from v13 wording, not in context.</text>
+<text x="916" y="849" font-size="11" fill="#4D9BFF" font-family="JetBrains Mono, ui-monospace, monospace" >0d6b93 ↗</text>
+</g>
+<g id="golden">
+<rect x="1000" y="550" width="424" height="338" rx="8" fill="#15171C" stroke="#FFFFFF14" stroke-width="1" filter="url(#elev)"/>
+<line x1="1008" y1="550.5" x2="1416" y2="550.5" stroke="#FFFFFF0F" stroke-width="1" />
+<text x="1012" y="570" font-size="12" fill="#E9EBEF" font-weight="600" >Golden dataset on deploy</text>
+<text x="1181.3" y="570" font-size="11" fill="#9AA1AC" >support-golden-50</text>
+<text x="1014" y="600" font-size="11" fill="#9AA1AC" >Run on marker triage v14 · 13:53 · €0.84</text>
+<rect x="1014" y="621.9" width="10.1" height="10.1" rx="1.5" fill="#E0457B" />
+<text x="1034" y="632" font-size="18" fill="#EA4F83" font-weight="600" >Fail  41 / 50</text>
+<text x="1170" y="632" font-size="11.5" fill="#9AA1AC" >v13: 47 / 50 · threshold 45</text>
+<text x="1014" y="666" font-size="11" fill="#9AA1AC" >v13</text>
+<rect x="1044" y="654" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1058" y="654" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1072" y="654" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1086" y="654" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1100" y="654" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1114" y="654" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1128" y="654" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1142" y="654" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1156" y="654" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1170" y="654" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1184" y="654" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1198" y="654" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1212" y="654" width="11" height="12" rx="2" fill="#E0457B" fill-opacity="0.9"/>
+<rect x="1226" y="654" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1240" y="654" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1254" y="654" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1268" y="654" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1282" y="654" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1296" y="654" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1310" y="654" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1324" y="654" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1338" y="654" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1352" y="654" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1366" y="654" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1380" y="654" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1044" y="670" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1058" y="670" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1072" y="670" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1086" y="670" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1100" y="670" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1114" y="670" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1128" y="670" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1142" y="670" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1156" y="670" width="11" height="12" rx="2" fill="#E0457B" fill-opacity="0.9"/>
+<rect x="1170" y="670" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1184" y="670" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1198" y="670" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1212" y="670" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1226" y="670" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1240" y="670" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1254" y="670" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1268" y="670" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1282" y="670" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1296" y="670" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1310" y="670" width="11" height="12" rx="2" fill="#E0457B" fill-opacity="0.9"/>
+<rect x="1324" y="670" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1338" y="670" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1352" y="670" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1366" y="670" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1380" y="670" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<text x="1014" y="720" font-size="11" fill="#9AA1AC" >v14</text>
+<rect x="1044" y="708" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1058" y="708" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1072" y="708" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1086" y="708" width="11" height="12" rx="2" fill="#E0457B" fill-opacity="0.9"/>
+<rect x="1100" y="708" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1114" y="708" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1128" y="708" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1142" y="708" width="11" height="12" rx="2" fill="#E0457B" fill-opacity="0.9"/>
+<rect x="1156" y="708" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1170" y="708" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1184" y="708" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1198" y="708" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1212" y="708" width="11" height="12" rx="2" fill="#E0457B" fill-opacity="0.9"/>
+<rect x="1226" y="708" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1240" y="708" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1254" y="708" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1268" y="708" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1282" y="708" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1296" y="708" width="11" height="12" rx="2" fill="#E0457B" fill-opacity="0.9"/>
+<rect x="1310" y="708" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1324" y="708" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1338" y="708" width="11" height="12" rx="2" fill="#E0457B" fill-opacity="0.9"/>
+<rect x="1352" y="708" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1366" y="708" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1380" y="708" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1044" y="724" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1058" y="724" width="11" height="12" rx="2" fill="#E0457B" fill-opacity="0.9"/>
+<rect x="1072" y="724" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1086" y="724" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1100" y="724" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1114" y="724" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1128" y="724" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1142" y="724" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1156" y="724" width="11" height="12" rx="2" fill="#E0457B" fill-opacity="0.9"/>
+<rect x="1170" y="724" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1184" y="724" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1198" y="724" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1212" y="724" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1226" y="724" width="11" height="12" rx="2" fill="#E0457B" fill-opacity="0.9"/>
+<rect x="1240" y="724" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1254" y="724" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1268" y="724" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1282" y="724" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1296" y="724" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1310" y="724" width="11" height="12" rx="2" fill="#E0457B" fill-opacity="0.9"/>
+<rect x="1324" y="724" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1338" y="724" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1352" y="724" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1366" y="724" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<rect x="1380" y="724" width="11" height="12" rx="2" fill="#2FB59A" fill-opacity="0.55"/>
+<text x="1014" y="788" font-size="11.5" fill="#E9EBEF" >Newly failing in v14: 6 items, all policy look-ups</text>
+<text x="1014" y="808" font-size="11.5" fill="#E9EBEF" >with more than 9 relevant chunks (context limit 8k).</text>
+<rect x="1014" y="830" width="130" height="24" rx="5" fill="#23272E" stroke="#FFFFFF29" stroke-width="1" />
+<text x="1079" y="846" font-size="11" fill="#4D9BFF" font-weight="500" text-anchor="middle" >Open item diff</text>
+<rect x="1152" y="830" width="130" height="24" rx="5" fill="#23272E" stroke="#FFFFFF29" stroke-width="1" />
+<text x="1217" y="846" font-size="11" fill="#E9EBEF" text-anchor="middle" >Run on v15 draft</text>
+</g>
+<g id="callouts">
+<circle cx="776" cy="148" r="9" fill="#2B68D6" />
+<text x="776" y="152" font-size="11" fill="#F5F8FF" font-weight="700" text-anchor="middle" >1</text>
+<circle cx="1406" cy="240" r="9" fill="#2B68D6" />
+<text x="1406" y="244" font-size="11" fill="#F5F8FF" font-weight="700" text-anchor="middle" >2</text>
+<circle cx="1077.6" cy="434.8" r="9" fill="#2B68D6" />
+<text x="1077.6" y="438.8" font-size="11" fill="#F5F8FF" font-weight="700" text-anchor="middle" >3</text>
+<circle cx="974" cy="594" r="9" fill="#2B68D6" />
+<text x="974" y="598" font-size="11" fill="#F5F8FF" font-weight="700" text-anchor="middle" >4</text>
+<circle cx="1406" cy="632" r="9" fill="#2B68D6" />
+<text x="1406" y="636" font-size="11" fill="#F5F8FF" font-weight="700" text-anchor="middle" >5</text>
+</g>
+</svg>

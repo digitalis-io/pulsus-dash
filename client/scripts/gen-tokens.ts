@@ -272,7 +272,10 @@ export function generateCss(tk: Tokens, root: Table): string {
     block(':root,\n:root[data-theme="dark"]', colourDecls(tk.colour.dark)),
     block(':root[data-theme="light"]', colourDecls(tk.colour.light)),
     block(':root', common),
-    `@media (prefers-reduced-motion: reduce) {\n${block(':root', reduced, '  ')}}\n`,
+    // Reduced motion (VL-016 as amended, T08-029): the Motion preference's data-motion, and the
+    // system setting for a root without it (theme/motion.ts sets it before the first render).
+    block(":root[data-motion='reduced']", reduced),
+    `@media (prefers-reduced-motion: reduce) {\n${block(":root:not([data-motion='full'])", reduced, '  ')}}\n`,
   ].join('\n');
 }
 

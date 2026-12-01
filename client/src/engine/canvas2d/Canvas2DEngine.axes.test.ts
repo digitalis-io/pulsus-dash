@@ -2,8 +2,9 @@
  * Value axes in Canvas 2D (#408; T27-006, T27 §10 S4 and S8 on the interim renderer), on a
  * recording context: a log axis labels its decades and does not draw values ≤ 0 (the summary
  * counts them), soft limits widen, hard limits fix and clip (the summary counts what lies
- * outside), decimals, the axis label, and a right axis for the series bound to it, each axis in its
- * first series' colour.
+ * outside), decimals, the axis label level above the plot, and the per-group axes of #69 Part 1:
+ * a right axis for the series bound to it (its ticks in its first series' colour), the one axis on
+ * the right when every series is, and a log right axis scaling its group only.
  */
 import { describe, expect, it } from 'vitest';
 import type { AxisSpec, FrameData, FrameSummary, LineStyle, VisSpec } from '../api';
@@ -112,18 +113,20 @@ describe('Canvas 2D limits, decimals and label (T27-006, S4)', () => {
     expect(h.layer().calls('clip').length).toBeGreaterThan(0);
   });
 
-  it('decimals fix the tick labels, and the label is drawn turned along the axis', () => {
+  it('decimals fix the tick labels, and the label is drawn level above the plot', () => {
     const h = show(line([{ ...AXIS, decimals: 1, label: 'Requests' }]), seriesData(one(VS)));
     expect(texts(h)).toEqual(expect.arrayContaining(['0.0', '20.0', 'Requests']));
-    expect(
-      h
-        .layer()
-        .calls('rotate')
-        .some((c) => c.args[0] === -Math.PI / 2),
-    ).toBe(true);
-    // The label's band moves the plot right.
+    const title = h
+      .layer()
+      .calls('fillText')
+      .find((c) => c.args[0] === 'Requests');
+    // At the frame's left edge, in the title band above the plot.
+    expect(title?.args[1]).toBe(8);
+    expect(title?.args[2] as number).toBeLessThan(last(h).plot.y);
+    expect(h.layer().calls('rotate')).toHaveLength(0);
+    // The label's band moves the plot down.
     const plain = show(line([AXIS]), seriesData(one(VS)));
-    expect(last(h).plot.x).toBeGreaterThan(last(plain).plot.x);
+    expect(last(h).plot.y).toBeGreaterThan(last(plain).plot.y);
   });
 
   it('a pin (#93) wins over the limits', () => {
@@ -152,20 +155,23 @@ describe('Canvas 2D right axis (T27-006, VIZ-019)', () => {
       .calls('fillText')
       .filter((c) => (c.args[1] as number) > plot.x + plot.width);
     expect(right.map((c) => c.args[0])).toEqual(expect.arrayContaining(['0', '1k']));
-    // The title, turned along the plot right of the tick labels.
+    // The title, level above the plot at the frame's right edge, in the right axis's colour.
     const title = h
       .layer()
       .calls('fillText')
       .find((c) => c.args[0] === 'Latency');
-    expect(title?.transform[4]).toBeGreaterThan(plot.x + plot.width);
+    expect(title?.args[1] as number).toBeGreaterThan(plot.x + plot.width);
+    expect(title?.args[2] as number).toBeLessThan(plot.y);
     const colour = (k: string): string =>
       seriesPalette.dark[seriesColourIndex(seriesFrame(k, [], []))] ?? '';
+    expect(title?.fillStyle).toBe(colour(K(2)));
     expect(right.some((c) => c.fillStyle === colour(K(2)))).toBe(true);
+    // The left tick labels keep the axis text colour (the engine's `value_labels`).
     const leftLabel = h
       .layer()
       .calls('fillText')
       .find((c) => c.args[0] === '10');
-    expect(leftLabel?.fillStyle).toBe(colour(K(1)));
+    expect(leftLabel?.fillStyle).not.toBe(colour(K(1)));
   });
 
   it('a series bound right is drawn on the right scale', () => {
@@ -173,6 +179,44 @@ describe('Canvas 2D right axis (T27-006, VIZ-019)', () => {
     const s = last(h);
     // The left axis is the left series' own: 0 to 10.
     expect(s.valueAxis).toEqual({ min: 0, max: 10, manual: false });
+  });
+
+  it('a style bound right without a right axis stays on the left (#69 Part 1)', () => {
+    const h = show(line([AXIS], { seriesStyle: { [K(2)]: { axis: 'right' } } }), seriesData(a, b));
+    expect(last(h).valueAxis).toEqual({ min: 0, max: 1000, manual: false });
+  });
+
+  it('every series on the right: the one axis is drawn on the right', () => {
+    const r = line([{ ...AXIS, side: 'right' }], {
+      seriesStyle: { [K(1)]: { axis: 'right' }, [K(2)]: { axis: 'right' } },
+    });
+    const h = show(r, seriesData(a, b));
+    const plot = last(h).plot;
+    const right = h
+      .layer()
+      .calls('fillText')
+      .filter((c) => (c.args[1] as number) > plot.x + plot.width);
+    expect(right.map((c) => c.args[0])).toEqual(expect.arrayContaining(['0', '1k']));
+    const leftOf = h
+      .layer()
+      .calls('fillText')
+      .filter((c) => (c.args[1] as number) < plot.x && c.args[0] === '1k');
+    expect(leftOf).toHaveLength(0);
+  });
+
+  it('a log right axis draws its group on its own scale, the left axis unchanged', () => {
+    const log = line([AXIS, { ...AXIS, side: 'right', scale: { kind: 'log', base: 10 } }], {
+      seriesStyle: { [K(2)]: { axis: 'right' } },
+    });
+    const h = show(log, seriesData(a, b));
+    expect(last(h).valueAxis).toEqual({ min: 0, max: 10, manual: false });
+    const plot = last(h).plot;
+    const right = h
+      .layer()
+      .calls('fillText')
+      .filter((c) => (c.args[1] as number) > plot.x + plot.width)
+      .map((c) => c.args[0]);
+    expect(right).toEqual(expect.arrayContaining(['100', '1k']));
   });
 });
 

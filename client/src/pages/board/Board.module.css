@@ -285,6 +285,7 @@
 }
 
 .panelHeader {
+  position: relative;
   display: flex;
   flex: none;
   align-items: center;
@@ -326,12 +327,18 @@
   font-size: var(--font-size-sm);
 }
 
-/* Tools stay in the tab order and the accessibility tree; they show on hover and focus. */
+/* Tools stay in the tab order and the accessibility tree; they show on hover and focus. They lie
+   over the header's end instead of taking its width, so the title gets the space first (a narrow
+   panel's title is not cut for tools nobody sees); shown, they cover the end of the row. */
 .tools {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: var(--space-1);
   display: flex;
-  flex: none;
   align-items: center;
   gap: var(--space-1);
+  padding-inline-start: var(--space-2);
+  background: var(--surface-1);
   opacity: 0;
   transition: opacity var(--motion-quick) var(--motion-easing-out);
 }
@@ -394,11 +401,9 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .shimmer {
-    animation: none;
-    background: var(--accent);
-  }
+:global(:where(:root[data-motion='reduced'])) .shimmer {
+  animation: none;
+  background: var(--accent);
 }
 
 /* The header's completeness badge (plan #64 A.2): Explore's badge as a button. */
@@ -464,6 +469,12 @@
 }
 
 /* A geomap panel's body (plan #234 Part 3 §4.10): the lazy map fills it. */
+.tableBody {
+  position: relative;
+  height: 100%;
+  min-height: 0;
+}
+
 .geoBody {
   display: flex;
   flex-direction: column;
@@ -748,6 +759,31 @@
   grid-template-rows: minmax(0, 1fr);
 }
 
+/* A stat's notes under its tiles (ADR-0051): the grid notice, the failed baseline and the coverage
+   meter when it is not 100 %. */
+.statStack[data-footer] {
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: var(--space-1);
+}
+
+.statFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+}
+
+.statNotice {
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  line-height: var(--space-5);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .chartCell {
   display: grid;
   min-height: 0;
@@ -935,8 +971,15 @@
   align-self: center;
 }
 
-/* A threshold state change on a refresh crossfades the tag's colours over the refresh follow's
-   token (0 ms under reduced motion). */
+/* A grid's problem counts after its tag (T22-023 (b)): muted, tabular, one line. */
+.statIssuesText {
+  margin-inline-start: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .statChip *,
 .statChip *::before {
   transition:
@@ -1021,6 +1064,48 @@
   align-items: end;
 }
 
+/* An options row that takes the whole width (a stat's Query type, Colour and Orientation). */
+.optionsWide {
+  grid-column: 1 / -1;
+}
+
+/* The state timeline's value mappings (#170): one row each, the remove button last. */
+.mappings {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  align-items: flex-start;
+}
+
+.mappingsTitle {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.mappingList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mappingRow {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: end;
+}
+
+.mappingRange {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-1);
+}
+
 .optionsError {
   margin: 0;
   color: var(--text);
@@ -1095,4 +1180,118 @@
 .queryRefActions {
   display: flex;
   gap: var(--space-2);
+}
+
+/*
+ * The panel editor's table options (#414, T22 §4.7.9): dense 28 px controls, 4–6 px radii, the
+ * columns as rows of handle, visibility, cell and width; a moved row animates for 120 ms.
+ */
+.optionsHint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.tableLegend {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+.tableChecks {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  gap: var(--space-1) var(--space-3);
+  align-items: center;
+}
+
+.tableChecks .tableLegend {
+  flex-basis: 100%;
+}
+
+.tableColumns {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.tableColumnList {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(var(--size-control) * 10);
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  border: var(--border-hairline) solid var(--hairline);
+  border-radius: var(--radius);
+  list-style: none;
+}
+
+.tableColumn {
+  display: grid;
+  grid-template-columns: var(--size-target-min) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.7fr);
+  gap: var(--space-2);
+  align-items: end;
+  padding: var(--space-1) var(--space-2);
+  border-bottom: var(--border-hairline) solid var(--hairline);
+  background: var(--surface-1);
+}
+
+.tableColumn:last-child {
+  border-bottom: 0;
+}
+
+.tableHandle {
+  align-self: center;
+  width: var(--size-target-min);
+  height: var(--size-target-min);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  cursor: grab;
+}
+
+.tableHandle:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.tableHandle:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+.tableField {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+}
+
+.tableCellMore {
+  display: grid;
+  grid-column: 2 / -1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.tableCellMore summary {
+  grid-column: 1 / -1;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+@media (forced-colors: active) {
+  .tableHandle:focus-visible {
+    outline-color: Highlight;
+  }
+
+  .tableColumnList {
+    border-color: CanvasText;
+  }
 }

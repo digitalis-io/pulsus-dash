@@ -531,6 +531,7 @@ components:
         rate_candidate: { type: boolean }
         rate_applied: { type: boolean }
         histogram: { type: boolean }
+        partition: { type: boolean }  # T22 §4.5 (#175): count by (L), or sum by (L) of a rate or increase of a counter; absent = false
         step_ms: { type: integer, format: int64 }
         rate_window_ms: { type: integer, format: int64 }
     FrameValue:
@@ -842,7 +843,7 @@ components:
       additionalProperties: false
       required: [kind]
       properties:
-        kind: { type: string, enum: [auto, line, bars, heatmap, stat, logs, barchart, pie, text, clock, boardList, geomap] }
+        kind: { type: string, enum: [auto, line, bars, heatmap, stat, logs, barchart, pie, text, clock, boardList, geomap, stateTimeline, table, bargauge, histogram] }
         thresholds: { $ref: '#/components/schemas/Thresholds' }
         legend: { $ref: '#/components/schemas/Legend' }
         unit: { $ref: '#/components/schemas/PanelUnit' }
@@ -851,11 +852,11 @@ components:
         # (board.legendFormat.invalid); a widget has none (board.json.unknownKey). Server rules.
         legendFormat: { type: string }
         options: { $ref: '#/components/schemas/VisOptions' }
-        # Board spec v25, the axes version (#408, T27 §6, T27-006): the value axes of line and bars
+        # Board spec v24, the axes version (#408, T27 §6, T27-006): the value axes of line and bars
         # (left and right) and the heatmap's value axis (left, its scale only). Server rules
         # (board.axes.<key>.invalid, board.json.unknownKey on any other kind).
         axes: { $ref: '#/components/schemas/Axes' }
-    # Board spec v25 (#408, T27 §6): a panel's value axes.
+    # Board spec v24 (#408, T27 §6): a panel's value axes.
     Axes:
       type: object
       additionalProperties: false
@@ -922,19 +923,24 @@ components:
         reducer: { type: string, enum: [last, first, mean, min, max, sum, count] }
         baselineOffset: { type: string, enum: [1h, 1d, 7d, 28d] }
         categoryBy: { type: string }
-        sort: { type: string, enum: [valueDesc, valueAsc, label, none, default, incidents] }
+        # A table's sort is 1 to 3 keys (the table version, #414); every other kind's is a name, a
+        # bar gauge's with worst.
+        sort:
+          oneOf:
+            - { type: string, enum: [valueDesc, valueAsc, label, none, default, incidents, worst] }
+            - { type: array, minItems: 1, maxItems: 3, items: { $ref: '#/components/schemas/TableSortKey' } }
         orientation: { type: string, enum: [auto, horizontal, vertical] }
         valueLabels: { type: boolean }
         min: { type: number, format: double }
         max: { type: number, format: double }
         donut: { type: boolean }
-        labels: { type: string, enum: [percent, value, name, none, auto] }
+        labels: { type: string, enum: [percent, value, name, none, auto, columns] }
         parts: { type: boolean }
         layout: { type: string, enum: [single, grid] }
         colourMode: { type: string, enum: [value, background, none] }
         textMode: { type: string, enum: [auto, value, valueAndName, name] }
         graphMode: { type: string, enum: [sparkline, none] }
-        mode: { type: string, enum: [markdown, code, starred, recent, search, tag] }
+        mode: { type: string, enum: [markdown, code, starred, recent, search, tag, basic, gradient, lcd] }
         content: { type: string }
         language: { type: string, enum: [plaintext, json, yaml, sql, promql, logql, go, shell] }
         zones: { type: array, minItems: 1, maxItems: 12, items: { $ref: '#/components/schemas/ClockZone' } }
@@ -965,6 +971,36 @@ components:
         # reduced, with its sparkline; the default) or instant (one instant query at the window's
         # end, no sparkline). Server rules (board.options.queryType.invalid).
         queryType: { type: string, enum: [range, instant] }
+        # Board spec v16, the log-view version (#370, T26 §5.3): a Logs panel's minimap column (true
+        # when absent) and Prettify JSON (false when absent). Bools, no server rule.
+        minimap: { type: boolean }
+        prettify: { type: boolean }
+        # Board spec v17, the log-dedupe version (#372, T26 §5.3): a Logs panel's dedupe (off when
+        # absent). Server rules (board.options.dedupe.invalid).
+        dedupe: { type: string, enum: ['off', exact, numbers, signature] }
+        # Board spec v18, the state-timeline version (#170, T21 §5): a state timeline's value
+        # mappings (at most 32, first match wins), when to draw value texts in segments (auto when
+        # absent), the bar's share of a row (0.5 to 1, 0.9 when absent) and rows per page (1 to 100,
+        # 20 when absent). A range is from <= v < to; a nan mapping is coloured unknown; a series
+        # index is 0 to 7; a text is 1 to 64 code points. Server rules
+        # (board.options.<key>.invalid, board.options.mappings.invalid).
+        mappings: { type: array, maxItems: 32, items: { $ref: '#/components/schemas/ValueMapping' } }
+        showValues: { type: string, enum: [auto, always, never] }
+        rowHeight: { type: number, format: double, minimum: 0.5, maximum: 1 }
+        perPage: { type: integer, minimum: 1, maximum: 100 }
+        # The table version (#414, T22 §4.7.8): a table's rows, reducers (range results), join labels,
+        # columns, filters, footer scope and frozen columns (0 to 3), and a bar gauge's track. A
+        # column's field is unique; its width is a whole 48 to 800; a cell has exactly the members
+        # its type takes; a filter exactly its operator's operands. Server rules
+        # (board.options.<key>.invalid).
+        rows: { type: string, enum: [series, time] }
+        reducers: { type: array, minItems: 1, maxItems: 7, items: { type: string, enum: [last, first, mean, min, max, sum, count] } }
+        joinBy: { type: array, minItems: 1, maxItems: 8, items: { type: string } }
+        columns: { type: array, maxItems: 256, items: { $ref: '#/components/schemas/TableColumn' } }
+        filters: { type: array, maxItems: 32, items: { $ref: '#/components/schemas/TableFilter' } }
+        footerScope: { type: string, enum: [filtered, all] }
+        frozen: { type: integer, minimum: 0, maximum: 3 }
+        track: { type: boolean }
         # Board spec v20, the style version (#405, T27 §6): a line's fill opacity (an integer 0 to
         # 100; absent = auto, the shaded area of ADR-0036), its gradient (only with fillOpacity),
         # its stacking and the stack group (1 to 40 of A-Z a-z 0-9 space _ -; default A). Server
@@ -973,6 +1009,17 @@ components:
         gradientMode: { type: string, enum: [none, opacity, hue, scheme] }
         stack: { type: string, enum: [none, normal, percent] }
         stackGroup: { type: string }
+        # Board spec v21, the histogram version (#208, T21 §5): the bins (auto, count or width;
+        # binCount a whole number 1 to 200, only with count, default 20; binWidth finite with
+        # 0 < w <= 1e15, required with width, never with another mode or a log scale), the value
+        # axis (linear or log), the groups (groupBy above: '' or a label key; stack or overlay) and
+        # the cumulative curve (none, cdf or ecdf). Server rules (board.options.<key>.invalid).
+        binMode: { type: string, enum: [auto, count, width] }
+        binCount: { type: number, format: double }
+        binWidth: { type: number, format: double }
+        scale: { type: string, enum: [linear, log] }
+        groupMode: { type: string, enum: [stack, overlay] }
+        cumulative: { type: string, enum: [none, cdf, ecdf] }
         # Board spec v22, the draw-style version (#406, T27 §6): a line's draw style (line, bars or
         # points; default line), its stroke width (0 to 10 CSS px in 0.5 steps; 0 draws no
         # stroke), its stroke style (solid, dash or dot) and the dash (two integers 1 to 64 CSS px,
@@ -989,7 +1036,7 @@ components:
         transform: { type: string, enum: [none, negativeY] }
         barWidth: { type: number }
         barAlignment: { type: string, enum: [before, centre, after] }
-        # Board spec v24, the interpolation version (#407, T27 §6): how a line joins its samples
+        # Board spec v23, the interpolation version (#407, T27 §6): how a line joins its samples
         # (linear, smooth, stepBefore or stepAfter; default linear), what it draws at a missing
         # value (gap, connect or zero; default gap) and the longest NaN run connect bridges (an
         # integer ms >= 1, only with connect; absent: any run), and the longest join between two
@@ -999,6 +1046,87 @@ components:
         nulls: { type: string, enum: [gap, connect, zero] }
         connectBelowMs: { type: number }
         gapAboveMs: { type: number }
+    # A table's sort key (#414): a field id and a direction.
+    TableSortKey:
+      type: object
+      additionalProperties: false
+      required: [field, dir]
+      properties:
+        field: { type: string, minLength: 1, maxLength: 256 }
+        dir: { type: string, enum: [asc, desc] }
+    # A table's column (#414, T22 §4.7.8): the field id (unique), the width in CSS px, hidden, the
+    # cell type, the alignment, wrap and the footer calculation.
+    TableColumn:
+      type: object
+      additionalProperties: false
+      required: [field]
+      properties:
+        field: { type: string, minLength: 1, maxLength: 256 }
+        width: { type: integer, minimum: 48, maximum: 800 }
+        hidden: { type: boolean }
+        cell: { $ref: '#/components/schemas/TableCell' }
+        align: { type: string, enum: [auto, left, right, center] }
+        wrap: { type: boolean }
+        footer: { type: string, enum: [sum, mean, min, max, count, p95, last] }
+    # A column's cell type (T22-025): colorBackground takes mode (basic, gradient) and row; gauge
+    # mode (basic, gradient, lcd); link url and label; action label and url or pivot; the others
+    # nothing else (server rules).
+    TableCell:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type: { type: string, enum: [auto, colorText, colorBackground, gauge, sparkline, json, tags, markdown, image, link, action, entity, state, heatmap, delta, pivots] }
+        mode: { type: string, enum: [basic, gradient, lcd] }
+        row: { type: boolean }
+        url: { type: string, minLength: 1, maxLength: 2048 }
+        label: { type: string, minLength: 1, maxLength: 256 }
+        pivot: { type: string, enum: [explore, logs, traces, profiles, entity, labelFilter] }
+    # A table's filter (T22 §4.7.2 ColumnFilter): contains takes text, regex pattern, cmp cmp and
+    # value, between from and to, expr expr (server rules).
+    TableFilter:
+      type: object
+      additionalProperties: false
+      required: [field, op]
+      properties:
+        field: { type: string, minLength: 1, maxLength: 256 }
+        op: { type: string, enum: [contains, regex, cmp, between, expr] }
+        text: { type: string, maxLength: 1024 }
+        pattern: { type: string, minLength: 1, maxLength: 256 }
+        cmp: { type: string, enum: ['>', '>=', '<', '<=', '=', '!='] }
+        value: { type: number, format: double }
+        from: { type: number, format: double }
+        to: { type: number, format: double }
+        expr: { type: string, minLength: 1, maxLength: 1024 }
+    # A state timeline value mapping (board spec v18, T21-011).
+    ValueMapping:
+      type: object
+      additionalProperties: false
+      required: [match, text, colour]
+      properties:
+        match: { $ref: '#/components/schemas/ValueMatch' }
+        text: { type: string, minLength: 1, maxLength: 64 }
+        colour: { $ref: '#/components/schemas/MappedColour' }
+    # What a mapping matches: kind value (with value), range (from and to, from < to) or nan
+    # (no members). Server rules.
+    ValueMatch:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [value, range, nan] }
+        value: { type: number, format: double }
+        from: { type: number, format: double }
+        to: { type: number, format: double }
+    # A mapping's colour: role state with a health state, or role series with an index 0 to 7.
+    MappedColour:
+      type: object
+      additionalProperties: false
+      required: [role]
+      properties:
+        role: { type: string, enum: [state, series] }
+        state: { type: string, enum: [ok, watch, degraded, failing, unknown] }
+        index: { type: integer, minimum: 0, maximum: 7 }
     # A geomap's location (T24 §5.11): auto; coords with the lat and lon label keys; geohash with its
     # label (field); or lookup with the label (field), the gazetteer and, for regions only, an ISO
     # 3166-1 alpha-2 country that prefixes a value without '-'.
