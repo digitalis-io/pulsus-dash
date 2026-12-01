@@ -90,6 +90,8 @@ export interface RenderBindings {
     toMs: number | null | undefined,
     cut: boolean,
   ): void;
+  /** #535: the host's emphasised series; absent = none. */
+  readonly frame_set_emphasis?: (id: number, key?: string | null) => void;
   frame_set_theme(id: number, theme: number): void;
   /** #69 Part 1: the events' detail, the zone, the comparison layers, the text resources. */
   readonly frame_set_marks?: (
@@ -444,6 +446,9 @@ export function runRender(b: RenderBindings): void {
         return;
       case 'selection':
         b.frame_set_selection(m.id, [...m.keys], m.fromMs, m.toMs, m.cut === true);
+        break;
+      case 'emphasis':
+        b.frame_set_emphasis?.(m.id, m.key);
         break;
       case 'dispose':
         b.frame_dispose(m.id);

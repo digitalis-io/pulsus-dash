@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FrameSummary, HoverEvent, HoverRow, VisSpec } from '../engine/api';
 import { stackedTotal } from './ChartTooltip';
-import { crosshairText, rowValueText, sortedRows, summaryLabel } from './chartText';
+import { crosshairText, emphasisKey, rowValueText, sortedRows, summaryLabel } from './chartText';
 
 const FROM = Date.UTC(2026, 10, 19, 12);
 const SUMMARY: FrameSummary = {
@@ -73,5 +73,30 @@ describe('no value (nulls zero)', () => {
     };
     expect(crosshairText(spec, h, 'Europe/London')).toContain('no value');
     expect(stackedTotal([row('a', NaN), row('b', 2)])).toBe(2);
+  });
+});
+
+describe('emphasisKey (#535)', () => {
+  const rows: HoverRow[] = [
+    { key: 'a', name: 'a', colourIndex: 0, value: 1 },
+    { key: 'b', name: 'b', colourIndex: 1, value: 3 },
+  ];
+  const at = (source: 'pointer' | 'keyboard', lane?: string): HoverEvent => ({
+    source,
+    tMs: FROM,
+    xCss: 10,
+    yCss: 10,
+    rows,
+    ...(lane === undefined ? {} : { lane }),
+  });
+
+  it("the pointer's line, the keyboard's selected row of the sorted rows, else none", () => {
+    expect(emphasisKey(at('pointer', 'a'), 0)).toBe('a');
+    expect(emphasisKey(at('pointer'), 0)).toBeNull();
+    // Sorted by value: b (3) first.
+    expect(emphasisKey(at('keyboard'), 0)).toBe('b');
+    expect(emphasisKey(at('keyboard'), 1)).toBe('a');
+    expect(emphasisKey(at('keyboard'), 5)).toBeNull();
+    expect(emphasisKey(null, 0)).toBeNull();
   });
 });

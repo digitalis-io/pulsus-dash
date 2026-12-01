@@ -40,7 +40,8 @@
   color: inherit;
 }
 
-.table tbody tr:hover > td {
+.table tbody tr:hover > td,
+.table tbody tr[data-hovered] > td {
   background: var(--surface-hover);
 }
 

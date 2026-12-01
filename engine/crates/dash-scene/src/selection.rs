@@ -3,7 +3,8 @@
 //! `selection.ts` `matchedKeys` and `drawSelectionBand`.
 
 use dash_axes::PlotRect;
-use dash_marks::{Emphasis, OverlayShape};
+use dash_marks::desc::HOVER_DIMMED;
+use dash_marks::{DrawList, Emphasis, EmphasisMode, MarkItem, OverlayShape};
 use dash_scales::Range64;
 use dash_tokens::{ColourRole, Theme, colour, opacity};
 use dash_wire::Chunk;
@@ -66,6 +67,58 @@ pub fn emphasis(matched: Vec<bool>, theme: Theme) -> Emphasis {
         dimmed: opacity::DIMMED,
         focus: colour(theme, ColourRole::Focus),
         underlay_extra_css: 4.0,
+        mode: EmphasisMode::Selection,
+    }
+}
+
+/// The emphasis of a 2D hover on the series `matched` flags (owner request 2026-11-30, #535): the
+/// others at [`HOVER_DIMMED`], the hovered one [`dash_marks::desc::HOVER_WIDTH_SCALE`] times
+/// wider, no underlay.
+pub fn hover_emphasis(matched: Vec<bool>, theme: Theme) -> Emphasis {
+    Emphasis {
+        matched,
+        dimmed: HOVER_DIMMED,
+        focus: colour(theme, ColourRole::Focus),
+        underlay_extra_css: 0.0,
+        mode: EmphasisMode::Hover,
+    }
+}
+
+/// A 2D hover's emphasis of the series with key `key` on `list` (#535), the draw list of a 2D
+/// line frame: each Line item drawing that series and carrying no emphasis of its own gets
+/// [`hover_emphasis`]. Nothing changes when a selection dims any item (an active selection wins
+/// over the hover) or no item draws the series. Only the passes change: the item's data and its
+/// decimation are the same, so nothing is uploaded again.
+pub fn emphasise_2d(list: &mut DrawList, key: u64, theme: Theme) {
+    let selected = list.items.iter().any(|it| {
+        matches!(it, MarkItem::Line { emphasis: Some(e), .. } if e.mode == EmphasisMode::Selection)
+    });
+    if selected {
+        return;
+    }
+    for it in &mut list.items {
+        if let MarkItem::Line {
+            chunk,
+            series,
+            emphasis,
+            ..
+        } = it
+        {
+            if emphasis.is_some() {
+                continue;
+            }
+            let matched: Vec<bool> = (series.start..series.end)
+                .map(|s| {
+                    chunk
+                        .series
+                        .get(s as usize)
+                        .is_some_and(|m| m.key_hash == key)
+                })
+                .collect();
+            if matched.iter().any(|m| *m) {
+                *emphasis = Some(hover_emphasis(matched, theme));
+            }
+        }
     }
 }
 

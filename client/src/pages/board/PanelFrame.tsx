@@ -427,6 +427,9 @@ const PanelChart = memo(function PanelChart({
   const [isolatedKey, setIsolatedKey] = useState<string | null>(null);
   const [sort, setSort] = useState<SortState | null>(null);
   const [hovered, onHover] = useHoveredValues();
+  // #535: the chart's emphasised line and the legend row under the pointer link both ways.
+  const [chartKey, setChartKey] = useState<string | null>(null);
+  const [legendKey, setLegendKey] = useState<string | null>(null);
   const legendRef = useRef<HTMLDivElement>(null);
   // While hovering, the legend keeps its height: a resized chart would end its own hover.
   useHeightLock(legendRef, hovered !== null);
@@ -514,6 +517,8 @@ const PanelChart = memo(function PanelChart({
       {...(view.stale === undefined ? {} : { stale: view.stale })}
       fetching={view.fetching === true}
       onHover={onHover}
+      emphasis={legendKey}
+      onEmphasis={setChartKey}
       legendFormat={view.legendFormat}
       {...(onInspect === undefined ? {} : { onInspect })}
       {...(inspect?.onEmptyClick === undefined ? {} : { onEmptyClick: inspect.onEmptyClick })}
@@ -568,6 +573,8 @@ const PanelChart = memo(function PanelChart({
     ...(colourScale === null
       ? {}
       : { swatchPaint: (r: SeriesRow) => swatchPaint(colourScale, r.last) }),
+    emphasisKey: chartKey ?? legendKey,
+    onRowHover: setLegendKey,
   };
   return (
     <div

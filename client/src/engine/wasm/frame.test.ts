@@ -658,3 +658,23 @@ describe('WasmFrame fit and crossfade (#304 §A.3, ADR-0039)', () => {
     expect(m !== undefined && 'crossfade' in m ? m.crossfade : undefined).toBe(true);
   });
 });
+
+describe('WasmFrame emphasis (#535)', () => {
+  it('posts the key, null to clear; an equal key posts nothing', () => {
+    const { f, p } = frame();
+    const sent = (): unknown[] => p.sent.map((s) => s.msg).filter((m) => m.t === 'emphasis');
+    const k = '00000000000000a1';
+    f.setEmphasis(k);
+    f.setEmphasis(k);
+    expect(sent()).toEqual([{ t: 'emphasis', id: 1, key: k }]);
+    f.setEmphasis(null);
+    f.setEmphasis(null);
+    expect(sent()).toEqual([
+      { t: 'emphasis', id: 1, key: k },
+      { t: 'emphasis', id: 1, key: null },
+    ]);
+    f.dispose();
+    f.setEmphasis(k);
+    expect(sent()).toHaveLength(2);
+  });
+});

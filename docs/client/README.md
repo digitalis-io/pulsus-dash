@@ -707,7 +707,7 @@ The board route requests it when it mounts, alongside the board's read. One Susp
 every grid of the board (the top panels and each section's), so they appear together: until the
 chunk arrives the board shows an empty, `aria-busy` container, and no grid is placed above another
 that has not yet loaded (a panel below the fold never sees the viewport and never queries, T07-012). Both are listed in `bundle-budgets.json` and checked against
-the 120 KB brotli `lazyChunk` budget (sizes in [JavaScript supply chain](supply-chain.md#react-grid-layout);
+the 122 KB brotli `lazyChunk` budget (sizes in [JavaScript supply chain](supply-chain.md#react-grid-layout);
 after #111 the board chunk is 16 788 bytes and the grid 18 112).
 
 **Panel editor** (`PanelEditor.tsx`, #90; IA-015, T08-017). The editor is the kit's `ModalDialog`
