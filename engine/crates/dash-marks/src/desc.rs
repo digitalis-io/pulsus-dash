@@ -415,17 +415,28 @@ pub struct Emphasis {
     pub focus: Rgba8,
     /// The underlay is this much wider than the line, CSS px.
     pub underlay_extra_css: f32,
-    /// What the emphasis is (#535; stub).
+    /// What the emphasis is (#535): a selection (the underlay) or a hover (wider, no underlay).
     pub mode: EmphasisMode,
 }
 
-/// What a Line item's [`Emphasis`] is (#535; stub).
+/// What a Line item's [`Emphasis`] is (#535).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EmphasisMode {
+    /// The page selection (ADR-0025): the matched series over a `focus` underlay, no area.
     #[default]
     Selection,
+    /// A hovered series (owner request 2026-11-30, #535): drawn last at [`HOVER_WIDTH_SCALE`]
+    /// times the item's width with no underlay; the others composited at `dimmed`
+    /// ([`HOVER_DIMMED`]); the item's area (ADR-0036) kept.
     Hover,
 }
+
+/// The opacity of the other series under a 2D hover's emphasis (#535): about 60 %, as the 3D
+/// hover dims its other lanes.
+pub const HOVER_DIMMED: f32 = 0.6;
+
+/// The hovered series' width against the item's (#535), as the 3D hover's lane.
+pub const HOVER_WIDTH_SCALE: f32 = 1.5;
 
 /// A Line item's area (ADR-0036): a vertical gradient under each join, `alpha_top` at the plot's
 /// top edge to 0 at its bottom, drawn before any stroke of the layer.

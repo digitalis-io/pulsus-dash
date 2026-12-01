@@ -23,7 +23,7 @@ pub use area::{AreaPiece, PieceClass, area_pieces, join_ends};
 pub use build::{Built, StageInfo, build, build_frame};
 pub use camera::{Camera, MorphCamera, OrbitCamera, PlotCamera, Projection, YRange};
 pub use depth::{DepthPlan, MAX_SERIES_3D, lane_alpha, plane_alpha};
-pub use selection::{SelectionIn, emphasis, emphasise_2d, matched, selection_band};
+pub use selection::{SelectionIn, emphasis, emphasise_2d, hover_emphasis, matched, selection_band};
 pub use spec::{
     AxisPlacement, AxisScale, AxisSide, AxisSpec, LineSpec, MAX_THRESHOLDS, Placement, RegionBand,
     ScaleSpec, SeriesStyle, SpecError, ThresholdDirection, ThresholdDisplay, ThresholdLine,

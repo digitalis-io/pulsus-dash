@@ -439,16 +439,32 @@ pub fn page_overlay_list(
     list
 }
 
-/// A gallery page with series `key` emphasised as a 2D hover draws it (#535; stub: plain).
+/// Renders a gallery page with the series of key `key` emphasised as a 2D hover draws it (#535,
+/// dash-scene `emphasise_2d`): wider over the others dimmed.
 pub fn render_page_emphasis(
     ctx: &GpuContext,
     page: GalleryLine,
     theme: Theme,
     css: Size64,
     dpr: f32,
-    _key: u64,
+    key: u64,
 ) -> Image {
-    render_page(ctx, page, theme, css, dpr, None)
+    let mut list = page_overlay_list(
+        page,
+        theme,
+        css,
+        dpr,
+        None,
+        OverlayAt::default(),
+        &SelectionIn::default(),
+    );
+    dash_scene::emphasise_2d(&mut list, key, theme);
+    let mut r = Renderer::new(
+        ctx,
+        wgpu::TextureFormat::Rgba8Unorm,
+        RendererOptions::default(),
+    );
+    render_list(ctx, &mut r, &list)
 }
 
 pub const WHITE: Rgba8 = Rgba8([255, 255, 255, 255]);
