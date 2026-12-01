@@ -48,6 +48,7 @@ export function fromRange(r: RangeFrame & { readonly countLike?: true }): Explor
     series: r.series,
     stepMs: r.stepMs,
     completeness: r.completeness,
+    ...(r.countLike === true ? { countLike: true as const } : {}),
   };
 }
 

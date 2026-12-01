@@ -342,10 +342,12 @@ describe('unit:decode-logs (plan #65 Part B §3.5, T04-010)', () => {
     expect(r.kind).toBe('series');
     const rest: Json = { ...metric };
     delete rest['kind'];
+    // A count of log lines, on its full grid already (T27-002): the same frames, marked.
     expect(r).toEqual({
       kind: 'series',
       planned: decodeLogqlPlanned(metric['planned'], '/planned'),
       ...decodeRangeFrame(rest),
+      countLike: true,
     });
     const v = decodeVolume(logGolden('logql-volume.json'));
     expect(v.series.map((s) => s.labels['level'])).toEqual([

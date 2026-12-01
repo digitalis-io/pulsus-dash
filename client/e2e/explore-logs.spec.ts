@@ -8,7 +8,16 @@
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { fakeRequests, runShift } from './fake.ts';
-import { brushTargets, ns, open, searchOf, timeTrigger, waitReady } from './helpers.ts';
+import {
+  brushTargets,
+  ns,
+  open,
+  plotOf,
+  plotX,
+  searchOf,
+  timeTrigger,
+  waitReady,
+} from './helpers.ts';
 
 /** 2026-01-01T12:00Z: the window of the log transcripts (§3.13). */
 const L0 = Date.UTC(2026, 0, 1, 12);
@@ -206,6 +215,17 @@ test.describe('e2e:logs (fake)', () => {
     await expect(list(page)).toHaveCount(0);
     await expect(page.getByRole('heading', { level: 2, name: 'Volume' })).toHaveCount(0);
     await expect(page.getByRole('alert')).toHaveCount(0);
+    // A count of log lines is on the full 5 s grid (T27-002, owner decision 2026-12-01): between the
+    // transcript's samples (every 30 min) the step under the pointer has no sample, drawn as 0.
+    const f = ready(page);
+    const plot = await plotOf(f);
+    const box = await f.boundingBox();
+    if (box === null) throw new Error('no box');
+    const x = Math.round(plotX(box.x, plot, L0 + 15 * MIN, L0, L0 + HOUR));
+    await page.mouse.move(x, box.y + plot.y + plot.height / 2);
+    const tip = f.locator('[data-chart-tooltip]');
+    await expect(tip).toBeVisible();
+    await expect(tip.locator('[data-row] [data-value]')).toHaveText(['no value', 'no value']);
   });
 
   test('e2e:logs-cancel', async ({ page, request }, info) => {

@@ -102,7 +102,9 @@ describe('unit:logql-count-decode (T27-002, owner decision 2026-12-01)', () => {
     start: 0,
     end: 50,
     step: 10,
-    frames: [{ key: '0123456789abcdef', labels: { host: 'a' }, timestamps: [10, 40], values: [3, 5] }],
+    frames: [
+      { key: '0123456789abcdef', labels: { host: 'a' }, timestamps: [10, 40], values: [3, 5] },
+    ],
     completeness: { truncated: false, warnings: [], infos: [], query_id: 'q1', data_age_ms: 0 },
   });
 
