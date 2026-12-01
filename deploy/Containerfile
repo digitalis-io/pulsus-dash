@@ -1,0 +1,11 @@
+# The Pulsus Dash release image (make image; docs/operations/deploy.md). The build context is
+# build/release/ from make release. distroless static: CA certificates, tzdata and the nonroot user
+# (65532), no shell. Pinned by the index digest of static-debian12:nonroot.
+FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
+ARG ARCH=amd64
+COPY --chmod=0555 pulsus-dash-linux-${ARCH} /usr/local/bin/pulsus-dash
+COPY --chmod=0444 schema.sql roles.sql /usr/share/pulsus-dash/
+USER 65532:65532
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/pulsus-dash"]
+CMD ["serve"]

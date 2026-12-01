@@ -20,7 +20,7 @@ import { fakeEngine } from '../test/fakeEngine';
 import { installResizeObserver } from '../test/fakeResizeObserver';
 import { drain, fn, scriptedRange, type FnSeries, type RangeCall } from '../test/rangeApi';
 import { BoardRunProvider } from './boardRun';
-import { panelView, type PanelView } from './panelRun';
+import { panelRunKey, panelView, sameExceptWindow, sameKey, type PanelView } from './panelRun';
 import { usePanelRun, type PanelRun } from './usePanelRun';
 
 const H = 3_600_000;
@@ -214,7 +214,7 @@ describe('store-backed panel run (#304 §4.1)', () => {
     await m.go(T0 + H, T0 + 2 * H);
     // The first render after the commit holds the new window.
     const o = m.recs.get('p')?.run?.outcome;
-    expect(o?.key[8]).toBe(T0 + H);
+    expect(o?.key[9]).toBe(T0 + H);
     expect(
       o?.held?.kind === 'series' ? o.held.series[0]?.timestamps[0] : undefined,
     ).toBeLessThanOrEqual(T0 + H);
@@ -252,7 +252,7 @@ describe('store-backed panel run (#304 §4.1)', () => {
     expect(visible.filter((c) => c.signal?.aborted === true)).toHaveLength(9);
     visible[9]?.respond({ series: ONE, scope: STUB });
     await waitFor(() => {
-      expect(m.recs.get('p')?.run?.outcome?.key[8]).toBe(T0 + 9 * DAY);
+      expect(m.recs.get('p')?.run?.outcome?.key[9]).toBe(T0 + 9 * DAY);
     });
   });
 
@@ -594,7 +594,51 @@ describe('two PromQL points per CSS px (short peaks survive)', () => {
     late?.respond({ series: ONE, scope: STUB });
     await drain();
     expect(m.recs.get('p')?.run?.rank).toBe(1);
-    expect(m.recs.get('p')?.run?.outcome?.key[8]).toBe(next.fromMs);
+    expect(m.recs.get('p')?.run?.outcome?.key[9]).toBe(next.fromMs);
     expect(drawnStep(m.recs.get('p')?.views.at(-1))).toBe(30_000);
+  });
+});
+
+// usePanelRun rank (#543, SRF-079): a line panel's topk sends rank mean on one direct request (a
+// ranked run is not store-eligible); rankBy step runs through the store with no rank; the run keys
+// differ by the rank.
+describe('usePanelRun rank', () => {
+  const W = { fromMs: T0, toMs: T0 + H };
+  it('a ranked run sends rank mean, directly', async () => {
+    const m = mount([panel('r', 'topk(10, x)')], W);
+    m.api.auto = answer(ONE);
+    await waitFor(() => {
+      expect(m.recs.get('r')?.run?.outcome).not.toBeNull();
+    });
+    expect(m.api.calls.length).toBeGreaterThan(0);
+    for (const c of m.api.calls) {
+      expect(c.req.rank).toBe('mean');
+      expect([c.req.fromMs, c.req.toMs]).toEqual([W.fromMs, W.toMs]);
+    }
+    expect(m.recs.get('r')?.run?.store).toBe('off');
+  });
+
+  it('rankBy step: no rank, through the store', async () => {
+    const step: DataPanelSpec = {
+      ...panel('s', 'topk(10, x)'),
+      query: { lang: 'promql', text: 'topk(10, x)', rankBy: 'step' },
+    };
+    const m = mount([step], W);
+    m.api.auto = answer(ONE);
+    await waitFor(() => {
+      expect(m.recs.get('s')?.run?.outcome).not.toBeNull();
+    });
+    for (const c of m.api.calls) expect(c.req.rank).toBeUndefined();
+    expect(m.recs.get('s')?.run?.store).toBe('held');
+  });
+
+  it('the run keys differ by the rank', () => {
+    const r = { text: 'topk(10, x)', vars: '[]' };
+    const a = panelRunKey('demo', 'p', r, 'mean', 'range', 15_000, W, null);
+    const b = panelRunKey('demo', 'p', r, null, 'range', 15_000, W, null);
+    expect(a).toHaveLength(12);
+    expect(sameKey(a, b)).toBe(false);
+    expect(sameExceptWindow(a, b)).toBe(false);
+    expect(a[6]).toBe('mean');
   });
 });

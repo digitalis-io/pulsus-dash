@@ -205,7 +205,8 @@ test.describe('e2e:explore (fake)', () => {
 
   test('e2e:explore-truncation', async ({ page, request }, info) => {
     const T = Date.UTC(2026, 2, 1 + idx(info));
-    await open(page, exploreUrl('topk(1000, up)', T, T + HOUR));
+    // Per step (#543): the truncated transcript answers the text as written.
+    await open(page, exploreUrl('topk(1000, up)', T, T + HOUR, '&rank=step'));
     const box = page.getByRole('status', { name: 'Query notices' });
     await expect(box).toContainText('Partial data');
     await expect(box).toContainText('results truncated due to limit');

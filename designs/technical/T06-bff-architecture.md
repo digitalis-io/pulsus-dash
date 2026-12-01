@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.15-rc · 2026-11-27 |
+| **Version** | 1.16-rc · 2026-12-01 |
 | **Milestone** | M-UI1 (gateway, planner host, PulsusDB client, L1 cache, self-telemetry) → M-UI3 (split roles, Redis L2, workers, leases) → M-UI4 (evaluator, notifier, ai roles, HA) → M-UI6 (OIDC auth, multi-tenant quotas UI, audit export) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (supersedes ADR-0001 for the server), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T06-bff-architecture.md (not tracked) |
@@ -479,8 +479,13 @@ pub struct ResultKey {
     step_ms: u64, tile_start_ms: i64,
     level: RollupLevel,        // predicted level (T07 §4.3), so a level change is a different key
     lookback_ms: Option<u64>,
+    rank: Option<RankBy>,      // a stable top-k's statistic (T07-032, #543): a ranked and a per-step answer differ
 }
 ```
+
+*(#543.)* The key includes the request's `rank`: a stable top-k's answer (T07-032) is the set the
+BFF kept over the whole window, so it is never shared with the per-step answer of the same text, nor
+cut into tiles from another window.
 
 #### T06-012 — Cache keys are scope-rewritten, never per user
 **MUST** — Every cross-session cache entry and singleflight key MUST be derived from the
@@ -1010,3 +1015,4 @@ Feature flags in runtime settings: `redis_l2`, `explain_sampling`, `h2c`, `r1_ar
 | 1.13-rc | 2026-11-27 | #68 Part D1: T06-011 dated amendment, the PromQL range route serialises Arrow (DSF) when the request asks for it and JSON otherwise, failures after the header in band, `Vary: Accept`, one error mapping for the envelope and `error/1`; §5.1 routes table: the range route's formats |
 | 1.14-rc | 2026-11-27 | #289: T06-029 covers the variable values route (`postVariableValues`: the selector planned by T07-031, `planned.match`) and the structured `vars` of the query routes |
 | 1.15-rc | 2026-11-27 | #304 ([ADR-0038](../adr/0038-page-range-store-and-scope-lease.md)): §5.1 the bootstrap's tenants carry `scope_epoch` and `scope_seq`; the PromQL range route takes `step_ms` and `range_ms` and sends the scope headers (T04 §5.2 v1 note); `tenant_bindings.scope_seq` from one global sequence, never lowered |
+| 1.16-rc | 2026-12-01 | #543 ([ADR-0070](../adr/0070-stable-top-k-in-the-bff.md)): §4.4 the L1 result key includes the request's `rank` (T07-032); the PromQL range route takes `rank` and answers `planned.rank` |

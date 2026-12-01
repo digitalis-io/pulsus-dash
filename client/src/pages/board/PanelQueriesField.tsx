@@ -3,7 +3,8 @@
  * Query field. Add query and Add expression add refs B–D (the first free letter, at most four);
  * with two or more, each ref is a block with its letter, Move up, Move down and Remove, its Query
  * field (PromQL or LogQL, `Query B`) or Expression field (`Expression C`, a text such as `A / B`),
- * and its Legend name. Edits go to the draft at once (one data ref left writes `query` again,
+ * and its Legend name; a PromQL query that may hold a top-k has its Rank series by (#543). Edits go
+ * to the draft at once (one data ref left writes `query` again,
  * `withQueries`); a ref runs on its field's Run rules, the others keep their run texts. Every data
  * ref has the panel's language.
  */
@@ -18,6 +19,7 @@ import {
   type RefQuery,
   type RunTexts,
 } from '../../boards/panelQueries';
+import type { RankBy } from '../../boards/rank';
 import type { PanelRun } from '../../boards/usePanelRun';
 import type { Diagnostic } from '../../editor/lang/types';
 import { t } from '../../i18n/t';
@@ -29,6 +31,7 @@ import { isLegendFormat } from '../../vis/legendFormat';
 import styles from './Board.module.css';
 import { PanelLogqlField } from './PanelLogqlField';
 import { PanelQueryField } from './PanelQueryField';
+import { RankByField } from './RankByField';
 
 export interface PanelQueriesFieldProps {
   readonly panel: DataPanelSpec;
@@ -46,6 +49,17 @@ export interface PanelQueriesFieldProps {
 }
 
 const NO_DIAGNOSTICS: readonly Diagnostic[] = Object.freeze([]);
+
+/** `q` with `rankBy` (#543), or without the key for mean (undefined). */
+function withRankBy(q: RefQuery, rankBy: RankBy | undefined): RefQuery {
+  const rest: RefQuery = {
+    ref: q.ref,
+    lang: q.lang,
+    text: q.text,
+    ...(q.legendFormat === undefined ? {} : { legendFormat: q.legendFormat }),
+  };
+  return rankBy === undefined ? rest : { ...rest, rankBy };
+}
 
 /** `texts` without `ref`. */
 function withoutRef(texts: RunTexts, ref: QueryRef): RunTexts {
@@ -128,7 +142,19 @@ export function PanelQueriesField(p: PanelQueriesFieldProps): JSX.Element {
       );
     }
     return q.lang === 'promql' ? (
-      <PanelQueryField {...common} onDegraded={p.onDegraded} />
+      <>
+        <PanelQueryField {...common} onDegraded={p.onDegraded} />
+        <RankByField
+          kind={panel.vis.kind}
+          text={q.text}
+          value={q.rankBy}
+          readOnly={readOnly}
+          label={multi ? t('rank.labelRef', { ref: q.ref }) : t('rank.label')}
+          onChange={(rankBy) => {
+            set(at(i, withRankBy(q, rankBy)));
+          }}
+        />
+      </>
     ) : (
       <PanelLogqlField {...common} />
     );
@@ -231,7 +257,12 @@ function RefLegendField({
       label={t('editor.legendFormatRef', { ref: q.ref })}
       value={q.legendFormat ?? ''}
       onChange={(next) => {
-        const rest = { ref: q.ref, lang: q.lang, text: q.text };
+        const rest = {
+          ref: q.ref,
+          lang: q.lang,
+          text: q.text,
+          ...(q.rankBy === undefined ? {} : { rankBy: q.rankBy }),
+        };
         onChange(next === '' ? rest : { ...rest, legendFormat: next });
       }}
       error={error ?? (local ? t('field.board.legendFormat.invalid') : null)}

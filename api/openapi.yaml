@@ -451,6 +451,11 @@ components:
         step_ms: { type: integer, format: int64, minimum: 15000, maximum: 86400000 }   # a PromQL ladder step (#304); absent = from width_px
         range_ms: { type: integer, format: int64, minimum: 1, maximum: 9007199254740991 }   # the window of the range macros (#304); absent = to − from
         filters: { $ref: '#/components/schemas/LabelFilters' }   # the board's f= (#193): equality matchers on every selector
+        # Stable top-k (#543, SRF-079, T07-032): a topk or bottomk at the top of the query (under
+        # parentheses, sort, sort_desc, unary minus and arithmetic with a number) selects one set
+        # over the whole range, by this statistic of each series of its inner expression; absent =
+        # per step (PromQL's own). A bad value is 400 /rank field.range, before any I/O.
+        rank: { type: string, enum: [mean, max, p95, last] }
     PromInstantRequest:
       type: object
       additionalProperties: false
@@ -534,6 +539,24 @@ components:
         partition: { type: boolean }  # T22 §4.5 (#175): count by (L), or sum by (L) of a rate or increase of a counter; absent = false
         step_ms: { type: integer, format: int64 }
         rate_window_ms: { type: integer, format: int64 }
+        rank: { $ref: '#/components/schemas/PlannedRank' }   # present iff the request ranked and the text has a topk or bottomk (#543)
+    PlannedRank:
+      description: >-
+        A plan's stable top-k (#543, SRF-079, T07-032). Applied, one set over the range: op, k,
+        grouped (a by or without clause) and by. Declined, the text as written ran per step:
+        reason k (k is not a number from 1 to 1000), shape (the top-k is not at the top) or
+        too_many (the inner expression's read was cut; series is how many were read).
+      type: object
+      additionalProperties: false
+      required: [applied, by]
+      properties:
+        applied: { type: boolean }
+        op: { type: string, enum: [topk, bottomk] }
+        k: { type: integer, minimum: 1, maximum: 1000 }
+        grouped: { type: boolean }
+        by: { type: string, enum: [mean, max, p95, last] }
+        reason: { type: string, enum: [k, shape, too_many] }
+        series: { type: integer, minimum: 1 }
     FrameValue:
       description: A finite number; the string NaN, +Inf or -Inf; or null for an absent point (T04-005).
       x-go-type: json.RawMessage   # generated gateway type for our own output; not upstream decoding (the generated file imports encoding/json)
@@ -774,7 +797,7 @@ components:
         name: { type: string, pattern: '^[A-Za-z_][A-Za-z0-9_]{0,63}$' }
         label: { type: string, maxLength: 100 }            # '' shows the name
         kind: { type: string, enum: [query, custom, constant] }
-        query: { $ref: '#/components/schemas/Query' }      # text: label_values(...), at most 4096 bytes
+        query: { $ref: '#/components/schemas/VariableQuery' }      # text: label_values(...), at most 4096 bytes
         values: { type: array, minItems: 1, maxItems: 200, items: { type: string, minLength: 1, maxLength: 200 } }
         multi: { type: boolean }
         includeAll: { type: boolean }
@@ -828,6 +851,11 @@ components:
         lang: { type: string, enum: [promql, logql, expression] }
         text: { type: string, maxLength: 16384 }
         legendFormat: { type: string }
+        # Board spec v28, the rank version (#543, SRF-079): a PromQL ref's stable top-k statistic,
+        # mean when absent; step ranks per step. Server rules (board.query.rankBy.invalid; on an
+        # expression or LogQL ref board.query.rankBy.lang).
+        rankBy: { $ref: '#/components/schemas/RankBy' }
+    RankBy: { type: string, enum: [mean, max, p95, last, step] }
     Grid:
       type: object
       additionalProperties: false
@@ -837,7 +865,10 @@ components:
         y: { type: integer, minimum: 0, maximum: 9999 }
         w: { type: integer, minimum: 1, maximum: 12 }
         h: { type: integer, minimum: 1, maximum: 100 }
-    Query: { type: object, additionalProperties: false, required: [lang, text], properties: { lang: { type: string, enum: [promql, logql] }, text: { type: string, maxLength: 16384 } } }
+    # A query variable's query (board spec v9, #289): its language and text.
+    VariableQuery: { type: object, additionalProperties: false, required: [lang, text], properties: { lang: { type: string, enum: [promql, logql] }, text: { type: string, maxLength: 16384 } } }
+    # A panel's query; rankBy (board spec v28, the rank version, #543): as PanelQueryRef's.
+    Query: { type: object, additionalProperties: false, required: [lang, text], properties: { lang: { type: string, enum: [promql, logql] }, text: { type: string, maxLength: 16384 }, rankBy: { $ref: '#/components/schemas/RankBy' } } }
     Vis:
       type: object
       additionalProperties: false

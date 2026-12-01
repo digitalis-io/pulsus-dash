@@ -13,12 +13,14 @@ import {
   isMultiQuery,
   MAX_PANEL_QUERIES,
   panelQueries,
+  referencedRefs,
   refRuns,
   savedRunTexts,
   type QueryRef,
   type RefRun,
   type RunTexts,
 } from './panelQueries';
+import { rankToSend, type RankEntry, type RankStat } from './rank';
 import { usePanelRun, type PanelRun, type PanelRunInput } from './usePanelRun';
 
 export interface PanelRunsInput extends Omit<PanelRunInput, 'text' | 'active'> {
@@ -36,6 +38,11 @@ export interface PanelRuns {
    * the Inspector's origin show, beside `primaryQuery`'s language.
    */
   readonly primary: PanelRun;
+  /**
+   * The stable top-k note's entries (#543), in ref order: each ref's `planned.rank`, or, for a
+   * source an expression uses that would rank, why it runs per step (§4.2).
+   */
+  readonly ranks: readonly RankEntry[];
 }
 
 /** The slot panel of `r`: the panel with `r`'s query alone (a one-query panel is itself). */
@@ -43,6 +50,29 @@ function slotPanel(panel: DataPanelSpec, r: RefRun | undefined, multi: boolean):
   if (!multi || r === undefined) return panel;
   const rest = Object.entries(panel).filter(([k]) => k !== 'queries');
   return { ...(Object.fromEntries(rest) as DataPanelSpec), query: { lang: r.lang, text: r.text } };
+}
+
+/**
+ * What each ref's range run sends (#543, §4.2): an expression none, and a data ref an expression
+ * names in the text it runs (its run text, else its saved text) none either (it runs per step, as
+ * its expansion does), with that expression's ref; every other ref `rankToSend` of the panel's
+ * kind, its `rankBy` and its run text.
+ */
+function refRanks(
+  panel: DataPanelSpec,
+  refs: readonly RefRun[],
+  texts: RunTexts,
+): readonly { readonly rank: RankStat | null; readonly usedBy: QueryRef | null }[] {
+  const saved = panelQueries(panel);
+  const users = saved.filter((q) => q.lang === 'expression');
+  return refs.map((r) => {
+    const q = saved.find((x) => x.ref === r.ref);
+    if (q === undefined || q.lang === 'expression') return { rank: null, usedBy: null };
+    const own = rankToSend(panel.vis.kind, q.rankBy, r.text);
+    const user = users.find((e) => referencedRefs(texts[e.ref] ?? e.text).includes(r.ref));
+    if (user === undefined) return { rank: own, usedBy: null };
+    return { rank: null, usedBy: own === null ? null : user.ref };
+  });
 }
 
 /** The run of a refused expression: the slot's idle run, blocked with the refusal. */
@@ -76,10 +106,15 @@ export function usePanelRuns(a: PanelRunsInput): PanelRuns {
   const p1 = useMemo(() => slotPanel(panel, r1, multi), [panel, r1, multi]);
   const p2 = useMemo(() => slotPanel(panel, r2, multi), [panel, r2, multi]);
   const p3 = useMemo(() => slotPanel(panel, r3, multi), [panel, r3, multi]);
+  const ranks = useMemo(
+    () => refRanks(panel, refs, JSON.parse(textsKey) as RunTexts),
+    [panel, refs, textsKey],
+  );
   const slot = (p: DataPanelSpec, r: RefRun | undefined, i: number): PanelRunInput => ({
     ...a,
     panel: p,
     text: r?.text ?? '',
+    rank: ranks[i]?.rank ?? null,
     // Slot 0 always runs (a one-query panel); B–D only for a ref that can run.
     active:
       i === 0 ? r?.refused === null || r === undefined : r !== undefined && r.refused === null,
@@ -97,13 +132,21 @@ export function usePanelRuns(a: PanelRunsInput): PanelRuns {
     });
     const dataIndex = panelQueries(panel).findIndex((q) => q.lang !== 'expression');
     const primary = list[Math.max(0, dataIndex)]?.run ?? s0;
-    if (!multi) return { run: list[0]?.run ?? s0, refs: list, primary };
+    const notes: RankEntry[] = [];
+    list.forEach(({ ref, run }, i) => {
+      const usedBy = ranks[i]?.usedBy ?? null;
+      const planned = run.outcome?.planned.rank;
+      if (usedBy !== null)
+        notes.push({ ref, rank: { applied: false, reason: 'expression', expr: usedBy } });
+      else if (planned !== undefined && ranks[i]?.rank !== null) notes.push({ ref, rank: planned });
+    });
+    if (!multi) return { run: list[0]?.run ?? s0, refs: list, primary, ranks: notes };
     const parts: RunPart[] = refs.map((r, i) => ({
       ref: r.ref,
       legendFormat: r.legendFormat,
       run: list[i]?.run ?? s0,
       blank: r.refused === null && r.text.trim() === '',
     }));
-    return { run: mergeRuns(parts, legend), refs: list, primary };
-  }, [s0, s1, s2, s3, refs, multi, legend, panel]);
+    return { run: mergeRuns(parts, legend), refs: list, primary, ranks: notes };
+  }, [s0, s1, s2, s3, refs, multi, legend, panel, ranks]);
 }

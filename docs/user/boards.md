@@ -213,6 +213,9 @@ and what the server makes of it:
   draw as a heatmap, a scalar (for example `scalar(vector(1)) / 0`) as a stat, and everything else
   as a line. A visualisation you choose in the panel editor is saved with the panel and always
   wins; changing it redraws the result without asking the server again.
+- **Top-k over the range.** `topk(10, …)` and `bottomk(10, …)` pick one set of series over the
+  whole time range, not a new set at every step, so a line panel draws ten continuous lines
+  instead of many broken fragments. See [Top-k over the range](#top-k-over-the-range).
 
 What a panel shows:
 
@@ -249,6 +252,42 @@ such as UTC or Europe/London."
 
 In the development build (`npm run dev`) the panels run against the in-app stub, which plans the
 query as the server does and answers with seeded synthetic series.
+
+### Top-k over the range
+
+In PromQL, `topk(10, X)` keeps the ten highest series at each step on its own, so over 6 h a chart
+of it shows many pods, each in pieces. Dash instead picks the ten series of `X` that rank highest
+over the whole range and draws each of them in full. The panel header says so: **Top 10 by mean
+over the range** (or **Bottom 3 per group by last value** for `bottomk by (…)`).
+
+Choose how to rank in the panel editor, under the query: **Rank series by**
+
+| Choice | Ranks each series by |
+|---|---|
+| Mean over the range (default) | its average over the range |
+| Max over the range | its highest value |
+| p95 over the range | its 95th percentile |
+| Last value | its latest value |
+| Per step (raw PromQL) | nothing: the query runs exactly as written, a new top k at every step |
+
+It applies to line, bar, heatmap, state timeline and Auto panels. Stats, tables, gauges, bar
+charts, pies and histograms always run the query as written. The query you wrote is saved
+unchanged; the choice is saved with the panel (Mean is the default and is not stored).
+
+The top-k may sit under `sort(…)`, `sort_desc(…)`, a minus sign or arithmetic with a number (for
+example `100 - topk(5, …)` or `topk(5, …) / 1e3`). When Dash cannot rank, the query runs per step
+and the note says why:
+
+| Note | Why |
+|---|---|
+| Per step: k must be a number from 1 to 1000 | `k` is a variable expression, a fraction or over 1000 |
+| Per step: this query shape is ranked at each step | the top-k is inside another function, compared or combined with another query |
+| Too many series to rank over this range (577+); showing per step | the series behind the top-k did not fit in one answer; narrow the range |
+| A: Per step: used by expression B | the query is used by an expression ref, which is computed per step, so its source is too |
+
+On a refresh the set is chosen again for the new window; when it changes, the old lines fade out
+as the new ones come in, and a series that stays keeps its colour. Alert rules and their backtests
+always evaluate `topk` per step, as PromQL does.
 
 ### LogQL panels
 

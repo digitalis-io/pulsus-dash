@@ -47,6 +47,7 @@ bucket (no future buckets).
 | no bar chart baseline run | a bar chart with a baseline offset or its ghost |
 | not degraded (#147) | a degraded run |
 | not bypassed (below) | a bypassed identity |
+| no `rank` (a run per step) | a ranked run (#543, [stable top-k](panels.md#stable-top-k-543)): its set depends on the whole window, so it is one direct request, never cut into buckets |
 
 Flanks and the ladder are for these line panels and Explore's chart. Board panels of other kinds
 keep one request per window: their recorded e2e data selects windows by start, and their pan and

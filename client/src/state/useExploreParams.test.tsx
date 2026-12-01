@@ -40,7 +40,7 @@ describe('useExploreParams', () => {
   it('reads the explore keys and writes them with replace or push', async () => {
     const base = '/t/demo/explore/metrics?from=now-1h&to=now&refresh=off';
     const { router, hook } = setup(`${base}&q=up`);
-    expect(hook().params).toEqual({ q: 'up', vis: 'auto', rate: 'auto' });
+    expect(hook().params).toEqual({ q: 'up', vis: 'auto', rate: 'auto', rank: 'mean' });
 
     await act(async () => {
       hook().set({ vis: 'bars' }, { replace: true });
@@ -63,6 +63,6 @@ describe('useExploreParams', () => {
     expect(router.state.location.search).toBe(
       '?from=now-1h&to=now&refresh=off&q=x&rate=off&vis=bars',
     );
-    expect(hook().params).toEqual({ q: 'x', vis: 'bars', rate: 'off' });
+    expect(hook().params).toEqual({ q: 'x', vis: 'bars', rate: 'off', rank: 'mean' });
   });
 });

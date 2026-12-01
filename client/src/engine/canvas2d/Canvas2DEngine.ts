@@ -84,7 +84,7 @@ import {
   type LayerModel,
   type LineReveal,
 } from './draw';
-import { REVEAL_ARM_MS, REVEAL_MS, revealAt, sameSeries } from '../controller/morph';
+import { REVEAL_ARM_MS, REVEAL_MS, revealAt, sameKeys, sameSeries } from '../controller/morph';
 import { statValue } from '../../data/frames';
 import { sparkRange } from './sparkline';
 import { StatTween, type StatShown } from './statMotion';
@@ -584,7 +584,11 @@ class Canvas2DFrame implements ChartFrame {
     this.statTween = counts && follow ? this.statMotion(data) : null;
     // A fixed range's refresh: the changed points crossfade under the easing axis.
     const changed =
-      line && follow && this.ctl.followInPlace && !sameSeries(prev.series, data.series);
+      line &&
+      follow &&
+      ((this.ctl.followInPlace && !sameSeries(prev.series, data.series)) ||
+        // A ranked set that changed (#543, T27-015): the set drawn before fades out.
+        !sameKeys(prev.series, data.series));
     this.fade = null;
     if (
       line &&

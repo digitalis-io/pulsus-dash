@@ -18,6 +18,7 @@ on:
       - 'dev/**'
       - 'wire/**'
       - 'tools/no-pulsusdb-host/**'
+      - 'deploy/**'
       - '.github/workflows/server.yml'
   push:
     branches: [main]
@@ -70,6 +71,8 @@ jobs:
         run: make go-mod
       - name: 'ci:api-gen'
         run: make api-gen-check
+      - name: 'ci:schema-sql'
+        run: make schema-sql-check PODMAN=docker
       - name: 'ci:go-lint'
         run: make go-lint
       - name: 'ci:go-test'
