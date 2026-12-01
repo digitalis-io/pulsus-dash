@@ -199,7 +199,13 @@ export function sameSeries(a: readonly SeriesFrame[], b: readonly SeriesFrame[])
   });
 }
 
-/** Stub. */
-export function sameKeys(_a: readonly SeriesFrame[], _b: readonly SeriesFrame[]): boolean {
-  return true;
+/**
+ * The same series keys, in any order (#543, T27-015): a refresh whose ranked set changed (another
+ * top k) crossfades on its follow instead of gliding a set that cuts.
+ */
+export function sameKeys(a: readonly SeriesFrame[], b: readonly SeriesFrame[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  const keys = new Set(a.map((s) => s.key));
+  return b.every((s) => keys.has(s.key));
 }

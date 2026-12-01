@@ -231,26 +231,41 @@ export type PanelState =
   /** A histogram over a scalar answer: it bins series values only (T21-012). */
   | 'notSeries';
 
-/** The head: indices 0–6 (through `kind`). */
-export const PANEL_KEY_HEAD = 7;
-const RUN_KEY_LENGTH = 11;
+/** The head: indices 0–7 (through `kind`). */
+export const PANEL_KEY_HEAD = 8;
+const RUN_KEY_LENGTH = 12;
 
 /**
- * `['data', 'panel', tenant, id, text, vars, kind, step, fromMs, toMs, baselineMs]`: `baselineMs`
- * is the bar chart's baseline offset (null: no baseline run, #173 Part 3b §4.2). Outside the head,
- * so a ghost toggle keeps the previous outcome as the placeholder.
+ * `['data', 'panel', tenant, id, text, vars, rank, kind, step, fromMs, toMs, baselineMs]`: `rank`
+ * is the stable top-k statistic the run sends (null: per step, #543), in the head, so a ranked set
+ * is never the placeholder of a per-step one; `baselineMs` is the bar chart's baseline offset
+ * (null: no baseline run, #173 Part 3b §4.2), outside the head, so a ghost toggle keeps the
+ * previous outcome as the placeholder.
  */
 export function panelRunKey(
   tenant: string,
   id: string,
   r: Resolved,
-  _rank: RankStat | null,
+  rank: RankStat | null,
   kind: PanelRunKind,
   stepMs: number,
   w: { readonly fromMs: number; readonly toMs: number },
   baselineMs: number | null,
 ): readonly unknown[] {
-  return ['data', 'panel', tenant, id, r.text, r.vars, kind, stepMs, w.fromMs, w.toMs, baselineMs];
+  return [
+    'data',
+    'panel',
+    tenant,
+    id,
+    r.text,
+    r.vars,
+    rank,
+    kind,
+    stepMs,
+    w.fromMs,
+    w.toMs,
+    baselineMs,
+  ];
 }
 
 /** The key while nothing can be sent (no request): `['data', 'panel', tenant, id, text, null]`. */
@@ -258,7 +273,7 @@ export function panelIdleKey(tenant: string, id: string, text: string): readonly
   return ['data', 'panel', tenant, id, text, null];
 }
 
-/** Equal heads (`===` per element) and both are run keys (length 11). */
+/** Equal heads (`===` per element) and both are run keys (length 12). */
 export function sameExceptWindow(a: readonly unknown[], b: readonly unknown[]): boolean {
   if (a.length !== RUN_KEY_LENGTH || b.length !== RUN_KEY_LENGTH) return false;
   for (let i = 0; i < PANEL_KEY_HEAD; i++) if (a[i] !== b[i]) return false;

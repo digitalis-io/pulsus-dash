@@ -214,7 +214,7 @@ describe('store-backed panel run (#304 §4.1)', () => {
     await m.go(T0 + H, T0 + 2 * H);
     // The first render after the commit holds the new window.
     const o = m.recs.get('p')?.run?.outcome;
-    expect(o?.key[8]).toBe(T0 + H);
+    expect(o?.key[9]).toBe(T0 + H);
     expect(
       o?.held?.kind === 'series' ? o.held.series[0]?.timestamps[0] : undefined,
     ).toBeLessThanOrEqual(T0 + H);
@@ -252,7 +252,7 @@ describe('store-backed panel run (#304 §4.1)', () => {
     expect(visible.filter((c) => c.signal?.aborted === true)).toHaveLength(9);
     visible[9]?.respond({ series: ONE, scope: STUB });
     await waitFor(() => {
-      expect(m.recs.get('p')?.run?.outcome?.key[8]).toBe(T0 + 9 * DAY);
+      expect(m.recs.get('p')?.run?.outcome?.key[9]).toBe(T0 + 9 * DAY);
     });
   });
 
@@ -594,7 +594,7 @@ describe('two PromQL points per CSS px (short peaks survive)', () => {
     late?.respond({ series: ONE, scope: STUB });
     await drain();
     expect(m.recs.get('p')?.run?.rank).toBe(1);
-    expect(m.recs.get('p')?.run?.outcome?.key[8]).toBe(next.fromMs);
+    expect(m.recs.get('p')?.run?.outcome?.key[9]).toBe(next.fromMs);
     expect(drawnStep(m.recs.get('p')?.views.at(-1))).toBe(30_000);
   });
 });

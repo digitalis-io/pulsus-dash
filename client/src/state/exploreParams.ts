@@ -1,10 +1,11 @@
 /**
  * The Explore keys of the URL search (IA-022, plan #63 §3.5): `q` (the query), `vis` (an override
- * of the auto vis) and `rate` (`off` turns the rate rewrite off). With `contextSearch.ts` this is
+ * of the auto vis), `rate` (`off` turns the rate rewrite off) and `rank` (a stable top-k's
+ * statistic, #543; mean, the default, is omitted). With `contextSearch.ts` this is
  * the only reader and writer of these keys (ADR-0017). Reading defaults and canonicalises; writing
  * omits default values and keeps every pair sorted by key, as `readContextSearch` sorts the rest.
  */
-import type { RankBy } from '../boards/rank';
+import { RANK_BY, type RankBy } from '../boards/rank';
 import type { VisParam } from '../vis/autovis';
 import {
   contextSearchString,
@@ -27,7 +28,7 @@ export const DEFAULT_EXPLORE: ExploreParams = Object.freeze({
   rank: 'mean',
 });
 
-const EXPLORE_KEYS: readonly string[] = ['q', 'vis', 'rate'];
+const EXPLORE_KEYS: readonly string[] = ['q', 'rank', 'vis', 'rate'];
 const VIS_VALUES: readonly string[] = [
   'line',
   'bars',
@@ -42,7 +43,10 @@ function isVis(v: string): v is Exclude<VisParam, 'auto'> {
   return VIS_VALUES.includes(v);
 }
 
-/** `q`: the first value; `vis`: the first valid value, else `auto`; `rate`: `off` if the first value is. */
+/**
+ * `q`: the first value; `vis`: the first valid value, else `auto`; `rate`: `off` if the first value
+ * is; `rank`: the first value when it is one, else `mean`.
+ */
 export function readExploreParams(rest: readonly SearchParamPair[]): ExploreParams {
   const values = (key: string) => rest.filter(([k]) => k === key).map(([, v]) => v);
   const vis = values('vis').find(isVis) ?? 'auto';
@@ -50,7 +54,7 @@ export function readExploreParams(rest: readonly SearchParamPair[]): ExplorePara
     q: values('q')[0] ?? DEFAULT_EXPLORE.q,
     vis,
     rate: values('rate')[0] === 'off' ? 'off' : 'auto',
-    rank: 'mean',
+    rank: RANK_BY.find((r) => r === values('rank')[0]) ?? 'mean',
   };
 }
 
@@ -63,6 +67,7 @@ export function writeExploreParams(
   if (p.q !== '') out.push(['q', p.q]);
   if (p.vis !== 'auto') out.push(['vis', p.vis]);
   if (p.rate === 'off') out.push(['rate', 'off']);
+  if (p.rank !== 'mean') out.push(['rank', p.rank]);
   // Array.prototype.sort is stable; `<` compares UTF-16 code units, as `readContextSearch`.
   return out.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
 }
