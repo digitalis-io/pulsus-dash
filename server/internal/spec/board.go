@@ -1,7 +1,7 @@
 // Package spec is the board spec (plan #61 §3.4; v2 by plan #64 Part B §3.1, v3 by #173 Part 1, v4 by
 // #215, v5 by #198 Part 1, v6 by #216 Part 1, v7 by #234 Part 1, v8 by #290, v9 by #289, v10 by #204, v11 by #295, v12 by #298, v13 by #294, v14 by #292,
 // v15 by #204, v16 by #370, v17 by #372, v18 by #170, v19 by #414, v20 by #405, v21 by #208, v22 by
-// #406, v23 by #407): strict,
+// #406, v23 by #407, v24 by #408, v25, the table-instant version, v26 by #430): strict,
 // presence-aware decoding, validation with JSON-pointer field errors, the upcaster entry point
 // (T11 §4.0), canonical JSON and the RFC 6902 patch recorded in the audit trail (T11-006).
 package spec
@@ -34,9 +34,11 @@ import (
 // binWidth, scale, groupMode and cumulative (#208, T21 §5); 22, the draw-style version, adds a
 // line's options drawStyle, lineWidth, lineStyle, dash, showPoints, pointSize, transform, barWidth
 // and barAlignment (#406, T27 §6); 23, the interpolation version, adds a line's options
-// lineInterpolation, nulls, connectBelowMs and gapAboveMs (#407, T27 §6). Each version is a subset
-// of the next.
-const BoardSchemaVersion int64 = 23 // adds a line's interpolation and missing data (#407)
+// lineInterpolation, nulls, connectBelowMs and gapAboveMs (#407, T27 §6); 24, the axes version,
+// adds a panel's vis.axes (#408, T27 §6); 25, the table-instant version, adds a table's
+// options.queryType (T22-020); 26, the gauge version, adds the kinds gauge and bullet with their
+// options target and bands (#430, T22 §4.8.2). Each version is a subset of the next.
+const BoardSchemaVersion int64 = 26 // adds gauge and bullet, the gauge version (#430)
 
 // Board is a board spec. Panels are the ungrouped panels drawn above the sections. Tags are 0 to
 // 16 unique AnnotationTags in their order; an empty list is the same as none (no key).
@@ -132,6 +134,36 @@ type Vis struct {
 	// label value (board spec v10, the legend-name version, #204).
 	LegendFormat *string  `json:"legendFormat,omitempty"`
 	Options      *Options `json:"options,omitempty"`
+	// Axes are the value axes (board spec v24, the axes version, #408, T27 §6): line and bars
+	// take both, a heatmap its left axis's scale only.
+	Axes *Axes `json:"axes,omitempty"`
+}
+
+// Axes are a panel's value axes (board spec v24, T27 §6): the left and the right.
+type Axes struct {
+	Left  *Axis `json:"left,omitempty"`
+	Right *Axis `json:"right,omitempty"`
+}
+
+// Axis is one value axis (T27-006): its scale, soft and hard limits, label, tick decimals and
+// placement (auto or hidden).
+type Axis struct {
+	Scale     *AxisScale `json:"scale,omitempty"`
+	SoftMin   *float64   `json:"softMin,omitempty"`
+	SoftMax   *float64   `json:"softMax,omitempty"`
+	Min       *float64   `json:"min,omitempty"`
+	Max       *float64   `json:"max,omitempty"`
+	Label     *string    `json:"label,omitempty"`
+	Decimals  *float64   `json:"decimals,omitempty"`
+	Placement *string    `json:"placement,omitempty"`
+}
+
+// AxisScale is an axis's scale (T27-006): linear, log with Base 2 or 10, or symlog with an
+// optional LinearThreshold (default 1).
+type AxisScale struct {
+	Kind            string   `json:"kind"`
+	Base            *float64 `json:"base,omitempty"`
+	LinearThreshold *float64 `json:"linearThreshold,omitempty"`
 }
 
 // PanelUnit is a panel's unit (board spec v8, the units version; T22-015, T22-016): an ID of
@@ -149,6 +181,7 @@ type visJSON struct {
 	Unit         *PanelUnit      `json:"unit"`
 	LegendFormat *string         `json:"legendFormat"`
 	Options      json.RawMessage `json:"options"`
+	Axes         *Axes           `json:"axes"`
 }
 
 // UnmarshalJSON decodes a vis whose shape is clean. The shape pass checks options only for a kind
@@ -159,7 +192,8 @@ func (v *Vis) UnmarshalJSON(b []byte) error {
 	if err := json.Unmarshal(b, &r); err != nil {
 		return err
 	}
-	*v = Vis{Kind: r.Kind, Thresholds: r.Thresholds, Legend: r.Legend, Unit: r.Unit, LegendFormat: r.LegendFormat}
+	*v = Vis{Kind: r.Kind, Thresholds: r.Thresholds, Legend: r.Legend, Unit: r.Unit, LegendFormat: r.LegendFormat,
+		Axes: r.Axes}
 	if len(r.Options) == 0 || !slices.Contains(visKinds, r.Kind) {
 		return nil
 	}
@@ -217,7 +251,8 @@ type Options struct {
 	Order     *string  `json:"order,omitempty"`
 	RowLabels []string `json:"rowLabels,omitempty"`
 	Level     *string  `json:"level,omitempty"`
-	// Stat (v14, the stat-instant version, #292): range (default) or instant.
+	// Stat (v14, the stat-instant version, #292) and table (v25, the table-instant version): range
+	// (default) or instant.
 	QueryType *string `json:"queryType,omitempty"`
 	// Logs (v16, the log-view version, #370): the minimap column (true when absent) and Prettify
 	// JSON (false when absent).
@@ -279,6 +314,10 @@ type Options struct {
 	Nulls             *string  `json:"nulls,omitempty"`
 	ConnectBelowMs    *float64 `json:"connectBelowMs,omitempty"`
 	GapAboveMs        *float64 `json:"gapAboveMs,omitempty"`
+	// Gauge and bullet (v26, the gauge version, #430, T22 §4.8.2): a bullet's (or an auto panel's)
+	// target, |v| <= 1e15 and inside [min, max] when both are set, and a gauge's band ring.
+	Target *float64 `json:"target,omitempty"`
+	Bands  *bool    `json:"bands,omitempty"`
 }
 
 // Sort is options.sort: a name (every kind but the table) or a table's 1 to 3 keys (v19). The
@@ -478,7 +517,7 @@ func DecodeBoard(raw []byte, schemaVersion int64) (Board, error) {
 }
 
 // DecodeBoardUpTo decodes a stored spec of schemaVersion when schemaMax is the newest version the
-// caller reads. Versions 1 to 23 decode unchanged (each is a subset of the next: the identity upcast); a
+// caller reads. Versions 1 to 26 decode unchanged (each is a subset of the next: the identity upcast); a
 // version above schemaMax returns ErrSchemaTooNew and a version below 1 ErrSchemaVersion. With
 // schemaMax 1 it decodes as the previous release did (plan #64 Part B §4.7).
 func DecodeBoardUpTo(raw []byte, schemaVersion, schemaMax int64) (Board, error) {

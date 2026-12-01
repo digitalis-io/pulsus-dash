@@ -25,6 +25,7 @@ import { inTextField } from '../kit/inTextField';
 import { useTimeZone } from '../state/timeZone';
 import { useTimeContext } from '../state/useTimeContext';
 import { StateEncoding } from '../theme/stateEncoding';
+import { useChartPatterns } from '../theme/useChartPatterns';
 import { barHint, type BarContext } from '../vis/barAction';
 import { fitPie, type PieFit, type PieModel } from '../vis/pie';
 import categoryStyles from './CategoryChart.module.css';
@@ -78,7 +79,10 @@ export function wedgeLines(
 
 const SWATCHES = ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8'] as const;
 
-/** A wedge's swatch classes: its colour (state, series or the aggregate's) and its pattern. */
+/**
+ * A wedge's swatch classes: its colour (state, series or the aggregate's) and, under the "Patterns
+ * on charts" preference (T21-003 as amended 2026-11-30), its pattern.
+ */
 function swatchOf(row: CategoryRow, pattern: string | undefined): string {
   const colour =
     row.members !== null
@@ -103,6 +107,7 @@ function Legend({
   onPick?: (e: PickEvent, returnFocus: HTMLElement | null) => void;
 }) {
   const l = pieLayout(rows, 1, 1, false);
+  const patterns = useChartPatterns();
   const whole = pieRowWhole(rows);
   const click = (key: string, el: HTMLElement, detail: number): void => {
     onPick?.({ keys: [key], gesture: 'click', source: detail === 0 ? 'keyboard' : 'pointer' }, el);
@@ -127,7 +132,10 @@ function Legend({
                 click(r.key, e.currentTarget, e.detail);
               }}
             >
-              <span className={swatchOf(r, l.wedges[i]?.pattern)} aria-hidden="true" />
+              <span
+                className={swatchOf(r, patterns ? l.wedges[i]?.pattern : undefined)}
+                aria-hidden="true"
+              />
               {r.state !== null && r.state !== 'ok' && (
                 <span
                   className={cx(styles['glyph'], StateEncoding[r.state].className)}

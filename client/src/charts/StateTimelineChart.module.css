@@ -75,6 +75,12 @@
   stroke-width: 1;
 }
 
+/* The no-data hatch: meaning, not identity; half the ink in finer strokes (patternTiles.ts). */
+.hatchStroke {
+  stroke-width: 0.5;
+  stroke-opacity: 0.5;
+}
+
 .stateTone {
   --swatch: var(--state-colour);
 }

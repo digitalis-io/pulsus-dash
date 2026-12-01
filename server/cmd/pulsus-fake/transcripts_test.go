@@ -30,11 +30,15 @@ func TestE2ETranscripts(t *testing.T) {
 		"bars-by-version-base", "bars-by-version", "bars-keys", "bars-many", "bars-trunc", "bars-warn",
 		// The board LogQL frame panel's kind probe (plan #67 §5.3).
 		"board-logs-probe-checkout",
+		// The board gauge and bullet (#431 e2e:board-gauge).
+		"bullet-rps",
 		"counter-rate", "counter-raw",
 		// The engine's DSF cases (plan #68 D2): a matrix cut after its first series (E5), a slow
 		// answer and a stream that stalls after its first series (E4).
 		"dsf-cut", "dsf-slow", "dsf-stall",
 		"empty",
+		// The board gauge with its baseline run (#431 e2e:board-gauge).
+		"gauge-disk-base", "gauge-disk",
 		// The stat tiles (#468 e2e:stat-tiles): one gauge range.
 		"gauge-one-range", "gauge-range",
 		// The instant stat (#292): the gauge's instant answer, a copy of the fake's testdata.

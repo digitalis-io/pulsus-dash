@@ -74,6 +74,10 @@ export type Mark =
       readonly runs: readonly Run[];
       /** One per watch, degraded or failing member of a cluster (T21-003), one per device px. */
       readonly ticks: readonly Cue[];
+      /**
+       * The alert cues an isolated run or cluster centres on. The Canvas 2D draw no longer puts a
+       * glyph on each (owner decision 2026-11-30: glyphs only where they fit, `stateGlyphs.ts`).
+       */
       readonly glyphs: readonly Cue[];
     };
 

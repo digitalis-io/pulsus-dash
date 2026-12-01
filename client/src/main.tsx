@@ -14,6 +14,7 @@ import {
   safeStorage,
 } from './theme/theme';
 import { installMotion } from './theme/motion';
+import { installPatterns } from './theme/chartPatterns';
 import { applyPlatform } from './theme/platform';
 import './styles/tokens.css';
 import './styles/fonts.css';
@@ -23,6 +24,9 @@ applyTheme(resolveTheme(readThemePref(safeStorage()), prefersLightNow()));
 // The Motion preference over the system setting (VL-016 as amended): data-motion before the first
 // render, kept current for the page's life.
 installMotion();
+// The "Patterns on charts" preference (T21-003 as amended 2026-11-30): data-patterns before the
+// first render; forced colours or more contrast turn patterns on.
+installPatterns();
 
 // The platform UI face (VL-010, ADR-0035): on a failure the root keeps Inter.
 try {

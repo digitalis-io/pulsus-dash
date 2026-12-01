@@ -24,6 +24,7 @@ import { layerRows, selectionRows } from './engine-fixtures-layer.ts';
 import { styleBandRows, styleStackRows } from './engine-fixtures-style.ts';
 import { styleDrawRows } from './engine-fixtures-draw.ts';
 import { styleInterpRows } from './engine-fixtures-interp.ts';
+import { axesRows } from './engine-fixtures-axes.ts';
 
 export const CLIENT_ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const FIXTURE_DIR = join(CLIENT_ROOT, '..', 'engine', 'fixtures');
@@ -621,6 +622,9 @@ function fakeCtx(s: Sources, labels: string[]): Record<string, unknown> {
   const nop = (): void => undefined;
   const ctx: Record<string, unknown> = {
     setTransform: nop,
+    // The axis titles (#408): turned along the plot.
+    translate: nop,
+    rotate: nop,
     fillRect: nop,
     clearRect: nop,
     beginPath: nop,
@@ -1193,6 +1197,7 @@ export async function fixtures(): Promise<Record<string, string>> {
     'style-bands.json': json(await styleBandRows(CLIENT_ROOT, GALLERY_WINDOW)),
     'style-draw.json': json(await styleDrawRows(CLIENT_ROOT, GALLERY_WINDOW)),
     'style-interp.json': json(await styleInterpRows(CLIENT_ROOT, GALLERY_WINDOW)),
+    'axes.json': json(await axesRows(CLIENT_ROOT)),
   };
 }
 

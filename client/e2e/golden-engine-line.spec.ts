@@ -54,6 +54,9 @@ const PAGES = [
   'line-step',
   'line-smooth',
   'line-missing',
+  // #408 (T27-006): value axes.
+  'line-log',
+  'line-two-axes',
 ] as const;
 const FROM = Date.UTC(2026, 10, 19, 12);
 const TO = Date.UTC(2026, 10, 19, 13);
@@ -140,7 +143,8 @@ test.describe('golden:engine-line', () => {
   test('line pages × themes, and line-50 at scale 2, against the native render', async ({
     browser,
   }, info) => {
-    test.setTimeout(300_000);
+    // About 5 s a case alone on lavapipe; twice that leaves room for a loaded host as pages grow.
+    test.setTimeout(10_000 * (PAGES.length * 2 + 3));
     const tier = tierOf(info);
     await leg(info, async () => {
       const cases = [

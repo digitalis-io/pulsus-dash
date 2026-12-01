@@ -44,11 +44,15 @@ const boundText = (v: number | undefined): string => (v === undefined ? '' : Str
 
 /** A Min or Max field: `''` removes the key, a finite number writes it, anything else says so. */
 export function BoundField(p: {
-  readonly name: 'min' | 'max';
+  readonly name: 'min' | 'max' | 'target';
   readonly value: number | undefined;
   readonly error: string | null;
   readonly readOnly: boolean;
   readonly onWrite: (v: number | undefined) => void;
+  /** The auto value shown while the field is empty (a gauge's scale, #431); absent = none. */
+  readonly placeholder?: string;
+  /** The field's label instead of `editor.options.<name>` (a target with its unit). */
+  readonly label?: string;
 }): JSX.Element {
   const [text, setText] = useState(() => boundText(p.value));
   const [seen, setSeen] = useState(p.value);
@@ -63,8 +67,9 @@ export function BoundField(p: {
   const bad = trimmed !== '' && !Number.isFinite(n);
   return (
     <TextField
-      label={t(`editor.options.${p.name}`)}
+      label={p.label ?? t(`editor.options.${p.name}`)}
       value={text}
+      {...(p.placeholder === undefined ? {} : { placeholder: p.placeholder })}
       isReadOnly={p.readOnly}
       inputMode="decimal"
       error={bad ? t('editor.options.number') : p.error}

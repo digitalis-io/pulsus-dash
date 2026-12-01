@@ -18,8 +18,10 @@ import { createClock } from '../state/clock';
 import { fakeEngine, type FakeEngine, type FakeFrame } from '../test/fakeEngine';
 import { installResizeObserver } from '../test/fakeResizeObserver';
 import { T } from '../test/renderApp';
+import { View3dTool } from '../panels/View3DButton';
 import { ChartFrame } from './ChartFrame';
 import { lanesText } from './chartText';
+import { View3dSlotContext, useView3dSlot } from './view3dSlot';
 
 const FROM = Date.UTC(2026, 10, 19, 12);
 const TO = Date.UTC(2026, 10, 19, 13);
@@ -53,14 +55,29 @@ const SUMMARY: FrameSummary = {
   geo: null,
 };
 
-function mount(engine: FakeEngine, api: StubApi, data: FrameData = DATA) {
+/** A host with an action row (a board panel's header tools, Explore's toolbar). */
+function Host({ spec }: { spec: VisSpec }) {
+  const [entry, slot] = useView3dSlot();
+  return (
+    <section data-host="">
+      <div data-tools="">
+        <View3dTool entry={entry} aria-label="View in 3D: Queries per second" />
+      </div>
+      <View3dSlotContext.Provider value={slot}>
+        <ChartFrame spec={spec} data={DATA} />
+      </View3dSlotContext.Provider>
+    </section>
+  );
+}
+
+function mount(engine: FakeEngine, api: StubApi, host?: VisSpec, data: FrameData = DATA) {
   const router = createMemoryRouter(
     [
       {
         path: '/t/:tenant/x',
         element: (
           <ChartEngineContext.Provider value={engine}>
-            <ChartFrame spec={LINE} data={data} />
+            {host === undefined ? <ChartFrame spec={LINE} data={data} /> : <Host spec={host} />}
           </ChartEngineContext.Provider>
         ),
       },
@@ -223,7 +240,7 @@ describe('unit:workspace-3d', () => {
       })),
     };
     const engine = fakeEngine();
-    mount(engine, new StubApi(), two);
+    mount(engine, new StubApi(), undefined, two);
     const panel = engine.frames[0];
     if (panel === undefined) throw new Error('no frame');
     ready(panel);
@@ -317,5 +334,69 @@ describe('unit:workspace-3d', () => {
     expect((button as HTMLButtonElement).disabled).toBe(true);
     fireEvent.keyDown(button, { key: 't' });
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('unit:workspace-3d in a host action row', () => {
+  const tool = (): HTMLElement =>
+    screen.getByRole('button', { name: 'View in 3D: Queries per second' });
+
+  it('the host shows the 3D tool instead of the chart key; it opens the workspace', async () => {
+    const engine = fakeEngine();
+    mount(engine, new StubApi(), LINE);
+    const panel = engine.frames[0];
+    if (panel === undefined) throw new Error('no frame');
+    ready(panel);
+    expect(screen.queryByRole('button', { name: '3D view' })).toBeNull();
+    const button = tool();
+    expect(button.hasAttribute('data-view3d-button')).toBe(true);
+    expect(button.closest('[data-tools]')).not.toBeNull();
+    expect(button.parentElement?.getAttribute('title')).toBe('View in 3D (T)');
+    await userEvent.click(button);
+    await screen.findByRole('dialog', { name: 'Queries per second' });
+    expect(engine.frames).toHaveLength(2);
+    expect(views(panel)).toEqual([]);
+  });
+
+  it('`T` on the chart still opens the workspace', async () => {
+    const engine = fakeEngine();
+    mount(engine, new StubApi(), LINE);
+    const panel = engine.frames[0];
+    if (panel === undefined) throw new Error('no frame');
+    ready(panel);
+    fireEvent.keyDown(screen.getByRole('slider'), { key: 't' });
+    await screen.findByRole('dialog');
+  });
+
+  it('is disabled with the reason on Canvas 2D', () => {
+    const engine = fakeEngine();
+    mount(engine, new StubApi(), LINE);
+    const panel = engine.frames[0];
+    if (panel === undefined) throw new Error('no frame');
+    act(() => {
+      panel.emit('a11y', SUMMARY);
+      panel.emit('view3d', { available: false, view: '2d', p: 0 });
+    });
+    const button = tool() as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(button.parentElement?.getAttribute('title')).toBe('3D needs the GPU engine');
+    const why = button.getAttribute('aria-describedby') ?? '';
+    expect(document.getElementById(why)?.textContent).toBe('3D needs the GPU engine');
+  });
+
+  it('is hidden for a kind without a 3D form', () => {
+    const engine = fakeEngine();
+    mount(engine, new StubApi(), {
+      kind: 'stat',
+      title: 'Queries per second',
+      unit: { kind: 'none' },
+    });
+    const panel = engine.frames[0];
+    if (panel === undefined) throw new Error('no frame');
+    act(() => {
+      panel.emit('view3d', { available: true, view: '2d', p: 0 });
+    });
+    expect(screen.queryByRole('button', { name: 'View in 3D: Queries per second' })).toBeNull();
+    expect(document.querySelector('[data-view3d-button]')).toBeNull();
   });
 });

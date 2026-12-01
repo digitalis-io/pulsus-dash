@@ -843,7 +843,7 @@ components:
       additionalProperties: false
       required: [kind]
       properties:
-        kind: { type: string, enum: [auto, line, bars, heatmap, stat, logs, barchart, pie, text, clock, boardList, geomap, stateTimeline, table, bargauge, histogram] }
+        kind: { type: string, enum: [auto, line, bars, heatmap, stat, logs, barchart, pie, text, clock, boardList, geomap, stateTimeline, table, bargauge, histogram, gauge, bullet] }
         thresholds: { $ref: '#/components/schemas/Thresholds' }
         legend: { $ref: '#/components/schemas/Legend' }
         unit: { $ref: '#/components/schemas/PanelUnit' }
@@ -852,6 +852,44 @@ components:
         # (board.legendFormat.invalid); a widget has none (board.json.unknownKey). Server rules.
         legendFormat: { type: string }
         options: { $ref: '#/components/schemas/VisOptions' }
+        # Board spec v24, the axes version (#408, T27 §6, T27-006): the value axes of line and bars
+        # (left and right) and the heatmap's value axis (left, its scale only). Server rules
+        # (board.axes.<key>.invalid, board.json.unknownKey on any other kind).
+        axes: { $ref: '#/components/schemas/Axes' }
+    # Board spec v24 (#408, T27 §6): a panel's value axes.
+    Axes:
+      type: object
+      additionalProperties: false
+      properties:
+        left: { $ref: '#/components/schemas/Axis' }
+        right: { $ref: '#/components/schemas/Axis' }
+    # One value axis (T27-006): its scale; soft limits that widen the auto domain only; hard limits
+    # that fix it (finite, |v| <= 1e15, min < max and softMin < softMax, every limit > 0 on log);
+    # a label of at most 64 code points; the tick labels' decimals (an integer 0 to 10); and its
+    # placement (auto, or hidden: the axis scales its series with no tick band).
+    Axis:
+      type: object
+      additionalProperties: false
+      properties:
+        scale: { $ref: '#/components/schemas/AxisScale' }
+        softMin: { type: number }
+        softMax: { type: number }
+        min: { type: number }
+        max: { type: number }
+        label: { type: string }
+        decimals: { type: number }
+        placement: { type: string, enum: [auto, hidden] }
+    # An axis scale (T27-006): linear; log with base 2 or 10; symlog (base 10, an optional
+    # linearThreshold c > 0, default 1: sign(v)·log10(1 + |v|/c)). Server rules
+    # (board.axes.scale.invalid).
+    AxisScale:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [linear, log, symlog] }
+        base: { type: number }
+        linearThreshold: { type: number }
     # Board spec v8, the units version (#290, T22 §6.2): the panel's unit. The ids equal
     # api/fixtures/board-spec/unit-ids.json (board.unit.id.invalid); a suffix only with custom, of 1
     # to 16 code points with no White_Space or Cc code point (board.unit.suffix.invalid); a widget
@@ -931,7 +969,9 @@ components:
         level: { type: string, enum: [tag, none] }
         # Board spec v14, the stat-instant version (#292): a stat's query, range (a range query,
         # reduced, with its sparkline; the default) or instant (one instant query at the window's
-        # end, no sparkline). Server rules (board.options.queryType.invalid).
+        # end, no sparkline). Board spec v25, the table-instant version: a table's query, range or
+        # instant (one instant query per ref at the window's end, rows from the instant answers).
+        # Server rules (board.options.queryType.invalid).
         queryType: { type: string, enum: [range, instant] }
         # Board spec v16, the log-view version (#370, T26 §5.3): a Logs panel's minimap column (true
         # when absent) and Prettify JSON (false when absent). Bools, no server rule.
@@ -1008,6 +1048,12 @@ components:
         nulls: { type: string, enum: [gap, connect, zero] }
         connectBelowMs: { type: number }
         gapAboveMs: { type: number }
+        # Board spec v26, the gauge version (#430, T22 §4.8.2): a bullet's (or an auto panel's)
+        # target, |v| <= 1e15 and inside [min, max] when both are set, and a gauge's band ring (true
+        # when absent). A bullet's orientation is horizontal or vertical. Server rules
+        # (board.options.<key>.invalid).
+        target: { type: number, format: double }
+        bands: { type: boolean }
     # A table's sort key (#414): a field id and a direction.
     TableSortKey:
       type: object

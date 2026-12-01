@@ -30,6 +30,8 @@ const KIND: Readonly<Record<Exclude<VisSpec['kind'], 'geomap' | 'histogram'>, Me
   pie: 'chart.kind.pie',
   stateTimeline: 'chart.kind.stateTimeline',
   bargauge: 'chart.kind.bargauge',
+  gauge: 'chart.kind.gauge',
+  bullet: 'chart.kind.bullet',
 };
 
 /**
@@ -88,6 +90,22 @@ export function tooltipLeft(xCss: number, width: number, hostWidth: number): num
  */
 export function rowValueText(v: number, unit: Unit): string {
   return Number.isNaN(v) ? t('chart.tooltip.noValue') : formatValue(v, unit);
+}
+
+/**
+ * The note of what a line's axes do not show (T27-006, #408): "N ≤ 0 not shown" on a log axis and
+ * the T22 note "K values outside the fixed range", joined by " · "; '' for none.
+ */
+export function axisNoteText(e: {
+  readonly nonPositive: number;
+  readonly outside: number;
+}): string {
+  const parts: string[] = [];
+  if (e.nonPositive > 0) parts.push(t('chart.axis.nonPositive', { n: e.nonPositive }));
+  if (e.outside > 0) {
+    parts.push(t(e.outside === 1 ? 'coverage.outsideOne' : 'coverage.outside', { n: e.outside }));
+  }
+  return parts.join(' · ');
 }
 
 /** Value descending (a missing value last), then name ascending. */

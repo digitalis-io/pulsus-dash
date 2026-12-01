@@ -53,17 +53,18 @@ func firstField(t *testing.T, b []byte) string {
 	return p + " " + k
 }
 
-// newFixture is this release's fixture of its newest spec version (v23, the interpolation
-// version, #407), whose first panel's first option is the newest key, lineInterpolation;
-// oldRefusal is the previous release's first field error for it (an older binary knows no
-// interpolation, T05 §7.1).
+// newFixture is this release's fixture of its newest spec version (v26, the gauge version, #430),
+// whose first panel is of the newest kind, gauge; oldRefusal is the previous release's first field
+// error for it (T05 §7.1). An older binary knows neither the gauge kind nor the key target: its
+// shape pass reports the auto panel's target (panel 3) before its rules pass reaches panel 0's
+// kind.
 const (
-	newFixture = "v23-interpolation.json"
-	oldRefusal = "/panels/0/vis/options/lineInterpolation board.json.unknownKey"
+	newFixture = "v26-gauge.json"
+	oldRefusal = "/panels/3/vis/options/target board.json.unknownKey"
 )
 
-// withNewestKind is spec with a panel of the newest version's shape (a stepped line) added
-// below its top-level panels.
+// withNewestKind is spec with a panel of the newest version's kind (a gauge) added below its
+// top-level panels.
 func withNewestKind(t *testing.T, raw []byte) []byte {
 	t.Helper()
 	var s map[string]any
@@ -78,11 +79,10 @@ func withNewestKind(t *testing.T, raw []byte) []byte {
 		h, _ := g["h"].(float64)
 		bottom = max(bottom, y+h)
 	}
-	s["panels"] = append(panels, map[string]any{"id": "interp-newest", "title": "Stepped",
+	s["panels"] = append(panels, map[string]any{"id": "gauge-newest", "title": "Disk",
 		"grid":  map[string]any{"x": 0, "y": bottom, "w": 4, "h": 4},
 		"query": map[string]any{"lang": "promql", "text": "up"},
-		"vis": map[string]any{"kind": "line",
-			"options": map[string]any{"lineInterpolation": "stepAfter", "nulls": "connect", "connectBelowMs": 60000}}})
+		"vis":   map[string]any{"kind": "gauge"}})
 	b, err := json.Marshal(s)
 	if err != nil {
 		t.Fatal(err)
@@ -199,7 +199,7 @@ func TestBoardSpecOldBinary(t *testing.T) {
 				t.Errorf("N get V = %d %s, want schema_version %d and V's canonical spec", code, b, spec.BoardSchemaVersion)
 			}
 			if code, _, b := do(t, n, "PUT", boardsURL+"/"+vUID, []byte(`{"spec":`+string(withNewestKind(t, canonV))+`}`), "If-Match", `"1"`); code != 200 {
-				t.Errorf("N save V with a dashed line = %d %s, want 200", code, b)
+				t.Errorf("N save V with a gauge = %d %s, want 200", code, b)
 			}
 			if code, _, b := doAt(t, old, "GET", boardsURL+"/"+vUID, nil); code != 503 || errMsg(t, b) != tooNew {
 				t.Errorf("old get V = %d %s, want 503 %s", code, b, tooNew)

@@ -99,6 +99,10 @@ export function framePlan(
   if (vis === 'barchart' || vis === 'bargauge' || vis === 'pie' || vis === 'histogram') {
     return framePlan('line', r, o);
   }
+  // A gauge and a bullet are planned by `vis/gauge.ts` (ADR-0057) from the panel's options and
+  // thresholds; without them (Explore stores neither, so its auto vis is never a bullet) a value
+  // draws as a stat.
+  if (vis === 'gauge' || vis === 'bullet') return framePlan('stat', r, o);
   const { title } = o;
   const unit = o.units.value;
   const heat: VisSpec = { kind: 'heatmap', title, unit, countUnit: o.units.count };

@@ -856,12 +856,34 @@ export interface components {
         };
         Vis: {
             /** @enum {string} */
-            kind: "auto" | "line" | "bars" | "heatmap" | "stat" | "logs" | "barchart" | "pie" | "text" | "clock" | "boardList" | "geomap" | "stateTimeline" | "table" | "bargauge" | "histogram";
+            kind: "auto" | "line" | "bars" | "heatmap" | "stat" | "logs" | "barchart" | "pie" | "text" | "clock" | "boardList" | "geomap" | "stateTimeline" | "table" | "bargauge" | "histogram" | "gauge" | "bullet";
             thresholds?: components["schemas"]["Thresholds"];
             legend?: components["schemas"]["Legend"];
             unit?: components["schemas"]["PanelUnit"];
             legendFormat?: string;
             options?: components["schemas"]["VisOptions"];
+            axes?: components["schemas"]["Axes"];
+        };
+        Axes: {
+            left?: components["schemas"]["Axis"];
+            right?: components["schemas"]["Axis"];
+        };
+        Axis: {
+            scale?: components["schemas"]["AxisScale"];
+            softMin?: number;
+            softMax?: number;
+            min?: number;
+            max?: number;
+            label?: string;
+            decimals?: number;
+            /** @enum {string} */
+            placement?: "auto" | "hidden";
+        };
+        AxisScale: {
+            /** @enum {string} */
+            kind: "linear" | "log" | "symlog";
+            base?: number;
+            linearThreshold?: number;
         };
         PanelUnit: {
             id: string;
@@ -983,6 +1005,9 @@ export interface components {
             nulls?: "gap" | "connect" | "zero";
             connectBelowMs?: number;
             gapAboveMs?: number;
+            /** Format: double */
+            target?: number;
+            bands?: boolean;
         };
         TableSortKey: {
             field: string;

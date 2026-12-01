@@ -1,6 +1,6 @@
 /**
  * Panel chrome (plan #61 Part B §4.3, plan #64 §3.7, A.11; #282 Part 2a §4.3): a 36 px header with
- * the title, the unit subtitle, a stat's state tag, the completeness badge and the tools (Open in Explore, Full screen, Panel menu and, in
+ * the title, the unit subtitle, a stat's state tag, the completeness badge and the tools (View in 3D, Open in Explore, Full screen, Panel menu and, in
  * Edit mode, Move or resize), and the body drawn through `<ChartFrame>`. The header is the drag
  * handle in Edit mode. Tools stay in the tab order and show on hover and focus. The panel runs its
  * query through `usePanelRuns` (one run per query ref, #204) while it is in the viewport or at full screen (T07-012); a refetch
@@ -80,7 +80,12 @@ import { unitLabel } from '../../i18n/format';
 import { t } from '../../i18n/t';
 import { useInspectedPanelId } from '../../inspector/host';
 import type { InspectOrigin } from '../../inspector/types';
-import { useChartInspect } from '../../inspector/useChartInspect';
+import { useChartInspect, type ChartInspect } from '../../inspector/useChartInspect';
+import { IssueChip } from '../../charts/IssueChip';
+import { PanelTable } from '../../charts/PanelTable';
+import { useSelection } from '../../inspector/host';
+import { inTextField } from '../../kit/inTextField';
+import { issueCounts, worstIssue } from '../../vis/issues';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { EmptyState } from '../../kit/EmptyState';
@@ -109,6 +114,8 @@ import { LegendCompact } from './LegendCompact';
 import { LegendList } from './LegendList';
 import { panelCard } from './panelCard';
 import { PanelFullScreen } from './PanelFullScreen';
+import { View3dSlotContext, useView3dSlot } from '../../charts/view3dSlot';
+import { View3dTool } from '../../panels/View3DButton';
 import { PanelTitles } from './PanelTitles';
 import { PanelNotices } from './PanelNotices';
 import { WidgetFrame } from './WidgetFrame';
@@ -239,8 +246,11 @@ function worstTile(all: NonNullable<FrameView['stat']>['all']): State {
  * A stat frame with thresholds: its chip state (statState(...).chip), or a grid's worst tile;
  * otherwise null (§4.4).
  */
+/** The tile kinds (ADR-0051, ADR-0057): the stat, the gauge and the bullet. */
+const isTileVis = (v: string): boolean => v === 'stat' || v === 'gauge' || v === 'bullet';
+
 export function panelHealth(view: PanelView): State | null {
-  if (view.kind !== 'frame' || view.vis !== 'stat' || view.thresholds === null) return null;
+  if (view.kind !== 'frame' || !isTileVis(view.vis) || view.thresholds === null) return null;
   if (view.stat !== undefined && view.stat.all.length > 1) return worstTile(view.stat.all);
   return statState(view.thresholds, view).chip;
 }
@@ -250,7 +260,9 @@ export function panelHealth(view: PanelView): State | null {
  * null when no tile is non-OK or the stat is one tile.
  */
 export function statIssues(view: PanelView): string | null {
-  if (view.kind !== 'frame' || view.stat === undefined || view.stat.all.length < 2) return null;
+  // A gauge's or bullet's counts are its issue chip's (above the tiles), not the header's.
+  if (view.kind !== 'frame' || view.vis !== 'stat') return null;
+  if (view.stat === undefined || view.stat.all.length < 2) return null;
   const parts: string[] = [];
   for (const s of ['failing', 'degraded', 'watch'] as const) {
     const n = view.stat.all.filter((x) => x.state === s).length;
@@ -274,20 +286,81 @@ function StatStack({
   chart: ReactNode;
   cellRef: RefObject<HTMLDivElement | null>;
 }) {
-  // The threshold text names one tile's value: a grid's tiles carry their own states.
+  // The threshold text names one stat tile's value: a grid's tiles carry their own states, and a
+  // gauge's or bullet's bands and glyphs show them.
   const one = view.stat === undefined || view.stat.all.length <= 1;
-  const s = th === null || !one ? null : statState(th, view);
+  const s = th === null || !one || view.vis !== 'stat' ? null : statState(th, view);
   const stat = view.stat;
+  // A gauge's or bullet's grid (T22-023 (b)): the issue chip goes to the first worst tile.
+  const stackRef = useRef<HTMLDivElement>(null);
+  // A gauge's or bullet's table view (T22-034): Shift+T flips it, as the bar gauge's.
+  const tileTable = view.vis !== 'stat' && stat !== undefined;
+  const [table, setTable] = useState(false);
+  const selection = useSelection();
+  const selectedKeys = useMemo(() => new Set(selection?.keys ?? []), [selection]);
+  useEffect(() => {
+    const root = stackRef.current;
+    if (root === null || !tileTable) return;
+    const onKey = (e: KeyboardEvent): void => {
+      if (!e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key !== 'T' && e.key !== 't') return;
+      if (inTextField(e.target)) return;
+      e.preventDefault();
+      setTable((on) => !on);
+    };
+    root.addEventListener('keydown', onKey);
+    return () => {
+      root.removeEventListener('keydown', onKey);
+    };
+  }, [tileTable]);
+  // Focus follows the swap: the grid when it opens, the first tile when it closes.
+  const shownTable = useRef(table);
+  useEffect(() => {
+    if (shownTable.current === table) return;
+    shownTable.current = table;
+    const root = stackRef.current;
+    const to = table
+      ? root?.querySelector<HTMLElement>('[role=grid]')
+      : root?.querySelector<HTMLElement>('[data-stat-tile][tabindex="0"]');
+    to?.focus();
+  }, [table]);
+  const counts =
+    view.vis !== 'stat' && stat !== undefined && stat.all.length > 1 && th !== null
+      ? issueCounts(stat.all.map((x) => x.state))
+      : null;
   const meter = stat !== undefined && coverageText(stat.coverage) !== t('coverage.complete');
   const footer = stat !== undefined && (stat.notice !== null || stat.baselineFailed || meter);
   return (
     <div
+      ref={stackRef}
       className={cx(styles['statStack'])}
       data-stat-stack=""
       data-footer={footer ? '' : undefined}
+      data-issues={counts !== null && worstIssue(counts) !== null ? '' : undefined}
     >
+      {counts !== null && (
+        <IssueChip
+          counts={counts}
+          onFocusWorst={(state) => {
+            stackRef.current
+              ?.querySelector<HTMLElement>(`[data-stat-tile][data-state="${state}"]`)
+              ?.focus();
+          }}
+        />
+      )}
       <div ref={cellRef} className={cx(styles['chartCell'])}>
-        {chart}
+        {tileTable && table ? (
+          <PanelTable
+            rows={stat.rows}
+            title={view.spec.title}
+            selected={selectedKeys}
+            onClose={() => {
+              setTable(false);
+            }}
+          />
+        ) : (
+          chart
+        )}
       </div>
       {footer && (
         <div className={cx(styles['statFooter'])}>
@@ -331,7 +404,8 @@ function StatStack({
  * from `BoardEventsContext` (plan #64 Part C).
  */
 /** The inspect props a board panel passes down (absent at full screen and in the preview). */
-export type PanelInspect = Pick<ChartFrameProps, 'onInspect' | 'onEmptyClick'>;
+export type PanelInspect = Pick<ChartFrameProps, 'onInspect' | 'onEmptyClick'> &
+  Pick<ChartInspect, 'onSelect'>;
 
 const PanelChart = memo(function PanelChart({
   title,
@@ -412,6 +486,17 @@ const PanelChart = memo(function PanelChart({
       );
     };
   }, [baseInspect, view]);
+  // A gauge's or bullet's tile brush (T22-034): the keys as the page selection.
+  const select = inspect?.onSelect;
+  const onBrushKeys = useMemo(
+    () =>
+      select === undefined || (view.vis !== 'gauge' && view.vis !== 'bullet')
+        ? undefined
+        : (keys: readonly string[]) => {
+            select({ keys: [...keys], fromMs: null, toMs: null }, 'brush');
+          },
+    [select, view.vis],
+  );
   const chart = (
     <ChartFrame
       fill
@@ -427,6 +512,7 @@ const PanelChart = memo(function PanelChart({
       legendFormat={view.legendFormat}
       {...(onInspect === undefined ? {} : { onInspect })}
       {...(inspect?.onEmptyClick === undefined ? {} : { onEmptyClick: inspect.onEmptyClick })}
+      {...(onBrushKeys === undefined ? {} : { onBrushKeys })}
     />
   );
   if (view.vis === 'heatmap') return chart;
@@ -450,7 +536,7 @@ const PanelChart = memo(function PanelChart({
       />
     );
   }
-  if (view.vis === 'stat') {
+  if (isTileVis(view.vis)) {
     return <StatStack t={view.thresholds} view={view} chart={chart} cellRef={cellRef} />;
   }
   const th = view.thresholds;
@@ -833,7 +919,7 @@ export function PanelPreview({
 }) {
   const { dispatch } = useTimeContext();
   const title = panelTitle(panel);
-  const view = useMemo(() => panelView(run, panel.vis, title), [run, panel.vis, title]);
+  const view = useMemo(() => panelView(run, panel.vis, title, 'preview'), [run, panel.vis, title]);
   // The preview host's size, across message states (Appendix C §C.2).
   const frameSize = useRef<FrameSize | null>(null);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -1025,6 +1111,8 @@ const DataPanelFrame = forwardRef<
   const [el, setEl] = useState<HTMLElement | null>(null);
   const visible = useInViewport(el);
   const [bodyRef, widthPx] = useElementWidth<HTMLDivElement>();
+  // The body's 3D chart reports to the header's 3D tool (owner request 2026-11-30).
+  const [view3d, view3dSlot] = useView3dSlot();
   const { widths } = useContext(BoardRunContext);
   // The last known width stays in the store across a remount (a refused drop resets the grid), so
   // the preview keeps sharing the panel's key while the new body is measured.
@@ -1222,6 +1310,7 @@ const DataPanelFrame = forwardRef<
           )}
         </PanelTitles>
         <div className={cx(styles['tools'])}>
+          <View3dTool entry={view3d} aria-label={t('panel.view3d', { title })} origin={() => el} />
           {explore === null ? (
             <IconButton
               icon="square-arrow-out-up-right"
@@ -1356,23 +1445,25 @@ const DataPanelFrame = forwardRef<
       </PanelHeader>
       <div ref={bodyRef} className={cx(styles['body'])} aria-busy={shimmer ? true : undefined}>
         {shimmer && <div className={cx(styles['shimmer'])} data-shimmer="" aria-hidden="true" />}
-        <PanelBody
-          title={title}
-          view={view}
-          sizeMemo={frameSize}
-          onNarrow={
-            view.kind === 'category' || view.kind === 'bargauge' || view.kind === 'pie'
-              ? onCategoryNarrow
-              : onNarrow
-          }
-          streamHidden={full}
-          inspect={inspect}
-          selectPanelId={panel.id}
-          category={bodyCategory}
-          geo={geo}
-          table={tableBody}
-          {...(expanded === null ? {} : { query: expanded })}
-        />
+        <View3dSlotContext.Provider value={view3dSlot}>
+          <PanelBody
+            title={title}
+            view={view}
+            sizeMemo={frameSize}
+            onNarrow={
+              view.kind === 'category' || view.kind === 'bargauge' || view.kind === 'pie'
+                ? onCategoryNarrow
+                : onNarrow
+            }
+            streamHidden={full}
+            inspect={inspect}
+            selectPanelId={panel.id}
+            category={bodyCategory}
+            geo={geo}
+            table={tableBody}
+            {...(expanded === null ? {} : { query: expanded })}
+          />
+        </View3dSlotContext.Provider>
       </div>
       <PanelFullScreen
         isOpen={full}

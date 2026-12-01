@@ -496,7 +496,7 @@ A stat panel (Canvas 2D only: stat never routes to the WASM engine, `engine/rout
   screen readers, a grid's problem counts are dropped); the title is cut only when it does not fit
   even then, and only then carries its full text as a `title` tooltip. The row is measured after
   every render and on every resize, and the word comes back once it fits again
-  (`unit:panel-title-fit`). The header's tools (Open in Explore, Full screen, the menu) lie over
+  (`unit:panel-title-fit`). The header's tools (View in 3D for a chart with a 3D form, Open in Explore, Full screen, the menu) lie over
   the header's end (`.tools` absolutely placed on `surface-1`), shown on hover and focus, so they
   take no width from the title while hidden.
 - **Body.** A stat's body has no padding (`.panel[data-panel-vis='stat'] > .body`, board and
@@ -571,9 +571,10 @@ every part as drawn (the merged ones inside the aggregate), so the meter reads `
 
 **Drawing** (`engine/canvas2d/pie.ts`, `pieLayout.ts`). Wedges clockwise from 12 o'clock in draw
 order: the state colour with thresholds, else the series colour (`series-{1 + key_hash mod 8}`),
-the aggregate `category-other`; over it the wedge's pattern in `pattern-ink`, `CATEGORY_PATTERNS[i]`
-(`backDiagonal`, `horizontal`, `vertical`, `dots`, `crossHatch`, `checker`) and `grid` for the
-aggregate, tiled at 6 × 6 px; a 1 px `surface-1` seam. A wedge whose arc at the label radius holds
+the aggregate `category-other`, as a clean fill by default. Under the
+[Patterns on charts](charts.md#patterns-on-charts-opt-in) preference the wedge's pattern goes over
+it in `pattern-ink`, `CATEGORY_PATTERNS[i]` (`backDiagonal`, `horizontal`, `vertical`, `dots`,
+`crossHatch`, `checker`) and `grid` for the aggregate, tiled at 6 × 6 px; a 1 px `surface-1` seam. A wedge whose arc at the label radius holds
 it carries its label on a `surface-2` chip: `percent` (default), `value`, `name` or `none`. A thin
 aggregate gets a 12 px leader line with its name. A donut (the default) has a hole of 60 % of the
 radius with the total in it. Nothing is tilted, extruded or shaded (T22-001, T29-007).
@@ -594,7 +595,8 @@ listbox (`data-pie-list`): ←/↑ and →/↓ move the focus wedge (outlined 2 
 forced colours), Home and End to the ends, Enter or Space picks it, Escape goes to the T25 ladder.
 
 **The legend** (`charts/PieChart.tsx`): beside the pie (under it below 360 px), one button per
-wedge with its patterned swatch (CSS gradients of the same patterns), name, value and percent;
+wedge with its swatch (its colour; with the patterns preference on, the CSS gradients of the same
+patterns), name, value and percent;
 `other:` lists its members as their own buttons. A pick is the bar chart's `PickEvent`, decided by
 `barAction` with the drawn wedges: a wedge or member sets the selection to its key, inspects it and,
 on a board, toggles its `f=` pair; `other (n)` selects every member key, opens the Inspector on the
@@ -804,13 +806,113 @@ view), `e2e:bargauge-panel`, `golden:gallery` and `golden:interim-gallery` `barg
 `bargauge-gradient` (dark, light, greyscale; Canvas 2D for both until #69's marks), and
 `bench:frame-gallery` `bargauge-2000` (report only: a 2 000-row scroll on Canvas 2D).
 
+## Gauge and bullet (#430)
+
+A **gauge** and a **bullet** ([T22](../../designs/technical/T22-value-categorical-and-table-panels.md)
+§4.8, [ADR-0057](../../designs/adr/0057-chart-seam-gauge-and-bullet.md)) read the stat's tiles: one
+per reduced series, named, sorted, capped at 64 and with the baseline run's values (`tilesOf` in
+`vis/stat.ts`). The kinds are stored from board spec v26 (#430) and drawn from #431, on Canvas 2D in
+every engine mode until #69 adds an arc mark (M5) with the bar, text and glyph marks; neither is in
+`ENGINE_KINDS`.
+
+### The plans (`vis/gauge.ts`)
+
+- **`gaugePlan(r, o)` and `bulletPlan(r, o)`** take the stat plan's inputs (title, resolved unit,
+  options, thresholds, legend template, baseline result). They give the spec (the scale, the
+  layout, the threshold steps and `direction`, the baseline offset with a baseline run; a gauge's
+  `bands`, a bullet's `orientation` and `target`), the bands, the `stats` frame data, each drawn
+  tile with its band index and `vs target`, every pre-cap tile, the layout (`grid` with more than
+  one tile, and the stat's `N series: shown as a grid` notice when the panel asked for `single`),
+  the coverage (with the tiles outside a fixed range) and the baseline's completeness.
+- **Options (`gaugeOptions`, `bulletOptions` in `boards/options.ts`).** As the stat's: `last`, no
+  baseline, `valueDesc`, auto bounds, `single`, a `range` query. A gauge adds `bands` (on); a bullet
+  `orientation` (`horizontal`) and `target` (none).
+- **The scale (`gaugeScale`).** `resolveBounds(min, max, auto)`: the auto minimum is 0, or the least
+  finite value or target when it is negative; the auto maximum is `niceMax` over the values, the
+  target and the threshold steps. For `percent` it stays 100 (1 for `percentunit`) unless a value or
+  the target is above it. 87 % gives 0–100, 3.2 gives 0–5, 87 with a target of 120 gives 0–200.
+- **The bands (`gaugeBands`, `bandAt`, `bandAlpha`).** The finite steps inside the scale cut it
+  into bands in the state a value there has (above: from the band's lower edge; below: from its
+  upper edge), neighbours of one state merged; no thresholds, no bands. Watch 80 and failing 90
+  over 0–100 give `[0, 80)` ok, `[80, 90)` watch and `[90, 100]` failing. `bandAt` is the band
+  holding a value (the end bands for a value off the scale, −1 for NaN). A gauge draws a state band
+  at 35 % and the value's band at 100 %; a bullet's ranges are 18 % with the value's at 30 %; OK
+  bands are opaque surface tokens.
+- **`vsTarget(v, target, thresholds)`** is `▲ 12.5 % vs target`, `▼ …` or `= 0 % vs target`
+  from (v − target)/|target| (`deltaText`). Its tone is the tile's state when the miss is on the
+  thresholds' bad side (above: over the target; below: under it) and the state is not OK, else
+  `secondary` (`text-secondary`). No target, a zero target or no value gives none.
+
+### Drawing (`engine/canvas2d/gauge.ts`, `gaugeTiles.ts`)
+
+- **Layout (`gaugeTileRects`).** Gauges on the stat's ⌈√n⌉ grid (`statGrid`); bullets one per row
+  (horizontal) or column (vertical), wrapping into more lanes so each stays at least 24 px thick.
+  The DOM tile buttons use the same rectangles.
+- **Gauge tile.** `arcGeometry`: the arc's stroke is 12 % of the tile's smaller side (at least
+  6 px), the 4 px band ring 2 px outside it; below 64 × 64 px no arc (the frame says `Arc hidden:
+  tile too small`). The track is `surface-2`, the value arc the state colour (the series colour
+  without thresholds), the ring's OK bands the raised surface (`surface-hover`). The value sits in
+  the centre, fitted to 60 % of the inner diameter, with its glyph when non-OK; the name (grid) and
+  the delta under it; min and max at the arc's ends. A baseline is a 2 px dashed `text-muted` tick
+  across the arc. Grid tiles sit on `surface-2` cards.
+- **Bullet tile.** The ranges at full thickness (OK `surface-2`, state bands at 18 %, the value's
+  at 30 %), the measure a third thick through the shared bar fill (with its sheen), the target a
+  2 px `text` line two thirds thick, the baseline a dashed tick; the name left (under when
+  vertical), the value right (on top) with its glyph and `vs target` under it, its arrow in the
+  state's text colour when the miss is on the bad side. A single bullet draws a 5-tick axis.
+- **Selection.** The other tiles dim and the selected ones get the focus ring (T25-006).
+
+### The panel (`boards/panelRun.ts`, `pages/board/PanelFrame.tsx`)
+
+A saved gauge or bullet is a `frame` view (`gaugeView`, cached per result, baseline and inputs as
+the stat's) whose `stat` member holds the tiles, notice, coverage, rows and facts. It runs the stat's
+queries: an instant query with `queryType: 'instant'`, and the baseline run with a
+`baselineOffset`. The body is the stat's stack: the frame, the notices and the coverage meter, and
+in a grid with thresholds the **issue chip** above the tiles (`IssueChip`, T22-023), which focuses
+the first tile of the worst state. **Shift+T** swaps the tiles for `PanelTable` with
+`name, value, target, min, max, state, baseline, delta, drawn` (`gaugeRows`) and back.
+
+- **Tiles (`charts/StatTiles.tsx`).** One button per tile from `gaugeTileRects`: its name is the
+  tile's name, value, state, `target <v>` and `vs target`, and it carries `data-value`,
+  `data-state`, `data-delta` and `data-baseline`. A click, Enter or Space inspects a `mark` target
+  of kind `gauge` or `bullet` with `target` and `scale`; Shift+arrows brush from the focused tile
+  (`onBrushKeys`, the page selection); Esc clears. The group is described as `Values are reduced
+  over <window>`.
+- **Inspector.** The mark's facts add **Target** and **Scale**; Explore opens the query on Auto.
+- **Editor (`GaugeOptionsField`, `BulletOptionsField`).** Query type, Reducer, Layout, Baseline,
+  Min and Max (the preview's scale as the placeholder), then Bands (gauge), or Target (labelled
+  with the panel unit, its error inline) and Orientation (bullet). On Auto, the note `Auto shows a
+  bullet: the panel has a threshold` (or `a target`) appears under the kind when the preview draws
+  one.
+- **3D.** Neither kind has a 3D button yet: their 3D forms are #432's.
+
+### Gallery and gates
+
+`/t/demo/dev/gauges?page=gauge`, `gauge-grid`, `bullet`, `bullet-grid` and `gauge-64`
+(`dev/galleryGaugeTiles.ts`, instant answers). Gates: `unit:gauge-plan`, `unit:bullet-plan`,
+`unit:gauge-canvas`, `unit:gauge-tiles`, `unit:gauge-tiles-dom`, `unit:gauge-options-field`,
+`unit:panel-view-gauge`, `unit:inspector-model (gauge and bullet)`, `e2e:board-gauge`,
+`golden:gallery` and `golden:interim-gallery` `gauge`, `gauge-grid`, `bullet`, `bullet-grid` (dark,
+light, greyscale; Canvas 2D for both until #69's marks), and `bench:frame-gallery` `gauge-64`
+(report only: 64 tiles redrawn on Canvas 2D against the 8 ms p95 budget).
+
+### Auto-vis row 7 (T22-031)
+
+`autoVis` takes `thresholds` (the panel has steps) and `target` (it has `options.target`). A
+scalar, or an instant result of one series with one sample, is a `bullet` when either is set and
+the caller's `available` set has `bullet`, else a `stat`. Gauge is never automatic. A board's
+stored `auto` panel passes the default set (`SHIPPED_VIS`, no bullet), so it stays a stat until
+`legacyAuto` (#237); the editor's draft preview passes `EDITOR_VIS` (`panelView(…, 'preview')`) and
+Explore `EXPLORE_VIS`, both with `bullet`. A board panel runs range queries, which row 7 never
+matches, so the preview shows a bullet for an instant or scalar answer.
+
 ## Designs
 
 - [T22](../../designs/technical/T22-value-categorical-and-table-panels.md): T22-003, T22-004
   (names, visible labels), T22-005, T22-006 (cap, drawn cap, `tooSmall`, meter), T22-007 (the
   filter decision), T22-011 (tooltip lines), T22-012 (the baseline window and run), T22-013 (rows,
   CSV and the table view), T22-014 (facts), §4.1, §4.2, §4.3, §4.5 row 11 (by surface), §5.1,
-  §5.2, §6.1, §10.3.
+  §5.2, §6.1, §10.3; T22-031 (row 7), T22-032 and T22-033 (the gauge and bullet plans), §4.8.
 - [ADR-0029](../../designs/adr/0029-bar-chart-keys-and-brush.md) (the keys and the brush).
 - [ADR-0051](../../designs/adr/0051-chart-seam-stat-tiles.md) (the stat tiles' seam, grid and
   modes); T22 §10.4 (I2).

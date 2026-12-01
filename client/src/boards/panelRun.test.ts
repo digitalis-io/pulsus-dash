@@ -27,6 +27,7 @@ import {
   PANEL_KEY_HEAD,
   sameExceptWindow,
   sameKey,
+  withAxes,
 } from './panelRun';
 import type { PanelRun } from './usePanelRun';
 
@@ -770,5 +771,119 @@ describe('unit:panel-view-histogram', () => {
     } as Parameters<typeof fromInstant>[0]);
     const v = panelView({ ...BASE, outcome: catOutcome(r) }, { kind: 'histogram' }, 'T');
     expect(v).toMatchObject({ kind: 'message', state: 'notSeries' });
+  });
+});
+
+// T27-006, VIZ-014 (#408): a line panel's stored axes, and a log axis when nothing is stored and
+// the positive data span more than 3 decades.
+describe('withAxes (T27-006, VIZ-014)', () => {
+  const line = { kind: 'line', title: 'T', unit: { kind: 'none' } } as const;
+  const data = (vs: number[]) =>
+    ({
+      kind: 'series',
+      series: [
+        {
+          key: '0000000000000001',
+          labels: {},
+          timestamps: Float64Array.from(vs.map((_, k) => k)),
+          values: Float64Array.from(vs),
+        },
+      ],
+    }) as const;
+
+  it('reads the stored axes', () => {
+    const spec = withAxes(
+      line,
+      { kind: 'line', axes: { right: { scale: { kind: 'symlog' }, label: 'p99', decimals: 1 } } },
+      data([1, 2]),
+    );
+    expect(spec.kind === 'line' ? spec.axes : null).toEqual([
+      {
+        side: 'right',
+        scale: { kind: 'symlog', linearThreshold: 1 },
+        softMin: null,
+        softMax: null,
+        min: null,
+        max: null,
+        label: 'p99',
+        decimals: 1,
+      },
+    ]);
+  });
+
+  it('auto log over more than 3 decades of positive values, only with no left axis stored', () => {
+    const auto = withAxes(line, { kind: 'line' }, data([1, 50, 2000]));
+    expect(auto.kind === 'line' ? auto.axes?.[0]?.scale : null).toEqual({ kind: 'log', base: 10 });
+    expect(withAxes(line, { kind: 'line' }, data([1, 50, 999]))).toBe(line);
+    expect(withAxes(line, { kind: 'line' }, data([0, 50, 2000]))).toBe(line);
+    const stored = withAxes(line, { kind: 'line', axes: { left: { min: 0 } } }, data([1, 2000]));
+    expect(stored.kind === 'line' ? stored.axes?.[0]?.scale : null).toEqual({ kind: 'linear' });
+  });
+});
+
+// unit:panel-view-gauge (#431; T22-031 to T22-033): a saved gauge or bullet is a frame view on its
+// plan; an auto panel with a threshold is a bullet in the editor's preview only.
+describe('unit:panel-view-gauge', () => {
+  const DISK = {
+    direction: 'above' as const,
+    steps: [
+      { value: 80, state: 'watch' as const, label: '' },
+      { value: 90, state: 'failing' as const, label: '' },
+    ],
+  };
+  const one = () => instant([{ labels: { host: 'a' }, value: 87 }]);
+
+  it('a saved gauge is a frame view of kind gauge, with its scale, bands and tiles', () => {
+    const v = panelView(
+      { ...BASE, outcome: catOutcome(one()) },
+      { kind: 'gauge', thresholds: DISK, unit: { id: 'percent' } },
+      'Disk',
+    );
+    expect(v).toMatchObject({ kind: 'frame', vis: 'gauge' });
+    if (v.kind !== 'frame') throw new Error('not a frame view');
+    expect(v.spec).toMatchObject({ kind: 'gauge', title: 'Disk', bands: true });
+    if (v.spec.kind !== 'gauge') throw new Error('not a gauge spec');
+    expect(v.spec.scale).toEqual({ min: 0, max: 100 });
+    expect(v.spec.ranges.map((r) => r.state)).toEqual(['ok', 'watch', 'failing']);
+    expect(v.data.kind === 'stats' && v.data.tiles.map((x) => x.state)).toEqual(['watch']);
+    expect(v.stat?.rows.columns).toEqual([
+      'name',
+      'value',
+      'target',
+      'min',
+      'max',
+      'state',
+      'baseline',
+      'delta',
+      'drawn',
+    ]);
+  });
+
+  it('a saved bullet carries its target and orientation', () => {
+    const v = panelView(
+      { ...BASE, outcome: catOutcome(one()) },
+      { kind: 'bullet', options: { target: 95, orientation: 'vertical' } },
+      'Disk',
+    );
+    expect(v).toMatchObject({
+      kind: 'frame',
+      vis: 'bullet',
+      spec: { kind: 'bullet', target: 95, orientation: 'vertical' },
+    });
+  });
+
+  it('auto with a threshold: a stat on the board, a bullet in the editor preview', () => {
+    const run = { ...BASE, outcome: catOutcome(one()) };
+    const vis = { kind: 'auto' as const, thresholds: DISK };
+    expect(panelView(run, vis, 'T')).toMatchObject({ kind: 'frame', vis: 'stat' });
+    expect(panelView(run, vis, 'T', 'preview')).toMatchObject({ kind: 'frame', vis: 'bullet' });
+    // Only a target: a bullet in the preview too; neither: a stat.
+    expect(panelView(run, { kind: 'auto', options: { target: 90 } }, 'T', 'preview')).toMatchObject(
+      { kind: 'frame', vis: 'bullet' },
+    );
+    expect(panelView(run, { kind: 'auto' }, 'T', 'preview')).toMatchObject({
+      kind: 'frame',
+      vis: 'stat',
+    });
   });
 });
