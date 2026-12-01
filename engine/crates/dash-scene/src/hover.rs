@@ -6,6 +6,7 @@
 //! |---|---|
 //! | [`nearest_index`] | `canvas2d/pick.ts` `nearestIndex`: binary search, ties to the lower index |
 //! | [`hover_at`] | `canvas2d/pick.ts` `hoverAt` with `hoverRows` (line): the rows of every shown series whose nearest sample is within half its own mean step, NaN omitted |
+//! | [`nearest_line`] | `canvas2d/pick.ts` `nearestLine` (#535): the shown series whose line passes nearest the pointer within 8 CSS px, ties to the earlier |
 //! | [`pick_item`] | `canvas2d/select.ts` `pickItem` → `pickLine`: the row nearest the pointer's y, ties to the earlier |
 //! | [`series_name`] | `data/frames.ts` `seriesName`: `__name__` first, the other keys sorted by UTF-16 code unit |
 //! | [`overlay_item`] | `canvas2d/draw.ts` `drawOverlay`: crosshair, dots inside the plot, box band |
@@ -240,7 +241,8 @@ pub struct HoverOut {
     pub x_css: f64,
     pub y_css: f64,
     pub rows: Vec<HoverRowOut>,
-    /// The hovered lane's series key in 3D (its row emphasised); absent in 2D.
+    /// The hovered series' key (its row emphasised): in 3D the lane under the pointer, in 2D the
+    /// line nearest the pointer within [`PICK_LINE_PX`] (#535); absent for the keyboard.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lane: Option<String>,
 }
@@ -418,10 +420,89 @@ pub fn hover_at(s: &PickSnap, at: HoverAt) -> Option<HoverOut> {
                 x_css: s.x_of(t_ms),
                 y_css: y,
                 rows,
-                lane: None,
+                lane: nearest_line(s, x, y),
             })
         }
     }
+}
+
+/// How near a 2D line the pointer must be for its series to be the hovered one, CSS px (#535).
+pub const PICK_LINE_PX: f64 = 8.0;
+
+/// The first index of `n` increasing times `t(0..n)` at or after `t_ms` (`n` when none).
+fn lower_bound(n: usize, t: impl Fn(usize) -> f64, t_ms: f64) -> usize {
+    let (mut lo, mut hi) = (0, n);
+    while lo < hi {
+        let mid = (lo + hi) >> 1;
+        if t(mid) < t_ms {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
+}
+
+/// The hovered series of a 2D pointer at CSS (x, y) (TS `nearestLine`, #535): of the shown
+/// series, the one whose drawn line (its segments between consecutive finite samples, and each
+/// finite sample) passes nearest the pointer, within [`PICK_LINE_PX`]; ties to the earlier series.
+/// Only the samples within [`PICK_LINE_PX`] of x in time, and one either side, are measured.
+/// Its key, 16 lower-case hex digits; None away from every line.
+pub fn nearest_line(s: &PickSnap, x: f64, y: f64) -> Option<String> {
+    let plot = &s.axis.plot;
+    if !(plot.width > 0.0 && s.view.hi > s.view.lo) {
+        return None;
+    }
+    let t0 = s.t_at(x - PICK_LINE_PX);
+    let t1 = s.t_at(x + PICK_LINE_PX);
+    let c = &*s.chunk;
+    let mut best: Option<(usize, f64)> = None;
+    for si in 0..(s.shown as usize).min(c.series.len()) {
+        let n = len(c, si);
+        if n == 0 {
+            continue;
+        }
+        let t = |k: usize| c.t_ms(si, k);
+        let vs = c.series_values(si);
+        let a = lower_bound(n, t, t0).saturating_sub(1);
+        let b = lower_bound(n, t, t1).min(n - 1);
+        let at = |k: usize| -> Option<(f64, f64)> {
+            let (tk, vk) = (t(k), vs[k]);
+            (tk.is_finite() && vk.is_finite()).then(|| (s.x_of(tk), s.axis.y(vk)))
+        };
+        for k in a..=b {
+            let Some((xa, ya)) = at(k) else {
+                continue;
+            };
+            let dx = x - xa;
+            let dy = y - ya;
+            let mut d = (dx * dx + dy * dy).sqrt();
+            if k < b
+                && let Some((xb, yb)) = at(k + 1)
+            {
+                let ex = xb - xa;
+                let ey = yb - ya;
+                let l2 = ex * ex + ey * ey;
+                let u = if l2 > 0.0 {
+                    ((x - xa) * ex + (y - ya) * ey) / l2
+                } else {
+                    0.0
+                };
+                // TS `u < 0 ? 0 : u > 1 ? 1 : u` (u is finite).
+                let u = u.clamp(0.0, 1.0);
+                let px = x - (xa + ex * u);
+                let py = y - (ya + ey * u);
+                let ds = (px * px + py * py).sqrt();
+                if ds < d {
+                    d = ds;
+                }
+            }
+            if d <= PICK_LINE_PX && best.is_none_or(|(_, bd)| d < bd) {
+                best = Some((si, d));
+            }
+        }
+    }
+    best.map(|(si, _)| format!("{:016x}", c.series[si].key_hash))
 }
 
 /// The point under a click at (x, y) (TS `pickItem` → `pickLine`): of the hover rows at the
@@ -446,14 +527,6 @@ pub fn pick_item(s: &PickSnap, x: f64, y: f64) -> Option<HoverItem> {
         t_ms,
         value: r.value,
     })
-}
-
-/// How near a 2D line the pointer must be, CSS px (#535).
-pub const PICK_LINE_PX: f64 = 8.0;
-
-/// The hovered series of a 2D pointer (#535; stub: none yet).
-pub fn nearest_line(_s: &PickSnap, _x: f64, _y: f64) -> Option<String> {
-    None
 }
 
 /// `"v"` with `\`, `"` and newlines escaped (TS `quoted`).
