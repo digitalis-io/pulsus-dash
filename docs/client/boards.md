@@ -146,13 +146,17 @@ cancels or supersedes a request in flight:
   board's time at the next tick that finds it idle. Healthy panels refresh on every tick whatever a
   slow neighbour does. A change of the range, the zone or the URL's `tz`, and Refresh now
   (`clock.manual()`), always apply at once.
-- Every board data and variable request is bounded by `withTimeout` (`data/requestTimeout.ts`):
+- Every board data, variable and log stream page request is bounded by `withTimeout`
+  (`data/requestTimeout.ts`):
   60 s (`requestTimeout.ms`; twice the BFF's default `timeout_ms` of 30 s, so a server timeout
   reports its own error first). A request that has not settled by then is aborted and rejects with
   an `ApiError` `timeout`: the panel shows "The query timed out", and the next tick runs it again.
   The range store bounds its jobs the same way, so a stalled job never covers its buckets for good.
 
-The LogQL stream pager is not held (it is not a TanStack query): it restarts on a tick as before.
+A LogQL stream panel's page in flight (its `LogPager`, outside TanStack) counts as busy too: the
+run reports it to the board's busy store (`report`), so a tick keeps the panel's time and its pager,
+and the page lands and shows. The pager's `queryLogs` calls take the same client timeout; a page
+that times out shows the panel's error (the first page) or the end's error (a later page).
 Dev builds count the skipped panels and the timeouts on `<html>` (`data-refresh-skipped`,
 `data-request-timeouts`) and log each one. A chart's refresh follow still takes the board's window:
 a skipped chart glides with the answer it gets, which ends at its held window, and fills the head

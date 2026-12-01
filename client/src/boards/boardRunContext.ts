@@ -30,12 +30,15 @@ export interface BoardRun {
 export interface BusyPanels {
   busy(id: string): boolean;
   subscribe(id: string, cb: () => void): () => void;
+  /** A request outside TanStack (a log stream page) of `owner` in panel `id` is in flight or not. */
+  report(id: string, owner: string, inFlight: boolean): void;
 }
 
 /** Outside a board: no panel is busy, so a panel's time is always the board's. */
 export const NEVER_BUSY: BusyPanels = Object.freeze({
   busy: () => false,
   subscribe: () => () => undefined,
+  report: () => undefined,
 });
 
 /** Every target visible at once: no IntersectionObserver. */

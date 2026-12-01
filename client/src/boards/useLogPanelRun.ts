@@ -17,7 +17,16 @@
  * language is loaded only for the diagnostics of an error. Main thread; no timers.
  */
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useApi } from '../app/providers';
 import { useRangeStore } from '../data/useRangeStore';
 import { withTimeout } from '../data/requestTimeout';
@@ -157,6 +166,21 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   if (run !== held) setHeld(run);
   const pager = useLogPager(run?.input ?? null, api, run?.generation ?? '');
   const state = useLogPagerState(pager);
+  // A stream page in flight makes the panel busy, so a tick keeps its time (and its pager).
+  const { busy: busyPanels } = useContext(BoardRunContext);
+  const owner = useId();
+  const pageInFlight =
+    state !== null && (state.head.status === 'loading' || state.tail.status === 'loading');
+  const panelId = a.panel.id;
+  useEffect(() => {
+    busyPanels.report(panelId, owner, pageInFlight);
+  }, [busyPanels, panelId, owner, pageInFlight]);
+  useEffect(
+    () => () => {
+      busyPanels.report(panelId, owner, false);
+    },
+    [busyPanels, panelId, owner],
+  );
 
   // The frame path (§3.3): the PromQL panel's key and options, `fetchLogFrame` as its function.
   const stepMs =

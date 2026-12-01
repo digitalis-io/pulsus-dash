@@ -3,6 +3,7 @@
  * They follow the board's, except across an auto-refresh tick that finds the panel with a request
  * in flight: the panel keeps its time, so the tick neither cancels nor supersedes that request,
  * which lands and shows; the panel takes the board's time at the next tick that finds it idle.
+ * A log stream page in flight (the `LogPager`, outside TanStack) counts too (`report`).
  * A change of the time range or the zone, and Refresh now (`manualEpoch`), always apply at once.
  * Dev builds count the skipped panels on `<html>` (`data-refresh-skipped`).
  */
@@ -44,25 +45,30 @@ export function createBusyPanels(
 ): BusyPanels & { dispose(): void } {
   const cache = qc.getQueryCache();
   const state = new Map<string, boolean>();
+  /** Requests outside TanStack in flight (log stream pages), by panel: their owners. */
+  const external = new Map<string, Set<string>>();
   const listeners = new Map<string, Set<() => void>>();
   let unsubscribe: (() => void) | null = null;
   const compute = (id: string): boolean =>
+    (external.get(id)?.size ?? 0) > 0 ||
     cache
       .findAll({ queryKey: ['data', 'panel', tenant, id] })
       .some((q) => q.state.fetchStatus === 'fetching');
+  const update = (id: string): void => {
+    const ls = listeners.get(id);
+    if (ls === undefined) return;
+    const b = compute(id);
+    if (state.get(id) === b) return;
+    state.set(id, b);
+    for (const cb of [...ls]) cb();
+  };
   const start = (): void => {
     if (unsubscribe !== null) return;
     unsubscribe = cache.subscribe((e) => {
       const k: readonly unknown[] = (e.query as { queryKey: readonly unknown[] }).queryKey;
       if (k[0] !== 'data' || k[1] !== 'panel' || k[2] !== tenant || typeof k[3] !== 'string')
         return;
-      const id = k[3];
-      const ls = listeners.get(id);
-      if (ls === undefined) return;
-      const b = compute(id);
-      if (state.get(id) === b) return;
-      state.set(id, b);
-      for (const cb of [...ls]) cb();
+      update(k[3]);
     });
   };
   return {
@@ -83,11 +89,26 @@ export function createBusyPanels(
         state.delete(id);
       };
     },
+    report(id, owner, inFlight) {
+      let owners = external.get(id);
+      if (inFlight) {
+        if (owners === undefined) {
+          owners = new Set();
+          external.set(id, owners);
+        }
+        owners.add(owner);
+      } else {
+        owners?.delete(owner);
+        if (owners?.size === 0) external.delete(id);
+      }
+      update(id);
+    },
     dispose() {
       unsubscribe?.();
       unsubscribe = null;
       listeners.clear();
       state.clear();
+      external.clear();
     },
   };
 }
