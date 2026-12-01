@@ -9,7 +9,8 @@ mod fixture;
 use std::sync::Arc;
 
 use dash_scene::hover::{
-    HoverAt, HoverItem, HoverOut, PickSnap, Source, hover_at, overlay_item, pick_item, series_name,
+    HoverAt, HoverItem, HoverOut, PICK_LINE_PX, PickSnap, Source, hover_at, nearest_line,
+    overlay_item, pick_item, series_name,
 };
 use dash_scene::{
     Band, Camera, PlotCamera, PlotRect, Range64, Size64, Theme, ValueAxis, ValueRange, Viewport,
@@ -100,6 +101,8 @@ fn check_hover(got: Option<&HoverOut>, want: &Value, what: &str) {
     same(got.t_ms, fixture::num(&want["tMs"]), what);
     same(got.x_css, fixture::num(&want["xCss"]), what);
     same(got.y_css, fixture::num(&want["yCss"]), what);
+    // #535: the hovered line (TS `nearestLine`), absent for none and for the keyboard.
+    assert_eq!(got.lane.as_deref(), want["lane"].as_str(), "{what}: lane");
     let rows = want["rows"].as_array().cloned().unwrap_or_default();
     assert_eq!(got.rows.len(), rows.len(), "{what}: rows");
     for (g, w) in got.rows.iter().zip(&rows) {
@@ -264,4 +267,77 @@ fn overlay_item_shapes() {
         panic!("not an overlay item")
     };
     assert!(shapes.is_empty());
+}
+
+/// Two series over 12:00–13:00 at 61 samples on 0..30, on a 600×300 plot at (0, 0): a1 rising
+/// `i/2`, a2 flat at 20.
+fn two_lines() -> PickSnap {
+    let t0 = 1_795_089_600_000.0;
+    let ts: Vec<f64> = (0..61).map(|i| t0 + f64::from(i) * 60_000.0).collect();
+    let mut b = ChunkBuilder::explicit(ChunkId(1 << 63));
+    for (key, f) in [(0xa1u64, 0.5f64), (0xa2, 0.0)] {
+        let vs: Vec<f64> = (0..61)
+            .map(|i| if f > 0.0 { f64::from(i) * f } else { 20.0 })
+            .collect();
+        let meta = SeriesMeta {
+            key_hash: key,
+            labels: Vec::new().into(),
+        };
+        assert!(b.push_series(meta, Some(&ts), &vs).is_ok());
+    }
+    PickSnap {
+        chunk: Arc::new(b.finish()),
+        shown: 2,
+        view: Range64 {
+            lo: t0,
+            hi: t0 + 3_600_000.0,
+        },
+        axis: ValueAxis {
+            plot: PlotRect {
+                x: 0.0,
+                y: 0.0,
+                width: 600.0,
+                height: 300.0,
+            },
+            domain: Range64 { lo: 0.0, hi: 30.0 },
+            ticks: Vec::new(),
+            labels: Vec::new(),
+            manual: false,
+            band_w: 0.0,
+        },
+        raw: None,
+        three_d: None,
+    }
+}
+
+/// #535 `nearest_line`: the line under the pointer within 8 CSS px, between samples too; the
+/// nearer of two; none beyond the threshold; the pointer hover carries it, the keyboard none.
+#[test]
+fn nearest_line_picks() {
+    let s = two_lines();
+    let y = |v: f64| s.axis.y(v);
+    // a1 at minute 10.5 (between samples) is 5.25; a2 is 20 everywhere.
+    let x = 105.0;
+    assert_eq!(
+        nearest_line(&s, x, y(5.25) + 3.0).as_deref(),
+        Some("00000000000000a1")
+    );
+    assert_eq!(
+        nearest_line(&s, x, y(20.0) - 6.0).as_deref(),
+        Some("00000000000000a2")
+    );
+    assert_eq!(nearest_line(&s, x, y(20.0) - PICK_LINE_PX - 1.0), None);
+    // Where they cross (minute 40, value 20) the earlier series; a minute on, the nearer.
+    assert_eq!(
+        nearest_line(&s, 400.0, y(20.0)).as_deref(),
+        Some("00000000000000a1")
+    );
+    assert_eq!(
+        nearest_line(&s, 410.0, y(20.0)).as_deref(),
+        Some("00000000000000a2")
+    );
+    let h = hover_at(&s, HoverAt::Pointer { x, y: y(5.25) });
+    assert_eq!(h.and_then(|h| h.lane).as_deref(), Some("00000000000000a1"));
+    let k = hover_at(&s, HoverAt::Key(10));
+    assert_eq!(k.and_then(|h| h.lane), None);
 }

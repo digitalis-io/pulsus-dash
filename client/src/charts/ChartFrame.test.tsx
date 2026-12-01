@@ -57,6 +57,8 @@ function renderFrame(
     fill?: boolean;
     events?: readonly EventMarker[];
     stale?: readonly { fromMs: number; toMs: number }[];
+    emphasis?: string | null;
+    onEmphasis?: (key: string | null) => void;
   } = {},
 ): { router: DataRouter; unmount: () => void } {
   const deps: RouterDeps = {
@@ -77,6 +79,8 @@ function renderFrame(
               {...(o.fill === undefined ? {} : { fill: o.fill })}
               {...(o.events === undefined ? {} : { events: o.events })}
               {...(o.stale === undefined ? {} : { stale: o.stale })}
+              {...(o.emphasis === undefined ? {} : { emphasis: o.emphasis })}
+              {...(o.onEmphasis === undefined ? {} : { onEmphasis: o.onEmphasis })}
             />
           </ChartEngineContext.Provider>
         ),
@@ -1129,5 +1133,75 @@ describe('unit:area-allowed (#282 Part 2b §4.3, T08-019)', () => {
     } finally {
       globalThis.matchMedia = saved;
     }
+  });
+});
+
+describe('component hover emphasis (#535)', () => {
+  async function ready(o: { emphasis?: string | null; onEmphasis?: (k: string | null) => void }) {
+    const engine = fakeEngine();
+    renderFrame(engine, LINE7, DATA, o);
+    await waitFor(() => {
+      expect(engine.frames).toHaveLength(1);
+    });
+    const f = lastFrame(engine);
+    act(() => {
+      f.emit('a11y', summary('line', 3, 7, 7, 7));
+    });
+    return f;
+  }
+  const withLane = (r: HoverRow[], lane: string): HoverEvent => ({
+    source: 'pointer',
+    tMs: FROM + 600_000,
+    xCss: 200,
+    yCss: 8,
+    rows: r,
+    lane,
+  });
+
+  it("the hovered line's row is marked in the tooltip and reported to the legend", async () => {
+    const onEmphasis = vi.fn();
+    const f = await ready({ onEmphasis });
+    act(() => {
+      f.emit('hover', withLane(rows(3), 'k1'));
+    });
+    const marked = tooltip().querySelectorAll('[data-hovered] [data-name]');
+    expect([...marked].map((e) => e.textContent)).toEqual(['s02']);
+    expect(onEmphasis).toHaveBeenLastCalledWith('k1');
+    expect(document.querySelector('[data-chart-frame]')).toHaveAttribute('data-emphasis', 'k1');
+    act(() => {
+      f.emit('hover', null);
+    });
+    expect(onEmphasis).toHaveBeenLastCalledWith(null);
+  });
+
+  it("the legend's row is sent to the frame; the keyboard's row instead while it reads", async () => {
+    const user = userEvent.setup();
+    const f = await ready({ emphasis: 'k2' });
+    expect(f.last('setEmphasis')).toEqual(['k2']);
+    act(() => {
+      f.emit('hover', hover(rows(3, 7), 8, 'keyboard'));
+    });
+    // Equal values sort by name: s01 (k0) first.
+    expect(f.last('setEmphasis')).toEqual(['k0']);
+    screen.getByRole('slider').focus();
+    await user.keyboard('{ArrowDown}');
+    expect(f.last('setEmphasis')).toEqual(['k1']);
+    act(() => {
+      f.emit('hover', null);
+    });
+    expect(f.last('setEmphasis')).toEqual(['k2']);
+  });
+
+  it("the pointer's 20-row window of 30 rows still follows the pointer's height", async () => {
+    const f = await ready({});
+    act(() => {
+      f.emit('hover', withLane(rows(30), 'k2'));
+    });
+    expect(shownNames()).toEqual(
+      rows(30)
+        .slice(0, 20)
+        .map((r) => r.name),
+    );
+    expect(tooltip().querySelector('[data-hovered] [data-name]')).toHaveTextContent('s03');
   });
 });

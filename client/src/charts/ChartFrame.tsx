@@ -99,6 +99,7 @@ import { useWheelHint } from './WheelHint';
 import {
   axisNoteText,
   crosshairText,
+  emphasisKey,
   eventText,
   issueText,
   lanesText,
@@ -223,6 +224,16 @@ export interface ChartFrameProps {
   readonly stale?: readonly TimeWindow[];
   /** Each crosshair hover and its end (null): the legend shows the hovered values. */
   readonly onHover?: (h: HoverEvent | null) => void;
+  /**
+   * A line chart's series emphasised from outside (#535): the legend row under the pointer; its
+   * line is drawn as a hovered one. Absent or null = none.
+   */
+  readonly emphasis?: string | null;
+  /**
+   * The series a line chart's own hover emphasises changed (#535): the line under the pointer, or
+   * the keyboard crosshair's row; null when none. The legend highlights its row.
+   */
+  readonly onEmphasis?: (key: string | null) => void;
   /**
    * The panel's legend name template (#204): the tooltip, the crosshair text and the Inspector
    * name each series by it; absent or null = the full label set.
@@ -558,6 +569,8 @@ function ChartFrameBody({
   onSummary,
   stale = NO_STALE,
   onHover,
+  emphasis = null,
+  onEmphasis,
   surface = 'chart',
   legendFormat = null,
   fetching = false,
@@ -867,6 +880,17 @@ function ChartFrameBody({
   });
   // The engines name rows by their full label sets; the legend name template renames them (#204).
   const hover = useMemo(() => namedHover(engineHover, names), [engineHover, names]);
+  // #535: the series this line chart's own hover emphasises (the line under the pointer, or the
+  // keyboard crosshair's row), and the one the frame is asked to draw so besides its own pointer's
+  // (the keyboard's row, else the legend's).
+  const ownEmphasis = spec.kind === 'line' ? emphasisKey(hover, selected) : null;
+  const askedEmphasis =
+    spec.kind !== 'line' ? null : hover?.source === 'keyboard' ? ownEmphasis : emphasis;
+  const emphasisRef = useRef(askedEmphasis);
+  const onEmphasisRef = useRef(onEmphasis);
+  useEffect(() => {
+    onEmphasisRef.current = onEmphasis;
+  });
   const [mark, setMark] = useState<MarkEvent | null>(null);
   const markRef = useRef<HTMLDivElement>(null);
   const geoTipRef = useRef<HTMLDivElement>(null);
@@ -1064,6 +1088,7 @@ function ChartFrameBody({
     frame.setTheme(l.theme);
     frame.setEvents(l.events);
     frame.setSelection(selectionRef.current);
+    frame.setEmphasis?.(emphasisRef.current);
     l.onFrame?.(frame);
     // A new canvas is blank.
     setDrawnTo(false, false);
@@ -1320,6 +1345,19 @@ function ChartFrameBody({
     selectionRef.current = selection;
     frameRef.current?.setSelection(selection);
   }, [selection]);
+  useEffect(() => {
+    emphasisRef.current = askedEmphasis;
+    frameRef.current?.setEmphasis?.(askedEmphasis);
+  }, [askedEmphasis]);
+  useEffect(() => {
+    onEmphasisRef.current?.(ownEmphasis);
+  }, [ownEmphasis]);
+  useEffect(
+    () => () => {
+      onEmphasisRef.current?.(null);
+    },
+    [],
+  );
 
   // The summary label follows the spec (title, unit, kind) and the zone as well as the summary: the
   // engine emits `a11y` only when the numbers change.
@@ -1502,6 +1540,8 @@ function ChartFrameBody({
       // Drawn at the current size with every label (#69 Part 1: a label may wait for a lazy face).
       data-frame-drawn={drawn ? 'true' : 'false'}
       data-selection-keys={selection === null ? '' : selection.keys.join(',')}
+      // #535: the series the line is asked to emphasise (its own hover's, else the legend's).
+      data-emphasis={(ownEmphasis ?? askedEmphasis) || undefined}
       data-plot={plot === null ? undefined : [plot.x, plot.y, plot.width, plot.height].join(',')}
       data-value-axis={valueAxisAttr(summary)}
       data-has-3d={has3d ? '' : undefined}
@@ -1650,6 +1690,7 @@ function ChartFrameBody({
           stacked={spec.kind === 'line' && spec.style?.stack != null}
           scale={colourScale}
           lanes3d={in3d && spec.kind === 'line'}
+          emphasis={ownEmphasis}
         />
       )}
       {plot !== null &&

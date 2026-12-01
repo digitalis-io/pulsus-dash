@@ -41,6 +41,8 @@ export const ENGINE_SHARED_SPECS = [
   'workspace-3d.spec.ts',
   // #485: colour by in the 3D workspace (engine legs; skipped elsewhere).
   'colour-by-3d.spec.ts',
+  // #535: the hover emphasis on a board (Canvas 2D) and the 3D keyboard lane (engine).
+  'hover-emphasis.spec.ts',
   'engine-text.spec.ts',
 ] as const;
 

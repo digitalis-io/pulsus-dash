@@ -52,6 +52,30 @@ export interface SeriesTableProps {
   readonly hovered?: HoveredValues | null;
   /** The frame's colour scale (T30-007): a swatch takes the paint at its series' Last value. */
   readonly swatchPaint?: (r: SeriesRow) => SwatchPaint | null;
+  /**
+   * The emphasised series (#535): the chart's hovered line or keyboard row, or the row under the
+   * pointer; its row is highlighted (`data-hovered`). Absent or null = none.
+   */
+  readonly emphasisKey?: string | null;
+  /** A row's pointer or focus came (its key) or went (null): its line is emphasised (#535). */
+  readonly onRowHover?: (key: string | null) => void;
+}
+
+/**
+ * A legend row's link to its line (#535): highlighted while its series is emphasised, and its
+ * pointer and focus report it (`onRowHover`), so the chart emphasises its line.
+ */
+export function rowHover(p: Pick<SeriesTableProps, 'emphasisKey' | 'onRowHover'>, key: string) {
+  const on = (k: string | null) => (): void => {
+    p.onRowHover?.(k);
+  };
+  return {
+    'data-hovered': p.emphasisKey === key ? '' : undefined,
+    onPointerEnter: on(key),
+    onPointerLeave: on(null),
+    onFocus: on(key),
+    onBlur: on(null),
+  };
 }
 
 /** A value cell: highlighted with its state's colour, glyph and hidden name when it has one. */
@@ -178,6 +202,7 @@ export function SeriesTable(p: SeriesTableProps): JSX.Element {
               return (
                 <tr
                   key={r.key}
+                  {...rowHover(p, r.key)}
                   data-dimmed={isolating && r.key !== p.isolatedKey ? '' : undefined}
                   data-row-selected={selectFor !== undefined && selected(r.key) ? '' : undefined}
                 >

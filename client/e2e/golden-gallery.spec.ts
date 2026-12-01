@@ -53,6 +53,35 @@ for (const theme of ['dark', 'light'] as const) {
   });
 }
 
+/**
+ * `golden:interim-gallery` hovered line (#535, T27-014): `line-50` with the keyboard crosshair at
+ * its last sample, whose selected row (the highest value) is emphasised: 1.5× wider over the
+ * others at 60 %. The canvas only; the tooltip hidden.
+ */
+for (const theme of ['dark', 'light'] as const) {
+  test(`golden:interim-gallery hovered line ${theme}`, async ({ page }) => {
+    await page.addInitScript((t) => {
+      localStorage.setItem('pulsus-dash.theme', t);
+    }, theme);
+    await open(page, GALLERY_URL);
+    await galleryReady(page);
+    const f = frame(page, 'line-50');
+    await f.scrollIntoViewIfNeeded();
+    await f.getByRole('slider').focus();
+    await page.keyboard.press('End');
+    await expect(f).toHaveAttribute('data-emphasis', /^[0-9a-f]{16}$/);
+    // Through CSSOM (the CSP blocks a style tag): the tooltip is not part of the picture.
+    await page.evaluate(() => {
+      for (const el of document.querySelectorAll<HTMLElement>('[data-chart-tooltip]')) {
+        el.style.visibility = 'hidden';
+      }
+    });
+    await expect(f.locator('canvas').first()).toHaveScreenshot(
+      `gallery-line-50-hover-${theme}.png`,
+    );
+  });
+}
+
 test('golden:greyscale (patterns on)', async ({ page }) => {
   await withPatterns(page);
   await page.addInitScript(() => {

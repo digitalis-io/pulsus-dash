@@ -155,6 +155,13 @@ export interface LayerInput {
   readonly scratch?: DimScratch | null;
   /** The range morph's reveal (line, no selection); absent or null = none. */
   readonly reveal?: LineReveal | null;
+  /**
+   * A line's hovered series (#535), by key: drawn `HOVER_WIDTH_SCALE` times wider over the others,
+   * which are composited once at `HOVER_DIMMED` (on the scratch, as a selection's); a selection
+   * that dims wins, and the draw styles that replace the stroke and the points are not
+   * emphasised (the engine's rule). Absent, null or not shown: none.
+   */
+  readonly emphasis?: string | null;
   /** Bars and bar chart: plain flat fills, no gradient or highlight (forced colours); absent = false. */
   readonly plain?: boolean;
   /**
@@ -257,6 +264,12 @@ function drawRevealHeads(
   }
 }
 
+/** The opacity of the other series under a 2D hover's emphasis (#535; the engine's). */
+export const HOVER_DIMMED = 0.6;
+
+/** The hovered series' line width against the others' (#535; the engine's). */
+export const HOVER_WIDTH_SCALE = 1.5;
+
 /** A scratch canvas and its context (ADR-0032). */
 export interface DimScratch {
   readonly canvas: HTMLCanvasElement;
@@ -282,6 +295,7 @@ function drawDimmed(
   sc: DimScratch,
   plot: PlotRect,
   draw: (ctx: Ctx2D) => void,
+  alpha: number,
 ): void {
   const dpr = i.dpr ?? 1;
   const w = Math.max(0, Math.round(i.cssW * dpr));
@@ -301,7 +315,7 @@ function drawDimmed(
   const ctx = i.ctx;
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.globalAlpha = i.colours.dimmed;
+  ctx.globalAlpha = alpha;
   ctx.drawImage(sc.canvas, 0, 0);
   ctx.restore();
 }
@@ -881,7 +895,6 @@ function drawLine(i0: LayerInput, series: readonly SeriesFrame[]): LayerModel {
     i.selection,
     shown.map((s) => s.key),
   );
-  if (matched === null) releaseScratch(i.scratch);
   const colourOf = (s: SeriesFrame): string => i.colours.series[seriesColourIndex(s)] ?? '';
   // T30-004: the 2D view's colour source (series, the value ramp or the threshold bands).
   // On modelled axes (T27-006) the bands' rows are the thresholds in scale units, the ramp's rows
@@ -904,6 +917,16 @@ function drawLine(i0: LayerInput, series: readonly SeriesFrame[]): LayerModel {
   const stroke = strokeOf(style);
   const lw = stroke.kind === 'solid' ? stroke.width : size['chart-line'];
   const styled = replacesStroke(style);
+  // #535: the hovered series, unless a selection dims or the style replaces the stroke.
+  const hovered =
+    matched === null &&
+    !styled &&
+    i.emphasis !== undefined &&
+    i.emphasis !== null &&
+    shown.some((s) => s.key === i.emphasis)
+      ? i.emphasis
+      : null;
+  if (matched === null && hovered === null) releaseScratch(i.scratch);
   if (rv !== null && rv.prevAlpha > 0) {
     if (styled) {
       const prev = drawnAs(drawnSeries(rv.prev, i.spec), ax);
@@ -1014,20 +1037,31 @@ function drawLine(i0: LayerInput, series: readonly SeriesFrame[]): LayerModel {
       }
     }
   }
-  if (!styled && matched !== null && sc !== null && sc !== undefined) {
-    // ADR-0032: the others dimmed together, one layer composited once at `dimmed`.
-    drawDimmed(i, sc, plot, (ctx) => {
-      for (const s of shown) {
-        if (matched.has(s.key)) continue;
-        const cols = lineColumns(s.timestamps, s.values, i.window, plot);
-        const strokeIn = (c: string | CanvasGradient): void => {
-          drawLineSeries(ctx, cols, plot, y, c, lw);
-          drawEdgeSegments(ctx, s, i.window, plot, y, c, lw);
-        };
-        if (coloured) strokeColoured(ctx, colouring, plot, colourOf(s), i.colours.state, strokeIn);
-        else strokeBanded(ctx, bands, plot, colourOf(s), i.colours.state, strokeIn);
-      }
-    });
+  // The series that stay lit: the selection's matched ones, else the hovered one (#535); the
+  // others are dimmed (the hover's at `HOVER_DIMMED`).
+  const lit = matched ?? (hovered === null ? null : new Set([hovered]));
+  const dimAlpha = matched === null ? HOVER_DIMMED : i.colours.dimmed;
+  if (!styled && lit !== null && sc !== null && sc !== undefined) {
+    // ADR-0032: the others dimmed together, one layer composited once.
+    drawDimmed(
+      i,
+      sc,
+      plot,
+      (ctx) => {
+        for (const s of shown) {
+          if (lit.has(s.key)) continue;
+          const cols = lineColumns(s.timestamps, s.values, i.window, plot);
+          const strokeIn = (c: string | CanvasGradient): void => {
+            drawLineSeries(ctx, cols, plot, y, c, lw);
+            drawEdgeSegments(ctx, s, i.window, plot, y, c, lw);
+          };
+          if (coloured)
+            strokeColoured(ctx, colouring, plot, colourOf(s), i.colours.state, strokeIn);
+          else strokeBanded(ctx, bands, plot, colourOf(s), i.colours.state, strokeIn);
+        }
+      },
+      dimAlpha,
+    );
   }
   clipped(i, plot, () => {
     if (styled) return;
@@ -1043,15 +1077,20 @@ function drawLine(i0: LayerInput, series: readonly SeriesFrame[]): LayerModel {
         strokeColoured(i.ctx, colouring, plot, colour, i.colours.state, strokeIn);
       else strokeBanded(i.ctx, banded ? bands : null, plot, colour, i.colours.state, strokeIn);
     };
-    if (matched === null) {
+    if (lit === null) {
       for (const s of shown) draw(s, colourOf(s), lw);
       return;
     }
     if (sc === null || sc === undefined) {
-      // No scratch (no frame): each unmatched series at `dimmed`.
-      i.ctx.globalAlpha = i.colours.dimmed;
-      for (const s of shown) if (!matched.has(s.key)) draw(s, colourOf(s), lw);
+      // No scratch (no frame): each other series dimmed.
+      i.ctx.globalAlpha = dimAlpha;
+      for (const s of shown) if (!lit.has(s.key)) draw(s, colourOf(s), lw);
       i.ctx.globalAlpha = 1;
+    }
+    if (matched === null) {
+      // #535: the hovered series over them, wider.
+      for (const s of shown) if (lit.has(s.key)) draw(s, colourOf(s), lw * HOVER_WIDTH_SCALE);
+      return;
     }
     // T25-006, ADR-0025 decision 4: then each selected series over a focus underlay 4 px wider.
     for (const s of shown) {

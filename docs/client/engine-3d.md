@@ -211,6 +211,11 @@ Owner decisions 2026-11-30 (T27 §4.3):
   motion, the last motion preference sent with a selection) and clears when the pointer leaves the
   lanes. Only a uniform changes (`View3d::hover`, the view's `hover`): no upload. Its label is drawn
   again at full contrast (`text`, untinted).
+- **The keyboard steps the lanes too** (#535, T27-014). While the keyboard crosshair reads, ↑ and
+  ↓ step its selected row; `ChartFrame` sends that row's series to the frame (`setEmphasis`), and
+  the worker emphasises its lane exactly as the pointer hover does (`Frames::set_emphasis`: the
+  pointer's own lane wins, else the host's key), with the lane's crosshair marker and its label. It
+  clears when the crosshair ends.
 - **The lanes are squeezed together.** The waterfall's lane step is 28 % of the earlier one
   (`WATERFALL_SQUEEZE` in `oblique_rise` and `oblique_rise_y`), so a lane's peaks overlap the lanes
   behind it and the lanes stand taller; the perspective floor is a third as deep (`FLOOR_SQUEEZE`:

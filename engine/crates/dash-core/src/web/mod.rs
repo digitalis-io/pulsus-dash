@@ -479,6 +479,17 @@ pub fn frame_set_selection(
     });
 }
 
+/// The host's emphasised series (#535): a legend row under the pointer or the keyboard
+/// crosshair's row, its key (16 lower-case hex digits); None clears it. Drawn from the cached
+/// layer: no layer build, no upload.
+#[wasm_bindgen]
+pub fn frame_set_emphasis(id: u32, key: Option<String>) {
+    with(|e| {
+        e.dirty.insert(id);
+        e.frames.set_emphasis(id, key.as_deref());
+    });
+}
+
 #[wasm_bindgen]
 pub fn frame_data_begin(id: u32) {
     with(|e| e.frames.data_begin(id));

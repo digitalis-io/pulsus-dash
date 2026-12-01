@@ -309,8 +309,15 @@
   white-space: nowrap;
 }
 
-.row[data-selected] {
+.row[data-selected],
+.row[data-hovered] {
   background: var(--surface-hover);
+}
+
+/* #535: the hovered line's row reads at full weight. */
+.row[data-hovered] .name {
+  color: var(--text);
+  font-weight: var(--font-weight-semibold);
 }
 
 .swatch {

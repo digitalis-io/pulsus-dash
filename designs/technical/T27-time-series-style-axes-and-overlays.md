@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.10-rc · 2026-12-01 |
+| **Version** | 1.11-rc · 2026-12-01 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -45,6 +45,7 @@ histogram and the state kinds ([T29](T29-3d-forms-of-the-metrics-kinds.md), #404
 | VIZ-146 | T27-010 | `golden:tier-parity`, `golden:engine-style`, `golden:interim-gallery` |
 | VIZ-147, VIZ-031, VIZ-085 | T27-011, T27-012, §4.3 | `golden:3d-style-forms`, `golden:3d-occlusion`, `bench:morph-3d`, `replay:3d-linked-2d` |
 | VIZ-148 | T27-008 | `e2e:board-cursor-sync` |
+| VIZ-003, VIZ-146 | T27-014 (the hover emphasis on both renderers, linked with the legend) | `unit:hover-emphasis`, `unit:hover-parity`, `golden:engine-hover`, `golden:interim-gallery`, `e2e:hover-emphasis` |
 | ALR-092, ALR-093 | T27-013 (with [T16](T16-alert-evaluator.md) §4.17) | `golden:panel-alert-overlays`, `e2e:panel-alert-overlays` |
 | VIZ-149 | §4.4 | `e2e:panel-style-editor`, `golden:panel-style-editor` |
 | PRF-001 | §7 | `bench:frame-line-1e8`, `bench:frame-style-stack` |
@@ -177,6 +178,25 @@ would-have-fired intervals hatched in the lane and the line's notch the drag han
 threshold lines stay dashed (T27-007), so in greyscale and forced colours the alert line is the only
 solid horizontal line. In 3D the alert line is a plane edge at full alpha and the lanes lie on the
 floor's front edge with the breach ribbon.
+
+#### T27-014 — Hover emphasis, linked with the legend
+**MUST** — Owner request 2026-11-30 (#535). On a 2D line chart (boards, Explore, the panel editor's
+preview; engine and Canvas 2D alike) the **hovered series** is the one whose drawn line passes
+nearest the pointer within 8 CSS px (its segments between consecutive finite samples and its finite
+samples, the samples within 8 px of the pointer in time and one either side; ties to the earlier
+series; the same arithmetic on both renderers, `unit:hover-parity`); the hover event names it
+(`lane`). It is drawn 1.5× its width at full alpha over the other series, which are composited once
+at 60 % (as the selection's dim layer, ADR-0032), in the same frame and with no motion; its legend
+row (table, list or compact legend; Explore's series table) is highlighted. A legend row under the
+pointer or holding focus emphasises its line the same way, and the keyboard crosshair's selected
+row does too. The pointer's own line wins over a legend row; an active selection that dims
+(T25-006) wins over every hover emphasis; the hover clears when the pointer leaves the plot or the
+line. The crosshair tooltip still lists every series at that time, the hovered row marked; its 20-row
+window still follows the pointer's height. The draw styles that replace the stroke (dashes, dots, bars) and a solid
+line's points are not emphasised. On the engine no data is uploaded or decimated again: the
+emphasis is the Line item's passes and their uniforms, from the cached layer. Brush, zoom and the
+refresh glide are unchanged. In 3D the keyboard crosshair's selected row, stepped with ↑ and ↓,
+emphasises its lane exactly as the pointer hover does (§4.3 (b)), with its marker and label.
 
 ### 4.2 Pipeline
 
@@ -417,4 +437,5 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.8-rc | 2026-11-30 | #408 (I-4): value axes on line, board spec v24 (`vis.axes`; a heatmap stores its left scale only), fixture `axes.json`. The axis model is per-group axes (from #69 Part 1) with the scale, limits and decimals of #408: one `AxisSpec` (side and label, plus scale, soft and hard limits, decimals and `placement`) and one series style (`seriesStyle` entries are `LineStyle`s, `axis` among them); the left and right groups each draw in their own axis's scale units (log, symlog; soft limits widen, hard limits fix and clip, with the excluded-values note), the 3D lanes of a group at its scale's height, the domains in data units for the summary, the pin and the camera; log ticks every m-th whole exponent, symlog ticks 0 and ±c·10^k outward while they clear a label; an axis label is drawn level above its tick labels; the auto log axis (VIZ-014) on a board panel with no left axis stored; the right axis by incompatible units and the legend ownership glyph wait for per-series binding (T28, #158) |
 | 1.9-rc | 2026-11-30 | Owner decision: §4.3 the lane labels use the 2D legend's display names, else the shortest distinguishing label values |
 | 1.9-rc | 2026-11-30 | Owner decisions: §4.3 no default front emphasis, the hover emphasis, the lanes squeezed together, the "Labels" option (along lanes or facing you) and the 3D tooltip beside the pointer |
-| 1.10-rc | 2026-12-01 | Owner decisions: §4.3 a lane label along the lanes slides along its lane to stay on the canvas and is hidden where it cannot show, never turned to face the camera; the 3D workspace's Close closes at once without the morph back to 2D (T08 §4.4) |
+| 1.10-rc | 2026-12-01 | Owner request (#535): T27-014 the 2D hover emphasis linked with the legend, and the 3D keyboard crosshair's lane emphasis; Satisfies row for VIZ-003 and VIZ-146 |
+| 1.11-rc | 2026-12-01 | Owner decisions: §4.3 a lane label along the lanes slides along its lane to stay on the canvas and is hidden where it cannot show, never turned to face the camera; the 3D workspace's Close closes at once without the morph back to 2D (T08 §4.4) |

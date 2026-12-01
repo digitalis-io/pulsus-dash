@@ -33,7 +33,7 @@ use dash_scales::decimate::{DecimateInput, FarClip, LineInstance, decimate};
 
 use super::gpu::{Draw, Frame, INSTANCE_BYTES, LastLine, LineRef, Renderer, Sync};
 use super::pipeline::DIM_FORMAT;
-use crate::desc::{DrawList, MarkItem};
+use crate::desc::{DrawList, EmphasisMode, HOVER_WIDTH_SCALE, MarkItem};
 
 /// `lane_only`: every lane (no emphasis).
 pub(super) const ALL_LANES: u32 = u32::MAX;
@@ -168,6 +168,24 @@ fn plan_passes(line: &LineRef) -> Vec<Pass> {
             ..lines(PassKind::A3, NO_LANE, false, Target::Frame)
         },
     ];
+    if e.mode == EmphasisMode::Hover {
+        // #535: a hover keeps the item's area (with the guides, in place of A1) and draws the
+        // hovered series wider over the dimmed others, with no underlay.
+        if let Some(a) = line.area {
+            out[0] = Pass {
+                kind: PassKind::Area,
+                area_alpha: a.alpha_top,
+                ..Pass::all(w)
+            };
+        }
+        for r in 1..=m {
+            out.push(Pass {
+                width_css: w * HOVER_WIDTH_SCALE,
+                ..lines(PassKind::C(r), r, false, Target::Frame)
+            });
+        }
+        return out;
+    }
     for r in 1..=m {
         out.push(Pass {
             colour: Some(e.focus.to_f32()),

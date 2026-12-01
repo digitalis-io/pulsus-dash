@@ -15,6 +15,7 @@
  * | `resize` | `resize`, `layoutChanged` | `resize` |
  * | `setEvents` (C2c1) | the same array: nothing; a band flip (none ↔ some, Canvas 2D's rule): `layoutChanged` | same call |
  * | `setSelection` | — | same call (kept, not drawn) |
+ * | `setEmphasis` (#535) | — | same call |
  * | `dispose` | `dispose` | `dispose` |
  *
  * Hover, click select and the box band (plan #68 C2b §4.1): the controller's camera and overlay
@@ -462,6 +463,13 @@ export class ControlledFrame implements ChartFrame {
     this.flush();
     // Under reduced motion the waterfall's front changes at once (#69 Part 1, VL-016).
     this.inner.setSelection(sel, { cut: this.reduced() });
+  }
+
+  /** The host's emphasised series (#535): the same call, drawn by the worker from its layer. */
+  setEmphasis(key: string | null): void {
+    if (this.disposed) return;
+    this.flush();
+    this.inner.setEmphasis?.(key);
   }
 
   resize(cssWidth: number, cssHeight: number, dpr: number): void {

@@ -1492,3 +1492,111 @@ fn with_nothing_selected_no_lane_is_drawn_as_selected() {
             .any(|i| matches!(i, MarkItem::Line { depth, .. } if depth.selected))
     );
 }
+
+/// The emphasis of each Line item of `list` (#535).
+fn emphases(list: &dash_marks::DrawList) -> Vec<Option<dash_marks::Emphasis>> {
+    list.items
+        .iter()
+        .filter_map(|i| match i {
+            MarkItem::Line { emphasis, .. } => Some(emphasis.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The shown series a hover emphasises on `list`, and its mode; None for no emphasis.
+fn emphasised(list: &dash_marks::DrawList) -> Option<(Vec<usize>, dash_marks::EmphasisMode)> {
+    let e = emphases(list).into_iter().flatten().next()?;
+    let on = e
+        .matched
+        .iter()
+        .enumerate()
+        .filter_map(|(s, m)| m.then_some(s))
+        .collect();
+    Some((on, e.mode))
+}
+
+fn build_list(f: &mut Frames) -> dash_marks::DrawList {
+    let Some((list, _, _)) = f.build(1) else {
+        panic!("no build")
+    };
+    list
+}
+
+#[test]
+fn a_2d_hover_emphasises_the_line_under_the_pointer_else_the_hosts_series() {
+    use dash_marks::EmphasisMode::{Hover, Selection};
+    let (chunk, json) = line50();
+    let mut f = Frames::new();
+    line_frame(&mut f, 1, &json);
+    f.set_chunk(1, Some(Arc::new(chunk.clone())));
+    assert_eq!(emphasised(&build_list(&mut f)), None, "nothing at rest");
+    // The host's series (a legend row, the keyboard's row).
+    let key = |s: usize| format!("{:016x}", chunk.series[s].key_hash);
+    f.set_emphasis(1, Some(&key(3)));
+    assert_eq!(emphasised(&build_list(&mut f)), Some((vec![3], Hover)));
+    // The pointer on series 7's sample at the middle: its line wins, and the hover names it.
+    let Some(p) = f.submit(1) else {
+        panic!("no presentation")
+    };
+    let _ = f.complete(1, &p, 1.0, 2.0);
+    let snap = p.pick.clone().unwrap_or_else(|| panic!("no pick"));
+    let k = 400;
+    let t = chunk.t_ms(7, k);
+    let x = snap.axis.plot.x
+        + (t - snap.view.lo) / (snap.view.hi - snap.view.lo) * snap.axis.plot.width;
+    let y = snap.axis.y(chunk.series_values(7)[k]);
+    f.apply(&overlay_rec(1, 10, 1, x, y, 0));
+    let Some((list, _, hover)) = f.build(1) else {
+        panic!("no build")
+    };
+    let hover = parse(&hover.unwrap_or_default());
+    assert_eq!(
+        hover["ev"]["lane"].as_str(),
+        Some(key(7).as_str()),
+        "{hover}"
+    );
+    assert_eq!(emphasised(&list), Some((vec![7], Hover)));
+    // Away from every line: the host's again; it cleared: none.
+    let far = snap.axis.plot.y - 50.0;
+    f.apply(&overlay_rec(1, 11, 1, x, far, 0));
+    assert_eq!(emphasised(&build_list(&mut f)), Some((vec![3], Hover)));
+    f.set_emphasis(1, None);
+    assert_eq!(emphasised(&build_list(&mut f)), None);
+    // An active selection wins over the hover.
+    f.set_emphasis(1, Some(&key(3)));
+    f.set_selection(1, SelectionIn::new([key(5).as_str()], None, None), true);
+    assert_eq!(emphasised(&build_list(&mut f)), Some((vec![5], Selection)));
+}
+
+#[test]
+fn the_keyboard_crosshairs_row_emphasises_its_lane_in_3d_as_the_pointer_does() {
+    // #535: stepping the keyboard crosshair's row gives the pointer hover's emphasis.
+    let mut f = waterfall();
+    let at = on_lane(&mut f, 2);
+    f.set_now(1000.0);
+    let (lane, _) = hover_after(&mut f, 10, Some(at)).unwrap_or_else(|| panic!("no hover"));
+    assert_eq!(hover_after(&mut f, 11, None), None);
+    let key = format!("{:016x}", line50().0.series[2].key_hash);
+    f.apply(&overlay_rec(1, 12, 2, 0.0, 0.0, 10));
+    f.set_emphasis(1, Some(&key));
+    f.set_now(2000.0);
+    let Some((list, _, _)) = f.build(1) else {
+        panic!("no build")
+    };
+    assert_eq!(
+        list.view.hover.map(|(l, _)| l),
+        Some(lane),
+        "the row's lane"
+    );
+    f.set_now(2200.0);
+    let Some((list, _, _)) = f.build(1) else {
+        panic!("no build")
+    };
+    assert_eq!(list.view.hover, Some((lane, 1.0)), "whole after 120 ms");
+    f.set_emphasis(1, None);
+    let Some((list, _, _)) = f.build(1) else {
+        panic!("no build")
+    };
+    assert_eq!(list.view.hover, None, "cleared with the row");
+}

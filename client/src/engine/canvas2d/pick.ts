@@ -141,5 +141,80 @@ export function hoverAt(
   const i = m.pick.kind === 'line' ? nearestIndex(m.pick.ref, t) : bucketIndex(m.pick.ref, t);
   if (i < 0) return null;
   const { tMs, rows } = hoverRows(m.pick, i, 'pointer', p.y);
-  return { source: 'pointer', tMs, xCss: xOf(tMs), yCss: p.y, rows };
+  // #535: the line under the pointer is the hovered series (its row and line emphasised).
+  const lane = m.pick.kind === 'line' ? nearestLine(m.pick, plot, v, p) : null;
+  return {
+    source: 'pointer',
+    tMs,
+    xCss: xOf(tMs),
+    yCss: p.y,
+    rows,
+    ...(lane === null ? {} : { lane }),
+  };
+}
+
+/** How near a 2D line the pointer must be for its series to be the hovered one, CSS px (#535). */
+export const PICK_LINE_PX = 8;
+
+/** The first index of `ts` at or after `t` (`ts.length` when none). */
+function lowerBound(ts: Float64Array, t: number): number {
+  let lo = 0;
+  let hi = ts.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if ((ts[mid] ?? 0) < t) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/**
+ * The hovered series of a 2D pointer (#535; the engine's `dash-scene::hover::nearest_line`, the
+ * same arithmetic in the same order): of the shown series, the one whose drawn line (its segments
+ * between consecutive finite samples, and each finite sample) passes nearest `p`, within
+ * `PICK_LINE_PX`; ties to the earlier series. Only the samples within `PICK_LINE_PX` of `p.x` in
+ * time, and one either side, are measured. Its key; null away from every line.
+ */
+export function nearestLine(
+  pick: Extract<PickModel, { kind: 'line' }>,
+  plot: { readonly x: number; readonly width: number },
+  v: Span,
+  p: { readonly x: number; readonly y: number },
+): string | null {
+  if (!(plot.width > 0 && v.hi > v.lo)) return null;
+  const tAt = (x: number): number => v.lo + ((x - plot.x) / plot.width) * (v.hi - v.lo);
+  const xOf = (t: number): number => plot.x + ((t - v.lo) / (v.hi - v.lo)) * plot.width;
+  const t0 = tAt(p.x - PICK_LINE_PX);
+  const t1 = tAt(p.x + PICK_LINE_PX);
+  let best: { key: string; d: number } | null = null;
+  for (const s of pick.series) {
+    const ts = s.timestamps;
+    const vs = s.values;
+    const n = ts.length;
+    if (n === 0) continue;
+    const a = Math.max(0, lowerBound(ts, t0) - 1);
+    const b = Math.min(n - 1, lowerBound(ts, t1));
+    const at = (k: number): readonly [number, number] | null => {
+      const tk = ts[k] ?? NaN;
+      const vk = vs[k] ?? NaN;
+      return Number.isFinite(tk) && Number.isFinite(vk) ? [xOf(tk), pick.y(vk)] : null;
+    };
+    for (let k = a; k <= b; k++) {
+      const pa = at(k);
+      if (pa === null) continue;
+      // The segment to the next finite sample, else the sample alone (a zero-length segment).
+      const [xa, ya] = pa;
+      const [xb, yb] = (k < b ? at(k + 1) : null) ?? pa;
+      const ex = xb - xa;
+      const ey = yb - ya;
+      const l2 = ex * ex + ey * ey;
+      let u = l2 > 0 ? ((p.x - xa) * ex + (p.y - ya) * ey) / l2 : 0;
+      u = u < 0 ? 0 : u > 1 ? 1 : u;
+      const dx = p.x - (xa + ex * u);
+      const dy = p.y - (ya + ey * u);
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d <= PICK_LINE_PX && (best === null || d < best.d)) best = { key: s.key, d };
+    }
+  }
+  return best === null ? null : best.key;
 }

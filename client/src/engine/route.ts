@@ -110,6 +110,8 @@ interface State {
   size?: readonly [number, number, number];
   /** The geomap's focus mark (ADR-0027), replayed on a rebind when set; a camera key is not. */
   focusMark: string | null;
+  /** The host's emphasised series (#535). */
+  emphasis: string | null;
 }
 
 export interface RoutingOptions {
@@ -219,7 +221,13 @@ export class RoutingEngine implements ChartEngine {
 }
 
 class RoutingFrame implements ChartFrame {
-  private readonly state: State = { view: '2d', events: [], selection: null, focusMark: null };
+  private readonly state: State = {
+    view: '2d',
+    events: [],
+    selection: null,
+    focusMark: null,
+    emphasis: null,
+  };
   private readonly listeners = new Map<keyof FrameEvents, Set<Listener>>();
   private inner: ChartFrame | null = null;
   /** Frozen (`freeze`): a frame bound later is frozen too. */
@@ -397,6 +405,11 @@ class RoutingFrame implements ChartFrame {
     this.inner?.setSelection(sel);
   }
 
+  setEmphasis(key: string | null): void {
+    this.state.emphasis = key;
+    this.inner?.setEmphasis?.(key);
+  }
+
   setFocusMark(id: string | null): void {
     this.state.focusMark = id;
     this.inner?.setFocusMark(id);
@@ -472,6 +485,7 @@ class RoutingFrame implements ChartFrame {
     if (s.theme !== undefined) frame.setTheme(s.theme);
     frame.setEvents(s.events);
     frame.setSelection(s.selection);
+    if (s.emphasis !== null) frame.setEmphasis?.(s.emphasis);
     if (s.size !== undefined) frame.resize(...s.size);
     if (s.focusMark !== null) frame.setFocusMark(s.focusMark);
     // A bind starts in 2D (plan §3.5: the view replayed as 2D, cut); the frame's 3D availability.
