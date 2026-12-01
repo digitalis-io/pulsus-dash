@@ -6,7 +6,7 @@
 import type { PanelSpec } from '../api/types';
 import type { ThresholdLine, ThresholdState } from '../engine/api';
 import { formatValue, type Unit } from '../i18n/format';
-import type { State } from '../theme/stateEncoding';
+import type { State } from '../theme/stateColours';
 
 export type Thresholds = NonNullable<PanelSpec['vis']['thresholds']>;
 export type ThresholdStep = Thresholds['steps'][number];

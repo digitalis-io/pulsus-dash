@@ -72,7 +72,10 @@ marks (n parts): hover or zoom to identify" while any is drawn.
 Rows are 16 to 28 CSS px; a page holds at most `perPage` rows that fit. Past 500 series the
 frame draws the first 500, and the frame's notice reads "Showing 500 of N series". The label
 column (at most 168 px, or 30 % of the frame) names each row, with the glyph of its worst alert
-state; healthy rows are muted. Health runs are drawn in the state colour, with healthy runs
+state; healthy rows are muted. A row's name is the one the line legend gives its series (T22-018):
+its own name (a per-query legend name), else the panel's `vis.legendFormat` rendered
+(`namedSeries` in `src/vis/legendFormat.ts`, applied in `StateTimelineChart`), else its full label
+set. The table view and CSV use the same name. Health runs are drawn in the state colour, with healthy runs
 quieter (62 %) so watch, degraded and failing stand out; the pager shows the worst state of any
 other page that holds alerts. Value texts are drawn when they fit (`showValues`: `auto` needs a
 14 px bar, `always` only room, `never` none), in whichever of the background or text colour

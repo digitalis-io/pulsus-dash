@@ -42,8 +42,9 @@ import { IconButton } from '../../kit/IconButton';
 import { Menu, MenuItem } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
 import { size, space } from '../../styles/tokens';
+import { StateEncoding, stateRampClass } from '../../theme/stateEncoding';
 import { cellNumber, type TableField, type TableModel } from '../../vis/table/model';
-import { cellContent } from '../../vis/table/cells';
+import { cellContent, rowTint } from '../../vis/table/cells';
 import {
   cycleSort,
   dropColumn,
@@ -151,6 +152,11 @@ const BodyRow = memo(function BodyRow({
   window: TimeWindow | null;
   onClick: (e: MouseEvent<HTMLElement>, at: number) => void;
 }): JSX.Element {
+  const fill = rowTint(
+    model,
+    shown.map((s) => ({ field: s.field, cell: s.col.cell })),
+    row,
+  );
   return (
     // A row's keys are the grid's (Enter, Shift+↑/↓); the click is the pointer's pick.
     // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus
@@ -167,6 +173,8 @@ const BodyRow = memo(function BodyRow({
     >
       {shown.map((s, col) => {
         const c = cellContent(model, s.field, row, s.col.cell, s.col.align, { timeZone, window });
+        // T22-025 `colorBackground`: the cell's own fill, else its row's.
+        const tint = (c.kind === 'text' ? c.tint : null) ?? fill;
         return (
           <div
             key={s.col.field}
@@ -176,11 +184,16 @@ const BodyRow = memo(function BodyRow({
             data-cell=""
             data-row={at}
             data-col={col}
+            {...(tint === null ? {} : { 'data-tint': tint.state, 'data-tint-mode': tint.mode })}
             className={cx(
               styles['cell'],
               styles[c.align],
               c.kind === 'text' && c.numeric ? styles['numeric'] : undefined,
               col < frozen ? styles[`frozen${String(col)}`] : undefined,
+              tint === null ? undefined : styles['tint'],
+              tint === null ? undefined : StateEncoding[tint.state].className,
+              tint?.mode === 'gradient' ? styles['tintGradient'] : undefined,
+              tint?.mode === 'gradient' ? stateRampClass(tint.state) : undefined,
             )}
           >
             <span className={cx(styles['cellText'])} data-text="">

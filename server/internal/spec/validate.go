@@ -133,6 +133,10 @@ var (
 	showPointsModes = []string{"auto", "always", "never"}
 	transforms      = []string{"none", "negativeY"}
 	barAlignments   = []string{"before", "centre", "after"}
+	// interpolations and nullsModes are a line's interpolation and missing-data values (board
+	// spec v23, #407, T27 §6).
+	interpolations  = []string{"linear", "smooth", "stepBefore", "stepAfter"}
+	nullsModes      = []string{"gap", "connect", "zero"}
 	reducers        = []string{"last", "first", "mean", "min", "max", "sum", "count"}
 	baselineOffsets = []string{"1h", "1d", "7d", "28d"}
 	sorts           = []string{"valueDesc", "valueAsc", "label", "none"}
@@ -517,6 +521,110 @@ func (v *validator) vis(pointer string, vis Vis) {
 		if vis.Kind == "histogram" {
 			v.histogramOptions(pointer+"/options", *vis.Options)
 		}
+	}
+	if vis.Axes != nil {
+		v.axes(pointer+"/axes", vis.Kind, *vis.Axes)
+	}
+}
+
+// The axis rules (board spec v24, the axes version, #408, T27 §6; the client's boards/axes.ts):
+// limits finite with |v| <= axisLimit, a label of at most axisLabelRunes code points.
+const (
+	axisLimit      = 1e15
+	axisLabelRunes = 64
+)
+
+var axisPlacements = []string{"auto", "hidden"}
+
+// axes checks a panel's value axes (board spec v24): line and bars take both, a heatmap its left
+// axis's scale only (any other member is an unknown key), any other kind none.
+func (v *validator) axes(pointer, kind string, a Axes) {
+	if kind != "line" && kind != "bars" && kind != "heatmap" {
+		v.add(pointer, keyUnknownKey)
+		return
+	}
+	for _, s := range []struct {
+		name string
+		axis *Axis
+	}{{"left", a.Left}, {"right", a.Right}} {
+		if s.axis == nil {
+			continue
+		}
+		sp := pointer + "/" + s.name
+		if kind == "heatmap" {
+			if s.name == "right" {
+				v.add(sp, keyUnknownKey)
+				continue
+			}
+			x := s.axis
+			for _, m := range []struct {
+				name string
+				set  bool
+			}{{"softMin", x.SoftMin != nil}, {"softMax", x.SoftMax != nil}, {"min", x.Min != nil},
+				{"max", x.Max != nil}, {"label", x.Label != nil}, {"decimals", x.Decimals != nil},
+				{"placement", x.Placement != nil}} {
+				if m.set {
+					v.add(sp+"/"+m.name, keyUnknownKey)
+				}
+			}
+		}
+		v.axis(sp, *s.axis)
+	}
+}
+
+// axisScaleValid reports whether a scale is linear alone, log with base 2 or 10, or symlog with
+// base 10 or none and a threshold finite, > 0 and <= axisLimit, or none.
+func axisScaleValid(s AxisScale) bool {
+	switch s.Kind {
+	case "linear":
+		return s.Base == nil && s.LinearThreshold == nil
+	case "log":
+		return s.Base != nil && (*s.Base == 2 || *s.Base == 10) && s.LinearThreshold == nil
+	case "symlog":
+		c := s.LinearThreshold
+		return (s.Base == nil || *s.Base == 10) && (c == nil || (*c > 0 && *c <= axisLimit))
+	default:
+		return false
+	}
+}
+
+// axis checks one value axis (T27 §6): its scale; each limit finite, |v| <= 1e15 and, on log, > 0;
+// softMin < softMax and min < max (else the second is invalid); the label; decimals an integer 0
+// to 10; the placement.
+func (v *validator) axis(pointer string, x Axis) {
+	log := x.Scale != nil && x.Scale.Kind == "log"
+	if x.Scale != nil && !axisScaleValid(*x.Scale) {
+		v.add(pointer+"/scale", "board.axes.scale.invalid")
+	}
+	ok := func(p *float64) bool {
+		return p == nil || (math.Abs(*p) <= axisLimit && (!log || *p > 0))
+	}
+	pair := func(lo, hi *float64, loKey, hiKey string) {
+		if !ok(lo) {
+			v.add(pointer+"/"+loKey, "board.axes."+loKey+".invalid")
+		}
+		switch {
+		case !ok(hi):
+			v.add(pointer+"/"+hiKey, "board.axes."+hiKey+".invalid")
+		case lo != nil && hi != nil && ok(lo) && !(*lo < *hi):
+			v.add(pointer+"/"+hiKey, "board.axes."+hiKey+".invalid")
+		}
+	}
+	pair(x.SoftMin, x.SoftMax, "softMin", "softMax")
+	pair(x.Min, x.Max, "min", "max")
+	if x.Label != nil {
+		v.str(pointer+"/label", *x.Label, func(s string) string {
+			if utf8.RuneCountInString(s) > axisLabelRunes {
+				return "board.axes.label.invalid"
+			}
+			return ""
+		})
+	}
+	if d := x.Decimals; d != nil && (*d != math.Trunc(*d) || *d < 0 || *d > 10) {
+		v.add(pointer+"/decimals", "board.axes.decimals.invalid")
+	}
+	if p := x.Placement; p != nil {
+		v.str(pointer+"/placement", *p, oneOf(axisPlacements, "board.axes.placement.invalid"))
 	}
 }
 
@@ -1070,6 +1178,26 @@ func (v *validator) drawStyle(pointer string, o Options) {
 		v.add(pointer+"/barWidth", optionKey("barWidth"))
 	}
 	enum("barAlignment", o.BarAlignment, barAlignments)
+	v.interpolation(pointer, o)
+}
+
+// interpolation checks a line's interpolation and missing data (board spec v23, the
+// interpolation version, #407, T27 §6): the connect span, an integer ms >= 1, only with connect;
+// the break-above, an integer ms >= 1.
+func (v *validator) interpolation(pointer string, o Options) {
+	if s := o.LineInterpolation; s != nil {
+		v.str(pointer+"/lineInterpolation", *s, oneOf(interpolations, optionKey("lineInterpolation")))
+	}
+	if s := o.Nulls; s != nil {
+		v.str(pointer+"/nulls", *s, oneOf(nullsModes, optionKey("nulls")))
+	}
+	wholeMs := func(x float64) bool { return x == math.Trunc(x) && x >= 1 }
+	if x := o.ConnectBelowMs; x != nil && (o.Nulls == nil || *o.Nulls != "connect" || !wholeMs(*x)) {
+		v.add(pointer+"/connectBelowMs", optionKey("connectBelowMs"))
+	}
+	if x := o.GapAboveMs; x != nil && !wholeMs(*x) {
+		v.add(pointer+"/gapAboveMs", optionKey("gapAboveMs"))
+	}
 }
 
 // rowLabels checks a Logs panel's row labels (board spec v12, #298): 1 to 8 unique label names

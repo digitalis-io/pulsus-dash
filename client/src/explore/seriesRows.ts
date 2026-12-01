@@ -3,7 +3,7 @@
  * with its colour, mean, last and max (mean by #64 Part B for the board legend); sorting and the
  * isolation toggle. Explore and the board legend render them (`charts/SeriesTable`).
  */
-import { MAX_SERIES } from '../engine/canvas2d/Canvas2DEngine';
+import { MAX_SERIES } from '../engine/canvas2d/limits';
 import { seriesColourIndex } from '../engine/canvas2d/palette';
 import type { ExploreResult } from '../vis/autovis';
 import { seriesDisplayName } from '../vis/legendFormat';

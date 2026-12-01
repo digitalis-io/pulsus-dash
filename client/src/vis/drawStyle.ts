@@ -80,10 +80,12 @@ export function strokeOf(style: LineStyle): Stroke {
 
 /**
  * Whether the style replaces the line's own stroke (the plain decimated line) with the shapes
- * built here: a dash, dots, bars, points only, or no stroke at all.
+ * built here: a dash, dots, bars, points only, no stroke at all, or a solid stroke along joins
+ * that are not straight (a step or smooth interpolation, T27-002, #407).
  */
 export function replacesStroke(style: LineStyle): boolean {
-  return strokeOf(style).kind !== 'solid';
+  const k = strokeOf(style).kind;
+  return k !== 'solid' || (style.interpolation ?? 'linear') !== 'linear';
 }
 
 /** The path of one series: pieces (broken at NaN), the in-window vertices and their extent. */

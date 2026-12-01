@@ -62,7 +62,23 @@ struct View {
   // The value guides' colour in the scene, and the perspective lanes' lift (alpha: its amount).
   scene_grid: vec4<f32>,
   lift: vec4<f32>,
+  // T27-003: a `scheme` fill's bands. Their bottom rows in device px, top to bottom (all but the
+  // last); x of `band_n` the band count (0: none); each band's stroke colour, alpha 0 the series'.
+  band_y: array<vec4<f32>, 2>,
+  band_n: vec4<u32>,
+  band_colours: array<vec4<f32>, 9>,
 };
+
+/// The stroke colour of the `scheme` band holding device row `y` (T27-003); alpha 0: the series'.
+fn band_colour(y: f32) -> vec4<f32> {
+  var k = 0u;
+  for (var j = 0u; j + 1u < view.band_n.x; j = j + 1u) {
+    if (y > view.band_y[j / 4u][j % 4u]) {
+      k = j + 1u;
+    }
+  }
+  return view.band_colours[k];
+}
 
 /// The scene's backdrop at device px `p` (owner decision 2026-11-30): a vertical gradient from
 /// `bg_top` to `bg_floor` darkened toward the edges by a soft radial vignette.

@@ -4,7 +4,8 @@
  * geomap keys by v7, plan #234 Part 1 §3.3, T24 §5.15; the log display keys by v12, #298; the stat's queryType by v14, #292;
  * a Logs panel's minimap and prettify by v16, the log-view version, #370; its dedupe by v17, the
  * log-dedupe version, #372; the state timeline's keys by v18, #170, T21 §5; the table version's keys by v19, #414; a line's fill and stacking by v20, #405,
- * T27 §6; the histogram's keys by v21, #208, T21 §5; a line's draw style by v22, #406, T27 §6): the
+ * T27 §6; the histogram's keys by v21, #208, T21 §5; a line's draw style by v22, #406, T27 §6;
+ * a line's interpolation and missing data by v23, #407, T27 §6): the
  * keys each kind allows, their types, members and values, the kinds not drawn yet, a kind change
  * (valid values only, #173 Part 3a), and the bar chart's defaults. The Go tables
  * (`server/internal/spec/shape.go`, `validate.go`) are the same; both
@@ -16,6 +17,10 @@ import type { GeomapOptions } from '../vis/geo/frame';
 import type { LocationOption } from '../vis/geo/locate';
 // A cycle with `spec.ts`, safe: neither module reads the other's bindings while it loads.
 import { optionValueValid } from './spec';
+import { keepAxes } from './axes';
+
+/** The axes a kind keeps (board spec v24, `boards/axes.ts`). */
+export { keepAxes };
 
 export type OptionKey = keyof VisOptions;
 export type Sort = 'valueDesc' | 'valueAsc' | 'label' | 'none';
@@ -96,6 +101,10 @@ export const OPTION_ORDER: readonly OptionKey[] = Object.freeze([
   'transform',
   'barWidth',
   'barAlignment',
+  'lineInterpolation',
+  'nulls',
+  'connectBelowMs',
+  'gapAboveMs',
 ] as const);
 
 /** The JSON type of each key (the shape pass). */
@@ -175,6 +184,10 @@ export const OPTION_TYPES: Readonly<
   transform: 'string',
   barWidth: 'number',
   barAlignment: 'string',
+  lineInterpolation: 'string',
+  nulls: 'string',
+  connectBelowMs: 'number',
+  gapAboveMs: 'number',
 });
 
 /**
@@ -267,6 +280,10 @@ export const OPTION_KEYS: Readonly<Record<PanelVisKind, readonly OptionKey[]>> =
     'transform',
     'barWidth',
     'barAlignment',
+    'lineInterpolation',
+    'nulls',
+    'connectBelowMs',
+    'gapAboveMs',
   ],
   bars: [],
   heatmap: [],
@@ -402,6 +419,8 @@ export const OPTION_VALUES = Object.freeze({
   showPoints: ['auto', 'always', 'never'],
   transform: ['none', 'negativeY'],
   barAlignment: ['before', 'centre', 'after'],
+  lineInterpolation: ['linear', 'smooth', 'stepBefore', 'stepAfter'],
+  nulls: ['gap', 'connect', 'zero'],
 } as const satisfies Record<string, readonly string[]>);
 
 /** A line's stack group (board spec v20, T27 §6; the Go `stackGroupPattern`): 1 to 40 characters. */
@@ -549,7 +568,7 @@ export function geomapOptions(o: VisOptions | undefined): GeomapOptions {
 /**
  * The options of `o` that `kind` allows with a valid value (`optionValueValid`, T22 §6.1, plan
  * #173 Part 3a §3.9); then `max` is dropped when min ≥ max, and `textMode` when it is `value` with
- * the `grid` layout, `gradientMode` without `fillOpacity` and `dash` without the `dash` line style. Undefined when none is left.
+ * the `grid` layout, `gradientMode` without `fillOpacity`, `dash` without the `dash` line style and `connectBelowMs` without `nulls` `connect`. Undefined when none is left.
  */
 export function keepOptions(kind: PanelVisKind, o: VisOptions | undefined): VisOptions | undefined {
   if (o === undefined) return undefined;
@@ -563,24 +582,33 @@ export function keepOptions(kind: PanelVisKind, o: VisOptions | undefined): VisO
   // dash line style (v22).
   if (kept['fillOpacity'] === undefined) delete kept['gradientMode'];
   if (kept['lineStyle'] !== 'dash') delete kept['dash'];
+  // A connect span without connect is invalid (v23).
+  if (kept['nulls'] !== 'connect') delete kept['connectBelowMs'];
   return Object.keys(kept).length === 0 ? undefined : kept;
 }
 
 /**
  * `vis` with `kind`: thresholds (not on a state timeline) and legend kept, options reduced to the
- * keys the new kind allows (`keepOptions`), and the `options` member omitted when none is left.
+ * keys the new kind allows (`keepOptions`), the axes to the ones it keeps (`keepAxes`, board spec
+ * v24), and the `options` and `axes` members omitted when none is left.
  */
 export function withKind(vis: DataPanelSpec['vis'], kind: DataVisKind): DataPanelSpec['vis'] {
   // A state timeline has no thresholds (its states are its mappings'), nor a histogram (its
   // value axis holds bins); they are dropped on the change to either (T21 §5).
-  const { options, ...all } = vis;
+  const { options, axes, ...all } = vis;
   const { thresholds, ...unthresholded } = all;
   const rest =
     kind === 'stateTimeline' || kind === 'histogram' || thresholds === undefined
       ? unthresholded
       : all;
   const kept = keepOptions(kind, options);
-  return kept === undefined ? { ...rest, kind } : { ...rest, kind, options: kept };
+  const keptAxes = keepAxes(kind, axes);
+  return {
+    ...rest,
+    kind,
+    ...(kept === undefined ? {} : { options: kept }),
+    ...(keptAxes === undefined ? {} : { axes: keptAxes }),
+  };
 }
 
 /**

@@ -6,7 +6,7 @@
  * selection and sort tie-breaks stay on the series key, so two series that render one name stay
  * two series.
  */
-import { seriesName, type FrameData, type Labels } from '../data/frames';
+import { seriesName, type FrameData, type Labels, type SeriesFrame } from '../data/frames';
 import type { HoverEvent } from '../engine/api';
 import type { ExploreResult } from './autovis';
 
@@ -45,6 +45,21 @@ export function seriesDisplayName(
   format: string | null,
 ): string {
   return s.name ?? displayName(s.labels, format);
+}
+
+/**
+ * `series` each named by `format` (`seriesDisplayName`: a series' own name first), for a chart that
+ * draws its own row names (the state timeline). The same array without a template, so the engines'
+ * own names stand.
+ */
+export function namedSeries(
+  series: readonly SeriesFrame[],
+  format: string | null,
+): readonly SeriesFrame[] {
+  if (format === null) return series;
+  return series.map((s) =>
+    s.name === undefined ? { ...s, name: seriesDisplayName(s, format) } : s,
+  );
 }
 
 /** Series key → shown name. */

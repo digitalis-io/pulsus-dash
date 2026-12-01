@@ -6,13 +6,31 @@
  *
  * I-1 resolves the fill (T27-003) and the stack (T27-004); I-2 (#406) the draw style, width, dash,
  * points, negative-Y (T27-005: the values are negated before they stack, the raw values kept for
- * the tooltips) and the bar (T27-001; their geometry is `vis/drawStyle.ts`). Interpolation, nulls
- * and the axis land with #407 and #408.
+ * the tooltips) and the bar (T27-001; their geometry is `vis/drawStyle.ts`); I-3 (#407) the
+ * interpolation, nulls and break-above (T27-002; `vis/interpolation.ts`: `zero` before the values
+ * are negated and stacked, `connect` and the break-above on the series as drawn). The axis lands
+ * with #408.
  */
 import type { VisOptions } from '../api/types';
 import type { SeriesFrame } from '../data/frames';
-import type { DashStyle, FillStyle, LineStyle, StackStyle, Unit, VisSpec } from '../engine/api';
+import type {
+  DashStyle,
+  FillStyle,
+  LineStyle,
+  NullsStyle,
+  StackStyle,
+  Unit,
+  VisSpec,
+} from '../engine/api';
 import { DEFAULT_BAR, DEFAULT_DASH, negatedSeries } from './drawStyle';
+import {
+  gapAboveOf,
+  missingData,
+  missingKey,
+  nullsOf,
+  transformsMissing,
+  zeroNulls,
+} from './interpolation';
 
 /** The stack group of a series without `stackGroup` (T27 §6). */
 export const DEFAULT_STACK_GROUP = 'A';
@@ -54,9 +72,22 @@ function dashOf(o: VisOptions | undefined): DashStyle {
   }
 }
 
+/** The missing-value handling of the options (T27-002); null for the default, `gap`. */
+function nullsStyleOf(o: VisOptions | undefined): NullsStyle | null {
+  switch (o?.nulls) {
+    case 'zero':
+      return { mode: 'zero' };
+    case 'connect':
+      return { mode: 'connect', belowMs: o.connectBelowMs ?? null };
+    default:
+      return null;
+  }
+}
+
 /**
  * The draw members of the options (T27-001, T27-005), each only when its key is set; `points`
- * always (its board default is `auto`, T27 §6).
+ * always (its board default is `auto`, T27 §6); and the interpolation members (T27-002, #407),
+ * each only when it is not its default.
  */
 function drawMembersOf(o: VisOptions | undefined): Omit<LineStyle, 'fill' | 'stack'> {
   const bar =
@@ -64,6 +95,8 @@ function drawMembersOf(o: VisOptions | undefined): Omit<LineStyle, 'fill' | 'sta
       ? undefined
       : { width: o.barWidth ?? DEFAULT_BAR.width, align: o.barAlignment ?? DEFAULT_BAR.align };
   const dash = dashOf(o);
+  const nulls = nullsStyleOf(o);
+  const interpolation = o?.lineInterpolation;
   return {
     points: o?.showPoints ?? 'auto',
     ...(o?.drawStyle === undefined ? {} : { draw: o.drawStyle }),
@@ -72,6 +105,9 @@ function drawMembersOf(o: VisOptions | undefined): Omit<LineStyle, 'fill' | 'sta
     ...(o?.pointSize === undefined ? {} : { pointSize: o.pointSize }),
     ...(o?.transform === 'negativeY' ? { negateY: true } : {}),
     ...(bar === undefined ? {} : { bar }),
+    ...(interpolation === undefined || interpolation === 'linear' ? {} : { interpolation }),
+    ...(nulls === null ? {} : { nulls }),
+    ...(o?.gapAboveMs === undefined ? {} : { gapAboveMs: o.gapAboveMs }),
   };
 }
 
@@ -235,22 +271,47 @@ export function isStyled(style: LineStyle): boolean {
 }
 
 /**
- * Whether the series as drawn differ from the data (a stack or the negative-Y transform): the
- * tooltips then show the raw values.
+ * Whether the series as drawn differ from the data (a stack, the negative-Y transform or the
+ * missing-data handling, T27-002): the tooltips then show the raw values.
  */
 export function transformsValues(style: LineStyle): boolean {
-  return style.stack !== null || style.negateY === true;
+  return style.stack !== null || style.negateY === true || transformsMissing(style);
+}
+
+/**
+ * `out` with `connect` and the break-above (T27-002) applied to each drawn series, its base and
+ * its raw values kept parallel; `out` itself when `style` has neither.
+ */
+function withMissing(out: StackedFrame, style: LineStyle): StackedFrame {
+  const nulls = nullsOf(style);
+  const gap = gapAboveOf(style);
+  if (nulls.mode !== 'connect' && gap === null) return out;
+  const series: SeriesFrame[] = [];
+  const bases: (Float64Array | null)[] = [];
+  const raw: Float64Array[] = [];
+  out.series.forEach((s, k) => {
+    const base = out.bases[k] ?? null;
+    const r = out.raw[k] ?? s.values;
+    const m = missingData(s.timestamps, s.values, base, r, nulls, gap);
+    series.push(m.ts === s.timestamps ? s : { ...s, timestamps: m.ts, values: m.top });
+    bases.push(m.base);
+    raw.push(m.raw);
+  });
+  return { ...out, series, bases, raw };
 }
 
 const stacked = new WeakMap<readonly SeriesFrame[], Map<string, StackedFrame>>();
 
 /**
  * `stackSeries` of `series` under one panel-level `style`, cached per series list and style; the
- * series as they are (null bases) when the style does not stack.
+ * series as they are (null bases) when the style neither stacks nor transforms the values. The
+ * order (T27-002, T27-004, T27-005): `zero` draws a NaN as 0, the values are negated, stacked,
+ * and then `connect` and the break-above apply to the series as drawn; the raw values stay the
+ * data's (a zeroed NaN stays NaN: the tooltip reads "no value").
  */
 export function stackedOf(series: readonly SeriesFrame[], style: LineStyle): StackedFrame {
   const negate = style.negateY === true;
-  if (style.stack === null && !negate) {
+  if (!transformsValues(style)) {
     return {
       series,
       bases: series.map(() => null),
@@ -264,13 +325,26 @@ export function stackedOf(series: readonly SeriesFrame[], style: LineStyle): Sta
     stacked.set(series, byStyle);
   }
   const st = style.stack;
-  const k = `${st === null ? '' : `${st.mode}\u0000${st.group}`}\u0000${negate ? 'neg' : ''}`;
+  const k = `${st === null ? '' : `${st.mode}\u0000${st.group}`}\u0000${negate ? 'neg' : ''}\u0000${missingKey(style)}`;
   let f = byStyle.get(k);
   if (f === undefined) {
-    // T27-005: the values are negated before they stack; the raw values stay v.
-    const src = negate ? negatedSeries(series) : series;
+    const zero = nullsOf(style).mode === 'zero';
+    const zeroed = zero ? series.map((s) => ({ ...s, values: zeroNulls(s.values) })) : series;
+    // T27-005: the values are negated before they stack.
+    const src = negate ? negatedSeries(zeroed) : zeroed;
     const out = stackSeries(src, () => style);
-    f = negate ? { ...out, raw: out.raw.map((r) => r.map((v) => -v)) } : out;
+    // The raw values are the data's own on the drawn times: never zeroed, never negated.
+    const own =
+      zero || negate
+        ? {
+            ...out,
+            raw: out.series.map((d, i) => {
+              const data = series[i];
+              return data === undefined ? d.values : onTimes(data, d.timestamps);
+            }),
+          }
+        : out;
+    f = withMissing(own, style);
     byStyle.set(k, f);
   }
   return f;

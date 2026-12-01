@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.5-rc · 2026-11-30 |
+| **Version** | 1.8-rc · 2026-11-30 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -45,6 +45,7 @@ histogram and the state kinds ([T29](T29-3d-forms-of-the-metrics-kinds.md), #404
 | VIZ-146 | T27-010 | `golden:tier-parity`, `golden:engine-style`, `golden:interim-gallery` |
 | VIZ-147, VIZ-031, VIZ-085 | T27-011, T27-012, §4.3 | `golden:3d-style-forms`, `golden:3d-occlusion`, `bench:morph-3d`, `replay:3d-linked-2d` |
 | VIZ-148 | T27-008 | `e2e:board-cursor-sync` |
+| ALR-092, ALR-093 | T27-013 (with [T16](T16-alert-evaluator.md) §4.17) | `golden:panel-alert-overlays`, `e2e:panel-alert-overlays` |
 | VIZ-149 | §4.4 | `e2e:panel-style-editor`, `golden:panel-style-editor` |
 | PRF-001 | §7 | `bench:frame-line-1e8`, `bench:frame-style-stack` |
 
@@ -160,6 +161,23 @@ from the current p. Data arriving during a morph is applied with the crossfade a
 an instant cut both ways. The view (2D or 3D, the pose) is panel view state in the URL (#94). Canvas 2D
 draws no 3D: the button is disabled with "3D needs the GPU engine".
 
+#### T27-013 — Alert overlays are not display thresholds
+**MUST** — Alert rules linked to a panel ([07](../product/07-alerting.md) ALR-092, ALR-093; data from
+[T16](T16-alert-evaluator.md) T16-035) draw as their own overlay layer, never through `vis.thresholds`:
+(a) an **alert line** per threshold rule, solid `size.alert-line` (1.5 px) in the rule's severity
+health colour (T16-005), on the left axis (T27-008), with a chip at the plot's right edge
+("⚠ SEV2 > 1.5 s · 5m", `surface-2`, radius `xs`) and a 6 px handle notch on the axis; a range rule
+draws two lines and a band at `opacity.alert-band` (inside) or the two outer areas (outside);
+(b) an **alert lane** per rule, 4 px, directly under the plot and above the breach ribbon (T27-009,
+which moves down by the lanes' height plus 1 px): Pending hatched in `text-muted`, Firing solid,
+Firing·Silenced at 40 % with 🔇, NoData and Error the Unknown hatch, ⚠ at onsets and ✓ at Resolved;
+at most three lanes, then one "+n" lane of the worst state; (c) each Firing interval tinted across
+the plot behind the series at `opacity.alert-span`; (d) in edit mode (ALR-095) the backtest's
+would-have-fired intervals hatched in the lane and the line's notch the drag handle (VIZ-059). Display
+threshold lines stay dashed (T27-007), so in greyscale and forced colours the alert line is the only
+solid horizontal line. In 3D the alert line is a plane edge at full alpha and the lanes lie on the
+floor's front edge with the breach ribbon.
+
 ### 4.2 Pipeline
 
 On the main thread, `resolveStyles` turns the options and the T28 overrides into one `LineStyle` per
@@ -241,18 +259,27 @@ export interface LineStyle {
 }
 export type AxisScale = { readonly kind: 'linear' } | { readonly kind: 'log'; readonly base: 2 | 10 }
   | { readonly kind: 'symlog'; readonly linearThreshold: number };
+// One axis type for both renderers: the side and label of the per-group axes (#69 Part 1) with the
+// scale, limits, decimals and placement of #408; an absent member is its default (linear, no limits,
+// the unit's digits, auto).
 export interface AxisSpec {
   readonly side: 'left' | 'right';
-  readonly scale: AxisScale;
-  readonly softMin: number | null; readonly softMax: number | null;
-  readonly min: number | null; readonly max: number | null;
-  readonly label: string; readonly decimals: number | null;
+  readonly label?: string;
+  readonly scale?: AxisScale;
+  readonly softMin?: number | null; readonly softMax?: number | null;
+  readonly min?: number | null; readonly max?: number | null;
+  readonly decimals?: number | null; readonly placement?: 'auto' | 'hidden';
 }
 export interface RegionBand { readonly id: string; readonly label: string; readonly fromMs: number; readonly toMs: number }
 // The line VisSpec gains (all optional; absent = today's picture):
-//   style?: LineStyle; seriesStyle?: Readonly<Record<string, LineStyle>>; axes?: readonly AxisSpec[];
+//   style?: LineStyle; seriesStyle?: Readonly<Record<string, SeriesStyle>>; axes?: readonly AxisSpec[];
+//   (SeriesStyle = Partial<LineStyle>: a series' members over `style`, `axis` among them; each axis
+//   group, left and right, draws in its own axis's scale units)
 //   thresholdDisplay?: 'lines' | 'areas' | 'linesAndAreas' | 'off'; thresholdDirection?: 'above' | 'below';
 //   regions?: readonly RegionBand[]; breach?: boolean;
+//   alerts?: readonly AlertOverlay[];   // T27-013; absent = none. AlertOverlay = { ruleUid, severity,
+//     line: { op: 'above'|'below'|'inside'|'outside'; values: readonly number[]; chip: string } | null,
+//     spans: readonly { fromMs: number; toMs: number | null; state: 'pending'|'firing'|'silenced'|'nodata'|'error'|'wouldFire' }[] }
 // bars and heatmap gain thresholdDisplay, thresholdDirection, regions; bars gains style.
 // ChartFrame gains setCursor(tMs: number | null): void (I-5, board cursor sync, no event back)
 // and setView(view: '2d' | '3d', motion: 'morph' | 'cut'): void (I-6 with #94, T27-012).
@@ -270,7 +297,7 @@ export function regionBands(regions: readonly TimeRegion[], window: TimeWindow, 
 ## 6. Data & storage
 
 Board spec, the **style version** (the next free one, [T24](T24-geo-schematic-and-widget-panels.md)
-§5.0; v16 at the time of writing; I-1 took v20, #405; I-2 took v22, #406). Each implementation issue that adds keys takes the next free
+§5.0; v16 at the time of writing; I-1 took v20, #405; I-2 took v22, #406; I-3 took v23, #407; I-4 took v24, #408). Each implementation issue that adds keys takes the next free
 version, with the identity upcast ([T11-016](T11-postgres-schema.md#t11-016--document-upcasters-are-golden-tested))
 and a `vN-….json` fixture; an older server refuses the new keys with `board.json.unknownKey`, shown as
 "This server does not support these style options yet". The editor stores only non-defaults.
@@ -385,3 +412,6 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.3-rc | 2026-11-30 | Owner decision: §4.3 the 3D view opens in the 3D workspace modal; the waterfall fills the plot in one cool hue with a white selected lane and a warm comparison lane, no darkening; the Perspective look on a level floor |
 | 1.4-rc | 2026-11-30 | #406 (numbered after the 3D workspace's 1.3-rc) (I-2): draw styles on line (width, dash, dot, points, the bars draw style, negative-Y), board spec v22; the draw members are optional on the seam (absent = today's picture; a board panel resolves `showPoints` `auto`); a dense bars series draws one bar per CSS px column over its extremes; the bars kind takes the keys with bars on the engine (#69) |
 | 1.5-rc | 2026-11-30 | Owner decision: §4.3 the 3D scene (backdrop, halo, depth palette, floor, label tint), the lane labels, and the Waterfall look's fixed camera |
+| 1.6-rc | 2026-11-30 | #407 (I-3): interpolation and missing data on line, board spec v23, fixture `style-interp.json`; the members are optional on the seam (absent = linear, gaps); `connect` measures a NaN run by its bracketing finite samples; the break-above applies after `zero` and `connect` and is always a gap; a zeroed NaN hovers as NaN ("no value", JSON `null` from the worker); a step or smooth line draws no ADR-0036 `auto` area; the bars kind takes the keys with bars on the engine (#69) |
+| 1.7-rc | 2026-11-30 | Owner requirement (alerts on charts, [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md)): T27-013 alert overlays (alert line, range band, alert lane, firing tint, edit-mode backtest) distinct from display thresholds; the line `VisSpec` gains `alerts`; Satisfies row for ALR-092 and ALR-093 |
+| 1.8-rc | 2026-11-30 | #408 (I-4): value axes on line, board spec v24 (`vis.axes`; a heatmap stores its left scale only), fixture `axes.json`. The axis model is per-group axes (from #69 Part 1) with the scale, limits and decimals of #408: one `AxisSpec` (side and label, plus scale, soft and hard limits, decimals and `placement`) and one series style (`seriesStyle` entries are `LineStyle`s, `axis` among them); the left and right groups each draw in their own axis's scale units (log, symlog; soft limits widen, hard limits fix and clip, with the excluded-values note), the 3D lanes of a group at its scale's height, the domains in data units for the summary, the pin and the camera; log ticks every m-th whole exponent, symlog ticks 0 and ±c·10^k outward while they clear a label; an axis label is drawn level above its tick labels; the auto log axis (VIZ-014) on a board panel with no left axis stored; the right axis by incompatible units and the legend ownership glyph wait for per-series binding (T28, #158) |

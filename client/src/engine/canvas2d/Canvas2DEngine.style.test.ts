@@ -8,9 +8,11 @@ import { describe, expect, it } from 'vitest';
 import type { FrameData, FrameSummary, LineStyle, VisSpec } from '../api';
 import { galleryEntries } from '../../dev/gallery';
 import { harness, pointer, seriesData, seriesFrame, type Harness } from '../../test/engineHarness';
-import { seriesPalette } from '../../styles/tokens';
+import { seriesPalette, size } from '../../styles/tokens';
+import type { RecordedOp } from '../../test/recordingContext';
 import { Canvas2DEngine } from './Canvas2DEngine';
 import { seriesColourIndex, themeColours, withAlpha } from './palette';
+import { tickY } from './valueTicks';
 
 const T0 = 1_000_000;
 const TS = Array.from({ length: 10 }, (_, i) => T0 + i * 1_000);
@@ -107,6 +109,68 @@ describe('Canvas 2D styled fill (T27-003)', () => {
     const state = themeColours('dark').state;
     expect(styles).toContain(withAlpha(state.failing, 0.5));
     expect(styles).toContain(withAlpha(state.watch, 0.5));
+  });
+});
+
+describe('Canvas 2D scheme strokes (T27-003)', () => {
+  /** The series strokes (the line width), not the threshold lines (a hairline). */
+  const lineStrokes = (ops: readonly RecordedOp[]): RecordedOp[] =>
+    ops.filter((o) => o.op === 'stroke' && o.lineWidth === size['chart-line']);
+  const ramp = (): FrameData =>
+    seriesData(
+      seriesFrame(
+        K(1),
+        TS,
+        TS.map((_, k) => k * 12),
+      ),
+    );
+  const spec = (gradient: 'scheme' | 'none'): VisSpec =>
+    line(
+      { fill: { opacity: 30, gradient }, stack: null },
+      {
+        thresholds: [
+          { value: 50, state: 'watch', label: '' },
+          { value: 75, state: 'failing', label: '' },
+        ],
+      },
+    );
+
+  it('strokes each band of the line in its step state colour, clipped at the threshold rows', () => {
+    const h = show(spec('scheme'), ramp());
+    const s = last(h);
+    const axis = s.valueAxis;
+    if (axis === null) throw new Error('no value axis');
+    const row = (v: number): number => tickY(v, axis.min, axis.max, s.plot.y, s.plot.height);
+    const ops = h.layer().ops;
+    const state = themeColours('dark').state;
+    const series = seriesPalette.dark[seriesColourIndex(seriesFrame(K(1), TS, TS))] ?? '';
+    const strokes = lineStrokes(ops).map((o) => o.strokeStyle);
+    expect(strokes).toContain(state.watch);
+    expect(strokes).toContain(state.failing);
+    expect(strokes).toContain(series);
+    // Each band's stroke is clipped to the band: the last rect before it spans the band's rows.
+    const bandOf = (colour: string): [number, number] => {
+      const at = ops.findIndex(
+        (o) => o.op === 'stroke' && o.lineWidth === size['chart-line'] && o.strokeStyle === colour,
+      );
+      const r = ops.slice(0, at).findLast((o) => o.op === 'rect');
+      if (r === undefined) throw new Error(`no clip before ${colour}`);
+      const y = Number(r.args[1]);
+      return [y, y + Number(r.args[3])];
+    };
+    expect(bandOf(state.failing)[1]).toBeCloseTo(row(75), 6);
+    expect(bandOf(state.watch)[0]).toBeCloseTo(row(75), 6);
+    expect(bandOf(state.watch)[1]).toBeCloseTo(row(50), 6);
+    expect(bandOf(series)[0]).toBeCloseTo(row(50), 6);
+  });
+
+  it('a fill without scheme strokes the line in its series colour only', () => {
+    const h = show(spec('none'), ramp());
+    const state = themeColours('dark').state;
+    const strokes = lineStrokes(h.layer().ops).map((o) => o.strokeStyle);
+    expect(strokes.length).toBeGreaterThan(0);
+    expect(strokes).not.toContain(state.watch);
+    expect(strokes).not.toContain(state.failing);
   });
 });
 

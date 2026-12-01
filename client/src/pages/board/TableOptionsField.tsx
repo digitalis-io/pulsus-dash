@@ -65,7 +65,7 @@ const REDUCER_ID: Readonly<Record<Reducer, string>> = {
 };
 
 /** The cell types this part draws (T22-025); the rest arrive with #416 and #417. */
-const CELL_TYPES: readonly CellType[] = ['auto', 'colorText', 'state', 'link'];
+const CELL_TYPES: readonly CellType[] = ['auto', 'colorText', 'colorBackground', 'state', 'link'];
 
 /**
  * The fields the options give on series rows (`tableModel`'s ids): the join labels and each
@@ -172,6 +172,42 @@ function ColumnRow(p: {
             p.onEntry({ ...rest, width: v });
         }}
       />
+      {type === 'colorBackground' && (
+        <details className={cx(styles['tableCellMore'])} open>
+          <summary>{t('editor.table.cell.backgroundSettings')}</summary>
+          <Select<'basic' | 'gradient'>
+            label={t('editor.table.cell.background')}
+            value={e.cell?.mode === 'gradient' ? 'gradient' : 'basic'}
+            options={[
+              { id: 'basic', label: t('editor.table.cell.background.basic') },
+              { id: 'gradient', label: t('editor.table.cell.background.gradient') },
+            ]}
+            isDisabled={p.readOnly}
+            onChange={(v) => {
+              const cell = omit(e.cell ?? { type: 'colorBackground' as const }, 'mode');
+              setCell(
+                v === 'basic'
+                  ? { ...cell, type: 'colorBackground' }
+                  : { ...cell, type: 'colorBackground', mode: v },
+              );
+            }}
+          />
+          <Checkbox
+            isSelected={e.cell?.row === true}
+            isDisabled={p.readOnly}
+            onChange={(on) => {
+              const cell = omit(e.cell ?? { type: 'colorBackground' as const }, 'row');
+              setCell(
+                on
+                  ? { ...cell, type: 'colorBackground', row: true }
+                  : { ...cell, type: 'colorBackground' },
+              );
+            }}
+          >
+            {t('editor.table.cell.row')}
+          </Checkbox>
+        </details>
+      )}
       {type === 'link' && (
         <details className={cx(styles['tableCellMore'])} open>
           <summary>{t('editor.table.cell.settings')}</summary>

@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.2-rc · 2026-11-21 |
+| **Version** | 1.3-rc · 2026-11-30 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
-| **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
+| **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
 
 ## 0. Applicability under ADR-0015 and ADR-0014 (2026-11-19)
@@ -84,7 +84,7 @@ SCN-007).
 | [ALR-007](../product/07-alerting.md#alr-007--nodata-and-error-are-first-class) | §4.4 T16-003; §4.15 Unknown health for NoData/Error | `itest:nodata-error-policies` |
 | [ALR-008](../product/07-alerting.md#alr-008--flapping-detection) | §4.4 T16-004; §4.16 flap counts | `prop:flapping-damping` |
 | [ALR-009](../product/07-alerting.md#alr-009--severity-maps-to-the-health-scale) | §4.4 T16-005 | `unit:severity-health-map`; `golden:alert-severity-views` |
-| [ALR-010](../product/07-alerting.md#alr-010--create-alert-from-every-inspector) | §5.1 `rules/prefill` from viewport query, entity, Context | `e2e:create-alert-from-inspector` |
+| [ALR-010](../product/07-alerting.md#alr-010--create-alert-from-every-inspector) | §5.1 `rules/prefill` from viewport query, entity, Context; §4.17 link kept on a board panel | `e2e:create-alert-from-inspector` |
 | [ALR-011](../product/07-alerting.md#alr-011--live-backtest-with-draggable-threshold) | §4.5 fetch once, simulate in the browser | `bench:backtest-drag` (< 16 ms per change on (b)) |
 | [ALR-013](../product/07-alerting.md#alr-013--notification-preview) | §4.5 step 4, §5.1 `preview` with the real renderer | `itest:notification-preview-parity` |
 | [ALR-014](../product/07-alerting.md#alr-014--blast-radius-for-entity-relative-templates) | §5.1 `rules/blast-radius` | `itest:template-blast-radius` |
@@ -109,7 +109,7 @@ SCN-007).
 | [ALR-037](../product/07-alerting.md#alr-037--list-keyboard-and-bulk-actions) | §5.1 bulk ack/silence/assign/merge/split; T16-012 sticky merges | `itest:sticky-merge-split` |
 | [ALR-038](../product/07-alerting.md#alr-038--saved-alert-views) | §4.15 shipped saved views as filters (T11 `saved_views`) | `itest:saved-view-silenced-expiring` |
 | [ALR-039](../product/07-alerting.md#alr-039--incident-swimlanes) | §4.15 transitions + deliveries + changes on one axis | `e2e:incident-swimlanes` |
-| [ALR-040](../product/07-alerting.md#alr-040--alerts-in-viewports) | §4.7 `ALERTS` per series with threshold annotation | `e2e:viewport-firing-bands` |
+| [ALR-040](../product/07-alerting.md#alr-040--alerts-in-viewports) | §4.7 `ALERTS` per series with threshold annotation; §4.17 coverage by link (panels) and query hash (Explore, T16-032) | `e2e:viewport-firing-bands` |
 | [ALR-041](../product/07-alerting.md#alr-041--alerts-in-lens-chips-and-home) | §4.15 alerts for entity + dependencies with role; severity → health dot | `e2e:lens-alert-header` |
 | [ALR-042](../product/07-alerting.md#alr-042--global-incident-counter) | §4.15 `my_unacked_incidents` counter | `e2e:global-incident-counter` |
 | [ALR-043](../product/07-alerting.md#alr-043--noc-wall-alerts) | §4.15 incident queue with salience inputs (unowned age) | `e2e:noc-wall-queue` |
@@ -150,6 +150,23 @@ SCN-007).
 | [ALR-084](../product/07-alerting.md#alr-084--alert-history-in-postgres) | §4.7 T16-009 transitions and deliveries in Postgres only | `itest:retention-drop`; `itest:no-pulsusdb-writes` |
 | [ALR-085](../product/07-alerting.md#alr-085--history-queryable-as-telemetry) | §4.7 virtual series and event stream, resolved in the BFF | `itest:virtual-source-alerts` (PulsusDB query log empty) |
 | [ALR-087](../product/07-alerting.md#alr-087--alerting-survives-without-pulsusdb-ingest) | §4.7, T16-008: no ingest anywhere in the alerting path | `itest:alerting-no-ingest` |
+| [ALR-088](../product/07-alerting.md#alr-088--one-rule-model-with-optional-links) | §4.17, §5.3 one spec with optional `links`; T16-030 | `itest:rule-links-not-evaluated`; `unit:rule-spec-links` |
+| [ALR-089](../product/07-alerting.md#alr-089--a-rule-made-on-a-panel-keeps-its-link) | §4.17 Table 4.17b; T16-031 copy of refs, `vars`, `filters`, `plan_step_ms` | `e2e:panel-add-alert`; `unit:plan-parity` |
+| [ALR-090](../product/07-alerting.md#alr-090--promote-display-thresholds-to-alerts) | §4.17 promotion: prefill per step, `rules/batch` all or none | `e2e:promote-thresholds` |
+| [ALR-091](../product/07-alerting.md#alr-091--alert-badge-in-the-panel-header) | T16-035 worst state per panel; §4.15 feed by `rule_uids` | `e2e:panel-alert-overlays`; `golden:panel-alert-overlays` |
+| [ALR-092](../product/07-alerting.md#alr-092--the-alert-line-is-not-a-display-threshold) | §4.17 overlay drawing; [T27](T27-time-series-style-axes-and-overlays.md) T27-013 | `golden:panel-alert-overlays` (dark, light, greyscale, forced colours) |
+| [ALR-093](../product/07-alerting.md#alr-093--firing-and-resolved-spans-on-the-time-axis) | T16-035 spans from `alert_transitions`; T27-013 lanes; problem series | `e2e:panel-alert-overlays`; `itest:board-overlays-read` |
+| [ALR-094](../product/07-alerting.md#alr-094--linked-rules-listed-in-the-panel-menu-and-the-inspector) | T16-035 rows per panel with link state | `e2e:panel-alert-overlays` |
+| [ALR-095](../product/07-alerting.md#alr-095--edit-the-alert-on-its-chart) | §4.17 inline editor: backtest drawn by the same chart | `e2e:alert-drawer-backtest`; `bench:backtest-drag` |
+| [ALR-096](../product/07-alerting.md#alr-096--the-rule-keeps-its-own-query-drift-is-shown-and-re-sync-is-versioned) | T16-031, T16-032; `…/drift`, `…/resync` | `itest:rule-link-lifecycle`; `e2e:rule-drift-resync`; `unit:rule-query-hash` |
+| [ALR-097](../product/07-alerting.md#alr-097--deleting-or-duplicating-panels-and-boards-never-loses-or-copies-rules) | T16-032, T16-033 | `itest:rule-link-lifecycle` |
+| [ALR-098](../product/07-alerting.md#alr-098--board-variables-are-bound-or-fanned-out-on-request) | T16-034 | `itest:rule-variables-bind-fanout` |
+| [ALR-099](../product/07-alerting.md#alr-099--new-rule-from-queries-with-no-board) | §5.3 spec without links; §4.5 backtest | `e2e:standalone-rule-editor` |
+| [ALR-100](../product/07-alerting.md#alr-100--condition-builder) | §5.3 `RuleCondition` → §4.1 kinds | `itest:rule-conditions`; `e2e:standalone-rule-editor` |
+| [ALR-101](../product/07-alerting.md#alr-101--pin-a-rule-to-boards-and-detach-it) | §4.17 Table 4.17b; §5.3 `…/links`; T16-030 | `itest:rule-link-lifecycle`; `e2e:standalone-rule-editor` |
+| [ALR-102](../product/07-alerting.md#alr-102--rule-list-search-and-link-filters) | §5.3 list with `link` facets; [T11](T11-postgres-schema.md) §4.6 `alert_rule_links` | `itest:rule-list-filters` |
+| [ALR-103](../product/07-alerting.md#alr-103--rules-as-code-one-format-for-both) | §5.3 export and import; [T11](T11-postgres-schema.md) §4.9, T11-019 | `itest:rule-yaml-roundtrip` |
+| [ALR-104](../product/07-alerting.md#alr-104--permissions-to-create-edit-and-link-rules) | §8 T16-036, T16-023 | `itest:rule-link-rbac` |
 | [AI-001](../product/06-ai-copilot.md#ai-001--rca-triggers) | §4.6 one `incident.created` per incident triggers auto-RCA (co-satisfies with T15 (draft)) | `e2e:one-rca-per-incident` |
 | [AI-039](../product/06-ai-copilot.md#ai-039--incident-grouping) | §4.6 incident grouping | `e2e:one-page-per-incident` |
 | [IA-018](../product/02-information-architecture.md#ia-018--context-relevant-alert-count) | §4.15 `context_firing_count` (Context entity set + dependencies) | `e2e:context-alert-count` |
@@ -805,6 +822,108 @@ computations are testable.
   **One-click fixes** (ALR-083) open the rule editor with the change prefilled and its
   before/after backtest (§4.5).
 
+### 4.17 Authoring paths, links and drift
+
+Owner requirement (2026-11-30); product rules [07](../product/07-alerting.md) §4 (ALR-088 to
+ALR-104); decision [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md). A rule made on
+a panel and a rule made from a query are one entity. The spec (§5.3) gains an optional `links` list
+and a typed `condition`. Nothing is added to the board spec.
+
+```
+ board save / delete / restore (boards module)          rule save (alerting module)
+   └─ same tx: recompute alert_rule_links rows             └─ same tx: insert alert_rule_versions n+1,
+      WHERE board_uid = $uid  (T16-032)                        rewrite alert_rule_links from spec.links,
+                                                               compute rule_query_hash and link_state
+ evaluator shard owner ── loads spec WITHOUT links (T16-030) ── plans queries[] with vars, filters,
+                                                               plan_step_ms (§4.2) ── state machine (§4.4)
+ board page ── GET …/alerting/boards/{uid}/overlays?from&to (one request, T16-035)
+            └─ WS alerts.subscribe {filter: {rule_uids}} for live badge and lane deltas (§4.15)
+```
+
+**Table 4.17a — Link state** (computed, never stored in the spec)
+
+| State | Condition | Badge / list |
+|---|---|---|
+| `inSync` | Board head has the panel and refs; panel hash = `source.queryHash` = rule hash | — |
+| `drifted` · `panel` | Panel hash ≠ `source.queryHash`; rule hash = source | ≠ "Panel query changed since this alert was created" |
+| `drifted` · `rule` | Rule hash ≠ source (rule edited, or pinned to a panel with another query); panel hash = source | ≠ "This chart shows a different query" |
+| `drifted` · `both` | Both differ | ≠, both messages |
+| `unlinked` · `boardDeleted` / `panelRemoved` / `refRemoved` / `boardMissing` | Board soft-deleted; panel id absent from the head; a linked ref absent; no board has the uid | "Unlinked · ‹reason›" in the list; nothing on any board |
+
+**Table 4.17b — Lifecycle**
+
+| Event | Rule spec | `alert_rule_links` | Evaluation |
+|---|---|---|---|
+| Add alert / Inspector / promote (ALR-089, ALR-090) | v1 with queries copied and one link (`origin: true`) | Row `inSync` | Starts |
+| Panel query edited, board saved | Unchanged | `drifted · panel` | Unchanged |
+| Re-sync (ALR-096) | v n+1: linked refs' texts from the board head; `source` = head version and hash | `inSync` | Re-planned from the new queries; instance state kept where fingerprints match |
+| Pin (ALR-101) | v n+1 with one more link (`origin: false`) | New row, state by hash | Unchanged, state kept (T16-030) |
+| Detach | v n+1 without the link | Row deleted | Unchanged, state kept |
+| Panel removed / board deleted | Unchanged | `unlinked` | Unchanged |
+| Board restored / panel restored | Unchanged | Recomputed | Unchanged |
+| Panel or board duplicated | Unchanged | No new row (new panel ids) | Unchanged |
+
+#### T16-030 — Links are not evaluation input
+**MUST** — The evaluator, backtest, router and notifier MUST load the rule spec without `links`.
+A version whose canonical spec differs from its predecessor only in `links`, `title` or
+`annotations` MUST keep every instance's state, `active_at` and flags, and MUST NOT emit a
+transition. Links MAY reach templates only as `.Rule.Links` (board and panel URLs, §4.11).
+
+#### T16-031 — A rule owns its queries
+**MUST** — A rule created from a panel MUST store the panel's refs needed by its condition (each
+expression with the refs it names, T07 §4.14), the bound variables (`vars`), the board filters in
+effect (`filters`) and the panel's `plan_step_ms`. Evaluation MUST NOT read `boards` or
+`board_versions`. Expression refs are expanded server-side by the v1 rule of
+[T07](T07-scene-query-planner.md) §4.14, sharing `wire/fixtures/expressions/expand.json`.
+
+#### T16-032 — Drift is a hash comparison in the save transaction
+**MUST** — `queryHash` is SHA-256 over the canonical JSON (RFC 8785) of the linked refs and the refs
+they name, sorted by ref, each `{ref, lang, text}` with `text` byte-exact; `legendFormat`, `vis`,
+variables and filters are excluded. The rule save MUST rewrite the rule's `alert_rule_links` rows
+and the board save, delete and restore MUST recompute the rows `WHERE org_id = $org AND board_uid
+= $uid`, each in the same transaction as the head move, per Table 4.17a. An Explore viewport is
+covered by a rule (ALR-040) when its query's hash equals the rule's hash for one ref. Go
+(`internal/alertlinks`) and TS (`client/src/alerts/links/`) share `wire/fixtures/alert-links/hash.json`.
+
+#### T16-033 — Unlinking never deletes, pauses or copies
+**MUST** — No board or panel operation MUST delete, pause, re-own or duplicate a rule, or change its
+spec. Board and panel duplication MUST NOT create `alert_rule_links` rows. A permanently purged
+board leaves its links `unlinked · boardDeleted` until a user detaches them.
+
+#### T16-034 — Variables are bound, or fanned out on one label
+**MUST** — At save, every `$name` and `${name}` in the copied texts that is a board variable MUST be
+recorded in `vars` with its values in effect (`bind`), and planned with them by `prom.Plan` as the
+panel would be. `fanOut` MAY name one variable whose every use is a positive label matcher value
+(`label="$v"` or `label=~"$v"`; negative matchers do not qualify): the evaluator plans it as
+`label=~"v1|…|vn"` (regex-quoted) or, for `$__all`, the variable's `allValue` (default `.+`). The
+save MUST be refused with `rule.fanout.notMatcher` when another use exists, `rule.fanout.tooMany`
+for a second fan-out, and `rule.fanout.labelDropped` when the backtest's first chunk returns a
+series without the label. Macros (`$__interval`, `$__rate_interval`, `$__range`) follow
+`plan_step_ms` (§4.2).
+
+#### T16-035 — Overlays are one read per board, filtered by permission
+**MUST** — `GET …/alerting/boards/{uid}/overlays` MUST return, for the board head, every linked rule
+the caller can read (T16-036): per panel, the rules' uid, title, severity, condition chip, worst
+state, instance counts by state, link state and drift reason, and the state spans clipped to
+`[from, to]` from `alert_transitions` (≤ 200 spans per rule; past that, merged and marked
+`truncated`). Rules the caller cannot read MUST be absent from rows, counts and `truncated`. Live
+changes come from the §4.15 feed filtered by `rule_uids`.
+
+**Overlay drawing** (the client, [T27](T27-time-series-style-axes-and-overlays.md) T27-013): the
+alert line takes the rule's condition value on the left axis; a range rule two lines and a band;
+the alert lane per rule, at most three lanes and a "+n" lane; ⚠ at Firing onsets and ✓ at
+Resolved; a series whose labels equal a firing instance's labels, ignoring `alertname`, the rule's
+own labels and `entity_id`, is a problem series (T27-009).
+
+**Inline editor** (ALR-095): the drawer edits a draft spec held in the board page store. The
+enlarged panel requests `POST …/alerting/backtest` (§4.5) for the draft and passes the result and the
+draft condition to the chart as overlays, so the backtest is drawn by the same chart. The handle is
+the VIZ-059 threshold gesture; its value change re-runs the TS state machine only (§4.5 step 2).
+
+**Promotion** (ALR-090): `POST …/alerting/rules/prefill` with `{source, promote: {ref, steps[]}}`
+returns one draft per step; the dialog posts them with one `POST …/alerting/rules/batch` that
+creates all or none.
+
 ## 5. Interfaces
 
 ### 5.1 HTTP and WS
@@ -812,7 +931,7 @@ computations are testable.
 | Interface | Purpose |
 |---|---|
 | `GET/POST/PUT /api/dash/v1/alerting/rules`, `…/rules/{id}/versions` | CRUD, versions (JSON; T11 versioning) |
-| `POST /api/dash/v1/alerting/rules/prefill` | `{viewport query, entity, context}` → draft rule with kind (SLO burn if the entity has an SLO), suggested threshold from the visible data, route from owner, runbook |
+| `POST /api/dash/v1/alerting/rules/prefill` | `{viewport query, entity, context, source?: {board, panel, refs, vars, filters}, promote?: {ref, steps}}` → draft rule (one per step when promoting) with kind (SLO burn if the entity has an SLO), suggested threshold from the visible data, route from owner, runbook and, with `source`, the link of §4.17 |
 | `POST /api/dash/v1/alerting/rules/blast-radius` | Template → instantiation count + currently-breaching list |
 | `POST /api/dash/v1/alerting/backtest` | `{rule, window, versions?}` → Arrow series stream + incidents JSON |
 | `POST /api/dash/v1/alerting/preview` | `{rule, firing_ref, contact_point}` → rendered payload per integration |
@@ -845,11 +964,122 @@ computations are testable.
 | [T09](T09-query-editors.md) | Template editor gets errors and preview from the BFF (`internal/gotmpl`) | |
 | T20 (draft) | Push envelope format; ack/silence/escalate API | |
 
+### 5.3 Rule spec, links and routes (OpenAPI)
+
+Design only: these components and paths go into `api/openapi.yaml` with the implementation issues,
+in its style (`x-permission` per operation, T06-023; `ErrorEnvelope` errors). The same JSON Schema
+is the YAML `spec` of `kind: AlertRule` ([T11](T11-postgres-schema.md) §4.9).
+
+```yaml
+components:
+  schemas:
+    AlertRuleSpec:
+      type: object
+      additionalProperties: false
+      required: [title, ownerTeam, kind, queries, condition, interval, for, severity]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        ownerTeam: { type: string }                     # team uid; unchanged by pin and detach
+        kind: { type: string, enum: [threshold, sloBurn, entityTemplate, anomaly, absence, journey, composite] }
+        queries: { type: array, minItems: 1, maxItems: 4, items: { $ref: '#/components/schemas/RuleQuery' } }  # one data language (rule.queries.lang.mixed)
+        condition: { $ref: '#/components/schemas/RuleCondition' }
+        interval: { type: string, pattern: '^[1-9][0-9]{0,4}[smh]$' }   # >= 30s (rule.interval.min)
+        for: { type: string, pattern: '^(0|[1-9][0-9]{0,4}[smh])$' }
+        keepFiringFor: { type: string, pattern: '^(0|[1-9][0-9]{0,4}[smh])$' }
+        severity: { type: string, enum: [SEV1, SEV2, SEV3, SEV4] }
+        noData: { type: string, enum: [alert, ignore, keepLast, ok] }
+        error: { type: string, enum: [alert, ignore, keepLast, ok] }
+        notify: { type: boolean }
+        damping: { type: boolean }
+        labels: { type: object, maxProperties: 32, additionalProperties: { type: string, maxLength: 1024 } }
+        annotations: { type: object, maxProperties: 16, additionalProperties: { type: string, maxLength: 16384 } }
+        vars: { type: object, maxProperties: 32, additionalProperties: { type: array, maxItems: 200, items: { type: string, maxLength: 200 } } }  # bound values, T16-034
+        filters: { type: array, maxItems: 20, items: { type: object, additionalProperties: false, required: [label, value], properties: { label: { type: string }, value: { type: string } } } }
+        fanOut: { $ref: '#/components/schemas/RuleFanOut' }
+        sloRef: { type: string }                         # kind sloBurn
+        links: { type: array, maxItems: 8, items: { $ref: '#/components/schemas/RuleLink' } }  # absent or [] = standalone
+    RuleQuery:   # the panel's PanelQueryRef shape plus planning inputs (T11 §4.6, ADR-0021)
+      type: object
+      additionalProperties: false
+      required: [ref, lang, text]
+      properties:
+        ref: { type: string, enum: [A, B, C, D] }
+        lang: { type: string, enum: [promql, logql, expression] }   # traceql and sql join with their data sources
+        text: { type: string, maxLength: 16384 }
+        rate: { type: string }
+        planStepMs: { type: integer, minimum: 1000 }     # from a panel; absent = plan with interval
+    RuleCondition:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type: { type: string, enum: [threshold, range, change, noData, anomaly, sloBurn] }   # 07 Table 4.3
+        ref: { type: string, enum: [A, B, C, D] }        # all but sloBurn
+        op: { type: string, enum: [above, below, inside, outside, increase, decrease] }
+        value: { type: number, format: double }          # threshold
+        low: { type: number, format: double }            # range
+        high: { type: number, format: double }
+        by: { type: number, format: double }             # change
+        byMode: { type: string, enum: [absolute, percent] }
+        over: { type: string, pattern: '^[1-9][0-9]{0,4}[smhd]$' }   # change window; noData duration
+        minScore: { type: number, format: double, minimum: 0, maximum: 1 }   # anomaly
+    RuleFanOut:
+      type: object
+      additionalProperties: false
+      required: [variable, label, values]
+      properties:
+        variable: { type: string, pattern: '^[A-Za-z_][A-Za-z0-9_]{0,63}$' }
+        label: { type: string }
+        values: { type: array, minItems: 1, maxItems: 200, items: { type: string } }   # ["$__all"] = All
+    RuleLink:    # unique (board, panel) per rule (rule.links.duplicate)
+      type: object
+      additionalProperties: false
+      required: [board, panel, refs, origin, source]
+      properties:
+        board: { type: string }                          # board uid
+        panel: { type: string, pattern: '^[a-z0-9-]{1,40}$' }
+        refs: { type: array, minItems: 1, maxItems: 4, uniqueItems: true, items: { type: string, enum: [A, B, C, D] } }  # each in queries (rule.links.ref.unknown)
+        origin: { type: boolean }                        # true: made on this panel; false: pinned
+        source:
+          type: object
+          additionalProperties: false
+          required: [boardVersion, queryHash]
+          properties:
+            boardVersion: { type: integer, format: int64 }
+            queryHash: { type: string, pattern: '^sha256:[0-9a-f]{64}$' }   # T16-032
+    RuleLinkStatus:   # read-only, computed (Table 4.17a)
+      type: object
+      required: [board, panel, state]
+      properties:
+        board: { type: string }
+        panel: { type: string }
+        state: { type: string, enum: [inSync, drifted, unlinked] }
+        drift: { type: string, enum: [panel, rule, both] }
+        reason: { type: string, enum: [boardDeleted, panelRemoved, refRemoved, boardMissing] }
+        boardTitle: { type: string }                     # absent when the caller cannot read the board
+```
+
+| Route | `x-permission` | Purpose |
+|---|---|---|
+| `GET /api/dash/v1/alerting/rules?q=&link=linked\|standalone\|unlinked\|drifted&board=&team=&folder=&kind=&severity=&state=&limit=&cursor=` | `alert.rule.read` | List and search (ALR-102); `facets` counts per link value; permission-filtered in SQL (T11-024) |
+| `POST /api/dash/v1/alerting/rules`, `POST …/rules/batch` | `alert.rule.write` (+ `board.read` per link board) | Create one, or all-or-none for promotion |
+| `GET` / `PUT` (If-Match) / `DELETE …/rules/{uid}` | `alert.rule.read` / `alert.rule.write` | Head with `linkStatus[]`; `409` on a stale ETag; `409 managed` per T11-019 |
+| `GET …/rules/{uid}/versions`, `…/versions/{n}` | `alert.rule.read` | Versions (ALR-046), link changes included |
+| `POST …/rules/{uid}/links` `{board, panel, refs}` or `{board, newPanel: true}` | `alert.rule.write` + `board.read` (`board.write` for `newPanel`) | Pin (ALR-101); a new version |
+| `DELETE …/rules/{uid}/links/{board}/{panel}` (If-Match) | `alert.rule.write`, or `board.write` on `{board}` | Detach (ALR-101); a new version authored by the caller |
+| `GET …/rules/{uid}/links/{board}/{panel}/drift` | `alert.rule.read` + `board.read` | Both query sets and their diff (ALR-096) |
+| `POST …/rules/{uid}/links/{board}/{panel}/resync` (If-Match) | `alert.rule.write` + `board.read` | Re-sync from the board head (ALR-096); a new version |
+| `GET …/alerting/boards/{uid}/overlays?from=&to=` | `board.read` (rules filtered by `alert.rule.read`) | Panel overlays (T16-035) |
+| `GET …/alerting/rules/export?…` (list filters) | `alert.rule.read` | Multi-document YAML, canonical (ALR-103) |
+| `POST …/alerting/rules/import?dryRun=true\|false` | `alert.rule.write` | Dry run first (T11-020); report per document; unknown boards → `boardMissing` |
+
+The rule paths above take `{uid}`, like boards; the §5.1 rows that say `{id}` mean the rule uid.
+
 ## 6. Data & storage
 
 | Data | Store |
 |---|---|
-| Rules (versioned), SLOs, contact points, routes, inhibition rules, silences, maintenance windows, mute timings, templates, escalation chains | Postgres |
+| Rules (versioned, with optional links), `alert_rule_links` (derived, §4.17), SLOs, contact points, routes, inhibition rules, silences, maintenance windows, mute timings, templates, escalation chains | Postgres |
 | `alert_instances` (current state), `evaluator_members`, `rule_shard_leases`, `dispatch_leases` | Postgres |
 | `alert_events` outbox, `delivery_jobs`, `nflog`, `escalation_timers` | Postgres (outbox rows pruned 7 d after consumption) |
 | `alert_transitions`, `notification_deliveries` | Postgres, monthly partitions, 13-month default retention |
@@ -881,6 +1111,17 @@ computations are testable.
 (draft)), so a rule cannot read data its authors couldn't. Alert instances, history rows and virtual
 series MUST be filtered by the viewer's scope on `entity_id`/`tenant_binding_id` before they leave
 the BFF.
+
+#### T16-036 — Authoring and link permissions
+**MUST** — Every route of §5.3 MUST declare its `x-permission` and check it before any read or
+write; a link to a board MUST also check `board.read` on that board at save, pin and re-sync, and
+`board.write` for a new panel. Detach MUST pass with `alert.rule.write` on the rule or `board.write`
+on the link's board. A rule MUST NOT be created or re-synced when the caller's data scope does not
+cover its queries (T16-023 at save, not only at evaluation). Overlays, facets and counts MUST
+exclude rules the caller cannot read. Under D12 the local principal holds every permission; the
+relations come from the authorisation designs (#391 schema, #392 identities, #393 enforcement),
+which MUST provide: rule `owner_team` and `folder` (read, write), board read and write, and the
+`alert:ack` and `alert:silence` permissions ([11](../product/11-enterprise.md) ENT-004).
 
 #### T16-022 — Secrets and egress
 **MUST** — Contact-point secrets MUST be read only through `SecretStore::get_for_use`
@@ -931,6 +1172,27 @@ credentials.
   PulsusDB query log contains neither request.
 - Template differential corpus (`golden:gotmpl-differential`); endpoint contract tests against
   recorded provider responses (`contract:endpoints-v1`, v2 at M-UI5).
+- **Authoring and links** (§4.17, ALR-088 to ALR-104):
+
+  | Gate | Setup | Asserts |
+  |---|---|---|
+  | `unit:rule-spec-links` | Go `validate_test.go` and TS `alerts/spec.test.ts` on `wire/fixtures/alert-rule-spec/` | 9 links, a duplicate (board, panel), a link ref not in `queries`, mixed languages, a condition ref not in `queries`, two fan-outs → each named error; a standalone and a linked spec valid |
+  | `unit:rule-query-hash` | `wire/fixtures/alert-links/hash.json`, Go and TS | Equal hashes for reordered refs and changed `legendFormat`; different for one changed byte in `text`; expression closure included |
+  | `itest:rule-links-not-evaluated` | Rule firing, then a links-only version, then a title-only version | No transition row, `active_at` unchanged, planned text byte-identical with and without links |
+  | `itest:rule-link-lifecycle` | Board with panel P, rule linked to P (board v42) | Query edit → `drifted · panel`; re-sync → v n+1, `inSync`, source v43; panel removed → `unlinked · panelRemoved`, still firing; board restored → `inSync`; board duplicated → rule count and link rows unchanged; pin to a different-query panel → `drifted · rule` |
+  | `itest:rule-variables-bind-fanout` | Panel `{service="$service"}`, `pulsus-fake` series for 3 services | Bind: board variable change leaves the planned text unchanged; fan-out 3 values → 3 instances; `$__all` + a 4th service → 4 instances next tick; `sum(...)` → `rule.fanout.labelDropped` |
+  | `itest:rule-conditions` | One rule per 07 Table 4.3 condition on the replay corpus | Each fires at its expected timestamp; anomaly on an unmapped metric refused with its reason |
+  | `itest:board-overlays-read` | 20 linked rules × 300 spans, 1 rule unreadable by the caller | One request; ≤ 200 spans per rule with `truncated`; the hidden rule absent from rows and counts; ≤ 50 ms server time |
+  | `itest:rule-list-filters` | 85 rules: 34 linked, 51 standalone, 2 unlinked, 3 drifted | Facet counts; board filter; query-text search |
+  | `itest:rule-yaml-roundtrip` | One linked, one standalone rule | Export → import → export byte-identical; unknown board → `boardMissing`; Git-managed pin → `409 managed` |
+  | `itest:rule-link-rbac` | Principals per 07 Table 4.4 (fixture principals until #393's matrix generator) | Each row's allow and deny; detach by a board editor authored as them |
+  | `e2e:panel-add-alert` | Board with a multi-query panel | Panel menu "Add alert…" prefilled; save → badge within one delta; disabled with its reason while the panel is unsaved |
+  | `e2e:promote-thresholds` | Thresholds 80 watch, 95 failing | Only 95 checked; one SEV1 rule linked; thresholds edited later → no drift |
+  | `e2e:panel-alert-overlays` | Seeded transitions | Badge texts for each state; alert line chip; lanes with ⚠ and ✓; hover text; "+2" lane at five rules; Inspector and menu lists agree |
+  | `golden:panel-alert-overlays` | Line panel with two display thresholds, one threshold rule and one range rule | Dark, light, greyscale and forced colours; the alert line is the only solid horizontal line |
+  | `e2e:alert-drawer-backtest` | Linked rule opened from the badge | Drag and ↑ update figures and hatched spans; Save → v n+1 ✎; Esc discards |
+  | `e2e:rule-drift-resync` | Panel query edited and saved | ≠ badge, list message, Compare diff, Re-sync with before/after backtest |
+  | `e2e:standalone-rule-editor` | Tenant without boards | A, B, C = A / B; each condition; save → "Standalone"; pin → overlays on the panel; detach → gone |
 - End-to-end storyboard test (`e2e:storyboard-f0`): the F0 timeline on the replay corpus, page
   content and time asserted.
 
@@ -976,6 +1238,7 @@ credentials.
 | 1.1-rc | 2026-11-19 | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md): new §0; T16-001 revised (one specification, Go and TS implementations, shared transition corpus); `Notifier` and endpoints in Go; templates parsed by Go's `text/template/parse` with an in-house executor; preview through the BFF; chart images from the separate Rust renderer |
 | 1.2-rc | 2026-11-21 | [ADR-0021](../adr/0021-query-planning-is-server-side.md): §4.2 evaluation queries are planned by `prom.Plan` with the rule interval as step and the rule's stored `vars` and `rate`; a rule made from a panel stores the raw query and inputs |
 | 1.2-rc | 2026-11-21 | Design review r2 of the ADR-0021 PR: a rule created from a panel stores the panel's planning step (`plan_step_ms`) and is planned with it; the evaluation interval only sets the cadence; a hand-written rule plans with its interval; `unit:plan-parity` panel-to-rule case |
+| 1.3-rc | 2026-11-30 | Owner requirement (2026-11-30), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md): new §4.17 (authoring paths, links, link state, lifecycle, overlays, inline editor, promotion) with T16-030 to T16-035; §5.1 prefill takes `source` and `promote`; new §5.3 rule spec, link schema and routes; §6 `alert_rule_links`; §8 T16-036 authoring and link permissions; §10 authoring gates; Satisfies rows for ALR-088 to ALR-104, ALR-010 and ALR-040 extended |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

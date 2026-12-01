@@ -454,6 +454,25 @@ describe('WasmFrame hover and select (plan #68 C2b §4.2)', () => {
   });
 });
 
+describe('WasmFrame hover rows with no value (#407, T27-002)', () => {
+  it('a row value the worker sends as null (a NaN in JSON) reaches the listeners as NaN', () => {
+    const m = memory();
+    const ring = new InputRing(m, CB, () => undefined);
+    const { f } = frame();
+    const hovers: { rows: { value: number }[] }[] = [];
+    f.on('hover', (h) => {
+      if (h !== null) hovers.push({ rows: h.rows.map((r) => ({ value: r.value })) });
+    });
+    f.created(ring);
+    f.setOverlay({ hover: { kind: 'pointer', x: 300, y: 100 }, box: null });
+    const row = { key: '00000000000000a1', name: '{}', colourIndex: 1, value: null, drawn: 0 };
+    const ev = { source: 'pointer', tMs: 1080, xCss: 300, yCss: 100, rows: [row] };
+    f.handle({ t: 'hover', id: 1, oseq: 1, ev } as unknown as Parameters<typeof f.handle>[0]);
+    expect(hovers).toHaveLength(1);
+    expect(hovers[0]?.rows[0]?.value).toBeNaN();
+  });
+});
+
 describe('WasmFrame events (plan #68 C2c1 §3.3)', () => {
   const at = (id: string, atMs: number): EventMarker => ({
     id,

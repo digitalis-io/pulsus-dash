@@ -2,12 +2,14 @@
 //! (plan #68 §3.8). No GPU dependency: `dash-marks` is used for its descriptions only.
 
 pub mod area;
+pub mod axes;
 mod build;
 pub mod camera;
 pub mod depth;
 pub mod draw_style;
 pub mod forms;
 pub mod hover;
+pub mod interpolation;
 pub mod lane_labels;
 pub mod layer;
 pub mod reveal;
@@ -23,13 +25,13 @@ pub use camera::{Camera, MorphCamera, OrbitCamera, PlotCamera, Projection, YRang
 pub use depth::{DepthPlan, MAX_SERIES_3D, lane_alpha, plane_alpha};
 pub use selection::{SelectionIn, emphasis, matched, selection_band};
 pub use spec::{
-    AxisPlacement, AxisSide, AxisSpec, LineSpec, MAX_THRESHOLDS, RegionBand, SeriesStyle,
-    SpecError, ThresholdDirection, ThresholdDisplay, ThresholdLine, ThresholdState, ValueRange,
-    VisSpec,
+    AxisPlacement, AxisScale, AxisSide, AxisSpec, LineSpec, MAX_THRESHOLDS, Placement, RegionBand,
+    ScaleSpec, SeriesStyle, SpecError, ThresholdDirection, ThresholdDisplay, ThresholdLine,
+    ThresholdState, ValueRange, VisSpec,
 };
 pub use summary::{
-    CommitEvent, EventLabelBox, FrameSummary, Gesture, LabelBox, TimeWindow, ValueAxisSummary,
-    ValueCommit,
+    CommitEvent, EventLabelBox, Excluded, FrameSummary, Gesture, LabelBox, TimeWindow,
+    ValueAxisSummary, ValueCommit,
 };
 
 pub use dash_axes::{Band, PlotRect, ValueAxis, VisKind};

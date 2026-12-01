@@ -46,9 +46,12 @@ options `fillOpacity`, `gradientMode`, `stack` and `stackGroup`
 ([line fill and stacking](#line-fill-and-stacking-v20)); version 21, the histogram version (#208), adds
 the data kind `histogram` and its options ([histogram](#histogram-v21)); version 22, the draw-style
 version (#406), adds a line's options `drawStyle`, `lineWidth`, `lineStyle`, `dash`, `showPoints`,
-`pointSize`, `transform`, `barWidth` and `barAlignment` ([line draw styles](#line-draw-styles-v22)); versions 23 and 24 are
-taken by the line interpolation and axes (#407, #408); version 25, the table-instant version, adds
-a table's option `queryType` ([table query type](#table-query-type-v25)).
+`pointSize`, `transform`, `barWidth` and `barAlignment` ([line draw styles](#line-draw-styles-v22));
+version 23, the interpolation version (#407), adds a line's options `lineInterpolation`, `nulls`,
+`connectBelowMs` and `gapAboveMs` ([line interpolation and missing
+data](#line-interpolation-and-missing-data-v23)); version 24, the axes version (#408), adds a
+panel's optional `vis.axes` ([value axes](#value-axes-v24)); version 25, the table-instant version,
+adds a table's option `queryType` ([table query type](#table-query-type-v25)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -426,6 +429,66 @@ default) or `after`, for the bars draw style. Any other kind refuses the keys
 | `barWidth` outside 0.1 to 1 | `…/vis/options/barWidth` | `board.options.barWidth.invalid` |
 | `barAlignment` not `before`, `centre` or `after` | `…/vis/options/barAlignment` | `board.options.barAlignment.invalid` |
 
+#### Line interpolation and missing data (v23)
+
+A `line` panel's `vis.options` may also hold how the line joins its samples and what it draws at a
+missing value
+([T27 §6](../../designs/technical/T27-time-series-style-axes-and-overlays.md#6-data--storage), the
+client's [interpolation and missing data](../client/charts.md#interpolation-and-missing-data)):
+`lineInterpolation`, `linear` (the default), `smooth` (monotone, never past a local extreme),
+`stepBefore` or `stepAfter`; `nulls`, `gap` (the default: a NaN breaks the line), `connect` (a
+NaN run is bridged) or `zero` (a NaN is drawn as 0, the tooltip reads "no value");
+`connectBelowMs`, only with `connect`, a whole number of ms from 1: only a run whose finite
+neighbours are less than this apart is bridged (absent: every run); and `gapAboveMs`, a whole
+number of ms from 1: a join between two samples further apart than this breaks as at a NaN (absent:
+never). Any other kind refuses the keys (`board.json.unknownKey`); a kind change keeps them on a
+line only, and drops a `connectBelowMs` whose `nulls` is not `connect`.
+
+```json
+{ "kind": "line", "options": { "lineInterpolation": "smooth", "nulls": "connect", "connectBelowMs": 120000, "gapAboveMs": 300000 } }
+```
+
+| Condition | Pointer | `message_key` |
+|---|---|---|
+| `connectBelowMs` or `gapAboveMs` not a number, any other key not a string | `…/vis/options/<key>` | `board.json.type` |
+| `lineInterpolation` not `linear`, `smooth`, `stepBefore` or `stepAfter` | `…/vis/options/lineInterpolation` | `board.options.lineInterpolation.invalid` |
+| `nulls` not `gap`, `connect` or `zero` | `…/vis/options/nulls` | `board.options.nulls.invalid` |
+| `connectBelowMs` not a whole number from 1, or without `nulls` `connect` | `…/vis/options/connectBelowMs` | `board.options.connectBelowMs.invalid` |
+| `gapAboveMs` not a whole number from 1 | `…/vis/options/gapAboveMs` | `board.options.gapAboveMs.invalid` |
+
+#### Value axes (v24)
+
+A `line` or `bars` panel's `vis` may hold `axes`, the left and right value axes; a `heatmap` may
+hold its left axis's `scale` only
+([T27 §6](../../designs/technical/T27-time-series-style-axes-and-overlays.md#6-data--storage), the
+client's [value axes](../client/charts.md#value-axes-t27-006)). Each axis may hold:
+
+- `scale`: `{"kind": "linear"}`, `{"kind": "log", "base": 2 or 10}` or `{"kind": "symlog",
+  "linearThreshold": c}`. The threshold c is above 0 and at most 10^15; it defaults to 1.
+- `softMin` and `softMax`: they widen the auto domain only.
+- `min` and `max`: they fix the domain.
+- `label`: at most 64 code points.
+- `decimals`: a whole number from 0 to 10.
+- `placement`: `auto` or `hidden`.
+
+Every limit is finite with |v| ≤ 10^15; `softMin` < `softMax` and `min` < `max`; on a log axis
+every limit is above 0. Any other kind refuses `axes` (`board.json.unknownKey`). A kind change keeps
+the axes on line and bars, keeps the left scale on a heatmap, and drops them elsewhere.
+
+```json
+{ "kind": "line", "axes": { "left": { "scale": { "kind": "log", "base": 10 }, "softMax": 1000000, "decimals": 0 }, "right": { "min": 0, "max": 500, "label": "p99 ms" } } }
+```
+
+| Condition | Pointer | `message_key` |
+|---|---|---|
+| an unknown side or member, `axes` on another kind, a heatmap member other than `left.scale` | `…/vis/axes…` | `board.json.unknownKey` |
+| a limit or `decimals` not a number, `label` or `placement` not a string | `…/vis/axes/<side>/<key>` | `board.json.type` |
+| `scale` not linear alone, log with base 2 or 10, or symlog with a valid threshold | `…/vis/axes/<side>/scale` | `board.axes.scale.invalid` |
+| a limit out of range, ≤ 0 on log, or not above its pair's minimum | `…/vis/axes/<side>/<key>` | `board.axes.<key>.invalid` |
+| `label` over 64 code points | `…/vis/axes/<side>/label` | `board.axes.label.invalid` |
+| `decimals` not a whole number from 0 to 10 | `…/vis/axes/<side>/decimals` | `board.axes.decimals.invalid` |
+| `placement` not `auto` or `hidden` | `…/vis/axes/<side>/placement` | `board.axes.placement.invalid` |
+
 #### Refresh and zone (v13)
 
 Two optional board keys say what the board opens with (the client's
@@ -775,7 +838,11 @@ defaults beside `wrap`, neither, and `prettify` in a section, and `v17-log-dedup
 dedupe `numbers`, `exact` beside `wrap` and `prettify`, `off` written, absent, and `signature` in a
 section, and `v20-style.json` with a stacked line with an opacity gradient, a percent stack in a
 named group, a hue fill and a scheme fill with thresholds, and `v22-draw-style.json` with a dashed line with every point, a
-dotted line, stacked bars after their samples and negated points), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
+dotted line, stacked bars after their samples and negated points, and `v23-interpolation.json` with a stepped line broken over 5 min, a smooth
+line with short gaps bridged, a `stepBefore` line with missing values as zero and a stacked fill
+with every gap bridged, and `v24-axes.json` with a log 10 line with a soft maximum, label and
+decimals, fixed left limits beside a symlog right axis, log 2 bars, a log heatmap and a hidden
+tick band), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
 the client, which does not check existence.
@@ -808,17 +875,20 @@ version`, and is never overwritten by the older server.
 | Server | Reads a v1 to v24 row | Reads a v25 row | Writes |
 |---|---|---|---|
 | this release | unchanged | parsed | `schema_version` 25 |
-| the previous release (v22), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 22 |
+| the previous release (v24), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 24 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
 v25 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
 with an instant table sent to the previous release (`POST`, or `PUT` over a board it can read) is
 400, the first field `board.json.unknownKey` at `/panels/<i>/vis/options/queryType`: it knows the
 key only on a stat, so nothing is written, and the web client shows "This server does not support
-instant table panels yet". The v22 → v21 upgrade behaved the same way for a line's `drawStyle`
-(or any other v22 key), with `board.json.unknownKey` at `/panels/<i>/vis/options/drawStyle` ("This
-server does not support these style options yet"). The v21 → v20 upgrade behaved the same way for
-a histogram panel, with `board.vis.kind.invalid` at `/panels/<i>/vis/kind`. The v20 → v19
+instant table panels yet". The v24 → v23 upgrade behaved the same way for a panel's `vis.axes`,
+at `/panels/<i>/vis/axes` ("This server does not support these style options yet"). The v23 → v22
+upgrade behaved the same way for a line's `lineInterpolation` (or any other v23 key), at `/panels/<i>/vis/options/lineInterpolation`, with the same text. The v22 →
+v21 upgrade behaved the same way for a line's `drawStyle` (or any other v22 key), at
+`/panels/<i>/vis/options/drawStyle`, with the same text. The v21 → v20
+upgrade behaved the same way for a histogram panel, with `board.vis.kind.invalid` at
+`/panels/<i>/vis/kind` (the field error on the panel's kind). The v20 → v19
 upgrade behaved the same way for a line's `fillOpacity` (or `gradientMode`, `stack`,
 `stackGroup`), with `board.json.unknownKey` at `/panels/<i>/vis/options/fillOpacity` ("This
 server does not support these style options yet"). The v19 → v18
