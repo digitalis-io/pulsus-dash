@@ -20,7 +20,7 @@ SQUAWK_SHA256 := a61661808119a82515565503111099b070c869f73698f61cb1785de5d0c8b11
 	engine-wasm-st engine-wasm-probe e2e-build-probe e2e-build-release client-dev \
 	engine-gpu-smoke engine-bench \
 	go-licenses no-pulsusdb-host geo-test geo-data geo-check dev-env dev-db dev-migrate dev-up dev-down dev-reset itest-local itest-old-binary dev-smoke \
-	itest-local-selftest bench-bff cpu-instr cpu-instr-update
+	itest-local-selftest bench-bff cpu-instr cpu-instr-update release schema-sql schema-sql-check image
 
 # Dev stack (dev/compose.yaml, docs/development/dev-stack.md). COMPOSE may be any Docker Compose v2
 # compatible command. DEV_ENV_FILE is untracked: it holds the local settings and the PulsusDB URL.
@@ -116,6 +116,63 @@ api-gen:
 api-gen-check:
 	server/scripts/api-gen-check.sh
 	server/scripts/test-api-gen-check.sh
+
+# deploy/schema.sql and deploy/roles.sql: the DDL of the embedded migrations, dumped from a
+# throwaway PostgreSQL 16 container (server/scripts/schema-sql.sh; docs/operations/deploy.md).
+# PODMAN may be docker.
+PODMAN ?= podman
+schema-sql:
+	DOCKER=$(PODMAN) server/scripts/schema-sql.sh
+
+# ci:schema-sql: the committed DDL matches the migrations (generates into a temporary directory).
+schema-sql-check:
+	DOCKER=$(PODMAN) server/scripts/schema-sql.sh --check
+
+# make release: build/release/ with a static linux binary per RELEASE_ARCHES (CGO off, the http
+# client and the engine embedded, the version from git describe), schema.sql and roles.sql, a
+# tarball per architecture (binary, DDL, example config, README, deployment guide, LICENSE,
+# third-party notices) and SHA256SUMS (docs/operations/deploy.md). One client build and one
+# signing key serve every architecture. Tar members are owned by root with the commit's time.
+RELEASE_DIR := $(CURDIR)/build/release
+RELEASE_STAGE := $(CURDIR)/build/release-stage
+RELEASE_ARCHES ?= amd64 arm64
+RELEASE_VERSION ?= $(patsubst v%,%,$(shell git describe --tags --always --dirty 2>/dev/null))
+RELEASE_MTIME = $(shell git log -1 --format=%ct)
+GO_LDFLAGS_RELEASE = -X github.com/digitalis-io/pulsus-dash/server/internal/core.Version=$(RELEASE_VERSION) -X github.com/digitalis-io/pulsus-dash/server/internal/gateway/static.releasePublicKeys=$$(cat $(CURDIR)/build/keys/asset-signing.pub)
+release:
+	@test -n "$(RELEASE_VERSION)" || { echo "release: git describe gave no version"; exit 1; }
+	$(MAKE) client-build API_MODE=http
+	$(MAKE) assets-pack
+	server/scripts/go-licenses.sh
+	rm -rf build/release build/release-stage
+	mkdir -p $(RELEASE_DIR) $(RELEASE_STAGE)
+	for arch in $(RELEASE_ARCHES); do \
+	  CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go -C server build -tags embedassets -trimpath -buildvcs=true \
+	    -ldflags "$(GO_LDFLAGS_RELEASE)" -o $(RELEASE_DIR)/pulsus-dash-linux-$$arch ./cmd/pulsus-dash; done
+	cp deploy/schema.sql deploy/roles.sql $(RELEASE_DIR)/
+	for arch in $(RELEASE_ARCHES); do \
+	  name=pulsus-dash-$(RELEASE_VERSION)-linux-$$arch; stage=$(RELEASE_STAGE)/$$name; \
+	  mkdir -p $$stage && \
+	  cp $(RELEASE_DIR)/pulsus-dash-linux-$$arch $$stage/pulsus-dash && \
+	  cp deploy/schema.sql deploy/roles.sql server/config.example.yaml README.md LICENSE $$stage/ && \
+	  cp docs/operations/deploy.md $$stage/DEPLOY.md && \
+	  cp build/THIRD_PARTY_NOTICES.txt $$stage/ && \
+	  tar -C $(RELEASE_STAGE) --sort=name --mtime=@$(RELEASE_MTIME) --owner=0 --group=0 --numeric-owner \
+	    -cf - $$name | gzip -9n > $(RELEASE_DIR)/$$name.tar.gz; done
+	rm -rf build/release-stage
+	cd $(RELEASE_DIR) && sha256sum pulsus-dash-linux-* schema.sql roles.sql *.tar.gz > SHA256SUMS
+	$(RELEASE_DIR)/pulsus-dash-linux-$$(go env GOARCH) version
+	@ls -l $(RELEASE_DIR)
+
+# A minimal image of the release binary (deploy/Containerfile): distroless static, non-root, CA
+# certificates. Needs make release; IMAGE_ARCH picks the binary.
+IMAGE ?= pulsus-dash:$(RELEASE_VERSION)
+IMAGE_ARCH ?= amd64
+image:
+	@test -f $(RELEASE_DIR)/pulsus-dash-linux-$(IMAGE_ARCH) || { echo "image: run make release first"; exit 1; }
+	$(PODMAN) build --platform linux/$(IMAGE_ARCH) --build-arg ARCH=$(IMAGE_ARCH) \
+	  --label org.opencontainers.image.version=$(RELEASE_VERSION) \
+	  -f deploy/Containerfile -t $(IMAGE) $(RELEASE_DIR)
 
 # ci:go-mod
 go-mod:
@@ -264,7 +321,7 @@ cpu-instr:
 cpu-instr-update:
 	server/scripts/cpu-instr.sh --update
 
-ci: go-mod api-gen-check go-lint go-test govulncheck migrations-lint build go-licenses no-pulsusdb-host \
+ci: go-mod api-gen-check schema-sql-check go-lint go-test govulncheck migrations-lint build go-licenses no-pulsusdb-host \
 	itest-local-selftest geo-test geo-data
 
 # Engine (plan #68 Part A): every target runs in the pinned lavapipe image (engine/ci, T05-004), as
