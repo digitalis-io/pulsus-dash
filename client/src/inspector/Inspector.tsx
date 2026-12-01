@@ -30,7 +30,6 @@ import { useTimeZone } from '../state/timeZone';
 import { LEVEL_GLYPH, LEVEL_NAME } from '../logs/levels';
 import { StateEncoding } from '../theme/stateEncoding';
 import { labelHue, labelKind, type InspectorAccent, type LabelKind } from './accent';
-import { highlightQuery, lineFilterTerms, markLine } from './highlight';
 import accentStyles from './accent.module.css';
 import styles from './Inspector.module.css';
 import {
@@ -109,6 +108,37 @@ const noLayers = (scope: string): Layers => ({
   leaving: null,
   closing: false,
 });
+
+type Highlight = typeof import('./highlight');
+let highlight: Highlight | null = null;
+let highlightLoad: Promise<Highlight | null> | null = null;
+
+/**
+ * The highlighters, loaded on the first open (their own small chunk, so the shared route chunk stays
+ * within its budget): null until then, and the query and line show as plain text. A failed load
+ * keeps them plain; the next open retries.
+ */
+function useHighlight(): Highlight | null {
+  const [m, setM] = useState(highlight);
+  useEffect(() => {
+    if (m !== null) return;
+    let live = true;
+    highlightLoad ??= import('./highlight').then(
+      (x) => (highlight = x),
+      () => {
+        highlightLoad = null;
+        return null;
+      },
+    );
+    void highlightLoad.then((x) => {
+      if (live && x !== null) setM(x);
+    });
+    return () => {
+      live = false;
+    };
+  }, [m]);
+  return m;
+}
 
 /** The section titles' icons (owner decision 2026-12-01). */
 type SectionId = 'details' | 'labels' | 'members' | 'pivots' | 'query' | 'actions';
@@ -613,7 +643,11 @@ function LogLine({
     if (el.scrollHeight > el.clientHeight) el.tabIndex = 0;
     else el.removeAttribute('tabindex');
   }, [text]);
-  const runs = markLine(text, level, query === null ? [] : lineFilterTerms(query));
+  const hl = useHighlight();
+  const runs =
+    hl === null
+      ? [{ text, marked: false }]
+      : hl.markLine(text, level, query === null ? [] : hl.lineFilterTerms(query));
   return (
     <div className={cx(styles['lineCard'])}>
       <pre ref={ref} className={cx(styles['line'])} data-inspector-value="">
@@ -670,9 +704,11 @@ function AccentMeta({ model: m }: { model: InspectorModel }) {
 
 /** The query (owner decision 2026-12-01): label names, values, regexes, operators and functions in the editor's colours. */
 function QueryText({ text }: { text: string }) {
+  const hl = useHighlight();
+  const tokens = hl === null ? [{ kind: 'text' as const, text }] : hl.highlightQuery(text);
   return (
     <code className={cx(styles['queryText'])} title={text}>
-      {highlightQuery(text).map((tok, i) =>
+      {tokens.map((tok, i) =>
         tok.kind === 'text' ? (
           tok.text
         ) : (

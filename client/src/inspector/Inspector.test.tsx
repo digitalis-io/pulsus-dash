@@ -1,6 +1,6 @@
 // unit:clipboard-denied, unit:inspector-focus, unit:inspector-crossfade and the edge sections of
 // unit:inspector-model, through the sheet (T25-003, T25-008, T25-013, T25-015; plan #192 §5).
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatValue } from '../i18n/format';
 import { P_ORIGIN, P_TARGET, pRequest, renderHost, stubReducedMotion } from '../test/inspectorKit';
@@ -386,7 +386,7 @@ describe('unit:inspector-zoom (#282)', () => {
 // unit:inspector-colour (owner decision 2026-12-01, T25 §4.4): the context accent, the level chip
 // with its glyph and name, the marked line, the query's tokens and the reasons as tooltips.
 describe('unit:inspector-colour', () => {
-  it("a log line: the level's accent and chip, its words marked, the query highlighted", () => {
+  it("a log line: the level's accent and chip, its words marked, the query highlighted", async () => {
     restore = stubReducedMotion(true);
     const h = renderHost();
     h.inspect(
@@ -414,6 +414,10 @@ describe('unit:inspector-colour', () => {
     expect(chip?.textContent).toBe('ERRError');
     const value = layer?.querySelector('[data-inspector-value]');
     expect(value?.textContent).toBe('checkout failed: upstream error');
+    // The highlighters load on the first open.
+    await waitFor(() => {
+      expect(value?.querySelector('mark')).not.toBeNull();
+    });
     expect([...(value?.querySelectorAll('mark') ?? [])].map((m) => m.textContent)).toEqual([
       'checkout',
       'failed',
