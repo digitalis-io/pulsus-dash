@@ -141,12 +141,33 @@ export function script(page: Page, h: KeyboardHarness) {
     await expect(dialog()).toBeHidden();
   }
 
-  /** Opens a menu from its button and chooses the item `steps` below the first. */
-  async function menuItem(button: Target, steps: number, o: { max?: number } = {}): Promise<void> {
+  /**
+   * Opens a menu from its button and chooses an item: the one named `item` (found with ArrowDown
+   * from the first, so a new item elsewhere in the menu does not move it), or the item `item` steps
+   * below the first.
+   */
+  async function menuItem(
+    button: Target,
+    item: number | string,
+    o: { max?: number } = {},
+  ): Promise<void> {
     await on(button, 'Enter', o);
-    await expect(page.getByRole('menu')).toBeVisible();
+    const menu = page.getByRole('menu');
+    await expect(menu).toBeVisible();
     await press('Home');
-    for (let k = 0; k < steps; k++) await press('ArrowDown');
+    if (typeof item === 'number') {
+      for (let k = 0; k < item; k++) await press('ArrowDown');
+    } else {
+      const count = await menu.locator('[role^="menuitem"]').count();
+      const named = (focus: string): boolean =>
+        /^menuitem(?:radio|checkbox)? "/.test(focus) && focus.endsWith(`"${item}"`);
+      for (let k = 0; !named(await h.focusName()); k++) {
+        if (k >= count) {
+          throw new Error(`no menu item "${item}"; focus is on ${await h.focusName()}`);
+        }
+        await press('ArrowDown');
+      }
+    }
     await press('Enter');
   }
 

@@ -436,21 +436,21 @@ async function shellLoops(s: Script): Promise<void> {
     const html = page.locator('html');
     const stored = () => page.evaluate(() => localStorage.getItem('pulsus-dash.theme'));
     const user = page.getByRole('button', { name: 'AA, user menu: Ada Admin' });
-    await s.menuItem('button "AA, user menu: Ada Admin"', 0);
+    await s.menuItem('button "AA, user menu: Ada Admin"', 'Dark');
     await expect(html).toHaveAttribute('data-theme', 'dark');
     expect(await stored()).toBe('dark');
     await expect(user).toBeFocused();
-    await s.menuItem('button "AA, user menu: Ada Admin"', 1);
+    await s.menuItem('button "AA, user menu: Ada Admin"', 'Light');
     await expect(html).toHaveAttribute('data-theme', 'light');
     expect(await stored()).toBe('light');
     await page.emulateMedia({ colorScheme: 'light' });
-    await s.menuItem('button "AA, user menu: Ada Admin"', 2);
+    await s.menuItem('button "AA, user menu: Ada Admin"', 'System');
     await expect(html).toHaveAttribute('data-theme', 'light');
     expect(await stored()).toBe('system');
     await page.emulateMedia({ colorScheme: 'dark' });
     await expect(html).toHaveAttribute('data-theme', 'dark');
     await expect(user).toBeFocused();
-    await s.menuItem('button "AA, user menu: Ada Admin"', 0);
+    await s.menuItem('button "AA, user menu: Ada Admin"', 'Dark');
   });
 
   await test.step('L12 Motion', async () => {
@@ -460,14 +460,14 @@ async function shellLoops(s: Script): Promise<void> {
     const user = page.getByRole('button', { name: 'AA, user menu: Ada Admin' });
     // The part runs under an emulated reduce: Follow system is reduced, Full and Reduced override.
     await expect(html).toHaveAttribute('data-motion', 'reduced');
-    await s.menuItem('button "AA, user menu: Ada Admin"', 5);
+    await s.menuItem('button "AA, user menu: Ada Admin"', 'Reduced');
     await expect(html).toHaveAttribute('data-motion', 'reduced');
     expect(await stored()).toBe('reduced');
     await expect(user).toBeFocused();
-    await s.menuItem('button "AA, user menu: Ada Admin"', 3);
+    await s.menuItem('button "AA, user menu: Ada Admin"', 'Follow system');
     expect(await stored()).toBe('system');
     // Full last: no overlay opens under motion (the script reads overlays without it, above).
-    await s.menuItem('button "AA, user menu: Ada Admin"', 4);
+    await s.menuItem('button "AA, user menu: Ada Admin"', 'Full');
     await expect(html).toHaveAttribute('data-motion', 'full');
     expect(await stored()).toBe('full');
     await expect(user).toBeFocused();
@@ -481,13 +481,13 @@ async function shellLoops(s: Script): Promise<void> {
     await s.goto('/t/demo/boards');
     const about = page.getByRole('dialog', { name: 'About Pulsus Dash' });
     const user = page.getByRole('button', { name: 'AA, user menu: Ada Admin' });
-    await s.menuItem('button "AA, user menu: Ada Admin"', 6);
+    await s.menuItem('button "AA, user menu: Ada Admin"', 'About Pulsus Dash');
     await expect(about).toBeVisible();
     await expect(about).toContainText('Version 0.1.0');
     await s.on('button "Close"');
     await expect(about).toBeHidden();
     await expect(user).toBeFocused();
-    await s.menuItem('button "AA, user menu: Ada Admin"', 6);
+    await s.menuItem('button "AA, user menu: Ada Admin"', 'About Pulsus Dash');
     await expect(about).toBeVisible();
     await press('Escape');
     await expect(about).toBeHidden();
@@ -503,7 +503,7 @@ async function shellLoops(s: Script): Promise<void> {
     await s.on('link "Back to boards"');
     await expect.poll(() => s.path()).toBe('/t/demo/boards');
     await s.ready();
-    await s.menuItem('button "AA, user menu: Ada Admin"', 7);
+    await s.menuItem('button "AA, user menu: Ada Admin"', 'Sign out');
     await expect.poll(() => s.path()).toBe('/signed-out');
     await s.ready();
     // The menu item that had focus is gone; the page puts focus on its main content.
@@ -634,7 +634,7 @@ async function shellLoops(s: Script): Promise<void> {
     const alert = page.getByRole('alert');
     const retry = alert.getByRole('button', { name: 'Retry' });
     const user = page.getByRole('button', { name: 'AA, user menu: Ada Admin' });
-    await s.menuItem('button "AA, user menu: Ada Admin"', 7);
+    await s.menuItem('button "AA, user menu: Ada Admin"', 'Sign out');
     await expect(alert).toHaveText(/Could not sign out\. You are still signed in\./);
     await expect(retry).toBeFocused();
     // The session is kept: still in the shell, on the same page.
@@ -644,7 +644,7 @@ async function shellLoops(s: Script): Promise<void> {
     await s.on('button "Dismiss"', 'Enter', { back: true });
     await expect(alert).toBeHidden();
     await expect(user).toBeFocused();
-    await s.menuItem('button "AA, user menu: Ada Admin"', 7);
+    await s.menuItem('button "AA, user menu: Ada Admin"', 'Sign out');
     await expect(retry).toBeFocused();
     expect(s.path()).toBe('/t/demo/boards');
     await expect(nav).toBeVisible();
@@ -822,9 +822,11 @@ async function chrome(s: Script, url: string): Promise<void> {
   for (const i of [1, 2, 3, 4, 5, 0]) await s.menuItem(/^button "Auto-refresh interval: /, i);
 
   // User menu: themes, About (Close), Sign out and back (L12 Motion operates the motion items).
-  for (const i of [1, 2, 0]) await s.menuItem('button "AA, user menu: Ada Admin"', i);
-  await s.menuItem('button "AA, user menu: Ada Admin"', 6);
+  for (const name of ['Light', 'System', 'Dark']) {
+    await s.menuItem('button "AA, user menu: Ada Admin"', name);
+  }
+  await s.menuItem('button "AA, user menu: Ada Admin"', 'About Pulsus Dash');
   await s.on('button "Close"');
-  await s.menuItem('button "AA, user menu: Ada Admin"', 7);
+  await s.menuItem('button "AA, user menu: Ada Admin"', 'Sign out');
   await expect.poll(() => s.path()).toBe('/signed-out');
 }
