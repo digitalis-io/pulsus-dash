@@ -151,13 +151,6 @@ export class ViewController {
     this.set(this.view() === '3d' ? '2d' : '3d', 'morph');
   }
 
-  /** Esc: back to 2D (a no-op in 2D at rest). */
-  escape(): boolean {
-    if (this.view() === '2d' && this.dir === null) return false;
-    this.set('2d', 'morph');
-    return true;
-  }
-
   set(view: '2d' | '3d', how: 'morph' | 'cut'): void {
     if (this.disposed) return;
     const to: 0 | 1 = view === '3d' ? 1 : 0;
@@ -180,11 +173,6 @@ export class ViewController {
     this.dir = to;
     this.last = this.o.clock.now();
     this.request();
-  }
-
-  /** The pose on screen at rest in 3D (null otherwise): the lane pick's. */
-  restingPose(): Pose | null {
-    return this.dir === null && this.p >= 1 ? this.pose : null;
   }
 
   /** Data during a morph: held to its end (T27-012); true when held. */
@@ -296,7 +284,7 @@ export class ViewController {
     if (this.dir !== null) {
       // Never backwards: a frame's time can be behind the clock a reversal read.
       const step = Math.max(0, now - this.last) / MORPH_3D_MS;
-      this.last = Math.max(this.last, now);
+      this.last = now;
       this.p = this.dir === 1 ? Math.min(1, this.p + step) : Math.max(0, this.p - step);
       if (this.p === this.dir) this.dir = null;
       this.send();

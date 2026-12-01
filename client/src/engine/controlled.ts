@@ -82,8 +82,8 @@ export class ControlledFrame implements ChartFrame {
   private readonly listeners = new Map<keyof FrameEvents, Set<Listener>>();
   private readonly offs: (() => void)[] = [];
   private disposed = false;
-  /** Frozen (`freeze`): it draws nothing more and takes no input until it is disposed. */
-  private frozen = false;
+  /** Torn down (`dispose`); `disposed` alone: frozen too (`freeze`), it draws nothing more. */
+  private torn = false;
   /** The batch (plan #68 C2b §4.1): what the next flush writes, and whether one is scheduled. */
   private cameraDirty = false;
   private overlayDirty = false;
@@ -301,7 +301,7 @@ export class ControlledFrame implements ChartFrame {
 
   /** The batched camera, then the overlay, to the engine frame now (plan #68 C2b §4.1). */
   flush(): void {
-    if (this.disposed || this.frozen) return;
+    if (this.disposed) return;
     const c = this.controller;
     if (this.cameraDirty) {
       this.cameraDirty = false;
@@ -358,8 +358,7 @@ export class ControlledFrame implements ChartFrame {
 
   /** While a tween runs: tick it and write its camera once per animation frame. */
   private animate(): void {
-    if (this.disposed || this.frozen || this.animation !== null || !this.controller.animating)
-      return;
+    if (this.disposed || this.animation !== null || !this.controller.animating) return;
     this.animation = this.requestFrame(() => {
       this.animation = null;
       if (this.disposed) return;
@@ -380,7 +379,7 @@ export class ControlledFrame implements ChartFrame {
   }
 
   setSpec(spec: VisSpec): void {
-    if (this.disposed || this.frozen) return;
+    if (this.disposed) return;
     this.spec = spec;
     this.controller.setSpec(spec);
     this.controller.layoutChanged();
@@ -389,7 +388,7 @@ export class ControlledFrame implements ChartFrame {
   }
 
   setData(data: FrameData): void {
-    if (this.disposed || this.frozen) return;
+    if (this.disposed) return;
     // Data during a 2D ↔ 3D morph is held to its end, then applied (T27-012).
     if (
       this.view.hold(() => {
@@ -428,7 +427,7 @@ export class ControlledFrame implements ChartFrame {
   }
 
   setTimeWindow(w: TimeWindow, motion: TimeMotion = 'cut'): void {
-    if (this.disposed || this.frozen) return;
+    if (this.disposed) return;
     const line = this.spec?.kind === 'line';
     const morph = motion === 'morph' && line;
     const m = morph ? 'morph' : motion === 'follow' && line ? 'follow' : 'cut';
@@ -439,7 +438,7 @@ export class ControlledFrame implements ChartFrame {
   }
 
   setTheme(t: ThemeName): void {
-    if (this.disposed || this.frozen) return;
+    if (this.disposed) return;
     this.controller.layoutChanged();
     this.flush();
     this.inner.setTheme(t);
@@ -450,7 +449,7 @@ export class ControlledFrame implements ChartFrame {
    * first event or loses its last, which moves the plot: a layout change, as in Canvas 2D.
    */
   setEvents(events: readonly EventMarker[]): void {
-    if (this.disposed || this.frozen || events === this.events) return;
+    if (this.disposed || events === this.events) return;
     const band = this.events.length > 0 !== events.length > 0;
     this.events = events;
     if (band) this.controller.layoutChanged();
@@ -459,14 +458,14 @@ export class ControlledFrame implements ChartFrame {
   }
 
   setSelection(sel: FrameSelection | null): void {
-    if (this.disposed || this.frozen) return;
+    if (this.disposed) return;
     this.flush();
     // Under reduced motion the waterfall's front changes at once (#69 Part 1, VL-016).
     this.inner.setSelection(sel, { cut: this.reduced() });
   }
 
   resize(cssWidth: number, cssHeight: number, dpr: number): void {
-    if (this.disposed || this.frozen) return;
+    if (this.disposed) return;
     this.cssW = cssWidth;
     this.cssH = cssHeight;
     this.controller.resize(cssWidth, cssHeight);
@@ -487,13 +486,13 @@ export class ControlledFrame implements ChartFrame {
 
   /** ADR-0044 (#69 Part 1 §3.6): the 3D view, morphing or cut (reduced motion cuts). */
   setView(view: '2d' | '3d', motion: 'morph' | 'cut'): void {
-    if (this.disposed || this.frozen) return;
+    if (this.disposed) return;
     this.view.set(view, motion);
   }
 
   /** The 3D look (owner decision 2026-11-30): the waterfall or the perspective floor. */
   setView3dStyle(style: 'waterfall' | 'perspective'): void {
-    if (this.disposed || this.frozen) return;
+    if (this.disposed) return;
     this.view.setStyle(style);
   }
 
@@ -631,8 +630,8 @@ export class ControlledFrame implements ChartFrame {
    * the picture on the canvas stays until `dispose`, which tears it down.
    */
   freeze(): void {
-    if (this.disposed || this.frozen) return;
-    this.frozen = true;
+    if (this.disposed) return;
+    this.disposed = true;
     this.view.dispose();
     this.view3dInput?.();
     this.view3dInput = null;
@@ -642,7 +641,8 @@ export class ControlledFrame implements ChartFrame {
   }
 
   dispose(): void {
-    if (this.disposed) return;
+    if (this.torn) return;
+    this.torn = true;
     this.clearLanding();
     this.disposed = true;
     this.view.dispose();

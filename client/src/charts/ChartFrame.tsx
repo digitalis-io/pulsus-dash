@@ -32,6 +32,8 @@
  * non-empty size), so a re-created frame draws in its first animation frame.
  */
 import {
+  lazy,
+  Suspense,
   useCallback,
   useContext,
   useId,
@@ -66,7 +68,6 @@ import type {
   VisSpec,
 } from '../engine/api';
 import { View3DButton } from '../panels/View3DButton';
-import { Chart3DWorkspace } from './Chart3DWorkspace';
 import { noteClose3d, whenIdle } from './close3d';
 import { View3dSlotContext, type View3dEntry } from './view3dSlot';
 import type { ComparisonLayer } from '../data/frames';
@@ -461,6 +462,11 @@ export function initialLook(p: ChartFrameProps): 'waterfall' | 'perspective' {
   return lanes <= 16 ? 'perspective' : 'waterfall';
 }
 
+/** The 3D workspace, loaded as it first opens (its own chunk). */
+const Chart3DWorkspace = lazy(() =>
+  import('./Chart3DWorkspace').then((m) => ({ default: m.Chart3DWorkspace })),
+);
+
 /** The longest a closed 3D workspace stays mounted: its shrink (`motion.zoom-close`) and a frame. */
 const CLOSE_UNMOUNT_MS = motion['zoom-close'] + 40;
 
@@ -495,39 +501,41 @@ export function ChartFrame(props: ChartFrameProps) {
         }}
       />
       {mounted3d && (
-        <Chart3DWorkspace
-          title={props.spec.title === '' ? t('chart.view3d') : props.spec.title}
-          isOpen={open3d}
-          initialLook={initialLook(props)}
-          onLook={(l) => {
-            looks.set(props.panelId ?? props.spec.title, l);
-          }}
-          initialColour={initialColour(props)}
-          onColour={(c) => {
-            colours.set(props.panelId ?? props.spec.title, c);
-          }}
-          initialLabels={laneLabelsChoice}
-          onLabels={(l) => {
-            laneLabelsChoice = l;
-          }}
-          origin={() => origin.current}
-          onBack={() => {
-            setOpen3d(false);
-          }}
-          chart={(closing, look, labels, colour) => (
-            <ChartFrameBody
-              {...withoutSizeMemo(props)}
-              fill
-              view3dMode="workspace"
-              workspace={{
-                closing,
-                look,
-                colour,
-                labels,
-              }}
-            />
-          )}
-        />
+        <Suspense fallback={null}>
+          <Chart3DWorkspace
+            title={props.spec.title === '' ? t('chart.view3d') : props.spec.title}
+            isOpen={open3d}
+            initialLook={initialLook(props)}
+            onLook={(l) => {
+              looks.set(props.panelId ?? props.spec.title, l);
+            }}
+            initialColour={initialColour(props)}
+            onColour={(c) => {
+              colours.set(props.panelId ?? props.spec.title, c);
+            }}
+            initialLabels={laneLabelsChoice}
+            onLabels={(l) => {
+              laneLabelsChoice = l;
+            }}
+            origin={() => origin.current}
+            onBack={() => {
+              setOpen3d(false);
+            }}
+            chart={(closing, look, labels, colour) => (
+              <ChartFrameBody
+                {...withoutSizeMemo(props)}
+                fill
+                view3dMode="workspace"
+                workspace={{
+                  closing,
+                  look,
+                  colour,
+                  labels,
+                }}
+              />
+            )}
+          />
+        </Suspense>
       )}
     </>
   );
@@ -1105,6 +1113,7 @@ function ChartFrameBody({
       // 2026-12-01), so the close's motion never waits on the engine.
       if (view3dMode === 'workspace') {
         frame.freeze?.();
+        noteClose3d('hidden');
         whenIdle(() => {
           frame.dispose();
           noteClose3d('teardown');

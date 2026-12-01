@@ -7,8 +7,8 @@
  * `motion.zoom-close`; a cut under reduced motion) while its chart stops drawing, and the chart's
  * frame is torn down in idle time once the modal is gone.
  */
-import { useEffect, useState, type ReactNode } from 'react';
-import { askClose3d, noteClose3d } from './close3d';
+import { useState, type ReactNode } from 'react';
+import { askClose3d } from './close3d';
 import { t } from '../i18n/t';
 import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
@@ -102,7 +102,6 @@ export function Chart3DWorkspace({
         if (!o) onBack();
       }}
     >
-      <HiddenNote />
       <div className={cx(styles['body'])} data-workspace-3d="">
         {chart(closing, look, labels, colour)}
       </div>
@@ -141,15 +140,4 @@ export function Chart3DWorkspace({
       </div>
     </ModalDialog>
   );
-}
-
-/** Notes the close's `hidden` step as the modal's content unmounts (`pulsus 3d: close hidden`). */
-function HiddenNote() {
-  useEffect(
-    () => () => {
-      noteClose3d('hidden');
-    },
-    [],
-  );
-  return null;
 }
