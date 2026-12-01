@@ -121,7 +121,8 @@ describe('panel runs', () => {
     );
     await ready('Counter', 'Histogram', 'Gauge', 'Counter stat');
     show('Counter', 'Histogram', 'Gauge', 'Counter stat');
-    await calls(t, 4);
+    // Counter and Counter stat send the same request at once: one fetch.
+    await calls(t, 3);
     const vis = { Counter: 'line', Histogram: 'heatmap', Gauge: 'line', 'Counter stat': 'stat' };
     for (const [title, kind] of Object.entries(vis)) {
       await waitFor(() => {
@@ -336,6 +337,27 @@ describe('visible-only queries', () => {
     expect(observedCount()).toBe(4);
   });
 
+  it('off-screen tables, pies, histograms and timelines do not query either', async () => {
+    const t = openBoard([
+      panel('p-1', 'One', 'm1'),
+      panel('p-2', 'Table', 'm2', 'table'),
+      panel('p-3', 'Pie', 'm3', 'pie'),
+      panel('p-4', 'Histogram', 'm4', 'histogram'),
+      panel('p-5', 'Timeline', 'm5', 'stateTimeline'),
+    ]);
+    await ready('One', 'Table', 'Pie', 'Histogram', 'Timeline');
+    show('One');
+    await calls(t, 1);
+    await flush();
+    expect(t.range).toHaveBeenCalledTimes(1);
+    expect(t.instant).not.toHaveBeenCalled();
+    show('Table');
+    await calls(t, 2);
+    expect(reqs(t)[1]?.query).toBe('m2');
+    show('Pie', 'Histogram', 'Timeline');
+    await calls(t, 5);
+  });
+
   it('no IntersectionObserver: every panel queries', async () => {
     uninstallIntersectionObserver();
     const t = openBoard(four().slice(0, 3));
@@ -346,8 +368,9 @@ describe('visible-only queries', () => {
 
 describe('time changes and refresh', () => {
   const memory = () => [
+    // Two queries: panels that send the same request at once share one fetch.
     panel('p-1', 'Mem A', 'node_memory_free_bytes'),
-    panel('p-2', 'Mem B', 'node_memory_free_bytes'),
+    panel('p-2', 'Mem B', 'node_memory_free_bytes{instance="b"}'),
   ];
 
   it('time change aborts in-flight', async () => {
@@ -425,8 +448,8 @@ describe('time changes and refresh', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Refresh now' }));
     await calls(t, 4);
     const [a, b, c, d] = reqs(t);
+    expect([c?.query, d?.query].sort()).toEqual([a?.query, b?.query].sort());
     for (const r of [c, d]) {
-      expect(r?.query).toBe(a?.query);
       expect([r?.fromMs, r?.toMs]).toEqual([a?.fromMs, a?.toMs]);
     }
     expect([b?.fromMs, b?.toMs]).toEqual([T12, T13]);
@@ -555,11 +578,17 @@ describe('time changes and refresh', () => {
       act(() => {
         vi.advanceTimersByTime(10_000);
       });
+      // An auto-refresh tick waits for the load in flight: nothing cancelled, nothing sent.
+      await flush();
+      expect(t.range).toHaveBeenCalledTimes(1);
+      expect(h.held[0]?.signal?.aborted).toBe(false);
+      // It runs once the load settles.
+      await h.held[0]?.resolve(R_A);
     }
     await calls(t, 2);
     await flush();
     expect(t.range).toHaveBeenCalledTimes(2);
-    expect(h.held[0]?.signal?.aborted).toBe(true);
+    expect(h.held[0]?.signal?.aborted).toBe(how === 'button');
     const [a, b] = reqs(t);
     const shift = win === 'ABS' ? 0 : 1_000;
     expect(b?.fromMs).toBe((a?.fromMs ?? 0) + shift);

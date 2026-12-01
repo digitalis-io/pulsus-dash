@@ -4,10 +4,16 @@
  * (one TanStack query each, `['varValues', tenant, uid, name, lang, text, varsJson, fromMs, toMs]`),
  * fetched in spec order: a key exists only once the variables its query references are ready, so a
  * dependent fetches after them and again whenever their values change. `refresh: load` keeps the
- * window of the first ready render; `timeChange` follows the window. A new key or an unmount
- * aborts the request in flight (TanStack cancels an unused query whose signal was read).
+ * window of the first ready render; `timeChange` takes the window again on every change of the
+ * time range (`from`, `to` or the zone), not on an auto-refresh tick or Refresh now, which move a
+ * relative window without changing the range. A new key or an unmount aborts the request in flight
+ * (TanStack cancels an unused query whose signal was read).
+ *
+ * While a list loads again for a new window only, the variable keeps the list it had (the newest
+ * settled list of the same query and inputs), so its value, and every panel that sends it, stay as
+ * they are; when the new list comes in with the same content, the states keep their identity.
  */
-import { useQueries, useQueryClient, type QueryKey } from '@tanstack/react-query';
+import { useQueries, useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 import type { BoardVariable, VariableValues, VarValue } from '../api/types';
 import { useApi } from '../app/providers';
@@ -48,10 +54,33 @@ interface Window {
   readonly toMs: number;
 }
 
+/** What renders the board when a list's query changes. */
+const NOTIFY: ('status' | 'data' | 'errorUpdatedAt')[] = ['status', 'data', 'errorUpdatedAt'];
+
+/** The key's window members (the last two): a list of another window is the same list's. */
+const WINDOW_MEMBERS = 2;
+
+/**
+ * The newest settled list of `key`'s query and inputs at another window, or null: what the variable
+ * keeps while `key` loads.
+ */
+function previousList(qc: QueryClient, key: QueryKey): VariableValues | null {
+  const prefix = key.slice(0, key.length - WINDOW_MEMBERS);
+  let best: { at: number; data: VariableValues } | null = null;
+  for (const q of qc.getQueryCache().findAll({ queryKey: prefix })) {
+    if (q.queryKey.length !== key.length || q.state.status !== 'success') continue;
+    const data = q.state.data as VariableValues | undefined;
+    if (data === undefined) continue;
+    if (best === null || q.state.dataUpdatedAt > best.at)
+      best = { at: q.state.dataUpdatedAt, data };
+  }
+  return best?.data ?? null;
+}
+
 export function useVariableLists(i: VariableListsInput): VariableLists {
   const api = useApi();
   const queryClient = useQueryClient();
-  const { window } = useTimeContext();
+  const { window, search, timeZone } = useTimeContext();
   const { tenant, uid, defs, address, timeReady } = i;
   const legacy = i.legacy ?? NO_NAMES;
 
@@ -61,6 +90,14 @@ export function useVariableLists(i: VariableListsInput): VariableLists {
     setLoad({ uid, w: { fromMs: window.fromMs, toMs: window.toMs } });
   }
   const loadWindow = load?.uid === uid ? load.w : null;
+  // The window of `timeChange`: the one of the first ready render of each time range. A refresh
+  // tick moves a relative window under the same range: the lists keep theirs.
+  const range = `${uid}|${search.from}|${search.to}|${timeZone}`;
+  const [ranged, setRanged] = useState<{ range: string; w: Window } | null>(null);
+  if (timeReady && ranged?.range !== range) {
+    setRanged({ range, w: { fromMs: window.fromMs, toMs: window.toMs } });
+  }
+  const rangeWindow = ranged?.range === range ? ranged.w : window;
 
   // The keys in spec order: each from the states of the variables before it, read from the cache.
   const plan = (() => {
@@ -85,7 +122,7 @@ export function useVariableLists(i: VariableListsInput): VariableLists {
       const ready = new Map<string, VarValue>();
       for (const [n, st] of before) if (st.kind === 'ready') ready.set(n, st.value);
       const sent = panelVars(def.query.text, ready);
-      const w = def.refresh === 'load' && loadWindow !== null ? loadWindow : window;
+      const w = def.refresh === 'load' && loadWindow !== null ? loadWindow : rangeWindow;
       const lang = def.query.lang;
       const text = def.query.text;
       const queryKey: QueryKey = [
@@ -117,13 +154,19 @@ export function useVariableLists(i: VariableListsInput): VariableLists {
           ),
       });
       const st = queryClient.getQueryState<VariableValues>(queryKey);
+      const data =
+        st?.status === 'success'
+          ? (st.data ?? null)
+          : st?.status === 'error'
+            ? null
+            : previousList(queryClient, queryKey);
       lists.set(
         def.name,
-        st?.status === 'success' && st.data !== undefined
+        data !== null
           ? {
               status: 'ready',
-              values: sortValues(st.data.values, def.sort),
-              truncated: st.data.truncated,
+              values: sortValues(data.values, def.sort),
+              truncated: data.truncated,
             }
           : st?.status === 'error'
             ? { status: 'failed', error: st.error }
@@ -133,12 +176,19 @@ export function useVariableLists(i: VariableListsInput): VariableLists {
     return { lists, keys, configs };
   })();
 
-  // Subscribes to every key (a fetch, and a render when one settles); the states above read the
+  // Subscribes to every key (a fetch, and a render when one settles with new content or a new
+  // error; the same list again, structurally shared, renders nothing); the states above read the
   // same cache entries.
   const results = useQueries({
-    queries: plan.configs.map((c) => ({ ...c, staleTime: Infinity, retry: false })),
+    queries: plan.configs.map((c) => ({
+      ...c,
+      staleTime: Infinity,
+      retry: false,
+      notifyOnChangeProps: NOTIFY,
+    })),
   });
-  const settled = results.map((r) => `${String(r.dataUpdatedAt)}.${String(r.errorUpdatedAt)}`);
+  // A new error of a failed list counts; a new answer only by its content.
+  const settled = results.map((r) => String(r.errorUpdatedAt));
   // The lists kept while their content is the same, so the states (and every panel) keep theirs.
   const sig = JSON.stringify([[...plan.lists], settled]);
   const [kept, setKept] = useState({ sig, lists: plan.lists });

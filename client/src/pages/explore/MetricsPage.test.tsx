@@ -304,6 +304,14 @@ describe('MetricsPage time and refresh', () => {
         act(() => {
           vi.advanceTimersByTime(10_000);
         });
+        // An auto-refresh tick waits for the fetch in flight: it neither cancels nor resends it.
+        await flush();
+        expect(rng).toHaveLength(1);
+        expect(rng[0]?.signal?.aborted).toBe(false);
+        expect(locationOf(router)).toBe(before);
+        cleanup();
+        vi.useRealTimers();
+        continue;
       }
       await waitFor(() => {
         expect(rng).toHaveLength(2);

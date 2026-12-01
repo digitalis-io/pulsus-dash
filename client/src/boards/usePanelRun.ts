@@ -44,6 +44,7 @@ import {
 } from './panelRun';
 import { fromStore, outcomeOf, useStoreRun } from './panelStore';
 import { chunkable } from './rangeView';
+import { requestShareOf } from './requestShare';
 import { useLogPanelRun } from './useLogPanelRun';
 import { useQueryLanguage } from './useQueryLanguage';
 import type { RunAt } from '../vis/useComparisonLayers';
@@ -365,37 +366,43 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       }
       const sent = Object.fromEntries(sentPairs);
       const widthPx = widthRef.current ?? 0;
+      // Panels that send the same request at the same time share one fetch: keyed by the full
+      // request, the tenant's scope and the refresh epoch (the refresh churn).
+      const share = requestShareOf(api);
+      const scope = store.scopeOf(tenant);
       // One request: the panel's window, or that window moved back by `shift` (the baseline).
       // Every board range request runs through the page's one scheduler (§4.6).
       const request = async (shift: number, s: AbortSignal): Promise<PanelOutcome> => {
         if (kind === 'range') {
-          const r = await store.scheduler.exec(s, (sig, priority) =>
-            api.queryRange(
-              tenant,
-              {
-                query: text,
-                fromMs: fromMs - shift,
-                toMs: toMs - shift,
-                widthPx,
-                vars: sent,
-                rate: true,
-                // The step chosen above (two points per CSS px), not the server's from the width.
-                stepMs,
-                ...(topk === null ? {} : { rank: topk }),
-                priority,
-              },
-              sig,
-            ),
+          const req = {
+            query: text,
+            fromMs: fromMs - shift,
+            toMs: toMs - shift,
+            widthPx,
+            vars: sent,
+            rate: true,
+            // The step chosen above (two points per CSS px), not the server's from the width.
+            stepMs,
+            ...(topk === null ? {} : { rank: topk }),
+          };
+          const r = await share.run(
+            JSON.stringify(['range', tenant, scope, refreshEpoch, req]),
+            s,
+            (shared) =>
+              store.scheduler.exec(shared, (sig, priority) =>
+                api.queryRange(tenant, { ...req, priority }, sig),
+              ),
           );
           if (r.scope !== undefined && r.scope !== null) {
             store.observeScope(tenant, r.scope, store.now());
           }
           return { key: queryKey, planned: r.planned, result: fromRange(r) };
         }
-        const r = await api.queryInstant(
-          tenant,
-          { query: text, atMs: toMs - shift, vars: sent, stepMs },
+        const req = { query: text, atMs: toMs - shift, vars: sent, stepMs };
+        const r = await share.run(
+          JSON.stringify(['instant', tenant, scope, refreshEpoch, req]),
           s,
+          (shared) => api.queryInstant(tenant, req, shared),
         );
         return { key: queryKey, planned: r.planned, result: fromInstant(r) };
       };
