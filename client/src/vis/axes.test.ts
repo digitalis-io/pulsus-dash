@@ -1,7 +1,7 @@
 /**
  * unit:axis-scales (#408; T27 §10 S4, T27-006): log 2/10 exclusions and the meter text, symlog
  * values, soft limits widen only, hard limits fix the domain with the note, a #93 pin wins, the
- * log and symlog ticks, decimals, and a right axis's series in the left axis's plot units.
+ * log and symlog ticks, decimals, and an AxisSpec of side and label only (#69 Part 1).
  */
 import { describe, expect, it } from 'vitest';
 import type { AxisScale, AxisSpec } from '../engine/api';
@@ -155,7 +155,7 @@ describe('ticks (T27-006)', () => {
   });
 });
 
-describe('decimals and plot units', () => {
+describe('decimals and plain specs', () => {
   it('decimals fix the tick labels’ fraction digits after the unit scaling', () => {
     expect(formatTick(1.5, { kind: 'none' }, 2)).toBe('1.50');
     expect(formatTick(1234, { kind: 'none' }, 1)).toBe('1.2k');
