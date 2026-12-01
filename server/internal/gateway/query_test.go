@@ -367,7 +367,7 @@ func TestPlanAuthorityRanked(t *testing.T) {
 		max        int
 	}{
 		{"ranked", rankBody("topk(10, pods_cpu)", podsWindow, `"rank":"mean"`), 0},
-		{"fallback", rankBody("topk(1, w)", capWindow, `"rank":"mean"`), 100},
+		{"fallback", rankBody("topk(1, w)", cappedSpan, `"rank":"mean"`), 100},
 	} {
 		fake, url := fakeharness.Start(t)
 		h, _ := queryGateway(t, url, pulsusdb.Options{Limits: pulsusdb.Limits{MaxPoints: c.max}})

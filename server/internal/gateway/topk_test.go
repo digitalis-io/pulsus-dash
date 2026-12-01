@@ -17,7 +17,7 @@ import (
 // 10 points and 3 points at 15 s for the cap and the collision.
 const (
 	podsWindow = `"from":1767225600000,"to":1767247200000,"width_px":1200,"step_ms":60000`
-	capWindow  = `"from":1767225600000,"to":1767225735000,"width_px":1200,"step_ms":15000`
+	cappedSpan  = `"from":1767225600000,"to":1767225735000,"width_px":1200,"step_ms":15000`
 	tinyWindow = `"from":1767225600000,"to":1767225630000,"width_px":1200,"step_ms":15000`
 )
 
@@ -225,7 +225,7 @@ func TestStableTopKCollide(t *testing.T) {
 func TestStableTopKCap(t *testing.T) {
 	fake, url := fakeharness.Start(t)
 	h, _ := queryGateway(t, url, pulsusdb.Options{Limits: pulsusdb.Limits{MaxPoints: 100}})
-	rec := postJSON(h, rangePath, rankBody("topk(1, w)", capWindow, `"rank":"mean"`))
+	rec := postJSON(h, rangePath, rankBody("topk(1, w)", cappedSpan, `"rank":"mean"`))
 	b := rankedOf(t, "cap", rec)
 	if rec.Code != 200 || b.Planned == nil {
 		t.Fatalf("cap: %d %.300s", rec.Code, rec.Body.String())
