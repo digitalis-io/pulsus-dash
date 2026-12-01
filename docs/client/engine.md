@@ -181,6 +181,27 @@ chunk negated before the stack (`stack_chunk`, cached as a stack is, under `sour
 the cache); `raw` keeps v for the hover, and the auto domain keeps 0 at its top. The shapes are built per frame from the drawn chunk in
 data space, so the 3D forms (#410) can draw the same chunk per lane.
 
+#### Interpolation and missing data
+
+**Interpolation and missing data** (#407, T27-002). `LineStyle` also parses `interpolation`
+(`linear`, `smooth`, `stepBefore`, `stepAfter`), `nulls` (`{ mode: 'gap' | 'zero' }` or
+`{ mode: 'connect', belowMs }`) and `gapAboveMs`, each absent one at today's picture
+(`dash_scene::interpolation`, the Rust mirror of `vis/interpolation.ts`, equal bit for bit on
+`engine/fixtures/style-interp.json`). A step or smooth line counts as `replaces_stroke`: `build`
+pushes its `MarkItem::Marks` in place of the Line item's strokes, and `style_shapes` strokes the
+path as `interpolate_pieces` bends it, solid (one `OverlayShape::Segment` per pair of vertices,
+round at the joins, as the dashes), dashed or dotted along it. With a fill value the Fill item's
+polygons bend the same way (`style::band_polygons_in` with the mode, `interpolate_joins`). The
+missing data is in the drawn chunk, in data space: `stack_chunk` draws a NaN as 0 under `zero`
+before it negates and stacks, then applies `connect` and the break-above to each drawn series
+(`missing_data_changed`: the bridged NaN samples dropped, a NaN sample inserted half way across a
+join longer than `gapAboveMs`), its bases and `raw` kept parallel; `raw` keeps the data's own values,
+so a zeroed NaN hovers as NaN. That chunk is cached as a stack is (`Stacked::built_for`: the source,
+the stack, negation, `nulls` and the break-above), under `source ^ 2⁵⁹` and 19 bits of the
+settings' FNV-1a hash without the cache. The hover sends a NaN value as JSON `null`; the client's
+`WasmFrame` reads it back as NaN, and the tooltip reads "no value". The shapes are built per frame
+from the drawn chunk, so the 3D forms (#410) can draw the same chunk per lane with the same bends.
+
 `Renderer::render` returns `Some(DrawnEvent)` only for a complete frame at a non-zero size with at
 least one item (the `drawn` event of ADR-0019, #90; Part C emits it).
 

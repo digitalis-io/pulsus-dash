@@ -54,7 +54,7 @@ func firstField(t *testing.T, b []byte) string {
 }
 
 // newFixture is this release's fixture of its newest spec version (v27, the colour-by version,
-// #484), whose first panel's first option is the newest key, colourBy; oldRefusal is the previous
+// #484; after v23, the interpolation version, #407), whose first panel's first option is the newest key, colourBy; oldRefusal is the previous
 // release's first field error for it (an older binary knows no colourBy, T05 §7.1).
 const (
 	newFixture = "v27-colour-by.json"

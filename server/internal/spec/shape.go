@@ -134,6 +134,9 @@ var (
 		{"dash", false, valueType{kind: kArray, elem: &tNumber}}, {"showPoints", false, tString},
 		{"pointSize", false, tNumber}, {"transform", false, tString}, {"barWidth", false, tNumber},
 		{"barAlignment", false, tString},
+		// Board spec v23 (#407, T27 §6): a line's interpolation and missing data.
+		{"lineInterpolation", false, tString}, {"nulls", false, tString},
+		{"connectBelowMs", false, tNumber}, {"gapAboveMs", false, tNumber},
 		// Board spec v27 (#484, T30 §6): what colours a line.
 		{"colourBy", false, tString}}
 	// The table's object keys (the table version, #414; the client's OPTION_OBJECT_MEMBERS): a
@@ -169,7 +172,8 @@ var (
 	optionKinds    = map[string][]string{
 		"auto": {"reducer", "parts"},
 		"line": {"fillOpacity", "gradientMode", "stack", "stackGroup", "drawStyle", "lineWidth", "lineStyle",
-			"dash", "showPoints", "pointSize", "transform", "barWidth", "barAlignment", "colourBy"},
+			"dash", "showPoints", "pointSize", "transform", "barWidth", "barAlignment",
+			"lineInterpolation", "nulls", "connectBelowMs", "gapAboveMs", "colourBy"},
 		"bars":          {},
 		"heatmap":       {},
 		"stat":          {"reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "colourMode", "textMode", "graphMode", "queryType"},

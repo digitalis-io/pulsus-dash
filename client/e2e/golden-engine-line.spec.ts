@@ -50,6 +50,10 @@ const PAGES = [
   'line-points',
   'line-bars',
   'line-negative',
+  // #407 (T27-002): interpolation and missing data.
+  'line-step',
+  'line-smooth',
+  'line-missing',
 ] as const;
 const FROM = Date.UTC(2026, 10, 19, 12);
 const TO = Date.UTC(2026, 10, 19, 13);

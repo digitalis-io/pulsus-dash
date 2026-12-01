@@ -152,6 +152,8 @@ describe('unit:board-options (values)', () => {
     'style-gradient-alone',
     // A dash needs the dash line style (board spec v22, #406).
     'draw-dash-without-style',
+    // A connect span needs connect (board spec v23, #407).
+    'interp-connect-without-mode',
   ]);
 
   it('optionValueValid is false exactly where the validator reports a value', () => {
