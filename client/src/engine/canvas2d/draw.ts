@@ -295,7 +295,7 @@ function drawDimmed(
   sc: DimScratch,
   plot: PlotRect,
   draw: (ctx: Ctx2D) => void,
-  alpha: number = i.colours.dimmed,
+  alpha: number,
 ): void {
   const dpr = i.dpr ?? 1;
   const w = Math.max(0, Math.round(i.cssW * dpr));
@@ -1037,42 +1037,30 @@ function drawLine(i0: LayerInput, series: readonly SeriesFrame[]): LayerModel {
       }
     }
   }
-  if (!styled && matched !== null && sc !== null && sc !== undefined) {
-    // ADR-0032: the others dimmed together, one layer composited once at `dimmed`.
-    drawDimmed(i, sc, plot, (ctx) => {
-      for (const s of shown) {
-        if (matched.has(s.key)) continue;
-        const cols = lineColumns(s.timestamps, s.values, i.window, plot);
-        const strokeIn = (c: string | CanvasGradient): void => {
-          drawLineSeries(ctx, cols, plot, y, c, lw);
-          drawEdgeSegments(ctx, s, i.window, plot, y, c, lw);
-        };
-        if (coloured) strokeColoured(ctx, colouring, plot, colourOf(s), i.colours.state, strokeIn);
-        else strokeBanded(ctx, bands, plot, colourOf(s), i.colours.state, strokeIn);
-      }
-    });
-  }
-  if (hovered !== null && sc !== null && sc !== undefined) {
-    // #535: the others dimmed together, as a selection's (the engine's A2 and A3 passes).
+  // The series that stay lit: the selection's matched ones, else the hovered one (#535); the
+  // others are dimmed (the hover's at `HOVER_DIMMED`).
+  const lit = matched ?? (hovered === null ? null : new Set([hovered]));
+  const dimAlpha = matched === null ? HOVER_DIMMED : i.colours.dimmed;
+  if (!styled && lit !== null && sc !== null && sc !== undefined) {
+    // ADR-0032: the others dimmed together, one layer composited once.
     drawDimmed(
       i,
       sc,
       plot,
       (ctx) => {
         for (const s of shown) {
-          if (s.key === hovered) continue;
+          if (lit.has(s.key)) continue;
           const cols = lineColumns(s.timestamps, s.values, i.window, plot);
           const strokeIn = (c: string | CanvasGradient): void => {
             drawLineSeries(ctx, cols, plot, y, c, lw);
             drawEdgeSegments(ctx, s, i.window, plot, y, c, lw);
           };
-          // T30-004: by value or thresholds, the series' colour source.
           if (coloured)
             strokeColoured(ctx, colouring, plot, colourOf(s), i.colours.state, strokeIn);
           else strokeBanded(ctx, bands, plot, colourOf(s), i.colours.state, strokeIn);
         }
       },
-      HOVER_DIMMED,
+      dimAlpha,
     );
   }
   clipped(i, plot, () => {
@@ -1089,26 +1077,20 @@ function drawLine(i0: LayerInput, series: readonly SeriesFrame[]): LayerModel {
         strokeColoured(i.ctx, colouring, plot, colour, i.colours.state, strokeIn);
       else strokeBanded(i.ctx, banded ? bands : null, plot, colour, i.colours.state, strokeIn);
     };
-    if (matched === null && hovered !== null) {
-      if (sc === null || sc === undefined) {
-        // No scratch (no frame): each other series at the hover's opacity.
-        i.ctx.globalAlpha = HOVER_DIMMED;
-        for (const s of shown) if (s.key !== hovered) draw(s, colourOf(s), lw);
-        i.ctx.globalAlpha = 1;
-      }
-      // Then the hovered series over them, wider.
-      for (const s of shown) if (s.key === hovered) draw(s, colourOf(s), lw * HOVER_WIDTH_SCALE);
-      return;
-    }
-    if (matched === null) {
+    if (lit === null) {
       for (const s of shown) draw(s, colourOf(s), lw);
       return;
     }
     if (sc === null || sc === undefined) {
-      // No scratch (no frame): each unmatched series at `dimmed`.
-      i.ctx.globalAlpha = i.colours.dimmed;
-      for (const s of shown) if (!matched.has(s.key)) draw(s, colourOf(s), lw);
+      // No scratch (no frame): each other series dimmed.
+      i.ctx.globalAlpha = dimAlpha;
+      for (const s of shown) if (!lit.has(s.key)) draw(s, colourOf(s), lw);
       i.ctx.globalAlpha = 1;
+    }
+    if (matched === null) {
+      // #535: the hovered series over them, wider.
+      for (const s of shown) if (lit.has(s.key)) draw(s, colourOf(s), lw * HOVER_WIDTH_SCALE);
+      return;
     }
     // T25-006, ADR-0025 decision 4: then each selected series over a focus underlay 4 px wider.
     for (const s of shown) {

@@ -65,32 +65,16 @@ export interface SeriesTableProps {
  * A legend row's link to its line (#535): highlighted while its series is emphasised, and its
  * pointer and focus report it (`onRowHover`), so the chart emphasises its line.
  */
-export function rowHover(
-  p: Pick<SeriesTableProps, 'emphasisKey' | 'onRowHover'>,
-  key: string,
-): {
-  readonly 'data-hovered'?: '';
-  readonly onPointerEnter?: () => void;
-  readonly onPointerLeave?: () => void;
-  readonly onFocus?: () => void;
-  readonly onBlur?: () => void;
-} {
-  const on = p.onRowHover;
-  const hovered =
-    p.emphasisKey !== undefined && p.emphasisKey === key ? { 'data-hovered': '' as const } : {};
-  if (on === undefined) return hovered;
-  const enter = (): void => {
-    on(key);
-  };
-  const leave = (): void => {
-    on(null);
+export function rowHover(p: Pick<SeriesTableProps, 'emphasisKey' | 'onRowHover'>, key: string) {
+  const on = (k: string | null) => (): void => {
+    p.onRowHover?.(k);
   };
   return {
-    ...hovered,
-    onPointerEnter: enter,
-    onPointerLeave: leave,
-    onFocus: enter,
-    onBlur: leave,
+    'data-hovered': p.emphasisKey === key ? '' : undefined,
+    onPointerEnter: on(key),
+    onPointerLeave: on(null),
+    onFocus: on(key),
+    onBlur: on(null),
   };
 }
 

@@ -202,23 +202,17 @@ export function nearestLine(
     for (let k = a; k <= b; k++) {
       const pa = at(k);
       if (pa === null) continue;
+      // The segment to the next finite sample, else the sample alone (a zero-length segment).
       const [xa, ya] = pa;
-      const dx = p.x - xa;
-      const dy = p.y - ya;
-      let d = Math.sqrt(dx * dx + dy * dy);
-      const pb = k < b ? at(k + 1) : null;
-      if (pb !== null) {
-        const [xb, yb] = pb;
-        const ex = xb - xa;
-        const ey = yb - ya;
-        const l2 = ex * ex + ey * ey;
-        let u = l2 > 0 ? ((p.x - xa) * ex + (p.y - ya) * ey) / l2 : 0;
-        u = u < 0 ? 0 : u > 1 ? 1 : u;
-        const px = p.x - (xa + ex * u);
-        const py = p.y - (ya + ey * u);
-        const ds = Math.sqrt(px * px + py * py);
-        if (ds < d) d = ds;
-      }
+      const [xb, yb] = (k < b ? at(k + 1) : null) ?? pa;
+      const ex = xb - xa;
+      const ey = yb - ya;
+      const l2 = ex * ex + ey * ey;
+      let u = l2 > 0 ? ((p.x - xa) * ex + (p.y - ya) * ey) / l2 : 0;
+      u = u < 0 ? 0 : u > 1 ? 1 : u;
+      const dx = p.x - (xa + ex * u);
+      const dy = p.y - (ya + ey * u);
+      const d = Math.sqrt(dx * dx + dy * dy);
       if (d <= PICK_LINE_PX && (best === null || d < best.d)) best = { key: s.key, d };
     }
   }

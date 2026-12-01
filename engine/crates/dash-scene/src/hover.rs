@@ -474,29 +474,21 @@ pub fn nearest_line(s: &PickSnap, x: f64, y: f64) -> Option<String> {
             let Some((xa, ya)) = at(k) else {
                 continue;
             };
-            let dx = x - xa;
-            let dy = y - ya;
-            let mut d = (dx * dx + dy * dy).sqrt();
-            if k < b
-                && let Some((xb, yb)) = at(k + 1)
-            {
-                let ex = xb - xa;
-                let ey = yb - ya;
-                let l2 = ex * ex + ey * ey;
-                let u = if l2 > 0.0 {
-                    ((x - xa) * ex + (y - ya) * ey) / l2
-                } else {
-                    0.0
-                };
-                // TS `u < 0 ? 0 : u > 1 ? 1 : u` (u is finite).
-                let u = u.clamp(0.0, 1.0);
-                let px = x - (xa + ex * u);
-                let py = y - (ya + ey * u);
-                let ds = (px * px + py * py).sqrt();
-                if ds < d {
-                    d = ds;
-                }
-            }
+            // The segment to the next finite sample, else the sample alone (zero length).
+            let (xb, yb) = (if k < b { at(k + 1) } else { None }).unwrap_or((xa, ya));
+            let ex = xb - xa;
+            let ey = yb - ya;
+            let l2 = ex * ex + ey * ey;
+            let u = if l2 > 0.0 {
+                ((x - xa) * ex + (y - ya) * ey) / l2
+            } else {
+                0.0
+            };
+            // TS `u < 0 ? 0 : u > 1 ? 1 : u` (u is finite).
+            let u = u.clamp(0.0, 1.0);
+            let dx = x - (xa + ex * u);
+            let dy = y - (ya + ey * u);
+            let d = (dx * dx + dy * dy).sqrt();
             if d <= PICK_LINE_PX && best.is_none_or(|(_, bd)| d < bd) {
                 best = Some((si, d));
             }
