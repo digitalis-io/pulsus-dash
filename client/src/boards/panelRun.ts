@@ -10,7 +10,6 @@
  */
 import type { RunAt } from '../vis/useComparisonLayers';
 import type { DataPanelSpec, PlannedQuery } from '../api/types';
-import type { RankStat } from './rank';
 import type { Completeness, VolumeResult } from '../data/decode';
 import type { FrameData, SeriesFrame } from '../data/frames';
 import type { Diagnostic } from '../editor/lang/types';
