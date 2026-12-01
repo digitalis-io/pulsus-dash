@@ -848,7 +848,8 @@ stands out, and its legend row with it.
   (null when it goes); `emphasis` is the legend's row, sent to the frame unless the keyboard reads.
   The frame host carries the emphasised key as `data-emphasis`. The tooltip still lists every
   series at that time; the hovered row is marked (`data-hovered`, the row background and the name
-  in `text` at semibold) and kept in the pointer's 20-row window.
+  in `text` at semibold). The pointer's 20-row window still follows the pointer's height, which is
+  where the hovered line is.
 - **The legend.** `PanelFrame` and Explore's `ResultCard` hold the chart's key and the legend's
   key: `SeriesTable`'s `emphasisKey` (the chart's key, else the row under the pointer) highlights
   the row (`data-hovered`: the table row's hover background, the list and compact items with a

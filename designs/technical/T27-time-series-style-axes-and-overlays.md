@@ -191,8 +191,8 @@ row (table, list or compact legend; Explore's series table) is highlighted. A le
 pointer or holding focus emphasises its line the same way, and the keyboard crosshair's selected
 row does too. The pointer's own line wins over a legend row; an active selection that dims
 (T25-006) wins over every hover emphasis; the hover clears when the pointer leaves the plot or the
-line. The crosshair tooltip still lists every series at that time, the hovered row marked and kept
-in its 20-row window. The draw styles that replace the stroke (dashes, dots, bars) and a solid
+line. The crosshair tooltip still lists every series at that time, the hovered row marked; its 20-row
+window still follows the pointer's height. The draw styles that replace the stroke (dashes, dots, bars) and a solid
 line's points are not emphasised. On the engine no data is uploaded or decimated again: the
 emphasis is the Line item's passes and their uniforms, from the cached layer. Brush, zoom and the
 refresh glide are unchanged. In 3D the keyboard crosshair's selected row, stepped with ↑ and ↓,

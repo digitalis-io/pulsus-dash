@@ -1192,12 +1192,12 @@ describe('component hover emphasis (#535)', () => {
     expect(f.last('setEmphasis')).toEqual(['k2']);
   });
 
-  it('keeps the hovered row in the pointer window of 30 rows', async () => {
+  it("the pointer's 20-row window of 30 rows still follows the pointer's height", async () => {
     const f = await ready({});
     act(() => {
-      f.emit('hover', withLane(rows(30), 'k27'));
+      f.emit('hover', withLane(rows(30), 'k2'));
     });
-    expect(shownNames()).toContain('s28');
-    expect(tooltip().querySelector('[data-hovered] [data-name]')).toHaveTextContent('s28');
+    expect(shownNames()).toEqual(rows(30).slice(0, 20).map((r) => r.name));
+    expect(tooltip().querySelector('[data-hovered] [data-name]')).toHaveTextContent('s03');
   });
 });

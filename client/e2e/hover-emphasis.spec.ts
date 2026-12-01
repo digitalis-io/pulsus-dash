@@ -36,10 +36,14 @@ const panelOf = (page: Page): Locator =>
 /** Moves down the plot's middle column until the frame emphasises a line; the point. */
 async function onALine(page: Page, frame: Locator): Promise<{ x: number; y: number }> {
   const box = await frame.locator('canvas').first().boundingBox();
-  if (box === null) throw new Error('no canvas');
-  for (let k = 0; k < 120; k++) {
-    const p = { x: box.x + box.width * 0.55, y: box.y + box.height * (0.04 + 0.0075 * k) };
+  const plot = ((await frame.getAttribute('data-plot')) ?? '').split(',').map(Number);
+  const [px = 0, py = 0, pw = 0, ph = 0] = plot;
+  if (box === null || !(pw > 0 && ph > 0)) throw new Error('no plot');
+  for (let k = 0; k <= 60; k++) {
+    const p = { x: box.x + px + pw * 0.55, y: box.y + py + (ph * k) / 60 };
     await page.mouse.move(p.x, p.y);
+    // The hover lands in the frame's next animation frame.
+    await page.waitForTimeout(50);
     if ((await frame.getAttribute('data-emphasis')) !== null) return p;
   }
   throw new Error('no line under the middle column');
