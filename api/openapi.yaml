@@ -969,7 +969,9 @@ components:
         level: { type: string, enum: [tag, none] }
         # Board spec v14, the stat-instant version (#292): a stat's query, range (a range query,
         # reduced, with its sparkline; the default) or instant (one instant query at the window's
-        # end, no sparkline). Server rules (board.options.queryType.invalid).
+        # end, no sparkline). Board spec v25, the table-instant version: a table's query, range or
+        # instant (one instant query per ref at the window's end, rows from the instant answers).
+        # Server rules (board.options.queryType.invalid).
         queryType: { type: string, enum: [range, instant] }
         # Board spec v16, the log-view version (#370, T26 §5.3): a Logs panel's minimap column (true
         # when absent) and Prettify JSON (false when absent). Bools, no server rule.

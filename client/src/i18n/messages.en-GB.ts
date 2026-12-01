@@ -89,6 +89,7 @@ export const messages = {
   'board.save.refreshZoneUnsupported':
     'This server does not support a saved refresh or time zone yet',
   'board.save.statInstantUnsupported': 'This server does not support instant stat panels yet',
+  'board.save.tableInstantUnsupported': 'This server does not support instant table panels yet',
   'board.save.styleUnsupported': 'This server does not support these style options yet',
   'board.save.logDisplayUnsupported': 'This server does not support saved log display options yet',
   'board.save.queriesUnsupported': 'This server does not support multiple queries yet',
@@ -437,6 +438,8 @@ export const messages = {
   // The bar chart's options (T22 §6.1, #173 Part 3a §3.9).
   'editor.vis.table': 'Table',
   'editor.vis.bargauge': 'Bar gauge',
+  'editor.table.queryType.hint.range': 'The rows over the time range, reduced by each reducer',
+  'editor.table.queryType.hint.instant': 'One row per series at the end of the time range',
   'editor.table.rows': 'Rows',
   'editor.table.rows.series': 'Series',
   'editor.table.rows.time': 'Time',

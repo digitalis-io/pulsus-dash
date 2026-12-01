@@ -15,9 +15,9 @@ every version, the actor of every audit event, and the owner of the starred and 
 The tables are described in [the database page](database.md#schema-migration-2), and the board
 tags cache in [migration 4](database.md#schema-migration-4).
 
-## Board spec v24
+## Board spec v25
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 24. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 25. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -50,7 +50,8 @@ version (#406), adds a line's options `drawStyle`, `lineWidth`, `lineStyle`, `da
 version 23, the interpolation version (#407), adds a line's options `lineInterpolation`, `nulls`,
 `connectBelowMs` and `gapAboveMs` ([line interpolation and missing
 data](#line-interpolation-and-missing-data-v23)); version 24, the axes version (#408), adds a
-panel's optional `vis.axes` ([value axes](#value-axes-v24)).
+panel's optional `vis.axes` ([value axes](#value-axes-v24)); version 25, the table-instant version,
+adds a table's option `queryType` ([table query type](#table-query-type-v25)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -358,6 +359,18 @@ kind refuses the key (`board.json.unknownKey`).
 |---|---|---|
 | not a string | `…/vis/options/queryType` | `board.json.type` |
 | not `range` or `instant` | `…/vis/options/queryType` | `board.options.queryType.invalid` |
+
+#### Table query type (v25)
+
+A `table` panel's `vis.options` may hold `queryType` too, with the stat's values and rules:
+`range` (the default: range queries, reduced per series by the table's reducers) or `instant` (one
+instant query per ref at the end of the window; T22-020, the client's
+[instant table](../client/boards.md#instant-table)). Kinds other than `stat` and `table` refuse
+the key (`board.json.unknownKey`).
+
+```json
+{ "kind": "table", "options": { "queryType": "instant" } }
+```
 
 #### Line fill and stacking (v20)
 
@@ -852,25 +865,26 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 24 is the current
-version; a version 1 to 23 spec is a subset of it and reads unchanged (the identity upcast:
-versions 1 to 24 decode unchanged; a one-query panel keeps its `query`). Every write stores version 24. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 25 is the current
+version; a version 1 to 24 spec is a subset of it and reads unchanged (the identity upcast:
+versions 1 to 25 decode unchanged; a one-query panel keeps its `query`). Every write stores version 25. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v23 row | Reads a v24 row | Writes |
+| Server | Reads a v1 to v24 row | Reads a v25 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 24 |
-| the previous release (v23), during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | 23 |
+| this release | unchanged | parsed | `schema_version` 25 |
+| the previous release (v24), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 24 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v24 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with a panel's `vis.axes` sent to the previous release (`POST`, or `PUT` over a board it can read)
-is 400, the first field `board.json.unknownKey` at `/panels/<i>/vis/axes`: it knows no such key,
-so nothing is written. The web client shows that refusal as "This server does not support these
-style options yet". The v23 → v22 upgrade behaved the same way for a line's `lineInterpolation`
-(or any other v23 key), at `/panels/<i>/vis/options/lineInterpolation`, with the same text. The v22 →
+v25 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with an instant table sent to the previous release (`POST`, or `PUT` over a board it can read) is
+400, the first field `board.json.unknownKey` at `/panels/<i>/vis/options/queryType`: it knows the
+key only on a stat, so nothing is written, and the web client shows "This server does not support
+instant table panels yet". The v24 → v23 upgrade behaved the same way for a panel's `vis.axes`,
+at `/panels/<i>/vis/axes` ("This server does not support these style options yet"). The v23 → v22
+upgrade behaved the same way for a line's `lineInterpolation` (or any other v23 key), at `/panels/<i>/vis/options/lineInterpolation`, with the same text. The v22 →
 v21 upgrade behaved the same way for a line's `drawStyle` (or any other v22 key), at
 `/panels/<i>/vis/options/drawStyle`, with the same text. The v21 → v20
 upgrade behaved the same way for a histogram panel, with `board.vis.kind.invalid` at

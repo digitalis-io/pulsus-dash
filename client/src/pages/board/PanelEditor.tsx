@@ -219,7 +219,13 @@ const VisExtras = memo(function VisExtras({
     if (legendFormatUnsupported(f)) return t('board.save.legendFormatUnsupported');
     if (legendListRefused(vis, f)) return t('board.save.legendListUnsupported');
     if (logDisplayRefused(vis, f)) return t('board.save.logDisplayUnsupported');
-    if (statInstantUnsupported(f)) return t('board.save.statInstantUnsupported');
+    if (statInstantUnsupported(f)) {
+      return t(
+        vis.kind === 'table'
+          ? 'board.save.tableInstantUnsupported'
+          : 'board.save.statInstantUnsupported',
+      );
+    }
     return fieldMessage(f.messageKey);
   };
   return (
