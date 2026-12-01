@@ -73,6 +73,7 @@ export function WidgetEditor({
   return (
     <ModalDialog
       title={t(def.editTitle)}
+      icon="pencil"
       isOpen
       size="editor"
       origin={() => panelCard(document, panel.id)}

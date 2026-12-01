@@ -10,12 +10,41 @@
 }
 
 .modal {
+  position: relative;
+  isolation: isolate;
   max-width: calc(100vw - var(--space-12));
   border: var(--border-hairline) solid var(--border-control);
   border-radius: var(--radius-lg);
-  background: var(--surface-1);
+  /* A faint sheen at the top (owner decision 2026-12-01). */
+  background:
+    linear-gradient(180deg, var(--surface-sheen), transparent var(--space-16)), var(--surface-1);
   box-shadow: var(--elevation-3);
   color: var(--text);
+}
+
+/* The header's wash (owner decision 2026-12-01, T08 §4.4): the accent, faint, fading down behind
+   the title. Not on the glass material (the 3D workspace keeps its own scene). Decoration only:
+   none under forced colours. */
+.modal:not(.glass)::before {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: calc(var(--space-16) + var(--space-6));
+  border-radius: inherit;
+  background: linear-gradient(180deg, var(--accent-wash), transparent);
+  content: '';
+  pointer-events: none;
+}
+
+@media (forced-colors: active) {
+  .modal::before {
+    display: none;
+  }
+
+  .titleIcon > span {
+    forced-color-adjust: none;
+    background-color: CanvasText;
+  }
 }
 
 /* VL-014, VL-016, #282: the modal zooms open from its origin (FLIP: `--zoom-*`, set by
@@ -93,10 +122,29 @@
 }
 
 .title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   margin: 0;
   font-size: var(--font-size-lg);
   font-weight: var(--font-weight-semibold);
   letter-spacing: var(--tracking-lg);
+}
+
+/* The title's icon: the accent on its wash, in a small rounded tile with a top highlight. */
+.titleIcon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-avatar);
+  height: var(--size-avatar);
+  border-radius: var(--radius);
+  background: var(--accent-wash);
+  box-shadow:
+    inset 0 var(--border-hairline) 0 var(--highlight),
+    inset 0 0 0 var(--border-hairline) var(--hairline);
+  color: var(--accent);
 }
 
 /* A small tag after the title (the 3D workspace's "3D"): the accent, outlined, the tag radius. */

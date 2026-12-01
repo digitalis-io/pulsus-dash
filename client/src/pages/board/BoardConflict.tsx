@@ -21,6 +21,7 @@ export function BoardConflict({
   return (
     <ModalDialog
       title={t('board.conflictTitle')}
+      icon="info"
       isOpen
       isDismissable={false}
       onOpenChange={() => undefined}

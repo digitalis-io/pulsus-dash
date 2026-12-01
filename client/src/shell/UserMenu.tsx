@@ -98,7 +98,7 @@ export function UserMenu() {
         >
           <span aria-hidden="true">{initials(user.name)}</span>
         </AriaButton>
-        <Popover placement="bottom end">
+        <Popover placement="bottom end" wash>
           <div className={cx(styles['identity'])}>
             <p className={cx(styles['name'])}>{user.name}</p>
             <p className={cx(styles['email'])}>{user.email}</p>

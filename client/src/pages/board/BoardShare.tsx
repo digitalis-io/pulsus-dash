@@ -16,9 +16,12 @@ export function BoardShare() {
         <Icon name="share-2" />
         {t('board.share')}
       </Button>
-      <Popover placement="bottom end">
+      <Popover placement="bottom end" wash>
         <Dialog aria-label={t('board.shareTitle')} className={cx(styles['share'])}>
           <Heading slot="title" className={cx(styles['shareTitle'])}>
+            <span className={cx(styles['shareIcon'])}>
+              <Icon name="share-2" />
+            </span>
             {t('board.shareTitle')}
           </Heading>
           <ShareLinkControls />

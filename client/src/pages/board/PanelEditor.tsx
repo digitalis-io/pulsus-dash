@@ -522,6 +522,7 @@ export function PanelEditor({
   return (
     <ModalDialog
       title={t('editor.title')}
+      icon="pencil"
       isOpen
       size="editor"
       origin={() => panelCard(document, panel.id)}

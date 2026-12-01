@@ -98,6 +98,7 @@ export function NewBoardDialog({
   return (
     <ModalDialog
       title={t('boards.newTitle')}
+      icon="layout-dashboard"
       isOpen
       onOpenChange={(open) => {
         if (!open) onClose();
@@ -177,6 +178,7 @@ export function RenameBoardDialog({
   return (
     <ModalDialog
       title={t('boards.renameTitle')}
+      icon="pencil"
       isOpen
       onOpenChange={(open) => {
         if (!open) onClose();
