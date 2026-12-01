@@ -23,10 +23,17 @@ const PLOT: [f64; 4] = [0.0, 0.0, 600.0, 400.0];
 const SPACING: f32 = 0.01;
 
 fn flat4() -> Arc<Chunk> {
+    flat4_n(600)
+}
+
+/// Four flat series of `n` points across the window.
+fn flat4_n(n: u32) -> Arc<Chunk> {
     let mut b = ChunkBuilder::explicit(ChunkId(0xde97));
-    let ts: Vec<f64> = (0..600).map(|c| f64::from(c) + 0.5).collect();
+    let ts: Vec<f64> = (0..n)
+        .map(|c| (f64::from(c) + 0.5) * 600.0 / f64::from(n))
+        .collect();
     for s in 0..4u64 {
-        let vs = vec![0.5; 600];
+        let vs = vec![0.5; n as usize];
         let meta = SeriesMeta {
             key_hash: s,
             labels: Vec::new().into(),
@@ -45,8 +52,12 @@ fn plot_cam() -> PlotCamera {
 
 /// The four lanes, thick, at `camera` (None: 2D), `depth` as given.
 fn list(camera: Option<Camera>, depth: DepthMode, lanes: bool) -> DrawList {
+    list_of(flat4(), camera, depth, lanes)
+}
+
+fn list_of(chunk: Arc<Chunk>, camera: Option<Camera>, depth: DepthMode, lanes: bool) -> DrawList {
     let mut l = line_list(
-        flat4(),
+        chunk,
         CSS,
         1.0,
         PLOT,
@@ -90,6 +101,8 @@ fn list(camera: Option<Camera>, depth: DepthMode, lanes: bool) -> DrawList {
             back_lane: 3.0,
             cue: cue.map(|c| c as f32),
             waterfall: c.waterfall() as f32,
+            floor: c.floor() as f32,
+            ..View3d::default()
         };
     }
     l.depth = depth;
@@ -184,17 +197,45 @@ fn column_runs(img: &[u8]) -> Vec<(usize, u8)> {
     out
 }
 
-#[test]
-fn the_front_lane_is_bright_and_the_others_thin_and_dim() {
-    // The oblique waterfall (owner direction, #69 Part 1): lanes well apart, lane 1 in front.
-    let spacing = 0.3f32;
-    let cam = Camera::Orbit3D(OrbitCamera::oblique_pose(
+/// The floor pose (owner decision 2026-11-30) over four lanes `spacing` apart.
+fn floor_cam(spacing: f32) -> Camera {
+    Camera::Orbit3D(OrbitCamera::floor_pose(
         plot_cam(),
         1.5,
         f64::from(spacing) * 3.0,
-    ));
+    ))
+}
+
+/// The brightest value of series `s`'s colour (0 red, 1 green, 2 blue, 3 white) in `img`: its
+/// dominant channel, over pixels of its hue only (another hue or a grey does not count).
+fn brightest(img: &[u8], s: usize) -> u8 {
+    img.as_chunks::<4>()
+        .0
+        .iter()
+        .filter_map(|p| {
+            let [r, g, b] = [p[0], p[1], p[2]].map(i32::from);
+            let (main, o1, o2) = match s {
+                0 => (r, g, b),
+                1 => (g, r, b),
+                2 => (b, r, g),
+                _ => {
+                    let lo = r.min(g).min(b);
+                    return ((r.max(g).max(b) - lo) <= 3).then_some(lo as u8);
+                }
+            };
+            (main > 24 && o1 * 8 <= main && o2 * 8 <= main).then_some(main as u8)
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+#[test]
+fn every_lane_keeps_its_colour_and_the_front_lane_is_widest() {
+    // The floor pose (owner decision 2026-11-30): lanes well apart, lane 1 in front. The back
+    // lanes keep their own hue at most slightly lower opacity, never mixed toward the background.
+    let spacing = 0.3f32;
     for tier in [Tier::T1, Tier::T2] {
-        let mut l = list(Some(cam), DepthMode::Test, true);
+        let mut l = list(Some(floor_cam(spacing)), DepthMode::Test, true);
         l.view.lane_spacing = spacing;
         for i in &mut l.items {
             if let MarkItem::Line {
@@ -205,22 +246,83 @@ fn the_front_lane_is_bright_and_the_others_thin_and_dim() {
                 depth.front_lane = 1;
             }
         }
-        let runs = column_runs(&draw(tier, &l));
+        let img = draw(tier, &l);
+        for s in 0..4 {
+            let b = brightest(&img, s);
+            let want = if s == 1 { 240 } else { 160 };
+            assert!(
+                b >= want,
+                "{tier:?}: series {s} keeps its colour: brightest {b}"
+            );
+        }
+        let runs = column_runs(&img);
         assert_eq!(
             runs.len(),
             4,
             "{tier:?}: four lanes down the column: {runs:?}"
         );
-        // Lane 3 is highest on screen (up and to the right), lane 0 lowest: lane 1 is runs[2].
+        // Lane 3 is highest on screen (farthest), lane 0 lowest: lane 1 is runs[2].
         let front = runs[2];
-        assert!(
-            front.1 >= 240,
-            "{tier:?}: the front lane at full brightness: {runs:?}"
-        );
         for (k, r) in runs.iter().enumerate().filter(|(k, _)| *k != 2) {
-            assert!(r.1 < 200, "{tier:?}: lane run {k} lower-contrast: {runs:?}");
             assert!(r.0 < front.0, "{tier:?}: lane run {k} thinner: {runs:?}");
         }
+    }
+}
+
+#[test]
+fn a_translucent_back_lane_is_even_along_its_length() {
+    // Twelve joins across the plot: with the back lanes' lower opacity the overlapping caps at the
+    // joins must not draw twice (no beads).
+    let spacing = 0.3f32;
+    for tier in [Tier::T1, Tier::T2] {
+        let cam = Camera::Orbit3D(OrbitCamera::oblique_pose(
+            plot_cam(),
+            1.5,
+            f64::from(spacing) * 3.0,
+        ));
+        let mut l = list_of(flat4_n(12), Some(cam), DepthMode::Test, true);
+        l.view.lane_spacing = spacing;
+        // One hue at every depth (the depth palette has its own test, unit:scene-3d): the
+        // brightest blue per column is then lane 0's wherever the lanes end.
+        l.view.wf_lane = [l.view.wf_lane[0]; 3];
+        for i in &mut l.items {
+            if let MarkItem::Line {
+                width_css, depth, ..
+            } = i
+            {
+                *width_css = 6.0;
+                depth.front_lane = 3;
+            }
+        }
+        let img = draw(tier, &l);
+        // Lane 0 (a back lane, in the waterfall's cool hue at its opacity): the brightest blue
+        // per column over the middle columns.
+        let (w, h) = (CSS.0 as usize, CSS.1 as usize);
+        let cols: Vec<u8> = (w / 5..w * 4 / 5)
+            .map(|x| {
+                (0..h)
+                    .map(|y| {
+                        let i = (y * w + x) * 4;
+                        let [r, _g, b] = [img[i], img[i + 1], img[i + 2]];
+                        if u16::from(b) > u16::from(r) + 40 && b > 60 {
+                            b
+                        } else {
+                            0
+                        }
+                    })
+                    .max()
+                    .unwrap_or(0)
+            })
+            .collect();
+        let (lo, hi) = (
+            cols.iter().copied().min().unwrap_or(0),
+            cols.iter().copied().max().unwrap_or(0),
+        );
+        assert!(lo > 80, "{tier:?}: the lane is drawn across: {lo}");
+        assert!(
+            u16::from(hi) <= u16::from(lo) + 6,
+            "{tier:?}: even, no beads at the joins: {lo}..{hi} {cols:?}"
+        );
     }
 }
 
@@ -305,6 +407,56 @@ fn the_morph_fade_follows_the_2d_series_not_the_lane_order() {
         let img = draw(tier, &l);
         for (s, drawn) in [(0, true), (1, false), (2, true), (3, false)] {
             assert_eq!(shows(&img, s), drawn, "{tier:?}: series {s}");
+        }
+    }
+}
+
+#[test]
+fn the_waterfall_draws_back_lanes_cool_the_front_white_and_the_comparison_warm() {
+    // The oblique waterfall (owner decision 2026-11-30): back lanes in one cool hue, never a
+    // series colour or a darkened one; the selected lane white and thicker; the comparison warm.
+    let spacing = 0.3f32;
+    let cam = Camera::Orbit3D(OrbitCamera::oblique_pose(
+        plot_cam(),
+        1.5,
+        f64::from(spacing) * 3.0,
+    ));
+    for tier in [Tier::T1, Tier::T2] {
+        let mut l = list(Some(cam), DepthMode::Test, true);
+        l.view.lane_spacing = spacing;
+        for i in &mut l.items {
+            if let MarkItem::Line {
+                width_css, depth, ..
+            } = i
+            {
+                *width_css = 4.0;
+                depth.front_lane = 1;
+                depth.compare_lane = 2;
+            }
+        }
+        let img = draw(tier, &l);
+        let (mut white, mut cool, mut warm, mut series) = (0, 0, 0, 0);
+        for p in img.as_chunks::<4>().0 {
+            let [r, g, b] = [p[0], p[1], p[2]].map(i32::from);
+            if r >= 220 && g >= 220 && b >= 220 {
+                white += 1;
+            } else if b >= 150 && b > r + 40 {
+                cool += 1;
+            } else if r >= 180 && r > g && g > b && r - b >= 80 {
+                warm += 1;
+            } else if (r > 120 && g < 20 && b < 20) || (g > 120 && r < 20 && b < 20) {
+                series += 1;
+            }
+        }
+        assert!(white > 200, "{tier:?}: the front lane white: {white}");
+        assert!(cool > 200, "{tier:?}: the back lanes cool: {cool}");
+        assert!(warm > 200, "{tier:?}: the comparison warm: {warm}");
+        assert_eq!(series, 0, "{tier:?}: no series colours in the waterfall");
+        // The front lane is the thickest run down the centre column (lane 1: runs[2]).
+        let runs = column_runs(&img);
+        assert_eq!(runs.len(), 4, "{tier:?}: {runs:?}");
+        for (k, r) in runs.iter().enumerate().filter(|(k, _)| *k != 2) {
+            assert!(r.0 < runs[2].0, "{tier:?}: run {k} thinner: {runs:?}");
         }
     }
 }

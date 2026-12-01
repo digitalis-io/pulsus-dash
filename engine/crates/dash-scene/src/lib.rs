@@ -2,15 +2,20 @@
 //! (plan #68 §3.8). No GPU dependency: `dash-marks` is used for its descriptions only.
 
 pub mod area;
+pub mod axes;
 mod build;
 pub mod camera;
 pub mod depth;
+pub mod draw_style;
 pub mod forms;
 pub mod hover;
+pub mod interpolation;
+pub mod lane_labels;
 pub mod layer;
 pub mod reveal;
 pub mod selection;
 mod spec;
+pub mod style;
 mod summary;
 pub mod text_layer;
 
@@ -20,13 +25,13 @@ pub use camera::{Camera, MorphCamera, OrbitCamera, PlotCamera, Projection, YRang
 pub use depth::{DepthPlan, MAX_SERIES_3D, lane_alpha, plane_alpha};
 pub use selection::{SelectionIn, emphasis, matched, selection_band};
 pub use spec::{
-    AxisPlacement, AxisSide, AxisSpec, LineSpec, MAX_THRESHOLDS, RegionBand, SeriesStyle,
-    SpecError, ThresholdDirection, ThresholdDisplay, ThresholdLine, ThresholdState, ValueRange,
-    VisSpec,
+    AxisPlacement, AxisScale, AxisSide, AxisSpec, LineSpec, MAX_THRESHOLDS, Placement, RegionBand,
+    ScaleSpec, SeriesStyle, SpecError, ThresholdDirection, ThresholdDisplay, ThresholdLine,
+    ThresholdState, ValueRange, VisSpec,
 };
 pub use summary::{
-    CommitEvent, EventLabelBox, FrameSummary, Gesture, LabelBox, TimeWindow, ValueAxisSummary,
-    ValueCommit,
+    CommitEvent, EventLabelBox, Excluded, FrameSummary, Gesture, LabelBox, TimeWindow,
+    ValueAxisSummary, ValueCommit,
 };
 
 pub use dash_axes::{Band, PlotRect, ValueAxis, VisKind};
@@ -69,6 +74,9 @@ pub struct Viewport {
     pub fit: Option<Range64>,
     /// A data crossfade in progress (ADR-0039); None = none.
     pub fade: Option<Fade>,
+    /// `data` stacked under the spec's style (T27-004), cached by the caller; None, or one of
+    /// other data or another stack, is rebuilt by `build` (`style::stack_chunk`).
+    pub stacked: Option<Arc<style::Stacked>>,
     /// The 3D view's inputs (#69 Part 1): the morph's progress and the comparison layers.
     pub view: ViewInputs,
 }
@@ -132,6 +140,8 @@ pub struct Fade {
     /// The range morph: the new data sweeps in over this long before the fade; 0 = the fade
     /// alone ([`reveal::REVEAL_MS`] for a reveal).
     pub sweep_ms: f64,
+    /// `prev` stacked under the spec's style, as [`Viewport::stacked`].
+    pub prev_stacked: Option<Arc<style::Stacked>>,
 }
 
 /// The crossfade's length, ms (T02-007).

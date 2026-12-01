@@ -148,7 +148,8 @@ struct Inst {
     quad: [f32; 4],
     uv: [f32; 4],
     colour: [f32; 4],
-    /// layer, kind, fade, radius.
+    /// layer, kind, flags (1: fades in with the planes; 2: an axis label, the scene's tint),
+    /// radius.
     extra: [f32; 4],
 }
 
@@ -164,7 +165,11 @@ struct U {
     billboards: f32,
     range_tex: f32,
     wall: f32,
-    pad: [f32; 3],
+    /// How much of the 3D scene applies: the axis labels take `tint` by it (owner decision
+    /// 2026-11-30).
+    scene: f32,
+    pad: [f32; 2],
+    tint: [f32; 4],
 }
 
 const INST_BYTES: u64 = std::mem::size_of::<Inst>() as u64;
@@ -348,6 +353,7 @@ impl TextPass {
             };
             let anchor = [r.at[0], r.at[1], r.lane, mode];
             let fade = if r.fade { 1.0 } else { 0.0 };
+            let glyph_flags = fade + if r.scene { 2.0 } else { 0.0 };
             let x0 = match r.align {
                 Align::Left => 0.0,
                 Align::Centre => -shaped.advance / 2.0,
@@ -371,7 +377,13 @@ impl TextPass {
                     ],
                     uv: [0.0; 4],
                     colour: c.colour.to_f32(),
-                    extra: [0.0, 2.0, fade, c.radius],
+                    // A lane label's chip shows with the scene as its text does.
+                    extra: [
+                        0.0,
+                        2.0,
+                        if r.fade && r.scene { 3.0 } else { fade },
+                        c.radius,
+                    ],
                 });
             }
             let colour = r.colour.to_f32();
@@ -389,7 +401,7 @@ impl TextPass {
                         ],
                         uv: [0.0; 4],
                         colour,
-                        extra: [0.0, 1.0, fade, 0.0],
+                        extra: [0.0, 1.0, glyph_flags, 0.0],
                     });
                     continue;
                 }
@@ -408,7 +420,7 @@ impl TextPass {
                         (slot.y + slot.h) as f32 * tex,
                     ],
                     colour,
-                    extra: [slot.layer as f32, 0.0, fade, 0.0],
+                    extra: [slot.layer as f32, 0.0, glyph_flags, 0.0],
                 });
             }
             self.drawn.push(DrawnRun {
@@ -566,7 +578,9 @@ impl TextPass {
             billboards: if depth && d.billboards { 1.0 } else { 0.0 },
             range_tex: dash_text::msdf::RANGE_PX as f32 / PAGE_PX as f32,
             wall: if depth { d.cue[3] } else { 0.0 },
-            pad: [0.0; 3],
+            scene: if depth { d.scene.strength } else { 0.0 },
+            pad: [0.0; 2],
+            tint: d.scene.label.to_f32(),
         };
         ctx.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chooseEngine, stReason, type Probe } from './select';
+import { canvas2dReason, chooseEngine, stReason, type Probe } from './select';
 
 /** Every capability present, no flag (plan #68 C1 §3.5; plan #256 §4.1). */
 const ALL: Probe = {
@@ -67,5 +67,24 @@ describe('stReason (plan #68 C2d2 §3.3)', () => {
     ['isolated without waitAsync', { waitAsync: false }, 'waitAsync'],
   ])('%s', (_name, p, want) => {
     expect(stReason({ ...ALL, ...p })).toBe(want);
+  });
+});
+
+describe('canvas2dReason (`data-engine-reason` of a Canvas 2D page)', () => {
+  it.each<[string, Partial<Probe>, string | null, string]>([
+    ['?engine=canvas2d is forced', { search: '?engine=canvas2d' }, null, 'forced'],
+    ['the build flag is forced', { buildFlag: 'canvas2d' }, null, 'forced'],
+    ['?mode=static is forced', { search: '?mode=static' }, null, 'forced'],
+    [
+      'a boot failed earlier in the session names its reason',
+      { failedThisSession: true },
+      'engine status timeout',
+      'boot-failed:engine status timeout',
+    ],
+    ['a failure without a kept reason', { failedThisSession: true }, null, 'boot-failed:earlier'],
+    ['no OffscreenCanvas', { offscreen: false }, null, 'unsupported-browser'],
+    ['no GPU API', { webgpu: false, webgl2: false }, null, 'unsupported-browser'],
+  ])('%s', (_, p, failed, want) => {
+    expect(canvas2dReason({ ...ALL, ...p }, failed)).toBe(want);
   });
 });

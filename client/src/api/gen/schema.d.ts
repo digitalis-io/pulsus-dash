@@ -856,12 +856,34 @@ export interface components {
         };
         Vis: {
             /** @enum {string} */
-            kind: "auto" | "line" | "bars" | "heatmap" | "stat" | "logs" | "barchart" | "pie" | "text" | "clock" | "boardList" | "geomap" | "stateTimeline" | "table" | "bargauge" | "gauge" | "bullet";
+            kind: "auto" | "line" | "bars" | "heatmap" | "stat" | "logs" | "barchart" | "pie" | "text" | "clock" | "boardList" | "geomap" | "stateTimeline" | "table" | "bargauge" | "histogram" | "gauge" | "bullet";
             thresholds?: components["schemas"]["Thresholds"];
             legend?: components["schemas"]["Legend"];
             unit?: components["schemas"]["PanelUnit"];
             legendFormat?: string;
             options?: components["schemas"]["VisOptions"];
+            axes?: components["schemas"]["Axes"];
+        };
+        Axes: {
+            left?: components["schemas"]["Axis"];
+            right?: components["schemas"]["Axis"];
+        };
+        Axis: {
+            scale?: components["schemas"]["AxisScale"];
+            softMin?: number;
+            softMax?: number;
+            min?: number;
+            max?: number;
+            label?: string;
+            decimals?: number;
+            /** @enum {string} */
+            placement?: "auto" | "hidden";
+        };
+        AxisScale: {
+            /** @enum {string} */
+            kind: "linear" | "log" | "symlog";
+            base?: number;
+            linearThreshold?: number;
         };
         PanelUnit: {
             id: string;
@@ -945,6 +967,44 @@ export interface components {
             footerScope?: "filtered" | "all";
             frozen?: number;
             track?: boolean;
+            fillOpacity?: number;
+            /** @enum {string} */
+            gradientMode?: "none" | "opacity" | "hue" | "scheme";
+            /** @enum {string} */
+            stack?: "none" | "normal" | "percent";
+            stackGroup?: string;
+            /** @enum {string} */
+            binMode?: "auto" | "count" | "width";
+            /** Format: double */
+            binCount?: number;
+            /** Format: double */
+            binWidth?: number;
+            /** @enum {string} */
+            scale?: "linear" | "log";
+            /** @enum {string} */
+            groupMode?: "stack" | "overlay";
+            /** @enum {string} */
+            cumulative?: "none" | "cdf" | "ecdf";
+            /** @enum {string} */
+            drawStyle?: "line" | "bars" | "points";
+            lineWidth?: number;
+            /** @enum {string} */
+            lineStyle?: "solid" | "dash" | "dot";
+            dash?: number[];
+            /** @enum {string} */
+            showPoints?: "auto" | "always" | "never";
+            pointSize?: number;
+            /** @enum {string} */
+            transform?: "none" | "negativeY";
+            barWidth?: number;
+            /** @enum {string} */
+            barAlignment?: "before" | "centre" | "after";
+            /** @enum {string} */
+            lineInterpolation?: "linear" | "smooth" | "stepBefore" | "stepAfter";
+            /** @enum {string} */
+            nulls?: "gap" | "connect" | "zero";
+            connectBelowMs?: number;
+            gapAboveMs?: number;
             /** Format: double */
             target?: number;
             bands?: boolean;

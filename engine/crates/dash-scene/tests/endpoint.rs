@@ -95,6 +95,7 @@ fn viewport_at(spec: VisSpec, n: u64, keys: &[u64], t: Option<f64>) -> Viewport 
         selection: Arc::new(SelectionIn::new(sel.iter().map(String::as_str), None, None)),
         fit: None,
         fade: None,
+        stacked: None,
         view: ViewInputs::default(),
     }
 }

@@ -23,7 +23,9 @@ struct U {
     lane_dz: f32,
     plane_fade: f32,
     lit: f32,
-    pad: f32,
+    /// How much of the 3D scene applies: the ticks take `tint` by it (owner decision 2026-11-30).
+    scene: f32,
+    tint: [f32; 4],
 }
 
 const INST_BYTES: u64 = std::mem::size_of::<Inst>() as u64;
@@ -169,7 +171,14 @@ impl PlanePass {
                         q.origin[0],
                         q.origin[1],
                         q.origin[2],
-                        if q.fade { 1.0 } else { 0.0 },
+                        // 1: a 3D face (fades in, lit); 2: an axis tick (the scene's tint).
+                        if q.fade {
+                            1.0
+                        } else if q.scene {
+                            2.0
+                        } else {
+                            0.0
+                        },
                     ],
                     u: [q.u[0], q.u[1], q.u[2], 0.0],
                     v: [q.v[0], q.v[1], q.v[2], 0.0],
@@ -187,7 +196,8 @@ impl PlanePass {
             lane_dz: d.lane_spacing * d.morph_t,
             plane_fade: crate::text::second_half(d.p),
             lit: if depth.is_some() { 1.0 } else { 0.0 },
-            pad: 0.0,
+            scene: d.scene.strength,
+            tint: d.scene.label.to_f32(),
         };
         ctx.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));

@@ -14,9 +14,11 @@ struct U {
   range_tex: f32,
   // How far the view has left the front pose (0 at the front): the right wall's labels turn into it.
   wall: f32,
-  pad0: f32,
+  // How much of the 3D scene applies: the axis labels take `tint` by it (owner decision 2026-11-30).
+  scene: f32,
   pad1: f32,
   pad2: f32,
+  tint: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> u: U;
@@ -71,9 +73,17 @@ fn vs(
     o.pos = u.view_proj * vec4<f32>(anchor.x + off.x, anchor.y + off.y, z, 1.0);
   }
   o.uv = mix(uvr.xy, uvr.zw, k);
-  // extra.z: 1 when the run fades in with the planes.
-  let a = select(1.0, u.fade, extra.z > 0.5);
-  o.colour = vec4<f32>(colour.rgb, colour.a * a);
+  // extra.z: flags; 1 when the run fades in with the planes, 2 for an axis label (the scene's tint).
+  let flags = u32(extra.z + 0.5);
+  var a = select(1.0, u.fade, (flags & 1u) == 1u);
+  // Both: a 3D lane label, shown only with the scene (none at a front pose, T27-011).
+  if (flags == 3u) {
+    a = a * u.scene;
+  }
+  // The tint is the text's (a glyph or its box), never a chip's (extra.y 2).
+  let tinted = (flags & 2u) == 2u && extra.y < 1.5;
+  let rgb = select(colour.rgb, mix(colour.rgb, u.tint.rgb, u.scene), tinted);
+  o.colour = vec4<f32>(rgb, colour.a * a);
   o.extra = vec4<f32>(extra.x, extra.y, extra.w, 0.0);
   o.local = (quad.zw - quad.xy) * k;
   o.size = quad.zw - quad.xy;

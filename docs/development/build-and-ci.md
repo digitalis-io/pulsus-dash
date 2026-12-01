@@ -1005,13 +1005,13 @@ servers carry `e2e:mode-matrix`'s default legs, none reused: the unflagged relea
 (`tools/e2e/serve.sh release 4176`, `make e2e-build-release`, its signed manifest) for M1 (the
 engine with no flag, both projects), M2 (a board's line panel on the engine, its stat on Canvas 2D),
 M3 (`?engine=canvas2d`) and M5–M12 (no OffscreenCanvas, `mode=static`, `st`, `mtr`, not
-cross-origin isolated, no GPU API, no `Atomics.waitAsync`, a failed session: each Canvas 2D with no
+cross-origin isolated, no GPU API, no `Atomics.waitAsync`, three failures this session: each Canvas 2D with no
 engine request); `npx --no-install vite preview --outDir dist-release-stub --port 4177` (the computed
 manifest) for M13 (the manifest lists the wasm; the engine draws) and M14 (a flipped wasm byte is
 refused twice, then Canvas 2D); and the dev server `npx --no-install vite --port 5175` with
 `VITE_API_MODE=stub` and no `VITE_ENGINE` for M15 (the engine draws). On the fault build M4 checks
-the pin (Canvas 2D, no engine request), and the integrity leg reloads after the failed boot: Canvas
-2D with no engine request, because the boot failure marked the session.
+the pin (Canvas 2D, no engine request), and the integrity leg reloads after the failed boot with
+the wasm intact: the reload retries the engine, which boots and clears the session's mark.
 
 **Goldens in the browser.** `golden:engine-line` compares the browser engine's canvas
 (`&engine=wasm&mode=t2`, status 2, llvmpipe) with `dash-golden render` of the same page, theme, CSS

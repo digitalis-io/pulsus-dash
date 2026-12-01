@@ -44,6 +44,19 @@ export function joinRefs(): RefResult[] {
   ];
 }
 
+/**
+ * The `table-cells` page (T22-025 `colorBackground`): refs A and B on four instances whose values
+ * reach every step of watch 15 and failing 25, A rising and B falling.
+ */
+export function stateRefs(): RefResult[] {
+  const at = (values: readonly number[]) =>
+    instant(values.map((value, i) => ({ labels: { instance: `i-${String(i + 1)}` }, value })));
+  return [
+    { ref: 'A', legendFormat: null, result: at([5, 18, 22, 30]) },
+    { ref: 'B', legendFormat: null, result: at([30, 22, 18, 5]) },
+  ];
+}
+
 /** A seeded random in [0, 1) (mulberry32). */
 export function seeded(seed: number): () => number {
   let a = seed >>> 0;

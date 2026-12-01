@@ -37,8 +37,10 @@ export function saveFieldMessage(spec: BoardSpec, f: FieldError): string {
   if (legendListUnsupported(spec, f)) return t('board.save.legendListUnsupported');
   if (logDisplayUnsupported(spec, f)) return t('board.save.logDisplayUnsupported');
   if (refreshZoneUnsupported(f)) return t('board.save.refreshZoneUnsupported');
+  if (tableInstantUnsupported(spec, f)) return t('board.save.tableInstantUnsupported');
   if (statInstantUnsupported(f)) return t('board.save.statInstantUnsupported');
   if (queriesUnsupported(f)) return t('board.save.queriesUnsupported');
+  if (styleUnsupported(f)) return t('board.save.styleUnsupported');
   return fieldMessage(f.messageKey);
 }
 
@@ -234,6 +236,21 @@ export function statInstantUnsupported(f: FieldError): boolean {
   return f.messageKey === 'board.json.unknownKey' && QUERY_TYPE_POINTER.test(f.pointer);
 }
 
+const PANEL_POINTER = /^(?:\/sections\/(\d+))?\/panels\/(\d+)\//;
+
+/**
+ * Whether `f` is an older server's refusal of a table's query type (T22-020): a server before the
+ * table-instant version (board spec v25) answers `board.json.unknownKey` at a table panel's
+ * `…/vis/options/queryType`, shown as "This server does not support instant table panels yet".
+ */
+export function tableInstantUnsupported(spec: BoardSpec, f: FieldError): boolean {
+  if (!statInstantUnsupported(f)) return false;
+  const m = PANEL_POINTER.exec(f.pointer);
+  if (m === null) return false;
+  const panels = m[1] === undefined ? spec.panels : spec.sections[Number(m[1])]?.panels;
+  return panels?.[Number(m[2])]?.vis.kind === 'table';
+}
+
 const QUERIES_POINTER = /^(?:\/sections\/\d+)?\/panels\/\d+\/queries$/;
 
 /**
@@ -243,4 +260,20 @@ const QUERIES_POINTER = /^(?:\/sections\/\d+)?\/panels\/\d+\/queries$/;
  */
 export function queriesUnsupported(f: FieldError): boolean {
   return f.messageKey === 'board.json.unknownKey' && QUERIES_POINTER.test(f.pointer);
+}
+
+const STYLE_POINTER =
+  /^(?:\/sections\/\d+)?\/panels\/\d+\/vis\/options\/(?:fillOpacity|gradientMode|stack|stackGroup|drawStyle|lineWidth|lineStyle|dash|showPoints|pointSize|transform|barWidth|barAlignment|lineInterpolation|nulls|connectBelowMs|gapAboveMs)$|^(?:\/sections\/\d+)?\/panels\/\d+\/vis\/axes$/;
+
+/**
+ * Whether `f` is an older server's refusal of a line's style options (#405, T27 §6): a server
+ * before the style version answers `board.json.unknownKey` at a panel's `…/vis/options/fillOpacity`
+ * (or `gradientMode`, `stack`, `stackGroup`; from #406 the draw-style keys of v22, `drawStyle`
+ * to `barAlignment`; from #407 the interpolation keys of v23, `lineInterpolation`, `nulls`,
+ * `connectBelowMs` and `gapAboveMs`; from #408 the axes of v24, at `…/vis/axes`), shown as "This
+ * server does not support these style
+ * options yet". (The client's own check refuses the keys on another kind before the save.)
+ */
+export function styleUnsupported(f: FieldError): boolean {
+  return f.messageKey === 'board.json.unknownKey' && STYLE_POINTER.test(f.pointer);
 }

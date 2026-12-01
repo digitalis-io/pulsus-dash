@@ -1,0 +1,323 @@
+/**
+ * unit:workspace-3d (owner decision 2026-11-30; T27 §4.3): a line panel's 3D button and `T` open
+ * the 3D workspace, a modal whose chart is a second frame on the panel's own data (no query); it
+ * morphs to 3D once drawn. Esc or Close morphs it back to 2D first, then the modal closes and
+ * focus returns to the panel. The panel frame never leaves 2D. The look toggle switches the
+ * waterfall and the perspective view.
+ */
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClient } from '@tanstack/react-query';
+import { createMemoryRouter, RouterProvider } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { StubApi } from '../api/StubApi';
+import { Providers } from '../app/providers';
+import type { FrameData, FrameSummary, VisSpec } from '../engine/api';
+import { ChartEngineContext } from '../engine/index';
+import { createClock } from '../state/clock';
+import { fakeEngine, type FakeEngine, type FakeFrame } from '../test/fakeEngine';
+import { installResizeObserver } from '../test/fakeResizeObserver';
+import { T } from '../test/renderApp';
+import { View3dTool } from '../panels/View3DButton';
+import { ChartFrame } from './ChartFrame';
+import { lanesText } from './chartText';
+import { View3dSlotContext, useView3dSlot } from './view3dSlot';
+
+const FROM = Date.UTC(2026, 10, 19, 12);
+const TO = Date.UTC(2026, 10, 19, 13);
+const URL0 = `/t/demo/x?from=2026-11-19T12:00:00.000Z&to=2026-11-19T13:00:00.000Z&refresh=off`;
+const LINE: VisSpec = { kind: 'line', title: 'Queries per second', unit: { kind: 'none' } };
+const DATA: FrameData = {
+  kind: 'series',
+  series: [
+    {
+      key: '00000000000000a1',
+      labels: {},
+      timestamps: new Float64Array([FROM]),
+      values: new Float64Array([1]),
+    },
+  ],
+};
+
+const SUMMARY: FrameSummary = {
+  kind: 'line',
+  seriesTotal: 1,
+  seriesShown: 1,
+  fromMs: FROM,
+  toMs: TO,
+  min: 1,
+  max: 1,
+  last: 1,
+  plot: { x: 50, y: 8, width: 900, height: 200 },
+  valueAxis: { min: 0, max: 1, manual: false },
+  thresholdLabels: [],
+  eventLabels: [],
+  geo: null,
+};
+
+/** A host with an action row (a board panel's header tools, Explore's toolbar). */
+function Host({ spec }: { spec: VisSpec }) {
+  const [entry, slot] = useView3dSlot();
+  return (
+    <section data-host="">
+      <div data-tools="">
+        <View3dTool entry={entry} aria-label="View in 3D: Queries per second" />
+      </div>
+      <View3dSlotContext.Provider value={slot}>
+        <ChartFrame spec={spec} data={DATA} />
+      </View3dSlotContext.Provider>
+    </section>
+  );
+}
+
+function mount(engine: FakeEngine, api: StubApi, host?: VisSpec) {
+  const router = createMemoryRouter(
+    [
+      {
+        path: '/t/:tenant/x',
+        element: (
+          <ChartEngineContext.Provider value={engine}>
+            {host === undefined ? <ChartFrame spec={LINE} data={DATA} /> : <Host spec={host} />}
+          </ChartEngineContext.Provider>
+        ),
+      },
+    ],
+    { initialEntries: [URL0] },
+  );
+  return render(
+    <Providers
+      deps={{
+        api,
+        queryClient: new QueryClient(),
+        clock: createClock(() => T),
+        timeZone: 'Europe/London',
+      }}
+    >
+      <RouterProvider router={router} />
+    </Providers>,
+  );
+}
+
+const views = (f: FakeFrame) => f.calls.filter((c) => c.method === 'setView').map((c) => c.args);
+
+/** A frame on the GPU engine, drawn, in 2D. */
+function ready(f: FakeFrame): void {
+  act(() => {
+    f.emit('a11y', SUMMARY);
+    f.emit('view3d', { available: true, view: '2d', p: 0 });
+  });
+}
+
+beforeEach(() => {
+  installResizeObserver();
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe('unit:workspace-3d', () => {
+  it('the 3D button opens the workspace on the same data, morphs in, and reverses on Esc', async () => {
+    const engine = fakeEngine();
+    const api = new StubApi();
+    const queries = vi.spyOn(api, 'queryRange');
+    mount(engine, api);
+    const panel = engine.frames[0];
+    if (panel === undefined) throw new Error('no frame');
+    ready(panel);
+    const button = screen.getByRole('button', { name: '3D view' });
+    await userEvent.click(button);
+    const dialog = await screen.findByRole('dialog', { name: 'Queries per second' });
+    expect(engine.frames).toHaveLength(2);
+    const ws = engine.frames[1];
+    if (ws === undefined) throw new Error('no workspace frame');
+    // The panel's own data, by reference: nothing is queried.
+    expect(ws.last('setData')?.[0]).toBe(DATA);
+    expect(queries).not.toHaveBeenCalled();
+    ready(ws);
+    await waitFor(() => {
+      expect(views(ws)).toContainEqual(['3d', 'morph']);
+    });
+    expect(views(panel)).toEqual([]);
+    act(() => {
+      ws.emit('view3d', { available: true, view: '3d', p: 1, style: 'waterfall' });
+    });
+    // The look toggle.
+    await userEvent.click(screen.getByRole('radio', { name: 'Perspective' }));
+    expect(ws.last('setView3dStyle')).toEqual(['perspective']);
+    // Esc: back to 2D first; the modal stays until the chart is in 2D.
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => {
+      expect(views(ws).at(-1)).toEqual(['2d', 'morph']);
+    });
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    act(() => {
+      ws.emit('view3d', { available: true, view: '2d', p: 0 });
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    // Focus returns to the panel's 3D button.
+    await waitFor(() => {
+      expect(document.activeElement).toBe(button);
+    });
+    expect(views(panel)).toEqual([]);
+  });
+
+  it('`T` on the panel opens it; Close reverses and closes; focus stays in the dialog', async () => {
+    const engine = fakeEngine();
+    mount(engine, new StubApi());
+    const panel = engine.frames[0];
+    if (panel === undefined) throw new Error('no frame');
+    ready(panel);
+    const slider = screen.getByRole('slider');
+    fireEvent.keyDown(slider, { key: 't' });
+    const dialog = await screen.findByRole('dialog');
+    const ws = engine.frames[1];
+    if (ws === undefined) throw new Error('no workspace frame');
+    ready(ws);
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    // `T` inside the workspace does not open another one.
+    const wsSlider = dialog.querySelector<HTMLElement>('[role="slider"]');
+    if (wsSlider === null) throw new Error('no workspace slider');
+    fireEvent.keyDown(wsSlider, { key: 't' });
+    expect(engine.frames).toHaveLength(2);
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    act(() => {
+      ws.emit('view3d', { available: true, view: '2d', p: 0 });
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+  });
+
+  it('the header shows the title with a 3D tag, on the glass material', async () => {
+    // Owner decision 2026-11-30: the chart's title and a small "3D" tag (decorative: the dialog's
+    // name stays the title); the modal surface is the glass material, so the board shows faintly.
+    const engine = fakeEngine();
+    mount(engine, new StubApi());
+    const panel = engine.frames[0];
+    if (panel === undefined) throw new Error('no frame');
+    ready(panel);
+    await userEvent.click(screen.getByRole('button', { name: '3D view' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Queries per second' });
+    const heading = screen.getByRole('heading', { name: 'Queries per second' });
+    const tag = heading.querySelector('[data-tag]');
+    expect(tag?.textContent).toBe('3D');
+    expect(tag?.getAttribute('aria-hidden')).toBe('true');
+    expect(dialog.closest('[data-material="glass"]')).not.toBeNull();
+  });
+
+  it('the screen-reader summary names the lanes in 3D only', async () => {
+    const engine = fakeEngine();
+    mount(engine, new StubApi());
+    const panel = engine.frames[0];
+    if (panel === undefined) throw new Error('no frame');
+    ready(panel);
+    await userEvent.click(screen.getByRole('button', { name: '3D view' }));
+    const dialog = await screen.findByRole('dialog');
+    const ws = engine.frames[1];
+    if (ws === undefined) throw new Error('no workspace frame');
+    ready(ws);
+    const canvas = (): string => dialog.querySelector('canvas')?.getAttribute('aria-label') ?? '';
+    expect(canvas()).not.toContain('Lanes:');
+    act(() => {
+      ws.emit('view3d', { available: true, view: '3d', p: 1, style: 'waterfall' });
+    });
+    await waitFor(() => {
+      expect(canvas()).toContain('Lanes: {}.');
+    });
+  });
+
+  it('lists at most 50 lane names, then counts the rest', () => {
+    const series = Array.from({ length: 53 }, (_, i) => ({
+      key: i.toString(16).padStart(16, '0'),
+      labels: { pod: `p${String(i)}` },
+      timestamps: new Float64Array([FROM]),
+      values: new Float64Array([1]),
+    }));
+    const text = lanesText({ kind: 'series', series });
+    expect(text.startsWith('Lanes: {pod="p0"}, {pod="p1"}')).toBe(true);
+    expect(text).toContain('{pod="p49"}, and 3 more.');
+    expect(text).not.toContain('p50');
+  });
+
+  it('on Canvas 2D the 3D button is disabled and opens nothing', () => {
+    const engine = fakeEngine();
+    mount(engine, new StubApi());
+    const panel = engine.frames[0];
+    if (panel === undefined) throw new Error('no frame');
+    act(() => {
+      panel.emit('a11y', SUMMARY);
+      panel.emit('view3d', { available: false, view: '2d', p: 0 });
+    });
+    const button = screen.getByRole('button', { name: '3D view' });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.keyDown(button, { key: 't' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('unit:workspace-3d in a host action row', () => {
+  const tool = (): HTMLElement =>
+    screen.getByRole('button', { name: 'View in 3D: Queries per second' });
+
+  it('the host shows the 3D tool instead of the chart key; it opens the workspace', async () => {
+    const engine = fakeEngine();
+    mount(engine, new StubApi(), LINE);
+    const panel = engine.frames[0];
+    if (panel === undefined) throw new Error('no frame');
+    ready(panel);
+    expect(screen.queryByRole('button', { name: '3D view' })).toBeNull();
+    const button = tool();
+    expect(button.hasAttribute('data-view3d-button')).toBe(true);
+    expect(button.closest('[data-tools]')).not.toBeNull();
+    expect(button.parentElement?.getAttribute('title')).toBe('View in 3D (T)');
+    await userEvent.click(button);
+    await screen.findByRole('dialog', { name: 'Queries per second' });
+    expect(engine.frames).toHaveLength(2);
+    expect(views(panel)).toEqual([]);
+  });
+
+  it('`T` on the chart still opens the workspace', async () => {
+    const engine = fakeEngine();
+    mount(engine, new StubApi(), LINE);
+    const panel = engine.frames[0];
+    if (panel === undefined) throw new Error('no frame');
+    ready(panel);
+    fireEvent.keyDown(screen.getByRole('slider'), { key: 't' });
+    await screen.findByRole('dialog');
+  });
+
+  it('is disabled with the reason on Canvas 2D', () => {
+    const engine = fakeEngine();
+    mount(engine, new StubApi(), LINE);
+    const panel = engine.frames[0];
+    if (panel === undefined) throw new Error('no frame');
+    act(() => {
+      panel.emit('a11y', SUMMARY);
+      panel.emit('view3d', { available: false, view: '2d', p: 0 });
+    });
+    const button = tool() as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(button.parentElement?.getAttribute('title')).toBe('3D needs the GPU engine');
+    const why = button.getAttribute('aria-describedby') ?? '';
+    expect(document.getElementById(why)?.textContent).toBe('3D needs the GPU engine');
+  });
+
+  it('is hidden for a kind without a 3D form', () => {
+    const engine = fakeEngine();
+    mount(engine, new StubApi(), {
+      kind: 'stat',
+      title: 'Queries per second',
+      unit: { kind: 'none' },
+    });
+    const panel = engine.frames[0];
+    if (panel === undefined) throw new Error('no frame');
+    act(() => {
+      panel.emit('view3d', { available: true, view: '2d', p: 0 });
+    });
+    expect(screen.queryByRole('button', { name: 'View in 3D: Queries per second' })).toBeNull();
+    expect(document.querySelector('[data-view3d-button]')).toBeNull();
+  });
+});

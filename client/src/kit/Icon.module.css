@@ -161,6 +161,10 @@
   mask-image: url('../icons/box.svg');
 }
 
+.cuboid {
+  mask-image: url('../icons/cuboid.svg');
+}
+
 .filter {
   mask-image: url('../icons/filter.svg');
 }

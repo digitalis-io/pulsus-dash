@@ -78,7 +78,7 @@ describe('unit:view-controller', () => {
     vc.toggle();
     clock.advance(310);
     expect(sent.at(-1)?.mode).toBe('flat');
-    expect(vc.state()).toEqual({ view: '2d', p: 0 });
+    expect(vc.state()).toEqual({ view: '2d', p: 0, style: 'waterfall' });
   });
 
   it('T at p = 0.4 reverses from 0.4', () => {
@@ -124,6 +124,8 @@ describe('unit:view-controller', () => {
 
   it('a dolly keeps the z = 0 point under the pointer within 1 px over 100 steps', () => {
     const { vc, clock, sent } = controller(true);
+    // The perspective look: the waterfall's camera is fixed (owner decision 2026-11-30).
+    vc.setStyle('perspective');
     vc.toggle();
     clock.advance(20);
     const at = { x: 610, y: 260 };
@@ -146,6 +148,8 @@ describe('unit:view-controller', () => {
 
   it('orbit clamps the pitch and a double-click restores the default pose', () => {
     const { vc, clock, sent } = controller(true);
+    // The perspective look: the waterfall's camera is fixed (owner decision 2026-11-30).
+    vc.setStyle('perspective');
     vc.toggle();
     clock.advance(20);
     const def = sent.at(-1)?.pose;
@@ -213,7 +217,7 @@ describe('unit:view-controller', () => {
     vc.set('2d', 'cut');
     clock.advance(1000 / 60);
     expect(applied).toEqual([1]);
-    expect(vc.state()).toEqual({ view: '2d', p: 0 });
+    expect(vc.state()).toEqual({ view: '2d', p: 0, style: 'waterfall' });
     // Nothing is held at rest.
     expect(vc.hold(() => applied.push(2))).toBe(false);
   });

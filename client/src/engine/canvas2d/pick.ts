@@ -59,18 +59,18 @@ export function hoverRows(
   const rows: HoverRow[] = [];
   switch (pick.kind) {
     case 'line':
-      for (const s of pick.series) {
+      pick.series.forEach((s, k) => {
         const j = nearestIndex(s.timestamps, tMs);
-        if (j < 0 || Math.abs((s.timestamps[j] ?? NaN) - tMs) > halfStep(s.timestamps)) continue;
-        const value = s.values[j] ?? NaN;
-        if (!Number.isFinite(value)) continue;
-        rows.push({
-          key: s.key,
-          name: seriesName(s.labels),
-          colourIndex: seriesColourIndex(s),
-          value,
-        });
-      }
+        if (j < 0 || Math.abs((s.timestamps[j] ?? NaN) - tMs) > halfStep(s.timestamps)) return;
+        const drawn = s.values[j] ?? NaN;
+        if (!Number.isFinite(drawn)) return;
+        const row = { key: s.key, name: seriesName(s.labels), colourIndex: seriesColourIndex(s) };
+        // A stacked series (T27-004): its own value, drawn at its top.
+        const raw = pick.raw?.[k];
+        rows.push(
+          raw === undefined ? { ...row, value: drawn } : { ...row, value: raw[j] ?? NaN, drawn },
+        );
+      });
       break;
     case 'bars':
       for (const s of pick.series) {
@@ -107,7 +107,8 @@ export function hoverRows(
       break;
     }
     case 'barchart':
-      // No time axis: a bar chart reports `mark`, never `hover` (ADR-0028).
+    case 'histogram':
+      // No time axis: a bar chart reports `mark`, a histogram `HistInput`'s hover (ADR-0045).
       break;
   }
   return { tMs, rows };

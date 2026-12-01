@@ -79,5 +79,13 @@ name = "reveal"
 required-features = ["gpu"]
 
 [[test]]
+name = "marks"
+required-features = ["gpu"]
+
+[[test]]
 name = "depth"
+required-features = ["gpu"]
+
+[[test]]
+name = "scene"
 required-features = ["gpu"]

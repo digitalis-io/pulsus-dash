@@ -25,6 +25,8 @@ export const ENGINE_ONLY_SPECS = [
   'engine-route.spec.ts',
   'engine-line.spec.ts',
   'no-dom-vis.spec.ts',
+  // The boot race over a slow network: Canvas 2D meanwhile, then every line frame on the engine.
+  'engine-boot-slow.spec.ts',
 ] as const;
 
 /** Specs in both suites; their engine legs skip outside the engine projects. */
@@ -34,6 +36,7 @@ export const ENGINE_SHARED_SPECS = [
   // #69 Part 1: the morph's engine and hook legs, and its Canvas 2D leg (disabled button); the
   // text fallback (probe build) and the DOM match (engine and main suites).
   'morph-3d.spec.ts',
+  'workspace-3d.spec.ts',
   'engine-text.spec.ts',
 ] as const;
 

@@ -1,5 +1,5 @@
 /**
- * Board spec v19 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
+ * Board spec v25 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
  * Part 1 §3.2–3.4, v4 by plan #215 §3.7: tags, accepted and kept; v5 by plan #198 Part 1 §4.1:
  * widgets, query optional, text and clock; v6 by plan #216 Part 1 §4.1: the board list; v7 by plan
  * #234 Part 1 §3.3: the geomap; v8, the units version, by #290 §3.1: `vis.unit`; v9, the variables
@@ -10,8 +10,14 @@
  * the log-view version, by #370: a Logs panel's `minimap` and `prettify`, bools without a rule; v17,
  * the log-dedupe version, by #372: a Logs panel's `dedupe`; v18, the state-timeline version, by
  * #170: the kind `stateTimeline` and its options; v19, the table version, by #414: the kinds
- * `table` and `bargauge` and their options; v26, the gauge version, by #430: the kinds `gauge` and
- * `bullet`, a bullet's `target` and a gauge's `bands`): the server's validator
+ * `table` and `bargauge` and their options; v20, the style version, by #405: a line's
+ * `fillOpacity`, `gradientMode`, `stack` and `stackGroup`; v21, the histogram version, by #208:
+ * the kind `histogram` and its options; v22, the draw-style version, by #406: a line's
+ * `drawStyle`, `lineWidth`, `lineStyle`, `dash`, `showPoints`, `pointSize`, `transform`, `barWidth`
+ * and `barAlignment`; v23, the interpolation version, by #407: a line's `lineInterpolation`,
+ * `nulls`, `connectBelowMs` and `gapAboveMs`; v24, the axes version, by #408: `vis.axes`; v25, the
+ * table-instant version: a table's `options.queryType`; v26, the gauge version, by #430: the kinds
+ * `gauge` and `bullet`, a bullet's `target` and a gauge's `bands`): the server's validator
  * (`server/internal/spec/shape.go`, `validate.go`) ported to parsed JSON, canonical JSON and panel
  * ids. The two are held together by the shared fixtures `api/fixtures/board-spec/`.
  *
@@ -26,6 +32,8 @@ import type {
   ClockZone,
   FieldError,
   GridPos,
+  PanelAxes,
+  PanelAxis,
   PanelSpec,
   PanelVisKind,
   VisOptions,
@@ -43,6 +51,7 @@ import {
 import { FILTER_LABEL } from '../state/boardParams';
 import { REFRESH_INTERVALS } from '../state/contextSearch';
 import { MAX_THRESHOLD_STEPS } from '../vis/thresholds';
+import { AXIS_LABEL_MAX, AXIS_LIMIT, AXIS_MEMBERS, AXIS_PLACEMENTS, axisScaleValid } from './axes';
 import { isLegendFormat } from '../vis/legendFormat';
 import { isUnitSuffix, UNIT_IDS } from '../vis/units';
 import { fits, overlaps } from './layout';
@@ -50,6 +59,7 @@ import {
   BOARD_LIMIT,
   GEO_SIZE,
   GEO_VIEW,
+  HIST_BINS,
   MAX_BOARD_QUERY,
   MAX_OPTION_ABS,
   MAX_ROW_LABELS,
@@ -61,6 +71,7 @@ import {
   OPTION_OBJECT_MEMBERS,
   OPTION_TYPES,
   OPTION_VALUES,
+  STACK_GROUP,
   TABLE_LIMITS,
   type OptionKey,
 } from './options';
@@ -140,6 +151,7 @@ const VIS_KINDS: readonly string[] = [
   'stateTimeline',
   'table',
   'bargauge',
+  'histogram',
   'gauge',
   'bullet',
 ];
@@ -213,7 +225,26 @@ const visShape = [
   // Board spec v10 (#204): the legend name template.
   opt('legendFormat', tString),
   opt('options', { kind: 'rawObject' }),
+  // Board spec v24 (#408, T27 §6): the value axes, left and right.
+  opt('axes', obj([opt('left', obj(axisShape())), opt('right', obj(axisShape()))])),
 ];
+
+/** One value axis's members (board spec v24, `shape.go` `axisShape`). */
+function axisShape(): Field[] {
+  return [
+    opt(
+      'scale',
+      obj([req('kind', tString), opt('base', tNumber), opt('linearThreshold', tNumber)]),
+    ),
+    opt('softMin', tNumber),
+    opt('softMax', tNumber),
+    opt('min', tNumber),
+    opt('max', tNumber),
+    opt('label', tString),
+    opt('decimals', tNumber),
+    opt('placement', tString),
+  ];
+}
 
 /** The shape of an object key's members (`OPTION_MEMBERS`): each a required string. */
 function membersShape(names: readonly string[]): ValueType {
@@ -270,6 +301,8 @@ function optionValueType(k: string): ValueType {
     joinBy: { kind: 'array', elem: tString },
     columns: { kind: 'array', elem: typedShape(OPTION_OBJECT_MEMBERS.columns) },
     filters: { kind: 'array', elem: typedShape(OPTION_OBJECT_MEMBERS.filters) },
+    // Board spec v22 (#406): a line's dash, [on, off] CSS px.
+    dash: { kind: 'array', elem: tNumber },
   });
   const t = optionValueTypes[k] ?? tString;
   return (OPTION_NULLABLE as readonly string[]).includes(k) ? { ...t, nullable: true } : t;
@@ -750,8 +783,9 @@ function checkRules(c: Collector, b: BoardSpec): void {
   // A widget has neither: each is an unknown key (the shape pass cannot know a later kind).
   const vis = (pointer: string, v: PanelSpec['vis']): void => {
     const widget = isWidgetKind(v.kind);
-    // A state timeline's states come from its mappings: it has no thresholds (T21 §5).
-    const noThresholds = widget || v.kind === 'stateTimeline';
+    // A state timeline's states come from its mappings, and a histogram's value axis holds bins:
+    // neither has thresholds (T21 §5).
+    const noThresholds = widget || v.kind === 'stateTimeline' || v.kind === 'histogram';
     if (v.thresholds !== undefined && noThresholds)
       c.add(`${pointer}/thresholds`, 'board.json.unknownKey');
     if (v.legend !== undefined && widget) c.add(`${pointer}/legend`, 'board.json.unknownKey');
@@ -789,6 +823,72 @@ function checkRules(c: Collector, b: BoardSpec): void {
       if (v.kind === 'geomap') {
         geomapOptions(`${pointer}/options`, v.options, (th?.steps.length ?? 0) > 0);
       }
+      if (v.kind === 'histogram') histogramRules(`${pointer}/options`, v.options);
+    }
+    if (v.axes !== undefined) axes(`${pointer}/axes`, v.kind, v.axes);
+  };
+  // The value axes (board spec v24, the axes version, #408, T27 §6; `validate.go` `axes`): line and
+  // bars take both, a heatmap its left axis's scale only, any other kind none.
+  const axes = (pointer: string, kind: PanelVisKind, a: PanelAxes): void => {
+    if (kind !== 'line' && kind !== 'bars' && kind !== 'heatmap') {
+      c.add(pointer, 'board.json.unknownKey');
+      return;
+    }
+    for (const side of ['left', 'right'] as const) {
+      const x = a[side];
+      if (x === undefined) continue;
+      const sp = `${pointer}/${side}`;
+      if (kind === 'heatmap') {
+        if (side === 'right') {
+          c.add(sp, 'board.json.unknownKey');
+          continue;
+        }
+        for (const k of AXIS_MEMBERS) {
+          if (k !== 'scale' && x[k] !== undefined) c.add(`${sp}/${k}`, 'board.json.unknownKey');
+        }
+      }
+      axis(sp, x);
+    }
+  };
+  const axis = (pointer: string, x: PanelAxis): void => {
+    const s = x.scale;
+    const log = s?.kind === 'log';
+    if (s !== undefined && !axisScaleValid(s))
+      c.add(`${pointer}/scale`, 'board.axes.scale.invalid');
+    const limit = (k: 'softMin' | 'softMax' | 'min' | 'max'): boolean => {
+      const v = x[k];
+      if (v === undefined) return true;
+      const ok = Number.isFinite(v) && Math.abs(v) <= AXIS_LIMIT && (!log || v > 0);
+      return ok;
+    };
+    const bad = (k: 'softMin' | 'softMax' | 'min' | 'max'): void => {
+      c.add(`${pointer}/${k}`, `board.axes.${k}.invalid`);
+    };
+    if (!limit('softMin')) bad('softMin');
+    if (!limit('softMax')) bad('softMax');
+    else if (x.softMin !== undefined && x.softMax !== undefined && limit('softMin')) {
+      if (!(x.softMin < x.softMax)) bad('softMax');
+    }
+    if (!limit('min')) bad('min');
+    if (!limit('max')) bad('max');
+    else if (x.min !== undefined && x.max !== undefined && limit('min')) {
+      if (!(x.min < x.max)) bad('max');
+    }
+    if (x.label !== undefined) {
+      str(`${pointer}/label`, x.label, (l) =>
+        runes(l) > AXIS_LABEL_MAX ? 'board.axes.label.invalid' : null,
+      );
+    }
+    const d = x.decimals;
+    if (d !== undefined && !(Number.isInteger(d) && d >= 0 && d <= 10)) {
+      c.add(`${pointer}/decimals`, 'board.axes.decimals.invalid');
+    }
+    if (x.placement !== undefined) {
+      str(
+        `${pointer}/placement`,
+        x.placement,
+        oneOf(AXIS_PLACEMENTS, 'board.axes.placement.invalid'),
+      );
     }
   };
   // The unit (`validate.go` `unit`, #290 §3.1), after the legend: a widget has none; the id is
@@ -888,6 +988,67 @@ function checkRules(c: Collector, b: BoardSpec): void {
     // A Logs panel's dedupe (board spec v17, #372).
     enumOf('dedupe', o.dedupe, OPTION_VALUES.dedupe);
     stateOptions(pointer, o);
+    // A line's fill and stacking (board spec v20, the style version, #405, T27 §6): an integer
+    // opacity 0–100; a gradient only with it; the stack mode and its group.
+    const fo = o.fillOpacity;
+    if (fo !== undefined && !(Number.isInteger(fo) && fo >= 0 && fo <= 100)) {
+      c.add(`${pointer}/fillOpacity`, invalid('fillOpacity'));
+    }
+    if (o.gradientMode !== undefined) {
+      str(`${pointer}/gradientMode`, o.gradientMode, (s) =>
+        fo === undefined || !(OPTION_VALUES.gradientMode as readonly string[]).includes(s)
+          ? invalid('gradientMode')
+          : null,
+      );
+    }
+    enumOf('stack', o.stack, OPTION_VALUES.stack);
+    if (o.stackGroup !== undefined) {
+      str(`${pointer}/stackGroup`, o.stackGroup, (s) =>
+        STACK_GROUP.test(s) ? null : invalid('stackGroup'),
+      );
+    }
+    // A line's draw style (board spec v22, the draw-style version, #406, T27 §6): a width 0–10 in
+    // 0.5 steps; the dash, two integers 1–64, only with the dash line style; a point size 1–40;
+    // a bar width 0.1–1.
+    enumOf('drawStyle', o.drawStyle, OPTION_VALUES.drawStyle);
+    const lw = o.lineWidth;
+    if (lw !== undefined && !(lw >= 0 && lw <= 10 && Number.isInteger(lw * 2))) {
+      c.add(`${pointer}/lineWidth`, invalid('lineWidth'));
+    }
+    enumOf('lineStyle', o.lineStyle, OPTION_VALUES.lineStyle);
+    const d = o.dash;
+    if (
+      d !== undefined &&
+      (o.lineStyle !== 'dash' ||
+        d.length !== 2 ||
+        !d.every((x) => Number.isInteger(x) && x >= 1 && x <= 64))
+    ) {
+      c.add(`${pointer}/dash`, invalid('dash'));
+    }
+    enumOf('showPoints', o.showPoints, OPTION_VALUES.showPoints);
+    const ps = o.pointSize;
+    if (ps !== undefined && !(Number.isInteger(ps) && ps >= 1 && ps <= 40)) {
+      c.add(`${pointer}/pointSize`, invalid('pointSize'));
+    }
+    enumOf('transform', o.transform, OPTION_VALUES.transform);
+    const bw = o.barWidth;
+    if (bw !== undefined && !(bw >= 0.1 && bw <= 1)) {
+      c.add(`${pointer}/barWidth`, invalid('barWidth'));
+    }
+    enumOf('barAlignment', o.barAlignment, OPTION_VALUES.barAlignment);
+    // A line's interpolation and missing data (board spec v23, the interpolation version, #407,
+    // T27 §6): the connect span, an integer ms ≥ 1, only with connect; the break-above, an integer
+    // ms ≥ 1.
+    enumOf('lineInterpolation', o.lineInterpolation, OPTION_VALUES.lineInterpolation);
+    enumOf('nulls', o.nulls, OPTION_VALUES.nulls);
+    const cb = o.connectBelowMs;
+    if (cb !== undefined && (o.nulls !== 'connect' || !(Number.isInteger(cb) && cb >= 1))) {
+      c.add(`${pointer}/connectBelowMs`, invalid('connectBelowMs'));
+    }
+    const ga = o.gapAboveMs;
+    if (ga !== undefined && !(Number.isInteger(ga) && ga >= 1)) {
+      c.add(`${pointer}/gapAboveMs`, invalid('gapAboveMs'));
+    }
     // The table's own keys (the table version, #414), in OPTION_ORDER.
     if (kind === 'table') tableOptions(pointer, o);
     // A bullet's target (the gauge version, #430), last in OPTION_ORDER; bands has no rule.
@@ -1095,6 +1256,40 @@ function checkRules(c: Collector, b: BoardSpec): void {
       if (!ok) c.add(`${pointer}/view`, invalid('view'));
     }
   };
+  // A histogram's keys (`validate.go` `histogramOptions`, board spec v21, #208, T21 §5): binMode,
+  // binCount a whole number 1 to 200 only with count, binWidth 0 < w ≤ 1e15 required with width and
+  // never with another mode or a log scale, scale, groupBy '' or a label key, groupMode and
+  // cumulative; each an error at its key.
+  const histogramRules = (pointer: string, o: VisOptions): void => {
+    const invalid = (k: string): string => `board.options.${k}.invalid`;
+    const enumOf = (k: string, s: string | undefined, set: readonly string[]): void => {
+      if (s !== undefined) str(`${pointer}/${k}`, s, oneOf(set, invalid(k)));
+    };
+    enumOf('binMode', o.binMode, OPTION_VALUES.binMode);
+    const mode: string = o.binMode ?? 'auto';
+    const n = o.binCount;
+    if (
+      n !== undefined &&
+      (mode !== 'count' || !Number.isInteger(n) || n < 1 || n > HIST_BINS.maxCount)
+    ) {
+      c.add(`${pointer}/binCount`, invalid('binCount'));
+    }
+    const w = o.binWidth;
+    const log = o.scale === 'log';
+    if (w === undefined) {
+      if (mode === 'width') c.add(`${pointer}/binWidth`, invalid('binWidth'));
+    } else if (mode !== 'width' || log || !(w > 0 && w <= HIST_BINS.maxWidth)) {
+      c.add(`${pointer}/binWidth`, invalid('binWidth'));
+    }
+    enumOf('scale', o.scale, OPTION_VALUES.scale);
+    if (o.groupBy !== undefined && o.groupBy !== null && o.groupBy !== '') {
+      str(`${pointer}/groupBy`, o.groupBy, (x) =>
+        FILTER_LABEL.test(x) ? null : invalid('groupBy'),
+      );
+    }
+    enumOf('groupMode', o.groupMode, OPTION_VALUES.groupMode);
+    enumOf('cumulative', o.cumulative, OPTION_VALUES.cumulative);
+  };
   // A clock's zones (`validate.go` `zones`): 1 to 12 at the list, then each tz and label.
   const zones = (pointer: string, list: readonly ClockZone[]): void => {
     const invalid = 'board.options.zones.invalid';
@@ -1254,6 +1449,12 @@ export function optionValueValid(kind: PanelVisKind, key: OptionKey, v: unknown)
             ? 'tag'
             : null;
   const options: Record<string, unknown> = mode === null ? {} : { mode };
+  // A gradient is checked with a fill opacity, the key it belongs to (board spec v20).
+  if (key === 'gradientMode') options['fillOpacity'] = 0;
+  // A dash is checked with the dash line style, the key it belongs to (board spec v22).
+  if (key === 'dash') options['lineStyle'] = 'dash';
+  // A connect span is checked with connect, the mode it belongs to (board spec v23).
+  if (key === 'connectBelowMs') options['nulls'] = 'connect';
   options[key] = v;
   const panel = {
     id: 'p-1',

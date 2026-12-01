@@ -6,7 +6,7 @@
  * or brush band.
  */
 import { font } from '../../../styles/tokens';
-import { StateEncoding, type State } from '../../../theme/stateEncoding';
+import { StateColours, type State } from '../../../theme/stateColours';
 import type { GeoGroup } from '../../../vis/geo/frame';
 import type { GeoFrame } from '../../../vis/geo/frame';
 import type { GeoMapSpec, PlotRect } from '../../api';
@@ -93,7 +93,7 @@ function glyph(
   c: ThemeColours,
   ink: string,
 ): void {
-  const g = StateEncoding[s].glyph;
+  const g = StateColours[s].glyph;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   if (r >= GLYPH_INSIDE_R) {
@@ -167,7 +167,7 @@ function paintCluster(ctx: Ctx2D, m: LaidMark, x: number, y: number, s: MarkPain
   ctx.stroke();
   ctx.font = glyphFont(CHIP_R * 1.6);
   ctx.fillStyle = c.stateText[worst];
-  ctx.fillText(StateEncoding[worst].glyph, x + off, y - off);
+  ctx.fillText(StateColours[worst].glyph, x + off, y - off);
 }
 
 function ring(ctx: Ctx2D, x: number, y: number, r: number, colour: string): void {

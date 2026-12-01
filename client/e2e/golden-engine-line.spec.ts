@@ -26,7 +26,7 @@ import { decodePng } from './png.ts';
 
 /**
  * Plan #68 C2c1 adds the layer pages (thresholds, events: `dash-golden render` reads `layer.json`);
- * #282 Part 2b the shaded `line-area` and `line-area-manual`.
+ * #282 Part 2b the shaded `line-area` and `line-area-manual`; #405 the styled fill and stack pages.
  */
 const PAGES = [
   'line-1',
@@ -39,6 +39,24 @@ const PAGES = [
   // #282 Part 2b (ADR-0036): the shaded pages.
   'line-area',
   'line-area-manual',
+  // #405 (ADR-0041): the styled fills and the stacks.
+  'line-fill',
+  'line-stacked',
+  'line-percent',
+  'line-breach',
+  // #406 (T27-001, T27-005): the draw styles.
+  'line-styles',
+  'line-dots',
+  'line-points',
+  'line-bars',
+  'line-negative',
+  // #407 (T27-002): interpolation and missing data.
+  'line-step',
+  'line-smooth',
+  'line-missing',
+  // #408 (T27-006): value axes.
+  'line-log',
+  'line-two-axes',
 ] as const;
 const FROM = Date.UTC(2026, 10, 19, 12);
 const TO = Date.UTC(2026, 10, 19, 13);
@@ -125,7 +143,8 @@ test.describe('golden:engine-line', () => {
   test('line pages × themes, and line-50 at scale 2, against the native render', async ({
     browser,
   }, info) => {
-    test.setTimeout(300_000);
+    // About 5 s a case alone on lavapipe; twice that leaves room for a loaded host as pages grow.
+    test.setTimeout(10_000 * (PAGES.length * 2 + 3));
     const tier = tierOf(info);
     await leg(info, async () => {
       const cases = [

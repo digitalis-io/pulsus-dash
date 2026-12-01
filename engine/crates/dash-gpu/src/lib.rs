@@ -59,12 +59,7 @@ impl GpuContext {
             AdapterChoice::Default => adapters.into_iter().next(),
         }
         .ok_or(GpuError::NoAdapter)?;
-        let al = adapter.limits();
-        let required_limits = wgpu::Limits {
-            max_buffer_size: al.max_buffer_size,
-            max_storage_buffer_binding_size: al.max_storage_buffer_binding_size,
-            ..wgpu::Limits::default()
-        };
+        let required_limits = requested_limits(Tier::T1, &adapter.limits());
         let desc = wgpu::DeviceDescriptor {
             label: Some("dash-gpu"),
             required_features: wgpu::Features::empty(),
@@ -296,5 +291,71 @@ impl FrameTarget for HeadlessTarget {
     fn view(&mut self) -> wgpu::TextureView {
         self.texture
             .create_view(&wgpu::TextureViewDescriptor::default())
+    }
+}
+
+/// The limits a device asks of `adapter`: the tier's defaults (T1 the WebGPU defaults with the
+/// adapter's buffer sizes, so `max_instances` is as large as allowed; T2 wgpu's WebGL2 defaults at
+/// the adapter's resolution), each clamped to what the adapter offers. A request above an
+/// adapter's limit fails `requestDevice`, so an adapter below a default (a lower-end or
+/// compatibility adapter) still gets a device; no features are ever required.
+pub fn requested_limits(tier: Tier, adapter: &wgpu::Limits) -> wgpu::Limits {
+    let want = match tier {
+        Tier::T1 => wgpu::Limits {
+            max_buffer_size: adapter.max_buffer_size,
+            max_storage_buffer_binding_size: adapter.max_storage_buffer_binding_size,
+            ..wgpu::Limits::default()
+        },
+        Tier::T2 => wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.clone()),
+    };
+    want.or_worse_values_from(adapter)
+}
+
+#[cfg(test)]
+mod limits_tests {
+    use super::{Tier, requested_limits};
+
+    /// An adapter below the WebGPU defaults in several limits.
+    fn low() -> wgpu::Limits {
+        wgpu::Limits {
+            max_texture_dimension_2d: 4096,
+            max_texture_array_layers: 128,
+            max_storage_buffers_per_shader_stage: 4,
+            max_color_attachments: 4,
+            max_inter_stage_shader_variables: 15,
+            max_compute_workgroup_storage_size: 8192,
+            max_buffer_size: 1 << 26,
+            max_storage_buffer_binding_size: 1 << 25,
+            ..wgpu::Limits::default()
+        }
+    }
+
+    #[test]
+    fn unit_limits_clamped_to_a_lower_adapter() {
+        for tier in [Tier::T1, Tier::T2] {
+            let a = low();
+            let r = requested_limits(tier, &a);
+            assert!(r.check_limits(&a), "{tier:?} asks above the adapter");
+        }
+        let r = requested_limits(Tier::T1, &low());
+        assert_eq!(r.max_texture_dimension_2d, 4096);
+        assert_eq!(r.max_storage_buffers_per_shader_stage, 4);
+        assert_eq!(r.max_buffer_size, 1 << 26);
+    }
+
+    #[test]
+    fn unit_limits_t1_keeps_the_defaults_and_the_adapter_buffers() {
+        let a = wgpu::Limits {
+            max_buffer_size: 1 << 32,
+            max_storage_buffer_binding_size: 1 << 31,
+            ..wgpu::Limits::default()
+        };
+        let r = requested_limits(Tier::T1, &a);
+        assert_eq!(
+            r.max_texture_dimension_2d,
+            wgpu::Limits::default().max_texture_dimension_2d
+        );
+        assert_eq!(r.max_buffer_size, 1 << 32);
+        assert_eq!(r.max_storage_buffer_binding_size, 1 << 31);
     }
 }

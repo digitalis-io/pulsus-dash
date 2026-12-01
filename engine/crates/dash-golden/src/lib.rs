@@ -181,6 +181,7 @@ pub fn page_viewport(
         selection: Default::default(),
         fit: None,
         fade: None,
+        stacked: None,
         view: Default::default(),
     }
 }
@@ -188,11 +189,29 @@ pub fn page_viewport(
 /// The layer pages (plan #68 C2c1): gallery pages with threshold lines and event lines, whose
 /// inputs (spec JSON, series and event times) are the `engine/fixtures/layer.json` cases of the
 /// same id (written from `dev/gallery.ts` by `engine-fixtures.ts`).
-pub const LAYER_PAGES: [&str; 4] = [
+pub const LAYER_PAGES: [&str; 18] = [
     "line-thresholds",
     "line-events",
     "line-area",
     "line-area-manual",
+    // #405 (T27-003, T27-004): the styled fills and the stacks.
+    "line-fill",
+    "line-stacked",
+    "line-percent",
+    "line-breach",
+    // #406 (T27-001, T27-005): the draw styles.
+    "line-styles",
+    "line-dots",
+    "line-points",
+    "line-bars",
+    "line-negative",
+    // #407 (T27-002): interpolation and missing data.
+    "line-step",
+    "line-smooth",
+    "line-missing",
+    // #408 (T27-006): value axes.
+    "line-log",
+    "line-two-axes",
 ];
 
 /// A fixture number: a JSON number or "NaN", "Infinity", "-Infinity".
@@ -266,6 +285,7 @@ pub fn layer_viewport(id: &str, theme: Theme, css: Size64, dpr: f32) -> Result<V
         selection: Default::default(),
         fit: None,
         fade: None,
+        stacked: None,
         view: dash_scene::ViewInputs {
             marks: Arc::from(fixture_marks(&row["marks"])),
             ..Default::default()
@@ -448,6 +468,7 @@ pub fn line_list(
             area: None,
             reveal: None,
             depth: dash_marks::LineDepth::default(),
+            bands: Vec::new(),
             series: 0..s,
             window,
             n: plot[2].floor() as u32,

@@ -372,8 +372,9 @@ replaced by that series' value of the label.
 | `{instance}` or `{{}}` | written as it is |
 
 - The name is used everywhere the panel names a series: the legend table and compact legend, the
-  tooltip, the crosshair's spoken text, the Inspector, and a bar chart's or map's names, bar list,
-  table view and CSV.
+  tooltip, the crosshair's spoken text, the Inspector, a bar chart's or map's names, bar list,
+  table view and CSV, and a state timeline's row names and its table view. A series with a legend
+  name of its own query (a multi-query panel) keeps that name.
 - Only the name changes. Two series that read the same name are still two rows that sort, isolate
   and select apart; a bar chart adds the label that tells them apart (`n1 select · job="a"`).
 - Under the field, the editor lists the labels of the preview's result ("Labels: instance, job").
@@ -502,6 +503,10 @@ A **Table** panel shows a query's result as rows and columns.
 - **Rows.** By default there is one row per series. Each label is a column, followed by the last
   value; Reducers in the panel editor add Mean, Max and the others. **Rows: Time** gives one row
   per timestamp instead, with a column per series.
+- **Query type.** **Range** (the default) reads the series over the whole time range and reduces
+  each to its values. **Instant** sends one instant query at the end of the time range instead:
+  each series' value now, one row per series. A server that does not know instant tables yet
+  refuses the save with "This server does not support instant table panels yet".
 - **Several queries.** With two to four queries, each query's rows follow one another after a
   **Query** column. **Join by** a label (for example `instance`) puts every query's value for that
   label on one row, as `Last #A`, `Last #B` and so on. A query without a value for a row leaves its
@@ -580,6 +585,26 @@ host, quota per tenant.
 In the panel editor, the Bar gauge card has **Mode**, **Orientation**, **Sort** (including **Worst
 first**: failing rows, then degraded, then watch, each by value), **Min**, **Max** and **Track**
 (show the headroom).
+
+### Histograms
+
+A **histogram** panel shows how a query's values are spread: bars over value bins, with no time
+axis (the time range only chooses which values). Choose **Histogram** as the kind in the panel
+editor. Its options:
+
+- **Bins**: Auto, a **Bin count** (1 to 200), or a **Bin width** (on a linear axis).
+- **Value axis**: Linear or Log. A log axis leaves out values at or below 0, and says how many.
+- **Group by label**: one bar colour and pattern per value of that label. The 7 largest groups are
+  drawn; the rest are merged into **other (n)**. **Groups**: Stack or Overlay.
+- **Cumulative**: None, a **CDF** or an exact **ECDF**, on a 0–100 % axis on the right.
+
+Hover a bar for its range, count and shares. Click it, or press Enter on it, to select its series
+and open the Inspector on that bin. Drag across bins to select the series of a value range; Esc
+clears the range, then the selection. Values that cannot be drawn (infinite, out of range, or
+at or below 0 on a log axis) are counted under the chart; click a count to see which groups they
+came from. Bins cut off from the main distribution carry a small marker, so outliers stand out.
+**Show table** (or Shift+T) lists every bin per group, with Export CSV. More in
+[the histogram panel](../client/histogram.md).
 
 ### Event markers
 

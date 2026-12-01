@@ -57,6 +57,7 @@ import type {
   MarkEvent,
   PickEvent,
   PlotRect,
+  SelectEvent,
   TimeMotion,
   TimeWindow,
   ValueRange,
@@ -64,6 +65,8 @@ import type {
   VisSpec,
 } from '../engine/api';
 import { View3DButton } from '../panels/View3DButton';
+import { Chart3DWorkspace } from './Chart3DWorkspace';
+import { View3dSlotContext, type View3dEntry } from './view3dSlot';
 import type { ComparisonLayer } from '../data/frames';
 import { ChartUnsupportedError } from '../engine/canvas2d/Canvas2DEngine';
 import { FOLLOW_HOLD_MS } from '../engine/controller/morph';
@@ -85,12 +88,15 @@ import stateStyles from '../theme/stateEncoding.module.css';
 import styles from './ChartFrame.module.css';
 import { ChartTooltip } from './ChartTooltip';
 import { BarList } from './BarList';
+import { BinList } from './BinList';
 import { MarkTooltip } from './MarkTooltip';
 import { useWheelHint } from './WheelHint';
 import {
+  axisNoteText,
   crosshairText,
   eventText,
   issueText,
+  lanesText,
   sortedRows,
   summaryLabel,
   tooltipLeft,
@@ -99,7 +105,7 @@ import {
 import { geoTooltip, hoverItemOf, statTarget, targetOf } from './inspectTarget';
 import { StatTiles } from './StatTiles';
 import { namedHover, seriesNames } from '../vis/legendFormat';
-import { useAreaAllowed } from './useAreaAllowed';
+import { useAreaAllowed, useGlowAllowed } from './useAreaAllowed';
 import { useStateMembers } from './useStateMembers';
 import { useReadout } from './readout';
 import {
@@ -186,6 +192,11 @@ export interface ChartFrameProps {
   readonly onEmptyClick?: () => void;
   /** Barchart: a click on a bar or on no bar, or a brush (ADR-0028, ADR-0029). */
   readonly onPick?: (e: PickEvent, returnFocus: HTMLElement | null) => void;
+  /**
+   * Histogram (ADR-0045): a click on a bin or on no bin, Enter or Space on a bin, or a value brush
+   * (an `xRange` item), with the bin listbox as the focus to return to. Absent: ignored.
+   */
+  readonly onBinSelect?: (e: SelectEvent, returnFocus: HTMLElement | null) => void;
   /** Barchart: the tooltip's lines for a row (plan #173 Part 3a §3.5); absent = none. */
   readonly markLines?: (row: CategoryRow) => readonly string[];
   /**
@@ -217,6 +228,29 @@ export interface ChartFrameProps {
    * the panel's resolver answers the Inspector's "+k more" (T25-011); absent off a board.
    */
   readonly panelId?: string;
+  /**
+   * The 3D view (owner decision 2026-11-30; T27 §4.3): `modal` (the default) opens the 3D
+   * workspace, a modal over the page with this frame's data, from the 3D button or `T`; the frame
+   * itself stays 2D. `inline` morphs in place (the dev gallery's 3D set). `workspace`: this frame
+   * is the workspace's chart.
+   */
+  readonly view3dMode?: 'modal' | 'inline' | 'workspace';
+}
+
+/** The workspace chart's link to its modal (`view3dMode: 'workspace'`). */
+interface Workspace3d {
+  /** A close was asked: morph back to 2D, then call `back`. */
+  readonly closing: boolean;
+  /** The look the workspace's toggle chose. */
+  readonly look: 'waterfall' | 'perspective';
+  readonly back: () => void;
+}
+
+/** What the body adds to the public props: the workspace link, the panel's opener. */
+interface BodyProps extends ChartFrameProps {
+  readonly workspace?: Workspace3d;
+  /** `modal`: the 3D button and `T` open the workspace from this frame's host (or the slot's origin). */
+  readonly onOpen3d?: (origin: Element | null) => void;
 }
 
 interface HoverState {
@@ -372,7 +406,79 @@ function hitRect(b: PlotRect): PlotRect {
 /** Diagnostic frame ids (`f1`, `f2`, …): `data-frame-id` and the `chart-draw` measures' `frame`. */
 let frameSeq = 0;
 
-export function ChartFrame({
+/** The props without the panel's size memo (the workspace's chart has its own size). */
+function withoutSizeMemo(p: ChartFrameProps): ChartFrameProps {
+  const rest = { ...p };
+  delete rest.sizeMemo;
+  return rest;
+}
+
+/** Each panel's 3D look chosen this session (owner decision 2026-11-30), by panel id or title. */
+const looks = new Map<string, 'waterfall' | 'perspective'>();
+
+/**
+ * The 3D look a chart opens in: the panel's last choice this session, else Perspective for 16
+ * lanes or fewer and the Waterfall above (owner decision 2026-11-30).
+ */
+export function initialLook(p: ChartFrameProps): 'waterfall' | 'perspective' {
+  const kept = looks.get(p.panelId ?? p.spec.title);
+  if (kept !== undefined) return kept;
+  const lanes = p.data.kind === 'series' ? p.data.series.length : 0;
+  return lanes <= 16 ? 'perspective' : 'waterfall';
+}
+
+/**
+ * A chart (ADR-0014 §3): its frame, and with the 3D view in a modal (the default, owner decision
+ * 2026-11-30) the 3D workspace that opens from it.
+ */
+export function ChartFrame(props: ChartFrameProps) {
+  const [open3d, setOpen3d] = useState(false);
+  const [mounted3d, setMounted3d] = useState(false);
+  const origin = useRef<Element | null>(null);
+  if ((props.view3dMode ?? 'modal') !== 'modal') return <ChartFrameBody {...props} />;
+  return (
+    <>
+      <ChartFrameBody
+        {...props}
+        onOpen3d={(host) => {
+          origin.current = host;
+          setMounted3d(true);
+          setOpen3d(true);
+        }}
+      />
+      {mounted3d && (
+        <Chart3DWorkspace
+          title={props.spec.title === '' ? t('chart.view3d') : props.spec.title}
+          isOpen={open3d}
+          initialLook={initialLook(props)}
+          onLook={(l) => {
+            looks.set(props.panelId ?? props.spec.title, l);
+          }}
+          origin={() => origin.current}
+          onBack={() => {
+            setOpen3d(false);
+          }}
+          chart={(closing, look) => (
+            <ChartFrameBody
+              {...withoutSizeMemo(props)}
+              fill
+              view3dMode="workspace"
+              workspace={{
+                closing,
+                look,
+                back: () => {
+                  setOpen3d(false);
+                },
+              }}
+            />
+          )}
+        />
+      )}
+    </>
+  );
+}
+
+function ChartFrameBody({
   spec,
   data,
   fill = false,
@@ -382,6 +488,7 @@ export function ChartFrame({
   onInspect,
   onEmptyClick,
   onPick,
+  onBinSelect,
   markLines,
   onFrame,
   onSummary,
@@ -392,7 +499,10 @@ export function ChartFrame({
   fetching = false,
   onView3d,
   panelId,
-}: ChartFrameProps) {
+  view3dMode = 'modal',
+  workspace,
+  onOpen3d,
+}: BodyProps) {
   const engine = useContext(ChartEngineContext);
   const gate = useContext(FollowGateContext);
   const [gateKey] = useState<FollowGateKey>(() => ({}));
@@ -440,7 +550,9 @@ export function ChartFrame({
   const isGeo = surface === 'geo';
   // A pie has no time axis: its wedges' DOM layer is the pie's own (`PieWedges`, #175).
   const isPie = spec.kind === 'pie';
-  const noCrosshair = isStat || isBar || isGeo || isPie;
+  // A histogram has no time axis: its bins are its key target's options (ADR-0045).
+  const isHist = spec.kind === 'histogram';
+  const noCrosshair = isStat || isBar || isGeo || isPie || isHist;
   // The time charts have a 3D form (T27 §4.3; the other kinds with #404).
   const has3d = spec.kind === 'line' || spec.kind === 'bars' || spec.kind === 'heatmap';
   // A state timeline's keys move mark by mark in the engine (T21-005); its member lists (T25-011).
@@ -456,15 +568,21 @@ export function ChartFrame({
   const valueRange = pin !== null && pin.key === pinKey ? pin.range : null;
   // ADR-0036 (§4.3): no area under forced colours or reduced transparency.
   const areaAllowed = useAreaAllowed();
+  // The 3D lines' halo (owner decision 2026-11-30): none under forced colours.
+  const glowAllowed = useGlowAllowed();
   const nextSpec = useMemo<VisSpec>(() => {
-    const pinned =
+    const valued =
       valueRange !== null && (spec.kind === 'line' || spec.kind === 'bars')
         ? { ...spec, valueRange }
         : spec;
-    return pinned.kind === 'line' && pinned.area === true && !areaAllowed
-      ? { ...pinned, area: false }
-      : pinned;
-  }, [spec, valueRange, areaAllowed]);
+    const pinned = valued.kind === 'line' && !glowAllowed ? { ...valued, glow: false } : valued;
+    if (pinned.kind !== 'line' || areaAllowed) return pinned;
+    // T27-003: and no styled fill either (ADR-0036 decision 5).
+    const unshaded = pinned.area === true ? { ...pinned, area: false } : pinned;
+    return unshaded.style !== undefined && unshaded.style.fill !== null
+      ? { ...unshaded, style: { ...unshaded.style, fill: null } }
+      : unshaded;
+  }, [spec, valueRange, areaAllowed, glowAllowed]);
   // An equal spec keeps its identity: a panel's run makes a new spec object on every load, and a
   // new spec is a layout input (it redraws the layer and drops the hover and a held follow).
   const [engineSpec, setEngineSpec] = useState(nextSpec);
@@ -519,6 +637,7 @@ export function ChartFrame({
     onInspect,
     onEmptyClick,
     onPick,
+    onBinSelect,
     onFrame,
     onSummary,
     onHover,
@@ -545,6 +664,7 @@ export function ChartFrame({
       onInspect,
       onEmptyClick,
       onPick,
+      onBinSelect,
       onFrame,
       onSummary,
       onHover,
@@ -559,6 +679,54 @@ export function ChartFrame({
   const [summary, setSummary] = useState<FrameSummary | null>(null);
   // ADR-0044 (#69 Part 1): the frame's 3D view, as its engine reports it.
   const [view3d, setView3d] = useState<View3dState>(NO_3D);
+  // The workspace (owner decision 2026-11-30): into 3D once its chart is drawn; back to 2D when
+  // a close is asked, then the modal closes (it shrinks back into the panel).
+  const opened3d = useRef(false);
+  const ready3d = view3d.available && summary !== null;
+  const closing3d = workspace?.closing === true;
+  const back3d = workspace?.back;
+  useEffect(() => {
+    if (view3dMode !== 'workspace' || closing3d || opened3d.current || !ready3d) return;
+    opened3d.current = true;
+    frameRef.current?.setView3dStyle?.(workspace?.look ?? 'waterfall');
+    frameRef.current?.setView('3d', 'morph');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the look at the morph's start.
+  }, [view3dMode, closing3d, ready3d]);
+  const look3d = workspace?.look ?? 'waterfall';
+  useEffect(() => {
+    if (view3dMode === 'workspace') frameRef.current?.setView3dStyle?.(look3d);
+  }, [view3dMode, look3d]);
+  const at2d = !view3d.available || (view3d.view === '2d' && view3d.p <= 0);
+  /** The frame shows its 3D view (or is on its way): the summary names the lanes. */
+  const in3d = !at2d;
+  // The host's action row shows the 3D button (`view3dSlot`): this frame reports to it instead.
+  const slot = useContext(View3dSlotContext);
+  const slotted = slot !== null && view3dMode === 'modal';
+  const openRef = useRef(onOpen3d);
+  useEffect(() => {
+    openRef.current = onOpen3d;
+  });
+  useEffect(() => {
+    if (!slotted || !has3d) return;
+    const entry: View3dEntry = {
+      state: view3d,
+      open: (origin) => {
+        openRef.current?.(origin ?? hostRef.current);
+      },
+    };
+    slot.set(entry);
+    return () => {
+      slot.set(null);
+    };
+  }, [slot, slotted, has3d, view3d]);
+  useEffect(() => {
+    if (!closing3d) return;
+    if (at2d) {
+      back3d?.();
+      return;
+    }
+    frameRef.current?.setView('2d', 'morph');
+  }, [closing3d, at2d, back3d]);
   const [{ hover: engineHover, selected }, setHoverState] = useState<HoverState>({
     hover: null,
     selected: 0,
@@ -601,7 +769,13 @@ export function ChartFrame({
     try {
       frame = engine.createFrame(canvas, {
         timeZone: tz,
-        keyTarget: isGeo ? host : isBar ? listRef.current : isStat ? null : sliderRef.current,
+        keyTarget: isGeo
+          ? host
+          : isBar || isHist
+            ? listRef.current
+            : isStat
+              ? null
+              : sliderRef.current,
         id,
         ...(panelId === undefined ? {} : { panelId }),
       });
@@ -652,6 +826,9 @@ export function ChartFrame({
     const offs = [
       frame.on('view3d', (v) => {
         host.dataset['view3d'] = v.view;
+        // The look: the waterfall's camera is fixed, so no grab cursor (owner decision 2026-11-30).
+        if (v.style === undefined) delete host.dataset['view3dStyle'];
+        else host.dataset['view3dStyle'] = v.style;
         host.dataset['viewP'] = String(Math.round(v.p * 1000) / 1000);
         setView3d(v);
         latest.current.onView3d?.(v);
@@ -665,7 +842,16 @@ export function ChartFrame({
         latest.current.onSummary?.(s);
       }),
       frame.on('hover', (h) => {
-        setHoverState({ hover: h, selected: 0 });
+        // In 3D the hovered lane's row is the selected one (owner decision 2026-11-30).
+        const lane = h !== null && 'lane' in h ? h.lane : undefined;
+        const at =
+          lane === undefined || h === null || !('rows' in h)
+            ? 0
+            : Math.max(
+                0,
+                sortedRows(h.rows).findIndex((r) => r.key === lane),
+              );
+        setHoverState({ hover: h, selected: at });
         // The legend gets the rows by their display names (#204), as the card shows them.
         latest.current.onHover?.(namedHover(h, latest.current.names));
       }),
@@ -699,6 +885,11 @@ export function ChartFrame({
       frame.on('select', (e) => {
         // T25-005: a click on a mark inspects it; an empty click clears the selection.
         const l = latest.current;
+        // A histogram's bins and brush go to its panel, which reads the bin's series (T21-015).
+        if (l.spec.kind === 'histogram' || e.item?.kind === 'bin' || e.item?.kind === 'xRange') {
+          l.onBinSelect?.(e, listRef.current);
+          return;
+        }
         if (e.item === null) {
           l.onEmptyClick?.();
           return;
@@ -789,13 +980,27 @@ export function ChartFrame({
       delete host.dataset['frameId'];
       delete host.dataset['view'];
       delete host.dataset['view3d'];
+      delete host.dataset['view3dStyle'];
       delete host.dataset['viewP'];
       setView3d(NO_3D);
       frameRef.current = null;
       canvasRef.current = null;
       setDrawnTo(false, false);
     };
-  }, [engine, tz, noCrosshair, isBar, isStat, isGeo, fill, memo, showWheelHint, panelId, members]);
+  }, [
+    engine,
+    tz,
+    noCrosshair,
+    isBar,
+    isHist,
+    isStat,
+    isGeo,
+    fill,
+    memo,
+    showWheelHint,
+    panelId,
+    members,
+  ]);
 
   useEffect(() => {
     // A kind change on a kept frame clears its canvas (the engine), so it is not drawn.
@@ -976,14 +1181,14 @@ export function ChartFrame({
   // engine emits `a11y` only when the numbers change.
   useEffect(() => {
     if (isGeo) return;
-    canvasRef.current?.setAttribute(
-      'aria-label',
-      summary === null ? spec.title : summaryLabel(spec, summary, tz),
-    );
+    const label = summary === null ? spec.title : summaryLabel(spec, summary, tz);
+    // In 3D the lanes' names too (owner decision 2026-11-30).
+    const lanes = in3d && spec.kind === 'line' ? lanesText(frameData) : '';
+    canvasRef.current?.setAttribute('aria-label', lanes === '' ? label : `${label} ${lanes}`);
     // A bar chart's bars, by name and value, for assistive technology (T22-013 subset, VIZ-068).
-    if (isBar) canvasRef.current?.setAttribute('aria-describedby', barListId);
+    if (isBar || isHist) canvasRef.current?.setAttribute('aria-describedby', barListId);
     else canvasRef.current?.removeAttribute('aria-describedby');
-  }, [spec, summary, tz, engine, isStat, isBar, isGeo, barListId]);
+  }, [spec, summary, tz, engine, isStat, isBar, isHist, isGeo, barListId, in3d, frameData]);
 
   // The readout card outside the panel, never over the plot (CSSOM, T18-004).
   useReadout(tooltipRef, hostRef, isGeo ? null : hover, summary?.plot ?? null, [
@@ -1076,10 +1281,17 @@ export function ChartFrame({
     if (frame === null) return false;
     if ((e.key === 't' || e.key === 'T') && !e.shiftKey) {
       if (!view3d.available) return false;
+      // The workspace opens from the panel; in the workspace Esc and Close end the 3D view.
+      if (view3dMode === 'workspace') return false;
       e.preventDefault();
+      if (view3dMode === 'modal') {
+        onOpen3d?.(hostRef.current);
+        return true;
+      }
       frame.setView(view3d.view === '3d' ? '2d' : '3d', 'morph');
       return true;
     }
+    if (view3dMode === 'workspace') return false;
     if (e.key === 'Escape' && view3d.view === '3d') {
       e.preventDefault();
       e.stopPropagation();
@@ -1118,6 +1330,8 @@ export function ChartFrame({
       data-plot={plot === null ? undefined : [plot.x, plot.y, plot.width, plot.height].join(',')}
       data-value-axis={valueAxisAttr(summary)}
       data-has-3d={has3d ? '' : undefined}
+      // The host's action row has the 3D button (`view3dSlot`): no key in the corner.
+      data-view3d-slotted={has3d && slotted ? '' : undefined}
       data-compare={compare?.lanes}
       {...(isGeo
         ? {
@@ -1188,6 +1402,19 @@ export function ChartFrame({
           selected={selectedKeys}
         />
       )}
+      {spec.kind === 'histogram' && frameData.kind === 'histogram' && (
+        <BinList
+          ref={listRef}
+          id={barListId}
+          spec={spec}
+          frame={frameData.histogram}
+          active={
+            hover?.source === 'keyboard' && 'item' in hover && hover.item.kind === 'bin'
+              ? hover.item.index
+              : null
+          }
+        />
+      )}
       {isBar && (
         <MarkTooltip
           ref={markRef}
@@ -1200,11 +1427,20 @@ export function ChartFrame({
             : { lines: markLines(markRow) })}
         />
       )}
-      {!noCrosshair && hover !== null && hover.tMs !== null && summary !== null && (
-        <div ref={pillRef} className={cx(styles['timePill'])} data-hover-time="" aria-hidden="true">
-          {formatTime(hover.tMs, tz)}
-        </div>
-      )}
+      {!noCrosshair &&
+        view3d.p <= 0 &&
+        hover !== null &&
+        hover.tMs !== null &&
+        summary !== null && (
+          <div
+            ref={pillRef}
+            className={cx(styles['timePill'])}
+            data-hover-time=""
+            aria-hidden="true"
+          >
+            {formatTime(hover.tMs, tz)}
+          </div>
+        )}
       {!noCrosshair && (
         <ChartTooltip
           ref={tooltipRef}
@@ -1213,6 +1449,7 @@ export function ChartFrame({
           plot={plot}
           unit={valueUnit(spec)}
           timeZone={tz}
+          stacked={spec.kind === 'line' && spec.style?.stack != null}
         />
       )}
       {isGeo && (
@@ -1267,10 +1504,14 @@ export function ChartFrame({
           </Button>
         </div>
       )}
-      {has3d && (
+      {has3d && view3dMode !== 'workspace' && !slotted && (
         <View3DButton
           state={view3d}
           onToggle={() => {
+            if (view3dMode === 'modal') {
+              onOpen3d?.(hostRef.current);
+              return;
+            }
             frameRef.current?.setView(view3d.view === '3d' ? '2d' : '3d', 'morph');
           }}
         />
@@ -1289,11 +1530,17 @@ export function ChartFrame({
             {t('chart.truncated', { shown: summary.seriesShown, total: summary.seriesTotal })}
           </p>
         )}
+      {spec.kind === 'line' && summary?.excluded !== undefined && (
+        // T27-006 (#408): what the axes do not show, "N ≤ 0 not shown", "K values outside …".
+        <p className={cx(styles['notice'])} role="status" data-axis-note="">
+          {axisNoteText(summary.excluded)}
+        </p>
+      )}
       {issue !== null && (
         <p className={cx(styles['notice'])}>{t('chart.invalid', { reason: issueText(issue) })}</p>
       )}
       {unsupported && <p className={cx(styles['notice'])}>{t('chart.unsupported')}</p>}
-      {!isStat && !isGeo && !isBar && !isPie && wheelHint.hint}
+      {!isStat && !isGeo && !isBar && !isPie && !isHist && wheelHint.hint}
       {pending !== undefined && !drawn && !unsupported && (
         <div className={cx(styles['pending'])} data-chart-pending="">
           {pending}

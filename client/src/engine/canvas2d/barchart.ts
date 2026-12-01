@@ -12,7 +12,7 @@
  */
 import { radius, size, space } from '../../styles/tokens';
 import { formatCompact, formatValue, tickBase } from '../../i18n/format';
-import { StateEncoding } from '../../theme/stateEncoding';
+import { StateColours } from '../../theme/stateColours';
 import type {
   BarchartSpec,
   CategoryRow,
@@ -227,7 +227,7 @@ function drawBarThresholds(
     }
     ctx.stroke();
     ctx.restore();
-    const glyph = StateEncoding[l.state].glyph;
+    const glyph = StateColours[l.state].glyph;
     ctx.font = AXIS_FONT;
     const w = ctx.measureText(glyph).width;
     const box: PlotRect = horizontal
@@ -258,7 +258,7 @@ function drawName(
   centre: number,
 ): void {
   const { ctx, colours } = i;
-  const glyph = r.state === null ? null : StateEncoding[r.state].glyph;
+  const glyph = r.state === null ? null : StateColours[r.state].glyph;
   const ink = r.state === null ? null : colours.stateText[r.state];
   ctx.textBaseline = 'middle';
   if (spec.orientation === 'horizontal') {

@@ -236,20 +236,15 @@ fn page(id: &str) -> Result<(LineSpec, Chunk, Vec<f64>, ViewInputs), String> {
         }
         "line-two-axes" | "axes-3l1r" => {
             spec.axes = vec![
-                AxisSpec {
-                    side: AxisSide::Left,
-                    label: String::new(),
-                },
-                AxisSpec {
-                    side: AxisSide::Right,
-                    label: String::new(),
-                },
+                AxisSpec::new(AxisSide::Left),
+                AxisSpec::new(AxisSide::Right),
             ];
             let mut style = BTreeMap::new();
             style.insert(
                 format!("{:016x}", KEYS[3]),
                 SeriesStyle {
                     axis: Some(AxisPlacement::Right),
+                    ..SeriesStyle::default()
                 },
             );
             spec.series_style = style;
@@ -299,6 +294,7 @@ fn viewport(id: &str, theme: Theme, css: Size64, pose: Pose) -> Result<Viewport,
         selection: Default::default(),
         fit: None,
         fade: None,
+        stacked: None,
         view: view.clone(),
     };
     // The 2D build gives the plot and the box the 3D camera frames.
@@ -366,6 +362,7 @@ pub fn render_occlusion(ctx: &GpuContext, pose: Pose) -> Result<(Image, (u32, u3
         selection: Default::default(),
         fit: None,
         fade: None,
+        stacked: None,
         view: ViewInputs {
             p: 1.0,
             ..ViewInputs::default()
@@ -385,6 +382,9 @@ pub fn render_occlusion(ctx: &GpuContext, pose: Pose) -> Result<(Image, (u32, u3
     list.palette[1] = dash_tokens::Rgba8([0, 255, 0, 255]);
     list.palette[2] = dash_tokens::Rgba8([0, 0, 255, 255]);
     list.palette[3] = dash_tokens::Rgba8([255, 255, 255, 255]);
+    // The check reads pure hues: no scene (its backdrop shows through a translucent back lane,
+    // and its lift mixes the series colours).
+    list.view.scene.strength = 0.0;
     list.items.retain(|i| matches!(i, MarkItem::Line { .. }));
     for i in &mut list.items {
         if let MarkItem::Line {
@@ -439,6 +439,7 @@ pub fn render_text_fallback(ctx: &GpuContext, theme: Theme) -> Result<Image, Str
         selection: Default::default(),
         fit: None,
         fade: None,
+        stacked: None,
         view: ViewInputs::default(),
     })
     .list;
@@ -455,6 +456,7 @@ pub fn render_text_fallback(ctx: &GpuContext, theme: Theme) -> Result<Image, Str
             chip: None,
             anchor: TextAnchor::Plane,
             fade: false,
+            scene: false,
         }],
         shapes: Vec::new(),
     });

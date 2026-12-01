@@ -11,6 +11,7 @@ import { CategoryChart } from '../../charts/CategoryChart';
 import { PieChart } from '../../charts/PieChart';
 import type { PieModel } from '../../vis/pie';
 import { ChartFrame } from '../../charts/ChartFrame';
+import { View3dSlotContext, useView3dSlot } from '../../charts/view3dSlot';
 import { StateTimelineChart } from '../../charts/StateTimelineChart';
 import { SeriesTable } from '../../charts/SeriesTable';
 import { useHoveredValues } from '../../charts/readout';
@@ -41,6 +42,7 @@ import { barAction, type BarContext } from '../../vis/barAction';
 import type { BarchartModel } from '../../vis/barchart';
 import type { FramePlan } from '../../vis/framePlan';
 import { panelUnits } from '../../vis/units';
+import { View3dTool } from '../../panels/View3DButton';
 import pageStyles from '../pages.module.css';
 import { CompletenessNotice } from './CompletenessNotice';
 import styles from './Explore.module.css';
@@ -153,6 +155,8 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
   const { fromMs, toMs } = win;
   // #69 Part 1 §4.5: a single series in 3D runs the query at −1d and −7d.
   const [v3, setV3] = useState<View3dState | null>(null);
+  // The chart's 3D button sits in the toolbar's action row (owner request 2026-11-30).
+  const [view3d, view3dSlot] = useView3dSlot();
   const planData = p.plan?.data ?? null;
   const layers = useComparisonLayers(p.run.runAt ?? null, {
     active: p.plan?.spec?.kind === 'line' && v3 !== null && v3.p > 0,
@@ -218,6 +222,7 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
                 {t('explore.sent', { query: sent })}
               </span>
             )}
+            <View3dTool entry={view3d} aria-label={t('chart.view3dOpen')} />
           </div>
           {shown !== null && (
             <CompletenessNotice completeness={shown.result.completeness} onNarrow={p.onNarrow} />
@@ -266,15 +271,17 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
             {...(onEmptyClick === undefined ? {} : { onEmptyClick })}
           />
         ) : p.plan === null ? null : p.plan.data !== null ? (
-          <ChartFrame
-            spec={p.plan.spec}
-            data={compared ?? p.plan.data}
-            onView3d={setV3}
-            fetching={p.run.fetching}
-            onHover={onHover}
-            {...(onInspect === undefined ? {} : { onInspect })}
-            {...(onEmptyClick === undefined ? {} : { onEmptyClick })}
-          />
+          <View3dSlotContext.Provider value={view3dSlot}>
+            <ChartFrame
+              spec={p.plan.spec}
+              data={compared ?? p.plan.data}
+              onView3d={setV3}
+              fetching={p.run.fetching}
+              onHover={onHover}
+              {...(onInspect === undefined ? {} : { onInspect })}
+              {...(onEmptyClick === undefined ? {} : { onEmptyClick })}
+            />
+          </View3dSlotContext.Provider>
         ) : (
           <p className={cx(pageStyles['muted'])}>{noticeText(p.plan, p.run)}</p>
         )}

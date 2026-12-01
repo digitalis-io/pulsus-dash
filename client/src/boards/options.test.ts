@@ -148,6 +148,12 @@ describe('unit:board-options (values)', () => {
     'w-text-language-md',
     'bl-recent-query',
     'bl-starred-tag',
+    // A gradient needs its fill opacity (board spec v20, #405).
+    'style-gradient-alone',
+    // A dash needs the dash line style (board spec v22, #406).
+    'draw-dash-without-style',
+    // A connect span needs connect (board spec v23, #407).
+    'interp-connect-without-mode',
     // A target outside [min, max] (the gauge version, #430).
     'gauge-target-outside',
     'gauge-target-below-min',

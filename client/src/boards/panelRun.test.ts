@@ -27,6 +27,7 @@ import {
   PANEL_KEY_HEAD,
   sameExceptWindow,
   sameKey,
+  withAxes,
 } from './panelRun';
 import type { PanelRun } from './usePanelRun';
 
@@ -722,5 +723,100 @@ describe('unit:panel-units', () => {
     if (row === undefined) throw new Error('no row');
     expect(valueText(row, pct.spec)).toBe('38 %');
     expect(modelOf('percentUnit')).toBe(pct);
+  });
+});
+
+// unit:panel-view-histogram (#208 Part 2, T21 §5): a saved histogram is a histogram view of the
+// result's series with the panel's options, unit and query language; a scalar is the kind notice.
+describe('unit:panel-view-histogram', () => {
+  it('a saved histogram carries its series, options, unit and completeness', () => {
+    const r = rangeByVersion();
+    const panelVis = {
+      kind: 'histogram',
+      unit: { id: 'seconds' },
+      options: { binMode: 'count', binCount: 40, scale: 'log', groupBy: 'version' },
+    } as const;
+    const v = panelView({ ...BASE, outcome: catOutcome(r) }, panelVis, 'Latency');
+    expect(v).toMatchObject({
+      kind: 'histogram',
+      lang: 'promql',
+      source: 'range',
+      spec: {
+        kind: 'histogram',
+        title: 'Latency',
+        unit: { kind: 'time', base: 's' },
+        scale: 'log',
+        groupMode: 'stack',
+        cumulative: 'none',
+      },
+      options: {
+        binMode: 'count',
+        binCount: 40,
+        binWidth: null,
+        scale: 'log',
+        groupBy: 'version',
+        unit: { kind: 'time', base: 's' },
+      },
+    });
+    if (v.kind !== 'histogram') throw new Error('not a histogram view');
+    expect(v.series).toBe(r.kind === 'series' ? r.series : null);
+    expect(v.query).toBe(r.completeness);
+  });
+
+  it('a scalar answer is not a histogram: the notice', () => {
+    const r = fromInstant({
+      kind: 'scalar',
+      scalar: { value: 1, timestampMs: 0 },
+      completeness: EC,
+    } as Parameters<typeof fromInstant>[0]);
+    const v = panelView({ ...BASE, outcome: catOutcome(r) }, { kind: 'histogram' }, 'T');
+    expect(v).toMatchObject({ kind: 'message', state: 'notSeries' });
+  });
+});
+
+// T27-006, VIZ-014 (#408): a line panel's stored axes, and a log axis when nothing is stored and
+// the positive data span more than 3 decades.
+describe('withAxes (T27-006, VIZ-014)', () => {
+  const line = { kind: 'line', title: 'T', unit: { kind: 'none' } } as const;
+  const data = (vs: number[]) =>
+    ({
+      kind: 'series',
+      series: [
+        {
+          key: '0000000000000001',
+          labels: {},
+          timestamps: Float64Array.from(vs.map((_, k) => k)),
+          values: Float64Array.from(vs),
+        },
+      ],
+    }) as const;
+
+  it('reads the stored axes', () => {
+    const spec = withAxes(
+      line,
+      { kind: 'line', axes: { right: { scale: { kind: 'symlog' }, label: 'p99', decimals: 1 } } },
+      data([1, 2]),
+    );
+    expect(spec.kind === 'line' ? spec.axes : null).toEqual([
+      {
+        side: 'right',
+        scale: { kind: 'symlog', linearThreshold: 1 },
+        softMin: null,
+        softMax: null,
+        min: null,
+        max: null,
+        label: 'p99',
+        decimals: 1,
+      },
+    ]);
+  });
+
+  it('auto log over more than 3 decades of positive values, only with no left axis stored', () => {
+    const auto = withAxes(line, { kind: 'line' }, data([1, 50, 2000]));
+    expect(auto.kind === 'line' ? auto.axes?.[0]?.scale : null).toEqual({ kind: 'log', base: 10 });
+    expect(withAxes(line, { kind: 'line' }, data([1, 50, 999]))).toBe(line);
+    expect(withAxes(line, { kind: 'line' }, data([0, 50, 2000]))).toBe(line);
+    const stored = withAxes(line, { kind: 'line', axes: { left: { min: 0 } } }, data([1, 2000]));
+    expect(stored.kind === 'line' ? stored.axes?.[0]?.scale : null).toEqual({ kind: 'linear' });
   });
 });

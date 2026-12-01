@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.99-rc · 2026-11-30 |
+| **Version** | 1.101-rc · 2026-11-30 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -669,6 +669,7 @@ the merge train), nightly (release blocker).
 | `unit:tokens-gen` | #282: the generator emits the refreshed tokens (dark `canvas` `#0E1014`, `surface-1` `#15171C`, `surface-2` `#1D2026`), `--space-0-5`, the radius scale (Part 2a: `--radius-md` 8, `--radius-lg` 10, `--radius-tag` 3, no `--radius-pill`), `--tracking-*` in em, `--elevation-*`, `--material-filter`, `size.control` 28, no `radius.float`, `--motion-quick` 0 ms under reduced motion, and Rust `font::tracking`, `space::S_0_5`, `elevation::E_*`, `material::FILTER`; a tracking value outside ±0.05 em or an unsafe string exits 2 naming the key |
 | `unit:area-pieces` | #282 Part 2b ([ADR-0036](../adr/0036-line-spec-area.md)): the line area's piecewise edge rule, Rust `area_pieces` on the GPU's f32 ends (clipped as decimation clips far items) and TS `areaPieces` in value space, against `engine/fixtures/area-pieces.json` (cases a–f, extreme magnitudes and a subnormal span): boundaries and edges within ±1 px, every coordinate finite |
 | `unit:style-geometry` | [T27](T27-time-series-style-axes-and-overlays.md) T27-001 to T27-005 (#159): `vis/style.ts` and `dash-scene::style` on `engine/fixtures/style-*.json`: step and smooth vertices (no overshoot), connect, zero and break-above, stacks per group with missing samples as 0, percent shares, negative piles, negative-Y, points auto spacing, dash continuity; TS = Rust vertex for vertex |
+| `unit:colour-by` | [T30](T30-colour-by.md) T30-001 to T30-003: `vis/colourBy.ts` and `dash-scene::colour` on `engine/fixtures/colour-by.json`: the resolver table (auto, two axes, no steps, forced colours), the ramp coordinate on linear, log and symlog, band lookup above and below, the value-ramp LUT bytes TS = Rust, and the ramp tokens (OKLab L monotone, ΔL ≥ 0.05) |
 | `unit:axis-scales` | [T27](T27-time-series-style-axes-and-overlays.md) T27-006: log 2/10 exclusions and the meter text, symlog values, soft limits widen only, hard limits clip with the note, a #93 pin wins, the right axis colour and glyph |
 | `unit:overlays` | [T27](T27-time-series-style-axes-and-overlays.md) T27-007: threshold areas both directions, time regions across a DST change and midnight, ranged event bands |
 | `unit:board-spec-style` | [T27](T27-time-series-style-axes-and-overlays.md) §6: the style version's `vN-style.json` round-trip with one hash in TS and Go, every invalid row's key and pointer, `keepOptions` on a kind change, the previous version upcasts unchanged |
@@ -1078,6 +1079,7 @@ the merge train), nightly (release blocker).
 | `golden:interim-gallery` | Until #68: the eighteen interim Canvas 2D gallery charts (with `line-thresholds` and `stat-sparkline`, #64 Part B, `line-extreme`, #97, `line-events`, #64 Part C, `line-bytes-rate` and `stat-uptime`, #290, and `barchart`, `barchart-thresholds`, `barchart-dupes`, `barchart-subset` and `barchart-cap`, #173 Part 2) × dark and light in the pinned Playwright Chromium against committed baselines (per-pixel threshold 0.1, ≤ 0.2 % differing pixels); two seeded runs identical; baselines generated with `PW_UPDATE_GOLDENS=1` in a container built from the CI image definition (pinned browsers), reviewed and committed (no hosted CI, owner decision 2026-11-25) |
 | `golden:decimation-raw` | From #68: decimated vs every-raw-point render through the same pipeline, zero differing covered pixels (PR fixtures; nightly 10⁸ points) — the VIZ-006 gate |
 | `golden:engine-style` | [T27](T27-time-series-style-axes-and-overlays.md) T27-010 (#159): the style gallery pages (`line-styles`, `line-stacked`, `line-percent`, `line-bars`, `line-log`, `line-two-axes`) × dark, light on T1, T2 and Canvas 2D; T1 = T2 under `golden:tier-parity`; Canvas 2D within ±1 device px on fixture vertices |
+| `golden:engine-colour-by` | [T30](T30-colour-by.md) T30-004, T30-005 (VIZ-150): the pages `line-colour-value`, `line-colour-value-log`, `line-colour-thresholds`, `line-colour-thresholds-fill` and `line-colour-forced` × dark and light on T1, T2 and Canvas 2D (T1 = T2 under `golden:tier-parity`; Canvas 2D within ±1 device px), and `3d-colour-value-waterfall` and `3d-colour-thresholds-perspective`, whose front pose equals the 2D page |
 | `golden:engine-breach` | [T27](T27-time-series-style-axes-and-overlays.md) T27-009: breached spans in the state colour, the hatched breach ribbon with glyphs and problem series on top, in 2D and 3D, with a greyscale variant |
 | `golden:3d-style-forms` | [T27](T27-time-series-style-axes-and-overlays.md) T27-011: every §4.3 form at the default pose, and the front orthographic pose equal to the 2D page |
 | `golden:panel-style-editor` | [T27](T27-time-series-style-axes-and-overlays.md) §4.4: the Style section in both themes, with focus rings and an invalid field |
@@ -1106,6 +1108,7 @@ the merge train), nightly (release blocker).
 | `e2e:engine-labels` | From #69 Part 1 (ADR-0022, ADR-0023): the engine draws the threshold and event labels; two thresholds and three events give two and three keyboard-reachable labels and the same summary as Canvas 2D |
 | `e2e:text-fallback`, `e2e:text-dom-match` | From #69 Part 1 (T02 §9, VL-011): `Ωмир 東京 ✓ U+F8FF` draws with no `.notdef` (`probe-text` names Noto Sans, Noto Sans CJK, Symbols 2 and the last-resort box) and no 2D context; each tick label's advance and baseline within 1 px of a DOM span |
 | `e2e:panel-style-editor` | [T27](T27-time-series-style-axes-and-overlays.md) §4.4: keyboard only, a preset then 100 %, Log 10 and threshold areas; the preview and the saved spec match |
+| `e2e:colour-by` | [T30](T30-colour-by.md) T30-004 to T30-007: the editor's Colour by set with the keyboard alone (preview = saved spec); the colour bar's ticks and unit on a log axis; the tooltip's band and the bar caret; the 3D workspace control switching with 0 instance uploads; auto crossfades over the morph; forced colours: no bar, the band list and patterned spans |
 | `e2e:panel-fields-editor` | [T28](T28-field-configuration-and-import.md) §4.2: keyboard only, an override by regex with unit and colour, the live match count, `Alt+↑` reorder; the preview and saved spec match |
 | `e2e:panel-data-links` | [T28](T28-field-configuration-and-import.md) T28-007: a pinned tooltip offers the field link with encoded labels; a refused scheme is not offered |
 | `e2e:engine-camera` | From #68 Part C2a2 ([ADR-0030](../adr/0030-engine-camera-controller-on-main.md)), the fault build with `?probe=1`, project `lavapipe` (gated) and `swiftshader` (report-only with the WebGPU leg): #93's camera cases on engine frames, each step settled (< 250 ms inside a gesture): E1 100 seeded wheel steps keep the plot and the anchor (< 0.01 px; INT-002, T02-021); E2 a sub-minimum preview survives a wider external window (#68 Part A C3); E3–E6 non-fitting and wider labels during a Y zoom and after a refetch keep the plot until a layout transition releases the band, then the plot x is a fresh frame's (Part A C4, T02-011), the leftmost ink column of the first preview, last preview and final frames at the plot's x ± 1 device px; E7 axis drags and double clicks (INT-008); E8 a wheel and a drag on the gallery's `line-50` change the URL (INT-007) |
@@ -1469,6 +1472,35 @@ previous release (`max` 2) refuses a v3 row.
 | `golden:inspector` | T25-013, VL-014, VL-016: open and collapsed, dark, light and forced colours (opaque) | PR |
 | `bench:inspector-redraw` | The redraw comparison with a selection and the Inspector open against neither: p95 ≤ +10 % (MINOR); measures `backdrop-filter` and selection redraws | PR (report) |
 
+**AI observability ([T31](T31-ai-observability-ingest-model-and-cost.md), [T32](T32-ai-observability-content-evaluation-and-rca.md); design only, 2026-11-30)**
+
+Each gate's checks are in the §10 table of its design. GenAI fixtures come from `pulsus-synth`
+GenAI presets (agent trees, usage, evaluation events, inference-server and DCGM metrics) and the
+GenAI scenarios of the incident replay corpus (§4.5).
+
+| Gates | Design | Stage |
+|---|---|---|
+| `unit:aio-alias-table`, `unit:aio-anatomy`, `unit:aio-logical-call`, `unit:aio-forecast-backtest`, `unit:aio-run-tree`, `unit:aio-run-diff`, `unit:aio-river-widths`, `unit:aio-server-normalise`, `unit:aio-rag-metrics`, `unit:aio-change-point` | T31 §10 | PR |
+| `prop:aio-no-double-count`, `prop:aio-attribution-sum` | T31 §10 | PR |
+| `itest:aio-semconv-fixture`, `itest:aio-upstream-sdks`, `itest:aio-conformance`, `itest:aio-price-versions`, `itest:aio-burn-rate`, `itest:aio-rule-backtest`, `itest:aio-reconcile`, `itest:aio-costliest-runs`, `itest:aio-markers`, `itest:aio-instance-join`, `itest:aio-grouping` | T31 §10 | PR |
+| `e2e:aio-agent-run`, `e2e:aio-drill-path`, `e2e:aio-morph`, `golden:aio-views` | T31 §10 | PR |
+| `bench:aio-overview`, `bench:aio-deriver`, `bench:aio-run-10k`, `bench:aio-density`, `bench:aio-fleet-3d`, `bench:aio-cost-query` | T31 §7 | nightly |
+| `unit:aio-redact-corpus`, `unit:aio-numeric-grounding`, `prop:aio-regression-power`, `prop:aio-regression-fpr` | T32 §10 | PR |
+| `itest:aio-content-path`, `itest:aio-capture-ceiling`, `itest:aio-reveal-rbac`, `itest:aio-content-audit`, `itest:aio-content-retention`, `itest:aio-prompt-registry`, `itest:aio-sandbox-replay`, `itest:aio-evaluators`, `itest:aio-eval-events`, `itest:aio-eval-backpressure`, `itest:aio-golden-on-deploy`, `itest:aio-miss-precedes`, `itest:aio-security-events`, `itest:aio-detector-plugin`, `itest:aio-mcp-tools`, `e2e:aio-prompt-diff`, `e2e:aio-sessions` | T32 §10 | PR |
+| `eval:aio-grounding`, `eval:aio-safety-corpus`, `eval:aio-rca-corpus`, `eval:aio-nlq`; `bench:aio-content-put`, `bench:aio-reveal`, `bench:aio-eval-lag` | T32 §7, §10 | nightly |
+
+**Alert authoring: chart-bound and standalone rules ([T16](T16-alert-evaluator.md) §4.17; design only, 2026-11-30)**
+
+Each gate's setup and assertions are in the T16 §10 authoring table. Fixtures: `wire/fixtures/alert-rule-spec/`,
+`wire/fixtures/alert-links/hash.json` and the replay corpus (§4.5).
+
+| Gates | Design | Stage |
+|---|---|---|
+| `unit:rule-spec-links`, `unit:rule-query-hash` | T16 §10 | PR |
+| `itest:rule-links-not-evaluated`, `itest:rule-link-lifecycle`, `itest:rule-variables-bind-fanout`, `itest:rule-conditions`, `itest:board-overlays-read`, `itest:rule-list-filters`, `itest:rule-yaml-roundtrip`, `itest:rule-link-rbac` | T16 §10 | PR |
+| `e2e:panel-add-alert`, `e2e:promote-thresholds`, `e2e:panel-alert-overlays`, `e2e:alert-drawer-backtest`, `e2e:rule-drift-resync`, `e2e:standalone-rule-editor` | T16 §10 | PR |
+| `golden:panel-alert-overlays` (dark, light, greyscale, forced colours) | T16 §10, [T27](T27-time-series-style-axes-and-overlays.md) T27-013 | PR |
+
 ## 8. Security, tenancy & RBAC
 
 - Lean bug-report replays contain no telemetry values. Full replays are scope-checked on playback,
@@ -1670,3 +1702,5 @@ Meta-testing:
 | 1.97-rc | 2026-11-30 | #175 ([T22](T22-value-categorical-and-table-panels.md) I3, pie and donut; numbered after #174's 1.96-rc): §7.1 adds `unit:pie-guard`, `unit:pie-auto-zero`, `unit:category-other`, `unit:pie-layout`, `unit:pie-draw`, `unit:pie-chart`, `unit:pie-shares`, `itest:planned-partition`, `e2e:pie-guard` and `e2e:pie-table-view`; `golden:interim-gallery` adds `pie-six`, `pie-small` and `pie-guard`, `golden:greyscale` the three pies whole |
 | 1.98-rc | 2026-11-30 | #199 ([T24](T24-geo-schematic-and-widget-panels.md) A2, the Clock; numbered after #175's 1.97-rc): §7.1 `unit:wall-clock` hides at `2 min`, and adds `unit:clock-editor` |
 | 1.99-rc | 2026-11-30 | #69 Part 1 ([ADR-0044](../adr/0044-chart-3d-view-and-engine-rebind.md); numbered after #199's 1.98-rc): §7.1 adds `unit:camera-morph-ends`, `unit:camera-morph-path`, `unit:view-controller`, `unit:oblique-pose`, `unit:instance-depth`, `unit:lanes-2000`, `unit:route-rebind`, `unit:route-boot-race`, `unit:comparison-layers`, `unit:time-ticks-parity`, `unit:text-shape`, `unit:text-flow-sanitise`, `unit:atlas-font-hash`, `ci:msdf-gen`, `e2e:morph-3d-single`, `e2e:morph-3d-overlays`, `e2e:morph-3d-2000`, `e2e:engine-kind-swap`, `e2e:engine-labels`, `e2e:text-fallback`, `e2e:text-dom-match`; `e2e:no-dom-vis` checks the render worker; `golden:3d-forms` and `golden:3d-occlusion` cover the line |
+| 1.100-rc | 2026-11-30 | [T30](T30-colour-by.md) (Colour by): §7.1 adds `unit:colour-by`, `golden:engine-colour-by` and `e2e:colour-by` |
+| 1.101-rc | 2026-11-30 | Alerts on charts and standalone rules ([T16](T16-alert-evaluator.md) §4.17, [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md); design only): §7.1 adds `unit:rule-spec-links`, `unit:rule-query-hash`, `itest:rule-links-not-evaluated`, `itest:rule-link-lifecycle`, `itest:rule-variables-bind-fanout`, `itest:rule-conditions`, `itest:board-overlays-read`, `itest:rule-list-filters`, `itest:rule-yaml-roundtrip`, `itest:rule-link-rbac`, `e2e:panel-add-alert`, `e2e:promote-thresholds`, `e2e:panel-alert-overlays`, `e2e:alert-drawer-backtest`, `e2e:rule-drift-resync`, `e2e:standalone-rule-editor` and `golden:panel-alert-overlays` |

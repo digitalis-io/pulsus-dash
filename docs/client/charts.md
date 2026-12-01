@@ -198,6 +198,16 @@ band). State colours are never used for series (VL-003). They reach the marks on
 `StateEncoding` (`src/theme/stateEncoding.ts`, T02-004): each state has `colour` (its token per
 theme), and `themeColours(t).state[s]` is `StateEncoding[s].colour[t]`, used only by the threshold
 lines and labels. The marks take the state glyphs from `StateEncoding[s].glyph` as well.
+Chart code reads these through `StateColours` (`src/theme/stateColours.ts`), the CSS-free half of
+`StateEncoding` with the same `glyph`, `label`, `colour` and `textColour`; `StateEncoding` adds only
+the DOM `className`. Code a worker imports must use `StateColours`: a CSS module's dev hot update
+needs `document`, which a worker does not have.
+
+No worker entry (`src/**/*.worker.ts`) may reach CSS, a `.tsx` component, React, or a module using
+`document`, `window.`, `localStorage`, `sessionStorage` or `matchMedia` through its static value
+imports. `src/workerImports.test.ts` walks each worker's import graph and fails with the offending
+`module <- importer` chain. Constants a worker needs from DOM-side modules move to a leaf module,
+as `MAX_SERIES` did to `src/engine/canvas2d/limits.ts`.
 
 A series' colour depends only on its own labels and key, never on the chart, the order or the other
 series:
@@ -303,7 +313,9 @@ Heatmap cells use `ramp[min(8, floor(9 · count / max))]`; zero counts are not f
   inside the data still gives finite coordinates. Every area is filled under a plot clip before any
   stroke. `ChartFrame` sends `area: false` under `(forced-colors: active)` or
   `(prefers-reduced-transparency: reduce)` (`charts/useAreaAllowed.ts`). Bars, heatmaps and stats
-  are not shaded this way. The gallery's `line-area` and `line-area-manual` pages show it.
+  are not shaded this way. The gallery's `line-area` and `line-area-manual` pages show it. A line
+  spec's `style` other than the `auto` fill replaces this area ([Style and overlays](#style-and-overlays)).
+- **Style and overlays** (#405 and #406, T27 I-1 and I-2). See [below](#style-and-overlays).
 - **Stacked bars.** Categories (`labels[categoryLabel]`) stack in `categoryOrder`, then the unlisted
   ones by name; the first 500 are drawn. Bucket _i_ spans from its start to the next bucket's start
   (the last one by the previous step); bars are 1 px narrower than their span. When there are more
@@ -333,6 +345,288 @@ height: h − 72 }`, the window across it; the finite values' max is at `y + 1.5
   [T22 §5.1](../../designs/technical/T22-value-categorical-and-table-panels.md#51-seam-types-every-field-readonly-in-the-files));
   absent and `sparkline` leave it absent, which draws the sparkline (#297,
   [ADR-0037](../../designs/adr/0037-stat-graph-mode-none.md)).
+
+### Style and overlays
+
+A line spec's `style` ([T27 §5](../../designs/technical/T27-time-series-style-axes-and-overlays.md#5-interfaces),
+[ADR-0043](../../designs/adr/0043-line-spec-style.md)) is one `LineStyle` for every series: its
+`fill` and its `stack` (T27 I-1, #405), its draw members (T27 I-2, #406: below, [Draw
+styles](#draw-styles)) and its interpolation and missing data (T27 I-3, #407: below,
+[Interpolation and missing data](#interpolation-and-missing-data)); the value axes are #408 (below,
+[Value axes](#value-axes-t27-006)); the overlays follow in #409. A board's line panel resolves it from `vis.options` (`vis/style.ts` `resolveStyle`;
+the [board spec v20 keys](../server/boards-api.md#line-fill-and-stacking-v20), the [v22
+keys](../server/boards-api.md#line-draw-styles-v22) and the [v23
+keys](../server/boards-api.md#line-interpolation-and-missing-data-v23)):
+
+| Option         | Style                                                                | Default        |
+| -------------- | -------------------------------------------------------------------- | -------------- |
+| `fillOpacity`  | `fill: { opacity, gradient }`, 0–100; absent = `'auto'` (ADR-0036)   | auto           |
+| `gradientMode` | `none`, `opacity`, `hue` or `scheme` (only with `fillOpacity`)       | `none`         |
+| `stack`        | `stack: { mode, group }` for `normal` and `percent`; `none` = null   | `none` (line)  |
+| `stackGroup`   | the group, 1–40 of `A–Z a–z 0–9 space _ -`                           | `A`            |
+
+**Stacks** (T27-004, `stackSeries`). Each group (mode and group) stacks in legend order on the
+union of its members' sample times, in f64: a series without a finite sample at a time adds 0
+there and its own top is NaN there, so its line and band show the gap; `percent` divides each value
+by the group's sum of |v| at that time (×100; a sum of 0 gives every share 0; a pile is held within
+±100, so the shares' rounding never widens the axis past 100 %); a value ≥ 0 piles up
+from 0, one < 0 down from 0 in a pile of its own. The line strokes the tops, and the summary's min,
+max and last, the auto domain and the range morph's target are read from them. A percent stack's
+value axis is in `percent` (0–100 %), its minimum band too (`axisUnitOf`); the tooltip keeps the
+panel's unit. The hover rows carry each series' own value (`value`) and, stacked, the top it is
+drawn at (`drawn`: the dots and the click's nearest row use it); the tooltip adds a **Stacked
+total** row, the sum of the rows' own values.
+
+**Fill** (T27-003, `canvas2d/fill.ts`). With a value, every shown series is filled (no 1–4 cap, no
+selection cut-off; under a selection the unmatched fills dim to `opacity.dimmed` with their lines)
+before any stroke. A series' band runs from its base (a stacked series' bottom, else the plot's
+floor) to its line over each of the line's joins (ADR-0036 decision 3) and the joins across the
+plot's edges (`edgeJoins`), so it runs to the edges while a refresh glides the window. Each join is
+a trapezoid with vertical sides, split where its top crosses its base (a series changing pile),
+and clipped to the plot rectangle (so above the plot it fills from the top row and below it not at
+all, decision 4); slivers under 10⁻⁹ px² are dropped. The paint is vertical over the plot:
+
+| `gradientMode` | Paint                                                                                              |
+| -------------- | -------------------------------------------------------------------------------------------------- |
+| `none`         | the series colour at `fillOpacity` %                                                               |
+| `opacity`      | from `fillOpacity` % at the plot's top row to 0 at its floor                                       |
+| `hue`          | at `fillOpacity` %, the series hue turned +12° at the top and −12° at the floor in OKLCH (clipped to sRGB, `hueShift`) |
+| `scheme`       | each piece above a threshold row in its step's state colour (`direction` above or below, the most severe step crossed), else the series colour: breaches stand out |
+
+With `scheme` the line takes the same bands (T27-003: "each band of the line and fill in its step's
+state colour"). `schemeBands` (`engine/canvas2d/fill.ts`) cuts the plot at the threshold rows once;
+the fill's pieces (`schemePieces`) and the strokes share it, so both change colour at exactly the
+same row. Canvas 2D strokes each series once per band, clipped to the band's rows, in the band's
+state colour (`strokeBanded`; the series colour where no step is crossed), dimmed series included;
+a selected series' focus underlay keeps the focus colour. Without thresholds, or with another
+gradient, the line keeps its series colour.
+
+`ChartFrame` sends `fill: null` (no fill) with `area: false` under forced colours or reduced
+transparency (ADR-0036 decision 5). The engine draws the same polygons and paints
+([Engine › Styled fills and stacks](engine.md)): `engine/fixtures/style-stack.json` and
+`style-bands.json` (stacks, band polygons, scheme pieces and hue turns, written by
+`scripts/engine-fixtures-style.ts`) hold the TS results the Rust `dash-scene::style` equals bit for
+bit (`unit:style-geometry`, `unit:engine-fixtures`), and `layer.json` holds the four gallery pages
+below for the layout parity and the native goldens. **Limits:** the style is one per panel until
+field overrides (T28, #158) set it per series; bars take the keys with bars on the engine (#69);
+the 3D depth layers of the stacks (T27 §4.3) land with the 3D work. An older server refuses the
+keys (`board.json.unknownKey` at `…/vis/options/fillOpacity`), shown as "This server does not
+support these style options yet".
+
+#### Draw styles
+
+The draw members of `LineStyle` (T27-001, T27-005; #406) are optional on the seam: absent is
+today's picture (a solid `chart-line` stroke, no points, no transform), so a gallery or Explore
+spec without them draws as before. A board's line panel resolves them from its v22 options:
+
+| Option         | Style                                                                       | Board default     |
+| -------------- | --------------------------------------------------------------------------- | ----------------- |
+| `drawStyle`    | `draw`: `line`, `bars` or `points`                                          | `line`            |
+| `lineWidth`    | `width`, 0–10 CSS px in 0.5 steps; 0 draws no stroke                        | `chart-line` (1.5) |
+| `lineStyle`    | `dash`: `solid` (null), `dash` (`[on, off]`), `dot`                         | `solid`           |
+| `dash`         | the dash's `[on, off]`, integers 1–64 CSS px (only with `dash`)             | `[8, 4]`          |
+| `showPoints`   | `points`: `auto`, `always` or `never`                                       | `auto`            |
+| `pointSize`    | `pointSize`, the points' diameter, 1–40 CSS px                              | 5                 |
+| `transform`    | `negateY: true` for `negativeY`                                             | `none`            |
+| `barWidth`     | `bar.width`, 0.1–1 of the step                                              | 0.8               |
+| `barAlignment` | `bar.align`: `before`, `centre` or `after` the sample time                  | `centre`          |
+
+The geometry is `vis/drawStyle.ts`, in plot CSS px:
+
+- **The path** of a series (`seriesPath`): one vertex per drawn column (one per CSS px) at the
+  column's centre for each of its first, min, max and last samples in time order (a decimated
+  column keeps its extremes, so the coverage stays lossless), joined to the next column unless a
+  NaN lies between them (ADR-0036 decision 3), plus the joins to the samples just past each plot
+  edge (unsnapped), so the stroke runs to the edges while a refresh glides the window. A piece of
+  one vertex is a lone sample.
+- **Width.** A solid line is the plain line at `width`, its focus underlay 4 px wider.
+- **Dash** (`dashRuns`): `on` px drawn and `off` px skipped along each piece in screen space, from
+  its first vertex and continuous over its vertices (across columns); a dash that ends on a vertex
+  ends there. Each dash is stroked with butt ends and round joins at `width`.
+- **Dot** (`dotCentres`): discs of diameter `width` every `3 × width + 1` px along each piece (a gap
+  of `2 × width + 1`). A lone sample of a dashed or dotted line is a disc of radius `width`, as the
+  plain line's.
+- **Points** (`showsPoints`): discs of diameter `pointSize` at the path's in-window vertices;
+  `auto` draws them when the drawn mean spacing, (x of the last − x of the first in-window sample)
+  ÷ (count − 1), is at least `3 × pointSize + 4` px (a lone sample always), `always` always,
+  `never` not. `draw: 'points'` draws the points alone, at every drawn vertex. Points draw over the
+  line.
+- **Bars** (`barRects`): one rectangle per finite sample, `bar.width` × the series' step (its
+  smallest positive sample spacing; 1/20 of the window for one sample), before, centred on or after
+  the sample time, from its stacked base, else from the axis floor (0, or the axis minimum when 0 is
+  outside the axis) to the value, clipped to the plot. With more samples in the window than CSS px
+  columns, one 1 px bar per column spans the extremes of its bars instead. Bars are the series
+  colour at the fill opacity (opaque without one); no band fill or ADR-0036 area is drawn under
+  bars, points only or a width of 0.
+- **Negative-Y** (`negatedSeries`, `stackedOf`): every value is drawn as −v, negated before the
+  stack, so a stack piles down from 0, and the auto value domain keeps 0 at its top
+  (`negatedExtent`), so the picture hangs from 0; the hover rows keep v (`value`) with −v as `drawn`, and the
+  legend's Last, the table view and the CSV read the data, so they show v too.
+
+Under a selection the unmatched series' shapes are drawn at `opacity.dimmed` (no focus underlay);
+the range morph sweeps and fades them as it does the line. Canvas 2D draws the shapes in
+`canvas2d/drawStyle.ts`, clipped to the plot; the engine draws the same shapes
+([Engine › Draw styles](engine.md#draw-styles)) from `dash-scene::draw_style`, which equals the TS
+geometry bit for bit on `engine/fixtures/style-draw.json` (paths, dashes, dots, lone samples,
+`auto` points and bars, written by `scripts/engine-fixtures-draw.ts`; `unit:style-geometry`,
+`unit:engine-fixtures`). The gallery pages `line-styles` (2 px dashes with every point),
+`line-dots`, `line-points`, `line-bars` (stacked bars) and `line-negative` have native engine
+goldens and Canvas 2D baselines. **Limits:** one style per panel until field overrides (T28,
+#158), so the mirrored in/out picture (one series negated) needs them; the bars kind takes the keys
+with bars on the engine (#69); the 3D forms of T27 §4.3 (#410) draw the same drawn chunk per lane.
+
+#### Interpolation and missing data
+
+The interpolation members of `LineStyle` (T27-002; #407) are optional on the seam too: absent is
+today's picture (straight joins, a gap at every NaN). A board's line panel resolves them from its
+v23 options, storing only non-defaults:
+
+| Option              | Style                                                                       | Board default |
+| ------------------- | --------------------------------------------------------------------------- | ------------- |
+| `lineInterpolation` | `interpolation`: `linear`, `smooth`, `stepBefore` or `stepAfter`             | `linear`      |
+| `nulls`             | `nulls`: `{ mode: 'gap' }`, `{ mode: 'zero' }` or `{ mode: 'connect', belowMs }` | `gap`      |
+| `connectBelowMs`    | the connect span's `belowMs`, an integer ms ≥ 1 (only with `connect`); absent = any run | —   |
+| `gapAboveMs`        | `gapAboveMs`, an integer ms ≥ 1; absent = never                              | —             |
+
+The geometry is `vis/interpolation.ts`:
+
+- **Steps** (`interpolatePieces`): on a series' path (see [Draw styles](#draw-styles)), every join
+  between two columns gets a corner: `stepAfter` holds the first vertex's row to the next column
+  and then rises or falls there; `stepBefore` rises or falls at the first column and holds the next
+  vertex's row. A decimated column keeps its min/max capsule (T02-015), so the coverage is lossless.
+- **Smooth**: the monotone cubic of Fritsch and Carlson over each piece's chain of joins, in plot px
+  (`smoothTangents`, `hermite`). A vertex shared by two joins takes the mean of their secants, or 0
+  where they differ in sign (a local extreme, so the curve never overshoots it: the S1 fixture's
+  max is 10 exactly); each join's pair of tangents is then scaled into the circle of radius 3; a
+  piece's end takes its join's secant. A join under 4 px stays straight (the curve is within 0.5
+  px there); a longer one is cut into `ceil(dx / 2)` steps, at most 64. A column's capsule stays
+  vertical and breaks the chain.
+- **The fill** bends with the line: `bandPolygons` takes the mode and bends its joins
+  (`interpolateJoins`): a step holds each join's top and base at its start (`stepAfter`) or end
+  (`stepBefore`); smooth cuts each join into the steps of its top's and its base's curves. The
+  ADR-0036 `auto` area is the plain line's, so a step or smooth line with `fillOpacity` absent draws
+  no area, as a dashed one does.
+- **Missing data** is a data-space transform of the series as drawn (`stackedOf`, `missingData`),
+  so the fill, the stack, the hover and the 3D forms read the same samples. `zero` draws every NaN
+  as 0 before the values are negated and stacked; then, on each drawn series, `connect` drops a NaN
+  run whose bracketing finite samples are less than `connectBelowMs` apart (any run without it; a
+  run at either end joins nothing and stays), and `gapAboveMs` inserts a NaN half way between two
+  finite samples further apart than it, so the join breaks as at a NaN. The break is always a gap,
+  after `zero` and `connect`. A stacked series' base is cut and bridged with its top.
+- **Hover**: a zeroed NaN is drawn at 0 and its row's value is NaN; the tooltip and the crosshair's
+  text read **no value** (`rowValueText`), the row sorts last and adds nothing to the stacked
+  total. A bridged run has no samples, so the hover takes the nearest drawn one.
+
+A step or smooth line replaces the plain stroke with the shapes of `canvas2d/drawStyle.ts`
+(`replacesStroke`): solid, dashed or dotted along the bent path, butt ends and round joins; under a
+selection the unmatched series are dimmed shape by shape with no focus underlay, as the other draw
+styles. `connect`, `zero` and `gapAboveMs` alone keep the plain line, drawn from the transformed
+series. The engine draws the same ([Engine › Interpolation and missing
+data](engine.md#interpolation-and-missing-data)) from `dash-scene::interpolation`, equal to the TS
+bit for bit on `engine/fixtures/style-interp.json` (paths under each mode, band polygons under
+each mode, tangents, missing data and `zero`, written by `scripts/engine-fixtures-interp.ts`;
+`unit:style-geometry`, `unit:engine-fixtures`). The gallery pages `line-step` (`stepAfter`, filled
+20), `line-smooth` (smooth with every point) and `line-missing` (connected below 5 min, broken
+above 5 min) have native engine goldens and Canvas 2D baselines. **Limits:** one style per panel
+until field overrides (T28, #158); smooth is computed in screen space after decimation, so a zoom
+that changes the columns changes the curve; the bars kind takes the keys with bars on the engine
+(#69).
+
+#### Value axes (T27-006)
+
+A line spec's `axes` (T27 §5) are at most one `AxisSpec` per side. It is one type for both
+renderers: the `side` and `label` of #69 Part 1's per-group axes, with the scale, limits, decimals
+and placement of #408. Every member but `side` is optional, and an absent member is its default:
+
+- `scale`: `linear` (the default); `log` with `base` 2 or 10; `symlog` with `linearThreshold` c > 0.
+- `softMin`, `softMax`: they widen the auto domain only.
+- `min`, `max`: hard limits; they fix the domain.
+- `label`: drawn level above the axis's tick labels.
+- `decimals`: the tick labels' fraction digits (absent or null: the unit's three significant
+  digits).
+- `placement`: `auto` (the default) or `hidden` (the axis scales its series with no tick band).
+
+An axis with the defaults only is **plain**, and draws today's axis.
+
+A series binds to an axis through its style's `axis`, set per series in the spec's `seriesStyle`.
+A `seriesStyle` entry is a `SeriesStyle`, the members of `LineStyle` that override the spec's
+`style` for that series; until field overrides (T28, #158) the renderers read only its `axis`. A
+series is on the **right** when a right axis is specified and its style says `right`; any other
+series (`left`, `hidden` or none) is on the left.
+
+A board panel reads its stored [`vis.axes`](../server/boards-api.md#value-axes-v24) (`boards/axes.ts`
+`axisSpecs`). With no left axis stored, and every finite value above 0 and spanning more than 3
+decades, it takes a log 10 left axis (`panelRun.ts` `withAxes`, VIZ-014). The right axis for two
+series with incompatible units waits for field units (T28).
+
+The geometry is `vis/axes.ts`, mirrored in `dash_axes::scale` on `engine/fixtures/axes.json`. Every
+domain end, tick and label is equal; scale positions agree within 1e-12, because each runtime
+computes its own logarithms. Each axis model has its domain in **data units** (`min`, `max`): the
+summary, the pin, the camera and the tick labels use these. It also has its domain in **scale
+units** (`lo`, `hi`), where the marks are drawn:
+
+- **Linear**: today's ticks over [min(0, data min), data max]. Soft limits widen that extent. A hard
+  limit fixes its end, and the other end stays nice; the ticks are those inside, as with the pin.
+- **Log**: a value ≤ 0 has no position, so it is not drawn. The auto domain is the whole powers
+  around the positive data (and the left axis's positive thresholds). Ticks sit at whole exponents:
+  every m-th exponent (k mod m) for the smallest m whose labels are at least one label line and
+  2 px apart. Powers are exact (`pow10`, or exact doubling for base 2).
+- **Symlog**: sign(v)·log₁₀(1 + |v|/c). The candidate ticks are 0 and ±c·10^k. The auto domain
+  [min(0, data min), data max] is widened out to the nearest candidate. Ticks are 0, then, outward
+  on each side, each candidate that clears the last tick kept.
+- **The pin** (#93, data units) wins over every limit for the session. A pin that a log axis
+  cannot show (min ≤ 0) is ignored.
+
+**Drawing** (`canvas2d/axesLayout.ts`, the engine's `dash_scene::axes`). The series split into the
+left and the right **group**, and each group is drawn on its own axis:
+
+- **Two groups.** The left group is on the primary axis, drawn left of the plot. The right group is
+  on the second axis, right of the plot.
+- **One group, on the right.** When every shown series is on the right, the one axis is drawn on the
+  right, its tick labels in its first series' colour.
+- **Scale.** A plain axis keeps today's ticks: the primary's over its group's data and the
+  thresholds, the second's over its group's [min(0, lo), hi]. Any other axis is a `vis/axes.ts`
+  model over its group's data. Each group's values (and stacked bases) are drawn in its own axis's
+  scale units; the raw values stay in data units, for the hover.
+- **Canvas 2D projection.** Canvas 2D draws every mark through the primary axis's y mapping, so
+  the second group's values are projected from its axis's [lo, hi] onto the primary's
+  (`scaledFrame`). Each sample lands on the same pixel as on the engine's second Line item.
+
+Without a modelled axis, a label or a right group, today's value axis is drawn unchanged
+(`lineAxes` is null).
+
+The layout:
+
+- **Primary band.** Today's: measured (at least the minimum band) or held. A held band's tick
+  labels are today's compact forms of the data values.
+- **Second axis.** Its tick labels are left-aligned past `chart-tick + space.1` right of the plot,
+  in its first series' colour, and the plot is that band narrower. With `hidden` it takes no band.
+- **Label.** An axis's label is drawn level above its tick labels, in a band of one label line and
+  `space.1` above the plot. The left axis's label is left-aligned at the frame's left edge, the
+  right axis's right-aligned at the plot's right edge (clear of the frame's corner controls), in
+  that axis's colour.
+- **Decimals.** These give the tick labels exactly that many fraction digits after the unit's
+  scaling (`formatTick`, half up as `toFixed`).
+- **Thresholds** stay on the primary axis, in its scale.
+- **Hard limits** clip the marks to the plot.
+
+The summary's `excluded` counts, in the window, the values ≤ 0 on a log axis and the values outside
+a fixed range. `ChartFrame` shows them under the plot as "N ≤ 0 not shown" and "K values outside the
+fixed range" (`axisNoteText`).
+
+A line with axes does not tween its value domain on a range morph (`lineAutoDomain` is null).
+Value-axis gestures still move the pin in data units, linearly, so a drag on a log axis is not even
+along the screen.
+
+The gallery pages are `line-log` (rates five decades apart, two zeros not shown) and
+`line-two-axes` (a rate on the left and a latency on the right).
+
+**Limits:**
+
+- No legend ownership glyph yet. No board series can bind right before field overrides (T28,
+  #158); the chart colours its right axis.
+- An axis label is drawn level, not turned along the axis: the engine's text has no rotation.
+- The heatmap and bars kinds store their axes, but draw them once bars are on the engine (#69).
 
 ### Threshold lines (ADR-0022, #64 Part B)
 
@@ -665,6 +959,8 @@ shows `Loading`, and a visualisation change redraws the same result.
 
 ## Histogram transforms (#208 Part 1)
 
+The panel that draws them (Part 2) is [Histogram panel](histogram.md).
+
 The transforms of the histogram panel over raw values live in `src/vis/transforms/`
 ([T21](../../designs/technical/T21-time-and-distribution-panels.md) T21-012 to T21-016). Nothing in
 the app calls them yet: the panel, its Canvas 2D drawing, tooltip, meter popover, table and the
@@ -920,7 +1216,7 @@ disabled, and a caller's `caption` and `closeLabel` (#216 Part 2a: the Board lis
 `/t/:tenant/dev/gallery` (development and stub builds only: the route is in the router only when
 `import.meta.env.DEV` or `VITE_API_MODE` is not `http`, so `http` builds contain neither the route
 nor its chunk; CI checks the `http` build's manifest). There is no navigation entry. The page draws
-eighteen charts: thirteen frames from seeded synthetic data for the current window (`src/dev/synth.ts`,
+thirty-four charts: twenty-nine frames from seeded synthetic data for the current window (`src/dev/synth.ts`,
 `src/dev/gallery.ts`, seed `GALLERY_SEED` = 20261120 plus the entry index; keys from a development
 FNV-1a stand-in for `key_hash`, `src/dev/keyHash.ts`):
 
@@ -939,6 +1235,22 @@ FNV-1a stand-in for `key_hash`, `src/dev/keyHash.ts`):
 | `line-events`     | Request rate with deploy and change markers, 1 series × 1 440 points (`rps`): a deploy at 30 % of the window, and a config and a feature flag change 30 s apart at 70 %, gathered into a `+2` chip (#64 Part C)     |
 | `line-bytes-rate` | Network receive rate, 1 series × 1 440 points in bytes per second (synthetic base 2.5 MiB/s, amplitude 0.8 MiB/s, both scaled by the series' seeded factor), on IEC ticks: `0 B/s`, `512 KiB/s`, `1 MiB/s` … (#290) |
 | `stat-uptime`     | Uptime, 671 000 s → `7.77 d` (#290)                                                                                                                                                                                 |
+| `line-area`       | Shaded series with a partial span and a gap (#282 Part 2b)                                                                                                                                                          |
+| `line-area-manual` | Shaded series on a pinned axis [40, 80] (#282 Part 2b)                                                                                                                                                             |
+| `line-fill`       | Latency with a hue fill, 2 series × 240 points (ms), `fillOpacity` 35 (#405)                                                                                                                                        |
+| `line-stacked`    | Requests stacked, 4 series × 240 points (`rps`), the second only over 25–75 % of the window, the third with a NaN run at 40–50 %; opacity gradient 60 (#405)                                                       |
+| `line-percent`    | Share of requests by code, 3 series 100 % stacked, flat fill 70 (#405)                                                                                                                                              |
+| `line-breach`     | CPU (`percentunit`) filled and stroked in its threshold states: watch at 80 %, failing at 95 %, `scheme` 40 (#405)                                                                                                             |
+| `line-styles`     | Latency dashed, 2 px, with every point, 2 series × 24 points (#406)                                                                                                                                                |
+| `line-dots`       | Request baseline dotted, 2 px, 2 series × 240 points (#406)                                                                                                                                                         |
+| `line-points`     | GC pauses as points, 3 series × 60 points (#406)                                                                                                                                                                    |
+| `line-bars`       | Requests as stacked bars over time, 2 series × 30 points, opacity 85 (#406)                                                                                                                                         |
+| `line-negative`   | Transmit drawn below zero, stacked, opacity gradient 30 (#406)                                                                                                                                                      |
+| `line-step`       | Queue depth stepped (`stepAfter`) and filled 20, 2 series × 24 points (#407)                                                                                                                                       |
+| `line-smooth`     | Latency smoothed with every point, 2 series × 30 points (ms) (#407)                                                                                                                                                 |
+| `line-log`        | Request rates five decades apart (×1, ×100, ×10 000) on a log 10 axis; two zeros of the first counted as not shown (#408) |
+| `line-two-axes`   | A request rate on the left axis and a p99 latency bound right, each axis in its first series' colour, both labelled (#408) |
+| `line-missing`    | Consumer lag at 1 min: a 3 min NaN run bridged (`connect` below 5 min), a 12 min one kept, and 12 min without samples broken by `gapAboveMs` 5 min (#407)                                                         |
 
 and five bar charts (#173 Part 2, `src/dev/galleryBars.ts`), each a `barchartModel` in
 `CategoryChart`, horizontal, its canvas `--size-chart` high with the meter line below:
@@ -960,7 +1272,9 @@ The same window always gives the same pixels; the gallery is the corpus of
 The minimum value band (#93) widened the band of the line, bars and heatmap charts, so their
 baselines were re-baselined once under the `golden-update` label; stat is unchanged. The two #64 Part B
 entries, `line-extreme` (#97) and `line-events` (#64 Part C) got their baselines from CI under the same label;
-`line-bytes-rate` and `stat-uptime` (#290) got theirs in the pinned e2e container. They are not Rust parity fixtures:
+`line-bytes-rate` and `stat-uptime` (#290) got theirs in the pinned e2e container, as did the four
+#405 pages (`line-fill`, `line-stacked`, `line-percent`, `line-breach`), which are also native
+engine goldens (`dash-golden` `LAYER_PAGES`, from `layer.json`). They are not Rust parity fixtures:
 `scripts/engine-fixtures.ts` selects `PARITY_LINE_IDS` (`line-1`, `line-50`, `line-gaps`,
 `line-600`) and projects each summary to its parity fields, so `engine/fixtures/` is unchanged. The
 script (and `scripts/threshold-draw-probe.ts`) load a CSS module as a class-name proxy, so

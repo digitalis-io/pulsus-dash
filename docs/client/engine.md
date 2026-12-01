@@ -109,6 +109,108 @@ more draw per Line item; no compute pass, buffer or read-back (`area_cost`). `co
 value guides), 9 `chart-axis` (the baseline, one more guide instance at `Guides.baseline` =
 `round(plot.y + plot.h) − 1`); a guide takes its slot from its flags.
 
+**Styled fills and stacks** (#405, [T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md)
+T27-003, T27-004, [ADR-0043](../../designs/adr/0043-line-spec-style.md)). The spec's `style`
+parses into `LineSpec.style` (`dash_scene::style::LineStyle`: `fill` auto, none or a value with
+its gradient; `stack` none or a mode and group) and `threshold_direction`. Under a stack, `build`
+draws the data as `style::stack_chunk` gives it (`Stacked`: a chunk of the shown series' tops on
+their group's union times, every other series unchanged, each band's bases and each sample's own
+value, `raw`, parallel to the chunk's values). The render worker builds it once per data and stack
+(`Frames`' cache, a fresh local chunk id, so the renderer's resident values and column ranges
+never mix two stacks) and keeps the crossfade's previous one with the previous chunk; without the
+cache `build` stacks on the spot under a derived id (`source ^ 2⁶²`, `^ 2⁶¹` for percent). The
+summary, the auto domain and the range morph's target read the tops; a percent stack's axis is in
+`percent` (and so is its minimum band). With a fill value, `build` pushes a `MarkItem::Fill` before
+the new data's Line item: the series' band polygons (`style::band_polygons`, from each base or
+the floor, clipped to the plot on the CPU) as triangle fans whose vertex colours follow the paint
+(`fill_paint`, `scheme_pieces`), the unmatched series of a selection at `opacity.dimmed`, and the
+reveal's x during the range morph's sweep. The renderer draws the guides gathered before the item
+in a pass of their own, then the item (`dash-marks::fill`, `fill.wgsl`: positions through
+`view_proj` at z 0, straight-alpha sRGB vertex colours, no scissor, discard right of the reveal),
+then the Line item without guides, so the fill lies over the guides and under every stroke as on
+Canvas 2D. With a `scheme` fill the Line item of the left axis carries `bands` (`LineBand`s, top to
+bottom, from `style::scheme_bands`, the cuts the fill's pieces use; at most `MAX_LINE_BANDS`, 2D
+only): `write_view` maps each band's bottom row through `view_proj` to a device row, and the line
+fragment shader (`band_colour` in `common.wgsl`) takes the state colour of the band holding the
+fragment, so a stroke changes colour exactly at the threshold row on T1 and T2; a focus underlay
+and a band without a step keep their colours. It is one vertex buffer (grown to a power of two, never shrunk) and one draw per frame,
+the same on T1 and T2; the `auto` fill keeps the area pass above. Hover rows carry the raw value
+and, stacked, `drawn` (the top), where the overlay's dots and the click's nearest row are placed.
+`Stacked` keeps every layer in data space (times, tops, bases) for the depth layers of T27 §4.3,
+which land with the 3D work (#69, #410).
+
+#### Draw styles
+
+**Draw styles** (#406, T27-001, T27-005). `LineStyle` also parses the draw members (`draw`,
+`width`, `dash`: solid, `[on, off]` or dot, `points`, `pointSize`, `negateY`, `bar`), each absent
+one at today's picture (`dash_scene::draw_style`). The Line item strokes at the style's width.
+For a dash, dots, bars, points only or a width of 0 (`replaces_stroke`), `build` pushes a
+`MarkItem::Marks` in place of the Line item's strokes: the shapes of `draw_style::style_shapes`
+(the Rust mirror of `vis/drawStyle.ts`, equal bit for bit on `engine/fixtures/style-draw.json`)
+for every shown series, with `series` the count it stands for (`series_of`); for a solid line with
+points on, a second `Marks` item (series 0) follows the Line item. A dash is one
+`OverlayShape::Segment` per pair of a dash's vertices, butt at the dash's own ends and round at
+its joins; dots, lone samples and points are discs; bars are rectangles. Colours are the series
+colour at the item's alpha (the bars' fill opacity; `opacity.dimmed` for a selection's unmatched
+series; the crossfade's share), quantised as Canvas 2D's `withAlpha`. The renderer draws the
+guides gathered before the item, then the item through the overlay's shape pipeline
+(`overlay.wgsl`: an instanced quad per shape in device px, the segment's coverage clamp(r + 0.5 −
+d⊥) with a disc past a round end and the box overlap past a butt end), scissored to the item's
+plot and discarded right of the reveal's x, the same on T1 and T2. Negative-Y builds the drawn
+chunk negated before the stack (`stack_chunk`, cached as a stack is, under `source ^ 2⁶⁰` without
+the cache); `raw` keeps v for the hover, and the auto domain keeps 0 at its top. The shapes are built per frame from the drawn chunk in
+data space, so the 3D forms (#410) can draw the same chunk per lane.
+
+#### Interpolation and missing data
+
+**Interpolation and missing data** (#407, T27-002). `LineStyle` also parses `interpolation`
+(`linear`, `smooth`, `stepBefore`, `stepAfter`), `nulls` (`{ mode: 'gap' | 'zero' }` or
+`{ mode: 'connect', belowMs }`) and `gapAboveMs`, each absent one at today's picture
+(`dash_scene::interpolation`, the Rust mirror of `vis/interpolation.ts`, equal bit for bit on
+`engine/fixtures/style-interp.json`). A step or smooth line counts as `replaces_stroke`: `build`
+pushes its `MarkItem::Marks` in place of the Line item's strokes, and `style_shapes` strokes the
+path as `interpolate_pieces` bends it, solid (one `OverlayShape::Segment` per pair of vertices,
+round at the joins, as the dashes), dashed or dotted along it. With a fill value the Fill item's
+polygons bend the same way (`style::band_polygons_in` with the mode, `interpolate_joins`). The
+missing data is in the drawn chunk, in data space: `stack_chunk` draws a NaN as 0 under `zero`
+before it negates and stacks, then applies `connect` and the break-above to each drawn series
+(`missing_data_changed`: the bridged NaN samples dropped, a NaN sample inserted half way across a
+join longer than `gapAboveMs`), its bases and `raw` kept parallel; `raw` keeps the data's own values,
+so a zeroed NaN hovers as NaN. That chunk is cached as a stack is (`Stacked::built_for`: the source,
+the stack, negation, `nulls` and the break-above), under `source ^ 2⁵⁹` and 19 bits of the
+settings' FNV-1a hash without the cache. The hover sends a NaN value as JSON `null`; the client's
+`WasmFrame` reads it back as NaN, and the tooltip reads "no value". The shapes are built per frame
+from the drawn chunk, so the 3D forms (#410) can draw the same chunk per lane with the same bends.
+
+#### Value axes
+
+**Value axes** (#408 on #69 Part 1's per-group axes, T27-006). `LineSpec.axes` is the one
+`AxisSpec` (`spec.rs`): the side and label of #69 Part 1 with the `scale`, soft and hard limits,
+`decimals` and `placement` of #408, each absent member at its default. `AxisSpec::scale_spec`
+builds the internal `dash_axes::scale::ScaleSpec` that `resolve_axis` reads. `LineSpec.series_style`
+maps a series key to a `SeriesStyle`, which is `style::LineStyle` (its `axis` is an
+`AxisPlacement`). `build` keeps #69 Part 1's grouping: the left and right groups, the right one the
+primary when it is alone or the left group is late. For each group's axis (`dash_scene::axes`):
+
+- a plain spec (or none) keeps #69 Part 1's axis (`value_axis`, `forms::right_axis`);
+- any other is a model over the group's drawn data (`axes::group_model`), scaled to the series the
+  2D view draws (a late group's all of them), so the morph's 2D endpoint is the 2D picture. It is
+  laid out as a `ValueAxis` in its scale units (`axes::primary_axis`, `axes::second_axis`), with
+  its labels from `format_tick` and none under `hidden`;
+- an axis's label goes in a title band above the plot (`text_layer::axis_title`).
+
+When a model needs it (log or symlog; in 3D also a hard limit), the drawn chunk is rebuilt with
+each group's series in its axis's scale units (`axes::scale_groups`, bases included, `raw` in data
+units), under an id that derives from its source, the models and the groups (bit 57). The left and
+right subsets are cut from it, so each Line item, its 3D lanes included, maps its own axis
+linearly. In 3D a value outside a hard limit is NaN: the plot's clip does not reach the lanes. The
+thresholds are mapped into the primary axis's scale (`axes::lines_in_scale`). A hard limit clips
+the 2D list to the plot. The summary's `excluded` counts what each group's axis does not show (in
+the a11y JSON as `{"nonPositive", "outside"}`).
+
+The summary's value axis and the stage's domain stay in data units, so the camera's pins are
+unchanged. A 3D pick reports the data value (`hover::Pick3dItem::scale`, `scale::from_scale`).
+
 `Renderer::render` returns `Some(DrawnEvent)` only for a complete frame at a non-zero size with at
 least one item (the `drawn` event of ADR-0019, #90; Part C emits it).
 
@@ -665,7 +767,7 @@ wins:
 | # | Condition | Engine |
 |---|---|---|
 | 1 | The flag (the URL's `?engine=`, else the build's `VITE_ENGINE`) is `canvas2d` | Canvas 2D |
-| 2 | The session is marked failed (`failFlag.ts`: a trap, a second device loss, or a failed boot, below) | Canvas 2D |
+| 2 | Three engine failures in a row this session (`failFlag.ts` `bootPolicy`: traps, second device losses or failed boots, below) | Canvas 2D |
 | 3 | `?mode=mtr` or `?mode=static` (MT-R is #269, Static's PNGs #270) | Canvas 2D |
 | 4 | No `OffscreenCanvas`, or neither WebGPU nor WebGL2 | Canvas 2D |
 | 5 | `?mode=st` (or `?mode=st-t2`, the same on WebGL2, #69 Part 1), not cross-origin isolated, or no `Atomics.waitAsync` | the routing engine on the **single-thread engine** (`mode: 'st'`, [below](#the-single-thread-engine-part-c2d2)) |
@@ -676,13 +778,46 @@ There are two overrides, and only `canvas2d` does anything: `?engine=canvas2d` o
 way, [Build, test and CI](../development/build-and-ci.md#end-to-end-tests)). The URL beats the
 build: `?engine=wasm` opts a page of a pinned build in.
 
-**A failed boot marks the session** (`markOnFailure` in `failFlag.ts`, plan #256 §4.2). When the
-engine does not boot (the integrity check refuses the wasm twice, a compile error, status 3 or 4,
-or no status in 10 s), its frames stay on Canvas 2D with no notice, as before, and the session is
-marked, so later pages take row 2 and make no engine request. The page's single `load()` promise
-marks at most once. A module without the engine (the unit tests' `absent.ts`: `compileEngine`
+**Every tier before Canvas 2D** (`bootChain.ts`). A boot that fails tries the next tier: the
+shared-memory engine (MT) on WebGPU, which falls to WebGL2 in the worker when WebGPU has no
+adapter or refuses the device; then MT forced to WebGL2 (a WebGPU start that threw or hung); then
+the single-thread engine (ST) on WebGL2, with the ST banner's `fallback` text. A page that cannot
+run MT (not cross-origin isolated, no `Atomics.waitAsync`, `?mode=st`) starts at ST. A build defect
+(`EngineAbsent`, `AtlasStale`) or a wasm the manifest refuses (`EngineIntegrity`) stops at once. The device asks for no features and for limits
+clamped to the adapter's (`dash_gpu::requested_limits`), so an adapter below a WebGPU default still
+gets a device. A WebGPU engine whose worker throws before its first `drawn` restarts once on
+WebGL2 instead of failing the session.
+
+**The boot timeout starts when the worker runs.** The render worker posts `loaded` as its script
+(with every import) starts; `BOOT_TIMEOUT_MS` (10 s) runs from there to its status. Fetching the
+worker's script is not timed by it, so a slow network (a tunnel, a dev server's unbundled module
+graph) is not a failed boot; the script has its own ceiling, `LOAD_TIMEOUT_MS` (60 s). A throw in
+the worker's boot reports status 4 with what threw, at once.
+
+**A failed boot marks the session** (`markOnFailure` in `failFlag.ts`, plan #256 §4.2). When no
+tier boots (the integrity check refuses the wasm twice, a compile error, status 3 or 4, a worker
+error, no status in 10 s of `loaded`, or no `loaded` in 60 s), its frames stay on Canvas 2D with
+no notice, as before, and the session is marked with the reason (`sessionStorage`
+`pulsus-dash.engine-failed-reason`). A page counts once, however often it marks.
+
+**A past failure retries; it never sticks** (`bootPolicy` in `failFlag.ts`). The mark
+(`sessionStorage` `pulsus-dash.engine-failed`) is the count of consecutive failures in the
+session:
+
+| Count on load | The page |
+|---|---|
+| 0 | boots the engine as usual |
+| 1 or 2 | retries the boot in the background: engine-kind frames draw on Canvas 2D at once (`data-engine-reason="retrying:<count>:<reason>"`, console `pulsus engine: retrying:<count>:<reason>`), and rebind to the engine if it boots, which clears the mark; a retry that fails keeps the mark, one higher, and the next load retries again |
+| 3 or more | stays on Canvas 2D without an engine request (row 2, `boot-failed:<reason>`) |
+
+The retry counts itself before it starts (`beginRetry`), so a boot that traps or hangs the tab is
+counted even though it never settles: a crash loop stops after three loads. A trap later on a page
+whose retry booted continues that count rather than starting at 1. Whenever the page draws on
+Canvas 2D because the engine failed (a boot, a retry, a trap, or three failures), the engine-mode
+banner says so with a **Retry GPU** button: it clears the count and reloads, so the engine boots
+again. A forced or unsupported page shows no banner. A module without the engine (the unit tests' `absent.ts`: `compileEngine`
 throws `EngineAbsent`) is not marked, so building the engine takes effect at the next reload; the
-console still shows `pulsus engine unavailable: …`.
+console still shows `pulsus engine: failed: …`.
 
 **Labels on the engine** (#69 Part 1, ADR-0031). Engine line frames draw their own axis labels,
 tick text, and threshold and event labels, placed with the Canvas 2D rules
@@ -769,7 +904,7 @@ One routing frame per `ChartFrame`, bound on its first spec:
 
 - **Bind.** A line spec waits for the engine to boot, then transfers the canvas
   (`transferControlToOffscreen`) to the render worker; any other kind, or an engine that did not
-  boot (status 4, a compile or integrity failure, or no status in 10 s; `console.warn`), goes to
+  boot on any tier (status 4, a compile or integrity failure, or no status in 10 s), goes to
   Canvas 2D on the same canvas. The engine loads on the first chart frame: `wasm/engine.ts` is a
   lazy chunk.
 - **State.** The routing frame keeps the latest spec, data, time window, theme, events, selection
@@ -785,7 +920,25 @@ One routing frame per `ChartFrame`, bound on its first spec:
   boot settles; a frame disposed meanwhile creates nothing.
   A boot slower than `BOOT_WAIT_MS` (1 s; `BOOT_TIMEOUT_MS` covers only the worker's first status
   reply) does not keep the frame on Loading: it draws on Canvas 2D meanwhile and rebinds to the
-  engine when the boot completes.
+  engine when the boot completes. Every frame of an engine kind rebinds in the same task as the
+  boot's completion, however late it is.
+- **Why not the engine.** Each frame host (the canvas's parent, ChartFrame's host) carries
+  `data-engine-reason` while its frame is not on the engine, and none once it is:
+
+  | Value | Meaning |
+  |---|---|
+  | `boot-pending` | the engine is still booting; Canvas 2D meanwhile |
+  | `retrying:<count>:<reason>` | a failure earlier in the session (`<count>` in a row, the last for `<reason>`): the engine is booting again; Canvas 2D meanwhile |
+  | `boot-failed:<reason>` | the boot failed on every tier (`<reason>` names each), or three boots in a row failed this session |
+  | `unsupported-kind` | the frame's kind is not in `ENGINE_KINDS` |
+  | `forced` | `?engine=canvas2d`, a `VITE_ENGINE=canvas2d` build, or a mode the engine does not serve (`?mode=mtr`, `static`) |
+  | `unsupported-browser` | no OffscreenCanvas or no GPU API |
+  | `failed:<reason>` | this frame or the engine failed after boot (`surface`, `readback`, `trap`, `engine`) |
+
+  The boot's outcome is logged once per page at info level in every build:
+  `pulsus engine: ready on wasm-webgpu|wasm-webgl2`, `pulsus engine: failed: <reason>`, or, on a
+  page that never starts the engine, `pulsus engine: off: <reason>`. Each tier that fails before
+  the next is tried logs `pulsus engine: <tier> failed: <reason>; trying <next>`.
 - **3D.** Each bind reports `view3d` (`available: true` on the engine, `false` on Canvas 2D) and
   replays the frame's view as a cut; see [the 3D view](engine-3d.md).
 - **Fallback.** A frame the engine cannot draw (`failed`: its surface, or three failed read-backs in
@@ -1356,12 +1509,13 @@ at 0, with a `chart-draw` measure (`detail: {kind: 'line', series, frame}`); see
 
 | Condition | Behaviour |
 |---|---|
-| No WebGPU adapter or device | WebGL2; neither: status 4, every frame on Canvas 2D |
+| No WebGPU adapter or device | WebGL2 in the same worker; neither: status 4, and the next tier (see "Every tier before Canvas 2D" above) |
+| The render worker throws on WebGPU before its first `drawn` | one restart on WebGL2; every engine frame moves to a fresh canvas, with the notice |
 | `failed` (surface, read-back) | that frame falls back |
 | Device lost (handled at once, also while the loop is idle: the worker wakes itself) | one new device on the same canvases; if it lands on another tier (WebGPU lost, only WebGL2 left), every engine frame moves to Canvas 2D with the notice (`failed{tier}`) and later frames use the new tier; a second loss within 60 s, or no device at all, is fatal |
 | The render worker throws after a `drawn`, the first time on the page | one restart: new render and pool workers from the same `Module`; every engine frame moves to a fresh transferred canvas, replayed, with the notice |
-| The engine does not boot (integrity refused twice, a compile error, status 3 or 4, or no status in 10 s) | every frame stays on Canvas 2D without a notice; the session flag is set (not for a build without the engine) |
-| A throw before any `drawn`, a second throw, a restart without status 1 or 2 in 10 s, or `fatal` | the session flag is set (`sessionStorage` `pulsus-dash.engine-failed`, and in memory for the page); every engine frame falls back; later frames and pages use Canvas 2D |
+| No tier boots (integrity refused twice, a compile error, status 3 or 4, a worker error, no status in 10 s of the worker's `loaded`, or no `loaded` in 60 s) | every frame stays on Canvas 2D without a notice, `data-engine-reason="boot-failed:<reason>"`; the session flag is set with its reason (not for a build without the engine) |
+| A throw before any `drawn`, a second throw, a restart without status 1 or 2 in 10 s, or `fatal` | the session flag is set (`sessionStorage` `pulsus-dash.engine-failed`, and in memory for the page); every engine frame falls back; later frames on the page use Canvas 2D; later pages retry (above) |
 | A data or spec error | the frame's data or spec is cleared; `console.error` once |
 
 Without storage the flag lasts for the page only; a reload tries the engine again.
@@ -1371,10 +1525,14 @@ Without storage the flag lasts for the page only; a reload tries the engine agai
 - `?engine=canvas2d` on any page draws it with Canvas 2D (labels included); `&mode=t2` forces
   WebGL2; `data-engine` on the canvas and the `<html>` attributes show what runs. On a build pinned
   with `VITE_ENGINE=canvas2d` (the e2e builds), `?engine=wasm` opts in.
-- After a failed boot the tab stays on Canvas 2D: clear `sessionStorage`
-  `pulsus-dash.engine-failed` (or open a new tab) to try the engine again.
-- The console: `pulsus engine unavailable: <reason>` (e.g. `engine_integrity_failed`),
-  `pulsus engine: frame <id> spec|data: <error>`.
+- After a failed boot the next load retries the engine on its own; after three in a row the tab
+  stays on Canvas 2D until **Retry GPU** in the banner (or clearing `sessionStorage`
+  `pulsus-dash.engine-failed`, or a new tab). A frame host's `data-engine-reason` says why a
+  frame is not on the engine.
+- The console: `pulsus engine: ready on <tier>`, `pulsus engine: failed: <reason>` (e.g.
+  `mt: engine status worker error: …`), `pulsus engine: retrying:<count>:<reason>`,
+  `pulsus engine: off: <reason>`, `pulsus engine: <tier>
+  failed: <reason>; trying <next>`, `pulsus engine: frame <id> spec|data: <error>`.
 - The fault build (`VITE_ENGINE_FAULTS=1`, e2e only) takes `&fault=`: `surface` (the first line
   frame fails its surface), `trap` (the render worker throws after its first `drawn`, once),
   `trap2` (after every `drawn`), `gap` (ten samples of the first frame's first series become NaN),
@@ -1459,9 +1617,10 @@ manifest (4177) and the dev server (5175), in two Chromium projects of the engin
 - `e2e:mode-matrix` (plan #256): M1 the engine with no flag (both projects) and M2 a board's line
   panel on the engine with its stat on Canvas 2D, on the release BFF; M3 `?engine=canvas2d`, M5–M12
   each fallback condition (no OffscreenCanvas, `mode=static`, `st`, `mtr`, not isolated, no GPU
-  API, no `Atomics.waitAsync`, a failed session) on Canvas 2D with no engine request; M4 the pinned
-  fault build; the integrity leg, then a reload with no engine request; M13–M14 the engine and the
-  integrity leg on `vite preview`; M15 the engine on the dev server.
+  API, no `Atomics.waitAsync`, three failures this session, with the Retry GPU banner) on Canvas
+  2D with no engine request; M4 the pinned fault build; the integrity leg, then a reload that
+  retries the engine and boots; M13–M14 the engine and the integrity leg on `vite preview`; M15 the
+  engine on the dev server.
 - `e2e:engine-recovery` and the engine leg of `e2e:csp-violations`.
 - `e2e:shim-fuzz` (project `probe`: lavapipe, the probe build's BFF on port 4175, this spec only):
   two probe frames with the gallery's `line-50` data take 10⁴ seeded ops (resize, time window,

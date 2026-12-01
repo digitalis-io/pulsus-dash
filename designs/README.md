@@ -38,6 +38,7 @@ never reused or renumbered. A removed requirement keeps its ID and is marked *Wi
 | `SRF` | 04 Surfaces | | `ENT` | 11 Enterprise |
 | `VIZ` | 05 Visualisation catalogue | | `SCN` | 13 Core flow storyboard (acceptance scenarios) |
 | `EST` | 15 Estate navigation | | `INF` | 16 Infrastructure model |
+| `AIO` | 17 and 17a AI observability | | | |
 | — | 12 Roadmap (milestones; no requirements) | | | |
 
 Technical designs use `Tnn-NNN` for their own design rules (e.g. `T06-014`).
@@ -58,7 +59,8 @@ collaborator, and the action is in the audit log.
 - **Priority:** MUST, SHOULD or MAY.
 - **Milestone:** the earliest milestone in which it MUST be met (see [12](product/12-roadmap.md)).
 - **Audiences:** who it serves, using the short names NOC, SRE, Platform, Engineer, Business, Support,
-  IC (incident commander) and Admin (see [01a](product/01a-audiences-and-perspectives.md)).
+  IC (incident commander) and Admin (see [01a](product/01a-audiences-and-perspectives.md)); the AI
+  observability docs add ML (ML platform engineer), FinOps and Security ([17](product/17-ai-observability.md) §2.1).
   The storyboard characters are Sam (SRE), Priya (Engineer) and Lee (Platform).
 - **Acceptance:** observable and testable. Prefer Given/When/Then, and use numbers wherever
   [09](product/09-performance-contract.md) gives them.
@@ -147,6 +149,8 @@ See the sections below. They are completed as documents are promoted.
 | 13 | [Core flow storyboard](product/13-core-flow-storyboard.md) | Review |
 | 15 | [Estate navigation](product/15-estate-navigation.md) | Review |
 | 16 | [Infrastructure model: clouds, Kubernetes and generic components](product/16-infrastructure-model.md) | Review |
+| 17 | [AI observability](product/17-ai-observability.md): personas, journeys, surfaces, phase 1 | Review |
+| 17a | [AI observability: quality, safety and intelligence](product/17a-ai-observability-quality-and-intelligence.md): phases 2 and 3 | Review |
 
 ### Technical
 
@@ -175,7 +179,10 @@ See the sections below. They are completed as documents are promoted.
 | T27 | [Time-series style, axes and overlays](technical/T27-time-series-style-axes-and-overlays.md) (#159) | Review |
 | T28 | [Field configuration and import](technical/T28-field-configuration-and-import.md) (#158) | Review |
 | T29 | [3D forms of the metrics kinds](technical/T29-3d-forms-of-the-metrics-kinds.md) (#404) | Review |
-| — | [PulsusDB requirements](technical/pulsusdb-requirements.md) | Sent; rev. 7 (2026-11-29) adds R18 (patterns for a query's lines) |
+| T30 | [Colour by series, value or thresholds](technical/T30-colour-by.md) (owner request, 2026-11-30) | Review |
+| T31 | [AI observability: ingest, data model, cost and views](technical/T31-ai-observability-ingest-model-and-cost.md) | Review |
+| T32 | [AI observability: content, evaluation, detection and RCA](technical/T32-ai-observability-content-evaluation-and-rca.md) | Review |
+| — | [PulsusDB requirements](technical/pulsusdb-requirements.md) | Sent; rev. 7 (2026-11-29) adds R18 (patterns for a query's lines); rev. 8 (2026-11-30, draft) adds R19–R23 for AI observability |
 
 **Not yet promoted:** these remain drafts in `plans/tech/`.
 - T10 auth & data scopes (blocked on O1);

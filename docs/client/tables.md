@@ -163,10 +163,19 @@ replace the grid without an API change.
   instant is in the interval) get the `selection` background and a 2 px leading `focus` bar. The
   others are not dimmed.
 - **Cells** (`vis/table/cells.ts`, `charts/table/cells.tsx`). `cellContent` is a pure description
-  that every renderer draws the same way, and this part draws four types:
+  that every renderer draws the same way, and this part draws five types:
   - `auto`: numbers right-aligned, in tabular digits and the field unit; times
     `YYYY-MM-DD HH:mm:ss` in the board zone; strings left-aligned.
   - `colorText`: the text in its state colour, with the glyph and a hidden state name.
+  - `colorBackground` (T22-025, Table 5-7): the cell filled behind its text, by its threshold
+    state. `basic` (the default) is the state colour at 20 % alpha; `gradient` is the threshold
+    ramp up to the state, left to right (the state colours from ok in severity order, `--state-ramp`
+    from `stateRampClass`), at the same alpha. The value keeps the `text` colour and the glyph its
+    state text colour, so the text reads on every fill in both themes; a hidden state name follows.
+    With `row: true` every cell of the row without a fill of its own takes this cell's state
+    (`rowTint`: the first such column shown). A cell without a state (no thresholds, or no value)
+    is not filled. The cell carries `data-tint` (the state) and `data-tint-mode`. Forced colours
+    draw no fill. Fills come from the state tokens only, through `StateEncoding`.
   - `state`: the glyph and the state name.
   - `link`: a template with `${__value}`, `${__value.raw}`, `${<field>}`, `${__from}` and
     `${__to}`, each URL-encoded. Only http(s) and relative URLs are kept, and the link opens with
@@ -216,8 +225,9 @@ The editor's options card for a table (T22 §4.7.9) has:
 - `Join by`, shown with two or more refs and offering the preview's labels.
 - `Frozen columns`.
 - `Columns`. Each column has a handle that Alt+↑/↓ moves (the move animates for 120 ms, and not
-  under reduced motion), a visibility checkbox, a `Cell` select (Auto, Coloured text, State or
-  Link, with the link's URL and Label in an inline disclosure) and `Width`.
+  under reduced motion), a visibility checkbox, a `Cell` select (Auto, Coloured text, Coloured
+  background, State or Link; the background's Fill, State colour or Threshold ramp, and `Colour
+  the whole row`, and the link's URL and Label, in an inline disclosure) and `Width`.
 
 A cell type that needs thresholds says `Needs thresholds` inline. Group by and the footer arrive
 with #418.
@@ -266,7 +276,11 @@ with #418.
   (`e2e:table-panel`, on the `table-cpu` and `table-mem` transcripts).
 
 The fixtures are in `client/src/dev/tableSynth.ts`. The gallery is `/t/<tenant>/dev/tables`
-(`?page=table-basic`, `?page=table-10k`), in dev and stub builds.
+(`?page=table-basic`, `?page=table-cells`, `?page=table-10k`), in dev and stub builds.
+`?page=table-cells` shows the `colorBackground` fills; `golden:gallery table-cells`
+(`e2e/golden-gallery.spec.ts`) holds it in dark and light, and
+`src/charts/table/colorBackground.test.tsx` (`unit:table-color-background`) the cell and row
+fills.
 
 ## Designs
 

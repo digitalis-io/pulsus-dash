@@ -58,6 +58,7 @@ fn viewport(three_d: bool, keys: &[&str]) -> Viewport {
         selection: Arc::new(SelectionIn::new(keys.iter().copied(), None, None)),
         fit: None,
         fade: None,
+        stacked: None,
         view: ViewInputs {
             p: if three_d { 1.0 } else { 0.0 },
             ..ViewInputs::default()

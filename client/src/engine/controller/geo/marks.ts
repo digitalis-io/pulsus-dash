@@ -4,7 +4,7 @@
  * code units (JavaScript `<`). Pure and renderer-free: any engine that paints a geomap reuses it.
  */
 import type { GeoMapSpec } from '../../api';
-import type { State } from '../../../theme/stateEncoding';
+import type { State } from '../../../theme/stateColours';
 import type { GeoFrame } from '../../../vis/geo/frame';
 import { uOf, vOf, worldPx } from './project';
 
