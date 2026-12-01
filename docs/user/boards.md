@@ -238,7 +238,11 @@ screen query again (even for a range they showed before), and the others when th
 **Refresh.** **Refresh now**, and each auto-refresh tick, reruns every panel on screen: under a
 relative range ("Last 1 hour") with the range moved to now, under an absolute range with the same
 range. A query still running is cancelled first, so each panel makes one request. Panels off
-screen refresh when they scroll in.
+screen refresh when they scroll in. An auto-refresh tick waits while the board is still loading the
+last refresh: it runs as soon as that finishes, so a slow board refreshes once per round and never
+cancels its own answers. Panels that ask exactly the same question at the same time share one
+request. A line chart refreshes only its newest data; what it holds outside the window for pans
+and zooms is fetched again when you move to it, or after a couple of minutes.
 
 **Saved refresh and time zone.** A board can save an auto-refresh interval and a time zone (**Save
 refresh and time zone** in Edit mode). Opened from a link without a time, or from a board link, it
@@ -1183,7 +1187,7 @@ On the right is the selected variable's form. Only the fields its kind takes are
 | **Include All** and **All value** | Query, Custom | Offer **All**, sent as the **All value** regex; empty sends `.*` |
 | **Default to All** and **Default** | Query, Custom | What the board shows with no choice in the address: All, or the values you type (one per line with **Several values**). Empty: the first listed value. For a Custom variable each default must be one of its values. Type values as they are: a value starting with `$` is stored escaped |
 | **Sort** | Query, Custom | **As listed**, **A to Z**, **Z to A**, **0 to 9** or **9 to 0** (numbers first, then the other values A to Z) |
-| **Refresh** | Query | **On load** (the list is read once per visit) or **On time change** (read again when the time range changes) |
+| **Refresh** | Query | **On load** (the list is read once per visit) or **On time change** (read again when the time range changes; an auto-refresh tick or **Refresh now** keeps the list, and the values you see stay while a new list loads) |
 
 Each problem shows under its field as you type, with the same text a save would give: for example
 "Uses a later variable" under **Values query**, "Invalid default" under **Default** when a Custom

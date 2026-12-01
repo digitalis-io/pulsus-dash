@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.18-rc · 2026-12-01 |
+| **Version** | 1.19-rc · 2026-12-01 |
 | **Milestone** | M-UI1 (metrics, step/level, dedupe, cancel, passes P0–P4, human budgets, expressions) → M-UI2 (all signals, R2/R9 fallbacks, fusion, approach prefetch) → M-UI3 (local placement, R5/R6 fallbacks, Postgres fallback pyramids, level-split) → M-UI4 (virtual sources, BFF joins, agent budgets) → M-UI5 (Board variables, 200 viewports) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
 | **Source draft** | plans/tech/T07-scene-query-planner.md (not tracked) |
@@ -527,6 +527,15 @@ Store-backed panels are fresh per bucket, not per window epoch: a return to an e
 painted from held data without a query; a relative refresh refetches only the volatile buckets;
 Refresh now refetches every held bucket.
 
+*v1 (refresh churn, 2026-12-01):* a relative refresh refetches only the volatile buckets of the
+visible run. The flanks and the ladder keep a volatile bucket fetched under the same refresh epoch
+for up to 2 min past its anchor (`PREFETCH_MAX_AGE_MS`): an auto-refresh tick sends one request per
+line panel, and the flanks and ladder levels are fetched again when they are older, or when a pan or
+zoom makes them the visible run. An auto-refresh tick waits while a query of the previous cycle is
+still in flight and goes once it settles ([02](../product/02-information-architecture.md) IA-020);
+panels that send the same non-store request at the same time share one fetch, keyed by the full
+request, the tenant's scope and the refresh epoch (only requests in flight are shared).
+
 #### T07-013 — Changes re-plan only dependents
 **MUST** — A change to a Context member or a Board variable MUST re-bind only the viewports the
 dependency index lists for it. Other viewports keep their generation and their data.
@@ -539,6 +548,12 @@ over the first listed value); the key carries each referenced variable's `VarVal
 (`{values: […]}` or `{all: regex}`) as `[name, value]` pairs, so a pick re-queries only the panels
 whose pairs change. A variable query references only earlier variables, so the lists load in spec
 order and a dependent's list is fetched again when a value it uses changes.
+
+*v1 (refresh churn, 2026-12-01):* a `timeChange` list is fetched again on a change of the time
+range (`from`, `to` or the zone), not on an auto-refresh tick or Refresh now, which move a relative
+window under the same range. While a list loads for a new window only, the variable keeps its
+newest list, and the lists are compared by content, so a variable whose values do not change
+re-binds no viewport.
 
 #### T07-031 — Structured values render only in allowlisted contexts
 **MUST** — A structured variable value (the literal picks or the All of a defined Board variable,
@@ -1327,3 +1342,4 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.16-rc | 2026-11-27 | #304 ([ADR-0038](../adr/0038-page-range-store-and-scope-lease.md)): T07-012 v1 (line panels prefetch one window either side, then the 3×/9× zoom-out ladder; store-backed freshness per bucket); §4.6 v1 note (P2 coarse at width / 4, P3 fine after 120 ms, P4 flanks, the ladder as P5, no linger, cap 6) |
 | 1.17-rc | 2026-11-29 | #204: §4.14 board panels use the v1 expression form over refs A–D (board spec v15, T22 §6.6): the reference token rule, no expression over an expression, one planned query per ref; the expansion cases and the `itest:planner-expressions` case shared in `wire/fixtures/expressions/expand.json` |
 | 1.18-rc | 2026-12-01 | #543 ([ADR-0070](../adr/0070-stable-top-k-in-the-bff.md)): §0 the stable top-k unwrap joins the planning rewrites and `LogicalKey` gains the request's rank; new §4.15 and T07-032 (a ranked range top-k is selected once over the window in the BFF: the spine, the statistics, groups, outer operations, declines and the capped-read fallback); §4.14 expression sources are not ranked; §10 tests; SRF-079 row |
+| 1.19-rc | 2026-12-01 | Refresh churn: T07-012 v1 note (a relative refresh refetches only the visible run's volatile buckets; flanks and the ladder keep theirs up to 2 min; an auto-refresh tick waits for the previous cycle; identical non-store requests in flight share one fetch); T07-013 v1 note (`timeChange` lists follow a time-range change, not an auto-refresh tick; a reloading list keeps its values) |
