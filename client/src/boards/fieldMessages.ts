@@ -224,13 +224,15 @@ export function queriesUnsupported(f: FieldError): boolean {
 }
 
 const STYLE_POINTER =
-  /^(?:\/sections\/\d+)?\/panels\/\d+\/vis\/options\/(?:fillOpacity|gradientMode|stack|stackGroup|drawStyle|lineWidth|lineStyle|dash|showPoints|pointSize|transform|barWidth|barAlignment)$/;
+  /^(?:\/sections\/\d+)?\/panels\/\d+\/vis\/options\/(?:fillOpacity|gradientMode|stack|stackGroup|drawStyle|lineWidth|lineStyle|dash|showPoints|pointSize|transform|barWidth|barAlignment|lineInterpolation|nulls|connectBelowMs|gapAboveMs)$|^(?:\/sections\/\d+)?\/panels\/\d+\/vis\/axes$/;
 
 /**
  * Whether `f` is an older server's refusal of a line's style options (#405, T27 §6): a server
  * before the style version answers `board.json.unknownKey` at a panel's `…/vis/options/fillOpacity`
  * (or `gradientMode`, `stack`, `stackGroup`; from #406 the draw-style keys of v22, `drawStyle`
- * to `barAlignment`), shown as "This server does not support these style
+ * to `barAlignment`; from #407 the interpolation keys of v23, `lineInterpolation`, `nulls`,
+ * `connectBelowMs` and `gapAboveMs`; from #408 the axes of v24, at `…/vis/axes`), shown as "This
+ * server does not support these style
  * options yet". (The client's own check refuses the keys on another kind before the save.)
  */
 export function styleUnsupported(f: FieldError): boolean {

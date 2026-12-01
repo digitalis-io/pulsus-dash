@@ -1,5 +1,5 @@
 /**
- * Board spec v22 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
+ * Board spec v24 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
  * Part 1 §3.2–3.4, v4 by plan #215 §3.7: tags, accepted and kept; v5 by plan #198 Part 1 §4.1:
  * widgets, query optional, text and clock; v6 by plan #216 Part 1 §4.1: the board list; v7 by plan
  * #234 Part 1 §3.3: the geomap; v8, the units version, by #290 §3.1: `vis.unit`; v9, the variables
@@ -14,7 +14,9 @@
  * `fillOpacity`, `gradientMode`, `stack` and `stackGroup`; v21, the histogram version, by #208:
  * the kind `histogram` and its options; v22, the draw-style version, by #406: a line's
  * `drawStyle`, `lineWidth`, `lineStyle`, `dash`, `showPoints`, `pointSize`, `transform`, `barWidth`
- * and `barAlignment`): the server's validator
+ * and `barAlignment`; v23, the interpolation version, by #407: a line's `lineInterpolation`,
+ * `nulls`, `connectBelowMs` and `gapAboveMs`; v24, the axes version, by #408: `vis.axes`): the
+ * server's validator
  * (`server/internal/spec/shape.go`, `validate.go`) ported to parsed JSON, canonical JSON and panel
  * ids. The two are held together by the shared fixtures `api/fixtures/board-spec/`.
  *
@@ -29,6 +31,8 @@ import type {
   ClockZone,
   FieldError,
   GridPos,
+  PanelAxes,
+  PanelAxis,
   PanelSpec,
   PanelVisKind,
   VisOptions,
@@ -46,6 +50,7 @@ import {
 import { FILTER_LABEL } from '../state/boardParams';
 import { REFRESH_INTERVALS } from '../state/contextSearch';
 import { MAX_THRESHOLD_STEPS } from '../vis/thresholds';
+import { AXIS_LABEL_MAX, AXIS_LIMIT, AXIS_MEMBERS, AXIS_PLACEMENTS, axisScaleValid } from './axes';
 import { isLegendFormat } from '../vis/legendFormat';
 import { isUnitSuffix, UNIT_IDS } from '../vis/units';
 import { fits, overlaps } from './layout';
@@ -217,7 +222,26 @@ const visShape = [
   // Board spec v10 (#204): the legend name template.
   opt('legendFormat', tString),
   opt('options', { kind: 'rawObject' }),
+  // Board spec v24 (#408, T27 §6): the value axes, left and right.
+  opt('axes', obj([opt('left', obj(axisShape())), opt('right', obj(axisShape()))])),
 ];
+
+/** One value axis's members (board spec v24, `shape.go` `axisShape`). */
+function axisShape(): Field[] {
+  return [
+    opt(
+      'scale',
+      obj([req('kind', tString), opt('base', tNumber), opt('linearThreshold', tNumber)]),
+    ),
+    opt('softMin', tNumber),
+    opt('softMax', tNumber),
+    opt('min', tNumber),
+    opt('max', tNumber),
+    opt('label', tString),
+    opt('decimals', tNumber),
+    opt('placement', tString),
+  ];
+}
 
 /** The shape of an object key's members (`OPTION_MEMBERS`): each a required string. */
 function membersShape(names: readonly string[]): ValueType {
@@ -787,6 +811,71 @@ function checkRules(c: Collector, b: BoardSpec): void {
       }
       if (v.kind === 'histogram') histogramRules(`${pointer}/options`, v.options);
     }
+    if (v.axes !== undefined) axes(`${pointer}/axes`, v.kind, v.axes);
+  };
+  // The value axes (board spec v24, the axes version, #408, T27 §6; `validate.go` `axes`): line and
+  // bars take both, a heatmap its left axis's scale only, any other kind none.
+  const axes = (pointer: string, kind: PanelVisKind, a: PanelAxes): void => {
+    if (kind !== 'line' && kind !== 'bars' && kind !== 'heatmap') {
+      c.add(pointer, 'board.json.unknownKey');
+      return;
+    }
+    for (const side of ['left', 'right'] as const) {
+      const x = a[side];
+      if (x === undefined) continue;
+      const sp = `${pointer}/${side}`;
+      if (kind === 'heatmap') {
+        if (side === 'right') {
+          c.add(sp, 'board.json.unknownKey');
+          continue;
+        }
+        for (const k of AXIS_MEMBERS) {
+          if (k !== 'scale' && x[k] !== undefined) c.add(`${sp}/${k}`, 'board.json.unknownKey');
+        }
+      }
+      axis(sp, x);
+    }
+  };
+  const axis = (pointer: string, x: PanelAxis): void => {
+    const s = x.scale;
+    const log = s?.kind === 'log';
+    if (s !== undefined && !axisScaleValid(s))
+      c.add(`${pointer}/scale`, 'board.axes.scale.invalid');
+    const limit = (k: 'softMin' | 'softMax' | 'min' | 'max'): boolean => {
+      const v = x[k];
+      if (v === undefined) return true;
+      const ok = Number.isFinite(v) && Math.abs(v) <= AXIS_LIMIT && (!log || v > 0);
+      return ok;
+    };
+    const bad = (k: 'softMin' | 'softMax' | 'min' | 'max'): void => {
+      c.add(`${pointer}/${k}`, `board.axes.${k}.invalid`);
+    };
+    if (!limit('softMin')) bad('softMin');
+    if (!limit('softMax')) bad('softMax');
+    else if (x.softMin !== undefined && x.softMax !== undefined && limit('softMin')) {
+      if (!(x.softMin < x.softMax)) bad('softMax');
+    }
+    if (!limit('min')) bad('min');
+    if (!limit('max')) bad('max');
+    else if (x.min !== undefined && x.max !== undefined && limit('min')) {
+      if (!(x.min < x.max)) bad('max');
+    }
+    if (x.label !== undefined) {
+      str(`${pointer}/label`, x.label, (l) =>
+        runes(l) > AXIS_LABEL_MAX ? 'board.axes.label.invalid' : null,
+      );
+    }
+    const d = x.decimals;
+    if (d !== undefined && !(Number.isInteger(d) && d >= 0 && d <= 10)) {
+      c.add(`${pointer}/decimals`, 'board.axes.decimals.invalid');
+    }
+    if (x.placement !== undefined) {
+      str(
+        `${pointer}/placement`,
+        x.placement,
+        oneOf(AXIS_PLACEMENTS, 'board.axes.placement.invalid'),
+      );
+    }
   };
   // The unit (`validate.go` `unit`, #290 §3.1), after the legend: a widget has none; the id is
   // one of UNIT_IDS; a suffix with custom only, of 1 to 16 code points, no White_Space or Cc.
@@ -933,6 +1022,19 @@ function checkRules(c: Collector, b: BoardSpec): void {
       c.add(`${pointer}/barWidth`, invalid('barWidth'));
     }
     enumOf('barAlignment', o.barAlignment, OPTION_VALUES.barAlignment);
+    // A line's interpolation and missing data (board spec v23, the interpolation version, #407,
+    // T27 §6): the connect span, an integer ms ≥ 1, only with connect; the break-above, an integer
+    // ms ≥ 1.
+    enumOf('lineInterpolation', o.lineInterpolation, OPTION_VALUES.lineInterpolation);
+    enumOf('nulls', o.nulls, OPTION_VALUES.nulls);
+    const cb = o.connectBelowMs;
+    if (cb !== undefined && (o.nulls !== 'connect' || !(Number.isInteger(cb) && cb >= 1))) {
+      c.add(`${pointer}/connectBelowMs`, invalid('connectBelowMs'));
+    }
+    const ga = o.gapAboveMs;
+    if (ga !== undefined && !(Number.isInteger(ga) && ga >= 1)) {
+      c.add(`${pointer}/gapAboveMs`, invalid('gapAboveMs'));
+    }
     // The table's own keys (the table version, #414), in OPTION_ORDER.
     if (kind === 'table') tableOptions(pointer, o);
   };
@@ -1333,6 +1435,8 @@ export function optionValueValid(kind: PanelVisKind, key: OptionKey, v: unknown)
   if (key === 'gradientMode') options['fillOpacity'] = 0;
   // A dash is checked with the dash line style, the key it belongs to (board spec v22).
   if (key === 'dash') options['lineStyle'] = 'dash';
+  // A connect span is checked with connect, the mode it belongs to (board spec v23).
+  if (key === 'connectBelowMs') options['nulls'] = 'connect';
   options[key] = v;
   const panel = {
     id: 'p-1',

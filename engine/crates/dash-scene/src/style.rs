@@ -19,6 +19,10 @@ use dash_scales::{Range64, tick_y};
 use dash_tokens::Rgba8;
 use dash_wire::{Chunk, ChunkBuilder, ChunkId, SeriesMeta};
 
+use crate::interpolation::{
+    BandJoin, Interpolation, Nulls, gap_above_of, interpolate_joins, missing_data_changed,
+    transforms_missing, zero_nulls,
+};
 use crate::spec::{ThresholdLine, ThresholdState};
 
 /// A fill's gradient (T27-003).
@@ -113,6 +117,19 @@ pub struct LineStyle {
     /// Absent = 0.8 of the step, centred.
     #[serde(default)]
     pub bar: crate::draw_style::BarStyle,
+    /// Absent = linear (T27-002, #407).
+    #[serde(default)]
+    pub interpolation: crate::interpolation::Interpolation,
+    /// Absent = gap.
+    #[serde(default)]
+    pub nulls: crate::interpolation::Nulls,
+    /// Break a join between finite samples further apart than this, ms; None = never.
+    #[serde(default)]
+    pub gap_above_ms: Option<f64>,
+    /// The value axis the series is drawn on (T27-006): read per series from `seriesStyle`
+    /// (`hidden` draws it on the left scale with no tick band); None = left.
+    #[serde(default)]
+    pub axis: Option<crate::spec::AxisPlacement>,
 }
 
 /// Which way thresholds are worse (the `scheme` fill's steps): the line spec's
@@ -255,13 +272,27 @@ pub fn stack_series(series: &[(Vec<f64>, Vec<f64>, Option<StackStyle>)]) -> Vec<
 pub struct Stacked {
     /// The data it was built from (a cache key).
     pub source: ChunkId,
-    /// The stack (None: none) and the negative-Y transform it was built under (a cache key).
+    /// The stack (None: none), the negative-Y transform and the missing-data handling (T27-002,
+    /// #407) it was built under (cache keys).
     pub style: Option<StackStyle>,
     pub negate: bool,
+    pub nulls: Nulls,
+    pub gap_above_ms: Option<f64>,
     pub chunk: Arc<Chunk>,
     pub bases: Vec<Option<Vec<f64>>>,
     pub raw: Arc<[f64]>,
     pub percent: bool,
+}
+
+impl Stacked {
+    /// Whether this was built from `source` under `style`'s value transforms (a cache hit).
+    pub fn built_for(&self, source: ChunkId, style: &LineStyle) -> bool {
+        self.source == source
+            && self.style == style.stack
+            && self.negate == style.negate_y
+            && self.nulls == style.nulls
+            && self.gap_above_ms == gap_above_of(style)
+    }
 }
 
 /// The times of series `s` of `c`.
@@ -270,29 +301,34 @@ fn times_of(c: &Chunk, s: usize) -> Vec<f64> {
     (0..n).map(|k| c.t_ms(s, k)).collect()
 }
 
-/// Whether `style` draws other values than the data's: a stack or the negative-Y transform.
+/// Whether `style` draws other values than the data's: a stack, the negative-Y transform or the
+/// missing-data handling (T27-002).
 pub fn transforms_values(style: &LineStyle) -> bool {
-    style.stack.is_some() || style.negate_y
+    style.stack.is_some() || style.negate_y || transforms_missing(style)
 }
 
 /// The first `shown` series of `c` as drawn under `style` (one group: the panel's style), as a
-/// chunk `id`: negated first (T27-005, every series), then stacked (T27-004); `raw` keeps each
-/// sample's own value. None when `style` neither stacks nor negates, or a series cannot be
-/// rebuilt.
+/// chunk `id`: a NaN drawn as 0 under `zero` (T27-002), negated (T27-005, every series), stacked
+/// (T27-004), then `connect` and the break-above on each drawn series (T27-002); `raw` keeps each
+/// sample's own value (a zeroed NaN stays NaN). None when `style` transforms no value, or a series
+/// cannot be rebuilt.
 pub fn stack_chunk(c: &Chunk, shown: usize, style: &LineStyle, id: ChunkId) -> Option<Stacked> {
     if !transforms_values(style) {
         return None;
     }
     let st = style.stack.clone();
     let negate = style.negate_y;
+    let zero = style.nulls == Nulls::Zero;
+    let gap = gap_above_of(style);
     let shown = shown.min(c.series.len());
     let input: Vec<(Vec<f64>, Vec<f64>, Option<StackStyle>)> = (0..c.series.len())
         .map(|s| {
             let v = c.series_values(s);
+            let v = if zero { zero_nulls(v) } else { v.to_vec() };
             let v = if negate {
                 v.iter().map(|x| -x).collect()
             } else {
-                v.to_vec()
+                v
             };
             (times_of(c, s), v, st.clone().filter(|_| s < shown))
         })
@@ -303,19 +339,36 @@ pub fn stack_chunk(c: &Chunk, shown: usize, style: &LineStyle, id: ChunkId) -> O
     let mut bases = Vec::with_capacity(stacked.len());
     for (s, out) in stacked.into_iter().enumerate() {
         let meta: SeriesMeta = c.series[s].clone();
-        b.push_series(meta, Some(&out.times), &out.top).ok()?;
-        if negate {
-            raw.extend(out.raw.iter().map(|x| -x));
-        } else {
-            raw.extend_from_slice(&out.raw);
+        // The data's own values on the drawn times: never zeroed, never negated.
+        let own = on_times(&input[s].0, c.series_values(s), &out.times);
+        let missing = missing_data_changed(
+            &out.times,
+            &out.top,
+            out.base.as_deref(),
+            &own,
+            style.nulls,
+            gap,
+        );
+        match missing {
+            Some(m) => {
+                b.push_series(meta, Some(&m.ts), &m.top).ok()?;
+                raw.extend_from_slice(&m.raw);
+                bases.push(m.base);
+            }
+            None => {
+                b.push_series(meta, Some(&out.times), &out.top).ok()?;
+                raw.extend_from_slice(&own);
+                bases.push(out.base);
+            }
         }
-        bases.push(out.base);
     }
     Some(Stacked {
         source: c.id,
         percent: st.as_ref().is_some_and(|s| s.mode == StackMode::Percent),
         style: st,
         negate,
+        nulls: style.nulls,
+        gap_above_ms: gap,
         chunk: Arc::new(b.finish()),
         bases,
         raw: Arc::from(raw),
@@ -381,18 +434,8 @@ pub fn clip_rect(poly: &[Pt], r: &PlotRect) -> Vec<Pt> {
     }
 }
 
-/// One join: x0 → x1, its top and bottom rows at each end.
-struct Join {
-    x0: f64,
-    x1: f64,
-    t0: f64,
-    t1: f64,
-    b0: f64,
-    b1: f64,
-}
-
 /// TS `joinPolys`.
-fn join_polys(j: &Join) -> Vec<Vec<Pt>> {
+fn join_polys(j: &BandJoin) -> Vec<Vec<Pt>> {
     let d0 = j.b0 - j.t0;
     let d1 = j.b1 - j.t1;
     if d0 == 0.0 && d1 == 0.0 {
@@ -436,7 +479,8 @@ pub(crate) fn first_at(ts: &[f64], t: f64, after: bool) -> usize {
 }
 
 /// TS `bandPolygons`: the band polygons of one series (CSS px, clipped to the plot): `top` its
-/// drawn values, `base` its band's bottom per sample (None: the plot's floor), on `domain`.
+/// drawn values, `base` its band's bottom per sample (None: the plot's floor), on `domain`, with
+/// straight joins.
 pub fn band_polygons(
     ts: &[f64],
     top: &[f64],
@@ -444,6 +488,20 @@ pub fn band_polygons(
     w: Range64,
     plot: &PlotRect,
     domain: Range64,
+) -> Vec<Vec<Pt>> {
+    band_polygons_in(ts, top, base, w, plot, domain, Interpolation::Linear)
+}
+
+/// TS `bandPolygons` with its `mode`: the joins bend as the line's do (T27-002, #407,
+/// [`crate::interpolation::interpolate_joins`]) before they are cut into polygons.
+pub fn band_polygons_in(
+    ts: &[f64],
+    top: &[f64],
+    base: Option<&[f64]>,
+    w: Range64,
+    plot: &PlotRect,
+    domain: Range64,
+    mode: Interpolation,
 ) -> Vec<Vec<Pt>> {
     let n = column_count(plot);
     if n == 0 || w.hi.partial_cmp(&w.lo) != Some(std::cmp::Ordering::Greater) {
@@ -473,7 +531,7 @@ pub fn band_polygons(
         gap = false;
     }
     let mut joins = Vec::new();
-    let join = |x0: f64, i: usize, x1: f64, j: usize| Join {
+    let join = |x0: f64, i: usize, x1: f64, j: usize| BandJoin {
         x0,
         x1,
         t0: yt(i),
@@ -490,7 +548,7 @@ pub fn band_polygons(
         }
     };
     let len = ts.len().min(top.len());
-    let edge = |a: Option<usize>| -> Option<Join> {
+    let edge = |a: Option<usize>| -> Option<BandJoin> {
         let a = a?;
         if a + 1 >= len || !finite(a) || !finite(a + 1) {
             return None;
@@ -523,7 +581,7 @@ pub fn band_polygons(
         joins.extend(edge(right));
     }
     let mut out = Vec::new();
-    for j in &joins {
+    for j in &interpolate_joins(joins, mode) {
         if ![j.t0, j.t1, j.b0, j.b1].iter().all(|v| v.is_finite()) || j.x1 <= j.x0 {
             continue;
         }

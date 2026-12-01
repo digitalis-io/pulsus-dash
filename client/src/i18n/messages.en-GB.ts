@@ -204,6 +204,7 @@ export const messages = {
   'panel.untitled': 'Untitled panel',
   'panel.explore': 'Open in Explore: {title}',
   'panel.fullScreen': 'Full screen: {title}',
+  'panel.view3d': 'View in 3D: {title}',
   'panel.menu': 'Panel menu: {title}',
   'panel.editPanel': 'Edit panel',
   'panel.copyQuery': 'Copy query',
@@ -657,6 +658,25 @@ export const messages = {
   'field.board.options.transform.invalid': 'Choose None or Negative Y.',
   'field.board.options.barWidth.invalid': 'Use a bar width from 0.1 to 1.',
   'field.board.options.barAlignment.invalid': 'Choose Before, Centre or After.',
+  'field.board.options.lineInterpolation.invalid':
+    'Choose Linear, Smooth, Step before or Step after.',
+  'field.board.options.nulls.invalid': 'Choose Gaps, Connect or Zero.',
+  'field.board.options.connectBelowMs.invalid':
+    'Use a whole number of milliseconds from 1, with Connect.',
+  'field.board.options.gapAboveMs.invalid': 'Use a whole number of milliseconds from 1.',
+  'field.board.axes.scale.invalid':
+    'Choose Linear, Log 2, Log 10, or Symlog with a threshold above 0.',
+  'field.board.axes.softMin.invalid':
+    'Use a number up to 10^15 in size, below the soft maximum; above 0 on a log axis.',
+  'field.board.axes.softMax.invalid':
+    'Use a number up to 10^15 in size, above the soft minimum; above 0 on a log axis.',
+  'field.board.axes.min.invalid':
+    'Use a number up to 10^15 in size, below the maximum; above 0 on a log axis.',
+  'field.board.axes.max.invalid':
+    'Use a number up to 10^15 in size, above the minimum; above 0 on a log axis.',
+  'field.board.axes.label.invalid': 'Use at most 64 characters.',
+  'field.board.axes.decimals.invalid': 'Use a whole number from 0 to 10.',
+  'field.board.axes.placement.invalid': 'Choose Auto or Hidden.',
   'field.board.options.order.invalid': 'Choose Newest first or Oldest first.',
   'field.board.options.level.invalid': 'Choose Tag or None.',
   'field.board.options.dedupe.invalid': 'Choose Off, Exact, Numbers or Signature.',
@@ -1141,6 +1161,11 @@ export const messages = {
   'gallery.linePoints': 'GC pauses as points',
   'gallery.lineBars': 'Requests as stacked bars over time',
   'gallery.lineNegative': 'Transmit drawn below zero',
+  'gallery.lineStep': 'Queue depth stepped, filled',
+  'gallery.lineSmooth': 'Latency smoothed, with every point',
+  'gallery.lineMissing': 'Consumer lag: short gaps bridged, long ones kept, breaks over 5 min',
+  'gallery.lineLog': 'Request rates five decades apart on a log axis',
+  'gallery.lineTwoAxes': 'Request rate and p99 latency on two axes',
   'gallery.statUptime': 'Uptime',
   'gallery.statGrid': 'p99 latency by service',
   'gallery.statDelta': 'Requests against a day before',
@@ -1172,6 +1197,8 @@ export const messages = {
   'chart.view3d': '3D view',
   'chart.view3dKey': '3D view (T)',
   'chart.view3dUnavailable': '3D needs the GPU engine',
+  'chart.view3dOpen': 'View in 3D',
+  'chart.view3dOpenKey': 'View in 3D (T)',
   'chart.view3dLook': '3D look',
   'chart.view3dTag': '3D',
   'chart.view3dWaterfall': 'Waterfall',
@@ -1184,6 +1211,8 @@ export const messages = {
   'chart.crosshair.value': '{time}: {name} {value}, {index} of {total}',
   'chart.tooltip.range': 'Rows {from}–{to} of {total}',
   'chart.tooltip.stackedTotal': 'Stacked total',
+  'chart.tooltip.noValue': 'no value',
+  'chart.axis.nonPositive': '{n} ≤ 0 not shown',
   'chart.unsupported': 'This browser cannot draw charts.',
   'chart.wheelHint': 'Hold {key} to zoom',
   'chart.engineRecovered': 'Recovered from an error: this chart uses the basic renderer.',

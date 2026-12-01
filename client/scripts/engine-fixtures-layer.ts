@@ -76,6 +76,9 @@ function recordingCtx(s: Sources, labels: string[], strokes: Stroke[]): Record<s
   const stack: { dash: number[]; clip: boolean }[] = [];
   const ctx: Record<string, unknown> = {
     setTransform: nop,
+    // The axis titles (#408): turned along the plot.
+    translate: nop,
+    rotate: nop,
     fillRect: nop,
     clearRect: nop,
     arc: nop,
@@ -329,6 +332,13 @@ export function layerRows(
     fromGallery('line-points'),
     fromGallery('line-bars'),
     fromGallery('line-negative'),
+    // #407 (T27-002): interpolation and missing data.
+    fromGallery('line-step'),
+    fromGallery('line-smooth'),
+    fromGallery('line-missing'),
+    // #408 (T27-006): value axes.
+    fromGallery('line-log'),
+    fromGallery('line-two-axes'),
     {
       id: 'thresholds-mixed',
       // Above, below and inside the data, a NaN (null on the wire), and 10 lines (8 kept: the 9th

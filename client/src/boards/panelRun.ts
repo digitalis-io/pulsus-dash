@@ -34,6 +34,7 @@ import type { LogPager, LogPagerState } from '../logs/logPager';
 import type { PanelRun } from './usePanelRun';
 import { panelLegend, type PanelLegend } from './legend';
 import { histogramOptions } from './options';
+import { axisSpecs } from './axes';
 
 type StreamSeries = NonNullable<LogPagerState['series']>;
 
@@ -312,6 +313,52 @@ function withThresholds(spec: VisSpec, t: Thresholds | null): VisSpec {
  * (`resolveStyle`), and a `below` thresholds direction for the `scheme` fill; a panel with no style
  * option draws the ADR-0036 picture with the board's default points, `auto` (T27 §6).
  */
+/** A log axis when a line's positive drawn values span more than this many decades (VIZ-014). */
+export const AUTO_LOG_DECADES = 3;
+
+/**
+ * A line panel's value axes on its spec (T27-006, #408): its stored axes (`vis.axes`, board spec
+ * v24); with no left axis stored, a log 10 left axis when every finite value of `data` is > 0 and
+ * they span more than 3 decades (VIZ-014's auto-configuration). The right axis from two series'
+ * incompatible units waits for field units (T28, #158).
+ */
+export function withAxes(
+  spec: VisSpec,
+  panelVis: DataPanelSpec['vis'],
+  data: FrameData | null,
+): VisSpec {
+  if (spec.kind !== 'line') return spec;
+  const axes = axisSpecs(panelVis.axes);
+  if (panelVis.axes?.left === undefined && data?.kind === 'series' && spansDecades(data)) {
+    axes.unshift({
+      side: 'left',
+      scale: { kind: 'log', base: 10 },
+      softMin: null,
+      softMax: null,
+      min: null,
+      max: null,
+      label: '',
+      decimals: null,
+    });
+  }
+  return axes.length === 0 ? spec : { ...spec, axes };
+}
+
+/** Whether every finite value is > 0 and the largest is more than 10^3 × the smallest. */
+function spansDecades(data: Extract<FrameData, { kind: 'series' }>): boolean {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const s of data.series) {
+    for (const v of s.values) {
+      if (!Number.isFinite(v)) continue;
+      if (!(v > 0)) return false;
+      if (v < min) min = v;
+      if (v > max) max = v;
+    }
+  }
+  return min !== Infinity && max > min * 10 ** AUTO_LOG_DECADES;
+}
+
 export function withStyle(spec: VisSpec, panelVis: DataPanelSpec['vis']): VisSpec {
   if (spec.kind !== 'line') return spec;
   const style = resolveStyle(panelVis.options);
@@ -469,9 +516,13 @@ function frameView(
   const thresholds = panelVis.thresholds ?? null;
   return {
     kind: 'frame',
-    spec: withStyle(
-      withStateOptions(withGraphMode(withThresholds(plan.spec, thresholds), panelVis), panelVis),
+    spec: withAxes(
+      withStyle(
+        withStateOptions(withGraphMode(withThresholds(plan.spec, thresholds), panelVis), panelVis),
+        panelVis,
+      ),
       panelVis,
+      plan.data,
     ),
     data: plan.data,
     vis: chosen,

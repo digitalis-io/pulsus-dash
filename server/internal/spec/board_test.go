@@ -188,16 +188,27 @@ func TestUpcasterAcceptsV1Unchanged(t *testing.T) {
 					t.Errorf("DecodeBoard(raw, %d) = %s, want %s", v, got, want)
 				}
 			}
-			// Version 22 adds a line's draw style, the draw-style version (#406): the identity again.
-			b22, err := DecodeBoard(raw, 22)
+			// Version 22 adds a line's draw style (#406), and 23 its interpolation and missing data
+			// (#407): the identity again.
+			for _, v := range []int64{22, 23} {
+				bv, err := DecodeBoard(raw, v)
+				if err != nil {
+					t.Fatalf("DecodeBoard(raw, %d): %v", v, err)
+				}
+				if got, want := canon(t, bv), canon(t, raw); !bytes.Equal(got, want) {
+					t.Errorf("DecodeBoard(raw, %d) = %s, want %s", v, got, want)
+				}
+			}
+			// Version 24 adds a panel's value axes, the axes version (#408): the identity again.
+			b24, err := DecodeBoard(raw, 24)
 			if err != nil {
-				t.Fatalf("DecodeBoard(raw, 22): %v", err)
+				t.Fatalf("DecodeBoard(raw, 24): %v", err)
 			}
-			if got, want := canon(t, b22), canon(t, raw); !bytes.Equal(got, want) {
-				t.Errorf("DecodeBoard(raw, 22) = %s, want %s", got, want)
+			if got, want := canon(t, b24), canon(t, raw); !bytes.Equal(got, want) {
+				t.Errorf("DecodeBoard(raw, 24) = %s, want %s", got, want)
 			}
-			if _, err := DecodeBoard(raw, 23); !errors.Is(err, ErrSchemaTooNew) {
-				t.Errorf("DecodeBoard(raw, 23) = %v, want ErrSchemaTooNew", err)
+			if _, err := DecodeBoard(raw, 25); !errors.Is(err, ErrSchemaTooNew) {
+				t.Errorf("DecodeBoard(raw, 25) = %v, want ErrSchemaTooNew", err)
 			}
 			if _, err := DecodeBoard(raw, 0); !errors.Is(err, ErrSchemaVersion) {
 				t.Errorf("DecodeBoard(raw, 0) = %v, want ErrSchemaVersion", err)
@@ -244,8 +255,8 @@ func TestDecodeBoardUpTo(t *testing.T) {
 	if got, want := canon(t, b), canon(t, raw); !bytes.Equal(got, want) {
 		t.Errorf("DecodeBoardUpTo(raw, 2, 2) = %s, want %s", got, want)
 	}
-	if BoardSchemaVersion != 22 {
-		t.Errorf("BoardSchemaVersion = %d, want 22", BoardSchemaVersion)
+	if BoardSchemaVersion != 24 {
+		t.Errorf("BoardSchemaVersion = %d, want 24", BoardSchemaVersion)
 	}
 }
 
@@ -1462,9 +1473,6 @@ const v22CanonicalSHA256 = "abb14195d74c1e78e586813cc4818d9c6224276380e99af69d47
 // itest:board-spec-old-binary. It is valid and readable by this version only, round-trips
 // canonically, and v21 upcasts unchanged.
 func TestV22DrawStyleFixture(t *testing.T) {
-	if BoardSchemaVersion != 22 {
-		t.Errorf("BoardSchemaVersion = %d, want 22", BoardSchemaVersion)
-	}
 	raw := fixture(t, "v22-draw-style.json")
 	b, err := ParseNewBoard(raw)
 	if err != nil {
@@ -1506,5 +1514,120 @@ func TestV22DrawStyleFixture(t *testing.T) {
 	}
 	if _, err := DecodeBoardUpTo(raw, 22, 21); !errors.Is(err, ErrSchemaTooNew) {
 		t.Errorf("DecodeBoardUpTo(v22, 22, 21) = %v, want ErrSchemaTooNew", err)
+	}
+}
+
+// v23CanonicalSHA256 is the SHA-256 of v23-interpolation.json's canonical form;
+// boards/spec.test.ts holds the same value, so the two canonical forms are byte-equal.
+const v23CanonicalSHA256 = "4c2b2fa535d30f6e70f3a59698abe590b77c87135ff7d0f039bbf5c27c70611a"
+
+// unit:board-spec-style (#407; T27 §6, T11-016): board spec v23, the interpolation version, after v22
+// (#406). The fixture holds a stepped line broken over 5 min, a smooth line with
+// short gaps bridged, a stepBefore line with missing values as zero and a stacked fill with every
+// gap bridged; its first panel's first option is lineInterpolation, for
+// itest:board-spec-old-binary. It is valid and readable by this version only, round-trips
+// canonically, and v22 upcasts unchanged.
+func TestV23InterpolationFixture(t *testing.T) {
+	raw := fixture(t, "v23-interpolation.json")
+	b, err := ParseNewBoard(raw)
+	if err != nil {
+		t.Fatalf("ParseNewBoard: %v", err)
+	}
+	c := canon(t, b)
+	if want := canon(t, raw); !bytes.Equal(c, want) {
+		t.Errorf("Canonical(board) = %s\nwant Canonical(raw) = %s", c, want)
+	}
+	h := ContentHash(c)
+	if got := hex.EncodeToString(h[:]); got != v23CanonicalSHA256 {
+		t.Errorf("ContentHash = %s, want %s", got, v23CanonicalSHA256)
+	}
+	again, err := ParseBoard(c)
+	if err != nil {
+		t.Fatalf("ParseBoard(canonical): %v", err)
+	}
+	if !reflect.DeepEqual(again, b) {
+		t.Errorf("ParseBoard(Canonical(board)) = %+v, want %+v", again, b)
+	}
+	o := b.Panels[1].Vis.Options
+	if o == nil || o.Nulls == nil || *o.Nulls != "connect" || o.ConnectBelowMs == nil || *o.ConnectBelowMs != 120000 {
+		t.Fatalf("panel 1 options = %+v, want nulls connect below 120000", o)
+	}
+	if o0 := b.Panels[0].Vis.Options; o0 == nil || o0.LineInterpolation == nil || *o0.LineInterpolation != "stepAfter" ||
+		o0.GapAboveMs == nil || *o0.GapAboveMs != 300000 {
+		t.Fatalf("panel 0 options = %+v, want stepAfter, gapAboveMs 300000", o0)
+	}
+	v22 := fixture(t, "v22-draw-style.json")
+	up, err := DecodeBoardUpTo(v22, 22, 23)
+	if err != nil {
+		t.Fatalf("DecodeBoardUpTo(v22-draw-style, 22, 23): %v", err)
+	}
+	parsed22, err := ParseBoard(v22)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := canon(t, up), canon(t, parsed22); !bytes.Equal(got, want) {
+		t.Errorf("DecodeBoardUpTo(v22-draw-style, 22, 23) = %s, want %s", got, want)
+	}
+	if _, err := DecodeBoardUpTo(raw, 23, 22); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoardUpTo(v23, 23, 22) = %v, want ErrSchemaTooNew", err)
+	}
+}
+
+// v24CanonicalSHA256 is the SHA-256 of v24-axes.json's canonical form; boards/spec.test.ts holds
+// the same value, so the two canonical forms are byte-equal.
+const v24CanonicalSHA256 = "bb6d4e5415c14481fc0698442ad4f6cee5fc41eee2303f4200d615ff3dc92964"
+
+// unit:board-spec-style (#408; T27 §6, T11-016): board spec v24, the axes version. The fixture
+// holds a log 10 line with a soft maximum, label and decimals, a line with fixed left limits and a
+// symlog right axis, log 2 bars with fixed limits, a log heatmap and a line whose axis has no tick
+// band; its first panel's vis holds axes, for itest:board-spec-old-binary. It is valid and
+// readable by this version only, round-trips canonically, and v23 upcasts unchanged.
+func TestV24AxesFixture(t *testing.T) {
+	if BoardSchemaVersion != 24 {
+		t.Errorf("BoardSchemaVersion = %d, want 24", BoardSchemaVersion)
+	}
+	raw := fixture(t, "v24-axes.json")
+	b, err := ParseNewBoard(raw)
+	if err != nil {
+		t.Fatalf("ParseNewBoard: %v", err)
+	}
+	c := canon(t, b)
+	if want := canon(t, raw); !bytes.Equal(c, want) {
+		t.Errorf("Canonical(board) = %s\nwant Canonical(raw) = %s", c, want)
+	}
+	h := ContentHash(c)
+	if got := hex.EncodeToString(h[:]); got != v24CanonicalSHA256 {
+		t.Errorf("ContentHash = %s, want %s", got, v24CanonicalSHA256)
+	}
+	again, err := ParseBoard(c)
+	if err != nil {
+		t.Fatalf("ParseBoard(canonical): %v", err)
+	}
+	if !reflect.DeepEqual(again, b) {
+		t.Errorf("ParseBoard(Canonical(board)) = %+v, want %+v", again, b)
+	}
+	a := b.Panels[1].Vis.Axes
+	if a == nil || a.Right == nil || a.Right.Scale == nil || a.Right.Scale.Kind != "symlog" ||
+		a.Right.Scale.LinearThreshold == nil || *a.Right.Scale.LinearThreshold != 10 {
+		t.Fatalf("panel 1 axes = %+v, want a symlog right axis with threshold 10", a)
+	}
+	if l := b.Panels[0].Vis.Axes; l == nil || l.Left == nil || l.Left.Scale == nil || l.Left.Scale.Base == nil ||
+		*l.Left.Scale.Base != 10 || l.Left.Decimals == nil || *l.Left.Decimals != 0 {
+		t.Fatalf("panel 0 axes = %+v, want log 10 with decimals 0", l)
+	}
+	v23 := fixture(t, "v23-interpolation.json")
+	up, err := DecodeBoardUpTo(v23, 23, 24)
+	if err != nil {
+		t.Fatalf("DecodeBoardUpTo(v23-interpolation, 23, 24): %v", err)
+	}
+	parsed23, err := ParseBoard(v23)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := canon(t, up), canon(t, parsed23); !bytes.Equal(got, want) {
+		t.Errorf("DecodeBoardUpTo(v23-interpolation, 23, 24) = %s, want %s", got, want)
+	}
+	if _, err := DecodeBoardUpTo(raw, 24, 23); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoardUpTo(v24, 24, 23) = %v, want ErrSchemaTooNew", err)
 	}
 }

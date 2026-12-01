@@ -51,6 +51,12 @@
   transition: none;
 }
 
+/* The header's 3D tool (owner request 2026-11-30): the wrapper carries the native tooltip, which a
+   disabled button does not show. */
+.tool {
+  display: inline-flex;
+}
+
 /* The workspace's look toggle (owner decision 2026-11-30): in the modal's action row, beside
    Close, never over the plot. */
 .look {
