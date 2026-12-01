@@ -1197,7 +1197,11 @@ describe('component hover emphasis (#535)', () => {
     act(() => {
       f.emit('hover', withLane(rows(30), 'k2'));
     });
-    expect(shownNames()).toEqual(rows(30).slice(0, 20).map((r) => r.name));
+    expect(shownNames()).toEqual(
+      rows(30)
+        .slice(0, 20)
+        .map((r) => r.name),
+    );
     expect(tooltip().querySelector('[data-hovered] [data-name]')).toHaveTextContent('s03');
   });
 });
