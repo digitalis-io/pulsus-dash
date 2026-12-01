@@ -104,6 +104,7 @@ import {
 } from './chartText';
 import { geoTooltip, hoverItemOf, statTarget, targetOf } from './inspectTarget';
 import { StatTiles } from './StatTiles';
+import { arcHidden, gaugeTileRects } from '../engine/canvas2d/gaugeTiles';
 import { namedHover, seriesNames } from '../vis/legendFormat';
 import { useAreaAllowed, useGlowAllowed } from './useAreaAllowed';
 import { useStateMembers } from './useStateMembers';
@@ -197,6 +198,8 @@ export interface ChartFrameProps {
    * (an `xRange` item), with the bin listbox as the focus to return to. Absent: ignored.
    */
   readonly onBinSelect?: (e: SelectEvent, returnFocus: HTMLElement | null) => void;
+  /** A gauge's or bullet's Shift+arrow brush over tiles (T22-034): the keys selected. */
+  readonly onBrushKeys?: (keys: readonly string[]) => void;
   /** Barchart: the tooltip's lines for a row (plan #173 Part 3a §3.5); absent = none. */
   readonly markLines?: (row: CategoryRow) => readonly string[];
   /**
@@ -489,6 +492,7 @@ function ChartFrameBody({
   onEmptyClick,
   onPick,
   onBinSelect,
+  onBrushKeys,
   markLines,
   onFrame,
   onSummary,
@@ -542,7 +546,9 @@ function ChartFrameBody({
   const followPending =
     (following && (held.fromMs !== fromMs || held.toMs !== toMs)) || held.epoch !== refreshEpoch;
   const shownStale = followPending ? held.stale : stale;
-  const isStat = spec.kind === 'stat';
+  // The tile kinds (ADR-0051, ADR-0057): the stat, the gauge and the bullet draw tiles with a DOM
+  // button over each, and no crosshair.
+  const isStat = spec.kind === 'stat' || spec.kind === 'gauge' || spec.kind === 'bullet';
   // A bar chart has no crosshair: its bars report `mark` and `pick` (ADR-0028); so do a bar
   // gauge's rows (ADR-0047).
   const isBar = spec.kind === 'barchart' || spec.kind === 'bargauge';
@@ -1378,7 +1384,30 @@ function ChartFrameBody({
           {...(onInspect === undefined ? {} : { onInspect })}
         />
       )}
-      {isStat && frameData.kind !== 'stats' && onInspect !== undefined && (
+      {(spec.kind === 'gauge' || spec.kind === 'bullet') && frameData.kind === 'stats' && (
+        <StatTiles
+          spec={spec}
+          tiles={frameData.tiles}
+          coverage={frameData.coverage}
+          size={plot}
+          hostRef={hostRef}
+          selected={selectedKeys}
+          window={{ fromMs, toMs }}
+          {...(onInspect === undefined ? {} : { onInspect })}
+          {...(onBrushKeys === undefined ? {} : { onBrush: onBrushKeys })}
+          {...(onEmptyClick === undefined ? {} : { onClear: onEmptyClick })}
+        />
+      )}
+      {spec.kind === 'gauge' &&
+        plot !== null &&
+        frameData.kind === 'stats' &&
+        frameData.tiles.length > 0 &&
+        arcHidden(gaugeTileRects(spec, frameData.tiles.length, plot.width, plot.height)) && (
+          <p className={cx(styles['notice'])} role="status" data-arc-hidden="">
+            {t('gauge.arcHidden')}
+          </p>
+        )}
+      {spec.kind === 'stat' && frameData.kind !== 'stats' && onInspect !== undefined && (
         <button
           type="button"
           className={cx(styles['inspect'])}

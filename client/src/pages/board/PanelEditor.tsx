@@ -49,7 +49,8 @@ import {
   type RunTexts,
 } from '../../boards/panelQueries';
 import { usePanelRuns } from '../../boards/usePanelRuns';
-import type { Unit, VisKind } from '../../engine/api';
+import type { Unit, ValueRange, VisKind } from '../../engine/api';
+import { unitLabel } from '../../i18n/format';
 import { useElementWidth } from '../../explore/useElementWidth';
 import { t, type MessageId } from '../../i18n/t';
 import { Button } from '../../kit/Button';
@@ -58,12 +59,13 @@ import { ModalDialog } from '../../kit/Dialog';
 import { panelCard } from './panelCard';
 import { Select } from '../../kit/Select';
 import { TextField } from '../../kit/TextField';
-import { autoVis } from '../../vis/autovis';
+import { autoVis, EDITOR_VIS } from '../../vis/autovis';
 import { resultLabelNames } from '../../vis/legendFormat';
 import { BarchartOptionsField } from './BarchartOptionsField';
 import { HistogramOptionsField } from './HistogramOptionsField';
 import { PieOptionsField } from './PieOptionsField';
 import { BargaugeOptionsField } from './BargaugeOptionsField';
+import { BulletOptionsField, GaugeOptionsField } from './GaugeOptionsField';
 import styles from './Board.module.css';
 import { PanelPreview } from './PanelFrame';
 import { TableOptionsField } from './TableOptionsField';
@@ -92,6 +94,8 @@ const VIS_LABELS: Readonly<Record<VisKind, MessageId>> = {
   stateTimeline: 'editor.vis.stateTimeline',
   bargauge: 'editor.vis.bargauge',
   histogram: 'editor.vis.histogram',
+  gauge: 'editor.vis.gauge',
+  bullet: 'editor.vis.bullet',
 };
 
 const NO_UNIT: Unit = { kind: 'none' };
@@ -167,6 +171,8 @@ const KINDS: readonly { id: DataVisKind; label: MessageId }[] = [
   { id: 'geomap', label: 'editor.vis.geomap' },
   { id: 'table', label: 'editor.vis.table' },
   { id: 'bargauge', label: 'editor.vis.bargauge' },
+  { id: 'gauge', label: 'editor.vis.gauge' },
+  { id: 'bullet', label: 'editor.vis.bullet' },
   { id: 'logs', label: 'editor.vis.logs' },
 ];
 
@@ -174,8 +180,6 @@ const KINDS: readonly { id: DataVisKind; label: MessageId }[] = [
 const PENDING_LABELS: Readonly<Partial<Record<DataVisKind, MessageId>>> = {
   pie: 'editor.vis.pie',
   bargauge: 'editor.vis.bargauge',
-  gauge: 'editor.vis.gauge',
-  bullet: 'editor.vis.bullet',
 };
 
 /**
@@ -189,6 +193,7 @@ const VisExtras = memo(function VisExtras({
   unit,
   rateApplied,
   drawnKind,
+  drawnScale,
   labels,
   refs,
   fields,
@@ -197,6 +202,8 @@ const VisExtras = memo(function VisExtras({
   onVis,
 }: {
   vis: DataPanelSpec['vis'];
+  /** A gauge's or bullet's scale as the preview resolved it: Min's and Max's placeholders. */
+  drawnScale: ValueRange | null;
   /** The panel's refs (a table's Join by, #414). */
   refs: readonly string[];
   unit: Unit;
@@ -315,6 +322,24 @@ const VisExtras = memo(function VisExtras({
               onVis(options === undefined ? without(vis, 'options') : { ...vis, options });
             }}
           />
+        </div>
+      ) : vis.kind === 'gauge' || vis.kind === 'bullet' ? (
+        <div className={cx(styles['editorWide'])}>
+          {(() => {
+            const Field = vis.kind === 'gauge' ? GaugeOptionsField : BulletOptionsField;
+            return (
+              <Field
+                options={vis.options}
+                errorAt={(key) => errorAt(`/vis/options/${key}`)}
+                readOnly={readOnly}
+                scale={drawnScale}
+                unitSuffix={unitLabel(unit)}
+                onChange={(options) => {
+                  onVis(options === undefined ? without(vis, 'options') : { ...vis, options });
+                }}
+              />
+            );
+          })()}
         </div>
       ) : vis.kind === 'barchart' ? (
         <div className={cx(styles['editorWide'])}>
@@ -442,11 +467,11 @@ export function PanelEditor({
   const outcome = run.outcome;
   const visFields = useAfterFirstFrame();
   // The preview frame's unit, for the threshold label placeholders.
-  const { unit, drawnKind } = useMemo(() => {
-    const v = panelView(run, panel.vis, '');
-    return v.kind === 'frame'
-      ? { unit: v.spec.unit, drawnKind: v.vis }
-      : { unit: NO_UNIT, drawnKind: null };
+  const { unit, drawnKind, drawnScale } = useMemo(() => {
+    const v = panelView(run, panel.vis, '', 'preview');
+    if (v.kind !== 'frame') return { unit: NO_UNIT, drawnKind: null, drawnScale: null };
+    const sc = v.spec.kind === 'gauge' || v.spec.kind === 'bullet' ? v.spec.scale : null;
+    return { unit: v.spec.unit, drawnKind: v.vis, drawnScale: sc };
   }, [run, panel.vis]);
   // Every vis edit: the next vis, built from `panel.vis` by spread.
   const patchVis = (next: DataPanelSpec['vis']): void => {
@@ -468,6 +493,8 @@ export function PanelEditor({
   const refList = useStable(panelQueries(panel).map((q) => q.ref));
   // A LogQL answer (plan #67 §3.5): a stream answer draws log lines, a metric answer a line.
   const streamPhase = run.stream?.state?.phase ?? null;
+  const steps = (panel.vis.thresholds?.steps.length ?? 0) > 0;
+  const hasTarget = panel.vis.options?.target !== undefined;
   const autoLabel = useMemo(() => {
     if (streamPhase === 'streams') return t('explore.vis.auto', { vis: t('editor.vis.logs') });
     if (streamPhase === 'series' || outcome?.logKind === 'series') {
@@ -480,9 +507,18 @@ export function PanelEditor({
             histogram: outcome.planned.histogram,
             rateApplied: outcome.planned.rateApplied,
             result: outcome.result,
+            // The draft preview's set (T22-031): a value against a threshold or target is a bullet.
+            available: EDITOR_VIS,
+            thresholds: steps,
+            target: hasTarget,
           }).vis;
     return vis === null ? t('editor.vis.auto') : t('explore.vis.auto', { vis: t(VIS_LABELS[vis]) });
-  }, [outcome, streamPhase]);
+  }, [outcome, streamPhase, steps, hasTarget]);
+  // T22 §4.8.3: the notice under the kind select when Auto would give a bullet.
+  const autoBullet =
+    panel.vis.kind === 'auto' && drawnKind === 'bullet'
+      ? t(steps ? 'editor.vis.autoBullet' : 'editor.vis.autoBulletTarget')
+      : null;
   return (
     <ModalDialog
       title={t('editor.title')}
@@ -552,12 +588,18 @@ export function PanelEditor({
             error={errorAt('/vis/kind')}
             isDisabled={readOnly}
           />
+          {autoBullet !== null && (
+            <p className={cx(styles['unitHint'])} role="status" data-auto-bullet="">
+              {autoBullet}
+            </p>
+          )}
           {visFields && (
             <VisExtras
               vis={panel.vis}
               unit={stableUnit}
               rateApplied={outcome?.planned.rateApplied === true}
               drawnKind={drawnKind}
+              drawnScale={drawnScale}
               labels={labels}
               refs={refList}
               fields={visErrors}

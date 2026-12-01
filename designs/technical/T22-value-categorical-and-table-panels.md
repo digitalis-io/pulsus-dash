@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.26-rc · 2026-11-30 |
+| **Version** | 1.27-rc · 2026-11-30 |
 | **Milestone** | M-UI1 (stat delta), M-UI2 (bar chart), M-UI5 (pie, stat grid, table, bar gauge, gauge); M-UI1 (bullet) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0028](../adr/0028-chart-seam-bar-chart.md) (the I1 seam, #173 Part 2), [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md) (the bar chart's keys and brush, #173 Part 3a), [ADR-0051](../adr/0051-chart-seam-stat-tiles.md) (the I2 and I3 seam: stat tiles, #174; the pie, #175) |
 | **Source draft** | plans/151/plan.md (not tracked) |
@@ -1171,3 +1171,4 @@ None.
 | 1.24-rc | 2026-11-30 | #175 (I3, pie and donut; numbered after #174's 1.23-rc): [ADR-0051](../adr/0051-chart-seam-stat-tiles.md) decision 8 (header); §5.1 `InspectTarget.kind` `pie`, the `pie` row's aggregate key, `parts` issue and shared layout, and a non-OK part never merged; §4.5 row 11 and its surface text: the pie ships, chosen in the editor on boards and in Explore's `EXPLORE_VIS` |
 | 1.25-rc | 2026-11-30 | The instant table: T22-020 extends `queryType` `instant` to the table (one instant query per ref, rows from the instant answers); §6.5.1 board spec v25, the table-instant version |
 | 1.26-rc | 2026-11-30 | Owner decision 2026-11-30 (T22-004): the identity channel of wedges, histogram groups, state timeline categories and geomap groups is the visible name; charts draw clean colour fills; category patterns, wedges and legend swatches included, are the opt-in "Patterns on charts" preference (T21-003), on automatically under forced colours or high contrast |
+| 1.27-rc | 2026-11-30 | #430 and #431 (D1, D2, gauge and bullet): new [ADR-0057](../adr/0057-chart-seam-gauge-and-bullet.md); §4.5 row 7 now gives `bullet` where the caller's set has it (the editor preview's `EDITOR_VIS` and Explore's; boards keep the default set); §4.8 the gauge version is v26; `InspectTarget` gains `target` and `scale` for these kinds; the OK band ring is the raised surface and `text-secondary` is `text-muted` (the token set has neither name); a board's auto panel runs range queries, so row 7 fires there only for an instant or scalar answer |

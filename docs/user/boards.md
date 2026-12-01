@@ -606,6 +606,46 @@ came from. Bins cut off from the main distribution carry a small marker, so outl
 **Show table** (or Shift+T) lists every bin per group, with Export CSV. More in
 [the histogram panel](../client/histogram.md).
 
+### Gauge and bullet panels
+
+A **Bullet** panel draws each value as a bar against its thresholds and an optional target: the
+best way to read "where is it, and how far from where it should be". A **Gauge** panel draws the
+same values as arcs, for boards that want the familiar dial. Both work like stat tiles: one tile
+per series, reduced over the time range by the panel's reducer, in a grid when there are several.
+
+- **Scale.** Every tile shares one scale. It starts at 0 (or at the lowest value, when a value is
+  negative) and ends at a round number above the largest value, threshold or target; a percent
+  panel stays at 100 % unless a value or the target is above it. Min and Max fix either end.
+- **Gauge.** A 240° arc: the grey track, the value arc in its threshold state's colour (or its
+  series colour without thresholds), and, with **Bands** on, a thin ring outside it with each
+  threshold band; the band the value is in is drawn at full strength. The value is in the middle
+  with its state's glyph (■ failing, ◉ degraded, ◐ watch) when it is not OK, and min and max sit at
+  the ends. A tile smaller than 64 px keeps the value and glyph and says **Arc hidden: tile too
+  small**.
+- **Bullet.** The threshold bands are faint ranges behind a narrower bar for the value; the target
+  is an upright line. Beside the value, `▼ 12 % vs target` says how far it is from the target: the
+  arrow takes the state colour only when the miss is on the bad side of the thresholds. A single
+  bullet has a value axis; several share one scale and stack, one per row (or per column when
+  vertical).
+- **Baseline.** With **Baseline** set, a dashed tick marks the value at that offset (for example
+  a day before), and the change shows under the value.
+- **Problems stand out.** In a grid with thresholds, a chip above the tiles counts them by state,
+  for example `■ 3 failing · ◐ 2 watch`. Choose it to go to the first of the worst tiles.
+- **Keys and choosing.** Tab to the tiles, then use the arrow keys, Home and End to move between
+  them. Enter, Space or a click opens the Inspector with the value, the target, the scale and the
+  state. Shift with the arrow keys selects several tiles on every panel; Esc clears the selection.
+  There is no crosshair: the values are reduced over the time range.
+- **Table view.** Shift+T lists every tile with its name, value, target, the scale's min and max,
+  its state, its baseline, the change and whether it is drawn; **Export CSV** saves them.
+- **Auto.** A panel on **Auto** stays as it was saved: the editor's preview shows a bullet when a
+  single value has a threshold or a target, with the note **Auto shows a bullet: the panel has a
+  threshold**, so you can choose Bullet.
+
+In the panel editor, the Gauge card has **Query type**, **Reducer**, **Layout**, **Baseline**,
+**Min**, **Max** (the scale the preview drew shows as the placeholder) and **Bands**. The Bullet
+card has the same, then **Target** (in the panel's unit) and **Orientation**. The 3D view of these
+panels comes with their 3D form.
+
 ### Event markers
 
 Deploys, configuration changes, feature flag changes and notes show on a board's time charts as

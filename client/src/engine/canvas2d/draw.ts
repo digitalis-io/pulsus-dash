@@ -50,6 +50,7 @@ import { drawBargauge, type GaugeInput } from './bargauge';
 import { drawBarchart, type BarPick } from './barchart';
 import { drawPie } from './pie';
 import { drawStat } from './stat';
+import { drawGaugeTiles } from './gauge';
 import { drawEdgeSegments } from './edgeSegments';
 import { drawAreas } from './area';
 import { bandPolygons, drawFills, schemeBands, strokeBanded } from './fill';
@@ -1309,6 +1310,8 @@ export function measureValueBand(i: LayerInput): number {
     case 'geomap':
     case 'stateTimeline':
     case 'histogram':
+    case 'gauge':
+    case 'bullet':
       return 0;
   }
 }
@@ -1345,6 +1348,9 @@ export function drawLayer(i: LayerInput): LayerModel {
       return drawStateTimeline(i, spec, i.tiles ?? null, i.panelId ?? '');
     case 'histogram':
       return drawHistogram(i, spec, i.histogram ?? undefined);
+    case 'gauge':
+    case 'bullet':
+      return drawGaugeTiles(i, spec);
   }
 }
 

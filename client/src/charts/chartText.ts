@@ -30,6 +30,8 @@ const KIND: Readonly<Record<Exclude<VisSpec['kind'], 'geomap' | 'histogram'>, Me
   pie: 'chart.kind.pie',
   stateTimeline: 'chart.kind.stateTimeline',
   bargauge: 'chart.kind.bargauge',
+  gauge: 'chart.kind.gauge',
+  bullet: 'chart.kind.bullet',
 };
 
 /**

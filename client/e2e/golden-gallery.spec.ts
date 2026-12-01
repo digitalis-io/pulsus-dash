@@ -311,3 +311,30 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(section).toHaveScreenshot(`table-cells-${theme}.png`);
   });
 }
+
+/**
+ * `golden:gallery` and `golden:interim-gallery` (#431; T22 §4.8.5, VIZ-096, VIZ-097): the gauge
+ * and bullet pages `gauge` (one disk with its band ring and baseline tick), `gauge-grid` (nine
+ * disks on one scale), `bullet` (one rate with its target and axis) and `bullet-grid` (six services
+ * against a target), each in dark, light and greyscale (dark with the canvas in greyscale: bands and
+ * states differ by glyph and alpha). Both gates draw on Canvas 2D until #69 adds an arc mark
+ * (ADR-0057).
+ */
+for (const id of ['gauge', 'gauge-grid', 'bullet', 'bullet-grid'] as const) {
+  for (const theme of ['dark', 'light', 'greyscale'] as const) {
+    test(`golden:gallery ${id} ${theme}`, async ({ page }) => {
+      await page.addInitScript((t) => {
+        localStorage.setItem('pulsus-dash.theme', t === 'light' ? 'light' : 'dark');
+      }, theme);
+      await open(page, `/t/demo/dev/gauges?page=${id}`);
+      const frame = page.locator(`[data-gauge-tiles="${id}"] [data-chart-frame]`);
+      await expect(frame).toHaveAttribute('data-frame-ready', 'true');
+      if (theme === 'greyscale') {
+        await page.evaluate(() => {
+          for (const c of document.querySelectorAll('canvas')) c.style.filter = 'grayscale(1)';
+        });
+      }
+      await expect.soft(frame).toHaveScreenshot(`${id}-${theme}.png`);
+    });
+  }
+}

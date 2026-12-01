@@ -11,24 +11,40 @@ import type { VisOptions } from '../api/types';
 import { bulletOptions, gaugeOptions } from '../boards/options';
 import type { Completeness } from '../data/decode';
 import type { Coverage, StatTile } from '../data/frames';
-import type { ThresholdLine, Unit, ValueRange } from '../engine/api';
+import type {
+  BulletSpec,
+  GaugeRange,
+  GaugeSpec,
+  SummaryFacts,
+  Unit,
+  ValueRange,
+} from '../engine/api';
+import { bandAt } from '../engine/canvas2d/gaugeTiles';
+import { formatValue } from '../i18n/format';
 import { t } from '../i18n/t';
 import type { State } from '../theme/stateEncoding';
 import type { ExploreResult } from './autovis';
-import { categoryCoverage, outsideCount, resolveBounds, type Sort } from './reduce';
+import {
+  categoryCoverage,
+  numberCell,
+  outsideCount,
+  resolveBounds,
+  summaryFacts,
+  TABLE_COLUMNS,
+  type PanelRows,
+  type Sort,
+} from './reduce';
 import { niceMax } from './scale';
 import { capTiles, tilesOf } from './stat';
 import { deltaText } from './statDelta';
 import { stateOf, thresholdLines, type Thresholds } from './thresholds';
 
+export { bandAlpha, bandAt } from '../engine/canvas2d/gaugeTiles';
+
 type NonString = Exclude<ExploreResult, { kind: 'string' }>;
 
 /** A threshold band on the scale (T22-032, T22-033): `from` to `to`, in its state (`ok` below). */
-export interface GaugeBand {
-  readonly from: number;
-  readonly to: number;
-  readonly state: Exclude<State, 'unknown'>;
-}
+export type GaugeBand = GaugeRange;
 
 /**
  * A bullet tile's `vs target` (T22-033): the text, and the arrow's tone: the tile's state colour
@@ -47,29 +63,8 @@ export interface GaugeTileModel {
   readonly vsTarget: VsTarget | null;
 }
 
-/** The parts both kinds' specs share: the scale, the steps and the baseline offset. */
-interface GaugeSpecBase {
-  readonly title: string;
-  readonly unit: Unit;
-  readonly scale: ValueRange;
-  readonly layout: 'single' | 'grid';
-  readonly thresholds?: readonly ThresholdLine[];
-  readonly direction?: Thresholds['direction'];
-  readonly baselineOffset?: NonNullable<VisOptions['baselineOffset']>;
-}
-
-/** A gauge's drawing spec (T22-032): the band ring on or off. */
-export interface GaugeModelSpec extends GaugeSpecBase {
-  readonly kind: 'gauge';
-  readonly bands: boolean;
-}
-
-/** A bullet's drawing spec (T22-033): the orientation and the target (null: none). */
-export interface BulletModelSpec extends GaugeSpecBase {
-  readonly kind: 'bullet';
-  readonly orientation: 'horizontal' | 'vertical';
-  readonly target: number | null;
-}
+/** The parts both kinds' specs share (`GaugeSpec`, `BulletSpec` less their own members). */
+type GaugeSpecBase = Omit<GaugeSpec, 'kind' | 'bands'>;
 
 export interface GaugePlanOf<S> {
   readonly spec: S;
@@ -91,10 +86,14 @@ export interface GaugePlanOf<S> {
   readonly coverage: Coverage;
   /** The baseline run's completeness; null without a baseline run. */
   readonly baseline: Completeness | null;
+  /** The table view's and CSV's rows (T22-034). */
+  readonly rows: PanelRows;
+  /** The summary facts (T22-014), with the target in the current value's text. */
+  readonly facts: SummaryFacts;
 }
 
-export type GaugePlan = GaugePlanOf<GaugeModelSpec>;
-export type BulletPlan = GaugePlanOf<BulletModelSpec>;
+export type GaugePlan = GaugePlanOf<GaugeSpec>;
+export type BulletPlan = GaugePlanOf<BulletSpec>;
 
 /** The cap of a percent unit's auto maximum (100, or 1 for `percentunit`); null for others. */
 function percentCap(unit: Unit): number | null {
@@ -162,31 +161,6 @@ export function gaugeBands(th: Thresholds | null, scale: ValueRange): GaugeBand[
   }
   return out;
 }
-
-/**
- * The band holding `v` (T22-023: drawn at full strength): the first band with from ≤ v < to, the
- * last band for v at or past its end and the first below its start; −1 for NaN or no bands.
- */
-export function bandAt(bands: readonly GaugeBand[], v: number): number {
-  if (bands.length === 0 || Number.isNaN(v)) return -1;
-  for (let i = 0; i < bands.length; i++) {
-    const b = bands[i];
-    if (b !== undefined && v < b.to) return i;
-  }
-  return bands.length - 1;
-}
-
-/**
- * A band's alpha (T22-032, T22-033): an OK band is opaque (its surface token, `surface-3` on a
- * gauge, `surface-2` on a bullet); a state band is 35 % on a gauge (100 % when it holds the value)
- * and 18 % on a bullet (30 % when it holds the value).
- */
-export function bandAlpha(kind: 'gauge' | 'bullet', b: GaugeBand, current: boolean): number {
-  if (b.state === 'ok') return 1;
-  if (kind === 'gauge') return current ? 1 : 0.35;
-  return current ? 0.3 : 0.18;
-}
-
 /**
  * A bullet tile's `vs target` (T22-033): `▲ 12 % vs target`, `▼ …` or `= 0 % vs target` from
  * (v − target)/|target|; the tone is the tile's state when the miss is on the thresholds' bad side
@@ -223,7 +197,7 @@ interface Common {
 }
 
 /** The plan both kinds share: the tiles, the scale, the bands, the cap and the coverage. */
-function planOf<S extends GaugeModelSpec | BulletModelSpec>(
+function planOf<S extends GaugeSpec | BulletSpec>(
   r: NonString,
   o: PlanInput,
   c: Common,
@@ -261,7 +235,7 @@ function planOf<S extends GaugeModelSpec | BulletModelSpec>(
     title: o.title,
     unit: o.unit,
     scale,
-    layout,
+    ranges: bands,
     ...(steps === null
       ? {}
       : { thresholds: thresholdLines(steps, o.unit), direction: steps.direction }),
@@ -281,7 +255,66 @@ function planOf<S extends GaugeModelSpec | BulletModelSpec>(
     notice: c.layout === 'single' && several ? t('stat.grid', { n: all.length }) : null,
     coverage,
     baseline,
+    rows: gaugeRows(all, drawn, scale, c.target, o.unit),
+    facts: gaugeFacts(r, o, all, c.target, baseline),
   };
+}
+
+/**
+ * The table view's and CSV's rows (T22-034): `name, value, target, min, max, state, baseline,
+ * delta, drawn`, one per tile before the cap; numbers raw (`String(v)`, NaN and none empty) as
+ * T22-013 has them; the delta the unqualified `deltaText`.
+ */
+export function gaugeRows(
+  all: readonly StatTile[],
+  drawn: readonly StatTile[],
+  scale: ValueRange,
+  target: number | null,
+  // The view's unit; the cells are raw numbers (T22-013), so the rows need none.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  unit: Unit,
+): PanelRows {
+  const shown = new Set(drawn.map((d) => d.key));
+  return {
+    columns: TABLE_COLUMNS.gauge,
+    rows: all.map((mark) => {
+      const on = shown.has(mark.key);
+      return {
+        key: mark.key,
+        mark,
+        drawn: on,
+        shownAs: on ? mark.name : '',
+        cells: [
+          mark.name,
+          numberCell(mark.value),
+          target === null ? '' : numberCell(target),
+          numberCell(scale.min),
+          numberCell(scale.max),
+          mark.state ?? '',
+          mark.baseline === null ? '' : numberCell(mark.baseline),
+          deltaText(mark.value, mark.baseline) ?? '',
+          on ? 'yes' : 'no',
+        ],
+      };
+    }),
+  };
+}
+
+/** The summary facts (T22-014): the stat's, the current value's text with `target <v>` after it. */
+function gaugeFacts(
+  r: NonString,
+  o: PlanInput,
+  all: readonly StatTile[],
+  target: number | null,
+  baseline: Completeness | null,
+): SummaryFacts {
+  const f = summaryFacts('stat', o.title, r, all, o.unit, baseline);
+  if (target === null || f.current === null) return f;
+  const text = t('gauge.currentTarget', {
+    value: f.current.text,
+    target: formatValue(target, o.unit),
+  });
+  return { ...f, current: { ...f.current, text } };
 }
 
 /** The gauge plan of `r` (T22-032): `gaugeOptions`, the stat's tiles, the scale and the bands. */

@@ -19,13 +19,21 @@ import { volumePlan } from '../explore/logsRun';
 import { seriesRows, type SeriesRow } from '../explore/seriesRows';
 import { errorView, refusalText } from '../explore/statusText';
 import { t } from '../i18n/t';
-import { autoVis, chooseVis, fromRange, type ExploreResult, type VisKind } from '../vis/autovis';
+import {
+  autoVis,
+  chooseVis,
+  EDITOR_VIS,
+  fromRange,
+  type ExploreResult,
+  type VisKind,
+} from '../vis/autovis';
 import { barchartModel, type BarchartModel } from '../vis/barchart';
 import { piePlan, type PieModel, type PiePlan } from '../vis/pie';
 import { bargaugeModel, type BargaugeModel } from '../vis/bargauge';
 import { framePlan, type FramePlan } from '../vis/framePlan';
 import { statPlan, type StatPlan } from '../vis/stat';
 import { resolveStyle } from '../vis/style';
+import { bulletPlan, gaugePlan, type BulletPlan, type GaugePlan } from '../vis/gauge';
 import { thresholdLines, type Thresholds } from '../vis/thresholds';
 import { panelUnits, type PanelUnits } from '../vis/units';
 import { stateOptions } from '../vis/valueMappings';
@@ -501,6 +509,10 @@ function frameView(
   baseline?: ExploreResult | 'failed',
 ): PanelView {
   const units = panelUnits(panelVis, chosen, rateApplied);
+  // A gauge or a bullet is its plan over the stat's tiles (ADR-0057, #431); none draws empty.
+  if ((chosen === 'gauge' || chosen === 'bullet') && r.kind !== 'string') {
+    return gaugeView(chosen, r, units, panelVis, title, baseline);
+  }
   // A stat of series or a scalar is its tiles (ADR-0051, #174); no series keeps the empty frame.
   if (chosen === 'stat' && (r.kind === 'scalar' || (r.kind === 'series' && r.series.length > 0))) {
     return statView(r, units, panelVis, title, baseline);
@@ -591,6 +603,92 @@ function statView(
     spec: { ...plan.spec, title },
     data: plan.data,
     vis: 'stat',
+    result: r,
+    units,
+    thresholds,
+    legend: panelLegend(panelVis),
+    legendFormat,
+    stat: {
+      all: plan.all,
+      layout: plan.layout,
+      notice: plan.notice,
+      coverage: plan.coverage,
+      rows: plan.rows,
+      facts: { ...plan.facts, subject: title },
+      baselineFailed: b === 'failed',
+    },
+  };
+}
+
+/** The gauge and bullet plans of one result, by kind, baseline and inputs (as `statPlans`). */
+const gaugePlans = new WeakMap<ExploreResult, Map<string, GaugePlan | BulletPlan>>();
+const gaugeBases = new WeakMap<
+  ExploreResult,
+  WeakMap<ExploreResult, Map<string, GaugePlan | BulletPlan>>
+>();
+
+/**
+ * A gauge or bullet panel's frame view (T22 §4.8, ADR-0057): `gaugePlan` or `bulletPlan` of `r`
+ * with the panel's options, thresholds, legend name and the baseline run's values; cached on every
+ * input as `statView`. The title is set per call; `stat` carries the tiles, notice, coverage, rows
+ * and facts as a stat's does.
+ */
+function gaugeView(
+  kind: 'gauge' | 'bullet',
+  r: NonString,
+  units: PanelUnits,
+  panelVis: DataPanelSpec['vis'],
+  title: string,
+  b: ExploreResult | 'failed' | undefined,
+): PanelView {
+  const base = b === undefined || b === 'failed' || b.kind === 'string' ? null : b;
+  let byInput: Map<string, GaugePlan | BulletPlan> | undefined;
+  if (base === null) {
+    byInput = gaugePlans.get(r);
+    if (byInput === undefined) {
+      byInput = new Map();
+      gaugePlans.set(r, byInput);
+    }
+  } else {
+    let of = gaugeBases.get(r);
+    if (of === undefined) {
+      of = new WeakMap();
+      gaugeBases.set(r, of);
+    }
+    byInput = of.get(base);
+    if (byInput === undefined) {
+      byInput = new Map();
+      of.set(base, byInput);
+    }
+  }
+  const thresholds = panelVis.thresholds ?? null;
+  const legendFormat = panelVis.legendFormat ?? null;
+  const k = JSON.stringify([
+    kind,
+    b === 'failed',
+    units.value,
+    panelVis.options ?? null,
+    thresholds,
+    legendFormat,
+  ]);
+  let plan = byInput.get(k);
+  if (plan === undefined) {
+    const input = {
+      title: '',
+      unit: units.value,
+      options: panelVis.options,
+      thresholds,
+      legendFormat,
+      base,
+    };
+    plan = kind === 'gauge' ? gaugePlan(r, input) : bulletPlan(r, input);
+    byInput.set(k, plan);
+  }
+  return {
+    kind: 'frame',
+    spec: { ...plan.spec, title },
+    data: plan.data,
+    vis: kind,
     result: r,
     units,
     thresholds,
@@ -841,8 +939,13 @@ export function histogramView(
  * legend); `title` is the panel title (`panelTitle`). A LogQL panel's rows (plan #67 §3.4) follow
  * the blocked and error rows: its stream path, then its frame path by the probe's answer kind.
  */
-export function panelView(run: PanelRun, panelVis: DataPanelSpec['vis'], title: string): PanelView {
-  const v = viewOf(run, panelVis, title);
+export function panelView(
+  run: PanelRun,
+  panelVis: DataPanelSpec['vis'],
+  title: string,
+  surface: 'board' | 'preview' = 'board',
+): PanelView {
+  const v = viewOf(run, panelVis, title, surface);
   if (v.kind !== 'frame') return v;
   const withRun =
     run.runAt === undefined
@@ -855,7 +958,12 @@ export function panelView(run: PanelRun, panelVis: DataPanelSpec['vis'], title: 
   return run.fetching ? { ...withRun, fetching: true } : withRun;
 }
 
-function viewOf(run: PanelRun, panelVis: DataPanelSpec['vis'], title: string): PanelView {
+function viewOf(
+  run: PanelRun,
+  panelVis: DataPanelSpec['vis'],
+  title: string,
+  surface: 'board' | 'preview',
+): PanelView {
   const vis = panelVis.kind;
   switch (run.blocked) {
     case 'logs':
@@ -965,16 +1073,17 @@ function viewOf(run: PanelRun, panelVis: DataPanelSpec['vis'], title: string): P
       lang: o.logKind !== undefined ? 'logql' : 'promql',
     });
   }
-  // The gauge and the bullet are stored from the gauge version (#430) and drawn by #431: pending,
-  // so no query reaches here; a stale answer shows the pending text.
-  if (vis === 'gauge' || vis === 'bullet') {
-    return message('kindUnavailable', t('panel.kindUnavailable'));
-  }
-  // A board `auto` panel chooses from the default set (T22 §4.5, owner): never a bar chart.
+  // A board `auto` panel chooses from the default set (T22 §4.5, owner): never a bar chart; the
+  // editor's draft preview passes the set with the bullet (T22-031), so a value against a
+  // threshold or target previews as one there while the stored panel stays a stat.
+  const steps = (panelVis.thresholds?.steps.length ?? 0) > 0;
   const auto = autoVis({
     histogram: o.planned.histogram,
     rateApplied: o.planned.rateApplied,
     result: r,
+    thresholds: steps,
+    target: panelVis.options?.target !== undefined,
+    ...(surface === 'preview' ? { available: EDITOR_VIS } : {}),
   });
   // PromQL `logs` is blocked above, a geomap routed to its host, a pie and a bar gauge planned
   // above; any other
@@ -988,8 +1097,11 @@ function viewOf(run: PanelRun, panelVis: DataPanelSpec['vis'], title: string): P
     o.planned.rateApplied,
     panelVis,
     title,
-    // A saved stat's baseline run (T22-012, #174): PromQL only, as the bar chart's.
-    vis === 'stat' && o.logKind === undefined ? o.baseline : undefined,
+    // A saved stat's, gauge's or bullet's baseline run (T22-012, #174): PromQL only, as the bar
+    // chart's.
+    (vis === 'stat' || vis === 'gauge' || vis === 'bullet') && o.logKind === undefined
+      ? o.baseline
+      : undefined,
   );
   if (v.kind !== 'frame' || chosen !== 'line' || o.held === undefined) return v;
   // A store-backed line (#304 §4.1): drawn from the held span with the visible fit; the legend

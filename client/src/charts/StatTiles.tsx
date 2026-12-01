@@ -1,13 +1,18 @@
 /**
- * The stat tiles' DOM layer (ADR-0051, T22 §4.3; #174): one button over each drawn tile, placed from
- * the same `statGrid` the engine draws, inside a `group` named by the panel. The tiles are one tab
+ * The stat tiles' DOM layer (ADR-0051, T22 §4.3; #174; the gauge's and bullet's, ADR-0057, #431):
+ * one button over each drawn tile, placed from the same `statGrid` (`gaugeTileRects`) the engine
+ * draws, inside a `group` named by the panel. The tiles are one tab
  * stop: arrows, Home and End move the focus in reading order (T22-010), and Enter, Space or a click
  * inspects the tile (T22-007: the Inspector's `mark` target selects its key). A button's name is the tile's
  * name, value, state and delta, so the canvas text is never the only reading; `data-delta` holds the
  * delta. Over a tile, by pointer or focus, the readout card outside the panel shows the name, the
- * value, the state, the delta and the baseline (`100/s 1 d ago`), or why there is no delta.
+ * value, the state, the delta and the baseline (`100/s 1 d ago`), or why there is no delta. A gauge's
+ * or bullet's tile adds its target and `vs target` (T22-034); Shift+arrows brush tiles from the
+ * focused one (`onBrush`), Esc clears (`onClear`), and the group says that values are reduced over
+ * the window (the crosshair does not apply).
  */
 import {
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -16,10 +21,20 @@ import {
   type RefObject,
 } from 'react';
 import type { InspectorTarget } from '../inspector/types';
-import type { PlotRect, StatSpec, StatTile, TimeWindow } from '../engine/api';
+import type {
+  BulletSpec,
+  GaugeSpec,
+  PlotRect,
+  StatSpec,
+  StatTile,
+  TimeWindow,
+} from '../engine/api';
 import type { Coverage } from '../data/frames';
+import { gaugeTileRects } from '../engine/canvas2d/gaugeTiles';
 import { statGrid } from '../engine/canvas2d/statLayout';
-import { formatValue } from '../i18n/format';
+import { formatRange, formatValue } from '../i18n/format';
+import { useTimeZone } from '../state/timeZone';
+import { vsTarget } from '../vis/gauge';
 import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
 import { StateEncoding } from '../theme/stateEncoding';
@@ -31,12 +46,33 @@ const px = (v: number): string => `${String(Math.round(v))}px`;
 
 type MarkTarget = Extract<InspectorTarget, { type: 'mark' }>;
 
+/** A tile kind's spec: the stat's, the gauge's or the bullet's. */
+export type TileSpec = StatSpec | GaugeSpec | BulletSpec;
+
+/** The tiles' rectangles in a `w` × `h` frame: the stat grid, or the gauge's and bullet's. */
+export function tileRects(spec: TileSpec, n: number, w: number, h: number): PlotRect[] {
+  return spec.kind === 'stat' ? statGrid(n, w, h, spec.orientation) : gaugeTileRects(spec, n, w, h);
+}
+
+/** A bullet's target, or null (a stat and a gauge have none). */
+const targetOf = (spec: TileSpec): number | null => (spec.kind === 'bullet' ? spec.target : null);
+
+/** A gauge's or bullet's `target <v>` and `vs target` texts (T22-033, T22-034); none for a stat. */
+function targetLines(spec: TileSpec, x: StatTile): string[] {
+  const goal = targetOf(spec);
+  if (goal === null) return [];
+  const vs = vsTarget(x.value, goal, null);
+  const lines = [t('gauge.target', { value: formatValue(goal, spec.unit) })];
+  if (vs !== null) lines.push(vs.text);
+  return lines;
+}
+
 /**
  * A tile's Inspector target (T25-002, T22 §4.3): a `mark` of kind `stat`, reduced over `window`;
  * the origin (`useChartInspect`) carries the panel and its query. A one-tile stat without a name
  * is named by the title.
  */
-export function tileTarget(x: StatTile, spec: StatSpec, window: TimeWindow): MarkTarget {
+export function tileTarget(x: StatTile, spec: TileSpec, window: TimeWindow): MarkTarget {
   const mark = {
     key: x.key,
     labels: x.labels,
@@ -50,23 +86,26 @@ export function tileTarget(x: StatTile, spec: StatSpec, window: TimeWindow): Mar
     type: 'mark',
     target: {
       panelId: null,
-      kind: 'stat',
+      kind: spec.kind,
       title: spec.title,
       mark,
       members: null,
       unit: spec.unit,
       window,
       query: null,
+      // A gauge's and bullet's target and scale (T22-034).
+      ...(spec.kind === 'stat' ? {} : { target: targetOf(spec), scale: spec.scale }),
     },
   };
 }
 
 /** The readout lines of a tile (T22 §4.3, T22-012). */
-export function tileLines(spec: StatSpec, x: StatTile, coverage: Coverage | null): string[] {
+export function tileLines(spec: TileSpec, x: StatTile, coverage: Coverage | null): string[] {
   const value = Number.isFinite(x.value) ? formatValue(x.value, spec.unit) : t('chart.bar.noData');
   const lines = [x.name === '' ? spec.title : x.name, value];
   if (x.state !== null)
     lines.push(`${StateEncoding[x.state].glyph} ${t(StateEncoding[x.state].label)}`);
+  lines.push(...targetLines(spec, x));
   if (spec.baselineOffset === undefined) return lines;
   const d = statDelta(x.value, x.baseline, coverage?.baseline ?? null);
   if (d.text !== null && x.baseline !== null) {
@@ -82,15 +121,20 @@ export function tileLines(spec: StatSpec, x: StatTile, coverage: Coverage | null
   return lines;
 }
 
-/** A tile button's accessible name: name and value, the state, then the delta. */
-function tileName(spec: StatSpec, x: StatTile, delta: string | null): string {
+/**
+ * A tile button's accessible name: name and value, the state, a gauge's or bullet's target and
+ * `vs target`, then the delta.
+ */
+function tileName(spec: TileSpec, x: StatTile, delta: string | null): string {
   const name = x.name === '' ? spec.title : x.name;
   const value = Number.isFinite(x.value) ? formatValue(x.value, spec.unit) : t('chart.bar.noData');
   const head =
     x.state === null
       ? t('stat.tile', { name, value })
       : t('stat.tile.state', { name, value, state: t(StateEncoding[x.state].label) });
-  return delta === null ? head : `${head}, ${delta}`;
+  const parts = [head, ...targetLines(spec, x)];
+  if (delta !== null) parts.push(delta);
+  return parts.join(', ');
 }
 
 export function StatTiles({
@@ -103,8 +147,10 @@ export function StatTiles({
   window,
   single,
   onInspect,
+  onBrush,
+  onClear,
 }: {
-  spec: StatSpec;
+  spec: TileSpec;
   tiles: readonly StatTile[];
   coverage: Coverage | null;
   /** The frame's size (its plot, CSS px); null before the first draw. */
@@ -119,13 +165,21 @@ export function StatTiles({
    */
   single?: { readonly label: string; readonly target: () => InspectorTarget };
   onInspect?: (target: InspectorTarget, source: 'pointer' | 'keyboard', el: HTMLElement) => void;
+  /** Shift+arrows (a gauge, a bullet): the keys from the brush's anchor to the focused tile. */
+  onBrush?: (keys: readonly string[]) => void;
+  /** Esc: clear the selection. */
+  onClear?: () => void;
 }): JSX.Element {
   const [active, setActive] = useState(0);
+  // The brush's anchor: the tile focused when the first Shift+arrow went (T22-010).
+  const anchor = useRef<number | null>(null);
+  const tz = useTimeZone();
+  const describedBy = useId();
+  const gauge = spec.kind !== 'stat';
   const [over, setOver] = useState<number | null>(null);
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const tipRef = useRef<HTMLDivElement>(null);
-  const rects =
-    size === null ? [] : statGrid(tiles.length, size.width, size.height, spec.orientation);
+  const rects = size === null ? [] : tileRects(spec, tiles.length, size.width, size.height);
   const at = Math.min(active, Math.max(0, tiles.length - 1));
   const one = tiles.length === 1 && single !== undefined;
   // CSSOM, not inline styles (CSP style-src, T01-010).
@@ -141,11 +195,16 @@ export function StatTiles({
   });
   const shown = over === null ? null : tiles[over];
   const box = over === null ? undefined : rects[over];
-  const anchor =
+  const at0 =
     box === undefined ? null : { xCss: box.x + box.width / 2, yCss: box.y + box.height / 2 };
-  useReadout(tipRef, hostRef, anchor, size, [anchor?.xCss, anchor?.yCss, shown]);
+  useReadout(tipRef, hostRef, at0, size, [at0?.xCss, at0?.yCss, shown]);
   const move = (e: KeyboardEvent<HTMLButtonElement>, i: number): void => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Escape' && onClear !== undefined) {
+      anchor.current = null;
+      onClear();
+      return;
+    }
     const n = tiles.length;
     const next =
       e.key === 'ArrowRight' || e.key === 'ArrowDown'
@@ -159,6 +218,13 @@ export function StatTiles({
               : null;
     if (next === null) return;
     e.preventDefault();
+    // A gauge's or bullet's brush (T22-034): Shift+arrows extend it from the anchor.
+    if (e.shiftKey && onBrush !== undefined) {
+      const from = anchor.current ?? i;
+      anchor.current = from;
+      const [lo, hi] = from <= next ? [from, next] : [next, from];
+      onBrush(tiles.slice(lo, hi + 1).map((x) => x.key));
+    } else if (!e.shiftKey) anchor.current = null;
     setActive(next);
     refs.current[next]?.focus();
   };
@@ -167,9 +233,16 @@ export function StatTiles({
       <div
         role="group"
         aria-label={t('stat.tiles', { title: spec.title, n: tiles.length })}
+        aria-describedby={gauge ? describedBy : undefined}
         className={cx(styles['statTiles'])}
         data-stat-tiles=""
+        data-tile-kind={spec.kind}
       >
+        {gauge && (
+          <span id={describedBy} hidden>
+            {t('gauge.reducedOver', { window: formatRange(window.fromMs, window.toMs, tz) })}
+          </span>
+        )}
         {tiles.map((x, i) => {
           const d =
             spec.baselineOffset === undefined || x.baseline === null
@@ -191,6 +264,7 @@ export function StatTiles({
               data-state={x.state ?? undefined}
               data-delta={d ?? undefined}
               data-value={Number.isFinite(x.value) ? formatValue(x.value, spec.unit) : undefined}
+              data-baseline={x.baseline === null ? undefined : String(x.baseline)}
               onKeyDown={(e) => {
                 move(e, i);
               }}
