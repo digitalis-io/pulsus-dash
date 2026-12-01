@@ -52,10 +52,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The unit at the top of the tick column (the bar starts at the plot's top row). */
 .unit {
   position: absolute;
-  bottom: calc(100% + var(--space-1));
-  left: 0;
+  top: 0;
+  left: calc(100% + var(--space-1));
   color: var(--text-muted);
   font-size: var(--font-size-xs);
   line-height: 1;
