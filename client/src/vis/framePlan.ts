@@ -99,8 +99,6 @@ export function framePlan(
   if (vis === 'barchart' || vis === 'bargauge' || vis === 'pie' || vis === 'histogram') {
     return framePlan('line', r, o);
   }
-  // A bar gauge likewise (`vis/bargauge.ts`, ADR-0047), and a pie (`vis/pie.ts`, #175).
-  if (vis === 'barchart' || vis === 'bargauge' || vis === 'pie') return framePlan('line', r, o);
   // A gauge and a bullet are planned by `vis/gauge.ts` (ADR-0057) from the panel's options and
   // thresholds; without them (Explore stores neither, so its auto vis is never a bullet) a value
   // draws as a stat.
