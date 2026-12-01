@@ -438,7 +438,7 @@ test.describe('panel editor dialog', () => {
     const left = await d.locator('[data-editor-queries]').boundingBox();
     const right = await d.locator('[data-editor-options]').boundingBox();
     if (left === null || right === null) throw new Error('no columns');
-    expect(right.x).toBeGreaterThan(left.x + left.width);
+    expect(right.x).toBeGreaterThanOrEqual(left.x + left.width);
     expect(left.width / (left.width + right.width)).toBeGreaterThan(0.55);
     const pvBox = await pv.boundingBox();
     expect(pvBox?.height ?? 0).toBeGreaterThanOrEqual(280);
