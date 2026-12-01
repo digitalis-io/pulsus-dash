@@ -783,6 +783,24 @@ kind change drops it (`keepOptions`).
 server does not support instant stat panels yet" (`statInstantUnsupported`). A v13 binary cannot
 read a v14 head (`ErrSchemaTooNew`).
 
+### Instant table
+
+Board spec v25, the table-instant version ([the boards API](../server/boards-api.md#table-query-type-v25)),
+gives kind `table` the stat's option `queryType` (`OPTION_KEYS.table`, `option-keys.json`;
+T22-020). With `instant`, `usePanelRun` runs each of the table's refs as `instant`, as for an
+instant stat: one `queryInstant` per ref at the window's end, again on every refresh, window or
+variable change. `tableModel` builds the rows from the instant answers: one row per series (a
+scalar one row), the reducers each reading the one sample, and `rows: time` read as series.
+
+**The editor.** `TableOptionsField` leads with the same "Query type" SegmentedControl (Range,
+Instant) and a hint ("The rows over the time range, reduced by each reducer" or "One row per
+series at the end of the time range"). Instant stores `options.queryType: 'instant'`; Range
+removes the key.
+
+**An older server.** A server before v25 refuses the key on a table with `board.json.unknownKey`
+at `…/vis/options/queryType`; the board page and the editor show "This server does not support
+instant table panels yet" (`tableInstantUnsupported`).
+
 ### Multi-query panels (#204)
 
 Board spec v15, the multi-query version ([the boards API](../server/boards-api.md#multiple-queries-v15)),

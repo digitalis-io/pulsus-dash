@@ -194,7 +194,7 @@ var (
 		"boardList":     {"sort", "mode", "query", "tag", "limit"},
 		"geomap":        {"reducer", "labels", "location", "size", "colour", "groupBy", "symbol", "cluster", "wheelZoom", "view"},
 		"stateTimeline": {"mappings", "showValues", "rowHeight", "perPage"},
-		"table":         {"sort", "labels", "groupBy", "rows", "reducers", "joinBy", "columns", "filters", "footerScope", "frozen"},
+		"table":         {"sort", "labels", "groupBy", "queryType", "rows", "reducers", "joinBy", "columns", "filters", "footerScope", "frozen"},
 		"bargauge":      {"reducer", "categoryBy", "sort", "orientation", "min", "max", "mode", "track"},
 		"histogram":     {"groupBy", "binMode", "binCount", "binWidth", "scale", "groupMode", "cumulative"},
 	}

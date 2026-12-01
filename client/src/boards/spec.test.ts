@@ -1708,3 +1708,47 @@ describe('unit:board-spec-axes (TS)', () => {
     }
   });
 });
+
+// unit:board-spec-table-instant (T22-020, T11-016): board spec v25, the table-instant version (after
+// v22 to v24 of #406, #407 and #408): a table's `options.queryType`.
+describe('unit:board-spec-table-instant (TS)', () => {
+  it("the v25 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v25-table-instant.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (board_test.go v25CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(V25_SHA256);
+    expect(x.panels[0]?.vis.options?.queryType).toBe('instant');
+  });
+
+  it('table query type rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('query-type-'));
+    expect(rows.map((c) => c.name)).toEqual([
+      'query-type-table',
+      'query-type-table-type',
+      'query-type-bargauge',
+    ]);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+  });
+
+  it('the save text: an old server refuses the query type of a table as a table', () => {
+    const spec = fixture('v25-table-instant.json') as BoardSpec;
+    expect(
+      saveFieldMessage(spec, {
+        pointer: '/panels/0/vis/options/queryType',
+        messageKey: 'board.json.unknownKey',
+      }),
+    ).toBe('This server does not support instant table panels yet');
+  });
+});
+
+/** The SHA-256 of `v25-table-instant.json`'s canonical form (the Go `v25CanonicalSHA256`). */
+const V25_SHA256 = '1beb1529a82e0e4bd50c6d75f4b1818a6e045c5dc159702a31128f1ba051175c';
