@@ -5,6 +5,7 @@ import { ApiError } from '../api/types';
 import { locationOf, renderApp } from '../test/renderApp';
 import { seedWith } from '../test/seeds';
 import { t } from '../i18n/t';
+import { setPatternsPref } from '../theme/chartPatterns';
 import { initials, userMenuButtonLabel } from './UserMenu';
 
 function mockMatchMedia(light: boolean): void {
@@ -102,6 +103,36 @@ describe('user menu motion (VL-016 as amended)', () => {
     );
     await user.click(screen.getByRole('menuitemradio', { name: 'Follow system' }));
     expect(localStorage.getItem('pulsus-dash.motion')).toBe('system');
+  });
+});
+
+describe('user menu patterns (T21-003 as amended 2026-11-30)', () => {
+  afterEach(() => {
+    setPatternsPref('off');
+  });
+
+  it('offers Patterns on charts, off by default, and turns it on and off', async () => {
+    mockMatchMedia(true);
+    const { user } = renderApp('/t/demo/boards', { api: new StubApi() });
+    const trigger = await screen.findByRole('button', { name: 'AA, user menu: Ada Admin' });
+    await user.click(trigger);
+    const menu = await screen.findByRole('menu');
+    const group = within(menu).getByRole('group', { name: 'Charts' });
+    const item = within(group).getByRole('menuitemcheckbox', { name: 'Patterns on charts' });
+    expect(item).toHaveAttribute('aria-checked', 'false');
+    await user.click(item);
+    await waitFor(() => {
+      expect(document.documentElement).toHaveAttribute('data-patterns', 'on');
+    });
+    expect(localStorage.getItem('pulsus-dash.patterns')).toBe('on');
+    // A toggle keeps the menu open, checked now.
+    const again = await screen.findByRole('menuitemcheckbox', { name: 'Patterns on charts' });
+    expect(again).toHaveAttribute('aria-checked', 'true');
+    await user.click(again);
+    await waitFor(() => {
+      expect(document.documentElement).toHaveAttribute('data-patterns', 'off');
+    });
+    expect(localStorage.getItem('pulsus-dash.patterns')).toBe('off');
   });
 });
 

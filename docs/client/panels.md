@@ -571,9 +571,10 @@ every part as drawn (the merged ones inside the aggregate), so the meter reads `
 
 **Drawing** (`engine/canvas2d/pie.ts`, `pieLayout.ts`). Wedges clockwise from 12 o'clock in draw
 order: the state colour with thresholds, else the series colour (`series-{1 + key_hash mod 8}`),
-the aggregate `category-other`; over it the wedge's pattern in `pattern-ink`, `CATEGORY_PATTERNS[i]`
-(`backDiagonal`, `horizontal`, `vertical`, `dots`, `crossHatch`, `checker`) and `grid` for the
-aggregate, tiled at 6 × 6 px; a 1 px `surface-1` seam. A wedge whose arc at the label radius holds
+the aggregate `category-other`, as a clean fill by default. Under the
+[Patterns on charts](charts.md#patterns-on-charts-opt-in) preference the wedge's pattern goes over
+it in `pattern-ink`, `CATEGORY_PATTERNS[i]` (`backDiagonal`, `horizontal`, `vertical`, `dots`,
+`crossHatch`, `checker`) and `grid` for the aggregate, tiled at 6 × 6 px; a 1 px `surface-1` seam. A wedge whose arc at the label radius holds
 it carries its label on a `surface-2` chip: `percent` (default), `value`, `name` or `none`. A thin
 aggregate gets a 12 px leader line with its name. A donut (the default) has a hole of 60 % of the
 radius with the total in it. Nothing is tilted, extruded or shaded (T22-001, T29-007).
@@ -594,7 +595,8 @@ listbox (`data-pie-list`): ←/↑ and →/↓ move the focus wedge (outlined 2 
 forced colours), Home and End to the ends, Enter or Space picks it, Escape goes to the T25 ladder.
 
 **The legend** (`charts/PieChart.tsx`): beside the pie (under it below 360 px), one button per
-wedge with its patterned swatch (CSS gradients of the same patterns), name, value and percent;
+wedge with its swatch (its colour; with the patterns preference on, the CSS gradients of the same
+patterns), name, value and percent;
 `other:` lists its members as their own buttons. A pick is the bar chart's `PickEvent`, decided by
 `barAction` with the drawn wedges: a wedge or member sets the selection to its key, inspects it and,
 on a board, toggles its `f=` pair; `other (n)` selects every member key, opens the Inspector on the

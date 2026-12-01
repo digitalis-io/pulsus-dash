@@ -997,6 +997,8 @@ export const messages = {
   'user.menuButton': '{initials}, user menu: {name}',
   'user.theme': 'Theme',
   'user.motion': 'Motion',
+  'user.charts': 'Charts',
+  'user.patterns': 'Patterns on charts',
   'user.about': 'About Pulsus Dash',
   'user.signOut': 'Sign out',
   'user.signOutFailed': 'Could not sign out. You are still signed in.',
@@ -1140,6 +1142,8 @@ export const messages = {
   'gallery.stateCategories': 'Categories, patterns and other (n)',
   'gallery.stateNarrow': 'Narrow states in reductions',
   'gallery.stateCap': 'State timeline at the 500-row cap',
+  'gallery.stateWide': 'States over a wide range',
+  'gallery.stateZoomed': 'States zoomed in: glyphs where they fit',
   'gallery.statesTitle': 'State timeline gallery',
   'gallery.statesIntro':
     'Seed {seed}. Every state timeline case on seeded data for the Context window.',

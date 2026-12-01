@@ -39,12 +39,15 @@ Board panels plan the spec through `framePlan` and add the panel's options
 
 A mapping matches a value, a range (from ≤ v < to) or no data (`nan`: null, NaN and uncovered
 time); the first match wins. Booleans arrive as 1 and 0. A `state` colour makes a **health value**
-(a solid fill, the state glyph at the start of the run); a `series` colour, or no mapping, makes a
-**category**. Categories are numbered once across the frame: series mappings first, in mapping
-order, then unmapped values in order of first appearance. The first seven get the patterns
-`backDiagonal`, `horizontal`, `vertical`, `dots`, `crossHatch`, `checker` and `dashes` (never
-repeated, so two categories with one colour still differ); the rest merge into "other (n)" in
-`category-other` with the `grid` pattern. A `nan` mapping only renames no data: its colour is
+(a solid fill, the state glyph at the start of the run where it fits, see
+[Glyphs only where they fit](#glyphs-only-where-they-fit)); a `series` colour, or no mapping, makes
+a **category**. Categories are numbered once across the frame: series mappings first, in mapping
+order, then unmapped values in order of first appearance. A category is told apart without colour
+by its visible name: the value text on the run, the legend, the tooltip and the Inspector. The first
+seven are assigned the patterns `backDiagonal`, `horizontal`, `vertical`, `dots`, `crossHatch`,
+`checker` and `dashes` (never repeated), drawn on the runs and the legend swatches only under the
+[Patterns on charts](charts.md#patterns-on-charts-opt-in) preference; the rest merge into "other
+(n)" in `category-other` (with the `grid` pattern under the preference). A `nan` mapping only renames no data: its colour is
 always Unknown, and the board spec refuses any other.
 
 `importSpecialMapping` is the import rule (T21 §4.5, for #158): a null or NaN mapping keeps its
@@ -55,7 +58,7 @@ text, its colour becomes Unknown, and the report notes "no-data colour kept as U
 
 `coverage` splits the window into parts per series: each sample covers up to the next sample,
 one step, or the window's end. Every other part is uncovered, Unknown, with the text of the
-first `nan` mapping or "no data", drawn with the hatch. A trailing uncovered part shorter than a
+first `nan` mapping or "no data", drawn with the subtle hatch (always, whatever the preference). A trailing uncovered part shorter than a
 step after a sample is not yet due and stays blank; a series with no samples is Unknown over the
 whole window. A vanished series reads "no longer returned", whatever the `nan` mapping says.
 
@@ -63,8 +66,8 @@ Adjacent parts with the same drawn text, colour and pattern merge into a run, wh
 values: the run keeps its parts, `mixed`, `distinct` and `samples`. A run narrower than 6 CSS px
 is short; consecutive short runs become one **reduction mark**, "n states", drawn as a neutral
 half-height bar in the `reduced` token. It never takes a member's colour. Watch, degraded and
-failing members keep a cue at their centre: an isolated one its state glyph, a cluster (centres
-within 8 px) a 1 device px tick each and the worst glyph once. The meter line reads "k reduced
+failing members in a cluster (centres within 8 px) keep a 1 device px tick each above the bar; a
+glyph is drawn only by the fit rule below. The meter line reads "k reduced
 marks (n parts): hover or zoom to identify" while any is drawn.
 
 ## Drawing
@@ -85,6 +88,23 @@ The page selection dims the other rows to `dimmed`, rings the selected series' b
 and draws the interval as a `selection` band. Event markers are drawn as on the other time kinds.
 The camera is the shared time camera: Alt or Cmd + wheel zooms, a drag pans, a right drag brushes;
 a range change and a refresh glide unless motion is reduced.
+
+### Glyphs only where they fit
+
+Owner decision 2026-11-30 (T21-003 as amended), in `src/engine/canvas2d/stateGlyphs.ts`:
+
+| Case | Drawn |
+|---|---|
+| A health run at least `GLYPH_FIT` wide (the 11 px glyph and 4 px each side: 19 CSS px) on a bar at least `GLYPH_FIT_H` (15 px) tall | its glyph at its start, the value text after it |
+| A narrower run | no glyph of its own: never squashed, clipped, overlapped or partial |
+| Adjacent narrow run marks of one state whose visible span fits | one glyph, centred on the span, knocked out of the shared fill |
+| A reduction mark | no glyph (it claims no state); it ends a span |
+| Patterns preference on, or forced colours, and a narrow watch, degraded or failing run left without a glyph | a top-edge tick in its state, 1 device px wide, one per device px (the worst state there) |
+
+No two glyphs touch: a wide run's glyph keeps 4 px inside its run and a centred glyph its span's
+padding. The reduction's cluster ticks stay. On a wide range the rows are clean colour bars; glyphs appear as the view zooms in. The
+glyph stays in the legend, the tooltip and the Inspector. The gallery entries `state-timeline-wide`
+and `state-timeline-zoomed` (`/dev/states`) show both ends, in the goldens.
 
 ## Interaction
 

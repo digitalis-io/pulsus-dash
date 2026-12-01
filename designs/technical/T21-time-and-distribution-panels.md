@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.10-rc · 2026-11-30 |
+| **Version** | 1.11-rc · 2026-11-30 |
 | **Milestone** | M-UI3 (state timeline; histogram CDF/ECDF overlay) · M-UI5 (standalone histogram) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0045](../adr/0045-histogram-seam.md) |
 | **Source draft** | plans (not tracked) |
@@ -111,12 +111,35 @@ interim cap in §4.4 (VIZ-005).
 
 #### T21-003 — Encoded twice
 **MUST** — **Health values** (`role: 'state'` mappings) draw a `solid` fill in the state colour, with
-the state glyph at the start of the segment (T02-003). No data and Unknown use `NO_DATA_PATTERN`.
+the state glyph at the start of the segment (T02-003) where it fits. No data and Unknown use
+`NO_DATA_PATTERN`.
+
+**Glyphs only where they fit** (owner decision, 2026-11-30). A run draws its state glyph only when its
+drawn width is at least the glyph size plus 4 px each side (19 CSS px at the 11 px glyph) and the bar
+is at least the glyph plus 2 px each side tall. A run too narrow gets no glyph: a glyph is never
+squashed, clipped, overlapped or drawn in part, and no two glyphs touch. Adjacent narrow run marks
+that share a state form one span; when that visible span fits, the glyph is drawn once, centred on
+it and knocked out of the shared fill. A reduction mark claims no state, so it never carries a glyph
+and ends a span. On a wide range the row is clean colour bars, and glyphs
+appear as the view zooms in. The glyph stays in the legend, the tooltip and the Inspector, so health
+states keep a non-colour channel. Under the "Patterns on charts" preference or forced colours the
+same fit rule applies, and a narrow alert run left without a glyph gets a thin top-edge tick in its
+state (1 device px wide). The rule is the same on every renderer (`engine/canvas2d/stateGlyphs.ts`).
+
+**Identity is the visible name; patterns are opt-in** (owner decision, 2026-11-30, superseding the
+always-on category patterns). Categories are told apart without colour by their visible names: the
+value text on the run where it fits, the legend, the tooltip and the Inspector. Category patterns
+are an accessibility preference, "Patterns on charts" in the user menu beside Motion, off by default
+(`theme/chartPatterns.ts`, the `data-patterns` root attribute and `useChartPatterns`). When it is on,
+or forced colours or a high-contrast request (`prefers-contrast: more`) is active, the patterns below
+return exactly as they were, on the bars and in the legend swatches; when it is off, both are clean
+colour fills. The no-data `hatch` carries meaning, not identity: it is always drawn, subtle (half the
+`pattern-ink` alpha, 0.5 px strokes), and so is the stale-span hatch.
 
 **Categories** are every non-health value, `role: 'series'` mappings and unmapped values alike. They
 are numbered j = 0, 1, … in the frame: mapped values first, in mapping order, then unmapped values in
-order of first appearance. Categories j = 0…6 get `CATEGORY_PATTERNS[j]` and their colour (the
-mapping's `index`, or `j mod 8` when unmapped). Patterns are never repeated, so two categories that
+order of first appearance. Categories j = 0…6 get `CATEGORY_PATTERNS[j]` (drawn under the
+preference) and their colour (the mapping's `index`, or `j mod 8` when unmapped). Patterns are never repeated, so two categories that
 share a colour still differ. Categories j ≥ 7 are merged into one category, "other (n)". It is drawn
 in the `category-other` token (new, T01-010) with `OTHER_PATTERN`. Its legend entry lists the member
 texts. Hover, the Inspector and the table show the real value and text, plus "(in other)".
@@ -136,11 +159,11 @@ identity.
 **Alert cues.** Every member run with healthRank ≥ 2 (watch, degraded or failing), called an *alert
 run*, keeps a location cue at the x of its own centre. No cue is ever dropped.
 - **Isolated alert run.** An alert run whose centre is ≥ 8 px from every other alert run's centre in
-  the same reduction draws its state glyph (T02-008) above the row.
+  the same reduction draws no glyph (amended 2026-11-30: the glyphs touched and squashed on wide
+  ranges); under the preference or forced colours it draws its top-edge tick.
 - **Cluster.** Alert runs whose centres chain within 8 px form a cluster. Each one draws a **location
   tick**: 1 device px wide and 4 px tall, above the row, in its state colour. A tick is a reserved
-  shape that no other mark uses. The cluster's worst state glyph is drawn once more, 4 px above the
-  ticks, centred over the cluster (worst by healthRank, earliest on a tie).
+  shape that no other mark uses. No glyph is drawn over a cluster (amended 2026-11-30).
 - **Same pixel.** Alert runs whose centres fall in the same device px share that px's single tick and
   are counted in the coverage meter's reduction line (T21-005).
 
@@ -1188,3 +1211,4 @@ None.
 | 1.8-rc | 2026-11-29 | #404: §4.3's state timeline and instant histogram rows point to [T29](T29-3d-forms-of-the-metrics-kinds.md) §4.2; T21-046 names the state skyline and the height unit |
 | 1.9-rc | 2026-11-29 | #170 (I-A) as built ([ADR-0041](../adr/0041-state-timeline-seam.md)): board spec v18 (after #370's v16 and #372's v17); row 9 fires in Explore's set only, as row 11 does: a board's stored `auto` panel keeps the default set (T22 §4.5); the `segment` item also carries its complete member lists (`lists`) and part count (`parts`), and `StateInspectorTarget` its `run` (the selection's interval) and the series `name`; `query` is filled from the origin; the reduction cue glyphs sit centred on the row's bar with a halo (a 0.9 row has no room above the bar); the token `reduced` is added (T01-010); the summary facts are of the drawn page. The engine port (I-E) needs instanced rects with a pattern id, the reduction bar and ticks, the glyph atlas and text; a 3D form follows #404 with the engine's 3D model (#69, #94) |
 | 1.10-rc | 2026-11-30 | #208 Part 2 (numbered after #404's 1.8-rc and #170's 1.9-rc) (I-F-b): the seam ADR is [ADR-0045](../adr/0045-histogram-seam.md): the value brush's band is `HistogramSpec.xRange` (no `setXRange`) and the brush a `select` with an `xRange` item (no new event key); `BinInspectorTarget` gains `range`, `groupBy` and `keys`; `FrameSummary` gains `histogram` and `facts`. Board spec v21 (after v16 to v20) adds the §5 histogram keys; `vis.thresholds` on a histogram is `board.json.unknownKey`. A refused worker (CSP, Trusted Types) leaves the page's runs on the main thread. Outliers: bars with values are ≥ 2 px and isolated tails carry a caret |
+| 1.11-rc | 2026-11-30 | Owner decision 2026-11-30: T21-003 identity is the visible name; category patterns are the opt-in "Patterns on charts" preference (off by default, on under forced colours or high contrast); the no-data and stale hatch stays, subtler (half ink, finer strokes); state glyphs only where they fit (19 px wide, 15 px tall), once centred on a merged narrow span of one state, never touching, with a top-edge tick under the preference; the reduction alert cues lose their glyphs |

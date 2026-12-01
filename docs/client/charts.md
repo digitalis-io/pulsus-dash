@@ -221,6 +221,40 @@ series:
 
 Heatmap cells use `ramp[min(8, floor(9 · count / max))]`; zero counts are not filled.
 
+### Patterns on charts (opt-in)
+
+Owner decision 2026-11-30 ([T21-003](../../designs/technical/T21-time-and-distribution-panels.md#t21-003--encoded-twice),
+[T22-004](../../designs/technical/T22-value-categorical-and-table-panels.md#t22-004--colour-and-identity)):
+charts draw clean colour fills (the bars keep their sheen). Series and categories are told apart
+without colour by their visible names: wedge labels or leader labels, the legend and the tooltip.
+Category patterns are an accessibility preference.
+
+| | |
+|---|---|
+| Setting | "Patterns on charts" in the user menu's **Charts** section, beside Motion; off by default |
+| Storage | `localStorage` `pulsus-dash.patterns` = `off` \| `on`; a blocked storage keeps it for the page |
+| Forced colours | `(forced-colors: active)` or `(prefers-contrast: more)` turns patterns on whatever the setting |
+| Script | `chartPatterns()` and `subscribePatterns` in `src/theme/chartPatterns.ts`; `useChartPatterns()` and `usePatternsPref()` in `src/theme/useChartPatterns.ts` |
+| CSS | `data-patterns` (`on` or `off`) on the root, set by `installPatterns()` in `main.tsx` before the first render and kept current |
+
+When it is on, today's patterns return exactly as they were. It governs every category pattern:
+pie wedges, histogram groups (stacked), state timeline categories, geomap groups and their legend
+swatches (`PieChart`, `HistogramParts`, `StateLegend`). `isIdentityPattern` in
+`src/engine/patterns.ts` names the governed patterns (`CATEGORY_PATTERNS` and `grid`); the tiles
+(`engine/canvas2d/patternTiles.ts`) return none for them while the preference is off, so every
+painter that already asks the tiles draws a clean fill. A change redraws every frame at once (the
+Canvas 2D frame subscribes). The line dashes of overlaid histogram groups are not governed.
+
+The no-data `hatch` carries meaning, not identity: it is always drawn, at half the `pattern-ink`
+alpha in 0.5 px strokes (`HATCH_ALPHA`, `HATCH_WIDTH`), and the stale-span hatch over a plot is
+subtler too (opacity 0.06, half-width strokes). Health states keep their glyphs; in the state
+timeline a glyph is drawn only where it fits ([state timeline](state-timeline.md#glyphs-only-where-they-fit)).
+
+Every kind that draws category patterns is drawn by Canvas 2D (the engine draws `line` only,
+`ENGINE_KINDS`), so the preference behaves the same on every renderer; an engine port of these
+kinds takes the same `isIdentityPattern` gate and glyph-fit rule. The greyscale goldens are the
+"patterns on" variants; the dark and light goldens show clean fills.
+
 ## Axes
 
 - **Layout.** The plot starts after the value-label band, 8 px and the 4 px tick; 8 px from the

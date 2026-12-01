@@ -2,7 +2,9 @@
  * The state timeline's legend (T21-003, VIZ-067): each state with its glyph, no data with the
  * hatch, each category with its colour and its pattern (inline SVG, the same strokes as the
  * canvas tiles), "other (n)" with the grid and its member texts, and the neutral reduction mark.
- * Colour is never the only channel: every entry has a glyph or a pattern as well.
+ * Colour is never the only channel: every state has its glyph and every category its visible
+ * name; a category's pattern shows only under the "Patterns on charts" preference (T21-003 as
+ * amended 2026-11-30). The no-data hatch always shows, subtle (half ink, finer strokes).
  */
 import type { JSX } from 'react';
 import { cx } from '../kit/cx';
@@ -10,6 +12,8 @@ import { StateEncoding } from '../theme/stateEncoding';
 import type { LegendEntry } from '../vis/transforms/stateTable';
 import { MEMBERS_SHOWN } from '../inspector/members';
 import { t } from '../i18n/t';
+import { NO_DATA_PATTERN } from '../engine/patterns';
+import { useChartPatterns } from '../theme/useChartPatterns';
 import styles from './StateTimelineChart.module.css';
 
 /** The pattern strokes of a 6 × 6 tile (`engine/canvas2d/patternTiles.ts`), as SVG paths. */
@@ -31,6 +35,15 @@ function Swatch({
   readonly tone: string | undefined;
 }) {
   const id = `st-${pattern}`;
+  const hatch = pattern === NO_DATA_PATTERN;
+  const on = useChartPatterns();
+  if (!hatch && !on) {
+    return (
+      <svg className={cx(styles['swatch'], tone)} viewBox="0 0 12 12" aria-hidden="true">
+        <rect width="12" height="12" rx="2" className={cx(styles['fill'])} />
+      </svg>
+    );
+  }
   return (
     <svg className={cx(styles['swatch'], tone)} viewBox="0 0 12 12" aria-hidden="true">
       <defs>
@@ -40,7 +53,10 @@ function Swatch({
           ) : pattern === 'checker' ? (
             <path d="M0 0H3V3H0ZM3 3H6V6H3Z" className={cx(styles['ink'])} />
           ) : (
-            <path d={PATHS[pattern] ?? ''} className={cx(styles['inkStroke'])} />
+            <path
+              d={PATHS[pattern] ?? ''}
+              className={cx(styles['inkStroke'], hatch && styles['hatchStroke'])}
+            />
           )}
         </pattern>
       </defs>
