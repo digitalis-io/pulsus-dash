@@ -22,13 +22,13 @@ const panel = (page: Page, title: string) =>
     .locator('[data-panel]')
     .filter({ has: page.getByRole('heading', { level: 3, name: title, exact: true }) });
 
-/** The legend table's series names, in order. */
+/** The pods named by the legend table's rows, in order. */
 async function legendRows(page: Page, title: string): Promise<string[]> {
-  const rows = panel(page, title).locator('[data-panel-legend="table"] [role="row"]');
-  const names = await rows.evaluateAll((rs) =>
-    rs.slice(1).map((r) => r.querySelectorAll('[role="cell"]')[1]?.textContent ?? ''),
+  const rows = panel(page, title).locator('[data-panel-legend="table"] tr');
+  const texts = await rows.evaluateAll((rs) =>
+    rs.filter((r) => r.querySelector('td') !== null).map((r) => r.textContent),
   );
-  return names.map((n) => /p\d\d/.exec(n)?.[0] ?? n);
+  return texts.map((n) => /p\d\d/.exec(n)?.[0] ?? n);
 }
 
 const pods = (from: number, to: number): string[] =>
