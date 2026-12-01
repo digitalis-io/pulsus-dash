@@ -73,15 +73,17 @@ function Host({ spec }: { spec: VisSpec }) {
 
 /** A host that re-renders on every 3D state the chart reports (a board panel's header does). */
 function Rerendering() {
-  const [, setN] = useState(0);
+  const [p, setP] = useState(0);
   return (
-    <ChartFrame
-      spec={LINE}
-      data={DATA}
-      onView3d={() => {
-        setN((n) => n + 1);
-      }}
-    />
+    <div data-host-p={p}>
+      <ChartFrame
+        spec={LINE}
+        data={DATA}
+        onView3d={(v) => {
+          setP(v.p);
+        }}
+      />
+    </div>
   );
 }
 
@@ -242,6 +244,8 @@ describe('unit:workspace-3d', () => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
     expect(views(ws).filter(([v]) => v === '2d')).toEqual([]);
+    // The host hears the chart is back in 2D (a board panel's comparison layers end).
+    expect(document.querySelector('[data-host-p]')?.getAttribute('data-host-p')).toBe('0');
     expect(ws.calls.filter((c) => c.method === 'freeze').length).toBeGreaterThan(0);
     // The console lines of the close: the reason, then hidden and teardown with their times.
     await waitFor(() => {

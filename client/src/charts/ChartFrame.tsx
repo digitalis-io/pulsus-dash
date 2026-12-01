@@ -847,7 +847,11 @@ function ChartFrameBody({
     };
   }, [slot, slotted, has3d, view3d]);
   useEffect(() => {
-    if (closing3d) frameRef.current?.freeze?.();
+    if (!closing3d) return;
+    frameRef.current?.freeze?.();
+    // The frame reports no more 3D states: its host hears it is back in 2D (a board panel's
+    // comparison layers, held while its chart is in 3D, end).
+    latest.current.onView3d?.({ available: true, view: '2d', p: 0 });
   }, [closing3d]);
   const [{ hover: engineHover, selected }, setHoverState] = useState<HoverState>({
     hover: null,
