@@ -382,3 +382,58 @@ describe('unit:inspector-zoom (#282)', () => {
     expect(aside()).not.toHaveAttribute('data-zoom-close');
   });
 });
+
+// unit:inspector-colour (owner decision 2026-12-01, T25 §4.4): the context accent, the level chip
+// with its glyph and name, the marked line, the query's tokens and the reasons as tooltips.
+describe('unit:inspector-colour', () => {
+  it("a log line: the level's accent and chip, its words marked, the query highlighted", () => {
+    restore = stubReducedMotion(true);
+    const h = renderHost();
+    h.inspect(
+      pRequest({
+        origin: {
+          ...P_ORIGIN,
+          title: 'Errors',
+          query: { lang: 'logql', text: '{namespace="shop"} |= "checkout"' },
+        },
+        target: {
+          type: 'logLine',
+          streamKey: 's1',
+          labels: { namespace: 'shop', app: 'web' },
+          tsNs: 1_700_000_000_000_000_000n,
+          level: 'error',
+          line: 'checkout failed: upstream error',
+          metadata: null,
+          parsed: null,
+        },
+      }),
+    );
+    const layer = layers()[0];
+    expect(layer?.dataset['accent']).toBe('level');
+    const chip = layer?.querySelector('[data-accent-chip]');
+    expect(chip?.textContent).toBe('ERRError');
+    const value = layer?.querySelector('[data-inspector-value]');
+    expect(value?.textContent).toBe('checkout failed: upstream error');
+    expect([...(value?.querySelectorAll('mark') ?? [])].map((m) => m.textContent)).toEqual([
+      'checkout',
+      'failed',
+      'error',
+    ]);
+    const code = layer?.querySelector('[data-section="query"] code');
+    expect(code?.textContent).toBe('{namespace="shop"} |= "checkout"');
+    expect(code?.querySelectorAll('span').length).toBeGreaterThan(3);
+  });
+
+  it('a series point: the series accent and no chip; a reason is the tooltip it is described by', () => {
+    restore = stubReducedMotion(true);
+    const h = renderHost();
+    h.inspect(pRequest());
+    const layer = layers()[0];
+    expect(layer?.dataset['accent']).toBe('series');
+    expect(layer?.querySelector('[data-accent-chip]')).toBeNull();
+    const pin = screen.getByRole('button', { name: /Pin/ });
+    const tip = document.getElementById(pin.getAttribute('aria-describedby') ?? '');
+    expect(tip?.textContent).toContain('Available with investigations');
+    expect(tip?.parentElement).toBe(pin.parentElement);
+  });
+});

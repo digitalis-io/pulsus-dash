@@ -13,7 +13,7 @@ import type { InspectorFact, InspectorModel } from './types';
 const NONE: Unit = { kind: 'none' };
 const PERCENT: Unit = { kind: 'percentunit' };
 
-type Body = Omit<InspectorModel, 'heading' | 'members' | 'pivots' | 'query' | 'actions'>;
+type Body = Omit<InspectorModel, 'heading' | 'members' | 'pivots' | 'query' | 'actions' | 'accent'>;
 
 const byKey = (l: Readonly<Record<string, string>>): (readonly [string, string])[] =>
   Object.keys(l)
