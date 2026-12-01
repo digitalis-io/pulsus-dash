@@ -2,7 +2,7 @@
  * e2e:workspace-3d (owner decision 2026-11-30; T27 §4.3): a line chart's 3D button opens the 3D
  * workspace, a modal whose chart morphs to 3D; the pointer over a lane shows the chart tooltip
  * with its row emphasised, beside the pointer in both looks (owner decision 2026-11-30), and
- * nothing over the empty floor; the arrow keys step it; Esc morphs back to 2D, closes the modal
+ * nothing over the empty floor; the arrow keys step it; Esc closes the modal at once
  * and returns focus to the 3D button. The panel stays 2D. On a board the button is the panel
  * header's View in 3D tool (owner request 2026-11-30): shown on hover, first of the tools, and the
  * modal zooms from the panel.
@@ -20,9 +20,7 @@ test.describe('e2e:workspace-3d (engine)', () => {
     test.skip(TIERS[info.project.name] === undefined, 'engine projects only');
   });
 
-  test('e2e:workspace-3d: open, morph, hover, keys, Esc reverses and closes', async ({
-    page,
-  }, info) => {
+  test('e2e:workspace-3d: open, morph, hover, keys, Esc closes', async ({ page }, info) => {
     await leg(info, async () => {
       await open(page, `${SET_3D}&workspace=1${tierOf(info).query}`);
       await expect(chart(page, ID)).toHaveAttribute('data-view3d', '2d');
@@ -82,7 +80,7 @@ test.describe('e2e:workspace-3d (engine)', () => {
       await ws.getByRole('slider').focus();
       await page.keyboard.press('ArrowRight');
       await expect(tip).toBeVisible();
-      // Esc: back to 2D, then the modal closes and focus returns.
+      // Esc: the modal closes at once and focus returns.
       await page.keyboard.press('Escape');
       await page.keyboard.press('Escape');
       await expect(dialog).toHaveCount(0, { timeout: 3_000 });
