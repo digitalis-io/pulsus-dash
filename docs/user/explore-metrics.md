@@ -91,6 +91,16 @@ point per pixel of the chart's width and is never below 15 s: a 6 h range on a 5
 histogram comes from the data source's metric types; when they cannot be read, only names ending
 in `_total` are rated and a warning says so under **Warnings**.
 
+### Top-k over the range
+
+`topk(k, …)` and `bottomk(k, …)` pick one set of series over the whole time range, as on boards
+([Top-k over the range](boards.md#top-k-over-the-range)), when the chart is Auto, a line, bars, a
+heatmap or a state timeline. **Rank series by**, after the rate chip, chooses Mean over the range
+(the default), Max, p95, Last value or Per step (raw PromQL); the address keeps a choice other than
+Mean (`&rank=max`). The note beside it says which set is drawn, or why the query ran per step, and
+**Sent query** shows the inner query sent to the data source. A stat, bar chart or pie runs the
+query as written.
+
 ## The series table
 
 Under the chart, one row per series shows its name, its last value and its largest value.
