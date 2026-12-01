@@ -5,6 +5,7 @@
  * top-k (`mayRank`, permissive: the server decides, and says why it did not in `planned.rank`).
  * The note (`rankNotes`) names the set, or why the query ran per step.
  */
+import type { VisOptions } from '../api/types';
 import type { PlannedRank, RankStat } from '../data/decode';
 import { t } from '../i18n/t';
 
@@ -76,6 +77,7 @@ export function rankToSend(
   kind: string,
   rankBy: RankBy | undefined,
   text: string,
+  _options?: VisOptions,
 ): RankStat | null {
   const by = rankBy ?? 'mean';
   return rankedKind(kind) && by !== 'step' && mayRank(text) ? by : null;

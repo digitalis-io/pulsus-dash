@@ -37,9 +37,52 @@ describe('unit:rank-note', () => {
     expect(rankToSend('line', 'max', 'topk(10,x)')).toBe('max');
     expect(rankToSend('auto', undefined, 'bottomk(3, x)')).toBe('mean');
     expect(rankToSend('line', 'step', 'topk(10,x)')).toBeNull();
-    expect(rankToSend('stat', undefined, 'topk(10,x)')).toBeNull();
-    expect(rankToSend('table', 'max', 'topk(10,x)')).toBeNull();
+    expect(rankToSend('histogram', undefined, 'topk(10,x)')).toBeNull();
+    expect(rankToSend('geomap', 'max', 'topk(10,x)')).toBeNull();
     expect(rankToSend('line', 'max', 'rate(x[5m])')).toBeNull();
+  });
+});
+
+// unit:rank-reducing (#549): the reducing kinds rank by their own reducer.
+describe('unit:rank-reducing', () => {
+  const REDUCING = ['barchart', 'pie', 'bullet', 'gauge', 'bargauge', 'stat'] as const;
+  const BY_REDUCER = [
+    [undefined, 'last'],
+    ['last', 'last'],
+    ['mean', 'mean'],
+    ['max', 'max'],
+    ['first', 'last'],
+    ['min', 'last'],
+    ['sum', 'last'],
+    ['count', 'last'],
+  ] as const;
+
+  it.each(REDUCING)('%s: the reducer names the statistic', (kind) => {
+    for (const [reducer, want] of BY_REDUCER) {
+      const options = reducer === undefined ? undefined : { reducer };
+      expect(rankToSend(kind, undefined, 'topk(10,x)', options), `${kind} ${reducer}`).toBe(want);
+    }
+  });
+
+  it('table: its first reducer names the statistic', () => {
+    expect(rankToSend('table', undefined, 'topk(10,x)')).toBe('last');
+    expect(rankToSend('table', undefined, 'topk(10,x)', { reducers: ['mean', 'last'] })).toBe(
+      'mean',
+    );
+    expect(rankToSend('table', undefined, 'topk(10,x)', { reducers: ['max'] })).toBe('max');
+    expect(rankToSend('table', undefined, 'topk(10,x)', { reducers: ['sum', 'max'] })).toBe('last');
+  });
+
+  it('an explicit rankBy wins; step and texts without a top-k send none', () => {
+    expect(rankToSend('barchart', 'p95', 'topk(3,x)', { reducer: 'mean' })).toBe('p95');
+    expect(rankToSend('pie', 'mean', 'topk(3,x)', { reducer: 'max' })).toBe('mean');
+    expect(rankToSend('gauge', 'step', 'topk(3,x)', { reducer: 'mean' })).toBeNull();
+    expect(rankToSend('stat', undefined, 'rate(x[5m])', { reducer: 'mean' })).toBeNull();
+  });
+
+  it('the time kinds keep mean by default, whatever a reducer says', () => {
+    expect(rankToSend('auto', undefined, 'topk(3,x)', { reducer: 'max' })).toBe('mean');
+    expect(rankToSend('line', undefined, 'topk(3,x)')).toBe('mean');
   });
 });
 
