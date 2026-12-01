@@ -55,12 +55,16 @@ test.describe('e2e:board-stable-topk (fake)', () => {
         (await fakeRequests(request, { path: '/api/v1/query_range', query: 'pods_cpu' })).length,
       ).toBeGreaterThan(0);
 
-      // AC 3: Per step runs the text as written: every pod that was in a step's top ten.
+      // AC 3: Per step runs the text as written: every pod that was in a step's top ten; saved.
+      await page.getByRole('button', { name: 'Edit board' }).click();
+      await expect(page.getByRole('button', { name: 'Save' })).toBeVisible();
       await page.getByRole('button', { name: 'Panel menu: Top pods' }).click();
       await page.getByRole('menuitem', { name: 'Edit panel' }).click();
       const editor = page.getByRole('dialog', { name: 'Edit panel' });
       await editor.getByRole('button', { name: /Rank series by$/ }).click();
       await page.getByRole('option', { name: 'Per step (raw PromQL)' }).click();
+      await page.keyboard.press('ControlOrMeta+S');
+      await expect(editor.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
       await editor.getByRole('button', { name: 'Done' }).click();
       await expect(editor).toBeHidden();
       await expect
@@ -71,8 +75,6 @@ test.describe('e2e:board-stable-topk (fake)', () => {
         .toBeGreaterThan(0);
       await expect(top.locator('[data-rank-note]')).toHaveCount(0);
       await expect.poll(async () => (await legendRows(page, 'Top pods')).length).toBe(20);
-      await page.keyboard.press('ControlOrMeta+S');
-      await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
       await page.reload();
       await expect(top).toHaveAttribute('data-panel-state', 'frame');
       const saved = await request.get(`${BOARDS_API}/${uid}`);
