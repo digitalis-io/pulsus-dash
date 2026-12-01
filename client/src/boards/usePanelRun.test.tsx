@@ -642,3 +642,34 @@ describe('usePanelRun rank', () => {
     expect(a[6]).toBe('mean');
   });
 });
+
+describe('one fetch per identical request (refresh churn)', () => {
+  it('two bar charts of one query and step share one range request', async () => {
+    const m = mount(
+      [panel('a', 'up', { kind: 'barchart' }), panel('b', 'up', { kind: 'barchart' })],
+      { fromMs: T0, toMs: T0 + H },
+    );
+    m.api.auto = answer(ONE);
+    await waitFor(() => {
+      expect(m.recs.get('a')?.run?.outcome).not.toBeNull();
+      expect(m.recs.get('b')?.run?.outcome).not.toBeNull();
+    });
+    expect(m.api.calls).toHaveLength(1);
+  });
+
+  it('two instant stats of one query share one instant request', async () => {
+    const stat = { kind: 'stat', options: { queryType: 'instant' } } as const;
+    const instant = vi.spyOn(StubApi.prototype, 'queryInstant');
+    const m = mount([panel('a', 'up', stat), panel('b', 'up', stat)], {
+      fromMs: T0,
+      toMs: T0 + H,
+    });
+    await waitFor(() => {
+      expect(m.recs.get('a')?.run?.outcome).not.toBeNull();
+      expect(m.recs.get('b')?.run?.outcome).not.toBeNull();
+    });
+    expect(m.api.calls).toHaveLength(0);
+    expect(instant).toHaveBeenCalledTimes(1);
+    instant.mockRestore();
+  });
+});

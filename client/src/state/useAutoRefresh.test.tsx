@@ -1,4 +1,5 @@
 import { act, screen } from '@testing-library/react';
+import { QueryClient } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderApp, T } from '../test/renderApp';
 import { createClock } from './clock';
@@ -40,5 +41,51 @@ describe('auto-refresh', () => {
       vi.advanceTimersByTime(60_000);
     });
     expect(tick).toHaveBeenCalledTimes(4);
+  });
+
+  it('defers a tick while the previous cycle loads, never cancels it, then ticks once', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const clock = createClock(() => T);
+    const tick = vi.spyOn(clock, 'tick');
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const cancel = vi.spyOn(queryClient, 'cancelQueries');
+    renderApp('/t/demo/boards?from=now-1h&to=now&refresh=10s', { clock, queryClient });
+    await screen.findByRole('heading', { level: 1, name: 'Boards' });
+    tick.mockClear();
+    cancel.mockClear();
+    delete document.documentElement.dataset['refreshDeferred'];
+
+    // A panel load of the last cycle still in flight.
+    let settle: (v: number) => void = () => undefined;
+    let signal: AbortSignal | undefined;
+    void queryClient
+      .query({
+        queryKey: ['data', 'panel', 'demo', 'slow'],
+        queryFn: (c) => {
+          signal = c.signal;
+          return new Promise<number>((r) => {
+            settle = r;
+          });
+        },
+      })
+      .catch(() => undefined);
+    act(() => {
+      vi.advanceTimersByTime(25_000);
+    });
+    expect(tick).not.toHaveBeenCalled();
+    expect(cancel).not.toHaveBeenCalled();
+    expect(signal?.aborted).toBe(false);
+    // Dev diagnostics: the deferred ticks.
+    expect(document.documentElement.dataset['refreshDeferred']).toBe('2');
+
+    await act(async () => {
+      settle(1);
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(tick).toHaveBeenCalledTimes(1);
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(tick).toHaveBeenCalledTimes(2);
   });
 });

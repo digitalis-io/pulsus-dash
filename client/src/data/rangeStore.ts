@@ -140,6 +140,11 @@ export const SETTLED_MS = 300_000;
 export const FADE_MS = 150;
 /** The fine pass follows the coarse one after the view is unchanged this long (T07-011). */
 export const COARSE_DEBOUNCE_MS = 120;
+/**
+ * A flank or ladder bucket fetched under the view's refresh epoch at an earlier anchor (a relative
+ * refresh) is kept this long before the background passes fetch it again.
+ */
+export const PREFETCH_MAX_AGE_MS = 0;
 /** A visible run is fetched at most this many times per load (responses discarded by scope). */
 const LOAD_ATTEMPTS = 4;
 

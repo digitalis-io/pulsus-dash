@@ -7,6 +7,7 @@ import { createScheduler } from './rangeScheduler';
 import {
   ASSEMBLY_BYTES,
   LEASE_MS,
+  PREFETCH_MAX_AGE_MS,
   STORE_BYTES,
   StoreBypass,
   createRangeStore,
@@ -20,6 +21,8 @@ const STEP = 15_000;
 /** One bucket at the 15 s step: 256 × 15 s. */
 const B = 3_840_000;
 const FAR = 1_000 * B;
+/** The bucket at the 15 s step that holds `t`. */
+const bucketOfMs = (t: number) => Math.floor(t / B);
 
 interface ViewOpts {
   readonly fromMs: number;
@@ -539,6 +542,47 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
     expect(api.calls.filter((c) => c.req.stepMs === STEP && c.req.fromMs < 200 * B)).toHaveLength(
       0,
     );
+  });
+
+  it('a relative refresh refetches only the visible head: the ladder waits until it is old', async () => {
+    const { api, t, store } = setupB();
+    api.auto = () => ({ series: [fn({ a: '1' }, () => 1)], scope: A1 });
+    const A0 = 100 * B + 3_000_000;
+    const live = (dt: number) =>
+      view({ fromMs: A0 - 6 * H + dt, toMs: A0 + dt, anchorMs: A0 + dt, line: true });
+    const v1 = live(0);
+    store.retain('o', v1);
+    // Cold: the coarse pass, then the fine one after its 120 ms debounce.
+    const p1 = store.load('o', v1);
+    await drain();
+    t.advance(120);
+    await p1;
+    await drain(12);
+    // The visible run, then the ladder's 3× and 9× levels at their own steps.
+    expect(api.calls.some((c) => c.req.stepMs !== STEP)).toBe(true);
+
+    // Auto-refresh ticks (30 s, the same epoch): only the visible run's volatile head.
+    for (const dt of [30_000, 60_000, 90_000]) {
+      const n = api.calls.length;
+      const v = live(dt);
+      store.retain('o', v);
+      await store.load('o', v);
+      await drain(12);
+      const sent = api.calls.slice(n);
+      expect(sent.length).toBeGreaterThan(0);
+      for (const c of sent) {
+        expect(c.req.stepMs).toBe(STEP);
+        expect(c.req.toMs).toBeGreaterThanOrEqual(bucketStartMs(bucketOfMs(A0 + dt), STEP));
+      }
+    }
+
+    // Older than the prefetch age: the ladder's heads are fetched again in the background.
+    const n = api.calls.length;
+    const late = live(PREFETCH_MAX_AGE_MS + 30_000);
+    store.retain('o', late);
+    await store.load('o', late);
+    await drain(12);
+    expect(api.calls.slice(n).some((c) => c.req.stepMs !== STEP)).toBe(true);
   });
 
   it('ladder after flanks, cancelled on move', async () => {

@@ -6,11 +6,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { StubApi } from '../api/StubApi';
 import type { BoardVariable, VariableValues, VariableValuesRequest } from '../api/types';
 import { ApiContext } from '../app/providers';
+import { createClock, type Clock } from '../state/clock';
+import { T } from '../test/renderApp';
 import { renderRouted } from '../test/routedHarness';
 import { useVariableLists, type VariableLists } from './useVariableLists';
 
 const URL1 = '/?from=2026-11-19T12:00:00.000Z&to=2026-11-19T13:00:00.000Z&refresh=off';
 const URL2 = '/?from=2026-11-19T13:00:00.000Z&to=2026-11-19T14:00:00.000Z&refresh=off';
+const REL1 = '/?from=now-1h&to=now&refresh=30s';
+const REL2 = '/?from=now-6h&to=now&refresh=30s';
 
 function q(
   name: string,
@@ -43,6 +47,7 @@ function mount(
   defs: readonly BoardVariable[],
   address: ReadonlyMap<string, readonly string[]> = new Map(),
   legacy: readonly string[] = [],
+  o: { url?: string; clock?: Clock } = {},
 ) {
   const api = new StubApi();
   const calls: Call[] = [];
@@ -101,7 +106,7 @@ function mount(
     <ApiContext.Provider value={api}>
       <Toggle />
     </ApiContext.Provider>,
-    { url: URL1, queryClient },
+    { url: o.url ?? URL1, queryClient, ...(o.clock === undefined ? {} : { clock: o.clock }) },
   );
   return { ...r, calls, out };
 }
@@ -241,6 +246,69 @@ describe('unit:variable-lists', () => {
     });
     expect(calls[2]?.req.fromMs).toBe(Date.UTC(2026, 10, 19, 13));
     expect(calls[0]?.req.fromMs).toBe(Date.UTC(2026, 10, 19, 12));
+  });
+
+  it('a refresh tick sends no timeChange request; a range change sends one', async () => {
+    let now = T;
+    const clock = createClock(() => now);
+    const change = q('t', 'label_values(t)', 'timeChange');
+    const { calls, router } = mount([change], new Map(), [], { url: REL1, clock });
+    await waitFor(() => {
+      expect(calls).toHaveLength(1);
+    });
+    await act(async () => {
+      calls[0]?.resolve(['1']);
+      await Promise.resolve();
+    });
+    // Two auto-refresh ticks: the relative window moves, the range does not change.
+    for (let i = 0; i < 2; i++) {
+      await act(async () => {
+        now += 30_000;
+        clock.tick();
+        await new Promise((r) => setTimeout(r, 0));
+      });
+    }
+    expect(calls).toHaveLength(1);
+    await act(async () => {
+      await router.navigate(REL2);
+    });
+    await waitFor(() => {
+      expect(calls).toHaveLength(2);
+    });
+    expect(calls[1]?.req.toMs).toBe(T + 60_000);
+    expect(calls[1]?.req.fromMs).toBe(T + 60_000 - 6 * 3_600_000);
+  });
+
+  it('a reload keeps the value while it loads; an identical list keeps the states', async () => {
+    const change = q('t', 'label_values(t)', 'timeChange');
+    const { calls, router, out } = mount([change]);
+    await waitFor(() => {
+      expect(calls).toHaveLength(1);
+    });
+    await act(async () => {
+      calls[0]?.resolve(['x', 'y']);
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(out.lists?.states.get('t')?.kind).toBe('ready');
+    });
+    const before = out.lists?.states;
+    await act(async () => {
+      await router.navigate(URL2);
+    });
+    await waitFor(() => {
+      expect(calls).toHaveLength(2);
+    });
+    // The new window's list loads: the panels keep the value they run with.
+    expect(out.lists?.states.get('t')?.kind).toBe('ready');
+    await act(async () => {
+      calls[1]?.resolve(['x', 'y']);
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(out.lists?.states).toBe(before);
   });
 
   it('a tenant switch aborts the request in flight and asks the new tenant', async () => {
