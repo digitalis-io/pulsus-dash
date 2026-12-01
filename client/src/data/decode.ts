@@ -7,6 +7,7 @@
  */
 import type { ValueType } from '../editor/lang/types';
 import { KEY_PATTERN, type ScalarFrame, type SeriesFrame } from './frames';
+import { isLogCountQuery, onGrid } from './logCount';
 import { LOG_LEVELS, type LogFrame, type LogStreamInfo } from './logFrame';
 
 export interface Completeness {
@@ -424,7 +425,16 @@ export type LogsResult =
       /** What the server planned and sent. */
       readonly planned: LogqlPlannedQuery;
     }
-  | ({ readonly kind: 'series'; readonly planned: LogqlPlannedQuery } & RangeFrame);
+  | ({
+      readonly kind: 'series';
+      readonly planned: LogqlPlannedQuery;
+      /**
+       * The query counts log lines (`isLogCountQuery`): its series are on the full step grid, a
+       * step without a sample NaN, and a line draws it as 0 unless the panel sets `nulls`
+       * (T27-002, owner decision 2026-12-01). Absent: not a count.
+       */
+      readonly countLike?: true;
+    } & RangeFrame);
 
 /** A log volume result: the level frames and what the server planned and sent. */
 export type VolumeResult = RangeFrame & { readonly planned: LogqlPlannedQuery };
@@ -457,11 +467,12 @@ interface DecodedStream {
 export function decodeLogs(body: unknown): LogsResult {
   const b = object(body, '');
   if (b['kind'] === 'series') {
-    return {
-      kind: 'series',
-      planned: decodeLogqlPlanned(b['planned'], '/planned'),
-      ...decodeRangeFrame(b),
-    };
+    const planned = decodeLogqlPlanned(b['planned'], '/planned');
+    const frame = decodeRangeFrame(b);
+    // A count of log lines: every step on the grid, NaN where no line was counted (T27-002).
+    if (!isLogCountQuery(planned.query)) return { kind: 'series', planned, ...frame };
+    const series = onGrid(frame.series, frame.startMs, frame.endMs, frame.stepMs);
+    return { kind: 'series', planned, ...frame, series, countLike: true };
   }
   if (b['kind'] !== 'streams') throw new DecodeError('/kind', 'expected streams or series');
   const planned = decodeLogqlPlanned(b['planned'], '/planned');

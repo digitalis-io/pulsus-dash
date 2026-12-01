@@ -18,6 +18,7 @@ import { t, type MessageId } from '../../i18n/t';
 import type { ExploreResult } from '../autovis';
 import { SCALAR_KEY } from '../framePlan';
 import { seriesDisplayName } from '../legendFormat';
+import { zeroNulls } from '../interpolation';
 import { mergeDuplicates, reduceSeries } from '../reduce';
 import { SEVERITY, stateOf, type Thresholds } from '../thresholds';
 
@@ -131,6 +132,8 @@ interface Row {
   readonly s: SeriesFrame;
   readonly source: 'instant' | 'range';
   readonly legendFormat: string | null;
+  /** A LogQL count of log lines (`countLike`): a step with no sample reads 0 (T27-002). */
+  readonly count?: true;
 }
 
 /** A column to build: its field and how a row fills it. */
@@ -257,6 +260,11 @@ function mergedCompleteness(rs: readonly ExploreResult[]): Completeness {
   };
 }
 
+/** `s` with every missing value 0: a count's sparkline (T27-002). */
+function zeroedSeries(s: SeriesFrame): SeriesFrame {
+  return { ...s, values: zeroNulls(s.values) };
+}
+
 /** The rows of every ref: each ref's series merged by key (T22-003), keyed per ref (#204). */
 function collect(results: readonly RefResult[]): {
   rows: Row[];
@@ -289,6 +297,7 @@ function collect(results: readonly RefResult[]): {
         s: multi ? { ...s, key: refKey(r.ref, s.key) } : s,
         source: res.source,
         legendFormat: r.legendFormat,
+        ...(res.countLike === true ? { count: true as const } : {}),
       });
     }
   }
@@ -383,7 +392,11 @@ function seriesRows(
     keys: rows.map((r) => r.s.key),
     members: rows.map(() => null),
     cols,
-    spark: ranged.length === 0 ? null : new Map(ranged.map((r) => [r.s.key, r.s])),
+    // A count's sparkline draws a step with no sample as 0 (T27-002); its reducers keep the samples.
+    spark:
+      ranged.length === 0
+        ? null
+        : new Map(ranged.map((r) => [r.s.key, r.count === true ? zeroedSeries(r.s) : r.s])),
     conflicts: 0,
   };
 }
@@ -519,6 +532,10 @@ function timeRows(rows: readonly Row[], ctx: TableContext, multi: boolean): Buil
     for (let i = 0; i < r.s.timestamps.length; i++) {
       const at = index.get(r.s.timestamps[i] ?? NaN);
       if (at !== undefined) c[at] = r.s.values[i] ?? NaN;
+    }
+    // A count reads 0 at a time it has no sample (T27-002, owner decision 2026-12-01).
+    if (r.count === true) {
+      for (let i = 0; i < c.length; i++) if (!Number.isFinite(c[i] ?? NaN)) c[i] = 0;
     }
   });
   cols.fillStates(valueIds(specs), ctx.thresholds);

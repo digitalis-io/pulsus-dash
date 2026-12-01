@@ -12,6 +12,7 @@ import { MAX_STAT_TILES, type Coverage, type Reducer, type StatTile } from '../d
 import type { StatSpec, SummaryFacts, Unit, ValueRange } from '../engine/api';
 import { t } from '../i18n/t';
 import type { ExploreResult } from './autovis';
+import { zeroNulls } from './interpolation';
 import {
   capMarks,
   categoryCoverage,
@@ -83,6 +84,8 @@ export function tilesOf(
   const label = effectiveLabel(cur.series, '');
   const names = markNames(cur.series, label, [], o.legendFormat);
   const range = r.kind === 'series' && r.source === 'range';
+  // A count's sparkline draws a step with no sample as 0 (T27-002); the value keeps its reducer.
+  const count = r.kind === 'series' && r.countLike === true;
   const tiles = cur.series.map((s, i): StatTile => {
     const value = cur.values[i] ?? NaN;
     return {
@@ -93,7 +96,9 @@ export function tilesOf(
       state: stateOf(o.thresholds, value),
       baseline: baseByKey.get(s.key) ?? null,
       anomaly: null,
-      spark: range ? { timestamps: s.timestamps, values: s.values } : null,
+      spark: range
+        ? { timestamps: s.timestamps, values: count ? zeroNulls(s.values) : s.values }
+        : null,
     };
   });
   return { tiles: sortMarks(tiles, o.sort), duplicates: cur.duplicates, conflicts: cur.conflicts };
