@@ -10,7 +10,7 @@ the forms are [T27](../../designs/technical/T27-time-series-style-axes-and-overl
 **The 3D workspace** (owner decision 2026-11-30). On a board panel the **View in 3D** button (a
 cube icon in the header's tools, first, before Open in Explore; tooltip "View in 3D (T)") or `T`
 on the focused chart opens the 3D workspace: a wide modal (`charts/Chart3DWorkspace.tsx`, the kit
-`ModalDialog`) that zooms from the panel. In Explore the same button ends the chart toolbar's
+`ModalDialog`, its own chunk loaded as it first opens) that zooms from the panel. In Explore the same button ends the chart toolbar's
 action row and the modal zooms from the chart. Its chart is a second frame on the panel's own
 data, so opening it queries nothing; it morphs 2D → 3D once drawn. **Close**, `Esc` or the
 overlay closes it at once (owner decision 2026-12-01): the modal shrinks back into the panel on the
