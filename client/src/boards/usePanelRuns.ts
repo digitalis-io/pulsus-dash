@@ -54,12 +54,14 @@ function slotPanel(panel: DataPanelSpec, r: RefRun | undefined, multi: boolean):
 
 /**
  * What each ref's range run sends (#543, §4.2): an expression none, and a data ref an expression
- * names none either (it runs per step, as its expansion does), with that expression's ref; every
- * other ref `rankToSend` of the panel's kind, its `rankBy` and its run text.
+ * names in the text it runs (its run text, else its saved text) none either (it runs per step, as
+ * its expansion does), with that expression's ref; every other ref `rankToSend` of the panel's
+ * kind, its `rankBy` and its run text.
  */
 function refRanks(
   panel: DataPanelSpec,
   refs: readonly RefRun[],
+  texts: RunTexts,
 ): readonly { readonly rank: RankStat | null; readonly usedBy: QueryRef | null }[] {
   const saved = panelQueries(panel);
   const users = saved.filter((q) => q.lang === 'expression');
@@ -67,7 +69,7 @@ function refRanks(
     const q = saved.find((x) => x.ref === r.ref);
     if (q === undefined || q.lang === 'expression') return { rank: null, usedBy: null };
     const own = rankToSend(panel.vis.kind, q.rankBy, r.text);
-    const user = users.find((e) => referencedRefs(e.text).includes(r.ref));
+    const user = users.find((e) => referencedRefs(texts[e.ref] ?? e.text).includes(r.ref));
     if (user === undefined) return { rank: own, usedBy: null };
     return { rank: null, usedBy: own === null ? null : user.ref };
   });
@@ -104,7 +106,10 @@ export function usePanelRuns(a: PanelRunsInput): PanelRuns {
   const p1 = useMemo(() => slotPanel(panel, r1, multi), [panel, r1, multi]);
   const p2 = useMemo(() => slotPanel(panel, r2, multi), [panel, r2, multi]);
   const p3 = useMemo(() => slotPanel(panel, r3, multi), [panel, r3, multi]);
-  const ranks = useMemo(() => refRanks(panel, refs), [panel, refs]);
+  const ranks = useMemo(
+    () => refRanks(panel, refs, JSON.parse(textsKey) as RunTexts),
+    [panel, refs, textsKey],
+  );
   const slot = (p: DataPanelSpec, r: RefRun | undefined, i: number): PanelRunInput => ({
     ...a,
     panel: p,

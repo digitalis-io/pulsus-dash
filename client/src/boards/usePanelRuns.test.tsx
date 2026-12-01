@@ -3,7 +3,7 @@
  * names runs per step, as the expression's expansion does, so the expression is computed over the
  * series the panel shows; the source's note says why.
  */
-import { cleanup, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DataPanelSpec, RangeRequest } from '../api/types';
 import type { RangeResult } from '../data/decode';
@@ -92,5 +92,67 @@ describe('expression source', () => {
       const note = panelOf(panel.title).querySelector('[data-rank-note]');
       expect(note?.textContent).toBe('A: Per step: used by expression B');
     });
+  });
+});
+
+// Review r1 (#543): an expression's sources are those of the text it runs, not of its unrun draft.
+describe('expression source: the run text, not the draft', () => {
+  const TA = 'topk(1, a)';
+  const TB = 'topk(1, b)';
+  const two: DataPanelSpec = {
+    id: 'p-1',
+    title: 'Two tops',
+    grid: { x: 0, y: 0, w: 6, h: 8 },
+    queries: [
+      { ref: 'A', lang: 'promql', text: TA },
+      { ref: 'B', lang: 'promql', text: TB },
+      { ref: 'C', lang: 'expression', text: 'B * 2' },
+    ],
+    vis: { kind: 'line' },
+  };
+  function ranked(_tenant: string, req: RangeRequest): Promise<RangeResult> {
+    return Promise.resolve(
+      range(
+        [ser(1, { s: '1' }, [1, 2])],
+        undefined,
+        plannedAs(
+          req.query,
+          req.rank === undefined
+            ? {}
+            : { rank: { applied: true, op: 'topk', k: 1, grouped: false, by: req.rank } },
+        ),
+      ),
+    );
+  }
+
+  it('an unrun edit of C to A * 2 keeps B per step and A ranked; the note matches', async () => {
+    const t = openBoard([two]);
+    t.range.mockImplementation(ranked);
+    await ready(two.title);
+    show(two.title);
+    await settled(t, two.title);
+    await t.user.click(await screen.findByRole('button', { name: 'Edit board' }));
+    await screen.findByRole('button', { name: 'Done' });
+    await t.user.click(screen.getByRole('button', { name: `Panel menu: ${two.title}` }));
+    await t.user.click(await screen.findByRole('menuitem', { name: 'Edit panel' }));
+    const d = await screen.findByRole('dialog', { name: 'Edit panel' });
+    const before = reqs(t).length;
+    // The draft names A; the run text still names B (no Enter, no blur).
+    fireEvent.change(await within(d).findByRole('textbox', { name: 'Expression C' }), {
+      target: { value: 'A * 2' },
+    });
+    const note = 'A: Top 1 by mean over the range · B: Per step: used by expression C';
+    await waitFor(() => {
+      expect(
+        [...document.querySelectorAll('[data-rank-note]')].map((n) => n.textContent),
+      ).toContain(note);
+    });
+    for (const r of reqs(t).slice(before)) {
+      if (r.query === TB) expect(r.rank).toBeUndefined();
+      if (r.query === TA) expect(r.rank).toBe('mean');
+    }
+    for (const n of document.querySelectorAll('[data-rank-note]')) {
+      expect(n.textContent).toBe(note);
+    }
   });
 });

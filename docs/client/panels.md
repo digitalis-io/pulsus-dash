@@ -954,7 +954,7 @@ statistic a range run sends, or null to run per step (no `rank`, the request as 
 | `rankBy: 'step'`, or no top-k in the text | none |
 | stat, gauge, bullet, table, bar gauge, bar chart, pie, histogram, geomap; any instant run | none |
 | an expression ref | none |
-| a data ref an expression ref names | none: it runs per step, as the expansion does, so the expression is computed over the series the panel shows |
+| a data ref an expression ref names in the text it runs (its run text, not an unrun draft) | none: it runs per step, as the expansion does, so the expression is computed over the series the panel shows |
 
 `mayRank` is permissive: a `topk` or `bottomk` token, in any case, outside strings and `#`
 comments, whatever the grouping syntax or nesting; the server decides and declines what it cannot
