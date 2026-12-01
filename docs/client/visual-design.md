@@ -95,8 +95,9 @@ naming the key. In Rust, `font::tracking::LG` is an `f32`, `elevation::E_1` and
 | Cards, board panels, the boards list table | `elevation-card`: one edge, its hairline ring (no border of their own), with a 1 px inner top highlight (`card-highlight`) and bottom shade (`card-shade`); the surface is `material-card` (a `card-sheen` top sheen fading within 36 px) over `surface-1`. Reduced transparency: plain `surface-1`; forced colours: a 1 px `CanvasText` border, plain `surface-1` | `material-card` | `md` |
 | A failing stat panel | `elevation-state` (failing ring and glow) | — | `md` |
 | A dragged board panel | `elevation-3` | — | `md` |
-| Popovers, menus, listboxes, tooltips, the Inspector | `elevation-2` | `material-menu` | `md` (tooltips `default`) |
-| Modal dialogs | `elevation-3` | — (`surface-1`; the overlay is `backdrop`, unblurred) | `lg` |
+| Popovers, menus, listboxes, tooltips | `elevation-2` | `material-menu` (popovers under a `surface-sheen`) | `md` (tooltips `default`) |
+| The Inspector | `elevation-3` | `material-menu` under a `surface-sheen` | `md` |
+| Modal dialogs | `elevation-3` | — (`surface-1` under a `surface-sheen` and the `accent-wash` header; the overlay is `backdrop`, unblurred) | `lg` |
 | The header bar | — (a 1 px `sidebar-edge` below, no blur) | none: opaque `sidebar-top`, continuous with the sidebar | — |
 | The sidebar | — (a 1 px inset `sidebar-edge` on the right) | none: the `sidebar-top` to `sidebar-bottom` gradient | — |
 
@@ -117,6 +118,27 @@ material is opaque `surface-1` in both themes. Forced colours also drop the shad
 focus rings remain. The selection states (the sidebar's current-row indicator, the segmented thumb
 and selected item, the focused menu and listbox row, the checked box) use
 `forced-color-adjust: none` with `Highlight` and `HighlightText`.
+
+## Colour and depth on the modal surfaces (owner decision 2026-12-01)
+
+Dialogs, popovers and the Inspector carry meaningful colour over gentle surfaces, so they read as
+lit objects rather than flat grey forms; boldness comes from depth, light and type, not size, and
+the radii stay small (8 px cards, 4–6 px controls, no capsules). Rules: [T08](../../designs/technical/T08-dom-component-kit.md)
+§4.4 and, for the Inspector, [T25](../../designs/technical/T25-inspector-and-pivots.md) §4.4 (see
+[Inspector](inspector.md#colour-and-depth-owner-decision-2026-12-01)).
+
+| Surface | Treatment | Tokens |
+|---|---|---|
+| Sheen | a faint gradient at the top of every dialog, popover and the Inspector | `surface-sheen` (white at 4 % dark; the accent at 3 % light) |
+| Dialog header | the accent's wash fading down behind the title; `ModalDialog icon` puts the accent icon on its wash in a 24 px tile (the panel editor `pencil`, board variables `sliders-horizontal`, notices `info`). Not on the `glass` material (the 3D workspace) | `accent-wash` (12 % dark, 7 % light) |
+| Popover header | `Popover wash`: the accent's wash at the top, for dialog-like popovers (time, refresh, share, the user menu); lists and selects stay plain. The share popover's title has the same icon tile | `accent-wash` |
+| Primary button | `accent-fill` under a highlight that fades out by the middle (the label sits on the plain fill), a 1 px inner top light and a fine inner edge; pressed: plain `accent-pressed`; forced colours `ButtonFace` | `accent-sheen` |
+| Controls | no dashed borders anywhere | — |
+
+Each new colour has its own light value (never an inversion). Forced colours hide every wash, sheen
+and tint; nothing here animates. `unit:ui-token-contrast` checks the pairs: text and icons on the
+washes and tints, `text-on-tint` on every level and state chip, the `syn-*` colours on
+`code-surface`.
 
 ## The kit and the shell
 

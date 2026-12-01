@@ -258,7 +258,10 @@ chips wrap as one group under the **Label filter** heading and one Context line;
 
 Copy value and Copy query write the clipboard on the click only (T08-021); a refusal shows
 "Couldn't copy" for 4 s. ✎ calls `onEditQuery`. Pin, Create alert and Ask AI ✦ are
-`aria-disabled` with their M-UI4 reasons until `capabilities.{investigations, alerting, ai}`.
+`aria-disabled` with their M-UI4 reasons until `capabilities.{investigations, alerting, ai}`. An
+unavailable pivot or action is a quiet ghost button with a lock; its reason is a tooltip shown on
+hover and on focus, and the same element is its `aria-describedby` target, so screen readers read
+the reason with the control.
 
 ## The sheet (T25-008, T25-013)
 
@@ -267,7 +270,8 @@ Copy value and Copy query write the clipboard on the click only (T08-021); a ref
 the content width less 24 px). It never reflows the board, so nothing re-queries.
 
 - **Material:** `material-menu` with `material-filter` (a 24 px backdrop blur and 180 %
-  saturation), a 1 px `hairline`, `elevation-2`, `radius.md`. Without `backdrop-filter` support,
+  saturation) under a faint `surface-sheen` at the top, a 1 px `hairline`, `elevation-3`,
+  `radius.md`. The collapse and close buttons are borderless icon buttons. Without `backdrop-filter` support,
   under `prefers-reduced-transparency: reduce` or under forced colours it is opaque `surface-1`
   without the blur; a browser without the reduced-transparency query keeps the material ([Visual design](visual-design.md#elevation-and-materials)). While a modal dialog is open the sheet steps aside.
 - **Motion:** it opens with a fade and a 16 px slide over `motion.float-open` (200 ms); a new view
@@ -286,16 +290,61 @@ the content width less 24 px). It never reflows the board, so nothing re-queries
 - **Source cue:** the origin board panel has a `size.focus-ring` (3 px) `focus` outline at a `size.focus-offset` (1 px) offset
   (`data-inspector-origin`).
 
+## Colour and depth (owner decision 2026-12-01)
+
+The sheet carries the colour of what it inspects, so an error line reads as an error before a
+word is read. `inspectorModel` sets `accent` (`inspector/accent.ts`, `accentOf`):
+
+| Target | Accent | Chip |
+|---|---|---|
+| Log line | its level's `level-*` colour; debug grey (`text-muted`); an unknown level none | solid, its glyph and name (`ERR Error`) |
+| Crossed threshold, state run, a bar with a state | the state's colour (`theme/stateEncoding`'s class; its `-text` for the chip and icons) | solid, its glyph and name |
+| Series point, a stat's series, a bar | the series colour the chart drew (`seriesColourIndex`) | a swatch before the title |
+| Anything else (heatmap bucket, histogram bin, geo, table row) | the accent | — |
+
+The layer's class sets `--ins-accent` (bands, tints, glows) and `--ins-ink` (chips, icons, marks).
+The accent draws:
+
+- **Header:** a 3 px band along the top, a flat tint (`opacity.tint-header`: 12 % dark, 8 %
+  light) and a faint radial glow from the top left (`opacity.tint-glow`), with the chip and the time
+  on one line under the title.
+- **Sections:** each title has a 12 px icon in the accent (Details, Labels, Members, Pivots, Query,
+  Actions), each hairline catches the accent at its left and fades, and every other section has the
+  faint `section-alt` tint.
+- **Labels:** keys muted and mono; namespace, pod, service, cluster, instance (node, host), job and
+  container keys have an icon, others a dot, in the key's hue (`labelHue`: a `series-N` hashed from
+  the key, the same in the Label filter chips). Values in `text`, mono.
+- **Pivots:** Explore and Logs ±1 min are tonal (the accent's tint, icons in the accent); a Label
+  filter chip is tinted in its key's hue, with the filter icon in it.
+- **Log line:** a code card on `code-surface` with the level's tint (`opacity.tint-card`) and a 3 px
+  left rule. The literals of the query's `|=` filters and the level's own words (error, failed,
+  timeout, warning, …) are bold and underlined in the level's colour, and on dark drawn in it
+  (`inspector/highlight.ts`, `markLine`; at most 64 marks).
+- **Query:** on `code-surface`, highlighted with the query editor's `syn-*` colours: label names,
+  strings, regexes (`=~`, `!~`, `|~`), numbers and durations, functions and keywords; operators and
+  brackets muted (`highlightQuery`, a small tokenizer, not the editor's parser, so the sheet loads no
+  grammar).
+
+Colour is never the only channel: the chips keep their glyph and name, the Details keep the level.
+Nothing here animates (no glow animation, so reduced motion changes nothing). Under forced colours
+every tint, glow and band pseudo-element is hidden and the icons take `CanvasText`.
+
 ## Tokens
 
 | Token | Value | Use |
 |---|---|---|
+| `color.code-surface` | dark `#0F1115`, light `#F6F8FB` | the log line card and the query |
+| `color.section-alt` | white at 2 % dark, ink at 2 % light | every other section |
+| `color.text-on-tint` | dark `#0E1014`, light `#FFFFFF` | a solid level or state chip's text |
+| `color.surface-sheen` | white at 4 % dark, the accent at 3 % light | the sheen at the top |
+| `opacity.tint-header`, `opacity.tint-glow`, `opacity.tint-card` (and their `-light` values) | 0.12 / 0.08 / 0.1 dark; 0.08 / 0.1 / 0.07 light | the accent's tint, glow and card tint |
+| `opacity.divider-glint` | 0.4 | the accent at each section's hairline |
 | `color.material-menu` | dark `#1E2127EB`, light `#FAFBFCE6`; `color.surface-1` without translucency | the sheet |
 | `color.selection` | `accent` at 16 % | the band, selected log rows and table rows |
 | `opacity.dimmed` | 0.35 | unselected marks |
 | `size.inspector`, `size.inspector-tab`, `size.inspector-inset` | 360, 40, 12 px | the sheet |
 | `radius.md` | 10 px (was `radius.float`) | the sheet |
-| `elevation.2`, `material.filter` | the menu elevation; `blur(24px) saturate(180%)` | the sheet |
+| `elevation.3`, `material.filter` | the lifted elevation (was `elevation.2`); `blur(24px) saturate(180%)` | the sheet |
 | `motion.float-open` | 200 ms | the opening |
 
 ## Limits
@@ -312,7 +361,9 @@ the content width less 24 px). It never reflows the board, so nothing re-queries
 `unit:escape-skips`, `unit:host-registries`, `unit:inspector-collapse`, `unit:inspector-nav`,
 `unit:geo-members-fullscreen` (`host.test.tsx`); `unit:inspector-nav` and `unit:inspector-viewkey`
 (`store.test.ts`); `unit:clipboard-denied`, `unit:inspector-focus`, `unit:inspector-crossfade`,
-`unit:inspector-viewkey` (`Inspector.test.tsx`); `unit:engine-select`, `unit:selection-draw`
+`unit:inspector-viewkey`, `unit:inspector-colour` (`Inspector.test.tsx`); `unit:inspector-accent`
+(`accent.test.ts`); `unit:inspector-highlight` (`highlight.test.ts`); the colour pairs in
+`unit:ui-token-contrast` (`styles/uiTokens.test.ts`); `unit:engine-select`, `unit:selection-draw`
 (the engine); `unit:inspect-target`, `unit:chart-inspect`, `unit:series-select`,
 `unit:log-selection`, `unit:log-inspect`; the end-to-end rows in `e2e/inspector.spec.ts`;
 `bench:inspector-redraw` (report).

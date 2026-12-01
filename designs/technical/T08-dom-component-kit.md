@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.17-rc · 2026-11-30 |
+| **Version** | 1.18-rc · 2026-12-01 |
 | **Milestone** | M-UI1 (React application: store, router, tokens, keymap, kit core, application layout) → M-UI2 (tree, viewport a11y mirror, dock host) → M-UI3 (Explorer, Atlas mirror) → M-UI5 (remapping room, presets, Board editor forms) → M-UI6 (WCAG 2.2 AA audit) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersedes ADR-0001, ADR-0002, ADR-0004), [ADR-0003](../adr/0003-wgpu-rendering.md) |
 | **Source draft** | plans/tech/T08-dom-component-kit.md (not tracked) |
@@ -356,6 +356,29 @@ against the scale.
 Popovers enter in 150 ms (opacity, scale 0.98) and leave in 100 ms; dialogs enter in 200 ms and
 leave in 150 ms; none animate under reduced motion. Focus rings are 3 px at a 1 px offset (fields
 0). Only the elevation tokens give drop shadows (`ci:token-lint` `shadow-token`).
+
+**Colour and depth on the modal surfaces (owner decision 2026-12-01).** Modal surfaces, drawers and
+popovers carry colour that means something, over gentle surfaces, so they read as lit objects and
+not flat grey forms (the Mac OS X bar: depth, light and type, not size; radii stay 8 px on cards and
+4–6 px on controls, no capsules).
+- **Sheen.** Dialogs, popovers and the Inspector have a faint `surface-sheen` gradient at the top
+  (white on dark, the accent at 3 % on light), over their surface or material.
+- **Dialog header.** A modal dialog (not the `glass` material) has the accent's `accent-wash`
+  fading down behind its title, and may take an `icon` (`ModalDialog icon`): the accent on its wash
+  in a 24 px tile, radius 6, with a 1 px top highlight. The panel editor is `pencil`, the board
+  variables `sliders-horizontal`, notices `info`.
+- **Popover header.** Dialog-like popovers (time, refresh, share, the user menu) take `Popover
+  wash`: the accent's wash at the top; lists and selects do not.
+- **Primary button.** `accent-fill` under an `accent-sheen` highlight that fades out by the middle
+  (the label sits on the plain fill, so `text-on-accent` keeps 4.5:1), a 1 px inner top light and
+  a fine inner edge; pressed is plain `accent-pressed`; forced colours `ButtonFace`.
+- **Focus** stays the accent (`focus`), 3 px.
+- **No dashed borders** on any control.
+- **Forced colours** drop every wash, sheen and tint (plain system surfaces); **reduced motion**:
+  nothing here animates (no animated glows).
+- **Tokens:** `accent-wash`, `surface-sheen`, `accent-sheen`, `text-on-tint`, `code-surface`,
+  `section-alt` (each with its own light value, never an inversion) and the Inspector's opacities
+  ([T25](T25-inspector-and-pivots.md) §4.4). `unit:ui-token-contrast` checks every new pair.
 
 **M-UI1 board editor (#61 Part B, #90).** The panel editor is a modal dialog (`dialog` "Edit
 panel"), centred and of fixed size (800 × 720 px, capped to the viewport), over the dimmed board: a
@@ -946,3 +969,4 @@ shown as the restricted placeholder or omitted, never as a dead "Access denied" 
 | 1.15-rc | 2026-11-27 | #282 Part 2a: §4.4 kit look: radius 6 for buttons, icon buttons and the segmented track, `xs` items, `md` 8 and `lg` 10; cards on `elevation.card`; the StateGlyph `tag` variant; SegmentedControl's nullable value and `ariaLabel`; the tint pattern; `unit:radius-scale`; §4.7 radii 3/4/6/8/10 without a capsule, opacities and elevations; Satisfies row VL-019 |
 | 1.16-rc | 2026-11-30 | §4.5 and T08-019: reduced motion is the Motion preference (Follow system, Full, Reduced) over `prefers-reduced-motion`; T08-029 one source of truth (`theme/motion.ts`, `data-motion`, `ci:token-lint` `motion-source`); Satisfies row VL-016 |
 | 1.17-rc | 2026-11-30 | Owner decision: §4.4 Dialogs: the 3D workspace modal (T27 §4.3) |
+| 1.18-rc | 2026-12-01 | Owner decision: §4.4 colour and depth on the modal surfaces: sheens, the dialog header's wash and icon, the popover wash, the primary button's highlight, no dashed borders; the new tokens |
