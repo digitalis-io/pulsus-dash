@@ -45,6 +45,8 @@ export interface QueryEditorBaseProps {
   readonly readOnly?: boolean;
   /** On the outer `<div data-editor-host>`. */
   readonly className?: string;
+  /** Read at mount: long lines soft-wrap (the panel editor's fields, 2026-12-01). */
+  readonly wrap?: boolean;
   readonly ref?: Ref<QueryEditorHandle>;
 }
 
@@ -91,6 +93,7 @@ export function QueryEditorHost({ ref, className, ...p }: QueryEditorHostProps):
         latest.current.onEscape();
       },
       readOnly: latest.current.readOnly === true,
+      wrap: latest.current.wrap === true,
     });
     view.current = v;
     // Focus delegated to the host lands on the view's first focusable element, its scroller

@@ -33,8 +33,10 @@ export interface ModalDialogProps {
   /**
    * `wide`: most of the viewport (a full-screen panel). `editor`: a fixed-size editing window,
    * 800 × 720 px, capped to the viewport less 24 px a side; it neither moves nor resizes.
+   * `workspace`: the panel editor's working window (owner decision 2026-12-01), nearly the whole
+   * viewport: 24 px from each edge (16 px on a small screen), at most 1600 px wide.
    */
-  size?: 'default' | 'wide' | 'editor';
+  size?: 'default' | 'wide' | 'editor' | 'workspace';
   /**
    * The element the dialog zooms open from and closes back to (#282), read when it opens. Omitted:
    * the element last pressed (the trigger), else the focused one, else the viewport centre.
@@ -145,14 +147,20 @@ export function ModalDialog({
             ? styles['wideModal']
             : size === 'editor'
               ? styles['editorModal']
-              : undefined,
+              : size === 'workspace'
+                ? styles['workspaceModal']
+                : undefined,
           material === 'glass' ? styles['glass'] : undefined,
         )}
       >
         <AriaDialog
           className={cx(
             styles['dialog'],
-            size === 'wide' ? styles['wide'] : size === 'editor' ? styles['editor'] : undefined,
+            size === 'wide'
+              ? styles['wide']
+              : size === 'editor' || size === 'workspace'
+                ? styles['editor']
+                : undefined,
           )}
         >
           <Heading slot="title" className={cx(styles['title'])}>

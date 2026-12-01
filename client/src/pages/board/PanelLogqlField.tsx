@@ -81,6 +81,7 @@ export function PanelLogqlField(p: PanelQueryFieldProps): JSX.Element {
         <Editor
           ref={editorRef}
           className={cx(styles['queryEditor'])}
+          wrap
           value={p.value}
           onChange={onDraft}
           onRun={run}

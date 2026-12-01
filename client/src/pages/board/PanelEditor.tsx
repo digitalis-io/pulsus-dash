@@ -1,8 +1,10 @@
 /**
- * The panel editor (#90): a centred modal window of fixed size over the dimmed board (kit
- * `ModalDialog` size `editor`; T08-017's modal exception). A live preview of the draft panel at the
- * top, drawn through the board panel's own query and `ChartFrame` path; then Title, Query language,
- * Query and Visualisation. Every change updates the draft at once; the field errors of the last
+ * The panel editor (#90): a modal workspace over the dimmed board that fills the viewport less a
+ * margin (kit `ModalDialog` size `workspace`, owner decision 2026-12-01; T08-017's modal
+ * exception). On a wide screen, two columns: on the left, a live preview of the draft panel, drawn
+ * through the board panel's own query and `ChartFrame` path, over Query language and the queries;
+ * on the right, Title, Visualisation and its options. The preview's height and the column split
+ * move with their separators (`EditorSplit`). On a narrow screen, one column under a sticky preview. Every change updates the draft at once; the field errors of the last
  * invalid save show under their controls (T08-008). Esc, Done or a click outside closes it, and the
  * page returns focus with `focusAfterEditor`. The board behind is `aria-hidden` while it is open, so
  * the save status is mirrored at its foot. For PromQL the Query field is the PromQL editor with the
@@ -70,6 +72,7 @@ import styles from './Board.module.css';
 import { PanelPreview } from './PanelFrame';
 import { TableOptionsField } from './TableOptionsField';
 import { PanelQueriesField } from './PanelQueriesField';
+import { SplitHandle, useEditorSplits } from './EditorSplit';
 import { ThresholdsField } from './ThresholdsField';
 import { LegendField } from './LegendField';
 import { LegendFormatField } from './LegendFormatField';
@@ -519,12 +522,22 @@ export function PanelEditor({
     panel.vis.kind === 'auto' && drawnKind === 'bullet'
       ? t(steps ? 'editor.vis.autoBullet' : 'editor.vis.autoBulletTarget')
       : null;
+  // The workspace's splits (owner decision 2026-12-01), as custom properties the CSS sizes from.
+  const workspace = useRef<HTMLDivElement>(null);
+  const mainColumn = useRef<HTMLDivElement>(null);
+  const [splits, setSplit] = useEditorSplits();
+  useLayoutEffect(() => {
+    const el = workspace.current;
+    if (el === null) return;
+    el.style.setProperty('--editor-preview-share', String(splits.preview));
+    el.style.setProperty('--editor-main-share', String(splits.main));
+  }, [splits]);
   return (
     <ModalDialog
       title={t('editor.title')}
       icon="pencil"
       isOpen
-      size="editor"
+      size="workspace"
       origin={() => panelCard(document, panel.id)}
       onOpenChange={(open) => {
         if (!open) onClose();
@@ -532,90 +545,120 @@ export function PanelEditor({
       {...(onCloseRequest === undefined ? {} : { onCloseRequest })}
     >
       <div className={cx(styles['editorBody'])}>
-        <PanelPreview panel={panel} run={run} refs={refs} ranks={ranks} bodyRef={previewBody} />
-        <div className={cx(styles['editorFields'])}>
-          <TextField
-            label={t('editor.panelTitle')}
-            value={panel.title}
-            onChange={(title) => {
-              onChange({ title });
-            }}
-            error={errorAt('/title')}
-            isReadOnly={readOnly}
-            autoComplete="off"
-          />
-          <Select
-            label={t('editor.lang')}
-            value={primaryQuery(panel).lang}
-            options={LANGS.map((l) => ({ id: l.id, label: t(l.label) }))}
-            onChange={(lang) => {
-              // Every data ref has the panel's language (#204).
-              onChange(
-                withQueries(
-                  panel,
-                  panelQueries(panel).map((q) => {
-                    if (q.lang === 'expression') return q;
-                    // A rankBy is PromQL's (board.query.rankBy.lang, #543).
-                    const { rankBy, ...rest } = q;
-                    return lang === 'promql' && rankBy !== undefined
-                      ? { ...rest, lang, rankBy }
-                      : { ...rest, lang };
-                  }),
-                ),
-              );
-            }}
-            error={errorAt('/query/lang') ?? langError(fields, pointer)}
-            isDisabled={readOnly}
-          />
-          <PanelQueriesField
-            panel={panel}
-            tenant={tenant}
-            runTexts={runTexts}
-            runs={refs}
-            errorAt={errorAt}
-            readOnly={readOnly}
-            onChange={onChange}
-            onRun={onRun}
-            onDegraded={onDegraded}
-          />
-          <Select
-            label={t('editor.vis')}
-            value={panel.vis.kind}
-            options={[
-              ...KINDS.map((k) => ({
-                id: k.id,
-                label: k.id === 'auto' ? autoLabel : t(k.label),
-                // A logs panel has one query (board.queries.kind, #204).
-                ...(k.id === 'logs' && isMultiQuery(panel) ? { disabled: true as const } : {}),
-              })),
-              ...pendingKind(panel.vis.kind),
-            ]}
-            onChange={(kind) => {
-              patchVis(withKind(panel.vis, kind));
-            }}
-            error={errorAt('/vis/kind')}
-            isDisabled={readOnly}
-          />
-          {autoBullet !== null && (
-            <p className={cx(styles['unitHint'])} role="status" data-auto-bullet="">
-              {autoBullet}
-            </p>
-          )}
-          {visFields && (
-            <VisExtras
-              vis={panel.vis}
-              unit={stableUnit}
-              rateApplied={outcome?.planned.rateApplied === true}
-              drawnKind={drawnKind}
-              drawnScale={drawnScale}
-              labels={labels}
-              refs={refList}
-              fields={visErrors}
-              pointer={pointer}
-              readOnly={readOnly}
-              onVis={onVis}
+        <div ref={workspace} className={cx(styles['editorWorkspace'])} data-editor-workspace="">
+          <div ref={mainColumn} className={cx(styles['editorMain'])}>
+            <div className={cx(styles['editorPreview'])}>
+              <PanelPreview
+                panel={panel}
+                run={run}
+                refs={refs}
+                ranks={ranks}
+                bodyRef={previewBody}
+              />
+            </div>
+            <SplitHandle
+              which="preview"
+              label={t('editor.splitPreview')}
+              value={splits.preview}
+              container={() => mainColumn.current}
+              onChange={setSplit}
             />
-          )}
+            <div className={cx(styles['editorQueries'])} data-editor-queries="">
+              <div className={cx(styles['editorLang'])}>
+                <Select
+                  label={t('editor.lang')}
+                  value={primaryQuery(panel).lang}
+                  options={LANGS.map((l) => ({ id: l.id, label: t(l.label) }))}
+                  onChange={(lang) => {
+                    // Every data ref has the panel's language (#204).
+                    onChange(
+                      withQueries(
+                        panel,
+                        panelQueries(panel).map((q) => {
+                          if (q.lang === 'expression') return q;
+                          // A rankBy is PromQL's (board.query.rankBy.lang, #543).
+                          const { rankBy, ...rest } = q;
+                          return lang === 'promql' && rankBy !== undefined
+                            ? { ...rest, lang, rankBy }
+                            : { ...rest, lang };
+                        }),
+                      ),
+                    );
+                  }}
+                  error={errorAt('/query/lang') ?? langError(fields, pointer)}
+                  isDisabled={readOnly}
+                />
+              </div>
+              <PanelQueriesField
+                panel={panel}
+                tenant={tenant}
+                runTexts={runTexts}
+                runs={refs}
+                errorAt={errorAt}
+                readOnly={readOnly}
+                onChange={onChange}
+                onRun={onRun}
+                onDegraded={onDegraded}
+              />
+            </div>
+          </div>
+          <SplitHandle
+            which="main"
+            label={t('editor.splitColumns')}
+            value={splits.main}
+            container={() => workspace.current}
+            onChange={setSplit}
+          />
+          <div className={cx(styles['editorFields'])} data-editor-options="">
+            <TextField
+              label={t('editor.panelTitle')}
+              value={panel.title}
+              onChange={(title) => {
+                onChange({ title });
+              }}
+              error={errorAt('/title')}
+              isReadOnly={readOnly}
+              autoComplete="off"
+            />
+            <Select
+              label={t('editor.vis')}
+              value={panel.vis.kind}
+              options={[
+                ...KINDS.map((k) => ({
+                  id: k.id,
+                  label: k.id === 'auto' ? autoLabel : t(k.label),
+                  // A logs panel has one query (board.queries.kind, #204).
+                  ...(k.id === 'logs' && isMultiQuery(panel) ? { disabled: true as const } : {}),
+                })),
+                ...pendingKind(panel.vis.kind),
+              ]}
+              onChange={(kind) => {
+                patchVis(withKind(panel.vis, kind));
+              }}
+              error={errorAt('/vis/kind')}
+              isDisabled={readOnly}
+            />
+            {autoBullet !== null && (
+              <p className={cx(styles['unitHint'])} role="status" data-auto-bullet="">
+                {autoBullet}
+              </p>
+            )}
+            {visFields && (
+              <VisExtras
+                vis={panel.vis}
+                unit={stableUnit}
+                rateApplied={outcome?.planned.rateApplied === true}
+                drawnKind={drawnKind}
+                drawnScale={drawnScale}
+                labels={labels}
+                refs={refList}
+                fields={visErrors}
+                pointer={pointer}
+                readOnly={readOnly}
+                onVis={onVis}
+              />
+            )}
+          </div>
         </div>
         <div className={cx(styles['editorActions'])}>
           <Button onPress={onRemove} isDisabled={readOnly}>

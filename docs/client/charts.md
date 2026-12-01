@@ -930,7 +930,10 @@ reports each hover and its end; `useHoveredValues` turns it into the legend's ho
 board legend table, the compact legend and the Explore series table): the **Last** column shows the
 value at the crosshair under a "Value at hh:mm" header (`[data-hovered-label]`), a series with no
 sample there shows `—`, and the column reverts to Last when the hover ends. A board legend holds its height while the chart is hovered
-(`useHeightLock`), since a rewrapped legend would resize the chart and so end its hover. A heatmap's Explore table
+(`useHeightLock`), since a rewrapped legend would resize the chart and so end its hover. The
+height it holds is its resting one, kept by a `ResizeObserver` (border box) while nothing is
+hovered: by the time the lock runs, the hovered render has already laid the legend out with the
+"Value at" label, which can wrap a compact legend's chips to a second row. A heatmap's Explore table
 keeps Last (its hover rows are buckets, not series).
 
 The card shows the time and the rows sorted by value

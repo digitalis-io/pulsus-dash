@@ -198,6 +198,30 @@
   height: min(var(--size-dialog-editor-height), calc(100vh - var(--space-12)));
 }
 
+/* `workspace` (owner decision 2026-12-01): the panel editor fills the viewport less 24 px a side
+   (16 px on a small screen), at most 1600 px wide; the header and foot stay, the body takes the rest. */
+.workspaceModal {
+  display: flex;
+  width: min(
+    var(--size-dialog-workspace-width),
+    calc(100vw - 2 * var(--size-dialog-workspace-inset))
+  );
+  max-width: calc(100vw - 2 * var(--size-dialog-workspace-inset));
+  height: calc(100dvh - 2 * var(--size-dialog-workspace-inset));
+}
+
+@media (max-width: 719px) {
+  .workspaceModal {
+    width: calc(100vw - 2 * var(--size-dialog-workspace-inset-sm));
+    max-width: none;
+    height: calc(100dvh - 2 * var(--size-dialog-workspace-inset-sm));
+  }
+
+  .workspaceModal > .editor {
+    padding: var(--space-4);
+  }
+}
+
 .editor {
   flex: 1 1 auto;
   width: 100%;
