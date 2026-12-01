@@ -684,8 +684,9 @@ a sparse count, error lines for example, draws as isolated fragments and dots. S
 - **Hover**: a step drawn as 0 has no sample, so its tooltip row reads **no value**, as any zeroed
   NaN does; there is no extra note on the chart.
 - **Other kinds**: stat, gauge, bar gauge, pie, bar chart and the table reduce over the finite
-  samples, so their totals, means, minima and counts are unchanged; a table in time rows lists the
-  grid's steps, empty where no line was counted. A stat sparkline shows a gap there.
+  samples, so their totals, means, minima and counts are unchanged. A stat's sparkline and a
+  table's sparkline draw a step with no sample as 0 (`tilesOf`, the table model's `spark`), and a
+  table in time rows reads 0 there (`timeRows`).
 
 #### Value axes (T27-006)
 
