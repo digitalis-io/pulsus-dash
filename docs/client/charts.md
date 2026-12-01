@@ -651,6 +651,42 @@ until field overrides (T28, #158); smooth is computed in screen space after deci
 that changes the columns changes the curve; the bars kind takes the keys with bars on the engine
 (#69).
 
+##### LogQL counts: a step with no log lines is 0
+
+A LogQL metric query that counts log lines returns no sample for a step whose window holds no
+line; for such a query a missing sample means 0 (T27-002, owner decision 2026-12-01). Without this
+a sparse count, error lines for example, draws as isolated fragments and dots. So:
+
+- **Detection** (`data/logCount.ts`, `isLogCountQuery`, on the editor's LogQL tokens): a query is a
+  count when it calls `count_over_time`, `rate`, `bytes_over_time` or `bytes_rate`, and the rest of
+  it is the vector functions `sum`, `avg`, `min`, `max`, `count`, `stddev`, `stdvar`, `topk`,
+  `bottomk`, `sort`, `sort_desc`, `label_replace` and `vector` (with `by`/`without`), `or`, and
+  arithmetic with a number (`… * 60`). Anything inside the range function's parentheses (the
+  selector, line filters, parsers, label filters) is the log lines being counted. It is **not** a
+  count with `unwrap` anywhere (`avg_over_time … | unwrap`, `quantile_over_time`, `max_over_time`,
+  an unwrapped `rate`), with any other range function (`absent_over_time`, `rate_counter`, …), a
+  comparison at the metric level (`… > 5`), `and` or `unless`, arithmetic between two queries (a
+  ratio), or a function it does not know: there an absent sample really is missing data.
+- **The grid**: `decodeLogs` puts every series of a count's answer on the full step grid
+  (`onGrid`): every `start + k·step ≤ end`, its own sample where it has one, NaN at every other
+  step (the steps before a series' first sample and after its last included). A series already on
+  the grid is kept as it is; a grid over 100 000 points is left alone. The answer is marked
+  `countLike`, and the mark travels on the `ExploreResult` (`fromRange`; a multi-query panel only
+  when every ref is a count).
+- **The default**: a line panel on a count with no `vis.options.nulls` resolves `nulls` `zero`
+  (`resolveStyle(options, ZERO_NULLS)` in `withStyle`); Explore's Logs line takes `COUNT_STYLE`.
+  An explicit `nulls` wins: `gap` keeps a gap at each step with no lines, `connect` bridges them.
+  The draw style `bars` (time bars) is a line style, so it follows too. The board spec is not
+  changed: the default is resolved when the panel is drawn.
+- **Every path**: the board, the editor preview, the full-screen panel and Explore read the same
+  decoded answer and the same style, and the engine and Canvas 2D draw `zero` the same way (above).
+  The bars kind draws a NaN step as no bar, which is a 0 bar.
+- **Hover**: a step drawn as 0 has no sample, so its tooltip row reads **no value**, as any zeroed
+  NaN does; there is no extra note on the chart.
+- **Other kinds**: stat, gauge, bar gauge, pie, bar chart and the table reduce over the finite
+  samples, so their totals, means, minima and counts are unchanged; a table in time rows lists the
+  grid's steps, empty where no line was counted. A stat sparkline shows a gap there.
+
 #### Value axes (T27-006)
 
 A line spec's `axes` (T27 §5) are at most one `AxisSpec` per side. It is one type for both

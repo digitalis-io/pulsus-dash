@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.12-rc · 2026-12-01 |
+| **Version** | 1.13-rc · 2026-12-01 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -73,6 +73,16 @@ still lossless. `smooth` with spacing < 4 CSS px joins linearly (the curve is wi
 `nulls` `gap` (default) keeps ADR-0036 decision 3. `connect` bridges a NaN run whose time span is
 < `connectBelowMs` (absent = always). `zero` draws a NaN as 0 and the tooltip shows "no value".
 `gapAboveMs` breaks a join between two finite samples further apart than it, as a NaN would.
+Owner decision 2026-12-01, LogQL counts: a LogQL metric query whose values count log lines
+(`count_over_time`, `rate`, `bytes_over_time`, `bytes_rate`, and the vector aggregations over them,
+`sum by (…)` included) returns no sample for a step with no log line, and there a missing sample
+means 0. Its answer is put on the full step grid (NaN at every step without a sample, before the
+first and after the last included), and a line panel with no `nulls` set draws it as `zero`, on
+the board, in the editor preview and in Explore, on every renderer; an explicit `nulls` (`gap` or
+`connect`) still wins, and the board spec is unchanged. `unwrap` range aggregations
+(`avg_over_time … | unwrap`, `quantile_over_time`, `max_over_time`), other range functions,
+comparisons, `and`/`unless` and arithmetic between two queries keep their samples: there absence
+is missing data. Kinds that reduce over the samples (stat, table, gauge and the like) are unchanged.
 
 #### T27-003 — Fill and gradients
 **MUST** — `fillOpacity` 0–100 (absent = `auto`: the ADR-0036 picture, unchanged). With a value, every
@@ -440,3 +450,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.10-rc | 2026-12-01 | Owner request (#535): T27-014 the 2D hover emphasis linked with the legend, and the 3D keyboard crosshair's lane emphasis; Satisfies row for VIZ-003 and VIZ-146 |
 | 1.11-rc | 2026-12-01 | Owner decisions: §4.3 a lane label along the lanes slides along its lane to stay on the canvas and is hidden where it cannot show, never turned to face the camera; the 3D workspace's Close closes at once without the morph back to 2D (T08 §4.4) |
 | 1.12-rc | 2026-12-01 | Owner decisions: §4.3 the threshold planes become nets (an outline and a faint dashed grid, no fill) and threshold areas have no 3D form; every 3D lane in its legend series colour (no depth palette), Series + thresholds the 3D default with a threshold step (T30-001) |
+| 1.13-rc | 2026-12-01 | Owner decision: T27-002 a LogQL count of log lines is put on the full step grid and drawn with `nulls` `zero` unless the panel sets `nulls` |
