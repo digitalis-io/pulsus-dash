@@ -29,7 +29,7 @@ export function stateBody(
   tz: string,
   title: string,
   labels: readonly (readonly [string, string])[],
-): Omit<InspectorModel, 'heading' | 'members' | 'pivots' | 'query' | 'actions'> {
+): Omit<InspectorModel, 'heading' | 'members' | 'pivots' | 'query' | 'actions' | 'accent'> {
   const s = g.selected;
   const primary = partText(s);
   const range = (from: number, to: number): string =>

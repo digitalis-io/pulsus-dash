@@ -25,6 +25,7 @@ import { contextSearchString } from '../state/contextSearch';
 import { DEFAULT_LOGS, writeLogsParams } from '../state/logsParams';
 import { printTimeExpr } from '../state/timeExpr';
 import { StateEncoding, type State } from '../theme/stateEncoding';
+import { accentOf, NO_ACCENT } from './accent';
 import { binBody, pivotLabels } from './binModel';
 import { geoModel } from './geoModel';
 import { stateBody, stateMembers } from './stateModel';
@@ -58,7 +59,7 @@ const stamp = (ms: number, tz: string): string =>
 /** A crossed threshold: only these show the state's colour and glyph on the value (T25 §4.4). */
 const CROSSED: readonly State[] = ['watch', 'degraded', 'failing'];
 
-type Body = Omit<InspectorModel, 'heading' | 'members' | 'pivots' | 'query' | 'actions'>;
+type Body = Omit<InspectorModel, 'heading' | 'members' | 'pivots' | 'query' | 'actions' | 'accent'>;
 
 function body(req: InspectRequest, tz: string): Body {
   const { origin, target } = req;
@@ -466,6 +467,7 @@ export function inspectorModel(req: InspectRequest, env: InspectorEnv, depth = 0
       pivots: g.kind === 'marker' ? pivots(req, env, gm.labels) : [],
       query,
       actions: actions(env),
+      accent: gm.primaryState === null ? NO_ACCENT : { kind: 'state', state: gm.primaryState },
     };
   }
   const b = body(req, env.timeZone);
@@ -479,5 +481,6 @@ export function inspectorModel(req: InspectRequest, env: InspectorEnv, depth = 0
     pivots: pivots(req, env, bin === null ? b.labels : pivotLabels(bin)),
     query,
     actions: actions(env),
+    accent: accentOf(target, b.primaryState),
   };
 }

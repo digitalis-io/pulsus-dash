@@ -170,6 +170,50 @@ test.describe('e2e:inspector (fake)', () => {
     await expect(current(page).locator('[data-pivot="explore"]')).toHaveCount(0);
   });
 
+  test('e2e:inspector-accent', async ({ page, request }) => {
+    // Owner decision 2026-12-01 (T25 §4.4): the sheet takes the inspected line's level colour
+    // (its band, tint and solid chip), and a series point takes the series colour.
+    await withBoard(
+      page,
+      request,
+      'inspector kinds',
+      KINDS,
+      (u) => boardUrl(u, K_FROM, K_TO),
+      async () => {
+        await panel(page, 'p5').scrollIntoViewIfNeeded();
+        const row = panel(page, 'p5').locator('[data-log-row]').first();
+        const level = (await row.getAttribute('data-level')) ?? '';
+        await row.click();
+        await expect(heading(page)).toHaveText('checkout logs');
+        const layer = current(page);
+        await expect(layer).toHaveAttribute('data-accent', level === 'unknown' ? 'none' : 'level');
+        const accent = await layer.evaluate((el) =>
+          getComputedStyle(el).getPropertyValue('--ins-accent').trim(),
+        );
+        const root = await page.evaluate(() => {
+          const cs = getComputedStyle(document.documentElement);
+          return { accent: cs.getPropertyValue('--accent').trim() };
+        });
+        if (level !== 'unknown' && level !== 'debug') {
+          // The level's colour, not the accent: the accent classes win over the layer's default.
+          expect(accent).not.toBe(root.accent);
+          const chip = layer.locator('[data-accent-chip]');
+          await expect(chip).toBeVisible();
+          expect(await chip.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(
+            await layer.evaluate((el) => {
+              const probe = document.createElement('span');
+              probe.style.color = 'var(--accent)';
+              el.append(probe);
+              const c = getComputedStyle(probe).color;
+              probe.remove();
+              return c;
+            }),
+          );
+        }
+      },
+    );
+  });
+
   test('e2e:inspector-sections, e2e:inspector-pivot-nav', async ({ page, request, context }) => {
     test.setTimeout(120_000);
     await withBoard(

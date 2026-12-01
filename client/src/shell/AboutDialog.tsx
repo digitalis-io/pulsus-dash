@@ -22,7 +22,7 @@ export function AboutDialog({
   serverVersion: string | null;
 }) {
   return (
-    <ModalDialog title={t('about.title')} isOpen={isOpen} onOpenChange={onOpenChange}>
+    <ModalDialog title={t('about.title')} icon="info" isOpen={isOpen} onOpenChange={onOpenChange}>
       <p className={cx(styles['aboutLine'])}>{t('about.version', { version: __APP_VERSION__ })}</p>
       {serverVersion !== null && (
         <p className={cx(styles['aboutLine'])}>

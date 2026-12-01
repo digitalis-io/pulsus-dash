@@ -8,6 +8,8 @@ pub mod colour {
         pub const ACCENT: Rgba8 = Rgba8([0x4D, 0x9B, 0xFF, 0xFF]);
         pub const ACCENT_FILL: Rgba8 = Rgba8([0x2B, 0x68, 0xD6, 0xFF]);
         pub const ACCENT_PRESSED: Rgba8 = Rgba8([0x25, 0x5C, 0xC0, 0xFF]);
+        pub const ACCENT_SHEEN: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0x1F]);
+        pub const ACCENT_WASH: Rgba8 = Rgba8([0x4D, 0x9B, 0xFF, 0x1F]);
         pub const BACKDROP: Rgba8 = Rgba8([0x05, 0x06, 0x08, 0x99]);
         pub const BORDER_CONTROL: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0x29]);
         pub const BORDER_FIELD: Rgba8 = Rgba8([0x6A, 0x71, 0x7C, 0xFF]);
@@ -19,6 +21,7 @@ pub mod colour {
         pub const CATEGORY_OTHER: Rgba8 = Rgba8([0x8A, 0x91, 0x9C, 0xFF]);
         pub const CHART_AXIS: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0x24]);
         pub const CHART_GRID: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0x0F]);
+        pub const CODE_SURFACE: Rgba8 = Rgba8([0x0F, 0x11, 0x15, 0xFF]);
         pub const CONTROL: Rgba8 = Rgba8([0x23, 0x27, 0x2E, 0xFF]);
         pub const CONTROL_HOVER: Rgba8 = Rgba8([0x2A, 0x2F, 0x37, 0xFF]);
         pub const CONTROL_PRESSED: Rgba8 = Rgba8([0x31, 0x36, 0x3F, 0xFF]);
@@ -68,6 +71,7 @@ pub mod colour {
         pub const SCENE_LIFT: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0x2E]);
         pub const SCENE_TOP: Rgba8 = Rgba8([0x0A, 0x14, 0x26, 0xFF]);
         pub const SCENE_VIGNETTE: Rgba8 = Rgba8([0x02, 0x05, 0x0C, 0xB3]);
+        pub const SECTION_ALT: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0x05]);
         pub const SEGMENT_THUMB: Rgba8 = Rgba8([0x35, 0x3A, 0x43, 0xFF]);
         pub const SEGMENT_TRACK: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0x0A]);
         pub const SELECTION: Rgba8 = Rgba8([0x5B, 0x9B, 0xFF, 0x29]);
@@ -89,6 +93,7 @@ pub mod colour {
         pub const SURFACE_2: Rgba8 = Rgba8([0x1D, 0x20, 0x26, 0xFF]);
         pub const SURFACE_FLOAT: Rgba8 = Rgba8([0x15, 0x17, 0x1C, 0xF0]);
         pub const SURFACE_HOVER: Rgba8 = Rgba8([0x26, 0x2A, 0x31, 0xFF]);
+        pub const SURFACE_SHEEN: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0x0A]);
         pub const SYN_FUNC: Rgba8 = Rgba8([0x7A, 0xA2, 0xD6, 0xFF]);
         pub const SYN_KEYWORD: Rgba8 = Rgba8([0xB4, 0x8F, 0xC9, 0xFF]);
         pub const SYN_LABEL: Rgba8 = Rgba8([0x6F, 0xB8, 0xB8, 0xFF]);
@@ -98,6 +103,7 @@ pub mod colour {
         pub const TEXT_MUTED: Rgba8 = Rgba8([0x9A, 0xA1, 0xAC, 0xFF]);
         pub const TEXT_ON_ACCENT: Rgba8 = Rgba8([0xF5, 0xF8, 0xFF, 0xFF]);
         pub const TEXT_ON_ROW_SELECTED: Rgba8 = Rgba8([0xE9, 0xEB, 0xEF, 0xFF]);
+        pub const TEXT_ON_TINT: Rgba8 = Rgba8([0x0E, 0x10, 0x14, 0xFF]);
         pub const TOOLTIP: Rgba8 = Rgba8([0x3F, 0x48, 0x56, 0xFF]);
         pub const TOOLTIP_GLASS: Rgba8 = Rgba8([0x3F, 0x48, 0x56, 0xE0]);
         pub const TOOLTIP_SHEEN: Rgba8 = Rgba8([0xE9, 0xEB, 0xEF, 0x1A]);
@@ -123,6 +129,8 @@ pub mod colour {
         pub const ACCENT: Rgba8 = Rgba8([0x18, 0x5F, 0xCC, 0xFF]);
         pub const ACCENT_FILL: Rgba8 = Rgba8([0x18, 0x5F, 0xCC, 0xFF]);
         pub const ACCENT_PRESSED: Rgba8 = Rgba8([0x15, 0x52, 0xB3, 0xFF]);
+        pub const ACCENT_SHEEN: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0x2E]);
+        pub const ACCENT_WASH: Rgba8 = Rgba8([0x18, 0x5F, 0xCC, 0x12]);
         pub const BACKDROP: Rgba8 = Rgba8([0x1B, 0x1E, 0x25, 0x40]);
         pub const BORDER_CONTROL: Rgba8 = Rgba8([0x1C, 0x22, 0x33, 0x3D]);
         pub const BORDER_FIELD: Rgba8 = Rgba8([0x7D, 0x84, 0x90, 0xFF]);
@@ -134,6 +142,7 @@ pub mod colour {
         pub const CATEGORY_OTHER: Rgba8 = Rgba8([0x6B, 0x72, 0x80, 0xFF]);
         pub const CHART_AXIS: Rgba8 = Rgba8([0x1C, 0x22, 0x33, 0x29]);
         pub const CHART_GRID: Rgba8 = Rgba8([0x1C, 0x22, 0x33, 0x0F]);
+        pub const CODE_SURFACE: Rgba8 = Rgba8([0xF6, 0xF8, 0xFB, 0xFF]);
         pub const CONTROL: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0xFF]);
         pub const CONTROL_HOVER: Rgba8 = Rgba8([0xF6, 0xF7, 0xF9, 0xFF]);
         pub const CONTROL_PRESSED: Rgba8 = Rgba8([0xEC, 0xEE, 0xF1, 0xFF]);
@@ -183,6 +192,7 @@ pub mod colour {
         pub const SCENE_LIFT: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0x00]);
         pub const SCENE_TOP: Rgba8 = Rgba8([0xE2, 0xEC, 0xFA, 0xFF]);
         pub const SCENE_VIGNETTE: Rgba8 = Rgba8([0x8F, 0xA8, 0xCC, 0x40]);
+        pub const SECTION_ALT: Rgba8 = Rgba8([0x1C, 0x22, 0x33, 0x05]);
         pub const SEGMENT_THUMB: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0xFF]);
         pub const SEGMENT_TRACK: Rgba8 = Rgba8([0x1C, 0x22, 0x33, 0x0D]);
         pub const SELECTION: Rgba8 = Rgba8([0x25, 0x63, 0xC9, 0x29]);
@@ -204,6 +214,7 @@ pub mod colour {
         pub const SURFACE_2: Rgba8 = Rgba8([0xEE, 0xF0, 0xF3, 0xFF]);
         pub const SURFACE_FLOAT: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0xF0]);
         pub const SURFACE_HOVER: Rgba8 = Rgba8([0xE5, 0xE8, 0xED, 0xFF]);
+        pub const SURFACE_SHEEN: Rgba8 = Rgba8([0x18, 0x5F, 0xCC, 0x08]);
         pub const SYN_FUNC: Rgba8 = Rgba8([0x25, 0x63, 0xC9, 0xFF]);
         pub const SYN_KEYWORD: Rgba8 = Rgba8([0x6B, 0x4A, 0x84, 0xFF]);
         pub const SYN_LABEL: Rgba8 = Rgba8([0x2E, 0x6E, 0x6E, 0xFF]);
@@ -213,6 +224,7 @@ pub mod colour {
         pub const TEXT_MUTED: Rgba8 = Rgba8([0x56, 0x5E, 0x6B, 0xFF]);
         pub const TEXT_ON_ACCENT: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0xFF]);
         pub const TEXT_ON_ROW_SELECTED: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0xFF]);
+        pub const TEXT_ON_TINT: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0xFF]);
         pub const TOOLTIP: Rgba8 = Rgba8([0x1C, 0x22, 0x2E, 0xFF]);
         pub const TOOLTIP_GLASS: Rgba8 = Rgba8([0x1C, 0x22, 0x2E, 0xE0]);
         pub const TOOLTIP_SHEEN: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0x24]);
@@ -328,12 +340,19 @@ pub mod opacity {
     pub const CHIP: f32 = 0.12;
     pub const DEPTH_FADE: f32 = 0.25;
     pub const DIMMED: f32 = 0.35;
+    pub const DIVIDER_GLINT: f32 = 0.4;
     pub const GLOW: f32 = 0.2;
     pub const GLOW_SELECTED: f32 = 0.45;
     pub const ICON: f32 = 0.85;
     pub const PLANE: f32 = 0.22;
     pub const TAG: f32 = 0.18;
     pub const THRESHOLD_AREA: f32 = 0.12;
+    pub const TINT_CARD: f32 = 0.1;
+    pub const TINT_CARD_LIGHT: f32 = 0.07;
+    pub const TINT_GLOW: f32 = 0.08;
+    pub const TINT_GLOW_LIGHT: f32 = 0.1;
+    pub const TINT_HEADER: f32 = 0.12;
+    pub const TINT_HEADER_LIGHT: f32 = 0.08;
     pub const WATERFALL_LANE: f32 = 0.62;
 }
 

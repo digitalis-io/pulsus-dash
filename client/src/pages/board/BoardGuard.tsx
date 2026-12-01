@@ -9,6 +9,7 @@ export function BoardGuard({ onKeep, onDiscard }: { onKeep: () => void; onDiscar
   return (
     <ModalDialog
       title={t('board.guardTitle')}
+      icon="info"
       isOpen
       onOpenChange={(open) => {
         if (!open) onKeep();

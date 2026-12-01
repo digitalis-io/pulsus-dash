@@ -172,7 +172,7 @@ function nearText(g: GeoInspectorTarget): string {
   return t('geo.inspector.near', { place: r === undefined ? '' : geoPlace(r) });
 }
 
-type GeoParts = Omit<InspectorModel, 'pivots' | 'query' | 'actions'>;
+type GeoParts = Omit<InspectorModel, 'pivots' | 'query' | 'actions' | 'accent'>;
 
 /**
  * The model of a geo target (T24 §4.13), without the pivots, query and actions (`inspectorModel`

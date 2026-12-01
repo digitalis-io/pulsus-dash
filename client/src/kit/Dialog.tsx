@@ -8,6 +8,7 @@ import {
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import styles from './Dialog.module.css';
 import { cx } from './cx';
+import { Icon, type IconName } from './Icon';
 import {
   elementOrigin,
   lastZoomOrigin,
@@ -46,6 +47,11 @@ export interface ModalDialogProps {
    * shows faintly (opaque `surface-1` otherwise, under reduced transparency and forced colours).
    */
   material?: 'solid' | 'glass';
+  /**
+   * An icon before the title, in the accent on its tint (owner decision 2026-12-01): what the
+   * dialog is for, at a glance. Decorative: the dialog's name stays the title.
+   */
+  icon?: IconName;
 }
 
 /** The surface's origin as it opens: the given element, else the last press, else the focused one. */
@@ -86,6 +92,7 @@ export function ModalDialog({
   onCloseRequest,
   tag,
   material = 'solid',
+  icon,
 }: ModalDialogProps) {
   const [closing, setClosing] = useState(false);
   const closingRef = useRef(false);
@@ -149,6 +156,11 @@ export function ModalDialog({
           )}
         >
           <Heading slot="title" className={cx(styles['title'])}>
+            {icon !== undefined && (
+              <span className={cx(styles['titleIcon'])} data-title-icon="">
+                <Icon name={icon} />
+              </span>
+            )}
             {title}
             {tag !== undefined && (
               <span className={cx(styles['tag'])} data-tag="" aria-hidden="true">

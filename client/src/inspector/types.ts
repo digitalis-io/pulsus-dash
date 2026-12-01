@@ -20,6 +20,7 @@ import type { State } from '../theme/stateColours';
 import type { GeoInspectorTarget } from '../vis/geo/targets';
 import type { TableRowTarget } from '../vis/table/rowTargetTypes';
 import type { BinInspectorTarget } from '../vis/transforms/binTarget';
+import type { InspectorAccent } from './accent';
 import type { MemberSection } from './members';
 
 export type Labels = Readonly<Record<string, string>>;
@@ -224,4 +225,9 @@ export interface InspectorModel {
   readonly actions: readonly InspectorAction[];
   readonly announce: string;
   readonly copyValue: string;
+  /**
+   * The context accent (owner decision 2026-12-01, T25 §4.4): the log line's level, the state, the
+   * series colour, or none.
+   */
+  readonly accent: InspectorAccent;
 }

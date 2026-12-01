@@ -33,7 +33,7 @@ export function RefreshControl() {
           <span>{label}</span>
           <Icon name="chevron-down" className={cx(styles['chevron'])} />
         </Button>
-        <Popover placement="bottom end">
+        <Popover placement="bottom end" wash>
           <Menu
             aria-label={t('refresh.menu')}
             selectionMode="single"

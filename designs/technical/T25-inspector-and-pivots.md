@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.14-rc · 2026-11-29 |
+| **Version** | 1.15-rc · 2026-12-01 |
 | **Milestone** | M-UI2 (host, selection, Esc ladder, pivots on boards and Explore) → M-UI4 (Pin, Create alert, Ask AI) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0017](../adr/0017-react-router.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0027](../adr/0027-geomap-frame-seam.md), [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md), [ADR-0032](../adr/0032-selection-dims-as-one-layer.md) |
 | **Source draft** | plans/164, plans/184 (not tracked) |
@@ -141,7 +141,8 @@ stay focusable (`aria-disabled`, `aria-describedby` = the reason).
 #### T25-009 — Pivot chips
 **MUST** — §4.3, in a fixed order, as `<a href>`. INT-036 interim: plain or Shift-click navigates;
 ⌘/Ctrl or middle-click opens a new tab. A chip that does not apply to the surface is omitted. An
-unavailable chip is listed, disabled, with its reason as visible text.
+unavailable chip is listed, disabled, with its reason as a tooltip on hover and focus that also
+describes it (owner decision 2026-12-01, §4.4; was visible text under the chips).
 
 #### T25-010 — Pivot Context
 **MUST** — `pivotContext` carries **every `ContextSearch` member** except the time members a pivot sets
@@ -250,9 +251,12 @@ applies T25-010 unchanged (the translated filters, conflicts and LogQL escaping)
 | Element | Specification |
 |---|---|
 | Placement | Inset 12 px from the right, top (below the header) and bottom of the content column; width `size.inspector` 360, ≤ content − 24 |
-| Material | `material-menu` (dark `#1E2127EB`, light `#FAFBFCE6`) with `backdrop-filter: var(--material-filter)` (blur 24 px, saturate 180 %) where translucency is supported, else opaque `surface-1`; 1 px `hairline`; `elevation.2`; `radius.md` 10 (was `radius.float`; #282) |
+| Material | `material-menu` (dark `#1E2127EB`, light `#FAFBFCE6`) with `backdrop-filter: var(--material-filter)` (blur 24 px, saturate 180 %) where translucency is supported, else opaque `surface-1`, under a `surface-sheen` at the top (owner decision 2026-12-01); 1 px `hairline`; `elevation.3` (was `elevation.2`, 2026-12-01); `radius.md` 8 (was `radius.float`; #282). The collapse and close buttons are borderless icon buttons, `row-hover` on hover |
 | Type and rhythm | Padding 20, with 20 between sections and hairline rules. Headings 11 px semibold, +0.06 em, upper case, `text-muted`. Title 16 semibold with an ellipsis. Value 32 `display`, tabular, with its unit at 16 muted; state colour and glyph only for a crossed threshold. Labels mono 12 |
-| Chips | 28 px pill, `surface-2`, hairline, 16 px icon, 13 px label, ↗. Hover: border `accent` at 40 %. Unavailable: dashed and `text-muted`, with the reasons in 12 px below |
+| Chips | 28 px, radius `xs`, 16 px icon, 13 px label, ↗. Hover: border `accent` at 40 %. Explore and Logs: tonal (the accent's tint at `opacity.chip`, icons in the accent). A Label filter chip: its key's hue (a `series-N` hashed from the key) as the tint and the filter icon's colour. Unavailable pivots and actions: quiet ghosts in `text-muted` with a lock, never dashed; the reason is a tooltip (`tooltip` glass, 11 px) on hover and focus, which is also the `aria-describedby` target (owner decision 2026-12-01) |
+| Context accent (owner decision 2026-12-01) | `InspectorModel.accent`: a log line's level (`level-*`; debug grey, `text-muted`; an unknown level none), a state's colour (through `theme/stateEncoding`, its `-text` for chips and icons), the series colour the chart drew (`seriesColourIndex`), else the accent. It draws a 3 px band along the header's top, a flat tint behind the header (`opacity.tint-header`, 12 % dark / 8 % light) and a faint radial glow from its top left (`opacity.tint-glow`), a solid chip for a level or state (radius `xs`, `text-on-tint`, its glyph and name: colour is never the only channel), a swatch before the title for a series, the section titles' icons and the hairline glint at each section's left. Static; none under forced colours |
+| Sections | Section titles have a 12 px icon (Details list, Labels tags, Members list-tree, Pivots compass, Query code, Actions zap); every other section has the `section-alt` tint. Label keys are muted mono with a 12 px icon in the key's hue for namespace, pod, service, cluster, instance (node, host), job and container, else a 6 px dot; values `text`, mono |
+| Log line and query | The line is a code card: `code-surface`, the level's tint (`opacity.tint-card`), a 3 px left rule in the level's colour, radius 6; the words of the query's `\|=` filters and the level's own words (error, failed, timeout…) are bold and underlined in the level's colour (on dark, also drawn in it). The query is on `code-surface` with the query editor's `syn-*` colours: labels, strings, regexes, numbers, functions, keywords; operators muted |
 | Motion | Open: opacity and translateX 16→0 over 200 ms `easing-out`. Close 150 ms. New target, and each `push` or `pop` (a new `viewKey`, §4.8): 150 ms crossfade, the leaving layer inert, at most one leaving layer (the newest wins). Reduced motion: instant, no leaving layer |
 | Tokens (I1) | `color.material-menu` (the sheet; `color.surface-float`, now `#15171CF0`, stays for the geomap overlay), `color.selection`, `size.inspector` 360, `size.inspector-tab` 40, `size.inspector-inset` 12, `radius.md` 10, `elevation.2`, `material.filter`, `motion.float-open` 200, and the `[opacity]` table (`dimmed` 0.35), emitted to CSS, TypeScript and Rust |
 
@@ -418,7 +422,8 @@ export interface InspectorModel { heading: string; subheading: string /* HH:mm:s
   facts: { label: string; value: string }[]; labels: [string, string][] /* by key */;
   extraLabels: { title: 'Metadata' | 'Parsed'; labels: [string, string][] }[];
   members: MemberSection | null; pivots: Pivot[]; query: { lang: 'PromQL' | 'LogQL'; text: string } | null;
-  actions: { id: 'pin' | 'alert' | 'ai'; label: string; reason: string | null }[]; announce: string; copyValue: string }
+  actions: { id: 'pin' | 'alert' | 'ai'; label: string; reason: string | null }[]; announce: string; copyValue: string;
+  accent: { kind: 'level'; level: LogLevel } | { kind: 'state'; state: State } | { kind: 'series'; index: number /* 0..7 */ } | { kind: 'none' } /* §4.4, 2026-12-01 */ }
 // engine/api.ts
 export type HoverItem = { kind: 'point'; key: string; tMs: number; value: number }
   | { kind: 'bucket'; index: number; tMs: number; toMs: number; count: number };   // T21 adds 'segment', 'bin'
@@ -469,6 +474,7 @@ Fixture P: a board origin {p1, "p99 latency", promql `histogram_quantile(0.99, x
 | unit:change-inspect (#181) | inspector/model.test.ts | [T24](T24-geo-schematic-and-widget-panels.md) §10.2 fixture C: c4; c2; c2 + f=job=shop/web; a service named `a"b\c` + LF + `d` | c4: heading `Note`, Duration `17 min`, Entity `organisation-wide`, Logs disabled ("This change has no service"); c2: Logs `{service_name="payments"}` over 12:18:02–12:20:02; with the filter `{service_name="payments",service_name="web"}` and the T25-010 conflict line; the odd name → `{service_name="a\"b\\c\nd"}` | no `change` member | T25-002, T25-010 |
 | unit:inspector-nav (#184) | inspector/store.test.ts, inspector/host.test.tsx | [T24](T24-geo-schematic-and-widget-panels.md) §10.5 | as T24 §10.5: push and pop rules, the stale and closed no-ops, reset, the Esc ladder with pop, Back and the breadcrumb | no `nav` | T25-007, §4.8 |
 | unit:inspector-viewkey (#184) | inspector/Inspector.test.tsx | T24 §10.5 | as T24 §10.5: one inert leaving layer, focus and announcements per `viewKey`; `point` behaves as today | no `viewKey` | T25-008, §4.4 |
+| unit:inspector-accent, unit:inspector-highlight, unit:inspector-colour (2026-12-01) | inspector/accent.test.ts, inspector/highlight.test.ts, inspector/Inspector.test.tsx | a log line, P, a bucket; LogQL and PromQL queries; a marked line | the level, series (`seriesColourIndex`), state or no accent; label kinds and hues; tokens that join back to the query, labels, regexes, functions, numbers; `\|=` literals and level words marked, at most 64; the chip's glyph and name; a reason is the tooltip that describes its control | no accent | T25-009, §4.4 |
 | unit:clipboard-denied | inspector/Inspector.test.tsx | `writeText` rejects; Copy value; fake timers | "Couldn't copy" shown, then gone at 4 000 ms | new | T25-015 |
 | e2e:inspector-open | e2e/inspector.spec.ts | stub board with line, bars, heatmap, stat and logs; Explore › Metrics and › Logs | per kind, a click opens the "Inspector" aside within 250 ms + 1 frame, with heading and value; Enter does the same and focuses the heading; the board origin is outlined; Explore has no Explore chip | new | VIZ-003, T25-001/014 |
 | e2e:inspector-sections, e2e:inspector-pivot-nav | same | P's stub series, clicked at 13:41:30 (the e2e transcript sits on the 15 s PromQL grid, #303; Logs ±1 min is 13:40:30–13:42:30) | sections in order; 2 chips enabled and 4 disabled with visible reasons; 3 actions disabled. Logs opens Explore › Logs at ±1 min with q `{service_name="checkout"}`; a plain click and Shift-click navigate and Back restores the board; Ctrl-click opens a new page with the same href | new | INT-034, INT-035, INT-036 |
@@ -541,3 +547,4 @@ None blocking. The translucent material is new; switching to opaque `surface-1` 
 | 1.13-rc | 2026-11-29 | #193 (I3): T25-010's Explore bullet: the href carries `f=` and Explore applies it, so the "Filters not applied in Explore yet" line goes (the map area alone stays disclosed); §4.3: Explore row with `ctx.filters`, the Label filter row (one chip per label pair, the skips, the replace rule, an applied pair kept and both disabled reasons); §10: `unit:pivot-context` C1′, C5, `unit:inspector-pivots` I3 cases and `e2e:pivot-destination` per I3 |
 | 1.14-rc | 2026-11-29 | #414 ([T22](T22-value-categorical-and-table-panels.md) B2), per T25-002: §5 `InspectorTarget` gains `{type:'tableRow'; target: TableRowTarget}` with its `selectionOf` (members, or a time row's interval), `pivotInstant`, `visOf` and `inspectorModel` cases; the table rows select through `select` with source `tableRow` (T25-016's source kind) |
 | 1.12-rc | 2026-11-27 | #303: §10 e2e rows on the 15 s PromQL grid: `e2e:inspector-sections` clicks P at 13:41:30 (Logs ±1 min 13:40:30–13:42:30); `e2e:selection-logs` (c) clicks H's 15 s bucket [12:00:00, 12:00:15), which selects the 12:00:10 row only. Fixture P of the unit rows is unchanged |
+| 1.15-rc | 2026-12-01 | Owner decision: §4.4 colour and depth: the context accent (`InspectorModel.accent`: level, state, series), its header band, tint, glow and chip; section icons and rhythm; label key icons and hues; tonal pivots; Label filter chips in their key's hue; unavailable items as quiet ghosts with a lock and their reasons as tooltips (T25-009 amended); the log line card and its marks; the highlighted query; `elevation.3` and the sheen |

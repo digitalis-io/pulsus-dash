@@ -10,10 +10,19 @@
   overflow: auto;
   border: var(--border-hairline) solid var(--border-control);
   border-radius: var(--radius-md);
-  background: var(--surface-1);
+  /* A faint sheen at the top (owner decision 2026-12-01): a glass edge catching the light. */
+  background:
+    linear-gradient(180deg, var(--surface-sheen), transparent var(--space-12)), var(--surface-1);
   box-shadow: var(--elevation-2);
   color: var(--text);
   transform-origin: var(--zoom-transform-origin, var(--trigger-anchor-point));
+}
+
+/* The accent's wash at the top (owner decision 2026-12-01): a header tint for dialog-like popovers. */
+.wash {
+  background:
+    linear-gradient(180deg, var(--accent-wash), transparent var(--space-16)),
+    linear-gradient(180deg, var(--surface-sheen), transparent var(--space-12)), var(--surface-1);
 }
 
 /* The material where the browser can blur (VL-017 as amended, #282). A browser without the
@@ -21,15 +30,25 @@
    override it back to the opaque base below. */
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   .popover {
-    background: var(--material-menu);
+    background:
+      linear-gradient(180deg, var(--surface-sheen), transparent var(--space-12)),
+      var(--material-menu);
     /* Prefixed first: the minifier keeps the last of the pair and adds what the targets need. */
     -webkit-backdrop-filter: var(--material-filter);
     backdrop-filter: var(--material-filter);
   }
+
+  .wash {
+    background:
+      linear-gradient(180deg, var(--accent-wash), transparent var(--space-16)),
+      linear-gradient(180deg, var(--surface-sheen), transparent var(--space-12)),
+      var(--material-menu);
+  }
 }
 
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  .popover {
+  .popover,
+  .wash {
     background: var(--surface-1);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;

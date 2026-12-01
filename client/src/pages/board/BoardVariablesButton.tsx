@@ -168,6 +168,7 @@ function BoardVariablesDialog(p: DialogProps): ReactElement {
   return (
     <ModalDialog
       title={t('varEditor.title')}
+      icon="sliders-horizontal"
       isOpen
       size="editor"
       onOpenChange={(open) => {

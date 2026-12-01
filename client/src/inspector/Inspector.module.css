@@ -1,7 +1,7 @@
 /*
  * The Inspector sheet (T25 §4.4, T25-013; plan #192 §4.4, #282): a floating sheet in the menu
  * material (opaque surface-1 without backdrop-filter support, under reduced transparency or forced
- * colours), elevation 2, radius `md`, inset from the content column's right, top (below the
+ * colours), elevation 3 (owner decision 2026-12-01), radius `md`, inset from the content column's right, top (below the
  * header) and bottom. It never reflows the content.
  */
 .sheet {
@@ -19,10 +19,22 @@
   overflow: hidden;
   border: var(--border-hairline) solid var(--hairline);
   border-radius: var(--radius-md);
-  background: var(--surface-1);
-  box-shadow: var(--elevation-2);
+  /* A faint sheen at the top (owner decision 2026-12-01): a glass edge catching the light. */
+  background:
+    linear-gradient(180deg, var(--surface-sheen), transparent var(--space-16)), var(--surface-1);
+  box-shadow: var(--elevation-3);
   color: var(--text);
   opacity: 1;
+  /* The context accent's strengths (T25 §4.4 as amended 2026-12-01): light surfaces need less. */
+  --tint-header: var(--opacity-tint-header);
+  --tint-glow: var(--opacity-tint-glow);
+  --tint-card: var(--opacity-tint-card);
+}
+
+:global(:root[data-theme='light']) .sheet {
+  --tint-header: var(--opacity-tint-header-light);
+  --tint-glow: var(--opacity-tint-glow-light);
+  --tint-card: var(--opacity-tint-card-light);
 }
 
 /* A modal dialog (the panel editor, full screen) covers the page: the sheet steps aside. */
@@ -110,7 +122,9 @@
    override it back to the opaque base below. */
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   .sheet {
-    background: var(--material-menu);
+    background:
+      linear-gradient(180deg, var(--surface-sheen), transparent var(--space-16)),
+      var(--material-menu);
     /* Prefixed first: the minifier keeps the last of the pair and adds what the targets need. */
     -webkit-backdrop-filter: var(--material-filter);
     backdrop-filter: var(--material-filter);
@@ -139,6 +153,32 @@
     forced-color-adjust: auto;
     background-color: transparent;
   }
+
+  .action > span,
+  .sectionIcon,
+  .keyIcon {
+    forced-color-adjust: none;
+    background-color: CanvasText;
+  }
+
+  /* The accent's tints and glows are decoration: forced colours draw plain system surfaces. */
+  .header::before,
+  .header::after,
+  .section::before,
+  .lineCard::before,
+  .tonal::before,
+  .pairChip::before {
+    display: none;
+  }
+
+  .tip {
+    border-color: CanvasText;
+  }
+
+  .tonal,
+  .pairChip {
+    border-color: ButtonText;
+  }
 }
 
 .chrome {
@@ -158,9 +198,9 @@
   width: var(--size-control);
   height: var(--size-control);
   padding: 0;
-  border: var(--border-hairline) solid var(--hairline);
+  border: var(--border-hairline) solid transparent;
   border-radius: var(--radius);
-  background: var(--surface-2);
+  background: transparent;
   color: var(--text-muted);
   font: inherit;
   cursor: pointer;
@@ -170,8 +210,12 @@
 }
 
 .iconButton:hover {
-  background: var(--surface-hover);
+  background: var(--row-hover);
   color: var(--text);
+}
+
+.iconButton:active {
+  background: var(--control-pressed);
 }
 
 .iconButton:focus-visible,
@@ -227,18 +271,71 @@
   pointer-events: none;
 }
 
+/* The context accent (owner decision 2026-12-01, T25 §4.4): `--ins-accent` for bands, tints and
+   glows, `--ins-ink` for chips, icons and marks (text-grade). The accent by default; a log line's
+   level, a state's colour (through theme/stateEncoding's class) or the series colour. Without
+   specificity, so accent.module.css's classes win whatever the style sheets' order. */
+:where(.layer) {
+  --ins-accent: var(--accent);
+  --ins-ink: var(--accent);
+}
+
 .section {
+  position: relative;
   margin: 0;
   padding: var(--space-4) var(--space-5);
   border-top: var(--border-hairline) solid var(--hairline);
 }
 
+/* Each section's hairline catches the accent at its left and fades out (a glint, not a rule). */
+.section::before {
+  position: absolute;
+  top: calc(var(--border-hairline) * -1);
+  left: 0;
+  width: 32%;
+  height: var(--border-hairline);
+  background: linear-gradient(90deg, var(--ins-accent), transparent);
+  content: '';
+  opacity: var(--opacity-divider-glint);
+  pointer-events: none;
+}
+
+/* Rhythm: every other section a very light tint. */
+.layer > .section:nth-child(odd):not(.header) {
+  background: var(--section-alt);
+}
+
+/* The header: a band of the accent along the top, the accent's soft tint fading down, and a faint
+   radial glow behind the title. Static: nothing animates. */
 .header {
   position: relative;
+  isolation: isolate;
   /* Room for the collapse and close buttons. */
   padding: var(--space-5) calc(var(--size-control) * 2 + var(--space-5)) var(--space-4)
     var(--space-5);
-  border-top: none;
+  border-top: var(--size-log-level-bar) solid var(--ins-accent);
+}
+
+.header::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: auto;
+  height: auto;
+  background: var(--ins-accent);
+  content: '';
+  opacity: var(--tint-header);
+  pointer-events: none;
+}
+
+.header::after {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(ellipse 60% 140% at 0% 0%, var(--ins-accent), transparent 70%);
+  content: '';
+  opacity: var(--tint-glow);
+  pointer-events: none;
 }
 
 .title {
@@ -252,8 +349,49 @@
   border-radius: var(--radius);
 }
 
+.swatch {
+  display: inline-block;
+  width: calc(var(--space-2) + var(--space-0-5));
+  height: calc(var(--space-2) + var(--space-0-5));
+  margin-right: var(--space-2);
+  border-radius: var(--radius-tag);
+  background: var(--ins-accent);
+  vertical-align: baseline;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: calc(var(--space-1) + var(--space-0-5));
+}
+
+/* A level's or state's chip: solid, small radius, its glyph and name (owner decision 2026-12-01). */
+.accentChip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--size-list-chip);
+  padding: 0 calc(var(--space-1) + var(--space-0-5));
+  /* Transparent until forced colours draw it, so the chip keeps its edge there. */
+  border: var(--border-hairline) solid transparent;
+  border-radius: var(--radius-xs);
+  background: var(--ins-ink);
+  box-shadow: inset 0 var(--border-hairline) 0 var(--accent-sheen);
+  color: var(--text-on-tint);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1;
+}
+
+.chipGlyph {
+  font-family: var(--font-mono);
+  font-weight: var(--font-weight-bold);
+}
+
 .subheading {
-  margin: var(--space-1) 0 0;
+  margin: 0;
   color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--font-size-sm);
@@ -262,7 +400,7 @@
 
 .sectionTitle {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--space-2);
   margin: 0 0 var(--space-2);
   color: var(--text-muted);
@@ -270,6 +408,13 @@
   font-weight: var(--font-weight-semibold);
   letter-spacing: calc(var(--font-size-xs) * 0.06);
   text-transform: uppercase;
+}
+
+.sectionIcon {
+  width: calc(var(--size-icon) - var(--space-1));
+  height: calc(var(--size-icon) - var(--space-1));
+  margin-right: calc(var(--space-1) * -1 + var(--space-0-5));
+  color: var(--ins-ink);
 }
 
 .lang {
@@ -314,8 +459,45 @@
   font-weight: var(--font-weight-regular);
 }
 
-.line {
+/* The log line's card (owner decision 2026-12-01): code-like, the level's tint over the code
+   surface, the level's rule at the left. */
+.lineCard {
+  position: relative;
+  isolation: isolate;
   flex: 1 1 auto;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border-left: var(--size-log-level-bar) solid var(--ins-accent);
+  border-radius: var(--radius);
+  background: var(--code-surface);
+  box-shadow: inset 0 0 0 var(--border-hairline) var(--hairline);
+}
+
+.lineCard::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--ins-accent);
+  content: '';
+  opacity: var(--tint-card);
+  pointer-events: none;
+}
+
+/* A matched or level word: bold, underlined in the level's colour; on dark also drawn in it (its
+   text-grade contrast holds there; on light the text keeps its own colour, so AA holds on the tint). */
+.mark {
+  background: none;
+  box-shadow: inset 0 calc(var(--border-hairline) * -2) 0 var(--ins-accent);
+  color: inherit;
+  font-weight: var(--font-weight-bold);
+}
+
+:global(:root:not([data-theme='light'])) .mark {
+  color: var(--ins-ink);
+}
+
+.line {
   min-width: 0;
   max-height: calc(var(--space-10) * 3);
   margin: 0;
@@ -347,7 +529,7 @@
 
 .row {
   display: grid;
-  grid-template-columns: calc(var(--space-16) + var(--space-4)) minmax(0, 1fr);
+  grid-template-columns: calc(var(--space-16) + var(--space-12) + var(--space-2)) minmax(0, 1fr);
   gap: var(--space-3);
   font-size: var(--font-size-sm);
 }
@@ -356,6 +538,34 @@
   overflow: hidden;
   color: var(--text-muted);
   text-overflow: ellipsis;
+}
+
+.labels .row dt {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--space-1) + var(--space-0-5));
+  min-width: 0;
+}
+
+.keyName {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.keyDot {
+  flex: none;
+  width: calc(var(--space-1) + var(--space-0-5));
+  height: calc(var(--space-1) + var(--space-0-5));
+  border-radius: 50%;
+  background: var(--hue);
+}
+
+.keyIcon {
+  width: calc(var(--size-icon) - var(--space-1));
+  height: calc(var(--size-icon) - var(--space-1));
+  color: var(--hue);
 }
 
 .row dd {
@@ -527,6 +737,7 @@
 
 .chip {
   position: relative;
+  isolation: isolate;
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
@@ -558,16 +769,103 @@
   opacity: 0.4;
 }
 
-.chipDisabled {
-  border-style: dashed;
-  border-color: var(--text-muted);
+/* A primary pivot or an available action (owner decision 2026-12-01): tonal, the accent's tint
+   under it and its icons in the accent. */
+.tonal {
+  border-color: transparent;
+  background: var(--surface-1);
+  box-shadow: var(--elevation-1);
+}
+
+.tonal::before,
+.pairChip::before {
+  position: absolute;
+  inset: calc(var(--border-hairline) * -1);
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--accent);
+  content: '';
+  opacity: var(--opacity-chip);
+  pointer-events: none;
+}
+
+.tonal > span:first-child,
+.tonal > .out {
+  color: var(--accent);
+}
+
+/* A Label filter chip: its key's hue as the tint and the filter icon's colour. */
+.pairChip {
+  background: var(--surface-1);
+}
+
+.pairChip::before {
+  background: var(--hue);
+}
+
+.pairChip > span:first-child {
+  color: var(--hue);
+}
+
+/* An unavailable pivot or action: a quiet ghost with a lock; its reason is a tooltip. */
+.chipDisabled,
+.action[aria-disabled='true'] {
+  border-color: transparent;
   background: transparent;
+  box-shadow: none;
   color: var(--text-muted);
   cursor: default;
 }
 
 .chipDisabled::after {
   display: none;
+}
+
+.chipDisabled:hover,
+.action[aria-disabled='true']:hover {
+  background: var(--row-hover);
+}
+
+.lock {
+  width: calc(var(--size-icon) - var(--space-1));
+  height: calc(var(--size-icon) - var(--space-1));
+  opacity: var(--opacity-icon);
+}
+
+.quiet {
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+}
+
+.tipWrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.tip {
+  position: absolute;
+  bottom: calc(100% + var(--space-1));
+  left: 0;
+  z-index: 2;
+  width: max-content;
+  max-width: calc(var(--space-16) * 4);
+  padding: var(--space-1) var(--space-2);
+  border: var(--border-hairline) solid transparent;
+  border-radius: var(--radius);
+  background: var(--tooltip);
+  box-shadow: var(--elevation-2);
+  color: var(--tooltip-text);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-tight);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-fast) var(--motion-easing-out);
+}
+
+.tipWrap:hover > .tip,
+.tipWrap:focus-within > .tip {
+  opacity: 1;
+  transition-delay: var(--motion-standard);
 }
 
 .out {
@@ -592,20 +890,11 @@
   color: var(--text-muted);
 }
 
-.context,
-.reason {
+.context {
   margin: var(--space-1) 0 0;
   color: var(--text-muted);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-normal);
-}
-
-.chips + .reason {
-  margin-top: var(--space-3);
-}
-
-.reason + .reason {
-  margin-top: 0;
 }
 
 .query {
@@ -615,7 +904,37 @@
   padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
   border: var(--border-hairline) solid var(--hairline);
   border-radius: var(--radius);
-  background: var(--surface-2);
+  background: var(--code-surface);
+}
+
+/* The query's syntax (owner decision 2026-12-01): the query editor's tokens (T09 §4.8). */
+.tok-label {
+  color: var(--syn-label);
+}
+
+.tok-string {
+  color: var(--syn-string);
+}
+
+.tok-regex {
+  color: var(--syn-number);
+}
+
+.tok-number {
+  color: var(--syn-number);
+}
+
+.tok-func {
+  color: var(--syn-func);
+}
+
+.tok-keyword {
+  color: var(--syn-keyword);
+}
+
+.tok-op,
+.tok-punct {
+  color: var(--text-muted);
 }
 
 .queryText {
@@ -629,9 +948,14 @@
 }
 
 .action {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--space-1) + var(--space-0-5));
   min-height: calc(var(--space-6) + var(--space-1));
-  padding: 0 var(--space-4);
-  border: var(--border-hairline) dashed var(--text-muted);
+  padding: 0 var(--space-3);
+  border: var(--border-hairline) solid var(--hairline);
   border-radius: var(--radius);
   background: transparent;
   color: var(--text);
@@ -640,9 +964,9 @@
   cursor: pointer;
 }
 
-.action[aria-disabled='true'] {
-  color: var(--text-muted);
-  cursor: default;
+.action > span:first-child {
+  width: calc(var(--size-icon) - var(--space-1));
+  height: calc(var(--size-icon) - var(--space-1));
 }
 
 .srOnly {

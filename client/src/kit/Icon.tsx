@@ -44,7 +44,23 @@ export type IconName =
   | 'flame'
   | 'box'
   | 'cuboid'
-  | 'filter';
+  | 'filter'
+  | 'lock'
+  | 'list'
+  | 'tags'
+  | 'compass'
+  | 'code'
+  | 'zap'
+  | 'sparkles'
+  | 'pin'
+  | 'bell'
+  | 'layers'
+  | 'hexagon'
+  | 'server'
+  | 'network'
+  | 'boxes'
+  | 'briefcase'
+  | 'list-tree';
 
 const CLASS: Readonly<Record<IconName, string | undefined>> = {
   activity: styles['activity'],
@@ -87,6 +103,22 @@ const CLASS: Readonly<Record<IconName, string | undefined>> = {
   box: styles['box'],
   cuboid: styles['cuboid'],
   filter: styles['filter'],
+  lock: styles['lock'],
+  list: styles['list'],
+  tags: styles['tags'],
+  compass: styles['compass'],
+  code: styles['code'],
+  zap: styles['zap'],
+  sparkles: styles['sparkles'],
+  pin: styles['pin'],
+  bell: styles['bell'],
+  layers: styles['layers'],
+  hexagon: styles['hexagon'],
+  server: styles['server'],
+  network: styles['network'],
+  boxes: styles['boxes'],
+  briefcase: styles['briefcase'],
+  'list-tree': styles['listTree'],
 };
 
 export function Icon({ name, className }: { name: IconName; className?: string }) {

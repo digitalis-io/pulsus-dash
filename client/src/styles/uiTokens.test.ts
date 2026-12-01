@@ -235,4 +235,70 @@ describe('unit:ui-token-contrast', () => {
       }
     });
   }
+  // Owner decision 2026-12-01 (T25 §4.4, T08 §4.4): the modal surfaces' colour. A solid level or
+  // state chip's text, the log line card's text and marks under the level's tint, the query's
+  // syntax on the code surface, the Inspector header's text under its tint, and a dialog's title
+  // icon on the accent's wash.
+  const opacityOf = (theme: Theme, key: string): number =>
+    alphaOf(theme === 'light' ? `${key}-light` : key);
+  const CHIP_LEVELS = ['critical', 'error', 'warn', 'info', 'debug', 'trace'] as const;
+  for (const theme of THEMES) {
+    it(`${theme}: a solid level or state chip's text (text-on-tint) reaches 4.5:1`, () => {
+      // Debug is drawn grey (`text-muted`), not in its stream hue.
+      for (const lv of CHIP_LEVELS.filter((x) => x !== 'debug'))
+        pair(theme, ['text-on-tint'], [`level-${lv}`], 4.5);
+      pair(theme, ['text-on-tint'], ['text-muted'], 4.5);
+      for (const st of STATES) pair(theme, ['text-on-tint'], [`${st}-text`], 4.5);
+    });
+
+    it(`${theme}: the log line card's text under every level's tint`, () => {
+      for (const lv of CHIP_LEVELS) {
+        const under = tint(theme, 'code-surface', `level-${lv}`, opacityOf(theme, 'tint-card'));
+        expect(onTint(theme, 'text', under), `${theme}: text on ${lv}`).toBeGreaterThanOrEqual(4.5);
+        if (theme === 'dark') {
+          // Marks are drawn in the level's colour on dark only (on light they keep `text`).
+          expect(
+            onTint(theme, `level-${lv}`, under),
+            `${theme}: ${lv} mark on its card`,
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    });
+
+    it(`${theme}: the query's syntax on the code surface`, () => {
+      for (const syn of ['syn-keyword', 'syn-func', 'syn-string', 'syn-number', 'syn-label'])
+        atLeast(theme, [syn], [['code-surface']], 4.5);
+      atLeast(theme, ['text', 'text-muted'], [['code-surface']], 4.5);
+    });
+
+    it(`${theme}: the Inspector header's text under the accent's tint and glow`, () => {
+      const accents = [
+        ...CHIP_LEVELS.map((lv) => (lv === 'debug' ? 'text-muted' : `level-${lv}`)),
+        ...Array.from({ length: 8 }, (_, k) => `series-${String(k + 1)}`),
+        'accent',
+      ];
+      // The flat tint, then the glow at its strongest (the corner) over it.
+      const over2 = (base: Rgb, c: string, a: number): Rgb => {
+        const [r, g, b] = rgba(hexOf(theme, c));
+        return [r * a + base[0] * (1 - a), g * a + base[1] * (1 - a), b * a + base[2] * (1 - a)];
+      };
+      for (const c of accents) {
+        const under = over2(
+          tint(theme, 'surface-1', c, opacityOf(theme, 'tint-header')),
+          c,
+          opacityOf(theme, 'tint-glow'),
+        );
+        expect(onTint(theme, 'text', under), `${theme}: text on ${c}`).toBeGreaterThanOrEqual(4.5);
+        expect(
+          onTint(theme, 'text-muted', under),
+          `${theme}: text-muted on ${c}`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+
+    it(`${theme}: a dialog's title icon and text on the accent's wash`, () => {
+      pair(theme, ['surface-1', 'accent-wash', 'accent'], ['surface-1', 'accent-wash'], 3);
+      pair(theme, ['surface-1', 'accent-wash', 'text'], ['surface-1', 'accent-wash'], 4.5);
+    });
+  }
 });

@@ -79,7 +79,7 @@ export function TimeRangePicker() {
           )}
           <Icon name="chevron-down" className={cx(styles['chevron'])} />
         </Button>
-        <Popover placement="bottom end">
+        <Popover placement="bottom end" wash>
           <Dialog aria-label={t('time.dialog')}>
             <Suspense fallback={<div className={cx(styles['loading'])} aria-busy="true" />}>
               <TimeRangeDialog

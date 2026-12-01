@@ -9,6 +9,11 @@ import { lastZoomOrigin, placeZoom, zoomRect } from './zoomOrigin';
 
 export interface PopoverProps extends Omit<AriaPopoverProps, 'className' | 'offset'> {
   className?: string;
+  /**
+   * The accent's wash at the top (owner decision 2026-12-01): for a popover that is a small
+   * dialog or menu with a header (time, refresh, share, the user menu), not for a list.
+   */
+  wash?: boolean;
 }
 
 /**
@@ -35,14 +40,14 @@ function zoomFromPress(el: HTMLElement | null): void {
   watch.observe(el, { attributes: true, attributeFilter: ['data-entering'] });
 }
 
-export function Popover({ className, ...props }: PopoverProps) {
+export function Popover({ className, wash = false, ...props }: PopoverProps) {
   return (
     <AriaPopover
       ref={zoomFromPress}
       offset={space['1']}
       containerPadding={space['3']}
       {...props}
-      className={cx(styles['popover'], className)}
+      className={cx(styles['popover'], wash ? styles['wash'] : undefined, className)}
     />
   );
 }

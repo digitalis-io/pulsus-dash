@@ -25,8 +25,12 @@ import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
 import { Icon, type IconName } from '../kit/Icon';
 import { placeZoom, zoomRect, type ZoomOrigin } from '../kit/zoomOrigin';
+import type { LogLevel } from '../data/logFrame';
 import { useTimeZone } from '../state/timeZone';
+import { LEVEL_GLYPH, LEVEL_NAME } from '../logs/levels';
 import { StateEncoding } from '../theme/stateEncoding';
+import { labelHue, labelKind, type InspectorAccent, type LabelKind } from './accent';
+import accentStyles from './accent.module.css';
 import styles from './Inspector.module.css';
 import {
   membersView,
@@ -38,7 +42,7 @@ import {
   type MembersState,
   type MemberSection,
 } from './members';
-import type { InspectorModel, NavView, Pivot } from './types';
+import type { InspectorAction, InspectorModel, NavView, Pivot } from './types';
 import { reducedMotion } from '../theme/motion';
 
 /** The crossfade and the close (T25 §4.4): `motion.fast`. */
@@ -104,6 +108,82 @@ const noLayers = (scope: string): Layers => ({
   leaving: null,
   closing: false,
 });
+
+type Highlight = typeof import('./highlight');
+let highlight: Highlight | null = null;
+let highlightLoad: Promise<Highlight | null> | null = null;
+
+/**
+ * The highlighters, loaded on the first open (their own small chunk, so the shared route chunk stays
+ * within its budget): null until then, and the query and line show as plain text. A failed load
+ * keeps them plain; the next open retries.
+ */
+function useHighlight(): Highlight | null {
+  const [m, setM] = useState(highlight);
+  useEffect(() => {
+    if (m !== null) return;
+    let live = true;
+    highlightLoad ??= import('./highlight').then(
+      (x) => (highlight = x),
+      () => {
+        highlightLoad = null;
+        return null;
+      },
+    );
+    void highlightLoad.then((x) => {
+      if (live && x !== null) setM(x);
+    });
+    return () => {
+      live = false;
+    };
+  }, [m]);
+  return m;
+}
+
+/** The section titles' icons (owner decision 2026-12-01). */
+type SectionId = 'details' | 'labels' | 'members' | 'pivots' | 'query' | 'actions';
+const SECTION_ICON: Readonly<Record<SectionId, IconName>> = {
+  details: 'list',
+  labels: 'tags',
+  members: 'list-tree',
+  pivots: 'compass',
+  query: 'code',
+  actions: 'zap',
+};
+
+/** The well-known label keys' icons (owner decision 2026-12-01). */
+const LABEL_ICON: Readonly<Record<LabelKind, IconName>> = {
+  namespace: 'layers',
+  pod: 'hexagon',
+  service: 'network',
+  cluster: 'boxes',
+  instance: 'server',
+  job: 'briefcase',
+  container: 'box',
+};
+
+const ACTION_ICON: Readonly<Record<InspectorAction['id'], IconName>> = {
+  pin: 'pin',
+  alert: 'bell',
+  ai: 'sparkles',
+};
+
+/** `series-1`…`series-8` as a class that sets `--hue`. */
+const hueClass = (i: number): string | undefined => accentStyles[`hue${String((i % 8) + 1)}`];
+
+/** The layer's accent classes: `--ins-accent` (fills, bands, glows) and `--ins-ink` (chips, icons). */
+function accentClass(a: InspectorAccent): string | undefined {
+  switch (a.kind) {
+    case 'level':
+      return accentStyles[`level-${a.level}`];
+    case 'state':
+      return cx(accentStyles['stateAccent'], StateEncoding[a.state].className);
+    case 'series':
+      return accentStyles[`s${String((a.index % 8) + 1)}`];
+    case 'none':
+      return undefined;
+  }
+}
 
 const PIVOT_ICON: Readonly<Record<Pivot['id'], IconName>> = {
   explore: 'chart-line',
@@ -382,8 +462,9 @@ function Content({
   };
   return (
     <div
-      className={cx(styles['layer'])}
+      className={cx(styles['layer'], accentClass(m.accent))}
       data-inspector-content=""
+      data-accent={m.accent.kind}
       data-leaving={leaving ? '' : undefined}
       inert={leaving}
       aria-hidden={leaving ? true : undefined}
@@ -400,14 +481,17 @@ function Content({
           className={cx(styles['title'])}
           title={m.heading}
         >
+          {m.accent.kind === 'series' && (
+            <span className={cx(styles['swatch'])} aria-hidden="true" />
+          )}
           {m.heading}
         </h2>
-        {m.subheading !== '' && <p className={cx(styles['subheading'])}>{m.subheading}</p>}
+        <AccentMeta model={m} />
         {chrome}
       </header>
       <ValueSection model={m} onCopy={copy} copyFailed={copyFailed} />
       <section className={cx(styles['section'])} data-section="details">
-        <h3 className={cx(styles['sectionTitle'])}>{t('inspector.section.details')}</h3>
+        <SectionTitle id="details">{t('inspector.section.details')}</SectionTitle>
         <dl className={cx(styles['facts'])}>
           {m.facts.map((f) => (
             <div key={f.label} className={cx(styles['row'])} data-fact="">
@@ -418,7 +502,7 @@ function Content({
         </dl>
       </section>
       <section className={cx(styles['section'])} data-section="labels">
-        <h3 className={cx(styles['sectionTitle'])}>{t('inspector.section.labels')}</h3>
+        <SectionTitle id="labels">{t('inspector.section.labels')}</SectionTitle>
         <LabelList labels={m.labels} />
         {m.extraLabels.map((x) => (
           <div key={x.title} className={cx(styles['extra'])}>
@@ -440,15 +524,15 @@ function Content({
       )}
       <PivotsSection pivots={m.pivots} />
       <section className={cx(styles['section'])} data-section="query">
-        <h3 className={cx(styles['sectionTitle'])}>
+        <SectionTitle id="query">
           {t('inspector.section.query')}
           {m.query !== null && <span className={cx(styles['lang'])}>{m.query.lang}</span>}
-        </h3>
+        </SectionTitle>
         {m.query === null ? (
           <p className={cx(styles['empty'])}>{t('inspector.noQuery')}</p>
         ) : (
           <div className={cx(styles['query'])}>
-            <code className={cx(styles['queryText'])}>{m.query.text}</code>
+            <QueryText text={m.query.text} />
             <button
               type="button"
               className={cx(styles['iconButton'], styles['small'])}
@@ -494,7 +578,11 @@ function ValueSection({
     <section className={cx(styles['section'])} data-section="value">
       <div className={cx(styles['valueRow'])}>
         {m.primaryKind === 'line' ? (
-          <LogLine text={m.primary} />
+          <LogLine
+            text={m.primary}
+            level={m.accent.kind === 'level' ? m.accent.level : null}
+            query={m.query?.lang === 'LogQL' ? m.query.text : null}
+          />
         ) : (
           <p
             className={cx(styles['value'], state?.className)}
@@ -534,8 +622,20 @@ function ValueSection({
   );
 }
 
-/** A log line: a tab stop only when it overflows its 120 px and scrolls (WCAG 2.1.1). */
-function LogLine({ text }: { text: string }) {
+/**
+ * A log line (owner decision 2026-12-01): a code card with the level's tint and left rule, the
+ * words the query's line filters matched and the level's own words marked (bold, the level's
+ * colour). A tab stop only when it overflows its 120 px and scrolls (WCAG 2.1.1).
+ */
+function LogLine({
+  text,
+  level,
+  query,
+}: {
+  text: string;
+  level: LogLevel | null;
+  query: string | null;
+}) {
   const ref = useRef<HTMLPreElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -543,10 +643,81 @@ function LogLine({ text }: { text: string }) {
     if (el.scrollHeight > el.clientHeight) el.tabIndex = 0;
     else el.removeAttribute('tabindex');
   }, [text]);
+  const hl = useHighlight();
+  const runs =
+    hl === null
+      ? [{ text, marked: false }]
+      : hl.markLine(text, level, query === null ? [] : hl.lineFilterTerms(query));
   return (
-    <pre ref={ref} className={cx(styles['line'])} data-inspector-value="">
-      {text}
-    </pre>
+    <div className={cx(styles['lineCard'])}>
+      <pre ref={ref} className={cx(styles['line'])} data-inspector-value="">
+        {runs.map((r, i) =>
+          r.marked ? (
+            <mark key={i} className={cx(styles['mark'])}>
+              {r.text}
+            </mark>
+          ) : (
+            r.text
+          ),
+        )}
+      </pre>
+    </div>
+  );
+}
+
+/** A section's title (owner decision 2026-12-01): a small icon in the context accent. */
+function SectionTitle({ id, children }: { id: SectionId; children: ReactNode }) {
+  return (
+    <h3 className={cx(styles['sectionTitle'])}>
+      <Icon name={SECTION_ICON[id]} className={cx(styles['sectionIcon'])} />
+      {children}
+    </h3>
+  );
+}
+
+/**
+ * The header's meta line: the level or state chip (solid, with its glyph and name, so the colour is
+ * never the only channel) and the time.
+ */
+function AccentMeta({ model: m }: { model: InspectorModel }) {
+  const a = m.accent;
+  const chip =
+    a.kind === 'level' ? (
+      <span className={cx(styles['accentChip'])} data-accent-chip="">
+        <span className={cx(styles['chipGlyph'])}>{t(LEVEL_GLYPH[a.level])}</span>
+        {t(LEVEL_NAME[a.level])}
+      </span>
+    ) : a.kind === 'state' ? (
+      <span className={cx(styles['accentChip'])} data-accent-chip="">
+        <span aria-hidden="true">{StateEncoding[a.state].glyph}</span>
+        {t(StateEncoding[a.state].label)}
+      </span>
+    ) : null;
+  if (chip === null && m.subheading === '') return null;
+  return (
+    <div className={cx(styles['meta'])}>
+      {chip}
+      {m.subheading !== '' && <p className={cx(styles['subheading'])}>{m.subheading}</p>}
+    </div>
+  );
+}
+
+/** The query (owner decision 2026-12-01): label names, values, regexes, operators and functions in the editor's colours. */
+function QueryText({ text }: { text: string }) {
+  const hl = useHighlight();
+  const tokens = hl === null ? [{ kind: 'text' as const, text }] : hl.highlightQuery(text);
+  return (
+    <code className={cx(styles['queryText'])} title={text}>
+      {tokens.map((tok, i) =>
+        tok.kind === 'text' ? (
+          tok.text
+        ) : (
+          <span key={i} className={cx(styles[`tok-${tok.kind}`])}>
+            {tok.text}
+          </span>
+        ),
+      )}
+    </code>
   );
 }
 
@@ -556,12 +727,22 @@ function LabelList({ labels }: { labels: readonly (readonly [string, string])[] 
   }
   return (
     <dl className={cx(styles['labels'])}>
-      {labels.map(([k, v]) => (
-        <div key={k} className={cx(styles['row'])}>
-          <dt>{k}</dt>
-          <dd>{v}</dd>
-        </div>
-      ))}
+      {labels.map(([k, v]) => {
+        const kind = labelKind(k);
+        return (
+          <div key={k} className={cx(styles['row'])}>
+            <dt className={cx(hueClass(labelHue(k)))} title={k}>
+              {kind === null ? (
+                <span className={cx(styles['keyDot'])} aria-hidden="true" />
+              ) : (
+                <Icon name={LABEL_ICON[kind]} className={cx(styles['keyIcon'])} />
+              )}
+              <span className={cx(styles['keyName'])}>{k}</span>
+            </dt>
+            <dd>{v}</dd>
+          </div>
+        );
+      })}
     </dl>
   );
 }
@@ -696,7 +877,7 @@ function MembersSection({
   );
   return (
     <section className={cx(styles['section'])} data-section="members">
-      <h3 className={cx(styles['sectionTitle'])}>{t('inspector.section.members')}</h3>
+      <SectionTitle id="members">{t('inspector.section.members')}</SectionTitle>
       {list('texts', t('inspector.members.texts'), v.texts.items, v.texts.more, v.texts.fewer)}
       {v.runs !== null &&
         list(
@@ -729,7 +910,12 @@ function PivotsSection({ pivots }: { pivots: readonly Pivot[] }) {
     <a
       key={p.label}
       href={p.href ?? undefined}
-      className={cx(styles['chip'])}
+      className={cx(
+        styles['chip'],
+        p.filter === undefined
+          ? styles['tonal']
+          : cx(styles['pairChip'], hueClass(labelHue(p.filter.key))),
+      )}
       data-pivot={p.id}
       aria-label={
         p.filter === undefined ? undefined : t('inspector.pivot.labelFilterName', { pair: p.label })
@@ -759,7 +945,7 @@ function PivotsSection({ pivots }: { pivots: readonly Pivot[] }) {
   const firstPair = pairs[0];
   return (
     <section className={cx(styles['section'])} data-section="pivots">
-      <h3 className={cx(styles['sectionTitle'])}>{t('inspector.section.pivots')}</h3>
+      <SectionTitle id="pivots">{t('inspector.section.pivots')}</SectionTitle>
       {enabled.map((p) => (
         <div key={p.id} className={cx(styles['pivot'])}>
           {chip(p)}
@@ -774,29 +960,30 @@ function PivotsSection({ pivots }: { pivots: readonly Pivot[] }) {
         </div>
       )}
       {disabled.length > 0 && (
-        <div className={cx(styles['chips'])}>
+        <div className={cx(styles['chips'], styles['quiet'])}>
           {disabled.map((p) => (
-            <span
-              key={p.id}
-              role="link"
-              aria-disabled="true"
-              // A disabled pivot stays focusable, described by its reason (T25-008).
-              tabIndex={0}
-              aria-describedby={reasonId(p)}
-              className={cx(styles['chip'], styles['chipDisabled'])}
-              data-pivot={p.id}
-            >
-              <Icon name={PIVOT_ICON[p.id]} />
-              {p.label}
+            <span key={p.id} className={cx(styles['tipWrap'])}>
+              <span
+                role="link"
+                aria-disabled="true"
+                // A disabled pivot stays focusable, described by its reason (T25-008).
+                tabIndex={0}
+                aria-describedby={reasonId(p)}
+                className={cx(styles['chip'], styles['chipDisabled'])}
+                data-pivot={p.id}
+              >
+                <Icon name={PIVOT_ICON[p.id]} />
+                {p.label}
+                <Icon name="lock" className={cx(styles['lock'])} />
+              </span>
+              {/* The reason as a tooltip on hover and focus (owner decision 2026-12-01). */}
+              <span id={reasonId(p)} className={cx(styles['tip'])}>
+                {t('inspector.reasonLine', { label: p.label, reason: p.reason ?? '' })}
+              </span>
             </span>
           ))}
         </div>
       )}
-      {disabled.map((p) => (
-        <p key={p.id} id={reasonId(p)} className={cx(styles['reason'])}>
-          {t('inspector.reasonLine', { label: p.label, reason: p.reason ?? '' })}
-        </p>
-      ))}
     </section>
   );
 }
@@ -805,28 +992,29 @@ function ActionsSection({ model: m }: { model: InspectorModel }) {
   const base = useId();
   return (
     <section className={cx(styles['section'])} data-section="actions">
-      <h3 className={cx(styles['sectionTitle'])}>{t('inspector.section.actions')}</h3>
+      <SectionTitle id="actions">{t('inspector.section.actions')}</SectionTitle>
       <div className={cx(styles['chips'])}>
         {m.actions.map((a) => (
-          <button
-            key={a.id}
-            type="button"
-            className={cx(styles['action'])}
-            aria-disabled={a.reason === null ? undefined : true}
-            aria-describedby={a.reason === null ? undefined : `${base}-${a.id}`}
-            data-action={a.id}
-          >
-            {a.label}
-          </button>
+          <span key={a.id} className={cx(styles['tipWrap'])}>
+            <button
+              type="button"
+              className={cx(styles['action'], a.reason === null ? styles['tonal'] : undefined)}
+              aria-disabled={a.reason === null ? undefined : true}
+              aria-describedby={a.reason === null ? undefined : `${base}-${a.id}`}
+              data-action={a.id}
+            >
+              <Icon name={ACTION_ICON[a.id]} />
+              {a.label}
+              {a.reason !== null && <Icon name="lock" className={cx(styles['lock'])} />}
+            </button>
+            {a.reason !== null && (
+              <span id={`${base}-${a.id}`} className={cx(styles['tip'])}>
+                {t('inspector.reasonLine', { label: a.label.replace(' ✦', ''), reason: a.reason })}
+              </span>
+            )}
+          </span>
         ))}
       </div>
-      {m.actions.map((a) =>
-        a.reason === null ? null : (
-          <p key={a.id} id={`${base}-${a.id}`} className={cx(styles['reason'])}>
-            {t('inspector.reasonLine', { label: a.label.replace(' ✦', ''), reason: a.reason })}
-          </p>
-        ),
-      )}
     </section>
   );
 }

@@ -41,18 +41,30 @@
   color: var(--text-muted);
 }
 
+/* The primary button (owner decision 2026-12-01): the accent fill under a soft top highlight that
+   fades by the middle (the label sits on the plain fill, so its contrast holds), an inner top
+   light and a fine inner edge. Pressed: the darker fill, no highlight. */
 .primary {
   border-color: transparent;
-  background: var(--accent-fill);
+  background: linear-gradient(180deg, var(--accent-sheen), transparent 50%), var(--accent-fill);
+  box-shadow:
+    inset 0 var(--border-hairline) 0 var(--accent-sheen),
+    inset 0 0 0 var(--border-hairline) var(--card-shade);
   color: var(--text-on-accent);
 }
 
 .primary[data-hovered] {
-  background: var(--accent-fill);
+  background: linear-gradient(180deg, var(--accent-sheen), transparent 70%), var(--accent-fill);
 }
 
 .primary[data-pressed] {
   background: var(--accent-pressed);
+}
+
+@media (forced-colors: active) {
+  .primary {
+    background: ButtonFace;
+  }
 }
 
 .ghost {
