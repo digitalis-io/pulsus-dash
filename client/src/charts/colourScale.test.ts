@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FrameSummary, VisSpec } from '../engine/api';
 import { rampColour } from '../vis/colourBy';
-import { barModel, colourScaleOf, swatchPaint } from './colourScale';
+import { barAt, barModel, colourScaleOf, swatchPaint } from './colourScale';
 
 const summary = (min: number, max: number, manual = false): FrameSummary =>
   ({ valueAxis: { min, max, manual } }) as unknown as FrameSummary;
@@ -52,6 +52,41 @@ describe('colour scale (T30-007)', () => {
     expect(swatchPaint(s, 85)).toEqual({ kind: 'state', state: 'watch', text: '◐ Watch ≥ 80 ms' });
     expect(swatchPaint(s, 10)).toEqual({ kind: 'state', state: 'ok', text: '● OK' });
     expect(swatchPaint(s, null)).toBeNull();
+  });
+
+  it('value on a log axis: the ramp, the ticks and the caret follow the scale (T30-002)', () => {
+    const spec = line({
+      unit: { kind: 'none' },
+      thresholds: [],
+      axes: [{ side: 'left', scale: { kind: 'log', base: 10 } }],
+      colourBy: { d2: 'value', d3: 'value', axis: 'left' },
+    });
+    const s = colourScaleOf(spec, '2d', summary(1, 10_000), null, 'dark');
+    expect(s?.scale).toEqual({ kind: 'log', base: 10 });
+    if (s === null) return;
+    const m = barModel(s, 200, null);
+    // Decades, each at its place on the log scale.
+    expect(m.ticks.map((k) => k.value)).toEqual([1, 10, 100, 1000, 10_000]);
+    expect(m.ticks.map((k) => Math.round(k.at * 1e9) / 1e9)).toEqual([0, 0.25, 0.5, 0.75, 1]);
+    expect(swatchPaint(s, 100)).toEqual({ kind: 'colour', colour: rampColour('dark', 0.5) });
+    // A value the log scale has no place for: no swatch, no caret.
+    expect(swatchPaint(s, 0)).toBeNull();
+    expect(barAt(s, -1)).toBeNaN();
+  });
+
+  it('thresholds on a symlog axis: the bands at the scale positions', () => {
+    const spec = line({
+      axes: [{ side: 'left', scale: { kind: 'symlog', linearThreshold: 1 } }],
+      thresholds: [{ value: 9, state: 'watch', label: '≥ 9 ms' }],
+      colourBy: { d2: 'thresholds', d3: 'thresholds', axis: 'left' },
+    });
+    const s = colourScaleOf(spec, '2d', summary(0, 99), null, 'dark');
+    if (s === null) throw new Error('no scale');
+    // s(9) = log10(10) = 1 of s(99) = log10(100) = 2.
+    expect(barModel(s, 200, null).bands.map((b) => [b.state, b.from, b.to])).toEqual([
+      ['ok', 0, 0.5],
+      ['watch', 0.5, 1],
+    ]);
   });
 
   it('series colours, auto in 2D and forced colours show no scale', () => {

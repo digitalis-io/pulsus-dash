@@ -69,7 +69,9 @@ export function ColourBar({ scale, model, plot, value }: ColourBarProps) {
       </div>
     );
   }
-  const caret = value === null || !Number.isFinite(value) ? null : barAt(scale, value);
+  const at = value === null || !Number.isFinite(value) ? NaN : barAt(scale, value);
+  // No caret for a value the axis scale has no place for (≤ 0 on log).
+  const caret = Number.isNaN(at) ? null : at;
   return (
     <div
       ref={barRef}
