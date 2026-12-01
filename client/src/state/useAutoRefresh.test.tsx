@@ -70,13 +70,13 @@ describe('auto-refresh', () => {
       })
       .catch(() => undefined);
     act(() => {
-      vi.advanceTimersByTime(25_000);
+      vi.advanceTimersByTime(15_000);
     });
     expect(tick).not.toHaveBeenCalled();
     expect(cancel).not.toHaveBeenCalled();
     expect(signal?.aborted).toBe(false);
-    // Dev diagnostics: the deferred ticks.
-    expect(document.documentElement.dataset['refreshDeferred']).toBe('2');
+    // Dev diagnostics: the deferred tick.
+    expect(document.documentElement.dataset['refreshDeferred']).toBe('1');
 
     await act(async () => {
       settle(1);
@@ -87,5 +87,31 @@ describe('auto-refresh', () => {
       vi.advanceTimersByTime(10_000);
     });
     expect(tick).toHaveBeenCalledTimes(2);
+  });
+
+  it('a request that never settles: the tick is forced after one interval', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const clock = createClock(() => T);
+    const tick = vi.spyOn(clock, 'tick');
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderApp('/t/demo/boards?from=now-1h&to=now&refresh=10s', { clock, queryClient });
+    await screen.findByRole('heading', { level: 1, name: 'Boards' });
+    tick.mockClear();
+    delete document.documentElement.dataset['refreshForced'];
+    void queryClient
+      .query({
+        queryKey: ['data', 'panel', 'demo', 'stalled'],
+        queryFn: () => new Promise<number>(() => undefined),
+      })
+      .catch(() => undefined);
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(tick).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(tick).toHaveBeenCalledTimes(1);
+    expect(document.documentElement.dataset['refreshForced']).toBe('1');
   });
 });

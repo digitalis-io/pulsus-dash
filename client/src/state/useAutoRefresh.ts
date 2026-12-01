@@ -3,11 +3,13 @@
  * skipped while the document is hidden. The interval is cleared when the value changes or the shell
  * unmounts.
  *
- * A tick never overlaps the previous cycle: while any data query (`['data', …]`) or variable list
- * (`['varValues', …]`) is still fetching, the tick is deferred, not sent, so nothing in flight is
- * cancelled or superseded; the deferred tick goes once, as soon as the last of them settles, and
- * later ticks while it waits are folded into it. Dev builds count the deferred ticks on `<html>`
- * (`data-refresh-deferred`) and log each one.
+ * A tick does not overlap the previous cycle: while any data query (`['data', …]`) or variable
+ * list (`['varValues', …]`) is still fetching, the tick is deferred, not sent, so nothing in flight
+ * is cancelled or superseded; the deferred tick goes once, as soon as the last of them settles.
+ * The wait is capped at one interval: the next tick that finds the cycle still loading is forced
+ * (a stalled request never stops the refresh), and the old cycle's requests are superseded as
+ * before. Dev builds count deferred and forced ticks on `<html>` (`data-refresh-deferred`,
+ * `data-refresh-forced`) and log each one.
  */
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
@@ -23,14 +25,15 @@ export function cycleLoads(qc: QueryClient): number {
   return n;
 }
 
-let deferredTicks = 0;
+const noted = { deferred: 0, forced: 0 };
 
-/** Dev builds: counts a deferred tick on `<html>` and logs it. */
-function noteDeferred(loads: number): void {
+/** Dev builds: counts a deferred or forced tick on `<html>` and logs it. */
+function note(kind: 'deferred' | 'forced', loads: number): void {
   if (!import.meta.env.DEV) return;
-  deferredTicks += 1;
-  document.documentElement.dataset['refreshDeferred'] = String(deferredTicks);
-  console.info(`pulsus refresh: tick deferred, ${String(loads)} loads of the last cycle in flight`);
+  noted[kind] += 1;
+  const key = kind === 'deferred' ? 'refreshDeferred' : 'refreshForced';
+  document.documentElement.dataset[key] = String(noted[kind]);
+  console.info(`pulsus refresh: tick ${kind}, ${String(loads)} loads of the last cycle in flight`);
 }
 
 export function useAutoRefresh(refresh: RefreshInterval, refreshNow: () => void): void {
@@ -52,12 +55,18 @@ export function useAutoRefresh(refresh: RefreshInterval, refreshNow: () => void)
     const id = setInterval(() => {
       if (document.visibilityState === 'hidden') return;
       const loads = cycleLoads(queryClient);
-      if (loads === 0 && waiting === null) {
+      if (waiting !== null) {
+        // A whole interval and the cycle still loads: the tick goes (a stalled request).
+        waiting();
+        note('forced', loads);
         latest.current();
         return;
       }
-      noteDeferred(loads);
-      if (waiting !== null) return;
+      if (loads === 0) {
+        latest.current();
+        return;
+      }
+      note('deferred', loads);
       const unsubscribe = queryClient.getQueryCache().subscribe(() => {
         if (waiting === null || cycleLoads(queryClient) > 0) return;
         waiting();
