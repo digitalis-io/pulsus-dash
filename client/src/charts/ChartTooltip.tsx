@@ -33,6 +33,11 @@ export interface ChartTooltipProps {
    * and time, then the nearest few lanes at that time.
    */
   readonly lanes3d?: boolean;
+  /**
+   * The emphasised series (#535): the line under the pointer or the keyboard's row; its row is
+   * marked `data-hovered` and kept in the pointer's 20-row window. Absent or null = none.
+   */
+  readonly emphasis?: string | null;
   readonly ref?: Ref<HTMLDivElement>;
 }
 
@@ -49,6 +54,7 @@ export function ChartTooltip({
   timeZone,
   stacked = false,
   lanes3d = false,
+  emphasis = null,
   ref,
 }: ChartTooltipProps) {
   const rows = hover === null ? [] : sortedRows(hover.rows);
@@ -69,6 +75,10 @@ export function ChartTooltip({
   if (keyboard) [start, end] = rowWindow(n, selected);
   else {
     start = plot === null || hover === null ? 0 : pointerWindowStart(n, hover.yCss, plot);
+    // The hovered line's row stays in view (#535).
+    const at = emphasis === null ? -1 : rows.findIndex((r) => r.key === emphasis);
+    if (at >= 0 && at < start) start = at;
+    else if (at >= start + TOOLTIP_ROWS) start = at - TOOLTIP_ROWS + 1;
     end = Math.min(n, start + TOOLTIP_ROWS);
   }
   return (
@@ -142,6 +152,7 @@ export function ChartTooltip({
               className={cx(styles['row'])}
               data-row=""
               data-selected={keyboard && start + k === selected ? '' : undefined}
+              data-hovered={emphasis !== null && r.key === emphasis ? '' : undefined}
             >
               <span
                 className={cx(

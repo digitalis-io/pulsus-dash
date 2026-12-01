@@ -119,12 +119,15 @@ export function sortedRows(rows: readonly HoverRow[]): HoverRow[] {
   });
 }
 
-/** The series a time chart's own hover emphasises (#535; stub: none yet). */
-/* eslint-disable @typescript-eslint/no-unused-vars -- a stub until #535 lands */
+/**
+ * The series a time chart's own hover emphasises (#535): the keyboard crosshair's selected row of
+ * `sortedRows`, else the line under the pointer (`lane`); null for none, no hover or no rows.
+ */
 export function emphasisKey(h: HoverEvent | null, selected: number): string | null {
-  return null;
+  if (h === null || h.tMs === null) return null;
+  if (h.source === 'keyboard') return sortedRows(h.rows)[selected]?.key ?? null;
+  return 'lane' in h ? h.lane : null;
 }
-/* eslint-enable @typescript-eslint/no-unused-vars */
 
 /** Keyboard: the ≤ 20-row slice centred on the selected row (clamped to the ends), as [start, end). */
 export function rowWindow(n: number, selected: number): [number, number] {

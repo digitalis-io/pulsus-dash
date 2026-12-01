@@ -134,6 +134,9 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
   const tableUnit = p.vis === 'heatmap' ? units.count : units.value;
   // The table's Last column follows the crosshair (a heatmap's hover rows are buckets, not series).
   const [hovered, onHover] = useHoveredValues();
+  // #535: the chart's emphasised line and the table row under the pointer link both ways.
+  const [chartKey, setChartKey] = useState<string | null>(null);
+  const [rowKey, setRowKey] = useState<string | null>(null);
   // The Inspector's origin (T25 §5): Explore's query is `q`.
   const q = p.q;
   const chartUnit = p.plan?.spec?.unit ?? null;
@@ -278,6 +281,8 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
               onView3d={setV3}
               fetching={p.run.fetching}
               onHover={onHover}
+              emphasis={rowKey}
+              onEmphasis={setChartKey}
               {...(onInspect === undefined ? {} : { onInspect })}
               {...(onEmptyClick === undefined ? {} : { onEmptyClick })}
             />
@@ -301,6 +306,8 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
           maxRows={TABLE_ROWS}
           selectPanelId={null}
           hovered={p.vis === 'heatmap' ? null : hovered}
+          emphasisKey={chartKey ?? rowKey}
+          onRowHover={setRowKey}
         />
       )}
     </Card>

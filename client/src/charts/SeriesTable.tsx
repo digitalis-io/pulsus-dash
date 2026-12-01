@@ -48,10 +48,46 @@ export interface SeriesTableProps {
   readonly selectPanelId?: string | null;
   /** While the crosshair hovers: the Last column shows these values under their label. */
   readonly hovered?: HoveredValues | null;
-  /** The emphasised series (#535; stub). */
+  /**
+   * The emphasised series (#535): the chart's hovered line or keyboard row, or the row under the
+   * pointer; its row is highlighted (`data-hovered`). Absent or null = none.
+   */
   readonly emphasisKey?: string | null;
-  /** A row's pointer or focus came or went (#535; stub). */
+  /** A row's pointer or focus came (its key) or went (null): its line is emphasised (#535). */
   readonly onRowHover?: (key: string | null) => void;
+}
+
+/**
+ * A legend row's link to its line (#535): highlighted while its series is emphasised, and its
+ * pointer and focus report it (`onRowHover`), so the chart emphasises its line.
+ */
+export function rowHover(
+  p: Pick<SeriesTableProps, 'emphasisKey' | 'onRowHover'>,
+  key: string,
+): {
+  readonly 'data-hovered'?: '';
+  readonly onPointerEnter?: () => void;
+  readonly onPointerLeave?: () => void;
+  readonly onFocus?: () => void;
+  readonly onBlur?: () => void;
+} {
+  const on = p.onRowHover;
+  const hovered =
+    p.emphasisKey !== undefined && p.emphasisKey === key ? { 'data-hovered': '' as const } : {};
+  if (on === undefined) return hovered;
+  const enter = (): void => {
+    on(key);
+  };
+  const leave = (): void => {
+    on(null);
+  };
+  return {
+    ...hovered,
+    onPointerEnter: enter,
+    onPointerLeave: leave,
+    onFocus: enter,
+    onBlur: leave,
+  };
 }
 
 /** A value cell: highlighted with its state's colour, glyph and hidden name when it has one. */
@@ -172,6 +208,7 @@ export function SeriesTable(p: SeriesTableProps): JSX.Element {
               return (
                 <tr
                   key={r.key}
+                  {...rowHover(p, r.key)}
                   data-dimmed={isolating && r.key !== p.isolatedKey ? '' : undefined}
                   data-row-selected={selectFor !== undefined && selected(r.key) ? '' : undefined}
                 >
