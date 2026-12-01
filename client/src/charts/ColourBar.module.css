@@ -34,8 +34,9 @@
 
 .glyph {
   position: absolute;
+  top: 50%;
   right: calc(100% + var(--space-0-5));
-  translate: 0 50%;
+  translate: 0 -50%;
   color: var(--state-text);
   font-size: var(--font-size-xs);
   line-height: 1;
