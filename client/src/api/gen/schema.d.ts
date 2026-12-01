@@ -518,6 +518,10 @@ export interface components {
             /** Format: int64 */
             range_ms?: number;
             filters?: components["schemas"]["LabelFilters"];
+            /** @enum {string} */
+            rank?: "mean" | "max" | "p95" | "last";
+            /** @default false */
+            rank_finite: boolean;
         };
         PromInstantRequest: {
             query: string;
@@ -583,6 +587,20 @@ export interface components {
             step_ms?: number;
             /** Format: int64 */
             rate_window_ms?: number;
+            rank?: components["schemas"]["PlannedRank"];
+        };
+        /** @description A plan's stable top-k (#543, SRF-079, T07-032). Applied, one set over the range: op, k, grouped (a by or without clause) and by. Declined, the text as written ran per step: reason k (k is not a number from 1 to 1000), shape (the top-k is not at the top) or too_many (the inner expression's read was cut; series is how many were read). */
+        PlannedRank: {
+            applied: boolean;
+            /** @enum {string} */
+            op?: "topk" | "bottomk";
+            k?: number;
+            grouped?: boolean;
+            /** @enum {string} */
+            by: "mean" | "max" | "p95" | "last";
+            /** @enum {string} */
+            reason?: "k" | "shape" | "too_many";
+            series?: number;
         };
         /** @description A finite number; the string NaN, +Inf or -Inf; or null for an absent point (T04-005). */
         FrameValue: unknown;
@@ -806,7 +824,7 @@ export interface components {
             label: string;
             /** @enum {string} */
             kind: "query" | "custom" | "constant";
-            query?: components["schemas"]["Query"];
+            query?: components["schemas"]["VariableQuery"];
             values?: string[];
             multi?: boolean;
             includeAll?: boolean;
@@ -842,17 +860,26 @@ export interface components {
             lang: "promql" | "logql" | "expression";
             text: string;
             legendFormat?: string;
+            rankBy?: components["schemas"]["RankBy"];
         };
+        /** @enum {string} */
+        RankBy: "mean" | "max" | "p95" | "last" | "step";
         Grid: {
             x: number;
             y: number;
             w: number;
             h: number;
         };
+        VariableQuery: {
+            /** @enum {string} */
+            lang: "promql" | "logql";
+            text: string;
+        };
         Query: {
             /** @enum {string} */
             lang: "promql" | "logql";
             text: string;
+            rankBy?: components["schemas"]["RankBy"];
         };
         Vis: {
             /** @enum {string} */

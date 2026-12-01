@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.23-rc · 2026-11-27 |
+| **Version** | 1.24-rc · 2026-12-01 |
 | **Milestone** | M-UI1 (PromQL editor, errors on run, completion, explain, visual builder, auto-vis hint; LogQL validation on run and label/value completion for LogQL panels) → M-UI2 (pre-run positioned diagnostics and formatting from the WASM parser crates (SRF-078), LogQL detected fields, LogQL ⌘K detection, TraceQL, profile selectors, ⌘K detection for all four, history) → M-UI4 (alert-rule editor, AI explain/generate, virtual-source diagnostics) → M-UI5 (Board variables UI, LogQL/TraceQL builders) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001, ADR-0002 and ADR-0004), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T09-query-editors.md (not tracked) |
@@ -222,7 +222,9 @@ Mechanics:
   of the whole value is needed. Programmatic edits (completion accept, format, AI insert, builder sync)
   are dispatched as transactions with a `userEvent` annotation.
 - **Size.** The editor auto-grows up to 12 lines, then scrolls. Font, size and line height come from
-  the tokens (JetBrains Mono, VL-010).
+  the tokens (JetBrains Mono, VL-010). In the board panel editor (owner decision 2026-12-01) each
+  query editor is at least 3 lines tall, grows up to 40 % of its column, then scrolls; it soft-wraps
+  long lines, so it never scrolls sideways, and it is resizable vertically (T08 §4.4).
 - **Keys.** The editor is the 03 **Text input** context ([T08](T08-dom-component-kit.md) §4.8):
   `⌘⏎` runs, `⌘⇧F` formats, `Esc` leaves the field (closing an open completion popup first), `⌘Z`
   and `⌘⇧Z` undo and redo, and `⌘K` opens the palette. `Tab`/`Enter` accept a completion only while
@@ -791,3 +793,4 @@ revived if a non-AGPL edition is planned (D3, R17).
 | 1.21-rc | 2026-11-24 | #67: §4.6 adds "Boards (#67)": a board LogQL panel's Auto draws the stream for a log query and a line for a metric query, Bars the volume by level; the answer's kind decides |
 | 1.22-rc | 2026-11-24 | #147: §4.3 (T09-004) note: when the editor chunk fails, every query field is a native text area that runs on Run and the Run keys; a language-only failure shows the alert only; while a field's imports have failed its runs are degraded (PromQL without a language goes to the range route); T09-015 still applies |
 | 1.23-rc | 2026-11-27 | #303: §4.6 rate window `w = max(step + S, 4 × S)`, replacing `max(4 × step, step + S, 4 × S)` (T07-003 v1) |
+| 1.24-rc | 2026-12-01 | Owner decision: §4.3 (T09-004) size in the board panel editor: 3 lines at least, grows to 40 % of the column, soft-wraps, resizable |

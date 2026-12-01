@@ -71,7 +71,19 @@ describe('unit:refresh-epoch', () => {
     expect(get().refreshEpoch).toBe(1);
   });
 
-  it('now-1h with a clock that advanced: the window moves, the epoch does not', async () => {
+  it('now-1h with a clock that advanced, an auto-refresh tick: the window moves, the epoch does not', async () => {
+    let now = T;
+    const get = await probe('from=now-1h&to=now&refresh=off', () => now);
+    const before = get().window;
+    now += 60_000;
+    act(() => {
+      get().refreshTick();
+    });
+    expect(get().window.toMs).toBe(before.toMs + 60_000);
+    expect(get().refreshEpoch).toBe(0);
+  });
+
+  it('now-1h with a clock that advanced, Refresh now: the window and the epoch move', async () => {
     let now = T;
     const get = await probe('from=now-1h&to=now&refresh=off', () => now);
     const before = get().window;
@@ -80,7 +92,7 @@ describe('unit:refresh-epoch', () => {
       get().refreshNow();
     });
     expect(get().window.toMs).toBe(before.toMs + 60_000);
-    expect(get().refreshEpoch).toBe(0);
+    expect(get().refreshEpoch).toBe(1);
   });
 
   it('now-1h with a frozen clock: the window stays, the epoch moves', async () => {

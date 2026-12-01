@@ -149,7 +149,7 @@ keep an entry alive that the app no longer imports (#135).
 | `initialJs` | the entry and the initial route module with their static imports | 200 000 |
 | `initialCss` | the CSS of those chunks | 30 000 |
 | `editorChunk` | one row, `editor closure (<n> files)`: the files of the `editorModules` entries (`src/editor/editor.ts`, `src/editor/lang/promql/promql.ts`, `src/editor/lang/logql/logql.ts`, `src/editor/logqlEditor.ts`; every entry is also a required lazy module, so a missing one fails as `missing-artefact`) and every `assets/editor-*.js` file reachable from them through static manifest `imports`. The walk goes only through `editor-*` files: an import of the entry, a shared chunk or the route chunk is neither counted nor walked through, and that file keeps its own row | 175 000 |
-| `lazyChunk` | each other non-initial `.js` file (the route chunk `MetricsPage-*` included) | 123 000 each (120 000 until #535: the shared chart chunk of the http build reached it with the hover emphasis; 122 000 until the 3D pan added its input to that chunk) |
+| `lazyChunk` | each other non-initial `.js` file (the route chunk `MetricsPage-*` included) | 124 000 each (120 000 until #535: the shared chart chunk of the http build reached it with the hover emphasis; 122 000 until #543: the shared board and Explore route chunk reached it with the stable top-k's note, editor field and run) |
 | `fonts`, `totalExceptEngine` | the fonts; every file except the engine's | 150 000; 1 000 000 |
 | `geoBasemap`, `geoGazetteer` | with `required.geoAssets`: rows `geo-basemap` and `geo-gazetteer`, the one `assets/basemap-<hash>.json` and the one `assets/gazetteer-<hash>.json` (none or several fails `missing-artefact:geo basemap` / `geo gazetteer`); both also count in `totalExceptEngine`. The `geo-assets` entry chunk that names them (`src/vis/geo/urls.ts`, an extra Rolldown input of `vite.config.ts`, plan #231) is a `lazyChunk` row and empty until a route imports it, so the initial JS does not move | 40 000; 104 000 |
 | `engineMt`, `engineSt` | one row per engine mode (plan #68 C2d2), `engine-mt (<n> files)` and `engine-st (<n> files)`: the mode's own `assets/dash-engine-mt-*` or `assets/dash-engine-st-*` files (wasm, glue, its workers) plus every shared `assets/dash-engine-*` chunk (adapter, frames, ring), counted in both (PRF-009, ADR-0014 §8). Required: each mode's wasm and glue (`missing-artefact:engine-<mode>-wasm`, `-js`; the glue is the chunk the manifest names for `virtual:dash-engine` or `virtual:dash-engine-st`, and it must be a file of that mode, so a worker alone does not count); any engine file in the initial JS fails `engine-in-initial`; all are outside `totalExceptEngine` | 1 900 000 each |
@@ -1225,6 +1225,10 @@ cgo.
 | `make server-build` | builds `build/pulsus-dash` without the client (`VERSION ?= 0.1.0-dev`); its `serve` refuses to start unless `--api-only` | — |
 | `make api-gen` | regenerates `server/internal/gateway/api/api.gen.go` (oapi-codegen), `server/internal/store/dbgen` (sqlc) and `client/src/api/gen/schema.d.ts` (openapi-typescript) | — |
 | `make api-gen-check` | `server/scripts/api-gen-check.sh`, then its self-test `server/scripts/test-api-gen-check.sh` | `ci:api-gen` |
+| `make schema-sql` | `server/scripts/schema-sql.sh`: migrates a throwaway PostgreSQL 16 container (the dev stack's pinned `pg16` image, tmpfs, removed on exit; `PODMAN ?= podman`, may be `docker`) and writes `deploy/schema.sql` and `deploy/roles.sql` ([deployment guide](../operations/deploy.md#the-ddl-schemasql-and-rolessql)) | — |
+| `make schema-sql-check` | the same into a temporary directory, compared with the committed files: a difference prints `error[schema-sql] deploy/<file> is stale: run make schema-sql` and a diff, and exits 1 | `ci:schema-sql` |
+| `make release` | `build/release/`: `pulsus-dash-linux-amd64` and `-arm64` (static, `VITE_API_MODE=http`, client and engine embedded, version from `git describe`), `schema.sql`, `roles.sql`, a tarball per architecture and `SHA256SUMS` ([deployment guide](../operations/deploy.md#release-artifacts)) | — |
+| `make image` | after `make release`: `deploy/Containerfile` (distroless static, non-root) with `podman build`, tagged `pulsus-dash:<version>` (`IMAGE_ARCH ?= amd64`) | — |
 | `make go-mod` | `go mod verify` and `go mod tidy -diff` | `ci:go-mod` |
 | `make go-lint` | golangci-lint 2.15.0 with `server/.golangci.yml` (depguard, errcheck, forbidigo, gosec, govet, ineffassign, staticcheck, unused; also over `itest` files), then the depguard self-test `server/scripts/check-depguard-fixture.sh` | `ci:go-lint`, `ci:depguard` |
 | `make go-test` | `go test -race ./...` | `ci:go-test` |
@@ -1244,7 +1248,7 @@ cgo.
 | `make dev-smoke` | `dev/smoke.sh`, then `dev/smoke-selftest.sh` ([dev stack page](dev-stack.md#smoke-test-cidev-stack)) | `ci:dev-stack` |
 | `make itest-local-selftest` | `dev/itest-local-selftest.sh`: a failed `up --wait` fails `itest-local`, runs no test and still cleans up (no containers) | `ci:dev-stack` |
 | `make tools-ci` | downloads the pinned golangci-lint and squawk | — |
-| `make ci` | `go-mod api-gen-check go-lint go-test govulncheck migrations-lint build go-licenses no-pulsusdb-host itest-local-selftest geo-test geo-data` | — |
+| `make ci` | `go-mod api-gen-check schema-sql-check go-lint go-test govulncheck migrations-lint build go-licenses no-pulsusdb-host itest-local-selftest geo-test geo-data` | — |
 
 The depguard rules keep `pgx`, `goose` and `internal/store/dbgen` inside `internal/store`, and
 `chi` and `internal/gateway/api` inside `internal/gateway`. Two forbidigo rules (`ci:depguard`,
@@ -1331,13 +1335,13 @@ real checkout's `git status` and generated files are unchanged.
 
 `.github/workflows/server.yml` runs on pull requests that touch `server/`, `api/`,
 `tools/api-gen/`, `client/` (the client is embedded, and the packer is `client/scripts/`),
-`design/tokens.toml`, `tools/e2e/`, `Makefile`, `dev/`, `wire/` (the shared fixtures), `tools/no-pulsusdb-host/` or the
+`design/tokens.toml`, `tools/e2e/`, `Makefile`, `dev/`, `wire/` (the shared fixtures), `tools/no-pulsusdb-host/`, `deploy/` or the
 workflow, and on pushes to `main`. The token is read-only, actions are pinned by commit SHA and no
 secrets are used.
 
 | Job | Steps (gate) |
 |---|---|
-| `check` | `npm --prefix tools/api-gen ci` → `check-lockfile.ts tools/api-gen` (`ci:lockfile`) → `npm audit --audit-level=critical` and `npm audit signatures` for `tools/api-gen` → `make tools-ci` → `go-mod` → `api-gen-check` → `go-lint` → `go-test` → `govulncheck` → `migrations-lint` → on pull requests, the append-only check: `git diff --name-status --diff-filter=MDR origin/<base>... -- server/migrations` must print nothing, else `migrations are immutable once merged (T11-012)` (`ci:migrations`) → `npm --prefix client ci` and `make build`, then `build/pulsus-dash version` → `tools/e2e/integrity-gate.sh` (`ci:asset-integrity`) → `make go-licenses` (`ci:go-licenses`) → upload `build/THIRD_PARTY_NOTICES.txt` as artifact `third-party-notices` (14 days) |
+| `check` | `npm --prefix tools/api-gen ci` → `check-lockfile.ts tools/api-gen` (`ci:lockfile`) → `npm audit --audit-level=critical` and `npm audit signatures` for `tools/api-gen` → `make tools-ci` → `go-mod` → `api-gen-check` → `make schema-sql-check PODMAN=docker` (`ci:schema-sql`) → `go-lint` → `go-test` → `govulncheck` → `migrations-lint` → on pull requests, the append-only check: `git diff --name-status --diff-filter=MDR origin/<base>... -- server/migrations` must print nothing, else `migrations are immutable once merged (T11-012)` (`ci:migrations`) → `npm --prefix client ci` and `make build`, then `build/pulsus-dash version` → `tools/e2e/integrity-gate.sh` (`ci:asset-integrity`) → `make go-licenses` (`ci:go-licenses`) → upload `build/THIRD_PARTY_NOTICES.txt` as artifact `third-party-notices` (14 days) |
 | `dev-stack` | the same Go setup and toolchain check → `make dev-smoke` and `make itest-local-selftest` (`ci:dev-stack`) → `ci:fake-image`: `docker build -f dev/pulsus-fake.Dockerfile`, run it on port 59091, and within 10 tries 1 s apart `GET /api/v1/status/runtimeinfo` must answer with `X-Pulsus-Query-Id: fake-runtimeinfo-1` and a body with `"rollupLevels"` → `make itest-local` (every itest on PostgreSQL 15 and 16 from `dev/compose.yaml`) → always: no container of project `pulsus-dash-itest` is left, else `itest-local left containers`. Docker Compose v2 comes with the runner image |
 | `itest` | PostgreSQL 16.16 and 15.20 service containers (pinned by digest, ports 55432 and 55433) → `make itest` → Node, `npm --prefix client ci`, `make build` → `smoke database` (roles and a `pulsus_smoke` database) → `tools/e2e/built-binary-smoke.sh` (F1) |
 

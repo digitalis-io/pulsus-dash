@@ -51,6 +51,9 @@ type Inputs struct {
 	RangeMs int64
 	// Filters are the label filters (#193): every selector gains each as an equality matcher.
 	Filters []labelfilter.Filter
+	// Rank is the statistic of a stable top-k (SRF-079, T07-032), range only; RankNone ranks per
+	// step (today's behaviour).
+	Rank RankBy
 }
 
 // Planned is a plan: the text sent to PulsusDB and the facts the client reads.
@@ -63,6 +66,15 @@ type Planned struct {
 	// (L)`, or `sum by (L) (rate|increase(m[…]))` of a counter m by its metric types.
 	Partition            bool
 	StepMs, RateWindowMs int64 // RateWindowMs is 0 unless RateApplied
+	// Rank is the applied stable top-k (T07-032), nil unless applied; Decline is why a ranked
+	// request runs per step, and DeclineSeries the series read before the cap (too_many).
+	Rank          *Rank
+	Decline       RankDecline
+	DeclineSeries int
+	// rankBy is the request's statistic, and ranked whether the text has a topk or bottomk: the
+	// wire rank is present iff both.
+	rankBy RankBy
+	ranked bool
 	// sub maps Expanded to the raw text, flt the filtered text to Expanded (nil: no filters, the
 	// identity) and rw the sent text to the filtered text.
 	sub, flt, rw []segment
@@ -80,13 +92,15 @@ type PlannedWire struct {
 	Partition     bool   `json:"partition,omitempty"`
 	StepMs        int64  `json:"step_ms,omitempty"`
 	RateWindowMs  int64  `json:"rate_window_ms,omitempty"`
+	// Rank is present iff the request ranked and the text has a topk or bottomk (T07-032).
+	Rank *RankWire `json:"rank,omitempty"`
 }
 
 // Wire is the plan's wire form.
 func (p Planned) Wire() PlannedWire {
 	return PlannedWire{Query: p.Query, Expanded: p.Expanded, Bytes: p.Bytes, ValueType: string(p.ValueType),
 		RateCandidate: p.RateCandidate, RateApplied: p.RateApplied, Histogram: p.Histogram,
-		Partition: p.Partition, StepMs: p.StepMs, RateWindowMs: p.RateWindowMs}
+		Partition: p.Partition, StepMs: p.StepMs, RateWindowMs: p.RateWindowMs, Rank: p.rankWire()}
 }
 
 // ToSource maps a byte offset of the sent text to the raw text (plan #112 §4.2): none inside a
@@ -243,6 +257,9 @@ func checkInputs(in Inputs) *PlanError {
 	}
 	if p := labelfilter.Check(in.Filters); p != nil {
 		return filterError(p)
+	}
+	if !ValidRank(in.Rank) {
+		return inputError("/rank", "field.range", "rank must be mean, max, p95 or last")
 	}
 	return nil
 }
@@ -457,6 +474,11 @@ func (p *Prepared) Plan(stepMs int64, types MetricTypes) (Planned, *PlanError) {
 				}
 			}
 		}
+	}
+	// Stable top-k (T07-032), after the rate switch: a range plan with a statistic sends the top-k's
+	// inner expression; the BFF selects the set over the window.
+	if p.in.Kind == KindRange && p.in.Rank != RankNone {
+		applyRank(&out, filtered, p.in.Rank)
 	}
 	out.Bytes = len(out.Query)
 	if out.Bytes > MaxSentBytes {

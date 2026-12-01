@@ -5,7 +5,7 @@
  */
 import type { components } from './gen/schema';
 import type { TimeWindow } from '../engine/api';
-import type { LogqlPlannedQuery, PlannedQuery, ScopeStamp } from '../data/decode';
+import type { LogqlPlannedQuery, PlannedQuery, RankStat, ScopeStamp } from '../data/decode';
 
 export type { LogqlPlannedQuery, PlannedQuery };
 
@@ -59,6 +59,10 @@ export interface RangeRequest {
   stepMs?: number;
   /** The window the range macros see (#304 §A.1); omitted = `toMs − fromMs`. */
   rangeMs?: number;
+  /** Stable top-k (#543): the statistic a top-k ranks by over the range; omitted = per step. */
+  rank?: RankStat;
+  /** With `rank` (#549): rank on finite samples only, as a reducing panel's reducer; omitted = no. */
+  rankFinite?: boolean;
   /** The fetch priority (never in the body). */
   priority?: 'high' | 'auto' | 'low';
 }

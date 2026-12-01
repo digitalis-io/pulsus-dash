@@ -1,0 +1,264 @@
+# Deploying Pulsus Dash
+
+Pulsus Dash ships as one static Linux binary, `pulsus-dash`, with the web client and the chart
+engine embedded. It needs a Postgres database for its configuration and derived state, and the URL
+of a PulsusDB to query. This page covers the release artifacts, the database roles, configuration,
+the first start, the proxy in front of it, health checks, upgrades and backups.
+
+For the server's commands, configuration keys and routes in full, see [the server page](../server/README.md).
+For the schema, row-level security and migrations, see [the database page](../server/database.md).
+
+## Requirements
+
+| | |
+|---|---|
+| Host | Linux on amd64 or arm64. The binary is static (built with `CGO_ENABLED=0`) and needs no libc |
+| Postgres | PostgreSQL 15 or 16, no extension ([T11-001](../../designs/technical/T11-postgres-schema.md)). One database, `pulsus_dash` below, owned by the migration role |
+| PulsusDB | the base URL of a PulsusDB reachable from the server (`http` or `https`); optional credentials as `user:password` behind a secret reference |
+| Browser | for the GPU chart engine, a secure context (HTTPS, or `localhost`); elsewhere the client falls back to Canvas 2D |
+
+## Release artifacts
+
+`make release` builds them into `build/release/` (a clean checkout, the engine built first with
+`make engine-wasm`):
+
+| File | Contents |
+|---|---|
+| `pulsus-dash-linux-amd64`, `pulsus-dash-linux-arm64` | the binary: static, the client built with `VITE_API_MODE=http`, the engine and the asset manifest signed with a key made for this build ([ADR-0016](../../designs/adr/0016-asset-integrity-verified-by-bff.md)); the version is `git describe --tags --always --dirty` without a leading `v` |
+| `schema.sql`, `roles.sql` | the DDL ([below](#the-ddl-schemasql-and-rolessql)) |
+| `pulsus-dash-<version>-linux-<arch>.tar.gz` | one directory `pulsus-dash-<version>-linux-<arch>/` holding `pulsus-dash`, `schema.sql`, `roles.sql`, `config.example.yaml`, `README.md`, `DEPLOY.md` (this page), `LICENSE` (AGPL-3.0) and `THIRD_PARTY_NOTICES.txt` (the Go modules' licences and the bundled data's notices, from `make go-licenses`) |
+| `SHA256SUMS` | SHA-256 of every file above; check with `sha256sum -c SHA256SUMS` |
+
+`pulsus-dash version` prints the version, the commit and the latest schema version the binary
+carries, for example `pulsus-dash 1.0.0 (commit 3f2c…, go1.27.4, schema 6)`.
+
+`make release RELEASE_ARCHES=amd64` builds one architecture. The tarballs are reproducible for a
+given binary: members sorted, owned by root and dated at the commit.
+
+### Container image
+
+`make image` (after `make release`) builds `pulsus-dash:<version>` from
+[`deploy/Containerfile`](../../deploy/Containerfile) with Podman (`PODMAN=docker` uses Docker):
+`gcr.io/distroless/static-debian12:nonroot`, pinned by digest, which holds CA certificates and
+tzdata and has no shell. The binary is `/usr/local/bin/pulsus-dash`, the DDL is in
+`/usr/share/pulsus-dash/`, the user is `65532:65532`, the entry point is `pulsus-dash` and the
+default command `serve`. `IMAGE_ARCH=arm64` packs the arm64 binary.
+
+```bash
+podman run --rm --env-file pulsus.env -p 8080:8080 pulsus-dash:1.0.0              # serve
+podman run --rm --env-file pulsus.env pulsus-dash:1.0.0 migrate                   # migrate
+podman run --rm -v ./pulsus.yaml:/etc/pulsus.yaml:ro pulsus-dash:1.0.0 serve --config /etc/pulsus.yaml
+```
+
+## Database roles
+
+`roles.sql` (the same statements as `server/deploy/postgres-roles.sql`) creates three roles and the
+database. A superuser runs it once per cluster. It sets no passwords: set them with
+`ALTER ROLE … PASSWORD`, or use another authentication method in `pg_hba.conf`.
+
+| Role | Attributes | Used by | Privileges |
+|---|---|---|---|
+| `pulsus_owner` | `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS` | `pulsus-dash migrate` | owns the database (so it may create objects in `public`) and every object; the audit partition function runs with its rights |
+| `pulsus_app` | the same | `pulsus-dash serve` | `USAGE` on `public`; DML on the tenant tables, as narrow as each needs (for example `SELECT, INSERT` only on `board_versions` and `audit_events`); `SELECT` on `install_state` and `goose_db_version`; `USAGE` on `tenant_binding_scope_seq`; `EXECUTE` on the three audit partition functions. Nothing else |
+| `pulsus_maint` | the same, but `BYPASSRLS` | future maintenance jobs | `USAGE` on `public`, `SELECT` on `install_state` and `goose_db_version` |
+
+The migrations make these grants; the full list is the Grants section at the end of `schema.sql`.
+Nothing needs granting by hand. Two rules hold:
+
+- `serve` refuses to start as a superuser or a role with `BYPASSRLS`, because either would defeat
+  row-level security (`postgres role "…" bypasses row-level security; serve must connect as
+  pulsus_app`).
+- No role but `pulsus_owner` may hold `CREATE` on schema `public`. `migrate` fails while one does
+  (`schema_create_grant: roles other than pulsus_owner hold CREATE on schema public: <roles>`); fix
+  it with `REVOKE CREATE ON SCHEMA public FROM <role>`.
+
+```sql
+-- as a superuser
+\i roles.sql
+ALTER ROLE pulsus_owner PASSWORD '…';
+ALTER ROLE pulsus_app PASSWORD '…';
+```
+
+## Configuration
+
+Values apply in this order: the defaults, one YAML file (`--config FILE`), then environment
+variables. `config.example.yaml` lists every key with its default; [the server
+page](../server/README.md#configuration) gives each rule. Unknown keys and unknown `PULSUS_DASH_*`
+variables are errors, so typos fail at start.
+
+Each key has an environment variable: `PULSUS_DASH_` and the key path in upper case, `.` replaced
+by `_`. The ones a deployment sets:
+
+| Key | Variable | Needed by | Value |
+|---|---|---|---|
+| `postgres.owner_url_ref` | `PULSUS_DASH_POSTGRES_OWNER_URL_REF` | `migrate` | a secret reference to the owner's connection URL |
+| `postgres.app_url_ref` | `PULSUS_DASH_POSTGRES_APP_URL_REF` | `serve` | a secret reference to the app role's connection URL |
+| `datasource.url` | `PULSUS_DASH_DATASOURCE_URL` | the first `migrate` | the PulsusDB base URL, no credentials, query or fragment |
+| `datasource.credentials_ref` | `PULSUS_DASH_DATASOURCE_CREDENTIALS_REF` | optional | a secret reference to `user:password` for PulsusDB |
+| `server.listen` | `PULSUS_DASH_SERVER_LISTEN` | `serve` | `host:port`, default `0.0.0.0:8080` |
+| `server.public_url` | `PULSUS_DASH_SERVER_PUBLIC_URL` | optional | the URL users open, for the [proxy self-check](#tls-and-the-reverse-proxy) |
+| `log.level`, `log.format` | `PULSUS_DASH_LOG_LEVEL`, `PULSUS_DASH_LOG_FORMAT` | optional | `info` and `json` by default |
+
+**Secrets are references, not values.** A `*_ref` key holds `env:NAME` (the value of variable
+`NAME`) or `file:/absolute/path` (the file's contents, one trailing newline removed). A literal is
+refused unless `allow_inline_secrets: true`, which is for development only. Name the variables
+outside the `PULSUS_DASH_` prefix:
+
+```bash
+# pulsus.env
+PG_OWNER_URL=postgres://pulsus_owner:…@<db-host>:5432/pulsus_dash?sslmode=verify-full
+PG_APP_URL=postgres://pulsus_app:…@<db-host>:5432/pulsus_dash?sslmode=verify-full
+PULSUS_DASH_POSTGRES_OWNER_URL_REF=env:PG_OWNER_URL
+PULSUS_DASH_POSTGRES_APP_URL_REF=env:PG_APP_URL
+PULSUS_DASH_DATASOURCE_URL=https://<pulsusdb-host>
+```
+
+(`<db-host>` and `<pulsusdb-host>` stand for your own hosts.) The Postgres URLs accept the
+usual libpq parameters, such as `sslmode` and `sslrootcert`.
+
+The `datasource.*` and `bootstrap.*` keys only seed the first organisation, when `migrate` meets an
+empty database. After that the binding stored in Postgres is the one used, and the keys are
+ignored.
+
+Check a configuration without connecting to anything:
+
+```bash
+pulsus-dash config check --config pulsus.yaml --for migrate
+pulsus-dash config check --config pulsus.yaml              # for serve
+```
+
+## First start
+
+1. As a superuser: `roles.sql`, then the passwords.
+2. `pulsus-dash migrate` with the owner's URL. It applies every migration under an advisory lock,
+   creates the audit partitions for this month and the next three, and seeds the first
+   organisation with its PulsusDB binding:
+
+   ```text
+   applied 00001_tenancy.sql
+   …
+   applied 00006_scope_seq.sql
+   schema at version 6
+   seeded organisation "default" with tenant binding "default"
+   ```
+
+   `--dry-run` lists what it would do and changes nothing.
+3. `pulsus-dash serve` with the app role's URL. It verifies the embedded client, checks Postgres,
+   the role, the schema version and the seed, then logs `msg=listening addr=…`. Each failure has
+   its own message and exit code ([commands](../server/README.md#commands)).
+
+A process manager runs `serve`; it stops cleanly on SIGTERM within `server.shutdown_grace`
+(default 15 s). A systemd unit, for example:
+
+```ini
+[Service]
+ExecStart=/usr/local/bin/pulsus-dash serve --config /etc/pulsus-dash/pulsus.yaml
+EnvironmentFile=/etc/pulsus-dash/pulsus.env
+User=pulsus-dash
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+Restart=on-failure
+```
+
+## TLS and the reverse proxy
+
+`serve` speaks plain HTTP. Terminate TLS in a reverse proxy or load balancer in front of it, and
+keep the listener on a private interface (`server.listen: 127.0.0.1:8080` when the proxy is on the
+same host).
+
+- **Keep the document headers.** The client relies on `Content-Security-Policy`,
+  `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`: the
+  chart engine's workers need cross-origin isolation. A proxy must pass them through unchanged and
+  must not add a second CSP. The server also sends `Strict-Transport-Security`.
+- **Self-check.** Set `server.public_url` to the URL users open. Right after it starts listening,
+  `serve` fetches that URL once and logs `msg=public_url_self_check result=ok`, or
+  `result=headers_stripped header=<name>` when the proxy dropped or changed one of those headers
+  ([self-check](../server/README.md#public-url-self-check)). It never blocks start-up.
+- **Request IDs.** The server keeps an incoming `X-Request-Id` that matches `^[A-Za-z0-9-]{1,64}$`
+  and logs it, so a proxy that sets one ties its logs to the server's.
+- **Limits.** Request bodies over 2 MiB get 413. Query responses are streamed as they are
+  produced, and a query may run for up to 120 s (`timeout_ms`, default 30 s): allow a read timeout
+  of at least 120 s and do not buffer `/api/dash/v1/query/*`.
+- **Compression.** The client's files are served pre-compressed (`br` and `gzip`) with strong
+  ETags; the proxy need not compress them again.
+- **Path.** Serve the app at the root of its host name. A path prefix is not supported.
+- There is no sign-in yet: restrict who can reach the URL at the proxy or the network.
+
+## Health endpoints
+
+| Path | Answers | Use |
+|---|---|---|
+| `GET /healthz` | 200 `{"status":"ok"}` while the process serves | liveness |
+| `GET /startupz` | 200 as soon as the listener is open | startup probe |
+| `GET /readyz` | 200 `{"status":"ready","checks":{"postgres":"ok","schema":"ok","audit_partitions":"ok"}}`; 503 `not_ready` when Postgres does not answer within 1 s, the schema is outside the binary's window, or the audit partitions are in state `error` | readiness, load balancer health check |
+| `GET /api/dash/v1/version` | 200 `{"version":…,"commit":…}` | which build is running |
+
+`/readyz` never contacts PulsusDB, so it stays ready while PulsusDB is down; queries then fail with
+their own errors. Alert when `checks.audit_partitions` is not `ok`
+([audit partitions](../server/database.md#audit-partitions)).
+
+## Upgrading
+
+Each binary accepts a schema at its own latest version or one newer (the N+1 window, T11-015,
+T19-007), and migrations only ever add (expand-only). So:
+
+1. Run `pulsus-dash migrate` with the **new** binary and the owner's URL. Replicas still on the old
+   binary keep serving: the schema is now one ahead of them, which they accept.
+2. Roll the replicas to the new binary, one at a time, waiting for `/readyz` each time.
+
+Upgrade one release at a time. A binary refuses a schema more than one version ahead
+(`database schema version N is newer than this binary supports`), and `migrate` refuses to touch
+one (`refusing to migrate outside the N+1 window`). Concurrent `migrate` runs are safe: they wait
+for the lock (at most 5 minutes) and apply each migration once.
+
+## Backups
+
+Back up the `pulsus_dash` database with `pg_dump` (or your cluster's physical backups). The tables
+force row-level security for their owner too, so `pg_dump` as `pulsus_owner` fails with
+`query would be affected by row-level security policy`. Dump as a superuser, or as a backup role
+with `BYPASSRLS` and the `pg_read_all_data` role:
+
+```bash
+pg_dump -U postgres -d pulsus_dash -Fc -f pulsus_dash.dump
+```
+
+To restore, recreate the roles (`roles.sql`) and an empty database owned by `pulsus_owner`, then
+`pg_restore --no-owner --role=pulsus_owner -d pulsus_dash pulsus_dash.dump` as a superuser, and run
+`pulsus-dash migrate`. The dump keeps the audit partitions and the migration record, so `migrate`
+applies nothing and only tops up the partitions.
+
+## The DDL: schema.sql and roles.sql
+
+`pulsus-dash migrate` is the supported way to create and upgrade the schema. `deploy/schema.sql`
+and `deploy/roles.sql` are committed for review, and for setups where a database administrator
+applies DDL by hand.
+
+`make schema-sql` generates them from the migrations: a throwaway PostgreSQL 16 container (tmpfs,
+no volume, removed on exit) gets `roles.sql`, `migrate` applies every migration, and
+`pg_dump --schema-only --no-owner --no-privileges` writes the objects, with row-level security
+(`ENABLE`, `FORCE` and the `org_isolation` policies). `schema.sql` then lists the migrations'
+grants and the migration record (the `goose_db_version` rows). It leaves out the monthly audit
+leaves (`audit_events_r13_YYYY_MM`), which depend on the date and which
+`pulsus_audit_partitions_maintain` creates, and every row. `ci:schema-sql`
+(`make schema-sql-check`) fails when the committed files differ from the generated ones; run
+`make schema-sql` after adding a migration and commit the result.
+
+To apply them by hand:
+
+1. `roles.sql` as a superuser.
+2. `schema.sql` as `pulsus_owner`, in `pulsus_dash`: `psql -v ON_ERROR_STOP=1 -U pulsus_owner -d
+   pulsus_dash -f schema.sql`. `pulsus_owner` must own the objects, because the audit partition
+   function is `SECURITY DEFINER`.
+3. `pulsus-dash migrate`. It finds the schema at the latest version and applies nothing, creates
+   the audit leaves and seeds the first organisation.
+
+## Designs
+
+- [ADR-0012](../../designs/adr/0012-derived-state-in-postgres.md): derived state in Postgres.
+- [ADR-0015](../../designs/adr/0015-go-bff.md): the Go server.
+- [ADR-0016](../../designs/adr/0016-asset-integrity-verified-by-bff.md): the signed, embedded client.
+- [T11](../../designs/technical/T11-postgres-schema.md): roles, row-level security, migrations and
+  the N+1 window (T11-001, T11-003, T11-012, T11-015, T11-021).
+- [T19](../../designs/technical/T19-deployment.md): health endpoints, the public-URL self-check and
+  secret references (T19-002, T19-006, T19-007, T19-010).

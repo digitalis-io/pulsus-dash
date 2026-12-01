@@ -335,6 +335,11 @@
   --size-crumb-max: 160px;
   --size-dialog-editor-height: 720px;
   --size-dialog-editor-width: 800px;
+  --size-dialog-workspace-inset: 24px;
+  --size-dialog-workspace-inset-sm: 16px;
+  --size-dialog-workspace-width: 1600px;
+  --size-editor-preview-min: 280px;
+  --size-editor-split-handle: 8px;
   --size-focus-offset: 1px;
   --size-focus-ring: 3px;
   --size-header: 56px;

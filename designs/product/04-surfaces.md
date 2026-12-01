@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.9-rc · 2026-11-27 |
+| **Version** | 1.11-rc · 2026-12-01 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -524,6 +524,33 @@ expressions over them MUST be supported, shown overlaid or as small multiples.
 
 *Acceptance:* Given a histogram metric, when run, then a heatmap is shown; and given queries A and B
 and expression `A / B`, the three can be shown overlaid or as small multiples.
+
+#### SRF-079 — Stable top-k over the visible range
+**MUST** · M-UI1 · Engineer, SRE
+
+On a range chart (a board panel, Explore and the panel editor's preview), a PromQL `topk(k, X)` or
+`bottomk(k, X)` at the top of the query (optionally under `sort`, `sort_desc` or arithmetic with a
+number) MUST select one set of k series over the visible range and draw each in full, instead of
+PromQL's per-step fragments. The set MUST be ranked by a per-query statistic: mean over the range
+(the default), max, p95 or the last value; "per step (raw PromQL)" MUST keep today's behaviour
+exactly. The panel MUST say which set it shows ("Top 10 by mean over the range") or why the query
+ran per step. On refresh the set is chosen again for the new window; a series that stays keeps its
+colour. The saved query text is never rewritten. A panel that reduces each series to one value (a
+bar chart, pie, bullet, gauge, bar gauge, and a stat or table on a range query) MUST also select one
+set of k, ranked by its own reducer: last value for `last`, mean for `mean`, max for `max`, and last
+value for any other reducer; an explicit per-query statistic still wins. Nested top-k, instant
+queries and alert evaluation are unchanged. The board spec gains the per-query option at the next
+free version.
+
+*Acceptance:* Given a 6 h range, when a line panel runs `topk(10, X)`, then at most 10 series are
+drawn, each continuous, and they are the top 10 of X by mean over the window; and the note reads
+"Top 10 by mean over the range"; and choosing "Per step (raw PromQL)" sends the text as written and
+reproduces today's chart; and the option round-trips through the saved board spec (v28). Given a
+range where the per-step top 3 changes, when a bar chart runs `topk(3, X)`, then exactly 3 bars are
+drawn, the top 3 of X by last value, with the note "Top 3 by last value".
+
+> Owner-approved 2026-12-01 (#543). Owner scope follow-up 2026-12-01 (#549): the reducing kinds rank
+> by their reducer.
 
 #### SRF-031 — Metric browser and series table
 **MUST** · M-UI1 · Engineer, SRE
@@ -1139,6 +1166,7 @@ release and in the team channel.
 | SRF-076 | Release actions | MUST | M-UI5 |
 | SRF-077 | Release verdict | MUST | M-UI5 |
 | SRF-078 | Positioned query diagnostics before run | MUST | M-UI2 |
+| SRF-079 | Stable top-k over the visible range | MUST | M-UI1 |
 
 ## 6. Change log
 
@@ -1155,6 +1183,8 @@ release and in the team channel.
 | 1.7-rc | 2026-11-22 | #64 Part B: §4.3 note: the panel editor's Thresholds and Legend, the legend table, threshold lines and the stat chip (M-UI1) |
 | 1.8-rc | 2026-11-23 | #66 Part C (owner decision Q-C2): SRF-033 note: in M-UI1 the brush updates the stream and the volume; patterns join with SRF-034 in M-UI2 |
 | 1.9-rc | 2026-11-27 | #289: SRF-017 note (saved definitions, value lists, multi-select, All, defaults and the picker landed; the crossfade and Context seeding owed) |
+| 1.10-rc | 2026-12-01 | #543 (owner decision 2026-12-01): new SRF-079, stable top-k over the visible range (M-UI1), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
+| 1.11-rc | 2026-12-01 | #549 (owner scope follow-up 2026-12-01): SRF-079 also ranks the reducing kinds (bar chart, pie, bullet, gauge, bar gauge, a range stat or table) by their reducer; acceptance for a bar chart |
 
 ## Resolved during formalisation
 

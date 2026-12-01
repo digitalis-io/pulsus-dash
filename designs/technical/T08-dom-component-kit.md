@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.19-rc · 2026-12-01 |
+| **Version** | 1.20-rc · 2026-12-01 |
 | **Milestone** | M-UI1 (React application: store, router, tokens, keymap, kit core, application layout) → M-UI2 (tree, viewport a11y mirror, dock host) → M-UI3 (Explorer, Atlas mirror) → M-UI5 (remapping room, presets, Board editor forms) → M-UI6 (WCAG 2.2 AA audit) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersedes ADR-0001, ADR-0002, ADR-0004), [ADR-0003](../adr/0003-wgpu-rendering.md) |
 | **Source draft** | plans/tech/T08-dom-component-kit.md (not tracked) |
@@ -381,10 +381,20 @@ not flat grey forms (the Mac OS X bar: depth, light and type, not size; radii st
   ([T25](T25-inspector-and-pivots.md) §4.4). `unit:ui-token-contrast` checks every new pair.
 
 **M-UI1 board editor (#61 Part B, #90).** The panel editor is a modal dialog (`dialog` "Edit
-panel"), centred and of fixed size (800 × 720 px, capped to the viewport), over the dimmed board: a
-live preview of the panel at the top, drawn through the same `ChartFrame` path and query as the
-board panel, then Title, Query language, Query and Visualisation, every change applied to the draft
-at once, field errors from a save under their controls (T08-008); a title change shows in the
+panel") over the dimmed board. Owner decision 2026-12-01: it is a workspace that fills the
+viewport less 24 px a side (16 px under 720 px wide), at most 1600 px wide, with its title and its
+foot (Remove panel, Done) fixed and the body taking the rest; it neither moves nor resizes. The
+widget editor has the same size. From 1200 px wide the body has two columns: on the left (62 %) a
+live preview, 40 % of the column's height and at least 280 px, over Query language and the
+queries; on the right (38 %) Title, Visualisation and its options. Each column part scrolls on its
+own, so no section is cut off at its edge. A focusable window splitter (APG, `separator`) under the
+preview sets its height and one between the columns sets their widths, by pointer drag or the
+arrow keys; the splits hold for the session. Under 1200 px the body is one column that scrolls
+under a sticky preview at 35 % of its height. Each query editor is at least 3 lines tall, grows
+with its text up to 40 % of the column, then scrolls; long lines soft-wrap; it is resizable
+vertically (T09-004). The preview is drawn through the same `ChartFrame` path and query as the
+board panel; the fields are Title, Query language, Query and Visualisation, every change applied
+to the draft at once, field errors from a save under their controls (T08-008); a title change shows in the
 preview within one frame; a visualisation, query or language change updates it at once, with the
 result if already loaded, otherwise Loading until the result arrives, and the panel's error state
 if the load fails; it contains focus while open, `Esc`, Done or a click outside closes it, and
@@ -971,3 +981,4 @@ shown as the restricted placeholder or omitted, never as a dead "Access denied" 
 | 1.17-rc | 2026-11-30 | Owner decision: §4.4 Dialogs: the 3D workspace modal (T27 §4.3) |
 | 1.18-rc | 2026-12-01 | Owner decision: §4.4 Dialogs: the 3D workspace closes at once, never waiting on the engine |
 | 1.19-rc | 2026-12-01 | Owner decision: §4.4 colour and depth on the modal surfaces: sheens, the dialog header's wash and icon, the popover wash, the primary button's highlight, no dashed borders; the new tokens |
+| 1.20-rc | 2026-12-01 | Owner decision: §4.4 the panel editor is a workspace that fills the viewport: two columns from 1200 px (preview over queries; options), resizable preview and column splits held for the session, a sticky preview in one column below 1200 px, query editors that grow to 40 % of the column and wrap; the widget editor has the same size |

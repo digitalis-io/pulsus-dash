@@ -638,6 +638,69 @@ func (e PlannedQueryValueType) Valid() bool {
 	}
 }
 
+// Defines values for PlannedRankBy.
+const (
+	PlannedRankByLast PlannedRankBy = "last"
+	PlannedRankByMax  PlannedRankBy = "max"
+	PlannedRankByMean PlannedRankBy = "mean"
+	PlannedRankByP95  PlannedRankBy = "p95"
+)
+
+// Valid indicates whether the value is a known member of the PlannedRankBy enum.
+func (e PlannedRankBy) Valid() bool {
+	switch e {
+	case PlannedRankByLast:
+		return true
+	case PlannedRankByMax:
+		return true
+	case PlannedRankByMean:
+		return true
+	case PlannedRankByP95:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PlannedRankOp.
+const (
+	Bottomk PlannedRankOp = "bottomk"
+	Topk    PlannedRankOp = "topk"
+)
+
+// Valid indicates whether the value is a known member of the PlannedRankOp enum.
+func (e PlannedRankOp) Valid() bool {
+	switch e {
+	case Bottomk:
+		return true
+	case Topk:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PlannedRankReason.
+const (
+	K       PlannedRankReason = "k"
+	Shape   PlannedRankReason = "shape"
+	TooMany PlannedRankReason = "too_many"
+)
+
+// Valid indicates whether the value is a known member of the PlannedRankReason enum.
+func (e PlannedRankReason) Valid() bool {
+	switch e {
+	case K:
+		return true
+	case Shape:
+		return true
+	case TooMany:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PrincipalRole.
 const (
 	Admin  PrincipalRole = "admin"
@@ -683,6 +746,30 @@ func (e PromInstantResponseResultType) Valid() bool {
 	}
 }
 
+// Defines values for PromRangeRequestRank.
+const (
+	PromRangeRequestRankLast PromRangeRequestRank = "last"
+	PromRangeRequestRankMax  PromRangeRequestRank = "max"
+	PromRangeRequestRankMean PromRangeRequestRank = "mean"
+	PromRangeRequestRankP95  PromRangeRequestRank = "p95"
+)
+
+// Valid indicates whether the value is a known member of the PromRangeRequestRank enum.
+func (e PromRangeRequestRank) Valid() bool {
+	switch e {
+	case PromRangeRequestRankLast:
+		return true
+	case PromRangeRequestRankMax:
+		return true
+	case PromRangeRequestRankMean:
+		return true
+	case PromRangeRequestRankP95:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for QueryLang.
 const (
 	QueryLangLogql  QueryLang = "logql"
@@ -695,6 +782,33 @@ func (e QueryLang) Valid() bool {
 	case QueryLangLogql:
 		return true
 	case QueryLangPromql:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RankBy.
+const (
+	RankByLast RankBy = "last"
+	RankByMax  RankBy = "max"
+	RankByMean RankBy = "mean"
+	RankByP95  RankBy = "p95"
+	RankByStep RankBy = "step"
+)
+
+// Valid indicates whether the value is a known member of the RankBy enum.
+func (e RankBy) Valid() bool {
+	switch e {
+	case RankByLast:
+		return true
+	case RankByMax:
+		return true
+	case RankByMean:
+		return true
+	case RankByP95:
+		return true
+	case RankByStep:
 		return true
 	default:
 		return false
@@ -1088,6 +1202,24 @@ func (e ValueMatchKind) Valid() bool {
 	case ValueMatchKindRange:
 		return true
 	case ValueMatchKindValue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for VariableQueryLang.
+const (
+	VariableQueryLangLogql  VariableQueryLang = "logql"
+	VariableQueryLangPromql VariableQueryLang = "promql"
+)
+
+// Valid indicates whether the value is a known member of the VariableQueryLang enum.
+func (e VariableQueryLang) Valid() bool {
+	switch e {
+	case VariableQueryLangLogql:
+		return true
+	case VariableQueryLangPromql:
 		return true
 	default:
 		return false
@@ -2232,7 +2364,7 @@ type BoardVariable struct {
 	Label      string                `json:"label"`
 	Multi      *bool                 `json:"multi,omitempty"`
 	Name       string                `json:"name"`
-	Query      *Query                `json:"query,omitempty"`
+	Query      *VariableQuery        `json:"query,omitempty"`
 	Refresh    *BoardVariableRefresh `json:"refresh,omitempty"`
 	Sort       *BoardVariableSort    `json:"sort,omitempty"`
 	Values     *[]string             `json:"values,omitempty"`
@@ -2561,6 +2693,7 @@ type Panel struct {
 type PanelQueryRef struct {
 	Lang         PanelQueryRefLang `json:"lang"`
 	LegendFormat *string           `json:"legendFormat,omitempty"`
+	RankBy       *RankBy           `json:"rankBy,omitempty"`
 	Ref          PanelQueryRefRef  `json:"ref"`
 	Text         string            `json:"text"`
 }
@@ -2579,11 +2712,14 @@ type PanelUnit struct {
 
 // PlannedQuery What the server planned and sent (ADR-0021, T06-029).
 type PlannedQuery struct {
-	Bytes         int                   `json:"bytes"`
-	Expanded      string                `json:"expanded"`
-	Histogram     bool                  `json:"histogram"`
-	Partition     *bool                 `json:"partition,omitempty"`
-	Query         string                `json:"query"`
+	Bytes     int    `json:"bytes"`
+	Expanded  string `json:"expanded"`
+	Histogram bool   `json:"histogram"`
+	Partition *bool  `json:"partition,omitempty"`
+	Query     string `json:"query"`
+
+	// Rank A plan's stable top-k (#543, SRF-079, T07-032). Applied, one set over the range: op, k, grouped (a by or without clause) and by. Declined, the text as written ran per step: reason k (k is not a number from 1 to 1000), shape (the top-k is not at the top) or too_many (the inner expression's read was cut; series is how many were read).
+	Rank          *PlannedRank          `json:"rank,omitempty"`
 	RateApplied   bool                  `json:"rate_applied"`
 	RateCandidate bool                  `json:"rate_candidate"`
 	RateWindowMs  *int64                `json:"rate_window_ms,omitempty"`
@@ -2593,6 +2729,26 @@ type PlannedQuery struct {
 
 // PlannedQueryValueType defines model for PlannedQuery.ValueType.
 type PlannedQueryValueType string
+
+// PlannedRank A plan's stable top-k (#543, SRF-079, T07-032). Applied, one set over the range: op, k, grouped (a by or without clause) and by. Declined, the text as written ran per step: reason k (k is not a number from 1 to 1000), shape (the top-k is not at the top) or too_many (the inner expression's read was cut; series is how many were read).
+type PlannedRank struct {
+	Applied bool               `json:"applied"`
+	By      PlannedRankBy      `json:"by"`
+	Grouped *bool              `json:"grouped,omitempty"`
+	K       *int               `json:"k,omitempty"`
+	Op      *PlannedRankOp     `json:"op,omitempty"`
+	Reason  *PlannedRankReason `json:"reason,omitempty"`
+	Series  *int               `json:"series,omitempty"`
+}
+
+// PlannedRankBy defines model for PlannedRank.By.
+type PlannedRankBy string
+
+// PlannedRankOp defines model for PlannedRank.Op.
+type PlannedRankOp string
+
+// PlannedRankReason defines model for PlannedRank.Reason.
+type PlannedRankReason string
 
 // Principal defines model for Principal.
 type Principal struct {
@@ -2644,19 +2800,24 @@ type PromMetadataResponse struct {
 // PromRangeRequest defines model for PromRangeRequest.
 type PromRangeRequest struct {
 	// Filters Label filters (the board's f=,
-	Filters   *LabelFilters `json:"filters,omitempty"`
-	From      int64         `json:"from"`
-	Query     string        `json:"query"`
-	RangeMs   *int64        `json:"range_ms,omitempty"`
-	Rate      *bool         `json:"rate,omitempty"`
-	StepMs    *int64        `json:"step_ms,omitempty"`
-	TimeoutMs *int          `json:"timeout_ms,omitempty"`
-	To        int64         `json:"to"`
+	Filters    *LabelFilters         `json:"filters,omitempty"`
+	From       int64                 `json:"from"`
+	Query      string                `json:"query"`
+	RangeMs    *int64                `json:"range_ms,omitempty"`
+	Rank       *PromRangeRequestRank `json:"rank,omitempty"`
+	RankFinite *bool                 `json:"rank_finite,omitempty"`
+	Rate       *bool                 `json:"rate,omitempty"`
+	StepMs     *int64                `json:"step_ms,omitempty"`
+	TimeoutMs  *int                  `json:"timeout_ms,omitempty"`
+	To         int64                 `json:"to"`
 
 	// Vars Variable values by name (names ^[A-Za-z_][A-Za-z0-9_]{0,63}$). A plain string is written as given (an undefined variable, today's behaviour); VarMulti carries literal picks and VarAll a regex, written only where T07-031 allows. The server substitutes them (ADR-0021).
 	Vars    *QueryVars `json:"vars,omitempty"`
 	WidthPx int        `json:"width_px"`
 }
+
+// PromRangeRequestRank defines model for PromRangeRequest.Rank.
+type PromRangeRequestRank string
 
 // PromRangeResponse defines model for PromRangeResponse.
 type PromRangeResponse struct {
@@ -2684,8 +2845,9 @@ type PromValuesResponse struct {
 
 // Query defines model for Query.
 type Query struct {
-	Lang QueryLang `json:"lang"`
-	Text string    `json:"text"`
+	Lang   QueryLang `json:"lang"`
+	RankBy *RankBy   `json:"rankBy,omitempty"`
+	Text   string    `json:"text"`
 }
 
 // QueryLang defines model for Query.Lang.
@@ -2701,6 +2863,9 @@ type QueryVars0 = string
 type QueryVars_AdditionalProperties struct {
 	union json.RawMessage
 }
+
+// RankBy defines model for RankBy.
+type RankBy string
 
 // Ready defines model for Ready.
 type Ready struct {
@@ -2888,6 +3053,15 @@ type VarAll struct {
 type VarMulti struct {
 	Values []string `json:"values"`
 }
+
+// VariableQuery defines model for VariableQuery.
+type VariableQuery struct {
+	Lang VariableQueryLang `json:"lang"`
+	Text string            `json:"text"`
+}
+
+// VariableQueryLang defines model for VariableQuery.Lang.
+type VariableQueryLang string
 
 // VariableValuesRequest defines model for VariableValuesRequest.
 type VariableValuesRequest struct {

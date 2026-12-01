@@ -1,0 +1,21 @@
+{
+  "name": "topk-decline-k",
+  "provenance": {
+    "synthetic": "plan #543: a k over 1000 runs per step"
+  },
+  "match": {
+    "method": "POST",
+    "paths": [
+      "/api/v1/query_range"
+    ],
+    "query": "topk(1001, pods_cpu)"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Pulsus-Query-Id": "fake-topk-decline-k"
+    },
+    "body": {"status":"success","data":{"resultType":"matrix","result":[]}}
+  }
+}

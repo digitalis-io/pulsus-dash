@@ -33,7 +33,14 @@ export type Expansion =
 export function panelQueries(p: DataPanelSpec): readonly RefQuery[] {
   if (p.queries !== undefined) return p.queries;
   const q = p.query ?? { lang: 'promql', text: '' };
-  return [{ ref: 'A', lang: q.lang, text: q.text }];
+  return [
+    {
+      ref: 'A',
+      lang: q.lang,
+      text: q.text,
+      ...(q.rankBy === undefined ? {} : { rankBy: q.rankBy }),
+    },
+  ];
 }
 
 /**
@@ -43,7 +50,13 @@ export function panelQueries(p: DataPanelSpec): readonly RefQuery[] {
 export function primaryQuery(p: DataPanelSpec): PanelQuery {
   if (p.query !== undefined) return p.query;
   for (const q of p.queries ?? []) {
-    if (q.lang !== 'expression') return { lang: q.lang, text: q.text };
+    if (q.lang !== 'expression') {
+      return {
+        lang: q.lang,
+        text: q.text,
+        ...(q.rankBy === undefined ? {} : { rankBy: q.rankBy }),
+      };
+    }
   }
   return { lang: 'promql', text: '' };
 }
@@ -74,7 +87,11 @@ export function withQueries(p: DataPanelSpec, list: readonly RefQuery[]): PanelP
   if (only !== undefined && only.lang !== 'expression') {
     const legend = only.legendFormat;
     return {
-      query: { lang: only.lang, text: only.text },
+      query: {
+        lang: only.lang,
+        text: only.text,
+        ...(only.rankBy === undefined ? {} : { rankBy: only.rankBy }),
+      },
       queries: undefined,
       ...(legend !== undefined && p.vis.legendFormat === undefined
         ? { vis: { ...p.vis, legendFormat: legend } }
@@ -88,13 +105,11 @@ export function withQueries(p: DataPanelSpec, list: readonly RefQuery[]): PanelP
 const IDENT = /[A-Za-z0-9_:]/;
 
 /**
- * `expr` with each reference to a ref replaced by `"(" + text + "\n)"` (T07 §4.14 v1). A reference
- * is `A`–`D` as a whole word, outside `"…"`, `'…'` and `` `…` `` strings and `#` line comments.
- * Every ref named must be a data ref of `refs`; an expression with no reference is refused.
+ * Walks `expr`'s references to refs (T07 §4.14 v1): `A`–`D` as a whole word, outside `"…"`, `'…'`
+ * and `` `…` `` strings and `#` line comments. `text` gets every run of `expr` that is not a
+ * reference, as it is; `ref` gets each reference and stops the walk by returning false.
  */
-export function expandExpression(expr: string, refs: readonly RefQuery[]): Expansion {
-  let out = '';
-  let named = false;
+function scanRefs(expr: string, text: (s: string) => void, ref: (r: QueryRef) => boolean): void {
   let i = 0;
   while (i < expr.length) {
     const c = expr.charAt(i);
@@ -104,14 +119,14 @@ export function expandExpression(expr: string, refs: readonly RefQuery[]): Expan
       while (j < expr.length && expr.charAt(j) !== c) {
         j += c !== '`' && expr.charAt(j) === '\\' ? 2 : 1;
       }
-      out += expr.slice(i, j + 1);
+      text(expr.slice(i, j + 1));
       i = j + 1;
       continue;
     }
     if (c === '#') {
       const end = expr.indexOf('\n', i);
       const j = end === -1 ? expr.length : end;
-      out += expr.slice(i, j);
+      text(expr.slice(i, j));
       i = j;
       continue;
     }
@@ -120,19 +135,55 @@ export function expandExpression(expr: string, refs: readonly RefQuery[]): Expan
       !IDENT.test(expr.charAt(i - 1)) &&
       !IDENT.test(expr.charAt(i + 1));
     if (!token) {
-      out += c;
+      text(c);
       i++;
       continue;
     }
-    const ref = c as QueryRef;
-    const q = refs.find((x) => x.ref === ref);
-    if (q === undefined) return { ok: false, reason: 'unknown', ref };
-    if (q.lang === 'expression') return { ok: false, reason: 'expression', ref };
-    out += `(${q.text}\n)`;
-    named = true;
+    if (!ref(c as QueryRef)) return;
     i++;
   }
-  return named ? { ok: true, text: out } : { ok: false, reason: 'none' };
+}
+
+/** The refs `expr` names, in order of first appearance (#543: an expression's sources). */
+export function referencedRefs(expr: string): QueryRef[] {
+  const out: QueryRef[] = [];
+  scanRefs(
+    expr,
+    () => undefined,
+    (r) => {
+      if (!out.includes(r)) out.push(r);
+      return true;
+    },
+  );
+  return out;
+}
+
+/**
+ * `expr` with each reference to a ref replaced by `"(" + text + "\n)"` (T07 §4.14 v1). A reference
+ * is `A`–`D` as a whole word, outside `"…"`, `'…'` and `` `…` `` strings and `#` line comments.
+ * Every ref named must be a data ref of `refs`; an expression with no reference is refused.
+ */
+export function expandExpression(expr: string, refs: readonly RefQuery[]): Expansion {
+  let out = '';
+  const state: { refused: Expansion | null; named: boolean } = { refused: null, named: false };
+  scanRefs(
+    expr,
+    (s) => {
+      out += s;
+    },
+    (ref) => {
+      const q = refs.find((x) => x.ref === ref);
+      if (q === undefined) state.refused = { ok: false, reason: 'unknown', ref };
+      else if (q.lang === 'expression') state.refused = { ok: false, reason: 'expression', ref };
+      else {
+        out += `(${q.text}\n)`;
+        state.named = true;
+      }
+      return state.refused === null;
+    },
+  );
+  if (state.refused !== null) return state.refused;
+  return state.named ? { ok: true, text: out } : { ok: false, reason: 'none' };
 }
 
 /** One ref as it runs: its language and text (an expression's expansion), or why it cannot run. */

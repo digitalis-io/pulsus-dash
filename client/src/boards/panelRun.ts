@@ -32,7 +32,7 @@ import { piePlan, type PieModel, type PiePlan } from '../vis/pie';
 import { bargaugeModel, type BargaugeModel } from '../vis/bargauge';
 import { framePlan, type FramePlan } from '../vis/framePlan';
 import { statPlan, type StatPlan } from '../vis/stat';
-import { resolveStyle } from '../vis/style';
+import { resolveStyle, ZERO_NULLS } from '../vis/style';
 import { resolveColourBy } from '../vis/colourBy';
 import { bulletPlan, gaugePlan, type BulletPlan, type GaugePlan } from '../vis/gauge';
 import { thresholdLines, type Thresholds } from '../vis/thresholds';
@@ -230,25 +230,42 @@ export type PanelState =
   /** A histogram over a scalar answer: it bins series values only (T21-012). */
   | 'notSeries';
 
-/** The head: indices 0–6 (through `kind`). */
-export const PANEL_KEY_HEAD = 7;
-const RUN_KEY_LENGTH = 11;
+/** The head: indices 0–7 (through `kind`). */
+export const PANEL_KEY_HEAD = 8;
+const RUN_KEY_LENGTH = 12;
 
 /**
- * `['data', 'panel', tenant, id, text, vars, kind, step, fromMs, toMs, baselineMs]`: `baselineMs`
- * is the bar chart's baseline offset (null: no baseline run, #173 Part 3b §4.2). Outside the head,
- * so a ghost toggle keeps the previous outcome as the placeholder.
+ * `['data', 'panel', tenant, id, text, vars, rank, kind, step, fromMs, toMs, baselineMs]`: `rank`
+ * is the stable top-k statistic the run sends (null: per step, #543; `rankKey`, `last:finite` on
+ * finite samples, #549), in the head, so a ranked set
+ * is never the placeholder of a per-step one; `baselineMs` is the bar chart's baseline offset
+ * (null: no baseline run, #173 Part 3b §4.2), outside the head, so a ghost toggle keeps the
+ * previous outcome as the placeholder.
  */
 export function panelRunKey(
   tenant: string,
   id: string,
   r: Resolved,
+  rank: string | null,
   kind: PanelRunKind,
   stepMs: number,
   w: { readonly fromMs: number; readonly toMs: number },
   baselineMs: number | null,
 ): readonly unknown[] {
-  return ['data', 'panel', tenant, id, r.text, r.vars, kind, stepMs, w.fromMs, w.toMs, baselineMs];
+  return [
+    'data',
+    'panel',
+    tenant,
+    id,
+    r.text,
+    r.vars,
+    rank,
+    kind,
+    stepMs,
+    w.fromMs,
+    w.toMs,
+    baselineMs,
+  ];
 }
 
 /** The key while nothing can be sent (no request): `['data', 'panel', tenant, id, text, null]`. */
@@ -256,7 +273,7 @@ export function panelIdleKey(tenant: string, id: string, text: string): readonly
   return ['data', 'panel', tenant, id, text, null];
 }
 
-/** Equal heads (`===` per element) and both are run keys (length 11). */
+/** Equal heads (`===` per element) and both are run keys (length 12). */
 export function sameExceptWindow(a: readonly unknown[], b: readonly unknown[]): boolean {
   if (a.length !== RUN_KEY_LENGTH || b.length !== RUN_KEY_LENGTH) return false;
   for (let i = 0; i < PANEL_KEY_HEAD; i++) if (a[i] !== b[i]) return false;
@@ -368,9 +385,15 @@ function spansDecades(data: Extract<FrameData, { kind: 'series' }>): boolean {
   return min !== Infinity && max > min * 10 ** AUTO_LOG_DECADES;
 }
 
-export function withStyle(spec: VisSpec, panelVis: DataPanelSpec['vis']): VisSpec {
+export function withStyle(
+  spec: VisSpec,
+  panelVis: DataPanelSpec['vis'],
+  r?: ExploreResult,
+): VisSpec {
   if (spec.kind !== 'line') return spec;
-  const style = resolveStyle(panelVis.options);
+  // A LogQL count of log lines: a step with no sample is 0 unless the panel sets `nulls` (T27-002).
+  const count = r?.kind === 'series' && r.countLike === true;
+  const style = resolveStyle(panelVis.options, count ? ZERO_NULLS : null);
   const below = panelVis.thresholds?.direction === 'below';
   // T30-001: the colour source of each view (forced colours are the frame's, `ChartFrame`).
   const colourBy = resolveColourBy(
@@ -551,6 +574,7 @@ function frameView(
       withStyle(
         withStateOptions(withGraphMode(withThresholds(plan.spec, thresholds), panelVis), panelVis),
         panelVis,
+        r,
       ),
       panelVis,
       plan.data,

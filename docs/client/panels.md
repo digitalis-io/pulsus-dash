@@ -172,7 +172,10 @@ value labels on, and no bounds.
 ## Reduce and merge (T22-003)
 
 `reduceSeries(series, reducer)` reduces over the **finite** samples: `last` and `first` are the
-last and first finite samples, `mean`, `min`, `max` and `sum` are as named, and `count` is the
+last and first finite samples, `mean`, `min`, `max` and `sum` are as named (`mean` with the
+server's compensated arithmetic, `compensatedMean` in `vis/mean.ts`, #549: a Kahan sum ÷ n that
+turns to the incremental mean before it would overflow, so `[1e16, 1, -1e16]` is about 0.333 and
+a stable top-k by mean keeps the series shown highest; the legend's Mean column uses it too), and `count` is the
 number of finite samples. With no finite sample the result is NaN (`count` gives 0). An instant
 result is not reduced: its sample is the value.
 
@@ -935,3 +938,91 @@ matches, so the preview shows a bullet for an instant or scalar answer.
 - Range data as DSF: [ADR-0034](../../designs/adr/0034-grid-part-joined-into-one-chunk.md),
   [T04](../../designs/technical/T04-wire-format-and-data-plane.md) §5.2, T04-010, T04-012,
   [T03](../../designs/technical/T03-browser-runtime.md) T03-003.
+
+## Stable top-k (#543)
+
+Implements [SRF-079](../../designs/product/04-surfaces.md#srf-079--stable-top-k-over-the-visible-range),
+[T27-015](../../designs/technical/T27-time-series-style-axes-and-overlays.md) and the client side of
+[T07-032](../../designs/technical/T07-scene-query-planner.md)
+([ADR-0070](../../designs/adr/0070-stable-top-k-in-the-bff.md)). A board panel whose PromQL text
+holds a `topk` or `bottomk` draws one set of k series over the visible range: the server selects it
+([PulsusDB: stable top-k](../server/pulsusdb.md#stable-top-k)) and says so in `planned.rank`.
+
+**What a run sends** (`client/src/boards/rank.ts`). `rankToSend(kind, rankBy, text, options)` is
+the statistic a range run sends, or null to run per step (no `rank`, the request as before);
+`options` is the panel's `vis.options`:
+
+| Case | `rank` |
+|---|---|
+| kind `auto`, `line`, `bars`, `heatmap` or `stateTimeline` (`RANKED_KINDS`), `mayRank(text)`, `rankBy` not `step` | `rankBy`, mean when absent |
+| kind `barchart`, `pie`, `bullet`, `gauge`, `bargauge` or `stat` (`REDUCING_KINDS`, #549), `mayRank(text)`, `rankBy` not `step` | `rankBy` when set, else `reducerRank(options.reducer)` |
+| kind `table` (#549), as above | `rankBy` when set, else `reducerRank(options.reducers[0])` |
+| `rankBy: 'step'`, or no top-k in the text | none |
+| histogram, geomap; any instant run (a stat, gauge, bullet or table with `queryType: 'instant'`) | none |
+| an expression ref | none |
+| a data ref an expression ref names in the text it runs (its run text, not an unrun draft) | none: it runs per step, as the expansion does, so the expression is computed over the series the panel shows |
+
+A reducing kind that ranks by its reducer (no `rankBy`) also sends `rankFinite: true`
+(`rank_finite`, `rankFinite(kind, rankBy)`): the server then skips NaN and ±Inf as the reducer
+does, so a series whose last sample is +Inf ranks by its last finite value, the one the panel
+shows. The run key's rank is `rankKey(rank, finite)` (`last:finite`). An explicit `rankBy` keeps
+the server's own statistics. `reducerRank` maps the panel's reducer to the statistic, so the k items the server keeps are the
+k items the panel shows (before #549 every series in the top k at any step survived the reduction,
+14 bars for a top 10 over 7 d):
+
+| Reducer | `rank` |
+|---|---|
+| `last` (the default, also when absent) | `last` |
+| `mean` | `mean` |
+| `max` | `max` |
+| `first`, `min`, `sum`, `count` | `last` |
+
+`mayRank` is permissive: a `topk` or `bottomk` token, in any case, outside strings and `#`
+comments, whatever the grouping syntax or nesting; the server decides and declines what it cannot
+rank. Alerts and backtests send no `rank`. Explore ranks only the `RANKED_KINDS`: its bar chart,
+pie and stat run as written.
+
+**Keys and the store.** `panelRunKey` is `['data', 'panel', tenant, id, text, vars, rank, kind,
+step, from, to, baseline]` (`PANEL_KEY_HEAD` 8: the rank is in the head, so a ranked answer is never
+the placeholder of a per-step one). A ranked run is not store-eligible
+([range store](range-store.md)): one direct request through the page's scheduler, its baseline and
+comparison-layer requests with the same `rank`.
+
+**The saved option** (board spec v28, `query.rankBy` and `queries[i].rankBy`). `mean` (the default,
+written as no key), `max`, `p95`, `last` or `step`. The server and `checkBoardSpec` refuse another
+value (`board.query.rankBy.invalid`) and a `rankBy` on a LogQL query or an expression ref
+(`board.query.rankBy.lang`). The panel editor's **Rank series by** (`pages/board/RankByField.tsx`, a
+`Select` under each PromQL query, `Rank series by (B)` on a multi-query panel) shows when the text
+may hold a top-k and the kind is one of the `RANKED_KINDS`; hidden, the saved value is kept, so
+a reducing panel's `rankBy` (or `step`) is set in the board JSON. Choosing Mean removes the key;
+switching the panel to LogQL drops it. Open in Explore carries a non-mean `rankBy` as `&rank=`.
+
+**The note** (`pages/board/PanelRankNote.tsx`). Beside the completeness badge in the panel header
+and in the editor's preview: one span per ref with an entry, in ref order, joined by ` · `, each
+`A: …` when there is more than one (an expression's source always names its ref). The text is
+`rankNote(planned.rank)`:
+
+| `planned.rank` | Note |
+|---|---|
+| applied | `Top 10 by mean over the range`, `Bottom 3 per group by last value` |
+| `reason: k` | `Per step: k must be a number from 1 to 1000` |
+| `reason: shape` | `Per step: this query shape is ranked at each step` |
+| `reason: too_many` | `Too many series to rank over this range (577+); showing per step` |
+| an expression's source | `A: Per step: used by expression B` |
+
+It has the header badge's look (`role="note"`, `data-rank-note`), ends in an ellipsis when the
+header is narrow, and keeps its full text in its `title` and accessible name.
+
+**Refresh** ([T27-015](../../designs/technical/T27-time-series-style-axes-and-overlays.md)). A
+refresh chooses the set again for the new window. When a follow's series keys differ from the keys
+drawn (`sameKeys` in `engine/controller/morph.ts`, any order), the line data goes with
+`transition: 'crossfade'` (ADR-0039) on the engine path (`engine/controlled.ts`) and on Canvas 2D:
+the set drawn before fades out while the camera glides; the same keys glide alone, and reduced
+motion cuts. Colours and 3D lanes are keyed by series key, so a series that stays keeps both.
+
+**Tests.** `unit:rank-note` (`boards/rank.test.ts`), `usePanelRun.test.tsx` (rank mean, no store,
+step through the store, keys), `usePanelRuns.test.tsx` (expression sources), `PanelFrame.rank.test.tsx`
+(every grouping syntax), `PanelRankNote.test.tsx`, `RankByField.test.tsx`, `morph.test.ts` and
+`Canvas2DEngine.follow.test.ts` (the crossfade), `e2e:board-stable-topk`; `unit:rank-reducing`
+(`boards/rank.test.ts`: each reducing kind and reducer) and `e2e:board-stable-topk-categorical` (a
+bar chart and a pie of `topk(3, cat_cpu)` over the `topk-cat-*` transcripts, #549).

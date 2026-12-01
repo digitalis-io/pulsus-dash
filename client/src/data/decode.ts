@@ -7,6 +7,7 @@
  */
 import type { ValueType } from '../editor/lang/types';
 import { KEY_PATTERN, type ScalarFrame, type SeriesFrame } from './frames';
+import { isLogCountQuery, onGrid } from './logCount';
 import { LOG_LEVELS, type LogFrame, type LogStreamInfo } from './logFrame';
 
 export interface Completeness {
@@ -18,6 +19,28 @@ export interface Completeness {
   readonly readCache: 'hit' | 'miss' | 'bypass' | 'other' | null;
   readonly readCacheThroughMs: number | null;
 }
+
+/** The statistic a stable top-k ranks by (SRF-079, T07-032). */
+export type RankStat = 'mean' | 'max' | 'p95' | 'last';
+
+/**
+ * A plan's stable top-k (plan #543 §3.3, OpenAPI `PlannedQuery.rank`): applied, one set over the
+ * range; or declined, the text ran per step for `reason` (`series`: read before the cap).
+ */
+export type PlannedRank =
+  | {
+      readonly applied: true;
+      readonly op: 'topk' | 'bottomk';
+      readonly k: number;
+      readonly grouped: boolean;
+      readonly by: RankStat;
+    }
+  | {
+      readonly applied: false;
+      readonly by: RankStat;
+      readonly reason: 'k' | 'shape' | 'too_many';
+      readonly series?: number;
+    };
 
 /** What the server planned and sent (plan #112 §3.8, OpenAPI `PlannedQuery`). */
 export interface PlannedQuery {
@@ -34,6 +57,8 @@ export interface PlannedQuery {
   readonly partition?: true;
   readonly stepMs?: number;
   readonly rateWindowMs?: number;
+  /** The stable top-k (#543); absent: the request did not rank, or the text has no top-k. */
+  readonly rank?: PlannedRank;
 }
 
 /** What the server planned and sent for a LogQL query (plan #116 §3.8, OpenAPI `LogqlPlannedQuery`). */
@@ -235,6 +260,38 @@ function boolean(v: unknown, path: string): boolean {
   return v;
 }
 
+const RANK_STATS = ['mean', 'max', 'p95', 'last'] as const;
+const RANK_REASONS = ['k', 'shape', 'too_many'] as const;
+
+/** One of `values` at `path`. */
+function oneOf<T extends string>(v: unknown, path: string, values: readonly T[]): T {
+  const x = values.find((s) => s === v);
+  if (x === undefined) throw new DecodeError(path, `expected one of ${values.join(', ')}`);
+  return x;
+}
+
+/** Decodes a `PlannedRank` at `path` (#543, T07-032): applied, or declined with its reason. */
+function decodeRank(v: unknown, path: string): PlannedRank {
+  const r = object(v, path);
+  const by = oneOf(r['by'], `${path}/by`, RANK_STATS);
+  if (boolean(r['applied'], `${path}/applied`)) {
+    return {
+      applied: true,
+      op: oneOf(r['op'], `${path}/op`, ['topk', 'bottomk'] as const),
+      k: nonNegative(r['k'], `${path}/k`),
+      grouped: optional(r, 'grouped', path, boolean) === true,
+      by,
+    };
+  }
+  const series = optional(r, 'series', path, nonNegative);
+  return {
+    applied: false,
+    by,
+    reason: oneOf(r['reason'], `${path}/reason`, RANK_REASONS),
+    ...(series === null ? {} : { series }),
+  };
+}
+
 /** Decodes a `PlannedQuery` at `path` (plan #112 §3.8). */
 export function decodePlanned(v: unknown, path: string): PlannedQuery {
   const p = object(v, path);
@@ -248,6 +305,7 @@ export function decodePlanned(v: unknown, path: string): PlannedQuery {
   const stepMs = optional(p, 'step_ms', path, nonNegative);
   const rateWindowMs = optional(p, 'rate_window_ms', path, nonNegative);
   const partition = optional(p, 'partition', path, boolean);
+  const rank = optional(p, 'rank', path, decodeRank);
   return {
     query: string(p['query'], `${path}/query`),
     expanded: string(p['expanded'], `${path}/expanded`),
@@ -259,6 +317,7 @@ export function decodePlanned(v: unknown, path: string): PlannedQuery {
     ...(partition === true ? { partition } : {}),
     ...(stepMs === null ? {} : { stepMs }),
     ...(rateWindowMs === null ? {} : { rateWindowMs }),
+    ...(rank === null ? {} : { rank }),
   };
 }
 
@@ -366,7 +425,16 @@ export type LogsResult =
       /** What the server planned and sent. */
       readonly planned: LogqlPlannedQuery;
     }
-  | ({ readonly kind: 'series'; readonly planned: LogqlPlannedQuery } & RangeFrame);
+  | ({
+      readonly kind: 'series';
+      readonly planned: LogqlPlannedQuery;
+      /**
+       * The query counts log lines (`isLogCountQuery`): its series are on the full step grid, a
+       * step without a sample NaN, and a line draws it as 0 unless the panel sets `nulls`
+       * (T27-002, owner decision 2026-12-01). Absent: not a count.
+       */
+      readonly countLike?: true;
+    } & RangeFrame);
 
 /** A log volume result: the level frames and what the server planned and sent. */
 export type VolumeResult = RangeFrame & { readonly planned: LogqlPlannedQuery };
@@ -399,11 +467,12 @@ interface DecodedStream {
 export function decodeLogs(body: unknown): LogsResult {
   const b = object(body, '');
   if (b['kind'] === 'series') {
-    return {
-      kind: 'series',
-      planned: decodeLogqlPlanned(b['planned'], '/planned'),
-      ...decodeRangeFrame(b),
-    };
+    const planned = decodeLogqlPlanned(b['planned'], '/planned');
+    const frame = decodeRangeFrame(b);
+    // A count of log lines: every step on the grid, NaN where no line was counted (T27-002).
+    if (!isLogCountQuery(planned.query)) return { kind: 'series', planned, ...frame };
+    const series = onGrid(frame.series, frame.startMs, frame.endMs, frame.stepMs);
+    return { kind: 'series', planned, ...frame, series, countLike: true };
   }
   if (b['kind'] !== 'streams') throw new DecodeError('/kind', 'expected streams or series');
   const planned = decodeLogqlPlanned(b['planned'], '/planned');

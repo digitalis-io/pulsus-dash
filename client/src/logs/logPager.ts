@@ -9,6 +9,7 @@
 import type { Api } from '../api/Api';
 import { ApiError, type LabelFilter, type LogsRequest, type VarValue } from '../api/types';
 import type { Completeness, LogqlPlannedQuery, LogsResult } from '../data/decode';
+import { withTimeout } from '../data/requestTimeout';
 import { LogBuffer, type AcceptOutcome, type BufferCaps, type OrdRange } from './logBuffer';
 
 export const PAGE_LIMIT = 1000;
@@ -214,7 +215,10 @@ export class LogPager {
     const req = this.requestOf(cursor);
     this.ends = { ...this.ends, [end]: LOADING };
     this.changed();
-    const promise = this.api.queryLogs(this.input.tenant, req, controller.signal).then(
+    // Bounded (`withTimeout`): a stalled page settles as a `timeout` error, shown as the end's error.
+    const promise = withTimeout(controller.signal, (s) =>
+      this.api.queryLogs(this.input.tenant, req, s),
+    ).then(
       (r) => {
         this.settled(end, controller, () => {
           this.answered(end, k, r);

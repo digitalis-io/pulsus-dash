@@ -31,9 +31,17 @@ export interface TimeContext {
   timeZone: string;
   anchorMs: number;
   dispatch: (a: ContextAction, o?: { replace?: boolean }) => void;
+  /** Refresh now (the user's): the anchor and the refresh epoch move; everything held refetches. */
   refreshNow: () => void;
+  /**
+   * An auto-refresh tick: the anchor moves; the epoch moves only when the window does not, so a
+   * relative tick reuses what is still fresh (the range store refetches only the head).
+   */
+  refreshTick: () => void;
   /** `useSyncExternalStore(clock.subscribe, clock.epoch)`. */
   refreshEpoch: number;
+  /** `clock.manual()`: the count of Refresh now (a panel never holds its time over one). */
+  manualEpoch: number;
   /** The URL's zone (`tz`, #294), or null for the browser's. */
   zoneParam: string | null;
   /** Sets the session's zone in the URL, or removes it (null: the browser's). */
@@ -46,6 +54,7 @@ export function useTimeContext(): TimeContext {
   const timeZone = useTimeZone();
   const anchorMs = useSyncExternalStore(clock.subscribe, clock.anchor);
   const refreshEpoch = useSyncExternalStore(clock.subscribe, clock.epoch);
+  const manualEpoch = useSyncExternalStore(clock.subscribe, clock.manual);
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const queryClient = useQueryClient();
@@ -83,18 +92,60 @@ export function useTimeContext(): TimeContext {
   // included, are cancelled (`invalidateQueries` alone would reuse a first fetch), then the active
   // queries rerun and the rest are marked to refetch when they are next observed. `cancelQueries`
   // aborts synchronously, so no `await` is needed before the new fetch. Then too, the refresh epoch
-  // moves (plan #66 Part C §3.3): a moved window changes every key, so it moves only when none would.
+  // moves (plan #66 Part C §3.3). Refresh now (the user's) always moves it, a moved window included
+  // (`refreshedManually`), and cancels and refetches every `['data']` query, so every held bucket
+  // (the visible run, the flanks and the ladder) is fetched again. An auto-refresh tick moves the
+  // epoch only when the window does not move, and never cancels: it invalidates the queries that are
+  // not fetching, and a panel with a request in flight keeps its time until that lands (`heldTime`).
+  const refresh = useCallback(
+    (manual: boolean) => {
+      clock.tick();
+      const a = clock.anchor();
+      const moved =
+        resolveTimeString(search.from, a, timeZone) !== window.fromMs ||
+        resolveTimeString(search.to, a, timeZone) !== window.toMs;
+      if (manual) {
+        clock.refreshedManually();
+        if (moved) return;
+        void queryClient.cancelQueries({ queryKey: ['data'] });
+        void queryClient.invalidateQueries({ queryKey: ['data'] });
+        return;
+      }
+      if (moved) return;
+      clock.refreshed();
+      // No query of a busy panel (any of its queries, `['data', 'panel', tenant, id, …]`, still
+      // fetching: a multi-query panel's slots refresh together, never mixing cycles), and not a
+      // panel run of another window (`[…, fromMs, toMs, baselineMs]`): a panel that kept its time
+      // over an earlier tick takes this one's on its next render.
+      const panelOf = (k: readonly unknown[]): string | null =>
+        k[1] === 'panel' ? JSON.stringify([k[2], k[3]]) : null;
+      const busy = new Set<string>();
+      for (const q of queryClient.getQueryCache().findAll({ queryKey: ['data', 'panel'] })) {
+        const p = panelOf(q.queryKey);
+        if (p !== null && q.state.fetchStatus === 'fetching') busy.add(p);
+      }
+      void queryClient.invalidateQueries({
+        queryKey: ['data'],
+        predicate: (q) => {
+          if (q.state.fetchStatus === 'fetching') return false;
+          const p = panelOf(q.queryKey);
+          if (p === null) return true;
+          if (busy.has(p)) return false;
+          return (
+            q.queryKey.length !== 12 ||
+            (q.queryKey[9] === window.fromMs && q.queryKey[10] === window.toMs)
+          );
+        },
+      });
+    },
+    [clock, queryClient, search, timeZone, window],
+  );
   const refreshNow = useCallback(() => {
-    clock.tick();
-    const a = clock.anchor();
-    const moved =
-      resolveTimeString(search.from, a, timeZone) !== window.fromMs ||
-      resolveTimeString(search.to, a, timeZone) !== window.toMs;
-    if (moved) return;
-    clock.refreshed();
-    void queryClient.cancelQueries({ queryKey: ['data'] });
-    void queryClient.invalidateQueries({ queryKey: ['data'] });
-  }, [clock, queryClient, search, timeZone, window]);
+    refresh(true);
+  }, [refresh]);
+  const refreshTick = useCallback(() => {
+    refresh(false);
+  }, [refresh]);
 
   const urlZone = zoneParam(params);
   const setZone = useCallback(
@@ -113,7 +164,9 @@ export function useTimeContext(): TimeContext {
     anchorMs,
     dispatch,
     refreshNow,
+    refreshTick,
     refreshEpoch,
+    manualEpoch,
     zoneParam: urlZone,
     setZone,
   };

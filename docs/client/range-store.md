@@ -47,6 +47,7 @@ bucket (no future buckets).
 | no bar chart baseline run | a bar chart with a baseline offset or its ghost |
 | not degraded (#147) | a degraded run |
 | not bypassed (below) | a bypassed identity |
+| no `rank` (a run per step) | a ranked run (#543, [stable top-k](panels.md#stable-top-k-543)): its set depends on the whole window, so it is one direct request, never cut into buckets |
 
 Flanks and the ladder are for these line panels and Explore's chart. Board panels of other kinds
 keep one request per window: their recorded e2e data selects windows by start, and their pan and
@@ -101,7 +102,18 @@ is never stored, nor is a response under another scope.
 | volatile | `s.epoch === v.epoch` and `s.anchorMs === v.anchorMs` |
 
 So pans and zooms reuse everything; a relative-window refresh (the anchor moves) refetches only the
-volatile and the new buckets (**live extension**); Refresh now (a new refresh epoch) refetches all.
+volatile and the new buckets of the visible run (**live extension**); Refresh now always moves the
+refresh epoch, a relative window included (`refreshNow`; an auto-refresh tick uses `refreshTick`,
+which does not when the window moves), so it refetches every held bucket: the visible run, the
+flanks and the ladder.
+
+The background passes (the flanks and the zoom-out ladder) take a looser rule, `prefetchFresh`: a
+volatile bucket of theirs fetched under the view's refresh epoch at an anchor at most
+`PREFETCH_MAX_AGE_MS` (2 min) older is kept. So an auto-refresh tick (every 30 s on a typical
+board) sends one request per line panel, its visible head, not its flanks and both ladder levels
+too; they are fetched again once they are older than 2 min, or at once when a pan or zoom makes them
+the visible run (the visible run is always held to the strict rule above). A flank bucket kept this
+way is a stale span of the held data (hatched where it is drawn) until it is fetched again.
 Held buckets that are not fresh are **stale**: they are still drawn, under a subtle 45° hatch in
 the unknown state colour at 12 % (`data-stale-span`, PRF-026, T04-018), until their refetch lands.
 
@@ -142,7 +154,7 @@ their volume.
 
 | Producer | When |
 |---|---|
-| the **zoom-out ladder** | after a line view's flanks are fresh: 3× and 9× the window about its centre, each at its own `promGrid` step (two points per CSS px), `background`; a level at the view's step or the previous level's is skipped |
+| the **zoom-out ladder** | after a line view's flanks are fresh (`prefetchFresh`): 3× and 9× the window about its centre, each at its own `promGrid` step (two points per CSS px), `background`; a level at the view's step or the previous level's is skipped; a relative refresh keeps its volatile head up to `PREFETCH_MAX_AGE_MS` |
 | **coarse first** (PRF-027) | a cold line view (nothing held at its step, no fill covering it): a run at `coarseStep` (`promGrid` at a quarter of the sample width: half a point per CSS px) `interactive`, then the fine run `refine` once the view has been unchanged for 120 ms (T07-011); skipped when the coarse step equals the fine one. A failed coarse pass fails the load at once (its error is the panel's) |
 | the **fill** | `peekFilled`: missing visible buckets drawn from the family's other steps at their own sample times (never resampled), the step nearest the view's by ratio (a tie to the finer); a span nothing covers is a gap |
 

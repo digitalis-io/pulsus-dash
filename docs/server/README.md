@@ -34,6 +34,9 @@ build/pulsus-dash serve --config my.yaml     # as pulsus_app
 `unknown`. `make build` is described in [Serving the client](#serving-the-client); a binary from
 `make server-build` has no client and refuses to `serve` unless `--api-only` is given.
 
+For production, `make release` builds the static release binaries, the DDL and the tarballs; see
+[the deployment guide](../operations/deploy.md).
+
 For a local server with Postgres in containers, use the dev stack: create `dev/local.env`, then
 `make dev-up` starts Postgres, migrates and serves in the foreground
 ([dev stack page](../development/dev-stack.md)).

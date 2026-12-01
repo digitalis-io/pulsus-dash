@@ -233,6 +233,7 @@ carries it too:
 | `histogram` | the result is histogram buckets | auto-vis rule 5 (heatmap) and rule 6 |
 | `partition` | present and true only when the values are the parts of a whole (#175, T22 §4.5): a top-level `count by (L)` of anything, or a top-level `sum by (L) (rate(m[…]))` or `sum by (L) (increase(m[…]))` where `m` is a counter by its metadata (a `_total` suffix alone is not enough); L is exactly one label, `without` never counts; absent otherwise and for LogQL | auto-vis row 11 picks a pie for 2–6 parts of a whole |
 | `step_ms`, `rate_window_ms` | the step planned at; the window of an applied rewrite | — |
+| `rank` | present when the request sent `rank` and the text has a `topk` or `bottomk` anywhere: the set kept, or why the text ran per step ([Stable top-k](#stable-top-k)) | the panel's and Explore's rank note |
 
 ### Refusals
 
@@ -492,6 +493,87 @@ There is no LogQL parser. The upstream LogQL parser package is licensed AGPL-3.0
 off the `ci:go-licenses` allowlist; its module needs `replace` directives that a dependent module
 ignores, and pins a pre-release PromQL parser below `v0.316.0`. LogQL planning needs no parse
 (ADR-0021 §5): the selector reader below finds what Classify needs, and the byte guard backs it.
+
+### Stable top-k
+
+Implements [SRF-079](../../designs/product/04-surfaces.md#srf-079--stable-top-k-over-the-visible-range),
+[T07-032](../../designs/technical/T07-scene-query-planner.md) (§4.15) and
+[ADR-0070](../../designs/adr/0070-stable-top-k-in-the-bff.md) (#543). PromQL evaluates `topk` and
+`bottomk` at every step, so a range chart of `topk(10, X)` draws broken fragments of many series. A
+range request may carry `rank` (`mean`, `max`, `p95` or `last`); the BFF then keeps one set of k
+series over the whole window. Without `rank` the text runs as written, as before. The instant
+route refuses `rank` (400 `/rank` `field.unknown`), and a value outside the four is 400 `/rank`
+`field.range`; both come before any upstream request. The alert evaluator and backtests send none.
+
+**The spine** (`internal/pulsusdb/prom/rank.go`, `readSpine`). After the rate switch, `prom.Plan`
+parses the filtered text and walks down from its root while it finds parentheses, `sort` and
+`sort_desc`, unary minus (unary plus is ignored), and `+ - * /` with a number literal on either
+side, until it reaches a `topk` or `bottomk`:
+
+| Raw text | Sent | `planned.rank` |
+|---|---|---|
+| `topk(10, x)` | `x` | `{applied: true, op: topk, k: 10, by}` |
+| `sort_desc(bottomk(3, x))` | `x` | bottomk 3, then sorted by the statistic, descending |
+| `1 - topk(5, a / b)` | `a / b` | topk 5, then `1 - v` at each point |
+| `-1 * topk by (ns) (2, x)` | `x` | `grouped: true`, then `-1 * v` |
+| `topk(1001, x)`, `topk(scalar(y), x)`, `topk(2.5, x)` | as written | `{applied: false, reason: k}` |
+| `sum(topk(5, x))`, `topk(5, x) > 3`, `topk(5, x) or y` | as written | `{applied: false, reason: shape}` |
+| `rate(x[5m])`, or a text that does not parse | as written | absent |
+
+`k` must be a number literal, an integer from 1 to 1000 (variables are substituted first, so
+`topk($k, x)` with `k=5` ranks 5). The sent text is the exact bytes of the top-k's inner expression,
+one segment, so an error position in it maps back to the raw text by its offset; `expanded` keeps
+the whole text, and the 65 536-byte limit applies to what is sent.
+
+**The selection** (`SelectRanked`). The route reads every series of the inner expression, computes
+its statistic over its present points, and keeps the k best of each group (the `by` labels, or
+every label but the `without` labels and `__name__`), at most k series per group in memory:
+
+| Statistic | Value |
+|---|---|
+| `mean` | as `avg_over_time`: any NaN, or both +Inf and −Inf, is NaN; else an infinity wins; else a Kahan-compensated mean that switches to an incremental mean before the sum would overflow |
+| `max` | the largest value, NaN skipped |
+| `p95` | as `quantile_over_time(0.95)`, NaN skipped (a selection, not a sort) |
+| `last` | the last value, NaN skipped |
+
+**Finite samples** (#549). `rank_finite: true` beside `rank` ranks on finite samples only, as a
+reducing panel's reducer reads them: `last`, `mean` and `max` (and `p95`) skip NaN and ±Inf, so
+`last` is the last finite value and `mean` the mean of the finite values; a series with no finite
+sample ranks as NaN. Board bar charts, pies, bullets, gauges, bar gauges and range stats and
+tables send it when they rank by their reducer; range charts, Explore and an explicit `rankBy` do
+not. Without `rank` it has no effect. With A `[1, +Inf]` and B `[100, 100]`, `topk(1, …)` by `last`
+keeps A, and with `rank_finite` keeps B.
+
+`topk` keeps the largest and `bottomk` the smallest; a NaN statistic (a series with no value
+included) is never kept before a number, and a tie goes to the label set that sorts first. The kept
+series stream in upstream order. Then the outer operations apply, innermost first, at each present
+point, in float64 as PromQL does (`x/0` is ±Inf, `0/0` NaN): arithmetic and negation drop
+`__name__`; `sort` and `sort_desc` reorder by the statistic of the new values, NaN last. Two kept
+series that share a label set once the name is dropped merge when they never overlap, and answer
+422 `too_broad`, "vector cannot contain metrics with the same labelset", when both have a point at
+one step (PromQL's error).
+
+**Fallback and errors.** A read of the inner expression that is cut (`MaxPoints`, or any
+truncation the completeness reports) is never ranked: the route closes it, plans the text without
+`rank` and sends it as written, within the same `timeout_ms`; `planned.query` is that text and
+`planned.rank` is `{applied: false, by, reason: too_many, series: n}` with the count read before
+the cap (the log line `promql_rank_fallback` records it). An upstream error while reading, or the
+collision, answers the full error envelope with `planned`; nothing is streamed until the read
+ends, so a ranked response's first byte comes after the whole inner read. JSON and DSF stream the
+kept set the same way.
+
+| Member | When |
+|---|---|
+| `applied`, `by` | always |
+| `op`, `k` | applied |
+| `grouped` | applied, with a `by` or `without` clause |
+| `reason` | declined: `k`, `shape` or `too_many` |
+| `series` | `too_many`: the series read before the cap |
+
+Measured on the development PulsusDB (ADR-0070): reading the inner expression costs about what the
+per-step query costs (1.5 s for 217 series over 6 h at 60 s), and the selection takes about 6 ms
+for 577 series × 1 008 points by p95 (`bench:stable-topk-select`,
+`go test ./internal/pulsusdb/prom -bench StableTopKSelect`).
 
 ## LogQL planning
 

@@ -707,21 +707,48 @@ The board route requests it when it mounts, alongside the board's read. One Susp
 every grid of the board (the top panels and each section's), so they appear together: until the
 chunk arrives the board shows an empty, `aria-busy` container, and no grid is placed above another
 that has not yet loaded (a panel below the fold never sees the viewport and never queries, T07-012). Both are listed in `bundle-budgets.json` and checked against
-the 123 KB brotli `lazyChunk` budget (sizes in [JavaScript supply chain](supply-chain.md#react-grid-layout);
+the 124 KB brotli `lazyChunk` budget (sizes in [JavaScript supply chain](supply-chain.md#react-grid-layout);
 after #111 the board chunk is 16 788 bytes and the grid 18 112).
 
 **Panel editor** (`PanelEditor.tsx`, #90; IA-015, T08-017). The editor is the kit's `ModalDialog`
-with `size="editor"`: a centred window of `--size-dialog-editor-width` × `--size-dialog-editor-height`
-(800 × 720), capped to the viewport less 24 px a side, with no drag handle or resize affordance,
-over the kit's `--backdrop`. The page renders it while Edit mode has a selected panel (`key` = the
-panel id, so a switch remounts it); Done, Escape and a backdrop click dispatch `select(null)`, and
-the draft is never reverted. Its tree is `PanelPreview`, then Title, Query language, Query (both
-columns) and Visualisation in a two-column grid that scrolls vertically, then Remove panel, a
-mirror of the page's save status (`role="status"`, "Save status": the board behind is `aria-hidden`
-while the modal is open) and Done. Focus return: when `selected` goes from an id to null in Edit
-mode, `BoardEditor` calls `focusAfterEditor(document, id)` one animation frame later (after the
-overlay's own restore), which focuses the panel's `[data-panel-menu]` button, else the toolbar's
-`[data-board-add]` Add panel.
+with `size="workspace"` (owner decision 2026-12-01; the widget editor, `WidgetEditor.tsx`, uses it
+too): a window that fills the viewport less `--size-dialog-workspace-inset` (24 px) a side, 16 px
+(`--size-dialog-workspace-inset-sm`) under 720 px wide, at most `--size-dialog-workspace-width`
+(1600 px) wide, with no drag handle or resize affordance, over the kit's `--backdrop`. The title
+and the foot stay put and the body fills the rest. The page renders it while Edit mode has a
+selected panel (`key` = the panel id, so a switch remounts it); Done, Escape and a backdrop click
+dispatch `select(null)`, and the draft is never reverted.
+
+Its body is a workspace (`[data-editor-workspace]`), then Remove panel, a mirror of the page's save
+status (`role="status"`, "Save status": the board behind is `aria-hidden` while the modal is open)
+and Done. The workspace's DOM order, which is also its Tab order, is: `PanelPreview`, the **Preview
+height** splitter, Query language and the queries (`[data-editor-queries]`), the **Column width**
+splitter, then Title, Visualisation and its options (`[data-editor-options]`).
+
+- **1200 px wide and up:** two columns. The left column (`--editor-main-share`, 62 % by default)
+  holds the preview, at `--editor-preview-share` of the column's height (40 % by default, at least
+  `--size-editor-preview-min`, 280 px), over the queries; the right column holds the options. The
+  queries and the options scroll on their own.
+- **Under 1200 px:** one scrolling column. The preview is sticky at its top at 35 % of the
+  workspace's height, and the splitters are hidden.
+- **Splitters** (`EditorSplit.tsx`): APG window splitters (`role="separator"`, focusable, value in
+  per cent). A pointer drag moves them; the arrow keys step 2 % (Shift: 10 %); Home and End go to
+  the bounds (preview 15–80 %, left column 40–75 %). The splits are kept in `sessionStorage`
+  (`pulsus-dash.editor.splits`), or in module memory when storage fails, so the next editor in
+  the session opens with them. The page writes them as custom properties on the workspace
+  (`style.setProperty`, no inline style attribute).
+- **Query editors:** at least 3 lines tall, they grow with their text up to 40 % of the left
+  column (of the workspace when narrow) and then scroll; long lines soft-wrap (the `wrap` prop of
+  `QueryEditorHost`, CodeMirror's `lineWrapping`), so there is no horizontal scrollbar. The host
+  sets `--query-editor-max-height: none`, which the editor theme reads inside its shadow root, so
+  the host, not CodeMirror's scroller, caps and scrolls. The host is `resize: vertical`; once
+  dragged, its own height holds and the cap no longer applies. An expression ref stays a one-line
+  field.
+
+Focus return: when `selected` goes from an id to null in Edit mode, `BoardEditor` calls
+`focusAfterEditor(document, id)` one animation frame later (after the overlay's own restore),
+which focuses the panel's `[data-panel-menu]` button, else the toolbar's `[data-board-add]` Add
+panel.
 
 **Render scope** (#111; PRF-005, T05 §4.3). The panels stay mounted across View and Edit mode,
 and a mode change renders none of them:

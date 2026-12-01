@@ -1,5 +1,5 @@
 /**
- * Board spec v27 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
+ * Board spec v28 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
  * Part 1 §3.2–3.4, v4 by plan #215 §3.7: tags, accepted and kept; v5 by plan #198 Part 1 §4.1:
  * widgets, query optional, text and clock; v6 by plan #216 Part 1 §4.1: the board list; v7 by plan
  * #234 Part 1 §3.3: the geomap; v8, the units version, by #290 §3.1: `vis.unit`; v9, the variables
@@ -18,7 +18,8 @@
  * `nulls`, `connectBelowMs` and `gapAboveMs`; v24, the axes version, by #408: `vis.axes`; v25, the
  * table-instant version: a table's `options.queryType`; v26, the gauge version, by #430: the kinds
  * `gauge` and `bullet`, a bullet's `target` and a gauge's `bands`; v27, the colour-by version, by
- * #484: a line's `colourBy`): the server's validator
+ * #484: a line's `colourBy`; v28, the rank version, by #543: a query's `rankBy`): the server's
+ * validator
  * (`server/internal/spec/shape.go`, `validate.go`) ported to parsed JSON, canonical JSON and panel
  * ids. The two are held together by the shared fixtures `api/fixtures/board-spec/`.
  *
@@ -27,6 +28,7 @@
  * only ever sends `JSON.stringify` output).
  */
 import { MAX_PANEL_QUERIES, QUERY_REFS } from './panelQueries';
+import { RANK_BY } from './rank';
 import { checkVariables } from './variablesSpec';
 import type {
   BoardSpec,
@@ -132,6 +134,16 @@ export const MIN_THRESHOLD_ABS = 1e-9;
 export const MAX_THRESHOLD_ABS = 1e15;
 
 const QUERY_LANGS: readonly string[] = ['promql', 'logql'];
+/** A query's rankBy values (board spec v28, #543; the Go `rankStats`). */
+const RANK_STATS: readonly string[] = RANK_BY;
+/** A multi-query panel's ref as parsed: unvalidated JSON. */
+interface RefShape {
+  readonly ref: string;
+  readonly lang: string;
+  readonly text: string;
+  readonly legendFormat?: string;
+  readonly rankBy?: string;
+}
 /** A multi-query panel's ref languages (board spec v15, the Go `refLangs`). */
 const REF_LANGS: readonly string[] = ['promql', 'logql', 'expression'];
 /** Two or more refs are `queries`; one is `query` (the Go `minPanelQueries`). */
@@ -327,8 +339,9 @@ const panelShape = [
   req('id', tString),
   req('title', tString),
   req('grid', obj(gridShape)),
-  // Optional from board spec v5: the rules pass requires it on a data panel (plan #198 Part 1).
-  opt('query', obj([req('lang', tString), req('text', tString)])),
+  // Optional from board spec v5: the rules pass requires it on a data panel (plan #198 Part 1);
+  // rankBy from v28 (#543).
+  opt('query', obj([req('lang', tString), req('text', tString), opt('rankBy', tString)])),
   // Board spec v15 (#204): a multi-query panel's refs; the rules pass requires one of the two.
   opt('queries', {
     kind: 'array',
@@ -337,6 +350,7 @@ const panelShape = [
       req('lang', tString),
       req('text', tString),
       opt('legendFormat', tString),
+      opt('rankBy', tString),
     ]),
   }),
   req('vis', obj(visShape)),
@@ -688,10 +702,8 @@ function checkRules(c: Collector, b: BoardSpec): void {
       else placed.push(p.grid);
       // Board spec v5 (T24-003): a widget has no query, a data panel needs one; a panel of an
       // invalid kind reports only its kind. `p` is unvalidated JSON here: the union does not hold.
-      const q: { lang: string; text: string } | undefined = p.query;
-      const qs:
-        readonly { ref: string; lang: string; text: string; legendFormat?: string }[] | undefined =
-        p.queries;
+      const q: { lang: string; text: string; rankBy?: string } | undefined = p.query;
+      const qs: readonly RefShape[] | undefined = p.queries;
       const widget = isWidgetKind(p.vis.kind);
       if (q !== undefined && widget) c.add(`${pp}/query`, 'board.panel.query.forbidden');
       else if (q === undefined && qs === undefined && VIS_KINDS.includes(p.vis.kind) && !widget) {
@@ -699,6 +711,7 @@ function checkRules(c: Collector, b: BoardSpec): void {
       } else if (q !== undefined) {
         str(`${pp}/query/lang`, q.lang, oneOf(QUERY_LANGS, 'board.query.lang.invalid'));
         str(`${pp}/query/text`, q.text, queryText);
+        rankBy(`${pp}/query/rankBy`, q.lang, q.rankBy);
       }
       if (qs !== undefined) queries(pp, qs, widget, q !== undefined, p.vis.kind);
       str(`${pp}/vis/kind`, p.vis.kind, oneOf(VIS_KINDS, 'board.vis.kind.invalid'));
@@ -727,12 +740,24 @@ function checkRules(c: Collector, b: BoardSpec): void {
   };
   const queryText = (s: string): string | null =>
     utf8Bytes(s) > MAX_QUERY_BYTES ? 'board.query.text.tooLong' : null;
+  // A query's stable top-k statistic (`validate.go` `rankBy`, board spec v28, #543), after its
+  // text: one of RANK_STATS, on a PromQL query only.
+  const rankBy = (pointer: string, lang: string, r: string | undefined): void => {
+    if (r === undefined) return;
+    str(pointer, r, (s) =>
+      !RANK_STATS.includes(s)
+        ? 'board.query.rankBy.invalid'
+        : lang !== 'promql'
+          ? 'board.query.rankBy.lang'
+          : null,
+    );
+  };
   // A multi-query panel's refs (`validate.go` `queries`, board spec v15, #204), after query: none
   // on a widget, not beside query (each only that); 2 to 4, none on logs; per ref its ref, language
   // (one data language), text and legend name; then at least one data ref.
   const queries = (
     pp: string,
-    qs: readonly { ref: string; lang: string; text: string; legendFormat?: string }[],
+    qs: readonly RefShape[],
     widget: boolean,
     single: boolean,
     kind: string,
@@ -775,6 +800,7 @@ function checkRules(c: Collector, b: BoardSpec): void {
           isLegendFormat(s) ? null : 'board.legendFormat.invalid',
         );
       }
+      rankBy(`${ip}/rankBy`, x.lang, x.rankBy);
     });
     if (qs.length > 0 && qs.every((x) => x.lang === 'expression')) {
       c.add(qp, 'board.queries.expression.only');

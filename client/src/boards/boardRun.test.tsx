@@ -272,7 +272,7 @@ describe('unit:panel-run-baseline', () => {
     await off.settle(off.calls[1], rangeByVersion());
     await off.settle(off.calls[2], rangeByVersion(0.5));
     await waitFor(() => {
-      expect(off.latest.run?.outcome?.key[10]).toBe(DAY);
+      expect(off.latest.run?.outcome?.key[11]).toBe(DAY);
     });
     expect(off.latest.run?.outcome?.baseline).toMatchObject({ kind: 'series' });
 
@@ -296,7 +296,7 @@ describe('unit:panel-run-baseline', () => {
       expect(line.latest.run?.outcome).not.toBeNull();
     });
     expect(line.calls).toHaveLength(1);
-    expect(line.latest.run?.outcome?.key[10]).toBeNull();
+    expect(line.latest.run?.outcome?.key[11]).toBeNull();
     expect(line.latest.run?.outcome?.baseline).toBeUndefined();
   });
 });

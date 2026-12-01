@@ -12,6 +12,7 @@ import { t } from '../i18n/t';
 import type { LogPagerInput, LogPagerState } from '../logs/logPager';
 import type { StatusView } from '../pages/explore/QueryStatus';
 import { framePlan, type FramePlan } from '../vis/framePlan';
+import { COUNT_STYLE } from '../vis/style';
 import { panelUnits } from '../vis/units';
 import { overQueryLimit } from './querySize';
 import { errorView, refusalText } from './statusText';
@@ -124,9 +125,10 @@ export function volumePlan(v: VolumeResult): { readonly spec: VisSpec; readonly 
 const NO_UNITS = panelUnits(undefined, 'line', false);
 
 /** `framePlan('line', {kind:'series', source:'range', series, stepMs, completeness}, {isolatedKey:
- *  null, title: t('explore.result.title'), units: none})`: a log metric ignores `vis.unit`. */
+ *  null, title: t('explore.result.title'), units: none})`: a log metric ignores `vis.unit`. A count
+ *  of log lines (`countLike`) draws a step with no sample as 0 (`COUNT_STYLE`, T27-002). */
 export function metricPlan(s: SeriesResult): FramePlan {
-  return framePlan(
+  const plan = framePlan(
     'line',
     {
       kind: 'series',
@@ -137,6 +139,8 @@ export function metricPlan(s: SeriesResult): FramePlan {
     },
     { isolatedKey: null, title: t('explore.result.title'), units: NO_UNITS },
   );
+  if (s.countLike !== true || plan.notice !== null || plan.spec.kind !== 'line') return plan;
+  return { ...plan, spec: { ...plan.spec, style: COUNT_STYLE } };
 }
 
 /** The first page's error: `state.tail.error` when `phase === 'failed'`, else null. */

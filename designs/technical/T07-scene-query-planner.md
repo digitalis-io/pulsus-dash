@@ -3,16 +3,16 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.17-rc · 2026-11-29 |
+| **Version** | 1.20-rc · 2026-12-01 |
 | **Milestone** | M-UI1 (metrics, step/level, dedupe, cancel, passes P0–P4, human budgets, expressions) → M-UI2 (all signals, R2/R9 fallbacks, fusion, approach prefetch) → M-UI3 (local placement, R5/R6 fallbacks, Postgres fallback pyramids, level-split) → M-UI4 (virtual sources, BFF joins, agent budgets) → M-UI5 (Board variables, 200 viewports) |
-| **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
+| **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
 | **Source draft** | plans/tech/T07-scene-query-planner.md (not tracked) |
 
 ## 0. Applicability under ADR-0015 and ADR-0014 (2026-11-19)
 
 The planner runs in the Go BFF ([ADR-0015](../adr/0015-go-bff.md)); the browser is a TS application
 with the chart engine later ([ADR-0014](../adr/0014-typescript-react-web-client.md)). The pipeline,
-the rules T07-001 to T07-031 and the budgets stand, except that every rule or structure that needs a
+the rules T07-001 to T07-032 and the budgets stand, except that every rule or structure that needs a
 parsed query applies only from the later parser design (table below). Rust specifics map as follows:
 
 | Was | Now |
@@ -27,14 +27,17 @@ parsed query applies only from the later parser design (table below). Rust speci
 
 **v1: queries are opaque except for the planning rewrites.** No part of the planner normalises,
 fuses or re-prints query text. The only rewrites are the closed list of
-[ADR-0021](../adr/0021-query-planning-is-server-side.md): variable and macro substitution, and the
-PromQL counter and histogram rate wraps of the exact source bytes. `LogicalKey` hashes the planned
-text. A query is the **v1 IR** of §5.2: an `OpaqueQuery{lang, kind, text}` whose `text` is sent to
+[ADR-0021](../adr/0021-query-planning-is-server-side.md): variable and macro substitution, the
+PromQL counter and histogram rate wraps of the exact source bytes, and (from
+[ADR-0070](../adr/0070-stable-top-k-in-the-bff.md), T07-032) the stable top-k unwrap of a ranked
+range query, which sends the exact bytes of the top-k's inner expression. `LogicalKey` hashes the
+planned text and the request's rank. A query is the **v1 IR** of §5.2: an `OpaqueQuery{lang, kind, text}` whose `text` is sent to
 PulsusDB byte-for-byte as planned (after substitution by the language module, M-UI1, ADR-0021).
 
 | Planner feature | v1 behaviour (no parse) | From the parser design |
 |---|---|---|
-| Identity (§4.2) | `LogicalKey = xxh3_128(signal, lang, kind, text bytes, shape)` on the **exact** text: no trimming, no whitespace or comment normalisation | Canonical printing (§4.2) |
+| Identity (§4.2) | `LogicalKey = xxh3_128(signal, lang, kind, text bytes, shape, rank)` on the **exact** text: no trimming, no whitespace or comment normalisation; `rank` is the stable top-k statistic of the request (T07-032), empty for none, so a ranked and a per-step answer of one text are two keys | Canonical printing (§4.2) |
+| Stable top-k (T07-032, #543) | A range request with `rank` and a top-k on the spine of §4.15 sends the inner expression and keeps one set in the BFF; anything else runs as written and says why | — |
 | Planning rewrites | `prom.Plan` / `logs.Plan` (ADR-0021) | unchanged |
 | Step, level, alignment (§4.3, T07-003, T07-004) | Unchanged: they depend on the viewport range and width, not on the text | — |
 | Exactness prediction (§4.3, T07-005) | `Predicted{level}` from the range→level rule alone (`predict_exactness(level)`); `RawExact` only when the level is `None` | Per-function rollup eligibility |
@@ -123,6 +126,7 @@ JSON form and is held to the same semantics by shared fixtures (§0).
 | [AUD-041](../product/01a-audiences-and-perspectives.md#aud-041--show-data-trust) | §4.6 (Completeness per viewport, `data_age_ms`) | `itest:completeness-trailer` (T06 co-owns) |
 | [VIZ-027](../product/05-visualisation-catalogue.md#viz-027--coverage-meter-on-every-viewport) | §4.6, §4.11, §4.12, T07-024 | `itest:coverage-labels`: each fallback (R2, R5, R6, R9, Postgres pyramids, virtual sources, withheld families) produces a non-empty coverage label; a complete result reports 100 % |
 | [SRF-028](../product/04-surfaces.md#srf-028--query-explain) | §4.10 (plan explain, on-demand PulsusDB explain) | `itest:explain-matches-headers`: for a seeded 7-day query, the explain view's rollup, rows read and server time equal the PulsusDB explain response |
+| [SRF-079](../product/04-surfaces.md#srf-079--stable-top-k-over-the-visible-range) | §4.15, T07-032, §4.14 (sources not ranked) | `unit:stable-topk-detect`, `unit:stable-topk-select`, `itest:stable-topk`, `itest:stable-topk-collide`, `itest:stable-topk-cap`, `itest:stable-topk-decline`, `itest:plan-authority` (ranked and fallback), `bench:stable-topk-select` |
 | [SRF-030](../product/04-surfaces.md#srf-030--metrics-auto-vis-and-multiple-queries) | §4.14 (multi-query expressions), T07-030 | `itest:planner-expressions`: queries A and B plus `A / B` return three result sets; in v1 (§0) from three physical queries with the expression sent as expanded text (§4.14), including `unit:expr-expand-line-comment`, and from two once T07-030 applies; the expression equals PulsusDB's own `A / B` within float tolerance |
 | [INT-028](../product/03-interaction-model.md#int-028--live-mode) | §4.13 (LIVE head refresh), T07-028 | `itest:planner-live-refresh`: in LIVE, only the head tile is re-fetched each step, by delta; a hidden tab suspends refresh |
 | [INT-030](../product/03-interaction-model.md#int-030--comparison-baseline-ghost) | §4.1 (Context baseline), §4.4 | `itest:planner-baseline`: toggling the baseline ghost plans one extra physical query per series query (shifted range), served from cache when already held |
@@ -247,6 +251,9 @@ virtual-source resolution and no rewrite beyond ADR-0021's list. Because its sco
 template of §0 embeds the text as its single operand, byte for byte; it is composition around the
 text, not a rewrite of it, and the reserved-name guard runs on the user's text first. *(#116.)* The
 template is composed by the planner (`logs.Plan`), and the core sends the planned text unchanged.
+*(#543, [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md).)* The list gains the stable top-k
+unwrap (T07-032): a ranked range request sends the exact bytes of its top-k's inner expression; the
+selection and the outer operations run in the BFF on the answer, never on the text.
 
 ### 4.3 Resolution: step from pixel width, and rollup level selection
 
@@ -520,6 +527,16 @@ Store-backed panels are fresh per bucket, not per window epoch: a return to an e
 painted from held data without a query; a relative refresh refetches only the volatile buckets;
 Refresh now refetches every held bucket.
 
+*v1 (refresh churn, 2026-12-01):* a relative refresh refetches only the volatile buckets of the
+visible run. The flanks and the ladder keep a volatile bucket fetched under the same refresh epoch
+for up to 2 min past its anchor (`PREFETCH_MAX_AGE_MS`): an auto-refresh tick sends one request per
+line panel, and the flanks and ladder levels are fetched again when they are older, or when a pan or
+zoom makes them the visible run; Refresh now always moves the refresh epoch, a relative window
+included, so it refetches every held bucket. An auto-refresh tick cancels nothing: a panel with a
+request in flight keeps its window across it, and every request is bounded by a 60 s client timeout ([02](../product/02-information-architecture.md) IA-020);
+panels that send the same non-store request at the same time share one fetch, keyed by the full
+request, the tenant's scope and the refresh epoch (only requests in flight are shared).
+
 #### T07-013 — Changes re-plan only dependents
 **MUST** — A change to a Context member or a Board variable MUST re-bind only the viewports the
 dependency index lists for it. Other viewports keep their generation and their data.
@@ -532,6 +549,12 @@ over the first listed value); the key carries each referenced variable's `VarVal
 (`{values: […]}` or `{all: regex}`) as `[name, value]` pairs, so a pick re-queries only the panels
 whose pairs change. A variable query references only earlier variables, so the lists load in spec
 order and a dependent's list is fetched again when a value it uses changes.
+
+*v1 (refresh churn, 2026-12-01):* a `timeChange` list is fetched again on every change of the
+time range (`from`, `to` or the zone, a return to an earlier range included), not on an auto-refresh tick or Refresh now, which move a relative
+window under the same range. While a list loads for a new window only, the variable keeps its
+newest list, and the lists are compared by content, so a variable whose values do not change
+re-binds no viewport.
 
 #### T07-031 — Structured values render only in allowlisted contexts
 **MUST** — A structured variable value (the literal picks or the All of a defined Board variable,
@@ -1007,10 +1030,87 @@ one ordinary query, planned and keyed on its own (one result set per ref); the c
 (`server/internal/gateway/expressions_test.go`, three physical queries against `pulsus-fake`, the
 expression sent byte for byte, equal to A / B within 1e-12) also reads.
 
+**Expression sources are not ranked (#543).** A data ref that an expression ref names runs per
+step, with no `rank` (T07-032), as the expression's expansion does: the expression is then computed
+over the series the panel shows for the source. When the source would otherwise rank, the panel's
+note says `{ref}: Per step: used by expression {expr}`. The expression itself never sends `rank`.
+Ranking expression inputs is a follow-up.
+
 #### T07-030 — Expressions reuse operand fetches
 **MUST** (from the parser design, §0; v1 uses the expanded form above) — An expression over workbench queries MUST be evaluated from its operands' results on a
 common step grid, without issuing additional physical queries for the operands, and MUST apply the
 join limits of §4.11.3.
+
+### 4.15 Stable top-k over the window (#543, ADR-0070)
+
+PromQL evaluates `topk` and `bottomk` at every step, so a range chart of `topk(10, X)` draws many
+broken fragments. A range request may carry `rank` (`mean`, `max`, `p95` or `last`); absent, the
+text runs as written (PromQL's own, per step). Alerts and backtests never send `rank`
+([T16](T16-alert-evaluator.md) §4.5).
+
+**Who sends it** (client, #543 and #549). A board panel's range run sends `rank` when its text may
+hold a top-k, its query's `rankBy` is not `step`, and its kind either draws a range (`auto`, `line`,
+`bars`, `heatmap`, `stateTimeline`: `rankBy`, mean when absent) or reduces each series to one value
+(`barchart`, `pie`, `bullet`, `gauge`, `bargauge`, `stat`, `table`: `rankBy` when set, else from the
+panel's reducer, a table's first reducer: `last` → `last`, `mean` → `mean`, `max` → `max`, any other
+→ `last`), with `rank_finite`: the statistic then skips NaN and ±Inf as the reducer does (the
+last finite value, the mean and max of the finite values; a series with none ranks as NaN). So a
+reducing panel shows exactly the k items it ranks, by the values it shows; its `mean` reducer
+uses the same compensated arithmetic as the selection's mean. Explore sends it for the
+range-drawing kinds only; an instant run and an expression ref never send it (§4.14).
+
+**Spine.** `prom.Plan` parses the filtered text (after the rate switch) and descends from its root
+through parentheses, `sort` and `sort_desc`, unary minus (unary plus is a no-op), and `+ - * /` with
+a number literal on one side, to a `topk` or `bottomk`. Its `k` must be a number literal, an integer
+from 1 to 1000. The sent text is the exact bytes of the top-k's inner expression `X` (one segment,
+so an error position maps back by its offset); `Expanded` keeps the full text, and the 65 536-byte
+limit applies to `X`. Variables are substituted first: `topk($k, X)` with `k=5` ranks 5.
+
+| Raw | Sent | Planned |
+|---|---|---|
+| `topk(10, x)` | `x` | topk 10 |
+| `sort_desc(bottomk(3, x))` | `x` | bottomk 3, then sort_desc |
+| `1 - topk(5, a / b)` | `a / b` | then `1 - v` |
+| `-1 * topk by (ns) (2, x)` | `x` | per `ns`, then `-1 * v` |
+| `topk(1001, x)`, `topk(scalar(y), x)`, `topk(2.5, x)` | as written | declined: `k` |
+| `sum(topk(5, x))`, `topk(5, x) > 3`, `topk(5, x) or y` | as written | declined: `shape` |
+
+**Selection.** The route reads all of `X`, computes each series' statistic over its present
+points, keeps the best k per group (the `by` labels, or every label but the `without` labels and
+`__name__`), then applies the outer operations with PromQL's semantics and streams the kept series
+in upstream order (or in statistic order under `sort` / `sort_desc`):
+
+| Statistic | Value |
+|---|---|
+| mean | as `avg_over_time`: any NaN, or +Inf with −Inf, is NaN; else an infinity wins; else a Kahan-compensated mean that never overflows |
+| max | the largest value, NaN skipped |
+| p95 | as `quantile_over_time(0.95)`, NaN skipped |
+| last | the last value, NaN skipped |
+
+A NaN statistic (no value included) is never kept before a number; ties go to the label set that
+sorts first. An outer arithmetic operation or negation drops `__name__`; two kept series that then
+share a label set merge, unless both have a point at one step, which is PromQL's error (422
+`too_broad`, "vector cannot contain metrics with the same labelset").
+
+**Fallback.** A read of `X` that is cut (`MaxPoints`, or any truncation) is never ranked: the route
+closes it, plans the text without `rank` and sends it as written, within the same `timeout_ms`. An
+error while reading `X`, or a collision, answers the full error envelope with `planned`; nothing is
+streamed before the read ends.
+
+**The plan says what ran.** `planned.rank` is present iff the request ranked and the text has a
+`topk` or `bottomk` anywhere: `{applied: true, op, k, grouped, by}`, or `{applied: false, by,
+reason}` with `reason` `k`, `shape` or `too_many` (with `series`, the count read before the cap).
+`planned.query` is what was sent last: `X`, or the fallback text.
+
+#### T07-032 — Stable top-k is selected once over the window
+**MUST** — A PromQL range request with `rank` whose text has a `topk` or `bottomk` on the spine of
+§4.15, with an integer `k` from 1 to 1000, MUST send that top-k's inner expression and MUST stream
+exactly the k series of each group that rank best by the statistic over the whole window, with the
+outer operations applied as PromQL applies them. Any other shape, a capped read, or a request
+without `rank` MUST run the text as written, and `planned.rank` MUST say which happened and why. A
+board panel that reduces each series to one value MUST send the statistic its reducer names with
+`rank_finite` (§4.15, "Who sends it"; #549), and a request with `rank_finite` MUST rank on finite
+samples only.
 
 ## 5. Interfaces
 
@@ -1185,6 +1285,11 @@ their own budget, and every physical query appears in the investigation's tool-c
 - **Budget:** simulated agent loops cannot exceed their caps; starvation tests run across tenants
   (`prop:agent-budget`, `sim:tenant-fairness`).
 - **Load:** `load:synthetic-lens` (PRF-034), owned by T05.
+- **Stable top-k (#543):** `unit:stable-topk-detect` (the spine, the rewrite, the declines),
+  `unit:stable-topk-select` (the statistics, groups, extremes, outer operations and collision),
+  `itest:stable-topk`, `itest:stable-topk-collide`, `itest:stable-topk-cap` and
+  `itest:stable-topk-decline` against `pulsus-fake`, and `bench:stable-topk-select` (577 series ×
+  1 008 points, p95, ≤ 30 ms).
 
 ## 11. Rollout
 
@@ -1251,3 +1356,6 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.15-rc | 2026-11-27 | #289: new T07-031 (structured variable values render only in allowlisted contexts: the context table, the `(?-i:(?:…))` group, the regex position rules and the probe guard that fails closed); T07-013 v1 note (defined variables, `VarValue` pairs in the key, lists in spec order); SRF-017 row |
 | 1.16-rc | 2026-11-27 | #304 ([ADR-0038](../adr/0038-page-range-store-and-scope-lease.md)): T07-012 v1 (line panels prefetch one window either side, then the 3×/9× zoom-out ladder; store-backed freshness per bucket); §4.6 v1 note (P2 coarse at width / 4, P3 fine after 120 ms, P4 flanks, the ladder as P5, no linger, cap 6) |
 | 1.17-rc | 2026-11-29 | #204: §4.14 board panels use the v1 expression form over refs A–D (board spec v15, T22 §6.6): the reference token rule, no expression over an expression, one planned query per ref; the expansion cases and the `itest:planner-expressions` case shared in `wire/fixtures/expressions/expand.json` |
+| 1.18-rc | 2026-12-01 | #543 ([ADR-0070](../adr/0070-stable-top-k-in-the-bff.md)): §0 the stable top-k unwrap joins the planning rewrites and `LogicalKey` gains the request's rank; new §4.15 and T07-032 (a ranked range top-k is selected once over the window in the BFF: the spine, the statistics, groups, outer operations, declines and the capped-read fallback); §4.14 expression sources are not ranked; §10 tests; SRF-079 row |
+| 1.19-rc | 2026-12-01 | #549 (owner scope follow-up 2026-12-01): §4.15 "Who sends it" and T07-032: the reducing kinds (bar chart, pie, bullet, gauge, bar gauge, a range stat or table) send `rank` from their reducer, with `rank_finite` (finite samples only, as the reducer) |
+| 1.20-rc | 2026-12-01 | Refresh churn: T07-012 v1 note (a relative refresh refetches only the visible run's volatile buckets; flanks and the ladder keep theirs up to 2 min; an auto-refresh tick never cancels a panel's request in flight; identical non-store requests in flight share one fetch); T07-013 v1 note (`timeChange` lists follow a time-range change, not an auto-refresh tick; a reloading list keeps its values) |

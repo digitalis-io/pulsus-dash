@@ -122,11 +122,59 @@ the new keys. Then:
 | time change, including A → B → A | each visible panel once, cached or not; off-screen panels when they scroll in |
 | scroll out and in, same epoch | none: a success clears the mark |
 | Refresh now, absolute window | `refreshNow()` cancels and invalidates `['data']`: visible panels once; off-screen ones when they scroll in |
-| Refresh now, relative window | the window moves: new keys and a new epoch, one request per visible panel |
+| Refresh now, relative window | the window moves: new keys and a new epoch, one request per visible panel; the refresh epoch moves too (`refreshNow`), so a store-backed panel refetches every held bucket |
+| auto-refresh tick | `refreshTick`: every idle panel once, nothing cancelled; a moved window leaves the refresh epoch (the range store refetches only the head); a panel with a request in flight is skipped until it lands (below) |
 | variable change | only the panels whose `vars` element changes (T07-013) |
 | visualisation change | none |
 
 Explore's keys keep their own freshness (#63); the epoch covers panel keys only.
+
+### Auto-refresh never cancels a panel's request
+
+`useAutoRefresh` (in the shell) calls `refreshTick()` every interval, on schedule. A tick never
+cancels or supersedes a request in flight:
+
+- `refreshTick` cancels nothing. Under a window the tick does not move it moves the refresh epoch
+  and invalidates only the `['data']` queries that are not fetching (and not a panel run of another
+  window, below); under a relative window it only moves the anchor, so every panel's key moves.
+- Each panel runs on its own time (`usePanelTime` in `usePanelRuns`, one for all its slots;
+  `boards/heldTime.ts`): the board's window, anchor and refresh epoch, except across a tick that
+  finds the panel with a request in flight at its last render (a `['data', 'panel', tenant, id, …]`
+  query fetching; the board's `createBusyPanels` keeps this per panel from one query cache
+  subscription and notifies only the panel whose state changed). That panel keeps its
+  time, so its key and its store view do not change and its request lands and shows; it takes the
+  board's time at the next tick that finds it idle. Healthy panels refresh on every tick whatever a
+  slow neighbour does. A change of the range, the zone or the URL's `tz`, and Refresh now
+  (`clock.manual()`), always apply at once.
+- Every board data, variable and log stream page request is bounded by `withTimeout`
+  (`data/requestTimeout.ts`):
+  60 s (`requestTimeout.ms`; twice the BFF's default `timeout_ms` of 30 s, so a server timeout
+  reports its own error first). A request that has not settled by then is aborted and rejects with
+  an `ApiError` `timeout`: the panel shows "The query timed out", and the next tick runs it again.
+  The range store bounds its jobs the same way, so a stalled job never covers its buckets for good.
+
+A LogQL stream panel's page in flight (its `LogPager`, outside TanStack) counts as busy too: the
+run reports it to the board's busy store (`report`), so a tick keeps the panel's time and its pager,
+and the page lands and shows. The pager's `queryLogs` calls take the same client timeout; a page
+that times out shows the panel's error (the first page) or the end's error (a later page).
+Dev builds count the skipped panels and the timeouts on `<html>` (`data-refresh-skipped`,
+`data-request-timeouts`) and log each one. A chart's refresh follow still takes the board's window:
+a skipped chart glides with the answer it gets, which ends at its held window, and fills the head
+at the next tick.
+
+### One fetch per identical request
+
+Panels that send the same request at the same time share one fetch (`requestShare.ts`,
+`requestShareOf(api)`): a PromQL range run that is not store-backed (a bar chart, a stat's
+sparkline, a table, a histogram, a pie, a state timeline, a ranked top-k, a baseline) and an
+instant run (an instant stat, gauge, bullet or table). The key is the full request (text, `vars`,
+window, `width_px`, `step_ms`, rank; for an instant `at`, `step_ms`) with the tenant, its scope
+epoch and the refresh epoch. Each panel keeps its own query and key; only the fetch is shared, and
+through the scheduler it takes one slot. A panel's abort (scrolled out, a new key) rejects its own
+wait; the fetch is aborted only when every panel waiting for it has gone. Only requests in flight
+are shared: a settled answer is never kept, so a panel that scrolls in later, a Retry, the
+editor's Run of the same text and a scope change always reach the server. Store-backed line runs
+are shared by the [range store](range-store.md) instead.
 
 ## The board's time on first open (IA-002)
 
@@ -572,12 +620,22 @@ order; `none` as served.
 
 **Lists** (`useVariableLists`): a custom variable's values, sorted, with no request. A query
 variable's list is `api.variableValues(tenant, {lang, query, fromMs, toMs, vars, limit: 1000})`
-under `['varValues', tenant, uid, name, lang, text, varsJson, fromMs, toMs]` (`staleTime: Infinity`, no
-retry, no placeholder). The request's `vars` are the earlier variables' values and, for a name the board does not define,
+under `['varValues', tenant, uid, name, lang, text, varsJson, range, fromMs, toMs]` (`range`: `load`, or
+the time range's generation with its expressions and zone; `staleTime: Infinity`, no
+retry; the fallback list below stands in for a placeholder). The request's `vars` are the earlier variables' values and, for a name the board does not define,
 its URL value (such a name also has the legacy text chip). The key exists only once the variables
 its query references are ready, so lists load in spec order and a dependent fetches again when a value it uses changes. `refresh:
-load` keeps the window of the board's first ready render; `timeChange` follows the window. Retry
-refetches; a new key, a tenant switch or an unmount aborts the request in flight.
+load` keeps the window of the board's first ready render; `timeChange` takes the window again on
+every change of the time range (`from`, `to`, the zone or the URL's `tz`: the picker, the window
+keys, a brush, a zoom or pan commit), each change a new generation in the key, so a zone change
+that resolves to the same milliseconds and a return to an earlier range fetch again, and not on an auto-refresh tick or Refresh now, which move a relative window
+without changing the range (so a 30 s refresh sends no list request). While a list loads for a new
+window only (the same query, the same earlier values), the variable keeps the newest list it had
+(`previousList`, read from the cache), so its value, and the panels that send it, do not go back to
+Loading; the lists are kept by content (a new answer with the same values, or a refetch, keeps
+every state's identity), so the panels run once for the new window and not again when the list
+lands. A list whose earlier values changed has no such fallback: it loads. Retry refetches; a new
+key, a tenant switch or an unmount aborts the request in flight.
 
 **Panels** read `BoardRunContext`: `vars` (the ready values), `states`, `displayVars` and `labels`.
 A panel's key holds its `[name, VarValue]` pairs as JSON, so only the panels whose pairs change run

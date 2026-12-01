@@ -1,0 +1,21 @@
+{
+  "name": "topk-decline-shape",
+  "provenance": {
+    "synthetic": "plan #543: a filtered top-k runs per step"
+  },
+  "match": {
+    "method": "POST",
+    "paths": [
+      "/api/v1/query_range"
+    ],
+    "query": "topk(10, pods_cpu) > 3"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Pulsus-Query-Id": "fake-topk-decline-shape"
+    },
+    "body": {"status":"success","data":{"resultType":"matrix","result":[]}}
+  }
+}

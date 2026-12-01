@@ -220,6 +220,8 @@ function rangeBody(req: RangeRequest): RangeBody {
     ...(req.rate === undefined ? {} : { rate: req.rate }),
     ...(req.stepMs === undefined ? {} : { step_ms: req.stepMs }),
     ...(req.rangeMs === undefined ? {} : { range_ms: req.rangeMs }),
+    ...(req.rank === undefined ? {} : { rank: req.rank }),
+    ...(req.rank !== undefined && req.rankFinite === true ? { rank_finite: true } : {}),
     ...filtersMember(req.filters),
   } as RangeBody;
 }

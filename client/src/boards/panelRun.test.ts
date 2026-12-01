@@ -36,27 +36,42 @@ const R = { text: 'up', vars: '[]' };
 
 describe('panelRunKey and sameExceptWindow', () => {
   it('panelRunKey and sameExceptWindow', () => {
-    const k = panelRunKey('demo', 'p-1', R, 'range', 5000, W, null);
-    expect(k).toEqual(['data', 'panel', 'demo', 'p-1', 'up', '[]', 'range', 5000, 1, 2, null]);
-    expect(PANEL_KEY_HEAD).toBe(7);
+    const k = panelRunKey('demo', 'p-1', R, null, 'range', 5000, W, null);
+    expect(k).toEqual([
+      'data',
+      'panel',
+      'demo',
+      'p-1',
+      'up',
+      '[]',
+      null,
+      'range',
+      5000,
+      1,
+      2,
+      null,
+    ]);
+    expect(PANEL_KEY_HEAD).toBe(8);
     expect(panelIdleKey('demo', 'p-1', 'up')).toEqual(['data', 'panel', 'demo', 'p-1', 'up', null]);
     const heads = [
-      panelRunKey('other', 'p-1', R, 'range', 5000, W, null),
-      panelRunKey('demo', 'p-2', R, 'range', 5000, W, null),
-      panelRunKey('demo', 'p-1', { ...R, text: 'x' }, 'range', 5000, W, null),
-      panelRunKey('demo', 'p-1', { ...R, vars: '[["a","b"]]' }, 'range', 5000, W, null),
-      panelRunKey('demo', 'p-1', R, 'instant', 5000, W, null),
+      panelRunKey('other', 'p-1', R, null, 'range', 5000, W, null),
+      panelRunKey('demo', 'p-2', R, null, 'range', 5000, W, null),
+      panelRunKey('demo', 'p-1', { ...R, text: 'x' }, null, 'range', 5000, W, null),
+      panelRunKey('demo', 'p-1', { ...R, vars: '[["a","b"]]' }, null, 'range', 5000, W, null),
+      panelRunKey('demo', 'p-1', R, null, 'instant', 5000, W, null),
+      // A stable top-k (#543): another rank is another head.
+      panelRunKey('demo', 'p-1', R, 'mean', 'range', 5000, W, null),
     ];
     for (const h of heads) {
       expect(sameExceptWindow(k, h)).toBe(false);
       expect(sameKey(k, h)).toBe(false);
     }
     const windows = [
-      panelRunKey('demo', 'p-1', R, 'range', 30000, W, null),
-      panelRunKey('demo', 'p-1', R, 'range', 5000, { fromMs: 0, toMs: 2 }, null),
-      panelRunKey('demo', 'p-1', R, 'range', 5000, { fromMs: 1, toMs: 3 }, null),
+      panelRunKey('demo', 'p-1', R, null, 'range', 30000, W, null),
+      panelRunKey('demo', 'p-1', R, null, 'range', 5000, { fromMs: 0, toMs: 2 }, null),
+      panelRunKey('demo', 'p-1', R, null, 'range', 5000, { fromMs: 1, toMs: 3 }, null),
       // A ghost toggle (#173 Part 3b §4.2): the previous outcome is the placeholder.
-      panelRunKey('demo', 'p-1', R, 'range', 5000, W, 86_400_000),
+      panelRunKey('demo', 'p-1', R, null, 'range', 5000, W, 86_400_000),
     ];
     for (const w of windows) {
       expect(sameExceptWindow(k, w)).toBe(true);
@@ -65,10 +80,10 @@ describe('panelRunKey and sameExceptWindow', () => {
     const idle = panelIdleKey('demo', 'p-1', 'up');
     expect(sameExceptWindow(k, idle)).toBe(false);
     expect(sameExceptWindow(idle, idle)).toBe(false);
-    expect(sameKey(k, panelRunKey('demo', 'p-1', R, 'range', 5000, W, null))).toBe(true);
-    const ghost = panelRunKey('demo', 'p-1', R, 'range', 5000, W, 86_400_000);
-    expect(ghost).toHaveLength(11);
-    expect(ghost[10]).toBe(86_400_000);
+    expect(sameKey(k, panelRunKey('demo', 'p-1', R, null, 'range', 5000, W, null))).toBe(true);
+    const ghost = panelRunKey('demo', 'p-1', R, null, 'range', 5000, W, 86_400_000);
+    expect(ghost).toHaveLength(12);
+    expect(ghost[11]).toBe(86_400_000);
   });
 });
 
@@ -415,6 +430,29 @@ describe('unit:panel-view LogQL', () => {
         text: 'Line, Heatmap and Stat draw metric queries. Choose Auto, Logs or Bars for log lines.',
       });
     }
+  });
+});
+
+describe('unit:panel-view LogQL counts (T27-002, owner decision 2026-12-01)', () => {
+  const nullsOf = (v: ReturnType<typeof panelView>): unknown =>
+    v.kind === 'frame' && v.spec.kind === 'line' ? v.spec.style?.nulls : 'not a line';
+
+  it('a count of log lines draws a step with no sample as 0 unless the panel sets nulls', () => {
+    const count = frameRun({ logKind: 'series', result: fromRange({ ...SER, countLike: true }) });
+    expect(nullsOf(panelView(count, { kind: 'line' }, 'C'))).toEqual({ mode: 'zero' });
+    expect(
+      nullsOf(panelView(count, { kind: 'line', options: { drawStyle: 'bars' } }, 'C')),
+    ).toEqual({ mode: 'zero' });
+    expect(nullsOf(panelView(count, { kind: 'line', options: { nulls: 'gap' } }, 'C'))).toBe(
+      undefined,
+    );
+    expect(nullsOf(panelView(count, { kind: 'line', options: { nulls: 'connect' } }, 'C'))).toEqual(
+      { mode: 'connect', belowMs: null },
+    );
+    const series = streamRun(PAGER, st({ phase: 'series', series: { ...SER, countLike: true } }));
+    expect(nullsOf(panelView(series, { kind: 'auto' }, 'S'))).toEqual({ mode: 'zero' });
+    const other = frameRun({ logKind: 'series', result: fromRange(SER) });
+    expect(nullsOf(panelView(other, { kind: 'line' }, 'C'))).toBe(undefined);
   });
 });
 

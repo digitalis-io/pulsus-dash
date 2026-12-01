@@ -1,6 +1,8 @@
 import { act, render, waitFor } from '@testing-library/react';
 import { QueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import type { RangeRequest } from '../api/types';
+import type { VisParam } from '../vis/autovis';
 import { describe, expect, it, vi } from 'vitest';
 import { StubApi } from '../api/StubApi';
 import { Providers } from '../app/providers';
@@ -28,6 +30,7 @@ describe('useExploreRun key', () => {
       0,
       3_600_000,
       5000,
+      null,
     ]);
     const off = exploreRunKey('demo', 'http_requests_total', 'range', false, W, 5000);
     expect(off.map((v, i) => (v === on[i] ? null : i)).filter((i) => i !== null)).toEqual([5]);
@@ -115,5 +118,67 @@ describe('explore through store (#304 Part B §2)', () => {
     for (const c of api.calls.slice(before)) {
       expect(c.req.fromMs > T0 + 2 * H || c.req.toMs < T0 + H).toBe(true);
     }
+  });
+});
+
+// useExploreRun vis switch (#543, SRF-079): a top-k on a ranked vis sends rank mean (Auto too, a
+// range Auto is never a stat); a stat sends none, under another run key.
+describe('useExploreRun vis switch', () => {
+  it('line ranks, stat does not, auto does', async () => {
+    const stub = new StubApi();
+    const api = scriptedRange();
+    api.auto = () => ({ series: [fn({ a: '1' }, () => 1)], scope: { epoch: 'stub', seq: 1 } });
+    const sent: RangeRequest[] = [];
+    vi.spyOn(stub, 'queryRange').mockImplementation((t, r, s) => {
+      sent.push(r);
+      return api.queryRange(t, r, s);
+    });
+    let setVis: (v: VisParam) => void = () => undefined;
+    function Run() {
+      const [vis, set] = useState<VisParam>('line');
+      setVis = set;
+      useExploreRun({
+        tenant: 'demo',
+        q: 'topk(10,x)',
+        inputs: { lang: null, degraded: true, stepMs: 15_000, rate: true },
+        vis,
+        widthPx: 1200,
+        window: W,
+      });
+      return null;
+    }
+    render(
+      <Providers
+        deps={{ api: stub, queryClient: new QueryClient(), clock: createClock(), timeZone: 'UTC' }}
+        rangeStore={createRangeStore({ api: stub, enabled: false })}
+      >
+        <Run />
+      </Providers>,
+    );
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.rank).toBe('mean');
+    act(() => {
+      setVis('stat');
+    });
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    expect(sent[1]?.rank).toBeUndefined();
+    act(() => {
+      setVis('auto');
+    });
+    await waitFor(() => {
+      expect(sent).toHaveLength(3);
+    });
+    expect(sent[2]?.rank).toBe('mean');
+  });
+
+  it('the run key holds the rank after the step', () => {
+    const ranked = exploreRunKey('demo', 'topk(10,x)', 'range', true, W, 5000, 'mean');
+    const raw = exploreRunKey('demo', 'topk(10,x)', 'range', true, W, 5000, null);
+    expect(ranked[9]).toBe('mean');
+    expect(ranked).not.toEqual(raw);
   });
 });

@@ -75,6 +75,23 @@ describe('unit:table-model', () => {
     expect(m.members.every((x) => x === null)).toBe(true);
   });
 
+  it('a LogQL count (T27-002): time rows read 0 where no sample; reducers and sparkline', () => {
+    const r = pair();
+    if (r.kind !== 'series') throw new Error('series');
+    const count = { ...r, countLike: true as const };
+    const m = tableModel(one(count), null, opts({ rows: 'time' }), CTX);
+    expect(cellNumber(m, m.fields[2]?.id ?? '', 1)).toBe(0);
+    const plain = tableModel(one(r), null, opts({ reducers: ['mean', 'min'] }), CTX);
+    const c = tableModel(one(count), null, opts({ reducers: ['mean', 'min'] }), CTX);
+    expect([cellNumber(c, 'Mean', 1), cellNumber(c, 'Min', 1)]).toEqual([
+      cellNumber(plain, 'Mean', 1),
+      cellNumber(plain, 'Min', 1),
+    ]);
+    const sparks = [...(c.spark?.values() ?? [])].flatMap((x) => Array.from(x.values));
+    expect(sparks.length).toBe(8);
+    expect(sparks.every(Number.isFinite)).toBe(true);
+  });
+
   it("an instant vector with rows: 'time' is as series; a scalar is one row", () => {
     expect(tableModel(one(instances()), null, opts({ rows: 'time' }), CTX).n).toBe(3);
     const scalar = {

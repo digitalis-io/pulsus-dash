@@ -213,6 +213,9 @@ and what the server makes of it:
   draw as a heatmap, a scalar (for example `scalar(vector(1)) / 0`) as a stat, and everything else
   as a line. A visualisation you choose in the panel editor is saved with the panel and always
   wins; changing it redraws the result without asking the server again.
+- **Top-k over the range.** `topk(10, …)` and `bottomk(10, …)` pick one set of series over the
+  whole time range, not a new set at every step, so a line panel draws ten continuous lines
+  instead of many broken fragments. See [Top-k over the range](#top-k-over-the-range).
 
 What a panel shows:
 
@@ -235,7 +238,12 @@ screen query again (even for a range they showed before), and the others when th
 **Refresh.** **Refresh now**, and each auto-refresh tick, reruns every panel on screen: under a
 relative range ("Last 1 hour") with the range moved to now, under an absolute range with the same
 range. A query still running is cancelled first, so each panel makes one request. Panels off
-screen refresh when they scroll in.
+screen refresh when they scroll in. An auto-refresh tick never cancels a panel that is still loading:
+that panel finishes and shows its answer, and refreshes at the next tick, while the other panels
+refresh on time. A request that gets no answer within a minute stops with "The query timed out"
+and is tried again at the next tick. **Refresh now** always fetches everything again. Panels that ask exactly the same question at the same time share one
+request. A line chart refreshes only its newest data; what it holds outside the window for pans
+and zooms is fetched again when you move to it, or after a couple of minutes.
 
 **Saved refresh and time zone.** A board can save an auto-refresh interval and a time zone (**Save
 refresh and time zone** in Edit mode). Opened from a link without a time, or from a board link, it
@@ -249,6 +257,49 @@ such as UTC or Europe/London."
 
 In the development build (`npm run dev`) the panels run against the in-app stub, which plans the
 query as the server does and answers with seeded synthetic series.
+
+### Top-k over the range
+
+In PromQL, `topk(10, X)` keeps the ten highest series at each step on its own, so over 6 h a chart
+of it shows many pods, each in pieces. Dash instead picks the ten series of `X` that rank highest
+over the whole range and draws each of them in full. The panel header says so: **Top 10 by mean
+over the range** (or **Bottom 3 per group by last value** for `bottomk by (…)`).
+
+Choose how to rank in the panel editor, under the query: **Rank series by**
+
+| Choice | Ranks each series by |
+|---|---|
+| Mean over the range (default) | its average over the range |
+| Max over the range | its highest value |
+| p95 over the range | its 95th percentile |
+| Last value | its latest value |
+| Per step (raw PromQL) | nothing: the query runs exactly as written, a new top k at every step |
+
+It applies to line, bar, heatmap, state timeline and Auto panels. The query you wrote is saved
+unchanged; the choice is saved with the panel (Mean is the default and is not stored).
+
+Panels that show one value per series (bar charts, pies, bullets, gauges, bar gauges, and stats
+and tables over a time range) rank by the value they show: their **Reducer**. Last ranks by the
+last value, Mean by the mean over the range and Max by the highest value; any other reducer ranks
+by the last value. So a bar chart of `topk(10, …)` shows exactly ten bars, and the header says
+**Top 10 by last value**. A `rankBy` saved in the board's JSON (including `step`, per step) still
+wins. Stats, tables, gauges and bullets set to **Instant** query and histograms always run the
+query as written.
+
+The top-k may sit under `sort(…)`, `sort_desc(…)`, a minus sign or arithmetic with a number (for
+example `100 - topk(5, …)` or `topk(5, …) / 1e3`). When Dash cannot rank, the query runs per step
+and the note says why:
+
+| Note | Why |
+|---|---|
+| Per step: k must be a number from 1 to 1000 | `k` is a variable expression, a fraction or over 1000 |
+| Per step: this query shape is ranked at each step | the top-k is inside another function, compared or combined with another query |
+| Too many series to rank over this range (577+); showing per step | the series behind the top-k did not fit in one answer; narrow the range |
+| A: Per step: used by expression B | the query is used by an expression ref, which is computed per step, so its source is too |
+
+On a refresh the set is chosen again for the new window; when it changes, the old lines fade out
+as the new ones come in, and a series that stays keeps its colour. Alert rules and their backtests
+always evaluate `topk` per step, as PromQL does.
 
 ### LogQL panels
 
@@ -929,12 +980,25 @@ refused and announced ("… blocked at column …"), and the panel stays where i
 
 ### The panel editor
 
-**Edit panel** in a panel's menu, or **Add panel**, opens the **Edit panel** window: a centred
-window of fixed size (800 × 720 px, smaller on a smaller screen) over the dimmed board. It cannot
-be moved or resized, and Tab stays inside it while it is open.
+**Edit panel** in a panel's menu, or **Add panel**, opens the **Edit panel** window over the
+dimmed board. It fills the screen less a 24 px margin (16 px on a small screen), up to 1600 px
+wide. It cannot be moved or resized, and Tab stays inside it while it is open.
 
-At the top, a live **Preview** draws the panel as the board will: the same chart, from the same
-query and the current time range. Under it are the fields:
+A live **Preview** draws the panel as the board will: the same chart, from the same query and the
+current time range. On a screen at least 1200 px wide the window has two columns:
+
+- **Left:** the preview over **Query language** and the queries. Drag the bar under the preview,
+  or focus it and press the arrow keys, to make the preview taller or shorter.
+- **Right:** **Title**, **Visualisation** and its options. Drag the line between the columns, or
+  focus it and press the arrow keys, to widen one column.
+
+The queries and the options scroll on their own, and the window keeps your splits until you close
+the browser tab. On a narrower screen everything is one column that scrolls under the preview.
+
+Each query editor starts 3 lines tall and grows as you type, up to about 40 % of the column, and
+then scrolls. Long lines wrap. Drag the editor's bottom-right corner to make it taller.
+
+The fields:
 
 | Field | Values |
 |---|---|
@@ -1058,7 +1122,7 @@ support multiple queries yet".
 ### Editing a text panel
 
 **Edit panel** on a Text panel, or adding one, opens the **Edit text panel** window: the same
-fixed-size window as the panel editor. It has:
+size as the panel editor. It has:
 
 | Field | What it does |
 |---|---|
@@ -1144,7 +1208,7 @@ On the right is the selected variable's form. Only the fields its kind takes are
 | **Include All** and **All value** | Query, Custom | Offer **All**, sent as the **All value** regex; empty sends `.*` |
 | **Default to All** and **Default** | Query, Custom | What the board shows with no choice in the address: All, or the values you type (one per line with **Several values**). Empty: the first listed value. For a Custom variable each default must be one of its values. Type values as they are: a value starting with `$` is stored escaped |
 | **Sort** | Query, Custom | **As listed**, **A to Z**, **Z to A**, **0 to 9** or **9 to 0** (numbers first, then the other values A to Z) |
-| **Refresh** | Query | **On load** (the list is read once per visit) or **On time change** (read again when the time range changes) |
+| **Refresh** | Query | **On load** (the list is read once per visit) or **On time change** (read again when the time range changes; an auto-refresh tick or **Refresh now** keeps the list, and the values you see stay while a new list loads) |
 
 Each problem shows under its field as you type, with the same text a save would give: for example
 "Uses a later variable" under **Values query**, "Invalid default" under **Default** when a Custom

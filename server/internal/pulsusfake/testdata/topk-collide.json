@@ -1,0 +1,21 @@
+{
+  "name": "topk-collide",
+  "provenance": {
+    "synthetic": "plan #543: two names with one label set"
+  },
+  "match": {
+    "method": "POST",
+    "paths": [
+      "/api/v1/query_range"
+    ],
+    "query": "{__name__=~\"m1|m2\"}"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Pulsus-Query-Id": "fake-topk-collide"
+    },
+    "body": {"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"m1","j":"x"},"values":[[1767225600,"1"],[1767225615,"1"],[1767225630,"1"]]},{"metric":{"__name__":"m2","j":"x"},"values":[[1767225600,"5"],[1767225615,"5"],[1767225630,"5"]]}]}}
+  }
+}

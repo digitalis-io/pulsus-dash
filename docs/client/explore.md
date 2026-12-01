@@ -189,6 +189,7 @@ descending, and flips on the same column.
 | `q`    | the first value (`+` is a space)                                                 | omitted when empty  |
 | `vis`  | the first of the values that is `line`, `bars`, `heatmap`, `stat` or `barchart`; else `auto` | omitted when `auto` |
 | `rate` | `off` when the first value is `off`; else `auto`                                 | `rate=off` only     |
+| `rank` | the first value when it is `mean`, `max`, `p95`, `last` or `step`; else `mean` (#543) | omitted when `mean` |
 | `f`    | the board's label filters, by `readBoardParams` (valid pairs, one per key, at most 20), URL order | kept as read; removing one writes `withFilter(rest, key, null)` |
 
 The keys are written after the time Context, with every other key, sorted by key. The `metrics`
@@ -212,6 +213,14 @@ filters too, and Explore › Logs keeps its layout but not a metric series acros
 data rather than the previous set's. The server
 applies them ([PulsusDB: label filters](../server/pulsusdb.md#label-filters-193)); `StubApi` keeps
 the PromQL series whose labels equal every filter and does not filter its log streams.
+
+**Stable top-k (#543).** A range run of a text that may hold a top-k sends `rank`
+(`rankToSend(params.vis, params.rank, q)` for a `rankedKind`, [panels: stable top-k](panels.md#stable-top-k-543)):
+`auto` ranks (a range Auto result is never a stat), `line`, `bars`, `heatmap` and `stateTimeline`
+rank, and `stat`, `barchart` and `pie` send none (the reducing kinds rank on boards only, #549). `exploreRunKey` holds the rank after the step
+(`['data', 'explore', tenant, q, kind, rate, from, to, step, rank]`, then the filters), and a ranked
+run bypasses the range store. The Result card shows **Rank series by** and the server's note after
+the Rate chip; "Sent query" shows `planned.query`, the inner expression or the fallback text.
 
 ## API
 

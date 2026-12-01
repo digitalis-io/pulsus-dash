@@ -64,7 +64,7 @@ import type {
 import { defaultLatch } from './canvas2d/Canvas2DEngine';
 import { pageViewport, type ViewportWatch } from './canvas2d/viewport';
 import { lineAutoDomain } from './canvas2d/draw';
-import { REVEAL_ARM_MS, sameSeries } from './controller/morph';
+import { REVEAL_ARM_MS, sameKeys, sameSeries } from './controller/morph';
 import { FrameController } from './controller/controller';
 import { ViewController, type ViewClock } from './controller/view';
 import { windowZone } from './zones';
@@ -433,7 +433,11 @@ export class ControlledFrame implements ChartFrame {
     this.flush();
     // A fixed range's refresh: the changed points crossfade under the easing value range.
     const fade =
-      line && follow && this.controller.followInPlace && !sameSeries(prev.series, data.series);
+      line &&
+      follow &&
+      ((this.controller.followInPlace && !sameSeries(prev.series, data.series)) ||
+        // A ranked set that changed (#543, T27-015): the set drawn before fades out.
+        !sameKeys(prev.series, data.series));
     this.inner.setData(fade ? { ...data, transition: 'crossfade' } : data, reveal);
     this.animate();
   }
