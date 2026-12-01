@@ -487,3 +487,15 @@ func TestSelectRankedFinite(t *testing.T) {
 		t.Errorf("finite mean = %v, want 2", got)
 	}
 }
+
+// unit:stable-topk-finite (#549): large values that cancel keep the small ones in the compensated
+// mean, as the client's mean reducer (vis/mean.ts) computes it: A ≈ 0.333 is kept before B 0.1.
+func TestSelectRankedCancel(t *testing.T) {
+	ss := []*pulsusdb.Series{ser("s=a", 1e16, 1, -1e16), ser("s=b", 0.1, 0.1, 0.1)}
+	if got := statistic(ss[0], RankMean, true); !near(got, 1.0/3) {
+		t.Errorf("finite mean of a = %v, want 1/3", got)
+	}
+	if got := selected(t, ss, Rank{Op: "topk", K: 1, By: RankMean, Finite: true}); !slices.Equal(got, []string{"a"}) {
+		t.Errorf("kept %v, want [a]", got)
+	}
+}

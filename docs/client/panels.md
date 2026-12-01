@@ -172,7 +172,10 @@ value labels on, and no bounds.
 ## Reduce and merge (T22-003)
 
 `reduceSeries(series, reducer)` reduces over the **finite** samples: `last` and `first` are the
-last and first finite samples, `mean`, `min`, `max` and `sum` are as named, and `count` is the
+last and first finite samples, `mean`, `min`, `max` and `sum` are as named (`mean` with the
+server's compensated arithmetic, `compensatedMean` in `vis/mean.ts`, #549: a Kahan sum ÷ n that
+turns to the incremental mean before it would overflow, so `[1e16, 1, -1e16]` is about 0.333 and
+a stable top-k by mean keeps the series shown highest; the legend's Mean column uses it too), and `count` is the
 number of finite samples. With no finite sample the result is NaN (`count` gives 0). An instant
 result is not reduced: its sample is the value.
 

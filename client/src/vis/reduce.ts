@@ -26,6 +26,7 @@ import { t } from '../i18n/t';
 import type { ExploreResult } from './autovis';
 import { SCALAR_KEY } from './framePlan';
 import { renderLegendFormat } from './legendFormat';
+import { compensatedMean } from './mean';
 import { mergeKey } from './merge';
 import { deltaText } from './statDelta';
 import { SEVERITY, stateOf, type Thresholds } from './thresholds';
@@ -93,8 +94,8 @@ export function mergeDuplicates(
 }
 
 /**
- * `r` over the finite samples of `s` (T22-003): the last or first finite sample, the mean, min,
- * max or sum, or the number of finite samples. With no finite sample: NaN (`count`: 0).
+ * `r` over the finite samples of `s` (T22-003): the last or first finite sample, the mean
+ * (compensated, `compensatedMean`), min, max or sum, or the number of finite samples. With no finite sample: NaN (`count`: 0).
  */
 export function reduceSeries(s: SeriesFrame, r: Reducer): number {
   let n = 0;
@@ -120,7 +121,8 @@ export function reduceSeries(s: SeriesFrame, r: Reducer): number {
     case 'first':
       return first;
     case 'mean':
-      return sum / n;
+      // The server's arithmetic (#549): a stable top-k by mean keeps the series shown highest.
+      return compensatedMean(s.values, true);
     case 'min':
       return min;
     case 'max':

@@ -1039,7 +1039,8 @@ hold a top-k, its query's `rankBy` is not `step`, and its kind either draws a ra
 panel's reducer, a table's first reducer: `last` → `last`, `mean` → `mean`, `max` → `max`, any other
 → `last`), with `rank_finite`: the statistic then skips NaN and ±Inf as the reducer does (the
 last finite value, the mean and max of the finite values; a series with none ranks as NaN). So a
-reducing panel shows exactly the k items it ranks, by the values it shows. Explore sends it for the
+reducing panel shows exactly the k items it ranks, by the values it shows; its `mean` reducer
+uses the same compensated arithmetic as the selection's mean. Explore sends it for the
 range-drawing kinds only; an instant run and an expression ref never send it (§4.14).
 
 **Spine.** `prom.Plan` parses the filtered text (after the rate switch) and descends from its root
