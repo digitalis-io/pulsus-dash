@@ -157,7 +157,7 @@ impl OrbitCamera {
     /// is a lens shift): it pans along its level right and world up. The main thread's `panPose`
     /// is the same arithmetic; a pan reaches the engine as the View record's target.
     pub fn pan(&self, dx: f64, dy: f64, plot_height: f64) -> Self {
-        if !(plot_height > 0.0) {
+        if plot_height.is_nan() || plot_height <= 0.0 {
             return *self;
         }
         let (q, k, stretch) = match self.projection {
