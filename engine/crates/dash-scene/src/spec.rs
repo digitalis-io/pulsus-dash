@@ -157,15 +157,17 @@ impl AxisSpec {
     }
 }
 
-/// What colours a line in one view (T30-001, ADR-0056): its series colours (or, in 3D, the look's
-/// lane colours), the value ramp, or the threshold bands.
+/// What colours a line in one view (T30-001, ADR-0056): its series colours, the value ramp, the
+/// threshold bands, or (3D, owner decision 2026-12-01) the series colours in the base band and
+/// each threshold's state colour above it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "camelCase")]
 pub enum ColourSource {
     #[default]
     Series,
     Value,
     Thresholds,
+    SeriesThresholds,
 }
 
 /// The seam's `colourBy` (ADR-0056): the source the main thread resolved for each view and the

@@ -1,8 +1,8 @@
 /**
  * `e2e:colour-by` in 3D (#485; T30 §10 C5, T30-004, T30 §4.3): a panel coloured `auto` with
- * thresholds is in series colours in 2D and in its bands in 3D; across the open morph the
- * workspace's colour bar fades in with the morph's weight; the workspace's Colour control starts
- * at Thresholds and switches the source, and the picture changes (engine projects); the switch
+ * thresholds is in series colours in 2D and in Series + thresholds in 3D (owner decision
+ * 2026-12-01); across the open morph the workspace's colour bar fades in with the morph's weight;
+ * the workspace's Colour control starts at Series + thresholds and switches the source, and the picture changes (engine projects); the switch
  * uploads no instances: the renderer's value-upload counters are unchanged (the probe build's
  * hooks: the value-upload counters, as bench:morph-3d counts them).
  */
@@ -56,16 +56,20 @@ test.describe('e2e:colour-by (engine)', () => {
         ops.some((o) => o > 0 && o < 1),
         `opacities ${ops.join(',')}`,
       ).toBe(true);
-      await expect(dialog.getByRole('radio', { name: 'Thresholds' })).toHaveAttribute(
-        'aria-checked',
-        'true',
-      );
+      const radio = (name: string): Locator => dialog.getByRole('radio', { name, exact: true });
+      await expect(radio('Series + thresholds')).toHaveAttribute('aria-checked', 'true');
+      // The base band is neutral: its lines keep their series colours.
+      await expect(ws.locator('[data-colour-bar] [data-band="series"]')).toHaveCount(1);
       const canvas = ws.locator('canvas:not([data-retired])');
+      const seriesBands = await canvas.screenshot();
+      await radio('Thresholds').click();
+      await expect(ws.locator('[data-colour-bar] [data-band="series"]')).toHaveCount(0);
+      await expect.poll(async () => (await canvas.screenshot()).equals(seriesBands)).toBe(false);
       const bands = await canvas.screenshot();
-      await dialog.getByRole('radio', { name: 'Value' }).click();
+      await radio('Value').click();
       await expect(ws.locator('[data-colour-bar]')).toHaveAttribute('data-colour-bar', 'value');
       await expect.poll(async () => (await canvas.screenshot()).equals(bands)).toBe(false);
-      await dialog.getByRole('radio', { name: 'Series' }).click();
+      await radio('Series').click();
       await expect(ws.locator('[data-colour-bar]')).toHaveCount(0);
     });
   });
@@ -97,10 +101,10 @@ test.describe('e2e:colour-by (hooks)', () => {
         id,
       );
     const before = await counters();
-    for (const name of ['Value', 'Series', 'Thresholds']) {
+    for (const name of ['Value', 'Series', 'Thresholds', 'Series + thresholds']) {
       // The frame's next draw is the switch's (an idle frame draws nothing).
       const next = drawn();
-      await dialog.getByRole('radio', { name }).click();
+      await dialog.getByRole('radio', { name, exact: true }).click();
       await next;
       expect(await counters(), name).toEqual(before);
     }

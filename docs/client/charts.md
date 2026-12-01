@@ -267,12 +267,14 @@ A line can be coloured by its series, its value or its threshold bands
 
 | Stored | 2D | 3D |
 |---|---|---|
-| `auto` | series | `thresholds` when a step has a finite value, else `value` |
-| `series` | series | the look's own colouring |
+| `auto` | series | `seriesThresholds` (Series + thresholds) when a step has a finite value, else `series` |
+| `series` | series | series (the legend's colours) |
 | `value` | value | value |
 | `thresholds` | thresholds (`value` without steps) | the same |
 
-`auto` keeps the 2D picture and series identity. It applies to the primary value axis (the left
+`auto` keeps the 2D picture and series identity; in 3D (owner decision 2026-12-01) its lines keep
+their series colours below the first threshold and take each threshold's state colour above it.
+`seriesThresholds` is a resolved 3D source only, never stored. It applies to the primary value axis (the left
 one, or the right one when every axis is on the right); a second axis keeps its series colours.
 
 **The seam** (`engine/api.ts`, ADR-0056): a line `VisSpec` gains `colourBy: {d2, d3, axis}`,
@@ -315,7 +317,8 @@ with up to six ticks from the axis tick generator and the unit on top. For `thre
 the bands at the plot's rows with their state glyphs, and the steps as ticks. Under a 240 px plot
 it becomes a legend chip: "Value · lo–hi" or "Thresholds · n bands". `charts/colourScale.ts` holds
 the model. The tooltip's swatch takes the colour at the row's value; with thresholds the row names
-its band ("◐ Watch ≥ 80 ms"). The hovered value is a caret on the bar. The legend's swatches take
+its band ("◐ Watch ≥ 80 ms"); with `seriesThresholds` a row in the base band keeps its series
+swatch and the bar's base band is neutral. The hovered value is a caret on the bar. The legend's swatches take
 the paint at each series' Last value (`SeriesTable`, `LegendList`, `LegendCompact`). The bar shows
 the source of the view the frame is nearer. In 3D it is in the workspace modal, and across the
 morph a bar shown at one end only fades with the morph's weight

@@ -49,6 +49,8 @@ export interface Chart3DWorkspaceProps {
   readonly initialColour?: ColourSource | null;
   /** The Colour control chose a source (session view state, remembered for the panel). */
   readonly onColour?: (c: ColourSource) => void;
+  /** The chart has a threshold step: the Colour control offers "Series + thresholds". */
+  readonly thresholds?: boolean;
 }
 
 export function Chart3DWorkspace({
@@ -63,6 +65,7 @@ export function Chart3DWorkspace({
   onLabels,
   initialColour = null,
   onColour,
+  thresholds = false,
 }: Chart3DWorkspaceProps) {
   const [closing, setClosing] = useState(false);
   const [look, setLook] = useState<'waterfall' | 'perspective'>(initialLook);
@@ -123,6 +126,7 @@ export function Chart3DWorkspace({
         {colour !== null && (
           <View3dColour
             colour={colour}
+            thresholds={thresholds}
             onChange={(c) => {
               setColour(c);
               onColour?.(c);

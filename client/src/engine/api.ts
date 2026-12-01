@@ -62,12 +62,15 @@ export interface RegionBand {
   readonly toMs: number;
 }
 
-/** What colours a line in one view (T30-001, ADR-0056). */
-export type ColourSource = 'series' | 'value' | 'thresholds';
+/**
+ * What colours a line in one view (T30-001, ADR-0056). `seriesThresholds` (3D; owner decision
+ * 2026-12-01): the series colours in the base band, each threshold's state colour above it.
+ */
+export type ColourSource = 'series' | 'value' | 'thresholds' | 'seriesThresholds';
 
 /**
  * The colour source of each view, resolved by the main thread (`vis/colourBy.ts`), and the value
- * axis it applies to (the other keeps series colours). In 3D `series` is the look's own colouring.
+ * axis it applies to (the other keeps series colours). In 3D, too, `series` is the legend's colours.
  */
 export interface ColourBy {
   readonly d2: ColourSource;

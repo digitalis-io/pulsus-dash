@@ -248,3 +248,92 @@ fn the_axis_labels_and_ticks_take_the_scene_label_colour() {
     assert!(ticks.len() >= 3, "the time ticks: {}", ticks.len());
     assert!(ticks.iter().all(|q| q.colour == muted && !q.fade));
 }
+
+/// The quads of a 3D list with a watch threshold at 3 and a failing one at 5, shown as `display`.
+fn threshold_quads(display: dash_scene::ThresholdDisplay) -> Vec<dash_marks::PlaneQuad> {
+    let mut spec = LineSpec::new(Unit::None);
+    spec.threshold_display = display;
+    spec.thresholds = vec![
+        dash_scene::ThresholdLine {
+            value: Some(3.0),
+            state: dash_scene::ThresholdState::Watch,
+            label: "Busy".into(),
+        },
+        dash_scene::ThresholdLine {
+            value: Some(5.0),
+            state: dash_scene::ThresholdState::Failing,
+            label: "Saturated".into(),
+        },
+    ];
+    build_frame(&viewport(oblique(), Theme::Dark, spec))
+        .list
+        .items
+        .into_iter()
+        .filter_map(|i| match i {
+            MarkItem::Planes { quads } => Some(quads),
+            _ => None,
+        })
+        .flatten()
+        .collect()
+}
+
+#[test]
+fn a_threshold_is_a_net_of_rules_with_no_fill() {
+    // Owner decision 2026-12-01: an outline and a faint dashed grid in the state colour, no face.
+    use dash_marks::PlaneRule;
+    use dash_scene::forms::{NET_EDGE_ALPHA, NET_FRONT_W, NET_GRID_ALPHA};
+    let q = threshold_quads(dash_scene::ThresholdDisplay::Lines);
+    for role in [ColourRole::Watch, ColourRole::Failing] {
+        let c = colour(Theme::Dark, role).0;
+        let mine: Vec<_> = q
+            .iter()
+            .filter(|q| q.colour.0[..3] == c[..3] && q.fade)
+            .collect();
+        assert!(!mine.is_empty(), "{role:?}: a net");
+        assert!(
+            mine.iter().all(|q| q.rule != PlaneRule::Face),
+            "{role:?}: no fill"
+        );
+        let front = mine
+            .iter()
+            .filter(|q| {
+                q.rule
+                    == PlaneRule::Solid {
+                        width_css: NET_FRONT_W,
+                    }
+            })
+            .count();
+        assert_eq!(front, 1, "{role:?}: one front edge");
+        let alpha = |a: f32| (a * 255.0).round() as u8;
+        let edges = mine
+            .iter()
+            .filter(|q| q.colour.0[3] == alpha(NET_EDGE_ALPHA))
+            .count();
+        assert_eq!(edges, 3, "{role:?}: the side and back edges");
+        let grid: Vec<_> = mine
+            .iter()
+            .filter(|q| matches!(q.rule, PlaneRule::Dashed { .. }))
+            .collect();
+        assert!(grid.len() >= 3, "{role:?}: the grid, {}", grid.len());
+        assert!(
+            grid.iter().all(|q| q.colour.0[3] == alpha(NET_GRID_ALPHA)),
+            "{role:?}: a faint grid"
+        );
+        assert!(
+            grid.iter().any(|q| q.u[2] > 0.0) && grid.iter().any(|q| q.u[0] > 0.0),
+            "{role:?}: lines across the lanes and along time"
+        );
+    }
+}
+
+#[test]
+fn threshold_areas_have_no_3d_slab_and_fade_out_of_the_front() {
+    let q = threshold_quads(dash_scene::ThresholdDisplay::Areas);
+    let watch = colour(Theme::Dark, ColourRole::Watch).0;
+    let areas: Vec<_> = q.iter().filter(|q| q.colour.0[..3] == watch[..3]).collect();
+    assert!(!areas.is_empty(), "the 2D area on the front plane");
+    assert!(
+        areas.iter().all(|q| q.fade_out && !q.fade),
+        "only the 2D picture's, fading out: {areas:?}"
+    );
+}

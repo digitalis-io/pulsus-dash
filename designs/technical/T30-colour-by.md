@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.1-rc · 2026-12-01 |
+| **Version** | 1.2-rc · 2026-12-01 |
 | **Milestone** | M-UI1 (2D, colour bar, editor) · M-UI3 (3D looks, with VIZ-147) |
 | **Related ADRs** | [ADR-0056](../adr/0056-line-colour-source-and-ramp-texture.md), [ADR-0044](../adr/0044-chart-3d-view-and-engine-rebind.md) |
 | **Source draft** | plans (not tracked) |
@@ -39,14 +39,18 @@ main thread:
 
 | Stored | 2D | 3D (both looks) |
 |---|---|---|
-| `auto` | series | `thresholds` if a step beyond the base exists, else `value` |
-| `series` | series | the look's colouring (T27 §4.3) |
+| `auto` | series | `seriesThresholds` if a step beyond the base exists, else series |
+| `series` | series | series (the legend's colours, T27 §4.3) |
 | `value` | value | value |
 | `thresholds` | thresholds (`value` with no steps) | the same |
 
 It applies to the primary value axis's series (left, or right when all are on the right; the
 thresholds' axis, T27-008); the other axis keeps series colours. `auto` keeps today's 2D
-picture and series identity; the owner's default applies in 3D.
+picture and series identity; the owner's default applies in 3D. Owner decision 2026-12-01: that
+default is **Series + thresholds** (`seriesThresholds`, a resolved 3D source only, never stored):
+below the first threshold (the base band) each line in its own series colour, the legend's; above a
+threshold the band's state colour, cut exactly at the threshold value. Panels without a step default
+to series in 3D, no longer the value ramp.
 
 #### T30-002 — The value ramp
 **MUST** — Tokens `value-ramp-1`…`5` (dark blue, cyan, teal, orange, hot pink): dark `#2B40A8`
@@ -65,14 +69,14 @@ quantised). T27-009 holds: breached spans +0.5 px, the ribbon, problem series on
 #### T30-004 — 2D, 3D and the morph
 **MUST** —
 
-| Mark | `value` | `thresholds` |
-|---|---|---|
-| stroke (2D and every 3D lane) | ramp at the fragment's value | band colour |
-| fill or ribbon, `gradientMode` `none`/`opacity` | ramp per fragment, the mode's alpha profile | band colour, same profile |
-| fill, `gradientMode` `hue`/`scheme` | as `none` (replaces the #405 hue turn) | as `none` (#405 band paint) |
-| waterfall look | ramp on every lane; the look's widths and alphas; −1d lane dashed [6, 3] | bands, the same |
-| perspective look | ramp with the look's depth fade | bands |
-| planes, regions, events | unchanged | unchanged |
+| Mark | `value` | `thresholds` | `seriesThresholds` (3D) |
+|---|---|---|---|
+| stroke (2D and every 3D lane) | ramp at the fragment's value | band colour | series colour in the base band, band colour above |
+| fill or ribbon, `gradientMode` `none`/`opacity` | ramp per fragment, the mode's alpha profile | band colour, same profile | as the stroke, same profile |
+| fill, `gradientMode` `hue`/`scheme` | as `none` (replaces the #405 hue turn) | as `none` (#405 band paint) | as `none` |
+| waterfall look | ramp on every lane; the look's widths and alphas; −1d lane dashed [6, 3] | bands, the same | the same |
+| perspective look | ramp with the look's depth fade | bands | the same |
+| planes, regions, events | unchanged | unchanged | unchanged |
 
 **Morph endpoint rule:** p = 0 is exactly the 2D resolution (front pose = 2D, T27-011); p = 1 the 3D
 resolution; between, mix(c2D, c3D, p) in linear RGB, as #482's crossfade; equal ends do not crossfade.
@@ -102,7 +106,8 @@ plot height, 2 px corners, ≤ 6 ticks from the axis tick generator (decades on 
 `thresholds`: hard-edged bands with state glyphs, steps as ticks. Under a 240 px plot it becomes a
 legend chip ("Value · lo–hi unit", "Thresholds · n bands"). Tooltip swatches take the colour at the
 row's value; with thresholds the row names the band ("◐ Watch ≥ 80 ms"); the hovered value is a caret
-on the bar. Legend swatches use the series' Last value. In 3D the bar is in the workspace modal.
+on the bar. With `seriesThresholds` the bar's base band is neutral without a glyph and a row in the
+base band keeps its series swatch (the legend's). Legend swatches use the series' Last value. In 3D the bar is in the workspace modal.
 
 ### 4.2 With T28 field colours
 
@@ -115,7 +120,9 @@ The Style section (T27 §4.4) gains a first group **Colour**: a "Colour by" segm
 Series, Value, Thresholds; ARIA radio group); Auto shows its 3D result muted ("3D: Thresholds");
 Thresholds without steps notes "No thresholds: coloured by value"; only non-defaults are stored. The 3D
 workspace toolbar (#482) has the control beside the Look toggle, without Auto, starting at the resolved
-3D source: session view state, never saved, applied without upload. Import: a panel-default colour mode
+3D source: session view state, never saved, applied without upload. Owner decision 2026-12-01: with a
+threshold step it offers **Series + thresholds** first (the default), then Series, Value and
+Thresholds (full band colours, the base in `ok`). Import: a panel-default colour mode
 `thresholds` → `thresholds`; continuous schemes → `value` ("colour scheme shown as the value ramp");
 palette and fixed → absent. Per-field colours stay #428.
 
@@ -189,3 +196,4 @@ None. Conventional choice: `auto` keeps series in 2D (a one-row resolver change 
 |---|---|---|
 | 1.0-rc | 2026-11-30 | Owner request: first version |
 | 1.1-rc | 2026-12-01 | #484: §6 the colour-by version is coded as v27, after v26 (T24 §5.0) |
+| 1.2-rc | 2026-12-01 | Owner decision: T30-001 `auto` resolves in 3D to Series + thresholds with a step, else series; `series` in 3D is the legend's colours (T27 §4.3); T30-004 and T30-007 the new source; §4.3 the workspace control |

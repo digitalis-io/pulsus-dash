@@ -28,9 +28,10 @@ use pulsus_synth::{GALLERY_WINDOW, synth_line_value};
 use crate::{Image, render_list};
 
 /// The pages of `golden:engine-colour-by` in 3D (#485, T30-004) and the look each is shot in.
-pub const COLOUR_PAGES_3D: [(&str, Pose); 2] = [
+pub const COLOUR_PAGES_3D: [(&str, Pose); 3] = [
     ("colour-value-waterfall", Pose::Default),
     ("colour-thresholds-perspective", Pose::Floor),
+    ("colour-series-thresholds-perspective", Pose::Floor),
 ];
 
 /// The pages of `golden:3d-forms` (line rows, then the overlay rows).
@@ -217,6 +218,17 @@ fn page(id: &str) -> Result<(LineSpec, Chunk, Vec<f64>, ViewInputs), String> {
                 axis: AxisSide::Left,
             });
             series(81, 4, 130.0, 40.0, 0.0)
+        }
+        // Owner decision 2026-12-01: two series crossing a threshold, in their series colours
+        // below it and the state colour above it.
+        "colour-series-thresholds-perspective" => {
+            spec.thresholds = vec![threshold(130.0, ThresholdState::Watch, "Busy")];
+            spec.colour_by = Some(ColourBy {
+                d2: ColourSource::Series,
+                d3: ColourSource::SeriesThresholds,
+                axis: AxisSide::Left,
+            });
+            series(82, 2, 120.0, 40.0, 0.0)
         }
         "line-thresholds" => {
             spec.thresholds = vec![

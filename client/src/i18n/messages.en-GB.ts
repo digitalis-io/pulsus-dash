@@ -1259,6 +1259,7 @@ export const messages = {
   'chart.view3dLabelsFacing': 'Facing you',
   'chart.view3dColour': 'Colour',
   'chart.view3dColourSeries': 'Series',
+  'chart.view3dColourSeriesThresholds': 'Series + thresholds',
   'chart.view3dColourValue': 'Value',
   'chart.view3dColourThresholds': 'Thresholds',
   'chart.compareLoading': 'Loading comparison layers (−1d, −7d)…',

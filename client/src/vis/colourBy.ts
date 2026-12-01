@@ -49,8 +49,9 @@ function unforced(o: VisOptions | undefined, steps: boolean): [ColourSource, Col
       return [s, s];
     }
     default:
-      // `auto` keeps the 2D picture (series identity) and takes the owner's default in 3D.
-      return ['series', steps ? 'thresholds' : 'value'];
+      // `auto` keeps the 2D picture (series identity) and takes the owner's default in 3D: the
+      // legend's colours, each threshold's state colour above it (owner decision 2026-12-01).
+      return ['series', steps ? 'seriesThresholds' : 'series'];
   }
 }
 
