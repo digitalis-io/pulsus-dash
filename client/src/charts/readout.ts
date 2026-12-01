@@ -251,7 +251,8 @@ export function useHeightLock(ref: RefObject<HTMLElement | null>, active: boolea
       if (activeNow.current || e === undefined) return;
       // The layout size, not the drawn one: a dialog's zoom-open transform scales the latter.
       // `borderBoxSize` may be absent (older engines, jsdom): the content box then.
-      rest.current = e.borderBoxSize?.[0]?.blockSize ?? e.contentRect.height;
+      const box = e.borderBoxSize as readonly ResizeObserverSize[] | undefined;
+      rest.current = box?.[0]?.blockSize ?? e.contentRect.height;
     });
     ro.observe(el);
     observed.current = { el, ro };
