@@ -1,8 +1,9 @@
 //! unit:scene-3d (owner decision 2026-11-30; T27 §4.3): the 3D view stands in a scene. Its
 //! backdrop is a vertical navy gradient with a vignette, absent at strength 0 (the 2D picture);
 //! each lane has a soft halo in its own hue, the selected lane's stronger, none when the halo is
-//! off (forced colours); the waterfall's back lanes shade from cyan at the front to blue at the
-//! back; the perspective lanes are lifted toward the scene's lift colour.
+//! off (forced colours). Owner decision 2026-12-01 (#544): every lane is drawn in its own series
+//! colour, the legend's, in both looks; depth changes only the alpha (and the glow), never the hue,
+//! and the perspective lanes are no longer lifted toward the scene's lift colour.
 mod common;
 
 use std::sync::Arc;
@@ -232,24 +233,58 @@ fn each_lane_glows_in_its_hue_the_selected_lane_more_and_none_when_off() {
             "{tier:?}: the selected glows more: {selected} {back}"
         );
         // Off: no halo, the backdrop alone 4 px above each core.
-        for y in rows {
+        for &y in &rows {
             let d = sum(px(&off_img, x, y - 4)) - sum(px(&bg, x, y - 4));
             assert!(d.abs() <= 3, "{tier:?}: no halo when off: {d}");
         }
-        // The halo keeps the lane's hue: the back lane's (the deepest, blue) adds more blue than
-        // red.
-        let y = cores(&off_img, &bg, x)[0] - 4;
-        let (a, b) = (px(&on_img, x, y), px(&off_img, x, y));
-        assert!(
-            a[2] - b[2] > a[0] - b[0],
-            "{tier:?}: a cool halo: {a:?} {b:?}"
-        );
+        // The halo keeps the lane's hue (no depth palette since #544): what it adds over the rows
+        // above each lane's core points the way of the lane's series colour.
+        for (y, k) in [(rows[0], 1usize), (rows[1], 0)] {
+            let mut added = [0i32; 3];
+            for r in y - 8..=y - 3 {
+                let (a, b) = (px(&on_img, x, r), px(&off_img, x, r));
+                for i in 0..3 {
+                    added[i] += a[i] - b[i];
+                }
+            }
+            let c = series(Theme::Dark, k);
+            let cos = hue_cos(added, [0; 3], c);
+            assert!(
+                cos > 0.9,
+                "{tier:?}: lane {k}'s halo in its hue: {added:?} {c:?}"
+            );
+        }
     }
 }
 
+/// The RGB of series colour slot `k` in `theme`.
+fn series(theme: Theme, k: usize) -> [i32; 3] {
+    let c = dash_tokens::series_palette(theme)[k].0;
+    [c[0], c[1], c[2]].map(i32::from)
+}
+
+/// The cosine between what a lane adds to the backdrop (`p − bg`) and its series colour against
+/// the backdrop (`c − bg`): 1 for the series hue at any alpha.
+fn hue_cos(p: [i32; 3], bg: [i32; 3], c: [i32; 3]) -> f64 {
+    let d = [0, 1, 2].map(|i| f64::from(p[i] - bg[i]));
+    let e = [0, 1, 2].map(|i| f64::from(c[i] - bg[i]));
+    let dot: f64 = (0..3).map(|i| d[i] * e[i]).sum();
+    let n = |v: [f64; 3]| v.iter().map(|x| x * x).sum::<f64>().sqrt();
+    dot / (n(d) * n(e)).max(1e-9)
+}
+
+/// How much of its series colour a lane shows at its core over the backdrop (its alpha, roughly).
+fn coverage(p: [i32; 3], bg: [i32; 3], c: [i32; 3]) -> f64 {
+    let d: i32 = (0..3).map(|i| (p[i] - bg[i]).abs()).sum();
+    let e: i32 = (0..3).map(|i| (c[i] - bg[i]).abs()).sum();
+    f64::from(d) / f64::from(e.max(1))
+}
+
 #[test]
-fn the_waterfall_back_lanes_shade_from_cyan_to_blue_with_depth() {
-    // Six lanes, lane 0 selected (white); lane 1 near the front is cyan, lane 5 at the back blue.
+fn the_waterfall_lanes_keep_their_series_colours_at_every_depth() {
+    // Six lanes, each in its own series colour (slots 0–5), lane 0 selected at the front: every
+    // lane's core is in its series hue (no depth palette), the back lanes at the waterfall's lane
+    // opacity, none more opaque than the selected front lane.
     let spacing = 0.3f32;
     let cam = oblique(6, spacing);
     for tier in [Tier::T1, Tier::T2] {
@@ -263,21 +298,31 @@ fn the_waterfall_back_lanes_shade_from_cyan_to_blue_with_depth() {
         let x = 300;
         let rows = cores(&img, &bg, x);
         assert_eq!(rows.len(), 6, "{tier:?}: six cores: {rows:?}");
-        let ratio = |y: usize| {
-            let p = px(&img, x, y);
-            f64::from(p[1]) / f64::from(p[2].max(1))
-        };
         // Top to bottom: lane 5 (deepest) … lane 0 (selected).
-        let (deep, near) = (ratio(rows[0]), ratio(rows[4]));
-        // Over the navy scene at the lanes' opacity (the squeeze packs them close).
-        assert!(near > 0.72, "{tier:?}: lane 1 cyan: g/b {near}");
-        assert!(deep < 0.65, "{tier:?}: lane 5 blue: g/b {deep}");
+        let mut seen = Vec::new();
+        for (k, y) in rows.iter().rev().enumerate() {
+            let (p, b, c) = (px(&img, x, *y), px(&bg, x, *y), series(Theme::Dark, k));
+            let cos = hue_cos(p, b, c);
+            assert!(
+                cos > 0.9,
+                "{tier:?}: lane {k} in its series hue: {cos} {p:?} {c:?}"
+            );
+            seen.push(coverage(p, b, c));
+        }
+        let front = seen[0];
+        for (k, a) in seen.iter().enumerate().skip(1) {
+            assert!(
+                *a <= front + 0.05,
+                "{tier:?}: lane {k} no more opaque than the front: {seen:?}"
+            );
+        }
     }
 }
 
 #[test]
-fn the_perspective_lanes_are_lifted_toward_the_scene_lift() {
-    // Lane 1 in its series colour (series-2): lifted, its red channel rises against no lift.
+fn the_perspective_lanes_keep_their_series_colours_and_fade_with_depth() {
+    // Two wide lanes: each in its series hue, unchanged by the scene's lift colour (no lift since
+    // #544), and the back lane fainter than the front one (depth changes only the alpha).
     let spacing = 0.3f32;
     let cam = floor(2, spacing);
     for tier in [Tier::T1, Tier::T2] {
@@ -294,15 +339,25 @@ fn the_perspective_lanes_are_lifted_toward_the_scene_lift() {
         let mut bare = lifted.clone();
         bare.items.clear();
         let (a, b, bg) = (draw(tier, &lifted), draw(tier, &plain), draw(tier, &bare));
+        assert_eq!(a, b, "{tier:?}: the lift colour changes nothing");
         let x = 300;
         let rows = cores(&b, &bg, x);
         assert_eq!(rows.len(), 2, "{tier:?}: cores: {rows:?}");
-        // Each lane's brightest pixel near its core.
-        for y in rows {
-            let best = |img: &[u8]| (y - 3..=y + 3).map(|y| sum(px(img, x, y))).max();
-            let (pa, pb) = (best(&a).unwrap_or(0), best(&b).unwrap_or(0));
-            assert!(pa >= pb + 20, "{tier:?}: lifted lighter: {pa} {pb}");
+        // Top to bottom: lane 1 (back, 0.6), lane 0 (front, selected, 0.3).
+        let mut seen = Vec::new();
+        for (k, y) in rows.iter().rev().enumerate() {
+            let (p, q, c) = (px(&a, x, *y), px(&bg, x, *y), series(Theme::Dark, k));
+            let cos = hue_cos(p, q, c);
+            assert!(
+                cos > 0.9,
+                "{tier:?}: lane {k} in its series hue: {cos} {p:?} {c:?}"
+            );
+            seen.push(coverage(p, q, c));
         }
+        assert!(
+            seen[1] < seen[0],
+            "{tier:?}: the back lane fainter: {seen:?}"
+        );
     }
 }
 

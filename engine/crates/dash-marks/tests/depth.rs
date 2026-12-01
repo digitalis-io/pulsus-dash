@@ -414,9 +414,11 @@ fn the_morph_fade_follows_the_2d_series_not_the_lane_order() {
 }
 
 #[test]
-fn the_waterfall_draws_back_lanes_cool_the_front_white_and_the_comparison_warm() {
-    // The oblique waterfall (owner decision 2026-11-30): back lanes in one cool hue, never a
-    // series colour or a darkened one; the selected lane white and thicker; the comparison warm.
+fn the_waterfall_draws_lanes_in_their_series_colours_the_front_thicker_and_the_comparison_warm() {
+    // The oblique waterfall (owner decision 2026-12-01, #544, superseding the cool depth palette
+    // and the white front): every lane in its own series colour, the legend's; the selected lane
+    // thicker; the comparison lane (not a legend series) warm. Lane 0 red and lane 1 green
+    // (selected, the front) keep their hues; lane 2 (blue) is the comparison; lane 3 white.
     let spacing = 0.3f32;
     let cam = Camera::Orbit3D(OrbitCamera::oblique_pose(
         plot_cam(),
@@ -438,23 +440,26 @@ fn the_waterfall_draws_back_lanes_cool_the_front_white_and_the_comparison_warm()
             }
         }
         let img = draw(tier, &l);
-        let (mut white, mut cool, mut warm, mut series) = (0, 0, 0, 0);
+        let (mut red, mut green, mut cool, mut warm) = (0, 0, 0, 0);
         for p in img.as_chunks::<4>().0 {
             let [r, g, b] = [p[0], p[1], p[2]].map(i32::from);
-            if r >= 220 && g >= 220 && b >= 220 {
-                white += 1;
+            if r >= 60 && g < 20 && b < 20 {
+                red += 1;
+            } else if g >= 120 && r < 40 && b < 40 {
+                green += 1;
             } else if b >= 150 && b > r + 40 {
                 cool += 1;
             } else if r >= 180 && r > g && g > b && r - b >= 80 {
                 warm += 1;
-            } else if (r > 120 && g < 20 && b < 20) || (g > 120 && r < 20 && b < 20) {
-                series += 1;
             }
         }
-        assert!(white > 200, "{tier:?}: the front lane white: {white}");
-        assert!(cool > 200, "{tier:?}: the back lanes cool: {cool}");
+        assert!(
+            green > 200,
+            "{tier:?}: the front lane in its series green: {green}"
+        );
+        assert!(red > 200, "{tier:?}: a back lane in its series red: {red}");
         assert!(warm > 200, "{tier:?}: the comparison warm: {warm}");
-        assert_eq!(series, 0, "{tier:?}: no series colours in the waterfall");
+        assert_eq!(cool, 0, "{tier:?}: no depth palette (no cool lanes)");
         // The front lane is the thickest run down the centre column (lane 1: runs[2]).
         let runs = column_runs(&img);
         assert_eq!(runs.len(), 4, "{tier:?}: {runs:?}");
