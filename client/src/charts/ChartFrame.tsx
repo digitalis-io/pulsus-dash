@@ -96,6 +96,7 @@ import { BarList } from './BarList';
 import { BinList } from './BinList';
 import { MarkTooltip } from './MarkTooltip';
 import { useWheelHint } from './WheelHint';
+import { useFixedViewHint } from './FixedViewHint';
 import {
   axisNoteText,
   crosshairText,
@@ -898,6 +899,8 @@ function ChartFrameBody({
   const [unsupported, setUnsupported] = useState(false);
   const wheelHint = useWheelHint();
   const showWheelHint = wheelHint.show;
+  const fixedViewHint = useFixedViewHint();
+  const showFixedViewHint = fixedViewHint.show;
   const ownSize = useRef<FrameSize | null>(null);
   const memo = sizeMemo ?? ownSize;
   // Drawn at its current size: `pending` hides. The ref skips redundant updates (hover redraws).
@@ -1018,6 +1021,9 @@ function ChartFrameBody({
       }),
       frame.on('wheelHint', () => {
         showWheelHint();
+      }),
+      frame.on('viewFixedHint', () => {
+        showFixedViewHint();
       }),
       frame.on('pick', (e) => {
         latest.current.onPick?.(e, listRef.current);
@@ -1166,6 +1172,7 @@ function ChartFrameBody({
     fill,
     memo,
     showWheelHint,
+    showFixedViewHint,
     panelId,
     members,
     view3dMode,
@@ -1800,6 +1807,7 @@ function ChartFrameBody({
       )}
       {unsupported && <p className={cx(styles['notice'])}>{t('chart.unsupported')}</p>}
       {!isStat && !isGeo && !isBar && !isPie && !isHist && wheelHint.hint}
+      {spec.kind === 'line' && fixedViewHint.hint}
       {pending !== undefined && !drawn && !unsupported && (
         <div className={cx(styles['pending'])} data-chart-pending="">
           {pending}

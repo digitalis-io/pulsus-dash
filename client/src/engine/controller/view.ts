@@ -10,12 +10,12 @@
  * | morphing | `T`, Esc | reverse from the current p |
  * | morphing | new data | held, then applied at the morph's end (T27-012) |
  * | 3D | `T`, the button, Esc | morph out (reduced motion: 2D next frame) |
- * | 3D | drag / right or middle drag | orbit (pitch −10°…89°) / pan the target |
+ * | 3D | drag / Shift + drag, right or middle drag, two fingers, Shift + arrows | orbit (pitch −10°…89°) / pan (clamped) |
  * | 3D | wheel | dolly along the pointer's ray, its z = 0 point kept under it (T02-021) |
- * | 3D | double-click | the default pose (VIZ-078) |
+ * | 3D | double-click | the default pose, the pan cleared (VIZ-078) |
  *
  * The Waterfall look's camera is fixed to the oblique pose (owner decision 2026-11-30, T27 §4.3):
- * there drag, wheel (and pinch) and the double-click do nothing; the Perspective look moves.
+ * there drag, pan, wheel (and pinch) and the double-click do nothing; the Perspective look moves.
  */
 import { motion } from '../../styles/tokens';
 import { bezier } from './morph';
@@ -25,7 +25,7 @@ import {
   floorPose,
   obliquePose,
   dollyAbout,
-  panPose,
+  panClamped,
   rayToPlane,
   type Pose,
   type Stage3d,
@@ -89,6 +89,8 @@ const FALLBACK_STAGE: Stage3d = {
 
 /** Radians of orbit per CSS px of drag. */
 const ORBIT_PER_PX = Math.PI / 600;
+/** The share of the plot one Shift + arrow pans. */
+const PAN_STEP = 0.05;
 /** The dolly per wheel notch (100 px of deltaY). */
 const DOLLY_PER_100 = 0.88;
 
@@ -196,18 +198,27 @@ export class ViewController {
     this.changed();
   }
 
-  /** A right or middle drag: the target moves in the view plane, with the pointer. */
+  /**
+   * A pan (owner decision 2026-12-01, T27 §4.3; Shift + drag, a right or middle drag, two fingers):
+   * the camera and its target slide in the view plane, the point at the target's depth 1:1 with
+   * the pointer, held by the clamp (`PAN_KEEP` of the box in view). False where the camera does
+   * not move (the Waterfall look, not in 3D).
+   */
   pan(dx: number, dy: number): boolean {
     const p = this.pose;
     if (p === null || this.p < 1 || this.cameraFixed()) return false;
-    this.pose = panPose(p, this.stage(), dx, dy);
+    this.pose = panClamped(p, this.stage(), dx, dy);
     this.changed();
     return true;
   }
 
-  /** Shift + an arrow. Stub (tests first). */
+  /**
+   * Shift + an arrow: the view moves `PAN_STEP` of the plot toward (x, y) (→ is (1, 0), ↑ is
+   * (0, −1)), so the scene slides the other way.
+   */
   panStep(x: number, y: number): boolean {
-    return x !== x || y !== y;
+    const s = this.stage();
+    return this.pan(-x * PAN_STEP * s.plot.width, -y * PAN_STEP * s.plot.height);
   }
 
   /** A wheel: dolly along the pointer's ray, its z = 0 point staying under the pointer. */

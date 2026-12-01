@@ -250,7 +250,9 @@ export function pointer(
     altKey?: boolean;
     ctrlKey?: boolean;
     metaKey?: boolean;
+    shiftKey?: boolean;
     pointerType?: string;
+    pointerId?: number;
   } = {},
 ): Event {
   const init = {
@@ -261,8 +263,9 @@ export function pointer(
     altKey: o.altKey ?? false,
     ctrlKey: o.ctrlKey ?? false,
     metaKey: o.metaKey ?? false,
+    shiftKey: o.shiftKey ?? false,
     pointerType: o.pointerType ?? 'mouse',
-    pointerId: 1,
+    pointerId: o.pointerId ?? 1,
     bubbles: true,
     cancelable: true,
   };

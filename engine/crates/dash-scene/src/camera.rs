@@ -150,9 +150,34 @@ impl OrbitCamera {
         }
     }
 
-    /// The pose panned by (dx, dy) CSS px of a plot `plot_height` px tall. Stub (tests first).
-    pub fn pan(&self, _dx: f64, _dy: f64, _plot_height: f64) -> Self {
-        *self
+    /// The pose panned by (dx, dy) CSS px of a plot `plot_height` px tall (owner decision
+    /// 2026-12-01, T27 §4.3): the camera and its target move together, parallel to the view plane,
+    /// so every point at the target's depth moves by exactly (dx, dy) on the canvas; the angles,
+    /// distance and projection are unchanged. The upright view's image plane is level (its pitch
+    /// is a lens shift): it pans along its level right and world up. The main thread's `panPose`
+    /// is the same arithmetic; a pan reaches the engine as the View record's target.
+    pub fn pan(&self, dx: f64, dy: f64, plot_height: f64) -> Self {
+        if !(plot_height > 0.0) {
+            return *self;
+        }
+        let (q, k, stretch) = match self.projection {
+            Projection::Upright { fov_y } => (
+                glam::DQuat::from_rotation_y(self.yaw),
+                2.0 * self.distance * self.pitch.cos() * (fov_y / 2.0).tan() / plot_height,
+                1.0,
+            ),
+            Projection::Oblique { .. } => (
+                self.rotation(),
+                2.0 * self.scale() / plot_height,
+                oblique_stretch(self.depth),
+            ),
+            Projection::Perspective { .. } | Projection::Orthographic { .. } => {
+                (self.rotation(), 2.0 * self.scale() / plot_height, 1.0)
+            }
+        };
+        let mut o = *self;
+        o.target += q * glam::DVec3::Y * (dy * k / stretch) - q * glam::DVec3::X * (dx * k);
+        o
     }
 
     /// The rotation of the pose: yaw about +y, then pitch about the camera's x.

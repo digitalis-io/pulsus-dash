@@ -131,10 +131,9 @@ test.describe('e2e:workspace-3d pan (hooks)', () => {
     page,
   }) => {
     const { dialog, ws, frame } = await workspace(page);
-    await expect(dialog.locator('[data-view3d-look]')).toHaveAttribute(
-      'data-view3d-look',
-      'waterfall',
-    );
+    // The look it opens in goes by the lane count: choose the Waterfall.
+    await dialog.getByRole('radio', { name: 'Waterfall' }).click();
+    await expect(ws).toHaveAttribute('data-view3d-style', 'waterfall');
     const fixed = await settledPose(page, frame, 'oblique');
     await page.keyboard.down('Shift');
     await drag(page, ws, 120, 40);
