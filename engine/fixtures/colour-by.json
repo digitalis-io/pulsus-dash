@@ -205,7 +205,7 @@
    "forced": false,
    "want": {
     "d2": "series",
-    "d3": "thresholds",
+    "d3": "seriesThresholds",
     "axis": "left"
    },
    "bandPatterns": false
@@ -224,7 +224,7 @@
    "forced": false,
    "want": {
     "d2": "series",
-    "d3": "thresholds",
+    "d3": "seriesThresholds",
     "axis": "left"
    },
    "bandPatterns": false
@@ -240,7 +240,7 @@
    "forced": false,
    "want": {
     "d2": "series",
-    "d3": "thresholds",
+    "d3": "seriesThresholds",
     "axis": "right"
    },
    "bandPatterns": false
@@ -252,7 +252,7 @@
    "forced": false,
    "want": {
     "d2": "series",
-    "d3": "thresholds",
+    "d3": "seriesThresholds",
     "axis": "left"
    },
    "bandPatterns": false
@@ -331,69 +331,6 @@
    "forced": false,
    "want": {
     "d2": "series",
-    "d3": "value",
-    "axis": "left"
-   },
-   "bandPatterns": false
-  },
-  {
-   "colourBy": null,
-   "steps": false,
-   "axes": [
-    {
-     "side": "left"
-    },
-    {
-     "side": "right"
-    }
-   ],
-   "forced": false,
-   "want": {
-    "d2": "series",
-    "d3": "value",
-    "axis": "left"
-   },
-   "bandPatterns": false
-  },
-  {
-   "colourBy": null,
-   "steps": false,
-   "axes": [
-    {
-     "side": "right"
-    }
-   ],
-   "forced": false,
-   "want": {
-    "d2": "series",
-    "d3": "value",
-    "axis": "right"
-   },
-   "bandPatterns": false
-  },
-  {
-   "colourBy": null,
-   "steps": false,
-   "axes": [],
-   "forced": false,
-   "want": {
-    "d2": "series",
-    "d3": "value",
-    "axis": "left"
-   },
-   "bandPatterns": false
-  },
-  {
-   "colourBy": null,
-   "steps": false,
-   "axes": [
-    {
-     "side": "left"
-    }
-   ],
-   "forced": true,
-   "want": {
-    "d2": "series",
     "d3": "series",
     "axis": "left"
    },
@@ -410,7 +347,7 @@
      "side": "right"
     }
    ],
-   "forced": true,
+   "forced": false,
    "want": {
     "d2": "series",
     "d3": "series",
@@ -426,7 +363,7 @@
      "side": "right"
     }
    ],
-   "forced": true,
+   "forced": false,
    "want": {
     "d2": "series",
     "d3": "series",
@@ -438,7 +375,7 @@
    "colourBy": null,
    "steps": false,
    "axes": [],
-   "forced": true,
+   "forced": false,
    "want": {
     "d2": "series",
     "d3": "series",
@@ -447,71 +384,8 @@
    "bandPatterns": false
   },
   {
-   "colourBy": "auto",
-   "steps": true,
-   "axes": [
-    {
-     "side": "left"
-    }
-   ],
-   "forced": false,
-   "want": {
-    "d2": "series",
-    "d3": "thresholds",
-    "axis": "left"
-   },
-   "bandPatterns": false
-  },
-  {
-   "colourBy": "auto",
-   "steps": true,
-   "axes": [
-    {
-     "side": "left"
-    },
-    {
-     "side": "right"
-    }
-   ],
-   "forced": false,
-   "want": {
-    "d2": "series",
-    "d3": "thresholds",
-    "axis": "left"
-   },
-   "bandPatterns": false
-  },
-  {
-   "colourBy": "auto",
-   "steps": true,
-   "axes": [
-    {
-     "side": "right"
-    }
-   ],
-   "forced": false,
-   "want": {
-    "d2": "series",
-    "d3": "thresholds",
-    "axis": "right"
-   },
-   "bandPatterns": false
-  },
-  {
-   "colourBy": "auto",
-   "steps": true,
-   "axes": [],
-   "forced": false,
-   "want": {
-    "d2": "series",
-    "d3": "thresholds",
-    "axis": "left"
-   },
-   "bandPatterns": false
-  },
-  {
-   "colourBy": "auto",
-   "steps": true,
+   "colourBy": null,
+   "steps": false,
    "axes": [
     {
      "side": "left"
@@ -526,8 +400,8 @@
    "bandPatterns": false
   },
   {
-   "colourBy": "auto",
-   "steps": true,
+   "colourBy": null,
+   "steps": false,
    "axes": [
     {
      "side": "left"
@@ -545,6 +419,132 @@
    "bandPatterns": false
   },
   {
+   "colourBy": null,
+   "steps": false,
+   "axes": [
+    {
+     "side": "right"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "right"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": null,
+   "steps": false,
+   "axes": [],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "auto",
+   "steps": true,
+   "axes": [
+    {
+     "side": "left"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "series",
+    "d3": "seriesThresholds",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "auto",
+   "steps": true,
+   "axes": [
+    {
+     "side": "left"
+    },
+    {
+     "side": "right"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "series",
+    "d3": "seriesThresholds",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "auto",
+   "steps": true,
+   "axes": [
+    {
+     "side": "right"
+    }
+   ],
+   "forced": false,
+   "want": {
+    "d2": "series",
+    "d3": "seriesThresholds",
+    "axis": "right"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "auto",
+   "steps": true,
+   "axes": [],
+   "forced": false,
+   "want": {
+    "d2": "series",
+    "d3": "seriesThresholds",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "auto",
+   "steps": true,
+   "axes": [
+    {
+     "side": "left"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
+   "colourBy": "auto",
+   "steps": true,
+   "axes": [
+    {
+     "side": "left"
+    },
+    {
+     "side": "right"
+    }
+   ],
+   "forced": true,
+   "want": {
+    "d2": "series",
+    "d3": "series",
+    "axis": "left"
+   },
+   "bandPatterns": false
+  },
+  {
    "colourBy": "auto",
    "steps": true,
    "axes": [
@@ -583,7 +583,7 @@
    "forced": false,
    "want": {
     "d2": "series",
-    "d3": "value",
+    "d3": "series",
     "axis": "left"
    },
    "bandPatterns": false
@@ -602,7 +602,7 @@
    "forced": false,
    "want": {
     "d2": "series",
-    "d3": "value",
+    "d3": "series",
     "axis": "left"
    },
    "bandPatterns": false
@@ -618,7 +618,7 @@
    "forced": false,
    "want": {
     "d2": "series",
-    "d3": "value",
+    "d3": "series",
     "axis": "right"
    },
    "bandPatterns": false
@@ -630,7 +630,7 @@
    "forced": false,
    "want": {
     "d2": "series",
-    "d3": "value",
+    "d3": "series",
     "axis": "left"
    },
    "bandPatterns": false

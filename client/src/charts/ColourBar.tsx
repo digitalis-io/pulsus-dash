@@ -86,8 +86,11 @@ export function ColourBar({ scale, model, plot, value, weight = 1 }: ColourBarPr
       {model.bands.map((b) => (
         <div
           key={`${b.state}-${String(b.from)}`}
-          className={cx(styles['band'], StateEncoding[b.state].className)}
-          data-band={b.state}
+          className={cx(
+            styles['band'],
+            b.series === true ? styles['series'] : StateEncoding[b.state].className,
+          )}
+          data-band={b.series === true ? 'series' : b.state}
           data-at={b.from}
           data-to={b.to}
         >

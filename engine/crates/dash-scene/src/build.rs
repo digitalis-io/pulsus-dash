@@ -630,6 +630,7 @@ pub fn build_frame(v: &Viewport) -> Built {
     };
     // Under the series: threshold areas, time regions, ranged events (T27-007).
     let mut under = Vec::new();
+    let mut threshold_areas = 0;
     if matches!(display, D::Areas | D::LinesAndAreas) {
         under.extend(text_layer::threshold_areas(
             &axis,
@@ -637,6 +638,7 @@ pub fn build_frame(v: &Viewport) -> Built {
             spec.threshold_direction,
             v.theme,
         ));
+        threshold_areas = under.len();
     }
     under.extend(text_layer::bands(
         &plot,
@@ -1052,6 +1054,9 @@ pub fn build_frame(v: &Viewport) -> Built {
             under: &under,
             over: &shapes,
             ticks: &ticks,
+            threshold_areas,
+            tick_x: &layer.tick_x,
+            spacing: plan.spacing,
             back_lane: info.back_lane,
             theme: v.theme,
         });
@@ -1317,6 +1322,14 @@ fn threshold_bands(
     out
 }
 
+/// The index of the base band (no step crossed) among [`threshold_bands`] of `spec` on `plot`.
+fn base_band(spec: &crate::spec::LineSpec, plot: &PlotRect, drawn: Range64) -> Option<usize> {
+    scheme_bands(&spec.thresholds, spec.threshold_direction, plot, drawn)
+        .iter()
+        .take(MAX_LINE_BANDS)
+        .position(|(_, _, state)| state.is_none())
+}
+
 /// The value ramp's rows of `spec` on `plot` (T30-002): the CSS rows of its domain's low and high
 /// values on the drawn axis (the spec's `colourDomain`, else `auto`, the axis's auto domain, both in
 /// data units; `drawn` in `scale`'s units) and the theme's LUT row; a point domain is the ramp's
@@ -1373,6 +1386,8 @@ fn mode_of(src: crate::spec::ColourSource, steps: bool) -> ColourMode {
         ColourSource::Value => ColourMode::Ramp,
         ColourSource::Thresholds if steps => ColourMode::Bands,
         ColourSource::Thresholds => ColourMode::Ramp,
+        ColourSource::SeriesThresholds if steps => ColourMode::SeriesBands,
+        ColourSource::SeriesThresholds => ColourMode::Series,
     }
 }
 
@@ -1428,13 +1443,19 @@ fn colour_morph_of(
         return None;
     }
     let any = |m: ColourMode| d2 == m || d3 == m;
+    let banded = any(ColourMode::Bands) || any(ColourMode::SeriesBands);
     Some(ColourMorph {
         d2,
         d3,
-        bands: if any(ColourMode::Bands) {
+        bands: if banded {
             threshold_bands(spec, plot, drawn, theme, false)
         } else {
             Vec::new()
+        },
+        base_band: if banded {
+            base_band(spec, plot, drawn)
+        } else {
+            None
         },
         ramp: any(ColourMode::Ramp).then(|| ramp_rows(spec, plot, drawn, auto, scale, theme)),
     })

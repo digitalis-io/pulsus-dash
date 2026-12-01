@@ -224,6 +224,7 @@ fn mode_code(m: ColourMode) -> u32 {
         ColourMode::Series => 0,
         ColourMode::Ramp => 1,
         ColourMode::Bands => 2,
+        ColourMode::SeriesBands => 3,
     }
 }
 
@@ -232,6 +233,7 @@ fn mode_code(m: ColourMode) -> u32 {
 #[allow(clippy::type_complexity)]
 fn css_band_fields(
     bands: &[LineBand],
+    base: Option<usize>,
 ) -> (
     [[f32; 4]; 2],
     [u32; 4],
@@ -250,7 +252,9 @@ fn css_band_fields(
         }
         colours[k] = b.colour.map_or([0.0; 4], |c| [c[0], c[1], c[2], 1.0]);
     }
-    (ys, [n as u32, 0, 0, 0], colours, [[0; 4]; 3])
+    // y: the base band + 1 (0: none), where `SeriesBands` keeps the series colour.
+    let base = base.filter(|b| *b < n).map_or(0, |b| b as u32 + 1);
+    (ys, [n as u32, base, 0, 0], colours, [[0; 4]; 3])
 }
 
 /// The LUT rows of the ramp texture (`Renderer::ramp`): one per theme.
@@ -911,8 +915,16 @@ impl Renderer {
                     let load = Self::load_op(f);
                     let depth = f.depth.clone();
                     let clear = f.depth_first;
-                    self.planes
-                        .draw(ctx, &f.view, depth.as_ref(), clear, f.list, load, quads);
+                    self.planes.draw(
+                        ctx,
+                        &f.view,
+                        depth.as_ref(),
+                        clear,
+                        f.list,
+                        f.size,
+                        load,
+                        quads,
+                    );
                     f.depth_first = false;
                 }
                 MarkItem::Text { runs, shapes } if self.text.enabled() => {
@@ -967,7 +979,7 @@ impl Renderer {
         // and the ramp's are device rows.
         let morph = paint.morph.filter(|_| f.depth.is_some());
         let (band_y, band_n, band_colours, band_pat) = match (f.depth.is_some(), morph) {
-            (true, Some(m)) => css_band_fields(&m.bands),
+            (true, Some(m)) => css_band_fields(&m.bands, m.base_band),
             (true, None) => band_fields(&[], &f.list.view_proj, 0.0, plot),
             (false, _) => band_fields(paint.bands, &f.list.view_proj, f.size.1 as f32, plot),
         };

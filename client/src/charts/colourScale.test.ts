@@ -54,6 +54,22 @@ describe('colour scale (T30-007)', () => {
     expect(swatchPaint(s, null)).toBeNull();
   });
 
+  it('series + thresholds: the base band neutral with the legend swatch, the steps their states', () => {
+    const spec = line({ colourBy: { d2: 'series', d3: 'seriesThresholds', axis: 'left' } });
+    expect(colourScaleOf(spec, '2d', summary(0, 100), null, 'dark')).toBeNull();
+    const s = colourScaleOf(spec, '3d', summary(0, 100), null, 'dark');
+    expect(s?.source).toBe('thresholds');
+    if (s === null) return;
+    const m = barModel(s, 200, null);
+    expect(m.bands.map((b) => [b.state, b.series === true, b.glyph])).toEqual([
+      ['ok', true, ''],
+      ['watch', false, '◐'],
+      ['failing', false, '■'],
+    ]);
+    expect(swatchPaint(s, 10)).toBeNull();
+    expect(swatchPaint(s, 85)).toEqual({ kind: 'state', state: 'watch', text: '◐ Watch ≥ 80 ms' });
+  });
+
   it('value on a log axis: the ramp, the ticks and the caret follow the scale (T30-002)', () => {
     const spec = line({
       unit: { kind: 'none' },

@@ -33,7 +33,10 @@ fn unforced(o: ColourOption, steps: bool) -> (ColourSource, ColourSource) {
         ColourSource::Value
     };
     match o {
-        ColourOption::Auto => (ColourSource::Series, banded),
+        // 3D: the legend's colours, each threshold's state colour above it (owner decision
+        // 2026-12-01); the series colours without a step.
+        ColourOption::Auto if steps => (ColourSource::Series, ColourSource::SeriesThresholds),
+        ColourOption::Auto => (ColourSource::Series, ColourSource::Series),
         ColourOption::Series => (ColourSource::Series, ColourSource::Series),
         ColourOption::Value => (ColourSource::Value, ColourSource::Value),
         ColourOption::Thresholds => (banded, banded),

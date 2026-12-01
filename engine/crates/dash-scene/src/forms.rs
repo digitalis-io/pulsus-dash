@@ -7,8 +7,8 @@ use std::sync::Arc;
 use dash_axes::{AxisLabel, PlotRect, ValueAxis, label_height, label_width};
 use dash_marks::desc::{Area, Emphasis, LineDepth, MarkItem, Reveal};
 use dash_marks::{
-    Align, Baseline, DepthMode, DrawList, FontKind, OverlayShape, PlaneQuad, TextAnchor, TextRun,
-    View3d,
+    Align, Baseline, DepthMode, DrawList, FontKind, OverlayShape, PlaneQuad, PlaneRule, TextAnchor,
+    TextRun, View3d,
 };
 use dash_scales::Range64;
 use dash_tokens::{ColourRole, Rgba8, Theme, colour};
@@ -344,6 +344,13 @@ pub struct Overlays3d<'a> {
     pub over: &'a [OverlayShape],
     /// The time axis's ticks: on the front plane, in the scene's label colour as it comes in.
     pub ticks: &'a [OverlayShape],
+    /// How many of `under` are threshold areas (first): the 2D picture's only (owner decision
+    /// 2026-12-01).
+    pub threshold_areas: usize,
+    /// The time axis's major ticks' x, CSS px: the threshold nets' lines across the lanes.
+    pub tick_x: &'a [f64],
+    /// World z between two lanes at p = 1, plot heights (the nets' grid pitch).
+    pub spacing: f64,
     pub back_lane: f32,
     pub theme: Theme,
 }
@@ -361,18 +368,24 @@ fn front(css: [f32; 4], colour: Rgba8) -> PlaneQuad {
         colour,
         fade: false,
         scene: false,
+        rule: PlaneRule::Face,
+        fade_out: false,
     }
 }
 
 /// The overlays in 3D (T27 §4.3, §4.6): every 2D shape on the front plane (so the front pose is
-/// the 2D picture), then, fading in over p ∈ [0.5, 1]: threshold lines as planes spanning x and z,
-/// the bands under the series (threshold areas, regions, ranged events) as slabs (their top and
-/// right faces), event markers as vertical planes through every lane.
+/// the 2D picture; the threshold areas fade out over p ∈ [0.5, 1]), then, fading in over
+/// p ∈ [0.5, 1]: each threshold line as a net spanning x and z (owner decision 2026-12-01: no
+/// fill; see [`threshold_net`]), the time regions and ranged events under the series as slabs
+/// (their top and right faces), event markers as vertical planes through every lane.
 pub fn planes_3d(o: &Overlays3d) -> Vec<PlaneQuad> {
     let mut out = Vec::new();
-    for s in o.under.iter().chain(o.over) {
+    for (k, s) in o.under.iter().chain(o.over).enumerate() {
         if let OverlayShape::Rect { css, colour } = *s {
-            out.push(front(css, colour));
+            out.push(PlaneQuad {
+                fade_out: k < o.threshold_areas,
+                ..front(css, colour)
+            });
         }
     }
     for s in o.ticks {
@@ -386,27 +399,23 @@ pub fn planes_3d(o: &Overlays3d) -> Vec<PlaneQuad> {
     let back = o.back_lane;
     let plane_a = dash_tokens::opacity::PLANE;
     let p = o.plot;
-    for s in o.under {
+    for s in o.under.iter().skip(o.threshold_areas) {
         if let OverlayShape::Rect { css, colour } = *s {
             let c = with_alpha(colour, plane_a.min(f32::from(colour.0[3]) / 255.0 * 2.0));
             // Top face.
-            out.push(PlaneQuad {
-                origin: [css[0], css[1], 0.0],
-                u: [css[2], 0.0, 0.0],
-                v: [0.0, 0.0, back],
-                colour: c,
-                fade: true,
-                scene: false,
-            });
+            out.push(face(
+                [css[0], css[1], 0.0],
+                [css[2], 0.0, 0.0],
+                [0.0, 0.0, back],
+                c,
+            ));
             // Right face.
-            out.push(PlaneQuad {
-                origin: [css[0] + css[2], css[1], 0.0],
-                u: [0.0, css[3], 0.0],
-                v: [0.0, 0.0, back],
-                colour: c,
-                fade: true,
-                scene: false,
-            });
+            out.push(face(
+                [css[0] + css[2], css[1], 0.0],
+                [0.0, css[3], 0.0],
+                [0.0, 0.0, back],
+                c,
+            ));
         }
     }
     if matches!(
@@ -426,14 +435,7 @@ pub fn planes_3d(o: &Overlays3d) -> Vec<PlaneQuad> {
                 ThresholdState::Degraded => ColourRole::Degraded,
                 ThresholdState::Failing => ColourRole::Failing,
             };
-            out.push(PlaneQuad {
-                origin: [p.x as f32, y as f32, 0.0],
-                u: [p.width as f32, 0.0, 0.0],
-                v: [0.0, 0.0, back],
-                colour: with_alpha(colour(o.theme, role), plane_a),
-                fade: true,
-                scene: false,
-            });
+            threshold_net(o, y as f32, colour(o.theme, role), &mut out);
         }
     }
     let muted = with_alpha(colour(o.theme, ColourRole::TextMuted), plane_a);
@@ -444,16 +446,118 @@ pub fn planes_3d(o: &Overlays3d) -> Vec<PlaneQuad> {
         .filter(|t| t.is_finite() && **t >= w.lo && **t <= w.hi)
     {
         let x = p.x + (t - w.lo) / (w.hi - w.lo) * p.width;
-        out.push(PlaneQuad {
-            origin: [x as f32, p.y as f32, 0.0],
-            u: [0.0, p.height as f32, 0.0],
-            v: [0.0, 0.0, back],
-            colour: muted,
-            fade: true,
-            scene: false,
-        });
+        out.push(face(
+            [x as f32, p.y as f32, 0.0],
+            [0.0, p.height as f32, 0.0],
+            [0.0, 0.0, back],
+            muted,
+        ));
     }
     out
+}
+
+/// A lit face fading in with the planes.
+fn face(origin: [f32; 3], u: [f32; 3], v: [f32; 3], colour: Rgba8) -> PlaneQuad {
+    PlaneQuad {
+        origin,
+        u,
+        v,
+        colour,
+        fade: true,
+        scene: false,
+        rule: PlaneRule::Face,
+        fade_out: false,
+    }
+}
+
+/// The threshold net's alphas (owner decision 2026-12-01): the front edge, the side and back
+/// edges, the front edge's glow (two wider rules under it) and the grid.
+pub const NET_FRONT_ALPHA: f32 = 1.0;
+pub const NET_EDGE_ALPHA: f32 = 0.7;
+pub const NET_GLOW_ALPHA: f32 = 0.16;
+pub const NET_GRID_ALPHA: f32 = 0.22;
+/// The net's rule widths on screen, CSS px: the front edge, the other edges and the grid, and the
+/// front edge's glow.
+pub const NET_FRONT_W: f32 = 1.25;
+pub const NET_EDGE_W: f32 = 1.0;
+pub const NET_GLOW_W: [f32; 2] = [6.0, 3.5];
+/// The grid's pitch on screen, CSS px, about: lanes are skipped when they crowd closer.
+pub const NET_PITCH_PX: f64 = 28.0;
+/// The share of a lane step a lane gap keeps on screen, about (the looks foreshorten the depth).
+const DEPTH_ON_SCREEN: f64 = 0.7;
+
+/// A rule of the net from `origin` along `dir`, `width` CSS px wide on screen, fading in with the
+/// planes; dashed or solid.
+fn rule(origin: [f32; 3], dir: [f32; 3], rule: PlaneRule, colour: Rgba8) -> PlaneQuad {
+    PlaneQuad {
+        origin,
+        u: dir,
+        v: [0.0; 3],
+        colour,
+        fade: true,
+        scene: false,
+        rule,
+        fade_out: false,
+    }
+}
+
+/// One threshold's net at CSS row `y` (owner decision 2026-12-01): no fill; its outline in the
+/// state colour `c` (the front edge strongest, [`NET_FRONT_W`] px with a soft glow when the scene
+/// glows; the side and back edges at [`NET_EDGE_ALPHA`]) and inside it a faint dashed grid in the
+/// same colour at [`NET_GRID_ALPHA`]: a line along time at every lane (every k-th when the lanes
+/// crowd, so the lines stay about [`NET_PITCH_PX`] apart on screen) and one across the lanes at
+/// each of the time axis's major ticks. Its front edge is the 2D dashed threshold line it
+/// collapses to; at a front pose the rules are not drawn (T27-011).
+fn threshold_net(o: &Overlays3d, y: f32, c: Rgba8, out: &mut Vec<PlaneQuad>) {
+    let p = o.plot;
+    let (x0, w) = (p.x as f32, p.width as f32);
+    let back = o.back_lane;
+    let along_x = [w, 0.0, 0.0];
+    let along_z = [0.0, 0.0, back];
+    let grid = PlaneRule::Dashed {
+        width_css: NET_EDGE_W,
+    };
+    let grid_c = with_alpha(c, NET_GRID_ALPHA);
+    // The grid first, under the outline. A lane's gap on screen, CSS px, about.
+    let lane_px = (o.spacing * p.height * DEPTH_ON_SCREEN).max(1.0);
+    let stride = (NET_PITCH_PX / lane_px).ceil().max(1.0) as u32;
+    let lanes = back.round() as u32;
+    for lane in (stride..lanes).step_by(stride as usize) {
+        out.push(rule([x0, y, lane as f32], along_x, grid, grid_c));
+    }
+    let inset = 4.0 * f64::from(NET_EDGE_W);
+    for &x in o.tick_x {
+        if x > p.x + inset && x < p.x + p.width - inset {
+            out.push(rule([x as f32, y, 0.0], along_z, grid, grid_c));
+        }
+    }
+    // The side and back edges.
+    let edge = PlaneRule::Solid {
+        width_css: NET_EDGE_W,
+    };
+    let edge_c = with_alpha(c, NET_EDGE_ALPHA);
+    out.push(rule([x0, y, 0.0], along_z, edge, edge_c));
+    out.push(rule([x0 + w, y, 0.0], along_z, edge, edge_c));
+    out.push(rule([x0, y, back], along_x, edge, edge_c));
+    // The front edge, its glow under it.
+    if o.spec.glow {
+        for width_css in NET_GLOW_W {
+            out.push(rule(
+                [x0, y, 0.0],
+                along_x,
+                PlaneRule::Solid { width_css },
+                with_alpha(c, NET_GLOW_ALPHA),
+            ));
+        }
+    }
+    out.push(rule(
+        [x0, y, 0.0],
+        along_x,
+        PlaneRule::Solid {
+            width_css: NET_FRONT_W,
+        },
+        with_alpha(c, NET_FRONT_ALPHA),
+    ));
 }
 
 /// The 3D lanes' floor (owner decision 2026-11-30): a faint accent-tinted plane under the lanes
@@ -481,6 +585,8 @@ pub fn lane_floor(
         colour: colour(theme, ColourRole::SceneFloorPlane),
         fade: true,
         scene: false,
+        rule: PlaneRule::Face,
+        fade_out: false,
     }];
     // At most about 40 baselines: every lane up to 40, then every k-th (and the front one), so a
     // fleet's floor never fills in.
@@ -498,6 +604,8 @@ pub fn lane_floor(
             colour: if Some(l) == front { front_c } else { lane_c },
             fade: true,
             scene: false,
+            rule: PlaneRule::Face,
+            fade_out: false,
         });
     }
     let grid = colour(theme, ColourRole::SceneGrid);
@@ -509,6 +617,8 @@ pub fn lane_floor(
             colour: grid,
             fade: true,
             scene: false,
+            rule: PlaneRule::Face,
+            fade_out: false,
         });
     }
     out

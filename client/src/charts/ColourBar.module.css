@@ -24,6 +24,11 @@
   background: var(--state-colour);
 }
 
+/* The base band in the series colours (owner decision 2026-12-01): neutral, the lines' own. */
+.series {
+  background: var(--border-control);
+}
+
 .band:first-child {
   border-radius: 0 0 calc(var(--radius-xs) / 2) calc(var(--radius-xs) / 2);
 }

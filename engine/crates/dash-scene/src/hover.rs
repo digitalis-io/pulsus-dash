@@ -680,6 +680,8 @@ pub fn crosshair_3d(
         colour,
         fade: false,
         scene: false,
+        rule: dash_marks::PlaneRule::Face,
+        fade_out: false,
     }];
     let lane = h
         .lane
@@ -694,6 +696,8 @@ pub fn crosshair_3d(
             colour,
             fade: false,
             scene: false,
+            rule: dash_marks::PlaneRule::Face,
+            fade_out: false,
         });
     }
     out
