@@ -629,13 +629,25 @@ fn line_emphases(list: &DrawList) -> Vec<Option<dash_marks::Emphasis>> {
         .collect()
 }
 
-/// The full-colour pixels of `c` in column `x` (rows of a stroke's core).
-fn core_rows(img: &Image, x: u32, h: u32, c: [u8; 3]) -> usize {
-    (0..h).filter(|y| img.at(x, *y) == c).count()
+/// The coverage of colour `c` over background `bg` summed down column `x` within ±`r` rows of `y`
+/// (a stroke's width in device px there).
+fn coverage(img: &Image, x: u32, y: f64, r: i64, bg: [u8; 3], c: [u8; 3]) -> f64 {
+    let d: Vec<f64> = (0..3).map(|k| f64::from(c[k]) - f64::from(bg[k])).collect();
+    let l2: f64 = d.iter().map(|v| v * v).sum();
+    (-r..=r)
+        .map(|dy| {
+            let row = (y.floor() as i64 + dy).max(0) as u32;
+            let p = img.at(x, row);
+            let dot: f64 = (0..3)
+                .map(|k| (f64::from(p[k]) - f64::from(bg[k])) * d[k])
+                .sum();
+            (dot / l2).clamp(0.0, 1.0)
+        })
+        .sum()
 }
 
 /// #535, a 2D hover's emphasis (dash-scene `emphasise_2d`) on `S3` with a2 hovered, T1 and T2:
-/// (a) a1 composited at 60 % mid-segment; (b) a2 at its colour and wider than without the hover;
+/// (a) a1 composited at 60 % mid-segment; (b) a2 at its colour, about 1.5× as wide;
 /// (c) the passes A1, A2, A3, C(1), no underlay; (d) a selection wins: its list is unchanged;
 /// (e) with an area (ADR-0036) the area pass stays first, in place of A1.
 #[test]
@@ -670,21 +682,19 @@ fn hover_passes() {
         if !near(hov.at(x1, y1), blend(bg, a1, 0.6), 2) {
             failures.push(format!("{tier:?} (a): a1 {:?}", hov.at(x1, y1)));
         }
-        // (b) a2 at its colour, its core wider.
-        let g = 40.5 / 60.0;
-        let Some((x2, _)) = full_pixel(
-            &plain,
-            &plain_b,
-            g,
-            y_of(&plain_b, 30.0 - 30.0 * g),
-            a2,
-            &guides,
-        ) else {
+        // (b) a2 at its colour, wider (its summed coverage down a column, a1 and a3 far away).
+        let ya = y_of(&plain_b, 30.0 - 30.0 * f);
+        let Some((x2, _)) = full_pixel(&plain, &plain_b, f, ya, a2, &guides) else {
             panic!("{tier:?}: no full a2 pixel")
         };
-        let (was, now) = (core_rows(&plain, x2, 240, a2), core_rows(&hov, x2, 240, a2));
-        if now <= was {
-            failures.push(format!("{tier:?} (b): a2 core {now} rows, {was} without"));
+        let (was, now) = (
+            coverage(&plain, x2, ya, 6, bg, a2),
+            coverage(&hov, x2, ya, 6, bg, a2),
+        );
+        if now < was * 1.3 {
+            failures.push(format!(
+                "{tier:?} (b): a2 {now:.2} px wide, {was:.2} without"
+            ));
         }
         // (c) The passes.
         let want = [PassKind::A1, PassKind::A2, PassKind::A3, PassKind::C(1)];
