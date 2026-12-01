@@ -496,7 +496,7 @@ A stat panel (Canvas 2D only: stat never routes to the WASM engine, `engine/rout
   screen readers, a grid's problem counts are dropped); the title is cut only when it does not fit
   even then, and only then carries its full text as a `title` tooltip. The row is measured after
   every render and on every resize, and the word comes back once it fits again
-  (`unit:panel-title-fit`). The header's tools (Open in Explore, Full screen, the menu) lie over
+  (`unit:panel-title-fit`). The header's tools (View in 3D for a chart with a 3D form, Open in Explore, Full screen, the menu) lie over
   the header's end (`.tools` absolutely placed on `surface-1`), shown on hover and focus, so they
   take no width from the title while hidden.
 - **Body.** A stat's body has no padding (`.panel[data-panel-vis='stat'] > .body`, board and

@@ -7,14 +7,26 @@ the forms are [T27](../../designs/technical/T27-time-series-style-axes-and-overl
 
 ## Using it
 
-**The 3D workspace** (owner decision 2026-11-30). On a board panel or in Explore the **3D** button
-(top right of the chart) or `T` on the focused chart opens the 3D workspace: a wide modal
-(`charts/Chart3DWorkspace.tsx`, the kit `ModalDialog`) that zooms from the chart. Its chart is a
-second frame on the panel's own data, so opening it queries nothing; it morphs 2D → 3D once drawn.
-`Esc` or **Close** morphs it back to 2D, then the modal shrinks back into the panel and focus
-returns to the 3D button. Under reduced motion both cut. The panel itself always stays 2D.
-`ChartFrame`'s `view3dMode` picks this (`modal`, the default), the dev gallery's in-place 3D
-(`inline`, the 3D set of the e2e specs), or the workspace's own chart (`workspace`).
+**The 3D workspace** (owner decision 2026-11-30). On a board panel the **View in 3D** button (a
+cube icon in the header's tools, first, before Open in Explore; tooltip "View in 3D (T)") or `T`
+on the focused chart opens the 3D workspace: a wide modal (`charts/Chart3DWorkspace.tsx`, the kit
+`ModalDialog`) that zooms from the panel. In Explore the same button ends the chart toolbar's
+action row and the modal zooms from the chart. Its chart is a second frame on the panel's own
+data, so opening it queries nothing; it morphs 2D → 3D once drawn. `Esc` or **Close** morphs it
+back to 2D, then the modal shrinks back into the panel and focus returns to the 3D button. Under
+reduced motion both cut. The panel itself always stays 2D. `ChartFrame`'s `view3dMode` picks this
+(`modal`, the default), the dev gallery's in-place 3D (`inline`, the 3D set of the e2e specs), or
+the workspace's own chart (`workspace`).
+
+**Where the button sits** (`charts/view3dSlot.ts`, `panels/View3DButton.tsx`). A host with an
+action row (the board panel, Explore's result card) creates a slot (`useView3dSlot`) and provides
+it around its chart (`View3dSlotContext`); a `modal` chart with a 3D form reports its 3D state and
+opener to the slot and draws no key of its own, and the host renders `View3dTool` (a kit
+`IconButton`, `data-view3d-button`). The tool is hidden for kinds without a 3D form (a stat, a
+state timeline, the categorical charts) and disabled where the engine has no 3D, with "3D needs
+the GPU engine" as its tooltip and description. A chart without a slot (the dev gallery, full
+screen, the editor's preview) keeps the small **3D** key in its top-right corner
+(`View3DButton`).
 
 The workspace's **Waterfall / Perspective** toggle (beside Close, never over the plot) switches the look: the oblique
 waterfall (the default) or the perspective view on a level floor. The toggle moves the view to the

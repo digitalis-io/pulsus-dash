@@ -66,6 +66,7 @@ import type {
 } from '../engine/api';
 import { View3DButton } from '../panels/View3DButton';
 import { Chart3DWorkspace } from './Chart3DWorkspace';
+import { View3dSlotContext, type View3dEntry } from './view3dSlot';
 import type { ComparisonLayer } from '../data/frames';
 import { ChartUnsupportedError } from '../engine/canvas2d/Canvas2DEngine';
 import { FOLLOW_HOLD_MS } from '../engine/controller/morph';
@@ -248,8 +249,8 @@ interface Workspace3d {
 /** What the body adds to the public props: the workspace link, the panel's opener. */
 interface BodyProps extends ChartFrameProps {
   readonly workspace?: Workspace3d;
-  /** `modal`: the 3D button and `T` open the workspace from this frame's host. */
-  readonly onOpen3d?: (host: HTMLElement | null) => void;
+  /** `modal`: the 3D button and `T` open the workspace from this frame's host (or the slot's origin). */
+  readonly onOpen3d?: (origin: Element | null) => void;
 }
 
 interface HoverState {
@@ -433,7 +434,7 @@ export function initialLook(p: ChartFrameProps): 'waterfall' | 'perspective' {
 export function ChartFrame(props: ChartFrameProps) {
   const [open3d, setOpen3d] = useState(false);
   const [mounted3d, setMounted3d] = useState(false);
-  const origin = useRef<HTMLElement | null>(null);
+  const origin = useRef<Element | null>(null);
   if ((props.view3dMode ?? 'modal') !== 'modal') return <ChartFrameBody {...props} />;
   return (
     <>
@@ -698,6 +699,26 @@ function ChartFrameBody({
   const at2d = !view3d.available || (view3d.view === '2d' && view3d.p <= 0);
   /** The frame shows its 3D view (or is on its way): the summary names the lanes. */
   const in3d = !at2d;
+  // The host's action row shows the 3D button (`view3dSlot`): this frame reports to it instead.
+  const slot = useContext(View3dSlotContext);
+  const slotted = slot !== null && view3dMode === 'modal';
+  const openRef = useRef(onOpen3d);
+  useEffect(() => {
+    openRef.current = onOpen3d;
+  });
+  useEffect(() => {
+    if (!slotted || !has3d) return;
+    const entry: View3dEntry = {
+      state: view3d,
+      open: (origin) => {
+        openRef.current?.(origin ?? hostRef.current);
+      },
+    };
+    slot.set(entry);
+    return () => {
+      slot.set(null);
+    };
+  }, [slot, slotted, has3d, view3d]);
   useEffect(() => {
     if (!closing3d) return;
     if (at2d) {
@@ -1309,6 +1330,8 @@ function ChartFrameBody({
       data-plot={plot === null ? undefined : [plot.x, plot.y, plot.width, plot.height].join(',')}
       data-value-axis={valueAxisAttr(summary)}
       data-has-3d={has3d ? '' : undefined}
+      // The host's action row has the 3D button (`view3dSlot`): no key in the corner.
+      data-view3d-slotted={has3d && slotted ? '' : undefined}
       data-compare={compare?.lanes}
       {...(isGeo
         ? {
@@ -1481,7 +1504,7 @@ function ChartFrameBody({
           </Button>
         </div>
       )}
-      {has3d && view3dMode !== 'workspace' && (
+      {has3d && view3dMode !== 'workspace' && !slotted && (
         <View3DButton
           state={view3d}
           onToggle={() => {
