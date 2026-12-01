@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.18-rc · 2026-12-01 |
+| **Version** | 1.19-rc · 2026-12-01 |
 | **Milestone** | M-UI1 (metrics, step/level, dedupe, cancel, passes P0–P4, human budgets, expressions) → M-UI2 (all signals, R2/R9 fallbacks, fusion, approach prefetch) → M-UI3 (local placement, R5/R6 fallbacks, Postgres fallback pyramids, level-split) → M-UI4 (virtual sources, BFF joins, agent budgets) → M-UI5 (Board variables, 200 viewports) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
 | **Source draft** | plans/tech/T07-scene-query-planner.md (not tracked) |
@@ -1032,6 +1032,14 @@ broken fragments. A range request may carry `rank` (`mean`, `max`, `p95` or `las
 text runs as written (PromQL's own, per step). Alerts and backtests never send `rank`
 ([T16](T16-alert-evaluator.md) §4.5).
 
+**Who sends it** (client, #543 and #549). A board panel's range run sends `rank` when its text may
+hold a top-k, its query's `rankBy` is not `step`, and its kind either draws a range (`auto`, `line`,
+`bars`, `heatmap`, `stateTimeline`: `rankBy`, mean when absent) or reduces each series to one value
+(`barchart`, `pie`, `bullet`, `gauge`, `bargauge`, `stat`, `table`: `rankBy` when set, else from the
+panel's reducer, a table's first reducer: `last` → `last`, `mean` → `mean`, `max` → `max`, any other
+→ `last`). So a reducing panel shows exactly the k items it ranks. Explore sends it for the
+range-drawing kinds only; an instant run and an expression ref never send it (§4.14).
+
 **Spine.** `prom.Plan` parses the filtered text (after the rate switch) and descends from its root
 through parentheses, `sort` and `sort_desc`, unary minus (unary plus is a no-op), and `+ - * /` with
 a number literal on one side, to a `topk` or `bottomk`. Its `k` must be a number literal, an integer
@@ -1080,7 +1088,9 @@ reason}` with `reason` `k`, `shape` or `too_many` (with `series`, the count read
 §4.15, with an integer `k` from 1 to 1000, MUST send that top-k's inner expression and MUST stream
 exactly the k series of each group that rank best by the statistic over the whole window, with the
 outer operations applied as PromQL applies them. Any other shape, a capped read, or a request
-without `rank` MUST run the text as written, and `planned.rank` MUST say which happened and why.
+without `rank` MUST run the text as written, and `planned.rank` MUST say which happened and why. A
+board panel that reduces each series to one value MUST send the statistic its reducer names (§4.15,
+"Who sends it"; #549).
 
 ## 5. Interfaces
 
@@ -1327,3 +1337,4 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.16-rc | 2026-11-27 | #304 ([ADR-0038](../adr/0038-page-range-store-and-scope-lease.md)): T07-012 v1 (line panels prefetch one window either side, then the 3×/9× zoom-out ladder; store-backed freshness per bucket); §4.6 v1 note (P2 coarse at width / 4, P3 fine after 120 ms, P4 flanks, the ladder as P5, no linger, cap 6) |
 | 1.17-rc | 2026-11-29 | #204: §4.14 board panels use the v1 expression form over refs A–D (board spec v15, T22 §6.6): the reference token rule, no expression over an expression, one planned query per ref; the expansion cases and the `itest:planner-expressions` case shared in `wire/fixtures/expressions/expand.json` |
 | 1.18-rc | 2026-12-01 | #543 ([ADR-0070](../adr/0070-stable-top-k-in-the-bff.md)): §0 the stable top-k unwrap joins the planning rewrites and `LogicalKey` gains the request's rank; new §4.15 and T07-032 (a ranked range top-k is selected once over the window in the BFF: the spine, the statistics, groups, outer operations, declines and the capped-read fallback); §4.14 expression sources are not ranked; §10 tests; SRF-079 row |
+| 1.19-rc | 2026-12-01 | #549 (owner scope follow-up 2026-12-01): §4.15 "Who sends it" and T07-032: the reducing kinds (bar chart, pie, bullet, gauge, bar gauge, a range stat or table) send `rank` from their reducer |

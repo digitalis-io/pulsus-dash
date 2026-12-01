@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Proposed |
 | **Amends** | [ADR-0021](0021-query-planning-is-server-side.md) §1, the closed list of planning rewrites (it gains the stable top-k unwrap); [T07](../technical/T07-scene-query-planner.md) T07-002 |
-| **Source** | Owner decision of 2026-12-01 (#543): `topk` and `bottomk` in range queries select one set over the visible range |
+| **Source** | Owner decision of 2026-12-01 (#543): `topk` and `bottomk` in range queries select one set over the visible range; owner scope follow-up of 2026-12-01 (#549): the reducing kinds rank by their reducer |
 | **See** | [04](../product/04-surfaces.md) SRF-079; [T07](../technical/T07-scene-query-planner.md) §4.15, T07-032; [T27](../technical/T27-time-series-style-axes-and-overlays.md) T27-015; [ADR-0038](0038-page-range-store-and-scope-lease.md), [ADR-0039](0039-data-crossfade-on-the-seam.md), [ADR-0048](0048-board-refresh-follow-glides-together.md) |
 
 ## Context
@@ -26,6 +26,9 @@ Measured on the development PulsusDB (2026-12-01), with `X` = `sum by (namespace
    `last`). Absent, the text runs as written (PromQL's own, per step). Boards and Explore send it
    for a range chart whose text may hold a top-k, mean by default; the board spec stores a query's
    `rankBy` (v28), where `step` keeps the per-step behaviour. Alerts and backtests never send it.
+   Follow-up (#549, 2026-12-01): a board panel that reduces each series to one value (bar chart,
+   pie, bullet, gauge, bar gauge, a range stat or table) sends it too, from its own reducer (`last`,
+   `mean` or `max`; any other reducer `last`) unless `rankBy` is set, so it shows exactly k items.
 2. **The planner sends the inner expression.** `prom.Plan` reads a spine from the root of the text
    (parentheses, `sort`, `sort_desc`, unary minus, `+ - * /` with a number literal) down to a
    `topk` or `bottomk` with an integer `k` from 1 to 1000, and sends the exact bytes of its inner
@@ -49,6 +52,8 @@ Measured on the development PulsusDB (2026-12-01), with `X` = `sum by (namespace
   ranked run is not cut into the store's buckets (its set depends on the whole window).
 - A chart-bound rule backtests per step, which can differ from the ranked chart it was made from.
 - An auto vis that resolves to a bar chart shows the ranked set.
+- A reducing panel's items are the k it ranks by the value it shows (#549); before, every series in
+  the top k at any step survived the reduction (14 bars for a top 10 over 7 d).
 
 ## Alternatives considered
 
