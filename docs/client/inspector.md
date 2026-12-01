@@ -325,7 +325,7 @@ The accent draws:
   brackets muted (`highlightQuery`, a small tokenizer, not the editor's parser, so the sheet loads no
   grammar). `inspector/highlight.ts` is its own small chunk, loaded on the first open: until it
   arrives (or if it fails to load) the query and the line show as plain text. This keeps the http
-  build's shared route chunk within the 124 KB `lazyChunk` budget.
+  build's shared route chunk within the 125 KB `lazyChunk` budget.
 
 Colour is never the only channel: the chips keep their glyph and name, the Details keep the level.
 Nothing here animates (no glow animation, so reduced motion changes nothing). Under forced colours
