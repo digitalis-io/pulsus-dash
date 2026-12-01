@@ -10,7 +10,6 @@
  */
 import type { RunAt } from '../vis/useComparisonLayers';
 import type { DataPanelSpec, PlannedQuery } from '../api/types';
-import type { RankStat } from './rank';
 import type { Completeness, VolumeResult } from '../data/decode';
 import type { FrameData, SeriesFrame } from '../data/frames';
 import type { Diagnostic } from '../editor/lang/types';
@@ -237,7 +236,8 @@ const RUN_KEY_LENGTH = 12;
 
 /**
  * `['data', 'panel', tenant, id, text, vars, rank, kind, step, fromMs, toMs, baselineMs]`: `rank`
- * is the stable top-k statistic the run sends (null: per step, #543), in the head, so a ranked set
+ * is the stable top-k statistic the run sends (null: per step, #543; `rankKey`, `last:finite` on
+ * finite samples, #549), in the head, so a ranked set
  * is never the placeholder of a per-step one; `baselineMs` is the bar chart's baseline offset
  * (null: no baseline run, #173 Part 3b §4.2), outside the head, so a ghost toggle keeps the
  * previous outcome as the placeholder.
@@ -246,7 +246,7 @@ export function panelRunKey(
   tenant: string,
   id: string,
   r: Resolved,
-  rank: RankStat | null,
+  rank: string | null,
   kind: PanelRunKind,
   stepMs: number,
   w: { readonly fromMs: number; readonly toMs: number },

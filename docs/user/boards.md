@@ -270,9 +270,16 @@ Choose how to rank in the panel editor, under the query: **Rank series by**
 | Last value | its latest value |
 | Per step (raw PromQL) | nothing: the query runs exactly as written, a new top k at every step |
 
-It applies to line, bar, heatmap, state timeline and Auto panels. Stats, tables, gauges, bar
-charts, pies and histograms always run the query as written. The query you wrote is saved
+It applies to line, bar, heatmap, state timeline and Auto panels. The query you wrote is saved
 unchanged; the choice is saved with the panel (Mean is the default and is not stored).
+
+Panels that show one value per series (bar charts, pies, bullets, gauges, bar gauges, and stats
+and tables over a time range) rank by the value they show: their **Reducer**. Last ranks by the
+last value, Mean by the mean over the range and Max by the highest value; any other reducer ranks
+by the last value. So a bar chart of `topk(10, …)` shows exactly ten bars, and the header says
+**Top 10 by last value**. A `rankBy` saved in the board's JSON (including `step`, per step) still
+wins. Stats, tables, gauges and bullets set to **Instant** query and histograms always run the
+query as written.
 
 The top-k may sit under `sort(…)`, `sort_desc(…)`, a minus sign or arithmetic with a number (for
 example `100 - topk(5, …)` or `topk(5, …) / 1e3`). When Dash cannot rank, the query runs per step

@@ -1,10 +1,13 @@
 /**
- * Stable top-k on the client (#543; SRF-079, T07-032, ADR-0070). A PromQL `topk`/`bottomk` on a
- * range chart selects one set over the visible range on the server: the client sends `rank` (the
- * statistic) when the panel's kind draws a range, its rank is not `step` and its text may hold a
- * top-k (`mayRank`, permissive: the server decides, and says why it did not in `planned.rank`).
- * The note (`rankNotes`) names the set, or why the query ran per step.
+ * Stable top-k on the client (#543, #549; SRF-079, T07-032, ADR-0070). A PromQL `topk`/`bottomk`
+ * on a range run selects one set over the visible range on the server: the client sends `rank`
+ * (the statistic) when the panel's kind draws a range or reduces each series to one value, its
+ * rank is not `step` and its text may hold a top-k (`mayRank`, permissive: the server decides, and
+ * says why it did not in `planned.rank`). The note (`rankNotes`) names the set, or why the query
+ * ran per step.
  */
+import type { VisOptions } from '../api/types';
+import type { Reducer } from '../data/frames';
 import type { PlannedRank, RankStat } from '../data/decode';
 import { t } from '../i18n/t';
 
@@ -16,8 +19,22 @@ export type RankBy = RankStat | 'step';
 /** The choices, in the editor's order; mean is the default. */
 export const RANK_BY: readonly RankBy[] = ['mean', 'max', 'p95', 'last', 'step'];
 
-/** The kinds that draw a range and rank (a stat, a table and the category kinds never do). */
+/** The kinds that draw a range and rank, mean by default (the editor's Rank series by, Explore). */
 export const RANKED_KINDS = ['auto', 'line', 'bars', 'heatmap', 'stateTimeline'] as const;
+
+/**
+ * The kinds that reduce each series to one value (#549): a board panel's range run ranks by the
+ * panel's reducer (a table's first reducer), so the k items kept are the k items shown.
+ */
+export const REDUCING_KINDS = [
+  'barchart',
+  'pie',
+  'bullet',
+  'gauge',
+  'bargauge',
+  'stat',
+  'table',
+] as const;
 
 /** A note's entry for one ref: the server's rank, or a source an expression uses (§4.2). */
 export type RankEntryRank =
@@ -71,14 +88,45 @@ export function rankedKind(kind: string): boolean {
   return (RANKED_KINDS as readonly string[]).includes(kind);
 }
 
-/** The `rank` a run sends: the statistic (mean by default), or null to run per step. */
+/**
+ * Whether a run of `kind` with `rankBy` ranks on finite samples only (#549): a reducing kind
+ * ranking by its reducer, whose reducer skips NaN and ±Inf. An explicit `rankBy` and the
+ * range-drawing kinds keep the server's own statistics (±Inf counted).
+ */
+export function rankFinite(kind: string, rankBy: RankBy | undefined): boolean {
+  return rankBy === undefined && (REDUCING_KINDS as readonly string[]).includes(kind);
+}
+
+/** The run key's rank: the statistic, `:finite` after it when finite; null per step. */
+export function rankKey(rank: RankStat | null, finite: boolean): string | null {
+  return rank === null ? null : finite ? `${rank}:finite` : rank;
+}
+
+/** The statistic a reducer ranks by (#549): `last`, `mean` and `max` as named, any other `last`. */
+export function reducerRank(reducer: Reducer | undefined): RankStat {
+  return reducer === 'mean' || reducer === 'max' ? reducer : 'last';
+}
+
+/** The default statistic of a reducing kind: its reducer's, a table's first reducer's. */
+function reducingRank(kind: string, options: VisOptions | undefined): RankStat | null {
+  if (!(REDUCING_KINDS as readonly string[]).includes(kind)) return null;
+  return reducerRank(kind === 'table' ? options?.reducers?.[0] : options?.reducer);
+}
+
+/**
+ * The `rank` a run sends, or null to run per step: `rankBy` when set (`step` sends none); else
+ * mean for a range-drawing kind, the reducer's statistic for a reducing kind (`options` is the
+ * panel's `vis.options`), none for any other kind.
+ */
 export function rankToSend(
   kind: string,
   rankBy: RankBy | undefined,
   text: string,
+  options?: VisOptions,
 ): RankStat | null {
-  const by = rankBy ?? 'mean';
-  return rankedKind(kind) && by !== 'step' && mayRank(text) ? by : null;
+  const fallback = rankedKind(kind) ? 'mean' : reducingRank(kind, options);
+  if (fallback === null || rankBy === 'step' || !mayRank(text)) return null;
+  return rankBy ?? fallback;
 }
 
 /** The note of one plan's rank: the set kept, or why the query ran per step. */

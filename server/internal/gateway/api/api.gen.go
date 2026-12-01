@@ -2800,15 +2800,16 @@ type PromMetadataResponse struct {
 // PromRangeRequest defines model for PromRangeRequest.
 type PromRangeRequest struct {
 	// Filters Label filters (the board's f=,
-	Filters   *LabelFilters         `json:"filters,omitempty"`
-	From      int64                 `json:"from"`
-	Query     string                `json:"query"`
-	RangeMs   *int64                `json:"range_ms,omitempty"`
-	Rank      *PromRangeRequestRank `json:"rank,omitempty"`
-	Rate      *bool                 `json:"rate,omitempty"`
-	StepMs    *int64                `json:"step_ms,omitempty"`
-	TimeoutMs *int                  `json:"timeout_ms,omitempty"`
-	To        int64                 `json:"to"`
+	Filters    *LabelFilters         `json:"filters,omitempty"`
+	From       int64                 `json:"from"`
+	Query      string                `json:"query"`
+	RangeMs    *int64                `json:"range_ms,omitempty"`
+	Rank       *PromRangeRequestRank `json:"rank,omitempty"`
+	RankFinite *bool                 `json:"rank_finite,omitempty"`
+	Rate       *bool                 `json:"rate,omitempty"`
+	StepMs     *int64                `json:"step_ms,omitempty"`
+	TimeoutMs  *int                  `json:"timeout_ms,omitempty"`
+	To         int64                 `json:"to"`
 
 	// Vars Variable values by name (names ^[A-Za-z_][A-Za-z0-9_]{0,63}$). A plain string is written as given (an undefined variable, today's behaviour); VarMulti carries literal picks and VarAll a regex, written only where T07-031 allows. The server substitutes them (ADR-0021).
 	Vars    *QueryVars `json:"vars,omitempty"`

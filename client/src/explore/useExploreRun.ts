@@ -23,7 +23,7 @@ import { useRangeStore } from '../data/useRangeStore';
 import { chunkable, planRangeView } from '../boards/rangeView';
 import { StoreBypass, type Assembled } from '../data/rangeStore';
 import type { PlannedQuery, RankStat } from '../data/decode';
-import { rankToSend, type RankBy } from '../boards/rank';
+import { rankedKind, rankToSend, type RankBy } from '../boards/rank';
 import type { LabelFilter } from '../api/types';
 import type { QueryLanguage } from '../editor/lang/types';
 import { fromInstant, fromRange, type ExploreResult, type VisParam } from '../vis/autovis';
@@ -165,8 +165,10 @@ export function useExploreRun(a: RunInput): ExploreRun {
   const fJson = filtersJson(filters);
   const kind = useMemo(() => runKind(q, lang, degraded), [q, lang, degraded]);
   // Stable top-k (#543, §3.5): a range run of a ranked vis (Auto too: a range Auto is never a stat)
-  // sends its statistic, and never goes through the range store.
-  const rank = kind === 'range' ? rankToSend(a.vis ?? 'auto', a.rankBy, q) : null;
+  // sends its statistic, and never goes through the range store. The reducing kinds rank on boards
+  // only (#549): Explore's bar chart, pie and stat run as written.
+  const vis = a.vis ?? 'auto';
+  const rank = kind === 'range' && rankedKind(vis) ? rankToSend(vis, a.rankBy, q) : null;
   const refusal = useMemo(() => refusalOf(q), [q]);
   const widthRef = useRef(a.widthPx);
   useLayoutEffect(() => {

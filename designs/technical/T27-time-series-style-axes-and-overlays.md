@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.14-rc · 2026-12-01 |
+| **Version** | 1.15-rc · 2026-12-01 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -49,7 +49,7 @@ histogram and the state kinds ([T29](T29-3d-forms-of-the-metrics-kinds.md), #404
 | ALR-092, ALR-093 | T27-013 (with [T16](T16-alert-evaluator.md) §4.17) | `golden:panel-alert-overlays`, `e2e:panel-alert-overlays` |
 | VIZ-149 | §4.4 | `e2e:panel-style-editor`, `golden:panel-style-editor` |
 | PRF-001 | §7 | `bench:frame-line-1e8`, `bench:frame-style-stack` |
-| SRF-079 | T27-015 (the ranked set's change on refresh, and the note; the selection is [T07](T07-scene-query-planner.md) T07-032) | `unit:rank-note`, `sameKeys` crossfade (`morph.test.ts`, `Canvas2DEngine.follow.test.ts`), `e2e:board-stable-topk` |
+| SRF-079 | T27-015 (the ranked set's change on refresh, and the note; the selection is [T07](T07-scene-query-planner.md) T07-032) | `unit:rank-note`, `unit:rank-reducing`, `sameKeys` crossfade (`morph.test.ts`, `Canvas2DEngine.follow.test.ts`), `e2e:board-stable-topk`, `e2e:board-stable-topk-categorical` |
 
 ## 4. Design
 
@@ -220,7 +220,9 @@ keeps both; the legend lists the set in the server's order. The panel header (an
 preview and Explore, after the Rate chip) shows the server's note: `Top {k} by {statistic}`
 (`per group` after `{k}` for a grouped top-k), or why the query ran per step; a multi-query panel
 names each ref (`A: …`), joined by ` · `. The note has the header badge's look, ends in an ellipsis
-when it does not fit, and keeps its full text in its title and accessible name.
+when it does not fit, and keeps its full text in its title and accessible name. A panel that reduces
+each series to one value (a bar chart, pie, bullet, gauge, bar gauge, a range stat or table; #549)
+shows the set ranked by its reducer (T07-032) and the same note, `Top 3 by last value`.
 
 ### 4.2 Pipeline
 
@@ -466,3 +468,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.12-rc | 2026-12-01 | Owner decisions: §4.3 the threshold planes become nets (an outline and a faint dashed grid, no fill) and threshold areas have no 3D form; every 3D lane in its legend series colour (no depth palette), Series + thresholds the 3D default with a threshold step (T30-001) |
 | 1.13-rc | 2026-12-01 | #543: new T27-015 (a stable top-k's set that changes on a refresh follow crossfades; kept series keep their colour and lane; the panel's rank note); Satisfies row SRF-079 |
 | 1.14-rc | 2026-12-01 | Owner decision: T27-002 a LogQL count of log lines is put on the full step grid and drawn with `nulls` `zero` unless the panel sets `nulls` |
+| 1.15-rc | 2026-12-01 | #549 (owner scope follow-up 2026-12-01): T27-015 the reducing kinds show the set their reducer ranks, with the note; Satisfies row adds `unit:rank-reducing` and `e2e:board-stable-topk-categorical` |
