@@ -601,7 +601,7 @@ describe('unit:board-spec (TS)', () => {
 
   it('every option key has text', () => {
     const catalogue = new Set<string>(Object.values(messages));
-    expect(OPTION_ORDER).toHaveLength(79);
+    expect(OPTION_ORDER).toHaveLength(80);
     // The widget keys (T24 §5.1): content has a byte bound, seconds and date no rule; the geomap's
     // cluster and wheelZoom (T24 §5.15) none either.
     const keyOf: Partial<Record<string, string | null>> = {
@@ -1841,5 +1841,52 @@ describe('unit:board-spec-gauge (TS)', () => {
     expect(keepOptions('gauge', { bands: false, orientation: 'vertical' })).toEqual({
       bands: false,
     });
+  });
+});
+
+// unit:board-spec-style (#484; T30 §6, T30 §10 C2, T11-016): board spec v27, the colour-by version.
+describe('unit:board-spec-colour-by (TS)', () => {
+  it("the v27 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v27-colour-by.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (board_test.go v27CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      '18a10e781075e1c61d6f519a8d4284d3c966a51efa85fd5b13b4f931cff121b4',
+    );
+    expect(Object.keys(x.panels[0]?.vis.options ?? {})[0]).toBe('colourBy');
+  });
+
+  it("colour-by rows match the server ('heat' is board.options.colourBy.invalid)", () => {
+    const rows = cases.filter((c) => c.name.startsWith('colour-by-'));
+    expect(rows).toHaveLength(3);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+  });
+
+  it('a kind change keeps colourBy only on a line', () => {
+    const o: VisOptions = { colourBy: 'thresholds' };
+    expect(keepOptions('line', o)).toEqual(o);
+    expect(keepOptions('bars', o)).toBeUndefined();
+    expect(keepOptions('stat', o)).toBeUndefined();
+  });
+
+  it('the save text: an old server refuses colourBy', () => {
+    const spec = fixture('v27-colour-by.json') as BoardSpec;
+    for (const pointer of [
+      '/panels/0/vis/options/colourBy',
+      '/sections/0/panels/0/vis/options/colourBy',
+    ]) {
+      expect(saveFieldMessage(spec, { pointer, messageKey: 'board.json.unknownKey' })).toBe(
+        'This server does not support these style options yet',
+      );
+    }
   });
 });

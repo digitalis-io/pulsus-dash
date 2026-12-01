@@ -1008,6 +1008,8 @@ export interface components {
             /** Format: double */
             target?: number;
             bands?: boolean;
+            /** @enum {string} */
+            colourBy?: "auto" | "series" | "value" | "thresholds";
         };
         TableSortKey: {
             field: string;

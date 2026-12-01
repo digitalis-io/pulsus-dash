@@ -5,6 +5,7 @@ pub mod area;
 pub mod axes;
 mod build;
 pub mod camera;
+pub mod colour;
 pub mod depth;
 pub mod draw_style;
 pub mod forms;
@@ -25,9 +26,9 @@ pub use camera::{Camera, MorphCamera, OrbitCamera, PlotCamera, Projection, YRang
 pub use depth::{DepthPlan, MAX_SERIES_3D, lane_alpha, plane_alpha};
 pub use selection::{SelectionIn, emphasis, emphasise_2d, hover_emphasis, matched, selection_band};
 pub use spec::{
-    AxisPlacement, AxisScale, AxisSide, AxisSpec, LineSpec, MAX_THRESHOLDS, Placement, RegionBand,
-    ScaleSpec, SeriesStyle, SpecError, ThresholdDirection, ThresholdDisplay, ThresholdLine,
-    ThresholdState, ValueRange, VisSpec,
+    AxisPlacement, AxisScale, AxisSide, AxisSpec, ColourBy, ColourDomain, ColourSource, LineSpec,
+    MAX_THRESHOLDS, Placement, RegionBand, ScaleSpec, SeriesStyle, SpecError, ThresholdDirection,
+    ThresholdDisplay, ThresholdLine, ThresholdState, ValueRange, VisSpec,
 };
 pub use summary::{
     CommitEvent, EventLabelBox, Excluded, FrameSummary, Gesture, LabelBox, TimeWindow,

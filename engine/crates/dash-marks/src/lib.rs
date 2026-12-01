@@ -12,10 +12,12 @@ mod overlay;
 #[cfg(feature = "gpu")]
 mod planes;
 #[cfg(feature = "gpu")]
+mod ramp;
+#[cfg(feature = "gpu")]
 pub mod text;
 
 pub use desc::{
-    Align, Area, Baseline, Chip, DepthMode, DrawList, DrawnEvent, Emphasis, EmphasisMode,
-    FillVertex, FontKind, LineBand, LineDepth, MAX_LINE_BANDS, MarkItem, OverlayShape, PlaneQuad,
-    Reveal, TextAnchor, TextRun, View3d,
+    Align, Area, BandPattern, Baseline, Chip, ColourMode, ColourMorph, DepthMode, DrawList,
+    DrawnEvent, Emphasis, EmphasisMode, FillVertex, FontKind, LineBand, LineDepth, MAX_LINE_BANDS,
+    MarkItem, OverlayShape, PlaneQuad, RampRows, Reveal, TextAnchor, TextRun, View3d,
 };

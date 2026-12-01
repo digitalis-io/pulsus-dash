@@ -1,5 +1,5 @@
 /**
- * Board spec v25 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
+ * Board spec v27 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
  * Part 1 §3.2–3.4, v4 by plan #215 §3.7: tags, accepted and kept; v5 by plan #198 Part 1 §4.1:
  * widgets, query optional, text and clock; v6 by plan #216 Part 1 §4.1: the board list; v7 by plan
  * #234 Part 1 §3.3: the geomap; v8, the units version, by #290 §3.1: `vis.unit`; v9, the variables
@@ -17,7 +17,8 @@
  * and `barAlignment`; v23, the interpolation version, by #407: a line's `lineInterpolation`,
  * `nulls`, `connectBelowMs` and `gapAboveMs`; v24, the axes version, by #408: `vis.axes`; v25, the
  * table-instant version: a table's `options.queryType`; v26, the gauge version, by #430: the kinds
- * `gauge` and `bullet`, a bullet's `target` and a gauge's `bands`): the server's validator
+ * `gauge` and `bullet`, a bullet's `target` and a gauge's `bands`; v27, the colour-by version, by
+ * #484: a line's `colourBy`): the server's validator
  * (`server/internal/spec/shape.go`, `validate.go`) ported to parsed JSON, canonical JSON and panel
  * ids. The two are held together by the shared fixtures `api/fixtures/board-spec/`.
  *
@@ -1049,9 +1050,12 @@ function checkRules(c: Collector, b: BoardSpec): void {
     if (ga !== undefined && !(Number.isInteger(ga) && ga >= 1)) {
       c.add(`${pointer}/gapAboveMs`, invalid('gapAboveMs'));
     }
+    // What colours a line (board spec v27, the colour-by version, #484, T30-001).
+    enumOf('colourBy', o.colourBy, OPTION_VALUES.colourBy);
     // The table's own keys (the table version, #414), in OPTION_ORDER.
     if (kind === 'table') tableOptions(pointer, o);
-    // A bullet's target (the gauge version, #430), last in OPTION_ORDER; bands has no rule.
+    // A bullet's target (the gauge version, #430), after the table's keys in OPTION_ORDER; bands
+    // has no rule.
     if (o.target !== undefined && !validTarget(o.target, o.min, o.max)) {
       c.add(`${pointer}/target`, invalid('target'));
     }

@@ -309,7 +309,10 @@ pub struct PlaneQuad {
     pub scene: bool,
 }
 
-/// A mark item.
+/// A mark item. A Line item is much larger than the others (its encoding, depth and colour source
+/// grew with T27 and T30); a list holds a few items per frame and never copies them per sample, so
+/// it is not boxed.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug)]
 pub enum MarkItem {
     /// One hairline per value tick.
@@ -348,9 +351,16 @@ pub enum MarkItem {
         reveal: Option<Reveal>,
         /// The 3D form (#69 Part 1): lane fades, the ribbon and the item's alpha.
         depth: LineDepth,
-        /// A `scheme` fill's bands (T27-003), top to bottom: the strokes in each band take its
-        /// colour, cut exactly at its rows. Empty: every stroke in its series colour. 2D only.
+        /// A `scheme` fill's bands (T27-003) or the threshold bands of colour by (T30-003), top
+        /// to bottom: the strokes in each band take its colour and pattern, cut exactly at its
+        /// rows. Empty: every stroke in its series colour. 2D only.
         bands: Vec<LineBand>,
+        /// Colour by value (T30-002, T30-005): the strokes and the area take the value ramp at
+        /// their row. None: the series colours (or `bands`). 2D only.
+        ramp: Option<RampRows>,
+        /// Colour by in 3D and over the morph (T30-004): both views' sources and the value-space
+        /// rows the fragments read. None: the look's colouring (and the 2D build).
+        colour_morph: Option<ColourMorph>,
     },
     /// M8 text (#69 Part 1, §4.1): runs in order, over the marks before them, and the label
     /// layer's rules (time ticks, threshold label leaders, CSS px) under them. Both are drawn only
@@ -370,6 +380,9 @@ pub enum MarkItem {
     Fill {
         vertices: Vec<FillVertex>,
         reveal_x_css: Option<f32>,
+        /// Colour by value (T30-004): each fragment takes the ramp's colour at its row and keeps
+        /// its vertex alpha. None: the vertex colours.
+        ramp: Option<RampRows>,
     },
     /// A line's draw-style shapes (T27-001; #406): its dashes, dots, bars or points, in CSS px,
     /// drawn in item order (after the fills and strokes before it) by the shape pipeline, clipped
@@ -394,6 +407,65 @@ pub struct LineBand {
     pub y1_css: f32,
     /// A straight-alpha sRGB state colour (its alpha unused: the stroke keeps its own).
     pub colour: Option<[f32; 4]>,
+    /// The band's stroke pattern (T30-006, forced colours); `Solid` otherwise.
+    pub pattern: BandPattern,
+}
+
+/// A threshold band's stroke pattern under forced colours (T30-006): the base solid, watch dashed
+/// [8, 4], degraded [4, 4], failing dotted (CSS px along x).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BandPattern {
+    #[default]
+    Solid,
+    Watch,
+    Degraded,
+    Failing,
+}
+
+impl BandPattern {
+    /// The shader's code (`common.wgsl` `band_on`).
+    pub fn code(self) -> u32 {
+        match self {
+            Self::Solid => 0,
+            Self::Watch => 1,
+            Self::Degraded => 2,
+            Self::Failing => 3,
+        }
+    }
+}
+
+/// A view's colour source as a Line item draws it (T30-004).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ColourMode {
+    /// The series colours (2D) or the look's colouring (3D).
+    #[default]
+    Series,
+    /// The value ramp.
+    Ramp,
+    /// The threshold bands.
+    Bands,
+}
+
+/// Colour by in 3D and over the morph (T30-004): the 2D view's source, the 3D view's, and the
+/// value-space rows (CSS px before `view_proj`) the fragments compare their value with: the bands
+/// (each band's state colour, the base in `ok`) and the ramp's rows. The renderer mixes the two
+/// views' colours by the morph's progress in linear RGB.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ColourMorph {
+    pub d2: ColourMode,
+    pub d3: ColourMode,
+    pub bands: Vec<LineBand>,
+    pub ramp: Option<RampRows>,
+}
+
+/// The value ramp of a Line or Fill item (T30-002, T30-005): the CSS rows of its domain's low
+/// (t = 0) and high (t = 1) values, and the LUT row of the theme (`dash_tokens::value_ramp_lut`,
+/// 0 dark, 1 light). Rows beyond them clamp.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RampRows {
+    pub lo_css: f32,
+    pub hi_css: f32,
+    pub row: u32,
 }
 
 /// One vertex of a [`MarkItem::Fill`]: CSS px and a straight-alpha sRGB colour (not linearised,

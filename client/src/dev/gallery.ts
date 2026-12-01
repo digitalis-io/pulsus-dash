@@ -40,7 +40,12 @@ export type GalleryId =
   | 'line-smooth'
   | 'line-missing'
   | 'line-log'
-  | 'line-two-axes';
+  | 'line-two-axes'
+  | 'line-colour-value'
+  | 'line-colour-value-log'
+  | 'line-colour-thresholds'
+  | 'line-colour-thresholds-fill'
+  | 'line-colour-forced';
 export interface GalleryEntry {
   readonly id: GalleryId;
   readonly spec: VisSpec;
@@ -48,6 +53,12 @@ export interface GalleryEntry {
   /** Event markers (ADR-0023); absent = none. */
   readonly events?: readonly EventMarker[];
 }
+
+/** The colour-by pages' steps (#484): watch at 80 %, failing at 95 %. */
+const COLOUR_STEPS = [
+  { value: 0.8, state: 'watch', label: '≥ 80 %' },
+  { value: 0.95, state: 'failing', label: '≥ 95 %' },
+] as const;
 
 const MIB = 1_048_576;
 const HEATMAP_BOUNDS = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, Infinity];
@@ -226,13 +237,13 @@ function missingSeries(w: TimeWindow, seed: number): FrameData {
  * `line-log` (#408, T27-006): three request rates two decades apart (×1, ×100, ×10 000), the
  * first with two samples at 0 (a log axis does not draw them: "2 ≤ 0 not shown").
  */
-function logSeries(w: TimeWindow, seed: number): FrameData {
+function logSeries(w: TimeWindow, seed: number, name = 'route_requests_per_second'): FrameData {
   const all = synthLines({
     seed,
     series: 3,
     points: 120,
     ...w,
-    name: 'route_requests_per_second',
+    name,
     base: 40,
     amp: 25,
   });
@@ -606,5 +617,78 @@ export function galleryEntries(w: TimeWindow, seed?: number): GalleryEntry[] {
       data: logSeries(win, s0 + 31),
     },
     twoAxesEntry(win, s0 + 32, t('gallery.lineTwoAxes')),
+    // #484 (T30-004 to T30-006): colour by value and by the threshold bands, and forced colours.
+    {
+      id: 'line-colour-value',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineColourValue'),
+        unit: { kind: 'percentunit' },
+        style: { fill: { opacity: 25, gradient: 'opacity' }, stack: null },
+        colourBy: { d2: 'value', d3: 'value', axis: 'left' },
+        colourDomain: { lo: 0, hi: 1 },
+      },
+      data: lines(28, 3, 240, 'node_cpu_by_value', 0.55, 0.35),
+    },
+    // T30-002 on T27-006: the ramp follows a log 10 axis, decades apart.
+    {
+      id: 'line-colour-value-log',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineColourValueLog'),
+        unit: { kind: 'none' },
+        style: { fill: 'auto', stack: null },
+        axes: [
+          {
+            side: 'left',
+            scale: { kind: 'log', base: 10 },
+            softMin: null,
+            softMax: null,
+            min: null,
+            max: null,
+            label: '',
+            decimals: null,
+          },
+        ],
+        colourBy: { d2: 'value', d3: 'value', axis: 'left' },
+      },
+      data: logSeries(win, s0 + 33, 'route_requests_by_value'),
+    },
+    {
+      id: 'line-colour-thresholds',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineColourThresholds'),
+        unit: { kind: 'percentunit' },
+        thresholds: COLOUR_STEPS,
+        colourBy: { d2: 'thresholds', d3: 'thresholds', axis: 'left' },
+      },
+      data: lines(29, 2, 240, 'node_cpu_banded', 0.78, 0.2),
+    },
+    {
+      id: 'line-colour-thresholds-fill',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineColourThresholdsFill'),
+        unit: { kind: 'percentunit' },
+        thresholds: COLOUR_STEPS,
+        style: { fill: { opacity: 40, gradient: 'opacity' }, stack: null },
+        colourBy: { d2: 'thresholds', d3: 'thresholds', axis: 'left' },
+      },
+      data: lines(30, 1, 240, 'node_cpu_filled', 0.78, 0.2),
+    },
+    {
+      id: 'line-colour-forced',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineColourForced'),
+        unit: { kind: 'percentunit' },
+        thresholds: COLOUR_STEPS,
+        colourBy: { d2: 'series', d3: 'series', axis: 'left' },
+        bandPatterns: true,
+        glow: false,
+      },
+      data: lines(31, 1, 240, 'node_cpu_patterned', 0.78, 0.2),
+    },
   ];
 }

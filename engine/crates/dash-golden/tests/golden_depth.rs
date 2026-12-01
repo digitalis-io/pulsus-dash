@@ -15,8 +15,8 @@ mod common;
 
 use common::*;
 use dash_golden::depth::{
-    LABEL_PAGES, PAGES_3D, Pose, render_3d, render_axes_page, render_labels, render_occlusion,
-    render_text_fallback,
+    COLOUR_PAGES_3D, LABEL_PAGES, PAGES_3D, Pose, render_3d, render_axes_page, render_labels,
+    render_occlusion, render_text_fallback,
 };
 use dash_golden::{Image, flip_mean, goldens_dir, pinned_driver};
 use dash_gpu::Tier;
@@ -69,6 +69,34 @@ fn golden_3d_forms() {
             }
             let a = ok(render_3d(&t1, id, theme, Pose::Default), &name);
             let b = ok(render_3d(&t2, id, theme, Pose::Default), &name);
+            let tiers = flip_mean(&a, &b, &[]);
+            if tiers.is_nan() || tiers > 0.001 {
+                failures.push(format!("{name}: T1 vs T2, mean FLIP {tiers}"));
+            }
+            baseline(&name, &a, 0.005, &mut failures);
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// `golden:engine-colour-by` in 3D (#485; T30-004): the value ramp in the waterfall and the
+/// threshold bands in the perspective view, each at its look against `3d-<page>-<theme>.png`, the
+/// front pose equal to the 2D page (the morph's endpoint rule), T1 = T2.
+#[test]
+fn golden_3d_colour_by() {
+    let (t1, t2) = (ctx(Tier::T1), ctx(Tier::T2));
+    let mut failures = Vec::new();
+    for (id, look) in COLOUR_PAGES_3D {
+        for theme in [Theme::Dark, Theme::Light] {
+            let name = format!("3d-{id}-{}", theme_name(theme));
+            let flat = ok(render_3d(&t1, id, theme, Pose::Flat), &name);
+            let front = ok(render_3d(&t1, id, theme, Pose::FrontOrtho), &name);
+            let front_mean = flip_mean(&flat, &front, &[]);
+            if front_mean.is_nan() || front_mean > 0.005 {
+                failures.push(format!("{name}: front pose vs 2D, mean FLIP {front_mean}"));
+            }
+            let a = ok(render_3d(&t1, id, theme, look), &name);
+            let b = ok(render_3d(&t2, id, theme, look), &name);
             let tiers = flip_mean(&a, &b, &[]);
             if tiers.is_nan() || tiers > 0.001 {
                 failures.push(format!("{name}: T1 vs T2, mean FLIP {tiers}"));

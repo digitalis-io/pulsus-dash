@@ -675,6 +675,7 @@ export const messages = {
   'field.board.options.connectBelowMs.invalid':
     'Use a whole number of milliseconds from 1, with Connect.',
   'field.board.options.gapAboveMs.invalid': 'Use a whole number of milliseconds from 1.',
+  'field.board.options.colourBy.invalid': 'Choose Auto, Series, Value or Thresholds.',
   'field.board.axes.scale.invalid':
     'Choose Linear, Log 2, Log 10, or Symlog with a threshold above 0.',
   'field.board.axes.softMin.invalid':
@@ -1186,6 +1187,11 @@ export const messages = {
   'gallery.lineMissing': 'Consumer lag: short gaps bridged, long ones kept, breaks over 5 min',
   'gallery.lineLog': 'Request rates five decades apart on a log axis',
   'gallery.lineTwoAxes': 'Request rate and p99 latency on two axes',
+  'gallery.lineColourValue': 'CPU coloured by its value',
+  'gallery.lineColourValueLog': 'Request rates coloured by value on a log axis',
+  'gallery.lineColourThresholds': 'CPU coloured by its threshold bands',
+  'gallery.lineColourThresholdsFill': 'CPU filled in its threshold bands',
+  'gallery.lineColourForced': 'CPU threshold bands as patterns',
   'gallery.statUptime': 'Uptime',
   'gallery.statGrid': 'p99 latency by service',
   'gallery.statDelta': 'Requests against a day before',
@@ -1229,6 +1235,10 @@ export const messages = {
   'chart.tooltip.more': '+{count} more',
   'chart.view3dLabelsAlong': 'Along lanes',
   'chart.view3dLabelsFacing': 'Facing you',
+  'chart.view3dColour': 'Colour',
+  'chart.view3dColourSeries': 'Series',
+  'chart.view3dColourValue': 'Value',
+  'chart.view3dColourThresholds': 'Thresholds',
   'chart.compareLoading': 'Loading comparison layers (−1d, −7d)…',
   'chart.compareFailed': 'Comparison {offset} failed: {reason}',
   'chart.compareAllFailed': 'Comparison layers failed: {reason}',
@@ -1587,6 +1597,10 @@ export const messages = {
   'markdown.removal.unresolved': 'Line {line}: a variable has no value.',
   'markdown.removal.depth': 'Line {line}: deeply nested content is shown as plain text.',
 
+  'chart.colourBar.label': 'Colour scale',
+  'chart.colourBar.valueChip': 'Value · {lo}–{hi}',
+  'chart.colourBar.bandsChip': 'Thresholds · {n} bands',
+  'chart.colourBar.bands': 'Threshold bands',
   'state.ok': 'OK',
   'state.watch': 'Watch',
   'state.degraded': 'Degraded',

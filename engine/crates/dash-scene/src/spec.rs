@@ -83,9 +83,10 @@ pub struct RegionBand {
 }
 
 /// A Y axis's side (T27 §5 `AxisSpec.side`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AxisSide {
+    #[default]
     Left,
     Right,
 }
@@ -156,6 +157,34 @@ impl AxisSpec {
     }
 }
 
+/// What colours a line in one view (T30-001, ADR-0056): its series colours (or, in 3D, the look's
+/// lane colours), the value ramp, or the threshold bands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ColourSource {
+    #[default]
+    Series,
+    Value,
+    Thresholds,
+}
+
+/// The seam's `colourBy` (ADR-0056): the source the main thread resolved for each view and the
+/// value axis it applies to (the other axis keeps series colours).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+pub struct ColourBy {
+    pub d2: ColourSource,
+    pub d3: ColourSource,
+    #[serde(default)]
+    pub axis: AxisSide,
+}
+
+/// The seam's `colourDomain` (T30-002): the ramp's [lo, hi] in raw values.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+pub struct ColourDomain {
+    pub lo: f64,
+    pub hi: f64,
+}
+
 /// A series' axis (T27 §5 `LineStyle.axis`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -222,6 +251,15 @@ pub struct LineSpec {
     /// forced colours.
     #[serde(default = "glow_default")]
     pub glow: bool,
+    /// T30-001 (ADR-0056): what colours the line in 2D and 3D; absent = series in both.
+    #[serde(default)]
+    pub colour_by: Option<ColourBy>,
+    /// T30-002: the value ramp's [lo, hi], raw; absent = the axis's domain.
+    #[serde(default)]
+    pub colour_domain: Option<ColourDomain>,
+    /// T30-006: forced colours: each threshold band of the strokes takes its pattern.
+    #[serde(default)]
+    pub band_patterns: bool,
     /// 500 while the interim cap holds (ADR-0014 §4).
     #[serde(skip, default = "max_series_default")]
     pub max_series: u32,
@@ -248,6 +286,9 @@ impl LineSpec {
             lane_names: std::collections::BTreeMap::new(),
             lane_labels: crate::lane_labels::Orientation::Along,
             glow: true,
+            colour_by: None,
+            colour_domain: None,
+            band_patterns: false,
             max_series: max_series_default(),
         }
     }

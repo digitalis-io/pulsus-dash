@@ -105,6 +105,22 @@ export function gallery3dEntries(w: { fromMs: number; toMs: number }): Entry3d[]
       },
       data: lines(4, 3, 240, 14, 9),
     },
+    // #485 (T30-004): `auto` with thresholds, series colours in 2D and the bands in 3D.
+    {
+      id: 'line-colour-auto',
+      title: 'Colour by thresholds in 3D',
+      spec: {
+        kind: 'line',
+        title: 'Colour by thresholds in 3D',
+        unit: { kind: 'none' },
+        thresholds: [
+          { value: 10, state: 'watch', label: '10' },
+          { value: 20, state: 'failing', label: '20' },
+        ],
+        colourBy: { d2: 'series', d3: 'thresholds', axis: 'left' },
+      },
+      data: lines(4, 6, 240, 14, 9),
+    },
     {
       id: 'line-ranged-events',
       title: 'Ranged events',

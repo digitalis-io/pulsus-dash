@@ -189,7 +189,7 @@ pub fn page_viewport(
 /// The layer pages (plan #68 C2c1): gallery pages with threshold lines and event lines, whose
 /// inputs (spec JSON, series and event times) are the `engine/fixtures/layer.json` cases of the
 /// same id (written from `dev/gallery.ts` by `engine-fixtures.ts`).
-pub const LAYER_PAGES: [&str; 18] = [
+pub const LAYER_PAGES: [&str; 23] = [
     "line-thresholds",
     "line-events",
     "line-area",
@@ -212,6 +212,13 @@ pub const LAYER_PAGES: [&str; 18] = [
     // #408 (T27-006): value axes.
     "line-log",
     "line-two-axes",
+    // #484 (T30-004 to T30-006, `golden:engine-colour-by`): colour by value, by the threshold
+    // bands (strokes, then a fill) and forced colours' band patterns.
+    "line-colour-value",
+    "line-colour-value-log",
+    "line-colour-thresholds",
+    "line-colour-thresholds-fill",
+    "line-colour-forced",
 ];
 
 /// A fixture number: a JSON number or "NaN", "Infinity", "-Infinity".
@@ -497,6 +504,8 @@ pub fn line_list(
             reveal: None,
             depth: dash_marks::LineDepth::default(),
             bands: Vec::new(),
+            ramp: None,
+            colour_morph: None,
             series: 0..s,
             window,
             n: plot[2].floor() as u32,

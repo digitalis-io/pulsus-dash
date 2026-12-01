@@ -185,5 +185,6 @@ fn fs(i: AOut) -> @location(0) vec4<f32> {
   }
   let span = max(i.rows.y - i.rows.x, 1e-30);
   let alpha = view.area_alpha * clamp((i.rows.y - i.pos.y) / span, 0.0, 1.0);
-  return vec4<f32>(i.colour.rgb, i.colour.a * alpha);
+  // T30-004: the area under a colour source takes the ramp or the band at its row.
+  return vec4<f32>(coloured(i.colour.rgb, i.pos.y), i.colour.a * alpha);
 }

@@ -69,7 +69,7 @@ export function drawEdgeSegments(
   w: TimeWindow,
   plot: PlotRect,
   y: (v: number) => number,
-  colour: string,
+  colour: string | CanvasGradient,
   lineWidth: number,
 ): void {
   const { lead, trail } = edgeJoins(s, w, plot);

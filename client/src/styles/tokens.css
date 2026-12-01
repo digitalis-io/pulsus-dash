@@ -102,6 +102,11 @@
   --tooltip-text-muted: #9AA1AC;
   --unknown: #6B7280;
   --unknown-text: #828998;
+  --value-ramp-1: #2B40A8;
+  --value-ramp-2: #1E7DC2;
+  --value-ramp-3: #169E8E;
+  --value-ramp-4: #D98436;
+  --value-ramp-5: #FF86C8;
   --watch: #D9C84A;
   --watch-text: #D9C84A;
   --waterfall-compare: #FF9E4A;
@@ -212,6 +217,11 @@
   --tooltip-text-muted: #CDD1D6;
   --unknown: #7A818C;
   --unknown-text: #656C77;
+  --value-ramp-1: #B8CCF7;
+  --value-ramp-2: #5AB2DC;
+  --value-ramp-3: #2A9C8C;
+  --value-ramp-4: #B0561A;
+  --value-ramp-5: #9A1255;
   --watch: #8A7A0F;
   --watch-text: #7B6C01;
   --waterfall-compare: #C8620C;
@@ -300,6 +310,8 @@
   --size-chart-sparkline: 32px;
   --size-chart-stat: 120px;
   --size-chart-tick: 4px;
+  --size-colour-bar: 8px;
+  --size-colour-bar-room: 56px;
   --size-control: 28px;
   --size-crumb-max: 160px;
   --size-dialog-editor-height: 720px;

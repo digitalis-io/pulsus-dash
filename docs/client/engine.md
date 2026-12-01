@@ -139,6 +139,26 @@ and, stacked, `drawn` (the top), where the overlay's dots and the click's neares
 `Stacked` keeps every layer in data space (times, tops, bases) for the depth layers of T27 §4.3,
 which land with the 3D work (#69, #410).
 
+#### Colour by (#484, T30, ADR-0056)
+
+The line spec's `colourBy`, `colourDomain` and `bandPatterns` (`dash-scene::spec`) pick the 2D view's
+source of the primary axis (`build.rs` `colouring_of`; `dash-scene::colour` holds the resolver, the
+ramp coordinate and the band lookup, the client's `vis/colourBy.ts`). `thresholds` puts the
+threshold bands on the Line item's `bands` with every band's state colour, the base in the `ok`
+token, cut at their device rows as the `scheme` bands are. Under forced colours each band keeps the
+series colour with a `BandPattern` (`band_on` in `common.wgsl`: dashes along x in CSS px). `value`
+puts `ramp: Some(RampRows)` on the item: the CSS rows of the domain's low and high values (the
+spec's `colourDomain`, else the axis's auto domain, recomputed without the pin) and the theme's
+LUT row. `write_view` maps them to device rows, and `ramp_at` samples the ramp texture
+(`dash-marks::ramp`: 256 × 2 `Rgba8Unorm`, a row per theme from `dash_tokens::value_ramp_lut`,
+linear, clamped, built once per renderer and bound with the view uniform and the fill's) at the
+fragment's row. Strokes and the ADR-0036 area take the colour per fragment (`coloured`). The Fill
+item's triangles keep their alpha profile and take the band colours (`scheme_pieces` with an `ok`
+base), or carry `ramp` so that `fill.wgsl` samples the ramp at each fragment's CSS row. Styled marks
+(the Marks item) take their colour at their centre's row on the CPU. A spec change that touches
+only these fields rebuilds the draw list but uploads no instances. In 3D and over the morph the
+Line item carries a `ColourMorph` instead ([3D colour by](engine-3d.md#colour-by-in-3d)).
+
 #### Draw styles
 
 **Draw styles** (#406, T27-001, T27-005). `LineStyle` also parses the draw members (`draw`,

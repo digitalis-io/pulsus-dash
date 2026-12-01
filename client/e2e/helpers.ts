@@ -122,6 +122,11 @@ export const GALLERY_IDS = [
   'line-missing',
   'line-log',
   'line-two-axes',
+  'line-colour-value',
+  'line-colour-value-log',
+  'line-colour-thresholds',
+  'line-colour-thresholds-fill',
+  'line-colour-forced',
   'stat-grid',
   'stat-delta',
   'barchart',
@@ -148,6 +153,9 @@ export const BARCHART_IDS = [
 
 /** The stat tile entries also shot in greyscale (VIZ-067, #174): every tile named, glyphs kept. */
 export const GREYSCALE_STAT_IDS = ['stat-grid'] as const;
+
+/** The colour-by pages shot in greyscale too (#484, T30-006): bands told apart without colour. */
+export const GREYSCALE_COLOUR_IDS = ['line-colour-thresholds', 'line-colour-forced'] as const;
 
 /** The chart frame of a gallery entry. */
 export function frame(page: Page, id: string): Locator {

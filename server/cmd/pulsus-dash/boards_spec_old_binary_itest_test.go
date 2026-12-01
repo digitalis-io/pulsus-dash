@@ -53,18 +53,17 @@ func firstField(t *testing.T, b []byte) string {
 	return p + " " + k
 }
 
-// newFixture is this release's fixture of its newest spec version (v26, the gauge version, #430),
-// whose first panel is of the newest kind, gauge; oldRefusal is the previous release's first field
-// error for it (T05 §7.1). An older binary knows neither the gauge kind nor the key target: its
-// shape pass reports the auto panel's target (panel 3) before its rules pass reaches panel 0's
-// kind.
+// newFixture is this release's fixture of its newest spec version (v27, the colour-by version,
+// #484; after v26, the gauge version, #430), whose first panel's first option is the newest key,
+// colourBy; oldRefusal is the previous release's first field error for it (an older binary knows
+// no colourBy, T05 §7.1).
 const (
-	newFixture = "v26-gauge.json"
-	oldRefusal = "/panels/3/vis/options/target board.json.unknownKey"
+	newFixture = "v27-colour-by.json"
+	oldRefusal = "/panels/0/vis/options/colourBy board.json.unknownKey"
 )
 
-// withNewestKind is spec with a panel of the newest version's kind (a gauge) added below its
-// top-level panels.
+// withNewestKind is spec with a panel of the newest version's shape (a line coloured by value) added
+// below its top-level panels.
 func withNewestKind(t *testing.T, raw []byte) []byte {
 	t.Helper()
 	var s map[string]any
@@ -79,10 +78,11 @@ func withNewestKind(t *testing.T, raw []byte) []byte {
 		h, _ := g["h"].(float64)
 		bottom = max(bottom, y+h)
 	}
-	s["panels"] = append(panels, map[string]any{"id": "gauge-newest", "title": "Disk",
+	s["panels"] = append(panels, map[string]any{"id": "colour-newest", "title": "By value",
 		"grid":  map[string]any{"x": 0, "y": bottom, "w": 4, "h": 4},
 		"query": map[string]any{"lang": "promql", "text": "up"},
-		"vis":   map[string]any{"kind": "gauge"}})
+		"vis": map[string]any{"kind": "line",
+			"options": map[string]any{"colourBy": "value"}}})
 	b, err := json.Marshal(s)
 	if err != nil {
 		t.Fatal(err)

@@ -135,8 +135,10 @@ var (
 	barAlignments   = []string{"before", "centre", "after"}
 	// interpolations and nullsModes are a line's interpolation and missing-data values (board
 	// spec v23, #407, T27 §6).
-	interpolations  = []string{"linear", "smooth", "stepBefore", "stepAfter"}
-	nullsModes      = []string{"gap", "connect", "zero"}
+	interpolations = []string{"linear", "smooth", "stepBefore", "stepAfter"}
+	nullsModes     = []string{"gap", "connect", "zero"}
+	// colourSources are a line's colourBy values (board spec v27, #484, T30-001).
+	colourSources   = []string{"auto", "series", "value", "thresholds"}
 	reducers        = []string{"last", "first", "mean", "min", "max", "sum", "count"}
 	baselineOffsets = []string{"1h", "1d", "7d", "28d"}
 	sorts           = []string{"valueDesc", "valueAsc", "label", "none"}
@@ -909,8 +911,8 @@ func (v *validator) options(pointer, kind string, o Options) {
 	if kind == "table" {
 		v.tableOptions(pointer, o)
 	}
-	// A bullet's target (the gauge version, #430, T22 §4.8.2), last in OPTION_ORDER; bands is a
-	// bool without a rule.
+	// A bullet's target (the gauge version, #430, T22 §4.8.2), after the table's keys in
+	// OPTION_ORDER; bands is a bool without a rule.
 	if t := o.Target; t != nil && !validTarget(*t, o.Min, o.Max) {
 		v.add(pointer+"/target", optionKey("target"))
 	}
@@ -1214,6 +1216,10 @@ func (v *validator) interpolation(pointer string, o Options) {
 	}
 	if x := o.GapAboveMs; x != nil && !wholeMs(*x) {
 		v.add(pointer+"/gapAboveMs", optionKey("gapAboveMs"))
+	}
+	// The colour-by version (board spec v27, #484, T30-001): a line's key only, checked with its other keys.
+	if s := o.ColourBy; s != nil {
+		v.str(pointer+"/colourBy", *s, oneOf(colourSources, optionKey("colourBy")))
 	}
 }
 

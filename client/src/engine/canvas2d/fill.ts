@@ -385,7 +385,8 @@ export interface SeriesFill {
   readonly alphaMul: number;
 }
 
-function tracePolys(ctx: Ctx2D, polys: readonly Poly[]): void {
+/** Traces `polys` as one closed path. */
+export function tracePolys(ctx: Ctx2D, polys: readonly Poly[]): void {
   ctx.beginPath();
   for (const poly of polys) {
     poly.forEach(([x, yv], k) => {
