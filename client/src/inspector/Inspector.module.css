@@ -273,8 +273,9 @@
 
 /* The context accent (owner decision 2026-12-01, T25 §4.4): `--ins-accent` for bands, tints and
    glows, `--ins-ink` for chips, icons and marks (text-grade). The accent by default; a log line's
-   level, a state's colour (through theme/stateEncoding's class) or the series colour. */
-.layer {
+   level, a state's colour (through theme/stateEncoding's class) or the series colour. Without
+   specificity, so accent.module.css's classes win whatever the style sheets' order. */
+:where(.layer) {
   --ins-accent: var(--accent);
   --ins-ink: var(--accent);
 }
