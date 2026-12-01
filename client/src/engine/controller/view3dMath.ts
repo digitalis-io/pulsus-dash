@@ -84,7 +84,25 @@ function upright(p: Pose & { projection: { kind: 'upright'; fovY: number } }) {
  * 2026-11-30): more for a deeper box (more lanes).
  */
 export function obliqueRise(depth: number): number {
-  return Math.min(0.6, Math.max(0.2, 0.15 + 0.12 * depth));
+  return Math.min(0.6, Math.max(0.2, 0.15 + 0.12 * depth)) * squeeze(depth, WATERFALL_SQUEEZE);
+}
+
+/** The share of the earlier lane step the waterfall keeps for a few lanes (`dash-scene`). */
+export const WATERFALL_SQUEEZE = 0.28;
+/** The share of the earlier floor depth the perspective view keeps for a few lanes. */
+export const FLOOR_SQUEEZE = 1 / 3;
+/** `box_depth(200)`: from here a fleet keeps the earlier spacing. */
+const FLEET_DEPTH = 2.8404371;
+
+/** `few` up to nine lanes (a box depth of 1.6), rising to 1 at two hundred (`dash-scene`). */
+export function squeeze(depth: number, few: number): number {
+  const t = Math.min(1, Math.max(0, (depth - 1.6) / (FLEET_DEPTH - 1.6)));
+  return few + (1 - few) * t;
+}
+
+/** The perspective view's depth scale of the world box (`dash-scene` `floor_z_scale`). */
+export function floorZScale(depth: number): number {
+  return squeeze(depth, FLOOR_SQUEEZE);
 }
 
 /**
@@ -101,7 +119,7 @@ export function obliqueShear(depth: number): readonly [number, number] {
  * `oblique_rise_y`): the lanes get shorter with more of them.
  */
 export function obliqueRiseY(depth: number): number {
-  return Math.min(3, Math.max(0.3, 0.25 + 0.5 * depth));
+  return Math.min(3, Math.max(0.3, 0.25 + 0.5 * depth)) * squeeze(depth, WATERFALL_SQUEEZE);
 }
 
 /** The oblique pose's vertical scale against its horizontal one (the lanes' amplitude). */
@@ -111,8 +129,12 @@ function stretchOf(p: Pose): number {
     : 1;
 }
 
-/** `world` sheared by the pose's oblique shear (unchanged for the other projections). */
+/**
+ * `world` sheared by the pose's oblique shear, or squeezed in depth by the perspective view's
+ * `floorZScale` (unchanged for the other projections).
+ */
 function sheared(p: Pose, a: number, w: V3): V3 {
+  if (p.projection.kind === 'upright') return [w[0], w[1], w[2] * floorZScale(p.depth)];
   if (p.projection.kind !== 'oblique') return w;
   const [sx, sy] = obliqueShear(p.depth);
   return [w[0] + sx * a * w[2], w[1] + sy * w[2], w[2]];
@@ -120,6 +142,7 @@ function sheared(p: Pose, a: number, w: V3): V3 {
 
 /** The inverse of `sheared` for a point (`point`) or a direction. */
 function unsheared(p: Pose, a: number, w: V3): V3 {
+  if (p.projection.kind === 'upright') return [w[0], w[1], w[2] / floorZScale(p.depth)];
   if (p.projection.kind !== 'oblique') return w;
   const [sx, sy] = obliqueShear(p.depth);
   return [w[0] - sx * a * w[2], w[1] - sy * w[2], w[2]];
@@ -143,7 +166,8 @@ export function project(
   let ny: number;
   if (pose.projection.kind === 'upright') {
     const v = upright({ ...pose, projection: pose.projection });
-    const d = sub(world, v.eye);
+    // The world box squeezed in depth (owner decision 2026-11-30).
+    const d = sub(sheared(pose, a, world), v.eye);
     const z = dot(d, v.f);
     if (z <= 1e-9) return null;
     nx = dot(d, v.r) / (z * v.t * a);
@@ -184,9 +208,13 @@ export function ray(
   const { r, u, f } = basis(pose);
   if (pose.projection.kind === 'upright') {
     const v = upright({ ...pose, projection: pose.projection });
-    const dir = add(add(v.f, mul(v.r, nx * v.t * a)), mul(v.u, (ny - v.shift) * v.t));
+    const dir = unsheared(
+      pose,
+      a,
+      add(add(v.f, mul(v.r, nx * v.t * a)), mul(v.u, (ny - v.shift) * v.t)),
+    );
     const n = Math.hypot(...dir);
-    return { o: v.eye, d: mul(dir, 1 / n) };
+    return { o: unsheared(pose, a, v.eye), d: mul(dir, 1 / n) };
   }
   if (pose.projection.kind === 'perspective') {
     const t = Math.tan(pose.projection.fovY / 2);
@@ -340,7 +368,7 @@ export function floorPose(s: Stage3d, depth: number): Pose {
     yaw: FLOOR_YAW,
     pitch: FLOOR_PITCH,
     distance: 1,
-    target: [a / 2, 0.5, depth / 2],
+    target: [a / 2, 0.5, (depth * floorZScale(depth)) / 2],
     projection: { kind: 'upright', fovY: FLOOR_FOV },
     depth,
   };

@@ -15,7 +15,8 @@ mod common;
 
 use common::*;
 use dash_golden::depth::{
-    PAGES_3D, Pose, render_3d, render_axes_page, render_occlusion, render_text_fallback,
+    LABEL_PAGES, PAGES_3D, Pose, render_3d, render_axes_page, render_labels, render_occlusion,
+    render_text_fallback,
 };
 use dash_golden::{Image, flip_mean, goldens_dir, pinned_driver};
 use dash_gpu::Tier;
@@ -73,6 +74,27 @@ fn golden_3d_forms() {
                 failures.push(format!("{name}: T1 vs T2, mean FLIP {tiers}"));
             }
             baseline(&name, &a, 0.005, &mut failures);
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn golden_3d_lane_labels() {
+    // Owner decision 2026-11-30: the labels along the lanes (waterfall upright, floor flat) or
+    // facing the camera, both looks and themes.
+    let (t1, t2) = (ctx(Tier::T1), ctx(Tier::T2));
+    let mut failures = Vec::new();
+    for (name, pose, labels) in LABEL_PAGES {
+        for theme in [Theme::Dark, Theme::Light] {
+            let n = format!("3d-labels-{name}-{}", theme_name(theme));
+            let a = ok(render_labels(&t1, theme, pose, labels), &n);
+            let b = ok(render_labels(&t2, theme, pose, labels), &n);
+            let tiers = flip_mean(&a, &b, &[]);
+            if tiers.is_nan() || tiers > 0.001 {
+                failures.push(format!("{n}: T1 vs T2, mean FLIP {tiers}"));
+            }
+            baseline(&n, &a, 0.005, &mut failures);
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");

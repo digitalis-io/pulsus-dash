@@ -1386,3 +1386,109 @@ fn a_new_look_builds_again_for_its_label_placement_and_a_new_pose_does_not() {
     let _ = f.build(1);
     assert_eq!(f.layer_builds(), builds + 1, "an orbit moves the view only");
 }
+
+/// Frame 1 in the waterfall at rest, presented, and the CSS point on series `s`'s line.
+fn on_lane(f: &mut Frames, s: usize) -> glam::DVec2 {
+    let key = line50().0.series[s].key_hash;
+    let Some(p) = f.submit(1) else {
+        panic!("no presentation")
+    };
+    let _ = f.complete(1, &p, 1.0, 2.0);
+    let snap = p.pick.clone().unwrap_or_else(|| panic!("no pick"));
+    let p3 = snap
+        .three_d
+        .as_ref()
+        .unwrap_or_else(|| panic!("no 3D pick"));
+    let (z, y) = p3
+        .lane_and_y(key, GALLERY_WINDOW.0 + 1_800_000.0)
+        .unwrap_or_else(|| panic!("series {s} not drawn"));
+    let cam = p.camera.unwrap_or_else(|| panic!("no presented camera"));
+    let css = dash_scene::Size64 {
+        w: f64::from(p.css.0),
+        h: f64::from(p.css.1),
+    };
+    let world = glam::DVec3::new(0.5 * p3.plot.width / p3.plot.height, y, z);
+    dash_scene::camera::world_to_css(&cam, css, &p3.plot, world).unwrap_or_else(|| panic!("behind"))
+}
+
+/// The list's hover emphasis after the pointer rests at `at` (None: leaves).
+fn hover_after(f: &mut Frames, seq: u32, at: Option<glam::DVec2>) -> Option<(u32, f32)> {
+    let (hover, x, y) = at.map_or((0, 0.0, 0.0), |a| (1, a.x, a.y));
+    f.apply(&overlay_rec(1, seq, hover, x, y, 0));
+    let Some((list, _, _)) = f.build(1) else {
+        panic!("no build")
+    };
+    list.view.hover
+}
+
+#[test]
+fn the_hovered_lane_is_emphasised_over_the_motion_token_and_clears_on_leave() {
+    // Owner decision 2026-11-30: no lane is emphasised at rest; the hover brings one in.
+    let mut f = waterfall();
+    let at = on_lane(&mut f, 2);
+    let Some((rest, _, _)) = f.build(1) else {
+        panic!("no build")
+    };
+    assert_eq!(rest.view.hover, None, "nothing at rest");
+    f.set_now(1000.0);
+    let (lane, k0) = hover_after(&mut f, 10, Some(at)).unwrap_or_else(|| panic!("no hover"));
+    assert!(k0 < 0.05, "it starts: {k0}");
+    assert!(f.hover_moving(1), "the frame keeps presenting");
+    f.set_now(1060.0);
+    let (_, mid) = f
+        .build(1)
+        .and_then(|(l, _, _)| l.view.hover)
+        .unwrap_or_else(|| panic!("no hover"));
+    assert!(mid > 0.3 && mid < 0.7, "halfway: {mid}");
+    f.set_now(1130.0);
+    let (l2, whole) = f
+        .build(1)
+        .and_then(|(l, _, _)| l.view.hover)
+        .unwrap_or_else(|| panic!("no hover"));
+    assert_eq!((l2, whole), (lane, 1.0), "whole after 120 ms");
+    assert!(!f.hover_moving(1));
+    assert_eq!(hover_after(&mut f, 11, None), None, "cleared on leave");
+}
+
+#[test]
+fn under_reduced_motion_the_hover_emphasis_cuts() {
+    let mut f = waterfall();
+    f.set_selection(
+        1,
+        SelectionIn::new(std::iter::empty::<&str>(), None, None),
+        true,
+    );
+    let at = on_lane(&mut f, 1);
+    f.set_now(500.0);
+    let (_, k) = hover_after(&mut f, 10, Some(at)).unwrap_or_else(|| panic!("no hover"));
+    assert_eq!(k, 1.0);
+    assert!(!f.hover_moving(1));
+}
+
+#[test]
+fn with_nothing_selected_no_lane_is_drawn_as_selected() {
+    // Owner decision 2026-11-30: the front lane is no selection of its own.
+    let mut f = waterfall();
+    let Some((list, _, _)) = f.build(1) else {
+        panic!("no build")
+    };
+    let depths: Vec<_> = list
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            MarkItem::Line { depth, .. } => Some(*depth),
+            _ => None,
+        })
+        .collect();
+    assert!(!depths.is_empty() && depths.iter().all(|d| !d.selected));
+    let key = format!("{:016x}", line50().0.series[2].key_hash);
+    f.set_selection(1, SelectionIn::new([key.as_str()], None, None), true);
+    let Some((list, _, _)) = f.build(1) else {
+        panic!("no build")
+    };
+    assert!(
+        list.items
+            .iter()
+            .any(|i| matches!(i, MarkItem::Line { depth, .. } if depth.selected))
+    );
+}

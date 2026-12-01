@@ -70,14 +70,14 @@ function Host({ spec }: { spec: VisSpec }) {
   );
 }
 
-function mount(engine: FakeEngine, api: StubApi, host?: VisSpec) {
+function mount(engine: FakeEngine, api: StubApi, host?: VisSpec, data: FrameData = DATA) {
   const router = createMemoryRouter(
     [
       {
         path: '/t/:tenant/x',
         element: (
           <ChartEngineContext.Provider value={engine}>
-            {host === undefined ? <ChartFrame spec={LINE} data={DATA} /> : <Host spec={host} />}
+            {host === undefined ? <ChartFrame spec={LINE} data={data} /> : <Host spec={host} />}
           </ChartEngineContext.Provider>
         ),
       },
@@ -227,6 +227,85 @@ describe('unit:workspace-3d', () => {
     await waitFor(() => {
       expect(canvas()).toContain('Lanes: {}.');
     });
+  });
+
+  it('the workspace names its lanes as the legend would; the panel sends no names', async () => {
+    const two: FrameData = {
+      kind: 'series',
+      series: ['select', 'insert'].map((op, i) => ({
+        key: `00000000000000b${String(i)}`,
+        labels: { instance: 'dev-pulsusdb-01:9100', series: op },
+        timestamps: new Float64Array([FROM]),
+        values: new Float64Array([1]),
+      })),
+    };
+    const engine = fakeEngine();
+    mount(engine, new StubApi(), undefined, two);
+    const panel = engine.frames[0];
+    if (panel === undefined) throw new Error('no frame');
+    ready(panel);
+    const names = (f: FakeFrame): unknown =>
+      (f.last('setSpec')?.[0] as { laneNames?: Record<string, string> }).laneNames;
+    expect(names(panel)).toBeUndefined();
+    await userEvent.click(screen.getByRole('button', { name: '3D view' }));
+    const dialog = await screen.findByRole('dialog');
+    const ws = engine.frames[1];
+    if (ws === undefined) throw new Error('no workspace frame');
+    expect(names(ws)).toEqual({ '00000000000000b0': 'select', '00000000000000b1': 'insert' });
+    ready(ws);
+    act(() => {
+      ws.emit('view3d', { available: true, view: '3d', p: 1, style: 'waterfall' });
+    });
+    // The summary reads the same names.
+    await waitFor(() => {
+      expect(dialog.querySelector('canvas')?.getAttribute('aria-label')).toContain(
+        'Lanes: select, insert.',
+      );
+    });
+  });
+
+  it('the Labels option lays the lane labels along the lanes or facing you, kept for the session', async () => {
+    const engine = fakeEngine();
+    mount(engine, new StubApi());
+    const panel = engine.frames[0];
+    if (panel === undefined) throw new Error('no frame');
+    ready(panel);
+    const button = screen.getByRole('button', { name: '3D view' });
+    await userEvent.click(button);
+    await screen.findByRole('dialog');
+    const ws = (): FakeFrame => {
+      const f = engine.frames.at(-1);
+      if (f === undefined) throw new Error('no workspace frame');
+      return f;
+    };
+    const labels = (): unknown => (ws().last('setSpec')?.[0] as { laneLabels?: string }).laneLabels;
+    // Along the lanes by default (absent from the spec).
+    expect(screen.getByRole('radio', { name: 'Along lanes' }).getAttribute('aria-checked')).toBe(
+      'true',
+    );
+    expect(labels()).toBeUndefined();
+    await userEvent.click(screen.getByRole('radio', { name: 'Facing you' }));
+    await waitFor(() => {
+      expect(labels()).toBe('facing');
+    });
+    // Close, then open again: the choice is kept.
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    act(() => {
+      ws().emit('view3d', { available: true, view: '2d', p: 0 });
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    await userEvent.click(button);
+    await screen.findByRole('dialog');
+    expect(screen.getByRole('radio', { name: 'Facing you' }).getAttribute('aria-checked')).toBe(
+      'true',
+    );
+    await waitFor(() => {
+      expect(labels()).toBe('facing');
+    });
+    // Back to along for the other tests (the choice is module state).
+    await userEvent.click(screen.getByRole('radio', { name: 'Along lanes' }));
   });
 
   it('lists at most 50 lane names, then counts the rest', () => {

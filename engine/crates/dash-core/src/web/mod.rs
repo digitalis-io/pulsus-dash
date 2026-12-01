@@ -1086,7 +1086,7 @@ impl Engine {
                 continue;
             };
             // A crossfade keeps the frame presenting until it ends (ADR-0039).
-            if self.frames.fading(id) {
+            if self.frames.fading(id) || self.frames.hover_moving(id) {
                 self.dirty.insert(id);
             }
             if let Some(h) = hover {

@@ -8,7 +8,15 @@
 import { describe, expect, it } from 'vitest';
 import { ViewController, type ViewClock, type ViewRecord } from './view';
 import { boxDepth } from './view';
-import { basis, floorPose, obliquePose, project, rayToPlane } from './view3dMath';
+import {
+  basis,
+  floorPose,
+  floorZScale,
+  obliquePose,
+  obliqueRiseY,
+  project,
+  rayToPlane,
+} from './view3dMath';
 
 const STAGE = {
   css: { w: 1000, h: 600 },
@@ -159,5 +167,14 @@ describe('unit:oblique-pose (client)', () => {
     c.advance(20);
     expect(sent.at(-1)?.pose).toEqual(home);
     expect(vc.state().style).toBe('waterfall');
+  });
+});
+
+describe('the squeeze (client)', () => {
+  it('matches dash-scene: 28 % of the step and a third of the floor for a few lanes, none for a fleet', () => {
+    const d4 = boxDepth(4);
+    expect(obliqueRiseY(d4) / Math.min(3, Math.max(0.3, 0.25 + 0.5 * d4))).toBeCloseTo(0.28, 9);
+    expect(floorZScale(d4)).toBeCloseTo(1 / 3, 9);
+    expect(floorZScale(boxDepth(1808))).toBeCloseTo(1, 6);
   });
 });

@@ -10,7 +10,7 @@ import { t } from '../i18n/t';
 import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
 import { ModalDialog } from '../kit/Dialog';
-import { View3dLook } from '../panels/View3DButton';
+import { View3dLabels, View3dLook } from '../panels/View3DButton';
 import styles from './Chart3DWorkspace.module.css';
 
 export interface Chart3DWorkspaceProps {
@@ -24,11 +24,19 @@ export interface Chart3DWorkspaceProps {
    * The workspace's chart: `closing` once a close was asked (it morphs back to 2D, then calls
    * `onBack`); `look` the toggle's choice.
    */
-  readonly chart: (closing: boolean, look: 'waterfall' | 'perspective') => ReactNode;
+  readonly chart: (
+    closing: boolean,
+    look: 'waterfall' | 'perspective',
+    labels: 'along' | 'facing',
+  ) => ReactNode;
   /** The look it opens in (the panel's last choice this session, else by its lane count). */
   readonly initialLook: 'waterfall' | 'perspective';
   /** The toggle chose a look (remembered for the panel). */
   readonly onLook: (look: 'waterfall' | 'perspective') => void;
+  /** How the lane labels lie when it opens (the user's last choice this session). */
+  readonly initialLabels: 'along' | 'facing';
+  /** The "Labels" option chose (remembered for the session). */
+  readonly onLabels: (labels: 'along' | 'facing') => void;
 }
 
 export function Chart3DWorkspace({
@@ -39,9 +47,12 @@ export function Chart3DWorkspace({
   chart,
   initialLook,
   onLook,
+  initialLabels,
+  onLabels,
 }: Chart3DWorkspaceProps) {
   const [closing, setClosing] = useState(false);
   const [look, setLook] = useState<'waterfall' | 'perspective'>(initialLook);
+  const [labels, setLabels] = useState<'along' | 'facing'>(initialLabels);
   // A new opening starts in 2D again (state adjusted while rendering, not in an effect).
   const [wasOpen, setWasOpen] = useState(isOpen);
   if (isOpen !== wasOpen) {
@@ -49,6 +60,7 @@ export function Chart3DWorkspace({
     if (isOpen) {
       setClosing(false);
       setLook(initialLook);
+      setLabels(initialLabels);
     }
   }
   return (
@@ -69,9 +81,16 @@ export function Chart3DWorkspace({
       }}
     >
       <div className={cx(styles['body'])} data-workspace-3d="">
-        {chart(closing, look)}
+        {chart(closing, look, labels)}
       </div>
       <div className={cx(styles['actions'])}>
+        <View3dLabels
+          labels={labels}
+          onChange={(l) => {
+            setLabels(l);
+            onLabels(l);
+          }}
+        />
         <View3dLook
           look={look}
           onChange={(l) => {

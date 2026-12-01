@@ -112,3 +112,31 @@ export function View3dLook({ look, onChange }: View3dLookProps) {
     </div>
   );
 }
+
+export interface View3dLabelsProps {
+  readonly labels: 'along' | 'facing';
+  readonly onChange: (labels: 'along' | 'facing') => void;
+}
+
+/**
+ * The 3D workspace's "Labels" option (owner decision 2026-11-30; T27 §4.3): the lane labels lie
+ * along the lanes (the default) or face the viewer. A view preference only.
+ */
+export function View3dLabels({ labels, onChange }: View3dLabelsProps) {
+  return (
+    <div className={cx(styles['look'])} data-view3d-labels={labels}>
+      <span className={cx(styles['caption'])} aria-hidden="true">
+        {t('chart.view3dLabels')}
+      </span>
+      <SegmentedControl
+        label={t('chart.view3dLabels')}
+        options={[
+          { id: 'along', label: t('chart.view3dLabelsAlong') },
+          { id: 'facing', label: t('chart.view3dLabelsFacing') },
+        ]}
+        value={labels}
+        onChange={onChange}
+      />
+    </div>
+  );
+}
