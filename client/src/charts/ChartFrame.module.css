@@ -392,7 +392,8 @@
 .notice {
   position: absolute;
   top: var(--space-2);
-  right: var(--space-2);
+  /* Clear of the colour bar's room (T30-007): the notice keeps to the canvas's corner. */
+  right: calc(var(--space-2) + var(--colour-room, 0px));
   margin: 0;
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius);
