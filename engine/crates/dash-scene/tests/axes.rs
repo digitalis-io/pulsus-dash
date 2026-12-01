@@ -206,10 +206,8 @@ fn every_series_on_a_log_right_axis_is_the_primary_axis_on_the_right() {
     let right = [
         100.0, 300.0, 200.0, 500.0, 400.0, 600.0, 700.0, 650.0, 800.0, 1000.0,
     ];
-    let extra = format!(
-        r#","axes":[{{"side":"right","scale":{{"kind":"log","base":10}}}}],"seriesStyle":{{"0000000000000001":{{"axis":"right"}}}}"#
-    );
-    let built = build_frame(&viewport(&extra, &[(1, &right)]));
+    let extra = r#","axes":[{"side":"right","scale":{"kind":"log","base":10}}],"seriesStyle":{"0000000000000001":{"axis":"right"}}"#;
+    let built = build_frame(&viewport(extra, &[(1, &right)]));
     let Some(s) = built.summary else {
         panic!("no summary")
     };
@@ -246,7 +244,9 @@ fn a_label_takes_a_title_band_above_the_plot() {
 fn a_3d_lane_takes_its_group_scale_and_hard_limits() {
     use dash_marks::MarkItem;
     use dash_scene::OrbitCamera;
-    let left = [1.0, 10.0, 100.0, 1000.0, 10.0, 1.0, 10.0, 100.0, 1000.0, 10.0];
+    let left = [
+        1.0, 10.0, 100.0, 1000.0, 10.0, 1.0, 10.0, 100.0, 1000.0, 10.0,
+    ];
     let right = [5.0, 15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0, 95.0];
     let extra = format!(
         r#","axes":[{{"side":"left","scale":{{"kind":"log","base":10}}}},{{"side":"right","min":20,"max":80}}]{RIGHT}"#
