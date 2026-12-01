@@ -132,6 +132,10 @@ var (
 	showPointsModes = []string{"auto", "always", "never"}
 	transforms      = []string{"none", "negativeY"}
 	barAlignments   = []string{"before", "centre", "after"}
+	// interpolations and nullsModes are a line's interpolation and missing-data values (board
+	// spec v24, #407, T27 §6).
+	interpolations = []string{"linear", "smooth", "stepBefore", "stepAfter"}
+	nullsModes     = []string{"gap", "connect", "zero"}
 	// colourSources are a line's colourBy values (board spec v27, #484, T30-001).
 	colourSources   = []string{"auto", "series", "value", "thresholds"}
 	reducers        = []string{"last", "first", "mean", "min", "max", "sum", "count"}
@@ -1071,8 +1075,30 @@ func (v *validator) drawStyle(pointer string, o Options) {
 		v.add(pointer+"/barWidth", optionKey("barWidth"))
 	}
 	enum("barAlignment", o.BarAlignment, barAlignments)
-	// The colour-by version (board spec v27, #484, T30-001).
-	enum("colourBy", o.ColourBy, colourSources)
+	v.interpolation(pointer, o)
+}
+
+// interpolation checks a line's interpolation and missing data (board spec v24, the
+// interpolation version, #407, T27 §6): the connect span, an integer ms >= 1, only with connect;
+// the break-above, an integer ms >= 1.
+func (v *validator) interpolation(pointer string, o Options) {
+	if s := o.LineInterpolation; s != nil {
+		v.str(pointer+"/lineInterpolation", *s, oneOf(interpolations, optionKey("lineInterpolation")))
+	}
+	if s := o.Nulls; s != nil {
+		v.str(pointer+"/nulls", *s, oneOf(nullsModes, optionKey("nulls")))
+	}
+	wholeMs := func(x float64) bool { return x == math.Trunc(x) && x >= 1 }
+	if x := o.ConnectBelowMs; x != nil && (o.Nulls == nil || *o.Nulls != "connect" || !wholeMs(*x)) {
+		v.add(pointer+"/connectBelowMs", optionKey("connectBelowMs"))
+	}
+	if x := o.GapAboveMs; x != nil && !wholeMs(*x) {
+		v.add(pointer+"/gapAboveMs", optionKey("gapAboveMs"))
+	}
+	// The colour-by version (board spec v27, #484, T30-001), last in OPTION_ORDER.
+	if s := o.ColourBy; s != nil {
+		v.str(pointer+"/colourBy", *s, oneOf(colourSources, optionKey("colourBy")))
+	}
 }
 
 // rowLabels checks a Logs panel's row labels (board spec v12, #298): 1 to 8 unique label names

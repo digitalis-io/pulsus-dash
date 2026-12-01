@@ -1,7 +1,7 @@
 // Package spec is the board spec (plan #61 §3.4; v2 by plan #64 Part B §3.1, v3 by #173 Part 1, v4 by
 // #215, v5 by #198 Part 1, v6 by #216 Part 1, v7 by #234 Part 1, v8 by #290, v9 by #289, v10 by #204, v11 by #295, v12 by #298, v13 by #294, v14 by #292,
 // v15 by #204, v16 by #370, v17 by #372, v18 by #170, v19 by #414, v20 by #405, v21 by #208, v22 by
-// #406, v27 by #484): strict,
+// #406, v23 by #407, v27 by #484): strict,
 // presence-aware decoding, validation with JSON-pointer field errors, the upcaster entry point
 // (T11 §4.0), canonical JSON and the RFC 6902 patch recorded in the audit trail (T11-006).
 package spec
@@ -33,9 +33,10 @@ import (
 // §6); 21, the histogram version, adds vis.kind histogram with its options binMode, binCount,
 // binWidth, scale, groupMode and cumulative (#208, T21 §5); 22, the draw-style version, adds a
 // line's options drawStyle, lineWidth, lineStyle, dash, showPoints, pointSize, transform, barWidth
-// and barAlignment (#406, T27 §6); 23 to 26 are the versions of #407, #408, the table-instant fix
-// and #430; 27, the colour-by version, adds a line's option colourBy (#484, T30 §6). Each version is
-// a subset of the next.
+// and barAlignment (#406, T27 §6); 23, the interpolation version, adds a line's options
+// lineInterpolation, nulls, connectBelowMs and gapAboveMs (#407, T27 §6). Each version is a subset
+// of the next, except as noted: 24 to 26 are the versions of #408, the table-instant fix and #430;
+// 27, the colour-by version, adds a line's option colourBy (#484, T30 §6).
 const BoardSchemaVersion int64 = 27 // adds a line's colourBy, the colour-by version (#484)
 
 // Board is a board spec. Panels are the ungrouped panels drawn above the sections. Tags are 0 to
@@ -272,6 +273,13 @@ type Options struct {
 	Transform    *string   `json:"transform,omitempty"`
 	BarWidth     *float64  `json:"barWidth,omitempty"`
 	BarAlignment *string   `json:"barAlignment,omitempty"`
+	// Line (v23, the interpolation version, #407, T27 §6): how the line joins its samples, what it
+	// draws at a missing value and the longest NaN run connect bridges (an integer ms >= 1, only
+	// with connect), and the longest join before it breaks (an integer ms >= 1).
+	LineInterpolation *string  `json:"lineInterpolation,omitempty"`
+	Nulls             *string  `json:"nulls,omitempty"`
+	ConnectBelowMs    *float64 `json:"connectBelowMs,omitempty"`
+	GapAboveMs        *float64 `json:"gapAboveMs,omitempty"`
 	// Line (v27, the colour-by version, #484, T30-001): what colours the line, auto (the default),
 	// series, value or thresholds.
 	ColourBy *string `json:"colourBy,omitempty"`

@@ -116,7 +116,7 @@ describe('current nav item', () => {
 });
 
 describe('gallery route', () => {
-  it('renders the thirty-eight gallery charts on stub data', async () => {
+  it('renders the forty-one gallery charts on stub data', async () => {
     installResizeObserver();
     const engine = fakeEngine();
     const wrapper = ({ children }: { children: ReactNode }) => (
@@ -130,15 +130,15 @@ describe('gallery route', () => {
     ).toBeInTheDocument();
     await waitFor(() => {
       // The two stat tile entries (#174) and the three pies (#175) are entries of their own.
-      expect(document.querySelectorAll('[data-gallery-id]')).toHaveLength(38);
+      expect(document.querySelectorAll('[data-gallery-id]')).toHaveLength(41);
     });
     // The five bar charts (#173 Part 2) mount their frames once their cells are measured.
     act(() => {
       resizeAll(600, 240);
     });
-    expect(screen.getAllByRole('slider')).toHaveLength(25);
-    expect(document.querySelectorAll('canvas')).toHaveLength(38);
-    expect(engine.frames).toHaveLength(38);
+    expect(screen.getAllByRole('slider')).toHaveLength(28);
+    expect(document.querySelectorAll('canvas')).toHaveLength(41);
+    expect(engine.frames).toHaveLength(41);
   });
 });
 

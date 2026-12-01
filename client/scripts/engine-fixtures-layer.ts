@@ -331,6 +331,10 @@ export function layerRows(
     fromGallery('line-points'),
     fromGallery('line-bars'),
     fromGallery('line-negative'),
+    // #407 (T27-002): interpolation and missing data.
+    fromGallery('line-step'),
+    fromGallery('line-smooth'),
+    fromGallery('line-missing'),
     // #484 (T30-004 to T30-006): colour by.
     fromGallery('line-colour-value'),
     fromGallery('line-colour-thresholds'),

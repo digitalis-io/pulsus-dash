@@ -47,8 +47,11 @@ options `fillOpacity`, `gradientMode`, `stack` and `stackGroup`
 the data kind `histogram` and its options ([histogram](#histogram-v21)); version 22, the draw-style
 version (#406), adds a line's options `drawStyle`, `lineWidth`, `lineStyle`, `dash`, `showPoints`,
 `pointSize`, `transform`, `barWidth` and `barAlignment` ([line draw styles](#line-draw-styles-v22));
-versions 23 to 26 are taken by #407, #408, the table-instant fix and #430, and stack before this
-one as they land; version 27, the colour-by version (#484), adds a line's option `colourBy`
+version 23, the interpolation version (#407), adds a line's options `lineInterpolation`, `nulls`,
+`connectBelowMs` and `gapAboveMs` ([line interpolation and missing
+data](#line-interpolation-and-missing-data-v23)).;
+versions 24 to 26 are taken by #408, the table-instant fix and #430, and stack before this one as
+they land; version 27, the colour-by version (#484), adds a line's option `colourBy`
 ([line colour by](#line-colour-by-v27)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
@@ -429,6 +432,33 @@ thresholds, else the value ramp), `series`, `value` or `thresholds`. Any other v
 | `barWidth` outside 0.1 to 1 | `…/vis/options/barWidth` | `board.options.barWidth.invalid` |
 | `barAlignment` not `before`, `centre` or `after` | `…/vis/options/barAlignment` | `board.options.barAlignment.invalid` |
 
+#### Line interpolation and missing data (v23)
+
+A `line` panel's `vis.options` may also hold how the line joins its samples and what it draws at a
+missing value
+([T27 §6](../../designs/technical/T27-time-series-style-axes-and-overlays.md#6-data--storage), the
+client's [interpolation and missing data](../client/charts.md#interpolation-and-missing-data)):
+`lineInterpolation`, `linear` (the default), `smooth` (monotone, never past a local extreme),
+`stepBefore` or `stepAfter`; `nulls`, `gap` (the default: a NaN breaks the line), `connect` (a
+NaN run is bridged) or `zero` (a NaN is drawn as 0, the tooltip reads "no value");
+`connectBelowMs`, only with `connect`, a whole number of ms from 1: only a run whose finite
+neighbours are less than this apart is bridged (absent: every run); and `gapAboveMs`, a whole
+number of ms from 1: a join between two samples further apart than this breaks as at a NaN (absent:
+never). Any other kind refuses the keys (`board.json.unknownKey`); a kind change keeps them on a
+line only, and drops a `connectBelowMs` whose `nulls` is not `connect`.
+
+```json
+{ "kind": "line", "options": { "lineInterpolation": "smooth", "nulls": "connect", "connectBelowMs": 120000, "gapAboveMs": 300000 } }
+```
+
+| Condition | Pointer | `message_key` |
+|---|---|---|
+| `connectBelowMs` or `gapAboveMs` not a number, any other key not a string | `…/vis/options/<key>` | `board.json.type` |
+| `lineInterpolation` not `linear`, `smooth`, `stepBefore` or `stepAfter` | `…/vis/options/lineInterpolation` | `board.options.lineInterpolation.invalid` |
+| `nulls` not `gap`, `connect` or `zero` | `…/vis/options/nulls` | `board.options.nulls.invalid` |
+| `connectBelowMs` not a whole number from 1, or without `nulls` `connect` | `…/vis/options/connectBelowMs` | `board.options.connectBelowMs.invalid` |
+| `gapAboveMs` not a whole number from 1 | `…/vis/options/gapAboveMs` | `board.options.gapAboveMs.invalid` |
+
 #### Refresh and zone (v13)
 
 Two optional board keys say what the board opens with (the client's
@@ -778,8 +808,10 @@ defaults beside `wrap`, neither, and `prettify` in a section, and `v17-log-dedup
 dedupe `numbers`, `exact` beside `wrap` and `prettify`, `off` written, absent, and `signature` in a
 section, and `v20-style.json` with a stacked line with an opacity gradient, a percent stack in a
 named group, a hue fill and a scheme fill with thresholds, and `v22-draw-style.json` with a dashed line with every point, a
-dotted line, stacked bars after their samples and negated points, and `v27-colour-by.json` with lines
-coloured by value, by their threshold bands, in series colours and `auto` in a section), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
+dotted line, stacked bars after their samples and negated points, and `v23-interpolation.json` with a stepped line broken over 5 min, a smooth
+line with short gaps bridged, a `stepBefore` line with missing values as zero and a stacked fill
+with every gap bridged, and `v27-colour-by.json` with lines coloured by value, by their threshold
+bands, in series colours and `auto` in a section), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
 the client, which does not check existence.
@@ -819,7 +851,9 @@ v27 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write 
 with a line's `colourBy` sent to the previous release (`POST`, or `PUT` over a board it can read)
 is 400, the first field `board.json.unknownKey` at `/panels/<i>/vis/options/colourBy`: it knows no
 such key, so nothing is written. The web client shows that refusal as "This server does not
-support these style options yet". The v22 → v21 upgrade behaved the same way for a line's
+support these style options yet". The v23 → v22 upgrade behaved the same way for a line's
+`lineInterpolation` (or any other v23 key), with `board.json.unknownKey` at
+`/panels/<i>/vis/options/lineInterpolation`. The v22 → v21 upgrade behaved the same way for a line's
 `drawStyle` (or any other v22 key), with `board.json.unknownKey` at
 `/panels/<i>/vis/options/drawStyle`. The v21 → v20
 upgrade behaved the same way for a histogram panel, with `board.vis.kind.invalid` at

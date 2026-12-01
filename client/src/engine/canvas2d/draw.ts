@@ -56,6 +56,7 @@ import {
 import { bandPolygons, drawFills, schemeBands, strokeBanded } from './fill';
 import { axisUnitOf, stackedOf, styleOf, type StackedFrame } from '../../vis/style';
 import { drawOf, negatedExtent, replacesStroke, strokeOf } from '../../vis/drawStyle';
+import { interpolationOf } from '../../vis/interpolation';
 import { drawStyledSeries, type StyledParts } from './drawStyle';
 import { fillBar } from './barFill';
 import { bucketScale, type BucketScale } from './bucketScale';
@@ -852,7 +853,15 @@ function drawLine(i: LayerInput, series: readonly SeriesFrame[]): LayerModel {
     // T27-003: every shown series filled from its base (T27-004) or the floor; under a selection
     // the unmatched fills dim with their lines. The bars draw style takes the opacity as its own.
     const fills = shown.map((s, k) => ({
-      polys: bandPolygons(s.timestamps, s.values, st.bases[k] ?? null, i.window, plot, axis.domain),
+      polys: bandPolygons(
+        s.timestamps,
+        s.values,
+        st.bases[k] ?? null,
+        i.window,
+        plot,
+        axis.domain,
+        interpolationOf(style),
+      ),
       colour: colourOf(s),
       alphaMul: matched === null || matched.has(s.key) ? 1 : i.colours.dimmed,
     }));
