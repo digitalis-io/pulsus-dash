@@ -31,7 +31,13 @@ export interface TimeContext {
   timeZone: string;
   anchorMs: number;
   dispatch: (a: ContextAction, o?: { replace?: boolean }) => void;
+  /** Refresh now (the user's): the anchor and the refresh epoch move; everything held refetches. */
   refreshNow: () => void;
+  /**
+   * An auto-refresh tick: the anchor moves; the epoch moves only when the window does not, so a
+   * relative tick reuses what is still fresh (the range store refetches only the head).
+   */
+  refreshTick: () => void;
   /** `useSyncExternalStore(clock.subscribe, clock.epoch)`. */
   refreshEpoch: number;
   /** The URL's zone (`tz`, #294), or null for the browser's. */
@@ -83,18 +89,33 @@ export function useTimeContext(): TimeContext {
   // included, are cancelled (`invalidateQueries` alone would reuse a first fetch), then the active
   // queries rerun and the rest are marked to refetch when they are next observed. `cancelQueries`
   // aborts synchronously, so no `await` is needed before the new fetch. Then too, the refresh epoch
-  // moves (plan #66 Part C §3.3): a moved window changes every key, so it moves only when none would.
+  // moves (plan #66 Part C §3.3). On an auto-refresh tick a moved window changes every key, so the
+  // epoch moves only when none would: the range store then keeps what is still fresh and refetches
+  // the head. Refresh now (the user's) always moves it, so every held bucket (the visible run, the
+  // flanks and the ladder) is fetched again, a relative window included.
+  const refresh = useCallback(
+    (manual: boolean) => {
+      clock.tick();
+      const a = clock.anchor();
+      const moved =
+        resolveTimeString(search.from, a, timeZone) !== window.fromMs ||
+        resolveTimeString(search.to, a, timeZone) !== window.toMs;
+      if (moved) {
+        if (manual) clock.refreshed();
+        return;
+      }
+      clock.refreshed();
+      void queryClient.cancelQueries({ queryKey: ['data'] });
+      void queryClient.invalidateQueries({ queryKey: ['data'] });
+    },
+    [clock, queryClient, search, timeZone, window],
+  );
   const refreshNow = useCallback(() => {
-    clock.tick();
-    const a = clock.anchor();
-    const moved =
-      resolveTimeString(search.from, a, timeZone) !== window.fromMs ||
-      resolveTimeString(search.to, a, timeZone) !== window.toMs;
-    if (moved) return;
-    clock.refreshed();
-    void queryClient.cancelQueries({ queryKey: ['data'] });
-    void queryClient.invalidateQueries({ queryKey: ['data'] });
-  }, [clock, queryClient, search, timeZone, window]);
+    refresh(true);
+  }, [refresh]);
+  const refreshTick = useCallback(() => {
+    refresh(false);
+  }, [refresh]);
 
   const urlZone = zoneParam(params);
   const setZone = useCallback(
@@ -113,6 +134,7 @@ export function useTimeContext(): TimeContext {
     anchorMs,
     dispatch,
     refreshNow,
+    refreshTick,
     refreshEpoch,
     zoneParam: urlZone,
     setZone,

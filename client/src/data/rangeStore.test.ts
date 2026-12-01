@@ -585,6 +585,42 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
     expect(api.calls.slice(n).some((c) => c.req.stepMs !== STEP)).toBe(true);
   });
 
+  it('Refresh now on a relative window refetches the visible run, the flanks and the ladder', async () => {
+    const { api, t, store } = setupB();
+    api.auto = () => ({ series: [fn({ a: '1' }, () => 1)], scope: A1 });
+    const A0 = 100 * B + 3_000_000;
+    const live = (dt: number, epoch: number) =>
+      view({ fromMs: A0 - 6 * H + dt, toMs: A0 + dt, anchorMs: A0 + dt, line: true, epoch });
+    const v1 = live(0, 0);
+    store.retain('o', v1);
+    const p1 = store.load('o', v1);
+    await drain();
+    t.advance(120);
+    await p1;
+    await drain(12);
+    // Refresh now: the window moved (30 s) and the refresh epoch moved with it.
+    const n = api.calls.length;
+    const v2 = live(30_000, 1);
+    store.retain('o', v2);
+    await store.load('o', v2);
+    await drain(12);
+    const sent = api.calls.slice(n);
+    const fine = sent.filter((c) => c.req.stepMs === STEP);
+    const covers = (k: number) =>
+      fine.some(
+        (c) => c.req.fromMs <= bucketStartMs(k, STEP) && c.req.toMs >= bucketLastMs(k, STEP),
+      );
+    // Every visible bucket, settled ones included, and the left flank.
+    for (let k = v2.visible.k0; k < v2.visible.k1; k++) expect(covers(k)).toBe(true);
+    const left = v2.flanks.find((f) => f.k1 === v2.visible.k0);
+    expect(left).toBeDefined();
+    for (let k = left?.k0 ?? 0; k < (left?.k1 ?? 0); k++) expect(covers(k)).toBe(true);
+    // Both ladder levels at their own steps.
+    expect(new Set(sent.filter((c) => c.req.stepMs !== STEP).map((c) => c.req.stepMs)).size).toBe(
+      2,
+    );
+  });
+
   it('ladder after flanks, cancelled on move', async () => {
     const { api, store } = setupB();
     api.auto = (c) =>
