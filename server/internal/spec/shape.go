@@ -77,7 +77,18 @@ var (
 		{"unit", false, valueType{kind: kObject, shape: unitShape}},
 		// Board spec v10 (#204): the legend name template.
 		{"legendFormat", false, tString},
-		{"options", false, valueType{kind: kRawObject}}}
+		{"options", false, valueType{kind: kRawObject}},
+		// Board spec v24 (#408, T27 §6): the value axes, left and right.
+		{"axes", false, valueType{kind: kObject, shape: axesShape}}}
+	// Board spec v24 (#408, T27 §6): one value axis and its scale (the client's axisShape).
+	axisScaleShape = []field{{"kind", true, tString}, {"base", false, tNumber},
+		{"linearThreshold", false, tNumber}}
+	axisShape = []field{{"scale", false, valueType{kind: kObject, shape: axisScaleShape}},
+		{"softMin", false, tNumber}, {"softMax", false, tNumber}, {"min", false, tNumber},
+		{"max", false, tNumber}, {"label", false, tString}, {"decimals", false, tNumber},
+		{"placement", false, tString}}
+	axesShape = []field{{"left", false, valueType{kind: kObject, shape: axisShape}},
+		{"right", false, valueType{kind: kObject, shape: axisShape}}}
 
 	// optionFields are the keys of vis.options in OPTION_ORDER (client boards/options.ts), all
 	// optional; optionKinds lists the keys each kind allows. Both equal
@@ -137,6 +148,8 @@ var (
 		// Board spec v23 (#407, T27 §6): a line's interpolation and missing data.
 		{"lineInterpolation", false, tString}, {"nulls", false, tString},
 		{"connectBelowMs", false, tNumber}, {"gapAboveMs", false, tNumber},
+		// Board spec v26 (#430, T22 §4.8.2): a bullet's target and a gauge's band ring.
+		{"target", false, tNumber}, {"bands", false, tBool},
 		// Board spec v27 (#484, T30 §6): what colours a line.
 		{"colourBy", false, tString}}
 	// The table's object keys (the table version, #414; the client's OPTION_OBJECT_MEMBERS): a
@@ -170,7 +183,7 @@ var (
 	zoneShape      = []field{{"tz", true, tString}, {"label", true, tString}}
 	countdownShape = []field{{"to", true, tString}, {"label", true, tString}, {"after", true, tString}}
 	optionKinds    = map[string][]string{
-		"auto": {"reducer", "parts"},
+		"auto": {"reducer", "parts", "target"},
 		"line": {"fillOpacity", "gradientMode", "stack", "stackGroup", "drawStyle", "lineWidth", "lineStyle",
 			"dash", "showPoints", "pointSize", "transform", "barWidth", "barAlignment",
 			"lineInterpolation", "nulls", "connectBelowMs", "gapAboveMs", "colourBy"},
@@ -185,9 +198,11 @@ var (
 		"boardList":     {"sort", "mode", "query", "tag", "limit"},
 		"geomap":        {"reducer", "labels", "location", "size", "colour", "groupBy", "symbol", "cluster", "wheelZoom", "view"},
 		"stateTimeline": {"mappings", "showValues", "rowHeight", "perPage"},
-		"table":         {"sort", "labels", "groupBy", "rows", "reducers", "joinBy", "columns", "filters", "footerScope", "frozen"},
+		"table":         {"sort", "labels", "groupBy", "queryType", "rows", "reducers", "joinBy", "columns", "filters", "footerScope", "frozen"},
 		"bargauge":      {"reducer", "categoryBy", "sort", "orientation", "min", "max", "mode", "track"},
 		"histogram":     {"groupBy", "binMode", "binCount", "binWidth", "scale", "groupMode", "cumulative"},
+		"gauge":         {"reducer", "baselineOffset", "sort", "min", "max", "layout", "queryType", "bands"},
+		"bullet":        {"reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "queryType", "target"},
 	}
 	panelShape = []field{{"id", true, tString}, {"title", true, tString},
 		{"grid", true, valueType{kind: kObject, shape: gridShape}},

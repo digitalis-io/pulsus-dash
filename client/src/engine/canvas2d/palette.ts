@@ -24,6 +24,8 @@ export interface ThemeColours {
   brush: string;
   /** Behind a value label drawn inside the plot under a band hold (#93): the tooltip surface. */
   chip: string;
+  /** A raised surface (`surface-hover`): a gauge's OK band ring (T22-032). */
+  raised: string;
   text: string;
   /** Event lines (ADR-0023): `text-muted`, never a state colour (T02-004). */
   event: string;
@@ -68,6 +70,7 @@ export function themeColours(t: ThemeName): ThemeColours {
     crosshair: c['text-muted'],
     brush: c.brush,
     chip: c['surface-2'],
+    raised: c['surface-hover'],
     text: c.text,
     event: c['text-muted'],
     ghost: c['text-muted'],

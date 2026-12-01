@@ -54,8 +54,9 @@ func firstField(t *testing.T, b []byte) string {
 }
 
 // newFixture is this release's fixture of its newest spec version (v27, the colour-by version,
-// #484; after v23, the interpolation version, #407), whose first panel's first option is the newest key, colourBy; oldRefusal is the previous
-// release's first field error for it (an older binary knows no colourBy, T05 §7.1).
+// #484; after v26, the gauge version, #430), whose first panel's first option is the newest key,
+// colourBy; oldRefusal is the previous release's first field error for it (an older binary knows
+// no colourBy, T05 §7.1).
 const (
 	newFixture = "v27-colour-by.json"
 	oldRefusal = "/panels/0/vis/options/colourBy board.json.unknownKey"
@@ -198,7 +199,7 @@ func TestBoardSpecOldBinary(t *testing.T) {
 				t.Errorf("N get V = %d %s, want schema_version %d and V's canonical spec", code, b, spec.BoardSchemaVersion)
 			}
 			if code, _, b := do(t, n, "PUT", boardsURL+"/"+vUID, []byte(`{"spec":`+string(withNewestKind(t, canonV))+`}`), "If-Match", `"1"`); code != 200 {
-				t.Errorf("N save V with a dashed line = %d %s, want 200", code, b)
+				t.Errorf("N save V with a gauge = %d %s, want 200", code, b)
 			}
 			if code, _, b := doAt(t, old, "GET", boardsURL+"/"+vUID, nil); code != 503 || errMsg(t, b) != tooNew {
 				t.Errorf("old get V = %d %s, want 503 %s", code, b, tooNew)

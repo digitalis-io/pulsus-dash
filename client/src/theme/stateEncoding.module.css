@@ -27,12 +27,13 @@
   --state-text: var(--unknown-text);
 }
 
-/* Held data not fresh for the view (#304 §4.3, PRF-026): the unknown colour as a 45° hatch. */
+/* Held data not fresh for the view (#304 §4.3, PRF-026): the unknown colour as a fine 45° hatch
+   (half-width strokes: meaning, not identity; owner decision 2026-11-30). */
 .staleHatch {
   background: repeating-linear-gradient(
     45deg,
-    var(--unknown) 0 var(--size-focus-offset),
-    transparent var(--size-focus-offset) var(--size-chart-dash)
+    var(--unknown) 0 calc(var(--size-focus-offset) / 2),
+    transparent calc(var(--size-focus-offset) / 2) var(--size-chart-dash)
   );
 }
 

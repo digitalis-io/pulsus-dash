@@ -1,6 +1,7 @@
 /**
  * The user menu (D9): identity, theme (Dark, Light, System; VL-001), motion (Follow system, Full,
- * Reduced; VL-016 as amended), About and Sign out. Sign out is hidden when the session cannot sign
+ * Reduced; VL-016 as amended), the "Patterns on charts" toggle (off by default; T21-003 as amended
+ * 2026-11-30), About and Sign out. Sign out is hidden when the session cannot sign
  * out (the fixed local principal, D12).
  */
 import { useQueryClient } from '@tanstack/react-query';
@@ -17,6 +18,7 @@ import { Popover } from '../kit/Popover';
 import { MOTION_PREFS, type MotionPref } from '../theme/motion';
 import { THEME_PREFS, type ThemePref } from '../theme/theme';
 import { useMotion } from '../theme/useMotion';
+import { usePatternsPref } from '../theme/useChartPatterns';
 import { useTheme } from '../theme/useTheme';
 import { AboutDialog } from './AboutDialog';
 import styles from './UserMenu.module.css';
@@ -65,6 +67,7 @@ export function UserMenu() {
   const navigate = useNavigate();
   const { pref, setPref } = useTheme();
   const motion = useMotion();
+  const patterns = usePatternsPref();
   const [about, setAbout] = useState(false);
   const [signOutFailed, setSignOutFailed] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -134,6 +137,21 @@ export function UserMenu() {
                   {t(MOTION[p].label)}
                 </MenuItem>
               ))}
+            </MenuSection>
+            <MenuSection
+              title={t('user.charts')}
+              selectionMode="multiple"
+              selectedKeys={patterns.pref === 'on' ? ['patterns'] : []}
+            >
+              <MenuItem
+                id="patterns"
+                icon={<Icon name="chart-line" />}
+                onAction={() => {
+                  patterns.setPref(patterns.pref === 'on' ? 'off' : 'on');
+                }}
+              >
+                {t('user.patterns')}
+              </MenuItem>
             </MenuSection>
             <MenuSection>
               <MenuItem

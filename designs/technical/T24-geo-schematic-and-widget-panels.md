@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.39-rc · 2026-11-30 |
+| **Version** | 1.43-rc · 2026-12-01 |
 | **Milestone** | M-UI1 (sanitiser, links) → M-UI3 (geomap 2D core) → M-UI5 (widgets) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0024](../adr/0024-markdown-runtime-dependencies.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0027](../adr/0027-geomap-frame-seam.md) |
 | **Source draft** | plans/153, plans/181, plans/184 (not tracked) |
@@ -1373,7 +1373,7 @@ gate whatever its number).
 | log-display version | a Logs panel's `vis.options` `wrap`, `order`, `rowLabels`, `level` (§4.9; rules `board.options.<key>.invalid`, `rowLabels` reported at the list) | #298, landed | v12 |
 | log-view version | a Logs panel's `vis.options` `minimap`, `prettify` ([T26](T26-log-panel.md) §5.3) | #370, landed | v16 |
 | log-dedupe version | a Logs panel's `vis.options` `dedupe` ([T26](T26-log-panel.md) §5.3; rule `board.options.dedupe.invalid`) | #372, landed | v17 |
-| log-patterns version | a Logs panel's `vis.options` `mode`, `patternBaseline` ([T26](T26-log-panel.md) §5.3; rules `board.options.<key>.invalid`) | #376 | the next free (v24 or later) |
+| log-patterns version | a Logs panel's `vis.options` `mode`, `patternBaseline` ([T26](T26-log-panel.md) §5.3; rules `board.options.<key>.invalid`) | #376 | the next free (v28 or later) |
 | refresh-zone version | the board's `refresh` (an interval or `off`) and `timeZone` (`browser` or a zone of the build, checked as clock zones; [02](../product/02-information-architecture.md) IA-020) | #294, landed | v13 |
 | stat-instant version | a stat's `vis.options.queryType` (`range`, `instant`; [T22](T22-value-categorical-and-table-panels.md) T22-020, §6.5) | #292, landed | v14 |
 | state-timeline version | the kind `stateTimeline` and its `vis.options` `mappings`, `showValues`, `rowHeight`, `perPage` ([T21](T21-time-and-distribution-panels.md) §5) | #170, landed | v18 |
@@ -1382,9 +1382,12 @@ gate whatever its number).
 | histogram version | the kind `histogram` and its `vis.options` `binMode`, `binCount`, `binWidth`, `scale`, `groupMode`, `cumulative` ([T21](T21-time-and-distribution-panels.md) §5) | #208 (Part 2) | v21 |
 | draw-style version | a line's `vis.options` `drawStyle`, `lineWidth`, `lineStyle`, `dash`, `showPoints`, `pointSize`, `transform`, `barWidth`, `barAlignment` ([T27](T27-time-series-style-axes-and-overlays.md) §6) | #406 (I-2) | v22 |
 | interpolation version | a line's `vis.options` `lineInterpolation`, `nulls`, `connectBelowMs`, `gapAboveMs` ([T27](T27-time-series-style-axes-and-overlays.md) §6) | #407 (I-3) | v23 |
-| gauge version | the kinds `gauge` and `bullet` and their `vis.options` (`target`, `bands`; [T22](T22-value-categorical-and-table-panels.md) §4.8.2) | #165 (D1) | the next free (v24 or later) |
-| grouped-bars version | a bar chart's `vis.options` `groupBy` and `groupMode` ([T22](T22-value-categorical-and-table-panels.md) §4.9.2) | #167 (E1) | the next free (v24 or later) |
-| status-history version | the kind `statusHistory` and its `vis.options` (`worstIs`, `rowSort`; [T21](T21-time-and-distribution-panels.md) §4.7.2), after the state timeline's (#170) | #166 (G1) | the next free (v24 or later) |
+| axes version | a panel's `vis.axes` (left and right: `scale`, `softMin`, `softMax`, `min`, `max`, `label`, `decimals`, `placement`; [T27](T27-time-series-style-axes-and-overlays.md) §6) | #408 (I-4) | v24 |
+| table-instant version | a table's `vis.options.queryType` (`range`, `instant`; [T22](T22-value-categorical-and-table-panels.md) T22-020, §6.5.1) | the instant table | v25 |
+| gauge version | the kinds `gauge` and `bullet` and their `vis.options` (`target`, `bands`; [T22](T22-value-categorical-and-table-panels.md) §4.8.2) | #165 (D1 #430, coded; drawn by D2 #431) | v26 |
+| colour-by version | a line's `vis.options.colourBy` (`auto`, `series`, `value`, `thresholds`; [T30](T30-colour-by.md) §6) | #484 (C-1) | v27 |
+| grouped-bars version | a bar chart's `vis.options` `groupBy` and `groupMode` ([T22](T22-value-categorical-and-table-panels.md) §4.9.2) | #167 (E1) | the next free (v28 or later) |
+| status-history version | the kind `statusHistory` and its `vis.options` (`worstIs`, `rowSort`; [T21](T21-time-and-distribution-panels.md) §4.7.2), after the state timeline's (#170) | #166 (G1) | the next free (v28 or later) |
 
 An older server refuses a head saved at a newer version (`ErrSchemaTooNew`).
 
@@ -3264,3 +3267,7 @@ None.
 | 1.37-rc | 2026-11-30 | #208: §5.0 gains the histogram version row (v21); the pending versions are the next free from v22 |
 | 1.38-rc | 2026-11-30 | #406: §5.0 gains the draw-style version row (v22); the pending versions are the next free from v23 |
 | 1.39-rc | 2026-11-30 | #407: §5.0 gains the interpolation version row (v23); the pending versions are the next free from v24 |
+| 1.40-rc | 2026-11-30 | #408: §5.0 gains the axes version row (v24); the pending versions are the next free from v25 |
+| 1.41-rc | 2026-12-01 | The instant table: §5.0 gains the table-instant version row (v25); the pending versions are the next free from v26 |
+| 1.42-rc | 2026-12-01 | #430: §5.0 the gauge version (the kinds `gauge` and `bullet`, [T22](T22-value-categorical-and-table-panels.md) §4.8.2) coded as v26, after v25; the pending versions are the next free from v27 |
+| 1.43-rc | 2026-12-01 | #484: §5.0 gains the colour-by version row (a line's `colourBy`, [T30](T30-colour-by.md) §6), coded as v27 after v26; the pending versions are the next free from v28 |

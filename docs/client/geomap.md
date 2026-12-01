@@ -477,7 +477,8 @@ ease stopped before its first frame) commits nothing, and a data-following camer
   greedily in seed order, skipping any that would overlap another or leave the plot.
 - **Fill and state.** A marker is a circle, square, triangle or diamond of the same area. Its fill
   is its group's colour (`series-‹n›`; aggregate members `category-other`), with its group's
-  pattern over it in `pattern-ink` when patterned. With thresholds, `colour: 'group'` adds a 2 px
+  pattern over it in `pattern-ink` when patterned and the
+  [Patterns on charts](charts.md#patterns-on-charts-opt-in) preference is on (off by default). With thresholds, `colour: 'group'` adds a 2 px
   outline in the state colour and the state glyph; `colour: 'state'` fills with the state colour,
   the pattern over it and the glyph. The glyph sits inside at r ≥ 8 and on a `surface-2` chip at
   the upper right below that, so state is never colour alone.

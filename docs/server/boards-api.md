@@ -49,10 +49,12 @@ version (#406), adds a line's options `drawStyle`, `lineWidth`, `lineStyle`, `da
 `pointSize`, `transform`, `barWidth` and `barAlignment` ([line draw styles](#line-draw-styles-v22));
 version 23, the interpolation version (#407), adds a line's options `lineInterpolation`, `nulls`,
 `connectBelowMs` and `gapAboveMs` ([line interpolation and missing
-data](#line-interpolation-and-missing-data-v23)).;
-versions 24 to 26 are taken by #408, the table-instant fix and #430, and stack before this one as
-they land; version 27, the colour-by version (#484), adds a line's option `colourBy`
-([line colour by](#line-colour-by-v27)).
+data](#line-interpolation-and-missing-data-v23)); version 24, the axes version (#408), adds a
+panel's optional `vis.axes` ([value axes](#value-axes-v24)); version 25, the table-instant version,
+adds a table's option `queryType` ([table query type](#table-query-type-v25)); version 26, the
+gauge version (#430), adds the kinds `gauge` and `bullet` with the options `target` and `bands`
+([gauges](#gauges-gauge-and-bullet-v26)); version 27, the colour-by version (#484), adds a line's
+option `colourBy` ([line colour by](#line-colour-by-v27)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -361,6 +363,18 @@ kind refuses the key (`board.json.unknownKey`).
 | not a string | `…/vis/options/queryType` | `board.json.type` |
 | not `range` or `instant` | `…/vis/options/queryType` | `board.options.queryType.invalid` |
 
+#### Table query type (v25)
+
+A `table` panel's `vis.options` may hold `queryType` too, with the stat's values and rules:
+`range` (the default: range queries, reduced per series by the table's reducers) or `instant` (one
+instant query per ref at the end of the window; T22-020, the client's
+[instant table](../client/boards.md#instant-table)). Kinds other than `stat` and `table` refuse
+the key (`board.json.unknownKey`).
+
+```json
+{ "kind": "table", "options": { "queryType": "instant" } }
+```
+
 #### Line fill and stacking (v20)
 
 A `line` panel's `vis.options` may hold its fill and its stacking
@@ -458,6 +472,39 @@ line only, and drops a `connectBelowMs` whose `nulls` is not `connect`.
 | `nulls` not `gap`, `connect` or `zero` | `…/vis/options/nulls` | `board.options.nulls.invalid` |
 | `connectBelowMs` not a whole number from 1, or without `nulls` `connect` | `…/vis/options/connectBelowMs` | `board.options.connectBelowMs.invalid` |
 | `gapAboveMs` not a whole number from 1 | `…/vis/options/gapAboveMs` | `board.options.gapAboveMs.invalid` |
+
+#### Value axes (v24)
+
+A `line` or `bars` panel's `vis` may hold `axes`, the left and right value axes; a `heatmap` may
+hold its left axis's `scale` only
+([T27 §6](../../designs/technical/T27-time-series-style-axes-and-overlays.md#6-data--storage), the
+client's [value axes](../client/charts.md#value-axes-t27-006)). Each axis may hold:
+
+- `scale`: `{"kind": "linear"}`, `{"kind": "log", "base": 2 or 10}` or `{"kind": "symlog",
+  "linearThreshold": c}`. The threshold c is above 0 and at most 10^15; it defaults to 1.
+- `softMin` and `softMax`: they widen the auto domain only.
+- `min` and `max`: they fix the domain.
+- `label`: at most 64 code points.
+- `decimals`: a whole number from 0 to 10.
+- `placement`: `auto` or `hidden`.
+
+Every limit is finite with |v| ≤ 10^15; `softMin` < `softMax` and `min` < `max`; on a log axis
+every limit is above 0. Any other kind refuses `axes` (`board.json.unknownKey`). A kind change keeps
+the axes on line and bars, keeps the left scale on a heatmap, and drops them elsewhere.
+
+```json
+{ "kind": "line", "axes": { "left": { "scale": { "kind": "log", "base": 10 }, "softMax": 1000000, "decimals": 0 }, "right": { "min": 0, "max": 500, "label": "p99 ms" } } }
+```
+
+| Condition | Pointer | `message_key` |
+|---|---|---|
+| an unknown side or member, `axes` on another kind, a heatmap member other than `left.scale` | `…/vis/axes…` | `board.json.unknownKey` |
+| a limit or `decimals` not a number, `label` or `placement` not a string | `…/vis/axes/<side>/<key>` | `board.json.type` |
+| `scale` not linear alone, log with base 2 or 10, or symlog with a valid threshold | `…/vis/axes/<side>/scale` | `board.axes.scale.invalid` |
+| a limit out of range, ≤ 0 on log, or not above its pair's minimum | `…/vis/axes/<side>/<key>` | `board.axes.<key>.invalid` |
+| `label` over 64 code points | `…/vis/axes/<side>/label` | `board.axes.label.invalid` |
+| `decimals` not a whole number from 0 to 10 | `…/vis/axes/<side>/decimals` | `board.axes.decimals.invalid` |
+| `placement` not `auto` or `hidden` | `…/vis/axes/<side>/placement` | `board.axes.placement.invalid` |
 
 #### Refresh and zone (v13)
 
@@ -645,6 +692,29 @@ A regex or an expression is not parsed by the server: the client's view reports 
 inline and filters nothing. The fixtures are `v19-table.json` and the `table-` rows of
 `invalid.json`.
 
+#### Gauges: `gauge` and `bullet` (v26)
+
+The gauge version (#430, [T22](../../designs/technical/T22-value-categorical-and-table-panels.md)
+§4.8.2) adds the data kinds `gauge` and `bullet`. Both are stored and validated now, and show "This
+chart type isn't available in this version yet" until #431 draws them. Their keys come last in the
+rules order. An older server refuses the kinds with `board.vis.kind.invalid`, and a `target` on an
+`auto` panel with `board.json.unknownKey`; the client shows either as "This server does not support
+gauge panels yet".
+
+| Key | Values | Default | Kinds | Error |
+|---|---|---|---|---|
+| `reducer`, `baselineOffset`, `sort`, `layout`, `queryType` | as the stat's | as the stat's | gauge, bullet | as the stat's |
+| `min`, `max` | as the stat's | auto: [0 or the least negative value, the nice maximum] | gauge, bullet | as the stat's |
+| `orientation` | `horizontal`, `vertical` | `horizontal` | bullet | `orientation.invalid` |
+| `target` | a number, \|v\| ≤ 1e15; inside [`min`, `max`] when both are set | none | bullet, auto | `target.invalid` |
+| `bands` | bool | true | gauge | |
+
+A target on any other kind, `bands` on a bullet, and `orientation`, `colourMode`, `textMode` or
+`graphMode` on a gauge are `board.json.unknownKey`. A kind change in the editor keeps the valid
+keys: stat, gauge and bullet keep `reducer`, `layout`, `min` and `max`; `target` stays only on a
+bullet or an auto panel, and is dropped when it falls outside the kept bounds. The fixtures are
+`v26-gauge.json` and the `gauge-` rows of `invalid.json`.
+
 #### Board variables (v9)
 
 `variables` is an array of at most 32 `BoardVariable` objects (#289, IA-006): saved definitions
@@ -810,8 +880,11 @@ section, and `v20-style.json` with a stacked line with an opacity gradient, a pe
 named group, a hue fill and a scheme fill with thresholds, and `v22-draw-style.json` with a dashed line with every point, a
 dotted line, stacked bars after their samples and negated points, and `v23-interpolation.json` with a stepped line broken over 5 min, a smooth
 line with short gaps bridged, a `stepBefore` line with missing values as zero and a stacked fill
-with every gap bridged, and `v27-colour-by.json` with lines coloured by value, by their threshold
-bands, in series colours and `auto` in a section), the option table `option-keys.json`, the unit ids `unit-ids.json`, and `invalid.json` with
+with every gap bridged, `v24-axes.json` with a log 10 line with a soft maximum, label and
+decimals, fixed left limits beside a symlog right axis, log 2 bars, a log heatmap and a hidden
+tick band, and `v27-colour-by.json` with lines coloured by value, by their threshold bands, in
+series colours and `auto` in a section), the option table `option-keys.json`, the unit ids
+`unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
 the client, which does not check existence.
@@ -844,18 +917,21 @@ version`, and is never overwritten by the older server.
 | Server | Reads a v1 to v26 row | Reads a v27 row | Writes |
 |---|---|---|---|
 | this release | unchanged | parsed | `schema_version` 27 |
-| the previous release, during a rolling upgrade | yes | 503 `unavailable` (too new); nothing is written | its own |
+| the previous release (v26), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 26 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
 v27 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
 with a line's `colourBy` sent to the previous release (`POST`, or `PUT` over a board it can read)
 is 400, the first field `board.json.unknownKey` at `/panels/<i>/vis/options/colourBy`: it knows no
 such key, so nothing is written. The web client shows that refusal as "This server does not
-support these style options yet". The v23 → v22 upgrade behaved the same way for a line's
-`lineInterpolation` (or any other v23 key), with `board.json.unknownKey` at
-`/panels/<i>/vis/options/lineInterpolation`. The v22 → v21 upgrade behaved the same way for a line's
-`drawStyle` (or any other v22 key), with `board.json.unknownKey` at
-`/panels/<i>/vis/options/drawStyle`. The v21 → v20
+support these style options yet". The v26 → v25 upgrade behaved the same way for a gauge or bullet
+panel, with `board.vis.kind.invalid` at `/panels/<i>/vis/kind` ("This server does not support
+gauge panels yet"). The v25 → v24 upgrade behaved the same way for an instant table, with `board.json.unknownKey` at `/panels/<i>/vis/options/queryType` (it knew the
+key only on a stat; "This server does not support instant table panels yet"). The v24 → v23 upgrade behaved the same way for a panel's `vis.axes`,
+at `/panels/<i>/vis/axes` ("This server does not support these style options yet"). The v23 → v22
+upgrade behaved the same way for a line's `lineInterpolation` (or any other v23 key), at `/panels/<i>/vis/options/lineInterpolation`, with the same text. The v22 →
+v21 upgrade behaved the same way for a line's `drawStyle` (or any other v22 key), at
+`/panels/<i>/vis/options/drawStyle`, with the same text. The v21 → v20
 upgrade behaved the same way for a histogram panel, with `board.vis.kind.invalid` at
 `/panels/<i>/vis/kind` (the field error on the panel's kind). The v20 → v19
 upgrade behaved the same way for a line's `fillOpacity` (or `gradientMode`, `stack`,

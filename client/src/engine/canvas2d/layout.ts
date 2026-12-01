@@ -67,7 +67,13 @@ export function layoutPlot(
   valueLabelW: number,
   eventBand = 0,
 ): PlotRect {
-  if (kind === 'stat' || kind === 'geomap' || kind === 'pie')
+  if (
+    kind === 'stat' ||
+    kind === 'geomap' ||
+    kind === 'pie' ||
+    kind === 'gauge' ||
+    kind === 'bullet'
+  )
     return { x: 0, y: 0, width: cssW, height: cssH };
   const x = valueLabelW + space['2'] + size['chart-tick'];
   const y = space['2'] + eventBand;

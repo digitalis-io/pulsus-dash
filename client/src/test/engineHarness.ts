@@ -65,6 +65,8 @@ export function harness(
     clockNow?: boolean;
     /** The media queries that match (reduced motion, forced colours); default the engine's. */
     media?: (query: string) => boolean;
+    /** Whether category patterns are drawn; default the engine's (the preference). */
+    patterns?: () => boolean;
   } = {},
 ): Harness {
   const queue = new Map<number, () => void>();
@@ -114,6 +116,7 @@ export function harness(
     wheelLatch: o.latch ?? { lastPageWheel: () => -Infinity },
     ...(o.loadGeo === undefined ? {} : { loadGeo: o.loadGeo }),
     ...(o.media === undefined ? {} : { media: o.media }),
+    ...(o.patterns === undefined ? {} : { patterns: o.patterns }),
   });
   const canvas = document.createElement('canvas');
   const frame = engine.createFrame(canvas, {

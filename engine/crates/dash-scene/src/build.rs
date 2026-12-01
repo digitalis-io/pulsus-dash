@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 use dash_wire::Chunk;
 
+use crate::axes::{self, GroupIn, PrimaryIn};
 use crate::camera::{Camera, YRange, js_round};
 use crate::depth::{DepthPlan, MAX_SERIES_3D, front_order, plan_lanes};
 use crate::draw_style::{
@@ -27,12 +28,12 @@ use crate::forms;
 use crate::layer::{event_shapes, threshold_shapes, with_thresholds};
 use crate::reveal::{Phase, head_shapes, phase};
 use crate::selection::{emphasis, matched, selection_band};
-use crate::spec::VisSpec;
+use crate::spec::{AxisSide, LineSpec, VisSpec};
 use crate::style::{
     Fill, FillPaint, Gradient, Stacked, band_polygons_in, fill_paint, paint_triangles,
     scheme_bands, scheme_pieces, stack_chunk,
 };
-use crate::summary::{FrameSummary, ValueAxisSummary};
+use crate::summary::{Excluded, FrameSummary, ValueAxisSummary};
 use crate::text_layer::{self, LayerText};
 use crate::{Size64, Viewport};
 
@@ -273,57 +274,141 @@ pub fn build_frame(v: &Viewport) -> Built {
     } else {
         &spec.unit
     };
-    let label_band = if primary_right {
-        // The primary axis on the right: no left label band.
+    // T27-006 (#408): each group's axis spec, by the side its series are on (the primary group is
+    // the right one when every series is on the right or the left group is late). A plain spec
+    // (or none) keeps #69 Part 1's axis; any other is a scale model over its group's drawn data.
+    let primary_side = if primary_right {
+        AxisSide::Right
+    } else {
+        AxisSide::Left
+    };
+    let second_side = if swapped {
+        AxisSide::Left
+    } else {
+        AxisSide::Right
+    };
+    let primary_spec = axes::axis_of(spec, primary_side);
+    let second_spec = right_chunk
+        .as_ref()
+        .and_then(|_| axes::axis_of(spec, second_side));
+    let primary_title = axes::title_of(primary_spec);
+    let second_title = axes::title_of(second_spec);
+    let top_band = event_band(VisKind::Line, v.events.len())
+        + axes::title_band(primary_title.is_some() || second_title.is_some());
+    let group_in = |a, pin| GroupIn {
+        axis: a,
+        chunk: &left_chunk,
+        scaled: left_scaled,
+        fit: v.fit,
+        pin,
+        thresholds: &spec.thresholds,
+        negate: spec.style.negate_y,
+        height: dash_axes::layout_plot(VisKind::Line, v.css.w, v.css.h, 0.0, top_band).height,
+        unit,
+    };
+    let primary_model = primary_spec
+        .filter(|a| !a.is_plain())
+        .map(|a| axes::group_model(&group_in(a, manual)));
+    // The primary axis on the right: no left label band.
+    let primary_band = if primary_right {
         dash_axes::Band::Fixed(0.0)
     } else {
         v.band
     };
-    let mut axis = value_axis(
-        VisKind::Line,
-        v.css.w,
-        v.css.h,
-        lo,
-        hi,
-        manual,
-        unit,
-        label_band,
-        event_band(VisKind::Line, v.events.len()),
-    );
-    // T30-002: the value ramp's default domain is the axis's auto domain, never the pin.
-    let auto_domain = if manual.is_some() {
-        value_axis(
+    let mut axis = match (&primary_model, primary_spec) {
+        (Some(m), Some(a)) => axes::primary_axis(&PrimaryIn {
+            model: m,
+            axis: a,
+            css_w: v.css.w,
+            css_h: v.css.h,
+            top_band,
+            band: primary_band,
+            unit,
+            manual: manual.is_some(),
+        }),
+        _ => value_axis(
             VisKind::Line,
             v.css.w,
             v.css.h,
             lo,
             hi,
-            None,
+            manual,
             unit,
-            label_band,
-            event_band(VisKind::Line, v.events.len()),
-        )
-        .domain
-    } else {
-        axis.domain
+            primary_band,
+            top_band,
+        ),
     };
-    if primary_right {
+    // T30-002: the value ramp's default domain is the axis's auto domain in data units, never the
+    // pin.
+    let auto_domain = match (&primary_model, primary_spec) {
+        (Some(m), Some(a)) => {
+            let auto = if manual.is_some() {
+                axes::group_model(&group_in(a, None))
+            } else {
+                m.clone()
+            };
+            Range64 {
+                lo: auto.min,
+                hi: auto.max,
+            }
+        }
+        _ if manual.is_some() => {
+            value_axis(
+                VisKind::Line,
+                v.css.w,
+                v.css.h,
+                lo,
+                hi,
+                None,
+                unit,
+                primary_band,
+                top_band,
+            )
+            .domain
+        }
+        _ => axis.domain,
+    };
+    if primary_right && axes::visible(primary_spec) {
         axis = forms::axis_to_right(&mut axis);
     }
     // The second axis (§4.6): its own ticks over its series the 2D view draws; the plot gives up
     // its band. A late group's axis spans all its series and takes no band (the 2D view has none);
     // its labels fade in with the planes.
+    let second_scaled = right_chunk
+        .as_ref()
+        .map_or(0, |rc| if late { rc.series.len() } else { right_2d });
+    let second_model = second_spec
+        .filter(|a| !a.is_plain())
+        .zip(right_chunk.as_ref())
+        .map(|(a, rc)| {
+            axes::group_model(&GroupIn {
+                axis: a,
+                chunk: rc,
+                scaled: second_scaled,
+                fit: v.fit,
+                pin: None,
+                thresholds: &[],
+                negate: spec.style.negate_y,
+                height: axis.plot.height,
+                unit: &spec.unit,
+            })
+        });
     let right_axis = right_chunk.as_ref().map(|rc| {
+        let make = |axis: &mut ValueAxis| match (&second_model, second_spec) {
+            (Some(m), Some(a)) => axes::second_axis(axis, m, a, &spec.unit),
+            _ => {
+                let (rmin, rmax, _) = line_stats(rc, second_scaled, v.fit);
+                forms::right_axis(axis, rmin, rmax, &spec.unit, v.css.h)
+            }
+        };
         if late {
-            let (rmin, rmax, _) = line_stats(rc, rc.series.len(), v.fit);
             let keep = axis.plot;
-            let mut ra = forms::right_axis(&mut axis, rmin, rmax, &spec.unit, v.css.h);
+            let mut ra = make(&mut axis);
             axis.plot = keep;
             ra.plot = keep;
             ra
         } else {
-            let (rmin, rmax, _) = line_stats(rc, right_2d, v.fit);
-            forms::right_axis(&mut axis, rmin, rmax, &spec.unit, v.css.h)
+            make(&mut axis)
         }
     });
     let plot = axis.plot;
@@ -391,6 +476,65 @@ pub fn build_frame(v: &Viewport) -> Built {
     } else {
         (min, max, last)
     };
+    // T27-006 (#408): what each group's axis does not show (data units), then each group's series
+    // in its axis's scale units (log, symlog; in 3D NaN outside a hard limit, the lanes being out
+    // of the plot's clip), the raw values kept for the hover; the thresholds where the primary
+    // axis draws them.
+    let mut excluded = dash_axes::scale::Exclusions::default();
+    if let Some(m) = &primary_model {
+        axes::exclusions(
+            &left_chunk,
+            left_shown,
+            window,
+            m,
+            manual.is_some(),
+            &mut excluded,
+        );
+    }
+    if let (Some(m), Some(rc)) = (&second_model, right_chunk.as_ref()) {
+        axes::exclusions(rc, rc.series.len(), window, m, false, &mut excluded);
+    }
+    let models = [primary_model.as_ref(), second_model.as_ref()];
+    let scaling = models
+        .iter()
+        .flatten()
+        .any(|m| axes::transforms(m, three_d));
+    let stacked = if scaling {
+        let mut group = vec![0u8; chunk.series.len()];
+        if split {
+            for &s in &right_idx {
+                group[s] = 1;
+            }
+        }
+        let id = axes::scaled_id(chunk.id, &models, &group, three_d);
+        axes::scale_groups(chunk, stacked.as_deref(), &models, &group, three_d, id)
+            .map(Arc::new)
+            .or(stacked)
+    } else {
+        stacked
+    };
+    let chunk = stacked.as_ref().map_or(source, |s| &s.chunk);
+    let (left_chunk, right_chunk) = if !scaling {
+        (left_chunk, right_chunk)
+    } else if split {
+        (
+            Arc::new(forms::subset(chunk, &left_idx, 1)),
+            Some(Arc::new(forms::subset(chunk, &right_idx, 2))),
+        )
+    } else {
+        (chunk.clone(), None)
+    };
+    let mapped: LineSpec;
+    let spec: &LineSpec = match &primary_model {
+        Some(m) if m.scale != dash_axes::scale::AxisScale::Linear => {
+            mapped = LineSpec {
+                thresholds: axes::lines_in_scale(&spec.thresholds, m.scale),
+                ..spec.clone()
+            };
+            &mapped
+        }
+        _ => spec,
+    };
     let mut layer = LayerText::default();
     let colour_of = |c: &Chunk| {
         let s0 = &c.series[0];
@@ -402,7 +546,30 @@ pub fn build_frame(v: &Viewport) -> Built {
         let lane = plan.lanes.first().copied().map_or(0.0, lane_now);
         text_layer::right_labels(&axis, colour_of(&left_chunk), lane, &mut layer);
     } else {
-        text_layer::value_labels(&axis, &spec.unit, v.band, v.theme, &mut layer);
+        match &primary_model {
+            // A held band's compact labels are of the data values (the model's ticks).
+            Some(m) => {
+                let mut held = axis.clone();
+                held.ticks.clone_from(&m.ticks);
+                text_layer::value_labels(&held, &spec.unit, v.band, v.theme, &mut layer);
+            }
+            None => text_layer::value_labels(&axis, &spec.unit, v.band, v.theme, &mut layer),
+        }
+    }
+    // The axes' labels (T27-006): level above their tick labels, the right one in its colour.
+    let title_y = axes::title_y(&plot);
+    let muted = colour(v.theme, ColourRole::TextMuted);
+    if let Some(t) = primary_title {
+        let c = if primary_right {
+            colour_of(&left_chunk)
+        } else {
+            muted
+        };
+        text_layer::axis_title(t, &plot, primary_right, title_y, c, &mut layer);
+    }
+    if let (Some(t), Some(rc)) = (second_title, right_chunk.as_ref()) {
+        let c = if swapped { muted } else { colour_of(rc) };
+        text_layer::axis_title(t, &plot, !swapped, title_y, c, &mut layer);
     }
     text_layer::time_labels(&plot, window, &v.view.zone, v.theme, &mut layer);
     let display = spec.threshold_display;
@@ -430,6 +597,12 @@ pub fn build_frame(v: &Viewport) -> Built {
             }
         }
     }
+    // The primary axis's domain in data units: the summary's and the stage's (the camera's pins
+    // are data units).
+    let data_domain = primary_model.as_ref().map_or(axis.domain, |m| Range64 {
+        lo: m.min,
+        hi: m.max,
+    });
     let summary = FrameSummary {
         kind: VisKind::Line,
         series_total: total as u32,
@@ -441,12 +614,16 @@ pub fn build_frame(v: &Viewport) -> Built {
         last: last_all,
         plot,
         value_axis: Some(ValueAxisSummary {
-            min: axis.domain.lo,
-            max: axis.domain.hi,
+            min: data_domain.lo,
+            max: data_domain.hi,
             manual: axis.manual,
         }),
         threshold_labels: std::mem::take(&mut layer.threshold_boxes),
         event_labels: std::mem::take(&mut layer.event_boxes),
+        excluded: (excluded.non_positive > 0 || excluded.outside > 0).then_some(Excluded {
+            non_positive: excluded.non_positive,
+            outside: excluded.outside,
+        }),
     };
     // Under the series: threshold areas, time regions, ranged events (T27-007).
     let mut under = Vec::new();
@@ -488,7 +665,10 @@ pub fn build_frame(v: &Viewport) -> Built {
     let colouring = if three_d {
         Colouring::Series
     } else {
-        colouring_of(spec, &plot, axis.domain, auto_domain, v.theme)
+        let scale = primary_model
+            .as_ref()
+            .map_or(dash_axes::scale::AxisScale::Linear, |m| m.scale);
+        colouring_of(spec, &plot, axis.domain, auto_domain, scale, v.theme)
     };
     let bands = match &colouring {
         Colouring::Series if !three_d => line_bands(spec, &plot, axis.domain, v.theme),
@@ -554,6 +734,9 @@ pub fn build_frame(v: &Viewport) -> Built {
             shown: if single { 1 } else { left_n.min(n_left) },
             lanes: plan.lanes[..left_n].to_vec(),
             domain: axis.domain,
+            scale: primary_model
+                .as_ref()
+                .map_or(dash_axes::scale::AxisScale::Linear, |m| m.scale),
         }];
         if let (Some(rc), Some(ra)) = (right_chunk.as_ref(), right_axis.as_ref()) {
             let lanes = plan.lanes[left_n.min(plan.lanes.len())..].to_vec();
@@ -562,6 +745,9 @@ pub fn build_frame(v: &Viewport) -> Built {
                 shown: rc.series.len().min(lanes.len()),
                 lanes,
                 domain: ra.domain,
+                scale: second_model
+                    .as_ref()
+                    .map_or(dash_axes::scale::AxisScale::Linear, |m| m.scale),
             });
         }
         // The lane labels (owner decision 2026-11-30), placed for the camera's end pose.
@@ -704,7 +890,7 @@ pub fn build_frame(v: &Viewport) -> Built {
             Some((f, Phase::Sweep(e))) if !split => {
                 // The previous line in full (no area), the new one left of the sweep.
                 let x = plot.x + e * plot.width;
-                let prev = stacked_of(spec, &f.prev, f.prev_stacked.as_ref());
+                let prev = scaled_prev(spec, &f.prev, f.prev_stacked.as_ref(), &models, three_d);
                 let prev_c = prev.as_ref().map_or(&f.prev, |s| &s.chunk);
                 let prev_line = line_of(prev_c, &axis, None, None, None, None, flat);
                 list.items.extend(styled(
@@ -744,7 +930,7 @@ pub fn build_frame(v: &Viewport) -> Built {
             }
             Some((f, Phase::Fade { t, after_sweep })) if !split => {
                 let t = t as f32;
-                let prev_st = stacked_of(spec, &f.prev, f.prev_stacked.as_ref());
+                let prev_st = scaled_prev(spec, &f.prev, f.prev_stacked.as_ref(), &models, three_d);
                 let prev = prev_st.as_ref().map_or(&f.prev, |s| &s.chunk);
                 let prev_line = line_of(prev, &axis, faded(prev, 1.0 - t), None, None, None, flat);
                 list.items.extend(styled(
@@ -872,7 +1058,9 @@ pub fn build_frame(v: &Viewport) -> Built {
             shapes: text_shapes,
         });
     }
-    if axis.manual && !three_d {
+    // A hard limit (T27-006) clips the marks to the plot as the pin does.
+    let fixed = models.iter().flatten().any(|m| m.fixed);
+    if (axis.manual || fixed) && !three_d {
         list.clip = Some(rect(&plot));
     }
     forms::apply_view(&mut list, &v.camera, v.view.p, css, &info);
@@ -883,7 +1071,7 @@ pub fn build_frame(v: &Viewport) -> Built {
     };
     let stage = StageInfo {
         plot,
-        domain: Some(axis.domain),
+        domain: Some(data_domain),
         band_w: axis.band_w,
         pick_count,
         box_depth: plan.depth,
@@ -974,6 +1162,29 @@ fn stacked_of(
     stack_chunk(source, shown, &spec.style, id).map(Arc::new)
 }
 
+/// The crossfade's previous data as drawn (`stacked_of`; one group: the crossfade is not drawn
+/// with two axes), in the primary axis's scale units when it has a model that needs them.
+fn scaled_prev(
+    spec: &LineSpec,
+    prev: &Arc<Chunk>,
+    cached: Option<&Arc<Stacked>>,
+    models: &[Option<&dash_axes::scale::AxisModel>; 2],
+    three_d: bool,
+) -> Option<Arc<Stacked>> {
+    let st = stacked_of(spec, prev, cached);
+    match models[0] {
+        Some(m) if axes::transforms(m, three_d) => {
+            let c = st.as_ref().map_or(prev, |s| &s.chunk);
+            let group = vec![0u8; c.series.len()];
+            let id = axes::scaled_id(c.id, &models[..1], &group, three_d);
+            axes::scale_groups(c, st.as_deref(), &models[..1], &group, three_d, id)
+                .map(Arc::new)
+                .or(st)
+        }
+        _ => st,
+    }
+}
+
 /// What a styled fill reads of the frame.
 struct FillCtx<'a> {
     spec: &'a crate::spec::LineSpec,
@@ -1042,12 +1253,15 @@ fn ramp_lut(theme: dash_tokens::Theme) -> &'static [u8; 4 * dash_tokens::VALUE_R
 }
 
 /// The 2D colour source of `spec` on `plot` (T30-001 `d2`, T30-006; TS `colouringOf`): `drawn` is
-/// the axis as drawn, `auto` its auto domain (the ramp's default).
+/// the axis as drawn (in `scale`'s units, as are `spec`'s thresholds), `auto` its auto domain in
+/// data units (the ramp's default), and `scale` the primary axis's scale: the ramp follows it
+/// (T30-002).
 fn colouring_of(
     spec: &crate::spec::LineSpec,
     plot: &PlotRect,
     drawn: Range64,
     auto: Range64,
+    scale: dash_axes::scale::AxisScale,
     theme: dash_tokens::Theme,
 ) -> Colouring {
     use crate::spec::ColourSource;
@@ -1105,7 +1319,16 @@ fn colouring_of(
                     bottom - plot.height / 2.0
                 }
             };
-            let (mut lo, mut hi) = (row(d.lo), row(d.hi));
+            // A domain end the scale has no value for (log of v <= 0) takes the auto domain's.
+            let at = |x: f64, fallback: f64| {
+                let u = dash_axes::scale::to_scale(x, scale);
+                row(if u.is_finite() {
+                    u
+                } else {
+                    dash_axes::scale::to_scale(fallback, scale)
+                })
+            };
+            let (mut lo, mut hi) = (at(d.lo, auto.lo), at(d.hi, auto.hi));
             // A point domain (lo = hi) is the ramp's middle everywhere (T30-002).
             if (lo - hi).abs() <= 1e-9 {
                 lo += 1e6;
