@@ -53,6 +53,7 @@ pub fn apply_view(list: &mut DrawList, camera: &Camera, p: f64, css: Size64, inf
         morph_t: t as f32,
         p: p as f32,
         plot_h: info.plot.height as f32,
+        plot_x: info.plot.x as f32,
         billboards: p >= 1.0,
         back_lane: info.back_lane,
         cue: cue.map(|c| c as f32),

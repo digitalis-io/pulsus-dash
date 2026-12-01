@@ -1,13 +1,16 @@
 //! The 3D lane labels (owner decision 2026-11-30; T27 §4.3): each lane's series name at its
-//! right-hand end on the floor (right-aligned just inside the end, so it never leaves the canvas), along the waterfall's diagonal depth edge (the back end of each
-//! lane in the perspective view), in small muted mono text that faces the camera. With many lanes
-//! as many as fit without overlap are labelled: the front (selected) lane, the comparison lane and
-//! every lane breaching a threshold always, the rest thinned evenly, and "+N more" at the end of
-//! the depth edge; the hovered lane's label is added while it is hovered ([`hover_label`]). Long
-//! names are cut in the middle with an ellipsis. A lane is named by the host's display name (the
-//! 2D legend's, the spec's `laneNames`), else by its label set. A label is a pick target: hovering it shows the
-//! lane's row, clicking it selects the lane ([`pick_label`]). Labels fade in with the scene, so
-//! the morph's 2D end and a front pose are the 2D picture (T27-011).
+//! right-hand end on the floor (right-aligned just inside the end), along the waterfall's diagonal
+//! depth edge (the back end of each lane in the perspective view), in small muted mono text, in
+//! the lane's plane along the lane ([`Orientation::Along`]: slid along its lane to stay on the
+//! canvas, never turned to face the camera, owner decision 2026-12-01; [`lane_slot`]) or facing
+//! the camera ([`Orientation::Facing`]). With many lanes as many as fit without overlap are
+//! labelled: the front (selected) lane, the comparison lane and every lane breaching a threshold
+//! always, the rest thinned evenly, and "+N more" at the end of the depth edge; the hovered lane's
+//! label is added while it is hovered ([`hover_label`]). Long names are cut in the middle with an
+//! ellipsis. A lane is named by the host's display name (the 2D legend's, the spec's
+//! `laneNames`), else by its label set. A label is a pick target: hovering it shows the lane's
+//! row, clicking it selects the lane ([`pick_label`]). Labels fade in with the scene, so the
+//! morph's 2D end and a front pose are the 2D picture (T27-011).
 
 use dash_axes::PlotRect;
 use dash_axes::labels::measure;
@@ -162,12 +165,48 @@ fn project(vp: &glam::DMat4, css: Size64, p: glam::DVec3) -> Option<glam::DVec2>
     })
 }
 
-/// A lane-plane label's frame (the text pass's `TextAnchor::Lane`, mirrored here): its anchor in
-/// the world and the world step of one CSS px along the text and down it, each axis turned so the
-/// text reads left to right and upright from any camera (seen from behind or below its plane, one
-/// axis flips: never mirrored) and scaled so its em reads at its size (at most
-/// `LANE_TEXT_MAX_SCALE`). None when the anchor is behind the eye, or the plane is too small or too
-/// skewed on screen to read: the label then faces the camera instead (it is never hidden).
+/// The least sine of the angle between a lane label's axes on screen: below it its plane is seen
+/// edge-on (or mirrored, below 0) and the label is hidden (owner decision 2026-12-01).
+pub const LANE_EDGE_ON_SIN: f64 = 0.25;
+
+/// The least on-screen length of one CSS px along a lane label's text, at its scale: below it the
+/// lane runs too steeply into the screen to read along and the label is hidden.
+pub const LANE_RUN_MIN: f64 = 0.35;
+
+/// The positions a lane label tries along its lane, from its end to its start, and the bisection
+/// steps that then find the one nearest the end where it shows whole (the text pass's
+/// `SLIDE_STEPS`, `SLIDE_BISECT`).
+pub const LANE_SLIDE_STEPS: u32 = 32;
+pub const LANE_SLIDE_BISECT: u32 = 10;
+
+/// A lane label's padding around its text on its chip, CSS px (the text pass's `LANE_PAD`).
+pub const LANE_LABEL_PAD: f64 = 4.0;
+/// The space a lane label keeps from the canvas's edges, CSS px (the text pass's `LANE_EDGE`).
+pub const LANE_LABEL_EDGE: f64 = 2.0;
+
+/// A lane-plane label's frame (the text pass's `TextAnchor::Lane`, mirrored here) with its anchor
+/// at CSS x `x` on the lane: its anchor in the world and the world step of one CSS px along the
+/// text and down it, each axis turned so the text reads left to right and upright from any camera
+/// (seen from behind or below its plane, one axis flips: never mirrored) and scaled so its em reads
+/// at its size (at most `LANE_TEXT_MAX_SCALE`). None when the anchor is behind the eye, or the
+/// plane is too small on screen (its em below `LANE_TEXT_MIN_PX` at that scale, or its run below
+/// [`LANE_RUN_MIN`]) or edge-on ([`LANE_EDGE_ON_SIN`]): the label is then hidden there. It never
+/// faces the camera (owner decision 2026-12-01).
+pub fn lane_frame_at(
+    camera: &Camera,
+    css: Size64,
+    plot: &PlotRect,
+    spacing: f64,
+    lane: f64,
+    x: f64,
+) -> Option<(glam::DVec3, glam::DVec3, glam::DVec3)> {
+    let vp = camera.view_proj_in(css, plot);
+    let f = camera.floor().clamp(0.0, 1.0);
+    let [_, ay] = anchor_point(plot);
+    frame_at(&vp, css, plot, f, glam::DVec3::new(x, ay, lane * spacing))
+}
+
+/// [`lane_frame_at`] at the lane's right-hand end (where the label sits when it shows whole).
 pub fn lane_frame(
     camera: &Camera,
     css: Size64,
@@ -175,16 +214,23 @@ pub fn lane_frame(
     spacing: f64,
     lane: f64,
 ) -> Option<(glam::DVec3, glam::DVec3, glam::DVec3)> {
-    let vp = camera.view_proj_in(css, plot);
-    let [ax, ay] = anchor_point(plot);
-    let base = glam::DVec3::new(ax, ay, lane * spacing);
-    let f = camera.floor().clamp(0.0, 1.0);
+    let [ax, _] = anchor_point(plot);
+    lane_frame_at(camera, css, plot, spacing, lane, ax)
+}
+
+fn frame_at(
+    vp: &glam::DMat4,
+    css: Size64,
+    plot: &PlotRect,
+    f: f64,
+    base: glam::DVec3,
+) -> Option<(glam::DVec3, glam::DVec3, glam::DVec3)> {
     let stretch = f64::from(dash_marks::desc::FLOOR_TEXT_STRETCH);
     let ex = glam::DVec3::X;
     let ey = glam::DVec3::new(0.0, 1.0 - f, -f * stretch / plot.height.max(1e-6));
-    let b = project(&vp, css, base)?;
-    let sx0 = project(&vp, css, base + ex)? - b;
-    let sy0 = project(&vp, css, base + ey)? - b;
+    let b = project(vp, css, base)?;
+    let sx0 = project(vp, css, base + ex)? - b;
+    let sy0 = project(vp, css, base + ey)? - b;
     let gx = if sx0.x < 0.0 { -1.0 } else { 1.0 };
     let gy = if sy0.y < 0.0 { -1.0 } else { 1.0 };
     let (sx, sy) = (sx0 * gx, sy0 * gy);
@@ -192,14 +238,15 @@ pub fn lane_frame(
     let em = sy.length() * size;
     let k = (size / em.max(1e-9)).clamp(1.0, f64::from(dash_marks::desc::LANE_TEXT_MAX_SCALE));
     let min = f64::from(dash_marks::desc::LANE_TEXT_MIN_PX);
-    // Readable in its plane: not mirrored, its baseline within 60° of level and its down within
-    // 60° of the screen's down.
-    let upright = sx.perp_dot(sy) > 0.0 && sx.x >= 0.5 * sx.length() && sy.y >= 0.5 * sy.length();
-    (em * k >= min && upright).then_some((base, ex * gx * k, ey * gy * k))
+    // Readable in its plane: not mirrored and not edge-on, its em and its run large enough.
+    let readable = sx.perp_dot(sy) > LANE_EDGE_ON_SIN * sx.length() * sy.length()
+        && em * k >= min
+        && sx.length() * k >= LANE_RUN_MIN;
+    readable.then_some((base, ex * gx * k, ey * gy * k))
 }
 
 /// A lane label's place in its lane's plane (Along): its anchor on the lane (the right-hand end
-/// of the text as read), the world step of one CSS px along the text and down it, and its box on
+/// of the text as laid), the world step of one CSS px along the text and down it, and its box on
 /// screen (CSS px, its chip's padding included; it runs past the canvas when the label is clipped).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LaneSlot {
@@ -209,31 +256,28 @@ pub struct LaneSlot {
     pub bbox: [f64; 4],
 }
 
-/// [`lane_frame`] with the anchor at CSS x `x` on the lane.
-pub fn lane_frame_at(
-    camera: &Camera,
+/// The label of `width` with its anchor at `x` on the lane at world z `z`: None where it cannot
+/// be read, a corner is behind the eye, or (`first` aside, its own end) it would leave its lane
+/// past the lane's start.
+#[allow(clippy::too_many_arguments)]
+fn slot_at(
+    vp: &glam::DMat4,
     css: Size64,
     plot: &PlotRect,
-    spacing: f64,
-    lane: f64,
-    _x: f64,
-) -> Option<(glam::DVec3, glam::DVec3, glam::DVec3)> {
-    lane_frame(camera, css, plot, spacing, lane)
-}
-
-/// Where a lane label of `width` CSS px lies along its lane (Along); None when it is hidden.
-pub fn lane_slot(
-    camera: &Camera,
-    css: Size64,
-    plot: &PlotRect,
-    spacing: f64,
-    lane: f64,
+    f: f64,
+    z: f64,
+    x: f64,
     width: f64,
+    first: bool,
 ) -> Option<LaneSlot> {
-    let (base, ex, ey) = lane_frame(camera, css, plot, spacing, lane)?;
-    let vp = camera.view_proj_in(css, plot);
-    let h = dash_axes::label_height();
+    let [_, ay] = anchor_point(plot);
+    let (base, ex, ey) = frame_at(vp, css, plot, f, glam::DVec3::new(x, ay, z))?;
     let pad = LANE_LABEL_PAD;
+    let left = (x - ex.x * (width + pad)).min(x + ex.x * pad);
+    if !first && left < plot.x {
+        return None;
+    }
+    let h = dash_axes::label_height();
     let mut b = [
         f64::INFINITY,
         f64::INFINITY,
@@ -246,7 +290,7 @@ pub fn lane_slot(
         (-width - pad, 2.0),
         (pad, 2.0),
     ] {
-        let p = project(&vp, css, base + ex * ox + ey * oy)?;
+        let p = project(vp, css, base + ex * ox + ey * oy)?;
         b = [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)];
     }
     Some(LaneSlot {
@@ -257,13 +301,74 @@ pub fn lane_slot(
     })
 }
 
-/// A lane label's padding around its text on its chip, CSS px (the text pass's `LANE_PAD`).
-pub const LANE_LABEL_PAD: f64 = 4.0;
-/// The space a lane label keeps from the canvas's edges, CSS px (the text pass's `LANE_EDGE`).
-pub const LANE_LABEL_EDGE: f64 = 2.0;
+/// `b` whole on the canvas, `LANE_LABEL_EDGE` from its edges.
+fn whole_on(b: &[f64; 4], css: Size64) -> bool {
+    let m = LANE_LABEL_EDGE;
+    b[0] >= m && b[1] >= m && b[2] <= css.w - m && b[3] <= css.h - m
+}
 
-/// `b` moved inside the canvas, `LANE_LABEL_EDGE` from its edges (as the text pass moves the
-/// label): a lane label is moved inwards, never hidden.
+/// How much of `b` lies on the canvas, CSS px².
+fn on_canvas_area(b: &[f64; 4], css: Size64) -> f64 {
+    let w = (b[2].min(css.w) - b[0].max(0.0)).max(0.0);
+    let h = (b[3].min(css.h) - b[1].max(0.0)).max(0.0);
+    w * h
+}
+
+/// Where a lane label of `width` CSS px lies along its lane (Along; owner decision 2026-12-01): at
+/// the lane's right-hand end when it shows whole there, else slid along its lane toward its start
+/// to the place nearest the end where it shows whole, else (nowhere whole) the place where most of
+/// it shows, clipped by the canvas. It stays in its lane's plane and is never turned to face the
+/// camera. None (hidden) when no place on its lane shows any of it readably: behind the eye, off
+/// the canvas, edge-on or too small. The text pass runs the same search on the GPU.
+pub fn lane_slot(
+    camera: &Camera,
+    css: Size64,
+    plot: &PlotRect,
+    spacing: f64,
+    lane: f64,
+    width: f64,
+) -> Option<LaneSlot> {
+    let vp = camera.view_proj_in(css, plot);
+    let f = camera.floor().clamp(0.0, 1.0);
+    let [ax, _] = anchor_point(plot);
+    let z = lane * spacing;
+    let at =
+        |t: f64, first: bool| slot_at(&vp, css, plot, f, z, ax - (ax - plot.x) * t, width, first);
+    let steps = f64::from(LANE_SLIDE_STEPS);
+    let mut best: Option<(f64, LaneSlot)> = None;
+    for i in 0..=LANE_SLIDE_STEPS {
+        let t = f64::from(i) / steps;
+        let Some(s) = at(t, i == 0) else {
+            continue;
+        };
+        if whole_on(&s.bbox, css) {
+            if i == 0 {
+                return Some(s);
+            }
+            // The place nearest the end where it shows whole, between the last step and this.
+            let (mut lo, mut hi, mut found) = (t, f64::from(i - 1) / steps, s);
+            for _ in 0..LANE_SLIDE_BISECT {
+                let mid = 0.5 * (lo + hi);
+                match at(mid, false) {
+                    Some(m) if whole_on(&m.bbox, css) => {
+                        lo = mid;
+                        found = m;
+                    }
+                    _ => hi = mid,
+                }
+            }
+            return Some(found);
+        }
+        let area = on_canvas_area(&s.bbox, css);
+        if area > best.map_or(0.0, |(a, _)| a) {
+            best = Some((area, s));
+        }
+    }
+    best.map(|(_, s)| s)
+}
+
+/// `b` moved inside the canvas, `LANE_LABEL_EDGE` from its edges (as the text pass moves a
+/// facing label): a label facing the camera is moved inwards, never hidden.
 fn kept_in(b: [f64; 4], css: Size64) -> [f64; 4] {
     let m = LANE_LABEL_EDGE;
     let shift = |lo: f64, hi: f64, max: f64| {
@@ -290,8 +395,9 @@ fn facing_box(at: glam::DVec2, width: f64) -> [f64; 4] {
     ]
 }
 
-/// A label's box on screen (x0, y0, x1, y1), CSS px, for `orientation`, kept inside the canvas
-/// as the text pass keeps it; None only when its anchor is behind the eye.
+/// A label's box on screen (x0, y0, x1, y1), CSS px, for `orientation`, as the text pass draws
+/// it: along the lanes its [`lane_slot`]'s (None: hidden); facing the camera kept inside the
+/// canvas (None only when its anchor is behind the eye).
 pub fn screen_box(
     camera: &Camera,
     css: Size64,
@@ -301,42 +407,13 @@ pub fn screen_box(
     lane: f64,
     width: f64,
 ) -> Option<[f64; 4]> {
-    let at = anchor_css(camera, css, plot, spacing, lane)?;
-    let frame = match orientation {
-        Orientation::Along => lane_frame(camera, css, plot, spacing, lane),
-        Orientation::Facing => None,
-    };
-    let b = match frame {
-        None => facing_box(at, width),
-        Some((base, ex, ey)) => {
-            let vp = camera.view_proj_in(css, plot);
-            let h = dash_axes::label_height();
-            let pad = LANE_LABEL_PAD;
-            let mut b = [
-                f64::INFINITY,
-                f64::INFINITY,
-                f64::NEG_INFINITY,
-                f64::NEG_INFINITY,
-            ];
-            for (ox, oy) in [
-                (-width - pad, -h),
-                (pad, -h),
-                (-width - pad, 2.0),
-                (pad, 2.0),
-            ] {
-                let p = project(&vp, css, base + ex * ox + ey * oy)?;
-                b = [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)];
-            }
-            // Larger than the canvas in its plane: facing the camera instead.
-            let m = 2.0 * LANE_LABEL_EDGE;
-            if b[2] - b[0] > css.w - m || b[3] - b[1] > css.h - m {
-                facing_box(at, width)
-            } else {
-                b
-            }
+    match orientation {
+        Orientation::Along => lane_slot(camera, css, plot, spacing, lane, width).map(|s| s.bbox),
+        Orientation::Facing => {
+            let at = anchor_css(camera, css, plot, spacing, lane)?;
+            Some(kept_in(facing_box(at, width), css))
         }
-    };
-    Some(kept_in(b, css))
+    }
 }
 
 fn overlaps(a: &[f64; 4], b: &[f64; 4]) -> bool {

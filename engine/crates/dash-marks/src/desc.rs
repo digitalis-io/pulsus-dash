@@ -48,6 +48,9 @@ pub struct View3d {
     pub p: f32,
     /// The plot rect's height in CSS px: world units are plot heights.
     pub plot_h: f32,
+    /// The plot rect's left edge in CSS px: where each lane starts (a lane label slides along its
+    /// lane no further, owner decision 2026-12-01).
+    pub plot_x: f32,
     /// Labels on the plot plane (p < 1) or billboards (p = 1).
     pub billboards: bool,
     /// The back wall's lane (the guides lie on it in 3D).
@@ -132,6 +135,7 @@ impl Default for View3d {
             morph_t: 0.0,
             p: 0.0,
             plot_h: 1.0,
+            plot_x: 0.0,
             billboards: false,
             back_lane: 0.0,
             cue: [0.0; 4],

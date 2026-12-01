@@ -3,9 +3,9 @@
 //! and dollied in so the lanes run off the canvas) and in the fixed waterfall, at 4 and 45 lanes.
 //! Along the lanes every drawn label (the placed ones and a hovered deep lane's) stays in its lane's
 //! plane, on its lane, never faces the camera and never reads mirrored or upside down; the front
-//! lane's label is drawn wherever a place on its lane can show it, and whole when one can show it
-//! whole (it slides along its lane, never turns). Facing you, the front and hovered labels are
-//! drawn whole on the canvas at every camera.
+//! lane's label is drawn wherever a place on its lane can show at least half of it, and whole when
+//! one can show it whole (it slides along its lane, never turns). Facing you, the front and hovered
+//! labels are drawn whole on the canvas at every camera.
 mod common;
 
 use std::sync::Arc;
@@ -151,6 +151,13 @@ fn on_canvas(b: [f64; 4]) -> bool {
     b[0] < CSS.w && b[2] > 0.0 && b[1] < CSS.h && b[3] > 0.0
 }
 
+/// At least half of `b` on the canvas (a corner's sliver does not count as showing the label).
+fn half_on_canvas(b: [f64; 4]) -> bool {
+    let w = (b[2].min(CSS.w) - b[0].max(0.0)).max(0.0);
+    let h = (b[3].min(CSS.h) - b[1].max(0.0)).max(0.0);
+    w * h >= 0.5 * (b[2] - b[0]) * (b[3] - b[1])
+}
+
 fn whole(b: [f64; 4]) -> bool {
     let m = LANE_LABEL_EDGE;
     b[0] >= m && b[1] >= m && b[2] <= CSS.w - m && b[3] <= CSS.h - m
@@ -258,8 +265,8 @@ fn along_the_lanes_every_label_stays_in_its_plane_and_slides_along_its_lane() {
                 for (lane, width) in each {
                     in_its_plane(&what, cam, &plot, p3.spacing, f, lane, width);
                 }
-                // The front lane: drawn wherever a place on its lane shows it, whole wherever one
-                // shows it whole (sampled independently along the lane).
+                // The front lane: drawn wherever a place on its lane shows at least half of it,
+                // whole wherever one shows it whole (sampled independently along the lane).
                 let [ax, _] = anchor_point(&plot);
                 let (mut shows, mut shows_whole) = (false, false);
                 for i in 0..=400 {
@@ -278,7 +285,7 @@ fn along_the_lanes_every_label_stays_in_its_plane_and_slides_along_its_lane() {
                     let Some(b) = box_of(cam, &plot, fr, front.width) else {
                         continue;
                     };
-                    shows |= on_canvas(b);
+                    shows |= half_on_canvas(b);
                     shows_whole |= whole(b);
                 }
                 let drawn = in_its_plane(&what, cam, &plot, p3.spacing, f, 0.0, front.width);
