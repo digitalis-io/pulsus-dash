@@ -532,8 +532,8 @@ visible run. The flanks and the ladder keep a volatile bucket fetched under the 
 for up to 2 min past its anchor (`PREFETCH_MAX_AGE_MS`): an auto-refresh tick sends one request per
 line panel, and the flanks and ladder levels are fetched again when they are older, or when a pan or
 zoom makes them the visible run; Refresh now always moves the refresh epoch, a relative window
-included, so it refetches every held bucket. An auto-refresh tick waits while a query of the
-previous cycle is still in flight and goes once it settles, or at the next tick at the latest ([02](../product/02-information-architecture.md) IA-020);
+included, so it refetches every held bucket. An auto-refresh tick cancels nothing: a panel with a
+request in flight keeps its window across it, and every request is bounded by a 60 s client timeout ([02](../product/02-information-architecture.md) IA-020);
 panels that send the same non-store request at the same time share one fetch, keyed by the full
 request, the tenant's scope and the refresh epoch (only requests in flight are shared).
 
@@ -1343,4 +1343,4 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.16-rc | 2026-11-27 | #304 ([ADR-0038](../adr/0038-page-range-store-and-scope-lease.md)): T07-012 v1 (line panels prefetch one window either side, then the 3×/9× zoom-out ladder; store-backed freshness per bucket); §4.6 v1 note (P2 coarse at width / 4, P3 fine after 120 ms, P4 flanks, the ladder as P5, no linger, cap 6) |
 | 1.17-rc | 2026-11-29 | #204: §4.14 board panels use the v1 expression form over refs A–D (board spec v15, T22 §6.6): the reference token rule, no expression over an expression, one planned query per ref; the expansion cases and the `itest:planner-expressions` case shared in `wire/fixtures/expressions/expand.json` |
 | 1.18-rc | 2026-12-01 | #543 ([ADR-0070](../adr/0070-stable-top-k-in-the-bff.md)): §0 the stable top-k unwrap joins the planning rewrites and `LogicalKey` gains the request's rank; new §4.15 and T07-032 (a ranked range top-k is selected once over the window in the BFF: the spine, the statistics, groups, outer operations, declines and the capped-read fallback); §4.14 expression sources are not ranked; §10 tests; SRF-079 row |
-| 1.19-rc | 2026-12-01 | Refresh churn: T07-012 v1 note (a relative refresh refetches only the visible run's volatile buckets; flanks and the ladder keep theirs up to 2 min; an auto-refresh tick waits for the previous cycle; identical non-store requests in flight share one fetch); T07-013 v1 note (`timeChange` lists follow a time-range change, not an auto-refresh tick; a reloading list keeps its values) |
+| 1.19-rc | 2026-12-01 | Refresh churn: T07-012 v1 note (a relative refresh refetches only the visible run's volatile buckets; flanks and the ladder keep theirs up to 2 min; an auto-refresh tick never cancels a panel's request in flight; identical non-store requests in flight share one fetch); T07-013 v1 note (`timeChange` lists follow a time-range change, not an auto-refresh tick; a reloading list keeps its values) |

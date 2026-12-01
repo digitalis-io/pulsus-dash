@@ -123,28 +123,38 @@ the new keys. Then:
 | scroll out and in, same epoch | none: a success clears the mark |
 | Refresh now, absolute window | `refreshNow()` cancels and invalidates `['data']`: visible panels once; off-screen ones when they scroll in |
 | Refresh now, relative window | the window moves: new keys and a new epoch, one request per visible panel; the refresh epoch moves too (`refreshNow`), so a store-backed panel refetches every held bucket |
-| auto-refresh tick | `refreshTick`: as Refresh now, except that a moved window leaves the refresh epoch (the range store refetches only the head); the tick waits while the last cycle loads (below) |
+| auto-refresh tick | `refreshTick`: every idle panel once, nothing cancelled; a moved window leaves the refresh epoch (the range store refetches only the head); a panel with a request in flight is skipped until it lands (below) |
 | variable change | only the panels whose `vars` element changes (T07-013) |
 | visualisation change | none |
 
 Explore's keys keep their own freshness (#63); the epoch covers panel keys only.
 
-### Auto-refresh never overlaps a cycle
+### Auto-refresh never cancels a panel's request
 
-`useAutoRefresh` (in the shell) calls `refreshTick()` every interval. Before it does, it counts the
-queries of the last cycle still fetching (`cycleLoads`: `['data', …]`, panels and Explore, and
-`['varValues', …]`). When any is, the tick is **deferred**, not sent: nothing in flight is
-cancelled or superseded (an unmoved window's refresh would cancel it, a moved one would give every
-panel a new key). The deferred tick goes once, as soon as the last of them settles (a query cache
-subscription). The wait is capped at one interval: the next tick that finds the cycle still
-loading is **forced** and goes at once, superseding the old cycle's requests as before, so a
-stalled request never stops the refresh. A hidden page sends none. A slow board therefore
-refreshes once per cycle, at least every two intervals, instead of piling ticks on its slowest
-answers. Dev builds count deferred and forced ticks on `<html>` as `data-refresh-deferred` and
-`data-refresh-forced` and log `pulsus refresh: tick deferred|forced, n loads of the last cycle in
-flight`. The range store's
-background passes (flanks and the ladder) and the LogQL stream pager are not counted: they hold no
-query of the cycle.
+`useAutoRefresh` (in the shell) calls `refreshTick()` every interval, on schedule. A tick never
+cancels or supersedes a request in flight:
+
+- `refreshTick` cancels nothing. Under a window the tick does not move it moves the refresh epoch
+  and invalidates only the `['data']` queries that are not fetching (and not a panel run of another
+  window, below); under a relative window it only moves the anchor, so every panel's key moves.
+- Each panel runs on its own time (`usePanelTime`, `boards/heldTime.ts`): the board's window, anchor
+  and refresh epoch, except across a tick that finds the panel with a request in flight
+  (`useIsFetching` on `['data', 'panel', tenant, id]` at its last render). That panel keeps its
+  time, so its key and its store view do not change and its request lands and shows; it takes the
+  board's time at the next tick that finds it idle. Healthy panels refresh on every tick whatever a
+  slow neighbour does. A change of the range, the zone or the URL's `tz`, and Refresh now
+  (`clock.manual()`), always apply at once.
+- Every board data and variable request is bounded by `withTimeout` (`data/requestTimeout.ts`):
+  60 s (`requestTimeout.ms`; twice the BFF's default `timeout_ms` of 30 s, so a server timeout
+  reports its own error first). A request that has not settled by then is aborted and rejects with
+  an `ApiError` `timeout`: the panel shows "The query timed out", and the next tick runs it again.
+  The range store bounds its jobs the same way, so a stalled job never covers its buckets for good.
+
+The LogQL stream pager is not held (it is not a TanStack query): it restarts on a tick as before.
+Dev builds count the skipped panels and the timeouts on `<html>` (`data-refresh-skipped`,
+`data-request-timeouts`) and log each one. A chart's refresh follow still takes the board's window:
+a skipped chart glides with the answer it gets, which ends at its held window, and fills the head
+at the next tick.
 
 ### One fetch per identical request
 

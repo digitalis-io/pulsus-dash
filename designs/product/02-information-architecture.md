@@ -342,11 +342,12 @@ board MAY save an auto-refresh interval and a time zone, which it opens with (fr
 time, or a board link); the viewer's change of either stays theirs for the session and is never
 saved (board spec v13, [T24](../technical/T24-geo-schematic-and-widget-panels.md) §5.0).
 
-*Note (refresh churn, 2026-12-01):* an auto-refresh tick never overlaps the previous refresh: while
-any panel or variable query of the board is still in flight the tick waits, and it runs as soon as
-the last one settles, or at the next tick at the latest, so a board slower than its interval
-refreshes once per round and a stalled request never stops the refresh; Refresh now always fetches
-everything again ([T07](../technical/T07-scene-query-planner.md) T07-012 v1).
+*Note (refresh churn, 2026-12-01):* an auto-refresh tick never cancels or supersedes a request in
+flight: a panel whose request is still running at a tick keeps its window until the answer lands
+and shows, and refreshes at the next tick, while every other panel refreshes on schedule. Each data
+and variable request is bounded by a client timeout (60 s), after which it shows a timeout error and
+runs again at the next tick. Refresh now always fetches everything again
+([T07](../technical/T07-scene-query-planner.md) T07-012 v1).
 
 *Acceptance:* On a board and in Explore → Metrics, choosing "Last 6 hours" in the header picker
 re-queries every visible chart and updates the URL; brushing 10 minutes on any chart sets the picker
@@ -599,4 +600,4 @@ tenant table, with the acceptance unchanged.
 | 1.8-rc | 2026-11-27 | #289: §4 the board pattern's `var-<name>` repeats for a multi-value defined variable, `$__all` is All, the `$$` escape, the address over the saved default; §5 "Open a Board" gives the order |
 | 1.9-rc | 2026-11-29 | #294: IA-020 the session time zone in the picker's dialog (browser, UTC or the board's; `tz`) and a board's saved refresh and zone, applied on open, never saved by a viewer's change |
 | 1.10-rc | 2026-11-30 | Alerts on charts and standalone rules ([07](07-alerting.md) §4): §4 adds the rule list, new-rule and rule URLs, and the board's `alert` parameter that opens a linked rule's editor drawer |
-| 1.11-rc | 2026-12-01 | Refresh churn: IA-020 note (an auto-refresh tick waits while the previous refresh is in flight and runs once it settles) |
+| 1.11-rc | 2026-12-01 | Refresh churn: IA-020 note (an auto-refresh tick never cancels a panel's request in flight: that panel refreshes at the next tick; a 60 s client timeout bounds a stall; Refresh now fetches everything) |
