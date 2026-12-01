@@ -35,9 +35,8 @@
 .canvas {
   position: absolute;
   inset: 0;
-  right: var(--colour-room, 0);
   display: block;
-  width: 100%;
+  width: calc(100% - var(--colour-room, 0px));
   height: 100%;
 }
 

@@ -127,6 +127,9 @@ export function barAt(s: ColourScale, v: number): number {
   return span > 0 ? Math.min(1, Math.max(0, (v - s.domain.lo) / span)) : 0.5;
 }
 
+/** The room the unit takes at the top of the tick column, CSS px: no tick is drawn there. */
+const UNIT_ROOM = LABEL_HEIGHT + 2;
+
 /** At most `n` of `xs`, evenly thinned, the first kept. */
 function thin<T>(xs: readonly T[], n: number): T[] {
   if (xs.length <= n) return [...xs];
@@ -149,11 +152,9 @@ export function barModel(s: ColourScale, height: number, unitLabel: string | nul
       source: 'value',
       gradient: `linear-gradient(to top in oklab, ${stops.join(', ')})`,
       bands: [],
-      ticks: thin(inside, MAX_BAR_TICKS).map((v) => ({
-        value: v,
-        at: barAt(s, v),
-        label: formatCompact(v, s.unit),
-      })),
+      ticks: thin(inside, MAX_BAR_TICKS)
+        .map((v) => ({ value: v, at: barAt(s, v), label: formatCompact(v, s.unit) }))
+        .filter((k) => unitLabel === null || (1 - k.at) * height >= UNIT_ROOM),
       unit: unitLabel,
       chip: t('chart.colourBar.valueChip', {
         lo: formatCompact(lo, s.unit),
@@ -177,11 +178,9 @@ export function barModel(s: ColourScale, height: number, unitLabel: string | nul
     source: 'thresholds',
     gradient: null,
     bands,
-    ticks: thin(cuts, MAX_BAR_TICKS).map((v) => ({
-      value: v,
-      at: barAt(s, v),
-      label: formatCompact(v, s.unit),
-    })),
+    ticks: thin(cuts, MAX_BAR_TICKS)
+      .map((v) => ({ value: v, at: barAt(s, v), label: formatCompact(v, s.unit) }))
+      .filter((k) => unitLabel === null || (1 - k.at) * height >= UNIT_ROOM),
     unit: unitLabel,
     chip: t('chart.colourBar.bandsChip', { n: s.lines.length + 1 }),
   };

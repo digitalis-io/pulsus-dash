@@ -3,7 +3,8 @@
 .button {
   position: absolute;
   top: var(--space-1);
-  right: var(--space-1);
+  /* At the canvas's corner: left of the colour bar's room when the frame keeps one (T30-007). */
+  right: calc(var(--colour-room, 0px) + var(--space-1));
   z-index: 2;
   min-width: var(--size-control);
   height: var(--size-target-min);
