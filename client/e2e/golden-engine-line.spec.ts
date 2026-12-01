@@ -143,7 +143,8 @@ test.describe('golden:engine-line', () => {
   test('line pages × themes, and line-50 at scale 2, against the native render', async ({
     browser,
   }, info) => {
-    test.setTimeout(300_000);
+    // About 5 s a case alone on lavapipe; twice that leaves room for a loaded host as pages grow.
+    test.setTimeout(10_000 * (PAGES.length * 2 + 3));
     const tier = tierOf(info);
     await leg(info, async () => {
       const cases = [
