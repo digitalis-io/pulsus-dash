@@ -4,6 +4,7 @@
 |---|---|
 | **Status** | Accepted (2026-11-21, product owner); §1 rate window revised (2026-11-27, #303, owner issue: `max(step + S, 4 × S)`) |
 | **Amends** | [ADR-0015](0015-go-bff.md) "Query validation" (the BFF now parses PromQL, for planning only); [T07](../technical/T07-scene-query-planner.md) §0 and T07-002 (the v1 "no parse, no rewrite" rule); [T09](../technical/T09-query-editors.md) §0, T09-010 and T09-015; [T06](../technical/T06-bff-architecture.md) §4.3. [ADR-0018](0018-query-language-modules.md) is unchanged: planning is added to its language modules |
+| **Amended by** | [ADR-0070](0070-stable-top-k-in-the-bff.md) (decision 1: the stable top-k unwrap of a ranked range query joins the planning rewrites) |
 | **Source** | Owner decision of 2026-11-21, with two sub-decisions: the upstream Go PromQL parser (Apache-2.0) reads the planning shape, and a raw query of 64 to 128 KiB may reach the request URL before the server refuses it |
 | **See** | [ADR-0008](0008-dash-alert-evaluator.md), [ADR-0014](0014-typescript-react-web-client.md), [ADR-0018](0018-query-language-modules.md); T06-005, T06-028; T07-002, T07-003, T07-014; T09-002, T09-009, T09-010, T09-015; [T16](../technical/T16-alert-evaluator.md) |
 
