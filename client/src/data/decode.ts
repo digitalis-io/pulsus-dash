@@ -366,7 +366,16 @@ export type LogsResult =
       /** What the server planned and sent. */
       readonly planned: LogqlPlannedQuery;
     }
-  | ({ readonly kind: 'series'; readonly planned: LogqlPlannedQuery } & RangeFrame);
+  | ({
+      readonly kind: 'series';
+      readonly planned: LogqlPlannedQuery;
+      /**
+       * The query counts log lines (`isLogCountQuery`): its series are on the full step grid, a
+       * step without a sample NaN, and a line draws it as 0 unless the panel sets `nulls`
+       * (T27-002, owner decision 2026-12-01). Absent: not a count.
+       */
+      readonly countLike?: true;
+    } & RangeFrame);
 
 /** A log volume result: the level frames and what the server planned and sent. */
 export type VolumeResult = RangeFrame & { readonly planned: LogqlPlannedQuery };

@@ -115,7 +115,10 @@ function drawMembersOf(o: VisOptions | undefined): Omit<LineStyle, 'fill' | 'sta
  * The panel-level style of a line panel's (valid) options: the fill and stack (#405), and the
  * draw members (#406), with the board's `showPoints` default, `auto`.
  */
-export function resolveStyle(o: VisOptions | undefined): LineStyle {
+export function resolveStyle(
+  o: VisOptions | undefined,
+  _defaultNulls: NullsStyle | null = null,
+): LineStyle {
   const s: LineStyle = { fill: fillOf(o), stack: stackOf(o), ...drawMembersOf(o) };
   const plain = s.fill === 'auto' && s.stack === null && Object.keys(s).length === 3;
   return plain && s.points === 'auto' ? BOARD_STYLE : s;

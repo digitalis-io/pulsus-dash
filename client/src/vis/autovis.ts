@@ -31,12 +31,17 @@ export type ExploreResult =
       readonly series: readonly SeriesFrame[];
       readonly stepMs: number | null;
       readonly completeness: Completeness;
+      /**
+       * A LogQL count of log lines on the full grid (`LogsResult.countLike`): a line draws a step
+       * with no sample as 0 unless the panel sets `nulls` (T27-002). Absent: not a count.
+       */
+      readonly countLike?: true;
     }
   | { readonly kind: 'scalar'; readonly scalar: ScalarFrame; readonly completeness: Completeness }
   | { readonly kind: 'string'; readonly value: string; readonly completeness: Completeness };
 
 /** Frames on a range grid: a PromQL range result, a log volume or a LogQL metric answer. */
-export function fromRange(r: RangeFrame): ExploreResult {
+export function fromRange(r: RangeFrame & { readonly countLike?: true }): ExploreResult {
   return {
     kind: 'series',
     source: 'range',
