@@ -5,8 +5,8 @@
  * selects the engine. It needs OffscreenCanvas and a GPU API. Cross-origin isolated with
  * `Atomics.waitAsync` it is the shared-memory engine (`mt`); without either, or with `?mode=st`, the
  * single-thread engine (`st`, T03 §9.2). The modes it does not serve yet (`mtr`, `static`: #269,
- * #270) and a failure earlier in this session (T03-025), a failed boot included (`failFlag.ts`
- * `markOnFailure`), are Canvas 2D.
+ * #270) and three engine failures in a row this session (T03-025; `failFlag.ts` `bootPolicy`: a
+ * page after fewer retries the engine) are Canvas 2D.
  */
 export interface Probe {
   /** `location.search`. */
@@ -18,15 +18,18 @@ export interface Probe {
   readonly webgpu: boolean;
   readonly webgl2: boolean;
   readonly waitAsync: boolean;
-  /** `sessionFailed()` (failFlag.ts). */
+  /** The session stopped retrying the engine: `bootPolicy().kind === 'off'` (failFlag.ts). */
   readonly failedThisSession: boolean;
 }
 
 export type EngineChoice =
   { kind: 'canvas2d' } | { kind: 'wasm'; forceT2: boolean; mode: 'mt' | 'st' };
 
-/** Why the single-thread engine runs (plan #68 C2d2 §4.4): the banner's reason. */
-export type StReason = 'isolation' | 'waitAsync' | 'forced';
+/**
+ * Why the single-thread engine runs (plan #68 C2d2 §4.4): the banner's reason. `fallback`: the
+ * shared-memory engine did not boot here, so the single-thread one runs (`bootChain.ts`).
+ */
+export type StReason = 'isolation' | 'waitAsync' | 'forced' | 'fallback';
 
 /** Modes the engine does not run in yet (T03 §9.2: MT-R #269, Static #270). */
 const CANVAS_MODES = new Set(['mtr', 'static']);
@@ -79,4 +82,20 @@ export function engineFlagCanvas2d(): boolean {
   const search = typeof location === 'undefined' ? '' : location.search;
   const flag = new URLSearchParams(search).get('engine') ?? import.meta.env.VITE_ENGINE;
   return flag === 'canvas2d';
+}
+
+/**
+ * Why a page draws every chart on Canvas 2D (`chooseEngine` gave `canvas2d`), for each frame host's
+ * `data-engine-reason` and the boot log: `forced` (a `canvas2d` flag, or a mode the engine does not
+ * serve), `boot-failed:<reason>` (three failures in a row this session; `failed` is the last's kept
+ * reason),
+ * `unsupported-browser` (no OffscreenCanvas or no GPU API).
+ */
+export function canvas2dReason(p: Probe, failed: string | null): string {
+  const q = new URLSearchParams(p.search);
+  const flag = q.get('engine') ?? p.buildFlag;
+  const mode = q.get('mode');
+  if (flag === 'canvas2d' || (mode !== null && CANVAS_MODES.has(mode))) return 'forced';
+  if (p.failedThisSession) return `boot-failed:${failed ?? 'earlier'}`;
+  return 'unsupported-browser';
 }

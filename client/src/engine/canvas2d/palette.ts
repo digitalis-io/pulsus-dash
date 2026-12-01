@@ -2,10 +2,10 @@
  * Chart colours from the generated tokens only (T01-010, T02-004). A series' colour is a function
  * of its own labels and key (VL-002, T02-005 as amended by #58): the Table 8-1a level colour for a
  * log-level series, else `key_hash mod 8`. State colours are never used for series (VL-003): they
- * reach the marks only through `StateEncoding` (threshold lines and labels, T02-004).
+ * reach the marks only through `StateColours` (threshold lines and labels, T02-004).
  */
 import { colour, opacity, sequentialRamp, seriesPalette } from '../../styles/tokens';
-import { StateEncoding, type State } from '../../theme/stateEncoding';
+import { StateColours, type State } from '../../theme/stateColours';
 import type { ThemeName } from '../api';
 
 // The series colour index lives in a module without the token CSS, so the e2e specs import it too
@@ -38,9 +38,9 @@ export interface ThemeColours {
   dimmed: number;
   series: readonly string[];
   ramp: readonly string[];
-  /** State marks (threshold lines, bars, geomap marks): `StateEncoding[s].colour[t]` (T02-004, VL-003). */
+  /** State marks (threshold lines, bars, geomap marks): `StateColours[s].colour[t]` (T02-004, VL-003). */
   state: Readonly<Record<State, string>>;
-  /** State-coloured text (threshold labels, glyphs): `StateEncoding[s].textColour[t]` (#284). */
+  /** State-coloured text (threshold labels, glyphs): `StateColours[s].textColour[t]` (#284). */
   stateText: Readonly<Record<State, string>>;
   /** The geomap's basemap (T24-091): water, land, the 1 px coast and the 0.5 px borders. */
   map: {
@@ -77,18 +77,18 @@ export function themeColours(t: ThemeName): ThemeColours {
     series: seriesPalette[t],
     ramp: sequentialRamp[t],
     state: {
-      ok: StateEncoding.ok.colour[t],
-      watch: StateEncoding.watch.colour[t],
-      degraded: StateEncoding.degraded.colour[t],
-      failing: StateEncoding.failing.colour[t],
-      unknown: StateEncoding.unknown.colour[t],
+      ok: StateColours.ok.colour[t],
+      watch: StateColours.watch.colour[t],
+      degraded: StateColours.degraded.colour[t],
+      failing: StateColours.failing.colour[t],
+      unknown: StateColours.unknown.colour[t],
     },
     stateText: {
-      ok: StateEncoding.ok.textColour[t],
-      watch: StateEncoding.watch.textColour[t],
-      degraded: StateEncoding.degraded.textColour[t],
-      failing: StateEncoding.failing.textColour[t],
-      unknown: StateEncoding.unknown.textColour[t],
+      ok: StateColours.ok.textColour[t],
+      watch: StateColours.watch.textColour[t],
+      degraded: StateColours.degraded.textColour[t],
+      failing: StateColours.failing.textColour[t],
+      unknown: StateColours.unknown.textColour[t],
     },
     map: {
       water: c['map-water'],

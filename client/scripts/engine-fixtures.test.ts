@@ -8,6 +8,7 @@ describe('unit:engine-fixtures', () => {
     const files = await fixtures();
     expect(Object.keys(files).sort()).toEqual([
       'area-pieces.json',
+      'axes.json',
       'columns.json',
       'format.json',
       'hover.json',
@@ -18,6 +19,10 @@ describe('unit:engine-fixtures', () => {
       'palette.json',
       'pow.json',
       'selection.json',
+      'style-bands.json',
+      'style-draw.json',
+      'style-interp.json',
+      'style-stack.json',
       'summary.json',
       'synth.json',
       'text-strings.json',

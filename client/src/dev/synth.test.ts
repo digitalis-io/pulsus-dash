@@ -31,6 +31,20 @@ describe('unit:synth', () => {
       'stat-uptime',
       'line-area',
       'line-area-manual',
+      'line-fill',
+      'line-stacked',
+      'line-percent',
+      'line-breach',
+      'line-styles',
+      'line-dots',
+      'line-points',
+      'line-bars',
+      'line-negative',
+      'line-step',
+      'line-smooth',
+      'line-missing',
+      'line-log',
+      'line-two-axes',
     ]);
     expect(b).toEqual(a);
     for (const [i, e] of a.entries()) {

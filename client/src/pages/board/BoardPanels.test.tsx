@@ -209,6 +209,32 @@ describe('panel runs', () => {
     expect(t.range).not.toHaveBeenCalled();
   });
 
+  // unit:table-instant (T22-020): an instant table sends one instant query at the window's end per
+  // run and refresh, and lists its series; the range mode is unchanged.
+  it('instant table: one instant query per refresh, rows from its answer', async () => {
+    const t = openBoard([
+      {
+        ...panel('p-1', 'Targets', 'up', 'table'),
+        vis: { kind: 'table', options: { queryType: 'instant' } },
+      },
+    ]);
+    await ready('Targets');
+    show('Targets');
+    await waitFor(() => {
+      expect(t.instant).toHaveBeenCalledTimes(1);
+    });
+    expect(t.instant.mock.calls[0]?.[1]).toMatchObject({ query: 'up', atMs: T13 });
+    expect(t.range).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(panelOf('Targets').querySelector('[role="grid"]')).not.toBeNull();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh now' }));
+    await waitFor(() => {
+      expect(t.instant).toHaveBeenCalledTimes(2);
+    });
+    expect(t.range).not.toHaveBeenCalled();
+  });
+
   it('states without a request', async () => {
     const t = openBoard([
       panel('p-1', 'Empty', ''),

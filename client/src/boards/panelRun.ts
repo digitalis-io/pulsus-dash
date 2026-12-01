@@ -10,10 +10,11 @@
  */
 import type { RunAt } from '../vis/useComparisonLayers';
 import type { DataPanelSpec, PlannedQuery } from '../api/types';
-import type { VolumeResult } from '../data/decode';
-import type { FrameData } from '../data/frames';
+import type { Completeness, VolumeResult } from '../data/decode';
+import type { FrameData, SeriesFrame } from '../data/frames';
 import type { Diagnostic } from '../editor/lang/types';
-import type { TimeWindow, VisSpec } from '../engine/api';
+import type { HistogramSpec, TimeWindow, VisSpec } from '../engine/api';
+import type { HistogramOptions } from '../vis/transforms/histogram';
 import { volumePlan } from '../explore/logsRun';
 import { seriesRows, type SeriesRow } from '../explore/seriesRows';
 import { errorView, refusalText } from '../explore/statusText';
@@ -31,6 +32,7 @@ import { piePlan, type PieModel, type PiePlan } from '../vis/pie';
 import { bargaugeModel, type BargaugeModel } from '../vis/bargauge';
 import { framePlan, type FramePlan } from '../vis/framePlan';
 import { statPlan, type StatPlan } from '../vis/stat';
+import { resolveStyle } from '../vis/style';
 import { bulletPlan, gaugePlan, type BulletPlan, type GaugePlan } from '../vis/gauge';
 import { thresholdLines, type Thresholds } from '../vis/thresholds';
 import { panelUnits, type PanelUnits } from '../vis/units';
@@ -39,6 +41,8 @@ import type { DedupeMode } from '../logs/dedupe';
 import type { LogPager, LogPagerState } from '../logs/logPager';
 import type { PanelRun } from './usePanelRun';
 import { panelLegend, type PanelLegend } from './legend';
+import { histogramOptions } from './options';
+import { axisSpecs } from './axes';
 
 type StreamSeries = NonNullable<LogPagerState['series']>;
 
@@ -172,7 +176,20 @@ export type PanelView =
    * A table panel (#414, T22 §4.7): its body builds the model from each ref's own run (the join
    * needs them apart), loading and error included.
    */
-  | { readonly kind: 'table' };
+  | { readonly kind: 'table' }
+  /**
+   * A saved histogram (#208, T21 §5): its series go to the panel's worker with the options
+   * (T21-016); `data-panel-state` `frame`.
+   */
+  | {
+      readonly kind: 'histogram';
+      readonly spec: HistogramSpec;
+      readonly options: HistogramOptions;
+      readonly series: readonly SeriesFrame[];
+      readonly source: 'instant' | 'range';
+      readonly query: Completeness;
+      readonly lang: 'promql' | 'logql';
+    };
 
 /** What a stat panel shows besides its frame (T22 §4.1, ADR-0051). */
 export interface PanelStat {
@@ -208,7 +225,9 @@ export type PanelState =
   /** A multi-query panel's expression that does not expand (#204, T07 §4.14 v1). */
   | 'expression'
   /** A multi-query LogQL Auto panel with a log-lines answer: lines are not overlaid (#204). */
-  | 'logLines';
+  | 'logLines'
+  /** A histogram over a scalar answer: it bins series values only (T21-012). */
+  | 'notSeries';
 
 /** The head: indices 0–6 (through `kind`). */
 export const PANEL_KEY_HEAD = 7;
@@ -297,6 +316,71 @@ function withThresholds(spec: VisSpec, t: Thresholds | null): VisSpec {
   return { ...spec, thresholds: thresholdLines(t, spec.unit) };
 }
 
+/**
+ * A line panel's style on its spec (T27 §5, #405, #406): its fill, stack and draw options resolved
+ * (`resolveStyle`), and a `below` thresholds direction for the `scheme` fill; a panel with no style
+ * option draws the ADR-0036 picture with the board's default points, `auto` (T27 §6).
+ */
+/** A log axis when a line's positive drawn values span more than this many decades (VIZ-014). */
+export const AUTO_LOG_DECADES = 3;
+
+/**
+ * A line panel's value axes on its spec (T27-006, #408): its stored axes (`vis.axes`, board spec
+ * v24); with no left axis stored, a log 10 left axis when every finite value of `data` is > 0 and
+ * they span more than 3 decades (VIZ-014's auto-configuration). The right axis from two series'
+ * incompatible units waits for field units (T28, #158).
+ */
+export function withAxes(
+  spec: VisSpec,
+  panelVis: DataPanelSpec['vis'],
+  data: FrameData | null,
+): VisSpec {
+  if (spec.kind !== 'line') return spec;
+  const axes = axisSpecs(panelVis.axes);
+  if (panelVis.axes?.left === undefined && data?.kind === 'series' && spansDecades(data)) {
+    axes.unshift({
+      side: 'left',
+      scale: { kind: 'log', base: 10 },
+      softMin: null,
+      softMax: null,
+      min: null,
+      max: null,
+      label: '',
+      decimals: null,
+    });
+  }
+  return axes.length === 0 ? spec : { ...spec, axes };
+}
+
+/** Whether every finite value is > 0 and the largest is more than 10^3 × the smallest. */
+function spansDecades(data: Extract<FrameData, { kind: 'series' }>): boolean {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const s of data.series) {
+    for (const v of s.values) {
+      if (!Number.isFinite(v)) continue;
+      if (!(v > 0)) return false;
+      if (v < min) min = v;
+      if (v > max) max = v;
+    }
+  }
+  return min !== Infinity && max > min * 10 ** AUTO_LOG_DECADES;
+}
+
+export function withStyle(spec: VisSpec, panelVis: DataPanelSpec['vis']): VisSpec {
+  if (spec.kind !== 'line') return spec;
+  const style = resolveStyle(panelVis.options);
+  const below = panelVis.thresholds?.direction === 'below';
+  return { ...spec, style, ...(below ? { thresholdDirection: 'below' as const } : {}) };
+}
+
+/** The style members of `from` (a line's `style`, `thresholdDirection`) on `spec`. */
+function sameStyle(spec: VisSpec, from: VisSpec): VisSpec {
+  if (spec.kind !== 'line' || from.kind !== 'line' || from.style === undefined) return spec;
+  const dir = from.thresholdDirection;
+  return { ...spec, style: from.style, ...(dir === undefined ? {} : { thresholdDirection: dir }) };
+}
+
 /** A stat's graph mode `none` on its spec (T22 §5.1); `sparkline` or absent leaves it absent. */
 function withGraphMode(spec: VisSpec, panelVis: DataPanelSpec['vis']): VisSpec {
   // An instant stat (#292) has one value per series: no sparkline either.
@@ -341,7 +425,8 @@ export function panelFrame(
   }
   const plan = cachedPlan(v.vis, v.held ?? v.result, v.units, v.spec.title, key);
   if (plan.spec === null || plan.data === null) return v;
-  return { spec: withThresholds(plan.spec, v.thresholds), data: withFit(plan.data, v.fit) };
+  const spec = sameStyle(withThresholds(plan.spec, v.thresholds), v.spec);
+  return { spec, data: withFit(plan.data, v.fit) };
 }
 
 /** `data` with the line's fit and transition (#304 §A.3, ADR-0039), per data object. */
@@ -443,9 +528,13 @@ function frameView(
   const thresholds = panelVis.thresholds ?? null;
   return {
     kind: 'frame',
-    spec: withStateOptions(
-      withGraphMode(withThresholds(plan.spec, thresholds), panelVis),
+    spec: withAxes(
+      withStyle(
+        withStateOptions(withGraphMode(withThresholds(plan.spec, thresholds), panelVis), panelVis),
+        panelVis,
+      ),
       panelVis,
+      plan.data,
     ),
     data: plan.data,
     vis: chosen,
@@ -812,6 +901,40 @@ export function bargaugeView(
 }
 
 /**
+ * A saved histogram's view (#208, T21 §5, T21-012): the result's series with the panel's options
+ * and resolved unit (T22-015, rated after the rewrite); a scalar is the `notSeries` notice.
+ */
+export function histogramView(
+  r: NonString,
+  o: {
+    readonly title: string;
+    readonly rateApplied: boolean;
+    readonly panelVis: DataPanelSpec['vis'];
+    readonly lang: 'promql' | 'logql';
+  },
+): PanelView {
+  if (r.kind !== 'series') return message('notSeries', t('panel.hist.notSeries'));
+  const unit = panelUnits(o.panelVis, 'histogram', o.rateApplied).value;
+  const h = histogramOptions(o.panelVis.options);
+  return {
+    kind: 'histogram',
+    spec: {
+      kind: 'histogram',
+      title: o.title,
+      unit,
+      scale: h.scale,
+      groupMode: h.groupMode,
+      cumulative: h.cumulative,
+    },
+    options: { ...h, unit },
+    series: r.series,
+    source: r.source,
+    query: r.completeness,
+    lang: o.lang,
+  };
+}
+
+/**
  * Pure: §4.2's table, first match. `panelVis` is the panel's `vis` (its kind, thresholds and
  * legend); `title` is the panel title (`panelTitle`). A LogQL panel's rows (plan #67 §3.4) follow
  * the blocked and error rows: its stream path, then its frame path by the probe's answer kind.
@@ -912,6 +1035,15 @@ function viewOf(
     };
   }
   if (r.kind === 'string') return message('string', t('explore.result.string', { value: r.value }));
+  // A saved histogram (#208, T21 §5): its series go to the panel's worker (T21-016).
+  if (vis === 'histogram') {
+    return histogramView(r, {
+      title,
+      rateApplied: o.planned.rateApplied,
+      panelVis,
+      lang: o.logKind !== undefined ? 'logql' : 'promql',
+    });
+  }
   // A saved pie (#175): its guard may plan it as bars.
   if (vis === 'pie') {
     return pieView(r, {

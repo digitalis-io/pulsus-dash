@@ -21,6 +21,10 @@ import { registerHooks } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { layerRows, selectionRows } from './engine-fixtures-layer.ts';
+import { styleBandRows, styleStackRows } from './engine-fixtures-style.ts';
+import { styleDrawRows } from './engine-fixtures-draw.ts';
+import { styleInterpRows } from './engine-fixtures-interp.ts';
+import { axesRows } from './engine-fixtures-axes.ts';
 
 export const CLIENT_ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const FIXTURE_DIR = join(CLIENT_ROOT, '..', 'engine', 'fixtures');
@@ -170,6 +174,10 @@ export interface Sources {
   themeColours: (t: string) => unknown;
   hash01: (...ints: number[]) => number;
   galleryEntries: (w: Window, seed?: number) => Entry[];
+  stackedOf: (s: readonly Series[], style: unknown) => { series: readonly Series[] };
+  styleOf: (spec: unknown) => unknown;
+  negatedExtent: (w: { min: number; max: number }, style: unknown) => { min: number; max: number };
+  axisUnitOf: (spec: unknown) => Unit;
   font: { size: { xs: number }; advance: { mono: number } };
   space: Record<string, number>;
   InputRing: new (
@@ -241,6 +249,8 @@ async function load(): Promise<Sources> {
       'engine/canvas2d/palette.ts',
       'dev/synth.ts',
       'dev/gallery.ts',
+      'vis/style.ts',
+      'vis/drawStyle.ts',
       'styles/tokens.ts',
       'engine/wasm/ring.ts',
       'engine/canvas2d/pick.ts',
@@ -612,6 +622,9 @@ function fakeCtx(s: Sources, labels: string[]): Record<string, unknown> {
   const nop = (): void => undefined;
   const ctx: Record<string, unknown> = {
     setTransform: nop,
+    // The axis titles (#408): turned along the plot.
+    translate: nop,
+    rotate: nop,
     fillRect: nop,
     clearRect: nop,
     beginPath: nop,
@@ -1180,6 +1193,11 @@ export async function fixtures(): Promise<Record<string, string>> {
     'layer.json': json(layerRows(s, entries, GALLERY_WINDOW, seriesOf)),
     'selection.json': json(selectionRows(s, GALLERY_WINDOW, seriesOf)),
     'area-pieces.json': json(areaPiecesRows()),
+    'style-stack.json': json(await styleStackRows(CLIENT_ROOT, GALLERY_WINDOW)),
+    'style-bands.json': json(await styleBandRows(CLIENT_ROOT, GALLERY_WINDOW)),
+    'style-draw.json': json(await styleDrawRows(CLIENT_ROOT, GALLERY_WINDOW)),
+    'style-interp.json': json(await styleInterpRows(CLIENT_ROOT, GALLERY_WINDOW)),
+    'axes.json': json(await axesRows(CLIENT_ROOT)),
   };
 }
 

@@ -3,10 +3,12 @@
  * row per series (the 500-row cap, then pages of at most `perPage` rows of 16 to 28 CSS px), time
  * across. Each row's runs (`vis/transforms/stateRuns.ts`) are reduced at the plot width
  * (`reduceRow`) and drawn as marks: a health run as a solid fill in its state colour with the
- * knocked-out state glyph at its start; a category with its series colour and its pattern; "other
- * (n)" in `category-other` with the grid; no data and Unknown with the hatch; a reduction mark as a
- * neutral half-height bar in `reduced`, with a tick per clustered alert run and a state glyph per
- * isolated run or cluster. Healthy runs are drawn quieter than watch, degraded and failing ones,
+ * knocked-out state glyph at its start where it fits (`stateGlyphs.ts`: owner decision 2026-11-30,
+ * glyphs only where they fit, once centred on a merged narrow span of one state, never touching); a
+ * category with its series colour (its pattern under "Patterns on charts"); "other (n)" in
+ * `category-other` (the grid under the preference); no data and Unknown with the subtle hatch; a
+ * reduction mark as a neutral half-height bar in `reduced`, with a tick per clustered alert run.
+ * Under the preference or forced colours a narrow alert run without a glyph gets a top-edge tick. Healthy runs are drawn quieter than watch, degraded and failing ones,
  * and a row with an alert run names its worst state in the label column, so breaches stand out.
  *
  * The marks are the engine's port target (T21-002): instanced rects with a pattern id (M3), the
@@ -25,9 +27,8 @@ import type {
   StateTimelineSpec,
   TimeWindow,
 } from '../api';
-import { NO_DATA_PATTERN } from '../patterns';
 import { font, radius, size, space } from '../../styles/tokens';
-import { StateEncoding } from '../../theme/stateEncoding';
+import { StateColours } from '../../theme/stateColours';
 import {
   categoriesOf,
   hitTest,
@@ -51,6 +52,7 @@ import { drawEventLabels, drawEventLines, eventBandOf, layoutEventLabels } from 
 import { BAR_FONT, BOTTOM } from './layout';
 import type { ThemeColours } from './palette';
 import type { PatternTiles } from './patternTiles';
+import { GLYPH_PAD, GLYPH_PX, glyphPlan, glyphState, runFits } from './stateGlyphs';
 import { drawSelectionBand, matchedKeys } from './selection';
 import { NONE, frameSummary } from './summary';
 import { fitText } from './text';
@@ -173,27 +175,6 @@ function inkOn(fill: string, a: string, b: string): string {
   return ratio(a) >= ratio(b) ? a : b;
 }
 
-/** The state glyph centred on (`x`, `y`), on a disc of the background colour so it reads anywhere. */
-function drawGlyph(
-  ctx: Ctx2D,
-  c: ThemeColours,
-  s: HealthState,
-  x: number,
-  y: number,
-  px: number,
-  ink: string,
-): void {
-  ctx.fillStyle = c.background;
-  ctx.beginPath();
-  ctx.arc(x, y, px * 0.62, 0, 2 * Math.PI);
-  ctx.fill();
-  ctx.font = GLYPH_FONT(px);
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = ink;
-  ctx.fillText(StateEncoding[s].glyph, x, y);
-}
-
 interface RowDraw {
   readonly i: LayerInput;
   readonly spec: StateTimelineSpec;
@@ -221,19 +202,19 @@ function drawRun(d: RowDraw, row: StateRowModel, r: Run, last: boolean): void {
     ctx.fillStyle = tile;
     ctx.fillRect(x0, row.barY, w, row.barH);
   }
-  // The state glyph at the start of a health run (T02-003), knocked out of the fill.
+  // The state glyph at the start of a health run (T02-003), knocked out of the fill, only where
+  // it fits whole with its padding (`stateGlyphs.ts`); narrower runs get none of their own.
   let textX = x0 + space['1'];
-  const glyphPx = Math.min(font.size.xs, Math.floor(row.barH - 2));
-  const healthGlyph = r.pattern === 'solid' || r.pattern === NO_DATA_PATTERN;
-  if (healthGlyph && r.state !== null && glyphPx >= 8 && w >= glyphPx + space['1'] * 2) {
-    ctx.font = GLYPH_FONT(glyphPx);
+  const gs = glyphState(r);
+  if (gs !== null && runFits(w, row.barH)) {
+    ctx.font = GLYPH_FONT(GLYPH_PX);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = r.noData
       ? c.stateText.unknown
       : inkOn(fillOf(c, r.colour), c.background, c.text);
-    ctx.fillText(StateEncoding[r.state].glyph, textX, row.barY + row.barH / 2);
-    textX += glyphPx + space['1'];
+    ctx.fillText(StateColours[gs].glyph, x0 + GLYPH_PAD, row.barY + row.barH / 2);
+    textX = x0 + GLYPH_PAD + GLYPH_PX + space['1'];
   }
   const show = d.spec.showValues;
   if (show === 'never' || (show === 'auto' && row.barH < 14)) return;
@@ -281,9 +262,37 @@ function drawReduction(
       Math.min(TICK_H, (row.barH - h) / 2 + 1),
     );
   }
-  const px = Math.max(10, Math.min(font.size.sm, Math.floor(row.barH)));
-  for (const g of m.glyphs) {
-    drawGlyph(ctx, c, g.state, plot.x + g.x, row.barY + row.barH / 2, px, c.stateText[g.state]);
+}
+
+/**
+ * A row's glyphs centred on merged narrow spans, and (patterns on) the top-edge ticks of narrow
+ * alert runs without one (`stateGlyphs.ts`).
+ */
+function drawRowCues(d: RowDraw, row: StateRowModel): void {
+  const { i, plot, x } = d;
+  const { ctx, colours: c } = i;
+  const dpr = i.dpr ?? 1;
+  const plan = glyphPlan(
+    row.marks,
+    x,
+    plot.x,
+    plot.x + plot.width,
+    row.barH,
+    i.patterns === true,
+    dpr,
+  );
+  for (const t of plan.ticks) {
+    ctx.fillStyle = c.stateText[t.state];
+    ctx.fillRect(Math.floor(t.x * dpr) / dpr, row.barY, 1 / dpr, Math.min(TICK_H, row.barH / 2));
+  }
+  // Knocked out of the shared state fill, as a wide run's glyph is (no disc).
+  ctx.font = GLYPH_FONT(GLYPH_PX);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const g of plan.centred) {
+    ctx.fillStyle =
+      g.state === 'unknown' ? c.stateText.unknown : inkOn(c.state[g.state], c.background, c.text);
+    ctx.fillText(StateColours[g.state].glyph, g.x, row.barY + row.barH / 2);
   }
 }
 
@@ -301,7 +310,7 @@ function drawLabels(i: LayerInput, rows: readonly StateRowModel[], labelW: numbe
     if (r.worst !== null) {
       ctx.font = GLYPH_FONT(font.size.xs);
       ctx.fillStyle = c.stateText[r.worst];
-      ctx.fillText(StateEncoding[r.worst].glyph, x0, y);
+      ctx.fillText(StateColours[r.worst].glyph, x0, y);
       ctx.font = BAR_FONT;
     }
     const room = labelW - glyphW - space['2'];
@@ -403,6 +412,8 @@ export function drawStateTimeline(
         if (m.kind === 'run') drawRun(d, r, m.run, n === r.marks.length - 1);
         else drawReduction(d, r, m);
       });
+      ctx.globalAlpha = alpha;
+      drawRowCues(d, r);
       ctx.restore();
     }
     drawSelectionBand(ctx, c, plot, w, i.selection, i.dpr ?? 1);

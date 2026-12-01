@@ -54,6 +54,7 @@ interface LayerCase {
     thresholds?: Threshold[];
     valueRange?: Span2;
     area?: boolean;
+    style?: unknown;
   };
   series: readonly Series[];
   events: Marker[];
@@ -75,6 +76,9 @@ function recordingCtx(s: Sources, labels: string[], strokes: Stroke[]): Record<s
   const stack: { dash: number[]; clip: boolean }[] = [];
   const ctx: Record<string, unknown> = {
     setTransform: nop,
+    // The axis titles (#408): turned along the plot.
+    translate: nop,
+    rotate: nop,
     fillRect: nop,
     clearRect: nop,
     arc: nop,
@@ -159,7 +163,8 @@ function frameOf(s: Sources, c: LayerCase, win: Window, w: number, h: number, dp
     colours,
     valueRange,
     band: null,
-    minBand: s.minValueBand(ctx, c.spec.unit),
+    // A percent stack's axis is in percent (T27-004).
+    minBand: s.minValueBand(ctx, s.axisUnitOf(c.spec)),
     events: c.events,
     dpr,
   });
@@ -171,8 +176,15 @@ function frameOf(s: Sources, c: LayerCase, win: Window, w: number, h: number, dp
   const plot = summary.plot;
   const labelW = m['labelW'] as number;
   const eventBand = s.eventBandOf('line', c.events);
-  const stats = s.lineStats(c.series.slice(0, s.MAX_SERIES));
-  const axisIn = s.withThresholds(stats.min, stats.max, s.thresholdsOf(c.spec));
+  // The data as drawn (#405, T27-004): a stacked series' tops.
+  const drawn = s.stackedOf(c.series.slice(0, s.MAX_SERIES), s.styleOf(c.spec)).series;
+  const stats = s.lineStats(drawn);
+  // A negated line keeps 0 at the top of its auto domain (#406, T27-005).
+  const axisIn = s.negatedExtent(
+    s.withThresholds(stats.min, stats.max, s.thresholdsOf(c.spec)),
+    s.styleOf(c.spec),
+  );
+  const axisUnit = s.axisUnitOf(c.spec);
   const stateOf = (colour: string): string | null =>
     Object.entries(colours.state).find(([k, v]) => v === colour && k !== 'ok')?.[0] ?? null;
   const thresholds = strokes
@@ -234,6 +246,8 @@ function frameOf(s: Sources, c: LayerCase, win: Window, w: number, h: number, dp
     eventBand,
     layoutPlot: s.layoutPlot('line', w, h, labelW, eventBand),
     axisIn,
+    // A percent stack's axis unit (T27-004); absent = the spec's.
+    ...(axisUnit === c.spec.unit ? {} : { axisUnit }),
     labels,
     thresholds,
     events,
@@ -307,6 +321,24 @@ export function layerRows(
     // #282 Part 2b (ADR-0036): the shaded pages, auto and pinned.
     fromGallery('line-area'),
     fromGallery('line-area-manual'),
+    // #405 (T27-003, T27-004): the styled fills and the stacks.
+    fromGallery('line-fill'),
+    fromGallery('line-stacked'),
+    fromGallery('line-percent'),
+    fromGallery('line-breach'),
+    // #406 (T27-001, T27-005): the draw styles.
+    fromGallery('line-styles'),
+    fromGallery('line-dots'),
+    fromGallery('line-points'),
+    fromGallery('line-bars'),
+    fromGallery('line-negative'),
+    // #407 (T27-002): interpolation and missing data.
+    fromGallery('line-step'),
+    fromGallery('line-smooth'),
+    fromGallery('line-missing'),
+    // #408 (T27-006): value axes.
+    fromGallery('line-log'),
+    fromGallery('line-two-axes'),
     {
       id: 'thresholds-mixed',
       // Above, below and inside the data, a NaN (null on the wire), and 10 lines (8 kept: the 9th

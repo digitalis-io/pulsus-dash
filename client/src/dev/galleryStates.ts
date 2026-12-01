@@ -21,6 +21,8 @@ export type StateGalleryId =
   | 'state-timeline-states'
   | 'state-timeline-categories'
   | 'state-timeline-narrow'
+  | 'state-timeline-wide'
+  | 'state-timeline-zoomed'
   | 'state-timeline-cap';
 
 export interface StateGalleryEntry {
@@ -123,6 +125,12 @@ export function stateGalleryEntries(w: TimeWindow, seed = GALLERY_SEED): StateGa
     if (j === 1) for (let k = 30; k < 38; k++) vs[k] = NaN;
     return series(name, ts, vs);
   });
+  // A wide range (owner decision 2026-11-30): 480 steps of a fast walk, runs of 1 to a few px, so
+  // no glyph fits: clean colour bars, no squashed glyphs.
+  const wide = ['api', 'db'].map((name, j) => {
+    const { ts, vs } = walk(seed + 7, j, 480, 0.45, w, 3);
+    return series(name, ts, vs);
+  });
   const cap = Array.from({ length: 500 }, (_, j) => {
     const { ts, vs } = walk(seed + 3, j, 1_440, 0.05, w, 3);
     return series(`target-${String(j).padStart(3, '0')}`, ts, vs);
@@ -183,6 +191,47 @@ export function stateGalleryEntries(w: TimeWindow, seed = GALLERY_SEED): StateGa
             [3, 40],
             [v(4), 3],
             [3, 40],
+          ]),
+        ],
+      },
+    },
+    {
+      id: 'state-timeline-wide',
+      spec: spec(t('gallery.stateWide'), health),
+      data: { kind: 'series', series: wide, stepMs: span / 480 },
+    },
+    {
+      // Zoomed in: runs that hold their glyph (30 px and more); 8 px runs of changing states that
+      // get none; adjacent 8 px `ok` and `up` runs (one state, two texts) that share one centred
+      // glyph.
+      id: 'state-timeline-zoomed',
+      spec: spec(t('gallery.stateZoomed'), [...health, UP]),
+      data: {
+        kind: 'series',
+        stepMs: span,
+        series: [
+          segments('zoomed', w, pxMs, [
+            [0, 60],
+            [2, 8],
+            [1, 8],
+            [2, 8],
+            [0, 60],
+            [2, 30],
+            [3, 8],
+            [0, 8],
+            [3, 8],
+            [1, 60],
+            [0, 40],
+          ]),
+          segments('merged', w, pxMs, [
+            [3, 60],
+            [0, 8],
+            [3, 8],
+            [0, 8],
+            [3, 8],
+            [2, 8],
+            [2, 1],
+            [1, 60],
           ]),
         ],
       },

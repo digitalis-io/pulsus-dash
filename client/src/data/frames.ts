@@ -183,7 +183,9 @@ export type FrameData =
       readonly kind: 'stats';
       readonly tiles: readonly StatTile[];
       readonly coverage: Coverage;
-    };
+    }
+  /** A histogram's bins, groups and contributions (T21 §5, ADR-0045). */
+  | { readonly kind: 'histogram'; readonly histogram: HistogramFrame };
 
 /** A basemap with nothing on it: an empty geomap frame's (ADR-0027). */
 export const EMPTY_BASEMAP: Basemap = Object.freeze({
@@ -237,7 +239,9 @@ export type FrameDataIssue =
   /** A pie's parts that are negative or not finite (T22-009). */
   | { code: 'parts'; parts: number }
   /** A geomap row set breaks T24-089 (`validateGeoRows`): the first failing check. */
-  | { code: 'geo'; detail: 'order' | 'value' | 'state' | 'draw' | 'group' | 'coverage' };
+  | { code: 'geo'; detail: 'order' | 'value' | 'state' | 'draw' | 'group' | 'coverage' }
+  /** A histogram frame's edges, counts, CSR offsets or sorted offsets are invalid (T21 §5). */
+  | { code: 'bins' };
 
 function isIncreasing(a: Float64Array): boolean {
   for (let i = 0; i < a.length; i++) {
@@ -297,8 +301,8 @@ function gridIssue(series: readonly SeriesFrame[]): FrameDataIssue | null {
 /**
  * The first problem with `data` for `spec`, in the order of `FrameDataIssue`, or `null`. `line` and
  * `bars` need series, `heatmap` a heatmap, `stat` a scalar or series (the first series' last finite
- * value is shown), `barchart` categories and `geomap` geo data (its rows are validated by the
- * panel's plan, `validateGeoRows`).
+ * value is shown), `barchart` categories, `geomap` geo data (its rows are validated by the
+ * panel's plan, `validateGeoRows`) and `histogram` a well-formed histogram frame (`bins`).
  */
 export function validateFrameData(spec: VisSpec, data: FrameData): FrameDataIssue | null {
   switch (spec.kind) {
@@ -349,6 +353,9 @@ export function validateFrameData(spec: VisSpec, data: FrameData): FrameDataIssu
         return { code: 'finite' };
       }
       return seriesIssue(data.series);
+    case 'histogram':
+      if (data.kind !== 'histogram') return { code: 'kind' };
+      return histogramFrameValid(data.histogram) ? null : { code: 'bins' };
   }
 }
 
@@ -444,7 +451,37 @@ export function emptyFrameData(spec: VisSpec): FrameData {
           basemap: EMPTY_BASEMAP,
         },
       };
+    case 'histogram':
+      return { kind: 'histogram', histogram: emptyHistogramFrame() };
   }
+}
+
+/** A histogram frame with one bin [0, 1) and nothing in it: it draws an empty plot. */
+export function emptyHistogramFrame(): HistogramFrame {
+  return {
+    edges: Float64Array.of(0, 1),
+    sourceGroups: [],
+    groups: [],
+    counts: new Float64Array(0),
+    series: [],
+    contrib: { offsets: Uint32Array.of(0), bins: new Uint16Array(0), counts: new Float64Array(0) },
+    sorted: { values: new Float64Array(0), offsets: Uint32Array.of(0) },
+    quantiles: null,
+    countBasis: 'samples',
+    collapsed: false,
+    coverage: {
+      query: EMPTY_COVERAGE.query,
+      received: 0,
+      drawable: 0,
+      nonPositive: 0,
+      infinite: 0,
+      outOfRange: 0,
+      duplicates: 0,
+      conflicts: 0,
+      widenedTo: null,
+      adjusted: null,
+    },
+  };
 }
 
 /** A label value as `seriesName` writes it: `"…"` with `\\`, `"` and LF escaped (T22-004). */

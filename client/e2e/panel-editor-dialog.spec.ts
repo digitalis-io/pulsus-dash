@@ -137,9 +137,9 @@ function installProbe(): void {
   }).observe({ type: 'mark' });
 }
 
-// The Visualisation options in order; Bar chart follows Stat (#173 Part 3b), then Pie (#175) and
-// State timeline (#170); Map, Table (#414), Bar gauge (#415), Gauge and Bullet (#431) precede
-// Logs (#234).
+// The Visualisation options in order; Bar chart follows Stat (#173 Part 3b), then Histogram (#208),
+// Pie (#175) and State timeline (#170); Map, Table (#414), Bar gauge (#415), Gauge and Bullet (#431)
+// precede Logs (#234).
 const KINDS = [
   'Auto',
   'Line',
@@ -147,6 +147,7 @@ const KINDS = [
   'Heatmap',
   'Stat',
   'Bar chart',
+  'Histogram',
   'Pie',
   'State timeline',
   'Map',

@@ -43,6 +43,7 @@ export type IconName =
   | 'git-branch'
   | 'flame'
   | 'box'
+  | 'cuboid'
   | 'filter';
 
 const CLASS: Readonly<Record<IconName, string | undefined>> = {
@@ -84,6 +85,7 @@ const CLASS: Readonly<Record<IconName, string | undefined>> = {
   'git-branch': styles['gitBranch'],
   flame: styles['flame'],
   box: styles['box'],
+  cuboid: styles['cuboid'],
   filter: styles['filter'],
 };
 

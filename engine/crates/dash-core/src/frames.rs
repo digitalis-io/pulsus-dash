@@ -39,7 +39,8 @@ use std::sync::Arc;
 use dash_marks::{DrawList, MarkItem};
 use dash_scene::forms::{Info3d, apply_view};
 use dash_scene::hover::{
-    HoverAt, HoverOut, PickSnap, hover_at, key_on, overlay_item, pick_item, pick_item_3d,
+    HoverAt, HoverOut, PickSnap, crosshair_3d, hover_at, hover_at_3d, key_on, overlay_item,
+    pick_item, pick_item_3d,
 };
 use dash_scene::{
     Band, Camera, Comparison, DepthPlan, EventMark, FADE_MS, Fade, MorphCamera, OrbitCamera,
@@ -53,6 +54,7 @@ use crate::CoreError;
 use crate::events;
 use crate::input::{Decoded, Record};
 use dash_scene::reveal::REVEAL_MS;
+use dash_scene::style::{Stacked, stack_chunk};
 
 /// How a frame's next data replaces the data drawn (`frame_crossfade`'s mode).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -173,6 +175,16 @@ pub struct PoseIn {
 }
 
 impl ViewIn {
+    /// The look of a 3D view: its projection's kind (None in 2D).
+    pub fn look(&self) -> Option<std::mem::Discriminant<Projection>> {
+        match self {
+            ViewIn::Flat => None,
+            ViewIn::Morph { pose, .. } | ViewIn::Orbit { pose } => {
+                Some(std::mem::discriminant(&pose.projection))
+            }
+        }
+    }
+
     /// None: an unknown mode or projection, a t or p outside [0, 1], a non-finite field, or a
     /// distance, lens or depth not above 0.
     pub fn from_record(mode: u8, projection: u8, v: [f64; 10]) -> Option<Self> {
@@ -194,6 +206,8 @@ impl ViewIn {
             1 => Projection::Orthographic { half_height: lens },
             // #69 Part 1: the line's oblique waterfall (its shear follows from the box depth).
             2 => Projection::Oblique { half_height: lens },
+            // The line's perspective view: the pitch as a lens shift (owner decision 2026-11-30).
+            3 => Projection::Upright { fov_y: lens },
             _ => return None,
         };
         let pose = PoseIn {
@@ -343,6 +357,10 @@ struct Frame {
     front_cut: bool,
     zone: Arc<dash_axes::ZoneTable>,
     marks: Arc<[EventMark]>,
+    /// `data` stacked under the spec's style (T27-004), built once per data and stack.
+    stacked: Option<Arc<Stacked>>,
+    /// The stack of the crossfade's previous chunk (the `stacked` it had).
+    prev_stacked: Option<Arc<Stacked>>,
 }
 
 impl Frame {
@@ -385,8 +403,34 @@ impl Frame {
             front_cut: false,
             zone: Arc::default(),
             marks: Arc::from([]),
+            stacked: None,
+            prev_stacked: None,
         }
     }
+}
+
+/// `data` as drawn under `spec`'s style (stacked, negated, its missing data handled): `cache` when
+/// it is of this data, stack and transforms, else built with a fresh local chunk id (and cached); None when the spec draws
+/// the data's own values.
+fn stack_cached(
+    cache: &mut Option<Arc<Stacked>>,
+    spec: &VisSpec,
+    data: Option<&Arc<Chunk>>,
+    ids: &mut IdAlloc,
+) -> Option<Arc<Stacked>> {
+    let (VisSpec::Line(spec), Some(data)) = (spec, data) else {
+        return None;
+    };
+    if !dash_scene::style::transforms_values(&spec.style) {
+        return None;
+    }
+    if let Some(c) = cache.as_ref().filter(|c| c.built_for(data.id, &spec.style)) {
+        return Some(c.clone());
+    }
+    let shown = data.series.len().min(spec.max_series as usize);
+    let built = stack_chunk(data, shown, &spec.style, ids.next()?).map(Arc::new);
+    cache.clone_from(&built);
+    built
 }
 
 /// Every frame of the page, by the adapter's id.
@@ -450,8 +494,10 @@ pub fn series_of(list: &DrawList) -> u32 {
         .iter()
         .map(|i| match i {
             MarkItem::Line { series, .. } => series.end.saturating_sub(series.start),
+            MarkItem::Marks { series, .. } => *series,
             MarkItem::Guides { .. }
             | MarkItem::Overlay { .. }
+            | MarkItem::Fill { .. }
             | MarkItem::Text { .. }
             | MarkItem::Planes { .. } => 0,
         })
@@ -588,6 +634,11 @@ impl Frames {
                         // Entering or leaving 3D builds the other form; a new pose or progress
                         // only moves the view (plan §3.1).
                         if view.is_3d() != f.view.is_3d() {
+                            f.layer_dirty = true;
+                        }
+                        // A new look places the lane labels for its pose (owner decision
+                        // 2026-11-30): its first record builds again.
+                        if view.look() != f.view.look() {
                             f.layer_dirty = true;
                         }
                         f.view = view;
@@ -786,6 +837,7 @@ impl Frames {
                 Transition::Reveal => REVEAL_MS,
             };
             f.fade = f.data.clone().map(|c| (c, f64::NAN, sweep));
+            f.prev_stacked = f.stacked.clone();
         }
     }
 
@@ -879,6 +931,7 @@ impl Frames {
             selection: f.selection.clone(),
             fit: f.fit,
             fade: None,
+            stacked: f.stacked.clone(),
             view: ViewInputs {
                 p,
                 comparison: f.comparison.clone(),
@@ -1107,6 +1160,7 @@ impl Frames {
                 selection: f.selection.clone(),
                 fit: f.fit,
                 fade: None,
+                stacked: None,
                 view: ViewInputs {
                     p,
                     comparison: f.comparison.clone(),
@@ -1116,6 +1170,7 @@ impl Frames {
                     front_move,
                 },
             };
+            v.stacked = stack_cached(&mut f.stacked, &spec, f.data.as_ref(), &mut self.ids);
             if let Some((prev, started, sweep)) = f.fade.as_mut() {
                 if started.is_nan() {
                     *started = self.now_ms;
@@ -1129,6 +1184,7 @@ impl Frames {
                         started_ms: *started,
                         now_ms: self.now_ms,
                         sweep_ms: *sweep,
+                        prev_stacked: f.prev_stacked.clone(),
                     });
                 }
             }
@@ -1175,10 +1231,15 @@ impl Frames {
         // The hover of the last Overlay, on this list's pick (none without a plot); a key index
         // from an older stage is clamped to this pick's samples (`key_on`).
         let hover = if std::mem::take(&mut f.overlay_dirty) {
-            f.last_hover = f
-                .pick
-                .as_deref()
-                .and_then(|p| hover_at(p, key_on(p, f.overlay.hover)));
+            // In 3D (owner decision 2026-11-30) the hover resolves on the lanes as presented.
+            let onscreen = f.onscreen_view;
+            f.last_hover = f.pick.as_deref().and_then(|p| {
+                let at = key_on(p, f.overlay.hover);
+                match (three_d, onscreen) {
+                    (true, Some((cam, css))) => hover_at_3d(p, &cam, css, at),
+                    _ => hover_at(p, at),
+                }
+            });
             Some(events::hover(id, f.oseq, f.last_hover.as_ref()))
         } else {
             None
@@ -1197,6 +1258,29 @@ impl Frames {
                 f.overlay.box_x,
                 f.theme,
             ));
+        }
+        // The 3D crosshair: the hovered lane's marker and the time slice on the floor.
+        if let (Some(p), Some(h), true) = (f.pick.as_deref(), f.last_hover.as_ref(), three_d) {
+            let c = dash_tokens::colour(f.theme, dash_tokens::ColourRole::TextMuted);
+            let quads = crosshair_3d(p, h, c);
+            if !quads.is_empty() {
+                list.items.push(dash_marks::MarkItem::Planes { quads });
+            }
+            // The hovered lane's label when it has none (owner decision 2026-11-30).
+            let label = p
+                .three_d
+                .as_ref()
+                .zip(h.lane.as_deref())
+                .and_then(|(p3, k)| {
+                    let key = u64::from_str_radix(k, 16).ok()?;
+                    dash_scene::lane_labels::hover_label(p3, key, f.theme)
+                });
+            if let Some(run) = label {
+                list.items.push(dash_marks::MarkItem::Text {
+                    runs: vec![run],
+                    shapes: Vec::new(),
+                });
+            }
         }
         Some((list, changed, hover))
     }

@@ -60,6 +60,7 @@ fn viewport(camera: Camera, p: f64) -> Viewport {
         selection: Default::default(),
         fit: None,
         fade: None,
+        stacked: None,
         view: ViewInputs {
             p,
             ..ViewInputs::default()

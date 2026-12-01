@@ -1,5 +1,5 @@
 /**
- * The chart frame seam (ADR-0014 §3, amended by ADR-0019, ADR-0020, ADR-0022, ADR-0023, ADR-0025, ADR-0027, ADR-0028, ADR-0044, ADR-0047 and ADR-0051). Every chart is drawn by a `ChartEngine`
+ * The chart frame seam (ADR-0014 §3, amended by ADR-0019, ADR-0020, ADR-0022, ADR-0023, ADR-0025, ADR-0027, ADR-0028, ADR-0044, ADR-0045, ADR-0047 and ADR-0051). Every chart is drawn by a `ChartEngine`
  * through this interface only: the interim Canvas 2D engine now, the Rust/WASM engine later (#68), which changes
  * only `engine/index.ts`. Specs and data are validated values, never code. Events report what the
  * engine saw; the application owns the Context and the URL (ADR-0014 §2).
@@ -12,6 +12,7 @@ export type {
   FrameData,
   SeriesFrame,
   HeatmapFrame,
+  HistogramFrame,
   ScalarFrame,
   StatTile,
 } from '../data/frames';
@@ -20,7 +21,7 @@ export type { Unit } from '../i18n/format';
 export type ThemeName = 'dark' | 'light';
 /**
  * I3 adds `pie` (T22, #175); ADR-0027 the geomap; ADR-0041 the state timeline (T21 §5); ADR-0047
- * the bar gauge; ADR-0057 the gauge and the bullet.
+ * the bar gauge; ADR-0045 the histogram (T21 §5); ADR-0057 the gauge and the bullet.
  */
 export type VisKind =
   | 'line'
@@ -32,6 +33,7 @@ export type VisKind =
   | 'geomap'
   | 'stateTimeline'
   | 'bargauge'
+  | 'histogram'
   | 'gauge'
   | 'bullet';
 /**
@@ -60,17 +62,6 @@ export interface RegionBand {
   readonly toMs: number;
 }
 
-/** A Y axis of a line (T27 §5 `AxisSpec`; the engine reads its side and label, #69 Part 1). */
-export interface AxisSpec {
-  readonly side: 'left' | 'right';
-  readonly label?: string;
-}
-
-/** The part of a series' `LineStyle` (T27 §5) the engine reads now: its axis. */
-export interface SeriesStyle {
-  readonly axis?: 'left' | 'right' | 'hidden';
-}
-
 /** A frame's 3D view (ADR-0044, #69 Part 1): whether it can go 3D, its view and the morph's p. */
 export interface View3dState {
   /** False on Canvas 2D: the button is disabled with "3D needs the GPU engine" (T27-012). */
@@ -78,6 +69,8 @@ export interface View3dState {
   readonly view: '2d' | '3d';
   /** The morph's linear progress: 0 in 2D, 1 in 3D. */
   readonly p: number;
+  /** The 3D look (owner decision 2026-11-30): the oblique waterfall or the perspective floor. */
+  readonly style?: 'waterfall' | 'perspective';
 }
 
 /** A horizontal threshold on the value axis (T02-009: the default axis; ADR-0022). */
@@ -88,6 +81,126 @@ export interface ThresholdLine {
   /** Display text, drawn after the state glyph; plain text, never markup. */
   readonly label: string;
 }
+
+/**
+ * A series' fill (T27-003): `'auto'` is the ADR-0036 picture (`area`); null draws none (forced
+ * colours, reduced transparency); a value fills every shown series at `opacity` (0–100), flat,
+ * fading to the floor (`opacity`), shifting its hue (`hue`) or in each threshold step's state
+ * colour (`scheme`).
+ */
+export type FillStyle =
+  | 'auto'
+  | null
+  | {
+      readonly opacity: number;
+      readonly gradient: 'none' | 'opacity' | 'hue' | 'scheme';
+    };
+
+/** A stack (T27-004): `normal` adds values, `percent` their shares; per `group` (1–40 chars). */
+export interface StackStyle {
+  readonly mode: 'normal' | 'percent';
+  readonly group: string;
+}
+
+/** How a series is drawn (T27-001): a stroke, one bar per sample, or points only. */
+export type DrawStyle = 'line' | 'bars' | 'points';
+
+/** A stroke's pattern (T27-001): `[on, off]` CSS px dashes, `'dot'` round dots, null solid. */
+export type DashStyle = readonly [number, number] | 'dot' | null;
+
+/** When a line draws its points (T27-001). */
+export type PointsMode = 'auto' | 'always' | 'never';
+
+/** The bars draw style's bar (T27-001): `width` of the step (0.1–1), aligned to the sample time. */
+export interface BarStyle {
+  readonly width: number;
+  readonly align: 'before' | 'centre' | 'after';
+}
+
+/**
+ * How a line joins its drawn columns (T27-002): straight, monotone cubic (Fritsch–Carlson, never
+ * past a local extreme), or held as steps (`stepAfter` holds each value to the next sample,
+ * `stepBefore` holds the next value from the previous sample).
+ */
+export type Interpolation = 'linear' | 'smooth' | 'stepBefore' | 'stepAfter';
+
+/**
+ * What a line draws at a missing value, a NaN (T27-002): a gap (ADR-0036 decision 3), a bridge over
+ * a NaN run whose bracketing samples are less than `belowMs` apart (null: always), or 0 (the
+ * tooltip reads "no value").
+ */
+export type NullsStyle =
+  { readonly mode: 'gap' | 'zero' } | { readonly mode: 'connect'; readonly belowMs: number | null };
+
+/**
+ * The resolved style of a line's series (T27 §5, ADR-0043): the fill and the stack of T27 I-1
+ * (#405); the draw style, width, dash, points, negative-Y and bar of T27 I-2 (#406); the
+ * interpolation, nulls and break-above of T27 I-3 (#407); the axis of T27 I-4 (#408). The draw
+ * members are optional on the seam: absent is today's picture (a solid `chart-line` stroke, linear
+ * joins, gaps at NaN, no points, no transform, the left axis).
+ */
+export interface LineStyle {
+  readonly fill: FillStyle;
+  readonly stack: StackStyle | null;
+  /** Absent = `line`. */
+  readonly draw?: DrawStyle;
+  /** CSS px, 0–10 (0 draws no stroke); absent = the `chart-line` token. */
+  readonly width?: number;
+  /** Absent = solid. */
+  readonly dash?: DashStyle;
+  /** Absent = `never` (a board panel resolves its default, `auto`). */
+  readonly points?: PointsMode;
+  /** The points' diameter, CSS px (1–40); absent = 5. */
+  readonly pointSize?: number;
+  /** Draw −v (T27-005); hover, legend, table and CSV keep v. Absent = false. */
+  readonly negateY?: boolean;
+  /** Absent = 0.8 of the step, centred. */
+  readonly bar?: BarStyle;
+  /** Absent = `linear`. */
+  readonly interpolation?: Interpolation;
+  /** Absent = `gap`. */
+  readonly nulls?: NullsStyle;
+  /** Break a join between finite samples further apart than this, ms; absent or null = never. */
+  readonly gapAboveMs?: number | null;
+  /**
+   * The value axis the series is drawn on (T27-006): `hidden` draws it on the left scale. Absent
+   * = `left`. Set per series in `seriesStyle`.
+   */
+  readonly axis?: 'left' | 'right' | 'hidden';
+}
+
+/** A value axis's scale (T27-006): linear, log base 2 or 10, or symlog with threshold c > 0. */
+export type AxisScale =
+  | { readonly kind: 'linear' }
+  | { readonly kind: 'log'; readonly base: 2 | 10 }
+  | { readonly kind: 'symlog'; readonly linearThreshold: number };
+
+/**
+ * A line's Y axis (T27 §5 `AxisSpec`, T27-006): one type for both renderers, the side and label of
+ * #69 Part 1's per-group axes with the scale, limits, decimals and placement of #408. Its scale (absent
+ * = linear), the soft limits that widen the auto domain only, the hard limits that fix it (values
+ * outside are clipped, with the note "K values outside the fixed range"), the label drawn level
+ * above its tick labels, the tick labels' decimals (absent or null: the unit's three significant
+ * digits) and its placement (`hidden`: no tick band; absent = `auto`). Data units; an absent member
+ * is its default.
+ */
+export interface AxisSpec {
+  readonly side: 'left' | 'right';
+  readonly label?: string;
+  readonly scale?: AxisScale;
+  readonly softMin?: number | null;
+  readonly softMax?: number | null;
+  readonly min?: number | null;
+  readonly max?: number | null;
+  readonly decimals?: number | null;
+  readonly placement?: 'auto' | 'hidden';
+}
+
+/**
+ * A series' style in `seriesStyle` (T27 §5): its members over the spec's `style`; until field
+ * overrides (T28, #158) the renderers read its `axis`.
+ */
+export type SeriesStyle = Partial<LineStyle>;
 
 /**
  * A pie or donut of reduced parts (T22 §5.1, ADR-0028 as amended by #175): one wedge per
@@ -359,6 +472,30 @@ export interface RunMemberList {
   readonly members: readonly RunMember[];
 }
 
+/** A value range of a histogram (T21-015, ADR-0045): raw bin edges, `from < to`. */
+export interface XRange {
+  readonly from: number;
+  readonly to: number;
+}
+
+/**
+ * A histogram over raw values (T21 §5, ADR-0045): bars over value bins, stacked or overlaid by
+ * group, with an optional CDF or ECDF on a 0–100 % right axis. It has no time axis. `ghost` and
+ * `anomaly` are accepted and draw nothing (T21-015). `xRange` is the value brush's band (T21-015
+ * `setXRange`, carried in the spec so the seam gains no method); absent or null = none.
+ */
+export interface HistogramSpec {
+  readonly kind: 'histogram';
+  readonly title: string;
+  readonly unit: Unit;
+  readonly ghost?: boolean;
+  readonly anomaly?: boolean;
+  readonly scale: 'linear' | 'log';
+  readonly groupMode: 'stack' | 'overlay';
+  readonly cumulative: 'none' | 'cdf' | 'ecdf';
+  readonly xRange?: XRange | null;
+}
+
 /** Validated data, never code. One axis per side; the time axis is the Context window. */
 export type VisSpec =
   | {
@@ -371,15 +508,23 @@ export type VisSpec =
       readonly thresholds?: readonly ThresholdLine[];
       /** A gradient area under 1–4 series (ADR-0036); absent or false = none. */
       readonly area?: boolean;
+      /** Every series' style (T27 §5, ADR-0043); absent = `{ fill: 'auto', stack: null }`. */
+      readonly style?: LineStyle;
       /** T27 §5 (#69 Part 1: drawn by the engine; Canvas 2D draws today's picture): */
       readonly thresholdDisplay?: 'lines' | 'areas' | 'linesAndAreas' | 'off';
+      /** Which side of each step its area fills, and which way the `scheme` fill's steps are worse; absent = `above`. */
       readonly thresholdDirection?: 'above' | 'below';
       /** Time regions, resolved to absolute ms by the app. */
       readonly regions?: readonly RegionBand[];
-      /** The Y axes; a `right` one takes the series whose style names it. */
+      /**
+       * The Y axes, at most one per side; absent = a linear left axis. A `right` one takes the
+       * series whose `seriesStyle` names it, each group drawn on its own axis's scale.
+       */
       readonly axes?: readonly AxisSpec[];
-      /** Per series key, its style; the engine reads its axis. */
+      /** Per series key (16 lower-case hex digits), its style; the renderers read its axis. */
       readonly seriesStyle?: Readonly<Record<string, SeriesStyle>>;
+      /** The 3D lines' halo (owner decision 2026-11-30); absent = on. False under forced colours. */
+      readonly glow?: boolean;
     }
   | {
       readonly kind: 'bars';
@@ -413,7 +558,8 @@ export type VisSpec =
   | GaugeSpec
   | BulletSpec
   | GeoMapSpec
-  | StateTimelineSpec;
+  | StateTimelineSpec
+  | HistogramSpec;
 
 export interface FrameInit {
   /** IANA zone for the time axis. */
@@ -439,7 +585,13 @@ export interface HoverRow {
   readonly name: string;
   /** 0..7 → series-1..8; null for heatmap rows. */
   readonly colourIndex: number | null;
+  /**
+   * The series' own value (a stacked series' raw value, T27-004); NaN where the line draws a
+   * missing value as 0 (`nulls` `zero`, T27-002): the tooltip reads "no value".
+   */
   readonly value: number;
+  /** Where the value is drawn when that differs: a stacked series' top (T27-004); absent = value. */
+  readonly drawn?: number;
 }
 
 /** The hover of a time chart: the crosshair's time and the rows under it. */
@@ -451,6 +603,8 @@ export interface TimeHoverEvent {
   readonly yCss: number;
   /** Every shown series, in draw order; NaN samples omitted. */
   readonly rows: readonly HoverRow[];
+  /** In 3D, the hovered lane's series key: its row is emphasised (owner decision 2026-11-30). */
+  readonly lane?: string;
 }
 
 /** The hover of a geomap (ADR-0027): no time and no rows; `item` is the mark. */
@@ -476,8 +630,25 @@ export interface StateHoverEvent {
   readonly item: Extract<HoverItem, { kind: 'segment' }>;
 }
 
-/** Consumers of `tMs` narrow on `tMs !== null`; only a geomap emits a `GeoHoverEvent`. */
-export type HoverEvent = TimeHoverEvent | GeoHoverEvent | StateHoverEvent;
+/**
+ * The hover of a histogram (T21-015, ADR-0045): no time (other panels draw no cursor), no rows;
+ * `item` is the bin segment under the pointer or the keyboard focus, and (`xCss`, `yCss`) its top
+ * centre.
+ */
+export interface BinHoverEvent {
+  readonly source: 'pointer' | 'keyboard';
+  readonly tMs: null;
+  readonly xCss: number;
+  readonly yCss: number;
+  readonly rows: readonly [];
+  readonly item: Extract<HoverItem, { kind: 'bin' }>;
+}
+
+/**
+ * Consumers of `tMs` narrow on `tMs !== null`; only a geomap emits a `GeoHoverEvent`, only a
+ * histogram a `BinHoverEvent`.
+ */
+export type HoverEvent = TimeHoverEvent | GeoHoverEvent | StateHoverEvent | BinHoverEvent;
 
 export interface BrushEvent {
   readonly fromMs: number;
@@ -533,7 +704,40 @@ export type HoverItem =
       readonly lists: RunMemberList;
       /** The parts `displayed` holds ("reduced: n parts", T21-009). */
       readonly parts: number;
+    }
+  /**
+   * A histogram bin segment (T21 §5, T21-015): bin `index` of drawn group `group`, its raw edges,
+   * count, share of the panel's drawable values, share of its group's, and the cumulative share
+   * at `to` (null when the panel shows no cumulative curve).
+   */
+  | {
+      readonly kind: 'bin';
+      readonly index: number;
+      readonly group: number;
+      readonly from: number;
+      readonly to: number;
+      readonly count: number;
+      readonly share: number;
+      readonly groupShare: number;
+      readonly cumulative: number | null;
+    }
+  /**
+   * A histogram's value brush (T21 §5 `XRangeEvent`, ADR-0045): whole bins `first` to `last`,
+   * from = their first raw edge and to = their last (`from < to`). It comes as a `select` item.
+   */
+  | {
+      readonly kind: 'xRange';
+      readonly first: number;
+      readonly last: number;
+      readonly from: number;
+      readonly to: number;
     };
+
+/** A histogram's value brush (T21 §5): the `select` event whose item is an `xRange`. */
+export interface XRangeEvent {
+  readonly source: 'pointer' | 'keyboard';
+  readonly item: Extract<HoverItem, { kind: 'xRange' }>;
+}
 
 /** A click on the plot (ADR-0025): the mark under it, or null for an empty click. */
 export interface SelectEvent {
@@ -602,6 +806,12 @@ export interface FrameSummary {
     readonly max: number;
     readonly manual: boolean;
   } | null;
+  /**
+   * The values a line's axes do not show (T27-006, #408), in the window: `nonPositive` on a log axis
+   * ("N ≤ 0 not shown"), `outside` a fixed range ("K values outside the fixed range"). Absent =
+   * none of either.
+   */
+  readonly excluded?: { readonly nonPositive: number; readonly outside: number };
   /** The threshold labels in stack order (line, bars; [] otherwise; ADR-0022). */
   readonly thresholdLabels: readonly ThresholdLabelBox[];
   /** The event labels in x order (line, bars, heatmap; [] for stat; ADR-0023). */
@@ -614,8 +824,27 @@ export interface FrameSummary {
   readonly valuesHidden?: true;
   /** State timeline: what the frame drew (T21-005, T21-008); absent on the other kinds. */
   readonly states?: StateSummary;
-  /** State timeline: the summary facts (T21-010); absent on the other kinds. */
+  /** Histogram: what the frame drew (ADR-0045); absent on the other kinds. */
+  readonly histogram?: HistogramSummary;
+  /** State timeline and histogram: the summary facts (T21-010, T21-015); absent on the other kinds. */
   readonly facts?: SummaryFacts;
+}
+
+/** A histogram's drawn bins (ADR-0045): `valueAxis` is its count axis. */
+export interface HistogramSummary {
+  /** Bins (k) and drawn groups. */
+  readonly bins: number;
+  readonly groups: number;
+  /** The edge labels drawn on the value axis, in edge order (`binLabels`, thinned to fit). */
+  readonly labels: readonly string[];
+  /** The right 0–100 % axis is drawn (a CDF or ECDF). */
+  readonly cumulative: boolean;
+  /** The value brush band, as drawn; null = none. */
+  readonly xRange: XRange | null;
+  /** A selection dims the bars (`selectedCounts` matched); false = nothing dims. */
+  readonly dimmed: boolean;
+  /** Bins of an isolated tail, cued above their bars (ADR-0045), ascending. */
+  readonly outliers: readonly number[];
 }
 
 /** A state timeline's drawn rows and reductions (T21-005, T21-008, §4.4). */
@@ -773,6 +1002,8 @@ export interface ChartFrame {
    * motion cuts either way). A no-op where `view3d.available` is false.
    */
   setView(view: '2d' | '3d', motion: 'morph' | 'cut'): void;
+  /** The 3D look (owner decision 2026-11-30); absent or a no-op without 3D. */
+  setView3dStyle?(style: 'waterfall' | 'perspective'): void;
   on<E extends keyof FrameEvents>(e: E, cb: (ev: FrameEvents[E]) => void): () => void;
   dispose(): void;
 }

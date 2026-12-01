@@ -15,7 +15,7 @@ async function ready(page: Page): Promise<void> {
   await open(page, STATE_GALLERY_URL);
   await expect(
     page.locator('[data-state-gallery] [data-chart-frame][data-frame-ready="true"]'),
-  ).toHaveCount(4);
+  ).toHaveCount(6);
 }
 
 /** A point inside row `k` (0-based) of entry `id`, at the plot's fraction `fx`. */

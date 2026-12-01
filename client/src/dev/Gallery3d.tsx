@@ -173,6 +173,9 @@ export function gallery3dEntries(w: { fromMs: number; toMs: number }): Entry3d[]
 }
 
 /** The simulated comparison runs (`&compare=`). */
+/** `&workspace=1`: the cards open the 3D workspace as product charts do (`e2e:workspace-3d`). */
+const WORKSPACE = new URLSearchParams(window.location.search).get('workspace') === '1';
+
 function comparisonRun(mode: string, w: { fromMs: number; toMs: number }): RunAt {
   return (shifted, signal) =>
     new Promise<readonly SeriesFrame[]>((resolve, reject) => {
@@ -225,6 +228,7 @@ function Chart3d({ e, compare }: { e: Entry3d; compare: string }) {
         data-summary={summary === null ? undefined : JSON.stringify(summary)}
       >
         <ChartFrame
+          view3dMode={WORKSPACE ? 'modal' : 'inline'}
           spec={e.spec}
           data={data}
           onView3d={setView}
@@ -286,6 +290,7 @@ function KindSwap({ base }: { base: Entry3d }) {
         </button>
         <SelectionContext.Provider value={sel}>
           <ChartFrame
+            view3dMode="inline"
             spec={spec}
             data={kind === 'line' ? base.data : { kind: 'series', series: [] }}
           />

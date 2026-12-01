@@ -1,8 +1,9 @@
 /** The text of a chart frame (plan #58 §3.5, §3.8): summary label, crosshair, rows, issues. */
-import type { FrameDataIssue } from '../data/frames';
+import { seriesName, type FrameDataIssue } from '../data/frames';
 import type {
   EventKind,
   EventMarker,
+  FrameData,
   FrameSummary,
   HoverEvent,
   HoverRow,
@@ -19,8 +20,8 @@ import { segmentText } from './stateText';
 /** Rows the tooltip shows at once. */
 export const TOOLTIP_ROWS = 20;
 
-/** The kinds `summaryBase` names (a geomap has its own label). */
-const KIND: Readonly<Record<Exclude<VisSpec['kind'], 'geomap'>, MessageId>> = {
+/** The kinds `summaryBase` names (a geomap and a histogram have their own labels). */
+const KIND: Readonly<Record<Exclude<VisSpec['kind'], 'geomap' | 'histogram'>, MessageId>> = {
   line: 'chart.kind.line',
   bars: 'chart.kind.bars',
   heatmap: 'chart.kind.heatmap',
@@ -83,10 +84,37 @@ export function tooltipLeft(xCss: number, width: number, hostWidth: number): num
   return left + width > hostWidth ? xCss - space['3'] - width : left;
 }
 
-/** Value descending, then name ascending. */
+/**
+ * A hover row's value in `unit`; a missing one (NaN: a line that draws it as 0, `nulls` `zero`,
+ * T27-002) reads "no value".
+ */
+export function rowValueText(v: number, unit: Unit): string {
+  return Number.isNaN(v) ? t('chart.tooltip.noValue') : formatValue(v, unit);
+}
+
+/**
+ * The note of what a line's axes do not show (T27-006, #408): "N ≤ 0 not shown" on a log axis and
+ * the T22 note "K values outside the fixed range", joined by " · "; '' for none.
+ */
+export function axisNoteText(e: {
+  readonly nonPositive: number;
+  readonly outside: number;
+}): string {
+  const parts: string[] = [];
+  if (e.nonPositive > 0) parts.push(t('chart.axis.nonPositive', { n: e.nonPositive }));
+  if (e.outside > 0) {
+    parts.push(t(e.outside === 1 ? 'coverage.outsideOne' : 'coverage.outside', { n: e.outside }));
+  }
+  return parts.join(' · ');
+}
+
+/** Value descending (a missing value last), then name ascending. */
 export function sortedRows(rows: readonly HoverRow[]): HoverRow[] {
   return [...rows].sort((a, b) => {
-    if (a.value !== b.value) return b.value - a.value;
+    const na = Number.isNaN(a.value);
+    const nb = Number.isNaN(b.value);
+    if (na !== nb) return na ? 1 : -1;
+    if (!na && a.value !== b.value) return b.value - a.value;
     return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
   });
 }
@@ -131,6 +159,7 @@ export function thresholdsText(spec: VisSpec): string {
 export function summaryLabel(spec: VisSpec, s: FrameSummary, tz: string): string {
   // The geomap's label is its title until its frame draws marks (#234 Part 2).
   if (spec.kind === 'geomap') return spec.title;
+  if (spec.kind === 'histogram') return histogramLabel(spec.title, s);
   const base =
     spec.kind === 'barchart'
       ? t('chart.bar.label', { title: spec.title, count: s.seriesShown })
@@ -149,8 +178,19 @@ export function summaryLabel(spec: VisSpec, s: FrameSummary, tz: string): string
   return count === 0 ? withThresholds : `${withThresholds} ${t('chart.events', { count })}`;
 }
 
+/**
+ * A histogram's label (T21-015, VIZ-068): `{title}: histogram, {bins} bins, {groups} groups.`, then
+ * its summary facts ("median …; mode …").
+ */
+function histogramLabel(title: string, s: FrameSummary): string {
+  const h = s.histogram;
+  const base = t('chart.hist.label', { title, bins: h?.bins ?? 0, groups: h?.groups ?? 0 });
+  const facts = s.facts?.current?.text;
+  return facts === undefined ? base : `${base} ${facts}.`;
+}
+
 function summaryBase(
-  spec: Exclude<VisSpec, { kind: 'geomap' }>,
+  spec: Exclude<VisSpec, { kind: 'geomap' | 'histogram' }>,
   s: FrameSummary,
   tz: string,
 ): string {
@@ -189,7 +229,7 @@ export function crosshairText(
   return t('chart.crosshair.value', {
     time,
     name: row.name,
-    value: formatValue(row.value, valueUnit(spec)),
+    value: rowValueText(row.value, valueUnit(spec)),
     index: i + 1,
     total: rows.length,
   });
@@ -220,5 +260,23 @@ export function issueText(i: FrameDataIssue): string {
       return t('chart.issue.parts', { n: i.parts });
     case 'geo':
       return t('chart.geo.invalid', { detail: i.detail });
+    case 'bins':
+      return t('chart.issue.bins');
   }
+}
+
+/** The most lane names the 3D summary lists; the rest are counted. */
+export const MAX_LANE_NAMES = 50;
+
+/**
+ * The 3D view's lanes for assistive technology (owner decision 2026-11-30, T27 §4.3): "Lanes: a,
+ * b, c." in data order, the first `MAX_LANE_NAMES`, then how many more; '' without series.
+ */
+export function lanesText(data: FrameData): string {
+  if (data.kind !== 'series' || data.series.length === 0) return '';
+  const names = data.series.slice(0, MAX_LANE_NAMES).map((s) => seriesName(s.labels));
+  const more = data.series.length - names.length;
+  return more > 0
+    ? t('chart.lanesMore', { names: names.join(', '), count: more })
+    : t('chart.lanes', { names: names.join(', ') });
 }

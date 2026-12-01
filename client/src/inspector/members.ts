@@ -2,7 +2,7 @@
  * Member lists of an Inspector target (T25-011): texts and runs, each showing at most
  * `MEMBERS_SHOWN` with its own "+k more"; the first press resolves the full lists once.
  */
-import type { State } from '../theme/stateEncoding';
+import type { State } from '../theme/stateColours';
 import type { Labels, NavView } from './types';
 
 export const MEMBERS_SHOWN = 8;

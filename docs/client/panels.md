@@ -490,6 +490,15 @@ A stat panel (Canvas 2D only: stat never routes to the WASM engine, `engine/rout
 └───────────────────────────────────────────┘
 ```
 
+- **Header fit.** `PanelTitles` (`pages/board/PanelTitles.tsx`, the board and the editor's
+  preview) gives the title the space first. When the title would be cut, the tag shrinks to its
+  glyph (`[data-stat-chip][data-compact]`, `StateGlyph` `compact`: the state's name stays for
+  screen readers, a grid's problem counts are dropped); the title is cut only when it does not fit
+  even then, and only then carries its full text as a `title` tooltip. The row is measured after
+  every render and on every resize, and the word comes back once it fits again
+  (`unit:panel-title-fit`). The header's tools (View in 3D for a chart with a 3D form, Open in Explore, Full screen, the menu) lie over
+  the header's end (`.tools` absolutely placed on `surface-1`), shown on hover and focus, so they
+  take no width from the title while hidden.
 - **Body.** A stat's body has no padding (`.panel[data-panel-vis='stat'] > .body`, board and
   preview), so the chart fills it. `StatStack` is one grid row, the chart cell; the threshold text
   (`[data-stat-threshold]`) is absolutely placed over it at `top: 8 + 40` px, 12 px from each side,
@@ -562,9 +571,10 @@ every part as drawn (the merged ones inside the aggregate), so the meter reads `
 
 **Drawing** (`engine/canvas2d/pie.ts`, `pieLayout.ts`). Wedges clockwise from 12 o'clock in draw
 order: the state colour with thresholds, else the series colour (`series-{1 + key_hash mod 8}`),
-the aggregate `category-other`; over it the wedge's pattern in `pattern-ink`, `CATEGORY_PATTERNS[i]`
-(`backDiagonal`, `horizontal`, `vertical`, `dots`, `crossHatch`, `checker`) and `grid` for the
-aggregate, tiled at 6 × 6 px; a 1 px `surface-1` seam. A wedge whose arc at the label radius holds
+the aggregate `category-other`, as a clean fill by default. Under the
+[Patterns on charts](charts.md#patterns-on-charts-opt-in) preference the wedge's pattern goes over
+it in `pattern-ink`, `CATEGORY_PATTERNS[i]` (`backDiagonal`, `horizontal`, `vertical`, `dots`,
+`crossHatch`, `checker`) and `grid` for the aggregate, tiled at 6 × 6 px; a 1 px `surface-1` seam. A wedge whose arc at the label radius holds
 it carries its label on a `surface-2` chip: `percent` (default), `value`, `name` or `none`. A thin
 aggregate gets a 12 px leader line with its name. A donut (the default) has a hole of 60 % of the
 radius with the total in it. Nothing is tilted, extruded or shaded (T22-001, T29-007).
@@ -585,7 +595,8 @@ listbox (`data-pie-list`): ←/↑ and →/↓ move the focus wedge (outlined 2 
 forced colours), Home and End to the ends, Enter or Space picks it, Escape goes to the T25 ladder.
 
 **The legend** (`charts/PieChart.tsx`): beside the pie (under it below 360 px), one button per
-wedge with its patterned swatch (CSS gradients of the same patterns), name, value and percent;
+wedge with its swatch (its colour; with the patterns preference on, the CSS gradients of the same
+patterns), name, value and percent;
 `other:` lists its members as their own buttons. A pick is the bar chart's `PickEvent`, decided by
 `barAction` with the drawn wedges: a wedge or member sets the selection to its key, inspects it and,
 on a board, toggles its `f=` pair; `other (n)` selects every member key, opens the Inspector on the
@@ -639,6 +650,10 @@ stateless, unnamed tile without a baseline is exactly the series stat. Several t
 column), whole-pixel edges and a 4 px gap. A grid tile is a `surface-2` card with 4 px corners and 8
 px padding: the name (12 px, `text-muted`, middle-fitted), the value at up to 32 px fitted to the
 tile (at least 12 px), the delta, and the sparkline in the lower 40 % when at least 16 px is left.
+With `textMode` `name` the name takes the value's place at the same fitted size; the size steps down
+until the glyph and the name fit, and a name is cut (`fitText`, a prefix and `…`) only when it does
+not fit at 12 px. `fitText` (`engine/canvas2d/text.ts`) returns a text that fits whole, so no caller
+cuts a short name.
 
 | `colourMode` | Card | Value | Sparkline |
 |---|---|---|---|

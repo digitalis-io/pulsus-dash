@@ -40,7 +40,7 @@ export function hoverItemOf(
   hover: TimeHoverEvent,
   row: HoverRow,
   toMsEnd: number,
-): Exclude<HoverItem, { kind: 'geo' }> {
+): Extract<HoverItem, { kind: 'point' | 'bucket' }> {
   if (spec.kind === 'heatmap' && data.kind === 'heatmap') {
     const ts = data.heatmap.timestamps;
     const i = columnAt(ts, hover.tMs);
@@ -62,7 +62,7 @@ export function hoverItemOf(
 export function targetOf(
   spec: VisSpec,
   data: FrameData,
-  item: HoverItem,
+  item: Exclude<HoverItem, { kind: 'bin' | 'xRange' }>,
   names: SeriesNames | null = null,
   panelId = '',
 ): InspectorTarget {
@@ -195,6 +195,9 @@ export function selectionOf(t: InspectorTarget): Selection {
     case 'stateRun':
       // T21-009: the series and the interval of the run under the pointer (selectedRun).
       return { keys: [t.target.seriesKey], fromMs: t.target.run.fromMs, toMs: t.target.run.toMs };
+    case 'bin':
+      // A bin selects its series, with no interval: a histogram has no time axis (T21-015).
+      return { keys: [...t.target.keys], fromMs: null, toMs: null };
   }
 }
 

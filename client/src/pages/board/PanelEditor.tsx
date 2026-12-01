@@ -62,6 +62,7 @@ import { TextField } from '../../kit/TextField';
 import { autoVis, EDITOR_VIS } from '../../vis/autovis';
 import { resultLabelNames } from '../../vis/legendFormat';
 import { BarchartOptionsField } from './BarchartOptionsField';
+import { HistogramOptionsField } from './HistogramOptionsField';
 import { PieOptionsField } from './PieOptionsField';
 import { BargaugeOptionsField } from './BargaugeOptionsField';
 import { BulletOptionsField, GaugeOptionsField } from './GaugeOptionsField';
@@ -92,6 +93,7 @@ const VIS_LABELS: Readonly<Record<VisKind, MessageId>> = {
   geomap: 'editor.vis.geomap',
   stateTimeline: 'editor.vis.stateTimeline',
   bargauge: 'editor.vis.bargauge',
+  histogram: 'editor.vis.histogram',
   gauge: 'editor.vis.gauge',
   bullet: 'editor.vis.bullet',
 };
@@ -162,6 +164,7 @@ const KINDS: readonly { id: DataVisKind; label: MessageId }[] = [
   { id: 'heatmap', label: 'editor.vis.heatmap' },
   { id: 'stat', label: 'editor.vis.stat' },
   { id: 'barchart', label: 'editor.vis.barchart' },
+  { id: 'histogram', label: 'editor.vis.histogram' },
   { id: 'pie', label: 'editor.vis.pie' },
   { id: 'stateTimeline', label: 'editor.vis.stateTimeline' },
   // The map with its option defaults (plan #234 Part 3 §2): no options fieldset yet.
@@ -225,7 +228,13 @@ const VisExtras = memo(function VisExtras({
     if (legendFormatUnsupported(f)) return t('board.save.legendFormatUnsupported');
     if (legendListRefused(vis, f)) return t('board.save.legendListUnsupported');
     if (logDisplayRefused(vis, f)) return t('board.save.logDisplayUnsupported');
-    if (statInstantUnsupported(f)) return t('board.save.statInstantUnsupported');
+    if (statInstantUnsupported(f)) {
+      return t(
+        vis.kind === 'table'
+          ? 'board.save.tableInstantUnsupported'
+          : 'board.save.statInstantUnsupported',
+      );
+    }
     return fieldMessage(f.messageKey);
   };
   return (
@@ -244,6 +253,7 @@ const VisExtras = memo(function VisExtras({
           </div>
         </AfterFirstFrame>
       )}
+      {/* A state timeline's states are its mappings', and a histogram has no thresholds (T21 §5). */}
       {vis.kind === 'stateTimeline' ? (
         <div className={cx(styles['editorWide'])}>
           <StateOptionsField
@@ -253,7 +263,7 @@ const VisExtras = memo(function VisExtras({
             onVis={onVis}
           />
         </div>
-      ) : (
+      ) : vis.kind === 'histogram' ? null : (
         <div className={cx(styles['editorWide'])}>
           <ThresholdsField
             value={vis.thresholds}
@@ -266,7 +276,18 @@ const VisExtras = memo(function VisExtras({
           />
         </div>
       )}
-      {vis.kind === 'geomap' || vis.kind === 'stateTimeline' ? null : vis.kind === 'pie' ? (
+      {vis.kind === 'geomap' || vis.kind === 'stateTimeline' ? null : vis.kind === 'histogram' ? (
+        <div className={cx(styles['editorWide'])}>
+          <HistogramOptionsField
+            options={vis.options}
+            errorAt={(key) => errorAt(`/vis/options/${key}`)}
+            readOnly={readOnly}
+            onChange={(options) => {
+              onVis(options === undefined ? without(vis, 'options') : { ...vis, options });
+            }}
+          />
+        </div>
+      ) : vis.kind === 'pie' ? (
         <div className={cx(styles['editorWide'])}>
           <PieOptionsField
             options={vis.options}

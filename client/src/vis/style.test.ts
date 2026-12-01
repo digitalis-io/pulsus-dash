@@ -1,0 +1,142 @@
+/**
+ * unit:style-geometry, the stacks (T27 §10 S2; #405, T27-004): groups apart, a missing sample adds
+ * 0, percent shares, sum 0, negative piles; and the style the panel options resolve to (T27-003).
+ */
+import { describe, expect, it } from 'vitest';
+import type { SeriesFrame } from '../data/frames';
+import type { LineStyle } from '../engine/api';
+import { BOARD_STYLE, resolveStyle, resolveStyles, stackedOf, stackSeries } from './style';
+
+const series = (key: string, ts: number[], vs: number[]): SeriesFrame => ({
+  key,
+  labels: { s: key },
+  timestamps: Float64Array.from(ts),
+  values: Float64Array.from(vs),
+});
+const style = (mode: 'normal' | 'percent', group = 'A'): LineStyle => ({
+  fill: { opacity: 40, gradient: 'none' },
+  stack: { mode, group },
+});
+const arr = (a: Float64Array | null | undefined): number[] => Array.from(a ?? []);
+
+describe('unit:style-geometry stacks (S2)', () => {
+  it('normal stacks pile in legend order; groups A and B are independent', () => {
+    const s = [
+      series('0000000000000001', [0, 1, 2], [1, 2, 3]),
+      series('0000000000000002', [0, 1, 2], [10, 20, 30]),
+      series('0000000000000003', [0, 1, 2], [5, 5, 5]),
+    ];
+    const groupOf: Record<string, string> = {
+      '0000000000000001': 'A',
+      '0000000000000002': 'B',
+      '0000000000000003': 'A',
+    };
+    const f = stackSeries(s, (k) => style('normal', groupOf[k]));
+    expect(arr(f.series[0]?.values)).toEqual([1, 2, 3]);
+    expect(arr(f.bases[0])).toEqual([0, 0, 0]);
+    // B alone.
+    expect(arr(f.series[1]?.values)).toEqual([10, 20, 30]);
+    expect(arr(f.bases[1])).toEqual([0, 0, 0]);
+    // A's second member on A's first.
+    expect(arr(f.series[2]?.values)).toEqual([6, 7, 8]);
+    expect(arr(f.bases[2])).toEqual([1, 2, 3]);
+    expect(arr(f.raw[2])).toEqual([5, 5, 5]);
+    expect(f.percent).toBe(false);
+  });
+
+  it('a missing sample adds 0 on the union times, and its own band shows the gap', () => {
+    const s = [
+      series('0000000000000001', [0, 2], [4, 6]),
+      series('0000000000000002', [0, 1, 2], [1, 1, NaN]),
+      series('0000000000000003', [0, 1, 2], [2, 2, 2]),
+    ];
+    const f = stackSeries(s, () => style('normal'));
+    expect(arr(f.series[0]?.timestamps)).toEqual([0, 1, 2]);
+    expect(arr(f.series[0]?.values)).toEqual([4, NaN, 6]);
+    expect(arr(f.raw[0])).toEqual([4, NaN, 6]);
+    expect(arr(f.series[1]?.values)).toEqual([5, 1, NaN]);
+    expect(arr(f.series[2]?.values)).toEqual([7, 3, 8]);
+    expect(arr(f.bases[2])).toEqual([5, 1, 6]);
+  });
+
+  it('percent of 1 and 3 is 25 % and 75 %; a sum of 0 gives every share 0', () => {
+    const s = [
+      series('0000000000000001', [0, 1], [1, 0]),
+      series('0000000000000002', [0, 1], [3, 0]),
+    ];
+    const f = stackSeries(s, () => style('percent'));
+    expect(arr(f.series[0]?.values)).toEqual([25, 0]);
+    expect(arr(f.series[1]?.values)).toEqual([100, 0]);
+    expect(arr(f.bases[1])).toEqual([25, 0]);
+    expect(arr(f.raw[1])).toEqual([3, 0]);
+    expect(f.percent).toBe(true);
+  });
+
+  it('negatives pile down from 0 in their own pile', () => {
+    const s = [
+      series('0000000000000001', [0, 1], [5, -2]),
+      series('0000000000000002', [0, 1], [-3, -4]),
+      series('0000000000000003', [0, 1], [2, 1]),
+    ];
+    const f = stackSeries(s, () => style('normal'));
+    expect(arr(f.series[0]?.values)).toEqual([5, -2]);
+    expect(arr(f.series[1]?.values)).toEqual([-3, -6]);
+    expect(arr(f.bases[1])).toEqual([0, -2]);
+    expect(arr(f.series[2]?.values)).toEqual([7, 1]);
+    expect(arr(f.bases[2])).toEqual([5, 0]);
+  });
+
+  it('percent divides by the sum of absolute values, negatives included', () => {
+    const s = [series('0000000000000001', [0], [3]), series('0000000000000002', [0], [-1])];
+    const f = stackSeries(s, () => style('percent'));
+    expect(arr(f.series[0]?.values)).toEqual([75]);
+    expect(arr(f.series[1]?.values)).toEqual([-25]);
+  });
+
+  it('an unstacked series is drawn as it is, with no base', () => {
+    const s = [series('0000000000000001', [0, 1], [1, 2])];
+    const f = stackedOf(s, { fill: { opacity: 20, gradient: 'hue' }, stack: null });
+    expect(f.series).toBe(s);
+    expect(f.bases).toEqual([null]);
+    // Cached per series list and style.
+    expect(stackedOf(s, style('normal'))).toBe(stackedOf(s, style('normal')));
+  });
+});
+
+describe('resolveStyle (T27-003, T27-004, §6)', () => {
+  it('no style option is the ADR-0036 picture, with the board default points (#406)', () => {
+    expect(resolveStyle(undefined)).toBe(BOARD_STYLE);
+    expect(resolveStyle({ stack: 'none' })).toBe(BOARD_STYLE);
+    expect(BOARD_STYLE).toEqual({ fill: 'auto', stack: null, points: 'auto' });
+  });
+
+  it('fill opacity, gradient, stack and group', () => {
+    expect(resolveStyle({ fillOpacity: 30 })).toEqual({
+      fill: { opacity: 30, gradient: 'none' },
+      stack: null,
+      points: 'auto',
+    });
+    expect(
+      resolveStyle({ fillOpacity: 0, gradientMode: 'scheme', stack: 'percent', stackGroup: 'B' }),
+    ).toEqual({
+      fill: { opacity: 0, gradient: 'scheme' },
+      stack: { mode: 'percent', group: 'B' },
+      points: 'auto',
+    });
+    expect(resolveStyle({ stack: 'normal' })).toEqual({
+      fill: 'auto',
+      stack: { mode: 'normal', group: 'A' },
+      points: 'auto',
+    });
+  });
+
+  it('one style per key, overrides member by member', () => {
+    const m = resolveStyles('line', { stack: 'normal' }, new Map([['b', { fill: null }]]), [
+      'a',
+      'b',
+    ]);
+    const points = 'auto';
+    expect(m.get('a')).toEqual({ fill: 'auto', stack: { mode: 'normal', group: 'A' }, points });
+    expect(m.get('b')).toEqual({ fill: null, stack: { mode: 'normal', group: 'A' }, points });
+  });
+});

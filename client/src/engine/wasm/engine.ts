@@ -5,8 +5,9 @@
  *
  * | Condition | Behaviour |
  * |---|---|
- * | Status 4, a compile or integrity failure, or no status in 10 s | `loadBackend` rejects |
+ * | Status 4, a compile or integrity failure, a worker error before its status, no status in 10 s of the worker's `loaded`, or no `loaded` in 60 s | `loadBackend` rejects, naming why; the session is not marked here |
  * | A trap after at least one `drawn`, the first on the page | one restart: new workers from the same `Module`; every frame `onFail('restart')` |
+ * | A trap on WebGPU (T1) before any `drawn`, the first on the page | one restart on WebGL2 (forced), as above |
  * | A trap before any `drawn`, a second trap, a restart that does not reach status 1 or 2 in 10 s, or `fatal` | `markFailed()`; every frame `onFail('trap')` |
  *
  * Part C2a1 (§3.1, §4.1): each status (boot, restart) gets a new input ring on the worker's memory
@@ -212,7 +213,8 @@ async function compileEngine(mode: 'mt' | 'st'): Promise<WebAssembly.Module> {
     fetch: globalThis.fetch.bind(globalThis),
     dev: import.meta.env.DEV,
   });
-  if (!r.ok) throw new Error(r.reason);
+  // A wasm the manifest refuses (twice) is not this browser's failure: no other tier is tried.
+  if (!r.ok) throw Object.assign(new Error(r.reason), { name: 'EngineIntegrity' });
   return WebAssembly.compileStreaming(r.response);
 }
 
@@ -239,6 +241,8 @@ class EngineHost implements Backend {
   private nextId = 1;
   private drawn = false;
   private restarted = false;
+  /** WebGPU trapped before its first `drawn`: the restart (and any later one) is on WebGL2. */
+  private demoted = false;
   private state: 'booting' | 'ready' | 'restarting' | 'dead' = 'booting';
   private readonly queue: [MainToRender, Transferable[]][] = [];
   private faultOf: (restart: boolean) => string | undefined = () => undefined;
@@ -290,7 +294,7 @@ class EngineHost implements Backend {
         this.decodeEvent(m);
       },
       module: this.module,
-      forceT2: this.o.forceT2,
+      forceT2: this.o.forceT2 || this.demoted,
       mode: this.mode,
       fault,
       spawnRender: this.o.spawnRender ?? (st ? spawnRenderSt : spawnRender),
@@ -457,7 +461,11 @@ class EngineHost implements Backend {
       this.render.terminate();
       this.state = 'dead';
       showStatus(4, this.mode);
-      throw new Error(`engine status ${s === null ? 'timeout' : String(s.status)}`);
+      const why =
+        s === null
+          ? this.render.failure()
+          : `${String(s.status)}${s.reason === undefined ? '' : ` (${s.reason})`}`;
+      throw new Error(`engine status ${why}`);
     }
     this.up(s);
   }
@@ -689,6 +697,21 @@ class EngineHost implements Backend {
   /** An uncaught error in the render worker. */
   private trap(): void {
     if (this.state === 'dead') return;
+    // While booting the status settles null and `boot` rejects with why: the caller tries the next
+    // tier (`bootChain.ts`), so the session is not marked here.
+    if (this.state === 'booting') return;
+    if (this.state === 'ready' && !this.drawn && !this.restarted && this.tier === 't1') {
+      // WebGPU failed on its first frames (a shader, a pipeline, the driver): WebGL2 next, before
+      // Canvas 2D (T03 §9.2).
+      console.info(
+        'pulsus engine: wasm-webgpu failed: a trap before the first frame; trying WebGL2',
+      );
+      this.demoted = true;
+      // The frames rebind at once (`onFail('restart')`): they name the tier they will get.
+      this.tier = 't2';
+      void this.restart();
+      return;
+    }
     if (!this.drawn || this.restarted || this.state !== 'ready') {
       this.fatal();
       return;

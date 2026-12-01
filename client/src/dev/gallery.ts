@@ -1,5 +1,12 @@
 /** The chart gallery's entries (plan #58 Appendix A §A.1): one per chart kind and stress case. */
-import type { EventMarker, FrameData, TimeWindow, VisSpec } from '../engine/api';
+import type {
+  AxisSpec,
+  EventMarker,
+  FrameData,
+  LineStyle,
+  TimeWindow,
+  VisSpec,
+} from '../engine/api';
 import { t } from '../i18n/t';
 import { LEVELS, synthHeatmap, synthLevels, synthLines } from './synth';
 
@@ -19,7 +26,21 @@ export type GalleryId =
   | 'line-bytes-rate'
   | 'stat-uptime'
   | 'line-area'
-  | 'line-area-manual';
+  | 'line-area-manual'
+  | 'line-fill'
+  | 'line-stacked'
+  | 'line-percent'
+  | 'line-breach'
+  | 'line-styles'
+  | 'line-dots'
+  | 'line-points'
+  | 'line-bars'
+  | 'line-negative'
+  | 'line-step'
+  | 'line-smooth'
+  | 'line-missing'
+  | 'line-log'
+  | 'line-two-axes';
 export interface GalleryEntry {
   readonly id: GalleryId;
   readonly spec: VisSpec;
@@ -128,7 +149,153 @@ function areaManualSeries(w: TimeWindow): FrameData {
 }
 
 /**
- * The fifteen entries in table order; entry `i` uses seed `(seed ?? GALLERY_SEED) + i`. Entries 7
+ * `line-stacked` (#405, T27-004): four series stacked; series 2 has samples only over 25–75 % of
+ * the window (it adds 0 elsewhere), series 3 a NaN run at 40–50 % (its band shows the gap).
+ */
+function stackedSeries(w: TimeWindow, seed: number): FrameData {
+  const all = synthLines({
+    seed,
+    series: 4,
+    points: 240,
+    ...w,
+    name: 'http_requests_by_route',
+    base: 300,
+    amp: 120,
+  });
+  const span = w.toMs - w.fromMs;
+  const at = (t: number): number => (t - w.fromMs) / span;
+  const series = all.map((s, j) => {
+    if (j === 1) {
+      const keep = (t: number): boolean => at(t) >= 0.25 && at(t) <= 0.75;
+      return {
+        ...s,
+        timestamps: s.timestamps.filter(keep),
+        values: s.values.filter((_, k) => keep(s.timestamps[k] ?? NaN)),
+      };
+    }
+    if (j === 2) {
+      return {
+        ...s,
+        values: s.values.map((v, k) => {
+          const f = at(s.timestamps[k] ?? w.fromMs);
+          return f >= 0.4 && f <= 0.5 ? NaN : v;
+        }),
+      };
+    }
+    return s;
+  });
+  return { kind: 'series', series };
+}
+
+/**
+ * `line-missing` (#407, T27-002): three series at 1 min over the window, connected below 5 min and
+ * broken above 5 min: series 1 has a 3 min NaN run at 30 % (bridged), series 2 a 12 min NaN run at
+ * 55 % (a gap), series 3 no samples over 12 min at 75 % (broken by `gapAboveMs`).
+ */
+function missingSeries(w: TimeWindow, seed: number): FrameData {
+  const all = synthLines({
+    seed,
+    series: 3,
+    points: 60,
+    ...w,
+    name: 'queue_consumer_lag',
+    base: 400,
+    amp: 150,
+  });
+  const span = w.toMs - w.fromMs;
+  const at = (t: number): number => (t - w.fromMs) / span;
+  const series = all.map((s, j) => {
+    const f = (k: number): number => at(s.timestamps[k] ?? w.fromMs);
+    if (j === 0) {
+      return { ...s, values: s.values.map((v, k) => (f(k) > 0.29 && f(k) < 0.33 ? NaN : v)) };
+    }
+    if (j === 1) {
+      return { ...s, values: s.values.map((v, k) => (f(k) > 0.54 && f(k) < 0.74 ? NaN : v)) };
+    }
+    const keep = s.timestamps.map((_, k) => (f(k) > 0.74 && f(k) < 0.94 ? 0 : 1));
+    return {
+      ...s,
+      timestamps: s.timestamps.filter((_, k) => keep[k] === 1),
+      values: s.values.filter((_, k) => keep[k] === 1),
+    };
+  });
+  return { kind: 'series', series };
+}
+
+/**
+ * `line-log` (#408, T27-006): three request rates two decades apart (×1, ×100, ×10 000), the
+ * first with two samples at 0 (a log axis does not draw them: "2 ≤ 0 not shown").
+ */
+function logSeries(w: TimeWindow, seed: number): FrameData {
+  const all = synthLines({
+    seed,
+    series: 3,
+    points: 120,
+    ...w,
+    name: 'route_requests_per_second',
+    base: 40,
+    amp: 25,
+  });
+  const series = all.map((s, j) => ({
+    ...s,
+    values: s.values.map((v, k) => (j === 0 && (k === 30 || k === 31) ? 0 : v * 100 ** j)),
+  }));
+  return { kind: 'series', series };
+}
+
+/**
+ * `line-two-axes` (#408, T27-006, VIZ-019): a request rate on the left and a latency on the right
+ * (the second series bound right by `seriesStyle`), each axis in its first series' colour.
+ */
+function twoAxesEntry(w: TimeWindow, seed: number, title: string): GalleryEntry {
+  const [rate] = synthLines({
+    seed,
+    series: 1,
+    points: 240,
+    ...w,
+    name: 'edge_requests_per_second',
+    base: 1200,
+    amp: 300,
+  });
+  const [latency] = synthLines({
+    seed: seed + 1,
+    series: 1,
+    points: 240,
+    ...w,
+    name: 'http_latency_p99_ms',
+    base: 240,
+    amp: 90,
+  });
+  const series = [rate, latency].filter((s) => s !== undefined);
+  const style: LineStyle = { fill: 'auto', stack: null };
+  const axis: AxisSpec = {
+    side: 'left',
+    scale: { kind: 'linear' },
+    softMin: null,
+    softMax: null,
+    min: null,
+    max: null,
+    label: 'Requests per second',
+    decimals: null,
+  };
+  return {
+    id: 'line-two-axes',
+    spec: {
+      kind: 'line',
+      title,
+      unit: { kind: 'none' },
+      style,
+      axes: [axis, { ...axis, side: 'right', label: 'p99 latency, ms', decimals: 0 }],
+      seriesStyle: Object.fromEntries(
+        series.slice(1).map((s) => [s.key, { ...style, axis: 'right' as const }]),
+      ),
+    },
+    data: { kind: 'series', series },
+  };
+}
+
+/**
+ * The entries in table order; entry `i` uses seed `(seed ?? GALLERY_SEED) + i`. Entries 7
  * and 8 show threshold lines and a stat sparkline (#64 Part B, ADR-0022); entry 9 spans values near
  * the largest finite number (#97); entry 10 has three event markers, two of them gathered into a
  * `+2` chip (#64 Part C, ADR-0023); entries 11 and 12 are in the panel units of #290 (bytes per second
@@ -267,5 +434,177 @@ export function galleryEntries(w: TimeWindow, seed?: number): GalleryEntry[] {
       },
       data: areaManualSeries(win),
     },
+    // #405 (T27-003, T27-004): the styled fills and the stacks.
+    {
+      id: 'line-fill',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineFill'),
+        unit: { kind: 'time', base: 'ms' },
+        style: { fill: { opacity: 35, gradient: 'hue' }, stack: null },
+      },
+      data: lines(19, 2, 240, 'payment_latency_ms', 120, 50),
+    },
+    {
+      id: 'line-stacked',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineStacked'),
+        unit: { kind: 'suffix', suffix: 'rps' },
+        style: {
+          fill: { opacity: 60, gradient: 'opacity' },
+          stack: { mode: 'normal', group: 'A' },
+        },
+      },
+      data: stackedSeries(win, s0 + 20),
+    },
+    {
+      id: 'line-percent',
+      spec: {
+        kind: 'line',
+        title: t('gallery.linePercent'),
+        unit: { kind: 'suffix', suffix: 'rps' },
+        style: { fill: { opacity: 70, gradient: 'none' }, stack: { mode: 'percent', group: 'A' } },
+      },
+      data: lines(21, 3, 240, 'http_requests_by_code', 400, 200),
+    },
+    {
+      id: 'line-breach',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineBreach'),
+        unit: { kind: 'percentunit' },
+        thresholds: [
+          { value: 0.8, state: 'watch', label: '≥ 80 %' },
+          { value: 0.95, state: 'failing', label: '≥ 95 %' },
+        ],
+        style: { fill: { opacity: 40, gradient: 'scheme' }, stack: null },
+      },
+      data: lines(22, 1, 240, 'node_cpu_utilisation', 0.78, 0.2),
+    },
+    // #406 (T27-001, T27-005): the draw styles.
+    {
+      id: 'line-styles',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineStyles'),
+        unit: { kind: 'time', base: 'ms' },
+        style: { fill: 'auto', stack: null, width: 2, dash: [8, 4], points: 'always' },
+      },
+      data: lines(23, 2, 24, 'checkout_step_latency_ms', 180, 60),
+    },
+    {
+      id: 'line-dots',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineDots'),
+        unit: { kind: 'suffix', suffix: 'rps' },
+        style: { fill: 'auto', stack: null, width: 2, dash: 'dot' },
+      },
+      data: lines(24, 2, 240, 'http_requests_baseline', 600, 150),
+    },
+    {
+      id: 'line-points',
+      spec: {
+        kind: 'line',
+        title: t('gallery.linePoints'),
+        unit: { kind: 'time', base: 'ms' },
+        style: { fill: 'auto', stack: null, draw: 'points', pointSize: 4 },
+      },
+      data: lines(25, 3, 60, 'gc_pause_ms', 40, 25),
+    },
+    {
+      id: 'line-bars',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineBars'),
+        unit: { kind: 'suffix', suffix: 'req' },
+        style: {
+          fill: { opacity: 85, gradient: 'none' },
+          stack: { mode: 'normal', group: 'A' },
+          draw: 'bars',
+          bar: { width: 0.8, align: 'centre' },
+        },
+      },
+      data: lines(26, 2, 30, 'http_requests_per_2m', 900, 300),
+    },
+    {
+      id: 'line-negative',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineNegative'),
+        unit: { kind: 'bytes', perSecond: true },
+        style: {
+          fill: { opacity: 30, gradient: 'opacity' },
+          stack: { mode: 'normal', group: 'A' },
+          negateY: true,
+        },
+      },
+      data: lines(27, 1, 240, 'node_network_transmit_bytes', 4e6, 2e6),
+    },
+    // #407 (T27-002): interpolation and missing data.
+    {
+      id: 'line-step',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineStep'),
+        unit: { kind: 'none' },
+        style: {
+          fill: { opacity: 20, gradient: 'none' },
+          stack: null,
+          interpolation: 'stepAfter',
+        },
+      },
+      data: lines(28, 2, 24, 'worker_queue_depth', 40, 20),
+    },
+    {
+      id: 'line-smooth',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineSmooth'),
+        unit: { kind: 'time', base: 'ms' },
+        style: { fill: 'auto', stack: null, interpolation: 'smooth', points: 'always' },
+      },
+      data: lines(29, 2, 30, 'checkout_latency_p99_ms', 220, 80),
+    },
+    {
+      id: 'line-missing',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineMissing'),
+        unit: { kind: 'none' },
+        style: {
+          fill: 'auto',
+          stack: null,
+          nulls: { mode: 'connect', belowMs: 300_000 },
+          gapAboveMs: 300_000,
+        },
+      },
+      data: missingSeries(win, s0 + 30),
+    },
+    // #408 (T27-006): value axes.
+    {
+      id: 'line-log',
+      spec: {
+        kind: 'line',
+        title: t('gallery.lineLog'),
+        unit: { kind: 'none' },
+        style: { fill: 'auto', stack: null },
+        axes: [
+          {
+            side: 'left',
+            scale: { kind: 'log', base: 10 },
+            softMin: null,
+            softMax: null,
+            min: null,
+            max: null,
+            label: '',
+            decimals: null,
+          },
+        ],
+      },
+      data: logSeries(win, s0 + 31),
+    },
+    twoAxesEntry(win, s0 + 32, t('gallery.lineTwoAxes')),
   ];
 }

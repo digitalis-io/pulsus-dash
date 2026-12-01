@@ -7,7 +7,7 @@
 import type { FrameData, ScalarFrame, SeriesFrame } from '../data/frames';
 import type { VisKind, VisSpec } from '../engine/api';
 import { MAX_STEPS } from '../data/step';
-import { MAX_SERIES } from '../engine/canvas2d/Canvas2DEngine';
+import { MAX_SERIES } from '../engine/canvas2d/limits';
 import type { ExploreResult } from './autovis';
 import { histogramBuckets, isHistogram, isolateBucket } from './histogram';
 import type { PanelUnits } from './units';
@@ -94,6 +94,11 @@ export function framePlan(
   if (r.kind === 'string') return { spec: null, data: null, notice: 'string' };
   // A bar chart is planned by `vis/barchart.ts` (ADR-0028): Explore draws it from its model, and
   // this line plan only carries the unit of the Inspector's origin.
+  // A bar gauge likewise (`vis/bargauge.ts`, ADR-0047), a pie (`vis/pie.ts`, #175), and a histogram,
+  // planned by its panel's worker (T21-016, ADR-0045).
+  if (vis === 'barchart' || vis === 'bargauge' || vis === 'pie' || vis === 'histogram') {
+    return framePlan('line', r, o);
+  }
   // A bar gauge likewise (`vis/bargauge.ts`, ADR-0047), and a pie (`vis/pie.ts`, #175).
   if (vis === 'barchart' || vis === 'bargauge' || vis === 'pie') return framePlan('line', r, o);
   // A gauge and a bullet are planned by `vis/gauge.ts` (ADR-0057) from the panel's options and

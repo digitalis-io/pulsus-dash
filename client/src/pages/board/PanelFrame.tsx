@@ -1,6 +1,6 @@
 /**
  * Panel chrome (plan #61 Part B §4.3, plan #64 §3.7, A.11; #282 Part 2a §4.3): a 36 px header with
- * the title, the unit subtitle, a stat's state tag, the completeness badge and the tools (Open in Explore, Full screen, Panel menu and, in
+ * the title, the unit subtitle, a stat's state tag, the completeness badge and the tools (View in 3D, Open in Explore, Full screen, Panel menu and, in
  * Edit mode, Move or resize), and the body drawn through `<ChartFrame>`. The header is the drag
  * handle in Edit mode. Tools stay in the tab order and show on hover and focus. The panel runs its
  * query through `usePanelRuns` (one run per query ref, #204) while it is in the viewport or at full screen (T07-012); a refetch
@@ -55,6 +55,7 @@ import { primaryQuery, type RunTexts } from '../../boards/panelQueries';
 import { useInViewport } from '../../boards/visibility';
 import { GaugePanel } from './GaugePanel';
 import { CategoryChart } from '../../charts/CategoryChart';
+import { HistogramChart } from '../../charts/HistogramChart';
 import { PieChart } from '../../charts/PieChart';
 import { CoverageMeter } from '../../charts/CoverageMeter';
 import { StateTimelineChart } from '../../charts/StateTimelineChart';
@@ -93,7 +94,6 @@ import { IconButton } from '../../kit/IconButton';
 import { Menu, MenuItem } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
 import { LogStream } from '../../logs/LogStream';
-import { StateGlyph } from '../../kit/StateGlyph';
 import type { BoardFilter } from '../../state/boardParams';
 import { useFollowing } from '../../state/followWindow';
 import { useTimeContext } from '../../state/useTimeContext';
@@ -114,6 +114,9 @@ import { LegendCompact } from './LegendCompact';
 import { LegendList } from './LegendList';
 import { panelCard } from './panelCard';
 import { PanelFullScreen } from './PanelFullScreen';
+import { View3dSlotContext, useView3dSlot } from '../../charts/view3dSlot';
+import { View3dTool } from '../../panels/View3DButton';
+import { PanelTitles } from './PanelTitles';
 import { PanelNotices } from './PanelNotices';
 import { WidgetFrame } from './WidgetFrame';
 import { GeoMapBody } from './GeoMapBody';
@@ -156,14 +159,21 @@ function stateOf(v: PanelView): string {
     v.kind === 'bargauge' ||
     v.kind === 'geomap' ||
     v.kind === 'table' ||
-    v.kind === 'pie'
+    v.kind === 'pie' ||
+    v.kind === 'histogram'
     ? 'frame'
     : v.kind;
 }
 
 /** `data-panel-vis`: the drawn kind of a frame or a bar chart; none for the other views. */
 function visOf(v: PanelView): string | undefined {
-  if (v.kind === 'geomap' || v.kind === 'table' || v.kind === 'bargauge' || v.kind === 'pie') {
+  if (
+    v.kind === 'geomap' ||
+    v.kind === 'table' ||
+    v.kind === 'bargauge' ||
+    v.kind === 'pie' ||
+    v.kind === 'histogram'
+  ) {
     return v.kind;
   }
   return v.kind === 'frame' ? v.vis : v.kind === 'category' ? 'barchart' : undefined;
@@ -259,24 +269,6 @@ export function statIssues(view: PanelView): string | null {
     if (n > 0) parts.push(`${StateEncoding[s].glyph} ${String(n)} ${s}`);
   }
   return parts.length === 0 ? null : parts.join(' · ');
-}
-
-/**
- * The stat's state tag in the panel header (#282 Part 2a §4.4): the worst state's tag; a grid adds
- * its problem counts after it (T22-023 (b)), muted.
- */
-function StatTag({ state, issues = null }: { state: State | null; issues?: string | null }) {
-  if (state === null) return null;
-  return (
-    <span className={cx(styles['statChip'])} data-stat-chip="" data-state={state}>
-      <StateGlyph state={state} variant="tag" />
-      {issues !== null && (
-        <span className={cx(styles['statIssuesText'])} data-stat-issues="">
-          {issues}
-        </span>
-      )}
-    </span>
-  );
 }
 
 /**
@@ -599,7 +591,10 @@ const PanelChart = memo(function PanelChart({
   );
 });
 
-/** A category view's session state and actions (plan #173 Part 3b §4.3). */
+/**
+ * A category view's session state and actions (plan #173 Part 3b §4.3); a histogram reads the same
+ * toggles and origin (ADR-0045), and inspects through its own body.
+ */
 export interface PanelCategory {
   readonly ghost: boolean;
   readonly anomaly: boolean;
@@ -834,6 +829,25 @@ export function PanelBody({
           category={category}
         />
       );
+    case 'histogram':
+      return (
+        <HistogramChart
+          panelId={category?.origin.panelId ?? title}
+          spec={view.spec}
+          options={view.options}
+          series={view.series}
+          source={view.source}
+          query={view.query}
+          origin={
+            category?.origin ?? { surface: 'board', panelId: null, title, query: null, unit: null }
+          }
+          {...(sizeMemo === undefined ? {} : { sizeMemo })}
+          ghost={category?.ghost ?? false}
+          anomaly={category?.anomaly ?? false}
+          table={category?.table ?? false}
+          {...(category?.onTable === undefined ? {} : { onTable: category.onTable })}
+        />
+      );
     case 'geomap':
       return geo === undefined ? null : (
         <GeoMapBody
@@ -877,6 +891,7 @@ function noticesOf(run: PanelRun, view: PanelView) {
   const drawn =
     view.kind === 'frame' ||
     view.kind === 'category' ||
+    view.kind === 'histogram' ||
     view.kind === 'pie' ||
     view.kind === 'bargauge' ||
     view.kind === 'message';
@@ -926,7 +941,8 @@ export function PanelPreview({
   const onNarrow = useCallback(() => {
     dispatch({ type: 'zoom', dir: 'in' });
   }, [dispatch]);
-  const unit = view.kind === 'frame' ? unitLabel(view.spec.unit) : null;
+  const unit =
+    view.kind === 'frame' || view.kind === 'histogram' ? unitLabel(view.spec.unit) : null;
   const health = panelHealth(view);
   // A bar chart previews with its pick context and no pick (plan #173 Part 3b §4.3).
   const category = useMemo<PanelCategory>(
@@ -948,17 +964,15 @@ export function PanelPreview({
       data-stat-state={health ?? undefined}
     >
       <div className={cx(styles['panelHeader'])}>
-        <div className={cx(styles['titles'])}>
-          <p
-            className={cx(styles['title'], panel.title === '' ? styles['untitled'] : undefined)}
-            title={title}
-            data-preview-title=""
-          >
-            {title}
-          </p>
-          {unit !== null && <p className={cx(styles['unit'])}>{t('panel.unit', { unit })}</p>}
-          <StatTag state={health} issues={statIssues(view)} />
-        </div>
+        <PanelTitles
+          heading="p"
+          title={title}
+          untitled={panel.title === ''}
+          unit={unit}
+          state={health}
+          issues={statIssues(view)}
+          titleData={{ 'data-preview-title': '' }}
+        />
       </div>
       <div ref={bodyRef} className={cx(styles['body'])} data-preview-body="">
         <div ref={hostRef} className={cx(styles['previewHost'])} data-preview-host="">
@@ -1097,6 +1111,8 @@ const DataPanelFrame = forwardRef<
   const [el, setEl] = useState<HTMLElement | null>(null);
   const visible = useInViewport(el);
   const [bodyRef, widthPx] = useElementWidth<HTMLDivElement>();
+  // The body's 3D chart reports to the header's 3D tool (owner request 2026-11-30).
+  const [view3d, view3dSlot] = useView3dSlot();
   const { widths } = useContext(BoardRunContext);
   // The last known width stays in the store across a remount (a refused drop resets the grid), so
   // the preview keeps sharing the panel's key while the new body is measured.
@@ -1124,7 +1140,8 @@ const DataPanelFrame = forwardRef<
   const notices = noticesOf(run, view);
   // The body's size, across message states and remounts of its chart (#90); full screen holds its own.
   const frameSize = useRef<FrameSize | null>(null);
-  const unit = view.kind === 'frame' ? unitLabel(view.spec.unit) : null;
+  const unit =
+    view.kind === 'frame' || view.kind === 'histogram' ? unitLabel(view.spec.unit) : null;
   // A stat's state (#282 Part 2a): the header tag, the failing ring and glow, the board's count.
   const health = panelHealth(view);
   useReportHealth(panel.id, health === 'failing');
@@ -1137,7 +1154,7 @@ const DataPanelFrame = forwardRef<
   const lang = primaryQuery(panel).lang;
   const expanded = primary.expanded;
   const originUnit =
-    view.kind === 'frame'
+    view.kind === 'frame' || view.kind === 'histogram'
       ? view.spec.unit
       : view.kind === 'geomap'
         ? geo.unit
@@ -1216,9 +1233,12 @@ const DataPanelFrame = forwardRef<
     }),
     [bodyCategory, act],
   );
-  const categoryLang = view.kind === 'category' || view.kind === 'pie' ? view.lang : null;
-  // A pie has no baseline ghost (T22 §4.3: compare parts in the table view).
-  const ghostLang = view.kind === 'category' ? view.lang : null;
+  const categoryLang =
+    view.kind === 'category' || view.kind === 'pie' || view.kind === 'histogram' ? view.lang : null;
+  const isHistogram = view.kind === 'histogram';
+  // A pie has no baseline ghost (T22 §4.3: compare parts in the table view); a histogram takes the
+  // toggle and draws nothing for it (T21-015).
+  const ghostLang = view.kind === 'category' || view.kind === 'histogram' ? view.lang : null;
   // A bar gauge has the table view, without the baseline ghost or the anomaly toggle (#415).
   const tableLang = categoryLang ?? (view.kind === 'bargauge' ? view.lang : null);
   const tableBody = useMemo<PanelTableBody>(
@@ -1276,21 +1296,21 @@ const DataPanelFrame = forwardRef<
       data-rank={run.rank ?? undefined}
     >
       <PanelHeader>
-        <div className={cx(styles['titles'])}>
-          <h3
-            id={headingId}
-            className={cx(styles['title'], panel.title === '' ? styles['untitled'] : undefined)}
-            title={title}
-          >
-            {title}
-          </h3>
-          {unit !== null && <p className={cx(styles['unit'])}>{t('panel.unit', { unit })}</p>}
-          <StatTag state={health} issues={statIssues(view)} />
+        <PanelTitles
+          heading="h3"
+          id={headingId}
+          title={title}
+          untitled={panel.title === ''}
+          unit={unit}
+          state={health}
+          issues={statIssues(view)}
+        >
           {notices !== null && (
             <PanelNotices title={title} completeness={notices} onNarrow={onNarrow} />
           )}
-        </div>
+        </PanelTitles>
         <div className={cx(styles['tools'])}>
+          <View3dTool entry={view3d} aria-label={t('panel.view3d', { title })} origin={() => el} />
           {explore === null ? (
             <IconButton
               icon="square-arrow-out-up-right"
@@ -1400,6 +1420,22 @@ const DataPanelFrame = forwardRef<
                       {t(anomaly ? 'panel.menu.anomalyOff' : 'panel.menu.anomalyOn')}
                     </MenuItem>
                   )}
+                  {/* No time axis (T21-015): what a histogram receives and draws nothing for. */}
+                  {isHistogram && (
+                    <MenuItem id="na-crosshair" isDisabled>
+                      {t('hist.na.crosshair')}
+                    </MenuItem>
+                  )}
+                  {isHistogram && ghost && (
+                    <MenuItem id="na-ghost" isDisabled>
+                      {t('hist.na.ghost')}
+                    </MenuItem>
+                  )}
+                  {isHistogram && anomaly && (
+                    <MenuItem id="na-anomaly" isDisabled>
+                      {t('hist.na.anomaly')}
+                    </MenuItem>
+                  )}
                 </Menu>
               </Popover>
             </MenuTrigger>
@@ -1409,23 +1445,25 @@ const DataPanelFrame = forwardRef<
       </PanelHeader>
       <div ref={bodyRef} className={cx(styles['body'])} aria-busy={shimmer ? true : undefined}>
         {shimmer && <div className={cx(styles['shimmer'])} data-shimmer="" aria-hidden="true" />}
-        <PanelBody
-          title={title}
-          view={view}
-          sizeMemo={frameSize}
-          onNarrow={
-            view.kind === 'category' || view.kind === 'bargauge' || view.kind === 'pie'
-              ? onCategoryNarrow
-              : onNarrow
-          }
-          streamHidden={full}
-          inspect={inspect}
-          selectPanelId={panel.id}
-          category={bodyCategory}
-          geo={geo}
-          table={tableBody}
-          {...(expanded === null ? {} : { query: expanded })}
-        />
+        <View3dSlotContext.Provider value={view3dSlot}>
+          <PanelBody
+            title={title}
+            view={view}
+            sizeMemo={frameSize}
+            onNarrow={
+              view.kind === 'category' || view.kind === 'bargauge' || view.kind === 'pie'
+                ? onCategoryNarrow
+                : onNarrow
+            }
+            streamHidden={full}
+            inspect={inspect}
+            selectPanelId={panel.id}
+            category={bodyCategory}
+            geo={geo}
+            table={tableBody}
+            {...(expanded === null ? {} : { query: expanded })}
+          />
+        </View3dSlotContext.Provider>
       </div>
       <PanelFullScreen
         isOpen={full}

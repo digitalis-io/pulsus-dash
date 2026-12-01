@@ -25,6 +25,7 @@ import { contextSearchString } from '../state/contextSearch';
 import { DEFAULT_LOGS, writeLogsParams } from '../state/logsParams';
 import { printTimeExpr } from '../state/timeExpr';
 import { StateEncoding, type State } from '../theme/stateEncoding';
+import { binBody, pivotLabels } from './binModel';
 import { geoModel } from './geoModel';
 import { stateBody, stateMembers } from './stateModel';
 import { logsSelector, pivotWindow } from './pivots';
@@ -239,6 +240,8 @@ function body(req: InspectRequest, tz: string): Body {
         copyValue: g.copyValue,
       };
     }
+    case 'bin':
+      return binBody(target.target, title);
     case 'logLine': {
       const ms = Number(target.tsNs / 1_000_000n);
       const level = t(LEVEL_NAME[target.level]);
@@ -291,6 +294,7 @@ function visOf(target: InspectorTarget): VisKind | 'auto' {
     }
     case 'geo':
     case 'tableRow':
+    case 'bin':
       return 'auto';
     case 'stateRun':
       return 'stateTimeline';
@@ -465,11 +469,14 @@ export function inspectorModel(req: InspectRequest, env: InspectorEnv, depth = 0
     };
   }
   const b = body(req, env.timeZone);
+  // A bin lists its series or member groups (T25-011); its chips are its group's raw labels.
+  const bin = target.type === 'bin' ? target.target : null;
   return {
     heading: req.origin.title,
     ...b,
-    members: target.type === 'stateRun' ? stateMembers(target.target) : null,
-    pivots: pivots(req, env, b.labels),
+    members:
+      target.type === 'stateRun' ? stateMembers(target.target) : bin === null ? null : bin.members,
+    pivots: pivots(req, env, bin === null ? b.labels : pivotLabels(bin)),
     query,
     actions: actions(env),
   };

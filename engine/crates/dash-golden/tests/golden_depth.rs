@@ -93,8 +93,17 @@ fn golden_3d_occlusion() {
             "other"
         }
     };
+    let rgb = |img: &Image, (x, y): (u32, u32)| {
+        let i = ((y * img.w + x) * 4) as usize;
+        [img.rgba[i], img.rgba[i + 1], img.rgba[i + 2]]
+    };
     let (front, at) = ok(render_occlusion(&t1, Pose::Default), "C2");
-    assert_eq!(hue(&front, at), "red", "lane 0 (red) in front at C2");
+    assert_eq!(
+        hue(&front, at),
+        "red",
+        "lane 0 (red) in front at C2: {:?}",
+        rgb(&front, at)
+    );
     let (behind, at) = ok(render_occlusion(&t1, Pose::Yaw(150.0)), "yaw +150°");
     assert_eq!(
         hue(&behind, at),

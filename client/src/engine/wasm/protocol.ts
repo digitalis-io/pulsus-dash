@@ -167,6 +167,11 @@ export type MainToRender =
   | { readonly t: 'probe-trap' };
 
 export type RenderToMain =
+  /**
+   * The worker's script (and its imports) has loaded and runs: the boot timeout starts here, so a
+   * slow network is not counted as a slow boot (T03 §9.3).
+   */
+  | { readonly t: 'loaded' }
   | {
       readonly t: 'status';
       readonly status: number;
@@ -174,6 +179,8 @@ export type RenderToMain =
       readonly cb: number;
       /** The shared memory (MT); the ST engine's memory is its own. */
       readonly memory?: WebAssembly.Memory;
+      /** Status 4 from a throw in the worker's boot: what threw. */
+      readonly reason?: string;
     }
   /**
    * ST (plan #68 C2d2 §3.2): a batch's buffer back after the tick that applied it; `depth` is the
@@ -265,7 +272,8 @@ export interface ViewWire {
     readonly projection:
       | { readonly kind: 'perspective'; readonly fovY: number }
       | { readonly kind: 'orthographic'; readonly halfHeight: number }
-      | { readonly kind: 'oblique'; readonly halfHeight: number };
+      | { readonly kind: 'oblique'; readonly halfHeight: number }
+      | { readonly kind: 'upright'; readonly fovY: number };
     readonly depth: number;
   };
 }

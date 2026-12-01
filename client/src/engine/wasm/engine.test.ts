@@ -92,7 +92,7 @@ interface Page {
   readonly engine: ChartEngine;
 }
 
-async function page(markFailed: () => void): Promise<Page> {
+async function page(markFailed: () => void, status = 1): Promise<Page> {
   const render: FakeWorker[] = [];
   const pools: FakeWorker[] = [];
   const c2d = fakeEngine();
@@ -127,7 +127,7 @@ async function page(markFailed: () => void): Promise<Page> {
   f.setTheme('dark');
   f.resize(300, 150, 1);
   await flush();
-  render[0]?.status();
+  render[0]?.status(status);
   await flush();
   return { render, pools, c2d, host, engine };
 }
@@ -220,15 +220,30 @@ describe('engine restart policy (T03 §9.2)', () => {
     expect(sessionStorage.getItem(KEY)).toBe('1');
   });
 
-  it('(b) a trap before any draw falls back without a restart', async () => {
+  it('(b) a trap before any draw on WebGL2 falls back without a restart', async () => {
     const { markSessionFailed } = await import('../failFlag');
-    const p = await page(markSessionFailed);
+    const p = await page(markSessionFailed, 2);
     p.render[0]?.trap();
     await flush();
     expect(p.render).toHaveLength(1);
     expect(canvases(p.host)[1]?.dataset['engine']).toBe('canvas2d');
     expect(notices(p.host)).toBe(1);
     expect(sessionStorage.getItem(KEY)).toBe('1');
+  });
+
+  it('a trap before any draw on WebGPU restarts once on WebGL2, the frames rebound there', async () => {
+    const { markSessionFailed } = await import('../failFlag');
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const p = await page(markSessionFailed, 1);
+    p.render[0]?.trap();
+    await flush();
+    expect(p.render).toHaveLength(2);
+    expect(p.render[1]?.sent[0]).toMatchObject({ t: 'boot', forceT2: true });
+    p.render[1]?.status(2);
+    await flush();
+    expect(canvases(p.host).at(-1)?.dataset['engine']).toBe('wasm-webgl2');
+    expect(p.c2d.frames).toHaveLength(0);
+    expect(sessionStorage.getItem(KEY)).toBeNull();
   });
 
   it('a restart that does not reach status 1 or 2 falls back', async () => {

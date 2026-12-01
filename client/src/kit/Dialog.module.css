@@ -99,6 +99,41 @@
   letter-spacing: var(--tracking-lg);
 }
 
+/* A small tag after the title (the 3D workspace's "3D"): the accent, outlined, the tag radius. */
+.tag {
+  display: inline-block;
+  margin-left: var(--space-2);
+  padding: 0 var(--space-1);
+  border: var(--border-hairline) solid currentcolor;
+  border-radius: var(--radius-tag);
+  color: var(--accent);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-tight);
+  vertical-align: middle;
+}
+
+/* The glass surface (VL-017 as amended, #282): the menu material where the browser can blur, so
+   the board shows faintly behind; a browser without the reduced-transparency query keeps it, an
+   explicit `reduce` or forced colours override it back to the opaque base above. */
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .glass {
+    background: var(--material-menu);
+    /* Prefixed first: the minifier keeps the last of the pair and adds what the targets need. */
+    -webkit-backdrop-filter: var(--material-filter);
+    backdrop-filter: var(--material-filter);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .glass {
+    background: var(--surface-1);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
 .wideModal {
   width: calc(100vw - var(--space-12));
 }

@@ -77,7 +77,18 @@ var (
 		{"unit", false, valueType{kind: kObject, shape: unitShape}},
 		// Board spec v10 (#204): the legend name template.
 		{"legendFormat", false, tString},
-		{"options", false, valueType{kind: kRawObject}}}
+		{"options", false, valueType{kind: kRawObject}},
+		// Board spec v24 (#408, T27 §6): the value axes, left and right.
+		{"axes", false, valueType{kind: kObject, shape: axesShape}}}
+	// Board spec v24 (#408, T27 §6): one value axis and its scale (the client's axisShape).
+	axisScaleShape = []field{{"kind", true, tString}, {"base", false, tNumber},
+		{"linearThreshold", false, tNumber}}
+	axisShape = []field{{"scale", false, valueType{kind: kObject, shape: axisScaleShape}},
+		{"softMin", false, tNumber}, {"softMax", false, tNumber}, {"min", false, tNumber},
+		{"max", false, tNumber}, {"label", false, tString}, {"decimals", false, tNumber},
+		{"placement", false, tString}}
+	axesShape = []field{{"left", false, valueType{kind: kObject, shape: axisShape}},
+		{"right", false, valueType{kind: kObject, shape: axisShape}}}
 
 	// optionFields are the keys of vis.options in OPTION_ORDER (client boards/options.ts), all
 	// optional; optionKinds lists the keys each kind allows. Both equal
@@ -123,7 +134,21 @@ var (
 		{"columns", false, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: columnShape}}},
 		{"filters", false, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: filterShape}}},
 		{"footerScope", false, tString}, {"frozen", false, tNumber}, {"track", false, tBool},
-		// The gauge version (#430, T22 §4.8.2): a bullet's target and a gauge's band ring.
+		// Board spec v20 (#405, T27 §6): a line's fill and stacking.
+		{"fillOpacity", false, tNumber}, {"gradientMode", false, tString},
+		{"stack", false, tString}, {"stackGroup", false, tString},
+		// Board spec v21 (#208, T21 §5): a histogram's bins, axis, groups and cumulative curve.
+		{"binMode", false, tString}, {"binCount", false, tNumber}, {"binWidth", false, tNumber},
+		{"scale", false, tString}, {"groupMode", false, tString}, {"cumulative", false, tString},
+		// Board spec v22 (#406, T27 §6): a line's draw style; dash is an array of numbers.
+		{"drawStyle", false, tString}, {"lineWidth", false, tNumber}, {"lineStyle", false, tString},
+		{"dash", false, valueType{kind: kArray, elem: &tNumber}}, {"showPoints", false, tString},
+		{"pointSize", false, tNumber}, {"transform", false, tString}, {"barWidth", false, tNumber},
+		{"barAlignment", false, tString},
+		// Board spec v23 (#407, T27 §6): a line's interpolation and missing data.
+		{"lineInterpolation", false, tString}, {"nulls", false, tString},
+		{"connectBelowMs", false, tNumber}, {"gapAboveMs", false, tNumber},
+		// Board spec v26 (#430, T22 §4.8.2): a bullet's target and a gauge's band ring.
 		{"target", false, tNumber}, {"bands", false, tBool}}
 	// The table's object keys (the table version, #414; the client's OPTION_OBJECT_MEMBERS): a
 	// column's field, width, visibility, cell, alignment, wrap and footer; a cell's type and the
@@ -156,8 +181,10 @@ var (
 	zoneShape      = []field{{"tz", true, tString}, {"label", true, tString}}
 	countdownShape = []field{{"to", true, tString}, {"label", true, tString}, {"after", true, tString}}
 	optionKinds    = map[string][]string{
-		"auto":          {"reducer", "parts", "target"},
-		"line":          {},
+		"auto": {"reducer", "parts", "target"},
+		"line": {"fillOpacity", "gradientMode", "stack", "stackGroup", "drawStyle", "lineWidth", "lineStyle",
+			"dash", "showPoints", "pointSize", "transform", "barWidth", "barAlignment",
+			"lineInterpolation", "nulls", "connectBelowMs", "gapAboveMs"},
 		"bars":          {},
 		"heatmap":       {},
 		"stat":          {"reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "colourMode", "textMode", "graphMode", "queryType"},
@@ -169,8 +196,9 @@ var (
 		"boardList":     {"sort", "mode", "query", "tag", "limit"},
 		"geomap":        {"reducer", "labels", "location", "size", "colour", "groupBy", "symbol", "cluster", "wheelZoom", "view"},
 		"stateTimeline": {"mappings", "showValues", "rowHeight", "perPage"},
-		"table":         {"sort", "labels", "groupBy", "rows", "reducers", "joinBy", "columns", "filters", "footerScope", "frozen"},
+		"table":         {"sort", "labels", "groupBy", "queryType", "rows", "reducers", "joinBy", "columns", "filters", "footerScope", "frozen"},
 		"bargauge":      {"reducer", "categoryBy", "sort", "orientation", "min", "max", "mode", "track"},
+		"histogram":     {"groupBy", "binMode", "binCount", "binWidth", "scale", "groupMode", "cumulative"},
 		"gauge":         {"reducer", "baselineOffset", "sort", "min", "max", "layout", "queryType", "bands"},
 		"bullet":        {"reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "queryType", "target"},
 	}

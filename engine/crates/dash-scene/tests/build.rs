@@ -68,6 +68,7 @@ fn crossfade_alpha() {
         started_ms: 1_000.0,
         now_ms: 1_075.0,
         sweep_ms: 0.0,
+        prev_stacked: None,
     });
     let (list, summary) = build(&v);
     let lines: Vec<_> = list
@@ -106,6 +107,7 @@ fn crossfade_alpha() {
         started_ms: 1_000.0,
         now_ms: 1_150.0,
         sweep_ms: 0.0,
+        prev_stacked: None,
     });
     let (done, _) = build(&v);
     assert_eq!(
@@ -138,6 +140,7 @@ fn reveal_phases() {
             started_ms: 1_000.0,
             now_ms: 1_000.0 + now,
             sweep_ms: REVEAL_MS,
+            prev_stacked: None,
         });
         build(v)
     };
