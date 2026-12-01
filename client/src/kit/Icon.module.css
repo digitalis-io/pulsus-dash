@@ -168,3 +168,67 @@
 .filter {
   mask-image: url('../icons/filter.svg');
 }
+
+.lock {
+  mask-image: url('../icons/lock.svg');
+}
+
+.list {
+  mask-image: url('../icons/list.svg');
+}
+
+.tags {
+  mask-image: url('../icons/tags.svg');
+}
+
+.compass {
+  mask-image: url('../icons/compass.svg');
+}
+
+.code {
+  mask-image: url('../icons/code.svg');
+}
+
+.zap {
+  mask-image: url('../icons/zap.svg');
+}
+
+.sparkles {
+  mask-image: url('../icons/sparkles.svg');
+}
+
+.pin {
+  mask-image: url('../icons/pin.svg');
+}
+
+.bell {
+  mask-image: url('../icons/bell.svg');
+}
+
+.layers {
+  mask-image: url('../icons/layers.svg');
+}
+
+.hexagon {
+  mask-image: url('../icons/hexagon.svg');
+}
+
+.server {
+  mask-image: url('../icons/server.svg');
+}
+
+.network {
+  mask-image: url('../icons/network.svg');
+}
+
+.boxes {
+  mask-image: url('../icons/boxes.svg');
+}
+
+.briefcase {
+  mask-image: url('../icons/briefcase.svg');
+}
+
+.listTree {
+  mask-image: url('../icons/list-tree.svg');
+}

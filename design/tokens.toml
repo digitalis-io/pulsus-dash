@@ -159,6 +159,17 @@ reduced = "#B4BCC8"
 # A failing board panel's glow (#282 Part 2a, VL-004 as amended): failing at 15 %. A state token:
 # only theme/stateEncoding.module.css uses it.
 failing-glow = "#E0457B26"
+# The modal surfaces' colour and depth (owner decision 2026-12-01, T08 §4.4, T25 §4.4): the
+# accent's wash behind a dialog's or popover's header (12 % on dark); a sheen at the top of a
+# drawer, dialog or popover; the primary button's top highlight; the text on a solid level or state
+# chip; the Inspector's log line card under its level tint; and every other Inspector section's
+# faint tint, for rhythm.
+accent-wash = "#4D9BFF1F"
+surface-sheen = "#FFFFFF0A"
+accent-sheen = "#FFFFFF1F"
+text-on-tint = "#0E1014"
+code-surface = "#0F1115"
+section-alt = "#FFFFFF05"
 
 [color.light]
 canvas = "#F2F3F6"
@@ -296,6 +307,15 @@ category-other = "#6B7280"
 reduced = "#4B5361"
 # A failing board panel's glow (#282 Part 2a): failing at 10 %.
 failing-glow = "#B8285C1A"
+# The modal surfaces (owner decision 2026-12-01): the accent's wash at 7 %, a cool sheen (the
+# accent at 3 %), the primary button's highlight, white on a solid level or state chip, a cool
+# paper for the log line card and a faint ink tint for alternate sections.
+accent-wash = "#185FCC12"
+surface-sheen = "#185FCC08"
+accent-sheen = "#FFFFFF2E"
+text-on-tint = "#FFFFFF"
+code-surface = "#F6F8FB"
+section-alt = "#1C223305"
 
 # Spacing scale (px).
 [space]
@@ -413,6 +433,16 @@ depth-fade = 0.25
 # at this alpha at the stroke, the selected lane's stronger; none under forced colours.
 glow = 0.2
 glow-selected = 0.45
+# The Inspector's context accent (owner decision 2026-12-01, T25 §4.4): its header tint and the
+# radial glow behind it, on dark and on light (light surfaces need less); the log line card's level
+# tint; the accent glint at the left of each section's hairline.
+tint-header = 0.12
+tint-header-light = 0.08
+tint-glow = 0.08
+tint-glow-light = 0.1
+tint-card = 0.1
+tint-card-light = 0.07
+divider-glint = 0.4
 
 [border]
 hairline = 1
