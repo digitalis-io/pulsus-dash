@@ -227,3 +227,32 @@ describe('unit:stat-bounds', () => {
     expect(plan(r, undefined, { thresholds: null }).spec.valueRange).toBeUndefined();
   });
 });
+
+describe('stat on a LogQL count (T27-002, owner decision 2026-12-01)', () => {
+  it('the sparkline draws a step with no sample as 0; the value keeps its reducer', () => {
+    const series = [
+      {
+        key: fkey(1),
+        labels: { host: 'a' },
+        timestamps: Float64Array.of(0, 10, 20, 30, 40, 50),
+        values: Float64Array.of(NaN, 3, NaN, NaN, 5, NaN),
+      },
+    ];
+    const plainR: ExploreResult = {
+      kind: 'series',
+      source: 'range',
+      series,
+      stepMs: 10,
+      completeness: COMPLETE,
+    };
+    const r: ExploreResult = { ...plainR, countLike: true };
+    const o = { sort: 'none' as const, thresholds: null, legendFormat: null };
+    const [mean] = statTiles(r, null, { ...o, reducer: 'mean' });
+    expect(mean?.value).toBe(4);
+    expect(Array.from(mean?.spark?.values ?? [])).toEqual([0, 3, 0, 0, 5, 0]);
+    expect(statTiles(r, null, { ...o, reducer: 'count' })[0]?.value).toBe(2);
+    expect(statTiles(r, null, { ...o, reducer: 'last' })[0]?.value).toBe(5);
+    const plain = statTiles(plainR, null, { ...o, reducer: 'mean' })[0];
+    expect(Number.isNaN(plain?.spark?.values[0])).toBe(true);
+  });
+});

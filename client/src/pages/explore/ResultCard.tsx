@@ -42,6 +42,9 @@ import { barAction, type BarContext } from '../../vis/barAction';
 import type { BarchartModel } from '../../vis/barchart';
 import type { FramePlan } from '../../vis/framePlan';
 import { panelUnits } from '../../vis/units';
+import type { RankBy, RankEntry } from '../../boards/rank';
+import { PanelRankNote } from '../board/PanelRankNote';
+import { RankByField } from '../board/RankByField';
 import { View3dTool } from '../../panels/View3DButton';
 import pageStyles from '../pages.module.css';
 import { CompletenessNotice } from './CompletenessNotice';
@@ -74,6 +77,8 @@ export interface ResultCardProps {
   readonly onIsolate: ((key: string) => void) | null;
   readonly onVis: (v: VisParam) => void;
   readonly onRate: () => void;
+  /** Rank series by (#543): the URL's `rank`. */
+  readonly onRank: (r: RankBy) => void;
   readonly onNarrow: () => void;
   readonly chartRef: RefCallback<HTMLDivElement>;
 }
@@ -127,6 +132,11 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
   const shimmer = useDelayedFlag(p.run.fetching && !quiet, SHIMMER_DELAY_MS);
   const empty = p.q === '';
   const rateCandidate = shown?.planned.rateCandidate === true;
+  const { onRank } = p;
+  // The stable top-k note (#543): the set kept, or why the query ran per step.
+  const plannedRank = shown?.planned.rank;
+  const rankEntries: readonly RankEntry[] =
+    plannedRank === undefined ? [] : [{ ref: 'A', rank: plannedRank }];
   const sent = shown !== null && shown.planned.query !== shown.text ? shown.planned.query : null;
   // Explore stores no unit (T22-015): `/s` after the rate rewrite, else none; a heatmap's table
   // rows are its bucket series, in the count unit.
@@ -219,6 +229,16 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
                 {t('explore.rate.label')}
               </ToggleButton>
             )}
+            <RankByField
+              kind={p.params.vis}
+              text={p.q}
+              value={p.params.rank}
+              readOnly={false}
+              onChange={(rank) => {
+                onRank(rank ?? 'mean');
+              }}
+            />
+            {rankEntries.length > 0 && <PanelRankNote entries={rankEntries} />}
             <span className={cx(styles['spacer'])} />
             {sent !== null && (
               <span className={cx(styles['sent'])} title={t('explore.sent', { query: sent })}>

@@ -457,7 +457,7 @@ export function PanelEditor({
   // The panel's own body width, so the preview sends what the panel sends; its own as a fallback.
   const [previewBody, ownWidth] = useElementWidth<HTMLDivElement>();
   const shared = usePanelWidth(panel.id);
-  const { run, refs } = usePanelRuns({
+  const { run, refs, ranks } = usePanelRuns({
     tenant,
     panel,
     texts: runTexts,
@@ -548,7 +548,13 @@ export function PanelEditor({
         <div ref={workspace} className={cx(styles['editorWorkspace'])} data-editor-workspace="">
           <div ref={mainColumn} className={cx(styles['editorMain'])}>
             <div className={cx(styles['editorPreview'])}>
-              <PanelPreview panel={panel} run={run} refs={refs} bodyRef={previewBody} />
+              <PanelPreview
+                panel={panel}
+                run={run}
+                refs={refs}
+                ranks={ranks}
+                bodyRef={previewBody}
+              />
             </div>
             <SplitHandle
               which="preview"
@@ -568,9 +574,14 @@ export function PanelEditor({
                     onChange(
                       withQueries(
                         panel,
-                        panelQueries(panel).map((q) =>
-                          q.lang === 'expression' ? q : { ...q, lang },
-                        ),
+                        panelQueries(panel).map((q) => {
+                          if (q.lang === 'expression') return q;
+                          // A rankBy is PromQL's (board.query.rankBy.lang, #543).
+                          const { rankBy, ...rest } = q;
+                          return lang === 'promql' && rankBy !== undefined
+                            ? { ...rest, lang, rankBy }
+                            : { ...rest, lang };
+                        }),
                       ),
                     );
                   }}

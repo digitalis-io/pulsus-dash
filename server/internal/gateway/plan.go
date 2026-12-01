@@ -121,7 +121,32 @@ func toAPIPlanned(w promplan.PlannedWire) *api.PlannedQuery {
 		v := w.RateWindowMs
 		p.RateWindowMs = &v
 	}
+	if r := w.Rank; r != nil {
+		p.Rank = toAPIRank(*r)
+	}
 	return p
+}
+
+// toAPIRank is the OpenAPI PlannedRank of a plan's rank: the members RankWire writes.
+func toAPIRank(r promplan.RankWire) *api.PlannedRank {
+	out := &api.PlannedRank{Applied: r.Applied, By: api.PlannedRankBy(r.By)}
+	if r.Op != "" {
+		op, k := api.PlannedRankOp(r.Op), r.K
+		out.Op, out.K = &op, &k
+	}
+	if r.Grouped {
+		g := true
+		out.Grouped = &g
+	}
+	if r.Reason != "" {
+		reason := api.PlannedRankReason(r.Reason)
+		out.Reason = &reason
+	}
+	if r.Series != 0 {
+		n := r.Series
+		out.Series = &n
+	}
+	return out
 }
 
 // appendPlanned appends the planned member's object, members in PlannedWire order.
@@ -151,6 +176,36 @@ func appendPlanned(b []byte, w promplan.PlannedWire) []byte {
 	if w.RateWindowMs != 0 {
 		b = append(b, `,"rate_window_ms":`...)
 		b = strconv.AppendInt(b, w.RateWindowMs, 10)
+	}
+	if r := w.Rank; r != nil {
+		b = appendRank(append(b, `,"rank":`...), *r)
+	}
+	return append(b, '}')
+}
+
+// appendRank appends a plan's rank object (T07-032), members in RankWire order, the empty ones
+// left out.
+func appendRank(b []byte, r promplan.RankWire) []byte {
+	b = append(b, `{"applied":`...)
+	b = strconv.AppendBool(b, r.Applied)
+	if r.Op != "" {
+		b = append(b, `,"op":`...)
+		b = appendString(b, r.Op)
+		b = append(b, `,"k":`...)
+		b = strconv.AppendInt(b, int64(r.K), 10)
+	}
+	if r.Grouped {
+		b = append(b, `,"grouped":true`...)
+	}
+	b = append(b, `,"by":`...)
+	b = appendString(b, r.By)
+	if r.Reason != "" {
+		b = append(b, `,"reason":`...)
+		b = appendString(b, r.Reason)
+	}
+	if r.Series != 0 {
+		b = append(b, `,"series":`...)
+		b = strconv.AppendInt(b, int64(r.Series), 10)
 	}
 	return append(b, '}')
 }

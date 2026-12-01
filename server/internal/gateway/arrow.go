@@ -15,11 +15,18 @@ import (
 	promplan "github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/prom"
 )
 
+// frameSource is what the range writers read (prom.Stream's method set): the upstream stream, or a
+// stable top-k's selection over it (T07-032).
+type frameSource interface {
+	Next() (*pulsusdb.Series, error)
+	Completeness() pulsusdb.Completeness
+}
+
 // Test seams of the range route's DSF tests (arrow_test.go): the writer's limits and the read of
-// the next upstream series. Production code never changes them.
+// the next series. Production code never changes them.
 var (
 	arrowLimits = arrowwire.DefaultLimits
-	nextSeries  = (*pulsusdb.ResultStream).Next
+	nextSeries  = func(s frameSource) (*pulsusdb.Series, error) { return s.Next() }
 )
 
 // dsfMediaType is arrowwire.ContentType without its parameters.
@@ -138,7 +145,7 @@ func (s *arrowStream) end(o outcome) {
 // read) is the JSON route's, so the upstream request is the same for both formats. A failure after
 // the header is written in band (error/1 and a partial coverage), never by a reset.
 func (q *dataRoutes) streamArrow(w http.ResponseWriter, r *http.Request, rc *core.RequestCtx, h streamHead,
-	planned promplan.Planned, rs *pulsusdb.ResultStream, g pulsusdb.Grid, from int64, first *pulsusdb.Series) {
+	planned promplan.Planned, rs frameSource, g pulsusdb.Grid, from int64, first *pulsusdb.Series) {
 	w.Header().Set("Content-Type", arrowwire.ContentType)
 	w.WriteHeader(http.StatusOK)
 	bw := bufio.NewWriterSize(w, streamBuffer)
@@ -190,7 +197,7 @@ func (q *dataRoutes) streamArrow(w http.ResponseWriter, r *http.Request, rc *cor
 // fail closes the part for an upstream error after the header (§3.2 step 5): the completeness so
 // far, the position mapped to the raw text, the class's error/1 row; nothing if the client went
 // away.
-func (s *arrowStream) fail(part *arrowwire.GridPart, err error, rs *pulsusdb.ResultStream, h streamHead, planned promplan.Planned) {
+func (s *arrowStream) fail(part *arrowwire.GridPart, err error, rs frameSource, h streamHead, planned promplan.Planned) {
 	if s.r.Context().Err() != nil {
 		return
 	}

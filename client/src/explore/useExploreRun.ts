@@ -22,10 +22,11 @@ import type { RunAt } from '../vis/useComparisonLayers';
 import { useRangeStore } from '../data/useRangeStore';
 import { chunkable, planRangeView } from '../boards/rangeView';
 import { StoreBypass, type Assembled } from '../data/rangeStore';
-import type { PlannedQuery } from '../data/decode';
+import type { PlannedQuery, RankStat } from '../data/decode';
+import { rankToSend, type RankBy } from '../boards/rank';
 import type { LabelFilter } from '../api/types';
 import type { QueryLanguage } from '../editor/lang/types';
-import { fromInstant, fromRange, type ExploreResult } from '../vis/autovis';
+import { fromInstant, fromRange, type ExploreResult, type VisParam } from '../vis/autovis';
 import type { FramePlan } from '../vis/framePlan';
 import { overQueryLimit } from './querySize';
 
@@ -85,6 +86,9 @@ export interface RunInput {
   readonly epoch?: number;
   /** The label filters the server adds to every selector (#193); absent = none. */
   readonly filters?: readonly LabelFilter[];
+  /** The vis Explore draws (`params.vis`) and the rank chosen (#543); absent = auto and mean. */
+  readonly vis?: VisParam;
+  readonly rankBy?: RankBy;
 }
 
 /** True when the language (or `degraded`) and the step are known: the inputs of a run. */
@@ -114,8 +118,8 @@ export function refusalOf(text: string): 'queryTooLarge' | null {
 }
 
 /**
- * `['data', 'explore', tenant, q, kind, rate, fromMs, toMs, step]`, then the filters' JSON when
- * there are any (#193).
+ * `['data', 'explore', tenant, q, kind, rate, fromMs, toMs, step, rank]` (`rank`: the stable top-k
+ * statistic sent, null for none, #543), then the filters' JSON when there are any (#193).
  */
 export function exploreRunKey(
   tenant: string,
@@ -124,9 +128,10 @@ export function exploreRunKey(
   rate: boolean,
   w: { readonly fromMs: number; readonly toMs: number },
   stepMs: number,
+  rank: RankStat | null = null,
   filters = '[]',
 ): readonly unknown[] {
-  const k = ['data', 'explore', tenant, q, kind, rate, w.fromMs, w.toMs, stepMs];
+  const k = ['data', 'explore', tenant, q, kind, rate, w.fromMs, w.toMs, stepMs, rank];
   return filters === '[]' ? k : [...k, filters];
 }
 
@@ -148,7 +153,7 @@ interface Last {
 }
 
 /** The filters' JSON of an `exploreRunKey` (`[]` when the key has none). */
-const keyFilters = (k: readonly unknown[]): unknown => (k.length > 9 ? k[9] : '[]');
+const keyFilters = (k: readonly unknown[]): unknown => (k.length > 10 ? k[10] : '[]');
 
 export function useExploreRun(a: RunInput): ExploreRun {
   const api = useApi();
@@ -159,6 +164,9 @@ export function useExploreRun(a: RunInput): ExploreRun {
   const filters = a.filters ?? NO_FILTERS;
   const fJson = filtersJson(filters);
   const kind = useMemo(() => runKind(q, lang, degraded), [q, lang, degraded]);
+  // Stable top-k (#543, §3.5): a range run of a ranked vis (Auto too: a range Auto is never a stat)
+  // sends its statistic, and never goes through the range store.
+  const rank = kind === 'range' ? rankToSend(a.vis ?? 'auto', a.rankBy, q) : null;
   const refusal = useMemo(() => refusalOf(q), [q]);
   const widthRef = useRef(a.widthPx);
   useLayoutEffect(() => {
@@ -169,8 +177,8 @@ export function useExploreRun(a: RunInput): ExploreRun {
     () =>
       kind === null || stepMs === null
         ? ['data', 'explore', tenant, q, null]
-        : exploreRunKey(tenant, q, kind, rate, { fromMs, toMs }, stepMs, fJson),
-    [tenant, q, kind, rate, fromMs, toMs, stepMs, fJson],
+        : exploreRunKey(tenant, q, kind, rate, { fromMs, toMs }, stepMs, rank, fJson),
+    [tenant, q, kind, rate, fromMs, toMs, stepMs, rank, fJson],
   );
 
   // The range run through the page's range store (#304 Part B §2), with Part A's eligibility;
@@ -194,6 +202,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
     () =>
       store.enabled &&
       kind === 'range' &&
+      rank === null &&
       stepMs !== null &&
       chunkable(q) &&
       widthPx !== null &&
@@ -212,7 +221,22 @@ export function useExploreRun(a: RunInput): ExploreRun {
             anchorMs,
           })
         : null,
-    [store, kind, stepMs, q, widthPx, tenant, scope, rate, fromMs, toMs, epoch, anchorMs, fJson],
+    [
+      store,
+      kind,
+      rank,
+      stepMs,
+      q,
+      widthPx,
+      tenant,
+      scope,
+      rate,
+      fromMs,
+      toMs,
+      epoch,
+      anchorMs,
+      fJson,
+    ],
   );
   const bypassed = useSyncExternalStore(
     (cb) => store.subscribe(planned?.idKey ?? '', cb),
@@ -281,6 +305,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
               widthPx: widthRef.current ?? 0,
               rate,
               stepMs,
+              ...(rank === null ? {} : { rank }),
               priority,
               ...(filters.length === 0 ? {} : { filters }),
             },
@@ -352,6 +377,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
             widthPx: a.widthPx ?? 0,
             rate,
             stepMs: stepMs ?? 0,
+            ...(rank === null ? {} : { rank }),
             priority,
             ...(filters.length === 0 ? {} : { filters }),
           },
@@ -361,7 +387,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
       const result = fromRange(r);
       return result.kind === 'series' ? result.series : [];
     },
-    [stepMs, store, api, tenant, q, rate, filters, a.widthPx],
+    [stepMs, store, api, tenant, q, rate, filters, a.widthPx, rank],
   );
   const runAt: RunAt | undefined = kind !== 'range' || stepMs === null ? undefined : runShifted;
   const runScope = useMemo(() => JSON.stringify([...key, epoch, scope]), [key, epoch, scope]);

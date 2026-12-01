@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.3-rc · 2026-11-30 |
+| **Version** | 1.4-rc · 2026-12-01 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -408,6 +408,11 @@ The authoring UI needs live numbers while the threshold is dragged (ALR-011).
    collapse firings that the same route would have sent as one page.
 4. **Preview notification**: one backtested firing is rendered through the real template engine
    (§4.11) and chart renderer (§4.12), for every integration the rule routes to (ALR-013).
+
+**No stable top-k (#543).** The evaluator and the backtest send no `rank`
+([T07](T07-scene-query-planner.md) T07-032): a `topk` or `bottomk` evaluates per step, as PromQL
+and the rule's own evaluation do, so a chart-bound rule (ALR-095) backtests what it will page on,
+even when its panel draws a set ranked over the window.
 
 SLO burn and anomaly kinds backtest the same way over their generated expressions; composite
 backtest simulates children first. **Before/after** (ALR-046): two rule versions are simulated over
@@ -1239,6 +1244,7 @@ credentials.
 | 1.2-rc | 2026-11-21 | [ADR-0021](../adr/0021-query-planning-is-server-side.md): §4.2 evaluation queries are planned by `prom.Plan` with the rule interval as step and the rule's stored `vars` and `rate`; a rule made from a panel stores the raw query and inputs |
 | 1.2-rc | 2026-11-21 | Design review r2 of the ADR-0021 PR: a rule created from a panel stores the panel's planning step (`plan_step_ms`) and is planned with it; the evaluation interval only sets the cadence; a hand-written rule plans with its interval; `unit:plan-parity` panel-to-rule case |
 | 1.3-rc | 2026-11-30 | Owner requirement (2026-11-30), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md): new §4.17 (authoring paths, links, link state, lifecycle, overlays, inline editor, promotion) with T16-030 to T16-035; §5.1 prefill takes `source` and `promote`; new §5.3 rule spec, link schema and routes; §6 `alert_rule_links`; §8 T16-036 authoring and link permissions; §10 authoring gates; Satisfies rows for ALR-088 to ALR-104, ALR-010 and ALR-040 extended |
+| 1.4-rc | 2026-12-01 | #543: §4.5 the evaluator and the backtest send no `rank`: a top-k evaluates per step (T07-032) |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

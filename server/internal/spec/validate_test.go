@@ -640,3 +640,54 @@ func TestLegendFormat(t *testing.T) {
 		})
 	}
 }
+
+// v28CanonicalSHA256 is the SHA-256 of v28-rank.json's canonical form; boards/spec.test.ts holds
+// the same value, so the two canonical forms are byte-equal.
+const v28CanonicalSHA256 = "57eea3c195fd98730471c33d764834a644cbc5006526f1757f37086393a2b791"
+
+// unit:board-spec-rank (#543; SRF-079 AC 4, T24 §5.0): board spec v28, the rank version. The
+// fixture holds a query ranked by max, one per step, a multi-query ref by p95 beside an expression
+// and a bottomk by last value in a section; its first panel's query carries rankBy, for
+// itest:board-spec-old-binary. It is valid and readable by this version only, round-trips
+// canonically, and v27 upcasts unchanged.
+func TestV28RankFixture(t *testing.T) {
+	raw := fixture(t, "v28-rank.json")
+	b, err := ParseNewBoard(raw)
+	if err != nil {
+		t.Fatalf("ParseNewBoard: %v", err)
+	}
+	c, err := Canonical(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := Canonical(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(c) != string(want) {
+		t.Errorf("Canonical(board) = %s\nwant Canonical(raw) = %s", c, want)
+	}
+	h := ContentHash(c)
+	if got := fmt.Sprintf("%x", h[:]); got != v28CanonicalSHA256 {
+		t.Errorf("ContentHash = %s, want %s", got, v28CanonicalSHA256)
+	}
+	for i, wantBy := range []string{"max", "step"} {
+		q := b.Panels[i].Query
+		if q == nil || q.RankBy == nil || *q.RankBy != wantBy {
+			t.Errorf("panel %d query %+v, want rankBy %s", i, q, wantBy)
+		}
+	}
+	if r := b.Panels[2].Queries[0].RankBy; r == nil || *r != "p95" {
+		t.Errorf("ref A rankBy %v, want p95", r)
+	}
+	v27 := fixture(t, "v27-colour-by.json")
+	if _, err := DecodeBoardUpTo(v27, 27, 28); err != nil {
+		t.Errorf("DecodeBoardUpTo(v27-colour-by, 27, 28): %v", err)
+	}
+	if _, err := DecodeBoardUpTo(raw, 28, 27); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoardUpTo(v28, 28, 27) = %v, want ErrSchemaTooNew", err)
+	}
+	if _, err := DecodeBoard(raw, 29); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoard(v28, 29) = %v, want ErrSchemaTooNew", err)
+	}
+}

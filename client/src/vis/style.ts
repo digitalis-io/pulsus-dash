@@ -44,6 +44,12 @@ export const AUTO_STYLE: LineStyle = Object.freeze({ fill: 'auto', stack: null }
  */
 export const BOARD_STYLE: LineStyle = Object.freeze({ fill: 'auto', stack: null, points: 'auto' });
 
+/** `nulls` `zero` (T27-002): the default of a LogQL count of log lines (owner decision 2026-12-01). */
+export const ZERO_NULLS: NullsStyle = Object.freeze({ mode: 'zero' });
+
+/** Explore's line of a LogQL count of log lines: the ADR-0036 picture, a missing step drawn as 0. */
+export const COUNT_STYLE: LineStyle = Object.freeze({ ...AUTO_STYLE, nulls: ZERO_NULLS });
+
 /** The fill of the options (T27-003): absent `fillOpacity` = auto; `gradientMode` absent = none. */
 function fillOf(o: VisOptions | undefined): FillStyle {
   if (o?.fillOpacity === undefined) return 'auto';
@@ -89,13 +95,16 @@ function nullsStyleOf(o: VisOptions | undefined): NullsStyle | null {
  * always (its board default is `auto`, T27 §6); and the interpolation members (T27-002, #407),
  * each only when it is not its default.
  */
-function drawMembersOf(o: VisOptions | undefined): Omit<LineStyle, 'fill' | 'stack'> {
+function drawMembersOf(
+  o: VisOptions | undefined,
+  defaultNulls: NullsStyle | null,
+): Omit<LineStyle, 'fill' | 'stack'> {
   const bar =
     o?.barWidth === undefined && o?.barAlignment === undefined
       ? undefined
       : { width: o.barWidth ?? DEFAULT_BAR.width, align: o.barAlignment ?? DEFAULT_BAR.align };
   const dash = dashOf(o);
-  const nulls = nullsStyleOf(o);
+  const nulls = o?.nulls === undefined ? defaultNulls : nullsStyleOf(o);
   const interpolation = o?.lineInterpolation;
   return {
     points: o?.showPoints ?? 'auto',
@@ -113,10 +122,15 @@ function drawMembersOf(o: VisOptions | undefined): Omit<LineStyle, 'fill' | 'sta
 
 /**
  * The panel-level style of a line panel's (valid) options: the fill and stack (#405), and the
- * draw members (#406), with the board's `showPoints` default, `auto`.
+ * draw members (#406), with the board's `showPoints` default, `auto`. `defaultNulls` is the
+ * missing-value handling when the options set no `nulls` (null: `gap`); a LogQL count of log lines
+ * passes `zero` (T27-002, owner decision 2026-12-01). An explicit `nulls` always wins.
  */
-export function resolveStyle(o: VisOptions | undefined): LineStyle {
-  const s: LineStyle = { fill: fillOf(o), stack: stackOf(o), ...drawMembersOf(o) };
+export function resolveStyle(
+  o: VisOptions | undefined,
+  defaultNulls: NullsStyle | null = null,
+): LineStyle {
+  const s: LineStyle = { fill: fillOf(o), stack: stackOf(o), ...drawMembersOf(o, defaultNulls) };
   const plain = s.fill === 'auto' && s.stack === null && Object.keys(s).length === 3;
   return plain && s.points === 'auto' ? BOARD_STYLE : s;
 }

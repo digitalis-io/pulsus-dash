@@ -11,6 +11,7 @@ import {
   REVEAL_FADE_MS,
   REVEAL_MS,
   revealAt,
+  sameKeys,
   smooth,
   SpanTween,
 } from './morph';
@@ -95,5 +96,21 @@ describe('refresh follow timing', () => {
     const end = t.at(1_000 + FOLLOW_MS);
     expect(end.done).toBe(true);
     expect(end.span).toBe(b);
+  });
+});
+
+// sameKeys (#543, T27-015): a ranked set that changed crossfades on a follow.
+describe('sameKeys crossfade', () => {
+  const s = (key: string) => ({
+    key,
+    labels: {},
+    timestamps: new Float64Array([0]),
+    values: new Float64Array([1]),
+  });
+  it('the same keys in any order, or not', () => {
+    expect(sameKeys([s('a'), s('b')], [s('b'), s('a')])).toBe(true);
+    expect(sameKeys([s('a'), s('b')], [s('a'), s('c')])).toBe(false);
+    expect(sameKeys([s('a'), s('b')], [s('a')])).toBe(false);
+    expect(sameKeys([], [])).toBe(true);
   });
 });
