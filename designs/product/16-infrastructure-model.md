@@ -168,7 +168,8 @@ one highlights its runs-on thread to the VM's building.
 
 Engineers think of a cloud estate in the shape of the provider's reference-architecture diagrams:
 nested group boxes (cloud, region, network, zone, subnet) and a recognisable icon per service. The
-Architecture style draws the estate that way, in isometric 3D, while keeping health legible.
+Architecture style draws the estate with those visual cues, laid out as a real 3D structure (tiers as floors),
+while keeping health legible.
 Mockup: [33-aws-region-3d](../mockups/33-aws-region-3d.svg).
 
 #### INF-034 — Architecture style
@@ -176,14 +177,19 @@ Mockup: [33-aws-region-3d](../mockups/33-aws-region-3d.svg).
 
 The City and Infra views SHOULD offer a **Style** switch, Neutral (default) or Architecture, per user
 and per view. In the Architecture style:
-- containment and network groups MUST be drawn as stacked isometric trays following the provider's
-  diagram conventions (cloud › region › virtual network › zone › subnet, plus scaling and cluster
-  groups), each with a corner tag;
+- the layout MUST use all three dimensions, not a tilted 2D diagram: the virtual network is a glass
+  building whose **floors are tiers**, request flow running top to bottom (edge above the roof, then
+  public, application and data floors); availability zones are vertical slices through every floor;
+  regional managed services (key-value tables, object storage, queues) stand outside the building
+  on the region ground; external dependencies stand beyond the cloud boundary. The Orbit camera
+  (perspective, not isometric) applies;
+- groups keep the provider's diagram conventions as hints: edge colours and corner tags for cloud,
+  region, virtual network, zone, subnet, scaling and cluster groups;
 - each service MUST be drawn as an extruded icon tile with a service glyph and category colour from
   the provider's mapping pack ([T12](../technical/T12-entity-catalogue.md)), with Dash-drawn glyphs
   and never the provider's own artwork unless its licence allows redistribution;
-- the layout MUST read left to right along the request path (users and edge → load balancing →
-  compute → data), computed from dependency edges, with clean orthogonal arrows;
+- tier assignment MUST be computed from class and dependency edges (edge → load balancing →
+  compute → data); request paths are drawn as 3D tubes that descend through the floors;
 - health MUST be shown only by a state badge (glyph + state colour) on the tile and a state-coloured
   ring beneath it. Healthy tiles carry no badge. Category colours that are close to a state colour
   MUST be shifted for the session so that no tile face can be mistaken for a state (checked by
@@ -191,9 +197,10 @@ and per view. In the Architecture style:
 - selection, the lit causal path, layers and the docked 2D panel MUST behave as in the Neutral style.
 
 *Acceptance:* Given eu-west-1 of the mixed-estate fixture, when the user switches the City view to
-Architecture, then the Cloud, Region, VPC, three AZ and subnet trays are drawn with their tags; the
-CDN, firewall, load balancer, cluster, nodes, key-value tables and relational database appear as
-icon tiles in request-path order; only the degraded load balancer, the degraded workload and the
+Architecture, then the VPC is drawn as a building with public, application and data floors cut by
+three AZ slices; the CDN and firewall float above the roof; the cluster nodes stand on the
+application floor and the relational database on the data floor; the key-value tables stand outside
+the building; only the degraded load balancer, the degraded workload and the
 throttled table carry badges; and switching back to Neutral keeps focus and selection.
 
 ## 5. Clouds
