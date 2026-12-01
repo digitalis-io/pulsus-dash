@@ -454,7 +454,7 @@ list (`TextRemovals`) is loaded through the same entry.
 
 `ci:dep-audit` fails the build if any Markdown module reaches the board route's static closure
 ([the module rules](supply-chain.md#markdown)). `ci:bundle-size` requires the entry as a dynamic
-entry and keeps its chunk under the 120 KB lazy-chunk budget.
+entry and keeps its chunk under the 122 KB lazy-chunk budget.
 
 ### Variables (T24-008) and M0
 
