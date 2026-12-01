@@ -31,6 +31,7 @@ import { LEVEL_GLYPH, LEVEL_NAME } from '../logs/levels';
 import { StateEncoding } from '../theme/stateEncoding';
 import { labelHue, labelKind, type InspectorAccent, type LabelKind } from './accent';
 import { highlightQuery, lineFilterTerms, markLine } from './highlight';
+import accentStyles from './accent.module.css';
 import styles from './Inspector.module.css';
 import {
   membersView,
@@ -138,17 +139,17 @@ const ACTION_ICON: Readonly<Record<InspectorAction['id'], IconName>> = {
 };
 
 /** `series-1`…`series-8` as a class that sets `--hue`. */
-const hueClass = (i: number): string | undefined => styles[`hue${String((i % 8) + 1)}`];
+const hueClass = (i: number): string | undefined => accentStyles[`hue${String((i % 8) + 1)}`];
 
 /** The layer's accent classes: `--ins-accent` (fills, bands, glows) and `--ins-ink` (chips, icons). */
 function accentClass(a: InspectorAccent): string | undefined {
   switch (a.kind) {
     case 'level':
-      return styles[`level-${a.level}`];
+      return accentStyles[`level-${a.level}`];
     case 'state':
-      return cx(styles['stateAccent'], StateEncoding[a.state].className);
+      return cx(accentStyles['stateAccent'], StateEncoding[a.state].className);
     case 'series':
-      return styles[`s${String((a.index % 8) + 1)}`];
+      return accentStyles[`s${String((a.index % 8) + 1)}`];
     case 'none':
       return undefined;
   }

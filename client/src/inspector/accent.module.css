@@ -1,0 +1,115 @@
+/*
+ * The Inspector's context accent classes (owner decision 2026-12-01, T25 §4.4), set on a view's
+ * layer: `--ins-accent` (bands, tints, glows) and `--ins-ink` (chips, icons, marks; text-grade) for
+ * a log line's level, a state (with theme/stateEncoding's class, which sets `--state-colour` and
+ * `--state-text`) or a series; and `--hue`, a label key's hashed series colour. The default (the
+ * accent) is on `.layer` in Inspector.module.css.
+ */
+.level-critical {
+  --ins-accent: var(--level-critical);
+  --ins-ink: var(--level-critical);
+}
+
+.level-error {
+  --ins-accent: var(--level-error);
+  --ins-ink: var(--level-error);
+}
+
+.level-warn {
+  --ins-accent: var(--level-warn);
+  --ins-ink: var(--level-warn);
+}
+
+.level-info {
+  --ins-accent: var(--level-info);
+  --ins-ink: var(--level-info);
+}
+
+/* Debug is quiet: grey, not its stream hue (owner decision 2026-12-01). */
+.level-debug {
+  --ins-accent: var(--text-muted);
+  --ins-ink: var(--text-muted);
+}
+
+.level-trace {
+  --ins-accent: var(--level-trace);
+  --ins-ink: var(--level-trace);
+}
+
+.stateAccent {
+  --ins-accent: var(--state-colour);
+  --ins-ink: var(--state-text);
+}
+
+.s1 {
+  --ins-accent: var(--series-1);
+  --ins-ink: var(--series-1);
+}
+
+.s2 {
+  --ins-accent: var(--series-2);
+  --ins-ink: var(--series-2);
+}
+
+.s3 {
+  --ins-accent: var(--series-3);
+  --ins-ink: var(--series-3);
+}
+
+.s4 {
+  --ins-accent: var(--series-4);
+  --ins-ink: var(--series-4);
+}
+
+.s5 {
+  --ins-accent: var(--series-5);
+  --ins-ink: var(--series-5);
+}
+
+.s6 {
+  --ins-accent: var(--series-6);
+  --ins-ink: var(--series-6);
+}
+
+.s7 {
+  --ins-accent: var(--series-7);
+  --ins-ink: var(--series-7);
+}
+
+.s8 {
+  --ins-accent: var(--series-8);
+  --ins-ink: var(--series-8);
+}
+
+/* A label key's hue (its dot, icon and Label filter chip): a series colour hashed from the key. */
+.hue1 {
+  --hue: var(--series-1);
+}
+
+.hue2 {
+  --hue: var(--series-2);
+}
+
+.hue3 {
+  --hue: var(--series-3);
+}
+
+.hue4 {
+  --hue: var(--series-4);
+}
+
+.hue5 {
+  --hue: var(--series-5);
+}
+
+.hue6 {
+  --hue: var(--series-6);
+}
+
+.hue7 {
+  --hue: var(--series-7);
+}
+
+.hue8 {
+  --hue: var(--series-8);
+}
