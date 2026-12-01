@@ -163,9 +163,12 @@ export class ViewController {
     const to: 0 | 1 = view === '3d' ? 1 : 0;
     if (to === 1 && this.pose === null) this.fit();
     if (this.dir === null && this.p === to) return;
+    const cut = how === 'cut' || this.o.reducedMotion();
+    // Already heading there: the running morph keeps its clock (asked again on every re-render of
+    // a host, a restart would stall it; owner bug 2026-12-01).
+    if (!cut && this.dir === to) return;
     // A morph starting from rest fixes its 3D end; a reversal keeps the running one's.
     if (this.dir === null) this.target = to === 1 && this.p === 0 ? this.home : this.pose;
-    const cut = how === 'cut' || this.o.reducedMotion();
     if (cut) {
       this.dir = null;
       this.p = to;
@@ -291,8 +294,9 @@ export class ViewController {
   private tick(now: number): void {
     if (this.disposed) return;
     if (this.dir !== null) {
-      const step = (now - this.last) / MORPH_3D_MS;
-      this.last = now;
+      // Never backwards: a frame's time can be behind the clock a reversal read.
+      const step = Math.max(0, now - this.last) / MORPH_3D_MS;
+      this.last = Math.max(this.last, now);
       this.p = this.dir === 1 ? Math.min(1, this.p + step) : Math.max(0, this.p - step);
       if (this.p === this.dir) this.dir = null;
       this.send();

@@ -222,6 +222,8 @@ class RoutingFrame implements ChartFrame {
   private readonly state: State = { view: '2d', events: [], selection: null, focusMark: null };
   private readonly listeners = new Map<keyof FrameEvents, Set<Listener>>();
   private inner: ChartFrame | null = null;
+  /** Frozen (`freeze`): a frame bound later is frozen too. */
+  private frozen = false;
   private innerOffs: (() => void)[] = [];
   private mode: 'unbound' | 'binding' | 'bound' | 'disposed' = 'unbound';
   /** The backend of the bound frame. */
@@ -364,6 +366,11 @@ class RoutingFrame implements ChartFrame {
     this.inner?.setView3dStyle?.(style);
   }
 
+  freeze(): void {
+    this.frozen = true;
+    this.inner?.freeze?.();
+  }
+
   setData(data: FrameData): void {
     const d = faults === null ? data : faults.data(data);
     this.state.data = d;
@@ -453,6 +460,10 @@ class RoutingFrame implements ChartFrame {
           this.emit(e, ev);
         }),
       );
+    }
+    if (this.frozen) {
+      frame.freeze?.();
+      return;
     }
     const s = this.state;
     if (s.spec !== undefined) frame.setSpec(s.spec);

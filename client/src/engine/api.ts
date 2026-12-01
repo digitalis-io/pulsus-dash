@@ -1032,6 +1032,11 @@ export interface ChartFrame {
   setView(view: '2d' | '3d', motion: 'morph' | 'cut'): void;
   /** The 3D look (owner decision 2026-11-30); absent or a no-op without 3D. */
   setView3dStyle?(style: 'waterfall' | 'perspective'): void;
+  /**
+   * Stops drawing at once: no more frames, input or view records until `dispose` (the 3D
+   * workspace's Close, owner decision 2026-12-01). Absent: a frame that draws only when told.
+   */
+  freeze?(): void;
   on<E extends keyof FrameEvents>(e: E, cb: (ev: FrameEvents[E]) => void): () => void;
   dispose(): void;
 }

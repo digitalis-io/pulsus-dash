@@ -143,7 +143,7 @@ afterEach(() => {
 });
 
 describe('unit:workspace-3d', () => {
-  it('the 3D button opens the workspace on the same data, morphs in, and reverses on Esc', async () => {
+  it('the 3D button opens the workspace on the same data, morphs in; Esc closes it at once', async () => {
     const engine = fakeEngine();
     const api = new StubApi();
     const queries = vi.spyOn(api, 'queryRange');
@@ -171,17 +171,16 @@ describe('unit:workspace-3d', () => {
     // The look toggle.
     await userEvent.click(screen.getByRole('radio', { name: 'Perspective' }));
     expect(ws.last('setView3dStyle')).toEqual(['perspective']);
-    // Esc: back to 2D first; the modal stays until the chart is in 2D.
+    // Esc (owner decision 2026-12-01): the modal goes at once, never waiting on the chart, which
+    // stops drawing at once and is torn down once the modal is gone.
     fireEvent.keyDown(dialog, { key: 'Escape' });
-    await waitFor(() => {
-      expect(views(ws).at(-1)).toEqual(['2d', 'morph']);
-    });
-    expect(screen.getByRole('dialog')).toBeTruthy();
-    act(() => {
-      ws.emit('view3d', { available: true, view: '2d', p: 0 });
-    });
+    expect(ws.calls.some((c) => c.method === 'freeze')).toBe(true);
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(views(ws).at(-1)).toEqual(['3d', 'morph']);
+    await waitFor(() => {
+      expect(ws.disposed).toBe(1);
     });
     // Focus returns to the panel's 3D button.
     await waitFor(() => {
@@ -217,9 +216,10 @@ describe('unit:workspace-3d', () => {
     });
   });
 
-  it('a close asks the chart for the morph out once, however often the host re-renders', async () => {
-    // The 3D Close that sometimes did not close (owner bug 2026-12-01): every 3D state re-rendered
-    // the board panel, and each re-render asked for the morph out again (restarting it).
+  it('Close never waits on the chart, however often the host re-renders', async () => {
+    // The 3D Close that was slow or stuck (owner bug 2026-12-01): every 3D state re-rendered the
+    // board panel, each re-render asked for the morph out again (restarting it), and the modal
+    // waited for it. Now the modal goes at once and the chart only stops drawing.
     const engine = fakeEngine();
     mount(engine, new StubApi(), 'rerendering');
     const panel = engine.frames[0];
@@ -233,20 +233,24 @@ describe('unit:workspace-3d', () => {
     act(() => {
       ws.emit('view3d', { available: true, view: '3d', p: 1, style: 'waterfall' });
     });
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
     await userEvent.click(screen.getByRole('button', { name: 'Close' }));
-    for (const p of [0.9, 0.7, 0.5, 0.3]) {
-      act(() => {
-        ws.emit('view3d', { available: true, view: '2d', p, style: 'waterfall' });
-      });
-    }
-    const outs = views(ws).filter(([v, m]) => v === '2d' && m === 'morph');
-    expect(outs).toHaveLength(1);
     act(() => {
-      ws.emit('view3d', { available: true, view: '2d', p: 0, style: 'waterfall' });
+      ws.emit('view3d', { available: true, view: '3d', p: 1, style: 'waterfall' });
     });
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
+    expect(views(ws).filter(([v]) => v === '2d')).toEqual([]);
+    expect(ws.calls.filter((c) => c.method === 'freeze').length).toBeGreaterThan(0);
+    // The console lines of the close: the reason, then hidden and teardown with their times.
+    await waitFor(() => {
+      expect(ws.disposed).toBe(1);
+    });
+    const lines = info.mock.calls.map((c) => String(c[0]));
+    expect(lines[0]).toBe('pulsus 3d: close button');
+    expect(lines.some((l) => /^pulsus 3d: close hidden in \d+ ms$/.test(l))).toBe(true);
+    expect(lines.some((l) => /^pulsus 3d: close teardown in \d+ ms$/.test(l))).toBe(true);
   });
 
   it('Close closes even when the chart never comes back to 2D (a busy engine)', async () => {

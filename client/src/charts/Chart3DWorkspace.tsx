@@ -2,10 +2,13 @@
  * The 3D workspace (owner decision 2026-11-30; T27 §4.3, ADR-0044): a line chart's 3D view opens
  * in a large modal that zooms from the panel (the kit `ModalDialog`, #282). Its chart is the
  * panel's own frame data drawn by a second frame, so opening it queries nothing; the chart morphs
- * 2D → 3D once drawn. Close (Esc or the button) reverses: 3D → 2D, then the modal shrinks back
- * into the panel. Reduced motion cuts both.
+ * 2D → 3D once drawn. Close (the button, Esc or the overlay; owner decision 2026-12-01) never
+ * waits on the engine: the modal shrinks back into the panel at once (a CSS transform and opacity,
+ * `motion.zoom-close`; a cut under reduced motion) while its chart stops drawing, and the chart's
+ * frame is torn down in idle time once the modal is gone.
  */
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { askClose3d, noteClose3d } from './close3d';
 import { t } from '../i18n/t';
 import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
@@ -19,11 +22,11 @@ export interface Chart3DWorkspaceProps {
   readonly isOpen: boolean;
   /** The panel's chart it zooms open from and back into. */
   readonly origin: () => Element | null;
-  /** The chart is back in 2D after a close: the host closes the modal (it shrinks back). */
+  /** A close was asked: the host closes the modal at once (it shrinks back). */
   readonly onBack: () => void;
   /**
-   * The workspace's chart: `closing` once a close was asked (it morphs back to 2D, then calls
-   * `onBack`); `look` the toggle's choice; `colour` the Colour control's (T30 §4.3).
+   * The workspace's chart: `closing` once a close was asked (it stops drawing at once); `look` the
+   * toggle's choice; `colour` the Colour control's (T30 §4.3).
    */
   readonly chart: (
     closing: boolean,
@@ -76,6 +79,12 @@ export function Chart3DWorkspace({
       setColour(initialColour);
     }
   }
+  const close = (reason: 'button' | 'dismiss'): void => {
+    if (closing) return;
+    askClose3d(reason);
+    setClosing(true);
+    onBack();
+  };
   return (
     <ModalDialog
       title={title}
@@ -85,14 +94,15 @@ export function Chart3DWorkspace({
       size="wide"
       origin={origin}
       onCloseRequest={() => {
-        // A close morphs the chart back to 2D first; `onBack` then closes the modal.
-        setClosing(true);
+        // Esc or the overlay: the host closes the modal at once.
+        close('dismiss');
         return false;
       }}
       onOpenChange={(o) => {
         if (!o) onBack();
       }}
     >
+      <HiddenNote />
       <div className={cx(styles['body'])} data-workspace-3d="">
         {chart(closing, look, labels, colour)}
       </div>
@@ -123,7 +133,7 @@ export function Chart3DWorkspace({
         <Button
           variant="primary"
           onPress={() => {
-            setClosing(true);
+            close('button');
           }}
         >
           {t('panel.close')}
@@ -131,4 +141,15 @@ export function Chart3DWorkspace({
       </div>
     </ModalDialog>
   );
+}
+
+/** Notes the close's `hidden` step as the modal's content unmounts (`pulsus 3d: close hidden`). */
+function HiddenNote() {
+  useEffect(
+    () => () => {
+      noteClose3d('hidden');
+    },
+    [],
+  );
+  return null;
 }
