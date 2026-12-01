@@ -248,6 +248,12 @@ function drawRevealHeads(
   }
 }
 
+/** The opacity of the other series under a 2D hover's emphasis (#535). */
+export const HOVER_DIMMED = 0.6;
+
+/** The hovered series' line width against the others' (#535). */
+export const HOVER_WIDTH_SCALE = 1.5;
+
 /** A scratch canvas and its context (ADR-0032). */
 export interface DimScratch {
   readonly canvas: HTMLCanvasElement;

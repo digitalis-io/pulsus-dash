@@ -1030,6 +1030,9 @@ impl Frames {
     /// The frame's selection (plan #68 C2c2 §3.2): a layer input.
     /// `cut` (reduced motion, #69 Part 1): the waterfall's front changes at once, else it moves
     /// over `motion.morph-3d`.
+    /// The host's emphasised series (#535; stub: ignored yet).
+    pub fn set_emphasis(&mut self, _id: u32, _key: Option<&str>) {}
+
     pub fn set_selection(&mut self, id: u32, s: SelectionIn, cut: bool) {
         if let Some(f) = self.frames.get_mut(&id) {
             f.front_cut = cut;

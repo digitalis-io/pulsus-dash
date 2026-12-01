@@ -448,6 +448,14 @@ pub fn pick_item(s: &PickSnap, x: f64, y: f64) -> Option<HoverItem> {
     })
 }
 
+/// How near a 2D line the pointer must be, CSS px (#535).
+pub const PICK_LINE_PX: f64 = 8.0;
+
+/// The hovered series of a 2D pointer (#535; stub: none yet).
+pub fn nearest_line(_s: &PickSnap, _x: f64, _y: f64) -> Option<String> {
+    None
+}
+
 /// `"v"` with `\`, `"` and newlines escaped (TS `quoted`).
 fn quoted(v: &str) -> String {
     let v = v

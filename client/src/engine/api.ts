@@ -1013,6 +1013,8 @@ export interface ChartFrame {
   setView(view: '2d' | '3d', motion: 'morph' | 'cut'): void;
   /** The 3D look (owner decision 2026-11-30); absent or a no-op without 3D. */
   setView3dStyle?(style: 'waterfall' | 'perspective'): void;
+  /** The host's emphasised series (#535); absent or a no-op elsewhere. */
+  setEmphasis?(key: string | null): void;
   on<E extends keyof FrameEvents>(e: E, cb: (ev: FrameEvents[E]) => void): () => void;
   dispose(): void;
 }

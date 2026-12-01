@@ -66,8 +66,12 @@ pub fn emphasis(matched: Vec<bool>, theme: Theme) -> Emphasis {
         dimmed: opacity::DIMMED,
         focus: colour(theme, ColourRole::Focus),
         underlay_extra_css: 4.0,
+        mode: dash_marks::EmphasisMode::Selection,
     }
 }
+
+/// A 2D hover's emphasis of series `key` (#535; stub: nothing yet).
+pub fn emphasise_2d(_list: &mut dash_marks::DrawList, _key: u64, _theme: Theme) {}
 
 /// TS `drawSelectionBand`: `[x(from), max(x(to ?? from) − x(from), 1 device px)]` over the
 /// plot's height, cut to the plot (at least 1 device px wide), in `selection`; None without an

@@ -114,6 +114,21 @@ export function hoverRows(
   return { tMs, rows };
 }
 
+/** How near a 2D line the pointer must be, CSS px (#535). */
+export const PICK_LINE_PX = 8;
+
+/** The hovered series of a 2D pointer (#535; stub: none yet). */
+/* eslint-disable @typescript-eslint/no-unused-vars -- a stub until #535 lands */
+export function nearestLine(
+  pick: Extract<PickModel, { kind: 'line' }>,
+  plot: { readonly x: number; readonly width: number },
+  v: Span,
+  p: { readonly x: number; readonly y: number },
+): string | null {
+  return null;
+}
+/* eslint-enable @typescript-eslint/no-unused-vars */
+
 /** Stub (plan #68 C2b): the hover of a layer model at a key index or pointer. */
 /**
  * The hover of a drawn layer (plan #68 C2b: moved from `Canvas2DFrame`, unchanged; the source of

@@ -216,6 +216,10 @@ export interface ChartFrameProps {
   readonly stale?: readonly TimeWindow[];
   /** Each crosshair hover and its end (null): the legend shows the hovered values. */
   readonly onHover?: (h: HoverEvent | null) => void;
+  /** The legend row under the pointer (#535; stub). */
+  readonly emphasis?: string | null;
+  /** The series the chart's own hover emphasises (#535; stub). */
+  readonly onEmphasis?: (key: string | null) => void;
   /**
    * The panel's legend name template (#204): the tooltip, the crosshair text and the Inspector
    * name each series by it; absent or null = the full label set.

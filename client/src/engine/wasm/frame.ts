@@ -428,6 +428,10 @@ export class WasmFrame implements EngineFrame {
     });
   }
 
+  /** The host's emphasised series (#535; stub: not posted yet). */
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- a stub until #535 lands
+  setEmphasis(key: string | null): void {}
+
   resize(cssWidth: number, cssHeight: number, dpr: number): void {
     if (this.disposed) return;
     const size: Size = [cssWidth, cssHeight, dpr];

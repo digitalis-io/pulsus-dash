@@ -188,4 +188,25 @@ describe('unit:series-select', () => {
     render(hosted(props(), null, {}));
     expect(screen.queryByRole('button', { name: /^Select / })).toBeNull();
   });
+
+  it('#535: highlights the emphasised row and reports the row under the pointer or focus', () => {
+    const onRowHover = vi.fn();
+    const k = ROWS[1]?.key ?? '';
+    render(<SeriesTable {...props({ emphasisKey: k, onRowHover })} />);
+    const tr = screen.getAllByRole('row').filter((r) => r.hasAttribute('data-hovered'));
+    expect(tr).toHaveLength(1);
+    expect(tr[0]).toHaveTextContent('up{job="1"}');
+    const first = screen.getByRole('button', { name: /up\{job="0"\}/ });
+    const row0 = first.closest('tr');
+    if (row0 === null) throw new Error('no row');
+    fireEvent.pointerEnter(row0);
+    expect(onRowHover).toHaveBeenLastCalledWith(ROWS[0]?.key);
+    fireEvent.pointerLeave(row0);
+    expect(onRowHover).toHaveBeenLastCalledWith(null);
+    fireEvent.focus(first);
+    expect(onRowHover).toHaveBeenLastCalledWith(ROWS[0]?.key);
+    fireEvent.blur(first);
+    expect(onRowHover).toHaveBeenLastCalledWith(null);
+    cleanup();
+  });
 });

@@ -415,6 +415,16 @@ pub struct Emphasis {
     pub focus: Rgba8,
     /// The underlay is this much wider than the line, CSS px.
     pub underlay_extra_css: f32,
+    /// What the emphasis is (#535; stub).
+    pub mode: EmphasisMode,
+}
+
+/// What a Line item's [`Emphasis`] is (#535; stub).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EmphasisMode {
+    #[default]
+    Selection,
+    Hover,
 }
 
 /// A Line item's area (ADR-0036): a vertical gradient under each join, `alpha_top` at the plot's

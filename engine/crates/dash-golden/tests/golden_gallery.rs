@@ -6,12 +6,15 @@
 //! layer pages `line-thresholds` and `line-events` (inputs from `layer.json`), dark and light,
 //! against their committed PNGs, T1 and T2 within mean ꟻLIP 0.001. Plan #68 C2c2 §5: the
 //! selection pages `line-50-selection`, dark and light (series 3 selected, 12:10–12:20), likewise.
+//! `golden:engine-hover` (#535): `line-50` with series 3 hovered (1.5× wider over the others at
+//! 60 %), dark and light, T1 and T2 within mean ꟻLIP 0.001, against `line-50-hover-*.png`.
 mod common;
 
 use common::*;
 use dash_golden::{
     Image, LAYER_PAGES, OverlayAt, PAGE_CSS, flip_mean, goldens_dir, manual_range, page_viewport,
-    pages, pinned_driver, render_layer_page, render_page, render_page_overlay,
+    pages, pinned_driver, render_layer_page, render_page, render_page_emphasis,
+    render_page_overlay,
 };
 use dash_gpu::Tier;
 use dash_scene::{SelectionIn, Theme};
@@ -195,4 +198,41 @@ fn selection_of_line50() -> SelectionIn {
     let key = format!("{:016x}", chunk.series[3].key_hash);
     let t0 = pulsus_synth::GALLERY_WINDOW.0;
     SelectionIn::new([key.as_str()], Some(t0 + 600_000.0), Some(t0 + 1_200_000.0))
+}
+
+#[test]
+fn golden_engine_hover() {
+    let update = std::env::var("GOLDEN_UPDATE").is_ok_and(|v| v == "1");
+    let (t1, t2) = (ctx(Tier::T1), ctx(Tier::T2));
+    let (chunk, _) = pulsus_synth::gallery_line(GalleryLine::Line50, pulsus_synth::GALLERY_WINDOW);
+    let key = chunk.series[3].key_hash;
+    let mut failures = Vec::new();
+    for (theme, name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let render = |t| render_page_emphasis(t, GalleryLine::Line50, theme, PAGE_CSS, 1.0, key);
+        let (a, b) = (render(&t1), render(&t2));
+        let plain = render_page(&t1, GalleryLine::Line50, theme, PAGE_CSS, 1.0, None);
+        let tiers = flip_mean(&a, &b, &[]);
+        if tiers.is_nan() || tiers > 0.001 {
+            failures.push(format!("hover {name}: T1 vs T2 mean FLIP {tiers}"));
+        }
+        if a == plain {
+            failures.push(format!("hover {name}: no emphasis drawn"));
+        }
+        let path = goldens_dir().join(format!("line-50-hover-{name}.png"));
+        if update {
+            let w = a.write_png(&path);
+            assert!(w.is_ok(), "{name}: {w:?}");
+            continue;
+        }
+        match Image::read_png(&path) {
+            Ok(golden) => {
+                let mean = flip_mean(&golden, &a, &[]);
+                if mean.is_nan() || mean > 0.005 {
+                    failures.push(format!("hover {name}: mean FLIP {mean}"));
+                }
+            }
+            Err(e) => failures.push(format!("hover {name}: no baseline ({e})")),
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
 }

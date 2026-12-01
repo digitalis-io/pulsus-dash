@@ -439,6 +439,18 @@ pub fn page_overlay_list(
     list
 }
 
+/// A gallery page with series `key` emphasised as a 2D hover draws it (#535; stub: plain).
+pub fn render_page_emphasis(
+    ctx: &GpuContext,
+    page: GalleryLine,
+    theme: Theme,
+    css: Size64,
+    dpr: f32,
+    _key: u64,
+) -> Image {
+    render_page(ctx, page, theme, css, dpr, None)
+}
+
 pub const WHITE: Rgba8 = Rgba8([255, 255, 255, 255]);
 pub const BLACK: Rgba8 = Rgba8([0, 0, 0, 255]);
 

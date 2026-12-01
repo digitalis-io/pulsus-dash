@@ -48,6 +48,10 @@ export interface SeriesTableProps {
   readonly selectPanelId?: string | null;
   /** While the crosshair hovers: the Last column shows these values under their label. */
   readonly hovered?: HoveredValues | null;
+  /** The emphasised series (#535; stub). */
+  readonly emphasisKey?: string | null;
+  /** A row's pointer or focus came or went (#535; stub). */
+  readonly onRowHover?: (key: string | null) => void;
 }
 
 /** A value cell: highlighted with its state's colour, glyph and hidden name when it has one. */
