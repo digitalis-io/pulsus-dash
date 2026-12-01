@@ -59,8 +59,29 @@ export interface TestHooks {
   counters(
     frameId: string,
   ): Promise<{ valueEncodes: number; rangesBuilds: number; valueSlices: number }>;
+  /** The frame's last View record: its camera (`engine/testHooks.ts`); null: none sent. */
+  view(frameId: string): Promise<ViewRecord | null>;
   /** Resolves with `performance.now()` when the frame's next `drawn` reaches the main thread. */
   nextDrawn(frameId: string): Promise<number>;
+}
+
+/** A View record as the view controller sends it (`controller/view.ts` `ViewRecord`). */
+export interface ViewRecord {
+  readonly mode: 'flat' | 'morph' | 'orbit';
+  readonly t: number;
+  readonly p: number;
+  readonly pose: {
+    readonly yaw: number;
+    readonly pitch: number;
+    readonly distance: number;
+    readonly target: readonly [number, number, number];
+    readonly projection: {
+      readonly kind: string;
+      readonly fovY?: number;
+      readonly halfHeight?: number;
+    };
+    readonly depth: number;
+  };
 }
 
 /** The frame id of an entry's chart. */

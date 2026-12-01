@@ -150,6 +150,11 @@ impl OrbitCamera {
         }
     }
 
+    /// The pose panned by (dx, dy) CSS px of a plot `plot_height` px tall. Stub (tests first).
+    pub fn pan(&self, _dx: f64, _dy: f64, _plot_height: f64) -> Self {
+        *self
+    }
+
     /// The rotation of the pose: yaw about +y, then pitch about the camera's x.
     pub fn rotation(&self) -> glam::DQuat {
         glam::DQuat::from_rotation_y(self.yaw) * glam::DQuat::from_rotation_x(self.pitch)

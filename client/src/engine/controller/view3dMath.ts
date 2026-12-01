@@ -384,3 +384,21 @@ export function floorPose(s: Stage3d, depth: number): Pose {
   }
   return { ...p, distance: fitDistance(p, s, a, 1) };
 }
+
+/** The share of the data box kept in view on each axis by the pan's clamp. */
+export const PAN_KEEP = 0.2;
+
+/** The pose panned by CSS px (dx, dy). Stub (tests first). */
+export function panPose(p: Pose, s: Stage3d, dx: number, dy: number): Pose {
+  const { r, u } = basis(p);
+  const k = (2 * scale(p)) / s.plot.height;
+  const t = p.target;
+  return {
+    ...p,
+    target: [
+      t[0] - (r[0] * dx - u[0] * dy) * k,
+      t[1] - (r[1] * dx - u[1] * dy) * k,
+      t[2] - (r[2] * dx - u[2] * dy) * k,
+    ],
+  };
+}

@@ -29,6 +29,8 @@ export const ENGINE_ONLY_SPECS = [
   'engine-boot-slow.spec.ts',
   // The 3D workspace's Close always closes (owner bug 2026-12-01; lavapipe).
   'workspace-3d-close.spec.ts',
+  // The 3D pan (owner request 2026-12-01): the camera through the hooks (probe build).
+  'workspace-3d-pan.spec.ts',
 ] as const;
 
 /** Specs in both suites; their engine legs skip outside the engine projects. */

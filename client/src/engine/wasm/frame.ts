@@ -358,8 +358,12 @@ export class WasmFrame implements EngineFrame {
     });
   }
 
+  /** The last View record sent (the test build's `view` hook reads the camera from it). */
+  lastView: ViewWire | null = null;
+
   /** The 3D view (#69 Part 1 §3.6): one View record per change, coalesced in the ring. */
   setView3d(v: ViewWire): void {
+    this.lastView = v;
     this.record('view', (r) => {
       r.view(this.id, v);
     });

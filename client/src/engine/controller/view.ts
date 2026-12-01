@@ -22,10 +22,10 @@ import { bezier } from './morph';
 import {
   PITCH_MAX,
   PITCH_MIN,
-  basis,
   floorPose,
   obliquePose,
   dollyAbout,
+  panPose,
   rayToPlane,
   type Pose,
   type Stage3d,
@@ -197,27 +197,17 @@ export class ViewController {
   }
 
   /** A right or middle drag: the target moves in the view plane, with the pointer. */
-  pan(dx: number, dy: number): void {
+  pan(dx: number, dy: number): boolean {
     const p = this.pose;
-    const s = this.stage();
-    if (p === null || this.p < 1 || this.cameraFixed()) return;
-    const { r, u } = basis(p);
-    const k =
-      (2 *
-        (p.projection.kind === 'perspective' || p.projection.kind === 'upright'
-          ? p.distance * Math.tan(p.projection.fovY / 2)
-          : p.projection.halfHeight)) /
-      s.plot.height;
-    const t = p.target;
-    this.pose = {
-      ...p,
-      target: [
-        t[0] - (r[0] * dx - u[0] * dy) * k,
-        t[1] - (r[1] * dx - u[1] * dy) * k,
-        t[2] - (r[2] * dx - u[2] * dy) * k,
-      ],
-    };
+    if (p === null || this.p < 1 || this.cameraFixed()) return false;
+    this.pose = panPose(p, this.stage(), dx, dy);
     this.changed();
+    return true;
+  }
+
+  /** Shift + an arrow. Stub (tests first). */
+  panStep(x: number, y: number): boolean {
+    return x !== x || y !== y;
   }
 
   /** A wheel: dolly along the pointer's ray, its z = 0 point staying under the pointer. */
