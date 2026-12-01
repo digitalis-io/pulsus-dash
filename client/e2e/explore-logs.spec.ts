@@ -216,12 +216,35 @@ test.describe('e2e:logs (fake)', () => {
     await expect(page.getByRole('heading', { level: 2, name: 'Volume' })).toHaveCount(0);
     await expect(page.getByRole('alert')).toHaveCount(0);
     // A count of log lines is on the full 5 s grid (T27-002, owner decision 2026-12-01): between the
-    // transcript's samples (every 30 min) the step under the pointer has no sample, drawn as 0.
+    // transcript's samples (every 30 min) a step has no sample and is drawn as 0, so the bottom of
+    // the plot carries the series' stroke there (a gap would leave it empty).
     const f = ready(page);
     const plot = await plotOf(f);
     const box = await f.boundingBox();
     if (box === null) throw new Error('no box');
     const x = Math.round(plotX(box.x, plot, L0 + 15 * MIN, L0, L0 + HOUR));
+    const ink = await f.evaluate(
+      (host, r) => {
+        const c = host.querySelector('canvas');
+        const ctx = c?.getContext('2d');
+        if (c === null || ctx === null || ctx === undefined) return -1;
+        const hb = host.getBoundingClientRect();
+        const cb = c.getBoundingClientRect();
+        const k = c.width / Math.max(1, c.clientWidth);
+        const x0 = Math.round((r.x - 3 - (cb.left - hb.left)) * k);
+        const y0 = Math.round((r.bottom - 6 - (cb.top - hb.top)) * k);
+        const d = ctx.getImageData(x0, y0, Math.round(6 * k), Math.round(9 * k)).data;
+        let n = 0;
+        for (let i = 0; i < d.length; i += 4) {
+          const ch = [d[i] ?? 0, d[i + 1] ?? 0, d[i + 2] ?? 0];
+          // A series colour: saturated, unlike the grey grid and axis.
+          if (Math.max(...ch) - Math.min(...ch) > 50) n++;
+        }
+        return n;
+      },
+      { x: x - box.x, bottom: plot.y + plot.height },
+    );
+    expect(ink, 'the zero line at a step with no log lines').toBeGreaterThan(0);
     await page.mouse.move(x, box.y + plot.y + plot.height / 2);
     const tip = f.locator('[data-chart-tooltip]');
     await expect(tip).toBeVisible();
