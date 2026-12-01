@@ -198,6 +198,65 @@ pub fn lane_frame(
     (em * k >= min && upright).then_some((base, ex * gx * k, ey * gy * k))
 }
 
+/// A lane label's place in its lane's plane (Along): its anchor on the lane (the right-hand end
+/// of the text as read), the world step of one CSS px along the text and down it, and its box on
+/// screen (CSS px, its chip's padding included; it runs past the canvas when the label is clipped).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LaneSlot {
+    pub base: glam::DVec3,
+    pub ex: glam::DVec3,
+    pub ey: glam::DVec3,
+    pub bbox: [f64; 4],
+}
+
+/// [`lane_frame`] with the anchor at CSS x `x` on the lane.
+pub fn lane_frame_at(
+    camera: &Camera,
+    css: Size64,
+    plot: &PlotRect,
+    spacing: f64,
+    lane: f64,
+    _x: f64,
+) -> Option<(glam::DVec3, glam::DVec3, glam::DVec3)> {
+    lane_frame(camera, css, plot, spacing, lane)
+}
+
+/// Where a lane label of `width` CSS px lies along its lane (Along); None when it is hidden.
+pub fn lane_slot(
+    camera: &Camera,
+    css: Size64,
+    plot: &PlotRect,
+    spacing: f64,
+    lane: f64,
+    width: f64,
+) -> Option<LaneSlot> {
+    let (base, ex, ey) = lane_frame(camera, css, plot, spacing, lane)?;
+    let vp = camera.view_proj_in(css, plot);
+    let h = dash_axes::label_height();
+    let pad = LANE_LABEL_PAD;
+    let mut b = [
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    ];
+    for (ox, oy) in [
+        (-width - pad, -h),
+        (pad, -h),
+        (-width - pad, 2.0),
+        (pad, 2.0),
+    ] {
+        let p = project(&vp, css, base + ex * ox + ey * oy)?;
+        b = [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)];
+    }
+    Some(LaneSlot {
+        base,
+        ex,
+        ey,
+        bbox: b,
+    })
+}
+
 /// A lane label's padding around its text on its chip, CSS px (the text pass's `LANE_PAD`).
 pub const LANE_LABEL_PAD: f64 = 4.0;
 /// The space a lane label keeps from the canvas's edges, CSS px (the text pass's `LANE_EDGE`).

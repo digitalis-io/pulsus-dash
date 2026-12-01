@@ -239,4 +239,44 @@ describe('unit:view-controller', () => {
     expect(applied).toEqual([1]);
     expect(vc.state().p).toBe(0);
   });
+
+  it('a morph asked again while it runs keeps its clock: the close ends in 300 ms under load', () => {
+    // The 3D Close that sometimes did not close (owner bug 2026-12-01): the host asked for the
+    // morph out again on every re-render, after the frame's vsync time (a busy main thread), and
+    // each ask restarted the clock, so the morph stalled or ran back. A frame's timestamp is its
+    // vsync's, behind the wall clock a later task reads.
+    let wall = 0;
+    let vsync = 0;
+    const pending: ((t: number) => void)[] = [];
+    const clock: ViewClock = {
+      now: () => wall,
+      frame(cb) {
+        pending.push(cb);
+        return pending.length;
+      },
+      cancel() {
+        // Never cancelled here.
+      },
+    };
+    const vc = new ViewController(
+      { send: () => undefined, emit: () => undefined, stage: () => STAGE, lanes: () => 4 },
+      { clock, reducedMotion: () => false },
+    );
+    const frame = (): void => {
+      vsync += 1000 / 60;
+      wall = vsync;
+      for (const cb of pending.splice(0)) cb(vsync);
+    };
+    vc.set('3d', 'cut');
+    frame();
+    expect(vc.state()).toMatchObject({ view: '3d', p: 1 });
+    vc.set('2d', 'morph');
+    // 400 ms of frames, each followed by a late re-render that asks for 2D again.
+    for (let k = 0; k < 24; k++) {
+      frame();
+      wall = vsync + 20;
+      vc.set('2d', 'morph');
+    }
+    expect(vc.state()).toMatchObject({ view: '2d', p: 0 });
+  });
 });

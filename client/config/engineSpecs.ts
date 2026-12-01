@@ -27,6 +27,8 @@ export const ENGINE_ONLY_SPECS = [
   'no-dom-vis.spec.ts',
   // The boot race over a slow network: Canvas 2D meanwhile, then every line frame on the engine.
   'engine-boot-slow.spec.ts',
+  // The 3D workspace's Close always closes (owner bug 2026-12-01; lavapipe).
+  'workspace-3d-close.spec.ts',
 ] as const;
 
 /** Specs in both suites; their engine legs skip outside the engine projects. */

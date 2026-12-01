@@ -9,6 +9,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { QueryClient } from '@tanstack/react-query';
 import { createMemoryRouter, RouterProvider } from 'react-router';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StubApi } from '../api/StubApi';
 import { Providers } from '../app/providers';
@@ -70,14 +71,39 @@ function Host({ spec }: { spec: VisSpec }) {
   );
 }
 
-function mount(engine: FakeEngine, api: StubApi, host?: VisSpec, data: FrameData = DATA) {
+/** A host that re-renders on every 3D state the chart reports (a board panel's header does). */
+function Rerendering() {
+  const [, setN] = useState(0);
+  return (
+    <ChartFrame
+      spec={LINE}
+      data={DATA}
+      onView3d={() => {
+        setN((n) => n + 1);
+      }}
+    />
+  );
+}
+
+function mount(
+  engine: FakeEngine,
+  api: StubApi,
+  host?: VisSpec | 'rerendering',
+  data: FrameData = DATA,
+) {
   const router = createMemoryRouter(
     [
       {
         path: '/t/:tenant/x',
         element: (
           <ChartEngineContext.Provider value={engine}>
-            {host === undefined ? <ChartFrame spec={LINE} data={data} /> : <Host spec={host} />}
+            {host === undefined ? (
+              <ChartFrame spec={LINE} data={data} />
+            ) : host === 'rerendering' ? (
+              <Rerendering />
+            ) : (
+              <Host spec={host} />
+            )}
           </ChartEngineContext.Provider>
         ),
       },
@@ -189,6 +215,62 @@ describe('unit:workspace-3d', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
+  });
+
+  it('a close asks the chart for the morph out once, however often the host re-renders', async () => {
+    // The 3D Close that sometimes did not close (owner bug 2026-12-01): every 3D state re-rendered
+    // the board panel, and each re-render asked for the morph out again (restarting it).
+    const engine = fakeEngine();
+    mount(engine, new StubApi(), 'rerendering');
+    const panel = engine.frames[0];
+    if (panel === undefined) throw new Error('no frame');
+    ready(panel);
+    await userEvent.click(screen.getByRole('button', { name: '3D view' }));
+    await screen.findByRole('dialog');
+    const ws = engine.frames[1];
+    if (ws === undefined) throw new Error('no workspace frame');
+    ready(ws);
+    act(() => {
+      ws.emit('view3d', { available: true, view: '3d', p: 1, style: 'waterfall' });
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    for (const p of [0.9, 0.7, 0.5, 0.3]) {
+      act(() => {
+        ws.emit('view3d', { available: true, view: '2d', p, style: 'waterfall' });
+      });
+    }
+    const outs = views(ws).filter(([v, m]) => v === '2d' && m === 'morph');
+    expect(outs).toHaveLength(1);
+    act(() => {
+      ws.emit('view3d', { available: true, view: '2d', p: 0, style: 'waterfall' });
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+  });
+
+  it('Close closes even when the chart never comes back to 2D (a busy engine)', async () => {
+    const engine = fakeEngine();
+    mount(engine, new StubApi());
+    const panel = engine.frames[0];
+    if (panel === undefined) throw new Error('no frame');
+    ready(panel);
+    await userEvent.click(screen.getByRole('button', { name: '3D view' }));
+    await screen.findByRole('dialog');
+    const ws = engine.frames[1];
+    if (ws === undefined) throw new Error('no workspace frame');
+    ready(ws);
+    act(() => {
+      ws.emit('view3d', { available: true, view: '3d', p: 1, style: 'waterfall' });
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    // The engine never acknowledges: the modal still closes, within the morph and a margin.
+    await waitFor(
+      () => {
+        expect(screen.queryByRole('dialog')).toBeNull();
+      },
+      { timeout: 2000 },
+    );
   });
 
   it('the header shows the title with a 3D tag, on the glass material', async () => {
