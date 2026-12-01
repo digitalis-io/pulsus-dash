@@ -130,3 +130,33 @@ fn the_morph_starts_bit_equal_to_2d_and_ends_on_the_oblique_pose() {
     assert_eq!(m(0.0).waterfall(), 0.0);
     assert_eq!(Camera::Orbit3D(o).waterfall(), 1.0);
 }
+
+#[test]
+fn the_lanes_are_squeezed_together_and_a_fleet_keeps_its_spacing() {
+    // Owner decision 2026-11-30: the waterfall's step about 28 % of the earlier one for a few
+    // lanes, the perspective floor a third as deep; a fleet of 200 or more keeps the earlier
+    // spacing, so it never collapses into a wall.
+    use dash_scene::camera::{floor_z_scale, oblique_rise, oblique_rise_y};
+    let earlier_x = |d: f64| (0.15 + 0.12 * d).clamp(0.2, 0.6);
+    let earlier_y = |d: f64| (0.25 + 0.5 * d).clamp(0.3, 3.0);
+    for lanes in [2u32, 4, 9] {
+        let d = box_depth(lanes);
+        let (kx, ky) = (
+            oblique_rise(d) / earlier_x(d),
+            oblique_rise_y(d) / earlier_y(d),
+        );
+        assert!(
+            (0.25..=0.30).contains(&kx) && (0.25..=0.30).contains(&ky),
+            "{lanes}: {kx} {ky}"
+        );
+        assert!((floor_z_scale(d) - 1.0 / 3.0).abs() < 1e-12, "{lanes}");
+    }
+    for lanes in [200u32, 1_808] {
+        let d = box_depth(lanes);
+        assert!((oblique_rise_y(d) - earlier_y(d)).abs() < 1e-6, "{lanes}");
+        assert!((floor_z_scale(d) - 1.0).abs() < 1e-6, "{lanes}");
+    }
+    // Between, it eases off.
+    let d45 = box_depth(45);
+    assert!(floor_z_scale(d45) > 1.0 / 3.0 && floor_z_scale(d45) < 1.0);
+}

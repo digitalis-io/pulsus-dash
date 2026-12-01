@@ -196,6 +196,8 @@ struct ViewU {
     cbm: [u32; 4],
     /// T30-004: (the morph's progress p, 0, 0, 0).
     cbp: [f32; 4],
+    /// The hovered lane (< 0: none) and its emphasis 0..1 (owner decision 2026-11-30).
+    hover: [f32; 4],
 }
 
 /// How a Line item's strokes and area are painted (T27-003, T30): its bands and its value ramp.
@@ -270,6 +272,9 @@ fn ramp_fields(
         ]
     })
 }
+
+/// `front.x` of styled lanes with nothing selected: a lane no instance has.
+const NO_SELECTED_LANE: f32 = 1.0e9;
 
 /// The device row of CSS `(x, y)` through `view_proj` (`common.wgsl` `device`).
 fn device_y(view_proj: &[[f32; 4]; 4], device_h: f32, x: f32, y: f32) -> f32 {
@@ -1031,6 +1036,7 @@ impl Renderer {
             ramp,
             cbm,
             cbp,
+            hover: [-1.0, 0.0, 0.0, 0.0],
         };
         let v = if f.depth.is_some() {
             let d = &f.list.view;
@@ -1061,6 +1067,9 @@ impl Renderer {
                 front: [
                     if f.line3d.front_lane == u32::MAX {
                         -1.0
+                    } else if !f.line3d.selected {
+                        // Styled, nothing selected: no lane matches (owner decision 2026-11-30).
+                        NO_SELECTED_LANE
                     } else {
                         f.line3d.front_lane as f32
                     },
@@ -1079,6 +1088,9 @@ impl Renderer {
                 bg_vignette: d.scene.vignette.to_f32(),
                 scene_grid: d.scene.grid.to_f32(),
                 lift: d.scene.lift.to_f32(),
+                hover: d
+                    .hover
+                    .map_or([-1.0, 0.0, 0.0, 0.0], |(l, k)| [l as f32, k, 0.0, 0.0]),
                 style: [
                     d.waterfall,
                     d.floor,

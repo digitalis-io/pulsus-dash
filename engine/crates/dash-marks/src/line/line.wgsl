@@ -100,7 +100,7 @@ fn stroke(vi: u32, col: u32, va: f32, vb: f32, flags: u32, halo: f32) -> Out {
   }
   // #69 Part 1: the lanes past the 2D cap fade in; the item's alpha (the ribbon crossfade).
   if (kind != 3u) {
-    let styled = lane_colour(lane, o.colour);
+    let styled = emphasised(lane, lane_colour(lane, o.colour));
     o.colour = vec4<f32>(styled.rgb, styled.a * item_alpha(lane));
   }
   o.depth = 0.0;
@@ -341,6 +341,9 @@ fn vs_glow(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) v
   if (f32(lane) == view.front.x) {
     a = view.scene.z;
   }
+  // The hovered lane glows more than a selected one; the others less (owner decision 2026-11-30).
+  let h = hover_of(lane);
+  a = mix(a, view.scene.z * 1.3, h.x) * (1.0 - 0.4 * h.y);
   if (a < 0.01) {
     return none;
   }

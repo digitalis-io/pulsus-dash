@@ -92,6 +92,7 @@ fn list(chunk: Arc<Chunk>, camera: Camera, spacing: f32, theme: Theme, strength:
             *width_css = 2.0;
             *colour_slots = (0..n as u8).collect();
             depth.front_lane = 0;
+            depth.selected = true;
         }
     }
     let plot = PlotRect {
@@ -120,6 +121,7 @@ fn list(chunk: Arc<Chunk>, camera: Camera, spacing: f32, theme: Theme, strength:
             strength,
             ..Scene3d::of(theme, true)
         },
+        hover: None,
     };
     l.depth = DepthMode::Test;
     l
@@ -233,11 +235,12 @@ fn each_lane_glows_in_its_hue_the_selected_lane_more_and_none_when_off() {
             let d = sum(px(&off_img, x, y - 4)) - sum(px(&bg, x, y - 4));
             assert!(d.abs() <= 3, "{tier:?}: no halo when off: {d}");
         }
-        // The halo keeps the lane's hue: the back lane's (cyan) adds more green than red.
+        // The halo keeps the lane's hue: the back lane's (the deepest, blue) adds more blue than
+        // red.
         let y = cores(&off_img, &bg, x)[0] - 4;
         let (a, b) = (px(&on_img, x, y), px(&off_img, x, y));
         assert!(
-            a[1] - b[1] > a[0] - b[0],
+            a[2] - b[2] > a[0] - b[0],
             "{tier:?}: a cool halo: {a:?} {b:?}"
         );
     }
@@ -265,7 +268,8 @@ fn the_waterfall_back_lanes_shade_from_cyan_to_blue_with_depth() {
         };
         // Top to bottom: lane 5 (deepest) … lane 0 (selected).
         let (deep, near) = (ratio(rows[0]), ratio(rows[4]));
-        assert!(near > 0.8, "{tier:?}: lane 1 cyan: g/b {near}");
+        // Over the navy scene at the lanes' opacity (the squeeze packs them close).
+        assert!(near > 0.72, "{tier:?}: lane 1 cyan: g/b {near}");
         assert!(deep < 0.65, "{tier:?}: lane 5 blue: g/b {deep}");
     }
 }
@@ -306,4 +310,71 @@ fn the_glow_blend_is_additive_on_dark_and_over_on_light() {
     assert_eq!(Scene3d::of(Theme::Dark, true).glow, Some(GlowBlend::Add));
     assert_eq!(Scene3d::of(Theme::Light, true).glow, Some(GlowBlend::Over));
     assert_eq!(Scene3d::of(Theme::Dark, false).glow, None);
+}
+
+/// The ink of the lane whose core is at row `y` down column `x`: the summed difference from `bg`
+/// over the 12 rows around it.
+fn ink(img: &[u8], bg: &[u8], x: usize, y: usize) -> i32 {
+    (y.saturating_sub(6)..y + 6)
+        .map(|r| {
+            px(img, x, r)
+                .iter()
+                .zip(px(bg, x, r))
+                .map(|(a, b)| (a - b).abs())
+                .sum::<i32>()
+        })
+        .sum()
+}
+
+#[test]
+fn with_nothing_selected_no_lane_is_white() {
+    // Owner decision 2026-11-30: the front lane is no emphasis of its own.
+    let cam = oblique(2, 0.01);
+    for tier in [Tier::T1, Tier::T2] {
+        let mut l = list(flat(&[0.25, 0.75]), cam, 0.01, Theme::Dark, 1.0);
+        for i in &mut l.items {
+            if let MarkItem::Line { depth, .. } = i {
+                depth.selected = false;
+            }
+        }
+        let img = draw(tier, &l);
+        let white = img
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[0] >= 230 && p[1] >= 230 && p[2] >= 230)
+            .count();
+        assert_eq!(white, 0, "{tier:?}: no white lane");
+    }
+}
+
+#[test]
+fn the_hovered_lane_is_emphasised_and_the_others_dim() {
+    let cam = oblique(2, 0.01);
+    for tier in [Tier::T1, Tier::T2] {
+        let mut rest = list(flat(&[0.25, 0.75]), cam, 0.01, Theme::Dark, 1.0);
+        for i in &mut rest.items {
+            if let MarkItem::Line { depth, .. } = i {
+                depth.selected = false;
+            }
+        }
+        let mut hovered = rest.clone();
+        // Lane 1 (0.75, the upper core) hovered, its emphasis whole.
+        hovered.view.hover = Some((1, 1.0));
+        let mut bare = rest.clone();
+        bare.items.clear();
+        let (a, b, bg) = (draw(tier, &rest), draw(tier, &hovered), draw(tier, &bare));
+        let x = 150;
+        let rows = cores(&a, &bg, x);
+        assert_eq!(rows.len(), 2, "{tier:?}: {rows:?}");
+        let (up, low) = (rows[0], rows[1]);
+        assert!(
+            ink(&b, &bg, x, up) > ink(&a, &bg, x, up) * 13 / 10,
+            "{tier:?}: the hovered lane brighter and thicker"
+        );
+        assert!(
+            ink(&b, &bg, x, low) < ink(&a, &bg, x, low) * 9 / 10,
+            "{tier:?}: the other lane dims"
+        );
+    }
 }

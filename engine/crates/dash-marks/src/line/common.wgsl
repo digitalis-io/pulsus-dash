@@ -79,7 +79,26 @@ struct View {
   cbm: vec4<u32>,
   // x: the morph's progress p.
   cbp: vec4<f32>,
+  // The hovered lane (x < 0: none) and its emphasis y 0..1 (owner decision 2026-11-30).
+  hover: vec4<f32>,
 };
+
+/// The hover's emphasis of `lane`: (its own emphasis 0..1, the others' dimming 0..1).
+fn hover_of(lane: u32) -> vec2<f32> {
+  if (view.hover.x < 0.0) {
+    return vec2<f32>(0.0);
+  }
+  let k = clamp(view.hover.y, 0.0, 1.0);
+  return select(vec2<f32>(0.0, k), vec2<f32>(k, 0.0), f32(lane) == view.hover.x);
+}
+
+/// `c` of `lane` under the hover (owner decision 2026-11-30): the hovered lane brighter in its own
+/// hue and opaque, the others at 60 % of their alpha.
+fn emphasised(lane: u32, c: vec4<f32>) -> vec4<f32> {
+  let h = hover_of(lane);
+  let rgb = mix(c.rgb, vec3<f32>(1.0), 0.3 * h.x);
+  return vec4<f32>(rgb, mix(c.a, 1.0, h.x) * (1.0 - 0.4 * h.y));
+}
 
 /// The band holding device row `y` (T27-003, T30-003): rows are exact cuts, top to bottom.
 fn band_index(y: f32) -> u32 {
@@ -340,6 +359,10 @@ fn lane_colour(lane: u32, c: vec4<f32>) -> vec4<f32> {
 /// The width scale of `lane`: the selected lane full (thicker in the waterfall), the comparison
 /// lane full, the others thin in the waterfall and slightly thinner with depth in perspective.
 fn lane_width(lane: u32) -> f32 {
+  return lane_width_styled(lane) * (1.0 + 0.5 * hover_of(lane).x);
+}
+
+fn lane_width_styled(lane: u32) -> f32 {
   if (view.front.x < 0.0) {
     return 1.0;
   }

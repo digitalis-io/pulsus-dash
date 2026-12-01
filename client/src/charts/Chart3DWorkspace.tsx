@@ -10,7 +10,7 @@ import { t } from '../i18n/t';
 import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
 import { ModalDialog } from '../kit/Dialog';
-import { View3dColour, View3dLook } from '../panels/View3DButton';
+import { View3dColour, View3dLabels, View3dLook } from '../panels/View3DButton';
 import type { ColourSource } from '../engine/api';
 import styles from './Chart3DWorkspace.module.css';
 
@@ -28,12 +28,17 @@ export interface Chart3DWorkspaceProps {
   readonly chart: (
     closing: boolean,
     look: 'waterfall' | 'perspective',
+    labels: 'along' | 'facing',
     colour: ColourSource | null,
   ) => ReactNode;
   /** The look it opens in (the panel's last choice this session, else by its lane count). */
   readonly initialLook: 'waterfall' | 'perspective';
   /** The toggle chose a look (remembered for the panel). */
   readonly onLook: (look: 'waterfall' | 'perspective') => void;
+  /** How the lane labels lie when it opens (the user's last choice this session). */
+  readonly initialLabels: 'along' | 'facing';
+  /** The "Labels" option chose (remembered for the session). */
+  readonly onLabels: (labels: 'along' | 'facing') => void;
   /**
    * The colour source it opens in (T30 §4.3): the panel's resolved 3D source, or its last choice
    * this session; null: a chart without a colour source (no control).
@@ -51,11 +56,14 @@ export function Chart3DWorkspace({
   chart,
   initialLook,
   onLook,
+  initialLabels,
+  onLabels,
   initialColour = null,
   onColour,
 }: Chart3DWorkspaceProps) {
   const [closing, setClosing] = useState(false);
   const [look, setLook] = useState<'waterfall' | 'perspective'>(initialLook);
+  const [labels, setLabels] = useState<'along' | 'facing'>(initialLabels);
   const [colour, setColour] = useState<ColourSource | null>(initialColour);
   // A new opening starts in 2D again (state adjusted while rendering, not in an effect).
   const [wasOpen, setWasOpen] = useState(isOpen);
@@ -64,6 +72,7 @@ export function Chart3DWorkspace({
     if (isOpen) {
       setClosing(false);
       setLook(initialLook);
+      setLabels(initialLabels);
       setColour(initialColour);
     }
   }
@@ -85,9 +94,16 @@ export function Chart3DWorkspace({
       }}
     >
       <div className={cx(styles['body'])} data-workspace-3d="">
-        {chart(closing, look, colour)}
+        {chart(closing, look, labels, colour)}
       </div>
       <div className={cx(styles['actions'])}>
+        <View3dLabels
+          labels={labels}
+          onChange={(l) => {
+            setLabels(l);
+            onLabels(l);
+          }}
+        />
         <View3dLook
           look={look}
           onChange={(l) => {

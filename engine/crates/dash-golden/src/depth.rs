@@ -14,6 +14,7 @@ use dash_marks::text::{SharedText, TextHandle};
 use dash_marks::{Align, Baseline, DrawList, FontKind, MarkItem, TextAnchor, TextRun};
 use dash_scales::Range64;
 use dash_scene::camera::{OrbitCamera, Projection};
+use dash_scene::lane_labels::Orientation;
 use dash_scene::{
     AxisPlacement, AxisSide, AxisSpec, Band, Camera, ColourBy, ColourSource, Comparison,
     ComparisonState, EventMark, LineSpec, PlotCamera, RegionBand, SeriesStyle, Size64, Theme,
@@ -60,7 +61,7 @@ pub enum Pose {
     Default,
     /// The default pose orbited to this yaw, degrees (`golden:3d-occlusion`).
     Yaw(f64),
-    /// The perspective view's level floor (owner decision 2026-11-30): its look.
+    /// The perspective look on its level floor (owner decision 2026-11-30).
     Floor,
 }
 
@@ -308,7 +309,18 @@ fn page(id: &str) -> Result<(LineSpec, Chunk, Vec<f64>, ViewInputs), String> {
 }
 
 fn viewport(id: &str, theme: Theme, css: Size64, pose: Pose) -> Result<Viewport, String> {
-    let (spec, chunk, events, mut view) = page(id)?;
+    viewport_with(id, theme, css, pose, Orientation::Along)
+}
+
+fn viewport_with(
+    id: &str,
+    theme: Theme,
+    css: Size64,
+    pose: Pose,
+    labels: Orientation,
+) -> Result<Viewport, String> {
+    let (mut spec, chunk, events, mut view) = page(id)?;
+    spec.lane_labels = labels;
     let spec = VisSpec::Line(spec);
     let plot_cam = PlotCamera::idle(Range64::from(GALLERY_WINDOW), &spec);
     let mut v = Viewport {
@@ -352,6 +364,26 @@ fn viewport(id: &str, theme: Theme, css: Size64, pose: Pose) -> Result<Viewport,
     view.p = if pose == Pose::Flat { 0.0 } else { 1.0 };
     v.view = view;
     Ok(v)
+}
+
+/// The lane-label pages of `golden:3d-lane-labels` (owner decision 2026-11-30): `line-multi`
+/// with its labels along the lanes or facing the camera, in the waterfall and on the floor.
+pub const LABEL_PAGES: [(&str, Pose, Orientation); 4] = [
+    ("waterfall-along", Pose::Default, Orientation::Along),
+    ("waterfall-facing", Pose::Default, Orientation::Facing),
+    ("floor-along", Pose::Floor, Orientation::Along),
+    ("floor-facing", Pose::Floor, Orientation::Facing),
+];
+
+/// Renders `line-multi` at `pose` with its lane labels `labels`, with text.
+pub fn render_labels(
+    ctx: &GpuContext,
+    theme: Theme,
+    pose: Pose,
+    labels: Orientation,
+) -> Result<Image, String> {
+    let v = viewport_with("line-multi", theme, CSS_3D, pose, labels)?;
+    render_with_text(ctx, &build_frame(&v).list)
 }
 
 /// Renders page `id` at `pose`, with text.

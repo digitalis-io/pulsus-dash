@@ -148,6 +148,19 @@ impl OverlayIn {
     }
 }
 
+/// How long a hovered 3D lane's emphasis takes to come in, ms (owner decision 2026-11-30).
+pub const HOVER_EMPHASIS_MS: f64 = 120.0;
+
+/// The lane (in the front order) of the series with key `hex` in the 3D layout; None when not drawn.
+fn hovered_lane(p3: &dash_scene::hover::Pick3d, hex: &str) -> Option<u32> {
+    let key = u64::from_str_radix(hex, 16).ok()?;
+    p3.items.iter().find_map(|it| {
+        (0..it.shown.min(it.lanes.len()))
+            .find(|s| it.chunk.series[*s].key_hash == key)
+            .map(|s| u32::from(it.lanes[s]))
+    })
+}
+
 /// The 3D view of a View record (#69 Part 1, plan §3.2, §3.6; ADR-0044).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ViewIn {
@@ -355,6 +368,10 @@ struct Frame {
     front: Option<u32>,
     front_move: Option<(u32, f64)>,
     front_cut: bool,
+    /// The last motion preference the host sent with a selection: true cuts (reduced motion).
+    motion_cut: bool,
+    /// The hovered 3D lane and when its emphasis started (owner decision 2026-11-30).
+    hover_lane: Option<(u32, f64)>,
     zone: Arc<dash_axes::ZoneTable>,
     marks: Arc<[EventMark]>,
     /// `data` stacked under the spec's style (T27-004), built once per data and stack.
@@ -401,6 +418,8 @@ impl Frame {
             front: None,
             front_move: None,
             front_cut: false,
+            motion_cut: false,
+            hover_lane: None,
             zone: Arc::default(),
             marks: Arc::from([]),
             stacked: None,
@@ -851,6 +870,16 @@ impl Frames {
         self.frames.get(&id).is_some_and(|f| f.fade.is_some())
     }
 
+    /// A 3D lane's hover emphasis is still coming in (owner decision 2026-11-30): the frame keeps
+    /// presenting until it is whole.
+    pub fn hover_moving(&self, id: u32) -> bool {
+        self.frames.get(&id).is_some_and(|f| {
+            !f.motion_cut
+                && f.hover_lane
+                    .is_some_and(|(_, t0)| self.now_ms - t0 < HOVER_EMPHASIS_MS)
+        })
+    }
+
     /// The frame's event markers' times, ms (plan #68 C2c1 §3.1), in call order: a layer input.
     pub fn set_events(&mut self, id: u32, at_ms: Vec<f64>) {
         if let Some(f) = self.frames.get_mut(&id) {
@@ -1004,6 +1033,7 @@ impl Frames {
     pub fn set_selection(&mut self, id: u32, s: SelectionIn, cut: bool) {
         if let Some(f) = self.frames.get_mut(&id) {
             f.front_cut = cut;
+            f.motion_cut = cut;
             f.selection = Arc::new(s);
             f.layer_dirty = true;
         }
@@ -1259,6 +1289,10 @@ impl Frames {
                 f.theme,
             ));
         }
+        // The hover left the lanes (or 3D): the emphasis clears at once.
+        if !three_d || f.last_hover.as_ref().is_none_or(|h| h.lane.is_none()) {
+            f.hover_lane = None;
+        }
         // The 3D crosshair: the hovered lane's marker and the time slice on the floor.
         if let (Some(p), Some(h), true) = (f.pick.as_deref(), f.last_hover.as_ref(), three_d) {
             let c = dash_tokens::colour(f.theme, dash_tokens::ColourRole::TextMuted);
@@ -1266,6 +1300,25 @@ impl Frames {
             if !quads.is_empty() {
                 list.items.push(dash_marks::MarkItem::Planes { quads });
             }
+            // The hovered lane's emphasis (owner decision 2026-11-30): only a uniform changes.
+            let lane = p
+                .three_d
+                .as_ref()
+                .zip(h.lane.as_deref())
+                .and_then(|(p3, k)| hovered_lane(p3, k));
+            f.hover_lane = match (lane, f.hover_lane) {
+                (Some(l), Some((was, t0))) if l == was => Some((was, t0)),
+                (Some(l), _) => Some((l, now)),
+                (None, _) => None,
+            };
+            list.view.hover = f.hover_lane.map(|(l, t0)| {
+                let k = if f.motion_cut {
+                    1.0
+                } else {
+                    ((now - t0) / HOVER_EMPHASIS_MS).clamp(0.0, 1.0)
+                };
+                (l, k as f32)
+            });
             // The hovered lane's label when it has none (owner decision 2026-11-30).
             let label = p
                 .three_d

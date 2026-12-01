@@ -244,6 +244,7 @@ fn every_lane_keeps_its_colour_and_the_front_lane_is_widest() {
             {
                 *width_css = 6.0;
                 depth.front_lane = 1;
+                depth.selected = true;
             }
         }
         let img = draw(tier, &l);
@@ -292,6 +293,7 @@ fn a_translucent_back_lane_is_even_along_its_length() {
             {
                 *width_css = 6.0;
                 depth.front_lane = 3;
+                depth.selected = true;
             }
         }
         let img = draw(tier, &l);
@@ -431,6 +433,7 @@ fn the_waterfall_draws_back_lanes_cool_the_front_white_and_the_comparison_warm()
             {
                 *width_css = 4.0;
                 depth.front_lane = 1;
+                depth.selected = true;
                 depth.compare_lane = 2;
             }
         }

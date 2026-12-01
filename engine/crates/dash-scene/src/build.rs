@@ -434,8 +434,11 @@ pub fn build_frame(v: &Viewport) -> Built {
     }
     // The waterfall's front (#69 Part 1): the selected series, on either axis, else the first; as
     // its natural lane (the plan's order: the left series, then the right ones behind the gap).
-    let front_natural = matched(chunk, shown, &v.selection)
-        .and_then(|m| m.iter().position(|x| *x))
+    // Whether the user selected a series (owner decision 2026-11-30: only then is a lane drawn as
+    // selected; the first lane in front is no emphasis of its own).
+    let selected_series =
+        matched(chunk, shown, &v.selection).and_then(|m| m.iter().position(|x| *x));
+    let front_natural = selected_series
         .and_then(|s| {
             let j = if split {
                 match right_idx.iter().position(|r| *r == s) {
@@ -766,6 +769,9 @@ pub fn build_frame(v: &Viewport) -> Built {
             Camera::Morph(m) => Camera::Orbit3D(m.to),
             c => c,
         };
+        // The front lane (the selected one when there is a selection) is always labelled, and
+        // the hovered one as it is hovered (owner decision 2026-11-30); the front lane is labelled
+        // without any emphasis of its own.
         let mut always: Vec<u16> = plan.lanes.first().map(|_| 0u16).into_iter().collect();
         always.extend(crate::lane_labels::breaching(&items, spec));
         let labels = crate::lane_labels::place(&crate::lane_labels::LabelsIn {
@@ -775,10 +781,15 @@ pub fn build_frame(v: &Viewport) -> Built {
             plot,
             spacing: plan.spacing,
             always: &always,
+            names: &spec.lane_names,
+            orientation: spec.lane_labels,
         });
-        layer
-            .runs
-            .extend(crate::lane_labels::runs(&labels, &plot, v.theme));
+        layer.runs.extend(crate::lane_labels::runs(
+            &labels,
+            &plot,
+            v.theme,
+            spec.lane_labels,
+        ));
         pick3d = Some(crate::hover::Pick3d {
             items,
             spacing: plan.spacing,
@@ -786,11 +797,14 @@ pub fn build_frame(v: &Viewport) -> Built {
             plot,
             view: window,
             labels: labels.labels,
+            names: std::sync::Arc::new(spec.lane_names.clone()),
+            orientation: spec.lane_labels,
         });
         forms::push_lines_3d(
             &mut list,
             &forms::Lines3d {
                 front_lane,
+                selected: selected_series.is_some(),
                 front_move,
                 compare_lane: u32::MAX,
                 spec,
@@ -1046,7 +1060,7 @@ pub fn build_frame(v: &Viewport) -> Built {
             quads.extend(forms::lane_floor(
                 &plot,
                 &plan.lanes,
-                plan.lanes.first().map(|_| 0),
+                selected_series.map(|_| 0),
                 &layer.tick_x,
                 info.back_lane,
                 v.theme,

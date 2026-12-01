@@ -148,8 +148,8 @@ struct Inst {
     quad: [f32; 4],
     uv: [f32; 4],
     colour: [f32; 4],
-    /// layer, kind, flags (1: fades in with the planes; 2: an axis label, the scene's tint),
-    /// radius.
+    /// layer, kind, flags (1: fades in with the planes; 2: an axis label, the scene's tint), the
+    /// run's size (px; a chip's radius is in its uv).
     extra: [f32; 4],
 }
 
@@ -168,7 +168,11 @@ struct U {
     /// How much of the 3D scene applies: the axis labels take `tint` by it (owner decision
     /// 2026-11-30).
     scene: f32,
-    pad: [f32; 2],
+    /// How much of the perspective floor view applies: a lane-plane run lies flat on the floor by
+    /// it (owner decision 2026-11-30).
+    floor: f32,
+    /// [`crate::desc::LANE_TEXT_MIN_PX`].
+    min_px: f32,
     tint: [f32; 4],
 }
 
@@ -178,6 +182,8 @@ const INST_BYTES: u64 = std::mem::size_of::<Inst>() as u64;
 #[derive(Clone, Debug)]
 struct Group {
     anchor: [f32; 3],
+    /// In its lane's plane (`TextAnchor::Lane`): never decluttered as a billboard.
+    lane: bool,
     bbox: [f32; 4],
     inst: Vec<Inst>,
 }
@@ -350,10 +356,19 @@ impl TextPass {
                 TextAnchor::Plane => 0.0,
                 TextAnchor::Billboard => 1.0,
                 TextAnchor::Wall => 2.0,
+                TextAnchor::Lane => 3.0,
             };
             let anchor = [r.at[0], r.at[1], r.lane, mode];
             let fade = if r.fade { 1.0 } else { 0.0 };
-            let glyph_flags = fade + if r.scene { 2.0 } else { 0.0 };
+            // A lane label (fades with the planes and the scene) also carries its run's width,
+            // from bit 2, so the text pass keeps it whole on the canvas.
+            let lane_label = r.fade && r.scene;
+            let packed_width = if lane_label {
+                4.0 * shaped.advance.max(0.0).round()
+            } else {
+                0.0
+            };
+            let glyph_flags = fade + if r.scene { 2.0 } else { 0.0 } + packed_width;
             let x0 = match r.align {
                 Align::Left => 0.0,
                 Align::Centre => -shaped.advance / 2.0,
@@ -375,14 +390,15 @@ impl TextPass {
                         cx + cw - r.at[0],
                         cy + ch - r.at[1],
                     ],
-                    uv: [0.0; 4],
+                    // A chip's radius rides in its (unused) uv; extra.w is the run's size.
+                    uv: [c.radius, 0.0, 0.0, 0.0],
                     colour: c.colour.to_f32(),
                     // A lane label's chip shows with the scene as its text does.
                     extra: [
                         0.0,
                         2.0,
-                        if r.fade && r.scene { 3.0 } else { fade },
-                        c.radius,
+                        if lane_label { 3.0 + packed_width } else { fade },
+                        r.size_px,
                     ],
                 });
             }
@@ -401,7 +417,7 @@ impl TextPass {
                         ],
                         uv: [0.0; 4],
                         colour,
-                        extra: [0.0, 1.0, glyph_flags, 0.0],
+                        extra: [0.0, 1.0, glyph_flags, r.size_px],
                     });
                     continue;
                 }
@@ -420,7 +436,7 @@ impl TextPass {
                         (slot.y + slot.h) as f32 * tex,
                     ],
                     colour,
-                    extra: [slot.layer as f32, 0.0, glyph_flags, 0.0],
+                    extra: [slot.layer as f32, 0.0, glyph_flags, r.size_px],
                 });
             }
             self.drawn.push(DrawnRun {
@@ -432,6 +448,7 @@ impl TextPass {
             });
             groups.push(Group {
                 anchor: [r.at[0], r.at[1], r.lane],
+                lane: r.anchor == TextAnchor::Lane,
                 bbox: [
                     x0,
                     base - shaped.ascent,
@@ -461,6 +478,11 @@ impl TextPass {
         let mut kept: Vec<[f32; 4]> = Vec::new();
         let mut out = Vec::new();
         for g in &self.groups {
+            // A lane-plane run is placed by its layer, not decluttered here.
+            if g.lane {
+                out.extend_from_slice(&g.inst);
+                continue;
+            }
             let [x, y, lane] = g.anchor;
             let p = [x, y, lane * dz, 1.0];
             let clip: Vec<f32> = (0..4)
@@ -579,7 +601,8 @@ impl TextPass {
             range_tex: dash_text::msdf::RANGE_PX as f32 / PAGE_PX as f32,
             wall: if depth { d.cue[3] } else { 0.0 },
             scene: if depth { d.scene.strength } else { 0.0 },
-            pad: [0.0; 2],
+            floor: if depth { d.floor } else { 0.0 },
+            min_px: crate::desc::LANE_TEXT_MIN_PX,
             tint: d.scene.label.to_f32(),
         };
         ctx.queue
