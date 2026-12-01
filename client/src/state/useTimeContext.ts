@@ -113,17 +113,29 @@ export function useTimeContext(): TimeContext {
       }
       if (moved) return;
       clock.refreshed();
-      // Not a panel run of another window (`['data', 'panel', …, fromMs, toMs, baselineMs]`): a
-      // panel that kept its time over an earlier tick takes this one's on its next render.
+      // No query of a busy panel (any of its queries, `['data', 'panel', tenant, id, …]`, still
+      // fetching: a multi-query panel's slots refresh together, never mixing cycles), and not a
+      // panel run of another window (`[…, fromMs, toMs, baselineMs]`): a panel that kept its time
+      // over an earlier tick takes this one's on its next render.
+      const panelOf = (k: readonly unknown[]): string | null =>
+        k[1] === 'panel' ? JSON.stringify([k[2], k[3]]) : null;
+      const busy = new Set<string>();
+      for (const q of queryClient.getQueryCache().findAll({ queryKey: ['data', 'panel'] })) {
+        const p = panelOf(q.queryKey);
+        if (p !== null && q.state.fetchStatus === 'fetching') busy.add(p);
+      }
       void queryClient.invalidateQueries({
         queryKey: ['data'],
-        predicate: (q) =>
-          q.state.fetchStatus !== 'fetching' &&
-          !(
-            q.queryKey[1] === 'panel' &&
-            q.queryKey.length === 12 &&
-            (q.queryKey[9] !== window.fromMs || q.queryKey[10] !== window.toMs)
-          ),
+        predicate: (q) => {
+          if (q.state.fetchStatus === 'fetching') return false;
+          const p = panelOf(q.queryKey);
+          if (p === null) return true;
+          if (busy.has(p)) return false;
+          return (
+            q.queryKey.length !== 12 ||
+            (q.queryKey[9] === window.fromMs && q.queryKey[10] === window.toMs)
+          );
+        },
       });
     },
     [clock, queryClient, search, timeZone, window],

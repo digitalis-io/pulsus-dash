@@ -6,7 +6,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StubApi } from '../../api/StubApi';
-import type { InstantRequest, RangeRequest } from '../../api/types';
+import type { DataPanelSpec, InstantRequest, RangeRequest } from '../../api/types';
 import type { InstantResult, RangeResult } from '../../data/decode';
 import type { FrameData } from '../../data/frames';
 import { requestTimeout } from '../../data/requestTimeout';
@@ -592,6 +592,56 @@ describe('time changes and refresh', () => {
       expect(slow).toHaveLength(2);
     });
     expect(slow[1]?.req.toMs).toBe(fast().at(-1)?.toMs);
+  });
+
+  it('an absolute window: a multi-query panel with a slow slot refreshes none of its slots', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const multi: DataPanelSpec = {
+      id: 'p-1',
+      title: 'Multi',
+      grid: { x: 0, y: 0, w: 6, h: 8 },
+      queries: [
+        { ref: 'A', lang: 'promql', text: 'slow' },
+        { ref: 'B', lang: 'promql', text: 'settled' },
+      ],
+      vis: { kind: 'auto' },
+    };
+    const t = openBoard([multi, panel('p-2', 'Fast', 'fast')], {
+      search: ABS.replace('refresh=off', 'refresh=10s'),
+    });
+    const { slow, fast } = slowOne(t);
+    const settledSlot = () => reqs(t).filter((r) => r.query === 'settled');
+    await ready('Multi', 'Fast');
+    show('Multi', 'Fast');
+    await settled(t, 'Fast');
+    await waitFor(() => {
+      expect(settledSlot()).toHaveLength(1);
+    });
+    expect(slow).toHaveLength(1);
+    for (let k = 1; k <= 2; k++) {
+      act(() => {
+        vi.advanceTimersByTime(10_000);
+      });
+      await waitFor(() => {
+        expect(fast()).toHaveLength(1 + k);
+      });
+      await settled(t, 'Fast');
+    }
+    // The busy panel's settled slot waits with its slow slot.
+    expect(settledSlot()).toHaveLength(1);
+    expect(slow).toHaveLength(1);
+    expect(slow[0]?.signal?.aborted).toBe(false);
+    await slow[0]?.resolve(R_A);
+    await flush();
+    expect(settledSlot()).toHaveLength(1);
+    // The next tick refreshes both slots together.
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    await waitFor(() => {
+      expect(settledSlot()).toHaveLength(2);
+      expect(slow).toHaveLength(2);
+    });
   });
 
   it('a request that never settles times out, shows the error, and runs again on the next tick', async () => {
