@@ -372,6 +372,9 @@ struct Frame {
     motion_cut: bool,
     /// The hovered 3D lane and when its emphasis started (owner decision 2026-11-30).
     hover_lane: Option<(u32, f64)>,
+    /// The host's emphasised series (#535): a legend row under the pointer or the keyboard
+    /// crosshair's row; the key as the host sent it. The pointer's own hovered line wins.
+    emphasis: Option<String>,
     zone: Arc<dash_axes::ZoneTable>,
     marks: Arc<[EventMark]>,
     /// `data` stacked under the spec's style (T27-004), built once per data and stack.
@@ -420,6 +423,7 @@ impl Frame {
             front_cut: false,
             motion_cut: false,
             hover_lane: None,
+            emphasis: None,
             zone: Arc::default(),
             marks: Arc::from([]),
             stacked: None,
@@ -1030,15 +1034,22 @@ impl Frames {
     /// The frame's selection (plan #68 C2c2 §3.2): a layer input.
     /// `cut` (reduced motion, #69 Part 1): the waterfall's front changes at once, else it moves
     /// over `motion.morph-3d`.
-    /// The host's emphasised series (#535; stub: ignored yet).
-    pub fn set_emphasis(&mut self, _id: u32, _key: Option<&str>) {}
-
     pub fn set_selection(&mut self, id: u32, s: SelectionIn, cut: bool) {
         if let Some(f) = self.frames.get_mut(&id) {
             f.front_cut = cut;
             f.motion_cut = cut;
             f.selection = Arc::new(s);
             f.layer_dirty = true;
+        }
+    }
+
+    /// The host's emphasised series (#535): a legend row under the pointer, or the row the
+    /// keyboard crosshair selected; None clears it. Not a layer input: the next build draws it
+    /// from the cached layer (in 2D the hovered series' passes, in 3D the lane uniform), so no
+    /// data is uploaded again. The pointer's own hovered line or lane wins over it.
+    pub fn set_emphasis(&mut self, id: u32, key: Option<&str>) {
+        if let Some(f) = self.frames.get_mut(&id) {
+            f.emphasis = key.map(str::to_owned);
         }
     }
 
@@ -1282,9 +1293,23 @@ impl Frames {
         if let Some(info) = f.info.as_ref() {
             apply_view(&mut list, &camera, p, css, info);
         }
+        // The emphasised series (#535): the pointer's own hovered line or lane, else the host's
+        // (a legend row, the keyboard crosshair's row).
+        let emphasis = f
+            .last_hover
+            .as_ref()
+            .and_then(|h| h.lane.clone())
+            .or_else(|| f.emphasis.clone());
         if let Some(p) = f.pick.as_deref()
             && !three_d
         {
+            // In 2D its passes: wider over the others dimmed (a selection wins).
+            if let Some(key) = emphasis
+                .as_deref()
+                .and_then(|k| u64::from_str_radix(k, 16).ok())
+            {
+                dash_scene::emphasise_2d(&mut list, key, f.theme);
+            }
             list.items.push(overlay_item(
                 p,
                 f.last_hover.as_ref(),
@@ -1292,23 +1317,14 @@ impl Frames {
                 f.theme,
             ));
         }
-        // The hover left the lanes (or 3D): the emphasis clears at once.
-        if !three_d || f.last_hover.as_ref().is_none_or(|h| h.lane.is_none()) {
+        // No emphasised lane (or 3D left): the emphasis clears at once.
+        if !three_d || emphasis.is_none() {
             f.hover_lane = None;
         }
-        // The 3D crosshair: the hovered lane's marker and the time slice on the floor.
-        if let (Some(p), Some(h), true) = (f.pick.as_deref(), f.last_hover.as_ref(), three_d) {
-            let c = dash_tokens::colour(f.theme, dash_tokens::ColourRole::TextMuted);
-            let quads = crosshair_3d(p, h, c);
-            if !quads.is_empty() {
-                list.items.push(dash_marks::MarkItem::Planes { quads });
-            }
-            // The hovered lane's emphasis (owner decision 2026-11-30): only a uniform changes.
-            let lane = p
-                .three_d
-                .as_ref()
-                .zip(h.lane.as_deref())
-                .and_then(|(p3, k)| hovered_lane(p3, k));
+        // The emphasised lane (owner decision 2026-11-30; the keyboard's and a legend row's too,
+        // #535): only a uniform changes.
+        if let (Some(p3), true) = (f.pick.as_deref().and_then(|p| p.three_d.as_ref()), three_d) {
+            let lane = emphasis.as_deref().and_then(|k| hovered_lane(p3, k));
             f.hover_lane = match (lane, f.hover_lane) {
                 (Some(l), Some((was, t0))) if l == was => Some((was, t0)),
                 (Some(l), _) => Some((l, now)),
@@ -1322,11 +1338,29 @@ impl Frames {
                 };
                 (l, k as f32)
             });
-            // The hovered lane's label when it has none (owner decision 2026-11-30).
-            let label = p
-                .three_d
-                .as_ref()
-                .zip(h.lane.as_deref())
+        }
+        // The 3D crosshair: the emphasised lane's marker and the time slice on the floor.
+        if let (Some(p), Some(h), true) = (f.pick.as_deref(), f.last_hover.as_ref(), three_d) {
+            let c = dash_tokens::colour(f.theme, dash_tokens::ColourRole::TextMuted);
+            // The keyboard's marker stands on the lane of its row (#535).
+            let quads = if h.lane.is_none() && emphasis.is_some() {
+                let mut on = h.clone();
+                on.lane.clone_from(&emphasis);
+                crosshair_3d(p, &on, c)
+            } else {
+                crosshair_3d(p, h, c)
+            };
+            if !quads.is_empty() {
+                list.items.push(dash_marks::MarkItem::Planes { quads });
+            }
+        }
+        // The emphasised lane's label when it has none (owner decision 2026-11-30).
+        if three_d {
+            let label = f
+                .pick
+                .as_deref()
+                .and_then(|p| p.three_d.as_ref())
+                .zip(emphasis.as_deref())
                 .and_then(|(p3, k)| {
                     let key = u64::from_str_radix(k, 16).ok()?;
                     dash_scene::lane_labels::hover_label(p3, key, f.theme)
