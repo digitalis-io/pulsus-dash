@@ -76,12 +76,28 @@ describe('unit:colour-by', () => {
       direction: 'above',
       steps: [{ value: NaN, state: 'watch', label: '' }],
     };
+    // Without a step `auto` is the series colours in 3D too (owner decision 2026-12-01).
     expect(resolveColourBy(undefined, th, [], false)).toEqual({
       d2: 'series',
-      d3: 'value',
+      d3: 'series',
       axis: 'left',
     });
     expect(resolveColourBy({ colourBy: 'thresholds' }, th, [], false).d2).toBe('value');
+  });
+
+  it('auto with a step is the series colours and the thresholds above them in 3D', () => {
+    const th: Thresholds = {
+      direction: 'above',
+      steps: [{ value: 50, state: 'watch', label: 'Busy' }],
+    };
+    expect(resolveColourBy(undefined, th, [], false)).toEqual({
+      d2: 'series',
+      d3: 'seriesThresholds',
+      axis: 'left',
+    });
+    expect(resolveColourBy({ colourBy: 'thresholds' }, th, [], false).d3).toBe('thresholds');
+    expect(resolveColourBy({ colourBy: 'series' }, th, [], false).d3).toBe('series');
+    expect(resolveColourBy(undefined, th, [], true).d3).toBe('series');
   });
 
   it('rampCoord follows linear, log and symlog scales (TS = Rust on the fixture)', () => {

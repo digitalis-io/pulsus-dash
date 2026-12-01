@@ -154,14 +154,19 @@ fn to_srgb(c: vec3<f32>) -> vec3<f32> {
   return select(1.055 * pow(x, vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055), x * 12.92, x <= vec3<f32>(0.0031308));
 }
 
-/// A view's colour of a fragment at value row `y` (CSS px): `series` (the series colour in 2D,
-/// the look's in 3D), the ramp, or its band's colour.
+/// A view's colour of a fragment at value row `y` (CSS px): `series` (the series colour), the
+/// ramp, its band's colour, or (3, owner decision 2026-12-01) the series colour in the base band
+/// (`band_n.y` − 1) and its band's colour above it.
 fn source_rgb(mode: u32, series: vec3<f32>, y: f32) -> vec3<f32> {
   if (mode == 1u) {
     return ramp_at(y);
   }
-  if (mode == 2u) {
-    let b = band_colour(y);
+  if (mode == 2u || mode == 3u) {
+    let k = band_index(y);
+    if (mode == 3u && k + 1u == view.band_n.y) {
+      return series;
+    }
+    let b = view.band_colours[k];
     return select(series, b.rgb, b.a > 0.0);
   }
   return series;
@@ -319,27 +324,11 @@ fn lane_depth(lane: u32) -> f32 {
   return clamp(lane_pos(lane) / max(view.style.w, 1.0), 0.0, 1.0);
 }
 
-/// The waterfall's hue of a back `lane` (owner decision 2026-11-30): cyan at the front, through
-/// teal, to blue at the deepest lane.
-fn depth_hue(lane: u32) -> vec3<f32> {
-  let d = lane_depth(lane);
-  if (d < 0.5) {
-    return mix(view.wf_lane.rgb, view.wf_mid.rgb, d * 2.0);
-  }
-  return mix(view.wf_mid.rgb, view.wf_far.rgb, d * 2.0 - 1.0);
-}
-
-/// `rgb` lifted toward the scene's lift colour as the perspective view and its scene come in.
-fn lifted(rgb: vec3<f32>) -> vec3<f32> {
-  return mix(rgb, view.lift.rgb, view.lift.a * min(view.style.y, clamp(view.scene.x, 0.0, 1.0)));
-}
-
-/// `c` (a series colour and alpha) of `lane` styled (owner decision 2026-11-30), crossfading
-/// from the series colour over the morph: in the waterfall the selected lane in `wf_front`, the
-/// comparison lane in `wf_compare`, the others shading with depth (`depth_hue`) at `wf_lane`'s
-/// opacity; in the perspective view the series colours lifted toward `lift`, the back lanes
-/// slightly fainter with depth. Never mixed toward the background: the alpha is real (the core and
-/// fringe passes draw each pixel of a lane once).
+/// `c` (a series colour and alpha) of `lane` styled: the series colour, the legend's (owner
+/// decision 2026-12-01: no depth palette, no lift), in the waterfall the comparison lane (not a
+/// legend series) crossfading to `wf_compare` and the back lanes at `wf_lane`'s opacity; in the
+/// perspective view the back lanes slightly fainter with depth. Never mixed toward the background:
+/// the alpha is real (the core and fringe passes draw each pixel of a lane once).
 fn lane_colour(lane: u32, c: vec4<f32>) -> vec4<f32> {
   if (view.front.x < 0.0) {
     return c;
@@ -347,13 +336,13 @@ fn lane_colour(lane: u32, c: vec4<f32>) -> vec4<f32> {
   let q = view.style.x;
   let lf = f32(lane);
   if (lf == view.front.x) {
-    return vec4<f32>(lifted(mix(c.rgb, view.wf_front.rgb, q)), c.a);
+    return c;
   }
   if (lf == view.style.z) {
-    return vec4<f32>(lifted(mix(c.rgb, view.wf_compare.rgb, q)), c.a);
+    return vec4<f32>(mix(c.rgb, view.wf_compare.rgb, q), c.a);
   }
   let fade = 1.0 - view.style.y * view.front.y * lane_depth(lane);
-  return vec4<f32>(lifted(mix(c.rgb, depth_hue(lane), q)), c.a * mix(1.0, view.wf_lane.a, q) * fade);
+  return vec4<f32>(c.rgb, c.a * mix(1.0, view.wf_lane.a, q) * fade);
 }
 
 /// The width scale of `lane`: the selected lane full (thicker in the waterfall), the comparison

@@ -79,9 +79,11 @@ fn golden_3d_forms() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
-/// `golden:engine-colour-by` in 3D (#485; T30-004): the value ramp in the waterfall and the
-/// threshold bands in the perspective view, each at its look against `3d-<page>-<theme>.png`, the
-/// front pose equal to the 2D page (the morph's endpoint rule), T1 = T2.
+/// `golden:engine-colour-by` in 3D (#485; T30-004): the value ramp in the waterfall, the
+/// threshold bands in the perspective view and (owner decision 2026-12-01) the series colours with
+/// the thresholds above them, each at its look against `3d-<page>-<theme>.png`, the front pose
+/// equal to the 2D page where both views take the same source (the morph's endpoint rule; at
+/// p = 1 a front pose takes the 3D view's source), T1 = T2.
 #[test]
 fn golden_3d_colour_by() {
     let (t1, t2) = (ctx(Tier::T1), ctx(Tier::T2));
@@ -92,7 +94,8 @@ fn golden_3d_colour_by() {
             let flat = ok(render_3d(&t1, id, theme, Pose::Flat), &name);
             let front = ok(render_3d(&t1, id, theme, Pose::FrontOrtho), &name);
             let front_mean = flip_mean(&flat, &front, &[]);
-            if front_mean.is_nan() || front_mean > 0.005 {
+            let same_source = id != "colour-series-thresholds-perspective";
+            if same_source && (front_mean.is_nan() || front_mean > 0.005) {
                 failures.push(format!("{name}: front pose vs 2D, mean FLIP {front_mean}"));
             }
             let a = ok(render_3d(&t1, id, theme, look), &name);
