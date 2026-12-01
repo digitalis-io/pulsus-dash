@@ -4,7 +4,7 @@
  * workspace's colour bar fades in with the morph's weight; the workspace's Colour control starts
  * at Thresholds and switches the source, and the picture changes (engine projects); the switch
  * uploads no instances: the renderer's value-upload counters are unchanged (the probe build's
- * hooks).
+ * hooks: the value-upload counters, as bench:morph-3d counts them).
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { TIERS, leg, tierOf } from './engine.ts';
@@ -18,22 +18,23 @@ async function openWorkspace(page: Page): Promise<{ dialog: Locator; ws: Locator
   await expect(chart(page, ID)).toHaveAttribute('data-frame-ready', 'true', { timeout: 20_000 });
   // 2D: series colours, no bar.
   await expect(chart(page, ID).locator('[data-colour-bar]')).toHaveCount(0);
+  // The bar's opacities from before the workspace opens (its morph may start at once).
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { __op: string[] }).__op = seen;
+    new MutationObserver(() => {
+      const b = document.querySelector<HTMLElement>('[data-workspace-3d] [data-colour-bar]');
+      if (b !== null) seen.push(b.style.opacity);
+    }).observe(document.body, { attributes: true, subtree: true, childList: true });
+  });
   await button3d(page, ID).click();
   const dialog = page.getByRole('dialog');
   const ws = dialog.locator('[data-frame-id]');
   await expect(ws).toHaveAttribute('data-frame-ready', 'true', { timeout: 20_000 });
-  await ws.evaluate((el) => {
-    const seen: string[] = [];
-    (el as HTMLElement & { __op?: string[] }).__op = seen;
-    new MutationObserver(() => {
-      const b = el.querySelector<HTMLElement>('[data-colour-bar]');
-      if (b !== null) seen.push(b.style.opacity);
-    }).observe(el, { attributes: true, subtree: true, childList: true });
-  });
   await expect(ws).toHaveAttribute('data-view-p', '1', { timeout: 8_000 });
   await expect(ws.locator('[data-colour-bar]')).toHaveAttribute('data-colour-bar', 'thresholds');
-  const ops = await ws.evaluate((el) =>
-    ((el as HTMLElement & { __op?: string[] }).__op ?? []).map(Number),
+  const ops = await page.evaluate(() =>
+    (window as unknown as { __op: string[] }).__op.filter((o) => o !== '').map(Number),
   );
   return { dialog, ws, ops };
 }
@@ -82,21 +83,25 @@ test.describe('e2e:colour-by (hooks)', () => {
     const { dialog, ws } = await openWorkspace(page);
     const id = await ws.getAttribute('data-frame-id');
     if (id === null) throw new Error('no frame id');
-    const counters = (): Promise<unknown> =>
-      page.evaluate(
+    // The value uploads (bench:morph-3d's count): encoded slabs and staged slices.
+    const counters = async (): Promise<number[]> => {
+      const c = await page.evaluate(
         (f) => (window as unknown as { __dashTest: TestHooks }).__dashTest.counters(f),
         id,
       );
+      return [c.valueEncodes, c.valueSlices];
+    };
     const drawn = (): Promise<unknown> =>
       page.evaluate(
         (f) => (window as unknown as { __dashTest: TestHooks }).__dashTest.nextDrawn(f),
         id,
       );
-    await drawn();
     const before = await counters();
     for (const name of ['Value', 'Series', 'Thresholds']) {
+      // The frame's next draw is the switch's (an idle frame draws nothing).
+      const next = drawn();
       await dialog.getByRole('radio', { name }).click();
-      await drawn();
+      await next;
       expect(await counters(), name).toEqual(before);
     }
   });
