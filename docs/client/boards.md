@@ -122,8 +122,8 @@ the new keys. Then:
 | time change, including A → B → A | each visible panel once, cached or not; off-screen panels when they scroll in |
 | scroll out and in, same epoch | none: a success clears the mark |
 | Refresh now, absolute window | `refreshNow()` cancels and invalidates `['data']`: visible panels once; off-screen ones when they scroll in |
-| Refresh now, relative window | the window moves: new keys and a new epoch, one request per visible panel |
-| auto-refresh tick | as Refresh now, unless the last cycle still loads: then the tick waits (below) |
+| Refresh now, relative window | the window moves: new keys and a new epoch, one request per visible panel; the refresh epoch moves too (`refreshNow`), so a store-backed panel refetches every held bucket |
+| auto-refresh tick | `refreshTick`: as Refresh now, except that a moved window leaves the refresh epoch (the range store refetches only the head); the tick waits while the last cycle loads (below) |
 | variable change | only the panels whose `vars` element changes (T07-013) |
 | visualisation change | none |
 
@@ -131,15 +131,18 @@ Explore's keys keep their own freshness (#63); the epoch covers panel keys only.
 
 ### Auto-refresh never overlaps a cycle
 
-`useAutoRefresh` (in the shell) calls `refreshNow()` every interval. Before it does, it counts the
+`useAutoRefresh` (in the shell) calls `refreshTick()` every interval. Before it does, it counts the
 queries of the last cycle still fetching (`cycleLoads`: `['data', …]`, panels and Explore, and
 `['varValues', …]`). When any is, the tick is **deferred**, not sent: nothing in flight is
 cancelled or superseded (an unmoved window's refresh would cancel it, a moved one would give every
 panel a new key). The deferred tick goes once, as soon as the last of them settles (a query cache
-subscription); ticks that come while it waits are folded into it. A hidden page sends none. A
-slow board therefore refreshes once per cycle, at most every interval, instead of piling ticks on
-its slowest answers. Dev builds count every deferred tick on `<html>` as `data-refresh-deferred`
-and log `pulsus refresh: tick deferred, n loads of the last cycle in flight`. The range store's
+subscription). The wait is capped at one interval: the next tick that finds the cycle still
+loading is **forced** and goes at once, superseding the old cycle's requests as before, so a
+stalled request never stops the refresh. A hidden page sends none. A slow board therefore
+refreshes once per cycle, at least every two intervals, instead of piling ticks on its slowest
+answers. Dev builds count deferred and forced ticks on `<html>` as `data-refresh-deferred` and
+`data-refresh-forced` and log `pulsus refresh: tick deferred|forced, n loads of the last cycle in
+flight`. The range store's
 background passes (flanks and the ladder) and the LogQL stream pager are not counted: they hold no
 query of the cycle.
 
@@ -601,13 +604,15 @@ order; `none` as served.
 
 **Lists** (`useVariableLists`): a custom variable's values, sorted, with no request. A query
 variable's list is `api.variableValues(tenant, {lang, query, fromMs, toMs, vars, limit: 1000})`
-under `['varValues', tenant, uid, name, lang, text, varsJson, fromMs, toMs]` (`staleTime: Infinity`, no
+under `['varValues', tenant, uid, name, lang, text, varsJson, range, fromMs, toMs]` (`range`: `load`, or
+the time range's generation with its expressions and zone; `staleTime: Infinity`, no
 retry; the fallback list below stands in for a placeholder). The request's `vars` are the earlier variables' values and, for a name the board does not define,
 its URL value (such a name also has the legacy text chip). The key exists only once the variables
 its query references are ready, so lists load in spec order and a dependent fetches again when a value it uses changes. `refresh:
 load` keeps the window of the board's first ready render; `timeChange` takes the window again on
-every change of the time range (`from`, `to` or the zone: the picker, the window keys, a brush, a
-zoom or pan commit), and not on an auto-refresh tick or Refresh now, which move a relative window
+every change of the time range (`from`, `to`, the zone or the URL's `tz`: the picker, the window
+keys, a brush, a zoom or pan commit), each change a new generation in the key, so a zone change
+that resolves to the same milliseconds and a return to an earlier range fetch again, and not on an auto-refresh tick or Refresh now, which move a relative window
 without changing the range (so a 30 s refresh sends no list request). While a list loads for a new
 window only (the same query, the same earlier values), the variable keeps the newest list it had
 (`previousList`, read from the cache), so its value, and the panels that send it, do not go back to

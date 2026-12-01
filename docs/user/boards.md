@@ -239,8 +239,9 @@ screen query again (even for a range they showed before), and the others when th
 relative range ("Last 1 hour") with the range moved to now, under an absolute range with the same
 range. A query still running is cancelled first, so each panel makes one request. Panels off
 screen refresh when they scroll in. An auto-refresh tick waits while the board is still loading the
-last refresh: it runs as soon as that finishes, so a slow board refreshes once per round and never
-cancels its own answers. Panels that ask exactly the same question at the same time share one
+last refresh: it runs as soon as that finishes, or at the next tick at the latest, so a slow board
+refreshes once per round and a stuck request never stops the refresh. **Refresh now** always
+fetches everything again. Panels that ask exactly the same question at the same time share one
 request. A line chart refreshes only its newest data; what it holds outside the window for pans
 and zooms is fetched again when you move to it, or after a couple of minutes.
 

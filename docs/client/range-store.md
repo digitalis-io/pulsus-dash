@@ -102,8 +102,10 @@ is never stored, nor is a response under another scope.
 | volatile | `s.epoch === v.epoch` and `s.anchorMs === v.anchorMs` |
 
 So pans and zooms reuse everything; a relative-window refresh (the anchor moves) refetches only the
-volatile and the new buckets of the visible run (**live extension**); Refresh now (a new refresh
-epoch) refetches all.
+volatile and the new buckets of the visible run (**live extension**); Refresh now always moves the
+refresh epoch, a relative window included (`refreshNow`; an auto-refresh tick uses `refreshTick`,
+which does not when the window moves), so it refetches every held bucket: the visible run, the
+flanks and the ladder.
 
 The background passes (the flanks and the zoom-out ladder) take a looser rule, `prefetchFresh`: a
 volatile bucket of theirs fetched under the view's refresh epoch at an anchor at most

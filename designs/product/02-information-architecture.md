@@ -344,8 +344,9 @@ saved (board spec v13, [T24](../technical/T24-geo-schematic-and-widget-panels.md
 
 *Note (refresh churn, 2026-12-01):* an auto-refresh tick never overlaps the previous refresh: while
 any panel or variable query of the board is still in flight the tick waits, and it runs as soon as
-the last one settles, so a board slower than its interval refreshes once per round and cancels none
-of its own answers ([T07](../technical/T07-scene-query-planner.md) T07-012 v1).
+the last one settles, or at the next tick at the latest, so a board slower than its interval
+refreshes once per round and a stalled request never stops the refresh; Refresh now always fetches
+everything again ([T07](../technical/T07-scene-query-planner.md) T07-012 v1).
 
 *Acceptance:* On a board and in Explore → Metrics, choosing "Last 6 hours" in the header picker
 re-queries every visible chart and updates the URL; brushing 10 minutes on any chart sets the picker

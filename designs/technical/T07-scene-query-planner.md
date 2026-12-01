@@ -531,8 +531,9 @@ Refresh now refetches every held bucket.
 visible run. The flanks and the ladder keep a volatile bucket fetched under the same refresh epoch
 for up to 2 min past its anchor (`PREFETCH_MAX_AGE_MS`): an auto-refresh tick sends one request per
 line panel, and the flanks and ladder levels are fetched again when they are older, or when a pan or
-zoom makes them the visible run. An auto-refresh tick waits while a query of the previous cycle is
-still in flight and goes once it settles ([02](../product/02-information-architecture.md) IA-020);
+zoom makes them the visible run; Refresh now always moves the refresh epoch, a relative window
+included, so it refetches every held bucket. An auto-refresh tick waits while a query of the
+previous cycle is still in flight and goes once it settles, or at the next tick at the latest ([02](../product/02-information-architecture.md) IA-020);
 panels that send the same non-store request at the same time share one fetch, keyed by the full
 request, the tenant's scope and the refresh epoch (only requests in flight are shared).
 
@@ -549,8 +550,8 @@ over the first listed value); the key carries each referenced variable's `VarVal
 whose pairs change. A variable query references only earlier variables, so the lists load in spec
 order and a dependent's list is fetched again when a value it uses changes.
 
-*v1 (refresh churn, 2026-12-01):* a `timeChange` list is fetched again on a change of the time
-range (`from`, `to` or the zone), not on an auto-refresh tick or Refresh now, which move a relative
+*v1 (refresh churn, 2026-12-01):* a `timeChange` list is fetched again on every change of the
+time range (`from`, `to` or the zone, a return to an earlier range included), not on an auto-refresh tick or Refresh now, which move a relative
 window under the same range. While a list loads for a new window only, the variable keeps its
 newest list, and the lists are compared by content, so a variable whose values do not change
 re-binds no viewport.
