@@ -270,13 +270,42 @@ export const MAX_LANE_NAMES = 50;
 
 /**
  * The 3D view's lanes for assistive technology (owner decision 2026-11-30, T27 §4.3): "Lanes: a,
- * b, c." in data order, the first `MAX_LANE_NAMES`, then how many more; '' without series.
+ * b, c." in data order by the lanes' shown names (`laneNames`, else each label set), the first
+ * `MAX_LANE_NAMES`, then how many more; '' without series.
  */
-export function lanesText(data: FrameData): string {
+export function lanesText(
+  data: FrameData,
+  shown: ReadonlyMap<string, string> | null = null,
+): string {
   if (data.kind !== 'series' || data.series.length === 0) return '';
-  const names = data.series.slice(0, MAX_LANE_NAMES).map((s) => seriesName(s.labels));
+  const names = data.series
+    .slice(0, MAX_LANE_NAMES)
+    .map((s) => shown?.get(s.key) ?? seriesName(s.labels));
   const more = data.series.length - names.length;
   return more > 0
     ? t('chart.lanesMore', { names: names.join(', '), count: more })
     : t('chart.lanes', { names: names.join(', ') });
+}
+
+/** The most other lanes the 3D tooltip lists beside the hovered one. */
+export const NEAR_LANES = 5;
+
+/**
+ * The 3D tooltip's lanes (owner decision 2026-11-30): the hovered row, and the `NEAR_LANES` rows
+ * nearest it in value at that time, ordered by value (highest first), and how many more there are.
+ * Null when the key has no row.
+ */
+export function nearestLanes(
+  rows: readonly HoverRow[],
+  key: string,
+): { readonly lane: HoverRow; readonly near: readonly HoverRow[]; readonly more: number } | null {
+  const lane = rows.find((r) => r.key === key);
+  if (lane === undefined) return null;
+  // Lanes without a value at that time are not near anything.
+  const others = rows.filter((r) => r.key !== key && !Number.isNaN(r.value));
+  const near = [...others]
+    .sort((a, b) => Math.abs(a.value - lane.value) - Math.abs(b.value - lane.value))
+    .slice(0, NEAR_LANES)
+    .sort((a, b) => b.value - a.value);
+  return { lane, near, more: others.length - near.length };
 }

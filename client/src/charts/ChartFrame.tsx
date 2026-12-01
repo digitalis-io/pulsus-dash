@@ -107,6 +107,7 @@ import {
 import { geoTooltip, hoverItemOf, statTarget, targetOf } from './inspectTarget';
 import { StatTiles } from './StatTiles';
 import { arcHidden, gaugeTileRects } from '../engine/canvas2d/gaugeTiles';
+import { laneNames } from '../vis/laneNames';
 import { namedHover, seriesNames } from '../vis/legendFormat';
 import { useAreaAllowed, useGlowAllowed } from './useAreaAllowed';
 import { useStateMembers } from './useStateMembers';
@@ -250,6 +251,8 @@ interface Workspace3d {
   readonly closing: boolean;
   /** The look the workspace's toggle chose. */
   readonly look: 'waterfall' | 'perspective';
+  /** How the lane labels lie (the workspace's "Labels" option). */
+  readonly labels: 'along' | 'facing';
   readonly back: () => void;
 }
 
@@ -420,6 +423,12 @@ function withoutSizeMemo(p: ChartFrameProps): ChartFrameProps {
   return rest;
 }
 
+/**
+ * How the 3D lane labels lie, the user's last choice this session (owner decision 2026-11-30): a
+ * view preference, never saved with a board.
+ */
+let laneLabelsChoice: 'along' | 'facing' = 'along';
+
 /** Each panel's 3D look chosen this session (owner decision 2026-11-30), by panel id or title. */
 const looks = new Map<string, 'waterfall' | 'perspective'>();
 
@@ -461,11 +470,15 @@ export function ChartFrame(props: ChartFrameProps) {
           onLook={(l) => {
             looks.set(props.panelId ?? props.spec.title, l);
           }}
+          initialLabels={laneLabelsChoice}
+          onLabels={(l) => {
+            laneLabelsChoice = l;
+          }}
           origin={() => origin.current}
           onBack={() => {
             setOpen3d(false);
           }}
-          chart={(closing, look) => (
+          chart={(closing, look, labels) => (
             <ChartFrameBody
               {...withoutSizeMemo(props)}
               fill
@@ -473,6 +486,7 @@ export function ChartFrame(props: ChartFrameProps) {
               workspace={{
                 closing,
                 look,
+                labels,
                 back: () => {
                   setOpen3d(false);
                 },
@@ -581,6 +595,13 @@ function ChartFrameBody({
   const areaAllowed = useAreaAllowed();
   // The 3D lines' halo (owner decision 2026-11-30): none under forced colours.
   const glowAllowed = useGlowAllowed();
+  // The 3D lanes' names (owner decision 2026-11-30): the legend's display names, else the short
+  // names; only a frame that shows 3D itself (the workspace's, the gallery's) needs them.
+  const labels3d = workspace?.labels ?? 'along';
+  const lanes = useMemo(
+    () => (view3dMode !== 'modal' && spec.kind === 'line' ? laneNames(frameData, names) : null),
+    [view3dMode, spec.kind, frameData, names],
+  );
   const nextSpec = useMemo<VisSpec>(() => {
     const valued =
       valueRange !== null && (spec.kind === 'line' || spec.kind === 'bars')
@@ -588,7 +609,7 @@ function ChartFrameBody({
         : spec;
     // Forced colours (`glowAllowed` false): no halo, and series colours in both views, the 2D
     // view's threshold bands in their patterns (T30-006).
-    const pinned =
+    const glowed =
       valued.kind === 'line' && !glowAllowed
         ? {
             ...valued,
@@ -601,13 +622,20 @@ function ChartFrameBody({
                 }),
           }
         : valued;
+    const named =
+      glowed.kind === 'line' && lanes !== null
+        ? { ...glowed, laneNames: Object.fromEntries(lanes) }
+        : glowed;
+    // The workspace's "Labels" option (the default `along` is absent).
+    const pinned =
+      named.kind === 'line' && labels3d === 'facing' ? { ...named, laneLabels: labels3d } : named;
     if (pinned.kind !== 'line' || areaAllowed) return pinned;
     // T27-003: and no styled fill either (ADR-0036 decision 5).
     const unshaded = pinned.area === true ? { ...pinned, area: false } : pinned;
     return unshaded.style !== undefined && unshaded.style.fill !== null
       ? { ...unshaded, style: { ...unshaded.style, fill: null } }
       : unshaded;
-  }, [spec, valueRange, areaAllowed, glowAllowed]);
+  }, [spec, valueRange, areaAllowed, glowAllowed, lanes, labels3d]);
   // An equal spec keeps its identity: a panel's run makes a new spec object on every load, and a
   // new spec is a layout input (it redraws the layer and drops the hover and a held follow).
   const [engineSpec, setEngineSpec] = useState(nextSpec);
@@ -1226,20 +1254,26 @@ function ChartFrameBody({
     if (isGeo) return;
     const label = summary === null ? spec.title : summaryLabel(spec, summary, tz);
     // In 3D the lanes' names too (owner decision 2026-11-30).
-    const lanes = in3d && spec.kind === 'line' ? lanesText(frameData) : '';
-    canvasRef.current?.setAttribute('aria-label', lanes === '' ? label : `${label} ${lanes}`);
+    const lanesLabel = in3d && spec.kind === 'line' ? lanesText(frameData, lanes) : '';
+    canvasRef.current?.setAttribute(
+      'aria-label',
+      lanesLabel === '' ? label : `${label} ${lanesLabel}`,
+    );
     // A bar chart's bars, by name and value, for assistive technology (T22-013 subset, VIZ-068).
     if (isBar || isHist) canvasRef.current?.setAttribute('aria-describedby', barListId);
     else canvasRef.current?.removeAttribute('aria-describedby');
-  }, [spec, summary, tz, engine, isStat, isBar, isHist, isGeo, barListId, in3d, frameData]);
+  }, [spec, summary, tz, engine, isStat, isBar, isHist, isGeo, barListId, in3d, frameData, lanes]);
 
   // The readout card outside the panel, never over the plot (CSSOM, T18-004).
-  useReadout(tooltipRef, hostRef, isGeo ? null : hover, summary?.plot ?? null, [
-    hover,
-    summary,
-    selected,
-    isGeo,
-  ]);
+  // In 3D (owner decision 2026-11-30) beside the pointer inside the modal instead.
+  useReadout(
+    tooltipRef,
+    hostRef,
+    isGeo ? null : hover,
+    summary?.plot ?? null,
+    [hover, summary, selected, isGeo, in3d],
+    in3d,
+  );
 
   // The hovered time's pill on the time axis under the crosshair, kept inside the plot's width.
   useLayoutEffect(() => {
@@ -1539,6 +1573,7 @@ function ChartFrameBody({
           timeZone={tz}
           stacked={spec.kind === 'line' && spec.style?.stack != null}
           scale={colourScale}
+          lanes3d={in3d && spec.kind === 'line'}
         />
       )}
       {colourScale !== null && barModelNow !== null && plot !== null && (

@@ -71,6 +71,9 @@ pub struct View3d {
     /// The scene the 3D view stands in (owner decision 2026-11-30): its backdrop, the lines' glow,
     /// the floor and the labels.
     pub scene: Scene3d,
+    /// The hovered lane and how far its emphasis has come in (0..1; owner decision 2026-11-30):
+    /// brighter in its own hue, thicker, a stronger glow, the other lanes dimmed. None: no hover.
+    pub hover: Option<(u32, f32)>,
 }
 
 /// How the lines' halo blends (owner decision 2026-11-30): added on the dark scene, so it glows;
@@ -144,6 +147,7 @@ impl Default for View3d {
                 dash_tokens::ColourRole::WaterfallSelected,
             ),
             scene: Scene3d::of(dash_tokens::Theme::Dark, true),
+            hover: None,
         }
     }
 }
@@ -167,6 +171,10 @@ pub struct LineDepth {
     /// The waterfall's front lane (owner direction, #69 Part 1; VIZ-085): drawn bright at full
     /// width; the other lanes thin and lower-contrast. u32::MAX: none (2D, a single series).
     pub front_lane: u32,
+    /// The front lane is the user's click-selection (owner decision 2026-11-30): only then is it
+    /// drawn as selected (the selected colour, thicker); with nothing selected every lane takes
+    /// the look's palette and only the hover emphasises one.
+    pub selected: bool,
     /// The front's move (dash-scene `lane_position`): from the order with series `.0` in front to
     /// the one with series `.1`, `.2` of the way; `.2` = 1 when none runs.
     pub front_move: (u32, u32, f32),
@@ -195,6 +203,7 @@ impl Default for LineDepth {
             alpha: 1.0,
             angular: false,
             front_lane: u32::MAX,
+            selected: false,
             front_move: (0, 0, 1.0),
             compare_lane: u32::MAX,
         }
@@ -233,7 +242,26 @@ pub enum TextAnchor {
     Billboard,
     /// On the right wall (x = plot right): plane-anchored there in 3D (the right Y axis, §4.6).
     Wall,
+    /// In its lane's plane along the lane (owner decision 2026-11-30, the lane labels "along
+    /// lanes"): upright in the lane's plane in the waterfall, flat on the floor in the perspective
+    /// view (by the view's perspective amount), never a billboard. Turned half round when it would
+    /// read right to left; hidden when it would be mirrored or smaller than
+    /// [`LANE_TEXT_MIN_PX`] on screen.
+    Lane,
 }
+
+/// The smallest on-screen height, CSS px, of a lane-plane run's em before it is hidden (owner
+/// decision 2026-11-30): below it, the lane's name is left to the hover.
+pub const LANE_TEXT_MIN_PX: f32 = 7.0;
+
+/// The most a lane-plane run is scaled in its plane so its em reads at its size on screen (the
+/// waterfall's lane amplitude and the floor's slant shrink it).
+pub const LANE_TEXT_MAX_SCALE: f32 = 3.0;
+
+/// How deep a run lying flat on the perspective floor is laid out against its size, so the floor's
+/// slant does not crush it (owner decision 2026-11-30): its depth extent is this many times its
+/// height.
+pub const FLOOR_TEXT_STRETCH: f32 = 2.5;
 
 /// One M8 text run (#69 Part 1, §4.1): a glyph run only, never markup (T02-019).
 #[derive(Clone, Debug, PartialEq)]

@@ -11,8 +11,8 @@ use common::T0;
 use dash_marks::{MarkItem, TextAnchor, TextRun};
 use dash_scene::hover::{HoverItem, pick_item_3d};
 use dash_scene::lane_labels::{
-    LABEL_GAP_CSS, LABEL_LIFT_CSS, anchor_css, hover_label, label_box, max_label_css,
-    middle_ellipsis,
+    LABEL_GAP_CSS, LABEL_LIFT_CSS, Orientation, anchor_css, hover_label, max_label_css,
+    middle_ellipsis, screen_box,
 };
 use dash_scene::{
     Band, Camera, LineSpec, OrbitCamera, PlotCamera, Range64, Size64, Theme, ThresholdLine,
@@ -94,7 +94,9 @@ fn label_runs(v: &Viewport) -> Vec<TextRun> {
             _ => None,
         })
         .flatten()
-        .filter(|r| r.anchor == TextAnchor::Billboard && r.fade && r.scene)
+        .filter(|r| {
+            matches!(r.anchor, TextAnchor::Billboard | TextAnchor::Lane) && r.fade && r.scene
+        })
         .collect()
 }
 
@@ -202,9 +204,16 @@ fn many_lanes_thin_evenly_without_overlap_with_a_more_hint() {
     let boxes: Vec<[f64; 4]> = labels
         .iter()
         .map(|l| {
-            let a = anchor_css(&v.camera, CSS, &plot, p3.spacing, f64::from(l.lane))
-                .unwrap_or_else(|| panic!("behind"));
-            label_box(a, l.width)
+            screen_box(
+                &v.camera,
+                CSS,
+                &plot,
+                p3.spacing,
+                Orientation::Along,
+                f64::from(l.lane),
+                l.width,
+            )
+            .unwrap_or_else(|| panic!("behind"))
         })
         .collect();
     for (i, a) in boxes.iter().enumerate() {
@@ -220,9 +229,16 @@ fn many_lanes_thin_evenly_without_overlap_with_a_more_hint() {
     assert_eq!(more.text, format!("+{} more", 2000 - labels.len()));
     // Past the deepest label, up the depth edge, on the canvas and clear of every label.
     assert!(more.lane > f32::from(labels.iter().map(|l| l.lane).max().unwrap_or(0)));
-    let a = anchor_css(&v.camera, CSS, &plot, p3.spacing, f64::from(more.lane))
-        .unwrap_or_else(|| panic!("behind"));
-    let hb = label_box(a, dash_axes::labels::measure(&more.text));
+    let hb = screen_box(
+        &v.camera,
+        CSS,
+        &plot,
+        p3.spacing,
+        Orientation::Along,
+        f64::from(more.lane),
+        dash_axes::labels::measure(&more.text),
+    )
+    .unwrap_or_else(|| panic!("behind"));
     assert!(
         hb[0] >= 0.0 && hb[1] >= 0.0 && hb[2] <= CSS.w && hb[3] <= CSS.h,
         "{hb:?}"
@@ -279,7 +295,13 @@ fn a_hovered_unlabelled_lane_gets_its_label() {
     let snap = build_frame(&v).pick.unwrap_or_else(|| panic!("pick"));
     let p3 = snap.three_d.clone().unwrap_or_else(|| panic!("3d"));
     let labelled = p3.labels[0].key;
-    assert!(hover_label(&p3, labelled, Theme::Dark).is_none());
+    // A labelled lane's hover label is its label again at full contrast (in `text`, untinted).
+    let again = hover_label(&p3, labelled, Theme::Dark).unwrap_or_else(|| panic!("none"));
+    assert_eq!(
+        again.colour,
+        dash_tokens::colour(Theme::Dark, dash_tokens::ColourRole::Text)
+    );
+    assert!(!again.scene);
     let it = &p3.items[0];
     let s = (0..it.shown)
         .find(|s| {
@@ -291,5 +313,59 @@ fn a_hovered_unlabelled_lane_gets_its_label() {
     let run = hover_label(&p3, it.chunk.series[s].key_hash, Theme::Dark)
         .unwrap_or_else(|| panic!("no hover label"));
     assert_eq!(run.lane, f32::from(it.lanes[s]));
-    assert!(run.fade && run.scene && run.anchor == TextAnchor::Billboard);
+    assert!(
+        run.fade && run.anchor == TextAnchor::Lane,
+        "along the lane by default"
+    );
+}
+
+#[test]
+fn labels_use_the_hosts_display_names_and_keep_them_in_full() {
+    // Owner decision 2026-11-30: the 2D legend's names (`laneNames`), the raw label set without.
+    let mut spec = LineSpec::new(Unit::None);
+    let long = "checkout-service · a-very-long-display-name-for-the-second-lane-of-the-board";
+    spec.lane_names = [
+        (
+            format!("{:016x}", 0x1a00_0000u64),
+            "api-a · select".to_owned(),
+        ),
+        (format!("{:016x}", 0x1a00_0001u64), long.to_owned()),
+    ]
+    .into_iter()
+    .collect();
+    let v = viewport(3, spec, false);
+    let p3 = build_frame(&v)
+        .pick
+        .and_then(|p| p.three_d.clone())
+        .unwrap_or_else(|| panic!("3d"));
+    let by_key = |k: u64| {
+        p3.labels
+            .iter()
+            .find(|l| l.key == k)
+            .unwrap_or_else(|| panic!("lane {k:x} unlabelled"))
+    };
+    assert_eq!(by_key(0x1a00_0000).text, "api-a · select");
+    let second = by_key(0x1a00_0001);
+    assert!(
+        second.text.contains('…'),
+        "cut in the middle: {}",
+        second.text
+    );
+    assert_eq!(second.full, long, "the full name kept");
+    // A series the host did not name keeps its label set.
+    assert_eq!(by_key(0x1a00_0002).text, "{pod=\"p2\"}");
+    let runs = label_runs(&v);
+    assert!(runs.iter().any(|r| r.text == "api-a · select"), "drawn");
+}
+
+#[test]
+fn the_spec_reads_lane_names() {
+    let json = r#"{"kind":"line","title":"t","unit":{"kind":"none"},"laneNames":{"00000000000000a1":"db-01 · select"}}"#;
+    match VisSpec::from_json(json) {
+        Ok(VisSpec::Line(l)) => assert_eq!(
+            l.lane_names.get("00000000000000a1").map(String::as_str),
+            Some("db-01 · select")
+        ),
+        other => panic!("{other:?}"),
+    }
 }

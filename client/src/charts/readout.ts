@@ -85,6 +85,40 @@ export function placeReadout(p: ReadoutInput): ReadoutPlacement {
   return best ?? { x: cx, y: Math.max(gap, above), side: 'above' };
 }
 
+/** The 3D tooltip's offset from the pointer, CSS px (owner decision 2026-11-30). */
+export const NEAR_OFFSET = 14;
+
+export interface NearInput {
+  /** The box the card stays inside (the 3D workspace's modal). */
+  readonly bounds: Box;
+  readonly card: { readonly width: number; readonly height: number };
+  readonly cursorX: number;
+  readonly cursorY: number;
+  /** The space kept from the bounds' edges. */
+  readonly gap: number;
+}
+
+/**
+ * The 3D tooltip beside the pointer (owner decision 2026-11-30: the 3D modal is not bound by the
+ * 2D rule): `NEAR_OFFSET` down and right of it, flipped left or above near the bounds' edges, and
+ * clamped inside them. The pointer's point is never under the card: the card keeps the offset
+ * from it on both axes unless clamping leaves no room.
+ */
+export function placeNear(p: NearInput): ReadoutPlacement {
+  const { bounds: b, card, gap } = p;
+  const right = p.cursorX + NEAR_OFFSET;
+  const below = p.cursorY + NEAR_OFFSET;
+  const flipX = right + card.width > b.x + b.width - gap;
+  const flipY = below + card.height > b.y + b.height - gap;
+  const x = flipX ? p.cursorX - NEAR_OFFSET - card.width : right;
+  const y = flipY ? p.cursorY - NEAR_OFFSET - card.height : below;
+  return {
+    x: clamp(x, b.x + gap, b.x + b.width - gap - card.width),
+    y: clamp(y, b.y + gap, b.y + b.height - gap - card.height),
+    side: flipX ? 'left' : flipY ? 'above' : 'right',
+  };
+}
+
 /** The board panel around `host`, else `host`. */
 function panelOf(host: HTMLElement): HTMLElement {
   return host.closest<HTMLElement>('[data-panel]') ?? host;
@@ -113,6 +147,8 @@ export function useReadout(
   anchor: { readonly xCss: number; readonly yCss: number } | null,
   plot: PlotRect | null,
   deps: readonly unknown[],
+  /** In 3D: beside the pointer, inside the modal (`placeNear`), not outside the panel. */
+  near = false,
 ): void {
   useLayoutEffect(() => {
     const tip = tipRef.current;
@@ -127,19 +163,28 @@ export function useReadout(
     setOpen(tip, true);
     const h = host.getBoundingClientRect();
     const pr = plot ?? { x: 0, y: 0, width: h.width, height: h.height };
-    const placed = placeReadout({
-      panel: panelOf(host).getBoundingClientRect(),
-      plot: { x: h.x + pr.x, y: h.y + pr.y, width: pr.width, height: pr.height },
-      card: { width: tip.offsetWidth, height: tip.offsetHeight },
-      cursorX: h.x + anchor.xCss,
-      cursorY: h.y + anchor.yCss,
-      viewport: {
-        width: document.documentElement.clientWidth,
-        height: document.documentElement.clientHeight,
-      },
-      gap: space['2'],
-      ...(fresh ? {} : { side: tip.dataset['side'] as ReadoutSide }),
-    });
+    const bounds = (host.closest<HTMLElement>('[role="dialog"]') ?? host).getBoundingClientRect();
+    const placed = near
+      ? placeNear({
+          bounds,
+          card: { width: tip.offsetWidth, height: tip.offsetHeight },
+          cursorX: h.x + anchor.xCss,
+          cursorY: h.y + anchor.yCss,
+          gap: space['2'],
+        })
+      : placeReadout({
+          panel: panelOf(host).getBoundingClientRect(),
+          plot: { x: h.x + pr.x, y: h.y + pr.y, width: pr.width, height: pr.height },
+          card: { width: tip.offsetWidth, height: tip.offsetHeight },
+          cursorX: h.x + anchor.xCss,
+          cursorY: h.y + anchor.yCss,
+          viewport: {
+            width: document.documentElement.clientWidth,
+            height: document.documentElement.clientHeight,
+          },
+          gap: space['2'],
+          ...(fresh ? {} : { side: tip.dataset['side'] as ReadoutSide }),
+        });
     // Without the popover top layer the card stays absolute in the host.
     const [ox, oy] = popoverSupported(tip) ? [0, 0] : [h.x, h.y];
     tip.dataset['side'] = placed.side;

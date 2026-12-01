@@ -10,7 +10,14 @@ import { formatDate, formatTime, formatValue, formatZoneShort } from '../i18n/fo
 import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
 import styles from './ChartFrame.module.css';
-import { pointerWindowStart, rowValueText, rowWindow, sortedRows, TOOLTIP_ROWS } from './chartText';
+import {
+  nearestLanes,
+  pointerWindowStart,
+  rowValueText,
+  rowWindow,
+  sortedRows,
+  TOOLTIP_ROWS,
+} from './chartText';
 import { StateLines } from './StateTooltip';
 import { StateEncoding } from '../theme/stateEncoding';
 import { swatchPaint, type ColourScale } from './colourScale';
@@ -28,6 +35,11 @@ export interface ChartTooltipProps {
    * thresholds the row names its band; null or absent = the series colours.
    */
   readonly scale?: ColourScale | null;
+  /**
+   * In 3D (owner decision 2026-11-30): the hovered lane first (or the keyboard's row), its value
+   * and time, then the nearest few lanes at that time.
+   */
+  readonly lanes3d?: boolean;
   readonly ref?: Ref<HTMLDivElement>;
 }
 
@@ -44,11 +56,22 @@ export function ChartTooltip({
   timeZone,
   stacked = false,
   scale = null,
+  lanes3d = false,
   ref,
 }: ChartTooltipProps) {
   const rows = hover === null ? [] : sortedRows(hover.rows);
   const n = rows.length;
   const keyboard = hover?.source === 'keyboard';
+  // The 3D lane: the hovered lane's row, or the keyboard's selected row.
+  const laneKey =
+    !lanes3d || hover === null || !('rows' in hover)
+      ? undefined
+      : keyboard
+        ? rows[selected]?.key
+        : 'lane' in hover
+          ? hover.lane
+          : undefined;
+  const nearby = laneKey === undefined ? null : nearestLanes(rows, laneKey);
   let start: number;
   let end: number;
   if (keyboard) [start, end] = rowWindow(n, selected);
@@ -68,7 +91,53 @@ export function ChartTooltip({
       {hover !== null && 'item' in hover && hover.item.kind === 'segment' && (
         <StateLines item={hover.item} unit={unit} timeZone={timeZone} />
       )}
-      {hover !== null && !('item' in hover && hover.item.kind === 'segment') && (
+      {hover !== null && nearby !== null && (
+        <>
+          <div className={cx(styles['row'], styles['laneRow'])} data-lane-row="">
+            <span
+              className={cx(
+                styles['swatch'],
+                nearby.lane.colourIndex === null
+                  ? undefined
+                  : styles[`s${String(nearby.lane.colourIndex + 1)}`],
+              )}
+            />
+            <span className={cx(styles['name'])} data-name="">
+              {nearby.lane.name}
+            </span>
+            <span className={cx(styles['value'])} data-value="">
+              {rowValueText(nearby.lane.value, unit)}
+            </span>
+          </div>
+          <div className={cx(styles['time'])} data-time="">
+            {hover.tMs === null
+              ? ''
+              : `${formatDate(hover.tMs, timeZone)}, ${formatTime(hover.tMs, timeZone)} ${formatZoneShort(timeZone, hover.tMs)}`}
+          </div>
+          {nearby.near.map((r) => (
+            <div key={r.key} className={cx(styles['row'])} data-row="">
+              <span
+                className={cx(
+                  styles['swatch'],
+                  r.colourIndex === null ? undefined : styles[`s${String(r.colourIndex + 1)}`],
+                )}
+              />
+              <span className={cx(styles['name'])} data-name="">
+                {r.name}
+              </span>
+              <span className={cx(styles['value'])} data-value="">
+                {rowValueText(r.value, unit)}
+              </span>
+            </div>
+          ))}
+          {nearby.more > 0 && (
+            <div className={cx(styles['range'])} data-more="">
+              {t('chart.tooltip.more', { count: nearby.more })}
+            </div>
+          )}
+        </>
+      )}
+      {hover !== null && nearby === null && !('item' in hover && hover.item.kind === 'segment') && (
         <>
           <div className={cx(styles['time'])} data-time="">
             {hover.tMs === null

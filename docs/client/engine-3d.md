@@ -88,7 +88,7 @@ The 3D view is not yet kept in the URL (#94).
   (`depth::front_order`); each series keeps its axis, and the right wall's labels follow the
   right series. The
   move takes `motion.morph-3d`, smoothstep-eased; under reduced motion it cuts. The lanes' look
-  (owner decision 2026-11-30): in the **waterfall** the front lane is `waterfall-selected` at 1.5 × the
+  (owner decision 2026-11-30): in the **waterfall** a click-selected front lane is `waterfall-selected` at 1.5 × the
   line width, a comparison lane (the −1d layer of one series) the warm `waterfall-compare`, and
   every other lane a thin line (0.6 ×) in its depth hue (see [the scene](#the-scene)) at
   `opacity.waterfall-lane`; the
@@ -181,26 +181,81 @@ morph.
 - **Floor and labels**: a `scene-floor-plane` plane under the lanes, its depth lines and the back
   wall's value guides in `scene-grid`; the axis labels and time ticks mix toward `scene-label`.
 
+## No default emphasis, and the hover
+
+Owner decisions 2026-11-30 (T27 §4.3):
+
+- **Nothing is emphasised at rest.** With nothing selected every lane, the front one included,
+  takes the look's palette: no white front lane, no extra glow, no always-on front label
+  (`LineDepth::selected` false; the view's `front.x` matches no lane). A click-selection is drawn
+  as before (`waterfall-selected`, thicker, its own glow) and moves to the front.
+- **The hover emphasises a lane.** The lane under the pointer (the same depth-aware pick as the
+  tooltip) is brighter in its own hue, opaque, about 1.5× thicker and glows more; the other lanes
+  drop to about 60 % of their alpha. It comes in over 120 ms (`HOVER_EMPHASIS_MS`; cut under reduced
+  motion, the last motion preference sent with a selection) and clears when the pointer leaves the
+  lanes. Only a uniform changes (`View3d::hover`, the view's `hover`): no upload. Its label is drawn
+  again at full contrast (`text`, untinted).
+- **The lanes are squeezed together.** The waterfall's lane step is 28 % of the earlier one
+  (`WATERFALL_SQUEEZE` in `oblique_rise` and `oblique_rise_y`), so a lane's peaks overlap the lanes
+  behind it and the lanes stand taller; the perspective floor is a third as deep (`FLOOR_SQUEEZE`:
+  the world box scaled in depth in the pose matrix, mirrored in `view3dMath.ts`). Both ease back to
+  the earlier spacing between 9 and 200 lanes (`squeeze`), so a fleet never collapses into a wall.
+  The 2D end of the morph is unchanged.
+
+## The 3D tooltip
+
+Owner decision 2026-11-30: in 3D the hover tooltip sits beside the pointer, not outside the plot
+(`readout.ts` `placeNear`): 14 px down and right, flipped left or above near the modal's edges,
+clamped inside the modal, never over the pointer's point, following it with the readout's short
+translate ease (none under reduced motion), in the same glass style. It lists the hovered lane
+first, emphasised (its colour, name and value), the time, then the five lanes nearest it in value at
+that time, highest first, and "+N more" (`chartText.ts` `nearestLanes`). The keyboard crosshair
+shows it at its marker, its selected row first. 2D keeps its placement outside the plot (#382).
+
 ## Lane labels
 
-Owner decision 2026-11-30 (`dash-scene` `lane_labels.rs`): each lane's series name
-(`name{k="v"}`) sits at its right-hand end on the floor, a gap of 6 px past the plot: along the
+Owner decision 2026-11-30 (`dash-scene` `lane_labels.rs`): each lane's name sits at its
+right-hand end on the floor, a gap of 6 px past the plot: along the
 waterfall's diagonal depth edge, at the back end of each lane on the perspective floor. They are
-mono `font.size.xs` billboards in `text-muted` tinted to `scene-label`, facing the camera, and
-fade in with the scene (none at the morph's 2D end or a front pose).
+mono `font.size.xs` text in `text-muted` tinted to `scene-label` that fades in with the scene
+(none at the morph's 2D end or a front pose). The workspace's **Labels** option (beside the look
+toggle; remembered for the session, a view preference only) lays them:
+
+- **Along lanes** (the default; `TextAnchor::Lane`): in each lane's plane along the lane, upright at
+  its right-hand end in the waterfall, flat on the floor at its back end in the perspective view
+  (laid out `FLOOR_TEXT_STRETCH` 2.5× deep so the slant does not crush it). Each label is scaled in
+  its plane so its em reads at its size (at most `LANE_TEXT_MAX_SCALE` 3×). Each of its axes turns
+  so it reads left to right and upright from any camera (seen from behind or below its plane);
+  where its plane cannot be read (smaller than `LANE_TEXT_MIN_PX` 7 px at 3×, edge-on, its baseline
+  steeper than 60°, or larger than the canvas) it faces the camera instead. A lane label is never
+  hidden for its angle, and the text pass moves it inwards to stay whole on the canvas
+  (`LANE_LABEL_EDGE`). Labels keep 4 px apart, so close lanes thin more. The front lane, the
+  selected lane and the hovered lane are always labelled (the front lane without any emphasis).
+- **Facing you** (`TextAnchor::Billboard`): billboards facing the camera, as before.
+
+The line spec carries the option (`laneLabels: 'facing'`; absent is along).
 
 - **Fitting**: placed for the camera's end pose (a new look builds the layer again, so each look
-  places its own). The front (selected) lane and every lane whose series crosses a threshold
+  places its own). The selected lane and every lane whose series crosses a threshold
   (`thresholdDirection` respected) are always labelled; the others are thinned to every k-th lane
   for the smallest k whose labels overlap nothing and stay on the canvas; "+N more" sits in the
   first free slot past the deepest label, at the end of the depth edge (else in a gap below it). The hovered lane's label is added while
   it is hovered. Labels are right-aligned just inside each lane's end, so they never leave the
   canvas.
+- **Names** (`vis/laneNames.ts`): the 2D legend's display name — the panel's legend format, or a
+  query's own legend name (#204). Without one, the shortest set of label values that tells the
+  lanes apart: labels equal on every lane are dropped, the fewest labels that keep the names unique
+  are kept (the most varied first), and their values lose the port, a host name's domain and the
+  prefix and suffix every lane shares (each step only while the lanes stay apart) (a shared token stays when only a number would follow it), joined with " · ":
+  `{instance="dev-pulsusdb-01", series="select"}` reads `pulsusdb-01 · select`. A lone lane, or
+  lanes no labels tell apart, keep their label sets. The workspace's frame sends them in the line
+  spec's `laneNames` (series key → name); a series without one is named by its label set. The
+  hover tooltip still shows the full name.
 - **Long names** are cut in the middle with an ellipsis to twice `size.crumb-max` (320 px).
 - **Pick**: a label is its lane's pick target (`pick_label`, before the lines): hovering it shows
   the lane's tooltip row (its full name), clicking selects the lane.
-- **Screen readers**: in 3D the chart's accessible name ends with "Lanes: …" (the first 50 names,
-  then how many more; `lanesText`).
+- **Screen readers**: in 3D the chart's accessible name ends with "Lanes: …" by the same names
+  (the first 50, then how many more; `lanesText`).
 
 ## Comparison layers
 
@@ -227,7 +282,7 @@ The comparison lanes are hidden at the front pose, where they would hide the ser
 
 ## Tests
 
-`unit:scene-3d`, `unit:lane-labels-3d`, `unit:waterfall-fixed-camera`, `unit:oblique-pose`, `unit:floor-pose`, `unit:workspace-3d`, `unit:camera-morph-ends`, `unit:camera-morph-path`, `unit:view-controller`, `unit:instance-depth`,
+`unit:scene-3d`, `unit:lane-labels-3d`, `unit:lane-label-orientation`, `unit:lane-names-3d`, `unit:tooltip-near-3d`, `unit:waterfall-fixed-camera`, `golden:3d-lane-labels`, `unit:oblique-pose`, `unit:floor-pose`, `unit:workspace-3d`, `unit:camera-morph-ends`, `unit:camera-morph-path`, `unit:view-controller`, `unit:instance-depth`,
 `unit:lanes-2000`, `unit:comparison-layers`, `golden:3d-forms`, `golden:3d-occlusion`,
 `e2e:morph-3d` (with `-single`, `-overlays`, `-2000`) and `bench:morph-3d`
 ([T05 §7.1](../../designs/technical/T05-testing-and-performance.md#71-gate-catalogue)).

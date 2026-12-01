@@ -89,7 +89,7 @@ impl OrbitCamera {
             yaw: FLOOR_YAW_DEG.to_radians(),
             pitch: FLOOR_PITCH_DEG.to_radians(),
             distance: 1.0,
-            target: glam::DVec3::new(aspect / 2.0, 0.5, depth / 2.0),
+            target: glam::DVec3::new(aspect / 2.0, 0.5, depth * floor_z_scale(depth) / 2.0),
             projection: Projection::Upright {
                 fov_y: FLOOR_FOV_DEG.to_radians(),
             },
@@ -166,7 +166,30 @@ pub const FLOOR_FOV_DEG: f64 = 24.0;
 /// share of the front lane's height (and width): more for a deeper box (more lanes), so a few
 /// lanes keep a wide front lane and a fleet still spreads (owner decision 2026-11-30).
 pub fn oblique_rise(depth: f64) -> f64 {
-    (0.15 + 0.12 * depth).clamp(0.2, 0.6)
+    (0.15 + 0.12 * depth).clamp(0.2, 0.6) * squeeze(depth, WATERFALL_SQUEEZE)
+}
+
+/// The share of the earlier lane step the waterfall keeps for a few lanes (owner decision
+/// 2026-11-30: the lanes squeezed together, a lane's peaks over the lanes behind it).
+pub const WATERFALL_SQUEEZE: f64 = 0.28;
+
+/// The share of the earlier floor depth the perspective view keeps for a few lanes (owner decision
+/// 2026-11-30: a compact block, not a long runway).
+pub const FLOOR_SQUEEZE: f64 = 1.0 / 3.0;
+
+/// The box depth from which a fleet keeps the earlier spacing (`box_depth(200)`): the squeeze
+/// eases off between nine lanes and two hundred, so a fleet never collapses into a wall.
+const FLEET_DEPTH: f64 = 2.840_437_1;
+
+/// `few` for up to nine lanes (a box depth of 1.6), rising to 1 at two hundred lanes.
+pub fn squeeze(depth: f64, few: f64) -> f64 {
+    let t = ((depth - 1.6) / (FLEET_DEPTH - 1.6)).clamp(0.0, 1.0);
+    few + (1.0 - few) * t
+}
+
+/// The perspective view's depth scale of the world box (owner decision 2026-11-30).
+pub fn floor_z_scale(depth: f64) -> f64 {
+    squeeze(depth, FLOOR_SQUEEZE)
 }
 
 /// The oblique pose's shear per unit of depth, in plot widths (x) and plot heights (y): the
@@ -181,7 +204,7 @@ pub fn oblique_shear(depth: f64) -> glam::DVec2 {
 /// height (owner decision 2026-11-30): more for more lanes, so the lanes get shorter and the stack
 /// stays readable (a spectral waterfall); the front lane's height is `1 / (1 + rise_y)` of the plot.
 pub fn oblique_rise_y(depth: f64) -> f64 {
-    (0.25 + 0.5 * depth).clamp(0.3, 3.0)
+    (0.25 + 0.5 * depth).clamp(0.3, 3.0) * squeeze(depth, WATERFALL_SQUEEZE)
 }
 
 /// The oblique pose's vertical scale against its horizontal one: the lanes' amplitude.
@@ -243,6 +266,8 @@ struct Pose {
     shift: f64,
     /// The vertical scale against the horizontal (the oblique waterfall's lane amplitude; 1 else).
     stretch: f64,
+    /// The world box's depth scale (the perspective view's squeeze; 1 else).
+    zscale: f64,
 }
 
 /// Below this field of view the perspective morph uses its orthographic limit (≤ 0.25 px apart at
@@ -267,6 +292,7 @@ impl Pose {
                 shear: glam::DVec2::ZERO,
                 shift: o.pitch.tan() / tan,
                 stretch: 1.0,
+                zscale: floor_z_scale(o.depth),
             };
         }
         Self {
@@ -286,6 +312,7 @@ impl Pose {
                 Projection::Oblique { .. } => oblique_stretch(o.depth),
                 _ => 1.0,
             },
+            zscale: 1.0,
         }
     }
 
@@ -299,6 +326,7 @@ impl Pose {
             shear: glam::DVec2::ZERO,
             shift: 0.0,
             stretch: 1.0,
+            zscale: 1.0,
         }
     }
 
@@ -315,6 +343,7 @@ impl Pose {
             shear: end.shear * t,
             shift: end.shift * t,
             stretch: 1.0 + (end.stretch - 1.0) * t,
+            zscale: 1.0 + (end.zscale - 1.0) * t,
         }
     }
 }
@@ -323,13 +352,14 @@ impl Pose {
 /// planes bound the box.
 fn pose_matrix(p: &Pose, a: f64, depth: f64) -> glam::DMat4 {
     // The oblique shear first (world z moves x and y); identity for the other projections.
+    // And the perspective view's depth squeeze (world z scaled).
     let shear = glam::DMat4::from_cols(
         glam::DVec4::X,
         glam::DVec4::Y,
-        glam::DVec4::new(p.shear.x * a, p.shear.y, 1.0, 0.0),
+        glam::DVec4::new(p.shear.x * a, p.shear.y, p.zscale, 0.0),
         glam::DVec4::W,
     );
-    let sheared = p.shear != glam::DVec2::ZERO;
+    let sheared = p.shear != glam::DVec2::ZERO || p.zscale != 1.0;
     let m = pose_matrix_unsheared(
         p,
         a,

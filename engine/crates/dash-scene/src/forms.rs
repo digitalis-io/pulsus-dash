@@ -65,6 +65,8 @@ pub fn apply_view(list: &mut DrawList, camera: &Camera, p: f64, css: Size64, inf
             strength: camera.scene() as f32,
             ..dash_marks::desc::Scene3d::of(info.theme, info.glow)
         },
+        // Set by the presenter from the hover (owner decision 2026-11-30).
+        hover: None,
     };
 }
 
@@ -163,6 +165,8 @@ pub struct Lines3d<'a> {
     pub view: &'a ViewInputs,
     /// The waterfall's front lane: the selected series' lane, else the first's (u32::MAX: none).
     pub front_lane: u32,
+    /// The front lane is a click-selection (`LineDepth::selected`).
+    pub selected: bool,
     /// The front's move (`LineDepth::front_move`).
     pub front_move: (u32, u32, f32),
     /// The comparison lane (`LineDepth::compare_lane`).
@@ -236,6 +240,7 @@ pub fn push_lines_3d(list: &mut DrawList, l: &Lines3d, line_of: &impl LineOf) {
                 alpha: if crossfade { 1.0 - k } else { 1.0 },
                 angular: false,
                 front_lane: u32::MAX,
+                selected: false,
                 front_move: (0, 0, 1.0),
                 compare_lane: u32::MAX,
             };
@@ -258,6 +263,7 @@ pub fn push_lines_3d(list: &mut DrawList, l: &Lines3d, line_of: &impl LineOf) {
                 angular: false,
                 // The waterfall (owner decision 2026-11-30): the series is the selected lane.
                 front_lane: 0,
+                selected: l.selected,
                 front_move: (0, 0, 1.0),
                 compare_lane: 1,
             };
@@ -291,6 +297,7 @@ pub fn push_lines_3d(list: &mut DrawList, l: &Lines3d, line_of: &impl LineOf) {
                     angular: true,
                     // −1d is the waterfall's comparison lane (warm), −7d a back lane (cool).
                     front_lane: 0,
+                    selected: l.selected,
                     front_move: (0, 0, 1.0),
                     compare_lane: 1,
                 },
@@ -305,6 +312,7 @@ pub fn push_lines_3d(list: &mut DrawList, l: &Lines3d, line_of: &impl LineOf) {
         alpha: 1.0,
         angular: false,
         front_lane: l.front_lane,
+        selected: l.selected,
         front_move: l.front_move,
         compare_lane: l.compare_lane,
     };
