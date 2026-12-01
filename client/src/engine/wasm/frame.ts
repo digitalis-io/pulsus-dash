@@ -15,6 +15,7 @@
  * | `setSpec(s)` | a message |
  * | `setEvents(e)` (C2c1) | an `events` message of every `atMs`, for an array new by identity |
  * | `setSelection(s)` (C2c2) | a `selection` message of its keys and interval, unless equal to the last one posted |
+ * | `setEmphasis(k)` (#535) | an `emphasis` message of the key (null: none), unless equal to the last one posted |
  * | `stage` | `stage()` is the last completed presentation's: only an event of the latest `resize()` call counts (none while a Resize is held or unpublished, and only for that call's seq); every `resize()` blocks it until then; a zero size makes it null at once. `onStage` on every change |
  * | Camera, Resize before `created` | held, the latest per kind; on `created` enqueued in call order |
  * | `drawn` | only for the latest `resize()` call: none while a Resize is held or unpublished, and only when the event's `rseq` is that call's seq; reported with the caller's values, never at 0, with its `chart-draw` measure and a `chart-present` mark (C2d1) |
@@ -82,6 +83,8 @@ export interface EngineFrame {
   setEvents(e: readonly EventMarker[]): void;
   /** `cut` (#69 Part 1): the waterfall's front changes at once (reduced motion). */
   setSelection(s: FrameSelection | null, o?: { readonly cut?: boolean }): void;
+  /** The host's emphasised series (#535); null = none. */
+  setEmphasis?(key: string | null): void;
   resize(cssW: number, cssH: number, dpr: number): void;
   setCamera(c: CameraState): void;
   /** The hover and the box band (plan #68 C2b §4.2). */
@@ -199,6 +202,8 @@ export class WasmFrame implements EngineFrame {
   private events: readonly EventMarker[] | null = null;
   /** The last selection posted (plan #68 C2c2 §3.1); `undefined` before the first call. */
   private selection: FrameSelection | null | undefined = undefined;
+  /** The last emphasised series posted (#535). */
+  private emphasis: string | null = null;
   /** The last completed presentation's stage, and its listeners (plan #68 C2a2 §3.3). */
   private stageNow: StageModel | null = null;
   private readonly stageCbs = new Set<(s: StageModel | null) => void>();
@@ -428,9 +433,15 @@ export class WasmFrame implements EngineFrame {
     });
   }
 
-  /** The host's emphasised series (#535; stub: not posted yet). */
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- a stub until #535 lands
-  setEmphasis(key: string | null): void {}
+  /**
+   * The host's emphasised series (#535): an `emphasis` message of its key (`null`: none), unless
+   * equal to the last one posted.
+   */
+  setEmphasis(key: string | null): void {
+    if (this.disposed || key === this.emphasis) return;
+    this.emphasis = key;
+    this.post({ t: 'emphasis', id: this.id, key });
+  }
 
   resize(cssWidth: number, cssHeight: number, dpr: number): void {
     if (this.disposed) return;

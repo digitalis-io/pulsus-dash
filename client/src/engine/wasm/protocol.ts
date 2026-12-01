@@ -119,7 +119,7 @@ export type MainToRender =
       /** #69 Part 1: the waterfall's front changes at once (reduced motion). */
       readonly cut?: boolean;
     }
-  /** #535: the host's emphasised series (stub: not handled yet). */
+  /** #535: the host's emphasised series (a legend row, the keyboard's row); `null` → none. */
   | { readonly t: 'emphasis'; readonly id: number; readonly key: string | null }
   | { readonly t: 'dispose'; readonly id: number }
   /** A record was published while the worker was idle (T03-004 revised). */
