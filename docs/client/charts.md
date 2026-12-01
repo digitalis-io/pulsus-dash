@@ -816,6 +816,46 @@ The card shows the time and the rows sorted by value
 follows the pointer's height over the plot: the top of the plot shows rows 1–20, the bottom the last
 20, so every series can be reached. With the keyboard, the window is centred on the selected row.
 
+## Hover emphasis and the legend (#535)
+
+Owner request 2026-11-30, [T27-014](../../designs/technical/T27-time-series-style-axes-and-overlays.md#t27-014--hover-emphasis-linked-with-the-legend).
+On a 2D line chart (board panels, Explore, the panel editor's preview) the series under the pointer
+stands out, and its legend row with it.
+
+- **The pick.** `canvas2d/pick.ts` `nearestLine` (`PICK_LINE_PX` = 8): of the shown series, the one
+  whose drawn line passes nearest the pointer, measured to each segment between consecutive finite
+  samples and to each finite sample, over the samples within 8 CSS px of the pointer in time and
+  one either side; ties go to the earlier series. Away from every line there is none. `hoverAt`
+  puts its key on the pointer's hover event as `lane` (the field the 3D hover already used); a
+  keyboard hover has none. The engine's port is `dash-scene::hover::nearest_line`, the same
+  arithmetic in the same order; `engine/fixtures/hover.json` records `lane` for its 200 seeded
+  pointers and `unit:hover-parity` checks it.
+- **The look.** The hovered series is stroked at 1.5× its width (`HOVER_WIDTH_SCALE`) at full alpha,
+  over the other series, which are drawn onto the dim scratch at full alpha and composited once at
+  60 % (`HOVER_DIMMED`), as a selection dims (ADR-0032), so crossing lines never add up. It lands in
+  the same frame, with no motion. The area under the lines (ADR-0036) and the styled fills stay.
+  The draw styles that replace the stroke (dashes, dots, bars) and a solid line's points are not
+  emphasised, on either renderer. An active selection that dims wins: the hover then changes no
+  pixel of the layer.
+- **The host's series.** `ChartFrame.setEmphasis(key)` (optional on the frame API) emphasises a
+  series from outside: the legend row under the pointer or holding focus, or the keyboard
+  crosshair's selected row while the keyboard reads. The pointer's own line wins over it. Canvas 2D
+  redraws its layer only when the emphasised series changes (`drawnEmphasis`), never per pointer
+  move; the engine posts an `emphasis` message (`WasmFrame.setEmphasis`, unless equal to the last
+  one) and draws it from its cached layer ([engine](engine.md#the-hover-emphasis-535)).
+- **ChartFrame.** `emphasisKey` (`chartText.ts`) is the series the chart's own hover emphasises:
+  the keyboard's selected row of the sorted rows, else the hover's `lane`. `onEmphasis` reports it
+  (null when it goes); `emphasis` is the legend's row, sent to the frame unless the keyboard reads.
+  The frame host carries the emphasised key as `data-emphasis`. The tooltip still lists every
+  series at that time; the hovered row is marked (`data-hovered`, the row background and the name
+  in `text` at semibold) and kept in the pointer's 20-row window.
+- **The legend.** `PanelFrame` and Explore's `ResultCard` hold the chart's key and the legend's
+  key: `SeriesTable`'s `emphasisKey` (the chart's key, else the row under the pointer) highlights
+  the row (`data-hovered`: the table row's hover background, the list and compact items with a
+  hairline ring), and `onRowHover` reports a row's pointer and focus (`rowHover`, shared by the
+  table, the list legend and the compact legend). Brush, zoom, the refresh glide and isolation
+  are unchanged. Heatmap, bars and the other kinds have no emphasis.
+
 ## Zoom and pan: the 2D camera (#93)
 
 The Canvas 2D frame holds an orthographic 2D camera (T02 §4.6) as render-local state: a **view**,

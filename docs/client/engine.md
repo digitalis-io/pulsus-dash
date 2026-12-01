@@ -1421,6 +1421,22 @@ Canvas 2D clips event lines only under a manual axis (`clipped`), so under an au
 at the window's end is stroked one column right of the plot; the engine draws it in the plot's
 last column instead (`layer_parity` expects that rect, and the pinned case dropped).
 
+### The hover emphasis (#535)
+
+A 2D line's hovered series ([charts](charts.md#hover-emphasis-and-the-legend-535), T27-014) is
+the pointer's own line (`HoverOut::lane`, `hover::nearest_line`) or else the host's key
+(`frame_set_emphasis`, from an `emphasis` message `{"t":"emphasis","id":1,"key":"00000000000000a1"}`,
+`null` to clear; `Frames::set_emphasis`). It is no layer input: each build clones the cached layer as
+before and `dash_scene::emphasise_2d` gives every Line item that draws the series, and has no
+emphasis of its own, a hover `Emphasis` (`EmphasisMode::Hover`, `dimmed` 0.6, no underlay); with a
+selection's emphasis on any item it changes nothing. The passes are the selection's without the
+underlay: A1 the guides (or the `Area` pass, which keeps ADR-0036's area and draws the guides), A2
+the other series into the dim layer, A3 the composite at 0.6, then C_r the hovered series at 1.5×
+the item's width (`HOVER_WIDTH_SCALE`). The chunk and its upload are the same; only the passes and
+their uniforms change. `golden:engine-hover` renders `line-50` with series 3 hovered, dark and
+light (`line-50-hover-*.png`), T1 and T2 within mean ꟻLIP 0.001. In 3D the key resolves to its lane
+instead (`View3d::hover`, [engine-3d](engine-3d.md#no-default-emphasis-and-the-hover)).
+
 ### The selection highlight (Part C2c2)
 
 Line frames draw the page selection
