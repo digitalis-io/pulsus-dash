@@ -35,7 +35,7 @@ SELECT pg_notify('dash_alerting_lease', @job_key::text);
 
 -- name: UpsertMember :exec
 INSERT INTO members (instance, name, roles, version, started_at, heartbeat, stats)
-VALUES (@instance, @name, @roles, @version, @started_at, now(), NULL)
+VALUES (@instance, @name, @roles, @version, @started_at, now(), sqlc.narg(stats)::jsonb)
 ON CONFLICT (instance) DO UPDATE SET heartbeat = now(), stats = EXCLUDED.stats;
 
 -- name: PruneMembers :exec

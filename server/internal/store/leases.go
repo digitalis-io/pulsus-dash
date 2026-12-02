@@ -43,11 +43,10 @@ const (
 	commitBudget = time.Second
 	// rollbackBudget bounds the ROLLBACK after a failed lease statement.
 	rollbackBudget = time.Second
-	// leasePoolMax: the lease loop's connection, LISTEN, the reserved release connection, and one
-	// spare for a reopen; hijacked connections leave the pool.
-	leasePoolMax = 4
-	// leaseNotifyChannel is the channel every candidate LISTENs on.
-	leaseNotifyChannel = "dash_alerting_lease"
+	// leasePoolMax: the lease loop's connection, the lease LISTEN, the rules LISTEN (the
+	// evaluator's cache, #569), the reserved release connection, and one spare for a reopen;
+	// hijacked connections leave the pool.
+	leasePoolMax = 5
 )
 
 // leasePoolConfig returns cfg adjusted for lease connections.
@@ -390,14 +389,22 @@ func (r *Reserved) Close() {
 	_ = r.conn.Close(ctx)
 }
 
-// Listen LISTENs on dash_alerting_lease on its own hijacked lease connection. It makes a
-// non-blocking send on ready each time LISTEN becomes active (first registration and every
-// reconnect), and on wake per notification. After a connection error it closes the connection
-// and retries after 1 s. It returns nil when ctx ends, and core.ErrNeedsSession at once when a
-// connection fails the session check.
+// Listen LISTENs on dash_alerting_lease (ListenChannel with the lease channel).
 func (d *Db) Listen(ctx context.Context, wake, ready chan<- struct{}) error {
+	return d.ListenChannel(ctx, core.NotifyAlertingLease, wake, ready)
+}
+
+// ListenChannel LISTENs on ch on its own hijacked lease connection. It makes a non-blocking send
+// on ready each time LISTEN becomes active (first registration and every reconnect), and on wake
+// per notification. After a connection error it closes the connection and retries after 1 s. It
+// returns nil when ctx ends, and core.ErrNeedsSession at once when a connection fails the session
+// check. ch must be one of the core.NotifyChannel constants.
+func (d *Db) ListenChannel(ctx context.Context, ch core.NotifyChannel, wake, ready chan<- struct{}) error {
+	if ch != core.NotifyAlertingLease && ch != core.NotifyAlertingRules {
+		return fmt.Errorf("store: unknown notify channel %q", ch)
+	}
 	for {
-		err := d.listenOnce(ctx, wake, ready)
+		err := d.listenOnce(ctx, ch, wake, ready)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -412,7 +419,7 @@ func (d *Db) Listen(ctx context.Context, wake, ready chan<- struct{}) error {
 	}
 }
 
-func (d *Db) listenOnce(ctx context.Context, wake, ready chan<- struct{}) error {
+func (d *Db) listenOnce(ctx context.Context, ch core.NotifyChannel, wake, ready chan<- struct{}) error {
 	octx, cancel := context.WithTimeout(ctx, listenOpenTimeout)
 	conn, _, err := d.hijackLease(octx)
 	cancel()
@@ -424,11 +431,13 @@ func (d *Db) listenOnce(ctx context.Context, wake, ready chan<- struct{}) error 
 		defer cancel()
 		_ = conn.Close(cctx)
 	}()
-	if _, err := conn.Exec(ctx, "LISTEN "+leaseNotifyChannel); err != nil {
+	// ch is a constant identifier (checked above), so it is not quoted: the query text stays
+	// "LISTEN dash_alerting_lease", which operators and tests look for in pg_stat_activity.
+	if _, err := conn.Exec(ctx, "LISTEN "+string(ch)); err != nil {
 		return err
 	}
 	// LISTEN is active: a notification sent before (at start-up, or while this connection was
-	// down) is not lost, because the candidate makes one more attempt.
+	// down) is not lost, because the listener acts on ready.
 	select {
 	case ready <- struct{}{}:
 	default:

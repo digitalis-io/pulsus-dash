@@ -169,7 +169,7 @@ func (q *Queries) TryAcquireLease(ctx context.Context, arg TryAcquireLeaseParams
 
 const upsertMember = `-- name: UpsertMember :exec
 INSERT INTO members (instance, name, roles, version, started_at, heartbeat, stats)
-VALUES ($1, $2, $3, $4, $5, now(), NULL)
+VALUES ($1, $2, $3, $4, $5, now(), $6::jsonb)
 ON CONFLICT (instance) DO UPDATE SET heartbeat = now(), stats = EXCLUDED.stats
 `
 
@@ -179,6 +179,7 @@ type UpsertMemberParams struct {
 	Roles     []string
 	Version   string
 	StartedAt pgtype.Timestamptz
+	Stats     []byte
 }
 
 func (q *Queries) UpsertMember(ctx context.Context, arg UpsertMemberParams) error {
@@ -188,6 +189,7 @@ func (q *Queries) UpsertMember(ctx context.Context, arg UpsertMemberParams) erro
 		arg.Roles,
 		arg.Version,
 		arg.StartedAt,
+		arg.Stats,
 	)
 	return err
 }
