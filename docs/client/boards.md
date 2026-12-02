@@ -932,6 +932,46 @@ the run tests in `usePanelRun.test.tsx` and `usePanelRuns.test.tsx`, `PanelFrame
 (`client/e2e/board-instant-kinds.spec.ts`, Chromium, on the `instant-bars` and `instant-pods`
 transcripts).
 
+### Grouped and stacked bar charts: the options (#434)
+
+Board spec v30, the grouped-bars version ([the boards API](../server/boards-api.md#bar-chart-groups-v30)),
+gives a bar chart the options `groupBy` and `groupMode` (`OPTION_KEYS.barchart`: `…, max,
+groupBy, queryType, groupMode`; `option-keys.json`). Implements [T22
+§4.9.2](../../designs/technical/T22-value-categorical-and-table-panels.md#492-board-spec-the-grouped-bars-version);
+the model and the interim notice are in [grouped and stacked
+bars](panels.md#grouped-and-stacked-bars-434).
+
+**Values and defaults.** `barchartOptions` reads `groupBy` as a label name or `null` (absent,
+`null` or `''`: ungrouped) and `groupMode` as `grouped` (the default), `stacked` or `percent`
+(`OPTION_VALUES.barGroupMode`; any other value reads `grouped`). The histogram keeps its own
+`groupMode` values (`OPTION_VALUES.groupMode`, `stack` and `overlay`), and `histogramOptions` reads
+`overlay`, or else `stack`.
+
+**Rules** (`barchartRules` in `boards/spec.ts`, the Go `barchartOptions`): `groupBy` `''`, not a
+`FILTER_LABEL` name, or equal to a non-empty `categoryBy` is `board.options.groupBy.invalid`
+("Use a label name other than the category label (a table: a column), or none."); `groupMode`
+unlisted, or without `groupBy` (absent or `null`), is `board.options.groupMode.invalid` ("Choose a
+listed mode; a bar chart needs Group by first."); a non-string `groupMode` is `board.json.type`.
+`optionValueValid('barchart', 'groupMode', v)` checks a mode with a group label set, the key it
+belongs to.
+
+**Kind changes.** `withKind` and `keepOptions` keep valid values only: a change to a pie drops
+both keys; to a histogram, `groupBy` stays and a bar `groupMode` goes; from a histogram, its `''`
+and `stack` go. `keepOptions('barchart', …)` then drops a `groupBy` equal to a kept non-empty
+`categoryBy`, and then a `groupMode` left without `groupBy`.
+
+**An older server.** A server before v30 refuses either key on a bar chart with
+`board.json.unknownKey` at `…/vis/options/groupBy` or `…/groupMode`; `saveFieldMessage` shows "This
+server does not support grouped bars yet" (`groupedBarsUnsupported`, by the panel's kind: a
+histogram's refusal keeps its own text). A v29 binary cannot read a v30 head (503,
+`ErrSchemaTooNew`).
+
+**Tests.** `unit:board-spec-grouped`: `TestV30GroupedBarsFixture` and `TestGroupedBarsRules`
+(`server/internal/spec/validate_test.go`), the v30 fixture, its hash and the `grouped-bars-*` rows
+(`boards/spec.test.ts`), the refusal text (`boards/fieldMessages.test.ts`), the kind changes and
+`keepOptions` (`boards/options.test.ts`); `itest:board-spec-old-binary` (a stacked bar chart: the
+old binary refuses `/panels/0/vis/options/groupBy board.json.unknownKey`, the new one saves).
+
 ### Multi-query panels (#204)
 
 Board spec v15, the multi-query version ([the boards API](../server/boards-api.md#multiple-queries-v15)),
