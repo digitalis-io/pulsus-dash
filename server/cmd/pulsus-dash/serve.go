@@ -112,6 +112,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 			Assets: set, Build: core.Build(store.SchemaLatest()), Bootstrap: db.BootstrapView,
 			Now: time.Now, PulsusDB: pdb,
 			Boards: boards.New(db, logger), Annotations: annotations.New(db), Org: install.BootstrapOrg, AuditPartitions: partitions,
+			HTTP2Limits: gateway.HTTP2Limits{InFlight: cfg.Client.HTTP2InFlight, LowInFlight: cfg.Client.HTTP2LowInFlight},
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,

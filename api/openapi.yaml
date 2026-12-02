@@ -776,6 +776,14 @@ components:
         default_tenant: { type: string }
         server: { $ref: '#/components/schemas/Version' }
         can_sign_out: { type: boolean }
+        http2_limits: { $ref: '#/components/schemas/Http2Limits' }   # #554; absent from an old BFF
+    Http2Limits:   # the board range scheduler's caps over HTTP/2 or HTTP/3 (config client.http2_*, #554)
+      type: object
+      additionalProperties: false
+      required: [in_flight, low_in_flight]
+      properties:
+        in_flight: { type: integer, format: int32, minimum: 6, maximum: 64 }
+        low_in_flight: { type: integer, format: int32, minimum: 1, maximum: 63 }
     BoardSpec:
       type: object
       additionalProperties: false

@@ -62,6 +62,29 @@ func TestBootstrapRoute(t *testing.T) {
 	}
 }
 
+// M2b (#554): the configured HTTP/2 caps of the range scheduler.
+func TestBootstrapHTTP2Limits(t *testing.T) {
+	view := core.BootstrapView{
+		Org:      core.Org{Slug: "default", Name: "Default organisation"},
+		Bindings: []core.TenantBinding{{Slug: "demo", DatasourceURL: "http://ds-one.invalid:3100", Kind: "pulsusdb"}},
+	}
+	h := New(Deps{
+		Probe:       &fakeProbe{version: 1},
+		Build:       core.BuildInfo{Version: "0.1.0-dev", Commit: "abc"},
+		Bootstrap:   func(context.Context) (core.BootstrapView, error) { return view, nil },
+		HTTP2Limits: HTTP2Limits{InFlight: 24, LowInFlight: 12},
+	})
+	e0 := core.ScopeEpoch(core.LocalPrincipal.ID, view.Bindings[0], core.FullTenantScope())
+	wantJSON(t, do(h, http.MethodGet, "/api/dash/v1/bootstrap"), http.StatusOK, `{
+		"principal": {"id": "local", "name": "Local user", "email": "", "role": "admin"},
+		"org": {"slug": "default", "name": "Default organisation"},
+		"tenants": [{"slug": "demo", "name": "demo", "datasource": {"state": "not_checked"}, "scope_epoch": "`+e0+`", "scope_seq": 0}],
+		"default_tenant": "demo",
+		"server": {"version": "0.1.0-dev", "commit": "abc"},
+		"can_sign_out": false,
+		"http2_limits": {"in_flight": 24, "low_in_flight": 12}}`)
+}
+
 // M3
 func TestBootstrapErrors(t *testing.T) {
 	h, logs := bootstrapHandler(core.BootstrapView{}, errors.New("store: begin: connection refused"))

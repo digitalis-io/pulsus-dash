@@ -807,6 +807,13 @@ export interface components {
             default_tenant: string;
             server: components["schemas"]["Version"];
             can_sign_out: boolean;
+            http2_limits?: components["schemas"]["Http2Limits"];
+        };
+        Http2Limits: {
+            /** Format: int32 */
+            in_flight: number;
+            /** Format: int32 */
+            low_in_flight: number;
         };
         BoardSpec: {
             title: string;

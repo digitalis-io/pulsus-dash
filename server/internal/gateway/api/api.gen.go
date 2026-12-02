@@ -2383,6 +2383,7 @@ type BoardVariableSort string
 type Bootstrap struct {
 	CanSignOut    bool         `json:"can_sign_out"`
 	DefaultTenant string       `json:"default_tenant"`
+	Http2Limits   *Http2Limits `json:"http2_limits,omitempty"`
 	Org           OrgInfo      `json:"org"`
 	Principal     Principal    `json:"principal"`
 	Server        Version      `json:"server"`
@@ -2514,6 +2515,12 @@ type Health struct {
 
 // HealthStatus defines model for Health.Status.
 type HealthStatus string
+
+// Http2Limits defines model for Http2Limits.
+type Http2Limits struct {
+	InFlight    int32 `json:"in_flight"`
+	LowInFlight int32 `json:"low_in_flight"`
+}
 
 // LabelFilter defines model for LabelFilter.
 type LabelFilter struct {
