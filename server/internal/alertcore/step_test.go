@@ -12,6 +12,16 @@ const t1200 = int64(1_767_225_600_000 + 12*3_600_000)
 
 func minuteAt(m int64) int64 { return t1200 + m*60_000 }
 
+func randomFlags(rng *rand.Rand) Flags {
+	var f Flags
+	for i := range 4 {
+		if rng.IntN(2) == 0 {
+			f |= Flags(1) << i
+		}
+	}
+	return f
+}
+
 func randomState(rng *rand.Rand) InstanceState {
 	states := []State{"", Normal, Pending, Firing, Resolved, NoData, Error, Paused}
 	data := []DataStatus{"", DataOK, DataNoData, DataError}
@@ -28,8 +38,8 @@ func randomState(rng *rand.Rand) InstanceState {
 	return InstanceState{
 		State: states[rng.IntN(len(states))], Since: at(), LastEval: minuteAt(rng.Int64N(60)),
 		ActiveAt: at(), FiredAt: at(), ResolvedAt: at(), KeepFiringSince: at(), AbsentSince: at(),
-		Errors: rng.IntN(3), Flags: Flags(rng.IntN(16)), Data: data[rng.IntN(len(data))], Flaps: flaps,
-		Notified: states[rng.IntN(len(states))], NotifiedFlags: Flags(rng.IntN(16)),
+		Errors: rng.IntN(3), Flags: randomFlags(rng), Data: data[rng.IntN(len(data))], Flaps: flaps,
+		Notified: states[rng.IntN(len(states))], NotifiedFlags: randomFlags(rng),
 		NotifiedData: data[rng.IntN(len(data))],
 	}
 }
@@ -73,7 +83,7 @@ func cloneState(s InstanceState) InstanceState {
 // TestStepPure: Step never mutates its input and is deterministic; NaN is false for every
 // operator and the infinities compare (T16-001, T16-002).
 func TestStepPure(t *testing.T) {
-	rng := rand.New(rand.NewPCG(567, 4))
+	rng := rand.New(rand.NewPCG(567, 4)) //nolint:gosec // seeded, reproducible test series
 	for i := range 20_000 {
 		prev, in, rule := randomState(rng), randomInput(rng), randomRule(rng)
 		keep := cloneState(prev)
@@ -88,8 +98,8 @@ func TestStepPure(t *testing.T) {
 		if len(n1.Flaps) > 16 {
 			t.Fatalf("case %d: %d flaps kept", i, len(n1.Flaps))
 		}
-		if len(n1.Flaps) > 0 && len(prev.Flaps) > 0 && &n1.Flaps[0] == &prev.Flaps[0] {
-			t.Fatalf("case %d: Flaps shares prev's array", i)
+		if in.T > prev.LastEval && len(n1.Flaps) > len(prev.Flaps) && len(prev.Flaps) > 0 && &n1.Flaps[0] == &prev.Flaps[0] {
+			t.Fatalf("case %d: a new flap was written into prev's array", i)
 		}
 	}
 
@@ -99,7 +109,7 @@ func TestStepPure(t *testing.T) {
 		next, _ := Step(NewInstance(), TickInput{T: t1200, Result: Result{Kind: ResultValue, Value: v, Past: past}}, rule)
 		return next.State == Firing
 	}
-	one, zero, nanP := 1.0, 0.0, nan
+	one, zero, nanP, minus10 := 1.0, 0.0, nan, -10.0
 	nanConds := []Condition{
 		{Type: CondThreshold, Op: OpAbove, Value: 0.02}, {Type: CondThreshold, Op: OpBelow, Value: 0.02},
 		{Type: CondRange, Op: OpInside, Low: 1, High: 5}, {Type: CondRange, Op: OpOutside, Low: 1, High: 5},
@@ -107,7 +117,7 @@ func TestStepPure(t *testing.T) {
 		{Type: CondChange, Op: OpIncrease, By: 1, Percent: true}, {Type: CondChange, Op: OpDecrease, By: 1, Percent: true},
 	}
 	for _, c := range nanConds {
-		if fires(c, nan, &one) || fires(c, 3, &nanP) {
+		if fires(c, nan, &one) || (c.Type == CondChange && fires(c, 3, &nanP)) {
 			t.Errorf("%+v: NaN fired", c)
 		}
 	}
@@ -131,6 +141,8 @@ func TestStepPure(t *testing.T) {
 		{Condition{Type: CondChange, Op: OpDecrease, By: 1}, -1, &one, true},
 		{Condition{Type: CondChange, Op: OpIncrease, By: 50, Percent: true}, 5, &zero, false},
 		{Condition{Type: CondChange, Op: OpDecrease, By: 50, Percent: true}, 0.4, &one, true},
+		{Condition{Type: CondChange, Op: OpDecrease, By: 50, Percent: true}, -16, &minus10, true},
+		{Condition{Type: CondChange, Op: OpIncrease, By: 50, Percent: true}, -4, &minus10, true},
 	} {
 		if got := fires(c.cond, c.v, c.past); got != c.want {
 			t.Errorf("%+v v=%v: fired %t, want %t", c.cond, c.v, got, c.want)

@@ -28,7 +28,7 @@ func historyOf(recs []Transition) []histKey {
 // TestFlappingDampingProperty checks damping against the undamped run on generated 1–3 minute
 // runs (prop:flapping-damping; T16-004).
 func TestFlappingDampingProperty(t *testing.T) {
-	rng := rand.New(rand.NewPCG(567, 3))
+	rng := rand.New(rand.NewPCG(567, 3)) //nolint:gosec // seeded, reproducible test series
 	const start = int64(1_767_225_600_000)
 	const minute = int64(60_000)
 	flapped := 0

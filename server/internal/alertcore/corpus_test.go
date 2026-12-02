@@ -330,7 +330,7 @@ func loadCorpus(t *testing.T) []corpusCase {
 		if filepath.Base(f) == "parity.json" {
 			continue
 		}
-		raw, err := os.ReadFile(f)
+		raw, err := os.ReadFile(f) //nolint:gosec // files of the committed corpus directory
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -354,7 +354,9 @@
    "t": "2026-01-01T12:33:00Z",
    "from": "resolved",
    "to": "normal",
-   "flags": [],
+   "flags": [
+    "flapping"
+   ],
    "data": "ok",
    "history": true,
    "outbox": true

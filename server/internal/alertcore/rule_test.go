@@ -11,7 +11,7 @@ import (
 
 func parseSpecFixture(t *testing.T, name string) rulespec.Rule {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("../../../wire/fixtures/alert-rule-spec", name))
+	raw, err := os.ReadFile(filepath.Join("../../../wire/fixtures/alert-rule-spec", name)) //nolint:gosec // fixture names are constants of the tests
 	if err != nil {
 		t.Fatal(err)
 	}

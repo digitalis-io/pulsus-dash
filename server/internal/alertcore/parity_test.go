@@ -121,7 +121,7 @@ func seriesOf(rng *rand.Rand, n, maxRun int) []bool {
 // TestForKeepProperties checks the for, keep-firing-for and Resolved-hold timings on generated
 // series (prop:alert-core-prometheus-parity).
 func TestForKeepProperties(t *testing.T) {
-	rng := rand.New(rand.NewPCG(567, 2))
+	rng := rand.New(rand.NewPCG(567, 2)) //nolint:gosec // seeded, reproducible test series
 	const start = int64(1_767_225_600_000)
 	for s := range 2000 {
 		cond := seriesOf(rng, 120, 8)
@@ -159,12 +159,21 @@ func checkForKeep(cond []bool, rule CoreRule, start, step int64) error {
 			return fmt.Errorf("tick %d: %s (states %s)", k, fmt.Sprintf(format, a...), trail.String())
 		}
 		if len(recs) > 1 {
-			return fail("%d records", len(recs))
+			return fail("%d records without damping", len(recs))
 		}
 		records += len(recs)
 		changed := st.State != prev.State
-		if changed != (len(recs) == 1) {
-			return fail("a state change without exactly one record")
+		stateRecs := 0
+		for _, r := range recs {
+			if r.From != r.To {
+				stateRecs++
+				if r.From != prev.State || r.To != st.State || r.T != t {
+					return fail("record %s does not match the state change", fmtTransition(r))
+				}
+			}
+		}
+		if changed != (stateRecs == 1) {
+			return fail("a state change without exactly one state record")
 		}
 		switch {
 		case prev.State == Pending && st.State == Firing:
