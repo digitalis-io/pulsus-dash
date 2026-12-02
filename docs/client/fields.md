@@ -45,7 +45,10 @@ matcher, hiding, links, the editor and import are later parts.
   with exactly its member (`name`, `pattern`, `type`, `ref`). `set` holds 1 to 24 of `unit` (a
   `PanelUnit`, the `vis.unit` rules), `decimals`, `min`, `max`, `noValue`, `displayName` and, on a
   line, `axisPlacement` (`left`, `right` or `hidden`).
-- Absent, `{}` or no overrides: the panel draws exactly as before (the same spec and data objects).
+- No effect, so the panel draws exactly as before (the same spec and data objects), when
+  `vis.fields` is absent, or holds no overrides (absent or `[]`) and no default (`defaults` absent
+  or `{}`): `{}`, `{"overrides": []}`, `{"defaults": {}}`. A default alone still applies to every
+  field (for example `{"defaults": {"decimals": 2}}` formats every series with two decimals).
 
 Until the panel editor's Fields section (F-6, #427) exists, set `vis.fields` in the board's JSON
 through the [boards API](../server/boards-api.md) (`POST` or `PUT`). The panel editor keeps a
@@ -82,7 +85,9 @@ in linear time. The validator refuses (`board.fields.regex.invalid`):
 | R7 | the pattern does not compile (Go `regexp.Compile("^(?:p)$")`; the browser's compiler refuses the same patterns) |
 
 `\d` and `\w` are ASCII (`[0-9]`, `[0-9A-Za-z_]`). A shown name over 256 code points never
-matches. A stored pattern that does not compile (an older or hand-edited spec) matches nothing.
+matches. A stored pattern the rules refuse or that does not compile (an older or hand-edited spec)
+matches nothing in every engine: the browser compiles only the subset, and the engine's
+`dash-fieldcfg` checks R1 to R6 (and the nested repeats R7 refuses) before its `regex` compile.
 
 The browser never builds a `RegExp` from a pattern. `regexVm.ts` compiles the subset into a
 Thompson program (`{n,m}` unrolled, at most about 9 600 instructions for the longest valid pattern)

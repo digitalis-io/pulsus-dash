@@ -1,3 +1,4 @@
+/// <reference types="node" />
 /**
  * bench:field-resolve (#421; T28 §7): 1 000 fields against 32 overrides (4 by regex), warm, at
  * most 2 ms median on the main thread; the regexes compile once per field configuration.
@@ -32,11 +33,17 @@ describe('bench:field-resolve', () => {
     const r = resolveFields(vis, 'line', fields);
     expect(r).toHaveLength(1000);
     expect(r[0]?.decimals).toBe(0);
+    // The main thread's CPU time (`threadCpuUsage`, as `barchart.perf.test.ts`): time spent
+    // waiting for a core on a loaded host does not count.
+    const cpuMs = (): number => {
+      const u = process.threadCpuUsage();
+      return (u.user + u.system) / 1000;
+    };
     const times: number[] = [];
     for (let k = 0; k < 15; k++) {
-      const t0 = performance.now();
+      const t0 = cpuMs();
       resolveFields(vis, 'line', fields);
-      times.push(performance.now() - t0);
+      times.push(cpuMs() - t0);
     }
     times.sort((a, b) => a - b);
     console.info(`bench:field-resolve median ${String(times[7])} ms`);

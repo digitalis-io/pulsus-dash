@@ -450,9 +450,9 @@ it replaced `dash-axes`' bytes-only `base_of`. A zero time with fixed decimals (
 
 `dash-fieldcfg` (#421) is the field resolver's mirror: `resolve_fields(vis, kind, fields)` and
 `format_field(v, format, missing)` equal TS `resolveFields` and `formatField` on
-`api/fixtures/field-config/` (`unit:field-format-parity`); its regex matcher is the `regex` crate
-(exact pin, no Unicode tables) on the portable subset with `\d \D \w \W` rewritten as ASCII
-classes ([Field configuration](fields.md#the-portable-regex-subset)). No other crate depends on it.
+`api/fixtures/field-config/` (`unit:field-format-parity`); its regex matcher checks the portable rules R1 to R6 first (a refused stored pattern matches
+nothing, as in the browser), then uses the `regex` crate (exact pin, no Unicode tables) with
+`\d \D \w \W` rewritten as ASCII classes ([Field configuration](fields.md#the-portable-regex-subset)). No other crate depends on it.
 
 The fixtures grew with them. `format.json` keeps its nine-unit block of 2 000 values byte for byte
 and appends a block of the same values in the ten `NEW_UNITS` of `scripts/engine-fixtures.ts`

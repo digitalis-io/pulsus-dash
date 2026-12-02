@@ -16,7 +16,7 @@
  */
 import type { FieldConfig, FieldMatcher, PanelVis } from '../api/types';
 import { seriesName, type Labels, type StatTile } from '../data/frames';
-import type { FieldFormat, FieldFormats } from '../engine/api';
+import type { FieldFormat } from '../engine/api';
 import type { Unit } from '../i18n/format';
 import type { ExploreResult } from './autovis';
 import { SCALAR_KEY } from './framePlan';
