@@ -15,6 +15,11 @@ export const PAUSE_THRESHOLD_BYTES = 8 << 20;
 export const MAX_CHUNK = 128 << 20;
 /** DSF decodes in flight per worker (`DecodeService::MAX_IN_FLIGHT`). */
 export const MAX_IN_FLIGHT = 2;
+/**
+ * Bytes of DSF bodies read while they wait for a decode slot, across all waiting bodies. A body
+ * whose next read would take the total over this is declined `busy` (one JSON retry).
+ */
+export const MAX_QUEUED_BYTES = 32 << 20;
 
 /** A `coverage/1` row as the worker posts it. */
 export interface WireCoverage {
@@ -126,6 +131,8 @@ export interface DecodeStats {
   aborted: number;
   /** `HttpApi` retried a declined body as JSON. */
   retried: number;
+  /** Bodies that waited for a decode slot (both engine decodes were open). */
+  queued: number;
   /** Body bytes the engine's pool reported consumed (`decode-credit`). */
   credited: number;
 }
@@ -136,6 +143,7 @@ export const decodeStats: DecodeStats = {
   failed: 0,
   aborted: 0,
   retried: 0,
+  queued: 0,
   credited: 0,
 };
 
@@ -196,7 +204,9 @@ export function streamDecoder(
   open: () => DecodeSession,
   register: RangeDecoder['register'],
   release: RangeDecoder['release'],
+  limits: { readonly maxQueuedBytes?: number } = {},
 ): RangeDecoder {
+  void limits;
   return {
     async decode(body, signal) {
       if (signal?.aborted === true) throw abortReason(signal);
