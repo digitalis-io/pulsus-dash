@@ -364,3 +364,32 @@ fn hidden_fields_hide_the_band() {
             > 1
     );
 }
+
+/// #421 review r1 (T27-004, ADR-0071): a percent stack's axis is 0–100 % whatever its fields'
+/// unit, in the measured and the held label band alike (Canvas 2D's `axisUnitOf`).
+#[test]
+fn a_percent_stack_labels_percent_over_a_field_unit() {
+    let vs = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0];
+    let json = r#"{"kind":"line","title":"T","unit":{"kind":"none"},"style":{"fill":"auto","stack":{"mode":"percent","group":"A"}},"axes":[{"side":"left","unit":{"kind":"bytes"}}]}"#;
+    let Ok(spec) = VisSpec::from_json(json) else {
+        panic!("spec")
+    };
+    for band in [Band::Measure, Band::Fixed(60.0)] {
+        let mut v = viewport("", &[(1, &vs), (2, &vs)]);
+        v.spec = spec.clone();
+        v.band = band;
+        let built = build_frame(&v);
+        let Some(s) = built.summary.clone() else {
+            panic!("no summary")
+        };
+        let x0 = s.plot.x as f32;
+        let left: Vec<_> = value_labels(&built)
+            .into_iter()
+            .filter(|(_, x)| *x < x0)
+            .collect();
+        assert!(left.len() > 1, "{band:?}: left labels {left:?}");
+        for (t, _) in &left {
+            assert!(t.ends_with('%') && !t.contains('B'), "{band:?}: {t:?}");
+        }
+    }
+}

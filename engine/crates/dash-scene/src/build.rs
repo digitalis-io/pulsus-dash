@@ -280,15 +280,19 @@ pub fn build_frame(v: &Viewport) -> Built {
     } else {
         AxisSide::Right
     };
-    // Each axis's unit (ADR-0071, #421): its spec's, else the line's.
-    let primary_unit = axes::unit_of(spec, primary_side);
-    let second_unit = axes::unit_of(spec, second_side);
-    // A percent stack's axis shows 0–100 % (T27-004).
+    // Each axis's unit (ADR-0071, #421): its spec's, else the line's; a percent stack's axes show
+    // 0–100 % whatever their fields' units (T27-004, as Canvas 2D's `axisUnitOf`).
     let percent = dash_units::Unit::Percent;
-    let unit = if stacked.as_ref().is_some_and(|s| s.percent) {
+    let percent_stack = stacked.as_ref().is_some_and(|s| s.percent);
+    let unit = if percent_stack {
         &percent
     } else {
-        primary_unit
+        axes::unit_of(spec, primary_side)
+    };
+    let second_unit = if percent_stack {
+        &percent
+    } else {
+        axes::unit_of(spec, second_side)
     };
     let primary_spec = axes::axis_of(spec, primary_side);
     let second_spec = right_chunk
@@ -557,9 +561,9 @@ pub fn build_frame(v: &Viewport) -> Built {
             Some(m) => {
                 let mut held = axis.clone();
                 held.ticks.clone_from(&m.ticks);
-                text_layer::value_labels(&held, primary_unit, v.band, v.theme, &mut layer);
+                text_layer::value_labels(&held, unit, v.band, v.theme, &mut layer);
             }
-            None => text_layer::value_labels(&axis, primary_unit, v.band, v.theme, &mut layer),
+            None => text_layer::value_labels(&axis, unit, v.band, v.theme, &mut layer),
         }
     }
     // The axes' labels (T27-006): level above their tick labels, the right one in its colour.
