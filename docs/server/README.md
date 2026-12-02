@@ -71,7 +71,9 @@ embedded in the binary.
    named but not available in this release:
    `role "api" is not available in this release: only "all" is supported`. Any other value is
    `unknown role "bogus" (want all, api, worker, evaluator, notifier or ai)`. Both exit 2.
-3. Build the logger and resolve the app role's URL (exit 2).
+3. Build the logger and resolve the app role's URL, and `alerting.lease.dsn_ref` when set (exit 2).
+   An invalid lease URL exits 2 with `config: alerting.lease.dsn_ref: invalid connection string`
+   once the pool is opened in step 5.
 4. Verify the client assets before Postgres is contacted or a listener opens
    ([ADR-0016](../../designs/adr/0016-asset-integrity-verified-by-bff.md)); see
    [start-up verification](#start-up-verification). A binary without embedded assets exits 1 with
@@ -88,9 +90,9 @@ embedded in the binary.
 8. The first-run seed must exist: `database is not initialised; run pulsus-dash migrate`.
 9. Listen on `server.listen`, then log `msg=listening addr=…`. If `server.public_url` is set,
    start the [public-URL self-check](#public-url-self-check).
-10. Start the [alerting leader candidate](alerting-leader.md): resolve `alerting.lease.dsn_ref`
-   when set (an invalid URL exits 2 with `config: alerting.lease.dsn_ref: invalid connection
-   string`), then run the lease, the term loop and the `members` heartbeat.
+10. Start the [alerting leader candidate](alerting-leader.md): the lease, the term loop and the
+   `members` heartbeat. A replica whose lease connections are not session-affine keeps serving
+   without candidacy.
 11. Serve until SIGINT or SIGTERM, then drain for at most `server.shutdown_grace`. The alerting
    handover runs beside the HTTP drain: a standby leads within 2 s
    ([shutdown](alerting-leader.md#shutdown)). Exit 1 if the drain times out.

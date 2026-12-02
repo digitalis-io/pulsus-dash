@@ -72,6 +72,16 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	if cfg.Postgres.AppURLRef.IsInline() {
 		logger.Warn("inline secret used", "key", "postgres.app_url_ref")
 	}
+	// The lease connections' URL (alerting.lease.dsn_ref, ADR-0073 §1): "" = the app URL.
+	leaseURL := ""
+	if ref := cfg.Alerting.Lease.DSNRef; ref != "" {
+		if leaseURL, err = cfg.ResolveRef("alerting.lease.dsn_ref", ref, src); err != nil {
+			return fail(e, exitUsage, err.Error())
+		}
+		if ref.IsInline() {
+			logger.Warn("inline secret used", "key", "alerting.lease.dsn_ref")
+		}
+	}
 	// 3b. The client assets, verified before Postgres is contacted or a listener opens (ADR-0016).
 	set, code, msg := loadAssets(e, logger, *apiOnly)
 	if code != exitOK {
@@ -88,6 +98,13 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 		return fail(e, exitRuntime, err.Error())
 	}
 	defer db.Close()
+	if leaseURL != "" {
+		if err := db.UseLeaseURL(ctx, leaseURL); errors.Is(err, store.ErrInvalidConnString) {
+			return fail(e, exitUsage, "config: alerting.lease.dsn_ref: invalid connection string")
+		} else if err != nil {
+			return fail(e, exitRuntime, err.Error())
+		}
+	}
 	install, code, msg := checkDatabase(ctx, db)
 	if code != exitOK {
 		return fail(e, code, msg)
@@ -139,10 +156,10 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 		<-maintDone
 	}()
 	// 8c. The alerting leader candidate (ADR-0073, plan #568): every serve process is a candidate.
-	cand, err := startCandidate(ctx, e, cfg, src, db, install, roles, logger)
+	cand, err := startCandidate(ctx, e, cfg, db, install, roles, logger)
 	if err != nil {
 		_ = srv.Close()
-		return fail(e, exitUsage, err.Error())
+		return fail(e, exitRuntime, err.Error())
 	}
 	var candOnce sync.Once
 	stopCandidate := func(sctx context.Context) {
@@ -208,23 +225,9 @@ type candidate struct {
 
 // startCandidate builds the lease and the candidate and starts them on a context that the signal
 // does not cancel (Shutdown ends them after the release).
-func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, src config.Sources, db *store.Db,
+func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store.Db,
 	install store.InstallState, roles []string, logger *slog.Logger) (*candidate, error) {
 	lc := cfg.Alerting.Lease
-	if lc.DSNRef != "" {
-		url, err := cfg.ResolveRef("alerting.lease.dsn_ref", lc.DSNRef, src)
-		if err != nil {
-			return nil, err
-		}
-		if lc.DSNRef.IsInline() {
-			logger.Warn("inline secret used", "key", "alerting.lease.dsn_ref")
-		}
-		if err := db.UseLeaseURL(ctx, url); errors.Is(err, store.ErrInvalidConnString) {
-			return nil, errors.New("config: alerting.lease.dsn_ref: invalid connection string")
-		} else if err != nil {
-			return nil, err
-		}
-	}
 	self, err := selfMember(roles)
 	if err != nil {
 		return nil, err

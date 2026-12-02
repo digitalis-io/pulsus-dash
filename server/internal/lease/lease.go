@@ -48,6 +48,10 @@ const (
 	fastRetries    = 40
 	// terminateBudget bounds the shutdown's wait for an in-flight lease transaction's backend.
 	terminateBudget = 300 * time.Millisecond
+	// openTimeout bounds opening a lease connection (connect and the session check);
+	// sampleTimeout bounds one clock sample.
+	openTimeout   = 5 * time.Second
+	sampleTimeout = 2 * time.Second
 )
 
 // LeaseConn is the connection every acquire and renew runs on (store.LeaseConn).
@@ -153,6 +157,7 @@ type Lease struct {
 	cur           *term
 	fenced        *core.Fence // a Fenced request for the current term
 	lastProgress  time.Time
+	reserveWarned bool // alerting_lease_reserve_failed logged since the last success
 }
 
 // New returns a lease for key held as holder (unique per process).
@@ -314,7 +319,9 @@ func (l *Lease) stepDownQuiet() {
 func (l *Lease) open(ctx context.Context, wg *sync.WaitGroup) bool {
 	failing := false
 	for {
-		conn, err := l.s.OpenLeaseConn(ctx)
+		octx, cancel := context.WithTimeout(ctx, openTimeout)
+		conn, err := l.s.OpenLeaseConn(octx)
+		cancel()
 		if err == nil {
 			l.mu.Lock()
 			l.conn = conn
@@ -367,18 +374,25 @@ func (l *Lease) reserve(ctx context.Context) bool {
 	if have {
 		return true
 	}
-	r, err := l.s.Reserve(ctx)
+	rctx, cancel := context.WithTimeout(ctx, openTimeout)
+	r, err := l.s.Reserve(rctx)
+	cancel()
 	if errors.Is(err, core.ErrNeedsSession) {
 		l.refuse()
 		return false
 	}
 	if err != nil {
-		if ctx.Err() == nil {
+		l.mu.Lock()
+		warn := !l.reserveWarned && ctx.Err() == nil
+		l.reserveWarned = true
+		l.mu.Unlock()
+		if warn {
 			l.log.Warn("alerting_lease_reserve_failed", "job", l.key, "error", err.Error())
 		}
 		return ctx.Err() == nil
 	}
 	l.mu.Lock()
+	l.reserveWarned = false
 	if l.stopping {
 		l.mu.Unlock()
 		r.Close()
@@ -706,7 +720,9 @@ func (l *Lease) sampler(ctx context.Context) {
 		}
 		samples := make([]Sample, 0, ClockSamples)
 		for range ClockSamples {
-			sent, recv, pg, err := l.s.ClockSample(ctx)
+			sctx, cancel := context.WithTimeout(ctx, sampleTimeout)
+			sent, recv, pg, err := l.s.ClockSample(sctx)
+			cancel()
 			if err != nil {
 				break
 			}

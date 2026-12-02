@@ -35,8 +35,10 @@ const (
 	fencedBudgetSQL = "2s"
 	// terminatePoll is the interval of the pg_stat_activity check after pg_terminate_backend.
 	terminatePoll = 20 * time.Millisecond
-	// listenRetry is the wait before a broken LISTEN connection is reopened.
-	listenRetry = time.Second
+	// listenRetry is the wait before a broken LISTEN connection is reopened; listenOpenTimeout
+	// bounds its connect and session check.
+	listenRetry       = time.Second
+	listenOpenTimeout = 5 * time.Second
 	// rollbackBudget bounds the ROLLBACK after a failed lease statement.
 	rollbackBudget = time.Second
 	// leasePoolMax: the lease loop's connection, LISTEN, the reserved release connection, and one
@@ -401,7 +403,9 @@ func (d *Db) Listen(ctx context.Context, wake chan<- struct{}) error {
 }
 
 func (d *Db) listenOnce(ctx context.Context, wake chan<- struct{}) error {
-	conn, _, err := d.hijackLease(ctx)
+	octx, cancel := context.WithTimeout(ctx, listenOpenTimeout)
+	conn, _, err := d.hijackLease(octx)
+	cancel()
 	if err != nil {
 		return err
 	}
