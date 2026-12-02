@@ -958,7 +958,7 @@ the statistic a range run sends, or null to run per step (no `rank`, the request
 | kind `barchart`, `pie`, `bullet`, `gauge`, `bargauge` or `stat` (`REDUCING_KINDS`, #549), `mayRank(text)`, `rankBy` not `step` | `rankBy` when set, else `reducerRank(options.reducer)` |
 | kind `table` (#549), as above | `rankBy` when set, else `reducerRank(options.reducers[0])` |
 | `rankBy: 'step'`, or no top-k in the text | none |
-| histogram, geomap; any instant run (a stat, gauge, bullet or table with `queryType: 'instant'`) | none |
+| histogram, geomap; any instant run (`runsInstant`: a panel of the eight `INSTANT_KINDS` with `queryType: 'instant'`, #551; `refRanks` gives its refs no rank and no note) | none |
 | an expression ref | none |
 | a data ref an expression ref names in the text it runs (its run text, not an unrun draft) | none: it runs per step, as the expansion does, so the expression is computed over the series the panel shows |
 
