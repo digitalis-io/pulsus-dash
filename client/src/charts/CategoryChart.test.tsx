@@ -11,7 +11,7 @@ import { byVersion, fkey, grouped, instant, many } from '../test/categoryFixture
 import { lastFrame, renderChart } from '../test/chartFrameKit';
 import { fakeEngine } from '../test/fakeEngine';
 import { installResizeObserver, resizeOf } from '../test/fakeResizeObserver';
-import { barchartModel, type BarchartModel } from '../vis/barchart';
+import { barchartModel, fitBarchart, type BarchartModel } from '../vis/barchart';
 import type { ExploreResult } from '../vis/autovis';
 import { CategoryChart } from './CategoryChart';
 
@@ -270,7 +270,8 @@ describe('unit:category-tiny (table)', () => {
 describe('unit:grouped-pending', () => {
   it('grouped, stacked and percent show the notice, the meter and the table', async () => {
     for (const groupMode of ['grouped', 'stacked', 'percent'] as const) {
-      const { size, shiftT } = mountTable(model(grouped(), { groupBy: 'region', groupMode }));
+      const m = model(grouped(), { groupBy: 'region', groupMode });
+      const { size, shiftT } = mountTable(m);
       size(600, 240);
       expect(frames(), groupMode).toBe(0);
       const notice = document.querySelector('[data-grouped-pending]');
@@ -287,7 +288,10 @@ describe('unit:grouped-pending', () => {
       const grid = screen.getByRole('grid', { name: 'Versions' });
       expect(grid).toHaveAttribute('aria-rowcount', '16');
       expect(screen.getByText('15 rows · 0 drawn')).toBeInTheDocument();
-      expect(screen.getAllByRole('row').some((r) => r.textContent.includes('120'))).toBe(true);
+      // The grid renders its rows lazily; the rows it lists hold every mark's value.
+      const fit = fitBarchart(m, { width: 600, height: 240 }, (x) => 6 * Array.from(x).length);
+      expect(fit.rows.rows.map((r) => r.cells[1])).toEqual(m.all.map((r) => String(r.value)));
+      expect(fit.rows.rows.map((r) => r.cells[1])).toContain('120');
       cleanup();
     }
     const plain = mount(model());

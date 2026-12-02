@@ -117,6 +117,12 @@ describe('unit:grouped-pending-board', () => {
     const titles = [stacked.title, percent.title];
     await ready(...titles);
     show(...titles);
+    for (const title of titles) {
+      await waitFor(() => {
+        expect(panelOf(title).querySelector('[data-category-cell]'), title).not.toBeNull();
+      });
+    }
+    // The chart cells mount with the answers: size them.
     act(() => {
       resizeAll(1000, 240);
     });

@@ -10,6 +10,7 @@ import type { Completeness } from '../data/decode';
 import {
   quoted,
   seriesName,
+  type CapCounts,
   type CategoryRow,
   type Coverage,
   type Labels,
@@ -24,6 +25,7 @@ import { pieShare, pieWhole } from '../engine/canvas2d/pieLayout';
 import { browserTimeZone, formatValue, type Unit } from '../i18n/format';
 import { t } from '../i18n/t';
 import type { ExploreResult } from './autovis';
+import { groupCoverageText } from './barGroups';
 import { SCALAR_KEY } from './framePlan';
 import { renderLegendFormat } from './legendFormat';
 import { compensatedMean } from './mean';
@@ -54,7 +56,7 @@ function codeUnitOrder(a: string, b: string): number {
  */
 export function barCap(plotExtentCss: number, bandPx: number = BAND_PX): number {
   if (!(plotExtentCss > 0)) return 0;
-  return Math.min(BAR_CAP, Math.floor(plotExtentCss / BAND_PX));
+  return Math.min(BAR_CAP, Math.floor(plotExtentCss / bandPx));
 }
 
 /**
@@ -138,7 +140,8 @@ export function reduceSeries(s: SeriesFrame, r: Reducer): number {
 /**
  * The effective label (T22-005): `categoryBy` when set; else the one label key, `__name__`
  * included, whose value varies across the series (absence counts as a value); null with fewer
- * than 2 series, or when no key or several keys vary.
+ * than 2 series, or when no key or several keys vary. `exclude` (a bar chart's `groupBy`, T22-035)
+ * is never found.
  */
 export function effectiveLabel(
   series: readonly SeriesFrame[],
@@ -151,6 +154,7 @@ export function effectiveLabel(
   for (const s of series) for (const k of Object.keys(s.labels)) keys.add(k);
   let found: string | null = null;
   for (const k of keys) {
+    if (k === exclude) continue;
     const first = series[0]?.labels[k];
     if (series.every((s) => s.labels[k] === first)) continue;
     if (found !== null) return null;
@@ -337,7 +341,7 @@ export function categoryRows(
   const prev = base === null ? null : reducedSeries(base, o.reducer);
   const baseByKey = new Map<string, number>();
   if (prev !== null) prev.series.forEach((s, i) => baseByKey.set(s.key, prev.values[i] ?? NaN));
-  const label = effectiveLabel(cur.series, o.categoryBy);
+  const label = effectiveLabel(cur.series, o.categoryBy, o.exclude ?? null);
   const names = markNames(cur.series, label, [], o.legendFormat ?? null);
   const rows: CategoryRow[] = cur.series.map((s, i) => {
     const value = cur.values[i] ?? NaN;
@@ -390,7 +394,9 @@ const NOTHING_KEPT = Object.freeze({ min: false, max: false, worst: 0 });
  * The marks drawn under `cap` (T22-006): all when they fit; none for cap ≤ 0; else, in this order,
  * the max finite row, the min finite row (the first in sort order on a tie), rows in the worst
  * non-OK state up to max(1, ⌊cap/10⌋), then the rest in sort order. Drawn rows keep the sort
- * order; `kept.worst` is the number of drawn worst-state rows.
+ * order; `kept.worst` is the number of drawn worst-state rows. `cmp` (default: by `value`) decides
+ * every max and min comparison: a grouped bar chart compares its categories' overflow-safe totals
+ * (T22-035).
  */
 export function capMarks<M extends Cappable>(
   sorted: readonly M[],
@@ -399,12 +405,16 @@ export function capMarks<M extends Cappable>(
 ): Capped<M> {
   if (sorted.length <= cap) return { drawn: [...sorted], kept: NOTHING_KEPT };
   if (cap <= 0) return { drawn: [], kept: NOTHING_KEPT };
+  const compare =
+    cmp ?? ((a: M, b: M): number => (a.value < b.value ? -1 : a.value > b.value ? 1 : 0));
   let maxAt = -1;
   let minAt = -1;
   sorted.forEach((m, i) => {
     if (!Number.isFinite(m.value)) return;
-    if (maxAt < 0 || m.value > (sorted[maxAt]?.value ?? NaN)) maxAt = i;
-    if (minAt < 0 || m.value < (sorted[minAt]?.value ?? NaN)) minAt = i;
+    const max = sorted[maxAt];
+    const min = sorted[minAt];
+    if (max === undefined || compare(m, max) > 0) maxAt = i;
+    if (min === undefined || compare(m, min) < 0) minAt = i;
   });
   const chosen = new Set<number>();
   let keptMax = false;
@@ -547,9 +557,13 @@ function areaParts(a: Coverage['area']): string[] {
   return parts;
 }
 
-/** The cap text (T22-006 (4)): `showing X of N`, `; kept …` and `; J <state> not shown`. */
-function capText(c: Coverage): string {
-  let text = t('coverage.showing', { x: count(c.drawn), n: count(c.total) });
+/**
+ * The cap text (T22-006 (4)): `showing X of N` (a grouped bar chart's category cap: `… categories`),
+ * `; kept …` and `; J <state> not shown`.
+ */
+function capText(c: CapCounts, noun: 'categories' | null = null): string {
+  const counts = { x: count(c.drawn), n: count(c.total) };
+  let text = t(noun === null ? 'coverage.showing' : 'coverage.showingCategories', counts);
   const kept: string[] = [];
   if (c.keptMin) kept.push('min');
   if (c.keptMax) kept.push('max');
@@ -585,7 +599,12 @@ export function coverageText(c: Coverage, timeZone: string = browserTimeZone()):
       t(bw === 1 ? 'coverage.baselineLimitedOne' : 'coverage.baselineLimited', { n: count(bw) }),
     );
   }
-  if (c.drawn < c.total) parts.push(capText(c));
+  // A grouped bar chart (T22-035, T22-036): its category cap, then its group cap, in place of the
+  // mark-level cap (`other ±` members count as drawn).
+  if (c.categories !== undefined) {
+    if (c.categories.drawn < c.categories.total) parts.push(capText(c.categories, 'categories'));
+    if (c.groups !== undefined) parts.push(groupCoverageText(c.groups));
+  } else if (c.drawn < c.total) parts.push(capText(c));
   if (c.outside > 0) {
     parts.push(
       t(c.outside === 1 ? 'coverage.outsideOne' : 'coverage.outside', { n: count(c.outside) }),
