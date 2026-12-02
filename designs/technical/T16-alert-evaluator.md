@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.4-rc · 2026-12-01 |
+| **Version** | 1.5-rc · 2026-12-02 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
-| **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md) |
+| **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
 
 ## 0. Applicability under ADR-0015 and ADR-0014 (2026-11-19)
@@ -116,7 +116,7 @@ SCN-007).
 | [ALR-044](../product/07-alerting.md#alr-044--mobile-alert-handling) | §4.10 PWA push v1; §5.1 ack/silence/escalate API used by T20 (draft) | `e2e:mobile-ack-propagation` |
 | [ALR-045](../product/07-alerting.md#alr-045--rule-history-view) | §4.16 rule history + summary line | `itest:rule-history-summary` |
 | [ALR-046](../product/07-alerting.md#alr-046--rule-versions-and-beforeafter-backtest) | §4.5 before/after backtest of two versions | `itest:before-after-backtest` |
-| [ALR-047](../product/07-alerting.md#alr-047--per-instance-breakdown-and-evaluation-health) | §4.2 T16-011 missed-evaluation watchdog; §4.16 per-instance grid | `chaos:rule-not-evaluating` (3 skipped intervals → alert) |
+| [ALR-047](../product/07-alerting.md#alr-047--per-instance-breakdown-and-evaluation-health) | §4.2 T16-011 missed-evaluation watchdog, T16-037 late and missed ticks; §4.16 per-instance grid | `chaos:rule-not-evaluating` (3 skipped intervals → alert); `itest:leader-catchup` |
 | [ALR-048](../product/07-alerting.md#alr-048--calendar-heatmap-of-incidents) | §4.16 calendar aggregation over `incidents` | `itest:incident-calendar-counts` |
 | [ALR-049](../product/07-alerting.md#alr-049--transition-explorer) | §4.7 transition stream; §4.16 top flapping panel | `bench:transition-explorer-1e6` |
 | [ALR-050](../product/07-alerting.md#alr-050--segment-trends) | §4.16 incident-hours per segment | `itest:segment-trends-reference` |
@@ -172,7 +172,7 @@ SCN-007).
 | [IA-018](../product/02-information-architecture.md#ia-018--context-relevant-alert-count) | §4.15 `context_firing_count` (Context entity set + dependencies) | `e2e:context-alert-count` |
 | [ENT-002](../product/11-enterprise.md#ent-002--service-accounts) | §4.13 ack by service-account token audited as the SA | `itest:sa-token-ack` |
 | [ENT-017](../product/11-enterprise.md#ent-017--append-only-audit-log) | §4.13, §4.15 every ack, silence and callback action audited | `itest:audit-alert-actions` |
-| [ENT-029](../product/11-enterprise.md#ent-029--high-availability) | §4.2 leases + fencing, ≤ 20 s re-own; §4.8 nflog | `chaos:leader-kill` (no missed interval, no duplicate page); `itest:alert-ha-failover` |
+| [ENT-029](../product/11-enterprise.md#ent-029--high-availability) | §4.2 one fenced leader lease ([ADR-0073](../adr/0073-leader-elected-alert-evaluation.md)), takeover ≤ 20 s, T16-006, T16-037; §4.8 idempotent outbox and nflog, T16-013, T16-038 | `chaos:leader-kill` (no missed interval, no duplicate page); `itest:alert-ha-failover`; `itest:lease-fencing`; `chaos:pg-failover` |
 | [PRF-041](../product/09-performance-contract.md#prf-041--push-handler-wall-time) | §4.10 PWA push payload pre-rendered as a binary envelope | `bench:push-handler` (with T20 (draft)) |
 | [SCN-006](../product/13-core-flow-storyboard.md#scn-006--one-incident-not-14-alerts) | §4.6 grouping before routing | `e2e:storyboard-f0` (INC-2041 with 14 alerts at 12:23:00) |
 | [SCN-007](../product/13-core-flow-storyboard.md#scn-007--the-page-answers-how-bad-where-what-changed) | §4.8 page deadline, §4.11 default template | `e2e:storyboard-f0` (page ≤ 15 s after first firing) |
@@ -244,28 +244,45 @@ grouping.
 PulsusDB ingest rejecting writes from Dash. Evaluation reads PulsusDB through the query APIs and
 Dash's Postgres only.
 
-### 4.2 Scheduling, sharding and HA
+### 4.2 Scheduling, leader and HA
+
+[ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) (v1.5): one fenced **alerting leader**
+evaluates every rule; every other candidate is a hot standby. Sharding is a later scale-out on the
+same lease (§4.2.1).
 
 ```
- evaluator replicas (N, stateless binaries; role `evaluator` per T19, or `all`)
-   ├─ membership: evaluator_members(member, epoch, heartbeat_at)        heartbeat 5 s, TTL 15 s
-   ├─ 256 virtual shards: shard(rule) = xxh3(rule_id) mod 256
-   ├─ owner(shard)   = rendezvous hash (HRW) over live members           every member computes the same answer
-   └─ shard leases:  rule_shard_leases(shard, owner, fence, expires_at)  must be held to evaluate
+ candidates (role `evaluator`, or `all`)         Postgres
+   ├─ standby: compiled rule set warm,  ── poll 2 s / LISTEN ──►  job_leases('alerting/leader')
+   │           clock offset measured                               holder, fencing, expires_at (TTL 15 s)
+   └─ leader:  ticks → fenced tx ───────── guard FOR SHARE ───►  alert_instances, alert_transitions,
+               dispatcher, grouper, timers                         alert_events (idem_key), nflog, delivery_jobs
+ every `notifier` replica: delivery workers ── claim SKIP LOCKED ─► delivery_jobs (claim_token)
+ watchdog: job_leases('alerting/watchdog'), held off the leader while another candidate lives
 ```
 
-#### T16-006 — Evaluate only under a fenced shard lease
-**MUST** — A member MUST evaluate a shard only while holding its lease (renewed every 5 s, 15 s
-TTL). On a membership change, the new owner MUST wait for the old lease to expire or be released,
-then take it with `fence = fence + 1`. Every instance upsert, transition row and outbox row MUST
-carry the fence and be rejected by Postgres if it is stale ([T11](T11-postgres-schema.md) T11-011).
+The protocol (acquire, renew, release, guard statements, parameters, local deadline,
+liveness-gated renewal, yield on a PulsusDB partition, SIGTERM handover, single replica, status
+and metrics) is ADR-0073 §2 to §11; it is not repeated here.
 
-That is what prevents a paused or partitioned old owner from double-notifying. Rendezvous hashing
-moves only ≈ 1/N of shards when membership changes. On `SIGTERM` an evaluator releases its leases
-immediately ([T19](T19-deployment.md) §4.5), so a rolling upgrade moves shards in well under one
-interval; on a crash the lease expires in ≤ 15 s and the new owner evaluates immediately on
-acquisition, which keeps missed evaluations within one interval for the 30 s minimum interval
-(ENT-029).
+#### T16-006 — Evaluate only under the fenced leader lease
+**MUST** — A process MUST evaluate rules, dispatch notifications, group incidents and run
+escalation timers only while it holds `job_leases('alerting/leader')`. Every instance upsert,
+transition row, outbox row, `nflog` row and delivery-job insert MUST be made in a transaction whose
+first statement is the guard of ADR-0073 §2 (holder, token and expiry checked, the lease row locked
+`FOR SHARE`); a guard that finds no row MUST roll the transaction back and the process MUST stop
+leading. The token MUST increment only on acquisition. A crashed leader MUST be replaced within
+ttl + poll + state load (≤ 20 s at the default 15 s TTL), which is less than the 30 s minimum
+interval.
+
+That is what prevents a paused or partitioned old leader from double-notifying: Postgres
+serialises the lease row, and the share lock makes a takeover wait for writes in flight.
+
+#### T16-037 — Late and missed ticks
+**MUST** — Ticks MUST be scheduled in Postgres time (the offset from a prompt `clock_timestamp()` sample taken
+with every renewal and poll, ADR-0073 §7). On every scheduler pass, and first after acquisition, the evaluator MUST evaluate only the
+newest due tick of a rule, at its scheduled timestamp; a tick started more than 10 s after its time
+MUST be counted **late**, and every older due tick MUST be recorded as **missed** in
+`rule_eval_stats` with its timestamp and MUST NOT be evaluated (no backfill).
 
 **Ticks.** Each rule evaluates at `t = ⌊now/interval⌋·interval + offset(rule)`, where `offset` is
 a stable hash of the rule id within the interval (spreads load, keeps timestamps aligned and
@@ -294,13 +311,33 @@ evaluator's planned text is byte-identical to the panel's.
 **MUST** — A tick that cannot start within one interval MUST be recorded as a **missed
 evaluation** in `rule_eval_stats` (with its scheduled timestamp), and `alert_rules.last_eval_at`
 MUST be updated on every completed tick. A singleton **evaluation watchdog** (every 30 s, under a
-`job_leases` lease, independent of shard ownership) MUST raise the meta-alert "rule not evaluating"
-to the rule's fallback route for any unpaused rule whose `last_eval_at` is older than 3 intervals,
-so a rule that stops evaluating for any reason (stuck query, unowned shard) pages.
+`job_leases('alerting/watchdog')` lease, which the alerting leader MUST NOT hold while another
+candidate is alive) MUST raise the meta-alert "rule not evaluating" to the rule's fallback route for
+any unpaused rule whose `last_eval_at` is older than 3 intervals, so a rule that stops evaluating for
+any reason (stuck query, no leader) pages.
 
-**Singleton jobs** (evaluation watchdog, incident grouper per tenant, escalation timers, silence
-expiry nudges, hygiene report, retention) run under `job_leases` leases
+**Singleton work.** The incident grouper, escalation timers and silence expiry nudges run on the
+alerting leader under its token (T16-006). The evaluation watchdog has its own lease (above); the
+hygiene report and retention run under their own `job_leases` leases on the `worker` role
 ([T06](T06-bff-architecture.md) primitive).
+
+#### T16-039 — The leader is visible
+**MUST** — `GET /api/dash/v1/alerting/status` (`x-permission: alert.rule.read`) MUST answer from
+Postgres on every replica with: `mode` (`leader` or `sharded`), `shards`, the leader (instance id,
+name, version, `since`, token, `leaseExpiresAt`) or `null`, the live members (instance id, name,
+roles, version, `heartbeatAt`, `isLeader`), the leader's last stats (rules, instances, last tick,
+tick lag p99, late and missed in the last hour, outbox pending and oldest age, delivery jobs
+pending), and the answering replica's clock offset. Every process MUST export the metrics of
+ADR-0073 §11 on the admin port. Leadership MUST NOT affect `/readyz`.
+
+#### 4.2.1 Sharding later
+
+With `alerting.evaluator.shards = n > 1` (a power of two ≤ 256), evaluation moves to leases
+`alerting/eval/<k>` owned by rendezvous hashing over live candidates, rule shard `alert_rules.shard
+mod n`, one token per shard on that shard's writes; the leader keeps dispatch, grouping and timers.
+The switch criteria are ADR-0073 §12 (tick lag p99 > 10 s for 3 days at 8 vCPU, more than §7's 20k
+rules or 500k instances, or a SaaS cell's blast radius). `evaluator_members`, `rule_shard_leases` and
+`dispatch_leases` of v1.4 are not built until then.
 
 ### 4.3 Instance state, storage and recovery
 
@@ -318,13 +355,18 @@ pub struct Instance {
 #### T16-007 — Transitions are durable before they notify
 **MUST** — Every state transition and flag change MUST be persisted **synchronously in one
 transaction** that upserts `alert_instances`, inserts the `alert_transitions` row and inserts the
-`alert_events` outbox row, all fenced. Nothing is notified for a transition that is not committed.
-Value and last-eval fields are checkpointed every 5 minutes.
+`alert_events` outbox row, all fenced (T16-006). The outbox row MUST carry the idempotency key of
+[ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) §4 (rule, label set, from, to and tick
+time) and be inserted `ON CONFLICT DO NOTHING`, so a retried or re-run tick adds no second event.
+Nothing is notified for a transition that is not committed. Value and last-eval fields are
+checkpointed every 5 minutes.
 
-On shard acquisition the owner loads all instances for the shard, restores `Pending` timers from
-`active_at` (Prometheus's `for`-state restoration semantics), and evaluates immediately.
-Notifications are not repeated on restore because the dispatcher's `nflog` (§4.8) shows what was
-already sent. After a Postgres PITR, the owner first reconciles each instance with its latest
+On acquisition the leader loads all instances, per org in one streaming read, restores `Pending`
+timers from `active_at` (Prometheus's `for`-state restoration semantics), and applies T16-037
+immediately. Notifications are not repeated on restore because the dispatcher's `nflog` (§4.8)
+shows what was already sent. Human ack and unack write only the ack columns of `alert_instances`
+and their own event row, unfenced, from any API replica; the leader's upserts never write those
+columns. After a Postgres PITR, the leader first reconciles each instance with its latest
 `alert_transitions` row (same database, same snapshot; [T11](T11-postgres-schema.md) §4.12) and then
 re-evaluates; a transition that the restored database does not contain is re-derived on the next
 tick.
@@ -440,8 +482,8 @@ and the causal sentence come from T15 (draft). Each alert in an incident carries
 `origin` (its entity is the stage-1 top origin), `victim` (downstream of the origin within the
 incident), or `none`; the feed (§4.15) and the Segments, Topology and City views use it. Incident
 records live in Postgres (`INC-n` numbering, [T11](T11-postgres-schema.md) §4.5) and are created on
-the evaluator's `alert_events` stream by the singleton **grouper** (one per tenant,
-leader-elected), because grouping needs a tenant-wide view. `incident.created` triggers exactly one
+the evaluator's `alert_events` stream by the **grouper**, which runs per tenant on the alerting
+leader under its token (T16-006), because grouping needs a tenant-wide view. `incident.created` triggers exactly one
 auto-RCA per incident (T15 (draft)).
 
 #### T16-012 — Human merges and splits are sticky
@@ -465,10 +507,11 @@ protocol (OTLP, remote write, Rules API).
 
 | Event | Written to | By |
 |---|---|---|
-| State transition, flag change (ack, silence, maintenance, flapping) | `alert_transitions` | Shard owner, in the T16-007 transaction |
+| State transition, flag change (silence, maintenance, flapping) | `alert_transitions` | Alerting leader, in the T16-007 transaction |
+| Ack, unack | `alert_transitions` | The API replica that took the action (unfenced; ack columns only) |
 | Delivery attempt, retry, failure | `notification_deliveries` (`attempt ≥ 1`) | Delivery worker, after each attempt |
 | Suppression decision (muted, silenced, inhibited, coalesced) | `notification_deliveries` (`attempt = 0`) | Dispatcher |
-| Evaluation health | `rule_eval_stats` (hourly) | Shard owner |
+| Evaluation health, late and missed ticks | `rule_eval_stats` (hourly) | Alerting leader |
 | Evaluator self-telemetry (latency, queue depth) | Self-telemetry only ([T19](T19-deployment.md) §4.10) | — |
 
 **Virtual series, not stored series.** `ALERTS` and `ALERTS_FOR_STATE` are **not written
@@ -548,16 +591,31 @@ pub struct Route {
 `group_interval` and `repeat_interval`; the 10 s incident default applies only to routes created in
 Dash. The routing editor shows the difference.
 
-**Dispatcher sharding.** Grouping crosses rules, so dispatch is sharded by `hash(route,
-group_key)` over the same membership with its own lease table (`dispatch_leases`). Evaluators write
-`alert_events` (outbox) in the transition transaction; dispatchers consume with `FOR UPDATE SKIP
-LOCKED` and are woken by `LISTEN/NOTIFY`.
+**Dispatcher on the leader** ([ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) §3).
+Grouping crosses rules, so the dispatcher runs on the alerting leader under its token. The
+evaluator writes `alert_events` (outbox) in the transition transaction; the dispatcher consumes
+them in id order per org, woken by `LISTEN/NOTIFY` and a 1 s poll. Aggregation groups and their
+timers are derived from persisted times (first firing, last `nflog` send), not from process uptime,
+so a new leader rebuilds them from firing instances, `nflog` and the unconsumed outbox and sends a
+group whose `group_wait` already elapsed at once. If dispatch outgrows the leader, it shards on
+`hash(route, group_key)` under leases `alerting/dispatch/<k>` (ADR-0073 §12); `dispatch_leases` is
+not built.
 
 #### T16-013 — No duplicate notification across failover
 **MUST** — The dispatcher MUST record each send in `nflog` `(receiver, group_key,
 firing_set_hash, resolved_set_hash, window_start, sent_at, fence)` before handing it to delivery,
 mirroring Alertmanager's nflog: a group is (re)sent only if its firing set changed or
-`repeat_interval` elapsed, and the unique key stops duplicates across failover.
+`repeat_interval` elapsed, and the unique key stops duplicates across failover. The `nflog` row,
+its `delivery_jobs` rows and the `consumed_at` of the outbox rows it covers MUST be written in one
+fenced transaction (T16-006).
+
+#### T16-038 — Idempotent delivery
+**MUST** — Each `delivery_jobs` row MUST carry the idempotency key of ADR-0073 §4 (`nflog` key and
+integration index), unique per org. A worker MUST claim jobs with `FOR UPDATE SKIP LOCKED`, a
+`claim_token` incremented on every claim and `claim_expires_at = now() + timeout + 10 s`; it MUST
+NOT send after its local claim deadline, MUST finalise a job only `WHERE claim_token = $t`, and MUST
+record every attempt (T16-016). Every send MUST carry the key where the endpoint has a field for
+it: the `Idempotency-Key` header (webhook), the dedup key (paging endpoints), `Message-ID` (email).
 
 **Simulator** (ALR-072). `POST /api/dash/v1/alerting/routing/simulate {labels | instance_ref, at}`
 walks the tree with the same code and returns matched routes, receivers, the matcher that matched
@@ -585,9 +643,15 @@ type DeliveryError struct {
 }
 ```
 
-- **Queue**: Postgres `delivery_jobs` (`SKIP LOCKED`), one job per (notification, integration).
-  Workers run in every `notifier` replica, `reqwest` through `dash-egress`
-  ([T18](T18-security.md) §4.9).
+- **Queue**: Postgres `delivery_jobs` (`SKIP LOCKED`), one job per (notification, integration),
+  claimed and keyed per T16-038. Workers run in every `notifier` replica (and in `all`), sending
+  through `dash-egress` ([T18](T18-security.md) §4.9).
+- **Residual duplicates.** Delivery is at least once. A receiver can see a duplicate only when an
+  attempt's outcome is unknown (worker lost, or claim expired, after the request left) and the
+  endpoint ignores the key: generic webhook (receivers may dedup on `Idempotency-Key`), email
+  (`Message-ID`; most mail stores do not dedup), Slack incoming webhook (no key field). The Slack app
+  integration puts the key in the message metadata and, on a retry after an unknown outcome, reads
+  the channel's last 20 messages for it and updates instead of posting.
 
 #### T16-014 — Delivery defaults
 **MUST** — Each integration MUST default to 5 attempts with exponential backoff and full jitter
@@ -614,7 +678,7 @@ point, so a broken Slack token can't silence production.
 
 #### T16-018 — Heartbeat through the whole pipeline
 **MUST** — For every org with a heartbeat receiver (and for the deployment, [T19](T19-deployment.md)
-§4.6), an always-firing internal **Watchdog** rule MUST be evaluated by its shard owner every 30 s
+§4.6), an always-firing internal **Watchdog** rule MUST be evaluated by the alerting leader every 30 s
 and MUST emit a fenced `heartbeat` outbox event each tick; the dispatcher routes it on a dedicated
 route (`group_wait 0`, `repeat_interval 1m`) and a delivery worker sends it to the external receiver
 (PagerDuty, Healthchecks.io-style, Better Stack). There MUST be no side channel that pings the
@@ -839,7 +903,7 @@ and a typed `condition`. Nothing is added to the board spec.
    └─ same tx: recompute alert_rule_links rows             └─ same tx: insert alert_rule_versions n+1,
       WHERE board_uid = $uid  (T16-032)                        rewrite alert_rule_links from spec.links,
                                                                compute rule_query_hash and link_state
- evaluator shard owner ── loads spec WITHOUT links (T16-030) ── plans queries[] with vars, filters,
+ alerting leader ─────── loads spec WITHOUT links (T16-030) ── plans queries[] with vars, filters,
                                                                plan_step_ms (§4.2) ── state machine (§4.4)
  board page ── GET …/alerting/boards/{uid}/overlays?from&to (one request, T16-035)
             └─ WS alerts.subscribe {filter: {rule_uids}} for live badge and lane deltas (§4.15)
@@ -942,6 +1006,7 @@ creates all or none.
 | `POST /api/dash/v1/alerting/preview` | `{rule, firing_ref, contact_point}` → rendered payload per integration |
 | `POST /api/dash/v1/alerting/routing/simulate` | Route simulator |
 | `GET /api/dash/v1/alerting/instances?…`, WS `alerts.subscribe {context, filter}` | Live alert-set feed (§4.15) |
+| `GET /api/dash/v1/alerting/status` | T16-039: leader, members, lease, clock offset, tick and outbox health; any replica, from Postgres |
 | `GET /api/dash/v1/alerting/state-at?t=` | Historical snapshot |
 | `POST /api/dash/v1/alerting/incidents/{id}/{ack,unack,assign,merge,split,escalate}`, bulk variants | List and mobile actions |
 | `POST /api/dash/v1/alerting/silences` (`?preview=true`), `/maintenance`, `/mute-timings`, `/escalation-chains` | |
@@ -1085,7 +1150,7 @@ The rule paths above take `{uid}`, like boards; the §5.1 rows that say `{id}` m
 | Data | Store |
 |---|---|
 | Rules (versioned, with optional links), `alert_rule_links` (derived, §4.17), SLOs, contact points, routes, inhibition rules, silences, maintenance windows, mute timings, templates, escalation chains | Postgres |
-| `alert_instances` (current state), `evaluator_members`, `rule_shard_leases`, `dispatch_leases` | Postgres |
+| `alert_instances` (current state); `job_leases` rows `alerting/leader` and `alerting/watchdog`, `members` ([ADR-0073](../adr/0073-leader-elected-alert-evaluation.md)); shard leases only after §4.2.1 | Postgres |
 | `alert_events` outbox, `delivery_jobs`, `nflog`, `escalation_timers` | Postgres (outbox rows pruned 7 d after consumption) |
 | `alert_transitions`, `notification_deliveries` | Postgres, monthly partitions, 13-month default retention |
 | `rule_eval_stats`, `noise_reports`, incidents | Postgres |
@@ -1100,7 +1165,8 @@ The rule paths above take `{uid}`, like boards; the §5.1 rows that say `{id}` m
 | Evaluation capacity | 20k rules, 500k instances, 1-min interval per tenant-cluster; ≤ 2 vCPU per 5k rules excluding query time |
 | Tick lag | p99 < 10 s from scheduled time to state written |
 | Firing → page delivered | p95 ≤ 15 s: `group_wait` 10 s (stage 1 normally ready at < 5 s), hold capped at first firing + 12 s, delivery p95 2 s ([13](../product/13-core-flow-storyboard.md) SCN-007) |
-| Failover | Shard re-owned ≤ 20 s (immediate on graceful release); no duplicate page; no more than one missed interval at the 30 s minimum |
+| Failover | Leader replaced ≤ 20 s after a crash (ttl 15 s + poll 2 s + load ≤ 3 s at 50k instances), ≤ 2 s on graceful release; no duplicate page; a failover makes at most one tick late and none missed at the 30 s minimum |
+| Leader write transaction | ≤ 2 s (`statement_timeout`), so renewals are never held back longer |
 | Ack propagation | p95 ≤ 1 s to every feed and the chat message (T16-026) |
 | Inbound two-way sync | ≤ 10 s from provider event to Dash state |
 | Heartbeat | One delivery per ≤ 60 s while healthy |
@@ -1147,9 +1213,10 @@ credentials.
 | PulsusDB query error/timeout | `Error` state per policy (alerting after 2 consecutive); rule evaluation health shows it |
 | PulsusDB unreachable for a whole tenant | All rules go `Error`; one meta-alert "alerting blind" through the fallback route; the Watchdog still fires (it does not query PulsusDB) |
 | PulsusDB ingest disabled or rejecting | No effect: alerting never writes to PulsusDB (T16-008) |
-| Postgres unavailable | Evaluators keep evaluating in memory but cannot commit transitions or notify (no outbox); the heartbeat stops, so the external dead-man's switch pages; on recovery the in-memory transitions are committed in order with the current fence |
-| Evaluator crash | Lease expires ≤ 15 s; new owner restores Pending timers and evaluates immediately |
-| Dispatcher crash | Outbox rows stay unconsumed; the next lease owner resumes; `nflog` stops duplicates |
+| Postgres unavailable | The leader cannot renew and stops at its local deadline; uncommitted transitions are discarded and nothing is notified for them; the heartbeat stops, so the external dead-man's switch pages; on recovery a candidate acquires a new token, reloads state and applies T16-037 (newest tick late, older ticks missed) |
+| Leader crash or pause | Lease expires ≤ 15 s; a standby acquires, restores Pending timers, rebuilds groups and evaluates immediately; a resumed old leader fails its guard and steps down |
+| Leader cut off from PulsusDB only | Rules go Error; the leader yields to a candidate that reaches PulsusDB (ADR-0073 §8) |
+| Delivery worker crash | The claim expires; another worker retries with the same idempotency key (T16-038) |
 | Endpoint failing | Retries, then meta-alert to fallback route; per-alert ✖ in List |
 | Rate limit exceeded | Excess coalesced into one digest (T16-015) |
 | T15 slow | Page sent at the deadline without the origin; updated in place when it arrives |
@@ -1165,9 +1232,23 @@ credentials.
 - **Routing parity** (`itest:routing-parity-alertmanager`): imported Alertmanager configs and label
   sets compared against Alertmanager's own routing (golden outputs captured once), including
   `continue`, inhibition and time intervals.
-- **HA chaos** (`chaos:leader-kill`, `itest:alert-ha-failover`): kill/pause owners, partition
-  Postgres connections; assert no duplicate and no lost notifications (counted at a fake receiver)
-  across 10k simulated incidents, and no more than one missed interval.
+- **HA chaos** (`chaos:leader-kill`, `itest:alert-ha-failover`): kill/pause leaders, partition
+  Postgres connections; assert no duplicate and no lost notifications (counted at a fake receiver
+  that dedups nothing) across 10k simulated incidents, and no more than one late and no missed tick.
+- **Leader lease** ([ADR-0073](../adr/0073-leader-elected-alert-evaluation.md)):
+
+  | Gate | Setup | Asserts |
+  |---|---|---|
+  | `itest:lease-fencing` | Two processes on one Postgres; A leads; A is paused (SIGSTOP) for 20 s | B acquires token f + 1 within 17 s; resumed A commits no row after B's acquisition (counted, not timestamped) and stops leading (`lost` at its local deadline or `fenced` at its guard, whichever runs first); with A's clock held (no local deadline), A's next transaction fails its guard, writes no row, and A reports `fenced`; a takeover `UPDATE` issued while A holds the guard's share lock waits until A's transaction ends |
+  | `itest:lease-renew-keeps-token` | A leads for 60 s | Token unchanged across 12 renewals; a write started before a renewal commits after it |
+  | `itest:lease-graceful-handover` | A leads, B standby; SIGTERM to A | A's pass is blocked inside a fenced transaction at SIGTERM: that transaction rolls back, A releases, and B acquires within 2 s of SIGTERM; no tick missed; A writes nothing after the release |
+  | `itest:leader-catchup` | Rule every 30 s; leader killed at t; Postgres writes paused for 70 s in a second run | Kill: one late tick, no missed tick. Pause: the newest due tick evaluated at its scheduled time, 1 missed tick in `rule_eval_stats`, no transition timestamped before the outage ended |
+  | `itest:outbox-idempotency` | The same tick's transaction committed twice (ambiguous commit simulated) | One `alert_events` row; one `nflog` row; one delivery job |
+  | `itest:delivery-claim-expiry` | A worker claims a job, sends, and is killed before recording | The job is re-claimed with `claim_token + 1` and sent with the same `Idempotency-Key`; two attempt rows |
+  | `chaos:pg-failover` | Three replicas, Postgres with a synchronous standby, primary killed | One leader afterwards; no duplicate at the fake receiver; every firing in the corpus notified once |
+  | `unit:lease-clock-offset` | Fake clocks with ±5 s skew between replicas | Both compute the same tick grid and idempotency keys |
+  | `itest:alerting-status` | Single replica, then two | `members` 1 then 2; one `isLeader`; leader `null` while no lease is held |
+  | `bench:leader-capacity` | One leader at 8 vCPU; 20k rules, 500k instances, 1 min interval, `pulsus-fake` answering in 50 ms; 2 % of instances change state per tick | Tick lag p99 < 10 s; leader write transactions p99 < 500 ms; renewals never late; state load on takeover ≤ 10 s |
 - `chaos:heartbeat-stops`: stop each of evaluator, dispatcher, delivery worker and Postgres in turn;
   the fake heartbeat receiver sees no heartbeat within 2 min each time, and ≤ 60 s intervals when
   all run.
@@ -1205,8 +1286,9 @@ credentials.
 
 | Milestone | Ships |
 |---|---|
-| M-UI4 | All rule kinds, sharded HA evaluator, backtest, incidents, routing with simulator, silences, maintenance, mute timings, escalation, v1 endpoints (native + webhook-chat recipes), templates, chart images, Slack/Teams interactivity, two-way sync, history in Postgres with virtual series and event streams, Prometheus-compatible read API, heartbeat, evaluation watchdog, existing contact point and rule import |
+| M-UI4 | All rule kinds, leader-elected HA evaluator (ADR-0073), backtest, incidents, routing with simulator, silences, maintenance, mute timings, escalation, v1 endpoints (native + webhook-chat recipes), templates, chart images, Slack/Teams interactivity, two-way sync, history in Postgres with virtual series and event streams, Prometheus-compatible read API, heartbeat, evaluation watchdog, existing contact point and rule import |
 | M-UI5 | v2 endpoints (recipes and native), noise report and one-click fixes |
+| When ADR-0073 §12 triggers | Sharded evaluation (§4.2.1) on the same lease |
 | After R15 | Shadow mode and per-kind cutover to the PulsusDB ruler |
 
 ## 12. Alternatives considered
@@ -1214,6 +1296,8 @@ credentials.
 | Alternative | Why not |
 |---|---|
 | Embed an existing open-source rule evaluator and alert router | Can't evaluate LogQL/TraceQL or entity templates, no incident grouping; we reuse Go's template parser instead (§4.11) |
+| Sharded evaluation from the first release (v1.4 §4.2) | Three more coordination tables and rebalancing before any deployment needs them; kept as §4.2.1 on the same lease ([ADR-0073](../adr/0073-leader-elected-alert-evaluation.md)) |
+| A session advisory lock for leadership | Takeover bound by TCP keepalive, broken by poolers and Postgres failover, and it still needs a fencing row (ADR-0073 §1) |
 | Gossip clustering (Alertmanager-style) | Postgres is already required; leases + fences give stronger no-duplicate guarantees with less code |
 | Raft (e.g. `openraft`) for state | Extra consensus layer next to an HA Postgres; not needed at this write rate |
 | Backtest fully server-side | Every threshold drag would be a round trip; the TS state machine in the browser is instant |
@@ -1228,7 +1312,7 @@ credentials.
 | # | Question | Leaning |
 |---|---|---|
 | T16-1 | Incident-grouping thresholds (score 0.45, 15 min, 3 hops) | Tune on the replay corpus and NOC interviews |
-| T16-2 | Run evaluator/dispatcher as a separate deployment role | Yes for large tenants; same binary ([T19](T19-deployment.md)) |
+| T16-2 | Run evaluator/dispatcher as a separate deployment role | Yes for large tenants; same binary ([T19](T19-deployment.md)). Until split roles ship, every `all` replica is a leader candidate (ADR-0073) |
 | T16-3 | Teams interactivity requirements (bot registration per customer?) | Confirm in M-UI4 |
 | T16-4 | Is installing SLO recording rules into a customer's PulsusDB ruler (opt-in, §4.1) acceptable under ADR-0012? It writes rule definitions, not series, but PulsusDB then stores derived series in the customer tenant | Leaning: allow, off by default; product owner to confirm |
 | T16-5 | "Pages per on-call shift" (ALR-051) needs shift boundaries; without a synced paging schedule we fall back to calendar days | Confirm the fallback with the product owner |
@@ -1245,6 +1329,7 @@ credentials.
 | 1.2-rc | 2026-11-21 | Design review r2 of the ADR-0021 PR: a rule created from a panel stores the panel's planning step (`plan_step_ms`) and is planned with it; the evaluation interval only sets the cadence; a hand-written rule plans with its interval; `unit:plan-parity` panel-to-rule case |
 | 1.3-rc | 2026-11-30 | Owner requirement (2026-11-30), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md): new §4.17 (authoring paths, links, link state, lifecycle, overlays, inline editor, promotion) with T16-030 to T16-035; §5.1 prefill takes `source` and `promote`; new §5.3 rule spec, link schema and routes; §6 `alert_rule_links`; §8 T16-036 authoring and link permissions; §10 authoring gates; Satisfies rows for ALR-088 to ALR-104, ALR-010 and ALR-040 extended |
 | 1.4-rc | 2026-12-01 | #543: §4.5 the evaluator and the backtest send no `rank`: a top-k evaluates per step (T07-032) |
+| 1.5-rc | 2026-12-02 | Owner direction (2026-12-02), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md): §4.2 one fenced alerting leader replaces sharded leases (T16-006 revised: guard with a share lock, token increments on acquisition only); new T16-037 (late and missed ticks, no backfill, Postgres time), T16-038 (idempotent delivery: keyed jobs, claim tokens, keys sent to endpoints), T16-039 (status API and metrics); §4.2.1 sharding later on the same lease; T16-011 watchdog on its own lease off the leader; §4.3 outbox idempotency key, ack columns written unfenced by API replicas; §4.6 grouper and §4.8 dispatcher on the leader, groups rebuilt from persisted times, T16-013 one fenced transaction; §4.9 residual duplicates per endpoint; §5.1 status route; §6, §7, §9, §10 (lease gates), §11, §12 updated. Removed: `evaluator_members`, `rule_shard_leases`, `dispatch_leases`, dispatcher sharding, and §9's "keep evaluating in memory with Postgres down". #568 plan review: §4.2 offset from a prompt `clock_timestamp()` sample; §10 `itest:lease-fencing` (held-clock guard case, commit counts) and `itest:lease-graceful-handover` (blocked pass cancelled, ≤ 2 s from SIGTERM) |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Accepted (owner, 2026-12-02, with ADR-0073) |
 | **Source** | Open question Q3 |
 | **See** | [07 §1](../product/07-alerting.md), [R15](../technical/pulsusdb-requirements.md) |
 

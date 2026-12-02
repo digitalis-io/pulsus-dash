@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.8-rc · 2026-11-21 |
+| **Version** | 1.9-rc · 2026-12-02 |
 | **Milestone** | M-UI1 (binary + image + basic chart) → M-UI4 (worker roles, HA evaluator, self-observability, derived-state sizing) → M-UI6 (air-gapped, SaaS cells) |
-| **Related ADRs** | [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
+| **Related ADRs** | [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) |
 | **Source draft** | plans/tech/T19-deployment.md (not tracked) |
 
 ## 1. Context & problem
@@ -55,7 +55,7 @@ with its own tools, without becoming its own single point of failure. The reposi
 |---|---|---|
 | [ENT-028](../product/11-enterprise.md#ent-028--single-binary-static-assets-helm) | §4.1 one binary + embedded assets; §4.2 image; §4.4 Helm chart | `e2e:helm-default-install` (kind cluster, default values → the application shell as the fixed local principal, no login page until M-UI6, D12) |
 | [ENT-027](../product/11-enterprise.md#ent-027--one-deployment-many-pulsusdb-tenants) | §4.4 `pulsusdb:` bindings list; §4.8 tenancy into PulsusDB | `itest:multi-binding` |
-| [ENT-029](../product/11-enterprise.md#ent-029--high-availability) | §4.6 HA topology; §4.5 fenced lease handover; T19-017 no sticky sessions | `chaos:replica-kill` (no missed interval, no duplicate notification, sessions survive) |
+| [ENT-029](../product/11-enterprise.md#ent-029--high-availability) | §4.6 HA topology; §4.5 fenced leader handover ([ADR-0073](../adr/0073-leader-elected-alert-evaluation.md)); T19-017 no sticky sessions; T19-019 synchronous standby | `chaos:replica-kill` (no missed interval, no duplicate notification, sessions survive; one run kills the alerting leader); `chaos:pg-failover` ([T16](T16-alert-evaluator.md) §10) |
 | [ENT-030](../product/11-enterprise.md#ent-030--air-gapped-installs) | §4.11 air-gapped profile and bundle | `itest:airgap-no-egress` (full smoke suite, zero denied connections) |
 | [ENT-020](../product/11-enterprise.md#ent-020--configuration-and-derived-state-in-postgres) | §4.3 Postgres required, no extension; §4.7 sizing for derived state | `itest:no-extensions`; `bench:pg-derived-state` |
 | [ENT-021](../product/11-enterprise.md#ent-021--large-artefacts-in-optional-object-storage) | §4.3 object storage optional; Postgres fallback | `itest:object-store-fallback` |
@@ -94,7 +94,7 @@ take a `dash-jobs` lease ([T06](T06-bff-architecture.md)).
 | Role | Contains (modules per [T06](T06-bff-architecture.md)) | Scaling |
 |---|---|---|
 | `api` | HTTP/WS API, auth (T10 (draft)), scene planner and virtual sources ([T07](T07-scene-query-planner.md)), Arrow streaming ([T04](T04-wire-format-and-data-plane.md)), static assets, MCP endpoint, Prometheus-compatible read API ([T16](T16-alert-evaluator.md) §4.7) | Horizontal, stateless |
-| `evaluator` | Rule evaluation shards ([T16](T16-alert-evaluator.md)) | Shard leases; N replicas, each holding ≥ 0 shards |
+| `evaluator` | Alerting leader candidate: the replica holding `job_leases('alerting/leader')` evaluates every rule and runs the dispatcher, incident grouper and timers; the others are hot standbys ([T16](T16-alert-evaluator.md) §4.2, [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md)) | 1 leader + ≥ 1 standby; sharded evaluation only when ADR-0073 §12 triggers. Until split roles ship, every `all` replica is a candidate |
 | `notifier` | Routing, dispatch, delivery workers, heartbeat delivery | Horizontal (work queue in Postgres `FOR UPDATE SKIP LOCKED`) |
 | `ai` | Stage-1 causal engine, agent runs (T15 (draft)) | Horizontal; isolated so long agent runs don't share CPU with the API |
 | `worker` | Entity derivation ([T12](T12-entity-catalogue.md)); **derived-state jobs**: anomaly sweep and baselines, change-event derivation, fallback pyramid builder (T13 (draft), only when R4 is absent); partition maintenance, retention purges and class moves ([T11](T11-postgres-schema.md) §4.11); Git sync, audit export, import jobs | Singleton and per-tenant tasks via `dash-jobs` leases; may run on any replica |
@@ -171,7 +171,7 @@ multi-arch (amd64/arm64), and be cosign-signed with an SBOM attestation ([T18](T
 
 | Dependency | Required? | Version | Used for |
 |---|---|---|---|
-| **PostgreSQL** | Yes | ≥ 15 (16 recommended); **no extension required** ([T11](T11-postgres-schema.md) T11-001); optional `pgvector` ≥ 0.7 and `pg_trgm` as accelerators | All config and state, **including all Dash-derived state** (alert history, anomaly baselines and scores, change events, fallback pyramids) |
+| **PostgreSQL** | Yes | ≥ 15 (16 recommended); **no extension required** ([T11](T11-postgres-schema.md) T11-001); optional `pgvector` ≥ 0.7 and `pg_trgm` as accelerators; NTP-synchronised hosts (lease expiry uses the Postgres clock, ADR-0073 §7); a transaction-mode pooler must not sit in front of the alerting lease connection (`alerting.lease.dsn_ref`, ADR-0073 §1) | All config and state, **including all Dash-derived state** (alert history, anomaly baselines and scores, change events, fallback pyramids), and the alerting leader lease |
 | **PulsusDB** | Yes (≥ 1 binding) | Compatibility matrix per release; minimum is the version with the features in [pulsusdb-requirements](pulsusdb-requirements.md) §0 | Telemetry (**read**). Writes: Dash self-telemetry (§4.10) and, if configured, the audit export (ENT-019). Nothing else |
 | Object storage | Optional ([ADR-0009](../adr/0009-optional-object-storage.md)); recommended for > 1 replica when snapshots/recordings are heavy | S3 API, GCS, Azure Blob, MinIO | Evidence snapshots, flight recordings, AI payloads, chart images, audit archive. Without it, artefacts go to Postgres with tighter retention ([T11](T11-postgres-schema.md) §4.15) |
 | **Redis** | Optional | ≥ 7 (or Valkey) | Session cache, pub/sub fan-out for presence (T17 (draft)) and revocation. Without Redis: Postgres `LISTEN/NOTIFY` + per-replica caches. Fine up to about 10 API replicas. |
@@ -190,7 +190,7 @@ publicUrl: https://dash.example.com
 roles:                      # each becomes a Deployment (or merged into one with mode: allInOne)
   mode: split               # allInOne | split
   api:       { replicas: 3, hpa: { min: 3, max: 20, cpu: 65 }, resources: {…} }
-  evaluator: { replicas: 2, shards: 32 }
+  evaluator: { replicas: 2, shards: 1 }   # one leader + one hot standby; shards > 1 per ADR-0073 §12
   notifier:  { replicas: 2 }
   ai:        { replicas: 2, enabled: true }
   worker:    { replicas: 2 }
@@ -236,7 +236,7 @@ Templates included:
                                           ▼
                        rolling update per role (maxSurge 25 %, maxUnavailable 0)
                          api: drain = stop accepting, finish streams ≤ 30 s, WS close 1012 "service restart"
-                         evaluator: release shard leases on SIGTERM → peers pick up within 1 eval interval
+                         evaluator: the leader releases its lease on SIGTERM → a standby leads within 2 s
                          worker: release job leases; partition maintenance resumes from its cursor
                                           ▼
                        release N+1 everywhere ──► later release N+2 runs the contract migrations
@@ -250,9 +250,12 @@ against a schema older than its minimum, or newer than its maximum plus 1.
 
 #### T19-008 — Graceful drain and lease release
 **MUST** — On `SIGTERM` a replica MUST stop accepting requests, finish streams for ≤ 30 s, close
-WebSockets with 1012, and release every lease it holds (shards, dispatch, jobs), so peers take over
-without waiting for expiry and two evaluators never both notify for one shard (fencing,
-[T16](T16-alert-evaluator.md) T16-006).
+WebSockets with 1012, and release every lease it holds (the alerting leader, the watchdog, jobs), so
+peers take over without waiting for expiry and two leaders never both write (fencing,
+[T16](T16-alert-evaluator.md) T16-006). The alerting leader follows ADR-0073 §9: stop starting
+ticks, cancel tick transactions in flight (they roll back), release on a reserved connection so a
+standby leads within 2 s of SIGTERM, then let delivery workers finish. A
+rolling update keeps `maxSurge`, so the new pod is a standby before the old leader stops.
 
 - **Browser clients:**
   - every API response carries `X-Pulsus-Build: <version>`;
@@ -270,7 +273,7 @@ without waiting for expiry and two evaluators never both notify for one shard (f
 ```
                  ┌──────────── L7 LB / Ingress (TLS, HTTP/2, WS) ─────────────┐
                  ▼                         ▼                          ▼
-          api ×3..20 (zone a/b/c)   notifier ×2   ai ×2   worker ×2   evaluator ×2..N (32 shards)
+          api ×3..20 (zone a/b/c)   notifier ×2   ai ×2   worker ×2   evaluator ×2 (1 leader + standby)
                  │  │                    │                              │
                  │  └── Redis (opt., Sentinel/cluster) ◄── pub/sub ─────┤
                  ▼                                                      ▼
@@ -287,10 +290,19 @@ without waiting for expiry and two evaluators never both notify for one shard (f
 **MUST** — No role MAY require sticky sessions. Sessions live in Postgres/Redis, and WS presence is
 fanned out via pub/sub, so losing a replica loses no session (ENT-029).
 
+#### T19-019 — HA alerting needs a synchronous standby
+**MUST** — The M and L profiles MUST run Postgres with a synchronous standby on NTP-synchronised
+hosts: the alerting no-duplicate guarantee ([ADR-0073](../adr/0073-leader-elected-alert-evaluation.md)
+§8) holds only if a failover loses no committed transaction. A server with more than one live
+candidate and an empty `synchronous_standby_names` MUST log a warning at start-up and report
+`postgres.synchronousStandby: false` in `GET /api/dash/v1/alerting/status`.
+
 - **Failure domains:**
   - loss of a zone → the remaining API replicas take traffic. HPA headroom is sized so two zones
     carry peak load.
-  - Postgres failover takes ≈ 30 s, with writes paused ([T11](T11-postgres-schema.md) §9).
+  - Postgres failover takes ≈ 30 s, with writes paused ([T11](T11-postgres-schema.md) §9). The
+    alerting leader steps down at its local deadline and a candidate leads again after the failover,
+    with the newest due tick late and older ones missed ([T16](T16-alert-evaluator.md) T16-037).
   - PulsusDB down → UI shell, alert state, alert history, silences and investigations stay up. Data
     viewports show "PulsusDB unreachable", and evaluators mark rules `Error`, which notify per error
     policy.
@@ -308,7 +320,7 @@ tests** (`bench:pg-derived-state`, `bench:sizing-profiles`) before GA.
 |---|---|---|---|---|---|
 | **S** (team) | ≤ 50 (10) | ≤ 2k | ≤ 5k | `allInOne` ×1 (×2 for HA), 2 vCPU / 4 GiB | 2 vCPU / 8 GiB |
 | **M** (department) | ≤ 500 (80) | ≤ 10k | ≤ 50k | api ×3 (2 vCPU / 4 GiB), evaluator ×2, notifier ×2, ai ×2 (2 vCPU / 4 GiB), worker ×2 (2 vCPU / 4 GiB) | 4–8 vCPU / 32 GiB, 1 sync standby |
-| **L** (enterprise) | ≤ 5k (600) | ≤ 50k | ≤ 500k | api ×8–20 (4 vCPU / 8 GiB), evaluator ×4 (64 shards), notifier ×4, ai ×4, worker ×3 (4 vCPU / 8 GiB), Redis | 16 vCPU / 128 GiB, NVMe, 2 standbys |
+| **L** (enterprise) | ≤ 5k (600) | ≤ 50k | ≤ 500k | api ×8–20 (4 vCPU / 8 GiB), evaluator ×2 (8 vCPU / 16 GiB: one leader + standby, within ADR-0073 §12's 500k-instance limit), notifier ×4, ai ×4, worker ×3 (4 vCPU / 8 GiB), Redis | 16 vCPU / 128 GiB, NVMe, 2 standbys |
 
 #### T19-016 — Postgres sizing includes derived state
 **MUST** — The sizing guide and `pulsus-dash config check` MUST size Postgres for derived state at
@@ -364,7 +376,7 @@ Rules of thumb (assumptions to verify):
 | Derived state | In the deployment's Postgres | In the cell's Postgres; per-org retention classes ([T11](T11-postgres-schema.md) §4.11); the cell's Postgres is sized as the sum of its orgs' profiles |
 | Routing | — | Global edge (`<org>.pulsus.cloud`) → cell via a routing table. Org placement is sticky and its region is chosen at signup (data residency). |
 | Isolation | — | Row-level + RLS ([T11](T11-postgres-schema.md) §4.1); per-org query, AI and notification quotas; **dedicated cell** option for regulated customers |
-| Noisy neighbours | — | Per-org concurrency limits in the planner ([T07](T07-scene-query-planner.md)), per-org evaluator shard weighting, PulsusDB 422/429 bounds |
+| Noisy neighbours | — | Per-org concurrency limits in the planner ([T07](T07-scene-query-planner.md)), per-org evaluation budgets on the alerting leader (shard weighting once sharded), PulsusDB 422/429 bounds |
 | Org move | `export`/`import` | Cell-to-cell migration via logical export + per-org `COPY` of derived state ([T11](T11-postgres-schema.md) §4.12) (manual runbook in v1) |
 | Upgrades | Customer-driven, N ↔ N+1 | Canary cell → 10 % → all, 1 release/week; feature flags per org |
 | Identity | Customer IdP | Per-org IdP config; SCIM per org; a Dash-operated login for trials |
@@ -450,7 +462,8 @@ storyboard and the alerting suite against a recording PulsusDB proxy and asserts
   `source='provisioning'`):
   - Board "Pulsus Dash: overview": request rate/latency per route, Arrow bytes/s, planner queue,
     PulsusDB latency and errors by endpoint, `query_too_broad` rate, cache hit rate, WS connections;
-  - Board "Alerting pipeline": eval lag per shard, rules in Error, missed evaluations,
+  - Board "Alerting pipeline": leader, token and leadership changes, clock offset, tick lag, late
+    and missed ticks, rules in Error, outbox and delivery backlog,
     notifications sent/failed per integration, delivery latency, heartbeat age;
   - Board "Postgres & derived state": size per retention domain and class, partition horizon,
     retention job lag, replication lag, connection use;
@@ -458,6 +471,8 @@ storyboard and the alerting suite against a recording PulsusDB proxy and asserts
   - Board "Client experience": frame-time p99 by tier, cold-load p75;
   - **Alert pack**:
     - evaluator lag > 2 intervals;
+    - no alerting leader for > 30 s, or more than one for > 20 s ([ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) §11);
+    - Postgres clock offset > 2 s for 5 min; alert outbox oldest pending > 60 s;
     - contact point failure ratio > 20 % over 10 min;
     - scope violations > 0 (T10 (draft));
     - audit export backlog > 1 h;
@@ -551,7 +566,7 @@ MAY block *new configuration* of the limited feature after a 30-day grace period
   - **[T06](T06-bff-architecture.md)** maps its modules onto the five roles (§4.1). Role names
     follow T06 (`all`, `api`, `worker`, `evaluator`, `notifier`, `ai`).
   - **[T16](T16-alert-evaluator.md)** uses the Postgres lease + fencing primitive
-    (`rule_shard_leases`); no Kubernetes Lease RBAC is needed. Its Watchdog provides the heartbeat.
+    (`job_leases('alerting/leader')`, [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md)); no Kubernetes Lease RBAC is needed. Its Watchdog provides the heartbeat.
   - **T17 (draft)** gets Redis pub/sub when present, with a Postgres `LISTEN/NOTIFY` fallback.
   - **[T03](T03-browser-runtime.md)** relies on the binary setting COOP/COEP/CSP, same-origin
     workers, and asset paths from `asset-manifest.json`.
@@ -579,7 +594,7 @@ all other Dash-derived state) is in Postgres, plus optional object storage for l
 | `index.html` + manifest TTFB | < 50 ms at the BFF |
 | Core WASM transfer (brotli) | < 3 MB ([09](../product/09-performance-contract.md) PRF-009); served from memory with `immutable` caching |
 | Graceful drain | ≤ 30 s |
-| Evaluator shard failover | ≤ 1 eval interval + 10 s (immediate on graceful release) |
+| Alerting leader failover | ≤ 20 s after a crash; ≤ 2 s on graceful release (ADR-0073 §5) |
 | Rolling upgrade of an M deployment | < 10 min, with no failed user requests beyond WS reconnects |
 | Partition maintenance run (L) | < 60 s per cycle, off-peak drops |
 
@@ -615,8 +630,8 @@ all other Dash-derived state) is in Postgres, plus optional object storage for l
 - Kind-based end-to-end tests: install → upgrade N→N+1 under synthetic load
   ([T05](T05-testing-and-performance.md)), asserting zero 5xx beyond drain, no duplicate
   notifications, and browsers on N continuing to work (`e2e:upgrade-lazy-module`).
-- `chaos:replica-kill`: kill one of three replicas during evaluation; no missed interval, no
-  duplicate notification, sessions continue.
+- `chaos:replica-kill`: kill one of three replicas during evaluation, the alerting leader in one
+  run and a standby in another; no missed interval, no duplicate notification, sessions continue.
 - `itest:airgap-no-egress`: a cluster with egress fully blocked must pass the full smoke suite with
   zero denied-connection logs other than expected probes.
 - `itest:no-pulsusdb-writes`: recording PulsusDB proxy (T19-011).
@@ -630,7 +645,7 @@ all other Dash-derived state) is in Postgres, plus optional object storage for l
 | Milestone | Ships |
 |---|---|
 | M-UI1 | Static binary, embedded assets with correct headers, `pulsus-dash` image, Helm chart (`allInOne`), migration Job, basic OTLP self-traces |
-| M-UI4 | Split roles, evaluator leases, render worker image, self-observability boards and alerts, heartbeat, derived-state sizing and the Postgres board, `config check` volume projection |
+| M-UI4 | Split roles, the alerting leader lease, render worker image, self-observability boards and alerts, heartbeat, derived-state sizing and the Postgres board, `config check` volume projection |
 | M-UI5 | CDN mode, previous-assets embedding, sizing validation |
 | M-UI6 | Air-gapped bundle and profile, offline basemap pack, SaaS cells and routing, plan-limit hook, signed chart |
 
@@ -696,3 +711,4 @@ all other Dash-derived state) is in Postgres, plus optional object storage for l
 | 1.6-rc | 2026-11-20 | #59 Part B: T19-002 names the optional `server.public_url` and its one 2 s self-check request after the listener opens; T19-005: a binary built without embedded assets refuses to serve, and `serve --api-only` is a development-only mode that serves no client ([ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md) unchanged) |
 | 1.7-rc | 2026-11-20 | #61 Part A: T19-006 `/readyz` lists `audit_partitions`; operators alert on `audit_partitions != ok`, and `error` answers 503; §4.10 names the `audit_partition_horizon_low` record as the observable alert until the self-telemetry exporter publishes the same state (T11-021) |
 | 1.8-rc | 2026-11-21 | #59 Part C: the example PulsusDB URLs in §4.4 and §4.9 use the reserved `pulsusdb.example` name, so `ci:no-pulsusdb-host` ([T05](T05-testing-and-performance.md) §7.1) passes on every tracked file |
+| 1.9-rc | 2026-12-02 | [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) (owner direction 2026-12-02): §4.1 the `evaluator` role is a leader candidate (one leader, hot standbys; every `all` replica until split roles ship); §4.3 NTP on Postgres hosts; §4.4 Helm `evaluator.shards: 1`; §4.5 and T19-008 the leader's SIGTERM handover; §4.6 HA diagram, Postgres failover behaviour and new T19-019 (synchronous standby for the no-duplicate guarantee); §4.7 L sizing: one 8 vCPU leader + standby, within ADR-0073 §12; §4.8 per-org budgets on the leader; §4.10 pipeline board and leader alerts; §5, §7, §10, §11 updated. Removed: shard leases and "32 shards" from the role table, Helm values and diagram. #568 plan review: T19-008 the leader cancels tick transactions in flight and releases so a standby leads within 2 s of SIGTERM (was: wait ≤ 5 s); §4.3 no transaction-mode pooler in front of the lease connection |
