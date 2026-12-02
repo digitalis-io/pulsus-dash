@@ -4,12 +4,17 @@
  * pinned Mesa) against the http BFF over the PulsusDB fake (port 4174, as the engine leg of
  * `e2e:selection-sources`), on the fault build with `?probe=1`; E6 on `lavapipe-st`.
  *
- * A board's first query can run before the engine boots and so goes as JSON (R3); each case
- * refetches once the engine is up (`__dashProbeQueries.invalidateQueries()`), which asks for DSF.
+ * A board's first query can run before the engine boots and so goes as JSON (R3). A line panel's
+ * range run is the range store's (#315): a settled window is served from the buckets it holds, so
+ * invalidating the query alone sends nothing. So a case either opens its board in the page once a
+ * boot board has started the engine (`withBootedBoard`: the panel's first run is a cold store load
+ * that asks for DSF, and its own response is the held span, so the frame takes the chunk by
+ * reference), or presses Refresh now, which moves the refresh epoch: the view's visible run, then
+ * its flanks and zoom-out ladder, are read again, each its own request, and stitched by value.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { expect, test, type Page, type Request, type TestInfo } from '@playwright/test';
 import { colour } from '../src/styles/tokens.ts';
 import { HTTP_BFF } from './bff.ts';
 import { createBoard, deleteBoard, type PanelInput } from './boardApi.ts';
@@ -100,6 +105,69 @@ async function withLineBoard(
   }
 }
 
+/** A line panel of another query (any grid): it boots the engine before a case's board opens. */
+const BOOT: PanelInput[] = [
+  { id: 'boot', title: 'Boot', text: 'overscan_wave', grid: [0, 0, 12, 8], vis: { kind: 'line' } },
+];
+
+/** An in-page navigation (the router follows `popstate`): the engine and its worker stay. */
+async function navigate(page: Page, url: string): Promise<void> {
+  await page.evaluate((u) => {
+    history.pushState(null, '', u);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }, url);
+}
+
+/**
+ * Opens a boot board on the MT engine, waits for its runs to end, runs `ready`, then opens the
+ * case's board in the page: every range run of `panels` is a cold store load made with the engine
+ * up, so it asks for DSF from the first request.
+ */
+async function withBootedBoard(
+  page: Page,
+  request: Parameters<typeof createBoard>[0],
+  panels: PanelInput[],
+  ready: () => Promise<void>,
+  body: () => Promise<void>,
+): Promise<void> {
+  const boot = await createBoard(request, `engine dsf boot ${crypto.randomUUID()}`, BOOT);
+  const uid = await createBoard(request, `engine dsf ${crypto.randomUUID()}`, panels);
+  try {
+    await page.goto(boardUrl(boot, S_FROM, S_TO, ENGINE));
+    await page.locator('html[data-shell-ready="true"]').waitFor();
+    await onEngine(page, 'boot');
+    await quiet(page);
+    await ready();
+    await navigate(page, boardUrl(uid, S_FROM, S_TO, ENGINE));
+    await body();
+  } finally {
+    await deleteBoard(request, uid);
+    await deleteBoard(request, boot);
+  }
+}
+
+/** No decode in flight, and none begun over one more settle (the boot board's passes ended). */
+async function quiet(page: Page): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const idle = async (): Promise<number | null> => {
+          const d = await decodes(page);
+          const c = await chunkStats(page);
+          return d.done + d.failed + d.aborted === d.begun && (c?.inflight ?? 0) === 0
+            ? d.begun
+            : null;
+        };
+        const a = await idle();
+        if (a === null) return 'busy';
+        await settled(page);
+        return (await idle()) === a ? 'quiet' : 'busy';
+      },
+      { timeout: 30_000 },
+    )
+    .toBe('quiet');
+}
+
 /** The panel's line frame on the engine, ready. */
 async function onEngine(page: Page, id: string): Promise<void> {
   await expect(panel(page, id).locator('[data-frame-ready="true"]')).toHaveCount(1, {
@@ -121,21 +189,25 @@ const decodes = (page: Page): Promise<Decodes> =>
 const chunkStats = (page: Page): Promise<ChunkStats | null> =>
   page.evaluate(() => window.__dashProbe?.chunks() ?? Promise.resolve(null));
 
-/** Refetches every query (the engine is up now: range queries ask for DSF). */
+/** Refresh now (the engine is up now: range requests ask for DSF). */
 async function refetch(page: Page): Promise<void> {
-  await page.evaluate(async () => {
-    await window.__dashProbeQueries?.invalidateQueries();
-  });
+  await page.getByRole('button', { name: 'Refresh now' }).click();
 }
 
-/** The range requests from now on: their `Accept`, and their responses' `Content-Type`. */
-function rangeTraffic(page: Page): { accept: string[]; type: string[] } {
+/**
+ * The range requests from now on (of `query` only, when given): their `Accept`, and their
+ * responses' `Content-Type`.
+ */
+function rangeTraffic(page: Page, query?: string): { accept: string[]; type: string[] } {
   const t = { accept: [] as string[], type: [] as string[] };
+  const ours = (r: Request): boolean =>
+    new URL(r.url()).pathname === RANGE &&
+    (query === undefined || (r.postData() ?? '').includes(JSON.stringify(query)));
   page.on('request', (r) => {
-    if (new URL(r.url()).pathname === RANGE) t.accept.push(r.headers()['accept'] ?? '');
+    if (ours(r)) t.accept.push(r.headers()['accept'] ?? '');
   });
   page.on('response', (r) => {
-    if (new URL(r.url()).pathname === RANGE) t.type.push(r.headers()['content-type'] ?? '');
+    if (ours(r.request())) t.type.push(r.headers()['content-type'] ?? '');
   });
   return t;
 }
@@ -177,23 +249,42 @@ test.describe('e2e:engine-dsf', () => {
     });
     expect(reference).toContain('inspector_two');
     await spyBodyReads(page);
-    await withLineBoard(page, request, LINE, ENGINE, async () => {
-      await onEngine(page, 'a');
-      const traffic = rangeTraffic(page);
-      const before = await decodes(page);
-      await page.evaluate(() => (window.__bodyReads = []));
-      await refetch(page);
-      await expect.poll(async () => (await decodes(page)).done - before.done).toBe(1);
-      await settled(page);
-      expect(traffic.accept).toEqual([`${DSF};v=1, application/json;q=0.1`]);
-      expect(traffic.type).toEqual([`${DSF};v=1`]);
-      const d = await decodes(page);
-      expect(d.byRef - before.byRef).toBeGreaterThanOrEqual(1);
-      expect(d.retried - before.retried).toBe(0);
-      const reads = await page.evaluate(() => window.__bodyReads);
-      expect(reads.filter((r) => r.includes(RANGE))).toEqual([]);
-      expect(await legend(page, 'a')).toEqual(reference);
-    });
+    let traffic = { accept: [] as string[], type: [] as string[] };
+    let before: Decodes | null = null;
+    await withBootedBoard(
+      page,
+      request,
+      LINE,
+      async () => {
+        traffic = rangeTraffic(page, 'inspector_two');
+        before = await decodes(page);
+        await page.evaluate(() => (window.__bodyReads = []));
+      },
+      async () => {
+        const start = before;
+        if (start === null) throw new Error('no start');
+        await onEngine(page, 'a');
+        // The visible run, then the flanks and the ladder: every request answered and decoded.
+        await expect
+          .poll(async () => {
+            const done = (await decodes(page)).done - start.done;
+            const n = traffic.accept.length;
+            return n >= 1 && traffic.type.length === n && done === n
+              ? 'drained'
+              : `${String(n)} requests, ${String(traffic.type.length)} answers, ${String(done)} decoded`;
+          })
+          .toBe('drained');
+        await settled(page);
+        expect(new Set(traffic.accept)).toEqual(new Set([`${DSF};v=1, application/json;q=0.1`]));
+        expect(new Set(traffic.type)).toEqual(new Set([`${DSF};v=1`]));
+        const d = await decodes(page);
+        expect(d.byRef - start.byRef).toBeGreaterThanOrEqual(1);
+        expect(d.retried - start.retried).toBe(0);
+        const reads = await page.evaluate(() => window.__bodyReads);
+        expect(reads.filter((r) => r.includes(RANGE))).toEqual([]);
+        expect(await legend(page, 'a')).toEqual(reference);
+      },
+    );
   });
 
   test('e2e:engine-dsf E2 pixels: the DSF chunk draws as the values do', async ({
@@ -202,12 +293,16 @@ test.describe('e2e:engine-dsf', () => {
   }, info) => {
     only(info, 'lavapipe');
     test.setTimeout(120_000);
-    await withLineBoard(page, request, LINE, ENGINE, async () => {
+    let before: Decodes | null = null;
+    const ready = async (): Promise<void> => {
+      before = await decodes(page);
+    };
+    await withBootedBoard(page, request, LINE, ready, async () => {
+      const start = before;
+      if (start === null) throw new Error('no start');
       await onEngine(page, 'a');
-      const before = await decodes(page);
-      await refetch(page);
-      await expect.poll(async () => (await decodes(page)).byRef - before.byRef).toBeGreaterThan(0);
-      await settled(page);
+      await expect.poll(async () => (await decodes(page)).byRef - start.byRef).toBeGreaterThan(0);
+      await quiet(page);
       const dsf = await shot(page, 'a', info, 'dsf');
       await page.evaluate(() => window.__dashProbe?.decoder(false));
       await refetch(page);
@@ -226,7 +321,13 @@ test.describe('e2e:engine-dsf', () => {
   }, info) => {
     only(info, 'lavapipe');
     test.setTimeout(120_000);
-    await withLineBoard(page, request, LINE, ENGINE, async () => {
+    let before: Decodes | null = null;
+    const ready = async (): Promise<void> => {
+      before = await decodes(page);
+    };
+    await withBootedBoard(page, request, LINE, ready, async () => {
+      const start = before;
+      if (start === null) throw new Error('no start');
       await onEngine(page, 'a');
       const canvas = panel(page, 'a').locator('canvas:not([data-retired])');
       const box = await canvas.boundingBox();
@@ -238,17 +339,21 @@ test.describe('e2e:engine-dsf', () => {
         await expect(tip).toBeVisible();
         return tip.innerText();
       };
-      // The JSON run (the decoder disabled), then the DSF run.
+      // The DSF run (the cold load, by reference), then the JSON run (the decoder disabled).
+      await expect.poll(async () => (await decodes(page)).byRef - start.byRef).toBeGreaterThan(0);
+      await quiet(page);
+      const dsf = await hoverRows();
+      await page.mouse.move(0, 0);
       await page.evaluate(() => window.__dashProbe?.decoder(false));
       await refetch(page);
       await settled(page);
-      const json = await hoverRows();
+      expect(await hoverRows()).toBe(dsf);
+      // DSF again for the selection.
       await page.evaluate(() => window.__dashProbe?.decoder(true));
-      const before = await decodes(page);
+      const again = await decodes(page);
       await refetch(page);
-      await expect.poll(async () => (await decodes(page)).byRef - before.byRef).toBeGreaterThan(0);
-      await settled(page);
-      expect(await hoverRows()).toBe(json);
+      await expect.poll(async () => (await decodes(page)).done - again.done).toBeGreaterThan(0);
+      await quiet(page);
       await page.mouse.move(0, 0);
       // C2c2's S1 check: the legend's Select highlights the key on the next frame.
       await settled(page);
@@ -294,14 +399,13 @@ test.describe('e2e:engine-dsf', () => {
         if (new URL(r.url()).pathname === RANGE) failedRange.push(r.failure()?.errorText ?? '');
       });
       const before = await decodes(page);
-      // Five refetches in a row, each superseding the one in flight (`cancelRefetch`): the fake
-      // answers one fixed grid and the BFF refuses off-grid samples, so the window stays.
-      await page.evaluate(async () => {
-        for (let k = 0; k < 5; k++) {
-          void window.__dashProbeQueries?.invalidateQueries();
-          await new Promise((r) => setTimeout(r, 150));
-        }
-      });
+      // Five Refresh nows in a row, each superseding the request in flight (a newer job for the
+      // same run cancels the older): the fake answers one fixed grid and the BFF refuses off-grid
+      // samples, so the window stays.
+      for (let k = 0; k < 5; k++) {
+        await refetch(page);
+        await page.waitForTimeout(150);
+      }
       // Every decode begun ends (done, failed or aborted); the superseded requests were aborted.
       await expect
         .poll(
@@ -340,56 +444,48 @@ test.describe('e2e:engine-dsf', () => {
   }, info) => {
     only(info, 'lavapipe');
     test.setTimeout(120_000);
-    // The healthy panel boots the engine; the stalling one's stream sends the DSF header and its
-    // first batch, then stalls until cancelled (review r1 #3).
+    // The boot board starts the engine; the stalling panel's stream then sends the DSF header and
+    // its first batch, and stalls until cancelled (review r1 #3).
     const STALL: PanelInput[] = [
-      ...LINE,
-      { id: 't', title: 'T', text: 'dsf_stall', grid: [0, 8, 12, 8], vis: { kind: 'line' } },
+      { id: 't', title: 'T', text: 'dsf_stall', grid: [0, 0, 12, 8], vis: { kind: 'line' } },
     ];
-    await withLineBoard(page, request, STALL, ENGINE, async () => {
-      await onEngine(page, 'a');
-      // The stalling panel's first fetch may have gone before the boot (JSON) and never ends:
-      // cancel it, so the next fetch is a DSF one.
-      const cancel = () =>
-        page.evaluate(async () => {
-          await window.__dashProbeQueries?.cancelQueries();
-        });
-      await cancel();
-      await expect.poll(async () => (await chunkStats(page))?.inflight).toBe(0);
-      const table = await chunkStats(page);
-      const start = await decodes(page);
-      // Refetch the stalling panel alone (not awaited: its answer never ends). Its decode begins
-      // and stays in flight in the worker.
-      await page.evaluate(() => {
-        void window.__dashProbeQueries?.invalidateQueries({
-          predicate: (q) => JSON.stringify(q.queryKey).includes('dsf_stall'),
-        });
-      });
+    let table: ChunkStats | null = null;
+    let start: Decodes | null = null;
+    const ready = async (): Promise<void> => {
+      table = await chunkStats(page);
+      start = await decodes(page);
+    };
+    await withBootedBoard(page, request, STALL, ready, async () => {
+      const s0 = start;
+      if (s0 === null) throw new Error('no start');
+      // The stalling panel's cold run asks for DSF; it begins decoding and stays in flight in the
+      // worker.
       await expect
         .poll(async () => (await chunkStats(page))?.inflight, { timeout: 30_000 })
         .toBe(1);
       // The pool has consumed its body bytes (the header and the first batch, credited), so the
       // cancel lands mid-decode, not before the decoding began.
       await expect
-        .poll(async () => (await decodes(page)).credited - start.credited, { timeout: 30_000 })
+        .poll(async () => (await decodes(page)).credited - s0.credited, { timeout: 30_000 })
         .toBeGreaterThan(0);
       expect((await chunkStats(page))?.inflight).toBe(1);
       const before = await decodes(page);
-      expect(before.begun - start.begun).toBe(1);
-      // Cancel it: its fetch aborts mid-decode, and the worker drops the request.
-      await cancel();
+      expect(before.begun - s0.begun).toBe(1);
+      // Cancel it: leaving the board (in the page) releases the panel's view, so the range store
+      // cancels its jobs; the fetch aborts mid-decode, and the worker drops the request.
+      await navigate(page, '/t/demo/boards');
       // The stalled decode is aborted (and any other still reading at the cancel).
       await expect
         .poll(async () => (await decodes(page)).aborted - before.aborted, { timeout: 30_000 })
         .toBeGreaterThanOrEqual(1);
+      const t0 = table;
       await expect
         .poll(async () => {
           const c = await chunkStats(page);
-          // No request left in flight, and the stalled one left no chunk (the healthy panel's
-          // refetch added at most one).
+          // No request left in flight, and the stalled one left no chunk.
           return c === null
             ? 'none'
-            : `${String(c.inflight)} ${String(c.count <= (table?.count ?? 0) + 1)}`;
+            : `${String(c.inflight)} ${String(c.count <= (t0?.count ?? 0))}`;
         })
         .toBe('0 true');
       await expect
@@ -411,8 +507,15 @@ test.describe('e2e:engine-dsf', () => {
         await route.continue();
         return;
       }
-      const res = await route.fetch();
-      const body = Buffer.from(await res.body());
+      let res: Awaited<ReturnType<typeof route.fetch>>;
+      let body: Buffer;
+      try {
+        res = await route.fetch();
+        body = Buffer.from(await res.body());
+      } catch {
+        // The page cancelled the request (a newer run superseded it) while it was read.
+        return;
+      }
       const from = Buffer.from('"value_type":"vector"');
       const at = body.indexOf(from);
       if (at >= 0) Buffer.from('"value_type":"vectoX"').copy(body, at);
@@ -423,7 +526,9 @@ test.describe('e2e:engine-dsf', () => {
       await expect.poll(async () => (await chunkStats(page))?.count).toBe(0);
       const before = await decodes(page);
       await refetch(page);
-      await expect.poll(async () => (await decodes(page)).done - before.done).toBe(1);
+      await expect
+        .poll(async () => (await decodes(page)).done - before.done)
+        .toBeGreaterThanOrEqual(1);
       await expect(panel(page, 'a').locator('[role="alert"]').first()).toBeVisible();
       // The chunk the worker decoded is released: nothing held, nothing left in the table.
       await expect
@@ -483,7 +588,10 @@ test.describe('e2e:engine-dsf', () => {
       await onEngine(page, 'a');
       const before = await decodes(page);
       await refetch(page);
-      await expect.poll(async () => (await decodes(page)).retried - before.retried).toBe(1);
+      // Each DSF answer of the refresh (the visible run, then any flank) is retried once as JSON.
+      await expect
+        .poll(async () => (await decodes(page)).retried - before.retried)
+        .toBeGreaterThanOrEqual(1);
       await settled(page);
       await expect(legendRows(page, 'a')).toHaveCount(2);
       await expect(panel(page, 'a').locator('[data-frame-ready="true"]')).toHaveCount(1);
