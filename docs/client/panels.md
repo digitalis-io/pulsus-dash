@@ -408,7 +408,8 @@ With a decoder:
 | 200 JSON (a BFF that does not serve DSF) | the JSON decode |
 | 200 DSF, decoded | `rangeFromDecoded`, then the series array is registered against the engine's chunk |
 | 200 DSF, an `error/1` row | `errorFromRow` |
-| declined: `limit`, `ids`, `busy`, `gone` | the reader is cancelled and the request is sent once more, as JSON |
+| both engine decodes open | the body waits in the decoder's queue and decodes when a slot frees (see [engine](engine.md#range-data-as-dsf-part-d2), the decode queue) |
+| declined: `limit`, `ids`, `gone`, or `busy` (the queue's 32 MiB bound reached) | the reader is cancelled and the request is sent once more, as JSON |
 | `invalid` (a malformed body, T04-010), or a missing or invalid `dash.planned` | `ApiError('internal')`, shown by `errorView`'s generic text ("The query failed: …"), and the mark `rum:wire_invalid` `{route, message}`; no retry |
 | abort | the reader is cancelled, the engine's decode aborted, and the promise rejects with the abort |
 

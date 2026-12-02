@@ -9,6 +9,7 @@ import type { Api } from './Api';
 import type { paths } from './gen/schema';
 import { HttpApi } from './HttpApi';
 import {
+  decodeStats,
   DSF_ACCEPT,
   MAX_CHUNK,
   PAUSE_THRESHOLD_BYTES,
@@ -1151,9 +1152,12 @@ describe('query range dsf (plan #68 D2 §4.1, §4.4)', () => {
         [{ kind: 'declined', reason }],
         [() => dsfResponse([new Uint8Array(64)]).res, () => json(200, TWO_JSON)],
       );
+      const before = { ...decodeStats.retriedBy };
       const r = await t.api.queryRange('demo', R);
       expect(r.series).toHaveLength(2);
       expect(t.requests).toHaveLength(2);
+      // #556: the probe counts the JSON retries by reason.
+      expect(decodeStats.retriedBy).toEqual({ ...before, [reason]: before[reason] + 1 });
       expect(accept(t.requests[0])).toBe(DSF_ACCEPT);
       expect(accept(t.requests[1])).not.toContain('dash-stream');
       expect(t.registered).toEqual([]);
