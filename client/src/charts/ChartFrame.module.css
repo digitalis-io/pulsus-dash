@@ -61,6 +61,16 @@
   cursor: crosshair;
 }
 
+/* The 3D pan (owner decision 2026-12-01): the move cursor while it slides the view. */
+.canvas[data-gesture='pan3d'] {
+  cursor: move;
+}
+
+/* The Perspective look takes two-finger touches for its pan, not the page's scroll and zoom. */
+[data-view3d='3d'][data-view3d-style='perspective'] .canvas {
+  touch-action: none;
+}
+
 /* The waterfall's camera is fixed (owner decision 2026-11-30): a plain arrow over it. */
 [data-view3d='3d'][data-view3d-style='waterfall'] .canvas {
   cursor: default;

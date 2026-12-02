@@ -1253,6 +1253,7 @@ export const messages = {
   'chart.view3dOpenKey': 'View in 3D (T)',
   'chart.view3dLook': '3D look',
   'chart.view3dTag': '3D',
+  'chart.view3dFixed': 'View is fixed in Waterfall',
   'chart.view3dWaterfall': 'Waterfall',
   'chart.view3dPerspective': 'Perspective',
   'chart.view3dLabels': 'Labels',

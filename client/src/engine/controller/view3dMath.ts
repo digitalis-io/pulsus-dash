@@ -384,3 +384,86 @@ export function floorPose(s: Stage3d, depth: number): Pose {
   }
   return { ...p, distance: fitDistance(p, s, a, 1) };
 }
+
+/**
+ * The share of the data box's extent kept in view on each axis by the pan's clamp (owner decision
+ * 2026-12-01, T27 §4.3): of its width and of its height, or of the plot's where the box is larger.
+ */
+export const PAN_KEEP = 0.2;
+
+/**
+ * The view-plane axes a pan moves the target along, and the world units per CSS px at the
+ * target's depth along each. The upright view's image plane is level (its pitch is a lens shift):
+ * it pans along its level right and world up, at the target's level depth.
+ */
+function panAxes(p: Pose, s: Stage3d): { r: V3; u: V3; kx: number; ky: number } {
+  if (p.projection.kind === 'upright') {
+    const { r, u } = basis({ ...p, pitch: 0 });
+    const k =
+      (2 * p.distance * Math.cos(p.pitch) * Math.tan(p.projection.fovY / 2)) / s.plot.height;
+    return { r, u, kx: k, ky: k };
+  }
+  const { r, u } = basis(p);
+  const k = (2 * scale(p)) / s.plot.height;
+  return { r, u, kx: k, ky: k / stretchOf(p) };
+}
+
+/**
+ * The pose panned by (dx, dy) CSS px (owner decision 2026-12-01, T27 §4.3): the camera and its
+ * target move together, parallel to the view plane, so every point at the target's depth moves
+ * by exactly (dx, dy) on the canvas; the angles, distance and projection are unchanged
+ * (`dash-scene` `OrbitCamera::pan`).
+ */
+export function panPose(p: Pose, s: Stage3d, dx: number, dy: number): Pose {
+  const { r, u, kx, ky } = panAxes(p, s);
+  const t = add(sub(p.target, mul(r, dx * kx)), mul(u, dy * ky));
+  return { ...p, target: [t[0], t[1], t[2]] };
+}
+
+/**
+ * How far `p` is short of the pan's clamp: the largest shortfall, in NDC, of the box's visible
+ * extent on either axis against `PAN_KEEP` of its extent (capped at the plot's); 0 when it keeps
+ * enough in view, or when a corner is behind the eye (the eye in or at the box).
+ */
+export function panShortfall(p: Pose, s: Stage3d): number {
+  const b = ndcBounds(p, s, s.plot.width / s.plot.height);
+  if (b === null) return 0;
+  let worst = 0;
+  for (const i of [0, 1] as const) {
+    const span = b.hi[i] - b.lo[i];
+    const seen = Math.max(0, Math.min(b.hi[i], 1) - Math.max(b.lo[i], -1));
+    worst = Math.max(worst, PAN_KEEP * Math.min(span, 2) - seen);
+  }
+  return worst;
+}
+
+/**
+ * `panPose` held by the clamp: each axis of the step goes as far as it can (bisection) without
+ * leaving less than `PAN_KEEP` of the box in view, or, for a view already past it, without
+ * leaving less than it had; so a pan into the clamp slides along it.
+ */
+export function panClamped(p: Pose, s: Stage3d, dx: number, dy: number): Pose {
+  let out = p;
+  for (const [ex, ey] of [
+    [dx, 0],
+    [0, dy],
+  ] as const) {
+    if (ex === 0 && ey === 0) continue;
+    const allowed = Math.max(0, panShortfall(out, s)) + 1e-9;
+    const fits = (t: number): boolean =>
+      panShortfall(panPose(out, s, ex * t, ey * t), s) <= allowed;
+    if (fits(1)) {
+      out = panPose(out, s, ex, ey);
+      continue;
+    }
+    let lo = 0;
+    let hi = 1;
+    for (let i = 0; i < 30; i++) {
+      const mid = 0.5 * (lo + hi);
+      if (fits(mid)) lo = mid;
+      else hi = mid;
+    }
+    if (lo > 0) out = panPose(out, s, ex * lo, ey * lo);
+  }
+  return out;
+}

@@ -40,6 +40,27 @@ in T27 §4.3): drag, wheel, pinch and double-click do nothing there and the curs
 (`data-view3d-style="waterfall"` on the frame); hover, click-select, label clicks and the keyboard
 crosshair work as in Perspective. Perspective keeps orbit, pan, dolly and reset to its pose.
 
+**Pan** (owner decision 2026-12-01, T27 §4.3). In Perspective, Shift + drag, a right or middle drag,
+a two-finger drag (two touches, or a trackpad's two-finger scroll) and Shift + an arrow key on the
+focused chart slide the view without turning it: the camera and its target move together,
+parallel to the view plane, so the angle and distance stay as they are and the point grabbed at
+the target's depth stays under the pointer. Shift + an arrow moves the view 5 % of the plot (→ looks
+right: the scene slides left). The pan is clamped so at least 20 % of the data box's width and of
+its height stay in view (`PAN_KEEP`); a pan into the clamp slides along it, and a view already
+past it (after a dolly) may only move back. The cursor is `move` while panning; the browser's
+context menu is suppressed on the chart's canvas only, so a right drag pans. A pan is a View
+record only (the pose's target, `panPose` in `controller/view3dMath.ts`, `OrbitCamera::pan` in
+`dash-scene`): no data is uploaded again. The hover is cleared while a drag moves the camera and
+re-picked under the pointer once it ends (a key or trackpad pan re-picks at once); the lane labels
+slide and the tooltip follows as with an orbit. The double-click reset clears the pan with the
+pose; a pan is not kept across openings of the workspace (the camera is not stored). In Waterfall
+a pan does nothing and "View is fixed in Waterfall" shows over the chart for 1 s
+(`data-view-fixed-hint`).
+
+A trackpad's two-finger scroll arrives as a wheel: a wheel with a horizontal component or a
+fractional delta pans (and the next wheel events of that gesture, within 150 ms, pan too); a
+whole-notch vertical wheel dollies; a pinch (a wheel with Ctrl, as browsers send it) dollies.
+
 **Close timing in the console.** Each close writes `pulsus 3d: close <reason>` (`button`, or
 `dismiss` for `Esc` and the overlay) as it is asked, then `pulsus 3d: close hidden in <ms> ms` once
 the modal is gone and `pulsus 3d: close teardown in <ms> ms` once the frame is disposed, both from
@@ -61,9 +82,10 @@ under reduced transparency and forced colours).
 | `Esc`, **Close** or the overlay in the workspace | — | close at once | close at once (no morph back) |
 | the **3D** button or `T` with `view3dMode="inline"` | morph to 3D | reverse from where it is | morph back to 2D |
 | drag | the 2D camera (pan, brush) | — | Perspective: orbit, yaw and pitch between −10° and 89°; Waterfall: nothing |
-| right or middle drag | — | — | Perspective: pan the target; Waterfall: nothing |
-| wheel, pinch | the 2D zoom | — | Perspective: dolly along the pointer's ray, the point under it kept (T02-021); Waterfall: nothing (the page scrolls) |
-| double-click | — | — | Perspective: back to the look's pose; Waterfall: nothing |
+| Shift + drag, right or middle drag, two-finger drag | — | — | Perspective: pan (the camera and target slide, 1:1 under the pointer, clamped); Waterfall: nothing, "View is fixed in Waterfall" for 1 s |
+| Shift + ←/→/↑/↓ on the focused chart | — | — | Perspective: pan 5 % of the plot a step; Waterfall: nothing, the hint |
+| wheel (a notch), pinch | the 2D zoom | — | Perspective: dolly along the pointer's ray, the point under it kept (T02-021); Waterfall: nothing (the page scrolls) |
+| double-click | — | — | Perspective: back to the look's pose, the pan cleared; Waterfall: nothing |
 | click on a lane or its label | — | — | selects its series: it moves to the front lane |
 
 The morph takes `motion.morph-3d` (300 ms) on `motion.easing-smooth`. Under

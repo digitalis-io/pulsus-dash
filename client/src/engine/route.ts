@@ -84,6 +84,7 @@ const FORWARDED: Readonly<Record<keyof FrameEvents, true>> = {
   geoBrush: true,
   geoMarks: true,
   wheelHint: true,
+  viewFixedHint: true,
   view3d: true,
 };
 const EVENTS = Object.keys(FORWARDED) as (keyof FrameEvents)[];

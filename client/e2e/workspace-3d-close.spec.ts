@@ -135,6 +135,36 @@ test.describe('e2e:workspace-3d close (engine)', () => {
     }
   });
 
+  test('e2e:workspace-3d close: right after a pan, and with Esc mid-pan', async ({
+    page,
+  }, info) => {
+    const { panel, tool } = await board(page, info);
+    for (const how of ['shift', 'right'] as const) {
+      const dialog = await openWorkspace(page, tool, panel);
+      const ws = await in3d(dialog);
+      await dialog.getByRole('radio', { name: 'Perspective' }).click();
+      await expect(ws).toHaveAttribute('data-view3d-style', 'perspective');
+      const c = await canvasCentre(ws);
+      const button = how === 'shift' ? 'left' : 'right';
+      await page.mouse.move(c.x, c.y);
+      if (how === 'shift') await page.keyboard.down('Shift');
+      await page.mouse.down({ button });
+      for (let k = 1; k <= 8; k++) await page.mouse.move(c.x + 20 * k, c.y + 8 * k);
+      if (how === 'shift') {
+        await page.mouse.up({ button });
+        await page.keyboard.up('Shift');
+        // The pointer is released at once: the button takes the very next press.
+        await closeWithButton(page, dialog);
+      } else {
+        // The pan still holds the pointer: Esc closes all the same.
+        await armClose(page);
+        await page.keyboard.press('Escape');
+        expect(await closedIn(page)).toBeLessThan(GONE_MS);
+        await page.mouse.up({ button });
+      }
+    }
+  });
+
   test('e2e:workspace-3d close: while a lane is hovered, nothing covers the button', async ({
     page,
   }, info) => {

@@ -122,6 +122,8 @@ export default defineConfig({
         'morph-3d.spec.ts',
         // #485: colour by's workspace switch, no upload.
         'colour-by-3d.spec.ts',
+        // The 3D pan: the camera read through the hooks.
+        'workspace-3d-pan.spec.ts',
         'engine-text.spec.ts',
         'no-dom-vis.spec.ts',
       ],

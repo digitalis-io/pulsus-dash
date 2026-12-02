@@ -71,6 +71,17 @@ import { windowZone } from './zones';
 
 /** A pointer that moves less than this between down and up is a click, CSS px. */
 const CLICK_SLOP_PX = 4;
+/** The 3D drag's pointer id while two touches pan (no pointer has a negative id). */
+const TWO_FINGERS = -2;
+/** A trackpad's two-finger scroll keeps panning for this long after its last pan event, ms. */
+const SCROLL_PAN_MS = 150;
+/** Shift + an arrow key: the direction the 3D view pans (owner decision 2026-12-01). */
+const PAN_KEYS: Readonly<Record<string, readonly [number, number]>> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
 import type { ControllerDeps, Stage } from './controller/stage';
 import type { EngineFrame } from './wasm/frame';
 // Reduced motion (VL-016 as amended): the Motion preference over the system setting; the morph cuts.
@@ -509,8 +520,10 @@ export class ControlledFrame implements ChartFrame {
   }
 
   /**
-   * The 3D input (plan §3.6): a left drag orbits, a right or middle drag pans, the wheel dollies
-   * about the pointer, a double-click restores the default pose; on while in 3D at rest.
+   * The 3D input (plan §3.6): a left drag orbits; a Shift + left drag, a right or middle drag and
+   * a two-finger drag (two touches, or a trackpad's two-finger scroll) pan (owner decision
+   * 2026-12-01, T27 §4.3), as do Shift + the arrow keys; the wheel and a pinch dolly about the
+   * pointer; a double-click restores the default pose (the pan with it). On while in 3D at rest.
    */
   private listen3d(on: boolean): void {
     if (on === (this.view3dInput !== null)) return;
@@ -520,10 +533,73 @@ export class ControlledFrame implements ChartFrame {
       return;
     }
     const c = this.canvas;
-    let drag: { x: number; y: number; pan: boolean; id: number; moved: number } | null = null;
+    /** A drag: its last point, whether it pans, its pointer (`TWO_FINGERS`: two touches). */
+    let drag: {
+      x: number;
+      y: number;
+      pan: boolean;
+      button: number;
+      id: number;
+      moved: number;
+      hinted: boolean;
+    } | null = null;
+    /** The touches down on the canvas: two of them pan by their midpoint. */
+    const touches = new Map<number, { x: number; y: number }>();
+    /** The pointer at rest over the canvas (CSS px of the canvas), for the re-pick after a pan. */
+    let rest: { x: number; y: number } | null = null;
+    /** A trackpad's two-finger scroll pans until this time stamp (its gesture's later events). */
+    let scrollPanUntil = -Infinity;
+    const midpoint = (): { x: number; y: number } => {
+      let x = 0;
+      let y = 0;
+      for (const t of touches.values()) {
+        x += t.x;
+        y += t.y;
+      }
+      return { x: x / touches.size, y: y / touches.size };
+    };
+    const capture = (id: number): void => {
+      if ('setPointerCapture' in c) c.setPointerCapture(id);
+    };
+    // The pointer goes back at once on pointerup, pointercancel and close (the instant Close).
+    const releaseOne = (id: number): void => {
+      if (id >= 0 && 'hasPointerCapture' in c && c.hasPointerCapture(id)) {
+        c.releasePointerCapture(id);
+      }
+    };
+    const release = (): void => {
+      releaseOne(drag?.id ?? -1);
+      for (const id of touches.keys()) releaseOne(id);
+    };
     const down = (e: PointerEvent): void => {
-      drag = { x: e.clientX, y: e.clientY, pan: e.button !== 0, id: e.pointerId, moved: 0 };
-      if ('setPointerCapture' in c) c.setPointerCapture(e.pointerId);
+      if (e.pointerType === 'touch') {
+        touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (touches.size >= 2) {
+          // A second finger: the gesture becomes a two-finger pan by the touches' midpoint.
+          const m = midpoint();
+          drag = {
+            ...m,
+            pan: true,
+            button: 0,
+            id: TWO_FINGERS,
+            moved: 0,
+            hinted: drag?.hinted ?? false,
+          };
+          capture(e.pointerId);
+          e.preventDefault();
+          return;
+        }
+      }
+      drag = {
+        x: e.clientX,
+        y: e.clientY,
+        pan: e.button !== 0 || e.shiftKey,
+        button: e.button,
+        id: e.pointerId,
+        moved: 0,
+        hinted: false,
+      };
+      capture(e.pointerId);
       e.preventDefault();
     };
     // The 3D hover (owner decision 2026-11-30): the pointer at rest over the chart is an
@@ -532,57 +608,124 @@ export class ControlledFrame implements ChartFrame {
       this.inner.setOverlay({ hover: { kind: 'pointer', x, y }, box: null });
     };
     const leave = (): void => {
+      rest = null;
       this.inner.setOverlay({ hover: { kind: 'none' }, box: null });
       if (this.lastHover !== null) {
         this.lastHover = null;
         this.emit('hover', null);
       }
     };
+    // After a pan the lanes moved under a pointer at rest (or the keyboard's marker): pick again.
+    let keyAt: number | null = null;
+    const repick = (): void => {
+      if (keyAt !== null)
+        this.inner.setOverlay({ hover: { kind: 'key', index: keyAt }, box: null });
+      else if (rest !== null) hover(rest.x, rest.y);
+    };
     const move = (e: PointerEvent): void => {
       if (drag === null) {
         const r = c.getBoundingClientRect();
-        hover(e.clientX - r.left, e.clientY - r.top);
+        rest = { x: e.clientX - r.left, y: e.clientY - r.top };
+        hover(rest.x, rest.y);
         return;
       }
-      if (e.pointerId !== drag.id) return;
-      const dx = e.clientX - drag.x;
-      const dy = e.clientY - drag.y;
-      drag.x = e.clientX;
-      drag.y = e.clientY;
+      let at: { x: number; y: number };
+      if (drag.id === TWO_FINGERS) {
+        if (!touches.has(e.pointerId)) return;
+        touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        at = midpoint();
+      } else if (e.pointerId !== drag.id) return;
+      else at = { x: e.clientX, y: e.clientY };
+      const dx = at.x - drag.x;
+      const dy = at.y - drag.y;
+      drag.x = at.x;
+      drag.y = at.y;
       drag.moved += Math.hypot(dx, dy);
-      if (drag.pan) this.view.pan(dx, dy);
-      else this.view.orbit(dx, dy);
+      if (!drag.pan) this.view.orbit(dx, dy);
+      else if (this.view.cameraFixed()) {
+        // Once per drag, past the click slop.
+        if (!drag.hinted && drag.moved > CLICK_SLOP_PX) {
+          drag.hinted = true;
+          this.emit('viewFixedHint', null);
+        }
+      } else if (this.view.pan(dx, dy)) c.dataset['gesture'] = 'pan3d';
       // A drag moves the camera: the hover is cleared until the pointer rests again.
       if (drag.moved > CLICK_SLOP_PX) leave();
     };
+    const end = (): void => {
+      release();
+      drag = null;
+      delete c.dataset['gesture'];
+    };
     const up = (e: PointerEvent): void => {
       const d = drag;
-      drag = null;
+      if (e.pointerType === 'touch') {
+        touches.delete(e.pointerId);
+        // A two-finger pan ends as a finger lifts; the other finger starts nothing.
+        if (d?.id === TWO_FINGERS) {
+          releaseOne(e.pointerId);
+          if (touches.size < 2) end();
+          return;
+        }
+      }
+      if (d !== null && e.pointerId !== d.id) return;
+      end();
+      if (d === null || e.type !== 'pointerup') return;
+      const r = c.getBoundingClientRect();
+      const x = e.clientX - r.left;
+      const y = e.clientY - r.top;
+      if (d.moved > CLICK_SLOP_PX) {
+        // A pan ends: the pointer, still over the lanes, picks again where it is.
+        // (Off the canvas, the pointerleave that follows the release clears it again.)
+        if (d.pan && e.pointerType !== 'touch') {
+          rest = { x, y };
+          hover(x, y);
+        }
+        return;
+      }
       // A click (no drag) is a Select record, as in 2D: the engine picks on the lanes as it
       // presents them (owner direction; VIZ-085).
-      if (d === null || d.pan || d.moved > CLICK_SLOP_PX || e.type !== 'pointerup') return;
-      const r = c.getBoundingClientRect();
-      this.inner.select(e.clientX - r.left, e.clientY - r.top);
+      if (d.button !== 0) return;
+      this.inner.select(x, y);
     };
     const wheel = (e: WheelEvent): void => {
       // The waterfall's camera is fixed (owner decision 2026-11-30): the wheel and a pinch pass.
       if (this.view.cameraFixed()) return;
+      e.preventDefault();
+      // A trackpad's two-finger scroll pans (a sideways component, a fractional delta, or the
+      // rest of such a gesture); a mouse notch and a pinch (Ctrl, as browsers send it) dolly.
+      const scroll =
+        !e.ctrlKey &&
+        e.deltaMode === 0 &&
+        (e.deltaX !== 0 || !Number.isInteger(e.deltaY) || e.timeStamp < scrollPanUntil);
+      if (scroll) {
+        scrollPanUntil = e.timeStamp + SCROLL_PAN_MS;
+        if (this.view.pan(-e.deltaX, -e.deltaY)) repick();
+        return;
+      }
       const r = c.getBoundingClientRect();
       this.view.wheel(e.clientX - r.left, e.clientY - r.top, e.deltaY);
-      e.preventDefault();
     };
     const dbl = (): void => {
       this.view.reset();
     };
+    // The right drag pans: no browser menu on the canvas (only there).
     const menu = (e: Event): void => {
       e.preventDefault();
     };
     // The 3D keyboard crosshair (owner decision 2026-11-30): ←/→, Home and End step the time as
-    // in 2D (an Overlay key index); ↑/↓ step the tooltip's rows (ChartFrame), Esc clears.
-    let keyAt: number | null = null;
+    // in 2D (an Overlay key index); ↑/↓ step the tooltip's rows (ChartFrame), Esc clears. With
+    // Shift the arrows pan the view 5 % of the plot (owner decision 2026-12-01).
     const keyTarget = this.keyTarget3d ?? c;
     const key = (e: KeyboardEvent): void => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const step = e.shiftKey ? PAN_KEYS[e.key] : undefined;
+      if (step !== undefined) {
+        e.preventDefault();
+        if (this.view.cameraFixed()) this.emit('viewFixedHint', null);
+        else if (this.view.panStep(step[0], step[1])) repick();
+        return;
+      }
       const n = this.inner.stage()?.pickCount ?? 0;
       let next: number | null = null;
       if (e.key === 'ArrowRight') next = keyAt === null ? 0 : keyAt + 1;
@@ -610,6 +753,9 @@ export class ControlledFrame implements ChartFrame {
     c.addEventListener('pointerleave', leave);
     keyTarget.addEventListener('keydown', key);
     this.view3dInput = () => {
+      // Off (3D left, or the Close froze the frame): a drag in progress lets the pointer go.
+      end();
+      touches.clear();
       c.removeEventListener('pointerleave', leave);
       keyTarget.removeEventListener('keydown', key);
       c.removeEventListener('pointerdown', down);

@@ -25,7 +25,7 @@
   "budgets": {
     "initialJs": 240000,
     "initialCss": 30000,
-    "lazyChunk": 124000,
+    "lazyChunk": 125000,
     "editorChunk": 175000,
     "fonts": 150000,
     "totalExceptEngine": 1200000,

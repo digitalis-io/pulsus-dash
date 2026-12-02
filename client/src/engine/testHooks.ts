@@ -18,6 +18,8 @@ export function installTestHooks(b: Backend): void {
       parse(await b.hook((req) => ({ t: 'probe-instances', req, id: frameNo(frameId), p }))),
     counters: async (frameId: string) =>
       parse(await b.hook((req) => ({ t: 'probe-counters', req, id: frameNo(frameId) }))),
+    /** The frame's last View record (its camera: the mode, progress and pose); null: none. */
+    view: async (frameId: string) => Promise.resolve(b.frameOf(frameId)?.lastView ?? null),
     nextDrawn: (frameId: string) =>
       new Promise<number>((resolve) => {
         const f = b.frameOf(frameId);
