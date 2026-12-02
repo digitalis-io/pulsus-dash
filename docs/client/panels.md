@@ -910,13 +910,109 @@ stored `auto` panel passes the default set (`SHIPPED_VIS`, no bullet), so it sta
 Explore `EXPLORE_VIS`, both with `bullet`. A board panel runs range queries, which row 7 never
 matches, so the preview shows a bullet for an instant or scalar answer.
 
+## Grouped and stacked bars (#434)
+
+A bar chart with `groupBy` (board spec v30, the [options](boards.md#grouped-and-stacked-bar-charts-the-options-434))
+splits each category into groups: side by side (`groupMode: 'grouped'`), stacked (`stacked`) or
+stacked to 100 % (`percent`). Implements T22-035 to T22-037 (the model of [T22
+§4.9](../../designs/technical/T22-value-categorical-and-table-panels.md#49-grouped-and-stacked-bar-charts-167),
+VIZ-005, VIZ-037). Without `groupBy` nothing changes: `model.groups` is null and the fit is
+today's. Drawing (patterns, legend, keys, filters, Inspector, editor) is E2 (#435), 3D E3 (#436).
+
+**The model** (`barchartModel`, once per result and options, pure, inside `panelRun.ts`'s model
+cache). `categoryRows` runs with `exclude: groupBy`, so the effective label (T22-005) is found
+without the group label (`version` on `sum by (version, region)`); mark names stay T22-004's. Then
+`vis/barGroups.ts`:
+
+1. `groupMarks(rows, by, label)` gives each mark structural keys: the category `['c', id]` of its
+   label value (`['s', pairs]`, its sorted label pairs without `by`, when there is no label) and
+   the group `['g', id]` of its `by` value, `id` being `['a']` (absent), `['e']` (`''`) or
+   `['v', raw]`. Marks sharing a (category, group) slot get `['d', id, [[k, id], …]]` from their
+   shortest distinguishing labels (T22-004), plus the series key when another mark in the slot has
+   the same labels (a multi-query panel's refs):
+   each becomes its own group, and marks are never summed. Names are display only and never keys:
+   a literal value `eu · pod="a"` and a generated one stay two groups (`(1)`, `(2)` in key order).
+2. `groupOrder(marks, by)`: groups by Σ|v| over their finite marks (descending), then name, then
+   key. Names: the raw value (`shownRaw`, quoted when it equals `<label> absent`), `<label>=""`,
+   `<label> absent`, or the base and ` · ` with its parts.
+3. `capGroups(marks, groups, mode)` (T22-036): grouped mode with more than 7 groups keeps, while
+   slots remain, the group of the maximum finite value, then the minimum's, then the groups with a
+   mark in the worst non-OK state (by their count, then group order), then the rest in group order.
+   Drawn groups keep group order. Stacks draw every group.
+4. `categoryPlans(marks, cap, mode, sort, label)`: one plan per category of the drawn groups' marks
+   (a category with only omitted marks is dropped). Grouped: the value is the largest-|v| finite
+   mark's; stacks: the overflow-safe total. The state is the worst of its marks. Sorted by `sort`
+   on the totals (`compareScaled`, NaN last), by name, or in first-seen order.
+
+**Overflow-safe totals** (`Scaled`, as the pie's `pieWhole`): a value is `scale × sum` with `scale`
+the largest |part|. `scaledSum`, `compareScaled` (a total order at every magnitude: signs first, an exact
+zero apart, then log magnitudes, and the ratio of the smaller scale to the larger only when those
+are within 1e-12, so a cancelled 1e308 pile still sorts below a 1e-100 one), `scaledValue` (±`MAX_VALUE` and `atLeast` when it overflows; a total reads `≥`) and
+`inUnits`. A pile of two 1e308 parts sorts, caps and lays out without ∞.
+
+**The fit** (`fitBarchart` → `fitGrouped`, per cell size):
+
+| Step | Rule |
+|---|---|
+| Band, cap | grouped: max(14, 6 × drawn groups) px, stacks 14 px; `cap = barCap(extent, band)`; `tooSmall` as today over the categories |
+| Category cap | `capMarks(categories, cap, compareScaled on totals)` (T22-006: max, min, worst, then sort order) |
+| Percent fallback | a drawn part negative or not finite → the panel is `stacked`, `percentFallback` (`Negative values: shown as stacked`) |
+| Domain ends | fixed `min`/`max` (`resolveBounds`) else min(0, …), max(0, …) over the thresholds and the drawn marks (grouped) or the pile ends Σ⁺ and Σ⁻ (stacked); percent always [0, 1] (shares: no thresholds, no fixed bounds) |
+| Value scale | auto: M, the largest of the ends, the drawn marks and the pile ends; fixed bounds: the larger fixed end alone, every mark and pile end clamped to the bounds (unclamped Scaled compares count `outside`) before it is put in units, so a nonzero fixed span never underflows; `{1, 1}` when 0. `domain` is in units of M, so within [−1, 1] |
+| Positions | `pos(u) = clamp((u − domain.min) / spanUnits × along, 0, along)`; 0 with no span; never NaN |
+| Label stages | names, then value labels, then `tooSmall`, on one axis row per drawn category |
+
+`stackPile(plan, groups, options)` (T22-037), per part in group order: a non-finite part goes to
+`noData`; positive values pile up from 0 and negative down from 0. An OK part of group index ≥ 7,
+or thinner than 6 px (percent: share × along) unless clipped by the fixed bounds, merges into
+`other + (n)` at the top or `other − (n)` at the bottom (key `other+:<category key>`, state null,
+its members). A non-OK part never merges and keeps its true extent; any segment under 6 px has a
+leader. Percent extents are shares of the finite parts' whole.
+
+**The interim until E2.** Every grouped fit (all three modes) is `notice: 'groupedPending'` (or
+`tooSmall`): nothing counts as drawn, so the meter reads `showing 0 of N` and every table row
+`no`. `CategoryChart` shows the focusable `[data-grouped-pending]` notice ("Grouped and stacked bars
+arrive in a later build; open the table view for the values", label `<title>: grouped bars not
+drawn yet`) in place of a `ChartFrame`; Shift+T opens the table of every mark. The fit's `grouped`
+(`GroupedFit`: mode, band, domain, value scale, drawn groups, bars or piles per category) and
+`planned` (the drawn rows in draw order, their table rows and coverage) are what E2 draws.
+
+**The meter.** `Coverage.categories` (the category cap's counts) and `Coverage.groups` (the group
+cap, absent when no group was omitted) replace the mark-level part: `showing 2 of 5 categories;
+kept min, max` (if cut), then `groupCoverageText`: `showing 7 of 10 groups; kept max (r9), min (r0),
+1 of 1 group with failing`, `kept max and min (us)` for one group, and `; 3 groups with failing not
+shown`. `other ±` members count as drawn.
+
+**Limits.** 7 groups drawn (grouped), 200 categories (`BAR_CAP`), 6 px least segment, a 14 px
+least band, 6 px per drawn group. `barchartModel` with groups and its fit over 2 000 series:
+≤ 16 ms (`vis/barchart.perf.test.ts`, the `perf` project, run after the other test files).
+
+| T22 | Here |
+|---|---|
+| T22-035 groups and slots | `groupMarks`, `groupOrder`, `categoryPlans`, the band and the category cap |
+| T22-036 the group cap | `capGroups`, `groupCoverageText` |
+| T22-037 stacks and `other ±` | `stackPile`, the percent fallback |
+| T22-006 the meter | `Coverage.categories`, `Coverage.groups`, `coverageText` |
+
+**Tests.** `unit:grouped-plan` (`vis/barchart.test.ts`: groups and order, slot duplicates, absent
+vs literal, empty vs absent category, literal = generated, the category cap on totals, range with a
+reducer, ungrouped; `vis/barGroups.test.ts`: the scaled cap and order; `vis/barchart.perf.test.ts`:
+2 000 series), `unit:group-cap` (`barGroups.test.ts`, and the table and stacked cases in
+`barchart.test.ts`), `unit:stack-other` (piles, index ≥ 7, tiny and zero spans, stack-small;
+1e308, mixed-sign, fixed bounds, percent and the table in `barchart.test.ts`), `unit:coverage-text`
+(`reduce.test.ts`), `unit:grouped-pending` (`charts/CategoryChart.test.tsx`) and
+`unit:grouped-pending-board` (`pages/board/PanelFrame.grouped.test.tsx`). Fixtures `GROUPED`,
+`GROUPED_PODS`, `GROUPED10`, `grouped10Marks` and `grouped10FailingMarks` are in
+`dev/categorySynth.ts`.
+
 ## Designs
 
 - [T22](../../designs/technical/T22-value-categorical-and-table-panels.md): T22-003, T22-004
   (names, visible labels), T22-005, T22-006 (cap, drawn cap, `tooSmall`, meter), T22-007 (the
   filter decision), T22-011 (tooltip lines), T22-012 (the baseline window and run), T22-013 (rows,
   CSV and the table view), T22-014 (facts), §4.1, §4.2, §4.3, §4.5 row 11 (by surface), §5.1,
-  §5.2, §6.1, §10.3; T22-031 (row 7), T22-032 and T22-033 (the gauge and bullet plans), §4.8.
+  §5.2, §6.1, §10.3; T22-031 (row 7), T22-032 and T22-033 (the gauge and bullet plans), §4.8;
+  T22-035 to T22-037 and §4.9 (grouped and stacked bars, #434).
 - [ADR-0029](../../designs/adr/0029-bar-chart-keys-and-brush.md) (the keys and the brush).
 - [ADR-0051](../../designs/adr/0051-chart-seam-stat-tiles.md) (the stat tiles' seam, grid and
   modes); T22 §10.4 (I2).

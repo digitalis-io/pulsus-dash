@@ -122,10 +122,13 @@ var (
 	// decides which kinds take the key.
 	queryTypes = []string{"range", "instant"}
 	// A histogram's enums (board spec v21, #208, T21 §5).
-	binModes    = []string{"auto", "count", "width"}
-	scales      = []string{"linear", "log"}
-	groupModes  = []string{"stack", "overlay"}
-	cumulatives = []string{"none", "cdf", "ecdf"}
+	binModes   = []string{"auto", "count", "width"}
+	scales     = []string{"linear", "log"}
+	groupModes = []string{"stack", "overlay"}
+	// barGroupModes are a bar chart's group modes (board spec v30, the grouped-bars version, #434,
+	// T22 §4.9.2; the client's OPTION_VALUES.barGroupMode).
+	barGroupModes = []string{"grouped", "stacked", "percent"}
+	cumulatives   = []string{"none", "cdf", "ecdf"}
 	// gradientModes and stackModes are a line's fill gradient and stacking (board spec v20, #405,
 	// T27 §6); stackGroupPattern is the client's STACK_GROUP.
 	gradientModes     = []string{"none", "opacity", "hue", "scheme"}
@@ -547,6 +550,9 @@ func (v *validator) vis(pointer string, vis Vis) {
 		if vis.Kind == "histogram" {
 			v.histogramOptions(pointer+"/options", *vis.Options)
 		}
+		if vis.Kind == "barchart" {
+			v.barchartOptions(pointer+"/options", *vis.Options)
+		}
 	}
 	if vis.Axes != nil {
 		v.axes(pointer+"/axes", vis.Kind, *vis.Axes)
@@ -804,6 +810,28 @@ func (v *validator) histogramOptions(pointer string, o Options) {
 	}
 	enum("groupMode", o.GroupMode, groupModes)
 	enum("cumulative", o.Cumulative, cumulatives)
+}
+
+// barchartOptions checks a bar chart's groups (board spec v30, the grouped-bars version, #434, T22
+// §4.9.2; the client's barchartRules), each with one error at its key: groupBy null or a label key
+// other than a non-empty categoryBy; groupMode listed and only with groupBy.
+func (v *validator) barchartOptions(pointer string, o Options) {
+	if o.GroupBy != nil {
+		v.str(pointer+"/groupBy", *o.GroupBy, func(s string) string {
+			if !labelPattern.MatchString(s) || (o.CategoryBy != nil && *o.CategoryBy != "" && s == *o.CategoryBy) {
+				return optionKey("groupBy")
+			}
+			return ""
+		})
+	}
+	if o.GroupMode != nil {
+		v.str(pointer+"/groupMode", *o.GroupMode, func(s string) string {
+			if !slices.Contains(barGroupModes, s) || o.GroupBy == nil {
+				return optionKey("groupMode")
+			}
+			return ""
+		})
+	}
 }
 
 // validLocation reports whether a geomap's location is valid (the client's validLocation, T24

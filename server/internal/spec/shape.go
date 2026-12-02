@@ -195,7 +195,7 @@ var (
 		"heatmap":       {},
 		"stat":          {"reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "colourMode", "textMode", "graphMode", "queryType"},
 		"logs":          {"wrap", "order", "rowLabels", "level", "minimap", "prettify", "dedupe"},
-		"barchart":      {"reducer", "baselineOffset", "categoryBy", "sort", "orientation", "valueLabels", "min", "max", "queryType"},
+		"barchart":      {"reducer", "baselineOffset", "categoryBy", "sort", "orientation", "valueLabels", "min", "max", "groupBy", "queryType", "groupMode"},
 		"pie":           {"reducer", "categoryBy", "sort", "donut", "labels", "parts", "queryType"},
 		"text":          {"mode", "content", "language"},
 		"clock":         {"zones", "hourCycle", "seconds", "date", "countdown"},

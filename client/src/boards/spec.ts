@@ -1,5 +1,5 @@
 /**
- * Board spec v29 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
+ * Board spec v30 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
  * Part 1 §3.2–3.4, v4 by plan #215 §3.7: tags, accepted and kept; v5 by plan #198 Part 1 §4.1:
  * widgets, query optional, text and clock; v6 by plan #216 Part 1 §4.1: the board list; v7 by plan
  * #234 Part 1 §3.3: the geomap; v8, the units version, by #290 §3.1: `vis.unit`; v9, the variables
@@ -20,7 +20,8 @@
  * `gauge` and `bullet`, a bullet's `target` and a gauge's `bands`; v27, the colour-by version, by
  * #484: a line's `colourBy`; v28, the rank version, by #543: a query's `rankBy`; v29, the
  * instant-kinds version, by #551: `options.queryType` on a bar chart, pie, bar gauge and
- * histogram): the server's validator
+ * histogram; v30, the grouped-bars version, by #434: a bar chart's `groupBy` and `groupMode`):
+ * the server's validator
  * (`server/internal/spec/shape.go`, `validate.go`) ported to parsed JSON, canonical JSON and panel
  * ids. The two are held together by the shared fixtures `api/fixtures/board-spec/`.
  *
@@ -852,6 +853,7 @@ function checkRules(c: Collector, b: BoardSpec): void {
         geomapOptions(`${pointer}/options`, v.options, (th?.steps.length ?? 0) > 0);
       }
       if (v.kind === 'histogram') histogramRules(`${pointer}/options`, v.options);
+      if (v.kind === 'barchart') barchartRules(`${pointer}/options`, v.options);
     }
     if (v.axes !== undefined) axes(`${pointer}/axes`, v.kind, v.axes);
   };
@@ -1321,6 +1323,30 @@ function checkRules(c: Collector, b: BoardSpec): void {
     enumOf('groupMode', o.groupMode, OPTION_VALUES.groupMode);
     enumOf('cumulative', o.cumulative, OPTION_VALUES.cumulative);
   };
+  // A bar chart's groups (`validate.go` `barchartOptions`, board spec v30, the grouped-bars
+  // version, #434, T22 §4.9.2): groupBy null or a label key other than a non-empty categoryBy;
+  // groupMode listed and only with groupBy; each an error at its key.
+  const barchartRules = (pointer: string, o: VisOptions): void => {
+    const invalid = (k: string): string => `board.options.${k}.invalid`;
+    const g = o.groupBy;
+    const cb = o.categoryBy;
+    if (g !== undefined && g !== null) {
+      str(`${pointer}/groupBy`, g, (x) =>
+        !FILTER_LABEL.test(x) || (cb !== undefined && cb !== '' && x === cb)
+          ? invalid('groupBy')
+          : null,
+      );
+    }
+    if (o.groupMode !== undefined) {
+      str(`${pointer}/groupMode`, o.groupMode, (x) =>
+        !(OPTION_VALUES.barGroupMode as readonly string[]).includes(x) ||
+        g === undefined ||
+        g === null
+          ? invalid('groupMode')
+          : null,
+      );
+    }
+  };
   // A clock's zones (`validate.go` `zones`): 1 to 12 at the list, then each tz and label.
   const zones = (pointer: string, list: readonly ClockZone[]): void => {
     const invalid = 'board.options.zones.invalid';
@@ -1486,6 +1512,8 @@ export function optionValueValid(kind: PanelVisKind, key: OptionKey, v: unknown)
   if (key === 'dash') options['lineStyle'] = 'dash';
   // A connect span is checked with connect, the mode it belongs to (board spec v23).
   if (key === 'connectBelowMs') options['nulls'] = 'connect';
+  // A bar chart's group mode is checked with a group label, the key it belongs to (board spec v30).
+  if (kind === 'barchart' && key === 'groupMode') options['groupBy'] = 'g';
   options[key] = v;
   const panel = {
     id: 'p-1',
