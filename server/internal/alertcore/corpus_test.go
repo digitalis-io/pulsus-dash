@@ -28,7 +28,8 @@ var corpusCaseNames = func() []string {
 		"firing-marks-fired-count", "ignore-flap-window-expires", "ignore-silence-maintenance",
 		"error-alert", "error-keeplast", "error-ok", "absence", "range", "change",
 		"flags-silence-maintenance", "paused", "pause-resume-window", "flapping-8m",
-		"flapping-8m-damped", "flapping-1m-damped", "flapping-damped-flip-back", "flapping-clears",
+		"flapping-8m-damped", "flapping-1m-damped", "flapping-damped-flip-back", "flapping-damped-skip",
+		"flapping-clears",
 	}
 	for _, at := range []string{"normal", "firing"} {
 		for _, what := range []string{"nodata", "error"} {
