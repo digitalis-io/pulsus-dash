@@ -13,6 +13,22 @@ export type FetchPriority = 'high' | 'auto' | 'low';
 
 export const MAX_IN_FLIGHT = 6;
 export const MAX_LOW_IN_FLIGHT = 4;
+
+/** The scheduler's caps. */
+export interface Limits {
+  readonly inFlight: number;
+  readonly lowInFlight: number;
+}
+export const HTTP1_LIMITS: Limits = { inFlight: 6, lowInFlight: 4 };
+export const MULTIPLEXED_LIMITS: Limits = { inFlight: 16, lowInFlight: 10 };
+/** A Resource Timing entry's fields the detection reads. */
+export interface TimingEntry {
+  readonly name: string;
+  readonly nextHopProtocol?: string;
+}
+// Stubs (#554, tests first).
+export const limitsFor = (_protocol: string | undefined): Limits => HTTP1_LIMITS;
+export const apiProtocol = (_entries: readonly TimingEntry[]): string | undefined => undefined;
 /** Interactive's share while non-interactive work waits with none running: one slot reserved. */
 const INTERACTIVE_RESERVED = MAX_IN_FLIGHT - 1;
 
@@ -61,7 +77,7 @@ interface Running {
 
 const abortError = (): DOMException => new DOMException('cancelled', 'AbortError');
 
-export function createScheduler(): Scheduler {
+export function createScheduler(_limits?: () => Limits): Scheduler {
   const queues: Record<RangeClass, Job[]> = {
     interactive: [],
     refine: [],

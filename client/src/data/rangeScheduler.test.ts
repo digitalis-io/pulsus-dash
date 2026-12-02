@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  MAX_IN_FLIGHT,
-  MAX_LOW_IN_FLIGHT,
+  HTTP1_LIMITS,
+  MULTIPLEXED_LIMITS,
+  apiProtocol,
   createScheduler,
+  limitsFor,
   type FetchPriority,
+  type Limits,
   type RangeClass,
 } from './rangeScheduler';
 
@@ -17,8 +20,8 @@ interface Probe {
 }
 
 /** Jobs that run until the test finishes them; counts what runs. */
-function harness() {
-  const s = createScheduler();
+function harness(limits: Limits) {
+  const s = createScheduler(() => limits);
   const probes = new Map<string, Probe>();
   const running = new Set<string>();
   let maxRunning = 0;
@@ -64,11 +67,17 @@ const flush = async (): Promise<void> => {
   for (let i = 0; i < 5; i++) await Promise.resolve();
 };
 
-describe('rangeScheduler (#304 §4.6, §A.10)', () => {
+describe.each([
+  ['http/1.1', HTTP1_LIMITS],
+  ['h2', MULTIPLEXED_LIMITS],
+] as const)('rangeScheduler at %s sizes (#304 §4.6, §A.10; #554)', (_name, L) => {
+  const MAX_IN_FLIGHT = L.inFlight;
+  const MAX_LOW_IN_FLIGHT = L.lowInFlight;
+
   it('scheduler caps', async () => {
-    const h = harness();
-    for (let i = 0; i < 10; i++) h.add(`i${String(i)}`, 'interactive');
-    for (let i = 0; i < 10; i++) h.add(`p${String(i)}`, 'prefetch');
+    const h = harness(L);
+    for (let i = 0; i < 20; i++) h.add(`i${String(i)}`, 'interactive');
+    for (let i = 0; i < 20; i++) h.add(`p${String(i)}`, 'prefetch');
     await flush();
     expect(h.running.size).toBe(MAX_IN_FLIGHT);
     expect(h.lowRunning()).toBe(0);
@@ -90,31 +99,32 @@ describe('rangeScheduler (#304 §4.6, §A.10)', () => {
   });
 
   it('scheduler preempts', async () => {
-    const h = harness();
-    for (let i = 0; i < 4; i++) h.add(`low${String(i)}`, 'prefetch');
+    const h = harness(L);
+    const low = MAX_LOW_IN_FLIGHT;
+    const newest = `low${String(low - 1)}`;
+    for (let i = 0; i < low; i++) h.add(`low${String(i)}`, 'prefetch');
     await flush();
-    h.add('a', 'interactive');
-    h.add('b', 'interactive');
+    const fill = MAX_IN_FLIGHT - low;
+    for (let i = 0; i < fill; i++) h.add(`a${String(i)}`, 'interactive');
     await flush();
-    expect(h.running.size).toBe(6);
-    expect(h.lowRunning()).toBe(4);
+    expect(h.running.size).toBe(MAX_IN_FLIGHT);
+    expect(h.lowRunning()).toBe(low);
     h.add('c', 'interactive');
     await flush();
-    expect(h.probes.get('low3')?.aborted).toBe(1);
+    expect(h.probes.get(newest)?.aborted).toBe(1);
     expect(h.probes.get('low0')?.aborted).toBe(0);
     expect(h.running.has('c')).toBe(true);
-    expect(h.lowRunning()).toBe(3);
+    expect(h.lowRunning()).toBe(low - 1);
     // The preempted job is requeued and runs again once there is room.
-    h.probes.get('a')?.finish();
-    h.probes.get('b')?.finish();
+    for (let i = 0; i < fill; i++) h.probes.get(`a${String(i)}`)?.finish();
     h.probes.get('c')?.finish();
     await flush();
-    expect(h.probes.get('low3')?.started).toBe(2);
+    expect(h.probes.get(newest)?.started).toBe(2);
   });
 
   it('sustained interactive', async () => {
     // Virtual time: each job ends 50 ms after it starts; the test steps 10 ms at a time.
-    const s = createScheduler();
+    const s = createScheduler(() => L);
     let now = 0;
     const due: { at: number; done: () => void }[] = [];
     const sleep50 = (signal: AbortSignal) =>
@@ -137,7 +147,7 @@ describe('rangeScheduler (#304 §4.6, §A.10)', () => {
         cls: 'interactive',
         run: async (signal) => {
           interactiveRunning++;
-          if (lowQueued > 0 && interactiveRunning > 5) interactiveOverReserve = true;
+          if (lowQueued > 0 && interactiveRunning > MAX_IN_FLIGHT - 1) interactiveOverReserve = true;
           try {
             await sleep50(signal);
           } finally {
@@ -162,9 +172,14 @@ describe('rangeScheduler (#304 §4.6, §A.10)', () => {
         },
       });
     }
-    for (let i = 0; i < 12; i++) interactive();
+    for (let i = 0; i < 2 * MAX_IN_FLIGHT; i++) interactive();
     for (now = 0; now < 2000; now += 10) {
-      for (let n = 0; n < 6 && s.stats().queued - lowQueued < 6; n++) interactive();
+      for (
+        let n = 0;
+        n < MAX_IN_FLIGHT && s.stats().queued - lowQueued < MAX_IN_FLIGHT;
+        n++
+      )
+        interactive();
       for (const d of due.filter((x) => x.at <= now)) {
         due.splice(due.indexOf(d), 1);
         d.done();
@@ -176,7 +191,9 @@ describe('rangeScheduler (#304 §4.6, §A.10)', () => {
     expect(lowAlways).toBe(true);
     expect(interactiveOverReserve).toBe(false);
   });
+});
 
+describe('rangeScheduler (#304 §4.6, §A.10)', () => {
   it('exec runs interactive and its signal cancels', async () => {
     const s = createScheduler();
     const c = new AbortController();
@@ -196,5 +213,51 @@ describe('rangeScheduler (#304 §4.6, §A.10)', () => {
     await expect(p).rejects.toThrow();
     expect(aborted).toBe(true);
     expect(s.stats().inFlight).toBe(0);
+  });
+});
+
+describe('connection limits (#554)', () => {
+  it('limits by protocol', () => {
+    expect(limitsFor('http/1.1')).toEqual({ inFlight: 6, lowInFlight: 4 });
+    expect(limitsFor(undefined)).toEqual({ inFlight: 6, lowInFlight: 4 });
+    expect(limitsFor('')).toEqual({ inFlight: 6, lowInFlight: 4 });
+    expect(limitsFor('http/1.0')).toEqual({ inFlight: 6, lowInFlight: 4 });
+    expect(limitsFor('h2')).toEqual({ inFlight: 16, lowInFlight: 10 });
+    expect(limitsFor('h3')).toEqual({ inFlight: 16, lowInFlight: 10 });
+  });
+
+  it('protocol of the latest API response', () => {
+    const base = 'https://dash.example';
+    expect(apiProtocol([])).toBeUndefined();
+    // Non-API resources and empty values (no Timing-Allow-Origin, a cache hit) do not count.
+    expect(
+      apiProtocol([
+        { name: `${base}/assets/app.js`, nextHopProtocol: 'h2' },
+        { name: `${base}/api/dash/v1/bootstrap`, nextHopProtocol: '' },
+        { name: `${base}/api/dash/v1/bootstrap` },
+      ]),
+    ).toBeUndefined();
+    expect(
+      apiProtocol([
+        { name: `${base}/api/dash/v1/bootstrap`, nextHopProtocol: 'http/1.1' },
+        { name: `${base}/api/dash/v1/boards`, nextHopProtocol: 'h2' },
+        { name: `${base}/assets/app.js`, nextHopProtocol: 'h3' },
+        { name: `${base}/api/dash/v1/me`, nextHopProtocol: '' },
+      ]),
+    ).toBe('h2');
+    expect(apiProtocol([{ name: 'not a url', nextHopProtocol: 'h2' }])).toBeUndefined();
+  });
+
+  it('the scheduler reads its limits when it pumps', async () => {
+    let limits = HTTP1_LIMITS;
+    const s = createScheduler(() => limits);
+    const run = () => new Promise<void>(() => undefined);
+    for (let i = 0; i < 20; i++) s.submit({ key: `i${String(i)}`, cls: 'interactive', run });
+    await flush();
+    expect(s.stats().inFlight).toBe(6);
+    limits = MULTIPLEXED_LIMITS;
+    s.submit({ key: 'x', cls: 'interactive', run });
+    await flush();
+    expect(s.stats().inFlight).toBe(16);
   });
 });
