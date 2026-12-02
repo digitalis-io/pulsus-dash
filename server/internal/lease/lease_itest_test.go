@@ -253,12 +253,12 @@ func TestLeaseDeposedWriteRejected(t *testing.T) {
 // lease calls' errors and durations.
 type recStore struct {
 	lease.Store
-	db                    *store.Db
-	after, before         func()
-	mu                    sync.Mutex
-	pid                   int32
-	acquireErrs           []error
-	renewTook             []time.Duration
+	db            *store.Db
+	after, before func()
+	mu            sync.Mutex
+	pid           int32
+	acquireErrs   []error
+	renewTook     []time.Duration
 }
 
 func newRecStore(db *store.Db, after, before func()) *recStore {

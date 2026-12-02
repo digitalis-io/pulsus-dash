@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -441,10 +442,10 @@ func TestLeaseStateMachine(t *testing.T) {
 	t.Run("release-preempts", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			f := newFake()
-			var renewEnd time.Duration
+			var renewEnd atomic.Int64
 			f.renew = func(ctx context.Context, _ core.Fence, _ int) (time.Time, time.Time, bool, error) {
 				<-ctx.Done()
-				renewEnd = f.since()
+				renewEnd.Store(int64(f.since()))
 				return time.Time{}, time.Time{}, false, ctx.Err()
 			}
 			h := start(t, f, defaultParams, 0.5)
@@ -455,8 +456,8 @@ func TestLeaseStateMachine(t *testing.T) {
 			}
 			cancel()
 			synctest.Wait()
-			if renewEnd != 5500*time.Millisecond {
-				t.Errorf("renewal cancelled at %v, want 5.5s", renewEnd)
+			if got := time.Duration(renewEnd.Load()); got != 5500*time.Millisecond {
+				t.Errorf("renewal cancelled at %v, want 5.5s", got)
 			}
 			if got := f.of("release"); !eqDur(got, secs(5.5)) {
 				t.Errorf("releases at %v, want one at 5.5s", got)
@@ -504,19 +505,19 @@ func TestLeaseStateMachine(t *testing.T) {
 	t.Run("acquire-timeout", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			f := newFake()
-			var end time.Duration
+			var end atomic.Int64
 			f.acquire = func(ctx context.Context, n int, _ time.Time) (core.AcquireResult, error) {
 				if n > 1 {
 					return held(time.Now(), time.Hour), nil
 				}
 				<-ctx.Done()
-				end = f.since()
+				end.Store(int64(f.since()))
 				return core.AcquireResult{}, ctx.Err()
 			}
 			h := start(t, f, defaultParams, 0.5)
 			time.Sleep(time.Second)
-			if end != 500*time.Millisecond {
-				t.Errorf("blocked attempt cancelled at %v, want 500ms", end)
+			if got := time.Duration(end.Load()); got != 500*time.Millisecond {
+				t.Errorf("blocked attempt cancelled at %v, want 500ms", got)
 			}
 			h.stop(t)
 		})
