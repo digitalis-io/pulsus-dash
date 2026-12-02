@@ -5,7 +5,8 @@ The Pulsus Dash server is one Go binary, `pulsus-dash`, in `server/`
 Postgres, applies migrations and seeds the first organisation, verifies and serves the embedded
 web client, and serves health, readiness, the version, the client's bootstrap, CSP reports and the
 [boards API](boards-api.md) (boards with versions and an audit trail, starred and recent boards)
-and the [annotations API](annotations-api.md) (the event markers boards draw on their time panels).
+the [annotations API](annotations-api.md) (the event markers boards draw on their time panels)
+and the [alert rules API](alert-rules-api.md) (versioned alert rules with optional board links).
 It serves the PromQL query, completion and data-source check routes from PulsusDB through its one
 client ([the PulsusDB page](pulsusdb.md)); start-up and readiness never contact PulsusDB
 ([T06-026](../../designs/technical/T06-bff-architecture.md)). Authentication comes in a later issue.
@@ -71,7 +72,9 @@ embedded in the binary.
    named but not available in this release:
    `role "api" is not available in this release: only "all" is supported`. Any other value is
    `unknown role "bogus" (want all, api, worker, evaluator, notifier or ai)`. Both exit 2.
-3. Build the logger and resolve the app role's URL (exit 2).
+3. Build the logger and resolve the app role's URL, and `alerting.lease.dsn_ref` when set (exit 2).
+   An invalid lease URL exits 2 with `config: alerting.lease.dsn_ref: invalid connection string`
+   once the pool is opened in step 5.
 4. Verify the client assets before Postgres is contacted or a listener opens
    ([ADR-0016](../../designs/adr/0016-asset-integrity-verified-by-bff.md)); see
    [start-up verification](#start-up-verification). A binary without embedded assets exits 1 with
@@ -88,8 +91,12 @@ embedded in the binary.
 8. The first-run seed must exist: `database is not initialised; run pulsus-dash migrate`.
 9. Listen on `server.listen`, then log `msg=listening addr=…`. If `server.public_url` is set,
    start the [public-URL self-check](#public-url-self-check).
-10. Serve until SIGINT or SIGTERM, then drain for at most `server.shutdown_grace`. Exit 1 if the
-   drain times out.
+10. Start the [alerting leader candidate](alerting-leader.md): the lease, the term loop and the
+   `members` heartbeat. A replica whose lease connections are not session-affine keeps serving
+   without candidacy.
+11. Serve until SIGINT or SIGTERM, then drain for at most `server.shutdown_grace`. The alerting
+   handover runs beside the HTTP drain: a standby leads within 2 s
+   ([shutdown](alerting-leader.md#shutdown)). Exit 1 if the drain times out.
 
 **`migrate`** connects as the owner role and prints its progress on stdout. See
 [the database page](database.md#migrate) for the lock, the N+1 window and the seed.
@@ -105,7 +112,7 @@ embedded in the binary.
 | Database more than one version ahead | `database schema version 4 is ahead of this binary (latest 2); refusing to migrate outside the N+1 window` (exit 1) |
 
 **`config check`** runs the same loading and validation as the command named by `--for`. It also
-resolves every set Postgres reference and checks the roles for `serve`. It never connects to
+resolves every set Postgres reference (and `alerting.lease.dsn_ref` when set) and checks the roles for `serve`. It never connects to
 anything. With `--for migrate` it also checks the seed settings and prints problems as
 `warning: <message> (used only to seed a new database)` without failing, because they matter only
 when `migrate` meets an empty database.
@@ -133,6 +140,10 @@ its default.
 | `pulsusdb.tenant_concurrency` | `16` | 1 to 1024: PulsusDB calls in flight per tenant binding ([tenant concurrency](pulsusdb.md#tenant-concurrency)) | `serve` |
 | `client.http2_in_flight` | `16` | 6 to 64 (`must be between 6 and 64`): board range requests in flight when the browser reaches the API over HTTP/2 or HTTP/3, sent in the [bootstrap](#bootstrap) | — |
 | `client.http2_low_in_flight` | `10` | at least 1 and less than `client.http2_in_flight` (`must be at least 1 and less than client.http2_in_flight`): of them non-interactive | — |
+| `alerting.lease.renew` | `5s` | 1 s to 10 s (`must be between 1s and 10s`) | — |
+| `alerting.lease.poll` | `2s` | 500 ms to 10 s (`must be between 500ms and 10s`) | — |
+| `alerting.lease.dsn_ref` | `""` | optional secret reference for the lease connections (default: `postgres.app_url_ref`); direct or session-mode only ([lease connections](alerting-leader.md#lease-connections)) | — |
+| `alerting.lease.ttl` | `15s` | at least 3 × `renew` and `renew` + 5 s; `ttl` + `poll` + 3 s at most 30 s ([alerting leader](alerting-leader.md#configuration)) | — |
 | `bootstrap.org_slug` | `default` | seed only: `^[a-z0-9-]{1,40}$` | — |
 | `bootstrap.org_name` | `Default organisation` | seed only: 1 to 200 characters | — |
 | `log.level` | `info` | `debug`, `info`, `warn`, `error` | — |
@@ -195,6 +206,7 @@ Requests are matched in this order:
 | `GET /healthz`, `/startupz`, `/readyz`, `GET /api/dash/v1/version`, `GET /api/dash/v1/bootstrap` | the API routes below |
 | `/api/dash/v1/boards…`, `/api/dash/v1/me/starred-boards…`, `/api/dash/v1/me/recent-boards…` | the [boards API](boards-api.md) |
 | `GET`, `POST /api/dash/v1/annotations`, `DELETE /api/dash/v1/annotations/{id}` | the [annotations API](annotations-api.md) |
+| `/api/dash/v1/alerting/rules…` | the [alert rules API](alert-rules-api.md) |
 | `POST /api/dash/v1/csp-report` | [CSP reports](#csp-reports) |
 | `POST /api/dash/v1/query/promql/{range,instant}`, `GET /api/dash/v1/prom/{labels,label/{name}/values,series,metadata}`, `POST /api/dash/v1/query/logql/{range,volume}`, `GET /api/dash/v1/logs/{labels,label/{name}/values,series}`, `GET /api/dash/v1/datasource/check` | [the PulsusDB routes](pulsusdb.md#routes) |
 | `GET`/`HEAD /assets/*` | the file from the verified set with the asset headers; not in the set, or no set → 404 envelope |
@@ -433,16 +445,21 @@ header was written is logged with `status=499`. PulsusDB calls add one `msg=puls
 |---|---|
 | `cmd/pulsus-dash` | the CLI; `run(ctx, runEnv)` makes every command testable in-process |
 | `internal/config` | loading, strictness, secret references, seed settings |
-| `internal/core` | shared types: `OrgID`, tenant bindings, build info, the actor and `RequestCtx` (with the tenant, principal and data scope of PulsusDB calls), the password rule, the `Boards` and `Annotations` service interfaces, `PartitionState` |
+| `internal/core` | shared types: `OrgID`, tenant bindings, build info, the actor and `RequestCtx` (with the tenant, principal and data scope of PulsusDB calls), the password rule, the `Boards`, `Annotations` and `AlertRules` service interfaces, `PartitionState` |
 | `internal/spec` | the board spec v1: strict decoding, validation, the upcaster, canonical JSON and the JSON Patch ([boards API](boards-api.md#board-spec-v1)) |
 | `internal/boards` | the boards service: versions, ETags, audit events, starred and recent boards |
+| `internal/alerting/spec` | the alert rule spec (imported as `rulespec`): the raw, shape and rules passes, canonical JSON and the content hash ([alert rules API](alert-rules-api.md#the-rule-spec)) |
+| `internal/alerting/rules` | the alert rule store: versions, ETags, link rows, audit events, the `dash_alerting_rules` notification and the save-time data scope gate ([alert rules API](alert-rules-api.md)) |
+| `internal/alertlinks` | the query hash of a rule's links to board panels (T16-032) |
 | `internal/annotations` | the annotations service: list by window, create and delete with an audit event each ([annotations API](annotations-api.md)) |
-| `internal/gateway` | router, error envelope, headers, access log, panic recovery, body limit, health, version and bootstrap routes, board routes, the annotations routes, the PulsusDB routes and JSON frames, CSP reports, asset and document serving, the public-URL self-check; `api/` is generated |
+| `internal/gateway` | router, error envelope, headers, access log, panic recovery, body limit, health, version and bootstrap routes, board routes, the annotations routes, the alert rule routes, the PulsusDB routes and JSON frames, CSP reports, asset and document serving, the public-URL self-check; `api/` is generated |
 | `internal/keyhash` | the series key (T04-004) |
 | `internal/pulsusdb` | the only PulsusDB client ([PulsusDB page](pulsusdb.md)) |
 | `internal/pulsusfake`, `cmd/pulsus-fake` | the PulsusDB stand-in for tests and the dev stack ([testing against PulsusDB](../development/testing-pulsusdb.md)) |
 | `internal/gateway/static` | the embedded client tree (`-tags embedassets`), the release public keys and start-up verification; `statictest/` builds signed trees for tests |
 | `internal/store` | the only Postgres access path ([database page](database.md)); `dbgen/` is generated by sqlc |
+| `internal/lease` | the alerting leader lease: state machine, release protocol, Postgres clock ([alerting leader](alerting-leader.md)) |
+| `internal/alerting/leader` | the leader candidate: term loop with fenced `Writer`s, `members` heartbeat, shutdown order |
 | `internal/telemetry` | the logger |
 
 Lint rules (`server/.golangci.yml`) keep `pgx`, `goose` and the sqlc output inside
@@ -458,7 +475,7 @@ T06-001, T06-003, T06-016, T06-019, T06-021 (CSP report limits and the 2 MiB bod
 query routes), T06-024 and T06-026 in
 [T06](../../designs/technical/T06-bff-architecture.md); T18-001, T18-002, T18-003, T18-006 and
 T18-007 and T18-026 (`ci:go-licenses`) in [T18](../../designs/technical/T18-security.md); T19-002, T19-003, T19-005, T19-006,
-T19-007 and T19-010 in [T19](../../designs/technical/T19-deployment.md); T03-022 in
+T19-007, T19-008 and T19-010 in [T19](../../designs/technical/T19-deployment.md); T03-022 in
 [T03](../../designs/technical/T03-browser-runtime.md);
 [ADR-0014](../../designs/adr/0014-typescript-react-web-client.md) §6 and §9,
 [ADR-0015](../../designs/adr/0015-go-bff.md),

@@ -1,0 +1,343 @@
+package leader
+
+import (
+	"context"
+	"log/slog"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/lease"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
+)
+
+var params = lease.Params{TTL: 15 * time.Second, Renew: 5 * time.Second, Poll: 2 * time.Second}
+
+// fakeStore is a lease.Store whose acquire and renew are scripted; it records calls with their
+// virtual time (the tests run in synctest bubbles).
+type fakeStore struct {
+	t0      time.Time
+	openErr error
+	acquire func(n int) (core.AcquireResult, error)
+	renew   func(n int) (bool, error)
+
+	mu     sync.Mutex
+	nAcq   int
+	nRenew int
+	calls  []call
+}
+
+type call struct {
+	at   time.Duration
+	kind string
+}
+
+func newFake() *fakeStore { return &fakeStore{t0: time.Now()} }
+
+func (f *fakeStore) rec(kind string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, call{time.Since(f.t0), kind})
+}
+
+func (f *fakeStore) of(kind string) []time.Duration {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []time.Duration
+	for _, c := range f.calls {
+		if c.kind == kind {
+			out = append(out, c.at)
+		}
+	}
+	return out
+}
+
+func (f *fakeStore) order() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for _, c := range f.calls {
+		out = append(out, c.kind)
+	}
+	return out
+}
+
+func (f *fakeStore) OpenLeaseConn(context.Context) (lease.LeaseConn, error) {
+	if f.openErr != nil {
+		return nil, f.openErr
+	}
+	return fakeConn{f}, nil
+}
+func (f *fakeStore) Release(context.Context, string, uuid.UUID) (bool, error) {
+	f.rec("release")
+	return true, nil
+}
+func (f *fakeStore) Terminate(context.Context, int32) (bool, error) {
+	f.rec("terminate")
+	return true, nil
+}
+func (f *fakeStore) Listen(ctx context.Context, _ chan<- struct{}) error {
+	if f.openErr != nil {
+		return f.openErr
+	}
+	<-ctx.Done()
+	return nil
+}
+func (f *fakeStore) ClockSample(context.Context) (time.Time, time.Time, time.Time, error) {
+	n := time.Now()
+	return n, n, n, nil
+}
+func (f *fakeStore) Reserve(context.Context) (lease.Reserved, error) {
+	if f.openErr != nil {
+		return nil, f.openErr
+	}
+	return fakeReserved{f}, nil
+}
+
+type fakeReserved struct{ f *fakeStore }
+
+func (r fakeReserved) Release(ctx context.Context, k string, h uuid.UUID) (bool, error) {
+	return r.f.Release(ctx, k, h)
+}
+func (r fakeReserved) Terminate(ctx context.Context, pid int32) (bool, error) {
+	return r.f.Terminate(ctx, pid)
+}
+func (r fakeReserved) Close() {}
+
+type fakeConn struct{ f *fakeStore }
+
+func (c fakeConn) TryAcquire(_ context.Context, _ string, h uuid.UUID, ttl time.Duration) (core.AcquireResult, error) {
+	c.f.rec("acquire")
+	c.f.mu.Lock()
+	c.f.nAcq++
+	n := c.f.nAcq
+	c.f.mu.Unlock()
+	if c.f.acquire != nil {
+		return c.f.acquire(n)
+	}
+	return won(1), nil
+}
+
+func (c fakeConn) Renew(_ context.Context, _ core.Fence, ttl time.Duration) (time.Time, time.Time, bool, error) {
+	c.f.rec("renew")
+	c.f.mu.Lock()
+	c.f.nRenew++
+	n := c.f.nRenew
+	c.f.mu.Unlock()
+	now := time.Now()
+	if c.f.renew != nil {
+		ok, err := c.f.renew(n)
+		return now.Add(ttl), now, ok, err
+	}
+	return now.Add(ttl), now, true, nil
+}
+func (c fakeConn) InFlight() (int32, bool) { return 0, false }
+func (c fakeConn) Close()                  {}
+
+func won(token int64) core.AcquireResult {
+	now := time.Now()
+	return core.AcquireResult{Acquired: true, Row: core.LeaseRow{Fencing: token, AcquiredAt: now,
+		ExpiresAt: now.Add(params.TTL), PGNow: now, Live: true}}
+}
+
+// fakeMembers records heartbeats and deletions in the fake store's call log.
+type fakeMembers struct{ f *fakeStore }
+
+func (m fakeMembers) Heartbeat(context.Context, core.Member) error { m.f.rec("heartbeat"); return nil }
+func (m fakeMembers) DeleteMember(context.Context, uuid.UUID) error {
+	m.f.rec("delete-member")
+	return nil
+}
+
+// fakeFenced records the token of every fenced transaction.
+type fakeFenced struct {
+	mu     sync.Mutex
+	tokens []int64
+}
+
+func (d *fakeFenced) FencedTx(_ context.Context, _ core.OrgID, f core.Fence, _ func(context.Context, *store.OrgTx) error) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.tokens = append(d.tokens, f.Token)
+	return nil
+}
+
+func (d *fakeFenced) calls() []int64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]int64(nil), d.tokens...)
+}
+
+// logs records log messages.
+type logs struct {
+	mu   sync.Mutex
+	msgs []string
+}
+
+func (h *logs) Enabled(context.Context, slog.Level) bool { return true }
+func (h *logs) Handle(_ context.Context, r slog.Record) error {
+	h.mu.Lock()
+	h.msgs = append(h.msgs, r.Message)
+	h.mu.Unlock()
+	return nil
+}
+func (h *logs) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h *logs) WithGroup(string) slog.Handler      { return h }
+func (h *logs) count(msg string) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n := 0
+	for _, m := range h.msgs {
+		if m == msg {
+			n++
+		}
+	}
+	return n
+}
+
+var org = core.OrgID(uuid.MustParse("01938a3b-0000-7000-8000-0000000000aa"))
+
+func newCandidate(f *fakeStore, log *logs, work WorkFunc, fenced FencedDB) (*Candidate, *lease.Lease) {
+	self := core.Member{Instance: uuid.MustParse("01938a3b-0000-7000-8000-000000000001"), Name: "test", Version: "test", Roles: []string{"all"}}
+	logger := slog.New(log)
+	l := lease.New(f, core.JobAlertingLeader, self.Instance, params, lease.Options{Rand: func() float64 { return 0.5 }, Logger: logger})
+	if fenced == nil {
+		fenced = &fakeFenced{}
+	}
+	return New(Deps{Fenced: fenced, Members: fakeMembers{f}, Lease: l, Org: org, Work: work, Self: self, Logger: logger}), l
+}
+
+func TestCandidateRefusedWithoutSession(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFake()
+		f.openErr = core.ErrNeedsSession
+		log := &logs{}
+		c, l := newCandidate(f, log, nil, nil)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		done := make(chan struct{})
+		go func() { defer close(done); c.Run(ctx) }()
+		time.Sleep(30 * time.Second)
+		select {
+		case <-done:
+			t.Fatal("Run returned before Shutdown")
+		default:
+		}
+		if n := log.count("alerting_lease_needs_session_connection"); n != 1 {
+			t.Errorf("%d alerting_lease_needs_session_connection logs, want 1", n)
+		}
+		if n := len(f.of("acquire")); n != 0 {
+			t.Errorf("%d acquire attempts, want 0", n)
+		}
+		select {
+		case tm := <-l.Terms():
+			t.Errorf("a Term started: %+v", tm.Fence)
+		default:
+		}
+		sctx, scancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if err := c.Shutdown(sctx); err != nil {
+			t.Errorf("Shutdown: %v", err)
+		}
+		scancel()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Fatal("Run did not return after Shutdown")
+		}
+		if n := len(f.of("release")); n != 0 {
+			t.Errorf("%d release calls, want 0", n)
+		}
+	})
+}
+
+func TestShutdownOrder(t *testing.T) {
+	for _, ignores := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFake()
+			var mu sync.Mutex
+			var cancelledAt, returnedAt time.Duration = -1, -1
+			let := make(chan struct{})
+			started := make(chan struct{}, 1)
+			work := func(ctx context.Context, w *Writer) error {
+				select {
+				case started <- struct{}{}:
+				default:
+				}
+				if ignores {
+					<-let
+				} else {
+					<-ctx.Done()
+				}
+				mu.Lock()
+				if ctx.Err() != nil && cancelledAt < 0 {
+					cancelledAt = time.Since(f.t0)
+				}
+				returnedAt = time.Since(f.t0)
+				mu.Unlock()
+				return ctx.Err()
+			}
+			c, _ := newCandidate(f, &logs{}, work, nil)
+			ctx, cancelRun := context.WithCancel(context.Background())
+			defer cancelRun()
+			defer func() {
+				select {
+				case <-let:
+				default:
+					close(let)
+				}
+			}()
+			done := make(chan struct{})
+			go func() { defer close(done); c.Run(ctx) }()
+			select {
+			case <-started:
+			case <-time.After(10 * time.Second):
+				t.Fatal("no work pass started")
+			}
+			time.Sleep(time.Second)
+			t0 := time.Since(f.t0)
+			sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			if err := c.Shutdown(sctx); err != nil {
+				t.Errorf("ignores=%v: Shutdown: %v", ignores, err)
+			}
+			cancel()
+			rel := f.of("release")
+			if len(rel) != 1 {
+				t.Fatalf("ignores=%v: releases %v, want one", ignores, rel)
+			}
+			if ignores {
+				if rel[0] != t0+300*time.Millisecond {
+					t.Errorf("release at %v, want %v (300 ms after Shutdown)", rel[0], t0+300*time.Millisecond)
+				}
+			} else {
+				mu.Lock()
+				if cancelledAt != t0 || returnedAt != t0 {
+					t.Errorf("pass cancelled at %v and returned at %v, want both %v", cancelledAt, returnedAt, t0)
+				}
+				mu.Unlock()
+				if rel[0] != t0 {
+					t.Errorf("release at %v, want %v", rel[0], t0)
+				}
+			}
+			ord := f.order()
+			iRel, iDel := -1, -1
+			for i, k := range ord {
+				if k == "release" {
+					iRel = i
+				}
+				if k == "delete-member" {
+					iDel = i
+				}
+			}
+			if iDel < 0 || iDel < iRel {
+				t.Errorf("ignores=%v: order %v, want delete-member after release", ignores, ord)
+			}
+			close(let)
+			cancelRun()
+			<-done
+		})
+	}
+}

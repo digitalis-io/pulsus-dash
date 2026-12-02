@@ -1,0 +1,105 @@
+// Package spec is the alert rule spec (T16 §5.3 AlertRuleSpec, #524 Part A): its Go types, the
+// three validation passes (raw text, shape, rules), the canonical form and the content hash. It
+// is imported as rulespec beside the board spec (internal/spec). The TS mirror is
+// client/src/alerts/spec.ts; both read wire/fixtures/alert-rule-spec/.
+package spec
+
+import (
+	"errors"
+)
+
+// SchemaVersion is the rule spec version this build writes and reads.
+const SchemaVersion int64 = 1
+
+// ErrSchemaTooNew is returned for a stored spec of a newer schema version than this build's.
+var ErrSchemaTooNew = errors.New("rulespec: schema version too new")
+
+// maxFieldErrors bounds a ValidationError (as the board spec's).
+const maxFieldErrors = 50
+
+// FieldError is one problem of a spec: an RFC 6901 pointer relative to the spec (to the body for
+// CheckEnvelope) and a message key.
+type FieldError struct{ Pointer, MessageKey string }
+
+// ValidationError lists at most 50 problems of a spec, in the order of the passes.
+type ValidationError struct{ Fields []FieldError }
+
+func (e *ValidationError) Error() string { return "invalid alert rule" }
+
+// Rule is AlertRuleSpec (T16 §5.3) plus Tenant (#524 §7): the PulsusDB binding slug the rule
+// queries; absent is the organisation's default binding.
+type Rule struct {
+	Title         string              `json:"title"`
+	OwnerTeam     string              `json:"ownerTeam"`
+	Tenant        *string             `json:"tenant,omitempty"`
+	Kind          string              `json:"kind"`
+	Queries       []Query             `json:"queries"`
+	Condition     Condition           `json:"condition"`
+	Interval      string              `json:"interval"`
+	For           string              `json:"for"`
+	KeepFiringFor *string             `json:"keepFiringFor,omitempty"`
+	Severity      string              `json:"severity"`
+	NoData        *string             `json:"noData,omitempty"`
+	Error         *string             `json:"error,omitempty"`
+	Notify        *bool               `json:"notify,omitempty"`
+	Damping       *bool               `json:"damping,omitempty"`
+	Labels        map[string]string   `json:"labels,omitempty"`
+	Annotations   map[string]string   `json:"annotations,omitempty"`
+	Vars          map[string][]string `json:"vars,omitempty"`
+	Filters       []Filter            `json:"filters,omitempty"`
+	FanOut        *FanOut             `json:"fanOut,omitempty"`
+	SloRef        *string             `json:"sloRef,omitempty"`
+	Links         []Link              `json:"links,omitempty"`
+}
+
+// Query is RuleQuery: a ref A–D, its language (promql, logql or expression), its text and its
+// planning inputs.
+type Query struct {
+	Ref        string  `json:"ref"`
+	Lang       string  `json:"lang"`
+	Text       string  `json:"text"`
+	Rate       *string `json:"rate,omitempty"`
+	PlanStepMs *int64  `json:"planStepMs,omitempty"`
+}
+
+// Condition is RuleCondition (product 07 Table 4.3).
+type Condition struct {
+	Type     string   `json:"type"`
+	Ref      *string  `json:"ref,omitempty"`
+	Op       *string  `json:"op,omitempty"`
+	Value    *float64 `json:"value,omitempty"`
+	Low      *float64 `json:"low,omitempty"`
+	High     *float64 `json:"high,omitempty"`
+	By       *float64 `json:"by,omitempty"`
+	ByMode   *string  `json:"byMode,omitempty"`
+	Over     *string  `json:"over,omitempty"`
+	MinScore *float64 `json:"minScore,omitempty"`
+}
+
+// Filter is one board filter in effect when the rule was made.
+type Filter struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
+// FanOut is RuleFanOut (T16-034).
+type FanOut struct {
+	Variable string   `json:"variable"`
+	Label    string   `json:"label"`
+	Values   []string `json:"values"`
+}
+
+// Link is RuleLink: the rule's link to one board panel.
+type Link struct {
+	Board  string     `json:"board"`
+	Panel  string     `json:"panel"`
+	Refs   []string   `json:"refs"`
+	Origin bool       `json:"origin"`
+	Source LinkSource `json:"source"`
+}
+
+// LinkSource is the board version and the panel's query hash when the link was made (T16-032).
+type LinkSource struct {
+	BoardVersion int64  `json:"boardVersion"`
+	QueryHash    string `json:"queryHash"`
+}

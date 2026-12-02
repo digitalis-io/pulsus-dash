@@ -55,10 +55,14 @@ var fixtures = map[string]rlsFixture{
 	"recent_views":      {"org_id", "INSERT INTO recent_views (org_id, user_id, kind, id, viewed_at) SELECT $1, $2, 'board', $2, now() WHERE $3::text IS NOT NULL"},
 	"audit_chain_heads": {"org_id", "INSERT INTO audit_chain_heads (org_id, last_at, last_id, last_hash) VALUES ($1, now(), $2, sha256($3::text::bytea))"},
 	"annotations":       {"org_id", "INSERT INTO annotations (org_id, id, at, kind, text, author_kind) VALUES ($1, $2, now(), 'deploy', $3, 'local')"},
+	// The alert rule store (#524 Part A).
+	"alert_rules":         {"org_id", "INSERT INTO alert_rules (org_id, id, uid, folder_id, owner_sa_id, title, kind, head_version, etag, shard) SELECT $1, $2, $3, f.id, $2, $3, 'threshold', 1, 1, 0 FROM folders f WHERE f.org_id = $1"},
+	"alert_rule_versions": {"org_id", "INSERT INTO alert_rule_versions (org_id, rule_id, version, spec, schema_version, content_hash, author_kind, source) SELECT $1, r.id, 1, '{}', 1, sha256($3::text::bytea), 'local', 'ui' FROM alert_rules r WHERE r.org_id = $1 AND $2::uuid IS NOT NULL"},
+	"alert_rule_links":    {"org_id", "INSERT INTO alert_rule_links (org_id, rule_id, board_uid, panel_id, refs, origin, source_board_version, source_query_hash, rule_query_hash) SELECT $1, r.id, $3, 'p-1', '{A}', true, 1, sha256($3::text::bytea), sha256($3::text::bytea) FROM alert_rules r WHERE r.org_id = $1 AND $2::uuid IS NOT NULL"},
 }
 
 // insertOrder respects foreign keys.
-var insertOrder = []string{"orgs", "tenant_bindings", "folders", "boards", "board_versions", "audit_events", "audit_chain_heads", "stars", "recent_views", "annotations"}
+var insertOrder = []string{"orgs", "tenant_bindings", "folders", "boards", "board_versions", "audit_events", "audit_chain_heads", "stars", "recent_views", "annotations", "alert_rules", "alert_rule_versions", "alert_rule_links"}
 
 // tenantTables lists every ordinary or partitioned table in public except the non-tenant ones and
 // the partitions (reached only through their parent, T11-026).
@@ -71,7 +75,7 @@ func tenantTables(t *testing.T, superURL string) []string {
 	defer func() { _ = conn.Close(context.Background()) }()
 	rows, err := conn.Query(itestCtx(t), `SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 		WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND NOT c.relispartition
-		AND c.relname NOT IN ('goose_db_version', 'install_state') ORDER BY 1`)
+		AND c.relname NOT IN ('goose_db_version', 'install_state', 'job_leases', 'members') ORDER BY 1`)
 	if err != nil {
 		t.Fatal(err)
 	}

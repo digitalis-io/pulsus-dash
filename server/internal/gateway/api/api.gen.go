@@ -17,6 +17,201 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for AlertRuleListAppliedLink.
+const (
+	Linked     AlertRuleListAppliedLink = "linked"
+	Standalone AlertRuleListAppliedLink = "standalone"
+)
+
+// Valid indicates whether the value is a known member of the AlertRuleListAppliedLink enum.
+func (e AlertRuleListAppliedLink) Valid() bool {
+	switch e {
+	case Linked:
+		return true
+	case Standalone:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertRuleSpecError.
+const (
+	AlertRuleSpecErrorAlert    AlertRuleSpecError = "alert"
+	AlertRuleSpecErrorIgnore   AlertRuleSpecError = "ignore"
+	AlertRuleSpecErrorKeepLast AlertRuleSpecError = "keepLast"
+	AlertRuleSpecErrorOk       AlertRuleSpecError = "ok"
+)
+
+// Valid indicates whether the value is a known member of the AlertRuleSpecError enum.
+func (e AlertRuleSpecError) Valid() bool {
+	switch e {
+	case AlertRuleSpecErrorAlert:
+		return true
+	case AlertRuleSpecErrorIgnore:
+		return true
+	case AlertRuleSpecErrorKeepLast:
+		return true
+	case AlertRuleSpecErrorOk:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertRuleSpecKind.
+const (
+	AlertRuleSpecKindAbsence        AlertRuleSpecKind = "absence"
+	AlertRuleSpecKindAnomaly        AlertRuleSpecKind = "anomaly"
+	AlertRuleSpecKindComposite      AlertRuleSpecKind = "composite"
+	AlertRuleSpecKindEntityTemplate AlertRuleSpecKind = "entityTemplate"
+	AlertRuleSpecKindJourney        AlertRuleSpecKind = "journey"
+	AlertRuleSpecKindSloBurn        AlertRuleSpecKind = "sloBurn"
+	AlertRuleSpecKindThreshold      AlertRuleSpecKind = "threshold"
+)
+
+// Valid indicates whether the value is a known member of the AlertRuleSpecKind enum.
+func (e AlertRuleSpecKind) Valid() bool {
+	switch e {
+	case AlertRuleSpecKindAbsence:
+		return true
+	case AlertRuleSpecKindAnomaly:
+		return true
+	case AlertRuleSpecKindComposite:
+		return true
+	case AlertRuleSpecKindEntityTemplate:
+		return true
+	case AlertRuleSpecKindJourney:
+		return true
+	case AlertRuleSpecKindSloBurn:
+		return true
+	case AlertRuleSpecKindThreshold:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertRuleSpecNoData.
+const (
+	AlertRuleSpecNoDataAlert    AlertRuleSpecNoData = "alert"
+	AlertRuleSpecNoDataIgnore   AlertRuleSpecNoData = "ignore"
+	AlertRuleSpecNoDataKeepLast AlertRuleSpecNoData = "keepLast"
+	AlertRuleSpecNoDataOk       AlertRuleSpecNoData = "ok"
+)
+
+// Valid indicates whether the value is a known member of the AlertRuleSpecNoData enum.
+func (e AlertRuleSpecNoData) Valid() bool {
+	switch e {
+	case AlertRuleSpecNoDataAlert:
+		return true
+	case AlertRuleSpecNoDataIgnore:
+		return true
+	case AlertRuleSpecNoDataKeepLast:
+		return true
+	case AlertRuleSpecNoDataOk:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertRuleSpecSeverity.
+const (
+	SEV1 AlertRuleSpecSeverity = "SEV1"
+	SEV2 AlertRuleSpecSeverity = "SEV2"
+	SEV3 AlertRuleSpecSeverity = "SEV3"
+	SEV4 AlertRuleSpecSeverity = "SEV4"
+)
+
+// Valid indicates whether the value is a known member of the AlertRuleSpecSeverity enum.
+func (e AlertRuleSpecSeverity) Valid() bool {
+	switch e {
+	case SEV1:
+		return true
+	case SEV2:
+		return true
+	case SEV3:
+		return true
+	case SEV4:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertRuleVersionSource.
+const (
+	AlertRuleVersionSourceAi           AlertRuleVersionSource = "ai"
+	AlertRuleVersionSourceApi          AlertRuleVersionSource = "api"
+	AlertRuleVersionSourceGit          AlertRuleVersionSource = "git"
+	AlertRuleVersionSourceImport       AlertRuleVersionSource = "import"
+	AlertRuleVersionSourceProvisioning AlertRuleVersionSource = "provisioning"
+	AlertRuleVersionSourceRestore      AlertRuleVersionSource = "restore"
+	AlertRuleVersionSourceTerraform    AlertRuleVersionSource = "terraform"
+	AlertRuleVersionSourceUi           AlertRuleVersionSource = "ui"
+)
+
+// Valid indicates whether the value is a known member of the AlertRuleVersionSource enum.
+func (e AlertRuleVersionSource) Valid() bool {
+	switch e {
+	case AlertRuleVersionSourceAi:
+		return true
+	case AlertRuleVersionSourceApi:
+		return true
+	case AlertRuleVersionSourceGit:
+		return true
+	case AlertRuleVersionSourceImport:
+		return true
+	case AlertRuleVersionSourceProvisioning:
+		return true
+	case AlertRuleVersionSourceRestore:
+		return true
+	case AlertRuleVersionSourceTerraform:
+		return true
+	case AlertRuleVersionSourceUi:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertRuleVersionInfoSource.
+const (
+	AlertRuleVersionInfoSourceAi           AlertRuleVersionInfoSource = "ai"
+	AlertRuleVersionInfoSourceApi          AlertRuleVersionInfoSource = "api"
+	AlertRuleVersionInfoSourceGit          AlertRuleVersionInfoSource = "git"
+	AlertRuleVersionInfoSourceImport       AlertRuleVersionInfoSource = "import"
+	AlertRuleVersionInfoSourceProvisioning AlertRuleVersionInfoSource = "provisioning"
+	AlertRuleVersionInfoSourceRestore      AlertRuleVersionInfoSource = "restore"
+	AlertRuleVersionInfoSourceTerraform    AlertRuleVersionInfoSource = "terraform"
+	AlertRuleVersionInfoSourceUi           AlertRuleVersionInfoSource = "ui"
+)
+
+// Valid indicates whether the value is a known member of the AlertRuleVersionInfoSource enum.
+func (e AlertRuleVersionInfoSource) Valid() bool {
+	switch e {
+	case AlertRuleVersionInfoSourceAi:
+		return true
+	case AlertRuleVersionInfoSourceApi:
+		return true
+	case AlertRuleVersionInfoSourceGit:
+		return true
+	case AlertRuleVersionInfoSourceImport:
+		return true
+	case AlertRuleVersionInfoSourceProvisioning:
+		return true
+	case AlertRuleVersionInfoSourceRestore:
+		return true
+	case AlertRuleVersionInfoSourceTerraform:
+		return true
+	case AlertRuleVersionInfoSourceUi:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AnnotationKind.
 const (
 	AnnotationKindAnnotation AnnotationKind = "annotation"
@@ -589,22 +784,22 @@ func (e PanelQueryRefLang) Valid() bool {
 
 // Defines values for PanelQueryRefRef.
 const (
-	A PanelQueryRefRef = "A"
-	B PanelQueryRefRef = "B"
-	C PanelQueryRefRef = "C"
-	D PanelQueryRefRef = "D"
+	PanelQueryRefRefA PanelQueryRefRef = "A"
+	PanelQueryRefRefB PanelQueryRefRef = "B"
+	PanelQueryRefRefC PanelQueryRefRef = "C"
+	PanelQueryRefRefD PanelQueryRefRef = "D"
 )
 
 // Valid indicates whether the value is a known member of the PanelQueryRefRef enum.
 func (e PanelQueryRefRef) Valid() bool {
 	switch e {
-	case A:
+	case PanelQueryRefRefA:
 		return true
-	case B:
+	case PanelQueryRefRefB:
 		return true
-	case C:
+	case PanelQueryRefRefC:
 		return true
-	case D:
+	case PanelQueryRefRefD:
 		return true
 	default:
 		return false
@@ -905,6 +1100,246 @@ func (e ReadyChecksSchema) Valid() bool {
 	}
 }
 
+// Defines values for RuleConditionByMode.
+const (
+	RuleConditionByModeAbsolute RuleConditionByMode = "absolute"
+	RuleConditionByModePercent  RuleConditionByMode = "percent"
+)
+
+// Valid indicates whether the value is a known member of the RuleConditionByMode enum.
+func (e RuleConditionByMode) Valid() bool {
+	switch e {
+	case RuleConditionByModeAbsolute:
+		return true
+	case RuleConditionByModePercent:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RuleConditionOp.
+const (
+	RuleConditionOpAbove    RuleConditionOp = "above"
+	RuleConditionOpBelow    RuleConditionOp = "below"
+	RuleConditionOpDecrease RuleConditionOp = "decrease"
+	RuleConditionOpIncrease RuleConditionOp = "increase"
+	RuleConditionOpInside   RuleConditionOp = "inside"
+	RuleConditionOpOutside  RuleConditionOp = "outside"
+)
+
+// Valid indicates whether the value is a known member of the RuleConditionOp enum.
+func (e RuleConditionOp) Valid() bool {
+	switch e {
+	case RuleConditionOpAbove:
+		return true
+	case RuleConditionOpBelow:
+		return true
+	case RuleConditionOpDecrease:
+		return true
+	case RuleConditionOpIncrease:
+		return true
+	case RuleConditionOpInside:
+		return true
+	case RuleConditionOpOutside:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RuleConditionRef.
+const (
+	RuleConditionRefA RuleConditionRef = "A"
+	RuleConditionRefB RuleConditionRef = "B"
+	RuleConditionRefC RuleConditionRef = "C"
+	RuleConditionRefD RuleConditionRef = "D"
+)
+
+// Valid indicates whether the value is a known member of the RuleConditionRef enum.
+func (e RuleConditionRef) Valid() bool {
+	switch e {
+	case RuleConditionRefA:
+		return true
+	case RuleConditionRefB:
+		return true
+	case RuleConditionRefC:
+		return true
+	case RuleConditionRefD:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RuleConditionType.
+const (
+	RuleConditionTypeAnomaly   RuleConditionType = "anomaly"
+	RuleConditionTypeChange    RuleConditionType = "change"
+	RuleConditionTypeNoData    RuleConditionType = "noData"
+	RuleConditionTypeRange     RuleConditionType = "range"
+	RuleConditionTypeSloBurn   RuleConditionType = "sloBurn"
+	RuleConditionTypeThreshold RuleConditionType = "threshold"
+)
+
+// Valid indicates whether the value is a known member of the RuleConditionType enum.
+func (e RuleConditionType) Valid() bool {
+	switch e {
+	case RuleConditionTypeAnomaly:
+		return true
+	case RuleConditionTypeChange:
+		return true
+	case RuleConditionTypeNoData:
+		return true
+	case RuleConditionTypeRange:
+		return true
+	case RuleConditionTypeSloBurn:
+		return true
+	case RuleConditionTypeThreshold:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RuleLinkRefs.
+const (
+	RuleLinkRefsA RuleLinkRefs = "A"
+	RuleLinkRefsB RuleLinkRefs = "B"
+	RuleLinkRefsC RuleLinkRefs = "C"
+	RuleLinkRefsD RuleLinkRefs = "D"
+)
+
+// Valid indicates whether the value is a known member of the RuleLinkRefs enum.
+func (e RuleLinkRefs) Valid() bool {
+	switch e {
+	case RuleLinkRefsA:
+		return true
+	case RuleLinkRefsB:
+		return true
+	case RuleLinkRefsC:
+		return true
+	case RuleLinkRefsD:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RuleLinkStatusDrift.
+const (
+	RuleLinkStatusDriftBoth  RuleLinkStatusDrift = "both"
+	RuleLinkStatusDriftPanel RuleLinkStatusDrift = "panel"
+	RuleLinkStatusDriftRule  RuleLinkStatusDrift = "rule"
+)
+
+// Valid indicates whether the value is a known member of the RuleLinkStatusDrift enum.
+func (e RuleLinkStatusDrift) Valid() bool {
+	switch e {
+	case RuleLinkStatusDriftBoth:
+		return true
+	case RuleLinkStatusDriftPanel:
+		return true
+	case RuleLinkStatusDriftRule:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RuleLinkStatusReason.
+const (
+	BoardDeleted RuleLinkStatusReason = "boardDeleted"
+	BoardMissing RuleLinkStatusReason = "boardMissing"
+	PanelRemoved RuleLinkStatusReason = "panelRemoved"
+	RefRemoved   RuleLinkStatusReason = "refRemoved"
+)
+
+// Valid indicates whether the value is a known member of the RuleLinkStatusReason enum.
+func (e RuleLinkStatusReason) Valid() bool {
+	switch e {
+	case BoardDeleted:
+		return true
+	case BoardMissing:
+		return true
+	case PanelRemoved:
+		return true
+	case RefRemoved:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RuleLinkStatusState.
+const (
+	Drifted    RuleLinkStatusState = "drifted"
+	InSync     RuleLinkStatusState = "inSync"
+	Unlinked   RuleLinkStatusState = "unlinked"
+	Unverified RuleLinkStatusState = "unverified"
+)
+
+// Valid indicates whether the value is a known member of the RuleLinkStatusState enum.
+func (e RuleLinkStatusState) Valid() bool {
+	switch e {
+	case Drifted:
+		return true
+	case InSync:
+		return true
+	case Unlinked:
+		return true
+	case Unverified:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RuleQueryLang.
+const (
+	RuleQueryLangExpression RuleQueryLang = "expression"
+	RuleQueryLangLogql      RuleQueryLang = "logql"
+	RuleQueryLangPromql     RuleQueryLang = "promql"
+)
+
+// Valid indicates whether the value is a known member of the RuleQueryLang enum.
+func (e RuleQueryLang) Valid() bool {
+	switch e {
+	case RuleQueryLangExpression:
+		return true
+	case RuleQueryLangLogql:
+		return true
+	case RuleQueryLangPromql:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RuleQueryRef.
+const (
+	RuleQueryRefA RuleQueryRef = "A"
+	RuleQueryRefB RuleQueryRef = "B"
+	RuleQueryRefC RuleQueryRef = "C"
+	RuleQueryRefD RuleQueryRef = "D"
+)
+
+// Valid indicates whether the value is a known member of the RuleQueryRef enum.
+func (e RuleQueryRef) Valid() bool {
+	switch e {
+	case RuleQueryRefA:
+		return true
+	case RuleQueryRefB:
+		return true
+	case RuleQueryRefC:
+		return true
+	case RuleQueryRefD:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TableCellMode.
 const (
 	TableCellModeBasic    TableCellMode = "basic"
@@ -1171,16 +1606,16 @@ func (e ThresholdStepState) Valid() bool {
 
 // Defines values for ThresholdsDirection.
 const (
-	Above ThresholdsDirection = "above"
-	Below ThresholdsDirection = "below"
+	ThresholdsDirectionAbove ThresholdsDirection = "above"
+	ThresholdsDirectionBelow ThresholdsDirection = "below"
 )
 
 // Valid indicates whether the value is a known member of the ThresholdsDirection enum.
 func (e ThresholdsDirection) Valid() bool {
 	switch e {
-	case Above:
+	case ThresholdsDirectionAbove:
 		return true
-	case Below:
+	case ThresholdsDirectionBelow:
 		return true
 	default:
 		return false
@@ -2141,6 +2576,145 @@ func (e VisOptionsTransform) Valid() bool {
 	}
 }
 
+// AlertRule defines model for AlertRule.
+type AlertRule struct {
+	Etag       string           `json:"etag"`
+	Kind       string           `json:"kind"`
+	LinkStatus []RuleLinkStatus `json:"linkStatus"`
+	Links      struct {
+		Count int64 `json:"count"`
+	} `json:"links"`
+	SchemaVersion int64         `json:"schemaVersion"`
+	Severity      string        `json:"severity"`
+	Spec          AlertRuleSpec `json:"spec"`
+	Title         string        `json:"title"`
+	Uid           string        `json:"uid"`
+	UpdatedAt     time.Time     `json:"updatedAt"`
+	UpdatedBy     Author        `json:"updatedBy"`
+	Version       int64         `json:"version"`
+}
+
+// AlertRuleConflict defines model for AlertRuleConflict.
+type AlertRuleConflict struct {
+	Current   AlertRule      `json:"current"`
+	Error     ErrorBody      `json:"error"`
+	Submitted *AlertRuleSpec `json:"submitted,omitempty"`
+}
+
+// AlertRuleList defines model for AlertRuleList.
+type AlertRuleList struct {
+	Applied struct {
+		Board *string                   `json:"board,omitempty"`
+		Link  *AlertRuleListAppliedLink `json:"link,omitempty"`
+		Q     *string                   `json:"q,omitempty"`
+	} `json:"applied"`
+	Facets struct {
+		Linked     int64 `json:"linked"`
+		Standalone int64 `json:"standalone"`
+	} `json:"facets"`
+	Items []AlertRuleSummary `json:"items"`
+
+	// NextCursor The cursor of the next page; absent on the last
+	NextCursor *string `json:"nextCursor,omitempty"`
+}
+
+// AlertRuleListAppliedLink defines model for AlertRuleList.Applied.Link.
+type AlertRuleListAppliedLink string
+
+// AlertRuleSaveResult defines model for AlertRuleSaveResult.
+type AlertRuleSaveResult struct {
+	Changed bool      `json:"changed"`
+	Rule    AlertRule `json:"rule"`
+}
+
+// AlertRuleSpec defines model for AlertRuleSpec.
+type AlertRuleSpec struct {
+	Annotations *map[string]string  `json:"annotations,omitempty"`
+	Condition   RuleCondition       `json:"condition"`
+	Damping     *bool               `json:"damping,omitempty"`
+	Error       *AlertRuleSpecError `json:"error,omitempty"`
+	FanOut      *RuleFanOut         `json:"fanOut,omitempty"`
+	Filters     *[]struct {
+		Label string `json:"label"`
+		Value string `json:"value"`
+	} `json:"filters,omitempty"`
+	For           string                `json:"for"`
+	Interval      string                `json:"interval"`
+	KeepFiringFor *string               `json:"keepFiringFor,omitempty"`
+	Kind          AlertRuleSpecKind     `json:"kind"`
+	Labels        *map[string]string    `json:"labels,omitempty"`
+	Links         *[]RuleLink           `json:"links,omitempty"`
+	NoData        *AlertRuleSpecNoData  `json:"noData,omitempty"`
+	Notify        *bool                 `json:"notify,omitempty"`
+	OwnerTeam     string                `json:"ownerTeam"`
+	Queries       []RuleQuery           `json:"queries"`
+	Severity      AlertRuleSpecSeverity `json:"severity"`
+	SloRef        *string               `json:"sloRef,omitempty"`
+	Tenant        *string               `json:"tenant,omitempty"`
+	Title         string                `json:"title"`
+	Vars          *map[string][]string  `json:"vars,omitempty"`
+}
+
+// AlertRuleSpecError defines model for AlertRuleSpec.Error.
+type AlertRuleSpecError string
+
+// AlertRuleSpecKind defines model for AlertRuleSpec.Kind.
+type AlertRuleSpecKind string
+
+// AlertRuleSpecNoData defines model for AlertRuleSpec.NoData.
+type AlertRuleSpecNoData string
+
+// AlertRuleSpecSeverity defines model for AlertRuleSpec.Severity.
+type AlertRuleSpecSeverity string
+
+// AlertRuleSummary defines model for AlertRuleSummary.
+type AlertRuleSummary struct {
+	Kind  string `json:"kind"`
+	Links struct {
+		Count int64 `json:"count"`
+	} `json:"links"`
+	Severity  string    `json:"severity"`
+	Title     string    `json:"title"`
+	Uid       string    `json:"uid"`
+	UpdatedAt time.Time `json:"updatedAt"`
+	UpdatedBy Author    `json:"updatedBy"`
+	Version   int64     `json:"version"`
+}
+
+// AlertRuleVersion defines model for AlertRuleVersion.
+type AlertRuleVersion struct {
+	Author        Author                 `json:"author"`
+	CreatedAt     time.Time              `json:"createdAt"`
+	SchemaVersion int64                  `json:"schemaVersion"`
+	Source        AlertRuleVersionSource `json:"source"`
+	Spec          AlertRuleSpec          `json:"spec"`
+	Version       int64                  `json:"version"`
+}
+
+// AlertRuleVersionSource defines model for AlertRuleVersion.Source.
+type AlertRuleVersionSource string
+
+// AlertRuleVersionInfo defines model for AlertRuleVersionInfo.
+type AlertRuleVersionInfo struct {
+	Author    Author                     `json:"author"`
+	CreatedAt time.Time                  `json:"createdAt"`
+	Source    AlertRuleVersionInfoSource `json:"source"`
+	Version   int64                      `json:"version"`
+}
+
+// AlertRuleVersionInfoSource defines model for AlertRuleVersionInfo.Source.
+type AlertRuleVersionInfoSource string
+
+// AlertRuleVersionList defines model for AlertRuleVersionList.
+type AlertRuleVersionList struct {
+	Items []AlertRuleVersionInfo `json:"items"`
+}
+
+// AlertRuleWrite defines model for AlertRuleWrite.
+type AlertRuleWrite struct {
+	Spec AlertRuleSpec `json:"spec"`
+}
+
 // Annotation An event marker (ADR-0023), the JSON image of events/1 (T04 §0). end_at is null for a point.
 type Annotation struct {
 	// At ms since the Unix epoch
@@ -2907,6 +3481,92 @@ type ReadyChecksPostgres string
 
 // ReadyChecksSchema defines model for ReadyChecks.Schema.
 type ReadyChecksSchema string
+
+// RuleCondition defines model for RuleCondition.
+type RuleCondition struct {
+	By       *float64             `json:"by,omitempty"`
+	ByMode   *RuleConditionByMode `json:"byMode,omitempty"`
+	High     *float64             `json:"high,omitempty"`
+	Low      *float64             `json:"low,omitempty"`
+	MinScore *float64             `json:"minScore,omitempty"`
+	Op       *RuleConditionOp     `json:"op,omitempty"`
+	Over     *string              `json:"over,omitempty"`
+	Ref      *RuleConditionRef    `json:"ref,omitempty"`
+	Type     RuleConditionType    `json:"type"`
+	Value    *float64             `json:"value,omitempty"`
+}
+
+// RuleConditionByMode defines model for RuleCondition.ByMode.
+type RuleConditionByMode string
+
+// RuleConditionOp defines model for RuleCondition.Op.
+type RuleConditionOp string
+
+// RuleConditionRef defines model for RuleCondition.Ref.
+type RuleConditionRef string
+
+// RuleConditionType defines model for RuleCondition.Type.
+type RuleConditionType string
+
+// RuleFanOut defines model for RuleFanOut.
+type RuleFanOut struct {
+	Label    string   `json:"label"`
+	Values   []string `json:"values"`
+	Variable string   `json:"variable"`
+}
+
+// RuleLink defines model for RuleLink.
+type RuleLink struct {
+	Board  string         `json:"board"`
+	Origin bool           `json:"origin"`
+	Panel  string         `json:"panel"`
+	Refs   []RuleLinkRefs `json:"refs"`
+	Source struct {
+		BoardVersion int64  `json:"boardVersion"`
+		QueryHash    string `json:"queryHash"`
+	} `json:"source"`
+}
+
+// RuleLinkRefs defines model for RuleLink.Refs.
+type RuleLinkRefs string
+
+// RuleLinkStatus defines model for RuleLinkStatus.
+type RuleLinkStatus struct {
+	Board string `json:"board"`
+
+	// BoardTitle The title of a live board of the organisation with this uid; absent otherwise
+	BoardTitle *string               `json:"boardTitle,omitempty"`
+	Drift      *RuleLinkStatusDrift  `json:"drift,omitempty"`
+	Panel      string                `json:"panel"`
+	Reason     *RuleLinkStatusReason `json:"reason,omitempty"`
+
+	// State unverified: saved, not yet checked against its board (every link until #579)
+	State RuleLinkStatusState `json:"state"`
+}
+
+// RuleLinkStatusDrift defines model for RuleLinkStatus.Drift.
+type RuleLinkStatusDrift string
+
+// RuleLinkStatusReason defines model for RuleLinkStatus.Reason.
+type RuleLinkStatusReason string
+
+// RuleLinkStatusState unverified: saved, not yet checked against its board (every link until #579)
+type RuleLinkStatusState string
+
+// RuleQuery defines model for RuleQuery.
+type RuleQuery struct {
+	Lang       RuleQueryLang `json:"lang"`
+	PlanStepMs *int64        `json:"planStepMs,omitempty"`
+	Rate       *string       `json:"rate,omitempty"`
+	Ref        RuleQueryRef  `json:"ref"`
+	Text       string        `json:"text"`
+}
+
+// RuleQueryLang defines model for RuleQuery.Lang.
+type RuleQueryLang string
+
+// RuleQueryRef defines model for RuleQuery.Ref.
+type RuleQueryRef string
 
 // Section defines model for Section.
 type Section struct {

@@ -1,0 +1,53 @@
+package core
+
+import (
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// The leases the migration seeds in job_leases (ADR-0073 §1, §3).
+const (
+	JobAlertingLeader   = "alerting/leader"
+	JobAlertingWatchdog = "alerting/watchdog"
+)
+
+// ErrFenced is returned by a fenced transaction whose guard found no row: another holder, or a
+// newer token, owns the lease (ADR-0073 §2, T11-011). The writer steps down.
+var ErrFenced = errors.New("lease: fenced: another holder or a newer token owns the lease")
+
+// ErrNeedsSession is returned when a lease connection is not session-affine: two transactions on
+// it reported different backends, or another role than the main pool's (ADR-0073 §1).
+var ErrNeedsSession = errors.New("lease: the lease connection is not session-affine (transaction-mode pooler?)")
+
+// Fence identifies one leadership term: the lease, its holder and the token of the acquisition.
+type Fence struct {
+	JobKey string
+	Holder uuid.UUID
+	Token  int64
+}
+
+// LeaseRow is a job_leases row as an acquire attempt saw it. PGNow is the transaction's now();
+// Live reports expires_at > PGNow. '-infinity' reads as the zero time.
+type LeaseRow struct {
+	Holder                       uuid.UUID
+	Fencing                      int64
+	AcquiredAt, ExpiresAt, PGNow time.Time
+	Live                         bool
+}
+
+// AcquireResult is the outcome of one acquire attempt: Acquired, and the row after it.
+type AcquireResult struct {
+	Acquired bool
+	Row      LeaseRow
+}
+
+// Member is a live serve process (members row, T11 §4.6). members.stats is written as NULL for
+// now; the evaluator and the PulsusDB probe add their fields later.
+type Member struct {
+	Instance             uuid.UUID
+	Name, Version        string
+	Roles                []string
+	StartedAt, Heartbeat time.Time
+}

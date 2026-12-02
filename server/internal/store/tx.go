@@ -51,11 +51,8 @@ func (d *Db) tx(ctx context.Context, org core.OrgID, fn func(ctx context.Context
 		// Roll back even when ctx is already cancelled.
 		_ = tx.Rollback(context.WithoutCancel(ctx))
 	}()
-	// The organisation and the retention floors, transaction-locally (T11-003, T11-010):
-	// pulsus.floor.audit hides audit events older than the default class's 13 months.
-	floor := time.Now().UTC().AddDate(0, -core.AuditRetentionMonths, 0).Format("2006-01-02T15:04:05.000000Z07:00")
-	if _, err := tx.Exec(ctx, "SELECT set_config('pulsus.org_id', $1, true), set_config('pulsus.floor.audit', $2, true)", org.String(), floor); err != nil {
-		return fmt.Errorf("store: bind organisation: %w", err)
+	if err := bindOrg(ctx, tx, org); err != nil {
+		return err
 	}
 	if err := fn(ctx, &OrgTx{tx: tx, q: dbgen.New(tx), org: org}); err != nil {
 		return err
@@ -64,6 +61,16 @@ func (d *Db) tx(ctx context.Context, org core.OrgID, fn func(ctx context.Context
 		return fmt.Errorf("store: commit: %w", err)
 	}
 	committed = true
+	return nil
+}
+
+// bindOrg sets the organisation and the retention floors transaction-locally (T11-003,
+// T11-010): pulsus.floor.audit hides audit events older than the default class's 13 months.
+func bindOrg(ctx context.Context, tx pgx.Tx, org core.OrgID) error {
+	floor := time.Now().UTC().AddDate(0, -core.AuditRetentionMonths, 0).Format("2006-01-02T15:04:05.000000Z07:00")
+	if _, err := tx.Exec(ctx, "SELECT set_config('pulsus.org_id', $1, true), set_config('pulsus.floor.audit', $2, true)", org.String(), floor); err != nil {
+		return fmt.Errorf("store: bind organisation: %w", err)
+	}
 	return nil
 }
 
@@ -102,4 +109,92 @@ func (t *OrgTx) TenantBindings(ctx context.Context) ([]core.TenantBinding, error
 		})
 	}
 	return out, nil
+}
+
+// sessionTx runs one transaction `SELECT pg_backend_pid(), current_user` on a lease connection
+// (the session check, leases.go).
+func sessionTx(ctx context.Context, conn *pgx.Conn) (int32, string, error) {
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return 0, "", err
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	var pid int32
+	var role string
+	if err := tx.QueryRow(ctx, "SELECT pg_backend_pid(), current_user::text").Scan(&pid, &role); err != nil {
+		return 0, "", err
+	}
+	return pid, role, tx.Commit(ctx)
+}
+
+// releaseOn releases the lease by holder and always NOTIFYs, in one transaction. It reports
+// whether a live lease of holder's was released.
+func releaseOn(ctx context.Context, b interface {
+	Begin(context.Context) (pgx.Tx, error)
+}, key string, holder uuid.UUID) (bool, error) {
+	tx, err := b.Begin(ctx)
+	if err != nil {
+		return false, fmt.Errorf("store: release begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	q := dbgen.New(tx)
+	n, err := q.ReleaseLease(ctx, dbgen.ReleaseLeaseParams{JobKey: key, Holder: pgUUID(holder)})
+	if err != nil {
+		return false, fmt.Errorf("store: release lease: %w", err)
+	}
+	if err := q.NotifyLease(ctx, key); err != nil {
+		return false, fmt.Errorf("store: notify lease: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, fmt.Errorf("store: release commit: %w", err)
+	}
+	return n > 0, nil
+}
+
+// FencedTx runs fn in a transaction fenced by f (ADR-0073 §2, T11-011). ctx gets a 2 s deadline.
+// The guard runs FIRST and takes a share lock on the lease row, so a takeover waits for this
+// transaction; no row rolls back with core.ErrFenced. Then statement_timeout and
+// idle_in_transaction_session_timeout are set to 2 s (bounding a share lock held by a stalled
+// pass), the organisation is bound as in Tx, fn runs, and the transaction commits.
+func (d *Db) FencedTx(ctx context.Context, org core.OrgID, f core.Fence, fn func(context.Context, *OrgTx) error) error {
+	if org.IsZero() {
+		return ErrNoOrg
+	}
+	ctx, cancel := context.WithTimeout(ctx, fencedBudget)
+	defer cancel()
+	return scrub(d.fencedTx(ctx, org, f, fn), d.password)
+}
+
+func (d *Db) fencedTx(ctx context.Context, org core.OrgID, f core.Fence, fn func(context.Context, *OrgTx) error) error {
+	tx, err := d.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return fmt.Errorf("store: begin: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback(context.WithoutCancel(ctx))
+		}
+	}()
+	q := dbgen.New(tx)
+	if _, err := q.GuardLease(ctx, dbgen.GuardLeaseParams{JobKey: f.JobKey, Holder: pgUUID(f.Holder), Fencing: f.Token}); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return core.ErrFenced
+		}
+		return fmt.Errorf("store: lease guard: %w", err)
+	}
+	if _, err := tx.Exec(ctx, "SELECT set_config('statement_timeout', $1, true), set_config('idle_in_transaction_session_timeout', $1, true)", fencedBudgetSQL); err != nil {
+		return fmt.Errorf("store: fenced timeouts: %w", err)
+	}
+	if err := bindOrg(ctx, tx, org); err != nil {
+		return err
+	}
+	if err := fn(ctx, &OrgTx{tx: tx, q: q, org: org}); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("store: commit: %w", err)
+	}
+	committed = true
+	return nil
 }

@@ -1,0 +1,67 @@
+{
+ "title": "Checkout 5xx ratio by service",
+ "ownerTeam": "payments",
+ "kind": "threshold",
+ "queries": [
+  {
+   "ref": "A",
+   "lang": "promql",
+   "text": "sum by (service) (rate(http_requests_total{service=~\"$service\",code=~\"5..\"}[5m]))",
+   "planStepMs": 60000
+  },
+  {
+   "ref": "B",
+   "lang": "promql",
+   "text": "sum by (service) (rate(http_requests_total{service=~\"$service\"}[5m]))"
+  },
+  {
+   "ref": "C",
+   "lang": "expression",
+   "text": "A / B"
+  }
+ ],
+ "condition": {
+  "type": "threshold",
+  "ref": "C",
+  "op": "above",
+  "value": 0.02
+ },
+ "interval": "1m",
+ "for": "5m",
+ "severity": "SEV2",
+ "labels": {
+  "env": "prod",
+  "team": "payments"
+ },
+ "vars": {
+  "service": [
+   "checkout",
+   "cart"
+  ]
+ },
+ "fanOut": {
+  "variable": "service",
+  "label": "service",
+  "values": [
+   "checkout",
+   "cart"
+  ]
+ },
+ "annotations": {
+  "summary": "5xx ratio above 2 %"
+ },
+ "links": [
+  {
+   "board": "checkout",
+   "panel": "p-1",
+   "refs": [
+    "C"
+   ],
+   "origin": true,
+   "source": {
+    "boardVersion": 42,
+    "queryHash": "sha256:7963f53dd069e91c26e85fa0a3de478e2ecf40df3ae2a58261078675437c796a"
+   }
+  }
+ ]
+}

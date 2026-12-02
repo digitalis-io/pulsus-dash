@@ -9,10 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -33,6 +36,13 @@ const sqlstateUndefinedTable = "42P01"
 type Db struct {
 	pool     *pgxpool.Pool
 	password string
+
+	// The lease connections' pool (leases.go): the same URL unless UseLeaseURL sets another, and
+	// the main pool's role, read once for the session check.
+	leaseMu       sync.Mutex
+	lease         *pgxpool.Pool
+	leasePassword string
+	role          string
 }
 
 // InstallState is the record of the first-run seed (table install_state, non-tenant).
@@ -54,11 +64,26 @@ func Open(ctx context.Context, url string, maxConns int32) (*Db, error) {
 	if err != nil {
 		return nil, scrub(fmt.Errorf("store: open pool: %w", err), cfg.ConnConfig.Password)
 	}
-	return &Db{pool: pool, password: cfg.ConnConfig.Password}, nil
+	lcfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		pool.Close()
+		return nil, ErrInvalidConnString
+	}
+	lease, err := pgxpool.NewWithConfig(ctx, leasePoolConfig(lcfg))
+	if err != nil {
+		pool.Close()
+		return nil, scrub(fmt.Errorf("store: open lease pool: %w", err), cfg.ConnConfig.Password)
+	}
+	return &Db{pool: pool, password: cfg.ConnConfig.Password, lease: lease, leasePassword: cfg.ConnConfig.Password}, nil
 }
 
-// Close closes every connection of the pool.
-func (d *Db) Close() { d.pool.Close() }
+// Close closes every connection of both pools.
+func (d *Db) Close() {
+	d.pool.Close()
+	if l, _ := d.leasePool(); l != nil {
+		l.Close()
+	}
+}
 
 // Ping checks that Postgres answers.
 func (d *Db) Ping(ctx context.Context) error { return scrub(d.pool.Ping(ctx), d.password) }
@@ -156,4 +181,76 @@ func (d *Db) AuditPartitionHorizon(ctx context.Context) (int, error) {
 		return 0, scrub(fmt.Errorf("store: audit partition horizon: %w", err), d.password)
 	}
 	return h, nil
+}
+
+// mainRole is the main pool's role, read once.
+func (d *Db) mainRole(ctx context.Context) (string, error) {
+	d.leaseMu.Lock()
+	role := d.role
+	d.leaseMu.Unlock()
+	if role != "" {
+		return role, nil
+	}
+	if err := d.pool.QueryRow(ctx, "SELECT current_user::text").Scan(&role); err != nil {
+		return "", scrub(fmt.Errorf("store: main pool role: %w", err), d.password)
+	}
+	d.leaseMu.Lock()
+	d.role = role
+	d.leaseMu.Unlock()
+	return role, nil
+}
+
+// ClockSample reads clock_timestamp() in its own autocommit statement. The connection is acquired
+// first; sent and received are the local wall times around the statement only.
+func (d *Db) ClockSample(ctx context.Context) (sent, received, pg time.Time, err error) {
+	pc, err := d.pool.Acquire(ctx)
+	if err != nil {
+		return time.Time{}, time.Time{}, time.Time{}, scrub(fmt.Errorf("store: clock sample: %w", err), d.password)
+	}
+	defer pc.Release()
+	q := dbgen.New(pc)
+	sent = time.Now()
+	v, err := q.ClockSample(ctx)
+	received = time.Now()
+	if err != nil {
+		return time.Time{}, time.Time{}, time.Time{}, scrub(fmt.Errorf("store: clock sample: %w", err), d.password)
+	}
+	return sent, received, pgTime(v), nil
+}
+
+// Release is Reserved.Release on a pool connection (the fallback when the reserved one failed).
+func (d *Db) Release(ctx context.Context, key string, holder uuid.UUID) (bool, error) {
+	ok, err := releaseOn(ctx, d.pool, key, holder)
+	return ok, scrub(err, d.password)
+}
+
+// Terminate is Reserved.Terminate on a pool connection.
+func (d *Db) Terminate(ctx context.Context, pid int32) (bool, error) {
+	gone, err := terminateOn(ctx, d.pool, pid)
+	return gone, scrub(err, d.password)
+}
+
+// Heartbeat upserts this process's members row and prunes rows silent for an hour, in one
+// transaction. stats is written as NULL for now.
+func (d *Db) Heartbeat(ctx context.Context, m core.Member) error {
+	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+		q := dbgen.New(tx)
+		if err := q.UpsertMember(ctx, dbgen.UpsertMemberParams{Instance: pgUUID(m.Instance), Name: m.Name, Roles: m.Roles,
+			Version: m.Version, StartedAt: pgtype.Timestamptz{Time: m.StartedAt, Valid: true}}); err != nil {
+			return fmt.Errorf("store: heartbeat: %w", err)
+		}
+		if err := q.PruneMembers(ctx); err != nil {
+			return fmt.Errorf("store: prune members: %w", err)
+		}
+		return nil
+	})
+	return scrub(err, d.password)
+}
+
+// DeleteMember deletes this process's members row (on shutdown).
+func (d *Db) DeleteMember(ctx context.Context, instance uuid.UUID) error {
+	if err := dbgen.New(d.pool).DeleteMember(ctx, pgUUID(instance)); err != nil {
+		return scrub(fmt.Errorf("store: delete member: %w", err), d.password)
+	}
+	return nil
 }

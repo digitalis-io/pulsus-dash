@@ -1,0 +1,224 @@
+# Alert rules API
+
+An alert rule is one versioned document: its own queries, a typed condition, its timing and
+labels, and an optional list of links to the board panels it was made on or pinned to. A rule
+made on a panel and a rule written from a query are the same entity; a rule with no link is a
+standalone rule (ALR-088). This page covers the store and its REST routes under
+`/api/dash/v1/alerting/rules` (#524 Part A). Nothing evaluates a rule yet (the evaluator loop is a
+later part of the alerting breakdown), and link states are computed by #579.
+
+The contract is in `api/openapi.yaml` (tag `alerting`). The seven routes have hand-written handlers
+(`server/internal/gateway/alertrules.go`) so that the raw request body reaches the strict
+validator, and are excluded from the generated server; the client's TypeScript types are generated
+from the same document. The designs are [T16](../../designs/technical/T16-alert-evaluator.md)
+§4.17 and §5.3, [T11](../../designs/technical/T11-postgres-schema.md) §4.6,
+[ADR-0069](../../designs/adr/0069-alert-rules-own-their-queries-and-links.md) and, for the change
+notification, [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md).
+
+## Scope and actor
+
+Rules belong to the organisation (T11-002). There is no authentication yet (decision D12 in
+[the designs README](../../designs/README.md)): every request acts as the fixed local principal,
+which owns every rule it creates (`owner_sa_id`) and authors every version and audit event. The
+routes declare `x-permission` `alert.rule.read` (list, get, versions) and `alert.rule.write`
+(create, save, delete) for when permissions arrive; a link also needs `board.read` on its board
+(#393), which the local principal holds.
+
+**Data scope (T16-036).** Before anything is written, a create or save checks that the caller's
+data scope covers the rule's queries. The full tenant scope (the local principal's) covers every
+query. An unset scope, a scope that does not compile and any restricted scope are refused with
+`403 scope_denied` "data scope denied": there is no PromQL or LogQL compiler under scope clauses
+until T10, and the data routes refuse restricted scopes the same way. A refused request writes no
+row, no audit event and no notification.
+
+## The rule spec
+
+The request body of a create or save is `{"spec": AlertRuleSpec}` and nothing else. A standalone
+rule:
+
+```json
+{
+  "spec": {
+    "title": "Checkout 5xx ratio",
+    "ownerTeam": "payments",
+    "kind": "threshold",
+    "queries": [
+      { "ref": "A", "lang": "promql", "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))" },
+      { "ref": "B", "lang": "promql", "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))" },
+      { "ref": "C", "lang": "expression", "text": "A / B" }
+    ],
+    "condition": { "type": "threshold", "ref": "C", "op": "above", "value": 0.02 },
+    "interval": "1m",
+    "for": "5m",
+    "severity": "SEV2",
+    "labels": { "env": "prod", "team": "payments" }
+  }
+}
+```
+
+A linked rule adds `links` (here made on panel `p-1` of board `checkout` at its version 42):
+
+```json
+"links": [
+  {
+    "board": "checkout", "panel": "p-1", "refs": ["C"], "origin": true,
+    "source": { "boardVersion": 42, "queryHash": "sha256:6b0f…" }
+  }
+]
+```
+
+| Member | Rule |
+|---|---|
+| `title` | 1 to 200 code points, no control character |
+| `ownerTeam` | a uid, `^[a-z0-9-]{1,40}$` (teams arrive with T10; `owner_team_id` stays null) |
+| `tenant` | optional; the slug of a tenant binding of the organisation (`^[a-z0-9-]{1,40}$`), checked at save (`rule.tenant.unknown`). Absent means the organisation's default binding, resolved at evaluation, so an exported rule stays portable |
+| `kind` | `threshold` or `absence`; the other kinds of the schema (`sloBurn`, `entityTemplate`, `anomaly`, `journey`, `composite`) are refused with `rule.kind.unsupported` until their stores ship |
+| `queries` | 1 to 4 refs `A`–`D`, each `promql`, `logql` or `expression`, one data language per rule; a text of at most 16 384 bytes, not blank; an expression names at least one data ref of the rule and no expression (T07 §4.14 v1); `rate` at most 64 bytes; `planStepMs` an integer from 1 000 to 2^53 − 1 |
+| `condition` | `threshold` (`op` `above`/`below`, `value`), `range` (`inside`/`outside`, `low` < `high`), `change` (`increase`/`decrease`, `by` > 0, `byMode` `absolute`/`percent`, `over`) or `noData` (no `op`, `over`); `ref` names a query; a `threshold` rule takes the first three, an `absence` rule `noData`; `anomaly` and `sloBurn` are refused as unsupported |
+| `interval`, `for`, `keepFiringFor` | `^[1-9][0-9]{0,4}[smh]$` with `interval` at least 30 s; `for` and `keepFiringFor` may be `0` |
+| `severity` | `SEV1`–`SEV4`; `noData` and `error` are `alert`, `ignore`, `keepLast` or `ok` |
+| `labels`, `annotations` | at most 32 / 16 keys `^[A-Za-z_][A-Za-z0-9_]*$`, values at most 1 024 / 16 384 bytes |
+| `vars`, `filters`, `fanOut` | the bound variables (at most 32 names, 200 values of 200 bytes), the board filters in effect (at most 20) and one fan-out variable of `vars` with 1 to 200 values (T16-034; the matcher checks are #525) |
+| `sloRef` | refused (`rule.sloRef.unsupported`) |
+| `links` | at most 8; `board` and `panel` uids; `refs` 1 to 4 distinct refs of the rule; one `(board, panel)` per rule; at most one `origin: true`; `source.boardVersion` an integer from 1 to 2^53 − 1; `source.queryHash` `^sha256:[0-9a-f]{64}$`. Absent or `[]` is standalone |
+
+**Strictness.** Before any decoding the body must be UTF-8 with no leading BOM, and every
+`\uD800`–`\uDFFF` escape inside a string must be part of a valid pair: otherwise
+`"" rule.text.malformed`. Then the shape pass walks the JSON in document order: unknown, wrongly
+cased or repeated keys, a missing required key, `null`, a wrong type, a non-finite number, U+0000 in
+any key or string (`rule.text.nul`; Postgres `jsonb` cannot store it), and an integer member
+written with `.`, `e` or `E` (`…notInteger`) or outside its bounds (`…outOfRange`) are refused, as
+is a second top-level `fanOut` (`rule.fanout.tooMany`). The rules pass then checks the table above
+in this order: title, ownerTeam, tenant, kind, queries, condition, interval, for, keepFiringFor,
+severity, noData, error, labels, annotations, vars, filters, fanOut, sloRef, links; lists by index,
+maps by byte-sorted key; at most 50 fields. Each pass stops the later ones.
+
+The client mirrors the three passes in `client/src/alerts/spec.ts` (`checkRuleSpecBytes`,
+`checkRuleSpecText`, `checkRuleSpec`) with the same keys and order; both read
+`wire/fixtures/alert-rule-spec/`. Valid text is stored byte for byte.
+
+**Canonical form.** A rule is stored as canonical JSON (sorted keys, empty optional members
+dropped, so `links: []` and `labels: {}` are not stored) at `schema_version` 1, with its SHA-256
+`content_hash`. A save whose canonical spec equals the head is unchanged.
+
+## Links
+
+A link records where a rule came from or is pinned: the board uid, the panel id, the refs it
+covers, whether the rule was made on this panel (`origin`), and the board version and query hash
+of the panel when the link was made. Saving a rule never reads or changes a board (ALR-088); a link
+to a board that does not exist is accepted.
+
+Each save rewrites the rule's rows in `alert_rule_links` from `spec.links`, with the rule-side hash
+of each link's refs. The query hash (T16-032) is `"sha256:"` + the hex SHA-256 of the RFC 8785 JSON
+of the refs and, transitively, the refs their expressions name, sorted by ref, each
+`{"lang","ref","text"}` with the text byte-exact; legend names, the visualisation, variables and
+filters are not part of it. Go computes it in `internal/alertlinks`, the client in
+`client/src/alerts/links/`; both read `wire/fixtures/alert-links/hash.json`.
+
+**Link state.** Until #579 every link reads `{board, panel, state: "unverified"}`, plus
+`boardTitle` when a live board of the organisation has the uid: saved, not yet checked against its
+board. `inSync`, `drifted` and `unlinked`, the board-save recompute, drift and re-sync are #579,
+which lands before any screen shows a link state.
+
+## Routes
+
+| Route | Answer |
+|---|---|
+| `GET /api/dash/v1/alerting/rules?q&link&board&limit&cursor` | 200 `AlertRuleList` |
+| `POST /api/dash/v1/alerting/rules` | 201 `AlertRule` with `ETag` and `Location` |
+| `GET …/rules/{uid}` | 200 `AlertRule` with `ETag` |
+| `PUT …/rules/{uid}` with `If-Match` | 200 `{rule, changed}` with `ETag` |
+| `DELETE …/rules/{uid}` with `If-Match` | 204 |
+| `GET …/rules/{uid}/versions?before&limit` | 200 `{items}`, newest first |
+| `GET …/rules/{uid}/versions/{n}` | 200 the version with its spec |
+
+A rule reads:
+
+```json
+{
+  "uid": "k3v9q2x7m1p0ab", "title": "Checkout 5xx ratio", "kind": "threshold", "severity": "SEV2",
+  "version": 2, "updatedAt": "2026-12-02T10:00:00.123456Z",
+  "updatedBy": { "kind": "local", "name": "Local user" },
+  "links": { "count": 1 }, "etag": "2", "schemaVersion": 1, "spec": { "…": "…" },
+  "linkStatus": [ { "board": "checkout", "panel": "p-1", "state": "unverified", "boardTitle": "Checkout" } ]
+}
+```
+
+**Saving.** `If-Match` takes the strong ETag from the last read (`"2"`), as boards do: absent → 428,
+weak, `*` or a list → 400. A stale ETag is `409` with `{error, current, submitted}`: the current
+rule and the spec that was sent. A uid off `^[a-z0-9-]{1,40}$` is 404.
+
+**Listing.** `q` (1 to 100 characters, no control character) matches a substring of the title, a
+query text, a label key or a label value, ASCII case-insensitive (`%` and `_` are literal). `link`
+is `linked` (at least one link row) or `standalone` (none); `drifted` and `unlinked` come with
+#579 and are refused for now. `board` keeps rules with a link to that board uid. `limit` is 1 to 200
+(default 50). The order is the head version's time, newest first, then uid ascending; `nextCursor`
+(absent on the last page) is the unpadded base64url of `0x01`, the head time in microseconds
+(big-endian int64) and the uid. `facets` counts `linked` and `standalone` over the rules matching
+`q` and `board`, ignoring `link`. `applied` echoes the filters given.
+
+## Errors
+
+| Status | When |
+|---|---|
+| 400 `invalid` "invalid request" | the envelope: not one JSON object `{"spec": …}` (`rule.json.*` at body pointers such as `/x`), a malformed body (`"" rule.text.malformed`); a list or versions parameter (`rules.{q,link,board,limit,cursor,before}.invalid`) |
+| 400 `invalid` "invalid alert rule" | the spec, with `fields` relative to the spec (`/title rule.text.nul`, `/links/1 rule.links.duplicate`, `/tenant rule.tenant.unknown`) |
+| 403 `scope_denied` | the data scope does not cover the queries |
+| 404 `not_found` | no live rule with the uid in the organisation, or no such version |
+| 409 `conflict` | a stale `If-Match`, with the current rule |
+| 413 | a body over 2 MiB |
+| 428 | `If-Match` missing on `PUT` or `DELETE` |
+| 503 `unavailable` | the configuration store failed, or the rule was saved by a newer server version ("alert rule saved by a newer server version"; nothing is written) |
+
+## What a write does
+
+One organisation-bound transaction per write; the rule row is the only row locked:
+
+1. Before the transaction: parse, canonicalise, hash, check the data scope.
+2. Create: ensure the root folder, insert the head (version 1, ETag 1, a 14-character uid with up to
+   5 attempts, `shard = xxh3(id) % 256`). Save: lock the rule; a stale ETag is 409; an unchanged spec
+   returns the head with nothing written.
+3. A `tenant` that names no binding of the organisation is `400 rule.tenant.unknown`, rolled back.
+4. Insert the version, move the head (save), rewrite the link rows.
+5. Append the audit event: `alert_rule.create` (the diff adds the whole spec), `alert_rule.update`
+   (the RFC 6902 diff from the locked head's canonical spec) or `alert_rule.delete`; resource kind
+   `alert_rule`, id the uid (T11-017).
+6. `NOTIFY dash_alerting_rules` with `<org id>:<rule id>`, delivered at commit only (a rollback, a
+   409 and an unchanged save notify nothing). The alerting leader (ADR-0073) reloads the rule.
+
+A delete soft-deletes the rule, deletes its link rows, keeps its versions, audits and notifies.
+Cancelling the request rolls back.
+
+## Limits
+
+- Bodies are at most 2 MiB (T06-021).
+- At most 4 queries, 8 links, 50 field errors per answer, 200 rules or versions per page.
+- Integers are exact up to 2^53 − 1 on both sides.
+
+## Later parts
+
+Link states, board-save recompute, drift and re-sync, pin and detach, the `drifted` and `unlinked`
+filters (#579); variable binding and the fan-out matcher checks (#525); team, folder, kind,
+severity and state filters, export and import (#529); permission checks (#530, #393); evaluation
+(the alerting leader, #568, and the evaluator loop).
+
+## Tests
+
+`unit:rule-spec-links`, `unit:rule-spec-raw`, `unit:rule-text-roundtrip` (Go
+`server/internal/alerting/spec/validate_test.go`, TS `client/src/alerts/spec.test.ts`);
+`unit:rule-query-hash` (`server/internal/alertlinks/hash_test.go`,
+`client/src/alerts/links/{hash,sha256}.test.ts`); `unit:rule-scope-gate`; `unit:rule-routes` and
+`unit:rule-permission-declared` (`server/internal/gateway`); `itest:rule-store`
+(`server/internal/alerting/rules/rules_itest_test.go`, PostgreSQL 15 and 16).
+
+## Designs
+
+ALR-046, ALR-088, ALR-102 (subset), ALR-103 in [07](../../designs/product/07-alerting.md);
+T16-031, T16-032 (hash and rows), T16-036 (the data-scope part) in
+[T16](../../designs/technical/T16-alert-evaluator.md); T11-002, T11-003, T11-005, T11-006,
+T11-017, T11-024 in [T11](../../designs/technical/T11-postgres-schema.md); T06-023 (declaration)
+in [T06](../../designs/technical/T06-bff-architecture.md);
+[ADR-0069](../../designs/adr/0069-alert-rules-own-their-queries-and-links.md),
+[ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md),
+[ADR-0012](../../designs/adr/0012-derived-state-in-postgres.md),
+[ADR-0015](../../designs/adr/0015-go-bff.md).
