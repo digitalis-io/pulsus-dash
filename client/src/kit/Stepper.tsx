@@ -77,7 +77,8 @@ export function Stepper(p: StepperProps) {
       className={cx(styles['field'])}
     >
       <Label className={cx(styles['label'])}>{p.label}</Label>
-      <div className={cx(styles['row'])}>
+      {/* `data-stepper`: the − and + have their keys in the field (the keyboard harness, #411). */}
+      <div className={cx(styles['row'])} data-stepper="">
         <Input
           className={cx(styles['input'])}
           inputMode="decimal"

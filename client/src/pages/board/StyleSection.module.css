@@ -1,6 +1,6 @@
 /* The panel editor's Style section (plan #411 §4.5; T27 §4.4): a card with 8 px corners on the
    second surface under the card sheen and shadow; dense 24 px rows and 6 px controls; the Shape
-   chips (22 px, 4 px corners, the selected one in the accent fill); the groups in two columns once
+   chips (24 px targets, 4 px corners, the selected one in the accent fill); the groups in two columns once
    the card is 520 px wide, each with its name, a 6 px accent dot while changed, and Reset. Theme
    tokens only, so both themes and forced colours follow. */
 .section {
@@ -90,7 +90,7 @@
 }
 
 .chip {
-  min-height: var(--size-list-chip);
+  min-height: var(--size-target-min);
   padding: 0 var(--space-2);
   border: var(--border-hairline) solid var(--border-control);
   border-radius: var(--radius-xs);
