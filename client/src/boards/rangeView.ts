@@ -135,3 +135,17 @@ export function coarseStep(v: RangeView, widthPx: number): number | null {
 export function atStep(v: RangeView, stepMs: number, rangeMs: number | null): RangeIdentity {
   return { ...v.id, stepMs, rangeMs: v.id.rangeMs === null ? null : rangeMs };
 }
+
+/**
+ * `loading` is `v`'s identity at another refresh epoch or clock anchor: a load begun before `v`
+ * rendered (the shell's Refresh now refetches with the previous render's view, #561). A pan or a
+ * zoom never matches (its key changes, and so its query).
+ */
+export function earlierLoad(loading: RangeView | null, v: RangeView | null): boolean {
+  return (
+    loading !== null &&
+    v !== null &&
+    loading.idKey === v.idKey &&
+    (loading.epoch !== v.epoch || loading.anchorMs !== v.anchorMs)
+  );
+}

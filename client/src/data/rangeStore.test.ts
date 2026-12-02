@@ -243,6 +243,61 @@ describe('rangeStore freshness (#304 §4.3)', () => {
     expect(api.calls).toHaveLength(3);
   });
 
+  // #561: N rapid Refresh nows on an absolute line view, as the panel run drives the store: the
+  // shell's refetch loads the previous epoch's view (it waits on the request in flight, sending
+  // none), then the new view is retained and loaded with that load superseded. Each epoch sends
+  // one visible-run request that cancels the previous one; the last is answered, the flanks follow,
+  // and no visible-run request comes after it.
+  it('rapid refresh epochs end on one answered visible-run request', async () => {
+    const { api, store } = setup();
+    const at = (epoch: number) => view({ ...W1, line: true, epoch });
+    const visibleRuns = () =>
+      api.calls.filter(
+        (c) => c.req.stepMs === STEP && c.req.fromMs <= W1.fromMs && c.req.toMs >= W1.toMs,
+      );
+    api.auto = () => ({ series: [fn({ a: '1' }, () => 0)], scope: A1 });
+    store.retain('o', at(0));
+    await store.load('o', at(0));
+    await drain(8);
+    expect(store.fresh(at(0))).toBe(true);
+    api.auto = null;
+    const cold = visibleRuns().length;
+    const N = 5;
+    let panel = new AbortController();
+    let last: Promise<unknown> = Promise.resolve();
+    for (let k = 1; k <= N; k++) {
+      // The click: the run in flight is cancelled, the shell refetches the previous view.
+      panel.abort();
+      const shell = new AbortController();
+      void store.load('o', at(k - 1), shell.signal).catch(() => undefined);
+      await drain();
+      expect(visibleRuns().length - cold).toBe(k - 1);
+      // The render: the new view is retained and loaded, superseding the shell's load.
+      store.retain('o', at(k));
+      shell.abort();
+      panel = new AbortController();
+      last = store.load('o', at(k), panel.signal);
+      void last.catch(() => undefined);
+      await drain();
+      expect(visibleRuns().length - cold).toBe(k);
+    }
+    const runs = visibleRuns().slice(cold);
+    expect(runs.map((c) => c.signal?.aborted === true)).toEqual([
+      ...Array.from({ length: N - 1 }, () => true),
+      false,
+    ]);
+    runs.at(-1)?.respond({ series: [fn({ a: '1' }, () => N)], scope: A1 });
+    await last;
+    expect(store.fresh(at(N))).toBe(true);
+    // The flanks (and the ladder) of the last epoch follow; no visible-run request does.
+    const after = api.calls.length;
+    api.auto = () => ({ series: [fn({ a: '1' }, () => N)], scope: A1 });
+    await drain(8);
+    expect(api.calls.length).toBeGreaterThan(after);
+    expect(visibleRuns().slice(cold)).toHaveLength(N);
+    expect(store.staleSpans(at(N))).toBe('[]');
+  });
+
   it('cancelled response discarded', async () => {
     const { api, store } = setup();
     api.ignoreAbort = true;

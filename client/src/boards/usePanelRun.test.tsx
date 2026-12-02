@@ -16,6 +16,7 @@ import { createScheduler } from '../data/rangeScheduler';
 import { LEASE_MS, createRangeStore, type RangeStore } from '../data/rangeStore';
 import { ChartEngineContext } from '../engine/index';
 import { createClock } from '../state/clock';
+import { useTimeContext } from '../state/useTimeContext';
 import { fakeEngine } from '../test/fakeEngine';
 import { installResizeObserver } from '../test/fakeResizeObserver';
 import { drain, fn, scriptedRange, type FnSeries, type RangeCall } from '../test/rangeApi';
@@ -64,6 +65,8 @@ interface Mounted {
   /** Replaces a panel's vis (an editor's draft). */
   setVis(id: string, vis: DataPanelSpec['vis']): void;
   go(fromMs: number, toMs: number): Promise<void>;
+  /** The shell's Refresh now (`useTimeContext().refreshNow`), as a click calls it. */
+  refreshNow(): void;
 }
 
 function mount(
@@ -125,9 +128,11 @@ function mount(
   }
   let setPanels: (f: (ps: readonly DataPanelSpec[]) => readonly DataPanelSpec[]) => void = () =>
     undefined;
+  let refreshNow: () => void = () => undefined;
   function Panels() {
     const [ps, set] = useState(panels);
     setPanels = set;
+    refreshNow = useTimeContext().refreshNow;
     return ps.map((p) => <Run key={p.id} p={p} />);
   }
   const engine = fakeEngine();
@@ -180,6 +185,11 @@ function mount(
     rerenderProviders: () => {
       act(() => {
         bump();
+      });
+    },
+    refreshNow: () => {
+      act(() => {
+        refreshNow();
       });
     },
     go: async (fromMs, toMs) => {
@@ -254,6 +264,73 @@ describe('store-backed panel run (#304 §4.1)', () => {
     await waitFor(() => {
       expect(m.recs.get('p')?.run?.outcome?.key[9]).toBe(T0 + 9 * DAY);
     });
+  });
+
+  // #561: rapid Refresh nows on an absolute window. Each click sends one visible-run request under
+  // its own refresh epoch, superseding (cancelling) the one in flight; the view ends on the last
+  // click's answer, and no visible-run request follows it (the flanks do).
+  it('rapid Refresh now: one visible-run request per click, the last answered, none after', async () => {
+    const m = mount([panel('p', 'up')], { fromMs: T0, toMs: T0 + H });
+    m.api.auto = answer(ONE);
+    await waitFor(() => {
+      expect(m.recs.get('p')?.run?.outcome?.held).toBeDefined();
+    });
+    await drain(8);
+    m.api.auto = null;
+    const visibleRuns = () =>
+      m.api.calls.filter(
+        (c) => c.req.stepMs === 15_000 && c.req.fromMs <= T0 && c.req.toMs >= T0 + H,
+      );
+    const cold = visibleRuns().length;
+    const N = 5;
+    for (let k = 1; k <= N; k++) {
+      m.refreshNow();
+      await drain();
+      // The click's own request is out: never coalesced into the one in flight.
+      expect(visibleRuns().length - cold).toBe(k);
+    }
+    const runs = visibleRuns().slice(cold);
+    expect(runs.slice(0, -1).map((c) => c.signal?.aborted === true)).toEqual(
+      runs.slice(0, -1).map(() => true),
+    );
+    const last = runs.at(-1);
+    expect(last?.signal?.aborted).toBe(false);
+    last?.respond({ series: ONE, scope: STUB });
+    // The flanks and the ladder follow; answer them all.
+    m.api.auto = answer(ONE);
+    await drain(8);
+    expect(visibleRuns().slice(cold)).toHaveLength(N);
+    expect(m.api.calls.length).toBeGreaterThan(cold + N);
+    expect(m.recs.get('p')?.run?.stale).toEqual([]);
+  });
+
+  // #561 r1: Refresh now during the cold load (no data yet): the load of the previous epoch is
+  // superseded too, and the view ends answered for the newest epoch, nothing left pending.
+  it('Refresh now during the cold load ends answered for the newest epoch', async () => {
+    const m = mount([panel('p', 'up')], { fromMs: T0, toMs: T0 + H });
+    const visibleRuns = () =>
+      m.api.calls.filter(
+        (c) => c.req.stepMs === 15_000 && c.req.fromMs <= T0 && c.req.toMs >= T0 + H,
+      );
+    await waitFor(() => {
+      expect(visibleRuns()).toHaveLength(1);
+    });
+    expect(m.recs.get('p')?.run?.outcome).toBeNull();
+    for (let k = 1; k <= 2; k++) {
+      m.refreshNow();
+      await drain();
+      expect(visibleRuns()).toHaveLength(k + 1);
+    }
+    const runs = visibleRuns();
+    expect(runs.map((c) => c.signal?.aborted === true)).toEqual([true, true, false]);
+    m.api.auto = answer(ONE);
+    await waitFor(() => {
+      expect(m.recs.get('p')?.run?.outcome?.held).toBeDefined();
+    });
+    await drain(8);
+    expect(visibleRuns()).toHaveLength(3);
+    expect(m.api.open()).toEqual([]);
+    expect(m.recs.get('p')?.run?.stale).toEqual([]);
   });
 
   it('shared across panels', async () => {
