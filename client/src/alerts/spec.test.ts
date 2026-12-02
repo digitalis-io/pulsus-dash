@@ -4,12 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { QueryRef } from '../boards/panelQueries';
 import { queryHash } from './links/hash';
-import {
-  checkRuleSpec,
-  checkRuleSpecBytes,
-  checkRuleSpecText,
-  parseRuleSpecBytes,
-} from './spec';
+import { checkRuleSpec, checkRuleSpecBytes, checkRuleSpecText, parseRuleSpecBytes } from './spec';
 
 /** `wire/fixtures/alert-rule-spec/` (vitest runs in `client/`), shared with the Go validator. */
 const FIXTURES = join(process.cwd(), '..', 'wire', 'fixtures', 'alert-rule-spec');
@@ -76,7 +71,9 @@ describe('unit:rule-spec-raw (TS)', () => {
       'Checkout 5xx ratio',
       'Checkout \ud800',
     );
-    expect(wire(checkRuleSpecText(text))).toEqual([{ pointer: '', message_key: 'rule.text.malformed' }]);
+    expect(wire(checkRuleSpecText(text))).toEqual([
+      { pointer: '', message_key: 'rule.text.malformed' },
+    ]);
     expect(wire(checkRuleSpec({ title: '\udc00' }))).toEqual([
       { pointer: '', message_key: 'rule.text.malformed' },
     ]);
@@ -93,11 +90,11 @@ describe('unit:rule-text-roundtrip (TS)', () => {
     };
     const r = parseRuleSpecBytes(new TextEncoder().encode(fx.raw));
     if (!r.ok) throw new Error(JSON.stringify(r.fields));
-    const want = new Uint8Array(Buffer.from(fx.expected_utf8_b64, 'base64'));
+    const want = Array.from(Buffer.from(fx.expected_utf8_b64, 'base64'));
     for (const ref of fx.refs) {
       const q = r.spec.queries.find((x) => x.ref === ref);
       expect(q).toBeDefined();
-      expect(new TextEncoder().encode(q?.text ?? '')).toEqual(want);
+      expect(Array.from(new TextEncoder().encode(q?.text ?? ''))).toEqual(want);
     }
     expect(queryHash(r.spec.queries, fx.refs)).toBe(fx.query_hash);
   });
