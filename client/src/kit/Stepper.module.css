@@ -1,0 +1,85 @@
+/* The stepper (plan #411 §4.5): a dense 24 px number field with − and + joined to its right edge,
+   6 px outer corners, theme tokens only. */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.label {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+.row {
+  display: flex;
+  min-width: 0;
+}
+
+.input {
+  flex: 1 1 auto;
+  width: 0;
+  min-width: 0;
+  min-height: var(--size-target-min);
+  padding: 0 var(--space-2);
+  border: var(--border-hairline) solid var(--border-field);
+  border-right: 0;
+  border-radius: var(--radius) 0 0 var(--radius);
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.input::placeholder {
+  color: var(--text-muted);
+}
+
+.input[data-focused] {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: 0;
+}
+
+.input[data-invalid] {
+  border-color: var(--text);
+  border-style: dashed;
+}
+
+.button {
+  flex: none;
+  width: var(--size-target-min);
+  min-height: var(--size-target-min);
+  padding: 0;
+  border: var(--border-hairline) solid var(--border-field);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: default;
+}
+
+.button:last-child {
+  border-left: 0;
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+
+.button[data-hovered] {
+  background: var(--row-hover);
+  color: var(--text);
+}
+
+.button[data-pressed] {
+  background: var(--segment-track);
+}
+
+.button[data-disabled] {
+  opacity: 0.5;
+}
+
+.error {
+  color: var(--text);
+  font-size: var(--font-size-xs);
+}

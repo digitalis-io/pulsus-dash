@@ -6,7 +6,7 @@
  * label is short. One thumb slides (transform only) to the selected option; until it is placed (and
  * in tests, where nothing has a layout), the selected option draws its own fill.
  */
-import { useLayoutEffect, useRef, type JSX } from 'react';
+import { useLayoutEffect, useRef, type JSX, type ReactNode } from 'react';
 import { ToggleButton, ToggleButtonGroup, type Key } from 'react-aria-components';
 import styles from './SegmentedControl.module.css';
 import { cx } from './cx';
@@ -18,6 +18,8 @@ export interface SegmentedOption<K extends string> {
   readonly ariaLabel?: string;
   /** This option alone is shown but not selectable (Instant on a LogQL panel, #551). */
   readonly isDisabled?: boolean;
+  /** A small picture drawn before the label (`aria-hidden`; the Style section's glyphs, #411). */
+  readonly glyph?: ReactNode;
 }
 
 export interface SegmentedControlProps<K extends string> {
@@ -26,6 +28,8 @@ export interface SegmentedControlProps<K extends string> {
   /** The selected option; null selects none. */
   readonly value: K | null;
   readonly onChange: (v: K) => void;
+  /** A press on the option already selected (a choice the caller stores even when shown, #411). */
+  readonly onReselect?: (v: K) => void;
   /** Shown but not operable (a read-only editor). */
   readonly isDisabled?: boolean;
   /** `toolbar`: no track of its own, inside a toolbar's track (the header's time group). */
@@ -76,6 +80,7 @@ export function SegmentedControl<K extends string>({
   options,
   value,
   onChange,
+  onReselect,
   isDisabled = false,
   tone = 'default',
 }: SegmentedControlProps<K>): JSX.Element {
@@ -101,10 +106,24 @@ export function SegmentedControl<K extends string>({
           key={o.id}
           id={o.id}
           className={cx(styles['item'])}
+          {...(onReselect === undefined
+            ? {}
+            : {
+                onPress: () => {
+                  if (o.id === value) onReselect(o.id);
+                },
+              })}
           {...(o.ariaLabel === undefined ? {} : { 'aria-label': o.ariaLabel })}
           {...(o.isDisabled === true ? { isDisabled: true } : {})}
         >
-          {o.label}
+          {o.glyph === undefined ? (
+            o.label
+          ) : (
+            <span className={cx(styles['withGlyph'])}>
+              {o.glyph}
+              {o.label}
+            </span>
+          )}
         </ToggleButton>
       ))}
     </ToggleButtonGroup>

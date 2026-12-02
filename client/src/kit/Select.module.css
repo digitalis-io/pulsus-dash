@@ -51,6 +51,11 @@
   text-overflow: ellipsis;
 }
 
+/* No option chosen (#411's Scale): the placeholder names the drawn default. */
+.value[data-placeholder] {
+  color: var(--text-muted);
+}
+
 .error {
   color: var(--text);
   font-size: var(--font-size-sm);
