@@ -48,7 +48,7 @@ func (c fixtureCase) bytes(t *testing.T) []byte {
 
 func readFixture(t *testing.T, name string) []byte {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(fixtureDir, name))
+	b, err := os.ReadFile(filepath.Join(fixtureDir, name)) //nolint:gosec // fixture names are constants of the tests
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func fieldsOf(t *testing.T, name string, err error) []fixtureField {
 	}
 	out := make([]fixtureField, 0, len(ve.Fields))
 	for _, f := range ve.Fields {
-		out = append(out, fixtureField{Pointer: f.Pointer, MessageKey: f.MessageKey})
+		out = append(out, fixtureField(f))
 	}
 	return out
 }
