@@ -627,6 +627,50 @@ func TestLeaseStateMachine(t *testing.T) {
 		})
 	})
 
+	t.Run("adopt-own-lease", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			// The row is already this holder's (an earlier COMMIT whose reply was lost): adopted
+			// with its token and renewed at once.
+			f := newFake()
+			f.acquire = func(context.Context, int, time.Time) (core.AcquireResult, error) {
+				now := time.Now()
+				return core.AcquireResult{Acquired: true, Adopted: true, Row: core.LeaseRow{Holder: testHolder, Fencing: 5,
+					ExpiresAt: now.Add(10 * time.Second), PGNow: now, Live: true}}, nil
+			}
+			h := start(t, f, defaultParams, 0.5)
+			time.Sleep(time.Second)
+			if tm, at, _, ok := h.term(0); !ok || at != 0 || tm.Fence.Token != 5 {
+				t.Errorf("term %+v at %v (%v), want token 5 at 0", tm.Fence, at, ok)
+			}
+			if r := f.all("renew"); len(r) == 0 || r[0].at != 0 || r[0].token != 5 {
+				t.Errorf("renewals %+v, want one at once with token 5", r)
+			}
+			h.stop(t)
+		})
+	})
+
+	t.Run("adopt-too-late", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			// Our own lease with 2 s left (≤ the 3 s margin) is not adopted: it expires and is
+			// acquired afresh, here by the poll at 2 s (Rand 0.5), when it expires.
+			f := newFake()
+			f.acquire = func(_ context.Context, n int, _ time.Time) (core.AcquireResult, error) {
+				now := time.Now()
+				if n == 1 {
+					return core.AcquireResult{Acquired: true, Adopted: true, Row: core.LeaseRow{Holder: testHolder, Fencing: 5,
+						ExpiresAt: now.Add(2 * time.Second), PGNow: now, Live: true}}, nil
+				}
+				return won(6, defaultParams.TTL), nil
+			}
+			h := start(t, f, defaultParams, 0.5)
+			time.Sleep(3 * time.Second)
+			if tm, at, _, ok := h.term(0); !ok || at != 2*time.Second || tm.Fence.Token != 6 {
+				t.Errorf("term %+v at %v (%v), want token 6 at 2s", tm.Fence, at, ok)
+			}
+			h.stop(t)
+		})
+	})
+
 	t.Run("release-preempts", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			f := newFake()

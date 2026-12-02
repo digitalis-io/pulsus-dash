@@ -39,6 +39,8 @@ const (
 	// bounds its connect and session check.
 	listenRetry       = time.Second
 	listenOpenTimeout = 5 * time.Second
+	// commitBudget bounds the client's wait for a lease transaction's COMMIT reply.
+	commitBudget = time.Second
 	// rollbackBudget bounds the ROLLBACK after a failed lease statement.
 	rollbackBudget = time.Second
 	// leasePoolMax: the lease loop's connection, LISTEN, the reserved release connection, and one
@@ -236,7 +238,13 @@ func (c *LeaseConn) do(ctx context.Context, timeout string, stmt func(context.Co
 	if c.beforeCommit != nil {
 		c.beforeCommit()
 	}
-	if _, err := conn.Exec(ctx, "COMMIT"); err != nil {
+	// Once the statement has run, its COMMIT is not cancelled: a cancel (a NOTIFY preempting an
+	// attempt, or Release stopping the loop) could otherwise abort the reply after the server
+	// committed, leaving this process holding a lease it does not know about (#586). The server's
+	// statement_timeout and commitBudget bound it; Release terminates a transaction in flight.
+	cctx, ccancel := context.WithTimeout(context.WithoutCancel(ctx), commitBudget)
+	defer ccancel()
+	if _, err := conn.Exec(cctx, "COMMIT"); err != nil {
 		// The COMMIT's outcome is unknown when the connection broke: stay in flight (the shutdown
 		// terminates the backend) until the next call reopens it.
 		if !conn.IsClosed() {
@@ -263,7 +271,8 @@ func pgTime(t pgtype.Timestamptz) time.Time {
 }
 
 // TryAcquire runs the acquire statement (ADR-0073 §2) under a 500 ms statement timeout. The row
-// is returned whether or not the lease was acquired.
+// is returned whether or not the lease was acquired. A live lease this holder already holds is
+// adopted unchanged (Acquired and Adopted, same token and expiry).
 func (c *LeaseConn) TryAcquire(ctx context.Context, key string, holder uuid.UUID, ttl time.Duration) (core.AcquireResult, error) {
 	var row dbgen.TryAcquireLeaseRow
 	err := c.do(ctx, leaseAcquireTimeout, func(ctx context.Context, q *dbgen.Queries) error {
@@ -280,7 +289,7 @@ func (c *LeaseConn) TryAcquire(ctx context.Context, key string, holder uuid.UUID
 	r := core.LeaseRow{Holder: uuid.UUID(row.Holder.Bytes), Fencing: row.Fencing, AcquiredAt: pgTime(row.AcquiredAt),
 		ExpiresAt: pgTime(row.ExpiresAt), PGNow: pgTime(row.PgNow)}
 	r.Live = r.ExpiresAt.After(r.PGNow)
-	return core.AcquireResult{Acquired: row.Acquired, Row: r}, nil
+	return core.AcquireResult{Acquired: row.Acquired, Adopted: row.Adopted, Row: r}, nil
 }
 
 // Renew runs the renew statement under a 2 s statement timeout. ok is false when no row matched:

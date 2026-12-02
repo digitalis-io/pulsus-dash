@@ -258,6 +258,7 @@ type recStore struct {
 	mu            sync.Mutex
 	pid           int32
 	acquireErrs   []error
+	acquired      []core.AcquireResult
 	renewTook     []time.Duration
 }
 
@@ -278,6 +279,12 @@ func (s *recStore) OpenLeaseConn(ctx context.Context) (lease.LeaseConn, error) {
 	return &recConn{LeaseConn: c, s: s}, nil
 }
 
+func (s *recStore) attempts() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.acquireErrs)
+}
+
 func (s *recStore) backend() int32 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -293,6 +300,7 @@ func (c *recConn) TryAcquire(ctx context.Context, k string, h uuid.UUID, ttl tim
 	r, err := c.LeaseConn.TryAcquire(ctx, k, h, ttl)
 	c.s.mu.Lock()
 	c.s.acquireErrs = append(c.s.acquireErrs, err)
+	c.s.acquired = append(c.s.acquired, r)
 	c.s.mu.Unlock()
 	return r, err
 }
@@ -663,6 +671,166 @@ func TestOffsetUnaffectedByLockWait(t *testing.T) {
 			after := r.l.Clock().Offset()
 			if d := after - before; d > 50*time.Millisecond || d < -50*time.Millisecond {
 				t.Errorf("offset moved from %v to %v across the lock wait", before, after)
+			}
+		})
+	}
+}
+
+// listenerPID returns the backend running LISTEN dash_alerting_lease in the test database, or "0".
+func (e *env) listenerPID(t *testing.T) string {
+	t.Helper()
+	return e.super.String(`SELECT COALESCE(max(pid), 0)::text FROM pg_stat_activity
+		WHERE datname = $1 AND query = 'LISTEN dash_alerting_lease'`, e.tdb.Name)
+}
+
+// holdForOther marks the lease held for an hour by another holder.
+func (e *env) holdForOther(t *testing.T) {
+	t.Helper()
+	storetest.Exec(t, e.tdb.SuperURL, "UPDATE job_leases SET holder = gen_random_uuid(), fencing = fencing + 1, expires_at = now() + interval '1 hour' WHERE job_key = $1", key)
+}
+
+// free releases the lease, with or without a NOTIFY.
+func (e *env) free(t *testing.T, notify bool) {
+	t.Helper()
+	storetest.Exec(t, e.tdb.SuperURL, "UPDATE job_leases SET expires_at = '-infinity' WHERE job_key = $1", key)
+	if notify {
+		storetest.Exec(t, e.tdb.SuperURL, "NOTIFY dash_alerting_lease, 'alerting/leader'")
+	}
+}
+
+func waitLeading(t *testing.T, l *lease.Lease, within time.Duration) (core.Fence, time.Duration) {
+	t.Helper()
+	start := time.Now()
+	for {
+		if f, ok := l.Current(); ok {
+			return f, time.Since(start)
+		}
+		if time.Since(start) > within {
+			t.Fatalf("not leading after %v", within)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// waitStandby waits until the candidate listens and has attempted at least twice (its first
+// attempt and the one LISTEN's ready signal triggers).
+func waitStandby(t *testing.T, e *env, s *recStore) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for e.listenerPID(t) == "0" || s.attempts() < 2 {
+		if time.Now().After(deadline) {
+			t.Fatal("the candidate never listened and attempted")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+var standbyParams = lease.Params{TTL: 15 * time.Second, Renew: 5 * time.Second, Poll: 10 * time.Second}
+
+// TestNotifyDuringCommit (#586): a NOTIFY that arrives after the acquire statement ran does not
+// cancel its COMMIT: that attempt itself acquires, and the candidate leads within 2 s.
+func TestNotifyDuringCommit(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := setup(t, c)
+			e.holdForOther(t)
+			var armed atomic.Bool
+			sa := newRecStore(e.db, nil, func() {
+				if armed.CompareAndSwap(true, false) {
+					// A second NOTIFY reaches the candidate now, between its UPDATE and COMMIT.
+					storetest.Exec(t, e.tdb.SuperURL, "NOTIFY dash_alerting_lease, 'alerting/leader'")
+					time.Sleep(200 * time.Millisecond)
+				}
+			})
+			ra := run(sa, uuid.New(), standbyParams)
+			defer ra.stop()
+			waitStandby(t, e, sa)
+			n0 := sa.attempts()
+			armed.Store(true)
+			e.free(t, true)
+			f, took := waitLeading(t, ra.l, 2*time.Second)
+			t.Logf("led %v after the release", took)
+			sa.mu.Lock()
+			res, err := sa.acquired[n0], sa.acquireErrs[n0]
+			sa.mu.Unlock()
+			if err != nil || !res.Acquired || res.Row.Fencing != f.Token {
+				t.Errorf("the attempt notified at COMMIT returned %+v, %v; want it to acquire token %d", res, err, f.Token)
+			}
+			if _, tok, _ := e.row(t); tok != f.Token {
+				t.Errorf("row token %d, want %d", tok, f.Token)
+			}
+		})
+	}
+}
+
+// TestAdoptOwnLease (#586): a live lease this holder committed but never recorded is adopted with
+// its token unchanged; another holder never adopts it.
+func TestAdoptOwnLease(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := setup(t, c)
+			a := uuid.New()
+			storetest.Exec(t, e.tdb.SuperURL, "UPDATE job_leases SET holder = $2, fencing = 7, acquired_at = now(), renewed_at = now(), expires_at = now() + interval '15 seconds' WHERE job_key = $1", key, a)
+			conn, err := e.db.OpenLeaseConn(itestCtx(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			if r, err := conn.TryAcquire(itestCtx(t), key, uuid.New(), 15*time.Second); err != nil || r.Acquired || r.Adopted {
+				t.Fatalf("another holder's attempt = %+v, %v; want not acquired", r, err)
+			}
+			ra := run(lease.FromDB(e.db), a, defaults)
+			defer ra.stop()
+			f, took := waitLeading(t, ra.l, 2*time.Second)
+			if f.Token != 7 {
+				t.Errorf("adopted token %d, want 7", f.Token)
+			}
+			t.Logf("adopted after %v", took)
+			if _, tok, live := e.row(t); tok != 7 || !live {
+				t.Errorf("row token %d live %v, want 7 live", tok, live)
+			}
+		})
+	}
+}
+
+// TestReadyRecoversLostNotify (#586): a release NOTIFY sent strictly while the candidate's
+// listener is disconnected is lost; the ready signal on reconnect makes the candidate try, and it
+// leads long before its next poll (7.5 s or more).
+func TestReadyRecoversLostNotify(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := setup(t, c)
+			e.holdForOther(t)
+			sb := newRecStore(e.db, nil, nil)
+			rb := run(sb, uuid.New(), standbyParams)
+			defer rb.stop()
+			waitStandby(t, e, sb)
+			pid := e.listenerPID(t)
+			storetest.Exec(t, e.tdb.SuperURL, "SELECT pg_terminate_backend($1::int)", pid)
+			deadline := time.Now().Add(5 * time.Second)
+			for e.listenerPID(t) != "0" {
+				if time.Now().After(deadline) {
+					t.Fatal("the listener never went away")
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+			t0 := time.Now()
+			n := sb.attempts()
+			e.free(t, true) // nobody listens: this NOTIFY is lost
+			if p := e.listenerPID(t); p != "0" {
+				t.Fatalf("a listener (%s) was back before the NOTIFY; the test needs it down", p)
+			}
+			f, _ := waitLeading(t, rb.l, 5*time.Second)
+			took := time.Since(t0)
+			t.Logf("led %v after the lost NOTIFY (token %d)", took, f.Token)
+			if took > 5*time.Second {
+				t.Errorf("led after %v: at the poll, not through the ready signal", took)
+			}
+			if p := e.listenerPID(t); p == "0" || p == pid {
+				t.Errorf("listener %s after the recovery (was %s), want a new one", p, pid)
+			}
+			if sb.attempts() <= n {
+				t.Error("no attempt after the reconnect")
 			}
 		})
 	}

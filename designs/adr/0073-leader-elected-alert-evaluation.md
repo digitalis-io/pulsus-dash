@@ -50,6 +50,9 @@ UPDATE job_leases SET holder = $me, fencing = fencing + 1,
        acquired_at = now(), renewed_at = now(), expires_at = now() + $ttl
  WHERE job_key = $key AND expires_at <= now()
 RETURNING fencing, expires_at, now();
+-- the same statement also reports a live lease that is already $me's as acquired, unchanged
+-- (same token, same expiry): a lease this process committed but never recorded (its COMMIT's
+-- reply was lost) is adopted on the next attempt, never held unknowingly until it expires
 
 -- renew (holder): the token is unchanged, so writes in flight across a renewal stay valid
 UPDATE job_leases SET renewed_at = now(), expires_at = now() + $ttl
@@ -73,7 +76,7 @@ SELECT 1 FROM job_leases
 | `alerting.lease.renew` | 5 s | 1 s to 10 s |
 | `alerting.lease.dsn_ref` | the app connection | direct or session-mode only (§1) |
 | `alerting.lease.poll` | 2 s, ±25 % jitter, plus an immediate try on `NOTIFY dash_alerting_lease` | 0.5 s to 10 s |
-| Candidate attempt | Acquire runs in its own transaction with `statement_timeout = '500ms'`; a `NOTIFY` arriving during an attempt cancels it and starts a new one at once | so a notified standby acquires within 0.5 s |
+| Candidate attempt | Acquire runs in its own transaction with `statement_timeout = '500ms'`; a `NOTIFY` arriving during an attempt cancels it (before its `COMMIT`; once the statement has run, the `COMMIT` completes) and starts a new one at once; `LISTEN` becoming active, at start and after a reconnect, triggers one more attempt | so a notified standby acquires within 0.5 s |
 | Expiry-timed try | A candidate whose attempt found the lease held with `expires_at − now()` shorter than its next poll also tries at `expires_at` + 0–100 ms, armed on the monotonic clock from a reading taken before `BEGIN` (`begin + (expires_at − now())`; `now()` is the transaction start, so this is never later than the true expiry). If a failed early try finds its new instant already past, it retries every 50 ms until the last reported expiry, taken from that reply's arrival (`reply + (expires_at − now())`), plus 200 ms has passed, at most 40 times, then returns to the poll schedule | crash takeover ≤ ttl + 0.1 s + one acquire round trip + scheduling delay |
 | Leader write transaction | ≤ 2 s: `SET LOCAL statement_timeout = '2s'` and a 2 s context deadline on the transaction | so a share lock never holds a renewal back for more than 2 s |
 | Local deadline | monotonic time at which the last successful renewal was *sent* + ttl − 3 s | |

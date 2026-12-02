@@ -129,8 +129,24 @@ func TestListenWakes(t *testing.T) {
 			// Disconnect the listener; a release NOTIFY sent now is lost, and the reconnect wake
 			// stands in for it.
 			storetest.Exec(t, db.SuperURL, "SELECT pg_terminate_backend($1::int)", pid)
+			// Strictly while no listener exists (the reconnect waits 1 s): this NOTIFY is lost.
+			deadline := time.Now().Add(5 * time.Second)
+			for listener() != "0" {
+				if time.Now().After(deadline) {
+					t.Fatal("the listener backend never went away")
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
 			storetest.Exec(t, db.SuperURL, "NOTIFY dash_alerting_lease, 'alerting/leader'")
+			if l := listener(); l != "0" {
+				t.Fatalf("a listener (%s) was back before the NOTIFY; the test needs it down", l)
+			}
 			wait(ready, "ready signal after the reconnect")
+			select {
+			case <-wake:
+				t.Error("a wake for the NOTIFY sent while disconnected; it should be lost (and recovered by ready)")
+			default:
+			}
 			if p := listener(); p == "0" || p == pid {
 				t.Errorf("listener backend %s after the reconnect (was %s), want a new one", p, pid)
 			}

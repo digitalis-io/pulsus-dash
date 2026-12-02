@@ -552,6 +552,11 @@ func (l *Lease) loop(ctx context.Context) {
 			continue
 		}
 		failing = false
+		if res.Acquired && res.Adopted && res.Row.ExpiresAt.Sub(res.Row.PGNow) <= DeadlineMargin {
+			// Our own lease with no room before the local deadline: let it expire and acquire it
+			// afresh (the expiry timer below arms for it).
+			res.Acquired = false
+		}
 		if res.Acquired {
 			fast = 0
 			if !l.lead(ctx, res, begin, recv) {
@@ -614,9 +619,18 @@ func (l *Lease) lead(ctx context.Context, res core.AcquireResult, begin, recv ti
 		}
 		l.terms <- Term{Fence: f, Ctx: tctx}
 	}
-	l.logLeadership(f, ReasonAcquired)
-	deadline := begin.Add(l.p.TTL - DeadlineMargin)
+	// The deadline counts from the lease's own remaining time: the TTL after an acquisition,
+	// what is left of it after an adoption (which also renews at once).
+	remaining := min(l.p.TTL, res.Row.ExpiresAt.Sub(res.Row.PGNow))
+	deadline := begin.Add(remaining - DeadlineMargin)
 	renewAt := recv.Add(l.p.Renew)
+	if res.Adopted {
+		renewAt = recv
+		l.log.Info("alerting_leadership", "job", l.key, "token", f.Token, "reason", string(ReasonAcquired),
+			"holder", l.holder.String(), "adopted", true)
+	} else {
+		l.logLeadership(f, ReasonAcquired)
+	}
 	warned := false
 	for {
 		if ctx.Err() != nil {
