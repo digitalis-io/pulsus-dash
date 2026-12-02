@@ -71,7 +71,7 @@ SELECT 1 FROM job_leases
 | `alerting.lease.ttl` | 15 s | ≥ 3 × renew and ≥ renew + 5 s (so the local deadline leaves room for a retry); ttl + poll + 3 s ≤ 30 s (the minimum rule interval) |
 | `alerting.lease.renew` | 5 s | 1 s to 10 s |
 | `alerting.lease.poll` | 2 s, ±25 % jitter, plus an immediate try on `NOTIFY dash_alerting_lease` | 0.5 s to 10 s |
-| Expiry-timed try | A candidate whose attempt found the lease held with `expires_at − now()` shorter than its next poll also tries at `expires_at` + 0–100 ms | crash takeover ≤ ttl + 0.1 s after the last renewal, not ttl + poll |
+| Expiry-timed try | A candidate whose attempt found the lease held with `expires_at − now()` shorter than its next poll also tries at `expires_at` + 0–100 ms, armed on the monotonic clock from the statement's send time (`send + (expires_at − now())`, never later than the true expiry) | crash takeover ≤ ttl + 0.1 s after the last renewal, not ttl + poll |
 | Leader write transaction | ≤ 2 s: `SET LOCAL statement_timeout = '2s'` and a 2 s context deadline on the transaction | so a share lock never holds a renewal back for more than 2 s |
 | Local deadline | monotonic time at which the last successful renewal was *sent* + ttl − 3 s | |
 
@@ -180,7 +180,9 @@ ticks and the watchdog (3 intervals) make the gap visible.
 
 1. Stop starting ticks and dispatches. 2. Cancel the work in flight at once: its fenced
 transactions roll back and the successor runs those ticks late. 3. Release the lease and `NOTIFY`.
-Steps 1 to 3 take ≤ 2 s, so a standby leads within 2 s of SIGTERM.
+The release runs on a connection reserved for it and preempts any lease statement in flight;
+steps 1 to 3 take ≤ 0.6 s, so a standby woken by the `NOTIFY` leads within 2 s of SIGTERM. A
+stale pass can never write again: its writes are bound to its own term's token and cancellation.
 4. Delivery workers finish sends in flight up to their timeout and record them; unfinished claims
 expire and retry with the same key. All within the 30 s drain of T19-008.
 
