@@ -195,7 +195,7 @@ func TestDeleteSkipsAckedRace(t *testing.T) {
 			id := e.createRule(t, spec)
 			src := &evaltest.FakeSource{Fn: func(_ *eval.Rule, tick time.Time) (eval.Answer, error) {
 				if tick.Before(stepTick(id, 1)) {
-					return eval.Answer{Series: []eval.Series{series(jobA, 1), series(jobB, 1)}}, nil
+					return eval.Answer{Series: []eval.Series{series(jobA, 0), series(jobB, 1)}}, nil
 				}
 				return eval.Answer{Series: []eval.Series{series(jobB, 1)}}, nil
 			}}
@@ -295,7 +295,7 @@ func TestIdleDeleteAcrossTakeover(t *testing.T) {
 			id := e.createRule(t, spec)
 			src := &evaltest.FakeSource{Fn: func(_ *eval.Rule, tick time.Time) (eval.Answer, error) {
 				if tick.Before(stepTick(id, 1)) {
-					return eval.Answer{Series: []eval.Series{series(jobA, 1), series(jobB, 1)}}, nil
+					return eval.Answer{Series: []eval.Series{series(jobA, 0), series(jobB, 1)}}, nil
 				}
 				return eval.Answer{Series: []eval.Series{series(jobB, 1)}}, nil
 			}}
@@ -405,13 +405,16 @@ func TestMissedRangeLongGap(t *testing.T) {
 				}
 				return nil
 			}, false)
+			// Each step is 2 s past its tick: past the 1 s retry of a failed commit even when the
+			// clock moved before the evaluator handled the failure.
 			for _, k := range []int{50, 101} {
 				n := hook.calls()
-				e.clock.Set(T0.Add(time.Duration(k) * iv))
-				waitFor(t, 10*time.Second, "a failed write", func() bool { return hook.calls() > n+1 })
+				e.clock.Set(T0.Add(time.Duration(k)*iv + 2*time.Second))
+				waitFor(t, 10*time.Second, "a failed write", func() bool { return hook.calls() > n })
 			}
 			failing.Store(false)
 			last := T0.Add(101 * iv)
+			e.clock.Set(last.Add(4 * time.Second))
 			a.waitCommit(id, last)
 			rows := storetest.QueryRows(t, e.tdb.SuperURL, "SELECT missed::text, missed_ranges::text FROM rule_eval_stats WHERE rule_id = $1 AND missed > 0", id)
 			if len(rows) != 1 || rows[0][0] != "100" {

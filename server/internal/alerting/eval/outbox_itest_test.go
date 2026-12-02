@@ -54,8 +54,9 @@ func TestOutboxAmbiguousCommit(t *testing.T) {
 			src := &evaltest.FakeSource{Fn: valueA}
 			a := e.start(t, nodeOpts{src: src, fenced: func(d leader.FencedDB) leader.FencedDB { hook.inner = d; return hook }})
 			T0 := newest(id, 30*time.Second, base)
-			waitFor(t, 15*time.Second, "the ambiguous commit", func() bool { return hook.calls() >= 1 })
-			e.clock.Set(T0.Add(30 * time.Second))
+			waitFor(t, 15*time.Second, "the ambiguous commit", func() bool { return a.log.count("alerting_commit_failed") >= 1 })
+			// Past the failed commit's 1 s retry; T1 is still the newest due tick.
+			e.clock.Set(T0.Add(32 * time.Second))
 			a.waitCommit(id, T0.Add(30*time.Second))
 			if n := e.n(t, "SELECT count(*)::text FROM alert_events WHERE rule_id = $1", id); n != 1 {
 				t.Errorf("%d events, want 1", n)

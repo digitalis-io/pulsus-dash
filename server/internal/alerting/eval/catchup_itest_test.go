@@ -42,10 +42,11 @@ func TestLeaderCatchupKill(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newIEnv(t, c)
 			id := e.createRule(t, defaultSpec())
+			T0 := newest(id, 30*time.Second, base)
+			e.clock.Set(T0.Add(time.Second)) // T0 runs on time
 			a := e.start(t, nodeOpts{})
 			waitFor(t, 10*time.Second, "A leads", a.leading)
 			b := e.start(t, nodeOpts{})
-			T0 := newest(id, 30*time.Second, base)
 			a.waitCommit(id, T0)
 			a.crash()
 			e.clock.Set(T0.Add(42 * time.Second))
@@ -74,6 +75,7 @@ func TestLeaderCatchupWritesPaused(t *testing.T) {
 			const iv = 30 * time.Second
 			T0 := newest(id, iv, base)
 			T1, T2 := T0.Add(iv), T0.Add(2*iv)
+			e.clock.Set(T0.Add(time.Second)) // T0 runs on time
 			src := &evaltest.FakeSource{Fn: func(_ *eval.Rule, at time.Time) (eval.Answer, error) {
 				if !at.Before(T1) {
 					return eval.Answer{Series: []eval.Series{series(jobA, 0)}}, nil
@@ -91,10 +93,12 @@ func TestLeaderCatchupWritesPaused(t *testing.T) {
 				}
 				return nil
 			}, false)
-			for _, at := range []time.Time{T0.Add(iv), T0.Add(2 * iv)} {
+			// Each step is 2 s past its tick: past the 1 s retry of a failed commit even when the
+			// clock moved before the evaluator handled the failure.
+			for _, at := range []time.Time{T1.Add(2 * time.Second), T2.Add(2 * time.Second)} {
 				n := hook.calls()
 				e.clock.Set(at)
-				waitFor(t, 10*time.Second, "a failed write", func() bool { return hook.calls() > n+1 })
+				waitFor(t, 10*time.Second, "a failed write", func() bool { return hook.calls() > n })
 			}
 			failing.Store(false)
 			e.clock.Set(T0.Add(72 * time.Second))

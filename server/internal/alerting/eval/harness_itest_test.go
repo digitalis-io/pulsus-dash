@@ -132,7 +132,7 @@ func (e *ienv) rawVersion(t *testing.T, id uuid.UUID, spec rulespec.Rule, notify
 	storetest.OrgExec(t, e.tdb.OwnerURL, e.org, `WITH h AS (UPDATE alert_rules SET head_version = head_version + 1, etag = etag + 1, kind = $3
 		WHERE id = $1 RETURNING org_id, id, head_version)
 		INSERT INTO alert_rule_versions (org_id, rule_id, version, spec, schema_version, content_hash, author_kind, source)
-		SELECT org_id, id, head_version, $2::jsonb, 1, sha256($2::bytea), 'local', 'api' FROM h`, id, string(canon), spec.Kind)
+		SELECT org_id, id, head_version, $2::jsonb, 1, sha256(convert_to($2::jsonb::text, 'UTF8')), 'local', 'api' FROM h`, id, string(canon), spec.Kind)
 	if notify {
 		storetest.Exec(t, e.tdb.SuperURL, "SELECT pg_notify('dash_alerting_rules', $1)", e.org.String()+":"+id.String())
 	}
@@ -221,6 +221,16 @@ func (e *ienv) start(t *testing.T, o nodeOpts) *node {
 	go n.ev.Run(ctx)
 	go func() { defer close(n.done); n.cand.Run(ctx) }()
 	t.Cleanup(n.stop)
+	t.Cleanup(func() {
+		if !t.Failed() {
+			return
+		}
+		n.log.mu.Lock()
+		defer n.log.mu.Unlock()
+		for _, r := range n.log.recs {
+			t.Logf("node %s log: %s %v", n.self.Instance.String()[:8], r.msg, r.attrs)
+		}
+	})
 	return n
 }
 
