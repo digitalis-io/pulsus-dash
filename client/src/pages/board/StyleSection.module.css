@@ -1,7 +1,7 @@
 /* The panel editor's Style section (plan #411 §4.5; T27 §4.4): a card with 8 px corners on the
    second surface under the card sheen and shadow; dense 24 px rows and 6 px controls; the Shape
    chips (24 px targets, 4 px corners, the selected one in the accent fill); the groups in two columns once
-   the card is 520 px wide, each with its name, a 6 px accent dot while changed, and Reset. Theme
+   the card is 760 px wide, each with its name, a 6 px accent dot while changed, and Reset. Theme
    tokens only, so both themes and forced colours follow. */
 .section {
   border-radius: var(--radius-md);
@@ -129,7 +129,8 @@
   gap: var(--space-2);
 }
 
-@container (min-width: 520px) {
+/* Two columns once each group has room for its widest choice row (Interpolation with its glyphs). */
+@container (min-width: 760px) {
   .groups {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -273,4 +274,17 @@
   color: var(--text-muted);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
+}
+
+/* A choice row never runs past its group: on a narrow card its options share the width and their
+   labels end in an ellipsis. */
+.segmented > [role='radiogroup'] {
+  max-width: 100%;
+}
+
+.segmented [role='radio'] {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

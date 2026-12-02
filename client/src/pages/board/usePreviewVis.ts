@@ -14,15 +14,17 @@ type Vis = DataPanelSpec['vis'];
 export const PREVIEW_TYPING_MS = 150;
 
 export function usePreviewVis(vis: Vis, typing: { readonly current: boolean }): Vis {
-  const [shown, setShown] = useState(vis);
-  const [pending, setPending] = useState<Vis | null>(null);
+  // By value: a board draft may hand the editor an equal vis in a new object on any render.
+  const key = JSON.stringify(vis);
+  const [shown, setShown] = useState({ key, vis });
+  const [pending, setPending] = useState<{ key: string; vis: Vis } | null>(null);
   // Read in render: a change that is not typing shows in this render, with no effect pass.
   const typingNow = typing.current;
   if (typingNow) {
-    if (vis !== shown && vis !== pending) setPending(vis);
-    else if (vis === shown && pending !== null) setPending(null);
-  } else if (vis !== shown || pending !== null) {
-    setShown(vis);
+    if (key !== shown.key && key !== pending?.key) setPending({ key, vis });
+    else if (key === shown.key && pending !== null) setPending(null);
+  } else if (key !== shown.key || pending !== null) {
+    setShown({ key, vis });
     setPending(null);
   }
   useEffect(() => {
@@ -35,5 +37,6 @@ export function usePreviewVis(vis: Vis, typing: { readonly current: boolean }): 
       clearTimeout(id);
     };
   }, [pending]);
-  return typingNow ? shown : vis;
+  // An equal vis keeps the shown object, so the preview's memoised view stays put.
+  return typingNow || key === shown.key ? shown.vis : vis;
 }
