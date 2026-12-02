@@ -1,0 +1,230 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store/dbgen"
+)
+
+// The alert rule store's statements (#524 Part A, T11 §4.6): every one runs in the caller's
+// organisation-bound transaction.
+
+// listRulesMax bounds ListRules's limit (the gateway allows 1 to 200); one more row is read.
+const listRulesMax = 200
+
+// RuleHead is a rule's head row joined with its head version.
+type RuleHead struct {
+	ID                           uuid.UUID
+	UID, Title, Kind             string
+	Version, ETag, SchemaVersion int64
+	Spec, ContentHash            []byte
+	UpdatedAt                    time.Time
+	Author                       core.Actor
+	Links                        int64
+}
+
+// NewRuleVersion is one immutable rule version, written with source 'ui'.
+type NewRuleVersion struct {
+	RuleID                 uuid.UUID
+	Version, SchemaVersion int64
+	Spec, ContentHash      []byte
+	Author                 core.Actor
+}
+
+// RuleLinkRow is one link row as a save writes it: the state is 'unverified' (#579 computes the
+// others).
+type RuleLinkRow struct {
+	BoardUID, PanelID    string
+	Refs                 []string
+	Origin               bool
+	SourceBoardVersion   int64
+	SourceHash, RuleHash []byte
+}
+
+// InsertRule inserts a rule head at version 1 and ETag 1. It returns false, writing nothing,
+// when the uid is taken in the organisation.
+func (t *OrgTx) InsertRule(ctx context.Context, id uuid.UUID, uid string, folder, ownerSA uuid.UUID, title, kind string, shard int16) (bool, error) {
+	_, err := t.q.InsertRule(ctx, dbgen.InsertRuleParams{OrgID: pgUUID(t.org), ID: pgUUID(id), Uid: uid, FolderID: pgUUID(folder),
+		OwnerSaID: pgUUID(ownerSA), Title: title, Kind: kind, Shard: shard})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("store: insert rule: %w", err)
+	}
+	return true, nil
+}
+
+// InsertRuleVersion appends an immutable rule version (T11-006).
+func (t *OrgTx) InsertRuleVersion(ctx context.Context, v NewRuleVersion) error {
+	err := t.q.InsertRuleVersion(ctx, dbgen.InsertRuleVersionParams{OrgID: pgUUID(t.org), RuleID: pgUUID(v.RuleID), Version: v.Version,
+		Spec: v.Spec, SchemaVersion: v.SchemaVersion, ContentHash: v.ContentHash, AuthorKind: string(v.Author.Kind),
+		AuthorID: nullUUID(v.Author.ID)})
+	if err != nil {
+		return fmt.Errorf("store: insert rule version: %w", err)
+	}
+	return nil
+}
+
+// LockRule locks a live rule's head row (FOR UPDATE) and returns its id and ETag, or
+// core.ErrNotFound.
+func (t *OrgTx) LockRule(ctx context.Context, uid string) (uuid.UUID, int64, error) {
+	r, err := t.q.LockRule(ctx, dbgen.LockRuleParams{OrgID: pgUUID(t.org), Uid: uid})
+	if err != nil {
+		return uuid.UUID{}, 0, notFound("lock rule", err)
+	}
+	return uuid.UUID(r.ID.Bytes), r.Etag, nil
+}
+
+// RuleID returns a live rule's id, or core.ErrNotFound.
+func (t *OrgTx) RuleID(ctx context.Context, uid string) (uuid.UUID, error) {
+	id, err := t.q.RuleIDByUID(ctx, dbgen.RuleIDByUIDParams{OrgID: pgUUID(t.org), Uid: uid})
+	if err != nil {
+		return uuid.UUID{}, notFound("rule id", err)
+	}
+	return uuid.UUID(id.Bytes), nil
+}
+
+// RuleHead reads a live rule's head with its head version and link count, or core.ErrNotFound.
+func (t *OrgTx) RuleHead(ctx context.Context, uid string) (RuleHead, error) {
+	r, err := t.q.GetRuleHead(ctx, dbgen.GetRuleHeadParams{OrgID: pgUUID(t.org), Uid: uid})
+	if err != nil {
+		return RuleHead{}, notFound("rule head", err)
+	}
+	return RuleHead{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, Title: r.Title, Kind: r.Kind, Version: r.HeadVersion, ETag: r.Etag,
+		SchemaVersion: r.SchemaVersion, Spec: r.Spec, ContentHash: r.ContentHash, UpdatedAt: r.CreatedAt.Time,
+		Author: actorOf(r.AuthorKind, r.AuthorID), Links: r.Links}, nil
+}
+
+// MoveRuleHead points the rule at version, sets its title and kind, and increments its ETag.
+func (t *OrgTx) MoveRuleHead(ctx context.Context, id uuid.UUID, version int64, title, kind string) error {
+	if err := t.q.MoveRuleHead(ctx, dbgen.MoveRuleHeadParams{OrgID: pgUUID(t.org), ID: pgUUID(id), HeadVersion: version, Title: title, Kind: kind}); err != nil {
+		return fmt.Errorf("store: move rule head: %w", err)
+	}
+	return nil
+}
+
+// SoftDeleteRule marks the rule deleted and increments its ETag; its versions are kept.
+func (t *OrgTx) SoftDeleteRule(ctx context.Context, id uuid.UUID) error {
+	if err := t.q.SoftDeleteRule(ctx, dbgen.SoftDeleteRuleParams{OrgID: pgUUID(t.org), ID: pgUUID(id)}); err != nil {
+		return fmt.Errorf("store: delete rule: %w", err)
+	}
+	return nil
+}
+
+// ReplaceRuleLinks deletes the rule's link rows and inserts rows, each 'unverified'.
+func (t *OrgTx) ReplaceRuleLinks(ctx context.Context, rule uuid.UUID, rows []RuleLinkRow) error {
+	if err := t.q.DeleteRuleLinks(ctx, dbgen.DeleteRuleLinksParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule)}); err != nil {
+		return fmt.Errorf("store: delete rule links: %w", err)
+	}
+	for _, r := range rows {
+		err := t.q.InsertRuleLink(ctx, dbgen.InsertRuleLinkParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule), BoardUid: r.BoardUID,
+			PanelID: r.PanelID, Origin: r.Origin, SourceBoardVersion: r.SourceBoardVersion, SourceQueryHash: r.SourceHash,
+			RuleQueryHash: r.RuleHash, Refs: tagsParam(r.Refs)})
+		if err != nil {
+			return fmt.Errorf("store: insert rule link: %w", err)
+		}
+	}
+	return nil
+}
+
+// RuleLinks returns the rule's stored link rows, by board then panel, each with the title of a
+// live board of the organisation that has its uid (none for a missing board).
+func (t *OrgTx) RuleLinks(ctx context.Context, rule uuid.UUID) ([]core.RuleLinkStatus, error) {
+	rows, err := t.q.ListRuleLinks(ctx, dbgen.ListRuleLinksParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule)})
+	if err != nil {
+		return nil, fmt.Errorf("store: rule links: %w", err)
+	}
+	out := make([]core.RuleLinkStatus, 0, len(rows))
+	for _, r := range rows {
+		s := core.RuleLinkStatus{Board: r.BoardUid, Panel: r.PanelID, State: core.LinkState(r.LinkState),
+			Drift: text(r.Drift), Reason: text(r.UnlinkedReason)}
+		if r.BoardTitle.Valid {
+			title := r.BoardTitle.String
+			s.BoardTitle = &title
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
+// ListRules returns at most f.Limit (1…200) live rules matching f, newest head first then uid,
+// whether more matched, and the link facets over the rules matching f.Q and f.Board.
+func (t *OrgTx) ListRules(ctx context.Context, f core.RuleFilter) ([]core.RuleSummary, bool, core.RuleFacets, error) {
+	limit := min(max(f.Limit, 1), listRulesMax)
+	p := dbgen.ListRulesParams{OrgID: pgUUID(t.org), Q: f.Q, Board: f.Board, Link: string(f.Link), Lim: int32(limit + 1)} //nolint:gosec // clamped to 2…201
+	if f.After != nil {
+		p.AfterAt = pgtype.Timestamptz{Time: f.After.At, Valid: true}
+		p.AfterUid = f.After.UID
+	}
+	rows, err := t.q.ListRules(ctx, p)
+	if err != nil {
+		return nil, false, core.RuleFacets{}, fmt.Errorf("store: list rules: %w", err)
+	}
+	more := len(rows) > limit
+	if more {
+		rows = rows[:limit]
+	}
+	out := make([]core.RuleSummary, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, core.RuleSummary{UID: r.Uid, Title: r.Title, Kind: r.Kind, Severity: r.Severity, Version: r.HeadVersion,
+			UpdatedAt: r.CreatedAt.Time, UpdatedBy: actorOf(r.AuthorKind, r.AuthorID), Links: r.Links})
+	}
+	fc, err := t.q.RuleFacets(ctx, dbgen.RuleFacetsParams{OrgID: pgUUID(t.org), Q: f.Q, Board: f.Board})
+	if err != nil {
+		return nil, false, core.RuleFacets{}, fmt.Errorf("store: rule facets: %w", err)
+	}
+	return out, more, core.RuleFacets{Linked: fc.Linked, Standalone: fc.Standalone}, nil
+}
+
+// RuleVersions returns at most limit versions of the rule older than before (0: from the head),
+// newest first.
+func (t *OrgTx) RuleVersions(ctx context.Context, rule uuid.UUID, before int64, limit int) ([]core.RuleVersionInfo, error) {
+	limit = min(max(limit, 1), listRulesMax)
+	rows, err := t.q.ListRuleVersions(ctx, dbgen.ListRuleVersionsParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule), Before: before,
+		Lim: int32(limit)}) //nolint:gosec // clamped to 1…200
+	if err != nil {
+		return nil, fmt.Errorf("store: rule versions: %w", err)
+	}
+	out := make([]core.RuleVersionInfo, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, core.RuleVersionInfo{Version: r.Version, CreatedAt: r.CreatedAt.Time, Author: actorOf(r.AuthorKind, r.AuthorID), Source: r.Source})
+	}
+	return out, nil
+}
+
+// RuleVersion returns version n of the rule, or core.ErrNotFound.
+func (t *OrgTx) RuleVersion(ctx context.Context, rule uuid.UUID, n int64) (core.RuleVersion, error) {
+	r, err := t.q.GetRuleVersion(ctx, dbgen.GetRuleVersionParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule), Version: n})
+	if err != nil {
+		return core.RuleVersion{}, notFound("rule version", err)
+	}
+	return core.RuleVersion{RuleVersionInfo: core.RuleVersionInfo{Version: r.Version, CreatedAt: r.CreatedAt.Time,
+		Author: actorOf(r.AuthorKind, r.AuthorID), Source: r.Source}, SchemaVersion: r.SchemaVersion, Spec: r.Spec}, nil
+}
+
+// TenantBindingExists reports whether the organisation has a binding with this slug.
+func (t *OrgTx) TenantBindingExists(ctx context.Context, slug string) (bool, error) {
+	ok, err := t.q.TenantBindingExists(ctx, dbgen.TenantBindingExistsParams{OrgID: pgUUID(t.org), Slug: slug})
+	if err != nil {
+		return false, fmt.Errorf("store: tenant binding: %w", err)
+	}
+	return ok, nil
+}
+
+// NotifyRules sends "<org>:<rule id>" on dash_alerting_rules; Postgres delivers it at commit only
+// (ADR-0073), and never after a rollback.
+func (t *OrgTx) NotifyRules(ctx context.Context, rule uuid.UUID) error {
+	if err := t.q.NotifyRules(ctx, dbgen.NotifyRulesParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule)}); err != nil {
+		return fmt.Errorf("store: notify rules: %w", err)
+	}
+	return nil
+}

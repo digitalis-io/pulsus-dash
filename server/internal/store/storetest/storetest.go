@@ -467,3 +467,59 @@ func AheadFS(t testing.TB, upTo int64) fs.FS {
 	add(os.DirFS(filepath.Join(filepath.Dir(file), "..", "testdata", "ahead")))
 	return out
 }
+
+// OrgExec runs a statement on its own connection with pulsus.org_id set to org for the session
+// (as store.Db.Tx sets it per transaction), commits it, and fails the test on error: an owner-role
+// write under the RLS policies.
+func OrgExec(t testing.TB, dsn string, org [16]byte, sql string, args ...any) {
+	t.Helper()
+	conn, err := pgx.Connect(ctx(t), dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer func() { _ = conn.Close(context.Background()) }()
+	if _, err := conn.Exec(ctx(t), "SELECT set_config('pulsus.org_id', $1, false)", uuidString(org)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(ctx(t), sql, args...); err != nil {
+		t.Fatalf("%s: %v", sql, err)
+	}
+}
+
+// Listener is a connection that LISTENs on one channel until the test ends.
+type Listener struct {
+	conn    *pgx.Conn
+	channel string
+}
+
+// Listen opens a connection to dsn and LISTENs on channel (a constant identifier of the tests).
+func Listen(t testing.TB, dsn, channel string) *Listener {
+	t.Helper()
+	conn, err := pgx.Connect(ctx(t), dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	if _, err := conn.Exec(ctx(t), "LISTEN "+pgx.Identifier{channel}.Sanitize()); err != nil {
+		t.Fatal(err)
+	}
+	return &Listener{conn: conn, channel: channel}
+}
+
+// Next returns the payload of the next notification, or "" when none arrives within wait.
+func (l *Listener) Next(t testing.TB, wait time.Duration) string {
+	t.Helper()
+	c, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+	n, err := l.conn.WaitForNotification(c)
+	if err != nil {
+		if c.Err() != nil {
+			return ""
+		}
+		t.Fatal(err)
+	}
+	if n.Channel != l.channel {
+		t.Fatalf("notification on %q, want %q", n.Channel, l.channel)
+	}
+	return n.Payload
+}
