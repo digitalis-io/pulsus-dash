@@ -945,8 +945,9 @@ without the group label (`version` on `sum by (version, region)`); mark names st
    on the totals (`compareScaled`, NaN last), by name, or in first-seen order.
 
 **Overflow-safe totals** (`Scaled`, as the pie's `pieWhole`): a value is `scale × sum` with `scale`
-the largest |part|. `scaledSum`, `compareScaled` (divides the smaller scale by the larger, never
-multiplies up), `scaledValue` (±`MAX_VALUE` and `atLeast` when it overflows; a total reads `≥`) and
+the largest |part|. `scaledSum`, `compareScaled` (a total order at every magnitude: signs first, an exact
+zero apart, then log magnitudes, and the ratio of the smaller scale to the larger only when those
+are within 1e-12, so a cancelled 1e308 pile still sorts below a 1e-100 one), `scaledValue` (±`MAX_VALUE` and `atLeast` when it overflows; a total reads `≥`) and
 `inUnits`. A pile of two 1e308 parts sorts, caps and lays out without ∞.
 
 **The fit** (`fitBarchart` → `fitGrouped`, per cell size):

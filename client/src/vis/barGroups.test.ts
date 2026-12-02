@@ -287,6 +287,32 @@ describe('unit:grouped-plan (scaled)', () => {
     expect(new Set(groupOrder(marks, 'g').map((x) => x.name)).size).toBe(3);
   });
 
+  it('compareScaled is a total order across magnitudes (review r2)', () => {
+    const zero = scaledSum([1e308, -1e308]);
+    expect(zero).toMatchObject({ scale: 1e308, sum: 0 });
+    expect(compareScaled(zero, scaledSum([1e-100]))).toBe(-1);
+    expect(compareScaled(scaledSum([1e-100]), zero)).toBe(1);
+    expect(compareScaled(scaledSum([-1e-100]), zero)).toBe(-1);
+    expect(compareScaled(zero, scaledSum([]))).toBe(0);
+    const order = [-1e300, -1e-300, 0, 1e-300, 1e300].map((v) => scaledSum([v]));
+    for (let i = 0; i < order.length; i++)
+      for (let j = 0; j < order.length; j++)
+        expect(compareScaled(must(order[i]), must(order[j])), `${String(i)} ${String(j)}`).toBe(
+          Math.sign(i - j),
+        );
+    expect(compareScaled(scaledSum([1e300, 1e-300]), scaledSum([1e300]))).toBe(0);
+    expect(compareScaled(scaledSum([3, 1]), scaledSum([4]))).toBe(0);
+    expect(compareScaled(scaledSum([3, 1]), scaledSum([4.000000001]))).toBe(-1);
+  });
+
+  it('a cap of 2 over totals across magnitudes keeps the true max and min', () => {
+    const plans = stackedPlans({ a: [1e308, -1e308], b: [1e-100], c: [-1e-100], d: [1e-300] });
+    expect(plans.map((c) => c.name)).toEqual(['b', 'd', 'a', 'c']);
+    const capped = capMarks(plans, 2, (x, y) => compareScaled(x.total, y.total));
+    expect(capped.drawn.map((c) => c.name)).toEqual(['b', 'c']);
+    expect(capped.kept.min && capped.kept.max).toBe(true);
+  });
+
   it('scaled order: magnitudes past MAX_VALUE still order the groups', () => {
     const rows = [
       row(fkey(1), 'a g1', 1e308, { c: 'a', g: 'g1' }),

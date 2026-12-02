@@ -155,8 +155,26 @@ function scaledAdd(a: Scaled, v: number): Scaled {
   return { scale: m, sum: a.sum * (a.scale / m) + v / m };
 }
 
-/** −1, 0 or 1 as `a` is less than, equal to or greater than `b`: the smaller scale ÷ the larger. */
+/** −1, 0 or 1: the sign of `x` (0 when its sum or its scale is 0). */
+function signOf(x: Scaled): number {
+  if (x.scale === 0 || x.sum === 0) return 0;
+  return x.sum < 0 ? -1 : 1;
+}
+
+/**
+ * −1, 0 or 1 as `a` is less than, equal to or greater than `b`, a total order at every magnitude:
+ * the signs first (an exact zero apart), then the log magnitudes (`log scale + log |sum|`, reversed
+ * for negatives), and only when those are within 1e-12 the ratio of the smaller scale to the
+ * larger, so no comparison underflows a nonzero total to zero or multiplies up.
+ */
 export function compareScaled(a: Scaled, b: Scaled): number {
+  const sa = signOf(a);
+  const sb = signOf(b);
+  if (sa !== sb) return sa < sb ? -1 : 1;
+  if (sa === 0) return 0;
+  const la = Math.log(a.scale) + Math.log(Math.abs(a.sum));
+  const lb = Math.log(b.scale) + Math.log(Math.abs(b.sum));
+  if (Math.abs(la - lb) > 1e-12) return (la < lb ? -1 : 1) * sa;
   let d: number;
   if (a.scale === b.scale) d = a.sum - b.sum;
   else if (a.scale > b.scale) d = a.sum - b.sum * (b.scale / a.scale);
