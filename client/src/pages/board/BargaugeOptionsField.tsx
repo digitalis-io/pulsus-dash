@@ -1,5 +1,6 @@
 /**
- * The bar gauge's options in the panel editor (T22 §4.7.9; #415): `Mode` (Basic, Gradient, LCD),
+ * The bar gauge's options in the panel editor (T22 §4.7.9; #415): the Query type (board spec v29,
+ * #551), `Mode` (Basic, Gradient, LCD),
  * `Orientation`, `Sort` (with `Worst first`), `Min` and `Max` (the T22 §6.1 errors) and `Track`,
  * each writing its own key of `vis.options` and showing the T22 §4.7.8 default when the key is
  * absent; a field set back to its empty state removes its key. The panel editor mounts it for a
@@ -16,12 +17,15 @@ import { SegmentedControl } from '../../kit/SegmentedControl';
 import { Select } from '../../kit/Select';
 import { BoundField, FieldError, withKey } from './BarchartOptionsField';
 import styles from './Board.module.css';
+import { QueryTypeField } from './QueryTypeField';
 
 export interface BargaugeOptionsFieldProps {
   readonly options: VisOptions | undefined;
   readonly errorAt: (key: OptionKey) => string | null;
   readonly readOnly: boolean;
   readonly onChange: (o: VisOptions | undefined) => void;
+  /** The panel's primary language: Instant is PromQL's (#551); absent = PromQL. */
+  readonly lang?: 'promql' | 'logql';
 }
 
 export function BargaugeOptionsField(p: BargaugeOptionsFieldProps): JSX.Element {
@@ -35,6 +39,16 @@ export function BargaugeOptionsField(p: BargaugeOptionsFieldProps): JSX.Element 
   });
   return (
     <fieldset className={cx(styles['options'])} data-bargauge-options="">
+      <QueryTypeField
+        value={p.options?.queryType}
+        hint="reduced"
+        error={p.errorAt('queryType')}
+        readOnly={p.readOnly}
+        lang={p.lang ?? 'promql'}
+        onChange={(v) => {
+          set('queryType', v);
+        }}
+      />
       <div>
         <SegmentedControl
           label={t('editor.options.mode')}

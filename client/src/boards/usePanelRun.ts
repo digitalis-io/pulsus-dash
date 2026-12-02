@@ -34,7 +34,7 @@ import { baselineOffset, OFFSET_MS } from './baseline';
 import { BoardRunContext } from './boardRunContext';
 import type { PanelTime } from './heldTime';
 import { useTimeContext } from '../state/useTimeContext';
-import { PENDING_KINDS } from './options';
+import { PENDING_KINDS, runsInstant } from './options';
 import {
   panelIdleKey,
   panelRunKey,
@@ -221,21 +221,20 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
     timeReady && widthPx !== null && widthPx > 0
       ? (promGrid(fromMs, toMs, sampleWidthPx(widthPx))?.stepMs ?? null)
       : null;
-  // A stat (#292) or a table (T22-020, board spec v25) with `queryType: 'instant'` sends one
-  // instant query at the window's end; so do a gauge and a bullet (their keys are the stat's,
-  // T22 §4.8.2).
+  // A panel of `INSTANT_KINDS` with `queryType: 'instant'` sends one instant query at the window's
+  // end (T22-020): a stat (#292), a table (v25), a gauge and a bullet (v26), and a bar chart, pie,
+  // bar gauge and histogram (v29, #551).
   const tileKind =
     panel.vis.kind === 'stat' || panel.vis.kind === 'gauge' || panel.vis.kind === 'bullet';
-  const instantStat =
-    (tileKind || panel.vis.kind === 'table') && panel.vis.options?.queryType === 'instant';
+  const instantRun = runsInstant(panel.vis);
   const kind = useMemo(
     // A loading variable holds the idle key: the panel shows Loading (plan #289 §4.4).
     () => {
       if (!active || !timeReady || pre !== null || block.loading) return null;
       const k = runKind(text, lang, degraded);
-      return instantStat && k !== null ? 'instant' : k;
+      return instantRun && k !== null ? 'instant' : k;
     },
-    [active, timeReady, pre, block.loading, text, lang, degraded, instantStat],
+    [active, timeReady, pre, block.loading, text, lang, degraded, instantRun],
   );
   // Stable top-k (#543, §4.2): a range run of a ranked kind with a top-k sends its statistic, and
   // never goes through the range store (the set depends on the whole window).

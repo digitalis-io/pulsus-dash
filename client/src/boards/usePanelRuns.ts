@@ -10,6 +10,7 @@ import { useMemo } from 'react';
 import type { DataPanelSpec } from '../api/types';
 import { usePanelTime } from './heldTime';
 import { mergeRuns, type RunPart } from './mergeRuns';
+import { runsInstant } from './options';
 import {
   isMultiQuery,
   MAX_PANEL_QUERIES,
@@ -57,7 +58,8 @@ function slotPanel(panel: DataPanelSpec, r: RefRun | undefined, multi: boolean):
  * What each ref's range run sends (#543, §4.2): an expression none, and a data ref an expression
  * names in the text it runs (its run text, else its saved text) none either (it runs per step, as
  * its expansion does), with that expression's ref; every other ref `rankToSend` of the panel's
- * kind, its `rankBy` and its run text, on finite samples when `rankFinite` (#549).
+ * kind, its `rankBy` and its run text, on finite samples when `rankFinite` (#549). An instant run
+ * (`runsInstant`, #551) sends none for any ref.
  */
 function refRanks(
   panel: DataPanelSpec,
@@ -68,6 +70,8 @@ function refRanks(
   readonly finite: boolean;
   readonly usedBy: QueryRef | null;
 }[] {
+  // One instant query is one set (#551, T07-032): an instant run ranks nothing and notes nothing.
+  if (runsInstant(panel.vis)) return refs.map(() => ({ rank: null, finite: false, usedBy: null }));
   const saved = panelQueries(panel);
   const users = saved.filter((q) => q.lang === 'expression');
   return refs.map((r) => {

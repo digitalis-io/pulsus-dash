@@ -16,7 +16,7 @@ export interface SegmentedOption<K extends string> {
   readonly label: string;
   /** The option's accessible name, when its visible label is an abbreviation. */
   readonly ariaLabel?: string;
-  /** Stub (#551). */
+  /** This option alone is shown but not selectable (Instant on a LogQL panel, #551). */
   readonly isDisabled?: boolean;
 }
 
@@ -102,6 +102,7 @@ export function SegmentedControl<K extends string>({
           id={o.id}
           className={cx(styles['item'])}
           {...(o.ariaLabel === undefined ? {} : { 'aria-label': o.ariaLabel })}
+          {...(o.isDisabled === true ? { isDisabled: true } : {})}
         >
           {o.label}
         </ToggleButton>
