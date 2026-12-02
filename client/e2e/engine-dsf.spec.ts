@@ -558,12 +558,23 @@ test.describe('e2e:engine-dsf', () => {
       const b0 = await decodes(page);
       const since = Date.now();
       tracking = true;
-      // Five Refresh nows in a row, each superseding the request in flight (a newer job for the
-      // same run cancels the older): the fake answers one fixed grid and the BFF refuses off-grid
-      // samples, so the window stays.
-      for (let k = 0; k < 5; k++) {
+      // The visible run's requests of the sequence (covering the window at the view's step), in
+      // the order sent.
+      const runs = (): Sent[] => {
+        const all = [...sent.values()].filter((x) => x.body.from <= S_FROM && x.body.to >= S_TO);
+        const step = Math.min(...all.map((x) => x.body.step_ms));
+        return all.filter((x) => x.body.step_ms === step).sort((a, b) => a.at - b.at);
+      };
+      // Five Refresh nows in a row (#561), each sending its own visible-run request at once, which
+      // supersedes the one in flight (a newer job for the same run cancels the older): the fake
+      // answers one fixed grid and the BFF refuses off-grid samples, so the window stays. The next
+      // click follows its request, well inside the 800 ms answer.
+      const REFRESHES = 5;
+      const clicks: number[] = [];
+      for (let k = 0; k < REFRESHES; k++) {
+        clicks.push(Date.now());
         await refetch(page);
-        await page.waitForTimeout(150);
+        await expect.poll(() => runs().length, { timeout: 10_000 }).toBe(k + 1);
       }
       // Every decode begun ends (done, failed or aborted); the superseded requests were aborted.
       await expect
@@ -576,20 +587,22 @@ test.describe('e2e:engine-dsf', () => {
           { timeout: 30_000 },
         )
         .toBe('settled');
-      // The visible run's requests of the sequence (covering the window at the view's step): each
-      // one a newer refresh's request followed while it was in flight is superseded, so cancelled
-      // in the page; the last is answered. Every request the page cancelled is cancelled at PulsusDB.
-      const runs = (): Sent[] => {
-        const all = [...sent.values()].filter((x) => x.body.from <= S_FROM && x.body.to >= S_TO);
-        const step = Math.min(...all.map((x) => x.body.step_ms));
-        return all.filter((x) => x.body.step_ms === step).sort((a, b) => a.at - b.at);
-      };
+      // Exactly one visible-run request per refresh, sent after its click; each but the last was
+      // still in flight at the next click and superseded by it, so cancelled in the page (the
+      // newer job cancels it just before its own request starts); the last is answered, and no
+      // visible-run request follows it (its flanks and ladder do). Every request the page cancelled
+      // is cancelled at PulsusDB.
       await expect.poll(() => runs().every((x) => x.end !== 'pending')).toBe(true);
+      await quiet(page);
       const rs = runs();
-      const superseded = rs.filter((x, i) => i + 1 < rs.length && (rs[i + 1]?.at ?? 0) < x.endedAt);
-      // How many overlap depends on the host's pace; at least one refresh lands on another's
-      // request in flight (800 ms answers, refreshes 150 ms apart).
-      expect(superseded.length).toBeGreaterThanOrEqual(1);
+      expect(rs).toHaveLength(REFRESHES);
+      rs.forEach((x, k) => {
+        expect(x.at).toBeGreaterThanOrEqual(clicks[k] ?? Infinity);
+      });
+      const superseded = rs.slice(0, -1);
+      expect(superseded.map((x, k) => x.endedAt >= (clicks[k + 1] ?? Infinity))).toEqual(
+        superseded.map(() => true),
+      );
       expect(superseded.map((x) => x.end)).toEqual(superseded.map(() => 'failed'));
       expect(rs.at(-1)?.end).toBe('finished');
       const step = String((rs[0]?.body.step_ms ?? 0) / 1000);
