@@ -11,7 +11,7 @@
  * A LogQL panel runs through `useLogPanelRun` (plan #67 §3.3); both hooks are called on every render
  * and the inactive one sends nothing and loads no language.
  */
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   useCallback,
   useContext,
@@ -45,7 +45,7 @@ import {
   type PanelStream,
 } from './panelRun';
 import { fromStore, outcomeOf, useStoreRun } from './panelStore';
-import { chunkable } from './rangeView';
+import { chunkable, earlierLoad } from './rangeView';
 import { requestShareOf } from './requestShare';
 import { useLogPanelRun } from './useLogPanelRun';
 import { useQueryLanguage } from './useQueryLanguage';
@@ -464,13 +464,23 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   // window: a new refresh epoch; the shell's refetch ran before this render's view): load again.
   // A load in flight for an older view (that refetch: it waits on the previous epoch's request) is
   // superseded at once, not awaited (#561): this view's request cancels the older one in the store,
-  // so every click sends its own request and nothing is fetched again after the last answer.
+  // so every click sends its own request and nothing is fetched again after the last answer. A
+  // cold load (no data yet) is superseded alike, and so is an older load that ended with none.
+  // TanStack's `cancelRefetch` cancels only a fetch of a query that holds data (a placeholder is
+  // not held): without, the load in flight is cancelled first, then the run refetched.
   const behind = view !== null && data !== null && fromStore(data) && !store.fresh(view);
+  const hasData = data !== null;
+  const held = query.data !== undefined && !query.isPlaceholderData;
+  const qc = useQueryClient();
   useEffect(() => {
-    if (!behind || !enabled) return;
-    if (isFetching && loadingRef.current === view) return;
-    void refetch({ cancelRefetch: true });
-  }, [behind, view, enabled, isFetching, refetch]);
+    if (!enabled || view === null) return;
+    const loading = loadingRef.current;
+    const older = earlierLoad(loading, view) && (isFetching || !hasData);
+    const stale = behind && (!isFetching || loading !== view);
+    if (!older && !stale) return;
+    if (held || !isFetching) void refetch({ cancelRefetch: true });
+    else void qc.cancelQueries({ queryKey: key, exact: true }).then(() => refetch());
+  }, [behind, hasData, held, view, enabled, isFetching, refetch, qc, key]);
 
   const rejection = query.isError && !isAbort(query.error) ? query.error : null;
   const serverMissing = useMemo(() => missingOf(rejection), [rejection]);
