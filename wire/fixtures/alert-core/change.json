@@ -1,0 +1,73 @@
+{
+ "version": 1,
+ "name": "change",
+ "about": "increase by 50 % over 1h; past 0 or unknown is false (07 Table 4.3)",
+ "rule": {
+  "kind": "threshold",
+  "condition": {
+   "type": "change",
+   "op": "increase",
+   "by": 50,
+   "byMode": "percent",
+   "over": "1h"
+  },
+  "interval": "1m",
+  "for": "0",
+  "severity": "SEV1",
+  "keepFiringFor": "0"
+ },
+ "initial": null,
+ "ticks": [
+  {
+   "t": "2026-01-01T12:00:00Z",
+   "result": {
+    "kind": "value",
+    "value": 10,
+    "past": 8
+   }
+  },
+  {
+   "t": "2026-01-01T12:01:00Z",
+   "result": {
+    "kind": "value",
+    "value": 13,
+    "past": 8
+   }
+  },
+  {
+   "t": "2026-01-01T12:02:00Z",
+   "result": {
+    "kind": "value",
+    "value": 5,
+    "past": 0
+   }
+  },
+  {
+   "t": "2026-01-01T12:03:00Z",
+   "result": {
+    "kind": "value",
+    "value": 20
+   }
+  }
+ ],
+ "expect": [
+  {
+   "t": "2026-01-01T12:01:00Z",
+   "from": "normal",
+   "to": "firing",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:02:00Z",
+   "from": "firing",
+   "to": "resolved",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  }
+ ]
+}

@@ -63,3 +63,8 @@ func Canonical(r Rule) ([]byte, error) {
 
 // ContentHash is the SHA-256 of a canonical spec (alert_rule_versions.content_hash).
 func ContentHash(canon []byte) [32]byte { return boardspec.ContentHash(canon) }
+
+// DurationSeconds is a duration of the interval, for, keepFiringFor or over pattern in seconds
+// ("0" is 0). It reads only a duration the rules pass accepted; it is the rules pass's own
+// conversion, exported for internal/alertcore.
+func DurationSeconds(d string) int64 { return seconds(d) }

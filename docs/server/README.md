@@ -7,6 +7,7 @@ web client, and serves health, readiness, the version, the client's bootstrap, C
 [boards API](boards-api.md) (boards with versions and an audit trail, starred and recent boards)
 the [annotations API](annotations-api.md) (the event markers boards draw on their time panels)
 and the [alert rules API](alert-rules-api.md) (versioned alert rules with optional board links).
+The [alert evaluator core](alert-core.md) is the pure state machine that evaluation will run.
 It serves the PromQL query, completion and data-source check routes from PulsusDB through its one
 client ([the PulsusDB page](pulsusdb.md)); start-up and readiness never contact PulsusDB
 ([T06-026](../../designs/technical/T06-bff-architecture.md)). Authentication comes in a later issue.
@@ -450,6 +451,7 @@ header was written is logged with `status=499`. PulsusDB calls add one `msg=puls
 | `internal/boards` | the boards service: versions, ETags, audit events, starred and recent boards |
 | `internal/alerting/spec` | the alert rule spec (imported as `rulespec`): the raw, shape and rules passes, canonical JSON and the content hash ([alert rules API](alert-rules-api.md#the-rule-spec)) |
 | `internal/alerting/rules` | the alert rule store: versions, ETags, link rows, audit events, the `dash_alerting_rules` notification and the save-time data scope gate ([alert rules API](alert-rules-api.md)) |
+| `internal/alertcore` | the alert instance state machine: `Step`, `FromSpec`, the health map; pure, run against the shared corpus ([alert evaluator core](alert-core.md)) |
 | `internal/alertlinks` | the query hash of a rule's links to board panels (T16-032) |
 | `internal/annotations` | the annotations service: list by window, create and delete with an audit event each ([annotations API](annotations-api.md)) |
 | `internal/gateway` | router, error envelope, headers, access log, panic recovery, body limit, health, version and bootstrap routes, board routes, the annotations routes, the alert rule routes, the PulsusDB routes and JSON frames, CSP reports, asset and document serving, the public-URL self-check; `api/` is generated |

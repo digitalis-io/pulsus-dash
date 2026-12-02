@@ -1,0 +1,118 @@
+{
+ "version": 1,
+ "name": "ignore-freezes-for",
+ "about": "Skipped ticks do not count toward for (\u00a74.2 skip)",
+ "rule": {
+  "kind": "threshold",
+  "condition": {
+   "type": "threshold",
+   "op": "above",
+   "value": 0.02
+  },
+  "interval": "1m",
+  "for": "5m",
+  "severity": "SEV1",
+  "noData": "ignore"
+ },
+ "initial": null,
+ "ticks": [
+  {
+   "t": "2026-01-01T12:00:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.03
+   }
+  },
+  {
+   "t": "2026-01-01T12:01:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.03
+   }
+  },
+  {
+   "t": "2026-01-01T12:02:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.03
+   }
+  },
+  {
+   "t": "2026-01-01T12:03:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
+  },
+  {
+   "t": "2026-01-01T12:04:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
+  },
+  {
+   "t": "2026-01-01T12:05:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
+  },
+  {
+   "t": "2026-01-01T12:06:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.03
+   }
+  },
+  {
+   "t": "2026-01-01T12:07:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.03
+   }
+  },
+  {
+   "t": "2026-01-01T12:08:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.03
+   }
+  }
+ ],
+ "expect": [
+  {
+   "t": "2026-01-01T12:00:00Z",
+   "from": "normal",
+   "to": "pending",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:03:00Z",
+   "from": "pending",
+   "to": "pending",
+   "flags": [],
+   "data": "noData",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:06:00Z",
+   "from": "pending",
+   "to": "pending",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:08:00Z",
+   "from": "pending",
+   "to": "firing",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  }
+ ]
+}

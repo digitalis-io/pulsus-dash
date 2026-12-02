@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "alert-core-case.schema.json",
+  "title": "Alert core transition corpus case",
+  "description": "One case of wire/fixtures/alert-core/ (T16-001): a rule, an initial instance state, ticks and every expected transition record. Go server/internal/alertcore and the TS twin run every case and must emit exactly expect. Times in ticks and expect are RFC 3339 UTC; times in initial are unix ms. Plan #567 §3.3.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "name", "about", "rule", "initial", "ticks", "expect"],
+  "properties": {
+    "version": { "const": 1 },
+    "name": { "type": "string", "pattern": "^[a-z0-9-]{1,64}$" },
+    "about": { "type": "string", "minLength": 1 },
+    "rule": { "$ref": "#/$defs/rule" },
+    "initial": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/instance" }] },
+    "ticks": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/tick" } },
+    "expect": { "type": "array", "items": { "$ref": "#/$defs/transition" } }
+  },
+  "$defs": {
+    "time": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$" },
+    "ms": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+    "duration": { "type": "string", "pattern": "^(0|[1-9][0-9]{0,4}[smh])$" },
+    "policy": { "type": "string", "enum": ["alert", "ignore", "keepLast", "ok"] },
+    "state": { "type": "string", "enum": ["normal", "pending", "firing", "resolved", "nodata", "error", "paused"] },
+    "data": { "type": "string", "enum": ["ok", "noData", "error"] },
+    "flags": {
+      "description": "Flag names; in expect always in the order flapping, maintenance, silenced, stale.",
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 4,
+      "items": { "type": "string", "enum": ["flapping", "maintenance", "silenced", "stale"] }
+    },
+    "number": {
+      "description": "A JSON number, or NaN and the infinities as strings.",
+      "oneOf": [{ "type": "number" }, { "type": "string", "enum": ["NaN", "+Inf", "-Inf"] }]
+    },
+    "rule": {
+      "description": "The evaluation keys of AlertRuleSpec (T16 §5.3) with its patterns and enums; queries, labels, annotations, links and notify are not evaluation input.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "condition", "interval", "for", "severity"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["threshold", "sloBurn", "entityTemplate", "anomaly", "absence", "journey", "composite"] },
+        "condition": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {
+            "type": { "type": "string", "enum": ["threshold", "range", "change", "noData", "anomaly", "sloBurn"] },
+            "op": { "type": "string", "enum": ["above", "below", "inside", "outside", "increase", "decrease"] },
+            "value": { "type": "number" },
+            "low": { "type": "number" },
+            "high": { "type": "number" },
+            "by": { "type": "number" },
+            "byMode": { "type": "string", "enum": ["absolute", "percent"] },
+            "over": { "type": "string", "pattern": "^[1-9][0-9]{0,4}[smhd]$" },
+            "minScore": { "type": "number", "minimum": 0, "maximum": 1 }
+          }
+        },
+        "interval": { "type": "string", "pattern": "^[1-9][0-9]{0,4}[smh]$" },
+        "for": { "$ref": "#/$defs/duration" },
+        "keepFiringFor": { "$ref": "#/$defs/duration" },
+        "severity": { "type": "string", "enum": ["SEV1", "SEV2", "SEV3", "SEV4"] },
+        "noData": { "$ref": "#/$defs/policy" },
+        "error": { "$ref": "#/$defs/policy" },
+        "damping": { "type": "boolean" }
+      }
+    },
+    "instance": {
+      "description": "InstanceState (plan #567 §3.1).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "since", "lastEval", "activeAt", "firedAt", "resolvedAt", "keepFiringSince", "absentSince", "errors", "flags", "data", "flaps", "notified", "notifiedFlags", "notifiedData"],
+      "properties": {
+        "state": { "$ref": "#/$defs/state" },
+        "since": { "$ref": "#/$defs/ms" },
+        "lastEval": { "$ref": "#/$defs/ms" },
+        "activeAt": { "$ref": "#/$defs/ms" },
+        "firedAt": { "$ref": "#/$defs/ms" },
+        "resolvedAt": { "$ref": "#/$defs/ms" },
+        "keepFiringSince": { "$ref": "#/$defs/ms" },
+        "absentSince": { "$ref": "#/$defs/ms" },
+        "errors": { "type": "integer", "minimum": 0, "maximum": 2 },
+        "flags": { "$ref": "#/$defs/flags" },
+        "data": { "$ref": "#/$defs/data" },
+        "flaps": { "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/ms" } },
+        "notified": { "$ref": "#/$defs/state" },
+        "notifiedFlags": { "$ref": "#/$defs/flags" },
+        "notifiedData": { "$ref": "#/$defs/data" }
+      }
+    },
+    "tick": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["t", "result"],
+      "properties": {
+        "t": { "$ref": "#/$defs/time" },
+        "result": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "properties": {
+            "kind": { "type": "string", "enum": ["value", "noSeries", "error", "paused"] },
+            "value": { "$ref": "#/$defs/number" },
+            "past": { "$ref": "#/$defs/number" }
+          },
+          "if": { "properties": { "kind": { "const": "value" } } },
+          "then": { "required": ["value"] },
+          "else": { "not": { "anyOf": [{ "required": ["value"] }, { "required": ["past"] }] } }
+        },
+        "silenced": { "type": "boolean" },
+        "maintenance": { "type": "boolean" },
+        "health": { "type": "string", "enum": ["ok", "watch", "degraded", "failing", "unknown"] }
+      }
+    },
+    "transition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["t", "from", "to", "flags", "data", "history", "outbox"],
+      "properties": {
+        "t": { "$ref": "#/$defs/time" },
+        "from": { "$ref": "#/$defs/state" },
+        "to": { "$ref": "#/$defs/state" },
+        "flags": { "$ref": "#/$defs/flags" },
+        "data": { "$ref": "#/$defs/data" },
+        "history": { "type": "boolean" },
+        "outbox": { "type": "boolean" }
+      }
+    }
+  }
+}

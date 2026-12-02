@@ -20,7 +20,7 @@ SQUAWK_SHA256 := a61661808119a82515565503111099b070c869f73698f61cb1785de5d0c8b11
 	engine-wasm-st engine-wasm-probe e2e-build-probe e2e-build-release client-dev \
 	engine-gpu-smoke engine-bench \
 	go-licenses no-pulsusdb-host geo-test geo-data geo-check dev-env dev-db dev-migrate dev-up dev-down dev-reset itest-local itest-old-binary dev-smoke \
-	itest-local-selftest bench-bff cpu-instr cpu-instr-update release schema-sql schema-sql-check image
+	itest-local-selftest bench-bff cpu-instr cpu-instr-update release schema-sql schema-sql-check image alert-core-ref
 
 # Dev stack (dev/compose.yaml, docs/development/dev-stack.md). COMPOSE may be any Docker Compose v2
 # compatible command. DEV_ENV_FILE is untracked: it holds the local settings and the PulsusDB URL.
@@ -187,6 +187,13 @@ go-lint:
 # ci:go-test
 go-test:
 	CGO_ENABLED=1 go -C server test -race ./...
+
+# The reference capture of wire/fixtures/alert-core/parity.json (prop:alert-core-prometheus-parity,
+# docs/server/alert-core.md). Run it only when the upstream PromQL module in server/go.mod changes,
+# then review the diff. Its own module under tools/; never part of ci.
+alert-core-ref:
+	go -C tools/alert-core-ref run . > wire/fixtures/alert-core/parity.json.new
+	mv wire/fixtures/alert-core/parity.json.new wire/fixtures/alert-core/parity.json
 
 # ci:govulncheck
 govulncheck:

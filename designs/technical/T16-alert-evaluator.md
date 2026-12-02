@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.6-rc · 2026-12-02 |
+| **Version** | 1.7-rc · 2026-12-02 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -391,13 +391,40 @@ States as [07](../product/07-alerting.md) Table 3.2.
 ```
  per tick, per instance:
    result = Value(v) | NoSeries | QueryError(e)
-   NoSeries   → apply rule.nodata  (Alert → NoData, notifies as kind NoData; Ignore; KeepLast → last state + Stale flag; Ok → Normal)
-   QueryError → apply rule.error   (Alert → Error after 2 consecutive errors; Ignore; KeepLast; Ok)
-   cond(v) true : Normal→Pending(active_at=t)  · Pending→Firing if t−active_at ≥ pending_for · Resolved→Pending
+   NoSeries   → apply rule.nodata  (Alert → NoData, notifies as kind NoData; Ignore → tick not evaluated;
+                                    KeepLast → last state + Stale flag; Ok → condition false)
+   QueryError → apply rule.error   (Alert → Error after 2 consecutive errors, the first not evaluated;
+                                    Ignore, KeepLast, Ok as for NoSeries, from the first error)
+   cond(v) true : Normal→Pending(active_at=t), or →Firing when pending_for = 0
+                  · Pending→Firing if t−active_at ≥ pending_for · Resolved→Pending (or →Firing)
    cond(v) false: Pending→Normal · Firing→ (false for keep_firing_for ? Resolved : Firing)
    Resolved → Normal after 15 min unless re-triggered
    flags: Acked (user), Silenced (matching silence active), InMaintenance (window active), Flapping (below)
+   data status: ok | noData | error, from every result whatever the policy
 ```
+
+Clarifications of the machine above (#567; the Go core is
+[`internal/alertcore`](../../docs/server/alert-core.md)):
+
+1. Policy *OK* means the condition is false, so a Firing instance still passes keep-firing and
+   Resolved, not straight to Normal.
+2. *Ignore*, *keep last* and *OK* act from the first failed evaluation; only *alert* waits for the
+   second (T16-003).
+3. An absent `noData` or `error` in the rule spec is *alert*.
+4. Damping acts while the instance is flapping and until a held change has been flushed. It holds
+   every outbox event of the instance, flag changes included, and emits one net event, from the
+   last notified state, flags and data status to the current ones, on the first evaluation that
+   agrees with the previous one (T16-004).
+5. A `for` of 0 is one Normal → Firing transition, never Normal → Pending → Firing.
+6. *Ignore* means the tick is not evaluated: no state change, and the `for`, keep-firing and
+   Resolved-hold clocks freeze. *Keep last* keeps the state as it is, so Resolved stays Resolved
+   (stale) until a real evaluation.
+7. Acked is rendered from the ack columns the API owns (T16-007), not by the state machine.
+8. Every instance carries a data status (ok, noData, error), set from each result whatever the
+   policy and recorded like a flag. Its health is Unknown while data is missing or failing, in
+   every state including Firing, unless that policy is *OK* (T16-003, the §4.15 feed).
+9. A tick that is not evaluated freezes only the lifecycle timers; flags and the data status still
+   update, and the flapping window still moves.
 
 #### T16-001 — One state machine
 **MUST** — The state machine MUST be specified once (this section) and implemented without I/O in Go
@@ -862,7 +889,7 @@ computations are testable.
 
 | Measure | Definition |
 |---|---|
-| Fired count | Transitions with `to_state = 'firing'` in the window |
+| Fired count | Transitions with `to_state = 'firing' AND from_state <> 'firing'` in the window (entries into Firing; flag and data-status rows of a firing instance do not count) |
 | Median duration | Median of `Firing → Resolved` interval lengths |
 | MTTA | Per incident: first ack − `opened_at`; per rule: first ack − `fired_at` |
 | MTTR | Per incident: `resolved_at − opened_at` |
@@ -1352,6 +1379,7 @@ credentials.
 | 1.3-rc | 2026-11-30 | Owner requirement (2026-11-30), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md): new §4.17 (authoring paths, links, link state, lifecycle, overlays, inline editor, promotion) with T16-030 to T16-035; §5.1 prefill takes `source` and `promote`; new §5.3 rule spec, link schema and routes; §6 `alert_rule_links`; §8 T16-036 authoring and link permissions; §10 authoring gates; Satisfies rows for ALR-088 to ALR-104, ALR-010 and ALR-040 extended |
 | 1.4-rc | 2026-12-01 | #543: §4.5 the evaluator and the backtest send no `rank`: a top-k evaluates per step (T07-032) |
 | 1.5-rc | 2026-12-02 | Owner direction (2026-12-02), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md): §4.2 one fenced alerting leader replaces sharded leases (T16-006 revised: guard with a share lock, token increments on acquisition only); new T16-037 (late and missed ticks, no backfill, Postgres time), T16-038 (idempotent delivery: keyed jobs, claim tokens, keys sent to endpoints), T16-039 (status API and metrics); §4.2.1 sharding later on the same lease; T16-011 watchdog on its own lease off the leader; §4.3 outbox idempotency key, ack columns written unfenced by API replicas; §4.6 grouper and §4.8 dispatcher on the leader, groups rebuilt from persisted times, T16-013 one fenced transaction; §4.9 residual duplicates per endpoint; §5.1 status route; §6, §7, §9, §10 (lease gates), §11, §12 updated. Removed: `evaluator_members`, `rule_shard_leases`, `dispatch_leases`, dispatcher sharding, and §9's "keep evaluating in memory with Postgres down". #568 plan review: §4.2 offset from a prompt `clock_timestamp()` sample; §10 `itest:lease-fencing` (held-clock guard case, commit counts) and `itest:lease-graceful-handover` (blocked pass cancelled, ≤ 2 s from SIGTERM) |
+| 1.7-rc | 2026-12-02 | #567 (evaluator core): §4.4 wording, no MUST changed: policy *OK* is a false condition, the policies act from the first failure (only *alert* waits for two), absent policies are *alert*, damping holds every outbox event until two evaluations agree, `for: 0` is one Normal → Firing transition, *ignore* freezes the lifecycle clocks and *keep last* keeps Resolved, Acked comes from the API's ack columns, every instance carries a data status (Unknown health while data is missing or failing unless *OK*), a skipped tick still updates flags and data status; §4.16 fired count counts entries into Firing |
 | 1.6-rc | 2026-12-02 | #524 Part A (rule store and spec): §5.3 `AlertRuleSpec` gains optional `tenant` (a binding slug checked at save; absent = the default binding, resolved at evaluation), the validation passes and message keys, and the v1 kinds and conditions (others `…unsupported`); `RuleLinkStatus.state` and Table 4.17a gain `unverified` (saved, not yet checked; every link until #579) |
 
 **Changes versus the draft:**
