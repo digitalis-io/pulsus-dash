@@ -472,7 +472,8 @@ pub fn format_value(v: f64, unit: &Unit) -> String {
 }
 
 /// TS `formatTick`: a value-axis tick label (T27-006, #408): `format_value`, or with an axis's
-/// `decimals` (a whole number 0 to 10) exactly that many fraction digits after the unit's scaling.
+/// `decimals` (a whole number 0 to 10) exactly that many fraction digits after the unit's scaling
+/// (a zero time `0.00 s`).
 pub fn format_tick(v: f64, unit: &Unit, decimals: Option<f64>) -> String {
     match decimals {
         Some(d) if (0.0..=10.0).contains(&d) => format_digits(v, unit, Digits::Fixed(d as usize)),
@@ -529,7 +530,11 @@ fn format_digits(v: f64, unit: &Unit, digits: Digits) -> String {
         Unit::Time { base } => {
             let seconds = v * base.seconds();
             if seconds == 0.0 {
-                "0 s".into()
+                // Zero has no scale: `0 s`, with fixed digits `0.00 s` (T27-006, T28-003, #421).
+                match digits {
+                    Digits::Fixed(d) => format!("{} s", to_fixed(0.0, d)),
+                    Digits::Sig3 => "0 s".into(),
+                }
             } else {
                 scaled(seconds, &TIME, " ", digits)
             }

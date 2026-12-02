@@ -267,13 +267,6 @@ pub fn build_frame(v: &Viewport) -> Built {
     } else {
         hi
     };
-    // A percent stack's axis shows 0–100 % (T27-004).
-    let percent = dash_units::Unit::Percent;
-    let unit = if stacked.as_ref().is_some_and(|s| s.percent) {
-        &percent
-    } else {
-        &spec.unit
-    };
     // T27-006 (#408): each group's axis spec, by the side its series are on (the primary group is
     // the right one when every series is on the right or the left group is late). A plain spec
     // (or none) keeps #69 Part 1's axis; any other is a scale model over its group's drawn data.
@@ -286,6 +279,16 @@ pub fn build_frame(v: &Viewport) -> Built {
         AxisSide::Left
     } else {
         AxisSide::Right
+    };
+    // Each axis's unit (ADR-0071, #421): its spec's, else the line's.
+    let primary_unit = axes::unit_of(spec, primary_side);
+    let second_unit = axes::unit_of(spec, second_side);
+    // A percent stack's axis shows 0–100 % (T27-004).
+    let percent = dash_units::Unit::Percent;
+    let unit = if stacked.as_ref().is_some_and(|s| s.percent) {
+        &percent
+    } else {
+        primary_unit
     };
     let primary_spec = axes::axis_of(spec, primary_side);
     let second_spec = right_chunk
@@ -390,15 +393,15 @@ pub fn build_frame(v: &Viewport) -> Built {
                 thresholds: &[],
                 negate: spec.style.negate_y,
                 height: axis.plot.height,
-                unit: &spec.unit,
+                unit: second_unit,
             })
         });
     let right_axis = right_chunk.as_ref().map(|rc| {
         let make = |axis: &mut ValueAxis| match (&second_model, second_spec) {
-            (Some(m), Some(a)) => axes::second_axis(axis, m, a, &spec.unit),
+            (Some(m), Some(a)) => axes::second_axis(axis, m, a, second_unit),
             _ => {
                 let (rmin, rmax, _) = line_stats(rc, second_scaled, v.fit);
-                forms::right_axis(axis, rmin, rmax, &spec.unit, v.css.h)
+                forms::right_axis(axis, rmin, rmax, second_unit, v.css.h)
             }
         };
         if late {
@@ -554,9 +557,9 @@ pub fn build_frame(v: &Viewport) -> Built {
             Some(m) => {
                 let mut held = axis.clone();
                 held.ticks.clone_from(&m.ticks);
-                text_layer::value_labels(&held, &spec.unit, v.band, v.theme, &mut layer);
+                text_layer::value_labels(&held, primary_unit, v.band, v.theme, &mut layer);
             }
-            None => text_layer::value_labels(&axis, &spec.unit, v.band, v.theme, &mut layer),
+            None => text_layer::value_labels(&axis, primary_unit, v.band, v.theme, &mut layer),
         }
     }
     // The axes' labels (T27-006): level above their tick labels, the right one in its colour.
@@ -585,7 +588,7 @@ pub fn build_frame(v: &Viewport) -> Built {
         let from = layer.runs.len();
         if swapped {
             // The late left group: its labels on the left.
-            text_layer::value_labels(ra, &spec.unit, v.band, v.theme, &mut layer);
+            text_layer::value_labels(ra, second_unit, v.band, v.theme, &mut layer);
         } else {
             let lane = plan
                 .lanes

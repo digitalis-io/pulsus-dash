@@ -22,6 +22,9 @@ serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = { version = "=1.0.154", features = ["float_roundtrip"] }
 thiserror = "=2.0.21"
 proptest = "=1.12.0"
+# #421: the field resolver's mirror (dash-fieldcfg) matches the portable regex subset; linear
+# time. No Unicode tables: the subset's \d and \w are ASCII and rewritten as classes.
+regex = { version = "=1.13.2", default-features = false, features = ["std"] }
 # The browser engine (plan #68 C1 §2): equal to the wasm-bindgen CLI in tools.toml [web].
 wasm-bindgen = "=0.2.130"
 wasm-bindgen-futures = "=0.4.80"
