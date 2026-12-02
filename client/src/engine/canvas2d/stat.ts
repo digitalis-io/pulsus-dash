@@ -19,7 +19,7 @@
  */
 import { font, radius, size, space } from '../../styles/tokens';
 import { statValue, type FrameData, type SeriesFrame, type StatTile } from '../../data/frames';
-import { formatField, formatOf } from '../../vis/fields';
+import { formatField, formatOf } from '../../vis/fieldFormat';
 import { StateColours } from '../../theme/stateColours';
 import { statDelta } from '../../vis/statDelta';
 import type { PlotRect, StatSpec, ValueRange } from '../api';

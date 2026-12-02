@@ -12,6 +12,7 @@ matcher, hiding, links, the editor and import are later parts.
 | Board spec | v31, the field-config version ([boards API](../server/boards-api.md#field-configuration-v31)) |
 | Kinds | `line`, `stat` (any other kind refuses `vis.fields`) |
 | Resolver | `client/src/vis/fields.ts` (`resolveFields`, main thread) |
+| Format | `client/src/vis/fieldFormat.ts` (`formatField`, `formatOf`; also exported by `fields.ts`) |
 | Rules | `client/src/boards/fields.ts` (`checkFields`), `server/internal/spec/fields.go` (`fieldConfig`) |
 | Line plan | `client/src/boards/panelFields.ts` (`withFields`, `renamedInput`) |
 | Stat plan | `client/src/vis/stat.ts` (`statPlan` with `fields`) |

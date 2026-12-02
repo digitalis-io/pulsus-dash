@@ -8,7 +8,7 @@
 import type { JSX } from 'react';
 import type { FieldFormats, ThresholdState, Unit } from '../engine/api';
 import type { SeriesRow, SortColumn, SortState } from '../explore/seriesRows';
-import { formatField, formatOf } from '../vis/fields';
+import { formatField, formatOf } from '../vis/fieldFormat';
 import { t } from '../i18n/t';
 import { useInspector, useSelection } from '../inspector/host';
 import { cx } from '../kit/cx';

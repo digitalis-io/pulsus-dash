@@ -17,7 +17,7 @@
 import type { FieldConfig, FieldMatcher, PanelVis } from '../api/types';
 import { seriesName, type Labels, type StatTile } from '../data/frames';
 import type { FieldFormat, FieldFormats } from '../engine/api';
-import { formatTick, formatValue, type Unit } from '../i18n/format';
+import type { Unit } from '../i18n/format';
 import type { ExploreResult } from './autovis';
 import { SCALAR_KEY } from './framePlan';
 import { renderLegendFormat, seriesDisplayName } from './legendFormat';
@@ -25,6 +25,7 @@ import { compileRegex, fullMatch, type Program } from './regexVm';
 import { panelUnits, rated, unitOf } from './units';
 
 export type { FieldFormat, FieldFormats } from '../engine/api';
+export { formatField, formatOf } from './fieldFormat';
 
 export type FieldRef = 'A' | 'B' | 'C' | 'D';
 
@@ -421,23 +422,4 @@ export function unitDimension(u: Unit): string {
 /** A resolved field's value format. */
 export function fieldFormatOf(f: ResolvedField): FieldFormat {
   return { unit: f.unit, decimals: f.decimals, noValue: f.noValue };
-}
-
-/**
- * A field value's text (T28-003): a missing value (null or NaN) is the field's `noValue`, else
- * `missing` (the surface's own text); with decimals, that many fraction digits after the unit's
- * scaling (`formatTick`); without, the unit's three significant digits (`formatValue`).
- */
-export function formatField(v: number | null, f: FieldFormat, missing = '—'): string {
-  if (v === null || Number.isNaN(v)) return f.noValue ?? missing;
-  return f.decimals === null ? formatValue(v, f.unit) : formatTick(v, f.unit, f.decimals);
-}
-
-/** Key `key`'s format of `formats`, else `unit` at three significant digits. */
-export function formatOf(
-  formats: FieldFormats | null | undefined,
-  key: string,
-  unit: Unit,
-): FieldFormat {
-  return formats?.[key] ?? { unit, decimals: null, noValue: null };
 }

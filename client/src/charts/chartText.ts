@@ -17,7 +17,7 @@ import { formatRangeShort, formatTime, formatValue } from '../i18n/format';
 import { space } from '../styles/tokens';
 import { t, type MessageId } from '../i18n/t';
 import { segmentText } from './stateText';
-import { formatField } from '../vis/fields';
+import { formatField } from '../vis/fieldFormat';
 
 /** Rows the tooltip shows at once. */
 export const TOOLTIP_ROWS = 20;

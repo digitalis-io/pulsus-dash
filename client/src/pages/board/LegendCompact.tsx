@@ -11,7 +11,7 @@ import type { JSX, Ref } from 'react';
 import { DialogTrigger } from 'react-aria-components';
 import { rowHover, SeriesTable, type SeriesTableProps } from '../../charts/SeriesTable';
 import tableStyles from '../../charts/SeriesTable.module.css';
-import { formatField, formatOf } from '../../vis/fields';
+import { formatField, formatOf } from '../../vis/fieldFormat';
 import { t } from '../../i18n/t';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';

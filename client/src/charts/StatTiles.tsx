@@ -36,7 +36,7 @@ import { statGrid } from '../engine/canvas2d/statLayout';
 import { formatRange, formatValue } from '../i18n/format';
 import { useTimeZone } from '../state/timeZone';
 import { vsTarget } from '../vis/gauge';
-import { formatField, formatOf } from '../vis/fields';
+import { formatField, formatOf } from '../vis/fieldFormat';
 import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
 import { StateEncoding } from '../theme/stateEncoding';
