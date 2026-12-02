@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.11-rc · 2026-11-30 |
+| **Version** | 1.12-rc · 2026-12-02 |
 | **Milestone** | M-UI3 (state timeline; histogram CDF/ECDF overlay) · M-UI5 (standalone histogram) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0045](../adr/0045-histogram-seam.md) |
 | **Source draft** | plans (not tracked) |
@@ -1004,6 +1004,7 @@ fixtures in `api/fixtures/board-spec/` change together, on
 | binCount | integer 1…200, only with `count` | 20 | histogram |
 | binWidth | finite, 0 < w ≤ 1e15; required with `width`; invalid with another mode or `scale: 'log'` | — | histogram |
 | scale · groupBy · groupMode · cumulative | `linear`\|`log` · `''` or `FILTER_LABEL` · `stack`\|`overlay` · `none`\|`cdf`\|`ecdf` | `linear` · `''` · `stack` · `none` | histogram |
+| queryType | `range`\|`instant` | `range` | histogram (board spec v29, [T22-020](T22-value-categorical-and-table-panels.md#t22-020--instant-query): `instant` → the `instant` source of T21-012) |
 
 ## 6. Data & storage
 
@@ -1212,3 +1213,4 @@ None.
 | 1.9-rc | 2026-11-29 | #170 (I-A) as built ([ADR-0041](../adr/0041-state-timeline-seam.md)): board spec v18 (after #370's v16 and #372's v17); row 9 fires in Explore's set only, as row 11 does: a board's stored `auto` panel keeps the default set (T22 §4.5); the `segment` item also carries its complete member lists (`lists`) and part count (`parts`), and `StateInspectorTarget` its `run` (the selection's interval) and the series `name`; `query` is filled from the origin; the reduction cue glyphs sit centred on the row's bar with a halo (a 0.9 row has no room above the bar); the token `reduced` is added (T01-010); the summary facts are of the drawn page. The engine port (I-E) needs instanced rects with a pattern id, the reduction bar and ticks, the glyph atlas and text; a 3D form follows #404 with the engine's 3D model (#69, #94) |
 | 1.10-rc | 2026-11-30 | #208 Part 2 (numbered after #404's 1.8-rc and #170's 1.9-rc) (I-F-b): the seam ADR is [ADR-0045](../adr/0045-histogram-seam.md): the value brush's band is `HistogramSpec.xRange` (no `setXRange`) and the brush a `select` with an `xRange` item (no new event key); `BinInspectorTarget` gains `range`, `groupBy` and `keys`; `FrameSummary` gains `histogram` and `facts`. Board spec v21 (after v16 to v20) adds the §5 histogram keys; `vis.thresholds` on a histogram is `board.json.unknownKey`. A refused worker (CSP, Trusted Types) leaves the page's runs on the main thread. Outliers: bars with values are ≥ 2 px and isolated tails carry a caret |
 | 1.11-rc | 2026-11-30 | Owner decision 2026-11-30: T21-003 identity is the visible name; category patterns are the opt-in "Patterns on charts" preference (off by default, on under forced colours or high contrast); the no-data and stale hatch stays, subtler (half ink, finer strokes); state glyphs only where they fit (19 px wide, 15 px tall), once centred on a merged narrow span of one state, never touching, with a top-edge tick under the preference; the reduction alert cues lose their glyphs |
+| 1.12-rc | 2026-12-02 | #551: §5 option `queryType` on the histogram (board spec v29, T22-020): `instant` is the instant source of T21-012 on a board panel |
