@@ -30,7 +30,7 @@
  * | `chunk(n)` | the probe build: `{series, points, bytes}` of the frame's current chunk (points: series 0's samples), or null |
  * | `policyWorker(url)` | plan #68 C2d2: a module worker from `url` through the real `pulsus-engine` policy; `started` or the error's name (an unrelated URL: `TypeError`) |
  * | `failed(n)`, `trap()` | the frame's `onFail` reasons (`restart`, `trap`, `surface`, …); the probe build: the render worker traps for real (plan #68 C2d1) |
- * | `decodes()`, `chunks()`, `decoder(on)` | plan #68 D2: the DSF decodes (begun, done, failed, aborted, retried as JSON, queued for a slot, body bytes the pool consumed, by-reference `setData`); the worker's chunk table (count, bytes, unheld bytes, decodes in flight); the range decoder slot off or back on |
+ * | `decodes()`, `chunks()`, `decoder(on)` | plan #68 D2: the DSF decodes (begun, done, failed, aborted, retried as JSON (in all and by decline reason), queued for a slot, body bytes the pool consumed, by-reference `setData`); the worker's chunk table (count, bytes, unheld bytes, decodes in flight); the range decoder slot off or back on |
  *
  * A frame's canvas is at (0, `o.top ?? 0`) CSS px.
  *
@@ -179,8 +179,8 @@ export interface DashProbe {
    */
   policyWorker(url: string): string;
   /**
-   * Plan #68 D2: the DSF decodes of the page: begun, done, failed, aborted, retried as JSON,
-   * queued for a decode slot (#556), and the `setData` calls that went by reference.
+   * Plan #68 D2: the DSF decodes of the page: begun, done, failed, aborted, retried as JSON
+   * (in all and by decline reason), queued for a decode slot (#556), and the `setData` calls that went by reference.
    */
   decodes(): {
     begun: number;
@@ -188,6 +188,8 @@ export interface DashProbe {
     failed: number;
     aborted: number;
     retried: number;
+    /** `retried` by decline reason: `limit`, `ids`, `busy`, `gone` (#556). */
+    retriedBy: { limit: number; ids: number; busy: number; gone: number };
     queued: number;
     credited: number;
     byRef: number;
@@ -625,7 +627,7 @@ export function createProbe(o: {
     },
     failed: (n) => [...entry(n).failed],
     decodes() {
-      return { ...decodeStats, byRef: refStats.byRef };
+      return { ...decodeStats, retriedBy: { ...decodeStats.retriedBy }, byRef: refStats.byRef };
     },
     chunks() {
       const h = o.host();

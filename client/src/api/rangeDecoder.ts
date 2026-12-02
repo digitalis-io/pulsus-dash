@@ -131,6 +131,8 @@ export interface DecodeStats {
   aborted: number;
   /** `HttpApi` retried a declined body as JSON. */
   retried: number;
+  /** `retried` by decline reason (#556: `busy` is a full decode queue, or no decode of our own). */
+  retriedBy: Record<DeclineReason, number>;
   /** Bodies that waited for a decode slot (both engine decodes were open). */
   queued: number;
   /** Body bytes the engine's pool reported consumed (`decode-credit`). */
@@ -143,6 +145,7 @@ export const decodeStats: DecodeStats = {
   failed: 0,
   aborted: 0,
   retried: 0,
+  retriedBy: { limit: 0, ids: 0, busy: 0, gone: 0 },
   queued: 0,
   credited: 0,
 };
@@ -392,8 +395,12 @@ export function streamDecoder(
     let from = buffered;
     const next = async (): Promise<ReadableStreamReadResult<Uint8Array>> => {
       if (from !== null) {
-        await from.fill;
-        const v = from.pending.shift();
+        // What the body read while it waited goes at once; only then the read still in flight.
+        let v = from.pending.shift();
+        if (v === undefined) {
+          await from.fill;
+          v = from.pending.shift();
+        }
         if (v !== undefined) return { done: false, value: v };
         if (from.st.failed) throw from.st.error;
         if (from.st.ended) return { done: true, value: undefined };

@@ -590,6 +590,7 @@ export class HttpApi implements Api {
     } catch (e) {
       if (e instanceof EngineDeclined) {
         decodeStats.retried++;
+        decodeStats.retriedBy[e.reason]++;
         return this.rangeJson(tenant, req, signal);
       }
       if (e instanceof DecodeFailed) {

@@ -1125,7 +1125,10 @@ application/json;q=0.1` (see [panels](panels.md#range-data-json-or-dsf-68-part-d
 - A body is declined `busy` at once (unread, one JSON retry) only when the decoder has no decode
   of its own open, because no slot would ever free for it. If the engine goes (`gone`), every open
   decode ends, and each waiting body is declined `gone` when its turn comes.
-- The probe's `decodes()` counts the bodies that waited (`queued`).
+- When a body gets its slot, the reads it holds are posted at once; only then does main wait for
+  the read still in flight, so a response that pauses after a prefix never holds a slot idle.
+- The probe's `decodes()` counts the bodies that waited (`queued`), and the JSON retries by
+  decline reason (`retriedBy.limit`, `.ids`, `.busy`, `.gone`; `retried` is their sum).
 
 **The worker** (`dash-core` `decode.rs`, `web/mod.rs`):
 
@@ -1191,7 +1194,7 @@ one (T04-017).
 | `invalid` (T04-010), or a missing or invalid `dash.planned` | `ApiError('internal')` and the `rum:wire_invalid` mark; no retry |
 
 **The probe** (fault builds, `?probe=1`) adds `decodes()` (begun, done, failed, aborted, retried as
-JSON, queued for a decode slot, body bytes the pool consumed, by-reference `setData`), `chunks()` (the table's count, bytes and unheld bytes, and the decodes in flight, through
+JSON (in all and by decline reason), queued for a decode slot, body bytes the pool consumed, by-reference `setData`), `chunks()` (the table's count, bytes and unheld bytes, and the decodes in flight, through
 `engine_chunk_stats`) and `decoder(on)` (the slot off, or back). `main.tsx` exposes the query
 client there as `__dashProbeQueries`, so the e2e suite can refetch, cancel and clear. `chunks()`
 returns `{count, bytes, unheld, inflight}`: the table's entries, their bytes, the bytes no frame
