@@ -70,9 +70,8 @@ SELECT 1 FROM job_leases
 |---|---|---|
 | `alerting.lease.ttl` | 15 s | ≥ 3 × renew and ≥ renew + 5 s (so the local deadline leaves room for a retry); ttl + poll + 3 s ≤ 30 s (the minimum rule interval) |
 | `alerting.lease.renew` | 5 s | 1 s to 10 s |
-| `alerting.lease.poll` | 2 s, ±25 % jitter, plus an immediate try on `NOTIFY dash_alerting_lease`, plus a try at the observed expiry | 0.5 s to 10 s |
-| Expiry-timed try | A candidate whose attempt found the lease held with `expires_at − now()` shorter than its next poll also tries at `expires_at` + 0–100 ms (jitter) | crash takeover ≤ ttl + 0.1 s after the last renewal, not ttl + poll |
-| Yield back-off | A leader that yields (§8) does not try to acquire again for 10 s | |
+| `alerting.lease.poll` | 2 s, ±25 % jitter, plus an immediate try on `NOTIFY dash_alerting_lease` | 0.5 s to 10 s |
+| Expiry-timed try | A candidate whose attempt found the lease held with `expires_at − now()` shorter than its next poll also tries at `expires_at` + 0–100 ms | crash takeover ≤ ttl + 0.1 s after the last renewal, not ttl + poll |
 | Leader write transaction | ≤ 2 s: `SET LOCAL statement_timeout = '2s'` and a 2 s context deadline on the transaction | so a share lock never holds a renewal back for more than 2 s |
 | Local deadline | monotonic time at which the last successful renewal was *sent* + ttl − 3 s | |
 
@@ -153,8 +152,11 @@ ticks and the watchdog (3 intervals) make the gap visible.
 ### 7. Clocks and skew
 
 - **Lease expiry** uses Postgres `now()` only. Replica clocks never decide who leads.
-- **Tick times** use Postgres time on every replica: `pg_offset = pg_now − (sent + received)/2`,
-  measured on every renewal and poll; `t_pg = wall_now + pg_offset`. A new leader therefore
+- **Tick times** use Postgres time on every replica: `pg_offset = pg_clock − (sent + received)/2`,
+  where `pg_clock` is `clock_timestamp()` from a separate one-statement sample taken with every
+  renewal and poll (three samples, the one with the lowest round trip kept; none kept above
+  100 ms). The `now()` returned by acquire or renew is the transaction start and can precede a lock
+  wait of up to 2 s, so it is never used for the offset; `t_pg = wall_now + pg_offset`. A new leader therefore
   computes the same tick grid and idempotency keys as the old one.
 - `dash_alerting_clock_offset_seconds` is exported; |offset| > 1 s logs a warning, and the shipped
   alert pack alerts at > 2 s for 5 min. The offset is corrected, not refused.
@@ -168,7 +170,7 @@ ticks and the watchdog (3 intervals) make the gap visible.
 |---|---|
 | Leader paused (GC, VM freeze) beyond the TTL | A standby acquires token f + 1. When the old leader resumes, its next guard fails: rollback, step down. It wrote nothing and queued nothing |
 | Leader cut off from Postgres | It cannot renew and stops at its local deadline. Its writes would fail anyway |
-| Leader cut off from PulsusDB only, standby not | Rules go Error per policy. The leader **yields** (releases) when every query of its last 60 s failed on connection and a live candidate's `members.stats` reports PulsusDB reachable (every member probes each binding every 15 s while at least two members are live; a single replica never probes); at most once per 5 min, and the yielder waits 10 s before trying to acquire again (§2) |
+| Leader cut off from PulsusDB only, standby not | Rules go Error per policy. The leader **yields** (releases) when every query of its last 60 s failed on connection and a live candidate's `members.stats` reports PulsusDB reachable (every member probes each binding every 15 s); at most once per 5 min |
 | Postgres failover (≈ 30 s, writes paused) | The leader misses renewals and steps down at its deadline. Uncommitted transitions are discarded and nothing is notified for them. After failover any candidate, possibly the same process, acquires f + 1, reloads and applies §6. Delivery claims expire and are retried with the same key |
 | Asynchronous replica promoted (writes lost) | Transitions and `nflog` rows in the lost window may be re-derived and re-sent. The no-duplicate guarantee requires a synchronous standby, as T19 §4.6 deploys at M and L |
 | PITR restore | The lease row is older; old processes fail the guard (holder and token both compared). A reused token number cannot validate another holder |
@@ -176,8 +178,9 @@ ticks and the watchdog (3 intervals) make the gap visible.
 
 ### 9. Graceful handover on SIGTERM
 
-1. Stop starting ticks and dispatches. 2. Wait ≤ 5 s for in-flight tick transactions; cancel the
-rest (they roll back and the successor runs them late). 3. Release the lease and `NOTIFY`.
+1. Stop starting ticks and dispatches. 2. Cancel the work in flight at once: its fenced
+transactions roll back and the successor runs those ticks late. 3. Release the lease and `NOTIFY`.
+Steps 1 to 3 take ≤ 2 s, so a standby leads within 2 s of SIGTERM.
 4. Delivery workers finish sends in flight up to their timeout and record them; unfinished claims
 expire and retry with the same key. All within the 30 s drain of T19-008.
 
@@ -185,7 +188,8 @@ expire and retry with the same key. All within the 30 s drain of T19-008.
 
 The same code with one candidate: the process acquires at start-up and is the leader. After a
 graceful restart it re-acquires at once; after a crash the restarted process (a new holder id)
-waits for the old lease to expire, ≤ 15 s. The status API reports `members: 1`.
+waits for the old lease to expire and then the expiry-timed try (§2): leader within ttl + 1 s
+(16 s at the default TTL) of the restart. The status API reports `members: 1`.
 
 ### 11. Leader visibility
 
