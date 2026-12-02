@@ -37,6 +37,17 @@ client:
   http2_in_flight: 16           # 6 to 64
   http2_low_in_flight: 10       # non-interactive (refine, prefetch, background): 1 to http2_in_flight - 1
 
+# The alerting leader lease (docs/server/alerting-leader.md, ADR-0073). Every serve process is a
+# candidate; one leads. Checked in this order: renew, poll, dsn_ref, then ttl.
+alerting:
+  lease:
+    ttl: 15s                    # at least 3 x renew and renew + 5s; ttl + poll + 3s at most 30s
+    renew: 5s                   # 1s to 10s
+    poll: 2s                    # 500ms to 10s, +/-25 % jitter, plus an immediate try on NOTIFY
+    dsn_ref: ""                 # optional secret reference for the lease connections (default:
+                                # postgres.app_url_ref); must reach Postgres directly or through a
+                                # session-mode pooler, as pulsus_app, never a transaction-mode pooler
+
 bootstrap:
   org_slug: default
   org_name: Default organisation

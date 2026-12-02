@@ -1,0 +1,265 @@
+// Package leader runs the alerting leader candidate (ADR-0073 §3, §9): while this process leads it
+// runs one work pass every 500 ms whose writes are fenced by the term's token, it keeps this
+// process's members row, and it shuts down in the order of T19-008. The work is nil (idle) until
+// rule evaluation lands.
+package leader
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/lease"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
+)
+
+const (
+	// passEvery is the interval between work passes while leading.
+	passEvery = 500 * time.Millisecond
+	// heartbeatEvery is the members heartbeat interval; heartbeatTimeout bounds one heartbeat.
+	heartbeatEvery   = 5 * time.Second
+	heartbeatTimeout = 5 * time.Second
+	// offsetWarn and offsetWarnEvery: |clock offset| above offsetWarn logs at most once a minute.
+	offsetWarn      = time.Second
+	offsetWarnEvery = time.Minute
+	// The shutdown budget (plan #568 §4.3): the pass gets passWait to return; the release runs
+	// under one deadline of releaseBudget from the start of Shutdown; the members row is deleted
+	// within deleteBudget.
+	passWait      = 300 * time.Millisecond
+	releaseBudget = 1200 * time.Millisecond
+	deleteBudget  = 2 * time.Second
+)
+
+// WorkFunc is one pass of the leader's work, given the term's Writer; nil is idle.
+type WorkFunc func(ctx context.Context, w *Writer) error
+
+// ErrNotLeader is returned by a Writer whose term has ended.
+var ErrNotLeader = errors.New("leader: not leading")
+
+// FencedDB runs fenced transactions (store.Db).
+type FencedDB interface {
+	FencedTx(ctx context.Context, org core.OrgID, f core.Fence, fn func(context.Context, *store.OrgTx) error) error
+}
+
+// MembersDB writes the members row (store.Db).
+type MembersDB interface {
+	Heartbeat(ctx context.Context, m core.Member) error
+	DeleteMember(ctx context.Context, instance uuid.UUID) error
+}
+
+// Deps are the candidate's dependencies. Fenced and Members default to DB (tests replace them).
+type Deps struct {
+	DB      *store.Db
+	Fenced  FencedDB
+	Members MembersDB
+	Lease   *lease.Lease
+	Org     core.OrgID // the bootstrap organisation (D12)
+	Work    WorkFunc
+	Self    core.Member
+	Now     func() time.Time
+	Logger  *slog.Logger
+}
+
+// Candidate runs the term loop and the members heartbeat of one process.
+type Candidate struct {
+	d       Deps
+	fenced  FencedDB
+	members MembersDB
+	log     *slog.Logger
+
+	mu         sync.Mutex
+	shutting   bool
+	runCancel  context.CancelFunc
+	passCancel context.CancelFunc
+	passDone   chan struct{} // closed when the pass in flight returns
+	hbCancel   context.CancelFunc
+	hbDone     chan struct{}
+}
+
+// New returns a candidate.
+func New(d Deps) *Candidate {
+	c := &Candidate{d: d, fenced: d.Fenced, members: d.Members, log: d.Logger}
+	if c.fenced == nil && d.DB != nil {
+		c.fenced = d.DB
+	}
+	if c.members == nil && d.DB != nil {
+		c.members = d.DB
+	}
+	if c.d.Now == nil {
+		c.d.Now = time.Now
+	}
+	if c.log == nil {
+		c.log = slog.New(slog.DiscardHandler)
+	}
+	return c
+}
+
+// Run runs the lease, the term loop and the heartbeat until ctx ends or Shutdown finishes.
+func (c *Candidate) Run(ctx context.Context) {
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	hbCtx, hbCancel := context.WithCancel(runCtx)
+	hbDone := make(chan struct{})
+	c.mu.Lock()
+	if c.shutting {
+		c.mu.Unlock()
+		hbCancel()
+		return
+	}
+	c.runCancel, c.hbCancel, c.hbDone = cancel, hbCancel, hbDone
+	c.mu.Unlock()
+	var wg sync.WaitGroup
+	wg.Go(func() { c.d.Lease.Run(runCtx) })
+	wg.Go(func() {
+		defer close(hbDone)
+		c.heartbeat(hbCtx)
+	})
+	c.terms(runCtx)
+	wg.Wait()
+}
+
+// terms runs each term the lease delivers.
+func (c *Candidate) terms(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case t := <-c.d.Lease.Terms():
+			c.term(t)
+		}
+	}
+}
+
+// term runs work passes every 500 ms while t lives. The Writer is bound to this term's fence and
+// context; it never reads the lease's current fence.
+func (c *Candidate) term(t lease.Term) {
+	passCtx, cancel := context.WithCancel(t.Ctx)
+	defer cancel()
+	c.mu.Lock()
+	if c.shutting {
+		c.mu.Unlock()
+		return
+	}
+	c.passCancel = cancel
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		c.passCancel = nil
+		c.mu.Unlock()
+	}()
+	w := &Writer{fence: t.Fence, ctx: passCtx, db: c.fenced, lease: c.d.Lease, org: c.d.Org}
+	for passCtx.Err() == nil {
+		if c.d.Work != nil {
+			done := make(chan struct{})
+			c.mu.Lock()
+			c.passDone = done
+			c.mu.Unlock()
+			err := c.d.Work(passCtx, w)
+			close(done)
+			c.mu.Lock()
+			c.passDone = nil
+			c.mu.Unlock()
+			switch {
+			case errors.Is(err, core.ErrFenced):
+				c.d.Lease.Fenced(t.Fence)
+				return
+			case errors.Is(err, ErrNotLeader):
+				return
+			case err != nil && passCtx.Err() == nil:
+				c.log.Warn("alerting_pass_failed", "token", t.Fence.Token, "error", err.Error())
+			}
+		}
+		c.d.Lease.Progress()
+		timer := time.NewTimer(passEvery)
+		select {
+		case <-passCtx.Done():
+		case <-timer.C:
+		}
+		timer.Stop()
+	}
+}
+
+// heartbeat upserts the members row now and every 5 s, and warns about a large clock offset.
+func (c *Candidate) heartbeat(ctx context.Context) {
+	if c.members == nil {
+		return
+	}
+	var lastWarn time.Time
+	failing := false
+	t := time.NewTicker(heartbeatEvery)
+	defer t.Stop()
+	for {
+		hctx, cancel := context.WithTimeout(ctx, heartbeatTimeout)
+		err := c.members.Heartbeat(hctx, c.d.Self)
+		cancel()
+		switch {
+		case err != nil && ctx.Err() == nil && !failing:
+			c.log.Warn("alerting_heartbeat_failed", "error", err.Error())
+			failing = true
+		case err == nil:
+			failing = false
+		}
+		off := c.d.Lease.Clock().Offset()
+		if now := c.d.Now(); (off > offsetWarn || off < -offsetWarn) && (lastWarn.IsZero() || now.Sub(lastWarn) >= offsetWarnEvery) {
+			c.log.Warn("alerting_clock_offset", "offset", off.String())
+			lastWarn = now
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// Shutdown is the serve drain's alerting step (T19-008, ADR-0073 §9), run beside the HTTP
+// drain: cancel the pass in flight and wait up to 300 ms for it; release the lease under one
+// deadline of 1.2 s from the call (Lease.Release terminates a lease transaction in flight
+// first); then stop the heartbeat, delete the members row, and end Run.
+func (c *Candidate) Shutdown(ctx context.Context) error {
+	relCtx, cancelRel := context.WithTimeout(ctx, releaseBudget)
+	defer cancelRel()
+	c.mu.Lock()
+	c.shutting = true
+	passCancel, passDone := c.passCancel, c.passDone
+	c.mu.Unlock()
+	if passCancel != nil {
+		passCancel()
+	}
+	if passDone != nil {
+		timer := time.NewTimer(passWait)
+		select {
+		case <-passDone:
+		case <-timer.C:
+			c.log.Warn("alerting_pass_ignored_cancel", "waited", passWait.String())
+		}
+		timer.Stop()
+	}
+	err := c.d.Lease.Release(relCtx)
+	if err != nil {
+		c.log.Warn("alerting_release_failed", "error", err.Error())
+	}
+	c.mu.Lock()
+	hbCancel, hbDone, runCancel := c.hbCancel, c.hbDone, c.runCancel
+	c.mu.Unlock()
+	if hbCancel != nil {
+		hbCancel()
+		<-hbDone
+	}
+	if c.members != nil {
+		dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), deleteBudget)
+		if derr := c.members.DeleteMember(dctx, c.d.Self.Instance); derr != nil {
+			c.log.Warn("alerting_member_delete_failed", "error", derr.Error())
+		}
+		cancel()
+	}
+	if runCancel != nil {
+		runCancel()
+	}
+	return err
+}

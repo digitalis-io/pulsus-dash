@@ -1,0 +1,726 @@
+package lease
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+)
+
+var defaultParams = Params{TTL: 15 * time.Second, Renew: 5 * time.Second, Poll: 2 * time.Second}
+
+// harness runs one Lease over a fake store inside a synctest bubble and records its terms.
+type harness struct {
+	f      *fakeStore
+	l      *Lease
+	log    *logs
+	cancel context.CancelFunc
+	done   chan struct{}
+
+	mu      sync.Mutex
+	terms   []Term
+	termAt  []time.Duration
+	termEnd []time.Duration
+}
+
+func start(t *testing.T, f *fakeStore, p Params, rnd float64) *harness {
+	h := &harness{f: f, log: &logs{}, done: make(chan struct{})}
+	h.l = New(f, testKey, testHolder, p, Options{Rand: func() float64 { return rnd }, Logger: slog.New(h.log)})
+	ctx, cancel := context.WithCancel(context.Background())
+	h.cancel = cancel
+	t.Cleanup(cancel)
+	go func() {
+		defer close(h.done)
+		h.l.Run(ctx)
+	}()
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case tm := <-h.l.Terms():
+				h.mu.Lock()
+				i := len(h.terms)
+				h.terms = append(h.terms, tm)
+				h.termAt = append(h.termAt, f.since())
+				h.termEnd = append(h.termEnd, -1)
+				h.mu.Unlock()
+				go func() {
+					<-tm.Ctx.Done()
+					h.mu.Lock()
+					h.termEnd[i] = f.since()
+					h.mu.Unlock()
+				}()
+			}
+		}
+	}()
+	return h
+}
+
+func (h *harness) stop(t *testing.T) {
+	t.Helper()
+	h.cancel()
+	<-h.done
+	synctest.Wait()
+}
+
+func (h *harness) term(i int) (Term, time.Duration, time.Duration, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if i >= len(h.terms) {
+		return Term{}, 0, 0, false
+	}
+	return h.terms[i], h.termAt[i], h.termEnd[i], true
+}
+
+func (h *harness) nTerms() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.terms)
+}
+
+func reasons(h *harness) []string {
+	var out []string
+	for _, e := range h.log.find("alerting_leadership") {
+		r, _ := e.attrs["reason"].(string)
+		out = append(out, r)
+	}
+	return out
+}
+
+func eqDur(a, b []time.Duration) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func secs(v ...float64) []time.Duration {
+	out := make([]time.Duration, len(v))
+	for i, s := range v {
+		out[i] = time.Duration(s * float64(time.Second))
+	}
+	return out
+}
+
+// heldFor makes every attempt fail against a lease that expires at the virtual time exp.
+func heldUntil(f *fakeStore, exp time.Duration) func(context.Context, int, time.Time) (core.AcquireResult, error) {
+	return func(_ context.Context, n int, begin time.Time) (core.AcquireResult, error) {
+		now := time.Now()
+		if now.Sub(f.t0) >= exp {
+			return won(int64(n), defaultParams.TTL), nil
+		}
+		return held(now, f.t0.Add(exp).Sub(now)), nil
+	}
+}
+
+func TestLeaseStateMachine(t *testing.T) {
+	t.Run("renew-keeps-token", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFake()
+			h := start(t, f, defaultParams, 0.5)
+			for range 61 {
+				time.Sleep(time.Second)
+				h.l.Progress()
+			}
+			renews := f.all("renew")
+			if len(renews) != 12 {
+				t.Fatalf("%d renewals in 61 s, want 12 (every 5 s)", len(renews))
+			}
+			for i, e := range renews {
+				if e.token != 1 || e.at != time.Duration(i+1)*5*time.Second {
+					t.Errorf("renewal %d at %v with token %d, want at %v with token 1", i, e.at, e.token, time.Duration(i+1)*5*time.Second)
+				}
+			}
+			if fe, ok := h.l.Current(); !ok || fe.Token != 1 {
+				t.Errorf("Current() = %+v, %v; want token 1, leading", fe, ok)
+			}
+			h.stop(t)
+		})
+	})
+
+	t.Run("withheld", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFake()
+			f.acquire = func(_ context.Context, n int, _ time.Time) (core.AcquireResult, error) {
+				if n == 1 {
+					return won(1, defaultParams.TTL), nil
+				}
+				return held(time.Now(), time.Minute), nil
+			}
+			h := start(t, f, defaultParams, 0.5)
+			time.Sleep(30 * time.Second)
+			if got := f.of("renew"); !eqDur(got, secs(5, 10)) {
+				t.Errorf("renewals at %v, want [5s 10s] (none once Progress is 10 s old)", got)
+			}
+			_, _, end, ok := h.term(0)
+			if !ok || end != 22*time.Second {
+				t.Errorf("term ended at %v (ok %v), want 22s (last sent renewal 10 s + 12 s)", end, ok)
+			}
+			if n := h.log.count("alerting_renew_withheld"); n != 1 {
+				t.Errorf("%d alerting_renew_withheld logs, want 1", n)
+			}
+			if r := reasons(h); len(r) < 2 || r[0] != "acquired" || r[1] != "lost" {
+				t.Errorf("leadership reasons %v, want [acquired lost ...]", r)
+			}
+			h.stop(t)
+		})
+	})
+
+	t.Run("deadline", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFake()
+			f.renew = func(context.Context, core.Fence, int) (time.Time, time.Time, bool, error) {
+				return time.Time{}, time.Time{}, false, errors.New("connection refused")
+			}
+			h := start(t, f, defaultParams, 0.5)
+			go func() {
+				for range 20 {
+					time.Sleep(time.Second)
+					h.l.Progress()
+				}
+			}()
+			t.Cleanup(func() { time.Sleep(20 * time.Second) }) // let the Progress goroutine end
+			time.Sleep(13 * time.Second)
+			if got := f.of("renew"); !eqDur(got, secs(5, 6, 7, 8, 9, 10, 11)) {
+				t.Errorf("renewals at %v, want every 1 s from 5 s to 11 s", got)
+			}
+			if _, _, end, ok := h.term(0); !ok || end != 12*time.Second {
+				t.Errorf("term ended at %v, want 12s (sent 0 + 12 s)", end)
+			}
+			time.Sleep(8 * time.Second)
+			h.stop(t)
+		})
+	})
+
+	t.Run("no-row", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFake()
+			f.renew = func(context.Context, core.Fence, int) (time.Time, time.Time, bool, error) {
+				return time.Time{}, time.Time{}, false, nil
+			}
+			f.acquire = func(_ context.Context, n int, _ time.Time) (core.AcquireResult, error) {
+				if n == 1 {
+					return won(1, defaultParams.TTL), nil
+				}
+				return held(time.Now(), time.Minute), nil
+			}
+			h := start(t, f, defaultParams, 0.5)
+			time.Sleep(6 * time.Second)
+			if _, _, end, ok := h.term(0); !ok || end != 5*time.Second {
+				t.Errorf("term ended at %v, want 5s", end)
+			}
+			if r := reasons(h); len(r) != 2 || r[1] != "lost" {
+				t.Errorf("reasons %v, want [acquired lost]", r)
+			}
+			if _, ok := h.l.Current(); ok {
+				t.Error("still leading after no row")
+			}
+			h.stop(t)
+		})
+	})
+
+	t.Run("fenced", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFake()
+			f.acquire = func(_ context.Context, n int, _ time.Time) (core.AcquireResult, error) {
+				if n == 1 {
+					return won(3, defaultParams.TTL), nil
+				}
+				return held(time.Now(), time.Minute), nil
+			}
+			h := start(t, f, defaultParams, 0.5)
+			time.Sleep(time.Second)
+			cur, ok := h.l.Current()
+			if !ok || cur.Token != 3 {
+				t.Fatalf("Current() = %+v %v, want token 3", cur, ok)
+			}
+			old := cur
+			old.Token = 2
+			h.l.Fenced(old)
+			time.Sleep(time.Second)
+			if _, ok := h.l.Current(); !ok {
+				t.Fatal("an older fence stepped the term down")
+			}
+			h.l.Fenced(cur)
+			synctest.Wait()
+			if _, _, end, _ := h.term(0); end != 2*time.Second {
+				t.Errorf("term ended at %v, want 2s", end)
+			}
+			if r := reasons(h); len(r) != 2 || r[1] != "fenced" {
+				t.Errorf("reasons %v, want [acquired fenced]", r)
+			}
+			h.stop(t)
+		})
+	})
+
+	t.Run("jitter", func(t *testing.T) {
+		for _, tc := range []struct {
+			rnd  float64
+			want []time.Duration
+		}{{0, secs(0, 1.5, 3, 4.5)}, {1, secs(0, 2.5, 5)}} {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFake()
+				f.acquire = heldUntil(f, time.Hour)
+				h := start(t, f, defaultParams, tc.rnd)
+				time.Sleep(5*time.Second + time.Millisecond)
+				if got := f.of("acquire"); !eqDur(got, tc.want) {
+					t.Errorf("Rand %v: attempts at %v, want %v", tc.rnd, got, tc.want)
+				}
+				h.stop(t)
+			})
+		}
+		synctest.Test(t, func(t *testing.T) {
+			f := newFake()
+			f.acquire = heldUntil(f, time.Hour)
+			h := start(t, f, defaultParams, 0.5)
+			time.Sleep(700 * time.Millisecond)
+			f.notify()
+			synctest.Wait()
+			if got := f.of("acquire"); !eqDur(got, secs(0, 0.7)) {
+				t.Errorf("attempts %v, want [0 700ms]: a wake tries at once", got)
+			}
+			h.stop(t)
+		})
+	})
+
+	t.Run("expiry", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFake()
+			f.acquire = heldUntil(f, 1200*time.Millisecond)
+			h := start(t, f, defaultParams, 0.5)
+			time.Sleep(1300 * time.Millisecond)
+			if got := f.of("acquire"); !eqDur(got, secs(0, 1.25)) {
+				t.Errorf("attempts %v, want [0 1.25s]", got)
+			}
+			if _, at, _, ok := h.term(0); !ok || at != 1250*time.Millisecond {
+				t.Errorf("acquired at %v (%v), want 1.25s", at, ok)
+			}
+			h.stop(t)
+		})
+	})
+
+	t.Run("restart-worst", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			// Renewed at T = −10 ms, so E = 14.99 s; the candidate starts at T + 10 ms.
+			f := newFake()
+			f.acquire = heldUntil(f, 14990*time.Millisecond)
+			h := start(t, f, defaultParams, 1)
+			time.Sleep(16 * time.Second)
+			_, at, _, ok := h.term(0)
+			if !ok || at != 15090*time.Millisecond {
+				t.Errorf("acquired at %v (%v), want E + 100 ms = 15.09s", at, ok)
+			}
+			if at > 15990*time.Millisecond {
+				t.Errorf("acquired at %v, later than T + ttl + 1 s", at)
+			}
+			h.stop(t)
+		})
+	})
+
+	t.Run("expiry-delayed-acquire", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFake()
+			f.acquire = func(_ context.Context, n int, begin time.Time) (core.AcquireResult, error) {
+				if n == 1 {
+					time.Sleep(1500 * time.Millisecond)
+					return held(begin, 2*time.Second), nil
+				}
+				return won(int64(n), defaultParams.TTL), nil
+			}
+			f.sample = func(context.Context) (time.Time, time.Time, time.Time, error) {
+				s := time.Now()
+				time.Sleep(time.Second)
+				return s, time.Now(), s, nil
+			}
+			h := start(t, f, defaultParams, 0)
+			time.Sleep(4 * time.Second)
+			if got := f.of("acquire"); len(got) < 2 || got[1] != 2*time.Second {
+				t.Errorf("attempts %v, want the second at 2.0s", got)
+			}
+			h.stop(t)
+		})
+	})
+
+	t.Run("expiry-delay-after-begin", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFake()
+			f.acquire = func(_ context.Context, n int, begin time.Time) (core.AcquireResult, error) {
+				if n == 1 {
+					// BEGIN at 0 sets now(); the statement runs at 800 ms.
+					time.Sleep(800 * time.Millisecond)
+					return held(begin, 2*time.Second), nil
+				}
+				return won(int64(n), defaultParams.TTL), nil
+			}
+			h := start(t, f, defaultParams, 0)
+			time.Sleep(3 * time.Second)
+			if got := f.of("acquire"); len(got) < 2 || got[1] != 2*time.Second {
+				t.Errorf("attempts %v, want the second at 2.0s, not 2.8s", got)
+			}
+			h.stop(t)
+		})
+	})
+
+	t.Run("expiry-past-rearm", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFake()
+			exp := f.t0.Add(15 * time.Second)
+			f.acquire = func(_ context.Context, n int, begin time.Time) (core.AcquireResult, error) {
+				if begin.Sub(f.t0) == 14700*time.Millisecond {
+					time.Sleep(200 * time.Millisecond) // BEGIN delayed: now() is 14.9 s
+				}
+				now := time.Now()
+				if !now.Before(exp) {
+					return won(int64(n), defaultParams.TTL), nil
+				}
+				return held(now, exp.Sub(now)), nil
+			}
+			h := start(t, f, Params{TTL: 15 * time.Second, Renew: 5 * time.Second, Poll: 10 * time.Second}, 0)
+			time.Sleep(14700 * time.Millisecond)
+			f.notify()
+			time.Sleep(time.Second)
+			_, at, _, ok := h.term(0)
+			if !ok || at > 15100*time.Millisecond {
+				t.Fatalf("acquired at %v (%v), want ≤ 15.1s", at, ok)
+			}
+			att := f.of("acquire")
+			found := false
+			for _, a := range att {
+				if a == 14950*time.Millisecond {
+					found = true
+				}
+			}
+			if !found {
+				t.Errorf("attempts %v: no fast retry at 14.95s (50 ms after the late reply)", att)
+			}
+			h.stop(t)
+		})
+	})
+
+	t.Run("expiry-retry-cap", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFake()
+			// Every attempt takes 10 ms with now() at its end and an expiry 5 ms later: the
+			// anchored instant is always past and the reported expiry keeps moving.
+			f.acquire = func(_ context.Context, n int, begin time.Time) (core.AcquireResult, error) {
+				time.Sleep(10 * time.Millisecond)
+				return held(time.Now(), 5*time.Millisecond), nil
+			}
+			h := start(t, f, defaultParams, 0.5)
+			time.Sleep(10 * time.Second)
+			starts, ends := f.of("acquire"), f.of("acquire-end")
+			var bursts []int // fast retries per burst, each burst ended by a poll
+			run := 0
+			for i := 1; i < len(starts); i++ {
+				switch gap := starts[i] - ends[i-1]; gap {
+				case 50 * time.Millisecond:
+					run++
+				case 2 * time.Second:
+					bursts = append(bursts, run)
+					run = 0
+				default:
+					t.Errorf("attempt %d at %v, %v after the previous reply: neither 50 ms nor the poll", i, starts[i], gap)
+				}
+			}
+			if len(bursts) < 2 {
+				t.Fatalf("bursts %v (then %d), want at least two, each ended by a poll", bursts, run)
+			}
+			for i, b := range bursts {
+				if b != 40 {
+					t.Errorf("burst %d had %d fast retries, want exactly 40 (the cap per burst)", i, b)
+				}
+			}
+			h.stop(t)
+		})
+	})
+
+	t.Run("expiry-after-exhausted-burst", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFake()
+			// Until 3 s the expiry keeps moving (a burst of 40, then a poll); the first attempt
+			// after 3 s sees a real expiry 15 ms after its start, its anchored instant already
+			// past: a new burst must start, not another full poll.
+			var exp time.Time
+			var p2 time.Duration
+			f.acquire = func(_ context.Context, n int, begin time.Time) (core.AcquireResult, error) {
+				time.Sleep(10 * time.Millisecond)
+				now := time.Now()
+				if begin.Sub(f.t0) < 3*time.Second {
+					return held(now, 5*time.Millisecond), nil
+				}
+				if exp.IsZero() {
+					exp, p2 = begin.Add(15*time.Millisecond), begin.Sub(f.t0)
+				}
+				if !now.Before(exp) {
+					return won(int64(n), defaultParams.TTL), nil
+				}
+				return held(now, exp.Sub(now)), nil
+			}
+			h := start(t, f, defaultParams, 0.5)
+			time.Sleep(8 * time.Second)
+			_, at, _, ok := h.term(0)
+			if !ok || at > p2+200*time.Millisecond {
+				t.Errorf("acquired at %v (%v); the second expiry was seen at %v: want a fast retry, not a poll", at, ok, p2)
+			}
+			h.stop(t)
+		})
+	})
+
+	t.Run("refused-before-term", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFake()
+			f.listenErr = make(chan error, 1)
+			f.acquire = func(_ context.Context, n int, _ time.Time) (core.AcquireResult, error) {
+				// The LISTEN connection fails its session check after this acquire committed and
+				// before the term is installed.
+				f.listenErr <- core.ErrNeedsSession
+				synctest.Wait()
+				return won(1, defaultParams.TTL), nil
+			}
+			h := start(t, f, defaultParams, 0.5)
+			time.Sleep(5 * time.Second)
+			if n := h.nTerms(); n != 0 {
+				if tm, _, _, _ := h.term(0); tm.Ctx.Err() == nil {
+					t.Error("a live Term after the refusal")
+				}
+			}
+			if _, ok := h.l.Current(); ok {
+				t.Error("leading after the refusal")
+			}
+			if n := h.log.count("alerting_lease_needs_session_connection"); n != 1 {
+				t.Errorf("%d refusal logs, want 1", n)
+			}
+			if n := len(f.of("acquire")) + len(f.of("renew")); n != 1 {
+				t.Errorf("%d lease statements, want 1 (none after the refusal)", n)
+			}
+			h.stop(t)
+		})
+	})
+
+	t.Run("refused-while-leading", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFake()
+			f.listenErr = make(chan error, 1)
+			h := start(t, f, defaultParams, 0.5)
+			time.Sleep(time.Second)
+			f.listenErr <- core.ErrNeedsSession
+			synctest.Wait()
+			if _, _, end, ok := h.term(0); !ok || end != time.Second {
+				t.Errorf("term ended at %v (%v), want at the refusal (1s)", end, ok)
+			}
+			if r := reasons(h); len(r) != 2 || r[1] != "lost" {
+				t.Errorf("reasons %v, want [acquired lost]", r)
+			}
+			h.stop(t)
+		})
+	})
+
+	t.Run("reserve-stalled-handover", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFake()
+			f.reserveStall = true
+			var free atomic.Bool
+			f.acquire = func(_ context.Context, n int, _ time.Time) (core.AcquireResult, error) {
+				if free.Load() {
+					return won(int64(n), defaultParams.TTL), nil
+				}
+				return held(time.Now(), time.Hour), nil
+			}
+			h := start(t, f, defaultParams, 0.5)
+			time.Sleep(11 * time.Second)
+			free.Store(true) // the leader released ...
+			f.notify()       // ... and notified
+			time.Sleep(2 * time.Second)
+			if _, at, _, ok := h.term(0); !ok || at != 11*time.Second {
+				t.Errorf("acquired at %v (%v), want at the NOTIFY (11s) while Reserve stalls", at, ok)
+			}
+			if n := len(f.of("reserve")); n < 2 {
+				t.Errorf("%d reserve attempts, want retries", n)
+			}
+			rctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
+			if err := h.l.Release(rctx); err != nil {
+				t.Errorf("Release without a reserved connection: %v", err)
+			}
+			cancel()
+			if n := len(f.of("release")); n != 1 {
+				t.Errorf("%d releases, want 1 on a pool connection", n)
+			}
+			h.stop(t)
+		})
+	})
+
+	t.Run("release-preempts", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFake()
+			var renewEnd atomic.Int64
+			f.renew = func(ctx context.Context, _ core.Fence, _ int) (time.Time, time.Time, bool, error) {
+				<-ctx.Done()
+				renewEnd.Store(int64(f.since()))
+				return time.Time{}, time.Time{}, false, ctx.Err()
+			}
+			h := start(t, f, defaultParams, 0.5)
+			time.Sleep(5500 * time.Millisecond)
+			rctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
+			if err := h.l.Release(rctx); err != nil {
+				t.Errorf("Release: %v", err)
+			}
+			cancel()
+			synctest.Wait()
+			if got := time.Duration(renewEnd.Load()); got != 5500*time.Millisecond {
+				t.Errorf("renewal cancelled at %v, want 5.5s", got)
+			}
+			if got := f.of("release"); !eqDur(got, secs(5.5)) {
+				t.Errorf("releases at %v, want one at 5.5s", got)
+			}
+			time.Sleep(10 * time.Second)
+			if n := len(f.of("renew")) + len(f.of("acquire")); n != 2 {
+				t.Errorf("%d lease statements, want 2 (acquire, renew): none after Release", n)
+			}
+			if r := reasons(h); len(r) != 2 || r[1] != "released" {
+				t.Errorf("reasons %v, want [acquired released]", r)
+			}
+			h.stop(t)
+		})
+	})
+
+	t.Run("wake-preempts", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFake()
+			var mu sync.Mutex
+			var cancelled []time.Duration
+			f.acquire = func(ctx context.Context, n int, _ time.Time) (core.AcquireResult, error) {
+				<-ctx.Done()
+				mu.Lock()
+				cancelled = append(cancelled, f.since())
+				mu.Unlock()
+				return core.AcquireResult{}, ctx.Err()
+			}
+			h := start(t, f, defaultParams, 0.5)
+			time.Sleep(100 * time.Millisecond)
+			f.notify()
+			synctest.Wait()
+			mu.Lock()
+			c := append([]time.Duration(nil), cancelled...)
+			mu.Unlock()
+			if !eqDur(c, secs(0.1)) {
+				t.Errorf("attempt cancellations %v, want one at 100ms", c)
+			}
+			if got := f.of("acquire"); !eqDur(got, secs(0, 0.1)) {
+				t.Errorf("attempts %v, want [0 100ms]", got)
+			}
+			h.stop(t)
+		})
+	})
+
+	t.Run("acquire-timeout", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFake()
+			var end atomic.Int64
+			f.acquire = func(ctx context.Context, n int, _ time.Time) (core.AcquireResult, error) {
+				if n > 1 {
+					return held(time.Now(), time.Hour), nil
+				}
+				<-ctx.Done()
+				end.Store(int64(f.since()))
+				return core.AcquireResult{}, ctx.Err()
+			}
+			h := start(t, f, defaultParams, 0.5)
+			time.Sleep(time.Second)
+			if got := time.Duration(end.Load()); got != 500*time.Millisecond {
+				t.Errorf("blocked attempt cancelled at %v, want 500ms", got)
+			}
+			h.stop(t)
+		})
+	})
+
+	t.Run("stop-during-acquire", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFake()
+			f.acquire = func(_ context.Context, n int, _ time.Time) (core.AcquireResult, error) {
+				time.Sleep(400 * time.Millisecond) // ignores its context
+				return won(1, defaultParams.TTL), nil
+			}
+			h := start(t, f, defaultParams, 0.5)
+			time.Sleep(100 * time.Millisecond)
+			rctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
+			t0 := f.since()
+			if err := h.l.Release(rctx); err != nil {
+				t.Errorf("Release: %v", err)
+			}
+			took := f.since() - t0
+			cancel()
+			time.Sleep(time.Second)
+			terms := f.all("terminate")
+			if len(terms) != 1 || terms[0].pid != 42 || terms[0].at != 100*time.Millisecond {
+				t.Errorf("terminations %+v, want one of pid 42 at 100ms", terms)
+			}
+			if got := f.of("release"); !eqDur(got, secs(0.1)) {
+				t.Errorf("releases at %v, want one at 100ms after the termination", got)
+			}
+			if h.nTerms() != 0 {
+				t.Error("a Term started after Release")
+			}
+			if took > 1200*time.Millisecond {
+				t.Errorf("Release took %v", took)
+			}
+			h.stop(t)
+		})
+	})
+
+	t.Run("stop-unconfirmed", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFake()
+			f.acquire = func(context.Context, int, time.Time) (core.AcquireResult, error) {
+				time.Sleep(2 * time.Second) // ignores its context: in flight until then
+				return held(time.Now(), time.Hour), nil
+			}
+			f.terminate = func(ctx context.Context, _ int32) (bool, error) {
+				<-ctx.Done()
+				return false, ctx.Err()
+			}
+			h := start(t, f, defaultParams, 0.5)
+			time.Sleep(100 * time.Millisecond)
+			rctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
+			_ = h.l.Release(rctx)
+			cancel()
+			if got := f.of("release"); !eqDur(got, secs(0.4)) {
+				t.Errorf("releases at %v, want one at 400ms (300 ms after Release)", got)
+			}
+			if n := h.log.count("alerting_release_unconfirmed"); n != 1 {
+				t.Errorf("%d alerting_release_unconfirmed, want 1", n)
+			}
+			h.stop(t)
+		})
+	})
+
+	t.Run("stop-idle", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFake()
+			f.acquire = heldUntil(f, time.Hour)
+			h := start(t, f, defaultParams, 0.5)
+			time.Sleep(time.Second)
+			rctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
+			_ = h.l.Release(rctx)
+			cancel()
+			if n := len(f.of("terminate")); n != 0 {
+				t.Errorf("%d terminations with nothing in flight", n)
+			}
+			if got := f.of("release"); !eqDur(got, secs(1)) {
+				t.Errorf("releases at %v, want one at 1s", got)
+			}
+			h.stop(t)
+		})
+	})
+}

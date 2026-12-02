@@ -13,7 +13,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
 	"github.com/digitalis-io/pulsus-dash/server/internal/config"
+	"github.com/digitalis-io/pulsus-dash/server/internal/lease"
 )
 
 // Exit codes.
@@ -41,6 +43,12 @@ type runEnv struct {
 	// Record and blocks the loop until it returns. Tests only; nil and zero in production.
 	AuditEvery, AuditRetry time.Duration
 	AuditRan               func(err error)
+	// LeaderWork is the alerting leader's work pass (nil = idle until rule evaluation lands);
+	// LeaseRand replaces the lease's jitter source (nil = math/rand/v2); LeaseStore wraps the
+	// lease's store. Tests only; nil in production.
+	LeaderWork leader.WorkFunc
+	LeaseRand  func() float64
+	LeaseStore func(lease.Store) lease.Store
 }
 
 // signalContext is cancelled by SIGINT or SIGTERM. The process exits when run returns, so the

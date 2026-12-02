@@ -467,3 +467,63 @@ func AheadFS(t testing.TB, upTo int64) fs.FS {
 	add(os.DirFS(filepath.Join(filepath.Dir(file), "..", "testdata", "ahead")))
 	return out
 }
+
+// Session is one open connection for tests that poll (every few milliseconds) without paying a
+// connection per query. Its methods are safe to call from one goroutine at a time.
+type Session struct {
+	t    testing.TB
+	conn *pgx.Conn
+}
+
+// OpenSession connects to dsn; the connection is closed when the test ends.
+func OpenSession(t testing.TB, dsn string) *Session {
+	t.Helper()
+	conn, err := pgx.Connect(ctx(t), dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	return &Session{t: t, conn: conn}
+}
+
+// Rows runs a query whose columns are all text (cast them in SQL); a NULL is returned as "NULL".
+// An error is returned, not fatal, so it may run on any goroutine.
+func (s *Session) Rows(sql string, args ...any) ([][]string, error) {
+	c, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	rows, err := s.conn.Query(c, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out [][]string
+	for rows.Next() {
+		vals := make([]*string, len(rows.FieldDescriptions()))
+		ptrs := make([]any, len(vals))
+		for i := range vals {
+			ptrs[i] = &vals[i]
+		}
+		if err := rows.Scan(ptrs...); err != nil {
+			return nil, err
+		}
+		row := make([]string, len(vals))
+		for i, v := range vals {
+			row[i] = "NULL"
+			if v != nil {
+				row[i] = *v
+			}
+		}
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}
+
+// String runs a one-row, one-column text query and fails the test on error.
+func (s *Session) String(sql string, args ...any) string {
+	s.t.Helper()
+	rows, err := s.Rows(sql, args...)
+	if err != nil || len(rows) != 1 || len(rows[0]) != 1 {
+		s.t.Fatalf("%s: %v (rows %v)", sql, err, rows)
+	}
+	return rows[0][0]
+}

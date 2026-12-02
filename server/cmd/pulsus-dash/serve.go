@@ -7,15 +7,19 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
 	"github.com/digitalis-io/pulsus-dash/server/internal/annotations"
 	"github.com/digitalis-io/pulsus-dash/server/internal/boards"
 	"github.com/digitalis-io/pulsus-dash/server/internal/config"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/static"
+	"github.com/digitalis-io/pulsus-dash/server/internal/lease"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/telemetry"
@@ -68,6 +72,16 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	if cfg.Postgres.AppURLRef.IsInline() {
 		logger.Warn("inline secret used", "key", "postgres.app_url_ref")
 	}
+	// The lease connections' URL (alerting.lease.dsn_ref, ADR-0073 §1): "" = the app URL.
+	leaseURL := ""
+	if ref := cfg.Alerting.Lease.DSNRef; ref != "" {
+		if leaseURL, err = cfg.ResolveRef("alerting.lease.dsn_ref", ref, src); err != nil {
+			return fail(e, exitUsage, err.Error())
+		}
+		if ref.IsInline() {
+			logger.Warn("inline secret used", "key", "alerting.lease.dsn_ref")
+		}
+	}
 	// 3b. The client assets, verified before Postgres is contacted or a listener opens (ADR-0016).
 	set, code, msg := loadAssets(e, logger, *apiOnly)
 	if code != exitOK {
@@ -84,6 +98,13 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 		return fail(e, exitRuntime, err.Error())
 	}
 	defer db.Close()
+	if leaseURL != "" {
+		if err := db.UseLeaseURL(ctx, leaseURL); errors.Is(err, store.ErrInvalidConnString) {
+			return fail(e, exitUsage, "config: alerting.lease.dsn_ref: invalid connection string")
+		} else if err != nil {
+			return fail(e, exitRuntime, err.Error())
+		}
+	}
 	install, code, msg := checkDatabase(ctx, db)
 	if code != exitOK {
 		return fail(e, code, msg)
@@ -134,6 +155,29 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 		stopMaint()
 		<-maintDone
 	}()
+	// 8c. The alerting leader candidate (ADR-0073, plan #568): every serve process is a candidate.
+	cand, err := startCandidate(ctx, e, cfg, db, install, roles, logger)
+	if err != nil {
+		_ = srv.Close()
+		return fail(e, exitRuntime, err.Error())
+	}
+	var candOnce sync.Once
+	stopCandidate := func(sctx context.Context) {
+		candOnce.Do(func() {
+			if err := cand.c.Shutdown(sctx); err != nil {
+				logger.Warn("alerting shutdown", "error", err.Error())
+			}
+			select {
+			case <-cand.done:
+			case <-sctx.Done():
+			}
+		})
+	}
+	defer func() {
+		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		stopCandidate(sctx)
+	}()
 	// 8b. The public-URL self-check (T19-002): one request, never fatal, cancelled with ctx.
 	if cfg.Server.PublicURL != "" {
 		go gateway.SelfCheck(ctx, cfg.Server.PublicURL, set != nil, selfCheckClient(), logger)
@@ -155,13 +199,76 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), grace)
 	defer cancel()
 	logger.Info("shutting down", "grace", grace.String())
+	// The alerting handover runs beside the HTTP drain (T19-008, ADR-0073 §9): a standby leads
+	// within 2 s of SIGTERM.
+	candStopped := make(chan struct{})
+	go func() {
+		defer close(candStopped)
+		stopCandidate(shutdownCtx)
+	}()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
+		<-candStopped
 		return fail(e, exitRuntime, "shutdown: "+err.Error())
 	}
+	<-candStopped
 	if err := <-serveErr; err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fail(e, exitRuntime, "serve: "+err.Error())
 	}
 	return exitOK
+}
+
+// candidate is the running alerting candidate; done is closed when its Run returns.
+type candidate struct {
+	c    *leader.Candidate
+	done chan struct{}
+}
+
+// startCandidate builds the lease and the candidate and starts them on a context that the signal
+// does not cancel (Shutdown ends them after the release).
+func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store.Db,
+	install store.InstallState, roles []string, logger *slog.Logger) (*candidate, error) {
+	lc := cfg.Alerting.Lease
+	self, err := selfMember(roles)
+	if err != nil {
+		return nil, err
+	}
+	st := lease.FromDB(db)
+	if e.LeaseStore != nil {
+		st = e.LeaseStore(st)
+	}
+	l := lease.New(st, core.JobAlertingLeader, self.Instance,
+		lease.Params{TTL: time.Duration(lc.TTL), Renew: time.Duration(lc.Renew), Poll: time.Duration(lc.Poll)},
+		lease.Options{Rand: e.LeaseRand, Logger: logger})
+	c := leader.New(leader.Deps{DB: db, Lease: l, Org: install.BootstrapOrg, Work: e.LeaderWork, Self: self, Logger: logger})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		c.Run(context.WithoutCancel(ctx))
+	}()
+	return &candidate{c: c, done: done}, nil
+}
+
+// selfMember describes this process for its members row: a new instance id per start (also the
+// lease holder id), the host name (unknown when it cannot be read), the roles and the version.
+func selfMember(roles []string) (core.Member, error) {
+	id, err := core.NewID()
+	if err != nil {
+		return core.Member{}, fmt.Errorf("instance id: %w", err)
+	}
+	name, err := os.Hostname()
+	if err != nil || name == "" {
+		name = "unknown"
+	}
+	return core.Member{Instance: id, Name: truncate(name, 253), Version: truncate(core.Version, 64),
+		Roles: roles, StartedAt: time.Now()}, nil
+}
+
+// truncate shortens s to at most n runes.
+func truncate(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n])
+	}
+	return s
 }
 
 // selfCheckClient is the public-URL self-check's client: a 2 s budget and no redirects.
