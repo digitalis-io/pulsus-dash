@@ -94,11 +94,11 @@ describe('Axes group (#411)', () => {
 
   it('A4: label, decimals and placement', async () => {
     const m = mount({ kind: 'line' });
-    await m.user.click(m.box('Label'));
+    await m.user.click(m.box('Axis label'));
     await m.user.paste('x'.repeat(65));
     expect(screen.getByText(fieldMessage('board.axes.label.invalid'))).toBeInTheDocument();
     expect(m.calls).toHaveLength(0);
-    await m.user.clear(m.box('Label'));
+    await m.user.clear(m.box('Axis label'));
     await m.user.type(m.box('Decimals'), '3');
     expect(m.axes()).toEqual({ left: { decimals: 3 } });
     const placement = screen.getByRole('radiogroup', { name: 'Placement' });
@@ -122,7 +122,7 @@ describe('Axes group (#411)', () => {
     expect(
       screen.getByText('No series is on this axis yet. Field overrides will place series here.'),
     ).toBeInTheDocument();
-    await m.user.type(m.box('Label'), 'ms');
+    await m.user.type(m.box('Axis label'), 'ms');
     expect(m.axes()).toEqual({ right: { label: 'ms' } });
   });
 
@@ -130,7 +130,7 @@ describe('Axes group (#411)', () => {
     const m = mount({ kind: 'line', axes: { right: { label: 'ms' } } });
     const axis = screen.getByRole('radiogroup', { name: 'Axis' });
     await m.user.click(within(axis).getByRole('radio', { name: 'Right' }));
-    expect(m.box('Label')).toHaveValue('ms');
+    expect(m.box('Axis label')).toHaveValue('ms');
     await m.user.click(screen.getByRole('button', { name: 'Remove right axis' }));
     expect(m.calls.at(-1)).toEqual({ kind: 'line' });
     expect(screen.queryByRole('radiogroup', { name: 'Axis' })).toBeNull();

@@ -395,7 +395,7 @@ describe('editor: the Style section (#411)', () => {
     const e = await editor({ kind: 'line' });
     await styleRegion(e);
     await e.t.user.click(within(e.d).getByRole('button', { name: 'Add right axis' }));
-    await e.t.user.type(within(e.d).getByRole('textbox', { name: 'Label' }), 'ms');
+    await e.t.user.type(within(e.d).getByRole('textbox', { name: 'Axis label' }), 'ms');
     await e.t.user.type(within(e.d).getByRole('textbox', { name: 'Decimals' }), '2');
     await saveNow(e, 1);
     const saved = e.save()[0];
@@ -405,7 +405,7 @@ describe('editor: the Style section (#411)', () => {
     const again = await editor(saved);
     await styleRegion(again);
     await again.t.user.click(radio(again, 'Axis', 'Right'));
-    expect(within(again.d).getByRole('textbox', { name: 'Label' })).toHaveValue('ms');
+    expect(within(again.d).getByRole('textbox', { name: 'Axis label' })).toHaveValue('ms');
     expect(within(again.d).getByRole('textbox', { name: 'Decimals' })).toHaveValue('2');
   });
 });
