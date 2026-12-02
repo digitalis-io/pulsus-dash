@@ -67,7 +67,7 @@ test.describe('e2e:panel-field-overrides (fake)', () => {
     const rows = await table
       .locator('tbody tr')
       .evaluateAll((trs) =>
-        trs.map((tr) => [...tr.querySelectorAll('td')].map((td) => (td.textContent ?? '').trim())),
+        trs.map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent.trim())),
       );
     const byName = new Map(rows.map((r) => [r[1] ?? '', r.slice(2)]));
     expect([...byName.keys()].sort()).toEqual(['rx0 in', 'rx1', 'tx0']);

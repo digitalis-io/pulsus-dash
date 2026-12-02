@@ -382,8 +382,11 @@ describe('board legend field formats', () => {
       if (el === null) throw new Error('no legend');
       return el;
     });
-    const byName = Object.fromEntries(
-      cells(within(legend).getByRole('table')).map((r) => [r[0], r.slice(1)]),
+    const byName: Record<string, string[]> = Object.fromEntries(
+      cells(within(legend).getByRole('table')).map((r): [string, string[]] => [
+        r[0] ?? '',
+        r.slice(1),
+      ]),
     );
     expect(byName).toEqual({
       a: ['1.17 Gb', '1.25 Gb', '1.25 Gb'],

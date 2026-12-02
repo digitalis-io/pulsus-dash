@@ -44,7 +44,10 @@ import type { PanelRun } from './usePanelRun';
 import { panelLegend, type PanelLegend } from './legend';
 import { histogramOptions } from './options';
 import { axisSpecs } from './axes';
-import type { FieldSources } from '../vis/fields';
+import { fieldsActive, type FieldSources } from '../vis/fields';
+import { defaultSources, renamedInput, withFields } from './panelFields';
+
+export { withFields } from './panelFields';
 
 type StreamSeries = NonNullable<LogPagerState['series']>;
 
@@ -418,16 +421,21 @@ export function withStyle(
   };
 }
 
-/** The style members of `from` (a line's `style`, `thresholdDirection`, `colourBy`) on `spec`. */
+/**
+ * The style members of `from` (a line's `style`, `thresholdDirection`, `colourBy`) and its field
+ * formats (#421) on `spec`.
+ */
 function sameStyle(spec: VisSpec, from: VisSpec): VisSpec {
   if (spec.kind !== 'line' || from.kind !== 'line' || from.style === undefined) return spec;
   const dir = from.thresholdDirection;
   const by = from.colourBy;
+  const formats = from.fieldFormat;
   return {
     ...spec,
     style: from.style,
     ...(dir === undefined ? {} : { thresholdDirection: dir }),
     ...(by === undefined ? {} : { colourBy: by }),
+    ...(formats === undefined ? {} : { fieldFormat: formats }),
   };
 }
 
@@ -552,20 +560,23 @@ const message = (state: PanelState, text: string): PanelView => ({
  */
 function frameView(
   chosen: VisKind,
-  r: ExploreResult,
+  input: ExploreResult,
   rateApplied: boolean,
   panelVis: DataPanelSpec['vis'],
   title: string,
   baseline?: ExploreResult | 'failed',
+  sources: FieldSources = defaultSources(rateApplied),
 ): PanelView {
   const units = panelUnits(panelVis, chosen, rateApplied);
+  // A line's display names (#421, T28-006): the frame is planned from the renamed input.
+  const r = chosen === 'line' ? renamedInput(panelVis, input, sources).input : input;
   // A gauge or a bullet is its plan over the stat's tiles (ADR-0057, #431); none draws empty.
   if ((chosen === 'gauge' || chosen === 'bullet') && r.kind !== 'string') {
     return gaugeView(chosen, r, units, panelVis, title, baseline);
   }
   // A stat of series or a scalar is its tiles (ADR-0051, #174); no series keeps the empty frame.
   if (chosen === 'stat' && (r.kind === 'scalar' || (r.kind === 'series' && r.series.length > 0))) {
-    return statView(r, units, panelVis, title, baseline);
+    return statView(r, units, panelVis, title, baseline, sources);
   }
   const plan = cachedPlan(chosen, r, units, title);
   if (plan.notice === 'noBuckets') return message('noBuckets', t('explore.vis.noBuckets'));
@@ -576,25 +587,32 @@ function frameView(
   // `chosen` is never a geomap here: a geomap panel is routed to its host above.
   if (plan.notice === 'geomap') return message('kindUnavailable', t('panel.kindUnavailable'));
   const thresholds = panelVis.thresholds ?? null;
-  return {
-    kind: 'frame',
-    spec: withAxes(
-      withStyle(
-        withStateOptions(withGraphMode(withThresholds(plan.spec, thresholds), panelVis), panelVis),
+  return withFields(
+    {
+      kind: 'frame',
+      spec: withAxes(
+        withStyle(
+          withStateOptions(
+            withGraphMode(withThresholds(plan.spec, thresholds), panelVis),
+            panelVis,
+          ),
+          panelVis,
+          r,
+        ),
         panelVis,
-        r,
+        plan.data,
       ),
-      panelVis,
-      plan.data,
-    ),
-    data: plan.data,
-    vis: chosen,
-    result: r,
-    units,
-    thresholds,
-    legend: panelLegend(panelVis),
-    legendFormat: panelVis.legendFormat ?? null,
-  };
+      data: plan.data,
+      vis: chosen,
+      result: r,
+      units,
+      thresholds,
+      legend: panelLegend(panelVis),
+      legendFormat: panelVis.legendFormat ?? null,
+    },
+    panelVis,
+    sources,
+  );
 }
 
 /** The stat plans of one result: by baseline object, then for no baseline and a failed one. */
@@ -618,6 +636,7 @@ function statView(
   panelVis: DataPanelSpec['vis'],
   title: string,
   b: ExploreResult | 'failed' | undefined,
+  sources: FieldSources,
 ): PanelView {
   let of = statPlans.get(r);
   if (of === undefined) {
@@ -636,7 +655,15 @@ function statView(
   }
   const thresholds = panelVis.thresholds ?? null;
   const legendFormat = panelVis.legendFormat ?? null;
-  const k = JSON.stringify([units.value, panelVis.options ?? null, thresholds, legendFormat]);
+  // A stat's fields (#421): resolved in the plan, keyed by the configuration and the sources.
+  const fields = fieldsActive(panelVis.fields) ? { vis: panelVis, sources } : undefined;
+  const k = JSON.stringify([
+    units.value,
+    panelVis.options ?? null,
+    thresholds,
+    legendFormat,
+    fields === undefined ? null : [panelVis.fields, sources.all, [...(sources.byKey ?? [])]],
+  ]);
   let plan = byInput.get(k);
   if (plan === undefined) {
     plan = statPlan(r, {
@@ -646,6 +673,7 @@ function statView(
       thresholds,
       legendFormat,
       base: b === undefined || b === 'failed' || b.kind === 'string' ? null : b,
+      ...(fields === undefined ? {} : { fields }),
     });
     byInput.set(k, plan);
   }
@@ -1142,9 +1170,11 @@ function viewOf(
   // A LogQL metric answer on Auto is a line, as on the stream path (`streamView`; #204's merge).
   const saved = vis === 'auto' && o.logKind === 'series' ? 'line' : vis === 'logs' ? 'auto' : vis;
   const chosen = chooseVis(saved, auto) ?? 'line';
+  const sources = o.sources ?? defaultSources(o.planned.rateApplied);
+  const input = chosen === 'line' && o.held !== undefined ? o.held : r;
   const v = frameView(
     chosen,
-    chosen === 'line' && o.held !== undefined ? o.held : r,
+    input,
     o.planned.rateApplied,
     panelVis,
     title,
@@ -1153,27 +1183,18 @@ function viewOf(
     (vis === 'stat' || vis === 'gauge' || vis === 'bullet') && o.logKind === undefined
       ? o.baseline
       : undefined,
+    sources,
   );
   if (v.kind !== 'frame' || chosen !== 'line' || o.held === undefined) return v;
   // A store-backed line (#304 §4.1): drawn from the held span with the visible fit; the legend
-  // and isolation read the visible result.
+  // and isolation read the visible result. Both take the held span's display names (#421).
+  const { rename } = renamedInput(panelVis, input, sources);
   return {
     ...v,
     data: withFit(v.data, o.fit, o.transition),
-    result: r,
-    held: o.held,
+    result: rename(r),
+    held: rename(o.held),
     ...(o.fit === undefined ? {} : { fit: o.fit }),
     ...(run.stale.length === 0 ? {} : { stale: run.stale }),
   };
-}
-
-/** A frame view with its panel's field configuration applied (stub). */
-export function withFields(
-  v: Extract<PanelView, { kind: 'frame' }>,
-  panelVis: DataPanelSpec['vis'],
-  sources?: FieldSources,
-): Extract<PanelView, { kind: 'frame' }> {
-  void panelVis;
-  void sources;
-  return v;
 }

@@ -232,7 +232,7 @@ describe('unit:field-config panel plan', () => {
     if (p === undefined || p.query === undefined) throw new Error('no panel');
     const run = { ...BASE, outcome: outcome([S('rx0', [1, 2, 3]), S('tx0', [4, 5, 6])]) };
     for (const kind of ['line', 'stat'] as const) {
-      const plain: Vis = { ...(p.vis as Vis), kind, options: {} };
+      const plain: Vis = { ...p.vis, kind, options: {} };
       const none = panelView(run, plain, 'T');
       if (none.kind !== 'frame') throw new Error('not a frame');
       for (const fields of [{}, { overrides: [] }]) {

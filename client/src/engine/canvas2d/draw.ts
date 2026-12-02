@@ -732,7 +732,7 @@ function lineModel(i: LayerInput, series: readonly SeriesFrame[]) {
     styleOf(i.spec),
   );
   // T27-006 (#408 on #69 Part 1's per-group axes): a modelled axis, a label or a right group.
-  const unit = axisUnitOf(i.spec);
+  const unit = axisUnitOf(i.spec, 'left');
   const input: LineAxesInput = {
     spec: i.spec,
     cssW: i.cssW,
@@ -742,6 +742,7 @@ function lineModel(i: LayerInput, series: readonly SeriesFrame[]) {
     fit: i.data.kind === 'series' ? i.data.fit : undefined,
     window: i.window,
     unit,
+    rightUnit: axisUnitOf(i.spec, 'right'),
     negate: styleOf(i.spec).negateY === true,
     extentOf: (list) => {
       const ls = lineStats(list, i.data.kind === 'series' ? i.data.fit : undefined);

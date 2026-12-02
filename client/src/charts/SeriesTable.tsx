@@ -8,7 +8,7 @@
 import type { JSX } from 'react';
 import type { FieldFormats, ThresholdState, Unit } from '../engine/api';
 import type { SeriesRow, SortColumn, SortState } from '../explore/seriesRows';
-import { formatValue } from '../i18n/format';
+import { formatField, formatOf } from '../vis/fields';
 import { t } from '../i18n/t';
 import { useInspector, useSelection } from '../inspector/host';
 import { cx } from '../kit/cx';
@@ -129,7 +129,9 @@ export function SeriesTable(p: SeriesTableProps): JSX.Element {
   ];
   const drawn = p.rows.slice(0, p.maxRows);
   const isolating = p.isolatedKey !== null && drawn.some((r) => r.key === p.isolatedKey);
-  const num = (v: number | null): string => (v === null ? '—' : formatValue(v, p.unit));
+  // Each row in its field format (#421, ADR-0071); a missing value reads its no-value text.
+  const num = (v: number | null, key: string): string =>
+    formatField(v, formatOf(p.formats, key, p.unit));
   const hovered = p.hovered ?? null;
   const cell = (r: SeriesRow, c: ValueColumn): number | null =>
     c === 'last' && hovered !== null ? (hovered.values.get(r.key) ?? null) : r[c];
@@ -244,7 +246,7 @@ export function SeriesTable(p: SeriesTableProps): JSX.Element {
                   {p.columns.map((c) => (
                     <ValueCell
                       key={c}
-                      text={num(cell(r, c))}
+                      text={num(cell(r, c), r.key)}
                       state={p.cellState?.(cell(r, c)) ?? null}
                     />
                   ))}

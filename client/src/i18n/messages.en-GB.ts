@@ -95,6 +95,7 @@ export const messages = {
     'This server does not support instant bar charts, pies, bar gauges or histograms yet',
   'board.save.styleUnsupported': 'This server does not support these style options yet',
   'board.save.groupedBarsUnsupported': 'This server does not support grouped bars yet',
+  'board.save.fieldsUnsupported': 'This server does not support field overrides yet',
   'board.save.logDisplayUnsupported': 'This server does not support saved log display options yet',
   'board.save.queriesUnsupported': 'This server does not support multiple queries yet',
   'board.save.editorInvalid': 'Fix the highlighted field in the panel editor first',
@@ -208,6 +209,7 @@ export const messages = {
 
   'panel.untitled': 'Untitled panel',
   'panel.explore': 'Open in Explore: {title}',
+  'panel.fields.mixedUnits': 'Some series use other units than their axis',
   'panel.instant.logql': 'Over the time range: Instant is for PromQL',
   'panel.fullScreen': 'Full screen: {title}',
   'panel.view3d': 'View in 3D: {title}',
@@ -706,6 +708,19 @@ export const messages = {
   'field.board.axes.label.invalid': 'Use at most 64 characters.',
   'field.board.axes.decimals.invalid': 'Use a whole number from 0 to 10.',
   'field.board.axes.placement.invalid': 'Choose Auto or Hidden.',
+  // Board spec v31, the field-config version (#421, T28 §6).
+  'field.board.fields.overrides.count': 'Use at most 32 overrides.',
+  'field.board.fields.set.count': 'Set 1 to 24 properties.',
+  'field.board.fields.match.invalid':
+    'Match by name (1 to 256 characters), regex, type (number, string, time or boolean) or query (A to D), with only that member.',
+  'field.board.fields.regex.invalid':
+    'Use a pattern of the portable subset: up to 200 characters, no flags, lookaround, backreferences or nested repeats.',
+  'field.board.fields.decimals.invalid': 'Use a whole number from 0 to 10.',
+  'field.board.fields.min.invalid': 'Use a number between -1e15 and 1e15.',
+  'field.board.fields.max.invalid': 'Use a number between -1e15 and 1e15, above Min.',
+  'field.board.fields.noValue.invalid': 'Use at most 64 characters.',
+  'field.board.fields.displayName.invalid': 'Use 1 to 256 characters.',
+  'field.board.fields.axisPlacement.invalid': 'Choose Left, Right or Hidden.',
   'field.board.options.target.invalid': 'Use a number between Min and Max, at most 1e15 in size.',
   'field.board.options.order.invalid': 'Choose Newest first or Oldest first.',
   'field.board.options.level.invalid': 'Choose Tag or None.',

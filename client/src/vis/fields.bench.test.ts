@@ -39,6 +39,7 @@ describe('bench:field-resolve', () => {
       times.push(performance.now() - t0);
     }
     times.sort((a, b) => a - b);
+    console.info(`bench:field-resolve median ${String(times[7])} ms`);
     expect(times[7]).toBeLessThanOrEqual(2);
   });
 });

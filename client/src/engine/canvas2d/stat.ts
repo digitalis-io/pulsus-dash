@@ -19,7 +19,7 @@
  */
 import { font, radius, size, space } from '../../styles/tokens';
 import { statValue, type FrameData, type SeriesFrame, type StatTile } from '../../data/frames';
-import { formatValue } from '../../i18n/format';
+import { formatField, formatOf } from '../../vis/fields';
 import { StateColours } from '../../theme/stateColours';
 import { statDelta } from '../../vis/statDelta';
 import type { PlotRect, StatSpec, ValueRange } from '../api';
@@ -125,6 +125,11 @@ function fillSmall(ctx: Ctx2D, i: LayerInput, text: string, x: number, y: number
   if (fitted !== null) ctx.fillText(fitted, x, y);
 }
 
+/** A tile's value in its field format (#421, ADR-0071): `—` or its no-value text when missing. */
+function statValueText(spec: StatSpec, key: string, v: number): string {
+  return formatField(v, formatOf(spec.fieldFormat, key, spec.unit));
+}
+
 /** The single tile (#282 Part 2a §4.4): as before, plus the state, name and delta when present. */
 function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): LayerModel {
   const { ctx } = i;
@@ -161,7 +166,7 @@ function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): L
     at += ctx.measureText(glyph).width + space['1'];
   }
   ctx.fillStyle = c.text;
-  const main = mode === 'name' ? x.name : formatValue(drawn, spec.unit);
+  const main = mode === 'name' ? x.name : statValueText(spec, x.key, drawn);
   if (mode === 'name')
     ctx.fillText(fitText(ctx, main, i.cssW - at - space['3']) ?? main, at, valueY);
   else fillTabular(ctx, main, at, valueY);
@@ -183,14 +188,14 @@ function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): L
         spark,
         { x: 0, y: STAT_HEAD, width: i.cssW, height: i.cssH - STAT_HEAD },
         c.line,
-        i.stat?.spark ?? spec.valueRange ?? null,
+        i.stat?.spark ?? spec.tileRange?.[x.key] ?? spec.valueRange ?? null,
       )
     : null;
   // T25-006: the tile's own key selected → a 2 px focus ring inside the tile.
   if (x.key !== '' && matchedKeys(i.selection, [x.key]) !== null) {
     drawFocusRing(ctx, i.colours, 0, 0, i.cssW, i.cssH);
   }
-  const axis: ValueRange | null = spec.valueRange ?? range;
+  const axis: ValueRange | null = spec.tileRange?.[x.key] ?? spec.valueRange ?? range;
   return {
     summary: frameSummary(
       'stat',
@@ -256,7 +261,7 @@ function drawTile(
     wantSpark && free - MIN_VALUE_PX * 1.25 >= MIN_SPARK_PX
       ? Math.max(MIN_SPARK_PX, free * 0.4)
       : 0;
-  const main = mode === 'name' ? x.name : formatValue(x.value, spec.unit);
+  const main = mode === 'name' ? x.name : statValueText(spec, x.key, x.value);
   const glyph = isNonOk(x.state) && x.state !== null ? StateColours[x.state].glyph : null;
   let px = Math.min(font.size.display, Math.floor((free - sparkH) / font.lineHeight.tight));
   ctx.font = valueFont(font.size.display);
@@ -302,7 +307,7 @@ function drawTile(
       spark,
       { x: r.x, y: r.y + r.height - sparkH, width: r.width, height: sparkH },
       c.line,
-      spec.valueRange ?? null,
+      spec.tileRange?.[x.key] ?? spec.valueRange ?? null,
     );
   }
   ctx.restore();

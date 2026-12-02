@@ -3,6 +3,7 @@ import { seriesName, type FrameDataIssue } from '../data/frames';
 import type {
   EventKind,
   EventMarker,
+  FieldFormat,
   FrameData,
   FrameSummary,
   HoverEvent,
@@ -16,6 +17,7 @@ import { formatRangeShort, formatTime, formatValue } from '../i18n/format';
 import { space } from '../styles/tokens';
 import { t, type MessageId } from '../i18n/t';
 import { segmentText } from './stateText';
+import { formatField } from '../vis/fields';
 
 /** Rows the tooltip shows at once. */
 export const TOOLTIP_ROWS = 20;
@@ -88,8 +90,15 @@ export function tooltipLeft(xCss: number, width: number, hostWidth: number): num
  * A hover row's value in `unit`; a missing one (NaN: a line that draws it as 0, `nulls` `zero`,
  * T27-002) reads "no value".
  */
-export function rowValueText(v: number, unit: Unit): string {
+export function rowValueText(v: number, unit: Unit, format?: FieldFormat): string {
+  // A row's field format (#421, ADR-0071): its unit, decimals and no-value text.
+  if (format !== undefined) return formatField(v, format, t('chart.tooltip.noValue'));
   return Number.isNaN(v) ? t('chart.tooltip.noValue') : formatValue(v, unit);
+}
+
+/** A line's field format of `key` (#421, ADR-0071); undefined for another kind or no format. */
+export function rowFormat(spec: VisSpec, key: string): FieldFormat | undefined {
+  return spec.kind === 'line' ? spec.fieldFormat?.[key] : undefined;
 }
 
 /**
@@ -239,7 +248,7 @@ export function crosshairText(
   return t('chart.crosshair.value', {
     time,
     name: row.name,
-    value: rowValueText(row.value, valueUnit(spec)),
+    value: rowValueText(row.value, valueUnit(spec), rowFormat(spec, row.key)),
     index: i + 1,
     total: rows.length,
   });

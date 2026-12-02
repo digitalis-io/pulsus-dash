@@ -270,13 +270,14 @@ export function stackSeries(
 }
 
 /**
- * The unit of a spec's value axis: 0–100 % under a percent stack (T27-004), else the spec's own
- * (tooltips keep the spec's unit: they show raw values).
+ * The unit of a spec's value axis on `side`: 0–100 % under a percent stack (T27-004), else the
+ * axis's own (`AxisSpec.unit`, its fields', ADR-0071, #421), else the spec's (tooltips keep the
+ * series' units: they show raw values).
  */
-export function axisUnitOf(spec: VisSpec): Unit {
-  return spec.kind === 'line' && spec.style?.stack?.mode === 'percent'
-    ? { kind: 'percent' }
-    : spec.unit;
+export function axisUnitOf(spec: VisSpec, side: 'left' | 'right' = 'left'): Unit {
+  if (spec.kind !== 'line') return spec.unit;
+  if (spec.style?.stack?.mode === 'percent') return { kind: 'percent' };
+  return spec.axes?.find((a) => a.side === side)?.unit ?? spec.unit;
 }
 
 /** Whether `style` stacks or fills with a value (anything but the ADR-0036 picture). */

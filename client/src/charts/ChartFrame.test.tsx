@@ -1237,9 +1237,9 @@ describe('component tooltip field formats', () => {
     act(() => {
       f.emit('hover', hover(r, 8));
     });
-    const values = Object.fromEntries(
-      [...tooltip().querySelectorAll('[data-row]')].map((row) => [
-        row.querySelector('[data-name]')?.textContent,
+    const values: Record<string, string | undefined> = Object.fromEntries(
+      [...tooltip().querySelectorAll('[data-row]')].map((row): [string, string | undefined] => [
+        row.querySelector('[data-name]')?.textContent ?? '',
         row.querySelector('[data-value]')?.textContent,
       ]),
     );
