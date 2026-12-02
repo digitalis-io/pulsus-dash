@@ -688,8 +688,8 @@ func TestV28RankFixture(t *testing.T) {
 	if _, err := DecodeBoardUpTo(raw, 28, 27); !errors.Is(err, ErrSchemaTooNew) {
 		t.Errorf("DecodeBoardUpTo(v28, 28, 27) = %v, want ErrSchemaTooNew", err)
 	}
-	if _, err := DecodeBoard(raw, 30); !errors.Is(err, ErrSchemaTooNew) {
-		t.Errorf("DecodeBoard(v28, 30) = %v, want ErrSchemaTooNew", err)
+	if _, err := DecodeBoard(raw, 31); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoard(v28, 31) = %v, want ErrSchemaTooNew", err)
 	}
 }
 
@@ -743,7 +743,107 @@ func TestV29InstantKindsFixture(t *testing.T) {
 	if _, err := DecodeBoardUpTo(raw, 29, 28); !errors.Is(err, ErrSchemaTooNew) {
 		t.Errorf("DecodeBoardUpTo(v29, 29, 28) = %v, want ErrSchemaTooNew", err)
 	}
-	if _, err := DecodeBoard(raw, 30); !errors.Is(err, ErrSchemaTooNew) {
-		t.Errorf("DecodeBoard(v29, 30) = %v, want ErrSchemaTooNew", err)
+	if _, err := DecodeBoard(raw, 31); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoard(v29, 31) = %v, want ErrSchemaTooNew", err)
+	}
+}
+
+// v30CanonicalSHA256 is the SHA-256 of v30-grouped-bars.json's canonical form; boards/spec.test.ts
+// holds the same value, so the two canonical forms are byte-equal.
+const v30CanonicalSHA256 = "e65fb8140f07e7e671fb1ef22dd070a6659410618ab8b036f05e82f1dda09e23"
+
+// unit:board-spec-grouped (#434; T22 §4.9.2, T11-016): board spec v30, the grouped-bars version.
+// The fixture holds four bar charts: grouped by region, stacked, percent (instant) and a null
+// groupBy; its first panel's first option is groupBy, for itest:board-spec-old-binary. It is valid
+// and readable by this version only, its canonical form is the client's, and v29 upcasts unchanged.
+func TestV30GroupedBarsFixture(t *testing.T) {
+	raw := fixture(t, "v30-grouped-bars.json")
+	b, err := ParseNewBoard(raw)
+	if err != nil {
+		t.Fatalf("ParseNewBoard: %v", err)
+	}
+	c, err := Canonical(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := ContentHash(c)
+	if got := fmt.Sprintf("%x", h[:]); got != v30CanonicalSHA256 {
+		t.Errorf("ContentHash = %s, want %s", got, v30CanonicalSHA256)
+	}
+	str := func(s *string) string {
+		if s == nil {
+			return "<nil>"
+		}
+		return *s
+	}
+	for i, want := range []struct{ by, mode string }{
+		{"region", "<nil>"}, {"region", "stacked"}, {"region", "percent"}, {"<nil>", "<nil>"},
+	} {
+		o := b.Panels[i].Vis.Options
+		if o == nil || str(o.GroupBy) != want.by || str(o.GroupMode) != want.mode {
+			t.Errorf("panel %d options %+v, want groupBy %s groupMode %s", i, o, want.by, want.mode)
+		}
+	}
+	v29 := fixture(t, "v29-instant-kinds.json")
+	up, err := DecodeBoardUpTo(v29, 29, 30)
+	if err != nil {
+		t.Fatalf("DecodeBoardUpTo(v29-instant-kinds, 29, 30): %v", err)
+	}
+	parsed, err := ParseBoard(v29)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := canon(t, up), canon(t, parsed); !bytes.Equal(got, want) {
+		t.Errorf("DecodeBoardUpTo(v29-instant-kinds, 29, 30) = %s, want %s", got, want)
+	}
+	if _, err := DecodeBoardUpTo(raw, 30, 29); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoardUpTo(v30, 30, 29) = %v, want ErrSchemaTooNew", err)
+	}
+	if _, err := DecodeBoard(raw, 30); err != nil {
+		t.Errorf("DecodeBoard(v30, 30) = %v, want nil", err)
+	}
+	if _, err := DecodeBoard(raw, 31); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoard(v30, 31) = %v, want ErrSchemaTooNew", err)
+	}
+}
+
+// The grouped-bars rules (#434; T22 §4.9.2; the client's barchartRules): groupBy a label other
+// than a non-empty categoryBy, or null; groupMode listed and only with groupBy. A histogram keeps
+// stack and overlay.
+func TestGroupedBarsRules(t *testing.T) {
+	bad := func(key string) string { return opts + "/" + key + " board.options." + key + ".invalid" }
+	for _, c := range []struct {
+		name, kind, options, want string
+	}{
+		{"by", "barchart", `{"groupBy":"region"}`, ""},
+		{"by null", "barchart", `{"groupBy":null}`, ""},
+		{"stacked", "barchart", `{"groupBy":"region","groupMode":"stacked"}`, ""},
+		{"percent", "barchart", `{"categoryBy":"version","groupBy":"region","groupMode":"percent"}`, ""},
+		{"grouped", "barchart", `{"categoryBy":"","groupBy":"version","groupMode":"grouped"}`, ""},
+		{"mode alone", "barchart", `{"groupMode":"grouped"}`, bad("groupMode")},
+		{"mode null by", "barchart", `{"groupBy":null,"groupMode":"stacked"}`, bad("groupMode")},
+		{"mode stack", "barchart", `{"groupBy":"region","groupMode":"stack"}`, bad("groupMode")},
+		{"same label", "barchart", `{"categoryBy":"version","groupBy":"version"}`, bad("groupBy")},
+		{"empty", "barchart", `{"groupBy":""}`, bad("groupBy")},
+		{"pattern", "barchart", `{"groupBy":"1x"}`, bad("groupBy")},
+		{"hist stack", "histogram", `{"groupBy":"region","groupMode":"stack"}`, ""},
+		{"hist overlay alone", "histogram", `{"groupMode":"overlay"}`, ""},
+		{"hist stacked", "histogram", `{"groupMode":"stacked"}`, bad("groupMode")},
+		{"pie", "pie", `{"groupBy":"region"}`, opts + "/groupBy board.json.unknownKey"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			raw := `{"title":"B","panels":[{"id":"p-1","title":"A","grid":{"x":0,"y":0,"w":6,"h":8},` +
+				`"query":{"lang":"promql","text":"up"},"vis":{"kind":"` + c.kind + `","options":` + c.options + `}}],"sections":[]}`
+			got := ""
+			if _, err := ParseNewBoard([]byte(raw)); err != nil {
+				fs := fieldsOf(t, err)
+				for _, f := range fs {
+					got += f.Pointer + " " + f.MessageKey
+				}
+			}
+			if got != c.want {
+				t.Errorf("%s = %q, want %q", c.options, got, c.want)
+			}
+		})
 	}
 }

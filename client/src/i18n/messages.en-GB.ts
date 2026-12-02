@@ -94,6 +94,7 @@ export const messages = {
   'board.save.instantKindsUnsupported':
     'This server does not support instant bar charts, pies, bar gauges or histograms yet',
   'board.save.styleUnsupported': 'This server does not support these style options yet',
+  'board.save.groupedBarsUnsupported': 'This server does not support grouped bars yet',
   'board.save.logDisplayUnsupported': 'This server does not support saved log display options yet',
   'board.save.queriesUnsupported': 'This server does not support multiple queries yet',
   'board.save.editorInvalid': 'Fix the highlighted field in the panel editor first',
@@ -672,7 +673,8 @@ export const messages = {
   'field.board.options.binWidth.invalid':
     'Enter a bin width above 0 and at most 1e15, with the Width bins on a linear axis.',
   'field.board.options.scale.invalid': 'Choose Linear or Log.',
-  'field.board.options.groupMode.invalid': 'Choose Stack or Overlay.',
+  'field.board.options.groupMode.invalid':
+    'Choose a listed mode; a bar chart needs Group by first.',
   'field.board.options.cumulative.invalid': 'Choose None, CDF or ECDF.',
   'field.board.options.drawStyle.invalid': 'Choose Line, Bars or Points.',
   'field.board.options.lineWidth.invalid': 'Use a width from 0 to 10 in steps of 0.5.',
@@ -774,7 +776,8 @@ export const messages = {
     'Choose a location mode with only its labels (a country code with regions only).',
   'field.board.options.size.invalid': 'Use sizes from 2 to 40, the minimum at most the maximum.',
   'field.board.options.colour.invalid': 'Choose group, or state with thresholds.',
-  'field.board.options.groupBy.invalid': 'Use a label name (a table: a column), or none.',
+  'field.board.options.groupBy.invalid':
+    'Use a label name other than the category label (a table: a column), or none.',
   'field.board.options.symbol.invalid': 'Choose circle, square, triangle or diamond.',
   'field.board.options.view.invalid':
     'Use a latitude within ±85.0511, a longitude from −180 to below 180 and a zoom from 0 to 14.',
@@ -1313,10 +1316,18 @@ export const messages = {
   'chart.bar.valuesHidden': 'Values hidden — panel too narrow',
   'chart.bar.bothHidden': 'Names and values hidden — panel too narrow',
   'chart.bar.tooSmallLabel': '{title}: panel too small — press Shift+T for the table',
+  // Grouped and stacked bars (#434, T22-037; the interim until E2 draws them, §4.9).
+  'chart.bar.percentFallback': 'Negative values: shown as stacked',
+  'chart.bar.groupedPending':
+    'Grouped and stacked bars arrive in a later build; open the table view for the values',
+  'chart.bar.groupedPendingLabel': '{title}: grouped bars not drawn yet',
   // #173 Part 3a: the bar tooltip's lines, the baseline note and the table view (T22-011, T22-013).
   'bar.filtersOnBoards': 'Filters apply on boards',
   'bar.reducedOver': 'Values are reduced over {range}',
   'bar.noAnomaly': 'No anomaly scores for this query',
+  // A stack's merged segments (#434, T22-037).
+  'bar.otherPlus': 'other + ({n})',
+  'bar.otherMinus': 'other − ({n})',
   'panel.baselineFailed': 'Baseline unavailable: the shifted query failed.',
   'table.caption': '{n} rows · {d} drawn',
   'table.export': 'Export CSV',
@@ -1564,6 +1575,16 @@ export const messages = {
   'coverage.showing': 'showing {x} of {n}',
   'coverage.kept': '; kept {list}',
   'coverage.notShown': '; {n} {state} not shown',
+  // Grouped and stacked bars (#434, T22-035, T22-036): the category and the group caps.
+  'coverage.showingCategories': 'showing {x} of {n} categories',
+  'coverage.groups': 'showing {x} of {n} groups',
+  'coverage.groupMax': 'max ({name})',
+  'coverage.groupMin': 'min ({name})',
+  'coverage.groupMaxMin': 'max and min ({name})',
+  'coverage.groupsWorstOne': '{k} of 1 group with {state}',
+  'coverage.groupsWorst': '{k} of {m} groups with {state}',
+  'coverage.groupsNotShownOne': '; 1 group with {state} not shown',
+  'coverage.groupsNotShown': '; {n} groups with {state} not shown',
   'coverage.outsideOne': '{n} value outside the fixed range',
   'coverage.outside': '{n} values outside the fixed range',
   'coverage.duplicates': '{n} duplicate series combined',

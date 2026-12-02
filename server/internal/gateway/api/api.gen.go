@@ -2002,16 +2002,25 @@ func (e VisOptionsGraphMode) Valid() bool {
 
 // Defines values for VisOptionsGroupMode.
 const (
-	Overlay VisOptionsGroupMode = "overlay"
-	Stack   VisOptionsGroupMode = "stack"
+	VisOptionsGroupModeGrouped VisOptionsGroupMode = "grouped"
+	VisOptionsGroupModeOverlay VisOptionsGroupMode = "overlay"
+	VisOptionsGroupModePercent VisOptionsGroupMode = "percent"
+	VisOptionsGroupModeStack   VisOptionsGroupMode = "stack"
+	VisOptionsGroupModeStacked VisOptionsGroupMode = "stacked"
 )
 
 // Valid indicates whether the value is a known member of the VisOptionsGroupMode enum.
 func (e VisOptionsGroupMode) Valid() bool {
 	switch e {
-	case Overlay:
+	case VisOptionsGroupModeGrouped:
 		return true
-	case Stack:
+	case VisOptionsGroupModeOverlay:
+		return true
+	case VisOptionsGroupModePercent:
+		return true
+	case VisOptionsGroupModeStack:
+		return true
+	case VisOptionsGroupModeStacked:
 		return true
 	default:
 		return false

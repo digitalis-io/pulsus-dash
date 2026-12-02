@@ -1168,11 +1168,14 @@ components:
         # 0 < w <= 1e15, required with width, never with another mode or a log scale), the value
         # axis (linear or log), the groups (groupBy above: '' or a label key; stack or overlay) and
         # the cumulative curve (none, cdf or ecdf). Server rules (board.options.<key>.invalid).
+        # Board spec v30, the grouped-bars version (#434, T22 §4.9.2): a bar chart's groupBy (null
+        # or a label key other than its category label) and groupMode (grouped, stacked or percent;
+        # grouped when absent; only with groupBy). The histogram keeps stack and overlay.
         binMode: { type: string, enum: [auto, count, width] }
         binCount: { type: number, format: double }
         binWidth: { type: number, format: double }
         scale: { type: string, enum: [linear, log] }
-        groupMode: { type: string, enum: [stack, overlay] }
+        groupMode: { type: string, enum: [stack, overlay, grouped, stacked, percent] }
         cumulative: { type: string, enum: [none, cdf, ecdf] }
         # Board spec v22, the draw-style version (#406, T27 §6): a line's draw style (line, bars or
         # points; default line), its stroke width (0 to 10 CSS px in 0.5 steps; 0 draws no

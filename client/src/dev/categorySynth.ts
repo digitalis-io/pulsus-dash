@@ -162,3 +162,100 @@ export const stat3 = (q: Completeness = COMPLETE): ExploreResult =>
     ],
     q,
   );
+
+/** The regions of `grouped` and their scales (T22 §4.9.5). */
+const REGIONS: readonly (readonly [string, number])[] = [
+  ['eu', 1],
+  ['us', 0.5],
+  ['ap', 0.25],
+];
+
+/**
+ * `grouped` (T22 §4.9.5, #434): versions 2.29…2.33 × regions eu, us, ap (15 series, version-major,
+ * keyed 1…15), `BY_VERSION`'s values × 1, 0.5 and 0.25.
+ */
+export const GROUPED: readonly InstantSpec[] = BY_VERSION.flatMap((v) =>
+  REGIONS.map(([region, scale]) => ({
+    labels: { version: v.labels['version'] ?? '', region },
+    value: v.value * scale,
+  })),
+);
+
+export const grouped = (): ExploreResult => instant(GROUPED);
+
+/** `grouped` as a range result: each series [v / 2, v, v / 4], so its `max` is `grouped`'s value. */
+export const groupedRange = (): ExploreResult =>
+  range(GROUPED.map((s) => ({ labels: s.labels, values: [s.value / 2, s.value, s.value / 4] })));
+
+/** `grouped` with the slot (2.31, eu) held by two series, `pod="a"` 70 and `pod="b"` 50. */
+export const GROUPED_PODS: readonly InstantSpec[] = GROUPED.flatMap((s) =>
+  s.labels['version'] === '2.31' && s.labels['region'] === 'eu'
+    ? [
+        { labels: { ...s.labels, pod: 'a' }, value: 70 },
+        { labels: { ...s.labels, pod: 'b' }, value: 50 },
+      ]
+    : [s],
+);
+
+/** The value of `grouped10` at version index `vi` (0…4) and region `rj` (0…9). */
+function grouped10Value(vi: number, j: number): number {
+  if (j === 0) return vi === 0 ? -5 : 60 + vi;
+  if (j === 8) return vi === 0 ? 250 : 20 + vi;
+  if (j === 9) return vi === 2 ? 500 : 15 + vi;
+  return 60 - 5 * j + vi;
+}
+
+const VERSIONS5 = ['2.29', '2.30', '2.31', '2.32', '2.33'] as const;
+
+/**
+ * `grouped10` (T22 §4.9.5, #434): versions 2.29…2.33 (vi = 0…4) × regions r0…r9: rj (j = 1…7) =
+ * 60 − 5j + vi; r0 = 60 + vi but −5 at 2.29 (the minimum); r8 = 20 + vi but 250 at 2.29; r9 =
+ * 15 + vi but 500 at 2.31 (the maximum). Group order r9, r8, r1, r2, r0, r3…r7.
+ */
+export const GROUPED10: readonly InstantSpec[] = VERSIONS5.flatMap((version, vi) =>
+  Array.from({ length: 10 }, (_, j) => ({
+    labels: { version, region: `r${String(j)}` },
+    value: grouped10Value(vi, j),
+  })),
+);
+
+/** `specs` as marks keyed 1…n, named `<version> <region>`, with `state` per spec. */
+function groupedRows(
+  specs: readonly InstantSpec[],
+  state: (s: InstantSpec) => CategoryRow['state'],
+): CategoryRow[] {
+  return specs.map((s, i) => ({
+    key: fkey(i + 1),
+    labels: s.labels,
+    name: `${s.labels['version'] ?? ''} ${s.labels['region'] ?? ''}`,
+    value: s.value,
+    state: state(s),
+    baseline: null,
+    anomaly: null,
+    members: null,
+  }));
+}
+
+/** `GROUPED10` as marks, states set by hand: only (2.29, r8) = 250 is `failing`, every other `ok`. */
+export function grouped10Marks(): CategoryRow[] {
+  return groupedRows(GROUPED10, (s) =>
+    s.labels['version'] === '2.29' && s.labels['region'] === 'r8' ? 'failing' : 'ok',
+  );
+}
+
+/**
+ * Ten groups r0…r9 over versions 2.29…2.33 as marks: r0 = 1, rj = 200 + j `failing` (j = 1…8),
+ * r9 = 1000; eight groups hold failing values, r9 the maximum and r0 the minimum.
+ */
+export function grouped10FailingMarks(): CategoryRow[] {
+  const specs: InstantSpec[] = VERSIONS5.flatMap((version) =>
+    Array.from({ length: 10 }, (_, j) => ({
+      labels: { version, region: `r${String(j)}` },
+      value: j === 0 ? 1 : j === 9 ? 1000 : 200 + j,
+    })),
+  );
+  return groupedRows(specs, (s) => {
+    const r = s.labels['region'];
+    return r === 'r0' || r === 'r9' ? 'ok' : 'failing';
+  });
+}

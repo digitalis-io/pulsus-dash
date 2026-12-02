@@ -12,6 +12,10 @@
  * The table view (T22-013): Shift+T anywhere in the chart (not in a text field) asks the caller to
  * flip `table`; with it on, the cell keeps its size and holds a `PanelTable` over `fit.rows`.
  * Opening focuses the grid; closing focuses the listbox when a frame is mounted, else the notice.
+ *
+ * A grouped, stacked or percent bar chart (T22 §4.9, plan #434 §4.3) shows the focusable
+ * `groupedPending` notice in place of the frame until E2 (#435) draws it: as with `tooSmall`,
+ * nothing counts as drawn, the meter says so, and Shift+T opens the table of every mark.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react';
 import type { BarchartSpec, CategoryRow, PickEvent, TimeWindow } from '../engine/api';
@@ -244,7 +248,8 @@ export function CategoryChart({
     const to = table
       ? root?.querySelector<HTMLElement>('[role=grid]')
       : (root?.querySelector<HTMLElement>('[data-bar-list]') ??
-        root?.querySelector<HTMLElement>('[data-too-small]'));
+        root?.querySelector<HTMLElement>('[data-too-small]') ??
+        root?.querySelector<HTMLElement>('[data-grouped-pending]'));
     to?.focus();
   }, [table]);
   const onRow =
@@ -291,6 +296,19 @@ export function CategoryChart({
             tabIndex={0}
             aria-label={t('chart.bar.tooSmallLabel', { title })}
             data-too-small=""
+          >
+            {fit.text}
+          </p>
+        )}
+        {!table && fit?.notice === 'groupedPending' && (
+          <p
+            className={cx(styles['tooSmall'])}
+            role="group"
+            // The table is one Shift+T away (T22-013): the notice is the chart's focus target.
+            // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+            tabIndex={0}
+            aria-label={t('chart.bar.groupedPendingLabel', { title })}
+            data-grouped-pending=""
           >
             {fit.text}
           </p>

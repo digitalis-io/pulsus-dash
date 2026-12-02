@@ -7,11 +7,11 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BAR_LABEL_HEIGHT, BOTTOM } from '../engine/canvas2d/layout';
-import { byVersion, fkey, instant, many } from '../test/categoryFixtures';
+import { byVersion, fkey, grouped, instant, many } from '../test/categoryFixtures';
 import { lastFrame, renderChart } from '../test/chartFrameKit';
 import { fakeEngine } from '../test/fakeEngine';
 import { installResizeObserver, resizeOf } from '../test/fakeResizeObserver';
-import { barchartModel, type BarchartModel } from '../vis/barchart';
+import { barchartModel, fitBarchart, type BarchartModel } from '../vis/barchart';
 import type { ExploreResult } from '../vis/autovis';
 import { CategoryChart } from './CategoryChart';
 
@@ -262,5 +262,41 @@ describe('unit:category-tiny (table)', () => {
         name: 'Versions: panel too small — press Shift+T for the table',
       }),
     );
+  });
+});
+
+// unit:grouped-pending (plan #434 §4.3, R6): until E2 draws them, a grouped, stacked or percent bar
+// chart shows a focusable notice in place of the frame, an exact meter and the table.
+describe('unit:grouped-pending', () => {
+  it('grouped, stacked and percent show the notice, the meter and the table', async () => {
+    for (const groupMode of ['grouped', 'stacked', 'percent'] as const) {
+      const m = model(grouped(), { groupBy: 'region', groupMode });
+      const { size, shiftT } = mountTable(m);
+      size(600, 240);
+      expect(frames(), groupMode).toBe(0);
+      const notice = document.querySelector('[data-grouped-pending]');
+      expect(notice, groupMode).not.toBeNull();
+      expect(notice).toHaveTextContent(
+        'Grouped and stacked bars arrive in a later build; open the table view for the values',
+      );
+      expect(notice).toHaveAttribute('tabindex', '0');
+      expect(notice).toHaveAccessibleName('Versions: grouped bars not drawn yet');
+      expect(meter()).toBe('showing 0 of 15');
+      await userEvent.setup().tab();
+      expect(document.activeElement).toBe(notice);
+      shiftT(notice as Element);
+      const grid = screen.getByRole('grid', { name: 'Versions' });
+      expect(grid).toHaveAttribute('aria-rowcount', '16');
+      expect(screen.getByText('15 rows · 0 drawn')).toBeInTheDocument();
+      // The grid renders its rows lazily; the rows it lists hold every mark's value.
+      const fit = fitBarchart(m, { width: 600, height: 240 }, (x) => 6 * Array.from(x).length);
+      expect(fit.rows.rows.map((r) => r.cells[1])).toEqual(m.all.map((r) => String(r.value)));
+      expect(fit.rows.rows.map((r) => r.cells[1])).toContain('120');
+      cleanup();
+    }
+    const plain = mount(model());
+    plain.size(600, 240);
+    expect(frames()).toBe(1);
+    expect(document.querySelector('[data-grouped-pending]')).toBeNull();
   });
 });

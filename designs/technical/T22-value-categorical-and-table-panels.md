@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.28-rc · 2026-12-02 |
+| **Version** | 1.29-rc · 2026-12-02 |
 | **Milestone** | M-UI1 (stat delta), M-UI2 (bar chart), M-UI5 (pie, stat grid, table, bar gauge, gauge); M-UI1 (bullet) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0028](../adr/0028-chart-seam-bar-chart.md) (the I1 seam, #173 Part 2), [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md) (the bar chart's keys and brush, #173 Part 3a), [ADR-0051](../adr/0051-chart-seam-stat-tiles.md) (the I2 and I3 seam: stat tiles, #174; the pie, #175) |
 | **Source draft** | plans/151/plan.md (not tracked) |
@@ -126,7 +126,7 @@ Quoted n/a lines are tooltip text.
 **MUST** — The *effective label* is `categoryBy`. If that is unset, it is the one label key whose value varies across rows (absent counts as a value). With zero or several varying keys there is none. Rows are named by the effective label's value, or by `seriesName(labels)` when that value is empty or absent. Duplicate names get the T22-004 disambiguator. Rows MUST NOT be merged, except into the T22-004 `other (n)` display mark, which still keeps every member's row and key; the row key is the series key
 
 #### T22-006 — Caps keep the signal
-**MUST** — Caps are 200 barchart rows (and at most the T22-004 label fit) and 64 stat tiles. Over a cap, `capMarks` MUST keep, in this order: (b) the min and max finite rows; (a) rows in the worst non-OK state, up to max(1, ⌊cap/10⌋), while slots remain; (c) further rows in sort order, up to the cap. Kept rows draw in sort order. **Tiny plots (bars):** with a cap c of exactly 2, only min and max are drawn. With c below 2 (a category extent under 28 px), `framePlan` mounts no frame and returns the notice `tooSmall` instead. The notice shows, in place of the plot, `too small: N bars (min <name> <v>, max <name> <v>[, K <state>])`, and the table view and CSV still list all N rows. The single-bar case (N = 1, c = 1) draws normally. The component MUST put the result into the frame's `coverage` (§5.1), and every renderer copies it into `FrameSummary` (`seriesTotal` = `coverage.total`, `seriesShown` = `coverage.drawn`, `coverage` as is) without computing it. `coverage.query` and `coverage.baseline` hold the run's and the baseline run's existing `Completeness` (T04-012), unchanged. `coverageText(coverage)` is the VIZ-027 meter text: the applicable parts below, joined by ` · `. (1) `truncated` when `query.truncated`; the meter offers the one-click Narrow of the existing `CompletenessNotice`. (2) `limited (N warnings)` when `query.warnings` is non-empty; the popover lists each warning verbatim. (3) For the baseline run: if it is truncated, `baseline truncated`, and the stat delta reads `▲ 20 % (baseline truncated)` and the ghost tooltip says `baseline truncated`; if it is not truncated but has warnings, `baseline limited (N warnings)`, and the delta reads `▲ 20 % (baseline limited)` and the ghost tooltip says `baseline limited (N warnings)`. Either way the baseline is incomplete and `baselineRatio` is null (T22-014). (4) The cap text, built only from what was really kept: `showing X of N; kept <list>`, where the list names `min`, `max` and `K <state>` only when kept, then `; J <state> not shown` for worst-state rows left out. (5) `K values outside the fixed range`. (6) `k duplicate series combined`, with `; c conflicts (max kept)` added when c > 0. With none of these, the meter shows `100 %`; any warning or truncation in either run suppresses it. **List widgets** ([T24-024](T24-geo-schematic-and-widget-panels.md#t24-024--list-snapshot-and-meter)) set two optional `Coverage` members (§5.1; absent = today): `unknown` adds a leading part, `coverage unknown` (reason `oldServer`), `tags not yet known for k board(s)` (reason `tagsStale`, k = `count`) or `all k pages loaded · may have changed while loading` (reason `paged`, k = `pages`, [T24-033](T24-geo-schematic-and-widget-panels.md#t24-033--snapshot-and-meter)), and `staleAtMs` adds a trailing `stale (HH:mm:ss)`; each suppresses `100 %`. A list keeps nothing, so its cap text is `showing X of N` (an empty kept list adds no `; kept`). **Geomap** ([T24](T24-geo-schematic-and-widget-panels.md) §4.11, #184): the optional `Coverage.geo` counts (§5.1; absent = today), counted before the cap, add their parts after (2) and before (3), in this order with zeros omitted: `k not placed` (not counting the ambiguous), `k ambiguous`, `locations unavailable`, `k outside the map`, `k without a usable value (a missing, b infinite, c out of range)`; each suppresses `100 %`. **Map area** ([T24-098](T24-geo-schematic-and-widget-panels.md#t24-098--map-area), #184 step 2): the optional `Coverage.area` counts (§5.1; absent = today) add their parts after the existing parts, in this order with zeros omitted: `k outside the map area`, `k without a location`, `map area not applied to k (locations unavailable)`; each suppresses `100 %`. `PanelRows` keeps every row, with `drawn` set **Narrow on a board** (#173 Part 3b): the meter's Narrow opens Explore with the panel's query (`vis=barchart`), or zooms in when the panel has no Explore link yet.
+**MUST** — Caps are 200 barchart rows (and at most the T22-004 label fit) and 64 stat tiles. Over a cap, `capMarks` MUST keep, in this order: (b) the min and max finite rows; (a) rows in the worst non-OK state, up to max(1, ⌊cap/10⌋), while slots remain; (c) further rows in sort order, up to the cap. Kept rows draw in sort order. **Tiny plots (bars):** with a cap c of exactly 2, only min and max are drawn. With c below 2 (a category extent under 28 px), `framePlan` mounts no frame and returns the notice `tooSmall` instead. The notice shows, in place of the plot, `too small: N bars (min <name> <v>, max <name> <v>[, K <state>])`, and the table view and CSV still list all N rows. The single-bar case (N = 1, c = 1) draws normally. The component MUST put the result into the frame's `coverage` (§5.1), and every renderer copies it into `FrameSummary` (`seriesTotal` = `coverage.total`, `seriesShown` = `coverage.drawn`, `coverage` as is) without computing it. `coverage.query` and `coverage.baseline` hold the run's and the baseline run's existing `Completeness` (T04-012), unchanged. `coverageText(coverage)` is the VIZ-027 meter text: the applicable parts below, joined by ` · `. (1) `truncated` when `query.truncated`; the meter offers the one-click Narrow of the existing `CompletenessNotice`. (2) `limited (N warnings)` when `query.warnings` is non-empty; the popover lists each warning verbatim. (3) For the baseline run: if it is truncated, `baseline truncated`, and the stat delta reads `▲ 20 % (baseline truncated)` and the ghost tooltip says `baseline truncated`; if it is not truncated but has warnings, `baseline limited (N warnings)`, and the delta reads `▲ 20 % (baseline limited)` and the ghost tooltip says `baseline limited (N warnings)`. Either way the baseline is incomplete and `baselineRatio` is null (T22-014). (4) The cap text, built only from what was really kept: `showing X of N; kept <list>`, where the list names `min`, `max` and `K <state>` only when kept, then `; J <state> not shown` for worst-state rows left out. (5) `K values outside the fixed range`. (6) `k duplicate series combined`, with `; c conflicts (max kept)` added when c > 0. With none of these, the meter shows `100 %`; any warning or truncation in either run suppresses it. **List widgets** ([T24-024](T24-geo-schematic-and-widget-panels.md#t24-024--list-snapshot-and-meter)) set two optional `Coverage` members (§5.1; absent = today): `unknown` adds a leading part, `coverage unknown` (reason `oldServer`), `tags not yet known for k board(s)` (reason `tagsStale`, k = `count`) or `all k pages loaded · may have changed while loading` (reason `paged`, k = `pages`, [T24-033](T24-geo-schematic-and-widget-panels.md#t24-033--snapshot-and-meter)), and `staleAtMs` adds a trailing `stale (HH:mm:ss)`; each suppresses `100 %`. A list keeps nothing, so its cap text is `showing X of N` (an empty kept list adds no `; kept`). **Geomap** ([T24](T24-geo-schematic-and-widget-panels.md) §4.11, #184): the optional `Coverage.geo` counts (§5.1; absent = today), counted before the cap, add their parts after (2) and before (3), in this order with zeros omitted: `k not placed` (not counting the ambiguous), `k ambiguous`, `locations unavailable`, `k outside the map`, `k without a usable value (a missing, b infinite, c out of range)`; each suppresses `100 %`. **Map area** ([T24-098](T24-geo-schematic-and-widget-panels.md#t24-098--map-area), #184 step 2): the optional `Coverage.area` counts (§5.1; absent = today) add their parts after the existing parts, in this order with zeros omitted: `k outside the map area`, `k without a location`, `map area not applied to k (locations unavailable)`; each suppresses `100 %`. **Grouped bars** (T22-035, T22-036, #434): with the optional `Coverage.categories` (§5.1) part (4) is the category cap, `showing X of N categories; kept …` (only when categories were cut), then, with `Coverage.groups`, the group cap (T22-036's text), joined by ` · `; there is no mark-level part, and `other ±` members count as drawn. `PanelRows` keeps every row, with `drawn` set **Narrow on a board** (#173 Part 3b): the meter's Narrow opens Explore with the panel's query (`vis=barchart`), or zooms in when the panel has no Explore link yet.
 
 #### T22-007 — Click selects, inspects, filters
 **MUST** — A click or Enter on a mark MUST set the Context selection to the mark's key (T22-008) and send `InspectTarget` to the #164 Inspector. On a bar or wedge it MUST also apply the mark's effective-label pair: if it is already a board filter it is removed; otherwise it is set, replacing any filter with the same key. The board re-runs once. With no pair the click does not filter, and the tooltip says `Can't filter: no category label` or `Can't filter: <label> missing on this series`. On Explore the tooltip says `Filters apply on boards`. **Aggregates:** clicking `other (n)` sets the Context selection to all member keys and sends `InspectTarget` with `members`. It applies **no** filter, and the tooltip says `Can't filter: other (n) — pick a member from the legend or table`. Each member entry in the legend and each table row is clickable and acts as that member's own click. **Maps** (amended by #184, [T24-092](T24-geo-schematic-and-widget-panels.md#t24-092--selection-and-inspector)): a geomap applies no filter on any click; its `other (n)` legend entry selects the members' keys and opens the `aggregate` target (`other:geo`), and a member's mark is that member's own click **I1 interim** (#173 Part 3b): the board filter is written now, with its chip; the board re-runs once panel queries read `f=` (a later issue: #193 makes Explore apply `f=`, not board panels), so until then nothing re-runs and `e2e:bars-filter` asserts no request. **Full screen:** the modal dialog makes the Inspector inert, so a click there closes the dialog, then inspects (a brush and a clear act in place).
@@ -693,13 +693,22 @@ own 3D form is #404's.
 #### T22-035 — Groups and slots
 **MUST** — A mark's **category** is its effective label's value (T22-005) and its **group** is its
 `groupBy` value, or the absent marker `groupBy absent` (T22-004 form). `groupBy` equal to the
-effective label is `board.options.groupBy.invalid`. Groups are ordered by the sum of \|value\| over
-the panel (descending), then by name. If two series fall into one (category, group) **slot**, their
+effective label is `board.options.groupBy.invalid`. The effective label is found without `groupBy`
+(T22-005 skips the group label), so `sum by (version, region)` grouped by `region` has `version`.
+Categories, groups and slots are told apart by **structural keys**, never by names (#434): a value
+is absent, `''` or its raw text, so an empty value is its own category or group, named
+`<label>=""` (an absent one `<label> absent`, a literal `region absent` quoted), and a group
+generated by the slot rule below never meets a literal value with the same name (names still
+equal get T22-004's ` (1)`, ` (2)`). Groups are ordered by the sum of \|value\| over the panel
+(descending, overflow-safe), then by name, then by key. If two series fall into one (category, group) **slot**, their
 group names are told apart by T22-004's shortest distinguishing label set (`eu · pod="a"`,
 `eu · pod="b"`), so they become two groups. Marks are never merged, except into the `other ± (n)`
-segments of T22-037. The category cap (T22-006) runs on categories: a category's value is its stacked
-total (stacked, percent) or its largest \|value\| (grouped), and its state is the worst of its marks.
-Each category band is at least max(14 px, 6 px × drawn groups) (grouped) or 14 px (stacked).
+segments of T22-037. The group cap (T22-036) runs first, once per result; the categories are built
+from the drawn groups' marks only (a category whose marks are all in omitted groups is dropped, and
+an empty slot draws nothing). The category cap (T22-006) then runs on categories: a category's value
+is its stacked total (stacked, percent) or its largest \|value\| (grouped), compared overflow-safe,
+and its state is the worst of its marks. Each category band is at least max(14 px, 6 px × drawn
+groups) (grouped) or 14 px (stacked).
 
 #### T22-036 — The group cap keeps the signal
 **MUST** — Grouped mode draws at most 7 groups (`CATEGORY_PATTERNS` holds 7). Over 7, the drawn
@@ -722,9 +731,18 @@ merges into **`other + (n)`** at the top of the positive pile or **`other − (n
 the negative pile, with `OTHER_PATTERN` and members (T22-004). The exception is a segment in a non-OK
 state: it is never merged, is drawn at its true size (at least 1 device px), and has its glyph on a
 leader line (T22-023). An `other ±` thinner than 6 px gets a leader-line label. In `percent` mode each
-segment is its share of the category's total; a category with a negative or non-finite part is drawn
-as `stacked`, with the notice `Negative values: shown as stacked`. The stacked total is a
-`text-secondary` label at the end of each pile when `valueLabels` is on.
+segment is its share of the category's total; a negative or non-finite drawn part makes the whole
+panel `stacked` (one value axis), with the notice `Negative values: shown as stacked`. A non-finite
+part is never piled (it is listed as no data). An `other ±` is keyed `other+:`/`other-:` and the
+category key, with state null. Totals are overflow-safe (#434): a sum is kept as `scale × sum`
+(`scale` the largest \|part\|), the value scale bounds every domain end, mark and pile end so
+every position and extent is at most 1 in units (with fixed bounds, the fixed ends alone set it and
+every mark and pile end is clamped to them before it is put in units, so a nonzero fixed span never
+underflows), pixel positions are clamped to the axis after
+the ratio, so a 1e308 pile, a tiny span or a fixed range far below the values lays out finite;
+`outside` counts compare the unclamped totals, and a clipped part is never merged by its size. A
+total that overflows reads `≥`. The stacked total is a `text-secondary` label at the end of each
+pile when `valueLabels` is on.
 
 #### T22-038 — Group identity
 **MUST** — (VIZ-067.) Each drawn group i has `CATEGORY_PATTERNS[i]` and, without thresholds, the
@@ -747,6 +765,11 @@ dimming and the Inspector follow T22-008 (`InspectTarget` gains `group: string |
 - **Table view and CSV:** `name, group, value, baseline, state, drawn, shown as`, one row per mark
   before any cap. `shown as` is `other + (3)` for a merged member.
 
+**Until E2 (#435) draws them** (#434), a grouped, stacked or percent bar chart shows the focusable
+notice `Grouped and stacked bars arrive in a later build; open the table view for the values` in
+place of the frame (never flat bars): nothing counts as drawn, the meter reads `showing 0 of N`,
+and Shift+T opens the table of every mark. The fit already plans what E2 draws (`GroupedFit`).
+
 #### 4.9.1 Marks and 3D forms (T22-021, T22-022)
 
 | Mode | 2D marks (#69) | 3D form | X | Y (up) | Z | 3D budget |
@@ -761,9 +784,15 @@ matrix's 3D columns (VIZ-080) are #157's: two category labels without groups.
 
 #### 4.9.2 Board spec: the grouped-bars version
 
-The **grouped-bars version** is the next free board spec version
-([T24](T24-geo-schematic-and-widget-panels.md) §5.0), an identity upcast; an older server refuses the
-keys with `board.json.unknownKey` ("This server does not support grouped bars yet").
+The **grouped-bars version** is board spec v30 (#434;
+[T24](T24-geo-schematic-and-widget-panels.md) §5.0), an identity upcast; an older server refuses the
+keys with `board.json.unknownKey` ("This server does not support grouped bars yet"). The bar
+chart's keys in rule order are `…, max, groupBy, queryType, groupMode`; its modes are
+`OPTION_VALUES.barGroupMode` (Go `barGroupModes`), and the histogram keeps its own `stack` and
+`overlay` (T21 §5), so neither kind takes the other's values. `groupBy` `''`, not a label name, or
+equal to a non-empty `categoryBy` is `board.options.groupBy.invalid`; a non-string `groupMode` is
+`board.json.type`. A kind change keeps valid values only, then drops a `groupBy` equal to the kept
+`categoryBy` and a `groupMode` left without `groupBy`.
 
 | Key | Values | Default | Kinds |
 |---|---|---|---|
@@ -838,7 +867,12 @@ export interface Coverage { total: number; drawn: number;            // pre-cap 
   unknown?: { reason: 'oldServer' } | { reason: 'tagsStale'; count: number } | { reason: 'paged'; pages: number };   // list widgets (T24-024, T24-033); absent = today
   staleAtMs?: number | null;                                          // list widgets: a failed refetch kept the snapshot
   geo?: Record<'notPlaced' | 'ambiguous' | 'locationsUnavailable' | 'outsideMap' | 'noValue' | 'infinite' | 'outOfRange', number>;  // geomap (T24 §4.11); absent = today
-  area?: { outside: number; unlocated: number; unapplied: number } }  // the map area (T24-098, §4.15); absent = today
+  area?: { outside: number; unlocated: number; unapplied: number };  // the map area (T24-098, §4.15); absent = today
+  categories?: CapCounts;                                             // a grouped bar chart's category cap (T22-035, #434); absent = today
+  groups?: GroupCoverage }                                            // its group cap (T22-036); absent = no group omitted
+type CapCounts = Pick<Coverage, 'total' | 'drawn' | 'keptMin' | 'keptMax' | 'keptWorst' | 'omittedWorst' | 'worstState'>;
+interface GroupCoverage { total: number; drawn: number; keptMax: string | null; keptMin: string | null;
+  worstState: ThresholdState | null; worstGroups: number; keptWorstGroups: number }  // names of the kept groups
 // FrameDataIssue adds { code: 'parts'; parts: number } | { code: 'cap'; count: number; max: number }
 
 // client/src/engine/api.ts — additions
@@ -1177,3 +1211,4 @@ None.
 | 1.26-rc | 2026-11-30 | Owner decision 2026-11-30 (T22-004): the identity channel of wedges, histogram groups, state timeline categories and geomap groups is the visible name; charts draw clean colour fills; category patterns, wedges and legend swatches included, are the opt-in "Patterns on charts" preference (T21-003), on automatically under forced colours or high contrast |
 | 1.27-rc | 2026-11-30 | #430 and #431 (D1, D2, gauge and bullet): new [ADR-0057](../adr/0057-chart-seam-gauge-and-bullet.md); §4.5 row 7 now gives `bullet` where the caller's set has it (the editor preview's `EDITOR_VIS` and Explore's; boards keep the default set); §4.8 the gauge version is v26; `InspectTarget` gains `target` and `scale` for these kinds; the OK band ring is the raised surface and `text-secondary` is `text-muted` (the token set has neither name); a board's auto panel runs range queries, so row 7 fires there only for an instant or scalar answer |
 | 1.28-rc | 2026-12-02 | #551 (instant kinds): T22-020 retitled Instant query and extended to the bar chart, pie and bar gauge (one instant query per ref, the one sample, reducer unused, baseline at end less offset) and the histogram (T21-012); no top-k rank on an instant run (T07-032); Instant is PromQL's (a LogQL panel runs its range query with a header note; the editor disables Instant there); §6.5.2 board spec v29, the instant-kinds version; §6.5.1 lists the refusing kinds; §3 VIZ-090 row with its gates |
+| 1.29-rc | 2026-12-02 | #434 (E1, the grouped and stacked bar model): T22-035 finds the effective label without `groupBy`, tells categories and groups apart by structural keys (an empty value is its own category, `<label>=""`), and runs the group cap before the category cap, on the drawn groups' marks; T22-006 reads a grouped chart's category cut as `showing X of N categories` with no mark-level part; T22-037's percent fallback is panel-wide, non-finite parts are not piled, `other ±` keys and state null, and totals are overflow-safe (the value scale, clamped positions, unclamped `outside`, `≥`); §4.9 the `groupedPending` notice until E2; §4.9.2 is board spec v30 with `barGroupMode` (the histogram keeps `stack`, `overlay`); §5.1 `Coverage.categories` and `Coverage.groups` |
