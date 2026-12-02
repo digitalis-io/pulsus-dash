@@ -441,3 +441,40 @@ func TestSeedCredentialStrength(t *testing.T) {
 		t.Errorf("CheckCredentials with PW unset: %v", err)
 	}
 }
+
+// TestAlertingLeaseBounds: the alerting.lease.* keys and their bounds, checked in order (plan #568
+// §3.7, ADR-0073 §2).
+func TestAlertingLeaseBounds(t *testing.T) {
+	c := mustLoad(t, "")
+	if l := c.Alerting.Lease; time.Duration(l.TTL) != 15*time.Second || time.Duration(l.Renew) != 5*time.Second ||
+		time.Duration(l.Poll) != 2*time.Second || l.DSNRef != "" {
+		t.Errorf("defaults = %+v, want ttl 15s, renew 5s, poll 2s, dsn_ref empty", l)
+	}
+	if c := mustLoad(t, "", "PULSUS_DASH_ALERTING_LEASE_DSN_REF=env:PG_LEASE"); c.Alerting.Lease.DSNRef != "env:PG_LEASE" {
+		t.Errorf("dsn_ref from env = %q", c.Alerting.Lease.DSNRef)
+	}
+	const ttlRenew = "config: alerting.lease.ttl: must be at least 3 × alerting.lease.renew and at least alerting.lease.renew + 5s"
+	const ttlPoll = "config: alerting.lease.ttl: ttl + poll + 3s must not exceed 30s (the minimum rule interval)"
+	for _, tc := range []struct{ yml, want string }{
+		{"alerting:\n  lease:\n    renew: 500ms\n", "config: alerting.lease.renew: must be between 1s and 10s"},
+		{"alerting:\n  lease:\n    renew: 11s\n", "config: alerting.lease.renew: must be between 1s and 10s"},
+		{"alerting:\n  lease:\n    poll: 11s\n", "config: alerting.lease.poll: must be between 500ms and 10s"},
+		{"alerting:\n  lease:\n    poll: 400ms\n", "config: alerting.lease.poll: must be between 500ms and 10s"},
+		{"alerting:\n  lease:\n    dsn_ref: \"postgres://x\"\n", "config: alerting.lease.dsn_ref: inline secrets are refused; use env:NAME or file:PATH (or set allow_inline_secrets: true for development)"},
+		{"alerting:\n  lease:\n    ttl: 14s\n", ttlRenew},
+		{"alerting:\n  lease:\n    renew: 1s\n    ttl: 5s\n", ttlRenew},
+		{"alerting:\n  lease:\n    ttl: 25s\n    poll: 3s\n", ttlPoll},
+	} {
+		_, err := load(t, tc.yml)
+		wantErr(t, err, tc.want)
+	}
+	for _, yml := range []string{
+		"alerting:\n  lease:\n    renew: 1s\n    ttl: 6s\n",
+		"alerting:\n  lease:\n    ttl: 25s\n    poll: 2s\n",
+		"alerting:\n  lease:\n    renew: 5s\n    ttl: 20s\n    poll: 7s\n",
+	} {
+		if _, err := load(t, yml); err != nil {
+			t.Errorf("%q: %v", yml, err)
+		}
+	}
+}

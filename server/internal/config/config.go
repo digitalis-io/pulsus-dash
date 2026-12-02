@@ -19,6 +19,7 @@ type Config struct {
 	Pulsusdb           PulsusDB   `yaml:"pulsusdb"`
 	Bootstrap          Bootstrap  `yaml:"bootstrap"`
 	Client             Client     `yaml:"client"`
+	Alerting           Alerting   `yaml:"alerting"`
 	Log                Log        `yaml:"log"`
 	AllowInlineSecrets bool       `yaml:"allow_inline_secrets"`
 
@@ -31,6 +32,21 @@ type Config struct {
 type PulsusDB struct {
 	// TenantConcurrency bounds the PulsusDB calls in flight per tenant binding (T06 §4.10).
 	TenantConcurrency int32 `yaml:"tenant_concurrency"`
+}
+
+// Alerting holds the alerting settings (T06 §4.9).
+type Alerting struct {
+	Lease AlertingLease `yaml:"lease"`
+}
+
+// AlertingLease is the alerting leader lease (ADR-0073 §2): its TTL, renewal interval and
+// candidate poll interval, and the reference to the URL of the lease connections, which must reach
+// Postgres directly or through a session-mode pooler ("" = postgres.app_url_ref).
+type AlertingLease struct {
+	TTL    Duration  `yaml:"ttl"`
+	Renew  Duration  `yaml:"renew"`
+	Poll   Duration  `yaml:"poll"`
+	DSNRef SecretRef `yaml:"dsn_ref"`
 }
 
 // Client holds settings the BFF hands to the browser in the bootstrap response.

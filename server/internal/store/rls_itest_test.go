@@ -71,7 +71,7 @@ func tenantTables(t *testing.T, superURL string) []string {
 	defer func() { _ = conn.Close(context.Background()) }()
 	rows, err := conn.Query(itestCtx(t), `SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 		WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND NOT c.relispartition
-		AND c.relname NOT IN ('goose_db_version', 'install_state') ORDER BY 1`)
+		AND c.relname NOT IN ('goose_db_version', 'install_state', 'job_leases', 'members') ORDER BY 1`)
 	if err != nil {
 		t.Fatal(err)
 	}
