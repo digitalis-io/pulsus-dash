@@ -266,16 +266,22 @@ export function groupMarks(
     else list.push(i);
   });
   const keys = base.map((b) => b.groupKey);
+  const labelText = (l: Labels): string => JSON.stringify(pairsWithout(l, ''));
   for (const list of slots.values()) {
     if (list.length < 2) continue;
+    // Marks whose labels are identical (a multi-query panel's refs) are told apart by series key.
+    const same = new Map<string, number>();
+    for (const i of list) {
+      const k = labelText(rows[i]?.labels ?? {});
+      same.set(k, (same.get(k) ?? 0) + 1);
+    }
     for (const i of list) {
       const x = rows[i]?.labels ?? {};
       const others = list.filter((j) => j !== i).map((j) => rows[j]?.labels ?? {});
       const parts = disambiguator(x, others).map((k) => [k, idOf(x[k])] as const);
       const id = base[i]?.id ?? (['a'] as const);
-      keys[i] = JSON.stringify(
-        parts.length === 0 ? ['d', id, parts, rows[i]?.key ?? ''] : ['d', id, parts],
-      );
+      const twin = (same.get(labelText(x)) ?? 0) > 1;
+      keys[i] = JSON.stringify(twin ? ['d', id, parts, rows[i]?.key ?? ''] : ['d', id, parts]);
     }
   }
   return rows.map((row, i) => ({
@@ -509,7 +515,7 @@ function pilePos(u: number, o: PileOptions): number {
 interface Part {
   readonly mark: CategoryRow;
   readonly slot: number;
-  /** Signed extent in units (percent: the share). */
+  /** Percent: the share; else 0 (the extent comes from the cumulative ends). */
   readonly ext: number;
   readonly merge: boolean;
 }
@@ -538,54 +544,79 @@ export function stackPile(c: CategoryPlan, groups: readonly Group[], o: PileOpti
   const noData = parts.filter((p) => !Number.isFinite(p.mark.value)).map((p) => p.mark);
   const finite = parts.filter((p) => Number.isFinite(p.mark.value));
   const whole = scaledSum(finite.map((p) => p.mark.value));
-  const extentOf = (v: number): number => {
-    if (o.percent) return whole.sum === 0 ? 0 : v / whole.scale / whole.sum;
-    return inUnits(scaledSum([v]), o.valueScale);
-  };
+  const share = (v: number): number => (whole.sum === 0 ? 0 : v / whole.scale / whole.sum);
   const bounds = o.bounds ?? null;
+  // A cumulative end in units: clamped to the fixed bounds first (unclamped Scaled compares), so
+  // a part far past a tiny fixed range lies at the axis edge, never at ∞ or 0 × ∞.
+  const units = (x: Scaled): number => {
+    let y = x;
+    if (bounds !== null) {
+      if (compareScaled(y, bounds.min) < 0) y = bounds.min;
+      else if (compareScaled(y, bounds.max) > 0) y = bounds.max;
+    }
+    return inUnits(y, o.valueScale);
+  };
   const pile = (sign: 1 | -1): Segment[] => {
     const own = finite.filter((p) => (sign > 0 ? p.mark.value >= 0 : p.mark.value < 0));
     // Pass 1: each part where it lies before any merge, for its size and its clipping.
-    let from = 0;
     let end: Scaled = ZERO;
+    let at1 = 0;
     const cut: Part[] = own.map((p) => {
-      const ext = extentOf(p.mark.value);
-      const to = from + ext;
       const start = end;
       end = scaledAdd(end, p.mark.value);
+      const ext = o.percent ? share(p.mark.value) : 0;
+      const from = o.percent ? at1 : units(start);
+      const to = o.percent ? at1 + ext : units(end);
+      at1 += ext;
       const clipped = bounds !== null && (outsideOf(start, bounds) || outsideOf(end, bounds));
       const px = Math.abs(pilePos(to, o) - pilePos(from, o));
-      from = to;
       const small = o.spanUnits > 0 && !clipped && px < MIN_SEGMENT_PX;
       return { ...p, ext, merge: !isNonOk(p.mark.state) && (p.slot >= MAX_GROUPS || small) };
     });
-    // Pass 2: the kept parts in group order, then `other ±`.
+    // Pass 2: the kept parts in group order, then `other ±`, piled again from 0.
     const out: Segment[] = [];
+    let cum: Scaled = ZERO;
     let at = 0;
-    const place = (mark: CategoryRow, slot: number, ext: number): void => {
-      const to = at + ext;
-      const px = Math.abs(pilePos(to, o) - pilePos(at, o));
-      out.push({ mark, slot, from: at, to, leader: px < MIN_SEGMENT_PX });
-      at = to;
+    const place = (
+      mark: CategoryRow,
+      slot: number,
+      values: readonly number[],
+      ext: number,
+    ): void => {
+      let from: number;
+      let to: number;
+      if (o.percent) {
+        from = at;
+        to = at + ext;
+        at = to;
+      } else {
+        from = units(cum);
+        for (const v of values) cum = scaledAdd(cum, v);
+        to = units(cum);
+      }
+      const px = Math.abs(pilePos(to, o) - pilePos(from, o));
+      out.push({ mark, slot, from, to, leader: px < MIN_SEGMENT_PX });
     };
-    for (const p of cut) if (!p.merge) place(p.mark, p.slot, p.ext);
+    for (const p of cut) if (!p.merge) place(p.mark, p.slot, [p.mark.value], p.ext);
     const merged = cut.filter((p) => p.merge);
     if (merged.length > 0) {
-      const sum = scaledValue(scaledSum(merged.map((p) => p.mark.value))).value;
+      const values = merged.map((p) => p.mark.value);
       const other: CategoryRow = {
         key: `${sign > 0 ? 'other+' : 'other-'}:${c.key}`,
         labels: {},
         name: t(sign > 0 ? 'bar.otherPlus' : 'bar.otherMinus', { n: merged.length }),
-        value: sum,
+        value: scaledValue(scaledSum(values)).value,
         state: null,
         baseline: null,
         anomaly: null,
         members: merged.map((p) => member(p.mark)),
       };
-      const ext = o.percent
-        ? merged.reduce((a, p) => a + p.ext, 0)
-        : inUnits(scaledSum(merged.map((p) => p.mark.value)), o.valueScale);
-      place(other, -1, ext);
+      place(
+        other,
+        -1,
+        values,
+        merged.reduce((a, p) => a + p.ext, 0),
+      );
     }
     return out;
   };

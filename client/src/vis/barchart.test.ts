@@ -503,7 +503,8 @@ describe('unit:stack-other (fit)', () => {
     const m = gmodel(r, { categoryBy: 'c', groupBy: 'g', groupMode: 'stacked', min: 0, max: 1 });
     const f = pending(fitBarchart(m, cellOf(200), m6));
     const g = f.grouped;
-    expect(compareScaled(g.valueScale, scaledSum([1e308]))).toBeGreaterThanOrEqual(0);
+    // Fixed bounds alone set the value scale (#434 review r1): the parts are clamped to them.
+    expect(compareScaled(g.valueScale, scaledSum([1]))).toBe(0);
     expect(Number.isFinite(g.domain.min) && Number.isFinite(g.domain.max)).toBe(true);
     expect(Number.isFinite(g.spanUnits) && g.spanUnits > 0).toBe(true);
     const o = {
@@ -522,6 +523,35 @@ describe('unit:stack-other (fit)', () => {
       expect([s.from, s.to, pos(s.from), pos(s.to)].every(Number.isFinite)).toBe(true);
     expect(f.planned.coverage.outside).toBe(2);
     expect(inUnits(scaledSum([1]), g.valueScale)).toBe(g.domain.max);
+  });
+
+  it('a tiny fixed range below a 1e308 part: a usable span, the part clipped at the edge', () => {
+    const r = oneCategory([1e308]);
+    const m = gmodel(r, {
+      categoryBy: 'c',
+      groupBy: 'g',
+      groupMode: 'stacked',
+      min: 0,
+      max: 1e-100,
+    });
+    const f = pending(fitBarchart(m, cellOf(200), m6));
+    const g = f.grouped;
+    expect(g.spanUnits).toBeGreaterThan(0);
+    expect(g.domain).toEqual({ min: 0, max: 1 });
+    expect(f.planned.coverage.outside).toBe(1);
+    const o = {
+      along: 200,
+      domain: g.domain,
+      spanUnits: g.spanUnits,
+      percent: false,
+      valueScale: g.valueScale,
+      bounds: { min: scaledSum([0]), max: scaledSum([1e-100]) },
+    };
+    const p = stackPile(must(g.categories[0]).plan, g.groups, o);
+    const pos = (u: number) => Math.min(Math.max(((u - g.domain.min) / g.spanUnits) * 200, 0), 200);
+    expect(p.up.map((s) => [s.from, s.to])).toEqual([[0, 1]]);
+    expect(p.up.map((s) => Math.abs(pos(s.to) - pos(s.from)))).toEqual([200]);
+    expect(p.up.every((s) => Number.isFinite(s.from) && Number.isFinite(s.to))).toBe(true);
   });
 
   it('percent: shares; a negative or NaN part falls back to stacked', () => {

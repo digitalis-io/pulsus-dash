@@ -409,19 +409,31 @@ function fitGrouped(
     lo = scaledSum([finite(fixed.min)]);
     hi = scaledSum([finite(fixed.max)]);
   }
-  // M bounds every domain end, mark and pile end, before any layout arithmetic.
+  // M bounds every domain end, mark and pile end, before any layout arithmetic. With fixed bounds
+  // the domain ends alone set it: every mark and pile end is clamped to them before it is put in
+  // units (`stackPile`, `toUnits`), so a nonzero fixed span never underflows to 0.
   let big = abs(lo);
   const grow = (x: Scaled): void => {
     if (compareScaled(abs(x), big) > 0) big = abs(x);
   };
   grow(hi);
-  if (!percent) {
+  if (!percent && fixed === null) {
     if (stacked) for (const p of piles) [p.up, p.down].forEach(grow);
     else markValues().forEach(grow);
   }
   const valueScale = compareScaled(big, ZERO) > 0 ? big : ONE;
   const domain: ValueRange = { min: inUnits(lo, valueScale), max: inUnits(hi, valueScale) };
   const spanUnits = domain.max - domain.min;
+  const clampLo = lo;
+  const clampHi = hi;
+  const toUnits = (x: Scaled): number => {
+    let y = x;
+    if (fixed !== null) {
+      if (compareScaled(y, clampLo) < 0) y = clampLo;
+      else if (compareScaled(y, clampHi) > 0) y = clampHi;
+    }
+    return inUnits(y, valueScale);
+  };
   // One axis row per drawn category, valued by its domain end in units, for the label stages.
   const axisRows: CategoryRow[] = drawn.map((c, i) => {
     const p = piles[i] ?? { up: ZERO, down: ZERO };
@@ -430,8 +442,8 @@ function fitGrouped(
       : percent
         ? 1
         : stacked
-          ? inUnits(compareScaled(abs(p.down), p.up) > 0 ? p.down : p.up, valueScale)
-          : inUnits(scaledSum([c.value]), valueScale);
+          ? toUnits(compareScaled(abs(p.down), p.up) > 0 ? p.down : p.up)
+          : toUnits(scaledSum([c.value]));
     return {
       key: c.key,
       labels: {},

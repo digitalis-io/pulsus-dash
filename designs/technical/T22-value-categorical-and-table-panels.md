@@ -736,7 +736,9 @@ panel `stacked` (one value axis), with the notice `Negative values: shown as sta
 part is never piled (it is listed as no data). An `other ±` is keyed `other+:`/`other-:` and the
 category key, with state null. Totals are overflow-safe (#434): a sum is kept as `scale × sum`
 (`scale` the largest \|part\|), the value scale bounds every domain end, mark and pile end so
-every position and extent is at most 1 in units, pixel positions are clamped to the axis after
+every position and extent is at most 1 in units (with fixed bounds, the fixed ends alone set it and
+every mark and pile end is clamped to them before it is put in units, so a nonzero fixed span never
+underflows), pixel positions are clamped to the axis after
 the ratio, so a 1e308 pile, a tiny span or a fixed range far below the values lays out finite;
 `outside` counts compare the unclamped totals, and a clipped part is never merged by its size. A
 total that overflows reads `≥`. The stacked total is a `text-secondary` label at the end of each

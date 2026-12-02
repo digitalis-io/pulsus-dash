@@ -275,6 +275,18 @@ describe('unit:grouped-plan (scaled)', () => {
     });
   });
 
+  it('identical labels in a slot beside a differing mark: three distinct group keys', () => {
+    const rows = [
+      row(fkey(1), 'a eu', 1, { c: 'a', g: 'eu' }),
+      row(fkey(2), 'a eu', 2, { c: 'a', g: 'eu' }),
+      row(fkey(3), 'a eu pod', 3, { c: 'a', g: 'eu', pod: 'x' }),
+    ];
+    const keys = groupMarks(rows, 'g', 'c').map((m) => m.groupKey);
+    expect(new Set(keys).size).toBe(3);
+    const marks = groupMarks(rows, 'g', 'c');
+    expect(new Set(groupOrder(marks, 'g').map((x) => x.name)).size).toBe(3);
+  });
+
   it('scaled order: magnitudes past MAX_VALUE still order the groups', () => {
     const rows = [
       row(fkey(1), 'a g1', 1e308, { c: 'a', g: 'g1' }),

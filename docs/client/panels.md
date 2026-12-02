@@ -928,7 +928,8 @@ without the group label (`version` on `sum by (version, region)`); mark names st
    label value (`['s', pairs]`, its sorted label pairs without `by`, when there is no label) and
    the group `['g', id]` of its `by` value, `id` being `['a']` (absent), `['e']` (`''`) or
    `['v', raw]`. Marks sharing a (category, group) slot get `['d', id, [[k, id], …]]` from their
-   shortest distinguishing labels (T22-004), plus the series key when their labels are the same:
+   shortest distinguishing labels (T22-004), plus the series key when another mark in the slot has
+   the same labels (a multi-query panel's refs):
    each becomes its own group, and marks are never summed. Names are display only and never keys:
    a literal value `eu · pod="a"` and a generated one stay two groups (`(1)`, `(2)` in key order).
 2. `groupOrder(marks, by)`: groups by Σ|v| over their finite marks (descending), then name, then
@@ -956,7 +957,7 @@ multiplies up), `scaledValue` (±`MAX_VALUE` and `atLeast` when it overflows; a 
 | Category cap | `capMarks(categories, cap, compareScaled on totals)` (T22-006: max, min, worst, then sort order) |
 | Percent fallback | a drawn part negative or not finite → the panel is `stacked`, `percentFallback` (`Negative values: shown as stacked`) |
 | Domain ends | fixed `min`/`max` (`resolveBounds`) else min(0, …), max(0, …) over the thresholds and the drawn marks (grouped) or the pile ends Σ⁺ and Σ⁻ (stacked); percent always [0, 1] (shares: no thresholds, no fixed bounds) |
-| Value scale | M, the largest of the ends, the drawn marks and the pile ends; `{1, 1}` when 0. `domain` is in units of M, so within [−1, 1] |
+| Value scale | auto: M, the largest of the ends, the drawn marks and the pile ends; fixed bounds: the larger fixed end alone, every mark and pile end clamped to the bounds (unclamped Scaled compares count `outside`) before it is put in units, so a nonzero fixed span never underflows; `{1, 1}` when 0. `domain` is in units of M, so within [−1, 1] |
 | Positions | `pos(u) = clamp((u − domain.min) / spanUnits × along, 0, along)`; 0 with no span; never NaN |
 | Label stages | names, then value labels, then `tooSmall`, on one axis row per drawn category |
 
