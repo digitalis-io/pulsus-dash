@@ -93,16 +93,16 @@ export interface LimitsSource {
   current(): Limits;
   /** The bootstrap's caps over HTTP/2 or HTTP/3; undefined: none (an old BFF). */
   configure(multiplexed: Limits | undefined): void;
+  /** `cb` runs when `current()` changes on its own (a new protocol class); one listener. */
+  onChange(cb: () => void): void;
 }
 
 /** Fixed caps (tests, a single-request harness): `configure` is ignored. */
 export const fixedLimits = (l: Limits): LimitsSource => ({
   current: () => l,
   configure: () => undefined,
+  onChange: () => undefined,
 });
-
-/** The protocol the caps follow is refreshed from the latest entry at most this often. */
-const DETECT_RETRY_MS = 1_000;
 
 /**
  * Calls `cb` with each batch of resource entries, the buffered ones first. False: no
@@ -136,42 +136,38 @@ const pageOrigin = (): string => {
  * most recently completed entry of this app's own API (a running maximum of `completedAt` across
  * batches); its `nextHopProtocol` decides the caps (`limitsFor`): `h2`
  * or `h3` the configured ones, anything else (`http/1.1`, empty, unknown, no observer) HTTP/1.1's.
- * Nothing latches: the protocol is re-read at most once a second, so a drop takes effect on a pump
- * after that (running jobs are not aborted; the scheduler stops filling above the lower cap).
+ * Event-driven and with no latch: a batch that changes the protocol's class (multiplexed or not)
+ * calls `onChange` at once, and the scheduler pumps in a microtask. A drop takes effect on that
+ * pump (running jobs are not aborted; the scheduler stops filling above the lower cap).
  */
 export function connectionLimits(
   io: {
     readonly observe?: ObserveResources;
-    readonly now?: () => number;
     readonly origin?: string;
   } = {},
 ): LimitsSource {
-  const now = io.now ?? (() => performance.now());
   const origin = io.origin ?? pageOrigin();
   let latest: string | undefined;
   let latestAt = -Infinity;
+  let multiplexed: Limits | undefined;
+  let changed: () => void = () => undefined;
+  const isMultiplexed = (p: string | undefined): boolean => p === 'h2' || p === 'h3';
   (io.observe ?? observeResources)((entries) => {
     // A running maximum across batches: an entry that completed earlier never overrides a later one.
     const e = latestApiEntry(entries, origin);
-    if (e !== undefined && completedAt(e) >= latestAt) {
-      latestAt = completedAt(e);
-      latest = known(e.nextHopProtocol);
-    }
+    if (e === undefined || completedAt(e) < latestAt) return;
+    const was = isMultiplexed(latest);
+    latestAt = completedAt(e);
+    latest = known(e.nextHopProtocol);
+    if (isMultiplexed(latest) !== was) changed();
   });
-  let protocol: string | undefined;
-  let checkedAt = -Infinity;
-  let multiplexed: Limits | undefined;
   return {
-    current() {
-      const t = now();
-      if (t - checkedAt >= DETECT_RETRY_MS) {
-        checkedAt = t;
-        protocol = latest;
-      }
-      return limitsFor(protocol, multiplexed);
-    },
+    current: () => limitsFor(latest, multiplexed),
     configure(l) {
       multiplexed = l;
+    },
+    onChange(cb) {
+      changed = cb;
     },
   };
 }
@@ -236,6 +232,10 @@ export function createScheduler(limits: LimitsSource = connectionLimits()): Sche
   let execSeq = 0;
   let pumpQueued = false;
   let pumping = false;
+  // A protocol change refills (or stops filling) at once, with no other scheduler event.
+  limits.onChange(() => {
+    schedule();
+  });
 
   const lowRunning = (): number => {
     let n = 0;

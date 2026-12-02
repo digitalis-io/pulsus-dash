@@ -268,18 +268,15 @@ describe('connection limits (#554)', () => {
   const observed = (origin = ORIGIN) => {
     let cb: (entries: readonly { name: string; nextHopProtocol?: string }[]) => void = () =>
       undefined;
-    const clock = { t: 0 };
     const src = connectionLimits({
       observe: (f) => {
         cb = f;
         return true;
       },
-      now: () => clock.t,
       origin,
     });
     return {
       src,
-      clock,
       emit: (...e: { name: string; nextHopProtocol?: string }[]) => {
         cb(e);
       },
@@ -287,15 +284,12 @@ describe('connection limits (#554)', () => {
   };
 
   it('connection limits from Resource Timing and the bootstrap', () => {
-    const { src, clock, emit } = observed();
+    const { src, emit } = observed();
     // Unknown protocol, no configured caps.
     expect(src.current()).toEqual(HTTP1_LIMITS);
     src.configure(H2);
     expect(src.current()).toEqual(HTTP1_LIMITS);
     emit(api('h2'));
-    // Re-read at most once a second.
-    expect(src.current()).toEqual(HTTP1_LIMITS);
-    clock.t = 1_000;
     expect(src.current()).toEqual(H2);
     // The caps follow the bootstrap.
     src.configure(undefined);
@@ -304,7 +298,6 @@ describe('connection limits (#554)', () => {
     expect(src.current()).toEqual(MULTIPLEXED_LIMITS);
     // Foreign entries and other paths never count.
     emit(api('http/1.1', '/api/dash/v1/me', 'https://elsewhere.example'), api('', '/assets/a.js'));
-    clock.t = 2_000;
     expect(src.current()).toEqual(MULTIPLEXED_LIMITS);
   });
 
@@ -314,7 +307,6 @@ describe('connection limits (#554)', () => {
     h2ThenUnknown.emit(api('h2'));
     expect(h2ThenUnknown.src.current()).toEqual(H2);
     h2ThenUnknown.emit(api('', '/api/dash/v1/me'));
-    h2ThenUnknown.clock.t = 1_000;
     expect(h2ThenUnknown.src.current()).toEqual(HTTP1_LIMITS);
 
     const h2ThenH1 = observed();
@@ -323,7 +315,6 @@ describe('connection limits (#554)', () => {
     expect(h2ThenH1.src.current()).toEqual(HTTP1_LIMITS);
     h2ThenH1.emit(api('h2'));
     h2ThenH1.emit(api('http/1.1'));
-    h2ThenH1.clock.t = 1_000;
     expect(h2ThenH1.src.current()).toEqual(HTTP1_LIMITS);
 
     const h1ThenH2 = observed();
@@ -331,18 +322,17 @@ describe('connection limits (#554)', () => {
     h1ThenH2.emit(api('http/1.1'));
     expect(h1ThenH2.src.current()).toEqual(HTTP1_LIMITS);
     h1ThenH2.emit(api('h3', '/api/dash/v1/me'));
-    h1ThenH2.clock.t = 1_000;
     expect(h1ThenH2.src.current()).toEqual(H2);
   });
 
   it('no observer: HTTP/1.1 caps', () => {
-    const src = connectionLimits({ observe: () => false, now: () => 0, origin: ORIGIN });
+    const src = connectionLimits({ observe: () => false, origin: ORIGIN });
     src.configure(H2);
     expect(src.current()).toEqual(HTTP1_LIMITS);
   });
 
   it('the scheduler reads its limits when it pumps', async () => {
-    const { src, clock, emit } = observed();
+    const { src, emit } = observed();
     const s = createScheduler(src);
     const ctrls = new Map<string, { finish: () => void; aborted: boolean }>();
     const job = (key: string) => ({
@@ -361,18 +351,42 @@ describe('connection limits (#554)', () => {
     await flush();
     expect(s.stats().inFlight).toBe(6);
     emit(api('h2'));
-    clock.t = 1_000;
     // Configuring the caps refills the freed slots without a new submit.
     s.configure(MULTIPLEXED_LIMITS);
     await flush();
     expect(s.stats().inFlight).toBe(16);
     // A drop to HTTP/1.1 aborts nothing; the scheduler stops filling above 6.
     emit(api('http/1.1', '/api/dash/v1/me'));
-    clock.t = 2_000;
     ctrls.get('i0')?.finish();
     await flush();
     expect(s.stats().inFlight).toBe(15);
     expect([...ctrls.values()].some((c) => c.aborted)).toBe(false);
+  });
+
+  it('an observer delivery alone refills or stops filling', async () => {
+    const { src, emit } = observed();
+    src.configure(MULTIPLEXED_LIMITS);
+    const s = createScheduler(src);
+    const done = new Map<string, () => void>();
+    const run = (key: string) => () =>
+      new Promise<void>((resolve) => {
+        done.set(key, resolve);
+      });
+    for (let i = 0; i < 30; i++) {
+      const key = `i${String(i)}`;
+      s.submit({ key, cls: 'interactive', run: run(key) });
+    }
+    await flush();
+    expect(s.stats().inFlight).toBe(6);
+    // h2 arrives: the queued jobs start up to the configured cap, no submit or finish needed.
+    emit(api('h2'));
+    await flush();
+    expect(s.stats().inFlight).toBe(16);
+    // http/1.1 arrives: the very next pump uses 6/4, so a finished job is not replaced.
+    emit(api('http/1.1', '/api/dash/v1/me'));
+    done.get('i0')?.();
+    await flush();
+    expect(s.stats().inFlight).toBe(15);
   });
 
   it('the most recently completed own entry wins, across batches', () => {
@@ -394,7 +408,6 @@ describe('connection limits (#554)', () => {
     two.emit(at('http/1.1', 10, 400));
     expect(two.src.current()).toEqual(H2);
     two.emit(at('', 50, 700));
-    two.clock.t = 1_000;
     expect(two.src.current()).toEqual(HTTP1_LIMITS);
     // Without responseEnd: startTime + duration.
     expect(
@@ -409,7 +422,7 @@ describe('connection limits (#554)', () => {
   });
 
   it('after a drop, queued interactive work waits for the lower cap', async () => {
-    const { src, clock, emit } = observed();
+    const { src, emit } = observed();
     src.configure(MULTIPLEXED_LIMITS);
     emit(api('h2'));
     const s = createScheduler(src);
@@ -441,7 +454,6 @@ describe('connection limits (#554)', () => {
     expect(s.stats()).toMatchObject({ inFlight: 16, lowInFlight: 10 });
     // The caps drop to 6/4 while 16 run: a new interactive job neither preempts nor starts.
     emit(api('http/1.1', '/api/dash/v1/me'));
-    clock.t = 1_000;
     submit('c', 'interactive');
     await flush();
     expect(jobs.get('c')?.started).toBe(0);

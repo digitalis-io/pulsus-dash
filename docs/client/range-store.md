@@ -170,9 +170,11 @@ N/L depend on how the browser reaches the API (#554):
   `h2` or `h3` the configured caps; `http/1.1`, an empty value (a cache hit, a response without
   timing data) or anything else HTTP/1.1's, with no fallback to an older entry. Without
   `PerformanceObserver` the caps stay 6 / 4.
-- **No latch.** The protocol is re-read at most once a second, at the scheduler's next pump after
-  that. A drop (for example a later response over HTTP/1.1) lowers the caps: running jobs are not
-  aborted, the scheduler only stops filling above the lower cap.
+- **Event-driven, no latch.** `current()` reads the observer's latest value directly. An observer
+  batch that changes the protocol's class (`h2`/`h3` or not) calls the source's `onChange`, and
+  the scheduler pumps in a microtask with no other event: queued jobs start up to the new cap, or a
+  drop (for example a later response over HTTP/1.1) applies on that pump. Running jobs are not
+  aborted; the scheduler only stops filling above the lower cap.
 - **Configuration.** `useRangeStore` hands each session's `http2Limits` to `scheduler.configure`,
   which refills freed room at once. `toSession` keeps them only within the server's bounds (N 6 to
   64, L 1 to N − 1); absent (an older BFF, the stub) or out of bounds, the caps stay 6 / 4 over
