@@ -21,7 +21,7 @@ import { useApi } from '../app/providers';
 import type { RunAt } from '../vis/useComparisonLayers';
 import { useRangeStore } from '../data/useRangeStore';
 import { chunkable, planRangeView } from '../boards/rangeView';
-import { StoreBypass, type Assembled } from '../data/rangeStore';
+import { StoreBypass, type Assembled, type RangeView } from '../data/rangeStore';
 import type { PlannedQuery, RankStat } from '../data/decode';
 import { rankedKind, rankToSend, type RankBy } from '../boards/rank';
 import type { LabelFilter } from '../api/types';
@@ -171,6 +171,9 @@ export function useExploreRun(a: RunInput): ExploreRun {
   const rank = kind === 'range' && rankedKind(vis) ? rankToSend(vis, a.rankBy, q) : null;
   const refusal = useMemo(() => refusalOf(q), [q]);
   const widthRef = useRef(a.widthPx);
+  // The view the query function last loaded from the store: a refetch begun before this render
+  // (Refresh now, Run) loads the previous view (#561).
+  const loadingRef = useRef<RangeView | null>(null);
   useLayoutEffect(() => {
     widthRef.current = a.widthPx;
   });
@@ -291,6 +294,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
       if (kind === 'range') {
         if (view !== null) {
           try {
+            loadingRef.current = view;
             const held = await store.load(owner, view, signal);
             return fromAssembly(held, Math.round(performance.now() - t0));
           } catch (e) {
@@ -333,7 +337,8 @@ export function useExploreRun(a: RunInput): ExploreRun {
     setRunSeq((n) => n + 1);
     void queryClient.cancelQueries({ queryKey: key, exact: true }).then(() => refetch());
   }, [queryClient, key, refetch]);
-  // A same-key view the held data no longer satisfies (Run, Refresh now): load again.
+  // A same-key view the held data no longer satisfies (Run, Refresh now): load again. A load in
+  // flight for an older view is superseded at once, not awaited (#561).
   const behind =
     view !== null &&
     query.data !== undefined &&
@@ -341,7 +346,8 @@ export function useExploreRun(a: RunInput): ExploreRun {
     !store.fresh(view);
   const fetchingNow = query.isFetching;
   useEffect(() => {
-    if (behind && !fetchingNow) void refetch({ cancelRefetch: true });
+    if (!behind || (fetchingNow && loadingRef.current === view)) return;
+    void refetch({ cancelRefetch: true });
   }, [behind, view, fetchingNow, refetch]);
 
   const [last, setLast] = useState<Last | null>(null);
