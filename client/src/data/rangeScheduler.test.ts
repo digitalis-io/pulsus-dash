@@ -3,7 +3,9 @@ import {
   HTTP1_LIMITS,
   MULTIPLEXED_LIMITS,
   apiProtocol,
+  connectionLimits,
   createScheduler,
+  fixedLimits,
   limitsFor,
   type FetchPriority,
   type Limits,
@@ -21,7 +23,7 @@ interface Probe {
 
 /** Jobs that run until the test finishes them; counts what runs. */
 function harness(limits: Limits) {
-  const s = createScheduler(() => limits);
+  const s = createScheduler(fixedLimits(limits));
   const probes = new Map<string, Probe>();
   const running = new Set<string>();
   let maxRunning = 0;
@@ -124,7 +126,7 @@ describe.each([
 
   it('sustained interactive', async () => {
     // Virtual time: each job ends 50 ms after it starts; the test steps 10 ms at a time.
-    const s = createScheduler(() => L);
+    const s = createScheduler(fixedLimits(L));
     let now = 0;
     const due: { at: number; done: () => void }[] = [];
     const sleep50 = (signal: AbortSignal) =>
@@ -147,7 +149,8 @@ describe.each([
         cls: 'interactive',
         run: async (signal) => {
           interactiveRunning++;
-          if (lowQueued > 0 && interactiveRunning > MAX_IN_FLIGHT - 1) interactiveOverReserve = true;
+          if (lowQueued > 0 && interactiveRunning > MAX_IN_FLIGHT - 1)
+            interactiveOverReserve = true;
           try {
             await sleep50(signal);
           } finally {
@@ -174,11 +177,7 @@ describe.each([
     }
     for (let i = 0; i < 2 * MAX_IN_FLIGHT; i++) interactive();
     for (now = 0; now < 2000; now += 10) {
-      for (
-        let n = 0;
-        n < MAX_IN_FLIGHT && s.stats().queued - lowQueued < MAX_IN_FLIGHT;
-        n++
-      )
+      for (let n = 0; n < MAX_IN_FLIGHT && s.stats().queued - lowQueued < MAX_IN_FLIGHT; n++)
         interactive();
       for (const d of due.filter((x) => x.at <= now)) {
         due.splice(due.indexOf(d), 1);
@@ -217,13 +216,17 @@ describe('rangeScheduler (#304 §4.6, §A.10)', () => {
 });
 
 describe('connection limits (#554)', () => {
+  const H2 = { inFlight: 24, lowInFlight: 12 };
+
   it('limits by protocol', () => {
-    expect(limitsFor('http/1.1')).toEqual({ inFlight: 6, lowInFlight: 4 });
-    expect(limitsFor(undefined)).toEqual({ inFlight: 6, lowInFlight: 4 });
-    expect(limitsFor('')).toEqual({ inFlight: 6, lowInFlight: 4 });
-    expect(limitsFor('http/1.0')).toEqual({ inFlight: 6, lowInFlight: 4 });
-    expect(limitsFor('h2')).toEqual({ inFlight: 16, lowInFlight: 10 });
-    expect(limitsFor('h3')).toEqual({ inFlight: 16, lowInFlight: 10 });
+    for (const p of ['http/1.1', 'http/1.0', '', undefined]) {
+      expect(limitsFor(p, MULTIPLEXED_LIMITS)).toEqual({ inFlight: 6, lowInFlight: 4 });
+    }
+    expect(limitsFor('h2', MULTIPLEXED_LIMITS)).toEqual({ inFlight: 16, lowInFlight: 10 });
+    expect(limitsFor('h3', MULTIPLEXED_LIMITS)).toEqual({ inFlight: 16, lowInFlight: 10 });
+    expect(limitsFor('h2', H2)).toEqual(H2);
+    // No configured caps (an old BFF's bootstrap): HTTP/1.1's.
+    expect(limitsFor('h2', undefined)).toEqual(HTTP1_LIMITS);
   });
 
   it('protocol of the latest API response', () => {
@@ -248,15 +251,48 @@ describe('connection limits (#554)', () => {
     expect(apiProtocol([{ name: 'not a url', nextHopProtocol: 'h2' }])).toBeUndefined();
   });
 
+  it('connection limits from Resource Timing and the bootstrap', () => {
+    let entries: { name: string; nextHopProtocol: string }[] = [];
+    let t = 0;
+    const src = connectionLimits({ entries: () => entries, now: () => t });
+    // Unknown protocol, no configured caps.
+    expect(src.current()).toEqual(HTTP1_LIMITS);
+    src.configure(H2);
+    expect(src.current()).toEqual(HTTP1_LIMITS);
+    entries = [{ name: 'https://d.example/api/dash/v1/bootstrap', nextHopProtocol: 'h2' }];
+    // Rechecked at most once a second while unknown.
+    expect(src.current()).toEqual(HTTP1_LIMITS);
+    t = 1_000;
+    expect(src.current()).toEqual(H2);
+    // The protocol is fixed once seen; the caps follow the bootstrap.
+    entries = [];
+    src.configure(undefined);
+    expect(src.current()).toEqual(HTTP1_LIMITS);
+    src.configure(MULTIPLEXED_LIMITS);
+    expect(src.current()).toEqual(MULTIPLEXED_LIMITS);
+
+    const h1 = connectionLimits({
+      entries: () => [
+        { name: 'https://d.example/api/dash/v1/bootstrap', nextHopProtocol: 'http/1.1' },
+      ],
+      now: () => 0,
+    });
+    h1.configure(H2);
+    expect(h1.current()).toEqual(HTTP1_LIMITS);
+  });
+
   it('the scheduler reads its limits when it pumps', async () => {
-    let limits = HTTP1_LIMITS;
-    const s = createScheduler(() => limits);
+    let entries: { name: string; nextHopProtocol: string }[] = [];
+    let t = 0;
+    const s = createScheduler(connectionLimits({ entries: () => entries, now: () => t }));
     const run = () => new Promise<void>(() => undefined);
     for (let i = 0; i < 20; i++) s.submit({ key: `i${String(i)}`, cls: 'interactive', run });
     await flush();
     expect(s.stats().inFlight).toBe(6);
-    limits = MULTIPLEXED_LIMITS;
-    s.submit({ key: 'x', cls: 'interactive', run });
+    entries = [{ name: 'https://d.example/api/dash/v1/bootstrap', nextHopProtocol: 'h2' }];
+    t = 5_000;
+    // Configuring the caps refills the freed slots without a new submit.
+    s.configure(MULTIPLEXED_LIMITS);
     await flush();
     expect(s.stats().inFlight).toBe(16);
   });
