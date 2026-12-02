@@ -679,10 +679,13 @@ and `dur_p50_ms` becomes `dur_sum_ms bigint` because a median cannot be merged b
 `rclass` is `bigint` and the counters are `NOT NULL`. `alert_events` loses the `(created_at)` index,
 which the dispatcher (#572) adds back led by `org_id`. The `(shard, org_id)` index waits for
 sharding (§12 of ADR-0073): it breaks the org-first index convention, and n = 1 scans every rule
-anyway. `rules_for_eval` returns `uid`, `owner_sa_id`, `owner_team_id` and `last_eval_at` as well,
-and needs a `FOR SELECT TO pulsus_owner` policy on `alert_rules` that holds only inside a
-`pulsus_owner` definer called by another role (`session_user <> current_user`), because RLS is
-forced on the owner. The alerting leaves (`alert_transitions_r13` monthly, `rule_eval_stats_r30`
+anyway. `alert_instances` also stores `series_labels` (the series labels alone), so a rule version
+that changes its labels relabels the known instances. `rules_for_eval` returns `uid`,
+`owner_sa_id`, `owner_team_id` and `last_eval_at` as well. No policy reads `alert_rules` across
+organisations: the definer binds each organisation in turn as `Db::tx` does and selects under
+`org_isolation`; only the organisation list is read through a `FOR SELECT TO pulsus_owner` policy
+on `orgs` that holds while `pulsus.rules_for_eval` is `on`, which the function sets around that
+read. The alerting leaves (`alert_transitions_r13` monthly, `rule_eval_stats_r30`
 daily) are kept by `pulsus_alerting_partitions_maintain()`, built like the audit function.
 
 - **Coordination tables are infrastructure**, not tenant data: `job_leases` and `members` carry no
@@ -1481,5 +1484,5 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.9-rc | 2026-11-25 | #181 ([T24](T24-geo-schematic-and-widget-panels.md) part B2, migration 5): §4.4 `annotations` gains `entity jsonb` and `annotations_entity_pair` (`NOT VALID`, validated by I7 in the next release); `entity_key` is the canonical `EntityId` (T12-010) when the change has an entity; the list, create and delete statements each hold the data scope (T12-018) |
 | 1.10-rc | 2026-11-30 | [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md) (alerts on charts and standalone): §4.6 `alert_rules.title`, the spec gains `filters`, `fan_out` and optional `links`, and the derived `alert_rule_links` table, written by rule saves and recomputed by board saves in the same transaction ([T16](T16-alert-evaluator.md) §4.17) |
 | 1.11-rc | 2026-12-02 | [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) (leader-elected alerting): §4.6 `job_leases` gains `acquired_at` and `renewed_at`, seeded `alerting/leader` and `alerting/watchdog` rows; `members` gains `name`, `started_at`, `stats` and NOT NULLs; `alert_events.idem_key` unique per org and `fencing` nullable for human flag rows; `delivery_jobs` gains `idem_key`, `claim_token`, `claim_expires_at`, `done_at`; `rules_for_eval(n, k)` replaces `rules_for_shard`; T11-011 requires the `FOR SHARE` lease-row guard and a token unchanged by renewal. Removed: `evaluator_members`, `rule_shard_leases`, `dispatch_leases` |
-| 1.13-rc | 2026-12-02 | #569 (migration 9): §4.6 `alert_instances` gains `eval_state`, `history_since`, `is_placeholder` and `idle_since`; `rule_eval_stats.missed_ticks` becomes `missed_ranges` (grid ranges), it gains `late`, and `dur_p50_ms` becomes `dur_sum_ms`; `alert_events` loses the `(created_at)` index (#572 adds an org-led one); the `(shard, org_id)` index waits for sharding; `rules_for_eval` returns `uid`, `owner_sa_id`, `owner_team_id`, `last_eval_at` and needs an owner policy scoped to definers; §4.13.1 `alert_transitions` gains `data_status` and a deterministic UUIDv8 `id` |
+| 1.13-rc | 2026-12-02 | #569 (migration 9): §4.6 `alert_instances` gains `eval_state`, `history_since`, `is_placeholder` and `idle_since`; `rule_eval_stats.missed_ticks` becomes `missed_ranges` (grid ranges), it gains `late`, and `dur_p50_ms` becomes `dur_sum_ms`; `alert_events` loses the `(created_at)` index (#572 adds an org-led one); the `(shard, org_id)` index waits for sharding; `alert_instances` gains `series_labels`; `rules_for_eval` returns `uid`, `owner_sa_id`, `owner_team_id`, `last_eval_at` and binds each organisation in turn (only the organisation list has an owner policy, gated by `pulsus.rules_for_eval`); §4.13.1 `alert_transitions` gains `data_status` and a deterministic UUIDv8 `id` |
 | 1.12-rc | 2026-12-02 | #524 Part A (migration 8): §4.6 the stored `spec` is the T16 §5.3 JSON (camelCase) at `schema_version` 1, replacing the snake_case sketch; `alert_rule_links.link_state` gains `unverified` and defaults to it, `checked_at` is nullable, four CHECKs keep the state columns consistent; the Part A subset note (`bigint`, `deleted_at`, `owner_team_id` null until teams; the `(shard, org_id)` index and `rules_for_eval()` with the evaluator loop) |

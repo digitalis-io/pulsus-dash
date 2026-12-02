@@ -1,7 +1,10 @@
 package eval_test
 
 import (
+	"encoding/json"
 	"errors"
+	"reflect"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -158,6 +161,97 @@ func TestIdleRetention(t *testing.T) {
 			t.Error("the flapping instance x of the damping rule was deleted")
 		} else if st.Flags == 0 && st.Notified == st.State {
 			t.Errorf("x %+v: want flapping or a held change (the reason it is kept)", st)
+		}
+	})
+}
+
+// TestLabelsFollowVersion: a rule version that adds, changes and removes rule labels relabels the
+// known instances (series labels plus the new rule labels), writes them, and they hold across a
+// takeover (code review r1 #3).
+func TestLabelsFollowVersion(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const iv = 30 * time.Second
+		db := newFakeDB()
+		v1 := defaultSpec()
+		v1.Labels = map[string]string{"team": "a", "env": "prod"}
+		id := db.addRule(t, uuid.UUID{}, v1)
+		db.setMark(id, before(id, iv, time.Now()))
+		var mu sync.Mutex
+		value := 1.0
+		src := &evaltest.FakeSource{Fn: func(*eval.Rule, time.Time) (eval.Answer, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			return eval.Answer{Series: []eval.Series{series(jobA, value)}}, nil
+		}}
+		h := newHarness(t, db, src, eval.Options{Workers: 2})
+		t0 := grid(id, iv, time.Now().Add(time.Millisecond))
+		h.until(2*iv, "tick 0", func() bool { return h.committed(id, t0) })
+		labelsOf := func() map[string]string {
+			r, _, ok := db.instance(id, jobA, false)
+			if !ok {
+				t.Fatal("instance a missing")
+			}
+			var m map[string]string
+			if err := json.Unmarshal(r.Labels, &m); err != nil {
+				t.Fatal(err)
+			}
+			return m
+		}
+		if got := labelsOf(); !reflect.DeepEqual(got, map[string]string{"job": "a", "team": "a", "env": "prod"}) {
+			t.Fatalf("v1 labels %v", got)
+		}
+		v2 := v1
+		v2.Labels = map[string]string{"team": "b", "sev": "page"} // team changed, sev added, env removed
+		db.addRule(t, id, v2)
+		if err := h.ev.Refresh(h.ctx); err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]string{"job": "a", "team": "b", "sev": "page"}
+		h.until(2*iv, "tick 1", func() bool { return h.committed(id, t0.Add(iv)) })
+		if got := labelsOf(); !reflect.DeepEqual(got, want) {
+			t.Errorf("labels after v2 %v, want %v", got, want)
+		}
+		if r, _, _ := db.instance(id, jobA, false); string(r.SeriesLabels) != `{"job":"a"}` {
+			t.Errorf("series labels %s, want {\"job\":\"a\"}", r.SeriesLabels)
+		}
+		// Takeover: a new term restores the instance from the store; a transition carries v2's
+		// labels.
+		mu.Lock()
+		value = 0
+		mu.Unlock()
+		db.setFence(2)
+		h.until(2*iv, "tick 2", func() bool { return h.committed(id, t0.Add(2*iv)) })
+		db.mu.Lock()
+		defer db.mu.Unlock()
+		var events int
+		for _, ev := range db.events {
+			var body struct {
+				To     string            `json:"to"`
+				Labels map[string]string `json:"labels"`
+			}
+			if err := json.Unmarshal(ev.Body, &body); err != nil {
+				t.Fatal(err)
+			}
+			if body.To != "resolved" {
+				continue
+			}
+			events++
+			if !reflect.DeepEqual(body.Labels, want) {
+				t.Errorf("event labels after the takeover %v, want %v", body.Labels, want)
+			}
+		}
+		if events != 1 {
+			t.Errorf("%d resolved events, want 1", events)
+		}
+		for _, tr := range db.trans {
+			if tr.To != "resolved" {
+				continue
+			}
+			var m map[string]string
+			_ = json.Unmarshal(tr.Labels, &m)
+			if !reflect.DeepEqual(m, want) {
+				t.Errorf("transition labels %v, want %v", m, want)
+			}
 		}
 	})
 }

@@ -190,14 +190,15 @@ type EvalStat struct {
 }
 
 // InstanceRow is an alert_instances row as the leader writes it (and, for Rule, LabelsHash,
-// Placeholder, Labels, EvalState, HistorySince and IdleSince, as the evaluator reads it back).
-// Labels and EvalState are JSON; Flags are the DB bits (1 silenced, 2 maintenance, 3 flapping,
+// Placeholder, Labels, SeriesLabels, EvalState, HistorySince and IdleSince, as the evaluator reads
+// it back). Labels (the series labels plus the rule's), SeriesLabels and EvalState are JSON; Flags are the DB bits (1 silenced, 2 maintenance, 3 flapping,
 // 4 stale; bit 0, acked, belongs to the API and is never written by the leader).
 type InstanceRow struct {
 	Rule         uuid.UUID
 	LabelsHash   [8]byte
 	Placeholder  bool
 	Labels       []byte
+	SeriesLabels []byte
 	State        string
 	StateSince   time.Time
 	ActiveAt     *time.Time

@@ -1,6 +1,7 @@
 package eval
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -46,8 +47,11 @@ type instKey struct {
 // instance is one instance's state. It is immutable once in a rule's map: a tick builds new values.
 type instance struct {
 	st           alertcore.InstanceState
-	labels       map[string]string // the stored labels: series labels plus the rule's
+	series       map[string]string // the series labels (the identity; none for the placeholder)
+	seriesJSON   []byte
+	labels       map[string]string // the stored labels: series labels plus the rule's (the rule's win)
 	labelsJSON   []byte
+	labelsOf     int64     // the rule version labels was merged with; 0 = merge again (restored)
 	historySince time.Time // the time of its last transitions row
 	idleSince    time.Time // zero unless absent and idle
 	force        bool      // upsert at the next tick (a delete that skipped it)
@@ -88,19 +92,37 @@ func dbFlags(f alertcore.Flags) int16 {
 	return out
 }
 
-// newInstance is an instance first seen at tick: the series labels plus the rule's (the rule's
-// win); the placeholder has the rule's labels only.
+// newInstance is an instance first seen at tick, with the given series labels (none for the
+// placeholder) merged with the rule's.
 func newInstance(r *Rule, series []keyhash.Label, tick time.Time) (*instance, error) {
-	labels := make(map[string]string, len(series)+len(r.Spec.Labels))
+	sl := make(map[string]string, len(series))
 	for _, l := range series {
-		labels[l.Name] = l.Value
+		sl[l.Name] = l.Value
 	}
+	sj, err := json.Marshal(sl)
+	if err != nil {
+		return nil, fmt.Errorf("eval: series labels: %w", err)
+	}
+	in := &instance{st: alertcore.NewInstance(), series: sl, seriesJSON: sj, historySince: tick}
+	if err := in.merge(r); err != nil {
+		return nil, err
+	}
+	return in, nil
+}
+
+// merge sets the stored labels to the series labels plus the rule's current labels (the rule's
+// win). A known instance is merged again whenever the rule's version changes, so a label the
+// version adds, changes or removes reaches its rows and events.
+func (in *instance) merge(r *Rule) error {
+	labels := make(map[string]string, len(in.series)+len(r.Spec.Labels))
+	maps.Copy(labels, in.series)
 	maps.Copy(labels, r.Spec.Labels)
 	b, err := json.Marshal(labels)
 	if err != nil {
-		return nil, fmt.Errorf("eval: labels: %w", err)
+		return fmt.Errorf("eval: labels: %w", err)
 	}
-	return &instance{st: alertcore.NewInstance(), labels: labels, labelsJSON: b, historySince: tick}, nil
+	in.labels, in.labelsJSON, in.labelsOf = labels, b, r.Version
+	return nil
 }
 
 // restore reads an instance row back (load and reload): its LastEval is at least lastDone, because
@@ -110,14 +132,21 @@ func restore(row core.InstanceRow, lastDone time.Time) (instKey, *instance, erro
 	if err := json.Unmarshal(row.EvalState, &st); err != nil {
 		return instKey{}, nil, fmt.Errorf("eval: instance state: %w", err)
 	}
-	var labels map[string]string
+	var labels, series map[string]string
 	if err := json.Unmarshal(row.Labels, &labels); err != nil {
 		return instKey{}, nil, fmt.Errorf("eval: instance labels: %w", err)
+	}
+	if len(row.SeriesLabels) == 0 {
+		row.SeriesLabels = []byte("{}")
+	}
+	if err := json.Unmarshal(row.SeriesLabels, &series); err != nil {
+		return instKey{}, nil, fmt.Errorf("eval: instance series labels: %w", err)
 	}
 	if !lastDone.IsZero() {
 		st.LastEval = max(st.LastEval, lastDone.UnixMilli())
 	}
-	in := &instance{st: st, labels: labels, labelsJSON: row.Labels, historySince: row.HistorySince}
+	in := &instance{st: st, series: series, seriesJSON: row.SeriesLabels, labels: labels, labelsJSON: row.Labels,
+		historySince: row.HistorySince}
 	if row.IdleSince != nil {
 		in.idleSince = *row.IdleSince
 	}
@@ -250,6 +279,13 @@ func (e *Evaluator) stepInstance(out *result, x input, tms int64) error {
 	st, recs := alertcore.Step(prev, alertcore.TickInput{T: tms, Result: x.res}, r.Core)
 	ni := *x.in
 	ni.st, ni.force = st, false
+	relabelled := false
+	if ni.labelsOf != r.Version {
+		if err := ni.merge(r); err != nil {
+			return err
+		}
+		relabelled = !bytes.Equal(ni.labelsJSON, x.in.labelsJSON)
+	}
 	var value *float64
 	if x.res.Kind == alertcore.ResultValue {
 		v := x.res.Value
@@ -306,9 +342,9 @@ func (e *Evaluator) stepInstance(out *result, x input, tms int64) error {
 		out.b.Deletes = append(out.b.Deletes, core.InstanceKey{Rule: r.ID, LabelsHash: x.k.hash})
 		return nil
 	}
-	// Upsert (step 5): a record, a state change other than LastEval, a new or forced row, a moved
-	// idle_since, or the checkpoint tick.
-	if x.isNew || x.in.force || len(recs) > 0 || !sameExceptLastEval(prev, st) || !ni.idleSince.Equal(x.in.idleSince) ||
+	// Upsert (step 5): a record, a state change other than LastEval, a new or forced row, labels
+	// changed by a new rule version, a moved idle_since, or the checkpoint tick.
+	if x.isNew || x.in.force || relabelled || len(recs) > 0 || !sameExceptLastEval(prev, st) || !ni.idleSince.Equal(x.in.idleSince) ||
 		checkpoint(r, tick, x.k.hash) {
 		es, err := json.Marshal(st)
 		if err != nil {
@@ -322,7 +358,7 @@ func (e *Evaluator) stepInstance(out *result, x input, tms int64) error {
 		for i, f := range st.Flaps {
 			flaps[i] = time.UnixMilli(f).UTC()
 		}
-		row := core.InstanceRow{Rule: r.ID, LabelsHash: x.k.hash, Placeholder: x.k.placeholder, Labels: ni.labelsJSON, State: string(st.State),
+		row := core.InstanceRow{Rule: r.ID, LabelsHash: x.k.hash, Placeholder: x.k.placeholder, Labels: ni.labelsJSON, SeriesLabels: ni.seriesJSON, State: string(st.State),
 			StateSince: since, ActiveAt: msTime(st.ActiveAt), LastEvalAt: msTime(st.LastEval), LastValue: value, FiredAt: msTime(st.FiredAt),
 			ResolvedAt: msTime(st.ResolvedAt), Flags: dbFlags(st.Flags), FlapRing: flaps, EvalState: es, HistorySince: ni.historySince}
 		if !ni.idleSince.IsZero() {

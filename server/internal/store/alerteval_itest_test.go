@@ -4,10 +4,13 @@ package store
 
 import (
 	"context"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
@@ -163,6 +166,76 @@ func TestAckColumnsKept(t *testing.T) {
 			r := storetest.QueryRows(t, db.SuperURL, "SELECT state, flags::text, acked_by::text, acked_at::text FROM alert_instances")
 			if len(r) != 1 || r[0][0] != "resolved" || r[0][1] != "1" || r[0][2] != acker.String() || r[0][3] != ackedAt {
 				t.Errorf("row %v, want resolved with bit 0, acked_by %s and acked_at %s kept", r, acker, ackedAt)
+			}
+		})
+	}
+}
+
+// TestOwnerRoleReadsNoOtherOrg: no policy reads alert_rules across organisations. A distinct login
+// role that SET ROLEs to pulsus_owner sees no rule and no organisation without an organisation
+// bound, and only its own once bound; rules_for_eval still lists every organisation's rules
+// (code review r1 #1).
+func TestOwnerRoleReadsNoOtherOrg(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			a, b := newOrg(t, db, "org-a"), newOrg(t, db, "org-b")
+			insertRule(t, db, a, "a-1")
+			insertRule(t, db, b, "b-1")
+			role := "itest_login_" + strings.ReplaceAll(uuid.NewString()[:8], "-", "")
+			storetest.Exec(t, db.SuperURL, "CREATE ROLE "+role+" LOGIN")
+			t.Cleanup(func() { storetest.Exec(t, c.SuperURL, "DROP ROLE IF EXISTS "+role) })
+			storetest.Exec(t, db.SuperURL, "GRANT pulsus_owner TO "+role)
+			u, err := url.Parse(db.SuperURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			u.User = url.User(role)
+			conn, err := pgx.Connect(itestCtx(t), u.String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = conn.Close(context.Background()) }()
+			count := func(sql string) int64 {
+				t.Helper()
+				var n int64
+				if err := conn.QueryRow(itestCtx(t), sql).Scan(&n); err != nil {
+					t.Fatalf("%s: %v", sql, err)
+				}
+				return n
+			}
+			if _, err := conn.Exec(itestCtx(t), "SET ROLE pulsus_owner"); err != nil {
+				t.Fatal(err)
+			}
+			if n := count("SELECT count(*) FROM alert_rules"); n != 0 {
+				t.Errorf("SET ROLE pulsus_owner with no organisation sees %d rules, want 0", n)
+			}
+			if n := count("SELECT count(*) FROM orgs"); n != 0 {
+				t.Errorf("SET ROLE pulsus_owner with no organisation sees %d organisations, want 0", n)
+			}
+			if _, err := conn.Exec(itestCtx(t), "SELECT set_config('pulsus.org_id', $1, false)", uuid.UUID(a).String()); err != nil {
+				t.Fatal(err)
+			}
+			if n := count("SELECT count(*) FROM alert_rules"); n != 1 {
+				t.Errorf("SET ROLE pulsus_owner bound to org A sees %d rules, want A's 1", n)
+			}
+			if n := count("SELECT count(*) FROM alert_rules WHERE uid = 'b-1'"); n != 0 {
+				t.Error("SET ROLE pulsus_owner bound to org A sees org B's rule")
+			}
+			// The definer restores the caller's organisation and lists both.
+			var all int64
+			if err := conn.QueryRow(itestCtx(t), "SELECT count(*) FROM public.rules_for_eval(1, 0)").Scan(&all); err != nil {
+				t.Fatal(err)
+			}
+			if all != 2 {
+				t.Errorf("rules_for_eval as the owner role lists %d rules, want 2", all)
+			}
+			if got := count("SELECT count(*) FROM alert_rules"); got != 1 {
+				t.Errorf("after rules_for_eval the session sees %d rules, want org A's 1 (binding restored)", got)
+			}
+			refs, err := openApp(t, db).RulesForEval(itestCtx(t))
+			if err != nil || len(refs) != 2 {
+				t.Errorf("RulesForEval as the app = %d refs, %v; want 2", len(refs), err)
 			}
 		})
 	}

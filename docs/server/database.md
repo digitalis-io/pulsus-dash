@@ -405,7 +405,7 @@ rewrites and locks no existing table's data (T11-012, T11-013).
 
 | Table | Key | Columns beyond T11 |
 |---|---|---|
-| `alert_instances` | `(org_id, rule_id, labels_hash)`; `(org_id, rule_id)` references `alert_rules`; `fillfactor = 70` | `labels_hash` 8 bytes; `state` one of the seven state names; `eval_state` (`jsonb`, the `alertcore.InstanceState` a new leader restores), `history_since` (the time of the instance's last transitions row), `is_placeholder` (the rule-level instance), `idle_since` (start of the absent-and-idle run). The API owns `flags` bit 0, `acked_by` and `acked_at` |
+| `alert_instances` | `(org_id, rule_id, labels_hash)`; `(org_id, rule_id)` references `alert_rules`; `fillfactor = 70` | `labels_hash` 8 bytes; `series_labels` (the series labels alone; `labels` adds the rule's); `state` one of the seven state names; `eval_state` (`jsonb`, the `alertcore.InstanceState` a new leader restores), `history_since` (the time of the instance's last transitions row), `is_placeholder` (the rule-level instance), `idle_since` (start of the absent-and-idle run). The API owns `flags` bit 0, `acked_by` and `acked_at` |
 | `alert_transitions` | `(org_id, rclass, at, id)`, `PARTITION BY LIST (rclass)`; class 13 is `alert_transitions_r13`, `PARTITION BY RANGE (at)` monthly | `data_status` (`ok`, `noData`, `error`); `id` is the deterministic UUIDv8 of the record; indexes `alert_transitions_instance`, `_incident`, `_entity`, `_overlap` |
 | `alert_events` | `(org_id, id)` (identity); unique `(org_id, idem_key)` | the outbox: `kind` (`transition`, `flag`, `heartbeat`, `meta`), `idem_key` 32 bytes (ADR-0073 §4), `fencing`, `body` (event body v1), `consumed_at`. The pending index comes with the dispatcher (#572), led by `org_id` |
 | `rule_eval_stats` | `(org_id, rclass, hour, rule_id)`, `PARTITION BY LIST (rclass)`; class 30 is `rule_eval_stats_r30`, `PARTITION BY RANGE (hour)` daily | `evals`, `errors`, `late`, `missed` (`int`), `dur_sum_ms` (`bigint`; a median cannot be merged by an upsert), `dur_max_ms`, `missed_ranges` (`jsonb`, one `{"first", "last", "n", "reason"}` per commit that skipped ticks, never truncated) |
@@ -421,12 +421,16 @@ Leader writes run in fenced transactions (T11-011).
 rules with `shard % n = k`; `n = 1, k = 0` until sharding) through this `SECURITY DEFINER`
 function, owned by `pulsus_owner`, executable by `pulsus_app` only. It returns `org_id`, `rule_id`,
 `uid`, `head_version`, `paused`, `owner_sa_id`, `owner_team_id` and `last_eval_at`, never a spec:
-specs, instances and every write go through organisation-bound transactions. Because
-`alert_rules` forces RLS on its owner too, the migration adds the policy `rules_for_eval`
-(`FOR SELECT TO pulsus_owner USING (session_user <> current_user)`): it holds only inside a
-`pulsus_owner` definer called by another role, so an owner session still sees no other
-organisation's rules. A plain `SELECT` on `alert_rules` as `pulsus_app` with no organisation sees
-none (`TestRulesForEvalAcrossOrgs`).
+specs, instances and every write go through organisation-bound transactions. No policy reads
+`alert_rules` across organisations: the function binds each organisation in turn
+(`set_config('pulsus.org_id', …, true)`, as `Db.Tx` does), selects under `org_isolation`, and
+restores the caller's binding. Only the list of organisations has a policy of its own,
+`rules_for_eval` on `orgs` (`FOR SELECT TO pulsus_owner`), which holds while
+`pulsus.rules_for_eval` is `on`; the function sets it around that one read and clears it. A session
+that `SET ROLE`s to `pulsus_owner` therefore sees no other organisation's rules or organisations
+without setting that parameter deliberately, the same footing as `pulsus.org_id`
+(`TestOwnerRoleReadsNoOtherOrg`). A plain `SELECT` on `alert_rules` as `pulsus_app` with no
+organisation sees none (`TestRulesForEvalAcrossOrgs`).
 
 ### Alerting partitions
 

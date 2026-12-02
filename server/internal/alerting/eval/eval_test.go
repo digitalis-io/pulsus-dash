@@ -471,3 +471,31 @@ func TestFencedReturned(t *testing.T) {
 		}
 	})
 }
+
+// TestRemovalBeforeCommit: a result that finished while its rule was being removed from the
+// snapshot is discarded: the pass syncs the snapshot before it commits (code review r1 #2).
+func TestRemovalBeforeCommit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db := newFakeDB()
+		id := db.addRule(t, uuid.UUID{}, defaultSpec())
+		src := &evaltest.FakeSource{Fn: valueA, Delay: time.Second}
+		h := newHarness(t, db, src, eval.Options{Workers: 2})
+		h.until(5*time.Second, "dispatch", func() bool { return src.CallsOf(id) == 1 })
+		time.Sleep(2 * time.Second) // the result is done, not yet drained
+		db.mu.Lock()
+		delete(db.refs, id)
+		db.mu.Unlock()
+		if err := h.ev.Refresh(h.ctx); err != nil {
+			t.Fatal(err)
+		}
+		h.run(5 * time.Second)
+		db.mu.Lock()
+		defer db.mu.Unlock()
+		if len(db.writes) != 0 {
+			t.Errorf("%d writes after the rule left the snapshot, want 0", len(db.writes))
+		}
+		if len(h.commitsOf(id)) != 0 {
+			t.Error("the removed rule's result was committed")
+		}
+	})
+}

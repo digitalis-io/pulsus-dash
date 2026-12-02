@@ -28,8 +28,8 @@ or a reload:
 | New term | A new fence starts a new term: workers, four reloaders and a loader start, and nothing from the previous term carries over. The loader reads `rules_for_eval` (each rule's `last_eval_at`) and then every organisation's instances, with a 10 s deadline per attempt. A failed attempt is logged as `alerting_load_failed` and retried after 1, 2, 4 and then every 8 s |
 | Loading | Until the load is in, the pass returns `leader.ErrNoProgress`. The candidate then does not report progress, so a load that never finishes ends the term at the liveness gate (10 s) and its local deadline (about 22 s by default), and a standby leads |
 | Drain | Finished rule ticks move to the commit queue |
+| Snapshot | A rule that left the cache loses its term state (its rows stay). A rule in the cache without term state (new, or back) is dirty with a new generation. This runs before the commit, so a result whose rule left the cache meanwhile is discarded, never written |
 | Commit | Per organisation, in chunks of at most 200 rule ticks or 5,000 instance rows. A rule tick is never split, and no chunk starts later than 4 s into the pass |
-| Snapshot | A rule that left the cache loses its term state (its rows stay). A rule in the cache without term state (new, or back) is dirty |
 | Reloads | Dirty rules go to the reloaders: per organisation, one transaction reads the rules' `last_eval_at` and instances, with a 10 s deadline. A failed reload is logged as `alerting_reload_failed` and retried after 1, 2, 4 and then every 8 s. Only those rules wait |
 | Dispatch | Each rule that is not dirty and not running gets its due tick (below). Jobs go out in tick order while workers are free |
 
@@ -143,7 +143,10 @@ generation, and the job's result is discarded because it carries the old one.
 
 An instance is keyed by its series labels (`labels_hash` = `keyhash.Labels`, 8 bytes big-endian).
 The rule's labels are not part of the identity. The stored `labels` are the series labels plus the
-rule's `labels`, and the rule's win. A series with no labels is an ordinary instance.
+rule's `labels`, and the rule's win. A series with no labels is an ordinary instance. The series
+labels are stored on their own too (`series_labels`), so when a new rule version adds, changes or
+removes a label, every known instance is merged again with the new rule labels at its next tick,
+written, and its transitions and events carry the new labels, also after a takeover.
 
 The **placeholder** is the rule-level instance of an error or no-series answer. Its `labels_hash`
 is the first 8 bytes of SHA-256(`"placeholder\x00"` ‖ rule id), and it has `is_placeholder =

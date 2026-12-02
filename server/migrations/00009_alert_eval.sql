@@ -7,13 +7,15 @@
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '5min';
 
--- eval_state is the alertcore.InstanceState JSON the leader restores from; history_since is the
--- time of the instance's last transitions row; is_placeholder marks the rule-level instance of an
--- error or no-series answer; idle_since starts the absent-and-idle run that deletes the row after
--- 15 min. The ack columns (flags bit 0, acked_by, acked_at) belong to the API (T16 §4.3).
+-- labels are the series labels plus the rule's (the rule's win), merged again when a rule
+-- version changes its labels; series_labels are the series labels alone (the identity, empty for
+-- the placeholder). eval_state is the alertcore.InstanceState JSON the leader restores from;
+-- history_since is the time of the instance's last transitions row; is_placeholder marks the
+-- rule-level instance of an error or no-series answer; idle_since starts the absent-and-idle run
+-- that deletes the row after 15 min. The ack columns (flags bit 0, acked_by, acked_at) belong to the API (T16 §4.3).
 CREATE TABLE alert_instances (org_id uuid NOT NULL, rule_id uuid NOT NULL,
   labels_hash bytea NOT NULL CHECK (octet_length(labels_hash) = 8), labels jsonb NOT NULL,
-  is_placeholder boolean NOT NULL DEFAULT false, entity_id uuid,
+  series_labels jsonb NOT NULL, is_placeholder boolean NOT NULL DEFAULT false, entity_id uuid,
   state text NOT NULL CHECK (state IN ('normal','pending','firing','resolved','nodata','error','paused')),
   state_since timestamptz NOT NULL, active_at timestamptz, last_eval_at timestamptz,
   last_value double precision, fired_at timestamptz, resolved_at timestamptz,
@@ -84,16 +86,33 @@ ALTER TABLE rule_eval_stats_r30 ENABLE ROW LEVEL SECURITY;  ALTER TABLE rule_eva
 CREATE POLICY org_isolation ON rule_eval_stats_r30
   USING (org_id = pulsus_org() AND hour >= pulsus_floor('eval_health')) WITH CHECK (org_id = pulsus_org());
 
--- FORCE RLS binds the owner too; the definer lists rules across organisations (T11 §4.6). The
--- policy holds only inside a pulsus_owner definer called by another role (session_user is not
--- the owner), so an owner session still sees no other organisation's rule.
-CREATE POLICY rules_for_eval ON alert_rules FOR SELECT TO pulsus_owner USING (session_user <> current_user);
+-- The leader's cross-organisation rule list (T11 §4.6). No policy reads alert_rules across
+-- organisations: the definer binds each organisation in turn, as Db.Tx does, and selects under
+-- the org_isolation policy. Only the list of organisations needs a policy of its own: it holds
+-- for pulsus_owner while pulsus.rules_for_eval is 'on', which the function sets around that one
+-- read and clears, so an owner session (also one that SET ROLEs to pulsus_owner) sees no other
+-- organisation without setting it deliberately, the same footing as pulsus.org_id.
+CREATE POLICY rules_for_eval ON orgs FOR SELECT TO pulsus_owner
+  USING (pg_catalog.current_setting('pulsus.rules_for_eval', true) = 'on');
 -- +goose StatementBegin
 CREATE FUNCTION public.rules_for_eval(n int, k int) RETURNS TABLE (org_id uuid, rule_id uuid, uid text,
     head_version bigint, paused boolean, owner_sa_id uuid, owner_team_id uuid, last_eval_at timestamptz)
-  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT r.org_id, r.id, r.uid, r.head_version, r.paused, r.owner_sa_id, r.owner_team_id, r.last_eval_at
-    FROM public.alert_rules r WHERE r.deleted_at IS NULL AND r.shard % n = k $$;
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  prev_org text := pg_catalog.current_setting('pulsus.org_id', true);
+  org_ids uuid[];
+  o uuid;
+BEGIN
+  PERFORM pg_catalog.set_config('pulsus.rules_for_eval', 'on', true);
+  SELECT pg_catalog.array_agg(x.id ORDER BY x.id) INTO org_ids FROM public.orgs x WHERE x.deleted_at IS NULL;
+  PERFORM pg_catalog.set_config('pulsus.rules_for_eval', '', true);
+  FOREACH o IN ARRAY COALESCE(org_ids, '{}'::uuid[]) LOOP
+    PERFORM pg_catalog.set_config('pulsus.org_id', o::text, true);
+    RETURN QUERY SELECT r.org_id, r.id, r.uid, r.head_version, r.paused, r.owner_sa_id, r.owner_team_id, r.last_eval_at
+      FROM public.alert_rules r WHERE r.org_id = o AND r.deleted_at IS NULL AND r.shard % n = k;
+  END LOOP;
+  PERFORM pg_catalog.set_config('pulsus.org_id', COALESCE(prev_org, ''), true);
+END $$;
 -- +goose StatementEnd
 REVOKE ALL ON FUNCTION public.rules_for_eval(int, int) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.rules_for_eval(int, int) TO pulsus_app;

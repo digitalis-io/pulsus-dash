@@ -56,7 +56,7 @@ func (t *OrgTx) RuleEvalMarks(ctx context.Context, ids []uuid.UUID) (map[uuid.UU
 
 // instancesSQL streams the evaluator's columns of the organisation's instances: of the rules $3
 // when $2, else all. It is not a sqlc statement: sqlc's :many would hold every row in memory.
-const instancesSQL = `SELECT rule_id, labels_hash, is_placeholder, labels, eval_state, history_since, idle_since
+const instancesSQL = `SELECT rule_id, labels_hash, is_placeholder, labels, series_labels, eval_state, history_since, idle_since
 FROM alert_instances WHERE org_id = $1 AND (NOT $2::boolean OR rule_id = ANY($3::uuid[]))`
 
 // Instances streams the instances of the given rules (nil: all) to fn, which may stop the read by
@@ -69,13 +69,14 @@ func (t *OrgTx) Instances(ctx context.Context, ids []uuid.UUID, fn func(core.Ins
 	defer rows.Close()
 	for rows.Next() {
 		var rule pgtype.UUID
-		var lh, labels, state []byte
+		var lh, labels, series, state []byte
 		var placeholder bool
 		var since, idle pgtype.Timestamptz
-		if err := rows.Scan(&rule, &lh, &placeholder, &labels, &state, &since, &idle); err != nil {
+		if err := rows.Scan(&rule, &lh, &placeholder, &labels, &series, &state, &since, &idle); err != nil {
 			return fmt.Errorf("store: instances: %w", err)
 		}
-		r := core.InstanceRow{Rule: uuid.UUID(rule.Bytes), Placeholder: placeholder, Labels: labels, EvalState: state, HistorySince: since.Time}
+		r := core.InstanceRow{Rule: uuid.UUID(rule.Bytes), Placeholder: placeholder, Labels: labels, SeriesLabels: series,
+			EvalState: state, HistorySince: since.Time}
 		copy(r.LabelsHash[:], lh)
 		if idle.Valid {
 			at := idle.Time
@@ -151,7 +152,8 @@ func (t *OrgTx) upsertInstances(ctx context.Context, b core.EvalBatch, in map[uu
 		}
 		p.RuleIds = append(p.RuleIds, pgUUID(u.Rule))
 		p.LabelsHashes = append(p.LabelsHashes, u.LabelsHash[:])
-		p.Labels = append(p.Labels, string(u.Labels))
+		p.Labels = append(p.Labels, jsonOr(u.Labels))
+		p.SeriesLabels = append(p.SeriesLabels, jsonOr(u.SeriesLabels))
 		p.Placeholders = append(p.Placeholders, u.Placeholder)
 		p.States = append(p.States, u.State)
 		p.StateSinces = append(p.StateSinces, stamp(u.StateSince))
@@ -301,6 +303,14 @@ func (t *OrgTx) upsertStats(ctx context.Context, b core.EvalBatch, in map[uuid.U
 		return fmt.Errorf("store: upsert eval stats: %w", first)
 	}
 	return nil
+}
+
+// jsonOr is a JSON object column's text; nil is {}.
+func jsonOr(b []byte) string {
+	if len(b) == 0 {
+		return "{}"
+	}
+	return string(b)
 }
 
 func b2i(b bool) int32 {

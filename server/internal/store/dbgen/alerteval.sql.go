@@ -341,9 +341,9 @@ func (q *Queries) RulesForEval(ctx context.Context) ([]RulesForEvalRow, error) {
 }
 
 const upsertInstances = `-- name: UpsertInstances :exec
-INSERT INTO alert_instances (org_id, rule_id, labels_hash, labels, is_placeholder, state, state_since, active_at,
+INSERT INTO alert_instances (org_id, rule_id, labels_hash, labels, series_labels, is_placeholder, state, state_since, active_at,
   last_eval_at, last_value, fired_at, resolved_at, flags, flap_ring, fencing, eval_state, history_since, idle_since)
-SELECT pulsus_org(), u.rule_id, u.labels_hash, u.labels::jsonb, u.is_placeholder, u.state, u.state_since, u.active_at,
+SELECT pulsus_org(), u.rule_id, u.labels_hash, u.labels::jsonb, u.series_labels::jsonb, u.is_placeholder, u.state, u.state_since, u.active_at,
   u.last_eval_at, CASE WHEN u.has_value THEN u.last_value END, u.fired_at, u.resolved_at, u.flags,
   ARRAY(SELECT to_timestamp(x::bigint / 1000.0) FROM jsonb_array_elements_text(u.flap_ring::jsonb) AS x),
   $1::bigint, u.eval_state::jsonb, u.history_since, u.idle_since
@@ -351,23 +351,25 @@ FROM ROWS FROM (
     unnest($2::uuid[]),
     unnest($3::bytea[]),
     unnest($4::text[]),
-    unnest($5::boolean[]),
-    unnest($6::text[]),
-    unnest($7::timestamptz[]),
+    unnest($5::text[]),
+    unnest($6::boolean[]),
+    unnest($7::text[]),
     unnest($8::timestamptz[]),
     unnest($9::timestamptz[]),
-    unnest($10::float8[]),
-    unnest($11::boolean[]),
-    unnest($12::timestamptz[]),
+    unnest($10::timestamptz[]),
+    unnest($11::float8[]),
+    unnest($12::boolean[]),
     unnest($13::timestamptz[]),
-    unnest($14::smallint[]),
-    unnest($15::text[]),
+    unnest($14::timestamptz[]),
+    unnest($15::smallint[]),
     unnest($16::text[]),
-    unnest($17::timestamptz[]),
-    unnest($18::timestamptz[]))
-  AS u(rule_id, labels_hash, labels, is_placeholder, state, state_since, active_at, last_eval_at, last_value, has_value,
+    unnest($17::text[]),
+    unnest($18::timestamptz[]),
+    unnest($19::timestamptz[]))
+  AS u(rule_id, labels_hash, labels, series_labels, is_placeholder, state, state_since, active_at, last_eval_at, last_value, has_value,
        fired_at, resolved_at, flags, flap_ring, eval_state, history_since, idle_since)
-ON CONFLICT (org_id, rule_id, labels_hash) DO UPDATE SET labels = EXCLUDED.labels, is_placeholder = EXCLUDED.is_placeholder,
+ON CONFLICT (org_id, rule_id, labels_hash) DO UPDATE SET labels = EXCLUDED.labels,
+  series_labels = EXCLUDED.series_labels, is_placeholder = EXCLUDED.is_placeholder,
   state = EXCLUDED.state, state_since = EXCLUDED.state_since, active_at = EXCLUDED.active_at,
   last_eval_at = EXCLUDED.last_eval_at, last_value = EXCLUDED.last_value, fired_at = EXCLUDED.fired_at,
   resolved_at = EXCLUDED.resolved_at, flags = (alert_instances.flags & 1) | EXCLUDED.flags,
@@ -380,6 +382,7 @@ type UpsertInstancesParams struct {
 	RuleIds       []pgtype.UUID
 	LabelsHashes  [][]byte
 	Labels        []string
+	SeriesLabels  []string
 	Placeholders  []bool
 	States        []string
 	StateSinces   []pgtype.Timestamptz
@@ -404,6 +407,7 @@ func (q *Queries) UpsertInstances(ctx context.Context, arg UpsertInstancesParams
 		arg.RuleIds,
 		arg.LabelsHashes,
 		arg.Labels,
+		arg.SeriesLabels,
 		arg.Placeholders,
 		arg.States,
 		arg.StateSinces,

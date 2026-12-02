@@ -225,12 +225,14 @@ func (e *Evaluator) pass(ctx context.Context, w writer) error {
 		}
 	}
 	e.drain(t)
+	// The snapshot first: a rule that left it loses its term state before anything commits, so
+	// a result that finished while it was being removed is discarded, never written.
+	snap := e.snap.Load()
+	e.syncSnapshot(t, snap)
 	if err := e.commit(ctx, t, w, start); err != nil {
 		return err
 	}
-	snap := e.snap.Load()
 	now := e.o.Clock()
-	e.syncSnapshot(t, snap)
 	e.reloads(t, now)
 	e.dispatch(t, snap, now)
 	if e.wedged.Load() {

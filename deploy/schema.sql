@@ -280,11 +280,24 @@ $$;
 --
 
 CREATE FUNCTION public.rules_for_eval(n integer, k integer) RETURNS TABLE(org_id uuid, rule_id uuid, uid text, head_version bigint, paused boolean, owner_sa_id uuid, owner_team_id uuid, last_eval_at timestamp with time zone)
-    LANGUAGE sql STABLE SECURITY DEFINER
+    LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'pg_temp'
     AS $$
-  SELECT r.org_id, r.id, r.uid, r.head_version, r.paused, r.owner_sa_id, r.owner_team_id, r.last_eval_at
-    FROM public.alert_rules r WHERE r.deleted_at IS NULL AND r.shard % n = k $$;
+DECLARE
+  prev_org text := pg_catalog.current_setting('pulsus.org_id', true);
+  org_ids uuid[];
+  o uuid;
+BEGIN
+  PERFORM pg_catalog.set_config('pulsus.rules_for_eval', 'on', true);
+  SELECT pg_catalog.array_agg(x.id ORDER BY x.id) INTO org_ids FROM public.orgs x WHERE x.deleted_at IS NULL;
+  PERFORM pg_catalog.set_config('pulsus.rules_for_eval', '', true);
+  FOREACH o IN ARRAY COALESCE(org_ids, '{}'::uuid[]) LOOP
+    PERFORM pg_catalog.set_config('pulsus.org_id', o::text, true);
+    RETURN QUERY SELECT r.org_id, r.id, r.uid, r.head_version, r.paused, r.owner_sa_id, r.owner_team_id, r.last_eval_at
+      FROM public.alert_rules r WHERE r.org_id = o AND r.deleted_at IS NULL AND r.shard % n = k;
+  END LOOP;
+  PERFORM pg_catalog.set_config('pulsus.org_id', COALESCE(prev_org, ''), true);
+END $$;
 
 
 SET default_tablespace = '';
@@ -336,6 +349,7 @@ CREATE TABLE public.alert_instances (
     rule_id uuid NOT NULL,
     labels_hash bytea NOT NULL,
     labels jsonb NOT NULL,
+    series_labels jsonb NOT NULL,
     is_placeholder boolean DEFAULT false NOT NULL,
     entity_id uuid,
     state text NOT NULL,
@@ -1747,10 +1761,10 @@ ALTER TABLE public.rule_eval_stats ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.rule_eval_stats_r30 ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: alert_rules rules_for_eval; Type: POLICY; Schema: public; Owner: -
+-- Name: orgs rules_for_eval; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY rules_for_eval ON public.alert_rules FOR SELECT TO pulsus_owner USING ((SESSION_USER <> CURRENT_USER));
+CREATE POLICY rules_for_eval ON public.orgs FOR SELECT TO pulsus_owner USING ((current_setting('pulsus.rules_for_eval'::text, true) = 'on'::text));
 
 
 --

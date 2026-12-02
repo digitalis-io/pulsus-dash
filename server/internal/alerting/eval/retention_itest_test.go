@@ -434,3 +434,50 @@ func TestMissedRangeLongGap(t *testing.T) {
 		})
 	}
 }
+
+// TestLabelsFollowVersionAcrossTakeover: a version that adds, changes and removes rule labels
+// relabels the known instance in Postgres, and the new leader after a takeover writes its
+// transition and event with those labels (code review r1 #3).
+func TestLabelsFollowVersionAcrossTakeover(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newIEnv(t, c)
+			v1 := minuteSpec()
+			v1.Labels = map[string]string{"team": "a", "env": "prod"}
+			id := e.createRule(t, v1)
+			src := &evaltest.FakeSource{Fn: func(_ *eval.Rule, tick time.Time) (eval.Answer, error) {
+				v := 1.0
+				if !tick.Before(stepTick(id, 2)) {
+					v = 0
+				}
+				return eval.Answer{Series: []eval.Series{series(jobA, v)}}, nil
+			}}
+			a := e.start(t, nodeOpts{src: src})
+			waitFor(t, 10*time.Second, "A leads", a.leading)
+			b := e.start(t, nodeOpts{src: src})
+			e.stepTo(a, 0, id)
+			v2 := v1
+			v2.Labels = map[string]string{"team": "b", "sev": "page"}
+			e.saveRule(t, id, v2)
+			waitFor(t, 5*time.Second, "v2 cached", func() bool { return a.inSnapshot(id, 2) })
+			e.stepTo(a, 1, id)
+			lh := lhOf(jobA)
+			want := `{"job": "a", "sev": "page", "team": "b"}`
+			if got := e.q("SELECT labels::text FROM alert_instances WHERE rule_id = $1 AND labels_hash = $2", id, lh[:]); got != want {
+				t.Errorf("stored labels after v2 %s, want %s", got, want)
+			}
+			if got := e.q("SELECT series_labels::text FROM alert_instances WHERE rule_id = $1 AND labels_hash = $2", id, lh[:]); got != `{"job": "a"}` {
+				t.Errorf("series labels %s", got)
+			}
+			a.crash()
+			e.clock.Set(at(2))
+			waitFor(t, 20*time.Second, "B commits", func() bool { return b.committed(id, stepTick(id, 2)) })
+			if got := e.q("SELECT labels::text FROM alert_transitions WHERE rule_id = $1 AND to_state = 'resolved'", id); got != want {
+				t.Errorf("transition labels %s, want %s", got, want)
+			}
+			if got := e.q("SELECT (body->'labels')::text FROM alert_events WHERE rule_id = $1 AND body->>'to' = 'resolved'", id); got != want {
+				t.Errorf("event labels %s, want %s", got, want)
+			}
+		})
+	}
+}

@@ -34,9 +34,9 @@ RETURNING r.id;
 -- UpsertInstances writes the leader's columns; it never writes acked_by, acked_at, incident_id or
 -- entity_id, and keeps the API's ack bit (T16 §4.3). flap_ring comes as a JSON array of unix ms.
 -- name: UpsertInstances :exec
-INSERT INTO alert_instances (org_id, rule_id, labels_hash, labels, is_placeholder, state, state_since, active_at,
+INSERT INTO alert_instances (org_id, rule_id, labels_hash, labels, series_labels, is_placeholder, state, state_since, active_at,
   last_eval_at, last_value, fired_at, resolved_at, flags, flap_ring, fencing, eval_state, history_since, idle_since)
-SELECT pulsus_org(), u.rule_id, u.labels_hash, u.labels::jsonb, u.is_placeholder, u.state, u.state_since, u.active_at,
+SELECT pulsus_org(), u.rule_id, u.labels_hash, u.labels::jsonb, u.series_labels::jsonb, u.is_placeholder, u.state, u.state_since, u.active_at,
   u.last_eval_at, CASE WHEN u.has_value THEN u.last_value END, u.fired_at, u.resolved_at, u.flags,
   ARRAY(SELECT to_timestamp(x::bigint / 1000.0) FROM jsonb_array_elements_text(u.flap_ring::jsonb) AS x),
   sqlc.arg(fencing)::bigint, u.eval_state::jsonb, u.history_since, u.idle_since
@@ -44,6 +44,7 @@ FROM ROWS FROM (
     unnest(sqlc.arg(rule_ids)::uuid[]),
     unnest(sqlc.arg(labels_hashes)::bytea[]),
     unnest(sqlc.arg(labels)::text[]),
+    unnest(sqlc.arg(series_labels)::text[]),
     unnest(sqlc.arg(placeholders)::boolean[]),
     unnest(sqlc.arg(states)::text[]),
     unnest(sqlc.arg(state_sinces)::timestamptz[]),
@@ -58,9 +59,10 @@ FROM ROWS FROM (
     unnest(sqlc.arg(eval_states)::text[]),
     unnest(sqlc.arg(history_sinces)::timestamptz[]),
     unnest(sqlc.arg(idle_sinces)::timestamptz[]))
-  AS u(rule_id, labels_hash, labels, is_placeholder, state, state_since, active_at, last_eval_at, last_value, has_value,
+  AS u(rule_id, labels_hash, labels, series_labels, is_placeholder, state, state_since, active_at, last_eval_at, last_value, has_value,
        fired_at, resolved_at, flags, flap_ring, eval_state, history_since, idle_since)
-ON CONFLICT (org_id, rule_id, labels_hash) DO UPDATE SET labels = EXCLUDED.labels, is_placeholder = EXCLUDED.is_placeholder,
+ON CONFLICT (org_id, rule_id, labels_hash) DO UPDATE SET labels = EXCLUDED.labels,
+  series_labels = EXCLUDED.series_labels, is_placeholder = EXCLUDED.is_placeholder,
   state = EXCLUDED.state, state_since = EXCLUDED.state_since, active_at = EXCLUDED.active_at,
   last_eval_at = EXCLUDED.last_eval_at, last_value = EXCLUDED.last_value, fired_at = EXCLUDED.fired_at,
   resolved_at = EXCLUDED.resolved_at, flags = (alert_instances.flags & 1) | EXCLUDED.flags,
