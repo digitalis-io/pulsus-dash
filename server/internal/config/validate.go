@@ -16,20 +16,22 @@ import (
 )
 
 var (
-	slugPattern  = regexp.MustCompile(`^[a-z0-9-]{1,40}$`)
-	ident150     = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,150}$`)
-	futureRoles  = []string{"api", "worker", "evaluator", "notifier", "ai"}
-	logLevels    = []string{"debug", "info", "warn", "error"}
-	logFormats   = []string{"json", "text"}
-	errListen    = "must be host:port"
-	errGrace     = "must be between 1s and 30s"
-	errPoolMax   = "must be between 1 and 512"
-	errLogLevel  = "must be one of debug, info, warn, error"
-	errLogFormat = "must be one of json, text"
-	errPublicURL = "must be an absolute http or https URL"
-	errPublicRaw = "must not contain credentials, a query or a fragment"
-	errTenantCon = "must be between 1 and 1024"
-	errWeakCreds = "the PulsusDB password must be at least 8 characters and must not be a number" // #nosec G101 -- a message, not a credential
+	slugPattern   = regexp.MustCompile(`^[a-z0-9-]{1,40}$`)
+	ident150      = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,150}$`)
+	futureRoles   = []string{"api", "worker", "evaluator", "notifier", "ai"}
+	logLevels     = []string{"debug", "info", "warn", "error"}
+	logFormats    = []string{"json", "text"}
+	errListen     = "must be host:port"
+	errGrace      = "must be between 1s and 30s"
+	errPoolMax    = "must be between 1 and 512"
+	errLogLevel   = "must be one of debug, info, warn, error"
+	errLogFormat  = "must be one of json, text"
+	errPublicURL  = "must be an absolute http or https URL"
+	errPublicRaw  = "must not contain credentials, a query or a fragment"
+	errTenantCon  = "must be between 1 and 1024"
+	errHTTP2Total = "must be between 6 and 64"
+	errHTTP2Low   = "must be at least 1 and less than client.http2_in_flight"
+	errWeakCreds  = "the PulsusDB password must be at least 8 characters and must not be a number" // #nosec G101 -- a message, not a credential
 )
 
 // validate checks every non-seed key (§3.3). Roles are checked by ValidateRoles when serve starts,
@@ -63,6 +65,12 @@ func (c *Config) validate() error {
 	}
 	if n := c.Pulsusdb.TenantConcurrency; n < 1 || n > 1024 {
 		return &Error{Key: "pulsusdb.tenant_concurrency", Msg: errTenantCon}
+	}
+	if n := c.Client.HTTP2InFlight; n < 6 || n > 64 {
+		return &Error{Key: "client.http2_in_flight", Msg: errHTTP2Total}
+	}
+	if n := c.Client.HTTP2LowInFlight; n < 1 || n >= c.Client.HTTP2InFlight {
+		return &Error{Key: "client.http2_low_in_flight", Msg: errHTTP2Low}
 	}
 	if !slices.Contains(logLevels, c.Log.Level) {
 		return &Error{Key: "log.level", Msg: errLogLevel}

@@ -18,6 +18,7 @@ type Config struct {
 	Datasource         Datasource `yaml:"datasource"`
 	Pulsusdb           PulsusDB   `yaml:"pulsusdb"`
 	Bootstrap          Bootstrap  `yaml:"bootstrap"`
+	Client             Client     `yaml:"client"`
 	Log                Log        `yaml:"log"`
 	AllowInlineSecrets bool       `yaml:"allow_inline_secrets"`
 
@@ -30,6 +31,15 @@ type Config struct {
 type PulsusDB struct {
 	// TenantConcurrency bounds the PulsusDB calls in flight per tenant binding (T06 §4.10).
 	TenantConcurrency int32 `yaml:"tenant_concurrency"`
+}
+
+// Client holds settings the BFF hands to the browser in the bootstrap response.
+type Client struct {
+	// HTTP2InFlight bounds the board range requests in flight when the API answers over HTTP/2
+	// or HTTP/3 (#554); HTTP/1.1 keeps the client's own 6.
+	HTTP2InFlight int32 `yaml:"http2_in_flight"`
+	// HTTP2LowInFlight bounds the non-interactive ones among them.
+	HTTP2LowInFlight int32 `yaml:"http2_low_in_flight"`
 }
 
 // Server holds process settings.
@@ -137,6 +147,7 @@ func defaults() *Config {
 		Datasource: Datasource{Slug: "default"},
 		Pulsusdb:   PulsusDB{TenantConcurrency: 16},
 		Bootstrap:  Bootstrap{OrgSlug: "default", OrgName: "Default organisation"},
+		Client:     Client{HTTP2InFlight: 16, HTTP2LowInFlight: 10},
 		Log:        Log{Level: "info", Format: "json"},
 	}
 }
