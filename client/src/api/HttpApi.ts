@@ -553,8 +553,9 @@ export class HttpApi implements Api {
 
   /**
    * `POST …/query/promql/range` (plan #68 D2 §4.1): with a range decoder (an MT engine booted) it
-   * asks for DSF and hands the body to the engine unparsed; a declined body (`limit`, `ids`,
-   * `busy`, `gone`) is retried once as JSON; an `error/1` row is its class's `ApiError`; a malformed
+   * asks for DSF and hands the body to the engine unparsed (a body waits in the decoder's queue
+   * while both engine decodes are open, #556); a declined body (`limit`, `ids`, `gone`, or `busy`
+   * when the queue's byte bound is reached) is retried once as JSON; an `error/1` row is its class's `ApiError`; a malformed
    * body is `internal`. Without a decoder, or on a JSON answer, the JSON decode.
    */
   async queryRange(tenant: string, req: RangeRequest, signal?: AbortSignal): Promise<RangeResult> {

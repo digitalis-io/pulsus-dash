@@ -192,13 +192,41 @@ function abortReason(signal: AbortSignal): Error {
   return r instanceof Error ? r : new DOMException('The operation was aborted.', 'AbortError');
 }
 
+/** A body waiting for a decode slot (#556): woken when a slot may be free or its state changed. */
+interface Waiter {
+  notify: () => void;
+}
+
+/** The waiting body's reads, handed to the decode when it gets a slot. */
+interface Buffered {
+  /** Settles once the read in flight when the body left the queue is in `pending`. */
+  readonly fill: Promise<void>;
+  readonly pending: Uint8Array[];
+  readonly st: { ended: boolean; failed: boolean; error: unknown };
+}
+
+const noop = (): void => undefined;
+
+/** `open` declined with `busy` (every engine decode slot is taken). */
+function isBusy(e: unknown): boolean {
+  const n = normalised(e);
+  return n instanceof EngineDeclined && n.reason === 'busy';
+}
+
 /**
  * A decoder over `open`'s sessions (§4.4): each read of `body` is posted whole as its exact bytes
  * (the view's own buffer when it spans it, else a copy); a read over `MAX_CHUNK` is never posted
  * (`limit`). Reading pauses while the posted bytes not yet credited are at or above
  * `PAUSE_THRESHOLD_BYTES` and resumes on the credit that brings them under it. An abort, a
- * decline or a failure cancels the reader and aborts the session. `open` throwing (`busy`,
- * `gone`) leaves the body unread.
+ * decline or a failure cancels the reader and aborts the session. `open` throwing `gone` leaves
+ * the body unread.
+ *
+ * #556: a body `open` declines `busy` while this decoder has decodes open waits for a slot, first
+ * come first served, and is read into memory meanwhile. The waiting bodies' bytes are bounded by
+ * `maxQueuedBytes` (default `MAX_QUEUED_BYTES`): the body whose read would cross it leaves the
+ * queue declined `busy` (one JSON retry). An abort leaves the queue and frees its bytes. A body is
+ * declined `busy` at once only when the decoder has no decode of its own open (no slot will free
+ * for it). When a decode ends the first waiting body opens its session and posts what it read.
  */
 export function streamDecoder(
   open: () => DecodeSession,
@@ -206,97 +234,224 @@ export function streamDecoder(
   release: RangeDecoder['release'],
   limits: { readonly maxQueuedBytes?: number } = {},
 ): RangeDecoder {
-  void limits;
+  const maxQueued = limits.maxQueuedBytes ?? MAX_QUEUED_BYTES;
+  /** This decoder's sessions open on the engine. */
+  let active = 0;
+  /** Bytes the waiting bodies have read. */
+  let queuedBytes = 0;
+  /** The waiting bodies, in arrival order. */
+  const waiting: Waiter[] = [];
+  /** The first waiting body may take a slot: wake it. */
+  const pump = (): void => {
+    if (active < MAX_IN_FLIGHT) waiting[0]?.notify();
+  };
+
+  /** Waits in the queue for a session, reading `reader` meanwhile; throws (reader cancelled) on leave. */
+  async function queued(
+    reader: ReadableStreamDefaultReader<Uint8Array>,
+    signal: AbortSignal | undefined,
+  ): Promise<{ s: DecodeSession; buffered: Buffered }> {
+    decodeStats.queued++;
+    const me: Waiter = { notify: noop };
+    waiting.push(me);
+    const pending: Uint8Array[] = [];
+    const st = { ended: false, failed: false, error: undefined as unknown };
+    const q = { in: true, over: false, bytes: 0 };
+    // A function, not the field: the body may leave the queue while a read is awaited.
+    const inQueue = (): boolean => q.in;
+    const onAbort = (): void => {
+      me.notify();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const fill = (async () => {
+      while (q.in && !st.ended && !st.failed && !q.over) {
+        let r: ReadableStreamReadResult<Uint8Array>;
+        try {
+          r = await reader.read();
+        } catch (e) {
+          st.failed = true;
+          st.error = e;
+          me.notify();
+          return;
+        }
+        if (r.done) st.ended = true;
+        else if (!inQueue()) pending.push(r.value);
+        else if (queuedBytes + r.value.byteLength > maxQueued) q.over = true;
+        else {
+          queuedBytes += r.value.byteLength;
+          q.bytes += r.value.byteLength;
+          pending.push(r.value);
+        }
+        me.notify();
+      }
+    })();
+    const leave = (): void => {
+      q.in = false;
+      const i = waiting.indexOf(me);
+      if (i >= 0) waiting.splice(i, 1);
+      queuedBytes -= q.bytes;
+      q.bytes = 0;
+      signal?.removeEventListener('abort', onAbort);
+    };
+    const out = (e: unknown): unknown => {
+      leave();
+      void reader.cancel().catch(noop);
+      pump();
+      return e;
+    };
+    for (;;) {
+      if (signal?.aborted === true) {
+        decodeStats.aborted++;
+        throw out(abortReason(signal));
+      }
+      if (q.over) throw out(new EngineDeclined('busy', 'the decode queue is full'));
+      if (st.failed && pending.length === 0) throw out(st.error);
+      if (waiting[0] === me) {
+        let s: DecodeSession | null = null;
+        try {
+          s = open();
+        } catch (e) {
+          // Still busy with a decode of ours open: the next one to end wakes this body again.
+          if (!isBusy(e) || active === 0) throw out(normalised(e));
+        }
+        if (s !== null) {
+          active++;
+          leave();
+          pump();
+          return { s, buffered: { fill, pending, st } };
+        }
+      }
+      await new Promise<void>((r) => {
+        me.notify = r;
+      });
+    }
+  }
+
   return {
     async decode(body, signal) {
       if (signal?.aborted === true) throw abortReason(signal);
-      let s: DecodeSession;
-      try {
-        s = open();
-      } catch (e) {
-        void body.cancel().catch(() => undefined);
-        throw normalised(e);
+      let s: DecodeSession | null = null;
+      if (waiting.length === 0) {
+        try {
+          s = open();
+        } catch (e) {
+          if (!isBusy(e) || active === 0) {
+            void body.cancel().catch(noop);
+            throw normalised(e);
+          }
+        }
       }
-      decodeStats.begun++;
+      if (s !== null) active++;
       const reader = body.getReader();
-      let outstanding = 0;
-      let wake: () => void = () => undefined;
-      // Set by the result's rejection (a failure, a decline) while the loop reads or waits.
-      const state = { failed: false };
-      const failed = (): boolean => state.failed;
-      const cancel = (): void => {
-        void reader.cancel().catch(() => undefined);
-      };
-      s.onCredit((n) => {
-        outstanding -= n;
-        decodeStats.credited += n;
-        if (outstanding < PAUSE_THRESHOLD_BYTES) wake();
-      });
-      s.result.catch(() => {
-        state.failed = true;
-        cancel();
-        wake();
-      });
-      const onAbort = (): void => {
-        cancel();
-        wake();
-      };
-      signal?.addEventListener('abort', onAbort, { once: true });
-      const aborted = (): boolean => signal?.aborted === true;
+      let buffered: Buffered | null = null;
+      if (s === null) ({ s, buffered } = await queued(reader, signal));
+      const session = s;
       try {
-        for (;;) {
-          while (outstanding >= PAUSE_THRESHOLD_BYTES && !aborted() && !failed()) {
-            await new Promise<void>((r) => {
-              wake = r;
-            });
-          }
-          if (aborted() || failed()) break;
-          let r: ReadableStreamReadResult<Uint8Array>;
-          try {
-            r = await reader.read();
-          } catch (e) {
-            if (aborted() || failed()) break;
-            throw e;
-          }
-          if (r.done) {
-            s.end();
-            break;
-          }
-          const v = r.value;
-          if (v.byteLength > MAX_CHUNK) throw new EngineDeclined('limit', 'a read over max_chunk');
-          const whole = v.byteOffset === 0 && v.byteLength === v.buffer.byteLength;
-          const buf = (whole ? v.buffer : v.slice().buffer) as ArrayBuffer;
-          outstanding += v.byteLength;
-          s.post(buf);
-        }
-        if (aborted() && signal !== undefined) throw abortReason(signal);
-        const m = await new Promise<DecodedRange>((resolve, reject) => {
-          const stop = (): void => {
-            if (signal !== undefined) reject(abortReason(signal));
-          };
-          signal?.addEventListener('abort', stop, { once: true });
-          s.result.then(resolve, reject).finally(() => {
-            signal?.removeEventListener('abort', stop);
-          });
-        });
-        decodeStats.done++;
-        return m;
-      } catch (e) {
-        s.abort();
-        cancel();
-        // A result that arrived anyway (an abort racing the last read) is never registered.
-        void s.result.then(release, () => undefined);
-        if (aborted() && signal !== undefined) {
-          decodeStats.aborted++;
-          throw abortReason(signal);
-        }
-        decodeStats.failed++;
-        throw normalised(e);
+        return await run(session, reader, buffered, signal);
       } finally {
-        signal?.removeEventListener('abort', onAbort);
+        active--;
+        pump();
       }
     },
     register,
     release,
   };
+
+  /** One decode on `s`: the buffered reads first, then the rest of `reader`. */
+  async function run(
+    s: DecodeSession,
+    reader: ReadableStreamDefaultReader<Uint8Array>,
+    buffered: Buffered | null,
+    signal: AbortSignal | undefined,
+  ): Promise<DecodedRange> {
+    decodeStats.begun++;
+    let outstanding = 0;
+    let wake: () => void = () => undefined;
+    // Set by the result's rejection (a failure, a decline) while the loop reads or waits.
+    const state = { failed: false };
+    const failed = (): boolean => state.failed;
+    const cancel = (): void => {
+      void reader.cancel().catch(noop);
+    };
+    s.onCredit((n) => {
+      outstanding -= n;
+      decodeStats.credited += n;
+      if (outstanding < PAUSE_THRESHOLD_BYTES) wake();
+    });
+    s.result.catch(() => {
+      state.failed = true;
+      cancel();
+      wake();
+    });
+    const onAbort = (): void => {
+      cancel();
+      wake();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const aborted = (): boolean => signal?.aborted === true;
+    let from = buffered;
+    const next = async (): Promise<ReadableStreamReadResult<Uint8Array>> => {
+      if (from !== null) {
+        await from.fill;
+        const v = from.pending.shift();
+        if (v !== undefined) return { done: false, value: v };
+        if (from.st.failed) throw from.st.error;
+        if (from.st.ended) return { done: true, value: undefined };
+        from = null;
+      }
+      return reader.read();
+    };
+    try {
+      for (;;) {
+        while (outstanding >= PAUSE_THRESHOLD_BYTES && !aborted() && !failed()) {
+          await new Promise<void>((r) => {
+            wake = r;
+          });
+        }
+        if (aborted() || failed()) break;
+        let r: ReadableStreamReadResult<Uint8Array>;
+        try {
+          r = await next();
+        } catch (e) {
+          if (aborted() || failed()) break;
+          throw e;
+        }
+        if (r.done) {
+          s.end();
+          break;
+        }
+        const v = r.value;
+        if (v.byteLength > MAX_CHUNK) throw new EngineDeclined('limit', 'a read over max_chunk');
+        const whole = v.byteOffset === 0 && v.byteLength === v.buffer.byteLength;
+        const buf = (whole ? v.buffer : v.slice().buffer) as ArrayBuffer;
+        outstanding += v.byteLength;
+        s.post(buf);
+      }
+      if (aborted() && signal !== undefined) throw abortReason(signal);
+      const m = await new Promise<DecodedRange>((resolve, reject) => {
+        const stop = (): void => {
+          if (signal !== undefined) reject(abortReason(signal));
+        };
+        signal?.addEventListener('abort', stop, { once: true });
+        s.result.then(resolve, reject).finally(() => {
+          signal?.removeEventListener('abort', stop);
+        });
+      });
+      decodeStats.done++;
+      return m;
+    } catch (e) {
+      s.abort();
+      cancel();
+      // A result that arrived anyway (an abort racing the last read) is never registered.
+      void s.result.then(release, noop);
+      if (aborted() && signal !== undefined) {
+        decodeStats.aborted++;
+        throw abortReason(signal);
+      }
+      decodeStats.failed++;
+      throw normalised(e);
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
+    }
+  }
 }

@@ -21,7 +21,8 @@
  *
  * Plan #68 D2 (§3.1, §4.1–§4.3; MT only): `openDecode` starts a DSF decode on the worker
  * (`decode-begin`) and returns its session: each read posted as `decode-chunk` (transferred),
- * credits and the result routed back by request. At most two are open; a third is declined `busy`.
+ * credits and the result routed back by request. At most two are open; a third is declined `busy`
+ * (the API layer's `streamDecoder` then queues the body until one ends, #556).
  * Each status gets a boot epoch (1, then +1 per restart) that the worker's chunk references carry;
  * a restart or a failure ends every open session as `gone` (the caller retries as JSON).
  *

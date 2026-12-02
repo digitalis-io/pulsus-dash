@@ -110,8 +110,14 @@ class FakeEngine {
   }
 }
 
-/** A body of `reads` (bytes each); `cancelled()` once its reader was cancelled. */
-function body(reads: readonly number[]): {
+/**
+ * A body of `reads` (bytes each); `cancelled()` once its reader was cancelled. `open`: after the
+ * reads it stays open (more to come) instead of closing, so a cancel reaches it.
+ */
+function body(
+  reads: readonly number[],
+  open = false,
+): {
   stream: ReadableStream<Uint8Array>;
   cancelled: () => boolean;
 } {
@@ -120,8 +126,10 @@ function body(reads: readonly number[]): {
   const stream = new ReadableStream<Uint8Array>({
     pull(c) {
       const n = reads[i++];
-      if (n === undefined) c.close();
-      else c.enqueue(new Uint8Array(n));
+      if (n !== undefined) c.enqueue(new Uint8Array(n));
+      else if (open) return new Promise<void>(() => undefined);
+      else c.close();
+      return undefined;
     },
     cancel() {
       cancelled = true;
@@ -179,7 +187,7 @@ describe('range decoder queue (#556)', () => {
       expect(e.sessions).toHaveLength(2);
     });
     const third = body([6 * KiB]);
-    const fourth = body([6 * KiB]);
+    const fourth = body([6 * KiB], true);
     const p3 = settled(d.decode(third.stream));
     const p4 = settled(d.decode(fourth.stream));
     const r4 = await p4;
@@ -209,7 +217,7 @@ describe('range decoder queue (#556)', () => {
       expect(e.sessions).toHaveLength(2);
     });
     const ctrl = new AbortController();
-    const third = body([6 * KiB]);
+    const third = body([6 * KiB], true);
     const p3 = settled(d.decode(third.stream, ctrl.signal));
     // Let the waiting body read (and count) its bytes.
     await new Promise((r) => setTimeout(r, 10));

@@ -1109,6 +1109,24 @@ application/json;q=0.1` (see [panels](panels.md#range-data-json-or-dsf-68-part-d
   decode and retries the request once as JSON.
 - An abort cancels the reader and posts `decode-abort`, whether reading or paused.
 
+**The decode queue** (#556). The worker decodes at most two bodies at once (`MAX_DECODES` in
+`wasm/engine.ts`, `DecodeService::MAX_IN_FLIGHT`). A body `openDecode` declines `busy` waits in
+`streamDecoder`'s queue instead of going back as JSON:
+
+- Bodies wait in arrival order. While a body waits, main reads it into memory, so the connection
+  is drained and the bytes are counted.
+- When one of the decoder's decodes ends (decoded, failed, declined or aborted), the first waiting
+  body opens its session, posts the reads it holds, in order, then reads the rest of its body as
+  usual. A new body also queues while others wait, so none overtakes them.
+- The waiting bodies' bytes are bounded together by `MAX_QUEUED_BYTES` (32 MiB, in
+  `api/rangeDecoder.ts`). The body whose next read would take the total over it leaves the queue:
+  main cancels its reader and declines it `busy`, and `HttpApi` retries it once as JSON.
+- An abort while a body waits cancels its reader, removes it from the queue and frees its bytes.
+- A body is declined `busy` at once (unread, one JSON retry) only when the decoder has no decode
+  of its own open, because no slot would ever free for it. If the engine goes (`gone`), every open
+  decode ends, and each waiting body is declined `gone` when its turn comes.
+- The probe's `decodes()` counts the bodies that waited (`queued`).
+
 **The worker** (`dash-core` `decode.rs`, `web/mod.rs`):
 
 | Thread | Owns |
@@ -1158,6 +1176,7 @@ one (T04-017).
 | Memory | Bound |
 |---|---|
 | In flight | per decode, the B3 wire limits the decoder enforces (a frame payload of at most 64 MiB, a grid of at most 2²² points, the body and value budgets), × at most 2 decodes per worker |
+| Waiting | the bodies queued for a decode slot, at most 32 MiB together (`MAX_QUEUED_BYTES`) on main |
 | Completed | the table's chunks held by no frame, at most 256 MiB, LRU; plus main's arrays, held by the query cache |
 
 **Fallbacks.**
@@ -1166,13 +1185,13 @@ one (T04-017).
 |---|---|
 | `limit` (a B3 limit, a joined size over 2³¹ samples, a read over `max_chunk`) | one JSON retry |
 | `ids` (the table's ids used up) | one JSON retry |
-| `busy` (two decodes already open) | JSON at once; the DSF body is not read |
+| `busy` (two decodes open and the queue's 32 MiB bound reached, or two open with none of the decoder's own) | one JSON retry (see the decode queue above) |
 | `gone` (no running engine, or a restart or failure mid-decode) | one JSON retry |
 | `error` (an `error/1` row) | its class's `ApiError` (`errorFromRow`) |
 | `invalid` (T04-010), or a missing or invalid `dash.planned` | `ApiError('internal')` and the `rum:wire_invalid` mark; no retry |
 
 **The probe** (fault builds, `?probe=1`) adds `decodes()` (begun, done, failed, aborted, retried as
-JSON, body bytes the pool consumed, by-reference `setData`), `chunks()` (the table's count, bytes and unheld bytes, and the decodes in flight, through
+JSON, queued for a decode slot, body bytes the pool consumed, by-reference `setData`), `chunks()` (the table's count, bytes and unheld bytes, and the decodes in flight, through
 `engine_chunk_stats`) and `decoder(on)` (the slot off, or back). `main.tsx` exposes the query
 client there as `__dashProbeQueries`, so the e2e suite can refetch, cancel and clear. `chunks()`
 returns `{count, bytes, unheld, inflight}`: the table's entries, their bytes, the bytes no frame
