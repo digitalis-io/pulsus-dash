@@ -264,65 +264,114 @@ describe('connection limits (#554)', () => {
     expect(apiProtocol([api('h2'), { name: `${ORIGIN}/api/dash/v1/me` }], ORIGIN)).toBeUndefined();
   });
 
+  /** A source over a fake observer: `emit` delivers a batch of resource entries. */
+  const observed = (origin = ORIGIN) => {
+    let cb: (entries: readonly { name: string; nextHopProtocol?: string }[]) => void = () =>
+      undefined;
+    const clock = { t: 0 };
+    const src = connectionLimits({
+      observe: (f) => {
+        cb = f;
+        return true;
+      },
+      now: () => clock.t,
+      origin,
+    });
+    return {
+      src,
+      clock,
+      emit: (...e: { name: string; nextHopProtocol?: string }[]) => {
+        cb(e);
+      },
+    };
+  };
+
   it('connection limits from Resource Timing and the bootstrap', () => {
-    let entries: { name: string; nextHopProtocol: string }[] = [];
-    let t = 0;
-    const src = connectionLimits({ entries: () => entries, now: () => t, origin: ORIGIN });
+    const { src, clock, emit } = observed();
     // Unknown protocol, no configured caps.
     expect(src.current()).toEqual(HTTP1_LIMITS);
     src.configure(H2);
     expect(src.current()).toEqual(HTTP1_LIMITS);
-    entries = [api('h2')];
-    // Rechecked at most once a second while unknown.
+    emit(api('h2'));
+    // Re-read at most once a second.
     expect(src.current()).toEqual(HTTP1_LIMITS);
-    t = 1_000;
+    clock.t = 1_000;
     expect(src.current()).toEqual(H2);
-    // Latched once seen from an own entry: a newer unknown entry keeps it; the caps follow the
-    // bootstrap.
-    entries = [api('h2'), api('')];
-    t = 5_000;
-    expect(src.current()).toEqual(H2);
+    // The caps follow the bootstrap.
     src.configure(undefined);
     expect(src.current()).toEqual(HTTP1_LIMITS);
     src.configure(MULTIPLEXED_LIMITS);
     expect(src.current()).toEqual(MULTIPLEXED_LIMITS);
-
-    const h1 = connectionLimits({ entries: () => [api('http/1.1')], now: () => 0, origin: ORIGIN });
-    h1.configure(H2);
-    expect(h1.current()).toEqual(HTTP1_LIMITS);
+    // Foreign entries and other paths never count.
+    emit(api('http/1.1', '/api/dash/v1/me', 'https://elsewhere.example'), api('', '/assets/a.js'));
+    clock.t = 2_000;
+    expect(src.current()).toEqual(MULTIPLEXED_LIMITS);
   });
 
-  it('never latches from a foreign entry or an unknown newer entry', () => {
-    let entries = [api('h2', '/api/dash/v1/bootstrap', 'https://elsewhere.example')];
-    let t = 0;
-    const src = connectionLimits({ entries: () => entries, now: () => t, origin: ORIGIN });
+  it('the latest own entry decides, with no latch', () => {
+    const h2ThenUnknown = observed();
+    h2ThenUnknown.src.configure(H2);
+    h2ThenUnknown.emit(api('h2'));
+    expect(h2ThenUnknown.src.current()).toEqual(H2);
+    h2ThenUnknown.emit(api('', '/api/dash/v1/me'));
+    h2ThenUnknown.clock.t = 1_000;
+    expect(h2ThenUnknown.src.current()).toEqual(HTTP1_LIMITS);
+
+    const h2ThenH1 = observed();
+    h2ThenH1.src.configure(H2);
+    h2ThenH1.emit(api('h2'), api('http/1.1', '/api/dash/v1/me'));
+    expect(h2ThenH1.src.current()).toEqual(HTTP1_LIMITS);
+    h2ThenH1.emit(api('h2'));
+    h2ThenH1.emit(api('http/1.1'));
+    h2ThenH1.clock.t = 1_000;
+    expect(h2ThenH1.src.current()).toEqual(HTTP1_LIMITS);
+
+    const h1ThenH2 = observed();
+    h1ThenH2.src.configure(H2);
+    h1ThenH2.emit(api('http/1.1'));
+    expect(h1ThenH2.src.current()).toEqual(HTTP1_LIMITS);
+    h1ThenH2.emit(api('h3', '/api/dash/v1/me'));
+    h1ThenH2.clock.t = 1_000;
+    expect(h1ThenH2.src.current()).toEqual(H2);
+  });
+
+  it('no observer: HTTP/1.1 caps', () => {
+    const src = connectionLimits({ observe: () => false, now: () => 0, origin: ORIGIN });
     src.configure(H2);
     expect(src.current()).toEqual(HTTP1_LIMITS);
-    // Not latched before: an older own h2 under a newer unknown own entry stays 6/4.
-    entries = [api('h2'), api(''), ...entries];
-    t = 1_000;
-    expect(src.current()).toEqual(HTTP1_LIMITS);
-    // The latest own entry reports h2: latched.
-    entries = [...entries, api('h2', '/api/dash/v1/boards')];
-    t = 2_000;
-    expect(src.current()).toEqual(H2);
   });
 
   it('the scheduler reads its limits when it pumps', async () => {
-    let entries: { name: string; nextHopProtocol: string }[] = [];
-    let t = 0;
-    const s = createScheduler(
-      connectionLimits({ entries: () => entries, now: () => t, origin: 'https://d.example' }),
-    );
-    const run = () => new Promise<void>(() => undefined);
-    for (let i = 0; i < 20; i++) s.submit({ key: `i${String(i)}`, cls: 'interactive', run });
+    const { src, clock, emit } = observed();
+    const s = createScheduler(src);
+    const ctrls = new Map<string, { finish: () => void; aborted: boolean }>();
+    const job = (key: string) => ({
+      key,
+      cls: 'interactive' as const,
+      run: (signal: AbortSignal) =>
+        new Promise<void>((resolve) => {
+          const c = { finish: resolve, aborted: false };
+          ctrls.set(key, c);
+          signal.addEventListener('abort', () => {
+            c.aborted = true;
+          });
+        }),
+    });
+    for (let i = 0; i < 20; i++) s.submit(job(`i${String(i)}`));
     await flush();
     expect(s.stats().inFlight).toBe(6);
-    entries = [{ name: 'https://d.example/api/dash/v1/bootstrap', nextHopProtocol: 'h2' }];
-    t = 5_000;
+    emit(api('h2'));
+    clock.t = 1_000;
     // Configuring the caps refills the freed slots without a new submit.
     s.configure(MULTIPLEXED_LIMITS);
     await flush();
     expect(s.stats().inFlight).toBe(16);
+    // A drop to HTTP/1.1 aborts nothing; the scheduler stops filling above 6.
+    emit(api('http/1.1', '/api/dash/v1/me'));
+    clock.t = 2_000;
+    ctrls.get('i0')?.finish();
+    await flush();
+    expect(s.stats().inFlight).toBe(15);
+    expect([...ctrls.values()].some((c) => c.aborted)).toBe(false);
   });
 });

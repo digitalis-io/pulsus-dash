@@ -51,21 +51,25 @@ const isOwnApi = (url: string, origin: string): boolean => {
   }
 };
 
+/** The latest entry of this app's own API (`origin`, path `/api/dash/`) among `entries`. */
+function latestApiEntry(entries: readonly TimingEntry[], origin: string): TimingEntry | undefined {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i];
+    if (e !== undefined && isOwnApi(e.name, origin)) return e;
+  }
+  return undefined;
+}
+
+const known = (p: string | undefined): string | undefined => (p === '' ? undefined : p);
+
 /**
  * The `nextHopProtocol` of the latest response of this app's own API (`origin`, path
  * `/api/dash/`) among `entries` (Resource Timing order). Other origins never count. An empty value
  * on that latest entry (a cache hit, a response without timing data) is unknown: undefined, with
  * no fallback to an older entry.
  */
-export function apiProtocol(entries: readonly TimingEntry[], origin: string): string | undefined {
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const e = entries[i];
-    if (e === undefined || !isOwnApi(e.name, origin)) continue;
-    const p = e.nextHopProtocol;
-    return p === undefined || p === '' ? undefined : p;
-  }
-  return undefined;
-}
+export const apiProtocol = (entries: readonly TimingEntry[], origin: string): string | undefined =>
+  known(latestApiEntry(entries, origin)?.nextHopProtocol);
 
 /** Where the scheduler reads its caps on every pump. */
 export interface LimitsSource {
@@ -80,14 +84,29 @@ export const fixedLimits = (l: Limits): LimitsSource => ({
   configure: () => undefined,
 });
 
-/** While the protocol is unknown, Resource Timing is read again at most this often. */
+/** The protocol the caps follow is refreshed from the latest entry at most this often. */
 const DETECT_RETRY_MS = 1_000;
 
-const resourceEntries = (): readonly TimingEntry[] => {
-  const perf = globalThis.performance as Performance | undefined;
-  return perf !== undefined && typeof perf.getEntriesByType === 'function'
-    ? perf.getEntriesByType('resource')
-    : [];
+/**
+ * Calls `cb` with each batch of resource entries, the buffered ones first. False: no
+ * `PerformanceObserver` (or no `resource` type), so the protocol stays unknown.
+ */
+export type ObserveResources = (cb: (entries: readonly TimingEntry[]) => void) => boolean;
+
+const observeResources: ObserveResources = (cb) => {
+  const PO = (globalThis as { PerformanceObserver?: typeof PerformanceObserver })
+    .PerformanceObserver;
+  if (PO === undefined) return false;
+  try {
+    // Observing, not scanning `getEntriesByType`: a full resource-timing buffer (250 entries by
+    // default, which a long-lived board exceeds) would otherwise freeze the latest entry.
+    new PO((list) => {
+      cb(list.getEntries());
+    }).observe({ type: 'resource', buffered: true });
+    return true;
+  } catch {
+    return false;
+  }
 };
 
 const pageOrigin = (): string => {
@@ -96,33 +115,35 @@ const pageOrigin = (): string => {
 };
 
 /**
- * The default source, with the caps the bootstrap configures. The protocol is the latest own-API
- * entry's (`apiProtocol`): while it is unknown the caps are HTTP/1.1's and Resource Timing is read
- * again at most once a second. **Latching:** the first known protocol of an own-API entry is kept
- * for the page (one origin's connection does not change protocol under it), so a later entry with
- * an empty value does not lower the caps; a foreign entry never latches anything.
+ * The default source, with the caps the bootstrap configures. A `PerformanceObserver` keeps the
+ * latest entry of this app's own API; its `nextHopProtocol` decides the caps (`limitsFor`): `h2`
+ * or `h3` the configured ones, anything else (`http/1.1`, empty, unknown, no observer) HTTP/1.1's.
+ * Nothing latches: the protocol is re-read at most once a second, so a drop takes effect on a pump
+ * after that (running jobs are not aborted; the scheduler stops filling above the lower cap).
  */
 export function connectionLimits(
   io: {
-    readonly entries?: () => readonly TimingEntry[];
+    readonly observe?: ObserveResources;
     readonly now?: () => number;
     readonly origin?: string;
   } = {},
 ): LimitsSource {
-  const entries = io.entries ?? resourceEntries;
   const now = io.now ?? (() => performance.now());
   const origin = io.origin ?? pageOrigin();
+  let latest: string | undefined;
+  (io.observe ?? observeResources)((entries) => {
+    const e = latestApiEntry(entries, origin);
+    if (e !== undefined) latest = known(e.nextHopProtocol);
+  });
   let protocol: string | undefined;
   let checkedAt = -Infinity;
   let multiplexed: Limits | undefined;
   return {
     current() {
-      if (protocol === undefined) {
-        const t = now();
-        if (t - checkedAt >= DETECT_RETRY_MS) {
-          checkedAt = t;
-          protocol = apiProtocol(entries(), origin);
-        }
+      const t = now();
+      if (t - checkedAt >= DETECT_RETRY_MS) {
+        checkedAt = t;
+        protocol = latest;
       }
       return limitsFor(protocol, multiplexed);
     },

@@ -159,15 +159,18 @@ N/L depend on how the browser reaches the API (#554):
 | HTTP/1.1, or unknown | 6 / 4 (`HTTP1_LIMITS`): a browser opens about 6 connections per host |
 | HTTP/2 or HTTP/3 | the bootstrap's `http2_limits`: config `client.http2_in_flight` / `client.http2_low_in_flight` ([server configuration](../server/README.md#configuration)), default 16 / 10 (`MULTIPLEXED_LIMITS`) |
 
-- **Detection.** `connectionLimits()` (the default `LimitsSource` of `createScheduler`) reads
-  the Resource Timing `nextHopProtocol` of the latest entry of this app's own API: the page's
-  origin (`HttpApi`'s base URL is ''), path `/api/dash/` (the bootstrap is the first). Entries of
-  other origins never count. `h2` or `h3` means multiplexed. An empty value on that latest entry (a
-  cache hit, a response without timing data) is unknown, with no fallback to an older entry; while
-  unknown, it is read again at most once a second, on the scheduler's next pump.
-- **Latching.** The first known protocol of an own-API entry is kept for the page: one origin's
-  connection does not change protocol under it, so a later entry with an empty value does not lower
-  the caps. A foreign entry never latches anything.
+- **Detection.** `connectionLimits()` (the default `LimitsSource` of `createScheduler`) keeps the
+  latest Resource Timing entry of this app's own API (the page's origin, since `HttpApi`'s base URL
+  is '', and path `/api/dash/`; the bootstrap is the first) through a `PerformanceObserver`
+  (`type: 'resource'`, `buffered: true`). It observes rather than scanning `getEntriesByType`, so
+  a full resource-timing buffer (250 entries by default, which a long-lived board exceeds) cannot
+  freeze the value. Entries of other origins never count. That entry's `nextHopProtocol` decides:
+  `h2` or `h3` the configured caps; `http/1.1`, an empty value (a cache hit, a response without
+  timing data) or anything else HTTP/1.1's, with no fallback to an older entry. Without
+  `PerformanceObserver` the caps stay 6 / 4.
+- **No latch.** The protocol is re-read at most once a second, at the scheduler's next pump after
+  that. A drop (for example a later response over HTTP/1.1) lowers the caps: running jobs are not
+  aborted, the scheduler only stops filling above the lower cap.
 - **Configuration.** `useRangeStore` hands each session's `http2Limits` to `scheduler.configure`,
   which refills freed room at once. `toSession` keeps them only within the server's bounds (N 6 to
   64, L 1 to N − 1); absent (an older BFF, the stub) or out of bounds, the caps stay 6 / 4 over
