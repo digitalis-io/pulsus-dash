@@ -203,6 +203,112 @@ paths:
         '403': { description: Outside the data scope, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '404': { description: Annotation not found (absent or outside the data scope), content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/rules:
+    get:
+      operationId: listAlertRules
+      tags: [alerting]
+      description: The organisation's live alert rules matching q, link and board, newest head first then uid, at most `limit`, with the keyset cursor of the next page and the link facets over the rules matching q and board (ALR-102, plan #524 Part A). The drifted and unlinked filters come with link states (#579). Hand-written handler; excluded from server generation.
+      x-permission: alert.rule.read
+      parameters:
+        - { name: q, in: query, required: false, description: 'A substring of the title, a query text, a label key or a label value, ASCII case-insensitive; 1–100 characters, no Cc', schema: { type: string, minLength: 1, maxLength: 100 } }
+        - { name: link, in: query, required: false, schema: { type: string, enum: [linked, standalone] } }
+        - { name: board, in: query, required: false, description: A linked board uid, schema: { type: string, pattern: '^[a-z0-9-]{1,40}$' } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, required: false, description: The nextCursor of the previous page, schema: { type: string } }
+      responses:
+        '200': { description: Rules of the organisation, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRuleList' } } } }
+        '400': { description: 'Invalid q, link, board, limit or cursor (rules.<name>.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+    post:
+      operationId: createAlertRule
+      tags: [alerting]
+      description: Creates a rule at version 1, with an alert_rule.create audit event and a dash_alerting_rules notification at commit. Its links are stored unverified (states are #579); boards are not read or changed. The caller's data scope must cover the queries (T16-036). Also needs board.read on each link's board (#393); the local principal holds every permission (D12). Hand-written handler; excluded from server generation.
+      x-permission: alert.rule.write
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRuleWrite' } } } }
+      responses:
+        '201':
+          description: Rule created
+          headers:
+            ETag: { description: Strong entity tag of the rule head, schema: { type: string } }
+            Location: { description: URL of the new rule, schema: { type: string } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/AlertRule' } } }
+        '400': { description: Invalid request or rule (fields), content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: The data scope does not cover the rule's queries, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/rules/{uid}:
+    get:
+      operationId: getAlertRule
+      tags: [alerting]
+      description: The rule head with its link rows. Hand-written handler; excluded from server generation.
+      x-permission: alert.rule.read
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: The rule head, headers: { ETag: { description: Strong entity tag of the rule head, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRule' } } } }
+        '404': { description: Rule not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable or a rule saved by a newer server version, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+    put:
+      operationId: updateAlertRule
+      tags: [alerting]
+      description: Saves the spec as the next version when If-Match equals the rule's ETag (unchanged spec, no version). Rewrites the link rows from spec.links. Also needs board.read on each link's board (#393). Hand-written handler; excluded from server generation.
+      x-permission: alert.rule.write
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+        - { name: If-Match, in: header, required: false, schema: { type: string } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRuleWrite' } } } }
+      responses:
+        '200': { description: Saved, or unchanged when the spec equals the head, headers: { ETag: { description: Strong entity tag of the rule head, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRuleSaveResult' } } } }
+        '400': { description: Invalid request, rule or If-Match, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: The data scope does not cover the rule's queries, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: Rule not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: Rule changed since it was read, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRuleConflict' } } } }
+        '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable or a rule saved by a newer server version, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+    delete:
+      operationId: deleteAlertRule
+      tags: [alerting]
+      description: Soft-deletes the rule when If-Match equals its ETag; its link rows are deleted and its versions kept. Hand-written handler; excluded from server generation.
+      x-permission: alert.rule.write
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+        - { name: If-Match, in: header, required: false, schema: { type: string } }
+      responses:
+        '204': { description: Deleted }
+        '400': { description: Invalid If-Match, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: Rule not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: Rule changed since it was read, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRuleConflict' } } } }
+        '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/rules/{uid}/versions:
+    get:
+      operationId: listAlertRuleVersions
+      tags: [alerting]
+      description: The rule's versions, newest first (ALR-046). Hand-written handler; excluded from server generation.
+      x-permission: alert.rule.read
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+        - { name: before, in: query, required: false, description: Versions older than this one, schema: { type: integer, format: int64, minimum: 1 } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        '200': { description: Versions, newest first, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRuleVersionList' } } } }
+        '400': { description: Invalid before or limit, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: Rule not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/rules/{uid}/versions/{n}:
+    get:
+      operationId: getAlertRuleVersion
+      tags: [alerting]
+      description: One version with its spec. Hand-written handler; excluded from server generation.
+      x-permission: alert.rule.read
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+        - { name: n, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+      responses:
+        '200': { description: The version, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRuleVersion' } } } }
+        '404': { description: Rule or version not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable or a rule saved by a newer server version, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/query/promql/range:
     post:
       operationId: postPromqlRange
@@ -1342,3 +1448,154 @@ components:
         applied: { $ref: '#/components/schemas/AnnotationListApplied' }
         next: { oneOf: [ { $ref: '#/components/schemas/AnnotationCursor' }, { type: 'null' } ], description: 'The cursor of the next page (beforeAt, beforeId), or null' }
         orgWideHidden: { type: [integer, 'null'], format: int64, minimum: 0, description: The organisation-wide changes the entity filter excluded; null when the data scope is not full }
+    # The alert rule spec (T16 §5.3, #524 Part A) plus tenant (§7 of the plan): the PulsusDB
+    # binding the rule queries; absent = the organisation's default binding.
+    AlertRuleSpec:
+      type: object
+      additionalProperties: false
+      required: [title, ownerTeam, kind, queries, condition, interval, for, severity]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        ownerTeam: { type: string }
+        tenant: { type: string, pattern: '^[a-z0-9-]{1,40}$' }
+        kind: { type: string, enum: [threshold, sloBurn, entityTemplate, anomaly, absence, journey, composite] }
+        queries: { type: array, minItems: 1, maxItems: 4, items: { $ref: '#/components/schemas/RuleQuery' } }
+        condition: { $ref: '#/components/schemas/RuleCondition' }
+        interval: { type: string, pattern: '^[1-9][0-9]{0,4}[smh]$' }
+        for: { type: string, pattern: '^(0|[1-9][0-9]{0,4}[smh])$' }
+        keepFiringFor: { type: string, pattern: '^(0|[1-9][0-9]{0,4}[smh])$' }
+        severity: { type: string, enum: [SEV1, SEV2, SEV3, SEV4] }
+        noData: { type: string, enum: [alert, ignore, keepLast, ok] }
+        error: { type: string, enum: [alert, ignore, keepLast, ok] }
+        notify: { type: boolean }
+        damping: { type: boolean }
+        labels: { type: object, maxProperties: 32, additionalProperties: { type: string, maxLength: 1024 } }
+        annotations: { type: object, maxProperties: 16, additionalProperties: { type: string, maxLength: 16384 } }
+        vars: { type: object, maxProperties: 32, additionalProperties: { type: array, maxItems: 200, items: { type: string, maxLength: 200 } } }
+        filters: { type: array, maxItems: 20, items: { type: object, additionalProperties: false, required: [label, value], properties: { label: { type: string }, value: { type: string } } } }
+        fanOut: { $ref: '#/components/schemas/RuleFanOut' }
+        sloRef: { type: string }
+        links: { type: array, maxItems: 8, items: { $ref: '#/components/schemas/RuleLink' } }
+    RuleQuery:
+      type: object
+      additionalProperties: false
+      required: [ref, lang, text]
+      properties:
+        ref: { type: string, enum: [A, B, C, D] }
+        lang: { type: string, enum: [promql, logql, expression] }
+        text: { type: string, maxLength: 16384 }
+        rate: { type: string }
+        planStepMs: { type: integer, format: int64, minimum: 1000, maximum: 9007199254740991 }
+    RuleCondition:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type: { type: string, enum: [threshold, range, change, noData, anomaly, sloBurn] }
+        ref: { type: string, enum: [A, B, C, D] }
+        op: { type: string, enum: [above, below, inside, outside, increase, decrease] }
+        value: { type: number, format: double }
+        low: { type: number, format: double }
+        high: { type: number, format: double }
+        by: { type: number, format: double }
+        byMode: { type: string, enum: [absolute, percent] }
+        over: { type: string, pattern: '^[1-9][0-9]{0,4}[smhd]$' }
+        minScore: { type: number, format: double, minimum: 0, maximum: 1 }
+    RuleFanOut:
+      type: object
+      additionalProperties: false
+      required: [variable, label, values]
+      properties:
+        variable: { type: string, pattern: '^[A-Za-z_][A-Za-z0-9_]{0,63}$' }
+        label: { type: string }
+        values: { type: array, minItems: 1, maxItems: 200, items: { type: string } }
+    RuleLink:
+      type: object
+      additionalProperties: false
+      required: [board, panel, refs, origin, source]
+      properties:
+        board: { type: string }
+        panel: { type: string, pattern: '^[a-z0-9-]{1,40}$' }
+        refs: { type: array, minItems: 1, maxItems: 4, uniqueItems: true, items: { type: string, enum: [A, B, C, D] } }
+        origin: { type: boolean }
+        source:
+          type: object
+          additionalProperties: false
+          required: [boardVersion, queryHash]
+          properties:
+            boardVersion: { type: integer, format: int64, minimum: 1, maximum: 9007199254740991 }
+            queryHash: { type: string, pattern: '^sha256:[0-9a-f]{64}$' }
+    RuleLinkStatus:
+      type: object
+      additionalProperties: false
+      required: [board, panel, state]
+      properties:
+        board: { type: string }
+        panel: { type: string }
+        state: { type: string, enum: [unverified, inSync, drifted, unlinked], description: 'unverified: saved, not yet checked against its board (every link until #579)' }
+        drift: { type: string, enum: [panel, rule, both] }
+        reason: { type: string, enum: [boardDeleted, panelRemoved, refRemoved, boardMissing] }
+        boardTitle: { type: string, description: The title of a live board of the organisation with this uid; absent otherwise }
+    AlertRuleWrite: { type: object, additionalProperties: false, required: [spec], properties: { spec: { $ref: '#/components/schemas/AlertRuleSpec' } } }
+    AlertRuleSummary:
+      type: object
+      additionalProperties: false
+      required: [uid, title, kind, severity, version, updatedAt, updatedBy, links]
+      properties:
+        uid: { type: string }
+        title: { type: string }
+        kind: { type: string }
+        severity: { type: string }
+        version: { type: integer, format: int64 }
+        updatedAt: { type: string, format: date-time }
+        updatedBy: { $ref: '#/components/schemas/Author' }
+        links: { type: object, additionalProperties: false, required: [count], properties: { count: { type: integer, format: int64 } } }
+    AlertRule:
+      type: object
+      additionalProperties: false
+      required: [uid, title, kind, severity, version, updatedAt, updatedBy, links, etag, schemaVersion, spec, linkStatus]
+      properties:
+        uid: { type: string }
+        title: { type: string }
+        kind: { type: string }
+        severity: { type: string }
+        version: { type: integer, format: int64 }
+        updatedAt: { type: string, format: date-time }
+        updatedBy: { $ref: '#/components/schemas/Author' }
+        links: { type: object, additionalProperties: false, required: [count], properties: { count: { type: integer, format: int64 } } }
+        etag: { type: string }
+        schemaVersion: { type: integer, format: int64 }
+        spec: { $ref: '#/components/schemas/AlertRuleSpec' }
+        linkStatus: { type: array, items: { $ref: '#/components/schemas/RuleLinkStatus' } }
+    AlertRuleList:
+      type: object
+      additionalProperties: false
+      required: [items, facets, applied]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/AlertRuleSummary' } }
+        nextCursor: { type: string, description: 'The cursor of the next page; absent on the last' }
+        facets: { type: object, additionalProperties: false, required: [linked, standalone], properties: { linked: { type: integer, format: int64 }, standalone: { type: integer, format: int64 } } }
+        applied: { type: object, additionalProperties: false, properties: { q: { type: string }, link: { type: string, enum: [linked, standalone] }, board: { type: string } } }
+    AlertRuleSaveResult: { type: object, additionalProperties: false, required: [rule, changed], properties: { rule: { $ref: '#/components/schemas/AlertRule' }, changed: { type: boolean } } }
+    AlertRuleConflict: { type: object, additionalProperties: false, required: [error, current], properties: { error: { $ref: '#/components/schemas/ErrorBody' }, current: { $ref: '#/components/schemas/AlertRule' }, submitted: { $ref: '#/components/schemas/AlertRuleSpec' } } }
+    AlertRuleVersionInfo:
+      type: object
+      additionalProperties: false
+      required: [version, createdAt, author, source]
+      properties:
+        version: { type: integer, format: int64 }
+        createdAt: { type: string, format: date-time }
+        author: { $ref: '#/components/schemas/Author' }
+        source: { type: string, enum: [ui, api, git, terraform, import, ai, restore, provisioning] }
+    AlertRuleVersion:
+      type: object
+      additionalProperties: false
+      required: [version, createdAt, author, source, schemaVersion, spec]
+      properties:
+        version: { type: integer, format: int64 }
+        createdAt: { type: string, format: date-time }
+        author: { $ref: '#/components/schemas/Author' }
+        source: { type: string, enum: [ui, api, git, terraform, import, ai, restore, provisioning] }
+        schemaVersion: { type: integer, format: int64 }
+        spec: { $ref: '#/components/schemas/AlertRuleSpec' }
+    AlertRuleVersionList: { type: object, additionalProperties: false, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/AlertRuleVersionInfo' } } } }

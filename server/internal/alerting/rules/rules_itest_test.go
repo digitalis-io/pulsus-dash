@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/zeebo/xxh3"
 
 	rulespec "github.com/digitalis-io/pulsus-dash/server/internal/alerting/spec"
@@ -163,38 +162,10 @@ func (e *env) counts(t *testing.T) [4]int64 {
 	return out
 }
 
-// listener LISTENs on dash_alerting_rules on its own connection.
-type listener struct{ conn *pgx.Conn }
-
-func (e *env) listen(t *testing.T) *listener {
+// listen LISTENs on dash_alerting_rules on its own connection.
+func (e *env) listen(t *testing.T) *storetest.Listener {
 	t.Helper()
-	conn, err := pgx.Connect(itestCtx(t), e.db.SuperURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close(context.Background()) })
-	if _, err := conn.Exec(itestCtx(t), "LISTEN dash_alerting_rules"); err != nil {
-		t.Fatal(err)
-	}
-	return &listener{conn: conn}
-}
-
-// next returns the next payload, or "" when none arrives within wait.
-func (l *listener) next(t *testing.T, wait time.Duration) string {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), wait)
-	defer cancel()
-	n, err := l.conn.WaitForNotification(ctx)
-	if err != nil {
-		if ctx.Err() != nil {
-			return ""
-		}
-		t.Fatal(err)
-	}
-	if n.Channel != "dash_alerting_rules" {
-		t.Fatalf("channel %q", n.Channel)
-	}
-	return n.Payload
+	return storetest.Listen(t, e.db.SuperURL, "dash_alerting_rules")
 }
 
 func (e *env) ruleID(t *testing.T, uid string) string {
@@ -415,7 +386,7 @@ func TestRuleStoreScopeDenied(t *testing.T) {
 			if got := e.headOf(t, uid); got != head {
 				t.Fatalf("head %s, want %s", got, head)
 			}
-			if p := l.next(t, 500*time.Millisecond); p != "" {
+			if p := l.Next(t, 500*time.Millisecond); p != "" {
 				t.Fatalf("NOTIFY %q, want none", p)
 			}
 		})
@@ -491,7 +462,7 @@ func TestRuleStoreNULAndMalformed(t *testing.T) {
 			if got := e.headOf(t, uid); got != head {
 				t.Fatalf("head %s, want %s", got, head)
 			}
-			if p := l.next(t, 500*time.Millisecond); p != "" {
+			if p := l.Next(t, 500*time.Millisecond); p != "" {
 				t.Fatalf("NOTIFY %q, want none", p)
 			}
 		})
@@ -545,7 +516,8 @@ func TestRuleStoreRowFacts(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newEnv(t, c)
 			h := handler(e.svc, e.org)
-			uid := uidOf(create(t, h, linkedSpec(t, "some-board", "sha256:"+strings.Repeat("2", 64))))
+			linked := linkedSpec(t, "some-board", "sha256:"+strings.Repeat("2", 64))
+			uid := uidOf(create(t, h, linked))
 			id := uuid.MustParse(e.ruleID(t, uid))
 			row := storetest.QueryRows(t, e.db.SuperURL, `SELECT r.shard::text, r.owner_sa_id::text, f.uid, r.kind, r.title, coalesce(r.owner_team_id::text, 'NULL'), r.paused::text
 				FROM alert_rules r JOIN folders f ON f.org_id = r.org_id AND f.id = r.folder_id WHERE r.uid = $1`, uid)
@@ -554,7 +526,7 @@ func TestRuleStoreRowFacts(t *testing.T) {
 			if len(row) != 1 || !slices.Equal(row[0], want) {
 				t.Fatalf("row %v, want %v", row, want)
 			}
-			r := do(t, h, http.MethodPut, rulesPath+"/"+uid, envelope(specMap(t, func(m map[string]any) { m["title"] = "Renamed" })), `"1"`)
+			r := do(t, h, http.MethodPut, rulesPath+"/"+uid, envelope(bytes.Replace(linked, []byte(`"title":"Checkout 5xx ratio"`), []byte(`"title":"Renamed"`), 1)), `"1"`)
 			if r.status != http.StatusOK {
 				t.Fatalf("PUT: %d %s", r.status, r.raw)
 			}
@@ -605,14 +577,14 @@ func TestRuleStoreNotify(t *testing.T) {
 			l := e.listen(t)
 			uid := uidOf(create(t, h, specMap(t, nil)))
 			want := e.org.String() + ":" + e.ruleID(t, uid)
-			if p := l.next(t, 5*time.Second); p != want {
+			if p := l.Next(t, 5*time.Second); p != want {
 				t.Fatalf("create NOTIFY %q, want %q", p, want)
 			}
 			changed := envelope(specMap(t, func(m map[string]any) { m["severity"] = "SEV1" }))
 			if r := do(t, h, http.MethodPut, rulesPath+"/"+uid, changed, `"1"`); r.status != http.StatusOK {
 				t.Fatalf("PUT: %d", r.status)
 			}
-			if p := l.next(t, 5*time.Second); p != want {
+			if p := l.Next(t, 5*time.Second); p != want {
 				t.Fatalf("save NOTIFY %q, want %q", p, want)
 			}
 			if r := do(t, h, http.MethodPut, rulesPath+"/"+uid, changed, `"1"`); r.status != http.StatusConflict {
@@ -621,16 +593,16 @@ func TestRuleStoreNotify(t *testing.T) {
 			if r := do(t, h, http.MethodPut, rulesPath+"/"+uid, changed, `"2"`); r.status != http.StatusOK || r.body["changed"] != false {
 				t.Fatalf("unchanged PUT: %d %s", r.status, r.raw)
 			}
-			if p := l.next(t, 500*time.Millisecond); p != "" {
+			if p := l.Next(t, 500*time.Millisecond); p != "" {
 				t.Fatalf("NOTIFY %q after a 409 and an unchanged save, want none", p)
 			}
 			if r := do(t, h, http.MethodDelete, rulesPath+"/"+uid, nil, `"2"`); r.status != http.StatusNoContent {
 				t.Fatalf("DELETE: %d", r.status)
 			}
-			if p := l.next(t, 5*time.Second); p != want {
+			if p := l.Next(t, 5*time.Second); p != want {
 				t.Fatalf("delete NOTIFY %q, want %q", p, want)
 			}
-			if p := l.next(t, 300*time.Millisecond); p != "" {
+			if p := l.Next(t, 300*time.Millisecond); p != "" {
 				t.Fatalf("extra NOTIFY %q", p)
 			}
 		})
@@ -737,18 +709,8 @@ func TestRuleStoreList(t *testing.T) {
 			for i := range 5 {
 				same = append(same, uidOf(create(t, h, specMap(t, func(m map[string]any) { m["title"] = "Same " + strconv.Itoa(i) }))))
 			}
-			owner, err := pgx.Connect(itestCtx(t), e.db.OwnerURL)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() { _ = owner.Close(context.Background()) }()
-			if _, err := owner.Exec(itestCtx(t), "SELECT set_config('pulsus.org_id', $1, false)", e.org.String()); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := owner.Exec(itestCtx(t), `UPDATE alert_rule_versions v SET created_at = '2030-01-01T00:00:00Z'
-				FROM alert_rules r WHERE r.org_id = v.org_id AND r.id = v.rule_id AND r.uid = ANY($1)`, same); err != nil {
-				t.Fatal(err)
-			}
+			storetest.OrgExec(t, e.db.OwnerURL, e.org, `UPDATE alert_rule_versions v SET created_at = '2030-01-01T00:00:00Z'
+				FROM alert_rules r WHERE r.org_id = v.org_id AND r.id = v.rule_id AND r.uid = ANY($1)`, same)
 			pages = listPages(t, h, "limit=2&q=same")
 			if len(pages) != 3 {
 				t.Fatalf("equal-timestamp pages %v, want 3", pages)
