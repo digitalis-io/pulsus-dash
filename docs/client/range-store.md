@@ -144,11 +144,31 @@ their volume.
 | Rule | Value |
 |---|---|
 | classes | `interactive` (visible runs, `exec`) > `refine` (Part B's fine pass) > `prefetch` (flanks) > `background` (the ladder); FIFO within a class |
-| in flight | at most 6; at most 4 non-interactive |
-| reserved slot | while non-interactive work waits and none runs, interactive holds at most 5 |
-| preemption | an interactive job finding 6 running with ≥ 2 non-interactive aborts the newest of them and requeues it |
+| in flight | at most N; at most L non-interactive ([limits](#limits-by-protocol)) |
+| reserved slot | while non-interactive work waits and none runs, interactive holds at most N − 1 |
+| preemption | an interactive job finding N running with ≥ 2 non-interactive aborts the newest of them and requeues it |
 | fetch priority | interactive `high`, refine `auto`, the rest `low` |
 | cancellation | `retain` cancels every job with no wanted bucket in the same call (HTTP/2 RST); a newer job for the same run cancels the older; no linger |
+
+### Limits by protocol
+
+N/L depend on how the browser reaches the API (#554):
+
+| Connection | N / L |
+|---|---|
+| HTTP/1.1, or unknown | 6 / 4 (`HTTP1_LIMITS`): a browser opens about 6 connections per host |
+| HTTP/2 or HTTP/3 | the bootstrap's `http2_limits`: config `client.http2_in_flight` / `client.http2_low_in_flight` ([server configuration](../server/README.md#configuration)), default 16 / 10 (`MULTIPLEXED_LIMITS`) |
+
+- **Detection.** `connectionLimits()` (the default `LimitsSource` of `createScheduler`) reads the
+  Resource Timing `nextHopProtocol` of the latest `/api/` response (the bootstrap is the first),
+  `h2` or `h3` meaning multiplexed. An empty value (a cross-origin API without
+  `Timing-Allow-Origin`, a cache hit) is unknown: it is read again at most once a second, on the
+  scheduler's next pump, and fixed once seen.
+- **Configuration.** `useRangeStore` hands each session's `http2Limits` to `scheduler.configure`,
+  which refills freed room at once. `toSession` keeps them only within the server's bounds (N 6 to
+  64, L 1 to N − 1); absent (an older BFF, the stub) or out of bounds, the caps stay 6 / 4 over
+  any protocol.
+- The limits are read at every pump, so jobs already running are never aborted when they change.
 
 ## Zoom (Part B)
 
@@ -186,7 +206,7 @@ request.
 | segments, pinned included | `STORE_BYTES` 128 MiB; LRU over the unpinned (a segment is pinned while a retained view wants one of its buckets) |
 | stitched spans of retained views | `ASSEMBLY_BYTES` 64 MiB; flank buckets trimmed outermost first |
 | one held span | `HELD_CELLS` 2²¹ series × points (at two points per CSS px a 1 000 px line view holds about 6 000 points with its flanks: about 350 series before it bypasses) |
-| responses in flight | at most 6; once an identity's series count is known, flank and ladder runs past `HELD_CELLS` are not requested |
+| responses in flight | at most N ([limits](#limits-by-protocol)); once an identity's series count is known, flank and ladder runs past `HELD_CELLS` are not requested |
 
 A segment counts `8 × points × (series + 1) + points × series / 8` bytes. A **visible** run over
 `HELD_CELLS`, one that still does not fit after evicting every unpinned segment, or a response not

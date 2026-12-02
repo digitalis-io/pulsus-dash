@@ -63,7 +63,10 @@ the earlier scope.
 9. **Scheduler.** Every board range request of the page (store runs and single requests, LogQL
    frames included) runs through one scheduler: at most 6 in flight, 4 non-interactive; while
    non-interactive work waits with none running, interactive holds at most 5; preemption aborts the
-   newest non-interactive job only when two or more run. A view change cancels every job with no
+   newest non-interactive job only when two or more run. *Amended by #554:* when an API response
+   came over HTTP/2 or HTTP/3 (Resource Timing `nextHopProtocol` `h2` or `h3`), the caps are the
+   bootstrap's `http2_limits` (default 16 in flight, 10 non-interactive, config `client.http2_*`);
+   the reserved slot (N − 1 for interactive) and the preemption rule are unchanged. A view change cancels every job with no
    wanted bucket in the same call (HTTP/2 RST, T04-013).
 
 ## Consequences
