@@ -68,9 +68,11 @@ SELECT 1 FROM job_leases
 
 | Parameter | Value | Bound checked by `config check` |
 |---|---|---|
-| `alerting.lease.ttl` | 15 s | ≥ 3 × renew; ttl + poll + 3 s ≤ 30 s (the minimum rule interval) |
-| `alerting.lease.renew` | 5 s | |
-| `alerting.lease.poll` | 2 s, ±25 % jitter, plus an immediate try on `NOTIFY dash_alerting_lease` | |
+| `alerting.lease.ttl` | 15 s | ≥ 3 × renew and ≥ renew + 5 s (so the local deadline leaves room for a retry); ttl + poll + 3 s ≤ 30 s (the minimum rule interval) |
+| `alerting.lease.renew` | 5 s | 1 s to 10 s |
+| `alerting.lease.poll` | 2 s, ±25 % jitter, plus an immediate try on `NOTIFY dash_alerting_lease`, plus a try at the observed expiry | 0.5 s to 10 s |
+| Expiry-timed try | A candidate whose attempt found the lease held with `expires_at − now()` shorter than its next poll also tries at `expires_at` + 0–100 ms (jitter) | crash takeover ≤ ttl + 0.1 s after the last renewal, not ttl + poll |
+| Yield back-off | A leader that yields (§8) does not try to acquire again for 10 s | |
 | Leader write transaction | ≤ 2 s: `SET LOCAL statement_timeout = '2s'` and a 2 s context deadline on the transaction | so a share lock never holds a renewal back for more than 2 s |
 | Local deadline | monotonic time at which the last successful renewal was *sent* + ttl − 3 s | |
 
@@ -166,7 +168,7 @@ ticks and the watchdog (3 intervals) make the gap visible.
 |---|---|
 | Leader paused (GC, VM freeze) beyond the TTL | A standby acquires token f + 1. When the old leader resumes, its next guard fails: rollback, step down. It wrote nothing and queued nothing |
 | Leader cut off from Postgres | It cannot renew and stops at its local deadline. Its writes would fail anyway |
-| Leader cut off from PulsusDB only, standby not | Rules go Error per policy. The leader **yields** (releases) when every query of its last 60 s failed on connection and a live candidate's `members.stats` reports PulsusDB reachable (every member probes each binding every 15 s); at most once per 5 min |
+| Leader cut off from PulsusDB only, standby not | Rules go Error per policy. The leader **yields** (releases) when every query of its last 60 s failed on connection and a live candidate's `members.stats` reports PulsusDB reachable (every member probes each binding every 15 s while at least two members are live; a single replica never probes); at most once per 5 min, and the yielder waits 10 s before trying to acquire again (§2) |
 | Postgres failover (≈ 30 s, writes paused) | The leader misses renewals and steps down at its deadline. Uncommitted transitions are discarded and nothing is notified for them. After failover any candidate, possibly the same process, acquires f + 1, reloads and applies §6. Delivery claims expire and are retried with the same key |
 | Asynchronous replica promoted (writes lost) | Transitions and `nflog` rows in the lost window may be re-derived and re-sent. The no-duplicate guarantee requires a synchronous standby, as T19 §4.6 deploys at M and L |
 | PITR restore | The lease row is older; old processes fail the guard (holder and token both compared). A reused token number cannot validate another holder |

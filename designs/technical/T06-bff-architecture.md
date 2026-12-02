@@ -677,7 +677,10 @@ scope_org_id, credentials_ref}` and `bootstrap.{org_slug, org_name}`, which repl
 16, 1 to 1024: PulsusDB calls in flight per tenant binding, §4.10); and (#554)
 `client.http2_in_flight` (default 16, 6 to 64) and `client.http2_low_in_flight` (default 10, at
 least 1 and less than `client.http2_in_flight`): the board range scheduler's caps when the browser
-reaches the API over HTTP/2 or HTTP/3, sent in the bootstrap as `http2_limits` (T04 §5.4). Each key's
+reaches the API over HTTP/2 or HTTP/3, sent in the bootstrap as `http2_limits` (T04 §5.4); and (#568)
+`server.admin_listen` (default the IPv4 loopback on port 9090, `""` disables; serves only `/metrics`,
+[T19](T19-deployment.md) T19-018) and `alerting.lease.{ttl, renew, poll}` (defaults 15 s, 5 s, 2 s; bounds of
+[ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) §2). Each key's
 variable is `PULSUS_DASH_` plus the key path upper-cased with `.` → `_`, for example
 `PULSUS_DASH_POSTGRES_POOL_MAX`. The other fields above arrive with the features that use them.
 `docs/server/README.md` is the reference.
@@ -1028,4 +1031,4 @@ Feature flags in runtime settings: `redis_l2`, `explain_sampling`, `h2c`, `r1_ar
 | 1.15-rc | 2026-11-27 | #304 ([ADR-0038](../adr/0038-page-range-store-and-scope-lease.md)): §5.1 the bootstrap's tenants carry `scope_epoch` and `scope_seq`; the PromQL range route takes `step_ms` and `range_ms` and sends the scope headers (T04 §5.2 v1 note); `tenant_bindings.scope_seq` from one global sequence, never lowered |
 | 1.16-rc | 2026-12-01 | #543 ([ADR-0070](../adr/0070-stable-top-k-in-the-bff.md)): §4.4 the L1 result key includes the request's `rank` (T07-032); the PromQL range route takes `rank` and answers `planned.rank` |
 | 1.17-rc | 2026-12-02 | #554: §4.9 implemented keys `client.http2_in_flight` and `client.http2_low_in_flight`, sent in the bootstrap as `http2_limits` |
-| 1.18-rc | 2026-12-02 | [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md): §4.6 the token increments on acquisition only (the previous acquire-or-renew statement incremented it on every renewal, invalidating writes in flight); `job_leases` gains `acquired_at` and `renewed_at`; `members` gains `name`, `started_at` and `stats`; acquire, renew, release and guard are ADR-0073 §2; T06-015 revised (guard, takeover within 15 s plus a poll); alert evaluation starts as one leader lease, sharded later |
+| 1.18-rc | 2026-12-02 | [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md): §4.6 the token increments on acquisition only (the previous acquire-or-renew statement incremented it on every renewal, invalidating writes in flight); `job_leases` gains `acquired_at` and `renewed_at`; `members` gains `name`, `started_at` and `stats`; acquire, renew, release and guard are ADR-0073 §2; T06-015 revised (guard, takeover within 15 s plus a poll); alert evaluation starts as one leader lease, sharded later; §4.9 implemented keys `server.admin_listen` and `alerting.lease.{ttl, renew, poll}` (#568) |
