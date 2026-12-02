@@ -169,8 +169,9 @@ Panels that send the same request at the same time share one fetch (`requestShar
 sparkline, a table, a histogram, a pie, a state timeline, a ranked top-k, a baseline) and an
 instant run (an instant stat, gauge, bullet, table, bar chart, pie, bar gauge or histogram). The key is the full request (text, `vars`,
 window, `width_px`, `step_ms`, rank; for an instant `at`, `step_ms`) with the tenant, its scope
-epoch and the refresh epoch. Each panel keeps its own query and key; only the fetch is shared, and
-through the scheduler it takes one slot. A panel's abort (scrolled out, a new key) rejects its own
+epoch and the refresh epoch. Each panel keeps its own query and key; only the fetch is shared. A
+shared range fetch goes through the scheduler and takes one slot; an instant fetch is shared the
+same way but does not go through the scheduler. A panel's abort (scrolled out, a new key) rejects its own
 wait; the fetch is aborted only when every panel waiting for it has gone. Only requests in flight
 are shared: a settled answer is never kept, so a panel that scrolls in later, a Retry, the
 editor's Run of the same text and a scope change always reach the server. Store-backed line runs

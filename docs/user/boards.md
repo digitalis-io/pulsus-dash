@@ -668,11 +668,12 @@ came from. Bins cut off from the main distribution carry a small marker, so outl
 Bar charts, pies, bar gauges and histograms have a **Query type**, first in their card in the panel
 editor, as stats, tables, gauges and bullets do:
 
-- **Range** (the default) reads each series over the whole time range. A bar chart, pie or bar
-  gauge reduces it to one value with its **Reducer**; a histogram pools every sample.
+- **Range** (the default) reads each series over the whole time range. A bar chart or pie reduces
+  it to one value with its **Reducer**, and a bar gauge with its saved reducer (the last value by
+  default; its card has no Reducer field); a histogram pools every sample.
 - **Instant** sends one instant query at the end of the time range: each series' value at that
-  moment. A bar chart, pie or bar gauge shows that value (the **Reducer** is greyed out and not
-  used, but kept for when you switch back); a histogram bins one value per series, and its tooltip
+  moment. A bar chart, pie or bar gauge shows that value. On a bar chart or pie the **Reducer** is
+  greyed out and not used, but kept for when you switch back; a histogram bins one value per series, and its tooltip
   says "Values at 13:00". A refresh runs that one instant query again. A bar chart's baseline
   compares with the value one offset earlier. Top-k is not ranked over the range: one instant
   query is already one set.
