@@ -422,20 +422,22 @@ export function withStyle(
 }
 
 /**
- * The style members of `from` (a line's `style`, `thresholdDirection`, `colourBy`) and its field
- * formats (#421) on `spec`.
+ * The style members of `from` (a line's `style`, `thresholdDirection`, `colourBy`) on `spec`, with
+ * its axes, series sides and field formats (#421), so an isolated series keeps its format, its
+ * axis's unit and limits, and its side.
  */
 function sameStyle(spec: VisSpec, from: VisSpec): VisSpec {
   if (spec.kind !== 'line' || from.kind !== 'line' || from.style === undefined) return spec;
   const dir = from.thresholdDirection;
   const by = from.colourBy;
-  const formats = from.fieldFormat;
   return {
     ...spec,
     style: from.style,
     ...(dir === undefined ? {} : { thresholdDirection: dir }),
     ...(by === undefined ? {} : { colourBy: by }),
-    ...(formats === undefined ? {} : { fieldFormat: formats }),
+    ...(from.fieldFormat === undefined ? {} : { fieldFormat: from.fieldFormat }),
+    ...(from.axes === undefined ? {} : { axes: from.axes }),
+    ...(from.seriesStyle === undefined ? {} : { seriesStyle: from.seriesStyle }),
   };
 }
 

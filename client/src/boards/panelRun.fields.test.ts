@@ -14,7 +14,14 @@ import type { AxisSpec } from '../engine/api';
 import { keyHash } from '../dev/keyHash';
 import { fromRange } from '../vis/autovis';
 import { C0, R_A, T0 } from '../test/rangeFixtures';
-import { legendRows, panelView, withFields, type PanelOutcome, type PanelView } from './panelRun';
+import {
+  legendRows,
+  panelFrame,
+  panelView,
+  withFields,
+  type PanelOutcome,
+  type PanelView,
+} from './panelRun';
 import type { PanelRun } from './usePanelRun';
 
 type Vis = DataPanelSpec['vis'];
@@ -150,6 +157,18 @@ describe('unit:field-config panel plan', () => {
     expect(lineSpec(v).seriesStyle?.[K('tx0')]?.axis).toBe('right');
     expect(lineSpec(v).seriesStyle?.[K('rx0')]).toBeUndefined();
     expect(v.unitsNote).toBeUndefined();
+  });
+
+  it('an isolated series keeps its format, its axis unit and its side', () => {
+    const v = frame(
+      vis([{ match: name('rx0'), set: { unit: { id: 'bits' } } }], { unit: { id: 'bytes' } }),
+      [S('rx0'), S('tx0')],
+    );
+    const iso = panelFrame(v, K('tx0'));
+    if (iso.spec.kind !== 'line') throw new Error('not a line');
+    expect(iso.spec.fieldFormat).toEqual(lineSpec(v).fieldFormat);
+    expect(iso.spec.axes?.find((a) => a.side === 'left')?.unit).toEqual(BITS);
+    expect(iso.spec.seriesStyle?.[K('tx0')]?.axis).toBe('right');
   });
 
   it('sides: a third dimension stays left, with the note', () => {
