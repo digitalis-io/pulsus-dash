@@ -35,7 +35,7 @@ pulsusdb:
 # queries it runs at once when it reaches the server over HTTP/2 or HTTP/3. HTTP/1.1 keeps 6.
 client:
   http2_in_flight: 16           # 6 to 64
-  http2_low_in_flight: 10       # prefetch and background among them: 1 to http2_in_flight - 1
+  http2_low_in_flight: 10       # non-interactive (refine, prefetch, background): 1 to http2_in_flight - 1
 
 bootstrap:
   org_slug: default
