@@ -159,11 +159,15 @@ N/L depend on how the browser reaches the API (#554):
 | HTTP/1.1, or unknown | 6 / 4 (`HTTP1_LIMITS`): a browser opens about 6 connections per host |
 | HTTP/2 or HTTP/3 | the bootstrap's `http2_limits`: config `client.http2_in_flight` / `client.http2_low_in_flight` ([server configuration](../server/README.md#configuration)), default 16 / 10 (`MULTIPLEXED_LIMITS`) |
 
-- **Detection.** `connectionLimits()` (the default `LimitsSource` of `createScheduler`) reads the
-  Resource Timing `nextHopProtocol` of the latest `/api/` response (the bootstrap is the first),
-  `h2` or `h3` meaning multiplexed. An empty value (a cross-origin API without
-  `Timing-Allow-Origin`, a cache hit) is unknown: it is read again at most once a second, on the
-  scheduler's next pump, and fixed once seen.
+- **Detection.** `connectionLimits()` (the default `LimitsSource` of `createScheduler`) reads
+  the Resource Timing `nextHopProtocol` of the latest entry of this app's own API: the page's
+  origin (`HttpApi`'s base URL is ''), path `/api/dash/` (the bootstrap is the first). Entries of
+  other origins never count. `h2` or `h3` means multiplexed. An empty value on that latest entry (a
+  cache hit, a response without timing data) is unknown, with no fallback to an older entry; while
+  unknown, it is read again at most once a second, on the scheduler's next pump.
+- **Latching.** The first known protocol of an own-API entry is kept for the page: one origin's
+  connection does not change protocol under it, so a later entry with an empty value does not lower
+  the caps. A foreign entry never latches anything.
 - **Configuration.** `useRangeStore` hands each session's `http2Limits` to `scheduler.configure`,
   which refills freed room at once. `toSession` keeps them only within the server's bounds (N 6 to
   64, L 1 to N − 1); absent (an older BFF, the stub) or out of bounds, the caps stay 6 / 4 over

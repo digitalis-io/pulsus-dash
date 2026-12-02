@@ -229,62 +229,91 @@ describe('connection limits (#554)', () => {
     expect(limitsFor('h2', undefined)).toEqual(HTTP1_LIMITS);
   });
 
-  it('protocol of the latest API response', () => {
-    const base = 'https://dash.example';
-    expect(apiProtocol([])).toBeUndefined();
-    // Non-API resources and empty values (no Timing-Allow-Origin, a cache hit) do not count.
+  const ORIGIN = 'https://dash.example';
+  const api = (protocol: string, path = '/api/dash/v1/bootstrap', origin = ORIGIN) => ({
+    name: `${origin}${path}`,
+    nextHopProtocol: protocol,
+  });
+
+  it('protocol of the latest own API response', () => {
+    expect(apiProtocol([], ORIGIN)).toBeUndefined();
+    // Assets, other paths and other origins never count.
     expect(
-      apiProtocol([
-        { name: `${base}/assets/app.js`, nextHopProtocol: 'h2' },
-        { name: `${base}/api/dash/v1/bootstrap`, nextHopProtocol: '' },
-        { name: `${base}/api/dash/v1/bootstrap` },
-      ]),
+      apiProtocol(
+        [
+          api('h2', '/assets/app.js'),
+          api('h2', '/api/other'),
+          api('h2', '/api/dash/v1/bootstrap', 'https://elsewhere.example'),
+          { name: 'not a url', nextHopProtocol: 'h2' },
+        ],
+        ORIGIN,
+      ),
     ).toBeUndefined();
     expect(
-      apiProtocol([
-        { name: `${base}/api/dash/v1/bootstrap`, nextHopProtocol: 'http/1.1' },
-        { name: `${base}/api/dash/v1/boards`, nextHopProtocol: 'h2' },
-        { name: `${base}/assets/app.js`, nextHopProtocol: 'h3' },
-        { name: `${base}/api/dash/v1/me`, nextHopProtocol: '' },
-      ]),
+      apiProtocol(
+        [
+          api('http/1.1'),
+          api('h2', '/api/dash/v1/boards'),
+          api('h3', '/api/dash/v1/me', 'https://elsewhere.example'),
+        ],
+        ORIGIN,
+      ),
     ).toBe('h2');
-    expect(apiProtocol([{ name: 'not a url', nextHopProtocol: 'h2' }])).toBeUndefined();
+    // An empty value on the latest own entry is unknown: no fallback to the older h2.
+    expect(apiProtocol([api('h2'), api(''), api('h3', '/assets/x.js')], ORIGIN)).toBeUndefined();
+    expect(apiProtocol([api('h2'), { name: `${ORIGIN}/api/dash/v1/me` }], ORIGIN)).toBeUndefined();
   });
 
   it('connection limits from Resource Timing and the bootstrap', () => {
     let entries: { name: string; nextHopProtocol: string }[] = [];
     let t = 0;
-    const src = connectionLimits({ entries: () => entries, now: () => t });
+    const src = connectionLimits({ entries: () => entries, now: () => t, origin: ORIGIN });
     // Unknown protocol, no configured caps.
     expect(src.current()).toEqual(HTTP1_LIMITS);
     src.configure(H2);
     expect(src.current()).toEqual(HTTP1_LIMITS);
-    entries = [{ name: 'https://d.example/api/dash/v1/bootstrap', nextHopProtocol: 'h2' }];
+    entries = [api('h2')];
     // Rechecked at most once a second while unknown.
     expect(src.current()).toEqual(HTTP1_LIMITS);
     t = 1_000;
     expect(src.current()).toEqual(H2);
-    // The protocol is fixed once seen; the caps follow the bootstrap.
-    entries = [];
+    // Latched once seen from an own entry: a newer unknown entry keeps it; the caps follow the
+    // bootstrap.
+    entries = [api('h2'), api('')];
+    t = 5_000;
+    expect(src.current()).toEqual(H2);
     src.configure(undefined);
     expect(src.current()).toEqual(HTTP1_LIMITS);
     src.configure(MULTIPLEXED_LIMITS);
     expect(src.current()).toEqual(MULTIPLEXED_LIMITS);
 
-    const h1 = connectionLimits({
-      entries: () => [
-        { name: 'https://d.example/api/dash/v1/bootstrap', nextHopProtocol: 'http/1.1' },
-      ],
-      now: () => 0,
-    });
+    const h1 = connectionLimits({ entries: () => [api('http/1.1')], now: () => 0, origin: ORIGIN });
     h1.configure(H2);
     expect(h1.current()).toEqual(HTTP1_LIMITS);
+  });
+
+  it('never latches from a foreign entry or an unknown newer entry', () => {
+    let entries = [api('h2', '/api/dash/v1/bootstrap', 'https://elsewhere.example')];
+    let t = 0;
+    const src = connectionLimits({ entries: () => entries, now: () => t, origin: ORIGIN });
+    src.configure(H2);
+    expect(src.current()).toEqual(HTTP1_LIMITS);
+    // Not latched before: an older own h2 under a newer unknown own entry stays 6/4.
+    entries = [api('h2'), api(''), ...entries];
+    t = 1_000;
+    expect(src.current()).toEqual(HTTP1_LIMITS);
+    // The latest own entry reports h2: latched.
+    entries = [...entries, api('h2', '/api/dash/v1/boards')];
+    t = 2_000;
+    expect(src.current()).toEqual(H2);
   });
 
   it('the scheduler reads its limits when it pumps', async () => {
     let entries: { name: string; nextHopProtocol: string }[] = [];
     let t = 0;
-    const s = createScheduler(connectionLimits({ entries: () => entries, now: () => t }));
+    const s = createScheduler(
+      connectionLimits({ entries: () => entries, now: () => t, origin: 'https://d.example' }),
+    );
     const run = () => new Promise<void>(() => undefined);
     for (let i = 0; i < 20; i++) s.submit({ key: `i${String(i)}`, cls: 'interactive', run });
     await flush();

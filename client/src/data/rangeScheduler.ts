@@ -39,25 +39,30 @@ export const limitsFor = (protocol: string | undefined, multiplexed: Limits | un
     ? multiplexed
     : HTTP1_LIMITS;
 
-const isApi = (url: string): boolean => {
+/** The BFF's API routes; the client calls them on its own origin (`HttpApi`'s base URL is ''). */
+const API_PATH = '/api/dash/';
+
+const isOwnApi = (url: string, origin: string): boolean => {
   try {
-    return new URL(url).pathname.startsWith('/api/');
+    const u = new URL(url);
+    return u.origin === origin && u.pathname.startsWith(API_PATH);
   } catch {
     return false;
   }
 };
 
 /**
- * The `nextHopProtocol` of the latest API response among `entries` (Resource Timing order), or
- * undefined when none reports one (an empty value: cross-origin without `Timing-Allow-Origin`, or a
- * cache hit).
+ * The `nextHopProtocol` of the latest response of this app's own API (`origin`, path
+ * `/api/dash/`) among `entries` (Resource Timing order). Other origins never count. An empty value
+ * on that latest entry (a cache hit, a response without timing data) is unknown: undefined, with
+ * no fallback to an older entry.
  */
-export function apiProtocol(entries: readonly TimingEntry[]): string | undefined {
+export function apiProtocol(entries: readonly TimingEntry[], origin: string): string | undefined {
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i];
-    if (e === undefined) continue;
+    if (e === undefined || !isOwnApi(e.name, origin)) continue;
     const p = e.nextHopProtocol;
-    if (p !== undefined && p !== '' && isApi(e.name)) return p;
+    return p === undefined || p === '' ? undefined : p;
   }
   return undefined;
 }
@@ -85,19 +90,28 @@ const resourceEntries = (): readonly TimingEntry[] => {
     : [];
 };
 
+const pageOrigin = (): string => {
+  const loc = (globalThis as { location?: { origin?: string } }).location;
+  return loc?.origin ?? '';
+};
+
 /**
- * The default source: the API protocol from Resource Timing (the bootstrap call is the first API
- * response), fixed once seen and until then rechecked at most once a second, with the caps the
- * bootstrap configures.
+ * The default source, with the caps the bootstrap configures. The protocol is the latest own-API
+ * entry's (`apiProtocol`): while it is unknown the caps are HTTP/1.1's and Resource Timing is read
+ * again at most once a second. **Latching:** the first known protocol of an own-API entry is kept
+ * for the page (one origin's connection does not change protocol under it), so a later entry with
+ * an empty value does not lower the caps; a foreign entry never latches anything.
  */
 export function connectionLimits(
   io: {
     readonly entries?: () => readonly TimingEntry[];
     readonly now?: () => number;
+    readonly origin?: string;
   } = {},
 ): LimitsSource {
   const entries = io.entries ?? resourceEntries;
   const now = io.now ?? (() => performance.now());
+  const origin = io.origin ?? pageOrigin();
   let protocol: string | undefined;
   let checkedAt = -Infinity;
   let multiplexed: Limits | undefined;
@@ -107,7 +121,7 @@ export function connectionLimits(
         const t = now();
         if (t - checkedAt >= DETECT_RETRY_MS) {
           checkedAt = t;
-          protocol = apiProtocol(entries());
+          protocol = apiProtocol(entries(), origin);
         }
       }
       return limitsFor(protocol, multiplexed);
