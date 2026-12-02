@@ -8,7 +8,13 @@ import type { OptionKey } from '../../boards/options';
 import { BarchartOptionsField } from './BarchartOptionsField';
 
 /** A stateful caller: every `onChange` is recorded and applied. */
-function mount(o: { options?: VisOptions; errorAt?: (k: OptionKey) => string | null } = {}) {
+function mount(
+  o: {
+    options?: VisOptions;
+    errorAt?: (k: OptionKey) => string | null;
+    lang?: 'promql' | 'logql';
+  } = {},
+) {
   const calls: (VisOptions | undefined)[] = [];
   function Caller() {
     const [options, setOptions] = useState<VisOptions | undefined>(o.options);
@@ -17,6 +23,7 @@ function mount(o: { options?: VisOptions; errorAt?: (k: OptionKey) => string | n
         options={options}
         errorAt={o.errorAt ?? (() => null)}
         readOnly={false}
+        {...(o.lang === undefined ? {} : { lang: o.lang })}
         onChange={(next) => {
           calls.push(next);
           setOptions(next);
@@ -112,5 +119,17 @@ describe('bar chart and pie: Query type; Instant disables Reducer', () => {
     await user.click(screen.getByRole('radio', { name: 'Range' }));
     expect(calls.at(-1)).toBeUndefined();
     expect(calls).toHaveLength(1);
+  });
+});
+
+// Review r1 (#551): a saved instant on LogQL runs over the range with the reducer, so the Reducer
+// stays editable and queryType is kept.
+describe('bar chart: a saved instant on LogQL', () => {
+  it('the Reducer is enabled and an edit keeps queryType', async () => {
+    const { calls, user } = mount({ options: { queryType: 'instant' }, lang: 'logql' });
+    expect(trigger('Reducer')).not.toBeDisabled();
+    await user.click(trigger('Reducer'));
+    await user.click(await screen.findByRole('option', { name: 'Sum' }));
+    expect(calls.at(-1)).toEqual({ queryType: 'instant', reducer: 'sum' });
   });
 });

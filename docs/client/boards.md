@@ -897,8 +897,8 @@ beside the rank note, on the board and in the editor's preview. The note covers 
 |---|---|---|---|
 | PromQL, instant | Instant enabled | instant | none |
 | LogQL, absent or range | Instant disabled, LogQL hint | range (log path) | none |
-| LogQL with a saved instant (or PromQL → LogQL in the editor) | Instant shown selected but disabled, LogQL hint; Range clears the key; `queryType` is kept and saves | range (log path) | `data-instant-note` |
-| LogQL → PromQL with `queryType: instant` kept | Instant enabled | instant again | none |
+| LogQL with a saved instant (or PromQL → LogQL in the editor) | Instant shown selected but disabled, LogQL hint; Range clears the key; the Reducer is editable; `queryType` is kept and saves | range (log path) | `data-instant-note` |
+| LogQL → PromQL with `queryType: instant` kept | Instant enabled, the Reducer disabled again | instant again | none |
 
 No rule checks the language, so a language switch never makes a save invalid.
 
@@ -909,7 +909,9 @@ stores `options.queryType: 'instant'`; Range removes the key (and `options` when
 left). The panel editor passes the panel's primary language (`primaryQuery(panel).lang`); on LogQL
 the Instant option is disabled (`SegmentedOption.isDisabled`) and the hint reads "Instant is for
 PromQL queries; a LogQL query runs over the time range". On a bar chart and a pie, Instant
-disables the Reducer (it is kept in the spec).
+disables the Reducer (it is kept in the spec) only when the instant query runs: on a LogQL panel
+with a saved instant the Reducer is what the range run uses, so it stays editable and
+`queryType` is kept.
 
 | Hint | Range | Instant |
 |---|---|---|

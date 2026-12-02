@@ -221,4 +221,34 @@ describe('editor: instant bar chart and the query language (#551)', () => {
     expect(instant()).toBeChecked();
     expect(preview(e.d).querySelector('[data-instant-note]')).toBeNull();
   });
+
+  it('a saved instant LogQL bar chart: the Reducer is editable, queryType kept; PromQL again runs instant', async () => {
+    const e = await editor({ kind: 'barchart', options: { queryType: 'instant' } });
+    const reducer = (): HTMLElement => within(e.d).getByRole('button', { name: /Reducer$/ });
+    const lang = (): HTMLElement => within(e.d).getByRole('button', { name: /Query language$/ });
+    expect(reducer()).toBeDisabled();
+    await choose(e.t, lang(), 'LogQL');
+    await waitFor(() => {
+      expect(reducer()).toBeEnabled();
+    });
+    await choose(e.t, reducer(), 'Sum');
+    await saveNow(e, 1);
+    expect(e.save()[0]).toEqual({
+      kind: 'barchart',
+      options: { queryType: 'instant', reducer: 'sum' },
+    });
+    // Back on PromQL the panel runs instant again: its instant answer (cached under the same key)
+    // and no range request.
+    const ranges = e.t.range.mock.calls.length;
+    await choose(e.t, lang(), 'PromQL');
+    await waitFor(() => {
+      expect(reducer()).toBeDisabled();
+    });
+    await waitFor(() => {
+      expect(preview(e.d)).toHaveAttribute('data-panel-vis', 'barchart');
+    });
+    expect(e.t.instant).toHaveBeenCalled();
+    expect(e.t.range.mock.calls.length).toBe(ranges);
+    expect(preview(e.d).querySelector('[data-instant-note]')).toBeNull();
+  });
 });

@@ -41,8 +41,9 @@ const DEFAULTS: Partial<Record<OptionKey, unknown>> = {
 
 export function PieOptionsField(p: PieOptionsFieldProps): JSX.Element {
   const o = pieOptions(p.options);
-  // An instant run takes each series' one sample: the reducer is kept but unused (#551).
-  const instant = p.options?.queryType === 'instant';
+  // An instant run takes each series' one sample: the reducer is kept but unused (#551). A saved
+  // instant on LogQL runs over the range with the reducer, so it stays editable there.
+  const instant = p.options?.queryType === 'instant' && (p.lang ?? 'promql') !== 'logql';
   const set = <K extends OptionKey>(key: K, v: VisOptions[K] | undefined): void => {
     p.onChange(withKey(p.options, key, v === DEFAULTS[key] ? undefined : v));
   };

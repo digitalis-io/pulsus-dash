@@ -679,7 +679,8 @@ editor, as stats, tables, gauges and bullets do:
 
 Instant is for PromQL. On a LogQL query the **Instant** button is disabled, and a panel saved as
 Instant that runs a LogQL query runs over the time range and says "Over the time range: Instant is
-for PromQL" in its header. Switching the query language keeps the choice, so switching back to
+for PromQL" in its header; its **Reducer** stays editable, since the range run uses it. Switching
+the query language keeps the choice, so switching back to
 PromQL makes the panel instant again. A server that does not know instant bar charts, pies, bar
 gauges or histograms yet refuses the save with "This server does not support instant bar charts,
 pies, bar gauges or histograms yet".

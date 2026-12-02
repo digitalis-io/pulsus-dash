@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { VisOptions } from '../../api/types';
 import { PieOptionsField } from './PieOptionsField';
 
-function mount(options?: VisOptions) {
+function mount(options?: VisOptions, lang?: 'promql' | 'logql') {
   const calls: (VisOptions | undefined)[] = [];
   function Caller() {
     const [o, setO] = useState<VisOptions | undefined>(options);
@@ -15,6 +15,7 @@ function mount(options?: VisOptions) {
         options={o}
         errorAt={() => null}
         readOnly={false}
+        {...(lang === undefined ? {} : { lang })}
         onChange={(next) => {
           calls.push(next);
           setO(next);
@@ -44,5 +45,16 @@ describe('bar chart and pie: Query type; Instant disables Reducer', () => {
     await user.click(screen.getByRole('radio', { name: 'Range' }));
     expect(calls.at(-1)).toBeUndefined();
     expect(calls).toHaveLength(1);
+  });
+});
+
+// Review r1 (#551): a saved instant on LogQL runs over the range with the reducer.
+describe('pie: a saved instant on LogQL', () => {
+  it('the Reducer is enabled and an edit keeps queryType', async () => {
+    const { calls, user } = mount({ queryType: 'instant' }, 'logql');
+    expect(reducer()).not.toBeDisabled();
+    await user.click(reducer());
+    await user.click(await screen.findByRole('option', { name: 'Max' }));
+    expect(calls.at(-1)).toEqual({ queryType: 'instant', reducer: 'max' });
   });
 });
