@@ -43,6 +43,7 @@ type fakeStore struct {
 	listenErr    chan error    // a value makes Listen return it (a failed session check)
 	reserveStall bool          // Reserve blocks until its context ends
 	listenDelay  time.Duration // LISTEN becomes active this long after Listen is called
+	listenWake   bool          // Listen signals ready when LISTEN is active (most tests omit it)
 	acquire      func(ctx context.Context, n int, begin time.Time) (core.AcquireResult, error)
 	renew        func(ctx context.Context, f core.Fence, n int) (time.Time, time.Time, bool, error)
 	sample       func(ctx context.Context) (time.Time, time.Time, time.Time, error)
@@ -107,7 +108,7 @@ func (f *fakeStore) Terminate(ctx context.Context, pid int32) (bool, error) {
 	return true, nil
 }
 
-func (f *fakeStore) Listen(ctx context.Context, wake chan<- struct{}) error {
+func (f *fakeStore) Listen(ctx context.Context, wake, ready chan<- struct{}) error {
 	f.mu.Lock()
 	f.wake = wake
 	f.mu.Unlock()
@@ -115,7 +116,9 @@ func (f *fakeStore) Listen(ctx context.Context, wake chan<- struct{}) error {
 		time.Sleep(f.listenDelay)
 	}
 	close(f.listening)
-	wake <- struct{}{} // LISTEN is active (the store's contract)
+	if f.listenWake {
+		ready <- struct{}{} // LISTEN is active (the store's contract)
+	}
 	select {
 	case <-ctx.Done():
 		return nil

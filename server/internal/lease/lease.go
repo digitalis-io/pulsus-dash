@@ -77,8 +77,9 @@ type Store interface {
 	OpenLeaseConn(ctx context.Context) (LeaseConn, error)
 	Release(ctx context.Context, key string, holder uuid.UUID) (bool, error)
 	Terminate(ctx context.Context, pid int32) (bool, error)
-	// Listen sends one wake once LISTEN is active (also after a reconnect), then one per NOTIFY.
-	Listen(ctx context.Context, wake chan<- struct{}) error
+	// Listen sends on ready each time LISTEN becomes active (also after a reconnect), and on wake
+	// per NOTIFY.
+	Listen(ctx context.Context, wake, ready chan<- struct{}) error
 	ClockSample(ctx context.Context) (sent, received, pg time.Time, err error)
 	Reserve(ctx context.Context) (Reserved, error)
 }
@@ -221,6 +222,16 @@ func (l *Lease) poke() {
 	}
 }
 
+// again handles LISTEN becoming active: one more attempt after the one in flight (if any), which
+// is not cancelled. A NOTIFY sent before LISTEN was active is thereby not lost; cancelling the
+// attempt could abort it after its COMMIT, leaving this process holding a lease it does not know.
+func (l *Lease) again() {
+	l.mu.Lock()
+	l.wakePending = true
+	l.mu.Unlock()
+	l.poke()
+}
+
 // preempt handles a NOTIFY: an acquire attempt in flight is cancelled and a new one starts at once.
 func (l *Lease) preempt() {
 	l.mu.Lock()
@@ -357,9 +368,9 @@ func (l *Lease) open(ctx context.Context, wg *sync.WaitGroup) bool {
 	// The release connection is reserved in the background: a stalled or failing Reserve never
 	// holds back an acquisition or a NOTIFY. Until it exists, Release uses a pool connection.
 	wg.Go(func() { l.reserver(ctx) })
-	wake := make(chan struct{}, 1)
+	wake, ready := make(chan struct{}, 1), make(chan struct{}, 1)
 	wg.Go(func() {
-		if err := l.s.Listen(ctx, wake); errors.Is(err, core.ErrNeedsSession) {
+		if err := l.s.Listen(ctx, wake, ready); errors.Is(err, core.ErrNeedsSession) {
 			l.refuse()
 		}
 	})
@@ -370,6 +381,8 @@ func (l *Lease) open(ctx context.Context, wg *sync.WaitGroup) bool {
 				return
 			case <-wake:
 				l.preempt()
+			case <-ready:
+				l.again()
 			}
 		}
 	})
@@ -478,10 +491,9 @@ func (l *Lease) begin() (LeaseConn, bool) {
 
 // loop is the candidate and leader schedule (plan #568 §4.1).
 func (l *Lease) loop(ctx context.Context) {
-	// The first attempt runs on Listen's first wake, once LISTEN is active, so no NOTIFY can fall
-	// between a failed first attempt and the LISTEN (a lost wake-up); if LISTEN does not come up,
-	// it runs after openTimeout anyway.
-	next := l.o.Now().Add(openTimeout)
+	// The first attempt runs at once. LISTEN becoming active (and each reconnect) triggers one
+	// more attempt, so a NOTIFY sent before LISTEN was active is not lost.
+	next := l.o.Now()
 	fast := 0 // consecutive fast retries
 	failing := false
 	for {

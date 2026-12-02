@@ -564,10 +564,10 @@ func TestLeaseStateMachine(t *testing.T) {
 	t.Run("first-attempt-after-listen", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			// The holder releases (and NOTIFYs) at 100 ms, before this candidate's LISTEN is
-			// active at 300 ms: that NOTIFY is lost, so the first attempt must not run before
-			// LISTEN, or it fails and the candidate waits a full poll (#586).
+			// active at 300 ms, so that NOTIFY is lost. The first attempt at 0 fails; the wake
+			// when LISTEN goes active must trigger another attempt at once, not a full poll (#586).
 			f := newFake()
-			f.listenDelay = 300 * time.Millisecond
+			f.listenDelay, f.listenWake = 300*time.Millisecond, true
 			f.acquire = func(_ context.Context, n int, _ time.Time) (core.AcquireResult, error) {
 				if f.since() < 100*time.Millisecond {
 					return held(time.Now(), time.Hour), nil
@@ -576,11 +576,52 @@ func TestLeaseStateMachine(t *testing.T) {
 			}
 			h := start(t, f, defaultParams, 0.5)
 			time.Sleep(3 * time.Second)
-			if got := f.of("acquire"); len(got) == 0 || got[0] != 300*time.Millisecond {
-				t.Errorf("attempts at %v, want the first at 300ms (LISTEN active)", got)
+			if got := f.of("acquire"); !eqDur(got, secs(0, 0.3)) {
+				t.Errorf("attempts at %v, want [0 300ms] (at once, then when LISTEN is active)", got)
 			}
 			if _, at, _, ok := h.term(0); !ok || at != 300*time.Millisecond {
 				t.Errorf("acquired at %v (%v), want 300ms", at, ok)
+			}
+			h.stop(t)
+		})
+	})
+
+	t.Run("listen-slow-free-lease", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			// A healthy lease connection with LISTEN 3 s late still acquires a free lease at once.
+			f := newFake()
+			f.listenDelay, f.listenWake = 3*time.Second, true
+			h := start(t, f, defaultParams, 0.5)
+			time.Sleep(time.Second)
+			if _, at, _, ok := h.term(0); !ok || at != 0 {
+				t.Errorf("acquired at %v (%v), want at once (0)", at, ok)
+			}
+			h.stop(t)
+		})
+	})
+
+	t.Run("ready-does-not-preempt", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			// LISTEN becomes active at 100 ms while the first attempt (which commits at 200 ms) is
+			// in flight: the attempt is not cancelled (cancelling could abort it after its
+			// COMMIT), and the extra attempt follows it.
+			f := newFake()
+			f.listenDelay, f.listenWake = 100*time.Millisecond, true
+			f.acquire = func(ctx context.Context, n int, _ time.Time) (core.AcquireResult, error) {
+				if n > 1 {
+					return held(time.Now(), time.Hour), nil
+				}
+				select {
+				case <-ctx.Done():
+					return core.AcquireResult{}, ctx.Err()
+				case <-time.After(200 * time.Millisecond):
+					return won(1, defaultParams.TTL), nil
+				}
+			}
+			h := start(t, f, defaultParams, 0.5)
+			time.Sleep(time.Second)
+			if _, at, _, ok := h.term(0); !ok || at != 200*time.Millisecond {
+				t.Errorf("acquired at %v (%v), want 200ms: the ready signal must not cancel the attempt", at, ok)
 			}
 			h.stop(t)
 		})

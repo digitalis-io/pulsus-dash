@@ -46,7 +46,7 @@ it can never write with a newer term's token.
 
 | State | Event | Action |
 |---|---|---|
-| Start | the lease connection is open | Wait until `LISTEN` is active (at most 5 s), then make the first attempt, so a `NOTIFY` sent before can never be missed between a failed attempt and the `LISTEN` |
+| Start | the lease connection is open | Attempt at once; when `LISTEN` becomes active, attempt once more, so a `NOTIFY` sent before it was active is not missed |
 | Candidate | poll timer (`poll` ±25 %), a `NOTIFY`, or the expiry timer | Try to acquire (500 ms). A `NOTIFY` that arrives during an attempt cancels it and starts a new one at once. Acquired: a new term, deadline = attempt start + `ttl` − 3 s |
 | Candidate | attempt found the lease held, with `expires_at − now()` shorter than the next poll | Arm the expiry timer at the attempt start + `(expires_at − now())` + 0 to 100 ms. If an early try finds that instant already past, retry every 50 ms until the reported expiry + 200 ms (at most 40 times per burst), then poll; a later expiry can start a new burst |
 | Leader | renew timer (`renew`) | No progress from the scheduler for more than 10 s: skip, log `alerting_renew_withheld` once per term. Else renew: success moves the deadline to renew start + `ttl` − 3 s; no row steps down `lost`; an error retries in 1 s |
