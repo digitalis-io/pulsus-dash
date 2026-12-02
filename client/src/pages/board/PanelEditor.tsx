@@ -34,6 +34,7 @@ import type { PanelPatch } from '../../boards/editorState';
 import { panelView } from '../../boards/panelRun';
 import {
   fieldMessage,
+  INSTANT_V29_KINDS,
   kindFieldMessage,
   legendFormatUnsupported,
   legendListRefused,
@@ -202,9 +203,12 @@ const VisExtras = memo(function VisExtras({
   fields,
   pointer,
   readOnly,
+  lang,
   onVis,
 }: {
   vis: DataPanelSpec['vis'];
+  /** The panel's primary language: the Query type's Instant is PromQL's (#551). */
+  lang: QueryLang;
   /** A gauge's or bullet's scale as the preview resolved it: Min's and Max's placeholders. */
   drawnScale: ValueRange | null;
   /** The panel's refs (a table's Join by, #414). */
@@ -235,7 +239,9 @@ const VisExtras = memo(function VisExtras({
       return t(
         vis.kind === 'table'
           ? 'board.save.tableInstantUnsupported'
-          : 'board.save.statInstantUnsupported',
+          : INSTANT_V29_KINDS.includes(vis.kind)
+            ? 'board.save.instantKindsUnsupported'
+            : 'board.save.statInstantUnsupported',
       );
     }
     return fieldMessage(f.messageKey);
@@ -285,6 +291,7 @@ const VisExtras = memo(function VisExtras({
             options={vis.options}
             errorAt={(key) => errorAt(`/vis/options/${key}`)}
             readOnly={readOnly}
+            lang={lang}
             onChange={(options) => {
               onVis(options === undefined ? without(vis, 'options') : { ...vis, options });
             }}
@@ -296,6 +303,7 @@ const VisExtras = memo(function VisExtras({
             options={vis.options}
             errorAt={(key) => errorAt(`/vis/options/${key}`)}
             readOnly={readOnly}
+            lang={lang}
             onChange={(options) => {
               onVis(options === undefined ? without(vis, 'options') : { ...vis, options });
             }}
@@ -321,6 +329,7 @@ const VisExtras = memo(function VisExtras({
             options={vis.options}
             errorAt={(key) => errorAt(`/vis/options/${key}`)}
             readOnly={readOnly}
+            lang={lang}
             onChange={(options) => {
               onVis(options === undefined ? without(vis, 'options') : { ...vis, options });
             }}
@@ -350,6 +359,7 @@ const VisExtras = memo(function VisExtras({
             options={vis.options}
             errorAt={(key) => errorAt(`/vis/options/${key}`)}
             readOnly={readOnly}
+            lang={lang}
             onChange={(options) => {
               onVis(options === undefined ? without(vis, 'options') : { ...vis, options });
             }}
@@ -494,6 +504,7 @@ export function PanelEditor({
   );
   const visErrors = useStable(fields.filter((f) => f.pointer.startsWith(`${pointer}/vis/`)));
   const refList = useStable(panelQueries(panel).map((q) => q.ref));
+  const primaryLang: QueryLang = primaryQuery(panel).lang;
   // A LogQL answer (plan #67 §3.5): a stream answer draws log lines, a metric answer a line.
   const streamPhase = run.stream?.state?.phase ?? null;
   const steps = (panel.vis.thresholds?.steps.length ?? 0) > 0;
@@ -655,6 +666,7 @@ export function PanelEditor({
                 fields={visErrors}
                 pointer={pointer}
                 readOnly={readOnly}
+                lang={primaryLang}
                 onVis={onVis}
               />
             )}

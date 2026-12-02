@@ -6,7 +6,8 @@
  * log-dedupe version, #372; the state timeline's keys by v18, #170, T21 §5; the table version's keys by v19, #414; a line's fill and stacking by v20, #405,
  * T27 §6; the histogram's keys by v21, #208, T21 §5; a line's draw style by v22, #406, T27 §6;
  * a line's interpolation and missing data by v23, #407, T27 §6; the gauge and bullet keys by v26,
- * the gauge version, #430; a line's colourBy by v27, #484, T30 §6): the
+ * the gauge version, #430; a line's colourBy by v27, #484, T30 §6; the bar chart's, pie's, bar
+ * gauge's and histogram's queryType by v29, the instant-kinds version, #551, T22-020): the
  * keys each kind allows, their types, members and values, the kinds not drawn yet, a kind change
  * (valid values only, #173 Part 3a), and the bar chart's defaults. The Go tables
  * (`server/internal/spec/shape.go`, `validate.go`) are the same; both
@@ -320,8 +321,10 @@ export const OPTION_KEYS: Readonly<Record<PanelVisKind, readonly OptionKey[]>> =
     'valueLabels',
     'min',
     'max',
+    // The instant-kinds version (#551, T22-020): the bar chart, pie, bar gauge and histogram.
+    'queryType',
   ],
-  pie: ['reducer', 'categoryBy', 'sort', 'donut', 'labels', 'parts'],
+  pie: ['reducer', 'categoryBy', 'sort', 'donut', 'labels', 'parts', 'queryType'],
   text: ['mode', 'content', 'language'],
   clock: ['zones', 'hourCycle', 'seconds', 'date', 'countdown'],
   boardList: ['sort', 'mode', 'query', 'tag', 'limit'],
@@ -351,8 +354,27 @@ export const OPTION_KEYS: Readonly<Record<PanelVisKind, readonly OptionKey[]>> =
     'footerScope',
     'frozen',
   ],
-  bargauge: ['reducer', 'categoryBy', 'sort', 'orientation', 'min', 'max', 'mode', 'track'],
-  histogram: ['groupBy', 'binMode', 'binCount', 'binWidth', 'scale', 'groupMode', 'cumulative'],
+  bargauge: [
+    'reducer',
+    'categoryBy',
+    'sort',
+    'orientation',
+    'min',
+    'max',
+    'mode',
+    'queryType',
+    'track',
+  ],
+  histogram: [
+    'groupBy',
+    'queryType',
+    'binMode',
+    'binCount',
+    'binWidth',
+    'scale',
+    'groupMode',
+    'cumulative',
+  ],
   // The gauge version (#430, T22 §4.8.2).
   gauge: ['reducer', 'baselineOffset', 'sort', 'min', 'max', 'layout', 'queryType', 'bands'],
   bullet: [
@@ -367,6 +389,33 @@ export const OPTION_KEYS: Readonly<Record<PanelVisKind, readonly OptionKey[]>> =
     'target',
   ],
 });
+
+/** The kinds whose OPTION_KEYS hold queryType (T22-020; the last 4 from v29, #551). */
+export const INSTANT_KINDS = [
+  'stat',
+  'table',
+  'gauge',
+  'bullet',
+  'barchart',
+  'pie',
+  'bargauge',
+  'histogram',
+] as const satisfies readonly PanelVisKind[];
+
+/** Whether a PromQL panel of `vis` runs one instant query per ref at the window's end. */
+export function runsInstant(vis: {
+  readonly kind: string;
+  readonly options?: VisOptions | undefined;
+}): boolean {
+  return (
+    (INSTANT_KINDS as readonly string[]).includes(vis.kind) && vis.options?.queryType === 'instant'
+  );
+}
+
+/** A saved instant the panel cannot run: its language is LogQL (no LogQL instant route). */
+export function instantIgnored(vis: Parameters<typeof runsInstant>[0], lang: string): boolean {
+  return lang === 'logql' && runsInstant(vis);
+}
 
 /**
  * The allowed values of the enum keys; `orientation` also allows `auto` on stat. `sort` and `mode`

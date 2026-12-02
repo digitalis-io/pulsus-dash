@@ -1,6 +1,7 @@
 /**
  * The pie's options in the panel editor (T22 §6.1, #175): Reducer, Category label, Sort, Donut,
- * Labels (Percent, Value, Name, None) and Parts of a whole. Each writes its own key of
+ * Labels (Percent, Value, Name, None) and Parts of a whole, after the Query type (board spec v29,
+ * #551; Instant disables the reducer, unused). Each writes its own key of
  * `vis.options` and shows the default when absent; the default removes its key. A pie with more
  * than 6 parts, a negative part or a zero total is drawn as bars, with the notice (T22-009); the
  * hint says so.
@@ -18,12 +19,15 @@ import { TextField } from '../../kit/TextField';
 import { pieOptions } from '../../vis/pie';
 import { FieldError, withKey } from './BarchartOptionsField';
 import styles from './Board.module.css';
+import { QueryTypeField } from './QueryTypeField';
 
 export interface PieOptionsFieldProps {
   readonly options: VisOptions | undefined;
   readonly errorAt: (key: OptionKey) => string | null;
   readonly readOnly: boolean;
   readonly onChange: (o: VisOptions | undefined) => void;
+  /** The panel's primary language: Instant is PromQL's (#551); absent = PromQL. */
+  readonly lang?: 'promql' | 'logql';
 }
 
 /** Each key's default: choosing it removes the key. */
@@ -37,6 +41,9 @@ const DEFAULTS: Partial<Record<OptionKey, unknown>> = {
 
 export function PieOptionsField(p: PieOptionsFieldProps): JSX.Element {
   const o = pieOptions(p.options);
+  // An instant run takes each series' one sample: the reducer is kept but unused (#551). A saved
+  // instant on LogQL runs over the range with the reducer, so it stays editable there.
+  const instant = p.options?.queryType === 'instant' && (p.lang ?? 'promql') !== 'logql';
   const set = <K extends OptionKey>(key: K, v: VisOptions[K] | undefined): void => {
     p.onChange(withKey(p.options, key, v === DEFAULTS[key] ? undefined : v));
   };
@@ -52,6 +59,16 @@ export function PieOptionsField(p: PieOptionsFieldProps): JSX.Element {
   });
   return (
     <fieldset className={cx(styles['options'])} data-pie-options="">
+      <QueryTypeField
+        value={p.options?.queryType}
+        hint="reduced"
+        error={p.errorAt('queryType')}
+        readOnly={p.readOnly}
+        lang={p.lang ?? 'promql'}
+        onChange={(v) => {
+          set('queryType', v);
+        }}
+      />
       <Select
         label={t('editor.options.reducer')}
         value={o.reducer}
@@ -60,7 +77,7 @@ export function PieOptionsField(p: PieOptionsFieldProps): JSX.Element {
           set('reducer', v);
         }}
         error={p.errorAt('reducer')}
-        isDisabled={p.readOnly}
+        isDisabled={p.readOnly || instant}
       />
       <TextField
         label={t('editor.options.categoryBy')}

@@ -1,0 +1,21 @@
+{
+  "name": "instant-bars",
+  "provenance": {
+    "synthetic": "three pods at the window's end: an instant bar chart draws one bar per series from its one sample"
+  },
+  "match": {
+    "method": "POST",
+    "paths": [
+      "/api/v1/query"
+    ],
+    "query": "inst_bars"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Pulsus-Query-Id": "fake-instant-bars-1"
+    },
+    "body": {"status":"success","data":{"resultType":"vector","result":[{"metric":{"pod":"a"},"value":[1767229200,"5"]},{"metric":{"pod":"b"},"value":[1767229200,"9"]},{"metric":{"pod":"c"},"value":[1767229200,"2"]}]}}
+  }
+}

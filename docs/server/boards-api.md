@@ -15,9 +15,9 @@ every version, the actor of every audit event, and the owner of the starred and 
 The tables are described in [the database page](database.md#schema-migration-2), and the board
 tags cache in [migration 4](database.md#schema-migration-4).
 
-## Board spec v27
+## Board spec v29
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 27. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 29. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -54,7 +54,12 @@ panel's optional `vis.axes` ([value axes](#value-axes-v24)); version 25, the tab
 adds a table's option `queryType` ([table query type](#table-query-type-v25)); version 26, the
 gauge version (#430), adds the kinds `gauge` and `bullet` with the options `target` and `bands`
 ([gauges](#gauges-gauge-and-bullet-v26)); version 27, the colour-by version (#484), adds a line's
-option `colourBy` ([line colour by](#line-colour-by-v27)).
+option `colourBy` ([line colour by](#line-colour-by-v27)); version 28, the rank version (#543),
+adds a PromQL query's and ref's optional `rankBy`, the stable top-k statistic
+([stable top-k](../client/panels.md#stable-top-k-543)); version 29, the instant-kinds version
+(#551), adds the option `queryType` to the kinds `barchart`, `pie`, `bargauge` and `histogram`
+([bar chart, pie, bar gauge and histogram query
+type](#bar-chart-pie-bar-gauge-and-histogram-query-type-v29)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -368,12 +373,36 @@ kind refuses the key (`board.json.unknownKey`).
 A `table` panel's `vis.options` may hold `queryType` too, with the stat's values and rules:
 `range` (the default: range queries, reduced per series by the table's reducers) or `instant` (one
 instant query per ref at the end of the window; T22-020, the client's
-[instant table](../client/boards.md#instant-table)). Kinds other than `stat` and `table` refuse
+[instant table](../client/boards.md#instant-table)). Version 26 adds it to `gauge` and `bullet`,
+and version 29 to `barchart`, `pie`, `bargauge` and `histogram` (below). Every other kind
+(`auto`, `line`, `bars`, `heatmap`, `logs`, `geomap`, `stateTimeline` and the widgets) refuses
 the key (`board.json.unknownKey`).
 
 ```json
 { "kind": "table", "options": { "queryType": "instant" } }
 ```
+
+#### Bar chart, pie, bar gauge and histogram query type (v29)
+
+A `barchart`, `pie`, `bargauge` or `histogram` panel's `vis.options` may hold `queryType` too
+(#551, T22-020), with the stat's values and rules: `range` (the default: range queries, each series
+reduced by the panel's reducer, or every sample pooled into a histogram) or `instant` (one instant
+query per ref at the end of the window: each series' value is its one sample, and the reducer is
+kept but unused; a histogram bins one value per series, T21-012). Instant runs PromQL only: a LogQL
+panel with `instant` runs over the range and says so (the client's [instant bar charts, pies, bar
+gauges and histograms](../client/boards.md#instant-bar-charts-pies-bar-gauges-and-histograms-551)).
+The server checks no language: switching a panel's language never makes a save invalid. A
+`rankBy` on an instant panel stays valid (it is unused while the panel is instant).
+
+```json
+{ "kind": "histogram", "options": { "queryType": "instant", "binMode": "width", "binWidth": 10 } }
+```
+
+| Condition | Pointer | `message_key` |
+|---|---|---|
+| not a string | `…/vis/options/queryType` | `board.json.type` |
+| not `range` or `instant` | `…/vis/options/queryType` | `board.options.queryType.invalid` |
+| on a kind without the key (for example `geomap`) | `…/vis/options/queryType` | `board.json.unknownKey` |
 
 #### Line fill and stacking (v20)
 
@@ -882,8 +911,10 @@ dotted line, stacked bars after their samples and negated points, and `v23-inter
 line with short gaps bridged, a `stepBefore` line with missing values as zero and a stacked fill
 with every gap bridged, `v24-axes.json` with a log 10 line with a soft maximum, label and
 decimals, fixed left limits beside a symlog right axis, log 2 bars, a log heatmap and a hidden
-tick band, and `v27-colour-by.json` with lines coloured by value, by their threshold bands, in
-series colours and `auto` in a section), the option table `option-keys.json`, the unit ids
+tick band, `v27-colour-by.json` with lines coloured by value, by their threshold bands, in
+series colours and `auto` in a section, `v28-rank.json` with ranked queries and refs, and
+`v29-instant-kinds.json` with an instant bar chart, pie, bar gauge and histogram beside a range
+bar chart), the option table `option-keys.json`, the unit ids
 `unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
@@ -907,24 +938,28 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 27 is the current
-version; a version 1 to 26 spec is a subset of it and reads unchanged (the identity upcast:
-versions 1 to 27 decode unchanged; a one-query panel keeps its `query`). Every write stores version 27. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 29 is the current
+version; a version 1 to 28 spec is a subset of it and reads unchanged (the identity upcast:
+versions 1 to 29 decode unchanged; a one-query panel keeps its `query`). Every write stores version 29. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v26 row | Reads a v27 row | Writes |
+| Server | Reads a v1 to v28 row | Reads a v29 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 27 |
-| the previous release (v26), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 26 |
+| this release | unchanged | parsed | `schema_version` 29 |
+| the previous release (v28), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 28 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v27 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with a line's `colourBy` sent to the previous release (`POST`, or `PUT` over a board it can read)
-is 400, the first field `board.json.unknownKey` at `/panels/<i>/vis/options/colourBy`: it knows no
-such key, so nothing is written. The web client shows that refusal as "This server does not
-support these style options yet". The v26 → v25 upgrade behaved the same way for a gauge or bullet
+v29 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with an instant bar chart, pie, bar gauge or histogram sent to the previous release (`POST`, or
+`PUT` over a board it can read) is 400, the first field `board.json.unknownKey` at
+`/panels/<i>/vis/options/queryType`: it knows the key only on a stat, table, gauge and bullet, so
+nothing is written. The web client shows that refusal as "This server does not support instant bar
+charts, pies, bar gauges or histograms yet". The v28 → v27 upgrade behaved the same way for a
+query's `rankBy`, at `/panels/<i>/query/rankBy`. The v27 → v26 upgrade behaved the same way for a
+line's `colourBy`, at `/panels/<i>/vis/options/colourBy` ("This server does not support these
+style options yet"). The v26 → v25 upgrade behaved the same way for a gauge or bullet
 panel, with `board.vis.kind.invalid` at `/panels/<i>/vis/kind` ("This server does not support
 gauge panels yet"). The v25 → v24 upgrade behaved the same way for an instant table, with `board.json.unknownKey` at `/panels/<i>/vis/options/queryType` (it knew the
 key only on a stat; "This server does not support instant table panels yet"). The v24 → v23 upgrade behaved the same way for a panel's `vis.axes`,

@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DataPanelSpec, RangeRequest } from '../api/types';
 import type { RangeResult } from '../data/decode';
 import { resetQueryLanguages } from './useQueryLanguage';
-import { lastData, openBoard, ready, reqs, settled, show } from '../test/boardPanelKit';
+import { flush, lastData, openBoard, ready, reqs, settled, show } from '../test/boardPanelKit';
 import { panelOf } from '../test/boardTestKit';
 import { plannedAs, range, ser } from '../test/exploreTestKit';
 import { fakeEditorSource } from '../test/fakeEditor';
@@ -154,5 +154,31 @@ describe('expression source: the run text, not the draft', () => {
     for (const n of document.querySelectorAll('[data-rank-note]')) {
       expect(n.textContent).toBe(note);
     }
+  });
+});
+
+// #551 (SRF-079, T07-032): one instant query is one set; an instant run ranks nothing, so neither a
+// source nor its expression carries a rank or a note.
+describe('an instant multi-query panel', () => {
+  it('an instant multi-query panel ranks nothing and notes nothing', async () => {
+    const p: DataPanelSpec = {
+      ...panel,
+      title: 'Top now',
+      queries: [
+        { ref: 'A', lang: 'promql', text: 'topk(3, x)' },
+        { ref: 'B', lang: 'expression', text: 'A * 2' },
+      ],
+      vis: { kind: 'barchart', options: { queryType: 'instant' } },
+    };
+    const t = openBoard([p]);
+    await ready(p.title);
+    show(p.title);
+    await waitFor(() => {
+      expect(t.instant.mock.calls.length).toBeGreaterThanOrEqual(2);
+    });
+    await flush();
+    expect(reqs(t)).toHaveLength(0);
+    for (const c of t.instant.mock.calls) expect(c[1]).not.toHaveProperty('rank');
+    expect(document.querySelector('[data-rank-note]')).toBeNull();
   });
 });

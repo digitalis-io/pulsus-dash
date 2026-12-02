@@ -1,7 +1,8 @@
 /**
  * The bar chart's options in the panel editor (T22 §6.1; plan #173 Part 3a §3.9): reducer, category
  * label, sort, orientation, value labels, min, max and the baseline offset, each writing its own
- * key of `vis.options` and showing the T22 defaults when the key is absent. A field set back to its
+ * key of `vis.options` and showing the T22 defaults when the key is absent; first, the Query type
+ * (board spec v29, #551), whose Instant disables the reducer (unused). A field set back to its
  * empty state removes its key; no key left gives `undefined`. Min and Max write only a finite
  * number, and say so under the field otherwise; `errorAt(key)` (the spec validator's message) shows
  * under its field. The panel editor mounts it for a bar chart (#173 Part 3b).
@@ -17,12 +18,15 @@ import { SegmentedControl } from '../../kit/SegmentedControl';
 import { Select } from '../../kit/Select';
 import { TextField } from '../../kit/TextField';
 import styles from './Board.module.css';
+import { QueryTypeField } from './QueryTypeField';
 
 export interface BarchartOptionsFieldProps {
   readonly options: VisOptions | undefined;
   readonly errorAt: (key: OptionKey) => string | null;
   readonly readOnly: boolean;
   readonly onChange: (o: VisOptions | undefined) => void;
+  /** The panel's primary language: Instant is PromQL's (#551); absent = PromQL. */
+  readonly lang?: 'promql' | 'logql';
 }
 
 type Offset = NonNullable<VisOptions['baselineOffset']>;
@@ -89,6 +93,9 @@ export function FieldError({ error }: { readonly error: string | null }): JSX.El
 
 export function BarchartOptionsField(p: BarchartOptionsFieldProps): JSX.Element {
   const b = barchartOptions(p.options);
+  // An instant run takes each series' one sample: the reducer is kept but unused (#551). A saved
+  // instant on LogQL runs over the range with the reducer, so it stays editable there.
+  const instant = p.options?.queryType === 'instant' && (p.lang ?? 'promql') !== 'logql';
   const set = <K extends OptionKey>(key: K, v: VisOptions[K] | undefined): void => {
     p.onChange(withKey(p.options, key, v));
   };
@@ -104,6 +111,16 @@ export function BarchartOptionsField(p: BarchartOptionsFieldProps): JSX.Element 
   });
   return (
     <fieldset className={cx(styles['options'])} data-barchart-options="">
+      <QueryTypeField
+        value={p.options?.queryType}
+        hint="reduced"
+        error={p.errorAt('queryType')}
+        readOnly={p.readOnly}
+        lang={p.lang ?? 'promql'}
+        onChange={(v) => {
+          set('queryType', v);
+        }}
+      />
       <Select
         label={t('editor.options.reducer')}
         value={b.reducer}
@@ -112,7 +129,7 @@ export function BarchartOptionsField(p: BarchartOptionsFieldProps): JSX.Element 
           set('reducer', v);
         }}
         error={p.errorAt('reducer')}
-        isDisabled={p.readOnly}
+        isDisabled={p.readOnly || instant}
       />
       <TextField
         label={t('editor.options.categoryBy')}

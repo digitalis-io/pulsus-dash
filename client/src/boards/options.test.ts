@@ -7,6 +7,8 @@ import { checkBoardSpec } from './spec';
 import type { PanelVisKind, VisOptions } from '../api/types';
 import {
   barchartOptions,
+  INSTANT_KINDS,
+  instantIgnored,
   keepOptions,
   optionValueValid,
   OPTION_KEYS,
@@ -18,6 +20,7 @@ import {
   OPTION_ORDER,
   OPTION_TYPES,
   PENDING_KINDS,
+  runsInstant,
   withKind,
 } from './options';
 
@@ -196,5 +199,40 @@ describe('unit:board-options (values)', () => {
       }
     }
     expect(checked).toBeGreaterThan(20);
+  });
+});
+
+// unit:instant-kinds (#551; T22-020): the kinds that take queryType, and the run predicate.
+describe('unit:instant-kinds', () => {
+  it('runsInstant is true for an instant panel of each instant kind only', () => {
+    for (const kind of INSTANT_KINDS) {
+      expect(runsInstant({ kind, options: { queryType: 'instant' } }), kind).toBe(true);
+      expect(runsInstant({ kind, options: { queryType: 'range' } }), kind).toBe(false);
+      expect(runsInstant({ kind }), kind).toBe(false);
+    }
+    expect(runsInstant({ kind: 'line', options: { queryType: 'instant' } })).toBe(false);
+  });
+
+  it('INSTANT_KINDS are the kinds whose OPTION_KEYS hold queryType', () => {
+    const withKey = Object.entries(OPTION_KEYS)
+      .filter(([, keys]) => keys.includes('queryType'))
+      .map(([kind]) => kind);
+    expect([...INSTANT_KINDS].sort()).toEqual(withKey.sort());
+    expect(INSTANT_KINDS).toHaveLength(8);
+  });
+});
+
+// unit:instant-ignored (#551 §4): a saved instant on a LogQL panel runs over the range.
+describe('unit:instant-ignored', () => {
+  it('only an instant panel of an instant kind on LogQL', () => {
+    const bar = { kind: 'barchart', options: { queryType: 'instant' } } as const;
+    expect(instantIgnored(bar, 'logql')).toBe(true);
+    expect(instantIgnored(bar, 'promql')).toBe(false);
+    expect(instantIgnored({ kind: 'barchart', options: { queryType: 'range' } }, 'logql')).toBe(
+      false,
+    );
+    expect(instantIgnored({ kind: 'line', options: { queryType: 'instant' } }, 'logql')).toBe(
+      false,
+    );
   });
 });

@@ -167,10 +167,11 @@ at the next tick.
 Panels that send the same request at the same time share one fetch (`requestShare.ts`,
 `requestShareOf(api)`): a PromQL range run that is not store-backed (a bar chart, a stat's
 sparkline, a table, a histogram, a pie, a state timeline, a ranked top-k, a baseline) and an
-instant run (an instant stat, gauge, bullet or table). The key is the full request (text, `vars`,
+instant run (an instant stat, gauge, bullet, table, bar chart, pie, bar gauge or histogram). The key is the full request (text, `vars`,
 window, `width_px`, `step_ms`, rank; for an instant `at`, `step_ms`) with the tenant, its scope
-epoch and the refresh epoch. Each panel keeps its own query and key; only the fetch is shared, and
-through the scheduler it takes one slot. A panel's abort (scrolled out, a new key) rejects its own
+epoch and the refresh epoch. Each panel keeps its own query and key; only the fetch is shared. A
+shared range fetch goes through the scheduler and takes one slot; an instant fetch is shared the
+same way but does not go through the scheduler. A panel's abort (scrolled out, a new key) rejects its own
 wait; the fetch is aborted only when every panel waiting for it has gone. Only requests in flight
 are shared: a settled answer is never kept, so a panel that scrolls in later, a Retry, the
 editor's Run of the same text and a scope change always reach the server. Store-backed line runs
@@ -858,6 +859,78 @@ removes the key.
 **An older server.** A server before v25 refuses the key on a table with `board.json.unknownKey`
 at `…/vis/options/queryType`; the board page and the editor show "This server does not support
 instant table panels yet" (`tableInstantUnsupported`).
+
+### Instant bar charts, pies, bar gauges and histograms (#551)
+
+Board spec v29, the instant-kinds version ([the boards API](../server/boards-api.md#bar-chart-pie-bar-gauge-and-histogram-query-type-v29)),
+gives the kinds `barchart`, `pie`, `bargauge` and `histogram` the stat's option `queryType`
+(`OPTION_KEYS`, `option-keys.json`; T22-020, T21-012). Implements
+[T22-020](../../designs/technical/T22-value-categorical-and-table-panels.md) and the board side of
+[T21-012](../../designs/technical/T21-time-and-distribution-panels.md); VIZ-090.
+
+**The run.** `runsInstant(vis)` (`boards/options.ts`) is true for a panel of `INSTANT_KINDS` (stat,
+table, gauge, bullet, bar chart, pie, bar gauge, histogram) with `queryType: 'instant'`.
+`usePanelRun` runs such a PromQL panel as `instant`, and `refRanks` (`usePanelRuns`) gives every
+ref no rank and no note: one instant query is one set (T07-032, ADR-0070).
+
+| | `queryType` absent or `range` | `queryType: instant` |
+|---|---|---|
+| Request, key | `queryRange` through the scheduler; key `range` (with its rank) | `queryInstant(tenant, {query, atMs: toMs, vars, stepMs})` through the request share, as an instant stat; key `instant`, rank `null` |
+| Value per series (bar chart, pie, bar gauge) | the reducer over the range | the answer's one sample (`reducedSeries`, `source: 'instant'`); the reducer stays in the spec, unused |
+| Histogram | every sample pooled, `countBasis: 'samples'`, footer "Values pooled over …" | one value per series, `countBasis: 'series'`, footer "Values at HH:MM" (T21-012); `le` series give the bucket histogram at that instant (T21-060) |
+| Bar chart baseline (ghost on, `baselineOffset`) | a shifted range request | one more instant request at `toMs − offset` |
+| Stable top-k | `rank` for `topk`/`bottomk` (#549) | none: no `rank`, no rank or expression note; a saved `rankBy` is kept and applies again under Range |
+| Comparison layers; refresh | offered; range refetch | none (as an instant stat); one instant query at the new `toMs` |
+| Multi-query (refs A–D) | a range run per ref | an instant run per ref; an expression ref runs its expanded text instant |
+| LogQL query | the log run | the same log (range) run, with the header note below |
+
+A query error (such as `$__range`, which the instant route refuses since #291) shows as on an
+instant stat.
+
+**LogQL and language switches.** There is no LogQL instant route, so Instant is PromQL's.
+`instantIgnored(vis, lang)` is true for a LogQL panel with `runsInstant(vis)`; such a panel runs
+its range (log) query, and `PanelInstantNote` (`pages/board/PanelInstantNote.tsx`,
+`[data-instant-note]`, the header badge's look) says "Over the time range: Instant is for PromQL"
+beside the rank note, on the board and in the editor's preview. The note covers all eight
+`INSTANT_KINDS`, so an instant stat, table, gauge or bullet on LogQL gets it too.
+
+| Case | Editor | Run | Header |
+|---|---|---|---|
+| PromQL, instant | Instant enabled | instant | none |
+| LogQL, absent or range | Instant disabled, LogQL hint | range (log path) | none |
+| LogQL with a saved instant (or PromQL → LogQL in the editor) | Instant shown selected but disabled, LogQL hint; Range clears the key; the Reducer is editable; `queryType` is kept and saves | range (log path) | `data-instant-note` |
+| LogQL → PromQL with `queryType: instant` kept | Instant enabled, the Reducer disabled again | instant again | none |
+
+No rule checks the language, so a language switch never makes a save invalid.
+
+**The editor.** `QueryTypeField` (`pages/board/QueryTypeField.tsx`, `[data-query-type-field]`) is
+the first control of `BarchartOptionsField`, `PieOptionsField`, `BargaugeOptionsField` and
+`HistogramOptionsField`: the "Query type" SegmentedControl (Range, Instant) and a hint. Instant
+stores `options.queryType: 'instant'`; Range removes the key (and `options` when nothing else is
+left). The panel editor passes the panel's primary language (`primaryQuery(panel).lang`); on LogQL
+the Instant option is disabled (`SegmentedOption.isDisabled`) and the hint reads "Instant is for
+PromQL queries; a LogQL query runs over the time range". On a bar chart and a pie, Instant
+disables the Reducer (it is kept in the spec) only when the instant query runs: on a LogQL panel
+with a saved instant the Reducer is what the range run uses, so it stays editable and
+`queryType` is kept.
+
+| Hint | Range | Instant |
+|---|---|---|
+| bar chart, pie, bar gauge | Each series reduced over the time range | Each series’ value at the end of the time range; the reducer is not used |
+| histogram | Every sample over the time range, pooled | One value per series at the end of the time range |
+
+**An older server.** A server before v29 refuses the key on these kinds with
+`board.json.unknownKey` at `…/vis/options/queryType`; the board page (`saveFieldMessage`) and the
+editor show "This server does not support instant bar charts, pies, bar gauges or histograms yet"
+(`instantKindsUnsupported`, by the panel's kind, `INSTANT_V29_KINDS`). A v28 binary cannot read a
+v29 head (503, `ErrSchemaTooNew`).
+
+**Tests.** `unit:board-spec-instant-kinds` (`TestV29InstantKindsFixture`, `spec.test.ts`),
+`unit:instant-kinds` and `unit:instant-ignored` (`options.test.ts`), `unit:query-type-field`,
+the run tests in `usePanelRun.test.tsx` and `usePanelRuns.test.tsx`, `PanelFrame.instant.test.tsx`,
+`PanelEditorKinds.test.tsx`, `itest:board-spec-old-binary` and `e2e:board-instant-kinds`
+(`client/e2e/board-instant-kinds.spec.ts`, Chromium, on the `instant-bars` and `instant-pods`
+transcripts).
 
 ### Multi-query panels (#204)
 

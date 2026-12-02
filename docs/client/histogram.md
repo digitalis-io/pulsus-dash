@@ -90,6 +90,14 @@ The board spec keys (v21, [Board API](../server/boards-api.md)) are in `vis.opti
 | `groupBy`    | `''` or a label name                                                       | none     |
 | `groupMode`  | `stack`, `overlay`                                                         | `stack`  |
 | `cumulative` | `none`, `cdf`, `ecdf`                                                      | `none`   |
+| `queryType`  | `range`, `instant` (v29, #551)                                             | `range`  |
+
+`queryType` picks the source (T21-012, T22-020): `range` pools every sample over the window
+(`countBasis: 'samples'`, "Values pooled over …"); `instant` sends one instant PromQL query per ref
+at the window's end and bins one value per series (`source: 'instant'`, `countBasis: 'series'`,
+"Values at …"), a small download for a large estate. On a LogQL query Instant is disabled and a
+saved instant runs over the range with a header note
+([instant panels](boards.md#instant-bar-charts-pies-bar-gauges-and-histograms-551)).
 
 A histogram has no `thresholds`: the spec refuses them (`board.json.unknownKey`), and changing a
 panel to a histogram in the editor drops them.

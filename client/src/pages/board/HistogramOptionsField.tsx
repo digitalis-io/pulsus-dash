@@ -1,5 +1,6 @@
 /**
- * The histogram's options in the panel editor (T21 §5, board spec v21; #208): bins (Auto, Count or
+ * The histogram's options in the panel editor (T21 §5, board spec v21; #208): the Query type (board
+ * spec v29, #551: Range pools every sample, Instant bins one value per series), bins (Auto, Count or
  * Width) with the bin count or width they need, the value axis (Linear or Log), the group label,
  * stacked or overlaid groups, and the cumulative curve. Each control writes its own key of
  * `vis.options` and shows the default when the key is absent; a change that would leave an invalid
@@ -15,12 +16,15 @@ import { cx } from '../../kit/cx';
 import { SegmentedControl } from '../../kit/SegmentedControl';
 import { TextField } from '../../kit/TextField';
 import styles from './Board.module.css';
+import { QueryTypeField } from './QueryTypeField';
 
 export interface HistogramOptionsFieldProps {
   readonly options: VisOptions | undefined;
   readonly errorAt: (key: OptionKey) => string | null;
   readonly readOnly: boolean;
   readonly onChange: (o: VisOptions | undefined) => void;
+  /** The panel's primary language: Instant is PromQL's (#551); absent = PromQL. */
+  readonly lang?: 'promql' | 'logql';
 }
 
 /** Keys to set, or to remove (undefined). */
@@ -79,6 +83,16 @@ export function HistogramOptionsField(p: HistogramOptionsFieldProps): JSX.Elemen
   });
   return (
     <fieldset className={cx(styles['options'])} data-histogram-options="">
+      <QueryTypeField
+        value={p.options?.queryType}
+        hint="histogram"
+        error={p.errorAt('queryType')}
+        readOnly={p.readOnly}
+        lang={p.lang ?? 'promql'}
+        onChange={(v) => {
+          set({ queryType: v });
+        }}
+      />
       <div>
         <SegmentedControl
           label={t('editor.options.binMode')}

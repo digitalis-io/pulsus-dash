@@ -116,8 +116,10 @@ var (
 	// showValues and healthStates are a state timeline's (board spec v18, #170, T21 §5).
 	showValues   = []string{"auto", "always", "never"}
 	healthStates = []string{"ok", "watch", "degraded", "failing", "unknown"}
-	// queryTypes are a stat's query type (board spec v14, #292) and a table's (v25, the
-	// table-instant version).
+	// queryTypes are a stat's query type (board spec v14, #292), a table's (v25, the
+	// table-instant version), a gauge's and a bullet's (v26), and a bar chart's, pie's, bar gauge's
+	// and histogram's (v29, the instant-kinds version, #551). The rule is kind-agnostic: optionKinds
+	// decides which kinds take the key.
 	queryTypes = []string{"range", "instant"}
 	// A histogram's enums (board spec v21, #208, T21 §5).
 	binModes    = []string{"auto", "count", "width"}
@@ -901,7 +903,8 @@ func (v *validator) options(pointer, kind string, o Options) {
 		v.rowLabels(pointer+"/rowLabels", o.RowLabels)
 	}
 	enum("level", o.Level, logLevels)
-	// A stat's query type (board spec v14, #292), and a table's (v25).
+	// The query type (board spec v14, #292; a table's v25, the gauge kinds' v26, a bar chart's,
+	// pie's, bar gauge's and histogram's v29, #551).
 	enum("queryType", o.QueryType, queryTypes)
 	// A Logs panel's dedupe (board spec v17, #372).
 	enum("dedupe", o.Dedupe, logDedupes)

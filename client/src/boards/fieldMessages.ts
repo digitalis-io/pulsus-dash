@@ -2,7 +2,8 @@
  * The text of a field error (plan #61 Part B §3.5, Appendix B-A §A.3): `message_key` → the
  * catalogue id `field.<key>` (T08-027). Unknown keys fall back to the generic "could not be read".
  * A save's errors read through `saveFieldMessage` (an older server's geomap, tags, units,
- * variables, legend name, list legend, log display, refresh and zone, instant stat, or multiple queries refusal).
+ * variables, legend name, list legend, log display, refresh and zone, instant stat, table, bar
+ * chart, pie, bar gauge or histogram, or multiple queries refusal).
  */
 import type { BoardSpec, FieldError, PanelSpec } from '../api/types';
 import { messages } from '../i18n/messages.en-GB';
@@ -38,6 +39,7 @@ export function saveFieldMessage(spec: BoardSpec, f: FieldError): string {
   if (logDisplayUnsupported(spec, f)) return t('board.save.logDisplayUnsupported');
   if (refreshZoneUnsupported(f)) return t('board.save.refreshZoneUnsupported');
   if (tableInstantUnsupported(spec, f)) return t('board.save.tableInstantUnsupported');
+  if (instantKindsUnsupported(spec, f)) return t('board.save.instantKindsUnsupported');
   if (statInstantUnsupported(f)) return t('board.save.statInstantUnsupported');
   if (queriesUnsupported(f)) return t('board.save.queriesUnsupported');
   if (styleUnsupported(f)) return t('board.save.styleUnsupported');
@@ -244,11 +246,28 @@ const PANEL_POINTER = /^(?:\/sections\/(\d+))?\/panels\/(\d+)\//;
  * `…/vis/options/queryType`, shown as "This server does not support instant table panels yet".
  */
 export function tableInstantUnsupported(spec: BoardSpec, f: FieldError): boolean {
-  if (!statInstantUnsupported(f)) return false;
-  const m = PANEL_POINTER.exec(f.pointer);
-  if (m === null) return false;
+  return statInstantUnsupported(f) && kindAt(spec, f.pointer) === 'table';
+}
+
+/** The `vis.kind` of the panel `pointer` points into, or undefined. */
+function kindAt(spec: BoardSpec, pointer: string): string | undefined {
+  const m = PANEL_POINTER.exec(pointer);
+  if (m === null) return undefined;
   const panels = m[1] === undefined ? spec.panels : spec.sections[Number(m[1])]?.panels;
-  return panels?.[Number(m[2])]?.vis.kind === 'table';
+  return panels?.[Number(m[2])]?.vis.kind;
+}
+
+/** The kinds that take `queryType` from board spec v29, the instant-kinds version (#551). */
+export const INSTANT_V29_KINDS: readonly string[] = ['barchart', 'pie', 'bargauge', 'histogram'];
+
+/**
+ * Whether `f` is an older server's refusal (before v29, the instant-kinds version, #551) of the
+ * query type of a bar chart, pie, bar gauge or histogram: `board.json.unknownKey` at its
+ * `…/vis/options/queryType`, shown as "This server does not support instant bar charts, pies, bar
+ * gauges or histograms yet".
+ */
+export function instantKindsUnsupported(spec: BoardSpec, f: FieldError): boolean {
+  return statInstantUnsupported(f) && INSTANT_V29_KINDS.includes(kindAt(spec, f.pointer) ?? '');
 }
 
 const QUERIES_POINTER = /^(?:\/sections\/\d+)?\/panels\/\d+\/queries$/;

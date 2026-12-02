@@ -2,6 +2,7 @@ package spec
 
 import (
 	"archive/zip"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -687,7 +688,62 @@ func TestV28RankFixture(t *testing.T) {
 	if _, err := DecodeBoardUpTo(raw, 28, 27); !errors.Is(err, ErrSchemaTooNew) {
 		t.Errorf("DecodeBoardUpTo(v28, 28, 27) = %v, want ErrSchemaTooNew", err)
 	}
-	if _, err := DecodeBoard(raw, 29); !errors.Is(err, ErrSchemaTooNew) {
-		t.Errorf("DecodeBoard(v28, 29) = %v, want ErrSchemaTooNew", err)
+	if _, err := DecodeBoard(raw, 30); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoard(v28, 30) = %v, want ErrSchemaTooNew", err)
+	}
+}
+
+// v29CanonicalSHA256 is the SHA-256 of v29-instant-kinds.json's canonical form; boards/spec.test.ts
+// holds the same value, so the two canonical forms are byte-equal.
+const v29CanonicalSHA256 = "fc96c86ccc6ff552e5d78a5ec0baf66332fccde21c0cbec8b52944e0c3b08ede"
+
+// unit:board-spec-instant-kinds (#551; T22-020, T11-016): board spec v29, the instant-kinds
+// version. The fixture holds an instant bar chart, pie, bar gauge and histogram and a range bar
+// chart; its first panel's first option is queryType, for itest:board-spec-old-binary. It is valid
+// and readable by this version only, round-trips canonically, and v28 upcasts unchanged.
+func TestV29InstantKindsFixture(t *testing.T) {
+	raw := fixture(t, "v29-instant-kinds.json")
+	b, err := ParseNewBoard(raw)
+	if err != nil {
+		t.Fatalf("ParseNewBoard: %v", err)
+	}
+	c, err := Canonical(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := Canonical(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(c) != string(want) {
+		t.Errorf("Canonical(board) = %s\nwant Canonical(raw) = %s", c, want)
+	}
+	h := ContentHash(c)
+	if got := fmt.Sprintf("%x", h[:]); got != v29CanonicalSHA256 {
+		t.Errorf("ContentHash = %s, want %s", got, v29CanonicalSHA256)
+	}
+	for i, wantType := range []string{"instant", "instant", "instant", "instant", "range"} {
+		o := b.Panels[i].Vis.Options
+		if o == nil || o.QueryType == nil || *o.QueryType != wantType {
+			t.Errorf("panel %d options %+v, want queryType %s", i, o, wantType)
+		}
+	}
+	v28 := fixture(t, "v28-rank.json")
+	up, err := DecodeBoardUpTo(v28, 28, 29)
+	if err != nil {
+		t.Fatalf("DecodeBoardUpTo(v28-rank, 28, 29): %v", err)
+	}
+	parsed, err := ParseBoard(v28)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := canon(t, up), canon(t, parsed); !bytes.Equal(got, want) {
+		t.Errorf("DecodeBoardUpTo(v28-rank, 28, 29) = %s, want %s", got, want)
+	}
+	if _, err := DecodeBoardUpTo(raw, 29, 28); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoardUpTo(v29, 29, 28) = %v, want ErrSchemaTooNew", err)
+	}
+	if _, err := DecodeBoard(raw, 30); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoard(v29, 30) = %v, want ErrSchemaTooNew", err)
 	}
 }

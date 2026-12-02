@@ -91,6 +91,8 @@ export const messages = {
     'This server does not support a saved refresh or time zone yet',
   'board.save.statInstantUnsupported': 'This server does not support instant stat panels yet',
   'board.save.tableInstantUnsupported': 'This server does not support instant table panels yet',
+  'board.save.instantKindsUnsupported':
+    'This server does not support instant bar charts, pies, bar gauges or histograms yet',
   'board.save.styleUnsupported': 'This server does not support these style options yet',
   'board.save.logDisplayUnsupported': 'This server does not support saved log display options yet',
   'board.save.queriesUnsupported': 'This server does not support multiple queries yet',
@@ -205,6 +207,7 @@ export const messages = {
 
   'panel.untitled': 'Untitled panel',
   'panel.explore': 'Open in Explore: {title}',
+  'panel.instant.logql': 'Over the time range: Instant is for PromQL',
   'panel.fullScreen': 'Full screen: {title}',
   'panel.view3d': 'View in 3D: {title}',
   'panel.menu': 'Panel menu: {title}',
@@ -445,6 +448,13 @@ export const messages = {
   'editor.vis.bullet': 'Bullet',
   'editor.table.queryType.hint.range': 'The rows over the time range, reduced by each reducer',
   'editor.table.queryType.hint.instant': 'One row per series at the end of the time range',
+  'editor.reduced.queryType.hint.range': 'Each series reduced over the time range',
+  'editor.reduced.queryType.hint.instant':
+    'Each series’ value at the end of the time range; the reducer is not used',
+  'editor.histogram.queryType.hint.range': 'Every sample over the time range, pooled',
+  'editor.histogram.queryType.hint.instant': 'One value per series at the end of the time range',
+  'editor.queryType.hint.logql':
+    'Instant is for PromQL queries; a LogQL query runs over the time range',
   'editor.table.rows': 'Rows',
   'editor.table.rows.series': 'Series',
   'editor.table.rows.time': 'Time',

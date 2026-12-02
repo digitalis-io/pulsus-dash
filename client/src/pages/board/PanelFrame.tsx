@@ -50,10 +50,11 @@ import {
 } from '../../boards/panelRun';
 import { useLegendLayout } from '../../boards/useLegendLayout';
 import { PANEL_PREFETCH_ROWS, streamMeta } from '../../boards/logPanel';
-import { geomapOptions } from '../../boards/options';
+import { geomapOptions, instantIgnored } from '../../boards/options';
 import type { PanelRun } from '../../boards/usePanelRun';
 import { usePanelRuns } from '../../boards/usePanelRuns';
 import type { RankEntry } from '../../boards/rank';
+import { PanelInstantNote } from './PanelInstantNote';
 import { PanelRankNote } from './PanelRankNote';
 import { primaryQuery, type RunTexts } from '../../boards/panelQueries';
 import { useInViewport } from '../../boards/visibility';
@@ -995,6 +996,7 @@ export function PanelPreview({
           titleData={{ 'data-preview-title': '' }}
         >
           <PanelRankNote entries={ranks} />
+          <PanelInstantNote shown={instantIgnored(panel.vis, primaryQuery(panel).lang)} />
         </PanelTitles>
       </div>
       <div ref={bodyRef} className={cx(styles['body'])} data-preview-body="">
@@ -1332,6 +1334,7 @@ const DataPanelFrame = forwardRef<
             <PanelNotices title={title} completeness={notices} onNarrow={onNarrow} />
           )}
           <PanelRankNote entries={ranks} />
+          <PanelInstantNote shown={instantIgnored(panel.vis, lang)} />
         </PanelTitles>
         <div className={cx(styles['tools'])}>
           <View3dTool entry={view3d} aria-label={t('panel.view3d', { title })} origin={() => el} />

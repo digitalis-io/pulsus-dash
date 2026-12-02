@@ -283,8 +283,9 @@ and tables over a time range) rank by the value they show: their **Reducer**. La
 last value, Mean by the mean over the range and Max by the highest value; any other reducer ranks
 by the last value. So a bar chart of `topk(10, …)` shows exactly ten bars, and the header says
 **Top 10 by last value**. A `rankBy` saved in the board's JSON (including `step`, per step) still
-wins. Stats, tables, gauges and bullets set to **Instant** query and histograms always run the
-query as written.
+wins. Panels set to **Instant** (stats, tables, gauges, bullets, bar charts, pies, bar gauges and
+histograms) and range histograms always run the query as written: one instant query is already one
+set.
 
 The top-k may sit under `sort(…)`, `sort_desc(…)`, a minus sign or arithmetic with a number (for
 example `100 - topk(5, …)` or `topk(5, …) / 1e3`). When Dash cannot rank, the query runs per step
@@ -488,7 +489,8 @@ its label. **other (n)** selects all its parts and never filters: pick one of th
 the table. Shift+T shows the table, with a **shown as** column naming the slice each part is drawn
 in. In the panel editor, **Donut** cuts a hole with the total in it (on by default), **Labels** puts
 the percent, the value, the name or nothing on the slices, and **Values are parts of a whole** lets
-Auto choose a pie for such a query.
+Auto choose a pie for such a query. **Query type** comes first
+([Range or Instant](#query-type-range-or-instant)).
 **Several series.** A stat whose query returns more than one series shows a **grid of tiles**, one
 per series (at most 64; the largest, the smallest and the worst are always kept, and the line under
 the grid says how many are shown). Every tile shows its series' name and value, sorted largest
@@ -633,7 +635,8 @@ host, quota per tenant.
 - **Table view.** Shift+T or the panel menu's **Show as table** lists every row with its name,
   value, the scale's min and max, its state and whether it is drawn; **Export CSV** saves them.
 
-In the panel editor, the Bar gauge card has **Mode**, **Orientation**, **Sort** (including **Worst
+In the panel editor, the Bar gauge card has **Query type** ([Range or
+Instant](#query-type-range-or-instant)), **Mode**, **Orientation**, **Sort** (including **Worst
 first**: failing rows, then degraded, then watch, each by value), **Min**, **Max** and **Track**
 (show the headroom).
 
@@ -643,6 +646,9 @@ A **histogram** panel shows how a query's values are spread: bars over value bin
 axis (the time range only chooses which values). Choose **Histogram** as the kind in the panel
 editor. Its options:
 
+- **Query type**: **Range** (the default) pools every sample over the time range; **Instant** bins
+  each series' value at the end of the time range, one value per series, which is a much smaller
+  download on a large estate ([Range or Instant](#query-type-range-or-instant)).
 - **Bins**: Auto, a **Bin count** (1 to 200), or a **Bin width** (on a linear axis).
 - **Value axis**: Linear or Log. A log axis leaves out values at or below 0, and says how many.
 - **Group by label**: one bar colour and pattern per value of that label. The 7 largest groups are
@@ -656,6 +662,29 @@ at or below 0 on a log axis) are counted under the chart; click a count to see w
 came from. Bins cut off from the main distribution carry a small marker, so outliers stand out.
 **Show table** (or Shift+T) lists every bin per group, with Export CSV. More in
 [the histogram panel](../client/histogram.md).
+
+### Query type: Range or Instant
+
+Bar charts, pies, bar gauges and histograms have a **Query type**, first in their card in the panel
+editor, as stats, tables, gauges and bullets do:
+
+- **Range** (the default) reads each series over the whole time range. A bar chart or pie reduces
+  it to one value with its **Reducer**, and a bar gauge with its saved reducer (the last value by
+  default; its card has no Reducer field); a histogram pools every sample.
+- **Instant** sends one instant query at the end of the time range: each series' value at that
+  moment. A bar chart, pie or bar gauge shows that value. On a bar chart or pie the **Reducer** is
+  greyed out and not used, but kept for when you switch back; a histogram bins one value per series, and its tooltip
+  says "Values at 13:00". A refresh runs that one instant query again. A bar chart's baseline
+  compares with the value one offset earlier. Top-k is not ranked over the range: one instant
+  query is already one set.
+
+Instant is for PromQL. On a LogQL query the **Instant** button is disabled, and a panel saved as
+Instant that runs a LogQL query runs over the time range and says "Over the time range: Instant is
+for PromQL" in its header; its **Reducer** stays editable, since the range run uses it. Switching
+the query language keeps the choice, so switching back to
+PromQL makes the panel instant again. A server that does not know instant bar charts, pies, bar
+gauges or histograms yet refuses the save with "This server does not support instant bar charts,
+pies, bar gauges or histograms yet".
 
 ### Gauge and bullet panels
 

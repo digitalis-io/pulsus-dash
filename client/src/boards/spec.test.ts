@@ -1726,11 +1726,7 @@ describe('unit:board-spec-table-instant (TS)', () => {
 
   it('table query type rows match the server, and their keys have en-GB text', () => {
     const rows = cases.filter((c) => c.name.startsWith('query-type-'));
-    expect(rows.map((c) => c.name)).toEqual([
-      'query-type-table',
-      'query-type-table-type',
-      'query-type-bargauge',
-    ]);
+    expect(rows.map((c) => c.name)).toEqual(['query-type-table', 'query-type-table-type']);
     for (const c of rows) {
       expect(checkBoardSpec(c.spec), c.name).toEqual(
         c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
@@ -1918,3 +1914,61 @@ describe('unit:board-spec-rank (TS)', () => {
     }
   });
 });
+
+// unit:board-spec-instant-kinds (#551; T22-020, T11-016): board spec v29, the instant-kinds
+// version: `options.queryType` on a bar chart, pie, bar gauge and histogram.
+describe('unit:board-spec-instant-kinds (TS)', () => {
+  it("the v29 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v29-instant-kinds.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (validate_test.go v29CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(V29_SHA256);
+    expect(x.panels.map((p) => p.vis.options?.queryType)).toEqual([
+      'instant',
+      'instant',
+      'instant',
+      'instant',
+      'range',
+    ]);
+  });
+
+  it('instant-kinds rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('instant-kinds-'));
+    expect(rows.map((c) => c.name)).toEqual([
+      'instant-kinds-bargauge',
+      'instant-kinds-histogram-type',
+      'instant-kinds-geomap',
+    ]);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+  });
+
+  it('the save text: an old server refuses the query type by kind', () => {
+    const refusal = {
+      pointer: '/panels/0/vis/options/queryType',
+      messageKey: 'board.json.unknownKey',
+    };
+    for (const i of [0, 1, 2, 3]) {
+      expect(
+        saveFieldMessage(fixture('v29-instant-kinds.json') as BoardSpec, {
+          ...refusal,
+          pointer: `/panels/${String(i)}/vis/options/queryType`,
+        }),
+      ).toBe('This server does not support instant bar charts, pies, bar gauges or histograms yet');
+    }
+    expect(saveFieldMessage(fixture('v25-table-instant.json') as BoardSpec, refusal)).toBe(
+      'This server does not support instant table panels yet',
+    );
+  });
+});
+
+/** The SHA-256 of `v29-instant-kinds.json`'s canonical form (the Go `v29CanonicalSHA256`). */
+const V29_SHA256 = 'fc96c86ccc6ff552e5d78a5ec0baf66332fccde21c0cbec8b52944e0c3b08ede';
