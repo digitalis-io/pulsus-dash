@@ -16,7 +16,14 @@ import { cx } from '../../kit/cx';
 import { SegmentedControl } from '../../kit/SegmentedControl';
 import { Select } from '../../kit/Select';
 import { Stepper } from '../../kit/Stepper';
-import { ControlError, Note, parseNumberText, TextControl, type Parsed } from './StyleFields';
+import {
+  ControlError,
+  Note,
+  Segmented,
+  parseNumberText,
+  TextControl,
+  type Parsed,
+} from './StyleFields';
 import type { DrawnScale } from './StyleSection';
 import styles from './StyleSection.module.css';
 
@@ -112,15 +119,17 @@ export function AxesGroup(p: AxesGroupProps): JSX.Element {
     <div className={cx(styles['axes'])} data-style-axes="">
       {hasRight ? (
         <div className={cx(styles['axisRow'])}>
-          <SegmentedControl
-            label={t('editor.style.axis')}
-            options={[
-              { id: 'left', label: t('editor.style.axis.left') },
-              { id: 'right', label: t('editor.style.axis.right') },
-            ]}
-            value={side}
-            onChange={setChosen}
-          />
+          <Segmented label={t('editor.style.axis')}>
+            <SegmentedControl
+              label={t('editor.style.axis')}
+              options={[
+                { id: 'left', label: t('editor.style.axis.left') },
+                { id: 'right', label: t('editor.style.axis.right') },
+              ]}
+              value={side}
+              onChange={setChosen}
+            />
+          </Segmented>
           {side === 'right' && (
             <Button
               variant="ghost"
@@ -197,17 +206,19 @@ export function AxesGroup(p: AxesGroupProps): JSX.Element {
           />
         ))}
         <div>
-          <SegmentedControl
-            label={t('editor.style.placement')}
-            options={[
-              { id: 'auto', label: t('editor.style.placement.auto') },
-              { id: 'hidden', label: t('editor.style.placement.hidden') },
-            ]}
-            value={axis?.placement ?? 'auto'}
-            isDisabled={readOnly}
-            onChange={placement}
-            onReselect={placement}
-          />
+          <Segmented label={t('editor.style.placement')}>
+            <SegmentedControl
+              label={t('editor.style.placement')}
+              options={[
+                { id: 'auto', label: t('editor.style.placement.auto') },
+                { id: 'hidden', label: t('editor.style.placement.hidden') },
+              ]}
+              value={axis?.placement ?? 'auto'}
+              isDisabled={readOnly}
+              onChange={placement}
+              onReselect={placement}
+            />
+          </Segmented>
           <ControlError error={errorOf('placement', 'placement')} />
         </div>
         <TextControl<string>

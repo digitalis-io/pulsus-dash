@@ -71,6 +71,27 @@ export function ControlError({ error }: { readonly error: string | null }): JSX.
   return error === null ? null : <p className={cx(styles['error'])}>{error}</p>;
 }
 
+/**
+ * A segmented control with its name shown above it, as the text fields show theirs. The shown name
+ * is `aria-hidden`: the control's own `aria-label` names it.
+ */
+export function Segmented({
+  label,
+  children,
+}: {
+  readonly label: string;
+  readonly children: ReactNode;
+}): JSX.Element {
+  return (
+    <div className={cx(styles['segmented'])}>
+      <span className={cx(styles['fieldLabel'])} aria-hidden="true">
+        {label}
+      </span>
+      {children}
+    </div>
+  );
+}
+
 /** A muted line under a control (a hint or a note). */
 export function Note({
   children,

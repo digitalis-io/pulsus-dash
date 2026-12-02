@@ -39,7 +39,7 @@ import { Select } from '../../kit/Select';
 import { Slider } from '../../kit/Slider';
 import { Stepper } from '../../kit/Stepper';
 import { AxesGroup } from './AxesGroup';
-import { ControlError, Note, StyleGroup, TextControl, type Parsed } from './StyleFields';
+import { ControlError, Note, Segmented, StyleGroup, TextControl, type Parsed } from './StyleFields';
 import { InterpolationGlyph } from './StyleGlyphs';
 import styles from './StyleSection.module.css';
 
@@ -154,15 +154,17 @@ export const StyleSection = memo(function StyleSection(p: StyleSectionProps): JS
   const body: Readonly<Record<GroupId, () => ReactNode>> = {
     graph: () => (
       <>
-        <SegmentedControl
-          label={t('editor.style.drawStyle')}
-          options={choices('drawStyle', ['line', 'bars', 'points'] as const)}
-          value={draw}
-          isDisabled={readOnly}
-          onChange={(v) => {
-            edit('drawStyle', { drawStyle: v });
-          }}
-        />
+        <Segmented label={t('editor.style.drawStyle')}>
+          <SegmentedControl
+            label={t('editor.style.drawStyle')}
+            options={choices('drawStyle', ['line', 'bars', 'points'] as const)}
+            value={draw}
+            isDisabled={readOnly}
+            onChange={(v) => {
+              edit('drawStyle', { drawStyle: v });
+            }}
+          />
+        </Segmented>
         <ControlError error={errorOf('drawStyle', 'drawStyle')} />
         {draw === 'bars' && (
           <>
@@ -179,15 +181,17 @@ export const StyleSection = memo(function StyleSection(p: StyleSectionProps): JS
                 number('barWidth', 'barWidth', v, x.typing);
               }}
             />
-            <SegmentedControl
-              label={t('editor.style.barAlignment')}
-              options={choices('barAlignment', ['before', 'centre', 'after'] as const)}
-              value={o?.barAlignment ?? LINE_DEFAULTS.barAlignment}
-              isDisabled={readOnly}
-              onChange={(v) => {
-                edit('barAlignment', { barAlignment: v });
-              }}
-            />
+            <Segmented label={t('editor.style.barAlignment')}>
+              <SegmentedControl
+                label={t('editor.style.barAlignment')}
+                options={choices('barAlignment', ['before', 'centre', 'after'] as const)}
+                value={o?.barAlignment ?? LINE_DEFAULTS.barAlignment}
+                isDisabled={readOnly}
+                onChange={(v) => {
+                  edit('barAlignment', { barAlignment: v });
+                }}
+              />
+            </Segmented>
           </>
         )}
         <Checkbox
@@ -204,19 +208,21 @@ export const StyleSection = memo(function StyleSection(p: StyleSectionProps): JS
     line: () =>
       draw === 'points' ? null : (
         <>
-          <SegmentedControl
-            label={t('editor.style.interpolation')}
-            options={INTERPOLATIONS.map((id) => ({
-              id,
-              label: t(`editor.style.interpolation.${id}`),
-              glyph: <InterpolationGlyph kind={id} />,
-            }))}
-            value={o?.lineInterpolation ?? LINE_DEFAULTS.lineInterpolation}
-            isDisabled={readOnly}
-            onChange={(v) => {
-              edit('lineInterpolation', { lineInterpolation: v });
-            }}
-          />
+          <Segmented label={t('editor.style.interpolation')}>
+            <SegmentedControl
+              label={t('editor.style.interpolation')}
+              options={INTERPOLATIONS.map((id) => ({
+                id,
+                label: t(`editor.style.interpolation.${id}`),
+                glyph: <InterpolationGlyph kind={id} />,
+              }))}
+              value={o?.lineInterpolation ?? LINE_DEFAULTS.lineInterpolation}
+              isDisabled={readOnly}
+              onChange={(v) => {
+                edit('lineInterpolation', { lineInterpolation: v });
+              }}
+            />
+          </Segmented>
           <Stepper
             label={t('editor.style.lineWidth')}
             value={o?.lineWidth ?? null}
@@ -322,15 +328,17 @@ export const StyleSection = memo(function StyleSection(p: StyleSectionProps): JS
     ),
     stack: () => (
       <>
-        <SegmentedControl
-          label={t('editor.style.stack')}
-          options={choices('stack', ['none', 'normal', 'percent'] as const)}
-          value={stack}
-          isDisabled={readOnly}
-          onChange={(v) => {
-            edit('stack', { stack: v });
-          }}
-        />
+        <Segmented label={t('editor.style.stack')}>
+          <SegmentedControl
+            label={t('editor.style.stack')}
+            options={choices('stack', ['none', 'normal', 'percent'] as const)}
+            value={stack}
+            isDisabled={readOnly}
+            onChange={(v) => {
+              edit('stack', { stack: v });
+            }}
+          />
+        </Segmented>
         {stack !== 'none' && (
           <TextControl<string>
             label={t('editor.style.stackGroup')}
@@ -350,15 +358,17 @@ export const StyleSection = memo(function StyleSection(p: StyleSectionProps): JS
     points: () =>
       draw === 'bars' ? null : (
         <>
-          <SegmentedControl
-            label={t('editor.style.showPoints')}
-            options={choices('showPoints', ['auto', 'always', 'never'] as const)}
-            value={o?.showPoints ?? LINE_DEFAULTS.showPoints}
-            isDisabled={readOnly}
-            onChange={(v) => {
-              edit('showPoints', { showPoints: v });
-            }}
-          />
+          <Segmented label={t('editor.style.showPoints')}>
+            <SegmentedControl
+              label={t('editor.style.showPoints')}
+              options={choices('showPoints', ['auto', 'always', 'never'] as const)}
+              value={o?.showPoints ?? LINE_DEFAULTS.showPoints}
+              isDisabled={readOnly}
+              onChange={(v) => {
+                edit('showPoints', { showPoints: v });
+              }}
+            />
+          </Segmented>
           <Stepper
             label={t('editor.style.pointSize')}
             value={o?.pointSize ?? null}
@@ -378,14 +388,16 @@ export const StyleSection = memo(function StyleSection(p: StyleSectionProps): JS
       const choice = nullsChoice(o, p.implicitNulls);
       return (
         <>
-          <SegmentedControl
-            label={t('editor.style.nulls')}
-            options={choices('nulls', ['gap', 'connect', 'connectBelow', 'zero'] as const)}
-            value={choice}
-            isDisabled={readOnly}
-            onChange={chooseNulls}
-            onReselect={chooseNulls}
-          />
+          <Segmented label={t('editor.style.nulls')}>
+            <SegmentedControl
+              label={t('editor.style.nulls')}
+              options={choices('nulls', ['gap', 'connect', 'connectBelow', 'zero'] as const)}
+              value={choice}
+              isDisabled={readOnly}
+              onChange={chooseNulls}
+              onReselect={chooseNulls}
+            />
+          </Segmented>
           <ControlError error={errorOf('nulls', 'nulls')} />
           {p.implicitNulls === 'zero' && o?.nulls === undefined && (
             <Note data="count-zero">{t('editor.style.countZero')}</Note>
