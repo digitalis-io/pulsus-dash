@@ -1,5 +1,5 @@
 /**
- * Board spec v30 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
+ * Board spec v31 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
  * Part 1 §3.2–3.4, v4 by plan #215 §3.7: tags, accepted and kept; v5 by plan #198 Part 1 §4.1:
  * widgets, query optional, text and clock; v6 by plan #216 Part 1 §4.1: the board list; v7 by plan
  * #234 Part 1 §3.3: the geomap; v8, the units version, by #290 §3.1: `vis.unit`; v9, the variables
@@ -20,8 +20,8 @@
  * `gauge` and `bullet`, a bullet's `target` and a gauge's `bands`; v27, the colour-by version, by
  * #484: a line's `colourBy`; v28, the rank version, by #543: a query's `rankBy`; v29, the
  * instant-kinds version, by #551: `options.queryType` on a bar chart, pie, bar gauge and
- * histogram; v30, the grouped-bars version, by #434: a bar chart's `groupBy` and `groupMode`):
- * the server's validator
+ * histogram; v30, the grouped-bars version, by #434: a bar chart's `groupBy` and `groupMode`;
+ * v31, the field-config version, by #421: a line's and stat's `vis.fields`): the server's validator
  * (`server/internal/spec/shape.go`, `validate.go`) ported to parsed JSON, canonical JSON and panel
  * ids. The two are held together by the shared fixtures `api/fixtures/board-spec/`.
  *
@@ -57,6 +57,7 @@ import { FILTER_LABEL } from '../state/boardParams';
 import { REFRESH_INTERVALS } from '../state/contextSearch';
 import { MAX_THRESHOLD_STEPS } from '../vis/thresholds';
 import { AXIS_LABEL_MAX, AXIS_LIMIT, AXIS_MEMBERS, AXIS_PLACEMENTS, axisScaleValid } from './axes';
+import { checkFields } from './fields';
 import { isLegendFormat } from '../vis/legendFormat';
 import { isUnitSuffix, UNIT_IDS } from '../vis/units';
 import { fits, overlaps } from './layout';
@@ -242,6 +243,49 @@ const visShape = [
   opt('options', { kind: 'rawObject' }),
   // Board spec v24 (#408, T27 §6): the value axes, left and right.
   opt('axes', obj([opt('left', obj(axisShape())), opt('right', obj(axisShape()))])),
+  // Board spec v31 (#421, T28 §6): the field defaults and overrides (`shape.go` `fieldsShape`);
+  // which kinds take them is the rules pass's (`checkFields`).
+  opt(
+    'fields',
+    obj([
+      opt(
+        'defaults',
+        obj([
+          opt('decimals', tNumber),
+          opt('min', tNumber),
+          opt('max', tNumber),
+          opt('noValue', tString),
+        ]),
+      ),
+      opt('overrides', {
+        kind: 'array',
+        elem: obj([
+          req(
+            'match',
+            obj([
+              req('by', tString),
+              opt('name', tString),
+              opt('pattern', tString),
+              opt('type', tString),
+              opt('ref', tString),
+            ]),
+          ),
+          req(
+            'set',
+            obj([
+              opt('unit', obj([req('id', tString), opt('suffix', tString)])),
+              opt('decimals', tNumber),
+              opt('min', tNumber),
+              opt('max', tNumber),
+              opt('noValue', tString),
+              opt('displayName', tString),
+              opt('axisPlacement', tString),
+            ]),
+          ),
+        ]),
+      }),
+    ]),
+  ),
 ];
 
 /** One value axis's members (board spec v24, `shape.go` `axisShape`). */
@@ -856,6 +900,20 @@ function checkRules(c: Collector, b: BoardSpec): void {
       if (v.kind === 'barchart') barchartRules(`${pointer}/options`, v.options);
     }
     if (v.axes !== undefined) axes(`${pointer}/axes`, v.kind, v.axes);
+    // The field configuration (board spec v31, #421; `fields.go` `fieldConfig`), after the axes.
+    checkFields(
+      {
+        add: (p, k) => {
+          c.add(p, k);
+        },
+        str,
+        unit: (p, u) => {
+          unit(p, u, false);
+        },
+      },
+      `${pointer}/fields`,
+      v,
+    );
   };
   // The value axes (board spec v24, the axes version, #408, T27 §6; `validate.go` `axes`): line and
   // bars take both, a heatmap its left axis's scale only, any other kind none.

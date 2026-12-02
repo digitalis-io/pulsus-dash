@@ -3,7 +3,7 @@
  * catalogue id `field.<key>` (T08-027). Unknown keys fall back to the generic "could not be read".
  * A save's errors read through `saveFieldMessage` (an older server's geomap, tags, units,
  * variables, legend name, list legend, log display, refresh and zone, instant stat, table, bar
- * chart, pie, bar gauge or histogram, grouped bars, or multiple queries refusal).
+ * chart, pie, bar gauge or histogram, grouped bars, field overrides, or multiple queries refusal).
  */
 import type { BoardSpec, FieldError, PanelSpec } from '../api/types';
 import { messages } from '../i18n/messages.en-GB';
@@ -41,6 +41,7 @@ export function saveFieldMessage(spec: BoardSpec, f: FieldError): string {
   if (tableInstantUnsupported(spec, f)) return t('board.save.tableInstantUnsupported');
   if (instantKindsUnsupported(spec, f)) return t('board.save.instantKindsUnsupported');
   if (groupedBarsUnsupported(spec, f)) return t('board.save.groupedBarsUnsupported');
+  if (fieldsUnsupported(f)) return t('board.save.fieldsUnsupported');
   if (statInstantUnsupported(f)) return t('board.save.statInstantUnsupported');
   if (queriesUnsupported(f)) return t('board.save.queriesUnsupported');
   if (styleUnsupported(f)) return t('board.save.styleUnsupported');
@@ -285,6 +286,17 @@ export function groupedBarsUnsupported(spec: BoardSpec, f: FieldError): boolean 
     GROUP_POINTER.test(f.pointer) &&
     kindAt(spec, f.pointer) === 'barchart'
   );
+}
+
+const FIELDS_POINTER = /^(?:\/sections\/\d+)?\/panels\/\d+\/vis\/fields$/;
+
+/**
+ * Whether `f` is an older server's refusal (before v31, the field-config version, #421, T28 §6)
+ * of a panel's field configuration: `board.json.unknownKey` at its `…/vis/fields`, shown as "This
+ * server does not support field overrides yet". (A later part's key under it is its own refusal.)
+ */
+export function fieldsUnsupported(f: FieldError): boolean {
+  return f.messageKey === 'board.json.unknownKey' && FIELDS_POINTER.test(f.pointer);
 }
 
 const QUERIES_POINTER = /^(?:\/sections\/\d+)?\/panels\/\d+\/queries$/;

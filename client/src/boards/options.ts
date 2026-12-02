@@ -22,6 +22,7 @@ import type { GroupMode } from '../vis/barGroups';
 // A cycle with `spec.ts`, safe: neither module reads the other's bindings while it loads.
 import { optionValueValid, validTarget } from './spec';
 import { keepAxes } from './axes';
+import { keepFields } from './fields';
 
 /** The axes a kind keeps (board spec v24, `boards/axes.ts`). */
 export { keepAxes };
@@ -715,7 +716,7 @@ export function keepOptions(kind: PanelVisKind, o: VisOptions | undefined): VisO
 export function withKind(vis: DataPanelSpec['vis'], kind: DataVisKind): DataPanelSpec['vis'] {
   // A state timeline has no thresholds (its states are its mappings'), nor a histogram (its
   // value axis holds bins); they are dropped on the change to either (T21 §5).
-  const { options, axes, ...all } = vis;
+  const { options, axes, fields, ...all } = vis;
   const { thresholds, ...unthresholded } = all;
   const rest =
     kind === 'stateTimeline' || kind === 'histogram' || thresholds === undefined
@@ -723,11 +724,14 @@ export function withKind(vis: DataPanelSpec['vis'], kind: DataVisKind): DataPane
       : all;
   const kept = keepOptions(kind, options);
   const keptAxes = keepAxes(kind, axes);
+  // Board spec v31 (#421): line and stat keep their field configuration, minus what a stat refuses.
+  const keptFields = keepFields(kind, fields);
   return {
     ...rest,
     kind,
     ...(kept === undefined ? {} : { options: kept }),
     ...(keptAxes === undefined ? {} : { axes: keptAxes }),
+    ...(keptFields === undefined ? {} : { fields: keptFields }),
   };
 }
 
