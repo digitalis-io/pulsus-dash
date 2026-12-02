@@ -12,6 +12,8 @@ CREATE TABLE alert_rules (org_id uuid NOT NULL REFERENCES orgs (id), id uuid NOT
   kind text NOT NULL CHECK (kind IN ('threshold','sloBurn','entityTemplate','anomaly','absence','journey','composite')),
   head_version bigint NOT NULL CHECK (head_version >= 1), etag bigint NOT NULL CHECK (etag >= 1),
   paused boolean NOT NULL DEFAULT false, managed_by text,
+  -- shard is bounded to 0-255 by its CHECK (T16 §4.2.1): smallint cannot overflow.
+  -- squawk-ignore prefer-bigint-over-smallint
   shard smallint NOT NULL CHECK (shard BETWEEN 0 AND 255),
   last_eval_at timestamptz, last_eval_status text, deleted_at timestamptz,
   PRIMARY KEY (org_id, id), UNIQUE (org_id, uid),
