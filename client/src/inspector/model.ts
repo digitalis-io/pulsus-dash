@@ -15,6 +15,7 @@ import {
 } from '../i18n/format';
 import { t } from '../i18n/t';
 import { LEVEL_NAME } from '../logs/levels';
+import { formatField } from '../vis/fieldFormat';
 import {
   checkFilterKey,
   checkParamValue,
@@ -72,7 +73,12 @@ function body(req: InspectRequest, tz: string): Body {
   const base = { primaryKind: 'value' as const, primaryState: null, extraLabels: [] };
   switch (target.type) {
     case 'point': {
-      const primary = shown(target.value, unit);
+      // A line's series in its field format (#421, ADR-0071); missing: its no-value text.
+      const f = origin.formats?.[target.key];
+      const primary =
+        f === undefined
+          ? shown(target.value, unit)
+          : formatField(target.value, f, t('inspector.noValue'));
       return {
         ...base,
         subheading: formatClockMs(target.tMs, tz),

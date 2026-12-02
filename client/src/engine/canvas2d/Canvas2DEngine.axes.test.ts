@@ -239,3 +239,59 @@ describe('Canvas 2D axes gallery pages (S8)', () => {
     }
   });
 });
+
+// #421 (ADR-0071, T27-006): each axis's ticks in its own unit; a band hidden when no left field is
+// visible, the hidden series still drawn on the left scale.
+describe('Canvas 2D field axes (#421)', () => {
+  const VS = [0, 1.25e8, 2.5e8, 5e8, 7.5e8, 1e9, 1.25e9, 1e9, 5e8, 0];
+  const labelsBy = (h: Harness) => {
+    const plot = last(h).plot;
+    const calls = h.layer().calls('fillText');
+    const at = (c: (typeof calls)[number]) => ({
+      text: c.args[0] as string,
+      x: c.args[1] as number,
+    });
+    return {
+      left: calls.map(at).filter((c) => c.x < plot.x && /\d/.test(c.text)),
+      right: calls.map(at).filter((c) => c.x > plot.x + plot.width && /\d/.test(c.text)),
+    };
+  };
+
+  it('left ticks in the left unit, right ticks in the right unit', () => {
+    const spec = line(
+      [
+        { ...AXIS, unit: { kind: 'bits', prefix: 'si' } },
+        { ...AXIS, side: 'right', unit: { kind: 'bytes' } },
+      ],
+      { seriesStyle: { [K(2)]: { axis: 'right' } } },
+    );
+    const h = show(spec, seriesData(one(VS, K(1)), one(VS, K(2))));
+    const { left, right } = labelsBy(h);
+    expect(left.length).toBeGreaterThan(1);
+    expect(right.length).toBeGreaterThan(1);
+    for (const l of left) {
+      expect(l.text).toMatch(/b$/);
+      expect(l.text).not.toMatch(/B/);
+    }
+    for (const r of right) {
+      expect(r.text).toMatch(/B$/);
+      expect(r.text).not.toMatch(/\db$|[kMG]b$/);
+    }
+  });
+
+  it('every field hidden: no band, no left ticks; mixed: the band and both series', () => {
+    const visible = show(line([AXIS]), seriesData(one(VS)));
+    const hidden = show(
+      line([{ ...AXIS, placement: 'hidden' }], { seriesStyle: { [K(1)]: { axis: 'hidden' } } }),
+      seriesData(one(VS)),
+    );
+    expect(last(hidden).plot.x).toBeLessThan(last(visible).plot.x);
+    expect(labelsBy(hidden).left).toEqual([]);
+    const mixed = show(
+      line([AXIS], { seriesStyle: { [K(1)]: { axis: 'hidden' } } }),
+      seriesData(one(VS, K(1)), one(VS, K(2))),
+    );
+    expect(labelsBy(mixed).left.length).toBeGreaterThan(1);
+    expect(last(mixed).seriesShown).toBe(2);
+  });
+});

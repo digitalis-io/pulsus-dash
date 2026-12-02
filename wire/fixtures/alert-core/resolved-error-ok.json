@@ -1,0 +1,377 @@
+{
+ "version": 1,
+ "name": "resolved-error-ok",
+ "about": "Resolved under error ok: only real evaluations progress the hold (ALR-007, T16-003)",
+ "rule": {
+  "kind": "threshold",
+  "condition": {
+   "type": "threshold",
+   "op": "above",
+   "value": 0.02
+  },
+  "interval": "1m",
+  "for": "0",
+  "severity": "SEV1",
+  "keepFiringFor": "0",
+  "error": "ok"
+ },
+ "initial": null,
+ "ticks": [
+  {
+   "t": "2026-01-01T12:00:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.03
+   },
+   "health": "failing"
+  },
+  {
+   "t": "2026-01-01T12:01:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.01
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:02:00Z",
+   "result": {
+    "kind": "error"
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:03:00Z",
+   "result": {
+    "kind": "error"
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:04:00Z",
+   "result": {
+    "kind": "error"
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:05:00Z",
+   "result": {
+    "kind": "error"
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:06:00Z",
+   "result": {
+    "kind": "error"
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:07:00Z",
+   "result": {
+    "kind": "error"
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:08:00Z",
+   "result": {
+    "kind": "error"
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:09:00Z",
+   "result": {
+    "kind": "error"
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:10:00Z",
+   "result": {
+    "kind": "error"
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:11:00Z",
+   "result": {
+    "kind": "error"
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:12:00Z",
+   "result": {
+    "kind": "error"
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:13:00Z",
+   "result": {
+    "kind": "error"
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:14:00Z",
+   "result": {
+    "kind": "error"
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:15:00Z",
+   "result": {
+    "kind": "error"
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:16:00Z",
+   "result": {
+    "kind": "error"
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:17:00Z",
+   "result": {
+    "kind": "error"
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:18:00Z",
+   "result": {
+    "kind": "error"
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:19:00Z",
+   "result": {
+    "kind": "error"
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:20:00Z",
+   "result": {
+    "kind": "error"
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:21:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.01
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:22:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.01
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:23:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.01
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:24:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.01
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:25:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.01
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:26:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.01
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:27:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.01
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:28:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.01
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:29:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.01
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:30:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.01
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:31:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.01
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:32:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.01
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:33:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.01
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:34:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.01
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:35:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.01
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:36:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.01
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:37:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.01
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:38:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.01
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:39:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.01
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:40:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.01
+   },
+   "health": "ok"
+  }
+ ],
+ "expect": [
+  {
+   "t": "2026-01-01T12:00:00Z",
+   "from": "normal",
+   "to": "firing",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:01:00Z",
+   "from": "firing",
+   "to": "resolved",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:02:00Z",
+   "from": "resolved",
+   "to": "resolved",
+   "flags": [],
+   "data": "error",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:16:00Z",
+   "from": "resolved",
+   "to": "normal",
+   "flags": [],
+   "data": "error",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:21:00Z",
+   "from": "normal",
+   "to": "normal",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  }
+ ]
+}

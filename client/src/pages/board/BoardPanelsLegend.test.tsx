@@ -340,3 +340,71 @@ describe('board stat tile (#64 Part B §4.4)', () => {
     expect(textEl?.hasAttribute('data-crossed')).toBe(crossed);
   });
 });
+
+// #421 (T28-003, ADR-0071): the legend table and the compact legend in each series' field format;
+// a missing value reads the field's no-value text, else '—'.
+describe('board legend field formats', () => {
+  const R: RangeResult = range([
+    ser(1, { instance: 'a' }, [1e9, 1.25e9, 1.25e9]),
+    ser(2, { instance: 'b' }, [NaN, NaN, NaN]),
+    ser(3, { instance: 'c' }, [NaN, NaN, NaN]),
+  ]);
+  const vis: Vis = {
+    kind: 'line',
+    unit: { id: 'bytes' },
+    legendFormat: '{{instance}}',
+    fields: {
+      overrides: [
+        { match: { by: 'name', name: 'a' }, set: { unit: { id: 'bits' }, decimals: 2 } },
+        { match: { by: 'name', name: 'b' }, set: { noValue: 'n/a' } },
+      ],
+    },
+  };
+  const cells = (table: HTMLElement): string[][] =>
+    within(table)
+      .getAllByRole('row')
+      .slice(1)
+      .map((r) =>
+        within(r)
+          .getAllByRole('cell')
+          .slice(1)
+          .map((c) => c.textContent.trim()),
+      );
+
+  it('table and compact items', async () => {
+    await openWith(withVis(vis, [0, 0, 6, 4]), R);
+    act(() => {
+      resizeOf(stackOf('Memory'), 1000, 240);
+    });
+    const legend = await waitFor(() => {
+      const el = panelOf('Memory').querySelector<HTMLElement>('[data-panel-legend="table"]');
+      expect(el, 'no legend').not.toBeNull();
+      if (el === null) throw new Error('no legend');
+      return el;
+    });
+    const byName: Record<string, string[]> = Object.fromEntries(
+      cells(within(legend).getByRole('table')).map((r): [string, string[]] => [
+        r[0] ?? '',
+        r.slice(1),
+      ]),
+    );
+    expect(byName).toEqual({
+      a: ['1.17 Gb', '1.25 Gb', '1.25 Gb'],
+      b: ['n/a', 'n/a', 'n/a'],
+      c: ['—', '—', '—'],
+    });
+    act(() => {
+      resizeOf(stackOf('Memory'), 1000, 156);
+    });
+    const compact = await waitFor(() => {
+      const el = panelOf('Memory').querySelector<HTMLElement>('[data-panel-legend="compact"]');
+      expect(el, 'no compact legend').not.toBeNull();
+      if (el === null) throw new Error('no compact legend');
+      return el;
+    });
+    const values = [...compact.querySelectorAll('[data-legend-value]')].map((e) =>
+      e.textContent.trim(),
+    );
+    expect(values.sort()).toEqual(['1.25 Gb', 'n/a', '—'].sort());
+  });
+});

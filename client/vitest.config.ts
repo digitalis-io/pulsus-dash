@@ -38,19 +38,20 @@ export default defineConfig({
           name: 'dom',
           environment: 'jsdom',
           include: ['src/**/*.test.{ts,tsx}'],
-          exclude: ['src/**/*.perf.test.ts'],
+          exclude: ['src/**/*.perf.test.ts', 'src/vis/fields.bench.test.ts'],
           setupFiles: ['src/test/setup.ts'],
           testTimeout: 20_000,
         },
       },
       {
-        // The time budgets (`*.perf.test.ts`, e.g. #434's 2 000-series grouped bar chart): run
-        // after the other projects, so no other test file competes for the cores they time.
+        // The time budgets (`*.perf.test.ts`, e.g. #434's 2 000-series grouped bar chart, and
+        // #421's bench:field-resolve): run after the other projects, so no other test file
+        // competes for the cores they time.
         extends: true,
         test: {
           name: 'perf',
           environment: 'jsdom',
-          include: ['src/**/*.perf.test.ts'],
+          include: ['src/**/*.perf.test.ts', 'src/vis/fields.bench.test.ts'],
           setupFiles: ['src/test/setup.ts'],
           sequence: { groupOrder: 1 },
         },

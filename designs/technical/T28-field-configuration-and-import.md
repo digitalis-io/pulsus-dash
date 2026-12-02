@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.0-rc · 2026-11-29 |
+| **Version** | 1.1-rc · 2026-12-02 |
 | **Milestone** | M-UI1 (defaults, overrides, units and decimals per field, colour modes, value mappings, the editor) · M-UI5 (data links, the import corpus) |
-| **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md) |
+| **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0071](../adr/0071-field-formats-on-the-chart-seam.md) |
 | **Source draft** | plans (not tracked) |
 
 ## 1. Context & problem
@@ -56,22 +56,39 @@ and its upload UI (#17, SRF-025), pivot chips (T25).
 A later source replaces a property whole; `style` and `hideFrom` merge key by key. Each panel default
 has exactly one home: `vis.fields.defaults` holds no unit, thresholds, display name or style key (those
 are refused there with `board.json.unknownKey`), while overrides may set any property. One pure function,
-`resolveFields(vis, kind, fields, rateApplied)` (`client/src/vis/fields.ts`, main thread), gives every
+`resolveFields(vis, kind, fields)` (`client/src/vis/fields.ts`, main thread; each field carries its source's rate), gives every
 field's resolved properties; every surface reads them (axes, legend, tooltip, table, CSV, stat, Inspector,
 accessible text, both engines).
 
 #### T28-002 — Matchers
-**MUST** — `name` equals the field's shown name (T22-018) or its series key's label text; `regex`
-(≤ 200 chars, valid in Go `regexp` and ECMAScript `u`, full match) tests the shown name; `type` is the
-field's type (`number`, `string`, `time`, `boolean`); `query` is the ref (`A`–`D`, SRF-030) that produced
-it; `value` compares the field's reduction (`last`, `mean`, `min`, `max`, `sum`, `count`, over the drawn
+**MUST** — Names are matched *normalised*: U+000A, U+000D, U+2028 and U+2029 read as a space. `name`
+equals the field's shown name (T22-018; a stat's tile name, T22-004) or its label text
+(`seriesName(labels)`, `scalar` for a scalar); `regex` fully matches (`^(?:p)$`) the shown name with
+the **portable subset** below, the same in Go, the browser and Rust, and every match is linear in
+time (Go RE2, Rust `regex`, and in the browser a Pike VM over code points, never `RegExp`); a subject
+over 256 code points never matches, and a stored pattern that does not compile matches nothing;
+`type` is the field's type (`number`, `string`, `time`, `boolean`); `query` is the ref (`A`–`D`,
+SRF-030) that produced it (a merged panel: per series, its part's ref); `value` compares the field's reduction (`last`, `mean`, `min`, `max`, `sum`, `count`, over the drawn
 window) with `gt`, `gte`, `lt`, `lte`, `eq` or `ne` and a number. A value matcher re-evaluates on every
 run; a field that leaves it returns to its other properties in the same frame. An override that matches
 nothing is kept and the editor shows "matches 0 fields".
 
+The portable subset (`board.fields.regex.invalid` when refused; `\d` and `\w` are ASCII):
+
+| Rule | Refused |
+|---|---|
+| R1 | empty, or over 200 code points |
+| R2 | `(?` not followed by `:` (flags, lookaround) |
+| R3 | `\` + a character outside `d D w W t f v ^ $ \ . * + ? ( ) [ ] { } \| /` (inside a class without `D W`, plus `-`): no `\b`, `\n`, `\s`, `\p`, backreferences, `\x`, `\u` |
+| R4 | a raw line terminator; a class starting `[]` or `[^]`; in a class an unescaped `[`, `&&`, `--` or `~~` |
+| R5 | an unescaped `{` that does not start `{n}`, `{n,}` or `{n,m}` (n ≤ m ≤ 16, no leading zero); an unescaped `}` or `]` outside a class |
+| R6 | a quantifier on a group that holds a quantifier |
+| R7 | Go's `regexp.Compile("^(?:" + p + ")$")` fails (the browser's compiler refuses the same) |
+
 #### T28-003 — Units, decimals, min/max
 **MUST** — An override's `unit` is a T22 `PanelUnit`; T22-017 rates it after the planner's rewrite, per
-field. `decimals` (0–10) fixes the digits after the point of the scaled value (`1.20 k` with 2), on
+field, by the field's own producing ref (a merged panel's refs may differ). `decimals` (0–10) fixes
+the digits after the point of the scaled value (`1.20k` with 2; a zero time `0.00 s`), on
 every surface but compact axis labels (T02-011); absent keeps the three significant digits of T22-016.
 `min`/`max` bound the field: a stat's or gauge's range, the 100 % of percent thresholds, the span of a
 `scheme` colour; on time kinds they are the hard limits of the field's axis when `vis.axes` sets none
@@ -157,6 +174,14 @@ Units: `none`/`short` → `none`; `bytes` → `bytes`; `decbytes` → `bytesSI`;
 
 ## 5. Interfaces
 
+The types grow per part (§11): F-1 (#421) has the matchers `name`, `regex`, `type` and `query`,
+`FieldDefaults` `{ decimals, min, max, noValue }`, `FieldProps` `{ unit, decimals, min, max,
+noValue, displayName, axisPlacement }` and `ResolvedField` `{ key, unit, decimals, min, max,
+noValue, displayName, axisPlacement, placementSet, matchedBy }`, resolved from `FieldInfo` `{ key,
+shownName, labelText, labels, type, source: { ref, rateApplied } }`; the rate is the field's
+source's, not an argument. The members below are the full design; a later part's key is
+`board.json.unknownKey` until its version. Formats reach the renderers as ADR-0071's `fieldFormat`.
+
 ```ts
 // client/src/api/types.ts (from OpenAPI `FieldConfig`)
 export type FieldMatcher =
@@ -202,16 +227,23 @@ engine colours points in the shader on T1 and T2 and Canvas 2D by the same ramp 
 
 ## 6. Data & storage
 
-Board spec, the **field-config version** (the next free one after T27's style versions,
-[T24](T24-geo-schematic-and-widget-panels.md) §5.0): `Vis` gains `fields` (`FieldConfig`,
-`additionalProperties: false` at every level); `Thresholds` gains `mode`. Identity upcast
+Board spec, the **field-config versions**, one per part ([T24](T24-geo-schematic-and-widget-panels.md)
+§5.0): **v31** (F-1, #421) gives `line` and `stat` `vis.fields` with F-1's members (§5); later parts
+add their keys and kinds (F-1b every other data kind, F-2 `Thresholds.mode`), each a version.
+`additionalProperties: false` at every level. Identity upcast
 ([T11-016](T11-postgres-schema.md#t11-016--document-upcasters-are-golden-tested)); an older server refuses
 `vis.fields` with `board.json.unknownKey`, shown as "This server does not support field overrides yet".
 Rules, after `vis.options`:
 
 | Condition | Pointer | Key |
 |---|---|---|
-| `fields` on a widget kind | `…/vis/fields` | `board.json.unknownKey` |
+| `fields` on a widget kind (v31: any kind but `line` and `stat`) | `…/vis/fields` | `board.json.unknownKey` |
+| a matcher's `by` outside name, regex, type, query; its member absent; a member other than its by's | `…/match/by`; `…/match`; `…/match/<m>` | `board.fields.match.invalid`; the same; `board.json.unknownKey` |
+| `name` 0 or > 256 code points; `type` or `ref` unlisted | `…/match/<m>` | `board.fields.match.invalid` |
+| `axisPlacement` not left, right, hidden; on a stat | the member | `board.fields.axisPlacement.invalid`; `board.json.unknownKey` |
+| `defaults.min`/`max` on a stat (home `options.min`/`max`) | the member | `board.json.unknownKey` |
+| `noValue` > 64; `displayName` 0 or > 256 code points | the member | `board.fields.noValue.invalid`, `board.fields.displayName.invalid` |
+| `set.unit` | `…/set/unit…` | `vis.unit`'s rules and keys |
 | > 32 overrides; an override with 0 or > 24 properties | `…/fields/overrides`, `…/overrides/<i>/set` | `board.fields.overrides.count`, `board.fields.set.count` |
 | a regex that fails either engine, or > 200 chars | `…/match/pattern` | `board.fields.regex.invalid` |
 | decimals not an integer 0–10; min ≥ max; \|v\| > 1e15 | the member | `board.fields.<key>.invalid` |
@@ -246,7 +278,7 @@ draw is a defect (T27-010).
 | Id | File (gate) | Assertion |
 |---|---|---|
 | F1 | `vis/fields.test.ts` (`unit:field-config`) | Precedence: `vis.unit` bytes, override name `rx` unit bits → `rx` bits, others bytes; two overrides on one field: the later wins per property, `style` merges per key; regex `^p9[59]$` matches `p95`, `p99`, not `p950`; query `B`; type `string`; value `last gt 90` flips when the last value drops to 80 in the next run |
-| F2 | same | Decimals 2: 1 234 → `1.23 k`, 0.5 → `0.50`; noValue "n/a" on an all-NaN stat; min/max of two fields on one axis → least and greatest |
+| F2 | same | Decimals 2: 1 234 → `1.23k`, 0.5 → `0.50`, a zero time `0.00 s`; noValue "n/a" on an all-NaN stat; min/max of two fields on one axis → least and greatest (a hidden field's included) |
 | F3 | `vis/mappings.test.ts` (`unit:value-mappings`) | First match wins; range [0,10) excludes 10, `toInclusive` includes it; open ranges; regex `^(\w+)-\d+$` → `$1`; specials null, NaN, true, false, empty; a T21 `{kind:'nan'}` mapping behaves as before (F7 of T21) |
 | F4 | `golden:field-mappings`, `golden:greyscale` | A stat grid and a table with value, range and special mappings in both themes; a mapped state keeps its glyph |
 | F5 | `fields.parity` (`unit:field-format-parity`) | `api/fixtures/field-config/*.json`: TS `formatField` = Rust `dash-fieldcfg` byte for byte |
@@ -262,7 +294,8 @@ Filed with this design, in build order:
 
 | # | Issue | Depends | IDs | Tests |
 |---|---|---|---|---|
-| F-1 (#421) | Field config model: defaults, overrides by name, regex, type and query; per-field unit, decimals, min/max, display name, style keys | #405 | VIZ-140, VIZ-057 | F1, F2, F5, F6 |
+| F-1 (#421) | Field config model, board spec v31 on `line` and `stat`: defaults, overrides by name, regex, type and query; per-field unit, decimals, min/max, no-value text, display name and axis placement (ADR-0071) | #405 | VIZ-140, VIZ-057 | F1, F2, F5, F6 |
+| F-1b | Override `style` drawn per series by both renderers; `fields` on every other data kind and `auto`; table column types | F-1 | VIZ-140, VIZ-057 | F1, F6 |
 | F-2 (#422) | Colour modes and schemes; percent and per-field thresholds | F-1 | VIZ-057, VIZ-067 | F1, F4 |
 | F-3 (#423) | Value and range mappings with text, colour and icon; no-value text | F-1 | VIZ-141 | F3, F4, F5 |
 | F-4 (#425) | Value matcher and hide-from | F-1 | VIZ-140 | F1 |
@@ -286,3 +319,4 @@ None. Conventional choices taken: Table 5-10 overrides and value mappings move t
 | Version | Date | Change |
 |---|---|---|
 | 1.0-rc | 2026-11-29 | #158: first version |
+| 1.1-rc | 2026-12-02 | #421 (F-1): T28-002 normalised names, label text, the portable regex subset R1 to R7 and linear matching; T28-003 rating per producing ref, `1.20k`, the zero time `0.00 s`; §5 types per part; §6 field-config versions (v31) and the F-1 rows; §11 F-1b; ADR-0071 |

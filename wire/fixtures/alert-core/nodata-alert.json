@@ -1,0 +1,82 @@
+{
+ "version": 1,
+ "name": "nodata-alert",
+ "about": "NoData alert enters NoData and leaves it on a value (ALR-007)",
+ "rule": {
+  "kind": "threshold",
+  "condition": {
+   "type": "threshold",
+   "op": "above",
+   "value": 0.02
+  },
+  "interval": "1m",
+  "for": "0",
+  "severity": "SEV1",
+  "noData": "alert"
+ },
+ "initial": null,
+ "ticks": [
+  {
+   "t": "2026-01-01T12:00:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.03
+   }
+  },
+  {
+   "t": "2026-01-01T12:01:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.03
+   }
+  },
+  {
+   "t": "2026-01-01T12:02:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
+  },
+  {
+   "t": "2026-01-01T12:03:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
+  },
+  {
+   "t": "2026-01-01T12:04:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.03
+   }
+  }
+ ],
+ "expect": [
+  {
+   "t": "2026-01-01T12:00:00Z",
+   "from": "normal",
+   "to": "firing",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:02:00Z",
+   "from": "firing",
+   "to": "nodata",
+   "flags": [],
+   "data": "noData",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:04:00Z",
+   "from": "nodata",
+   "to": "firing",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  }
+ ]
+}

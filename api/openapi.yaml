@@ -1004,6 +1004,63 @@ components:
         # (left and right) and the heatmap's value axis (left, its scale only). Server rules
         # (board.axes.<key>.invalid, board.json.unknownKey on any other kind).
         axes: { $ref: '#/components/schemas/Axes' }
+        # Board spec v31, the field-config version (#421, T28 §6, T28-001): line and stat panels'
+        # field defaults and ordered overrides (any other kind: board.json.unknownKey). Server
+        # rules (board.fields.<key>.invalid, board.fields.overrides.count, board.fields.set.count).
+        fields: { $ref: '#/components/schemas/FieldConfig' }
+    # Board spec v31 (#421, T28 §6): defaults for every field, then overrides in list order (at
+    # most 32), each setting 1 to 24 properties on the fields its matcher selects (T28-001).
+    FieldConfig:
+      type: object
+      additionalProperties: false
+      properties:
+        defaults: { $ref: '#/components/schemas/FieldDefaults' }
+        overrides: { type: array, items: { $ref: '#/components/schemas/FieldOverride' } }
+    # The panel defaults' field properties (T28-003): decimals an integer 0 to 10; min and max
+    # |v| <= 1e15 and min < max, line only (a stat's home is options.min and max); noValue at most
+    # 64 code points.
+    FieldDefaults:
+      type: object
+      additionalProperties: false
+      properties:
+        decimals: { type: number }
+        min: { type: number }
+        max: { type: number }
+        noValue: { type: string }
+    FieldOverride:
+      type: object
+      additionalProperties: false
+      required: [match, set]
+      properties:
+        match: { $ref: '#/components/schemas/FieldMatcher' }
+        set: { $ref: '#/components/schemas/FieldProps' }
+    # Which fields an override selects (T28-002): by name (1 to 256 code points, the shown name or
+    # the label text), regex (the portable subset, full match on the shown name), type or query
+    # ref; exactly the member of its by.
+    FieldMatcher:
+      type: object
+      additionalProperties: false
+      required: [by]
+      properties:
+        by: { type: string, enum: [name, regex, type, query] }
+        name: { type: string }
+        pattern: { type: string }
+        type: { type: string, enum: [number, string, time, boolean] }
+        ref: { type: string, enum: [A, B, C, D] }
+    # An override's properties (T28-003, T28-006, T27-006): the unit (vis.unit's rules), decimals,
+    # min, max and noValue as FieldDefaults, the display name (1 to 256 code points, {{label}}
+    # templates) and, on a line, the axis placement.
+    FieldProps:
+      type: object
+      additionalProperties: false
+      properties:
+        unit: { $ref: '#/components/schemas/PanelUnit' }
+        decimals: { type: number }
+        min: { type: number }
+        max: { type: number }
+        noValue: { type: string }
+        displayName: { type: string }
+        axisPlacement: { type: string, enum: [left, right, hidden] }
     # Board spec v24 (#408, T27 §6): a panel's value axes.
     Axes:
       type: object

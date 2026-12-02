@@ -557,6 +557,9 @@ func (v *validator) vis(pointer string, vis Vis) {
 	if vis.Axes != nil {
 		v.axes(pointer+"/axes", vis.Kind, *vis.Axes)
 	}
+	if vis.Fields != nil {
+		v.fieldConfig(pointer+"/fields", vis.Kind, *vis.Fields)
+	}
 }
 
 // The axis rules (board spec v24, the axes version, #408, T27 §6; the client's boards/axes.ts):

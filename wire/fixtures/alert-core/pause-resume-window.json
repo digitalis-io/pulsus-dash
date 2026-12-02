@@ -1,0 +1,137 @@
+{
+ "version": 1,
+ "name": "pause-resume-window",
+ "about": "Pause and resume count as flaps; the window moves while paused (ALR-008, T16-004)",
+ "rule": {
+  "kind": "threshold",
+  "condition": {
+   "type": "threshold",
+   "op": "above",
+   "value": 0.02
+  },
+  "interval": "1m",
+  "for": "0",
+  "severity": "SEV1"
+ },
+ "initial": null,
+ "ticks": [
+  {
+   "t": "2026-01-01T12:00:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.03
+   }
+  },
+  {
+   "t": "2026-01-01T12:05:00Z",
+   "result": {
+    "kind": "paused"
+   }
+  },
+  {
+   "t": "2026-01-01T12:10:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.03
+   }
+  },
+  {
+   "t": "2026-01-01T12:15:00Z",
+   "result": {
+    "kind": "paused"
+   }
+  },
+  {
+   "t": "2026-01-01T12:20:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.03
+   }
+  },
+  {
+   "t": "2026-01-01T12:25:00Z",
+   "result": {
+    "kind": "paused"
+   }
+  },
+  {
+   "t": "2026-01-01T12:59:00Z",
+   "result": {
+    "kind": "paused"
+   }
+  },
+  {
+   "t": "2026-01-01T13:00:00Z",
+   "result": {
+    "kind": "paused"
+   }
+  }
+ ],
+ "expect": [
+  {
+   "t": "2026-01-01T12:00:00Z",
+   "from": "normal",
+   "to": "firing",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:05:00Z",
+   "from": "firing",
+   "to": "paused",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:10:00Z",
+   "from": "paused",
+   "to": "firing",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:15:00Z",
+   "from": "firing",
+   "to": "paused",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:20:00Z",
+   "from": "paused",
+   "to": "firing",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:25:00Z",
+   "from": "firing",
+   "to": "paused",
+   "flags": [
+    "flapping"
+   ],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T13:00:00Z",
+   "from": "paused",
+   "to": "paused",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  }
+ ]
+}

@@ -1,0 +1,112 @@
+{
+ "version": 1,
+ "name": "ignore-silence-maintenance",
+ "about": "Silence and maintenance flags update on skipped ticks (Table 3.2)",
+ "rule": {
+  "kind": "threshold",
+  "condition": {
+   "type": "threshold",
+   "op": "above",
+   "value": 0.02
+  },
+  "interval": "1m",
+  "for": "0",
+  "severity": "SEV1",
+  "noData": "ignore"
+ },
+ "initial": null,
+ "ticks": [
+  {
+   "t": "2026-01-01T12:00:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.03
+   }
+  },
+  {
+   "t": "2026-01-01T12:01:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
+  },
+  {
+   "t": "2026-01-01T12:02:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "silenced": true
+  },
+  {
+   "t": "2026-01-01T12:03:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "silenced": true,
+   "maintenance": true
+  },
+  {
+   "t": "2026-01-01T12:04:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
+  },
+  {
+   "t": "2026-01-01T12:05:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
+  }
+ ],
+ "expect": [
+  {
+   "t": "2026-01-01T12:00:00Z",
+   "from": "normal",
+   "to": "firing",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:01:00Z",
+   "from": "firing",
+   "to": "firing",
+   "flags": [],
+   "data": "noData",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:02:00Z",
+   "from": "firing",
+   "to": "firing",
+   "flags": [
+    "silenced"
+   ],
+   "data": "noData",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:03:00Z",
+   "from": "firing",
+   "to": "firing",
+   "flags": [
+    "maintenance",
+    "silenced"
+   ],
+   "data": "noData",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:04:00Z",
+   "from": "firing",
+   "to": "firing",
+   "flags": [],
+   "data": "noData",
+   "history": true,
+   "outbox": true
+  }
+ ]
+}

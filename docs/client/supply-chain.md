@@ -219,6 +219,10 @@ is only in the dev-only harness chunk, a lazy route chunk that the `http` build 
 
 `bundle-budgets.json` is unchanged. The chunk contains no URL string.
 
+Since #590 the library is its own lazy chunk, `virtual-*` (`VIRTUAL_GROUP` in
+`client/config/chunks.ts`; [Build and CI](../development/build-and-ci.md)), shared by the board,
+Explore and Logs pages instead of sitting in their shared chart chunk.
+
 ## Markdown
 
 The Markdown sanitiser ([Widgets](widgets.md#sanitiser-modules-part-2a), #198 Part 2a;

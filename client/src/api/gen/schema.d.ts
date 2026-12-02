@@ -968,6 +968,41 @@ export interface components {
             legendFormat?: string;
             options?: components["schemas"]["VisOptions"];
             axes?: components["schemas"]["Axes"];
+            fields?: components["schemas"]["FieldConfig"];
+        };
+        FieldConfig: {
+            defaults?: components["schemas"]["FieldDefaults"];
+            overrides?: components["schemas"]["FieldOverride"][];
+        };
+        FieldDefaults: {
+            decimals?: number;
+            min?: number;
+            max?: number;
+            noValue?: string;
+        };
+        FieldOverride: {
+            match: components["schemas"]["FieldMatcher"];
+            set: components["schemas"]["FieldProps"];
+        };
+        FieldMatcher: {
+            /** @enum {string} */
+            by: "name" | "regex" | "type" | "query";
+            name?: string;
+            pattern?: string;
+            /** @enum {string} */
+            type?: "number" | "string" | "time" | "boolean";
+            /** @enum {string} */
+            ref?: "A" | "B" | "C" | "D";
+        };
+        FieldProps: {
+            unit?: components["schemas"]["PanelUnit"];
+            decimals?: number;
+            min?: number;
+            max?: number;
+            noValue?: string;
+            displayName?: string;
+            /** @enum {string} */
+            axisPlacement?: "left" | "right" | "hidden";
         };
         Axes: {
             left?: components["schemas"]["Axis"];

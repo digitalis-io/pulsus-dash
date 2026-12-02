@@ -39,6 +39,8 @@ const (
 	// bounds its connect and session check.
 	listenRetry       = time.Second
 	listenOpenTimeout = 5 * time.Second
+	// commitBudget bounds the client's wait for a lease transaction's COMMIT reply.
+	commitBudget = time.Second
 	// rollbackBudget bounds the ROLLBACK after a failed lease statement.
 	rollbackBudget = time.Second
 	// leasePoolMax: the lease loop's connection, LISTEN, the reserved release connection, and one
@@ -236,7 +238,13 @@ func (c *LeaseConn) do(ctx context.Context, timeout string, stmt func(context.Co
 	if c.beforeCommit != nil {
 		c.beforeCommit()
 	}
-	if _, err := conn.Exec(ctx, "COMMIT"); err != nil {
+	// Once the statement has run, its COMMIT is not cancelled: a cancel (a NOTIFY preempting an
+	// attempt, or Release stopping the loop) could otherwise abort the reply after the server
+	// committed, leaving this process holding a lease it does not know about (#586). The server's
+	// statement_timeout and commitBudget bound it; Release terminates a transaction in flight.
+	cctx, ccancel := context.WithTimeout(context.WithoutCancel(ctx), commitBudget)
+	defer ccancel()
+	if _, err := conn.Exec(cctx, "COMMIT"); err != nil {
 		// The COMMIT's outcome is unknown when the connection broke: stay in flight (the shutdown
 		// terminates the backend) until the next call reopens it.
 		if !conn.IsClosed() {
@@ -263,7 +271,8 @@ func pgTime(t pgtype.Timestamptz) time.Time {
 }
 
 // TryAcquire runs the acquire statement (ADR-0073 §2) under a 500 ms statement timeout. The row
-// is returned whether or not the lease was acquired.
+// is returned whether or not the lease was acquired. A live lease this holder already holds is
+// adopted unchanged (Acquired and Adopted, same token and expiry).
 func (c *LeaseConn) TryAcquire(ctx context.Context, key string, holder uuid.UUID, ttl time.Duration) (core.AcquireResult, error) {
 	var row dbgen.TryAcquireLeaseRow
 	err := c.do(ctx, leaseAcquireTimeout, func(ctx context.Context, q *dbgen.Queries) error {
@@ -280,7 +289,7 @@ func (c *LeaseConn) TryAcquire(ctx context.Context, key string, holder uuid.UUID
 	r := core.LeaseRow{Holder: uuid.UUID(row.Holder.Bytes), Fencing: row.Fencing, AcquiredAt: pgTime(row.AcquiredAt),
 		ExpiresAt: pgTime(row.ExpiresAt), PGNow: pgTime(row.PgNow)}
 	r.Live = r.ExpiresAt.After(r.PGNow)
-	return core.AcquireResult{Acquired: row.Acquired, Row: r}, nil
+	return core.AcquireResult{Acquired: row.Acquired, Adopted: row.Adopted, Row: r}, nil
 }
 
 // Renew runs the renew statement under a 2 s statement timeout. ok is false when no row matched:
@@ -381,13 +390,14 @@ func (r *Reserved) Close() {
 	_ = r.conn.Close(ctx)
 }
 
-// Listen LISTENs on dash_alerting_lease on its own hijacked lease connection and makes a
-// non-blocking send on wake per notification. After a connection error it closes the connection
+// Listen LISTENs on dash_alerting_lease on its own hijacked lease connection. It makes a
+// non-blocking send on ready each time LISTEN becomes active (first registration and every
+// reconnect), and on wake per notification. After a connection error it closes the connection
 // and retries after 1 s. It returns nil when ctx ends, and core.ErrNeedsSession at once when a
 // connection fails the session check.
-func (d *Db) Listen(ctx context.Context, wake chan<- struct{}) error {
+func (d *Db) Listen(ctx context.Context, wake, ready chan<- struct{}) error {
 	for {
-		err := d.listenOnce(ctx, wake)
+		err := d.listenOnce(ctx, wake, ready)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -402,7 +412,7 @@ func (d *Db) Listen(ctx context.Context, wake chan<- struct{}) error {
 	}
 }
 
-func (d *Db) listenOnce(ctx context.Context, wake chan<- struct{}) error {
+func (d *Db) listenOnce(ctx context.Context, wake, ready chan<- struct{}) error {
 	octx, cancel := context.WithTimeout(ctx, listenOpenTimeout)
 	conn, _, err := d.hijackLease(octx)
 	cancel()
@@ -416,6 +426,12 @@ func (d *Db) listenOnce(ctx context.Context, wake chan<- struct{}) error {
 	}()
 	if _, err := conn.Exec(ctx, "LISTEN "+leaseNotifyChannel); err != nil {
 		return err
+	}
+	// LISTEN is active: a notification sent before (at start-up, or while this connection was
+	// down) is not lost, because the candidate makes one more attempt.
+	select {
+	case ready <- struct{}{}:
+	default:
 	}
 	for {
 		if _, err := conn.WaitForNotification(ctx); err != nil {

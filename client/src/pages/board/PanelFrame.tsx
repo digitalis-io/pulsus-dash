@@ -54,7 +54,7 @@ import { geomapOptions, instantIgnored } from '../../boards/options';
 import type { PanelRun } from '../../boards/usePanelRun';
 import { usePanelRuns } from '../../boards/usePanelRuns';
 import type { RankEntry } from '../../boards/rank';
-import { PanelInstantNote } from './PanelInstantNote';
+import { PanelInstantNote, PanelUnitsNote } from './PanelInstantNote';
 import { PanelRankNote } from './PanelRankNote';
 import { primaryQuery, type RunTexts } from '../../boards/panelQueries';
 import { useInViewport } from '../../boards/visibility';
@@ -570,6 +570,8 @@ const PanelChart = memo(function PanelChart({
     },
     ...(selectPanelId === undefined ? {} : { selectPanelId }),
     unit: spec.unit,
+    // Each row in its field format (#421, ADR-0071).
+    formats: spec.kind === 'line' ? (spec.fieldFormat ?? null) : null,
     rows: sorted,
     total: rows.length,
     isolatedKey: isolation,
@@ -1007,6 +1009,7 @@ export function PanelPreview({
         >
           <PanelRankNote entries={ranks} />
           <PanelInstantNote shown={instantIgnored(panel.vis, primaryQuery(panel).lang)} />
+          <PanelUnitsNote shown={view.kind === 'frame' && view.unitsNote === true} />
         </PanelTitles>
       </div>
       <div ref={bodyRef} className={cx(styles['body'])} data-preview-body="">
@@ -1196,6 +1199,9 @@ const DataPanelFrame = forwardRef<
         : view.kind === 'bargauge'
           ? view.model.spec.unit
           : null;
+  // A line's field formats (#421): the Inspector reads each series in its own.
+  const originFormats =
+    view.kind === 'frame' && view.spec.kind === 'line' ? (view.spec.fieldFormat ?? null) : null;
   const origin = useMemo<Omit<InspectOrigin, 'window'>>(
     () => ({
       surface: 'board',
@@ -1203,8 +1209,9 @@ const DataPanelFrame = forwardRef<
       title,
       query: expanded === null ? null : { lang, text: expanded },
       unit: originUnit,
+      ...(originFormats === null ? {} : { formats: originFormats }),
     }),
-    [panel.id, title, expanded, lang, originUnit],
+    [panel.id, title, expanded, lang, originUnit, originFormats],
   );
   const inspect = useChartInspect(origin);
   const inspected = useInspectedPanelId() === panel.id;
@@ -1346,6 +1353,7 @@ const DataPanelFrame = forwardRef<
           )}
           <PanelRankNote entries={ranks} />
           <PanelInstantNote shown={instantIgnored(panel.vis, lang)} />
+          <PanelUnitsNote shown={view.kind === 'frame' && view.unitsNote === true} />
         </PanelTitles>
         <div className={cx(styles['tools'])}>
           <View3dTool entry={view3d} aria-label={t('panel.view3d', { title })} origin={() => el} />

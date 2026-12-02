@@ -91,8 +91,8 @@ pub enum AxisSide {
     Right,
 }
 
-/// A Y axis of the spec (T27 §5 `AxisSpec`, T27-006): its side and label (#69 Part 1) and its
-/// scale, soft and hard limits, tick decimals and placement (#408). An absent member is its default:
+/// A Y axis of the spec (T27 §5 `AxisSpec`, T27-006): its side and label (#69 Part 1), its
+/// scale, soft and hard limits, tick decimals and placement (#408), and its unit (ADR-0071, #421). An absent member is its default:
 /// linear, no limits, the unit's three significant digits, `auto`. Data units.
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -115,6 +115,9 @@ pub struct AxisSpec {
     pub decimals: Option<f64>,
     #[serde(default)]
     pub placement: Placement,
+    /// The tick labels' unit (ADR-0071, #421: its first visible field's); None = the line's.
+    #[serde(default)]
+    pub unit: Option<dash_units::Unit>,
 }
 
 impl AxisSpec {
@@ -130,6 +133,7 @@ impl AxisSpec {
             max: None,
             decimals: None,
             placement: Placement::Auto,
+            unit: None,
         }
     }
 

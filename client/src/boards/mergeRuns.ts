@@ -15,6 +15,7 @@ import { fromRange, type ExploreResult } from '../vis/autovis';
 import { seriesDisplayName } from '../vis/legendFormat';
 import type { PanelOutcome } from './panelRun';
 import type { QueryRef } from './panelQueries';
+import type { FieldSource } from '../vis/fields';
 import type { PanelRun } from './usePanelRun';
 
 export interface MergePart {
@@ -125,12 +126,22 @@ export function mergeOutcomes(
           })),
           panelLegend,
         );
+  // Each merged series' producing ref and rate (#421; T28-002, T22-017): its own part's.
+  const byKey = new Map<string, FieldSource>();
+  for (const p of parts) {
+    const source = { ref: p.ref, rateApplied: p.outcome.planned.rateApplied };
+    for (const s of seriesOf(p.outcome.result)) byKey.set(refKey(p.ref, s.key), source);
+  }
   return {
     key: ['multi', ...parts.map((p) => p.outcome.key)],
     planned: first.outcome.planned,
     result,
     ...(first.outcome.logKind === undefined ? {} : { logKind: first.outcome.logKind }),
     ...(baseline === undefined ? {} : { baseline }),
+    sources: {
+      all: { ref: first.ref, rateApplied: first.outcome.planned.rateApplied },
+      byKey,
+    },
   };
 }
 
@@ -195,19 +206,45 @@ function relabelOutcome(o: PanelOutcome, format: string): PanelOutcome {
   return n;
 }
 
+const sourced = new WeakMap<PanelOutcome, Map<QueryRef, PanelOutcome>>();
+
+/** `o` with every field's source `ref` and `o`'s rate (#421, T28-002), per outcome and ref. */
+function withSource(o: PanelOutcome, ref: QueryRef): PanelOutcome {
+  let byRef = sourced.get(o);
+  if (byRef === undefined) {
+    byRef = new Map();
+    sourced.set(o, byRef);
+  }
+  let n = byRef.get(ref);
+  if (n === undefined) {
+    n = { ...o, sources: { all: { ref, rateApplied: o.planned.rateApplied } } };
+    byRef.set(ref, n);
+  }
+  return n;
+}
+
 /**
  * The run of the one live ref of a multi-query panel (path b): unchanged, except that a series
- * answer takes the ref's own legend name. A LogQL Auto probe's metric answer becomes the run's
- * outcome (drawn as a line, as the stream path does); log lines and a pending probe stay the run.
+ * answer takes the ref's own legend name and every answer its ref as its fields' source (#421; ref
+ * A, the default source, leaves the run as it is). A LogQL Auto probe's metric answer becomes the
+ * run's outcome (drawn as a line, as the stream path does); log lines and a pending probe stay the
+ * run.
  */
 function named(p: RunPart): PanelRun {
   const format = p.legendFormat;
-  if (format === null) return p.run;
+  const ref = p.ref;
+  if (format === null && ref === 'A') return p.run;
+  const shaped = (o: PanelOutcome): PanelOutcome => {
+    const named = format !== null && o.result.kind === 'series' ? relabelOutcome(o, format) : o;
+    return ref === 'A' ? named : withSource(named, ref);
+  };
   const o = p.run.outcome;
-  if (o !== null)
-    return o.result.kind === 'series' ? { ...p.run, outcome: relabelOutcome(o, format) } : p.run;
+  if (o !== null) {
+    const n = shaped(o);
+    return n === o ? p.run : { ...p.run, outcome: n };
+  }
   const so = p.run.stream === null ? null : streamOutcome(p);
-  return so === null ? p.run : { ...p.run, stream: null, outcome: relabelOutcome(so, format) };
+  return so === null ? p.run : { ...p.run, stream: null, outcome: shaped(so) };
 }
 
 /** Cached merges: the same outcomes give the same object (stable props for the frame). */

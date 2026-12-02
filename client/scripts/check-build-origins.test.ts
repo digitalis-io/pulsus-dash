@@ -52,10 +52,13 @@ describe('build origins: sink resolution (T05-002)', () => {
 
 describe('build origins real build', () => {
   const dist = `${clientRoot}dist`;
+  // #590: this case parses every JS and CSS file of the real production build, which takes 9 s or
+  // more under host load, so it gets 30 s instead of the default 5 s.
   it.skipIf(!existsSync(dist))(
     'the production build has no errors (CI runs npm run origins)',
     () => {
       expect(checkOrigins(dist, policy.buildUrlAllowlist).filter(isError)).toEqual([]);
     },
+    30_000,
   );
 });

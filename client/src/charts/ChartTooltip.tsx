@@ -5,7 +5,7 @@
  * (`readout.ts`).
  */
 import type { Ref } from 'react';
-import type { HoverEvent, PlotRect, Unit } from '../engine/api';
+import type { FieldFormats, HoverEvent, PlotRect, Unit } from '../engine/api';
 import { formatDate, formatTime, formatValue, formatZoneShort } from '../i18n/format';
 import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
@@ -27,6 +27,8 @@ export interface ChartTooltipProps {
   readonly selected: number;
   readonly plot: PlotRect | null;
   readonly unit: Unit;
+  /** Each row's field format by key (#421, ADR-0071); absent or null = `unit` for every row. */
+  readonly formats?: FieldFormats | null;
   readonly timeZone: string;
   /** The rows are a stack's (T27-004): a "Stacked total" row follows them. */
   readonly stacked?: boolean;
@@ -59,6 +61,7 @@ export function ChartTooltip({
   selected,
   plot,
   unit,
+  formats = null,
   timeZone,
   stacked = false,
   scale = null,
@@ -113,7 +116,7 @@ export function ChartTooltip({
               {nearby.lane.name}
             </span>
             <span className={cx(styles['value'])} data-value="">
-              {rowValueText(nearby.lane.value, unit)}
+              {rowValueText(nearby.lane.value, unit, formats?.[nearby.lane.key])}
             </span>
           </div>
           <div className={cx(styles['time'])} data-time="">
@@ -133,7 +136,7 @@ export function ChartTooltip({
                 {r.name}
               </span>
               <span className={cx(styles['value'])} data-value="">
-                {rowValueText(r.value, unit)}
+                {rowValueText(r.value, unit, formats?.[r.key])}
               </span>
             </div>
           ))}
@@ -191,7 +194,7 @@ export function ChartTooltip({
                   )}
                 </span>
                 <span className={cx(styles['value'])} data-value="">
-                  {rowValueText(r.value, unit)}
+                  {rowValueText(r.value, unit, formats?.[r.key])}
                 </span>
               </div>
             );

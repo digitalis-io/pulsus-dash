@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "alert-core-parity.schema.json",
+  "title": "Alert core reference capture",
+  "description": "wire/fixtures/alert-core/parity.json, written by tools/alert-core-ref (prop:alert-core-prometheus-parity, plan #567 §3.4). cond[k] is the condition at tick start + k * interval (1 true); ref[k] the reference state after that tick: I inactive, P pending, F firing.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "about", "start", "cases"],
+  "properties": {
+    "version": { "const": 1 },
+    "about": { "type": "string" },
+    "start": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$" },
+    "cases": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "interval", "for", "keepFiringFor", "cond", "ref"],
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z0-9-]{1,64}$" },
+          "interval": { "type": "string", "pattern": "^[1-9][0-9]{0,4}[smh]$" },
+          "for": { "type": "string", "pattern": "^(0|[1-9][0-9]{0,4}[smh])$" },
+          "keepFiringFor": { "type": "string", "pattern": "^(0|[1-9][0-9]{0,4}[smh])$" },
+          "cond": { "type": "string", "pattern": "^[01]{120}$" },
+          "ref": { "type": "string", "pattern": "^[IPF]{120}$" }
+        }
+      }
+    }
+  }
+}

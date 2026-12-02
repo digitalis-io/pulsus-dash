@@ -1,0 +1,380 @@
+package spec
+
+import (
+	"math"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+// FieldConfig is a line or stat panel's field configuration (board spec v31, the field-config
+// version, #421; T28 §6, T28-001): defaults for every field, then overrides in list order.
+type FieldConfig struct {
+	Defaults  *FieldDefaults  `json:"defaults,omitempty"`
+	Overrides []FieldOverride `json:"overrides,omitempty"`
+}
+
+// FieldDefaults are the panel's field defaults (T28-003): decimals, min and max (line only) and
+// the no-value text.
+type FieldDefaults struct {
+	Decimals *float64 `json:"decimals,omitempty"`
+	Min      *float64 `json:"min,omitempty"`
+	Max      *float64 `json:"max,omitempty"`
+	NoValue  *string  `json:"noValue,omitempty"`
+}
+
+// FieldOverride sets Set on the fields Match selects (T28-001).
+type FieldOverride struct {
+	Match FieldMatcher `json:"match"`
+	Set   FieldProps   `json:"set"`
+}
+
+// FieldMatcher selects fields (T28-002): by name, regex (Pattern), type or query (Ref); exactly
+// the member of its By.
+type FieldMatcher struct {
+	By      string  `json:"by"`
+	Name    *string `json:"name,omitempty"`
+	Pattern *string `json:"pattern,omitempty"`
+	Type    *string `json:"type,omitempty"`
+	Ref     *string `json:"ref,omitempty"`
+}
+
+// FieldProps are an override's properties (T28-003, T28-006, T27-006).
+type FieldProps struct {
+	Unit          *PanelUnit `json:"unit,omitempty"`
+	Decimals      *float64   `json:"decimals,omitempty"`
+	Min           *float64   `json:"min,omitempty"`
+	Max           *float64   `json:"max,omitempty"`
+	NoValue       *string    `json:"noValue,omitempty"`
+	DisplayName   *string    `json:"displayName,omitempty"`
+	AxisPlacement *string    `json:"axisPlacement,omitempty"`
+}
+
+// The field rules (board spec v31, #421, T28 §6, T28-008; the client's boards/fields.ts
+// checkFields): at most 32 overrides, each setting 1 to 24 properties; names and display names of
+// 1 to 256 code points; a no-value text of at most 64; decimals an integer 0 to 10; min and max
+// with |v| <= 1e15 and min < max in one object.
+const (
+	maxFieldOverrides   = 32
+	maxFieldProps       = 24
+	maxFieldNameRunes   = 256
+	maxNoValueRunes     = 64
+	maxFieldPatternRune = 200
+	maxFieldRepeat      = 16
+	fieldLimit          = 1e15
+)
+
+var (
+	fieldMatchers   = []string{"name", "regex", "type", "query"}
+	fieldTypes      = []string{"number", "string", "time", "boolean"}
+	fieldRefs       = []string{"A", "B", "C", "D"}
+	fieldPlacements = []string{"left", "right", "hidden"}
+	// regexEscapes are the characters a backslash may escape outside a class (R3); classEscapes
+	// inside one (no \D or \W, and -).
+	regexEscapes = "dDwWtfv^$\\.*+?()[]{}|/"
+	classEscapes = "dwtfv^$\\.*+?()[]{}|/-"
+)
+
+// lineTerminator reports U+000A, U+000D, U+2028 or U+2029 (a raw one is refused, R4; a name's is
+// read as a space).
+func lineTerminator(r rune) bool { return r == '\n' || r == '\r' || r == '\u2028' || r == '\u2029' }
+
+// repeatLength is the length of {n}, {n,} or {n,m} at r[i] with n <= m <= 16 and no leading zero,
+// or 0 (R5).
+func repeatLength(r []rune, i int) int {
+	j := i + 1
+	num := func() (int, bool) {
+		from := j
+		for j < len(r) && r[j] >= '0' && r[j] <= '9' {
+			j++
+		}
+		n := j - from
+		if n == 0 || n > 3 || (n > 1 && r[from] == '0') {
+			return 0, false
+		}
+		v, _ := strconv.Atoi(string(r[from:j]))
+		return v, true
+	}
+	n, ok := num()
+	if !ok || n > maxFieldRepeat {
+		return 0
+	}
+	if j < len(r) && r[j] == ',' {
+		j++
+		if j < len(r) && r[j] != '}' {
+			m, ok := num()
+			if !ok || m > maxFieldRepeat || m < n {
+				return 0
+			}
+		}
+	}
+	if j < len(r) && r[j] == '}' {
+		return j + 1 - i
+	}
+	return 0
+}
+
+// classEnd is the index after the class starting at r[i] ('['), or -1 when R3 or R4 refuses it;
+// an unclosed class ends the pattern (the compile refuses it, R7).
+func classEnd(r []rune, i int) int {
+	j := i + 1
+	if j < len(r) && r[j] == '^' {
+		j++
+	}
+	if j < len(r) && r[j] == ']' {
+		return -1
+	}
+	for ; j < len(r); j++ {
+		c := r[j]
+		switch {
+		case lineTerminator(c) || c == '[':
+			return -1
+		case c == '\\':
+			if j+1 >= len(r) || !strings.ContainsRune(classEscapes, r[j+1]) {
+				return -1
+			}
+			j++
+		case c == ']':
+			return j + 1
+		case (c == '&' || c == '-' || c == '~') && j+1 < len(r) && r[j+1] == c:
+			return -1
+		}
+	}
+	return len(r)
+}
+
+// portableSyntax reports whether R1 to R6 accept p (T28-002): 1 to 200 code points; no (?
+// other than (?:; only the subset's escapes; no raw line terminator, no class starting [] or
+// [^], no [, &&, -- or ~~ in a class; every { a repeat {n}, {n,} or {n,m} with n <= m <= 16, no
+// unescaped } or ] outside a class; no quantifier on a group that holds one.
+func portableSyntax(p string) bool {
+	r := []rune(p)
+	if len(r) == 0 || len(r) > maxFieldPatternRune {
+		return false
+	}
+	var groups []bool // per open group: whether it holds a quantifier
+	quantifiedGroup := false
+	for i := 0; i < len(r); {
+		c := r[i]
+		if lineTerminator(c) {
+			return false
+		}
+		closed := false
+		switch c {
+		case '\\':
+			if i+1 >= len(r) || !strings.ContainsRune(regexEscapes, r[i+1]) {
+				return false
+			}
+			i += 2
+		case '[':
+			end := classEnd(r, i)
+			if end < 0 {
+				return false
+			}
+			i = end
+		case ']', '}':
+			return false
+		case '(':
+			if i+1 < len(r) && r[i+1] == '?' {
+				if i+2 >= len(r) || r[i+2] != ':' {
+					return false
+				}
+				i += 3
+			} else {
+				i++
+			}
+			groups = append(groups, false)
+		case ')':
+			if n := len(groups); n > 0 {
+				q := groups[n-1]
+				groups = groups[:n-1]
+				if q && len(groups) > 0 {
+					groups[len(groups)-1] = true
+				}
+				quantifiedGroup = q
+				closed = true
+			}
+			i++
+		case '*', '+', '?', '{':
+			n := 1
+			if c == '{' {
+				n = repeatLength(r, i)
+			}
+			if n == 0 || quantifiedGroup {
+				return false
+			}
+			if len(groups) > 0 {
+				groups[len(groups)-1] = true
+			}
+			i += n
+			if i < len(r) && r[i] == '?' {
+				i++
+			}
+		default:
+			i++
+		}
+		if !closed {
+			quantifiedGroup = false
+		}
+	}
+	return true
+}
+
+// portableRegexIssue reports whether the portable rules refuse p (T28-002; the client's
+// vis/fields.ts portableRegexIssue): R1 to R6 (portableSyntax), then R7, Go's compile of the full
+// match ^(?:p)$. The subset compiles alike in Go, the browser's Pike VM and Rust's regex.
+func portableRegexIssue(p string) bool {
+	if !portableSyntax(p) {
+		return true
+	}
+	_, err := regexp.Compile("^(?:" + p + ")$")
+	return err != nil
+}
+
+// fieldDecimalsValid reports a decimals member valid: an integer 0 to 10.
+func fieldDecimalsValid(d float64) bool { return d == math.Trunc(d) && d >= 0 && d <= 10 }
+
+// fieldBounds checks min and max of one object at pointer: each |v| <= 1e15, and min < max (else
+// max is invalid).
+func (v *validator) fieldBounds(pointer string, lo, hi *float64) {
+	ok := func(p *float64) bool { return p == nil || math.Abs(*p) <= fieldLimit }
+	if !ok(lo) {
+		v.add(pointer+"/min", "board.fields.min.invalid")
+	}
+	switch {
+	case !ok(hi):
+		v.add(pointer+"/max", "board.fields.max.invalid")
+	case lo != nil && hi != nil && ok(lo) && !(*lo < *hi):
+		v.add(pointer+"/max", "board.fields.max.invalid")
+	}
+}
+
+func runesWithin(key string, lo, hi int) func(string) string {
+	return func(s string) string {
+		if n := utf8.RuneCountInString(s); n < lo || n > hi {
+			return key
+		}
+		return ""
+	}
+}
+
+// fieldConfig checks a panel's field configuration (board spec v31, #421, T28 §6), after its axes:
+// only a line or stat takes one (else an unknown key at fields); the defaults (a stat's min and max
+// live in options, T28-003: unknown keys here), then the override count and each override's
+// matcher and properties in member order.
+func (v *validator) fieldConfig(pointer, kind string, f FieldConfig) {
+	if kind != "line" && kind != "stat" {
+		v.add(pointer, keyUnknownKey)
+		return
+	}
+	stat := kind == "stat"
+	if d := f.Defaults; d != nil {
+		dp := pointer + "/defaults"
+		if d.Decimals != nil && !fieldDecimalsValid(*d.Decimals) {
+			v.add(dp+"/decimals", "board.fields.decimals.invalid")
+		}
+		if stat {
+			if d.Min != nil {
+				v.add(dp+"/min", keyUnknownKey)
+			}
+			if d.Max != nil {
+				v.add(dp+"/max", keyUnknownKey)
+			}
+		} else {
+			v.fieldBounds(dp, d.Min, d.Max)
+		}
+		if d.NoValue != nil {
+			v.str(dp+"/noValue", *d.NoValue, runesWithin("board.fields.noValue.invalid", 0, maxNoValueRunes))
+		}
+	}
+	if len(f.Overrides) > maxFieldOverrides {
+		v.add(pointer+"/overrides", "board.fields.overrides.count")
+	}
+	for i, o := range f.Overrides {
+		op := pointer + "/overrides/" + strconv.Itoa(i)
+		v.fieldMatcher(op+"/match", o.Match)
+		v.fieldProps(op+"/set", o.Set, stat)
+	}
+}
+
+// fieldMatcher checks an override's matcher (T28-002): a listed by, exactly its member, and the
+// member's value.
+func (v *validator) fieldMatcher(mp string, m FieldMatcher) {
+	const bad = "board.fields.match.invalid"
+	if !slices.Contains(fieldMatchers, m.By) {
+		v.str(mp+"/by", m.By, oneOf(fieldMatchers, bad))
+		return
+	}
+	members := []struct {
+		name, by string
+		value    *string
+	}{{"name", "name", m.Name}, {"pattern", "regex", m.Pattern}, {"type", "type", m.Type}, {"ref", "query", m.Ref}}
+	var own *string
+	ownName := ""
+	for _, x := range members {
+		switch {
+		case x.by == m.By:
+			own, ownName = x.value, x.name
+		case x.value != nil:
+			v.add(mp+"/"+x.name, keyUnknownKey)
+		}
+	}
+	if own == nil {
+		v.add(mp, bad)
+		return
+	}
+	p := mp + "/" + ownName
+	switch m.By {
+	case "name":
+		v.str(p, *own, runesWithin(bad, 1, maxFieldNameRunes))
+	case "regex":
+		v.str(p, *own, func(s string) string {
+			if portableRegexIssue(s) {
+				return "board.fields.regex.invalid"
+			}
+			return ""
+		})
+	case "type":
+		v.str(p, *own, oneOf(fieldTypes, bad))
+	case "query":
+		v.str(p, *own, oneOf(fieldRefs, bad))
+	}
+}
+
+// fieldProps checks an override's properties (T28-003, T28-006, T27-006) in member order: 1 to 24
+// of them; the unit by vis.unit's rules; decimals, min and max; the no-value text; the display
+// name; the axis placement (a line's only).
+func (v *validator) fieldProps(sp string, s FieldProps, stat bool) {
+	n := 0
+	for _, set := range []bool{s.Unit != nil, s.Decimals != nil, s.Min != nil, s.Max != nil, s.NoValue != nil,
+		s.DisplayName != nil, s.AxisPlacement != nil} {
+		if set {
+			n++
+		}
+	}
+	if n == 0 || n > maxFieldProps {
+		v.add(sp, "board.fields.set.count")
+	}
+	if s.Unit != nil {
+		v.unit(sp+"/unit", *s.Unit, false)
+	}
+	if s.Decimals != nil && !fieldDecimalsValid(*s.Decimals) {
+		v.add(sp+"/decimals", "board.fields.decimals.invalid")
+	}
+	v.fieldBounds(sp, s.Min, s.Max)
+	if s.NoValue != nil {
+		v.str(sp+"/noValue", *s.NoValue, runesWithin("board.fields.noValue.invalid", 0, maxNoValueRunes))
+	}
+	if s.DisplayName != nil {
+		v.str(sp+"/displayName", *s.DisplayName, runesWithin("board.fields.displayName.invalid", 1, maxFieldNameRunes))
+	}
+	if s.AxisPlacement != nil {
+		if stat {
+			v.add(sp+"/axisPlacement", keyUnknownKey)
+		} else {
+			v.str(sp+"/axisPlacement", *s.AxisPlacement, oneOf(fieldPlacements, "board.fields.axisPlacement.invalid"))
+		}
+	}
+}

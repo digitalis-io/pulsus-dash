@@ -204,7 +204,9 @@ export interface LineAxesInput {
   readonly pin: ValueRange | null;
   readonly fit: TimeWindow | undefined;
   readonly window: TimeWindow;
+  /** The left axis's unit (`axisUnitOf`), and the right axis's (ADR-0071, #421). */
   readonly unit: Unit;
+  readonly rightUnit: Unit;
   /** A negated line (T27-005): a linear auto domain keeps 0 at its top. */
   readonly negate: boolean;
   /** Today's auto extent of `series` (thresholds and the negated top included). */
@@ -220,8 +222,9 @@ function plainTicks(
   a: LineAxesInput,
   series: readonly SeriesFrame[],
   height: number,
+  unit: Unit,
 ): { ticks: readonly number[]; domain: ValueRange } {
-  const base = tickBase(a.unit);
+  const base = tickBase(unit);
   const r = a.pin;
   if (r !== null) {
     const tol = 1e-9 * (r.max - r.min);
@@ -257,7 +260,9 @@ export function lineAxes(a: LineAxesInput, st: StackedFrame): LineAxes | null {
   if (!split && !primaryRight && !modelled && primaryTitle === '') return null;
   const titled = primaryTitle !== '' || secondTitle !== '';
   const topBand = a.eventBand + (titled ? LABEL_HEIGHT + space['1'] : 0);
-  const base = tickBase(a.unit);
+  // Each axis in its own unit (ADR-0071, #421): the primary one's, the right one's.
+  const unit = primaryRight ? a.rightUnit : a.unit;
+  const base = tickBase(unit);
   const height = layoutPlot('line', a.cssW, a.cssH, 0, topBand).height;
   const shown = visible(primarySpec);
 
@@ -277,7 +282,7 @@ export function lineAxes(a: LineAxesInput, st: StackedFrame): LineAxes | null {
       base,
     });
   }
-  const plain = model === null ? plainTicks(a, primarySeries, height) : null;
+  const plain = model === null ? plainTicks(a, primarySeries, height, unit) : null;
   const ticks = model?.ticks ?? plain?.ticks ?? [];
   const at = model?.at ?? ticks;
   const decimals = primarySpec?.decimals ?? null;
@@ -291,7 +296,7 @@ export function lineAxes(a: LineAxesInput, st: StackedFrame): LineAxes | null {
   let held = false;
   let rightTake = 0;
   if (shown && primaryRight) {
-    texts = ticks.map((t) => ({ text: formatTick(t, a.unit, decimals), chip: false }));
+    texts = ticks.map((t) => ({ text: formatTick(t, unit, decimals), chip: false }));
     labelW = a.measure(texts.map((t) => t.text));
     rightTake = labelW + size['chart-tick'] + space['1'];
   } else if (shown) {
@@ -320,7 +325,7 @@ export function lineAxes(a: LineAxesInput, st: StackedFrame): LineAxes | null {
         positive: e.positive,
         height: plot.height,
         labelHeight: LABEL_HEIGHT,
-        base,
+        base: tickBase(a.rightUnit),
       });
       second = { scale: secondModel.scale, lo: secondModel.lo, hi: secondModel.hi };
       sTicks = secondModel.ticks;
@@ -332,7 +337,7 @@ export function lineAxes(a: LineAxesInput, st: StackedFrame): LineAxes | null {
         stats.max ?? 0,
         plot.height,
         LABEL_HEIGHT,
-        base,
+        tickBase(a.rightUnit),
       );
       second = { scale: LINEAR, lo: vt.min, hi: vt.max };
       sTicks = vt.ticks;
@@ -340,7 +345,7 @@ export function lineAxes(a: LineAxesInput, st: StackedFrame): LineAxes | null {
     }
     if (visible(secondSpec)) {
       const sd = secondSpec?.decimals ?? null;
-      const sTexts = sTicks.map((t) => formatTick(t, a.unit, sd));
+      const sTexts = sTicks.map((t) => formatTick(t, a.rightUnit, sd));
       const band = a.measure(sTexts);
       plot = {
         ...plot,

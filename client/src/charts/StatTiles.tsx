@@ -23,6 +23,7 @@ import {
 import type { InspectorTarget } from '../inspector/types';
 import type {
   BulletSpec,
+  FieldFormat,
   GaugeSpec,
   PlotRect,
   StatSpec,
@@ -35,6 +36,7 @@ import { statGrid } from '../engine/canvas2d/statLayout';
 import { formatRange, formatValue } from '../i18n/format';
 import { useTimeZone } from '../state/timeZone';
 import { vsTarget } from '../vis/gauge';
+import { formatField, formatOf } from '../vis/fieldFormat';
 import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
 import { StateEncoding } from '../theme/stateEncoding';
@@ -56,6 +58,17 @@ export function tileRects(spec: TileSpec, n: number, w: number, h: number): Plot
 
 /** A bullet's target, or null (a stat and a gauge have none). */
 const targetOf = (spec: TileSpec): number | null => (spec.kind === 'bullet' ? spec.target : null);
+
+/** A tile's field format (#421, ADR-0071): a stat's by key, else the spec's unit at 3 digits. */
+function tileFormat(spec: TileSpec, x: StatTile): FieldFormat {
+  return formatOf(spec.kind === 'stat' ? spec.fieldFormat : undefined, x.key, spec.unit);
+}
+
+/** A tile's value text: its field format; no finite value reads its no-value text, else no data. */
+function tileValue(spec: TileSpec, x: StatTile): string {
+  const f = tileFormat(spec, x);
+  return Number.isFinite(x.value) ? formatField(x.value, f) : (f.noValue ?? t('chart.bar.noData'));
+}
 
 /** A gauge's or bullet's `target <v>` and `vs target` texts (T22-033, T22-034); none for a stat. */
 function targetLines(spec: TileSpec, x: StatTile): string[] {
@@ -90,7 +103,7 @@ export function tileTarget(x: StatTile, spec: TileSpec, window: TimeWindow): Mar
       title: spec.title,
       mark,
       members: null,
-      unit: spec.unit,
+      unit: tileFormat(spec, x).unit,
       window,
       query: null,
       // A gauge's and bullet's target and scale (T22-034).
@@ -101,7 +114,7 @@ export function tileTarget(x: StatTile, spec: TileSpec, window: TimeWindow): Mar
 
 /** The readout lines of a tile (T22 §4.3, T22-012). */
 export function tileLines(spec: TileSpec, x: StatTile, coverage: Coverage | null): string[] {
-  const value = Number.isFinite(x.value) ? formatValue(x.value, spec.unit) : t('chart.bar.noData');
+  const value = tileValue(spec, x);
   const lines = [x.name === '' ? spec.title : x.name, value];
   if (x.state !== null)
     lines.push(`${StateEncoding[x.state].glyph} ${t(StateEncoding[x.state].label)}`);
@@ -127,7 +140,7 @@ export function tileLines(spec: TileSpec, x: StatTile, coverage: Coverage | null
  */
 function tileName(spec: TileSpec, x: StatTile, delta: string | null): string {
   const name = x.name === '' ? spec.title : x.name;
-  const value = Number.isFinite(x.value) ? formatValue(x.value, spec.unit) : t('chart.bar.noData');
+  const value = tileValue(spec, x);
   const head =
     x.state === null
       ? t('stat.tile', { name, value })
@@ -263,7 +276,7 @@ export function StatTiles({
               data-key={x.key}
               data-state={x.state ?? undefined}
               data-delta={d ?? undefined}
-              data-value={Number.isFinite(x.value) ? formatValue(x.value, spec.unit) : undefined}
+              data-value={Number.isFinite(x.value) ? tileValue(spec, x) : undefined}
               data-baseline={x.baseline === null ? undefined : String(x.baseline)}
               onKeyDown={(e) => {
                 move(e, i);

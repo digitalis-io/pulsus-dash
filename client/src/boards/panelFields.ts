@@ -1,0 +1,268 @@
+/**
+ * A line panel's field configuration in its per-run plan (#421; T28-001, T28-003, T28-006,
+ * T27-006, ADR-0071): the fields of the panel's input (`lineFieldInfos` of the held span when the
+ * line is store-backed, else of the result) resolved once per input, its sources and its JSON
+ * inputs (`lineFields`). The display names rename the series of every surface (`renamed`, applied
+ * before the frame is planned); the spec carries the formats that differ from the panel's
+ * (`fieldFormat`), the side of each series off the left axis (`seriesStyle`), a plain right axis
+ * when a field is on it and none is stored, each axis's unit (its first visible field's), the
+ * least min and the greatest max of the fields on its scale (a hidden field is on the left one)
+ * where `vis.axes` stores none, and a hidden left band when no left field is visible
+ * (`withFields`). A side whose visible fields span two unit dimensions sets `unitsNote`.
+ *
+ * Auto-configuration (T27-006, §4.1a of #421): a field an override placed keeps its side; with no
+ * right axis stored and no field placed right, the visible left fields' unit dimensions in field
+ * order: the first stays left, the second's unplaced fields go right, a third and later stay left.
+ *
+ * Without a configuration (`vis.fields` absent, `{}` or no overrides) nothing changes: the inputs
+ * are returned as they are.
+ */
+import type { DataPanelSpec } from '../api/types';
+import type { AxisSpec, FieldFormat, LineStyle, VisSpec } from '../engine/api';
+import type { ExploreResult } from '../vis/autovis';
+import {
+  fieldFormatOf,
+  fieldsActive,
+  lineFieldInfos,
+  resolveFields,
+  unitDimension,
+  type FieldSources,
+  type ResolvedField,
+} from '../vis/fields';
+import type { Unit } from '../i18n/format';
+import type { PanelView } from './panelRun';
+
+type FrameView = Extract<PanelView, { kind: 'frame' }>;
+type LineSpec = Extract<VisSpec, { kind: 'line' }>;
+type Side = 'left' | 'right' | 'hidden';
+
+/** The default sources of a one-query panel: every field of ref A with the planner's rate. */
+const UNRATED: FieldSources = { all: { ref: 'A', rateApplied: false } };
+const RATED: FieldSources = { all: { ref: 'A', rateApplied: true } };
+
+/** A panel outcome's sources (`PanelOutcome.sources`), else the one-query default. */
+export function defaultSources(rateApplied: boolean): FieldSources {
+  return rateApplied ? RATED : UNRATED;
+}
+
+/** What a line's field configuration does to its view (see the module comment). */
+interface LineFields {
+  readonly resolved: readonly ResolvedField[];
+  /** Series key → display name, where it differs from the shown name. */
+  readonly names: ReadonlyMap<string, string>;
+  /** Each field's side. */
+  readonly sides: readonly Side[];
+  readonly unitsNote: boolean;
+  /** Renamed results by their input (the result, the held span, the visible slice). */
+  readonly renamedOf: WeakMap<ExploreResult, ExploreResult>;
+}
+
+/** By input result, then by sources object, then by the JSON of the other inputs. */
+const cache = new WeakMap<ExploreResult, WeakMap<FieldSources, Map<string, LineFields>>>();
+/** A renamed result → the input it was renamed from (`withFields` resolves the input's fields). */
+const originOf = new WeakMap<ExploreResult, ExploreResult>();
+
+const sameUnit = (a: Unit, b: Unit): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** Each field's side (§4.1a) and whether a side mixes unit dimensions. */
+function sidesOf(
+  resolved: readonly ResolvedField[],
+  rightStored: boolean,
+): { sides: Side[]; unitsNote: boolean } {
+  const sides: Side[] = resolved.map((f) => (f.placementSet ? f.axisPlacement : 'left'));
+  const explicitRight = resolved.some((f) => f.placementSet && f.axisPlacement === 'right');
+  if (!rightStored && !explicitRight) {
+    const dims: string[] = [];
+    resolved.forEach((f, i) => {
+      const d = unitDimension(f.unit);
+      if (sides[i] === 'left' && !dims.includes(d)) dims.push(d);
+    });
+    const second = dims[1];
+    if (second !== undefined) {
+      resolved.forEach((f, i) => {
+        if (!f.placementSet && unitDimension(f.unit) === second) sides[i] = 'right';
+      });
+    }
+  }
+  const mixed = (side: Side): boolean =>
+    new Set(resolved.filter((_, i) => sides[i] === side).map((f) => unitDimension(f.unit))).size >
+    1;
+  return { sides, unitsNote: mixed('left') || mixed('right') };
+}
+
+/** The fields of `input` under `panelVis` and `sources`, cached; null without a configuration. */
+function lineFields(
+  panelVis: DataPanelSpec['vis'],
+  input: ExploreResult,
+  sources: FieldSources,
+): LineFields | null {
+  if (!fieldsActive(panelVis.fields) || input.kind === 'string') return null;
+  let bySources = cache.get(input);
+  if (bySources === undefined) {
+    bySources = new WeakMap();
+    cache.set(input, bySources);
+  }
+  let byKey = bySources.get(sources);
+  if (byKey === undefined) {
+    byKey = new Map();
+    bySources.set(sources, byKey);
+  }
+  const legendFormat = panelVis.legendFormat ?? null;
+  const k = JSON.stringify([
+    panelVis.fields,
+    panelVis.unit ?? null,
+    legendFormat,
+    panelVis.axes?.right !== undefined,
+  ]);
+  let lf = byKey.get(k);
+  if (lf === undefined) {
+    const infos = lineFieldInfos(input, legendFormat, sources);
+    const resolved = resolveFields(panelVis, 'line', infos);
+    const names = new Map<string, string>();
+    resolved.forEach((f, i) => {
+      if (f.displayName !== infos[i]?.shownName) names.set(f.key, f.displayName);
+    });
+    lf = {
+      resolved,
+      names,
+      ...sidesOf(resolved, panelVis.axes?.right !== undefined),
+      renamedOf: new WeakMap(),
+    };
+    byKey.set(k, lf);
+  }
+  return lf;
+}
+
+/** `x` with its series named by `lf`'s display names (cached; `x` itself when none applies). */
+function renameWith(lf: LineFields, x: ExploreResult): ExploreResult {
+  if (lf.names.size === 0 || x.kind !== 'series') return x;
+  let r = lf.renamedOf.get(x);
+  if (r === undefined) {
+    r = {
+      ...x,
+      series: x.series.map((s) => {
+        const name = lf.names.get(s.key);
+        return name === undefined ? s : { ...s, name };
+      }),
+    };
+    lf.renamedOf.set(x, r);
+    originOf.set(r, originOf.get(x) ?? x);
+  }
+  return r;
+}
+
+/**
+ * The line's input with the display names of its fields (the plan is made from it), and a renamer
+ * of the other results of the same run (the store-backed visible slice); `input` and the identity
+ * without a configuration.
+ */
+export function renamedInput(
+  panelVis: DataPanelSpec['vis'],
+  input: ExploreResult,
+  sources: FieldSources,
+): { readonly input: ExploreResult; readonly rename: (x: ExploreResult) => ExploreResult } {
+  const lf = lineFields(panelVis, input, sources);
+  if (lf === null) return { input, rename: (x) => x };
+  return { input: renameWith(lf, input), rename: (x) => renameWith(lf, x) };
+}
+
+/** A plain axis on `side` (the seam's defaults, as `axisSpecs` writes a stored one). */
+const plainAxis = (side: 'left' | 'right'): AxisSpec => ({
+  side,
+  scale: { kind: 'linear' },
+  softMin: null,
+  softMax: null,
+  min: null,
+  max: null,
+  label: '',
+  decimals: null,
+});
+
+/** The least and greatest of `vs` (nulls skipped), or null for none. */
+function least(vs: readonly (number | null)[]): number | null {
+  let out: number | null = null;
+  for (const v of vs) if (v !== null && (out === null || v < out)) out = v;
+  return out;
+}
+function greatest(vs: readonly (number | null)[]): number | null {
+  let out: number | null = null;
+  for (const v of vs) if (v !== null && (out === null || v > out)) out = v;
+  return out;
+}
+
+/** `spec` with `lf`'s formats, sides, axis units and limits (see the module comment). */
+function applyLine(spec: LineSpec, lf: LineFields, panelVis: DataPanelSpec['vis']): LineSpec {
+  const { resolved, sides } = lf;
+  const formats: Record<string, FieldFormat> = {};
+  const styles: Record<string, Partial<LineStyle>> = { ...spec.seriesStyle };
+  resolved.forEach((f, i) => {
+    if (f.decimals !== null || f.noValue !== null || !sameUnit(f.unit, spec.unit)) {
+      formats[f.key] = fieldFormatOf(f);
+    }
+    const side = sides[i] ?? 'left';
+    if (side !== 'left') styles[f.key] = { ...styles[f.key], axis: side };
+  });
+  let axes: AxisSpec[] = [...(spec.axes ?? [])];
+  const touch = (side: 'left' | 'right', change: (a: AxisSpec) => AxisSpec): void => {
+    const at = axes.findIndex((a) => a.side === side);
+    if (at < 0)
+      axes =
+        side === 'left' ? [change(plainAxis(side)), ...axes] : [...axes, change(plainAxis(side))];
+    else axes = axes.map((a, k) => (k === at ? change(a) : a));
+  };
+  if (sides.includes('right') && panelVis.axes?.right === undefined) touch('right', (a) => a);
+  for (const side of ['left', 'right'] as const) {
+    const onScale = resolved.filter((_, i) =>
+      side === 'left' ? sides[i] !== 'right' : sides[i] === 'right',
+    );
+    const visible = resolved.filter((_, i) => sides[i] === side);
+    const stored = panelVis.axes?.[side];
+    const unit = visible[0]?.unit;
+    const min = stored?.min === undefined ? least(onScale.map((f) => f.min)) : null;
+    const max = stored?.max === undefined ? greatest(onScale.map((f) => f.max)) : null;
+    const lo = min ?? stored?.min ?? null;
+    const hi = max ?? stored?.max ?? null;
+    const limits = lo !== null && hi !== null && lo >= hi ? { min: null, max: null } : { min, max };
+    const hideBand = side === 'left' && resolved.length > 0 && visible.length === 0;
+    const setUnit = unit !== undefined && !sameUnit(unit, spec.unit);
+    if (!setUnit && limits.min === null && limits.max === null && !hideBand) continue;
+    if (side === 'right' && !axes.some((a) => a.side === 'right')) continue;
+    touch(side, (a) => ({
+      ...a,
+      ...(setUnit ? { unit } : {}),
+      ...(limits.min === null ? {} : { min: limits.min }),
+      ...(limits.max === null ? {} : { max: limits.max }),
+      ...(hideBand ? { placement: 'hidden' as const } : {}),
+    }));
+  }
+  const hasFormats = Object.keys(formats).length > 0;
+  const hasStyles = Object.keys(styles).length > 0;
+  return {
+    ...spec,
+    ...(hasFormats ? { fieldFormat: formats } : {}),
+    ...(hasStyles ? { seriesStyle: styles } : {}),
+    ...(axes.length === 0 ? {} : { axes }),
+  };
+}
+
+/**
+ * The frame view `v` of a line with its panel's field configuration applied (see the module
+ * comment): its spec with the formats, sides, axis units and limits, and `unitsNote`. `v` itself
+ * without a configuration or on another kind.
+ */
+export function withFields(
+  v: FrameView,
+  panelVis: DataPanelSpec['vis'],
+  sources?: FieldSources,
+): FrameView {
+  if (v.spec.kind !== 'line' || !fieldsActive(panelVis.fields)) return v;
+  const shown = v.held ?? v.result;
+  const input = originOf.get(shown) ?? shown;
+  const lf = lineFields(panelVis, input, sources ?? UNRATED);
+  if (lf === null) return v;
+  return {
+    ...v,
+    spec: applyLine(v.spec, lf, panelVis),
+    ...(lf.unitsNote ? { unitsNote: true as const } : {}),
+  };
+}

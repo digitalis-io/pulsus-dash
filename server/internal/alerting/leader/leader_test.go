@@ -80,10 +80,11 @@ func (f *fakeStore) Terminate(context.Context, int32) (bool, error) {
 	f.rec("terminate")
 	return true, nil
 }
-func (f *fakeStore) Listen(ctx context.Context, _ chan<- struct{}) error {
+func (f *fakeStore) Listen(ctx context.Context, _, ready chan<- struct{}) error {
 	if f.openErr != nil {
 		return f.openErr
 	}
+	ready <- struct{}{} // LISTEN is active (the store's contract)
 	<-ctx.Done()
 	return nil
 }

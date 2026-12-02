@@ -1697,6 +1697,7 @@ function ChartFrameBody({
           selected={selected}
           plot={plot}
           unit={valueUnit(spec)}
+          formats={spec.kind === 'line' ? (spec.fieldFormat ?? null) : null}
           timeZone={tz}
           stacked={spec.kind === 'line' && spec.style?.stack != null}
           scale={colourScale}

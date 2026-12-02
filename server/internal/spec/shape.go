@@ -83,7 +83,24 @@ var (
 		{"legendFormat", false, tString},
 		{"options", false, valueType{kind: kRawObject}},
 		// Board spec v24 (#408, T27 §6): the value axes, left and right.
-		{"axes", false, valueType{kind: kObject, shape: axesShape}}}
+		{"axes", false, valueType{kind: kObject, shape: axesShape}},
+		// Board spec v31 (#421, T28 §6): the field defaults and overrides; which kinds take them
+		// is the rules pass's (fieldConfig).
+		{"fields", false, valueType{kind: kObject, shape: fieldsShape}}}
+	// Board spec v31, the field-config version (#421, T28 §6; the client's visShape): every
+	// member optional but an override's match and set and a matcher's by; which matcher member a
+	// by takes is the rules pass's.
+	fieldDefaultsShape = []field{{"decimals", false, tNumber}, {"min", false, tNumber},
+		{"max", false, tNumber}, {"noValue", false, tString}}
+	fieldMatchShape = []field{{"by", true, tString}, {"name", false, tString},
+		{"pattern", false, tString}, {"type", false, tString}, {"ref", false, tString}}
+	fieldSetShape = []field{{"unit", false, valueType{kind: kObject, shape: unitShape}},
+		{"decimals", false, tNumber}, {"min", false, tNumber}, {"max", false, tNumber},
+		{"noValue", false, tString}, {"displayName", false, tString}, {"axisPlacement", false, tString}}
+	fieldOverrideShape = []field{{"match", true, valueType{kind: kObject, shape: fieldMatchShape}},
+		{"set", true, valueType{kind: kObject, shape: fieldSetShape}}}
+	fieldsShape = []field{{"defaults", false, valueType{kind: kObject, shape: fieldDefaultsShape}},
+		{"overrides", false, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: fieldOverrideShape}}}}
 	// Board spec v24 (#408, T27 §6): one value axis and its scale (the client's axisShape).
 	axisScaleShape = []field{{"kind", true, tString}, {"base", false, tNumber},
 		{"linearThreshold", false, tNumber}}
