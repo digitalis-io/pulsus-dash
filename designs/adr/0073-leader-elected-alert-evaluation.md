@@ -34,7 +34,7 @@ The alerting leader holds the row `job_leases('alerting/leader')`, the generic l
 |---|---|---|
 | Fencing | The token is a column; every write checks it in the same transaction | Needs a separate epoch row anyway |
 | Takeover after a crash or a partition | Bounded by the TTL (15 s) | Bounded by TCP keepalive on the Postgres side (often minutes); a frozen process keeps the lock while its socket lives |
-| Poolers (transaction mode) and Postgres failover | Works: no session state | Breaks: the lock belongs to a server session that a pooler reuses and a failover drops silently |
+| Poolers (transaction mode) and Postgres failover | Works for every fenced write (the guard is per transaction). The lease connections themselves (lease statements, `LISTEN`, the release connection) must be direct or session-mode: `LISTEN` and shutdown's termination by backend pid (§9) are session state. `alerting.lease.dsn_ref` may point them past a transaction pooler; each open checks that two transactions report the same `pg_backend_pid()`, and a replica that fails it is not a candidate (logged `alerting_lease_needs_session_connection`) but keeps serving | Breaks: the lock belongs to a server session that a pooler reuses and a failover drops silently |
 | Visibility | One row: holder, token, `acquired_at`, `expires_at` | `pg_locks` only, no history |
 | Cost | One `UPDATE` per 5 s | None while held |
 
@@ -71,9 +71,10 @@ SELECT 1 FROM job_leases
 |---|---|---|
 | `alerting.lease.ttl` | 15 s | ≥ 3 × renew and ≥ renew + 5 s (so the local deadline leaves room for a retry); ttl + poll + 3 s ≤ 30 s (the minimum rule interval) |
 | `alerting.lease.renew` | 5 s | 1 s to 10 s |
+| `alerting.lease.dsn_ref` | the app connection | direct or session-mode only (§1) |
 | `alerting.lease.poll` | 2 s, ±25 % jitter, plus an immediate try on `NOTIFY dash_alerting_lease` | 0.5 s to 10 s |
 | Candidate attempt | Acquire runs in its own transaction with `statement_timeout = '500ms'`; a `NOTIFY` arriving during an attempt cancels it and starts a new one at once | so a notified standby acquires within 0.5 s |
-| Expiry-timed try | A candidate whose attempt found the lease held with `expires_at − now()` shorter than its next poll also tries at `expires_at` + 0–100 ms, armed on the monotonic clock from a reading taken before `BEGIN` (`begin + (expires_at − now())`; `now()` is the transaction start, so this is never later than the true expiry) | crash takeover ≤ ttl + 0.1 s after the last renewal, not ttl + poll |
+| Expiry-timed try | A candidate whose attempt found the lease held with `expires_at − now()` shorter than its next poll also tries at `expires_at` + 0–100 ms, armed on the monotonic clock from a reading taken before `BEGIN` (`begin + (expires_at − now())`; `now()` is the transaction start, so this is never later than the true expiry). If a failed early try finds its new instant already past, one more try follows after 50 ms, then the poll schedule | crash takeover ≤ ttl + 0.1 s + one acquire round trip + scheduling delay |
 | Leader write transaction | ≤ 2 s: `SET LOCAL statement_timeout = '2s'` and a 2 s context deadline on the transaction | so a share lock never holds a renewal back for more than 2 s |
 | Local deadline | monotonic time at which the last successful renewal was *sent* + ttl − 3 s | |
 
