@@ -73,7 +73,7 @@ SELECT 1 FROM job_leases
 | `alerting.lease.renew` | 5 s | 1 s to 10 s |
 | `alerting.lease.poll` | 2 s, ±25 % jitter, plus an immediate try on `NOTIFY dash_alerting_lease` | 0.5 s to 10 s |
 | Candidate attempt | Acquire runs in its own transaction with `statement_timeout = '500ms'`; a `NOTIFY` arriving during an attempt cancels it and starts a new one at once | so a notified standby acquires within 0.5 s |
-| Expiry-timed try | A candidate whose attempt found the lease held with `expires_at − now()` shorter than its next poll also tries at `expires_at` + 0–100 ms, armed on the monotonic clock from the statement's send time (`send + (expires_at − now())`, never later than the true expiry) | crash takeover ≤ ttl + 0.1 s after the last renewal, not ttl + poll |
+| Expiry-timed try | A candidate whose attempt found the lease held with `expires_at − now()` shorter than its next poll also tries at `expires_at` + 0–100 ms, armed on the monotonic clock from a reading taken before `BEGIN` (`begin + (expires_at − now())`; `now()` is the transaction start, so this is never later than the true expiry) | crash takeover ≤ ttl + 0.1 s after the last renewal, not ttl + poll |
 | Leader write transaction | ≤ 2 s: `SET LOCAL statement_timeout = '2s'` and a 2 s context deadline on the transaction | so a share lock never holds a renewal back for more than 2 s |
 | Local deadline | monotonic time at which the last successful renewal was *sent* + ttl − 3 s | |
 
@@ -182,10 +182,13 @@ ticks and the watchdog (3 intervals) make the gap visible.
 
 1. Stop starting ticks and dispatches. 2. Cancel the work in flight at once: its fenced
 transactions roll back and the successor runs those ticks late. 3. Release the lease and `NOTIFY`.
-The release runs on a connection reserved for it and preempts any lease statement in flight;
-if a lease statement was in flight, the release is repeated once that statement's 500 ms server
-timeout has passed, so an acquire that committed during shutdown is released too;
-steps 1 to 3 take ≤ 0.6 s, so a standby woken by the `NOTIFY` leads within 2 s of SIGTERM. A
+Step 3 runs on a connection reserved for it, under one deadline of 1.2 s from SIGTERM. Lease
+statements run on one connection whose `pg_backend_pid()` is recorded; if one is in flight, it is
+terminated (`pg_terminate_backend`, allowed for the role's own backends) and confirmed gone in
+`pg_stat_activity` (≤ 300 ms), so its transaction has committed or aborted and cannot commit later.
+Then one release by holder, which also covers a lease that transaction committed, and a `NOTIFY`.
+A standby woken by it leads within 2 s of SIGTERM. If termination is not confirmed in time, the
+release still runs and is logged; a late commit then holds the lease only until it expires. A
 stale pass can never write again: its writes are bound to its own term's token and cancellation.
 4. Delivery workers finish sends in flight up to their timeout and record them; unfinished claims
 expire and retry with the same key. All within the 30 s drain of T19-008.
