@@ -385,9 +385,13 @@ function spansDecades(data: Extract<FrameData, { kind: 'series' }>): boolean {
   return min !== Infinity && max > min * 10 ** AUTO_LOG_DECADES;
 }
 
-/** Stub (plan #411 U9). */
-export function implicitNulls(_r: ExploreResult | undefined): 'gap' | 'zero' {
-  return 'zero';
+/**
+ * A line's missing-data default from its answer (T27-002, plan #411 §4.2): `zero` for a LogQL
+ * count of log lines, else `gap`. The renderer (`withStyle`) and the editor's Missing data read
+ * this one rule; a stored `nulls` always wins over it.
+ */
+export function implicitNulls(r: ExploreResult | undefined): 'gap' | 'zero' {
+  return r?.kind === 'series' && r.countLike === true ? 'zero' : 'gap';
 }
 
 export function withStyle(
@@ -397,8 +401,7 @@ export function withStyle(
 ): VisSpec {
   if (spec.kind !== 'line') return spec;
   // A LogQL count of log lines: a step with no sample is 0 unless the panel sets `nulls` (T27-002).
-  const count = r?.kind === 'series' && r.countLike === true;
-  const style = resolveStyle(panelVis.options, count ? ZERO_NULLS : null);
+  const style = resolveStyle(panelVis.options, implicitNulls(r) === 'zero' ? ZERO_NULLS : null);
   const below = panelVis.thresholds?.direction === 'below';
   // T30-001: the colour source of each view (forced colours are the frame's, `ChartFrame`).
   const colourBy = resolveColourBy(
