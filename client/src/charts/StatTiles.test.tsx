@@ -121,3 +121,54 @@ describe('unit:stat-tiles-dom', () => {
     expect(tileLines(plain, tile(1, 'api', 120), cov)).toEqual(['api', '120 /s']);
   });
 });
+
+// #421 (T28-003, T28-006, ADR-0071): each tile in its field's format; a missing value reads the
+// field's no-value text; a renamed scalar tile reads its display name; the Inspector target takes
+// the field's unit.
+describe('unit:field-config stat tiles', () => {
+  const BITS = { kind: 'bits', prefix: 'si' } as const;
+  const FIELDS: StatSpec = {
+    kind: 'stat',
+    title: SPEC.title,
+    unit: SPEC.unit,
+    fieldFormat: {
+      [k(1)]: { unit: BITS, decimals: 2, noValue: null },
+      [k(2)]: { unit: SPEC.unit, decimals: null, noValue: 'n/a' },
+    },
+  };
+  function mountWith(spec: StatSpec, tiles: readonly StatTile[]) {
+    render(
+      <div>
+        <StatTiles
+          spec={spec}
+          tiles={tiles}
+          coverage={{ ...EMPTY_COVERAGE, baseline: COMPLETE }}
+          size={{ x: 0, y: 0, width: 400, height: 200 }}
+          hostRef={createRef()}
+          selected={new Set()}
+          window={W}
+          onInspect={vi.fn()}
+        />
+      </div>,
+    );
+    return screen.getAllByRole('button');
+  }
+
+  it('buttons, readout and target per field', () => {
+    const tiles = [tile(1, 'k', 1.25e9), tile(2, 'j', NaN), tile(3, 'm', 5)];
+    const buttons = mountWith(FIELDS, tiles);
+    expect(buttons[0]).toHaveAccessibleName('k: 1.25 Gb');
+    expect(buttons[1]).toHaveAccessibleName('j: n/a');
+    expect(buttons[2]).toHaveAccessibleName('m: 5 /s');
+    expect(tileLines(FIELDS, tiles[1] as StatTile, null)).toEqual(['j', 'n/a']);
+    const target = tileTarget(tiles[0] as StatTile, FIELDS, W);
+    expect(target.target.unit).toEqual(BITS);
+  });
+
+  it('a renamed scalar tile', () => {
+    const scalar = tile(0, 'Total', 7);
+    expect(tileLines(SPEC, scalar, null)[0]).toBe('Total');
+    const buttons = mountWith(SPEC, [scalar, tile(4, 'b', 1)]);
+    expect(buttons[0]).toHaveAccessibleName(/^Total: 7/);
+  });
+});

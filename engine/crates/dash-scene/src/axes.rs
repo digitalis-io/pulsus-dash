@@ -34,6 +34,13 @@ pub fn axis_of(spec: &LineSpec, side: AxisSide) -> Option<&AxisSpec> {
     spec.axes.iter().find(|a| a.side == side)
 }
 
+/// The unit of the axis on `side` (ADR-0071, #421): its spec's `unit`, else the line's.
+pub fn unit_of(spec: &LineSpec, side: AxisSide) -> &dash_units::Unit {
+    axis_of(spec, side)
+        .and_then(|a| a.unit.as_ref())
+        .unwrap_or(&spec.unit)
+}
+
 /// Whether `a` needs a scale model (it is specified and not plain).
 pub fn modelled(a: Option<&AxisSpec>) -> bool {
     a.is_some_and(|a| !a.is_plain())

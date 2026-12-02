@@ -295,3 +295,38 @@ describe('unit:board-spec-grouped (keep)', () => {
     expect(optionValueValid('barchart', 'groupBy', null)).toBe(true);
   });
 });
+
+// unit:board-spec-fields (#421; T28 §6, §4.3 of the plan): a kind change keeps `vis.fields` between
+// line and stat, minus what a stat refuses (axisPlacement, defaults.min and max) and any override
+// left with nothing to set; every other kind drops it.
+describe('unit:board-spec-fields (keep)', () => {
+  const fields = {
+    defaults: { decimals: 2, min: 0, max: 10, noValue: 'n/a' },
+    overrides: [
+      { match: { by: 'name' as const, name: 'rx0' }, set: { axisPlacement: 'right' as const } },
+      {
+        match: { by: 'regex' as const, pattern: '^tx.*' },
+        set: { unit: { id: 'bits' }, axisPlacement: 'hidden' as const },
+      },
+    ],
+  };
+  it('line to stat keeps the rest; stat to line keeps all', () => {
+    expect(withKind({ kind: 'line', fields }, 'stat')).toEqual({
+      kind: 'stat',
+      fields: {
+        defaults: { decimals: 2, noValue: 'n/a' },
+        overrides: [{ match: { by: 'regex', pattern: '^tx.*' }, set: { unit: { id: 'bits' } } }],
+      },
+    });
+    const stat = { decimals: 1 };
+    expect(withKind({ kind: 'stat', fields: { defaults: stat } }, 'line')).toEqual({
+      kind: 'line',
+      fields: { defaults: stat },
+    });
+  });
+
+  it('another kind drops it', () => {
+    expect(withKind({ kind: 'line', fields }, 'barchart')).toEqual({ kind: 'barchart' });
+    expect(withKind({ kind: 'stat', fields }, 'bars')).toEqual({ kind: 'bars' });
+  });
+});

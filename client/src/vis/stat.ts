@@ -5,11 +5,19 @@
  * fixed value axis (`resolveBounds`), the coverage, the table rows and the summary facts. Pure, the
  * main thread; the engine draws the `stats` frame it gives.
  */
-import type { VisOptions } from '../api/types';
+import type { PanelVis, VisOptions } from '../api/types';
+import { fieldFormatOf, resolveFields, tileFieldInfos, type FieldSources } from './fields';
 import { statOptions } from '../boards/options';
 import type { Completeness } from '../data/decode';
 import { MAX_STAT_TILES, type Coverage, type Reducer, type StatTile } from '../data/frames';
-import type { StatSpec, SummaryFacts, Unit, ValueRange } from '../engine/api';
+import type {
+  FieldFormat,
+  FieldFormats,
+  StatSpec,
+  SummaryFacts,
+  Unit,
+  ValueRange,
+} from '../engine/api';
 import { t } from '../i18n/t';
 import type { ExploreResult } from './autovis';
 import { zeroNulls } from './interpolation';
@@ -154,6 +162,56 @@ function autoRange(vs: readonly number[]): ValueRange {
 }
 
 /**
+ * A stat's fields (#421; T28-002, T28-003, T28-006): its tiles resolved (`tileFieldInfos`, then
+ * `resolveFields`), each renamed to its display name; the formats that differ from the panel's
+ * (`unit`, three digits, no text); and the range of each tile whose override set min or max
+ * (`resolveBounds` over its own samples). Null formats or ranges: none.
+ */
+function statFields(
+  tiles: readonly StatTile[],
+  fields: { readonly vis: PanelVis; readonly sources: FieldSources },
+  unit: Unit,
+): {
+  readonly tiles: StatTile[];
+  readonly formats: FieldFormats | null;
+  readonly ranges: Readonly<Record<string, ValueRange>> | null;
+} {
+  const resolved = resolveFields(fields.vis, 'stat', tileFieldInfos(tiles, fields.sources));
+  const overrides = fields.vis.fields?.overrides ?? [];
+  const formats: Record<string, FieldFormat> = {};
+  const ranges: Record<string, ValueRange> = {};
+  const out = tiles.map((x, i) => {
+    const r = resolved[i];
+    if (r === undefined) return x;
+    if (!sameFormat(fieldFormatOf(r), unit)) formats[x.key] = fieldFormatOf(r);
+    const bounded = r.matchedBy.some((k) => {
+      const set = overrides[k]?.set;
+      return set?.min !== undefined || set?.max !== undefined;
+    });
+    if (bounded) {
+      ranges[x.key] = resolveBounds(
+        r.min ?? undefined,
+        r.max ?? undefined,
+        autoRange(sampled([x])),
+      );
+    }
+    return r.displayName === x.name ? x : { ...x, name: r.displayName };
+  });
+  return {
+    tiles: out,
+    formats: Object.keys(formats).length === 0 ? null : formats,
+    ranges: Object.keys(ranges).length === 0 ? null : ranges,
+  };
+}
+
+/** Whether `f` is the panel's default format: `unit`, three digits, the surface's no-value text. */
+function sameFormat(f: FieldFormat, unit: Unit): boolean {
+  return (
+    f.decimals === null && f.noValue === null && JSON.stringify(f.unit) === JSON.stringify(unit)
+  );
+}
+
+/**
  * The stat plan of `r` (T22 §4.1): `statOptions`, the tiles with `base`'s values, the cap, the
  * effective layout and text, the fixed value axis when `min` or `max` is set (over the drawn
  * tiles' sparkline samples, ADR-0022), the samples outside it, the coverage, the rows and the
@@ -169,6 +227,8 @@ export function statPlan(
     readonly thresholds: Thresholds | null;
     readonly legendFormat: string | null;
     readonly base: NonString | null;
+    /** The panel's field configuration and its fields' sources (#421); absent = none. */
+    readonly fields?: { readonly vis: PanelVis; readonly sources: FieldSources };
   },
 ): StatPlan {
   const so = statOptions(o.options);
@@ -178,7 +238,8 @@ export function statPlan(
     thresholds: o.thresholds,
     legendFormat: o.legendFormat,
   });
-  const all = t3.tiles;
+  const f = o.fields === undefined ? null : statFields(t3.tiles, o.fields, o.unit);
+  const all = f?.tiles ?? t3.tiles;
   const capped = capTiles(all);
   const drawn = capped.drawn;
   const n = all.length;
@@ -191,10 +252,19 @@ export function statPlan(
     so.min === undefined && so.max === undefined
       ? undefined
       : resolveBounds(so.min, so.max, autoRange(samples));
+  // Each tile against its own range (#421: a field's min or max), else the panel's.
+  const tileRange = f?.ranges ?? null;
   const outside =
-    valueRange === undefined
-      ? 0
-      : samples.filter((v) => v < valueRange.min || v > valueRange.max).length;
+    tileRange === null
+      ? valueRange === undefined
+        ? 0
+        : samples.filter((v) => v < valueRange.min || v > valueRange.max).length
+      : drawn.reduce((n, x) => {
+          const r = tileRange[x.key] ?? valueRange;
+          return r === undefined
+            ? n
+            : n + sampled([x]).filter((v) => v < r.min || v > r.max).length;
+        }, 0);
   const baseline = o.base?.completeness ?? null;
   const coverage = categoryCoverage({
     all,
@@ -216,6 +286,8 @@ export function statPlan(
     orientation: so.orientation,
     ...(valueRange === undefined ? {} : { valueRange }),
     ...(so.baselineOffset === null || o.base === null ? {} : { baselineOffset: so.baselineOffset }),
+    ...(f === null || f.formats === null ? {} : { fieldFormat: f.formats }),
+    ...(tileRange === null ? {} : { tileRange }),
   };
   return {
     spec,

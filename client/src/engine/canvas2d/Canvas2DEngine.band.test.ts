@@ -628,3 +628,45 @@ describe('camera', () => {
     });
   });
 });
+
+// #421 review r1 (T27-004, ADR-0071): a percent stack's axis reads 0–100 % whatever its fields'
+// unit, measured and with the band held (the engine's `dash-scene` the same).
+describe('percent stack over a field unit', () => {
+  it('labels percent, measured and held', () => {
+    const spec: VisSpec = {
+      ...LINE,
+      style: { fill: 'auto', stack: { mode: 'percent', group: 'A' } },
+      axes: [
+        {
+          side: 'left',
+          scale: { kind: 'linear' },
+          softMin: null,
+          softMax: null,
+          min: null,
+          max: null,
+          label: '',
+          decimals: null,
+          unit: { kind: 'bytes' },
+        },
+      ],
+    };
+    const h = setup({ spec, data: lineData(1, 30) });
+    const s0 = last(h);
+    const valueLabels = (): string[] =>
+      labels(h)
+        .filter((l) => l.right <= last(h).plot.x && /\d/.test(l.text))
+        .map((l) => l.text);
+    const measured = valueLabels();
+    expect(measured.length).toBeGreaterThan(1);
+    for (const t of measured) expect(t).toMatch(/%$/);
+    const p = at(s0, 0.3);
+    for (let i = 0; i < 4; i++) wheel(h.canvas, p.x, p.y, { deltaY: -300 });
+    h.flush();
+    const held = valueLabels();
+    expect(held.length).toBeGreaterThan(1);
+    for (const t of held) {
+      expect(t).toMatch(/%$/);
+      expect(t).not.toMatch(/B/);
+    }
+  });
+});

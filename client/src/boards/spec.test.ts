@@ -2031,3 +2031,46 @@ describe('unit:board-spec-grouped (TS)', () => {
 
 /** The SHA-256 of `v30-grouped-bars.json`'s canonical form (the Go `v30CanonicalSHA256`). */
 const V30_SHA256 = 'e65fb8140f07e7e671fb1ef22dd070a6659410618ab8b036f05e82f1dda09e23';
+
+// unit:board-spec-fields (#421; T28-008, T28 §6, T11-016): board spec v31, the field-config
+// version: `vis.fields` on line and stat.
+describe('unit:board-spec-fields (TS)', () => {
+  it("the v31 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v31-fields.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (validate_test.go v31CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(V31_SHA256);
+    expect(x.panels.map((p) => p.vis.fields?.overrides?.length)).toEqual([3, 1, 2]);
+    // The itest's first field error: the first panel's vis has fields first after its kind.
+    expect(Object.keys(x.panels[0]?.vis ?? {}).slice(0, 2)).toEqual(['kind', 'fields']);
+  });
+
+  it('field rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('fields-'));
+    expect(rows.length).toBeGreaterThanOrEqual(25);
+    expect(rows.map((c) => c.name)).toEqual(
+      expect.arrayContaining([
+        'fields-on-bars',
+        'fields-axis-on-stat',
+        'fields-defaults-min-stat',
+        'fields-by-value',
+      ]),
+    );
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+    expect(fieldMessage('board.fields.regex.invalid')).toBe(
+      'Use a pattern of the portable subset: up to 200 characters, no flags, lookaround, backreferences or nested repeats.',
+    );
+  });
+});
+
+/** The SHA-256 of `v31-fields.json`'s canonical form (the Go `v31CanonicalSHA256`). */
+const V31_SHA256 = '5c3060558ca8557a2c1c1127ae588e2144f5962acce92d0f7d81fe7f6ede2fcc';

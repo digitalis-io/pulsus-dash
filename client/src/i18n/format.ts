@@ -293,7 +293,8 @@ function baseValue(v: number, unit: Unit): number {
 /**
  * A value-axis tick label (T27-006, #408): `formatValue`, or with an axis's `decimals` (0–10)
  * exactly that many fraction digits after the unit's scaling (`1.2k`, `1.50`, `0.13 %`; half up on
- * the exact value, as `toFixed`). The engine's `dash_units::format_tick` is the same.
+ * the exact value, as `toFixed`; a zero time `0.00 s`). The engine's `dash_units::format_tick` is
+ * the same.
  */
 export function formatTick(v: number, unit: Unit, decimals: number | null): string {
   return decimals === null ? formatValue(v, unit) : formatValue(v, unit, { fixed: decimals });
@@ -335,7 +336,8 @@ export function formatValue(v: number, unit: Unit, digits: Digits = 3): string {
       return `${n(v * 100)} %`;
     case 'time': {
       const seconds = v * TIME_BASE[unit.base];
-      if (seconds === 0) return '0 s';
+      // Zero has no scale: `0 s`, with fixed digits `0.00 s` (T27-006, T28-003, #421).
+      if (seconds === 0) return typeof d === 'number' ? '0 s' : `${(0).toFixed(d.fixed)} s`;
       return scaled(seconds, TIME, ' ', d);
     }
   }

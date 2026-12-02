@@ -256,3 +256,70 @@ describe('stat on a LogQL count (T27-002, owner decision 2026-12-01)', () => {
     expect(Number.isNaN(plain?.spark?.values[0])).toBe(true);
   });
 });
+
+// unit:field-config on a stat (#421; T28-002, T28-003, T28-006): its tiles are its fields, named
+// as T22-004 names them; an override's display name renames a tile everywhere; formats and a
+// field's range ride on the spec.
+describe('unit:field-config stat', () => {
+  const sources = { all: { ref: 'A' as const, rateApplied: false } };
+  const withFields = (
+    r: ExploreResult,
+    fields: NonNullable<import('../api/types').PanelVis['fields']>,
+  ) =>
+    statPlan(r as NonString, {
+      title: 'Jobs',
+      unit: NONE,
+      options: undefined,
+      thresholds: null,
+      legendFormat: null,
+      base: null,
+      fields: { vis: { kind: 'stat', fields }, sources },
+    });
+
+  it('names: by tile name, a regex display name in data, rows and facts', () => {
+    const r = range([
+      { labels: { job: 'a', env: 'p' }, values: [1, 2, 3] },
+      { labels: { job: 'b', env: 'p' }, values: [4, 5, 9] },
+    ]);
+    const p = withFields(r, {
+      overrides: [
+        { match: { by: 'name', name: 'a' }, set: { decimals: 2 } },
+        { match: { by: 'regex', pattern: '^b$' }, set: { displayName: 'B!' } },
+      ],
+    });
+    expect(p.spec.fieldFormat).toEqual({ [fkey(1)]: { unit: NONE, decimals: 2, noValue: null } });
+    expect(p.data.tiles.map((x) => x.name)).toEqual(['B!', 'a']);
+    expect(p.rows.rows.map((x) => x.cells[0])).toEqual(['B!', 'a']);
+    expect(p.facts.current?.series).toBe('B!');
+  });
+
+  it('a scalar tile renamed by name scalar', () => {
+    const r: ExploreResult = {
+      kind: 'scalar',
+      scalar: { value: 7, timestampMs: 1000 },
+      completeness: COMPLETE,
+    };
+    const p = withFields(r, {
+      overrides: [{ match: { by: 'name', name: 'scalar' }, set: { displayName: 'Total' } }],
+    });
+    expect(p.data.tiles.map((x) => x.name)).toEqual(['Total']);
+  });
+
+  it('noValue and a field range: per tile', () => {
+    const r = range([
+      { labels: { job: 'k1' }, values: [NaN, NaN, NaN] },
+      { labels: { job: 'k2' }, values: [1, 20, 3] },
+    ]);
+    const p = withFields(r, {
+      overrides: [
+        { match: { by: 'name', name: 'k1' }, set: { noValue: 'n/a' } },
+        { match: { by: 'name', name: 'k2' }, set: { max: 10 } },
+      ],
+    });
+    expect(p.spec.fieldFormat?.[fkey(1)]?.noValue).toBe('n/a');
+    expect(p.spec.tileRange?.[fkey(2)]?.max).toBe(10);
+    expect(p.spec.tileRange?.[fkey(1)]).toBeUndefined();
+    // k2's 20 lies outside its own range.
+    expect(p.coverage.outside).toBe(1);
+  });
+});

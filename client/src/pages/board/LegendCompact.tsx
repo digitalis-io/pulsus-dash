@@ -11,7 +11,7 @@ import type { JSX, Ref } from 'react';
 import { DialogTrigger } from 'react-aria-components';
 import { rowHover, SeriesTable, type SeriesTableProps } from '../../charts/SeriesTable';
 import tableStyles from '../../charts/SeriesTable.module.css';
-import { formatValue } from '../../i18n/format';
+import { formatField, formatOf } from '../../vis/fieldFormat';
 import { t } from '../../i18n/t';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
@@ -20,9 +20,20 @@ import { Popover } from '../../kit/Popover';
 import { StateEncoding } from '../../theme/stateEncoding';
 import styles from './Board.module.css';
 
-/** A legend item's value: mono and muted, or `text` with a threshold state's glyph and label. */
-export function LastValue({ table, v }: { table: SeriesTableProps; v: number | null }) {
-  const text = v === null ? '—' : formatValue(v, table.unit);
+/**
+ * A legend item's value, in its series' field format (`k`, #421): mono and muted, or `text` with a
+ * threshold state's glyph and label.
+ */
+export function LastValue({
+  table,
+  v,
+  k,
+}: {
+  table: SeriesTableProps;
+  v: number | null;
+  k: string;
+}) {
+  const text = formatField(v, formatOf(table.formats, k, table.unit));
   const state = table.cellState?.(v) ?? null;
   if (state === null) {
     return (
@@ -87,6 +98,7 @@ export function LegendCompact({
               <LastValue
                 table={table}
                 v={hovered === null ? r.last : (hovered.values.get(r.key) ?? null)}
+                k={r.key}
               />
             </>
           );

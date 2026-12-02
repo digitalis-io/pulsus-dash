@@ -200,8 +200,23 @@ export type AxisScale =
  * digits) and its placement (`hidden`: no tick band; absent = `auto`). Data units; an absent member
  * is its default.
  */
+/**
+ * A field's value format on the seam (ADR-0071, #421, T28-003): its unit, fixed fraction digits
+ * (null: the unit's three significant digits) and the text of a missing value (null: the
+ * surface's own).
+ */
+export interface FieldFormat {
+  readonly unit: Unit;
+  readonly decimals: number | null;
+  readonly noValue: string | null;
+}
+/** Field formats by series or tile key. */
+export type FieldFormats = Readonly<Record<string, FieldFormat>>;
+
 export interface AxisSpec {
   readonly side: 'left' | 'right';
+  /** The tick labels' unit (ADR-0071, #421); absent = the spec's `unit`. */
+  readonly unit?: Unit;
   readonly label?: string;
   readonly scale?: AxisScale;
   readonly softMin?: number | null;
@@ -261,6 +276,10 @@ export interface StatSpec {
   readonly valueRange?: ValueRange;
   /** The baseline run's offset (T22-012), for the tile tooltip's `<b> 1 d ago`; absent = no run. */
   readonly baselineOffset?: '1h' | '1d' | '7d' | '28d';
+  /** Each tile's format by key (ADR-0071, #421); absent, or a key absent, = `unit`, 3 digits. */
+  readonly fieldFormat?: FieldFormats;
+  /** A tile's sparkline axis by key where a field sets min or max (#421); else `valueRange`. */
+  readonly tileRange?: Readonly<Record<string, ValueRange>>;
 }
 
 /**
@@ -523,6 +542,11 @@ export type VisSpec =
       readonly unit: Unit;
       /** The user's value-axis pin (#93); absent = auto. */
       readonly valueRange?: ValueRange;
+      /**
+       * Each series' format by key (ADR-0071, #421); absent, or a key absent, = `unit` at three
+       * significant digits.
+       */
+      readonly fieldFormat?: FieldFormats;
       /** Absent = none; at most 8 are drawn, in order (ADR-0022). */
       readonly thresholds?: readonly ThresholdLine[];
       /** A gradient area under 1–4 series (ADR-0036); absent or false = none. */

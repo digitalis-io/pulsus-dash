@@ -202,6 +202,12 @@ export type VisOptions = NonNullable<PanelVis['options']>;
 export type PanelAxes = S['Axes'];
 /** One stored value axis (board spec v24). */
 export type PanelAxis = S['Axis'];
+/** A line's or stat's field configuration (board spec v31, the field-config version, #421, T28 §6). */
+export type FieldConfig = S['FieldConfig'];
+export type FieldOverride = S['FieldOverride'];
+export type FieldMatcher = S['FieldMatcher'];
+export type FieldProps = S['FieldProps'];
+export type FieldDefaults = S['FieldDefaults'];
 /** A text widget's code language (T24 §5.1). */
 export type CodeLanguage = NonNullable<VisOptions['language']>;
 export type ClockZone = S['ClockZone'];

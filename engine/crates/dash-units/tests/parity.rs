@@ -88,3 +88,16 @@ fn unit_json_round_trip() {
         assert_eq!(back.as_deref(), Some(text), "{text}: {unit:?}");
     }
 }
+
+/// #421 (T28-003, T27-006): the zero time with fixed digits keeps them (`0.00 s`); three
+/// significant digits keep `0 s` (TS `format.test.ts` "zero time").
+#[test]
+fn zero_time_with_fixed_digits() {
+    use dash_units::{TimeBase, format_tick};
+    for base in [TimeBase::S, TimeBase::Ms, TimeBase::Us, TimeBase::Ns] {
+        let u = Unit::Time { base };
+        assert_eq!(format_tick(0.0, &u, Some(2.0)), "0.00 s", "{base:?}");
+        assert_eq!(format_tick(0.0, &u, Some(0.0)), "0 s", "{base:?}");
+        assert_eq!(format_tick(0.0, &u, None), "0 s", "{base:?}");
+    }
+}

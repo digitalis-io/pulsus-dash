@@ -972,6 +972,38 @@ histogram's refusal keeps its own text). A v29 binary cannot read a v30 head (50
 `keepOptions` (`boards/options.test.ts`); `itest:board-spec-old-binary` (a stacked bar chart: the
 old binary refuses `/panels/0/vis/options/groupBy board.json.unknownKey`, the new one saves).
 
+### Field configuration: the spec (#421)
+
+Board spec v31, the field-config version ([the boards API](../server/boards-api.md#field-configuration-v31)),
+gives a line and a stat `vis.fields`: defaults and ordered overrides by name, regex, type or query.
+Implements [T28 §6](../../designs/technical/T28-field-configuration-and-import.md#6-data--storage)
+and T28-008; the resolver, the formats and the axes are in [Field configuration](fields.md).
+
+**Shape and rules.** `visShape` (`boards/spec.ts`, the Go `fieldsShape`) types every member;
+`checkFields` (`boards/fields.ts`, the Go `fieldConfig` in `server/internal/spec/fields.go`) runs
+after the axes with the same order, pointers and keys: the kind (only `line` and `stat`), the
+defaults (a stat refuses `min` and `max` there), the override count (at most 32), then per
+override its matcher (`board.fields.match.invalid`, a member other than its `by`'s an unknown key,
+a pattern refused by R1 to R7 `board.fields.regex.invalid`) and its properties (1 to 24;
+`set.unit` by `vis.unit`'s rules; `decimals`, `min`/`max`, `noValue`, `displayName`,
+`axisPlacement`, the last refused on a stat). `portableRegexIssue` runs the same rules in both
+(`vis/fields.ts`, `fields.go`).
+
+**Kind changes.** `withKind` keeps `fields` between line and stat through `keepFields`: on a
+stat it drops `axisPlacement`, `defaults.min` and `max`, and any override left with no property;
+any other kind drops `fields`.
+
+**An older server.** A server before v31 refuses `vis.fields` with `board.json.unknownKey` at
+`…/vis/fields`; `saveFieldMessage` shows "This server does not support field overrides yet"
+(`fieldsUnsupported`). A later part's key inside `fields` keeps its own refusal. A v30 binary
+cannot read a v31 head (503, `ErrSchemaTooNew`).
+
+**Tests.** `unit:board-spec-fields`: `TestV31FieldsFixture`, `TestRegexCorpus` and
+`TestFieldsRules` (`server/internal/spec/fields_test.go`), the v31 fixture, its hash and the
+`fields-*` rows (`boards/spec.test.ts`), the refusal text (`boards/fieldMessages.test.ts`) and the
+kind changes (`boards/options.test.ts`); `itest:board-spec-old-binary` (a line with field
+overrides: the old binary refuses `/panels/0/vis/fields board.json.unknownKey`, the new one saves).
+
 ### Multi-query panels (#204)
 
 Board spec v15, the multi-query version ([the boards API](../server/boards-api.md#multiple-queries-v15)),

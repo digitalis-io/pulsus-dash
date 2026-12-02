@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.46-rc · 2026-12-02 |
+| **Version** | 1.47-rc · 2026-12-02 |
 | **Milestone** | M-UI1 (sanitiser, links) → M-UI3 (geomap 2D core) → M-UI5 (widgets) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0024](../adr/0024-markdown-runtime-dependencies.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0027](../adr/0027-geomap-frame-seam.md) |
 | **Source draft** | plans/153, plans/181, plans/184 (not tracked) |
@@ -1373,7 +1373,7 @@ gate whatever its number).
 | log-display version | a Logs panel's `vis.options` `wrap`, `order`, `rowLabels`, `level` (§4.9; rules `board.options.<key>.invalid`, `rowLabels` reported at the list) | #298, landed | v12 |
 | log-view version | a Logs panel's `vis.options` `minimap`, `prettify` ([T26](T26-log-panel.md) §5.3) | #370, landed | v16 |
 | log-dedupe version | a Logs panel's `vis.options` `dedupe` ([T26](T26-log-panel.md) §5.3; rule `board.options.dedupe.invalid`) | #372, landed | v17 |
-| log-patterns version | a Logs panel's `vis.options` `mode`, `patternBaseline` ([T26](T26-log-panel.md) §5.3; rules `board.options.<key>.invalid`) | #376 | the next free (v31 or later) |
+| log-patterns version | a Logs panel's `vis.options` `mode`, `patternBaseline` ([T26](T26-log-panel.md) §5.3; rules `board.options.<key>.invalid`) | #376 | the next free (v32 or later) |
 | refresh-zone version | the board's `refresh` (an interval or `off`) and `timeZone` (`browser` or a zone of the build, checked as clock zones; [02](../product/02-information-architecture.md) IA-020) | #294, landed | v13 |
 | stat-instant version | a stat's `vis.options.queryType` (`range`, `instant`; [T22](T22-value-categorical-and-table-panels.md) T22-020, §6.5) | #292, landed | v14 |
 | state-timeline version | the kind `stateTimeline` and its `vis.options` `mappings`, `showValues`, `rowHeight`, `perPage` ([T21](T21-time-and-distribution-panels.md) §5) | #170, landed | v18 |
@@ -1389,7 +1389,8 @@ gate whatever its number).
 | rank version | a PromQL query's and ref's `rankBy` (`mean`, `max`, `p95`, `last`, `step`; [T07](T07-scene-query-planner.md) T07-032; rules `board.query.rankBy.invalid`, `board.query.rankBy.lang`) | #543 | v28 |
 | instant-kinds version | `vis.options.queryType` on the kinds `barchart`, `pie`, `bargauge` and `histogram` ([T22](T22-value-categorical-and-table-panels.md) T22-020, §6.5.2) | #551 | v29 |
 | grouped-bars version | a bar chart's `vis.options` `groupBy` and `groupMode` (`grouped`, `stacked`, `percent`: `barGroupMode`; the histogram keeps `stack`, `overlay`; [T22](T22-value-categorical-and-table-panels.md) §4.9.2) | #167 (E1 #434) | v30 |
-| status-history version | the kind `statusHistory` and its `vis.options` (`worstIs`, `rowSort`; [T21](T21-time-and-distribution-panels.md) §4.7.2), after the state timeline's (#170) | #166 (G1) | the next free (v31 or later) |
+| field-config version (F-1) | a line's and stat's `vis.fields`: `defaults` and up to 32 `overrides` by name, regex, type or query setting unit, decimals, min, max, noValue, displayName and a line's axisPlacement ([T28](T28-field-configuration-and-import.md) §6; rules `board.fields.<key>.invalid`, `board.fields.overrides.count`, `board.fields.set.count`) | #421 | v31 |
+| status-history version | the kind `statusHistory` and its `vis.options` (`worstIs`, `rowSort`; [T21](T21-time-and-distribution-panels.md) §4.7.2), after the state timeline's (#170) | #166 (G1) | the next free (v32 or later) |
 
 An older server refuses a head saved at a newer version (`ErrSchemaTooNew`).
 
@@ -3276,3 +3277,4 @@ None.
 | 1.44-rc | 2026-12-01 | #543: §5.0 gains the rank version row (a query's `rankBy`, [T07](T07-scene-query-planner.md) T07-032), coded as v28 after v27; the pending versions are the next free from v29 |
 | 1.45-rc | 2026-12-02 | #551: §5.0 gains the instant-kinds version row (`queryType` on the bar chart, pie, bar gauge and histogram, [T22](T22-value-categorical-and-table-panels.md) §6.5.2), v29; the pending rows become v30 or later |
 | 1.46-rc | 2026-12-02 | #434: §5.0's grouped-bars version is coded as v30 after v29 (a bar chart's `groupBy` and `groupMode`, `barGroupMode`); the pending versions are the next free from v31 |
+| 1.47-rc | 2026-12-02 | #421: §5.0 gains the field-config version (F-1) row, v31 after the grouped-bars version (`vis.fields` on line and stat, [T28](T28-field-configuration-and-import.md) §6); the pending versions are the next free from v32 |

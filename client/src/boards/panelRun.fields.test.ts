@@ -1,0 +1,295 @@
+/**
+ * unit:field-config on a board line panel (#421; T28-003, T28-006, T27-006, ADR-0071): the field
+ * resolution in the per-run plan. Display names rename the series of every surface, formats ride on
+ * the spec (`fieldFormat`), field min and max bound their axis's scale, units set each axis's ticks
+ * and a second unit dimension goes to an auto right axis, with a note beyond two. A panel without
+ * fields is the same view as before.
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import type { BoardSpec, DataPanelSpec, PanelVis } from '../api/types';
+import type { SeriesFrame } from '../data/frames';
+import type { AxisSpec } from '../engine/api';
+import { keyHash } from '../dev/keyHash';
+import { fromRange } from '../vis/autovis';
+import { C0, R_A, T0 } from '../test/rangeFixtures';
+import {
+  legendRows,
+  panelFrame,
+  panelView,
+  withFields,
+  type PanelOutcome,
+  type PanelView,
+} from './panelRun';
+import type { PanelRun } from './usePanelRun';
+
+type Vis = DataPanelSpec['vis'];
+type Override = NonNullable<NonNullable<PanelVis['fields']>['overrides']>[number];
+type FrameView = Extract<PanelView, { kind: 'frame' }>;
+
+const BASE: PanelRun = {
+  text: 'net',
+  blocked: null,
+  missing: [],
+  tooMany: null,
+  refusal: null,
+  ready: true,
+  outcome: null,
+  error: null,
+  diagnostics: [],
+  fetching: false,
+  stepMs: 5000,
+  expanded: null,
+  stream: null,
+  placeholder: false,
+  retry: () => undefined,
+  store: 'off',
+  rank: null,
+  stale: [],
+};
+
+const S = (iface: string, values: readonly number[] = [1, 2, 3]): SeriesFrame => ({
+  key: keyHash({ iface }),
+  labels: { iface },
+  timestamps: Float64Array.of(T0, T0 + 5_000, T0 + 10_000),
+  values: Float64Array.from(values),
+});
+const K = (iface: string): string => keyHash({ iface });
+
+function outcome(series: readonly SeriesFrame[]): PanelOutcome {
+  return {
+    key: ['p', series.length],
+    planned: { ...R_A.planned, rateApplied: false },
+    result: fromRange({ ...R_A, series, completeness: C0 }),
+  };
+}
+
+const name = (n: string): Override['match'] => ({ by: 'name', name: n });
+const vis = (overrides: Override[], o: Partial<Vis> = {}): Vis => ({
+  kind: 'line',
+  legendFormat: '{{iface}}',
+  ...o,
+  fields: { overrides },
+});
+
+function frame(v: Vis, series: readonly SeriesFrame[]): FrameView {
+  const view = panelView({ ...BASE, outcome: outcome(series) }, v, 'T');
+  if (view.kind !== 'frame') throw new Error(`not a frame: ${view.kind}`);
+  return view;
+}
+
+const lineSpec = (v: FrameView) => {
+  if (v.spec.kind !== 'line') throw new Error('not a line');
+  return v.spec;
+};
+const axis = (v: FrameView, side: 'left' | 'right'): AxisSpec | undefined =>
+  lineSpec(v).axes?.find((a) => a.side === side);
+const limits = (a: AxisSpec | undefined) => [a?.min ?? null, a?.max ?? null];
+
+const BITS = { kind: 'bits', prefix: 'si' } as const;
+
+describe('unit:field-config panel plan', () => {
+  it('F2 axis min/max: least min and greatest max of the fields; a stored limit wins', () => {
+    const over = [
+      { match: name('rx0'), set: { min: 0, max: 100 } },
+      { match: name('tx0'), set: { min: -5, max: 80 } },
+    ];
+    const series = [S('rx0'), S('tx0')];
+    expect(limits(axis(frame(vis(over), series), 'left'))).toEqual([-5, 100]);
+    expect(limits(axis(frame(vis(over, { axes: { left: { min: 10 } } }), series), 'left'))).toEqual(
+      [10, 100],
+    );
+    const crossed = [
+      { match: name('rx0'), set: { min: 50 } },
+      { match: name('tx0'), set: { max: 40 } },
+    ];
+    expect(limits(axis(frame(vis(crossed), series), 'left'))).toEqual([null, null]);
+  });
+
+  it('hidden fields bound the left scale; no visible left field hides its band', () => {
+    const one = frame(
+      vis([{ match: name('rx0'), set: { axisPlacement: 'hidden', min: 0, max: 100 } }]),
+      [S('rx0')],
+    );
+    expect(limits(axis(one, 'left'))).toEqual([0, 100]);
+    expect(axis(one, 'left')?.placement).toBe('hidden');
+    const mixed = frame(
+      vis([
+        { match: name('h'), set: { axisPlacement: 'hidden', min: -5 } },
+        { match: name('v'), set: { min: 10, max: 80 } },
+      ]),
+      [S('h'), S('v')],
+    );
+    expect(limits(axis(mixed, 'left'))).toEqual([-5, 80]);
+    expect(axis(mixed, 'left')?.placement).toBeUndefined();
+  });
+
+  it('hidden placement: every field hidden hides the band, a stored auto too', () => {
+    const hidden = { match: name('rx0'), set: { axisPlacement: 'hidden' as const } };
+    expect(axis(frame(vis([hidden]), [S('rx0')]), 'left')?.placement).toBe('hidden');
+    expect(axis(frame(vis([hidden]), [S('rx0'), S('tx0')]), 'left')?.placement).toBeUndefined();
+    const auto = vis([hidden], { axes: { left: { placement: 'auto' } } });
+    expect(axis(frame(auto, [S('rx0')]), 'left')?.placement).toBe('hidden');
+    expect(lineSpec(frame(vis([hidden]), [S('rx0')])).seriesStyle?.[K('rx0')]?.axis).toBe('hidden');
+  });
+
+  it("the axis takes its only field's unit, and the spec its format", () => {
+    const v = frame(
+      vis([{ match: name('rx0'), set: { unit: { id: 'bits' } } }], { unit: { id: 'bytes' } }),
+      [S('rx0')],
+    );
+    expect(axis(v, 'left')?.unit).toEqual(BITS);
+    expect(lineSpec(v).fieldFormat).toEqual({
+      [K('rx0')]: { unit: BITS, decimals: null, noValue: null },
+    });
+  });
+
+  it('sides: a second unit dimension goes to an auto right axis', () => {
+    const v = frame(
+      vis([{ match: name('rx0'), set: { unit: { id: 'bits' } } }], { unit: { id: 'bytes' } }),
+      [S('rx0'), S('tx0')],
+    );
+    expect(axis(v, 'left')?.unit).toEqual(BITS);
+    const right = axis(v, 'right');
+    expect(right).toBeDefined();
+    expect(right?.unit).toBeUndefined();
+    expect(lineSpec(v).seriesStyle?.[K('tx0')]?.axis).toBe('right');
+    expect(lineSpec(v).seriesStyle?.[K('rx0')]).toBeUndefined();
+    expect(v.unitsNote).toBeUndefined();
+  });
+
+  it('an isolated series keeps its format, its axis unit and its side', () => {
+    const v = frame(
+      vis([{ match: name('rx0'), set: { unit: { id: 'bits' } } }], { unit: { id: 'bytes' } }),
+      [S('rx0'), S('tx0')],
+    );
+    const iso = panelFrame(v, K('tx0'));
+    if (iso.spec.kind !== 'line') throw new Error('not a line');
+    expect(iso.spec.fieldFormat).toEqual(lineSpec(v).fieldFormat);
+    expect(iso.spec.axes?.find((a) => a.side === 'left')?.unit).toEqual(BITS);
+    expect(iso.spec.seriesStyle?.[K('tx0')]?.axis).toBe('right');
+  });
+
+  it('sides: a third dimension stays left, with the note', () => {
+    const v = frame(
+      vis(
+        [
+          { match: name('rx0'), set: { unit: { id: 'bits' } } },
+          { match: name('s0'), set: { unit: { id: 'seconds' } } },
+        ],
+        { unit: { id: 'bytes' } },
+      ),
+      [S('rx0'), S('tx0'), S('s0')],
+    );
+    const st = lineSpec(v).seriesStyle ?? {};
+    expect(st[K('s0')]?.axis).toBeUndefined();
+    expect(st[K('tx0')]?.axis).toBe('right');
+    expect(v.unitsNote).toBe(true);
+  });
+
+  it('sides: an explicit placement wins; a stored right axis turns auto-right off', () => {
+    const bits = { match: name('rx0'), set: { unit: { id: 'bits' } } };
+    const series = [S('rx0'), S('tx0')];
+    const left = frame(
+      vis([bits, { match: name('tx0'), set: { axisPlacement: 'left' } }], {
+        unit: { id: 'bytes' },
+      }),
+      series,
+    );
+    expect(axis(left, 'right')).toBeUndefined();
+    expect(left.unitsNote).toBe(true);
+    const stored = frame(
+      vis([bits], { unit: { id: 'bytes' }, axes: { right: { label: 'R' } } }),
+      series,
+    );
+    expect(lineSpec(stored).seriesStyle?.[K('tx0')]?.axis).toBeUndefined();
+    const explicit = frame(
+      vis(
+        [
+          { match: name('rx0'), set: { unit: { id: 'bits' }, axisPlacement: 'right' } },
+          { match: name('s0'), set: { unit: { id: 'seconds' } } },
+        ],
+        { unit: { id: 'bytes' } },
+      ),
+      [S('rx0'), S('tx0'), S('s0')],
+    );
+    const st = lineSpec(explicit).seriesStyle ?? {};
+    expect([st[K('rx0')]?.axis, st[K('tx0')]?.axis, st[K('s0')]?.axis]).toEqual([
+      'right',
+      undefined,
+      undefined,
+    ]);
+    expect(explicit.unitsNote).toBe(true);
+  });
+
+  it('sides: compatible units share an axis; time splits by base', () => {
+    const bytes = frame(
+      vis([{ match: name('b'), set: { unit: { id: 'bytesSI' } } }], { unit: { id: 'bytes' } }),
+      [S('a'), S('b')],
+    );
+    expect(axis(bytes, 'right')).toBeUndefined();
+    expect(bytes.unitsNote).toBeUndefined();
+    const time = frame(
+      vis([{ match: name('b'), set: { unit: { id: 'seconds' } } }], {
+        unit: { id: 'milliseconds' },
+      }),
+      [S('a'), S('b')],
+    );
+    expect(lineSpec(time).seriesStyle?.[K('b')]?.axis).toBe('right');
+    expect(axis(time, 'right')?.unit).toEqual({ kind: 'time', base: 's' });
+  });
+
+  it('identity: no fields, {} and no overrides change nothing', () => {
+    const v29 = JSON.parse(
+      readFileSync(
+        join(process.cwd(), '..', 'api', 'fixtures', 'board-spec', 'v29-instant-kinds.json'),
+        'utf8',
+      ),
+    ) as BoardSpec;
+    const p = v29.panels[0];
+    if (p === undefined || p.query === undefined) throw new Error('no panel');
+    const run = { ...BASE, outcome: outcome([S('rx0', [1, 2, 3]), S('tx0', [4, 5, 6])]) };
+    for (const kind of ['line', 'stat'] as const) {
+      const plain: Vis = { ...p.vis, kind, options: {} };
+      const none = panelView(run, plain, 'T');
+      if (none.kind !== 'frame') throw new Error('not a frame');
+      for (const fields of [{}, { overrides: [] }]) {
+        const v = panelView(run, { ...plain, fields }, 'T');
+        if (v.kind !== 'frame') throw new Error('not a frame');
+        expect(withFields(v, { ...plain, fields })).toBe(v);
+        expect(v.spec).toEqual(none.spec);
+        expect(v.data).toEqual(none.data);
+        const spec = v.spec as Record<string, unknown>;
+        for (const k of ['fieldFormat', 'tileRange', 'seriesStyle', 'axes']) {
+          expect(spec[k], `${kind} ${k}`).toBeUndefined();
+        }
+      }
+      expect(withFields(none, plain)).toBe(none);
+    }
+  });
+
+  it('display names reach the legend, the data and the held span', () => {
+    const v = vis([{ match: name('rx0'), set: { displayName: '{{iface}} in' } }]);
+    const series = [S('rx0'), S('tx0')];
+    const plain = frame(v, series);
+    const names = (f: FrameView) => legendRows(f.result, f.legendFormat).map((r) => r.name);
+    expect(names(plain)).toEqual(['rx0 in', 'tx0']);
+    const dataNames = (f: FrameView) =>
+      f.data.kind === 'series' ? f.data.series.map((s) => s.name ?? null) : [];
+    expect(dataNames(plain)).toContain('rx0 in');
+    const o = outcome(series);
+    const held: PanelOutcome = {
+      ...o,
+      held: o.result,
+      fit: { fromMs: T0, toMs: T0 + 10_000 },
+    };
+    const stored = panelView({ ...BASE, outcome: held }, v, 'T');
+    if (stored.kind !== 'frame') throw new Error('not a frame');
+    expect(names(stored)).toEqual(['rx0 in', 'tx0']);
+    expect(dataNames(stored)).toContain('rx0 in');
+    const heldNames =
+      stored.held?.kind === 'series' ? stored.held.series.map((s) => s.name ?? null) : [];
+    expect(heldNames).toContain('rx0 in');
+  });
+});

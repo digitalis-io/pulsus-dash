@@ -6,6 +6,7 @@
 import type { LogLevel } from '../data/logFrame';
 import type { CategoryRow, Mark } from '../data/frames';
 import type {
+  FieldFormats,
   FrameSelection,
   PartFacts,
   RunFacts,
@@ -34,6 +35,8 @@ export interface InspectOrigin {
   readonly query: { readonly lang: 'promql' | 'logql'; readonly text: string } | null;
   readonly window: TimeWindow;
   readonly unit: Unit | null;
+  /** A line's field formats by series key (#421, ADR-0071); absent = `unit` for every series. */
+  readonly formats?: FieldFormats | null;
 }
 
 /**
