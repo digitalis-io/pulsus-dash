@@ -262,9 +262,11 @@ applies DDL by hand.
 no volume, removed on exit) gets `roles.sql`, `migrate` applies every migration, and
 `pg_dump --schema-only --no-owner --no-privileges` writes the objects, with row-level security
 (`ENABLE`, `FORCE` and the `org_isolation` policies). `schema.sql` then lists the migrations'
-grants and the migration record (the `goose_db_version` rows). It leaves out the monthly audit
-leaves (`audit_events_r13_YYYY_MM`), which depend on the date and which
-`pulsus_audit_partitions_maintain` creates, and every row. `ci:schema-sql`
+grants and the migration record (the `goose_db_version` rows). It leaves out the date-dependent
+leaves, which the maintenance functions create: the monthly audit leaves
+(`audit_events_r13_YYYY_MM`, `pulsus_audit_partitions_maintain`), the monthly transition leaves
+(`alert_transitions_r13_YYYY_MM`) and the daily evaluation-stats leaves
+(`rule_eval_stats_r30_YYYY_MM_DD`, both `pulsus_alerting_partitions_maintain`); and every row. `ci:schema-sql`
 (`make schema-sql-check`) fails when the committed files differ from the generated ones; run
 `make schema-sql` after adding a migration and commit the result.
 
@@ -272,10 +274,10 @@ To apply them by hand:
 
 1. `roles.sql` as a superuser.
 2. `schema.sql` as `pulsus_owner`, in `pulsus_dash`: `psql -v ON_ERROR_STOP=1 -U pulsus_owner -d
-   pulsus_dash -f schema.sql`. `pulsus_owner` must own the objects, because the audit partition
-   function is `SECURITY DEFINER`.
+   pulsus_dash -f schema.sql`. `pulsus_owner` must own the objects, because the partition
+   functions and `rules_for_eval` are `SECURITY DEFINER`.
 3. `pulsus-dash migrate`. It finds the schema at the latest version and applies nothing, creates
-   the audit leaves and seeds the first organisation.
+   the audit and alerting leaves and seeds the first organisation.
 
 ## Designs
 

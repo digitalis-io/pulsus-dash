@@ -1,10 +1,11 @@
 # Alerting leader lease
 
 Every `serve` process is a candidate for one Postgres lease, `job_leases('alerting/leader')`. The
-holder is the alerting leader: it will run rule evaluation, the dispatcher and the timers, while
-the other processes stay hot standbys. This release builds the lease, the fenced writes, the
-`members` heartbeat and the handover. Rule evaluation is not built yet, so the leader's work is
-idle; the itests use a probe that writes fenced rows.
+holder is the alerting leader: it runs rule evaluation (and later the dispatcher and the timers),
+while the other processes stay hot standbys. The leader's work pass is the
+[alert evaluator](alert-evaluator.md) when serve has a query source. Production has none until the
+PulsusDB source lands (#570), so the leader idles; the lease itests use a probe that writes fenced
+rows.
 
 Design: [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md) §1 to §3, §5, §7,
 §9 and §10; T16-006 in [T16](../../designs/technical/T16-alert-evaluator.md); T06-015 and §4.6 in
@@ -43,6 +44,11 @@ The leader's work gets a `Writer` per term. It is bound to that term's fence and
 the current one: a pass that outlives its term gets `ErrNotLeader` and makes no database call, and
 it can never write with a newer term's token.
 
+A pass may return `leader.ErrNoProgress` (the evaluator's state is still loading). That is not an
+error and is not logged, but the term loop does not report progress for that pass, so the liveness
+gate below ends a term whose work never makes progress. Any other error is logged as
+`alerting_pass_failed`; `ErrFenced` and `ErrNotLeader` end the term.
+
 ## States
 
 | State | Event | Action |
@@ -54,6 +60,7 @@ it can never write with a newer term's token.
 | Leader | the local deadline passes | step down `lost`; release the lease by holder (best effort, 1 s; a renewal whose reply was lost may have extended it) and make no attempt for one TTL, not even on a `NOTIFY`, so a standby takes over |
 | Leader | a write failed its guard | step down `fenced` |
 | Any | SIGTERM (release) or process exit | no further lease statement |
+| Any | `Lease.Refuse` (the evaluator's query source is wedged) | end the term with reason `refused`, release by holder through the release path (same budget, termination of a lease statement in flight first), then no attempt for the process lifetime, not even on a `NOTIFY`; a later release is a no-op |
 
 Timers run on the monotonic clock. The deadline is anchored to the monotonic reading taken just
 before `BEGIN`, and `now()` is the transaction start, so the local deadline and the expiry timer
@@ -91,7 +98,7 @@ expires within `ttl` and a standby takes over by expiry: safety holds, only the 
 
 ## Clock offset
 
-Rule ticks will be scheduled in Postgres time. A sampler takes three `SELECT clock_timestamp()`
+Rule ticks are scheduled in Postgres time ([ticks](alert-evaluator.md#ticks)). A sampler takes three `SELECT clock_timestamp()`
 samples after every lease statement and every `poll`, each on its own pool connection, and keeps
 the one with the lowest round trip if it is at most 100 ms: offset = Postgres time − the midpoint
 of the local send and receive times. The `now()` of a lease statement is never used: it is the
@@ -101,8 +108,10 @@ sampler. `|offset| > 1 s` logs `alerting_clock_offset` at most once a minute.
 ## Members
 
 Each process upserts its `members` row every 5 s (`instance`, host name, roles, version,
-`started_at`, `heartbeat = now()`; `stats` is NULL for now) and deletes rows silent for an hour.
-The row is removed on shutdown.
+`started_at`, `heartbeat = now()`, `stats`) and deletes rows silent for an hour. The row is removed
+on shutdown. `stats` is NULL until the process abdicates: `Candidate.Abdicate(ctx, reason)` (called
+by the evaluator when its query source is wedged) refuses the lease and writes
+`{"querySourceWedged": true}` at once. The process keeps serving the API; a restart clears it.
 
 ## Lease connections
 
@@ -140,7 +149,8 @@ example `PULSUS_DASH_ALERTING_LEASE_TTL`.
 
 | `msg` | Level | Fields | When |
 |---|---|---|---|
-| `alerting_leadership` | info | `job`, `token`, `reason` (`acquired`, `lost`, `released`, `fenced`), `holder` | every acquisition and step-down |
+| `alerting_leadership` | info | `job`, `token`, `reason` (`acquired`, `lost`, `released`, `fenced`, `refused`), `holder` | every acquisition and step-down |
+| `alerting_lease_refused` | error | `job`, `reason`, `holder` | the process gave up candidacy (`Lease.Refuse`) |
 | `alerting_renew_withheld` | warn | `job`, `token`, `since_progress` | once per term when renewal stops for lack of progress |
 | `alerting_lease_unavailable` | warn | `job`, `error` | once per change to failing (Postgres unreachable) |
 | `alerting_lease_needs_session_connection` | error | `job`, `hint` | once: the lease connections are not session-affine |
@@ -155,8 +165,8 @@ example `PULSUS_DASH_ALERTING_LEASE_TTL`.
 |---|---|
 | `internal/core` (`lease.go`) | `Fence`, `LeaseRow`, `AcquireResult`, `Member`, `ErrFenced`, `ErrNeedsSession`, the job keys |
 | `internal/store` (`leases.go`, `FencedTx` in `tx.go`) | the statements, the lease connections and their session check, `FencedTx`, the heartbeat |
-| `internal/lease` | the state machine (`Lease`), the release protocol, the sampler and `PGClock`, `TickAt` |
-| `internal/alerting/leader` | `Candidate` (term loop, heartbeat, shutdown order) and `Writer` |
+| `internal/lease` | the state machine (`Lease`), the release protocol and `Refuse`, the sampler and `PGClock`, `TickAt` |
+| `internal/alerting/leader` | `Candidate` (term loop, heartbeat, shutdown order, `Abdicate`), `Writer`, `ErrNoProgress` |
 
 ## Tests
 
@@ -170,13 +180,15 @@ the session check (`internal/store`); the config bounds. Itests (`make itest`):
 `itest:lease-graceful-handover` (`TestLeaseGracefulHandover`, `TestHandoverWithStalledLeaseLoop`,
 `TestHandoverWithStandbyAcquireBlocked`), `TestSingleReplicaCrashRestart`,
 `TestShutdownTerminatesHeldCommit`, `TestShutdownRightAfterAcquireSent`,
-`TestOffsetUnaffectedByLockWait`. The process tests re-execute the test binary as `serve` children
+`TestOffsetUnaffectedByLockWait`, `TestStepDownNotResumed` (also checks that the standby holds a
+local term, not only the row). `TestLeaseRefuse` and `TestNoProgressPass` cover the refusal and
+`ErrNoProgress`. The process tests re-execute the test binary as `serve` children
 and send them SIGSTOP, SIGCONT, SIGTERM and SIGKILL; takeover is measured by polling the committed
 lease row every 20 ms.
 
 ## Not built yet
 
-- Rule evaluation, ticks and the outbox (the leader's work is idle).
+- The PulsusDB query source (#570): until then the leader's work is idle in production.
 - The yield to a candidate that can reach PulsusDB when the leader cannot (ADR-0073 §8): #570.
 - `GET /api/dash/v1/alerting/status`, the admin listener with the `dash_alerting_*` metrics, and
   the synchronous-standby warning: #580.

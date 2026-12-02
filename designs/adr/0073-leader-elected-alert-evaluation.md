@@ -182,6 +182,7 @@ ticks and the watchdog (3 intervals) make the gap visible.
 | Postgres failover (≈ 30 s, writes paused) | The leader misses renewals and steps down at its deadline. Uncommitted transitions are discarded and nothing is notified for them. After failover any candidate, possibly the same process, acquires f + 1, reloads and applies §6. Delivery claims expire and are retried with the same key |
 | Asynchronous replica promoted (writes lost) | Transitions and `nflog` rows in the lost window may be re-derived and re-sent. The no-duplicate guarantee requires a synchronous standby, as T19 §4.6 deploys at M and L |
 | PITR restore | The lease row is older; old processes fail the guard (holder and token both compared). A reused token number cannot validate another holder |
+| Query source wedged (calls ignore cancellation) | Each call has a deadline (T16 §4.2) and a rule whose call has not returned is not dispatched. When more than 4 × workers calls past their deadline have not returned, the process abdicates: it releases the lease by holder, never becomes a candidate again (`members.stats.querySourceWedged`), keeps serving the API, and a standby leads (#569) |
 | Split brain | Not possible for writes: Postgres serialises the lease row and the guard locks it. Two processes may both *believe* they lead until the old one's next guard or deadline; `sum(dash_alerting_leader) > 1` for > 20 s is alerted as a defect |
 
 ### 9. Graceful handover on SIGTERM
