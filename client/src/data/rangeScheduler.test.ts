@@ -374,4 +374,90 @@ describe('connection limits (#554)', () => {
     expect(s.stats().inFlight).toBe(15);
     expect([...ctrls.values()].some((c) => c.aborted)).toBe(false);
   });
+
+  it('the most recently completed own entry wins, across batches', () => {
+    const at = (protocol: string, start: number, end: number, path = '/api/dash/v1/q') => ({
+      ...api(protocol, path),
+      startTime: start,
+      responseEnd: end,
+    });
+    // In one batch, in start order: the HTTP/1.1 request started first but finished last.
+    const one = observed();
+    one.src.configure(H2);
+    one.emit(at('http/1.1', 10, 500), at('h2', 20, 100));
+    expect(one.src.current()).toEqual(HTTP1_LIMITS);
+    expect(apiProtocol([at('http/1.1', 10, 500), at('h2', 20, 100)], ORIGIN)).toBe('http/1.1');
+    // Across batches: an entry that completed earlier never overrides a later one.
+    const two = observed();
+    two.src.configure(H2);
+    two.emit(at('h2', 30, 600));
+    two.emit(at('http/1.1', 10, 400));
+    expect(two.src.current()).toEqual(H2);
+    two.emit(at('', 50, 700));
+    two.clock.t = 1_000;
+    expect(two.src.current()).toEqual(HTTP1_LIMITS);
+    // Without responseEnd: startTime + duration.
+    expect(
+      apiProtocol(
+        [
+          { ...api('http/1.1'), startTime: 10, duration: 900 },
+          { ...api('h2', '/api/dash/v1/me'), startTime: 20, duration: 10 },
+        ],
+        ORIGIN,
+      ),
+    ).toBe('http/1.1');
+  });
+
+  it('after a drop, queued interactive work waits for the lower cap', async () => {
+    const { src, clock, emit } = observed();
+    src.configure(MULTIPLEXED_LIMITS);
+    emit(api('h2'));
+    const s = createScheduler(src);
+    const jobs = new Map<string, { finish: () => void; aborted: boolean; started: number }>();
+    const submit = (key: string, cls: RangeClass) => {
+      const c: { finish: () => void; aborted: boolean; started: number } = {
+        finish: () => undefined,
+        aborted: false,
+        started: 0,
+      };
+      jobs.set(key, c);
+      s.submit({
+        key,
+        cls,
+        run: (signal) =>
+          new Promise<void>((resolve) => {
+            c.started++;
+            c.finish = resolve;
+            signal.addEventListener('abort', () => {
+              c.aborted = true;
+              resolve();
+            });
+          }),
+      });
+    };
+    for (let i = 0; i < 10; i++) submit(`low${String(i)}`, 'prefetch');
+    for (let i = 0; i < 6; i++) submit(`a${String(i)}`, 'interactive');
+    await flush();
+    expect(s.stats()).toMatchObject({ inFlight: 16, lowInFlight: 10 });
+    // The caps drop to 6/4 while 16 run: a new interactive job neither preempts nor starts.
+    emit(api('http/1.1', '/api/dash/v1/me'));
+    clock.t = 1_000;
+    submit('c', 'interactive');
+    await flush();
+    expect(jobs.get('c')?.started).toBe(0);
+    expect([...jobs.values()].some((j) => j.aborted)).toBe(false);
+    // Running work falls: still nothing starts while above the cap.
+    for (let i = 0; i < 6; i++) jobs.get(`a${String(i)}`)?.finish();
+    for (let i = 0; i < 3; i++) jobs.get(`low${String(i)}`)?.finish();
+    await flush();
+    expect(s.stats().inFlight).toBe(7);
+    expect(jobs.get('c')?.started).toBe(0);
+    expect([...jobs.values()].some((j) => j.aborted)).toBe(false);
+    // At the cap the usual rule applies: the newest non-interactive job is preempted for it.
+    jobs.get('low3')?.finish();
+    await flush();
+    expect(jobs.get('c')?.started).toBe(1);
+    expect(jobs.get('low9')?.aborted).toBe(true);
+    expect(s.stats().inFlight).toBe(6);
+  });
 });

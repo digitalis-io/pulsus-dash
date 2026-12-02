@@ -146,7 +146,7 @@ their volume.
 | classes | `interactive` (visible runs, `exec`) > `refine` (Part B's fine pass) > `prefetch` (flanks) > `background` (the ladder); FIFO within a class |
 | in flight | at most N; at most L non-interactive ([limits](#limits-by-protocol)) |
 | reserved slot | while non-interactive work waits and none runs, interactive holds at most N − 1 |
-| preemption | an interactive job finding N running with ≥ 2 non-interactive aborts the newest of them and requeues it |
+| preemption | an interactive job finding exactly N running with ≥ 2 non-interactive aborts the newest of them and requeues it; above N (after the caps dropped) it waits for running work to fall to N |
 | fetch priority | interactive `high`, refine `auto`, the rest `low` |
 | cancellation | `retain` cancels every job with no wanted bucket in the same call (HTTP/2 RST); a newer job for the same run cancels the older; no linger |
 
@@ -160,11 +160,13 @@ N/L depend on how the browser reaches the API (#554):
 | HTTP/2 or HTTP/3 | the bootstrap's `http2_limits`: config `client.http2_in_flight` / `client.http2_low_in_flight` ([server configuration](../server/README.md#configuration)), default 16 / 10 (`MULTIPLEXED_LIMITS`) |
 
 - **Detection.** `connectionLimits()` (the default `LimitsSource` of `createScheduler`) keeps the
-  latest Resource Timing entry of this app's own API (the page's origin, since `HttpApi`'s base URL
+  most recently completed Resource Timing entry of this app's own API (the page's origin, since `HttpApi`'s base URL
   is '', and path `/api/dash/`; the bootstrap is the first) through a `PerformanceObserver`
   (`type: 'resource'`, `buffered: true`). It observes rather than scanning `getEntriesByType`, so
   a full resource-timing buffer (250 entries by default, which a long-lived board exceeds) cannot
-  freeze the value. Entries of other origins never count. That entry's `nextHopProtocol` decides:
+  freeze the value. "Most recently completed" is by `responseEnd` (else `startTime + duration`),
+  a running maximum across observer batches: entries arrive in start order, and an older request
+  can finish last. Entries of other origins never count. That entry's `nextHopProtocol` decides:
   `h2` or `h3` the configured caps; `http/1.1`, an empty value (a cache hit, a response without
   timing data) or anything else HTTP/1.1's, with no fallback to an older entry. Without
   `PerformanceObserver` the caps stay 6 / 4.

@@ -4,8 +4,9 @@
  * HTTP/1.1 or an unknown protocol and the bootstrap's caps (by default 16/10, config
  * `client.http2_*`) when the API answers over HTTP/2 or HTTP/3 (#554). While
  * non-interactive work waits and none runs, interactive holds at most N − 1, so prefetch always gets
- * a slot; an interactive job that finds all N taken with ≥ 2 non-interactive running preempts the
- * newest of them (aborted, requeued at the head of its class). Cancelling a running job aborts its
+ * a slot; an interactive job that finds exactly N running with ≥ 2 non-interactive preempts the
+ * newest of them (aborted, requeued at the head of its class); above N (after the caps dropped) it
+ * waits for running work to fall to N. Cancelling a running job aborts its
  * fetch (HTTP/2 RST). A job starts in its `submit` call when a slot is free; a finished job's slot
  * is refilled in a microtask. The limits are read on every pump, so they rise once the protocol is
  * known and the bootstrap has configured the HTTP/2 caps (`configure`).
@@ -28,7 +29,18 @@ export const MULTIPLEXED_LIMITS: Limits = { inFlight: 16, lowInFlight: 10 };
 export interface TimingEntry {
   readonly name: string;
   readonly nextHopProtocol?: string;
+  readonly responseEnd?: number;
+  readonly startTime?: number;
+  readonly duration?: number;
 }
+
+/** When the response completed: `responseEnd`, else `startTime + duration`; unknown is -∞. */
+const completedAt = (e: TimingEntry): number =>
+  e.responseEnd !== undefined && e.responseEnd > 0
+    ? e.responseEnd
+    : e.startTime !== undefined && e.duration !== undefined
+      ? e.startTime + e.duration
+      : -Infinity;
 
 /**
  * `h2` and `h3` (ALPN ids) multiplex and take the bootstrap's caps; anything else (empty or
@@ -51,20 +63,25 @@ const isOwnApi = (url: string, origin: string): boolean => {
   }
 };
 
-/** The latest entry of this app's own API (`origin`, path `/api/dash/`) among `entries`. */
+/**
+ * The most recently completed entry of this app's own API (`origin`, path `/api/dash/`) among
+ * `entries` (by `completedAt`, not list order: entries come in start order, and an older request
+ * can finish last); a tie goes to the later in the list.
+ */
 function latestApiEntry(entries: readonly TimingEntry[], origin: string): TimingEntry | undefined {
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const e = entries[i];
-    if (e !== undefined && isOwnApi(e.name, origin)) return e;
+  let best: TimingEntry | undefined;
+  for (const e of entries) {
+    if (!isOwnApi(e.name, origin)) continue;
+    if (best === undefined || completedAt(e) >= completedAt(best)) best = e;
   }
-  return undefined;
+  return best;
 }
 
 const known = (p: string | undefined): string | undefined => (p === '' ? undefined : p);
 
 /**
- * The `nextHopProtocol` of the latest response of this app's own API (`origin`, path
- * `/api/dash/`) among `entries` (Resource Timing order). Other origins never count. An empty value
+ * The `nextHopProtocol` of the most recently completed response of this app's own API (`origin`,
+ * path `/api/dash/`) among `entries` (`latestApiEntry`). Other origins never count. An empty value
  * on that latest entry (a cache hit, a response without timing data) is unknown: undefined, with
  * no fallback to an older entry.
  */
@@ -116,7 +133,8 @@ const pageOrigin = (): string => {
 
 /**
  * The default source, with the caps the bootstrap configures. A `PerformanceObserver` keeps the
- * latest entry of this app's own API; its `nextHopProtocol` decides the caps (`limitsFor`): `h2`
+ * most recently completed entry of this app's own API (a running maximum of `completedAt` across
+ * batches); its `nextHopProtocol` decides the caps (`limitsFor`): `h2`
  * or `h3` the configured ones, anything else (`http/1.1`, empty, unknown, no observer) HTTP/1.1's.
  * Nothing latches: the protocol is re-read at most once a second, so a drop takes effect on a pump
  * after that (running jobs are not aborted; the scheduler stops filling above the lower cap).
@@ -131,9 +149,14 @@ export function connectionLimits(
   const now = io.now ?? (() => performance.now());
   const origin = io.origin ?? pageOrigin();
   let latest: string | undefined;
+  let latestAt = -Infinity;
   (io.observe ?? observeResources)((entries) => {
+    // A running maximum across batches: an entry that completed earlier never overrides a later one.
     const e = latestApiEntry(entries, origin);
-    if (e !== undefined) latest = known(e.nextHopProtocol);
+    if (e !== undefined && completedAt(e) >= latestAt) {
+      latestAt = completedAt(e);
+      latest = known(e.nextHopProtocol);
+    }
   });
   let protocol: string | undefined;
   let checkedAt = -Infinity;
@@ -278,7 +301,9 @@ export function createScheduler(limits: LimitsSource = connectionLimits()): Sche
           if (job !== undefined) start(job);
           continue;
         }
-        if (inFlight >= maxInFlight && low >= 2) {
+        // Only at the cap: the abort and the start keep it there. Above it (after the caps dropped)
+        // the job waits for running work to fall to the cap like any other.
+        if (inFlight === maxInFlight && low >= 2) {
           // Preempt the newest non-interactive job.
           let newest: Running | null = null;
           for (const r of running.values()) {
