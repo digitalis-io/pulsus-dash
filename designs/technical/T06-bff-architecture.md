@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.17-rc · 2026-12-02 |
+| **Version** | 1.18-rc · 2026-12-02 |
 | **Milestone** | M-UI1 (gateway, planner host, PulsusDB client, L1 cache, self-telemetry) → M-UI3 (split roles, Redis L2, workers, leases) → M-UI4 (evaluator, notifier, ai roles, HA) → M-UI6 (OIDC auth, multi-tenant quotas UI, audit export) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (supersedes ADR-0001 for the server), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T06-bff-architecture.md (not tracked) |
@@ -194,7 +194,7 @@ produce for display (anomaly index, pyramids) are filtered by the viewer's scope
                          (reads; writes only                 │      catalogue refresh, change feed, anomaly
                           self-telemetry +                   │      sweep, baselines, fallback pyramid builder
                           optional audit export)             │
-                               ├──── role=evaluator ×K ──────┤      (sharded, T16)
+                               ├──── role=evaluator ×K ──────┤      (one fenced leader + standbys, T16)
                                ├──── role=notifier ×J ───────┤      (delivery queue in Postgres, T16)
                                └──── role=ai ×A ─────────────┘      (RCA stage 1/2 runs, model calls, T15 (draft))
 ```
@@ -204,7 +204,7 @@ produce for display (anomaly index, pyramids) are filtered by the viewer's scope
 | Gateway, auth, planner, virtual sources, interactive compare | **api**, in-process | On the interactive critical path. An extra hop costs latency, and these are CPU-light apart from JSON→Arrow and BFF joins, which scale with api replicas |
 | Catalogue (read path) | **api**, in-process, reads a snapshot | Resolving `{{entity}}` and Atlas inventory must be < 5 ms. Snapshots are built by the worker and published through Redis/Postgres (§4.4) |
 | Catalogue refresh, change feed, anomaly sweep, baselines, fallback pyramid builder | **worker**, singleton or sharded jobs | Periodic fleet-wide sweeps (60 s refresh, EST-046). They must run once per tenant, not once per replica. Their output is written to Postgres (ADR-0012) |
-| Alert evaluator | **evaluator**, sharded by rule hash | Its correctness and load profile are independent of UI traffic ([ADR-0008](../adr/0008-dash-alert-evaluator.md), [T16](T16-alert-evaluator.md)) |
+| Alert evaluator | **evaluator**, one fenced leader with hot standbys ([ADR-0073](../adr/0073-leader-elected-alert-evaluation.md)); sharded by rule hash later | Its correctness and load profile are independent of UI traffic ([ADR-0008](../adr/0008-dash-alert-evaluator.md), [T16](T16-alert-evaluator.md)) |
 | Notification delivery | **notifier** | Slow external endpoints and retry storms must not affect UI latency |
 | AI orchestrator: stage-1 causal engine, stage-2 agent | **ai** (stage 1 can also run on worker) | Long-running (90 s), high memory, with model-provider rate limits. Interactive copilot chat stays on api and calls `ai` for heavy runs |
 | Audit | in-process sink in every role → Postgres batch insert, plus optional OTLP export | Must never block a request (T06-004) |
@@ -532,19 +532,26 @@ Leases live in Postgres, which Dash requires anyway. There is no etcd or ZooKeep
 ```sql
 -- owned by T11; shape defined here
 CREATE TABLE job_leases (
-  job_key      text PRIMARY KEY,      -- e.g. 'catalogue.refresh/{tenant}', 'eval.shard/17'
+  job_key      text PRIMARY KEY,      -- e.g. 'catalogue.refresh/{tenant}', 'alerting/leader'
   holder       uuid NOT NULL,         -- process instance id
-  fencing      bigint NOT NULL,       -- monotonically increasing on every acquisition
-  expires_at   timestamptz NOT NULL
+  fencing      bigint NOT NULL,       -- incremented on every acquisition, never on renewal
+  acquired_at  timestamptz NOT NULL,
+  renewed_at   timestamptz NOT NULL,
+  expires_at   timestamptz NOT NULL   -- judged by the Postgres clock only
 );
-CREATE TABLE members (instance uuid PRIMARY KEY, roles text[], heartbeat timestamptz, version text);
+CREATE TABLE members (instance uuid PRIMARY KEY, name text NOT NULL, roles text[] NOT NULL,
+  version text NOT NULL, started_at timestamptz NOT NULL, heartbeat timestamptz NOT NULL, stats jsonb);
 ```
 
-- **Acquire/renew:** `UPDATE … SET holder=$me, fencing=fencing+1, expires_at=now()+'15s' WHERE job_key=$k AND (expires_at < now() OR holder=$me) RETURNING fencing`.
-  Renew every 5 s; the lease lasts 15 s.
-- **Sharded jobs** (alert evaluation, per-tenant sweeps) use rendezvous hashing of `job_key` over
-  live `members` with the role. Each member takes only the leases it owns, and rebalancing on
-  membership change is minimal. T16 builds on this primitive.
+- **Acquire, renew, release and guard** are the four statements of [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) §2:
+  acquire increments the token only when the lease has expired (`expires_at <= now()`), renew keeps
+  it, release sets `expires_at = '-infinity'` and notifies, and every fenced write transaction
+  starts with the guard, which locks the lease row `FOR SHARE`. Renew every 5 s; the lease lasts
+  15 s.
+- **Sharded jobs** (per-tenant sweeps, and alert evaluation once ADR-0073 §12 triggers) use
+  rendezvous hashing of `job_key` over live `members` with the role. Each member takes only the
+  leases it owns, and rebalancing on membership change is minimal. T16 builds on this primitive:
+  one `alerting/leader` lease first.
 - **Singleton jobs per tenant:** catalogue refresh (60 s), change-feed sweep (60 s), anomaly sweep
   (30 s; scores written to Postgres at 5-minute resolution, ADR-0012), fallback pyramid builder (per
   level cadence, only while R4 is absent; tiles to Postgres, T07 §4.12), baseline recompute (hourly),
@@ -553,8 +560,9 @@ CREATE TABLE members (instance uuid PRIMARY KEY, roles text[], heartbeat timesta
 #### T06-015 — Leases with fencing tokens
 **MUST** — Singleton and sharded jobs MUST hold a Postgres lease. Every side-effecting write a job
 makes (alert state, catalogue snapshot version, anomaly scores, pyramid tiles, notification claim)
-MUST carry its fencing token, and the write MUST be rejected if a newer token for that `job_key` has
-been seen. A lost lease MUST be taken over by another member within 15 s.
+MUST carry its fencing token and be made under the guard of ADR-0073 §2, so it is rejected once
+another holder or a newer token owns that `job_key`. Renewal MUST NOT change the token. A lost
+lease MUST be taken over by another member within 15 s plus one poll interval.
 
 ### 4.7 Multi-tenancy
 
@@ -1020,3 +1028,4 @@ Feature flags in runtime settings: `redis_l2`, `explain_sampling`, `h2c`, `r1_ar
 | 1.15-rc | 2026-11-27 | #304 ([ADR-0038](../adr/0038-page-range-store-and-scope-lease.md)): §5.1 the bootstrap's tenants carry `scope_epoch` and `scope_seq`; the PromQL range route takes `step_ms` and `range_ms` and sends the scope headers (T04 §5.2 v1 note); `tenant_bindings.scope_seq` from one global sequence, never lowered |
 | 1.16-rc | 2026-12-01 | #543 ([ADR-0070](../adr/0070-stable-top-k-in-the-bff.md)): §4.4 the L1 result key includes the request's `rank` (T07-032); the PromQL range route takes `rank` and answers `planned.rank` |
 | 1.17-rc | 2026-12-02 | #554: §4.9 implemented keys `client.http2_in_flight` and `client.http2_low_in_flight`, sent in the bootstrap as `http2_limits` |
+| 1.18-rc | 2026-12-02 | [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md): §4.6 the token increments on acquisition only (the previous acquire-or-renew statement incremented it on every renewal, invalidating writes in flight); `job_leases` gains `acquired_at` and `renewed_at`; `members` gains `name`, `started_at` and `stats`; acquire, renew, release and guard are ADR-0073 §2; T06-015 revised (guard, takeover within 15 s plus a poll); alert evaluation starts as one leader lease, sharded later |

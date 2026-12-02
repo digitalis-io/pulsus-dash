@@ -63,6 +63,7 @@
 | [0066](0066-ai-observability-views-on-the-engine.md) | AI observability views are engine kinds with an exact 2D twin: surface, bubble fleet, token river (`sankey`) and run spiral (`spiral`); amends 0014 §3 | Proposed |
 | [0069](0069-alert-rules-own-their-queries-and-links.md) | Alert rules own their queries; chart and standalone rules are one entity with optional board links stored on the rule; panels never embed rules; drift is detected by query hash and re-synced only by a new version; unlinking never deletes | Proposed |
 | [0070](0070-stable-top-k-in-the-bff.md) | Stable top-k: a ranked PromQL range request sends the top-k's inner expression; the BFF keeps the k best series per group by mean, max, p95 or last over the whole window and applies the outer operations; a capped read runs per step; amends 0021 §1 | Proposed |
+| [0073](0073-leader-elected-alert-evaluation.md) | One fenced alerting leader (a Postgres lease row, token incremented on acquisition, guard locks the row `FOR SHARE`) evaluates every rule and dispatches; hot standbys take over within one interval; idempotent outbox and keyed delivery; newest due tick evaluated, older ticks missed, no backfill; sharding later on the same lease; amends T16 §4.2, T06 §4.6, T11 §4.6 | Proposed |
 
 Format: context, decision, consequences. An ADR is immutable once Accepted. It can be changed
 only by a later ADR that supersedes it.

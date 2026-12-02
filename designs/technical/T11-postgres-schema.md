@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.10-rc · 2026-11-30 |
+| **Version** | 1.11-rc · 2026-12-02 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -567,7 +567,7 @@ CREATE TABLE alert_rules (org_id uuid, id uuid, uid text, folder_id uuid, owner_
   kind text, head_version int, etag bigint, paused bool, managed_by text, shard smallint NOT NULL,
   last_eval_at timestamptz, last_eval_status text,   -- missed-evaluation watchdog (T16 §4.2)
   PRIMARY KEY (org_id, id), UNIQUE (org_id, uid));
-CREATE INDEX ON alert_rules (shard, org_id);  -- shard owner loads its rules via rules_for_shard() (below)
+CREATE INDEX ON alert_rules (shard, org_id);  -- shard = xxh3(id) mod 256; the leader loads rules via rules_for_eval() (below)
 CREATE TABLE alert_rule_versions (org_id uuid, rule_id uuid, version int, spec jsonb, schema_version int,
   content_hash bytea, author_kind text, author_id uuid, source text, created_at timestamptz,
   PRIMARY KEY (org_id, rule_id, version));
@@ -631,44 +631,50 @@ CREATE TABLE rule_eval_stats (org_id uuid, rclass smallint NOT NULL, hour timest
 CREATE TABLE noise_reports (org_id uuid, team_id uuid, month date, report jsonb NOT NULL,
   generated_at timestamptz, PRIMARY KEY (org_id, team_id, month));           -- ALR-082 (M-UI5)
 
--- Coordination (shape from the T06 lease primitive; DDL here)
+-- Coordination (shape from the T06 lease primitive; DDL here; ADR-0073)
 CREATE TABLE job_leases (job_key text PRIMARY KEY, holder uuid NOT NULL, fencing bigint NOT NULL,
-  expires_at timestamptz NOT NULL);
-CREATE TABLE members (instance uuid PRIMARY KEY, roles text[], heartbeat timestamptz, version text);
-CREATE TABLE evaluator_members (member uuid PRIMARY KEY, epoch bigint NOT NULL, heartbeat_at timestamptz NOT NULL);
-CREATE TABLE rule_shard_leases (shard smallint PRIMARY KEY, owner uuid, fence bigint NOT NULL,
-  expires_at timestamptz NOT NULL);
-CREATE TABLE dispatch_leases (shard smallint PRIMARY KEY, owner uuid, fence bigint NOT NULL,
-  expires_at timestamptz NOT NULL);
+  acquired_at timestamptz NOT NULL, renewed_at timestamptz NOT NULL, expires_at timestamptz NOT NULL);
+-- seeded by the migration: 'alerting/leader' and 'alerting/watchdog' with the nil holder, fencing 0
+-- and '-infinity' times; sharded evaluation (ADR-0073 §12) adds rows 'alerting/eval/<k>', no table
+CREATE TABLE members (instance uuid PRIMARY KEY, name text NOT NULL, roles text[] NOT NULL,
+  version text NOT NULL, started_at timestamptz NOT NULL, heartbeat timestamptz NOT NULL,
+  stats jsonb);                                -- leader: last tick stats; all: PulsusDB reachability
+                                               -- live = heartbeat > now() - 15 s; rows of dead
+                                               -- instances are deleted after 1 h
 
 CREATE TABLE alert_events (org_id uuid, id bigint GENERATED ALWAYS AS IDENTITY, rule_id uuid, labels_hash bytea,
   kind text NOT NULL,                          -- transition | flag | heartbeat | meta
-  fencing bigint NOT NULL, body jsonb, created_at timestamptz NOT NULL DEFAULT now(),
-  consumed_at timestamptz, PRIMARY KEY (org_id, id));     -- outbox, pruned after 7 d (T16 §4.8)
+  idem_key bytea NOT NULL,                     -- ADR-0073 §4; inserted ON CONFLICT DO NOTHING
+  fencing bigint,                              -- the leader's or watchdog's token; null for human flag rows
+  body jsonb, created_at timestamptz NOT NULL DEFAULT now(),
+  consumed_at timestamptz, PRIMARY KEY (org_id, id), UNIQUE (org_id, idem_key));  -- outbox, pruned after 7 d (T16 §4.8)
 CREATE INDEX ON alert_events (created_at) WHERE consumed_at IS NULL;
-CREATE TABLE delivery_jobs (org_id uuid, id uuid, due_at timestamptz, attempt smallint, claimed_by uuid,
-  fencing bigint, payload jsonb, PRIMARY KEY (org_id, id));          -- claimed FOR UPDATE SKIP LOCKED
-CREATE INDEX ON delivery_jobs (due_at) WHERE claimed_by IS NULL;
+CREATE TABLE delivery_jobs (org_id uuid, id uuid, idem_key bytea NOT NULL, due_at timestamptz NOT NULL,
+  attempt smallint NOT NULL DEFAULT 0, claimed_by uuid, claim_token bigint NOT NULL DEFAULT 0,
+  claim_expires_at timestamptz, done_at timestamptz, fencing bigint NOT NULL, payload jsonb,
+  PRIMARY KEY (org_id, id), UNIQUE (org_id, idem_key));             -- claimed FOR UPDATE SKIP LOCKED (T16-038)
+CREATE INDEX ON delivery_jobs (due_at) WHERE done_at IS NULL;
 CREATE TABLE nflog (org_id uuid, receiver uuid, group_key bytea, firing_set_hash bytea,
   resolved_set_hash bytea, window_start timestamptz, sent_at timestamptz, fence bigint,
   PRIMARY KEY (org_id, receiver, group_key, firing_set_hash, resolved_set_hash, window_start));
 ```
 
-- **Coordination tables are infrastructure**, not tenant data: `job_leases`, `members`,
-  `evaluator_members`, `rule_shard_leases` and `dispatch_leases` carry no `org_id` and no tenant
-  content, and are exempt from RLS. The shard owner reads `alert_rules` for its shard through a
-  `SECURITY DEFINER` function `rules_for_shard(shard)` that returns `(org_id, rule_id)` pairs; all
-  further reads are per-org `Db::tx` transactions.
+- **Coordination tables are infrastructure**, not tenant data: `job_leases` and `members` carry no
+  `org_id` and no tenant content, and are exempt from RLS. The alerting leader reads `alert_rules`
+  through a `SECURITY DEFINER` function `rules_for_eval(n int, k int)` that returns `(org_id,
+  rule_id, head_version, paused)` for rules with `shard mod n = k` (n = 1, k = 0 until sharding,
+  [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) §12); all further reads are per-org `Db::tx` transactions.
 - **Write volume:** 50k instances evaluated every 30 s gives about 1.7k candidate upserts/s. These
   are batched by [T16](T16-alert-evaluator.md) into `INSERT … ON CONFLICT DO UPDATE … WHERE state IS
-  DISTINCT FROM …`, one statement per shard per cycle, so only changes write; value and last-eval
+  DISTINCT FROM …`, one statement per org per cycle, so only changes write; value and last-eval
   fields are checkpointed every 5 min.
 
 #### T11-011 — Fenced writes
 **MUST** — Every state write made under a lease (alert instance upsert, outbox row, transition,
 delivery claim, catalogue snapshot, partition maintenance) MUST carry the lease's fencing token and
-be conditional on it (`WHERE fence = $current` on the lease row in the same transaction), so a
-deposed owner's late write is rejected.
+be conditional on it: the transaction's first statement reads the lease row by key, holder, token
+and `expires_at > now()` and locks it `FOR SHARE` ([ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) §2), so a takeover waits for writes
+in flight and a deposed holder's late write is rejected. Renewal MUST NOT change the token.
 
 ### 4.7 Preferences, AI, secrets, audit
 
@@ -1207,8 +1213,8 @@ repository interfaces. `depguard` bans `pgx` and the sqlc output outside `intern
 - **T15 (draft)** owns `ai_*`, `incident_embeddings` and `evidence` producer semantics.
 - **[T16](T16-alert-evaluator.md)** owns `alert_*`, `notification_*`, `nflog`, `delivery_jobs`,
   `silences`, `maintenance_windows`, `mute_timings`, `escalation_*`, `rule_eval_stats`,
-  `noise_reports`, and its lease tables (`rule_shard_leases`, `dispatch_leases`,
-  `evaluator_members`).
+  `noise_reports`, and the alerting rows of `job_leases` (`alerting/*`,
+  [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md)).
 - **[T06](T06-bff-architecture.md)** owns the generic `job_leases` and `members` shapes.
 - **T17 (draft)** owns `timeline_events`, `participants` and `recordings`, plus its own
   `collab_ops` (op log, monthly partitions), `text_docs` (yrs state), `recorder_chunks` (hot
@@ -1443,3 +1449,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.8-rc | 2026-11-25 | #181 ([T24](T24-geo-schematic-and-widget-panels.md) part B1, migration 4): §4.3 adds `boards.tags` (a cache of the head spec's tags, `NOT NULL DEFAULT '{}'`) and `tags_version`, fresh iff equal to `head_version`; `boards_tags_max` `NOT VALID`, validated by I4 in the next release; the bounded repair on read (T24-029); `search` still not added |
 | 1.9-rc | 2026-11-25 | #181 ([T24](T24-geo-schematic-and-widget-panels.md) part B2, migration 5): §4.4 `annotations` gains `entity jsonb` and `annotations_entity_pair` (`NOT VALID`, validated by I7 in the next release); `entity_key` is the canonical `EntityId` (T12-010) when the change has an entity; the list, create and delete statements each hold the data scope (T12-018) |
 | 1.10-rc | 2026-11-30 | [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md) (alerts on charts and standalone): §4.6 `alert_rules.title`, the spec gains `filters`, `fan_out` and optional `links`, and the derived `alert_rule_links` table, written by rule saves and recomputed by board saves in the same transaction ([T16](T16-alert-evaluator.md) §4.17) |
+| 1.11-rc | 2026-12-02 | [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) (leader-elected alerting): §4.6 `job_leases` gains `acquired_at` and `renewed_at`, seeded `alerting/leader` and `alerting/watchdog` rows; `members` gains `name`, `started_at`, `stats` and NOT NULLs; `alert_events.idem_key` unique per org and `fencing` nullable for human flag rows; `delivery_jobs` gains `idem_key`, `claim_token`, `claim_expires_at`, `done_at`; `rules_for_eval(n, k)` replaces `rules_for_shard`; T11-011 requires the `FOR SHARE` lease-row guard and a token unchanged by renewal. Removed: `evaluator_members`, `rule_shard_leases`, `dispatch_leases` |
