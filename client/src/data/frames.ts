@@ -120,6 +120,34 @@ export interface Coverage {
     readonly unlocated: number;
     readonly unapplied: number;
   };
+  /**
+   * A grouped or stacked bar chart's category cap (T22-035, #434): the meter reads it in place of
+   * the mark-level cap; absent = an ungrouped frame.
+   */
+  readonly categories?: CapCounts;
+  /** A grouped bar chart's group cap (T22-036, #434); absent = no group was omitted. */
+  readonly groups?: GroupCoverage;
+}
+
+/** The counts of one cap (T22-006): what it drew of how many, and what it kept. */
+export type CapCounts = Pick<
+  Coverage,
+  'total' | 'drawn' | 'keptMin' | 'keptMax' | 'keptWorst' | 'omittedWorst' | 'worstState'
+>;
+
+/**
+ * The group cap of a grouped bar chart (T22-036, #434): the groups drawn of all, the names of the
+ * groups kept for the maximum and the minimum (null when not kept), the worst non-OK state present
+ * and the number of groups holding a mark in it, all and drawn.
+ */
+export interface GroupCoverage {
+  readonly total: number;
+  readonly drawn: number;
+  readonly keptMax: string | null;
+  readonly keptMin: string | null;
+  readonly worstState: ThresholdState | null;
+  readonly worstGroups: number;
+  readonly keptWorstGroups: number;
 }
 
 /** The geomap's coverage counts (T22-006, T22 §5.1 `Coverage.geo`). */

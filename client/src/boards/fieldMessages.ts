@@ -3,7 +3,7 @@
  * catalogue id `field.<key>` (T08-027). Unknown keys fall back to the generic "could not be read".
  * A save's errors read through `saveFieldMessage` (an older server's geomap, tags, units,
  * variables, legend name, list legend, log display, refresh and zone, instant stat, table, bar
- * chart, pie, bar gauge or histogram, or multiple queries refusal).
+ * chart, pie, bar gauge or histogram, grouped bars, or multiple queries refusal).
  */
 import type { BoardSpec, FieldError, PanelSpec } from '../api/types';
 import { messages } from '../i18n/messages.en-GB';
@@ -40,6 +40,7 @@ export function saveFieldMessage(spec: BoardSpec, f: FieldError): string {
   if (refreshZoneUnsupported(f)) return t('board.save.refreshZoneUnsupported');
   if (tableInstantUnsupported(spec, f)) return t('board.save.tableInstantUnsupported');
   if (instantKindsUnsupported(spec, f)) return t('board.save.instantKindsUnsupported');
+  if (groupedBarsUnsupported(spec, f)) return t('board.save.groupedBarsUnsupported');
   if (statInstantUnsupported(f)) return t('board.save.statInstantUnsupported');
   if (queriesUnsupported(f)) return t('board.save.queriesUnsupported');
   if (styleUnsupported(f)) return t('board.save.styleUnsupported');
@@ -268,6 +269,22 @@ export const INSTANT_V29_KINDS: readonly string[] = ['barchart', 'pie', 'bargaug
  */
 export function instantKindsUnsupported(spec: BoardSpec, f: FieldError): boolean {
   return statInstantUnsupported(f) && INSTANT_V29_KINDS.includes(kindAt(spec, f.pointer) ?? '');
+}
+
+const GROUP_POINTER = /^(?:\/sections\/\d+)?\/panels\/\d+\/vis\/options\/(?:groupBy|groupMode)$/;
+
+/**
+ * Whether `f` is an older server's refusal (before v30, the grouped-bars version, #434, T22
+ * §4.9.2) of a bar chart's groups: `board.json.unknownKey` at its `…/vis/options/groupBy` or
+ * `…/groupMode`, shown as "This server does not support grouped bars yet". (A histogram takes both
+ * keys on every server since v21: its refusal is its own.)
+ */
+export function groupedBarsUnsupported(spec: BoardSpec, f: FieldError): boolean {
+  return (
+    f.messageKey === 'board.json.unknownKey' &&
+    GROUP_POINTER.test(f.pointer) &&
+    kindAt(spec, f.pointer) === 'barchart'
+  );
 }
 
 const QUERIES_POINTER = /^(?:\/sections\/\d+)?\/panels\/\d+\/queries$/;

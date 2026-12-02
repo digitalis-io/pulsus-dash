@@ -158,11 +158,44 @@ describe('unit:category-tiny', () => {
     const rows = panelRows('barchart', all, capMarks(all, 0).drawn, NONE);
     expect(rows.rows).toHaveLength(250);
     expect(rows.rows.every((r) => !r.drawn && r.cells[4] === 'no')).toBe(true);
-    expect([20, 10, 2800, 300].map(barCap)).toEqual([1, 0, 200, 21]);
+    expect([20, 10, 2800, 300].map((e) => barCap(e))).toEqual([1, 0, 200, 21]);
+    // A grouped bar chart's band (T22-035): ⌊extent / band⌋, at most 200.
+    expect([barCap(300, 18), barCap(17, 18), barCap(9000, 42)]).toEqual([16, 0, 200]);
   });
 });
 
 describe('unit:coverage-text', () => {
+  it('a grouped bar chart: the category cap, then the group cap; no mark-level part', () => {
+    const uncut = {
+      total: 5,
+      drawn: 5,
+      keptMin: false,
+      keptMax: false,
+      keptWorst: 0,
+      omittedWorst: 0,
+      worstState: null,
+    } as const;
+    const cut = { ...uncut, drawn: 2, keptMin: true, keptMax: true };
+    const groups = {
+      total: 10,
+      drawn: 7,
+      keptMax: 'r9',
+      keptMin: 'r0',
+      worstState: 'failing',
+      worstGroups: 1,
+      keptWorstGroups: 1,
+    } as const;
+    const g = 'showing 7 of 10 groups; kept max (r9), min (r0), 1 of 1 group with failing';
+    expect(coverageText(coverage({ total: 50, drawn: 14, categories: cut, groups }))).toBe(
+      `showing 2 of 5 categories; kept min, max · ${g}`,
+    );
+    expect(coverageText(coverage({ total: 50, drawn: 35, categories: uncut, groups }))).toBe(g);
+    expect(coverageText(coverage({ total: 50, drawn: 14, categories: cut, outside: 2 }))).toBe(
+      'showing 2 of 5 categories; kept min, max · 2 values outside the fixed range',
+    );
+    expect(coverageText(coverage({ total: 15, drawn: 12, categories: uncut }))).toBe('100 %');
+  });
+
   it('the meter parts', () => {
     expect(coverageText(coverage())).toBe('100 %');
     expect(

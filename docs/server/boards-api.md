@@ -15,9 +15,9 @@ every version, the actor of every audit event, and the owner of the starred and 
 The tables are described in [the database page](database.md#schema-migration-2), and the board
 tags cache in [migration 4](database.md#schema-migration-4).
 
-## Board spec v29
+## Board spec v30
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 29. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 30. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -59,7 +59,9 @@ adds a PromQL query's and ref's optional `rankBy`, the stable top-k statistic
 ([stable top-k](../client/panels.md#stable-top-k-543)); version 29, the instant-kinds version
 (#551), adds the option `queryType` to the kinds `barchart`, `pie`, `bargauge` and `histogram`
 ([bar chart, pie, bar gauge and histogram query
-type](#bar-chart-pie-bar-gauge-and-histogram-query-type-v29)).
+type](#bar-chart-pie-bar-gauge-and-histogram-query-type-v29)); version 30, the grouped-bars version
+(#434), adds a bar chart's options `groupBy` and `groupMode` ([bar chart
+groups](#bar-chart-groups-v30)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -253,8 +255,8 @@ labels (T24 §5.15, [the client's rows](../client/geomap.md#the-map-frames-rows-
 | `cluster`, `wheelZoom` | boolean | | `true` |
 | `view` | object or `null` | `{lat, lon, zoom}`, all required numbers: \|`lat`\| ≤ 85.0511, −180 ≤ `lon` < 180, 0 ≤ `zoom` ≤ 14; `null` fits the shown markers | `null` |
 
-`groupBy` and `view` are the only keys that may be `null`; `null` and an absent key are one stored
-value: the server stores the parsed board, so a `null` is read back absent. `perspective`,
+`groupBy` (here, and a bar chart's from v30) and `view` are the only keys that may be `null`;
+`null` and an absent key are one stored value: the server stores the parsed board, so a `null` is read back absent. `perspective`,
 `projection`, `depth`, `tilt`, `shadow` and `3d` are `board.json.unknownKey` (the map is honest 2D,
 T24-001). Each rule reports one error at its key (`location`, `size` and `view` as a whole), in key
 order after the shared keys (`reducer`, `labels`, then `location`, `size`, `colour`, `groupBy`,
@@ -403,6 +405,36 @@ The server checks no language: switching a panel's language never makes a save i
 | not a string | `…/vis/options/queryType` | `board.json.type` |
 | not `range` or `instant` | `…/vis/options/queryType` | `board.options.queryType.invalid` |
 | on a kind without the key (for example `geomap`) | `…/vis/options/queryType` | `board.json.unknownKey` |
+
+#### Bar chart groups (v30)
+
+A `barchart` panel's `vis.options` may hold `groupBy` and `groupMode` (#434, [T22
+§4.9.2](../../designs/technical/T22-value-categorical-and-table-panels.md#492-board-spec-the-grouped-bars-version)):
+`groupBy` names the label whose values split each category into groups (absent or `null`: no
+groups, the bar chart as before), and `groupMode` draws them side by side (`grouped`, the default),
+stacked (`stacked`) or stacked to 100 % (`percent`). The client's model is in [grouped and stacked
+bars](../client/panels.md#grouped-and-stacked-bars-434). The bar chart's keys, in rule order, are
+`reducer`, `baselineOffset`, `categoryBy`, `sort`, `orientation`, `valueLabels`, `min`, `max`,
+`groupBy`, `queryType`, `groupMode`. A histogram keeps its own `groupBy` (`''` allowed) and
+`groupMode` (`stack` or `overlay`, T21 §5); the bar values are never valid there, nor the
+histogram's on a bar chart.
+
+```json
+{ "kind": "barchart", "options": { "categoryBy": "version", "groupBy": "region", "groupMode": "stacked" } }
+```
+
+| Condition | Pointer | `message_key` |
+|---|---|---|
+| `groupBy` `''`, not a label name, or equal to a non-empty `categoryBy` | `…/vis/options/groupBy` | `board.options.groupBy.invalid` |
+| `groupMode` not `grouped`, `stacked` or `percent` (a histogram's `stack` included) | `…/vis/options/groupMode` | `board.options.groupMode.invalid` |
+| `groupMode` with `groupBy` absent or `null` | `…/vis/options/groupMode` | `board.options.groupMode.invalid` |
+| `groupMode` not a string | `…/vis/options/groupMode` | `board.json.type` |
+| either key on a `pie` (or any kind without it) | `…/vis/options/<key>` | `board.json.unknownKey` |
+
+A kind change (the client's `withKind`, `keepOptions`) keeps a valid value only: to a pie both
+go; to a histogram `groupBy` stays and a bar `groupMode` goes; from a histogram `''` and `stack`
+go. `keepOptions` then drops a `groupBy` equal to a kept non-empty `categoryBy`, and then a
+`groupMode` left without `groupBy`.
 
 #### Line fill and stacking (v20)
 
@@ -814,7 +846,7 @@ The first pass checks the shape, token by token:
 | a key repeated in one object | the key | `board.json.duplicateKey` |
 | a key that is not in the table above, including a wrongly cased one (`Title`), and an option key the panel's kind does not allow | the key | `board.json.unknownKey` |
 | a required key absent (reported after the object's last key) | the key | `board.json.required` |
-| a `null` value (except a geomap's `groupBy` and `view`, v7) | the key | `board.json.null` |
+| a `null` value (except `groupBy`, v7 and a bar chart's v30, and a geomap's `view`, v7) | the key | `board.json.null` |
 | a value of the wrong type, including `1.5`, `1e2` or `2147483648` for a grid value, and a threshold `value` that is not a number or not a finite one (`"1"`, `1e400`) | the value | `board.json.type` |
 
 `vis.options` is checked after the rest of its `vis` object (its problems follow that object's
@@ -914,7 +946,9 @@ decimals, fixed left limits beside a symlog right axis, log 2 bars, a log heatma
 tick band, `v27-colour-by.json` with lines coloured by value, by their threshold bands, in
 series colours and `auto` in a section, `v28-rank.json` with ranked queries and refs, and
 `v29-instant-kinds.json` with an instant bar chart, pie, bar gauge and histogram beside a range
-bar chart), the option table `option-keys.json`, the unit ids
+bar chart, and `v30-grouped-bars.json` with four bar charts on `sum by (version, region) (…)`:
+grouped by region, stacked by region with `categoryBy`, an instant percent and a `null` `groupBy`
+sorted by label), the option table `option-keys.json`, the unit ids
 `unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
@@ -938,25 +972,28 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 29 is the current
-version; a version 1 to 28 spec is a subset of it and reads unchanged (the identity upcast:
-versions 1 to 29 decode unchanged; a one-query panel keeps its `query`). Every write stores version 29. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 30 is the current
+version; a version 1 to 29 spec is a subset of it and reads unchanged (the identity upcast:
+versions 1 to 30 decode unchanged; a one-query panel keeps its `query`). Every write stores version 30. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v28 row | Reads a v29 row | Writes |
+| Server | Reads a v1 to v29 row | Reads a v30 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 29 |
-| the previous release (v28), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 28 |
+| this release | unchanged | parsed | `schema_version` 30 |
+| the previous release (v29), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 29 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v29 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with an instant bar chart, pie, bar gauge or histogram sent to the previous release (`POST`, or
-`PUT` over a board it can read) is 400, the first field `board.json.unknownKey` at
-`/panels/<i>/vis/options/queryType`: it knows the key only on a stat, table, gauge and bullet, so
-nothing is written. The web client shows that refusal as "This server does not support instant bar
-charts, pies, bar gauges or histograms yet". The v28 → v27 upgrade behaved the same way for a
+v30 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with a grouped or stacked bar chart sent to the previous release (`POST`, or `PUT` over a board it
+can read) is 400, the first field `board.json.unknownKey` at `/panels/<i>/vis/options/groupBy` (or
+`…/groupMode`): it knows the keys only on a geomap, table and histogram, so nothing is written. The
+web client shows that refusal on a bar chart as "This server does not support grouped bars yet"
+(`groupedBarsUnsupported`; a histogram's refusal keeps its own text). The v29 → v28 upgrade behaved
+the same way for an instant bar chart, pie, bar gauge or histogram, at
+`/panels/<i>/vis/options/queryType` ("This server does not support instant bar charts, pies, bar
+gauges or histograms yet"). The v28 → v27 upgrade behaved the same way for a
 query's `rankBy`, at `/panels/<i>/query/rankBy`. The v27 → v26 upgrade behaved the same way for a
 line's `colourBy`, at `/panels/<i>/vis/options/colourBy` ("This server does not support these
 style options yet"). The v26 → v25 upgrade behaved the same way for a gauge or bullet
@@ -1256,7 +1293,8 @@ version (T24-020, T24-021, §5.0, §5.5; VIZ-031, VIZ-065) in
 [T24](../../designs/technical/T24-geo-schematic-and-widget-panels.md); T11-015 (mixed versions) in
 [T11](../../designs/technical/T11-postgres-schema.md);
 board spec v3 (`vis.options`, T22-002, §6.1; VIZ-031, VIZ-086) and board spec v15 (the
-multi-query version, §6.6; SRF-030, gate `unit:board-spec-queries`) in
+multi-query version, §6.6; SRF-030, gate `unit:board-spec-queries`) and board spec v30 (the
+grouped-bars version, §4.9.2; gates `unit:board-spec-grouped`, `itest:board-spec-old-binary`) in
 [T22](../../designs/technical/T22-value-categorical-and-table-panels.md); the expressions over a
 panel's queries (§4.14 v1, `itest:planner-expressions`) in
 [T07](../../designs/technical/T07-scene-query-planner.md);

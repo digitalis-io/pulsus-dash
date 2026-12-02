@@ -1972,3 +1972,62 @@ describe('unit:board-spec-instant-kinds (TS)', () => {
 
 /** The SHA-256 of `v29-instant-kinds.json`'s canonical form (the Go `v29CanonicalSHA256`). */
 const V29_SHA256 = 'fc96c86ccc6ff552e5d78a5ec0baf66332fccde21c0cbec8b52944e0c3b08ede';
+
+// unit:board-spec-grouped (#434; T22 §4.9.2, T11-016): board spec v30, the grouped-bars version:
+// a bar chart's `groupBy` and `groupMode`.
+describe('unit:board-spec-grouped (TS)', () => {
+  it("the v30 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v30-grouped-bars.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (validate_test.go v30CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(V30_SHA256);
+    expect(x.panels.map((p) => p.vis.options?.groupBy)).toEqual([
+      'region',
+      'region',
+      'region',
+      null,
+    ]);
+    expect(x.panels.map((p) => p.vis.options?.groupMode)).toEqual([
+      undefined,
+      'stacked',
+      'percent',
+      undefined,
+    ]);
+    // The itest's first field error: the first panel's first option is groupBy.
+    expect(Object.keys(x.panels[0]?.vis.options ?? {})[0]).toBe('groupBy');
+  });
+
+  it('grouped-bars rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('grouped-bars-'));
+    expect(rows.map((c) => c.name)).toEqual([
+      'grouped-bars-mode-alone',
+      'grouped-bars-mode-null-by',
+      'grouped-bars-mode-hist-value',
+      'grouped-bars-hist-bar-value',
+      'grouped-bars-same-label',
+      'grouped-bars-by-empty',
+      'grouped-bars-by-pattern',
+      'grouped-bars-pie',
+      'grouped-bars-type',
+    ]);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+    expect(fieldMessage('board.options.groupMode.invalid')).toBe(
+      'Choose a listed mode; a bar chart needs Group by first.',
+    );
+    expect(fieldMessage('board.options.groupBy.invalid')).toBe(
+      'Use a label name other than the category label (a table: a column), or none.',
+    );
+  });
+});
+
+/** The SHA-256 of `v30-grouped-bars.json`'s canonical form (the Go `v30CanonicalSHA256`). */
+const V30_SHA256 = 'e65fb8140f07e7e671fb1ef22dd070a6659410618ab8b036f05e82f1dda09e23';

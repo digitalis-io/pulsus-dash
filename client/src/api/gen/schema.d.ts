@@ -1016,7 +1016,7 @@ export interface components {
             /** @enum {string} */
             scale?: "linear" | "log";
             /** @enum {string} */
-            groupMode?: "stack" | "overlay";
+            groupMode?: "stack" | "overlay" | "grouped" | "stacked" | "percent";
             /** @enum {string} */
             cumulative?: "none" | "cdf" | "ecdf";
             /** @enum {string} */

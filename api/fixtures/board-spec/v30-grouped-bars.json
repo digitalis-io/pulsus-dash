@@ -1,0 +1,91 @@
+{
+  "title": "Grouped bars",
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "Versions by region",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "sum by (version, region) (app_version_info)"
+      },
+      "vis": {
+        "kind": "barchart",
+        "options": {
+          "groupBy": "region"
+        }
+      }
+    },
+    {
+      "id": "p-2",
+      "title": "Versions stacked by region",
+      "grid": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "sum by (version, region) (app_version_info)"
+      },
+      "vis": {
+        "kind": "barchart",
+        "options": {
+          "categoryBy": "version",
+          "groupBy": "region",
+          "groupMode": "stacked"
+        }
+      }
+    },
+    {
+      "id": "p-3",
+      "title": "Region share now",
+      "grid": {
+        "x": 0,
+        "y": 8,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "sum by (version, region) (app_version_info)"
+      },
+      "vis": {
+        "kind": "barchart",
+        "options": {
+          "groupBy": "region",
+          "queryType": "instant",
+          "groupMode": "percent"
+        }
+      }
+    },
+    {
+      "id": "p-4",
+      "title": "Versions, no groups",
+      "grid": {
+        "x": 6,
+        "y": 8,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "sum by (version, region) (app_version_info)"
+      },
+      "vis": {
+        "kind": "barchart",
+        "options": {
+          "sort": "label",
+          "groupBy": null
+        }
+      }
+    }
+  ],
+  "sections": []
+}

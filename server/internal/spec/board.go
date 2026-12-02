@@ -1,7 +1,7 @@
 // Package spec is the board spec (plan #61 §3.4; v2 by plan #64 Part B §3.1, v3 by #173 Part 1, v4 by
 // #215, v5 by #198 Part 1, v6 by #216 Part 1, v7 by #234 Part 1, v8 by #290, v9 by #289, v10 by #204, v11 by #295, v12 by #298, v13 by #294, v14 by #292,
 // v15 by #204, v16 by #370, v17 by #372, v18 by #170, v19 by #414, v20 by #405, v21 by #208, v22 by
-// #406, v23 by #407, v24 by #408, v25, the table-instant version, v26 by #430, v27 by #484, v28 by #543, v29 by #551): strict,
+// #406, v23 by #407, v24 by #408, v25, the table-instant version, v26 by #430, v27 by #484, v28 by #543, v29 by #551, v30 by #434): strict,
 // presence-aware decoding, validation with JSON-pointer field errors, the upcaster entry point
 // (T11 §4.0), canonical JSON and the RFC 6902 patch recorded in the audit trail (T11-006).
 package spec
@@ -40,8 +40,9 @@ import (
 // options target and bands (#430, T22 §4.8.2); 27, the colour-by version, adds a line's option
 // colourBy (#484, T30 §6); 28, the rank version, adds a PromQL query's and ref's rankBy (#543,
 // SRF-079, T24 §5.0); 29, the instant-kinds version, adds options.queryType to the kinds barchart,
-// pie, bargauge and histogram (#551, T22-020). Each version is a subset of the next.
-const BoardSchemaVersion int64 = 29 // adds queryType to four kinds, the instant-kinds version (#551)
+// pie, bargauge and histogram (#551, T22-020); 30, the grouped-bars version, adds a bar chart's
+// options groupBy and groupMode (#434, T22 §4.9.2). Each version is a subset of the next.
+const BoardSchemaVersion int64 = 30 // adds a bar chart's groupBy and groupMode, the grouped-bars version (#434)
 
 // Board is a board spec. Panels are the ungrouped panels drawn above the sections. Tags are 0 to
 // 16 unique AnnotationTags in their order; an empty list is the same as none (no key).
@@ -296,7 +297,9 @@ type Options struct {
 	// Histogram (v21, the histogram version, #208; T21 §5): the bins (auto, count or width), the
 	// bin count (a whole number 1 to 200, only with count), the bin width (0 < w <= 1e15, required
 	// with width, never with a log scale), the value axis (linear or log), stacked or overlaid
-	// groups (GroupBy above names the label) and the cumulative curve (none, cdf or ecdf).
+	// groups (GroupBy above names the label) and the cumulative curve (none, cdf or ecdf). A bar
+	// chart's GroupBy and GroupMode (grouped, stacked or percent) are v30's, the grouped-bars
+	// version (#434, T22 §4.9.2).
 	BinMode    *string  `json:"binMode,omitempty"`
 	BinCount   *float64 `json:"binCount,omitempty"`
 	BinWidth   *float64 `json:"binWidth,omitempty"`
@@ -529,7 +532,7 @@ func DecodeBoard(raw []byte, schemaVersion int64) (Board, error) {
 }
 
 // DecodeBoardUpTo decodes a stored spec of schemaVersion when schemaMax is the newest version the
-// caller reads. Versions 1 to 29 decode unchanged (each is a subset of the next: the identity upcast); a
+// caller reads. Versions 1 to 30 decode unchanged (each is a subset of the next: the identity upcast); a
 // version above schemaMax returns ErrSchemaTooNew and a version below 1 ErrSchemaVersion. With
 // schemaMax 1 it decodes as the previous release did (plan #64 Part B §4.7).
 func DecodeBoardUpTo(raw []byte, schemaVersion, schemaMax int64) (Board, error) {

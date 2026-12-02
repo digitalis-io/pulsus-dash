@@ -64,6 +64,16 @@ describe('unit:board-options', () => {
       valueLabels: true,
       min: undefined,
       max: undefined,
+      groupBy: null,
+      groupMode: 'grouped',
+    });
+    expect(barchartOptions({ groupBy: 'region', groupMode: 'percent' })).toMatchObject({
+      groupBy: 'region',
+      groupMode: 'percent',
+    });
+    expect(barchartOptions({ groupBy: null, groupMode: 'stack' })).toMatchObject({
+      groupBy: null,
+      groupMode: 'grouped',
     });
     // The board list's sorts are not a chart's (board spec v6): the default.
     expect(barchartOptions({ sort: 'incidents' }).sort).toBe('valueDesc');
@@ -160,6 +170,10 @@ describe('unit:board-options (values)', () => {
     // A target outside [min, max] (the gauge version, #430).
     'gauge-target-outside',
     'gauge-target-below-min',
+    // A bar chart's group mode needs groupBy, and its groupBy is not its category label (v30, #434).
+    'grouped-bars-mode-alone',
+    'grouped-bars-mode-null-by',
+    'grouped-bars-same-label',
   ]);
 
   it('optionValueValid is false exactly where the validator reports a value', () => {
@@ -234,5 +248,50 @@ describe('unit:instant-ignored', () => {
     expect(instantIgnored({ kind: 'line', options: { queryType: 'instant' } }, 'logql')).toBe(
       false,
     );
+  });
+});
+
+// unit:board-spec-grouped (#434; T22 §4.9.2): a kind change and keepOptions with groupBy and
+// groupMode.
+describe('unit:board-spec-grouped (keep)', () => {
+  const grouped: VisOptions = { categoryBy: 'version', groupBy: 'region', groupMode: 'stacked' };
+  it('a change to pie drops both; to a histogram keeps groupBy only', () => {
+    expect(withKind({ kind: 'barchart', options: grouped }, 'pie')).toEqual({
+      kind: 'pie',
+      options: { categoryBy: 'version' },
+    });
+    expect(withKind({ kind: 'barchart', options: grouped }, 'histogram')).toEqual({
+      kind: 'histogram',
+      options: { groupBy: 'region' },
+    });
+  });
+
+  it("a histogram's stack and '' are dropped on the change to a bar chart", () => {
+    expect(
+      withKind({ kind: 'histogram', options: { groupBy: '', groupMode: 'stack' } }, 'barchart'),
+    ).toEqual({ kind: 'barchart' });
+    expect(
+      withKind(
+        { kind: 'histogram', options: { groupBy: 'region', groupMode: 'overlay' } },
+        'barchart',
+      ),
+    ).toEqual({ kind: 'barchart', options: { groupBy: 'region' } });
+  });
+
+  it('keepOptions drops a groupBy equal to the category label, then a mode without groupBy', () => {
+    expect(keepOptions('barchart', grouped)).toEqual(grouped);
+    expect(
+      keepOptions('barchart', { categoryBy: 'version', groupBy: 'version', groupMode: 'percent' }),
+    ).toEqual({ categoryBy: 'version' });
+    expect(keepOptions('barchart', { groupMode: 'stacked' })).toBeUndefined();
+    expect(keepOptions('barchart', { groupBy: null, groupMode: 'stacked' })).toEqual({
+      groupBy: null,
+    });
+    expect(optionValueValid('barchart', 'groupMode', 'percent')).toBe(true);
+    expect(optionValueValid('barchart', 'groupMode', 'stack')).toBe(false);
+    expect(optionValueValid('histogram', 'groupMode', 'stack')).toBe(true);
+    expect(optionValueValid('histogram', 'groupMode', 'stacked')).toBe(false);
+    expect(optionValueValid('barchart', 'groupBy', '')).toBe(false);
+    expect(optionValueValid('barchart', 'groupBy', null)).toBe(true);
   });
 });
