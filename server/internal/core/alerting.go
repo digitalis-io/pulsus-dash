@@ -3,6 +3,8 @@ package core
 import (
 	"context"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // The alert rule store (#524 Part A, T16 §4.17, §5.3): rules are versioned documents like boards,
@@ -89,8 +91,10 @@ type RuleVersionInfo struct {
 	Source    string
 }
 
-// RuleVersion is a version with its spec (canonical JSON at SchemaVersion).
+// RuleVersion is a version with its spec (canonical JSON at SchemaVersion). RuleID is set by the
+// evaluator's reads (RuleSpecsAt), which return versions of several rules at once.
 type RuleVersion struct {
+	RuleID uuid.UUID
 	RuleVersionInfo
 	SchemaVersion int64
 	Spec          []byte
@@ -123,4 +127,130 @@ type AlertRules interface {
 	// first.
 	ListVersions(ctx context.Context, rc *RequestCtx, uid string, before int64, limit int) ([]RuleVersionInfo, error)
 	GetVersion(ctx context.Context, rc *RequestCtx, uid string, n int64) (RuleVersion, error)
+}
+
+// NotifyChannel is a Postgres NOTIFY channel the server LISTENs on (a constant identifier).
+type NotifyChannel string
+
+// The channels: lease releases (ADR-0073 §2) and rule changes (the evaluator's cache, §5).
+const (
+	NotifyAlertingLease NotifyChannel = "dash_alerting_lease"
+	NotifyAlertingRules NotifyChannel = "dash_alerting_rules"
+)
+
+// The evaluator's rows (#569, T11 §4.6, §4.13.1). Times are UTC; nullable columns are pointers.
+
+// EvalRuleRef is one live rule as rules_for_eval lists it across organisations: its head version,
+// its metadata and the last evaluated tick (zero when never evaluated).
+type EvalRuleRef struct {
+	Org       OrgID
+	ID        uuid.UUID
+	UID       string
+	Version   int64
+	Paused    bool
+	OwnerSA   uuid.UUID
+	OwnerTeam *uuid.UUID
+	LastEval  time.Time
+}
+
+// InstanceKey identifies an instance of a rule: its labels_hash (8 bytes).
+type InstanceKey struct {
+	Rule       uuid.UUID
+	LabelsHash [8]byte
+}
+
+// EvalMark is a rule's last evaluated tick and its status (ok, error or noData).
+type EvalMark struct {
+	Rule   uuid.UUID
+	At     time.Time
+	Status string
+}
+
+// The reasons of a missed range: the rule was not run, or its previous query had not returned.
+const (
+	MissedNotRun       = "notRun"
+	MissedQueryRunning = "queryRunning"
+)
+
+// MissedRange is a run of missed ticks on a rule's grid: First, First+interval, …, Last; N is
+// (Last − First)/interval + 1.
+type MissedRange struct {
+	First, Last time.Time
+	N           int
+	Reason      string
+}
+
+// EvalStat is one rule tick's contribution to rule_eval_stats (the row of its hour).
+type EvalStat struct {
+	Rule      uuid.UUID
+	Hour      time.Time
+	Err, Late bool
+	Missed    *MissedRange
+	DurMs     int64
+}
+
+// InstanceRow is an alert_instances row as the leader writes it (and, for Rule, LabelsHash,
+// Placeholder, Labels, EvalState, HistorySince and IdleSince, as the evaluator reads it back).
+// Labels and EvalState are JSON; Flags are the DB bits (1 silenced, 2 maintenance, 3 flapping,
+// 4 stale; bit 0, acked, belongs to the API and is never written by the leader).
+type InstanceRow struct {
+	Rule         uuid.UUID
+	LabelsHash   [8]byte
+	Placeholder  bool
+	Labels       []byte
+	State        string
+	StateSince   time.Time
+	ActiveAt     *time.Time
+	LastEvalAt   *time.Time
+	LastValue    *float64
+	FiredAt      *time.Time
+	ResolvedAt   *time.Time
+	Flags        int16
+	FlapRing     []time.Time
+	EvalState    []byte
+	HistorySince time.Time
+	IdleSince    *time.Time
+}
+
+// TransitionRow is an alert_transitions row (class 13). Kind is state or flag; From is nil only
+// for rows the leader never writes.
+type TransitionRow struct {
+	At                      time.Time
+	ID                      uuid.UUID
+	Rule                    uuid.UUID
+	RuleVersion             int64
+	LabelsHash              [8]byte
+	Kind                    string
+	From                    *string
+	To                      string
+	FromSince               time.Time
+	FlagsBefore, FlagsAfter int16
+	ActiveAt                *time.Time
+	Value, Threshold        *float64
+	Severity                string
+	Binding                 uuid.UUID
+	Labels                  []byte
+	DataStatus              string
+}
+
+// EventRow is an alert_events outbox row: kind transition or flag, its ADR-0073 §4 key and its
+// JSON body (event body v1).
+type EventRow struct {
+	Rule       uuid.UUID
+	LabelsHash [8]byte
+	Kind       string
+	IdemKey    [32]byte
+	Body       []byte
+}
+
+// EvalBatch is what one fenced transaction writes for a chunk of rule ticks. Marks go first; the
+// other rows are written only for the rules whose mark moved forward.
+type EvalBatch struct {
+	Fencing     int64
+	Marks       []EvalMark
+	Upserts     []InstanceRow
+	Deletes     []InstanceKey
+	Transitions []TransitionRow
+	Events      []EventRow
+	Stats       []EvalStat
 }

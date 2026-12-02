@@ -766,6 +766,9 @@ func (l *Lease) releaseOwn(ctx context.Context, why string, token int64) {
 		"released", released, "error", msg)
 }
 
+// Refuse ends candidacy for the process lifetime (stub).
+func (l *Lease) Refuse(ctx context.Context, reason string) error { return nil }
+
 // Release is the shutdown protocol (plan #568 §4.3), on the caller's goroutine under ctx's
 // deadline. It sets stopping (Run starts no statement and no Term after it) and cancels Run's
 // statement in flight and the sampler; if the lease connection has a transaction in flight, it

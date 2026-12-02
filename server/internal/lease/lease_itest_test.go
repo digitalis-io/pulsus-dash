@@ -865,13 +865,17 @@ func TestStepDownNotResumed(t *testing.T) {
 				if mode == "renew-reply-lost" && sa.renewsLost.Load() == 0 {
 					t.Fatal("no renewal committed with a lost reply")
 				}
-				var bAt time.Duration
+				var bAt, bLocalAt time.Duration
+				var bCur core.Fence
 				for time.Since(down) < p.TTL+2*time.Second {
 					if cur, ok := ra.l.Current(); ok {
 						t.Fatalf("A leads again (token %d) after its step-down", cur.Token)
 					}
 					if h, _, _ := e.row(t); h == b.String() && bAt == 0 {
 						bAt = time.Since(down)
+					}
+					if cur, ok := rb.l.Current(); ok && bLocalAt == 0 {
+						bCur, bLocalAt = cur, time.Since(down)
 					}
 					time.Sleep(10 * time.Millisecond)
 				}
@@ -881,6 +885,11 @@ func TestStepDownNotResumed(t *testing.T) {
 				}
 				if h, tok, _ := e.row(t); h != b.String() || tok != f.Token+1 {
 					t.Errorf("row %s token %d, want B with token %d", h, tok, f.Token+1)
+				}
+				// B leads with a local term, not only the row (#587 review): its Current is the
+				// term of token f + 1, held by B, within the TTL of A's step-down.
+				if bLocalAt == 0 || bLocalAt > p.TTL || bCur.Token != f.Token+1 || bCur.Holder != b {
+					t.Errorf("B's local term %+v after %v (0 = never), want token %d held by B within the TTL", bCur, bLocalAt, f.Token+1)
 				}
 			})
 		}

@@ -41,6 +41,12 @@ type WorkFunc func(ctx context.Context, w *Writer) error
 // ErrNotLeader is returned by a Writer whose term has ended.
 var ErrNotLeader = errors.New("leader: not leading")
 
+// ErrNoProgress is returned by a pass that made no progress.
+var ErrNoProgress = errors.New("leader: pass made no progress")
+
+// AbdicateQuerySourceWedged is the evaluator's abdication reason.
+const AbdicateQuerySourceWedged = "query_source_wedged"
+
 // FencedDB runs fenced transactions (store.Db).
 type FencedDB interface {
 	FencedTx(ctx context.Context, org core.OrgID, f core.Fence, fn func(context.Context, *store.OrgTx) error) error
@@ -216,6 +222,9 @@ func (c *Candidate) heartbeat(ctx context.Context) {
 		}
 	}
 }
+
+// Abdicate ends candidacy for the process lifetime (stub).
+func (c *Candidate) Abdicate(ctx context.Context, reason string) error { return nil }
 
 // Shutdown is the serve drain's alerting step (T19-008, ADR-0073 §9), run beside the HTTP
 // drain: cancel the pass in flight and wait up to 300 ms for it; release the lease under one

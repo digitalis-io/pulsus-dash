@@ -59,10 +59,16 @@ var fixtures = map[string]rlsFixture{
 	"alert_rules":         {"org_id", "INSERT INTO alert_rules (org_id, id, uid, folder_id, owner_sa_id, title, kind, head_version, etag, shard) SELECT $1, $2, $3, f.id, $2, $3, 'threshold', 1, 1, 0 FROM folders f WHERE f.org_id = $1"},
 	"alert_rule_versions": {"org_id", "INSERT INTO alert_rule_versions (org_id, rule_id, version, spec, schema_version, content_hash, author_kind, source) SELECT $1, r.id, 1, '{}', 1, sha256($3::text::bytea), 'local', 'ui' FROM alert_rules r WHERE r.org_id = $1 AND $2::uuid IS NOT NULL"},
 	"alert_rule_links":    {"org_id", "INSERT INTO alert_rule_links (org_id, rule_id, board_uid, panel_id, refs, origin, source_board_version, source_query_hash, rule_query_hash) SELECT $1, r.id, $3, 'p-1', '{A}', true, 1, sha256($3::text::bytea), sha256($3::text::bytea) FROM alert_rules r WHERE r.org_id = $1 AND $2::uuid IS NOT NULL"},
+	// The evaluator's tables (#569).
+	"alert_instances":   {"org_id", "INSERT INTO alert_instances (org_id, rule_id, labels_hash, labels, state, state_since, fencing, eval_state, history_since) SELECT $1, r.id, substring(sha256($3::text::bytea) from 1 for 8), '{}', 'normal', now(), 1, '{}', now() FROM alert_rules r WHERE r.org_id = $1 AND $2::uuid IS NOT NULL"},
+	"alert_transitions": {"org_id", "INSERT INTO alert_transitions (org_id, rclass, at, id, rule_id, rule_version, labels_hash, kind, from_state, to_state, from_since, flags_before, flags_after, severity, tenant_binding_id, labels, fencing, data_status) SELECT $1, 13, now(), $2, r.id, 1, '\\x0102030405060708', 'state', 'normal', 'firing', now(), 0, 0, 'SEV2', $2, '{}', 1, 'ok' FROM alert_rules r WHERE r.org_id = $1 AND $3::text IS NOT NULL"},
+	"alert_events":      {"org_id", "INSERT INTO alert_events (org_id, rule_id, kind, idem_key, fencing, body) SELECT $1, $2, 'transition', sha256($3::text::bytea || $2::text::bytea), 1, '{}'"},
+	"rule_eval_stats":   {"org_id", "INSERT INTO rule_eval_stats (org_id, rclass, hour, rule_id, evals, errors, late, missed, dur_sum_ms, dur_max_ms) SELECT $1, 30, date_trunc('hour', now()), $2, 1, 0, 0, 0, 0, 0 WHERE $3::text IS NOT NULL"},
 }
 
 // insertOrder respects foreign keys.
-var insertOrder = []string{"orgs", "tenant_bindings", "folders", "boards", "board_versions", "audit_events", "audit_chain_heads", "stars", "recent_views", "annotations", "alert_rules", "alert_rule_versions", "alert_rule_links"}
+var insertOrder = []string{"orgs", "tenant_bindings", "folders", "boards", "board_versions", "audit_events", "audit_chain_heads", "stars", "recent_views", "annotations", "alert_rules", "alert_rule_versions", "alert_rule_links",
+	"alert_instances", "alert_transitions", "alert_events", "rule_eval_stats"}
 
 // tenantTables lists every ordinary or partitioned table in public except the non-tenant ones and
 // the partitions (reached only through their parent, T11-026).

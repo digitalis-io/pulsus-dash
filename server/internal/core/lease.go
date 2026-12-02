@@ -46,11 +46,13 @@ type AcquireResult struct {
 	Row      LeaseRow
 }
 
-// Member is a live serve process (members row, T11 §4.6). members.stats is written as NULL for
-// now; the evaluator and the PulsusDB probe add their fields later.
+// Member is a live serve process (members row, T11 §4.6). Stats is the JSON of members.stats (nil
+// is NULL): {"querySourceWedged": true} after the evaluator abdicated (#569); the PulsusDB probe
+// adds its fields later.
 type Member struct {
 	Instance             uuid.UUID
 	Name, Version        string
 	Roles                []string
 	StartedAt, Heartbeat time.Time
+	Stats                []byte
 }
