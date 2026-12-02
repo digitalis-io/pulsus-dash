@@ -561,6 +561,31 @@ func TestLeaseStateMachine(t *testing.T) {
 		})
 	})
 
+	t.Run("first-attempt-after-listen", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			// The holder releases (and NOTIFYs) at 100 ms, before this candidate's LISTEN is
+			// active at 300 ms: that NOTIFY is lost, so the first attempt must not run before
+			// LISTEN, or it fails and the candidate waits a full poll (#586).
+			f := newFake()
+			f.listenDelay = 300 * time.Millisecond
+			f.acquire = func(_ context.Context, n int, _ time.Time) (core.AcquireResult, error) {
+				if f.since() < 100*time.Millisecond {
+					return held(time.Now(), time.Hour), nil
+				}
+				return won(int64(n), defaultParams.TTL), nil
+			}
+			h := start(t, f, defaultParams, 0.5)
+			time.Sleep(3 * time.Second)
+			if got := f.of("acquire"); len(got) == 0 || got[0] != 300*time.Millisecond {
+				t.Errorf("attempts at %v, want the first at 300ms (LISTEN active)", got)
+			}
+			if _, at, _, ok := h.term(0); !ok || at != 300*time.Millisecond {
+				t.Errorf("acquired at %v (%v), want 300ms", at, ok)
+			}
+			h.stop(t)
+		})
+	})
+
 	t.Run("release-preempts", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			f := newFake()

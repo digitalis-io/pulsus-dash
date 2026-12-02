@@ -77,6 +77,7 @@ type Store interface {
 	OpenLeaseConn(ctx context.Context) (LeaseConn, error)
 	Release(ctx context.Context, key string, holder uuid.UUID) (bool, error)
 	Terminate(ctx context.Context, pid int32) (bool, error)
+	// Listen sends one wake once LISTEN is active (also after a reconnect), then one per NOTIFY.
 	Listen(ctx context.Context, wake chan<- struct{}) error
 	ClockSample(ctx context.Context) (sent, received, pg time.Time, err error)
 	Reserve(ctx context.Context) (Reserved, error)
@@ -477,8 +478,11 @@ func (l *Lease) begin() (LeaseConn, bool) {
 
 // loop is the candidate and leader schedule (plan #568 §4.1).
 func (l *Lease) loop(ctx context.Context) {
-	next := l.o.Now() // the first attempt runs at once
-	fast := 0         // consecutive fast retries
+	// The first attempt runs on Listen's first wake, once LISTEN is active, so no NOTIFY can fall
+	// between a failed first attempt and the LISTEN (a lost wake-up); if LISTEN does not come up,
+	// it runs after openTimeout anyway.
+	next := l.o.Now().Add(openTimeout)
+	fast := 0 // consecutive fast retries
 	failing := false
 	for {
 		if stopping, refused := l.state(); stopping || refused {

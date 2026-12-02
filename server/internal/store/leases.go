@@ -382,7 +382,7 @@ func (r *Reserved) Close() {
 }
 
 // Listen LISTENs on dash_alerting_lease on its own hijacked lease connection and makes a
-// non-blocking send on wake per notification. After a connection error it closes the connection
+// non-blocking send on wake once LISTEN is active and then per notification. After a connection error it closes the connection
 // and retries after 1 s. It returns nil when ctx ends, and core.ErrNeedsSession at once when a
 // connection fails the session check.
 func (d *Db) Listen(ctx context.Context, wake chan<- struct{}) error {
@@ -416,6 +416,12 @@ func (d *Db) listenOnce(ctx context.Context, wake chan<- struct{}) error {
 	}()
 	if _, err := conn.Exec(ctx, "LISTEN "+leaseNotifyChannel); err != nil {
 		return err
+	}
+	// One wake once LISTEN is active: a notification sent before (at start-up, or while this
+	// connection was down) is not lost, because the candidate tries at once.
+	select {
+	case wake <- struct{}{}:
+	default:
 	}
 	for {
 		if _, err := conn.WaitForNotification(ctx); err != nil {
