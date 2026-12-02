@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.11-rc · 2026-12-02 |
+| **Version** | 1.12-rc · 2026-12-02 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -571,24 +571,26 @@ CREATE INDEX ON alert_rules (shard, org_id);  -- shard = xxh3(id) mod 256; the l
 CREATE TABLE alert_rule_versions (org_id uuid, rule_id uuid, version int, spec jsonb, schema_version int,
   content_hash bytea, author_kind text, author_id uuid, source text, created_at timestamptz,
   PRIMARY KEY (org_id, rule_id, version));
--- spec: {kind, tenant_binding, queries:[{ref,signal,expr,vars,rate,plan_step_ms?}], condition, for,
---        keep_firing_for, nodata_policy, error_policy, severity, notify, damping, labels, annotations,
---        entity_template?, slo_ref?, composite?, filters?, fan_out?, links?}
--- The API and YAML form of spec is T16 §5.3 AlertRuleSpec (camelCase there); links are optional
--- (ADR-0069): absent or [] is a standalone rule. Panels never hold rules.
--- queries[].expr is the raw query and vars, rate, plan_step_ms its planning inputs (ADR-0021,
--- T16 §4.2): a rule created from a panel stores the panel's planning step in plan_step_ms; a rule
+-- spec: the canonical JSON of T16 §5.3 AlertRuleSpec (camelCase), schema_version 1 (#524 Part A);
+-- links are optional (ADR-0069): absent or [] is a standalone rule. Panels never hold rules.
+-- queries[].text is the raw query and vars, rate, planStepMs its planning inputs (ADR-0021,
+-- T16 §4.2): a rule created from a panel stores the panel's planning step in planStepMs; a rule
 -- written by hand omits it and plans with its evaluation interval.
 -- Derived from the head spec's links (T16 §4.17): rewritten by every rule save, and link_state
 -- recomputed by every board save, delete and restore in the same transaction (T16-032).
 CREATE TABLE alert_rule_links (org_id uuid, rule_id uuid, board_uid text, panel_id text,
   refs text[] NOT NULL, origin bool NOT NULL,
   source_board_version bigint NOT NULL, source_query_hash bytea NOT NULL,
-  rule_query_hash bytea NOT NULL, panel_query_hash bytea,          -- null when unlinked
-  link_state text NOT NULL CHECK (link_state IN ('inSync','drifted','unlinked')),
+  rule_query_hash bytea NOT NULL, panel_query_hash bytea,          -- null when unverified or unlinked
+  link_state text NOT NULL DEFAULT 'unverified'                     -- unverified: saved, not yet checked
+    CHECK (link_state IN ('unverified','inSync','drifted','unlinked')),
   drift text CHECK (drift IN ('panel','rule','both')),
   unlinked_reason text CHECK (unlinked_reason IN ('boardDeleted','panelRemoved','refRemoved','boardMissing')),
-  checked_at timestamptz NOT NULL,
+  checked_at timestamptz,                                           -- null while unverified
+  CHECK ((link_state = 'drifted') = (drift IS NOT NULL)),
+  CHECK ((link_state = 'unlinked') = (unlinked_reason IS NOT NULL)),
+  CHECK ((link_state IN ('inSync','drifted')) = (panel_query_hash IS NOT NULL)),
+  CHECK ((link_state = 'unverified') = (checked_at IS NULL)),
   PRIMARY KEY (org_id, rule_id, board_uid, panel_id));
 CREATE INDEX ON alert_rule_links (org_id, board_uid);              -- board save and overlays read
 CREATE INDEX ON alert_rule_links (org_id, link_state) WHERE link_state <> 'inSync';   -- list facets
@@ -658,6 +660,13 @@ CREATE TABLE nflog (org_id uuid, receiver uuid, group_key bytea, firing_set_hash
   resolved_set_hash bytea, window_start timestamptz, sent_at timestamptz, fence bigint,
   PRIMARY KEY (org_id, receiver, group_key, firing_set_hash, resolved_set_hash, window_start));
 ```
+
+**#524 Part A subset** (migration 7): `alert_rules`, `alert_rule_versions` and `alert_rule_links`
+as above, with `bigint` versions and ETags, `alert_rules.deleted_at` (§4.0 soft delete; versions
+are kept), `owner_team_id` null until teams (T10), and the T11-003 RLS template. The stored `spec`
+is the §5.3 JSON at `schema_version` 1. Every link row is written `unverified` with null state
+columns until #579 computes the states. The `(shard, org_id)` index and `rules_for_eval()` come
+with the evaluator loop.
 
 - **Coordination tables are infrastructure**, not tenant data: `job_leases` and `members` carry no
   `org_id` and no tenant content, and are exempt from RLS. The alerting leader reads `alert_rules`
@@ -1411,6 +1420,7 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 |---|---|---|
 | 1.0-rc | 2026-11-18 | Promoted from plans/ draft; ADR-0012 derived-state tables added; formal design rules; Satisfies table |
 | 1.0-rc | 2026-11-19 | Roadmap D5 ([12](../product/12-roadmap.md#21-delivery-order-2026-11-19) §2.1): §11 `folders`, `boards` and `board_versions` move M-UI5 → M-UI1; versions UI, diff and restore stay M-UI5 |
+| 1.12-rc | 2026-12-02 | #524 Part A (migration 7): §4.6 the stored `spec` is the T16 §5.3 JSON (camelCase) at `schema_version` 1, replacing the snake_case sketch; `alert_rule_links.link_state` gains `unverified` and defaults to it, `checked_at` is nullable, four CHECKs keep the state columns consistent; the Part A subset note (`bigint`, `deleted_at`, `owner_team_id` null until teams; the `(shard, org_id)` index and `rules_for_eval()` with the evaluator loop) |
 
 **Changes versus the draft:**
 1. **Derived state in Postgres (ADR-0012).** The draft's non-goal "alert transitions and long-term

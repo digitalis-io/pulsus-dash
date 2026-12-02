@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.5-rc · 2026-12-02 |
+| **Version** | 1.6-rc · 2026-12-02 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -913,6 +913,7 @@ and a typed `condition`. Nothing is added to the board spec.
 
 | State | Condition | Badge / list |
 |---|---|---|
+| `unverified` | The link is saved and not yet checked against its board (every link until #579 computes the others) | — |
 | `inSync` | Board head has the panel and refs; panel hash = `source.queryHash` = rule hash | — |
 | `drifted` · `panel` | Panel hash ≠ `source.queryHash`; rule hash = source | ≠ "Panel query changed since this alert was created" |
 | `drifted` · `rule` | Rule hash ≠ source (rule edited, or pinned to a panel with another query); panel hash = source | ≠ "This chart shows a different query" |
@@ -1050,6 +1051,7 @@ components:
       properties:
         title: { type: string, minLength: 1, maxLength: 200 }
         ownerTeam: { type: string }                     # team uid; unchanged by pin and detach
+        tenant: { type: string, pattern: '^[a-z0-9-]{1,40}$' }   # binding slug; absent = the org's default binding (#524)
         kind: { type: string, enum: [threshold, sloBurn, entityTemplate, anomaly, absence, journey, composite] }
         queries: { type: array, minItems: 1, maxItems: 4, items: { $ref: '#/components/schemas/RuleQuery' } }  # one data language (rule.queries.lang.mixed)
         condition: { $ref: '#/components/schemas/RuleCondition' }
@@ -1123,11 +1125,31 @@ components:
       properties:
         board: { type: string }
         panel: { type: string }
-        state: { type: string, enum: [inSync, drifted, unlinked] }
+        state: { type: string, enum: [unverified, inSync, drifted, unlinked] }   # unverified: saved, not yet checked (#524)
         drift: { type: string, enum: [panel, rule, both] }
         reason: { type: string, enum: [boardDeleted, panelRemoved, refRemoved, boardMissing] }
         boardTitle: { type: string }                     # absent when the caller cannot read the board
 ```
+
+**`tenant`** (#524 Part A): the PulsusDB tenant binding the rule queries, by slug. It is checked
+against the organisation's bindings at save (`rule.tenant.unknown`); absent means the
+organisation's default binding (the bootstrap's `default_tenant`, first by slug), resolved
+at evaluation (row 5) so an exported rule stays portable.
+
+**Validation (#524 Part A).** Go (`internal/alerting/spec`) and TS (`client/src/alerts/spec.ts`)
+run the same three passes over the same fixtures (`wire/fixtures/alert-rule-spec/`), each stopping
+the later ones: a raw pass on the bytes (invalid UTF-8, a leading BOM or an unpaired surrogate
+escape → `"" rule.text.malformed`); a shape pass in document order (`rule.json.{invalid,
+duplicateKey,unknownKey,required,null,type}`, `rule.text.nul` for U+0000 in any key or string,
+`rule.queries.planStepMs.{notInteger,outOfRange}` and `rule.links.source.boardVersion.{notInteger,
+outOfRange}` on the raw token within [minimum, 2^53 − 1], `rule.fanout.tooMany` for a second
+`fanOut`); then the rules, keyed `rule.<member>.<reason>` (`title.invalid`, `kind.unsupported`,
+`queries.lang.mixed`, `queries.expression.chained`, `condition.kind.mismatch`,
+`condition.<field>.required`/`unexpected`, `interval.min`, `labels.key.invalid`,
+`links.duplicate`, `links.origin.multiple`, `links.ref.unknown` and the rest of plan #524 §3.2).
+In v1 the kinds are `threshold` and `absence` and the conditions `threshold`, `range`, `change` and
+`noData`; the other kinds and conditions, and `sloRef`, are refused as `…unsupported` until their
+stores ship.
 
 | Route | `x-permission` | Purpose |
 |---|---|---|
@@ -1330,6 +1352,7 @@ credentials.
 | 1.3-rc | 2026-11-30 | Owner requirement (2026-11-30), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md): new §4.17 (authoring paths, links, link state, lifecycle, overlays, inline editor, promotion) with T16-030 to T16-035; §5.1 prefill takes `source` and `promote`; new §5.3 rule spec, link schema and routes; §6 `alert_rule_links`; §8 T16-036 authoring and link permissions; §10 authoring gates; Satisfies rows for ALR-088 to ALR-104, ALR-010 and ALR-040 extended |
 | 1.4-rc | 2026-12-01 | #543: §4.5 the evaluator and the backtest send no `rank`: a top-k evaluates per step (T07-032) |
 | 1.5-rc | 2026-12-02 | Owner direction (2026-12-02), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md): §4.2 one fenced alerting leader replaces sharded leases (T16-006 revised: guard with a share lock, token increments on acquisition only); new T16-037 (late and missed ticks, no backfill, Postgres time), T16-038 (idempotent delivery: keyed jobs, claim tokens, keys sent to endpoints), T16-039 (status API and metrics); §4.2.1 sharding later on the same lease; T16-011 watchdog on its own lease off the leader; §4.3 outbox idempotency key, ack columns written unfenced by API replicas; §4.6 grouper and §4.8 dispatcher on the leader, groups rebuilt from persisted times, T16-013 one fenced transaction; §4.9 residual duplicates per endpoint; §5.1 status route; §6, §7, §9, §10 (lease gates), §11, §12 updated. Removed: `evaluator_members`, `rule_shard_leases`, `dispatch_leases`, dispatcher sharding, and §9's "keep evaluating in memory with Postgres down". #568 plan review: §4.2 offset from a prompt `clock_timestamp()` sample; §10 `itest:lease-fencing` (held-clock guard case, commit counts) and `itest:lease-graceful-handover` (blocked pass cancelled, ≤ 2 s from SIGTERM) |
+| 1.6-rc | 2026-12-02 | #524 Part A (rule store and spec): §5.3 `AlertRuleSpec` gains optional `tenant` (a binding slug checked at save; absent = the default binding, resolved at evaluation), the validation passes and message keys, and the v1 kinds and conditions (others `…unsupported`); `RuleLinkStatus.state` and Table 4.17a gain `unverified` (saved, not yet checked; every link until #579) |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to
