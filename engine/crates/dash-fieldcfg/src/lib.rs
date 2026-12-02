@@ -7,8 +7,9 @@
 //! `vis.fields.defaults` (min and max on a line only), then every override whose matcher selects
 //! the field, in list order. Matchers read normalised names (U+000A, U+000D, U+2028 and U+2029 as a
 //! space): `name` the shown name or the label text, `regex` a full match of the shown name with the
-//! portable subset (`regex`, linear; `\d \D \w \W` rewritten as ASCII classes; a subject over 256
-//! code points never matches; a pattern that does not compile matches nothing), `type`, `query`.
+//! portable subset (`regex`, linear; R1 to R6 checked first, so a stored pattern outside the subset
+//! matches nothing in every engine; `\d \D \w \W` rewritten as ASCII classes; a subject over 256
+//! code points never matches), `type`, `query`.
 
 use std::collections::BTreeMap;
 
@@ -270,8 +271,158 @@ fn rust_pattern(p: &str) -> String {
     out
 }
 
-/// The compiled full match of a portable pattern, or None when it does not compile.
+/// The longest pattern, code points (R1), and the largest repeat bound (R5).
+const MAX_PATTERN: usize = 200;
+const MAX_REPEAT: u32 = 16;
+/// The characters a backslash may escape outside a class (R3), and inside one.
+const ESCAPES: &str = "dDwWtfv^$\\.*+?()[]{}|/";
+const CLASS_ESCAPES: &str = "dwtfv^$\\.*+?()[]{}|/-";
+
+fn terminator(c: char) -> bool {
+    matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
+}
+
+/// The length of `{n}`, `{n,}` or `{n,m}` at `r[i]` with n ≤ m ≤ 16 and no leading zero, or 0.
+fn repeat_length(r: &[char], i: usize) -> usize {
+    let mut j = i + 1;
+    let num = |j: &mut usize| -> Option<u32> {
+        let from = *j;
+        while r.get(*j).is_some_and(char::is_ascii_digit) {
+            *j += 1;
+        }
+        let len = *j - from;
+        if len == 0 || len > 3 || (len > 1 && r.get(from) == Some(&'0')) {
+            return None;
+        }
+        r.get(from..*j)?.iter().collect::<String>().parse().ok()
+    };
+    let Some(n) = num(&mut j).filter(|n| *n <= MAX_REPEAT) else {
+        return 0;
+    };
+    if r.get(j) == Some(&',') {
+        j += 1;
+        if r.get(j) != Some(&'}') {
+            match num(&mut j) {
+                Some(m) if m <= MAX_REPEAT && m >= n => {}
+                _ => return 0,
+            }
+        }
+    }
+    if r.get(j) == Some(&'}') { j + 1 - i } else { 0 }
+}
+
+/// The index after the class starting at `r[i]`, or None when R3 or R4 refuses it; an unclosed
+/// class ends the pattern (the compile refuses it, R7).
+fn class_end(r: &[char], i: usize) -> Option<usize> {
+    let mut j = i + 1;
+    if r.get(j) == Some(&'^') {
+        j += 1;
+    }
+    if r.get(j) == Some(&']') {
+        return None;
+    }
+    while let Some(&c) = r.get(j) {
+        if terminator(c) || c == '[' {
+            return None;
+        }
+        if c == '\\' {
+            if !r.get(j + 1).is_some_and(|e| CLASS_ESCAPES.contains(*e)) {
+                return None;
+            }
+            j += 2;
+            continue;
+        }
+        if c == ']' {
+            return Some(j + 1);
+        }
+        if matches!(c, '&' | '-' | '~') && r.get(j + 1) == Some(&c) {
+            return None;
+        }
+        j += 1;
+    }
+    Some(r.len())
+}
+
+/// Whether R1 to R6 accept `p` (T28-002; the client's `syntaxIssue`, the server's
+/// `portableSyntax`), plus the nested repetition R7 refuses (`a**`, `a{2}{3}`).
+fn portable_syntax(p: &str) -> bool {
+    let r: Vec<char> = p.chars().collect();
+    if r.is_empty() || r.len() > MAX_PATTERN {
+        return false;
+    }
+    let mut groups: Vec<bool> = Vec::new();
+    let mut quantified_group = false;
+    let mut after_repeat = false;
+    let mut i = 0;
+    while let Some(&c) = r.get(i) {
+        if terminator(c) {
+            return false;
+        }
+        let mut closed = false;
+        let mut repeat = false;
+        match c {
+            '\\' => {
+                if !r.get(i + 1).is_some_and(|e| ESCAPES.contains(*e)) {
+                    return false;
+                }
+                i += 2;
+            }
+            '[' => match class_end(&r, i) {
+                Some(end) => i = end,
+                None => return false,
+            },
+            ']' | '}' => return false,
+            '(' => {
+                if r.get(i + 1) == Some(&'?') {
+                    if r.get(i + 2) != Some(&':') {
+                        return false;
+                    }
+                    i += 3;
+                } else {
+                    i += 1;
+                }
+                groups.push(false);
+            }
+            ')' => {
+                if let Some(q) = groups.pop() {
+                    if q && let Some(top) = groups.last_mut() {
+                        *top = true;
+                    }
+                    quantified_group = q;
+                    closed = true;
+                }
+                i += 1;
+            }
+            '*' | '+' | '?' | '{' => {
+                let len = if c == '{' { repeat_length(&r, i) } else { 1 };
+                if len == 0 || quantified_group || after_repeat {
+                    return false;
+                }
+                if let Some(top) = groups.last_mut() {
+                    *top = true;
+                }
+                i += len;
+                if r.get(i) == Some(&'?') {
+                    i += 1;
+                }
+                repeat = true;
+            }
+            _ => i += 1,
+        }
+        if !closed {
+            quantified_group = false;
+        }
+        after_repeat = repeat;
+    }
+    true
+}
+
+/// The compiled full match of a portable pattern, or None when the portable rules refuse it or
+/// it does not compile: a stored pattern outside the subset matches nothing, as in the browser.
 fn compile(pattern: &str) -> Option<regex::Regex> {
+    if !portable_syntax(pattern) {
+        return None;
+    }
     regex::Regex::new(&format!("^(?:{})$", rust_pattern(pattern))).ok()
 }
 

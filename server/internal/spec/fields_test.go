@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -127,5 +128,57 @@ func TestFieldsRules(t *testing.T) {
 				t.Errorf("%s = %q, want %q", c.fields, got, c.want)
 			}
 		})
+	}
+}
+
+// unit:field-format-parity (#421 review r1, T28-002): the stored patterns of resolve.json's
+// "invalid-*" cases that match no field in the browser and the engine are refused here too, and
+// every other regex override of the corpus is valid.
+func TestResolveCorpusPatterns(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "api", "fixtures", "field-config", "resolve.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Name string `json:"name"`
+		Vis  struct {
+			Fields struct {
+				Overrides []struct {
+					Match FieldMatcher `json:"match"`
+				} `json:"overrides"`
+			} `json:"fields"`
+		} `json:"vis"`
+		Want []struct {
+			MatchedBy []int `json:"matchedBy"`
+		} `json:"want"`
+	}
+	if err := json.Unmarshal(b, &cases); err != nil {
+		t.Fatal(err)
+	}
+	refused := 0
+	for _, c := range cases {
+		invalid := strings.HasPrefix(c.Name, "invalid-")
+		matched := map[int]bool{}
+		for _, w := range c.Want {
+			for _, i := range w.MatchedBy {
+				matched[i] = true
+			}
+		}
+		for i, o := range c.Vis.Fields.Overrides {
+			if o.Match.By != "regex" || o.Match.Pattern == nil {
+				continue
+			}
+			p := *o.Match.Pattern
+			want := invalid && !matched[i]
+			if got := portableRegexIssue(p); got != want {
+				t.Errorf("%s: portableRegexIssue(%q) = %v, want %v", c.Name, p, got, want)
+			}
+			if want {
+				refused++
+			}
+		}
+	}
+	if refused < 6 {
+		t.Errorf("%d refused stored patterns, want at least 6", refused)
 	}
 }
