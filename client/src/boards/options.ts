@@ -368,6 +368,27 @@ export const OPTION_KEYS: Readonly<Record<PanelVisKind, readonly OptionKey[]>> =
   ],
 });
 
+/** The kinds whose OPTION_KEYS hold queryType (stub, #551). */
+export const INSTANT_KINDS = [
+  'stat',
+  'table',
+  'gauge',
+  'bullet',
+] as const satisfies readonly PanelVisKind[];
+
+/** Stub (#551). */
+export function runsInstant(_vis: {
+  readonly kind: string;
+  readonly options?: VisOptions | undefined;
+}): boolean {
+  return false;
+}
+
+/** Stub (#551). */
+export function instantIgnored(_vis: Parameters<typeof runsInstant>[0], _lang: string): boolean {
+  return false;
+}
+
 /**
  * The allowed values of the enum keys; `orientation` also allows `auto` on stat. `sort` and `mode`
  * are shared: a board list takes `boardListSort` and `boardListMode` instead (the Go

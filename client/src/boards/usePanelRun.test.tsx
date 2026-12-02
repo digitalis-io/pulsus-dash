@@ -704,3 +704,44 @@ describe('one fetch per identical request (refresh churn)', () => {
     instant.mockRestore();
   });
 });
+
+// #551 (T22-020, T21-012): a bar chart, pie, bar gauge or histogram with queryType instant sends one
+// instant query at the window's end and no range query; an instant run is not ranked (SRF-079).
+describe('instant bar chart, pie, bar gauge and histogram', () => {
+  const W = { fromMs: T0, toMs: T0 + H };
+  for (const kind of ['barchart', 'pie', 'bargauge', 'histogram'] as const) {
+    it(`an instant ${kind} sends one instant query at the window's end`, async () => {
+      const instant = vi.spyOn(StubApi.prototype, 'queryInstant');
+      const m = mount([panel('i', 'up', { kind, options: { queryType: 'instant' } })], W);
+      m.api.auto = answer(ONE);
+      await waitFor(() => {
+        expect(m.recs.get('i')?.run?.outcome).not.toBeNull();
+      });
+      expect(instant).toHaveBeenCalledTimes(1);
+      expect(instant.mock.calls[0]?.[1].atMs).toBe(W.toMs);
+      expect(m.api.calls).toHaveLength(0);
+      const result = m.recs.get('i')?.run?.outcome?.result;
+      expect(result?.kind === 'series' ? result.source : result?.kind).toBe('instant');
+      instant.mockRestore();
+    });
+  }
+
+  it('an instant bar chart of topk sends no rank', async () => {
+    const instant = vi.spyOn(StubApi.prototype, 'queryInstant');
+    const m = mount(
+      [panel('t', 'topk(3, up)', { kind: 'barchart', options: { queryType: 'instant' } })],
+      W,
+    );
+    m.api.auto = answer(ONE);
+    await waitFor(() => {
+      expect(m.recs.get('t')?.run?.outcome).not.toBeNull();
+    });
+    expect(instant).toHaveBeenCalledTimes(1);
+    expect(instant.mock.calls[0]?.[1]).not.toHaveProperty('rank');
+    expect(m.api.calls).toHaveLength(0);
+    const key = m.recs.get('t')?.run?.outcome?.key;
+    expect(key?.[6]).toBeNull();
+    expect(key?.[7]).toBe('instant');
+    instant.mockRestore();
+  });
+});

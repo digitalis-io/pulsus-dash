@@ -47,6 +47,8 @@ func TestE2ETranscripts(t *testing.T) {
 		// The Inspector set (#192).
 		"inspector-hist-sel", "inspector-hist", "inspector-logs-checkout", "inspector-logs-pivot-prod",
 		"inspector-logs-pivot", "inspector-logs-sel", "inspector-p99-prod", "inspector-p99", "inspector-two",
+		// The instant bar chart and histogram (#551 e2e:board-instant-kinds).
+		"instant-bars", "instant-pods",
 		"labels",
 		// The list legend at 6 rows (#295).
 		"legend-list-twelve",

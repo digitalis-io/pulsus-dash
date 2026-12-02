@@ -16,6 +16,8 @@ export interface SegmentedOption<K extends string> {
   readonly label: string;
   /** The option's accessible name, when its visible label is an abbreviation. */
   readonly ariaLabel?: string;
+  /** Stub (#551). */
+  readonly isDisabled?: boolean;
 }
 
 export interface SegmentedControlProps<K extends string> {

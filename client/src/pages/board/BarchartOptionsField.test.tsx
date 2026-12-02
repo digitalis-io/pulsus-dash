@@ -91,3 +91,26 @@ describe('unit:barchart-options-field', () => {
     expect(calls).toHaveLength(2);
   });
 });
+
+// #551 (T22-020): the Query type control comes first; Instant disables the Reducer (unused).
+describe('bar chart and pie: Query type; Instant disables Reducer', () => {
+  it('bar chart: Instant keeps the reducer, disables it; Range removes the key', async () => {
+    const { calls, user } = mount({ options: { reducer: 'mean' } });
+    const group = screen.getByRole('radiogroup', { name: 'Query type' });
+    expect(group.closest('fieldset')?.querySelector('[role="radiogroup"]')).toBe(group);
+    expect(trigger('Reducer')).not.toBeDisabled();
+    await user.click(within(group).getByRole('radio', { name: 'Instant' }));
+    expect(calls.at(-1)).toEqual({ reducer: 'mean', queryType: 'instant' });
+    expect(trigger('Reducer')).toBeDisabled();
+    expect(
+      screen.getByText('Each series’ value at the end of the time range; the reducer is not used'),
+    ).toBeInTheDocument();
+  });
+
+  it('bar chart: Range from an instant panel writes undefined', async () => {
+    const { calls, user } = mount({ options: { queryType: 'instant' } });
+    await user.click(screen.getByRole('radio', { name: 'Range' }));
+    expect(calls.at(-1)).toBeUndefined();
+    expect(calls).toHaveLength(1);
+  });
+});

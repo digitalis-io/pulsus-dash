@@ -58,3 +58,14 @@ describe('unit:bargauge-options-field', () => {
     expect(calls.at(-1)).toEqual({ mode: 'lcd', sort: 'worst', track: false, max: 100 });
   });
 });
+
+// #551 (T22-020): the Query type control comes first and writes queryType.
+describe('bar gauge and histogram: Query type writes queryType', () => {
+  it('bar gauge: Instant writes queryType', async () => {
+    const { calls, user } = mount();
+    const group = screen.getByRole('radiogroup', { name: 'Query type' });
+    expect(group.closest('fieldset')?.querySelector('[role="radiogroup"]')).toBe(group);
+    await user.click(within(group).getByRole('radio', { name: 'Instant' }));
+    expect(calls.at(-1)).toEqual({ queryType: 'instant' });
+  });
+});

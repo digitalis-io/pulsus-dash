@@ -27,4 +27,24 @@ describe('SegmentedControl', () => {
     await user.keyboard(' ');
     expect(onChange).toHaveBeenCalledWith('b');
   });
+
+  it('a disabled option is not selectable', async () => {
+    const onChange = vi.fn();
+    render(
+      <SegmentedControl
+        label="Letters"
+        options={[
+          { id: 'a', label: 'Alpha' },
+          { id: 'b', label: 'Beta', isDisabled: true },
+        ]}
+        value="a"
+        onChange={onChange}
+      />,
+    );
+    const beta = screen.getByRole('radio', { name: 'Beta' });
+    expect(beta).toBeDisabled();
+    await userEvent.setup().click(beta);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('radio', { name: 'Alpha' })).toBeEnabled();
+  });
 });

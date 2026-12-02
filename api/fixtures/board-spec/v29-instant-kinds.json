@@ -1,0 +1,109 @@
+{
+  "title": "Instant kinds",
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "Up now by instance",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "up"
+      },
+      "vis": {
+        "kind": "barchart",
+        "options": {
+          "queryType": "instant"
+        }
+      }
+    },
+    {
+      "id": "p-2",
+      "title": "Share now",
+      "grid": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "up"
+      },
+      "vis": {
+        "kind": "pie",
+        "options": {
+          "queryType": "instant",
+          "reducer": "mean"
+        }
+      }
+    },
+    {
+      "id": "p-3",
+      "title": "Bars now",
+      "grid": {
+        "x": 0,
+        "y": 8,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "up"
+      },
+      "vis": {
+        "kind": "bargauge",
+        "options": {
+          "queryType": "instant"
+        }
+      }
+    },
+    {
+      "id": "p-4",
+      "title": "Distribution now",
+      "grid": {
+        "x": 6,
+        "y": 8,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "up"
+      },
+      "vis": {
+        "kind": "histogram",
+        "options": {
+          "queryType": "instant",
+          "binMode": "width",
+          "binWidth": 10
+        }
+      }
+    },
+    {
+      "id": "p-5",
+      "title": "Up over range",
+      "grid": {
+        "x": 0,
+        "y": 16,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "up"
+      },
+      "vis": {
+        "kind": "barchart",
+        "options": {
+          "queryType": "range"
+        }
+      }
+    }
+  ],
+  "sections": []
+}

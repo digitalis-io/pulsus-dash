@@ -1,0 +1,21 @@
+{
+  "name": "instant-pods",
+  "provenance": {
+    "synthetic": "six pods at the window's end: an instant histogram bins one value per series"
+  },
+  "match": {
+    "method": "POST",
+    "paths": [
+      "/api/v1/query"
+    ],
+    "query": "inst_pods"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Pulsus-Query-Id": "fake-instant-pods-1"
+    },
+    "body": {"status":"success","data":{"resultType":"vector","result":[{"metric":{"pod":"p1"},"value":[1767229200,"5"]},{"metric":{"pod":"p2"},"value":[1767229200,"12"]},{"metric":{"pod":"p3"},"value":[1767229200,"15"]},{"metric":{"pod":"p4"},"value":[1767229200,"18"]},{"metric":{"pod":"p5"},"value":[1767229200,"25"]},{"metric":{"pod":"p6"},"value":[1767229200,"27"]}]}}
+  }
+}
