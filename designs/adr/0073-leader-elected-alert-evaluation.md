@@ -56,8 +56,9 @@ UPDATE job_leases SET renewed_at = now(), expires_at = now() + $ttl
  WHERE job_key = $key AND holder = $me AND fencing = $f AND expires_at > now()
 RETURNING expires_at, now();
 
--- release (SIGTERM): immediately acquirable; wakes the candidates
-UPDATE job_leases SET expires_at = '-infinity' WHERE job_key = $key AND holder = $me AND fencing = $f;
+-- release (SIGTERM): immediately acquirable; wakes the candidates. By holder, not token: holder ids
+-- are unique per process, so it also releases a lease whose acquire committed but whose reply was lost
+UPDATE job_leases SET expires_at = '-infinity' WHERE job_key = $key AND holder = $me AND expires_at > now();
 NOTIFY dash_alerting_lease, 'alerting/leader';
 
 -- guard: the first statement of every leader write transaction
@@ -71,6 +72,7 @@ SELECT 1 FROM job_leases
 | `alerting.lease.ttl` | 15 s | ≥ 3 × renew and ≥ renew + 5 s (so the local deadline leaves room for a retry); ttl + poll + 3 s ≤ 30 s (the minimum rule interval) |
 | `alerting.lease.renew` | 5 s | 1 s to 10 s |
 | `alerting.lease.poll` | 2 s, ±25 % jitter, plus an immediate try on `NOTIFY dash_alerting_lease` | 0.5 s to 10 s |
+| Candidate attempt | Acquire runs in its own transaction with `statement_timeout = '500ms'`; a `NOTIFY` arriving during an attempt cancels it and starts a new one at once | so a notified standby acquires within 0.5 s |
 | Expiry-timed try | A candidate whose attempt found the lease held with `expires_at − now()` shorter than its next poll also tries at `expires_at` + 0–100 ms, armed on the monotonic clock from the statement's send time (`send + (expires_at − now())`, never later than the true expiry) | crash takeover ≤ ttl + 0.1 s after the last renewal, not ttl + poll |
 | Leader write transaction | ≤ 2 s: `SET LOCAL statement_timeout = '2s'` and a 2 s context deadline on the transaction | so a share lock never holds a renewal back for more than 2 s |
 | Local deadline | monotonic time at which the last successful renewal was *sent* + ttl − 3 s | |
@@ -181,6 +183,8 @@ ticks and the watchdog (3 intervals) make the gap visible.
 1. Stop starting ticks and dispatches. 2. Cancel the work in flight at once: its fenced
 transactions roll back and the successor runs those ticks late. 3. Release the lease and `NOTIFY`.
 The release runs on a connection reserved for it and preempts any lease statement in flight;
+if a lease statement was in flight, the release is repeated once that statement's 500 ms server
+timeout has passed, so an acquire that committed during shutdown is released too;
 steps 1 to 3 take ≤ 0.6 s, so a standby woken by the `NOTIFY` leads within 2 s of SIGTERM. A
 stale pass can never write again: its writes are bound to its own term's token and cancellation.
 4. Delivery workers finish sends in flight up to their timeout and record them; unfinished claims
