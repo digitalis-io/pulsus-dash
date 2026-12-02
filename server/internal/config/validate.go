@@ -31,6 +31,10 @@ var (
 	errTenantCon  = "must be between 1 and 1024"
 	errHTTP2Total = "must be between 6 and 64"
 	errHTTP2Low   = "must be at least 1 and less than client.http2_in_flight"
+	errLeaseRenew = "must be between 1s and 10s"
+	errLeasePoll  = "must be between 500ms and 10s"
+	errLeaseTTL   = "must be at least 3 × alerting.lease.renew and at least alerting.lease.renew + 5s"
+	errLeaseTotal = "ttl + poll + 3s must not exceed 30s (the minimum rule interval)"
 	errWeakCreds  = "the PulsusDB password must be at least 8 characters and must not be a number" // #nosec G101 -- a message, not a credential
 )
 
@@ -72,11 +76,37 @@ func (c *Config) validate() error {
 	if n := c.Client.HTTP2LowInFlight; n < 1 || n >= c.Client.HTTP2InFlight {
 		return &Error{Key: "client.http2_low_in_flight", Msg: errHTTP2Low}
 	}
+	if err := c.Alerting.Lease.validate(c.AllowInlineSecrets); err != nil {
+		return err
+	}
 	if !slices.Contains(logLevels, c.Log.Level) {
 		return &Error{Key: "log.level", Msg: errLogLevel}
 	}
 	if !slices.Contains(logFormats, c.Log.Format) {
 		return &Error{Key: "log.format", Msg: errLogFormat}
+	}
+	return nil
+}
+
+// validate checks the lease bounds of ADR-0073 §2, in the order of plan #568 §3.7.
+func (l AlertingLease) validate(allowInline bool) error {
+	renew, poll, ttl := time.Duration(l.Renew), time.Duration(l.Poll), time.Duration(l.TTL)
+	if renew < time.Second || renew > 10*time.Second {
+		return &Error{Key: "alerting.lease.renew", Msg: errLeaseRenew}
+	}
+	if poll < 500*time.Millisecond || poll > 10*time.Second {
+		return &Error{Key: "alerting.lease.poll", Msg: errLeasePoll}
+	}
+	if l.DSNRef != "" {
+		if err := l.DSNRef.check(allowInline); err != nil {
+			return &Error{Key: "alerting.lease.dsn_ref", Msg: err.Error()}
+		}
+	}
+	if ttl < 3*renew || ttl < renew+5*time.Second {
+		return &Error{Key: "alerting.lease.ttl", Msg: errLeaseTTL}
+	}
+	if ttl+poll+3*time.Second > 30*time.Second {
+		return &Error{Key: "alerting.lease.ttl", Msg: errLeaseTotal}
 	}
 	return nil
 }

@@ -164,6 +164,8 @@ func defaults() *Config {
 		Pulsusdb:   PulsusDB{TenantConcurrency: 16},
 		Bootstrap:  Bootstrap{OrgSlug: "default", OrgName: "Default organisation"},
 		Client:     Client{HTTP2InFlight: 16, HTTP2LowInFlight: 10},
-		Log:        Log{Level: "info", Format: "json"},
+		Alerting: Alerting{Lease: AlertingLease{TTL: Duration(15 * time.Second), Renew: Duration(5 * time.Second),
+			Poll: Duration(2 * time.Second)}},
+		Log: Log{Level: "info", Format: "json"},
 	}
 }

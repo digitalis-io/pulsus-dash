@@ -40,7 +40,8 @@ func cmdConfigCheck(e runEnv, args []string) int {
 	for _, r := range []struct {
 		key string
 		ref config.SecretRef
-	}{{"postgres.app_url_ref", cfg.Postgres.AppURLRef}, {"postgres.owner_url_ref", cfg.Postgres.OwnerURLRef}} {
+	}{{"postgres.app_url_ref", cfg.Postgres.AppURLRef}, {"postgres.owner_url_ref", cfg.Postgres.OwnerURLRef},
+		{"alerting.lease.dsn_ref", cfg.Alerting.Lease.DSNRef}} {
 		if r.ref == "" {
 			continue
 		}
