@@ -363,3 +363,8 @@ export function stackedOf(series: readonly SeriesFrame[], style: LineStyle): Sta
   }
   return f;
 }
+
+/** Stub (plan #411 U8). */
+export function styleSignature(_spec: VisSpec): string | null {
+  return '';
+}

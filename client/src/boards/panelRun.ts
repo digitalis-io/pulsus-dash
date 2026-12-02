@@ -385,6 +385,11 @@ function spansDecades(data: Extract<FrameData, { kind: 'series' }>): boolean {
   return min !== Infinity && max > min * 10 ** AUTO_LOG_DECADES;
 }
 
+/** Stub (plan #411 U9). */
+export function implicitNulls(_r: ExploreResult | undefined): 'gap' | 'zero' {
+  return 'zero';
+}
+
 export function withStyle(
   spec: VisSpec,
   panelVis: DataPanelSpec['vis'],
