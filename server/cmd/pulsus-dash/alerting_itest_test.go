@@ -50,7 +50,7 @@ func (d *leaseDB) start(t *testing.T, extra ...string) *replica {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(exe)
+	cmd := exec.Command(exe) //nolint:gosec // this test binary, re-executed as serve
 	cmd.Env = append(append(os.Environ(), d.env...), append([]string{"DASH_ITEST_CHILD=serve", "DASH_ITEST_CHILD_CONFIG=" + d.cfg}, extra...)...)
 	r := &replica{cmd: cmd, stderr: &lockedBuffer{}, done: make(chan error, 1)}
 	cmd.Stdout = r.stderr
@@ -62,8 +62,8 @@ func (d *leaseDB) start(t *testing.T, extra ...string) *replica {
 	t.Cleanup(func() {
 		_ = cmd.Process.Signal(syscall.SIGCONT)
 		_ = cmd.Process.Kill()
-		<-r.done
-		r.done <- nil
+		err := <-r.done
+		r.done <- err
 		if t.Failed() {
 			t.Logf("replica %d output:\n%s", cmd.Process.Pid, r.stderr.String())
 		}

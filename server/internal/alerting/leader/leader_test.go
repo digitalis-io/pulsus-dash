@@ -76,7 +76,10 @@ func (f *fakeStore) Release(context.Context, string, uuid.UUID) (bool, error) {
 	f.rec("release")
 	return true, nil
 }
-func (f *fakeStore) Terminate(context.Context, int32) (bool, error) { f.rec("terminate"); return true, nil }
+func (f *fakeStore) Terminate(context.Context, int32) (bool, error) {
+	f.rec("terminate")
+	return true, nil
+}
 func (f *fakeStore) Listen(ctx context.Context, _ chan<- struct{}) error {
 	if f.openErr != nil {
 		return f.openErr
