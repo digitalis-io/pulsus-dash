@@ -26,6 +26,47 @@ import {
   type PanelRows,
 } from './reduce';
 import { thresholdLines, type Thresholds } from './thresholds';
+import type {
+  CategoryPlan,
+  Group,
+  GroupCap,
+  GroupedMark,
+  GroupMode,
+  Pile,
+  Scaled,
+} from './barGroups';
+
+/** A grouped or stacked bar chart's model (T22 §4.9, #434): once per result and options. */
+export interface GroupedModel {
+  readonly by: string;
+  readonly mode: GroupMode;
+  readonly marks: readonly GroupedMark[];
+  /** In group order. */
+  readonly groups: readonly Group[];
+  readonly cap: GroupCap;
+  /** Sorted. */
+  readonly categories: readonly CategoryPlan[];
+}
+
+/** A grouped or stacked bar chart's fit in a cell (T22 §4.9, #434): what E2 draws. */
+export interface GroupedFit {
+  /** `stacked` when percent fell back. */
+  readonly mode: GroupMode;
+  readonly percentFallback: boolean;
+  /** The category band, CSS px. */
+  readonly band: number;
+  /** In units of `valueScale`: within [−1, 1]. */
+  readonly domain: ValueRange;
+  readonly valueScale: Scaled;
+  readonly spanUnits: number;
+  /** The drawn groups. */
+  readonly groups: readonly Group[];
+  readonly categories: readonly {
+    readonly plan: CategoryPlan;
+    readonly bars: readonly { readonly mark: CategoryRow; readonly slot: number }[];
+    readonly pile: Pile | null;
+  }[];
+}
 
 export interface BarchartModel {
   /** `valueRange` unset here; the title is set per call. */
@@ -42,6 +83,8 @@ export interface BarchartModel {
   readonly max: number | undefined;
   /** The input, kept for `summaryFacts`. */
   readonly result: Exclude<ExploreResult, { kind: 'string' }>;
+  /** The groups (T22 §4.9); null without `groupBy`. */
+  readonly groups: GroupedModel | null;
 }
 
 export type BarchartFit =
@@ -66,6 +109,20 @@ export type BarchartFit =
       readonly coverage: Coverage;
       readonly rows: PanelRows;
       readonly facts: SummaryFacts;
+    }
+  | {
+      readonly notice: 'groupedPending';
+      readonly cap: number;
+      readonly text: string;
+      readonly coverage: Coverage;
+      readonly rows: PanelRows;
+      readonly facts: SummaryFacts;
+      readonly grouped: GroupedFit;
+      readonly planned: {
+        readonly data: Extract<FrameData, { kind: 'categories' }>;
+        readonly rows: PanelRows;
+        readonly coverage: Coverage;
+      };
     };
 
 /**
@@ -120,6 +177,7 @@ export function barchartModel(
     min: b.min,
     max: b.max,
     result: r,
+    groups: null,
   };
 }
 

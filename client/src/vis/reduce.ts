@@ -48,8 +48,11 @@ function codeUnitOrder(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/** The bar cap for a category extent: min(200, ⌊extent / 14⌋); 0 without an extent. */
-export function barCap(plotExtentCss: number): number {
+/**
+ * The bar cap for a category extent: min(200, ⌊extent / band⌋), the band 14 px unless given (a
+ * grouped bar chart's is wider, T22-035); 0 without an extent.
+ */
+export function barCap(plotExtentCss: number, bandPx: number = BAND_PX): number {
   if (!(plotExtentCss > 0)) return 0;
   return Math.min(BAR_CAP, Math.floor(plotExtentCss / BAND_PX));
 }
@@ -137,7 +140,11 @@ export function reduceSeries(s: SeriesFrame, r: Reducer): number {
  * included, whose value varies across the series (absence counts as a value); null with fewer
  * than 2 series, or when no key or several keys vary.
  */
-export function effectiveLabel(series: readonly SeriesFrame[], categoryBy: string): string | null {
+export function effectiveLabel(
+  series: readonly SeriesFrame[],
+  categoryBy: string,
+  exclude: string | null = null,
+): string | null {
   if (categoryBy !== '') return categoryBy;
   if (series.length < 2) return null;
   const keys = new Set<string>();
@@ -156,7 +163,7 @@ export function effectiveLabel(series: readonly SeriesFrame[], categoryBy: strin
  * A raw category value as a name: `JSON.stringify` when it could read as a marker — `other`, a
  * ` (<digits>)` ending, a leading `"` or a control character (T22-004 final pass (1)).
  */
-function shownRaw(v: string): string {
+export function shownRaw(v: string): string {
   const reserved = v === 'other' || / \(\d+\)$/.test(v) || v.startsWith('"') || /\p{Cc}/u.test(v);
   return reserved ? JSON.stringify(v) : v;
 }
@@ -322,6 +329,8 @@ export function categoryRows(
     thresholds: Thresholds | null;
     /** The legend name template (#204): the base names; absent = none. */
     legendFormat?: string | null;
+    /** A label the effective label is never (a bar chart's `groupBy`, T22-035); absent = none. */
+    exclude?: string | null;
   },
 ): CategoryResult {
   const cur = reducedSeries(r, o.reducer);
@@ -358,7 +367,7 @@ function isNonOk(s: State | null): s is ThresholdState {
 }
 
 /** The worst non-OK state of `marks` by `SEVERITY`; null when none is non-OK. */
-function worstOf(marks: readonly Mark[]): ThresholdState | null {
+function worstOf(marks: readonly Pick<Mark, 'state'>[]): ThresholdState | null {
   let worst: ThresholdState | null = null;
   for (const m of marks)
     if (isNonOk(m.state) && (worst === null || SEVERITY[m.state] > SEVERITY[worst]))
@@ -366,7 +375,10 @@ function worstOf(marks: readonly Mark[]): ThresholdState | null {
   return worst;
 }
 
-export interface Capped<M extends Mark> {
+/** What a cap compares and keeps by: a value and a state (a mark, or a grouped category). */
+export type Cappable = Pick<Mark, 'value' | 'state'>;
+
+export interface Capped<M extends Cappable> {
   /** In sort order. */
   readonly drawn: M[];
   readonly kept: { readonly min: boolean; readonly max: boolean; readonly worst: number };
@@ -380,7 +392,11 @@ const NOTHING_KEPT = Object.freeze({ min: false, max: false, worst: 0 });
  * non-OK state up to max(1, ⌊cap/10⌋), then the rest in sort order. Drawn rows keep the sort
  * order; `kept.worst` is the number of drawn worst-state rows.
  */
-export function capMarks<M extends Mark>(sorted: readonly M[], cap: number): Capped<M> {
+export function capMarks<M extends Cappable>(
+  sorted: readonly M[],
+  cap: number,
+  cmp?: (a: M, b: M) => number,
+): Capped<M> {
   if (sorted.length <= cap) return { drawn: [...sorted], kept: NOTHING_KEPT };
   if (cap <= 0) return { drawn: [], kept: NOTHING_KEPT };
   let maxAt = -1;

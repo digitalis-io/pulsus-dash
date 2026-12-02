@@ -840,7 +840,7 @@ export function histogramOptions(o: VisOptions | undefined): HistogramPanelOptio
     binWidth: binMode === 'width' ? (o?.binWidth ?? null) : null,
     scale: o?.scale ?? 'linear',
     groupBy: groupBy === '' ? null : groupBy,
-    groupMode: o?.groupMode ?? 'stack',
+    groupMode: o?.groupMode === 'overlay' ? 'overlay' : 'stack',
     cumulative: o?.cumulative ?? 'none',
   };
 }

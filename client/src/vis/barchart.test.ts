@@ -5,10 +5,30 @@
 import { describe, expect, it } from 'vitest';
 import { BAR_LABEL_HEIGHT, BOTTOM, categoryExtent } from '../engine/canvas2d/layout';
 import { barLayout, minPlotPx } from '../engine/canvas2d/barLayout';
-import { BY_VERSION, COMPLETE, byVersion, fkey, instant } from '../test/categoryFixtures';
+import {
+  BY_VERSION,
+  COMPLETE,
+  GROUPED10,
+  GROUPED_PODS,
+  byVersion,
+  fkey,
+  grouped,
+  groupedRange,
+  instant,
+  type InstantSpec,
+} from '../test/categoryFixtures';
 import { valueText } from '../engine/canvas2d/barLayout';
 import type { ExploreResult } from './autovis';
+import type { VisOptions } from '../api/types';
 import { barchartModel, fitBarchart, type BarchartFit, type BarchartModel } from './barchart';
+import {
+  compareScaled,
+  inUnits,
+  scaledSum,
+  scaledValue,
+  stackPile,
+  type Segment,
+} from './barGroups';
 import { coverageText, panelRows, summaryFacts } from './reduce';
 import type { Thresholds } from './thresholds';
 
@@ -26,7 +46,7 @@ function model(o: { options?: Parameters<typeof barchartModel>[1]['options'] } =
   });
 }
 
-const stage = (f: BarchartFit): string => (f.notice === 'tooSmall' ? 'tooSmall' : f.hidden);
+const stage = (f: BarchartFit): string => (f.notice === null ? f.hidden : f.notice);
 
 /** The plot dimension along the value axis of a mounted fit. */
 function valueDim(m: BarchartModel, f: BarchartFit, w: number, h: number): number {
@@ -242,3 +262,329 @@ describe('the bar chart unit', () => {
     expect(valueText(row, m.spec)).toBe('38 %');
   });
 });
+
+// ---- Grouped and stacked bars (plan #434 §5; T22-035 to T22-037) ----
+
+/** `x` after asserting it is set (an assertion failure, not a TypeError, when it is not). */
+function must<T>(x: T | null | undefined): T {
+  expect(x).not.toBeNull();
+  expect(x).toBeDefined();
+  if (x === null || x === undefined) throw new Error('unset');
+  return x;
+}
+
+function gmodel(r: ExploreResult, options: VisOptions, thresholds: Thresholds | null = null) {
+  return barchartModel(r as Result, { title: 'G', unit: { kind: 'none' }, options, thresholds });
+}
+
+/** The interim fit of a grouped panel (§4.3), asserted. */
+function pending(f: BarchartFit): Extract<BarchartFit, { notice: 'groupedPending' }> {
+  expect(f.notice).toBe('groupedPending');
+  if (f.notice !== 'groupedPending') throw new Error(`notice ${String(f.notice)}`);
+  return f;
+}
+
+/** A cell whose category extent is `e` (no thresholds), 600 px wide. */
+const cellOf = (e: number, width = 600) => ({ width, height: e + 8 + BOTTOM });
+
+const groupNames = (m: BarchartModel): string[] => must(m.groups).groups.map((g) => g.name);
+const catNames = (m: BarchartModel): string[] => must(m.groups).categories.map((c) => c.name);
+
+describe('unit:grouped-plan', () => {
+  it('groups and order: categories by value, groups by Σ|v|, bars keyed by series', () => {
+    const m = gmodel(grouped(), { groupBy: 'region' });
+    expect(m.label).toBe('version');
+    expect(catNames(m)).toEqual(['2.31', '2.29', '2.33', '2.30', '2.32']);
+    expect(groupNames(m)).toEqual(['eu', 'us', 'ap']);
+    const f = pending(fitBarchart(m, { width: 600, height: 240 }, m6));
+    expect(f.grouped.band).toBe(18);
+    expect(f.cap).toBe(Math.floor(categoryExtent(m.spec, 600, 240) / 18));
+    const first = must(f.grouped.categories[0]);
+    expect(first.bars.map((b) => [b.mark.labels['region'], b.slot])).toEqual([
+      ['eu', 0],
+      ['us', 1],
+      ['ap', 2],
+    ]);
+    const keys = new Map(m.all.map((r) => [r.key, r]));
+    for (const c of f.grouped.categories)
+      for (const b of c.bars) expect(keys.get(b.mark.key)).toBe(b.mark);
+    const asc = gmodel(grouped(), { groupBy: 'region', sort: 'valueAsc' });
+    expect(must(asc.groups).categories.map((c) => c.value)).toEqual([3, 7, 15, 40, 120]);
+  });
+
+  it('slot duplicates become groups told apart by their labels', () => {
+    const m = gmodel(instant(GROUPED_PODS), { categoryBy: 'version', groupBy: 'region' });
+    const g = must(m.groups);
+    expect(g.groups.map((x) => x.name)).toEqual(['us', 'eu · pod="a"', 'eu', 'eu · pod="b"', 'ap']);
+    expect(g.groups.map((x) => scaledValue(x.magnitude).value)).toEqual([92.5, 70, 65, 50, 46.25]);
+    expect(g.marks).toHaveLength(16);
+  });
+
+  it('an absent group and the literal value `region absent` are two groups', () => {
+    const r = instant([
+      { labels: { version: '2.31' }, value: 5 },
+      { labels: { version: '2.31', region: 'region absent' }, value: 3 },
+    ]);
+    const m = gmodel(r, { categoryBy: 'version', groupBy: 'region', groupMode: 'stacked' });
+    const g = must(m.groups);
+    expect(g.groups.map((x) => x.key)).toEqual(['["g",["a"]]', '["g",["v","region absent"]]']);
+    expect(g.groups.map((x) => x.name)).toEqual(['region absent', '"region absent"']);
+    const f = pending(fitBarchart(m, { width: 600, height: 240 }, m6));
+    expect(scaledValue(must(must(f.grouped.categories[0]).pile).total).value).toBe(8);
+  });
+
+  it('an empty category value and an absent one are two categories', () => {
+    const r = instant([
+      { labels: { version: '', region: 'eu' }, value: 4 },
+      { labels: { region: 'eu' }, value: 6 },
+    ]);
+    const m = gmodel(r, { categoryBy: 'version', groupBy: 'region' });
+    const cats = must(m.groups).categories.map((c) => [c.name, c.value]);
+    expect(Object.fromEntries(cats)).toEqual({ 'version=""': 4, 'version absent': 6 });
+  });
+
+  it('a literal group value equal to a generated name stays its own group', () => {
+    const specs: InstantSpec[] = [
+      ...GROUPED_PODS,
+      { labels: { version: '2.30', region: 'eu · pod="a"' }, value: 9 },
+    ];
+    const m = gmodel(instant(specs), { categoryBy: 'version', groupBy: 'region' });
+    const g = must(m.groups);
+    expect(g.groups).toHaveLength(6);
+    const twins = g.groups
+      .filter((x) => x.name.startsWith('eu · pod="a" ('))
+      .sort((a, b) => (a.name < b.name ? -1 : 1));
+    expect(twins.map((x) => [x.name, x.key.slice(0, 4), scaledValue(x.magnitude).value])).toEqual([
+      ['eu · pod="a" (1)', '["d"', 70],
+      ['eu · pod="a" (2)', '["g"', 9],
+    ]);
+  });
+
+  it('the category cap runs on stacked totals, keeping max and min', () => {
+    const m = gmodel(grouped(), { groupBy: 'region', groupMode: 'stacked' });
+    const f = pending(fitBarchart(m, cellOf(35), m6));
+    expect(f.cap).toBe(2);
+    expect(f.grouped.categories.map((c) => c.plan.name)).toEqual(['2.31', '2.32']);
+    expect(f.grouped.categories.map((c) => scaledValue(c.plan.total).value)).toEqual([210, 5.25]);
+    expect(coverageText(f.planned.coverage)).toContain('showing 2 of 5 categories; kept min, max');
+  });
+
+  it('a range result reduced by max groups as the instant one', () => {
+    const r = gmodel(groupedRange(), { groupBy: 'region', reducer: 'max' });
+    const i = gmodel(grouped(), { groupBy: 'region' });
+    expect(catNames(r)).toEqual(catNames(i));
+    expect(groupNames(r)).toEqual(groupNames(i));
+    expect(must(r.groups).categories.map((c) => c.value)).toEqual(
+      must(i.groups).categories.map((c) => c.value),
+    );
+  });
+
+  it("ungrouped: today's model and fit", () => {
+    const plain = gmodel(byVersion(), {});
+    const none = gmodel(byVersion(), { groupBy: null });
+    expect(none.groups).toBeNull();
+    expect(plain.groups).toBeNull();
+    expect(none).toEqual(plain);
+    const size = { width: 600, height: 240 };
+    expect(fitBarchart(none, size, m6)).toEqual(fitBarchart(plain, size, m6));
+    expect(fitBarchart(none, size, m6).notice).toBeNull();
+  });
+
+  it('2 000 series: model and fit within 16 ms (median of 5)', () => {
+    const specs: InstantSpec[] = [];
+    for (let c = 0; c < 200; c++)
+      for (let g = 0; g < 10; g++)
+        specs.push({
+          labels: { version: `v${String(c)}`, region: `r${String(g)}` },
+          value: c * 10 + g,
+        });
+    const r = instant(specs);
+    const times: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      const t0 = performance.now();
+      const m = gmodel(r, { groupBy: 'region' });
+      pending(fitBarchart(m, { width: 1200, height: 900 }, m6));
+      times.push(performance.now() - t0);
+    }
+    times.sort((a, b) => a - b);
+    expect(must(times[2])).toBeLessThanOrEqual(16);
+  });
+});
+
+describe('unit:group-cap (fit)', () => {
+  it('table: omitted groups stay in the table as not drawn', () => {
+    const m = gmodel(instant(GROUPED10), { groupBy: 'region' });
+    const f = pending(fitBarchart(m, { width: 600, height: 2000 }, m6));
+    expect(f.grouped.groups.map((g) => g.name)).toEqual(['r9', 'r8', 'r1', 'r2', 'r0', 'r3', 'r4']);
+    const rows = f.planned.rows.rows;
+    expect(rows).toHaveLength(50);
+    const omitted = rows.filter((x) => ['r5', 'r6', 'r7'].includes(x.mark.labels['region'] ?? ''));
+    expect(omitted).toHaveLength(15);
+    expect(omitted.every((x) => x.cells[4] === 'no')).toBe(true);
+    expect(rows.filter((x) => x.cells[4] === 'yes')).toHaveLength(35);
+  });
+
+  it('stacked: no group cap', () => {
+    const m = gmodel(instant(GROUPED10), { groupBy: 'region', groupMode: 'stacked' });
+    expect(must(m.groups).cap.omitted).toEqual([]);
+    expect(must(m.groups).cap.drawn).toHaveLength(10);
+    const f = pending(fitBarchart(m, { width: 600, height: 2000 }, m6));
+    expect(f.planned.coverage.groups).toBeUndefined();
+  });
+});
+
+const ext = (ss: readonly Segment[]) => ss.map((s) => [s.from, s.to]);
+
+/** One category `x`, a part per value in groups g0, g1, …. */
+const oneCategory = (values: readonly number[]) =>
+  instant(values.map((value, i) => ({ labels: { c: 'x', g: `g${String(i)}` }, value })));
+
+describe('unit:stack-other (fit)', () => {
+  it('1e308: percent shares and stacked extents stay finite', () => {
+    const r = oneCategory([1e308, 1e308]);
+    const pc = pending(
+      fitBarchart(
+        gmodel(r, { categoryBy: 'c', groupBy: 'g', groupMode: 'percent' }),
+        cellOf(200),
+        m6,
+      ),
+    );
+    const pp = must(must(pc.grouped.categories[0]).pile);
+    expect(ext(pp.up)).toEqual([
+      [0, 0.5],
+      [0.5, 1],
+    ]);
+    const st = pending(
+      fitBarchart(
+        gmodel(r, { categoryBy: 'c', groupBy: 'g', groupMode: 'stacked' }),
+        cellOf(200),
+        m6,
+      ),
+    );
+    expect(st.grouped.valueScale).toEqual({ scale: 1e308, sum: 2 });
+    expect(st.grouped.domain).toEqual({ min: 0, max: 1 });
+    const sp = must(must(st.grouped.categories[0]).pile);
+    expect(ext(sp.up)).toEqual([
+      [0, 0.5],
+      [0.5, 1],
+    ]);
+    expect(sp.atLeast).toBe(true);
+    for (const s of sp.up) expect(Number.isFinite(s.from) && Number.isFinite(s.to)).toBe(true);
+  });
+
+  it('mixed-sign huge: the domain is [−1, 1] and every part keeps its size', () => {
+    const r = oneCategory([6e307, 4e307, -6e307, -4e307]);
+    const f = pending(
+      fitBarchart(
+        gmodel(r, { categoryBy: 'c', groupBy: 'g', groupMode: 'stacked' }),
+        cellOf(200),
+        m6,
+      ),
+    );
+    const g = f.grouped;
+    expect(scaledValue(g.valueScale).value / 1e308).toBeCloseTo(1, 12);
+    expect(g.domain.min).toBeCloseTo(-1, 12);
+    expect(g.domain.max).toBeCloseTo(1, 12);
+    expect(g.spanUnits).toBeCloseTo(2, 12);
+    const plan = must(g.categories[0]).plan;
+    const o = {
+      along: 200,
+      domain: g.domain,
+      spanUnits: g.spanUnits,
+      percent: false,
+      valueScale: g.valueScale,
+    };
+    const p = stackPile(plan, g.groups, o);
+    const px = (s: Segment) => (Math.abs(s.to - s.from) / g.spanUnits) * 200;
+    expect([...p.up, ...p.down].map((s) => Math.round(px(s)))).toEqual([60, 40, 60, 40]);
+    expect([...p.up, ...p.down].map((s) => s.slot)).toEqual([0, 1, 2, 3]);
+    const close = (ss: readonly Segment[], want: readonly (readonly [number, number])[]) => {
+      ss.forEach((s, i) => {
+        expect(s.from).toBeCloseTo(want[i]?.[0] ?? NaN, 12);
+        expect(s.to).toBeCloseTo(want[i]?.[1] ?? NaN, 12);
+      });
+    };
+    close(p.up, [
+      [0, 0.6],
+      [0.6, 1],
+    ]);
+    close(p.down, [
+      [0, -0.6],
+      [-0.6, -1],
+    ]);
+  });
+
+  it('fixed bounds with 1e308 parts: finite, clamped, never merged, counted outside', () => {
+    const r = oneCategory([1e308, 1e308]);
+    const m = gmodel(r, { categoryBy: 'c', groupBy: 'g', groupMode: 'stacked', min: 0, max: 1 });
+    const f = pending(fitBarchart(m, cellOf(200), m6));
+    const g = f.grouped;
+    expect(compareScaled(g.valueScale, scaledSum([1e308]))).toBeGreaterThanOrEqual(0);
+    expect(Number.isFinite(g.domain.min) && Number.isFinite(g.domain.max)).toBe(true);
+    expect(Number.isFinite(g.spanUnits) && g.spanUnits > 0).toBe(true);
+    const o = {
+      along: 200,
+      domain: g.domain,
+      spanUnits: g.spanUnits,
+      percent: false,
+      valueScale: g.valueScale,
+      bounds: { min: scaledSum([0]), max: scaledSum([1]) },
+    };
+    const p = stackPile(must(g.categories[0]).plan, g.groups, o);
+    const pos = (u: number) => Math.min(Math.max(((u - g.domain.min) / g.spanUnits) * 200, 0), 200);
+    expect(p.up.map((s) => Math.abs(pos(s.to) - pos(s.from)))).toEqual([200, 0]);
+    expect(p.up.map((s) => s.slot)).toEqual([0, 1]);
+    for (const s of p.up)
+      expect([s.from, s.to, pos(s.from), pos(s.to)].every(Number.isFinite)).toBe(true);
+    expect(f.planned.coverage.outside).toBe(2);
+    expect(inUnits(scaledSum([1]), g.valueScale)).toBe(g.domain.max);
+  });
+
+  it('percent: shares; a negative or NaN part falls back to stacked', () => {
+    const m = gmodel(grouped(), { groupBy: 'region', groupMode: 'percent' });
+    const f = pending(fitBarchart(m, { width: 600, height: 240 }, m6));
+    expect(f.grouped.mode).toBe('percent');
+    expect(f.grouped.percentFallback).toBe(false);
+    expect(f.grouped.domain).toEqual({ min: 0, max: 1 });
+    const top = must(f.grouped.categories.find((c) => c.plan.name === '2.31'));
+    const shares = must(top.pile).up.map((s) => s.to - s.from);
+    [4 / 7, 2 / 7, 1 / 7].forEach((x, i) => {
+      expect(shares[i]).toBeCloseTo(x, 12);
+    });
+
+    for (const v of [-2, NaN]) {
+      const n = gmodel(instant(groupedWith('2.32', 'ap', v)), {
+        groupBy: 'region',
+        groupMode: 'percent',
+      });
+      const g = pending(fitBarchart(n, { width: 600, height: 240 }, m6)).grouped;
+      expect(g.mode).toBe('stacked');
+      expect(g.percentFallback).toBe(true);
+      if (Number.isNaN(v)) {
+        const c = must(g.categories.find((x) => x.plan.name === '2.32'));
+        expect(must(c.pile).noData.map((x) => x.labels['region'])).toEqual(['ap']);
+      }
+    }
+  });
+
+  it('table: a merged member is drawn, shown as its other ±; the meter is 100 %', () => {
+    const r = oneCategory([800, 150, 2]);
+    const m = gmodel(r, { categoryBy: 'c', groupBy: 'g', groupMode: 'stacked' });
+    const f = pending(fitBarchart(m, cellOf(200, 600), m6));
+    const merged = must(f.planned.rows.rows.find((x) => x.mark.value === 2));
+    expect(merged.shownAs).toBe('other + (1)');
+    expect(merged.cells[4]).toBe('yes');
+    expect(coverageText(f.planned.coverage)).toBe('100 %');
+  });
+});
+
+/** `GROUPED` with (version, region) holding `v`. */
+function groupedWith(version: string, region: string, v: number): InstantSpec[] {
+  const r = grouped();
+  if (r.kind !== 'series') return [];
+  return r.series.map((s) => ({
+    labels: s.labels,
+    value:
+      s.labels['version'] === version && s.labels['region'] === region ? v : (s.values[0] ?? NaN),
+  }));
+}

@@ -33,3 +33,31 @@ describe('unitsUnsupported', () => {
     expect(saveFieldMessage(SPEC, suffix)).toBe('Suffix: 1 to 16 characters, no spaces');
   });
 });
+
+// unit:board-spec-grouped (#434, T22 §4.9.2): an older server refuses a bar chart's groupBy and
+// groupMode with board.json.unknownKey.
+describe('groupedBarsUnsupported', () => {
+  const bars = (kind: 'barchart' | 'histogram'): BoardSpec => ({
+    title: 'B',
+    panels: [
+      {
+        id: 'p-1',
+        title: 'A',
+        grid: { x: 0, y: 0, w: 6, h: 8 },
+        query: { lang: 'promql', text: 'up' },
+        vis: { kind, options: { groupBy: 'region', groupMode: 'stacked' } },
+      },
+    ],
+    sections: [],
+  });
+  it('unknownKey at a bar chart groupBy or groupMode is the grouped-bars text', () => {
+    for (const key of ['groupBy', 'groupMode']) {
+      const f = { pointer: `/panels/0/vis/options/${key}`, messageKey: 'board.json.unknownKey' };
+      expect(saveFieldMessage(bars('barchart'), f)).toBe(
+        'This server does not support grouped bars yet',
+      );
+      // A histogram has both keys on any server: its own refusal stands.
+      expect(saveFieldMessage(bars('histogram'), f)).toBe(fieldMessage('board.json.unknownKey'));
+    }
+  });
+});
