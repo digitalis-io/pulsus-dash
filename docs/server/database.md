@@ -350,7 +350,29 @@ rules. A binary at schema 5 does not read the column; its inserts get a value fr
 
 ## Schema (migration 7)
 
-`server/migrations/00007_alert_rules.sql` (#524 Part A, T11 §4.6) adds the alert rule store. The
+`server/migrations/00007_alerting_lease.sql` (#568,
+[ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md), T11 §4.6) adds the two
+coordination tables of the [alerting leader lease](alerting-leader.md):
+
+| Table | Columns | Seed and grants |
+|---|---|---|
+| `job_leases` | `job_key text PRIMARY KEY` (`^[a-z0-9._/-]{1,200}$`), `holder uuid`, `fencing bigint` (≥ 0), `acquired_at`, `renewed_at`, `expires_at` (`timestamptz`) | seeded `alerting/leader` and `alerting/watchdog`, each with the nil holder, token 0 and `-infinity` times (free); `pulsus_app` has `SELECT, UPDATE` only, so it can never insert or delete a lease: the rows come only from migrations |
+| `members` | `instance uuid PRIMARY KEY`, `name` (1 to 253 characters), `roles text[]`, `version` (1 to 64), `started_at`, `heartbeat` (`timestamptz`), `stats jsonb` (NULL for now) | `pulsus_app` has `SELECT, INSERT, UPDATE, DELETE` |
+
+Neither table has `org_id` or row-level security: they hold no organisation's data, only which
+process leads and which processes are alive (T11 §4.6). They are the only exceptions to the RLS
+template besides `install_state` and `goose_db_version`, and `job_leases_pkey` and `members_pkey`
+are the matching exceptions to the rule that indexes lead with `org_id`
+(`TestSchemaConventions`). `'-infinity'` reads as the zero `time.Time` in Go.
+
+On shutdown `pulsus_app` terminates its own lease backend with `pg_terminate_backend`: both the
+lease connection and the reserved release connection use that role, so no `pg_signal_backend`
+grant is needed. A role that cannot signal the backend makes the release fall back to the lease
+expiry ([shutdown](alerting-leader.md#shutdown)).
+
+## Schema (migration 8)
+
+`server/migrations/00008_alert_rules.sql` (#524 Part A, T11 §4.6) adds the alert rule store. The
 tables are new and empty, so the migration rewrites and locks no existing table (T11-012, T11-013).
 The API that uses them is described in [the alert rules API page](alert-rules-api.md).
 
@@ -369,7 +391,7 @@ link rows and keeps its versions.
 `pulsus_app` holds `SELECT, INSERT, UPDATE` on `alert_rules` (soft delete only), `SELECT, INSERT`
 on `alert_rule_versions` (immutable, T11-006) and `SELECT, INSERT, UPDATE, DELETE` on
 `alert_rule_links` (derived rows). All three carry the RLS template below. The `(shard, org_id)`
-index and `rules_for_eval()` come with the evaluator loop. A binary at schema 6 never reads the
+index and `rules_for_eval()` come with the evaluator loop. A binary at schema 7 never reads the
 tables; a rule spec of a newer `schema_version` is refused with 503 and nothing is written.
 
 ## Row-level security
@@ -396,9 +418,13 @@ lint). `Db.Tx(ctx, org, fn)` is the only way to get a transaction:
    connection carries no organisation and no floor after commit or rollback.
 4. It runs `fn`. An error or panic rolls back, and a panic is re-raised. Otherwise it commits.
 
-Cancelling `ctx` cancels the statement in flight. Outside `Tx`, the store runs only six
+Cancelling `ctx` cancels the statement in flight. Outside `Tx`, the store runs only these
 statements, none of which reads a tenant row: `Ping`, `SchemaVersion`, `RoleBypassesRLS`,
-`InstallState`, `MaintainAuditPartitions` and `AuditPartitionHorizon`. Queries are written in `server/queries/*.sql` and compiled by sqlc into
+`InstallState`, `MaintainAuditPartitions` and `AuditPartitionHorizon`, and the lease statements on
+`job_leases` and `members` (the lease connections' session check, acquire, renew, release,
+`NOTIFY`, `LISTEN`, backend termination, `clock_timestamp()` samples and the heartbeat).
+`Db.FencedTx(ctx, org, fence, fn)` is `Tx` behind the lease guard: the guard runs first, then the
+organisation is bound as in `Tx` ([fenced writes](alerting-leader.md#fenced-writes)). Queries are written in `server/queries/*.sql` and compiled by sqlc into
 `internal/store/dbgen`.
 
 ## Migrations
@@ -499,6 +525,10 @@ cover:
   unchanged save; the list filters, facets and the keyset under equal timestamps
   (`itest:rule-store`, `server/internal/alerting/rules/rules_itest_test.go`);
 - the migrate cases, including concurrent runs and the N+1 window (`itest:migrations`);
+- the coordination tables: the seeded leases and the grants (`TestJobLeasesSeeded`,
+  `TestCoordinationGrants` in `server/internal/store/leases_itest_test.go`), and the lease itests
+  of the [alerting leader page](alerting-leader.md#tests) (`itest:lease-fencing`,
+  `itest:lease-renew-keeps-token`, `itest:lease-graceful-handover`);
 - the start-up refusals of `serve`;
 - `/readyz` with PulsusDB absent and with Postgres stopped (through a TCP proxy).
 
@@ -509,12 +539,13 @@ against them, or `make itest-local ITEST_GOAL=itest-old-binary` for the old-bina
 ## Designs
 
 T11-001, T11-002, T11-003, T11-006, T11-008, T11-010, T11-012, T11-013, T11-015, T11-016,
-T11-017, T11-021, T11-023 and T11-026 in [T11](../../designs/technical/T11-postgres-schema.md);
-§4.6 (the alert rule store, migration 7) and T11-024 in the same document;
+T11-017, T11-021, T11-023, T11-026, T11-011 and §4.6 (the coordination tables) in [T11](../../designs/technical/T11-postgres-schema.md);
+§4.6 (the alert rule store, migration 8) and T11-024 in the same document;
 T24-029, T24-030 to T24-032, T24-038 and §6 (the board tags cache and the annotation entity) in
 [T24](../../designs/technical/T24-geo-schematic-and-widget-panels.md); T19-006
 (the `audit_partitions` check) in [T19](../../designs/technical/T19-deployment.md); T06-016 in
 [T06](../../designs/technical/T06-bff-architecture.md);
 [ADR-0012](../../designs/adr/0012-derived-state-in-postgres.md),
 [ADR-0069](../../designs/adr/0069-alert-rules-own-their-queries-and-links.md),
+[ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md),
 [ADR-0006](../../designs/adr/0006-pulsusdb-and-postgres.md).

@@ -73,13 +73,14 @@ func TestSchemaConventions(t *testing.T) {
 			for _, r := range tables {
 				seen[r[0]] = true
 			}
-			for _, want := range []string{"folders", "boards", "board_versions", "audit_events", "audit_events_r13", leaf, "audit_chain_heads", "stars", "recent_views", "annotations", "alert_rules", "alert_rule_versions", "alert_rule_links"} {
+			for _, want := range []string{"job_leases", "members", "folders", "boards", "board_versions", "audit_events", "audit_events_r13", leaf, "audit_chain_heads", "stars", "recent_views", "annotations", "alert_rules", "alert_rule_versions", "alert_rule_links"} {
 				if !seen[want] {
 					t.Errorf("table %s is missing", want)
 				}
 			}
 			for _, r := range tables {
-				if r[0] == "goose_db_version" || r[0] == "install_state" {
+				// Not tenant tables: the install record and the coordination tables (T11 §4.6).
+				if r[0] == "goose_db_version" || r[0] == "install_state" || r[0] == "job_leases" || r[0] == "members" {
 					continue
 				}
 				if r[1] != "t" || r[2] != "t" || r[3] != "t" {
@@ -100,7 +101,7 @@ func TestSchemaConventions(t *testing.T) {
 				}
 			}
 			sort.Strings(exceptions)
-			want := "goose_db_version_pkey,install_state_pkey,orgs_pkey,orgs_slug_key"
+			want := "goose_db_version_pkey,install_state_pkey,job_leases_pkey,members_pkey,orgs_pkey,orgs_slug_key"
 			if got := strings.Join(exceptions, ","); got != want {
 				t.Errorf("indexes not leading with org_id = %s, want exactly %s", got, want)
 			}

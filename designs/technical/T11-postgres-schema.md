@@ -661,7 +661,7 @@ CREATE TABLE nflog (org_id uuid, receiver uuid, group_key bytea, firing_set_hash
   PRIMARY KEY (org_id, receiver, group_key, firing_set_hash, resolved_set_hash, window_start));
 ```
 
-**#524 Part A subset** (migration 7): `alert_rules`, `alert_rule_versions` and `alert_rule_links`
+**#524 Part A subset** (migration 8): `alert_rules`, `alert_rule_versions` and `alert_rule_links`
 as above, with `bigint` versions and ETags, `alert_rules.deleted_at` (§4.0 soft delete; versions
 are kept), `owner_team_id` null until teams (T10), and the T11-003 RLS template. The stored `spec`
 is the §5.3 JSON at `schema_version` 1. Every link row is written `unverified` with null state
@@ -1420,7 +1420,6 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 |---|---|---|
 | 1.0-rc | 2026-11-18 | Promoted from plans/ draft; ADR-0012 derived-state tables added; formal design rules; Satisfies table |
 | 1.0-rc | 2026-11-19 | Roadmap D5 ([12](../product/12-roadmap.md#21-delivery-order-2026-11-19) §2.1): §11 `folders`, `boards` and `board_versions` move M-UI5 → M-UI1; versions UI, diff and restore stay M-UI5 |
-| 1.12-rc | 2026-12-02 | #524 Part A (migration 7): §4.6 the stored `spec` is the T16 §5.3 JSON (camelCase) at `schema_version` 1, replacing the snake_case sketch; `alert_rule_links.link_state` gains `unverified` and defaults to it, `checked_at` is nullable, four CHECKs keep the state columns consistent; the Part A subset note (`bigint`, `deleted_at`, `owner_team_id` null until teams; the `(shard, org_id)` index and `rules_for_eval()` with the evaluator loop) |
 
 **Changes versus the draft:**
 1. **Derived state in Postgres (ADR-0012).** The draft's non-goal "alert transitions and long-term
@@ -1460,3 +1459,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.9-rc | 2026-11-25 | #181 ([T24](T24-geo-schematic-and-widget-panels.md) part B2, migration 5): §4.4 `annotations` gains `entity jsonb` and `annotations_entity_pair` (`NOT VALID`, validated by I7 in the next release); `entity_key` is the canonical `EntityId` (T12-010) when the change has an entity; the list, create and delete statements each hold the data scope (T12-018) |
 | 1.10-rc | 2026-11-30 | [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md) (alerts on charts and standalone): §4.6 `alert_rules.title`, the spec gains `filters`, `fan_out` and optional `links`, and the derived `alert_rule_links` table, written by rule saves and recomputed by board saves in the same transaction ([T16](T16-alert-evaluator.md) §4.17) |
 | 1.11-rc | 2026-12-02 | [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) (leader-elected alerting): §4.6 `job_leases` gains `acquired_at` and `renewed_at`, seeded `alerting/leader` and `alerting/watchdog` rows; `members` gains `name`, `started_at`, `stats` and NOT NULLs; `alert_events.idem_key` unique per org and `fencing` nullable for human flag rows; `delivery_jobs` gains `idem_key`, `claim_token`, `claim_expires_at`, `done_at`; `rules_for_eval(n, k)` replaces `rules_for_shard`; T11-011 requires the `FOR SHARE` lease-row guard and a token unchanged by renewal. Removed: `evaluator_members`, `rule_shard_leases`, `dispatch_leases` |
+| 1.12-rc | 2026-12-02 | #524 Part A (migration 8): §4.6 the stored `spec` is the T16 §5.3 JSON (camelCase) at `schema_version` 1, replacing the snake_case sketch; `alert_rule_links.link_state` gains `unverified` and defaults to it, `checked_at` is nullable, four CHECKs keep the state columns consistent; the Part A subset note (`bigint`, `deleted_at`, `owner_team_id` null until teams; the `(shard, org_id)` index and `rules_for_eval()` with the evaluator loop) |
