@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.16-rc · 2026-12-01 |
+| **Version** | 1.17-rc · 2026-12-02 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -116,9 +116,19 @@ domain only), `min`/`max` (fixed: values outside draw clipped at the edge with t
 outside the fixed range"), a `label` (≤ 64 chars) and `decimals` (0–10 on tick labels). A log axis
 omits values ≤ 0, and the coverage meter reads "N ≤ 0 not shown". The camera pin (#93) wins for the
 session; double-click on a band restores the stored limits. With two axes each takes its first series'
-colour and the legend shows the ownership glyph (VIZ-019). Auto-configuration (VIZ-014) adds `right`
-when the T28 units of two series are incompatible and no axis is stored; it sets log when the drawn
-range spans more than 3 decades and the axis is not stored.
+colour and the legend shows the ownership glyph (VIZ-019). Tick labels with `decimals` keep a zero
+time as `0.00 s` (T22-016). Each axis's ticks are in the unit of its first visible field (T28-003,
+ADR-0071's `AxisSpec.unit`); the field `min`/`max` of every field on its scale (a hidden field is on
+the left scale) give its least min and greatest max where `vis.axes` stores none, and none when
+min ≥ max. When no field on the left is visible, the left axis is `hidden` whatever its stored
+placement: no band and no reserved width. Auto-configuration (VIZ-014) adds `right` when no right axis
+is stored and no field is placed right: the *dimension* of a unit is what a raw value means (bytes
+and bits, any prefix, each split by per second; time by base; `percent`; `percentunit`; `none` and
+`plain` together; a suffix by its text); among the visible left fields in field order the first
+dimension stays left, the unplaced fields of the second go right, and a third or later stays left with
+the header note "Some series use other units than their axis" (any side mixing dimensions). A field
+an override placed keeps its side. It sets log when the drawn range spans more than 3 decades and the
+axis is not stored.
 
 #### T27-007 — Thresholds and time regions
 **MUST** — `vis.thresholds.display` `lines` (default, today's dashed lines), `areas`, `linesAndAreas` or
@@ -470,3 +480,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.14-rc | 2026-12-01 | Owner decision: T27-002 a LogQL count of log lines is put on the full step grid and drawn with `nulls` `zero` unless the panel sets `nulls` |
 | 1.15-rc | 2026-12-01 | #549 (owner scope follow-up 2026-12-01): T27-015 the reducing kinds show the set their reducer ranks, with the note; Satisfies row adds `unit:rank-reducing` and `e2e:board-stable-topk-categorical` |
 | 1.16-rc | 2026-12-01 | Owner decision: §4.3 the 3D pan (Shift + drag, right or middle drag, two fingers, Shift + arrows) in the Perspective look, clamped to keep 20 % of the box in view and cleared by the reset; none in the Waterfall look, which says its view is fixed |
+| 1.17-rc | 2026-12-02 | #421: T27-006 each axis's unit is its first visible field's (ADR-0071), field min/max bound the scale of every field on it (hidden fields on the left), the left band hides when no left field is visible, auto-right by unit dimension with the mixed-units note, `0.00 s` ticks with decimals |
