@@ -13,7 +13,7 @@ For the schema, row-level security and migrations, see [the database page](../se
 | | |
 |---|---|
 | Host | Linux on amd64 or arm64. The binary is static (built with `CGO_ENABLED=0`) and needs no libc |
-| Postgres | PostgreSQL 15 or 16, no extension ([T11-001](../../designs/technical/T11-postgres-schema.md)). One database, `pulsus_dash` below, owned by the migration role |
+| Postgres | PostgreSQL 15 or 16, no extension ([T11-001](../../designs/technical/T11-postgres-schema.md)). One database, `pulsus_dash` below, owned by the migration role. NTP on the Postgres hosts: the alerting lease expires on the Postgres clock ([alerting leader](#alerting-leader-and-poolers)) |
 | PulsusDB | the base URL of a PulsusDB reachable from the server (`http` or `https`); optional credentials as `user:password` behind a secret reference |
 | Browser | for the GPU chart engine, a secure context (HTTPS, or `localhost`); elsewhere the client falls back to Canvas 2D |
 
@@ -99,6 +99,8 @@ by `_`. The ones a deployment sets:
 | `server.public_url` | `PULSUS_DASH_SERVER_PUBLIC_URL` | optional | the URL users open, for the [proxy self-check](#tls-and-the-reverse-proxy) |
 | `log.level`, `log.format` | `PULSUS_DASH_LOG_LEVEL`, `PULSUS_DASH_LOG_FORMAT` | optional | `info` and `json` by default |
 | `client.http2_in_flight` | `PULSUS_DASH_CLIENT_HTTP2_IN_FLIGHT` | optional | board queries a browser runs at once when it reaches the server over HTTP/2 or HTTP/3: 6 to 64, default `16`. Over HTTP/1.1 the browser keeps 6 |
+| `alerting.lease.dsn_ref` | `PULSUS_DASH_ALERTING_LEASE_DSN_REF` | behind a transaction-mode pooler | a secret reference to a direct or session-mode URL for the lease connections, as `pulsus_app` ([alerting leader](#alerting-leader-and-poolers)) |
+| `alerting.lease.ttl`, `.renew`, `.poll` | `PULSUS_DASH_ALERTING_LEASE_TTL`, … | optional | `15s`, `5s`, `2s` ([bounds](../server/alerting-leader.md#configuration)) |
 | `client.http2_low_in_flight` | `PULSUS_DASH_CLIENT_HTTP2_LOW_IN_FLIGHT` | optional | of them, the non-interactive queries (refine, prefetch and background): at least 1 and less than `client.http2_in_flight`, default `10` |
 
 **Secrets are references, not values.** A `*_ref` key holds `env:NAME` (the value of variable
@@ -162,6 +164,26 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 Restart=on-failure
 ```
+
+## Alerting leader and poolers
+
+Every replica is a candidate for the alerting leader lease, a row in Postgres
+([alerting leader](../server/alerting-leader.md)); one leads, the others are hot standbys. Nothing
+needs configuring for one replica or many.
+
+- **Postgres clock.** Lease expiry uses the Postgres clock only. Run NTP on the Postgres hosts: a
+  clock jumping forward expires the lease early (one extra failover), one jumping back delays a
+  crash takeover by the jump.
+- **No transaction-mode pooler on the lease connections.** The lease loop, `LISTEN` and the
+  shutdown's termination of its own backend are session state. If `postgres.app_url_ref` points at
+  a transaction-mode pooler, set `alerting.lease.dsn_ref` to a URL that reaches Postgres directly or
+  through a session-mode pooler, as `pulsus_app`. A replica whose lease connections fail the
+  session check logs `alerting_lease_needs_session_connection` once and keeps serving HTTP, but is
+  never the leader.
+- **Rolling updates.** On SIGTERM the leader cancels its work, releases the lease and notifies the
+  standbys; one of them leads within 2 s. After a crash, a standby takes over when the lease
+  expires (about `alerting.lease.ttl`, 15 s by default); a single replica restarted after a crash
+  leads again within `ttl` + 1 s.
 
 ## TLS and the reverse proxy
 
@@ -262,5 +284,7 @@ To apply them by hand:
 - [ADR-0016](../../designs/adr/0016-asset-integrity-verified-by-bff.md): the signed, embedded client.
 - [T11](../../designs/technical/T11-postgres-schema.md): roles, row-level security, migrations and
   the N+1 window (T11-001, T11-003, T11-012, T11-015, T11-021).
-- [T19](../../designs/technical/T19-deployment.md): health endpoints, the public-URL self-check and
-  secret references (T19-002, T19-006, T19-007, T19-010).
+- [T19](../../designs/technical/T19-deployment.md): health endpoints, the public-URL self-check,
+  secret references and the shutdown drain (T19-002, T19-006, T19-007, T19-008, T19-010).
+- [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md): the alerting leader lease
+  (§1 poolers, §7 clocks, §9 graceful handover).

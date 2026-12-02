@@ -1,0 +1,174 @@
+# Alerting leader lease
+
+Every `serve` process is a candidate for one Postgres lease, `job_leases('alerting/leader')`. The
+holder is the alerting leader: it will run rule evaluation, the dispatcher and the timers, while
+the other processes stay hot standbys. This release builds the lease, the fenced writes, the
+`members` heartbeat and the handover. Rule evaluation is not built yet, so the leader's work is
+idle; the itests use a probe that writes fenced rows.
+
+Design: [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md) §1 to §3, §5, §7,
+§9 and §10; T16-006 in [T16](../../designs/technical/T16-alert-evaluator.md); T06-015 and §4.6 in
+[T06](../../designs/technical/T06-bff-architecture.md); T11-011 and §4.6 in
+[T11](../../designs/technical/T11-postgres-schema.md); T19-008 in
+[T19](../../designs/technical/T19-deployment.md); ENT-029 (the lease and failover part) in
+[11](../../designs/product/11-enterprise.md).
+
+## The lease
+
+The lease row holds a `holder` (a new UUID per process start, also its `members.instance`), a
+`fencing` token, and `acquired_at`, `renewed_at` and `expires_at`. Expiry is judged by the Postgres
+clock only, so replica clocks never decide who leads.
+
+| Statement | Effect |
+|---|---|
+| acquire | `UPDATE … WHERE expires_at <= now()`: new holder, `fencing + 1`, `expires_at = now() + ttl`. The token increases only here |
+| renew | `UPDATE … WHERE holder = me AND fencing = f AND expires_at > now()`: `expires_at = now() + ttl`, token unchanged, so writes in flight across a renewal stay valid |
+| release | `expires_at = '-infinity'` for this holder, then `NOTIFY dash_alerting_lease` |
+| guard | `SELECT 1 … WHERE holder = me AND fencing = f AND expires_at > now() FOR SHARE`, the first statement of every leader write |
+
+Each acquire and renew runs in its own transaction on one dedicated connection:
+`BEGIN; SET LOCAL statement_timeout` (500 ms for acquire, 2 s for renew); the statement; `COMMIT`.
+
+### Fenced writes
+
+Leader writes go through `store.Db.FencedTx`. The guard runs first and takes a share lock on the
+lease row, so a takeover `UPDATE` waits until every leader transaction in flight has committed or
+rolled back, then re-checks the expiry (T11-011). A guard that finds no row rolls back with
+`core.ErrFenced` and the term steps down with reason `fenced`. A fenced transaction is bounded to
+2 s: a 2 s context deadline, plus `statement_timeout` and `idle_in_transaction_session_timeout` of
+2 s, so a share lock never holds a renewal back for long, even when the Go side stalls.
+
+The leader's work gets a `Writer` per term. It is bound to that term's fence and context, never to
+the current one: a pass that outlives its term gets `ErrNotLeader` and makes no database call, and
+it can never write with a newer term's token.
+
+## States
+
+| State | Event | Action |
+|---|---|---|
+| Candidate | poll timer (`poll` ±25 %), a `NOTIFY`, or the expiry timer | Try to acquire (500 ms). A `NOTIFY` that arrives during an attempt cancels it and starts a new one at once. Acquired: a new term, deadline = attempt start + `ttl` − 3 s |
+| Candidate | attempt found the lease held, with `expires_at − now()` shorter than the next poll | Arm the expiry timer at the attempt start + `(expires_at − now())` + 0 to 100 ms. If an early try finds that instant already past, retry every 50 ms until the reported expiry + 200 ms (at most 40 times), then poll |
+| Leader | renew timer (`renew`) | No progress from the scheduler for more than 10 s: skip, log `alerting_renew_withheld` once per term. Else renew: success moves the deadline to renew start + `ttl` − 3 s; no row steps down `lost`; an error retries in 1 s |
+| Leader | the local deadline passes | step down `lost` |
+| Leader | a write failed its guard | step down `fenced` |
+| Any | SIGTERM (release) or process exit | no further lease statement |
+
+Timers run on the monotonic clock. The deadline is anchored to the monotonic reading taken just
+before `BEGIN`, and `now()` is the transaction start, so the local deadline and the expiry timer
+are never later than the Postgres expiry, however long the statement or its reply took.
+
+### Takeover bounds
+
+| Case | Bound |
+|---|---|
+| Crash of the leader (standby running) | the expiry-timed try commits ≤ `ttl` + 0.1 s + one acquire round trip + scheduling delay after the last renewal's transaction start |
+| SIGTERM to the leader | a standby leads within 2 s |
+| Single replica, crash and restart | the restarted process (a new holder) leads within `ttl` + 1 s (16 s by default) |
+| Leader paused (GC, VM freeze) beyond `ttl` | a standby takes `fencing + 1`; the resumed leader's next guard fails, it writes nothing more and steps down |
+
+## Shutdown
+
+`Candidate.Shutdown` runs beside the HTTP drain when serve receives SIGINT or SIGTERM (T19-008,
+ADR-0073 §9):
+
+1. Cancel the work pass in flight: its fenced transaction rolls back.
+2. Wait up to 300 ms for the pass to return (a pass that ignores cancellation is logged as
+   `alerting_pass_ignored_cancel` and left behind; its `Writer` cannot write again).
+3. Release, under one deadline of 1.2 s from SIGTERM, on a connection reserved for it: stop the
+   lease loop and the clock sampler; if a lease transaction is in flight, terminate its backend
+   (`pg_terminate_backend`) and wait until it is gone from `pg_stat_activity` (≤ 300 ms), so it
+   cannot commit later.
+4. Release by holder (this also covers a lease the terminated transaction committed) and `NOTIFY`.
+5. A standby woken by the `NOTIFY` acquires within its 500 ms attempt.
+6. Stop the heartbeat and delete this process's `members` row (2 s).
+
+If the termination is not confirmed in 300 ms, the release still runs and
+`alerting_release_unconfirmed` is logged. Should the in-flight acquire then commit, the lease
+expires within `ttl` and a standby takes over by expiry: safety holds, only the 2 s bound is lost.
+`pulsus_app` may terminate its own backends because both connections use the same role.
+
+## Clock offset
+
+Rule ticks will be scheduled in Postgres time. A sampler takes three `SELECT clock_timestamp()`
+samples after every lease statement and every `poll`, each on its own pool connection, and keeps
+the one with the lowest round trip if it is at most 100 ms: offset = Postgres time − the midpoint
+of the local send and receive times. The `now()` of a lease statement is never used: it is the
+transaction start and can precede a lock wait of up to 2 s. The lease loop never waits for the
+sampler. `|offset| > 1 s` logs `alerting_clock_offset` at most once a minute.
+
+## Members
+
+Each process upserts its `members` row every 5 s (`instance`, host name, roles, version,
+`started_at`, `heartbeat = now()`; `stats` is NULL for now) and deletes rows silent for an hour.
+The row is removed on shutdown.
+
+## Lease connections
+
+The lease loop's connection, the `LISTEN` connection and the reserved release connection come
+from a small separate pool on `alerting.lease.dsn_ref` (default: `postgres.app_url_ref`). They
+must reach Postgres directly or through a session-mode pooler: `LISTEN` and the termination by
+backend pid are session state. Every open runs two separate transactions
+`SELECT pg_backend_pid(), current_user`: they must report the same backend and the main pool's
+role. Otherwise the process is not a candidate for its lifetime and logs
+`alerting_lease_needs_session_connection` once; HTTP serving is unaffected. Two equal pids are a
+check, not a proof, so the requirement is also documented in the
+[deployment guide](../operations/deploy.md). Fenced writes, the heartbeat and the clock samples use
+the main pool and work through any pooler.
+
+## Configuration
+
+| Key | Default | Rule (checked in this order) |
+|---|---|---|
+| `alerting.lease.renew` | `5s` | `must be between 1s and 10s` |
+| `alerting.lease.poll` | `2s` | `must be between 500ms and 10s` |
+| `alerting.lease.dsn_ref` | `""` (= `postgres.app_url_ref`) | a secret reference (`env:NAME`, `file:/path`), checked like `postgres.app_url_ref`; direct or session-mode, as `pulsus_app` |
+| `alerting.lease.ttl` | `15s` | `must be at least 3 × alerting.lease.renew and at least alerting.lease.renew + 5s`, then `ttl + poll + 3s must not exceed 30s (the minimum rule interval)` |
+
+Errors read `config: <key>: <message>`. Environment variables follow the usual pattern, for
+example `PULSUS_DASH_ALERTING_LEASE_TTL`.
+
+## Logs
+
+| `msg` | Level | Fields | When |
+|---|---|---|---|
+| `alerting_leadership` | info | `job`, `token`, `reason` (`acquired`, `lost`, `released`, `fenced`), `holder` | every acquisition and step-down |
+| `alerting_renew_withheld` | warn | `job`, `token`, `since_progress` | once per term when renewal stops for lack of progress |
+| `alerting_lease_unavailable` | warn | `job`, `error` | once per change to failing (Postgres unreachable) |
+| `alerting_lease_needs_session_connection` | error | `job`, `hint` | once: the lease connections are not session-affine |
+| `alerting_lease_reserve_failed` | warn | `job`, `error` | the release connection could not be reserved; the release then uses a pool connection |
+| `alerting_release_unconfirmed` | warn | `job`, `pid`, `error` | the in-flight lease transaction's backend was not confirmed gone in 300 ms |
+| `alerting_clock_offset` | warn | `offset` | the absolute offset is above 1 s, at most once a minute |
+| `alerting_pass_failed`, `alerting_pass_ignored_cancel`, `alerting_heartbeat_failed`, `alerting_release_failed`, `alerting_member_delete_failed` | warn | `error` | the named failure |
+
+## Code
+
+| Package | Role |
+|---|---|
+| `internal/core` (`lease.go`) | `Fence`, `LeaseRow`, `AcquireResult`, `Member`, `ErrFenced`, `ErrNeedsSession`, the job keys |
+| `internal/store` (`leases.go`, `FencedTx` in `tx.go`) | the statements, the lease connections and their session check, `FencedTx`, the heartbeat |
+| `internal/lease` | the state machine (`Lease`), the release protocol, the sampler and `PGClock`, `TickAt` |
+| `internal/alerting/leader` | `Candidate` (term loop, heartbeat, shutdown order) and `Writer` |
+
+## Tests
+
+Unit tests run the state machine in `testing/synctest` bubbles (virtual time): renewals, liveness,
+deadline, jitter, the expiry-timed try and its retries, preemption by `NOTIFY` and by release,
+termination of an in-flight transaction (`internal/lease`); the clock offset and tick grid
+(`unit:lease-clock-offset`); the shutdown order and stale writers (`internal/alerting/leader`);
+the session check (`internal/store`); the config bounds. Itests (`make itest`):
+`itest:lease-fencing` (`TestLeaseTakeoverWaitsForGuard`, `TestLeaseDeposedWriteRejected`,
+`TestLeaseFencingPaused`), `itest:lease-renew-keeps-token` (`TestLeaseRenewKeepsToken`),
+`itest:lease-graceful-handover` (`TestLeaseGracefulHandover`, `TestHandoverWithStalledLeaseLoop`,
+`TestHandoverWithStandbyAcquireBlocked`), `TestSingleReplicaCrashRestart`,
+`TestShutdownTerminatesHeldCommit`, `TestShutdownRightAfterAcquireSent`,
+`TestOffsetUnaffectedByLockWait`. The process tests re-execute the test binary as `serve` children
+and send them SIGSTOP, SIGCONT, SIGTERM and SIGKILL; takeover is measured by polling the committed
+lease row every 20 ms.
+
+## Not built yet
+
+- Rule evaluation, ticks and the outbox (the leader's work is idle).
+- The yield to a candidate that can reach PulsusDB when the leader cannot (ADR-0073 §8): #570.
+- `GET /api/dash/v1/alerting/status`, the admin listener with the `dash_alerting_*` metrics, and
+  the synchronous-standby warning: #580.
+- The watchdog lease holder (`alerting/watchdog` is only seeded).
