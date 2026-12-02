@@ -446,23 +446,25 @@ const UNSUPPORTED_KINDS = ['sloBurn', 'entityTemplate', 'anomaly', 'journey', 'c
 const CONDITION_TYPES = ['threshold', 'range', 'change', 'noData', 'anomaly', 'sloBurn'];
 const SEVERITIES = ['SEV1', 'SEV2', 'SEV3', 'SEV4'];
 const NO_DATA_MODES = ['alert', 'ignore', 'keepLast', 'ok'];
-const CONDITION_OPS: Readonly<Record<string, readonly string[]>> = {
-  threshold: ['above', 'below'],
-  range: ['inside', 'outside'],
-  change: ['increase', 'decrease'],
-  noData: [],
-};
-const CONDITION_FIELDS: Readonly<Record<string, readonly string[]>> = {
-  threshold: ['value'],
-  range: ['low', 'high'],
-  change: ['by', 'byMode', 'over'],
-  noData: ['over'],
-};
+// Lookups keyed by spec input are Maps, never object literals: an input such as `constructor`
+// or `__proto__` must not reach an inherited property (Go maps have none).
+const CONDITION_OPS: ReadonlyMap<string, readonly string[]> = new Map([
+  ['threshold', ['above', 'below']],
+  ['range', ['inside', 'outside']],
+  ['change', ['increase', 'decrease']],
+  ['noData', []],
+]);
+const CONDITION_FIELDS: ReadonlyMap<string, readonly string[]> = new Map([
+  ['threshold', ['value']],
+  ['range', ['low', 'high']],
+  ['change', ['by', 'byMode', 'over']],
+  ['noData', ['over']],
+]);
 const VALUE_FIELDS = ['value', 'low', 'high', 'by', 'byMode', 'over', 'minScore'] as const;
-const KIND_CONDITIONS: Readonly<Record<string, readonly string[]>> = {
-  threshold: ['threshold', 'range', 'change'],
-  absence: ['noData'],
-};
+const KIND_CONDITIONS: ReadonlyMap<string, readonly string[]> = new Map([
+  ['threshold', ['threshold', 'range', 'change']],
+  ['absence', ['noData']],
+]);
 
 const encoder = new TextEncoder();
 const bytes = (s: string) => encoder.encode(s).length;
@@ -535,7 +537,7 @@ function validateCondition(r: AlertRuleSpec, add: Add): void {
     add('/condition/type', 'condition.type.unsupported');
   } else {
     supported = true;
-    const allowed = KIND_CONDITIONS[r.kind];
+    const allowed = KIND_CONDITIONS.get(r.kind);
     if (allowed !== undefined && !allowed.includes(c.type)) {
       add('/condition/type', 'condition.kind.mismatch');
     }
@@ -546,13 +548,13 @@ function validateCondition(r: AlertRuleSpec, add: Add): void {
       add('/condition/ref', 'condition.ref.unknown');
   }
   if (!supported) return;
-  const ops = CONDITION_OPS[c.type] ?? [];
+  const ops = CONDITION_OPS.get(c.type) ?? [];
   if (c.op === undefined ? ops.length > 0 : !ops.includes(c.op)) {
     add('/condition/op', 'condition.op.invalid');
   }
-  const need = CONDITION_FIELDS[c.type] ?? [];
+  const need = CONDITION_FIELDS.get(c.type) ?? [];
   for (const name of VALUE_FIELDS) {
-    const present = c[name] !== undefined;
+    const present = Object.hasOwn(c, name);
     if (need.includes(name) && !present) add(`/condition/${name}`, `condition.${name}.required`);
     else if (!need.includes(name) && present) {
       add(`/condition/${name}`, `condition.${name}.unexpected`);
@@ -584,22 +586,22 @@ function validateMaps(r: AlertRuleSpec, add: Add): void {
     maxBytes: number,
   ) => {
     if (m === undefined) return;
-    const keys = Object.keys(m).sort(byteOrder);
-    if (keys.length > maxN) add(`/${name}`, `${name}.count`);
-    for (const k of keys) {
+    // Own entries only, so a key such as `__proto__` is an ordinary key (as in a Go map).
+    const entries = Object.entries(m).sort(([a], [b]) => byteOrder(a, b));
+    if (entries.length > maxN) add(`/${name}`, `${name}.count`);
+    for (const [k, v] of entries) {
       const p = `/${name}/${escapePointer(k)}`;
       if (!LABEL.test(k)) add(p, `${name}.key.invalid`);
-      if (bytes(m[k] ?? '') > maxBytes) add(p, `${name}.value.tooLong`);
+      if (bytes(v) > maxBytes) add(p, `${name}.value.tooLong`);
     }
   };
   stringMap('labels', r.labels, 32, 1024);
   stringMap('annotations', r.annotations, 16, 16384);
   if (r.vars === undefined) return;
-  const keys = Object.keys(r.vars).sort(byteOrder);
-  if (keys.length > 32) add('/vars', 'vars.count');
-  for (const k of keys) {
+  const entries = Object.entries(r.vars).sort(([a], [b]) => byteOrder(a, b));
+  if (entries.length > 32) add('/vars', 'vars.count');
+  for (const [k, vals] of entries) {
     const p = `/vars/${escapePointer(k)}`;
-    const vals = r.vars[k] ?? [];
     if (!VAR_NAME.test(k)) add(p, 'vars.name.invalid');
     if (vals.length > 200) add(p, 'vars.values.count');
     vals.forEach((v, j) => {
