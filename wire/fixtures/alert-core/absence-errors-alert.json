@@ -1,0 +1,147 @@
+{
+ "version": 1,
+ "name": "absence-errors-alert",
+ "about": "An error restarts the absence interval under Error alert (ALR-001, T16-003)",
+ "rule": {
+  "kind": "absence",
+  "condition": {
+   "type": "noData",
+   "over": "5m"
+  },
+  "interval": "1m",
+  "for": "0",
+  "severity": "SEV1",
+  "keepFiringFor": "0",
+  "error": "alert"
+ },
+ "initial": null,
+ "ticks": [
+  {
+   "t": "2026-01-01T12:00:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
+  },
+  {
+   "t": "2026-01-01T12:01:00Z",
+   "result": {
+    "kind": "error"
+   }
+  },
+  {
+   "t": "2026-01-01T12:02:00Z",
+   "result": {
+    "kind": "error"
+   }
+  },
+  {
+   "t": "2026-01-01T12:03:00Z",
+   "result": {
+    "kind": "error"
+   }
+  },
+  {
+   "t": "2026-01-01T12:04:00Z",
+   "result": {
+    "kind": "error"
+   }
+  },
+  {
+   "t": "2026-01-01T12:05:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
+  },
+  {
+   "t": "2026-01-01T12:06:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
+  },
+  {
+   "t": "2026-01-01T12:07:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
+  },
+  {
+   "t": "2026-01-01T12:08:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
+  },
+  {
+   "t": "2026-01-01T12:09:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
+  },
+  {
+   "t": "2026-01-01T12:10:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
+  },
+  {
+   "t": "2026-01-01T12:11:00Z",
+   "result": {
+    "kind": "value",
+    "value": 1
+   }
+  },
+  {
+   "t": "2026-01-01T12:12:00Z",
+   "result": {
+    "kind": "value",
+    "value": 1
+   }
+  }
+ ],
+ "expect": [
+  {
+   "t": "2026-01-01T12:01:00Z",
+   "from": "normal",
+   "to": "normal",
+   "flags": [],
+   "data": "error",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:02:00Z",
+   "from": "normal",
+   "to": "error",
+   "flags": [],
+   "data": "error",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:05:00Z",
+   "from": "error",
+   "to": "normal",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:10:00Z",
+   "from": "normal",
+   "to": "firing",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:11:00Z",
+   "from": "firing",
+   "to": "resolved",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  }
+ ]
+}

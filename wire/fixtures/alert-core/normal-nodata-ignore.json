@@ -1,0 +1,77 @@
+{
+ "version": 1,
+ "name": "normal-nodata-ignore",
+ "about": "Normal under nodata ignore: data status recorded, health Unknown unless ok (ALR-007, T16-003)",
+ "rule": {
+  "kind": "threshold",
+  "condition": {
+   "type": "threshold",
+   "op": "above",
+   "value": 0.02
+  },
+  "interval": "1m",
+  "for": "5m",
+  "severity": "SEV2",
+  "noData": "ignore"
+ },
+ "initial": null,
+ "ticks": [
+  {
+   "t": "2026-01-01T12:00:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.01
+   },
+   "health": "ok"
+  },
+  {
+   "t": "2026-01-01T12:01:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:02:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:03:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:04:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.01
+   },
+   "health": "ok"
+  }
+ ],
+ "expect": [
+  {
+   "t": "2026-01-01T12:01:00Z",
+   "from": "normal",
+   "to": "normal",
+   "flags": [],
+   "data": "noData",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:04:00Z",
+   "from": "normal",
+   "to": "normal",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  }
+ ]
+}

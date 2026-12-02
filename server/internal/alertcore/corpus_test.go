@@ -1,0 +1,444 @@
+package alertcore
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	rulespec "github.com/digitalis-io/pulsus-dash/server/internal/alerting/spec"
+)
+
+// corpusDir is the shared transition corpus (T16-001).
+const corpusDir = "../../../wire/fixtures/alert-core"
+
+// corpusCaseNames are the cases of plan #567 §5; TestCorpusStrict requires each one.
+var corpusCaseNames = func() []string {
+	names := []string{
+		"threshold-for-keep", "threshold-short-crossing", "for-zero", "keep-firing-retrigger",
+		"resolved-retrigger-and-hold", "restore-pending", "rerun-same-tick", "nodata-alert",
+		"nodata-keeplast", "nodata-ignore", "nodata-ok", "ignore-freezes-for",
+		"firing-marks-fired-count", "ignore-flap-window-expires", "ignore-silence-maintenance",
+		"error-alert", "error-keeplast", "error-ok", "absence", "range", "change",
+		"flags-silence-maintenance", "paused", "pause-resume-window", "flapping-8m",
+		"flapping-8m-damped", "flapping-1m-damped", "flapping-damped-flip-back", "flapping-clears",
+	}
+	for _, at := range []string{"normal", "firing"} {
+		for _, what := range []string{"nodata", "error"} {
+			for _, p := range []string{"ignore", "keeplast", "ok"} {
+				names = append(names, at+"-"+what+"-"+p)
+			}
+		}
+	}
+	for _, what := range []string{"nodata", "error"} {
+		for _, p := range []string{"alert", "ignore", "keeplast", "ok"} {
+			names = append(names, "resolved-"+what+"-"+p)
+		}
+	}
+	for _, p := range []string{"alert", "keeplast", "ok", "ignore"} {
+		names = append(names, "absence-errors-"+p)
+	}
+	return names
+}()
+
+// fxNumber is a corpus number: a JSON number, or "NaN", "+Inf" or "-Inf".
+type fxNumber float64
+
+func (n *fxNumber) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err == nil {
+		switch s {
+		case "NaN":
+			*n = fxNumber(math.NaN())
+		case "+Inf":
+			*n = fxNumber(math.Inf(1))
+		case "-Inf":
+			*n = fxNumber(math.Inf(-1))
+		default:
+			return fmt.Errorf("number %q", s)
+		}
+		return nil
+	}
+	var f float64
+	if err := json.Unmarshal(b, &f); err != nil {
+		return err
+	}
+	*n = fxNumber(f)
+	return nil
+}
+
+type fxResult struct {
+	Kind  string    `json:"kind"`
+	Value *fxNumber `json:"value"`
+	Past  *fxNumber `json:"past"`
+}
+
+type fxTick struct {
+	T           string   `json:"t"`
+	Result      fxResult `json:"result"`
+	Silenced    bool     `json:"silenced"`
+	Maintenance bool     `json:"maintenance"`
+	Health      *string  `json:"health"`
+}
+
+type fxTransition struct {
+	T       string   `json:"t"`
+	From    string   `json:"from"`
+	To      string   `json:"to"`
+	Flags   []string `json:"flags"`
+	Data    string   `json:"data"`
+	History bool     `json:"history"`
+	Outbox  bool     `json:"outbox"`
+}
+
+type fxCase struct {
+	Version int             `json:"version"`
+	Name    string          `json:"name"`
+	About   string          `json:"about"`
+	Rule    json.RawMessage `json:"rule"`
+	Initial json.RawMessage `json:"initial"`
+	Ticks   []fxTick        `json:"ticks"`
+	Expect  []fxTransition  `json:"expect"`
+}
+
+// corpusCase is a decoded, checked corpus case.
+type corpusCase struct {
+	file    string
+	fx      fxCase
+	rule    CoreRule
+	initial InstanceState
+	ticks   []TickInput
+	health  []Health // "" = not asserted
+	expect  []Transition
+}
+
+var (
+	ruleKeys      = []string{"kind", "condition", "interval", "for", "keepFiringFor", "severity", "noData", "error", "damping"}
+	conditionKeys = []string{"type", "op", "value", "low", "high", "by", "byMode", "over", "minScore"}
+	instanceKeys  = []string{"state", "since", "lastEval", "activeAt", "firedAt", "resolvedAt", "keepFiringSince",
+		"absentSince", "errors", "flags", "data", "flaps", "notified", "notifiedFlags", "notifiedData"}
+	states      = []State{Normal, Pending, Firing, Resolved, NoData, Error, Paused}
+	dataStates  = []DataStatus{DataOK, DataNoData, DataError}
+	healthNames = []Health{HealthOK, HealthWatch, HealthDegraded, HealthFailing, HealthUnknown}
+	resultKinds = []ResultKind{ResultValue, ResultNoSeries, ResultError, ResultPaused}
+	policies    = []Policy{PolicyAlert, PolicyIgnore, PolicyKeepLast, PolicyOK}
+)
+
+func strictDecode(b []byte, v any) error {
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.DisallowUnknownFields()
+	if err := d.Decode(v); err != nil {
+		return err
+	}
+	if d.More() {
+		return errors.New("trailing data")
+	}
+	return nil
+}
+
+// keysWithin checks that raw is an object whose keys are all in allowed, and that it has every
+// key of required.
+func keysWithin(raw []byte, allowed, required []string) error {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return err
+	}
+	for k := range m {
+		if !slices.Contains(allowed, k) {
+			return fmt.Errorf("key %q not allowed", k)
+		}
+	}
+	for _, k := range required {
+		if _, ok := m[k]; !ok {
+			return fmt.Errorf("key %q missing", k)
+		}
+	}
+	return nil
+}
+
+// fxTime reads an RFC 3339 UTC time with Z and whole seconds as unix ms.
+func fxTime(s string) (int64, error) {
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return 0, err
+	}
+	if t.UTC().Format("2006-01-02T15:04:05Z") != s {
+		return 0, fmt.Errorf("time %q is not UTC with Z and whole seconds", s)
+	}
+	return t.UnixMilli(), nil
+}
+
+func fxFlags(names []string) (Flags, error) {
+	if names == nil {
+		return 0, errors.New("flags absent")
+	}
+	b, err := json.Marshal(names)
+	if err != nil {
+		return 0, err
+	}
+	var f Flags
+	if err := json.Unmarshal(b, &f); err != nil {
+		return 0, err
+	}
+	// The corpus writes flags in the fixed order.
+	canon, err := json.Marshal(f)
+	if err != nil {
+		return 0, err
+	}
+	if !bytes.Equal(canon, b) {
+		return 0, fmt.Errorf("flags %s not in the order %s", b, canon)
+	}
+	return f, nil
+}
+
+func decodeCase(file string, raw []byte) (corpusCase, error) {
+	c := corpusCase{file: file}
+	if err := strictDecode(raw, &c.fx); err != nil {
+		return c, err
+	}
+	fx := c.fx
+	if err := keysWithin(raw, []string{"version", "name", "about", "rule", "initial", "ticks", "expect"},
+		[]string{"version", "name", "about", "rule", "initial", "ticks", "expect"}); err != nil {
+		return c, err
+	}
+	if fx.Version != 1 {
+		return c, fmt.Errorf("version %d", fx.Version)
+	}
+	if fx.Name+".json" != filepath.Base(file) {
+		return c, fmt.Errorf("name %q does not match the file", fx.Name)
+	}
+	if fx.About == "" {
+		return c, errors.New("about empty")
+	}
+	if err := keysWithin(fx.Rule, ruleKeys, []string{"kind", "condition", "interval", "for", "severity"}); err != nil {
+		return c, fmt.Errorf("rule: %w", err)
+	}
+	var sr struct {
+		Condition json.RawMessage `json:"condition"`
+	}
+	if err := json.Unmarshal(fx.Rule, &sr); err != nil {
+		return c, err
+	}
+	if err := keysWithin(sr.Condition, conditionKeys, []string{"type"}); err != nil {
+		return c, fmt.Errorf("rule condition: %w", err)
+	}
+	var spec rulespec.Rule
+	if err := strictDecode(fx.Rule, &spec); err != nil {
+		return c, fmt.Errorf("rule: %w", err)
+	}
+	rule, err := FromSpec(&spec)
+	if err != nil {
+		return c, fmt.Errorf("rule: %w", err)
+	}
+	c.rule = rule
+	c.initial = NewInstance()
+	if !bytes.Equal(bytes.TrimSpace(fx.Initial), []byte("null")) {
+		if err := keysWithin(fx.Initial, instanceKeys, instanceKeys); err != nil {
+			return c, fmt.Errorf("initial: %w", err)
+		}
+		if err := strictDecode(fx.Initial, &c.initial); err != nil {
+			return c, fmt.Errorf("initial: %w", err)
+		}
+		if !slices.Contains(states, c.initial.State) || !slices.Contains(states, c.initial.Notified) ||
+			!slices.Contains(dataStates, c.initial.Data) || !slices.Contains(dataStates, c.initial.NotifiedData) {
+			return c, errors.New("initial: unknown state or data status")
+		}
+	}
+	if len(fx.Ticks) == 0 {
+		return c, errors.New("no ticks")
+	}
+	var last int64
+	for i, tk := range fx.Ticks {
+		t, err := fxTime(tk.T)
+		if err != nil {
+			return c, fmt.Errorf("tick %d: %w", i, err)
+		}
+		if i > 0 && (t < last || (t == last && fx.Name != "rerun-same-tick")) {
+			return c, fmt.Errorf("tick %d: time %s not after the previous tick", i, tk.T)
+		}
+		last = t
+		kind := ResultKind(tk.Result.Kind)
+		if !slices.Contains(resultKinds, kind) {
+			return c, fmt.Errorf("tick %d: result kind %q", i, tk.Result.Kind)
+		}
+		if (kind == ResultValue) != (tk.Result.Value != nil) || (kind != ResultValue && tk.Result.Past != nil) {
+			return c, fmt.Errorf("tick %d: value and past only for kind value, value required", i)
+		}
+		in := TickInput{T: t, Silenced: tk.Silenced, Maintenance: tk.Maintenance, Result: Result{Kind: kind}}
+		if tk.Result.Value != nil {
+			in.Result.Value = float64(*tk.Result.Value)
+		}
+		if tk.Result.Past != nil {
+			p := float64(*tk.Result.Past)
+			in.Result.Past = &p
+		}
+		c.ticks = append(c.ticks, in)
+		h := Health("")
+		if tk.Health != nil {
+			h = Health(*tk.Health)
+			if !slices.Contains(healthNames, h) {
+				return c, fmt.Errorf("tick %d: health %q", i, *tk.Health)
+			}
+		}
+		c.health = append(c.health, h)
+	}
+	var rawExpect struct {
+		Expect []json.RawMessage `json:"expect"`
+	}
+	if err := json.Unmarshal(raw, &rawExpect); err != nil {
+		return c, err
+	}
+	for i, e := range rawExpect.Expect {
+		all := []string{"t", "from", "to", "flags", "data", "history", "outbox"}
+		if err := keysWithin(e, all, all); err != nil {
+			return c, fmt.Errorf("expect %d: %w", i, err)
+		}
+	}
+	for i, e := range fx.Expect {
+		t, err := fxTime(e.T)
+		if err != nil {
+			return c, fmt.Errorf("expect %d: %w", i, err)
+		}
+		f, err := fxFlags(e.Flags)
+		if err != nil {
+			return c, fmt.Errorf("expect %d: %w", i, err)
+		}
+		from, to, data := State(e.From), State(e.To), DataStatus(e.Data)
+		if !slices.Contains(states, from) || !slices.Contains(states, to) || !slices.Contains(dataStates, data) {
+			return c, fmt.Errorf("expect %d: unknown state or data status", i)
+		}
+		c.expect = append(c.expect, Transition{T: t, From: from, To: to, Flags: f, Data: data, History: e.History, Outbox: e.Outbox})
+	}
+	return c, nil
+}
+
+func loadCorpus(t *testing.T) []corpusCase {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(corpusDir, "*.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []corpusCase
+	for _, f := range files {
+		if filepath.Base(f) == "parity.json" {
+			continue
+		}
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := decodeCase(f, raw)
+		if err != nil {
+			t.Fatalf("%s: %v", filepath.Base(f), err)
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+func fmtMs(ms int64) string { return time.UnixMilli(ms).UTC().Format("15:04") }
+
+func fmtTransition(tr Transition) string {
+	f, _ := json.Marshal(tr.Flags)
+	return fmt.Sprintf("%s %s→%s %s data=%s H=%t O=%t", fmtMs(tr.T), tr.From, tr.To, f, tr.Data, tr.History, tr.Outbox)
+}
+
+func fmtTransitions(trs []Transition) string {
+	var b strings.Builder
+	for _, tr := range trs {
+		b.WriteString("\n  " + fmtTransition(tr))
+	}
+	return b.String()
+}
+
+// runCase steps every tick and returns all records and the health mismatches.
+func runCase(c corpusCase) ([]Transition, []string) {
+	st := c.initial
+	var got []Transition
+	var bad []string
+	for i, in := range c.ticks {
+		var recs []Transition
+		st, recs = Step(st, in, c.rule)
+		got = append(got, recs...)
+		if want := c.health[i]; want != "" {
+			if h := InstanceHealth(st, c.rule); h != want {
+				bad = append(bad, fmt.Sprintf("%s: health %q, want %q", fmtMs(in.T), h, want))
+			}
+		}
+	}
+	return got, bad
+}
+
+// TestCorpus runs every corpus case (T16-001, plan #567 §5).
+func TestCorpus(t *testing.T) {
+	for _, c := range loadCorpus(t) {
+		t.Run(c.fx.Name, func(t *testing.T) {
+			got, bad := runCase(c)
+			if !slices.Equal(got, c.expect) {
+				t.Errorf("transitions:%s\nwant:%s", fmtTransitions(got), fmtTransitions(c.expect))
+			}
+			for _, b := range bad {
+				t.Error(b)
+			}
+			if c.fx.Name == "firing-marks-fired-count" {
+				fired := 0
+				for _, tr := range got {
+					if tr.History && tr.To == Firing && tr.From != Firing {
+						fired++
+					}
+				}
+				if fired != 1 {
+					t.Errorf("fired count %d, want 1", fired)
+				}
+			}
+		})
+	}
+}
+
+// TestCorpusStrict checks the shape of every case file (the schema, enforced in Go) and that
+// every case of plan #567 §5 is present.
+func TestCorpusStrict(t *testing.T) {
+	cases := loadCorpus(t)
+	have := map[string]bool{}
+	for _, c := range cases {
+		have[c.fx.Name] = true
+	}
+	for _, c := range cases {
+		r := c.rule
+		if !slices.Contains([]Kind{KindThreshold, KindAbsence}, r.Kind) ||
+			!slices.Contains([]CondType{CondThreshold, CondRange, CondChange, CondNoData}, r.Cond.Type) ||
+			!slices.Contains([]Severity{SEV1, SEV2, SEV3, SEV4}, r.Severity) ||
+			!slices.Contains(policies, r.NoData) || !slices.Contains(policies, r.Error) {
+			t.Errorf("%s: rule mapped to an unknown kind, condition, severity or policy: %+v", c.fx.Name, r)
+		}
+	}
+	for _, n := range corpusCaseNames {
+		if !have[n] {
+			t.Errorf("corpus case %q missing", n)
+		}
+	}
+	bad := map[string]string{
+		"unknown key":        `{"version":1,"name":"x","about":"a","rule":{"kind":"threshold","condition":{"type":"threshold","op":"above","value":1},"interval":"1m","for":"0","severity":"SEV1"},"initial":null,"ticks":[{"t":"2026-01-01T12:00:00Z","result":{"kind":"value","value":1}}],"expect":[],"extra":1}`,
+		"rule key":           `{"version":1,"name":"x","about":"a","rule":{"title":"t","kind":"threshold","condition":{"type":"threshold","op":"above","value":1},"interval":"1m","for":"0","severity":"SEV1"},"initial":null,"ticks":[{"t":"2026-01-01T12:00:00Z","result":{"kind":"value","value":1}}],"expect":[]}`,
+		"version":            `{"version":2,"name":"x","about":"a","rule":{"kind":"threshold","condition":{"type":"threshold","op":"above","value":1},"interval":"1m","for":"0","severity":"SEV1"},"initial":null,"ticks":[{"t":"2026-01-01T12:00:00Z","result":{"kind":"value","value":1}}],"expect":[]}`,
+		"time order":         `{"version":1,"name":"x","about":"a","rule":{"kind":"threshold","condition":{"type":"threshold","op":"above","value":1},"interval":"1m","for":"0","severity":"SEV1"},"initial":null,"ticks":[{"t":"2026-01-01T12:01:00Z","result":{"kind":"value","value":1}},{"t":"2026-01-01T12:01:00Z","result":{"kind":"value","value":1}}],"expect":[]}`,
+		"flag order":         `{"version":1,"name":"x","about":"a","rule":{"kind":"threshold","condition":{"type":"threshold","op":"above","value":1},"interval":"1m","for":"0","severity":"SEV1"},"initial":null,"ticks":[{"t":"2026-01-01T12:00:00Z","result":{"kind":"value","value":1}}],"expect":[{"t":"2026-01-01T12:00:00Z","from":"normal","to":"firing","flags":["stale","flapping"],"data":"ok","history":true,"outbox":true}]}`,
+		"result kind":        `{"version":1,"name":"x","about":"a","rule":{"kind":"threshold","condition":{"type":"threshold","op":"above","value":1},"interval":"1m","for":"0","severity":"SEV1"},"initial":null,"ticks":[{"t":"2026-01-01T12:00:00Z","result":{"kind":"gone"}}],"expect":[]}`,
+		"value on error":     `{"version":1,"name":"x","about":"a","rule":{"kind":"threshold","condition":{"type":"threshold","op":"above","value":1},"interval":"1m","for":"0","severity":"SEV1"},"initial":null,"ticks":[{"t":"2026-01-01T12:00:00Z","result":{"kind":"error","value":1}}],"expect":[]}`,
+		"fractional time":    `{"version":1,"name":"x","about":"a","rule":{"kind":"threshold","condition":{"type":"threshold","op":"above","value":1},"interval":"1m","for":"0","severity":"SEV1"},"initial":null,"ticks":[{"t":"2026-01-01T12:00:00.5Z","result":{"kind":"value","value":1}}],"expect":[]}`,
+		"state name":         `{"version":1,"name":"x","about":"a","rule":{"kind":"threshold","condition":{"type":"threshold","op":"above","value":1},"interval":"1m","for":"0","severity":"SEV1"},"initial":null,"ticks":[{"t":"2026-01-01T12:00:00Z","result":{"kind":"value","value":1}}],"expect":[{"t":"2026-01-01T12:00:00Z","from":"normal","to":"alerting","flags":[],"data":"ok","history":true,"outbox":true}]}`,
+		"missing expect key": `{"version":1,"name":"x","about":"a","rule":{"kind":"threshold","condition":{"type":"threshold","op":"above","value":1},"interval":"1m","for":"0","severity":"SEV1"},"initial":null,"ticks":[{"t":"2026-01-01T12:00:00Z","result":{"kind":"value","value":1}}],"expect":[{"t":"2026-01-01T12:00:00Z","from":"normal","to":"firing","data":"ok","history":true,"outbox":true}]}`,
+	}
+	for name, raw := range bad {
+		if _, err := decodeCase("x.json", []byte(raw)); err == nil {
+			t.Errorf("%s: decoded, want an error", name)
+		}
+	}
+}
