@@ -7,7 +7,8 @@
  * T27 §6; the histogram's keys by v21, #208, T21 §5; a line's draw style by v22, #406, T27 §6;
  * a line's interpolation and missing data by v23, #407, T27 §6; the gauge and bullet keys by v26,
  * the gauge version, #430; a line's colourBy by v27, #484, T30 §6; the bar chart's, pie's, bar
- * gauge's and histogram's queryType by v29, the instant-kinds version, #551, T22-020): the
+ * gauge's and histogram's queryType by v29, the instant-kinds version, #551, T22-020; the bar
+ * chart's groupBy and groupMode by v30, the grouped-bars version, #434, T22 §4.9.2): the
  * keys each kind allows, their types, members and values, the kinds not drawn yet, a kind change
  * (valid values only, #173 Part 3a), and the bar chart's defaults. The Go tables
  * (`server/internal/spec/shape.go`, `validate.go`) are the same; both
@@ -17,6 +18,7 @@ import type { DataPanelSpec, DataVisKind, PanelVisKind, VisOptions } from '../ap
 import type { Reducer } from '../data/frames';
 import type { GeomapOptions } from '../vis/geo/frame';
 import type { LocationOption } from '../vis/geo/locate';
+import type { GroupMode } from '../vis/barGroups';
 // A cycle with `spec.ts`, safe: neither module reads the other's bindings while it loads.
 import { optionValueValid, validTarget } from './spec';
 import { keepAxes } from './axes';
@@ -321,8 +323,11 @@ export const OPTION_KEYS: Readonly<Record<PanelVisKind, readonly OptionKey[]>> =
     'valueLabels',
     'min',
     'max',
+    // The grouped-bars version (#434, T22 §4.9.2).
+    'groupBy',
     // The instant-kinds version (#551, T22-020): the bar chart, pie, bar gauge and histogram.
     'queryType',
+    'groupMode',
   ],
   pie: ['reducer', 'categoryBy', 'sort', 'donut', 'labels', 'parts', 'queryType'],
   text: ['mode', 'content', 'language'],
@@ -484,7 +489,9 @@ export const OPTION_VALUES = Object.freeze({
   stack: ['none', 'normal', 'percent'],
   binMode: ['auto', 'count', 'width'],
   scale: ['linear', 'log'],
+  // A histogram's (T21 §5); a bar chart's are `barGroupMode` (the grouped-bars version, #434).
   groupMode: ['stack', 'overlay'],
+  barGroupMode: ['grouped', 'stacked', 'percent'],
   cumulative: ['none', 'cdf', 'ecdf'],
   drawStyle: ['line', 'bars', 'points'],
   lineStyle: ['solid', 'dash', 'dot'],
@@ -560,6 +567,9 @@ export interface BarchartOptions {
   readonly valueLabels: boolean;
   readonly min: number | undefined;
   readonly max: number | undefined;
+  /** The group label (T22 §4.9); null = ungrouped. */
+  readonly groupBy: string | null;
+  readonly groupMode: GroupMode;
 }
 
 export interface StatOptions {
@@ -666,7 +676,8 @@ export function geomapOptions(o: VisOptions | undefined): GeomapOptions {
 /**
  * The options of `o` that `kind` allows with a valid value (`optionValueValid`, T22 §6.1, plan
  * #173 Part 3a §3.9); then `max` is dropped when min ≥ max, and `textMode` when it is `value` with
- * the `grid` layout, `gradientMode` without `fillOpacity`, `dash` without the `dash` line style and `connectBelowMs` without `nulls` `connect`. Undefined when none is left.
+ * the `grid` layout, `gradientMode` without `fillOpacity`, `dash` without the `dash` line style and `connectBelowMs` without `nulls` `connect`; a bar chart's `groupBy` equal to
+ * its non-empty `categoryBy`, then its `groupMode` without `groupBy`. Undefined when none is left.
  */
 export function keepOptions(kind: PanelVisKind, o: VisOptions | undefined): VisOptions | undefined {
   if (o === undefined) return undefined;
@@ -687,6 +698,12 @@ export function keepOptions(kind: PanelVisKind, o: VisOptions | undefined): VisO
   if (kept['lineStyle'] !== 'dash') delete kept['dash'];
   // A connect span without connect is invalid (v23).
   if (kept['nulls'] !== 'connect') delete kept['connectBelowMs'];
+  // A bar chart's groupBy equal to its category label, then a groupMode without groupBy (v30).
+  if (kind === 'barchart') {
+    const cb = kept['categoryBy'];
+    if (typeof cb === 'string' && cb !== '' && kept['groupBy'] === cb) delete kept['groupBy'];
+    if (kept['groupBy'] === undefined || kept['groupBy'] === null) delete kept['groupMode'];
+  }
   return Object.keys(kept).length === 0 ? undefined : kept;
 }
 
@@ -724,7 +741,8 @@ export function isChartSort(v: unknown): v is Sort {
 
 /**
  * A bar chart's options with the T22 §6.1 defaults: `last`, no baseline, `''` (the effective
- * label), `valueDesc`, `horizontal` and value labels on; min and max absent (auto).
+ * label), `valueDesc`, `horizontal` and value labels on; min and max absent (auto); ungrouped
+ * (`groupBy` absent, null or `''`) and `grouped` (T22 §4.9.2).
  */
 export function barchartOptions(o: VisOptions | undefined): BarchartOptions {
   return {
@@ -736,7 +754,14 @@ export function barchartOptions(o: VisOptions | undefined): BarchartOptions {
     valueLabels: o?.valueLabels ?? true,
     min: o?.min,
     max: o?.max,
+    groupBy: o?.groupBy === undefined || o.groupBy === '' ? null : o.groupBy,
+    groupMode: isBarGroupMode(o?.groupMode) ? o.groupMode : 'grouped',
   };
+}
+
+/** Whether `v` is a bar chart's group mode (`OPTION_VALUES.barGroupMode`). */
+function isBarGroupMode(v: unknown): v is GroupMode {
+  return (OPTION_VALUES.barGroupMode as readonly unknown[]).includes(v);
 }
 
 /**

@@ -170,6 +170,10 @@ describe('unit:board-options (values)', () => {
     // A target outside [min, max] (the gauge version, #430).
     'gauge-target-outside',
     'gauge-target-below-min',
+    // A bar chart's group mode needs groupBy, and its groupBy is not its category label (v30, #434).
+    'grouped-bars-mode-alone',
+    'grouped-bars-mode-null-by',
+    'grouped-bars-same-label',
   ]);
 
   it('optionValueValid is false exactly where the validator reports a value', () => {
