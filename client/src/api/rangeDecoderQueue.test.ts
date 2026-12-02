@@ -243,6 +243,33 @@ describe('range decoder queue (#556)', () => {
     expect(e.sessions[2]?.posts).toEqual([8 * KiB]);
   });
 
+  it('queue: a waiting prefix is posted as soon as a slot frees, while the body stays open', async () => {
+    const e = new FakeEngine();
+    const d = e.decoder();
+    const held = [body([KiB]), body([KiB])].map((b) => d.decode(b.stream));
+    await vi.waitFor(() => {
+      expect(e.sessions).toHaveLength(2);
+    });
+    const ctrl = new AbortController();
+    const third = body([3 * KiB, 5 * KiB], true);
+    const p3 = settled(d.decode(third.stream, ctrl.signal));
+    // The waiting body reads its prefix; its next read stays pending (the response paused).
+    await new Promise((r) => setTimeout(r, 10));
+    await vi.waitFor(() => {
+      for (const s of e.sessions) expect(s.ended).toBe(true);
+    });
+    e.sessions[0]?.finish(msg(0));
+    await vi.waitFor(() => {
+      expect(e.sessions).toHaveLength(3);
+      expect(e.sessions[2]?.posts).toEqual([3 * KiB, 5 * KiB]);
+    });
+    expect(e.sessions[2]?.ended).toBe(false);
+    ctrl.abort();
+    expect((await p3) as { name?: string }).toHaveProperty('name', 'AbortError');
+    e.sessions[1]?.finish(msg(1));
+    await Promise.all(held);
+  });
+
   it('queue: the engine gone while bodies wait declines them gone', async () => {
     const e = new FakeEngine();
     const d = e.decoder();
