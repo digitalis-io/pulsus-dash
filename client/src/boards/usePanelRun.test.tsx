@@ -304,6 +304,35 @@ describe('store-backed panel run (#304 §4.1)', () => {
     expect(m.recs.get('p')?.run?.stale).toEqual([]);
   });
 
+  // #561 r1: Refresh now during the cold load (no data yet): the load of the previous epoch is
+  // superseded too, and the view ends answered for the newest epoch, nothing left pending.
+  it('Refresh now during the cold load ends answered for the newest epoch', async () => {
+    const m = mount([panel('p', 'up')], { fromMs: T0, toMs: T0 + H });
+    const visibleRuns = () =>
+      m.api.calls.filter(
+        (c) => c.req.stepMs === 15_000 && c.req.fromMs <= T0 && c.req.toMs >= T0 + H,
+      );
+    await waitFor(() => {
+      expect(visibleRuns()).toHaveLength(1);
+    });
+    expect(m.recs.get('p')?.run?.outcome).toBeNull();
+    for (let k = 1; k <= 2; k++) {
+      m.refreshNow();
+      await drain();
+      expect(visibleRuns()).toHaveLength(k + 1);
+    }
+    const runs = visibleRuns();
+    expect(runs.map((c) => c.signal?.aborted === true)).toEqual([true, true, false]);
+    m.api.auto = answer(ONE);
+    await waitFor(() => {
+      expect(m.recs.get('p')?.run?.outcome?.held).toBeDefined();
+    });
+    await drain(8);
+    expect(visibleRuns()).toHaveLength(3);
+    expect(m.api.open()).toEqual([]);
+    expect(m.recs.get('p')?.run?.stale).toEqual([]);
+  });
+
   it('shared across panels', async () => {
     const m = mount([panel('a', 'up'), panel('b', 'up')], { fromMs: T0, toMs: T0 + H });
     await drain();

@@ -197,6 +197,77 @@ describe('explore rapid Refresh now (#561)', () => {
   });
 });
 
+describe('explore Refresh now during the cold load (#561)', () => {
+  it('ends answered for the newest epoch, nothing left pending', async () => {
+    const B = 3_840_000;
+    const H = 3_600_000;
+    const T0 = 460_000 * B;
+    const stub = new StubApi();
+    const api = scriptedRange();
+    const ans = () => ({ series: [fn({ a: '1' }, () => 1)], scope: { epoch: 'stub', seq: 1 } });
+    vi.spyOn(stub, 'queryRange').mockImplementation((t, r, s) => api.queryRange(t, r, s));
+    const clock = { t: T0 + 30 * 86_400_000 };
+    const store = createRangeStore({ api: stub, scheduler: createScheduler(), now: () => clock.t });
+    store.observeScope('demo', { epoch: 'stub', seq: 1 }, clock.t);
+    const queryClient = new QueryClient();
+    let setEpoch: (f: (n: number) => number) => void = () => undefined;
+    let shown: unknown = null;
+    function Run() {
+      const [epoch, set] = useState(0);
+      setEpoch = set;
+      const run = useExploreRun({
+        tenant: 'demo',
+        q: 'up',
+        inputs: { lang: null, degraded: true, stepMs: 15_000, rate: true },
+        widthPx: 600,
+        window: { fromMs: T0, toMs: T0 + H },
+        anchorMs: clock.t,
+        epoch,
+      });
+      shown = run.shown;
+      return null;
+    }
+    render(
+      <Providers
+        deps={{
+          api: stub,
+          queryClient,
+          clock: createClock(() => clock.t),
+          timeZone: 'UTC',
+        }}
+        rangeStore={store}
+      >
+        <Run />
+      </Providers>,
+    );
+    const visibleRuns = () =>
+      api.calls.filter(
+        (c) => c.req.stepMs === 15_000 && c.req.fromMs <= T0 && c.req.toMs >= T0 + H,
+      );
+    await drain();
+    expect(visibleRuns()).toHaveLength(1);
+    for (let k = 1; k <= 2; k++) {
+      // The shell's Refresh now: the epoch moves; the data queries are cancelled and refetched in
+      // the click, before the render.
+      act(() => {
+        setEpoch((n) => n + 1);
+        void queryClient.cancelQueries({ queryKey: ['data'] });
+        void queryClient.invalidateQueries({ queryKey: ['data'] });
+      });
+      await drain();
+      expect(visibleRuns()).toHaveLength(k + 1);
+    }
+    expect(visibleRuns().map((c) => c.signal?.aborted === true)).toEqual([true, true, false]);
+    api.auto = ans;
+    await waitFor(() => {
+      expect(shown).not.toBeNull();
+    });
+    await drain(8);
+    expect(visibleRuns()).toHaveLength(3);
+    expect(api.open()).toEqual([]);
+  });
+});
+
 // useExploreRun vis switch (#543, SRF-079): a top-k on a ranked vis sends rank mean (Auto too, a
 // range Auto is never a stat); a stat sends none, under another run key.
 describe('useExploreRun vis switch', () => {
