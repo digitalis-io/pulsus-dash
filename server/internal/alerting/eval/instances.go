@@ -1,0 +1,352 @@
+package eval
+
+import (
+	"encoding/binary"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"math"
+	"reflect"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/alertcore"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/keyhash"
+)
+
+// One rule tick (plan #569 §4.4): the answer mapped to instances, alertcore.Step per instance, and
+// the rows to write. It runs on a worker over a read-only view of the rule's instances; the pass
+// takes the new instances only after the commit.
+
+const (
+	// lateAfter: a tick started more than this after its time is late (T16-037).
+	lateAfter = 10 * time.Second
+	// checkpointEvery: a steady instance is written at least this often (T11 §4.6).
+	checkpointEvery = 5 * time.Minute
+	// idleHold: an absent, fully idle instance is deleted after this long (alertcore.ResolvedHoldMs).
+	idleHold = alertcore.ResolvedHoldMs * time.Millisecond
+)
+
+// The mark statuses.
+const (
+	statusOK     = "ok"
+	statusError  = "error"
+	statusNoData = "noData"
+)
+
+// instKey identifies an instance in memory: the placeholder flag and the labels_hash. No series is
+// ever matched to the placeholder.
+type instKey struct {
+	placeholder bool
+	hash        [8]byte
+}
+
+// instance is one instance's state. It is immutable once in a rule's map: a tick builds new values.
+type instance struct {
+	st           alertcore.InstanceState
+	labels       map[string]string // the stored labels: series labels plus the rule's
+	labelsJSON   []byte
+	historySince time.Time // the time of its last transitions row
+	idleSince    time.Time // zero unless absent and idle
+	force        bool      // upsert at the next tick (a delete that skipped it)
+}
+
+// result is a worker's evaluation of one rule tick, for the pass to commit.
+type result struct {
+	j       *job
+	started time.Time
+	next    map[instKey]*instance // the rule's instances after the tick
+	deletes map[[8]byte]instKey   // instances in the batch's deletes
+	b       core.EvalBatch        // this rule tick's rows (Fencing set at commit)
+	rows    int
+}
+
+func hash8(h uint64) [8]byte {
+	var b [8]byte
+	binary.BigEndian.PutUint64(b[:], h)
+	return b
+}
+
+// dbFlags maps the core flags to the DB bits: silenced 1, maintenance 2, flapping 3, stale 4.
+// Bit 0 (acked) belongs to the API.
+func dbFlags(f alertcore.Flags) int16 {
+	var out int16
+	if f&alertcore.FlagSilenced != 0 {
+		out |= 1 << 1
+	}
+	if f&alertcore.FlagMaintenance != 0 {
+		out |= 1 << 2
+	}
+	if f&alertcore.FlagFlapping != 0 {
+		out |= 1 << 3
+	}
+	if f&alertcore.FlagStale != 0 {
+		out |= 1 << 4
+	}
+	return out
+}
+
+// newInstance is an instance first seen at tick: the series labels plus the rule's (the rule's
+// win); the placeholder has the rule's labels only.
+func newInstance(r *Rule, series []keyhash.Label, tick time.Time) (*instance, error) {
+	labels := make(map[string]string, len(series)+len(r.Spec.Labels))
+	for _, l := range series {
+		labels[l.Name] = l.Value
+	}
+	maps.Copy(labels, r.Spec.Labels)
+	b, err := json.Marshal(labels)
+	if err != nil {
+		return nil, fmt.Errorf("eval: labels: %w", err)
+	}
+	return &instance{st: alertcore.NewInstance(), labels: labels, labelsJSON: b, historySince: tick}, nil
+}
+
+// restore reads an instance row back (load and reload): its LastEval is at least lastDone, because
+// every committed tick steps every known instance.
+func restore(row core.InstanceRow, lastDone time.Time) (instKey, *instance, error) {
+	var st alertcore.InstanceState
+	if err := json.Unmarshal(row.EvalState, &st); err != nil {
+		return instKey{}, nil, fmt.Errorf("eval: instance state: %w", err)
+	}
+	var labels map[string]string
+	if err := json.Unmarshal(row.Labels, &labels); err != nil {
+		return instKey{}, nil, fmt.Errorf("eval: instance labels: %w", err)
+	}
+	if !lastDone.IsZero() {
+		st.LastEval = max(st.LastEval, lastDone.UnixMilli())
+	}
+	in := &instance{st: st, labels: labels, labelsJSON: row.Labels, historySince: row.HistorySince}
+	if row.IdleSince != nil {
+		in.idleSince = *row.IdleSince
+	}
+	return instKey{placeholder: row.Placeholder, hash: row.LabelsHash}, in, nil
+}
+
+// sameExceptLastEval reports whether two states differ only in LastEval.
+func sameExceptLastEval(a, b alertcore.InstanceState) bool {
+	a.LastEval, b.LastEval = 0, 0
+	fa, fb := a.Flaps, b.Flaps
+	a.Flaps, b.Flaps = nil, nil
+	return reflect.DeepEqual(a, b) && slicesEqual(fa, fb)
+}
+
+func slicesEqual(a, b []int64) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// checkpoint reports whether tick is the instance's checkpoint tick: (tickIndex + hash mod k)
+// mod k = 0, with k = ⌈5 min / interval⌉, so steady instances are written once in every k ticks,
+// spread over them.
+func checkpoint(r *Rule, tick time.Time, h [8]byte) bool {
+	k := int64((checkpointEvery + r.Interval - 1) / r.Interval)
+	if k <= 1 {
+		return true
+	}
+	idx := (tick.UnixMilli() - r.Offset.Milliseconds()) / r.Interval.Milliseconds()
+	return (uint64(idx)+binary.BigEndian.Uint64(h[:])%uint64(k))%uint64(k) == 0 //nolint:gosec // idx > 0
+}
+
+func msTime(ms int64) *time.Time {
+	if ms == 0 {
+		return nil
+	}
+	t := time.UnixMilli(ms).UTC()
+	return &t
+}
+
+// input is one instance's input to a tick.
+type input struct {
+	k      instKey
+	in     *instance
+	res    alertcore.Result
+	isNew  bool
+	absent bool // absent from a non-empty answer (the placeholder is absent from every one)
+}
+
+// evalTick evaluates one rule tick from its answer (plan #569 §4.4 steps 2–7).
+func (e *Evaluator) evalTick(j *job, ans Answer, qerr error, paused bool, started time.Time, dur time.Duration) (*result, error) {
+	r, tick := j.rule, j.tick
+	status := statusOK
+	var inputs []input
+	known := len(j.insts) > 0
+	switch {
+	case paused:
+		for k, in := range j.insts {
+			inputs = append(inputs, input{k: k, in: in, res: alertcore.Result{Kind: alertcore.ResultPaused}})
+		}
+	case qerr != nil || len(ans.Series) == 0:
+		kind := alertcore.ResultNoSeries
+		status = statusNoData
+		if qerr != nil {
+			kind, status = alertcore.ResultError, statusError
+		}
+		for k, in := range j.insts {
+			inputs = append(inputs, input{k: k, in: in, res: alertcore.Result{Kind: kind}})
+		}
+		if !known {
+			in, err := newInstance(r, nil, tick)
+			if err != nil {
+				return nil, err
+			}
+			inputs = append(inputs, input{k: instKey{placeholder: true, hash: placeholderHash(r.ID)}, in: in, res: alertcore.Result{Kind: kind}, isNew: true})
+		}
+	default:
+		seen := make(map[instKey]bool, len(ans.Series))
+		for _, s := range ans.Series {
+			k := instKey{hash: hash8(keyhash.Labels(s.Labels))}
+			if seen[k] {
+				continue // the same series twice in one answer: the first counts
+			}
+			seen[k] = true
+			in, ok := j.insts[k]
+			if !ok {
+				var err error
+				if in, err = newInstance(r, s.Labels, tick); err != nil {
+					return nil, err
+				}
+			}
+			inputs = append(inputs, input{k: k, in: in, res: alertcore.Result{Kind: alertcore.ResultValue, Value: s.Value, Past: s.Past}, isNew: !ok})
+		}
+		for k, in := range j.insts {
+			if seen[k] {
+				continue
+			}
+			res := alertcore.Result{Kind: alertcore.ResultNoSeries}
+			if k.placeholder {
+				res = alertcore.Result{Kind: alertcore.ResultValue, Value: math.NaN()}
+			}
+			inputs = append(inputs, input{k: k, in: in, res: res, absent: true})
+		}
+	}
+	out := &result{j: j, started: started, next: make(map[instKey]*instance, len(inputs))}
+	tms := tick.UnixMilli()
+	for _, x := range inputs {
+		if err := e.stepInstance(out, x, tms); err != nil {
+			return nil, err
+		}
+	}
+	out.b.Marks = []core.EvalMark{{Rule: r.ID, At: tick, Status: status}}
+	out.b.Stats = []core.EvalStat{{Rule: r.ID, Hour: tick.UTC().Truncate(time.Hour), Err: qerr != nil,
+		Late: started.Sub(tick) > lateAfter || j.missed != nil, Missed: j.missed, DurMs: dur.Milliseconds()}}
+	out.rows = len(out.b.Upserts) + len(out.b.Deletes) + len(out.b.Transitions) + len(out.b.Events)
+	return out, nil
+}
+
+// stepInstance steps one instance and adds its rows to out (steps 3–6).
+func (e *Evaluator) stepInstance(out *result, x input, tms int64) error {
+	r, j := out.j.rule, out.j
+	tick := j.tick
+	prev := x.in.st
+	st, recs := alertcore.Step(prev, alertcore.TickInput{T: tms, Result: x.res}, r.Core)
+	ni := *x.in
+	ni.st, ni.force = st, false
+	var value *float64
+	if x.res.Kind == alertcore.ResultValue {
+		v := x.res.Value
+		value = finite(&v)
+	}
+	for _, rec := range recs {
+		if rec.History {
+			kind := "state"
+			if rec.From == rec.To {
+				kind = "flag"
+			}
+			from := string(rec.From)
+			var threshold *float64
+			if r.Core.Cond.Type == alertcore.CondThreshold {
+				th := r.Core.Cond.Value
+				threshold = &th
+			}
+			out.b.Transitions = append(out.b.Transitions, core.TransitionRow{At: tick, ID: transitionID(r.Org, r.ID, x.k.hash, rec.From, rec.To, tms),
+				Rule: r.ID, RuleVersion: r.Version, LabelsHash: x.k.hash, Kind: kind, From: &from, To: string(rec.To), FromSince: ni.historySince,
+				FlagsBefore: dbFlags(prev.Flags), FlagsAfter: dbFlags(rec.Flags), ActiveAt: msTime(st.ActiveAt), Value: value, Threshold: threshold,
+				Severity: string(r.Core.Severity), Binding: r.Binding, Labels: ni.labelsJSON, DataStatus: string(rec.Data)})
+			ni.historySince = tick
+		}
+		if rec.Outbox {
+			kind := "transition"
+			if rec.From == rec.To {
+				kind = "flag"
+			}
+			body, err := marshalBody(r, x.k.placeholder, ni.labels, rec, tick, value)
+			if err != nil {
+				return fmt.Errorf("eval: event body: %w", err)
+			}
+			out.b.Events = append(out.b.Events, core.EventRow{Rule: r.ID, LabelsHash: x.k.hash, Kind: kind,
+				IdemKey: idemKey(r.Org, r.ID, x.k.hash, rec.From, rec.To, tms), Body: body})
+		}
+	}
+	// Retention (step 6): absent and fully idle for 15 min is deleted; any other outcome clears
+	// idle_since.
+	idle := x.absent && st.State == alertcore.Normal && st.Flags == 0 && st.Data != alertcore.DataError && st.AbsentSince == 0 &&
+		st.Errors == 0 && st.Notified == st.State && st.NotifiedFlags == st.Flags && st.NotifiedData == st.Data
+	ni.idleSince = time.Time{}
+	if idle {
+		ni.idleSince = x.in.idleSince
+		if ni.idleSince.IsZero() {
+			ni.idleSince = tick
+		}
+	}
+	out.next[x.k] = &ni
+	if idle && len(recs) == 0 && !x.isNew && tick.Sub(ni.idleSince) >= idleHold {
+		if out.deletes == nil {
+			out.deletes = map[[8]byte]instKey{}
+		}
+		out.deletes[x.k.hash] = x.k
+		out.b.Deletes = append(out.b.Deletes, core.InstanceKey{Rule: r.ID, LabelsHash: x.k.hash})
+		return nil
+	}
+	// Upsert (step 5): a record, a state change other than LastEval, a new or forced row, a moved
+	// idle_since, or the checkpoint tick.
+	if x.isNew || x.in.force || len(recs) > 0 || !sameExceptLastEval(prev, st) || !ni.idleSince.Equal(x.in.idleSince) ||
+		checkpoint(r, tick, x.k.hash) {
+		es, err := json.Marshal(st)
+		if err != nil {
+			return fmt.Errorf("eval: instance state: %w", err)
+		}
+		since := ni.historySince
+		if st.Since != 0 {
+			since = time.UnixMilli(st.Since).UTC()
+		}
+		flaps := make([]time.Time, len(st.Flaps))
+		for i, f := range st.Flaps {
+			flaps[i] = time.UnixMilli(f).UTC()
+		}
+		row := core.InstanceRow{Rule: r.ID, LabelsHash: x.k.hash, Placeholder: x.k.placeholder, Labels: ni.labelsJSON, State: string(st.State),
+			StateSince: since, ActiveAt: msTime(st.ActiveAt), LastEvalAt: msTime(st.LastEval), LastValue: value, FiredAt: msTime(st.FiredAt),
+			ResolvedAt: msTime(st.ResolvedAt), Flags: dbFlags(st.Flags), FlapRing: flaps, EvalState: es, HistorySince: ni.historySince}
+		if !ni.idleSince.IsZero() {
+			at := ni.idleSince
+			row.IdleSince = &at
+		}
+		out.b.Upserts = append(out.b.Upserts, row)
+	}
+	return nil
+}
+
+// applyDeleted takes a committed result's instances: the deleted ones leave the map; one a delete
+// skipped (acked meanwhile) stays, idle since this tick, and is written at its next tick.
+func (res *result) applyDeleted(rule uuid.UUID, deleted map[core.InstanceKey]bool) map[instKey]*instance {
+	for h, k := range res.deletes {
+		if deleted[core.InstanceKey{Rule: rule, LabelsHash: h}] {
+			delete(res.next, k)
+			continue
+		}
+		if in, ok := res.next[k]; ok {
+			ni := *in
+			ni.idleSince, ni.force = res.j.tick, true
+			res.next[k] = &ni
+		}
+	}
+	return res.next
+}

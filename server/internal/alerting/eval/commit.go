@@ -1,0 +1,119 @@
+package eval
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+)
+
+// The commit step (plan #569 §4.3 step 3, T16-007): finished rule ticks are written per
+// organisation in fenced transactions, in chunks of at most 200 rule ticks or 5,000 instance rows;
+// a rule tick is never split. Memory advances only after a commit.
+
+const (
+	chunkTicks = 200
+	chunkRows  = 5000
+	// commitBudget: no chunk starts later than this into the pass.
+	commitBudget = 4 * time.Second
+)
+
+// commit writes the queued results. core.ErrFenced and leader.ErrNotLeader end the term and are
+// returned as they are; any other error marks the chunk's rules dirty (reloaded before they run
+// again, so an ambiguous commit is never evaluated twice) and drops their results.
+func (e *Evaluator) commit(ctx context.Context, t *term, w writer, start time.Time) error {
+	keep := t.queue[:0]
+	for _, r := range t.queue {
+		if rs := t.rules[r.j.rule.ID]; rs == nil || rs.gen != r.j.gen {
+			e.resultTaken(r.j.rule.ID) // stale generation: the rule left the snapshot meanwhile
+			continue
+		}
+		keep = append(keep, r)
+	}
+	t.queue = keep
+	for len(t.queue) > 0 {
+		if time.Since(start) > commitBudget {
+			return nil
+		}
+		chunk, rest := nextChunk(t.queue)
+		if err := e.writeChunk(ctx, t, w, chunk); err != nil {
+			return err
+		}
+		t.queue = rest
+	}
+	return nil
+}
+
+// nextChunk takes the first organisation's results, in queue order, up to the chunk bounds (a rule
+// tick larger than the bounds is a chunk of its own); rest keeps the others in order.
+func nextChunk(queue []*result) (chunk, rest []*result) {
+	org := queue[0].j.rule.Org
+	rows := 0
+	for _, r := range queue {
+		full := len(chunk) >= chunkTicks || (len(chunk) > 0 && rows+r.rows > chunkRows)
+		if r.j.rule.Org != org || full {
+			rest = append(rest, r)
+			continue
+		}
+		chunk = append(chunk, r)
+		rows += r.rows
+	}
+	return chunk, rest
+}
+
+// writeChunk writes one chunk in one fenced transaction and applies it on success.
+func (e *Evaluator) writeChunk(ctx context.Context, t *term, w writer, chunk []*result) error {
+	b := core.EvalBatch{Fencing: t.fence.Token}
+	for _, r := range chunk {
+		b.Marks = append(b.Marks, r.b.Marks...)
+		b.Upserts = append(b.Upserts, r.b.Upserts...)
+		b.Deletes = append(b.Deletes, r.b.Deletes...)
+		b.Transitions = append(b.Transitions, r.b.Transitions...)
+		b.Events = append(b.Events, r.b.Events...)
+		b.Stats = append(b.Stats, r.b.Stats...)
+	}
+	deleted := map[core.InstanceKey]bool{}
+	txStart := time.Now()
+	err := w.Write(ctx, chunk[0].j.rule.Org, func(ctx context.Context, tx evalTx) error {
+		keys, err := tx.WriteEvalBatch(ctx, b)
+		for _, k := range keys {
+			deleted[k] = true
+		}
+		return err
+	})
+	txDur := time.Since(txStart)
+	switch {
+	case err == nil:
+	case errors.Is(err, core.ErrFenced), errors.Is(err, leader.ErrNotLeader), ctx.Err() != nil:
+		return err // the term ends; stopTerm discards the queue
+	default:
+		if !t.commitFailing {
+			e.log.Warn("alerting_commit_failed", "token", t.fence.Token, "rule_ticks", len(chunk), "error", err.Error())
+		}
+		t.commitFailing = true
+		now := e.o.Clock()
+		for _, r := range chunk {
+			if rs := t.rules[r.j.rule.ID]; rs != nil {
+				rs.dirty, rs.reloadAt, rs.retryAt = true, time.Time{}, now.Add(retryAfterCommit)
+			}
+			e.resultTaken(r.j.rule.ID)
+		}
+		return nil
+	}
+	t.commitFailing = false
+	committed := e.o.Clock()
+	for _, r := range chunk {
+		id := r.j.rule.ID
+		if rs := t.rules[id]; rs != nil {
+			rs.insts = r.applyDeleted(id, deleted)
+			rs.lastDone, rs.held = r.j.tick, false
+		}
+		e.resultTaken(id)
+		if e.o.OnCommit != nil {
+			e.o.OnCommit(CommitInfo{Rule: id, Tick: r.j.tick, Started: r.started, Committed: committed, TxDur: txDur})
+		}
+	}
+	return nil
+}

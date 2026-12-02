@@ -36,7 +36,14 @@ type PulsusDB struct {
 
 // Alerting holds the alerting settings (T06 §4.9).
 type Alerting struct {
-	Lease AlertingLease `yaml:"lease"`
+	Lease     AlertingLease     `yaml:"lease"`
+	Evaluator AlertingEvaluator `yaml:"evaluator"`
+}
+
+// AlertingEvaluator is the rule evaluator (#569): QueryTimeout bounds each rule's queries, with
+// the rule's interval and 30 s (the deadline is the least of the three).
+type AlertingEvaluator struct {
+	QueryTimeout Duration `yaml:"query_timeout"`
 }
 
 // AlertingLease is the alerting leader lease (ADR-0073 §2): its TTL, renewal interval and
@@ -165,7 +172,7 @@ func defaults() *Config {
 		Bootstrap:  Bootstrap{OrgSlug: "default", OrgName: "Default organisation"},
 		Client:     Client{HTTP2InFlight: 16, HTTP2LowInFlight: 10},
 		Alerting: Alerting{Lease: AlertingLease{TTL: Duration(15 * time.Second), Renew: Duration(5 * time.Second),
-			Poll: Duration(2 * time.Second)}},
+			Poll: Duration(2 * time.Second)}, Evaluator: AlertingEvaluator{QueryTimeout: Duration(30 * time.Second)}},
 		Log: Log{Level: "info", Format: "json"},
 	}
 }

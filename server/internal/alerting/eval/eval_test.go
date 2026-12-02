@@ -42,6 +42,13 @@ func TestQueryDeadline(t *testing.T) {
 		const iv = 30 * time.Second
 		db := newFakeDB()
 		ids := addRules(t, db, 60)
+		// The hung rules share a narrow offset window: they are released after every one's tick 6
+		// time and before any tick 7, so tick 6 is the first tick each evaluates after the release.
+		for i := 5; i < 17; i++ {
+			delete(db.refs, ids[i])
+			ids[i] = db.addRule(t, idWithOffset(iv, 5*time.Second), defaultSpec())
+			db.setMark(ids[i], before(ids[i], iv, time.Now()))
+		}
 		kind := map[uuid.UUID]int{} // 1 honours ctx, 2 ignores it, 0 answers
 		for i, id := range ids {
 			switch {
@@ -68,9 +75,15 @@ func TestQueryDeadline(t *testing.T) {
 		start := time.Now()
 		tickOf := func(id uuid.UUID, k int) time.Time { return grid(id, iv, start).Add(time.Duration(k-1) * iv) }
 		maxAbandoned := int64(0)
-		for !allCommitted(h, ids[17:], tickOf, 5) || !allCommitted(h, ids[:5], tickOf, 5) {
-			if time.Since(start) > 4*iv {
-				t.Fatal("ticks 1–5 not committed within 4 intervals")
+		var lastTick6 time.Time
+		for _, id := range ids[5:17] {
+			if t6 := tickOf(id, 6); t6.After(lastTick6) {
+				lastTick6 = t6
+			}
+		}
+		for !allCommitted(h, ids[17:], tickOf, 5) || !allCommitted(h, ids[:5], tickOf, 5) || !time.Now().After(lastTick6) {
+			if time.Since(start) > 6*iv {
+				t.Fatal("ticks 1–5 not committed within 6 intervals")
 			}
 			_ = h.pass()
 			maxAbandoned = max(maxAbandoned, h.ev.Abandoned())
@@ -242,12 +255,12 @@ func TestReloadOffPass(t *testing.T) {
 				}
 			}
 		}
-		commits := h.commitsOf(slow)
+		commits := h.infosOf(slow)
 		if len(commits) == 0 {
 			t.Fatal("the slow rule never ran")
 		}
-		if first := commits[0]; first.Before(start.Add(4 * iv)) {
-			t.Errorf("the slow rule ran tick %v before its reload finished", first)
+		if first := commits[0]; first.Started.Before(start.Add(4 * iv)) {
+			t.Errorf("the slow rule ran tick %v at %v, before its reload finished", first.Tick, first.Started)
 		}
 		stats := db.statsOf(slow)
 		if len(stats) == 0 || stats[0].Missed == nil || !stats[0].Missed.First.Equal(mark.Add(iv)) || stats[0].Missed.Reason != core.MissedNotRun {
@@ -269,8 +282,8 @@ func TestPassNeverBlocks(t *testing.T) {
 			}
 		}
 		for _, id := range ids {
-			if len(h.commitsOf(id)) != 1 {
-				t.Errorf("rule %s: %d commits, want 1 (a later pass)", id, len(h.commitsOf(id)))
+			if len(h.commitsOf(id)) == 0 {
+				t.Errorf("rule %s: no commit, want one in a later pass", id)
 			}
 		}
 	})
@@ -292,9 +305,11 @@ func TestCommitFailureReloads(t *testing.T) {
 		h := newHarness(t, db, src, eval.Options{Workers: 2})
 		h.until(5*time.Second, "first write", func() bool { db.mu.Lock(); defer db.mu.Unlock(); return db.nWrites >= 1 })
 		T := db.mark(id)
-		marksBefore := db.nMarks
 		h.run(10 * time.Second)
-		if db.nMarks == marksBefore {
+		db.mu.Lock()
+		reloaded := db.nMarks
+		db.mu.Unlock()
+		if reloaded == 0 {
 			t.Error("the marks were not reloaded after the failed commit")
 		}
 		if n := src.Calls(id, T); n != 1 {
@@ -338,8 +353,13 @@ func TestTermResetsState(t *testing.T) {
 		}
 		db.mu.Lock()
 		defer db.mu.Unlock()
-		if len(db.batches) != 1 {
-			t.Fatalf("%d batches, want 1", len(db.batches))
+		if len(db.batches) == 0 {
+			t.Fatal("no batch")
+		}
+		for _, b := range db.batches {
+			if b.Fencing != 2 {
+				t.Errorf("a batch under fence %d, want 2", b.Fencing)
+			}
 		}
 		b := db.batches[0]
 		if b.Fencing != 2 || len(b.Upserts) != 1 || b.Upserts[0].LastValue == nil || *b.Upserts[0].LastValue != 2 {

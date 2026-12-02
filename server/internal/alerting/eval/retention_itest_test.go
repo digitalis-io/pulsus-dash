@@ -250,7 +250,7 @@ func TestAbsenceRetainedAcrossTakeover(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newIEnv(t, c)
 			spec := minuteSpec()
-			spec.Kind, spec.Condition = "absence", rulespec.Condition{Type: "noData", Over: ptr("10m")}
+			spec.Kind, spec.Condition = "absence", rulespec.Condition{Type: "noData", Ref: ptr("A"), Over: ptr("10m")}
 			id := e.createRule(t, spec)
 			src := &evaltest.FakeSource{Fn: func(_ *eval.Rule, tick time.Time) (eval.Answer, error) {
 				if tick.Before(stepTick(id, 1)) {

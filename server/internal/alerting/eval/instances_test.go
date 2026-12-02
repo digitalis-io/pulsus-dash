@@ -112,7 +112,7 @@ func TestIdleRetention(t *testing.T) {
 		db.setMark(id, before(id, iv, time.Now()))
 		db.setMark(d, before(d, iv, time.Now()))
 		sc := &scripted{iv: iv}
-		sc.steps = append(sc.steps, answer(series(jobA, 1), series(jobC, 1)))
+		sc.steps = append(sc.steps, answer(series(jobA, 0), series(jobC, 0)))
 		for range 30 {
 			sc.steps = append(sc.steps, answer(series(jobB, 1)))
 		}

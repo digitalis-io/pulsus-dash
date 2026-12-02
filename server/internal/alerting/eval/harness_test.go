@@ -3,6 +3,7 @@ package eval_test
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"log/slog"
 	"slices"
@@ -12,10 +13,10 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/alertcore"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval/evaltest"
 	rulespec "github.com/digitalis-io/pulsus-dash/server/internal/alerting/spec"
-	"github.com/digitalis-io/pulsus-dash/server/internal/alertcore"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/keyhash"
 )
@@ -88,6 +89,8 @@ func (f *fakeDB) addRaw(id uuid.UUID, canon []byte, schema int64) uuid.UUID {
 	defer f.mu.Unlock()
 	if id == (uuid.UUID{}) {
 		id = uuid.New()
+	}
+	if _, ok := f.refs[id]; !ok {
 		f.refs[id] = core.EvalRuleRef{Org: testOrg, ID: id, UID: "r-" + id.String()[:8], OwnerSA: uuid.New()}
 	}
 	ref := f.refs[id]
@@ -316,9 +319,7 @@ func (f *fakeDB) instance(rule uuid.UUID, labels []keyhash.Label, placeholder bo
 
 func hash8(h uint64) [8]byte {
 	var b [8]byte
-	for i := range 8 {
-		b[7-i] = byte(h >> (8 * i))
-	}
+	binary.BigEndian.PutUint64(b[:], h)
 	return b
 }
 
@@ -369,7 +370,9 @@ func ptr[T any](v T) *T { return &v }
 
 var jobA = []keyhash.Label{{Name: "job", Value: "a"}}
 
-func series(labels []keyhash.Label, v float64) eval.Series { return eval.Series{Labels: labels, Value: v} }
+func series(labels []keyhash.Label, v float64) eval.Series {
+	return eval.Series{Labels: labels, Value: v}
+}
 
 // logRec records log messages with their attributes.
 type logRec struct {
@@ -509,6 +512,19 @@ func (h *harness) committed(rule uuid.UUID, at time.Time) bool {
 	return false
 }
 
+// infosOf returns the commits of a rule.
+func (h *harness) infosOf(rule uuid.UUID) []eval.CommitInfo {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var out []eval.CommitInfo
+	for _, c := range h.commits {
+		if c.Rule == rule {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // commitsOf returns the committed ticks of a rule.
 func (h *harness) commitsOf(rule uuid.UUID) []time.Time {
 	h.mu.Lock()
@@ -530,10 +546,19 @@ func grid(id uuid.UUID, interval time.Duration, t time.Time) time.Time {
 	if ms%iv != 0 {
 		q++
 	}
-	return time.UnixMilli(q*iv).Add(off).UTC()
+	return time.UnixMilli(q * iv).Add(off).UTC()
 }
 
 // before returns the last tick of rule id strictly before t.
 func before(id uuid.UUID, interval time.Duration, t time.Time) time.Time {
 	return grid(id, interval, t).Add(-interval)
+}
+
+// idWithOffset returns a new rule id whose offset in interval is below limit.
+func idWithOffset(interval, limit time.Duration) uuid.UUID {
+	for {
+		if id := uuid.New(); eval.OffsetOf(id, interval) < limit {
+			return id
+		}
+	}
 }

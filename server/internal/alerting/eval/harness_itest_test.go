@@ -297,9 +297,6 @@ func (n *node) inSnapshot(rule uuid.UUID, v int64) bool {
 	return ok && (v == 0 || r.Version == v)
 }
 
-// tickOf is the rule's first grid tick at or after t.
-func tickOf(id uuid.UUID, iv time.Duration, t time.Time) time.Time { return grid(id, iv, t) }
-
 // fencedHook wraps a FencedDB: before runs ahead of every FencedTx (it may fail it).
 type fencedHook struct {
 	inner  leader.FencedDB

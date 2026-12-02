@@ -47,6 +47,8 @@ alerting:
     dsn_ref: ""                 # optional secret reference for the lease connections (default:
                                 # postgres.app_url_ref); must reach Postgres directly or through a
                                 # session-mode pooler, as pulsus_app, never a transaction-mode pooler
+  evaluator:                    # docs/server/alert-evaluator.md
+    query_timeout: 30s          # 1s to 30s; a rule's query deadline is min(interval, 30s, this)
 
 bootstrap:
   org_slug: default

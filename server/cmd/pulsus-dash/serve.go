@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/rules"
 	"github.com/digitalis-io/pulsus-dash/server/internal/annotations"
@@ -145,7 +146,8 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()
 	logger.Info("listening", "addr", addr)
-	// 8a. Audit partitions (plan #61 §4.4): now, then every 24 h (1 h after a failure).
+	// 8a. Audit and alerting partitions (plan #61 §4.4, #569): now, then every 24 h (1 h after a
+	// failure).
 	maintCtx, stopMaint := context.WithCancel(ctx)
 	maintDone := make(chan struct{})
 	go func() {
@@ -171,6 +173,9 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 			select {
 			case <-cand.done:
 			case <-sctx.Done():
+			}
+			if cand.stopEval != nil {
+				cand.stopEval()
 			}
 		})
 	}
@@ -218,10 +223,12 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	return exitOK
 }
 
-// candidate is the running alerting candidate; done is closed when its Run returns.
+// candidate is the running alerting candidate; done is closed when its Run returns. stopEval ends
+// the evaluator's rule cache (nil without one).
 type candidate struct {
-	c    *leader.Candidate
-	done chan struct{}
+	c        *leader.Candidate
+	done     chan struct{}
+	stopEval context.CancelFunc
 }
 
 // startCandidate builds the lease and the candidate and starts them on a context that the signal
@@ -240,13 +247,31 @@ func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store
 	l := lease.New(st, core.JobAlertingLeader, self.Instance,
 		lease.Params{TTL: time.Duration(lc.TTL), Renew: time.Duration(lc.Renew), Poll: time.Duration(lc.Poll)},
 		lease.Options{Rand: e.LeaseRand, Logger: logger})
-	c := leader.New(leader.Deps{DB: db, Lease: l, Org: install.BootstrapOrg, Work: e.LeaderWork, Self: self, Logger: logger})
+	work := e.LeaderWork
+	var c *leader.Candidate
+	var stopEval context.CancelFunc
+	if e.QuerySource != nil {
+		// The rule evaluator (#569): its cache runs for the process lifetime on every candidate;
+		// its pass is the leader's work. A wedged query source abdicates this process (§4.4).
+		ev := eval.New(eval.Options{DB: db, Source: e.QuerySource, Clock: l.Clock().Now,
+			QueryTimeout: time.Duration(cfg.Alerting.Evaluator.QueryTimeout), Logger: logger,
+			OnWedged: func(ctx context.Context) {
+				if err := c.Abdicate(ctx, leader.AbdicateQuerySourceWedged); err != nil {
+					logger.Warn("alerting_abdicate_failed", "error", err.Error())
+				}
+			}})
+		var evalCtx context.Context
+		evalCtx, stopEval = context.WithCancel(context.WithoutCancel(ctx))
+		go ev.Run(evalCtx)
+		work = ev.Work
+	}
+	c = leader.New(leader.Deps{DB: db, Lease: l, Org: install.BootstrapOrg, Work: work, Self: self, Logger: logger})
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		c.Run(context.WithoutCancel(ctx))
 	}()
-	return &candidate{c: c, done: done}, nil
+	return &candidate{c: c, done: done, stopEval: stopEval}, nil
 }
 
 // selfMember describes this process for its members row: a new instance id per start (also the
