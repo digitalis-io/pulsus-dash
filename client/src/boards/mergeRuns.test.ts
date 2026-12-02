@@ -9,7 +9,8 @@ import { EMPTY_COMPLETENESS } from '../test/histogramFixtures';
 import { KEY_PATTERN, type SeriesFrame } from '../data/frames';
 import { fromRange } from '../vis/autovis';
 import type { LogPager, LogPagerState } from '../logs/logPager';
-import { mergeOutcomes, mergeRuns, refKey, type MergePart } from './mergeRuns';
+import { mergeOutcomes, mergeRuns, refKey, type MergePart, type RunPart } from './mergeRuns';
+import { lineFieldInfos, overrideMatchCounts, sourceOf, type FieldSources } from '../vis/fields';
 import { panelView, type PanelOutcome, type PanelStream } from './panelRun';
 import type { PanelRun } from './usePanelRun';
 
@@ -195,7 +196,7 @@ describe('unit:panel-merge', () => {
       expect(mergeRuns([blankPart('A')], 'panel')).toBe(blank);
     });
 
-    it('one live scalar or string ref beside a blank ref: its run unchanged', () => {
+    it('one live scalar or string ref A beside a blank ref: its run unchanged', () => {
       for (const o of [scalarOutcome(), stringOutcome()]) {
         const r = run(o);
         expect(
@@ -235,10 +236,13 @@ describe('unit:panel-merge', () => {
           null,
         ).outcome,
       ).toBe(m.outcome);
-      // Without a legend name of its own: its run unchanged.
-      expect(
-        mergeRuns([blankPart('A'), { ref: 'B', legendFormat: null, run: r, blank: false }], 'p'),
-      ).toBe(r);
+      // Without a legend name of its own: its run, with only its ref on the outcome (#421).
+      const plain = mergeRuns(
+        [blankPart('A'), { ref: 'B', legendFormat: null, run: r, blank: false }],
+        'p',
+      );
+      expect(plain).toEqual({ ...r, outcome: { ...r.outcome, sources: plain.outcome?.sources } });
+      expect(plain.outcome?.result).toBe(r.outcome?.result);
     });
 
     it('two live refs: a scalar or string is left out, the series overlaid', () => {
@@ -387,5 +391,87 @@ describe('unit:panel-merge', () => {
         'Log lines cannot be shown with other queries: use metric queries, such as count_over_time',
       );
     });
+  });
+});
+
+// unit:field-config (#421; T28-002, T22-017): each field's producing ref and rate, for the query
+// matcher and the per-field rate of an override's unit.
+describe('unit:field-config sources', () => {
+  const blankRun = run(null, { blocked: 'empty', ready: false });
+  const rated = (o: PanelOutcome, rateApplied: boolean): PanelOutcome => ({
+    ...o,
+    planned: { ...o.planned, rateApplied },
+  });
+  const queryCounts = (r: PanelRun): readonly number[] => {
+    const o = r.outcome;
+    if (o === null) throw new Error('no outcome');
+    const sources: FieldSources = o.sources ?? {
+      all: { ref: 'A', rateApplied: o.planned.rateApplied },
+    };
+    return overrideMatchCounts(
+      {
+        kind: 'line',
+        fields: {
+          overrides: [
+            { match: { by: 'query', ref: 'B' }, set: { decimals: 1 } },
+            { match: { by: 'query', ref: 'A' }, set: { decimals: 2 } },
+          ],
+        },
+      },
+      lineFieldInfos(o.result, null, sources),
+    );
+  };
+
+  it('one live B: its ref and rate on every field (series and scalar)', () => {
+    for (const rate of [true, false]) {
+      const b = run(rated(outcome('b', [ser(K1, { job: 'x' }, [1, 2])]), rate));
+      const parts: RunPart[] = [
+        { ref: 'A', legendFormat: null, run: blankRun, blank: true },
+        { ref: 'B', legendFormat: null, run: b, blank: false },
+      ];
+      const m = mergeRuns(parts, null);
+      expect(m.outcome?.sources?.all).toEqual({ ref: 'B', rateApplied: rate });
+      expect(queryCounts(m)).toEqual([1, 0]);
+    }
+    const scalar = run({
+      key: ['s'],
+      planned: { ...PLANNED, rateApplied: true },
+      result: {
+        kind: 'scalar',
+        scalar: { value: 7, timestampMs: 1000 },
+        completeness: EMPTY_COMPLETENESS,
+      },
+    });
+    const m = mergeRuns(
+      [
+        { ref: 'A', legendFormat: null, run: blankRun, blank: true },
+        { ref: 'B', legendFormat: 'n', run: scalar, blank: false },
+      ],
+      null,
+    );
+    expect(m.outcome?.sources?.all).toEqual({ ref: 'B', rateApplied: true });
+    expect(queryCounts(m)).toEqual([1, 0]);
+  });
+
+  it('a merge: each key from its own part, in either order', () => {
+    const a = rated(outcome('a', [ser(K1, { job: 'a' }, [1])]), true);
+    const b = rated(outcome('b', [ser(K2, { job: 'b' }, [2])]), false);
+    for (const order of [
+      ['A', 'B'],
+      ['B', 'A'],
+    ] as const) {
+      const parts: RunPart[] = order.map((ref) => ({
+        ref,
+        legendFormat: null,
+        run: run(ref === 'A' ? a : b),
+        blank: false,
+      }));
+      const m = mergeRuns(parts, null);
+      const s = m.outcome?.sources;
+      if (s === undefined) throw new Error('no sources');
+      expect(sourceOf(s, refKey('A', K1))).toEqual({ ref: 'A', rateApplied: true });
+      expect(sourceOf(s, refKey('B', K2))).toEqual({ ref: 'B', rateApplied: false });
+      expect(queryCounts(m)).toEqual([1, 1]);
+    }
   });
 });

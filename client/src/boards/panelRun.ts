@@ -44,6 +44,7 @@ import type { PanelRun } from './usePanelRun';
 import { panelLegend, type PanelLegend } from './legend';
 import { histogramOptions } from './options';
 import { axisSpecs } from './axes';
+import type { FieldSources } from '../vis/fields';
 
 type StreamSeries = NonNullable<LogPagerState['series']>;
 
@@ -74,6 +75,11 @@ export interface PanelOutcome {
   readonly transition?: 'crossfade';
   /** Store-backed: the visible part's identity (`Assembled.vsig`). */
   readonly vsig?: string;
+  /**
+   * The producing ref and rate of each field (#421, T28-002, T22-017): a multi-query panel's;
+   * absent = every field of ref A with `planned.rateApplied`.
+   */
+  readonly sources?: FieldSources;
 }
 
 /**
@@ -152,6 +158,8 @@ export type PanelView =
       readonly compareScope?: string;
       /** A stat's plan (ADR-0051, #174): its tiles, notice, coverage, rows and facts. */
       readonly stat?: PanelStat;
+      /** Some series use other units than their axis (#421, T27-006): the header note. */
+      readonly unitsNote?: true;
     }
   | {
       /** A saved bar chart (plan #173 Part 3b §4.1): `data-panel-state` `frame`. */
@@ -1157,4 +1165,15 @@ function viewOf(
     ...(o.fit === undefined ? {} : { fit: o.fit }),
     ...(run.stale.length === 0 ? {} : { stale: run.stale }),
   };
+}
+
+/** A frame view with its panel's field configuration applied (stub). */
+export function withFields(
+  v: Extract<PanelView, { kind: 'frame' }>,
+  panelVis: DataPanelSpec['vis'],
+  sources?: FieldSources,
+): Extract<PanelView, { kind: 'frame' }> {
+  void panelVis;
+  void sources;
+  return v;
 }

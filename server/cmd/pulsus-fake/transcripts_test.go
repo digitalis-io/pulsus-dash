@@ -37,6 +37,9 @@ func TestE2ETranscripts(t *testing.T) {
 		// answer and a stream that stalls after its first series (E4).
 		"dsf-cut", "dsf-slow", "dsf-stall",
 		"empty",
+		// The field overrides (#421 e2e:panel-field-overrides): a line in bytes and a stat with
+		// a series of no finite sample.
+		"fields-net", "fields-stat",
 		// The board gauge with its baseline run (#431 e2e:board-gauge).
 		"gauge-disk-base", "gauge-disk",
 		// The stat tiles (#468 e2e:stat-tiles): one gauge range.

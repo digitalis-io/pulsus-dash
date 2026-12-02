@@ -5,7 +5,8 @@
  * fixed value axis (`resolveBounds`), the coverage, the table rows and the summary facts. Pure, the
  * main thread; the engine draws the `stats` frame it gives.
  */
-import type { VisOptions } from '../api/types';
+import type { PanelVis, VisOptions } from '../api/types';
+import type { FieldSources } from './fields';
 import { statOptions } from '../boards/options';
 import type { Completeness } from '../data/decode';
 import { MAX_STAT_TILES, type Coverage, type Reducer, type StatTile } from '../data/frames';
@@ -169,6 +170,8 @@ export function statPlan(
     readonly thresholds: Thresholds | null;
     readonly legendFormat: string | null;
     readonly base: NonString | null;
+    /** The panel's field configuration and its fields' sources (#421); absent = none. */
+    readonly fields?: { readonly vis: PanelVis; readonly sources: FieldSources };
   },
 ): StatPlan {
   const so = statOptions(o.options);

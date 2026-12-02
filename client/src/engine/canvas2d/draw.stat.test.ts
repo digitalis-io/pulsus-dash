@@ -286,3 +286,43 @@ describe('unit:stat-grid-draw', () => {
     expect(ys[2]).toBeGreaterThan(ys[0] ?? 0);
   });
 });
+
+// #421 (T28-003, ADR-0071): the Canvas 2D tile text in its field's format and no-value text.
+describe('stat tile field formats', () => {
+  it('decimals and noValue per tile key', () => {
+    const k1 = '00000000000000a1';
+    const k2 = '00000000000000a2';
+    const tileOf = (key: string, value: number): StatTile => ({
+      key,
+      labels: { job: key },
+      name: key,
+      value,
+      state: null,
+      baseline: null,
+      anomaly: null,
+      spark: null,
+    });
+    const spec: VisSpec = {
+      kind: 'stat',
+      title: 'T',
+      unit: { kind: 'none' },
+      fieldFormat: {
+        [k1]: { unit: { kind: 'none' }, decimals: 2, noValue: null },
+        [k2]: { unit: { kind: 'none' }, decimals: null, noValue: 'n/a' },
+      },
+    };
+    const data: FrameData = {
+      kind: 'stats',
+      tiles: [tileOf(k1, 1234), tileOf(k2, NaN)],
+      coverage: EMPTY_COVERAGE,
+    };
+    const h = show(data, { fromMs: 0, toMs: MIN }, 600, 200, spec);
+    const texts = h
+      .layer()
+      .calls('fillText')
+      .map((c) => c.args[0] as string);
+    // Tabular figures draw each digit apart: the texts in order spell the values.
+    expect(texts.join('')).toContain('1.23k');
+    expect(texts.join('')).toContain('n/a');
+  });
+});

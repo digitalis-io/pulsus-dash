@@ -147,6 +147,9 @@ type Vis struct {
 	// Axes are the value axes (board spec v24, the axes version, #408, T27 §6): line and bars
 	// take both, a heatmap its left axis's scale only.
 	Axes *Axes `json:"axes,omitempty"`
+	// Fields are a line's or stat's field defaults and overrides (board spec v31, the
+	// field-config version, #421, T28 §6).
+	Fields *FieldConfig `json:"fields,omitempty"`
 }
 
 // Axes are a panel's value axes (board spec v24, T27 §6): the left and the right.
@@ -192,6 +195,7 @@ type visJSON struct {
 	LegendFormat *string         `json:"legendFormat"`
 	Options      json.RawMessage `json:"options"`
 	Axes         *Axes           `json:"axes"`
+	Fields       *FieldConfig    `json:"fields"`
 }
 
 // UnmarshalJSON decodes a vis whose shape is clean. The shape pass checks options only for a kind
@@ -203,7 +207,7 @@ func (v *Vis) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	*v = Vis{Kind: r.Kind, Thresholds: r.Thresholds, Legend: r.Legend, Unit: r.Unit, LegendFormat: r.LegendFormat,
-		Axes: r.Axes}
+		Axes: r.Axes, Fields: r.Fields}
 	if len(r.Options) == 0 || !slices.Contains(visKinds, r.Kind) {
 		return nil
 	}

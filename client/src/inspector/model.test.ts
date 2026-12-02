@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { exploreHrefFor } from '../boards/exploreLink';
 import { formatValue } from '../i18n/format';
 import { DEFAULT_CONTEXT } from '../state/contextSearch';
-import { K1, P_LABELS, P_ORIGIN, P_TARGET, P_T, pEnv, pRequest } from '../test/inspectorKit';
+import { K1, K2, P_LABELS, P_ORIGIN, P_TARGET, P_T, pEnv, pRequest } from '../test/inspectorKit';
 import { selectionOf } from '../charts/inspectTarget';
 import { fkey } from '../test/categoryFixtures';
 import { frameOf } from '../test/geoKit';
@@ -625,5 +625,28 @@ describe('unit:geo-inspect (T24 §4.13, T25 §4.9; plan #234 Part 3 §4.5)', () 
     expect(g1.members?.texts).toEqual(g0.members?.texts);
     expect(g1.members?.resolve).toEqual(g0.members?.resolve);
     expect(g1.heading).toBe(g0.heading);
+  });
+});
+
+// #421 (T28-003, ADR-0071): a point's value in its series' field format; a missing one reads the
+// field's no-value text.
+describe('unit:inspector-model field formats', () => {
+  const formats = {
+    [P_TARGET.key]: { unit: { kind: 'bits', prefix: 'si' } as const, decimals: 2, noValue: 'n/a' },
+  };
+  it('per key', () => {
+    const origin = { ...P_ORIGIN, unit: { kind: 'bytes' } as const, formats };
+    const m = inspectorModel(pRequest({ origin, target: { ...P_TARGET, value: 1.25e9 } }), pEnv());
+    expect(m.primary).toBe('1.25 Gb');
+    const missing = inspectorModel(
+      pRequest({ origin, target: { ...P_TARGET, value: NaN } }),
+      pEnv(),
+    );
+    expect(missing.primary).toBe('n/a');
+    const other = inspectorModel(
+      pRequest({ origin, target: { ...P_TARGET, key: K2, value: 2048 } }),
+      pEnv(),
+    );
+    expect(other.primary).toBe('2 KiB');
   });
 });

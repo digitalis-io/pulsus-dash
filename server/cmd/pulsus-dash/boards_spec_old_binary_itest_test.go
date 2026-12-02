@@ -53,17 +53,17 @@ func firstField(t *testing.T, b []byte) string {
 	return p + " " + k
 }
 
-// newFixture is this release's fixture of its newest spec version (v30, the grouped-bars version,
-// #434; after v29, the instant-kinds version, #551), whose first panel's first option is the newest
-// key, a bar chart's groupBy; oldRefusal is the previous release's first field error for it (an
-// older binary knows no groupBy on a bar chart, T05 §7.1).
+// newFixture is this release's fixture of its newest spec version (v31, the field-config version,
+// #421; after v30, the grouped-bars version, #434), whose first panel's vis has the newest key,
+// fields, first after its kind; oldRefusal is the previous release's first field error for it (an
+// older binary knows no vis.fields, T05 §7.1).
 const (
-	newFixture = "v30-grouped-bars.json"
-	oldRefusal = "/panels/0/vis/options/groupBy board.json.unknownKey"
+	newFixture = "v31-fields.json"
+	oldRefusal = "/panels/0/vis/fields board.json.unknownKey"
 )
 
-// withNewestKind is spec with a panel of the newest version's shape (a stacked bar chart) added
-// below its top-level panels.
+// withNewestKind is spec with a panel of the newest version's shape (a line with field overrides)
+// added below its top-level panels.
 func withNewestKind(t *testing.T, raw []byte) []byte {
 	t.Helper()
 	var s map[string]any
@@ -78,11 +78,12 @@ func withNewestKind(t *testing.T, raw []byte) []byte {
 		h, _ := g["h"].(float64)
 		bottom = max(bottom, y+h)
 	}
-	s["panels"] = append(panels, map[string]any{"id": "grouped-newest", "title": "Up by job",
+	s["panels"] = append(panels, map[string]any{"id": "fields-newest", "title": "Up by job",
 		"grid":  map[string]any{"x": 0, "y": bottom, "w": 4, "h": 4},
-		"query": map[string]any{"lang": "promql", "text": "sum by (instance, job) (up)"},
-		"vis": map[string]any{"kind": "barchart", "options": map[string]any{
-			"groupBy": "job", "groupMode": "stacked"}}})
+		"query": map[string]any{"lang": "promql", "text": "sum by (job) (up)"},
+		"vis": map[string]any{"kind": "line", "fields": map[string]any{"overrides": []any{
+			map[string]any{"match": map[string]any{"by": "regex", "pattern": "^api.*"},
+				"set": map[string]any{"decimals": 2, "displayName": "{{job}} up"}}}}}})
 	b, err := json.Marshal(s)
 	if err != nil {
 		t.Fatal(err)
@@ -199,7 +200,7 @@ func TestBoardSpecOldBinary(t *testing.T) {
 				t.Errorf("N get V = %d %s, want schema_version %d and V's canonical spec", code, b, spec.BoardSchemaVersion)
 			}
 			if code, _, b := do(t, n, "PUT", boardsURL+"/"+vUID, []byte(`{"spec":`+string(withNewestKind(t, canonV))+`}`), "If-Match", `"1"`); code != 200 {
-				t.Errorf("N save V with a stacked bar chart = %d %s, want 200", code, b)
+				t.Errorf("N save V with field overrides = %d %s, want 200", code, b)
 			}
 			if code, _, b := doAt(t, old, "GET", boardsURL+"/"+vUID, nil); code != 503 || errMsg(t, b) != tooNew {
 				t.Errorf("old get V = %d %s, want 503 %s", code, b, tooNew)

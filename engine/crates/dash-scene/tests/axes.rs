@@ -289,3 +289,78 @@ fn a_3d_lane_takes_its_group_scale_and_hard_limits() {
     };
     assert_eq!(pick.chunk.series_values(1)[0], 5.0);
 }
+
+/// The value labels of `b`: (text, x) of each text run with a digit.
+fn value_labels(b: &dash_scene::Built) -> Vec<(String, f32)> {
+    use dash_marks::MarkItem;
+    let mut out = Vec::new();
+    for i in &b.list.items {
+        if let MarkItem::Text { runs, .. } = i {
+            for r in runs
+                .iter()
+                .filter(|r| r.text.chars().any(|c| c.is_ascii_digit()))
+            {
+                out.push((r.text.clone(), r.at[0]));
+            }
+        }
+    }
+    out
+}
+
+/// #421 (ADR-0071, T27-006): each axis's ticks in its own `AxisSpec.unit`; absent = the spec's.
+#[test]
+fn axis_takes_its_unit() {
+    let vs = [0.0, 1.25e8, 2.5e8, 5e8, 7.5e8, 1e9, 1.25e9, 1e9, 5e8, 0.0];
+    let extra = format!(
+        r#","axes":[{{"side":"left","unit":{{"kind":"bits","prefix":"si"}}}},{{"side":"right","unit":{{"kind":"bytes"}}}}]{RIGHT}"#
+    );
+    let built = build_frame(&viewport(&extra, &[(1, &vs), (2, &vs)]));
+    let Some(s) = built.summary.clone() else {
+        panic!("no summary")
+    };
+    let (x0, x1) = (s.plot.x as f32, (s.plot.x + s.plot.width) as f32);
+    let labels = value_labels(&built);
+    let left: Vec<_> = labels.iter().filter(|(_, x)| *x < x0).collect();
+    let right: Vec<_> = labels.iter().filter(|(_, x)| *x > x1).collect();
+    assert!(left.len() > 1, "left labels {labels:?}");
+    assert!(right.len() > 1, "right labels {labels:?}");
+    for (t, _) in &left {
+        assert!(t.ends_with('b') && !t.contains('B'), "left {t:?}");
+    }
+    for (t, _) in &right {
+        assert!(t.ends_with('B') && !t.ends_with(" b"), "right {t:?}");
+    }
+}
+
+/// #421 (T27-006): with every field hidden the left axis is `hidden`: no band, no ticks, the plot
+/// wider than the visible case's; a hidden field beside a visible one keeps the band and both
+/// series.
+#[test]
+fn hidden_fields_hide_the_band() {
+    let vs = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0];
+    let visible = build_frame(&viewport("", &[(1, &vs)]));
+    let hidden = build_frame(&viewport(
+        r#","axes":[{"side":"left","placement":"hidden"}],"seriesStyle":{"0000000000000001":{"axis":"hidden"}}"#,
+        &[(1, &vs)],
+    ));
+    let x = |b: &dash_scene::Built| b.summary.as_ref().map_or(0.0, |s| s.plot.x);
+    assert!(x(&hidden) < x(&visible));
+    let x0 = x(&hidden) as f32;
+    assert!(value_labels(&hidden).iter().all(|(_, lx)| *lx >= x0));
+    let mixed = build_frame(&viewport(
+        r#","seriesStyle":{"0000000000000001":{"axis":"hidden"}}"#,
+        &[(1, &vs), (2, &vs)],
+    ));
+    let Some(s) = mixed.summary.as_ref() else {
+        panic!("no summary")
+    };
+    assert_eq!(s.series_shown, 2);
+    let mx0 = s.plot.x as f32;
+    assert!(
+        value_labels(&mixed)
+            .iter()
+            .filter(|(_, lx)| *lx < mx0)
+            .count()
+            > 1
+    );
+}

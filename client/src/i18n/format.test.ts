@@ -10,6 +10,7 @@ import {
   formatRange,
   formatLogTime,
   formatRangeShort,
+  formatTick,
   formatValue,
   formatZone,
   tickBase,
@@ -110,6 +111,17 @@ describe('unit:number-format', () => {
     [123.456, 5, '123.46'],
   ])('digits: formatValue(%s, none, %s) = %s', (v, digits, want) => {
     expect(formatValue(v, NONE, digits)).toBe(want);
+  });
+});
+
+// #421 (T28-003, T27-006): the zero time with fixed digits keeps them (`0.00 s`); three significant
+// digits keep `0 s`. dash-units/tests/parity.rs holds the same cases.
+describe('unit:number-format zero time', () => {
+  it.each(['s', 'ms', 'us', 'ns'] as const)('0 in %s', (base) => {
+    const u: Unit = { kind: 'time', base };
+    expect(formatTick(0, u, 2)).toBe('0.00 s');
+    expect(formatTick(0, u, 0)).toBe('0 s');
+    expect(formatTick(0, u, null)).toBe('0 s');
   });
 });
 

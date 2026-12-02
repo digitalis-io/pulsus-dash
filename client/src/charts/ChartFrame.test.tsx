@@ -1205,3 +1205,44 @@ describe('component hover emphasis (#535)', () => {
     expect(tooltip().querySelector('[data-hovered] [data-name]')).toHaveTextContent('s03');
   });
 });
+
+// #421 (T28-001, T28-003, ADR-0071): tooltip rows in each series' field format; a missing value
+// reads the field's no-value text, else "no value"; other series in the panel unit.
+describe('component tooltip field formats', () => {
+  it('per key, with the field no-value text', async () => {
+    const spec: VisSpec = {
+      kind: 'line',
+      title: 'T',
+      unit: { kind: 'bytes' },
+      fieldFormat: {
+        k: { unit: { kind: 'bits', prefix: 'si' }, decimals: 2, noValue: null },
+        j: { unit: { kind: 'bytes' }, decimals: null, noValue: 'n/a' },
+      },
+    };
+    const engine = fakeEngine();
+    renderFrame(engine, spec, DATA);
+    await waitFor(() => {
+      expect(engine.frames).toHaveLength(1);
+    });
+    const f = lastFrame(engine);
+    act(() => {
+      f.emit('a11y', summary('line', 4, 1, 2, 2));
+    });
+    const r: HoverRow[] = [
+      { key: 'k', name: 'k', colourIndex: 0, value: 1.25e9 },
+      { key: 'j', name: 'j', colourIndex: 1, value: NaN },
+      { key: 'm', name: 'm', colourIndex: 2, value: NaN },
+      { key: 'o', name: 'o', colourIndex: 3, value: 2048 },
+    ];
+    act(() => {
+      f.emit('hover', hover(r, 8));
+    });
+    const values = Object.fromEntries(
+      [...tooltip().querySelectorAll('[data-row]')].map((row) => [
+        row.querySelector('[data-name]')?.textContent,
+        row.querySelector('[data-value]')?.textContent,
+      ]),
+    );
+    expect(values).toEqual({ k: '1.25 Gb', j: 'n/a', m: 'no value', o: '2 KiB' });
+  });
+});

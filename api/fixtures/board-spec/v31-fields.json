@@ -1,0 +1,160 @@
+{
+  "title": "Field overrides",
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "Network",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "sum by (iface) (rate(node_network_bytes_total[5m]))"
+      },
+      "vis": {
+        "kind": "line",
+        "fields": {
+          "defaults": {
+            "decimals": 1,
+            "noValue": "n/a"
+          },
+          "overrides": [
+            {
+              "match": {
+                "by": "regex",
+                "pattern": "^rx.*"
+              },
+              "set": {
+                "unit": {
+                  "id": "bits"
+                },
+                "displayName": "{{iface}} in"
+              }
+            },
+            {
+              "match": {
+                "by": "name",
+                "name": "tx0"
+              },
+              "set": {
+                "axisPlacement": "right",
+                "min": 0,
+                "max": 1000000000
+              }
+            },
+            {
+              "match": {
+                "by": "type",
+                "type": "number"
+              },
+              "set": {
+                "decimals": 2
+              }
+            }
+          ]
+        },
+        "unit": {
+          "id": "bytes"
+        },
+        "legendFormat": "{{iface}}"
+      }
+    },
+    {
+      "id": "p-2",
+      "title": "Requests now",
+      "grid": {
+        "x": 8,
+        "y": 0,
+        "w": 4,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "sum(rate(http_requests_total[5m]))"
+      },
+      "vis": {
+        "kind": "stat",
+        "fields": {
+          "defaults": {
+            "decimals": 2,
+            "noValue": "none"
+          },
+          "overrides": [
+            {
+              "match": {
+                "by": "name",
+                "name": "scalar"
+              },
+              "set": {
+                "displayName": "Total",
+                "max": 50
+              }
+            }
+          ]
+        },
+        "options": {
+          "min": 0,
+          "max": 100
+        }
+      }
+    },
+    {
+      "id": "p-3",
+      "title": "Two queries",
+      "grid": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "lang": "promql",
+          "text": "up"
+        },
+        {
+          "ref": "B",
+          "lang": "promql",
+          "text": "rate(http_requests_total[5m])"
+        }
+      ],
+      "vis": {
+        "kind": "line",
+        "fields": {
+          "overrides": [
+            {
+              "match": {
+                "by": "query",
+                "ref": "B"
+              },
+              "set": {
+                "unit": {
+                  "id": "custom",
+                  "suffix": "rps"
+                },
+                "axisPlacement": "right",
+                "noValue": "—"
+              }
+            },
+            {
+              "match": {
+                "by": "name",
+                "name": "up{job=\"api\"}"
+              },
+              "set": {
+                "axisPlacement": "hidden",
+                "min": 0,
+                "max": 1
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "sections": []
+}

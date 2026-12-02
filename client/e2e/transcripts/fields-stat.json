@@ -1,0 +1,21 @@
+{
+  "name": "fields-stat",
+  "provenance": {
+    "synthetic": "field no-value text (#421): one job with no finite sample, one at 42"
+  },
+  "match": {
+    "method": "POST",
+    "paths": [
+      "/api/v1/query_range"
+    ],
+    "query": "fields_stat_up"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Pulsus-Query-Id": "fake-fields-stat-1"
+    },
+    "body": {"status":"success","data":{"resultType":"matrix","result":[{"metric":{"job":"empty"},"values":[[1767225600,"NaN"],[1767226200,"NaN"],[1767226800,"NaN"],[1767227400,"NaN"],[1767228000,"NaN"],[1767228600,"NaN"],[1767229200,"NaN"]]},{"metric":{"job":"api"},"values":[[1767225600,"42"],[1767226200,"42"],[1767226800,"42"],[1767227400,"42"],[1767228000,"42"],[1767228600,"42"],[1767229200,"42"]]}]}}
+  }
+}

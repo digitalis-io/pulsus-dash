@@ -61,3 +61,40 @@ describe('groupedBarsUnsupported', () => {
     }
   });
 });
+
+// unit:board-spec-fields (#421, T28 §6): an older server refuses `vis.fields` with
+// board.json.unknownKey, shown as "This server does not support field overrides yet".
+describe('fieldsUnsupported', () => {
+  const spec = (section: boolean): BoardSpec => {
+    const p: BoardSpec['panels'][number] = {
+      id: 'p-1',
+      title: 'A',
+      grid: { x: 0, y: 0, w: 6, h: 8 },
+      query: { lang: 'promql', text: 'up' },
+      vis: { kind: 'line', fields: { defaults: { decimals: 1 } } },
+    };
+    return section
+      ? {
+          title: 'B',
+          panels: [],
+          sections: [{ id: 's-1', title: 'S', collapsed: false, panels: [p] }],
+        }
+      : { title: 'B', panels: [p], sections: [] };
+  };
+  it('unknownKey at …/vis/fields is the field-config text', () => {
+    for (const [section, pointer] of [
+      [false, '/panels/0/vis/fields'],
+      [true, '/sections/0/panels/0/vis/fields'],
+    ] as const) {
+      expect(
+        saveFieldMessage(spec(section), { pointer, messageKey: 'board.json.unknownKey' }),
+      ).toBe('This server does not support field overrides yet');
+    }
+    // A later part's key under fields is its own refusal.
+    const f = {
+      pointer: '/panels/0/vis/fields/overrides/0/set/colour',
+      messageKey: 'board.json.unknownKey',
+    };
+    expect(saveFieldMessage(spec(false), f)).toBe(fieldMessage('board.json.unknownKey'));
+  });
+});

@@ -210,3 +210,36 @@ describe('unit:series-select', () => {
     cleanup();
   });
 });
+
+// #421 (T28-003, ADR-0071): the table's cells in each row's field format; a missing value reads
+// the field's no-value text, else '—'.
+describe('SeriesTable field formats', () => {
+  it('per key', () => {
+    const rows: SeriesRow[] = [
+      { key: 'k', name: 'k', colourIndex: 0, last: 1.25e9, max: 1.25e9, mean: 1.25e9 },
+      { key: 'j', name: 'j', colourIndex: 1, last: null, max: null, mean: null },
+      { key: 'm', name: 'm', colourIndex: 2, last: null, max: null, mean: null },
+      { key: 'o', name: 'o', colourIndex: 3, last: 2048, max: 2048, mean: 2048 },
+    ];
+    render(
+      <SeriesTable
+        {...props({
+          rows,
+          total: rows.length,
+          unit: { kind: 'bytes' },
+          formats: {
+            k: { unit: { kind: 'bits', prefix: 'si' }, decimals: 2, noValue: null },
+            j: { unit: { kind: 'bytes' }, decimals: null, noValue: 'n/a' },
+          },
+        })}
+      />,
+    );
+    const table = screen.getByRole('table', { name: caption });
+    const lastCol = within(table)
+      .getAllByRole('row')
+      .slice(1)
+      .map((r) => r.querySelectorAll('td')[1]?.textContent ?? '');
+    expect(lastCol).toEqual(['1.25 Gb', 'n/a', '—', '2 KiB']);
+    cleanup();
+  });
+});

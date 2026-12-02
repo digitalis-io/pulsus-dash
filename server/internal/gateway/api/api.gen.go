@@ -497,6 +497,99 @@ func (e ErrorCode) Valid() bool {
 	}
 }
 
+// Defines values for FieldMatcherBy.
+const (
+	FieldMatcherByName  FieldMatcherBy = "name"
+	FieldMatcherByQuery FieldMatcherBy = "query"
+	FieldMatcherByRegex FieldMatcherBy = "regex"
+	FieldMatcherByType  FieldMatcherBy = "type"
+)
+
+// Valid indicates whether the value is a known member of the FieldMatcherBy enum.
+func (e FieldMatcherBy) Valid() bool {
+	switch e {
+	case FieldMatcherByName:
+		return true
+	case FieldMatcherByQuery:
+		return true
+	case FieldMatcherByRegex:
+		return true
+	case FieldMatcherByType:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FieldMatcherRef.
+const (
+	FieldMatcherRefA FieldMatcherRef = "A"
+	FieldMatcherRefB FieldMatcherRef = "B"
+	FieldMatcherRefC FieldMatcherRef = "C"
+	FieldMatcherRefD FieldMatcherRef = "D"
+)
+
+// Valid indicates whether the value is a known member of the FieldMatcherRef enum.
+func (e FieldMatcherRef) Valid() bool {
+	switch e {
+	case FieldMatcherRefA:
+		return true
+	case FieldMatcherRefB:
+		return true
+	case FieldMatcherRefC:
+		return true
+	case FieldMatcherRefD:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FieldMatcherType.
+const (
+	FieldMatcherTypeBoolean FieldMatcherType = "boolean"
+	FieldMatcherTypeNumber  FieldMatcherType = "number"
+	FieldMatcherTypeString  FieldMatcherType = "string"
+	FieldMatcherTypeTime    FieldMatcherType = "time"
+)
+
+// Valid indicates whether the value is a known member of the FieldMatcherType enum.
+func (e FieldMatcherType) Valid() bool {
+	switch e {
+	case FieldMatcherTypeBoolean:
+		return true
+	case FieldMatcherTypeNumber:
+		return true
+	case FieldMatcherTypeString:
+		return true
+	case FieldMatcherTypeTime:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FieldPropsAxisPlacement.
+const (
+	FieldPropsAxisPlacementHidden FieldPropsAxisPlacement = "hidden"
+	FieldPropsAxisPlacementLeft   FieldPropsAxisPlacement = "left"
+	FieldPropsAxisPlacementRight  FieldPropsAxisPlacement = "right"
+)
+
+// Valid indicates whether the value is a known member of the FieldPropsAxisPlacement enum.
+func (e FieldPropsAxisPlacement) Valid() bool {
+	switch e {
+	case FieldPropsAxisPlacementHidden:
+		return true
+	case FieldPropsAxisPlacementLeft:
+		return true
+	case FieldPropsAxisPlacementRight:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GeoLocationGazetteer.
 const (
 	Cloud   GeoLocationGazetteer = "cloud"
@@ -1540,25 +1633,25 @@ func (e TableFilterCmp) Valid() bool {
 
 // Defines values for TableFilterOp.
 const (
-	Between  TableFilterOp = "between"
-	Cmp      TableFilterOp = "cmp"
-	Contains TableFilterOp = "contains"
-	Expr     TableFilterOp = "expr"
-	Regex    TableFilterOp = "regex"
+	TableFilterOpBetween  TableFilterOp = "between"
+	TableFilterOpCmp      TableFilterOp = "cmp"
+	TableFilterOpContains TableFilterOp = "contains"
+	TableFilterOpExpr     TableFilterOp = "expr"
+	TableFilterOpRegex    TableFilterOp = "regex"
 )
 
 // Valid indicates whether the value is a known member of the TableFilterOp enum.
 func (e TableFilterOp) Valid() bool {
 	switch e {
-	case Between:
+	case TableFilterOpBetween:
 		return true
-	case Cmp:
+	case TableFilterOpCmp:
 		return true
-	case Contains:
+	case TableFilterOpContains:
 		return true
-	case Expr:
+	case TableFilterOpExpr:
 		return true
-	case Regex:
+	case TableFilterOpRegex:
 		return true
 	default:
 		return false
@@ -3041,11 +3134,63 @@ type ErrorEnvelope struct {
 	Error ErrorBody `json:"error"`
 }
 
+// FieldConfig defines model for FieldConfig.
+type FieldConfig struct {
+	Defaults  *FieldDefaults   `json:"defaults,omitempty"`
+	Overrides *[]FieldOverride `json:"overrides,omitempty"`
+}
+
+// FieldDefaults defines model for FieldDefaults.
+type FieldDefaults struct {
+	Decimals *float32 `json:"decimals,omitempty"`
+	Max      *float32 `json:"max,omitempty"`
+	Min      *float32 `json:"min,omitempty"`
+	NoValue  *string  `json:"noValue,omitempty"`
+}
+
 // FieldError defines model for FieldError.
 type FieldError struct {
 	MessageKey string `json:"message_key"`
 	Pointer    string `json:"pointer"`
 }
+
+// FieldMatcher defines model for FieldMatcher.
+type FieldMatcher struct {
+	By      FieldMatcherBy    `json:"by"`
+	Name    *string           `json:"name,omitempty"`
+	Pattern *string           `json:"pattern,omitempty"`
+	Ref     *FieldMatcherRef  `json:"ref,omitempty"`
+	Type    *FieldMatcherType `json:"type,omitempty"`
+}
+
+// FieldMatcherBy defines model for FieldMatcher.By.
+type FieldMatcherBy string
+
+// FieldMatcherRef defines model for FieldMatcher.Ref.
+type FieldMatcherRef string
+
+// FieldMatcherType defines model for FieldMatcher.Type.
+type FieldMatcherType string
+
+// FieldOverride defines model for FieldOverride.
+type FieldOverride struct {
+	Match FieldMatcher `json:"match"`
+	Set   FieldProps   `json:"set"`
+}
+
+// FieldProps defines model for FieldProps.
+type FieldProps struct {
+	AxisPlacement *FieldPropsAxisPlacement `json:"axisPlacement,omitempty"`
+	Decimals      *float32                 `json:"decimals,omitempty"`
+	DisplayName   *string                  `json:"displayName,omitempty"`
+	Max           *float32                 `json:"max,omitempty"`
+	Min           *float32                 `json:"min,omitempty"`
+	NoValue       *string                  `json:"noValue,omitempty"`
+	Unit          *PanelUnit               `json:"unit,omitempty"`
+}
+
+// FieldPropsAxisPlacement defines model for FieldProps.AxisPlacement.
+type FieldPropsAxisPlacement string
 
 // FrameValue A finite number; the string NaN, +Inf or -Inf; or null for an absent point (T04-005).
 type FrameValue = json.RawMessage
@@ -3772,13 +3917,14 @@ type Version struct {
 
 // Vis defines model for Vis.
 type Vis struct {
-	Axes         *Axes       `json:"axes,omitempty"`
-	Kind         VisKind     `json:"kind"`
-	Legend       *Legend     `json:"legend,omitempty"`
-	LegendFormat *string     `json:"legendFormat,omitempty"`
-	Options      *VisOptions `json:"options,omitempty"`
-	Thresholds   *Thresholds `json:"thresholds,omitempty"`
-	Unit         *PanelUnit  `json:"unit,omitempty"`
+	Axes         *Axes        `json:"axes,omitempty"`
+	Fields       *FieldConfig `json:"fields,omitempty"`
+	Kind         VisKind      `json:"kind"`
+	Legend       *Legend      `json:"legend,omitempty"`
+	LegendFormat *string      `json:"legendFormat,omitempty"`
+	Options      *VisOptions  `json:"options,omitempty"`
+	Thresholds   *Thresholds  `json:"thresholds,omitempty"`
+	Unit         *PanelUnit   `json:"unit,omitempty"`
 }
 
 // VisKind defines model for Vis.Kind.

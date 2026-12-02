@@ -6,7 +6,7 @@
  * a threshold shows its state colour, glyph and hidden state name (VIZ-067, T02-003).
  */
 import type { JSX } from 'react';
-import type { ThresholdState, Unit } from '../engine/api';
+import type { FieldFormats, ThresholdState, Unit } from '../engine/api';
 import type { SeriesRow, SortColumn, SortState } from '../explore/seriesRows';
 import { formatValue } from '../i18n/format';
 import { t } from '../i18n/t';
@@ -34,6 +34,8 @@ export interface SeriesTableProps {
   readonly swatches: boolean;
   /** The frame's value unit. */
   readonly unit: Unit;
+  /** Each row's field format by key (#421, ADR-0071); absent or a key absent = `unit`. */
+  readonly formats?: FieldFormats | null;
   /** The table's caption and the scroll region's name. */
   readonly caption: string;
   /** `hidden`: the caption is for assistive technology only (a board panel's legend). */

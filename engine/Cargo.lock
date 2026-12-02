@@ -391,6 +391,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "dash-fieldcfg"
+version = "0.0.0"
+dependencies = [
+ "dash-units",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "dash-golden"
 version = "0.0.0"
 dependencies = [
