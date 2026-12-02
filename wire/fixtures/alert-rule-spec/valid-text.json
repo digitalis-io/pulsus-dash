@@ -1,0 +1,9 @@
+{
+ "raw": "{\"title\":\"Checkout 5xx ratio\",\"ownerTeam\":\"payments\",\"kind\":\"threshold\",\"queries\":[{\"ref\":\"A\",\"lang\":\"promql\",\"text\":\"\\u00e9 \\ud83d\\ude00 \\t \\\"q\\\" \\\\ \\u2028 \\u00fc\"},{\"ref\":\"B\",\"lang\":\"promql\",\"text\":\"é 😀 \\t \\\"q\\\" \\\\   ü\"},{\"ref\":\"C\",\"lang\":\"expression\",\"text\":\"A / B\"}],\"condition\":{\"type\":\"threshold\",\"ref\":\"C\",\"op\":\"above\",\"value\":0.02},\"interval\":\"1m\",\"for\":\"5m\",\"severity\":\"SEV2\",\"labels\":{\"env\":\"prod\",\"team\":\"payments\"}}",
+ "refs": [
+  "A",
+  "B"
+ ],
+ "expected_utf8_b64": "w6kg8J+YgCAJICJxIiBcIOKAqCDDvA==",
+ "query_hash": "sha256:3396191f1d211378ac817eb05a393069de5443551a18449494fde187d3f54c0c"
+}

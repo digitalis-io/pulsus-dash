@@ -232,6 +232,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/alerting/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The organisation's live alert rules matching q, link and board, newest head first then uid, at most `limit`, with the keyset cursor of the next page and the link facets over the rules matching q and board (ALR-102, plan */
+        get: operations["listAlertRules"];
+        put?: never;
+        /** @description Creates a rule at version 1, with an alert_rule.create audit event and a dash_alerting_rules notification at commit. Its links are stored unverified (states are */
+        post: operations["createAlertRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/rules/{uid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The rule head with its link rows. Hand-written handler; excluded from server generation. */
+        get: operations["getAlertRule"];
+        /** @description Saves the spec as the next version when If-Match equals the rule's ETag (unchanged spec, no version). Rewrites the link rows from spec.links. Also needs board.read on each link's board (#393). Hand-written handler; excluded from server generation. */
+        put: operations["updateAlertRule"];
+        post?: never;
+        /** @description Soft-deletes the rule when If-Match equals its ETag; its link rows are deleted and its versions kept. Hand-written handler; excluded from server generation. */
+        delete: operations["deleteAlertRule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/rules/{uid}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The rule's versions, newest first (ALR-046). Hand-written handler; excluded from server generation. */
+        get: operations["listAlertRuleVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/rules/{uid}/versions/{n}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description One version with its spec. Hand-written handler; excluded from server generation. */
+        get: operations["getAlertRuleVersion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/query/promql/range": {
         parameters: {
             query?: never;
@@ -1312,6 +1383,192 @@ export interface components {
              */
             orgWideHidden: number | null;
         };
+        AlertRuleSpec: {
+            title: string;
+            ownerTeam: string;
+            tenant?: string;
+            /** @enum {string} */
+            kind: "threshold" | "sloBurn" | "entityTemplate" | "anomaly" | "absence" | "journey" | "composite";
+            queries: components["schemas"]["RuleQuery"][];
+            condition: components["schemas"]["RuleCondition"];
+            interval: string;
+            for: string;
+            keepFiringFor?: string;
+            /** @enum {string} */
+            severity: "SEV1" | "SEV2" | "SEV3" | "SEV4";
+            /** @enum {string} */
+            noData?: "alert" | "ignore" | "keepLast" | "ok";
+            /** @enum {string} */
+            error?: "alert" | "ignore" | "keepLast" | "ok";
+            notify?: boolean;
+            damping?: boolean;
+            labels?: {
+                [key: string]: string;
+            };
+            annotations?: {
+                [key: string]: string;
+            };
+            vars?: {
+                [key: string]: string[];
+            };
+            filters?: {
+                label: string;
+                value: string;
+            }[];
+            fanOut?: components["schemas"]["RuleFanOut"];
+            sloRef?: string;
+            links?: components["schemas"]["RuleLink"][];
+        };
+        RuleQuery: {
+            /** @enum {string} */
+            ref: "A" | "B" | "C" | "D";
+            /** @enum {string} */
+            lang: "promql" | "logql" | "expression";
+            text: string;
+            rate?: string;
+            /** Format: int64 */
+            planStepMs?: number;
+        };
+        RuleCondition: {
+            /** @enum {string} */
+            type: "threshold" | "range" | "change" | "noData" | "anomaly" | "sloBurn";
+            /** @enum {string} */
+            ref?: "A" | "B" | "C" | "D";
+            /** @enum {string} */
+            op?: "above" | "below" | "inside" | "outside" | "increase" | "decrease";
+            /** Format: double */
+            value?: number;
+            /** Format: double */
+            low?: number;
+            /** Format: double */
+            high?: number;
+            /** Format: double */
+            by?: number;
+            /** @enum {string} */
+            byMode?: "absolute" | "percent";
+            over?: string;
+            /** Format: double */
+            minScore?: number;
+        };
+        RuleFanOut: {
+            variable: string;
+            label: string;
+            values: string[];
+        };
+        RuleLink: {
+            board: string;
+            panel: string;
+            refs: ("A" | "B" | "C" | "D")[];
+            origin: boolean;
+            source: {
+                /** Format: int64 */
+                boardVersion: number;
+                queryHash: string;
+            };
+        };
+        RuleLinkStatus: {
+            board: string;
+            panel: string;
+            /**
+             * @description unverified: saved, not yet checked against its board (every link until #579)
+             * @enum {string}
+             */
+            state: "unverified" | "inSync" | "drifted" | "unlinked";
+            /** @enum {string} */
+            drift?: "panel" | "rule" | "both";
+            /** @enum {string} */
+            reason?: "boardDeleted" | "panelRemoved" | "refRemoved" | "boardMissing";
+            /** @description The title of a live board of the organisation with this uid; absent otherwise */
+            boardTitle?: string;
+        };
+        AlertRuleWrite: {
+            spec: components["schemas"]["AlertRuleSpec"];
+        };
+        AlertRuleSummary: {
+            uid: string;
+            title: string;
+            kind: string;
+            severity: string;
+            /** Format: int64 */
+            version: number;
+            /** Format: date-time */
+            updatedAt: string;
+            updatedBy: components["schemas"]["Author"];
+            links: {
+                /** Format: int64 */
+                count: number;
+            };
+        };
+        AlertRule: {
+            uid: string;
+            title: string;
+            kind: string;
+            severity: string;
+            /** Format: int64 */
+            version: number;
+            /** Format: date-time */
+            updatedAt: string;
+            updatedBy: components["schemas"]["Author"];
+            links: {
+                /** Format: int64 */
+                count: number;
+            };
+            etag: string;
+            /** Format: int64 */
+            schemaVersion: number;
+            spec: components["schemas"]["AlertRuleSpec"];
+            linkStatus: components["schemas"]["RuleLinkStatus"][];
+        };
+        AlertRuleList: {
+            items: components["schemas"]["AlertRuleSummary"][];
+            /** @description The cursor of the next page; absent on the last */
+            nextCursor?: string;
+            facets: {
+                /** Format: int64 */
+                linked: number;
+                /** Format: int64 */
+                standalone: number;
+            };
+            applied: {
+                q?: string;
+                /** @enum {string} */
+                link?: "linked" | "standalone";
+                board?: string;
+            };
+        };
+        AlertRuleSaveResult: {
+            rule: components["schemas"]["AlertRule"];
+            changed: boolean;
+        };
+        AlertRuleConflict: {
+            error: components["schemas"]["ErrorBody"];
+            current: components["schemas"]["AlertRule"];
+            submitted?: components["schemas"]["AlertRuleSpec"];
+        };
+        AlertRuleVersionInfo: {
+            /** Format: int64 */
+            version: number;
+            /** Format: date-time */
+            createdAt: string;
+            author: components["schemas"]["Author"];
+            /** @enum {string} */
+            source: "ui" | "api" | "git" | "terraform" | "import" | "ai" | "restore" | "provisioning";
+        };
+        AlertRuleVersion: {
+            /** Format: int64 */
+            version: number;
+            /** Format: date-time */
+            createdAt: string;
+            author: components["schemas"]["Author"];
+            /** @enum {string} */
+            source: "ui" | "api" | "git" | "terraform" | "import" | "ai" | "restore" | "provisioning";
+            /** Format: int64 */
+            schemaVersion: number;
+            spec: components["schemas"]["AlertRuleSpec"];
+        };
+        AlertRuleVersionList: {
+            items: components["schemas"]["AlertRuleVersionInfo"][];
+        };
     };
     responses: {
         /** @description Too many queries in flight, or PulsusDB is rate limiting the tenant */
@@ -2183,6 +2440,413 @@ export interface operations {
                 };
             };
             /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listAlertRules: {
+        parameters: {
+            query?: {
+                /** @description A substring of the title, a query text, a label key or a label value, ASCII case-insensitive; 1–100 characters, no Cc */
+                q?: string;
+                link?: "linked" | "standalone";
+                /** @description A linked board uid */
+                board?: string;
+                limit?: number;
+                /** @description The nextCursor of the previous page */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rules of the organisation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRuleList"];
+                };
+            };
+            /** @description Invalid q, link, board, limit or cursor (rules.<name>.invalid) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    createAlertRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertRuleWrite"];
+            };
+        };
+        responses: {
+            /** @description Rule created */
+            201: {
+                headers: {
+                    /** @description Strong entity tag of the rule head */
+                    ETag?: string;
+                    /** @description URL of the new rule */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRule"];
+                };
+            };
+            /** @description Invalid request or rule (fields) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The data scope does not cover the rule's queries */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Request body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getAlertRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rule head */
+            200: {
+                headers: {
+                    /** @description Strong entity tag of the rule head */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRule"];
+                };
+            };
+            /** @description Rule not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable or a rule saved by a newer server version */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    updateAlertRule: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string;
+            };
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertRuleWrite"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    /** @description Strong entity tag of the rule head */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRuleSaveResult"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The data scope does not cover the rule's queries */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Rule not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Rule changed since it was read */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRuleConflict"];
+                };
+            };
+            /** @description Request body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description If-Match is required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable or a rule saved by a newer server version */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deleteAlertRule: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string;
+            };
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid If-Match */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Rule not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Rule changed since it was read */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRuleConflict"];
+                };
+            };
+            /** @description If-Match is required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listAlertRuleVersions: {
+        parameters: {
+            query?: {
+                /** @description Versions older than this one */
+                before?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRuleVersionList"];
+                };
+            };
+            /** @description Invalid before or limit */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Rule not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getAlertRuleVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+                n: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The version */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRuleVersion"];
+                };
+            };
+            /** @description Rule or version not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable or a rule saved by a newer server version */
             503: {
                 headers: {
                     [name: string]: unknown;

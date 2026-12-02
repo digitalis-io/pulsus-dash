@@ -1,0 +1,445 @@
+// Package rules is the alert rule store (#524 Part A, T16 §4.17, ADR-0069): rules as versioned
+// documents in Postgres, saved with optimistic concurrency (T11-005), an immutable version per
+// change, one hash-chained audit event per write (T11-006, T11-017), the rule's link rows
+// rewritten from spec.links as 'unverified' (T16-032; states are #579), and a
+// dash_alerting_rules notification at commit (ADR-0073). Boards are never read for a save nor
+// changed (ALR-088); a save whose queries the caller's data scope does not cover is refused
+// before any write (T16-036).
+package rules
+
+import (
+	"bytes"
+	"context"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/zeebo/xxh3"
+
+	rulespec "github.com/digitalis-io/pulsus-dash/server/internal/alerting/spec"
+	"github.com/digitalis-io/pulsus-dash/server/internal/alertlinks"
+	"github.com/digitalis-io/pulsus-dash/server/internal/boards"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/spec"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
+)
+
+// uidAttempts bounds the retries of CreateRule when a new uid is taken.
+const uidAttempts = 5
+
+// shards is the number of evaluation shards (alert_rules.shard, T16 §4.2.1).
+const shards = 256
+
+// errNoFreeUID is returned when uidAttempts fresh uids were all taken.
+var errNoFreeUID = errors.New("rules: no free uid")
+
+// Service implements core.AlertRules over the store.
+type Service struct {
+	db     *store.Db
+	scope  RuleScope
+	now    func() time.Time
+	newUID func() (string, error)
+	logger *slog.Logger
+}
+
+var _ core.AlertRules = (*Service)(nil)
+
+// New returns the service over db (the pulsus_app pool) with the production scope gate; a nil
+// logger discards.
+func New(db *store.Db, logger *slog.Logger) *Service { return NewWithScope(db, logger, ScopeGate{}) }
+
+// NewWithScope is New with another RuleScope (the tests' seam).
+func NewWithScope(db *store.Db, logger *slog.Logger, s RuleScope) *Service {
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+	return &Service{db: db, scope: s, now: time.Now, newUID: boards.NewUID, logger: logger}
+}
+
+// toRule converts a head and its link rows into the API's rule: the spec decoded at its schema
+// version (ErrSchemaTooNew past this build's) and in canonical form.
+func toRule(h store.RuleHead, links []core.RuleLinkStatus) (core.AlertRule, error) {
+	r, err := rulespec.Decode(h.Spec, h.SchemaVersion)
+	if err != nil {
+		return core.AlertRule{}, err
+	}
+	canon, err := rulespec.Canonical(r)
+	if err != nil {
+		return core.AlertRule{}, err
+	}
+	if links == nil {
+		links = []core.RuleLinkStatus{}
+	}
+	return core.AlertRule{
+		RuleSummary: core.RuleSummary{UID: h.UID, Title: h.Title, Kind: h.Kind, Severity: r.Severity, Version: h.Version,
+			UpdatedAt: h.UpdatedAt, UpdatedBy: h.Author, Links: h.Links},
+		ETag: h.ETag, SchemaVersion: rulespec.SchemaVersion, Spec: canon, LinkStatus: links,
+	}, nil
+}
+
+// readBack reads a live rule's head and its link rows.
+func readBack(ctx context.Context, tx *store.OrgTx, uid string) (core.AlertRule, error) {
+	h, err := tx.RuleHead(ctx, uid)
+	if err != nil {
+		return core.AlertRule{}, err
+	}
+	links, err := tx.RuleLinks(ctx, h.ID)
+	if err != nil {
+		return core.AlertRule{}, err
+	}
+	return toRule(h, links)
+}
+
+func (s *Service) event(rc *core.RequestCtx, action, uid string, diff []byte) (core.AuditEvent, error) {
+	id, err := core.NewID()
+	if err != nil {
+		return core.AuditEvent{}, fmt.Errorf("rules: new audit id: %w", err)
+	}
+	return core.AuditEvent{ID: id, At: s.now(), Actor: rc.Actor, Action: action, ResourceKind: "alert_rule",
+		ResourceID: uid, RequestID: rc.RequestID, Diff: diff}, nil
+}
+
+// prepared is a spec after step 0 of a save (plan #524 §4): parsed, canonical, hashed.
+type prepared struct {
+	rule  rulespec.Rule
+	canon []byte
+	hash  [32]byte
+}
+
+// prepare parses, canonicalises and hashes raw, then asks the scope gate whether rc may save the
+// rule's queries; nothing is opened before both pass.
+func (s *Service) prepare(ctx context.Context, rc *core.RequestCtx, raw []byte) (prepared, error) {
+	r, err := rulespec.Parse(raw)
+	if err != nil {
+		return prepared{}, err
+	}
+	canon, err := rulespec.Canonical(r)
+	if err != nil {
+		return prepared{}, err
+	}
+	tenant := ""
+	if r.Tenant != nil {
+		tenant = *r.Tenant
+	}
+	if err := s.scope.Cover(ctx, rc, tenant, r.Queries); err != nil {
+		return prepared{}, err
+	}
+	return prepared{rule: r, canon: canon, hash: rulespec.ContentHash(canon)}, nil
+}
+
+// checkTenant refuses a tenant that names no binding of the organisation (step 1b).
+func checkTenant(ctx context.Context, tx *store.OrgTx, r rulespec.Rule) error {
+	if r.Tenant == nil {
+		return nil
+	}
+	ok, err := tx.TenantBindingExists(ctx, *r.Tenant)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return &rulespec.ValidationError{Fields: []rulespec.FieldError{{Pointer: "/tenant", MessageKey: "rule.tenant.unknown"}}}
+	}
+	return nil
+}
+
+// linkRows are the rule's link rows (step 2): each with the rule-side hash of its refs and the
+// source hash it was made with.
+func linkRows(r rulespec.Rule) ([]store.RuleLinkRow, error) {
+	qs := make([]alertlinks.Query, 0, len(r.Queries))
+	for _, q := range r.Queries {
+		qs = append(qs, alertlinks.Query{Ref: q.Ref, Lang: q.Lang, Text: q.Text})
+	}
+	rows := make([]store.RuleLinkRow, 0, len(r.Links))
+	for _, l := range r.Links {
+		ruleHash, err := alertlinks.QueryHash(qs, l.Refs)
+		if err != nil {
+			return nil, fmt.Errorf("rules: link %s/%s: %w", l.Board, l.Panel, err)
+		}
+		rh, err := hex.DecodeString(strings.TrimPrefix(ruleHash, "sha256:"))
+		if err != nil {
+			return nil, fmt.Errorf("rules: rule hash: %w", err)
+		}
+		sh, err := hex.DecodeString(strings.TrimPrefix(l.Source.QueryHash, "sha256:"))
+		if err != nil {
+			return nil, fmt.Errorf("rules: source hash: %w", err)
+		}
+		rows = append(rows, store.RuleLinkRow{BoardUID: l.Board, PanelID: l.Panel, Refs: l.Refs, Origin: l.Origin,
+			SourceBoardVersion: l.Source.BoardVersion, SourceHash: sh, RuleHash: rh})
+	}
+	return rows, nil
+}
+
+// ListRules returns a page of the organisation's live rules matching f, the cursor of the next
+// page (nil on the last), and the link facets over the rules matching f.Q and f.Board.
+func (s *Service) ListRules(ctx context.Context, rc *core.RequestCtx, f core.RuleFilter) ([]core.RuleSummary, *core.RuleCursor, core.RuleFacets, error) {
+	var items []core.RuleSummary
+	var more bool
+	var facets core.RuleFacets
+	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		var err error
+		items, more, facets, err = tx.ListRules(ctx, f)
+		return err
+	})
+	if err != nil {
+		return nil, nil, core.RuleFacets{}, err
+	}
+	var next *core.RuleCursor
+	if more && len(items) > 0 {
+		last := items[len(items)-1]
+		next = &core.RuleCursor{At: last.UpdatedAt, UID: last.UID}
+	}
+	return items, next, facets, nil
+}
+
+// GetRule returns a live rule with its link rows, or core.ErrNotFound.
+func (s *Service) GetRule(ctx context.Context, rc *core.RequestCtx, uid string) (core.AlertRule, error) {
+	var out core.AlertRule
+	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		var err error
+		out, err = readBack(ctx, tx, uid)
+		return err
+	})
+	return out, err
+}
+
+// CreateRule validates spec and writes the rule at version 1 in the organisation's root folder,
+// owned by the caller, with its link rows, an alert_rule.create audit event whose diff adds the
+// whole spec, and a notification at commit.
+func (s *Service) CreateRule(ctx context.Context, rc *core.RequestCtx, raw []byte) (core.AlertRule, error) {
+	p, err := s.prepare(ctx, rc, raw)
+	if err != nil {
+		return core.AlertRule{}, err
+	}
+	diff, err := spec.Diff(nil, p.canon)
+	if err != nil {
+		return core.AlertRule{}, err
+	}
+	var out core.AlertRule
+	err = s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		folder, err := tx.EnsureRootFolder(ctx)
+		if err != nil {
+			return err
+		}
+		id, err := core.NewID()
+		if err != nil {
+			return fmt.Errorf("rules: new rule id: %w", err)
+		}
+		shard := int16(xxh3.Hash(id[:]) % shards) //nolint:gosec // < 256
+		uid := ""
+		for range uidAttempts {
+			candidate, err := s.newUID()
+			if err != nil {
+				return err
+			}
+			ok, err := tx.InsertRule(ctx, id, candidate, folder, rc.Actor.ID, p.rule.Title, p.rule.Kind, shard)
+			if err != nil {
+				return err
+			}
+			if ok {
+				uid = candidate
+				break
+			}
+		}
+		if uid == "" {
+			return errNoFreeUID
+		}
+		if err := checkTenant(ctx, tx, p.rule); err != nil {
+			return err
+		}
+		rows, err := linkRows(p.rule)
+		if err != nil {
+			return err
+		}
+		if err := tx.InsertRuleVersion(ctx, store.NewRuleVersion{RuleID: id, Version: 1, SchemaVersion: rulespec.SchemaVersion,
+			Spec: p.canon, ContentHash: p.hash[:], Author: rc.Actor}); err != nil {
+			return err
+		}
+		if err := tx.ReplaceRuleLinks(ctx, id, rows); err != nil {
+			return err
+		}
+		ev, err := s.event(rc, "alert_rule.create", uid, diff)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.AppendAudit(ctx, ev); err != nil {
+			return err
+		}
+		if err := tx.NotifyRules(ctx, id); err != nil {
+			return err
+		}
+		out, err = readBack(ctx, tx, uid)
+		return err
+	})
+	if err != nil {
+		return core.AlertRule{}, err
+	}
+	s.logger.InfoContext(ctx, "alert rule saved", "op", "create", "rule", out.UID, "version", out.Version,
+		"links", len(out.LinkStatus), "request_id", rc.RequestID)
+	return out, nil
+}
+
+// SaveRule saves spec as the next version when ifMatch equals the rule's ETag (T11-005). An
+// unchanged spec is a no-op (Changed false: nothing written or notified); a stale ifMatch is a
+// *core.RuleConflictError with the current head; a head stored by a newer server is
+// rulespec.ErrSchemaTooNew and nothing is written.
+func (s *Service) SaveRule(ctx context.Context, rc *core.RequestCtx, uid string, ifMatch int64, raw []byte) (core.RuleSaveResult, error) {
+	p, err := s.prepare(ctx, rc, raw)
+	if err != nil {
+		return core.RuleSaveResult{}, err
+	}
+	var res core.RuleSaveResult
+	err = s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		id, etag, err := tx.LockRule(ctx, uid)
+		if err != nil {
+			return err
+		}
+		head, err := tx.RuleHead(ctx, uid)
+		if err != nil {
+			return err
+		}
+		if etag != ifMatch {
+			cur, err := readBack(ctx, tx, uid)
+			if err != nil {
+				return err
+			}
+			return &core.RuleConflictError{Current: cur}
+		}
+		old, err := rulespec.Decode(head.Spec, head.SchemaVersion)
+		if err != nil {
+			return err
+		}
+		if bytes.Equal(p.hash[:], head.ContentHash) {
+			res.Rule, err = readBack(ctx, tx, uid)
+			return err
+		}
+		if err := checkTenant(ctx, tx, p.rule); err != nil {
+			return err
+		}
+		rows, err := linkRows(p.rule)
+		if err != nil {
+			return err
+		}
+		oldCanon, err := rulespec.Canonical(old)
+		if err != nil {
+			return err
+		}
+		diff, err := spec.Diff(oldCanon, p.canon)
+		if err != nil {
+			return err
+		}
+		next := head.Version + 1
+		if err := tx.InsertRuleVersion(ctx, store.NewRuleVersion{RuleID: id, Version: next, SchemaVersion: rulespec.SchemaVersion,
+			Spec: p.canon, ContentHash: p.hash[:], Author: rc.Actor}); err != nil {
+			return err
+		}
+		if err := tx.MoveRuleHead(ctx, id, next, p.rule.Title, p.rule.Kind); err != nil {
+			return err
+		}
+		if err := tx.ReplaceRuleLinks(ctx, id, rows); err != nil {
+			return err
+		}
+		ev, err := s.event(rc, "alert_rule.update", uid, diff)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.AppendAudit(ctx, ev); err != nil {
+			return err
+		}
+		if err := tx.NotifyRules(ctx, id); err != nil {
+			return err
+		}
+		res.Rule, err = readBack(ctx, tx, uid)
+		res.Changed = true
+		return err
+	})
+	if err != nil {
+		return core.RuleSaveResult{}, err
+	}
+	if res.Changed {
+		s.logger.InfoContext(ctx, "alert rule saved", "op", "update", "rule", uid, "version", res.Rule.Version,
+			"links", len(res.Rule.LinkStatus), "request_id", rc.RequestID)
+	}
+	return res, nil
+}
+
+// DeleteRule soft-deletes a rule when ifMatch equals its ETag: its link rows are deleted, its
+// versions kept, with an alert_rule.delete audit event and a notification at commit. Boards are
+// not touched (ALR-088).
+func (s *Service) DeleteRule(ctx context.Context, rc *core.RequestCtx, uid string, ifMatch int64) error {
+	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		id, etag, err := tx.LockRule(ctx, uid)
+		if err != nil {
+			return err
+		}
+		if etag != ifMatch {
+			cur, err := readBack(ctx, tx, uid)
+			if err != nil {
+				return err
+			}
+			return &core.RuleConflictError{Current: cur}
+		}
+		if err := tx.SoftDeleteRule(ctx, id); err != nil {
+			return err
+		}
+		if err := tx.ReplaceRuleLinks(ctx, id, nil); err != nil {
+			return err
+		}
+		ev, err := s.event(rc, "alert_rule.delete", uid, nil)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.AppendAudit(ctx, ev); err != nil {
+			return err
+		}
+		return tx.NotifyRules(ctx, id)
+	})
+	if err != nil {
+		return err
+	}
+	s.logger.InfoContext(ctx, "alert rule deleted", "op", "delete", "rule", uid, "request_id", rc.RequestID)
+	return nil
+}
+
+// ListVersions returns at most limit versions of a live rule older than before (0: from the
+// head), newest first, or core.ErrNotFound.
+func (s *Service) ListVersions(ctx context.Context, rc *core.RequestCtx, uid string, before int64, limit int) ([]core.RuleVersionInfo, error) {
+	var out []core.RuleVersionInfo
+	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		id, err := tx.RuleID(ctx, uid)
+		if err != nil {
+			return err
+		}
+		out, err = tx.RuleVersions(ctx, id, before, limit)
+		return err
+	})
+	return out, err
+}
+
+// GetVersion returns version n of a live rule with its spec in canonical form, or
+// core.ErrNotFound.
+func (s *Service) GetVersion(ctx context.Context, rc *core.RequestCtx, uid string, n int64) (core.RuleVersion, error) {
+	var out core.RuleVersion
+	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		id, err := tx.RuleID(ctx, uid)
+		if err != nil {
+			return err
+		}
+		out, err = tx.RuleVersion(ctx, id, n)
+		return err
+	})
+	if err != nil {
+		return core.RuleVersion{}, err
+	}
+	r, err := rulespec.Decode(out.Spec, out.SchemaVersion)
+	if err != nil {
+		return core.RuleVersion{}, err
+	}
+	if out.Spec, err = rulespec.Canonical(r); err != nil {
+		return core.RuleVersion{}, err
+	}
+	out.SchemaVersion = rulespec.SchemaVersion
+	return out, nil
+}

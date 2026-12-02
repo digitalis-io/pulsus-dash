@@ -1,0 +1,103 @@
+-- Alert rules, their versions and link rows (#524 Part A, T11 §4.6). Every query names
+-- org_id = $1 explicitly (T11-002) in addition to the row-level security policies.
+
+-- name: InsertRule :one
+-- The head at version 1, ETag 1; nothing is written when the uid is taken in the organisation.
+INSERT INTO alert_rules (org_id, id, uid, folder_id, owner_sa_id, title, kind, head_version, etag, shard)
+VALUES ($1, $2, $3, $4, $5, $6, $7, 1, 1, $8) ON CONFLICT (org_id, uid) DO NOTHING RETURNING id;
+
+-- name: InsertRuleVersion :exec
+INSERT INTO alert_rule_versions (org_id, rule_id, version, spec, schema_version, content_hash, author_kind, author_id, source)
+VALUES ($1, $2, $3, $4, $5, $6, $7, sqlc.narg(author_id), 'ui');
+
+-- name: LockRule :one
+SELECT id, etag FROM alert_rules WHERE org_id = $1 AND uid = $2 AND deleted_at IS NULL FOR UPDATE;
+
+-- name: RuleIDByUID :one
+SELECT id FROM alert_rules WHERE org_id = $1 AND uid = $2 AND deleted_at IS NULL;
+
+-- name: GetRuleHead :one
+SELECT r.id, r.uid, r.title, r.kind, r.head_version, r.etag, v.spec, v.schema_version, v.content_hash, v.created_at,
+       v.author_kind, v.author_id,
+       (SELECT count(*) FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id)::bigint AS links
+FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+WHERE r.org_id = $1 AND r.uid = $2 AND r.deleted_at IS NULL;
+
+-- name: MoveRuleHead :exec
+UPDATE alert_rules SET head_version = $3, etag = etag + 1, title = $4, kind = $5 WHERE org_id = $1 AND id = $2;
+
+-- name: SoftDeleteRule :exec
+UPDATE alert_rules SET deleted_at = now(), etag = etag + 1 WHERE org_id = $1 AND id = $2;
+
+-- name: DeleteRuleLinks :exec
+DELETE FROM alert_rule_links WHERE org_id = $1 AND rule_id = $2;
+
+-- name: InsertRuleLink :exec
+-- link_state takes its default, 'unverified'; the state columns are #579's.
+INSERT INTO alert_rule_links (org_id, rule_id, board_uid, panel_id, refs, origin, source_board_version, source_query_hash, rule_query_hash)
+VALUES ($1, $2, $3, $4, sqlc.arg(refs)::text[], $5, $6, $7, $8);
+
+-- name: ListRuleLinks :many
+-- The rule's stored link rows, with the title of a live board of the organisation that has the uid.
+SELECT l.board_uid, l.panel_id, l.link_state, l.drift, l.unlinked_reason, b.title AS board_title
+FROM alert_rule_links l LEFT JOIN boards b ON b.org_id = l.org_id AND b.uid = l.board_uid AND b.deleted_at IS NULL
+WHERE l.org_id = $1 AND l.rule_id = $2 ORDER BY l.board_uid, l.panel_id;
+
+-- name: ListRules :many
+-- Live rules matching q (a substring, folded ASCII-only, of the title, a query text, a label key
+-- or a label value; strpos: % and _ are literal), board (a link row with the uid) and link
+-- (linked: at least one stored row; standalone: none); "" is absent. Keyset: newest head first,
+-- then uid ascending, strictly after the cursor.
+SELECT r.uid, r.title, r.kind, coalesce(v.spec->>'severity', '')::text AS severity, r.head_version, v.created_at,
+       v.author_kind, v.author_id,
+       (SELECT count(*) FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id)::bigint AS links
+FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+WHERE r.org_id = sqlc.arg(org_id) AND r.deleted_at IS NULL
+  AND (sqlc.arg(q)::text = ''
+       OR strpos(lower(r.title COLLATE "C"), lower(sqlc.arg(q)::text COLLATE "C")) > 0
+       OR EXISTS (SELECT 1 FROM jsonb_array_elements(v.spec->'queries') qq
+                  WHERE strpos(lower((qq->>'text') COLLATE "C"), lower(sqlc.arg(q)::text COLLATE "C")) > 0)
+       OR EXISTS (SELECT 1 FROM jsonb_each_text(coalesce(v.spec->'labels', '{}'::jsonb)) lb
+                  WHERE strpos(lower(lb.key COLLATE "C"), lower(sqlc.arg(q)::text COLLATE "C")) > 0
+                     OR strpos(lower(lb.value COLLATE "C"), lower(sqlc.arg(q)::text COLLATE "C")) > 0))
+  AND (sqlc.arg(board)::text = '' OR EXISTS (SELECT 1 FROM alert_rule_links l
+                                             WHERE l.org_id = r.org_id AND l.rule_id = r.id AND l.board_uid = sqlc.arg(board)::text))
+  AND (sqlc.arg(link)::text = ''
+       OR (sqlc.arg(link)::text = 'linked') = EXISTS (SELECT 1 FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id))
+  AND (sqlc.narg(after_at)::timestamptz IS NULL OR v.created_at < sqlc.narg(after_at)::timestamptz
+       OR (v.created_at = sqlc.narg(after_at)::timestamptz AND r.uid > sqlc.arg(after_uid)::text))
+ORDER BY v.created_at DESC, r.uid
+LIMIT sqlc.arg(lim);
+
+-- name: RuleFacets :one
+-- The link facets over the rules matching q and board, ignoring link and the cursor.
+SELECT count(*) FILTER (WHERE x.linked)::bigint AS linked, count(*) FILTER (WHERE NOT x.linked)::bigint AS standalone
+FROM (SELECT EXISTS (SELECT 1 FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id) AS linked
+      FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+      WHERE r.org_id = sqlc.arg(org_id) AND r.deleted_at IS NULL
+        AND (sqlc.arg(q)::text = ''
+             OR strpos(lower(r.title COLLATE "C"), lower(sqlc.arg(q)::text COLLATE "C")) > 0
+             OR EXISTS (SELECT 1 FROM jsonb_array_elements(v.spec->'queries') qq
+                        WHERE strpos(lower((qq->>'text') COLLATE "C"), lower(sqlc.arg(q)::text COLLATE "C")) > 0)
+             OR EXISTS (SELECT 1 FROM jsonb_each_text(coalesce(v.spec->'labels', '{}'::jsonb)) lb
+                        WHERE strpos(lower(lb.key COLLATE "C"), lower(sqlc.arg(q)::text COLLATE "C")) > 0
+                           OR strpos(lower(lb.value COLLATE "C"), lower(sqlc.arg(q)::text COLLATE "C")) > 0))
+        AND (sqlc.arg(board)::text = '' OR EXISTS (SELECT 1 FROM alert_rule_links l
+                                                   WHERE l.org_id = r.org_id AND l.rule_id = r.id AND l.board_uid = sqlc.arg(board)::text))) x;
+
+-- name: ListRuleVersions :many
+-- Newest first, older than before (0: from the head).
+SELECT version, created_at, author_kind, author_id, source FROM alert_rule_versions
+WHERE org_id = $1 AND rule_id = $2 AND (sqlc.arg(before)::bigint = 0 OR version < sqlc.arg(before)::bigint)
+ORDER BY version DESC LIMIT sqlc.arg(lim);
+
+-- name: GetRuleVersion :one
+SELECT version, created_at, author_kind, author_id, source, schema_version, spec FROM alert_rule_versions
+WHERE org_id = $1 AND rule_id = $2 AND version = $3;
+
+-- name: TenantBindingExists :one
+SELECT EXISTS (SELECT 1 FROM tenant_bindings WHERE org_id = $1 AND slug = $2);
+
+-- name: NotifyRules :exec
+-- ADR-0073: the alerting leader reloads the rule; delivered at commit only.
+SELECT pg_notify('dash_alerting_rules', sqlc.arg(org_id)::uuid::text || ':' || sqlc.arg(rule_id)::uuid::text);

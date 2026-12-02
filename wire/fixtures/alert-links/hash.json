@@ -1,0 +1,382 @@
+{
+ "version": 1,
+ "about": "T16-032: queryHash = \"sha256:\" + hex(SHA-256(JCS of the closure of refs, sorted by ref, each {lang, ref, text})). Go internal/alertlinks and TS client/src/alerts/links read it.",
+ "cases": [
+  {
+   "name": "one-ref",
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "up"
+    }
+   ],
+   "refs": [
+    "A"
+   ],
+   "canonical": "[{\"lang\":\"promql\",\"ref\":\"A\",\"text\":\"up\"}]",
+   "hash": "sha256:cf4e8b70b77c89e2357610116b49f269e71d55b1540d3fa1d962424905aea139"
+  },
+  {
+   "name": "one-ref-text-byte",
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "up "
+    }
+   ],
+   "refs": [
+    "A"
+   ],
+   "canonical": "[{\"lang\":\"promql\",\"ref\":\"A\",\"text\":\"up \"}]",
+   "hash": "sha256:8938f14b63efe1ef78d5444737e201cefbd89469909201801c2117e376e3dcc3"
+  },
+  {
+   "name": "ratio",
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "sum(rate(http_requests_total{code=~\"5..\"}[5m]))"
+    },
+    {
+     "ref": "B",
+     "lang": "promql",
+     "text": "sum(rate(http_requests_total[5m]))"
+    },
+    {
+     "ref": "C",
+     "lang": "expression",
+     "text": "A / B"
+    }
+   ],
+   "refs": [
+    "C"
+   ],
+   "canonical": "[{\"lang\":\"promql\",\"ref\":\"A\",\"text\":\"sum(rate(http_requests_total{code=~\\\"5..\\\"}[5m]))\"},{\"lang\":\"promql\",\"ref\":\"B\",\"text\":\"sum(rate(http_requests_total[5m]))\"},{\"lang\":\"expression\",\"ref\":\"C\",\"text\":\"A / B\"}]",
+   "hash": "sha256:2ab812d8103cf19c4c5b900a5c54dff69814b5e3961f73ebdce02f61f89f4223"
+  },
+  {
+   "name": "ratio-reordered",
+   "queries": [
+    {
+     "ref": "C",
+     "lang": "expression",
+     "text": "A / B"
+    },
+    {
+     "ref": "B",
+     "lang": "promql",
+     "text": "sum(rate(http_requests_total[5m]))"
+    },
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "sum(rate(http_requests_total{code=~\"5..\"}[5m]))"
+    }
+   ],
+   "refs": [
+    "C"
+   ],
+   "canonical": "[{\"lang\":\"promql\",\"ref\":\"A\",\"text\":\"sum(rate(http_requests_total{code=~\\\"5..\\\"}[5m]))\"},{\"lang\":\"promql\",\"ref\":\"B\",\"text\":\"sum(rate(http_requests_total[5m]))\"},{\"lang\":\"expression\",\"ref\":\"C\",\"text\":\"A / B\"}]",
+   "hash": "sha256:2ab812d8103cf19c4c5b900a5c54dff69814b5e3961f73ebdce02f61f89f4223"
+  },
+  {
+   "name": "ratio-b-changed",
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "sum(rate(http_requests_total{code=~\"5..\"}[5m]))"
+    },
+    {
+     "ref": "B",
+     "lang": "promql",
+     "text": "sum(rate(http_requests_total[1m]))"
+    },
+    {
+     "ref": "C",
+     "lang": "expression",
+     "text": "A / B"
+    }
+   ],
+   "refs": [
+    "C"
+   ],
+   "canonical": "[{\"lang\":\"promql\",\"ref\":\"A\",\"text\":\"sum(rate(http_requests_total{code=~\\\"5..\\\"}[5m]))\"},{\"lang\":\"promql\",\"ref\":\"B\",\"text\":\"sum(rate(http_requests_total[1m]))\"},{\"lang\":\"expression\",\"ref\":\"C\",\"text\":\"A / B\"}]",
+   "hash": "sha256:5dfc72f32de9f566d80d0045fd310a394e16a67e959415684fb74aad4927863b"
+  },
+  {
+   "name": "refs-ab",
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "sum(rate(http_requests_total{code=~\"5..\"}[5m]))"
+    },
+    {
+     "ref": "B",
+     "lang": "promql",
+     "text": "sum(rate(http_requests_total[5m]))"
+    }
+   ],
+   "refs": [
+    "A",
+    "B"
+   ],
+   "canonical": "[{\"lang\":\"promql\",\"ref\":\"A\",\"text\":\"sum(rate(http_requests_total{code=~\\\"5..\\\"}[5m]))\"},{\"lang\":\"promql\",\"ref\":\"B\",\"text\":\"sum(rate(http_requests_total[5m]))\"}]",
+   "hash": "sha256:2023ca640b52e5524d6d6f9b1041dd45508aeebb44a6f1ac825ce9424eed1042"
+  },
+  {
+   "name": "refs-ba",
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "sum(rate(http_requests_total{code=~\"5..\"}[5m]))"
+    },
+    {
+     "ref": "B",
+     "lang": "promql",
+     "text": "sum(rate(http_requests_total[5m]))"
+    }
+   ],
+   "refs": [
+    "B",
+    "A"
+   ],
+   "canonical": "[{\"lang\":\"promql\",\"ref\":\"A\",\"text\":\"sum(rate(http_requests_total{code=~\\\"5..\\\"}[5m]))\"},{\"lang\":\"promql\",\"ref\":\"B\",\"text\":\"sum(rate(http_requests_total[5m]))\"}]",
+   "hash": "sha256:2023ca640b52e5524d6d6f9b1041dd45508aeebb44a6f1ac825ce9424eed1042"
+  },
+  {
+   "name": "ref-a-of-ratio",
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "sum(rate(http_requests_total{code=~\"5..\"}[5m]))"
+    },
+    {
+     "ref": "B",
+     "lang": "promql",
+     "text": "sum(rate(http_requests_total[5m]))"
+    },
+    {
+     "ref": "C",
+     "lang": "expression",
+     "text": "A / B"
+    }
+   ],
+   "refs": [
+    "A"
+   ],
+   "canonical": "[{\"lang\":\"promql\",\"ref\":\"A\",\"text\":\"sum(rate(http_requests_total{code=~\\\"5..\\\"}[5m]))\"}]",
+   "hash": "sha256:23d8afc0b3514c6dcb2d32e91946942504ea71bf99048fd41cd7ca415254bc8d"
+  },
+  {
+   "name": "panel-legend",
+   "panel": {
+    "id": "p-1",
+    "title": "5xx",
+    "grid": {
+     "x": 0,
+     "y": 0,
+     "w": 6,
+     "h": 8
+    },
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{code=~\"5..\"}[5m]))",
+      "legendFormat": "{{code}}"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total[5m]))"
+     }
+    ],
+    "vis": {
+     "kind": "line"
+    }
+   },
+   "refs": [
+    "A"
+   ],
+   "canonical": "[{\"lang\":\"promql\",\"ref\":\"A\",\"text\":\"sum(rate(http_requests_total{code=~\\\"5..\\\"}[5m]))\"}]",
+   "hash": "sha256:23d8afc0b3514c6dcb2d32e91946942504ea71bf99048fd41cd7ca415254bc8d"
+  },
+  {
+   "name": "panel-legend-changed",
+   "panel": {
+    "id": "p-1",
+    "title": "5xx",
+    "grid": {
+     "x": 0,
+     "y": 0,
+     "w": 6,
+     "h": 8
+    },
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{code=~\"5..\"}[5m]))",
+      "legendFormat": "errors {{code}}"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total[5m]))"
+     }
+    ],
+    "vis": {
+     "kind": "line"
+    }
+   },
+   "refs": [
+    "A"
+   ],
+   "canonical": "[{\"lang\":\"promql\",\"ref\":\"A\",\"text\":\"sum(rate(http_requests_total{code=~\\\"5..\\\"}[5m]))\"}]",
+   "hash": "sha256:23d8afc0b3514c6dcb2d32e91946942504ea71bf99048fd41cd7ca415254bc8d"
+  },
+  {
+   "name": "panel-single-query",
+   "panel": {
+    "id": "p-2",
+    "title": "Up",
+    "grid": {
+     "x": 0,
+     "y": 0,
+     "w": 6,
+     "h": 8
+    },
+    "query": {
+     "lang": "promql",
+     "text": "rate(x[5m])"
+    },
+    "vis": {
+     "kind": "line"
+    }
+   },
+   "refs": [
+    "A"
+   ],
+   "canonical": "[{\"lang\":\"promql\",\"ref\":\"A\",\"text\":\"rate(x[5m])\"}]",
+   "hash": "sha256:3e4db084c1faa0a6cc35b6fbc4849815c45b12283b22b560532760695dbed7df"
+  },
+  {
+   "name": "escapes",
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "logql",
+     "text": "{job=\"a\"} |= \"x\\\"y\" \u0001\u001f\b\f\n\r\t   é 😀"
+    }
+   ],
+   "refs": [
+    "A"
+   ],
+   "canonical": "[{\"lang\":\"logql\",\"ref\":\"A\",\"text\":\"{job=\\\"a\\\"} |= \\\"x\\\\\\\"y\\\" \\u0001\\u001f\\b\\f\\n\\r\\t   é 😀\"}]",
+   "hash": "sha256:b9dc77be9e62d0fa5a0f3ec8ccf9864441c1cf7d94147fb28b4fce03a4166b4e"
+  },
+  {
+   "name": "logql-ref",
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "up"
+    },
+    {
+     "ref": "B",
+     "lang": "promql",
+     "text": "down"
+    },
+    {
+     "ref": "C",
+     "lang": "expression",
+     "text": "A + B"
+    },
+    {
+     "ref": "D",
+     "lang": "logql",
+     "text": "{a=\"b\"}"
+    }
+   ],
+   "refs": [
+    "D"
+   ],
+   "canonical": "[{\"lang\":\"logql\",\"ref\":\"D\",\"text\":\"{a=\\\"b\\\"}\"}]",
+   "hash": "sha256:61d8b7861213022169bde48a0ed99330de5b040136f6ec10c745d2b9a7b5b913"
+  }
+ ],
+ "equal": [
+  [
+   "ratio",
+   "ratio-reordered"
+  ],
+  [
+   "refs-ab",
+   "refs-ba"
+  ],
+  [
+   "panel-legend",
+   "panel-legend-changed"
+  ],
+  [
+   "ref-a-of-ratio",
+   "panel-legend"
+  ]
+ ],
+ "different": [
+  [
+   "one-ref",
+   "one-ref-text-byte"
+  ],
+  [
+   "ratio",
+   "ratio-b-changed"
+  ]
+ ],
+ "refs": [
+  {
+   "expr": "(A - B) / A",
+   "named": [
+    "A",
+    "B"
+   ]
+  },
+  {
+   "expr": "A + on(B_x) label_replace(B, \"A\", 'B', `C`, \"x\") # A and D\n+ A",
+   "named": [
+    "A",
+    "B"
+   ]
+  },
+  {
+   "expr": "A_B + Dx + 2*D + xC",
+   "named": [
+    "D"
+   ]
+  },
+  {
+   "expr": "sum(é) / C",
+   "named": [
+    "C"
+   ]
+  },
+  {
+   "expr": "\"a\\\"B\" + B",
+   "named": [
+    "B"
+   ]
+  },
+  {
+   "expr": "1 + 1",
+   "named": []
+  }
+ ]
+}

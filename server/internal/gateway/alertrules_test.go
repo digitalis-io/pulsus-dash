@@ -1,0 +1,338 @@
+package gateway
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	rulespec "github.com/digitalis-io/pulsus-dash/server/internal/alerting/spec"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+)
+
+// fakeRules is a scripted core.AlertRules: err, when set, is returned by every method.
+type fakeRules struct {
+	mu      sync.Mutex
+	calls   []string
+	err     error
+	rule    core.AlertRule
+	items   []core.RuleSummary
+	next    *core.RuleCursor
+	facets  core.RuleFacets
+	filter  core.RuleFilter
+	ifMatch int64
+	rc      *core.RequestCtx
+	spec    []byte
+	before  int64
+	limit   int
+}
+
+func (f *fakeRules) record(call string, rc *core.RequestCtx) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, call)
+	f.rc = rc
+}
+
+func (f *fakeRules) ListRules(_ context.Context, rc *core.RequestCtx, filter core.RuleFilter) ([]core.RuleSummary, *core.RuleCursor, core.RuleFacets, error) {
+	f.record("list", rc)
+	f.filter = filter
+	return f.items, f.next, f.facets, f.err
+}
+
+func (f *fakeRules) GetRule(_ context.Context, rc *core.RequestCtx, uid string) (core.AlertRule, error) {
+	f.record("get "+uid, rc)
+	return f.rule, f.err
+}
+
+func (f *fakeRules) CreateRule(_ context.Context, rc *core.RequestCtx, spec []byte) (core.AlertRule, error) {
+	f.record("create", rc)
+	f.spec = spec
+	return f.rule, f.err
+}
+
+func (f *fakeRules) SaveRule(_ context.Context, rc *core.RequestCtx, uid string, ifMatch int64, spec []byte) (core.RuleSaveResult, error) {
+	f.record("save "+uid, rc)
+	f.ifMatch, f.spec = ifMatch, spec
+	return core.RuleSaveResult{Rule: f.rule, Changed: true}, f.err
+}
+
+func (f *fakeRules) DeleteRule(_ context.Context, rc *core.RequestCtx, uid string, ifMatch int64) error {
+	f.record("delete "+uid, rc)
+	f.ifMatch = ifMatch
+	return f.err
+}
+
+func (f *fakeRules) ListVersions(_ context.Context, rc *core.RequestCtx, uid string, before int64, limit int) ([]core.RuleVersionInfo, error) {
+	f.record("versions "+uid, rc)
+	f.before, f.limit = before, limit
+	return []core.RuleVersionInfo{{Version: 2, CreatedAt: time.Unix(10, 0).UTC(), Author: core.LocalActor(), Source: "ui"}}, f.err
+}
+
+func (f *fakeRules) GetVersion(_ context.Context, rc *core.RequestCtx, uid string, n int64) (core.RuleVersion, error) {
+	f.record("version "+uid, rc)
+	return core.RuleVersion{RuleVersionInfo: core.RuleVersionInfo{Version: n, Author: core.LocalActor(), Source: "ui"}, SchemaVersion: 1, Spec: []byte(`{"title":"t"}`)}, f.err
+}
+
+func testRule() core.AlertRule {
+	title := "Checkout"
+	return core.AlertRule{
+		RuleSummary: core.RuleSummary{UID: "r1", Title: "5xx", Kind: "threshold", Severity: "SEV2", Version: 3,
+			UpdatedAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), UpdatedBy: core.LocalActor(), Links: 1},
+		ETag: 3, SchemaVersion: 1, Spec: []byte(`{"title":"5xx"}`),
+		LinkStatus: []core.RuleLinkStatus{{Board: "checkout", Panel: "p-1", State: core.LinkUnverified, BoardTitle: &title}},
+	}
+}
+
+func ruleServer(f core.AlertRules) http.Handler {
+	d := Deps{AlertRules: f, Org: core.OrgID{1}}
+	if f == nil {
+		d.AlertRules = nil
+	}
+	return New(d)
+}
+
+type ruleResp struct {
+	status int
+	header http.Header
+	body   map[string]any
+	raw    []byte
+}
+
+func doRule(t *testing.T, h http.Handler, method, path, body string, header map[string]string) ruleResp {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	for k, v := range header {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	out := ruleResp{status: rec.Code, header: rec.Header(), raw: rec.Body.Bytes()}
+	if len(out.raw) > 0 {
+		_ = json.Unmarshal(out.raw, &out.body)
+	}
+	return out
+}
+
+// errorOf returns the error envelope's code, message and fields as "pointer key" strings.
+func errorOf(r ruleResp) (string, string, []string) {
+	e, _ := r.body["error"].(map[string]any)
+	code, _ := e["code"].(string)
+	msg, _ := e["message"].(string)
+	var fields []string
+	fs, _ := e["fields"].([]any)
+	for _, f := range fs {
+		m, _ := f.(map[string]any)
+		fields = append(fields, m["pointer"].(string)+" "+m["message_key"].(string))
+	}
+	return code, msg, fields
+}
+
+func validRuleBody(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile("../../../wire/fixtures/alert-rule-spec/valid-standalone.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return `{"spec":` + string(bytes.TrimSpace(b)) + `}`
+}
+
+const rulesPath = "/api/dash/v1/alerting/rules"
+
+// unit:rule-routes (§3.6).
+func TestRuleRoutes(t *testing.T) {
+	body := validRuleBody(t)
+
+	t.Run("no If-Match 428", func(t *testing.T) {
+		f := &fakeRules{rule: testRule()}
+		r := doRule(t, ruleServer(f), http.MethodPut, rulesPath+"/r1", body, nil)
+		if code, _, _ := errorOf(r); r.status != http.StatusPreconditionRequired || code != "invalid" || len(f.calls) != 0 {
+			t.Fatalf("status %d code %q calls %v, want 428 invalid and no call", r.status, code, f.calls)
+		}
+		if r := doRule(t, ruleServer(f), http.MethodDelete, rulesPath+"/r1", "", nil); r.status != http.StatusPreconditionRequired {
+			t.Fatalf("DELETE without If-Match: %d, want 428", r.status)
+		}
+	})
+	t.Run("weak If-Match 400", func(t *testing.T) {
+		f := &fakeRules{rule: testRule()}
+		r := doRule(t, ruleServer(f), http.MethodPut, rulesPath+"/r1", body, map[string]string{"If-Match": `W/"1"`})
+		if r.status != http.StatusBadRequest || len(f.calls) != 0 {
+			t.Fatalf("status %d calls %v, want 400 and no call", r.status, f.calls)
+		}
+	})
+	t.Run("scope denied 403", func(t *testing.T) {
+		f := &fakeRules{err: core.ErrScopeDenied}
+		r := doRule(t, ruleServer(f), http.MethodPost, rulesPath, body, nil)
+		if code, msg, _ := errorOf(r); r.status != http.StatusForbidden || code != "scope_denied" || msg != "data scope denied" {
+			t.Fatalf("status %d code %q msg %q, want 403 scope_denied", r.status, code, msg)
+		}
+	})
+	t.Run("uid off pattern 404", func(t *testing.T) {
+		f := &fakeRules{rule: testRule()}
+		for _, m := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
+			r := doRule(t, ruleServer(f), m, rulesPath+"/A_B", body, map[string]string{"If-Match": `"1"`})
+			if code, _, _ := errorOf(r); r.status != http.StatusNotFound || code != "not_found" {
+				t.Errorf("%s A_B: %d %q, want 404 not_found", m, r.status, code)
+			}
+		}
+		if len(f.calls) != 0 {
+			t.Errorf("calls %v, want none", f.calls)
+		}
+	})
+	t.Run("envelope unknown key 400", func(t *testing.T) {
+		f := &fakeRules{}
+		r := doRule(t, ruleServer(f), http.MethodPost, rulesPath, `{"spec":{},"x":1}`, nil)
+		code, msg, fields := errorOf(r)
+		if r.status != http.StatusBadRequest || code != "invalid" || msg != "invalid request" || len(fields) != 1 || fields[0] != "/x rule.json.unknownKey" || len(f.calls) != 0 {
+			t.Fatalf("status %d %q %q %v calls %v", r.status, code, msg, fields, f.calls)
+		}
+		r = doRule(t, ruleServer(f), http.MethodPost, rulesPath, `{"spec":"\ud800"}`, nil)
+		if _, _, fields := errorOf(r); r.status != http.StatusBadRequest || len(fields) != 1 || fields[0] != " rule.text.malformed" {
+			t.Fatalf("lone surrogate: %d %v", r.status, fields)
+		}
+	})
+	t.Run("validation 400", func(t *testing.T) {
+		f := &fakeRules{err: &rulespec.ValidationError{Fields: []rulespec.FieldError{{Pointer: "/title", MessageKey: "rule.text.nul"}}}}
+		r := doRule(t, ruleServer(f), http.MethodPost, rulesPath, body, nil)
+		code, msg, fields := errorOf(r)
+		if r.status != http.StatusBadRequest || code != "invalid" || msg != "invalid alert rule" || len(fields) != 1 || fields[0] != "/title rule.text.nul" {
+			t.Fatalf("status %d %q %q %v", r.status, code, msg, fields)
+		}
+	})
+	t.Run("conflict 409", func(t *testing.T) {
+		f := &fakeRules{err: &core.RuleConflictError{Current: testRule()}}
+		r := doRule(t, ruleServer(f), http.MethodPut, rulesPath+"/r1", body, map[string]string{"If-Match": `"2"`})
+		if r.status != http.StatusConflict || f.ifMatch != 2 {
+			t.Fatalf("status %d ifMatch %d, want 409 with 2", r.status, f.ifMatch)
+		}
+		cur, _ := r.body["current"].(map[string]any)
+		if cur["version"] != float64(3) || cur["etag"] != "3" || r.body["submitted"] == nil {
+			t.Fatalf("409 body %s: want current.version 3, etag \"3\" and submitted", r.raw)
+		}
+		if code, _, _ := errorOf(r); code != "conflict" {
+			t.Fatalf("code %q, want conflict", code)
+		}
+	})
+	t.Run("create 201", func(t *testing.T) {
+		f := &fakeRules{rule: testRule()}
+		r := doRule(t, ruleServer(f), http.MethodPost, rulesPath, body, nil)
+		if r.status != http.StatusCreated || r.header.Get("ETag") != `"3"` || r.header.Get("Location") != rulesPath+"/r1" {
+			t.Fatalf("status %d ETag %q Location %q", r.status, r.header.Get("ETag"), r.header.Get("Location"))
+		}
+		if f.rc == nil || !f.rc.Scope.IsFullTenant() || f.rc.Principal != core.LocalPrincipal {
+			t.Fatalf("rc %+v, want the local principal with the full tenant scope", f.rc)
+		}
+		ls, _ := r.body["linkStatus"].([]any)
+		if r.body["updatedBy"] == nil || r.body["schemaVersion"] != float64(1) || len(ls) != 1 {
+			t.Fatalf("body %s", r.raw)
+		}
+		l0 := ls[0].(map[string]any)
+		if l0["state"] != "unverified" || l0["boardTitle"] != "Checkout" || l0["board"] != "checkout" {
+			t.Fatalf("linkStatus %v", l0)
+		}
+		links, _ := r.body["links"].(map[string]any)
+		if links["count"] != float64(1) {
+			t.Fatalf("links %v", r.body["links"])
+		}
+	})
+	t.Run("save 200", func(t *testing.T) {
+		f := &fakeRules{rule: testRule()}
+		r := doRule(t, ruleServer(f), http.MethodPut, rulesPath+"/r1", body, map[string]string{"If-Match": `"3"`})
+		if r.status != http.StatusOK || r.header.Get("ETag") != `"3"` || r.body["changed"] != true || f.ifMatch != 3 {
+			t.Fatalf("status %d %s", r.status, r.raw)
+		}
+	})
+	t.Run("delete 204", func(t *testing.T) {
+		f := &fakeRules{}
+		r := doRule(t, ruleServer(f), http.MethodDelete, rulesPath+"/r1", "", map[string]string{"If-Match": `"4"`})
+		if r.status != http.StatusNoContent || f.ifMatch != 4 {
+			t.Fatalf("status %d ifMatch %d", r.status, f.ifMatch)
+		}
+	})
+	t.Run("list params", func(t *testing.T) {
+		f := &fakeRules{}
+		for q, want := range map[string]string{
+			"limit=0":                           "/limit rules.limit.invalid",
+			"limit=201":                         "/limit rules.limit.invalid",
+			"limit=x":                           "/limit rules.limit.invalid",
+			"cursor=AAAA":                       "/cursor rules.cursor.invalid",
+			"cursor=" + strings.Repeat("!", 12): "/cursor rules.cursor.invalid",
+			"link=drifted":                      "/link rules.link.invalid",
+			"board=Bad":                         "/board rules.board.invalid",
+			"q=" + strings.Repeat("a", 101):     "/q rules.q.invalid",
+		} {
+			r := doRule(t, ruleServer(f), http.MethodGet, rulesPath+"?"+q, "", nil)
+			if _, _, fields := errorOf(r); r.status != http.StatusBadRequest || len(fields) != 1 || fields[0] != want {
+				t.Errorf("?%s: %d %v, want 400 %s", q, r.status, fields, want)
+			}
+		}
+		if len(f.calls) != 0 {
+			t.Errorf("calls %v, want none", f.calls)
+		}
+	})
+	t.Run("list and cursor", func(t *testing.T) {
+		at := time.Date(2026, 12, 1, 10, 0, 0, 123456000, time.UTC)
+		f := &fakeRules{items: []core.RuleSummary{testRule().RuleSummary}, next: &core.RuleCursor{At: at, UID: "r1"},
+			facets: core.RuleFacets{Linked: 3, Standalone: 2}}
+		r := doRule(t, ruleServer(f), http.MethodGet, rulesPath+"?q=http&link=linked&board=checkout&limit=2", "", nil)
+		if r.status != http.StatusOK {
+			t.Fatalf("status %d %s", r.status, r.raw)
+		}
+		if f.filter.Q != "http" || f.filter.Link != core.LinkLinked || f.filter.Board != "checkout" || f.filter.Limit != 2 || f.filter.After != nil {
+			t.Fatalf("filter %+v", f.filter)
+		}
+		facets, _ := r.body["facets"].(map[string]any)
+		applied, _ := r.body["applied"].(map[string]any)
+		items, _ := r.body["items"].([]any)
+		if facets["linked"] != float64(3) || facets["standalone"] != float64(2) || applied["link"] != "linked" || applied["q"] != "http" || len(items) != 1 {
+			t.Fatalf("body %s", r.raw)
+		}
+		next, _ := r.body["nextCursor"].(string)
+		if next == "" {
+			t.Fatalf("no nextCursor in %s", r.raw)
+		}
+		r = doRule(t, ruleServer(f), http.MethodGet, rulesPath+"?cursor="+next, "", nil)
+		if r.status != http.StatusOK || f.filter.After == nil || !f.filter.After.At.Equal(at) || f.filter.After.UID != "r1" || f.filter.Limit != 50 {
+			t.Fatalf("cursor round trip: %d %+v", r.status, f.filter)
+		}
+	})
+	t.Run("versions", func(t *testing.T) {
+		f := &fakeRules{}
+		r := doRule(t, ruleServer(f), http.MethodGet, rulesPath+"/r1/versions?before=5&limit=10", "", nil)
+		if items, _ := r.body["items"].([]any); r.status != http.StatusOK || f.before != 5 || f.limit != 10 || len(items) != 1 {
+			t.Fatalf("status %d before %d limit %d %s", r.status, f.before, f.limit, r.raw)
+		}
+		r = doRule(t, ruleServer(f), http.MethodGet, rulesPath+"/r1/versions/2", "", nil)
+		if r.status != http.StatusOK || r.body["version"] != float64(2) || r.body["spec"] == nil {
+			t.Fatalf("version: %d %s", r.status, r.raw)
+		}
+		if r := doRule(t, ruleServer(f), http.MethodGet, rulesPath+"/r1/versions/x", "", nil); r.status != http.StatusNotFound {
+			t.Fatalf("version x: %d, want 404", r.status)
+		}
+		f.err = core.ErrNotFound
+		if r := doRule(t, ruleServer(f), http.MethodGet, rulesPath+"/r1/versions/3", "", nil); r.status != http.StatusNotFound {
+			t.Fatalf("version 3 of 2: %d, want 404", r.status)
+		}
+	})
+	t.Run("schema too new 503", func(t *testing.T) {
+		f := &fakeRules{err: rulespec.ErrSchemaTooNew}
+		r := doRule(t, ruleServer(f), http.MethodGet, rulesPath+"/r1", "", nil)
+		if _, msg, _ := errorOf(r); r.status != http.StatusServiceUnavailable || msg != "alert rule saved by a newer server version" {
+			t.Fatalf("status %d msg %q", r.status, msg)
+		}
+	})
+	t.Run("nil service 503", func(t *testing.T) {
+		for _, m := range []string{http.MethodGet, http.MethodPost} {
+			r := doRule(t, ruleServer(nil), m, rulesPath, body, nil)
+			if code, _, _ := errorOf(r); r.status != http.StatusServiceUnavailable || code != "unavailable" {
+				t.Errorf("%s: %d %q, want 503 unavailable", m, r.status, code)
+			}
+		}
+	})
+}

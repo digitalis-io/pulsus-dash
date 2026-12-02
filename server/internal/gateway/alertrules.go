@@ -1,0 +1,480 @@
+package gateway
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"regexp"
+	"strconv"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	rulespec "github.com/digitalis-io/pulsus-dash/server/internal/alerting/spec"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
+)
+
+// The alert rule routes (plan #524 Part A §3.6): hand-written so that the raw body reaches the
+// rule spec's strict passes; described in api/openapi.yaml and excluded from the generated server.
+// Organisation-scoped (D12).
+const (
+	rulesRoute         = "/api/dash/v1/alerting/rules"
+	rulesLimitDefault  = 50
+	rulesLimitMax      = 200
+	msgNoRule          = "alert rule not found"
+	msgInvalidRule     = "invalid alert rule"
+	msgRuleTooNew      = "alert rule saved by a newer server version"
+	ruleCursorVersion  = 1
+	ruleCursorFixedLen = 9 // version byte + int64 µs
+)
+
+var (
+	rulesLimitPattern = regexp.MustCompile(`^[0-9]{1,3}$`)
+	versionPattern    = regexp.MustCompile(`^[1-9][0-9]{0,17}$`)
+)
+
+// ruleRoutes serves the seven alert rule routes over Deps.AlertRules.
+type ruleRoutes struct{ d Deps }
+
+func (a *ruleRoutes) mount(r chi.Router) {
+	r.Get(rulesRoute, a.list)
+	r.Post(rulesRoute, a.create)
+	r.Get(rulesRoute+"/{uid}", a.get)
+	r.Put(rulesRoute+"/{uid}", a.update)
+	r.Delete(rulesRoute+"/{uid}", a.remove)
+	r.Get(rulesRoute+"/{uid}/versions", a.versions)
+	r.Get(rulesRoute+"/{uid}/versions/{n}", a.version)
+}
+
+// available writes 503 and returns false without a service or an organisation.
+func (a *ruleRoutes) available(w http.ResponseWriter) bool {
+	if a.d.AlertRules != nil && !a.d.Org.IsZero() {
+		return true
+	}
+	WriteError(w, http.StatusServiceUnavailable, api.Unavailable, msgUnavailable)
+	return false
+}
+
+// ruleRC is the request's core.RequestCtx with the fixed local principal and the full tenant
+// scope (D12), as the annotation routes set it.
+func ruleRC(ctx context.Context) *core.RequestCtx { return annotationRC(ctx) }
+
+// The JSON images of the §3.6 schemas.
+type (
+	ruleLinkCountJSON struct {
+		Count int64 `json:"count"`
+	}
+	ruleSummaryJSON struct {
+		UID       string            `json:"uid"`
+		Title     string            `json:"title"`
+		Kind      string            `json:"kind"`
+		Severity  string            `json:"severity"`
+		Version   int64             `json:"version"`
+		UpdatedAt time.Time         `json:"updatedAt"`
+		UpdatedBy api.Author        `json:"updatedBy"`
+		Links     ruleLinkCountJSON `json:"links"`
+	}
+	ruleLinkStatusJSON struct {
+		Board      string  `json:"board"`
+		Panel      string  `json:"panel"`
+		State      string  `json:"state"`
+		Drift      string  `json:"drift,omitempty"`
+		Reason     string  `json:"reason,omitempty"`
+		BoardTitle *string `json:"boardTitle,omitempty"`
+	}
+	ruleJSON struct {
+		ruleSummaryJSON
+		ETag          string               `json:"etag"`
+		SchemaVersion int64                `json:"schemaVersion"`
+		Spec          json.RawMessage      `json:"spec"`
+		LinkStatus    []ruleLinkStatusJSON `json:"linkStatus"`
+	}
+	ruleFacetsJSON struct {
+		Linked     int64 `json:"linked"`
+		Standalone int64 `json:"standalone"`
+	}
+	ruleAppliedJSON struct {
+		Q     *string `json:"q,omitempty"`
+		Link  *string `json:"link,omitempty"`
+		Board *string `json:"board,omitempty"`
+	}
+	ruleListJSON struct {
+		Items      []ruleSummaryJSON `json:"items"`
+		NextCursor *string           `json:"nextCursor,omitempty"`
+		Facets     ruleFacetsJSON    `json:"facets"`
+		Applied    ruleAppliedJSON   `json:"applied"`
+	}
+	ruleSaveResultJSON struct {
+		Rule    ruleJSON `json:"rule"`
+		Changed bool     `json:"changed"`
+	}
+	ruleConflictJSON struct {
+		Error     api.ErrorBody   `json:"error"`
+		Current   ruleJSON        `json:"current"`
+		Submitted json.RawMessage `json:"submitted,omitempty"`
+	}
+	ruleVersionInfoJSON struct {
+		Version   int64      `json:"version"`
+		CreatedAt time.Time  `json:"createdAt"`
+		Author    api.Author `json:"author"`
+		Source    string     `json:"source"`
+	}
+	ruleVersionJSON struct {
+		ruleVersionInfoJSON
+		SchemaVersion int64           `json:"schemaVersion"`
+		Spec          json.RawMessage `json:"spec"`
+	}
+	ruleVersionListJSON struct {
+		Items []ruleVersionInfoJSON `json:"items"`
+	}
+)
+
+func toRuleSummaryJSON(s core.RuleSummary) ruleSummaryJSON {
+	return ruleSummaryJSON{UID: s.UID, Title: s.Title, Kind: s.Kind, Severity: s.Severity, Version: s.Version,
+		UpdatedAt: s.UpdatedAt.UTC(), UpdatedBy: author(s.UpdatedBy), Links: ruleLinkCountJSON{Count: s.Links}}
+}
+
+func toRuleJSON(r core.AlertRule) ruleJSON {
+	links := make([]ruleLinkStatusJSON, 0, len(r.LinkStatus))
+	for _, l := range r.LinkStatus {
+		links = append(links, ruleLinkStatusJSON{Board: l.Board, Panel: l.Panel, State: string(l.State), Drift: l.Drift,
+			Reason: l.Reason, BoardTitle: l.BoardTitle})
+	}
+	return ruleJSON{ruleSummaryJSON: toRuleSummaryJSON(r.RuleSummary), ETag: strconv.FormatInt(r.ETag, 10),
+		SchemaVersion: r.SchemaVersion, Spec: json.RawMessage(r.Spec), LinkStatus: links}
+}
+
+func toVersionInfoJSON(v core.RuleVersionInfo) ruleVersionInfoJSON {
+	return ruleVersionInfoJSON{Version: v.Version, CreatedAt: v.CreatedAt.UTC(), Author: author(v.Author), Source: v.Source}
+}
+
+// fail answers a service error (§3.6): 400 for a spec refusal, 403 scope_denied, 404, 409 with
+// the current head (and the submitted spec of a save), 503 for a spec of a newer server and for
+// any store error (logged unless cancelled).
+func (a *ruleRoutes) fail(ctx context.Context, w http.ResponseWriter, op string, err error, submitted json.RawMessage) {
+	var ve *rulespec.ValidationError
+	var ce *core.RuleConflictError
+	switch {
+	case errors.As(err, &ve):
+		writeRuleFields(w, msgInvalidRule, ve.Fields)
+	case errors.Is(err, core.ErrScopeDenied):
+		WriteError(w, http.StatusForbidden, api.ScopeDenied, msgScopeDenied)
+	case errors.Is(err, core.ErrNotFound):
+		WriteError(w, http.StatusNotFound, api.NotFound, msgNoRule)
+	case errors.As(err, &ce):
+		writeJSON(w, http.StatusConflict, ruleConflictJSON{Error: api.ErrorBody{Code: api.Conflict, Message: ce.Error()},
+			Current: toRuleJSON(ce.Current), Submitted: submitted})
+	case errors.Is(err, rulespec.ErrSchemaTooNew):
+		a.d.Logger.WarnContext(ctx, "alert rules", "op", op, "error", err.Error(), "request_id", rcFrom(ctx).RequestID)
+		WriteError(w, http.StatusServiceUnavailable, api.Unavailable, msgRuleTooNew)
+	default:
+		if !errors.Is(err, context.Canceled) {
+			a.d.Logger.ErrorContext(ctx, "alert rules", "op", op, "error", err.Error(), "request_id", rcFrom(ctx).RequestID)
+		}
+		WriteError(w, http.StatusServiceUnavailable, api.Unavailable, msgUnavailable)
+	}
+}
+
+func writeRuleFields(w http.ResponseWriter, msg string, fields []rulespec.FieldError) {
+	out := make([]api.FieldError, 0, len(fields))
+	for _, f := range fields {
+		out = append(out, api.FieldError{Pointer: f.Pointer, MessageKey: f.MessageKey})
+	}
+	WriteErrorBody(w, http.StatusBadRequest, api.ErrorBody{Code: api.Invalid, Message: msg, Fields: &out})
+}
+
+// ruleUID is the path's uid, or false (after a 404) when no rule can have it.
+func ruleUID(w http.ResponseWriter, r *http.Request) (string, bool) {
+	uid := chi.URLParam(r, "uid")
+	if !uidPattern.MatchString(uid) {
+		WriteError(w, http.StatusNotFound, api.NotFound, msgNoRule)
+		return "", false
+	}
+	return uid, true
+}
+
+// ruleIfMatch is the request's If-Match ETag, or false after a 428 (absent) or 400 (malformed).
+func ruleIfMatch(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	var v *string
+	if h, ok := r.Header["If-Match"]; ok && len(h) > 0 {
+		v = &h[0]
+	}
+	n, status, msg := parseIfMatch(v)
+	if status != 0 {
+		WriteError(w, status, api.Invalid, msg)
+		return 0, false
+	}
+	return n, true
+}
+
+// ruleBody reads an AlertRuleWrite body to its end (413 past the 2 MiB limit of bodyLimit),
+// checks it with CheckEnvelope (400 "invalid request" with fields) and returns its spec's bytes.
+func ruleBody(w http.ResponseWriter, r *http.Request) (json.RawMessage, bool) {
+	body, err := io.ReadAll(r.Body)
+	var tooLarge *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooLarge):
+		WriteError(w, http.StatusRequestEntityTooLarge, api.Invalid, "request body too large")
+		return nil, false
+	case err != nil:
+		WriteError(w, http.StatusBadRequest, api.Invalid, "bad request")
+		return nil, false
+	}
+	if fields := rulespec.CheckEnvelope(body); len(fields) > 0 {
+		writeRuleFields(w, msgInvalidRequest, fields)
+		return nil, false
+	}
+	var env struct {
+		Spec json.RawMessage `json:"spec"`
+	}
+	if err := json.Unmarshal(body, &env); err != nil {
+		WriteError(w, http.StatusBadRequest, api.Invalid, msgInvalidRequest)
+		return nil, false
+	}
+	return env.Spec, true
+}
+
+// encodeRuleCursor is the unpadded base64url of 0x01 ‖ the head time in µs (int64, big-endian) ‖
+// the uid.
+func encodeRuleCursor(c core.RuleCursor) string {
+	b := make([]byte, ruleCursorFixedLen, ruleCursorFixedLen+len(c.UID))
+	b[0] = ruleCursorVersion
+	binary.BigEndian.PutUint64(b[1:], uint64(c.At.UnixMicro())) //nolint:gosec // a time's µs, reversed by decodeRuleCursor
+	return base64.RawURLEncoding.EncodeToString(append(b, c.UID...))
+}
+
+func decodeRuleCursor(s string) (*core.RuleCursor, bool) {
+	b, err := base64.RawURLEncoding.DecodeString(s)
+	if err != nil || len(b) <= ruleCursorFixedLen || b[0] != ruleCursorVersion {
+		return nil, false
+	}
+	uid := string(b[ruleCursorFixedLen:])
+	if !uidPattern.MatchString(uid) {
+		return nil, false
+	}
+	us := int64(binary.BigEndian.Uint64(b[1:ruleCursorFixedLen])) //nolint:gosec // written by encodeRuleCursor
+	return &core.RuleCursor{At: time.UnixMicro(us).UTC(), UID: uid}, true
+}
+
+// ruleLimit is a limit parameter: absent → the default, else 1…200.
+func ruleLimit(q map[string][]string) (int, bool) {
+	s, has, ok := single(q, "limit")
+	if !has {
+		return rulesLimitDefault, true
+	}
+	n, err := strconv.Atoi(s)
+	if !ok || !rulesLimitPattern.MatchString(s) || err != nil || n < 1 || n > rulesLimitMax {
+		return 0, false
+	}
+	return n, true
+}
+
+// listRuleParams validates q, link, board, limit and cursor in that order; the first failure is
+// returned, with one field.
+func listRuleParams(r *http.Request) (core.RuleFilter, ruleAppliedJSON, *reqError) {
+	q := r.URL.Query()
+	var f core.RuleFilter
+	var applied ruleAppliedJSON
+	fail := func(name string) (core.RuleFilter, ruleAppliedJSON, *reqError) {
+		return core.RuleFilter{}, ruleAppliedJSON{}, fieldError("/"+name, "rules."+name+".invalid", msgInvalidRequest)
+	}
+	if s, has, ok := single(q, "q"); has {
+		if !ok || !validSearch(s) {
+			return fail("q")
+		}
+		f.Q, applied.Q = s, &s
+	}
+	if s, has, ok := single(q, "link"); has {
+		if !ok || (s != string(core.LinkLinked) && s != string(core.LinkStandalone)) {
+			return fail("link")
+		}
+		f.Link, applied.Link = core.LinkFilter(s), &s
+	}
+	if s, has, ok := single(q, "board"); has {
+		if !ok || !uidPattern.MatchString(s) {
+			return fail("board")
+		}
+		f.Board, applied.Board = s, &s
+	}
+	n, ok := ruleLimit(q)
+	if !ok {
+		return fail("limit")
+	}
+	f.Limit = n
+	if s, has, ok := single(q, "cursor"); has {
+		c, valid := decodeRuleCursor(s)
+		if !ok || !valid {
+			return fail("cursor")
+		}
+		f.After = c
+	}
+	return f, applied, nil
+}
+
+func (a *ruleRoutes) list(w http.ResponseWriter, r *http.Request) {
+	f, applied, e := listRuleParams(r)
+	if e != nil {
+		writeReqError(w, e)
+		return
+	}
+	if !a.available(w) {
+		return
+	}
+	items, next, facets, err := a.d.AlertRules.ListRules(r.Context(), ruleRC(r.Context()), f)
+	if err != nil {
+		a.fail(r.Context(), w, "list", err, nil)
+		return
+	}
+	out := ruleListJSON{Items: make([]ruleSummaryJSON, 0, len(items)), Applied: applied,
+		Facets: ruleFacetsJSON{Linked: facets.Linked, Standalone: facets.Standalone}}
+	for _, s := range items {
+		out.Items = append(out.Items, toRuleSummaryJSON(s))
+	}
+	if next != nil {
+		c := encodeRuleCursor(*next)
+		out.NextCursor = &c
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (a *ruleRoutes) create(w http.ResponseWriter, r *http.Request) {
+	if !a.available(w) {
+		return
+	}
+	spec, ok := ruleBody(w, r)
+	if !ok {
+		return
+	}
+	rule, err := a.d.AlertRules.CreateRule(r.Context(), ruleRC(r.Context()), spec)
+	if err != nil {
+		a.fail(r.Context(), w, "create", err, nil)
+		return
+	}
+	w.Header().Set("ETag", etag(rule.ETag))
+	w.Header().Set("Location", rulesRoute+"/"+rule.UID)
+	writeJSON(w, http.StatusCreated, toRuleJSON(rule))
+}
+
+func (a *ruleRoutes) get(w http.ResponseWriter, r *http.Request) {
+	if !a.available(w) {
+		return
+	}
+	uid, ok := ruleUID(w, r)
+	if !ok {
+		return
+	}
+	rule, err := a.d.AlertRules.GetRule(r.Context(), ruleRC(r.Context()), uid)
+	if err != nil {
+		a.fail(r.Context(), w, "get", err, nil)
+		return
+	}
+	w.Header().Set("ETag", etag(rule.ETag))
+	writeJSON(w, http.StatusOK, toRuleJSON(rule))
+}
+
+func (a *ruleRoutes) update(w http.ResponseWriter, r *http.Request) {
+	if !a.available(w) {
+		return
+	}
+	uid, ok := ruleUID(w, r)
+	if !ok {
+		return
+	}
+	ifMatch, ok := ruleIfMatch(w, r)
+	if !ok {
+		return
+	}
+	spec, ok := ruleBody(w, r)
+	if !ok {
+		return
+	}
+	res, err := a.d.AlertRules.SaveRule(r.Context(), ruleRC(r.Context()), uid, ifMatch, spec)
+	if err != nil {
+		a.fail(r.Context(), w, "save", err, spec)
+		return
+	}
+	w.Header().Set("ETag", etag(res.Rule.ETag))
+	writeJSON(w, http.StatusOK, ruleSaveResultJSON{Rule: toRuleJSON(res.Rule), Changed: res.Changed})
+}
+
+func (a *ruleRoutes) remove(w http.ResponseWriter, r *http.Request) {
+	if !a.available(w) {
+		return
+	}
+	uid, ok := ruleUID(w, r)
+	if !ok {
+		return
+	}
+	ifMatch, ok := ruleIfMatch(w, r)
+	if !ok {
+		return
+	}
+	if err := a.d.AlertRules.DeleteRule(r.Context(), ruleRC(r.Context()), uid, ifMatch); err != nil {
+		a.fail(r.Context(), w, "delete", err, nil)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *ruleRoutes) versions(w http.ResponseWriter, r *http.Request) {
+	if !a.available(w) {
+		return
+	}
+	uid, ok := ruleUID(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	var before int64
+	if s, has, ok := single(q, "before"); has {
+		n, err := strconv.ParseInt(s, 10, 64)
+		if !ok || !versionPattern.MatchString(s) || err != nil {
+			writeReqError(w, fieldError("/before", "rules.before.invalid", msgInvalidRequest))
+			return
+		}
+		before = n
+	}
+	limit, ok := ruleLimit(q)
+	if !ok {
+		writeReqError(w, fieldError("/limit", "rules.limit.invalid", msgInvalidRequest))
+		return
+	}
+	vs, err := a.d.AlertRules.ListVersions(r.Context(), ruleRC(r.Context()), uid, before, limit)
+	if err != nil {
+		a.fail(r.Context(), w, "versions", err, nil)
+		return
+	}
+	out := ruleVersionListJSON{Items: make([]ruleVersionInfoJSON, 0, len(vs))}
+	for _, v := range vs {
+		out.Items = append(out.Items, toVersionInfoJSON(v))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (a *ruleRoutes) version(w http.ResponseWriter, r *http.Request) {
+	if !a.available(w) {
+		return
+	}
+	uid, ok := ruleUID(w, r)
+	if !ok {
+		return
+	}
+	s := chi.URLParam(r, "n")
+	n, err := strconv.ParseInt(s, 10, 64)
+	if !versionPattern.MatchString(s) || err != nil {
+		WriteError(w, http.StatusNotFound, api.NotFound, msgNoRule)
+		return
+	}
+	v, err := a.d.AlertRules.GetVersion(r.Context(), ruleRC(r.Context()), uid, n)
+	if err != nil {
+		a.fail(r.Context(), w, "version", err, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, ruleVersionJSON{ruleVersionInfoJSON: toVersionInfoJSON(v.RuleVersionInfo),
+		SchemaVersion: v.SchemaVersion, Spec: json.RawMessage(v.Spec)})
+}
