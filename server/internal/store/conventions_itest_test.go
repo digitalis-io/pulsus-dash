@@ -73,7 +73,7 @@ func TestSchemaConventions(t *testing.T) {
 			for _, r := range tables {
 				seen[r[0]] = true
 			}
-			for _, want := range []string{"folders", "boards", "board_versions", "audit_events", "audit_events_r13", leaf, "audit_chain_heads", "stars", "recent_views", "annotations"} {
+			for _, want := range []string{"folders", "boards", "board_versions", "audit_events", "audit_events_r13", leaf, "audit_chain_heads", "stars", "recent_views", "annotations", "alert_rules", "alert_rule_versions", "alert_rule_links"} {
 				if !seen[want] {
 					t.Errorf("table %s is missing", want)
 				}

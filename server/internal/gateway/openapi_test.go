@@ -69,3 +69,47 @@ func TestPermissionDeclared(t *testing.T) {
 		}
 	}
 }
+
+// unit:rule-permission-declared (T06-023 declaration): the seven alert rule operations declare
+// their x-permission (plan #524 §3.6).
+func TestRulePermissionDeclared(t *testing.T) {
+	b, err := os.ReadFile("../../../api/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec struct {
+		Paths map[string]map[string]struct {
+			OperationID string `yaml:"operationId"`
+			Permission  string `yaml:"x-permission"`
+		} `yaml:"paths"`
+	}
+	if err := yaml.Unmarshal(b, &spec); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"listAlertRules": "alert.rule.read", "createAlertRule": "alert.rule.write", "getAlertRule": "alert.rule.read",
+		"updateAlertRule": "alert.rule.write", "deleteAlertRule": "alert.rule.write",
+		"listAlertRuleVersions": "alert.rule.read", "getAlertRuleVersion": "alert.rule.read",
+	}
+	found := map[string]bool{}
+	for path, ops := range spec.Paths {
+		for method, op := range ops {
+			perm, ok := want[op.OperationID]
+			if !ok {
+				continue
+			}
+			found[op.OperationID] = true
+			if op.Permission != perm {
+				t.Errorf("%s %s (%s): x-permission %q, want %q", method, path, op.OperationID, op.Permission, perm)
+			}
+			if !strings.HasPrefix(path, "/api/dash/v1/alerting/rules") {
+				t.Errorf("%s: path %s, want under /api/dash/v1/alerting/rules", op.OperationID, path)
+			}
+		}
+	}
+	for id := range want {
+		if !found[id] {
+			t.Errorf("operation %s is not in the spec", id)
+		}
+	}
+}

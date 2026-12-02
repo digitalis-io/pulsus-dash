@@ -1,0 +1,35 @@
+{
+ "title": "Checkout 5xx ratio",
+ "ownerTeam": "payments",
+ "kind": "threshold",
+ "queries": [
+  {
+   "ref": "A",
+   "lang": "promql",
+   "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+  },
+  {
+   "ref": "B",
+   "lang": "promql",
+   "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+  },
+  {
+   "ref": "C",
+   "lang": "expression",
+   "text": "A / B"
+  }
+ ],
+ "condition": {
+  "type": "threshold",
+  "ref": "C",
+  "op": "above",
+  "value": 0.02
+ },
+ "interval": "1m",
+ "for": "5m",
+ "severity": "SEV2",
+ "labels": {
+  "env": "prod",
+  "team": "payments"
+ }
+}
