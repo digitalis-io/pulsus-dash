@@ -53,6 +53,8 @@ const (
 	openTimeout   = 5 * time.Second
 	sampleTimeout = 2 * time.Second
 	// reserveBackoff and reserveBackoffMax: the release connection's reserve retries.
+	// releaseOwnBudget bounds the release of a lease this process holds without a term.
+	releaseOwnBudget  = time.Second
 	reserveBackoff    = time.Second
 	reserveBackoffMax = 30 * time.Second
 )
@@ -77,7 +79,9 @@ type Store interface {
 	OpenLeaseConn(ctx context.Context) (LeaseConn, error)
 	Release(ctx context.Context, key string, holder uuid.UUID) (bool, error)
 	Terminate(ctx context.Context, pid int32) (bool, error)
-	Listen(ctx context.Context, wake chan<- struct{}) error
+	// Listen sends on ready each time LISTEN becomes active (also after a reconnect), and on wake
+	// per NOTIFY.
+	Listen(ctx context.Context, wake, ready chan<- struct{}) error
 	ClockSample(ctx context.Context) (sent, received, pg time.Time, err error)
 	Reserve(ctx context.Context) (Reserved, error)
 }
@@ -161,6 +165,11 @@ type Lease struct {
 	fenced        *core.Fence // a Fenced request for the current term
 	lastProgress  time.Time
 	reserveWarned bool // alerting_lease_reserve_failed logged since the last success
+
+	// Owned by Run's goroutine: the highest token this process ran a term with, and whether the
+	// last term was lost at its local deadline (the next attempt then waits one TTL).
+	highest int64
+	heldOff bool
 }
 
 // New returns a lease for key held as holder (unique per process).
@@ -218,6 +227,16 @@ func (l *Lease) poke() {
 	case l.nudge <- struct{}{}:
 	default:
 	}
+}
+
+// again handles LISTEN becoming active: one more attempt after the one in flight (if any), which
+// is not cancelled. A NOTIFY sent before LISTEN was active is thereby not lost; cancelling the
+// attempt could abort it after its COMMIT, leaving this process holding a lease it does not know.
+func (l *Lease) again() {
+	l.mu.Lock()
+	l.wakePending = true
+	l.mu.Unlock()
+	l.poke()
 }
 
 // preempt handles a NOTIFY: an acquire attempt in flight is cancelled and a new one starts at once.
@@ -356,9 +375,9 @@ func (l *Lease) open(ctx context.Context, wg *sync.WaitGroup) bool {
 	// The release connection is reserved in the background: a stalled or failing Reserve never
 	// holds back an acquisition or a NOTIFY. Until it exists, Release uses a pool connection.
 	wg.Go(func() { l.reserver(ctx) })
-	wake := make(chan struct{}, 1)
+	wake, ready := make(chan struct{}, 1), make(chan struct{}, 1)
 	wg.Go(func() {
-		if err := l.s.Listen(ctx, wake); errors.Is(err, core.ErrNeedsSession) {
+		if err := l.s.Listen(ctx, wake, ready); errors.Is(err, core.ErrNeedsSession) {
 			l.refuse()
 		}
 	})
@@ -369,6 +388,8 @@ func (l *Lease) open(ctx context.Context, wg *sync.WaitGroup) bool {
 				return
 			case <-wake:
 				l.preempt()
+			case <-ready:
+				l.again()
 			}
 		}
 	})
@@ -477,9 +498,13 @@ func (l *Lease) begin() (LeaseConn, bool) {
 
 // loop is the candidate and leader schedule (plan #568 §4.1).
 func (l *Lease) loop(ctx context.Context) {
-	next := l.o.Now() // the first attempt runs at once
-	fast := 0         // consecutive fast retries
+	// The first attempt runs at once. LISTEN becoming active (and each reconnect) triggers one
+	// more attempt, so a NOTIFY sent before LISTEN was active is not lost.
+	next := l.o.Now()
+	fast := 0 // consecutive fast retries
 	failing := false
+	uncertain := false      // an attempt failed without a recorded outcome: it may have committed
+	var holdUntil time.Time // no attempt before this, after a term was lost at its deadline
 	for {
 		if stopping, refused := l.state(); stopping || refused {
 			<-ctx.Done()
@@ -487,6 +512,17 @@ func (l *Lease) loop(ctx context.Context) {
 		}
 		if ctx.Err() != nil {
 			return
+		}
+		if l.o.Now().Before(holdUntil) {
+			// Held off after losing a term: no attempt, not even on a NOTIFY (this process's own
+			// release sends one).
+			l.mu.Lock()
+			l.wakePending = false
+			l.mu.Unlock()
+			if !l.sleep(ctx, holdUntil) {
+				return
+			}
+			continue
 		}
 		l.mu.Lock()
 		woken := l.wakePending
@@ -529,6 +565,7 @@ func (l *Lease) loop(ctx context.Context) {
 				l.log.Warn("alerting_lease_unavailable", "job", l.key, "error", err.Error())
 				failing = true
 			}
+			uncertain = true
 			next = poll
 			if woken {
 				next = recv
@@ -536,12 +573,30 @@ func (l *Lease) loop(ctx context.Context) {
 			continue
 		}
 		failing = false
+		if res.Acquired && res.Adopted {
+			// Adopt this holder's own live lease only when it is the unrecorded outcome of an
+			// earlier attempt: an attempt failed since the last recorded outcome, its token is newer
+			// than any term this process ran (a stepped-down term is never resumed), and it leaves
+			// room before the local deadline. Otherwise release it, so a standby can lead.
+			if !uncertain || res.Row.Fencing <= l.highest || res.Row.ExpiresAt.Sub(res.Row.PGNow) <= DeadlineMargin {
+				uncertain = false
+				l.releaseOwn(ctx, "unadoptable", res.Row.Fencing)
+				next = poll
+				continue
+			}
+		}
+		uncertain = false
 		if res.Acquired {
 			fast = 0
 			if !l.lead(ctx, res, begin, recv) {
 				return
 			}
 			next = l.o.Now().Add(l.pollInterval())
+			if l.heldOff {
+				l.heldOff = false
+				holdUntil = l.o.Now().Add(l.p.TTL)
+				next = holdUntil
+			}
 			continue
 		}
 		next = poll
@@ -575,6 +630,7 @@ func (l *Lease) loop(ctx context.Context) {
 // It returns false when ctx ended.
 func (l *Lease) lead(ctx context.Context, res core.AcquireResult, begin, recv time.Time) bool {
 	f := core.Fence{JobKey: l.key, Holder: l.holder, Token: res.Row.Fencing}
+	l.highest = max(l.highest, f.Token)
 	tctx, tcancel := context.WithCancel(ctx)
 	l.mu.Lock()
 	if l.stopping || l.refused {
@@ -598,9 +654,18 @@ func (l *Lease) lead(ctx context.Context, res core.AcquireResult, begin, recv ti
 		}
 		l.terms <- Term{Fence: f, Ctx: tctx}
 	}
-	l.logLeadership(f, ReasonAcquired)
-	deadline := begin.Add(l.p.TTL - DeadlineMargin)
+	// The deadline counts from the lease's own remaining time: the TTL after an acquisition,
+	// what is left of it after an adoption (which also renews at once).
+	remaining := min(l.p.TTL, res.Row.ExpiresAt.Sub(res.Row.PGNow))
+	deadline := begin.Add(remaining - DeadlineMargin)
 	renewAt := recv.Add(l.p.Renew)
+	if res.Adopted {
+		renewAt = recv
+		l.log.Info("alerting_leadership", "job", l.key, "token", f.Token, "reason", string(ReasonAcquired),
+			"holder", l.holder.String(), "adopted", true)
+	} else {
+		l.logLeadership(f, ReasonAcquired)
+	}
 	warned := false
 	for {
 		if ctx.Err() != nil {
@@ -622,6 +687,15 @@ func (l *Lease) lead(ctx context.Context, res core.AcquireResult, begin, recv ti
 		now := l.o.Now()
 		if !now.Before(deadline) {
 			l.stepDown(ReasonLost)
+			// The database lease may outlive the term (a renewal whose reply was lost extended
+			// it): release it now, and hold off one TTL so a standby takes over, rather than this
+			// process (whose scheduler may be wedged) re-acquiring on its own NOTIFY.
+			why := "deadline"
+			if warned {
+				why = "liveness"
+			}
+			l.releaseOwn(ctx, why, f.Token)
+			l.heldOff = true
 			return true
 		}
 		if now.Before(renewAt) {
@@ -672,6 +746,24 @@ func (l *Lease) lead(ctx context.Context, res core.AcquireResult, begin, recv ti
 			renewAt = rrecv.Add(l.p.Renew)
 		}
 	}
+}
+
+// releaseOwn releases this holder's lease outside a term, best effort within releaseOwnBudget
+// (on a pool connection), and NOTIFYs the standbys. It runs on Run's goroutine and never after
+// Release.
+func (l *Lease) releaseOwn(ctx context.Context, why string, token int64) {
+	if stopping, refused := l.state(); stopping || refused {
+		return
+	}
+	rctx, cancel := context.WithTimeout(ctx, releaseOwnBudget)
+	defer cancel()
+	released, err := l.s.Release(rctx, l.key, l.holder)
+	msg := ""
+	if err != nil {
+		msg = err.Error()
+	}
+	l.log.Info("alerting_lease_released_without_term", "job", l.key, "token", token, "why", why,
+		"released", released, "error", msg)
 }
 
 // Release is the shutdown protocol (plan #568 §4.3), on the caller's goroutine under ctx's

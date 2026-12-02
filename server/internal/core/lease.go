@@ -37,9 +37,12 @@ type LeaseRow struct {
 	Live                         bool
 }
 
-// AcquireResult is the outcome of one acquire attempt: Acquired, and the row after it.
+// AcquireResult is the outcome of one acquire attempt: Acquired, and the row after it. Adopted
+// means the live lease was already this holder's (committed by an earlier attempt whose outcome
+// was not recorded): it is taken over unchanged, with its token and expiry.
 type AcquireResult struct {
 	Acquired bool
+	Adopted  bool
 	Row      LeaseRow
 }
 

@@ -1,11 +1,17 @@
 -- Job leases (ADR-0073 §2). Expiry is judged by the Postgres clock only; the token increments on
 -- acquisition only.
 
+-- TryAcquireLease acquires an expired lease (token + 1), or adopts this holder's own live lease
+-- unchanged (same token, same expiry): a lease this process committed but never recorded, for
+-- example when the reply to its COMMIT was lost, starts a term on the next attempt (#586). A
+-- holder id is unique per process, so no other holder can ever adopt.
 -- name: TryAcquireLease :one
 WITH acq AS (UPDATE job_leases SET holder = sqlc.arg(holder), fencing = fencing + 1, acquired_at = now(),
          renewed_at = now(), expires_at = now() + sqlc.arg(ttl_ms)::bigint * interval '1 millisecond'
    WHERE job_leases.job_key = sqlc.arg(job_key) AND expires_at <= now() RETURNING holder, fencing, acquired_at, expires_at)
-SELECT (a.fencing IS NOT NULL)::bool AS acquired, COALESCE(a.holder, l.holder)::uuid AS holder,
+SELECT (a.fencing IS NOT NULL OR (l.holder = sqlc.arg(holder) AND l.expires_at > now()))::bool AS acquired,
+       (a.fencing IS NULL AND l.holder = sqlc.arg(holder) AND l.expires_at > now())::bool AS adopted,
+       COALESCE(a.holder, l.holder)::uuid AS holder,
        COALESCE(a.fencing, l.fencing)::bigint AS fencing, COALESCE(a.acquired_at, l.acquired_at)::timestamptz AS acquired_at,
        COALESCE(a.expires_at, l.expires_at)::timestamptz AS expires_at, now()::timestamptz AS pg_now
   FROM job_leases l LEFT JOIN acq a ON true WHERE l.job_key = sqlc.arg(job_key);

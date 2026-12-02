@@ -3,7 +3,9 @@
 package store
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
@@ -78,6 +80,78 @@ func TestCoordinationGrants(t *testing.T) {
 					t.Errorf("pulsus_app %s: SQLSTATE %q", sql, code)
 				}
 			}
+		})
+	}
+}
+
+// TestListenWakes (#586): the production listener signals ready once LISTEN is active and again
+// after a reconnect, so a release NOTIFY sent while it was disconnected is recovered by the attempt
+// that signal triggers; a NOTIFY on a live listener wakes.
+func TestListenWakes(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			d, err := Open(itestCtx(t), db.AppURL, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer d.Close()
+			ctx, cancel := context.WithCancel(itestCtx(t))
+			done := make(chan error, 1)
+			wake, ready := make(chan struct{}, 1), make(chan struct{}, 1)
+			go func() { done <- d.Listen(ctx, wake, ready) }()
+			defer func() {
+				cancel()
+				if err := <-done; err != nil {
+					t.Errorf("Listen: %v", err)
+				}
+			}()
+			wait := func(ch chan struct{}, what string) {
+				t.Helper()
+				select {
+				case <-ch:
+				case <-time.After(10 * time.Second):
+					t.Fatalf("no %s", what)
+				}
+			}
+			waitWake := func(what string) { t.Helper(); wait(wake, "wake "+what) }
+			wait(ready, "ready signal when LISTEN became active")
+			listener := func() string {
+				return storetest.QueryString(t, db.SuperURL, `SELECT COALESCE(max(pid), 0)::text FROM pg_stat_activity
+					WHERE datname = current_database() AND query = 'LISTEN dash_alerting_lease'`)
+			}
+			pid := listener()
+			if pid == "0" {
+				t.Fatal("no backend runs LISTEN dash_alerting_lease")
+			}
+			storetest.Exec(t, db.SuperURL, "NOTIFY dash_alerting_lease, 'alerting/leader'")
+			waitWake("for a NOTIFY")
+			// Disconnect the listener; a release NOTIFY sent now is lost, and the reconnect wake
+			// stands in for it.
+			storetest.Exec(t, db.SuperURL, "SELECT pg_terminate_backend($1::int)", pid)
+			// Strictly while no listener exists (the reconnect waits 1 s): this NOTIFY is lost.
+			deadline := time.Now().Add(5 * time.Second)
+			for listener() != "0" {
+				if time.Now().After(deadline) {
+					t.Fatal("the listener backend never went away")
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+			storetest.Exec(t, db.SuperURL, "NOTIFY dash_alerting_lease, 'alerting/leader'")
+			if l := listener(); l != "0" {
+				t.Fatalf("a listener (%s) was back before the NOTIFY; the test needs it down", l)
+			}
+			wait(ready, "ready signal after the reconnect")
+			select {
+			case <-wake:
+				t.Error("a wake for the NOTIFY sent while disconnected; it should be lost (and recovered by ready)")
+			default:
+			}
+			if p := listener(); p == "0" || p == pid {
+				t.Errorf("listener backend %s after the reconnect (was %s), want a new one", p, pid)
+			}
+			storetest.Exec(t, db.SuperURL, "NOTIFY dash_alerting_lease, 'alerting/leader'")
+			waitWake("for a NOTIFY after the reconnect")
 		})
 	}
 }

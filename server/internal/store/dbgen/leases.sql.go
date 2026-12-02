@@ -119,23 +119,26 @@ func (q *Queries) RenewLease(ctx context.Context, arg RenewLeaseParams) (RenewLe
 
 const tryAcquireLease = `-- name: TryAcquireLease :one
 
-WITH acq AS (UPDATE job_leases SET holder = $2, fencing = fencing + 1, acquired_at = now(),
+WITH acq AS (UPDATE job_leases SET holder = $1, fencing = fencing + 1, acquired_at = now(),
          renewed_at = now(), expires_at = now() + $3::bigint * interval '1 millisecond'
-   WHERE job_leases.job_key = $1 AND expires_at <= now() RETURNING holder, fencing, acquired_at, expires_at)
-SELECT (a.fencing IS NOT NULL)::bool AS acquired, COALESCE(a.holder, l.holder)::uuid AS holder,
+   WHERE job_leases.job_key = $2 AND expires_at <= now() RETURNING holder, fencing, acquired_at, expires_at)
+SELECT (a.fencing IS NOT NULL OR (l.holder = $1 AND l.expires_at > now()))::bool AS acquired,
+       (a.fencing IS NULL AND l.holder = $1 AND l.expires_at > now())::bool AS adopted,
+       COALESCE(a.holder, l.holder)::uuid AS holder,
        COALESCE(a.fencing, l.fencing)::bigint AS fencing, COALESCE(a.acquired_at, l.acquired_at)::timestamptz AS acquired_at,
        COALESCE(a.expires_at, l.expires_at)::timestamptz AS expires_at, now()::timestamptz AS pg_now
-  FROM job_leases l LEFT JOIN acq a ON true WHERE l.job_key = $1
+  FROM job_leases l LEFT JOIN acq a ON true WHERE l.job_key = $2
 `
 
 type TryAcquireLeaseParams struct {
-	JobKey string
 	Holder pgtype.UUID
+	JobKey string
 	TtlMs  int64
 }
 
 type TryAcquireLeaseRow struct {
 	Acquired   bool
+	Adopted    bool
 	Holder     pgtype.UUID
 	Fencing    int64
 	AcquiredAt pgtype.Timestamptz
@@ -145,11 +148,16 @@ type TryAcquireLeaseRow struct {
 
 // Job leases (ADR-0073 §2). Expiry is judged by the Postgres clock only; the token increments on
 // acquisition only.
+// TryAcquireLease acquires an expired lease (token + 1), or adopts this holder's own live lease
+// unchanged (same token, same expiry): a lease this process committed but never recorded, for
+// example when the reply to its COMMIT was lost, starts a term on the next attempt (#586). A
+// holder id is unique per process, so no other holder can ever adopt.
 func (q *Queries) TryAcquireLease(ctx context.Context, arg TryAcquireLeaseParams) (TryAcquireLeaseRow, error) {
-	row := q.db.QueryRow(ctx, tryAcquireLease, arg.JobKey, arg.Holder, arg.TtlMs)
+	row := q.db.QueryRow(ctx, tryAcquireLease, arg.Holder, arg.JobKey, arg.TtlMs)
 	var i TryAcquireLeaseRow
 	err := row.Scan(
 		&i.Acquired,
+		&i.Adopted,
 		&i.Holder,
 		&i.Fencing,
 		&i.AcquiredAt,
