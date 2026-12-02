@@ -47,7 +47,7 @@ it can never write with a newer term's token.
 | State | Event | Action |
 |---|---|---|
 | Candidate | poll timer (`poll` ±25 %), a `NOTIFY`, or the expiry timer | Try to acquire (500 ms). A `NOTIFY` that arrives during an attempt cancels it and starts a new one at once. Acquired: a new term, deadline = attempt start + `ttl` − 3 s |
-| Candidate | attempt found the lease held, with `expires_at − now()` shorter than the next poll | Arm the expiry timer at the attempt start + `(expires_at − now())` + 0 to 100 ms. If an early try finds that instant already past, retry every 50 ms until the reported expiry + 200 ms (at most 40 times), then poll |
+| Candidate | attempt found the lease held, with `expires_at − now()` shorter than the next poll | Arm the expiry timer at the attempt start + `(expires_at − now())` + 0 to 100 ms. If an early try finds that instant already past, retry every 50 ms until the reported expiry + 200 ms (at most 40 times per burst), then poll; a later expiry can start a new burst |
 | Leader | renew timer (`renew`) | No progress from the scheduler for more than 10 s: skip, log `alerting_renew_withheld` once per term. Else renew: success moves the deadline to renew start + `ttl` − 3 s; no row steps down `lost`; an error retries in 1 s |
 | Leader | the local deadline passes | step down `lost` |
 | Leader | a write failed its guard | step down `fenced` |
@@ -103,6 +103,11 @@ Each process upserts its `members` row every 5 s (`instance`, host name, roles, 
 The row is removed on shutdown.
 
 ## Lease connections
+
+The release connection is reserved in the background (retries back off from 1 s to 30 s), so a
+slow or failing reserve never delays an acquisition or a `NOTIFY`; until it exists, the shutdown
+release uses a pool connection. A session-check failure on any lease connection, including one
+that comes after an acquisition, ends candidacy and any term at once.
 
 The lease loop's connection, the `LISTEN` connection and the reserved release connection come
 from a small separate pool on `alerting.lease.dsn_ref` (default: `postgres.app_url_ref`). They

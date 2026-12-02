@@ -421,19 +421,141 @@ func TestLeaseStateMachine(t *testing.T) {
 			h := start(t, f, defaultParams, 0.5)
 			time.Sleep(10 * time.Second)
 			starts, ends := f.of("acquire"), f.of("acquire-end")
-			fast := 0
+			var bursts []int // fast retries per burst, each burst ended by a poll
+			run := 0
 			for i := 1; i < len(starts); i++ {
-				if starts[i]-ends[i-1] == 50*time.Millisecond {
-					fast++
-				} else if starts[i]-ends[i-1] != 2*time.Second {
-					t.Errorf("attempt %d at %v, %v after the previous reply: neither 50 ms nor the poll", i, starts[i], starts[i]-ends[i-1])
+				switch gap := starts[i] - ends[i-1]; gap {
+				case 50 * time.Millisecond:
+					run++
+				case 2 * time.Second:
+					bursts = append(bursts, run)
+					run = 0
+				default:
+					t.Errorf("attempt %d at %v, %v after the previous reply: neither 50 ms nor the poll", i, starts[i], gap)
 				}
 			}
-			if fast != 40 {
-				t.Errorf("%d fast retries, want exactly 40", fast)
+			if len(bursts) < 2 {
+				t.Fatalf("bursts %v (then %d), want at least two, each ended by a poll", bursts, run)
 			}
-			if n := len(starts); n < 44 {
-				t.Errorf("%d attempts, want 41 then poll tries", n)
+			for i, b := range bursts {
+				if b != 40 {
+					t.Errorf("burst %d had %d fast retries, want exactly 40 (the cap per burst)", i, b)
+				}
+			}
+			h.stop(t)
+		})
+	})
+
+	t.Run("expiry-after-exhausted-burst", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFake()
+			// Until 3 s the expiry keeps moving (a burst of 40, then a poll); the first attempt
+			// after 3 s sees a real expiry 15 ms after its start, its anchored instant already
+			// past: a new burst must start, not another full poll.
+			var exp time.Time
+			var p2 time.Duration
+			f.acquire = func(_ context.Context, n int, begin time.Time) (core.AcquireResult, error) {
+				time.Sleep(10 * time.Millisecond)
+				now := time.Now()
+				if begin.Sub(f.t0) < 3*time.Second {
+					return held(now, 5*time.Millisecond), nil
+				}
+				if exp.IsZero() {
+					exp, p2 = begin.Add(15*time.Millisecond), begin.Sub(f.t0)
+				}
+				if !now.Before(exp) {
+					return won(int64(n), defaultParams.TTL), nil
+				}
+				return held(now, exp.Sub(now)), nil
+			}
+			h := start(t, f, defaultParams, 0.5)
+			time.Sleep(8 * time.Second)
+			_, at, _, ok := h.term(0)
+			if !ok || at > p2+200*time.Millisecond {
+				t.Errorf("acquired at %v (%v); the second expiry was seen at %v: want a fast retry, not a poll", at, ok, p2)
+			}
+			h.stop(t)
+		})
+	})
+
+	t.Run("refused-before-term", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFake()
+			f.listenErr = make(chan error, 1)
+			f.acquire = func(_ context.Context, n int, _ time.Time) (core.AcquireResult, error) {
+				// The LISTEN connection fails its session check after this acquire committed and
+				// before the term is installed.
+				f.listenErr <- core.ErrNeedsSession
+				synctest.Wait()
+				return won(1, defaultParams.TTL), nil
+			}
+			h := start(t, f, defaultParams, 0.5)
+			time.Sleep(5 * time.Second)
+			if n := h.nTerms(); n != 0 {
+				if tm, _, _, _ := h.term(0); tm.Ctx.Err() == nil {
+					t.Error("a live Term after the refusal")
+				}
+			}
+			if _, ok := h.l.Current(); ok {
+				t.Error("leading after the refusal")
+			}
+			if n := h.log.count("alerting_lease_needs_session_connection"); n != 1 {
+				t.Errorf("%d refusal logs, want 1", n)
+			}
+			if n := len(f.of("acquire")) + len(f.of("renew")); n != 1 {
+				t.Errorf("%d lease statements, want 1 (none after the refusal)", n)
+			}
+			h.stop(t)
+		})
+	})
+
+	t.Run("refused-while-leading", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFake()
+			f.listenErr = make(chan error, 1)
+			h := start(t, f, defaultParams, 0.5)
+			time.Sleep(time.Second)
+			f.listenErr <- core.ErrNeedsSession
+			synctest.Wait()
+			if _, _, end, ok := h.term(0); !ok || end != time.Second {
+				t.Errorf("term ended at %v (%v), want at the refusal (1s)", end, ok)
+			}
+			if r := reasons(h); len(r) != 2 || r[1] != "lost" {
+				t.Errorf("reasons %v, want [acquired lost]", r)
+			}
+			h.stop(t)
+		})
+	})
+
+	t.Run("reserve-stalled-handover", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFake()
+			f.reserveStall = true
+			var free atomic.Bool
+			f.acquire = func(_ context.Context, n int, _ time.Time) (core.AcquireResult, error) {
+				if free.Load() {
+					return won(int64(n), defaultParams.TTL), nil
+				}
+				return held(time.Now(), time.Hour), nil
+			}
+			h := start(t, f, defaultParams, 0.5)
+			time.Sleep(11 * time.Second)
+			free.Store(true) // the leader released ...
+			f.notify()       // ... and notified
+			time.Sleep(2 * time.Second)
+			if _, at, _, ok := h.term(0); !ok || at != 11*time.Second {
+				t.Errorf("acquired at %v (%v), want at the NOTIFY (11s) while Reserve stalls", at, ok)
+			}
+			if n := len(f.of("reserve")); n < 2 {
+				t.Errorf("%d reserve attempts, want retries", n)
+			}
+			rctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
+			if err := h.l.Release(rctx); err != nil {
+				t.Errorf("Release without a reserved connection: %v", err)
+			}
+			cancel()
+			if n := len(f.of("release")); n != 1 {
+				t.Errorf("%d releases, want 1 on a pool connection", n)
 			}
 			h.stop(t)
 		})

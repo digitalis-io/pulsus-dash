@@ -39,7 +39,9 @@ type fakeStore struct {
 	wake      chan<- struct{}
 	listening chan struct{}
 
-	openErr   error
+	openErr      error
+	listenErr    chan error // a value makes Listen return it (a failed session check)
+	reserveStall bool       // Reserve blocks until its context ends
 	acquire   func(ctx context.Context, n int, begin time.Time) (core.AcquireResult, error)
 	renew     func(ctx context.Context, f core.Fence, n int) (time.Time, time.Time, bool, error)
 	sample    func(ctx context.Context) (time.Time, time.Time, time.Time, error)
@@ -109,8 +111,12 @@ func (f *fakeStore) Listen(ctx context.Context, wake chan<- struct{}) error {
 	f.wake = wake
 	f.mu.Unlock()
 	close(f.listening)
-	<-ctx.Done()
-	return nil
+	select {
+	case <-ctx.Done():
+		return nil
+	case err := <-f.listenErr:
+		return err
+	}
 }
 
 // notify delivers one NOTIFY to the lease.
@@ -137,7 +143,14 @@ func (f *fakeStore) ClockSample(ctx context.Context) (time.Time, time.Time, time
 	return n, n, n, nil
 }
 
-func (f *fakeStore) Reserve(context.Context) (Reserved, error) { return fakeReserved{f}, nil }
+func (f *fakeStore) Reserve(ctx context.Context) (Reserved, error) {
+	f.record(event{kind: "reserve"})
+	if f.reserveStall {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return fakeReserved{f}, nil
+}
 
 type fakeReserved struct{ f *fakeStore }
 

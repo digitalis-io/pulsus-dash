@@ -52,6 +52,9 @@ const (
 	// sampleTimeout bounds one clock sample.
 	openTimeout   = 5 * time.Second
 	sampleTimeout = 2 * time.Second
+	// reserveBackoff and reserveBackoffMax: the release connection's reserve retries.
+	reserveBackoff    = time.Second
+	reserveBackoffMax = 30 * time.Second
 )
 
 // LeaseConn is the connection every acquire and renew runs on (store.LeaseConn).
@@ -246,14 +249,21 @@ func (l *Lease) stepDown(r Reason) {
 
 // refuse stops candidacy for the process lifetime: the lease connections are not session-affine.
 func (l *Lease) refuse() {
+	// refused is set and any installed term is taken under one lock: lead installs a term only
+	// while refused is unset, so no term survives a refusal.
 	l.mu.Lock()
 	already := l.refused
 	l.refused = true
+	t := l.cur
+	l.cur, l.fenced = nil, nil
 	l.mu.Unlock()
+	if t != nil {
+		t.cancel()
+		l.logLeadership(t.fence, ReasonLost)
+	}
 	if already {
 		return
 	}
-	l.stepDown(ReasonLost)
 	l.log.Error("alerting_lease_needs_session_connection", "job", l.key,
 		"hint", "alerting.lease.dsn_ref must reach Postgres directly or through a session-mode pooler")
 	l.poke()
@@ -343,9 +353,9 @@ func (l *Lease) open(ctx context.Context, wg *sync.WaitGroup) bool {
 			return false
 		}
 	}
-	if !l.reserve(ctx) {
-		return false
-	}
+	// The release connection is reserved in the background: a stalled or failing Reserve never
+	// holds back an acquisition or a NOTIFY. Until it exists, Release uses a pool connection.
+	wg.Go(func() { l.reserver(ctx) })
 	wake := make(chan struct{}, 1)
 	wg.Go(func() {
 		if err := l.s.Listen(ctx, wake); errors.Is(err, core.ErrNeedsSession) {
@@ -365,15 +375,38 @@ func (l *Lease) open(ctx context.Context, wg *sync.WaitGroup) bool {
 	return true
 }
 
-// reserve takes the release connection if none is held. A failure other than the session check
-// is logged; the release then falls back to a pool connection.
-func (l *Lease) reserve(ctx context.Context) bool {
-	l.mu.Lock()
-	have := l.reserved != nil || l.stopping
-	l.mu.Unlock()
-	if have {
-		return true
+// reserver reserves the release connection, retrying with a backoff of 1 s doubling to 30 s,
+// until it holds one, the lease stops or candidacy is refused. It runs beside the lease loop.
+func (l *Lease) reserver(ctx context.Context) {
+	backoff := reserveBackoff
+	for {
+		l.mu.Lock()
+		done := l.reserved != nil || l.stopping || l.refused
+		l.mu.Unlock()
+		if done || !l.reserve(ctx) {
+			return
+		}
+		l.mu.Lock()
+		done = l.reserved != nil
+		l.mu.Unlock()
+		if done {
+			return
+		}
+		t := time.NewTimer(backoff)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return
+		case <-t.C:
+		}
+		backoff = min(2*backoff, reserveBackoffMax)
 	}
+}
+
+// reserve makes one attempt to take the release connection. A failure other than the session
+// check is logged once per change to failing. It returns false when retrying is pointless (ctx
+// ended, refused, or stopping).
+func (l *Lease) reserve(ctx context.Context) bool {
 	rctx, cancel := context.WithTimeout(ctx, openTimeout)
 	r, err := l.s.Reserve(rctx)
 	cancel()
@@ -464,7 +497,6 @@ func (l *Lease) loop(ctx context.Context) {
 			}
 			continue
 		}
-		l.reserve(ctx)
 		conn, ok := l.begin()
 		if !ok {
 			continue
@@ -517,19 +549,24 @@ func (l *Lease) loop(ctx context.Context) {
 			next = recv
 			continue
 		}
+		// A burst of fast retries ends whenever the schedule returns to polling (or to an expiry
+		// timer): the cap of 40 holds per burst, and a later expiry may start a new one.
 		d := res.Row.ExpiresAt.Sub(res.Row.PGNow)
 		if res.Row.ExpiresAt.IsZero() || res.Row.PGNow.IsZero() || d <= 0 {
+			fast = 0
 			continue
 		}
 		// The expiry-timed try, anchored before BEGIN: never later than the true expiry.
 		if anchored := begin.Add(d); anchored.After(recv) {
+			fast = 0
 			if anchored.Before(poll) {
 				next = anchored.Add(time.Duration(l.o.Rand() * float64(ExpiryJitter)))
-				fast = 0
 			}
 		} else if retryUntil := recv.Add(d + fastRetrySlack); recv.Before(retryUntil) && fast < fastRetries {
 			fast++
 			next = recv.Add(fastRetry)
+		} else {
+			fast = 0 // the burst is over: poll
 		}
 	}
 }
@@ -540,7 +577,9 @@ func (l *Lease) lead(ctx context.Context, res core.AcquireResult, begin, recv ti
 	f := core.Fence{JobKey: l.key, Holder: l.holder, Token: res.Row.Fencing}
 	tctx, tcancel := context.WithCancel(ctx)
 	l.mu.Lock()
-	if l.stopping {
+	if l.stopping || l.refused {
+		// Release or a refusal came between the acquisition and here: no Term. (A refusal's
+		// lease then expires; Release releases it by holder.)
 		l.mu.Unlock()
 		tcancel()
 		return true
